@@ -1,5 +1,5 @@
 use super::glyph::{glyph, label, tone};
-use super::logic::{Filter, never_run_text, next_run_text, stamp, strip, when_label};
+use super::logic::{Filter, never_run_text, next_run_text, session_text, stamp, strip, when_label};
 use super::parts::{card, small};
 use super::{Automations, AutomationsEvent, Menu};
 use crate::util::tilde;
@@ -80,6 +80,9 @@ impl Automations {
         let mut rows = vec![("Trigger", when_label(&auto.schedule).into_any_element()), ("Next", next_run_text(auto, now, &Local).into_any_element())];
         if !auto.webhook_url.is_empty() {
             rows.push(("Webhook", webhook_url(i, &auto.webhook_url, cx).into_any_element()));
+        }
+        if !auto.bound.is_empty() {
+            rows.push(("Posts into", session_text(self.side.titles.get(&auto.bound).map(String::as_str)).to_string().into_any_element()));
         }
         rows.push(("Folder", tilde(&auto.folder).into_any_element()));
         if auto.schedule != Schedule::Webhook {

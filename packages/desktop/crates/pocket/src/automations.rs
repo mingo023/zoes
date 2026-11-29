@@ -224,13 +224,14 @@ impl Desktop {
             })
             .collect();
         let labels = agents::providers::IDS.into_iter().filter_map(|p| self.store.agents.label(p).map(|l| (p.to_string(), l))).collect();
+        let titles = data.items.iter().filter_map(|x| self.agents.get(&x.bound).map(|s| (x.bound.clone(), s.title.clone()))).collect();
         let asks = data
             .waiting()
             .filter_map(|r| self.agents.pending.iter().find(|p| !r.agent_id.is_empty() && p.agent_id == r.agent_id))
             .map(|p| (p.agent_id.clone(), p.clone()))
             .collect();
         let folder = self.project.clone().filter(|p| !self.store.is_scratch(p)).or_else(|| folders.first().cloned()).unwrap_or_default();
-        Side { labels, projects, folders, asks, defaults: self.store.automations.clone(), folder, beside: self.lead_width(cx) }
+        Side { labels, projects, folders, titles, asks, defaults: self.store.automations.clone(), folder, beside: self.lead_width(cx) }
     }
 
     fn automations_chips(&self, cx: &App) -> Option<Chips> {

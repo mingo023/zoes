@@ -216,8 +216,7 @@ impl Automations {
             .child(
                 div()
                     .w(px(170.))
-                    .flex_none()
-                    .min_w_0()
+                    .min_w(px(60.))
                     .flex()
                     .flex_col()
                     .gap(px(2.))
@@ -227,7 +226,7 @@ impl Automations {
             .child(
                 div()
                     .flex_1()
-                    .min_w_0()
+                    .min_w(px(100.))
                     .flex()
                     .flex_col()
                     .gap(px(2.))
@@ -239,7 +238,9 @@ impl Automations {
             .child(
                 div()
                     .w(px(120.))
-                    .flex_none()
+                    .min_w(px(60.))
+                    .overflow_hidden()
+                    .whitespace_nowrap()
                     .flex()
                     .flex_col()
                     .items_end()

@@ -156,6 +156,15 @@ pub fn fallback_name(prompt: &str) -> String {
     first_line(prompt).chars().take(NAME_CHARS).collect()
 }
 
+/// A session by its title: a session that is gone has no title to give.
+pub fn session_text(title: Option<&str>) -> &str {
+    match title {
+        Some("") => "an untitled session",
+        Some(title) => title,
+        None => "a closed session",
+    }
+}
+
 /// What an automation that has never run says in place of its last run.
 pub fn never_run_text<Tz: TimeZone>(a: &Automation, now: i64, tz: &Tz) -> String
 where
@@ -397,6 +406,11 @@ mod tests {
     fn duration_reads_in_seconds_minutes_or_hours_and_is_empty_until_finished() {
         let got = [duration_text(0, 0), duration_text(1000, 43_000), duration_text(0, 7 * 60_000 + 59_000), duration_text(0, HOUR + 5 * 60_000)];
         assert_eq!(got, ["", "42s", "7m", "1h 5m"]);
+    }
+
+    #[test]
+    fn a_session_reads_as_its_title_an_untitled_one_or_a_closed_one() {
+        assert_eq!([session_text(Some("Nightly")), session_text(Some("")), session_text(None)], ["Nightly", "an untitled session", "a closed session"]);
     }
 
     #[test]
