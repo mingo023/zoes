@@ -39,7 +39,7 @@ pub(crate) const LIGHTS: f32 = 91.;
 /// The traffic lights' offset from the window's corner, at 100%.
 pub(crate) const LIGHTS_AT: f32 = 14.;
 
-pub(crate) const RAIL: f32 = 56.;
+pub(crate) const RAIL: f32 = 48.;
 
 /// A sidebar column's title bar.
 pub(crate) const HEADER: f32 = 42.;
@@ -473,7 +473,7 @@ mod tests {
     fn compact_bars_clear_the_traffic_lights_only_where_nothing_sits_between_them_and_the_rail() {
         let got = [(Layout::Compact, Screen::Sessions, RAIL), (Layout::Compact, Screen::Automations, RAIL), (Layout::Sidebars, Screen::Sessions, 272.)]
             .map(|(l, s, lead)| bar_pad(l, s, lead, 10., 1.));
-        assert_eq!(got, [35., 10., 10.]);
+        assert_eq!(got, [43., 10., 10.]);
     }
 
     #[test]
@@ -486,6 +486,6 @@ mod tests {
     #[test]
     fn the_traffic_lights_take_less_of_a_zoomed_in_window_and_more_of_a_zoomed_out_one() {
         assert_eq!([lights(1.), lights(2.), lights(0.5)], [91., 52.5, 168.]);
-        assert_eq!([past_lights(1., RAIL, 10.), past_lights(2., RAIL, 10.), past_lights(0.5, RAIL, 10.)], [35., 10., 112.]);
+        assert_eq!([past_lights(1., RAIL, 10.), past_lights(2., RAIL, 10.), past_lights(0.5, RAIL, 10.)], [43., 10., 120.]);
     }
 }

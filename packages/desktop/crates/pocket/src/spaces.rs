@@ -97,6 +97,11 @@ pub(crate) fn arrival(current: Option<&str>, space: &Space, projects: &[String])
     current.and_then(|p| twin(p, space, projects)).or(projects.first()).cloned()
 }
 
+/// The screen left up by switching space: Settings gives way to Sessions; Sessions and the pages spanning every machine stay.
+pub(crate) fn screen_after_switch(screen: Screen) -> Screen {
+    if screen == Screen::Settings { Screen::Sessions } else { screen }
+}
+
 /// What `Spaces::flash` is keyed by for a space's switcher button.
 pub(crate) fn flash_key(space: &Space) -> String {
     format!("space:{}", space.host().unwrap_or_default())
@@ -238,11 +243,14 @@ pub(crate) struct Spaces {
     shown: Space,
     pub(crate) swipe: Swipe,
     slide: Option<Slide>,
+    /// The space shown before the last switch, whose wash fades out while the slide runs.
+    before: Option<Space>,
     switches: u64,
     /// What a change just made, a project's key or a space's `flash_key`, and when.
     flash: Option<(String, Instant)>,
     /// The session each space showed when the sidebar left it.
     left: HashMap<Space, Spot>,
+    scrolled: HashMap<Space, [Point<Pixels>; 2]>,
     /// The appearance the space on screen's look last asked for; `None` left the app's.
     pub(crate) look_dark: Option<bool>,
     unreached: HashMap<Space, Unreached>,
@@ -272,9 +280,11 @@ impl Spaces {
             shown: Space::on(saved),
             swipe: Swipe::default(),
             slide: None,
+            before: None,
             switches: 0,
             flash: None,
             left: HashMap::new(),
+            scrolled: HashMap::new(),
             look_dark: None,
             unreached: HashMap::new(),
         }
@@ -300,8 +310,14 @@ impl Spaces {
         }
         self.switches += 1;
         self.slide = Some(Slide { n: self.switches, heading: heading(order, &from, &to), at: now });
+        self.before = Some(from);
         self.shown = to;
         true
+    }
+
+    pub(crate) fn swap_scroll(&mut self, left: Space, at: [Point<Pixels>; 2], to: &Space) -> [Point<Pixels>; 2] {
+        self.scrolled.insert(left, at);
+        self.scrolled.get(to).copied().unwrap_or_default()
     }
 
     /// The session `space` showed when the sidebar last left it.
@@ -312,6 +328,10 @@ impl Spaces {
     /// The slide in flight: a number for each switch, so the animation restarts, and its side.
     pub(crate) fn sliding(&self, now: Instant) -> Option<(u64, Heading)> {
         self.slide.filter(|s| now.duration_since(s.at) < SLIDE).map(|s| (s.n, s.heading))
+    }
+
+    pub(crate) fn leaving(&self, now: Instant) -> Option<(u64, &Space)> {
+        Some((self.sliding(now)?.0, self.before.as_ref()?))
     }
 
     /// The spaces last seen unreachable.
@@ -421,10 +441,8 @@ impl Desktop {
     }
 
     fn enter_space(&mut self, to: Space, back_to_session: bool, window: &mut Window, cx: &mut Context<Self>) {
-        // An unreachable space's status shows on Sessions, and its rows can't lead there.
-        if self.screen == Screen::Settings || self.space_reach(&to) != Reach::Online {
-            self.screen = Screen::Sessions;
-        }
+        let screen = screen_after_switch(self.screen);
+        self.screen = screen;
         if !self.go_space(&to, cx) {
             return cx.notify();
         }
@@ -433,6 +451,8 @@ impl Desktop {
             self.land(&to, back_to_session, window, cx);
         }
         self.land_draft(window, cx);
+        // Landing selects the space's session, which brings up Sessions.
+        self.screen = screen;
         cx.notify();
     }
 
@@ -460,8 +480,15 @@ impl Desktop {
 
     fn go_space(&mut self, to: &Space, cx: &mut Context<Self>) -> bool {
         let order = self.space_order();
+        let from = self.spaces.current(&order);
         self.sidebar.read(cx).space_header.clone().update(cx, |h, cx| h.shut(cx));
-        self.spaces.go(to.clone(), &order, Instant::now(), self.spot(cx))
+        if !self.spaces.go(to.clone(), &order, Instant::now(), self.spot(cx)) {
+            return false;
+        }
+        let lists = self.sidebar.read(cx).list_scrolls();
+        let kept = self.spaces.swap_scroll(from, lists.clone().map(|l| l.offset()), to);
+        lists.iter().zip(kept).for_each(|(l, at)| l.set_offset(at));
+        true
     }
 
     /// The session on screen; none while the new-session page is up.
@@ -522,9 +549,12 @@ fn unadded(projects: Vec<String>, added: &[String]) -> Vec<String> {
 mod tests {
     use super::{
         FLASH, GRACE, HOST_ICONS, Heading, Reach, SLIDE, Space, Spaces, Swipe, Tracked, arrival, colour, crumbs, flash_key, glyph, heading, in_space,
-        kept_name, labelled, nth, offline_note, offline_title, on_host, order, reach, resolve, shows_session, space_of, step, twin, unadded, waiting,
+        kept_name, labelled, nth, offline_note, offline_title, on_host, order, reach, resolve, screen_after_switch, shows_session, space_of, step, twin,
+        unadded, waiting,
     };
+    use crate::desktop::chrome::Screen;
     use agents::hosts::{Failure, Link};
+    use gpui_kit::{Point, point, px};
     use std::collections::HashMap;
     use std::time::{Duration, Instant};
     use theme::ACCENT_SWATCHES;
@@ -686,6 +716,30 @@ mod tests {
         assert!(!s.go(host("devbox"), &order, now, None));
         assert!(s.go(Space::Local, &order, now, None));
         assert_eq!(s.sliding(now), Some((2, Heading::Back)));
+    }
+
+    #[test]
+    fn the_wash_left_behind_is_the_space_switched_from_until_the_slide_ends() {
+        let (order, now) = (spaces(), Instant::now());
+        let mut s = Spaces::new(None);
+        assert_eq!(s.leaving(now), None);
+        s.go(host("devbox"), &order, now, None);
+        assert_eq!(s.leaving(now), Some((1, &Space::Local)));
+        assert_eq!(s.leaving(now + SLIDE), None);
+    }
+
+    #[test]
+    fn each_space_keeps_its_own_scroll_and_a_new_one_starts_at_the_top() {
+        let mut s = Spaces::new(None);
+        let down = [point(px(0.), px(-40.)), point(px(0.), px(-240.))];
+        assert_eq!(s.swap_scroll(Space::Local, down, &host("devbox")), [Point::default(); 2]);
+        assert_eq!(s.swap_scroll(host("devbox"), [Point::default(); 2], &Space::Local), down);
+    }
+
+    #[test]
+    fn switching_space_keeps_sessions_and_the_pages_spanning_every_machine_but_leaves_settings() {
+        let got = [Screen::Sessions, Screen::Activity, Screen::Board, Screen::Automations, Screen::Settings].map(screen_after_switch);
+        assert_eq!(got, [Screen::Sessions, Screen::Activity, Screen::Board, Screen::Automations, Screen::Sessions]);
     }
 
     #[test]

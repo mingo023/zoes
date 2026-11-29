@@ -218,8 +218,8 @@ impl Inbox {
         }
     }
 
-    pub(crate) fn hung_from(this: &Entity<Self>, layout: Layout, bell: Layout, cx: &App) -> Option<Entity<Self>> {
-        (this.read(cx).open && layout == bell).then(|| this.clone())
+    pub(crate) fn hung_from(this: &Entity<Self>, bell: bool, cx: &App) -> Option<Entity<Self>> {
+        (this.read(cx).open && bell).then(|| this.clone())
     }
 
     fn lists(&self, replying: &Replying) -> bool {

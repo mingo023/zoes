@@ -1,13 +1,14 @@
 //! A space's theme washed over the window: its colours as gradients under everything, grain on them, the sidebar clear
 //! over them and the page lifted onto them as a card.
 
-use super::Space;
 use super::theme_card::{CardEvent, ThemeCard};
+use super::{SLIDE_MS, Space};
 use crate::desktop::Desktop;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use noise::{Fbm, MultiFractal, NoiseFn, Perlin};
 use std::sync::{Arc, OnceLock};
+use std::time::{Duration, Instant};
 use store::prefs::sidebar::{LookColour, LookMode, SpaceLook};
 use theme::wash::{self, Dot};
 use theme::*;
@@ -111,6 +112,10 @@ fn grain(amount: f32, dark: bool, size: Size<Pixels>) -> Div {
     div().absolute().inset_0().opacity(amount.clamp(0., 1.) * GRAIN_MAX).children(tiles)
 }
 
+pub(crate) fn wash_fade() -> Animation {
+    Animation::new(Duration::from_millis(SLIDE_MS)).with_easing(ease_out_quint())
+}
+
 /// The page's own colour under the card, and under fields on the wash: dark pages are glass, so the solid window colour stands in.
 pub(crate) fn card_fill() -> Hsla {
     if is_dark() { WINDOW_SOLID.into() } else { PAGE.into() }
@@ -160,6 +165,32 @@ impl Desktop {
 
     pub(crate) fn wash_layer(&self, window: &Window) -> Option<Div> {
         Some(layer(self.wash()?, is_dark(), window.viewport_size()))
+    }
+
+    /// The look of the space just left, fading out over the new one while the sidebar slides: its wash, or the plain
+    /// window for a space without one.
+    pub(crate) fn fading_wash(&self, window: &Window, cx: &App) -> Option<AnyElement> {
+        let (n, was) = self.wash_left(cx)?;
+        let layer = match was {
+            Some(look) => layer(look, is_dark(), window.viewport_size()),
+            None => div().absolute().inset_0().bg(window_fill()),
+        };
+        Some(layer.with_animation(("wash-fade", n as usize), wash_fade(), |d, t| d.opacity(1. - t)).into_any_element())
+    }
+
+    /// The slide's number while the sidebar leaves a washed space for one without a wash, so its fill fades in.
+    pub(crate) fn unwashing(&self, cx: &App) -> Option<u64> {
+        self.wash_left(cx).filter(|(_, was)| was.is_some() && self.wash().is_none()).map(|(n, _)| n)
+    }
+
+    /// The switch in flight and the wash of the space it left, when that differs from the one on screen.
+    fn wash_left(&self, cx: &App) -> Option<(u64, Option<&SpaceLook>)> {
+        if cx.reduce_motion() || self.capturing {
+            return None;
+        }
+        let (n, from) = self.spaces.leaving(Instant::now())?;
+        let was = self.space_look(from).filter(|l| !l.colours.is_empty());
+        (was != self.wash()).then_some((n, was))
     }
 
     pub(crate) fn open_theme_card(&mut self, cx: &mut Context<Self>) {

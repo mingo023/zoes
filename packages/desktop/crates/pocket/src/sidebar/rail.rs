@@ -6,6 +6,7 @@ use crate::sidebar::project_picker::ProjectPicker;
 use crate::spaces::switcher::Switcher;
 use crate::terminal_view::context;
 use agents::Level;
+use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use theme::*;
@@ -28,12 +29,18 @@ pub(crate) fn rail_button(id: impl Into<ElementId>, name: &str, active: bool) ->
     rail_slot(id, active).child(icon(name, 17., if active { TEXT } else { TEXT_2 }))
 }
 
+fn tipped(button: Stateful<Div>, tip: impl Into<SharedString>) -> Stateful<Div> {
+    let tip = tip.into();
+    button.tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+}
+
 pub(crate) enum RailEvent {
-    Expand,
+    ToggleSidebar,
     Projects,
     Palette,
     Inbox,
     Page(Screen),
+    AddHost,
     Settings,
 }
 
@@ -41,9 +48,12 @@ impl EventEmitter<RailEvent> for Rail {}
 
 #[derive(PartialEq)]
 pub(crate) struct RailFrame {
-    pub(crate) mark: ui::Mark,
-    pub(crate) spaces: Option<Entity<Switcher>>,
+    pub(crate) aside: bool,
+    /// The project switcher, offered only while no sidebar lists the projects.
+    pub(crate) project: Option<ui::Mark>,
+    pub(crate) spaces: Entity<Switcher>,
     pub(crate) palette: bool,
+    pub(crate) search_keys: String,
     pub(crate) unseen: usize,
     pub(crate) inbox: Option<Entity<Inbox>>,
     pub(crate) screen: Screen,
@@ -51,7 +61,8 @@ pub(crate) struct RailFrame {
     pub(crate) usage: Vec<(&'static str, u64, Level)>,
 }
 
-/// The compact layout's rail: sidebar toggle, project switcher, search, inbox and settings.
+/// The global rail at the window's left in every layout but Focus: the sidebar toggle, what spans all machines, the
+/// machines themselves, and Settings. Its fill is the app's, never a space's theme, so it holds still as spaces switch.
 pub(crate) struct Rail {
     picker: Entity<ProjectPicker>,
     frame: Option<RailFrame>,
@@ -74,19 +85,22 @@ impl Render for Rail {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let root = div().size_full().flex().flex_col();
         let Some(f) = self.frame.as_ref() else { return root };
-        let expand = rail_button("nav-expand", "sidebar-expand", false).on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(RailEvent::Expand)));
+        let (glyph, tip) = if f.aside { ("sidebar-collapse", "Hide sidebar") } else { ("sidebar-expand", "Show sidebar") };
+        let toggle = tipped(rail_button("nav-sidebar", glyph, false), tip).on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(RailEvent::ToggleSidebar)));
         let open = self.picker.read(cx).open;
-        let button = ui::popover_trigger(
-            rail_slot("nav-project", open).child(ui::repo_tile(&f.mark, 24., true, None)),
-            open,
-            cx.listener(|_, _: &MouseDownEvent, _, cx| cx.emit(RailEvent::Projects)),
-        );
-        let project =
-            div().relative().child(button).when(open, |d| d.child(ui::dropdown(36., ui::menu_in("projects-menu-in", div().child(self.picker.clone())))));
-        let search = rail_button("nav-search", "search", f.palette).on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(RailEvent::Palette)));
+        let project = f.project.as_ref().map(|mark| {
+            let button = ui::popover_trigger(
+                rail_slot("nav-project", open).child(ui::repo_tile(mark, 24., true, None)),
+                open,
+                cx.listener(|_, _: &MouseDownEvent, _, cx| cx.emit(RailEvent::Projects)),
+            );
+            div().relative().child(button).when(open, |d| d.child(ui::dropdown(36., ui::menu_in("projects-menu-in", div().child(self.picker.clone())))))
+        });
+        let search = tipped(rail_button("nav-search", "search", f.palette), format!("Search all machines{}", f.search_keys))
+            .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(RailEvent::Palette)));
         let open = f.inbox.is_some();
         let bell = ui::popover_trigger(
-            rail_button("nav-inbox", "inbox", open).when(f.unseen > 0, |d| d.child(ui::count_badge(f.unseen).top(px(-3.)).right(px(-3.)))),
+            tipped(rail_button("nav-inbox", "inbox", open), "Inbox").when(f.unseen > 0, |d| d.child(ui::count_badge(f.unseen).top(px(-3.)).right(px(-3.)))),
             open,
             cx.listener(|_, _: &MouseDownEvent, _, cx| cx.emit(RailEvent::Inbox)),
         );
@@ -95,11 +109,27 @@ impl Render for Rail {
             .pages
             .iter()
             .map(|&(name, icon, screen)| {
-                rail_button(SharedString::from(format!("nav-{}", name.to_lowercase())), icon, f.screen == screen)
+                tipped(rail_button(SharedString::from(format!("nav-{}", name.to_lowercase())), icon, f.screen == screen), name)
                     .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(RailEvent::Page(screen))))
             })
             .collect();
-        let settings = rail_button("nav-settings", "settings", f.screen == Screen::Settings)
+        let add =
+            tipped(rail_button("nav-add-host", "plus", false), "Add a host").on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(RailEvent::AddHost)));
+        // Only the machines scroll, so search, the pages and Settings stay in reach however many there are.
+        let machines = div()
+            .id("nav-spaces")
+            .flex_1()
+            .min_h_0()
+            .w_full()
+            .pt(px(2.))
+            .overflow_y_scroll()
+            .flex()
+            .flex_col()
+            .items_center()
+            .gap(px(6.))
+            .child(f.spaces.clone())
+            .child(add);
+        let settings = tipped(rail_button("nav-settings", "settings", f.screen == Screen::Settings), "Settings")
             .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(RailEvent::Settings)));
         let bars = f.usage.iter().map(|&(p, left, level)| {
             let fill = if level == Level::Low { provider_color(p) } else { context::glyph(level) };
@@ -107,50 +137,59 @@ impl Render for Rail {
         });
         // The divider starts under the header so it doesn't cut through the traffic lights, which overhang the rail.
         let divider = div().absolute().top(px(HEADER)).bottom_0().right_0().w(px(0.5)).bg(SEPARATOR);
+        let separator = div().flex_none().w(px(20.)).h(px(0.5)).my(px(4.)).bg(SEPARATOR);
+        // Solid under the nav fill, so a space's wash never shows through the rail, glass or not.
         root.child(
-            drag_area(div().bg(nav_fill()))
-                .relative()
-                .w(px(RAIL))
-                .flex_none()
-                .h_full()
-                .pt(px(37.))
-                .pb(px(12.))
-                .flex()
-                .flex_col()
-                .items_center()
-                .gap(px(6.))
-                .child(divider)
-                .child(expand)
-                .child(project)
-                .children(f.spaces.clone())
-                .child(search)
-                .child(inbox)
-                .children(pages)
-                .child(
-                    div()
-                        .mt_auto()
-                        .flex()
-                        .flex_col()
-                        .items_center()
-                        .gap(px(8.))
-                        .child(settings)
-                        .child(div().py(px(4.)).flex().flex_col().items_center().gap(px(3.)).children(bars)),
-                ),
+            div().w(px(RAIL)).flex_none().h_full().bg(crate::spaces::wash::card_fill()).child(
+                drag_area(div().bg(nav_fill()))
+                    .relative()
+                    .size_full()
+                    .pt(px(HEADER + 7.))
+                    .pb(px(12.))
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .gap(px(6.))
+                    .child(divider)
+                    .child(toggle)
+                    .children(project)
+                    .child(search)
+                    .child(inbox)
+                    .children(pages)
+                    .child(separator)
+                    .child(machines)
+                    .child(
+                        div()
+                            .flex_none()
+                            .pt(px(6.))
+                            .flex()
+                            .flex_col()
+                            .items_center()
+                            .gap(px(8.))
+                            .child(settings)
+                            .child(div().py(px(4.)).flex().flex_col().items_center().gap(px(3.)).children(bars)),
+                    ),
+            ),
         )
     }
 }
 
 impl Desktop {
     pub(crate) fn sync_rail(&self, cx: &mut Context<Self>) {
-        self.sync_picker(cx);
         let p = self.project.as_deref().unwrap_or_default();
+        let project = (self.layout == Layout::Compact).then(|| {
+            self.sync_picker(cx);
+            self.project_mark(p, ui::mark_letter(&self.repo_name(p)))
+        });
         let (order, current) = (self.space_order(), self.space());
         let frame = RailFrame {
-            mark: self.project_mark(p, ui::mark_letter(&self.repo_name(p))),
-            spaces: (order.len() > 1).then(|| self.rail_spaces(&order, &current, cx)),
+            aside: self.layout == Layout::Sidebars,
+            project,
+            spaces: self.rail_spaces(&order, &current, cx),
             palette: self.overlay == Some(Overlay::Palette),
+            search_keys: crate::settings::hint(&crate::actions::OpenPalette, cx).map(|k| format!(" \u{b7} {k}")).unwrap_or_default(),
             unseen: crate::inbox::count(&self.agents),
-            inbox: Inbox::hung_from(&self.sidebar.read(cx).inbox, self.layout, Layout::Compact, cx),
+            inbox: Inbox::hung_from(&self.sidebar.read(cx).inbox, self.layout != Layout::Focus, cx),
             screen: self.screen,
             pages: pages::offered(&self.agents).map(|p| (p.name, p.icon, p.screen)).collect(),
             usage: self.usage(),
@@ -160,11 +199,12 @@ impl Desktop {
 
     pub(crate) fn on_rail_event(&mut self, _: &Entity<Rail>, ev: &RailEvent, window: &mut Window, cx: &mut Context<Self>) {
         match ev {
-            RailEvent::Expand => self.toggle_sidebar(&crate::actions::ToggleSidebar, window, cx),
+            RailEvent::ToggleSidebar => self.toggle_sidebar(&crate::actions::ToggleSidebar, window, cx),
             RailEvent::Projects => self.toggle_project_picker(window, cx),
             RailEvent::Palette => self.open(Overlay::Palette, window, cx),
             RailEvent::Inbox => self.toggle_inbox(cx),
             RailEvent::Page(screen) => self.toggle_screen(*screen, window, cx),
+            RailEvent::AddHost => self.add_host_from_sidebar(window, cx),
             RailEvent::Settings => self.open_settings(&crate::actions::OpenSettings, window, cx),
         }
     }

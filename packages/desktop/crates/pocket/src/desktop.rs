@@ -789,7 +789,7 @@ impl Render for Desktop {
         if settings {
             self.sync_settings(cx);
         }
-        let lead = (shown && !settings).then(|| self.lead(cx));
+        let lead = shown.then(|| self.lead(!settings, cx));
         let column = if !shown {
             None
         } else if settings {
@@ -799,6 +799,7 @@ impl Render for Desktop {
             crate::sidebar::column_shown(self.layout, self.screen).then(|| self.column_view(cx).into_any_element())
         };
         let wash = shown.then(|| self.wash_layer(window)).flatten();
+        let fading = shown.then(|| self.fading_wash(window, cx)).flatten();
         let page = shown.then(|| {
             if settings {
                 self.settings.clone().into_any_element()
@@ -923,6 +924,7 @@ impl Render for Desktop {
                 .on_action(cx.listener(Self::copy_worktree_path))
             })
             .children(wash)
+            .children(fading)
             .children(lead)
             .children(column)
             .children(page)
