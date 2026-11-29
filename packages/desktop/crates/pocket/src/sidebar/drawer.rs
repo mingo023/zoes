@@ -195,6 +195,7 @@ impl Desktop {
             let width = RAIL + wide;
             div()
                 .id("drawer")
+                .occlude()
                 .absolute()
                 .top(px(INSET))
                 .bottom(px(INSET))
