@@ -29,6 +29,7 @@ import (
 	"pocketd/internal/broker"
 	"pocketd/internal/cliskill"
 	"pocketd/internal/config"
+	"pocketd/internal/crashreport"
 	"pocketd/internal/daemon"
 	"pocketd/internal/devices"
 	"pocketd/internal/events"
@@ -199,6 +200,9 @@ func serve(sock, handed string) error {
 	settings, err := config.NewSettings(db)
 	if err != nil {
 		return err
+	}
+	if launchd && config.Release() {
+		go crashreport.Replay(home, versionString(), settings.CrashReports())
 	}
 	o, err := openOrchestrator(home, settings, d.Agents, h, inherited.MCPFD)
 	if err != nil {
