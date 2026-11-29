@@ -132,7 +132,7 @@ impl Automations {
     }
 
     pub(super) fn repo_tile_for(&self, folder: &str, size: f32) -> Div {
-        ui::repo_tile(&self.repo_mark(folder), size, false, None)
+        ui::repo_tile(&self.repo_mark(folder), size, false)
     }
 
     pub(super) fn pick_filter(&mut self, filter: Filter, cx: &mut Context<Self>) {
