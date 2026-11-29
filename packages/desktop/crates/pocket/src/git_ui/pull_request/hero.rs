@@ -25,7 +25,7 @@ fn chip_bg(fg: Token) -> Token {
 fn chip_glyph(fg: Token, pr: &Pr) -> AnyElement {
     match fg {
         _ if fg == WAITING_TEXT => spinner("pr-chip-spin", 12., WAITING_TEXT).into_any_element(),
-        _ if fg == SUCCESS_TEXT => icon("check", 13., SUCCESS_TEXT).into_any_element(),
+        _ if fg == SUCCESS_TEXT => ui::seal(14.).into_any_element(),
         _ if fg == FAILED_TEXT => icon("x", 13., FAILED_TEXT).into_any_element(),
         _ if fg == MERGED => icon("merge", 13., MERGED).into_any_element(),
         _ if pr.draft => icon("pull-request-draft", 13., fg).into_any_element(),
