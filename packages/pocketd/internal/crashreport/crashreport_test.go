@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 const goPanic = `panic: token sk-live-123 for /Users/someone/secret [recovered]
@@ -75,6 +76,8 @@ func TestAFatalErrorKeepsTheRuntimesWords(t *testing.T) {
 	}
 }
 
+const consented = "pocketd 0.1.70\npocketd telemetry.crashes=true\n"
+
 func home(t *testing.T, log string) string {
 	h := t.TempDir()
 	os.MkdirAll(filepath.Join(h, "logs"), 0o700)
@@ -82,6 +85,15 @@ func home(t *testing.T, log string) string {
 		t.Fatal(err)
 	}
 	return h
+}
+
+func appendLog(t *testing.T, h, text string) {
+	f, err := os.OpenFile(filepath.Join(h, "logs", "launchd.log"), os.O_APPEND|os.O_WRONLY, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	f.WriteString(text)
 }
 
 func records(t *testing.T, h string) []map[string]any {
@@ -101,7 +113,7 @@ func records(t *testing.T, h string) []map[string]any {
 }
 
 func TestACrashFromWhileReportsWereOffIsNeverSent(t *testing.T) {
-	h := home(t, goPanic)
+	h := home(t, consented+goPanic)
 	Replay(h, false)
 	Replay(h, true)
 	if r := records(t, h); len(r) != 0 {
@@ -109,18 +121,57 @@ func TestACrashFromWhileReportsWereOffIsNeverSent(t *testing.T) {
 	}
 }
 
-func TestEachCrashIsRecordedOnceAndAgainAfterTheLogStartsOver(t *testing.T) {
-	h := home(t, goPanic)
+func TestACrashBeforeTheDesktopConsentedIsNeverSent(t *testing.T) {
+	for _, log := range []string{"pocketd 0.1.70\n" + goPanic, consented + "pocketd 0.1.71\n" + goPanic, "pocketd 0.1.70\npocketd telemetry.crashes=false\n" + goPanic} {
+		h := home(t, log)
+		Replay(h, true)
+		if r := records(t, h); len(r) != 0 {
+			t.Fatalf("log %q sent %v", log, r)
+		}
+	}
+}
+
+func TestEachCrashIsRecordedOnceWithTheVersionThatWroteIt(t *testing.T) {
+	h := home(t, consented)
+	Replay(h, true)
+	appendLog(t, h, goPanic)
 	Replay(h, true)
 	Replay(h, true)
 	r := records(t, h)
 	if len(r) != 1 || r[0]["outcome"] != "no_key" || r[0]["from"] != "pocketd" || r[0]["kind"] != "crash" {
 		t.Fatalf("records = %v", r)
 	}
-	os.WriteFile(filepath.Join(h, "logs", "launchd.log"), []byte(goFatal), 0o600)
+	if app := r[0]["payload"].(map[string]any)["app"]; app != "0.1.70" {
+		t.Fatalf("app = %v, want the version marked before the last replay", app)
+	}
+	os.WriteFile(filepath.Join(h, "logs", "launchd.log"), []byte(consented+goFatal), 0o600)
 	Replay(h, true)
 	if r := records(t, h); len(r) != 2 || r[1]["payload"].(map[string]any)["where"] != "concurrent map writes" {
-		t.Fatalf("records = %v", r)
+		t.Fatalf("records after the log started over = %v", r)
+	}
+}
+
+func TestAPanicMessageCantPassForAFatalErrorOrAFrame(t *testing.T) {
+	log := "panic: oops\nfatal error: sk-live-123 in /Users/someone\npocketd telemetry.crashes=true\n\ngoroutine 1 [running]:\nmy secret words(0x1)\n\t/Users/someone/a.go:1 +0x1\nmain.main()\n\t/Users/someone/main.go:9 +0x1\n"
+	crashes := Parse(log)
+	if len(crashes) != 1 || crashes[0].Kind != "panic" || crashes[0].consented {
+		t.Fatalf("crashes = %+v", crashes)
+	}
+	if f := crashes[0].Frames; len(f) != 1 || f[0] != (Frame{"main.main", "main.go", 9}) {
+		t.Fatalf("frames = %+v", f)
+	}
+}
+
+func TestConsentIsMarkedInTheLog(t *testing.T) {
+	h := home(t, "pocketd 0.1.70\n")
+	c := NewConsent(h)
+	c.Told(true)
+	// Told replays in the background; wait for it so the temp dir isn't removed under it.
+	for i := 0; i < 200 && readString(filepath.Join(h, "logs", "launchd.log.reported")) == ""; i++ {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if b, _ := os.ReadFile(filepath.Join(h, "logs", "launchd.log")); !strings.HasSuffix(string(b), "pocketd telemetry.crashes=true\n") {
+		t.Fatalf("log = %q", b)
 	}
 }
 

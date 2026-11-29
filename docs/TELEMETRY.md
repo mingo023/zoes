@@ -8,7 +8,7 @@ Zoes never sends what you type, your code, file paths, or anything from your ter
 
 ### Crash reports
 
-Sent to Sentry. The desktop writes a panic to `logs/crash-pending.jsonl` and sends it on the next launch. A release pocketd on macOS, started by launchd, sends what it wrote to `logs/launchd.log` a minute after it next starts, tagged with the version that crashed. The desktop resends the user's choice each time it reconnects to pocketd, so an opt-out made while pocketd was down lands before that. A crash that happened while crash reports were off is never sent, even if they are turned on later.
+Sent to Sentry. The desktop writes a panic to `logs/crash-pending.jsonl` and sends it on the next launch. A release pocketd on macOS, started by launchd, sends what it wrote to `logs/launchd.log`, tagged with the version that crashed. It does so only after the desktop states the user's choice in that run, which the desktop does each time it connects, and only for crashes that came after the desktop said yes. Each statement is marked in `logs/launchd.log`, so a pocketd the desktop never reaches sends nothing. A crash that happened while crash reports were off is never sent, even if they are turned on later.
 
 | Field | Value |
 |---|---|

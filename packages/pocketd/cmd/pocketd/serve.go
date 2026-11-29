@@ -138,7 +138,7 @@ func serve(sock, handed string) error {
 	if launchd && config.Release() {
 		// The bundled plist can't name a log path under ~, so launchd drops stderr.
 		if f, err := os.OpenFile(filepath.Join(home, "logs", "launchd.log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600); err == nil {
-			// crashreport tags each crash after this line with this version, not the one that later replays it.
+			// crashreport tags each crash after this line with this version, and with no consent until the desktop states it.
 			fmt.Fprintf(f, "pocketd %s\n", versionString())
 			debug.SetCrashOutput(f, debug.CrashOptions{})
 			f.Close()
@@ -203,10 +203,9 @@ func serve(sock, handed string) error {
 	if err != nil {
 		return err
 	}
+	var consent *crashreport.Consent
 	if launchd && config.Release() {
-		// Late enough for the desktop, which resends the user's choice each time it reconnects, to have taken back an
-		// opt-out this pocketd missed while it was down.
-		time.AfterFunc(time.Minute, func() { crashreport.Replay(home, settings.CrashReports()) })
+		consent = crashreport.NewConsent(home)
 	}
 	o, err := openOrchestrator(home, settings, d.Agents, h, inherited.MCPFD)
 	if err != nil {
@@ -495,14 +494,14 @@ func serve(sock, handed string) error {
 		WS: ws, AskOpen: d.AskOpen,
 		Status:     status,
 		LaunchExit: l.Exited,
-		ConfigSet: networkSetter(&live, settings, func() {
+		ConfigSet: tellCrashes(consent, networkSetter(&live, settings, func() {
 			mon.Set(func(s *proto.HostState) { s.Tailnet = live.Load().Tailnet() })
 		}, configSetter(l, settings, func() {
 			select {
 			case kick <- struct{}{}:
 			default:
 			}
-		})),
+		}))),
 		Upgrade:  up.run,
 		LoginEnv: d.LoginEnv,
 		TrashDir: filepath.Join(home, "trash"),

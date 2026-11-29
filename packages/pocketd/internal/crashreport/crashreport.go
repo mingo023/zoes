@@ -16,6 +16,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -32,6 +33,8 @@ type Frame struct {
 
 // Crash drops a panic's message, which can hold anything, but keeps a fatal error's in Where: the runtime writes it.
 type Crash struct {
+	at        int
+	consented bool
 	// Version is the pocketd that wrote it, from the line serve writes before it sets the crash output.
 	Version string
 	Kind    string
@@ -39,36 +42,56 @@ type Crash struct {
 	Frames  []Frame
 }
 
-// Replay sends the crashes written to home/logs/launchd.log since the last call, if on, and remembers how far it read
-// either way, so turning reports on later never sends an old crash.
+// Consent hands the user's choice, as this Mac's desktop states it, to this run's crash replay.
+type Consent struct {
+	home   string
+	replay sync.Once
+}
+
+func NewConsent(home string) *Consent { return &Consent{home: home} }
+
+// Told marks the choice in launchd.log, so a crash after it is known to have been captured with consent, and replays
+// once per run on the first word: a pocketd the desktop never reaches sends nothing.
+func (c *Consent) Told(on bool) {
+	appendLine(filepath.Join(c.home, "logs", "launchd.log"), fmt.Sprintf("%s%t", consentMark, on))
+	c.replay.Do(func() { go Replay(c.home, on) })
+}
+
+const consentMark = "pocketd telemetry.crashes="
+
+// Replay sends the crashes written to home/logs/launchd.log since the last call that were captured with consent, if
+// on, and remembers how far it read either way, so turning reports on later never sends an old crash.
 func Replay(home string, on bool) {
 	logs := filepath.Join(home, "logs")
-	text, err := unread(filepath.Join(logs, "launchd.log"), filepath.Join(logs, "launchd.log.reported"))
+	text, from, err := unread(filepath.Join(logs, "launchd.log"), filepath.Join(logs, "launchd.log.reported"))
 	if err != nil || !on {
 		return
 	}
 	for _, c := range Parse(text) {
+		if c.at < from || !c.consented {
+			continue
+		}
 		payload := c.Payload(osVersion())
 		outcome := send(dsn, payload)
 		appendRecord(filepath.Join(logs, "telemetry.jsonl"), outcome, payload)
 	}
 }
 
-// unread is what log gained since the offset kept in mark, which it moves to the end. A log shorter than the mark
-// was started again, so it reads from the top.
-func unread(log, mark string) (string, error) {
+// unread is the whole log, for the version and consent marks before the offset kept in mark, and that offset, which it
+// moves to the end. A log shorter than the mark was started again, so it reads from the top.
+func unread(log, mark string) (string, int, error) {
 	data, err := os.ReadFile(log)
 	if err != nil {
-		return "", err
+		return "", 0, err
 	}
 	from, _ := strconv.Atoi(strings.TrimSpace(readString(mark)))
 	if from < 0 || from > len(data) {
 		from = 0
 	}
 	if err := os.WriteFile(mark, []byte(strconv.Itoa(len(data))), 0o600); err != nil {
-		return "", err
+		return "", 0, err
 	}
-	return string(data[from:]), nil
+	return string(data), from, nil
 }
 
 func readString(path string) string {
@@ -80,44 +103,62 @@ var (
 	argsRE  = regexp.MustCompile(`\([^()]*\)$`)
 	inGorRE = regexp.MustCompile(` in goroutine \d+$`)
 	fileRE  = regexp.MustCompile(`^\s+(.+):(\d+)(?: \+0x[0-9a-f]+)?$`)
+	headRE  = regexp.MustCompile(`^goroutine \d+ \[.*\]:$`)
+	// What a frame and a runtime fatal error may say; anything else is dropped as possible message text.
+	funcRE  = regexp.MustCompile(`^[A-Za-z0-9_./*()\[\]{},-]+$`)
+	nameRE  = regexp.MustCompile(`^[A-Za-z0-9_.-]+$`)
+	fatalRE = regexp.MustCompile(`^[a-z0-9 :;,'!_./()-]{1,120}$`)
 )
 
 func Parse(text string) []Crash {
 	var out []Crash
 	var cur *Crash
-	stack, version := false, ""
-	for _, line := range strings.Split(text, "\n") {
+	version, consented := "", false
+	message, stack, orphan := false, false, false
+	at := 0
+	for _, line := range strings.SplitAfter(text, "\n") {
+		start := at
+		at += len(line)
+		line = strings.TrimSuffix(line, "\n")
 		switch {
+		case message:
+			// A panic's message can run over lines and say anything, up to the first goroutine's header.
+			if headRE.MatchString(line) {
+				message, stack = false, true
+			}
+		case stack:
+			switch {
+			case strings.TrimSpace(line) == "" || headRE.MatchString(line):
+				cur, stack = nil, false
+			case fileRE.MatchString(line):
+				m := fileRE.FindStringSubmatch(line)
+				if n := len(cur.Frames); !orphan && n > 0 && cur.Frames[n-1].File == "" && nameRE.MatchString(filepath.Base(m[1])) {
+					cur.Frames[n-1].File = filepath.Base(m[1])
+					cur.Frames[n-1].Line, _ = strconv.Atoi(m[2])
+				}
+				orphan = false
+			default:
+				fn := strings.TrimPrefix(line, "created by ")
+				fn = inGorRE.ReplaceAllString(argsRE.ReplaceAllString(fn, ""), "")
+				orphan = !funcRE.MatchString(fn) || len(cur.Frames) >= maxFrames
+				if !orphan {
+					cur.Frames = append(cur.Frames, Frame{Function: fn})
+				}
+			}
+		case strings.HasPrefix(line, consentMark):
+			consented = strings.TrimPrefix(line, consentMark) == "true"
 		case strings.HasPrefix(line, "pocketd "):
-			version, cur = strings.TrimPrefix(line, "pocketd "), nil
-		case strings.HasPrefix(line, "panic: "):
-			out = append(out, Crash{Version: version, Kind: "panic"})
-			cur, stack = &out[len(out)-1], false
-		case strings.HasPrefix(line, "fatal error: "):
-			out = append(out, Crash{Version: version, Kind: "fatal error", Where: strings.TrimPrefix(line, "fatal error: ")})
-			cur, stack = &out[len(out)-1], false
-		case cur == nil:
-		case strings.HasPrefix(line, "goroutine ") && strings.HasSuffix(line, ":"):
-			if len(cur.Frames) > 0 {
-				cur = nil
-				continue
+			version, consented = strings.TrimPrefix(line, "pocketd "), false
+		case strings.HasPrefix(line, "panic: "), strings.HasPrefix(line, "fatal error: "):
+			c := Crash{Version: version, Kind: "panic", consented: consented, at: start}
+			if fatal, ok := strings.CutPrefix(line, "fatal error: "); ok {
+				c.Kind = "fatal error"
+				if fatalRE.MatchString(fatal) {
+					c.Where = fatal
+				}
 			}
-			stack = true
-		case !stack:
-		case strings.TrimSpace(line) == "":
-			if len(cur.Frames) > 0 {
-				cur = nil
-			}
-		case fileRE.MatchString(line):
-			m := fileRE.FindStringSubmatch(line)
-			if n := len(cur.Frames); n > 0 && cur.Frames[n-1].File == "" {
-				cur.Frames[n-1].File = filepath.Base(m[1])
-				cur.Frames[n-1].Line, _ = strconv.Atoi(m[2])
-			}
-		case len(cur.Frames) < maxFrames:
-			fn := strings.TrimPrefix(line, "created by ")
-			fn = inGorRE.ReplaceAllString(argsRE.ReplaceAllString(fn, ""), "")
-			cur.Frames = append(cur.Frames, Frame{Function: fn})
+			out = append(out, c)
+			cur, message = &out[len(out)-1], true
 		}
 	}
 	for i := range out {
@@ -215,13 +256,16 @@ func envelope(payload map[string]any) ([]byte, error) {
 // appendRecord matches telemetry::log::Record, since the desktop reads this file.
 func appendRecord(path, outcome string, payload map[string]any) {
 	line, err := json.Marshal(map[string]any{"at": time.Now().Unix(), "kind": "crash", "from": "pocketd", "outcome": outcome, "payload": payload})
-	if err != nil {
-		return
+	if err == nil {
+		appendLine(path, string(line))
 	}
+}
+
+func appendLine(path, line string) {
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
 	if err != nil {
 		return
 	}
 	defer f.Close()
-	f.Write(append(line, '\n'))
+	f.WriteString(line + "\n")
 }
