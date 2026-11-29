@@ -15,7 +15,7 @@ impl RepoForm {
         let chosen = self.draft.icon.clone();
         let letters = initials(name);
         let mark = match &chosen {
-            Some(ProjectIcon::Emoji(e)) => div().text_size(px(60.)).child(ui::emoji(e, 72.)),
+            Some(ProjectIcon::Emoji(e)) => div().text_size(px(60.)).child(ui::emoji(e, 64.)),
             Some(ProjectIcon::Image(path)) => div().size_full().child(ui::Mark::Image { path: path.clone(), letters }.fill(MARK_RADIUS)),
             None => div()
                 .size_full()
@@ -99,7 +99,7 @@ impl RepoForm {
                 .cursor_pointer()
                 .when(on, |d| d.bg(FILL_3))
                 .hover(|d| d.bg(FILL_2))
-                .child(ui::emoji(e, 24.))
+                .child(ui::emoji(e, 26.))
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                     let draft = &mut this.draft;
                     draft.icon = (draft.icon != Some(ProjectIcon::Emoji(e.into()))).then(|| ProjectIcon::Emoji(e.into()));

@@ -417,7 +417,7 @@ pub fn emoji(e: &str, size: f32) -> AnyElement {
     }
 }
 
-const PIXEL_FILL: f32 = 0.8;
+const PIXEL_FILL: f32 = 0.9;
 
 /// What a repository's tile shows: its letters, or an emoji or picture chosen in their place.
 #[derive(Clone, Debug, PartialEq)]

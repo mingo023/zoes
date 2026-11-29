@@ -191,7 +191,7 @@ fn menu_item<V: 'static>(item: &MenuItem, send: Send<V>, cx: &mut Context<V>) ->
                     .cursor_pointer()
                     .hover(|d| d.bg(FILL_2))
                     .when(chosen.as_deref() == Some(e), |d| d.bg(FILL_3))
-                    .child(ui::emoji(e, 22.))
+                    .child(ui::emoji(e, 24.))
                     .on_click(picks(&action, send, cx))
             });
             div().py(px(4.)).flex().flex_wrap().children(icons).into_any_element()
