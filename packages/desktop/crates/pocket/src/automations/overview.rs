@@ -121,7 +121,7 @@ impl Automations {
                             .child(div().font_weight(FontWeight::SEMIBOLD).child(name))
                             .child(div().text_color(TEXT_3).child(format!("· {}", ago_long(run.started_at, now_ms())))),
                     )
-                    .child(div().line_clamp(2).child(ask)),
+                    .child(ask),
             )
             .children(open)
             .children(answers.into_iter().flatten())
@@ -188,6 +188,7 @@ impl Automations {
     fn feed_row(&self, i: usize, r: &Run, now: i64, cx: &mut Context<Self>) -> Div {
         let name = self.name_of(&r.automation_id);
         let note = [&r.summary, &r.why].into_iter().find(|t| !t.is_empty()).cloned().unwrap_or_else(|| label(r.status).to_string());
+        let why = (!r.summary.is_empty() && !r.why.is_empty()).then(|| r.why.clone());
         let agent = r.agent_id.clone();
         let open = (!agent.is_empty()).then(|| {
             div()
@@ -223,7 +224,18 @@ impl Automations {
                     .child(div().truncate().text_size(px(13.)).font_weight(FontWeight::SEMIBOLD).child(name))
                     .child(div().truncate().text_size(px(12.)).text_color(TEXT_3).child(trigger_text(r, &Local))),
             )
-            .child(div().flex_1().min_w_0().line_clamp(2).text_size(px(12.5)).line_height(px(18.)).text_color(TEXT_2).child(note))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .gap(px(2.))
+                    .text_size(px(12.5))
+                    .line_height(px(18.))
+                    .child(div().line_clamp(2).text_color(TEXT_2).child(note))
+                    .children(why.map(|w| div().text_color(TEXT_3).child(w))),
+            )
             .child(
                 div()
                     .w(px(120.))

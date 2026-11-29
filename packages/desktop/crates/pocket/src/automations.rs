@@ -84,6 +84,12 @@ impl Automations {
     /// Keeps the feed's filter true to the latest snapshot.
     pub(crate) fn changed(&mut self, data: Arc<Snapshot>) {
         self.filter = keep_filter(self.filter.take(), &data.items);
+        // A card's ⋯ menu is held by its place in the list, so it shuts once another automation takes that place.
+        if let Some(Menu::More(i)) = self.menu
+            && self.data.items.get(i).map(|a| &a.id) != data.items.get(i).map(|a| &a.id)
+        {
+            self.menu = None;
+        }
         self.data = data;
     }
 
