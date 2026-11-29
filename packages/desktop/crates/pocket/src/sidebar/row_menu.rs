@@ -286,7 +286,7 @@ impl Desktop {
         match action {
             MenuAction::ProjectSettings(p) => {
                 self.select_project(p, cx);
-                self.project_settings(&crate::actions::ProjectSettings, window, cx);
+                self.project_settings(window, cx);
                 return;
             }
             MenuAction::Keep(p) => return self.keep_project(&p, cx),
