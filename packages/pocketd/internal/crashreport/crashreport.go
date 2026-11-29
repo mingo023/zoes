@@ -32,21 +32,23 @@ type Frame struct {
 
 // Crash drops a panic's message, which can hold anything, but keeps a fatal error's in Where: the runtime writes it.
 type Crash struct {
-	Kind   string
-	Where  string
-	Frames []Frame
+	// Version is the pocketd that wrote it, from the line serve writes before it sets the crash output.
+	Version string
+	Kind    string
+	Where   string
+	Frames  []Frame
 }
 
 // Replay sends the crashes written to home/logs/launchd.log since the last call, if on, and remembers how far it read
 // either way, so turning reports on later never sends an old crash.
-func Replay(home, version string, on bool) {
+func Replay(home string, on bool) {
 	logs := filepath.Join(home, "logs")
 	text, err := unread(filepath.Join(logs, "launchd.log"), filepath.Join(logs, "launchd.log.reported"))
 	if err != nil || !on {
 		return
 	}
 	for _, c := range Parse(text) {
-		payload := c.Payload(version, osVersion())
+		payload := c.Payload(osVersion())
 		outcome := send(dsn, payload)
 		appendRecord(filepath.Join(logs, "telemetry.jsonl"), outcome, payload)
 	}
@@ -83,14 +85,16 @@ var (
 func Parse(text string) []Crash {
 	var out []Crash
 	var cur *Crash
-	stack := false
+	stack, version := false, ""
 	for _, line := range strings.Split(text, "\n") {
 		switch {
+		case strings.HasPrefix(line, "pocketd "):
+			version, cur = strings.TrimPrefix(line, "pocketd "), nil
 		case strings.HasPrefix(line, "panic: "):
-			out = append(out, Crash{Kind: "panic"})
+			out = append(out, Crash{Version: version, Kind: "panic"})
 			cur, stack = &out[len(out)-1], false
 		case strings.HasPrefix(line, "fatal error: "):
-			out = append(out, Crash{Kind: "fatal error", Where: strings.TrimPrefix(line, "fatal error: ")})
+			out = append(out, Crash{Version: version, Kind: "fatal error", Where: strings.TrimPrefix(line, "fatal error: ")})
 			cur, stack = &out[len(out)-1], false
 		case cur == nil:
 		case strings.HasPrefix(line, "goroutine ") && strings.HasSuffix(line, ":"):
@@ -134,12 +138,12 @@ func firstOwnFrame(frames []Frame) string {
 }
 
 // Payload has the same shape the desktop sends.
-func (c Crash) Payload(version, os string) map[string]any {
+func (c Crash) Payload(os string) map[string]any {
 	frames := c.Frames
 	if frames == nil {
 		frames = []Frame{}
 	}
-	return map[string]any{"kind": c.Kind, "where": c.Where, "frames": frames, "app": version, "os": os, "from": "pocketd"}
+	return map[string]any{"kind": c.Kind, "where": c.Where, "frames": frames, "app": c.Version, "os": os, "from": "pocketd"}
 }
 
 func osVersion() string {

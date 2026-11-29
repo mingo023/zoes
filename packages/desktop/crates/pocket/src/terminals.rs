@@ -375,6 +375,8 @@ impl Desktop {
                 self.terminals.update(cx, |t, _| t.reconnected());
                 self.terminal.forget_selections(cx);
                 self.daemon.send(json!({"op": "list"}));
+                // pocketd may have missed a change while it was down; it waits a minute before sending crashes.
+                self.apply_privacy(cx);
             }
             ("down", None) => {
                 self.terminals.update(cx, |t, _| t.disconnected(Instant::now()));

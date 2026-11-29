@@ -54,7 +54,7 @@ func TestAPanicKeepsFileNamesAndDropsItsMessage(t *testing.T) {
 			t.Errorf("frame %d = %+v, want %+v", i, c.Frames[i], want[i])
 		}
 	}
-	out, _ := json.Marshal(c.Payload("0.1.70", "macOS 26.1"))
+	out, _ := json.Marshal(c.Payload("macOS 26.1"))
 	for _, leak := range []string{"someone", "secret", "sk-live", "0x1400", "main.main"} {
 		if strings.Contains(string(out), leak) {
 			t.Errorf("payload carries %q: %s", leak, out)
@@ -63,9 +63,12 @@ func TestAPanicKeepsFileNamesAndDropsItsMessage(t *testing.T) {
 }
 
 func TestAFatalErrorKeepsTheRuntimesWords(t *testing.T) {
-	crashes := Parse("noise\n" + goFatal + "\n" + goPanic)
+	crashes := Parse("pocketd 0.1.69\n" + goFatal + "\npocketd 0.1.70\n" + goPanic)
 	if len(crashes) != 2 || crashes[0].Kind != "fatal error" || crashes[0].Where != "concurrent map writes" || crashes[1].Kind != "panic" {
 		t.Fatalf("crashes = %+v", crashes)
+	}
+	if crashes[0].Payload("macOS 26.1")["app"] != "0.1.69" || crashes[1].Version != "0.1.70" {
+		t.Fatalf("each crash should carry the version that wrote it: %+v", crashes)
 	}
 	if f := crashes[0].Frames; len(f) != 1 || f[0] != (Frame{"pocketd/internal/hub.(*Hub).add", "hub.go", 50}) {
 		t.Fatalf("frames = %+v", f)
@@ -99,8 +102,8 @@ func records(t *testing.T, h string) []map[string]any {
 
 func TestACrashFromWhileReportsWereOffIsNeverSent(t *testing.T) {
 	h := home(t, goPanic)
-	Replay(h, "0.1.70", false)
-	Replay(h, "0.1.70", true)
+	Replay(h, false)
+	Replay(h, true)
 	if r := records(t, h); len(r) != 0 {
 		t.Fatalf("records = %v", r)
 	}
@@ -108,14 +111,14 @@ func TestACrashFromWhileReportsWereOffIsNeverSent(t *testing.T) {
 
 func TestEachCrashIsRecordedOnceAndAgainAfterTheLogStartsOver(t *testing.T) {
 	h := home(t, goPanic)
-	Replay(h, "0.1.70", true)
-	Replay(h, "0.1.70", true)
+	Replay(h, true)
+	Replay(h, true)
 	r := records(t, h)
 	if len(r) != 1 || r[0]["outcome"] != "no_key" || r[0]["from"] != "pocketd" || r[0]["kind"] != "crash" {
 		t.Fatalf("records = %v", r)
 	}
 	os.WriteFile(filepath.Join(h, "logs", "launchd.log"), []byte(goFatal), 0o600)
-	Replay(h, "0.1.70", true)
+	Replay(h, true)
 	if r := records(t, h); len(r) != 2 || r[1]["payload"].(map[string]any)["where"] != "concurrent map writes" {
 		t.Fatalf("records = %v", r)
 	}
@@ -134,7 +137,7 @@ func TestACrashGoesToSentryAsAnEnvelope(t *testing.T) {
 	}))
 	defer srv.Close()
 	dsn := strings.Replace(srv.URL, "://", "://pub@", 1) + "/7"
-	if got := send(dsn, Parse(goPanic)[0].Payload("0.1.70", "macOS 26.1")); got != "sent" {
+	if got := send(dsn, Parse(goPanic)[0].Payload("macOS 26.1")); got != "sent" {
 		t.Fatalf("send = %s", got)
 	}
 	if !strings.HasPrefix(path, "/api/7/envelope/?sentry_key=pub&") || len(lines) != 3 {
