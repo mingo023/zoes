@@ -41,12 +41,14 @@ impl Record {
 }
 
 pub fn append(path: &Path, record: &Record) {
-    let Ok(line) = serde_json::to_string(record) else { return };
+    let Ok(mut line) = serde_json::to_string(record) else { return };
+    line.push('\n');
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).ok();
     }
     if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
-        writeln!(f, "{line}").ok();
+        // One write, so a record pocketd appends at the same moment can't land inside this one.
+        f.write_all(line.as_bytes()).ok();
     }
 }
 

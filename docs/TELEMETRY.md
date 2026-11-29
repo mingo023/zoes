@@ -47,4 +47,4 @@ Every report is appended to `logs/telemetry.jsonl` in the Zoes home, by the desk
 
 ## Keys
 
-Keys are fixed at build time: `ZOES_SENTRY_DSN` and `ZOES_POSTHOG_KEY` in the environment of `scripts/release-mac.sh` or `scripts/release-desktop.sh`. Cargo reads both for the desktop, and the scripts pass the DSN to pocketd with `-X pocketd/internal/crashreport.dsn`. A build without them sends nothing and records `no_key`.
+Keys are fixed at build time: `ZOES_SENTRY_DSN` and `ZOES_POSTHOG_KEY` in the environment of `scripts/release-mac.sh` or `scripts/release-desktop.sh`. The release workflows read them from the repository's Actions variables of the same names. Cargo reads both for the desktop, and the scripts pass the DSN to pocketd with `-X pocketd/internal/crashreport.dsn`. A build without them sends nothing and records `no_key`.

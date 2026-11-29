@@ -76,6 +76,10 @@ impl Telemetry {
         self.usage.store(choice.usage, Ordering::Relaxed);
     }
 
+    pub fn crashes(&self) -> bool {
+        self.crashes.load(Ordering::Relaxed)
+    }
+
     pub fn log_path(&self) -> &Path {
         &self.log
     }

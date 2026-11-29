@@ -42,6 +42,8 @@ pub(crate) struct Reports(pub(crate) Arc<Telemetry>);
 
 impl Global for Reports {}
 
+static TELL_POCKETD: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 pub(crate) fn choice(store: &Store) -> Choice {
     Choice { crashes: store.privacy.crashes, usage: store.privacy.usage }
 }
@@ -209,15 +211,20 @@ impl Desktop {
 
     /// Only this Mac's pocketd is told, so a host's pocketd never sends crashes.
     pub(crate) fn apply_privacy(&mut self, cx: &mut Context<Self>) {
-        if let Some(reports) = cx.try_global::<Reports>() {
-            reports.0.set(choice(&self.store));
-        }
+        let Some(reports) = cx.try_global::<Reports>().map(|r| r.0.clone()) else { return };
+        reports.set(choice(&self.store));
         if self.capturing {
             return;
         }
         // Quietly: a pocketd older than this build refuses the key until it updates, and this runs again each launch.
-        let op = serde_json::json!({"op": "config-set", "key": "telemetry.crashes", "text": self.store.privacy.crashes.to_string()});
-        cx.background_executor().spawn(async move { daemon::request(&op) }).detach();
+        cx.background_executor()
+            .spawn(async move {
+                // Sends run one at a time and each reads the choice once it holds the lock, so a quick on then off can't
+                // leave pocketd on.
+                let _turn = TELL_POCKETD.lock();
+                daemon::request(&serde_json::json!({"op": "config-set", "key": "telemetry.crashes", "text": reports.crashes().to_string()}))
+            })
+            .detach();
     }
 
     pub(crate) fn track(&self, event: Event, cx: &mut Context<Self>) {
