@@ -170,27 +170,27 @@ impl Desktop {
     /// The look of the space just left, fading out over the new one while the sidebar slides: its wash, or the plain
     /// window for a space without one.
     pub(crate) fn fading_wash(&self, window: &Window, cx: &App) -> Option<AnyElement> {
-        let (n, was) = self.wash_left(cx)?;
+        let (n, was, shown) = self.wash_left(cx)?;
         let layer = match was {
             Some(look) => layer(look, is_dark(), window.viewport_size()),
             None => div().absolute().inset_0().bg(window_fill()),
         };
-        Some(layer.with_animation(("wash-fade", n as usize), wash_fade(), |d, t| d.opacity(1. - t)).into_any_element())
+        Some(layer.with_animation(("wash-fade", n as usize), wash_fade(), move |d, t| d.opacity(shown * (1. - t))).into_any_element())
     }
 
     /// The slide's number while the sidebar leaves a washed space for one without a wash, so its fill fades in.
     pub(crate) fn unwashing(&self, cx: &App) -> Option<u64> {
-        self.wash_left(cx).filter(|(_, was)| was.is_some() && self.wash().is_none()).map(|(n, _)| n)
+        self.wash_left(cx).filter(|(_, was, _)| was.is_some() && self.wash().is_none()).map(|(n, ..)| n)
     }
 
-    /// The switch in flight and the wash of the space it left, when that differs from the one on screen.
-    fn wash_left(&self, cx: &App) -> Option<(u64, Option<&SpaceLook>)> {
+    /// The switch in flight, the wash of the space it left when that differs from the one on screen, and how much of it showed.
+    fn wash_left(&self, cx: &App) -> Option<(u64, Option<&SpaceLook>, f32)> {
         if cx.reduce_motion() || self.capturing {
             return None;
         }
-        let (n, from) = self.spaces.leaving(Instant::now())?;
+        let (n, from, shown) = self.spaces.leaving(Instant::now())?;
         let was = self.space_look(from).filter(|l| !l.colours.is_empty());
-        (was != self.wash()).then_some((n, was))
+        (was != self.wash()).then_some((n, was, shown))
     }
 
     pub(crate) fn open_theme_card(&mut self, cx: &mut Context<Self>) {

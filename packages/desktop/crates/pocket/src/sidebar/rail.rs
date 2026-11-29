@@ -51,6 +51,8 @@ pub(crate) struct RailFrame {
     pub(crate) aside: bool,
     /// The project switcher, offered only while no sidebar lists the projects.
     pub(crate) project: Option<ui::Mark>,
+    /// The space's theme washes the window, and shows through the title bar above the rail.
+    pub(crate) washed: bool,
     pub(crate) spaces: Entity<Switcher>,
     pub(crate) palette: bool,
     pub(crate) search_keys: String,
@@ -116,19 +118,8 @@ impl Render for Rail {
         let add =
             tipped(rail_button("nav-add-host", "plus", false), "Add a host").on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(RailEvent::AddHost)));
         // Only the machines scroll, so search, the pages and Settings stay in reach however many there are.
-        let machines = div()
-            .id("nav-spaces")
-            .flex_1()
-            .min_h_0()
-            .w_full()
-            .pt(px(2.))
-            .overflow_y_scroll()
-            .flex()
-            .flex_col()
-            .items_center()
-            .gap(px(6.))
-            .child(f.spaces.clone())
-            .child(add);
+        let machines =
+            div().id("nav-spaces").flex_shrink_1().min_h_0().w_full().pt(px(2.)).overflow_y_scroll().flex().flex_col().items_center().child(f.spaces.clone());
         let settings = tipped(rail_button("nav-settings", "settings", f.screen == Screen::Settings), "Settings")
             .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(RailEvent::Settings)));
         let bars = f.usage.iter().map(|&(p, left, level)| {
@@ -138,10 +129,13 @@ impl Render for Rail {
         // The divider starts under the header so it doesn't cut through the traffic lights, which overhang the rail.
         let divider = div().absolute().top(px(HEADER)).bottom_0().right_0().w(px(0.5)).bg(SEPARATOR);
         let separator = div().flex_none().w(px(20.)).h(px(0.5)).my(px(4.)).bg(SEPARATOR);
-        // Solid under the nav fill, so a space's wash never shows through the rail, glass or not.
+        // Solid under the nav fill, so a space's wash never shows through the rail, glass or not. It starts under the
+        // header: the traffic lights overhang the rail, and the title bar behind them stays one piece with the sidebar's.
+        let fill = div().absolute().top(px(HEADER)).bottom_0().left_0().right_0().bg(crate::spaces::wash::card_fill()).child(div().size_full().bg(nav_fill()));
+        let title_bar = div().absolute().top_0().left_0().right_0().h(px(HEADER)).when(!f.washed, |d| d.bg(nav_fill()));
         root.child(
-            div().w(px(RAIL)).flex_none().h_full().bg(crate::spaces::wash::card_fill()).child(
-                drag_area(div().bg(nav_fill()))
+            div().relative().w(px(RAIL)).flex_none().h_full().child(fill).child(title_bar).child(
+                drag_area(div())
                     .relative()
                     .size_full()
                     .pt(px(HEADER + 7.))
@@ -158,9 +152,11 @@ impl Render for Rail {
                     .children(pages)
                     .child(separator)
                     .child(machines)
+                    .child(add)
                     .child(
                         div()
                             .flex_none()
+                            .mt_auto()
                             .pt(px(6.))
                             .flex()
                             .flex_col()
@@ -185,6 +181,7 @@ impl Desktop {
         let frame = RailFrame {
             aside: self.layout == Layout::Sidebars,
             project,
+            washed: self.wash().is_some(),
             spaces: self.rail_spaces(&order, &current, cx),
             palette: self.overlay == Some(Overlay::Palette),
             search_keys: crate::settings::hint(&crate::actions::OpenPalette, cx).map(|k| format!(" \u{b7} {k}")).unwrap_or_default(),

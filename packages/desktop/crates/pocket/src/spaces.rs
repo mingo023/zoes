@@ -235,6 +235,8 @@ struct Slide {
     n: u64,
     heading: Heading,
     at: Instant,
+    /// How much of the space left still shows as the slide starts: all of it, unless a switch cut a slide short.
+    shown: f32,
 }
 
 /// Which space the sidebar shows, and the transient state of its switching.
@@ -309,7 +311,11 @@ impl Spaces {
             }
         }
         self.switches += 1;
-        self.slide = Some(Slide { n: self.switches, heading: heading(order, &from, &to), at: now });
+        let shown = self
+            .slide
+            .filter(|s| now.duration_since(s.at) < SLIDE)
+            .map_or(1., |s| ease_out_quint()(now.duration_since(s.at).as_secs_f32() / SLIDE.as_secs_f32()));
+        self.slide = Some(Slide { n: self.switches, heading: heading(order, &from, &to), at: now, shown });
         self.before = Some(from);
         self.shown = to;
         true
@@ -330,8 +336,9 @@ impl Spaces {
         self.slide.filter(|s| now.duration_since(s.at) < SLIDE).map(|s| (s.n, s.heading))
     }
 
-    pub(crate) fn leaving(&self, now: Instant) -> Option<(u64, &Space)> {
-        Some((self.sliding(now)?.0, self.before.as_ref()?))
+    pub(crate) fn leaving(&self, now: Instant) -> Option<(u64, &Space, f32)> {
+        let slide = self.slide.filter(|s| now.duration_since(s.at) < SLIDE)?;
+        Some((slide.n, self.before.as_ref()?, slide.shown))
     }
 
     /// The spaces last seen unreachable.
@@ -451,8 +458,10 @@ impl Desktop {
             self.land(&to, back_to_session, window, cx);
         }
         self.land_draft(window, cx);
-        // Landing selects the space's session, which brings up Sessions.
-        self.screen = screen;
+        // Landing brings up Sessions and focuses its prompt; open the page again so it shows and keeps the focus.
+        if screen != Screen::Sessions {
+            self.go_to_screen(screen, window, cx);
+        }
         cx.notify();
     }
 
@@ -724,8 +733,20 @@ mod tests {
         let mut s = Spaces::new(None);
         assert_eq!(s.leaving(now), None);
         s.go(host("devbox"), &order, now, None);
-        assert_eq!(s.leaving(now), Some((1, &Space::Local)));
+        assert_eq!(s.leaving(now), Some((1, &Space::Local, 1.)));
         assert_eq!(s.leaving(now + SLIDE), None);
+    }
+
+    #[test]
+    fn a_switch_cutting_a_slide_short_fades_from_what_still_showed() {
+        let (order, now) = (spaces(), Instant::now());
+        let mut s = Spaces::new(None);
+        s.go(host("devbox"), &order, now, None);
+        let half = now + SLIDE / 2;
+        s.go(Space::Local, &order, half, None);
+        let (_, from, shown) = s.leaving(half).unwrap();
+        assert_eq!(from, &host("devbox"));
+        assert!(shown > 0.5 && shown < 1., "{shown}");
     }
 
     #[test]
