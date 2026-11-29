@@ -1,0 +1,278 @@
+//! The collapsed sidebar as a drawer: resting the pointer on the window's left edge floats the rail and the sidebar in
+//! over the page, traffic lights and all, and they leave again once the pointer does.
+
+use crate::desktop::Desktop;
+use crate::desktop::chrome::{LIGHTS_AT, RAIL, Screen, lights_hidden};
+use crate::region;
+use gpui_kit::*;
+use std::time::{Duration, Instant};
+use theme::*;
+
+/// How long the pointer rests on the edge before the drawer comes out, so passing over it does nothing.
+const DWELL: Duration = Duration::from_millis(300);
+/// How long the drawer stays after the pointer leaves, so a slip past its edge doesn't shut it.
+const LINGER: Duration = Duration::from_millis(280);
+const EDGE: f32 = 8.;
+const INSET: f32 = 6.;
+const SLIDE: Duration = Duration::from_millis(220);
+/// The window's traffic lights, as AppKit draws them on macOS 26, in points: each button's side, and from one to the next.
+const LIGHT: f32 = 14.;
+const LIGHT_PITCH: f32 = 23.;
+
+#[derive(Clone, Copy)]
+pub(crate) enum Spot {
+    Edge,
+    Drawer,
+}
+
+#[derive(Default)]
+pub(crate) struct Drawer {
+    pub(crate) open: bool,
+    edge: bool,
+    over: bool,
+    /// Bumped by each move on or off the edge or the drawer; a wait settles only if none came after it.
+    turn: u64,
+    /// How many times it has come out, keying its slide so each opening plays it.
+    opened: u64,
+    wait: Option<Task<()>>,
+    /// When it last came out or went back in; the window's own lights show in it once it has slid all the way out.
+    moved_at: Option<Instant>,
+    /// The traffic lights as last set on the window.
+    lights: Option<Lights>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Lights {
+    hidden: bool,
+    in_drawer: bool,
+}
+
+impl Drawer {
+    /// Notes the pointer on or off `spot`, returning the turn the wait it starts settles.
+    fn point(&mut self, spot: Spot, on: bool) -> u64 {
+        match spot {
+            Spot::Edge => self.edge = on,
+            Spot::Drawer => self.over = on,
+        }
+        self.turn += 1;
+        self.turn
+    }
+
+    /// Whether the drawer should be out: the pointer on the edge, or on the open drawer or a menu it opened.
+    fn wanted(&self, menu: bool) -> bool {
+        self.edge || (self.open && (self.over || menu))
+    }
+
+    /// Opens or shuts the drawer `now` as the pointer wants, if nothing moved since `turn`; returns whether it changed.
+    fn settle(&mut self, turn: u64, menu: bool, now: Instant) -> bool {
+        if turn != self.turn || self.open == self.wanted(menu) {
+            return false;
+        }
+        self.open = !self.open;
+        self.opened += self.open as u64;
+        self.moved_at = Some(now);
+        true
+    }
+
+    /// Whether it is out and done sliding, `now`.
+    fn slid_out(&self, now: Instant) -> bool {
+        self.open && self.moved_at.is_some_and(|t| now.duration_since(t) >= SLIDE)
+    }
+
+    /// Whether it is still sliding back in, `now`.
+    fn leaving(&self, now: Instant) -> bool {
+        !self.open && self.moved_at.is_some_and(|t| now.duration_since(t) < SLIDE)
+    }
+
+    /// Where the window's own traffic lights go `now`, with the lead column `lead` of the way out: AppKit keeps them over
+    /// everything, so they hide while anything slides under them and `drawn_lights` stand in. Settings keeps them.
+    fn lights(&self, settings: bool, lead: f32, now: Instant) -> Lights {
+        let still = if self.open { self.slid_out(now) } else { lead >= 1. };
+        Lights { hidden: !settings && !still, in_drawer: self.open }
+    }
+
+    /// Shuts it at once, with no slide back in.
+    pub(crate) fn shut(&mut self) {
+        (self.open, self.edge, self.over, self.wait, self.moved_at) = (false, false, false, None, None);
+    }
+}
+
+impl Desktop {
+    fn drawer_shown(&self, cx: &App) -> bool {
+        lights_hidden(self.layout, self.screen) && self.sidebar.read(cx).lead.at() == 0.
+    }
+
+    fn point_drawer(&mut self, spot: Spot, on: bool, cx: &mut Context<Self>) {
+        let (turn, open) = self.sidebar.update(cx, |s, _| (s.drawer.point(spot, on), s.drawer.open));
+        let wait = cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(if open { LINGER } else { DWELL }).await;
+            this.update(cx, |d, cx| {
+                if d.sidebar.update(cx, |s, cx| {
+                    let menu = s.menu_open(cx);
+                    s.drawer.settle(turn, menu, Instant::now())
+                }) {
+                    cx.notify();
+                }
+            })
+            .ok();
+        });
+        self.sidebar.update(cx, |s, _| s.drawer.wait = Some(wait));
+    }
+
+    /// Shuts a drawer that can no longer show, as when Settings opens from it, then sets the traffic lights; in the
+    /// drawer they sit as far in from its corner as they do from the window's.
+    pub(crate) fn sync_lights(&mut self, window: &mut Window, cx: &mut App) {
+        if self.sidebar.read(cx).drawer.open && !self.drawer_shown(cx) {
+            self.sidebar.update(cx, |s, _| s.drawer.shut());
+        }
+        let sidebar = self.sidebar.read(cx);
+        let lights = sidebar.drawer.lights(self.screen == Screen::Settings, sidebar.lead.at(), Instant::now());
+        if sidebar.drawer.lights != Some(lights) {
+            self.sidebar.update(cx, |s, _| s.drawer.lights = Some(lights));
+            #[cfg(target_os = "macos")]
+            {
+                let at = (LIGHTS_AT + if lights.in_drawer { INSET } else { 0. }) * self.store.appearance.zoom_factor();
+                window.set_traffic_lights_hidden(lights.hidden);
+                window.set_traffic_light_position(point(px(at), px(at)));
+            }
+        }
+    }
+
+    /// The left edge that brings the drawer out, and the drawer while it's out or sliding back in.
+    pub(crate) fn drawer(&self, window: &Window, cx: &mut Context<Self>) -> Option<Div> {
+        if !self.drawer_shown(cx) {
+            return None;
+        }
+        let edge = div()
+            .id("drawer-edge")
+            .absolute()
+            .top_0()
+            .bottom_0()
+            .left_0()
+            .w(px(EDGE))
+            .on_hover(cx.listener(|this, on: &bool, _, cx| this.point_drawer(Spot::Edge, *on, cx)));
+        let drawer = &self.sidebar.read(cx).drawer;
+        let (open, opened) = (drawer.open, drawer.opened);
+        let panel = (open || drawer.leaving(Instant::now())).then(|| {
+            self.sync_rail(cx);
+            self.sync_aside(cx);
+            let wide = self.aside_width();
+            let width = RAIL + wide;
+            div()
+                .id("drawer")
+                .absolute()
+                .top(px(INSET))
+                .bottom(px(INSET))
+                .w(px(width))
+                .flex()
+                .rounded(px(12.))
+                .overflow_hidden()
+                .bg(crate::spaces::wash::card_fill())
+                .children(self.wash_layer(window))
+                .shadow(vec![ui::ring(SEPARATOR_STRONG, 0.5), ui::shadow(rgba(0x00000014), 2., 8.), ui::shadow(rgba(0x0000002e), 12., 40.)])
+                .on_hover(cx.listener(|this, on: &bool, _, cx| this.point_drawer(Spot::Drawer, *on, cx)))
+                .child(div().flex_none().h_full().child(region::cached(&self.sidebar.read(cx).rail, region::column(RAIL))))
+                .child(div().flex_none().h_full().child(region::cached(&self.sidebar, region::column(wide))))
+                .child(drawn_lights(self.store.appearance.zoom_factor(), window.is_window_active()))
+                .with_animation(
+                    (if open { "drawer-in" } else { "drawer-out" }, opened as usize),
+                    Animation::new(SLIDE).with_easing(ease_out_quint()),
+                    move |d, t| d.left(px(INSET - (width + INSET) * if open { 1. - t } else { t })),
+                )
+        });
+        Some(div().absolute().inset_0().child(edge).children(panel))
+    }
+}
+
+/// The window's traffic lights drawn where they sit, so whatever slides over the sidebar covers them.
+pub(crate) fn drawn_lights(zoom: f32, active: bool) -> Div {
+    let colours = if active {
+        [(0xff5f57ff, 0xe2463fff), (0xfebc2eff, 0xe1a116ff), (0x28c840ff, 0x12ac28ff)]
+    } else if is_dark() {
+        [(0x2f2f2fff, 0x2f2f2fff); 3]
+    } else {
+        [(0xddddddff, 0xd1d1d1ff); 3]
+    };
+    // AppKit zooms where they sit but keeps the buttons their own size.
+    let (side, pitch) = (LIGHT / zoom, LIGHT_PITCH / zoom);
+    div().absolute().top(px(LIGHTS_AT)).left(px(LIGHTS_AT)).children(colours.into_iter().enumerate().map(|(i, (fill, ring))| {
+        div().absolute().left(px(pitch * i as f32)).size(px(side)).rounded_full().bg(rgba(fill)).border(px(0.5)).border_color(rgba(ring))
+    }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Drawer, Lights, SLIDE, Spot};
+    use std::time::Instant;
+
+    #[test]
+    fn the_drawer_comes_out_only_if_the_pointer_is_still_on_the_edge_when_the_wait_ends() {
+        let now = Instant::now();
+        let mut d = Drawer::default();
+        let turn = d.point(Spot::Edge, true);
+        assert!(d.settle(turn, false, now));
+        assert!(d.open);
+
+        let mut d = Drawer::default();
+        let turn = d.point(Spot::Edge, true);
+        d.point(Spot::Edge, false);
+        assert!(!d.settle(turn, false, now), "a wait a later move overtook settles nothing");
+        assert!(!d.open);
+    }
+
+    #[test]
+    fn the_open_drawer_stays_while_the_pointer_is_on_it_or_a_menu_it_opened() {
+        let now = Instant::now();
+        let mut d = Drawer::default();
+        let turn = d.point(Spot::Edge, true);
+        d.settle(turn, false, now);
+        d.point(Spot::Drawer, true);
+        let turn = d.point(Spot::Edge, false);
+        assert!(!d.settle(turn, false, now));
+        let turn = d.point(Spot::Drawer, false);
+        assert!(!d.settle(turn, true, now), "a menu still open holds it");
+        assert!(d.settle(turn, false, now));
+        assert!(!d.open);
+    }
+
+    #[test]
+    fn the_pointer_resting_in_the_drawer_alone_never_brings_it_out() {
+        let now = Instant::now();
+        let mut d = Drawer::default();
+        let turn = d.point(Spot::Drawer, true);
+        assert!(!d.settle(turn, false, now));
+    }
+
+    #[test]
+    fn the_drawer_slides_back_in_when_the_pointer_leaves_but_not_when_it_is_pinned() {
+        let now = Instant::now();
+        let mut d = Drawer::default();
+        let turn = d.point(Spot::Edge, true);
+        d.settle(turn, false, now);
+        let turn = d.point(Spot::Edge, false);
+        d.settle(turn, false, now);
+        assert!(d.leaving(now + SLIDE / 2));
+        assert!(!d.leaving(now + SLIDE), "gone once the slide ends");
+
+        let mut d = Drawer::default();
+        let turn = d.point(Spot::Edge, true);
+        d.settle(turn, false, now);
+        d.shut();
+        assert!(!d.leaving(now));
+    }
+
+    #[test]
+    fn the_windows_lights_show_only_where_nothing_slides_under_them() {
+        let now = Instant::now();
+        let shut = Drawer::default();
+        let at = |lead| shut.lights(false, lead, now);
+        assert_eq!([at(0.), at(0.5), at(1.)].map(|l| l.hidden), [true, true, false]);
+        assert!(!shut.lights(true, 0., now).hidden, "Settings keeps them");
+
+        let mut d = Drawer::default();
+        let turn = d.point(Spot::Edge, true);
+        d.settle(turn, false, now);
+        assert_eq!(d.lights(false, 0., now), Lights { hidden: true, in_drawer: true });
+        assert_eq!(d.lights(false, 0., now + SLIDE), Lights { hidden: false, in_drawer: true });
+    }
+}

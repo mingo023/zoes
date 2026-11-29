@@ -4,7 +4,11 @@ use super::row_menu::{MenuEvent, MenuFrame, menu_button, open_on_right_click};
 use super::sections::{Section, emoji_mark, section_head};
 use super::tree_card::{self, WAIT};
 use super::{Kind, Sidebar, done_name, row_name, with_sub};
-use crate::desktop::chrome::{Column, RowMenu, drag_area, id, seam_handle};
+use crate::desktop::chrome::{Column, RowMenu, drag_area, id, seam_grip};
+use crate::desktop::chrome::{HEADER, LIGHTS, RAIL};
+use crate::inbox::{Inbox, hung};
+use crate::sidebar::rail::inbox_button;
+use crate::sidebar::rail::{slot, tipped};
 use crate::spaces::{Heading, SLIDE_MS};
 use crate::star::Star;
 use crate::updates::{Update, release_url};
@@ -144,11 +148,22 @@ pub(crate) struct ScratchFrame {
 }
 
 #[derive(PartialEq)]
+pub(crate) struct Tools {
+    pub(crate) search_keys: String,
+    pub(crate) unseen: usize,
+    pub(crate) inbox: Option<Entity<Inbox>>,
+}
+
+#[derive(PartialEq)]
 pub(crate) struct AsideFrame {
     pub(crate) width: f32,
     pub(crate) seam: bool,
     /// The space's theme washes the window; the aside is clear over it.
     pub(crate) washed: bool,
+    /// The title bar's sidebar toggle and its rule, both gone from the drawer.
+    pub(crate) collapse: bool,
+    /// Search, over the lists, and the inbox, in the top row beside the space's name.
+    pub(crate) tools: Option<Tools>,
     pub(crate) reduce_motion: bool,
     pub(crate) scratch: Option<ScratchFrame>,
     /// The space's machine can't be reached: its rows show but don't act.
@@ -162,6 +177,9 @@ pub(crate) struct AsideFrame {
 }
 
 pub(crate) enum SidebarEvent {
+    Palette,
+    Bell,
+    Collapse,
     SelectTree { project: String, tree: Option<String>, progress: bool },
     NewPlace(String),
     ToggleProject(String),
@@ -746,7 +764,7 @@ impl Sidebar {
             return d;
         }
         let col = Column::Projects;
-        let handle = seam_handle(("resize-column", col as usize), Axis::Row, move |_: &mut Self, cx| cx.emit(SidebarEvent::ResetWidth(col)), cx)
+        let handle = seam_grip(("resize-column", col as usize), Axis::Row, move |_: &mut Self, cx| cx.emit(SidebarEvent::ResetWidth(col)), cx)
             .right(px(-crate::desktop::chrome::SEAM / 2.))
             .on_drag(col, |_, _, _, cx| {
                 cx.stop_propagation();
@@ -766,8 +784,46 @@ impl Render for Sidebar {
         self.slide_rows(window, cx);
         let root = div().size_full().flex().flex_col();
         let Some(f) = self.frame.as_ref() else { return root };
-        // Clear of the traffic lights, and where the window drags from.
-        let top = drag_area(div()).h(px(42.)).flex_none();
+        // The sidebar's stretch of the title bar: past the traffic lights, which overhang it from the rail, the sidebar
+        // toggle, the space's name, and the inbox.
+        let collapse = f.collapse.then(|| {
+            tipped(slot("aside-collapse", false, 28.).child(icon("sidebar-collapse", 17., TEXT_2)), "Hide sidebar")
+                .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SidebarEvent::Collapse)))
+        });
+        let search = f.tools.as_ref().map(|t| {
+            ui::trigger_field("aside-search", "search", "Search all machines", &t.search_keys)
+                .mt(px(8.))
+                .mx(px(4.))
+                .mb(px(2.))
+                .h(px(32.))
+                .rounded(px(10.))
+                .when(f.washed, |d| d.bg(crate::spaces::wash::card_fill()))
+                .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SidebarEvent::Palette)))
+        });
+        let tools = f.tools.as_ref().map(|t| {
+            let bell = inbox_button("aside-inbox", 28., t.unseen, t.inbox.is_some(), cx.listener(|_, _: &MouseDownEvent, _, cx| cx.emit(SidebarEvent::Bell)));
+            div()
+                .flex_none()
+                .mt(px(6.))
+                .h(px(34.))
+                .flex()
+                .items_center()
+                .child(div().relative().child(bell).children(t.inbox.clone().map(|inbox| hung(32., -8., inbox))))
+        });
+        // The name and the tools each sit 6pt down a 40pt row of their own; lifting them centres them on the title bar.
+        let head = div().flex_1().min_w_0().mt(px(-6.)).flex().gap(px(4.)).child(div().flex_1().min_w_0().child(self.space_header.clone())).children(tools);
+        let top = drag_area(div())
+            .h(px(HEADER))
+            .flex_none()
+            .mx(px(-8.))
+            .pl(px(LIGHTS - RAIL - 15.))
+            .pr(px(8.))
+            .flex()
+            .items_center()
+            .gap(px(4.))
+            .when(f.collapse, |d| d.border_b(px(0.5)).border_color(SEPARATOR))
+            .children(collapse)
+            .child(head);
         let sections = match &f.body {
             Body::Empty(name) => name.iter().map(|n| self.empty_space(n, cx)).collect(),
             Body::Sections(s) => self.sections(s, f, cx),
@@ -804,7 +860,7 @@ impl Render for Sidebar {
             .flex()
             .flex_col()
             .child(top)
-            .child(self.space_header.clone())
+            .children(search)
             .children(scratch)
             .child(self.header.clone())
             .child(body)

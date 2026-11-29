@@ -369,7 +369,7 @@ impl Desktop {
     /// Focus shows no bell to hang the inbox from, so it shuts there.
     pub(crate) fn sync_inbox(&self, cx: &mut App) {
         let inbox = self.inbox(cx);
-        if self.layout == Layout::Focus {
+        if self.layout == Layout::Focus && !self.sidebar.read(cx).drawer.open {
             inbox.update(cx, |i, cx| i.shut(cx));
         } else if inbox.read(cx).open {
             let (cards, observe_only) = (self.inbox_cards(cx), self.agents.observe_only());

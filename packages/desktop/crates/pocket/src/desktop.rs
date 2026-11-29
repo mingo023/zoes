@@ -649,10 +649,7 @@ impl Desktop {
 
     /// The workspace panel shows beside the page.
     pub(crate) fn workspace_shown(&self, cx: &App) -> bool {
-        self.screen == Screen::Sessions
-            && self.sidebar.read(cx).unfocused() > 0.
-            && self.locked_space().is_none()
-            && self.place(cx).is_none_or(|tree| self.shows_session(&tree))
+        self.screen == Screen::Sessions && self.locked_space().is_none() && self.place(cx).is_none_or(|tree| self.shows_session(&tree))
     }
 
     fn main_view(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
@@ -789,7 +786,8 @@ impl Render for Desktop {
         if settings {
             self.sync_settings(cx);
         }
-        let lead = shown.then(|| self.lead(!settings, cx));
+        self.sync_lights(window, cx);
+        let lead = shown.then(|| self.lead(!settings, window, cx));
         let column = if !shown {
             None
         } else if settings {
@@ -809,9 +807,11 @@ impl Render for Desktop {
             }
         });
         let workspace = (shown && self.workspace_shown(cx)).then(|| self.workspace_side(cx));
-        let (page, workspace, lifted) = match wash {
-            Some(_) => (None, None, Some(crate::spaces::wash::lifted(page, workspace))),
-            None => (page, workspace, None),
+        let lead_width = self.lead_width(cx);
+        let (column, page, workspace, lifted) = match wash {
+            Some(_) if !settings => (None, None, None, Some(crate::spaces::wash::lifted(column, page, workspace, lead_width))),
+            Some(_) => (column, None, None, Some(crate::spaces::wash::lifted(None, page, workspace, lead_width))),
+            None => (column, page, workspace, None),
         };
         // The finder opened from the new-session page has no overlay under it.
         let overlay = if shown { self.overlay_view(cx).or_else(|| self.host_finder_view(cx)) } else { None };
@@ -930,6 +930,7 @@ impl Render for Desktop {
             .children(page)
             .children(workspace)
             .children(lifted)
+            .children(shown.then(|| self.drawer(window, cx)).flatten())
             .children(overlay)
             .children(shown.then(|| self.chat_offers(cx)))
             .children(shown.then(|| self.chat_select_offer(cx)).flatten())

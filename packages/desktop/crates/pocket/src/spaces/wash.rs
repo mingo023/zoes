@@ -22,7 +22,7 @@ const DOT_GAP: f32 = 4.5;
 const DOT_RADIUS: f32 = 0.5;
 /// How far the page card sits in from the window's edges, and how round it is.
 const INSET: f32 = 8.;
-const CARD_RADIUS: f32 = 12.;
+pub(crate) const CARD_RADIUS: f32 = 12.;
 
 /// The key a space's look is saved under: its host's id, or "" for This Mac.
 pub(crate) fn look_key(space: &Space) -> &str {
@@ -121,17 +121,20 @@ pub(crate) fn card_fill() -> Hsla {
     if is_dark() { WINDOW_SOLID.into() } else { PAGE.into() }
 }
 
-/// The page, and the workspace panel beside it, lifted onto the wash as one card.
-pub(crate) fn lifted(page: Option<AnyElement>, workspace: Option<Div>) -> Div {
+/// The page, and the column and workspace panel either side of it, lifted onto the wash as one card. It sits in from
+/// the left too once the lead column, `lead` wide, is put away, easing in as the column narrows past the rail.
+pub(crate) fn lifted(column: Option<AnyElement>, page: Option<AnyElement>, workspace: Option<Div>, lead: f32) -> Div {
     let card = div()
         .size_full()
         .flex()
         .rounded(px(CARD_RADIUS))
         .bg(card_fill())
         .shadow(vec![ui::ring(SEPARATOR_STRONG, 0.5), ui::shadow(rgba(0x0000000d), 1., 2.), ui::shadow(rgba(0x00000014), 6., 20.)])
+        .children(column)
         .children(page)
         .children(workspace);
-    div().flex_1().min_w_0().h_full().p(px(INSET)).pl_0().flex().child(card)
+    let left = INSET * (1. - (lead / crate::desktop::chrome::RAIL).clamp(0., 1.));
+    div().flex_1().min_w_0().h_full().p(px(INSET)).pl(px(left)).flex().child(card)
 }
 
 impl Desktop {
@@ -156,10 +159,12 @@ impl Desktop {
 
     /// Rounds a page fill's outer corners as the card's, so it doesn't square them off: all four, or the left two beside the workspace panel.
     pub(crate) fn page_corners<E: Styled>(&self, e: E, cx: &App) -> E {
-        match (self.wash(), self.workspace_shown(cx)) {
-            (None, _) => e,
-            (Some(_), true) => e.rounded_l(px(CARD_RADIUS)),
-            (Some(_), false) => e.rounded(px(CARD_RADIUS)),
+        let (column, workspace) = (crate::sidebar::column_shown(self.layout, self.screen), self.workspace_shown(cx));
+        match (self.wash(), column, workspace) {
+            (None, ..) | (Some(_), true, true) => e,
+            (Some(_), false, true) => e.rounded_l(px(CARD_RADIUS)),
+            (Some(_), true, false) => e.rounded_r(px(CARD_RADIUS)),
+            (Some(_), false, false) => e.rounded(px(CARD_RADIUS)),
         }
     }
 
