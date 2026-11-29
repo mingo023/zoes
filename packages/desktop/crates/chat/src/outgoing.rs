@@ -1068,6 +1068,25 @@ mod tests {
     }
 
     #[test]
+    fn a_stop_frees_a_send_whose_turn_ran_without_echoing_it() {
+        let mut o = Outgoing::default();
+        let done = turn("u1", 0, "long job", true);
+        o.push("free some disk".into(), false, 1_000);
+        let reply = Block::Text(Message { id: "a1".into(), at: 1_500, text: "on it".into() });
+        let lost_echo = Turn { id: "a1".into(), prompt: None, blocks: vec![reply], end: None };
+        o.settle(&Transcript { turns: vec![done.clone(), lost_echo.clone()] }, true, 2_000);
+        o.stop(3_000);
+        let ended = Transcript { turns: vec![done.clone(), Turn { end: stopped("x", 0, "").end, ..lost_echo }] };
+        o.settle(&ended, false, 3_500);
+        assert!(!busy(&ended, &o, false) && !o.stopping(), "the stop landed");
+        assert_eq!(deliveries(&o), [Delivery::Queued]);
+        assert!(o.paused(&ended) && released(&mut o).is_empty(), "never sent again on its own");
+        let echoed = Transcript { turns: vec![done, turn("u2", 1_200, "free some disk", true)] };
+        o.settle(&echoed, false, 4_000);
+        assert!(o.list().is_empty(), "a late echo still settles it");
+    }
+
+    #[test]
     fn a_queued_send_never_sent_ignores_an_echo_of_the_same_text() {
         let mut o = Outgoing::default();
         o.push("refactor the parser".into(), true, 1_000);
