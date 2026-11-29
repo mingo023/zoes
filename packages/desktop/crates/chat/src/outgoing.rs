@@ -218,8 +218,10 @@ impl Outgoing {
             self.refused = false;
         }
         // The agent drops a steer it hadn't taken when stopped; it waits in the queue for the user rather than going on its own.
+        // So does a send whose turn ran without echoing it, as when Claude couldn't write its transcript: none ever will.
         if self.stopping.is_some() && idle {
-            for send in self.sends.iter_mut().filter(|s| s.delivery == Delivery::Steered && !command(&s.text)) {
+            let unechoed = |s: &Pending| s.delivery == Delivery::Steered || (s.delivery == Delivery::Sending && s.worked);
+            for send in self.sends.iter_mut().filter(|s| unechoed(s) && !command(&s.text)) {
                 (send.delivery, send.stopped) = (Delivery::Queued, true);
                 self.after_stop = false;
             }
