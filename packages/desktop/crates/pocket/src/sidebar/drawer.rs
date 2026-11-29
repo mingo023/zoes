@@ -205,6 +205,8 @@ impl Desktop {
                 .bg(crate::spaces::wash::card_fill())
                 .children(self.wash_layer(window))
                 .shadow(vec![ui::ring(SEPARATOR_STRONG, 0.5), ui::shadow(rgba(0x00000014), 2., 8.), ui::shadow(rgba(0x0000002e), 12., 40.)])
+                // Typing in its filter would otherwise read as the pointer leaving.
+                .hover_listener_mode(HoverListenerMode::InputModalityIndependent)
                 .on_hover(cx.listener(|this, on: &bool, _, cx| this.point_drawer(Spot::Drawer, *on, cx)))
                 .child(div().flex_none().h_full().child(region::cached(&self.sidebar.read(cx).rail, region::column(RAIL))))
                 .child(div().flex_none().h_full().child(region::cached(&self.sidebar, region::column(wide))))

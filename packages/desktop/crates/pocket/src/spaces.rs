@@ -458,9 +458,10 @@ impl Desktop {
             self.land(&to, back_to_session, window, cx);
         }
         self.land_draft(window, cx);
-        // Landing brings up Sessions and focuses its prompt; open the page again so it shows and keeps the focus.
+        // Landing brings up Sessions and focuses its prompt; put the page back as it was, focus and all.
         if screen != Screen::Sessions {
-            self.go_to_screen(screen, window, cx);
+            self.screen = screen;
+            window.focus(&self.root, cx);
         }
         cx.notify();
     }

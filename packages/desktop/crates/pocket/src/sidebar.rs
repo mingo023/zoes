@@ -539,6 +539,7 @@ impl Desktop {
             slide: self.spaces.sliding(Instant::now()).filter(|_| !reduce_motion && !self.capturing),
             unwashing: self.unwashing(cx),
             collapse: self.layout == Layout::Sidebars || self.sidebar.read(cx).lead.at() > 0.,
+            lights: crate::desktop::chrome::lights(self.store.appearance.zoom_factor()),
             tools: self.tools_in_aside(cx).then(|| Tools {
                 search_keys: crate::settings::hint(&crate::actions::OpenPalette, cx).unwrap_or_default(),
                 unseen: crate::inbox::count(&self.agents),

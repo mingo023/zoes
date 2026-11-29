@@ -5,7 +5,7 @@ use super::sections::{Section, emoji_mark, section_head};
 use super::tree_card::{self, WAIT};
 use super::{Kind, Sidebar, done_name, row_name, with_sub};
 use crate::desktop::chrome::{Column, RowMenu, drag_area, id, seam_grip};
-use crate::desktop::chrome::{HEADER, LIGHTS, RAIL};
+use crate::desktop::chrome::{HEADER, RAIL};
 use crate::inbox::{Inbox, hung};
 use crate::sidebar::rail::inbox_button;
 use crate::sidebar::rail::{slot, tipped};
@@ -162,6 +162,8 @@ pub(crate) struct AsideFrame {
     pub(crate) washed: bool,
     /// The title bar's sidebar toggle and its rule, both gone from the drawer.
     pub(crate) collapse: bool,
+    /// Where content clears the traffic lights, at the window's zoom.
+    pub(crate) lights: f32,
     /// Search, over the lists, and the inbox, in the top row beside the space's name.
     pub(crate) tools: Option<Tools>,
     pub(crate) reduce_motion: bool,
@@ -816,7 +818,7 @@ impl Render for Sidebar {
             .h(px(HEADER))
             .flex_none()
             .mx(px(-8.))
-            .pl(px(LIGHTS - RAIL - 15.))
+            .pl(px(f.lights - RAIL - 15.))
             .pr(px(8.))
             .flex()
             .items_center()
