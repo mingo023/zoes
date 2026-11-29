@@ -786,6 +786,7 @@ impl Render for Desktop {
         if settings {
             self.sync_settings(cx);
         }
+        self.sync_drawer(cx);
         self.sync_lights(window, cx);
         let lead = shown.then(|| self.lead(!settings, window, cx));
         let column = if !shown {

@@ -35,6 +35,8 @@ pub(crate) struct Drawer {
     /// How many times it has come out, keying its slide so each opening plays it.
     opened: u64,
     wait: Option<Task<()>>,
+    /// A wait is pending, so nothing else need settle it.
+    waiting: bool,
     /// When it last came out or went back in; the window's own lights show in it once it has slid all the way out.
     moved_at: Option<Instant>,
     /// The traffic lights as last set on the window.
@@ -55,6 +57,19 @@ impl Drawer {
             Spot::Drawer => self.over = on,
         }
         self.turn += 1;
+        self.waiting = true;
+        self.turn
+    }
+
+    /// Whether it is out with nothing holding it and no wait pending, as once a menu it opened shuts with the pointer
+    /// already gone: nothing moves, so only another wait puts it away.
+    fn unheld(&self, menu: bool) -> bool {
+        self.open && !self.waiting && !self.wanted(menu)
+    }
+
+    /// Starts another wait on the current turn, returning it.
+    fn recheck(&mut self) -> u64 {
+        self.waiting = true;
         self.turn
     }
 
@@ -65,7 +80,11 @@ impl Drawer {
 
     /// Opens or shuts the drawer `now` as the pointer wants, if nothing moved since `turn`; returns whether it changed.
     fn settle(&mut self, turn: u64, menu: bool, now: Instant) -> bool {
-        if turn != self.turn || self.open == self.wanted(menu) {
+        if turn != self.turn {
+            return false;
+        }
+        self.waiting = false;
+        if self.open == self.wanted(menu) {
             return false;
         }
         self.open = !self.open;
@@ -93,7 +112,7 @@ impl Drawer {
 
     /// Shuts it at once, with no slide back in.
     pub(crate) fn shut(&mut self) {
-        (self.open, self.edge, self.over, self.wait, self.moved_at) = (false, false, false, None, None);
+        (self.open, self.edge, self.over, self.wait, self.waiting, self.moved_at) = (false, false, false, None, false, None);
     }
 }
 
@@ -102,15 +121,23 @@ impl Desktop {
         lights_hidden(self.layout, self.screen) && self.sidebar.read(cx).lead.at() == 0.
     }
 
+    /// A menu opened from the drawer, which holds it out while the pointer is on the menu.
+    fn drawer_menu(&self, cx: &App) -> bool {
+        self.row_menu.is_some() || self.sidebar.read(cx).menu_open(cx)
+    }
+
     fn point_drawer(&mut self, spot: Spot, on: bool, cx: &mut Context<Self>) {
-        let (turn, open) = self.sidebar.update(cx, |s, _| (s.drawer.point(spot, on), s.drawer.open));
+        let turn = self.sidebar.update(cx, |s, _| s.drawer.point(spot, on));
+        self.wait_drawer(turn, cx);
+    }
+
+    fn wait_drawer(&mut self, turn: u64, cx: &mut Context<Self>) {
+        let open = self.sidebar.read(cx).drawer.open;
         let wait = cx.spawn(async move |this, cx| {
             cx.background_executor().timer(if open { LINGER } else { DWELL }).await;
             this.update(cx, |d, cx| {
-                if d.sidebar.update(cx, |s, cx| {
-                    let menu = s.menu_open(cx);
-                    s.drawer.settle(turn, menu, Instant::now())
-                }) {
+                let menu = d.drawer_menu(cx);
+                if d.sidebar.update(cx, |s, _| s.drawer.settle(turn, menu, Instant::now())) {
                     cx.notify();
                 }
             })
@@ -119,12 +146,20 @@ impl Desktop {
         self.sidebar.update(cx, |s, _| s.drawer.wait = Some(wait));
     }
 
-    /// Shuts a drawer that can no longer show, as when Settings opens from it, then sets the traffic lights; in the
-    /// drawer they sit as far in from its corner as they do from the window's.
-    pub(crate) fn sync_lights(&mut self, window: &mut Window, cx: &mut App) {
+    /// Shuts a drawer that can no longer show, as when Settings opens from it, and puts away one nothing holds.
+    pub(crate) fn sync_drawer(&mut self, cx: &mut Context<Self>) {
         if self.sidebar.read(cx).drawer.open && !self.drawer_shown(cx) {
             self.sidebar.update(cx, |s, _| s.drawer.shut());
         }
+        let menu = self.drawer_menu(cx);
+        if self.sidebar.read(cx).drawer.unheld(menu) {
+            let turn = self.sidebar.update(cx, |s, _| s.drawer.recheck());
+            self.wait_drawer(turn, cx);
+        }
+    }
+
+    /// Sets the traffic lights; in the drawer they sit as far in from its corner as they do from the window's.
+    pub(crate) fn sync_lights(&mut self, window: &mut Window, cx: &mut App) {
         let sidebar = self.sidebar.read(cx);
         let lights = sidebar.drawer.lights(self.screen == Screen::Settings, sidebar.lead.at(), Instant::now());
         if sidebar.drawer.lights != Some(lights) {
@@ -274,5 +309,24 @@ mod tests {
         d.settle(turn, false, now);
         assert_eq!(d.lights(false, 0., now), Lights { hidden: true, in_drawer: true });
         assert_eq!(d.lights(false, 0., now + SLIDE), Lights { hidden: false, in_drawer: true });
+    }
+
+    #[test]
+    fn a_drawer_a_closed_menu_no_longer_holds_waits_to_go_again() {
+        let now = Instant::now();
+        let mut d = Drawer::default();
+        let turn = d.point(Spot::Edge, true);
+        d.settle(turn, false, now);
+        d.point(Spot::Drawer, true);
+        d.point(Spot::Edge, false);
+        let turn = d.point(Spot::Drawer, false);
+        assert!(!d.unheld(true), "a wait is still pending");
+        assert!(!d.settle(turn, true, now), "the menu holds it");
+        assert!(!d.unheld(true));
+        assert!(d.unheld(false), "the menu shut with the pointer gone");
+        let turn = d.recheck();
+        assert!(!d.unheld(false));
+        assert!(d.settle(turn, false, now));
+        assert!(!d.open);
     }
 }
