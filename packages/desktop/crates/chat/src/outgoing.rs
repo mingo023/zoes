@@ -220,7 +220,7 @@ impl Outgoing {
         // The agent drops a steer it hadn't taken when stopped; it waits in the queue for the user rather than going on its own.
         // So does a send whose turn ran without echoing it, as when Claude couldn't write its transcript: none ever will.
         if self.stopping.is_some() && idle {
-            let unechoed = |s: &Pending| s.delivery == Delivery::Steered || (s.delivery == Delivery::Sending && s.worked);
+            let unechoed = |s: &Pending| s.delivery == Delivery::Steered || (s.delivery == Delivery::Sending && s.worked && s.state != PromptState::Resending);
             for send in self.sends.iter_mut().filter(|s| unechoed(s) && !command(&s.text)) {
                 (send.delivery, send.stopped) = (Delivery::Queued, true);
                 self.after_stop = false;
@@ -288,7 +288,7 @@ impl Outgoing {
         if command(&send.text) {
             self.command = Some(Ran::new(now_ms));
         }
-        (send.delivery, send.sent_at) = (delivery, now_ms);
+        (send.delivery, send.sent_at, send.worked) = (delivery, now_ms, false);
         Some(send.text.clone())
     }
 
