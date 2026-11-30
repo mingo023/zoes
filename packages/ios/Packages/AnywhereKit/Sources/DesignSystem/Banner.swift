@@ -11,6 +11,7 @@ public struct Banner: View {
     let leading: Leading
     let actionTitle: String?
     let action: (() -> Void)?
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     public init(_ text: String, leading: Leading, actionTitle: String? = nil, action: (() -> Void)? = nil) {
         self.text = text
@@ -25,7 +26,8 @@ public struct Banner: View {
             case .working: GradientSpinner(size: 9)
             case .icon(let icon): icon.image(size: 16).font(.system(size: 13, weight: .medium)).foregroundStyle(Palette.text2.color)
             }
-            Text(text).font(.system(size: 13, weight: .medium)).foregroundStyle(Palette.text.color).lineLimit(1)
+            Text(text).font(.system(size: 13, weight: .medium)).foregroundStyle(Palette.text.color).lineLimit(typeSize.isAccessibilitySize ? 3 : 2)
+                .padding(.vertical, Space.s)
             Spacer(minLength: 0)
             if let actionTitle, let action {
                 Button(actionTitle, action: action)

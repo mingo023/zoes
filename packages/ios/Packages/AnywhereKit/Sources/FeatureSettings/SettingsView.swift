@@ -142,12 +142,13 @@ public struct SettingsView: View {
 @MainActor
 struct MacRow: View {
     let host: HostModel
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         TimelineView(.explicit(host.reachabilityMarks)) { _ in
             GroupRow(host.name, leading: { MacTile() }, meta: {
                 Text(MacFacts.status(host.reachability(at: .now), version: host.hello?.version))
-                    .font(Typography.meta).foregroundStyle(Palette.text2.color).lineLimit(1)
+                    .font(Typography.meta).foregroundStyle(Palette.text2.color).lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
             }, trailing: { RowChevron() })
             .accessibilityElement(children: .combine)
         }
@@ -164,7 +165,7 @@ private struct CollapsedTitle: ViewModifier {
             .overlay(alignment: .top) {
                 if collapsed {
                     Text(title).font(TextStyle.rowTitle.weight(.semibold).font).foregroundStyle(Palette.text.color)
-                        .frame(maxWidth: .infinity).frame(height: 52)
+                        .frame(maxWidth: .infinity).frame(minHeight: 52)
                         .background(Palette.bg.color)
                         .accessibilityHidden(true)
                 }

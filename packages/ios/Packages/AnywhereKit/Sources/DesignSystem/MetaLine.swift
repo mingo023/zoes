@@ -11,26 +11,50 @@ public struct MetaLine: View {
     }
 
     let parts: [Part]
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     public init(_ parts: [Part]) {
         self.parts = parts
     }
 
     public var body: some View {
-        HStack(spacing: 5) {
-            ForEach(Array(parts.enumerated()), id: \.offset) { index, part in
-                if index > 0, !Self.joinsBare(parts[index - 1]) { Text("·").foregroundStyle(Palette.text3.color) }
-                view(part)
+        Group {
+            if typeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: 2) {
+                    ForEach(Array(Self.lines(parts).enumerated()), id: \.offset) { _, line in
+                        HStack(spacing: 5) {
+                            ForEach(Array(line.enumerated()), id: \.offset) { _, part in view(part) }
+                        }
+                    }
+                }
+                .lineLimit(2)
+            } else {
+                HStack(spacing: 5) {
+                    ForEach(Array(parts.enumerated()), id: \.offset) { index, part in
+                        if index > 0, !Self.joinsBare(parts[index - 1]) { Text("·").foregroundStyle(Palette.text3.color) }
+                        view(part)
+                    }
+                }
+                .lineLimit(1)
             }
         }
         .font(Typography.meta)
         .foregroundStyle(Palette.text2.color)
-        .lineLimit(1)
     }
 
     nonisolated static func joinsBare(_ part: Part) -> Bool {
         if case .icon = part { return true }
         return false
+    }
+
+    /// The parts a line each, for text too large to share one; an icon stays with the part it leads.
+    nonisolated static func lines(_ parts: [Part]) -> [[Part]] {
+        var lines: [[Part]] = [[]]
+        for part in parts {
+            lines[lines.count - 1].append(part)
+            if !joinsBare(part) { lines.append([]) }
+        }
+        return lines.filter { !$0.isEmpty }
     }
 
     @ViewBuilder

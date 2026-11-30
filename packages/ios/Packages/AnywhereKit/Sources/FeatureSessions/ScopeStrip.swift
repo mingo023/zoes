@@ -13,6 +13,7 @@ struct ScopeStrip<ProjectMenu: View>: View {
     let projects: [HomeList.Section]
     @Binding var scope: Scope
     @Environment(\.projectFace) private var face
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ViewBuilder let menu: (HomeList.Section) -> ProjectMenu
 
     var body: some View {
@@ -38,7 +39,7 @@ struct ScopeStrip<ProjectMenu: View>: View {
     private func tile(_ face: ProjectFace, _ name: String, _ target: Scope) -> some View {
         Button {
             Haptics.tap()
-            scope = target
+            withAnimation(reduceMotion ? nil : .snappy(duration: 0.25)) { scope = target }
         } label: {
             ProjectTile(face, name: name, selected: scope == target)
         }

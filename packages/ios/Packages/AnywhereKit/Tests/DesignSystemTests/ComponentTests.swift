@@ -71,6 +71,12 @@ struct ComponentTests {
         #expect(!MetaLine.joinsBare(.project("Ferry")))
     }
 
+    @Test("a stacked meta line puts each part on its own line, keeping an icon with the part it leads")
+    func stackedLines() {
+        let lines = MetaLine.lines([.icon(.pin), .project("Ferry"), .branch("main"), .icon(.sessions)])
+        #expect(lines == [[.icon(.pin), .project("Ferry")], [.branch("main")], [.icon(.sessions)]])
+    }
+
     @Test("each access level has its own icon, and Full's is the one that warns")
     func accessIcons() {
         let icons = AccessPill.choices(launching: true).map { AccessMenu.icon($0.value) }
