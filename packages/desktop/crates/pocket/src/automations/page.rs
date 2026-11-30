@@ -17,10 +17,10 @@ impl Render for Automations {
             return div().flex_1().into_any_element();
         }
         let width = (f32::from(window.viewport_size().width) - self.side.beside).min(PAGE_WIDTH) - 2. * PAGE_PAD;
-        // Each view keeps its own scroll position, so opening a card from far down the overview starts its page at the top.
+        // An automation's page has its own scroll container, so it doesn't open at the overview's scroll position.
         let (id, body): (ElementId, _) = match self.open_index() {
             _ if self.data.items.is_empty() => ("automations-page".into(), self.gallery(width, cx)),
-            Some(i) => (("automation-page", i).into(), self.detail(i, width, cx)),
+            Some(i) => (SharedString::from(format!("automation-page-{}", self.data.items[i].id)).into(), self.detail(i, width, cx)),
             None => ("automations-page".into(), self.overview(width, cx)),
         };
         div()
