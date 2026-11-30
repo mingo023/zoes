@@ -98,12 +98,18 @@ enum SVGSize {
         let tag = String(svg[open.upperBound..<close])
         if let box = attribute("viewBox", in: tag) {
             let parts = box.split(whereSeparator: { $0 == " " || $0 == "," }).compactMap { Double($0) }
-            if parts.count == 4, parts[2] > 0, parts[3] > 0 { return CGSize(width: parts[2], height: parts[3]) }
+            if parts.count == 4, let size = sized(parts[2], parts[3]) { return size }
         }
-        if let w = attribute("width", in: tag).flatMap(number), let h = attribute("height", in: tag).flatMap(number), w > 0, h > 0 {
-            return CGSize(width: w, height: h)
+        if let w = attribute("width", in: tag).flatMap(number), let h = attribute("height", in: tag).flatMap(number), let size = sized(w, h) {
+            return size
         }
         return nil
+    }
+
+    /// Past a million points a size is nonsense, and its `Int` would trap.
+    private static func sized(_ w: Double, _ h: Double) -> CGSize? {
+        let fits = 0 < w && w <= 1_000_000 && 0 < h && h <= 1_000_000
+        return fits ? CGSize(width: w, height: h) : nil
     }
 
     private static func attribute(_ name: String, in tag: String) -> String? {

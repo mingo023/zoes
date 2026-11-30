@@ -12,14 +12,8 @@ struct PhoneRoot: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            ZStack {
-                ForEach([Tab.sessions, .settings], id: \.self) { tab in
-                    section(tab)
-                        .opacity(navigator.tab == tab ? 1 : 0)
-                        .allowsHitTesting(navigator.tab == tab)
-                        .accessibilityHidden(navigator.tab != tab)
-                }
-            }
+            // Only the shown tab is built, so a hidden one's screens get onDisappear and stop streaming; its path stays in `navigator`.
+            section(navigator.tab).id(navigator.tab)
             if !hidesTabBar {
                 TabBar(Self.items(upNext: host?.sessions.upNext.count ?? 0), selected: navigator.tab.title) { id in
                     Haptics.tap()

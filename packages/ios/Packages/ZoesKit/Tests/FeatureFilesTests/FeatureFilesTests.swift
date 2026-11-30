@@ -78,6 +78,7 @@ struct PreviewBodyTests {
         #expect(PreviewBody.subtitle(svg, path: "logo.svg") == "1.4 KB · 200 × 100")
         #expect(SVGSize.of(#"<svg width="64px" height="32"><g/></svg>"#) == CGSize(width: 64, height: 32))
         #expect(SVGSize.of("<svg></svg>") == nil)
+        #expect(SVGSize.of(#"<svg viewBox="0 0 1e20 10"></svg>"#) == nil)
     }
 
     @Test("a format is the mime's subtype, and a change reads relative to now")
