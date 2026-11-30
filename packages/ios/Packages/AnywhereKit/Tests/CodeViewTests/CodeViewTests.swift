@@ -1,4 +1,5 @@
 import Highlight
+import Wire
 import SwiftUI
 import Testing
 import DiffModel
@@ -109,6 +110,17 @@ struct CodeRowsTests {
         #expect(rows[1] == CodeRows.Row(line: 1, range: nil))
         #expect(rows[1].first)
         #expect(rows.first(of: 2) == 2 && rows.rows(of: 2) == 2..<3)
+    }
+
+    @Test("a fold row sits ahead of its line, which keeps its own row and number")
+    func folds() {
+        let rows = CodeRows(lineCount: 3, foldedBefore: [2])
+        #expect(rows.count == 4)
+        #expect(rows[2].fold && rows[2].line == 2 && !rows[2].first)
+        #expect(rows[3] == CodeRows.Row(line: 2, range: nil) && rows[3].first)
+        #expect(rows.first(of: 2) == 2)
+        let wrapped = CodeRows(["a", "b"], columns: 4, foldedBefore: [1])
+        #expect(wrapped.count == 3 && wrapped[1].fold)
     }
 
     @Test("a wrapped line breaks after the last space that fits")
@@ -336,5 +348,26 @@ struct DiffTargetTests {
         #expect(DiffView.target(target, shown: old, document: grown, done: nil) == nil)
         #expect(DiffView.target(target, shown: grown, document: grown, done: nil) == target)
         #expect(DiffView.target(target, shown: grown, document: grown, done: target) == nil)
+    }
+}
+
+@Suite("Diff folds")
+struct DiffFoldTests {
+    private func document(_ rows: [Wire.DiffRow]) -> DiffDocument {
+        DiffDocument(GitDiff(tree: "/r", path: "a.ts", language: "typescript", added: 1, removed: 0, lines: rows))
+    }
+
+    @Test("unchanged lines between two hunks fold ahead of the second; the first and a hunk that follows on has none")
+    func between() {
+        let apart = document([
+            Wire.DiffRow(k: .hunk, t: "@@ -12,2 +12,3 @@"), Wire.DiffRow(k: .context, o: 12, n: 12, t: "a"), Wire.DiffRow(k: .added, n: 13, t: "b"),
+            Wire.DiffRow(k: .hunk, t: "@@ -40,1 +41,1 @@"), Wire.DiffRow(k: .context, o: 40, n: 41, t: "c"),
+        ])
+        #expect(DiffView.folds(apart) == [3])
+        let adjacent = document([
+            Wire.DiffRow(k: .hunk, t: "@@ -1,1 +1,2 @@"), Wire.DiffRow(k: .context, o: 1, n: 1, t: "a"), Wire.DiffRow(k: .added, n: 2, t: "b"),
+            Wire.DiffRow(k: .hunk, t: "@@ -2,1 +3,1 @@"), Wire.DiffRow(k: .context, o: 2, n: 3, t: "c"),
+        ])
+        #expect(DiffView.folds(adjacent).isEmpty)
     }
 }

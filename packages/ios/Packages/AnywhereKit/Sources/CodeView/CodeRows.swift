@@ -6,9 +6,11 @@ public struct CodeRows: Sendable, Equatable {
         public let range: Range<Int>?
         /// The row after a line cut short, offering the rest of it.
         public var more = false
+        /// A row ahead of the line that holds its place: the unchanged lines folded away above a hunk.
+        public var fold = false
 
         /// Whether the row starts its line, so it carries the line's number.
-        public var first: Bool { !more && (range?.lowerBound ?? 0) == 0 }
+        public var first: Bool { !more && !fold && (range?.lowerBound ?? 0) == 0 }
     }
 
     private let wrapped: [Row]?
@@ -20,13 +22,26 @@ public struct CodeRows: Sendable, Equatable {
         lines = lineCount
     }
 
+    /// One row per line, each whole, and a `fold` row ahead of each line in `foldedBefore`.
+    public init(lineCount: Int, foldedBefore: Set<Int>) {
+        var rows: [Row] = []
+        rows.reserveCapacity(lineCount + foldedBefore.count)
+        for line in 0..<lineCount where !foldedBefore.isEmpty {
+            if foldedBefore.contains(line) { rows.append(Row(line: line, range: nil, fold: true)) }
+            rows.append(Row(line: line, range: nil))
+        }
+        wrapped = foldedBefore.isEmpty ? nil : rows
+        lines = lineCount
+    }
+
     /// Each line cut into rows of at most `columns`, after its last space when one fits. A line longer than `limit`
     /// columns stops there and gets a `more` row, unless it's in `expanded`. A wide character takes two columns.
-    public init(_ texts: [String], columns: Int, limit: Int? = CodeStyle.maxChars, expanded: Set<Int> = []) {
+    public init(_ texts: [String], columns: Int, limit: Int? = CodeStyle.maxChars, expanded: Set<Int> = [], foldedBefore: Set<Int> = []) {
         let columns = max(columns, 1)
         var rows: [Row] = []
         rows.reserveCapacity(texts.count)
         for (line, text) in texts.enumerated() {
+            if foldedBefore.contains(line) { rows.append(Row(line: line, range: nil, fold: true)) }
             let cut = Self.cut(text, columns: columns, limit: expanded.contains(line) ? nil : limit)
             for r in cut.ranges { rows.append(Row(line: line, range: r)) }
             if cut.more { rows.append(Row(line: line, range: nil, more: true)) }

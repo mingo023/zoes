@@ -14,6 +14,7 @@ public struct DiffView: View {
     let scrollTo: Int?
     let onHunk: ((Int) -> Void)?
     let onAsk: ((CodeQuote) -> Void)?
+    let picking: Binding<Bool>?
     @State private var shown: Shown?
     @State private var pick: LinePick?
     @State private var handle = HandleDrag()
@@ -22,14 +23,16 @@ public struct DiffView: View {
     @State private var scrollX: CGFloat = 0
     @Environment(\.colorScheme) private var scheme
     @ScaledMetric(relativeTo: .footnote) private var rowHeight: CGFloat = 20
-    @ScaledMetric(relativeTo: .footnote) private var charWidth: CGFloat = 7.8
-    @ScaledMetric(relativeTo: .footnote) private var size = DrawnText.footnote
+    @ScaledMetric(relativeTo: .footnote) private var charWidth: CGFloat = 7.2
+    @ScaledMetric(relativeTo: .footnote) private var size = CodeStyle.diffSize
 
     /// The document on screen with its colours, and its rows when wrapped, replaced together so a changed diff keeps
     /// its scroll view and place while its rows are cut.
     private struct Shown {
         let document: DiffDocument
         let spans: DiffSpans
+        /// Where the unchanged lines between hunks are folded, as the rows without wrapping have them.
+        let folds: Set<Int>
         var wrapped: (columns: Int, rows: CodeRows)?
     }
 
@@ -39,10 +42,11 @@ public struct DiffView: View {
     }
 
     /// `scrollTo` is an index into the document's lines, brought near the top. `onHunk` gets a tapped hunk header's
-    /// index. `onAsk` adds Ask in Chat to picked lines.
+    /// index. `onAsk` adds Ask in Chat to picked lines. `picked` starts with those lines picked, and `picking` follows
+    /// whether any are, so a screen can swap its own bottom bar for the pick bar.
     public init(
         _ document: DiffDocument, sideBySide: Bool = false, wrap: Bool = false, scrollTo: Int? = nil, onHunk: ((Int) -> Void)? = nil,
-        onAsk: ((CodeQuote) -> Void)? = nil
+        onAsk: ((CodeQuote) -> Void)? = nil, picked: ClosedRange<Int>? = nil, picking: Binding<Bool>? = nil
     ) {
         self.document = document
         self.sideBySide = sideBySide
@@ -50,6 +54,12 @@ public struct DiffView: View {
         self.scrollTo = scrollTo
         self.onHunk = onHunk
         self.onAsk = onAsk
+        self.picking = picking
+        _pick = State(initialValue: picked.map { range in
+            var pick = LinePick(range.lowerBound)
+            _ = pick.drag(to: range.upperBound)
+            return pick
+        })
     }
 
     private var wraps: Bool { wrap && !sideBySide }
@@ -78,13 +88,14 @@ public struct DiffView: View {
             }
         }
         .task(id: DocumentKey(document)) { await load() }
+        .onChange(of: pick != nil) { _, picked in picking?.wrappedValue = picked }
         .task(id: TargetKey(target: scrollTo, shown: shown.map { DocumentKey($0.document) }, ready: shown.flatMap(rows) != nil)) { showTarget() }
     }
 
     /// The rows drawn: pairs side by side, lines unwrapped, or the lines cut to the width; nil while those are cut.
     private func rows(_ shown: Shown) -> CodeRows? {
         if sideBySide { return CodeRows(lineCount: shown.document.pairs.count) }
-        guard wrap else { return CodeRows(lineCount: shown.document.lines.count) }
+        guard wrap else { return CodeRows(lineCount: shown.document.lines.count, foldedBefore: shown.folds) }
         return shown.wrapped?.rows
     }
 
@@ -145,8 +156,19 @@ public struct DiffView: View {
 
     private nonisolated static func cut(_ document: DiffDocument, columns: Int) async -> CodeRows {
         await Task.detached(priority: .userInitiated) {
-            CodeRows(document.lines.map { $0.kind == .hunk ? "" : $0.text }, columns: columns, limit: nil)
+            CodeRows(document.lines.map { $0.kind == .hunk ? "" : $0.text }, columns: columns, limit: nil, foldedBefore: folds(document))
         }.value
+    }
+
+    /// The hunks with unchanged lines folded away between them and the change before.
+    nonisolated static func folds(_ document: DiffDocument) -> Set<Int> {
+        var seen = false
+        var out: Set<Int> = []
+        for (i, line) in document.lines.enumerated() where line.kind == .hunk {
+            if seen, DiffRows.hidden(above: i, in: document.lines) != nil { out.insert(i) }
+            seen = true
+        }
+        return out
     }
 
     private func load() async {
@@ -154,8 +176,8 @@ public struct DiffView: View {
         var wrapped: (columns: Int, rows: CodeRows)?
         if wraps, let columns = shown?.wrapped?.columns { wrapped = (columns, await Self.cut(document, columns: columns)) }
         guard !Task.isCancelled else { return }
-        pick = nil
-        shown = Shown(document: document, spans: DiffSpans(document.lines, language: document.language), wrapped: wrapped)
+        if shown != nil { pick = nil }
+        shown = Shown(document: document, spans: DiffSpans(document.lines, language: document.language), folds: Self.folds(document), wrapped: wrapped)
     }
 
     private func layOut(_ columns: Int?) async {
@@ -238,8 +260,8 @@ struct DiffBlock: View {
     var handles: (top: Int, bottom: Int)?
     var mark: Mark?
     var actions: DiffActions?
-    @ScaledMetric(relativeTo: .footnote) private var size = DrawnText.footnote
-    @ScaledMetric(relativeTo: .caption) private var hunkSize = DrawnText.caption
+    @ScaledMetric(relativeTo: .footnote) private var size = CodeStyle.diffSize
+    @ScaledMetric(relativeTo: .caption) private var hunkSize = CodeStyle.hunkSize
 
     var body: some View {
         let _ = BodyCount.hit("DiffBlock")
@@ -302,23 +324,37 @@ struct DiffBlock: View {
         return out
     }
 
-    private var selection: CGColor { DrawnText.cgColor(Palette.selection.rgba(dark: dark)) }
+    private var selection: CGColor { DrawnText.cgColor(Palette.accentBackground.rgba(dark: dark)) }
+    private var selectionBar: CGColor { DrawnText.cgColor(Palette.accent.rgba(dark: dark)) }
 
     private func isPicked(_ i: Int) -> Bool { picked?.contains(i) == true && lines[i].kind != .hunk }
 
     private func unified(_ row: Int, _ texts: DiffTexts) -> [Cell] {
         let (i, part) = index(row)
         let line = lines[i]
+        if layout?[row].fold == true { return [fold(line, texts)] }
         if line.kind == .hunk { return [Cell(fill: DiffRow.fill(.hunk, dark: dark), text: texts.hunk(line), inset: Space.xs + Space.m)] }
-        // The selection goes over the line's tints, which are opaque in light mode.
-        let tints = [Cell(fill: DiffRow.fill(line.kind, dark: dark)), numbersCell(line.kind, gutter, x: 0)] + (isPicked(i) ? [Cell(fill: selection)] : [])
-        return tints + [Cell(text: texts.row(line, gutter, part: part), inset: Space.xs)]
+        return tint(line.kind, picked: isPicked(i), x: 0, width: nil) + [ruleCell(gutter, x: 0), Cell(text: texts.row(line, gutter, part: part), inset: Space.xs)]
     }
 
-    /// GitHub's stronger tint behind an added or deleted line's numbers.
-    private func numbersCell(_ kind: UnifiedLine.Kind, _ gutter: CodeStyle.Gutter, x: CGFloat) -> Cell {
+    /// "24 unchanged lines" over the hunk that follows them, centred on the screen; tapping it shows them.
+    private func fold(_ hunk: UnifiedLine, _ texts: DiffTexts) -> Cell {
+        let count = DiffRows.hidden(above: hunk.id, in: lines)?.count ?? 0
+        let text = texts.fold(count, hunk)
+        return Cell(fill: DiffRow.fill(.hunk, dark: dark), text: text, inset: max(((minWidth ?? 0) - text.width) / 2, Space.m))
+    }
+
+    /// An added or deleted line's tint and 3pt bar; a picked line's accent ones instead.
+    private func tint(_ kind: UnifiedLine.Kind, picked: Bool, x: CGFloat, width: CGFloat?) -> [Cell] {
+        let bar = picked ? selectionBar : DiffRow.barFill(kind, dark: dark)
+        return [Cell(x: x, width: width, fill: picked ? selection : DiffRow.fill(kind, dark: dark))] + (bar.map { [Cell(x: x, width: 3, fill: $0)] } ?? [])
+    }
+
+    /// The hairline after the line numbers.
+    private func ruleCell(_ gutter: CodeStyle.Gutter, x: CGFloat) -> Cell {
         let columns = (gutter == .both ? 2 : 1) * (digits + 1)
-        return Cell(x: x, width: Space.xs + (CGFloat(columns) - 0.5) * DrawnText.advance(size), fill: DiffRow.gutterFill(kind, dark: dark))
+        let edge = Space.xs + (CGFloat(columns) - 0.5) * DrawnText.advance(size)
+        return Cell(x: x + edge - 1, width: 1, fill: DrawnText.cgColor(Palette.line.rgba(dark: dark)))
     }
 
     /// Where code starts in a unified row, past its numbers and sign.
@@ -336,10 +372,8 @@ struct DiffBlock: View {
     private func pinned(_ row: Int, _ texts: DiffTexts) -> [Cell] {
         let i = index(row).line
         let line = lines[i]
-        let fill = DiffRow.fill(line.kind, dark: dark)
-        guard line.kind != .hunk else { return [Cell(fill: fill)] }
-        let tints = [Cell(fill: fill), numbersCell(line.kind, gutter, x: 0)] + (isPicked(i) ? [Cell(fill: selection)] : [])
-        return tints + [Cell(text: texts.numbers(line, gutter), inset: Space.xs)]
+        guard line.kind != .hunk else { return [Cell(fill: DiffRow.fill(.hunk, dark: dark))] }
+        return tint(line.kind, picked: isPicked(i), x: 0, width: nil) + [ruleCell(gutter, x: 0), Cell(text: texts.numbers(line, gutter), inset: Space.xs)]
     }
 
     private func pair(_ pair: SplitRow, _ texts: DiffTexts) -> [Cell] {
@@ -347,12 +381,11 @@ struct DiffBlock: View {
             return [Cell(width: column * 2, fill: DiffRow.fill(.hunk, dark: dark), text: texts.hunk(lines[i]), inset: Space.xs + Space.m)]
         }
         func half(_ index: Int?, _ side: CodeStyle.Gutter, x: CGFloat) -> [Cell] {
-            guard let index else { return [Cell(x: x, width: column, fill: DrawnText.cgColor(Palette.fill1.rgba(dark: dark)))] }
+            guard let index else { return [Cell(x: x, width: column, fill: DrawnText.cgColor(Palette.fill2.rgba(dark: dark)))] }
             let line = lines[index]
-            let tints = [Cell(x: x, width: column, fill: DiffRow.fill(line.kind, dark: dark)), numbersCell(line.kind, side, x: x)]
-            return tints + (isPicked(index) ? [Cell(x: x, width: column, fill: selection)] : []) + [Cell(x: x, width: column, text: texts.row(line, side), inset: Space.xs)]
+            return tint(line.kind, picked: isPicked(index), x: x, width: column) + [ruleCell(side, x: x), Cell(x: x, width: column, text: texts.row(line, side), inset: Space.xs)]
         }
-        return half(pair.left, .old, x: 0) + [Cell(x: column, width: 1, fill: DrawnText.cgColor(Palette.separator.rgba(dark: dark)))]
+        return half(pair.left, .old, x: 0) + [Cell(x: column, width: 1, fill: DrawnText.cgColor(Palette.line.rgba(dark: dark)))]
             + half(pair.right, .new, x: column + 1)
     }
 }
@@ -382,11 +415,19 @@ private struct DiffTexts {
         }
     }
 
+    func fold(_ count: Int, _ hunk: UnifiedLine) -> DrawnText {
+        spans.texts.text(DiffRowKey(row: hunk.id, part: -2..<(-1), gutter: .both, dark: dark, size: hunkSize), coloured: true) {
+            var runs = LineRuns()
+            runs.append("⌃ \(count) unchanged line\(count == 1 ? "" : "s")")
+            return DrawnText(runs, size: hunkSize, color: Palette.text3.rgba(dark: dark))
+        }
+    }
+
     func hunk(_ line: UnifiedLine) -> DrawnText {
         spans.texts.text(DiffRowKey(row: line.id, gutter: .both, dark: dark, size: hunkSize), coloured: true) {
             var runs = LineRuns()
             runs.append(line.text)
-            return DrawnText(runs, size: hunkSize, color: Palette.diffHunkText.rgba(dark: dark))
+            return DrawnText(runs, size: hunkSize, color: Palette.text2.rgba(dark: dark))
         }
     }
 }
@@ -406,19 +447,19 @@ enum DiffRow {
     nonisolated static func fill(_ kind: UnifiedLine.Kind, dark: Bool) -> CGColor? {
         let token: Token? =
             switch kind {
-            case .added: Palette.diffAddBackground
-            case .deleted: Palette.diffDelBackground
-            case .hunk: Palette.diffHunkBackground
+            case .added: Palette.greenBackground
+            case .deleted: Palette.redBackground
+            case .hunk: Palette.fill2
             case .context: nil
             }
         return token.map { DrawnText.cgColor($0.rgba(dark: dark)) }
     }
 
-    nonisolated static func gutterFill(_ kind: UnifiedLine.Kind, dark: Bool) -> CGColor? {
+    nonisolated static func barFill(_ kind: UnifiedLine.Kind, dark: Bool) -> CGColor? {
         let token: Token? =
             switch kind {
-            case .added: Palette.diffAddGutter
-            case .deleted: Palette.diffDelGutter
+            case .added: Palette.greenBar
+            case .deleted: Palette.redBar
             default: nil
             }
         return token.map { DrawnText.cgColor($0.rgba(dark: dark)) }

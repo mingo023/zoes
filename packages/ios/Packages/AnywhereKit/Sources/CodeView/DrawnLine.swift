@@ -129,7 +129,7 @@ public final class DrawnText: @unchecked Sendable {
     private static let fontKey = NSAttributedString.Key(kCTFontAttributeName as String)
     private static let colorKey = NSAttributedString.Key(kCTForegroundColorAttributeName as String)
 
-    /// SF Mono, as `Typography.codeSmall` draws it.
+    /// SF Mono, as `Typography.code` draws it.
     private static func font(_ size: CGFloat) -> CTFont {
         #if os(iOS)
             UIFont.monospacedSystemFont(ofSize: size, weight: .regular) as CTFont

@@ -56,7 +56,7 @@ public enum CodeGallery {
                 },
                 GalleryScene("code-edit-inline\(suffix)", size: CGSize(width: 393, height: 240), dark: dark) {
                     AnyView(EditDiffView(path: "Sources/DiffModel/Lanes.swift", diff: edit).padding(16).frame(maxHeight: .infinity, alignment: .top)
-                        .background(Palette.background.color))
+                        .background(Palette.bg.color))
                 },
             ]
         }

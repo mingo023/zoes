@@ -1,0 +1,67 @@
+import DesignSystem
+import DiffModel
+import SwiftUI
+
+extension View {
+    /// A row of a section's card: its surface, the card's rounded ends and hairline edge, and the separator under all but
+    /// the last. Drawn per row, so the card can be a lazy stack.
+    func cell(_ line: ChangeLine) -> some View {
+        cell(first: line.first, last: line.last)
+    }
+
+    func cell(first: Bool, last: Bool) -> some View {
+        let r = Radius.card
+        let shape = UnevenRoundedRectangle(
+            topLeadingRadius: first ? r : 0, bottomLeadingRadius: last ? r : 0, bottomTrailingRadius: last ? r : 0,
+            topTrailingRadius: first ? r : 0, style: .continuous)
+        return background(Palette.surface.color)
+            .overlay(alignment: .top) {
+                if !first { RowSeparator() }
+            }
+            // The edge is drawn past the rows that share it, so the clip leaves only the sides between rows.
+            .overlay {
+                shape.strokeBorder(Palette.line.color, lineWidth: Border.width)
+                    .padding(.top, first ? 0 : -2)
+                    .padding(.bottom, last ? 0 : -2)
+            }
+            .clipShape(shape)
+            .padding(.horizontal, Space.l)
+    }
+}
+
+/// A section's title and count, which fold it, and Stage All or Unstage All.
+@MainActor
+struct ChangeSectionHeader: View {
+    let section: ChangeSection
+    let count: Int
+    let folded: Bool
+    let stageAll: String?
+    let busy: Bool
+    let fold: () -> Void
+    let stage: () -> Void
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Button(action: fold) {
+                HStack(spacing: 6) {
+                    Text(section.title).font(Typography.groupHeader).foregroundStyle(Palette.text2.color)
+                    Text(count.formatted()).font(TextStyle.groupHeader.weight(.medium).font).monospacedDigit().foregroundStyle(Palette.text3.color)
+                }
+                .frame(minHeight: HitTarget.minimum)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityValue(folded ? "Folded" : "Open")
+            Spacer(minLength: 0)
+            if let stageAll {
+                Button(action: stage) {
+                    Text(stageAll).font(TextStyle.groupHeader.weight(.medium).font).monospacedDigit().foregroundStyle(Palette.text2.color).hitTarget()
+                }
+                .buttonStyle(.plain)
+                .disabled(busy)
+            }
+        }
+        .padding(.horizontal, Space.l + Space.xs)
+        .padding(.top, Space.xs)
+    }
+}

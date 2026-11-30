@@ -5,19 +5,25 @@ import SwiftUI
 
 /// How code rows are drawn: SF Mono at the footnote size, one fixed height per row.
 public enum CodeStyle {
-    static let font = Typography.codeSmall
+    static let font = Typography.code
     /// The longest a line is drawn; the Mac cuts at 1024 characters already.
     public static let maxChars = 1024
     /// Points a reader can add to or take from the Dynamic Type size of code.
     public static let textSizes = -4...8
 
-    static let match = Palette.waitingBackground
+    static let match = Palette.amberBackground
+    /// The tint behind a changed word, stronger than its line's.
+    static let addWord = Token(0x2DA44E40, 0x3FB46166)
+    static let delWord = Token(0xE5534B40, 0xE5534B66)
+    /// A diff's code and its numbers are 12pt, hunk headers 11.
+    static let diffSize: CGFloat = 12
+    static let hunkSize: CGFloat = 11
     static let currentMatch = Token.fixed(0xffb22480)
 
     /// A line number right-aligned in `digits` columns of the monospaced font, and the gap after it.
     nonisolated static func number(_ n: Int?, digits: Int, dark: Bool, into runs: inout LineRuns) {
         let s = n.map(String.init) ?? ""
-        runs.append(String(repeating: " ", count: max(digits - s.count, 0)) + s + " ", rgba: Palette.text4.rgba(dark: dark))
+        runs.append(String(repeating: " ", count: max(digits - s.count, 0)) + s + " ", rgba: Palette.text3.rgba(dark: dark))
     }
 
     /// Where a source row's code starts in its string: after the gutter, when there is one.
@@ -34,7 +40,7 @@ public enum CodeStyle {
             runs.append(" ")
         }
         runs.code(text, spans: spans, dark: dark, part: part)
-        if cut { runs.append(" …", rgba: Palette.text4.rgba(dark: dark)) }
+        if cut { runs.append(" …", rgba: Palette.text3.rgba(dark: dark)) }
         return runs
     }
 
@@ -58,12 +64,12 @@ public enum CodeStyle {
         diffGutter(line, gutter: gutter, digits: digits, dark: dark, first: (part?.lowerBound ?? 0) == 0, into: &runs)
         let word: Token? =
             switch line.kind {
-            case .added: Palette.diffAddWord
-            case .deleted: Palette.diffDelWord
+            case .added: addWord
+            case .deleted: delWord
             default: nil
             }
         runs.code(line.text, spans: spans, words: line.words, word: word?.rgba(dark: dark), dark: dark, part: part)
-        if line.cut, (part?.upperBound ?? .max) >= line.text.utf16.count { runs.append(" …", rgba: Palette.text4.rgba(dark: dark)) }
+        if line.cut, (part?.upperBound ?? .max) >= line.text.utf16.count { runs.append(" …", rgba: Palette.text3.rgba(dark: dark)) }
         return runs
     }
 
@@ -94,9 +100,9 @@ public enum CodeStyle {
 
     nonisolated static func signColor(_ kind: UnifiedLine.Kind) -> Token {
         switch kind {
-        case .added: Palette.diffAddText
-        case .deleted: Palette.diffDelText
-        default: Palette.text4
+        case .added: Palette.green
+        case .deleted: Palette.red
+        default: Palette.text3
         }
     }
 }

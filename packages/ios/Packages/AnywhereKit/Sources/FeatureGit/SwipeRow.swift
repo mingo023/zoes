@@ -9,7 +9,6 @@ import SwiftUI
 /// A button a row shows when swiped from one edge, as `swipeActions` does in a `List`.
 struct SwipeAction {
     let title: String
-    let systemImage: String
     let tint: Color
     let action: () -> Void
 }
@@ -20,8 +19,16 @@ struct SwipeAction {
 final class SwipeOpen {
     fileprivate var id: String?
     fileprivate var edge: HorizontalEdge = .leading
+    /// Rows held open as drawn, for a gallery scene that shows several at once.
+    fileprivate let held: [String: HorizontalEdge]
+
+    init(held: [String: HorizontalEdge] = [:]) { self.held = held }
 
     func close() { id = nil }
+
+    fileprivate func edge(of row: String) -> HorizontalEdge? {
+        held[row] ?? (id == row ? edge : nil)
+    }
 }
 
 extension View {
@@ -50,91 +57,96 @@ private struct Swipe: ViewModifier {
     let leading: SwipeAction?
     let trailing: SwipeAction?
 
-    static let button: CGFloat = 80
+    static let button: CGFloat = 96
     /// Past this a swipe runs the action without a tap, as a full swipe does.
     static let full: CGFloat = 200
     static let spring = Animation.spring(duration: 0.3, bounce: 0.1)
 
-    #if os(iOS)
-        @State private var drag: CGFloat = 0
+    @State private var drag: CGFloat = 0
 
-        func body(content: Content) -> some View {
-            let x = offset(drag)
-            content
-                .offset(x: x)
-                .background(alignment: x > 0 ? .leading : .trailing) {
-                    if x > 0, let leading { button(leading, width: x) } else if x < 0, let trailing { button(trailing, width: -x) }
-                }
+    func body(content: Content) -> some View {
+        let x = offset(drag)
+        let row = content
+            .offset(x: x)
+            .background(alignment: x > 0 ? .leading : .trailing) {
+                if x > 0, let leading { button(leading, width: x, edge: .leading) } else if x < 0, let trailing { button(trailing, width: -x, edge: .trailing) }
+            }
+            .clipped()
+        #if os(iOS)
+            row
                 .overlay {
                     if open.id == id { Color.clear.contentShape(Rectangle()).onTapGesture { settle { open.close() } } }
                 }
-                .clipped()
                 // `simultaneousGesture` takes no UIKit recognizer.
                 .gesture(SidewaysPan(began: closeOthers, moved: { drag = $0 }, ended: ended, cancelled: { settle { drag = 0 } }))
                 .accessibilityActions {
                     if let leading { Button(leading.title, action: leading.action) }
                     if let trailing { Button(trailing.title, action: trailing.action) }
                 }
-        }
+        #else
+            row
+        #endif
+    }
 
-        private var rest: CGFloat {
-            guard open.id == id else { return 0 }
-            return open.edge == .leading ? Self.button : -Self.button
+    private var rest: CGFloat {
+        switch open.edge(of: id) {
+        case .leading: Self.button
+        case .trailing: -Self.button
+        case nil: 0
         }
+    }
 
-        private func offset(_ drag: CGFloat) -> CGFloat {
-            let x = rest + drag
-            return min(max(x, trailing == nil ? 0 : -.infinity), leading == nil ? 0 : .infinity)
-        }
+    private func offset(_ drag: CGFloat) -> CGFloat {
+        let x = rest + drag
+        return min(max(x, trailing == nil ? 0 : -.infinity), leading == nil ? 0 : .infinity)
+    }
 
-        private func closeOthers() {
-            if open.id != nil, open.id != id { settle { open.close() } }
-        }
+    private func closeOthers() {
+        if open.id != nil, open.id != id { settle { open.close() } }
+    }
 
-        private func ended(_ translation: CGFloat) {
-            let x = offset(translation)
-            settle {
-                drag = 0
-                if x >= Self.full, let leading {
-                    open.close()
-                    leading.action()
-                } else if x <= -Self.full, let trailing {
-                    open.close()
-                    trailing.action()
-                } else if x > Self.button / 2 {
-                    open.id = id
-                    open.edge = .leading
-                } else if x < -Self.button / 2 {
-                    open.id = id
-                    open.edge = .trailing
-                } else if open.id == id {
-                    open.close()
-                }
+    private func ended(_ translation: CGFloat) {
+        let x = offset(translation)
+        settle {
+            drag = 0
+            if x >= Self.full, let leading {
+                open.close()
+                leading.action()
+            } else if x <= -Self.full, let trailing {
+                open.close()
+                trailing.action()
+            } else if x > Self.button / 2 {
+                open.id = id
+                open.edge = .leading
+            } else if x < -Self.button / 2 {
+                open.id = id
+                open.edge = .trailing
+            } else if open.id == id {
+                open.close()
             }
         }
+    }
 
-        private func button(_ a: SwipeAction, width: CGFloat) -> some View {
-            Button {
-                settle { open.close() }
-                a.action()
-            } label: {
-                Label(a.title, systemImage: a.systemImage)
-                    .labelStyle(.iconOnly)
-                    .font(.title3)
-                    .foregroundStyle(.white)
-                    .frame(width: width)
-                    .frame(maxHeight: .infinity)
-                    .background(a.tint)
-            }
-            .buttonStyle(.plain)
+    private func button(_ a: SwipeAction, width: CGFloat, edge: HorizontalEdge) -> some View {
+        Button {
+            settle { open.close() }
+            a.action()
+        } label: {
+            Text(a.title)
+                .font(.system(size: 13, weight: .semibold))
+                .lineLimit(1)
+                .foregroundStyle(.white)
+                .padding(.horizontal, Space.l)
+                .frame(width: width, alignment: edge == .leading ? .leading : .trailing)
+                .frame(maxHeight: .infinity)
+                .background(a.tint)
         }
+        .buttonStyle(.plain)
+    }
 
-        private func settle(_ change: () -> Void) {
-            withAnimation(Swipe.spring, change)
-        }
-    #else
-        func body(content: Content) -> some View { content }
-    #endif
+    private func settle(_ change: () -> Void) {
+        withAnimation(Swipe.spring, change)
+    }
 }
 
 #if os(iOS)

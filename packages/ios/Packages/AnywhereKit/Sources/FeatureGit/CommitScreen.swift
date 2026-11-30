@@ -1,4 +1,5 @@
 import DesignSystem
+import Domain
 import Foundation
 import Stores
 import SwiftUI
@@ -31,53 +32,43 @@ struct CommitScreen: View {
     var body: some View {
         Group {
             if let detail {
-                List {
-                    Section {
-                        VStack(alignment: .leading, spacing: Space.s) {
-                            Text(detail.subject).font(Typography.headline).foregroundStyle(Palette.text.color)
-                            if let body = detail.body {
-                                Text(body).font(Typography.subheadline).foregroundStyle(Palette.textBody.color).textSelection(.enabled)
-                            }
-                            HStack(spacing: Space.xs) {
-                                Image(systemName: "person.crop.circle")
-                                Text(detail.author)
-                                Text("·")
-                                Text(Date(timeIntervalSince1970: TimeInterval(detail.at)), format: .dateTime.day().month().year().hour().minute())
-                            }
-                            .font(Typography.caption)
-                            .foregroundStyle(Palette.text3.color)
-                            Button {
-                                Pasteboard.copy(detail.sha)
-                                Haptics.success()
-                            } label: {
-                                Label(GitText.short(detail.sha), systemImage: "doc.on.doc").font(Typography.codeSmall)
-                            }
-                            .buttonStyle(.borderless)
-                            .accessibilityLabel("Copy commit \(GitText.short(detail.sha))")
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(detail.subject).font(TextStyle.title.font).foregroundStyle(Palette.text.color).padding(.top, Space.s)
+                        if let body = detail.body {
+                            Text(body).font(Typography.body).foregroundStyle(Palette.text2.color).textSelection(.enabled).padding(.top, Space.s)
                         }
-                        .padding(.vertical, Space.xs)
+                        author(detail).padding(.top, 10)
+                        Text("\(detail.files.count) file\(detail.files.count == 1 ? "" : "s")")
+                            .font(Typography.groupHeader).foregroundStyle(Palette.text2.color)
+                            .padding(.top, Space.xl).padding(.horizontal, Space.xs).padding(.bottom, Space.s)
+                        files(detail)
                     }
-                    Section("\(detail.files.count) file\(detail.files.count == 1 ? "" : "s")") {
-                        let paths = detail.files.map(\.path)
-                        ForEach(detail.files, id: \.path) { f in
-                            NavigationLink(value: CommitFileRoute(tree: tree, sha: detail.sha, path: f.path, siblings: paths)) {
-                                FileRow(
-                                    path: f.path, oldPath: f.oldPath, status: f.status,
-                                    added: f.added, removed: f.removed, binary: f.added == nil && f.status != .deleted)
-                            }
-                        }
-                    }
+                    .padding(.horizontal, Space.l)
+                    .padding(.bottom, Space.xl)
                 }
-                #if os(iOS)
-                    .listStyle(.insetGrouped)
-                #endif
             } else if let error {
-                Placeholder("Couldn't load the commit", systemImage: "exclamationmark.triangle", detail: error)
+                EmptyPane("Couldn't load the commit", systemImage: "exclamationmark.triangle", detail: error)
             } else {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
+        .screenBackground()
         .navigationTitle(GitText.short(sha))
+        #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+        #endif
+        .toolbar {
+            ToolbarItem(placement: .principal) {
+                Text(GitText.short(sha)).font(.system(size: 14, weight: .medium, design: .monospaced)).foregroundStyle(Palette.text.color)
+            }
+            ToolbarItem(placement: .primaryAction) {
+                CircleButton(.copy, label: "Copy commit \(GitText.short(sha))") {
+                    Pasteboard.copy(detail?.sha ?? sha)
+                    Haptics.success()
+                }
+            }
+        }
         .navigationDestination(for: CommitFileRoute.self) { r in
             DiffScreen(host: host, tree: r.tree, path: r.path, at: .commit(rev: r.sha), files: .list(r.siblings))
         }
@@ -89,5 +80,40 @@ struct CommitScreen: View {
                 self.error = ErrorText.describe(error, mac: host.name)
             }
         }
+    }
+
+    private func author(_ detail: CommitDetail) -> some View {
+        HStack(spacing: 6) {
+            if let agent = AgentName.allCases.first(where: { AgentName.full($0.rawValue)?.caseInsensitiveCompare(detail.author) == .orderedSame }) {
+                AgentTile(agent.rawValue, size: 16)
+            }
+            Text(detail.author)
+            Text("·")
+            Text(GitText.when(detail.at, now: .now))
+        }
+        .font(Typography.meta)
+        .foregroundStyle(Palette.text2.color)
+    }
+
+    private func files(_ detail: CommitDetail) -> some View {
+        let paths = detail.files.map(\.path)
+        return LazyVStack(spacing: 0) {
+            ForEach(detail.files, id: \.path) { f in
+                NavigationLink(value: CommitFileRoute(tree: tree, sha: detail.sha, path: f.path, siblings: paths)) {
+                    HStack(spacing: 0) {
+                        FileRow(
+                            path: f.path, oldPath: f.oldPath, status: f.status, added: f.added, removed: f.removed, binary: f.added == nil && f.status != .deleted)
+                        Image(systemName: "chevron.right").font(.system(size: 12, weight: .semibold)).foregroundStyle(Palette.text3.color).padding(.trailing, Space.m)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .overlay(alignment: .top) {
+                    if f.path != detail.files.first?.path { RowSeparator() }
+                }
+            }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+        .cardBackground()
     }
 }
