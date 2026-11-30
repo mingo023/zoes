@@ -1,7 +1,6 @@
 import Domain
 import SwiftUI
 
-/// Scenes for the gallery: the shared pieces features build their screens from, each in light and dark, named `design-*`.
 public enum DesignSystemGallery {
     static let mac = "MacBook Pro"
 

@@ -5,10 +5,6 @@ import Stores
 import SwiftUI
 import Wire
 
-/// A tree's changes: the scope and filter, its branch, then Staged and Unstaged, flat or as a tree, over the commit
-/// composer, or in select mode over the bar for the picked files; or, in the Compare scope, what the branch committed
-/// since it left its base.
-///
 /// The files are a lazy stack of fixed-height rows rather than a `List`, which rediffs every row on each status read
 /// (~300 ms a refresh at 1500 files on the Mac). Lines are made once per read, view and fold, and each row reads only its
 /// own selection and swipe state.
@@ -37,8 +33,6 @@ struct ChangesScreen: View {
     @State private var discarding: [String]?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    /// `held` rows start swiped open, `scopeMenu` and `menuOpen` start with those menus out, `selected` starts in select
-    /// mode with those rows picked, and `defaults` holds the list or tree choice: the gallery's states.
     init(
         host: HostModel, mac: String, tree: String, chat: String? = nil, open: ((Route) -> Void)? = nil, held: [String: HorizontalEdge] = [:],
         scopeMenu: Bool = false, menuOpen: Bool = false, message: String = "", selected: Set<String>? = nil, defaults: UserDefaults = .standard
@@ -135,8 +129,6 @@ struct ChangesScreen: View {
         .onDisappear { store.hide(tree) }
     }
 
-    /// The scope and, beside it, the filter. The scope's menu also holds the view and select mode, so it shows without
-    /// Compare too.
     private func scope(against: String?, count: Int) -> some View {
         let title = comparing ? against.map { "vs \($0)" } ?? "Uncommitted" : "Uncommitted"
         return HStack(spacing: Space.s) {
@@ -161,7 +153,6 @@ struct ChangesScreen: View {
         reduceMotion ? .opacity : .scale(scale: 0.96, anchor: anchor).combined(with: .opacity)
     }
 
-    /// The scope menu under its pill, or the commit menu over Commit, on a dim scrim for the second.
     private func menus(against: String?, store: GitStore, changes: TreeChanges) -> some View {
         GeometryReader { screen in
             let origin = screen.frame(in: .global).origin

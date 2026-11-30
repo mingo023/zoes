@@ -1,6 +1,6 @@
 /// How the Files screens name sizes, languages and paths, as the desktop's Explorer does (`explorer/preview.rs`).
 public enum FileText {
-    /// "612 B", "1.4 KB", "84 KB", "3 MB": a tenth only where it isn't zero.
+    /// A tenth only where it isn't zero.
     public static func size(_ bytes: Int) -> String {
         func tenths(_ value: Double, _ unit: String) -> String {
             let text = String(format: "%.1f", value)

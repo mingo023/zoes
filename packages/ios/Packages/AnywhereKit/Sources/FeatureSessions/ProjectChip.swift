@@ -1,8 +1,7 @@
 import DesignSystem
 import SwiftUI
 
-/// A project's initial on its own tint, round at 16pt in the place pill and rounded square at 20pt in a menu: the six
-/// tints of the design, picked by name so a project keeps its colour.
+/// Tint picked by name, so a project keeps its colour.
 @MainActor
 struct ProjectChip: View {
     let name: String

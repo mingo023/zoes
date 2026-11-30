@@ -1,7 +1,5 @@
 import SwiftUI
 
-/// What a list shows with nothing in it: the mascot (or another figure) over a 15pt title and a footnote, with at most one
-/// action. Put it in a `GroupCard` for an empty group, or alone on a screen.
 @MainActor
 public struct EmptyState<Figure: View>: View {
     let title: String

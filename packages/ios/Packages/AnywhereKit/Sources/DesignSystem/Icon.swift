@@ -1,15 +1,10 @@
 import SwiftUI
 
-/// The design's UI icon family (page 02) by its names, each the SF Symbol that draws it, or the design's own outline
-/// where SF Symbols draws it differently (git, pull requests, laptop). Ink by default; colour only for state.
+/// SF Symbols, or the desktop's own outline where SF Symbols has none (worktree, branch).
 public enum Icon: String, CaseIterable, Hashable, Sendable {
-    // Tool calls
     case read, edit, write, bash, search, webFetch, task, todo
-    // Git
     case branch, worktree, commit, staged, unstaged, compare, history, tag
-    // Pull requests
     case prOpen, merged, closed, draft, remote
-    // Interface
     case plus, chevronRight, chevronDown, chevronLeft, more, close, arrowUp, stop, mic
     case photo, camera, clip, at, slash, gear, sessions, terminal
     case pin, archive, qr, keyboard, laptop, refresh, unlink, bell
@@ -94,7 +89,7 @@ public enum Icon: String, CaseIterable, Hashable, Sendable {
         }
     }
 
-    /// The icon at `size` points; an SF Symbol takes its size from the font, so set one with `.font(.system(size:))`.
+    /// An SF Symbol takes its size from the font: set one with `.font(.system(size:))`.
     @MainActor
     public func image(size: CGFloat) -> Image {
         .named(systemName, size: size)

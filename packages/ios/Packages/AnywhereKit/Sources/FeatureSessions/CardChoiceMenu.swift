@@ -1,7 +1,6 @@
 import DesignSystem
 import SwiftUI
 
-/// One row of a `CardChoiceMenu`: a leading view, a title (mono for a branch) over an optional hint, and a check.
 struct CardChoice: Identifiable {
     let id: String
     let title: String
@@ -12,8 +11,7 @@ struct CardChoice: Identifiable {
     let action: @MainActor () -> Void
 }
 
-/// The design's menu card (4.16, 4.21, 4.23) for rows `MenuItem` can't draw: a custom leading view or a mono title.
-/// Groups are parted by a thin `fill2` band.
+/// For rows `MenuItem` can't draw: a custom leading view or a mono title.
 @MainActor
 struct CardChoiceMenu: View {
     let groups: [[CardChoice]]

@@ -6,10 +6,8 @@ import SwiftUI
     import UIKit
 #endif
 
-/// The camera, looking for the QR code the Mac shows. It is always dark, as a viewfinder is.
 @MainActor
 struct ScanView: View {
-    /// A state the gallery holds still: no camera, no sweep.
     enum Fixed {
         case scanning, notOurs, denied
     }
@@ -144,7 +142,7 @@ struct ScanView: View {
     }
 }
 
-/// The scanner's fixed colours: a viewfinder looks the same in both appearances.
+/// Fixed: a viewfinder looks the same in both appearances.
 enum Scan {
     static let ground = Color(red: 0x0C / 255, green: 0x0C / 255, blue: 0x0B / 255)
     static let hint = Color(red: 0xC9 / 255, green: 0xC9 / 255, blue: 0xC4 / 255)
@@ -179,7 +177,7 @@ private struct AllowButtonStyle: ButtonStyle {
 }
 
 #if !os(iOS)
-    /// A QR code of a sample string, for the macOS gallery where there is no camera.
+    /// For the macOS gallery, which has no camera.
     private struct SampleCode: View {
         let clear: Bool
 

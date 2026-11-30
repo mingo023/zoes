@@ -3,8 +3,6 @@ import Domain
 import Stores
 import SwiftUI
 
-/// Home with Threads picked: chats started with no project, and loose rows, sessions in a folder no project holds, under
-/// their path in grey mono. "New thread" starts a session with no project.
 @MainActor
 struct ThreadsScope: View {
     let host: HostModel
@@ -55,8 +53,6 @@ struct ThreadsScope: View {
     }
 }
 
-/// A thread's row: a folder, its title, and for a loose one the folder it runs in; at the end its glyph while it works,
-/// else how long ago it moved.
 @MainActor
 struct ThreadRow: View {
     let session: SessionModel

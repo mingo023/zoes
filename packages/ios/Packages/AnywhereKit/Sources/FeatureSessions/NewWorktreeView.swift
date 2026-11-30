@@ -4,7 +4,6 @@ import Stores
 import SwiftUI
 import Wire
 
-/// A worktree made on its own, without a session in it yet (5.1–5.4).
 @MainActor
 struct NewWorktreeView: View {
     let host: HostModel

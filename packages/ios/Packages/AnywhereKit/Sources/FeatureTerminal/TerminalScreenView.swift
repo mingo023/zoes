@@ -20,7 +20,6 @@ public struct TerminalScreenView: View {
     let title: String
     /// The Mac, so a banner can open the chat of the terminal's agent.
     let mac: String?
-    /// Where the terminal is, for the line under its title.
     let projects: [Project]
     @State private var session: TerminalSession?
     @State private var fit = false

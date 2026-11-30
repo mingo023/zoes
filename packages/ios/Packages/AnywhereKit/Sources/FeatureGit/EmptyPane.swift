@@ -1,7 +1,6 @@
 import DesignSystem
 import SwiftUI
 
-/// A screen or card with nothing to show: a symbol over a title and why, with at most one retry.
 @MainActor
 struct EmptyPane: View {
     let title: String

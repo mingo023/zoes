@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// A group's header above its card: "Up next  2 need you", the count quieter, with an optional trailing control.
 @MainActor
 public struct SectionHeader<Trailing: View>: View {
     let title: String

@@ -15,7 +15,7 @@ public struct CodeTextView: View {
     let textSize: Int
     let line: Int?
     let onAsk: ((CodeQuote) -> Void)?
-    /// Lines (from 0) picked once the text is first in, for the gallery.
+    /// From 0; for the gallery.
     let initialPick: ClosedRange<Int>?
     @Binding var finding: Bool
     @State private var loaded: Loaded?
@@ -61,7 +61,6 @@ public struct CodeTextView: View {
             query: "", picked: nil)
     }
 
-    /// With `query` already in the find bar and lines `picked`, as the gallery shows them.
     package init(
         text: String, language: String, lineNumbers: Bool = true, wrap: Bool = false, textSize: Int = 0, line: Int? = nil,
         finding: Binding<Bool>, onAsk: ((CodeQuote) -> Void)?, query: String, picked: ClosedRange<Int>?

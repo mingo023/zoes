@@ -4,14 +4,11 @@ import Foundation
 import Stores
 import SwiftUI
 
-/// A session's card row: its agent's tile, ringed while it works, its title over `meta`, and at the end "Needs you", its
-/// status glyph while it works or wants a look, else how long ago it moved. It reads only its own session, so an agent's
-/// activity redraws only its row. `nested` is the smaller row under a worktree in a project's card.
+/// Reads only its own session, so an agent's activity redraws only its row.
 @MainActor
 struct SessionRow: View {
     let session: SessionModel
     var meta: [MetaLine.Part] = []
-    /// Its status glyph rather than a time, in Up next or where `meta` says the time.
     var look = false
     var nested = false
     @Environment(\.staleSince) private var stale
@@ -50,7 +47,6 @@ struct SessionRow: View {
     }
 }
 
-/// How long ago a session moved, by the minute.
 @MainActor
 struct Elapsed: View {
     let updatedAt: Int

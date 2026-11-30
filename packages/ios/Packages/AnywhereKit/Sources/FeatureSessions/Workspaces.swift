@@ -10,7 +10,6 @@ struct SessionPlace: Hashable {
     var line: String { "\(project) · \(tree)" }
 }
 
-/// Where each session runs, for the meta line under its title: a project's branch, or Threads for one in no project.
 struct SessionPlaces {
     var places: [String: SessionPlace] = [:]
     var threads: Set<String> = []
@@ -24,7 +23,6 @@ struct SessionPlaces {
         threads = Set(built.elsewhere)
     }
 
-    /// "📌 F Ferry · ⑂ fix/wallet-retry", or "💬 Threads".
     func meta(_ id: String, pinned: Bool) -> [MetaLine.Part] {
         let pin: [MetaLine.Part] = pinned ? [.icon(.pin)] : []
         if let place = places[id] { return pin + [.project(place.project), .branch(place.tree)] }
@@ -57,7 +55,6 @@ enum Workspaces {
         cards.filter { $0.status == .working }.sorted { $0.updatedAt != $1.updatedAt ? $0.updatedAt > $1.updatedAt : $0.id < $1.id }.map(\.id)
     }
 
-    /// Recent, under Up next and Working: the other sessions, the last to move first, at most `limit`.
     static func recent(_ cards: [Sidebar.Card], skipping: Set<String>, limit: Int = 20) -> [String] {
         Array(cards.filter { !skipping.contains($0.id) && $0.status != .working }
             .sorted { $0.updatedAt != $1.updatedAt ? $0.updatedAt > $1.updatedAt : $0.id < $1.id }.prefix(limit).map(\.id))

@@ -1,7 +1,5 @@
 import SwiftUI
 
-/// A strip under a screen's title about the link to the Mac (1.6, 1.7): a 40pt bordered card with the working grid
-/// ("Reconnecting to MacBook Pro…") or an icon ("Can't reach MacBook Pro"), and at most one small action (Retry).
 @MainActor
 public struct Banner: View {
     public enum Leading: Hashable, Sendable {
@@ -41,18 +39,15 @@ public struct Banner: View {
         .accessibilityElement(children: .combine)
     }
 
-    /// Reconnecting to `mac`.
     public static func reconnecting(_ mac: String) -> Banner {
         Banner("Reconnecting to \(mac)…", leading: .working)
     }
 
-    /// `mac` can't be reached, with Retry.
     public static func unreachable(_ mac: String, retry: @escaping () -> Void) -> Banner {
         Banner("Can’t reach \(mac)", leading: .icon(.offline), actionTitle: "Retry", action: retry)
     }
 }
 
-/// The banner's small bordered capsule, 28pt.
 private struct BannerActionStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label

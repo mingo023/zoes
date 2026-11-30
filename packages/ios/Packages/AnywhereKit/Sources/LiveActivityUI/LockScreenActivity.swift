@@ -2,8 +2,7 @@ import ActivityModel
 import DesignSystem
 import SwiftUI
 
-/// The Lock Screen card's content (16.1, 16.2): the top session on its agent's tile with its status at the trailing edge,
-/// Allow and Deny when it asks, and the Mac's counts under a hairline. The widget gives the card its background.
+/// The widget gives the card its background.
 @MainActor
 public struct LockScreenActivity: View {
     let s: ActivitySnapshot
@@ -40,6 +39,5 @@ public struct LockScreenActivity: View {
         .environment(\.colorScheme, .dark)
     }
 
-    /// The card's fill under the content: the design's translucent charcoal.
     public static let background = Token.fixed(0x1C1C1AB8).color
 }

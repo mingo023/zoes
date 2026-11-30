@@ -2,7 +2,6 @@ import DesignSystem
 import Stores
 import SwiftUI
 
-/// The steps pocketd reported for a worktree being made: done ones ticked, the running one turning, and what stopped it.
 @MainActor
 struct CreationProgress: View {
     let creation: Creation?

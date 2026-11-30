@@ -43,7 +43,6 @@ struct DiffScreen: View {
         @Environment(\.horizontalSizeClass) private var sizeClass
     #endif
 
-    /// `picked` starts with those lines of the diff picked: the gallery's state.
     init(
         host: HostModel, tree: String, path: String, at: DiffAt, files: DiffFiles, chat: String? = nil, open: ((Route) -> Void)? = nil,
         picked: ClosedRange<Int>? = nil

@@ -3,7 +3,6 @@ import Domain
 import SwiftUI
 import Wire
 
-/// A worktree's pull request on its tile: its number and the glyph of what its checks wait on.
 @MainActor
 struct PrBadge: View {
     let item: PrItem
@@ -22,7 +21,6 @@ struct PrBadge: View {
     enum Tone: Hashable {
         case merged, neutral, failed, working, success
 
-        /// The status glyph that says it; none for a merged, closed or draft one.
         var status: Status? {
             switch self {
             case .failed: .failed

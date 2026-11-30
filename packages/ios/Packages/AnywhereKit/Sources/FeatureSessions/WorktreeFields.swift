@@ -4,8 +4,7 @@ import Stores
 import SwiftUI
 import Wire
 
-/// A new worktree's name and where its branch comes from: a new one off a base, an existing branch, or a pull request
-/// (5.1, 5.3, 5.4). `canChooseSource` is workspace.v1, without which only a new branch off the default base can be made.
+/// Without `canChooseSource` (workspace.v1) only a new branch off the default base can be made.
 @MainActor
 struct WorktreeFields: View {
     @Binding var draft: NewSessionDraft
@@ -90,7 +89,6 @@ struct WorktreeFields: View {
     }
 }
 
-/// A text field in the design's box: 44pt, a hairline that turns to ink with a soft ring while it has focus.
 @MainActor
 private struct FieldBox: View {
     @Binding var text: String

@@ -4,8 +4,7 @@ import Stores
 import SwiftUI
 import Wire
 
-/// A worktree's or Local's ways into its code, as three tiles: Changes, its pull request and Files. `tree` is the
-/// checkout they read: the worktree, or a Local's project checkout.
+/// `tree` is the checkout they read: the worktree, or a Local's project checkout.
 @MainActor
 struct TreeLinks: View {
     let host: HostModel
@@ -54,8 +53,6 @@ struct TreeLinks: View {
         files.map { $0 == 0 ? "No changes" : $0 == 1 ? "1 file" : "\($0) files" }
     }
 
-    /// What a pull request would hold, before there is one: "Not pushed yet" for a branch with no upstream, else
-    /// "3 ahead of main".
     nonisolated static func unopened(_ head: GitHead?) -> String? {
         guard let head, let base = head.base, head.ahead > 0 else { return nil }
         return head.upstream == nil ? "Not pushed yet" : "\(head.ahead) ahead of \(base)"
@@ -69,7 +66,6 @@ struct TreeLinks: View {
     }
 }
 
-/// One way into a tree: a card of its icon over a title and a line of detail.
 @MainActor
 private struct TileLink<Detail: View>: View {
     let title: String

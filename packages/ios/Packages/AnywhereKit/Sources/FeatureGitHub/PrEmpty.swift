@@ -1,7 +1,6 @@
 import DesignSystem
 import SwiftUI
 
-/// What a PR screen says with nothing to show: the mascot over a title, with a line under it and at most one action.
 @MainActor
 struct PrEmpty: View {
     let title: String

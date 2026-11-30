@@ -4,7 +4,6 @@ import Stores
 import SwiftUI
 import Wire
 
-/// A Mac's terminals by project, with a new one in a worktree or Local.
 @MainActor
 struct TerminalListView: View {
     let host: HostModel
@@ -67,7 +66,6 @@ struct TerminalListView: View {
         }
     }
 
-    /// The Mac whose terminals these are, which switches Macs where there are several.
     @ViewBuilder
     private var macPill: some View {
         let pill = HStack(spacing: Space.s) {

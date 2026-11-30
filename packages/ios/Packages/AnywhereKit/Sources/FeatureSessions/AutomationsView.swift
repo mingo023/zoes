@@ -10,7 +10,6 @@ import Wire
 struct AutomationsView: View {
     let host: HostModel
     let mac: String
-    /// The automation whose row starts swiped open.
     var revealing: String?
     @State private var failure: String?
 
@@ -118,7 +117,6 @@ struct AutomationRow: View {
     }
 }
 
-/// A row that slides left on a drag to show a dark "Run Now" panel under it; tapping the panel runs it.
 @MainActor
 struct RunNowSwipe<Content: View>: View {
     static var width: CGFloat { 112 }

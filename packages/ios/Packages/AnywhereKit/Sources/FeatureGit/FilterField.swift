@@ -1,7 +1,6 @@
 import DesignSystem
 import SwiftUI
 
-/// The filter beside the scope: 36pt, the filter mark, then the box to type in.
 @MainActor
 struct FilterField: View {
     let prompt: String

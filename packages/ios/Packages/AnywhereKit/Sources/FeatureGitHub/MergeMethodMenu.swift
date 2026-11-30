@@ -2,7 +2,6 @@ import DesignSystem
 import Stores
 import SwiftUI
 
-/// The merge methods, the picked one checked, opening above the bar's method pill.
 @MainActor
 struct MergeMethodMenu: View {
     @Binding var method: MergeMethod

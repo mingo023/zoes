@@ -2,7 +2,7 @@ import ActivityModel
 import DesignSystem
 import SwiftUI
 
-/// The Dynamic Island's forms, each its own view so the widget places them and the gallery draws them (16.3).
+/// Each its own view so the widget places them and the gallery draws them.
 @MainActor
 public enum IslandRegion {
     public static func compactLeading(_ s: ActivitySnapshot) -> some View {
@@ -22,8 +22,6 @@ public enum IslandRegion {
         ActivityTile(snapshot: s, size: 22)
     }
 
-    /// The whole expanded island in its bottom region: the top session, then the command it asks to run and Deny and
-    /// Allow, or the Mac's counts.
     public static func expanded(_ s: ActivitySnapshot) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 10) {

@@ -1,7 +1,7 @@
 import DesignSystem
 import SwiftUI
 
-/// The system menu the + opens on a phone, drawn as it draws it (icons trailing) so the gallery can show it (4.3).
+/// Stands in for the system menu the + opens, which doesn't render in the gallery.
 @MainActor
 struct AttachMenuStandIn: View {
     private static let rows: [(title: String, icon: Icon)] = [

@@ -1,17 +1,12 @@
 import SwiftUI
 
-/// A row's second line: parts in `text2` joined by "·" in `text3`. "F Ferry · ⑂ fix/wallet-retry · 2m".
 @MainActor
 public struct MetaLine: View {
     public enum Part: Hashable, Sendable {
-        /// The project's initial chip and its name.
         case project(String)
-        /// A branch icon and the branch, in mono.
         case branch(String)
         case text(String)
-        /// A path or other mono text.
         case mono(String)
-        /// An icon alone: pinned, threads.
         case icon(Icon)
     }
 
@@ -33,7 +28,6 @@ public struct MetaLine: View {
         .lineLimit(1)
     }
 
-    /// An icon leads the next part without a separator, as the pinned mark does.
     nonisolated static func joinsBare(_ part: Part) -> Bool {
         if case .icon = part { return true }
         return false
@@ -63,7 +57,6 @@ public struct MetaLine: View {
     }
 }
 
-/// A diff's line counts: "+45 −2", green and red in mono.
 @MainActor
 public struct DiffStat: View {
     let added: Int

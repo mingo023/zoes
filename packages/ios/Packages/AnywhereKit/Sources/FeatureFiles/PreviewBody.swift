@@ -68,8 +68,6 @@ enum PreviewBody: Equatable {
         return "Showing the first \(FileText.size(read.text?.utf8.count ?? 0)) of \(FileText.size(read.size))"
     }
 
-    /// The line under the file's name: "src/wallet/ · 21 lines" for code, "Rendered" for markdown, "1024 × 1024 · 84 KB" for an
-    /// image; the folder alone until the file is read.
     static func subtitle(_ read: FsRead?, path: String, source: Bool = false) -> String? {
         let folder = FileText.folder(path)
         guard let read, read.kind != .unreadable else { return folder.isEmpty ? nil : folder }
@@ -83,7 +81,7 @@ enum PreviewBody: Equatable {
         }
     }
 
-    /// "21 lines": a last line without its newline counts too.
+    /// A last line without its newline counts too.
     static func lines(_ text: String) -> String {
         let count = text.utf8.reduce(0) { $0 + ($1 == 0x0A ? 1 : 0) } + (text.isEmpty || text.hasSuffix("\n") ? 0 : 1)
         return count == 1 ? "1 line" : "\(count) lines"
@@ -94,7 +92,6 @@ extension Array {
     fileprivate func appending(_ element: Element) -> [Element] { self + [element] }
 }
 
-/// An SVG's drawn size, from its viewBox or its width and height.
 enum SVGSize {
     static func of(_ svg: String) -> CGSize? {
         guard let open = svg.range(of: "<svg"), let close = svg[open.upperBound...].firstIndex(of: ">") else { return nil }
@@ -140,13 +137,12 @@ enum GitLetter {
     }
 }
 
-/// A go-to-file result: the base name and the folder it is in, each with the matched letters marked.
 struct SearchHit: Equatable {
     let name: String
     let folder: String
     /// Offsets into `name`'s characters that matched.
     let marked: [Int]
-    /// Offsets into `folder`'s characters that matched.
+    /// Character offsets into `folder`.
     let folderMarked: [Int]
 
     init(path: String, query: String) {

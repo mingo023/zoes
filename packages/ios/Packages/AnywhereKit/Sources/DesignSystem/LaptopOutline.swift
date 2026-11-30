@@ -1,7 +1,6 @@
 import SwiftUI
 
-/// The design's outline laptop (page 02): a screen and a base line, drawn at 1.5pt in a 24pt box, where SF Symbols'
-/// `laptopcomputer` is filled.
+/// Drawn because SF Symbols' `laptopcomputer` is filled.
 public struct LaptopOutline: View {
     let size: CGFloat
 

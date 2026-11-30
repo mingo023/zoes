@@ -1,7 +1,6 @@
 import DesignSystem
 import SwiftUI
 
-/// The bar floating at the bottom of a code screen: a 52pt card of capsule buttons over a fade of the screen's background.
 @MainActor
 public struct FloatingBar<Content: View>: View {
     let content: Content
@@ -27,7 +26,6 @@ public struct FloatingBar<Content: View>: View {
     }
 }
 
-/// A button in a `FloatingBar`: 36pt, a capsule; ink when primary, else a bordered surface.
 public struct BarButtonStyle: ButtonStyle {
     let primary: Bool
     @Environment(\.isEnabled) private var isEnabled

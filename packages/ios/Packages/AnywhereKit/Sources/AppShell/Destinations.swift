@@ -111,7 +111,6 @@ extension View {
 }
 
 extension EmptyState {
-    /// Alone on a screen, centred.
     fileprivate func fullScreen() -> some View {
         frame(maxHeight: .infinity).screenBackground()
     }

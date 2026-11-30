@@ -44,7 +44,6 @@ let modules: [(name: String, deps: [Target.Dependency], tested: Bool)] = [
     ("BenchScenes", ["Client", "DesignSystem", "Domain", "FeatureChat", "FeatureFiles", "FeatureGit", "Fixtures", "Stores", "Wire"], false),
 ]
 
-/// Files a module ships: the desktop's file icons, and the pixel-art project icons.
 let resources: [String: [Resource]] = ["FileIcons": [.copy("Resources/material")], "DesignSystem": [.copy("Resources/pixel")]]
 
 /// Test modules that talk to a pocketd stand-in on loopback.

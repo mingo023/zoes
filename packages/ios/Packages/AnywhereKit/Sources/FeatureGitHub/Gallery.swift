@@ -36,7 +36,6 @@ public enum GitHubGallery {
         } + designScenes
     }
 
-    /// The design's pull request frames (page 08, 11.1 to 11.10), with the data they show.
     @MainActor private static var designScenes: [GalleryScene] {
         let tree = Sample.tree
         let wallet = NewPr(branch: "fix/wallet-retry", base: "main", ahead: 8, commits: [
@@ -163,7 +162,6 @@ public enum GitHubGallery {
         })
     }
 
-    /// The sheet as it stands over a dimmed screen, 56pt below the top.
     @MainActor private static func createSheet(wallet newPr: NewPr) -> AnyView {
         let sheet = CreatePullRequestSheet(store: GitHubStore(), tree: Sample.tree, newPr: newPr)
         #if os(macOS)

@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// The glow line that sweeps down the viewfinder; still at `at` with Reduce Motion or when asked.
 struct ScanLine: View {
     var at: Double?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion

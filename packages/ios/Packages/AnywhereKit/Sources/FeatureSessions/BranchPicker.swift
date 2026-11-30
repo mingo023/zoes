@@ -3,11 +3,10 @@ import Domain
 import SwiftUI
 import Wire
 
-/// A searchable list of a project's branches, local ones first: the 20 newest, or 50 matches while searching (5.2).
 @MainActor
 struct BranchPicker: View {
     struct Pick: Hashable, Identifiable {
-        /// The branch, or nil for "Default".
+        /// Nil for "Default".
         let name: String?
         let detail: String?
         var id: String { name ?? "" }

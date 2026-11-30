@@ -6,7 +6,6 @@ public struct CodeRows: Sendable, Equatable {
         public let range: Range<Int>?
         /// The row after a line cut short, offering the rest of it.
         public var more = false
-        /// A row ahead of the line that holds its place: the unchanged lines folded away above a hunk.
         public var fold = false
 
         /// Whether the row starts its line, so it carries the line's number.
@@ -22,7 +21,6 @@ public struct CodeRows: Sendable, Equatable {
         lines = lineCount
     }
 
-    /// One row per line, each whole, and a `fold` row ahead of each line in `foldedBefore`.
     public init(lineCount: Int, foldedBefore: Set<Int>) {
         var rows: [Row] = []
         rows.reserveCapacity(lineCount + foldedBefore.count)

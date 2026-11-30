@@ -95,6 +95,5 @@ public struct EndedView: View {
         }
     }
 
-    /// The App Store app; its Updates list has Zoes once an update is out.
     static let appStore = URL(string: "itms-apps://")!
 }

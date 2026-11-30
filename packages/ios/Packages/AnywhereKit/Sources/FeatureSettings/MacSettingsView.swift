@@ -6,7 +6,6 @@ import Wire
 /// One Mac: its link, Tailscale and keep-awake, what this phone may do on it, and forgetting it.
 @MainActor
 struct MacSettingsView: View {
-    /// One line of the Connection group.
     private struct Fact: Identifiable {
         let id: String
         let value: String

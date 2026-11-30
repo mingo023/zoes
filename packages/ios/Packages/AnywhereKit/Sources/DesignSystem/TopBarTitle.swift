@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// A top bar's title: the name over a quieter line.
 @MainActor
 public struct TopBarTitle<Detail: View>: View {
     let title: String

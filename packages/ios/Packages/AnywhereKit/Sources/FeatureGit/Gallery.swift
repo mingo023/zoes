@@ -6,7 +6,6 @@ import Stores
 import SwiftUI
 import Wire
 
-/// Scenes `d<id>` are the frames of design page 07, from the design's own files, commits and diff.
 public enum GitGallery {
     @MainActor public static var scenes: [GalleryScene] {
         [false, true].flatMap { dark in
@@ -83,11 +82,9 @@ public enum GitGallery {
     }
 }
 
-/// What the design's frames show: six files on fix/wallet-retry, the diff of connect.ts, seven commits of its history.
 private enum Design {
     static let connect = "src/wallet/connect.ts"
     static let staged = [connect, "src/wallet/session.ts", "src/util/backoff.ts"]
-    /// A store of the gallery's own, with All Branches on.
     static var defaults: UserDefaults {
         let defaults = UserDefaults(suiteName: "anywhere.gallery.git") ?? .standard
         defaults.set(true, forKey: "git.history.all")

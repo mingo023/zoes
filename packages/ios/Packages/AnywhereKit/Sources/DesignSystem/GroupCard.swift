@@ -1,7 +1,6 @@
 import SwiftUI
 
-/// A grouped list's card: rows on `surface` inside a 1pt hairline, radius 12, with a hairline between rows from
-/// `separatorInset` (52, past a row's tile; 12 for rows without one). Lazy, so it holds lists that grow with the repo.
+/// Lazy, so it holds lists that grow with the repo.
 @MainActor
 public struct GroupCard<Data: RandomAccessCollection, ID: Hashable, Row: View>: View {
     let data: Data
@@ -36,7 +35,6 @@ extension GroupCard where Data.Element: Identifiable, ID == Data.Element.ID {
     }
 }
 
-/// The hairline between two rows, starting `inset` from the leading edge.
 @MainActor
 public struct RowSeparator: View {
     let inset: CGFloat
@@ -50,8 +48,6 @@ public struct RowSeparator: View {
     }
 }
 
-/// A grouped row: a leading view (a 28pt tile, an icon), a title with an optional meta line under it, and a trailing
-/// view (a glyph, a time, "Needs you", a value and chevron). 44pt with one line, 56pt with two; padding 12, gap 12.
 @MainActor
 public struct GroupRow<Leading: View, Meta: View, Trailing: View>: View {
     let title: String
@@ -88,7 +84,6 @@ extension GroupRow where Meta == EmptyView {
     }
 }
 
-/// A settings row's trailing value and chevron: "On ›".
 @MainActor
 public struct RowValue: View {
     let value: String?
@@ -107,7 +102,6 @@ public struct RowValue: View {
     }
 }
 
-/// A settings row's leading icon: the glyph on a 28pt `fill` square.
 @MainActor
 public struct RowIcon: View {
     let icon: Icon

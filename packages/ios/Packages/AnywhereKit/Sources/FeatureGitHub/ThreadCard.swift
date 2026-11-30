@@ -5,20 +5,14 @@ import MarkdownView
 import SwiftUI
 import Wire
 
-/// One thread: the file it is on and the code, who said what, and what can be done about it.
 @MainActor
 struct ThreadCard: View {
     let thread: ReviewThread
     let now: Int
-    /// The code the thread is on, opened by tapping its place or hunk.
     let file: Route
-    /// Resolving and sending wait for the Mac; replies can still be written.
     let offline: Bool
-    /// Its agent still works on it.
     var sent = false
-    /// The agent's tile, for Send.
     var provider: String?
-    /// Send to the agent, offered while the thread is open.
     var send: (title: String, action: () -> Void)?
     let reply: () -> Void
     let resolve: (Bool) -> Void

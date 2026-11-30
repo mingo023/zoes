@@ -1,7 +1,6 @@
 import DesignSystem
 import SwiftUI
 
-/// What Zoes is, that it needs Tailscale, and the ways to pair.
 @MainActor
 struct WelcomeView: View {
     let model: PairingModel

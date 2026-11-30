@@ -3,7 +3,6 @@ import Stores
 import SwiftUI
 import Wire
 
-/// Pushes the branch and opens its PR: its title, description, draft and base.
 @MainActor
 struct CreatePullRequestSheet: View {
     let store: GitHubStore

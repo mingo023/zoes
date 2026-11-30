@@ -1,7 +1,6 @@
 import SwiftUI
 
-/// A pushed screen's top bar: 52pt, round buttons at the edges and the title centred between them. Put it in place of
-/// the system bar with `topBar(_:)`.
+/// Put it in place of the system bar with `topBar(_:)`.
 @MainActor
 public struct TopBar<Leading: View, Center: View, Trailing: View>: View {
     let leading: Leading
@@ -19,7 +18,7 @@ public struct TopBar<Leading: View, Center: View, Trailing: View>: View {
             leading
             // A plain frame on an empty centre vanishes with it, and the buttons would drift to the middle.
             Color.clear.overlay { center }
-            // At least a button wide, so a bar with nothing at the end still centres its title, as the design's spacer does.
+            // At least a button wide, so a bar with nothing at the end still centres its title.
             HStack(spacing: Space.s) { trailing }.frame(minWidth: 36, alignment: .trailing)
         }
         .padding(.horizontal, Space.l)
@@ -40,14 +39,12 @@ extension TopBar where Leading == BackButton, Trailing == EmptyView {
 }
 
 extension TopBar where Leading == BackButton, Center == EmptyView, Trailing == EmptyView {
-    /// Back alone.
     public init() {
         self.init(leading: { BackButton() }, center: { EmptyView() }, trailing: { EmptyView() })
     }
 }
 
 extension View {
-    /// Hides the system bar and draws `bar` where it was.
     public func topBar<Bar: View>(@ViewBuilder _ bar: () -> Bar) -> some View {
         let bar = bar()
         return safeAreaInset(edge: .top, spacing: 0) { bar }.hidesNavigationBar()

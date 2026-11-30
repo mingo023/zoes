@@ -1,7 +1,6 @@
 import DesignSystem
 import SwiftUI
 
-/// The keys a phone keyboard lacks, above it. Ctrl and Alt stay down for the next key. Always dark, as the terminal is.
 @MainActor
 struct KeyBar: View {
     let held: KeyMods

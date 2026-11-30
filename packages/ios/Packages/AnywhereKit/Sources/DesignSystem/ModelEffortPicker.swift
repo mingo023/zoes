@@ -1,8 +1,6 @@
 import Domain
 import SwiftUI
 
-/// A card anchored to a control (4.9–4.13): `popover` fill, hairline, radius 16, a soft drop shadow, and a tail pointing
-/// at the control `tail` points from the card's leading edge, below the card or (`tailUp`) above it.
 @MainActor
 public struct PopoverCard<Content: View>: View {
     let width: CGFloat?
@@ -43,9 +41,6 @@ public struct PopoverCard<Content: View>: View {
     }
 }
 
-/// The model and effort picker (4.9–4.13) over plain values, for the chat's and New session's model pill: the agent's
-/// effort slider ("Effort", "Reasoning", "Variant"), then its models with a check by the one it runs. With neither to
-/// offer, one read-only line: "Set by Grok". Put it in a `PopoverCard`.
 @MainActor
 public struct ModelEffortPicker: View {
     public struct Model: Hashable, Identifiable, Sendable {
@@ -69,8 +64,7 @@ public struct ModelEffortPicker: View {
     let pickLevel: (Int) -> Void
     let pickModel: (String) -> Void
 
-    /// `levels` are the slider's names in order; `level` the selected index. `unsetFirst`: the first level ("Default")
-    /// leaves the effort unset. `model` is the id of the model it runs.
+    /// `level` indexes `levels`; with `unsetFirst` the first level leaves the effort unset. `model` is a model id.
     public init(
         provider: String, effortTitle: String, levels: [String], level: Int, unsetFirst: Bool = true, levelHint: String? = nil, models: [Model],
         model: String?, pickLevel: @escaping (Int) -> Void, pickModel: @escaping (String) -> Void

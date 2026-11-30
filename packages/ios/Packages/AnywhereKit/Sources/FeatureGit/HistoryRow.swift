@@ -3,7 +3,6 @@ import DiffModel
 import SwiftUI
 import Wire
 
-/// One commit, 56pt: its graph cell, subject with the tips that point at it, and sha, author and age.
 @MainActor
 struct HistoryRow: View, Equatable {
     let commit: LogCommit

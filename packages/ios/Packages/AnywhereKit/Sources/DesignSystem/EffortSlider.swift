@@ -1,9 +1,6 @@
 import SwiftUI
 
-/// The effort slider (4.9, 4.18), the desktop's `effort_slider`: a 24pt track with a dot at each stop, a fill from the
-/// left end to the 28pt thumb coloured by level (slate-blue at Low to lilac at Max, blended between steps while
-/// dragging), and the level names under it. Drag or tap a name; let go and it springs to the nearest stop. When
-/// `unsetFirst`, the first stop ("Default") leaves the effort unset and shows no fill.
+/// With `unsetFirst`, the first stop ("Default") leaves the effort unset and shows no fill.
 @MainActor
 public struct EffortSlider: View {
     let levels: [String]
@@ -59,7 +56,6 @@ public struct EffortSlider: View {
         }
     }
 
-    /// The stop under the thumb, mid-drag too.
     private var shown: Int { drag.map { Int($0.rounded()) } ?? selection }
 
     private func track(width: CGFloat) -> some View {
@@ -114,19 +110,16 @@ public struct EffortSlider: View {
         pick(index)
     }
 
-    /// The thumb's centre for a (possibly fractional) stop: the stops run from 12pt in from each end.
     nonisolated static func thumbX(_ position: Double, count: Int, width: CGFloat) -> CGFloat {
         guard count > 1 else { return 12 }
         return 12 + CGFloat(position) * (width - 24) / CGFloat(count - 1)
     }
 
-    /// The fractional stop under `x`, clamped to the track.
     nonisolated static func position(atX x: CGFloat, count: Int, width: CGFloat) -> Double {
         guard count > 1, width > 24 else { return 0 }
         return min(max(Double((x - 12) / (width - 24)) * Double(count - 1), 0), Double(count - 1))
     }
 
-    /// Each level's colour, `0xRRGGBB`, by name; an unnamed level takes the colour of its place on the scale.
     nonisolated static let scale: [(names: Set<String>, rgb: UInt32)] = [
         (["low", "minimal", "default"], 0x70859C), (["medium"], 0x6E9CD7), (["high"], 0x8497F4), (["extra high", "xhigh", "very high"], 0xA294EF),
         (["max", "maximum"], 0xBB9FEB),
@@ -138,7 +131,6 @@ public struct EffortSlider: View {
         return scale[Int((place * Double(scale.count - 1)).rounded())].rgb
     }
 
-    /// The fill's colour at a fractional stop, blended between the two levels around it.
     nonisolated static func color(at position: Double, levels: [String]) -> UInt32 {
         guard !levels.isEmpty else { return scale[0].rgb }
         let low = Int(position.rounded(.down)), high = min(low + 1, levels.count - 1)
@@ -146,7 +138,6 @@ public struct EffortSlider: View {
         return mix(levelColor(levels[low], index: low, count: levels.count), levelColor(levels[high], index: high, count: levels.count), t)
     }
 
-    /// The fill's lighter end.
     nonisolated static func lighter(_ rgb: UInt32) -> UInt32 { mix(rgb, 0xFFFFFF, 0.17) }
 
     nonisolated static func mix(_ a: UInt32, _ b: UInt32, _ t: Double) -> UInt32 {
@@ -160,7 +151,6 @@ public struct EffortSlider: View {
     private static func rgb(_ value: UInt32) -> Color { Token.fixed(value << 8 | 0xFF).color }
 }
 
-/// The level names under the track: each centred on its stop, held inside the track's ends.
 private struct StopLabels: Layout {
     let count: Int
 

@@ -2,7 +2,6 @@ import DesignSystem
 import SwiftUI
 import Wire
 
-/// One check: its outcome, its name and how it stands, its log a tap away.
 @MainActor
 struct CheckRow: View {
     let run: CheckRun

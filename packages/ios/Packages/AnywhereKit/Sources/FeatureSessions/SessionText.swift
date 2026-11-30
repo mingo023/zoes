@@ -71,7 +71,6 @@ enum SessionText {
         }
     }
 
-    /// What an ask would act on, shown whole beside its Deny and Approve: the command, path, query or task.
     static func subject(_ p: PermissionRequest) -> String {
         switch p.detail {
         case .shell(let command, _): command

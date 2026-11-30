@@ -3,7 +3,6 @@ import DiffModel
 import Highlight
 import SwiftUI
 
-/// How code rows are drawn: SF Mono, one fixed height per row.
 public enum CodeStyle {
     static let font = Typography.code
     /// The longest a line is drawn; the Mac cuts at 1024 characters already.
@@ -12,17 +11,14 @@ public enum CodeStyle {
     public static let textSizes = -4...8
 
     static let match = Token.fixed(0xE8912D47)
-    /// The tint behind a changed word, stronger than its line's.
     static let addWord = Token(0x2DA44E40, 0x3FB46166)
     static let delWord = Token(0xE5534B40, 0xE5534B66)
-    /// A file's code is 12pt on 20pt rows.
     static let size: CGFloat = 12
-    /// A diff's code and its numbers are 12pt, hunk headers 11.
     static let diffSize: CGFloat = 12
     static let hunkSize: CGFloat = 11
     static let currentMatch = Token.fixed(0xE8912DFF)
 
-    /// The design's six syntax colours; the kinds it has no colour for read as plain text or borrow the nearest.
+    /// Kinds the design has no colour for read as plain text or borrow the nearest.
     nonisolated static func syntax(_ kind: TokenKind) -> Token? {
         switch kind {
         case .plain, .property: nil

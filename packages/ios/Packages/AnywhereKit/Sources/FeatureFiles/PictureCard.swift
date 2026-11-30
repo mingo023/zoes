@@ -1,7 +1,6 @@
 import DesignSystem
 import SwiftUI
 
-/// A picture on its squares inside a hairline card.
 @MainActor
 struct PictureCard<Content: View>: View {
     var height: CGFloat = 360

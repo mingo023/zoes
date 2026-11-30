@@ -5,13 +5,11 @@ private struct FlexWeight: LayoutValueKey {
 }
 
 extension View {
-    /// This view's share of a `FlexRow`'s width.
     func flex(_ weight: CGFloat) -> some View {
         layoutValue(key: FlexWeight.self, value: weight)
     }
 }
 
-/// A row that shares its width among its views by their `flex` weights, as CSS `flex: 1 1 1.5` does.
 struct FlexRow: Layout {
     var spacing: CGFloat = 8
 

@@ -5,9 +5,7 @@ import Stores
 import SwiftUI
 import Wire
 
-/// Home, its scopes and the worktree page as page 04 draws them (2.1–2.15, 3.1–3.2), over `HomeSample`. The system's
-/// chrome (status bar, tab bar, menus, action sheets) doesn't render on the Mac, so scenes draw it here around the real
-/// screens; the rows of each menu come from the same `Choice`s the app's menus list.
+/// System chrome (status bar, tab bar, menus, action sheets) doesn't render on the Mac, so scenes draw it around the real screens; menu rows come from the same `Choice`s the app lists.
 public enum SessionsGallery {
     @MainActor public static var scenes: [GalleryScene] {
         [
@@ -78,7 +76,6 @@ public enum SessionsGallery {
         ].flatMap { $0 }
     }
 
-    /// A scene in light, or only in dark where the design draws dark.
     @MainActor static func scene(_ name: String, height: CGFloat = 852, dark: Bool = false, host: @autoclosure @escaping @MainActor () -> HostModel = HomeSample.host(),
                                  _ screen: @escaping @MainActor (HostModel) -> some View) -> [GalleryScene] {
         [GalleryScene(name, size: CGSize(width: 393, height: height), dark: dark) {
@@ -86,7 +83,6 @@ public enum SessionsGallery {
         }]
     }
 
-    /// Home as the phone shows it: under the status bar, over the tab bar.
     @MainActor static func home(_ host: HostModel, scope: Scope = .all, swiped: [String: HorizontalEdge] = [:]) -> some View {
         phone(HomeView(host: host, mac: Sample.mac, open: { _ in }, scope: scope, swiped: swiped)).environment(\.macSwitch, sampleMacs)
     }
@@ -101,7 +97,6 @@ public enum SessionsGallery {
         ],
         select: { _ in }, pair: {}, terminals: nil)
 
-    /// The worktree page with its bar drawn in: back, ⋯ and New Session.
     @MainActor static func tree(_ host: HostModel, _ key: String) -> some View {
         phone(TreeView(host: host, mac: Sample.mac, key: key, open: { _ in }, bar: { _, _ in
             AnyView(HStack(spacing: Space.s) {
@@ -139,7 +134,6 @@ public enum SessionsGallery {
     }
 }
 
-/// The system action sheet as page 04 draws it, over a dimmed screen.
 @MainActor
 private struct ActionSheet: View {
     let title: String
@@ -172,7 +166,6 @@ private struct ActionSheet: View {
     }
 }
 
-/// 2.9: the scope strip as Home shows it, in dark with a project picked, and its long-press menu.
 @MainActor
 private struct ScopeStripSheet: View {
     var body: some View {
@@ -235,7 +228,6 @@ private struct ScopeStripSheet: View {
         .screenBackground()
     }
 
-    /// The order page 04 lays the pack out in.
     private static let pack: [PixelIcon] = [.rocket, .lightning, .diamond, .palette, .coffee, .brain, .alien, .books]
 
     private func label(_ text: String) -> some View {

@@ -16,7 +16,6 @@ struct TreeView: View {
     @AppStorage("sessions.sort") private var sort = Sidebar.SessionSort.newest
     @State private var action: RowAction?
     @State private var making: Making?
-    /// The top bar drawn in the page, where the system's isn't: the gallery.
     var bar: ((HomeList.Section, HomeList.Tree) -> AnyView)?
     @Environment(\.dismiss) private var dismiss
 
@@ -86,7 +85,6 @@ struct TreeView: View {
         .rowActions(host, $action, deleting: { if let leave { leave(key) } else { dismiss() } })
     }
 
-    /// "Permission request · 1m": what a session is doing and when it moved, or "4m ago".
     static func meta(_ session: SessionModel) -> [MetaLine.Part] {
         let ago = TimeText.ago(ms: session.summary.updatedAt, now: Elapsed.ms(.now))
         guard let detail = SessionText.detail(session.summary, session.status, model: false) else { return ago.isEmpty ? [] : [.text("\(ago) ago")] }
@@ -106,7 +104,6 @@ struct TreeView: View {
     }
 }
 
-/// A worktree's or Local's title block: its project, its branch against its base in mono, and how far ahead it is.
 @MainActor
 struct TreeHeader: View {
     let section: HomeList.Section

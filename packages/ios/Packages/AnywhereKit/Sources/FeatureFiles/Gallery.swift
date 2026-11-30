@@ -37,7 +37,6 @@ public enum FilesGallery {
         return files
     }
 
-    /// The design's Ferry tree, opened at `src/wallet`.
     @MainActor static func ferryStore() -> FilesStore {
         let files = FilesStore()
         let model = files.tree(FerrySample.tree)
@@ -79,7 +78,7 @@ public enum FilesGallery {
         return NavigationStack { FilePreviewScreen(files: files, preview: preview) }
     }
 
-    /// As a connected Mac read it: the screen doesn't read again, which with no Mac would fail as offline.
+    /// Applies the read itself: the screen doesn't read again, which with no Mac would fail as offline.
     @MainActor static func ferryPreview(_ path: String, findQuery: String = "", picked: ClosedRange<Int>? = nil) -> some View {
         let files = ferryStore()
         let preview = files.preview(tree: FerrySample.tree, path: path)

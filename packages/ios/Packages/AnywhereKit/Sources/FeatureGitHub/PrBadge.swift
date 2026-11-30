@@ -14,7 +14,6 @@ extension PrTone {
         }
     }
 
-    /// A pill's fill behind `text`.
     nonisolated var fill: Token {
         switch self {
         case .success: Palette.greenBackground
@@ -26,7 +25,6 @@ extension PrTone {
     }
 }
 
-/// A capsule in a PR tone: a thread's state.
 @MainActor
 struct PrPill: View {
     let text: String
@@ -43,7 +41,6 @@ struct PrPill: View {
     }
 }
 
-/// The PR's state icon in its colour, as a list row's leading mark.
 @MainActor
 struct PrGlyph: View {
     let state: String
@@ -59,7 +56,6 @@ struct PrGlyph: View {
     }
 }
 
-/// The PR's state as a neutral capsule led by its icon in the state's colour: "Open", "Merged".
 @MainActor
 struct PrStateChip: View {
     let state: String

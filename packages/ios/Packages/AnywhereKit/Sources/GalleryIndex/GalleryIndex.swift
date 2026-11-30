@@ -13,7 +13,6 @@ import LiveActivityUI
 import MarkdownView
 import Stores
 
-/// Every feature's gallery scenes, for the macOS PNG renderer and the app's debug `-scene` launch.
 @MainActor
 public enum GalleryIndex {
     public static var scenes: [GalleryScene] {
@@ -23,6 +22,5 @@ public enum GalleryIndex {
             + MarkdownGallery.scenes + CodeGallery.scenes + LiveActivityGallery.scenes + DesignSystemGallery.scenes
     }
 
-    /// Paired Macs with sample sessions and no live connection, to click through the app without a Mac.
     public static func demoApp() -> AppModel { SettingsGallery.sampleApp() }
 }

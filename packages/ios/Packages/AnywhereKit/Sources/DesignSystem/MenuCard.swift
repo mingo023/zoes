@@ -1,8 +1,6 @@
 import Domain
 import SwiftUI
 
-/// One row of a `MenuCard`: 44pt, or 56pt with a hint under its title. A plain row draws its icon at the trailing edge
-/// (6.15, 2.15); a row with a hint, or in a section with leading checks, draws it before the title (4.4, 2.5).
 public struct MenuItem: Identifiable {
     public let id: String
     let title: String
@@ -30,11 +28,9 @@ public struct MenuItem: Identifiable {
     }
 }
 
-/// A run of a `MenuCard`'s rows under an optional title; sections are parted by a thin `fill2` band.
 public struct MenuSection: Identifiable {
     public let id: Int
     let title: String?
-    /// Rows set their check in a leading column, as a sort menu does (2.5), rather than at the trailing edge.
     let leadingChecks: Bool
     let items: [MenuItem]
 
@@ -46,8 +42,7 @@ public struct MenuSection: Identifiable {
     }
 }
 
-/// The design's menu (2.5, 4.4, 6.15): `menu` fill, hairline, radius 12, a soft shadow, rows parted by full-width
-/// hairlines. For menus anchored in a custom layout; the system `Menu` stays the default where it fits.
+/// For menus anchored in a custom layout; the system `Menu` stays the default where it fits.
 @MainActor
 public struct MenuCard: View {
     let sections: [MenuSection]
@@ -126,7 +121,6 @@ private struct MenuRow: View {
     }
 }
 
-/// The access level menu (4.4): each level over its hint, the picked one checked, Full's shield in amber.
 @MainActor
 public struct AccessMenu: View {
     let choices: [AccessPill.Choice]
@@ -150,7 +144,6 @@ public struct AccessMenu: View {
         ], width: nil)
     }
 
-    /// The level's icon, as the access pill shows it too.
     public nonisolated static func icon(_ access: String) -> Icon {
         switch access {
         case "settings": .gear

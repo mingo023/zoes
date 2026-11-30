@@ -16,9 +16,9 @@ struct FilePreviewScreen: View {
     /// The line (from 1) a link named, brought to the middle of the source.
     var line: Int?
     var context = FilesContext()
-    /// Off in the gallery, which has no Mac to read from: the screen shows what the store holds.
+    /// False in the gallery, which has no Mac to read from.
     var reads = true
-    /// What the find bar and the picked lines (from 0) start with, for the gallery.
+    /// Picked lines count from 0.
     var findQuery = ""
     var picked: ClosedRange<Int>?
 
@@ -153,7 +153,7 @@ struct FilePreviewScreen: View {
         }
     }
 
-    /// Find searches the source, so rendered markdown or SVG shows its source for it. A second press shuts the find bar.
+    /// Find searches the source, so rendered markdown or SVG shows its source for it.
     private func find(_ shown: PreviewBody) {
         if finding {
             finding = false

@@ -2,8 +2,6 @@ import DesignSystem
 import Stores
 import SwiftUI
 
-/// A worktree's or Local's swipes and menu: a new session in it on the leading edge, Delete on the trailing one. Delete
-/// always asks first, and the project's own checkout has none.
 @MainActor
 struct TreeActions: ViewModifier {
     let tree: HomeList.Tree
@@ -24,7 +22,6 @@ struct TreeActions: ViewModifier {
         making = .session(project: project, place: Self.place(tree))
     }
 
-    /// Renaming or deleting `tree`, when the Mac lets this phone; its project's own checkout can't be deleted.
     static func manage(_ tree: HomeList.Tree, canManage: Bool, action: Binding<RowAction?>) -> [Choice] {
         guard canManage else { return [] }
         let rename = Choice(title: "Rename", icon: .edit) { action.wrappedValue = .rename(tree) }

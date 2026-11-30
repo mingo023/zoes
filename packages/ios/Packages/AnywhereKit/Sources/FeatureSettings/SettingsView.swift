@@ -6,7 +6,6 @@ import SwiftUI
 /// Paired Macs, notifications, appearance and about.
 @MainActor
 public struct SettingsView: View {
-    /// One row of the Paired Macs group.
     private enum Paired: Identifiable {
         case mac(HostModel)
         case pair
@@ -22,9 +21,7 @@ public struct SettingsView: View {
     let app: AppModel
     let pair: (@MainActor () -> Void)?
     var center = PushCenter.shared
-    /// What the alerts group lists in place of each Mac's own registration, for the gallery.
     var alerts: [NotificationsSection.Row]?
-    /// Scrolls to the alerts group as the screen appears, for the gallery.
     var scrolled = false
     @AppStorage(Appearance.key) private var appearance = Appearance.system
     @State private var forgetting: HostModel?
@@ -157,7 +154,6 @@ struct MacRow: View {
     }
 }
 
-/// Puts the screen's title in a bar at the top once the large one has scrolled away, as a large-title bar does.
 private struct CollapsedTitle: ViewModifier {
     @Binding var collapsed: Bool
     let title: String

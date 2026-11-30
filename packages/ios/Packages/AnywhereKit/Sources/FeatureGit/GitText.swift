@@ -6,7 +6,6 @@ import Wire
 
 /// The words the git screens show, as pure functions of their data.
 enum GitText {
-    /// "now", "5m", "3h", "Yesterday", "2d", then the date: how long ago a commit was made.
     nonisolated static func age(_ at: Int, now: Int) -> String {
         let s = max(now - at, 0)
         switch s {
@@ -23,7 +22,6 @@ enum GitText {
         }
     }
 
-    /// "Today, 10:48", "Yesterday, 18:02", or "3 Nov, 09:10": when a commit was made.
     nonisolated static func when(_ at: Int, now: Date, calendar: Calendar = .current) -> String {
         let date = Date(timeIntervalSince1970: TimeInterval(at))
         func format(_ pattern: String) -> String {
@@ -43,7 +41,6 @@ enum GitText {
         head.detached ? "Detached HEAD" : head.branch ?? "No branch"
     }
 
-    /// "5 ahead · 12 behind", against the base; nil when the branch is level with it.
     nonisolated static func distance(_ head: GitHead) -> String? {
         head.ahead + head.behind > 0 ? "\(head.ahead) ahead · \(head.behind) behind" : nil
     }
@@ -69,7 +66,6 @@ enum GitText {
         return unpulled > 0 ? "Pull \(unpulled)" : nil
     }
 
-    /// A button's words without the count: "Push 3" reads "Push".
     nonisolated static func plain(_ title: String) -> String {
         guard let space = title.lastIndex(of: " "), title[title.index(after: space)...].allSatisfy(\.isNumber) else { return title }
         return String(title[..<space])
@@ -96,7 +92,6 @@ enum GitText {
         return count == 1 ? "1 change" : "\(count) changes"
     }
 
-    /// "2 of 6 files": where the file sits among those it steps through; without a place, what it compares.
     nonisolated static func place(_ index: Int?, of count: Int, at: DiffAt) -> String {
         if let index { return "\(index + 1) of \(count) files" }
         switch at {

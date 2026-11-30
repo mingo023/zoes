@@ -1,8 +1,6 @@
 import DesignSystem
 import SwiftUI
 
-/// Find in a file (12.3): the query with where the current match is, then previous and next. The bar's Find button
-/// shuts it.
 @MainActor
 struct FindBar: View {
     @Binding var query: String

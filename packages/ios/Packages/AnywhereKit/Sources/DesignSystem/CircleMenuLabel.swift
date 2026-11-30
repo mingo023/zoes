@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// The face of a top bar button that opens a menu, drawn as `CircleButton` draws its own.
 @MainActor
 public struct CircleMenuLabel: View {
     let systemName: String

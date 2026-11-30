@@ -1,7 +1,6 @@
 import ActivityModel
 import SwiftUI
 
-/// The compact trailing text: "Needs you" (or "!2"), the longest turn's elapsed time, or the unseen count.
 @MainActor
 public struct ActivityTrailing: View {
     let trailing: ActivityDisplay.Trailing

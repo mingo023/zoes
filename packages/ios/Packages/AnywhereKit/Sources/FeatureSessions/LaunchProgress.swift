@@ -3,8 +3,6 @@ import Domain
 import Stores
 import SwiftUI
 
-/// A launch in its sheet, as the desktop's creating page (4.7, 4.19, 4.20). Hide, or a swipe down, leaves it running as a
-/// row under its project; if it starts while shown, its chat opens.
 @MainActor
 struct LaunchProgress: View {
     let host: HostModel
@@ -85,7 +83,6 @@ struct LaunchProgress: View {
         }
     }
 
-    /// "wallet-retry-2 from main", the branch names in mono.
     private static func where_(_ text: String) -> some View {
         let mono = Font.system(size: 12, design: .monospaced)
         let parts = text.components(separatedBy: " from ")

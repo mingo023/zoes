@@ -3,8 +3,7 @@ import Foundation
 import Stores
 import SwiftUI
 
-/// Sessions as they stood when their Mac went offline: rows dim and stop their timers, while the banner says why. A blip
-/// under `Reachability.reconnectingAfter` shows nothing.
+/// A blip under `Reachability.reconnectingAfter` shows nothing.
 @MainActor
 struct Stale: ViewModifier {
     let host: HostModel

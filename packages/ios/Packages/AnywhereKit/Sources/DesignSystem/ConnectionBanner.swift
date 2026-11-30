@@ -1,8 +1,6 @@
 import SwiftUI
 
-/// "Reconnecting to <Mac>…", or "Can’t reach <Mac>" with Retry (1.6, 1.7), while the Mac is gone. `marks` are the times
-/// `reading` can change, empty while the Mac is there; the banner redraws only then, reading the clock fresh, as a mark
-/// may be an older one.
+/// `marks` are the times `reading` can change, empty while the Mac is there; the banner redraws only then and reads the clock fresh, as a mark may be an older one.
 @MainActor
 public struct ConnectionBanner: View {
     public enum Reading: Sendable {

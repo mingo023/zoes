@@ -1,7 +1,5 @@
 import SwiftUI
 
-/// The Lock Screen for mock-ups of what Zoes shows there: the dithered wallpaper, and the clock unless a long press has
-/// `blurred` it. Always dark.
 @MainActor
 public struct LockBackdrop: View {
     let blurred: Bool

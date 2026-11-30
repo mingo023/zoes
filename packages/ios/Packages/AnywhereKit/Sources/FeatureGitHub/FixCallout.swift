@@ -9,7 +9,6 @@ struct FixCallout: View {
     let comments: Int
     /// The button's title, nil when nothing can be sent.
     let send: String?
-    /// The agent whose tile leads the button.
     let provider: String?
     let canDrive: Bool
     let mac: PrMac

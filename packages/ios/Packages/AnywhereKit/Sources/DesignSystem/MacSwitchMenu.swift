@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// A `MacSwitch` as a system menu's rows, where the switcher opens from a small pill rather than a screen's title.
 @MainActor
 public struct MacSwitchMenu: View {
     let macSwitch: MacSwitch

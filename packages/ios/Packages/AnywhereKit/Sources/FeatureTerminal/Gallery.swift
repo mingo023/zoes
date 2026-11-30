@@ -53,7 +53,6 @@ public enum TerminalGallery {
         return design + states
     }
 
-    /// The design's Macs and projects, with their terminals listed.
     @MainActor static func designHost() -> HostModel {
         let h = HostModel(credentials: Credentials(host: "127.0.0.1:9", deviceToken: "t", deviceId: "d1", macName: "MacBook Pro", clientId: "gallery"))
         var hello = Sample.hello
@@ -65,7 +64,6 @@ public enum TerminalGallery {
         return h
     }
 
-    /// `pnpm dev` with Ctrl held, as 13.2 and 13.3 draw it.
     @MainActor static func designTerminal() -> some View {
         let store = TerminalStore(post: { _ in })
         _ = store.apply(.terminalList(TerminalList(terminals: DesignSample.terminals)))
@@ -77,7 +75,7 @@ public enum TerminalGallery {
         return NavigationStack { TerminalScreenView(store: store, session: session, title: "pnpm dev", projects: DesignSample.projects) }
     }
 
-    /// 13.4: the sheet over the list, which the sheet's own presentation would draw in the app.
+    /// Drawn over the list, as the sheet's presentation would in the app.
     @MainActor static func newTerminal() -> some View {
         let h = designHost()
         return ZStack(alignment: .bottom) {

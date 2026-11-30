@@ -3,16 +3,12 @@ import Stores
 import SwiftUI
 import Wire
 
-/// What stands in for Merge while the PR conflicts: the agent resolves it.
 struct ResolveAction {
     let title: String
-    /// What the agent is doing about it, while it is.
     let progress: String?
     let run: () -> Void
 }
 
-/// An open PR's merge, in reach at the bottom of the screen: the method and Merge, or Ready for review for a draft and
-/// Resolve for a conflict; what holds it back; and whether the worktree goes once merged.
 @MainActor
 struct MergeBar: View {
     let store: GitHubStore

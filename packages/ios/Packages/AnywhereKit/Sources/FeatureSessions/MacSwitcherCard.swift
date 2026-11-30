@@ -1,8 +1,6 @@
 import DesignSystem
 import SwiftUI
 
-/// The Mac switcher under Home's title (2.4) as a card: each Mac over what waits on it and its link, the current one
-/// checked, then pairing another and Terminals.
 @MainActor
 public struct MacSwitcherCard: View {
     let macSwitch: MacSwitch
@@ -40,7 +38,6 @@ public struct MacSwitcherCard: View {
     }
 }
 
-/// A Mac's row: its laptop with the link's dot, the name over the detail line, and a check on the current one.
 private struct MacRow: View {
     let mac: MacSwitch.Mac
 

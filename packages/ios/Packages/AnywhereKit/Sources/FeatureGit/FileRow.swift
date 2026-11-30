@@ -2,8 +2,6 @@ import DesignSystem
 import SwiftUI
 import Wire
 
-/// One changed file: its type icon, name and folder, and its line counts. A rename reads "old → new" under the new folder.
-/// In the tree it sits `depth` folders in, and the folder is the row above, so only the name shows.
 @MainActor
 struct FileRow: View, Equatable {
     let path: String
@@ -46,7 +44,6 @@ struct FileRow: View, Equatable {
     }
 }
 
-/// A file's added and removed lines in mono: both for an edit or a rename, one side for a file that is new or gone.
 @MainActor
 struct LineCounts: View, Equatable {
     let status: FileStatus?
@@ -67,7 +64,6 @@ struct LineCounts: View, Equatable {
         .font(Typography.diffStat)
     }
 
-    /// Which counts a file shows: a new file has only added lines and a deleted one only removed; with no status, both.
     nonisolated static func shown(_ status: FileStatus?) -> (added: Bool, removed: Bool) {
         (status != .deleted, status != .added && status != .untracked)
     }

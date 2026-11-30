@@ -1,7 +1,6 @@
 import DesignSystem
 import SwiftUI
 
-/// The top bar's "Open on GitHub": a 36pt capsule on surface that opens the PR in the browser.
 @MainActor
 struct OpenOnGitHub: View {
     let url: URL

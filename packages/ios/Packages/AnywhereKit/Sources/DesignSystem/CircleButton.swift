@@ -1,7 +1,5 @@
 import SwiftUI
 
-/// The top bar's round icon button: 36pt on `surface` with a hairline, a 44pt hit area, an optional accent badge dot.
-/// `ghost` drops the fill, over a dithered header; `large` is the composer's 40pt button.
 @MainActor
 public struct CircleButton: View {
     let icon: Icon

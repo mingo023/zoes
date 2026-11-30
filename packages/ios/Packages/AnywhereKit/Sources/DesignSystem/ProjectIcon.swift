@@ -3,7 +3,6 @@ import Foundation
 import ImageIO
 import SwiftUI
 
-/// The pixel-art project icons (`design/pixel`), 128px each, drawn without smoothing.
 public enum PixelIcon: String, CaseIterable, Sendable {
     case alien, books, brain, coffee, diamond, lightning, palette, rocket
 
@@ -25,12 +24,9 @@ public enum PixelIcon: String, CaseIterable, Sendable {
     }
 }
 
-/// What a project tile shows.
 public enum ProjectFace: Hashable, Sendable {
     case pixel(PixelIcon)
-    /// The project's initial, for one without an icon.
     case initial(String)
-    /// An `Icon` in ink: All, Threads.
     case icon(Icon)
 }
 
@@ -57,8 +53,6 @@ extension EnvironmentValues {
     @Entry public var projectFace: @Sendable (String) -> ProjectFace = ProjectFace.hashed
 }
 
-/// A tile of the Home scope strip: a 56pt rounded square on a hairline over the name, ringed in ink when selected. No status
-/// shows on a tile.
 @MainActor
 public struct ProjectTile: View {
     let face: ProjectFace
@@ -88,7 +82,6 @@ public struct ProjectTile: View {
     }
 }
 
-/// A project's square icon at any size: the 56pt tile, or smaller in a header.
 @MainActor
 public struct ProjectIcon: View {
     let face: ProjectFace
@@ -117,7 +110,6 @@ public struct ProjectIcon: View {
     }
 }
 
-/// The 16pt initial chip that stands for a project in a meta line: "F Ferry · fix/wallet-retry".
 @MainActor
 public struct ProjectInitial: View {
     let name: String

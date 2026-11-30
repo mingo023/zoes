@@ -1,7 +1,6 @@
 import DesignSystem
 import SwiftUI
 
-/// The last lines of the hunk a thread is on, numbered, with the added and removed ones tinted and barred as a diff.
 @MainActor
 struct HunkBox: View {
     let lines: [HunkLines.Line]

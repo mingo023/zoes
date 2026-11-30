@@ -7,7 +7,6 @@ import SwiftUI
     import AppKit
 #endif
 
-/// The bar under picked lines: Done, how many lines, Copy, and Ask in Chat when the screen can send them.
 @MainActor
 struct PickBar: View {
     let quote: CodeQuote

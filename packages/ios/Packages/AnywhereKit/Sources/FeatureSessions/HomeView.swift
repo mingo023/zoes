@@ -13,10 +13,7 @@ enum Making: Identifiable, Hashable {
     var id: Self { self }
 }
 
-/// One Mac's Home: its name and link, search, the scope strip, then what the picked scope holds: Up next, Working and
-/// Recent for All; a project's worktrees and Locals; or the threads. While searching, matching sessions from every scope
-/// show instead. `only` fixes it to one project, without the title or strip, for a column beside a sidebar; without
-/// `projects` the strip leaves the projects out, for a column beside a sidebar that holds them.
+/// `only` fixes it to one project, without the title or strip; without `projects` the strip leaves projects out. Both serve a column beside a sidebar.
 @MainActor
 struct HomeView: View {
     let host: HostModel
@@ -25,7 +22,6 @@ struct HomeView: View {
     /// Pushes a route from where a link can't, as a menu.
     var open: ((Route) -> Void)?
     var projects = true
-    /// Rows slid open by session id, for the gallery.
     var swiped: [String: HorizontalEdge] = [:]
     @State private var scope: Scope
     @State private var query = ""
@@ -94,7 +90,6 @@ struct HomeView: View {
         .rowActions(host, $action)
     }
 
-    /// ⋯ and New Session at the top's trailing end, over the dither.
     private var topBar: some View {
         HStack(spacing: Space.s) {
             Spacer()
@@ -136,7 +131,6 @@ struct HomeView: View {
         }
     }
 
-    /// Sessions matching the search from every scope: those in projects, then threads.
     @ViewBuilder
     private func results(_ built: HomeList.Built) -> some View {
         let ids = built.matches.map(\.id) + built.elsewhere
@@ -156,12 +150,11 @@ struct HomeView: View {
         if !host.workspace.loaded && host.workspace.projects.isEmpty { FirstLoad(host: host) }
     }
 
-    /// The scope on screen: `only`'s project, which a new route can change under the same view, else the one picked.
+    /// A new route can change `only` under the same view.
     private var shown: Scope {
         only.map(Scope.project) ?? scope
     }
 
-    /// The project a new session starts in: the one picked, else none.
     private var scopeProject: String? {
         if case .project(let path) = shown { return path }
         return nil
@@ -179,8 +172,6 @@ struct HomeView: View {
         return [Choice(title: "Automations", icon: .automation) { open(.automations(mac: mac)) }]
     }
 
-    /// What can be made in a project: a session (from its tile), a worktree or Local when the Mac lets this phone, and its
-    /// pull requests when the Mac reads GitHub.
     func projectChoices(_ section: HomeList.Section, newSession: Bool) -> [Choice] {
         var choices: [Choice] = []
         if newSession { choices.append(Choice(title: "New Session", icon: .newSession) { making = .session(project: section.id, place: nil) }) }
@@ -194,14 +185,13 @@ struct HomeView: View {
         return choices
     }
 
-    /// What a pull to refresh that failed says; nothing while offline, which the stale strip already says, or when cancelled.
+    /// Nothing while offline, which the stale strip already says, or when cancelled.
     nonisolated static func refreshNote(_ error: (any Error)?, mac: String, online: Bool) -> String? {
         guard let error, online, let why = ErrorText.describe(error, mac: mac) else { return nil }
         return "Couldn't refresh · \(why)"
     }
 }
 
-/// Where a worktree's or Local's row goes, and its icon.
 enum TreeRow {
     static func route(_ tree: HomeList.Tree, mac: String) -> Route {
         tree.kind == .local ? .local(mac: mac, id: tree.id) : .worktree(mac: mac, path: tree.id)

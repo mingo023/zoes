@@ -31,7 +31,6 @@ public struct DiffView: View {
     private struct Shown {
         let document: DiffDocument
         let spans: DiffSpans
-        /// Where the unchanged lines between hunks are folded, as the rows without wrapping have them.
         let folds: Set<Int>
         /// Some lines have an old number and some a new one, so the gutter shows both even when wrapped.
         let twoSided: Bool
@@ -172,7 +171,6 @@ public struct DiffView: View {
         lines.contains { $0.old != nil } && lines.contains { $0.new != nil }
     }
 
-    /// The hunks with unchanged lines folded away between them and the change before.
     nonisolated static func folds(_ document: DiffDocument) -> Set<Int> {
         var seen = false
         var out: Set<Int> = []
@@ -349,20 +347,17 @@ struct DiffBlock: View {
         return tint(line.kind, picked: isPicked(i), x: 0, width: nil) + [ruleCell(gutter, x: 0), Cell(text: texts.row(line, gutter, part: part), inset: Space.xs)]
     }
 
-    /// "24 unchanged lines" over the hunk that follows them, centred on the screen; tapping it shows them.
     private func fold(_ hunk: UnifiedLine, _ texts: DiffTexts) -> Cell {
         let count = DiffRows.hidden(above: hunk.id, in: lines)?.count ?? 0
         let text = texts.fold(count, hunk)
         return Cell(fill: DiffRow.fill(.hunk, dark: dark), text: text, inset: max(((minWidth ?? 0) - text.width) / 2, Space.m))
     }
 
-    /// An added or deleted line's tint and 3pt bar; a picked line's accent ones instead.
     private func tint(_ kind: UnifiedLine.Kind, picked: Bool, x: CGFloat, width: CGFloat?) -> [Cell] {
         let bar = picked ? selectionBar : DiffRow.barFill(kind, dark: dark)
         return [Cell(x: x, width: width, fill: picked ? selection : DiffRow.fill(kind, dark: dark))] + (bar.map { [Cell(x: x, width: 3, fill: $0)] } ?? [])
     }
 
-    /// The hairline after the line numbers.
     private func ruleCell(_ gutter: CodeStyle.Gutter, x: CGFloat) -> Cell {
         let columns = (gutter == .both ? 2 : 1) * (digits + 1)
         let edge = Space.xs + (CGFloat(columns) - 0.5) * DrawnText.advance(size)

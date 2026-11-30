@@ -3,7 +3,6 @@ import Domain
 import Stores
 import SwiftUI
 
-/// Home's title: the Mac's name, which switches Macs where there are several, and how it's connected.
 @MainActor
 struct HomeHeader: View {
     let host: HostModel
@@ -59,7 +58,6 @@ struct HomeHeader: View {
         }
     }
 
-    /// "Connected over Tailscale · 40 sessions".
     nonisolated static func status(_ reachability: Reachability, sessions: Int) -> String {
         let link = reachability == .online ? "Connected over Tailscale" : reachability.label
         return "\(link) · \(sessions) session\(sessions == 1 ? "" : "s")"

@@ -1,9 +1,7 @@
 import Domain
 import SwiftUI
 
-/// A session's status, the 3×3 grid: the gradient spinner for Working, its grid lit amber for Needs you and green for
-/// Done, a red cross of it for Failed, a ring for Idle, a dashed clock for Queued and a pause ring for Paused. Status is a
-/// small dot or glyph, never a coloured chip; 14pt in a row's trailing edge, 11pt inline.
+/// Status is a small dot or glyph, never a coloured chip.
 @MainActor
 public struct StatusGlyph: View {
     public enum Kind: Hashable, Sendable {
@@ -77,7 +75,6 @@ public struct StatusGlyph: View {
     }
 }
 
-/// A row's trailing status: "Needs you" in amber text, every other status its glyph.
 @MainActor
 public struct StatusTrailing: View {
     let status: Status
@@ -95,7 +92,6 @@ public struct StatusTrailing: View {
     }
 }
 
-/// A small round dot: a Mac online (green), reconnecting (amber), offline (grey), unread (accent).
 @MainActor
 public struct Dot: View {
     let color: Token

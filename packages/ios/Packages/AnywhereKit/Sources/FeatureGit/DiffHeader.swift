@@ -2,7 +2,6 @@ import DesignSystem
 import DiffModel
 import SwiftUI
 
-/// The file above its diff: icon, name and folder (or the rename), its counts and the five blocks.
 @MainActor
 struct DiffHeader: View {
     let path: String
@@ -36,7 +35,6 @@ struct DiffHeader: View {
     }
 }
 
-/// Five blocks: green for added lines and red for removed in proportion, grey for the rest.
 @MainActor
 private struct DiffBlocks: View {
     let added: Int

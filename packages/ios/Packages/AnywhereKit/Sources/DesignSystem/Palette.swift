@@ -1,6 +1,4 @@
-/// The redesign's colours (`design/zoes.css`, page 01), light and dark: warm off-white, hairlines, almost no shadow.
-/// Semantic colour sits only on dots, glyphs and diff stats. Each semantic hue comes in tiers: `…Bar` for dots, bars and
-/// swatches, the plain name for text on a surface, `…Background` for a tinted line or band.
+/// Semantic hues come in tiers: `…Bar` for dots, bars and swatches; the plain name for text on a surface; `…Background` for a tinted line or band.
 public enum Palette {
     public static let bg = Token(0xF7F7F5FF, 0x111110FF)
     /// Rows, cards, the composer.

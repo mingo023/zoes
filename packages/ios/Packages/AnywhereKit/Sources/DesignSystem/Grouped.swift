@@ -8,13 +8,10 @@ extension View {
     }
 }
 
-/// The screen title's way to another Mac (2.4): the paired Macs and what pressing each row does, supplied by the shell.
 public struct MacSwitch {
-    /// One paired Mac as the switcher lists it.
     public struct Mac: Identifiable, Sendable {
         public let id: String
         public let name: String
-        /// What waits on it and how its link reads: "2 up next · Connected".
         public let detail: String
         public let tone: LinkTone
         public let current: Bool
@@ -32,7 +29,7 @@ public struct MacSwitch {
     public let macs: [Mac]
     public let select: @MainActor (String) -> Void
     public let pair: @MainActor () -> Void
-    /// Opens the current Mac's terminals; nil with no Mac selected.
+    /// Nil with no Mac selected.
     public let terminals: (@MainActor () -> Void)?
 
     public init(

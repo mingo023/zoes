@@ -32,8 +32,6 @@ public enum PairingGallery {
         ]
     }
 
-    /// The design's three Macs: MacBook Pro with the sample sessions, dropped `offlineFor` seconds ago if that is above zero;
-    /// Mac mini, connected; and Studio, asleep.
     @MainActor
     public static func sampleApp(offlineFor: TimeInterval = 0) -> AppModel {
         let app = AppModel()
@@ -95,7 +93,6 @@ public enum PairingGallery {
         .screenBackground()
     }
 
-    /// The pair button as it waits, succeeds and fails (1.8).
     @MainActor
     static var pairStates: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -113,7 +110,6 @@ public enum PairingGallery {
         .screenBackground()
     }
 
-    /// The system's Forget confirmation over the ended screen (1.9), drawn as the system draws it.
     @MainActor
     static var forgetConfirm: some View {
         ZStack(alignment: .bottom) {

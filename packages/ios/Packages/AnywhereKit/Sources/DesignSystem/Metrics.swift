@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// The 4pt spacing grid, in points.
 public enum Space {
     public static let xxs: CGFloat = 2
     /// Icon to label.
@@ -19,7 +18,6 @@ public enum Space {
     public static let xxl: CGFloat = 32
 }
 
-/// Corner radii, drawn continuous.
 public enum Radius {
     /// Small controls, keys.
     public static let small: CGFloat = 8
@@ -33,7 +31,6 @@ public enum Radius {
     public static let composer: CGFloat = 20
     public static let sheet: CGFloat = 24
 
-    /// An agent's tile: 8 at 28pt, in proportion at other sizes.
     public static func agentTile(_ size: CGFloat) -> CGFloat { (size * 0.29 * 10).rounded() / 10 }
 }
 
@@ -42,10 +39,8 @@ public enum Border {
     public static let width: CGFloat = 1
 }
 
-/// Row heights in grouped lists.
 public enum RowHeight {
     public static let single: CGFloat = 44
-    /// A title over a meta line.
     public static let double: CGFloat = 56
     /// Where a row's separator starts: past a 28pt tile and its 12pt padding and gap.
     public static let separatorInset: CGFloat = 52
@@ -57,7 +52,6 @@ extension View {
         modifier(FloatingShadow())
     }
 
-    /// A rounded shape's continuous fill with its hairline edge.
     public func cardBackground(_ fill: Token = Palette.surface, radius: CGFloat = Radius.card, line: Token = Palette.line) -> some View {
         background(fill.color, in: RoundedRectangle(cornerRadius: radius, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(line.color, lineWidth: Border.width))

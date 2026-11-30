@@ -2,8 +2,6 @@ import DesignSystem
 import Domain
 import SwiftUI
 
-/// A line of a launch's steps (4.7): its mark (the green seal when done, the turning grid while running, the red cross
-/// of a step that failed, a dashed clock for those to come), what it says, a note pocketd sent with it, and how long it took.
 @MainActor
 struct LaunchStepRow: View {
     let row: LaunchRow

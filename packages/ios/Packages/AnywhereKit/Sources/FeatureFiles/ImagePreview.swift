@@ -2,7 +2,6 @@ import DesignSystem
 import SwiftUI
 import Wire
 
-/// An image to zoom on its squares, with what is known about the file under it.
 @MainActor
 struct ImagePreview: View {
     let data: Data

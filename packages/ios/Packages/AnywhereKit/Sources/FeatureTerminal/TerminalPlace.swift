@@ -1,19 +1,16 @@
 import Wire
 
-/// Where a new shell can open in a project: its main folder, a worktree, or a Local.
 struct TerminalPlace: Identifiable, Hashable, Sendable {
     enum Kind: Hashable, Sendable {
         case main, worktree, local
     }
 
     let id: String
-    /// The branch, else the worktree's or Local's name.
     let name: String
     let kind: Kind
     let cwd: String?
     let localId: String?
 
-    /// "folder", "worktree" or "Local".
     var kindLabel: String {
         switch kind {
         case .main: "folder"

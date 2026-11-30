@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// One step of the type scale: SF Pro for UI, SF Mono only for branches, paths, diff stats and code.
+/// SF Mono only for branches, paths, diff stats and code.
 public struct TextStyle: Hashable, Sendable {
     public let size: CGFloat
     public let weight: Font.Weight
@@ -57,13 +57,11 @@ public struct TextStyle: Hashable, Sendable {
 }
 
 extension View {
-    /// Sets `style`'s font, leading and tracking.
     public func textStyle(_ style: TextStyle) -> some View {
         font(style.font).lineSpacing(style.lineSpacing).tracking(style.tracking)
     }
 }
 
-/// The type scale as fonts, for `.font(_:)`; `TextStyle` carries line heights too.
 public enum Typography {
     public static let largeTitle = TextStyle.largeTitle.font
     public static let title = TextStyle.title.font

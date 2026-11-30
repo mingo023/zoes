@@ -4,15 +4,12 @@ import Stores
 import SwiftUI
 import Wire
 
-/// Home's All scope: Up next, the sessions that want a look in the order to handle them; Working; then Recent, the rest
-/// by when they last moved. A plain ask is answered where it's shown; anything with a choice opens its chat.
 @MainActor
 struct UpNextSections: View {
     let host: HostModel
     let mac: String
     let places: SessionPlaces
     @Binding var action: RowAction?
-    /// A row slid open, by session id, for the gallery.
     var swiped: [String: HorizontalEdge] = [:]
 
     var body: some View {
@@ -51,14 +48,12 @@ struct UpNextSections: View {
     }
 }
 
-/// A card of session rows, each opening its chat, with an ask answered in place under its row.
 @MainActor
 struct SessionCard: View {
     let host: HostModel
     let mac: String
     let ids: [String]
     var look = false
-    /// Whether a plain ask is answered under its row; a worktree's page leaves it to the chat.
     var answers = true
     @Binding var action: RowAction?
     var swiped: [String: HorizontalEdge] = [:]
@@ -80,8 +75,7 @@ struct SessionCard: View {
     }
 }
 
-/// What an ask would do, with Deny and Approve, under its row and apart from its push target so a press can't also
-/// open the chat.
+/// Apart from the row's push target, so a press can't also open the chat.
 @MainActor
 private struct AnswerRow: View {
     let host: HostModel

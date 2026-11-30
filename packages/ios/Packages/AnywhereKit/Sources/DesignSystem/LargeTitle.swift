@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// A screen's large title at the top of its content.
 @MainActor
 public struct LargeTitle: View {
     let title: String

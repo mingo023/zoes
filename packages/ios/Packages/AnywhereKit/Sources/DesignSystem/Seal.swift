@@ -1,7 +1,5 @@
 import SwiftUI
 
-/// The desktop's success seal: a scalloped green disc with a white check. Checks passing, a finished automation, Paired.
-/// `disc` sets it on a tinted 44pt circle, as an empty state's figure.
 @MainActor
 public struct Seal: View {
     let size: CGFloat
@@ -30,7 +28,7 @@ public struct Seal: View {
         .accessibilityHidden(true)
     }
 
-    /// Ten scallops around a 7.15-unit circle on the 16-unit grid, as the desktop's polygon draws them.
+    /// As the desktop's polygon draws them.
     nonisolated static let scallop: Path = {
         var path = Path()
         for k in 0..<120 {

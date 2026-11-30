@@ -5,10 +5,6 @@ import Stores
 import SwiftUI
 import Wire
 
-/// The new session sheet: the headline over the agent-tinted horizon, and at the bottom a composer holding the prompt and
-/// the pills for agent, model and access, with where it runs under it. Starting shows pocketd's steps, then opens the
-/// chat; hidden, the start goes on as a row under its project. Offline, the prompt can still be written, and Start waits
-/// for the Mac.
 @MainActor
 struct NewSessionView: View {
     let host: HostModel
@@ -186,7 +182,6 @@ struct NewSessionView: View {
         Text(text).font(Typography.footnote).foregroundStyle(color.color).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 4)
     }
 
-    // MARK: Actions
 
     func toggle(_ menu: NewSessionOpen) {
         focused = false

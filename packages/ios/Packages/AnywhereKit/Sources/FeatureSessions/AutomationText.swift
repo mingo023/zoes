@@ -7,7 +7,6 @@ enum AutomationText {
     private static let days = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
     private static let daysPlural = ["Sundays", "Mondays", "Tuesdays", "Wednesdays", "Thursdays", "Fridays", "Saturdays"]
 
-    /// What marks a run's line: the seal for a good one, a status glyph for one that needs a look.
     enum Mark: Hashable {
         case seal
         case status(Status)
@@ -33,7 +32,6 @@ enum AutomationText {
         return "\(when(a.schedule)) · next \(TimeText.when(ms: next, now: now, timeZone: timeZone))"
     }
 
-    /// What a run's line says after "Last run: ": what needs a look, or how it ended and how long ago.
     static func last(_ r: Run, now: Int) -> String {
         let ended = { (word: String) in "\(word) · \(ago(r.startedAt, now: now))" }
         switch r.status {
@@ -57,7 +55,6 @@ enum AutomationText {
         }
     }
 
-    /// "5m ago", "6h ago", "yesterday", "3d ago".
     static func ago(_ ms: Int, now: Int) -> String {
         let minutes = max(0, (now - ms) / 60_000)
         if minutes < 1 { return "just now" }

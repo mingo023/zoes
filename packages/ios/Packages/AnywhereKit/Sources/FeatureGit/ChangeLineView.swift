@@ -4,7 +4,6 @@ import Domain
 import SwiftUI
 import Wire
 
-/// What a row asks of the screen.
 @MainActor
 struct ChangeActions {
     let fold: (String) -> Void
@@ -13,8 +12,7 @@ struct ChangeActions {
     let discard: ([String]) -> Void
 }
 
-/// One line of the list: a section's header, a folder of the tree or a file, at a fixed height. Equal lines skip their body, so a status read
-/// redraws only the rows that changed.
+/// Equal lines skip their body, so a status read redraws only the rows that changed.
 @MainActor
 struct ChangeLineView: View, Equatable {
     let line: ChangeLine
@@ -24,13 +22,10 @@ struct ChangeLineView: View, Equatable {
     /// The tree shows each file's name alone under its folder's row.
     let nameOnly: Bool
     let folded: Bool
-    /// A header's Stage All or Unstage All; nil while a filter hides rows it would still stage.
+    /// Nil while a filter hides rows it would still stage.
     let stageAll: String?
-    /// A header's file count: the filter's matches, else the whole tree's.
     let count: Int
-    /// Stage and Discard are offered; not while the Mac is offline.
     let writable: Bool
-    /// A write is under way, so Stage All waits.
     let busy: Bool
     /// Read in `body` and left out of `==`, so picking a row redraws only the rows on screen.
     let selection: ChangeSelection
@@ -123,7 +118,6 @@ struct ChangeLineView: View, Equatable {
     }
 }
 
-/// A grouped list's row press: the row greys while held.
 private struct RowPress: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label.background(configuration.isPressed ? Palette.press.color : .clear)
