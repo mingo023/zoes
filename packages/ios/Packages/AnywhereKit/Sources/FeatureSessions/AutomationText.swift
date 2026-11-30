@@ -7,6 +7,12 @@ enum AutomationText {
     private static let days = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
     private static let daysPlural = ["Sundays", "Mondays", "Tuesdays", "Wednesdays", "Thursdays", "Fridays", "Saturdays"]
 
+    /// What marks a run's line: the seal for a good one, a status glyph for one that needs a look.
+    enum Mark: Hashable {
+        case seal
+        case status(Status)
+    }
+
     /// "Weekdays at 09:00", "Fridays at 17:00", "Every 2 hours".
     static func when(_ s: Schedule) -> String {
         switch s {
@@ -27,17 +33,39 @@ enum AutomationText {
         return "\(when(a.schedule)) · next \(TimeText.when(ms: next, now: now, timeZone: timeZone))"
     }
 
-    /// What a run's row says: what needs a look, or when a good one ran.
-    static func last(_ r: Run, now: Int, timeZone: TimeZone = .current) -> String {
+    /// What a run's line says after "Last run: ": what needs a look, or how it ended and how long ago.
+    static func last(_ r: Run, now: Int) -> String {
+        let ended = { (word: String) in "\(word) · \(ago(r.startedAt, now: now))" }
         switch r.status {
-        case .waiting: "Needs you"
-        case .running, .pending: "Working"
-        case .succeeded: TimeText.when(ms: r.startedAt, now: now, timeZone: timeZone)
-        case .failed: "Failed"
-        case .skipped: "Skipped"
-        case .cancelled: "Stopped"
-        default: ""
+        case .waiting: return "Needs you"
+        case .running, .pending: return "Running"
+        case .succeeded: return ended("Succeeded")
+        case .failed: return ended("Failed")
+        case .skipped: return ended("Skipped")
+        case .cancelled: return ended("Stopped")
+        default: return ""
         }
+    }
+
+    static func mark(_ r: Run) -> Mark? {
+        switch r.status {
+        case .waiting: .status(.needsYou)
+        case .running, .pending: .status(.working)
+        case .succeeded: .seal
+        case .failed: .status(.failed)
+        default: nil
+        }
+    }
+
+    /// "5m ago", "6h ago", "yesterday", "3d ago".
+    static func ago(_ ms: Int, now: Int) -> String {
+        let minutes = max(0, (now - ms) / 60_000)
+        if minutes < 1 { return "just now" }
+        if minutes < 60 { return "\(minutes)m ago" }
+        let hours = minutes / 60
+        if hours < 24 { return "\(hours)h ago" }
+        let days = hours / 24
+        return days == 1 ? "yesterday" : "\(days)d ago"
     }
 
     private static func daysText(_ list: [Int]) -> String {

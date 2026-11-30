@@ -13,15 +13,13 @@
             ActivityConfiguration(for: MacActivity.self) { context in
                 let s = Self.snapshot(context)
                 LockScreenActivity(s)
-                    .activitySystemActionForegroundColor(.primary)
+                    .activityBackgroundTint(LockScreenActivity.background)
+                    .activitySystemActionForegroundColor(.white)
                     .widgetURL(s.link)
             } dynamicIsland: { context in
                 let s = Self.snapshot(context)
                 return DynamicIsland {
-                    DynamicIslandExpandedRegion(.leading) { IslandRegion.expandedLeading(s).padding(.leading, 4) }
-                    DynamicIslandExpandedRegion(.trailing) { IslandRegion.expandedTrailing(s).padding(.trailing, 4) }
-                    DynamicIslandExpandedRegion(.center) { IslandRegion.expandedCenter(s) }
-                    DynamicIslandExpandedRegion(.bottom) { IslandRegion.expandedBottom(s) }
+                    DynamicIslandExpandedRegion(.bottom) { IslandRegion.expanded(s) }
                 } compactLeading: {
                     IslandRegion.compactLeading(s)
                 } compactTrailing: {
@@ -30,7 +28,7 @@
                     IslandRegion.minimal(s)
                 }
                 .widgetURL(s.link)
-                .keylineTint(Color.of(ActivityGlyph.tint(ActivityDisplay.glyph(s.state)), dark: true))
+                .keylineTint(StatusGlyph.color(s.status).color)
             }
         }
 

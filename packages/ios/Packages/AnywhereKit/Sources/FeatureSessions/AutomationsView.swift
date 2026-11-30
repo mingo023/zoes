@@ -10,34 +10,56 @@ import Wire
 struct AutomationsView: View {
     let host: HostModel
     let mac: String
+    /// The automation whose row starts swiped open.
+    var revealing: String?
     @State private var failure: String?
+    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         let all = host.workspace.automations
-        List {
-            ForEach(all?.automations ?? []) { automation in
-                AutomationRow(automation: automation, last: all?.runs.first { $0.automationId == automation.id }, mac: mac,
-                              enabled: Binding(get: { automation.enabled }, set: { on in run { try await host.workspace.setAutomation(automation.id, enabled: on) } }))
-                    .swipeActions {
-                        Button { run { try await host.workspace.runAutomation(automation.id) } } label: { Label("Run Now", systemImage: "play.fill") }
-                            .tint(Palette.accent.color)
+        let automations = all?.automations ?? []
+        VStack(spacing: 0) {
+            HStack {
+                CircleButton(.chevronLeft, label: "Back") { dismiss() }
+                Spacer()
+            }
+            .padding(.horizontal, Space.l)
+            .frame(height: 52)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("Automations").textStyle(.largeTitle).foregroundStyle(Palette.text.color)
+                        .padding(.top, 6).padding(.bottom, Space.l).accessibilityAddTraits(.isHeader)
+                    if automations.isEmpty {
+                        EmptyState("No automations", figure: { Mascot(.waiting, size: 112) }, detail: "Make one on your Mac.")
+                            .padding(.top, 96).padding(.horizontal, 24)
+                    } else {
+                        GroupCard(automations, separatorInset: Space.m) { automation in
+                            row(automation, last: all?.runs.first { $0.automationId == automation.id })
+                        }
                     }
-                    .contextMenu {
-                        Button { run { try await host.workspace.runAutomation(automation.id) } } label: { Label("Run Now", systemImage: "play.fill") }
-                    }
+                }
+                .padding(.horizontal, Space.l)
             }
         }
-        .overlay {
-            if all?.automations.isEmpty ?? true {
-                ContentUnavailableView("No automations", systemImage: "clock.arrow.circlepath", description: Text("Make one on your Mac."))
-            }
-        }
-        .navigationTitle("Automations")
+        .screenBackground()
+        #if os(iOS)
+            .toolbar(.hidden, for: .navigationBar)
+        #endif
         .alert("Something went wrong", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
             Button("OK", role: .cancel) {}
         } message: {
             Text(failure ?? "")
         }
+    }
+
+    private func row(_ automation: Automation, last: Run?) -> some View {
+        let runNow = { run { try await host.workspace.runAutomation(automation.id) } }
+        return RunNowSwipe(open: automation.id == revealing, action: runNow) {
+            AutomationRow(
+                automation: automation, last: last, mac: mac,
+                enabled: Binding(get: { automation.enabled }, set: { on in run { try await host.workspace.setAutomation(automation.id, enabled: on) } }))
+        }
+        .accessibilityAction(named: "Run Now", runNow)
     }
 
     private func run(_ work: @escaping @MainActor () async throws -> Void) {
@@ -61,24 +83,108 @@ struct AutomationRow: View {
     var body: some View {
         TimelineView(.everyMinute) { context in
             let now = Int(context.date.timeIntervalSince1970 * 1000)
-            HStack(alignment: .top, spacing: Space.m) {
-                VStack(alignment: .leading, spacing: Space.xxs) {
-                    Text(automation.name).font(Typography.body.weight(.medium)).foregroundStyle(Palette.text.color)
-                    Text(AutomationText.trigger(automation, now: now)).font(Typography.footnote).foregroundStyle(Palette.text3.color)
-                    if let last {
-                        let label = AutomationText.last(last, now: now)
-                        if let agentId = last.agentId {
-                            Link(destination: DeepLink.agent(mac: mac, agentId: agentId).url) {
-                                Text("Last run: \(label)").font(Typography.footnote)
-                            }
-                        } else {
-                            Text("Last run: \(label)").font(Typography.footnote).foregroundStyle(Palette.text3.color)
-                        }
-                    }
+            HStack(spacing: Space.m) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(automation.name).font(Typography.rowTitle).foregroundStyle((enabled ? Palette.text : Palette.text2).color).lineLimit(1)
+                    meta(icon: automation.schedule == .webhook ? "link" : "clock", text: AutomationText.trigger(automation, now: now))
+                    if let last { lastRun(last, now: now) }
                 }
-                Spacer()
-                Toggle("On", isOn: $enabled).labelsHidden()
+                .frame(maxWidth: .infinity, alignment: .leading)
+                Toggle("On", isOn: $enabled).labelsHidden().toggleStyle(.switch).tint(Palette.greenBar.color)
             }
+            .padding(.horizontal, Space.m)
+            .frame(minHeight: 76)
+            .contentShape(Rectangle())
         }
+    }
+
+    private func meta(icon: String, text: String) -> some View {
+        HStack(spacing: 5) {
+            Image(systemName: icon).font(.system(size: 10, weight: .medium)).foregroundStyle(Palette.text3.color).frame(width: 12)
+            Text(text).lineLimit(1)
+        }
+        .font(Typography.meta)
+        .foregroundStyle(Palette.text2.color)
+    }
+
+    @ViewBuilder
+    private func lastRun(_ run: Run, now: Int) -> some View {
+        let line = HStack(spacing: 6) {
+            switch AutomationText.mark(run) {
+            case .seal: Seal(size: 13)
+            case .status(let status): StatusGlyph(status, size: 11)
+            case nil: EmptyView()
+            }
+            Text("Last run: \(AutomationText.last(run, now: now))").lineLimit(1)
+        }
+        .font(Typography.meta)
+        .foregroundStyle(Palette.text2.color)
+        if let agentId = run.agentId {
+            Link(destination: DeepLink.agent(mac: mac, agentId: agentId).url) { line }
+        } else {
+            line
+        }
+    }
+}
+
+/// A row that slides left on a drag to show a dark "Run Now" panel under it; tapping the panel runs it.
+@MainActor
+struct RunNowSwipe<Content: View>: View {
+    static var width: CGFloat { 112 }
+
+    let action: () -> Void
+    let content: Content
+    @State private var open: Bool
+    @State private var drag: CGFloat = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    init(open: Bool = false, action: @escaping () -> Void, @ViewBuilder content: () -> Content) {
+        _open = State(initialValue: open)
+        self.action = action
+        self.content = content()
+    }
+
+    var body: some View {
+        content
+            .offset(x: offset)
+            .simultaneousGesture(
+                DragGesture(minimumDistance: 16)
+                    .onChanged { value in
+                        guard abs(value.translation.width) > abs(value.translation.height) else { return }
+                        drag = value.translation.width
+                    }
+                    .onEnded { value in
+                        let end = (open ? -Self.width : 0) + value.predictedEndTranslation.width / 4 + drag
+                        drag = 0
+                        settle(open: end < -Self.width / 2)
+                    }
+            )
+            .background(alignment: .trailing) {
+                if offset < 0 {
+                HStack(spacing: 6) {
+                    Text("Run Now").font(.system(size: 13, weight: .semibold))
+                    Icon.play.image(size: 16)
+                }
+                .foregroundStyle(.white)
+                .padding(.trailing, Space.l)
+                .frame(width: Self.width, alignment: .trailing)
+                .frame(maxHeight: .infinity)
+                .background(Token.fixed(0x3D3D3AFF).color)
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    settle(open: false)
+                    action()
+                }
+                .accessibilityHidden(true)
+                }
+            }
+    }
+
+    private var offset: CGFloat {
+        min(0, max(-Self.width, (open ? -Self.width : 0) + drag))
+    }
+
+    private func settle(open: Bool) {
+        withAnimation(reduceMotion ? nil : .snappy(duration: 0.25)) { self.open = open }
     }
 }

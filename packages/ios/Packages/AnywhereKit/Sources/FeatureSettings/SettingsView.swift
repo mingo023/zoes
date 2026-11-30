@@ -6,10 +6,29 @@ import SwiftUI
 /// Paired Macs, notifications, appearance and about.
 @MainActor
 public struct SettingsView: View {
+    /// One row of the Paired Macs group.
+    private enum Paired: Identifiable {
+        case mac(HostModel)
+        case pair
+
+        var id: String {
+            switch self {
+            case .mac(let host): host.id
+            case .pair: "pair"
+            }
+        }
+    }
+
     let app: AppModel
     let pair: (@MainActor () -> Void)?
+    var center = PushCenter.shared
+    /// What the alerts group lists in place of each Mac's own registration, for the gallery.
+    var alerts: [NotificationsSection.Row]?
+    /// Scrolls to the alerts group as the screen appears, for the gallery.
+    var scrolled = false
     @AppStorage(Appearance.key) private var appearance = Appearance.system
     @State private var forgetting: HostModel?
+    @State private var collapsed = false
 
     /// `pair` shows the pairing flow; the shell owns it because features don't import each other.
     public init(app: AppModel, pair: (@MainActor () -> Void)? = nil) {
@@ -17,64 +36,36 @@ public struct SettingsView: View {
         self.pair = pair
     }
 
+    init(app: AppModel, center: PushCenter, alerts: [NotificationsSection.Row], scrolled: Bool = false) {
+        self.app = app
+        self.pair = {}
+        self.center = center
+        self.alerts = alerts
+        self.scrolled = scrolled
+    }
+
     public var body: some View {
-        Form {
-            Section {
-                ForEach(app.hosts) { host in
-                    NavigationLink {
-                        MacSettingsView(app: app, host: host)
-                    } label: {
-                        MacRow(host: host)
-                    }
-                    .swipeActions(edge: .trailing) {
-                        Button("Forget", role: .destructive) { forgetting = host }
-                    }
-                    .contextMenu {
-                        Button("Reconnect", systemImage: "arrow.clockwise") { reconnect(host) }
-                        Button("Forget", systemImage: "trash", role: .destructive) { forgetting = host }
-                    }
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: Space.xl) {
+                    Text("Settings").textStyle(.largeTitle).foregroundStyle(Palette.text.color)
+                        .padding(.top, 18).padding(.bottom, -Space.s).accessibilityAddTraits(.isHeader)
+                    macs
+                    if let alerts { NotificationsSection(center: center, rows: alerts) } else { NotificationsSection(hosts: app.hosts) }
+                    appearanceGroup
+                    about
                 }
-                if let pair {
-                    Button {
-                        Haptics.tap()
-                        pair()
-                    } label: {
-                        Label("Pair another Mac", systemImage: "plus")
-                    }
-                }
-            } header: {
-                Text("Paired Macs")
-            } footer: {
-                if app.hosts.count > 1 { Text("Switch between Macs from the title of Sessions.") }
+                .padding(.horizontal, Space.l)
+                .padding(.bottom, Space.xl)
             }
-
-            NotificationsSection(hosts: app.hosts)
-
-            Section("Appearance") {
-                Picker("Appearance", selection: $appearance) {
-                    ForEach(Appearance.allCases) { Text($0.label).tag($0) }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-            }
-
-            Section {
-                LabeledContent("Version", value: Self.version)
-                LabeledContent("Protocol", value: "3")
-                Link(destination: URL(string: "https://tailscale.com/kb/1017/install")!) {
-                    Label("Setting up Tailscale", systemImage: "network")
-                }
-            } header: {
-                Text("About")
-            } footer: {
-                Text("Zoes talks to your Macs over your own tailnet. Nothing passes through a server but encrypted notifications.")
-            }
+            .onAppear { if scrolled { proxy.scrollTo(NotificationsSection.alertsId, anchor: .top) } }
         }
-        .formStyle(.grouped)
-        .scrollContentBackground(.hidden)
+        .modifier(CollapsedTitle(collapsed: $collapsed, title: "Settings"))
         .screenBackground()
+        #if os(iOS)
+            .toolbar(.hidden, for: .navigationBar)
+        #endif
         .tint(Palette.text.color)
-        .navigationTitle("Settings")
         .confirmationDialog(
             "Forget \(forgetting?.name ?? "")?", isPresented: Binding(get: { forgetting != nil }, set: { if !$0 { forgetting = nil } }),
             titleVisibility: .visible, presenting: forgetting
@@ -82,6 +73,65 @@ public struct SettingsView: View {
             Button("Forget", role: .destructive) { app.forget(host.id) }
         } message: { _ in
             Text("This iPhone stops connecting to it. Pair again to bring it back.")
+        }
+    }
+
+    private var macs: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            SectionHeader("Paired Macs")
+            GroupCard(app.hosts.map(Paired.mac) + (pair == nil ? [] : [.pair])) { item in
+                switch item {
+                case .mac(let host):
+                    NavigationLink { MacSettingsView(app: app, host: host) } label: { MacRow(host: host) }
+                        .buttonStyle(.plain)
+                        .contextMenu {
+                            Button("Reconnect", systemImage: "arrow.clockwise") { reconnect(host) }
+                            Button("Forget", systemImage: "trash", role: .destructive) { forgetting = host }
+                        }
+                case .pair:
+                    Button {
+                        Haptics.tap()
+                        pair?()
+                    } label: {
+                        HStack(spacing: Space.m) {
+                            Icon.plus.image(size: 18).frame(width: 28, height: 28)
+                            Text("Pair another Mac").font(Typography.rowTitle)
+                            Spacer(minLength: 0)
+                        }
+                        .foregroundStyle(Palette.accent.color)
+                        .padding(.horizontal, Space.m)
+                        .frame(minHeight: RowHeight.single)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+    }
+
+    private var appearanceGroup: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            SectionHeader("Appearance")
+            SegmentedControl(Appearance.allCases.map { Segment($0.rawValue, title: $0.label) }, selected: appearance.rawValue) {
+                appearance = Appearance(rawValue: $0) ?? .system
+            }
+        }
+    }
+
+    private var about: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            SectionHeader("About")
+            GroupCard([("Version", Self.version), ("Protocol", "3"), ("Setting up Tailscale", "")], id: \.0, separatorInset: Space.m) { title, value in
+                if value.isEmpty {
+                    Link(destination: URL(string: "https://tailscale.com/kb/1017/install")!) {
+                        GroupRow(title, leading: { EmptyView() }, trailing: { RowValue() })
+                    }
+                } else {
+                    GroupRow(title, leading: { EmptyView() }, trailing: {
+                        Text(value).font(.system(size: 13, design: .monospaced)).foregroundStyle(Palette.text2.color)
+                    })
+                }
+            }
         }
     }
 
@@ -103,16 +153,42 @@ struct MacRow: View {
 
     var body: some View {
         TimelineView(.explicit(host.reachabilityMarks)) { _ in
-            let reachability = host.reachability(at: .now)
-            VStack(alignment: .leading, spacing: Space.xxs) {
-                Text(host.name).font(Typography.body.weight(.semibold)).foregroundStyle(Palette.text.color).lineLimit(1)
-                HStack(spacing: Space.xs + 2) {
-                    LinkDot(reachability.tone)
-                    Text(MacFacts.status(reachability, version: host.hello?.version))
-                        .font(Typography.footnote).foregroundStyle(Palette.text3.color).lineLimit(1)
+            GroupRow(host.name, leading: { RowIcon(.laptop) }, meta: {
+                Text(MacFacts.status(host.reachability(at: .now), version: host.hello?.version))
+                    .font(Typography.meta).foregroundStyle(Palette.text2.color).lineLimit(1)
+            }, trailing: { RowValue() })
+            .accessibilityElement(children: .combine)
+        }
+    }
+}
+
+/// Puts the screen's title in a bar at the top once the large one has scrolled away, as a large-title bar does.
+private struct CollapsedTitle: ViewModifier {
+    @Binding var collapsed: Bool
+    let title: String
+
+    func body(content: Content) -> some View {
+        content
+            .modifier(Watching(collapsed: $collapsed))
+            .overlay(alignment: .top) {
+                if collapsed {
+                    Text(title).font(TextStyle.rowTitle.weight(.semibold).font).foregroundStyle(Palette.text.color)
+                        .frame(maxWidth: .infinity).frame(height: 52)
+                        .background(Palette.bg.color)
+                        .accessibilityHidden(true)
                 }
             }
-            .accessibilityElement(children: .combine)
+    }
+
+    private struct Watching: ViewModifier {
+        @Binding var collapsed: Bool
+
+        func body(content: Content) -> some View {
+            if #available(macOS 15, *) {
+                content.onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top > 56 } action: { _, now in collapsed = now }
+            } else {
+                content
+            }
         }
     }
 }
