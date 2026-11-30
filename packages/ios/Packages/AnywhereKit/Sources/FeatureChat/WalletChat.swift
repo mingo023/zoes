@@ -118,6 +118,22 @@ enum WalletChat {
             ] + explore(parent: "ag1", calls: running ? 6 : 9))
     }
 
+    /// 7.2: the agents at work on the turn, Implement with two of its own.
+    static var team: [TimelineItem] {
+        func calls(_ parent: String, _ n: Int) -> [[String: Any]] {
+            (0..<n).map { i in tool("\(parent)-c\(i)", parent: parent, "Read", ["kind": "read", "path": "src/wallet/f\(i).ts"], output: lines(4), at: 2000 + i * 100) }
+        }
+        return items(
+            [user(prompt, at: 0), agent("ag1", "Explore · find retry call sites", status: "ok", at: 500)] + calls("ag1", 9)
+                + [agent("ag2", "Plan · backoff strategy", status: "ok", at: 600)] + calls("ag2", 4)
+                + [agent("ag3", "Implement · connectWithRetry", status: "running", at: 700)] + calls("ag3", 21)
+                + [
+                    agent("ag4", "Test runner", status: "running", parent: "ag3", at: 5000),
+                    tool("ag4-c0", parent: "ag4", "Bash", ["kind": "shell", "command": "pnpm test"], status: "running", at: 5100),
+                    agent("ag5", "Lint & types", status: "running", parent: "ag3", at: 5200),
+                ])
+    }
+
     // MARK: Items
 
     private static func items(_ list: [[String: Any]]) -> [TimelineItem] {
@@ -143,13 +159,17 @@ enum WalletChat {
         return item
     }
 
-    private static func agent(_ id: String, _ description: String, status: String, output: String? = nil, tokens: Int? = nil, at: Int) -> [String: Any] {
+    private static func agent(
+        _ id: String, _ description: String, status: String, output: String? = nil, tokens: Int? = nil, parent: String? = nil, at: Int
+    ) -> [String: Any] {
         var detail: [String: Any] = ["kind": "task", "description": description, "model": "claude-sonnet-4-5"]
         if let tokens { detail["tokens"] = tokens }
         var call: [String: Any] = ["toolUseId": "tu-\(id)", "name": "Agent", "detail": detail, "status": status]
         if status != "running" { call["durationMs"] = 41_000 }
         if let output { call["output"] = output }
-        return ["id": id, "kind": "tool", "call": call, "ts": start + at]
+        var item: [String: Any] = ["id": id, "kind": "tool", "call": call, "ts": start + at]
+        if let parent { item["parentToolUseId"] = "tu-\(parent)" }
+        return item
     }
 
     /// The Explore sub-agent's brief and its first `calls` steps.

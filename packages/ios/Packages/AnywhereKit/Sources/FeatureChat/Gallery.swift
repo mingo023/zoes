@@ -150,7 +150,32 @@ public enum ChatGallery {
                 return s
             },
             frame("6.9", overlay: .attach) { settled() },
+            agent("7.1", height: 942, running: true),
+            agent("7.3", running: false),
+            GalleryScene("d7.2", size: CGSize(width: 393, height: 890)) {
+                let s = wallet(WalletChat.team)
+                let host = walletHost()
+                return AnyView(
+                    ZStack(alignment: .bottom) {
+                        NavigationStack {
+                            ChatScreen(store: wallet(WalletChat.running), machine: "Mingo's MacBook Pro", host: host, openLink: { _ in }, live: false, git: host.git.changes(walletCwd))
+                        }
+                        Color.black.opacity(0.32)
+                        AgentMapSheet(transcript: s.session.transcript, provider: s.provider, title: WalletChat.title) { _ in }
+                            .frame(height: 540)
+                            .clipShape(UnevenRoundedRectangle(topLeadingRadius: Radius.sheet, topTrailingRadius: Radius.sheet, style: .continuous))
+                    })
+            },
         ]
+    }
+
+    /// 7.1 and 7.3: the Explore sub-agent's own screen, at work or done.
+    @MainActor static func agent(_ id: String, height: CGFloat = 890, running: Bool) -> GalleryScene {
+        GalleryScene("d\(id)", size: CGSize(width: 393, height: height)) {
+            AnyView(NavigationStack {
+                SubAgentScreen(store: wallet(WalletChat.explorer(running: running)), callId: "tu-ag1", openAgent: { _ in }, openLink: { _ in }, live: false)
+            })
+        }
     }
 
     static func goal(_ status: String) -> Goal {

@@ -148,7 +148,7 @@ struct ParagraphView: View {
     }
 }
 
-/// A list: accent dots or right-aligned numbers in the indent, task boxes, nesting.
+/// A list: dots or right-aligned numbers in the indent, task boxes, nesting.
 @MainActor
 struct ListView: View {
     let list: MDList
@@ -171,7 +171,7 @@ struct ListView: View {
 
     @ViewBuilder
     func marker(_ i: Int, _ item: MDListItem) -> some View {
-        let accent = Palette.accent.color
+        let ink = Palette.text.color
         if let checked = item.checked {
             TaskBox(checked: checked, size: metrics.body * 0.9)
                 .alignmentGuide(.firstTextBaseline) { d in d[.bottom] - metrics.body * 0.12 }
@@ -179,10 +179,10 @@ struct ListView: View {
         } else if list.ordered {
             Text("\(list.start + i).")
                 .font(.system(size: metrics.body).monospacedDigit())
-                .foregroundStyle(accent)
+                .foregroundStyle(ink)
         } else {
             Circle()
-                .fill(accent)
+                .fill(ink)
                 .frame(width: 5, height: 5)
                 .padding(.leading, metrics.indent * 0.3)
                 .alignmentGuide(.firstTextBaseline) { d in d[.bottom] + metrics.body * 0.3 - 2.5 }

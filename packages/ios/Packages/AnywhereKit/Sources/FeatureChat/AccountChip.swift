@@ -81,7 +81,7 @@ struct AccountChip: View {
             .font(.system(size: 11)).monospacedDigit().foregroundStyle(Palette.text3.color)
             if let resets = usage.resetsAt {
                 Text("Resets in \(TimeText.elapsed(seconds: max(resets - Int(Date().timeIntervalSince1970), 0)))")
-                    .font(.system(size: 11)).foregroundStyle(Palette.text4.color)
+                    .font(.system(size: 11)).foregroundStyle(Palette.text3.color)
             }
         }
     }
@@ -104,8 +104,8 @@ struct AccountChip: View {
                         VStack(alignment: .leading, spacing: 2) {
                             HStack(spacing: 6) {
                                 Text(a.name)
-                                if let plan = a.plan { Pill(plan) }
-                                if !a.signedIn { Text("Signed out").foregroundStyle(Palette.text4.color) }
+                                if let plan = a.plan { Chip(plan) }
+                                if !a.signedIn { Text("Signed out").foregroundStyle(Palette.text3.color) }
                             }
                             Text("5h \(Int(a.fiveHour?.pct ?? 0))% · wk \(Int(a.week?.pct ?? 0))%")
                                 .font(.system(size: 11)).monospacedDigit().foregroundStyle(Palette.text3.color)
@@ -118,7 +118,7 @@ struct AccountChip: View {
                 .buttonStyle(.plain)
                 .disabled(!a.signedIn || a.id == current.id)
             }
-            Text("Only \(AgentName.who(provider)) accounts on \(machine)").font(.system(size: 11)).foregroundStyle(Palette.text4.color)
+            Text("Only \(AgentName.who(provider)) accounts on \(machine)").font(.system(size: 11)).foregroundStyle(Palette.text3.color)
         }
     }
 }
@@ -131,7 +131,7 @@ struct UsageBar: View {
     var body: some View {
         GeometryReader { g in
             ZStack(alignment: .leading) {
-                Capsule().fill(Palette.fill4.color)
+                Capsule().fill(Palette.fill.color)
                 Capsule().fill(tint.color).frame(width: g.size.width * min(max(pct, 0), 100) / 100)
             }
         }

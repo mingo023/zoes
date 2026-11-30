@@ -92,7 +92,7 @@ struct ChatScreen: View {
             showing = id
         }
         .sheet(isPresented: $mapOpen) {
-            AgentMapSheet(transcript: store.session.transcript, provider: store.provider, openAgent: openAgent)
+            AgentMapSheet(transcript: store.session.transcript, provider: store.provider, title: store.summary?.title ?? "", openAgent: openAgent)
         }
     }
 

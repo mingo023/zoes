@@ -28,12 +28,12 @@ struct BackgroundTray: View {
                             RoundedRectangle(cornerRadius: 2).fill(Palette.text2.color).frame(width: 8, height: 8)
                             Text("Stop all")
                         }
-                        .hitTarget()
+                        .hitPad()
                     }
                     .buttonStyle(.plain)
                     .accessibilityHint("Stops what runs in the background")
                 }
-                Button(action: close) { Image(systemName: "chevron.down").font(.system(size: 11, weight: .semibold)).hitTarget() }
+                Button(action: close) { Image(systemName: "chevron.down").font(.system(size: 11, weight: .semibold)).hitPad() }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Hide")
             }

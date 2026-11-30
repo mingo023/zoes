@@ -21,7 +21,7 @@ struct QueueTray: View {
                 Text("\(sends.count) queued · \(paused ? "paused" : "send in order after this turn")").lineLimit(1)
                 Spacer(minLength: 0)
                 if paused {
-                    Button(action: resume) { Label("Resume", systemImage: "play.fill").hitTarget() }
+                    Button(action: resume) { Label("Resume", systemImage: "play.fill").hitPad() }
                         .buttonStyle(.plain)
                         .foregroundStyle(Palette.accent.color)
                         .accessibilityHint("Sends the queued messages in order")

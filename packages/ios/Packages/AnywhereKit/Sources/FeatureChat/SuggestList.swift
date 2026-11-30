@@ -22,7 +22,7 @@ struct SuggestList: View {
     static let maxHeight = rowHeight * CGFloat(Suggest.shown) + headerHeight + 8
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: Radius.sheet, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: Radius.popover, style: .continuous)
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 Text(title).font(.system(size: 11, weight: .semibold)).tracking(0.66).textCase(.uppercase).foregroundStyle(Palette.text3.color)
