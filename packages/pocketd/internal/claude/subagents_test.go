@@ -355,13 +355,14 @@ func TestAResumedWorkflowShowsTheAgentsItsRunHeldAndTheOneItReran(t *testing.T) 
 	record([]timeline.Event{{Kind: "tool_background", ToolUseID: "toolu_wf2", TaskID: "w2", Run: "wf_1"}})
 	subs.Tail(ctx, nil, record)
 
+	// The first call showed every agent, so they show under the resume by ids of their own.
 	want := []string{
-		"toolu_wf2 tool_start a1",
-		"toolu_wf2 tool_end a1 ok",
-		"toolu_wf2 tool_start a2",
-		"toolu_wf2 tool_end a2 " + timeline.WorkflowStopped,
-		"toolu_wf2 tool_start a3",
-		"toolu_wf2 tool_end a3 done",
+		"toolu_wf2 tool_start a1@toolu_wf2",
+		"toolu_wf2 tool_end a1@toolu_wf2 ok",
+		"toolu_wf2 tool_start a2@toolu_wf2",
+		"toolu_wf2 tool_end a2@toolu_wf2 " + timeline.WorkflowStopped,
+		"toolu_wf2 tool_start a3@toolu_wf2",
+		"toolu_wf2 tool_end a3@toolu_wf2 done",
 	}
 	if rows := journaledRows(got); !reflect.DeepEqual(rows, want) {
 		t.Fatalf("got  %q\nwant %q", rows, want)
@@ -392,6 +393,53 @@ func TestAConversationReadFromItsStartShowsAResumedRunsAgentsUnderBothCalls(t *t
 	}
 }
 
+func TestEachLaunchOfAResumedRunShowsItsAgentsByIdsNoOtherCallUses(t *testing.T) {
+	launch := func(call, task string) timeline.Event {
+		return timeline.Event{Kind: "tool_background", ToolUseID: call, TaskID: task, Run: "wf_1"}
+	}
+	for name, scans := range map[string][][]timeline.Event{
+		"followed live": {{launch("toolu_wf", "w1")}, {launch("toolu_wf2", "w2")}},
+		"read at once":  {{launch("toolu_wf", "w1"), launch("toolu_wf2", "w2")}},
+	} {
+		transcript := writeResumed(t, t.TempDir())
+		subs := NewSubagents(transcript)
+		tl := timeline.New()
+		var mu sync.Mutex
+		var got []timeline.Event
+		record := follow(subs, &got, &mu)
+		for _, call := range []string{"toolu_wf", "toolu_wf2"} {
+			tl.Apply(timeline.Event{Kind: "tool_start", ToolUseID: call, Name: "Workflow"}, 1)
+		}
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+		for _, scan := range scans {
+			record(scan)
+			subs.Tail(ctx, nil, record)
+		}
+		for _, e := range got {
+			tl.Apply(e, 1)
+		}
+		items, _ := tl.PageWithSubagents(0, 100)
+		seen := map[string]string{}
+		running := 0
+		for _, it := range items {
+			if it.Call == nil || it.Call.Name != "Agent" {
+				continue
+			}
+			if parent, twice := seen[it.Call.ToolUseID]; twice {
+				t.Fatalf("%s: %s is under both %s and %s", name, it.Call.ToolUseID, parent, it.ParentToolUseID)
+			}
+			seen[it.Call.ToolUseID] = it.ParentToolUseID
+			if it.Call.Status == "running" {
+				running++
+			}
+		}
+		if under := len(seen); under != 6 || running != 0 {
+			t.Fatalf("%s: %d agents, %d still running: %v", name, under, running, seen)
+		}
+	}
+}
+
 func TestARestoredResumedWorkflowFillsInTheAgentsItsOwnCallDoesNotShow(t *testing.T) {
 	transcript := writeResumed(t, t.TempDir())
 	tl := timeline.New()
@@ -417,7 +465,7 @@ func TestARestoredResumedWorkflowFillsInTheAgentsItsOwnCallDoesNotShow(t *testin
 	subs.Tail(ctx, nil, record)
 
 	rows := journaledRows(got)
-	if len(rows) == 0 || rows[0] != "toolu_wf2 tool_start a1" || slices.ContainsFunc(rows, func(r string) bool { return strings.HasPrefix(r, "toolu_wf ") }) {
+	if len(rows) == 0 || rows[0] != "toolu_wf2 tool_start a1@toolu_wf2" || slices.ContainsFunc(rows, func(r string) bool { return strings.HasPrefix(r, "toolu_wf ") }) {
 		t.Fatalf("got %q", rows)
 	}
 }
