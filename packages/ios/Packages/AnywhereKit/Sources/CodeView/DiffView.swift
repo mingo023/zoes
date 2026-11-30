@@ -33,6 +33,8 @@ public struct DiffView: View {
         let spans: DiffSpans
         /// Where the unchanged lines between hunks are folded, as the rows without wrapping have them.
         let folds: Set<Int>
+        /// Some lines have an old number and some a new one, so the gutter shows both even when wrapped.
+        let twoSided: Bool
         var wrapped: (columns: Int, rows: CodeRows)?
     }
 
@@ -67,7 +69,7 @@ public struct DiffView: View {
     public var body: some View {
         let _ = BodyCount.hit("DiffView")
         GeometryReader { geo in
-            let gutter: CodeStyle.Gutter = wraps && geo.size.width < 700 ? .one : .both
+            let gutter = Self.gutter(wraps: wraps, width: geo.size.width, twoSided: shown?.twoSided ?? true)
             let columns = wraps ? columns(gutter, width: geo.size.width) : nil
             // The scroll view comes with its rows: one that starts empty centres its content, and keeps that offset
             // when the rows land, opening a long diff mid-way and off its left edge.
@@ -160,6 +162,16 @@ public struct DiffView: View {
         }.value
     }
 
+    /// Both numbers, as the design draws them; one only for a wrapped diff on a narrow screen whose lines all sit on one
+    /// side, as a new or deleted file's do.
+    nonisolated static func gutter(wraps: Bool, width: CGFloat, twoSided: Bool) -> CodeStyle.Gutter {
+        wraps && width < 700 && !twoSided ? .one : .both
+    }
+
+    nonisolated static func twoSided(_ lines: [UnifiedLine]) -> Bool {
+        lines.contains { $0.old != nil } && lines.contains { $0.new != nil }
+    }
+
     /// The hunks with unchanged lines folded away between them and the change before.
     nonisolated static func folds(_ document: DiffDocument) -> Set<Int> {
         var seen = false
@@ -177,7 +189,7 @@ public struct DiffView: View {
         if wraps, let columns = shown?.wrapped?.columns { wrapped = (columns, await Self.cut(document, columns: columns)) }
         guard !Task.isCancelled else { return }
         if shown != nil { pick = nil }
-        shown = Shown(document: document, spans: DiffSpans(document.lines, language: document.language), folds: Self.folds(document), wrapped: wrapped)
+        shown = Shown(document: document, spans: DiffSpans(document.lines, language: document.language), folds: Self.folds(document), twoSided: Self.twoSided(document.lines), wrapped: wrapped)
     }
 
     private func layOut(_ columns: Int?) async {

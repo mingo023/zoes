@@ -15,6 +15,13 @@ enum DiffFiles: Hashable {
         return siblings[i + by]
     }
 
+    /// The file `by` steps from `path`, going round past either end; nil when there's no other file.
+    static func cycle(from path: String, by: Int, in siblings: [String]) -> String? {
+        guard siblings.count > 1, let i = siblings.firstIndex(of: path) else { return nil }
+        let n = siblings.count
+        return siblings[((i + by) % n + n) % n]
+    }
+
     /// The file to show once `path` leaves the list: the next, else the one before.
     static func after(removing path: String, in siblings: [String]) -> String? {
         step(from: path, by: 1, in: siblings) ?? step(from: path, by: -1, in: siblings)
