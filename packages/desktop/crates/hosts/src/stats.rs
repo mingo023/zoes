@@ -144,21 +144,23 @@ pub struct Sample {
 }
 
 impl Sample {
-    /// The rates between `before` and `after`; a counter that went back (the host restarted) reads as nothing.
+    /// The rates between `before` and `after`; a counter that went back (the host restarted), or network counters from
+    /// another interface, read as nothing.
     pub fn between(before: &Stats, after: &Stats) -> Self {
         let secs = (after.t - before.t).max(1) as f64 / 1000.;
         let rate = |a: u64, b: u64| b.saturating_sub(a) as f64 / secs;
         let busy = after.cpu.busy.saturating_sub(before.cpu.busy);
         let total = after.cpu.total.saturating_sub(before.cpu.total);
         let used = after.mem.used();
+        let same_iface = before.net.iface == after.net.iface;
         Self {
             cpu: if total == 0 { 0. } else { (busy as f64 / total as f64 * 100.).min(100.) as f32 },
             mem_used: used,
             mem_pct: pct(used, after.mem.total),
             disk_read: rate(before.disk.read, after.disk.read),
             disk_write: rate(before.disk.written, after.disk.written),
-            net_down: rate(before.net.rx, after.net.rx),
-            net_up: rate(before.net.tx, after.net.tx),
+            net_down: if same_iface { rate(before.net.rx, after.net.rx) } else { 0. },
+            net_up: if same_iface { rate(before.net.tx, after.net.tx) } else { 0. },
         }
     }
 }
@@ -224,8 +226,9 @@ impl Series {
             self.rows = rows(&list, self.procs.as_ref(), stats.t, stats.mem.total).into();
             self.procs = Some(Times { at: stats.t, cpu: list.iter().map(|p| (p.key(), p.cpu_ms)).collect() });
         }
+        let now = stats.t;
         self.readings.push_back(stats);
-        while self.readings.len() > WINDOW + 1 {
+        while self.readings.len() > WINDOW + 1 || self.readings.front().is_some_and(|r| now - r.t > (WINDOW as i64 + 2) * 1000) {
             self.readings.pop_front();
         }
     }
@@ -438,6 +441,13 @@ mod tests {
     }
 
     #[test]
+    fn a_switch_to_another_interface_reads_as_no_traffic_not_the_difference_between_two_devices() {
+        let wifi = Stats { net: Net { iface: "en0".into(), rx: 1_000_000, ..Net::default() }, ..reading(0, 0, 0, 0) };
+        let ethernet = Stats { net: Net { iface: "en7".into(), rx: 100_000_000_000, ..Net::default() }, ..reading(1000, 0, 0, 0) };
+        assert_eq!(Sample::between(&wifi, &ethernet).net_down, 0.);
+    }
+
+    #[test]
     fn readings_at_the_same_instant_give_no_cpu_rather_than_dividing_by_zero() {
         assert_eq!(Sample::between(&reading(5, 1, 1, 0), &reading(5, 1, 1, 0)).cpu, 0.);
     }
@@ -451,6 +461,17 @@ mod tests {
         s.push(reading(50_000, 0, 0, 0));
         assert_eq!(s.samples().len(), WINDOW);
         assert_eq!(s.latest().unwrap().t, 99_000);
+    }
+
+    #[test]
+    fn readings_older_than_the_minute_drop_out_after_a_gap_in_asking() {
+        let mut s = Series::default();
+        for t in 0..61 {
+            s.push(reading(t * 1000, 0, 0, 0));
+        }
+        s.push(reading(3_600_000, 0, 0, 0));
+        assert_eq!(s.samples().len(), 0);
+        assert_eq!(s.latest().unwrap().t, 3_600_000);
     }
 
     #[test]
