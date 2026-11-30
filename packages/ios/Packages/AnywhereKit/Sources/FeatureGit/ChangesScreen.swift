@@ -5,12 +5,13 @@ import Stores
 import SwiftUI
 import Wire
 
-/// A tree's changes: the scope and filter, its branch, then Staged and Unstaged, over the commit composer; or, in the
-/// Compare scope, what the branch committed since it left its base.
+/// A tree's changes: the scope and filter, its branch, then Staged and Unstaged, flat or as a tree, over the commit
+/// composer, or in select mode over the bar for the picked files; or, in the Compare scope, what the branch committed
+/// since it left its base.
 ///
 /// The files are a lazy stack of fixed-height rows rather than a `List`, which rediffs every row on each status read
-/// (~300 ms a refresh at 1500 files on the Mac). Lines are made once per read and fold, and each row reads only its own
-/// swipe state.
+/// (~300 ms a refresh at 1500 files on the Mac). Lines are made once per read, view and fold, and each row reads only its
+/// own selection and swipe state.
 @MainActor
 struct ChangesScreen: View {
     let host: HostModel
@@ -19,6 +20,7 @@ struct ChangesScreen: View {
     /// The agent whose chat opened Changes, which takes quotes from its diffs.
     let chat: String?
     let open: ((Route) -> Void)?
+    @AppStorage private var asTree: Bool
     /// The branch this worktree's Compare is against; nil is its base.
     @AppStorage private var picked: String?
     @State private var comparing = false
@@ -29,15 +31,17 @@ struct ChangesScreen: View {
     @State private var commitFrame = CGRect.zero
     @State private var folded: Set<String> = []
     @State private var swiped: SwipeOpen
+    @State private var selection: ChangeSelection
     @State private var lines = ChangeLines()
     @State private var filter = ""
     @State private var discarding: [String]?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    /// `held` rows start swiped open, `scopeMenu` and `menuOpen` start with those menus out: the gallery's states.
+    /// `held` rows start swiped open, `scopeMenu` and `menuOpen` start with those menus out, `selected` starts in select
+    /// mode with those rows picked, and `defaults` holds the list or tree choice: the gallery's states.
     init(
         host: HostModel, mac: String, tree: String, chat: String? = nil, open: ((Route) -> Void)? = nil, held: [String: HorizontalEdge] = [:],
-        scopeMenu: Bool = false, menuOpen: Bool = false, message: String = ""
+        scopeMenu: Bool = false, menuOpen: Bool = false, message: String = "", selected: Set<String>? = nil, defaults: UserDefaults = .standard
     ) {
         self.host = host
         self.mac = mac
@@ -45,7 +49,9 @@ struct ChangesScreen: View {
         self.chat = chat
         self.open = open
         _picked = AppStorage("git.compare.\(tree)")
+        _asTree = AppStorage(wrappedValue: false, "git.changes.tree", store: defaults)
         _swiped = State(initialValue: SwipeOpen(held: held))
+        _selection = State(initialValue: ChangeSelection(selected))
         _scopeMenu = State(initialValue: scopeMenu)
         let draft = CommitDraft()
         draft.menuOpen = menuOpen
@@ -96,9 +102,13 @@ struct ChangesScreen: View {
         #endif
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if !comparing, changes.head != nil {
-                CommitComposer(store: store, changes: changes, draft: draft)
-                    .disabled(offline)
-                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { commitFrame = $0 }
+                if selection.selecting {
+                    SelectionBar(selection: selection, writable: !offline, done: toggleSelecting, stage: { stage($0, staged: $1) }, discard: { discarding = $0 })
+                } else {
+                    CommitComposer(store: store, changes: changes, draft: draft)
+                        .disabled(offline)
+                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { commitFrame = $0 }
+                }
             }
         }
         .navigationDestination(for: CompareFileRoute.self) { r in
@@ -112,6 +122,7 @@ struct ChangesScreen: View {
         ) {
             Button("Discard", role: .destructive) {
                 guard let paths = discarding else { return }
+                selection.ids = []
                 Haptics.warning()
                 Task { await store.discard(tree, paths: paths) }
             }
@@ -124,20 +135,20 @@ struct ChangesScreen: View {
         .onDisappear { store.hide(tree) }
     }
 
-    /// The scope and, beside it, the filter.
+    /// The scope and, beside it, the filter. The scope's menu also holds the view and select mode, so it shows without
+    /// Compare too.
     private func scope(against: String?, count: Int) -> some View {
-        HStack(spacing: Space.s) {
-            if let against {
-                Button {
-                    withAnimation(menuSpring) { scopeMenu.toggle() }
-                } label: {
-                    ComposerPill(comparing ? "vs \(against)" : "Uncommitted", state: scopeMenu ? .open : .closed) { Color.clear.frame(width: Space.xs, height: 0) }
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Scope")
-                .accessibilityValue(comparing ? "vs \(against)" : "Uncommitted")
-                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { scopeFrame = $0 }
+        let title = comparing ? against.map { "vs \($0)" } ?? "Uncommitted" : "Uncommitted"
+        return HStack(spacing: Space.s) {
+            Button {
+                withAnimation(menuSpring) { scopeMenu.toggle() }
+            } label: {
+                ComposerPill(title, state: scopeMenu ? .open : .closed) { Color.clear.frame(width: Space.xs, height: 0) }
             }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Scope")
+            .accessibilityValue(title)
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { scopeFrame = $0 }
             if !comparing { FilterField(prompt: "Filter \(count.formatted()) files", text: $filter) }
             if comparing { Spacer(minLength: 0) }
         }
@@ -161,7 +172,7 @@ struct ChangesScreen: View {
                         .onTapGesture { closeMenus() }
                         .transition(.opacity)
                 }
-                if scopeMenu, let against {
+                if scopeMenu {
                     MenuCard(scopeSections(against: against), width: 240)
                         .transition(menuPop(from: .topLeading))
                         .offset(x: scopeFrame.minX - origin.x, y: scopeFrame.maxY - origin.y + Space.xs)
@@ -190,14 +201,25 @@ struct ChangesScreen: View {
         }
     }
 
-    private func scopeSections(against: String) -> [MenuSection] {
-        var items = [
-            MenuItem("Uncommitted", checked: !comparing) { comparing = false; closeMenus() },
-            MenuItem("vs \(against)", checked: comparing) { comparing = true; closeMenus() },
-            MenuItem("Compare Against…") { choosing = true; closeMenus() },
-        ]
-        if picked != nil { items.append(MenuItem("Compare Against the Base") { picked = nil; closeMenus() }) }
-        return [MenuSection(leadingChecks: true, items: items)]
+    /// The design's scope rows, then the view and select mode, which it leaves out, in sections of their own.
+    private func scopeSections(against: String?) -> [MenuSection] {
+        var sections: [MenuSection] = []
+        if let against {
+            var items = [
+                MenuItem("Uncommitted", checked: !comparing) { comparing = false; closeMenus() },
+                MenuItem("vs \(against)", checked: comparing) { comparing = true; closeMenus() },
+                MenuItem("Compare Against…") { choosing = true; closeMenus() },
+            ]
+            if picked != nil { items.append(MenuItem("Compare Against the Base") { picked = nil; closeMenus() }) }
+            sections.append(MenuSection(leadingChecks: true, items: items))
+        }
+        guard !comparing else { return sections }
+        sections.append(MenuSection(leadingChecks: true, items: [
+            MenuItem("List", checked: !asTree) { asTree = false; closeMenus() },
+            MenuItem("Tree", checked: asTree) { asTree = true; closeMenus() },
+        ]))
+        sections.append(MenuSection(items: [MenuItem("Select Files") { closeMenus(); toggleSelecting() }]))
+        return sections
     }
 
     private func commitSections(store: GitStore, changes: TreeChanges) -> [MenuSection] {
@@ -214,7 +236,7 @@ struct ChangesScreen: View {
 
     private func uncommitted(_ changes: TreeChanges, writable: Bool) -> some View {
         let store = host.git
-        let lines = lines.lines(changes, folded: folded, filter: filter)
+        let lines = lines.lines(changes, tree: asTree, folded: folded, filter: filter)
         let actions = ChangeActions(
             fold: { ChangeTree.toggleFold(&folded, $0) }, stage: { stage($0, staged: $1) }, stageAll: { stageAll($0) }, discard: { discarding = $0 })
         let busy = changes.busy != nil || changes.bulk != nil || !writable
@@ -238,10 +260,10 @@ struct ChangesScreen: View {
                 ForEach(lines) { line in
                     let header = line.header
                     ChangeLineView(
-                        line: line, mac: mac, tree: tree, chat: chat, folded: header.map { folded.contains($0.section.rawValue) } ?? false,
+                        line: line, mac: mac, tree: tree, chat: chat, nameOnly: asTree, folded: header.map { folded.contains($0.section.rawValue) } ?? false,
                         stageAll: filtering ? nil : header.map { GitText.stageAll($0.section, bulk: changes.bulk) },
                         count: header.map { filtering ? $0.paths.count : changes.count($0.section) } ?? 0,
-                        writable: writable, busy: busy, swiped: swiped, actions: actions
+                        writable: writable, busy: busy, selection: selection, swiped: swiped, actions: actions
                     )
                     .equatable()
                 }
@@ -256,6 +278,12 @@ struct ChangesScreen: View {
         .closesSwipe(swiped)
     }
 
+    private func toggleSelecting() {
+        swiped.close()
+        selection.selecting.toggle()
+        if !selection.selecting { selection.ids = [] }
+    }
+
     private var discardTitle: String {
         let n = discarding?.count ?? 0
         return n == 1 ? "Discard changes to \(GitText.split(discarding![0]).name)?" : "Discard changes to \(n) files?"
@@ -264,6 +292,7 @@ struct ChangesScreen: View {
     private func stage(_ paths: [String], staged: Bool) {
         guard !paths.isEmpty else { return }
         Haptics.tap()
+        selection.ids = []
         Task { await host.git.stage(tree, paths: paths, staged: staged) }
     }
 

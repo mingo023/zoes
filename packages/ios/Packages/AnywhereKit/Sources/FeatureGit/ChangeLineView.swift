@@ -13,7 +13,7 @@ struct ChangeActions {
     let discard: ([String]) -> Void
 }
 
-/// One line of the list: a section's header or a file, at a fixed height. Equal lines skip their body, so a status read
+/// One line of the list: a section's header, a folder of the tree or a file, at a fixed height. Equal lines skip their body, so a status read
 /// redraws only the rows that changed.
 @MainActor
 struct ChangeLineView: View, Equatable {
@@ -21,6 +21,8 @@ struct ChangeLineView: View, Equatable {
     let mac: String
     let tree: String
     let chat: String?
+    /// The tree shows each file's name alone under its folder's row.
+    let nameOnly: Bool
     let folded: Bool
     /// A header's Stage All or Unstage All; nil while a filter hides rows it would still stage.
     let stageAll: String?
@@ -30,12 +32,15 @@ struct ChangeLineView: View, Equatable {
     let writable: Bool
     /// A write is under way, so Stage All waits.
     let busy: Bool
+    /// Read in `body` and left out of `==`, so picking a row redraws only the rows on screen.
+    let selection: ChangeSelection
     let swiped: SwipeOpen
     let actions: ChangeActions
     @ScaledMetric(relativeTo: .body) private var rowHeight: CGFloat = GitMetrics.fileRow
+    @ScaledMetric(relativeTo: .body) private var folderHeight: CGFloat = RowHeight.single
 
     nonisolated static func == (a: Self, b: Self) -> Bool {
-        a.line == b.line && a.folded == b.folded && a.mac == b.mac && a.tree == b.tree && a.chat == b.chat && a.stageAll == b.stageAll
+        a.line == b.line && a.nameOnly == b.nameOnly && a.folded == b.folded && a.mac == b.mac && a.tree == b.tree && a.chat == b.chat && a.stageAll == b.stageAll
             && a.count == b.count && a.writable == b.writable && a.busy == b.busy
     }
 
@@ -47,16 +52,17 @@ struct ChangeLineView: View, Equatable {
                 stage: { actions.stageAll(section) }
             )
             .padding(.top, Space.xl - Space.xs)
-        case .folder:
-            // The flat list the design shows has no folders; the model only makes them for a tree.
-            EmptyView()
-        case .file(let section, let f, _):
-            NavigationLink(value: Route.diff(mac: mac, tree: tree, path: f.path, staged: section == .staged, chat: chat)) {
-                FileRow(path: f.path, oldPath: f.oldPath, status: f.status, added: f.added, removed: f.removed, binary: f.binary == true)
-                    .frame(maxHeight: .infinity)
-                    .contentShape(Rectangle())
+        case .folder(_, let key, let label, let depth, let open):
+            Button {
+                actions.fold(key)
+            } label: {
+                FolderRow(label: label, depth: depth, open: open).frame(maxHeight: .infinity)
             }
             .buttonStyle(RowPress())
+            .frame(height: folderHeight)
+            .cell(line)
+        case .file(let section, let f, let depth):
+            file(section, f, depth: depth)
             .frame(height: rowHeight)
             .swipe(line.id, open: swiped, leading: stageAction(section, f), trailing: discardAction(section, f))
             .contextMenu {
@@ -73,8 +79,38 @@ struct ChangeLineView: View, Equatable {
         }
     }
 
+    @ViewBuilder
+    private func file(_ section: ChangeSection, _ f: GitFile, depth: Int) -> some View {
+        let row = FileRow(
+            path: f.path, oldPath: f.oldPath, status: f.status, added: f.added, removed: f.removed, binary: f.binary == true, depth: depth,
+            nameOnly: nameOnly)
+        if selection.selecting {
+            let picked = selection.ids.contains(line.id)
+            Button {
+                selection.toggle(line.id)
+            } label: {
+                HStack(spacing: 0) {
+                    Image(systemName: picked ? "checkmark.circle.fill" : "circle")
+                        .font(.system(size: 20))
+                        .foregroundStyle((picked ? Palette.accent : Palette.line2).color)
+                        .padding(.leading, Space.m)
+                    row
+                }
+                .frame(maxHeight: .infinity)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(RowPress())
+            .accessibilityAddTraits(picked ? .isSelected : [])
+        } else {
+            NavigationLink(value: Route.diff(mac: mac, tree: tree, path: f.path, staged: section == .staged, chat: chat)) {
+                row.frame(maxHeight: .infinity).contentShape(Rectangle())
+            }
+            .buttonStyle(RowPress())
+        }
+    }
+
     private func stageAction(_ section: ChangeSection, _ f: GitFile) -> SwipeAction? {
-        guard writable else { return nil }
+        guard !selection.selecting, writable else { return nil }
         let staged = section == .staged
         return SwipeAction(title: staged ? "Unstage" : "Stage", tint: staged ? Token.fixed(0x5E5E59FF).color : Token.fixed(0x3D3D3AFF).color) {
             actions.stage([f.path], !staged)
@@ -82,7 +118,7 @@ struct ChangeLineView: View, Equatable {
     }
 
     private func discardAction(_ section: ChangeSection, _ f: GitFile) -> SwipeAction? {
-        guard writable, section == .changes else { return nil }
+        guard !selection.selecting, writable, section == .changes else { return nil }
         return SwipeAction(title: "Discard", tint: Palette.redBar.color) { actions.discard([f.path]) }
     }
 }
