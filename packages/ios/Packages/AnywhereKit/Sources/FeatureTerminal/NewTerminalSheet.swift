@@ -10,101 +10,130 @@ struct NewTerminalSheet: View {
     /// The cols × rows the new terminal opens at; nil leaves it to the Mac.
     let grid: (cols: Int, rows: Int)?
     let created: (String) -> Void
-    @State private var projects: [Project]?
-    @State private var opening: String?
+    @State private var projects: [Project]
+    @State private var project: String?
+    @State private var place: String?
+    @State private var opening = false
     @State private var problem: String?
     @Environment(\.dismiss) private var dismiss
 
-    init(store: TerminalStore, grid: (cols: Int, rows: Int)? = nil, projects: [Project]? = nil, created: @escaping (String) -> Void) {
+    init(store: TerminalStore, grid: (cols: Int, rows: Int)? = nil, projects: [Project] = [], created: @escaping (String) -> Void) {
         self.store = store
         self.grid = grid
         self.created = created
         _projects = State(initialValue: projects)
+        _project = State(initialValue: projects.first?.path)
+        _place = State(initialValue: projects.first.flatMap { TerminalPlace.places(in: $0, locals: store.locals).first?.id })
     }
+
+    private var chosenProject: Project? { projects.first { $0.path == project } }
+    private var places: [TerminalPlace] { chosenProject.map { TerminalPlace.places(in: $0, locals: store.locals) } ?? [] }
+    private var chosenPlace: TerminalPlace? { places.first { $0.id == place } ?? places.first }
 
     var body: some View {
-        NavigationStack {
-            Group {
-                if let projects {
-                    List {
-                        if let problem {
-                            Text(problem).font(Typography.footnote).foregroundStyle(Palette.failedText.color)
-                        }
-                        ForEach(projects) { project in
-                            Section(project.name) {
-                                ForEach(project.worktrees, id: \.path) { tree in
-                                    place(tree.name, detail: tree.branch.isEmpty ? nil : tree.branch,
-                                          systemImage: tree.isMain ? "folder" : "worktree", key: tree.path) {
-                                        try await store.create(cwd: tree.path, localId: nil, cols: grid?.cols, rows: grid?.rows)
-                                    }
-                                }
-                                ForEach(store.locals.filter { $0.project == project.path }) { local in
-                                    place(local.name, detail: "Local", systemImage: "house", key: "local:" + local.id) {
-                                        try await store.create(cwd: nil, localId: local.id, cols: grid?.cols, rows: grid?.rows)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    #if os(iOS)
-                        .listStyle(.insetGrouped)
-                    #endif
-                } else {
-                    ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+        VStack(spacing: 0) {
+            SheetHeader("New terminal", actionTitle: "Open", actionEnabled: chosenPlace != nil && !opening, cancel: { dismiss() }, action: open)
+            if let chosenProject {
+                VStack(spacing: Space.l) {
+                    card(chosenProject)
+                    if let problem { Text(problem).font(Typography.footnote).foregroundStyle(Palette.red.color) }
+                }
+                .padding(.horizontal, Space.l)
+                .padding(.top, Space.s)
+            } else if projects.isEmpty, problem == nil {
+                ProgressView().frame(maxWidth: .infinity).padding(Space.xxl)
+            } else {
+                EmptyState(problem ?? "No projects", detail: problem == nil ? "Add a project on your Mac to open a shell in it." : nil).padding(Space.xl)
+            }
+            Spacer(minLength: 0)
+            Button(action: open) {
+                HStack(spacing: Space.s) {
+                    if opening { ProgressView().controlSize(.small) } else { Icon.terminal.image(size: 16) }
+                    Text("Open terminal")
                 }
             }
-            .navigationTitle("New Terminal")
-            #if os(iOS)
-                .navigationBarTitleDisplayMode(.inline)
-            #endif
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-            }
-            .task { await load() }
+            .buttonStyle(.action(.primary, fullWidth: true))
+            .disabled(chosenPlace == nil || opening)
+            .padding(EdgeInsets(top: Space.xl, leading: Space.l, bottom: 44, trailing: Space.l))
         }
-        .presentationDetents([.medium, .large])
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .presentationDetents([.height(340), .large])
+        .presentationDragIndicator(.hidden)
+        .presentationCornerRadius(Radius.sheet)
+        .presentationBackground(Palette.sheet.color)
+        .task { await load() }
     }
 
-    private func place(_ name: String, detail: String?, systemImage: String, key: String, open: @escaping () async throws -> String) -> some View {
-        Button {
-            Task { await start(key, open) }
-        } label: {
-            HStack(spacing: Space.m) {
-                Image.named(systemImage, size: 17).foregroundStyle(Palette.text2.color).frame(width: 24)
-                VStack(alignment: .leading, spacing: 0) {
-                    Text(name).foregroundStyle(Palette.text.color)
-                    if let detail { Text(detail).font(Typography.caption).foregroundStyle(Palette.text3.color) }
+    private func card(_ chosen: Project) -> some View {
+        VStack(spacing: 0) {
+            Menu {
+                ForEach(projects) { p in
+                    Button { choose(p) } label: { if p.path == project { Label(p.name, systemImage: "checkmark") } else { Text(p.name) } }
                 }
-                Spacer()
-                if opening == key { ProgressView().controlSize(.small) }
+            } label: {
+                row(chosen.name, leading: { ProjectIcon(.initial(chosen.name), size: 28) }, value: nil)
             }
-            .contentShape(Rectangle())
+            RowSeparator(inset: RowHeight.separatorInset)
+            Menu {
+                ForEach(places) { p in
+                    Button { place = p.id } label: { if p.id == chosenPlace?.id { Label(p.name, systemImage: "checkmark") } else { Text(p.name) } }
+                }
+            } label: {
+                row(chosenPlace?.name ?? "", leading: { RowIcon(.worktree) }, value: chosenPlace?.kindLabel, mono: chosenPlace?.kind != .local)
+            }
+            .disabled(places.isEmpty)
         }
+        .menuIndicator(.hidden)
         .buttonStyle(.plain)
-        .disabled(opening != nil)
+        .clipShape(RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+        .cardBackground()
+    }
+
+    private func row<Leading: View>(_ title: String, @ViewBuilder leading: () -> Leading, value: String?, mono: Bool = false) -> some View {
+        HStack(spacing: Space.m) {
+            leading()
+            Text(title)
+                .font(mono ? .system(size: 13.5, weight: .medium, design: .monospaced) : Typography.rowTitle)
+                .foregroundStyle(Palette.text.color)
+                .lineLimit(1)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            RowValue(value, chevron: true).font(Typography.meta)
+        }
+        .padding(.horizontal, Space.m)
+        .frame(minHeight: RowHeight.single)
+        .contentShape(Rectangle())
+    }
+
+    private func choose(_ p: Project) {
+        project = p.path
+        place = TerminalPlace.places(in: p, locals: store.locals).first?.id
     }
 
     private func load() async {
-        guard projects == nil else { return }
+        guard projects.isEmpty else { return }
         do {
-            projects = try await store.projects()
+            let loaded = try await store.projects()
+            projects = loaded
+            if let first = loaded.first { choose(first) }
         } catch {
-            projects = []
             problem = "Couldn't load your projects"
         }
     }
 
-    private func start(_ key: String, _ open: () async throws -> String) async {
-        opening = key
-        defer { opening = nil }
-        do {
-            let id = try await open()
-            Haptics.success()
-            dismiss()
-            created(id)
-        } catch {
-            Haptics.warning()
-            problem = "Couldn't open a terminal there"
+    private func open() {
+        guard let chosen = chosenPlace, !opening else { return }
+        Task {
+            opening = true
+            defer { opening = false }
+            do {
+                let id = try await store.create(cwd: chosen.cwd, localId: chosen.localId, cols: grid?.cols, rows: grid?.rows)
+                Haptics.success()
+                dismiss()
+                created(id)
+            } catch {
+                Haptics.warning()
+                problem = "Couldn't open a terminal there"
+            }
         }
     }
 }

@@ -1,0 +1,26 @@
+import Foundation
+import ImageIO
+
+/// What an image's header says, read without decoding it.
+enum ImageFacts {
+    static func pixels(_ data: Data) -> (width: Int, height: Int)? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+            let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+            let width = properties[kCGImagePropertyPixelWidth] as? Int, let height = properties[kCGImagePropertyPixelHeight] as? Int
+        else { return nil }
+        return (width, height)
+    }
+
+    /// "PNG" for "image/png", "SVG" for "image/svg+xml".
+    static func format(_ mime: String?) -> String? {
+        guard let subtype = mime?.split(separator: "/").last else { return nil }
+        return subtype.split(separator: "+").first.map { $0.uppercased() }
+    }
+
+    /// "3 days ago", for a Unix-millisecond time.
+    static func changed(_ mtime: Int, now: Date = .now) -> String {
+        let formatter = RelativeDateTimeFormatter()
+        formatter.unitsStyle = .full
+        return formatter.localizedString(for: Date(timeIntervalSince1970: Double(mtime) / 1000), relativeTo: now)
+    }
+}

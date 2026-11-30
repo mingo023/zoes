@@ -4,6 +4,7 @@ import Foundation
 import Stores
 import SwiftTerm
 import SwiftUI
+import Wire
 
 #if os(iOS)
     import UIKit
@@ -19,6 +20,8 @@ public struct TerminalScreenView: View {
     let title: String
     /// The Mac, so a banner can open the chat of the terminal's agent.
     let mac: String?
+    /// Where the terminal is, for the line under its title.
+    let projects: [Project]
     @State private var session: TerminalSession?
     @State private var fit = false
     @State private var pinch: CGFloat = 1
@@ -28,28 +31,31 @@ public struct TerminalScreenView: View {
     @State private var problem: String?
     @AppStorage("terminal.fontSize") private var savedFontSize = Double(Fit.defaultFontSize)
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var scheme
 
-    public init(store: TerminalStore, terminalId: String, title: String, mac: String? = nil) {
+    public init(store: TerminalStore, terminalId: String, title: String, mac: String? = nil, projects: [Project] = []) {
         self.store = store
         self.terminalId = terminalId
         self.title = title
         self.mac = mac
+        self.projects = projects
     }
 
     /// A screen already fed, for the gallery.
-    init(store: TerminalStore, session: TerminalSession, title: String, mac: String? = nil) {
+    init(store: TerminalStore, session: TerminalSession, title: String, mac: String? = nil, projects: [Project] = []) {
         self.store = store
         terminalId = session.id
         self.title = title
         self.mac = mac
+        self.projects = projects
         _session = State(initialValue: session)
     }
 
     public var body: some View {
         VStack(spacing: 0) {
             let open = store.attachments[terminalId]
-            if let banner = Banner(state: open?.state, writesOff: store.writesOff, askOpen: open?.askOpen == true, problem: problem,
-                                   chat: chat) {
+            if let banner = TerminalBanner(state: open?.state, writesOff: store.writesOff, askOpen: open?.askOpen == true, problem: problem,
+                                           chat: chat) {
                 banner
             }
             if let session {
@@ -58,18 +64,13 @@ public struct TerminalScreenView: View {
                 Color.clear
             }
         }
-        .background(Palette.surface.color.ignoresSafeArea())
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if let session {
                 KeyBar(held: session.sticky.held, enabled: writable, press: { press($0, session) }, toggle: { session.sticky.toggle($0) },
                        paste: paste)
             }
         }
-        .navigationTitle(title)
-        #if os(iOS)
-            .navigationBarTitleDisplayMode(.inline)
-        #endif
-        .toolbar { menu }
+        .terminalScreen { bar }
         .confirmationDialog("Close this terminal?", isPresented: $confirmClose, titleVisibility: .visible) {
             Button("Close Terminal", role: .destructive, action: close)
         } message: {
@@ -98,7 +99,43 @@ public struct TerminalScreenView: View {
         Binding(get: { pendingPaste != nil }, set: { if !$0 { pendingPaste = nil } })
     }
 
+    private var bar: some View {
+        TerminalBar {
+            BackButton()
+        } center: {
+            VStack(spacing: 2) {
+                Text(title)
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(Palette.text.color)
+                    .lineLimit(1)
+                    .accessibilityAddTraits(.isHeader)
+                if let terminal = store.terminal(terminalId) {
+                    Text("\(TerminalGroup.crumbs(terminal.cwd, in: projects)) · \(session?.cols ?? terminal.cols)×\(session?.rows ?? terminal.rows)")
+                        .font(.system(size: 11, weight: .medium, design: .monospaced))
+                        .foregroundStyle(Palette.text2.color)
+                        .lineLimit(1)
+                        .truncationMode(.head)
+                }
+            }
+        } trailing: {
+            textSize
+            more
+        }
+    }
+
     private func surface(_ session: TerminalSession) -> some View {
+        let card = scheme == .light
+        return screen(session)
+            .background(Palette.terminal.color)
+            .clipShape(RoundedRectangle(cornerRadius: card ? Radius.card : 0, style: .continuous))
+            .overlay {
+                if card { RoundedRectangle(cornerRadius: Radius.card, style: .continuous).strokeBorder(Palette.line.color, lineWidth: Border.width) }
+            }
+            .padding(EdgeInsets(top: Space.s, leading: card ? Space.m : 0, bottom: card ? Space.s : 0, trailing: card ? Space.m : 0))
+            .frame(maxHeight: .infinity)
+    }
+
+    private func screen(_ session: TerminalSession) -> some View {
         GeometryReader { geo in
             ScrollView([.horizontal, .vertical]) {
                 Screen(session: session) { bytes in send(session.sticky.typed(bytes)) }
@@ -124,32 +161,41 @@ public struct TerminalScreenView: View {
         }
     }
 
-    @ToolbarContentBuilder
-    private var menu: some ToolbarContent {
-        ToolbarItem(placement: .primaryAction) {
+    private var textSize: some View {
+        Menu {
+            if let session {
+                Button("Larger Text", systemImage: "textformat.size.larger") { zoom(to: session.fontSize + 1, session) }
+                    .disabled(session.fontSize >= Fit.fontSizes.upperBound)
+                Button("Smaller Text", systemImage: "textformat.size.smaller") { zoom(to: session.fontSize - 1, session) }
+                    .disabled(session.fontSize <= Fit.fontSizes.lowerBound)
+            }
+        } label: {
+            CircleMenuLabel(systemName: "textformat.size")
+        }
+        .menuIndicator(.hidden)
+        .buttonStyle(.plain)
+        .accessibilityLabel("Text Size")
+    }
+
+    private var more: some View {
+        Menu {
+            Button("Paste", systemImage: "doc.on.clipboard", action: paste).disabled(!writable)
             Toggle(isOn: Binding(get: { fit }, set: { on in
                 fit = on
                 if on, let session { fitNow(session) }
             })) {
                 Label("Fit to Phone", systemImage: "arrow.down.right.and.arrow.up.left")
             }
-            .toggleStyle(.button)
             .disabled(store.writesOff)
+            Divider()
+            Button("Close Terminal", systemImage: "xmark.circle", role: .destructive) { confirmClose = true }
+                .disabled(store.writesOff)
+        } label: {
+            CircleMenuLabel(icon: .more)
         }
-        ToolbarItem(placement: .primaryAction) {
-            Menu {
-                Button("Paste", systemImage: "doc.on.clipboard", action: paste).disabled(!writable)
-                if let session {
-                    Button("Larger Text", systemImage: "textformat.size.larger") { zoom(to: session.fontSize + 1, session) }
-                    Button("Smaller Text", systemImage: "textformat.size.smaller") { zoom(to: session.fontSize - 1, session) }
-                }
-                Divider()
-                Button("Close Terminal", systemImage: "xmark.circle", role: .destructive) { confirmClose = true }
-                    .disabled(store.writesOff)
-            } label: {
-                Label("More", systemImage: "ellipsis.circle")
-            }
-        }
+        .menuIndicator(.hidden)
+        .buttonStyle(.plain)
+        .accessibilityLabel("More")
     }
 
     private func open() {
@@ -225,50 +271,50 @@ public struct TerminalScreenView: View {
 
 /// What stands between the phone and a live screen, if anything.
 @MainActor
-struct Banner: View {
+struct TerminalBanner: View {
     enum Tone { case neutral, waiting, failed }
 
     let text: String
-    let systemImage: String
+    let icon: Icon
     let tone: Tone
     let busy: Bool
     /// Where the banner's Open button goes, if it has one.
     var link: Route?
 
     init?(state: TerminalAttachment.State?, writesOff: Bool, askOpen: Bool = false, problem: String?, chat: Route? = nil) {
-        let shown: (String, String, Tone, Bool)
+        let shown: (String, Icon, Tone, Bool)
         switch state {
-        case .attaching?: shown = ("Connecting…", "bolt.horizontal", .neutral, true)
-        case .offline?: shown = ("Reconnecting to your Mac…", "wifi.exclamationmark", .waiting, true)
+        case .attaching?: shown = ("Connecting…", .refresh, .neutral, true)
+        case .offline?: shown = ("Reconnecting to your Mac…", .offline, .waiting, true)
         case .exited(let code)?:
-            shown = (code == 0 ? "The shell exited" : "Exited with code \(code)", "stop.circle", code == 0 ? .neutral : .failed, false)
-        case .gone?: shown = ("This terminal has ended", "stop.circle", .neutral, false)
+            shown = (code == 0 ? "The shell exited" : "Exited with code \(code)", .stop, code == 0 ? .neutral : .failed, false)
+        case .gone?: shown = ("This terminal has ended", .stop, .neutral, false)
         case .live?, nil:
             if let problem {
-                shown = (problem, "exclamationmark.triangle", .failed, false)
+                shown = (problem, .question, .failed, false)
             } else if askOpen {
-                shown = ("Waiting on a permission: answer it on its card in the chat. Keys are refused until then.", "hand.raised", .waiting, false)
+                shown = ("Waiting on a permission: answer it on its card in the chat. Keys are refused until then.", .hand, .waiting, false)
                 link = chat
             } else if writesOff {
-                shown = ("View only: terminals are off for phones on this Mac", "eye", .waiting, false)
+                shown = ("View only: terminals are off for phones on this Mac", .eye, .waiting, false)
             } else {
                 return nil
             }
         }
-        (text, systemImage, tone, busy) = shown
+        (text, icon, tone, busy) = shown
     }
 
     private var colors: (text: Token, fill: Token) {
         switch tone {
         case .neutral: (Palette.text2, Palette.fill2)
-        case .waiting: (Palette.waitingText, Palette.waitingBackground)
-        case .failed: (Palette.failedText, Palette.failedBackground)
+        case .waiting: (Palette.amber, Palette.amberBackground)
+        case .failed: (Palette.red, Palette.redBackground)
         }
     }
 
     var body: some View {
         HStack(spacing: Space.s) {
-            if busy { ProgressView().controlSize(.small) } else { Image(systemName: systemImage) }
+            if busy { ProgressView().controlSize(.small) } else { icon.image(size: 16) }
             Text(text).font(Typography.footnote).lineLimit(2)
             Spacer(minLength: 0)
             if let link {
@@ -299,7 +345,7 @@ struct Screen: View {
                 }
             }
             .font(.system(size: session.fontSize, design: .monospaced))
-            .foregroundStyle(Palette.text.color)
+            .foregroundStyle(Palette.terminalText.color)
         #endif
     }
 }
@@ -316,8 +362,7 @@ struct Screen: View {
             let view = session.view
             view.terminalDelegate = context.coordinator
             view.nativeBackgroundColor = .clear
-            view.nativeForegroundColor = .label
-            view.backgroundColor = .clear
+                        view.backgroundColor = .clear
             return view
         }
 

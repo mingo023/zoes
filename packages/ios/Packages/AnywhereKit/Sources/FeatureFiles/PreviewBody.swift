@@ -1,5 +1,6 @@
 import DesignSystem
 import Domain
+import CoreGraphics
 import Foundation
 import Highlight
 import Stores
@@ -59,22 +60,62 @@ enum PreviewBody: Equatable {
         return read.mime == "image/svg+xml" || read.language == "markdown" || FileText.isMarkdown(path)
     }
 
+    static func isSVG(_ read: FsRead?) -> Bool { read?.kind == .text && read?.mime == "image/svg+xml" }
+
     /// The line over a cut file: "Showing the first 512.0 KB of 3.0 MB".
     static func truncation(_ read: FsRead) -> String? {
         guard read.truncated == true else { return nil }
         return "Showing the first \(FileText.size(read.text?.utf8.count ?? 0)) of \(FileText.size(read.size))"
     }
 
-    /// "src/chat · Rust · 2.0 KB", under the file's name; the folder alone until the file is read.
-    static func subtitle(_ read: FsRead?, path: String) -> String? {
+    /// The line under the file's name: "src/wallet/ · 21 lines" for code, "Rendered" for markdown, "1024 × 1024 · 84 KB" for an
+    /// image; the folder alone until the file is read.
+    static func subtitle(_ read: FsRead?, path: String, source: Bool = false) -> String? {
         let folder = FileText.folder(path)
-        var parts = folder.isEmpty ? [] : [folder]
-        if let read, read.kind != .unreadable {
-            if read.kind == .text { parts.append(FileText.language(language(read, path: path))) }
-            parts.append(FileText.size(read.size))
+        guard let read, read.kind != .unreadable else { return folder.isEmpty ? nil : folder }
+        let size = FileText.size(read.size)
+        switch of(read, path: path, source: source) {
+        case .markdown: return "Rendered"
+        case .svg(let text): return ([size] + (SVGSize.of(text).map { ["\(Int($0.width)) × \(Int($0.height))"] } ?? [])).joined(separator: " · ")
+        case .image(let data): return (ImageFacts.pixels(data).map { ["\($0.width) × \($0.height)"] } ?? []).appending(size).joined(separator: " · ")
+        case .code(let text, _): return [folder.isEmpty ? nil : folder + "/", lines(text)].compactMap { $0 }.joined(separator: " · ")
+        default: return [folder.isEmpty ? nil : folder + "/", size].compactMap { $0 }.joined(separator: " · ")
         }
-        return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
+
+    /// "21 lines": a last line without its newline counts too.
+    static func lines(_ text: String) -> String {
+        let count = text.utf8.reduce(0) { $0 + ($1 == 0x0A ? 1 : 0) } + (text.isEmpty || text.hasSuffix("\n") ? 0 : 1)
+        return count == 1 ? "1 line" : "\(count) lines"
+    }
+}
+
+extension Array {
+    fileprivate func appending(_ element: Element) -> [Element] { self + [element] }
+}
+
+/// An SVG's drawn size, from its viewBox or its width and height.
+enum SVGSize {
+    static func of(_ svg: String) -> CGSize? {
+        guard let open = svg.range(of: "<svg"), let close = svg[open.upperBound...].firstIndex(of: ">") else { return nil }
+        let tag = String(svg[open.upperBound..<close])
+        if let box = attribute("viewBox", in: tag) {
+            let parts = box.split(whereSeparator: { $0 == " " || $0 == "," }).compactMap { Double($0) }
+            if parts.count == 4, parts[2] > 0, parts[3] > 0 { return CGSize(width: parts[2], height: parts[3]) }
+        }
+        if let w = attribute("width", in: tag).flatMap(number), let h = attribute("height", in: tag).flatMap(number), w > 0, h > 0 {
+            return CGSize(width: w, height: h)
+        }
+        return nil
+    }
+
+    private static func attribute(_ name: String, in tag: String) -> String? {
+        guard let start = tag.range(of: name + "=\"") else { return nil }
+        let rest = tag[start.upperBound...]
+        return rest.firstIndex(of: "\"").map { String(rest[..<$0]) }
+    }
+
+    private static func number(_ text: String) -> Double? { Double(text.filter { $0.isNumber || $0 == "." }) }
 }
 
 /// How a git letter reads: its colour and word, as the Explorer's `status_word`.
@@ -99,25 +140,30 @@ enum GitLetter {
     }
 }
 
-/// A go-to-file result: the base name with the matched letters marked, and the folder it is in.
+/// A go-to-file result: the base name and the folder it is in, each with the matched letters marked.
 struct SearchHit: Equatable {
     let name: String
     let folder: String
     /// Offsets into `name`'s characters that matched.
     let marked: [Int]
+    /// Offsets into `folder`'s characters that matched.
+    let folderMarked: [Int]
 
     init(path: String, query: String) {
         name = FileText.baseName(path)
         folder = FileText.folder(path)
-        let utf8 = Array(path.utf8)
-        let nameStart = utf8.count - name.utf8.count
-        let offsets = Set(FuzzyMatch.positions(FuzzyMatch.normalize(query), in: path).filter { $0 >= nameStart }.map { $0 - nameStart })
-        var marked: [Int] = []
-        var byte = 0
-        for (i, c) in name.enumerated() {
-            if offsets.contains(byte) { marked.append(i) }
-            byte += c.utf8.count
+        let offsets = Set(FuzzyMatch.positions(FuzzyMatch.normalize(query), in: path))
+        let nameStart = path.utf8.count - name.utf8.count
+        func characters(of text: String, from start: Int) -> [Int] {
+            var out: [Int] = []
+            var byte = start
+            for (i, c) in text.enumerated() {
+                if offsets.contains(byte) { out.append(i) }
+                byte += c.utf8.count
+            }
+            return out
         }
-        self.marked = marked
+        marked = characters(of: name, from: nameStart)
+        folderMarked = characters(of: folder, from: 0)
     }
 }

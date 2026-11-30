@@ -13,6 +13,8 @@ struct FilesContext {
     var retarget: (@MainActor () -> ChatTarget)?
     /// The project holding the tree, for a session started from it.
     var project: String?
+    /// The project's name and the tree's branch, for the title line.
+    var place: (project: String, branch: String)?
     var open: ((Route) -> Void)?
     var git: GitStore?
 

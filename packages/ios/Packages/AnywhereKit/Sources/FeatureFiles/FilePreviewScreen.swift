@@ -48,20 +48,16 @@ struct FilePreviewScreen: View {
         let shown = PreviewBody.of(preview.phase, path: preview.path, source: showsSource)
         return VStack(spacing: 0) {
             if let read, let note = PreviewBody.truncation(read) {
-                strip(note, systemImage: "scissors")
+                strip(note, icon: .filter)
             }
             if let notice = preview.notice {
-                strip(notice, systemImage: "exclamationmark.triangle")
+                strip(notice, icon: .question)
             }
-            content(shown)
+            if PreviewBody.isSVG(read) { sourcePicker.padding(EdgeInsets(top: 0, leading: Space.l, bottom: Space.m, trailing: Space.l)) }
+            content(shown, read)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .screenBackground()
-        .fileTitle(FileText.baseName(preview.path), subtitle: PreviewBody.subtitle(read, path: preview.path))
-        #if os(iOS)
-            .navigationBarTitleDisplayMode(.inline)
-        #endif
-        .toolbar { toolbar(read, shown) }
+        .fileScreen { bar(read, shown) }
         .task(id: preview.path) { files.load(preview) }
         .navigationDestination(item: $linked) { pick in
             FilePreviewScreen(files: files, preview: files.preview(tree: preview.tree, path: pick.path), line: pick.line, context: context)
@@ -94,17 +90,12 @@ struct FilePreviewScreen: View {
         #endif
     }
 
-    private func strip(_ text: String, systemImage: String) -> some View {
-        Label(text, systemImage: systemImage)
-            .font(Typography.footnote)
-            .foregroundStyle(Palette.text3.color)
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, Space.xs)
-            .background(Palette.fill4.color)
+    private func strip(_ text: String, icon: Icon) -> some View {
+        Banner(text, leading: .icon(icon)).padding(.bottom, Space.s)
     }
 
     @ViewBuilder
-    private func content(_ shown: PreviewBody) -> some View {
+    private func content(_ shown: PreviewBody, _ read: FsRead?) -> some View {
         switch shown {
         case .loading, .folder:
             ProgressView()
@@ -116,18 +107,27 @@ struct FilePreviewScreen: View {
             ScrollView {
                 MarkdownView(text, style: .document, onLink: open)
                     .padding(Space.l)
-                    .frame(maxWidth: 760, alignment: .leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Palette.surface.color, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: Radius.card, style: .continuous).strokeBorder(Palette.line.color, lineWidth: Border.width))
+                    .frame(maxWidth: 760)
                     .frame(maxWidth: .infinity)
+                    .padding(.horizontal, Space.l)
+                    .padding(.bottom, Space.l)
             }
             .environment(\.repoImages, repoImages)
         case .svg(let text):
-            SVGView(source: text)
+            SVGPreview(source: text, name: FileText.baseName(preview.path)) {
+                Clipboard.copy(text)
+                Haptics.success()
+                toast = Toast("Copied source")
+            }
         case .image(let data):
-            ZoomableImage(data: data, name: FileText.baseName(preview.path))
+            ImagePreview(data: data, name: FileText.baseName(preview.path), read: read)
         case .failed(let message):
-            Placeholder(message, systemImage: "exclamationmark.triangle") { files.load(preview) }
+            EmptyState("Can't show this file", mood: .stuck, detail: message, actionTitle: "Try Again") { files.load(preview) }
         case .note(let text, let systemImage, let detail):
-            Placeholder(text, systemImage: systemImage, detail: detail ?? preview.path)
+            EmptyState(text, figure: { Image.named(systemImage, size: 28).foregroundStyle(Palette.text3.color) }, detail: detail ?? preview.path)
         }
     }
 
@@ -154,31 +154,39 @@ struct FilePreviewScreen: View {
         finding = true
     }
 
-    @ToolbarContentBuilder
-    private func toolbar(_ read: FsRead?, _ shown: PreviewBody) -> some ToolbarContent {
-        if PreviewBody.hasSource(read, path: preview.path) {
-            #if os(iOS)
-                ToolbarItem(placement: .bottomBar) { sourcePicker }
-            #else
-                ToolbarItem(placement: .automatic) { sourcePicker }
-            #endif
-        }
-        if read?.kind == .text {
-            ToolbarItem(placement: .primaryAction) {
-                Button { find(shown) } label: { Label("Find", systemImage: "magnifyingglass") }
-                    .keyboardShortcut("f", modifiers: .command)
+    private func bar(_ read: FsRead?, _ shown: PreviewBody) -> some View {
+        FileBar {
+            FileBarTitle(title: FileText.baseName(preview.path)) {
+                if let subtitle = PreviewBody.subtitle(read, path: preview.path, source: showsSource) { Text(subtitle).truncationMode(.head) }
+            }
+        } trailing: {
+            switch shown {
+            case .image, .svg:
+                if let read { share(read, iconOnly: true) }
+            default:
+                if PreviewBody.hasSource(read, path: preview.path), !PreviewBody.isSVG(read) {
+                    Button { setSource(!showsSource) } label: { CircleMenuLabel(systemName: "chevron.left.forwardslash.chevron.right") }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(showsSource ? "Show Rendered" : "Show Source")
+                }
+                if read?.kind == .text, !PreviewBody.hasSource(read, path: preview.path) || showsSource {
+                    CircleButton(.search, label: "Find") { find(shown) }
+                        .keyboardShortcut("f", modifiers: .command)
+                }
+                more(read, shown)
             }
         }
-        ToolbarItem(placement: .primaryAction) { more(read, shown) }
+    }
+
+    private func setSource(_ shown: Bool) {
+        sourceHere = shown
+        source = shown
     }
 
     private var sourcePicker: some View {
-        Picker("Show", selection: Binding(get: { showsSource }, set: { shown in sourceHere = shown; source = shown })) {
-            Text("Preview").tag(false)
-            Text("Source").tag(true)
+        SegmentedControl([Segment("preview", title: "Preview"), Segment("source", title: "Source")], selected: showsSource ? "source" : "preview") {
+            setSource($0 == "source")
         }
-        .pickerStyle(.segmented)
-        .fixedSize()
     }
 
     private func more(_ read: FsRead?, _ shown: PreviewBody) -> some View {
@@ -194,11 +202,14 @@ struct FilePreviewScreen: View {
             #endif
             Button { goingTo = true } label: { Label("Go to File", systemImage: "doc.text.magnifyingglass") }
             if case .code = shown { settings }
-            if let read { share(read) }
+            if let read { share(read, iconOnly: false) }
             Button { files.load(preview) } label: { Label("Reload", systemImage: "arrow.clockwise") }
         } label: {
-            Label("More", systemImage: "ellipsis.circle")
+            CircleMenuLabel(icon: .more)
         }
+        .menuIndicator(.hidden)
+        .buttonStyle(.plain)
+        .accessibilityLabel("More")
     }
 
     /// The desktop's Files settings for code: wrap, line numbers, text size.
@@ -228,14 +239,13 @@ struct FilePreviewScreen: View {
     }
 
     @ViewBuilder
-    private func share(_ read: FsRead) -> some View {
+    private func share(_ read: FsRead, iconOnly: Bool) -> some View {
         let name = FileText.baseName(preview.path)
+        let label = { iconOnly ? AnyView(CircleMenuLabel(icon: .external)) : AnyView(Label("Share", systemImage: "square.and.arrow.up")) }
         if let text = read.text {
-            ShareLink(item: text, subject: Text(name), preview: SharePreview(name)) { Label("Share", systemImage: "square.and.arrow.up") }
+            ShareLink(item: text, subject: Text(name), preview: SharePreview(name), label: label)
         } else if let data = read.data {
-            ShareLink(item: SharedImage(data: data, name: name), preview: SharePreview(name)) {
-                Label("Share", systemImage: "square.and.arrow.up")
-            }
+            ShareLink(item: SharedImage(data: data, name: name), preview: SharePreview(name), label: label)
         }
     }
 }

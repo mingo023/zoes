@@ -6,15 +6,17 @@ import Wire
 
 public enum FilesGallery {
     @MainActor public static var scenes: [GalleryScene] {
-        [false, true].flatMap { dark in
+        let design: [GalleryScene] = [
+            GalleryScene("d12.1") { AnyView(NavigationStack { ferryTree() }) },
+            GalleryScene("d12.2") { AnyView(goToFile()) },
+            GalleryScene("d12.3") { AnyView(ferryPreview("src/wallet/connect.ts")) },
+            GalleryScene("d12.4") { AnyView(ferryPreview("icon.png")) },
+            GalleryScene("d12.5") { AnyView(ferryPreview("logo.svg")) },
+            GalleryScene("d12.6") { AnyView(ferryPreview("README.md")) },
+        ]
+        let states = [false, true].flatMap { dark in
             let suffix = dark ? "-dark" : ""
             return [
-                GalleryScene("files-tree\(suffix)", dark: dark) { AnyView(NavigationStack { tree() }) },
-                GalleryScene("files-go-to-file\(suffix)", dark: dark) { AnyView(goToFile()) },
-                GalleryScene("files-code\(suffix)", dark: dark) { AnyView(preview("packages/desktop/crates/pocket/src/explorer.rs")) },
-                GalleryScene("files-markdown\(suffix)", dark: dark) { AnyView(preview("docs/mobile/plan.md")) },
-                GalleryScene("files-image\(suffix)", dark: dark) { AnyView(preview("docs/logo.png")) },
-                GalleryScene("files-svg\(suffix)", dark: dark) { AnyView(preview("docs/icon.svg")) },
                 GalleryScene("files-binary\(suffix)", dark: dark) { AnyView(preview("dist/app.zip")) },
                 GalleryScene("files-too-large\(suffix)", dark: dark) { AnyView(preview("logs/pocketd.log")) },
                 // No Mac in the gallery, so these reads fail as offline.
@@ -22,6 +24,7 @@ public enum FilesGallery {
                 GalleryScene("files-folder-failed\(suffix)", dark: dark) { AnyView(NavigationStack { tree(at: "docs/adr") }) },
             ]
         }
+        return design + states
     }
 
     /// A store holding the sample tree as if pocketd had listed it.
@@ -34,9 +37,23 @@ public enum FilesGallery {
         return files
     }
 
+    /// The design's Ferry tree, opened at `src/wallet`.
+    @MainActor static func ferryStore() -> FilesStore {
+        let files = FilesStore()
+        let model = files.tree(FerrySample.tree)
+        for (dir, entries) in FerrySample.listings { _ = files.apply(.fsList(FsList(tree: FerrySample.tree, dir: dir, entries: entries))) }
+        files.reveal(model, "src/wallet")
+        return files
+    }
+
     @MainActor static func tree(at dir: String = "") -> some View {
         let files = store()
         return FileTreeScreen(files: files, model: files.tree(Sample.fileTree), dir: dir)
+    }
+
+    @MainActor static func ferryTree() -> some View {
+        let files = ferryStore()
+        return FileTreeScreen(files: files, model: files.tree(FerrySample.tree), context: FilesContext(place: FerrySample.place))
     }
 
     @MainActor static func failedPreview() -> some View {
@@ -45,14 +62,27 @@ public enum FilesGallery {
     }
 
     @MainActor static func goToFile() -> some View {
-        let search = FileSearch(tree: Sample.fileTree, query: "expl", results: Sample.searchResults) { _ in Sample.searchResults }
-        return GoToFileSheet(search: search) { _ in }
+        let search = FileSearch(tree: FerrySample.tree, query: "wconn", results: FerrySample.searchResults) { _ in FerrySample.searchResults }
+        return ZStack(alignment: .bottom) {
+            NavigationStack { ferryTree() }
+            Palette.scrim.color.ignoresSafeArea()
+            GoToFileSheet(search: search) { _ in }
+                .frame(height: 700)
+                .background(Palette.sheet.color, in: UnevenRoundedRectangle(topLeadingRadius: Radius.sheet, topTrailingRadius: Radius.sheet))
+        }
     }
 
     @MainActor static func preview(_ path: String) -> some View {
         let files = store()
         let preview = files.preview(tree: Sample.fileTree, path: path)
         _ = files.apply(.fsRead(Sample.fileRead(path)))
+        return NavigationStack { FilePreviewScreen(files: files, preview: preview) }
+    }
+
+    @MainActor static func ferryPreview(_ path: String) -> some View {
+        let files = ferryStore()
+        let preview = files.preview(tree: FerrySample.tree, path: path)
+        _ = files.apply(.fsRead(FerrySample.read(path)))
         return NavigationStack { FilePreviewScreen(files: files, preview: preview) }
     }
 }

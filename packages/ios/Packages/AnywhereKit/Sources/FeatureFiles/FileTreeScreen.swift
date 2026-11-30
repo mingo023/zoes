@@ -1,6 +1,5 @@
 import DesignSystem
 import Domain
-import FileIcons
 import Stores
 import SwiftUI
 
@@ -24,11 +23,7 @@ struct FileTreeScreen: View {
 
     var body: some View {
         content
-            .navigationTitle("Files")
-            #if os(iOS)
-                .navigationBarTitleDisplayMode(.inline)
-            #endif
-            .toolbar { toolbar }
+            .fileScreen { bar }
             .sheet(isPresented: $searching) {
                 GoToFileSheet(search: files.makeSearch(tree: model.tree)) { path in
                     searching = false
@@ -52,14 +47,29 @@ struct FileTreeScreen: View {
             .watching(model.tree, context)
     }
 
+    private var bar: some View {
+        FileBar {
+            FileBarTitle(title: "Files") {
+                if let place = context.place {
+                    MetaLine([.project(place.project)] + (place.branch.isEmpty ? [] : [.branch(place.branch)]))
+                } else {
+                    Text(FileText.home(model.tree)).font(Typography.branch).truncationMode(.head)
+                }
+            }
+        } trailing: {
+            options
+        }
+    }
+
     @ViewBuilder
     private var content: some View {
         if let failure = model.failure, !model.loaded {
-            Placeholder("Can't show these files", systemImage: "folder.badge.questionmark", detail: failure) { files.open(model) }
+            EmptyState("Can't show these files", mood: .stuck, detail: failure, actionTitle: "Try Again") { files.open(model) }
+                .frame(maxHeight: .infinity)
         } else if !model.loaded {
-            ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity).screenBackground()
+            ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if model.rows.isEmpty {
-            Placeholder("No files", systemImage: "folder", detail: hideIgnored || hideDotfiles ? "Hidden files aren't shown." : nil)
+            EmptyState("No files", detail: hideIgnored || hideDotfiles ? "Hidden files aren't shown." : nil).frame(maxHeight: .infinity)
         } else {
             list
         }
@@ -70,46 +80,61 @@ struct FileTreeScreen: View {
 
     private var list: some View {
         ScrollViewReader { proxy in
-            List {
-                Button { searching = true } label: {
-                    SearchBox { Text("Go to File").font(Typography.body).foregroundStyle(Palette.text3.color).frame(maxWidth: .infinity, alignment: .leading) }
-                }
-                .buttonStyle(.plain)
-                .keyboardShortcut("p", modifiers: .command)
-                .listRowInsets(EdgeInsets(top: Space.xs, leading: Space.l, bottom: Space.s, trailing: Space.l))
-                .listRowBackground(Palette.background.color)
-                .listRowSeparator(.hidden)
-                ForEach(model.rows) { row in
-                    Button { open(row) } label: { FileRowView(row: row).equatable().contentShape(Rectangle()) }
-                        .buttonStyle(.plain)
-                        .overlay(alignment: .trailing) {
-                            if row.failure != nil {
-                                Button { files.retry(model, row.path) } label: {
-                                    Image(systemName: "arrow.clockwise").foregroundStyle(Palette.accent.color).hitTarget()
-                                }
-                                .buttonStyle(.borderless)
-                                .accessibilityLabel("Try Again")
-                            }
+            ScrollView {
+                VStack(spacing: 0) {
+                    goTo
+                    LazyVStack(spacing: 0) {
+                        ForEach(model.rows) { row in
+                            rowButton(row)
+                                .id(row.path)
+                                .overlay(alignment: .top) { if row.id != model.rows.first?.id { RowSeparator(inset: Space.m) } }
                         }
-                        .listRowInsets(EdgeInsets(top: 0, leading: Space.l, bottom: 0, trailing: Space.l))
-                        .listRowBackground(Palette.background.color)
-                        .swipeActions(edge: .trailing) {
-                            if context.target != .none {
-                                Button { handoff = .mention(path: row.path) } label: { Label("Mention", systemImage: "at") }.tint(Palette.accent.color)
-                            }
-                            Button { copy(FileText.absolute(tree: model.tree, row.path)) } label: { Label("Copy Path", systemImage: "doc.on.doc") }
-                                .tint(.gray)
-                        }
-                        .contextMenu { menu(row) }
+                    }
+                    .padding(.vertical, Space.xs)
+                    .clipShape(RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+                    .cardBackground()
+                    .padding(.horizontal, Space.l)
+                    .padding(.bottom, Space.l)
                 }
-                .listRowSeparator(.hidden)
             }
-            .listStyle(.plain)
-            .scrollContentBackground(.hidden)
-            .screenBackground()
             .refreshable { files.open(model) }
             .task(id: dirListed) { if dirListed { proxy.scrollTo(dir, anchor: .top) } }
         }
+    }
+
+    private var goTo: some View {
+        Button { searching = true } label: {
+            SearchBox {
+                Text("Go to file").font(.system(size: 14)).foregroundStyle(Palette.text3.color).frame(maxWidth: .infinity, alignment: .leading)
+                Text("⌘P")
+                    .font(.system(size: 11, weight: .medium, design: .monospaced))
+                    .foregroundStyle(Palette.text2.color)
+                    .padding(.horizontal, 9)
+                    .frame(height: 22)
+                    .background(Palette.fill.color, in: Capsule())
+                    .padding(.trailing, Space.s)
+            }
+        }
+        .buttonStyle(.plain)
+        .keyboardShortcut("p", modifiers: .command)
+        .padding(EdgeInsets(top: Space.xs, leading: Space.l, bottom: Space.m, trailing: Space.l))
+    }
+
+    private func rowButton(_ row: FileRow) -> some View {
+        Button { open(row) } label: {
+            FileRowView(row: row, count: row.entry.dir ? model.state.listings[row.path]?.count : nil).equatable().contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .overlay(alignment: .trailing) {
+            if row.failure != nil {
+                Button { files.retry(model, row.path) } label: {
+                    Image(systemName: "arrow.clockwise").foregroundStyle(Palette.accent.color).hitTarget()
+                }
+                .buttonStyle(.borderless)
+                .accessibilityLabel("Try Again")
+            }
+        }
+        .contextMenu { menu(row) }
     }
 
     @ViewBuilder
@@ -127,20 +152,19 @@ struct FileTreeScreen: View {
         }
     }
 
-    @ToolbarContentBuilder
-    private var toolbar: some ToolbarContent {
-        ToolbarItem(placement: .principal) { BarTitle("Files", detail: FileText.home(model.tree), truncation: .head) }
-        ToolbarItem(placement: .primaryAction) {
-            Menu {
-                Toggle(isOn: Binding(get: { !hideIgnored }, set: { hideIgnored = !$0 })) { Label("Show Ignored Files", systemImage: "eye") }
-                Toggle(isOn: Binding(get: { !hideDotfiles }, set: { hideDotfiles = !$0 })) { Label("Show Dotfiles", systemImage: "circle.dotted") }
-                Divider()
-                Button { copy(model.tree) } label: { Label("Copy Folder Path", systemImage: "doc.on.doc") }
-                Button { files.open(model) } label: { Label("Refresh", systemImage: "arrow.clockwise") }
-            } label: {
-                Label("Options", systemImage: "ellipsis")
-            }
+    private var options: some View {
+        Menu {
+            Toggle(isOn: Binding(get: { !hideIgnored }, set: { hideIgnored = !$0 })) { Label("Show Ignored Files", systemImage: "eye") }
+            Toggle(isOn: Binding(get: { !hideDotfiles }, set: { hideDotfiles = !$0 })) { Label("Show Dotfiles", systemImage: "circle.dotted") }
+            Divider()
+            Button { copy(model.tree) } label: { Label("Copy Folder Path", systemImage: "doc.on.doc") }
+            Button { files.open(model) } label: { Label("Refresh", systemImage: "arrow.clockwise") }
+        } label: {
+            CircleMenuLabel(icon: .filter)
         }
+        .menuIndicator(.hidden)
+        .buttonStyle(.plain)
+        .accessibilityLabel("Options")
     }
 
     private func open(_ row: FileRow) {
@@ -164,58 +188,4 @@ struct FilePick: Hashable, Identifiable {
     let path: String
     var line: Int?
     var id: String { path }
-}
-
-/// One line of the tree: indent, chevron or icon, name, git letter; a folder that couldn't be listed says why.
-@MainActor
-struct FileRowView: View, Equatable {
-    let row: FileRow
-
-    nonisolated static let indent: CGFloat = 16
-
-    var body: some View {
-        HStack(spacing: Space.s) {
-            Group {
-                if row.entry.dir {
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(Palette.text4.color)
-                        .rotationEffect(.degrees(row.open ? 90 : 0))
-                } else {
-                    Color.clear
-                }
-            }
-            .frame(width: 12)
-            MaterialIcon(row.entry.name, folder: row.entry.dir, open: row.open)
-            Text(row.entry.name)
-                .font(Typography.code)
-                .foregroundStyle((row.entry.ignored == true ? Palette.text4 : Palette.text).color)
-                .lineLimit(1)
-                .truncationMode(.middle)
-            if row.entry.link == true {
-                Image(systemName: "arrow.up.forward").font(.caption2).foregroundStyle(Palette.text4.color)
-            }
-            Spacer(minLength: Space.s)
-            if row.loading {
-                ProgressView().controlSize(.mini)
-            }
-            if let failure = row.failure {
-                Text(failure)
-                    .font(Typography.footnote)
-                    .foregroundStyle(Palette.failed.color)
-                    .lineLimit(1)
-            }
-            if let letter = row.entry.git {
-                Text(letter)
-                    .font(.system(.caption, design: .monospaced, weight: .bold))
-                    .foregroundStyle(GitLetter.color(letter).color)
-                    .accessibilityLabel(GitLetter.word(letter))
-            }
-        }
-        .padding(.leading, CGFloat(row.depth) * Self.indent)
-        // Room for the tree screen's Try Again over the row's end.
-        .padding(.trailing, row.failure == nil ? 0 : HitTarget.minimum)
-        .frame(minHeight: HitTarget.minimum)
-        .accessibilityElement(children: .combine)
-    }
 }

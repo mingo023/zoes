@@ -1,6 +1,5 @@
 import DesignSystem
 import Domain
-import FileIcons
 import Stores
 import SwiftUI
 
@@ -9,52 +8,76 @@ import SwiftUI
 struct GoToFileSheet: View {
     @State var search: FileSearch
     let pick: (String) -> Void
-    @Environment(\.dismiss) private var dismiss
+    @FocusState private var focused: Bool
 
     var body: some View {
-        NavigationStack {
+        VStack(spacing: 0) {
+            Grabber().padding(.top, 6)
+            field.padding(EdgeInsets(top: Space.m, leading: Space.l, bottom: 0, trailing: Space.l))
             results
-                .navigationTitle("Go to File")
-                #if os(iOS)
-                    .navigationBarTitleDisplayMode(.inline)
-                    .searchable(text: $search.query, placement: .navigationBarDrawer(displayMode: .always), prompt: "File name")
-                    .textInputAutocapitalization(.never)
-                #else
-                    .searchable(text: $search.query, prompt: "File name")
-                #endif
-                .autocorrectionDisabled()
-                .onSubmit(of: .search) { if let first = search.results.first { pick(first) } }
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-                }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .presentationDetents([.large])
-        .presentationDragIndicator(.visible)
+        .presentationDragIndicator(.hidden)
+        .presentationCornerRadius(Radius.sheet)
+        .presentationBackground(Palette.sheet.color)
         .task { search.start() }
+        .onAppear { focused = true }
+    }
+
+    private var field: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "magnifyingglass").font(.system(size: 14, weight: .medium)).foregroundStyle(Palette.text3.color)
+            TextField("File name", text: $search.query)
+                .textFieldStyle(.plain)
+                .font(.system(size: 14, design: .monospaced))
+                .focused($focused)
+                .autocorrectionDisabled()
+                .onSubmit { if let first = search.results.first { pick(first) } }
+            #if os(iOS)
+                .textInputAutocapitalization(.never)
+            #endif
+            if !search.query.isEmpty {
+                Button { search.query = "" } label: { Image(systemName: "xmark").font(.system(size: 12, weight: .medium)).foregroundStyle(Palette.text3.color).hitTarget() }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Clear")
+            }
+        }
+        .padding(.leading, Space.m)
+        .padding(.trailing, Space.xs)
+        .frame(height: 44)
+        .background(Palette.surface.color, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Radius.card, style: .continuous).strokeBorder((focused ? Palette.text : Palette.line).color, lineWidth: Border.width))
+        .background(RoundedRectangle(cornerRadius: Radius.card + 3, style: .continuous).fill(Palette.fill.color).padding(-3).opacity(focused ? 1 : 0))
     }
 
     @ViewBuilder
     private var results: some View {
         if search.results.isEmpty, !search.searching {
-            if let failure = search.failure {
-                ContentUnavailableView("Can't search", systemImage: "exclamationmark.triangle", description: Text(failure))
-            } else if search.query.isEmpty {
-                ContentUnavailableView("No files", systemImage: "doc")
-            } else {
-                ContentUnavailableView.search(text: search.query)
+            Group {
+                if let failure = search.failure {
+                    EmptyState("Can't search", mood: .stuck, detail: failure)
+                } else if search.query.isEmpty {
+                    EmptyState("No files")
+                } else {
+                    EmptyState("No results for \u{201C}\(search.query)\u{201D}", detail: "Check the spelling, or try a shorter name.")
+                }
             }
+            .frame(maxHeight: .infinity)
         } else {
-            List(search.results, id: \.self) { path in
-                Button { pick(path) } label: { SearchHitRow(hit: SearchHit(path: path, query: search.query)).equatable() }
-                    .buttonStyle(.plain)
-                    .listRowBackground(Palette.background.color)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    SectionHeader(search.query.isEmpty ? "Files" : "Best matches")
+                    GroupCard(search.results, id: \.self) { path in
+                        Button { pick(path) } label: { SearchHitRow(hit: SearchHit(path: path, query: search.query)).equatable() }
+                            .buttonStyle(.plain)
+                    }
+                }
+                .padding(EdgeInsets(top: Space.l, leading: Space.l, bottom: Space.l, trailing: Space.l))
             }
-            .listStyle(.plain)
-            .scrollContentBackground(.hidden)
             .scrollDismissesKeyboard(.immediately)
-            .screenBackground()
             .overlay(alignment: .top) {
-                if search.searching { ProgressView().controlSize(.small).padding(.top, Space.s) }
+                if search.searching { ProgressView().controlSize(.small).padding(.top, Space.xs) }
             }
         }
     }
@@ -66,28 +89,38 @@ struct SearchHitRow: View, Equatable {
 
     var body: some View {
         HStack(spacing: Space.m) {
-            MaterialIcon(hit.name).frame(width: 20)
+            FileTypeIcon(hit.name, size: 20)
             VStack(alignment: .leading, spacing: 2) {
-                Text(Self.marked(hit)).font(Typography.body).foregroundStyle(Palette.text.color).lineLimit(1)
+                Text(Self.marked(hit.name, hit.marked, base: Palette.text2, marking: Palette.text, marked: .system(size: 15, weight: .bold)))
+                    .font(.system(size: 15))
+                    .lineLimit(1)
                 if !hit.folder.isEmpty {
-                    Text(hit.folder).font(Typography.footnote).foregroundStyle(Palette.text3.color).lineLimit(1).truncationMode(.head)
+                    Text(Self.marked(hit.folder + "/", hit.folderMarked, base: Palette.text3, marking: Palette.text, marked: .system(size: 11.5, weight: .semibold, design: .monospaced)))
+                        .font(Typography.branch)
+                        .lineLimit(1)
+                        .truncationMode(.head)
                 }
             }
+            Spacer(minLength: 0)
         }
-        .padding(.vertical, Space.xs)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, Space.m)
+        .padding(.vertical, Space.s)
+        .frame(minHeight: RowHeight.double, alignment: .leading)
         .contentShape(Rectangle())
     }
 
-    /// The name with its matched letters in the accent colour and bold.
-    static func marked(_ hit: SearchHit) -> AttributedString {
+    /// `text` with the characters at `marked` bold, in ink and underlined in the accent colour.
+    static func marked(_ text: String, _ marked: [Int], base: Token, marking: Token, marked font: Font) -> AttributedString {
         var out = AttributedString()
-        let marked = Set(hit.marked)
-        for (i, c) in hit.name.enumerated() {
+        let marked = Set(marked)
+        for (i, c) in text.enumerated() {
             var piece = AttributedString(String(c))
             if marked.contains(i) {
-                piece.foregroundColor = Palette.accent.color
-                piece.inlinePresentationIntent = .stronglyEmphasized
+                piece.foregroundColor = marking.color
+                piece.font = font
+                piece.underlineStyle = Text.LineStyle(pattern: .solid, color: Palette.accent.color)
+            } else {
+                piece.foregroundColor = base.color
             }
             out += piece
         }

@@ -1,4 +1,5 @@
 import CoreGraphics
+import DesignSystem
 import Foundation
 import Observation
 import Stores
@@ -51,6 +52,8 @@ public final class TerminalSession: TerminalSink {
         #if os(iOS)
             view = PhoneTerminalView(frame: .zero, font: UIFont.monospacedSystemFont(ofSize: fontSize, weight: .regular))
             view.inputAccessoryView = nil
+            view.nativeForegroundColor = UIColor(Palette.terminalText.color)
+            view.installColors(TerminalColors.ansi)
             view.getTerminal().resize(cols: cols, rows: rows)
         #else
             terminal = Terminal(delegate: quiet, options: TerminalOptions(cols: cols, rows: rows, scrollback: 1000))

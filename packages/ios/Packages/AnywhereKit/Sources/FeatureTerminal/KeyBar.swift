@@ -1,7 +1,7 @@
 import DesignSystem
 import SwiftUI
 
-/// The keys a phone keyboard lacks, above it. Ctrl and Alt stay down for the next key.
+/// The keys a phone keyboard lacks, above it. Ctrl and Alt stay down for the next key. Always dark, as the terminal is.
 @MainActor
 struct KeyBar: View {
     let held: KeyMods
@@ -11,50 +11,48 @@ struct KeyBar: View {
     let paste: () -> Void
 
     /// Its keys and the padding above and below them.
-    nonisolated static let height = HitTarget.minimum + 2 * inset
-    private nonisolated static let inset = Space.xs + 2
+    nonisolated static let height = keyHeight + 2 * inset
+    private nonisolated static let keyHeight: CGFloat = 36
+    private nonisolated static let inset = Space.s
+
+    private nonisolated static let bar = Token.fixed(0x1A1A19FF)
+    private nonisolated static let key = Token.fixed(0x2A2A28FF)
+    private nonisolated static let keyText = Token.fixed(0xEDEDE8FF)
+    private nonisolated static let keyOn = Token.fixed(0xEDEDE8FF)
+    private nonisolated static let keyOnText = Token.fixed(0x111111FF)
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: Space.s) {
+            HStack(spacing: 6) {
                 key("esc") { press(.escape) }
                 key("tab") { press(.tab) }
                 modifier("ctrl", .ctrl)
                 modifier("alt", .alt)
-                key(systemImage: "arrow.left", label: "Left") { press(.left) }
-                key(systemImage: "arrow.up", label: "Up") { press(.up) }
-                key(systemImage: "arrow.down", label: "Down") { press(.down) }
-                key(systemImage: "arrow.right", label: "Right") { press(.right) }
+                key("←", label: "Left") { press(.left) }
+                key("↑", label: "Up") { press(.up) }
+                key("↓", label: "Down") { press(.down) }
+                key("→", label: "Right") { press(.right) }
                 ForEach(["~", "|", "/", "-"], id: \.self) { c in key(c) { press(.text(c)) } }
-                key(systemImage: "doc.on.clipboard", label: "Paste", paste)
+                key("paste", label: "Paste", paste)
             }
             .padding(.horizontal, Space.s)
             .padding(.vertical, Self.inset)
         }
         .disabled(!enabled)
         .opacity(enabled ? 1 : 0.4)
-        .background(.bar)
+        .background(Self.bar.color.ignoresSafeArea(edges: .bottom))
+        .overlay(alignment: .top) { Rectangle().fill(Color.white.opacity(0.08)).frame(height: Border.width) }
     }
 
-    private func key(_ text: String, _ action: @escaping () -> Void) -> some View {
+    private func key(_ text: String, label: String? = nil, _ action: @escaping () -> Void) -> some View {
         Button {
             Haptics.tap()
             action()
         } label: {
-            Text(text).font(.system(.callout, design: .monospaced).weight(.medium)).padding(.horizontal, Space.xs).hitTarget()
+            keyFace(text)
         }
         .buttonStyle(KeyStyle(on: false))
-    }
-
-    private func key(systemImage: String, label: String, _ action: @escaping () -> Void) -> some View {
-        Button {
-            Haptics.tap()
-            action()
-        } label: {
-            Image(systemName: systemImage).font(.callout.weight(.medium)).hitTarget()
-        }
-        .buttonStyle(KeyStyle(on: false))
-        .accessibilityLabel(label)
+        .accessibilityLabel(label ?? text)
     }
 
     private func modifier(_ text: String, _ mod: KeyMods) -> some View {
@@ -63,23 +61,33 @@ struct KeyBar: View {
             Haptics.tap()
             toggle(mod)
         } label: {
-            Text(text).font(.system(.callout, design: .monospaced).weight(.medium)).padding(.horizontal, Space.xs).hitTarget()
+            keyFace(text)
         }
         .buttonStyle(KeyStyle(on: on))
         .accessibilityAddTraits(on ? .isSelected : [])
     }
-}
 
-private struct KeyStyle: ButtonStyle {
-    let on: Bool
+    private func keyFace(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: 13, weight: .medium, design: .monospaced))
+            .padding(.horizontal, 10)
+            .frame(minWidth: Self.keyHeight, minHeight: Self.keyHeight)
+    }
 
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .foregroundStyle(on ? Palette.onText.color : Palette.text.color)
-            .background(
-                on ? Palette.accent.color : (configuration.isPressed ? Palette.fill4.color : Palette.surfaceRaised.color),
-                in: RoundedRectangle(cornerRadius: Radius.small, style: .continuous)
-            )
-            .shadow(color: .black.opacity(0.12), radius: 0, y: 1)
+    private struct KeyStyle: ButtonStyle {
+        let on: Bool
+
+        func makeBody(configuration: Configuration) -> some View {
+            configuration.label
+                .foregroundStyle((on ? KeyBar.keyOnText : KeyBar.keyText).color)
+                .background(
+                    (on ? KeyBar.keyOn : KeyBar.key).color.opacity(configuration.isPressed ? 0.7 : 1),
+                    in: RoundedRectangle(cornerRadius: Radius.small, style: .continuous)
+                )
+                .overlay(RoundedRectangle(cornerRadius: Radius.small, style: .continuous).strokeBorder(Color.white.opacity(0.06), lineWidth: Border.width))
+                .padding(.vertical, Space.xs)
+                .contentShape(Rectangle())
+                .padding(.vertical, -Space.xs)
+        }
     }
 }

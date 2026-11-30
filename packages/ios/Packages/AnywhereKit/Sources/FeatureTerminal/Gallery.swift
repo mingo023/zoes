@@ -7,10 +7,15 @@ import Wire
 
 public enum TerminalGallery {
     @MainActor public static var scenes: [GalleryScene] {
-        [false, true].flatMap { dark in
+        let design: [GalleryScene] = [
+            GalleryScene("d13.1") { AnyView(NavigationStack { TerminalListView(host: designHost()) }) },
+            GalleryScene("d13.2") { AnyView(designTerminal()) },
+            GalleryScene("d13.3", dark: true) { AnyView(designTerminal()) },
+            GalleryScene("d13.4") { AnyView(newTerminal()) },
+        ]
+        let states = [false, true].flatMap { dark in
             let tag = dark ? "dark" : "light"
             return [
-                GalleryScene("terminals-list-\(tag)", dark: dark) { AnyView(NavigationStack { TerminalListView(host: host()) }) },
                 GalleryScene("terminal-shell-\(tag)", dark: dark) {
                     AnyView(screen(id: "t-shell", bytes: Sample.shellScreen, cols: 100, rows: 30, title: "zsh"))
                 },
@@ -38,16 +43,49 @@ public enum TerminalGallery {
                         _ = store.apply(.hostChanged(HostChanged(host: HostState(tailnet: true, keepingAwake: false, terminals: false))))
                     })
                 },
-                GalleryScene("terminal-new-\(tag)", dark: dark) {
-                    let store = host().terminals
-                    return AnyView(NewTerminalSheet(store: store, projects: Sample.projects) { _ in })
-                },
                 GalleryScene("terminals-empty-\(tag)", dark: dark) {
                     let h = host()
                     h.apply([.message(.terminalList(TerminalList(terminals: [])))])
                     return AnyView(NavigationStack { TerminalListView(host: h) })
                 },
             ]
+        }
+        return design + states
+    }
+
+    /// The design's Macs and projects, with their terminals listed.
+    @MainActor static func designHost() -> HostModel {
+        let h = HostModel(credentials: Credentials(host: "127.0.0.1:9", deviceToken: "t", deviceId: "d1", macName: "MacBook Pro", clientId: "gallery"))
+        var hello = Sample.hello
+        hello.hostname = "MacBook Pro"
+        h.apply([
+            .connected(hello), .message(.projectList(ProjectList(projects: DesignSample.projects))),
+            .message(.agentList(AgentList(agents: DesignSample.agents))), .message(.terminalList(TerminalList(terminals: DesignSample.terminals))),
+        ])
+        return h
+    }
+
+    /// `pnpm dev` with Ctrl held, as 13.2 and 13.3 draw it.
+    @MainActor static func designTerminal() -> some View {
+        let store = TerminalStore(post: { _ in })
+        _ = store.apply(.terminalList(TerminalList(terminals: DesignSample.terminals)))
+        let session = TerminalSession(id: "t-dev", cols: 120, rows: 40, fontSize: 11.5)
+        store.attach("t-dev", sink: session)
+        _ = store.apply(.terminalAttached(TerminalAttached(terminalId: "t-dev", cols: 120, rows: 40)))
+        _ = store.apply(TerminalFrame(kind: .snapshot, terminalId: "t-dev", payload: DesignSample.screen))
+        session.sticky.toggle(.ctrl)
+        return NavigationStack { TerminalScreenView(store: store, session: session, title: "pnpm dev", projects: DesignSample.projects) }
+    }
+
+    /// 13.4: the sheet over the list, which the sheet's own presentation would draw in the app.
+    @MainActor static func newTerminal() -> some View {
+        let h = designHost()
+        return ZStack(alignment: .bottom) {
+            NavigationStack { TerminalListView(host: h) }
+            Palette.scrim.color.ignoresSafeArea()
+            NewTerminalSheet(store: h.terminals, projects: DesignSample.projects) { _ in }
+                .frame(height: 555)
+                .background(Palette.sheet.color, in: UnevenRoundedRectangle(topLeadingRadius: Radius.sheet, topTrailingRadius: Radius.sheet))
         }
     }
 

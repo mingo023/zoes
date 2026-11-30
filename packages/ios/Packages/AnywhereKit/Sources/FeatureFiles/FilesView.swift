@@ -32,19 +32,21 @@ public struct FilesView: View {
                 )
                 .onAppear { target = host.chatTarget(tree, opener: chat) }
             } else {
-                Placeholder("This file is outside \(FileText.baseName(tree))", systemImage: "folder.badge.questionmark", detail: path)
+                EmptyState("This file is outside \(FileText.baseName(tree))", detail: path).frame(maxHeight: .infinity).screenBackground()
             }
         default:
-            Placeholder("Files", systemImage: "folder")
+            EmptyState("Files").frame(maxHeight: .infinity).screenBackground()
         }
     }
 
     private func context(_ tree: String, chat: String?) -> FilesContext {
-        FilesContext(
+        let project = host.workspace.projects.first { $0.path == tree || $0.worktrees.contains { $0.path == tree } }
+        return FilesContext(
             mac: route.mac ?? host.mac,
             target: target,
             retarget: { host.chatTarget(tree, opener: chat) },
-            project: host.workspace.projects.first { $0.path == tree || $0.worktrees.contains { $0.path == tree } }?.path,
+            project: project?.path,
+            place: project.map { ($0.name, $0.worktrees.first { $0.path == tree }?.branch ?? "") },
             open: open,
             git: host.git)
     }
