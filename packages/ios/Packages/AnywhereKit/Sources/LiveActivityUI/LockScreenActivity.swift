@@ -31,12 +31,12 @@ public struct LockScreenActivity: View {
                 .foregroundStyle(ActivityInk.lockFooter)
                 .lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.top, 10)
+                .padding(.top, 11)
                 .overlay(alignment: .top) { Color.white.opacity(0.1).frame(height: Border.width) }
                 .padding(.top, 10)
         }
         .padding(.horizontal, Space.l)
-        .padding(.vertical, 14)
+        .padding(.vertical, 16)
         .environment(\.colorScheme, .dark)
     }
 

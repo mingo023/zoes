@@ -54,7 +54,7 @@ struct MacSettingsView: View {
 
     private var header: some View {
         VStack(spacing: Space.m) {
-            Icon.laptop.image(size: 38).font(.system(size: 30, weight: .light)).foregroundStyle(Palette.text.color)
+            LaptopOutline(size: 34).foregroundStyle(Palette.text.color)
                 .frame(width: 72, height: 72)
                 .cardBackground(radius: 20)
             Text(host.name).textStyle(.title).foregroundStyle(Palette.text.color).lineLimit(1).accessibilityAddTraits(.isHeader)

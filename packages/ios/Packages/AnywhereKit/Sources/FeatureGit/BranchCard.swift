@@ -32,13 +32,16 @@ struct BranchCard: View {
             .buttonStyle(.plain)
             .accessibilityHint("Opens History")
             if let pull = GitText.pull(head) {
-                Button(pull) { run { await store.pull(changes.tree) } }.buttonStyle(.action(.secondary, size: .small))
+                Button(GitText.plain(pull)) { run { await store.pull(changes.tree) } }
+                    .buttonStyle(.action(.secondary, size: .small))
+                    .accessibilityLabel(pull)
             }
             if let push = GitText.push(head) {
-                Button(push) {
+                Button(GitText.plain(push)) {
                     if force != nil { forcing = true } else { run { await store.push(changes.tree) } }
                 }
                 .buttonStyle(.action(.secondary, size: .small))
+                .accessibilityLabel(push)
                 .confirmationDialog(force?.title ?? "", isPresented: $forcing, titleVisibility: .visible) {
                     Button("Force Push", role: .destructive) { run { await store.push(changes.tree, lease: true) } }
                 } message: {
