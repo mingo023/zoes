@@ -105,6 +105,7 @@ struct NotificationBackdrop<Content: View>: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .clipped()
+        .ignoresSafeArea()
         .environment(\.colorScheme, .dark)
     }
 }

@@ -39,7 +39,7 @@ public enum LiveActivityGallery {
         let phone = CGSize(width: 393, height: 852)
         return [
             GalleryScene("d16.1", size: phone, dark: true) { AnyView(LockScreenBoard(snapshot: all["working"]!)) },
-            GalleryScene("d16.2", size: phone, dark: true) { AnyView(LockScreenBoard(snapshot: all["needs-you"]!)) },
+            GalleryScene("d16.2", size: phone, dark: true) { AnyView(LockScreenBoard(snapshot: all["needs-you-command"]!)) },
             GalleryScene("d16.3", size: phone, dark: true) { AnyView(IslandBoard(states: all)) },
         ] + ["failed", "all-done", "stale"].map { name in
             GalleryScene("live-activity-\(name)", size: phone, dark: true) { AnyView(LockScreenBoard(snapshot: all[name]!)) }
@@ -79,6 +79,7 @@ struct LockScreenBoard: View {
             .frame(maxHeight: .infinity, alignment: .bottom)
             .padding(.bottom, 48)
         }
+        .ignoresSafeArea()
         .environment(\.colorScheme, .dark)
     }
 
@@ -134,6 +135,7 @@ struct IslandBoard: View {
                 .padding(.horizontal, 11)
                 .padding(.top, 11)
         }
+        .ignoresSafeArea()
         .environment(\.colorScheme, .dark)
     }
 
