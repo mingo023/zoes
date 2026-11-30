@@ -31,6 +31,8 @@ public struct DiffView: View {
     private struct Shown {
         let document: DiffDocument
         let spans: DiffSpans
+        /// Where the unchanged lines between hunks are folded, as the rows without wrapping have them.
+        let folds: Set<Int>
         var wrapped: (columns: Int, rows: CodeRows)?
     }
 
@@ -93,7 +95,7 @@ public struct DiffView: View {
     /// The rows drawn: pairs side by side, lines unwrapped, or the lines cut to the width; nil while those are cut.
     private func rows(_ shown: Shown) -> CodeRows? {
         if sideBySide { return CodeRows(lineCount: shown.document.pairs.count) }
-        guard wrap else { return CodeRows(lineCount: shown.document.lines.count) }
+        guard wrap else { return CodeRows(lineCount: shown.document.lines.count, foldedBefore: shown.folds) }
         return shown.wrapped?.rows
     }
 
@@ -154,8 +156,19 @@ public struct DiffView: View {
 
     private nonisolated static func cut(_ document: DiffDocument, columns: Int) async -> CodeRows {
         await Task.detached(priority: .userInitiated) {
-            CodeRows(document.lines.map { $0.kind == .hunk ? "" : $0.text }, columns: columns, limit: nil)
+            CodeRows(document.lines.map { $0.kind == .hunk ? "" : $0.text }, columns: columns, limit: nil, foldedBefore: folds(document))
         }.value
+    }
+
+    /// The hunks with unchanged lines folded away between them and the change before.
+    nonisolated static func folds(_ document: DiffDocument) -> Set<Int> {
+        var seen = false
+        var out: Set<Int> = []
+        for (i, line) in document.lines.enumerated() where line.kind == .hunk {
+            if seen, DiffRows.hidden(above: i, in: document.lines) != nil { out.insert(i) }
+            seen = true
+        }
+        return out
     }
 
     private func load() async {
@@ -164,7 +177,7 @@ public struct DiffView: View {
         if wraps, let columns = shown?.wrapped?.columns { wrapped = (columns, await Self.cut(document, columns: columns)) }
         guard !Task.isCancelled else { return }
         if shown != nil { pick = nil }
-        shown = Shown(document: document, spans: DiffSpans(document.lines, language: document.language), wrapped: wrapped)
+        shown = Shown(document: document, spans: DiffSpans(document.lines, language: document.language), folds: Self.folds(document), wrapped: wrapped)
     }
 
     private func layOut(_ columns: Int?) async {
@@ -319,8 +332,16 @@ struct DiffBlock: View {
     private func unified(_ row: Int, _ texts: DiffTexts) -> [Cell] {
         let (i, part) = index(row)
         let line = lines[i]
+        if layout?[row].fold == true { return [fold(line, texts)] }
         if line.kind == .hunk { return [Cell(fill: DiffRow.fill(.hunk, dark: dark), text: texts.hunk(line), inset: Space.xs + Space.m)] }
         return tint(line.kind, picked: isPicked(i), x: 0, width: nil) + [ruleCell(gutter, x: 0), Cell(text: texts.row(line, gutter, part: part), inset: Space.xs)]
+    }
+
+    /// "24 unchanged lines" over the hunk that follows them, centred on the screen; tapping it shows them.
+    private func fold(_ hunk: UnifiedLine, _ texts: DiffTexts) -> Cell {
+        let count = DiffRows.hidden(above: hunk.id, in: lines)?.count ?? 0
+        let text = texts.fold(count, hunk)
+        return Cell(fill: DiffRow.fill(.hunk, dark: dark), text: text, inset: max(((minWidth ?? 0) - text.width) / 2, Space.m))
     }
 
     /// An added or deleted line's tint and 3pt bar; a picked line's accent ones instead.
@@ -391,6 +412,14 @@ private struct DiffTexts {
             var runs = LineRuns()
             CodeStyle.diffGutter(line, gutter: gutter, digits: digits, dark: dark, into: &runs)
             return DrawnText(runs, size: size, color: Palette.text.rgba(dark: dark))
+        }
+    }
+
+    func fold(_ count: Int, _ hunk: UnifiedLine) -> DrawnText {
+        spans.texts.text(DiffRowKey(row: hunk.id, part: -2..<(-1), gutter: .both, dark: dark, size: hunkSize), coloured: true) {
+            var runs = LineRuns()
+            runs.append("⌃ \(count) unchanged line\(count == 1 ? "" : "s")")
+            return DrawnText(runs, size: hunkSize, color: Palette.text3.rgba(dark: dark))
         }
     }
 

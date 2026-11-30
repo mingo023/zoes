@@ -25,6 +25,7 @@ struct PickBar: View {
                 .font(Typography.footnote.monospacedDigit())
                 .foregroundStyle(Palette.text3.color)
                 .lineLimit(1)
+                .layoutPriority(-1)
                 .frame(maxWidth: .infinity)
             Button {
                 copy()

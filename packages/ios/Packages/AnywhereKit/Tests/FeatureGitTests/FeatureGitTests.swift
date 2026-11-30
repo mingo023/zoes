@@ -7,11 +7,12 @@ import Wire
 
 @testable import FeatureGit
 
-@Test func ages_read_as_minutes_hours_days_then_a_date() {
+@Test func ages_read_as_minutes_hours_yesterday_days_then_a_date() {
     let now = 1_792_832_400
     #expect(GitText.age(now - 30, now: now) == "now")
     #expect(GitText.age(now - 300, now: now) == "5m")
     #expect(GitText.age(now - 3 * 3_600, now: now) == "3h")
+    #expect(GitText.age(now - 30 * 3_600, now: now) == "Yesterday")
     #expect(GitText.age(now - 2 * 86_400, now: now) == "2d")
     #expect(GitText.age(0, now: now) == "1 Jan 1970")
 }
@@ -31,8 +32,6 @@ import Wire
 @Test func the_branch_card_names_the_branch_and_how_far_it_is_from_its_base() {
     var s = Sample.gitStatus(files: 1)
     #expect(GitText.branchName(GitHead(s)) == "calm-otter")
-    #expect(GitText.distance(GitHead(s)) == "4 ahead · 1 behind main")
-    s.base = nil
     #expect(GitText.distance(GitHead(s)) == "4 ahead · 1 behind")
     s.ahead = 0
     s.behind = 0

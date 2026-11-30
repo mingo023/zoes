@@ -12,13 +12,16 @@ struct HistoryScreen: View {
     let host: HostModel
     let mac: String
     let tree: String
+    /// False shows the log the store already holds and reads no more: the gallery's.
+    let reads: Bool
     @AppStorage private var all: Bool
 
     /// `defaults` holds the All Branches choice; the gallery gives it one of its own.
-    init(host: HostModel, mac: String, tree: String, defaults: UserDefaults = .standard) {
+    init(host: HostModel, mac: String, tree: String, defaults: UserDefaults = .standard, reads: Bool = true) {
         self.host = host
         self.mac = mac
         self.tree = tree
+        self.reads = reads
         _all = AppStorage(wrappedValue: false, "git.history.all", store: defaults)
     }
 
@@ -26,26 +29,30 @@ struct HistoryScreen: View {
         let store = host.git
         let history = store.history(tree)
         let head = store.changes(tree).head
-        let lanes = min(history.layout.width, GraphCell.maxLanes)
+        // Rows are built lazily, after a reload may have emptied the store's own lists, so they read these copies.
+        let layout = history.layout
+        let commits = history.commits
+        let tips = history.tips
+        let lanes = min(layout.width, GraphCell.maxLanes)
         let now = Int(Date().timeIntervalSince1970)
         ScrollView {
             VStack(spacing: Space.l) {
                 allBranches
-                if !history.commits.isEmpty {
+                if !commits.isEmpty {
                     LazyVStack(spacing: 0) {
-                        ForEach(Array(zip(history.commits.indices, history.commits)), id: \.1.sha) { i, commit in
+                        ForEach(Array(zip(commits.indices, commits)), id: \.1.sha) { i, commit in
                             NavigationLink(value: Route.commit(mac: mac, tree: tree, sha: commit.sha)) {
                                 HistoryRow(
-                                    commit: commit, edges: GraphEdges(history.layout.rows[i], sha: commit.sha, parents: commit.parents.count),
-                                    column: history.layout.rows[i].column, color: history.layout.rows[i].color, lanes: lanes,
-                                    labels: Self.labels(commit.sha, tips: history.tips, head: head), now: now)
+                                    commit: commit, edges: GraphEdges(layout.rows[i], sha: commit.sha, parents: commit.parents.count),
+                                    column: layout.rows[i].column, color: layout.rows[i].color, lanes: lanes,
+                                    labels: Self.labels(commit.sha, tips: tips, head: head), now: now)
                             }
                             .buttonStyle(.plain)
                             .overlay(alignment: .top) {
                                 if i > 0 { RowSeparator(inset: Space.s + GraphCell.width(lanes) + Space.s) }
                             }
                             .onAppear {
-                                if i >= history.commits.count - 10 { Task { await store.loadHistory(tree, all: all) } }
+                                if reads, i >= commits.count - 10 { Task { await store.loadHistory(tree, all: all) } }
                             }
                         }
                     }
@@ -72,11 +79,12 @@ struct HistoryScreen: View {
         #endif
         .refreshable { await store.refreshHistory(tree) }
         .task(id: all) {
+            guard reads else { return }
             if history.all != all || history.commits.isEmpty { await store.loadHistory(tree, all: all) }
         }
         // The tree's rev moves with a commit made here or anywhere else; a first page with the same tips changes nothing.
         .task(id: head?.rev) {
-            if !history.commits.isEmpty { await store.refreshHistory(tree) }
+            if reads, !history.commits.isEmpty { await store.refreshHistory(tree) }
         }
         .onAppear { store.show(tree) }
         .onDisappear { store.hide(tree) }
@@ -87,7 +95,7 @@ struct HistoryScreen: View {
             RowIcon(.branch)
             Text("All Branches").font(Typography.rowTitle).foregroundStyle(Palette.text.color)
             Spacer(minLength: 0)
-            Toggle("All Branches", isOn: $all).labelsHidden().tint(Palette.greenBar.color)
+            Toggle("All Branches", isOn: $all).labelsHidden().toggleStyle(.switch).tint(Palette.greenBar.color)
         }
         .padding(.horizontal, Space.m)
         .frame(minHeight: RowHeight.single)

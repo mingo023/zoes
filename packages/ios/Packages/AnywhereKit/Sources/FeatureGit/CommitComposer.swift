@@ -19,8 +19,7 @@ struct CommitComposer: View {
         let _ = BodyCount.hit("CommitComposer")
         let totals = changes.head?.totals ?? .init(files: 0, added: 0, removed: 0, staged: 0)
         let busy = changes.busy
-        let ready = draft.amend || Composer.ready(totals: totals, message: draft.message, busy: busy != nil, commitAll: commitAll)
-        VStack(alignment: .leading, spacing: 0) {
+                VStack(alignment: .leading, spacing: 0) {
             if let note = draft.note {
                 Text(note).font(Typography.meta).foregroundStyle(Palette.amber.color).padding(.horizontal, Space.l).padding(.top, Space.s)
             }
@@ -36,7 +35,7 @@ struct CommitComposer: View {
             HStack {
                 Spacer(minLength: 0)
                 CommitButton(
-                    title: draft.amend && busy == nil ? "Amend" : Composer.label(totals: totals, busy: busy, commitAll: commitAll), ready: ready,
+                    title: draft.amend && busy == nil ? "Amend" : Composer.label(totals: totals, busy: busy, commitAll: commitAll),
                     held: draft.menuOpen,
                     tap: { commit(draft.amend ? .amend : .commit) },
                     hold: {
@@ -62,11 +61,10 @@ struct CommitComposer: View {
     }
 }
 
-/// Commit: a tap commits, a long press opens the menu, ringed while it is open. Dim until there is something to commit.
+/// Commit: a tap commits, or asks for the message or the staging it lacks; a long press opens the menu, ringed while it is open.
 @MainActor
 private struct CommitButton: View {
     let title: String
-    let ready: Bool
     let held: Bool
     let tap: () -> Void
     let hold: () -> Void
@@ -74,11 +72,11 @@ private struct CommitButton: View {
     var body: some View {
         Text(title)
             .font(.system(size: 13, weight: .semibold))
-            .foregroundStyle((ready ? Palette.textInverse : Palette.text3).color)
+            .foregroundStyle(Palette.textInverse.color)
             .lineLimit(1)
             .padding(.horizontal, Space.m)
             .frame(height: 32)
-            .background((ready ? Palette.text : Palette.fill).color, in: Capsule(style: .circular))
+            .background(Palette.text.color, in: Capsule(style: .circular))
             .overlay {
                 if held { Capsule(style: .circular).strokeBorder(Palette.text.color, lineWidth: 1.5).padding(-3) }
             }

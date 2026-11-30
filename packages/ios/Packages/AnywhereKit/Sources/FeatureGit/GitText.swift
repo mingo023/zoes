@@ -6,13 +6,14 @@ import Wire
 
 /// The words the git screens show, as pure functions of their data.
 enum GitText {
-    /// "now", "5m", "3h", "2d", then the date: how long ago a commit was made.
+    /// "now", "5m", "3h", "Yesterday", "2d", then the date: how long ago a commit was made.
     nonisolated static func age(_ at: Int, now: Int) -> String {
         let s = max(now - at, 0)
         switch s {
         case ..<60: return "now"
         case ..<3_600: return "\(s / 60)m"
         case ..<86_400: return "\(s / 3_600)h"
+        case ..<172_800: return "Yesterday"
         case ..<(86_400 * 30): return "\(s / 86_400)d"
         default:
             let f = DateFormatter()
@@ -42,10 +43,9 @@ enum GitText {
         head.detached ? "Detached HEAD" : head.branch ?? "No branch"
     }
 
-    /// "5 ahead · 12 behind main", against the base; without one, "5 ahead · 12 behind" while it differs.
+    /// "5 ahead · 12 behind", against the base; nil when the branch is level with it.
     nonisolated static func distance(_ head: GitHead) -> String? {
-        guard head.base != nil || head.ahead + head.behind > 0 else { return nil }
-        return "\(head.ahead) ahead · \(head.behind) behind" + (head.base.map { " \($0)" } ?? "")
+        head.ahead + head.behind > 0 ? "\(head.ahead) ahead · \(head.behind) behind" : nil
     }
 
     /// What Push says: how many commits it sends, or that it publishes the branch.
