@@ -796,7 +796,8 @@ impl Render for Desktop {
         }
         self.sync_drawer(cx);
         self.sync_lights(window, cx);
-        let lead = shown.then(|| self.lead(!settings, window, cx));
+        self.sync_inbox(cx);
+        let lead = (shown && !settings).then(|| self.lead(window, cx));
         let column = (shown && settings).then(|| {
             let width = self.width(crate::desktop::chrome::Column::Projects, 272.);
             self.settings.update(cx, |s, cx| s.nav(width, cx)).into_any_element()
