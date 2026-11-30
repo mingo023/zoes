@@ -269,8 +269,20 @@ pub fn people(pr: &Pr) -> Vec<&str> {
 /// `login`'s picture on the host the PR at `pr_url` is on; `None` for what can't be a login, like a commit author's plain name.
 pub fn avatar_url(pr_url: &str, login: &str) -> Option<String> {
     let host = pr_url.splitn(4, '/').take(3).collect::<Vec<_>>().join("/");
-    let login_like = !login.is_empty() && login.chars().all(|c| c.is_ascii_alphanumeric() || c == '-');
-    (login_like && host.starts_with("https://")).then(|| format!("{host}/{login}.png?size=80"))
+    (login_like(login) && host.starts_with("https://")).then(|| format!("{host}/{login}.png?size=80"))
+}
+
+/// The owner of a github.com `remote`, in any of its URL forms, and that owner's picture; `None` for another host.
+pub fn owner_avatar(remote: &str) -> Option<(String, String)> {
+    let rest = remote.trim().split_once("://").map_or(remote.trim(), |(_, r)| r);
+    let rest = rest.split_once('@').map_or(rest, |(_, r)| r);
+    let (host, path) = rest.split_once([':', '/'])?;
+    let owner = path.split('/').next()?;
+    (host.eq_ignore_ascii_case("github.com") && login_like(owner)).then(|| (owner.to_string(), format!("https://github.com/{owner}.png?size=160")))
+}
+
+fn login_like(s: &str) -> bool {
+    !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
 }
 
 const AVATAR_KEPT: Duration = Duration::from_secs(7 * 24 * 3600);
@@ -683,6 +695,36 @@ mod tests {
         assert_eq!(avatar_url("https://github.com/acme/app/pull/7", "Rina Kato"), None);
         assert_eq!(avatar_url("https://github.com/acme/app/pull/7", "../x"), None);
         assert_eq!(avatar_url("", "rina"), None);
+    }
+
+    #[test]
+    fn a_github_remote_in_any_form_names_its_owner_and_picture() {
+        let acme = Some(("acme".to_string(), "https://github.com/acme.png?size=160".to_string()));
+        for remote in [
+            "https://github.com/acme/app.git",
+            "https://github.com/acme/app",
+            "https://token@github.com/acme/app.git",
+            "git@github.com:acme/app.git",
+            "ssh://git@github.com/acme/app.git",
+            "git@GitHub.com:acme/app\n",
+        ] {
+            assert_eq!(owner_avatar(remote), acme, "{remote}");
+        }
+    }
+
+    #[test]
+    fn a_remote_off_github_or_without_an_owner_has_no_picture() {
+        for remote in [
+            "https://gitlab.com/acme/app.git",
+            "git@ghe.corp.io:acme/app.git",
+            "https://github.com/",
+            "github.com",
+            "",
+            "/srv/repos/app.git",
+            "https://github.com/../x",
+        ] {
+            assert_eq!(owner_avatar(remote), None, "{remote}");
+        }
     }
 
     #[test]

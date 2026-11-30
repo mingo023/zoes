@@ -284,6 +284,10 @@ pub fn origin_branches(run: &Runner, cwd: &str) -> Vec<String> {
     remote.into_iter().filter(|b| b != "HEAD").collect()
 }
 
+pub fn origin_url(run: &Runner, cwd: &str) -> Option<String> {
+    git(run, cwd, &["remote", "get-url", "origin"]).map(|u| u.trim().to_string()).filter(|u| !u.is_empty())
+}
+
 pub fn remotes(run: &Runner, cwd: &str) -> usize {
     lines(git(run, cwd, &["remote"])).len()
 }

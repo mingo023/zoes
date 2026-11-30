@@ -28,6 +28,7 @@ mod modals;
 mod models;
 mod notch;
 mod open_in;
+mod org_avatars;
 mod palette;
 mod panels;
 mod pick_menu;

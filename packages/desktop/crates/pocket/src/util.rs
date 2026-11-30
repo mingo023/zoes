@@ -52,12 +52,13 @@ pub fn initials(name: &str) -> String {
     word.chars().filter(|c| c.is_alphanumeric()).take(2).collect::<String>().to_uppercase()
 }
 
-/// A project's tile mark: its icon, else `letters`.
-pub fn mark(icon: Option<&ProjectIcon>, letters: String) -> ui::Mark {
-    match icon {
-        Some(ProjectIcon::Emoji(e)) => ui::Mark::Emoji(e.clone()),
-        Some(ProjectIcon::Image(path)) => ui::Mark::Image { path: path.clone(), letters },
-        None => ui::Mark::Letters(letters),
+/// A project's tile mark: its icon, else its organization's picture, else `letters`.
+pub fn mark(icon: Option<&ProjectIcon>, org: Option<&Path>, letters: String) -> ui::Mark {
+    match (icon, org) {
+        (Some(ProjectIcon::Emoji(e)), _) => ui::Mark::Emoji(e.clone()),
+        (Some(ProjectIcon::Image(path)), _) => ui::Mark::Image { path: path.clone(), letters },
+        (None, Some(path)) => ui::Mark::Image { path: path.to_path_buf(), letters },
+        (None, None) => ui::Mark::Letters(letters),
     }
 }
 
@@ -175,6 +176,7 @@ pub fn drawn_cards(top: usize, viewport: f32, overdraw: f32, min_card: f32, len:
 #[cfg(test)]
 mod tests {
     use super::{ago, ago_long, drawn_cards, first_line, folder, initials, list_dir, mark, tilde, tilde_in, untilde_in};
+    use std::path::Path;
     use store::ProjectIcon;
     use store::prefs::files::Files;
 
@@ -200,9 +202,20 @@ mod tests {
 
     #[test]
     fn a_project_icon_replaces_its_letters_and_a_picture_keeps_them_for_when_it_cannot_load() {
-        assert_eq!(mark(None, "AN".into()), ui::Mark::Letters("AN".into()));
-        assert_eq!(mark(Some(&ProjectIcon::Emoji("🚀".into())), "AN".into()), ui::Mark::Emoji("🚀".into()));
-        assert_eq!(mark(Some(&ProjectIcon::Image("/logo.png".into())), "AN".into()), ui::Mark::Image { path: "/logo.png".into(), letters: "AN".into() });
+        assert_eq!(mark(None, None, "AN".into()), ui::Mark::Letters("AN".into()));
+        assert_eq!(mark(Some(&ProjectIcon::Emoji("🚀".into())), None, "AN".into()), ui::Mark::Emoji("🚀".into()));
+        assert_eq!(mark(Some(&ProjectIcon::Image("/logo.png".into())), None, "AN".into()), ui::Mark::Image { path: "/logo.png".into(), letters: "AN".into() });
+    }
+
+    #[test]
+    fn a_project_with_no_icon_shows_its_organizations_picture_and_one_it_chose_wins_over_it() {
+        let org = Path::new("/avatars/acme.png");
+        assert_eq!(mark(None, Some(org), "AN".into()), ui::Mark::Image { path: org.into(), letters: "AN".into() });
+        assert_eq!(mark(Some(&ProjectIcon::Emoji("🚀".into())), Some(org), "AN".into()), ui::Mark::Emoji("🚀".into()));
+        assert_eq!(
+            mark(Some(&ProjectIcon::Image("/logo.png".into())), Some(org), "AN".into()),
+            ui::Mark::Image { path: "/logo.png".into(), letters: "AN".into() }
+        );
     }
 
     #[test]
