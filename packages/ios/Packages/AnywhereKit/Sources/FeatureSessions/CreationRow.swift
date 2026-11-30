@@ -13,22 +13,17 @@ struct CreationRow: View {
     var body: some View {
         HStack(spacing: Space.m) {
             Group {
-                if creation.error != nil {
-                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Palette.failed.color)
-                } else {
-                    ProgressView().controlSize(.small)
-                }
+                if creation.error != nil { StatusGlyph(.failed) } else { StatusGlyph(.working) }
             }
-            .frame(width: 18)
+            .frame(width: 28)
             VStack(alignment: .leading, spacing: Space.xxs) {
-                Text(creation.title.isEmpty ? "New session" : creation.title)
-                    .font(Typography.body.weight(.semibold)).foregroundStyle(Palette.text.color).lineLimit(1)
+                Text(creation.title.isEmpty ? "New session" : creation.title).textStyle(.rowTitle).foregroundStyle(Palette.text.color).lineLimit(1)
                 Text(creation.error?.message ?? SessionText.creating(creation))
-                    .font(Typography.footnote).foregroundStyle((creation.error == nil ? Palette.text3 : Palette.failedText).color).lineLimit(2)
+                    .textStyle(.meta).foregroundStyle((creation.error == nil ? Palette.text2 : Palette.red).color).lineLimit(2)
             }
             Spacer(minLength: Space.s)
             if creation.error != nil {
-                Button(action: retry) { Text("Try Again").hitTarget() }.font(Typography.footnote.weight(.semibold))
+                Button(action: retry) { Text("Try Again").hitTarget() }.font(TextStyle.footnote.weight(.semibold).font)
                 Button { dismiss() } label: { Image(systemName: "xmark").hitTarget() }
                     .accessibilityLabel("Dismiss")
             }
