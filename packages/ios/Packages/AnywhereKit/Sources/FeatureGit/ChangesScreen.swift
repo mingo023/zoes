@@ -169,9 +169,11 @@ struct ChangesScreen: View {
                 if draft.menuOpen {
                     MenuCard(commitSections(store: store, changes: changes), width: 230)
                         .transition(menuPop(from: .bottomTrailing))
+                        .frame(maxWidth: .infinity, alignment: .trailing)
                         .padding(.trailing, Space.l)
-                        .padding(.bottom, screen.size.height - (commitFrame.minY - origin.y) + Self.menuGap)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+                        // Grows upward from a line over Commit, so its height, which follows Dynamic Type, needn't be known.
+                        .frame(height: 0, alignment: .bottom)
+                        .offset(y: commitFrame.minY - origin.y - Space.s)
                 }
             }
         }
@@ -180,8 +182,6 @@ struct ChangesScreen: View {
         .animation(menuSpring, value: scopeMenu)
         .animation(menuSpring, value: draft.menuOpen)
     }
-
-    private static let menuGap: CGFloat = 18
 
     private func closeMenus() {
         withAnimation(menuSpring) {

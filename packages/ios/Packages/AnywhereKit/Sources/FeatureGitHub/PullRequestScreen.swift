@@ -75,7 +75,7 @@ struct PullRequestScreen: View {
                     UnreachableStrip { recheck() }
                 }
             }
-            .prTopBar(topBar)
+            .topBar { topBar }
             .navigationTitle(model.pr.map { "#\($0.number)" } ?? "Pull request")
             .overlay(alignment: .bottom) {
                 if let notice = model.notice {
@@ -98,18 +98,22 @@ struct PullRequestScreen: View {
     @ViewBuilder
     private var topBar: some View {
         if let pr = model.pr {
-            PrTopBar(title: nil, subtitle: { EmptyView() }, trailing: {
+            TopBar {
+                EmptyView()
+            } trailing: {
                 if let url = URL(string: pr.url) { OpenOnGitHub(url: url) }
-            })
+            }
         } else {
-            PrTopBar(title: "Pull request", subtitle: {
-                if let branch = newPr.branch {
-                    HStack(spacing: Space.xs) {
-                        Icon.branch.image(size: 11).foregroundStyle(Palette.text3.color)
-                        Text(branch).font(.system(size: 11, weight: .medium, design: .monospaced)).truncationMode(.middle)
+            TopBar {
+                TopBarTitle("Pull request") {
+                    if let branch = newPr.branch {
+                        HStack(spacing: Space.xs) {
+                            Icon.branch.image(size: 11).foregroundStyle(Palette.text3.color)
+                            Text(branch).font(.system(size: 11, weight: .medium, design: .monospaced)).truncationMode(.middle)
+                        }
                     }
                 }
-            })
+            }
         }
     }
 

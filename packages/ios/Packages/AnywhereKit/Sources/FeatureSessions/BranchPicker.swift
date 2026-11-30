@@ -30,9 +30,7 @@ struct BranchPicker: View {
             content
         }
         .background(Palette.surface.color.ignoresSafeArea())
-        #if os(iOS)
-            .toolbar(.hidden, for: .navigationBar)
-        #endif
+        .hidesNavigationBar()
     }
 
     private var header: some View {

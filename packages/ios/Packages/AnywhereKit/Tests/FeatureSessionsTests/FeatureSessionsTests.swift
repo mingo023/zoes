@@ -335,16 +335,6 @@ struct UpNextTextTests {
         #expect(!SessionText.answersInPlace(long))
     }
 
-    @Test("a worktree's pull request tile says its state and how many checks passed")
-    func pullRequestState() {
-        let open = PrItem(tree: "/t", number: 7, title: "", state: "OPEN", draft: false, gate: .ready, checks: .init(passed: 3, failed: 1, pending: 0))
-        #expect(SessionText.pullRequestState(open) == "Open · 3 of 4 checks")
-        let draft = PrItem(tree: "/t", number: 7, title: "", state: "OPEN", draft: true, gate: .ready, checks: .init(passed: 0, failed: 0, pending: 0))
-        #expect(SessionText.pullRequestState(draft) == "Draft")
-        let merged = PrItem(tree: "/t", number: 7, title: "", state: "MERGED", draft: false, gate: .ready, checks: .init(passed: 1, failed: 0, pending: 0))
-        #expect(SessionText.pullRequestState(merged) == "Merged · 1 of 1 checks")
-    }
-
     @Test("a launch says where it starts: the new branch and its base, a worktree's folder, or the project's Local")
     func launchWhere() {
         func plan(_ checkout: Checkout, worktree: ClientMessage.WorktreeCreate? = nil) -> LaunchPlan {

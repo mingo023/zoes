@@ -20,11 +20,11 @@ public struct StaleStrip: View {
             Spacer(minLength: 0)
         }
         .font(Typography.footnote.weight(.medium))
-        .foregroundStyle(Palette.waitingText.color)
+        .foregroundStyle(Palette.amber.color)
         .padding(.horizontal, Space.l)
         .padding(.vertical, Space.s)
         .frame(maxWidth: .infinity)
-        .background(Palette.waitingBackground.color)
+        .background(Palette.amberBackground.color)
         .accessibilityElement(children: .combine)
     }
 

@@ -77,9 +77,7 @@ struct NewSessionView: View {
                 compose
             }
         }
-        #if os(iOS)
-            .toolbar(.hidden, for: .navigationBar)
-        #endif
+        .hidesNavigationBar()
         .sheet(isPresented: $worktreeOptions) {
             NavigationStack {
                 WorktreeSheet(

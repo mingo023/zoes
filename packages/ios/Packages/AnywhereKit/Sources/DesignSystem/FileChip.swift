@@ -49,12 +49,12 @@ public struct FileChip: View {
                 .background(badge.color, in: RoundedRectangle(cornerRadius: 3))
             Text(Self.name(path)).lineLimit(1).truncationMode(.middle)
         }
-        .font(Typography.codeSmall)
-        .foregroundStyle((failed ? Palette.failed : Palette.textBody).color)
+        .font(TextStyle.branch.weight(.regular).font)
+        .foregroundStyle((failed ? Palette.failed : Palette.text).color)
         .padding(.leading, 4)
         .padding(.trailing, 5)
         .padding(.vertical, 2)
-        .background(Palette.fill4.color, in: RoundedRectangle(cornerRadius: Radius.chip))
+        .background(Palette.press.color, in: RoundedRectangle(cornerRadius: 5))
         .accessibilityLabel(path)
     }
 }

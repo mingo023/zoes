@@ -48,8 +48,7 @@ public struct SettingsView: View {
         ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: Space.xl) {
-                    Text("Settings").textStyle(.largeTitle).foregroundStyle(Palette.text.color)
-                        .padding(.top, 18).padding(.bottom, -Space.s).accessibilityAddTraits(.isHeader)
+                    LargeTitle("Settings").padding(.top, 18).padding(.bottom, -Space.s)
                     macs
                     if let alerts { NotificationsSection(center: center, rows: alerts) } else { NotificationsSection(hosts: app.hosts) }
                     appearanceGroup
@@ -62,9 +61,7 @@ public struct SettingsView: View {
         }
         .modifier(CollapsedTitle(collapsed: $collapsed, title: "Settings"))
         .screenBackground()
-        #if os(iOS)
-            .toolbar(.hidden, for: .navigationBar)
-        #endif
+        .hidesNavigationBar()
         .tint(Palette.text.color)
         .confirmationDialog(
             "Forget \(forgetting?.name ?? "")?", isPresented: Binding(get: { forgetting != nil }, set: { if !$0 { forgetting = nil } }),

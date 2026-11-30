@@ -44,7 +44,7 @@ public struct SidebarRow<Icon: View, Trailing: View>: View {
     }
 
     private var name: some View {
-        Text(title).font(strong || selected ? Typography.subheadline.weight(.semibold) : Typography.subheadline)
+        Text(title).font(strong || selected ? Typography.body.weight(.semibold) : Typography.body)
             .foregroundStyle(Palette.text.color).lineLimit(1).truncationMode(.tail)
     }
 }
@@ -58,7 +58,7 @@ public struct SidebarChevron: View {
 
     public var body: some View {
         Image(systemName: open ? "chevron.down" : "chevron.right")
-            .font(.system(size: 10, weight: .semibold)).foregroundStyle(Palette.text4.color).frame(width: 16, height: 16)
+            .font(.system(size: 10, weight: .semibold)).foregroundStyle(Palette.text3.color).frame(width: 16, height: 16)
     }
 }
 
@@ -93,7 +93,7 @@ public struct SidebarSelection: View {
 
     public var body: some View {
         RoundedRectangle(cornerRadius: Radius.small, style: .continuous)
-            .fill(selected ? Palette.rowSelected.color : .clear)
+            .fill(selected ? Palette.fill2.color : .clear)
             .padding(.horizontal, 10)
     }
 }

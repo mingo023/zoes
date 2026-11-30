@@ -16,6 +16,11 @@ struct FilePreviewScreen: View {
     /// The line (from 1) a link named, brought to the middle of the source.
     var line: Int?
     var context = FilesContext()
+    /// Off in the gallery, which has no Mac to read from: the screen shows what the store holds.
+    var reads = true
+    /// What the find bar and the picked lines (from 0) start with, for the gallery.
+    var findQuery = ""
+    var picked: ClosedRange<Int>?
 
     @AppStorage("files.markdownSource") private var source = false
     @AppStorage("files.wrap") private var wrapChoice: Bool?
@@ -26,7 +31,7 @@ struct FilePreviewScreen: View {
     @State private var linked: FilePick?
     @State private var selecting = false
     @State private var goingTo = false
-    @State private var finding = false
+    @State var finding = false
     @State private var handoff: Handoff?
     @State private var toast: Toast?
     @Environment(\.openURL) private var openURL
@@ -57,8 +62,8 @@ struct FilePreviewScreen: View {
             content(shown, read)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .fileScreen { bar(read, shown) }
-        .task(id: preview.path) { files.load(preview) }
+        .topBar { bar(read, shown) }.screenBackground()
+        .task(id: preview.path) { if reads { files.load(preview) } }
         .navigationDestination(item: $linked) { pick in
             FilePreviewScreen(files: files, preview: files.preview(tree: preview.tree, path: pick.path), line: pick.line, context: context)
         }
@@ -102,7 +107,7 @@ struct FilePreviewScreen: View {
         case .code(let text, let language):
             CodeTextView(
                 text: text, language: language, lineNumbers: lineNumbers, wrap: wrap, textSize: textSize, line: line, finding: $finding,
-                onAsk: context.canAsk ? { handoff = .quote($0.payload(path: preview.path)) } : nil)
+                onAsk: context.canAsk ? { handoff = .quote($0.payload(path: preview.path)) } : nil, query: findQuery, picked: picked)
         case .markdown(let text):
             ScrollView {
                 MarkdownView(text, style: .document, onLink: open)
@@ -148,16 +153,26 @@ struct FilePreviewScreen: View {
         }
     }
 
-    /// Find searches the source, so rendered markdown or SVG shows its source for it.
+    /// Find searches the source, so rendered markdown or SVG shows its source for it. A second press shuts the find bar.
     private func find(_ shown: PreviewBody) {
+        if finding {
+            finding = false
+            return
+        }
         if case .code = shown {} else { sourceHere = true }
         finding = true
     }
 
     private func bar(_ read: FsRead?, _ shown: PreviewBody) -> some View {
-        FileBar {
-            FileBarTitle(title: FileText.baseName(preview.path)) {
-                if let subtitle = PreviewBody.subtitle(read, path: preview.path, source: showsSource) { Text(subtitle).truncationMode(.head) }
+        TopBar {
+            TopBarTitle(FileText.baseName(preview.path)) {
+                if let subtitle = PreviewBody.subtitle(read, path: preview.path, source: showsSource) {
+                    if case .code = shown {
+                        Text(subtitle).font(.system(size: 11, design: .monospaced)).truncationMode(.head)
+                    } else {
+                        Text(subtitle).truncationMode(.head)
+                    }
+                }
             }
         } trailing: {
             switch shown {

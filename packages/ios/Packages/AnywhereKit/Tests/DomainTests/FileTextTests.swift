@@ -10,8 +10,10 @@ struct FileTextTests {
         #expect(FileText.language("bash") == "Shell")
         #expect(FileText.language("text") == "Plain text")
         #expect(FileText.size(612) == "612 B")
-        #expect(FileText.size(2048) == "2.0 KB")
-        #expect(FileText.size(3 * 1024 * 1024) == "3.0 MB")
+        #expect(FileText.size(2048) == "2 KB")
+        #expect(FileText.size(86_016) == "84 KB")
+        #expect(FileText.size(1434) == "1.4 KB")
+        #expect(FileText.size(3 * 1024 * 1024) == "3 MB")
     }
 
     @Test("a path splits into folder, base name and extension; a dotfile has none")

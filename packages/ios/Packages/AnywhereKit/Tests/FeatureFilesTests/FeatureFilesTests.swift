@@ -26,7 +26,7 @@ struct PreviewBodyTests {
         #expect(PreviewBody.of(read(.binary, size: 4), path: "x.md", source: false) == .note("Binary file · 4 B", systemImage: "doc.zipper"))
         #expect(
             PreviewBody.of(read(.tooLarge, size: 3 * 1024 * 1024), path: "big.log", source: false)
-                == .note("Too large to preview · 3.0 MB", systemImage: "doc.badge.ellipsis"))
+                == .note("Too large to preview · 3 MB", systemImage: "doc.badge.ellipsis"))
         #expect(
             PreviewBody.of(read(.unreadable), path: "gone.rs", source: false)
                 == .note("Can't read this file", systemImage: "eye.slash", detail: PreviewBody.unreadableWhy))
@@ -55,7 +55,7 @@ struct PreviewBodyTests {
     func cut() {
         var cut = read(.text, size: 3 * 1024 * 1024, text: String(repeating: "a", count: 512 * 1024), language: "text")
         cut.truncated = true
-        #expect(PreviewBody.truncation(cut) == "Showing the first 512.0 KB of 3.0 MB")
+        #expect(PreviewBody.truncation(cut) == "Showing the first 512 KB of 3 MB")
         #expect(PreviewBody.truncation(read(.text, text: "a")) == nil)
     }
 
@@ -65,7 +65,7 @@ struct PreviewBodyTests {
         #expect(PreviewBody.subtitle(read(.text, size: 2048, text: "a"), path: "a.rs") == "1 line")
         #expect(PreviewBody.subtitle(read(.text, text: "# hi", language: "markdown"), path: "README.md") == "Rendered")
         #expect(PreviewBody.subtitle(read(.text, text: "# hi", language: "markdown"), path: "README.md", source: true) == "1 line")
-        #expect(PreviewBody.subtitle(read(.binary, size: 2048), path: "web/a.zip") == "web/ · 2.0 KB")
+        #expect(PreviewBody.subtitle(read(.binary, size: 2048), path: "web/a.zip") == "web/ · 2 KB")
         #expect(PreviewBody.subtitle(read(.unreadable), path: "src/a.rs") == "src")
         #expect(PreviewBody.subtitle(nil, path: "a.rs") == nil)
     }

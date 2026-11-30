@@ -362,4 +362,9 @@ struct TabBarItemsTests {
         #expect(items.map(\.title) == ["Sessions", "Settings"])
         #expect(items.map(\.badge) == [3, nil])
     }
+
+    @Test("Each tab bar item selects the tab it names")
+    func itemsSelectTheirTabs() {
+        #expect(PhoneRoot.items(upNext: 0).map { PhoneRoot.tab($0.id) } == [.sessions, .settings])
+    }
 }

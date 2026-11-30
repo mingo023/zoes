@@ -55,7 +55,7 @@ struct WorktreeSheet: View {
         }
         .background(Palette.surface.color.ignoresSafeArea())
         #if os(iOS)
-            .toolbar(.hidden, for: .navigationBar)
+            .hidesNavigationBar()
             .presentationDragIndicator(.hidden)
         #endif
     }

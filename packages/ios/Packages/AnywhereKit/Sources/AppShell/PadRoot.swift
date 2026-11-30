@@ -50,7 +50,7 @@ struct PadRoot: View {
                              leave: navigator.leave)
                 .safeAreaInset(edge: .top, spacing: 0) {
                     VStack(spacing: 0) {
-                        if let host { ConnectionBanner(host: host) }
+                        if let host { ConnectionBanner(host: host).padding(.horizontal, Space.l) }
                         if navigator.tab == .sessions, let text = HeldLinkRow.text(navigator.held, app: app) {
                             HeldLinkRow(text: text, dismiss: navigator.dropHeld)
                         }

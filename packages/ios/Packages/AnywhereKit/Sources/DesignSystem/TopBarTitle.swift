@@ -1,0 +1,31 @@
+import SwiftUI
+
+/// A top bar's title: the name over a quieter line.
+@MainActor
+public struct TopBarTitle<Detail: View>: View {
+    let title: String
+    let detail: Detail
+
+    public init(_ title: String, @ViewBuilder detail: () -> Detail) {
+        self.title = title
+        self.detail = detail()
+    }
+
+    public var body: some View {
+        VStack(spacing: Space.xxs) {
+            Text(title)
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(Palette.text.color)
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .accessibilityAddTraits(.isHeader)
+            detail.font(Typography.meta).foregroundStyle(Palette.text2.color).lineLimit(1)
+        }
+    }
+}
+
+extension TopBarTitle where Detail == EmptyView {
+    public init(_ title: String) {
+        self.init(title, detail: { EmptyView() })
+    }
+}

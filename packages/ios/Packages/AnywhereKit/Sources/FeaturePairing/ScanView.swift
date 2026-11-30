@@ -54,7 +54,7 @@ struct ScanView: View {
             }
             .ignoresSafeArea()
         }
-        .toolbar(.hidden)
+        .hidesNavigationBar()
         .preferredColorScheme(.dark)
         .task {
             if fixed == nil { allowed = await Self.cameraAllowed() }

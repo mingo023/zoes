@@ -22,9 +22,9 @@ struct PhoneRoot: View {
                 }
             }
             if !hidesTabBar {
-                TabBar(Self.items(upNext: host?.sessions.upNext.count ?? 0), selected: navigator.tab.rawValue) { id in
+                TabBar(Self.items(upNext: host?.sessions.upNext.count ?? 0), selected: navigator.tab.title) { id in
                     Haptics.tap()
-                    navigator.tab = Tab(rawValue: id) ?? .sessions
+                    navigator.tab = Self.tab(id)
                 }
             }
         }
@@ -45,6 +45,11 @@ struct PhoneRoot: View {
 
     nonisolated static func items(upNext: Int) -> [TabItem] {
         [TabItem(Tab.sessions.title, icon: .sessions, badge: upNext), TabItem(Tab.settings.title, icon: .gear)]
+    }
+
+    /// The tab a tab bar item selects: an item's id is its title.
+    nonisolated static func tab(_ id: String) -> Tab {
+        Tab.allCases.first { $0.title == id } ?? .sessions
     }
 
     private var host: HostModel? {

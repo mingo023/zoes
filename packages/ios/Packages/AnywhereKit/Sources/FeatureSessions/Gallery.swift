@@ -16,21 +16,14 @@ public enum SessionsGallery {
             scene("d2.3") { home($0, swiped: ["swiftdata": .leading, "calendar": .trailing]) },
             scene("d2.4") { host in
                 home(host).overlay(alignment: .topLeading) {
-                    MacSwitcherCard {
-                        ForEach([("MacBook Pro", "2 up next · Connected", true), ("Mac mini", "0 up next · Connected", false), ("Studio", "1 up next · Asleep", false)],
-                                id: \.0) { name, detail, current in
-                            Button {} label: {
-                                Label {
-                                    Text(name)
-                                    Text(detail).font(Typography.meta).foregroundStyle(Palette.text2.color)
-                                } icon: {
-                                    Image(systemName: current ? "checkmark" : Icon.laptop.systemName)
-                                }
-                            }
-                        }
-                        Button("Pair another Mac", systemImage: Icon.plus.systemName) {}
-                        Button("Terminals", systemImage: Icon.terminal.systemName) {}
-                    }
+                    MacSwitcherCard(MacSwitch(
+                        othersWaiting: false,
+                        macs: [
+                            .init(id: "mbp", name: "MacBook Pro", detail: "2 up next · Connected", tone: .up, current: true),
+                            .init(id: "mini", name: "Mac mini", detail: "0 up next · Connected", tone: .up, current: false),
+                            .init(id: "studio", name: "Studio", detail: "1 up next · Asleep", tone: .off, current: false),
+                        ],
+                        select: { _ in }, pair: {}, terminals: nil))
                     .padding(.top, 154).padding(.leading, Space.l)
                 }
             },

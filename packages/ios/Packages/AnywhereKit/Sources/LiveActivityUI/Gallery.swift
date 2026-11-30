@@ -54,15 +54,7 @@ struct LockScreenBoard: View {
 
     var body: some View {
         ZStack {
-            Color(red: 0.07, green: 0.06, blue: 0.12)
-            DitherBackground(.lockScreen)
-            VStack(spacing: 2) {
-                Text("Monday 30 November").font(.system(size: 15, weight: .semibold)).opacity(0.85)
-                Text("9:41").font(.system(size: 92, weight: .bold)).tracking(-1.8)
-            }
-            .foregroundStyle(Token.fixed(0xF4F2FFFF).color)
-            .frame(maxHeight: .infinity, alignment: .top)
-            .padding(.top, 70)
+            LockBackdrop()
             LockScreenActivity(snapshot)
                 .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
                 .background(LockScreenActivity.background, in: RoundedRectangle(cornerRadius: 24, style: .continuous))

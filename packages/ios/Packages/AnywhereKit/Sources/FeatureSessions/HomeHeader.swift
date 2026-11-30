@@ -24,7 +24,7 @@ struct HomeHeader: View {
                 .accessibilityValue(macSwitch.othersWaiting ? "Another Mac has sessions up next" : "")
                 .popover(isPresented: $showsMacs, arrowEdge: .top) {
                     // A row's press switches Macs or pushes, and the card goes with it.
-                    MacSwitcherCard { macSwitch.menu() }
+                    MacSwitcherCard(macSwitch)
                         .simultaneousGesture(TapGesture().onEnded { showsMacs = false })
                         .presentationCompactAdaptation(.popover)
                 }

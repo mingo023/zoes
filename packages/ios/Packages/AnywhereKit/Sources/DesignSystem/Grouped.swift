@@ -8,14 +8,42 @@ extension View {
     }
 }
 
-/// The screen title's way to another Mac: a list that holds the menu's content, supplied by the shell.
+/// The screen title's way to another Mac (2.4): the paired Macs and what pressing each row does, supplied by the shell.
 public struct MacSwitch {
-    public let othersWaiting: Bool
-    public let menu: @MainActor () -> AnyView
+    /// One paired Mac as the switcher lists it.
+    public struct Mac: Identifiable, Sendable {
+        public let id: String
+        public let name: String
+        /// What waits on it and how its link reads: "2 up next · Connected".
+        public let detail: String
+        public let tone: LinkTone
+        public let current: Bool
 
-    public init(othersWaiting: Bool, menu: @escaping @MainActor () -> AnyView) {
+        public init(id: String, name: String, detail: String, tone: LinkTone, current: Bool) {
+            self.id = id
+            self.name = name
+            self.detail = detail
+            self.tone = tone
+            self.current = current
+        }
+    }
+
+    public let othersWaiting: Bool
+    public let macs: [Mac]
+    public let select: @MainActor (String) -> Void
+    public let pair: @MainActor () -> Void
+    /// Opens the current Mac's terminals; nil with no Mac selected.
+    public let terminals: (@MainActor () -> Void)?
+
+    public init(
+        othersWaiting: Bool, macs: [Mac], select: @escaping @MainActor (String) -> Void, pair: @escaping @MainActor () -> Void,
+        terminals: (@MainActor () -> Void)?
+    ) {
         self.othersWaiting = othersWaiting
-        self.menu = menu
+        self.macs = macs
+        self.select = select
+        self.pair = pair
+        self.terminals = terminals
     }
 }
 
