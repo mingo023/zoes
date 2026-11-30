@@ -20,7 +20,7 @@ struct PickBar: View {
     var body: some View {
         let count = copyText.components(separatedBy: "\n").count
         FloatingBar {
-            Button("Done", action: close).buttonStyle(BarButtonStyle())
+            Button("Done", action: close).buttonStyle(BarButtonStyle()).fixedSize()
             Text("\(count) line\(count == 1 ? "" : "s")")
                 .font(Typography.footnote.monospacedDigit())
                 .foregroundStyle(Palette.text3.color)
@@ -36,6 +36,7 @@ struct PickBar: View {
                 }
             }
             .buttonStyle(BarButtonStyle())
+            .fixedSize()
             if let ask {
                 Button {
                     ask(quote)
@@ -47,6 +48,7 @@ struct PickBar: View {
                     }
                 }
                 .buttonStyle(BarButtonStyle(primary: true))
+                .fixedSize()
             }
         }
         .task(id: copied) {

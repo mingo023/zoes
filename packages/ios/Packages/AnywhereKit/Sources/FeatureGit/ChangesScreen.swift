@@ -33,8 +33,6 @@ struct ChangesScreen: View {
     @State private var filter = ""
     @State private var discarding: [String]?
 
-    private nonisolated static let space = "changes"
-
     /// `held` rows start swiped open, `scopeMenu` and `menuOpen` start with those menus out: the gallery's states.
     init(
         host: HostModel, mac: String, tree: String, chat: String? = nil, open: ((Route) -> Void)? = nil, held: [String: HorizontalEdge] = [:],
@@ -99,7 +97,7 @@ struct ChangesScreen: View {
             if !comparing, changes.head != nil {
                 CommitComposer(store: store, changes: changes, draft: draft)
                     .disabled(offline)
-                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.space)) } action: { commitFrame = $0 }
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { commitFrame = $0 }
             }
         }
         .navigationDestination(for: CompareFileRoute.self) { r in
@@ -119,7 +117,6 @@ struct ChangesScreen: View {
         } message: {
             Text(GitText.discardFacts(discarding ?? [], files: changes.files))
         }
-        .coordinateSpace(name: Self.space)
         .overlay { menus(against: against, store: store, changes: changes) }
         .onChange(of: picked) { if picked != nil { comparing = true } }
         .onAppear { store.show(tree) }
@@ -138,7 +135,7 @@ struct ChangesScreen: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel("Scope")
                 .accessibilityValue(comparing ? "vs \(against)" : "Uncommitted")
-                .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.space)) } action: { scopeFrame = $0 }
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { scopeFrame = $0 }
             }
             if !comparing { FilterField(prompt: "Filter \(count.formatted()) files", text: $filter) }
             if comparing { Spacer(minLength: 0) }
@@ -150,19 +147,22 @@ struct ChangesScreen: View {
     @ViewBuilder
     private func menus(against: String?, store: GitStore, changes: TreeChanges) -> some View {
         if scopeMenu || draft.menuOpen {
-            ZStack(alignment: .topLeading) {
-                (draft.menuOpen ? Color(red: 24 / 255, green: 24 / 255, blue: 22 / 255).opacity(0.12) : Color.clear)
-                    .contentShape(Rectangle())
-                    .onTapGesture { closeMenus() }
-                if scopeMenu, let against {
-                    MenuCard(scopeSections(against: against), width: 240)
-                        .offset(x: scopeFrame.minX, y: scopeFrame.maxY + Space.xs)
-                }
-                if draft.menuOpen {
-                    MenuCard(commitSections(store: store, changes: changes), width: 230)
-                        .frame(maxWidth: .infinity, alignment: .trailing)
-                        .padding(.trailing, Space.l)
-                        .offset(y: commitFrame.minY - Space.s - 89)
+            GeometryReader { screen in
+                let origin = screen.frame(in: .global).origin
+                ZStack(alignment: .topLeading) {
+                    (draft.menuOpen ? Color(red: 24 / 255, green: 24 / 255, blue: 22 / 255).opacity(0.12) : Color.clear)
+                        .contentShape(Rectangle())
+                        .onTapGesture { closeMenus() }
+                    if scopeMenu, let against {
+                        MenuCard(scopeSections(against: against), width: 240)
+                            .offset(x: scopeFrame.minX - origin.x, y: scopeFrame.maxY - origin.y + Space.xs)
+                    }
+                    if draft.menuOpen {
+                        MenuCard(commitSections(store: store, changes: changes), width: 230)
+                            .frame(maxWidth: .infinity, alignment: .trailing)
+                            .padding(.trailing, Space.l)
+                            .offset(y: commitFrame.minY - origin.y - Space.s - 89)
+                    }
                 }
             }
             .ignoresSafeArea()
