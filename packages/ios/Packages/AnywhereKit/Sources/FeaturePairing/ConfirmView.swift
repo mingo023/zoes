@@ -26,8 +26,7 @@ struct ConfirmView: View {
             PairingBar(.chevronLeft, label: "Back") { model.path = [] }.fromScreenTop(54)
             ScrollView {
                 VStack(spacing: 0) {
-                    LaptopOutline().stroke(Palette.text.color, style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round))
-                        .frame(width: 32, height: 24)
+                    LaptopOutline(size: 48).foregroundStyle(Palette.text.color)
                         .frame(width: 88, height: 88)
                         .cardBackground(radius: 24)
                         .accessibilityHidden(true)
