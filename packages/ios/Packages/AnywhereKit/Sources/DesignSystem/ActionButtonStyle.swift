@@ -33,21 +33,22 @@ public struct ActionButtonStyle: ButtonStyle {
 
     public func makeBody(configuration: Configuration) -> some View {
         let colors = Self.colors(kind)
-        let shape = RoundedRectangle(cornerRadius: self.shape == .capsule ? 999 : Radius.card, style: .continuous)
-        return configuration.label
+        let label = configuration.label
             .font(.system(size: size == .small ? 13 : 15, weight: .semibold))
             .lineLimit(1)
             .foregroundStyle(colors.text.color)
             .padding(.horizontal, size == .small ? Space.m : Space.l)
             .frame(maxWidth: fullWidth ? .infinity : nil)
             .frame(height: size == .small ? 32 : 44)
-            .background(colors.fill.color, in: shape)
-            .overlay {
-                if let line = colors.line { shape.strokeBorder(line.color, lineWidth: Border.width) }
+        return Group {
+            if shape == .capsule {
+                label.filled(Capsule(style: .circular), colors)
+            } else {
+                label.filled(RoundedRectangle(cornerRadius: Radius.card, style: .continuous), colors)
             }
-            .contentShape(shape)
-            .opacity(configuration.isPressed ? 0.7 : isEnabled ? 1 : 0.45)
-            .frame(minHeight: HitTarget.minimum)
+        }
+        .opacity(configuration.isPressed ? 0.7 : isEnabled ? 1 : 0.45)
+        .frame(minHeight: HitTarget.minimum)
     }
 
     public static func colors(_ kind: Kind) -> (text: Token, fill: Token, line: Token?) {
@@ -63,5 +64,15 @@ public struct ActionButtonStyle: ButtonStyle {
 extension ButtonStyle where Self == ActionButtonStyle {
     public static func action(_ kind: ActionButtonStyle.Kind = .primary, size: ActionButtonStyle.Size = .regular, fullWidth: Bool = false) -> ActionButtonStyle {
         ActionButtonStyle(kind, size: size, fullWidth: fullWidth)
+    }
+}
+
+extension View {
+    fileprivate func filled<S: InsettableShape>(_ shape: S, _ colors: (text: Token, fill: Token, line: Token?)) -> some View {
+        background(colors.fill.color, in: shape)
+            .overlay {
+                if let line = colors.line { shape.strokeBorder(line.color, lineWidth: Border.width) }
+            }
+            .contentShape(shape)
     }
 }

@@ -177,9 +177,9 @@ public struct Placeholder: View {
     }
 
     public var body: some View {
-        EmptyState(title, detail: detail, actionTitle: action == nil ? nil : actionTitle, action: action) {
-            Image(systemName: systemImage).font(.system(size: 28)).foregroundStyle(Palette.text3.color)
-        }
+        EmptyState(
+            title, figure: { Image(systemName: systemImage).font(.system(size: 28)).foregroundStyle(Palette.text3.color) }, detail: detail,
+            actionTitle: action == nil ? nil : actionTitle, action: action)
         .padding(Space.xxl)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .screenBackground()

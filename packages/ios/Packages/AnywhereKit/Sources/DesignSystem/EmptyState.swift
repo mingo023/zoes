@@ -10,7 +10,8 @@ public struct EmptyState<Figure: View>: View {
     let action: (() -> Void)?
     let figure: Figure
 
-    public init(_ title: String, detail: String? = nil, actionTitle: String? = nil, action: (() -> Void)? = nil, @ViewBuilder figure: () -> Figure) {
+    /// `figure` comes before the action so a trailing closure is always the action.
+    public init(_ title: String, @ViewBuilder figure: () -> Figure, detail: String? = nil, actionTitle: String? = nil, action: (() -> Void)? = nil) {
         self.title = title
         self.detail = detail
         self.actionTitle = actionTitle
@@ -35,12 +36,6 @@ public struct EmptyState<Figure: View>: View {
 
 extension EmptyState where Figure == Mascot {
     public init(_ title: String, mood: Mascot.Mood = .waiting, detail: String? = nil, actionTitle: String? = nil, action: (() -> Void)? = nil) {
-        self.init(title, detail: detail, actionTitle: actionTitle, action: action) { Mascot(mood, size: 72) }
-    }
-}
-
-extension EmptyState where Figure == EmptyView {
-    public init(_ title: String, detail: String? = nil, actionTitle: String? = nil, action: (() -> Void)? = nil) {
-        self.init(title, detail: detail, actionTitle: actionTitle, action: action) { EmptyView() }
+        self.init(title, figure: { Mascot(mood, size: 72) }, detail: detail, actionTitle: actionTitle, action: action)
     }
 }
