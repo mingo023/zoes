@@ -146,7 +146,7 @@ enum WalletChat {
         return items(
             [user(prompt, at: -360_000), agent("ag1", "Explore · find retry call sites", status: "ok", at: -300_000)] + calls("ag1", 9, from: -299_000)
                 + [agent("ag2", "Plan · backoff strategy", status: "ok", ran: 22_000, at: -280_000)] + calls("ag2", 4, from: -279_000)
-                + [agent("ag3", "Implement · connectWithRetry", status: "running", at: -138_000)] + calls("ag3", 21, from: -137_000)
+                + [agent("ag3", "Implement · connectWithRetry", status: "running", at: -138_000)] + calls("ag3", 19, from: -137_000)
                 + [
                     agent("ag4", "Test runner", status: "running", parent: "ag3", at: -18_000),
                     tool("ag4-c0", parent: "ag4", "Bash", ["kind": "shell", "command": "pnpm test"], status: "running", at: -17_900),

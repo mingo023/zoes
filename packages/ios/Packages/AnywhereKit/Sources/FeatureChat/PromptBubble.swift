@@ -2,7 +2,6 @@ import ChatModel
 import DesignSystem
 import Domain
 import ImageIO
-import MarkdownView
 import SwiftUI
 
 /// The user's prompt at the trailing edge, its images above it; its commands tinted and mentions shown by name,
@@ -100,7 +99,7 @@ struct BubbleText: View {
 }
 
 /// Attached images as 64 pt tiles. The phone sees only their paths on the Mac, so a tile names the file, unless
-/// `repoImages` can load it.
+/// `promptImages` can load it.
 @MainActor
 struct ImageTiles: View {
     let paths: [String]
@@ -112,10 +111,15 @@ struct ImageTiles: View {
     }
 }
 
+extension EnvironmentValues {
+    /// A prompt's attached image by its path on the Mac; set only by gallery scenes, as the phone can't read them.
+    @Entry var promptImages: (@Sendable (String) async -> Data?)?
+}
+
 @MainActor
 private struct ImageTile: View {
     let path: String
-    @Environment(\.repoImages) private var repo
+    @Environment(\.promptImages) private var load
     @State private var image: CGImage?
 
     var body: some View {
@@ -136,7 +140,7 @@ private struct ImageTile: View {
         .clipShape(RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
         .accessibilityLabel(path)
         .task(id: path) {
-            guard let repo, let data = await repo.load(path) else { return }
+            guard let load, let data = await load(path) else { return }
             image = await Self.decode(data)
         }
     }

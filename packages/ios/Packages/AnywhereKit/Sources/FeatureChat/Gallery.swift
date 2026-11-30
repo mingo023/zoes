@@ -3,7 +3,6 @@ import DesignSystem
 import Fixtures
 import Foundation
 import ImageIO
-import MarkdownView
 import Stores
 import UniformTypeIdentifiers
 import SwiftUI
@@ -256,12 +255,12 @@ public enum ChatGallery {
                     overlay: overlay, startAt: startAt?(store))
             }
             .environment(\.frozenNow, Sample.now)
-            .environment(\.repoImages, attachments))
+            .environment(\.promptImages, attachment))
         }
     }
 
     /// The design's two attached images, a dithered field and a horizon, for the prompt's tiles.
-    static let attachments = RepoImages(scope: "gallery-attachments") { path in
+    @Sendable static func attachment(_ path: String) async -> Data? {
         let dither =
             path.hasSuffix("horizon.png")
             ? Dither(.horizon, palette: [0xF6E7DCFF, 0xEDB396FF, 0xE08A62FF, 0xB8582FFF], cell: 1, fade: 0...1, seed: 21)
