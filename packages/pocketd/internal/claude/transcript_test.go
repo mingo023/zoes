@@ -617,6 +617,21 @@ func TestAStopHookClaudeOverridesAfterItBlockedTooOftenEndsTheTurnOnce(t *testin
 	}
 }
 
+func TestAnOverrideWithNoStopHookNoticeBeforeItLeavesTheTurnGoing(t *testing.T) {
+	var turns Turns
+	var got []timeline.Event
+	for _, l := range []string{
+		`{"type":"user","message":{"content":"review it"}}`,
+		`{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t1","name":"Agent","input":{"prompt":"look"}}]}}`,
+		`{"type":"system","subtype":"informational","content":"A hook blocked the turn from ending 9 consecutive times—overriding and ending turn."}`,
+	} {
+		got = append(got, turns.Map([]byte(l))...)
+	}
+	if strings.Contains(strings.Join(kinds(got), " "), "result") {
+		t.Fatalf("got %v", kinds(got))
+	}
+}
+
 func TestAnAPIErrorClaudeRetriesLeavesTheTurnGoing(t *testing.T) {
 	var turns Turns
 	var got []timeline.Event
