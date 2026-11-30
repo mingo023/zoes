@@ -46,7 +46,7 @@ struct TreeView: View {
                             Text("No sessions here yet.").textStyle(.body).foregroundStyle(Palette.text2.color)
                                 .frame(maxWidth: .infinity, minHeight: RowHeight.single).cardBackground()
                         } else {
-                            SessionCard(host: host, mac: mac, ids: tree.sessions, look: true, action: $action, meta: Self.meta)
+                            SessionCard(host: host, mac: mac, ids: tree.sessions, look: true, answers: false, action: $action, meta: Self.meta)
                         }
                     }
                     .padding(.horizontal, Space.l)

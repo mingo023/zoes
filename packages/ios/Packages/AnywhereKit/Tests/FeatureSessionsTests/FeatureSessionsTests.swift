@@ -465,3 +465,28 @@ struct PlaceChatsTests {
         #expect(host.chats(in: .worktree(mac: host.mac, path: "/nowhere")).isEmpty)
     }
 }
+
+@Suite("A swiped row")
+struct SwipeRestingTests {
+    @Test("a row dragged past half of the band stays open")
+    func opens() {
+        #expect(Swipe.resting(rest: 0, translation: 70, leading: 116, trailing: 104) == 116)
+        #expect(Swipe.resting(rest: 0, translation: -60, leading: 116, trailing: 104) == -104)
+    }
+
+    @Test("a row dragged less than half of the band shuts")
+    func shuts() {
+        #expect(Swipe.resting(rest: 0, translation: 40, leading: 116, trailing: 104) == 0)
+    }
+
+    @Test("dragging an open row back past half shuts it")
+    func dragsBack() {
+        #expect(Swipe.resting(rest: 116, translation: -70, leading: 116, trailing: 104) == 0)
+        #expect(Swipe.resting(rest: 116, translation: -20, leading: 116, trailing: 104) == 116)
+    }
+
+    @Test("a row with no band on a side doesn't open that way")
+    func oneSided() {
+        #expect(Swipe.resting(rest: 0, translation: 200, leading: 0, trailing: 104) == 0)
+    }
+}

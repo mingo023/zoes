@@ -119,14 +119,28 @@ public enum SessionsGallery {
         }))
     }
 
+    /// The Mac has no status bar or home indicator, so only there are they left as room.
     @MainActor static func phone(_ screen: some View) -> some View {
-        screen
-            .scrollIndicators(.never)
-            .safeAreaInset(edge: .top, spacing: 0) { Color.clear.frame(height: 54) }
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                TabBar([TabItem("Sessions", icon: .sessions, badge: 2), TabItem("Settings", icon: .gear)], selected: "Sessions") { _ in }
-                    .padding(.bottom, 34)
-            }
+        #if os(iOS)
+            let top: CGFloat = 0
+            let bottom: CGFloat = 0
+        #else
+            let top: CGFloat = 54
+            let bottom: CGFloat = 34
+        #endif
+        return NavigationStack {
+            #if os(iOS)
+                screen.toolbar(.hidden, for: .navigationBar)
+            #else
+                screen
+            #endif
+        }
+        .scrollIndicators(.never)
+        .safeAreaInset(edge: .top, spacing: 0) { Color.clear.frame(height: top) }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            TabBar([TabItem("Sessions", icon: .sessions, badge: 2), TabItem("Settings", icon: .gear)], selected: "Sessions") { _ in }
+                .padding(.bottom, bottom)
+        }
     }
 }
 
@@ -179,6 +193,26 @@ private struct ScopeStripSheet: View {
                 .background(Palette.bg.color, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
                 .environment(\.colorScheme, .dark)
                 .padding(.horizontal, Space.l)
+            label("The tiles")
+            HStack(alignment: .top, spacing: 0) {
+                spec(.icon(.layers), "All", "Stack glyph. The default")
+                spec(.icon(.sessions), "Threads", "Chat-bubble glyph")
+                spec(.pixel(.coffee), "Harbor", "A project, its pixel icon")
+                spec(.initial("O"), "Orbit", "No icon: initials, project colours")
+            }
+            .padding(.vertical, Space.m)
+            .cardBackground()
+            .padding(.horizontal, Space.l)
+            note("Tile 56pt, radius 14, hairline; glyphs 24pt; pixel icons 32pt (half the 128px art, so pixels stay whole on a 2× screen). Name 12pt, one line. A 1pt divider, 32pt tall, sits between Threads and the projects. Tiles sit 70pt apart, so the next one is cut at the edge.")
+            label("Selected · one at a time")
+            HStack(alignment: .top, spacing: 0) {
+                spec(.pixel(PixelIcon.stable(for: "Ferry")), "Ferry", "1.5pt ring in the text colour (light on dark). Name semibold.", selected: true, state: "Selected")
+                spec(.pixel(PixelIcon.stable(for: "Ferry")), "Ferry", "Hairline only. Name medium.", state: "Not selected")
+            }
+            .padding(.vertical, Space.m)
+            .cardBackground()
+            .padding(.horizontal, Space.l)
+            note("The list under the strip shows only the selected scope. Search always searches everything.")
             label("Long-press a project · the project menu")
             HStack(alignment: .top, spacing: Space.l) {
                 ProjectTile(.pixel(PixelIcon.stable(for: "Ferry")), name: "Ferry")
@@ -187,7 +221,7 @@ private struct ScopeStripSheet: View {
             .padding(.horizontal, Space.l)
             label("The icon pack")
             LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 4), spacing: Space.m) {
-                ForEach(PixelIcon.allCases, id: \.self) { icon in
+                ForEach(Self.pack, id: \.self) { icon in
                     VStack(spacing: Space.xs) {
                         ProjectIcon(.pixel(icon), size: 40)
                         Text(icon.rawValue).textStyle(.meta).foregroundStyle(Palette.text2.color)
@@ -197,6 +231,7 @@ private struct ScopeStripSheet: View {
             .padding(Space.l)
             .cardBackground()
             .padding(.horizontal, Space.l)
+            note("No status on the tiles: what needs you, runs or failed shows in the list below.")
             Spacer()
         }
         .padding(.top, Space.xl)
@@ -205,7 +240,25 @@ private struct ScopeStripSheet: View {
         .screenBackground()
     }
 
+    /// The order page 04 lays the pack out in.
+    private static let pack: [PixelIcon] = [.rocket, .lightning, .diamond, .palette, .coffee, .brain, .alien, .books]
+
     private func label(_ text: String) -> some View {
         Text(text).font(.system(size: 17, weight: .medium)).foregroundStyle(Palette.text.color).padding(.horizontal, Space.l).padding(.top, Space.s)
+    }
+
+    private func note(_ text: String) -> some View {
+        Text(text).textStyle(.footnote).foregroundStyle(Palette.text2.color).padding(.horizontal, Space.l)
+    }
+
+    private func spec(_ face: ProjectFace, _ name: String, _ caption: String, selected: Bool = false, state: String? = nil) -> some View {
+        VStack(spacing: Space.xs) {
+            ProjectTile(face, name: name, selected: selected)
+            if let state { Text(state).font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.text.color) }
+            Text(caption).font(.system(size: 11)).foregroundStyle(Palette.text3.color).multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, Space.xs)
     }
 }

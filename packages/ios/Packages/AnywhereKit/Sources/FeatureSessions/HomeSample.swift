@@ -5,7 +5,8 @@ import Stores
 import Wire
 
 /// The Mac the design's Home and worktree screens show (page 04), for their gallery scenes: Ferry, Atlas, Quill and the
-/// rest, the same sessions in the same states. Times run back from now, so rows read "2m", "3h".
+/// rest, the same sessions in the same states. Times run back from the start of this minute, which is where `Elapsed` reads
+/// them, so rows read "2m", "3h".
 @MainActor
 enum HomeSample {
     static let ferry = "/Users/mingo/code/ferry"
@@ -35,7 +36,7 @@ enum HomeSample {
         _ id: String, _ title: String, _ provider: String, cwd: String, status: AgentStatus, failed: Bool? = nil, minutesAgo: Int,
         pinned: Bool? = nil, activity: String? = nil, chatOnly: Bool? = nil
     ) -> AgentSummary {
-        let updated = Int(Date().timeIntervalSince1970 * 1000) - minutesAgo * 60_000
+        let updated = Int(Date().timeIntervalSince1970 / 60) * 60_000 - minutesAgo * 60_000
         return AgentSummary(
             id: id, terminalId: "t-\(id)", title: title, cwd: cwd, provider: provider, model: nil, effort: "high", access: "edits", status: status,
             failed: failed, attached: true, compacting: nil, pinned: pinned, epoch: 1, maxSeq: 0, providerSessionId: "s-\(id)", createdAt: updated - 600_000,
@@ -47,7 +48,7 @@ enum HomeSample {
 
     static let agents: [AgentSummary] = [
         agent("wallet", "Wallet connect retry loop", "claude", cwd: walletRetry, status: .needsYou, minutesAgo: 1, activity: "Permission request"),
-        agent("swiftdata", "Migrate settings to SwiftData", "cursor", cwd: tree("lumen", "settings-swiftdata"), status: .needsYou, minutesAgo: 6),
+        agent("swiftdata", "Migrate settings to SwiftData", "cursor", cwd: tree("lumen", "settings-swiftdata"), status: .needsYou, minutesAgo: 0),
         agent("calendar", "Calendar drag to reschedule", "opencode", cwd: tree("quill", "drag-reschedule"), status: .done, failed: true, minutesAgo: 8),
         agent("arcs", "Flight map arc rendering", "codex", cwd: tree("atlas", "map-arcs"), status: .done, minutesAgo: 12),
         agent("live", "Live Activity for build status", "claude", cwd: tree("atlas", "live-activity"), status: .working, minutesAgo: 3, pinned: true),

@@ -29,6 +29,7 @@ struct Swipe: ViewModifier {
     var open: HorizontalEdge?
     @State private var settled: CGFloat?
     @State private var drag: CGFloat = 0
+    @State private var dragging = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
@@ -40,25 +41,24 @@ struct Swipe: ViewModifier {
             .overlay {
                 if shown != 0 { Color.clear.contentShape(Rectangle()).onTapGesture { settle(0) } }
             }
+            // A simultaneous drag doesn't cancel the row's link, which then opens its chat when the finger lifts.
+            .disabled(dragging)
             .offset(x: shown)
             .background { band(shown) }
             .clipped()
+            .contentShape(Rectangle())
             .simultaneousGesture(
                 DragGesture(minimumDistance: 16)
                     .onChanged { value in
                         guard abs(value.translation.width) > abs(value.translation.height) else { return }
+                        dragging = true
                         drag = value.translation.width
                     }
                     .onEnded { value in
-                        let end = clamp(rest + (abs(value.translation.width) > abs(value.translation.height) ? value.translation.width : 0))
+                        let horizontal = abs(value.translation.width) > abs(value.translation.height)
                         drag = 0
-                        if end > (leading?.width ?? 0) / 2 {
-                            settle(leading?.width ?? 0)
-                        } else if -end > (trailing?.width ?? 0) / 2 {
-                            settle(-(trailing?.width ?? 0))
-                        } else {
-                            settle(0)
-                        }
+                        settle(Self.resting(rest: rest, translation: horizontal ? value.translation.width : 0, leading: leading?.width ?? 0, trailing: trailing?.width ?? 0))
+                        Task { dragging = false }
                     }
             )
             .accessibilityActions {
@@ -97,7 +97,19 @@ struct Swipe: ViewModifier {
     }
 
     private func clamp(_ x: CGFloat) -> CGFloat {
-        min(max(x, -(trailing?.width ?? 0)), leading?.width ?? 0)
+        Self.clamp(x, leading: leading?.width ?? 0, trailing: trailing?.width ?? 0)
+    }
+
+    nonisolated static func clamp(_ x: CGFloat, leading: CGFloat, trailing: CGFloat) -> CGFloat {
+        min(max(x, -trailing), leading)
+    }
+
+    /// Where a row left at `rest` comes to after a drag of `translation`: a band's full width once past half of it, else shut.
+    nonisolated static func resting(rest: CGFloat, translation: CGFloat, leading: CGFloat, trailing: CGFloat) -> CGFloat {
+        let end = clamp(rest + translation, leading: leading, trailing: trailing)
+        if end > leading / 2 { return leading }
+        if -end > trailing / 2 { return -trailing }
+        return 0
     }
 
     private func settle(_ x: CGFloat) {

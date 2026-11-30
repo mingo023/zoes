@@ -58,6 +58,8 @@ struct SessionCard: View {
     let mac: String
     let ids: [String]
     var look = false
+    /// Whether a plain ask is answered under its row; a worktree's page leaves it to the chat.
+    var answers = true
     @Binding var action: RowAction?
     var swiped: [String: HorizontalEdge] = [:]
     let meta: (SessionModel) -> [MetaLine.Part]
@@ -65,7 +67,7 @@ struct SessionCard: View {
     var body: some View {
         GroupCard(ids, id: \.self) { id in
             if let session = host.sessions.session(id) {
-                let ask = session.requests.first.flatMap { SessionText.answersInPlace($0) && host.canApprove ? $0 : nil }
+                let ask = answers ? session.requests.first.flatMap { SessionText.answersInPlace($0) && host.canApprove ? $0 : nil } : nil
                 VStack(spacing: 0) {
                     PushRow(value: Route.chat(mac: mac, agentId: id)) {
                         SessionRow(session: session, meta: meta(session), look: look)
