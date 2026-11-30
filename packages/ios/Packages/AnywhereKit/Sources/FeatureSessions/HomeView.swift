@@ -44,7 +44,7 @@ struct HomeView: View {
         self.open = open
         self.projects = projects
         self.swiped = swiped
-        _scope = State(initialValue: only.map(Scope.project) ?? scope)
+        _scope = State(initialValue: scope)
     }
 
     var body: some View {
@@ -54,7 +54,8 @@ struct HomeView: View {
             VStack(alignment: .leading, spacing: 0) {
                 topBar
                 if only == nil { HomeHeader(host: host).padding(.horizontal, Space.l).padding(.top, Space.xs) }
-                LinkBanner(host: host).padding(.horizontal, Space.l).padding(.top, Space.m)
+                // Elsewhere (a pushed project, the iPad's column) the shell draws it above the screen.
+                if only == nil && projects { LinkBanner(host: host).padding(.horizontal, Space.l).padding(.top, Space.m) }
                 SearchField("Search sessions, branches", text: $query).padding(.horizontal, Space.l).padding(.top, Space.m).padding(.bottom, Space.l)
                 if only == nil {
                     ScopeStrip(projects: projects ? built.sections : [], scope: $scope) { ChoiceButtons(projectChoices($0, newSession: true)) }
@@ -78,7 +79,7 @@ struct HomeView: View {
         .screenBackground()
         .overlay { firstLoad }
         #if os(iOS)
-            .toolbar(.hidden, for: .navigationBar)
+            .toolbar(only == nil ? .hidden : .automatic, for: .navigationBar)
         #endif
         .navigationTitle(only.flatMap { host.workspace.project($0)?.name } ?? host.name)
         .refreshable {
@@ -109,7 +110,7 @@ struct HomeView: View {
 
     @ViewBuilder
     private func content(_ built: HomeList.Built) -> some View {
-        switch scope {
+        switch shown {
         case .project(let path):
             if let section = built.sections.first(where: { $0.id == path }) {
                 ProjectScope(host: host, mac: mac, section: section, menu: projectChoices(section, newSession: false), making: $making, action: $action,
@@ -155,9 +156,14 @@ struct HomeView: View {
         if !host.workspace.loaded && host.workspace.projects.isEmpty { FirstLoad(host: host) }
     }
 
+    /// The scope on screen: `only`'s project, which a new route can change under the same view, else the one picked.
+    private var shown: Scope {
+        only.map(Scope.project) ?? scope
+    }
+
     /// The project a new session starts in: the one picked, else none.
     private var scopeProject: String? {
-        if case .project(let path) = scope { return path }
+        if case .project(let path) = shown { return path }
         return nil
     }
 
@@ -204,7 +210,7 @@ enum TreeRow {
     static func symbol(_ kind: HomeList.Tree.Kind) -> String {
         switch kind {
         case .own: Icon.laptop.systemName
-        case .local: Icon.folder.systemName
+        case .local: Icon.laptop.systemName
         case .worktree: Icon.worktree.systemName
         }
     }

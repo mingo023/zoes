@@ -7,8 +7,6 @@ import SwiftUI
 @MainActor
 struct HomeHeader: View {
     let host: HostModel
-    /// Opens the Mac switcher at once, for the gallery.
-    var switching = false
     @State private var showsMacs = false
     @Environment(\.macSwitch) private var macSwitch
 
@@ -30,7 +28,6 @@ struct HomeHeader: View {
                         .simultaneousGesture(TapGesture().onEnded { showsMacs = false })
                         .presentationCompactAdaptation(.popover)
                 }
-                .onAppear { if switching { showsMacs = true } }
             } else {
                 title
             }
