@@ -46,13 +46,13 @@ public struct GitHubView: View {
             }
             .onDisappear { host.git.hide(tree) }
         case .pullRequests(let mac, let project):
-            PullRequestListScreen(store: host.github, mac: mac, macName: host.name, project: project)
+            PullRequestListScreen(store: host.github, mac: mac, macName: host.name, project: project, projectName: host.workspace.project(project)?.name ?? "")
         case .reviewThreads(let mac, let tree, let chat):
             ThreadsScreen(store: host.github, model: host.github.pullRequest(tree), mac: PrMac(id: mac, name: host.name, offline: host.link != .online),
                           fix: fix(tree, mac: mac, chat: chat))
                 .onAppear { target = host.chatTarget(tree, opener: chat) }
         default:
-            Placeholder("Pull request", systemImage: "arrow.triangle.pull")
+            PrEmpty(title: "Pull request")
         }
     }
 

@@ -1,3 +1,4 @@
+import Domain
 import Stores
 
 extension ChatTarget {
@@ -8,6 +9,12 @@ extension ChatTarget {
         case .choose(let sessions): Set(sessions.map(\.agent)).count == 1 ? sessions[0].agent : "agent"
         case .none: nil
         }
+    }
+
+    /// The agent's id, for its tile; nil when no one agent is named or this build doesn't know it.
+    var provider: String? {
+        guard let agent else { return nil }
+        return AgentName.allCases.first { AgentName.short($0.rawValue) == agent }?.rawValue
     }
 
     /// "Send to Claude" for `verb` "Send to"; with no session, starting one.

@@ -9,33 +9,35 @@ struct FixCallout: View {
     let comments: Int
     /// The button's title, nil when nothing can be sent.
     let send: String?
+    /// The agent whose tile leads the button.
+    let provider: String?
     let canDrive: Bool
     let mac: PrMac
     let action: () -> Void
 
     var body: some View {
         let (title, detail) = PullRequestText.fixSummary(checks: checks, comments: comments)
-        Section {
-            Label {
-                VStack(alignment: .leading, spacing: Space.xxs) {
-                    Text(title).font(Typography.headline).foregroundStyle(Palette.text.color)
-                    Text(detail).font(Typography.footnote).foregroundStyle(Palette.text3.color)
-                }
-            } icon: {
-                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(PrTone.failed.text.color)
-            }
+        VStack(alignment: .leading, spacing: 0) {
+            Text(title).font(TextStyle.rowTitle.weight(.semibold).font).foregroundStyle(Palette.text.color)
+            Text(detail).textStyle(.meta).foregroundStyle(Palette.text2.color).padding(.top, Space.xxs)
             if let send {
                 Button {
                     Haptics.tap()
                     action()
                 } label: {
-                    Text(send).frame(maxWidth: .infinity)
+                    HStack(spacing: Space.s) {
+                        if let provider { AgentTile(provider, size: 16) }
+                        Text(send)
+                    }
                 }
-                .buttonStyle(CapsuleButtonStyle())
+                .buttonStyle(.action(.primary, size: .small, fullWidth: true))
                 .disabled(mac.offline)
+                .padding(.top, Space.m)
             }
-        } footer: {
-            if !canDrive { Text(Composer.viewOnly(mac: mac.name)) }
+            if !canDrive { Text(Composer.viewOnly(mac: mac.name)).textStyle(.meta).foregroundStyle(Palette.text2.color).padding(.top, Space.s) }
         }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .cardBackground()
     }
 }

@@ -29,13 +29,15 @@ struct BasePicker: View {
         }
         .overlay {
             if let error {
-                Placeholder("Couldn't load branches", systemImage: "exclamationmark.triangle", detail: error) { Task { await load() } }
+                PrEmpty(title: "Couldn't load branches", mood: .stuck, detail: error, actionTitle: "Try Again") { Task { await load() } }
             } else if list == nil && branches != nil {
                 ProgressView()
             } else if listed.isEmpty && !search.isEmpty {
                 ContentUnavailableView.search(text: search)
             }
         }
+        .scrollContentBackground(.hidden)
+        .screenBackground()
         .searchable(text: $search, prompt: "Branches")
         .navigationTitle("Base")
         .task { await load() }

@@ -1,3 +1,4 @@
+import DesignSystem
 import Foundation
 import Wire
 
@@ -35,83 +36,54 @@ public enum PullRequestText {
         }
     }
 
-    /// Whether it merges cleanly into its base, when the gate hasn't said so already.
-    public static func mergeable(_ pr: PullRequest) -> String? {
-        if [.ready, .conflicts, .checking, .done].contains(pr.gate) { return nil }
-        switch pr.mergeable {
-        case "MERGEABLE": return gate(.ready, base: pr.base)
-        case "CONFLICTING": return gate(.conflicts, base: pr.base)
-        default: return gate(.checking, base: pr.base)
-        }
-    }
-
-    /// Where the PR stands in one line, in its colour: all a folded card says (`verdict`). `busy` is what gh is doing for it.
-    public static func verdict(_ pr: PullRequest, busy: String? = nil) -> (PrTone, String) {
-        switch pr.state {
-        case "MERGED": return (.merged, "Merged into \(pr.base)")
-        case "CLOSED": return (.muted, "Closed")
-        default: break
-        }
-        if let busy { return (.waiting, busy) }
-        let c = pr.checks
+    /// What the merge bar says under its button: what gh or the agent is doing, else what holds the merge back. A failed
+    /// check and a draft say so elsewhere on the screen.
+    public static func mergeNote(_ pr: PullRequest, busy: String?, resolving: String?) -> String? {
+        if let busy { return busy }
+        if let resolving { return resolving }
         switch pr.gate {
-        case .draft: return (.muted, "Draft")
-        case .ready: return (.success, "Ready to merge")
-        case .conflicts: return (.failed, gate(.conflicts, base: pr.base))
-        case .checksFailed where pr.review == "CHANGES_REQUESTED": return (.failed, "\(plural(c.failed, "check")) failed · changes requested")
-        case .checksFailed: return (.failed, "\(plural(c.failed, "check")) failed")
-        case .checksRunning: return (.waiting, "\(plural(c.pending, "check")) in progress")
-        case .changesRequested: return (.failed, "Changes requested")
-        default: return (.quiet, gate(pr.gate, base: pr.base))
+        case .ready, .checksFailed, .draft: return nil
+        default: return gate(pr.gate, base: pr.base)
         }
     }
 
-    /// A list row's colour: by state, then by its worst check (`tone`).
-    public static func tone(state: String, draft: Bool, checks c: Checks) -> PrTone {
-        switch state {
-        case "MERGED": .merged
-        case "CLOSED": .muted
-        case _ where draft: .muted
-        case _ where c.failed > 0: .failed
-        case _ where c.pending > 0: .waiting
-        case _ where c.passed > 0: .success
-        default: .quiet
-        }
+    /// How a PR's checks stand, for the glyph at the end of its list row.
+    public enum ChecksKind: Hashable, Sendable {
+        case failed, working, passed
     }
 
-    /// "Draft · 1 pending", "3 failed · 2 pending · 3 passed", "Merged · No checks" (`detail`).
-    public static func detail(state: String, draft: Bool, checks c: Checks) -> String {
+    /// A list row's checks: the glyph's kind and "1 failed", "2 of 3" while some run, "3 passed"; "Merged · 3 passed" once
+    /// it has left open. A draft says so by its icon.
+    public static func listStatus(state: String, checks c: Checks) -> (kind: ChecksKind?, text: String) {
+        let (kind, counts): (ChecksKind?, String?) =
+            if c.failed > 0 { (.failed, "\(c.failed) failed") }
+            else if c.pending > 0 { (.working, "\(c.passed) of \(c.passed + c.failed + c.pending)") }
+            else if c.passed > 0 { (.passed, "\(c.passed) passed") }
+            else { (nil, nil) }
         let label: String? = switch state {
         case "MERGED": "Merged"
         case "CLOSED": "Closed"
-        default: draft ? "Draft" : nil
+        default: nil
         }
-        let counts = tally([(c.failed, "failed"), (c.pending, "pending"), (c.passed, "passed")])
-        let checks = counts.isEmpty ? "No checks" : counts
-        return label.map { "\($0) · \(checks)" } ?? checks
+        return (kind, [label, counts ?? "No checks"].compactMap(\.self).joined(separator: " · "))
     }
 
     /// The PR's icon and colour, as GitHub shows its state whatever its checks (`glyph`).
-    public static func glyph(state: String, draft: Bool) -> (systemImage: String, tone: PrTone) {
+    public static func glyph(state: String, draft: Bool) -> (icon: Icon, tone: PrTone) {
         switch state {
-        case "MERGED": ("arrow.triangle.merge", .merged)
-        case "CLOSED": ("xmark.circle", .failed)
-        default: draft ? ("circle.dashed", .muted) : ("arrow.triangle.pull", .success)
+        case "MERGED": (.merged, .merged)
+        case "CLOSED": (.closed, .failed)
+        default: draft ? (.draft, .muted) : (.prOpen, .success)
         }
     }
 
-    /// The state GitHub's badge names: Open, Draft, Merged or Closed.
+    /// The state the PR's chip names: Open, Draft, Merged or Closed.
     public static func stateLabel(state: String, draft: Bool) -> String {
         switch state {
         case "MERGED": "Merged"
         case "CLOSED": "Closed"
         default: draft ? "Draft" : "Open"
         }
-    }
-
-    /// "5 passed · 1 skipped", leaving out what is none.
-    public static func tally(_ parts: [(Int, String)]) -> String {
-        parts.filter { $0.0 > 0 }.map { "\($0.0) \($0.1)" }.joined(separator: " · ")
     }
 
     /// "3 things to fix", over "1 failed check · 2 review comments" (`fix_summary`).
@@ -129,45 +101,24 @@ public enum PullRequestText {
         n == 1 ? "1 \(one)" : "\(n) \(one)s"
     }
 
-    /// A reviewer's verdict or a pending ask, for the review rows.
-    public enum ReviewMark: Hashable, Sendable {
-        case approved, changesRequested, requested, none
+    /// Every check, failed ones first and the rest as gh listed them.
+    public static func orderedChecks(_ pr: PullRequest) -> [CheckRun] {
+        pr.runs.filter { $0.outcome == "failed" } + pr.runs.filter { $0.outcome != "failed" }
     }
 
-    /// Who approved or asked for changes, then who is still asked; "No review yet" when nobody (`review_lines`).
-    public static func reviews(_ pr: PullRequest) -> [(ReviewMark, String)] {
-        var lines: [(ReviewMark, String)] = pr.reviews.compactMap { r in
-            switch r.state {
-            case "APPROVED": (.approved, "\(r.login) approved")
-            case "CHANGES_REQUESTED": (.changesRequested, "\(r.login) requested changes")
-            default: nil
-            }
-        }
-        if !pr.requested.isEmpty { lines.append((.requested, "Review requested from \(pr.requested.joined(separator: ", "))")) }
-        if lines.isEmpty { lines.append((.none, "No review yet")) }
-        return lines
+    /// The header over the checks: "1 failing", else how many have finished of all, "2 of 3".
+    public static func checksCount(_ pr: PullRequest) -> String? {
+        guard !pr.runs.isEmpty else { return nil }
+        let failed = pr.runs.count { $0.outcome == "failed" }
+        if failed > 0 { return "\(failed) failing" }
+        return "\(pr.runs.count { $0.outcome != "pending" }) of \(pr.runs.count)"
     }
 
-    /// The checks named one by one, failed before pending; the passed and skipped ones are only counted (`check_rows`).
-    public struct CheckRows: Equatable, Sendable {
-        public var named: [CheckRun]
-        public var passed: Int
-        public var skipped: Int
-    }
-
-    public static func checkRows(_ pr: PullRequest) -> CheckRows {
-        let failed = pr.runs.filter { $0.outcome == "failed" }
-        let pending = pr.runs.filter { $0.outcome == "pending" }
-        return CheckRows(
-            named: failed + pending, passed: pr.runs.filter { $0.outcome == "passed" }.count,
-            skipped: pr.runs.filter { $0.outcome == "skipped" }.count)
-    }
-
-    /// One line over the checks: "1 failed · 1 pending · 5 passed", or that there are none.
-    public static func checksSummary(_ pr: PullRequest) -> String {
-        let rows = checkRows(pr)
-        let s = tally([(pr.checks.failed, "failed"), (pr.checks.pending, "pending"), (rows.passed, "passed"), (rows.skipped, "skipped")])
-        return s.isEmpty ? "No checks on this branch" : s
+    /// What the Comments row says about the PR's threads.
+    public static func commentsValue(_ threads: [ReviewThread]) -> String {
+        let open = threads.count { !$0.resolved }
+        if threads.isEmpty { return "None yet" }
+        return open == 0 ? "All resolved" : "\(open) unresolved"
     }
 
     /// "1 commit", "3 commits" (`commits`).
