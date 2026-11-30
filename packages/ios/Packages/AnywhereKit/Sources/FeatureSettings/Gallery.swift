@@ -20,8 +20,8 @@ public enum SettingsGallery {
                 .screenBackground())
         }
         return [
-            GalleryScene("d15.1", size: CGSize(width: 393, height: 890)) { screen(scrolled: false) },
-            GalleryScene("d15.3", size: CGSize(width: 393, height: 890)) { screen(scrolled: true) },
+            GalleryScene("d15.1", size: CGSize(width: 393, height: 852)) { screen(scrolled: false) },
+            GalleryScene("d15.3", size: CGSize(width: 393, height: 852)) { screen(scrolled: true) },
             GalleryScene("d15.2", size: CGSize(width: 393, height: 890)) {
                 let app = designApp()
                 return AnyView(NavigationStack { MacSettingsView(app: app, host: app.hosts[0]) }.screenBackground())
