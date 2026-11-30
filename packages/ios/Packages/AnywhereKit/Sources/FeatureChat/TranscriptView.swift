@@ -63,7 +63,7 @@ final class ScrollState {
     var seen: RowFrame?
     var firstId: String?
     var snapLimit = SnapLimit()
-    /// A gallery scene's row to scroll back to once the list first lays out, which lands it at the end.
+    /// Scrolled to once the list first lays out, which lands it at the end.
     var start: String?
 }
 
@@ -90,7 +90,6 @@ struct TranscriptView: View {
     @Binding var showing: String?
     let openLink: (MarkdownLink) -> Void
     let openAgent: (_ callId: String) -> Void
-    /// The row a gallery scene opens on, scrolled back from the end.
     var startAt: String?
 
     @State private var scroll = ScrollState()

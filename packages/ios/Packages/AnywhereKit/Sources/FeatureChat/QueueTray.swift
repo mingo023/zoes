@@ -2,8 +2,6 @@ import ChatModel
 import DesignSystem
 import SwiftUI
 
-/// What waits behind the turn, in the order it goes, each with Steer, Edit and Remove. Once the user stopped the turn,
-/// or it failed, nothing goes until Resume.
 @MainActor
 struct QueueTray: View {
     let sends: [Pending]
@@ -54,13 +52,11 @@ struct QueueTray: View {
 }
 
 extension View {
-    /// A row on a tray: a white card of its own.
     func trayRow() -> some View {
         background(Palette.surface.color, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Palette.line.color, lineWidth: Border.width))
     }
 
-    /// Trays stacked over the composer, tucked under its top edge.
     func tray() -> some View {
         let shape = UnevenRoundedRectangle(topLeadingRadius: Radius.popover, topTrailingRadius: Radius.popover, style: .continuous)
         return padding(EdgeInsets(top: 6, leading: 6, bottom: 26, trailing: 6))

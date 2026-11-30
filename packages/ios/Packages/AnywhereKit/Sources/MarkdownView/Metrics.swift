@@ -1,7 +1,6 @@
 import SwiftUI
 
-/// Sizes of one markdown style, in points, scaled for the reader's text size. The desktop's chat sets body 14/24
-/// (`pocket/chat/markdown.rs style()`); the phone's follows the design at 15/22, its code at 12/18.
+/// Sizes of one markdown style, in points, scaled for the reader's text size.
 struct Metrics: Equatable, Sendable {
     var body: CGFloat
     var line: CGFloat

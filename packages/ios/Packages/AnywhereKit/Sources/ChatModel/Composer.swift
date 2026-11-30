@@ -76,7 +76,7 @@ public enum Composer {
         sentAt.map { now - $0 < stopGuardMs } ?? false
     }
 
-    /// The input's placeholder, the same while a turn runs; a turn being stopped takes a follow-up only into the queue.
+    /// A turn being stopped takes a follow-up only into the queue.
     public static func placeholder(working: Bool, stopping: Bool, canQueue: Bool) -> String {
         working && canQueue && stopping ? stoppingPlaceholder : placeholder
     }

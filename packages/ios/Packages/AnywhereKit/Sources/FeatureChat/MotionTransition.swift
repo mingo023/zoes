@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// A transition that moves, or under Reduce Motion only fades.
 struct MotionTransition: ViewModifier {
     let moving: AnyTransition
     @Environment(\.accessibilityReduceMotion) private var reduceMotion

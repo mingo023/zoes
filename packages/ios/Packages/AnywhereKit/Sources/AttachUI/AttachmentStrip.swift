@@ -2,8 +2,7 @@ import DesignSystem
 import Stores
 import SwiftUI
 
-/// The draft's images as 56 pt tiles, removed from a long press's menu; one still uploading turns, one that failed is
-/// red and says why under the tiles, with Retry and Remove. `locked` while an armed send waits on them.
+/// `locked` while an armed send waits on them.
 @MainActor
 public struct AttachmentStrip: View {
     let images: [ChatStore.Attachment]

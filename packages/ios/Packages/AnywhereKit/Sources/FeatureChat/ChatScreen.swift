@@ -4,7 +4,6 @@ import MarkdownView
 import Stores
 import SwiftUI
 
-/// The chat over a store: its bar, the transcript, an offline strip while the Mac is away, and the composer under it.
 @MainActor
 struct ChatScreen: View {
     let store: ChatStore
@@ -19,9 +18,7 @@ struct ChatScreen: View {
     var live: Bool
     /// The status of the tree the agent runs in, for the bar.
     var git: TreeChanges?
-    /// The ⋯ menu: the screens of the tree the agent works in.
     var more: [ChatMenuItem]
-    /// The row a gallery scene opens the transcript on.
     var startAt: String?
     @State private var overlay: ChatOverlay?
     @State private var mapOpen = false
@@ -127,7 +124,6 @@ struct ChatScreen: View {
     }
 }
 
-/// The transcript fading into the screen's background at the bar and at the composer.
 @MainActor
 private struct Fade: View {
     let down: Bool
@@ -139,7 +135,6 @@ private struct Fade: View {
 }
 
 extension Composer.Mode {
-    /// The agent asks something, in place of the composer, and the transcript steps back behind it.
     fileprivate var asks: Bool {
         switch self {
         case .permission, .question: true

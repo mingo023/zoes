@@ -2,8 +2,6 @@ import ChatModel
 import DesignSystem
 import SwiftUI
 
-/// The 32 pt send button: Send, Steer, Queue, Stop or Stopping, dimmed where the agent can't take the action. Armed,
-/// it turns while images upload and a tap disarms it. With `choose`, Steer carries a chevron that opens Steer / Queue.
 @MainActor
 struct SendButton: View {
     let action: ChatModel.Action
@@ -12,7 +10,6 @@ struct SendButton: View {
     /// The Mac is online.
     let enabled: Bool
     var armed = false
-    /// The Steer / Queue menu is open.
     var choosing = false
     var choose: (() -> Void)?
     let press: () -> Void
@@ -94,7 +91,6 @@ struct SendButton: View {
     }
 }
 
-/// Stop beside Steer, while the agent can be stopped.
 @MainActor
 struct GhostStop: View {
     let enabled: Bool

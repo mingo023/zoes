@@ -51,7 +51,6 @@ struct NoticeRow: View {
     }
 }
 
-/// Dashed rules either side of "CONTEXT COMPACTED".
 @MainActor
 struct CompactedRow: View {
     let auto: Bool

@@ -4,8 +4,6 @@ import Domain
 import ImageIO
 import SwiftUI
 
-/// The user's prompt at the trailing edge, its images above it; its commands tinted and mentions shown by name,
-/// clipped past five lines. A long press copies it.
 @MainActor
 struct PromptBubble: View {
     let text: String
@@ -98,8 +96,7 @@ struct BubbleText: View {
     }
 }
 
-/// Attached images as 64 pt tiles. The phone sees only their paths on the Mac, so a tile names the file, unless
-/// `promptImages` can load it.
+/// The phone sees only an image's path on the Mac, so a tile names the file, unless `promptImages` can load it.
 @MainActor
 struct ImageTiles: View {
     let paths: [String]
@@ -112,7 +109,7 @@ struct ImageTiles: View {
 }
 
 extension EnvironmentValues {
-    /// A prompt's attached image by its path on the Mac; set only by gallery scenes, as the phone can't read them.
+    /// Set only by gallery scenes, as the phone can't read them.
     @Entry var promptImages: (@Sendable (String) async -> Data?)?
 }
 

@@ -3,8 +3,6 @@ import ImageIO
 import Stores
 import SwiftUI
 
-/// One draft image as a 56 pt tile: its thumbnail, decoded off the main actor, spinning while it uploads, red once it
-/// failed.
 @MainActor
 struct AttachmentTile: View {
     let image: ChatStore.Attachment

@@ -1,7 +1,6 @@
 import DesignSystem
 import SwiftUI
 
-/// Buttons side by side filling the row, the last, primary one `primary` times as wide as each of the others.
 struct ButtonRow: Layout {
     let primary: CGFloat
     var spacing = Space.s

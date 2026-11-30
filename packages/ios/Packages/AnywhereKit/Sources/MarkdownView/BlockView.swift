@@ -148,7 +148,6 @@ struct ParagraphView: View {
     }
 }
 
-/// A list: dots or right-aligned numbers in the indent, task boxes, nesting.
 @MainActor
 struct ListView: View {
     let list: MDList

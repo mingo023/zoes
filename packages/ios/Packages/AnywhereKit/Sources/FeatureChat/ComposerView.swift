@@ -7,8 +7,6 @@ import Stores
 import SwiftUI
 import Wire
 
-/// Under the transcript, top to bottom: a `/btw` answer, the queue and background trays tucked under the box (or the
-/// ask that replaces it), and a line for a failed send. The box's pills and buttons open their menus above it.
 @MainActor
 struct ComposerView: View {
     /// The coordinate space the chat screen names, which the suggest list measures its room in.
@@ -23,7 +21,6 @@ struct ComposerView: View {
     /// Shows a call in the transcript.
     let show: (String) -> Void
     @Binding var mapOpen: Bool
-    /// The chat's open menu, which the composer's pills and buttons open above it.
     @Binding var overlay: ChatOverlay?
     let openLink: (MarkdownLink) -> Void
     /// The field holding the keyboard; the chat screen lets it go on a tap or swipe down the transcript.
@@ -122,7 +119,6 @@ struct ComposerView: View {
         .confirmsFullAccess($confirmingFull, who: AgentName.who(store.provider)) { store.settings(access: "full") }
     }
 
-    /// What waits behind the turn and what runs in the background, tucked under the box's top edge.
     @ViewBuilder
     private var trays: some View {
         let tasks = store.background
@@ -227,7 +223,6 @@ struct ComposerView: View {
         .overlay(alignment: .topTrailing) { trailingMenu.above() }
     }
 
-    /// The goal and what runs in the background, as chips over the input.
     @ViewBuilder
     private var chips: some View {
         let goal = store.summary?.goal.flatMap { g in GoalPill.label(g.status).map { (g, $0) } }
@@ -343,7 +338,6 @@ struct ComposerView: View {
         }
     }
 
-    /// "48.2k tokens" as the design has it; with a budget, both in full.
     private static func spent(_ goal: Goal) -> String? {
         guard (goal.tokenBudget ?? 0) == 0 else { return GoalPill.spent(goal) }
         return goal.tokensUsed.flatMap { $0 > 0 ? AgentMap.tokens($0) : nil }
@@ -443,8 +437,6 @@ struct ComposerView: View {
         #endif
     }
 
-    /// The bar under the input: attach, then the settings, shortened when the phone is too narrow for them, and Stop
-    /// and Send under the thumb at the right.
     private var bar: some View {
         HStack(spacing: 6) {
             Button { toggle(.attach) } label: {
@@ -534,7 +526,6 @@ struct ComposerView: View {
 
     // MARK: Footer
 
-    /// Under the box, only when there's something to say: why a send failed, and which account a chat agent runs on.
     @ViewBuilder
     private var footer: some View {
         let account = store.summary.flatMap { $0.chatOnly == true ? currentAccount($0).map { ($0, $1) } : nil }
@@ -566,8 +557,7 @@ struct ComposerView: View {
     private var efforts: [String] { store.info?.efforts ?? [] }
 }
 
-/// How much of each pill the composer's bar has room for: everything; then the model without its effort; then the
-/// model's mark alone and the agents chip without "running"; then the access and agents chip without their words too.
+/// Widest to narrowest; case order is the `Comparable` order.
 enum PillFit: Comparable {
     case full, short, mark, compact
 }
@@ -578,7 +568,6 @@ private struct QueueSlot: View {
     let store: ChatStore
     let canSteer: Bool
 
-    /// Whether anything is queued; read by the composer to frame the trays.
     var shows: Bool { !Queue.waiting(store.session.outgoing.list).isEmpty }
 
     var body: some View {
@@ -593,7 +582,6 @@ private struct QueueSlot: View {
 }
 
 extension View {
-    /// The floating box the composer and what replaces it sit in.
     func composerCard() -> some View {
         let shape = RoundedRectangle(cornerRadius: Radius.composer, style: .continuous)
         return background(Palette.surface.color, in: shape)
@@ -601,12 +589,10 @@ extension View {
             .floatingShadow()
     }
 
-    /// A menu over the box: its bottom 8 pt above the box's top.
     fileprivate func above() -> some View {
         alignmentGuide(.top) { $0[.bottom] + Space.s }
     }
 
-    /// A menu grows from its trigger; under Reduce Motion it only fades.
     func menuTransition(_ anchor: UnitPoint, reduce: Bool) -> some View {
         transition(reduce ? .opacity : .scale(scale: 0.92, anchor: anchor).combined(with: .opacity))
     }

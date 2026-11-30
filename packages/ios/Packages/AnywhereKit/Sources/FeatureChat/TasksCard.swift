@@ -2,7 +2,6 @@ import ChatModel
 import DesignSystem
 import SwiftUI
 
-/// The turn's latest todo list as a card: done sealed and struck through, the active one working, the rest hollow.
 @MainActor
 struct TasksCard: View {
     let todos: [Todo]

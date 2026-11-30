@@ -116,11 +116,8 @@ public enum ChatGallery {
         return design + chats + narrow + subAgents
     }
 
-    // MARK: Design frames
-
     static let walletCwd = "/Users/mingo/dev/wallet"
 
-    /// The design's page 06 frames, each at its manifest size.
     @MainActor static var design: [GalleryScene] {
         [
             frame("6.1", height: 960) { running() },
@@ -179,7 +176,6 @@ public enum ChatGallery {
         ]
     }
 
-    /// 7.1 and 7.3: the Explore sub-agent's own screen, at work or done.
     @MainActor static func agent(_ id: String, height: CGFloat = 890, running: Bool) -> GalleryScene {
         GalleryScene("d\(id)", size: CGSize(width: 393, height: height)) {
             AnyView(NavigationStack {
@@ -189,7 +185,6 @@ public enum ChatGallery {
         }
     }
 
-    /// The row of the turn at work's first reply, which 6.5 is scrolled back to.
     @MainActor static func firstReply(_ s: ChatStore) -> String? {
         let last = s.session.transcript.turns.count - 1
         return s.session.rows.firstIndex { if case .text(last, _, _) = $0 { true } else { false } }.map { s.session.ids[$0] }
@@ -199,7 +194,6 @@ public enum ChatGallery {
         Goal(objective: "Get the wallet timeout tests green and open a PR against main.", status: status, tokensUsed: 48_200)
     }
 
-    /// 6.4: the question asked, its first option picked.
     @MainActor static func asking() -> ChatStore {
         let s = wallet(WalletChat.solo, requests: [WalletChat.question(agentId: agentId)])
         s.wizard { w in
@@ -209,7 +203,6 @@ public enum ChatGallery {
         return s
     }
 
-    /// 6.1: the turn at work, its sub-agents' phase shut.
     @MainActor static func running() -> ChatStore {
         let s = wallet(WalletChat.running)
         for (ix, row) in s.session.rows.enumerated() {
@@ -220,7 +213,6 @@ public enum ChatGallery {
         return s
     }
 
-    /// 6.2: the turn settled, its fold open.
     @MainActor static func settled() -> ChatStore {
         let s = wallet(WalletChat.done)
         for id in s.session.ids where id.hasSuffix("#fold") { s.toggle(id, false) }
@@ -231,7 +223,6 @@ public enum ChatGallery {
         store(items, requests: requests, goal: goal, tokens: 420_000, chatOnly: true, title: WalletChat.title, branch: WalletChat.branch, cwd: walletCwd)
     }
 
-    /// A Mac whose tree for the wallet chat reads as the design's bar does: its branch, +45 −2.
     @MainActor static func walletHost() -> HostModel {
         let host = HostModel.offline(hello: Sample.hello, messages: [])
         var status = Sample.gitStatus(files: 3, tree: walletCwd)
@@ -259,7 +250,6 @@ public enum ChatGallery {
         }
     }
 
-    /// The design's two attached images, a dithered field and a horizon, for the prompt's tiles.
     @Sendable static func attachment(_ path: String) async -> Data? {
         let dither =
             path.hasSuffix("horizon.png")

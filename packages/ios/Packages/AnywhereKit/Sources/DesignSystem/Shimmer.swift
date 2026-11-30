@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Light sweeping across a label while its work runs, redrawn at most 20 times a second; still under Reduce Motion.
+/// Redrawn at most 20 times a second; still under Reduce Motion.
 public struct Shimmer: ViewModifier {
     let active: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion

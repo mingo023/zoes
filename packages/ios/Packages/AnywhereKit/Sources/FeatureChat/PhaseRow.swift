@@ -2,8 +2,6 @@ import ChatModel
 import DesignSystem
 import SwiftUI
 
-/// A run of work: its title and step count over its steps, which hang off a rule; or a lone step on its own. A live
-/// phase's title shimmers, and it holds open and keeps its last nine steps in view.
 @MainActor
 struct PhaseRow: View {
     let phase: PhaseContent
@@ -76,7 +74,6 @@ struct StepView: View {
     }
 }
 
-/// "Thinking" while it runs, "Thought for 3s" after, ruled to the edge; opens on its faint lines.
 @MainActor
 struct ThinkingStep: View {
     let text: String
@@ -107,7 +104,6 @@ struct ThinkingStep: View {
     }
 }
 
-/// A fold's line: a chevron, its label in the second ink, and a hairline running on to the edge.
 @MainActor
 struct FoldLine: View {
     let label: String

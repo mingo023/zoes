@@ -122,7 +122,6 @@ struct QuestionWizard: View {
     }
 }
 
-/// One option: its number, which fills in ink once picked, its label and description.
 @MainActor
 struct OptionCard: View {
     let n: Int

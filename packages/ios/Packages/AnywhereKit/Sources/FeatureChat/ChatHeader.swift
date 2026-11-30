@@ -4,11 +4,9 @@ import Stores
 import SwiftUI
 import Wire
 
-/// The chat's bar: its title over the branch and how much it changed, the context ring and the ⋯ menu.
 @MainActor
 struct ChatHeader: View {
     let title: String
-    /// The agent's status, shown until the tree's branch is read.
     let subtitle: String
     let branch: String?
     let git: TreeChanges?
@@ -41,7 +39,7 @@ struct ChatHeader: View {
     }
 }
 
-/// The bar's second line on its own, so a status read redraws only it: the branch in mono, then +N −N.
+/// Its own view, so a status read redraws only it.
 @MainActor
 private struct HeaderDetail: View {
     let subtitle: String

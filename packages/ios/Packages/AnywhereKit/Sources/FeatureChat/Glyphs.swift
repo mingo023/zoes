@@ -20,17 +20,13 @@ extension Glyph {
     }
 }
 
-/// The chat's own sizes, from the design's page 06.
 enum ChatFont {
     static let body = Font.system(size: 15)
     static let bubble = Font.system(size: 15)
-    /// A fold's line, "Thought for 3s", and a phase's title.
     static let fold = Font.system(size: 13, weight: .medium)
     static let tool = Font.system(size: 13.5)
     static let small = Font.system(size: 13)
-    /// What a tool acted on.
     static let mono = Font.system(size: 12, weight: .medium, design: .monospaced)
-    /// A tool's outcome, its output and a diff.
     static let monoSmall = Font.system(size: 11.5, weight: .medium, design: .monospaced)
     static let caption = Font.system(size: 12)
 }
@@ -41,7 +37,7 @@ extension View {
         background(GeometryReader { geo in Color.clear.onChange(of: geo.size.height, initial: true) { _, h in action(h) } })
     }
 
-    /// Grows what takes a tap by `by` on every side without growing the layout, so a 32 pt control is still 44 pt to touch.
+    /// Grows the tap target by `by` on every side without growing the layout.
     func hitPad(_ by: CGFloat = 6) -> some View {
         padding(by).contentShape(Rectangle()).padding(-by)
     }

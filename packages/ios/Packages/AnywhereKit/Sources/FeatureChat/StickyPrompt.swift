@@ -3,8 +3,6 @@ import DesignSystem
 import Domain
 import SwiftUI
 
-/// The exchange's prompt floated over the chat's top once it scrolls past, as one line; a tap goes back to it. The
-/// next prompt pushes it out rather than sliding under it.
 @MainActor
 struct StickyPrompt: View {
     static let height: CGFloat = 40

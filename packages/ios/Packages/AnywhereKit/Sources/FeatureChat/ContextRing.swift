@@ -2,7 +2,6 @@ import ChatModel
 import DesignSystem
 import SwiftUI
 
-/// How full the context window is, as the bar's 20 pt ring in a circle button; amber from 75%, red from 90%.
 @MainActor
 struct ContextRingButton: View {
     let used: Int
@@ -24,7 +23,6 @@ struct ContextRingButton: View {
     }
 }
 
-/// The ring itself: a track and an arc for the share used.
 @MainActor
 struct ContextRing: View {
     let percent: Int
@@ -51,7 +49,6 @@ struct ContextRing: View {
     }
 }
 
-/// 6.16: the ring at size with how much of the window is used.
 @MainActor
 struct ContextCard: View {
     let used: Int

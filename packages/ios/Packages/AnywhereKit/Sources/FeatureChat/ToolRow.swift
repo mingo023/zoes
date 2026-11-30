@@ -3,8 +3,6 @@ import DesignSystem
 import SwiftUI
 import Wire
 
-/// A tool call as one line: its icon, verb, what it acted on and what it came to. Open, an edit shows its diff and any
-/// other call its output.
 @MainActor
 struct ToolRow: View {
     let call: Call
@@ -81,7 +79,6 @@ struct ToolRow: View {
     }
 }
 
-/// What a call printed: a command's line first, then its first 24 lines, scrolling past 240 pt; red when it failed.
 @MainActor
 struct ToolOutput: View {
     let command: String?
@@ -108,7 +105,6 @@ struct ToolOutput: View {
 }
 
 extension View {
-    /// The card a tool's diff or output opens in, under its line past the icon.
     func toolCard() -> some View {
         codeCard()
             .padding(.leading, 32)
@@ -116,7 +112,6 @@ extension View {
             .padding(.bottom, Space.xs)
     }
 
-    /// Code on its own card: the code background inside a hairline.
     func codeCard() -> some View {
         let shape = RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
         return background(Palette.codeBackground.color, in: shape)

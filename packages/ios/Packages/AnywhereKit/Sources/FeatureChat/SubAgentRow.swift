@@ -3,7 +3,6 @@ import DesignSystem
 import Domain
 import SwiftUI
 
-/// A spawned agent as a card: its agent's tile, name and where it stands; a tap opens its own screen.
 @MainActor
 struct SubAgentRow: View {
     let call: Call
@@ -36,8 +35,6 @@ struct SubAgentRow: View {
     }
 }
 
-/// Where a sub-agent stands, as a session's status glyph: a clock while it waits to start, the spinner while it runs,
-/// the grid lit green once done, a red cross of it when it failed.
 @MainActor
 struct AgentMark: View {
     let mark: Mark
@@ -53,9 +50,7 @@ struct AgentMark: View {
     }
 }
 
-/// What a sub-agent's row says under its name.
 enum SubAgentLine {
-    /// "Done · 9 tool calls", "Running · 3 tool calls", "Failed · 2 tool calls", or "Waiting to start".
     static func status(_ call: Call, _ agent: SubAgent) -> String {
         let n = Agent.steps(agent).compactMap(\.call).count
         let calls = "\(n) tool call\(n == 1 ? "" : "s")"

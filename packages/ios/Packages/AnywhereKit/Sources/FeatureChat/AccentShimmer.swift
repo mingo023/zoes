@@ -2,7 +2,6 @@ import DesignSystem
 import SwiftUI
 
 extension View {
-    /// The design's working shimmer on accent text: a lighter violet band crossing it every 2.2 s, still under Reduce Motion.
     func accentShimmer(_ active: Bool = true) -> some View {
         modifier(AccentShimmer(active: active))
     }
@@ -35,7 +34,6 @@ private struct AccentShimmer: ViewModifier {
 
     private static let band = Color(red: 0xC3 / 255, green: 0x9C / 255, blue: 0xF5 / 255)
 
-    /// From past the trailing edge to before the leading one, as the design's background sweep runs.
     static func phase(at date: Date) -> Double {
         let period = 2.2
         return 1.2 - 1.4 * date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: period) / period

@@ -61,7 +61,6 @@ private struct HostedChat: View {
         }
     }
 
-    /// The screens of the tree the agent works in, for the ⋯ menu.
     private func more(_ cwd: String) -> [ChatMenuItem] {
         var items = [
             ChatMenuItem(title: "Changes", icon: .commit) { open(.changes(mac: mac, tree: cwd, chat: agentId)) },

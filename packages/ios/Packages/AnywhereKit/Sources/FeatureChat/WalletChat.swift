@@ -2,8 +2,6 @@ import Fixtures
 import Foundation
 import Wire
 
-/// The design's page 06 transcript, "Wallet connect retry loop", as timeline items for the gallery's `d6.*` and `d7.*`
-/// scenes.
 enum WalletChat {
     static let title = "Wallet connect retry loop"
     static let branch = "fix/wallet-retry"
@@ -21,8 +19,7 @@ enum WalletChat {
     /// The prompt's time: the gallery's frozen clock reads 42s later, so the Explore sub-agent has run the design's 41s.
     private static let start = Sample.now - 42_000
 
-    /// 6.1: the turn at work on its first phase, two sub-agents running beside it. Their phase needs a line of text
-    /// after it, or the thought would join it.
+    /// Their phase needs a line of text after it, or the thought would join it.
     static var running: [TimelineItem] { items(runningItems) }
 
     private static var runningItems: [[String: Any]] {
@@ -41,7 +38,6 @@ enum WalletChat {
         ]
     }
 
-    /// 6.5 and 6.6: an earlier turn's commands still running under the turn at work, without its sub-agents.
     static func running(background: Int, helper: Bool = false) -> [TimelineItem] {
         let commands = [
             ("pnpm dev", "Start the dev server", "VITE v5.4.2  ready in 312 ms\nlocalhost:5173"), ("tsc --watch", "Watch types", "no errors"),
@@ -71,7 +67,6 @@ enum WalletChat {
         ```
         """
 
-    /// The turn at work without its sub-agents, as the composer's frames show it.
     static var solo: [TimelineItem] { items(soloItems) }
 
     private static var soloItems: [[String: Any]] {
@@ -79,7 +74,6 @@ enum WalletChat {
         return runningItems.filter { !agents.contains($0["id"] as? String ?? "") }
     }
 
-    /// A question of the shape Claude asks, two pages, the first the design's.
     static func question(agentId: String) -> PermissionRequest {
         func q(_ header: String, _ question: String, _ options: [(String, String)]) -> JSONValue {
             .object(["header": .string(header), "question": .string(question), "multiSelect": .bool(false),
@@ -101,7 +95,6 @@ enum WalletChat {
             feedback: true)
     }
 
-    /// 6.2: the turn settled, its fold open on the last phase, the tasks, and a compaction after it.
     static var done: [TimelineItem] {
         items(
             [
@@ -128,7 +121,6 @@ enum WalletChat {
             ])
     }
 
-    /// 7.1 and 7.3: the Explore sub-agent at work with six calls, or done with nine and its report.
     static func explorer(running: Bool) -> [TimelineItem] {
         items(
             [
@@ -137,7 +129,6 @@ enum WalletChat {
             ] + explore(parent: "ag1", calls: running ? 6 : 9))
     }
 
-    /// 7.2: the agents at work on the turn, Implement with two of its own.
     static var team: [TimelineItem] {
         func calls(_ parent: String, _ n: Int, from: Int) -> [[String: Any]] {
             (0..<n).map { i in tool("\(parent)-c\(i)", parent: parent, "Read", ["kind": "read", "path": "src/wallet/f\(i).ts"], output: lines(4), at: from + i * 100) }
@@ -153,8 +144,6 @@ enum WalletChat {
                     agent("ag5", "Lint & types", status: "running", parent: "ag3", at: -17_000),
                 ])
     }
-
-    // MARK: Items
 
     private static func items(_ list: [[String: Any]]) -> [TimelineItem] {
         guard let data = try? JSONSerialization.data(withJSONObject: list), let json = String(data: data, encoding: .utf8) else { return [] }
@@ -193,7 +182,6 @@ enum WalletChat {
         return item
     }
 
-    /// The Explore sub-agent's brief and its first `calls` steps.
     private static func explore(parent: String, calls: Int) -> [[String: Any]] {
         let steps: [(String, [String: Any], String)] = [
             ("Grep", ["kind": "search", "query": "\"reconnect(\"", "path": "src/"], lines(6)),

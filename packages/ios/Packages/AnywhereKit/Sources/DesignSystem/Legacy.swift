@@ -1,9 +1,6 @@
 import Domain
 import SwiftUI
 
-// Names from before the redesign, mapped onto its tokens and components so every screen restyles at once. Move off
-// them as each screen is rebuilt; this file goes once nothing uses it.
-
 extension Palette {
     public static let textBody = text
     public static let text4 = text3

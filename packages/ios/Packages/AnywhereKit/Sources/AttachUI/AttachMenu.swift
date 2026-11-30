@@ -5,7 +5,7 @@ import SwiftUI
     import UniformTypeIdentifiers
 #endif
 
-/// Where an attached image comes from, in the order the attach menu lists them.
+/// Case order is the menu's order.
 public enum AttachSource: String, CaseIterable, Identifiable, Sendable {
     case photos, camera, file, paste
 
@@ -29,7 +29,6 @@ public enum AttachSource: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
-    /// The sources this device has now: the camera where there is one, the clipboard while it holds an image.
     @MainActor public static var available: [AttachSource] {
         #if os(iOS)
             allCases.filter {
@@ -99,8 +98,7 @@ public struct AttachMenu: View {
 }
 
 extension View {
-    /// Presents what `source` names once it's set, and hands each image it gives to `attach`; pasting takes the
-    /// clipboard at once. Lets a composer draw its own attach menu.
+    /// Lets a composer draw its own attach menu. Pasting reads the clipboard at once.
     public func attachPickers(_ source: Binding<AttachSource?>, attach: @escaping AttachMenu.Attach, unreadable: @escaping () -> Void = {}) -> some View {
         modifier(AttachPickers(source: source, attach: attach, unreadable: unreadable))
     }

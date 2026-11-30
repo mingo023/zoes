@@ -36,7 +36,6 @@ final class RowBox {
 final class TranscriptRows {
     let ids = RowIds()
     private let store: ChatStore
-    /// The time in ms; the wall clock unless a gallery scene froze it.
     private let now: () -> Int
     private var builder: RowBuilder
     private var boxes: [String: RowBox] = [:]

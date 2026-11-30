@@ -3,8 +3,6 @@ import DesignSystem
 import Domain
 import SwiftUI
 
-/// Sub-agents and commands left running past their turn, a row each that opens a sub-agent's screen or shows where a
-/// command ran; Stop ends them all, where the agent can.
 @MainActor
 struct BackgroundTray: View {
     let tasks: [Call]
@@ -75,7 +73,6 @@ struct BackgroundTray: View {
         }
     }
 
-    /// What a command last printed, as "localhost:5173".
     static func lastLine(_ output: String?) -> String? {
         output?.split(whereSeparator: \.isNewline).last { !$0.allSatisfy(\.isWhitespace) }.map { $0.trimmingCharacters(in: .whitespaces) }
     }

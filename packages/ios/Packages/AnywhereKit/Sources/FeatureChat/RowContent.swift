@@ -43,7 +43,6 @@ struct PhaseContent: Hashable, Sendable {
     var open: Bool
     /// A phase of one step that isn't a sub-agent shows just that step.
     var lone: Bool
-    /// All its steps, of which a live phase shows only the last few.
     var count: Int
     var steps: [StepContent]
 }
@@ -56,7 +55,6 @@ struct StepContent: Hashable, Sendable, Identifiable {
     var live: Bool
     /// A thought's header once it's done: "Thought for 3s", or "Thought".
     var thought: String?
-    /// A tool call that isn't a sub-agent, as its row reads.
     var tool: ToolSummary?
 }
 
@@ -249,7 +247,6 @@ struct RowBuilder {
             lone: all.count == 1 && all[0].block.call?.agent == nil, count: all.count, steps: steps)
     }
 
-    /// A call shows what it did while its phase runs, if an edit or a command, and when it failed; else it waits for a tap.
     static func opens(_ call: Call, live: Bool) -> Bool {
         if call.status == .failed { return true }
         guard live, call.agent == nil else { return false }

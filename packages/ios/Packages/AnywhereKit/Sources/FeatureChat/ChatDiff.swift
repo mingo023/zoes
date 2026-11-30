@@ -2,8 +2,7 @@ import DesignSystem
 import SwiftUI
 import Wire
 
-/// An agent's edit inline in the chat, as the design draws it: one line number (the old one for a deletion, else the
-/// new), the line with its −/+ and a tinted, barred background. Edits are short, so every row is built; long lines clip.
+/// Edits are short, so every row is built; long lines clip.
 @MainActor
 struct ChatDiff: View {
     let lines: [DiffLine]

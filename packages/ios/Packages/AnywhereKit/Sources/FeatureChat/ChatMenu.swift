@@ -1,14 +1,11 @@
 import DesignSystem
 import SwiftUI
 
-/// The menu or popover the chat has open; one at a time, and a second press on its trigger shuts it.
 enum ChatOverlay: Hashable {
     case more, context, goal, send, attach, model, access
-    /// The background tray, opened from its chip.
     case background
 }
 
-/// One row of a chat menu: its title, an optional hint under it, and its icon at the trailing edge.
 struct ChatMenuItem: Identifiable {
     var id: String { title }
     let title: String
@@ -18,7 +15,6 @@ struct ChatMenuItem: Identifiable {
     let action: @MainActor () -> Void
 }
 
-/// The design's chat menus (6.9, 6.13–6.15): rows with their icon at the trailing edge, an optional block heading them.
 @MainActor
 struct ChatMenu<Header: View>: View {
     let items: [ChatMenuItem]
@@ -69,7 +65,6 @@ extension ChatMenu where Header == EmptyView {
 }
 
 extension View {
-    /// Shuts the open menu on a tap anywhere outside it, as a system menu does.
     func dismissesOverlay(_ overlay: Binding<ChatOverlay?>) -> some View {
         self.overlay {
             if overlay.wrappedValue != nil {

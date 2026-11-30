@@ -83,7 +83,6 @@ struct SuggestList: View {
         .disabled(!enabled)
     }
 
-    /// The file's icon, its name with what was typed in bold, and its folder under it.
     private func file(_ path: String, _ query: String) -> some View {
         let slash = path.lastIndex(of: "/")
         let name = slash.map { String(path[path.index(after: $0)...]) } ?? path

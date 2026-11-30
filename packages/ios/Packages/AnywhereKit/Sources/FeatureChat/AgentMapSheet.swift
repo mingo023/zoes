@@ -3,8 +3,6 @@ import DesignSystem
 import Domain
 import SwiftUI
 
-/// Who spawned whom, as a sheet: the main agent, then each sub-agent under its spawner with how far it got. Picking a
-/// sub-agent opens its own screen in the chat's stack.
 @MainActor
 struct AgentMapSheet: View {
     let transcript: Transcript
@@ -104,7 +102,6 @@ struct AgentMapSheet: View {
             .contentShape(Rectangle())
     }
 
-    /// "9 tools · 41s", "waiting to start", or why it failed.
     private static func meta(_ s: Spawned, now: Int) -> String {
         let n = Agent.steps(s.agent).compactMap(\.call).count
         switch Agent.mark(s.call, s.agent) {
@@ -117,7 +114,6 @@ struct AgentMapSheet: View {
     }
 }
 
-/// The tree's lines beside a row: those running past it from levels above, and its own elbow into it.
 private struct Connector: View {
     let node: AgentTree
     let indent: CGFloat

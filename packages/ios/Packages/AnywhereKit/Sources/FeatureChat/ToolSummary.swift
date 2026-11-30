@@ -2,11 +2,9 @@ import ChatModel
 import DesignSystem
 import Wire
 
-/// A tool call as its row draws it: the icon, the verb, what it acted on, and what it came to.
 struct ToolSummary: Hashable, Sendable {
     enum Outcome: Hashable, Sendable {
         case none
-        /// "84 lines", "6 results".
         case count(String)
         case diff(added: Int, removed: Int)
     }
@@ -43,7 +41,6 @@ struct ToolSummary: Hashable, Sendable {
         }
     }
 
-    /// The output's lines, without the blank ones it trails.
     private static func lines(_ output: String) -> Int {
         let bytes = output.utf8
         guard let end = bytes.lastIndex(where: { $0 != 0x20 && $0 != 0x09 && $0 != 0x0A && $0 != 0x0D }) else { return 0 }
