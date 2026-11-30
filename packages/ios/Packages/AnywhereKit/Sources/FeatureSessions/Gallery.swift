@@ -35,7 +35,7 @@ public enum SessionsGallery {
                 }
             },
             scene("d2.5") { host in
-                let view = HomeView(host: host, mac: Sample.mac)
+                let view = HomeView(host: host, mac: Sample.mac, open: { _ in })
                 return home(host).overlay(alignment: .topTrailing) {
                     MenuCard([MenuSection("Sessions", leadingChecks: true, items: view.sortChoices.map(\.item)),
                               MenuSection(items: [Choice(title: "Automations", icon: .automation) {}.item])])
@@ -44,7 +44,7 @@ public enum SessionsGallery {
             },
             scene("d2.6") { home($0).overlay { ActionSheet(title: "Close Calendar drag to reschedule?", message: "The agent and its terminal end.", action: "Close Session") } },
             scene("d2.7") { host in
-                let view = HomeView(host: host, mac: Sample.mac)
+                let view = HomeView(host: host, mac: Sample.mac, open: { _ in })
                 let ferry = host.homeList().sections[0]
                 return ZStack(alignment: .topLeading) {
                     home(host).blur(radius: 8).overlay(Color.black.opacity(0.06))
@@ -75,7 +75,7 @@ public enum SessionsGallery {
             scene("d2.13") { home($0, scope: .project(HomeSample.ferry)) },
             scene("d2.14") { home($0, scope: .threads) },
             scene("d2.15") { host in
-                let view = HomeView(host: host, mac: Sample.mac)
+                let view = HomeView(host: host, mac: Sample.mac, open: { _ in })
                 let ferry = host.homeList().sections[0]
                 return home(host, scope: .project(HomeSample.ferry)).overlay(alignment: .topTrailing) {
                     MenuCard([MenuSection(items: view.projectChoices(ferry, newSession: false).map(\.item))], width: 230)
@@ -169,7 +169,7 @@ private struct ScopeStripSheet: View {
     var body: some View {
         let host = HomeSample.host()
         let sections = host.homeList().sections
-        let view = HomeView(host: host, mac: Sample.mac)
+        let view = HomeView(host: host, mac: Sample.mac, open: { _ in })
         VStack(alignment: .leading, spacing: Space.m) {
             label("As on Home · All selected, scrolls sideways")
             ScopeStrip(projects: sections, scope: .constant(.all)) { _ in EmptyView() }

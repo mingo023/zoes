@@ -60,7 +60,7 @@ struct HomeView: View {
                     ScopeStrip(projects: projects ? built.sections : [], scope: $scope) { ChoiceButtons(projectChoices($0, newSession: true)) }
                         .padding(.bottom, Space.section)
                 }
-                Group {
+                VStack(alignment: .leading, spacing: 0) {
                     if searching {
                         results(built)
                     } else {
