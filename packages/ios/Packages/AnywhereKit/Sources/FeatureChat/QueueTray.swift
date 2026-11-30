@@ -32,20 +32,20 @@ struct QueueTray: View {
             .padding(.horizontal, Space.s)
             .frame(minHeight: 28)
             ForEach(sends, id: \.id) { p in
-                HStack(spacing: Space.xs) {
-                    Text(Sticky.oneLine(p.text)).font(.system(size: 14)).foregroundStyle(Palette.text.color).lineLimit(1)
-                    Spacer(minLength: Space.s)
+                HStack(spacing: Space.s) {
+                    Text(Sticky.oneLine(p.text)).font(.system(size: 13.5)).foregroundStyle(Palette.text.color).lineLimit(1)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     if canSteer {
-                        Button { steer(p.id) } label: { Text("Steer").hitTarget() }
-                            .font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.accent.color)
+                        Button { steer(p.id) } label: { Text("Steer").hitPad() }
+                            .font(.system(size: 12, weight: .semibold)).foregroundStyle(Palette.accent.color)
                             .accessibilityHint("Sends it into the turn underway")
                     }
-                    Button { edit(p.id) } label: { Icon.edit.image(size: 14).font(.system(size: 13)).hitTarget() }.accessibilityLabel("Edit queued message")
-                    Button { remove(p.id) } label: { Icon.close.image(size: 13).font(.system(size: 12)).hitTarget() }.accessibilityLabel("Remove queued message")
+                    Button { edit(p.id) } label: { Icon.edit.image(size: 14).font(.system(size: 13)).hitPad() }.accessibilityLabel("Edit queued message")
+                    Button { remove(p.id) } label: { Icon.close.image(size: 14).font(.system(size: 12)).hitPad() }.accessibilityLabel("Remove queued message")
                 }
                 .buttonStyle(.plain)
-                .foregroundStyle(Palette.text2.color)
-                .padding(.leading, Space.s)
+                .foregroundStyle(Palette.text3.color)
+                .padding(.horizontal, Space.s)
                 .frame(minHeight: 36)
                 .trayRow()
             }

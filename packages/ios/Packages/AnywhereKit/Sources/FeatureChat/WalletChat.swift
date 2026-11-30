@@ -40,7 +40,7 @@ enum WalletChat {
         ]
     }
 
-    /// 6.5 and 6.6: an earlier turn's commands still running under the turn at work.
+    /// 6.5 and 6.6: an earlier turn's commands still running under the turn at work, without its sub-agents.
     static func running(background: Int) -> [TimelineItem] {
         let commands = [("pnpm dev", "Start the dev server"), ("tsc --watch", "Watch types"), ("pnpm test --watch", "Watch tests")].prefix(background)
         let earlier: [[String: Any]] =
@@ -49,7 +49,15 @@ enum WalletChat {
                 tool("bg\(i)", "Bash", ["kind": "shell", "command": c.0, "description": c.1], status: "running", at: -790_000 + i * 1000)
             }
             + [["id": "r0", "kind": "result", "ok": true, "durationMs": 9_000, "ts": start - 780_000]]
-        return items(earlier + runningItems)
+        return items(earlier + soloItems)
+    }
+
+    /// The turn at work without its sub-agents, as the composer's frames show it.
+    static var solo: [TimelineItem] { items(soloItems) }
+
+    private static var soloItems: [[String: Any]] {
+        let agents: Set<String> = ["ag1", "ag2", "ag1-c1", "a0"]
+        return runningItems.filter { !agents.contains($0["id"] as? String ?? "") }
     }
 
     /// A question of the shape Claude asks, two pages, the first the design's.

@@ -12,16 +12,17 @@ struct JumpPill: View {
             action()
         } label: {
             HStack(spacing: 6) {
-                Text("↓").foregroundStyle(Palette.text2.color)
-                Text("Scroll to bottom").foregroundStyle(Palette.text.color)
+                Image(systemName: "arrow.down").font(.system(size: 12, weight: .medium))
+                Text("Scroll to bottom")
             }
-            .font(ChatFont.small.weight(.medium))
-            .padding(.horizontal, 14)
+            .font(.system(size: 13, weight: .medium))
+            .foregroundStyle(Palette.text.color)
+            .padding(.horizontal, 12)
             .frame(height: 32)
-            .background(Palette.popover.color, in: Capsule())
-            .overlay(Capsule().strokeBorder(Palette.hairline.color))
-            .shadow(color: .black.opacity(0.12), radius: 8, y: 2)
-            .hitTarget()
+            .background(Palette.surface.color, in: Capsule())
+            .overlay(Capsule().strokeBorder(Palette.line.color, lineWidth: Border.width))
+            .floatingShadow()
+            .hitPad()
         }
         .buttonStyle(.plain)
         .transition(.opacity.combined(with: .offset(y: 2)))

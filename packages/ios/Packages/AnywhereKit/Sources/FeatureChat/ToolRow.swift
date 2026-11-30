@@ -111,12 +111,17 @@ struct ToolOutput: View {
 extension View {
     /// The card a tool's diff or output opens in, under its line past the icon.
     func toolCard() -> some View {
+        codeCard()
+            .padding(.leading, 32)
+            .padding(.top, 2)
+            .padding(.bottom, Space.xs)
+    }
+
+    /// Code on its own card: the code background inside a hairline.
+    func codeCard() -> some View {
         let shape = RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
         return background(Palette.codeBackground.color, in: shape)
             .clipShape(shape)
             .overlay(shape.strokeBorder(Palette.line.color, lineWidth: Border.width))
-            .padding(.leading, 32)
-            .padding(.top, 2)
-            .padding(.bottom, Space.xs)
     }
 }

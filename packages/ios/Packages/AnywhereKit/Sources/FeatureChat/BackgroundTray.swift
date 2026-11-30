@@ -37,27 +37,27 @@ struct BackgroundTray: View {
                     .buttonStyle(.plain)
                     .accessibilityLabel("Hide")
             }
-            .font(.system(size: 13))
+            .font(.system(size: 12, weight: .semibold))
             .foregroundStyle(Palette.text2.color)
             .padding(.horizontal, Space.s)
-            .frame(minHeight: 28)
+            .frame(minHeight: 30)
             ForEach(tasks, id: \.id) { call in
                 Button {
                     show(call.id)
                 } label: {
-                    HStack(spacing: 10) {
+                    HStack(spacing: Space.s) {
                         Group {
-                            if let agent = call.agent { AgentMark(mark: Agent.mark(call, agent), size: 12) } else { StatusGlyph(.working, size: 12) }
+                            if let agent = call.agent { AgentMark(mark: Agent.mark(call, agent), size: 11) } else { StatusGlyph(.working, size: 11) }
                         }
-                        .frame(width: 16)
+                        .frame(width: 14)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(Background.name(call)).font(call.agent == nil ? .system(size: 13.5, weight: .medium, design: .monospaced) : .system(size: 14))
+                            Text(Background.name(call)).font(call.agent == nil ? .system(size: 12.5, weight: .medium, design: .monospaced) : .system(size: 13.5))
                                 .foregroundStyle(Palette.text.color).lineLimit(1)
                             TimelineView(.periodic(from: .now, by: 1)) { context in
                                 let ran = TimeText.elapsed(seconds: AgentMap.ranMs(call, Int(context.date.timeIntervalSince1970 * 1000)) / 1000)
                                 Text([Background.doing(call), ran].compactMap(\.self).joined(separator: " · ")).monospacedDigit()
                             }
-                            .font(.system(size: 12))
+                            .font(.system(size: 11))
                             .foregroundStyle(Palette.text2.color)
                             .lineLimit(1)
                         }
@@ -65,7 +65,7 @@ struct BackgroundTray: View {
                         Image(systemName: call.agent != nil ? "chevron.right" : "arrow.up").font(.system(size: 11, weight: .semibold))
                             .foregroundStyle(Palette.text3.color)
                     }
-                    .padding(.horizontal, 10)
+                    .padding(.horizontal, Space.s)
                     .frame(minHeight: 48)
                     .contentShape(Rectangle())
                     .trayRow()

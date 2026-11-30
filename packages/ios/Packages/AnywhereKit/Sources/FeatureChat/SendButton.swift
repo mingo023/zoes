@@ -35,9 +35,14 @@ struct SendButton: View {
         .padding(.trailing, choose != nil && !armed ? 6 : 0)
         .background {
             if choose != nil && !armed {
-                Capsule().fill(Palette.text.color)
-                    .overlay(Capsule().strokeBorder(Palette.bg.color, lineWidth: choosing ? 1.5 : 0).padding(1.5))
-                    .overlay(Capsule().strokeBorder(Palette.text.color, lineWidth: choosing ? 1.5 : 0).padding(-1.5))
+                let ring = Capsule(style: .circular)
+                ring.fill(Palette.text.color)
+                    .overlay {
+                        if choosing {
+                            ring.strokeBorder(Palette.bg.color, lineWidth: 1.5).padding(1.5)
+                            ring.strokeBorder(Palette.text.color, lineWidth: 1.5).padding(-1.5)
+                        }
+                    }
             }
         }
         .buttonStyle(.plain)

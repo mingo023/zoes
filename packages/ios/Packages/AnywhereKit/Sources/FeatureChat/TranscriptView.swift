@@ -91,23 +91,11 @@ struct TranscriptView: View {
 
     @State private var scroll = ScrollState()
     @State private var spacer: CGFloat = 0
-    @State private var floating: Floating
+    @State private var floating = Floating()
     @State private var flash: String?
     @State private var halted = false
     @State private var made = Made()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    /// `floating` sets where the list starts out scrolled back to, for a gallery scene that can't scroll.
-    init(
-        store: ChatStore, showing: Binding<String?>, openLink: @escaping (MarkdownLink) -> Void, openAgent: @escaping (_ callId: String) -> Void,
-        floating: Floating = Floating()
-    ) {
-        self.store = store
-        _showing = showing
-        self.openLink = openLink
-        self.openAgent = openAgent
-        _floating = State(initialValue: floating)
-    }
 
     /// The rows, made once per store. Not observed: the list reads their ids and each row its own box.
     private final class Made {
@@ -353,7 +341,7 @@ struct TranscriptView: View {
             return
         }
         let next = Sticky.nextPrompt(rows, top: top.ix).flatMap { n in built.first { $0.ix == n } }
-        let shift = Sticky.pushed(bottom: Sticky.marginTop + Sticky.height, next: next.map { Double($0.minY) }).rounded()
+        let shift = Sticky.pushed(bottom: Sticky.marginTop + StickyPrompt.height, next: next.map { Double($0.minY) }).rounded()
         let now = Stuck(row: ix, shift: shift)
         if now != floating.stuck { floating.stuck = now }
     }
@@ -410,8 +398,13 @@ private struct StickyOverlay: View {
     let tap: (_ id: String) -> Void
 
     var body: some View {
-        ZStack {
-            if let stuck = floating.stuck { card(stuck) }
+        ZStack(alignment: .top) {
+            if let stuck = floating.stuck {
+                LinearGradient(stops: [.init(color: Palette.bg.color, location: 0.6), .init(color: Palette.bg.color.opacity(0), location: 1)], startPoint: .top, endPoint: .bottom)
+                    .frame(height: 80)
+                    .allowsHitTesting(false)
+                card(stuck)
+            }
         }
         .animation(.easeOut(duration: 0.22), value: floating.stuck?.row)
     }
@@ -424,7 +417,7 @@ private struct StickyOverlay: View {
         {
             let (text, images) = splitImages(prompt.text)
             let id = session.ids[stuck.row]
-            StickyPrompt(text: text, images: images, at: prompt.at, shift: stuck.shift) { tap(id) }
+            StickyPrompt(text: text, images: images.count, at: prompt.at, shift: stuck.shift) { tap(id) }
         }
     }
 }

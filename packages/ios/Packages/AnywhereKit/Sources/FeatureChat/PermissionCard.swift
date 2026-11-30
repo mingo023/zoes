@@ -20,29 +20,27 @@ struct PermissionCard: View {
     @State private var reply = ""
 
     var body: some View {
-        let (glyph, verb, what) = permissionSubject(ask.tool, ask.toolName)
-        VStack(alignment: .leading, spacing: Space.m) {
+        let (glyph, _, what) = permissionSubject(ask.tool, ask.toolName)
+        VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 10) {
-                Circle().fill(Palette.waitingDot.color).frame(width: 8, height: 8)
-                    .padding(3).overlay(Circle().strokeBorder(Palette.waitingBackground.color, lineWidth: 3))
-                VStack(alignment: .leading, spacing: 1) {
-                    Text("Allow \(ask.toolName)?").font(ChatFont.body.weight(.semibold)).foregroundStyle(Palette.text.color)
-                    Text("\(who) is paused until you answer").font(ChatFont.caption).foregroundStyle(Palette.text3.color)
+                Image(systemName: glyph.symbol).font(.system(size: 14, weight: .medium)).foregroundStyle(Palette.amber.color)
+                    .frame(width: 32, height: 32)
+                    .background(Palette.amberBackground.color, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Allow \(ask.toolName)?").font(.system(size: 15, weight: .semibold)).foregroundStyle(Palette.text.color)
+                    Text("\(who) is paused until you answer").font(ChatFont.caption).foregroundStyle(Palette.text2.color)
                 }
             }
-            HStack(alignment: .top, spacing: 8) {
-                Image(systemName: glyph.symbol).font(.system(size: 12)).foregroundStyle(Palette.text3.color).frame(width: 16)
-                ScrollView {
-                    Text("\(Text(verb).foregroundStyle(Palette.text3.color)) \(Text(what))")
-                        .font(ChatFont.mono).foregroundStyle(Palette.text.color)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .textSelection(.enabled)
-                }
-                .frame(maxHeight: 120)
-                .fixedSize(horizontal: false, vertical: true)
+            ScrollView {
+                Text(what).font(.system(size: 12.5, design: .monospaced)).foregroundStyle(Palette.text.color)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .textSelection(.enabled)
+                    .padding(EdgeInsets(top: 10, leading: 12, bottom: 10, trailing: 12))
             }
-            .padding(Space.s)
-            .background(Palette.well.color, in: RoundedRectangle(cornerRadius: Radius.small))
+            .frame(maxHeight: 120)
+            .fixedSize(horizontal: false, vertical: true)
+            .codeCard()
+            .padding(.top, Space.m)
             if answerable {
                 if replying {
                     TextField("Tell the agent what to do instead", text: $reply, axis: .vertical)
@@ -51,51 +49,41 @@ struct PermissionCard: View {
                         .focused(focus, equals: .reply)
                         .textFieldStyle(.plain)
                         .padding(Space.s)
-                        .background(Palette.fill2.color, in: RoundedRectangle(cornerRadius: Radius.small))
+                        .background(Palette.fill.color, in: RoundedRectangle(cornerRadius: Radius.small))
+                        .padding(.top, Space.s)
                         .onAppear { focus.wrappedValue = .reply }
                 }
-                HStack(spacing: Space.s) {
-                    button("Deny", primary: false, destructive: true) {
+                ButtonRow(primary: 1.25) {
+                    Button("Deny", role: .destructive) {
                         Haptics.warning()
                         deny(nil)
                     }
+                    .buttonStyle(ActionButtonStyle(.secondary, fullWidth: true))
                     .keyboardShortcut(.escape, modifiers: [])
                     if feedback {
                         if replying {
-                            button("Send reply", primary: false) { deny(reply) }.disabled(reply.allSatisfy(\.isWhitespace))
+                            Button("Send") { deny(reply) }.disabled(reply.allSatisfy(\.isWhitespace))
+                                .buttonStyle(ActionButtonStyle(.secondary, fullWidth: true))
                         } else {
-                            button("Reply", primary: false) { replying = true }
+                            Button("Reply") { replying = true }.buttonStyle(ActionButtonStyle(.secondary, fullWidth: true))
                         }
                     }
-                    Spacer(minLength: 0)
-                    if sent { ProgressView().controlSize(.small) }
-                    button("Allow once", primary: true) {
+                    Button {
                         Haptics.success()
                         allow()
+                    } label: {
+                        if sent { RingSpinner(size: 16, tint: Palette.textInverse) } else { Text("Allow once") }
                     }
+                    .buttonStyle(ActionButtonStyle(.primary, fullWidth: true))
                     // Return while typing a reply mustn't allow what the reply argues against.
                     .keyboardShortcut(replying ? nil : KeyboardShortcut(.return, modifiers: []))
                 }
                 .disabled(sent || !online)
-                .opacity(sent || !online ? 0.5 : 1)
+                .padding(.top, 14)
             }
         }
-        .padding(Space.m)
-        .background(Palette.surface.color, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Palette.waitingBackground.color, lineWidth: 1))
+        .padding(Space.l)
+        .composerCard()
         .transition(.opacity)
-    }
-
-    private func button(_ title: String, primary: Bool, destructive: Bool = false, action: @escaping () -> Void) -> some View {
-        Button(role: destructive ? .destructive : nil, action: action) {
-            Text(title)
-                .font(ChatFont.small.weight(.semibold))
-                .foregroundStyle((primary ? Palette.onText : destructive ? Palette.failedText : Palette.text).color)
-                .padding(.horizontal, 14)
-                .frame(minHeight: 36)
-                .background((primary ? Palette.text : destructive ? Palette.failedBackground : Palette.fill3).color, in: Capsule())
-                .hitTarget()
-        }
-        .buttonStyle(.plain)
     }
 }

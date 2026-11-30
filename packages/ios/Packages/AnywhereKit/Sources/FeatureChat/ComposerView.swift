@@ -243,8 +243,8 @@ struct ComposerView: View {
                         .foregroundStyle(Palette.accent.color)
                         .padding(.horizontal, 10)
                         .frame(height: 26)
-                        .background(Palette.accentBackground.color, in: Capsule())
-                        .overlay(Capsule().strokeBorder(Palette.accent.color, lineWidth: overlay == .goal ? 1.5 : 0))
+                        .background(Palette.accentBackground.color, in: Capsule(style: .circular))
+                        .overlay { if overlay == .goal { Capsule(style: .circular).strokeBorder(Palette.accent.color, lineWidth: Border.width) } }
                         .hitPad(9)
                     }
                     .buttonStyle(.plain)
@@ -326,8 +326,8 @@ struct ComposerView: View {
         return ChatMenu(items: items, width: 298) {
             VStack(alignment: .leading, spacing: 4) {
                 Text("Goal").font(.system(size: 12, weight: .medium)).foregroundStyle(Palette.text2.color)
-                Text(goal.objective).font(.system(size: 14)).foregroundStyle(Palette.text.color).fixedSize(horizontal: false, vertical: true)
-                if let spent = GoalPill.spent(goal) {
+                Text(goal.objective).font(.system(size: 13.5)).foregroundStyle(Palette.text.color).fixedSize(horizontal: false, vertical: true)
+                if let spent = Self.spent(goal) {
                     Text(spent).font(.system(size: 11.5, weight: .medium, design: .monospaced)).foregroundStyle(Palette.text2.color)
                 }
             }
@@ -340,6 +340,12 @@ struct ComposerView: View {
                     .padding(.trailing, 18).padding(.bottom, RowHeight.single + 17).allowsHitTesting(false)
             }
         }
+    }
+
+    /// "48.2k tokens" as the design has it; with a budget, both in full.
+    private static func spent(_ goal: Goal) -> String? {
+        guard (goal.tokenBudget ?? 0) == 0 else { return GoalPill.spent(goal) }
+        return goal.tokensUsed.flatMap { $0 > 0 ? AgentMap.tokens($0) : nil }
     }
 
     private func sendGoal(_ action: String) {
@@ -452,8 +458,8 @@ struct ComposerView: View {
             ViewThatFits(in: .horizontal) {
                 settings(.full)
                 settings(.short)
-                settings(.compact)
-                ScrollView(.horizontal) { settings(.icons) }
+                settings(.mark)
+                ScrollView(.horizontal) { settings(.compact) }
                     .scrollIndicators(.never)
                     .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
             }
@@ -479,7 +485,7 @@ struct ComposerView: View {
                 let (model, effort) = ModelPill.label(agent)
                 Button { toggle(.model) } label: {
                     DesignSystem.ModelPill(
-                        provider: agent.provider, model: fit == .icons ? nil : model, effort: fit == .full ? effort : nil,
+                        provider: agent.provider, model: fit <= .short ? model : nil, effort: fit == .full ? effort : nil,
                         state: !editable ? .readOnly : overlay == .model ? .open : .closed)
                 }
                 .buttonStyle(.plain)
@@ -488,7 +494,7 @@ struct ComposerView: View {
                     let editable = store.setsAccess
                     Button { toggle(.access) } label: {
                         ComposerPill(
-                            fit <= .short ? AccessPill.label(access) : nil, icon: AccessMenu.icon(access),
+                            fit <= .mark ? AccessPill.label(access) : nil, icon: AccessMenu.icon(access),
                             state: !editable ? .readOnly : overlay == .access ? .open : .closed)
                     }
                     .buttonStyle(.plain)
@@ -503,7 +509,8 @@ struct ComposerView: View {
     @ViewBuilder
     private func agentsChip(_ fit: PillFit) -> some View {
         let map = store.agents
-        let (live, full) = AgentMap.chipLabel(map)
+        let (live, label) = AgentMap.chipLabel(map)
+        let full = live ? "\(label) running" : label
         if !map.isEmpty && (live || mapOpen) {
             Button {
                 Haptics.tap()
@@ -511,7 +518,7 @@ struct ComposerView: View {
             } label: {
                 HStack(spacing: 6) {
                     StatusGlyph(live ? .working : .done, size: 11)
-                    Text(fit == .full ? full : AgentMap.chipCount(map))
+                    Text(fit <= .mark ? full : AgentMap.chipCount(map))
                 }
                 .font(.system(size: 12.5, weight: .medium))
                 .foregroundStyle(Palette.text.color)
@@ -558,10 +565,10 @@ struct ComposerView: View {
     private var efforts: [String] { store.info?.efforts ?? [] }
 }
 
-/// How much of each pill the composer's bar has room for: everything; then without the effort and the agents chip's
-/// words; then without the access's; then the leading marks alone.
+/// How much of each pill the composer's bar has room for: everything; then the model without its effort; then the
+/// model's mark alone; then the access and agents chip without their words too.
 enum PillFit: Comparable {
-    case full, short, compact, icons
+    case full, short, mark, compact
 }
 
 /// The queue tray; its own view, so only it reads the session that every stream frame changes.
