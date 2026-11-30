@@ -40,6 +40,11 @@ impl<P> Videos<P> {
         }
     }
 
+    /// Whether `pane` still waits on a page for `path`, so one opened for a video paged past isn't built for nothing.
+    pub fn opening(&self, pane: PaneId, path: &str) -> bool {
+        matches!(self.players.get(&pane), Some((playing, None)) if playing == path)
+    }
+
     pub fn page(&self, pane: PaneId, path: &str) -> Option<&Result<P, String>> {
         self.players.get(&pane).filter(|(playing, _)| playing == path).and_then(|(_, page)| page.as_ref())
     }
@@ -87,7 +92,9 @@ mod tests {
     fn a_page_that_opens_after_its_pane_moved_on_is_dropped() {
         let mut videos = Videos::<u32>::default();
         videos.wants(0, "/r/a.mp4");
+        assert!(videos.opening(0, "/r/a.mp4"));
         videos.wants(0, "/r/b.mp4");
+        assert!(!videos.opening(0, "/r/a.mp4"));
         videos.opened(0, "/r/a.mp4", Ok(1));
         assert_eq!(videos.page(0, "/r/b.mp4"), None);
         videos.opened(0, "/r/b.mp4", Ok(2));

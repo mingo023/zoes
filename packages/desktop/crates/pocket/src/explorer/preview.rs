@@ -529,7 +529,7 @@ impl FileView {
             let (weak, path, parent) = (model.downgrade(), path.to_string(), web::Parent::of(&*window));
             // Opening a page runs the platform's message loop, which polls the app's queued tasks, so it must not happen while render holds the app.
             cx.spawn(async move |_, cx| {
-                if weak.upgrade().is_none() {
+                if !weak.read_with(cx, |m, _| m.videos.opening(pane, &path)).unwrap_or(false) {
                     return;
                 }
                 let page = match parent {
