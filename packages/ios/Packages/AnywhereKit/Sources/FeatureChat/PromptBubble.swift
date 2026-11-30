@@ -33,6 +33,7 @@ struct BubbleBody: View {
     let images: [String]
     @State private var expanded = false
     @State private var fullHeight: CGFloat = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var collapses: Bool { fullHeight > CGFloat(Bubble.collapsedLines) * Self.lineHeight + 1 }
 
@@ -49,7 +50,8 @@ struct BubbleBody: View {
                         }
                     if collapses {
                         Button {
-                            withAnimation(.timingCurve(0.22, 1, 0.36, 1, duration: Bubble.tween(fullHeight - CGFloat(Bubble.collapsedLines) * Self.lineHeight))) {
+                            let tween = Bubble.tween(fullHeight - CGFloat(Bubble.collapsedLines) * Self.lineHeight)
+                            withAnimation(reduceMotion ? nil : .timingCurve(0.22, 1, 0.36, 1, duration: tween)) {
                                 expanded.toggle()
                             }
                         } label: {

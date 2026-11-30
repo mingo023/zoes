@@ -98,7 +98,7 @@ struct ChatScreen: View {
         }
         .sheet(isPresented: $mapOpen) {
             AgentMapSheet(transcript: store.session.transcript, provider: store.provider, title: store.summary?.title ?? "", openAgent: openAgent)
-                .presentationDetents([.medium, .large])
+                .presentationDetents([.height(540), .large])
                 .presentationDragIndicator(.hidden)
         }
     }

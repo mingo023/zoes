@@ -2,8 +2,8 @@ import DesignSystem
 import Stores
 import SwiftUI
 
-/// The draft's images as 56 pt tiles, each with a × to remove; one still uploading turns, one that failed is red and
-/// says why under the tiles, with Retry and Remove. `locked` while an armed send waits on them.
+/// The draft's images as 56 pt tiles, removed from a long press's menu; one still uploading turns, one that failed is
+/// red and says why under the tiles, with Retry and Remove. `locked` while an armed send waits on them.
 @MainActor
 public struct AttachmentStrip: View {
     let images: [ChatStore.Attachment]
@@ -23,30 +23,12 @@ public struct AttachmentStrip: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 6) {
                     ForEach(images) { image in
-                        thumbnail(image)
-                            .frame(width: 56, height: 56)
-                            .clipShape(RoundedRectangle(cornerRadius: Radius.small))
-                            .overlay(RoundedRectangle(cornerRadius: Radius.small).strokeBorder((image.failed ? Palette.failed : Palette.line).color))
-                            .overlay {
-                                if image.path == nil && !image.failed { ProgressView().controlSize(.small) }
-                                if image.failed {
-                                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.white, Palette.failed.color)
-                                }
+                        AttachmentTile(image: image)
+                            .contextMenu {
+                                if !locked { Button("Remove", systemImage: "xmark", role: .destructive) { detach(image.id) } }
                             }
-                            .overlay(alignment: .topTrailing) {
-                                if !locked {
-                                    Button {
-                                        detach(image.id)
-                                    } label: {
-                                        Image(systemName: "xmark.circle.fill").font(.system(size: 16)).foregroundStyle(.white, .black.opacity(0.6))
-                                            .padding(2)
-                                            .frame(width: HitTarget.minimum, height: HitTarget.minimum, alignment: .topTrailing)
-                                            .contentShape(Rectangle())
-                                    }
-                                    .buttonStyle(.plain)
-                                    .accessibilityLabel("Remove \(image.name)")
-                                }
-                            }
+                            .accessibilityLabel(image.name)
+                            .accessibilityAction(named: "Remove") { if !locked { detach(image.id) } }
                     }
                 }
             }
@@ -64,23 +46,5 @@ public struct AttachmentStrip: View {
         .font(.system(size: 12))
         .buttonStyle(.plain)
         .foregroundStyle(Palette.text.color)
-    }
-
-    @ViewBuilder
-    private func thumbnail(_ image: ChatStore.Attachment) -> some View {
-        if let data = image.thumbnail, let picture = Self.image(data) {
-            picture.resizable().scaledToFill()
-        } else {
-            Image(systemName: "photo").foregroundStyle(Palette.text3.color).frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(Palette.fill.color)
-        }
-    }
-
-    static func image(_ data: Data) -> Image? {
-        #if os(iOS)
-            UIImage(data: data).map { Image(uiImage: $0) }
-        #else
-            NSImage(data: data).map { Image(nsImage: $0) }
-        #endif
     }
 }

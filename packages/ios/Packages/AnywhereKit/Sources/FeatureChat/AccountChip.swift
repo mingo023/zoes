@@ -37,7 +37,7 @@ struct AccountChip: View {
         .buttonStyle(.plain)
         .popover(isPresented: $open) {
             ZStack {
-                if switching { switchPage.transition(.offset(x: 48).combined(with: .opacity)) } else { usagePage.transition(.offset(x: -48).combined(with: .opacity)) }
+                if switching { switchPage.motionTransition(.offset(x: 48).combined(with: .opacity)) } else { usagePage.motionTransition(.offset(x: -48).combined(with: .opacity)) }
             }
             .animation(.easeOut(duration: 0.24), value: switching)
             .padding(Space.m)

@@ -98,7 +98,7 @@ struct ComposerView: View {
             }
             footer
         }
-        .animation(.easeOut(duration: 0.2), value: store.mode)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: store.mode)
         .padding(.horizontal, Space.l)
         .padding(.bottom, Space.s)
         .frame(maxWidth: 760)
