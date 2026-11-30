@@ -19,7 +19,7 @@ use std::ops::Deref;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 use store::prefs::files::{Autosave, Files};
 use theme::*;
 use ui::Segment;
@@ -30,6 +30,9 @@ use workspace::{Doc, Tab};
 const MAX_BYTES: u64 = 50 * 1024 * 1024;
 /// Each keystroke copies the whole text out of the editor to keep the draft, ~0.8ms a megabyte, so past this a file only previews.
 const MAX_EDIT_BYTES: usize = 4 * 1024 * 1024;
+
+/// A file's size and last change. Git refreshes load every shown file, so one whose stamp holds isn't read again.
+pub type Stamp = (u64, SystemTime);
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Preview {
@@ -101,12 +104,13 @@ pub fn preview(path: &str) -> Preview {
     }
 }
 
-/// What a file shows as and its diff against HEAD when git reports it changed.
-pub fn load(path: &str, changed: bool) -> (String, Preview, Vec<Line>) {
-    let preview = preview(path);
+/// What a file shows as, `None` while it still has the stamp `known`, and its diff against HEAD when git reports it changed.
+pub fn load(path: &str, changed: bool, known: Option<Stamp>) -> (String, Option<Preview>, Option<Stamp>, Vec<Line>) {
+    let stamp = fs_for(path).stamp(Path::new(path));
+    let preview = (stamp.is_none() || stamp != known).then(|| preview(path));
     let dir = Path::new(path).parent().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
     let diff = if changed { git::file_diff(&hosts::runner_for(&dir), &dir, path) } else { Vec::new() };
-    (path.to_string(), preview, diff)
+    (path.to_string(), preview, stamp, diff)
 }
 
 /// `path` relative to `root`, or whole when it lies outside.
@@ -185,6 +189,7 @@ pub struct CodeSync {
 pub struct FilePane<V = Views> {
     pub(crate) file: Option<String>,
     pub(crate) preview: Option<Preview>,
+    pub(crate) stamp: Option<Stamp>,
     pub(crate) diff: Vec<git::Line>,
     pub(crate) stale: bool,
     pub(crate) code_file: Option<String>,
@@ -201,6 +206,7 @@ impl<V> Default for FilePane<V> {
         Self {
             file: None,
             preview: None,
+            stamp: None,
             diff: Vec::new(),
             stale: false,
             code_file: None,
@@ -218,21 +224,24 @@ impl<V> FilePane<V> {
         if self.file.as_ref() != Some(&path) {
             self.file = Some(path);
             self.preview = None;
+            self.stamp = None;
             self.diff.clear();
             self.stale = true;
             self.md_source = source;
         }
     }
 
-    /// Shows `file` unless another file was opened while it loaded; returns whether anything changed.
-    pub fn apply(&mut self, (path, preview, lines): (String, Preview, Vec<Line>)) -> bool {
+    /// Shows `file` unless another file was opened while it loaded, keeping the text when it wasn't read again; returns whether anything changed.
+    pub fn apply(&mut self, (path, preview, stamp, lines): (String, Option<Preview>, Option<Stamp>, Vec<Line>)) -> bool {
         if self.file.as_ref() != Some(&path) {
             return false;
         }
-        let preview = Some(preview);
-        let fresh = preview != self.preview || lines != self.diff;
+        let fresh = lines != self.diff || preview.as_ref().is_some_and(|p| self.preview.as_ref() != Some(p));
         self.stale |= fresh;
-        (self.preview, self.diff) = (preview, lines);
+        if let Some(preview) = preview {
+            (self.preview, self.stamp) = (Some(preview), stamp);
+        }
+        self.diff = lines;
         fresh
     }
 
@@ -248,8 +257,9 @@ impl<V> FilePane<V> {
         self.text().is_some() && language_for(self.file.as_deref().unwrap_or_default()) == "markdown"
     }
 
+    /// Judged on the file as read, so typing past the limit doesn't lock the editor mid-edit.
     pub fn editable(&self) -> bool {
-        self.code_text.len() <= MAX_EDIT_BYTES
+        self.text().is_none_or(|t| t.len() <= MAX_EDIT_BYTES)
     }
 }
 
@@ -281,7 +291,7 @@ impl<V> PreviewState<V> {
         self.panes.entry(pane).or_default().open(path, source);
     }
 
-    pub fn apply(&mut self, pane: PaneId, file: (String, Preview, Vec<Line>)) -> bool {
+    pub fn apply(&mut self, pane: PaneId, file: (String, Option<Preview>, Option<Stamp>, Vec<Line>)) -> bool {
         self.panes.get_mut(&pane).is_some_and(|f| f.apply(file))
     }
 
@@ -519,6 +529,9 @@ impl FileView {
             let (weak, path, parent) = (model.downgrade(), path.to_string(), web::Parent::of(&*window));
             // Opening a page runs the platform's message loop, which polls the app's queued tasks, so it must not happen while render holds the app.
             cx.spawn(async move |_, cx| {
+                if weak.upgrade().is_none() {
+                    return;
+                }
                 let page = match parent {
                     Some(parent) => web::Page::new(&web::file_url(&path), &parent, |_| {}).map(Rc::new).map_err(|e| e.to_string()),
                     None => Err("the window has no handle".into()),
@@ -677,7 +690,7 @@ impl Desktop {
     pub fn load_file(&mut self, pane: PaneId, cx: &mut Context<Self>) {
         let Some(path) = self.preview.read(cx).file(pane).map(str::to_string) else { return };
         let changed = self.file_status(&path, cx).is_some();
-        let task = cx.background_executor().spawn(async move { load(&path, changed) });
+        let task = cx.background_executor().spawn(async move { load(&path, changed, None) });
         cx.spawn(async move |this, cx| {
             let file = task.await;
             this.update(cx, |d, cx| {
@@ -719,7 +732,7 @@ impl Desktop {
 
 #[cfg(test)]
 mod tests {
-    use super::{Body, FilePane, MAX_BYTES, MAX_EDIT_BYTES, Mark, Preview, PreviewState, classify, decode, preview, relative, size};
+    use super::{Body, FilePane, MAX_BYTES, MAX_EDIT_BYTES, Mark, Preview, PreviewState, classify, decode, load, preview, relative, size};
     use crate::desktop::MAIN;
     use git::{Kind, Line};
     use workspace::tree::PaneId;
@@ -744,10 +757,12 @@ mod tests {
     }
 
     #[test]
-    fn text_past_4mb_previews_without_editing() {
-        let editable = |n| FilePane::<()> { code_text: "a".repeat(n).into(), ..Default::default() }.editable();
-        assert!(editable(MAX_EDIT_BYTES));
-        assert!(!editable(MAX_EDIT_BYTES + 1));
+    fn text_past_4mb_previews_without_editing_and_typing_past_it_keeps_the_editor() {
+        let pane =
+            |read: usize, typed: usize| FilePane::<()> { preview: Some(text(&"a".repeat(read))), code_text: "a".repeat(typed).into(), ..Default::default() };
+        assert!(pane(MAX_EDIT_BYTES, 0).editable());
+        assert!(!pane(MAX_EDIT_BYTES + 1, 0).editable());
+        assert!(pane(MAX_EDIT_BYTES, MAX_EDIT_BYTES + 1).editable());
     }
 
     #[test]
@@ -789,6 +804,20 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
+    #[test]
+    fn a_refresh_reads_a_file_again_only_once_its_stamp_changes() {
+        let dir = std::env::temp_dir().join(format!("pocket-stamp-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("a.rs").to_string_lossy().into_owned();
+        std::fs::write(&path, "a\n").unwrap();
+        let (_, first, stamp, _) = load(&path, false, None);
+        assert_eq!((first, stamp.is_some()), (Some(text("a\n")), true));
+        assert_eq!(load(&path, false, stamp).1, None);
+        std::fs::write(&path, "ab\n").unwrap();
+        assert_eq!(load(&path, false, stamp).1, Some(text("ab\n")));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
     const OTHER: PaneId = 1;
 
     fn opened(path: &str) -> PreviewState<()> {
@@ -808,27 +837,38 @@ mod tests {
     #[test]
     fn a_load_for_a_file_no_longer_shown_is_dropped() {
         let mut state = opened("/r/b.rs");
-        assert!(!state.apply(MAIN, ("/r/a.rs".into(), text("a"), Vec::new())));
+        assert!(!state.apply(MAIN, ("/r/a.rs".into(), Some(text("a")), None, Vec::new())));
         let f = main(&mut state);
         assert_eq!((f.file.as_deref(), f.preview.clone()), (Some("/r/b.rs"), None));
+    }
+
+    #[test]
+    fn a_load_that_did_not_read_the_file_again_keeps_its_text_and_stamp() {
+        let mut state = opened("/r/a.rs");
+        let stamp = Some((2, std::time::SystemTime::UNIX_EPOCH));
+        state.apply(MAIN, ("/r/a.rs".into(), Some(text("a\n")), stamp, Vec::new()));
+        main(&mut state).stale = false;
+        assert!(!state.apply(MAIN, ("/r/a.rs".into(), None, None, Vec::new())));
+        let f = main(&mut state);
+        assert_eq!((f.preview.clone(), f.stamp, f.stale), (Some(text("a\n")), stamp, false));
     }
 
     #[test]
     fn a_load_for_the_shown_file_changes_it_only_when_its_content_differs() {
         let mut state = opened("/r/a.rs");
         main(&mut state).stale = false;
-        assert!(state.apply(MAIN, ("/r/a.rs".into(), text("a"), Vec::new())));
+        assert!(state.apply(MAIN, ("/r/a.rs".into(), Some(text("a")), None, Vec::new())));
         let f = main(&mut state);
         assert_eq!((f.preview.clone(), f.stale), (Some(text("a")), true));
         f.stale = false;
-        assert!(!state.apply(MAIN, ("/r/a.rs".into(), text("a"), Vec::new())));
+        assert!(!state.apply(MAIN, ("/r/a.rs".into(), Some(text("a")), None, Vec::new())));
         assert!(!main(&mut state).stale);
     }
 
     #[test]
     fn opening_another_file_clears_the_last_one_but_reopening_keeps_it() {
         let mut state = opened("/r/a.md");
-        state.apply(MAIN, ("/r/a.md".into(), text("# a"), Vec::new()));
+        state.apply(MAIN, ("/r/a.md".into(), Some(text("# a")), None, Vec::new()));
         let f = main(&mut state);
         (f.md_source, f.stale) = (true, false);
         f.open("/r/a.md".into(), false);
@@ -846,14 +886,14 @@ mod tests {
 
     fn body_of(path: &str, preview: Preview) -> Body {
         let mut state = opened(path);
-        state.apply(MAIN, (path.into(), preview, Vec::new()));
+        state.apply(MAIN, (path.into(), Some(preview), None, Vec::new()));
         state.body(MAIN)
     }
 
     #[test]
     fn markdown_text_renders_unless_its_source_is_asked_for() {
         let mut state = opened("/r/README.md");
-        state.apply(MAIN, ("/r/README.md".into(), text("# hi"), Vec::new()));
+        state.apply(MAIN, ("/r/README.md".into(), Some(text("# hi")), None, Vec::new()));
         assert_eq!((main(&mut state).markdown(), state.body(MAIN)), (true, Body::Markdown));
         main(&mut state).md_source = true;
         assert_eq!(state.body(MAIN), Body::Code);
@@ -873,7 +913,7 @@ mod tests {
     #[test]
     fn a_newly_shown_file_syncs_once_with_its_grammar_and_from_the_top() {
         let mut state = opened("/r/a.rs");
-        state.apply(MAIN, ("/r/a.rs".into(), text("fn a() {}"), Vec::new()));
+        state.apply(MAIN, ("/r/a.rs".into(), Some(text("fn a() {}")), None, Vec::new()));
         let sync = state.take_sync(MAIN).unwrap();
         assert_eq!((sync.text.as_ref(), sync.language, sync.same, sync.reload), ("fn a() {}", "rust", false, true));
         assert!(state.take_sync(MAIN).is_none());
@@ -882,21 +922,21 @@ mod tests {
     #[test]
     fn a_refreshed_file_keeps_its_place_and_reloads_only_when_its_text_changed() {
         let mut state = opened("/r/a.rs");
-        state.apply(MAIN, ("/r/a.rs".into(), text("a\nb\n"), Vec::new()));
+        state.apply(MAIN, ("/r/a.rs".into(), Some(text("a\nb\n")), None, Vec::new()));
         state.take_sync(MAIN);
         let added = vec![Line { kind: Kind::Add, old: None, new: Some(2), text: "b".into() }];
-        state.apply(MAIN, ("/r/a.rs".into(), text("a\nb\n"), added.clone()));
+        state.apply(MAIN, ("/r/a.rs".into(), Some(text("a\nb\n")), None, added.clone()));
         let sync = state.take_sync(MAIN).unwrap();
         assert_eq!((sync.same, sync.reload), (true, false));
         assert_eq!(*main(&mut state).marks, [(2, Mark::Added)]);
-        state.apply(MAIN, ("/r/a.rs".into(), text("a\nc\n"), added));
+        state.apply(MAIN, ("/r/a.rs".into(), Some(text("a\nc\n")), None, added));
         let sync = state.take_sync(MAIN).unwrap();
         assert_eq!((sync.text.as_ref(), sync.same, sync.reload), ("a\nc\n", true, true));
     }
 
     fn show(state: &mut PreviewState<()>, pane: PaneId, path: &str, disk: &str) {
         state.open(pane, path.into(), false);
-        state.apply(pane, (path.into(), text(disk), Vec::new()));
+        state.apply(pane, (path.into(), Some(text(disk)), None, Vec::new()));
         state.take_sync(pane);
     }
 
@@ -920,11 +960,11 @@ mod tests {
     fn unsaved_edits_outlive_refreshes_and_switching_files() {
         let mut state = shown("/r/a.rs", "a\n");
         state.edit(MAIN, "ab\n".into());
-        state.apply(MAIN, ("/r/a.rs".into(), text("changed on disk\n"), Vec::new()));
+        state.apply(MAIN, ("/r/a.rs".into(), Some(text("changed on disk\n")), None, Vec::new()));
         let sync = state.take_sync(MAIN).unwrap();
         assert_eq!((sync.text.as_ref(), sync.reload), ("ab\n", false));
         state.open(MAIN, "/r/b.rs".into(), false);
-        state.apply(MAIN, ("/r/b.rs".into(), text("b\n"), Vec::new()));
+        state.apply(MAIN, ("/r/b.rs".into(), Some(text("b\n")), None, Vec::new()));
         assert_eq!(state.take_sync(MAIN).unwrap().text.as_ref(), "b\n");
         state.open(MAIN, "/r/a.rs".into(), false);
         let sync = state.take_sync(MAIN).unwrap();
@@ -936,7 +976,7 @@ mod tests {
     fn an_unsaved_edit_stays_shown_when_its_file_turns_unreadable() {
         let mut state = shown("/r/a.rs", "a\n");
         state.edit(MAIN, "ab\n".into());
-        state.apply(MAIN, ("/r/a.rs".into(), Preview::Unreadable, Vec::new()));
+        state.apply(MAIN, ("/r/a.rs".into(), Some(Preview::Unreadable), None, Vec::new()));
         assert_eq!(state.body(MAIN), Body::Code);
         assert_eq!(state.take_sync(MAIN).unwrap().text.as_ref(), "ab\n");
     }
@@ -981,7 +1021,7 @@ mod tests {
         state.edit(MAIN, "ab\n".into());
         assert_eq!((state.file(MAIN), state.file(OTHER)), (Some("/r/a.rs"), Some("/r/b.rs")));
         state.open(OTHER, "/r/a.rs".into(), false);
-        state.apply(OTHER, ("/r/a.rs".into(), text("a\n"), Vec::new()));
+        state.apply(OTHER, ("/r/a.rs".into(), Some(text("a\n")), None, Vec::new()));
         assert_eq!(state.take_sync(OTHER).unwrap().text.as_ref(), "ab\n");
     }
 
@@ -989,8 +1029,8 @@ mod tests {
     fn a_load_lands_only_in_the_pane_showing_its_file() {
         let mut state = opened("/r/a.rs");
         state.open(OTHER, "/r/b.rs".into(), false);
-        assert!(!state.apply(OTHER, ("/r/a.rs".into(), text("a"), Vec::new())));
-        assert!(state.apply(MAIN, ("/r/a.rs".into(), text("a"), Vec::new())));
+        assert!(!state.apply(OTHER, ("/r/a.rs".into(), Some(text("a")), None, Vec::new())));
+        assert!(state.apply(MAIN, ("/r/a.rs".into(), Some(text("a")), None, Vec::new())));
         assert_eq!(state.pane(OTHER).unwrap().preview, None);
     }
 

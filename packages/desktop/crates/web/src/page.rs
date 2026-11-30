@@ -105,7 +105,7 @@ impl Parent {
 #[cfg(not(target_os = "linux"))]
 impl HasWindowHandle for Parent {
     fn window_handle(&self) -> Result<wry::raw_window_handle::WindowHandle<'_>, wry::raw_window_handle::HandleError> {
-        // SAFETY: a `Parent` is taken from a window and opens its pages right away, on the main thread, while that window is open.
+        // SAFETY: a `Parent` is taken from a window and opens pages on the main thread, and only while the app state the window owns is still alive.
         Ok(unsafe { wry::raw_window_handle::WindowHandle::borrow_raw(self.0) })
     }
 }

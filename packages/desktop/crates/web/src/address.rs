@@ -19,9 +19,9 @@ pub fn host(url: &str) -> &str {
     authority(url.split_once("://").map_or(url, |(_, rest)| rest))
 }
 
-/// The `file://` URL of a local path; a Windows drive and backslashes become `/C:/…`.
+/// The `file://` URL of a local path; a Windows drive and backslashes become `/C:/…`, while elsewhere a backslash is part of a name.
 pub fn file_url(path: &str) -> String {
-    let path = path.replace('\\', "/");
+    let path = if cfg!(windows) { path.replace('\\', "/") } else { path.to_string() };
     let rooted = if path.starts_with('/') { path } else { format!("/{path}") };
     let encoded: String = rooted
         .bytes()
@@ -100,7 +100,11 @@ mod tests {
     #[test]
     fn a_path_becomes_a_file_url_with_its_odd_bytes_escaped() {
         assert_eq!(file_url("/Users/a/My Clip #1.mp4"), "file:///Users/a/My%20Clip%20%231.mp4");
-        assert_eq!(file_url("C:\\clips\\a.mp4"), "file:///C:/clips/a.mp4");
+        if cfg!(windows) {
+            assert_eq!(file_url("C:\\clips\\a.mp4"), "file:///C:/clips/a.mp4");
+        } else {
+            assert_eq!(file_url("/clips/a\\b.mp4"), "file:///clips/a%5Cb.mp4");
+        }
         assert_eq!(file_url("C:/clips/caf\u{e9}?.webm"), "file:///C:/clips/caf%C3%A9%3F.webm");
     }
 
