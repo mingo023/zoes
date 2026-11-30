@@ -282,17 +282,17 @@ struct ComposerView: View {
                     attachSource = s
                 }
             })
-            .menuTransition(.bottomLeading)
+            .menuTransition(.bottomLeading, reduce: reduceMotion)
         case .goal?:
-            if let goal = store.summary?.goal { goalMenu(goal).menuTransition(.bottomLeading) }
+            if let goal = store.summary?.goal { goalMenu(goal).menuTransition(.bottomLeading, reduce: reduceMotion) }
         case .model?:
-            if let agent = store.summary { modelPicker(agent).padding(.leading, 40).menuTransition(.bottomLeading) }
+            if let agent = store.summary { modelPicker(agent).padding(.leading, 40).menuTransition(.bottomLeading, reduce: reduceMotion) }
         case .access?:
             if let access = store.summary?.access {
                 AccessMenu(choices: AccessPill.choices(launching: false), picked: access) { pickAccess($0, from: access) }
                     .frame(width: 290)
                     .padding(.leading, 40)
-                    .menuTransition(.bottomLeading)
+                    .menuTransition(.bottomLeading, reduce: reduceMotion)
             }
         default:
             EmptyView()
@@ -312,7 +312,7 @@ struct ComposerView: View {
                     store.send(queue: true)
                 },
             ], width: 258)
-            .menuTransition(.bottomTrailing)
+            .menuTransition(.bottomTrailing, reduce: reduceMotion)
         }
     }
 
@@ -518,7 +518,7 @@ struct ComposerView: View {
             } label: {
                 HStack(spacing: 6) {
                     StatusGlyph(live ? .working : .done, size: 11)
-                    Text(fit <= .mark ? full : AgentMap.chipCount(map))
+                    Text(fit <= .short ? full : fit == .mark ? label : AgentMap.chipCount(map))
                 }
                 .font(.system(size: 12.5, weight: .medium))
                 .foregroundStyle(Palette.text.color)
@@ -566,7 +566,7 @@ struct ComposerView: View {
 }
 
 /// How much of each pill the composer's bar has room for: everything; then the model without its effort; then the
-/// model's mark alone; then the access and agents chip without their words too.
+/// model's mark alone and the agents chip without "running"; then the access and agents chip without their words too.
 enum PillFit: Comparable {
     case full, short, mark, compact
 }
@@ -605,7 +605,8 @@ extension View {
         alignmentGuide(.top) { $0[.bottom] + Space.s }
     }
 
-    fileprivate func menuTransition(_ anchor: UnitPoint) -> some View {
-        transition(.scale(scale: 0.92, anchor: anchor).combined(with: .opacity))
+    /// A menu grows from its trigger; under Reduce Motion it only fades.
+    func menuTransition(_ anchor: UnitPoint, reduce: Bool) -> some View {
+        transition(reduce ? .opacity : .scale(scale: 0.92, anchor: anchor).combined(with: .opacity))
     }
 }

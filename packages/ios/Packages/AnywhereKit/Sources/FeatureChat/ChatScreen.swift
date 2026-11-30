@@ -27,6 +27,7 @@ struct ChatScreen: View {
     /// Taps on the transcript, which close the suggest list.
     @State private var outsideTaps = 0
     @FocusState private var focus: ChatField?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(
         store: ChatStore, machine: String, host: HostModel? = nil, openAgent: @escaping (_ callId: String) -> Void = { _ in },
@@ -80,7 +81,7 @@ struct ChatScreen: View {
             .overlay(alignment: .topTrailing) { topOverlay.padding(.top, 52 + Space.xs) }
             .coordinateSpace(name: ComposerView.space)
         }
-        .animation(.spring(duration: 0.25, bounce: 0.15), value: overlay)
+        .animation(reduceMotion ? .easeOut(duration: 0.15) : .spring(duration: 0.25, bounce: 0.15), value: overlay)
         .screenBackground()
         #if os(iOS)
             .toolbar(.hidden, for: .navigationBar)
@@ -93,6 +94,8 @@ struct ChatScreen: View {
         }
         .sheet(isPresented: $mapOpen) {
             AgentMapSheet(transcript: store.session.transcript, provider: store.provider, title: store.summary?.title ?? "", openAgent: openAgent)
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.hidden)
         }
     }
 
@@ -102,12 +105,12 @@ struct ChatScreen: View {
         case .more?:
             ChatMenu(items: more.map { item in ChatMenuItem(title: item.title, icon: item.icon) { overlay = nil; item.action() } })
                 .padding(.trailing, Space.l)
-                .transition(.scale(scale: 0.9, anchor: .topTrailing).combined(with: .opacity))
+                .menuTransition(.topTrailing, reduce: reduceMotion)
         case .context?:
             if let (used, window) = store.summary.flatMap(ContextMeter.context) {
                 ContextCard(used: used, window: window)
                     .padding(.trailing, Space.l + 36 + Space.s)
-                    .transition(.scale(scale: 0.9, anchor: .top).combined(with: .opacity))
+                    .menuTransition(.top, reduce: reduceMotion)
             }
         default:
             EmptyView()

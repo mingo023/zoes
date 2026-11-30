@@ -45,9 +45,9 @@ struct ToolSummary: Hashable, Sendable {
 
     /// The output's lines, without the blank ones it trails.
     private static func lines(_ output: String) -> Int {
-        var all = output.split(separator: "\n", omittingEmptySubsequences: false)
-        while let last = all.last, last.allSatisfy(\.isWhitespace) { all.removeLast() }
-        return all.count
+        let bytes = output.utf8
+        guard let end = bytes.lastIndex(where: { $0 != 0x20 && $0 != 0x09 && $0 != 0x0A && $0 != 0x0D }) else { return 0 }
+        return bytes[...end].count { $0 == 0x0A } + 1
     }
 
     private static func count(_ n: Int, _ noun: String) -> String {
