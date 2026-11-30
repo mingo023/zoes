@@ -37,7 +37,9 @@ fn git(host: &dyn Host, cwd: &str, index: Option<&str>, args: &[&str]) -> Result
 /// The branch `cwd` is on, its commit, and the commit of its uncommitted changes, made through the scratch index at
 /// `index` so the worktree and its own index stay as they are.
 fn snapshot(host: &dyn Host, cwd: &str, index: &str) -> Result<(String, String, Option<String>), String> {
-    let branch = git(host, cwd, None, &["symbolic-ref", "-q", "--short", "HEAD"]).map_err(|_| "This worktree isn’t on a branch".to_string())?;
+    // `-q` keeps a detached HEAD silent, so `run` says only that the command failed; any other error is the host's.
+    let branch = git(host, cwd, None, &["symbolic-ref", "-q", "--short", "HEAD"])
+        .map_err(|e| if e.ends_with(" failed") { "This worktree isn’t on a branch".to_string() } else { e })?;
     let tip = git(host, cwd, None, &["rev-parse", "HEAD"])?;
     git(host, cwd, Some(index), &["read-tree", "HEAD"])?;
     git(host, cwd, Some(index), &["add", "-A"])?;
@@ -54,6 +56,8 @@ fn snapshot(host: &dyn Host, cwd: &str, index: &str) -> Result<(String, String, 
 pub fn pack(host: &dyn Host, cwd: &str, id: &str) -> Result<Pack, String> {
     let dir = format!("{}/handoff", host.shared().map_err(|e| e.to_string())?);
     host.mkdir(&dir).map_err(|e| e.to_string())?;
+    // A pack the app was quit in the middle of left its scratch here.
+    _ = run(host, &dir, &["find", ".", "-maxdepth", "1", "(", "-name", "*.index", "-o", "-name", "*.pack", ")", "-delete"]);
     let (index, file) = (format!("{dir}/{id}.index"), format!("{dir}/{id}.pack"));
     let packed = bundle(host, cwd, id, &index, &file);
     for scratch in [&index, &file] {
@@ -121,6 +125,9 @@ mod tests {
         let (_root, mac, _) = repos("tidy", "feat");
         let host = mac_of(&mac);
         std::fs::write(Path::new(&mac).join("new.txt"), "new\n").unwrap();
+        let dir = format!("{}/handoff", host.shared);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(format!("{dir}/quit-mid-pack.pack"), "left by a pack the app was quit in").unwrap();
         pack(&host, &mac, "t1").unwrap();
         let left: Vec<_> = std::fs::read_dir(format!("{}/handoff", host.shared)).unwrap().flatten().map(|e| e.file_name()).collect();
         assert!(left.is_empty(), "{left:?}");

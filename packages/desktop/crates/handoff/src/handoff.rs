@@ -41,10 +41,11 @@ impl Host for hosts::remote::Client {
 
     // fs.read answers with at most `MAX_READ` bytes, so a bigger file comes over in parts through `dd`.
     fn read(&self, path: &str) -> io::Result<Vec<u8>> {
-        let size = git::Exec::stat(self, path)?.ok_or(io::ErrorKind::NotFound)?.size as usize;
-        if size <= git::MAX_READ {
-            return git::Exec::read(self, path, git::MAX_READ);
+        match git::Exec::read(self, path, git::MAX_READ) {
+            Err(e) if e.kind() == io::ErrorKind::FileTooLarge => {}
+            read => return read,
         }
+        let size = git::Exec::stat(self, path)?.ok_or(io::ErrorKind::NotFound)?.size as usize;
         read_in_parts(&|argv| git::Exec::exec(self, "", argv, None, TIMEOUT), path, size, git::MAX_READ / BLOCK)
     }
 
