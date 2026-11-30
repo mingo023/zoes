@@ -82,7 +82,7 @@ struct TerminalListView: View {
         .background(Palette.surface.color, in: Capsule())
         .overlay(Capsule().strokeBorder(Palette.line.color, lineWidth: Border.width))
         if let macSwitch {
-            Menu { macSwitch.menu() } label: { pill }.menuIndicator(.hidden).buttonStyle(.plain)
+            Menu { MacSwitchMenu(macSwitch: macSwitch) } label: { pill }.menuIndicator(.hidden).buttonStyle(.plain)
         } else {
             pill
         }
