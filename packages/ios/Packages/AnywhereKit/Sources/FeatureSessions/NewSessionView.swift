@@ -184,6 +184,7 @@ struct NewSessionView: View {
             Banner(providersError, leading: .icon(.offline), actionTitle: "Try Again") { Task { await load() } }
         } else if let problem = (preview.noProject ? nil : problem) ?? images.notice {
             Text(problem).font(Typography.footnote).foregroundStyle(Palette.red.color)
+                .padding(.vertical, Space.s)
                 .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
                 .padding(.horizontal, Space.m)
                 .cardBackground()

@@ -27,6 +27,7 @@ public struct Banner: View {
             case .icon(let icon): icon.image(size: 16).font(.system(size: 13, weight: .medium)).foregroundStyle(Palette.text2.color)
             }
             Text(text).font(.system(size: 13, weight: .medium)).foregroundStyle(Palette.text.color).lineLimit(typeSize.isAccessibilitySize ? 3 : 2)
+                .padding(.vertical, Space.s)
             Spacer(minLength: 0)
             if let actionTitle, let action {
                 Button(actionTitle, action: action)
@@ -35,7 +36,6 @@ public struct Banner: View {
         }
         .padding(.leading, Space.m)
         .padding(.trailing, 6)
-        .padding(.vertical, Space.s)
         .frame(minHeight: 40)
         .cardBackground()
         .accessibilityElement(children: .combine)
