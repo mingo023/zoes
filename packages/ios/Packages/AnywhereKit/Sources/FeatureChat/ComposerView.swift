@@ -449,10 +449,10 @@ struct ComposerView: View {
             .disabled(store.armed)
             .accessibilityLabel("Attach images")
             ViewThatFits(in: .horizontal) {
-                settings(.full)
-                settings(.short)
-                settings(.mark)
-                ScrollView(.horizontal) { settings(.compact) }
+                settings(.all)
+                settings(.noEffort)
+                settings(.noModelName)
+                ScrollView(.horizontal) { settings(.noWords) }
                     .scrollIndicators(.never)
                     .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
             }
@@ -478,7 +478,7 @@ struct ComposerView: View {
                 let (model, effort) = ModelPill.label(agent)
                 Button { toggle(.model) } label: {
                     DesignSystem.ModelPill(
-                        provider: agent.provider, model: fit <= .short ? model : nil, effort: fit == .full ? effort : nil,
+                        provider: agent.provider, model: fit <= .noEffort ? model : nil, effort: fit == .all ? effort : nil,
                         state: !editable ? .readOnly : overlay == .model ? .open : .closed)
                 }
                 .buttonStyle(.plain)
@@ -487,7 +487,7 @@ struct ComposerView: View {
                     let editable = store.setsAccess
                     Button { toggle(.access) } label: {
                         ComposerPill(
-                            fit <= .mark ? AccessPill.label(access) : nil, icon: AccessMenu.icon(access),
+                            fit <= .noModelName ? AccessPill.label(access) : nil, icon: AccessMenu.icon(access),
                             state: !editable ? .readOnly : overlay == .access ? .open : .closed)
                     }
                     .buttonStyle(.plain)
@@ -511,7 +511,7 @@ struct ComposerView: View {
             } label: {
                 HStack(spacing: 6) {
                     StatusGlyph(live ? .working : .done, size: 11)
-                    Text(fit <= .short ? full : fit == .mark ? label : AgentMap.chipCount(map))
+                    Text(fit <= .noEffort ? full : fit == .noModelName ? label : AgentMap.chipCount(map))
                 }
                 .font(.system(size: 12.5, weight: .medium))
                 .foregroundStyle(Palette.text.color)
@@ -557,9 +557,8 @@ struct ComposerView: View {
     private var efforts: [String] { store.info?.efforts ?? [] }
 }
 
-/// Widest to narrowest; case order is the `Comparable` order.
 enum PillFit: Comparable {
-    case full, short, mark, compact
+    case all, noEffort, noModelName, noWords
 }
 
 /// The queue tray; its own view, so only it reads the session that every stream frame changes.
