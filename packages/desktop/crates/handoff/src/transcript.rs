@@ -16,6 +16,10 @@ pub struct Transcript {
 
 /// Finds conversation `id` of `provider` on `host`: in the agent's own folder, else in an Anywhere account's.
 pub fn find(host: &dyn Host, provider: &str, id: &str) -> Option<Transcript> {
+    // The id goes into a `find -name` pattern, where `*`, `?` or `[` would match another conversation's file.
+    if !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
+        return None;
+    }
     let home = host.home().ok()?;
     let (own, sub, name) = match provider {
         "claude" => (format!("{home}/.claude/projects"), "projects", format!("{id}.jsonl")),
@@ -185,6 +189,7 @@ mod tests {
         let x = find(&mac, "codex", "th1").unwrap();
         assert_eq!(x.rel, "2026/11/21/rollout-2026-11-21T10-00-00-th1.jsonl");
         assert_eq!(find(&mac, "claude", "nope"), None);
+        assert_eq!(find(&mac, "claude", "a*"), None, "an id is a name, never a pattern");
     }
 
     #[test]

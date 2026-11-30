@@ -56,8 +56,8 @@ fn snapshot(host: &dyn Host, cwd: &str, index: &str) -> Result<(String, String, 
 pub fn pack(host: &dyn Host, cwd: &str, id: &str) -> Result<Pack, String> {
     let dir = format!("{}/handoff", host.shared().map_err(|e| e.to_string())?);
     host.mkdir(&dir).map_err(|e| e.to_string())?;
-    // A pack the app was quit in the middle of left its scratch here.
-    _ = run(host, &dir, &["find", ".", "-maxdepth", "1", "(", "-name", "*.index", "-o", "-name", "*.pack", ")", "-delete"]);
+    // A pack the app was quit in the middle of left its scratch here; one under way in another channel is younger.
+    _ = run(host, &dir, &["find", ".", "-maxdepth", "1", "-mmin", "+60", "(", "-name", "*.index", "-o", "-name", "*.pack", ")", "-delete"]);
     let (index, file) = (format!("{dir}/{id}.index"), format!("{dir}/{id}.pack"));
     let packed = bundle(host, cwd, id, &index, &file);
     for scratch in [&index, &file] {
@@ -121,16 +121,19 @@ mod tests {
     }
 
     #[test]
-    fn packing_leaves_nothing_behind_on_the_source() {
+    #[cfg_attr(windows, ignore = "find and touch are a unix host's")]
+    fn packing_leaves_nothing_behind_and_clears_an_old_quit_pack_but_not_one_under_way() {
         let (_root, mac, _) = repos("tidy", "feat");
         let host = mac_of(&mac);
         std::fs::write(Path::new(&mac).join("new.txt"), "new\n").unwrap();
         let dir = format!("{}/handoff", host.shared);
         std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(format!("{dir}/quit-mid-pack.pack"), "left by a pack the app was quit in").unwrap();
+        std::fs::write(format!("{dir}/quit.pack"), "left by a pack the app was quit in").unwrap();
+        assert!(std::process::Command::new("touch").args(["-t", "200001010000", &format!("{dir}/quit.pack")]).status().unwrap().success());
+        std::fs::write(format!("{dir}/other-channel.pack"), "a pack under way in another channel").unwrap();
         pack(&host, &mac, "t1").unwrap();
-        let left: Vec<_> = std::fs::read_dir(format!("{}/handoff", host.shared)).unwrap().flatten().map(|e| e.file_name()).collect();
-        assert!(left.is_empty(), "{left:?}");
+        let left: Vec<_> = std::fs::read_dir(&dir).unwrap().flatten().map(|e| e.file_name().into_string().unwrap()).collect();
+        assert_eq!(left, vec!["other-channel.pack"]);
     }
 
     #[test]
