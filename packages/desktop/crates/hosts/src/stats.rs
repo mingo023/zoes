@@ -17,6 +17,7 @@ pub struct Stats {
     pub t: i64,
     /// Unix seconds when the machine booted.
     pub boot: i64,
+    pub machine: String,
     pub system: String,
     pub cores: u32,
     pub cpu: Cpu,
@@ -132,6 +133,8 @@ impl Proc {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Sample {
+    /// Unix ms of the later reading.
+    pub t: i64,
     /// Of the whole machine.
     pub cpu: f32,
     pub mem_used: u64,
@@ -154,6 +157,7 @@ impl Sample {
         let used = after.mem.used();
         let same_iface = before.net.iface == after.net.iface;
         Self {
+            t: after.t,
             cpu: if total == 0 { 0. } else { (busy as f64 / total as f64 * 100.).min(100.) as f32 },
             mem_used: used,
             mem_pct: pct(used, after.mem.total),

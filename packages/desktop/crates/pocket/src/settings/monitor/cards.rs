@@ -133,8 +133,8 @@ impl Settings {
 
     fn detail_head(&self, facts: &HostFacts, latest: Option<&Stats>, cx: &mut Context<Self>) -> Div {
         let mut line: Vec<String> = Vec::new();
-        if let Some(s) = latest.filter(|s| !s.system.is_empty()) {
-            line.push(s.system.clone());
+        if let Some(s) = latest {
+            line.extend([&s.system, &s.machine].into_iter().filter(|v| !v.is_empty()).cloned());
         }
         line.extend(facts.address.clone());
         line.extend(facts.version.as_ref().filter(|v| !v.is_empty()).map(|v| format!("pocketd {v}")));
@@ -204,6 +204,12 @@ fn seen_ago(t: i64) -> String {
     ago((now - t).max(0) as u64 / 1000)
 }
 
+/// Seconds before the newest reading each sample was taken.
+fn ages(samples: &[Sample]) -> Vec<f32> {
+    let newest = samples.last().map_or(0, |s| s.t);
+    samples.iter().map(|s| (newest - s.t) as f32 / 1000.).collect()
+}
+
 fn metric_cards(s: &Stats, now: &Sample, samples: &[Sample], running: usize, live: bool) -> Div {
     let row = |a: Div, b: Div| div().flex().flex_wrap().gap(px(12.)).child(a).child(b);
     div()
@@ -226,7 +232,7 @@ fn cpu_card(s: &Stats, now: &Sample, samples: &[Sample], running: usize, live: b
             figure(format!("{:.0}", now.cpu), "%", level_color(level, TEXT)).into_any_element(),
             status(cpu_line(now.cpu, running, s.cores), level).into_any_element(),
             scale_label("100%".into()).into_any_element(),
-            timed(chart(vec![trace], 100., true), 120., live).into_any_element(),
+            timed(chart(vec![trace], ages(samples), 100., true), 120., live).into_any_element(),
         ],
     )
 }
@@ -287,7 +293,7 @@ fn memory_card(s: &Stats, now: &Sample, samples: &[Sample], running: usize, live
             Some(status(mem_line(now, s.mem.total, running), level).into_any_element()),
             Some(bar.into_any_element()),
             Some(legend.into_any_element()),
-            Some(timed(chart(vec![trace], 100., true), 36., live).into_any_element()),
+            Some(timed(chart(vec![trace], ages(samples), 100., true), 36., live).into_any_element()),
             facts.map(IntoElement::into_any_element),
         ]
         .into_iter()
@@ -354,7 +360,7 @@ fn disk_card(s: &Stats, now: &Sample, samples: &[Sample], live: bool) -> Div {
         std::iter::once(figures.into_any_element())
             .chain((!line.is_empty()).then(|| status(line, level).into_any_element()))
             .chain(volumes.map(IntoElement::into_any_element))
-            .chain([scale_label(format!("{m} {mu}")).into_any_element(), timed(chart(traces, max, false), 44., live).into_any_element()])
+            .chain([scale_label(format!("{m} {mu}")).into_any_element(), timed(chart(traces, ages(samples), max, false), 44., live).into_any_element()])
             .collect(),
     )
 }
@@ -385,7 +391,7 @@ fn network_card(s: &Stats, now: &Sample, samples: &[Sample], live: bool) -> Div 
             Some(figures.into_any_element()),
             Some(div().text_size(px(12.)).text_color(TEXT_3).child(net_line(s)).into_any_element()),
             Some(scale_label(format!("{m} {mu}")).into_any_element()),
-            Some(timed(chart(traces, max, false), 96., live).into_any_element()),
+            Some(timed(chart(traces, ages(samples), max, false), 96., live).into_any_element()),
             tailnet.map(IntoElement::into_any_element),
         ]
         .into_iter()
@@ -441,7 +447,7 @@ impl Settings {
                 .items_center()
                 .gap(px(5.))
                 .child(div().text_size(px(10.)).text_color(TEXT_4).child(label))
-                .child(div().w(px(44.)).h(px(14.)).child(sparkline(values, max, color)))
+                .child(div().w(px(44.)).h(px(14.)).child(sparkline(values, ages(&samples), max, color)))
         };
         let down: Vec<f32> = samples.iter().map(|s| s.net_down as f32).collect();
         let net_max = top(&[&down], 1e5);
