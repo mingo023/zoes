@@ -10,15 +10,15 @@ public struct LinkDot: View {
     }
 
     public var body: some View {
-        Circle().fill(Self.color(tone).color).frame(width: 7, height: 7)
+        Circle().fill(Self.color(tone).color).frame(width: 8, height: 8)
     }
 
     public nonisolated static func color(_ tone: LinkTone) -> Token {
         switch tone {
-        case .up: Palette.success
-        case .trying: Palette.waitingDot
-        case .lost: Palette.failed
-        case .off: Palette.text4
+        case .up: Palette.greenBar
+        case .trying: Palette.amberDot
+        case .lost: Palette.redBar
+        case .off: Palette.text3
         }
     }
 }

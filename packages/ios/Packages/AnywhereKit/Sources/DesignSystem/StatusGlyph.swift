@@ -20,7 +20,7 @@ public struct StatusGlyph: View {
             case .working:
                 GradientSpinner(size: size)
             case .idle:
-                Circle().strokeBorder(Palette.text5.color, lineWidth: 1.5).padding(size / 14)
+                Circle().strokeBorder(Palette.text3.color, lineWidth: 1.5).padding(size / 14)
             case .failed:
                 DotMatrix(DotMatrix.cross, color: Self.color(status), size: size)
             case .needsYou, .done:
@@ -38,7 +38,7 @@ public struct StatusGlyph: View {
         case .failed: Palette.failed
         case .done: Palette.success
         case .working: Palette.accent
-        case .idle: Palette.text5
+        case .idle: Palette.text3
         }
     }
 }
