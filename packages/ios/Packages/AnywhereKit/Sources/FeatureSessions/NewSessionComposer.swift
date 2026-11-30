@@ -134,7 +134,7 @@ extension NewSessionView {
                 }
             }
             .buttonStyle(.plain)
-            .disabled(workspace.projects.count < 2 && !preview.noProject)
+            .disabled(workspace.projects.count < 2 && project != nil && !preview.noProject)
             .accessibilityLabel("Project: \(project?.name ?? "No project")")
             if project != nil {
                 Button { toggle(.place) } label: { placePill }.buttonStyle(.plain)

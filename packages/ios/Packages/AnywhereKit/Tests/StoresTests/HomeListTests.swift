@@ -171,6 +171,15 @@ struct HomeListTests {
         #expect(build(sessions, query: "nothing").sections.isEmpty)
     }
 
+    @Test("a search shows title matches first, then the rest of what matched, and only one project's when asked")
+    func searchResults() {
+        let sessions = [session("1", otter), session("2", anywhere), session("3", "/Users/mingo/dev/website"), session("4", "/tmp/x")]
+        #expect(build(sessions, query: "web").results(only: nil) == ["3"])
+        #expect(build(sessions, query: "session").results(only: nil) == ["1", "2", "3", "4"])
+        #expect(build(sessions, query: "session").results(only: anywhere) == ["1", "2"])
+        #expect(build(sessions, query: "phone").results(only: "/Users/mingo/dev/website").isEmpty)
+    }
+
     @Test("search lists the sessions whose title matches, newest first, with their project and tree")
     func matches() {
         let sessions = [session("1", otter, created: 1), session("12", anywhere, created: 5), session("3", "/Users/mingo/dev/website", created: 3)]

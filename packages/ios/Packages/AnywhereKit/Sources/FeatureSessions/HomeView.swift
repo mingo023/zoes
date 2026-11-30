@@ -133,7 +133,7 @@ struct HomeView: View {
 
     @ViewBuilder
     private func results(_ built: HomeList.Built) -> some View {
-        let ids = built.matches.map(\.id) + built.elsewhere
+        let ids = built.results(only: only)
         if ids.isEmpty {
             ContentUnavailableView.search(text: query).padding(.top, Space.xl)
         } else {

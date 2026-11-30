@@ -69,6 +69,16 @@ public enum HomeList {
         public var elsewhere: [String]
         /// While searching, the sessions in a project whose title matches, newest first.
         public var matches: [Match] = []
+
+        /// What a search shows: matching titles first, then the rest of the matching projects and trees, then matching sessions in no
+        /// project. `only` keeps one project's.
+        public func results(only: String?) -> [String] {
+            let shown = sections.filter { only == nil || $0.id == only }.flatMap { $0.trees.flatMap(\.sessions) }
+            let inShown = Set(shown)
+            let titles = matches.map(\.id).filter(inShown.contains)
+            let byTitle = Set(titles)
+            return titles + shown.filter { !byTitle.contains($0) } + (only == nil ? elsewhere : [])
+        }
     }
 
     /// `localOfTerminal` places a session opened in a Local there; the rest go to the tree holding their folder.

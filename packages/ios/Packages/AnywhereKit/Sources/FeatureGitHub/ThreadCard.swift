@@ -51,7 +51,7 @@ struct ThreadCard: View {
             if let sendable { Button(sendable.title, systemImage: "paperplane", action: sendable.action).disabled(offline) }
             Button("Reply", systemImage: "arrowshape.turn.up.left", action: reply)
             Button(thread.resolved ? "Unresolve" : "Resolve", systemImage: thread.resolved ? "arrow.uturn.backward" : "checkmark") {
-                resolve(thread.resolved)
+                resolve(!thread.resolved)
             }
             .disabled(offline)
         }
