@@ -1,102 +1,67 @@
 import DesignSystem
 import SwiftUI
 
-/// What Anywhere is, that it needs Tailscale, and the ways to pair.
+/// What Zoes is, that it needs Tailscale, and the ways to pair.
 @MainActor
 struct WelcomeView: View {
     let model: PairingModel
 
+    private struct Point: Identifiable {
+        let icon: Icon
+        let title: String
+        var id: String { title }
+    }
+
+    private static let points = [Point(icon: .bell, title: "Know when a session needs you"), Point(icon: .lock, title: "Private link over Tailscale")]
+
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: Space.xxl) {
-                VStack(alignment: .leading, spacing: Space.m) {
-                    AppMark()
-                    Text("Zoes").font(Typography.largeTitle).foregroundStyle(Palette.text.color)
-                    Text("Watch and drive the coding agents on your Mac, from your iPhone")
-                        .font(Typography.title3).foregroundStyle(Palette.text2.color)
-                }
-                VStack(alignment: .leading, spacing: Space.l + Space.xs) {
-                    Point(title: "Know when a session needs you", detail: "Approvals, questions, failures and finished runs, as they happen.") { StatusGlyph(.needsYou) }
-                    Point(systemImage: "lock.shield", title: "Private link over Tailscale", detail: "Your iPhone reaches your Mac across your own tailnet.")
-                }
-                Text("On your Mac, open Zoes → Settings → Phone → Pair a phone.")
-                    .font(Typography.footnote).foregroundStyle(Palette.text3.color)
+        VStack(spacing: 0) {
+            VStack(spacing: 0) {
+                Mascot(.waiting, size: 120).padding(.top, -12)
+                Text("Zoes").textStyle(.largeTitle).foregroundStyle(Palette.text.color).padding(.top, 18)
+                Text("Watch and drive the coding agents on your Mac, from your iPhone")
+                    .textStyle(.body).foregroundStyle(Palette.text2.color).multilineTextAlignment(.center).frame(maxWidth: 290).padding(.top, Space.s)
             }
-            .padding(.horizontal, Space.xl)
-            .padding(.top, Space.xxl)
-            .frame(maxWidth: 560, alignment: .leading)
-            .frame(maxWidth: .infinity)
-        }
-        .safeAreaInset(edge: .bottom) {
-            VStack(spacing: Space.s) {
-                Button {
-                    Haptics.tap()
-                    model.path.append(.scan)
-                } label: {
-                    Label("Scan pairing code", systemImage: "qrcode.viewfinder").frame(maxWidth: .infinity)
-                }
-                .buttonStyle(CapsuleButtonStyle())
-                Button { model.path.append(.enter) } label: { Text("Enter code instead").frame(maxWidth: .infinity) }
-                    .buttonStyle(CapsuleButtonStyle(primary: false))
-                HStack(spacing: Space.xs) {
-                    Text("No Tailscale yet?").foregroundStyle(Palette.text3.color)
-                    Link("Get Tailscale", destination: Tailscale.appStore).fontWeight(.semibold).foregroundStyle(Palette.text.color)
-                }
-                .font(Typography.footnote)
-                .padding(.top, Space.xs)
+            .padding(.horizontal, 32)
+            .fromScreenTop(110)
+            GroupCard(Self.points, separatorInset: 52) { point in
+                GroupRow(point.title, leading: { RowIcon(point.icon) }, trailing: { EmptyView() })
             }
-            .padding(.horizontal, Space.xl)
-            .padding(.vertical, Space.m)
-            .frame(maxWidth: 560)
-            .frame(maxWidth: .infinity)
-            .background(Palette.background.color)
+            .padding(.horizontal, Space.l)
+            .padding(.top, 28)
+            Spacer(minLength: Space.l)
+            actions.fromScreenBottom(34)
         }
+        .frame(maxWidth: 560)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .ditherBackground(.welcome, height: 420)
         .screenBackground()
         .toolbar(.hidden)
     }
-}
 
-/// The app's mark: a Mac and a phone on an ink tile.
-@MainActor
-struct AppMark: View {
-    var size: CGFloat = 64
-
-    var body: some View {
-        Image(systemName: "laptopcomputer.and.iphone")
-            .font(.system(size: size * 0.42, weight: .medium))
-            .foregroundStyle(Palette.onText.color)
-            .frame(width: size, height: size)
-            .background(Palette.text.color, in: RoundedRectangle(cornerRadius: size * 0.24, style: .continuous))
-            .accessibilityHidden(true)
-    }
-}
-
-@MainActor
-struct Point<Icon: View>: View {
-    let title: String
-    let detail: String
-    @ViewBuilder let icon: Icon
-
-    var body: some View {
-        HStack(alignment: .top, spacing: Space.m) {
-            icon
-                .font(.footnote.weight(.medium))
-                .foregroundStyle(Palette.text.color)
-                .frame(width: 28, height: 28)
-                .background(Palette.fill3.color, in: RoundedRectangle(cornerRadius: Radius.small, style: .continuous))
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: Space.xxs) {
-                Text(title).font(Typography.subheadline.weight(.semibold)).foregroundStyle(Palette.text.color)
-                Text(detail).font(Typography.subheadline).foregroundStyle(Palette.text3.color).fixedSize(horizontal: false, vertical: true)
+    private var actions: some View {
+        VStack(spacing: Space.s) {
+            Text("On your Mac, open Zoes → Settings → Phone → Pair a phone.")
+                .textStyle(.meta).foregroundStyle(Palette.text2.color).multilineTextAlignment(.center).padding(.bottom, 6)
+            Button {
+                Haptics.tap()
+                model.path.append(.scan)
+            } label: {
+                Label { Text("Scan pairing code") } icon: { Icon.qr.image(size: 18) }
             }
+            .buttonStyle(.action(.primary, fullWidth: true))
+            Button { model.path.append(.enter) } label: {
+                Label { Text("Enter code instead") } icon: { Icon.keyboard.image(size: 18) }
+            }
+            .buttonStyle(.action(.secondary, fullWidth: true))
+            HStack(spacing: Space.xs) {
+                Text("No Tailscale yet?").foregroundStyle(Palette.text2.color)
+                Link("Get Tailscale", destination: Tailscale.appStore).foregroundStyle(Palette.accent.color)
+            }
+            .textStyle(.footnote)
+            .padding(.top, 6)
         }
-        .accessibilityElement(children: .combine)
-    }
-}
-
-extension Point where Icon == Image {
-    init(systemImage: String, title: String, detail: String) {
-        self.init(title: title, detail: detail) { Image(systemName: systemImage) }
+        .padding(.horizontal, Space.l)
     }
 }
 

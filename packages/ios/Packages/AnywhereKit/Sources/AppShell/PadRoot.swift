@@ -60,7 +60,7 @@ struct PadRoot: View {
                 .navigationSplitViewColumnWidth(min: 320, ideal: 380)
         } detail: {
             NavigationStack(path: path) {
-                Placeholder("Pick a session", systemImage: "sidebar.squares.left")
+                EmptyState("Pick a session", mood: .waiting).frame(maxHeight: .infinity).screenBackground()
                 .routeDestinations(app: app, navigator: navigator, pair: pair)
             }
         }

@@ -1,3 +1,4 @@
+import CoreImage.CIFilterBuiltins
 import DesignSystem
 import SwiftUI
 #if os(iOS)
@@ -5,46 +6,100 @@ import SwiftUI
     import UIKit
 #endif
 
-/// The camera, looking for the QR code the Mac shows.
+/// The camera, looking for the QR code the Mac shows. It is always dark, as a viewfinder is.
 @MainActor
 struct ScanView: View {
+    /// A state the gallery holds still: no camera, no sweep.
+    enum Fixed {
+        case scanning, notOurs, denied
+    }
+
     let model: PairingModel
-    @State private var notOurs = false
+    let fixed: Fixed?
+    @State private var notOurs: Bool
     /// nil until the camera permission is known; the camera starts only once it's granted.
     @State private var allowed: Bool?
 
-    var body: some View {
-        ZStack {
-            Color.black.ignoresSafeArea()
-            camera
-            RoundedRectangle(cornerRadius: Radius.sheet, style: .continuous)
-                .strokeBorder(.white.opacity(0.85), lineWidth: 3)
-                .frame(width: 240, height: 240)
-                .accessibilityHidden(true)
-        }
-        .safeAreaInset(edge: .bottom) {
-            VStack(spacing: Space.m) {
-                Text(denied ? "Zoes can't use the camera." : notOurs ? "That isn't a Zoes pairing code." : "Point at the QR code on your Mac.")
-                    .font(Typography.headline)
-                    .foregroundStyle(notOurs ? Palette.failedText.color : Palette.text.color)
-                    .multilineTextAlignment(.center)
-                if denied {
-                    settingsLink
-                }
-                Button("Enter code instead") { model.path = [.enter] }
-                    .font(Typography.subheadline)
-            }
-            .padding(Space.l)
-            .frame(maxWidth: .infinity)
-            .glass(in: RoundedRectangle(cornerRadius: Radius.sheet, style: .continuous))
-            .padding(Space.l)
-        }
-        .navigationTitle("Scan")
-        .inlineTitle()
-        .task { allowed = await Self.cameraAllowed() }
+    init(model: PairingModel, fixed: Fixed? = nil) {
+        self.model = model
+        self.fixed = fixed
+        _notOurs = State(initialValue: fixed == .notOurs)
+        _allowed = State(initialValue: fixed.map { $0 != .denied })
     }
 
     private var denied: Bool { allowed == false }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            PairingBar(.close, label: "Close", title: "Scan pairing code", titleColor: .white) { model.path = [] }
+                .fromScreenTop(54)
+            Spacer(minLength: 0)
+            Group {
+                if denied { noCamera } else { viewfinder }
+            }
+            .padding(.bottom, 60)
+            Spacer(minLength: 0)
+            Button { model.path = [.enter] } label: {
+                Label { Text("Enter code instead") } icon: { Icon.keyboard.image(size: 18) }
+            }
+            .buttonStyle(DarkButtonStyle())
+            .padding(.horizontal, Space.l)
+            .fromScreenBottom(44)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background {
+            ZStack {
+                Scan.ground
+                if !denied { DitherBackground(.scanner) }
+            }
+            .ignoresSafeArea()
+        }
+        .toolbar(.hidden)
+        .preferredColorScheme(.dark)
+        .task {
+            if fixed == nil { allowed = await Self.cameraAllowed() }
+        }
+    }
+
+    private var viewfinder: some View {
+        VStack(spacing: 28) {
+            ZStack {
+                camera
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .padding(38)
+                    .opacity(0.92)
+                ScanBrackets()
+                ScanLine(at: fixed == nil ? nil : 0.52)
+            }
+            .frame(width: 250, height: 250)
+            if notOurs {
+                HStack(spacing: Space.s) {
+                    StatusGlyph(.failed, size: 11)
+                    Text("That isn’t a Zoes pairing code.")
+                }
+                .font(.system(size: 15, weight: .medium))
+                .foregroundStyle(Scan.errorText)
+                .padding(.horizontal, 14)
+                .padding(.vertical, Space.s)
+                .background(Scan.errorFill, in: Capsule())
+                .transition(.opacity)
+            } else {
+                Text("Point at the QR code on your Mac.").textStyle(.body).foregroundStyle(Scan.hint)
+            }
+        }
+        .animation(.snappy, value: notOurs)
+    }
+
+    private var noCamera: some View {
+        VStack(spacing: 14) {
+            Icon.camera.image(size: 26).font(.system(size: 24)).foregroundStyle(Scan.hint)
+                .frame(width: 64, height: 64)
+                .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Color.white.opacity(0.1), lineWidth: Border.width))
+            Text("Zoes can’t use the camera.").textStyle(.headline).foregroundStyle(.white)
+            settingsLink
+        }
+    }
 
     @ViewBuilder
     private var camera: some View {
@@ -58,11 +113,9 @@ struct ScanView: View {
                         Haptics.warning()
                     }
                 }
-                .ignoresSafeArea()
             }
         #else
-            Placeholder("Scanning needs the iPhone's camera", systemImage: "camera", detail: "Enter the code instead.")
-                .environment(\.colorScheme, .dark)
+            SampleCode(clear: notOurs)
         #endif
     }
 
@@ -72,7 +125,9 @@ struct ScanView: View {
             Button("Allow in Settings") {
                 if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
             }
-            .buttonStyle(CapsuleButtonStyle())
+            .buttonStyle(AllowButtonStyle())
+        #else
+            Button("Allow in Settings") {}.buttonStyle(AllowButtonStyle())
         #endif
     }
 
@@ -89,66 +144,60 @@ struct ScanView: View {
     }
 }
 
-#if os(iOS)
-    /// AVFoundation's QR reader behind a preview layer. It reports each new code once.
-    struct QRScanner: UIViewRepresentable {
-        let found: @MainActor (String) -> Void
+/// The scanner's fixed colours: a viewfinder looks the same in both appearances.
+enum Scan {
+    static let ground = Color(red: 0x0C / 255, green: 0x0C / 255, blue: 0x0B / 255)
+    static let hint = Color(red: 0xC9 / 255, green: 0xC9 / 255, blue: 0xC4 / 255)
+    static let errorText = Color(red: 0xFF / 255, green: 0xB4 / 255, blue: 0xB0 / 255)
+    static let errorFill = Color(red: 0xE5 / 255, green: 0x48 / 255, blue: 0x4D / 255).opacity(0.16)
+    static let line = Color(red: 0x9A / 255, green: 0x91 / 255, blue: 0xFA / 255)
+}
 
-        func makeUIView(context: Context) -> Preview {
-            let view = Preview()
-            view.found = found
-            view.start()
-            return view
-        }
+private struct DarkButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size: 15, weight: .semibold))
+            .foregroundStyle(.white)
+            .frame(maxWidth: .infinity)
+            .frame(height: 44)
+            .background(Color.white.opacity(0.1), in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: Radius.card, style: .continuous).strokeBorder(Color.white.opacity(0.12), lineWidth: Border.width))
+            .opacity(configuration.isPressed ? 0.7 : 1)
+    }
+}
 
-        func updateUIView(_ view: Preview, context: Context) {
-            view.found = found
-        }
+private struct AllowButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size: 15, weight: .semibold))
+            .foregroundStyle(Color(red: 0x11 / 255, green: 0x11 / 255, blue: 0x11 / 255))
+            .padding(.horizontal, Space.l)
+            .frame(height: 40)
+            .background(Color(red: 0xF3 / 255, green: 0xF3 / 255, blue: 0xF0 / 255), in: Capsule())
+            .opacity(configuration.isPressed ? 0.7 : 1)
+    }
+}
 
-        static func dismantleUIView(_ view: Preview, coordinator: ()) {
-            view.stop()
-        }
+#if !os(iOS)
+    /// A QR code of a sample string, for the macOS gallery where there is no camera.
+    private struct SampleCode: View {
+        let clear: Bool
 
-        final class Preview: UIView, AVCaptureMetadataOutputObjectsDelegate {
-            override class var layerClass: AnyClass { AVCaptureVideoPreviewLayer.self }
-
-            var found: (@MainActor (String) -> Void)?
-            private let session = AVCaptureSession()
-            private var last: String?
-
-            func start() {
-                guard let device = AVCaptureDevice.default(for: .video), let input = try? AVCaptureDeviceInput(device: device),
-                    session.canAddInput(input)
-                else { return }
-                session.addInput(input)
-                let output = AVCaptureMetadataOutput()
-                guard session.canAddOutput(output) else { return }
-                session.addOutput(output)
-                output.setMetadataObjectsDelegate(self, queue: .main)
-                output.metadataObjectTypes = [.qr]
-                if let preview = layer as? AVCaptureVideoPreviewLayer {
-                    preview.session = session
-                    preview.videoGravity = .resizeAspectFill
-                }
-                // startRunning blocks until the camera is up, so it stays off the main thread.
-                nonisolated(unsafe) let session = session
-                DispatchQueue.global(qos: .userInitiated).async { session.startRunning() }
-            }
-
-            func stop() {
-                nonisolated(unsafe) let session = session
-                DispatchQueue.global(qos: .userInitiated).async { session.stopRunning() }
-            }
-
-            nonisolated func metadataOutput(_ output: AVCaptureMetadataOutput, didOutput objects: [AVMetadataObject], from connection: AVCaptureConnection) {
-                let text = objects.compactMap { ($0 as? AVMetadataMachineReadableCodeObject)?.stringValue }.first
-                // The delegate queue is main.
-                MainActor.assumeIsolated {
-                    guard let text, text != last else { return }
-                    last = text
-                    found?(text)
+        var body: some View {
+            ZStack {
+                Color(red: 0xF4 / 255, green: 0xF4 / 255, blue: 0xF1 / 255)
+                if let image = Self.image {
+                    Image(decorative: image, scale: 1).interpolation(.none).resizable().padding(Space.xl)
                 }
             }
+        }
+
+        private static var image: CGImage? {
+            let filter = CIFilter.qrCodeGenerator()
+            filter.message = Data("zoes".utf8)
+            guard let output = filter.outputImage else { return nil }
+            let dark = output.applyingFilter("CIFalseColor", parameters: ["inputColor0": CIColor(red: 0.1, green: 0.1, blue: 0.09), "inputColor1": CIColor(red: 0.96, green: 0.96, blue: 0.95)])
+            return CIContext().createCGImage(dark, from: dark.extent)
         }
     }
 #endif

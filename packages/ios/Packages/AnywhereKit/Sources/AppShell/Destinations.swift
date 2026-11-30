@@ -41,7 +41,7 @@ struct Destination: View {
                         }
                     }
             } else {
-                Placeholder("This Mac isn't paired", systemImage: "laptopcomputer.slash", detail: "Pair it again from Settings.")
+                EmptyState("This Mac isn’t paired", mood: .stuck, detail: "Pair it again from Settings.").fullScreen()
             }
         }
     }
@@ -55,15 +55,8 @@ struct Destination: View {
             SessionsView(host: host, route: route, open: open, leave: leave)
         case .chat(_, let agentId):
             ChatView(host: host, agentId: agentId, open: open)
-                #if os(iOS)
-                    // A session takes the screen: the composer sits where the tab bar would.
-                    .toolbar(.hidden, for: .tabBar)
-                #endif
         case .subAgent(_, let agentId, let callId):
             SubAgentView(host: host, agentId: agentId, callId: callId, open: open)
-                #if os(iOS)
-                    .toolbar(.hidden, for: .tabBar)
-                #endif
         case .terminals, .terminal:
             TerminalsView(host: host, route: route)
         case .changes, .diff, .history, .commit, .branches:
@@ -101,7 +94,7 @@ struct Destination: View {
                     TerminalsView(host: host, route: .terminals(mac: host.mac))
                 }
             } else {
-                Placeholder("No Mac selected", systemImage: "laptopcomputer")
+                EmptyState("No Mac selected", mood: .waiting).fullScreen()
             }
         }
     }
@@ -114,5 +107,12 @@ extension View {
             // The iPad swaps the route in place: without the id, the next chat keeps the last one's store.
             Destination(route: $0, app: app, pair: pair, open: navigator.push, leave: navigator.leave, banner: banner).id($0)
         }
+    }
+}
+
+extension EmptyState {
+    /// Alone on a screen, centred.
+    fileprivate func fullScreen() -> some View {
+        frame(maxHeight: .infinity).screenBackground()
     }
 }

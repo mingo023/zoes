@@ -1,0 +1,29 @@
+import SwiftUI
+
+extension View {
+    /// Starts this view `y` points below the screen's top edge, as the design draws it, less the status bar the device
+    /// already reserves.
+    func fromScreenTop(_ y: CGFloat) -> some View {
+        modifier(FromScreenEdge(edge: .top, distance: y))
+    }
+
+    /// Ends this view `y` points above the screen's bottom edge, less the home indicator's room.
+    func fromScreenBottom(_ y: CGFloat) -> some View {
+        modifier(FromScreenEdge(edge: .bottom, distance: y))
+    }
+}
+
+private struct FromScreenEdge: ViewModifier {
+    let edge: Edge.Set
+    let distance: CGFloat
+    @State private var inset: CGFloat = 0
+
+    func body(content: Content) -> some View {
+        content
+            .padding(edge, max(0, distance - inset))
+            .background {
+                Color.clear.ignoresSafeArea(edges: edge)
+                    .onGeometryChange(for: CGFloat.self) { edge == .top ? $0.safeAreaInsets.top : $0.safeAreaInsets.bottom } action: { inset = $0 }
+            }
+    }
+}

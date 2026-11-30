@@ -16,76 +16,85 @@ public struct EndedView: View {
     }
 
     public var body: some View {
-        let copy = Self.copy(host.reachability(at: .now), mac: host.name)
-        VStack(spacing: Space.l) {
-            Image(systemName: copy.systemImage)
-                .font(.system(size: 44, weight: .light))
-                .foregroundStyle(Palette.text3.color)
-            VStack(spacing: Space.s) {
-                Text(copy.title).font(Typography.title).foregroundStyle(Palette.text.color)
-                Text(copy.message).font(Typography.subheadline).foregroundStyle(Palette.text3.color)
+        let reachability = host.reachability(at: .now)
+        let copy = Self.copy(reachability, mac: host.name)
+        let roomy = reachability == .revoked
+        VStack(spacing: 0) {
+            VStack(spacing: 0) {
+                Mascot(.stuck, size: roomy ? 140 : 88).padding(.top, roomy ? -14 : -9)
+                Text(copy.title)
+                    .font(roomy ? .system(size: 22, weight: .semibold) : TextStyle.headline.font)
+                    .foregroundStyle(Palette.text.color)
+                    .padding(.top, roomy ? 24 : 14)
+                    .accessibilityAddTraits(.isHeader)
+                Text(copy.message)
+                    .textStyle(roomy ? .body : .footnote)
+                    .foregroundStyle(Palette.text2.color)
+                    .frame(maxWidth: roomy ? 300 : nil)
+                    .padding(.top, roomy ? Space.s : 6)
             }
             .multilineTextAlignment(.center)
-            VStack(spacing: Space.s) {
-                switch host.reachability(at: .now) {
-                case .revoked:
-                    Button("Pair again") { pairing = true }.buttonStyle(CapsuleButtonStyle())
-                case .updatePhone:
-                    Link("Open the App Store", destination: Self.appStore).buttonStyle(CapsuleButtonStyle())
-                    Button("Try again") { app.restart(host.id) }.buttonStyle(.borderless)
-                default:
-                    Button("Try again") {
-                        Haptics.tap()
-                        app.restart(host.id)
-                    }
-                    .buttonStyle(CapsuleButtonStyle())
-                }
-                Button("Forget this Mac", role: .destructive) { forgetting = true }
-                    .buttonStyle(.borderless)
-                    .foregroundStyle(Palette.failedText.color)
-                    .padding(.top, Space.xs)
-            }
-            .controlSize(.large)
+            .padding(.horizontal, roomy ? 32 : 28)
+            .fromScreenTop(roomy ? 170 : 40)
+            Spacer(minLength: Space.l)
+            actions(reachability)
+                .padding(.horizontal, Space.l)
+                .frame(maxWidth: 560)
+                .fromScreenBottom(roomy ? 44 : 24)
         }
-        .padding(Space.xxl)
-        .frame(maxWidth: 480)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .ditherBackground(.ended(fade: roomy ? 0.4 : 0.3), height: roomy ? 420 : 220)
         .screenBackground()
+        .toolbar(.hidden)
         .sheet(isPresented: $pairing) {
             PairingView(app: app, knownHost: host.credentials.host) { pairing = false }
         }
         .confirmationDialog("Forget \(host.name)?", isPresented: $forgetting, titleVisibility: .visible) {
-            Button("Forget", role: .destructive) { app.forget(host.id) }
+            Button("Forget \(host.name)", role: .destructive) { app.forget(host.id) }
         } message: {
-            Text("This iPhone stops connecting to it. Pair again to bring it back.")
+            Text(Self.forgetMessage)
+        }
+    }
+
+    @ViewBuilder
+    private func actions(_ reachability: Reachability) -> some View {
+        VStack(spacing: Space.s) {
+            switch reachability {
+            case .revoked:
+                Button("Pair again") { pairing = true }.buttonStyle(.action(.primary, fullWidth: true))
+                Button("Forget this Mac") { forgetting = true }.buttonStyle(.action(.destructive, fullWidth: true))
+            case .updatePhone:
+                Link("Open the App Store", destination: Self.appStore).buttonStyle(.action(.primary, fullWidth: true))
+            default:
+                Button("Try again") {
+                    Haptics.tap()
+                    app.restart(host.id)
+                }
+                .buttonStyle(.action(.primary, fullWidth: true))
+            }
         }
     }
 
     struct Copy: Hashable {
-        var systemImage: String
         var title: String
         var message: String
     }
 
+    static let forgetMessage = "This iPhone stops connecting to it. Pair again to bring it back."
+
     nonisolated static func copy(_ reachability: Reachability, mac: String) -> Copy {
         switch reachability {
         case .revoked:
-            Copy(
-                systemImage: "iphone.slash", title: "Removed from \(mac)",
-                message: "This iPhone was removed in Zoes on the Mac. Pair again with a new code to come back.")
+            Copy(title: "Removed from \(mac)", message: "This iPhone was removed in Zoes on the Mac. Pair again with a new code to come back.")
         case .updateMac:
-            Copy(
-                systemImage: "arrow.down.circle", title: "Update Zoes on \(mac)",
-                message: "The Mac's Zoes is older than this app. Update it on the Mac, then try again.")
+            Copy(title: "Update Zoes on \(mac)", message: "The Mac’s Zoes is older than this app. Update it on the Mac, then try again.")
         case .updatePhone:
-            Copy(
-                systemImage: "arrow.down.app", title: "Update this app",
-                message: "\(mac) runs a newer Zoes than this app speaks. Update it from the App Store.")
+            Copy(title: "Update this app", message: "\(mac) runs a newer Zoes than this app speaks. Update it from the App Store.")
         default:
-            Copy(systemImage: "bolt.horizontal.circle", title: "Disconnected from \(mac)", message: "Try connecting again.")
+            Copy(title: "Disconnected from \(mac)", message: "Try connecting again.")
         }
     }
 
-    /// The App Store app; its Updates list has Anywhere once an update is out.
+    /// The App Store app; its Updates list has Zoes once an update is out.
     static let appStore = URL(string: "itms-apps://")!
 }

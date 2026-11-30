@@ -105,3 +105,14 @@ struct PairingFailureCopyTests {
         #expect(PairingFailure.failed("Pairing failed. Make a new code on your Mac.").copy(mac: "M").message == "Pairing failed. Make a new code on your Mac.")
     }
 }
+
+@Suite("Pair button")
+struct PairButtonTests {
+    @Test("the button reads Pair, waits, says Paired, and offers Try again after a failure")
+    func phases() {
+        #expect(ConfirmView.phase(.idle) == .ready("Pair"))
+        #expect(ConfirmView.phase(.pairing) == .waiting)
+        #expect(ConfirmView.phase(.paired("Studio")) == .done("Paired"))
+        #expect(ConfirmView.phase(.failed(.expired)) == .failed("Try again"))
+    }
+}

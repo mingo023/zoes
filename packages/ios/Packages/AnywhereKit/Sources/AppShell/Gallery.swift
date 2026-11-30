@@ -1,5 +1,6 @@
 import DesignSystem
 import Domain
+import FeaturePairing
 import FeatureSettings
 import Fixtures
 import Foundation
@@ -11,11 +12,13 @@ public enum AppShellGallery {
     static let pad = CGSize(width: 1180, height: 820)
 
     @MainActor public static var scenes: [GalleryScene] {
-        [false, true].flatMap { dark in
+        designScenes + [false, true].flatMap { dark in
             let suffix = dark ? "-dark" : ""
             return [
                 GalleryScene("root-phone\(suffix)", size: phone, dark: dark) { AnyView(root(.phone, tab: .sessions)) },
-                GalleryScene("root-phone-terminals\(suffix)", size: phone, dark: dark) { AnyView(root(.phone, tab: .terminals)) },
+                GalleryScene("root-phone-terminals\(suffix)", size: phone, dark: dark) {
+                    AnyView(root(.phone, tab: .sessions) { navigator, app in navigator.sessionsPath = [.terminals(mac: app.hosts[0].mac)] })
+                },
                 GalleryScene("root-phone-settings\(suffix)", size: phone, dark: dark) { AnyView(root(.phone, tab: .settings)) },
                 GalleryScene("root-phone-reconnecting\(suffix)", size: phone, dark: dark) { AnyView(root(.phone, tab: .sessions, mac: 1)) },
                 GalleryScene("root-phone-revoked\(suffix)", size: phone, dark: dark) { AnyView(root(.phone, tab: .sessions, mac: 2)) },
@@ -39,9 +42,28 @@ public enum AppShellGallery {
                 GalleryScene("root-pad-tree\(suffix)", size: pad, dark: dark) {
                     AnyView(root(.pad, tab: .sessions, tree: .worktree(mac: Sample.mac, path: "/Users/mingo/.worktrees/anywhere/fix-login")))
                 },
+                GalleryScene("root-pad-terminals\(suffix)", size: pad, dark: dark) { AnyView(root(.pad, tab: .terminals)) },
                 GalleryScene("root-pad-settings\(suffix)", size: pad, dark: dark) { AnyView(root(.pad, tab: .settings)) },
             ]
         }
+    }
+
+    /// The design's frames of the shell: Home with the tab bar (2.1), and the link banners over it (1.6, 1.7).
+    @MainActor
+    static var designScenes: [GalleryScene] {
+        [
+            GalleryScene("d2.1", size: phone) { AnyView(designRoot(offlineFor: 0)) },
+            GalleryScene("d1.6", size: phone) { AnyView(designRoot(offlineFor: 10)) },
+            GalleryScene("d1.7", size: phone) { AnyView(designRoot(offlineFor: 45)) },
+        ]
+    }
+
+    @MainActor
+    static func designRoot(offlineFor: TimeInterval) -> some View {
+        let app = PairingGallery.sampleApp(offlineFor: offlineFor)
+        let navigator = Navigator()
+        navigator.select(mac: app.hosts[0].id)
+        return RootView(app: app, layout: .phone, navigator: navigator)
     }
 
     /// The sample Macs from Settings' gallery, with the `mac`th one selected.

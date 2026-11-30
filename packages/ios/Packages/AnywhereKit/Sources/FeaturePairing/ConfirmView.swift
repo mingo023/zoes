@@ -8,63 +8,71 @@ struct ConfirmView: View {
     let model: PairingModel
     let link: PairingLink
 
+    private struct Point: Identifiable {
+        let icon: Icon
+        let title: String
+        let detail: String
+        var id: String { title }
+    }
+
+    private static let points = [
+        Point(icon: .eye, title: "See sessions", detail: "Chats, changes and files on this Mac."),
+        Point(icon: .hand, title: "Drive them", detail: "Send prompts, answer permissions and start new sessions."),
+        Point(icon: .shieldCheck, title: "Remove it any time", detail: "On the Mac, in Zoes → Settings → Phone."),
+    ]
+
     var body: some View {
-        ScrollView {
-            VStack(spacing: Space.xl) {
-                VStack(spacing: Space.s) {
-                    Image(systemName: "laptopcomputer")
-                        .font(.system(size: 52, weight: .light))
-                        .foregroundStyle(Palette.text2.color)
-                        .padding(.bottom, Space.xs)
+        VStack(spacing: 0) {
+            PairingBar(.chevronLeft, label: "Back") { model.path = [] }.fromScreenTop(54)
+            ScrollView {
+                VStack(spacing: 0) {
+                    Icon.laptop.image(size: 36).font(.system(size: 32, weight: .light)).foregroundStyle(Palette.text.color)
+                        .frame(width: 88, height: 88)
+                        .cardBackground(radius: 24)
+                        .accessibilityHidden(true)
                     Text("Pair with \(link.name)?")
-                        .font(Typography.title).foregroundStyle(Palette.text.color).multilineTextAlignment(.center)
-                    Text(link.host).font(Typography.codeSmall).foregroundStyle(Palette.text3.color).textSelection(.enabled)
-                }
-                VStack(alignment: .leading, spacing: Space.m) {
-                    Point(systemImage: "eye", title: "See sessions", detail: "Chats, changes and files on this Mac.")
-                    Point(systemImage: "hand.tap", title: "Drive them", detail: "Send prompts, answer permissions and start new sessions.")
-                    Point(systemImage: "xmark.shield", title: "Remove it any time", detail: "On the Mac, in Zoes → Settings → Phone.")
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(Space.l)
-                .background(Palette.surface.color, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
-                if case .failed(let failure) = model.phase {
-                    FailureCard(copy: failure.copy(mac: link.name))
-                        .transition(.opacity.combined(with: .move(edge: .bottom)))
-                }
-            }
-            .padding(.horizontal, Space.xl)
-            .padding(.top, Space.xl)
-            .frame(maxWidth: 560)
-            .frame(maxWidth: .infinity)
-        }
-        .safeAreaInset(edge: .bottom) {
-            Button {
-                Task { await model.pair(link) }
-            } label: {
-                ZStack {
-                    switch model.phase {
-                    case .pairing: ProgressView().controlSize(.regular)
-                    case .paired: Label("Paired", systemImage: "checkmark")
-                    case .failed: Text("Try again")
-                    case .idle: Text("Pair")
+                        .font(.system(size: 26, weight: .semibold)).foregroundStyle(Palette.text.color)
+                        .multilineTextAlignment(.center).padding(.top, 20)
+                        .accessibilityAddTraits(.isHeader)
+                    Text(link.host).font(.system(size: 12.5, weight: .medium, design: .monospaced)).foregroundStyle(Palette.text2.color)
+                        .textSelection(.enabled).padding(.top, 6)
+                    GroupCard(Self.points) { point in
+                        GroupRow(point.title, leading: { RowIcon(point.icon) }, meta: {
+                            Text(point.detail).textStyle(.meta).foregroundStyle(Palette.text2.color).fixedSize(horizontal: false, vertical: true)
+                        }, trailing: { EmptyView() })
+                        .padding(.vertical, Space.xs)
+                    }
+                    .padding(.top, 28)
+                    if case .failed(let failure) = model.phase {
+                        FailureCard(copy: failure.copy(mac: link.name))
+                            .padding(.top, Space.l)
+                            .transition(.opacity.combined(with: .move(edge: .bottom)))
                     }
                 }
+                .padding(.horizontal, Space.l)
+                .padding(.top, 20)
+                .frame(maxWidth: 560)
                 .frame(maxWidth: .infinity)
             }
-            .buttonStyle(CapsuleButtonStyle())
-            .controlSize(.large)
-            .disabled(model.phase == .pairing)
-            .padding(.horizontal, Space.xl)
-            .padding(.vertical, Space.m)
-            .frame(maxWidth: 560)
-            .frame(maxWidth: .infinity)
-            .background(Palette.background.color)
+            ProgressButton(Self.phase(model.phase)) { Task { await model.pair(link) } }
+                .padding(.horizontal, Space.l)
+                .frame(maxWidth: 560)
+                .fromScreenBottom(44)
         }
         .animation(.snappy, value: model.phase)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .ditherBackground(.confirm, height: 300)
         .screenBackground()
-        .navigationTitle("Pair")
-        .inlineTitle()
+        .toolbar(.hidden)
+    }
+
+    nonisolated static func phase(_ phase: PairingModel.Phase) -> ProgressButton.Phase {
+        switch phase {
+        case .idle: .ready("Pair")
+        case .pairing: .waiting
+        case .paired: .done("Paired")
+        case .failed: .failed("Try again")
+        }
     }
 }
 
@@ -76,31 +84,20 @@ struct FailureCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Space.s) {
             Label(copy.title, systemImage: "exclamationmark.triangle.fill")
-                .font(Typography.headline)
-                .foregroundStyle(Palette.failedText.color)
-            Text(copy.message).font(Typography.subheadline).foregroundStyle(Palette.textBody.color).fixedSize(horizontal: false, vertical: true)
+                .textStyle(.headline)
+                .foregroundStyle(Palette.red.color)
+            Text(copy.message).textStyle(.body).foregroundStyle(Palette.text.color).fixedSize(horizontal: false, vertical: true)
             if copy.suggestsTailscale {
                 Link(destination: Tailscale.appStore) {
                     Label("Tailscale in the App Store", systemImage: "arrow.up.forward.app")
                 }
-                .font(Typography.subheadline)
+                .textStyle(.body)
+                .foregroundStyle(Palette.accent.color)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(Space.l)
-        .background(Palette.failedBackground.color, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+        .background(Palette.redBackground.color, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
         .accessibilityElement(children: .combine)
-    }
-}
-
-extension View {
-    /// A small title in the bar on iPhone; macOS has no inline display mode.
-    @ViewBuilder
-    func inlineTitle() -> some View {
-        #if os(iOS)
-            navigationBarTitleDisplayMode(.inline)
-        #else
-            self
-        #endif
     }
 }

@@ -18,43 +18,52 @@ struct EnterCodeView: View {
     private var link: PairingLink? { PairingEntry.link(host: host, code: code) }
 
     var body: some View {
-        Form {
-            Section {
-                TextField("100.101.102.103", text: $host)
-                    .plainEntry()
-                    .accessibilityLabel("Mac address")
-            } header: {
-                Text("Mac address")
-            } footer: {
-                Text("The Mac's Tailscale address or name. Port 4517 is added if you leave it out.")
+        VStack(alignment: .leading, spacing: 0) {
+            PairingBar(icon: .chevronLeft, label: "Back", leading: { model.path = [] }) {
+                Button("Next", action: next)
+                    .buttonStyle(.plain)
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle((link == nil ? Palette.text3 : Palette.text).color)
+                    .disabled(link == nil)
+                    .padding(.horizontal, 4)
             }
-            Section {
-                TextField("22 letters and digits", text: $code)
-                    .font(Typography.code)
-                    .plainEntry()
-                    .onSubmit(next)
-                    .accessibilityLabel("Pairing code")
-            } header: {
-                Text("Code")
-            } footer: {
-                Text("Your Mac shows it under the QR code.")
-            }
-            Section {
-                PasteButton(payloadType: String.self) { strings in
-                    Task { @MainActor in pasteFound = strings.first.map { model.open($0) } ?? false }
+            .fromScreenTop(54)
+            Text("Enter code instead").font(.system(size: 28, weight: .bold)).foregroundStyle(Palette.text.color)
+                .padding(.horizontal, Space.l).padding(.top, Space.l)
+                .accessibilityAddTraits(.isHeader)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    field("Mac address", prompt: "100.101.102.103", text: $host, mono: true, caption: "The Mac’s Tailscale address or name. Port 4517 is added if you leave it out.")
+                    field("Code", prompt: "22 letters and digits", text: $code, caption: "Your Mac shows it under the QR code.", submit: next)
+                        .padding(.top, Space.xl)
+                    PasteButton(payloadType: String.self) { strings in
+                        Task { @MainActor in pasteFound = strings.first.map { model.open($0) } ?? false }
+                    }
+                    .labelStyle(.titleAndIcon)
+                    .buttonBorderShape(.roundedRectangle(radius: Radius.card))
+                    .tint(Palette.text.color)
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .padding(.top, Space.xl)
+                    Text(pasteFound ? "Paste the pairing link or the line pocketd pair prints." : "There’s no pairing code in what you copied.")
+                        .textStyle(.meta)
+                        .foregroundStyle((pasteFound ? Palette.text2 : Palette.red).color)
+                        .padding(.horizontal, 4).padding(.top, Space.s)
                 }
-                .labelStyle(.titleAndIcon)
-            } footer: {
-                Text(pasteFound ? "Paste the pairing link or the line pocketd pair prints." : "There's no pairing code in what you copied.")
-                    .foregroundStyle(pasteFound ? Palette.text3.color : Palette.failedText.color)
+                .padding(.horizontal, Space.l)
+                .padding(.top, Space.xl)
             }
+            .scrollDismissesKeyboard(.interactively)
         }
-        .formStyle(.grouped)
-        .navigationTitle("Enter code")
-        .toolbar {
-            ToolbarItem(placement: .confirmationAction) {
-                Button("Next", action: next).disabled(link == nil)
-            }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .screenBackground()
+        .toolbar(.hidden)
+    }
+
+    private func field(_ title: String, prompt: String, text: Binding<String>, mono: Bool = false, caption: String, submit: (() -> Void)? = nil) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(title).textStyle(.groupHeader).foregroundStyle(Palette.text2.color).padding(.horizontal, 4).padding(.bottom, Space.s)
+            EntryField(prompt: prompt, text: text, mono: mono, label: title, onSubmit: submit)
+            Text(caption).textStyle(.meta).foregroundStyle(Palette.text2.color).padding(.horizontal, 4).padding(.top, Space.s)
         }
     }
 
@@ -62,17 +71,5 @@ struct EnterCodeView: View {
         guard let link else { return }
         Haptics.tap()
         model.confirm(link)
-    }
-}
-
-extension View {
-    /// An entry field for addresses and codes: no capitals, corrections or smart punctuation.
-    @ViewBuilder
-    func plainEntry() -> some View {
-        #if os(iOS)
-            textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.asciiCapable).submitLabel(.next)
-        #else
-            autocorrectionDisabled()
-        #endif
     }
 }

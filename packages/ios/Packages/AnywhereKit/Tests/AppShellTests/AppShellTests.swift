@@ -353,3 +353,13 @@ struct MacSwitcherTests {
         #expect(!OtherMacs.waiting([:], selected: nil))
     }
 }
+
+@Suite("Tab bar")
+struct TabBarItemsTests {
+    @Test("Sessions carries the Up next count and Settings carries none")
+    func badges() {
+        let items = PhoneRoot.items(upNext: 3)
+        #expect(items.map(\.title) == ["Sessions", "Settings"])
+        #expect(items.map(\.badge) == [3, nil])
+    }
+}
