@@ -53,13 +53,4 @@ extension View {
     func prTopBar<Bar: View>(_ bar: Bar) -> some View {
         hidesNavigationBar().safeAreaInset(edge: .top, spacing: 0) { bar }
     }
-
-    @ViewBuilder
-    func hidesNavigationBar() -> some View {
-        #if os(iOS)
-            toolbar(.hidden, for: .navigationBar).background(SwipeBackKeeper())
-        #else
-            self
-        #endif
-    }
 }

@@ -42,9 +42,7 @@ struct AutomationsView: View {
             }
         }
         .screenBackground()
-        #if os(iOS)
-            .toolbar(.hidden, for: .navigationBar)
-        #endif
+        .hidesNavigationBar()
         .alert("Something went wrong", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
             Button("OK", role: .cancel) {}
         } message: {

@@ -56,7 +56,7 @@ struct EnterCodeView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .screenBackground()
-        .toolbar(.hidden)
+        .hidesNavigationBar()
     }
 
     private func field(_ title: String, prompt: String, text: Binding<String>, mono: Bool = false, caption: String, submit: (() -> Void)? = nil) -> some View {

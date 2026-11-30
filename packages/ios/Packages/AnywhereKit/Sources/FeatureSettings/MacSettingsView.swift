@@ -39,9 +39,7 @@ struct MacSettingsView: View {
             }
         }
         .screenBackground()
-        #if os(iOS)
-            .toolbar(.hidden, for: .navigationBar)
-        #endif
+        .hidesNavigationBar()
         .confirmationDialog("Forget \(host.name)?", isPresented: $forgetting, titleVisibility: .visible) {
             Button("Forget", role: .destructive) {
                 dismiss()

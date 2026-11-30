@@ -36,7 +36,7 @@ struct WelcomeView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .ditherBackground(.welcome, height: 420)
         .screenBackground()
-        .toolbar(.hidden)
+        .hidesNavigationBar()
     }
 
     private var actions: some View {

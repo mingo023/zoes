@@ -73,8 +73,6 @@ extension View {
         let bar = bar()
         return safeAreaInset(edge: .top, spacing: 0) { bar }
             .screenBackground()
-            #if os(iOS)
-                .toolbar(.hidden, for: .navigationBar)
-            #endif
+            .hidesNavigationBar()
     }
 }

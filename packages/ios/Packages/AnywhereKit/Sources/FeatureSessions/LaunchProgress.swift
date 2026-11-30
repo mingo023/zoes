@@ -69,9 +69,7 @@ struct LaunchProgress: View {
             .ignoresSafeArea()
         }
         .screenBackground()
-        #if os(iOS)
-            .toolbar(.hidden, for: .navigationBar)
-        #endif
+        .hidesNavigationBar()
         .animation(.smooth, value: rows)
         .onAppear { workspace.watch(requestId, true) }
         .onDisappear { workspace.watch(requestId, false) }

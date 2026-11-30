@@ -62,9 +62,7 @@ public struct SettingsView: View {
         }
         .modifier(CollapsedTitle(collapsed: $collapsed, title: "Settings"))
         .screenBackground()
-        #if os(iOS)
-            .toolbar(.hidden, for: .navigationBar)
-        #endif
+        .hidesNavigationBar()
         .tint(Palette.text.color)
         .confirmationDialog(
             "Forget \(forgetting?.name ?? "")?", isPresented: Binding(get: { forgetting != nil }, set: { if !$0 { forgetting = nil } }),
