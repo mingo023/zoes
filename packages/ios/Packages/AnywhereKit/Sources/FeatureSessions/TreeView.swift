@@ -46,7 +46,7 @@ struct TreeView: View {
                             Text("No sessions here yet.").textStyle(.body).foregroundStyle(Palette.text2.color)
                                 .frame(maxWidth: .infinity, minHeight: RowHeight.single).cardBackground()
                         } else {
-                            SessionCard(host: host, mac: mac, ids: tree.sessions, action: $action, meta: Self.meta)
+                            SessionCard(host: host, mac: mac, ids: tree.sessions, look: true, action: $action, meta: Self.meta)
                         }
                     }
                     .padding(.horizontal, Space.l)
@@ -135,6 +135,8 @@ struct TreeHeader: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(section.name), \(Self.branchLine(branch: tree.branch, head: head) ?? tree.label)")
     }
 
     /// "fix/ws-reconnect from main · 3 ahead".

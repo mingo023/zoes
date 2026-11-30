@@ -11,7 +11,7 @@ import SwiftUI
 struct SessionRow: View {
     let session: SessionModel
     var meta: [MetaLine.Part] = []
-    /// It's in Up next, so a finished or failed one shows its glyph rather than a time.
+    /// Its status glyph rather than a time, in Up next or where `meta` says the time.
     var look = false
     var nested = false
     @Environment(\.staleSince) private var stale
@@ -42,7 +42,7 @@ struct SessionRow: View {
 
     @ViewBuilder
     private func trailing(_ status: Status, updatedAt: Int) -> some View {
-        if status == .needsYou || status == .working || (look && status != .idle) {
+        if look || status == .needsYou || status == .working {
             StatusTrailing(status)
         } else {
             Elapsed(updatedAt: updatedAt)

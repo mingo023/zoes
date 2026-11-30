@@ -35,7 +35,8 @@ struct Swipe: ViewModifier {
         let rest = settled ?? open.map { $0 == .leading ? leading?.width ?? 0 : -(trailing?.width ?? 0) } ?? 0
         let shown = clamp(rest + drag)
         content
-            .background(Palette.surface.color)
+            // Opaque only while slid: at rest it would cover the card's hairline edge.
+            .background(shown == 0 ? Color.clear : Palette.surface.color)
             .overlay {
                 if shown != 0 { Color.clear.contentShape(Rectangle()).onTapGesture { settle(0) } }
             }

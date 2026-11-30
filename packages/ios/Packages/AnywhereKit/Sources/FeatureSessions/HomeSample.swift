@@ -72,10 +72,10 @@ enum HomeSample {
         detail: .other(name: "AskUserQuestion", input: .object(["questions": .array([.object(["question": .string("Keep the old store?")])])]),
                        description: nil))
 
-    static func status(_ tree: String, branch: String, files: Int, added: Int, removed: Int, ahead: Int, pushed: Bool) -> ServerMessage {
-        .gitStatus(GitStatus(
+    static func status(_ tree: String, branch: String, files: Int, added: Int, removed: Int, ahead: Int, pushed: Bool) -> GitStatus {
+        GitStatus(
             tree: tree, rev: "r1", branch: branch, upstream: pushed ? "origin/\(branch)" : nil, base: "main", ahead: ahead, behind: 0,
-            totals: GitTotals(files: files, added: added, removed: removed, staged: 0), files: [], commits: []))
+            totals: GitTotals(files: files, added: added, removed: removed, staged: 0), files: [], commits: [])
     }
 
     /// The design's Mac; `empty` has no projects or sessions (2.8).
@@ -86,10 +86,11 @@ enum HomeSample {
                 .agentList(AgentList(agents: agents)), .permissionRequest(PermissionAsk(request: ask)), .permissionRequest(PermissionAsk(request: question)),
                 .worktreeNames(WorktreeNames(names: [ferry: "Local 1"])), .localList(LocalList(locals: [])), .projectList(ProjectList(projects: projects)),
                 .ghStatus(GhStatus(state: .ready)),
-                status(walletRetry, branch: "fix/wallet-retry", files: 3, added: 45, removed: 2, ahead: 3, pushed: true),
-                status(applePay, branch: "feat/apple-pay", files: 7, added: 312, removed: 40, ahead: 5, pushed: false),
             ]
         let host = HostModel.offline(hello: hello, messages: messages)
+        guard !empty else { return host }
+        host.git.take(status(walletRetry, branch: "fix/wallet-retry", files: 3, added: 45, removed: 2, ahead: 3, pushed: true))
+        host.git.take(status(applePay, branch: "feat/apple-pay", files: 7, added: 312, removed: 40, ahead: 5, pushed: false))
         host.github.showList(ferry, GhPrs(items: [
             PrItem(tree: walletRetry, number: 128, title: "Retry wallet connect", state: "OPEN", draft: false, gate: .checksRunning,
                    checks: Checks(passed: 2, failed: 0, pending: 1)),

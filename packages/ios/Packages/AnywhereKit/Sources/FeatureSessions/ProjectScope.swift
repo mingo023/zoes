@@ -66,9 +66,9 @@ struct ProjectScope: View {
         case session(String)
     }
 
-    /// Each tree followed by its sessions, as one run of rows.
+    /// Each tree followed by its sessions, as one run of rows: the worktrees and Locals first, the project's own checkout last.
     nonisolated static func items(_ trees: [HomeList.Tree]) -> [Item] {
-        trees.flatMap { tree in [Item.tree(tree)] + tree.sessions.map(Item.session) }
+        (trees.filter { $0.kind != .own } + trees.filter { $0.kind == .own }).flatMap { tree in [Item.tree(tree)] + tree.sessions.map(Item.session) }
     }
 
     /// The sessions of this project being started, oldest request first.

@@ -9,11 +9,12 @@ struct PrBadge: View {
     let item: PrItem
 
     var body: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: 3) {
             Text("#\(item.number) ·")
             if let status = Self.tone(item).status { StatusGlyph(status, size: 11) }
             Text(Self.tone(item) == .merged ? "merged" : "checks")
         }
+        .fixedSize()
         .accessibilityElement()
         .accessibilityLabel("Pull request \(SessionText.pullRequest(item))")
     }

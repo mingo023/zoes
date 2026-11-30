@@ -18,7 +18,7 @@ struct SessionPlaces {
     init(_ built: HomeList.Built) {
         for section in built.sections {
             for tree in section.trees {
-                for id in tree.sessions { places[id] = SessionPlace(project: section.name, tree: tree.branch ?? tree.label) }
+                for id in tree.sessions { places[id] = SessionPlace(project: section.name, tree: tree.branch ?? tree.place ?? tree.label) }
             }
         }
         threads = Set(built.elsewhere)

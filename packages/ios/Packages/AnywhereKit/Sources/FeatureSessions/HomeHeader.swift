@@ -7,15 +7,30 @@ import SwiftUI
 @MainActor
 struct HomeHeader: View {
     let host: HostModel
+    /// Opens the Mac switcher at once, for the gallery.
+    var switching = false
+    @State private var showsMacs = false
     @Environment(\.macSwitch) private var macSwitch
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             if let macSwitch {
-                Menu { macSwitch.menu() } label: { title }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Mac: \(host.name)")
-                    .accessibilityValue(macSwitch.othersWaiting ? "Another Mac has sessions up next" : "")
+                Button {
+                    Haptics.tap()
+                    showsMacs.toggle()
+                } label: {
+                    title
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Mac: \(host.name)")
+                .accessibilityValue(macSwitch.othersWaiting ? "Another Mac has sessions up next" : "")
+                .popover(isPresented: $showsMacs, arrowEdge: .top) {
+                    // A row's press switches Macs or pushes, and the card goes with it.
+                    MacSwitcherCard { macSwitch.menu() }
+                        .simultaneousGesture(TapGesture().onEnded { showsMacs = false })
+                        .presentationCompactAdaptation(.popover)
+                }
+                .onAppear { if switching { showsMacs = true } }
             } else {
                 title
             }
@@ -34,7 +49,7 @@ struct HomeHeader: View {
             Text(host.name).textStyle(.largeTitle).foregroundStyle(Palette.text.color).lineLimit(1).minimumScaleFactor(0.7)
             if macSwitch?.othersWaiting == true { Dot(Dot.unread, size: 7) }
             if macSwitch != nil {
-                Image(systemName: "chevron.down").font(.system(size: 15, weight: .semibold)).foregroundStyle(Palette.text2.color).padding(.top, 4)
+                Image(systemName: showsMacs ? "chevron.up" : "chevron.down").font(.system(size: 15, weight: .semibold)).foregroundStyle(Palette.text2.color).padding(.top, 4)
             }
         }
     }

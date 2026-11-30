@@ -54,6 +54,7 @@ struct HomeView: View {
             VStack(alignment: .leading, spacing: 0) {
                 topBar
                 if only == nil { HomeHeader(host: host).padding(.horizontal, Space.l).padding(.top, Space.xs) }
+                LinkBanner(host: host).padding(.horizontal, Space.l).padding(.top, Space.m)
                 SearchField("Search sessions, branches", text: $query).padding(.horizontal, Space.l).padding(.top, Space.m).padding(.bottom, Space.l)
                 if only == nil {
                     ScopeStrip(projects: projects ? built.sections : [], scope: $scope) { ChoiceButtons(projectChoices($0, newSession: true)) }

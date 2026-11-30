@@ -1,6 +1,5 @@
 import DesignSystem
 import Domain
-import FeaturePairing
 import Stores
 import SwiftUI
 
@@ -55,10 +54,6 @@ struct PhoneRoot: View {
     private func section(_ tab: Tab) -> some View {
         NavigationStack(path: Binding(get: { navigator.path(tab) }, set: { navigator.setPath($0, for: tab) })) {
             Destination.root(tab, host: host, app: app, pair: pair, open: navigator.push, leave: navigator.leave)
-                // Inside the stack, so it sits under the bar rather than over its buttons.
-                .safeAreaInset(edge: .top, spacing: 0) {
-                    if tab != .settings, let host { ConnectionBanner(host: host) }
-                }
                 .macSwitcher(app: app, navigator: navigator, shown: tab != .settings)
                 .routeDestinations(app: app, navigator: navigator, banner: tab != .settings, pair: pair)
         }
