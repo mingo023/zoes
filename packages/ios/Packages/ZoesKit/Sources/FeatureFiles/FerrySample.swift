@@ -76,8 +76,12 @@ enum FerrySample {
 
     static let logo = """
         <svg viewBox="0 0 200 200">
-          <g fill="#8ee6cc" fill-opacity="0.35">…</g>
-          <g fill="#1a1a1e" stroke="#1a1a1e">…</g>
+          <circle cx="100" cy="112" r="72" fill="#8ee6cc" fill-opacity="0.35"/>
+          <g fill="#1a1a1e" stroke="#1a1a1e" stroke-width="5">
+            <path d="M112 72l16-28"/><circle cx="128" cy="44" r="6"/>
+            <path stroke="none" d="M50 120a50 50 0 0 1 100 0v40l-17-12-16 12-17-12-17 12-16-12-17 12z"/>
+          </g>
+          <g fill="#fff"><rect x="80" y="100" width="12" height="26" rx="6"/><rect x="104" y="100" width="12" height="26" rx="6"/></g>
         </svg>
         """
 

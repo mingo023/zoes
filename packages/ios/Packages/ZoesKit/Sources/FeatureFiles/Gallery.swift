@@ -66,8 +66,8 @@ public enum FilesGallery {
             NavigationStack { ferryTree() }
             Palette.scrim.color.ignoresSafeArea()
             GoToFileSheet(search: search) { _ in }
-                .frame(height: 700)
                 .background(Palette.sheet.color, in: UnevenRoundedRectangle(topLeadingRadius: Radius.sheet, topTrailingRadius: Radius.sheet))
+                .padding(.top, 60)
         }
     }
 
