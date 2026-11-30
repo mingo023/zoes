@@ -110,10 +110,9 @@ fn read_in_parts(exec: &dyn Fn(&[&str]) -> io::Result<Output>, path: &str, size:
 /// `claude` and `codex` are installed.
 fn login_path() -> Option<&'static str> {
     static PATH: OnceLock<Option<String>> = OnceLock::new();
-    PATH.get_or_init(|| {
-        daemon::run_login(&["printenv", "PATH"], "/", "").ok().and_then(|out| out.lines().map(str::trim).rfind(|l| !l.is_empty()).map(String::from))
-    })
-    .as_deref()
+    // A profile that hangs leaves the app's own PATH, rather than every step on this Mac waiting on it.
+    let printed = || daemon::run_login_until(&["printenv", "PATH"], "/", "", |line| line.starts_with('/'), Duration::from_secs(10));
+    PATH.get_or_init(|| printed().ok().and_then(|out| out.lines().map(str::trim).rfind(|l| !l.is_empty()).map(String::from))).as_deref()
 }
 
 /// This Mac as a `Host`, with `home` as `HOME` for what it runs.
