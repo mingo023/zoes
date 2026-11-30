@@ -203,7 +203,10 @@ impl Desktop {
         }
         self.screen = Screen::Automations;
         let data = Arc::clone(&self.agents.automations);
-        self.automations.update(cx, |a, _| a.changed(data));
+        self.automations.update(cx, |a, _| {
+            a.open = None;
+            a.changed(data);
+        });
         window.focus(&self.root, cx);
         cx.notify();
     }
