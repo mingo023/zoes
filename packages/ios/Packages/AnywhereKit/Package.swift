@@ -44,6 +44,9 @@ let modules: [(name: String, deps: [Target.Dependency], tested: Bool)] = [
     ("BenchScenes", ["Client", "DesignSystem", "Domain", "FeatureChat", "FeatureFiles", "FeatureGit", "Fixtures", "Stores", "Wire"], false),
 ]
 
+/// Files a module ships: the desktop's file icons, and the pixel-art project icons.
+let resources: [String: [Resource]] = ["FileIcons": [.copy("Resources/material")], "DesignSystem": [.copy("Resources/pixel")]]
+
 /// Test modules that talk to a pocketd stand-in on loopback.
 let loopbackTested: Set = ["Client", "Stores"]
 
@@ -64,7 +67,7 @@ let package = Package(
         .package(url: "https://github.com/swiftlang/swift-cmark", branch: "gfm"),
         .package(url: "https://github.com/migueldeicaza/SwiftTerm", exact: "1.20.0"),
     ],
-    targets: modules.map { .target(name: $0.name, dependencies: $0.deps, resources: $0.name == "FileIcons" ? [.copy("Resources/material")] : nil) }
+    targets: modules.map { .target(name: $0.name, dependencies: $0.deps, resources: resources[$0.name]) }
         + [.target(name: "Loopback", dependencies: ["Wire"], path: "Tests/Loopback")]
         + modules.filter(\.tested).map {
             .testTarget(

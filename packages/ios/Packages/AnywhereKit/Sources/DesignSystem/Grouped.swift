@@ -4,49 +4,7 @@ import SwiftUI
 /// The app's screen background and grouped rows, in light and dark.
 extension View {
     public func screenBackground() -> some View {
-        background(Palette.background.color.ignoresSafeArea())
-    }
-
-    /// A grouped card: rows inset from the screen's edges on a raised surface.
-    public func groupedCard() -> some View {
-        padding(.vertical, Space.xs)
-            .background(Palette.surface.color, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
-            .padding(.horizontal, Space.l)
-    }
-}
-
-/// What a screen shows before its feature is built, or while it has nothing yet; with an action, such as Try Again
-/// on a screen whose first load failed.
-@MainActor
-public struct Placeholder: View {
-    let title: String
-    let systemImage: String
-    let detail: String?
-    let actionTitle: String
-    let action: (() -> Void)?
-
-    public init(_ title: String, systemImage: String, detail: String? = nil, actionTitle: String = "Try Again", action: (() -> Void)? = nil) {
-        self.title = title
-        self.systemImage = systemImage
-        self.detail = detail
-        self.actionTitle = actionTitle
-        self.action = action
-    }
-
-    public var body: some View {
-        VStack(spacing: Space.m) {
-            Image(systemName: systemImage).font(.system(size: 28)).foregroundStyle(Palette.text3.color)
-            Text(title).font(Typography.headline).foregroundStyle(Palette.text.color)
-            if let detail {
-                Text(detail).font(Typography.subheadline).foregroundStyle(Palette.text2.color).multilineTextAlignment(.center)
-            }
-            if let action {
-                Button(actionTitle, action: action).buttonStyle(.bordered).controlSize(.large).padding(.top, Space.xs)
-            }
-        }
-        .padding(Space.xxl)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .screenBackground()
+        background(Palette.bg.color.ignoresSafeArea())
     }
 }
 
@@ -63,30 +21,6 @@ public struct MacSwitch {
 
 extension EnvironmentValues {
     @Entry public var macSwitch: MacSwitch? = nil
-}
-
-/// The screen's two capsule buttons: ink for the one to press, a quiet surface beside it.
-public struct CapsuleButtonStyle: ButtonStyle {
-    let primary: Bool
-    let compact: Bool
-    @Environment(\.isEnabled) private var isEnabled
-
-    public init(primary: Bool = true, compact: Bool = false) {
-        self.primary = primary
-        self.compact = compact
-    }
-
-    public func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font((compact ? Typography.footnote : Typography.body).weight(.semibold))
-            .foregroundStyle((primary ? Palette.onText : Palette.text).color)
-            .padding(.horizontal, compact ? Space.m : Space.l)
-            .frame(minHeight: compact ? 30 : HitTarget.minimum)
-            .background((primary ? Palette.text : Palette.fill3).color, in: Capsule())
-            .frame(minHeight: HitTarget.minimum)
-            .contentShape(Rectangle())
-            .opacity(configuration.isPressed ? 0.7 : isEnabled ? 1 : 0.45)
-    }
 }
 
 /// A search or filter box under a screen's title.
@@ -107,7 +41,7 @@ public struct SearchField: View {
                 .font(Typography.body)
                 .autocorrectionDisabled()
             if !text.isEmpty {
-                Button { text = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(Palette.text4.color).hitTarget() }
+                Button { text = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(Palette.text3.color).hitTarget() }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Clear")
             }
@@ -125,13 +59,14 @@ public struct SearchBox<Content: View>: View {
     }
 
     public var body: some View {
-        HStack(spacing: Space.s) {
-            Image(systemName: "magnifyingglass").foregroundStyle(Palette.text3.color)
+        HStack(spacing: 10) {
+            Image(systemName: "magnifyingglass").font(.system(size: 14, weight: .medium)).foregroundStyle(Palette.text3.color)
             content
         }
-        .padding(.horizontal, 14)
-        .frame(minHeight: HitTarget.minimum)
-        .background(Palette.fill2.color, in: RoundedRectangle(cornerRadius: Radius.float, style: .continuous))
+        .padding(.leading, Space.m)
+        .padding(.trailing, Space.xs)
+        .frame(height: 40)
+        .cardBackground()
     }
 }
 
@@ -203,13 +138,6 @@ extension EnvironmentValues {
     @Entry public var showInDetail: ShowInDetail?
 }
 
-extension View {
-    /// A section's title as the lists set them: sentence case, quieter than the rows.
-    public func sectionTitle() -> some View {
-        font(Typography.footnote.weight(.medium)).foregroundStyle(Palette.text2.color).textCase(nil)
-    }
-}
-
 /// Leaves the bar's middle empty over a screen that leads with its own large title; `navigationTitle` still names it for
 /// the back button.
 @MainActor
@@ -237,10 +165,10 @@ public struct BarTitle: View {
     }
 
     public var body: some View {
-        VStack(spacing: 0) {
-            Text(title).font(Typography.subheadline.weight(.semibold)).foregroundStyle(Palette.text.color).lineLimit(1).truncationMode(.middle)
+        VStack(spacing: 2) {
+            Text(title).font(TextStyle.rowTitle.weight(.semibold).font).foregroundStyle(Palette.text.color).lineLimit(1).truncationMode(.middle)
             if let detail {
-                Text(detail).font(Typography.caption).fontDesign(mono ? .monospaced : nil).foregroundStyle(Palette.text3.color).lineLimit(1).truncationMode(truncation)
+                Text(detail).font(mono ? Typography.branch : Typography.meta).foregroundStyle(Palette.text2.color).lineLimit(1).truncationMode(truncation)
             }
         }
     }

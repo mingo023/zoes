@@ -12,6 +12,7 @@ public struct Mascot: View {
     let mood: Mood
     let size: CGFloat
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var scheme
 
     public init(_ mood: Mood = .waiting, size: CGFloat = 96) {
         self.mood = mood
@@ -26,9 +27,21 @@ public struct Mascot: View {
         }
         .frame(width: size, height: size * MascotLook.height / 200)
         .background {
-            RadialGradient(colors: [MascotLook.glow.color.opacity(0.4), .clear], center: .center, startRadius: 0, endRadius: size * 0.6)
-                .frame(width: size * 1.2, height: size * 1.2)
-                .offset(y: size * 0.13)
+            if scheme == .dark {
+                // On dark the halo becomes a free glow fading out from under and behind the body, with no disc or edge.
+                RadialGradient(
+                    stops: [(0, 0.62), (0.3, 0.5), (0.48, 0.32), (0.64, 0.16), (0.78, 0.06), (0.9, 0.015), (1, 0)].map {
+                        .init(color: MascotLook.glow.color.opacity($0.1), location: $0.0)
+                    },
+                    center: .center, startRadius: 0, endRadius: size * 125 / 200
+                )
+                .frame(width: size * 250 / 200, height: size * 250 / 200)
+                .offset(x: size * 2 / 200, y: size * 38 / 200)
+            } else {
+                RadialGradient(colors: [MascotLook.glow.color.opacity(0.4), .clear], center: .center, startRadius: 0, endRadius: size * 81 / 200)
+                    .frame(width: size * 180 / 200, height: size * 180 / 200)
+                    .offset(y: size * 40 / 200)
+            }
         }
         .accessibilityHidden(true)
     }

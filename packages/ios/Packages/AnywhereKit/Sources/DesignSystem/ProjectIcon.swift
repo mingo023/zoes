@@ -1,0 +1,114 @@
+import CoreGraphics
+import Foundation
+import ImageIO
+import SwiftUI
+
+/// The pixel-art project icons (`design/pixel`), 128px each, drawn without smoothing.
+public enum PixelIcon: String, CaseIterable, Sendable {
+    case alien, books, brain, coffee, diamond, lightning, palette, rocket
+
+    /// The same icon for the same name on every launch and device, for a project that hasn't picked one.
+    public static func stable(for name: String) -> PixelIcon {
+        let sum = name.unicodeScalars.reduce(UInt32(5381)) { $0 &* 33 &+ $1.value }
+        return allCases[Int(sum % UInt32(allCases.count))]
+    }
+
+    @MainActor private static var images: [PixelIcon: CGImage] = [:]
+
+    @MainActor public var image: CGImage? {
+        if let image = Self.images[self] { return image }
+        guard let url = Bundle.module.url(forResource: rawValue, withExtension: "png", subdirectory: "pixel"),
+            let source = CGImageSourceCreateWithURL(url as CFURL, nil), let image = CGImageSourceCreateImageAtIndex(source, 0, nil)
+        else { return nil }
+        Self.images[self] = image
+        return image
+    }
+}
+
+/// What a project tile shows.
+public enum ProjectFace: Hashable, Sendable {
+    case pixel(PixelIcon)
+    /// The project's initial, for one without an icon.
+    case initial(String)
+    /// An `Icon` in ink: All, Threads.
+    case icon(Icon)
+}
+
+/// A tile of the Home scope strip: a 56pt rounded square on a hairline over the name, ringed in ink when selected. No status
+/// shows on a tile.
+@MainActor
+public struct ProjectTile: View {
+    let face: ProjectFace
+    let name: String
+    let selected: Bool
+
+    public init(_ face: ProjectFace, name: String, selected: Bool = false) {
+        self.face = face
+        self.name = name
+        self.selected = selected
+    }
+
+    public var body: some View {
+        VStack(spacing: 6) {
+            ProjectIcon(face, size: 56)
+                .overlay {
+                    if selected {
+                        RoundedRectangle(cornerRadius: Radius.tile, style: .continuous).strokeBorder(Palette.text.color, lineWidth: 1.5).padding(-0.5)
+                    }
+                }
+            Text(name).font(.system(size: 12, weight: selected ? .semibold : .medium)).foregroundStyle(Palette.text.color).lineLimit(1).frame(maxWidth: 60)
+        }
+        .frame(width: 60)
+        .accessibilityElement()
+        .accessibilityLabel(name)
+        .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
+    }
+}
+
+/// A project's square icon at any size: the 56pt tile, or smaller in a header.
+@MainActor
+public struct ProjectIcon: View {
+    let face: ProjectFace
+    let size: CGFloat
+
+    public init(_ face: ProjectFace, size: CGFloat = 56) {
+        self.face = face
+        self.size = size
+    }
+
+    public var body: some View {
+        ZStack {
+            switch face {
+            case .pixel(let icon):
+                if let image = icon.image {
+                    Image(decorative: image, scale: 1).interpolation(.none).resizable().frame(width: size * 32 / 56, height: size * 32 / 56)
+                }
+            case .initial(let letter):
+                Text(letter.prefix(1).uppercased()).font(.system(size: size * 22 / 56, weight: .bold)).foregroundStyle(Palette.text.color)
+            case .icon(let icon):
+                icon.image(size: size * 24 / 56).font(.system(size: size * 21 / 56)).foregroundStyle(Palette.text.color)
+            }
+        }
+        .frame(width: size, height: size)
+        .cardBackground(radius: Radius.tile * size / 56)
+    }
+}
+
+/// The 16pt initial chip that stands for a project in a meta line: "F Ferry · fix/wallet-retry".
+@MainActor
+public struct ProjectInitial: View {
+    let name: String
+
+    public init(_ name: String) {
+        self.name = name
+    }
+
+    public var body: some View {
+        Text(name.prefix(1).uppercased())
+            .font(.system(size: 9.5, weight: .semibold))
+            .foregroundStyle(Palette.text.color)
+            .frame(width: 16, height: 16)
+            .background(Palette.fill.color, in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+            .accessibilityHidden(true)
+    }
+}

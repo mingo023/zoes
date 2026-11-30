@@ -1,101 +1,72 @@
-/// The desktop's colours (packages/desktop/crates/theme/src/theme.rs), by the same names. The phone's canvas and surfaces
-/// are its own: true black or white, with surfaces a step off it, so content sits on depth rather than grey.
+/// The redesign's colours (`design/zoes.css`, page 01), light and dark: warm off-white, hairlines, almost no shadow.
+/// Semantic colour sits only on dots, glyphs and diff stats. Each semantic hue comes in tiers: `…Bar` for dots, bars and
+/// swatches, the plain name for text on a surface, `…Background` for a tinted line or band.
 public enum Palette {
-    public static let text = Token(0x111113ff, 0xebebebff)
-    public static let textBody = Token(0x3f3f46ff, 0xbcbcbcff)
-    public static let text2 = Token(0x6f6f78ff, 0xa1a1a1ff)
-    public static let text3 = Token(0x8b8b94ff, 0x818181ff)
-    public static let text4 = Token(0xa1a1aaff, 0x6c6c6cff)
-    public static let text5 = Token(0xb4b4bcff, 0x616161ff)
-    public static let text6 = Token(0xd4d4d8ff, 0x414141ff)
+    public static let bg = Token(0xF7F7F5FF, 0x111110FF)
+    /// Rows, cards, the composer.
+    public static let surface = Token(0xFFFFFFFF, 0x1B1B1AFF)
+    /// The 1pt hairline around groups and between rows.
+    public static let line = Token(0xE7E7E4FF, 0xFFFFFF14)
+    public static let line2 = Token(0xDADAD6FF, 0xFFFFFF21)
+    /// Chips, bubbles, the composer's pills.
+    public static let fill = Token(0xEFEFECFF, 0xFFFFFF13)
+    public static let fill2 = Token(0xF4F4F1FF, 0xFFFFFF0B)
+    /// A row or button while pressed.
+    public static let press = Token(0xEAEAE6FF, 0xFFFFFF1A)
+
+    public static let text = Token(0x1A1A18FF, 0xF3F3F0FF)
+    /// Meta lines, values, group headers.
+    public static let text2 = Token(0x686863FF, 0xA8A8A2FF)
+    /// Placeholders, times, chevrons, the meta separator.
+    public static let text3 = Token(0x767671FF, 0x8D8D87FF)
+    /// Text on a `text` fill: the primary button, the selected chip.
+    public static let textInverse = Token(0xFFFFFFFF, 0x111110FF)
+
+    /// Running work and links.
+    public static let accent = Token(0x5546D9FF, 0x9A91FAFF)
+    public static let accentBackground = Token(0x5546D917, 0x9A91FA24)
+    public static let accentLine = Token(0x5546D938, 0x9A91FA4D)
+
+    public static let green = Token(0x1D7F45FF, 0x56C985FF)
+    public static let greenBar = Token(0x2DA44EFF, 0x3FB461FF)
+    public static let greenBackground = Token(0x2DA44E14, 0x3FB4611F)
+    public static let red = Token(0xC33A32FF, 0xF2766EFF)
+    public static let redBar = Token.fixed(0xE5534BFF)
+    public static let redBackground = Token(0xE5534B14, 0xE5534B21)
+    /// "Needs you".
+    public static let amber = Token(0xA85A08FF, 0xF3AB55FF)
+    public static let amberDot = Token(0xE8912DFF, 0xF0A04AFF)
+    public static let amberBackground = Token(0xE8912D1F, 0xF0A04A24)
+
+    public static let codeBackground = Token(0xFAFAF8FF, 0x151514FF)
+    /// Behind a sheet or menu.
+    public static let scrim = Token(0x1818164D, 0x00000080)
+    /// A sheet's body, a step up from `surface` in dark.
+    public static let sheet = Token(0xFFFFFFFF, 0x1C1C1BFF)
+    /// Menus and context menus.
+    public static let menu = Token(0xFFFFFFFF, 0x232322FF)
+    /// The model picker and other popovers anchored to a control.
+    public static let popover = Token(0xFFFFFFFF, 0x222221FF)
+    /// The selected segment, and the picker's selected level, in dark.
+    public static let segmentOn = Token(0xFFFFFFFF, 0x2A2A28FF)
+    public static let terminal = Token.fixed(0x0E0E0DFF)
+    public static let terminalText = Token.fixed(0xE6E6E1FF)
+
+    /// The status grid's and the seal's colours, the desktop's tones: Needs you, Done, Failed.
+    public static let waiting = Token(0xAD5700FF, 0xFFB224FF)
+    public static let success = Token(0x2B9A66FF, 0x30A46CFF)
+    public static let failed = Token(0xCD2B31FF, 0xE5484DFF)
     /// The band of light crossing a working label.
-    public static let shimmer = Token(0xd4d4d8ff, 0xffffffff)
-    /// Text and glyphs on a `text` fill.
-    public static let onText = Token(0xffffffff, 0x171717ff)
+    public static let shimmer = Token(0xFFFFFFFF, 0xFFFFFFFF)
 
-    /// The screen behind grouped content.
-    public static let background = Token(0xffffffff, 0x000000ff)
-    /// Grouped rows and cards.
-    public static let surface = Token(0xf7f7f7ff, 0x181818ff)
-    public static let surfaceRaised = Token(0xffffffff, 0x242424ff)
-    /// A recessed block inside a page: tables, code blocks.
-    public static let well = Token(0xf5f5f5ff, 0x141414ff)
-    /// A floating card's shadow: soft in light mode, none on black, where it would read as nothing.
-    public static let shadow = Token(0x0000000f, 0x00000000)
-    public static let popover = Token(0xffffffff, 0x202020ff)
+    public static let agentClaude = Token.fixed(0xD97757FF)
+    public static let agentOmp = Token.fixed(0x9362F4FF)
+    public static let agentAntigravity = Token.fixed(0x3186FFFF)
 
-    public static let fill1 = Token(0x00000005, 0xffffff08)
-    public static let fill2 = Token(0x00000008, 0xffffff0d)
-    public static let fill3 = Token(0x0000000d, 0xffffff14)
-    public static let fill4 = Token(0x00000014, 0xffffff1f)
-    public static let hairline = Token(0x0000000f, 0xffffff14)
-    public static let separator = Token(0x00000014, 0xffffff1a)
-    public static let separatorStrong = Token(0x00000024, 0xffffff2e)
-    public static let selection = Token(0x11111324, 0xebebeb33)
-    public static let rowSelected = Token(0x00000008, 0xffffff14)
-
-    /// No hue: the accent is ink, so links and focus read as weight rather than colour.
-    public static let accent = Token(0x3f3f46ff, 0xd4d4d4ff)
-    public static let accentBackground = Token(0x1111131c, 0xebebeb33)
-    public static let accentTint = Token(0x11111317, 0xebebeb29)
-    public static let link = Token(0x0068daff, 0x419cffff)
-    public static let goalText = Token(0x0b5fb5ff, 0x70b8ffff)
-    public static let goalBackground = Token.fixed(0x3e8ef724)
-
-    public static let waiting = Token(0xad5700ff, 0xffb224ff)
-    public static let waitingText = Token(0xad5700ff, 0xffca16ff)
-    /// The amber of dots and badges, bright in light mode too.
-    public static let waitingDot = Token.fixed(0xffb224ff)
-    public static let onWaiting = Token.fixed(0x1a1306ff)
-    public static let waitingBackground = Token.fixed(0xffb2242e)
-    public static let failed = Token(0xcd2b31ff, 0xe5484dff)
-    public static let failedText = Token(0xcd2b31ff, 0xff9592ff)
-    public static let failedBackground = Token.fixed(0xe5484d1c)
-    public static let success = Token(0x2b9a66ff, 0x30a46cff)
-    public static let successText = Token(0x18794eff, 0x3dd68cff)
-    public static let successBackground = Token.fixed(0x30a46c21)
-    public static let working = Token(0xcc4e00ff, 0xf76b15ff)
-    public static let merged = Token(0x8250dfff, 0xa371f7ff)
-    public static let modified = Token(0xad5700ff, 0xffca16ff)
-    public static let teal = Token(0x0e7c86ff, 0x0bd8b6ff)
-
-    /// A chat's work rail: the line a reply's steps hang from.
-    public static let rail = Token(0xe0e0e0ff, 0x282828ff)
-    public static let bubble = Token(0xf2f2f2ff, 0x242424ff)
-    public static let mention = Token(0x0284c7ff, 0x5bb8f0ff)
-    /// A prompt's opening `/command`.
-    public static let command = Token(0x5b5bd6ff, 0xb1a9ffff)
-    public static let agentClaude = Token.fixed(0xd97757ff)
-    public static let agentOmp = Token.fixed(0x9362f4ff)
-    public static let agentAntigravity = Token.fixed(0x3186ffff)
-
-    /// GitHub's diff colours (Primer's `diffBlob-*`): a line's tint, its numbers' stronger one, its changed words', and
-    /// the hunk header's blue.
-    public static let diffAddBackground = Token(0xdafbe1ff, 0x2ea04326)
-    public static let diffAddGutter = Token(0xaceebbff, 0x3fb9504d)
-    public static let diffAddText = Token(0x1a7f37ff, 0x3fb950ff)
-    public static let diffDelBackground = Token(0xffebe9ff, 0xf851491a)
-    public static let diffDelGutter = Token(0xffcecbff, 0xf851494d)
-    public static let diffDelText = Token(0xd1242fff, 0xf85149ff)
-    public static let diffAddWord = Token(0x2da44e40, 0x2ea04366)
-    public static let diffDelWord = Token(0xff818266, 0xf8514966)
-    public static let diffHunkBackground = Token(0xddf4ffff, 0x388bfd1a)
-    public static let diffHunkText = Token(0x59636eff, 0x9198a1ff)
-
-    public static let graphHead = Token(0x1a5cffff, 0x57a3f8ff)
-    public static let graphUpstream = Token(0x652d90ff, 0xad80d7ff)
-    public static let graphBase = Token.fixed(0xea5c00ff)
-    public static let graphLanes: [Token] = [.fixed(0xffb000ff), .fixed(0xdc267fff), .fixed(0x994f00ff), .fixed(0x40b0a6ff), .fixed(0xb66dffff)]
-
-    public static let markdownText = Token(0x000000d9, 0xffffffd9)
-    public static let markdownText2 = Token(0x00000080, 0xffffff8c)
-    public static let markdownGrid = Token(0x0000001a, 0xffffff1a)
-    public static let markdownAside = Token(0xf5f5f5ff, 0x181818ff)
-    public static let markdownCodeBackground = Token(0xf5f5f5ff, 0x141414ff)
-    public static let markdownCodeBorder = Token(0xe5e5e5ff, 0x282828ff)
-
-    public static let syntaxKeyword = Token(0x8e4ec6ff, 0xd19dffff)
-    public static let syntaxFunction = Token(0x3e63ddff, 0x9eb1ffff)
-    public static let syntaxString = Token(0x18794eff, 0x3dd68cff)
-    public static let syntaxComment = Token(0xa1a1aaff, 0x818181ff)
+    public static let syntaxKeyword = Token(0x8A3FB8FF, 0xC792EAFF)
+    public static let syntaxString = Token(0x1D7F45FF, 0x8BD49CFF)
+    public static let syntaxFunction = Token(0x2E5FC4FF, 0x82AAFFFF)
+    public static let syntaxNumber = Token(0xA35A00FF, 0xF5B26BFF)
+    public static let syntaxComment = Token(0x8B8B85FF, 0x7A7A74FF)
+    public static let syntaxType = Token(0xA13D63FF, 0xF2A2C0FF)
 }

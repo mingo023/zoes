@@ -45,9 +45,9 @@ struct DesignSystemTests {
     func tokens() {
         let (r, g, b, a) = Token.components(0xff800040)
         #expect(r == 1 && g == 128.0 / 255 && b == 0 && a == 64.0 / 255)
-        #expect(Palette.text.rgba(dark: false) == 0x111113ff)
-        #expect(Palette.text.rgba(dark: true) == 0xebebebff)
-        #expect(Palette.waitingDot.rgba(dark: false) == Palette.waitingDot.rgba(dark: true))
+        #expect(Palette.text.rgba(dark: false) == 0x1A1A18FF)
+        #expect(Palette.text.rgba(dark: true) == 0xF3F3F0FF)
+        #expect(Palette.redBar.rgba(dark: false) == Palette.redBar.rgba(dark: true))
     }
 
     @Test("the spinner's dots pulse as the desktop's do")
@@ -150,10 +150,10 @@ struct DesignSystemTests {
 
     @Test("a Mac's dot is green online, amber while redialing, red when it can't be used, grey once stopped")
     func linkDots() {
-        #expect(LinkDot.color(.up) == Palette.success)
-        #expect(LinkDot.color(.trying) == Palette.waitingDot)
-        #expect(LinkDot.color(.lost) == Palette.failed)
-        #expect(LinkDot.color(.off) == Palette.text4)
+        #expect(LinkDot.color(.up) == Palette.greenBar)
+        #expect(LinkDot.color(.trying) == Palette.amberDot)
+        #expect(LinkDot.color(.lost) == Palette.redBar)
+        #expect(LinkDot.color(.off) == Palette.text3)
     }
 
     @Test("an offline Mac's strip says when its data is from, or that the link is reconnecting")
