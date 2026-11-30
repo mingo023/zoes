@@ -144,9 +144,9 @@ pub(crate) fn primary(tag: Tag, drafted: bool) -> Primary {
     }
 }
 
-/// Of a run's destination and source, the first that `online` says isn't connected.
-pub(crate) fn gone<'a>(destination: &'a str, source: &'a str, online: impl Fn(&str) -> bool) -> Option<&'a str> {
-    [destination, source].into_iter().find(|m| !online(m))
+/// Of a run's destination and, when its step runs there, its source, the first that `online` says isn't connected.
+pub(crate) fn gone<'a>(destination: &'a str, source: Option<&'a str>, online: impl Fn(&str) -> bool) -> Option<&'a str> {
+    std::iter::once(destination).chain(source).find(|m| !online(m))
 }
 
 /// Whether a machine whose pocketd reports `os` can take part in a handoff.
@@ -215,6 +215,11 @@ impl Run {
         self.steps.first() == Some(&Step::Stop) && self.at > 0
     }
 
+    /// Whether the step it's at runs on the source, so the source going offline stops it.
+    pub fn uses_source(&self) -> bool {
+        matches!(self.step(), Some(Step::Stop | Step::Pack | Step::Conversation))
+    }
+
     /// Cancelling is offered until the host's agent starts.
     pub fn cancellable(&self) -> bool {
         self.failed.is_none() && !matches!(self.step(), Some(Step::Start | Step::Check) | None)
@@ -260,7 +265,8 @@ impl Handoff {
 
     /// Whether the run stopped while handing off from or to `host`, so it goes on once that host is back.
     pub fn stopped_on(&self, host: &str) -> bool {
-        (self.host.as_deref() == Some(host) || self.source.machine() == host) && self.run.as_ref().is_some_and(|r| r.failed.is_some())
+        let Some(run) = self.run.as_ref().filter(|r| r.failed.is_some()) else { return false };
+        self.host.as_deref() == Some(host) || (self.source.machine() == host && run.uses_source())
     }
 
     /// Picks the first host in `online` unless the picked one still is.
@@ -433,9 +439,9 @@ fn machine(id: &str) -> Option<Arc<dyn handoff::Host>> {
     hosts::remote::connected(id).map(|c| c as Arc<dyn handoff::Host>)
 }
 
-/// This Mac first, then the hosts in `online`; never `source`, the machine the session is on.
-fn destinations(source: &str, online: Vec<String>) -> Vec<String> {
-    std::iter::once(THIS_MAC.to_string()).chain(online).filter(|id| id != source).collect()
+/// This Mac first, unless it runs Windows, then the hosts in `online`; never `source`, the machine the session is on.
+fn destinations(source: &str, online: Vec<String>, here: bool) -> Vec<String> {
+    here.then(|| THIS_MAC.to_string()).into_iter().chain(online).filter(|id| id != source).collect()
 }
 
 /// Whether a session in the desktop's `cwd` can move: Windows machines, whose paths don't start at `/`, can't yet.
@@ -456,7 +462,7 @@ impl Desktop {
 
     pub(crate) fn destinations(&self, source: &str) -> Vec<String> {
         let online = self.fleet.hosts.list.iter().filter(|h| self.fleet.hosts.links.online(&h.id)).map(|h| h.id.clone()).collect();
-        destinations(source, online)
+        destinations(source, online, !cfg!(windows))
     }
 
     pub(crate) fn machine_label(&self, id: &str) -> String {
@@ -1170,9 +1176,10 @@ mod tests {
     #[test]
     fn a_session_moves_to_this_mac_or_any_connected_host_but_never_to_its_own_machine() {
         let online = || vec!["devbox".to_string(), "mini".to_string()];
-        assert_eq!(destinations(THIS_MAC, online()), vec!["devbox", "mini"]);
-        assert_eq!(destinations("devbox", online()), vec![THIS_MAC, "mini"]);
-        assert_eq!(destinations("devbox", vec!["devbox".into()]), vec![THIS_MAC]);
+        assert_eq!(destinations(THIS_MAC, online(), true), vec!["devbox", "mini"]);
+        assert_eq!(destinations("devbox", online(), true), vec![THIS_MAC, "mini"]);
+        assert_eq!(destinations("devbox", vec!["devbox".into()], true), vec![THIS_MAC]);
+        assert_eq!(destinations("devbox", online(), false), vec!["mini"], "a desktop on Windows can't take one");
     }
 
     #[test]
@@ -1192,14 +1199,18 @@ mod tests {
     }
 
     #[test]
-    fn a_stopped_run_goes_on_when_its_source_or_its_destination_comes_back() {
+    fn a_stopped_run_goes_on_when_its_destination_comes_back_and_its_source_too_while_at_a_source_step() {
         let mut h = Handoff::new(Source { cwd: "//devbox/home/dev/app".into(), ..Source::default() }, Some("mini".into()));
         h.run = Some(Run::new(false, true));
         assert!(!h.stopped_on("devbox"), "a run still going waits for nothing");
         h.run.as_mut().unwrap().failed = Some("devbox went offline".into());
-        assert!(h.stopped_on("devbox"));
+        assert!(h.stopped_on("devbox"), "Pack runs on the source");
         assert!(h.stopped_on("mini"));
         assert!(!h.stopped_on("other"));
+        h.run.as_mut().unwrap().at = 2;
+        assert_eq!(h.run.as_ref().unwrap().step(), Some(Step::Worktree));
+        assert!(!h.stopped_on("devbox"), "the worktree is made on the destination");
+        assert!(h.stopped_on("mini"));
     }
 
     #[test]
@@ -1220,8 +1231,9 @@ mod tests {
 
     #[test]
     fn a_stopped_run_names_whichever_machine_went_offline_the_destination_first() {
-        assert_eq!(gone("mini", "devbox", |_| true), None);
-        assert_eq!(gone("mini", "devbox", |m| m != "devbox"), Some("devbox"));
-        assert_eq!(gone("mini", "devbox", |_| false), Some("mini"));
+        assert_eq!(gone("mini", Some("devbox"), |_| true), None);
+        assert_eq!(gone("mini", Some("devbox"), |m| m != "devbox"), Some("devbox"));
+        assert_eq!(gone("mini", Some("devbox"), |_| false), Some("mini"));
+        assert_eq!(gone("mini", None, |m| m != "devbox"), None, "a step on the destination doesn't wait for the source");
     }
 }

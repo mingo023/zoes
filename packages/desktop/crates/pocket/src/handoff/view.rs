@@ -482,7 +482,7 @@ impl HandoffState {
         } else {
             format!("Nothing changed on {}.", self.sentence_name(source))
         };
-        let gone = super::gone(&id, source, |m| self.online(m));
+        let gone = super::gone(&id, h.run.as_ref().is_some_and(Run::uses_source).then_some(source), |m| self.online(m));
         let online = gone.is_none();
         let (title, body) = if let Some(gone) = gone.map(|m| self.name(m)) {
             (format!("{gone} went offline"), format!("{mac} It retries when {gone} is back."))
