@@ -31,7 +31,7 @@ struct PickBar: View {
                 copy()
             } label: {
                 HStack(spacing: Space.s) {
-                    (copied ? Icon.check : Icon.copy).image(size: 12).font(.system(size: 12, weight: .medium))
+                    (copied ? Icon.check : Icon.copy).image(size: 10).font(.system(size: 10, weight: .semibold))
                     Text(copied ? "Copied" : "Copy")
                 }
             }
@@ -43,7 +43,7 @@ struct PickBar: View {
                     close()
                 } label: {
                     HStack(spacing: Space.s) {
-                        Icon.sessions.image(size: 12).font(.system(size: 12, weight: .medium))
+                        Icon.sessions.image(size: 10).font(.system(size: 10, weight: .semibold))
                         Text("Ask in Chat")
                     }
                 }
