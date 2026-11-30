@@ -481,18 +481,9 @@ struct SwipeRestingTests {
     }
 }
 
-@Suite("A new thread")
+@Suite("A new session's project")
 @MainActor
-struct NewThreadTests {
-    @Test("starts in no project rather than the first one")
-    func noProject() throws {
-        let host = HostModel.offline(hello: Sample.hello, messages: Sample.snapshot)
-        #expect(!host.workspace.projects.isEmpty)
-        guard case .session(let project, let place, _) = ThreadsScope.newThread else { Issue.record("not a session"); return }
-        let view = NewSessionView(host: host, mac: host.mac, project: project, place: place)
-        #expect(view.draft.project.isEmpty)
-    }
-
+struct NewSessionProjectTests {
     @Test("a new session from All still starts in the first project")
     func firstProject() {
         let host = HostModel.offline(hello: Sample.hello, messages: Sample.snapshot)

@@ -15,6 +15,7 @@ struct NewTerminalSheet: View {
     @State private var place: String?
     @State private var opening = false
     @State private var problem: String?
+    @State private var loaded: Bool
     @Environment(\.dismiss) private var dismiss
 
     init(store: TerminalStore, grid: (cols: Int, rows: Int)? = nil, projects: [Project] = [], created: @escaping (String) -> Void) {
@@ -22,6 +23,7 @@ struct NewTerminalSheet: View {
         self.grid = grid
         self.created = created
         _projects = State(initialValue: projects)
+        _loaded = State(initialValue: !projects.isEmpty)
         _project = State(initialValue: projects.first?.path)
         _place = State(initialValue: projects.first.flatMap { TerminalPlace.places(in: $0, locals: store.locals).first?.id })
     }
@@ -40,7 +42,7 @@ struct NewTerminalSheet: View {
                 }
                 .padding(.horizontal, Space.l)
                 .padding(.top, Space.s)
-            } else if projects.isEmpty, problem == nil {
+            } else if !loaded, problem == nil {
                 ProgressView().frame(maxWidth: .infinity).padding(Space.xxl)
             } else {
                 EmptyState(problem ?? "No projects", detail: problem == nil ? "Add a project on your Mac to open a shell in it." : nil).padding(Space.xl)
@@ -114,6 +116,7 @@ struct NewTerminalSheet: View {
         do {
             let loaded = try await store.projects()
             projects = loaded
+            self.loaded = true
             if let first = loaded.first { choose(first) }
         } catch {
             problem = "Couldn't load your projects"

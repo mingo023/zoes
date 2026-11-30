@@ -8,29 +8,12 @@ struct ThreadsScope: View {
     let host: HostModel
     let mac: String
     let ids: [String]
-    @Binding var making: Making?
     @Binding var action: RowAction?
     var swiped: [String: HorizontalEdge] = [:]
 
-    static let newThread = Making.session(project: .none, place: nil)
-
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            SectionHeader("Threads", count: "\(ids.count)") {
-                Button { making = Self.newThread } label: {
-                    HStack(spacing: 4) {
-                        Icon.plus.image(size: 14).font(.system(size: 13, weight: .medium))
-                        Text("New thread").font(.system(size: 13, weight: .medium))
-                    }
-                    .foregroundStyle(Palette.text.color)
-                    .padding(.leading, Space.s)
-                    .padding(.trailing, 10)
-                    .frame(height: 28)
-                    .cardBackground(radius: 14)
-                    .padding(.vertical, -5)
-                }
-                .buttonStyle(.plain)
-            }
+            SectionHeader("Threads", count: "\(ids.count)")
             if ids.isEmpty {
                 EmptyState("No threads yet", detail: "Chats with no project, and folders no project holds, show here.")
                     .padding(.vertical, Space.xl)

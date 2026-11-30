@@ -114,7 +114,7 @@ struct HomeView: View {
                 all(built)
             }
         case .threads:
-            ThreadsScope(host: host, mac: mac, ids: built.elsewhere, making: $making, action: $action, swiped: swiped)
+            ThreadsScope(host: host, mac: mac, ids: built.elsewhere, action: $action, swiped: swiped)
         case .all:
             all(built)
         }
