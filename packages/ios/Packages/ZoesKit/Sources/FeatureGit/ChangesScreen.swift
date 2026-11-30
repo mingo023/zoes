@@ -254,7 +254,7 @@ struct ChangesScreen: View {
                         line: line, mac: mac, tree: tree, chat: chat, nameOnly: asTree, folded: header.map { folded.contains($0.section.rawValue) } ?? false,
                         stageAll: filtering ? nil : header.map { GitText.stageAll($0.section, bulk: changes.bulk) },
                         count: header.map { filtering ? $0.paths.count : changes.count($0.section) } ?? 0,
-                        writable: writable, busy: busy, selection: selection, swiped: swiped, actions: actions
+                        writable: writable, busy: busy, selecting: selection.selecting, selection: selection, swiped: swiped, actions: actions
                     )
                     .equatable()
                 }

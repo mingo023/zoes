@@ -27,7 +27,9 @@ struct ChangeLineView: View, Equatable {
     let count: Int
     let writable: Bool
     let busy: Bool
-    /// Read in `body` and left out of `==`, so picking a row redraws only the rows on screen.
+    /// In `==` so every row redraws on entering or leaving select mode; picks are read in `body` and left out, so a pick redraws
+    /// only the rows on screen.
+    let selecting: Bool
     let selection: ChangeSelection
     let swiped: SwipeOpen
     let actions: ChangeActions
@@ -36,7 +38,7 @@ struct ChangeLineView: View, Equatable {
 
     nonisolated static func == (a: Self, b: Self) -> Bool {
         a.line == b.line && a.nameOnly == b.nameOnly && a.folded == b.folded && a.mac == b.mac && a.tree == b.tree && a.chat == b.chat && a.stageAll == b.stageAll
-            && a.count == b.count && a.writable == b.writable && a.busy == b.busy
+            && a.count == b.count && a.writable == b.writable && a.busy == b.busy && a.selecting == b.selecting
     }
 
     var body: some View {
@@ -79,7 +81,7 @@ struct ChangeLineView: View, Equatable {
         let row = FileRow(
             path: f.path, oldPath: f.oldPath, status: f.status, added: f.added, removed: f.removed, binary: f.binary == true, depth: depth,
             nameOnly: nameOnly)
-        if selection.selecting {
+        if selecting {
             let picked = selection.ids.contains(line.id)
             Button {
                 selection.toggle(line.id)
@@ -105,7 +107,7 @@ struct ChangeLineView: View, Equatable {
     }
 
     private func stageAction(_ section: ChangeSection, _ f: GitFile) -> SwipeAction? {
-        guard !selection.selecting, writable else { return nil }
+        guard !selecting, writable else { return nil }
         let staged = section == .staged
         return SwipeAction(title: staged ? "Unstage" : "Stage", tint: staged ? Token.fixed(0x5E5E59FF).color : Token.fixed(0x3D3D3AFF).color) {
             actions.stage([f.path], !staged)
@@ -113,7 +115,7 @@ struct ChangeLineView: View, Equatable {
     }
 
     private func discardAction(_ section: ChangeSection, _ f: GitFile) -> SwipeAction? {
-        guard !selection.selecting, writable, section == .changes else { return nil }
+        guard !selecting, writable, section == .changes else { return nil }
         return SwipeAction(title: "Discard", tint: Palette.redBar.color) { actions.discard([f.path]) }
     }
 }
