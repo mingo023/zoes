@@ -37,8 +37,7 @@ struct NotificationCard<Content: View>: View {
         .foregroundStyle(Self.ink)
         .padding(.horizontal, 14)
         .padding(.vertical, expanded ? 14 : 12)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .background(Token.fixed(0xF5F5F2D1).color, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .background(Token.fixed(0xCFCFD3FF).color, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
         .environment(\.colorScheme, .light)
     }
 }
@@ -76,7 +75,7 @@ struct NotificationActions: View {
                     .overlay(alignment: .top) { if index > 0 { Color.black.opacity(0.08).frame(height: Border.width) } }
             }
         }
-        .background(Token.fixed(0xF5F5F2DB).color, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .background(Token.fixed(0xCFCFD3FF).color, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 }
 

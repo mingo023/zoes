@@ -33,20 +33,30 @@ final class SwipeOpen {
 
 extension View {
     /// Scrolling shuts the open row, as it does in a `List`.
-    @MainActor @ViewBuilder func closesSwipe(_ open: SwipeOpen) -> some View {
-        #if os(iOS)
-            onScrollPhaseChange { _, phase in
-                if phase == .interacting, open.id != nil { withAnimation(Swipe.spring) { open.close() } }
-            }
-        #else
-            self
-        #endif
+    @MainActor func closesSwipe(_ open: SwipeOpen) -> some View {
+        modifier(ClosesSwipe(open: open))
     }
 
     /// Swipe from the leading edge for `leading`, from the trailing edge for `trailing`; a full swipe runs it. Rows of a
     /// lazy stack can't use `swipeActions`, which only a `List` draws.
     @MainActor func swipe(_ id: String, open: SwipeOpen, leading: SwipeAction?, trailing: SwipeAction?) -> some View {
         modifier(Swipe(id: id, open: open, leading: leading, trailing: trailing))
+    }
+}
+
+@MainActor
+private struct ClosesSwipe: ViewModifier {
+    let open: SwipeOpen
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        #if os(iOS)
+            content.onScrollPhaseChange { _, phase in
+                if phase == .interacting, open.id != nil { withAnimation(Swipe.spring(reduceMotion: reduceMotion)) { open.close() } }
+            }
+        #else
+            content
+        #endif
     }
 }
 
@@ -60,9 +70,10 @@ private struct Swipe: ViewModifier {
     static let button: CGFloat = 96
     /// Past this a swipe runs the action without a tap, as a full swipe does.
     static let full: CGFloat = 200
-    static let spring = Animation.spring(duration: 0.3, bounce: 0.1)
+    static func spring(reduceMotion: Bool) -> Animation? { reduceMotion ? nil : .spring(duration: 0.3, bounce: 0.1) }
 
     @State private var drag: CGFloat = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
         let x = offset(drag)
@@ -145,7 +156,7 @@ private struct Swipe: ViewModifier {
     }
 
     private func settle(_ change: () -> Void) {
-        withAnimation(Swipe.spring, change)
+        withAnimation(Self.spring(reduceMotion: reduceMotion), change)
     }
 }
 

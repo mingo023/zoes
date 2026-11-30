@@ -45,7 +45,7 @@ public struct ActionSpec: Hashable, Sendable {
 
     static let allow = ActionSpec(id: NotificationAction.allow, title: "Allow", style: .unlocked, input: nil)
     static let deny = ActionSpec(id: NotificationAction.deny, title: "Deny", style: .destructive, input: nil)
-    static let denyNote = ActionSpec(id: NotificationAction.denyNote, title: "Deny with Note…", style: .destructive, input: TextInput(button: "Deny", placeholder: "Tell the agent why"))
+    static let denyNote = ActionSpec(id: NotificationAction.denyNote, title: "Deny with Note…", style: .unlocked, input: TextInput(button: "Deny", placeholder: "Tell the agent why"))
     static let open = ActionSpec(id: NotificationAction.open, title: "Open", style: .foreground, input: nil)
     static let reply = ActionSpec(id: NotificationAction.reply, title: "Reply…", style: .unlocked, input: TextInput(button: "Send", placeholder: "Message"))
 }

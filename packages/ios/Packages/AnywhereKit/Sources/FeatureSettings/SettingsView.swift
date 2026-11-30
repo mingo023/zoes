@@ -124,11 +124,11 @@ public struct SettingsView: View {
             GroupCard([("Version", Self.version), ("Protocol", "3"), ("Setting up Tailscale", "")], id: \.0, separatorInset: Space.m) { title, value in
                 if value.isEmpty {
                     Link(destination: URL(string: "https://tailscale.com/kb/1017/install")!) {
-                        GroupRow(title, leading: { EmptyView() }, trailing: { RowValue() })
+                        GroupRow(title, leading: { EmptyView() }, trailing: { RowChevron() })
                     }
                 } else {
                     GroupRow(title, leading: { EmptyView() }, trailing: {
-                        Text(value).font(.system(size: 13, design: .monospaced)).foregroundStyle(Palette.text2.color)
+                        Text(value).font(Typography.body).foregroundStyle(Palette.text2.color)
                     })
                 }
             }
@@ -140,9 +140,7 @@ public struct SettingsView: View {
     }
 
     static var version: String {
-        let info = Bundle.main.infoDictionary
-        guard let short = info?["CFBundleShortVersionString"] as? String else { return "Development" }
-        return (info?["CFBundleVersion"] as? String).map { "\(short) (\($0))" } ?? short
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "Development"
     }
 }
 
@@ -153,10 +151,10 @@ struct MacRow: View {
 
     var body: some View {
         TimelineView(.explicit(host.reachabilityMarks)) { _ in
-            GroupRow(host.name, leading: { RowIcon(.laptop) }, meta: {
+            GroupRow(host.name, leading: { MacTile() }, meta: {
                 Text(MacFacts.status(host.reachability(at: .now), version: host.hello?.version))
                     .font(Typography.meta).foregroundStyle(Palette.text2.color).lineLimit(1)
-            }, trailing: { RowValue() })
+            }, trailing: { RowChevron() })
             .accessibilityElement(children: .combine)
         }
     }

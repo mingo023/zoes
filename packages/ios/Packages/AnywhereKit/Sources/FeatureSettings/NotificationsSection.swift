@@ -82,7 +82,7 @@ public struct NotificationsSection: View {
     }
 
     private func macRow(_ row: Row) -> some View {
-        GroupRow(row.name, leading: { RowIcon(.laptop) }, meta: {
+        GroupRow(row.name, leading: { MacTile() }, meta: {
             HStack(spacing: 5) {
                 Dot(Self.dot(row.state), size: 6)
                 Text(tested[row.id] ?? Self.status(row.state, permission: center.permission)).lineLimit(1)

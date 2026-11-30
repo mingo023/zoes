@@ -32,6 +32,7 @@ struct ChangesScreen: View {
     @State private var lines = ChangeLines()
     @State private var filter = ""
     @State private var discarding: [String]?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// `held` rows start swiped open, `scopeMenu` and `menuOpen` start with those menus out: the gallery's states.
     init(
@@ -128,7 +129,7 @@ struct ChangesScreen: View {
         HStack(spacing: Space.s) {
             if let against {
                 Button {
-                    withAnimation(.snappy(duration: 0.18)) { scopeMenu.toggle() }
+                    withAnimation(menuSpring) { scopeMenu.toggle() }
                 } label: {
                     ComposerPill(comparing ? "vs \(against)" : "Uncommitted", state: scopeMenu ? .open : .closed) { Color.clear.frame(width: Space.xs, height: 0) }
                 }
@@ -143,35 +144,47 @@ struct ChangesScreen: View {
         .padding(EdgeInsets(top: Space.xs, leading: Space.l, bottom: Space.m, trailing: Space.l))
     }
 
+    private var menuSpring: Animation? { reduceMotion ? nil : .spring(duration: 0.28, bounce: 0.12) }
+
+    private func menuPop(from anchor: UnitPoint) -> AnyTransition {
+        reduceMotion ? .opacity : .scale(scale: 0.96, anchor: anchor).combined(with: .opacity)
+    }
+
     /// The scope menu under its pill, or the commit menu over Commit, on a dim scrim for the second.
-    @ViewBuilder
     private func menus(against: String?, store: GitStore, changes: TreeChanges) -> some View {
-        if scopeMenu || draft.menuOpen {
-            GeometryReader { screen in
-                let origin = screen.frame(in: .global).origin
-                ZStack(alignment: .topLeading) {
+        GeometryReader { screen in
+            let origin = screen.frame(in: .global).origin
+            ZStack(alignment: .topLeading) {
+                if scopeMenu || draft.menuOpen {
                     (draft.menuOpen ? Color(red: 24 / 255, green: 24 / 255, blue: 22 / 255).opacity(0.12) : Color.clear)
                         .contentShape(Rectangle())
                         .onTapGesture { closeMenus() }
-                    if scopeMenu, let against {
-                        MenuCard(scopeSections(against: against), width: 240)
-                            .offset(x: scopeFrame.minX - origin.x, y: scopeFrame.maxY - origin.y + Space.xs)
-                    }
-                    if draft.menuOpen {
-                        MenuCard(commitSections(store: store, changes: changes), width: 230)
-                            .frame(maxWidth: .infinity, alignment: .trailing)
-                            .padding(.trailing, Space.l)
-                            .offset(y: commitFrame.minY - origin.y - Space.s - 89)
-                    }
+                        .transition(.opacity)
+                }
+                if scopeMenu, let against {
+                    MenuCard(scopeSections(against: against), width: 240)
+                        .transition(menuPop(from: .topLeading))
+                        .offset(x: scopeFrame.minX - origin.x, y: scopeFrame.maxY - origin.y + Space.xs)
+                }
+                if draft.menuOpen {
+                    MenuCard(commitSections(store: store, changes: changes), width: 230)
+                        .transition(menuPop(from: .bottomTrailing))
+                        .padding(.trailing, Space.l)
+                        .padding(.bottom, screen.size.height - (commitFrame.minY - origin.y) + Self.menuGap)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
                 }
             }
-            .ignoresSafeArea()
-            .transition(.opacity)
         }
+        .ignoresSafeArea()
+        .allowsHitTesting(scopeMenu || draft.menuOpen)
+        .animation(menuSpring, value: scopeMenu)
+        .animation(menuSpring, value: draft.menuOpen)
     }
 
+    private static let menuGap: CGFloat = 18
+
     private func closeMenus() {
-        withAnimation(.snappy(duration: 0.18)) {
+        withAnimation(menuSpring) {
             scopeMenu = false
             draft.menuOpen = false
         }

@@ -69,6 +69,12 @@ enum GitText {
         return unpulled > 0 ? "Pull \(unpulled)" : nil
     }
 
+    /// A button's words without the count: "Push 3" reads "Push".
+    nonisolated static func plain(_ title: String) -> String {
+        guard let space = title.lastIndex(of: " "), title[title.index(after: space)...].allSatisfy(\.isNumber) else { return title }
+        return String(title[..<space])
+    }
+
     /// "Stage All", or "Staging 1,200…" while that runs.
     nonisolated static func stageAll(_ section: ChangeSection, bulk: BulkStage?) -> String {
         let staged = section == .staged

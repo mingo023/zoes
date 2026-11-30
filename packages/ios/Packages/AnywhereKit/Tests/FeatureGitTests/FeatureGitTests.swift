@@ -51,6 +51,12 @@ import Wire
     #expect(GitText.pull(GitHead(s)) == nil)
 }
 
+@Test func the_buttons_read_plain_while_their_accessibility_labels_keep_the_count() {
+    #expect(GitText.plain("Push 3") == "Push")
+    #expect(GitText.plain("Pull") == "Pull")
+    #expect(GitText.plain("Publish Branch") == "Publish Branch")
+}
+
 @Test func commit_all_follows_the_mac_and_defaults_on_for_an_older_pocketd() {
     var s = Sample.gitStatus(files: 1)
     #expect(GitHead(s).commitAll)

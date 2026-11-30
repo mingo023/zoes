@@ -39,7 +39,7 @@ public enum IslandRegion {
                     .padding(.top, 10)
             }
             if let answer = s.answer {
-                AnswerButtons(mac: answer.mac, request: answer.request, placement: .island).padding(.top, Space.m)
+                AnswerButtons(mac: answer.mac, request: answer.request, placement: .island).padding(.top, s.command == nil ? Space.m : 39)
             } else {
                 Text(s.footer).font(.system(size: 12)).foregroundStyle(ActivityInk.islandSubtitle).lineLimit(1).padding(.top, 10)
             }

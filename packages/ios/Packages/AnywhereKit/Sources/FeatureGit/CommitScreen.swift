@@ -62,12 +62,7 @@ struct CommitScreen: View {
             ToolbarItem(placement: .principal) {
                 Text(GitText.short(sha)).font(.system(size: 14, weight: .medium, design: .monospaced)).foregroundStyle(Palette.text.color)
             }
-            ToolbarItem(placement: .primaryAction) {
-                CircleButton(.copy, label: "Copy commit \(GitText.short(sha))") {
-                    Pasteboard.copy(detail?.sha ?? sha)
-                    Haptics.success()
-                }
-            }
+            copyButton
         }
         .navigationDestination(for: CommitFileRoute.self) { r in
             DiffScreen(host: host, tree: r.tree, path: r.path, at: .commit(rev: r.sha), files: .list(r.siblings))
@@ -79,6 +74,27 @@ struct CommitScreen: View {
             } catch {
                 self.error = ErrorText.describe(error, mac: host.name)
             }
+        }
+    }
+
+    /// Without the system's capsule around it, which would make the 36pt circle a 44pt one.
+    @ToolbarContentBuilder
+    private var copyButton: some ToolbarContent {
+        #if os(iOS) && compiler(>=6.2)
+            if #available(iOS 26, *) {
+                ToolbarItem(placement: .primaryAction) { copy }.sharedBackgroundVisibility(.hidden)
+            } else {
+                ToolbarItem(placement: .primaryAction) { copy }
+            }
+        #else
+            ToolbarItem(placement: .primaryAction) { copy }
+        #endif
+    }
+
+    private var copy: some View {
+        CircleButton(.copy, label: "Copy commit \(GitText.short(sha))") {
+            Pasteboard.copy(detail?.sha ?? sha)
+            Haptics.success()
         }
     }
 
@@ -103,7 +119,7 @@ struct CommitScreen: View {
                     HStack(spacing: 0) {
                         FileRow(
                             path: f.path, oldPath: f.oldPath, status: f.status, added: f.added, removed: f.removed, binary: f.added == nil && f.status != .deleted)
-                        Image(systemName: "chevron.right").font(.system(size: 12, weight: .semibold)).foregroundStyle(Palette.text3.color).padding(.trailing, Space.m)
+                        Image(systemName: "chevron.right").font(.system(size: 12, weight: .regular)).foregroundStyle(Palette.text3.color).padding(.trailing, Space.m)
                     }
                     .contentShape(Rectangle())
                 }

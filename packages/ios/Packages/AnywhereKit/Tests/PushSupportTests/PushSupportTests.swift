@@ -88,7 +88,7 @@ struct PushSupportTests {
             "DONE": ["REPLY", "OPEN"], "FAILED": ["REPLY", "OPEN"], "AUTOMATION": ["OPEN"],
         ])
         let denyNote = NotificationCategory.actions[1].actions[2]
-        #expect(denyNote.style == .destructive && denyNote.input?.button == "Deny")
+        #expect(denyNote.style == .unlocked && denyNote.input?.button == "Deny")
     }
 
     @Test("an action turns into the message it sends the Mac")
