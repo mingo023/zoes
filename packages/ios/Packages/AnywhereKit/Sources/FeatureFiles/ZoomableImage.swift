@@ -34,14 +34,13 @@ struct ZoomableImage: View {
                         .gesture(magnify.simultaneously(with: pan))
                         .onTapGesture(count: 2) { toggleZoom() }
                 } else if failed {
-                    Placeholder("This image can't be shown.", systemImage: "photo")
+                    EmptyState("This image can't be shown.", figure: { Icon.photo.image(size: 28).foregroundStyle(Palette.text3.color) })
                 } else {
                     ProgressView()
                 }
             }
             .frame(width: geo.size.width, height: geo.size.height)
         }
-        .background(Palette.background.color)
         .clipped()
         .task(id: data) {
             let data = data

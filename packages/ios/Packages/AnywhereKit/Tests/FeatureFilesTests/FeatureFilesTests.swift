@@ -41,7 +41,6 @@ struct PreviewBodyTests {
         #expect(PreviewBody.of(read(.text, text: "x", language: "html"), path: "a.htm", source: false) == .code("x", language: "html"))
         #expect(PreviewBody.of(read(.text, text: "x"), path: "Makefile", source: false) == .code("x", language: "makefile"))
         #expect(PreviewBody.of(read(.text, text: "x", language: "text"), path: "Makefile", source: false) == .code("x", language: "makefile"))
-        #expect(PreviewBody.subtitle(read(.text, size: 2048, text: "", language: "text"), path: "a.scss") == "CSS · 2.0 KB")
     }
 
     @Test("an SVG draws unless its source is asked for")
@@ -52,17 +51,42 @@ struct PreviewBodyTests {
         #expect(PreviewBody.hasSource(svg, path: "icon.svg"))
     }
 
-    @Test("a cut file says how much of it shows, and the subtitle names its folder, the language it highlights and its size")
-    func lines() {
+    @Test("a cut file says how much of it shows")
+    func cut() {
         var cut = read(.text, size: 3 * 1024 * 1024, text: String(repeating: "a", count: 512 * 1024), language: "text")
         cut.truncated = true
         #expect(PreviewBody.truncation(cut) == "Showing the first 512.0 KB of 3.0 MB")
         #expect(PreviewBody.truncation(read(.text, text: "a")) == nil)
-        #expect(PreviewBody.subtitle(read(.text, size: 2048, text: ""), path: "a.rs") == "Rust · 2.0 KB")
-        #expect(PreviewBody.subtitle(read(.text, size: 2048, text: "", language: "html"), path: "web/a.htm") == "web · HTML · 2.0 KB")
-        #expect(PreviewBody.subtitle(read(.image, size: 612), path: "a.png") == "612 B")
+    }
+
+    @Test("the subtitle names the folder and the lines of code, the size of other files, and says rendered for markdown")
+    func subtitle() {
+        #expect(PreviewBody.subtitle(read(.text, size: 2048, text: "a\nb\n"), path: "src/a.rs") == "src/ · 2 lines")
+        #expect(PreviewBody.subtitle(read(.text, size: 2048, text: "a"), path: "a.rs") == "1 line")
+        #expect(PreviewBody.subtitle(read(.text, text: "# hi", language: "markdown"), path: "README.md") == "Rendered")
+        #expect(PreviewBody.subtitle(read(.text, text: "# hi", language: "markdown"), path: "README.md", source: true) == "1 line")
+        #expect(PreviewBody.subtitle(read(.binary, size: 2048), path: "web/a.zip") == "web/ · 2.0 KB")
         #expect(PreviewBody.subtitle(read(.unreadable), path: "src/a.rs") == "src")
         #expect(PreviewBody.subtitle(nil, path: "a.rs") == nil)
+    }
+
+    @Test("an image's subtitle gives its pixels and size, an SVG's its size and drawn size")
+    func pictures() {
+        #expect(PreviewBody.subtitle(read(.image, size: 612, mime: "image/png", data: Sample.png), path: "a.png") == "160 × 100 · 612 B")
+        #expect(PreviewBody.subtitle(read(.image, size: 612), path: "a.png") == "612 B")
+        let svg = read(.text, size: 1434, text: #"<svg viewBox="0 0 200 100"></svg>"#, language: "text", mime: "image/svg+xml")
+        #expect(PreviewBody.subtitle(svg, path: "logo.svg") == "1.4 KB · 200 × 100")
+        #expect(SVGSize.of(#"<svg width="64px" height="32"><g/></svg>"#) == CGSize(width: 64, height: 32))
+        #expect(SVGSize.of("<svg></svg>") == nil)
+    }
+
+    @Test("a format is the mime's subtype, and a change reads relative to now")
+    func facts() {
+        #expect(ImageFacts.format("image/png") == "PNG")
+        #expect(ImageFacts.format("image/svg+xml") == "SVG")
+        #expect(ImageFacts.format(nil) == nil)
+        let now = Date(timeIntervalSince1970: 10 * 86_400)
+        #expect(ImageFacts.changed(7 * 86_400 * 1000, now: now) == "3 days ago")
     }
 
     @Test("wrap follows the width until picked, and text size stops at its ends")
@@ -95,7 +119,7 @@ struct FileRowTests {
         #expect(GitLetter.color("D") != GitLetter.color("M"))
     }
 
-    @Test("a go-to-file hit marks the letters that matched in the base name")
+    @Test("a go-to-file hit marks the letters that matched in the base name and the folder")
     func hits() {
         let hit = SearchHit(path: "packages/pocket/src/explorer.rs", query: "expl")
         #expect(hit.name == "explorer.rs")
@@ -103,6 +127,10 @@ struct FileRowTests {
         #expect(hit.marked == [0, 1, 2, 3])
         #expect(SearchHit(path: "docs/naïve.md", query: "ve").marked == [3, 4])
         #expect(SearchHit(path: "a.rs", query: "").marked.isEmpty)
+        let both = SearchHit(path: "src/wallet/connect.ts", query: "wconn")
+        #expect(both.folder == "src/wallet")
+        #expect(both.folderMarked == [4])
+        #expect(both.marked == [0, 1, 2, 3])
     }
 }
 
@@ -138,11 +166,13 @@ struct ZoomableImageTests {
 @Suite("Files gallery")
 @MainActor
 struct FilesGalleryTests {
-    @Test("every screen has a light and a dark scene, and the sample tree opens where the scenes say")
+    @Test("every design screen has a scene, each other state has a light and a dark one, and the sample tree opens where the scenes say")
     func scenes() {
         let names = FilesGallery.scenes.map(\.name)
         #expect(names.count == Set(names).count)
-        #expect(names.filter { $0.hasSuffix("-dark") }.count * 2 == names.count)
+        #expect(["d12.1", "d12.2", "d12.3", "d12.4", "d12.5", "d12.6"].allSatisfy(names.contains))
+        let states = names.filter { !$0.hasPrefix("d") }
+        #expect(states.filter { $0.hasSuffix("-dark") }.count * 2 == states.count)
         let rows = FilesGallery.store().tree(Sample.fileTree).rows.map(\.path)
         #expect(rows.contains("packages/pocketd/internal/fsview/search.go"))
         #expect(rows.contains("docs/mobile/plan.md"))
