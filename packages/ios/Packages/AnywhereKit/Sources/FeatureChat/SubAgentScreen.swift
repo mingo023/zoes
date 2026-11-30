@@ -19,92 +19,95 @@ struct SubAgentScreen: View {
     var live = true
     @State private var open: Set<String> = []
 
+    @Environment(\.dismiss) private var dismiss
+
     var body: some View {
-        Group {
-            if let (call, agent, by) = subAgent(store.session.transcript, callId) {
-                page(call, agent, by).barTitle(Agent.name(agent), subtitle: AgentMap.facts(Agent.mark(call, agent), model: agent.model))
-                    .toolbar {
-                        // Balances Back, so the title stays centred.
-                        ToolbarItem(placement: .primaryAction) {
-                            Button(action: showInChat) { Label("Show in chat", systemImage: "text.bubble") }
-                        }
-                    }
+        let found = subAgent(store.session.transcript, callId)
+        VStack(spacing: 0) {
+            ScreenBar(back: { dismiss() }) {
+                Text(found.map { Agent.name($0.1) } ?? "Agent").font(.system(size: 15, weight: .semibold)).foregroundStyle(Palette.text.color).lineLimit(1)
+            } trailing: {
+                if found != nil {
+                    Button("Show in chat", action: showInChat).buttonStyle(ActionButtonStyle(.secondary, size: .small, shape: .capsule))
+                }
+            }
+            if let (call, agent, _) = found {
+                page(call, agent)
             } else if store.whole {
-                Placeholder("This agent isn't in the chat any more", systemImage: "person.2.slash").navigationTitle("Agent")
+                EmptyState("This agent isn't in the chat any more", mood: .stuck).frame(maxHeight: .infinity)
             } else {
                 // Each page that comes in folds in an earlier first turn, which looks again.
-                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity).navigationTitle("Agent")
+                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
                     .task(id: store.session.transcript.turns.first?.id) { store.seek(callId) }
             }
         }
+        .frame(maxHeight: .infinity, alignment: .top)
         .screenBackground()
         #if os(iOS)
-            .navigationBarTitleDisplayMode(.inline)
+            .toolbar(.hidden, for: .navigationBar)
         #endif
         .viewed(store, live: live)
     }
 
-    private func page(_ call: Call, _ agent: SubAgent, _ by: SubAgent?) -> some View {
+    private func page(_ call: Call, _ agent: SubAgent) -> some View {
         let mark = Agent.mark(call, agent)
         let running = call.status == .running
         let steps = Agent.steps(agent)
         return ScrollView {
-            LazyVStack(alignment: .leading, spacing: Space.s) {
+            LazyVStack(alignment: .leading, spacing: 0) {
                 TimelineView(.periodic(from: .now, by: 1)) { context in
                     let now = Int(context.date.timeIntervalSince1970 * 1000)
-                    VStack(alignment: .leading, spacing: Space.m) {
-                        HStack(spacing: 8) {
-                            AgentMark(mark: mark)
-                            Text(AgentMap.origin(by: by, call, now: now)).font(ChatFont.caption).foregroundStyle(Palette.text3.color)
-                        }
-                        HStack(spacing: Space.s) {
-                            stat(TimeText.elapsed(seconds: AgentMap.ranMs(call, now) / 1000), running ? "so far" : "ran for")
-                            stat(agent.tokens == 0 ? "—" : AgentMap.short(agent.tokens), "tokens")
-                            stat("\(AgentMap.calls(agent))", "tool calls")
-                        }
+                    HStack(spacing: Space.s) {
+                        stat(TimeText.elapsed(seconds: AgentMap.ranMs(call, now) / 1000), running ? "so far" : "ran for")
+                        stat(agent.tokens == 0 ? "—" : AgentMap.short(agent.tokens), "tokens")
+                        stat("\(AgentMap.calls(agent))", "tool calls")
                     }
                 }
                 if running, let latest = Agent.latest(agent) {
                     let (tool, arg) = AgentMap.step(latest)
-                    HStack(spacing: 8) {
-                        AgentMark(mark: .running)
-                        Text("Now")
-                        Text(tool).fontWeight(.semibold)
-                        Text(arg).font(ChatFont.mono).foregroundStyle(Palette.text2.color).lineLimit(1).truncationMode(.middle)
+                    HStack(spacing: 6) {
+                        StatusGlyph(.working, size: 11)
+                        Text("Now").font(.system(size: 13, weight: .medium))
+                        Text("\(tool) \(arg)").font(.system(size: 13, design: .monospaced)).lineLimit(1).truncationMode(.middle)
                     }
-                    .font(ChatFont.small)
-                    .foregroundStyle(Palette.accent.color)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Palette.accentBackground.color, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .foregroundStyle(Palette.text.color)
+                    .padding(.horizontal, Space.m)
+                    .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
+                    .cardBackground(Palette.fill2, radius: 10)
+                    .padding(.top, Space.l)
                 }
                 if let brief = Agent.brief(agent) {
                     section("Prompt")
                     ClippedText(lines: Agent.briefLines, estimate: Agent.lineCount(brief)) {
-                        Text(brief).font(ChatFont.small).lineSpacing(5).foregroundStyle(Palette.textBody.color)
+                        Text(brief).font(.system(size: 14)).lineSpacing(22 - 14 * 1.19).foregroundStyle(Palette.text.color)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
+                    .padding(Space.m)
+                    .cardBackground()
                 }
                 section("Steps", count: AgentMap.calls(agent))
-                ForEach(Array(steps.enumerated()), id: \.offset) { _, block in
-                    step(block)
+                VStack(alignment: .leading, spacing: Space.xs) {
+                    ForEach(Array(steps.enumerated()), id: \.offset) { _, block in
+                        step(block)
+                    }
                 }
                 if !running, let report = Agent.report(call, agent) {
                     section(mark == .failed ? "Error" : "Report")
                     Group {
                         if mark == .failed {
-                            Text(report).font(ChatFont.mono).foregroundStyle(Palette.failedText.color).textSelection(.enabled)
+                            Text(report).font(ChatFont.mono).foregroundStyle(Palette.red.color).textSelection(.enabled)
                         } else {
                             MarkdownView(report, style: .compact, onLink: openLink)
                         }
                     }
-                    .padding(12)
+                    .padding(Space.l)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .background((mark == .failed ? Palette.failedBackground : Palette.surface).color, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .cardBackground(mark == .failed ? Palette.redBackground : Palette.surface)
                 }
             }
-            .padding(Space.l)
+            .padding(.horizontal, Space.l)
+            .padding(.top, Space.xs)
+            .padding(.bottom, Space.xl)
         }
     }
 
@@ -113,14 +116,14 @@ struct SubAgentScreen: View {
         switch block {
         case .tool(let c):
             if let a = c.agent {
-                SubAgentRow(call: c, agent: a) { openAgent(c.id) }
+                SubAgentRow(call: c, agent: a, provider: store.provider) { openAgent(c.id) }
             } else {
-                ToolRow(call: c, background: false, open: open.contains(c.id)) {
+                ToolRow(call: c, tool: ToolSummary.of(c), background: false, open: open.contains(c.id)) {
                     if open.remove(c.id) == nil { open.insert(c.id) }
                 }
             }
         case .text(let m):
-            Text(m.text).font(ChatFont.small).foregroundStyle(Palette.text3.color).lineLimit(3)
+            Text(m.text).font(ChatFont.small).foregroundStyle(Palette.text2.color).lineLimit(3)
         default:
             EmptyView()
         }
@@ -129,20 +132,21 @@ struct SubAgentScreen: View {
     private func section(_ title: String, count: Int? = nil) -> some View {
         HStack(spacing: 6) {
             Text(title).foregroundStyle(Palette.text2.color)
-            if let count { Text("\(count)").fontWeight(.medium).foregroundStyle(Palette.text4.color) }
+            if let count { Text("\(count)").foregroundStyle(Palette.text3.color) }
         }
-        .font(ChatFont.caption.weight(.semibold))
-        .padding(.top, Space.s)
+        .font(.system(size: 13, weight: .semibold))
+        .padding(.top, Space.section)
+        .padding(.bottom, Space.s)
+        .padding(.horizontal, Space.xs)
     }
 
     private func stat(_ value: String, _ label: String) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(value).font(.system(size: 15, weight: .semibold)).monospacedDigit().foregroundStyle(Palette.text.color)
-            Text(label).font(.system(size: 11)).foregroundStyle(Palette.text3.color)
+            Text(value).font(.system(size: 17, weight: .semibold)).monospacedDigit().foregroundStyle(Palette.text.color)
+            Text(label).font(.system(size: 12)).foregroundStyle(Palette.text2.color)
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Palette.fill2.color, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .padding(.horizontal, Space.m)
+        .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
+        .cardBackground()
     }
 }

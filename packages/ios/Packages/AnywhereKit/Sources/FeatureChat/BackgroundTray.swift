@@ -3,84 +3,75 @@ import DesignSystem
 import Domain
 import SwiftUI
 
-/// Sub-agents and commands left running past their turn: folded to the newest step, open to a row each that opens a
-/// sub-agent's screen or shows where a command ran.
+/// Sub-agents and commands left running past their turn, a row each that opens a sub-agent's screen or shows where a
+/// command ran; Stop ends them all, where the agent can.
 @MainActor
 struct BackgroundTray: View {
     let tasks: [Call]
     let stops: Bool
     let stop: () -> Void
     let show: (String) -> Void
-    @State private var folded = true
+    let close: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Button {
-                withAnimation(.easeOut(duration: 0.2)) { folded.toggle() }
-            } label: {
-                HStack(spacing: 8) {
-                    Image(systemName: Glyph.bot.symbol).font(.system(size: 12)).foregroundStyle(Palette.text2.color)
-                    Text("\(tasks.count) in background").fontWeight(.semibold).foregroundStyle(Palette.text.color).fixedSize()
-                    Text(folded ? Background.newest(tasks) ?? "" : "").font(ChatFont.monoSmall).foregroundStyle(Palette.text3.color).lineLimit(1)
-                    Spacer(minLength: 0)
-                    if stops {
-                        Button {
-                            Haptics.warning()
-                            stop()
-                        } label: {
-                            HStack(spacing: 6) {
-                                RoundedRectangle(cornerRadius: 2).fill(Palette.text2.color).frame(width: 8, height: 8)
-                                Text("Stop")
-                            }
-                            .frame(minHeight: 28)
-                        }
-                        .buttonStyle(.plain)
-                        .foregroundStyle(Palette.text2.color)
-                        .accessibilityHint("Stops the background agents")
-                    }
-                    Image(systemName: folded ? "chevron.right" : "chevron.down").font(.system(size: 11)).foregroundStyle(Palette.text4.color)
-                }
-                .font(ChatFont.caption)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            if !folded {
-                ForEach(tasks, id: \.id) { call in
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: Space.s) {
+                Icon.layers.image(size: 14).font(.system(size: 12))
+                Text("\(tasks.count) in background")
+                Spacer(minLength: 0)
+                if stops {
                     Button {
-                        show(call.id)
+                        Haptics.warning()
+                        stop()
                     } label: {
-                        HStack(spacing: 8) {
-                            if let agent = call.agent { AgentMark(mark: Agent.mark(call, agent)) } else { GradientSpinner(size: 12) }
-                            Text(Background.name(call)).font(ChatFont.small).foregroundStyle(Palette.text2.color).lineLimit(1)
-                            if let doing = Background.doing(call) {
-                                Text(doing).font(ChatFont.monoSmall).foregroundStyle(Palette.text4.color).lineLimit(1)
-                            }
-                            Spacer(minLength: 0)
-                            TimelineView(.periodic(from: .now, by: 1)) { context in
-                                Text(TimeText.elapsed(seconds: AgentMap.ranMs(call, Int(context.date.timeIntervalSince1970 * 1000)) / 1000)).monospacedDigit()
-                            }
-                            .font(ChatFont.caption)
-                            .foregroundStyle(Palette.text4.color)
-                            Group {
-                                if call.agent != nil {
-                                    Image(systemName: "chevron.right").font(.system(size: 9, weight: .semibold))
-                                } else {
-                                    HStack(spacing: 3) {
-                                        Text("Show")
-                                        Image(systemName: "arrow.up").font(.system(size: 10))
-                                    }
-                                }
-                            }
-                            .font(ChatFont.caption)
-                            .foregroundStyle(Palette.text4.color)
+                        HStack(spacing: 6) {
+                            RoundedRectangle(cornerRadius: 2).fill(Palette.text2.color).frame(width: 8, height: 8)
+                            Text("Stop all")
                         }
-                        .frame(minHeight: 30)
-                        .contentShape(Rectangle())
+                        .hitPad()
                     }
                     .buttonStyle(.plain)
+                    .accessibilityHint("Stops what runs in the background")
                 }
+                Button(action: close) { Image(systemName: "chevron.down").font(.system(size: 11, weight: .semibold)).hitPad() }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Hide")
+            }
+            .font(.system(size: 12, weight: .semibold))
+            .foregroundStyle(Palette.text2.color)
+            .padding(.horizontal, Space.s)
+            .frame(minHeight: 30)
+            ForEach(tasks, id: \.id) { call in
+                Button {
+                    show(call.id)
+                } label: {
+                    HStack(spacing: Space.s) {
+                        Group {
+                            if let agent = call.agent { AgentMark(mark: Agent.mark(call, agent), size: 11) } else { StatusGlyph(.working, size: 11) }
+                        }
+                        .frame(width: 14)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(Background.name(call)).font(call.agent == nil ? .system(size: 12.5, weight: .medium, design: .monospaced) : .system(size: 13.5))
+                                .foregroundStyle(Palette.text.color).lineLimit(1)
+                            TimelineView(.periodic(from: .now, by: 1)) { context in
+                                let ran = TimeText.elapsed(seconds: AgentMap.ranMs(call, Int(context.date.timeIntervalSince1970 * 1000)) / 1000)
+                                Text([Background.doing(call), ran].compactMap(\.self).joined(separator: " · ")).monospacedDigit()
+                            }
+                            .font(.system(size: 11))
+                            .foregroundStyle(Palette.text2.color)
+                            .lineLimit(1)
+                        }
+                        Spacer(minLength: 0)
+                        Image(systemName: call.agent != nil ? "chevron.right" : "arrow.up").font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(Palette.text3.color)
+                    }
+                    .padding(.horizontal, Space.s)
+                    .frame(minHeight: 48)
+                    .contentShape(Rectangle())
+                    .trayRow()
+                }
+                .buttonStyle(.plain)
             }
         }
-        .trayCard()
     }
 }

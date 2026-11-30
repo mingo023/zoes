@@ -7,8 +7,8 @@ import Stores
 import SwiftUI
 import Wire
 
-/// Under the transcript, top to bottom: a `/btw` answer, the background and queue trays, then the box (or the ask that
-/// replaces it) and the footer, laid out as the desktop's.
+/// Under the transcript, top to bottom: a `/btw` answer, the queue and background trays tucked under the box (or the
+/// ask that replaces it), and a line for a failed send. The box's pills and buttons open their menus above it.
 @MainActor
 struct ComposerView: View {
     /// The coordinate space the chat screen names, which the suggest list measures its room in.
@@ -23,11 +23,14 @@ struct ComposerView: View {
     /// Shows a call in the transcript.
     let show: (String) -> Void
     @Binding var mapOpen: Bool
+    /// The chat's open menu, which the composer's pills and buttons open above it.
+    @Binding var overlay: ChatOverlay?
     let openLink: (MarkdownLink) -> Void
     /// The field holding the keyboard; the chat screen lets it go on a tap or swipe down the transcript.
     var focus: FocusState<ChatField?>.Binding
     @Environment(\.openURL) private var openURL
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var keyboard = HardwareKeyboard.attached
     /// The draft the suggest list was closed on; it opens again once the draft changes.
     @State private var closedOn: String?
@@ -37,6 +40,8 @@ struct ComposerView: View {
     @State private var draftHeight: CGFloat = 0
     @State private var fullHeight: CGFloat = 0
     @State private var editing = false
+    @State private var attachSource: AttachSource?
+    @State private var confirmingFull = false
     #if os(iOS)
         @State private var selection: TextSelection?
     #endif
@@ -62,42 +67,40 @@ struct ComposerView: View {
             if let btw = store.btw {
                 BtwCard(question: btw.question, answer: btw.answer, error: btw.error) { store.closeBtw() }
             }
-            let tasks = store.background
-            if !tasks.isEmpty {
-                BackgroundTray(
-                    tasks: tasks, stops: Background.stops(chatOnly: store.summary?.chatOnly ?? false, interrupt: caps.interrupt, busy: store.busy, tasks),
-                    stop: { store.stopBackground() }, show: show)
-            }
-            QueueSlot(store: store, canSteer: store.busy && caps.sendWhileWorking && store.online)
-            switch store.mode {
-            case .prompt:
-                box
-            case .permission(let answerable):
-                if let ask = store.ask {
-                    PermissionCard(
-                        ask: ask, who: AgentName.who(store.provider), feedback: store.feedback, answerable: answerable, sent: store.answering == ask.requestId,
-                        online: store.online, focus: focus, allow: { store.allow() }, deny: { store.deny($0) }
-                    )
-                    .id(ask.requestId)
+            VStack(spacing: 0) {
+                trays
+                switch store.mode {
+                case .prompt:
+                    box
+                case .permission(let answerable):
+                    if let ask = store.ask {
+                        PermissionCard(
+                            ask: ask, who: AgentName.who(store.provider), feedback: store.feedback, answerable: answerable, sent: store.answering == ask.requestId,
+                            online: store.online, focus: focus, allow: { store.allow() }, deny: { store.deny($0) }
+                        )
+                        .id(ask.requestId)
+                    }
+                case .question(let answerable):
+                    if let wizard = store.wizard {
+                        QuestionWizard(
+                            wizard: wizard, answerable: answerable, online: store.online, who: AgentName.who(store.provider), change: { store.wizard($0) },
+                            skip: { store.skipQuestions() }, openLink: openLink, focus: focus)
+                    }
+                case .viewOnly:
+                    Text(Composer.viewOnly(mac: machine)).font(ChatFont.small).foregroundStyle(Palette.text2.color).multilineTextAlignment(.center)
+                        .padding(.horizontal, Space.l)
+                        .frame(maxWidth: .infinity, minHeight: 52)
+                        .composerCard()
+                case .closed:
+                    closedNote
                 }
-            case .question(let answerable):
-                if let wizard = store.wizard {
-                    QuestionWizard(
-                        wizard: wizard, answerable: answerable, online: store.online, who: AgentName.who(store.provider), change: { store.wizard($0) },
-                        skip: { store.skipQuestions() }, openLink: openLink, focus: focus)
-                }
-            case .viewOnly:
-                Text(Composer.viewOnly(mac: machine)).font(ChatFont.small).foregroundStyle(Palette.text3.color).multilineTextAlignment(.center)
-                    .frame(maxWidth: .infinity, minHeight: 44)
-            case .closed:
-                closedNote
             }
             footer
         }
         .animation(.easeOut(duration: 0.2), value: store.mode)
-        .padding(.horizontal, Space.m)
+        .padding(.horizontal, Space.l)
         .padding(.bottom, Space.s)
-        .frame(maxWidth: 744)
+        .frame(maxWidth: 760)
         .frame(maxWidth: .infinity)
         .onChange(of: store.authUrl) { _, url in
             guard let url, let link = URL(string: url) else { return }
@@ -108,11 +111,32 @@ struct ComposerView: View {
         .onReceive(HardwareKeyboard.changes) { keyboard = HardwareKeyboard.attached }
         // Here, not on the box, which goes away while the agent asks something.
         .sheet(isPresented: $editing) { ComposerEditor(text: $store.draft.text, attach: attach) }
-        .confirmationDialog(
-            store.settingsMenu == .effort ? AgentName.effort(store.provider) : "Model",
-            isPresented: Binding(get: { store.settingsMenu != nil }, set: { if !$0 { store.settingsMenu = nil } })
-        ) {
-            if let agent = store.summary { settingsChoices(agent) }
+        .onChange(of: store.settingsMenu) { _, menu in
+            // `/model` and `/effort` open the pill's picker.
+            guard menu != nil else { return }
+            store.settingsMenu = nil
+            overlay = .model
+        }
+        .attachPickers($attachSource, attach: attach, unreadable: { store.attachUnreadable() })
+        .confirmsFullAccess($confirmingFull, who: AgentName.who(store.provider)) { store.settings(access: "full") }
+    }
+
+    /// What waits behind the turn and what runs in the background, tucked under the box's top edge.
+    @ViewBuilder
+    private var trays: some View {
+        let tasks = store.background
+        let showsTasks = overlay == .background && !tasks.isEmpty
+        let queue = QueueSlot(store: store, canSteer: store.busy && caps.sendWhileWorking && store.online)
+        if showsTasks || queue.shows {
+            VStack(spacing: Space.s) {
+                if queue.shows { queue }
+                if showsTasks {
+                    BackgroundTray(
+                        tasks: tasks, stops: Background.stops(chatOnly: store.summary?.chatOnly ?? false, interrupt: caps.interrupt, busy: store.busy, tasks),
+                        stop: { store.stopBackground() }, show: show, close: { overlay = nil })
+                }
+            }
+            .tray()
         }
     }
 
@@ -120,18 +144,21 @@ struct ComposerView: View {
         VStack(spacing: 0) {
             Text("This session was closed").font(ChatFont.small.weight(.semibold)).foregroundStyle(Palette.text2.color)
             Button { dismiss() } label: { Text("Go Back").hitTarget() }
-                .buttonStyle(.plain).font(ChatFont.small).foregroundStyle(Palette.link.color)
+                .buttonStyle(.plain).font(ChatFont.small).foregroundStyle(Palette.accent.color)
         }
         .frame(maxWidth: .infinity)
         .padding(.top, Space.s)
+        .composerCard()
     }
 
     // MARK: Box
 
     private var box: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 0) {
+            chips
             if !store.draft.images.isEmpty {
                 AttachmentStrip(images: store.draft.images, locked: store.armed, detach: { store.detach($0) }, retry: { store.retryUpload($0) })
+                    .padding([.horizontal, .top], Space.m)
             }
             input
                 .lineLimit(1...Composer.rows(height: Double(height)))
@@ -144,8 +171,6 @@ struct ComposerView: View {
                     .pastesImages(attach)
                 #endif
                 .padding(.trailing, overflows ? 24 : 0)
-                .padding(.horizontal, 4)
-                .padding(.top, 4)
                 .onChange(of: store.draft.text) { _, _ in
                     store.suggest.selected = 0
                     store.drafted(cursor: cursor)
@@ -172,10 +197,11 @@ struct ComposerView: View {
                 .overlay(alignment: .topTrailing) {
                     if overflows { expandButton }
                 }
-            bar
+                .padding(EdgeInsets(top: 13, leading: 16, bottom: 6, trailing: 16))
+                .frame(minHeight: 42, alignment: .top)
+            bar.padding(EdgeInsets(top: 4, leading: 8, bottom: 8, trailing: 8))
         }
-        .padding(12)
-        .raised(in: RoundedRectangle(cornerRadius: Radius.composer, style: .continuous), fill: Palette.surfaceRaised)
+        .composerCard()
         .background {
             GeometryReader { g in
                 let top = g.frame(in: .named(Self.space)).minY
@@ -193,9 +219,165 @@ struct ComposerView: View {
                 )
                 // Opens upward over the transcript, its bottom just over the box.
                 .frame(height: height, alignment: .bottom)
-                .offset(y: -height - 6)
+                .offset(y: -height - Space.s)
             }
         }
+        .overlay(alignment: .topLeading) { leadingMenu.above() }
+        .overlay(alignment: .topTrailing) { trailingMenu.above() }
+    }
+
+    /// The goal and what runs in the background, as chips over the input.
+    @ViewBuilder
+    private var chips: some View {
+        let goal = store.summary?.goal.flatMap { g in GoalPill.label(g.status).map { (g, $0) } }
+        let tasks = store.background.count
+        if goal != nil || tasks > 0 {
+            HStack(spacing: 6) {
+                if let (g, words) = goal {
+                    Button { toggle(.goal) } label: {
+                        HStack(spacing: 5) {
+                            Icon.target.image(size: 13).font(.system(size: 11, weight: .medium))
+                            Text(words).accentShimmer(g.status == "active")
+                        }
+                        .font(.system(size: 12.5, weight: .medium))
+                        .foregroundStyle(Palette.accent.color)
+                        .padding(.horizontal, 10)
+                        .frame(height: 26)
+                        .background(Palette.accentBackground.color, in: Capsule(style: .circular))
+                        .overlay { if overlay == .goal { Capsule(style: .circular).strokeBorder(Palette.accent.color, lineWidth: Border.width) } }
+                        .hitPad(9)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(words)
+                }
+                if tasks > 0 {
+                    let open = overlay == .background
+                    Button { toggle(.background) } label: {
+                        HStack(spacing: 5) {
+                            Icon.layers.image(size: 13).font(.system(size: 11, weight: .medium))
+                            Text("\(tasks) in background")
+                        }
+                        .font(.system(size: 12.5, weight: .medium))
+                        .foregroundStyle((open ? Palette.textInverse : Palette.text).color)
+                        .padding(.horizontal, 10)
+                        .frame(height: 26)
+                        .background((open ? Palette.text : Palette.fill).color, in: Capsule())
+                        .hitPad(9)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 10)
+            .padding(.top, 10)
+        }
+    }
+
+    @ViewBuilder
+    private var leadingMenu: some View {
+        switch overlay {
+        case .attach?:
+            ChatMenu(items: AttachSource.available.map { s in
+                ChatMenuItem(title: s.title, icon: s.icon) {
+                    overlay = nil
+                    attachSource = s
+                }
+            })
+            .menuTransition(.bottomLeading, reduce: reduceMotion)
+        case .goal?:
+            if let goal = store.summary?.goal { goalMenu(goal).menuTransition(.bottomLeading, reduce: reduceMotion) }
+        case .model?:
+            if let agent = store.summary { modelPicker(agent).padding(.leading, 40).menuTransition(.bottomLeading, reduce: reduceMotion) }
+        case .access?:
+            if let access = store.summary?.access {
+                AccessMenu(choices: AccessPill.choices(launching: false), picked: access) { pickAccess($0, from: access) }
+                    .frame(width: 290)
+                    .padding(.leading, 40)
+                    .menuTransition(.bottomLeading, reduce: reduceMotion)
+            }
+        default:
+            EmptyView()
+        }
+    }
+
+    @ViewBuilder
+    private var trailingMenu: some View {
+        if overlay == .send {
+            ChatMenu(items: [
+                ChatMenuItem(title: "Steer", hint: "Send into this turn", icon: .arrowUp) {
+                    overlay = nil
+                    store.press()
+                },
+                ChatMenuItem(title: "Queue", hint: "Queue for after this turn", icon: .queue) {
+                    overlay = nil
+                    store.send(queue: true)
+                },
+            ], width: 258)
+            .menuTransition(.bottomTrailing, reduce: reduceMotion)
+        }
+    }
+
+    private func goalMenu(_ goal: Goal) -> some View {
+        let active = goal.status == "active"
+        var items: [ChatMenuItem] = []
+        if store.adapter.pausesGoal {
+            items.append(ChatMenuItem(title: active ? "Pause" : "Resume", icon: active ? nil : .play) { sendGoal(active ? "pause" : "resume") })
+        }
+        items.append(ChatMenuItem(title: "Clear the goal", icon: .trash, destructive: true) { sendGoal("clear") })
+        return ChatMenu(items: items, width: 298) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Goal").font(.system(size: 12, weight: .medium)).foregroundStyle(Palette.text2.color)
+                Text(goal.objective).font(.system(size: 13.5)).foregroundStyle(Palette.text.color).fixedSize(horizontal: false, vertical: true)
+                if let spent = Self.spent(goal) {
+                    Text(spent).font(.system(size: 11.5, weight: .medium, design: .monospaced)).foregroundStyle(Palette.text2.color)
+                }
+            }
+            .padding(EdgeInsets(top: 12, leading: 14, bottom: 12, trailing: 14))
+        }
+        .overlay(alignment: .bottomTrailing) {
+            // The pause glyph SF Symbols draws heavier than the design's two bars.
+            if store.adapter.pausesGoal && active {
+                HStack(spacing: 3) { ForEach(0..<2, id: \.self) { _ in Capsule().fill(Palette.text2.color).frame(width: 1.5, height: 10) } }
+                    .padding(.trailing, 18).padding(.bottom, RowHeight.single + 17).allowsHitTesting(false)
+            }
+        }
+    }
+
+    /// "48.2k tokens" as the design has it; with a budget, both in full.
+    private static func spent(_ goal: Goal) -> String? {
+        guard (goal.tokenBudget ?? 0) == 0 else { return GoalPill.spent(goal) }
+        return goal.tokensUsed.flatMap { $0 > 0 ? AgentMap.tokens($0) : nil }
+    }
+
+    private func sendGoal(_ action: String) {
+        overlay = nil
+        store.goal(action)
+    }
+
+    private func modelPicker(_ agent: AgentSummary) -> some View {
+        let efforts = efforts
+        let aliases = ModelPill.aliases(agent.provider)
+        return PopoverCard(width: 300) {
+            ModelEffortPicker(
+                provider: agent.provider, effortTitle: AgentName.effort(agent.provider), levels: efforts.map(ModelPill.effortLabel),
+                level: efforts.firstIndex { $0 == agent.effort } ?? 0, unsetFirst: false,
+                models: aliases.map { ModelEffortPicker.Model(id: $0, name: modelName($0)) }, model: aliases.first { ModelPill.runs(agent, $0) },
+                pickLevel: { store.settings(effort: efforts[$0]) }, pickModel: { store.settings(model: $0) })
+        }
+    }
+
+    private func pickAccess(_ value: String, from access: String) {
+        overlay = nil
+        if AccessPill.confirms(value, from: access) {
+            Haptics.warning()
+            confirmingFull = true
+        } else {
+            store.settings(access: value)
+        }
+    }
+
+    private func toggle(_ o: ChatOverlay) {
+        Haptics.tap()
+        overlay = overlay == o ? nil : o
     }
 
     private func attach(_ data: Data, _ name: String, _ thumbnail: Data?) {
@@ -260,31 +442,38 @@ struct ComposerView: View {
         #endif
     }
 
-    /// The desktop's bar: the settings lead, shortened when a phone is too narrow for them, and the context ring, attach,
-    /// Stop and Send stay in view under the thumb at the right.
+    /// The bar under the input: attach, then the settings, shortened when the phone is too narrow for them, and Stop
+    /// and Send under the thumb at the right.
     private var bar: some View {
-        HStack(spacing: 2) {
+        HStack(spacing: 6) {
+            Button { toggle(.attach) } label: {
+                Icon.plus.image(size: 16).font(.system(size: 15, weight: .regular)).foregroundStyle(Palette.text2.color)
+                    .frame(width: 32, height: 32)
+                    .overlay(Circle().strokeBorder(Palette.line.color, lineWidth: Border.width))
+                    .hitPad()
+            }
+            .buttonStyle(.plain)
+            .disabled(store.armed)
+            .accessibilityLabel("Attach images")
             ViewThatFits(in: .horizontal) {
                 settings(.full)
                 settings(.short)
-                settings(.compact)
-                ScrollView(.horizontal) { settings(.icons) }
+                settings(.mark)
+                ScrollView(.horizontal) { settings(.compact) }
                     .scrollIndicators(.never)
                     .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            if let agent = store.summary, let (used, window) = ContextMeter.context(agent) { ContextRing(used: used, window: window) }
-            AttachMenu(enabled: !store.armed, attach: attach, unreadable: { store.attachUnreadable() })
-            HStack(spacing: Space.s) {
-                if Composer.stopBesideSteer(store.action, interrupt: caps.interrupt) { GhostStop(enabled: store.online) { store.stop() } }
+            HStack(spacing: Space.xs) {
                 SendButton(
                     action: store.action, empty: store.draft.isEmpty, allowed: caps.allows(store.action), enabled: store.online, armed: store.armed,
-                    queue: store.action == .steer && !store.armed ? { store.send(queue: true) } : nil
+                    choosing: overlay == .send, choose: store.action == .steer && !store.draft.isEmpty ? { toggle(.send) } : nil
                 ) {
                     if store.action == .stop { Haptics.warning() }
                     store.press()
                 }
                 .keyboardShortcut(.return, modifiers: .command)
+                if Composer.stopBesideSteer(store.action, interrupt: caps.interrupt) { GhostStop(enabled: store.online) { store.stop() } }
             }
         }
     }
@@ -292,13 +481,25 @@ struct ComposerView: View {
     private func settings(_ fit: PillFit) -> some View {
         HStack(spacing: 6) {
             if let agent = store.summary {
-                if let goal = agent.goal { GoalPillView(goal: goal, pauses: store.adapter.pausesGoal, fit: fit) { store.goal($0) } }
-                ModelPillView(agent: agent, efforts: efforts, editable: store.hasCap(Caps.settings), fit: fit) { model, effort in
-                    store.settings(model: model, effort: effort)
+                let editable = store.hasCap(Caps.settings)
+                let (model, effort) = ModelPill.label(agent)
+                Button { toggle(.model) } label: {
+                    DesignSystem.ModelPill(
+                        provider: agent.provider, model: fit <= .short ? model : nil, effort: fit == .full ? effort : nil,
+                        state: !editable ? .readOnly : overlay == .model ? .open : .closed)
                 }
+                .buttonStyle(.plain)
+                .disabled(!editable)
                 if let access = agent.access, !access.isEmpty {
-                    AccessPillView(
-                        access: access, editable: store.setsAccess, who: AgentName.who(agent.provider), fit: fit) { store.settings(access: $0) }
+                    let editable = store.setsAccess
+                    Button { toggle(.access) } label: {
+                        ComposerPill(
+                            fit <= .mark ? AccessPill.label(access) : nil, icon: AccessMenu.icon(access),
+                            state: !editable ? .readOnly : overlay == .access ? .open : .closed)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(!editable)
+                    .accessibilityLabel("Access: \(AccessPill.label(access))")
                 }
             }
             agentsChip(fit)
@@ -308,22 +509,22 @@ struct ComposerView: View {
     @ViewBuilder
     private func agentsChip(_ fit: PillFit) -> some View {
         let map = store.agents
-        let (live, full) = AgentMap.chipLabel(map)
-        let label = fit == .full ? full : AgentMap.chipCount(map)
+        let (live, label) = AgentMap.chipLabel(map)
+        let full = live ? "\(label) running" : label
         if !map.isEmpty && (live || mapOpen) {
             Button {
                 Haptics.tap()
                 mapOpen = true
             } label: {
-                HStack(spacing: 5) {
-                    Circle().fill((live ? Palette.success : Palette.text4).color).frame(width: 6, height: 6)
-                    Text(label)
+                HStack(spacing: 6) {
+                    StatusGlyph(live ? .working : .done, size: 11)
+                    Text(fit <= .short ? full : fit == .mark ? label : AgentMap.chipCount(map))
                 }
-                .font(ChatFont.caption)
-                .foregroundStyle(Palette.text2.color)
-                .padding(.horizontal, 8)
-                .frame(height: 28)
-                .hitTarget()
+                .font(.system(size: 12.5, weight: .medium))
+                .foregroundStyle(Palette.text.color)
+                .padding(.horizontal, 10)
+                .frame(height: 32)
+                .background(Palette.fill.color, in: Capsule())
             }
             .buttonStyle(.plain)
             .accessibilityLabel(full)
@@ -332,29 +533,22 @@ struct ComposerView: View {
 
     // MARK: Footer
 
+    /// Under the box, only when there's something to say: why a send failed, and which account a chat agent runs on.
+    @ViewBuilder
     private var footer: some View {
-        HStack(spacing: Space.s) {
-            if let agent = store.summary {
-                if let branch = agent.branch, !branch.isEmpty {
-                    Label { Text(branch) } icon: { Image.named("worktree", size: 12) }.font(ChatFont.monoSmall).lineLimit(1).truncationMode(.middle)
-                }
-                if agent.chatOnly == true, let current = currentAccount(agent) {
+        let account = store.summary.flatMap { $0.chatOnly == true ? currentAccount($0).map { ($0, $1) } : nil }
+        if store.notice != nil || account != nil {
+            HStack(spacing: Space.s) {
+                if let (agent, current) = account {
                     AccountChip(accounts: providerAccounts(agent), current: current, provider: agent.provider, machine: machine) { store.switchAccount($0) }
                 }
+                Spacer(minLength: 0)
+                if let notice = store.notice { Text(notice).foregroundStyle(Palette.amber.color).lineLimit(2) }
             }
-            Spacer(minLength: 0)
-            if let notice = store.notice {
-                Text(notice).foregroundStyle(Palette.waitingText.color).lineLimit(2)
-            } else if let hint = Composer.hint(
-                store.mode, working: store.busy, stopping: store.stopping, empty: store.draft.isEmpty, canQueue: caps.sendWhileWorking, keyboard: keyboard,
-                mac: machine)
-            {
-                Text(hint).lineLimit(1)
-            }
+            .font(.system(size: 11.5))
+            .foregroundStyle(Palette.text3.color)
+            .padding(.horizontal, Space.xs)
         }
-        .font(.system(size: 11.5))
-        .foregroundStyle(Palette.text4.color)
-        .padding(.horizontal, 4)
     }
 
     private func providerAccounts(_ agent: AgentSummary) -> [Account] {
@@ -362,22 +556,19 @@ struct ComposerView: View {
     }
 
     /// The account the agent runs on, when the Mac has several to switch between.
-    private func currentAccount(_ agent: AgentSummary) -> Account? {
+    private func currentAccount(_ agent: AgentSummary) -> (AgentSummary, Account)? {
         let all = providerAccounts(agent)
-        guard all.count > 1 else { return nil }
-        return all.first { $0.id == agent.account } ?? all.first { $0.isDefault == true } ?? all.first
+        guard all.count > 1, let current = all.first(where: { $0.id == agent.account }) ?? all.first(where: { $0.isDefault == true }) ?? all.first else { return nil }
+        return (agent, current)
     }
 
     private var efforts: [String] { store.info?.efforts ?? [] }
+}
 
-    @ViewBuilder
-    private func settingsChoices(_ agent: AgentSummary) -> some View {
-        if store.settingsMenu == .effort {
-            ForEach(efforts, id: \.self) { e in Button(ModelPill.effortLabel(e)) { store.settings(effort: e) } }
-        } else {
-            ForEach(ModelPill.aliases(agent.provider), id: \.self) { m in Button(modelName(m)) { store.settings(model: m) } }
-        }
-    }
+/// How much of each pill the composer's bar has room for: everything; then the model without its effort; then the
+/// model's mark alone and the agents chip without "running"; then the access and agents chip without their words too.
+enum PillFit: Comparable {
+    case full, short, mark, compact
 }
 
 /// The queue tray; its own view, so only it reads the session that every stream frame changes.
@@ -385,6 +576,9 @@ struct ComposerView: View {
 private struct QueueSlot: View {
     let store: ChatStore
     let canSteer: Bool
+
+    /// Whether anything is queued; read by the composer to frame the trays.
+    var shows: Bool { !Queue.waiting(store.session.outgoing.list).isEmpty }
 
     var body: some View {
         let session = store.session
@@ -394,5 +588,25 @@ private struct QueueSlot: View {
                 sends: queued, paused: session.outgoing.paused(session.transcript), canSteer: canSteer,
                 resume: { store.resume() }, steer: { store.steerQueued($0) }, edit: { store.editQueued($0) }, remove: { store.removeQueued($0) })
         }
+    }
+}
+
+extension View {
+    /// The floating box the composer and what replaces it sit in.
+    func composerCard() -> some View {
+        let shape = RoundedRectangle(cornerRadius: Radius.composer, style: .continuous)
+        return background(Palette.surface.color, in: shape)
+            .overlay(shape.strokeBorder(Palette.line.color, lineWidth: Border.width))
+            .floatingShadow()
+    }
+
+    /// A menu over the box: its bottom 8 pt above the box's top.
+    fileprivate func above() -> some View {
+        alignmentGuide(.top) { $0[.bottom] + Space.s }
+    }
+
+    /// A menu grows from its trigger; under Reduce Motion it only fades.
+    func menuTransition(_ anchor: UnitPoint, reduce: Bool) -> some View {
+        transition(reduce ? .opacity : .scale(scale: 0.92, anchor: anchor).combined(with: .opacity))
     }
 }

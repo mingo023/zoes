@@ -121,7 +121,7 @@ struct MarkdownImage: View {
             .lineLimit(1)
             .padding(.horizontal, 8)
             .padding(.vertical, 4)
-            .background(Palette.fill3.color, in: RoundedRectangle(cornerRadius: 6))
+            .background(Palette.fill.color, in: RoundedRectangle(cornerRadius: 6))
     }
 }
 

@@ -25,8 +25,8 @@ public struct AttachmentStrip: View {
                     ForEach(images) { image in
                         thumbnail(image)
                             .frame(width: 56, height: 56)
-                            .clipShape(RoundedRectangle(cornerRadius: 8))
-                            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder((image.failed ? Palette.failed : Palette.hairline).color))
+                            .clipShape(RoundedRectangle(cornerRadius: Radius.small))
+                            .overlay(RoundedRectangle(cornerRadius: Radius.small).strokeBorder((image.failed ? Palette.failed : Palette.line).color))
                             .overlay {
                                 if image.path == nil && !image.failed { ProgressView().controlSize(.small) }
                                 if image.failed {
@@ -56,7 +56,7 @@ public struct AttachmentStrip: View {
 
     private func failure(_ image: ChatStore.Attachment) -> some View {
         HStack(spacing: Space.s) {
-            Text(image.reason ?? "This image didn't upload").foregroundStyle(Palette.failedText.color).lineLimit(2)
+            Text(image.reason ?? "This image didn't upload").foregroundStyle(Palette.red.color).lineLimit(2)
             Spacer(minLength: 0)
             Button { retry(image.id) } label: { Text("Retry").hitTarget() }
             if !locked { Button { detach(image.id) } label: { Text("Remove").hitTarget() } }
@@ -72,7 +72,7 @@ public struct AttachmentStrip: View {
             picture.resizable().scaledToFill()
         } else {
             Image(systemName: "photo").foregroundStyle(Palette.text3.color).frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(Palette.fill3.color)
+                .background(Palette.fill.color)
         }
     }
 

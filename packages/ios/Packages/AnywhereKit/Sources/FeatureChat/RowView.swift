@@ -38,10 +38,6 @@ struct RowView: View, Equatable {
         } else {
             content
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.leading, item.rail == .none ? 0 : RailSpine.indent)
-                .background(alignment: .topLeading) {
-                    if item.rail != .none { RailSpine(last: item.rail == .last, gap: item.gap).stroke(Palette.rail.color, lineWidth: 1) }
-                }
                 .flash(flash)
                 .padding(.top, item.gap)
         }
@@ -53,8 +49,8 @@ struct RowView: View, Equatable {
         case .hidden: EmptyView()
         case .prompt(let p): PromptBubble(text: p.text, images: p.images, at: p.at)
         case .fold(let label, let open, let settled):
-            FoldRow(label: label, open: open, settled: settled, provider: provider) { actions.toggle(item.id, false) }
-        case .phase(let p): PhaseRow(phase: p, actions: actions)
+            FoldRow(label: label, open: open, settled: settled) { actions.toggle(item.id, false) }
+        case .phase(let p): PhaseRow(phase: p, provider: provider, actions: actions)
         case .notice(let label, let call): NoticeRow(label: label) { if let call { actions.showCall(call) } }
         case .note(let text, let error): NoteRow(text: text, error: error)
         case .tasks(let todos): TasksCard(todos: todos)
@@ -63,30 +59,9 @@ struct RowView: View, Equatable {
         case .compacted(let auto): CompactedRow(auto: auto)
         case .end(let end): EndRow(end: end, actions: actions)
         case .live(let live): LiveRow(live: live, provider: provider)
-        case .working: Text("Sending…").font(ChatFont.small).foregroundStyle(Palette.text3.color).shimmer().padding(.top, 6)
+        case .working: Text("Sending…").font(ChatFont.fold).foregroundStyle(Palette.text2.color).shimmer().padding(.top, 6)
         case .pending(let p): PendingBubble(pending: p, actions: actions)
         }
-    }
-}
-
-/// The 1 pt spine at x = 7 a fold's rows hang from, with an 8 pt rounded elbow into each; the last row's spine stops there.
-struct RailSpine: Shape {
-    static let indent: CGFloat = 22
-    static let x: CGFloat = 7
-    static let elbow: CGFloat = 11
-    let last: Bool
-    let gap: CGFloat
-
-    func path(in rect: CGRect) -> Path {
-        var p = Path()
-        p.move(to: CGPoint(x: Self.x, y: -gap))
-        p.addLine(to: CGPoint(x: Self.x, y: Self.elbow - 8))
-        p.addQuadCurve(to: CGPoint(x: Self.x + 8, y: Self.elbow), control: CGPoint(x: Self.x, y: Self.elbow))
-        if !last {
-            p.move(to: CGPoint(x: Self.x, y: Self.elbow - 8))
-            p.addLine(to: CGPoint(x: Self.x, y: rect.maxY))
-        }
-        return p
     }
 }
 
@@ -94,13 +69,13 @@ struct RailSpine: Shape {
 @MainActor
 struct RingSpinner: View {
     var size: CGFloat = 12
-    var tint: Token = Palette.working
+    var tint: Token = Palette.accent
 
     var body: some View {
         TimelineView(.animation(minimumInterval: 1.0 / 20)) { context in
             let turn = context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1)
             ZStack {
-                Circle().stroke(Palette.fill4.color, lineWidth: 1.5)
+                Circle().stroke(Palette.line2.color, lineWidth: 1.5)
                 Circle().trim(from: 0, to: 0.3).stroke(tint.color, style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
                     .rotationEffect(.degrees(turn * 360))
             }

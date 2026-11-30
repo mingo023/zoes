@@ -39,7 +39,7 @@ struct TableView: View {
                     }
                 }
             }
-            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Palette.separatorStrong.color, lineWidth: 1))
+            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Palette.line2.color, lineWidth: 1))
             .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         }
         .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
@@ -56,7 +56,7 @@ struct TableView: View {
         case .right: (.topTrailing, .trailing)
         default: (.topLeading, .leading)
         }
-        let style = InlineStyle(size: metrics.body, weight: header ? .semibold : .regular, color: header ? Palette.text : Palette.textBody)
+        let style = InlineStyle(size: metrics.body, weight: header ? .semibold : .regular, color: header ? Palette.text : Palette.text)
         return InlineText.text(inlines, style: style)
             .codeChips(inlines)
             .lineSpacing(Metrics.spacing(size: metrics.body, line: metrics.line))
@@ -65,10 +65,10 @@ struct TableView: View {
             .padding(12)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: frame)
             .overlay(alignment: .trailing) {
-                if !lastColumn { Rectangle().fill(Palette.separator.color).frame(width: 1) }
+                if !lastColumn { Rectangle().fill(Palette.line.color).frame(width: 1) }
             }
             .overlay(alignment: .bottom) {
-                if !lastRow { Rectangle().fill(Palette.separator.color).frame(height: 1) }
+                if !lastRow { Rectangle().fill(Palette.line.color).frame(height: 1) }
             }
     }
 

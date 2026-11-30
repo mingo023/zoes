@@ -2,42 +2,48 @@ import ChatModel
 import DesignSystem
 import SwiftUI
 
-/// A run of work: its title over its steps, or a lone step on its own. A live phase shimmers, holds open and keeps
-/// its last nine steps in view.
+/// A run of work: its title and step count over its steps, which hang off a rule; or a lone step on its own. A live
+/// phase's title shimmers, and it holds open and keeps its last nine steps in view.
 @MainActor
 struct PhaseRow: View {
     let phase: PhaseContent
+    let provider: String
     let actions: RowActions
 
     var body: some View {
         let _ = BodyCount.hit("PhaseRow")
         if phase.lone, let step = phase.steps.first {
-            StepView(step: step, phaseLive: phase.live, actions: actions)
+            StepView(step: step, phaseLive: phase.live, provider: provider, actions: actions)
         } else {
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: 6) {
                 Button {
                     Haptics.tap()
-                    actions.toggle(phase.id, false)
+                    actions.toggle(phase.id, true)
                 } label: {
                     HStack(spacing: 6) {
-                        Image(systemName: phase.open && !phase.live ? "chevron.down" : phase.glyph.symbol)
-                            .font(.system(size: 11, weight: .medium)).frame(width: 14)
-                        Text(phase.title).lineLimit(1).shimmer(phase.live)
+                        Text(phase.title).font(.system(size: 13, weight: .semibold)).lineLimit(1)
+                            .foregroundStyle((phase.live ? Palette.accent : Palette.text).color)
+                            .accentShimmer(phase.live)
+                        Text("· \(phase.count) step\(phase.count == 1 ? "" : "s")").font(.system(size: 13)).foregroundStyle(Palette.text3.color)
+                            .fixedSize()
+                        if !phase.open {
+                            Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold)).foregroundStyle(Palette.text3.color)
+                        }
                     }
-                    .font(ChatFont.small)
-                    .foregroundStyle(Palette.text3.color)
-                    .frame(minHeight: 26)
+                    .frame(minHeight: 18)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .disabled(phase.live)
                 if phase.open {
-                    VStack(alignment: .leading, spacing: 2) {
+                    VStack(alignment: .leading, spacing: Space.xs) {
                         ForEach(phase.steps) { step in
-                            StepView(step: step, phaseLive: phase.live, actions: actions)
+                            StepView(step: step, phaseLive: phase.live, provider: provider, actions: actions)
                         }
                     }
-                    .padding(.leading, 20)
+                    .padding(.leading, Space.m)
+                    .overlay(alignment: .leading) { Palette.line2.color.frame(width: Border.width) }
+                    .padding(.leading, 7)
                 }
             }
         }
@@ -49,6 +55,7 @@ struct PhaseRow: View {
 struct StepView: View {
     let step: StepContent
     let phaseLive: Bool
+    let provider: String
     let actions: RowActions
 
     var body: some View {
@@ -57,9 +64,11 @@ struct StepView: View {
             ThinkingStep(text: m.text, live: step.live, thought: step.thought, open: step.open) { actions.toggle(step.id, false) }
         case .tool(let call):
             if let agent = call.agent {
-                SubAgentRow(call: call, agent: agent) { actions.openAgent(call.id) }
-            } else {
-                ToolRow(call: call, background: call.status == .running && !phaseLive, open: step.open) { actions.toggle(step.id, false) }
+                SubAgentRow(call: call, agent: agent, provider: provider) { actions.openAgent(call.id) }
+            } else if let tool = step.tool {
+                ToolRow(call: call, tool: tool, background: call.status == .running && !phaseLive, open: step.open) {
+                    actions.toggle(step.id, RowBuilder.opens(call, live: phaseLive))
+                }
             }
         default:
             EmptyView()
@@ -67,7 +76,7 @@ struct StepView: View {
     }
 }
 
-/// "Thinking" while it runs, "Thought for 3s" after; opens on its faint lines.
+/// "Thinking" while it runs, "Thought for 3s" after, ruled to the edge; opens on its faint lines.
 @MainActor
 struct ThinkingStep: View {
     let text: String
@@ -79,28 +88,40 @@ struct ThinkingStep: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             Button(action: toggle) {
-                HStack(spacing: 6) {
-                    Image(systemName: open ? "chevron.down" : Glyph.bulb.symbol).font(.system(size: 11)).frame(width: 14)
-                    Text(live ? "Thinking" : thought ?? "Thought").shimmer(live)
-                }
-                .font(ChatFont.small)
-                .foregroundStyle(Palette.text3.color)
-                .frame(minHeight: 24)
-                .contentShape(Rectangle())
+                FoldLine(label: live ? "Thinking" : thought ?? "Thought", open: open, shimmer: live).frame(minHeight: 24)
             }
             .buttonStyle(.plain)
             if open {
                 let lines = thinkingLines(text, live: live)
                 VStack(alignment: .leading, spacing: 0) {
                     Text(lines.lines.joined(separator: "\n"))
-                    if let more = lines.moreLabel { Text(more).foregroundStyle(Palette.text5.color) }
+                    if let more = lines.moreLabel { Text(more) }
                 }
-                .font(ChatFont.caption)
-                .lineSpacing(6)
-                .foregroundStyle(Palette.text4.color)
+                .font(ChatFont.small)
+                .lineSpacing(5)
+                .foregroundStyle(Palette.text3.color)
                 .textSelection(.enabled)
                 .padding(.leading, 20)
             }
         }
+    }
+}
+
+/// A fold's line: a chevron, its label in the second ink, and a hairline running on to the edge.
+@MainActor
+struct FoldLine: View {
+    let label: String
+    let open: Bool
+    var shimmer = false
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: open ? "chevron.down" : "chevron.right").font(.system(size: 10, weight: .semibold)).frame(width: 14)
+            Text(label).lineLimit(1).shimmer(shimmer)
+            Palette.line.color.frame(height: Border.width).padding(.leading, 6)
+        }
+        .font(ChatFont.fold)
+        .foregroundStyle(Palette.text2.color)
+        .contentShape(Rectangle())
     }
 }

@@ -6,7 +6,7 @@ import SwiftUI
 struct InlineStyle: Equatable {
     var size: CGFloat
     var weight: Font.Weight = .regular
-    var color: Token = Palette.textBody
+    var color: Token = Palette.text
     var muted = false
 }
 
@@ -68,7 +68,7 @@ struct InlineText {
     }
 
     private func font(_ marks: Marks, mono: Bool = false) -> Font {
-        let size = mono ? style.size * 0.9 : style.size
+        let size = mono ? style.size * 0.84 : style.size
         var font = Font.system(size: size, weight: marks.bold ? .semibold : style.weight, design: mono ? .monospaced : .default)
         if marks.italic { font = font.italic() }
         return font
@@ -81,7 +81,7 @@ struct InlineText {
             pieces.append(Text(piece).customAttribute(CodeChip()))
         } else {
             var filled = piece
-            filled.backgroundColor = Palette.fill4.color
+            filled.backgroundColor = Palette.fill.color
             pieces.append(Text(filled))
         }
     }
@@ -166,9 +166,8 @@ struct CodeChipRenderer: TextRenderer {
     func draw(layout: Text.Layout, in context: inout GraphicsContext) {
         for line in layout {
             for rect in Self.boxes(line.map { ($0.typographicBounds.rect, $0[CodeChip.self] != nil) }) {
-                let box = RoundedRectangle(cornerRadius: 4, style: .continuous).path(in: rect.insetBy(dx: 0.5, dy: 0.5))
-                context.fill(box, with: .color(Palette.fill4.color))
-                context.stroke(box, with: .color(Palette.separator.color), lineWidth: 1)
+                let box = RoundedRectangle(cornerRadius: 5, style: .continuous).path(in: rect)
+                context.fill(box, with: .color(Palette.fill.color))
             }
             for run in line { context.draw(run) }
         }

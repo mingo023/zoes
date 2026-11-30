@@ -2,46 +2,78 @@ import ChatModel
 import DesignSystem
 import SwiftUI
 
-/// How full the context window is, as a 12 pt ring: amber from 75%, red from 90%; a tap tells the tokens.
+/// How full the context window is, as the bar's 20 pt ring in a circle button; amber from 75%, red from 90%.
 @MainActor
-struct ContextRing: View {
+struct ContextRingButton: View {
     let used: Int
     let window: Int
-    @State private var open = false
+    let open: Bool
+    let tap: () -> Void
 
     var body: some View {
         let percent = ContextMeter.percent(used, window)
-        Button {
-            open = true
-        } label: {
-            ZStack {
-                Circle().stroke(Palette.fill4.color, lineWidth: 2)
-                Circle().trim(from: 0, to: Double(percent) / 100).rotation(.degrees(-90))
-                    .stroke(tint.color, style: StrokeStyle(lineWidth: 2, lineCap: .round))
-            }
-            .frame(width: 12, height: 12)
-            .frame(width: 28, height: 28)
-            .contentShape(Rectangle())
+        Button(action: tap) {
+            ContextRing(percent: percent, tint: ContextRing.tint(used, window), size: 20)
+                .frame(width: 36, height: 36)
+                .background(Palette.surface.color, in: Circle())
+                .overlay(Circle().strokeBorder((open ? Palette.text : Palette.line).color, lineWidth: open ? 1.5 : Border.width))
+                .contentShape(Circle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Context \(percent)% full")
-        .popover(isPresented: $open) {
-            let (usedLine, remaining) = ContextMeter.lines(used, window)
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Context window").font(ChatFont.small.weight(.semibold))
-                Text(usedLine).font(ChatFont.caption).monospacedDigit().foregroundStyle(Palette.text2.color)
-                Text(remaining).font(ChatFont.caption).monospacedDigit().foregroundStyle(Palette.text3.color)
-            }
-            .padding(Space.m)
-            .presentationCompactAdaptation(.popover)
+        .accessibilityLabel("Context \(percent)% used")
+    }
+}
+
+/// The ring itself: a track and an arc for the share used.
+@MainActor
+struct ContextRing: View {
+    let percent: Int
+    let tint: Token
+    let size: CGFloat
+
+    var body: some View {
+        let width = size * 2.5 / 20
+        ZStack {
+            Circle().stroke(Palette.line2.color, lineWidth: width)
+            Circle().trim(from: 0, to: Double(percent) / 100).rotation(.degrees(-90))
+                .stroke(tint.color, style: StrokeStyle(lineWidth: width, lineCap: .round))
         }
+        .frame(width: size * 15 / 20, height: size * 15 / 20)
+        .frame(width: size, height: size)
     }
 
-    private var tint: Token {
+    static func tint(_ used: Int, _ window: Int) -> Token {
         switch ContextMeter.level(used, window) {
-        case .low: Palette.text3
-        case .warn: Palette.waiting
-        case .danger: Palette.failed
+        case .low: Palette.text
+        case .warn: Palette.amberDot
+        case .danger: Palette.red
         }
+    }
+}
+
+/// 6.16: the ring at size with how much of the window is used.
+@MainActor
+struct ContextCard: View {
+    let used: Int
+    let window: Int
+
+    var body: some View {
+        let percent = ContextMeter.percent(used, window)
+        HStack(spacing: 14) {
+            ContextRing(percent: percent, tint: ContextRing.tint(used, window), size: 36)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Context window").font(.system(size: 15, weight: .semibold)).foregroundStyle(Palette.text.color)
+                Text("\(percent)% used").font(.system(size: 12)).foregroundStyle(Palette.text2.color)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, Space.l)
+        .padding(.vertical, 14)
+        .frame(width: 220)
+        .background(Palette.popover.color, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Radius.card, style: .continuous).strokeBorder(Palette.line.color, lineWidth: Border.width))
+        .floatingShadow()
+        .accessibilityElement(children: .combine)
+        .accessibilityValue(ContextMeter.lines(used, window).0)
     }
 }

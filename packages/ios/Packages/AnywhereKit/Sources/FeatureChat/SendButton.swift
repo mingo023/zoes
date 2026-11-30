@@ -2,8 +2,8 @@ import ChatModel
 import DesignSystem
 import SwiftUI
 
-/// The 36 pt send button: Send, Steer, Queue, Stop or Stopping, dimmed where the agent can't take the action. Armed,
-/// it turns while images upload and a tap disarms it. With `queue`, a long press offers queueing for after the turn.
+/// The 32 pt send button: Send, Steer, Queue, Stop or Stopping, dimmed where the agent can't take the action. Armed,
+/// it turns while images upload and a tap disarms it. With `choose`, Steer carries a chevron that opens Steer / Queue.
 @MainActor
 struct SendButton: View {
     let action: ChatModel.Action
@@ -12,28 +12,37 @@ struct SendButton: View {
     /// The Mac is online.
     let enabled: Bool
     var armed = false
-    var queue: (() -> Void)?
+    /// The Steer / Queue menu is open.
+    var choosing = false
+    var choose: (() -> Void)?
     let press: () -> Void
 
     var body: some View {
-        Group {
-            if let queue {
-                Menu {
-                    Button("Send into this turn", systemImage: "arrow.up") { tapped() }
-                    Button("Queue for after this turn", systemImage: "list.bullet") {
-                        Haptics.tap()
-                        queue()
-                    }
+        HStack(spacing: 0) {
+            Button(action: tapped) { label.hitPad() }
+            if let choose, !armed {
+                Button {
+                    Haptics.tap()
+                    choose()
                 } label: {
-                    label.hitTarget()
-                } primaryAction: {
-                    tapped()
+                    Image(systemName: "chevron.down").font(.system(size: 9, weight: .bold)).foregroundStyle(Palette.textInverse.color)
+                        .frame(width: 18, height: 32)
+                        .contentShape(Rectangle())
                 }
-                .menuStyle(.button)
-                .menuIndicator(.hidden)
-                .fixedSize()
-            } else {
-                Button(action: tapped) { label.hitTarget() }
+                .accessibilityLabel("Steer or queue")
+            }
+        }
+        .padding(.trailing, choose != nil && !armed ? 6 : 0)
+        .background {
+            if choose != nil && !armed {
+                let ring = Capsule(style: .circular)
+                ring.fill(Palette.text.color)
+                    .overlay {
+                        if choosing {
+                            ring.strokeBorder(Palette.bg.color, lineWidth: 1.5).padding(1.5)
+                            ring.strokeBorder(Palette.text.color, lineWidth: 1.5).padding(-1.5)
+                        }
+                    }
             }
         }
         .buttonStyle(.plain)
@@ -53,29 +62,24 @@ struct SendButton: View {
         case _ where armed:
             ZStack {
                 Circle().fill(Palette.text.color)
-                RingSpinner(size: 26, tint: Palette.onText)
-                Image(systemName: "arrow.up").font(.system(size: 13, weight: .bold)).foregroundStyle(Palette.onText.color)
+                RingSpinner(size: 24, tint: Palette.textInverse)
+                Image(systemName: "arrow.up").font(.system(size: 12, weight: .bold)).foregroundStyle(Palette.textInverse.color)
             }
-            .frame(width: 36, height: 36)
+            .frame(width: 32, height: 32)
         case .send, .steer:
             Image(systemName: "arrow.up")
-                .font(.system(size: 15, weight: .bold))
-                .foregroundStyle((empty ? Palette.text4 : Palette.onText).color)
-                .frame(width: 36, height: 36)
-                .background((empty ? Palette.fill3 : Palette.text).color, in: Circle())
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle((empty ? Palette.text3 : Palette.textInverse).color)
+                .frame(width: 32, height: 32)
+                .background(empty ? Palette.fill.color : choose == nil ? Palette.text.color : .clear, in: Circle())
         case .queue:
-            Text("Queue").font(ChatFont.small.weight(.semibold)).foregroundStyle(Palette.onText.color)
-                .padding(.horizontal, 14).frame(height: 36).background(Palette.text.color, in: Capsule())
+            Text("Queue").font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.textInverse.color)
+                .padding(.horizontal, 12).frame(height: 32).background(Palette.text.color, in: Capsule())
         case .stop, .stopping:
-            ZStack {
-                Circle().fill(Palette.text.color)
-                if action == .stop {
-                    RingSpinner(size: 26, tint: Palette.onText)
-                }
-                RoundedRectangle(cornerRadius: 2).fill(Palette.onText.color).frame(width: 10, height: 10)
-            }
-            .frame(width: 36, height: 36)
-            .opacity(action == .stopping ? 0.5 : 1)
+            RoundedRectangle(cornerRadius: 2).fill(Palette.textInverse.color).frame(width: 10, height: 10)
+                .frame(width: 32, height: 32)
+                .background(Palette.text.color, in: Circle())
+                .opacity(action == .stopping ? 0.5 : 1)
         }
     }
 
@@ -90,7 +94,7 @@ struct SendButton: View {
     }
 }
 
-/// The ghost Stop beside Steer, while the agent can be stopped.
+/// Stop beside Steer, while the agent can be stopped.
 @MainActor
 struct GhostStop: View {
     let enabled: Bool
@@ -101,10 +105,9 @@ struct GhostStop: View {
             Haptics.warning()
             stop()
         } label: {
-            RoundedRectangle(cornerRadius: 2).fill(Palette.text2.color).frame(width: 10, height: 10)
-                .frame(width: 36, height: 36)
-                .overlay(Circle().strokeBorder(Palette.separatorStrong.color))
-                .hitTarget()
+            RoundedRectangle(cornerRadius: 2).fill(Palette.text.color).frame(width: 10, height: 10)
+                .frame(width: 32, height: 32)
+                .hitPad()
         }
         .buttonStyle(.plain)
         .disabled(!enabled)
