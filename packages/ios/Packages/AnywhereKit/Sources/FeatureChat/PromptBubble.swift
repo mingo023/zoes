@@ -110,13 +110,13 @@ struct ImageTiles: View {
 
 extension EnvironmentValues {
     /// Set only by gallery scenes, as the phone can't read them.
-    @Entry var promptImages: (@Sendable (String) async -> Data?)?
+    @Entry var promptImages: [String: Data] = [:]
 }
 
 @MainActor
 private struct ImageTile: View {
     let path: String
-    @Environment(\.promptImages) private var load
+    @Environment(\.promptImages) private var images
     @State private var image: CGImage?
 
     var body: some View {
@@ -137,7 +137,7 @@ private struct ImageTile: View {
         .clipShape(RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
         .accessibilityLabel(path)
         .task(id: path) {
-            guard let load, let data = await load(path) else { return }
+            guard let data = images[path] else { return }
             image = await Self.decode(data)
         }
     }

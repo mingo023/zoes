@@ -246,11 +246,13 @@ public enum ChatGallery {
                     overlay: overlay, startAt: startAt?(store))
             }
             .environment(\.frozenNow, Sample.now)
-            .environment(\.promptImages, attachment))
+            .environment(\.promptImages, attachments))
         }
     }
 
-    @Sendable static func attachment(_ path: String) async -> Data? {
+    static let attachments = Dictionary(uniqueKeysWithValues: ["/att/field.png", "/att/horizon.png"].compactMap { path in attachment(path).map { (path, $0) } })
+
+    private static func attachment(_ path: String) -> Data? {
         let dither =
             path.hasSuffix("horizon.png")
             ? Dither(.horizon, palette: [0xF6E7DCFF, 0xEDB396FF, 0xE08A62FF, 0xB8582FFF], cell: 1, fade: 0...1, seed: 21)

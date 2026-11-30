@@ -48,9 +48,20 @@ extension ProjectFace {
     }
 }
 
+/// How a project without its own icon gets one: by hash in the app, as the design draws them in fixtures and gallery scenes.
+public enum ProjectFaces: Sendable {
+    case hashed, sample
+
+    public func callAsFunction(_ name: String) -> ProjectFace {
+        switch self {
+        case .hashed: .hashed(name)
+        case .sample: .sample(name)
+        }
+    }
+}
+
 extension EnvironmentValues {
-    /// A project's face by name: its hash in the app; fixtures and gallery scenes set `ProjectFace.sample`.
-    @Entry public var projectFace: @Sendable (String) -> ProjectFace = ProjectFace.hashed
+    @Entry public var projectFace = ProjectFaces.hashed
 }
 
 @MainActor
