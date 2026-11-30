@@ -43,9 +43,7 @@ struct SubAgentScreen: View {
         }
         .frame(maxHeight: .infinity, alignment: .top)
         .screenBackground()
-        #if os(iOS)
-            .toolbar(.hidden, for: .navigationBar)
-        #endif
+        .hidesNavigationBar()
         .viewed(store, live: live)
     }
 

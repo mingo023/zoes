@@ -46,6 +46,11 @@ extension View {
             func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
                 (stack?.viewControllers.count ?? 0) > 1
             }
+
+            // The system's delegate makes other recognizers wait for the edge pan; without it a transcript's drag takes the swipe.
+            func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
+                true
+            }
         }
     }
 #endif

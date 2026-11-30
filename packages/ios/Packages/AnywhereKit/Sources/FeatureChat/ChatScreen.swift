@@ -84,9 +84,7 @@ struct ChatScreen: View {
         }
         .animation(reduceMotion ? .easeOut(duration: 0.15) : .spring(duration: 0.25, bounce: 0.15), value: overlay)
         .screenBackground()
-        #if os(iOS)
-            .toolbar(.hidden, for: .navigationBar)
-        #endif
+        .hidesNavigationBar()
         .viewed(store, live: live)
         .onChange(of: store.revealing, initial: true) { _, id in
             guard let id else { return }
