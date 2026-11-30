@@ -51,6 +51,8 @@ targets:
       # Linked in every build; only a debug or BENCH build's `-bench` reads it.
       - package: AnywhereKit
         product: BenchScenes
+      - package: AnywhereKit
+        product: GalleryIndex
       - target: AnywhereWidgets
       - target: AnywhereNotify
   AnywhereWidgets:

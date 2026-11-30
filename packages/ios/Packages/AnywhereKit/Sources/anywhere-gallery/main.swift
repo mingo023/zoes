@@ -1,30 +1,12 @@
 import AppKit
-import AppShell
-import CodeView
 import DesignSystem
-import FeatureChat
-import FeatureFiles
-import FeatureGit
-import FeatureGitHub
-import FeaturePairing
-import FeatureSessions
-import FeatureSettings
-import FeatureTerminal
 import Foundation
-import LiveActivityUI
-import MarkdownView
+import GalleryIndex
 import SwiftUI
 
 // Renders every gallery scene to PNG: anywhere-gallery <outdir> [filter]
 // Each scene is laid out in an offscreen window at its size and appearance, given a few run-loop turns so lazy stacks,
 // tasks and onAppear settle, then drawn with cacheDisplay.
-
-@MainActor
-func everyScene() -> [GalleryScene] {
-    AppShellGallery.scenes + PairingGallery.scenes + SettingsGallery.scenes + NotificationsGallery.scenes + SessionsGallery.scenes
-        + ChatGallery.scenes + TerminalGallery.scenes + GitGallery.scenes + GitHubGallery.scenes + FilesGallery.scenes
-        + MarkdownGallery.scenes + CodeGallery.scenes + LiveActivityGallery.scenes + DesignSystemGallery.scenes
-}
 
 /// Lazy content an offscreen render could miss: rows of a LazyVStack in a ScrollView, each a different shade.
 @MainActor
@@ -57,7 +39,7 @@ func run(_ args: [String]) throws -> Int32 {
     }
     print("gallery-check-lazy: lazy rows drawn, variance \(String(format: "%.1f", check.variance))")
 
-    let scenes = everyScene().filter { filter == nil || $0.name.contains(filter!) }
+    let scenes = GalleryIndex.scenes.filter { filter == nil || $0.name.contains(filter!) }
     var failed = 0
     for scene in scenes {
         let started = Date()

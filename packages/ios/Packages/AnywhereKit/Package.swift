@@ -37,6 +37,10 @@ let modules: [(name: String, deps: [Target.Dependency], tested: Bool)] = [
         "FeatureGitHub", "FeatureFiles", "FeaturePairing", "FeatureSettings", "Fixtures",
     ], true),
     ("LiveActivityUI", ["ActivityModel", "DesignSystem"], true),
+    ("GalleryIndex", [
+        "Fixtures", "DesignSystem", "AppShell", "Stores", "FeatureChat", "FeatureSessions", "FeatureTerminal", "FeatureGit", "FeatureGitHub",
+        "FeatureFiles", "FeaturePairing", "FeatureSettings", "MarkdownView", "CodeView", "LiveActivityUI",
+    ], false),
     ("BenchScenes", ["Client", "DesignSystem", "Domain", "FeatureChat", "FeatureFiles", "FeatureGit", "Fixtures", "Stores", "Wire"], false),
 ]
 
@@ -45,7 +49,7 @@ let loopbackTested: Set = ["Client", "Stores"]
 
 let executables: [(name: String, deps: [Target.Dependency])] = [
     ("anywhere-probe", ["Wire", "Client", "Stores", "PushSupport"]),
-    ("anywhere-gallery", ["Fixtures", "DesignSystem", "AppShell", "Stores", "FeatureChat", "FeatureSessions", "FeatureTerminal", "FeatureGit", "FeatureGitHub", "FeatureFiles", "FeaturePairing", "FeatureSettings", "MarkdownView", "CodeView", "LiveActivityUI"]),
+    ("anywhere-gallery", ["GalleryIndex", "DesignSystem"]),
     ("anywhere-bench", [
         "Wire", "Fixtures", "MarkdownModel", "ChatModel", "DiffModel", "Highlight", "CodeView", "Domain", "Client", "Stores", "DesignSystem",
         "FeatureChat", "FeatureGit", "FeatureFiles", "BenchScenes", .product(name: "SwiftTerm", package: "SwiftTerm"),

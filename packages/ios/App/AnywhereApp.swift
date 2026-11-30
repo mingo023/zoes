@@ -13,6 +13,10 @@ struct AnywhereApp: App {
             #if DEBUG || BENCH
                 if let driver = BenchRun.driver {
                     BenchView(run: driver)
+                } else if let scene = SceneRun.scene {
+                    SceneView(scene: scene)
+                } else if SceneRun.demo {
+                    RootView(app: delegate.demo)
                 } else {
                     RootView(app: delegate.app)
                 }
