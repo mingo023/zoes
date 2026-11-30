@@ -17,7 +17,8 @@ public struct TerminalsView: View {
     public var body: some View {
         switch route {
         case .terminal(let mac, let terminalId):
-            TerminalScreenView(store: host.terminals, terminalId: terminalId, title: host.terminals.terminal(terminalId)?.title ?? "Shell", mac: mac)
+            TerminalScreenView(store: host.terminals, terminalId: terminalId, title: host.terminals.terminal(terminalId)?.title ?? "Shell", mac: mac,
+                               projects: host.workspace.projects)
         default:
             TerminalListView(host: host)
         }

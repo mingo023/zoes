@@ -1,9 +1,9 @@
 import CoreGraphics
-import FeatureTerminal
 import Fixtures
 import Foundation
 import Testing
 import Wire
+@testable import FeatureTerminal
 
 private func text(_ b: [UInt8]) -> String { String(decoding: b, as: UTF8.self) }
 
@@ -90,18 +90,61 @@ struct PasteTests {
 
 @Suite("Terminal list")
 struct TerminalListTests {
-    @Test("terminals group by the place each opened in, a Local apart from its project's folder")
+    @Test("terminals group by their project, a Local with its project, and the ones agents started come last")
     func groups() {
-        let groups = TerminalGroup.of(Sample.terminals, locals: Sample.locals)
-        #expect(groups.map(\.title) == ["calm-otter", "anywhere", "Review", "website"])
-        #expect(groups[1].terminals.map(\.id) == ["t-shell"])
-        #expect(groups[2].terminals.map(\.id) == ["t-review"])
+        let groups = TerminalGroup.of(Sample.terminals, locals: Sample.locals, projects: Sample.projects)
+        #expect(groups.map(\.title) == ["anywhere", "website", "Started by agents"])
+        #expect(groups[0].terminals.map(\.id) == ["t-shell", "t-review"])
+        #expect(groups[2].terminals.map(\.id) == ["t-a-working"])
     }
 
-    @Test("a Local pocketd lists but the phone doesn't know yet is named by its folder")
-    func unknownLocal() {
-        let groups = TerminalGroup.of([Terminal(id: "t1", cwd: "/srv/app", cols: 80, rows: 24, localId: "new")], locals: [])
-        #expect(groups.map(\.title) == ["app"])
+    @Test("a terminal outside every project, or in a Local the phone doesn't know yet, is grouped by its folder")
+    func unknownPlace() {
+        let groups = TerminalGroup.of(
+            [Terminal(id: "t1", cwd: "/srv/app", cols: 80, rows: 24, localId: "new"), Terminal(id: "t2", cwd: "/srv/web", cols: 80, rows: 24)], locals: [])
+        #expect(groups.map(\.title) == ["app", "web"])
+    }
+
+    @Test("a linked worktree inside the project shows relative to it, any other folder from home")
+    func place() {
+        let group = TerminalGroup.of(DesignSample.terminals, locals: [], projects: DesignSample.projects)[0]
+        #expect(group.title == "Ferry")
+        #expect(group.place("/Users/mingo/code/ferry/.worktrees/wallet-retry") == ".worktrees/wallet-retry")
+        #expect(group.place("/Users/mingo/code/ferry/.worktrees/wallet-retry/src") == ".worktrees/wallet-retry/src")
+        #expect(group.place("/Users/mingo/code/ferry") == "~/code/ferry")
+        #expect(group.place("/Users/mingo/code/ferry/api") == "~/code/ferry/api")
+    }
+
+    @Test("the line under a terminal's title names its project folder and its linked worktree")
+    func crumbs() {
+        #expect(TerminalGroup.crumbs("/Users/mingo/code/ferry/.worktrees/wallet-retry", in: DesignSample.projects) == "ferry · wallet-retry")
+        #expect(TerminalGroup.crumbs("/Users/mingo/code/ferry/api", in: DesignSample.projects) == "ferry")
+        #expect(TerminalGroup.crumbs("/srv/app", in: DesignSample.projects) == "app")
+    }
+
+    @Test("a program in the foreground is working, a bare shell idle, an exited terminal exited, and an agent follows its session")
+    func states() {
+        func terminal(_ title: String?, agent: String? = nil, exited: Bool? = nil) -> Terminal {
+            Terminal(id: "t", cwd: "/", cols: 80, rows: 24, title: title, agentId: agent, exited: exited)
+        }
+        #expect(TerminalState.of(terminal("pnpm dev"), agentWorking: false) == .working)
+        #expect(TerminalState.of(terminal("zsh"), agentWorking: false) == .idle)
+        #expect(TerminalState.of(terminal("-zsh"), agentWorking: false) == .idle)
+        #expect(TerminalState.of(terminal(nil), agentWorking: false) == .idle)
+        #expect(TerminalState.of(terminal("pnpm dev", exited: true), agentWorking: false) == .exited)
+        #expect(TerminalState.of(terminal("claude", agent: "a1"), agentWorking: true) == .working)
+        #expect(TerminalState.of(terminal("claude", agent: "a1"), agentWorking: false) == .idle)
+    }
+
+    @Test("a project offers its folder, its worktrees by branch and its Locals to open a shell in")
+    func places() throws {
+        let project = try #require(Sample.projects.first)
+        let places = TerminalPlace.places(in: project, locals: Sample.locals)
+        #expect(places.map(\.name) == ["main", "calm-otter", "fix/login", "Review"])
+        #expect(places.map(\.kindLabel) == ["folder", "worktree", "worktree", "Local"])
+        #expect(places.last?.localId == "review")
+        #expect(places.last?.cwd == nil)
+        #expect(places.first?.cwd == project.path)
     }
 }
 
@@ -123,8 +166,8 @@ struct FitTests {
         let cell = Fit.cell(fontSize: 11)
         #expect(screen.width + 2 * Fit.inset <= 393)
         #expect(screen.width + cell.width + 2 * Fit.inset > 393)
-        #expect(screen.height + 2 * Fit.inset <= 700 - 56)
-        #expect(screen.height + cell.height + 2 * Fit.inset > 700 - 56)
+        #expect(screen.height + 2 * Fit.inset <= 700 - KeyBar.height)
+        #expect(screen.height + cell.height + 2 * Fit.inset > 700 - KeyBar.height)
     }
 
     @Test("a monospaced cell is as wide at every letter and grows with the font")
