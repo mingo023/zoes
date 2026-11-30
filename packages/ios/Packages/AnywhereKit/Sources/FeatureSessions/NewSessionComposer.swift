@@ -241,7 +241,7 @@ extension NewSessionView {
 
     private var placeChoices: some View {
         var rows = places.map { option in
-            Choice(
+            CardChoice(
                 id: option.label, title: option.label, hint: option.hint, checked: existing == nil && option.place == draft.place,
                 leading: Self.glyph(option.symbol)
             ) {
@@ -251,29 +251,29 @@ extension NewSessionView {
         }
         if let existing {
             rows.append(
-                Choice(
+                CardChoice(
                     id: "existing", title: existing.label, hint: existing.symbol == .folder ? "This Local" : "This worktree", mono: true, checked: true,
                     leading: Self.glyph(existing.symbol)
                 ) { open = nil })
         }
-        return ChoiceMenu(groups: [rows])
+        return CardChoiceMenu(groups: [rows])
     }
 
     private var projectChoices: some View {
         let own = workspace.projects.map { item in
-            Choice(id: item.path, title: item.name, checked: item.path == draft.project, leading: AnyView(ProjectChip(name: item.name, size: 20))) {
+            CardChoice(id: item.path, title: item.name, checked: item.path == draft.project, leading: AnyView(ProjectChip(name: item.name, size: 20))) {
                 draft.pick(project: item.path)
                 open = nil
             }
         }
-        let none = Choice(
+        let none = CardChoice(
             id: "none", title: "No project", hint: "Its own folder on the Mac", checked: draft.project.isEmpty,
             leading: Self.glyph(.folder)
         ) {
             draft.pick(project: "")
             open = nil
         }
-        return ChoiceMenu(groups: preview.noProject ? [[none], own] : [own], width: 260)
+        return CardChoiceMenu(groups: preview.noProject ? [[none], own] : [own], width: 260)
     }
 
     private static func glyph(_ icon: Icon) -> AnyView {

@@ -1,8 +1,8 @@
 import DesignSystem
 import SwiftUI
 
-/// One row of a `ChoiceMenu`: a leading view, a title (mono for a branch) over an optional hint, and a check.
-struct Choice: Identifiable {
+/// One row of a `CardChoiceMenu`: a leading view, a title (mono for a branch) over an optional hint, and a check.
+struct CardChoice: Identifiable {
     let id: String
     let title: String
     var hint: String?
@@ -15,8 +15,8 @@ struct Choice: Identifiable {
 /// The design's menu card (4.16, 4.21, 4.23) for rows `MenuItem` can't draw: a custom leading view or a mono title.
 /// Groups are parted by a thin `fill2` band.
 @MainActor
-struct ChoiceMenu: View {
-    let groups: [[Choice]]
+struct CardChoiceMenu: View {
+    let groups: [[CardChoice]]
     var width: CGFloat? = 300
 
     var body: some View {
@@ -25,7 +25,7 @@ struct ChoiceMenu: View {
             ForEach(Array(groups.enumerated()), id: \.offset) { index, group in
                 if index > 0 { Palette.fill2.color.frame(height: 8).overlay(alignment: .top) { Palette.line.color.frame(height: Border.width) } }
                 ForEach(Array(group.enumerated()), id: \.element.id) { row, choice in
-                    ChoiceRow(choice: choice).overlay(alignment: .top) {
+                    CardChoiceRow(choice: choice).overlay(alignment: .top) {
                         if row > 0 { Palette.line.color.frame(height: Border.width) }
                     }
                 }
@@ -40,8 +40,8 @@ struct ChoiceMenu: View {
 }
 
 @MainActor
-private struct ChoiceRow: View {
-    let choice: Choice
+private struct CardChoiceRow: View {
+    let choice: CardChoice
 
     var body: some View {
         Button(action: choice.action) {
