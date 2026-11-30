@@ -107,7 +107,9 @@ func memFromInfo(info map[string]uint64) (Mem, error) {
 	kernel := info["SUnreclaim"] + info["KernelStack"] + info["PageTables"]
 	compressed := info["Zswap"]
 	app := sub(sub(sub(total, info["MemAvailable"]), kernel), compressed)
-	cached := sub(info["Buffers"]+info["Cached"]+info["SReclaimable"], info["Shmem"])
+	// Under pressure the cache can outgrow MemAvailable, which already holds
+	// back reserves, so it gets only what the other parts leave.
+	cached := min(sub(info["Buffers"]+info["Cached"]+info["SReclaimable"], info["Shmem"]), sub(total, app+kernel+compressed))
 	parts := []Part{{Name: "App", Bytes: app}, {Name: "Kernel", Bytes: kernel}}
 	if compressed > 0 {
 		parts = append(parts, Part{Name: "Compressed", Bytes: compressed})

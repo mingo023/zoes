@@ -245,3 +245,17 @@ func TestMountEscapesAreUndone(t *testing.T) {
 		}
 	}
 }
+
+func TestMemoryPartsNeverAddUpToMoreThanTheMachineHas(t *testing.T) {
+	m, err := memFromInfo(parseMeminfo([]byte("MemTotal: 1000 kB\nMemAvailable: 100 kB\nCached: 800 kB\nSUnreclaim: 50 kB\n")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sum uint64
+	for _, p := range m.Parts {
+		sum += p.Bytes
+	}
+	if sum > m.Total {
+		t.Fatalf("parts add up to %d, over the %d total: %+v", sum, m.Total, m.Parts)
+	}
+}
