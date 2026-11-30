@@ -440,6 +440,75 @@ func TestEachLaunchOfAResumedRunShowsItsAgentsByIdsNoOtherCallUses(t *testing.T)
 	}
 }
 
+func TestAgentsARunStartsAfterItsResumeShowOnlyUnderTheResumeAndARestartAddsNothing(t *testing.T) {
+	for _, tailBetween := range []bool{true, false} {
+		agentsAfterAResume(t, tailBetween)
+	}
+}
+
+// agentsAfterAResume grows the journal after toolu_wf2 resumed the run; tailBetween has Tail follow toolu_wf before.
+func agentsAfterAResume(t *testing.T, tailBetween bool) {
+	dir := t.TempDir()
+	transcript := writeResumed(t, dir)
+	run := filepath.Join(dir, "s1", "subagents", "workflows", "wf_1")
+	write(t, filepath.Join(run, "journal.jsonl"),
+		`{"type":"launched"}`,
+		`{"type":"started","key":"k1","agentId":"a1","label":"probe-1","phase":"A"}`,
+		`{"type":"result","key":"k1","agentId":"a1","result":"ok"}`,
+		`{"type":"started","key":"k2","agentId":"a2","label":"probe-2","phase":"B"}`)
+	subs := NewSubagents(transcript)
+	var mu sync.Mutex
+	var got []timeline.Event
+	record := follow(subs, &got, &mu)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	record([]timeline.Event{{Kind: "tool_background", ToolUseID: "toolu_wf", TaskID: "w1", Run: "wf_1"}})
+	if tailBetween {
+		subs.Tail(ctx, nil, record)
+	}
+	record([]timeline.Event{{Kind: "tool_background", ToolUseID: "toolu_wf2", TaskID: "w2", Run: "wf_1"}})
+	journal, err := os.OpenFile(filepath.Join(run, "journal.jsonl"), os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = journal.WriteString(`{"type":"started","key":"k2","agentId":"a3","label":"probe-2","phase":"B"}` + "\n" + `{"type":"result","key":"k2","agentId":"a3","result":"done"}` + "\n")
+	_ = journal.Close()
+	write(t, filepath.Join(run, "agent-a3.jsonl"), `{"type":"user","isSidechain":true,"agentId":"a3","message":{"role":"user","content":"Run again"}}`)
+	subs.Tail(ctx, nil, record)
+
+	tl := timeline.New()
+	for _, call := range []string{"toolu_wf", "toolu_wf2"} {
+		tl.Apply(timeline.Event{Kind: "tool_start", ToolUseID: call, Name: "Workflow"}, 1)
+	}
+	var rows []string
+	for _, e := range got {
+		tl.Apply(e, 1)
+		if e.ParentToolUseID != "" && e.Kind != "tool_end" {
+			rows = append(rows, e.ParentToolUseID+" "+e.Kind+" "+e.ToolUseID)
+		}
+	}
+	want := []string{
+		"toolu_wf tool_start a1",
+		"toolu_wf tool_start a2",
+		"toolu_wf2 tool_start a1@toolu_wf2",
+		"toolu_wf2 tool_start a2@toolu_wf2",
+		"toolu_wf2 tool_start a3",
+		"a3 user ",
+	}
+	if !reflect.DeepEqual(rows, want) {
+		t.Fatalf("tail between %v: got  %q\nwant %q", tailBetween, rows, want)
+	}
+
+	shown, _ := tl.PageWithSubagents(0, 100)
+	restored := NewSubagents(transcript)
+	var again []timeline.Event
+	restored.Restored(shown, follow(restored, &again, &mu))
+	restored.Tail(ctx, nil, follow(restored, &again, &mu))
+	if len(again) != 0 {
+		t.Fatalf("a restart added %+v", again)
+	}
+}
+
 func TestARestoredResumedWorkflowFillsInTheAgentsItsOwnCallDoesNotShow(t *testing.T) {
 	transcript := writeResumed(t, t.TempDir())
 	tl := timeline.New()
