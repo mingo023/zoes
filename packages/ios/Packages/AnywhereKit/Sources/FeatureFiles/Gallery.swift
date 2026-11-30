@@ -9,7 +9,7 @@ public enum FilesGallery {
         let design: [GalleryScene] = [
             GalleryScene("d12.1") { AnyView(NavigationStack { ferryTree() }) },
             GalleryScene("d12.2") { AnyView(goToFile()) },
-            GalleryScene("d12.3") { AnyView(ferryPreview("src/wallet/connect.ts")) },
+            GalleryScene("d12.3") { AnyView(ferryPreview("src/wallet/connect.ts", findQuery: "retry", picked: 10...13)) },
             GalleryScene("d12.4") { AnyView(ferryPreview("icon.png")) },
             GalleryScene("d12.5") { AnyView(ferryPreview("logo.svg")) },
             GalleryScene("d12.6") { AnyView(ferryPreview("README.md")) },
@@ -79,10 +79,15 @@ public enum FilesGallery {
         return NavigationStack { FilePreviewScreen(files: files, preview: preview) }
     }
 
-    @MainActor static func ferryPreview(_ path: String) -> some View {
+    /// As a connected Mac read it: the screen doesn't read again, which with no Mac would fail as offline.
+    @MainActor static func ferryPreview(_ path: String, findQuery: String = "", picked: ClosedRange<Int>? = nil) -> some View {
         let files = ferryStore()
         let preview = files.preview(tree: FerrySample.tree, path: path)
         _ = files.apply(.fsRead(FerrySample.read(path)))
-        return NavigationStack { FilePreviewScreen(files: files, preview: preview) }
+        return NavigationStack {
+            FilePreviewScreen(
+                files: files, preview: preview, context: FilesContext(place: FerrySample.place, open: picked == nil ? nil : { _ in }), reads: false, findQuery: findQuery, picked: picked,
+                finding: !findQuery.isEmpty)
+        }
     }
 }

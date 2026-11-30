@@ -11,7 +11,7 @@ public enum CodeStyle {
     /// Points a reader can add to or take from the Dynamic Type size of code.
     public static let textSizes = -4...8
 
-    static let match = Palette.amberBackground
+    static let match = Token.fixed(0xE8912D47)
     /// The tint behind a changed word, stronger than its line's.
     static let addWord = Token(0x2DA44E40, 0x3FB46166)
     static let delWord = Token(0xE5534B40, 0xE5534B66)
@@ -20,7 +20,7 @@ public enum CodeStyle {
     /// A diff's code and its numbers are 12pt, hunk headers 11.
     static let diffSize: CGFloat = 12
     static let hunkSize: CGFloat = 11
-    static let currentMatch = Token.fixed(0xffb22480)
+    static let currentMatch = Token.fixed(0xE8912DFF)
 
     /// The design's six syntax colours; the kinds it has no colour for read as plain text or borrow the nearest.
     nonisolated static func syntax(_ kind: TokenKind) -> Token? {

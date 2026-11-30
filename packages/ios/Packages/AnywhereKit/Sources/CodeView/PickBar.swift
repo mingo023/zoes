@@ -22,7 +22,7 @@ struct PickBar: View {
         FloatingBar {
             Button("Done", action: close).buttonStyle(BarButtonStyle()).fixedSize()
             Text("\(count) line\(count == 1 ? "" : "s")")
-                .font(Typography.footnote.monospacedDigit())
+                .font(Typography.body.monospacedDigit())
                 .foregroundStyle(Palette.text3.color)
                 .lineLimit(1)
                 .layoutPriority(-1)
@@ -30,7 +30,7 @@ struct PickBar: View {
             Button {
                 copy()
             } label: {
-                HStack(spacing: 6) {
+                HStack(spacing: Space.s) {
                     (copied ? Icon.check : Icon.copy).image(size: 14)
                     Text(copied ? "Copied" : "Copy")
                 }
@@ -42,8 +42,8 @@ struct PickBar: View {
                     ask(quote)
                     close()
                 } label: {
-                    HStack(spacing: 6) {
-                        Icon.quote.image(size: 14)
+                    HStack(spacing: Space.s) {
+                        Icon.sessions.image(size: 14)
                         Text("Ask in Chat")
                     }
                 }
