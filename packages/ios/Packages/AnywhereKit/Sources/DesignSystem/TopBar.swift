@@ -19,7 +19,8 @@ public struct TopBar<Leading: View, Center: View, Trailing: View>: View {
             leading
             // A plain frame on an empty centre vanishes with it, and the buttons would drift to the middle.
             Color.clear.overlay { center }
-            HStack(spacing: Space.s) { trailing }
+            // At least a button wide, so a bar with nothing at the end still centres its title, as the design's spacer does.
+            HStack(spacing: Space.s) { trailing }.frame(minWidth: 36, alignment: .trailing)
         }
         .padding(.horizontal, Space.l)
         .frame(height: 52)
