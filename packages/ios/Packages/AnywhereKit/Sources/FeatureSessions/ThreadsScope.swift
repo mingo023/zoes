@@ -12,8 +12,7 @@ struct ThreadsScope: View {
     @Binding var action: RowAction?
     var swiped: [String: HorizontalEdge] = [:]
 
-    /// An empty project, not nil, which the sheet fills with the first one.
-    static let newThread = Making.session(project: "", place: nil)
+    static let newThread = Making.session(project: .none, place: nil)
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {

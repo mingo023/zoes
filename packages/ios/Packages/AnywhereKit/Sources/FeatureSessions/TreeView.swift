@@ -92,7 +92,7 @@ struct TreeView: View {
     }
 
     private func newSession(_ section: HomeList.Section, _ tree: HomeList.Tree) -> some View {
-        Button { making = .session(project: section.id, place: TreeActions.place(tree)) } label: {
+        Button { making = .session(project: .path(section.id), place: TreeActions.place(tree)) } label: {
             Label("New Session", systemImage: Icon.plus.systemName)
         }
     }

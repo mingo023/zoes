@@ -5,6 +5,21 @@ import Stores
 import SwiftUI
 import Wire
 
+enum StartProject: Hashable {
+    case first
+    case none
+    case path(String)
+
+    @MainActor
+    func path(in workspace: WorkspaceStore) -> String {
+        switch self {
+        case .first: workspace.projects.first?.path ?? ""
+        case .none: ""
+        case .path(let path): path
+        }
+    }
+}
+
 @MainActor
 struct NewSessionView: View {
     let host: HostModel
@@ -25,16 +40,14 @@ struct NewSessionView: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    /// `project` nil starts in the Mac's first project; empty starts in none, which the Mac can't launch yet, so Start waits
-    /// for one to be picked.
     init(
-        host: HostModel, mac: String, project: String?, place: NewSessionDraft.Place?, prompt: String = "", images: LaunchImages? = nil,
+        host: HostModel, mac: String, project: StartProject, place: NewSessionDraft.Place?, prompt: String = "", images: LaunchImages? = nil,
         preview: NewSessionPreview = NewSessionPreview()
     ) {
         self.host = host
         self.mac = mac
         self.preview = preview
-        var draft = NewSessionDraft(project: project ?? host.workspace.projects.first?.path ?? "", place: place ?? .newWorktree)
+        var draft = NewSessionDraft(project: project.path(in: host.workspace), place: place ?? .newWorktree)
         draft.seed = Int.random(in: 0..<1_000_000)
         draft.prompt = prompt
         if let provider = preview.provider { draft.provider = provider }

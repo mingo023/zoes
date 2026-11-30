@@ -6,7 +6,7 @@ import Wire
 
 /// What a sheet over the session lists makes, or the steps of a session being started.
 enum Making: Identifiable, Hashable {
-    case session(project: String?, place: NewSessionDraft.Place?, prompt: String = "")
+    case session(project: StartProject, place: NewSessionDraft.Place?, prompt: String = "")
     case worktree(project: String)
     case progress(requestId: String)
 
@@ -155,9 +155,9 @@ struct HomeView: View {
         only.map(Scope.project) ?? scope
     }
 
-    private var scopeProject: String? {
-        if case .project(let path) = shown { return path }
-        return nil
+    private var scopeProject: StartProject {
+        if case .project(let path) = shown { return .path(path) }
+        return .first
     }
 
     var sortChoices: [Choice] {
@@ -174,7 +174,7 @@ struct HomeView: View {
 
     func projectChoices(_ section: HomeList.Section, newSession: Bool) -> [Choice] {
         var choices: [Choice] = []
-        if newSession { choices.append(Choice(title: "New Session", icon: .newSession) { making = .session(project: section.id, place: nil) }) }
+        if newSession { choices.append(Choice(title: "New Session", icon: .newSession) { making = .session(project: .path(section.id), place: nil) }) }
         if host.workspace.canManage {
             choices.append(Choice(title: "New Worktree", icon: .worktree) { making = .worktree(project: section.id) })
             choices.append(Choice(title: "New Local", icon: .laptop) { action = .newLocal(project: section.id) })

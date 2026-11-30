@@ -496,7 +496,7 @@ struct NewThreadTests {
     @Test("a new session from All still starts in the first project")
     func firstProject() {
         let host = HostModel.offline(hello: Sample.hello, messages: Sample.snapshot)
-        let view = NewSessionView(host: host, mac: host.mac, project: nil, place: nil)
+        let view = NewSessionView(host: host, mac: host.mac, project: .first, place: nil)
         #expect(view.draft.project == host.workspace.projects.first?.path)
     }
 }

@@ -19,7 +19,7 @@ struct TreeActions: ViewModifier {
     }
 
     private func newSession() {
-        making = .session(project: project, place: Self.place(tree))
+        making = .session(project: .path(project), place: Self.place(tree))
     }
 
     static func manage(_ tree: HomeList.Tree, canManage: Bool, action: Binding<RowAction?>) -> [Choice] {

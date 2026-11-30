@@ -11,11 +11,14 @@ import Wire
 public enum NewSessionGallery {
     @MainActor public static var scenes: [GalleryScene] {
         let host = Ferry.host()
+        let launching = Ferry.launch(host, steps: ["prepare", "verify", "fetch", "worktree"])
+        let queued = Ferry.launch(host, steps: [], took: 1)
+        let failed = Ferry.launch(host, steps: ["prepare", "verify", "fetch", "worktree"], failed: true)
         let typed = "Users hit an infinite loop when wallet connect times out. Add backoff and cap it at 3 retries."
         let opus = NewSessionPreview(provider: .claude, model: "opus", effort: "high")
 
         func sheet(
-            _ id: String, dark: Bool = false, project: String? = Ferry.projects[0].path, place: NewSessionDraft.Place? = nil, prompt: String = typed,
+            _ id: String, dark: Bool = false, project: StartProject = .path(Ferry.projects[0].path), place: NewSessionDraft.Place? = nil, prompt: String = typed,
             images: Bool = true, preview: NewSessionPreview
         ) -> GalleryScene {
             scene(id, dark: dark) {
@@ -44,14 +47,14 @@ public enum NewSessionGallery {
             sheet("d4.3", preview: open(.attach)),
             sheet("d4.4", preview: open(.access)),
             scene("d4.5") { ConfirmStandIn(host: host, typed: typed) },
-            scene("d4.7") { Ferry.once("d4.7") { Ferry.launch(host, steps: ["prepare", "verify", "fetch", "worktree"]) } },
-            scene("d4.19") { Ferry.once("d4.19") { Ferry.launch(host, steps: [], took: 1) } },
-            scene("d4.20") { Ferry.once("d4.20") { Ferry.launch(host, steps: ["prepare", "verify", "fetch", "worktree"], failed: true) } },
+            scene("d4.7") { launching },
+            scene("d4.19") { queued },
+            scene("d4.20") { failed },
             sheet("d4.8", place: .newLocal, preview: codex),
             sheet("d4.21", preview: open(.place)),
             sheet("d4.16", place: .tree(wallet), prompt: "", images: false, preview: open(.place)),
-            sheet("d4.22", project: "", prompt: "Compare SQLite and Realm for an offline cache and write up the trade-offs.", images: false, preview: noProject),
-            sheet("d4.23", project: "", prompt: "", images: false, preview: projectMenu),
+            sheet("d4.22", project: .none, prompt: "Compare SQLite and Realm for an offline cache and write up the trade-offs.", images: false, preview: noProject),
+            sheet("d4.23", project: .none, prompt: "", images: false, preview: projectMenu),
             sheet("d4.17", prompt: "", images: false, preview: agent),
             scene("d4.9") { ChatPicker(kind: .claude, dark: false) },
             scene("d4.10", dark: true) { ChatPicker(kind: .claude, dark: true) },
@@ -170,16 +173,6 @@ private enum Ferry {
         return CGImageDestinationFinalize(destination) ? data as Data : nil
     }
 
-    private static var built: [String: AnyView] = [:]
-
-    /// `launch` writes to the store it then reads, so building it on every render of the host makes the render loop forever.
-    static func once(_ id: String, _ make: () -> some View) -> AnyView {
-        if let view = built[id] { return view }
-        let view = AnyView(make())
-        built[id] = view
-        return view
-    }
-
     static func launch(_ host: HostModel, steps: [String], failed: Bool = false, took: TimeInterval = 4) -> some View {
         var draft = NewSessionDraft(project: projects[0].path, place: .newWorktree)
         draft.prompt = "Add backoff to wallet connect"
@@ -228,7 +221,7 @@ private struct SheetOver<Content: View>: View {
     var body: some View {
         ZStack(alignment: .bottom) {
             SheetFrame(dark: dark) {
-                NewSessionView(host: host, mac: Sample.mac, project: Ferry.projects[0].path, place: nil, prompt: "", images: LaunchImages(files: nil, macName: Sample.mac),
+                NewSessionView(host: host, mac: Sample.mac, project: .path(Ferry.projects[0].path), place: nil, prompt: "", images: LaunchImages(files: nil, macName: Sample.mac),
                                preview: NewSessionPreview(provider: .claude, model: "opus", effort: "high").with(Ferry.branches))
             }
             Palette.scrim.color.ignoresSafeArea()
@@ -249,7 +242,7 @@ private struct ConfirmStandIn: View {
         ZStack(alignment: .bottom) {
             SheetFrame(dark: false) {
                 NewSessionView(
-                    host: host, mac: Sample.mac, project: Ferry.projects[0].path, place: nil, prompt: typed, images: Ferry.images(),
+                    host: host, mac: Sample.mac, project: .path(Ferry.projects[0].path), place: nil, prompt: typed, images: Ferry.images(),
                     preview: NewSessionPreview(provider: .claude, model: "opus", effort: "high").with(Ferry.branches))
             }
             Color.black.opacity(0.32).ignoresSafeArea()

@@ -30,7 +30,7 @@ public struct SessionsView: View {
             TreeView(host: host, mac: mac, key: id, open: open, leave: leave)
         case .newSession(_, let project, let place, let prompt):
             // A sheet's content, with its own stack: the shell presents this route over the screen that asked.
-            MakingSheet(host: host, mac: mac, making: .session(project: project, place: place.map { Places.place(key: $0, locals: host.workspace.locals) },
+            MakingSheet(host: host, mac: mac, making: .session(project: project.map(StartProject.path) ?? .first, place: place.map { Places.place(key: $0, locals: host.workspace.locals) },
                                                                prompt: prompt ?? ""))
         case .automations:
             AutomationsView(host: host, mac: mac)
