@@ -109,7 +109,8 @@ private struct MenuRow: View {
             }
             .foregroundStyle((item.destructive ? Palette.red : Palette.text).color)
             .padding(.horizontal, 14)
-            .frame(height: item.hint == nil ? RowHeight.single : RowHeight.double)
+            .padding(.vertical, item.hint == nil ? 0 : Space.s)
+            .frame(minHeight: item.hint == nil ? RowHeight.single : RowHeight.double)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

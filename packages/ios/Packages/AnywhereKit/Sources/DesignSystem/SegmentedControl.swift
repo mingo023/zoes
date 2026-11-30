@@ -22,6 +22,7 @@ public struct SegmentedControl: View {
     let segments: [Segment]
     let selected: String
     let select: (String) -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     public init(_ segments: [Segment], selected: String, select: @escaping (String) -> Void) {
         self.segments = segments
@@ -61,6 +62,6 @@ public struct SegmentedControl: View {
         .padding(2)
         .frame(height: tall ? 52 : 36)
         .background(Palette.fill.color, in: RoundedRectangle(cornerRadius: tall ? 12 : 10, style: .continuous))
-        .animation(.snappy(duration: 0.2), value: selected)
+        .animation(reduceMotion ? nil : .snappy(duration: 0.2), value: selected)
     }
 }

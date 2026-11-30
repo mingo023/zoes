@@ -13,6 +13,7 @@ public struct ProgressButton: View {
 
     let phase: Phase
     let action: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     public init(_ phase: Phase, action: @escaping () -> Void) {
         self.phase = phase
@@ -36,7 +37,7 @@ public struct ProgressButton: View {
         .buttonStyle(.action(Self.kind(phase), fullWidth: true))
         .opacity(phase == .waiting ? 0.85 : 1)
         .allowsHitTesting(Self.taps(phase))
-        .animation(.snappy, value: phase)
+        .animation(reduceMotion ? nil : .snappy, value: phase)
     }
 
     nonisolated static func kind(_ phase: Phase) -> ActionButtonStyle.Kind {

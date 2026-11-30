@@ -15,7 +15,7 @@ public enum PixelIcon: String, CaseIterable, Sendable {
 
     @MainActor private static var images: [PixelIcon: CGImage] = [:]
 
-    @MainActor var image: CGImage? {
+    @MainActor public var image: CGImage? {
         if let image = Self.images[self] { return image }
         guard let url = Bundle.module.url(forResource: rawValue, withExtension: "png", subdirectory: "pixel"),
             let source = CGImageSourceCreateWithURL(url as CFURL, nil), let image = CGImageSourceCreateImageAtIndex(source, 0, nil)
