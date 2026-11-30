@@ -1,0 +1,118 @@
+import DesignSystem
+import Domain
+import Stores
+import SwiftUI
+
+/// Home with one project picked: its name, path and menu, its own Up next, then each worktree and Local with its
+/// sessions under it.
+@MainActor
+struct ProjectScope: View {
+    let host: HostModel
+    let mac: String
+    let section: HomeList.Section
+    let menu: [Choice]
+    @Binding var making: Making?
+    @Binding var action: RowAction?
+    var swiped: [String: HorizontalEdge] = [:]
+
+    var body: some View {
+        let mine = Set(section.trees.flatMap(\.sessions))
+        let upNext = host.sessions.upNext.filter(mine.contains)
+        let branches = Dictionary(section.trees.flatMap { t in t.sessions.map { ($0, t.branch ?? t.label) } }, uniquingKeysWith: { a, _ in a })
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 10) {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(section.name).font(.system(size: 17, weight: .semibold)).foregroundStyle(Palette.text.color).lineLimit(1)
+                    Text(FileText.home(section.id)).font(.system(size: 12, design: .monospaced)).foregroundStyle(Palette.text2.color).lineLimit(1)
+                        .truncationMode(.middle)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                if !menu.isEmpty { ChoiceMenu(icon: .more, label: "\(section.name) options") { ChoiceButtons(menu) } }
+            }
+            .padding(.leading, Space.xs)
+            .padding(.bottom, 14)
+            if !upNext.isEmpty {
+                SectionHeader("Up next", count: "\(upNext.count)")
+                SessionCard(host: host, mac: mac, ids: upNext, look: true, action: $action, swiped: swiped, meta: { [.branch(branches[$0.id] ?? "")] })
+                    .padding(.bottom, Space.xl)
+            }
+            let creations = creations
+            if !creations.isEmpty {
+                GroupCard(creations, id: \.id, separatorInset: Space.m) { creation in
+                    CreationRow(creation: creation.value, retry: { host.workspace.runKept(creation.id) }, dismiss: { host.workspace.forget(creation: creation.id) })
+                        .padding(.horizontal, Space.m)
+                        .onTapGesture { making = .progress(requestId: creation.id) }
+                }
+                .padding(.bottom, Space.xl)
+            }
+            SectionHeader("Worktrees and Locals", count: "\(section.trees.count)")
+            GroupCard(Self.items(section.trees), id: \.self, separatorInset: Space.m) { item in
+                switch item {
+                case .tree(let tree):
+                    PushRow(value: TreeRow.route(tree, mac: mac)) { TreeLine(host: host, tree: tree, checkout: checkout(tree)) }
+                        .modifier(TreeActions(tree: tree, project: section.id, canManage: host.workspace.canManage, making: $making, action: $action))
+                case .session(let id):
+                    if let session = host.sessions.session(id) {
+                        PushRow(value: Route.chat(mac: mac, agentId: id)) { SessionRow(session: session, look: upNext.contains(id), nested: true) }
+                            .modifier(SessionActions(host: host, session: session, action: $action, open: swiped[id]))
+                    }
+                }
+            }
+        }
+    }
+
+    enum Item: Hashable {
+        case tree(HomeList.Tree)
+        case session(String)
+    }
+
+    /// Each tree followed by its sessions, as one run of rows: the worktrees and Locals first, the project's own checkout last.
+    nonisolated static func items(_ trees: [HomeList.Tree]) -> [Item] {
+        (trees.filter { $0.kind != .own } + trees.filter { $0.kind == .own }).flatMap { tree in [Item.tree(tree)] + tree.sessions.map(Item.session) }
+    }
+
+    /// The sessions of this project being started, oldest request first.
+    private var creations: [(id: String, value: Creation)] {
+        host.workspace.creations.filter { $0.value.project == section.id && !$0.value.done }.sorted { $0.key < $1.key }.map { ($0.key, $0.value) }
+    }
+
+    /// The folder a tree's git is read in: a Local's is its project's own checkout.
+    private func checkout(_ tree: HomeList.Tree) -> String {
+        guard tree.kind == .local else { return tree.id }
+        return NewSessionView.main(of: host.workspace.project(section.id)) ?? section.id
+    }
+}
+
+/// A worktree's or Local's line in its project's card: its kind, its name in mono, and its changes, or that it holds no
+/// sessions. Its git is watched only while it's on screen.
+@MainActor
+struct TreeLine: View {
+    let host: HostModel
+    let tree: HomeList.Tree
+    let checkout: String
+
+    var body: some View {
+        let totals = host.git.changes(checkout).head?.totals
+        HStack(spacing: 10) {
+            Image.named(TreeRow.symbol(tree.kind), size: 15).font(.system(size: 14)).foregroundStyle(Palette.text2.color).frame(width: 16)
+            Text(TreeLine.name(tree)).font(.system(size: 12.5, weight: .medium, design: .monospaced)).foregroundStyle(Palette.text.color).lineLimit(1)
+                .truncationMode(.middle).frame(maxWidth: .infinity, alignment: .leading)
+            if let totals, totals.files > 0 {
+                DiffStat(added: totals.added, removed: totals.removed)
+            } else if tree.sessions.isEmpty {
+                Text("no sessions").textStyle(.meta).foregroundStyle(Palette.text2.color)
+            }
+        }
+        .padding(.horizontal, Space.m)
+        .frame(minHeight: 40)
+        .contentShape(Rectangle())
+        .onAppear { host.git.show(checkout) }
+        .onDisappear { host.git.hide(checkout) }
+    }
+
+    /// "fix/wallet-retry", or "Local 1 · main" where its name and branch differ.
+    nonisolated static func name(_ tree: HomeList.Tree) -> String {
+        guard let place = tree.place, place != tree.label else { return tree.label }
+        return "\(tree.label) · \(place)"
+    }
+}

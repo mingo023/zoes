@@ -228,24 +228,64 @@ struct WorkspacesTests {
     func unopened() {
         var head = GitHead(Sample.gitStatus(files: 1))
         #expect(TreeLinks.unopened(head) == "4 ahead of main")
+        head.upstream = nil
+        #expect(TreeLinks.unopened(head) == "Not pushed yet")
         head.ahead = 0
         #expect(TreeLinks.unopened(head) == nil)
         #expect(TreeLinks.unopened(nil) == nil)
     }
 }
 
-@Suite("Folds")
-struct FoldsTests {
-    @Test("a project opens by itself while a session in it is working or wants a look, and the user's choice sticks either way")
-    func sticks() {
-        var folds = Folds()
-        #expect(folds.isOpen("p", lively: true))
-        #expect(!folds.isOpen("p", lively: false))
-        folds.toggle("p", lively: true)
-        #expect(!folds.isOpen("p", lively: true), "closed while busy stays closed")
-        folds.toggle("q", lively: false)
-        #expect(folds.isOpen("q", lively: false), "opened while idle stays open when its last session finishes")
-        #expect(Folds(rawValue: folds.rawValue) == folds)
+@Suite("Home")
+@MainActor
+struct HomeTests {
+    let host = HostModel.offline(hello: Sample.hello, messages: Sample.snapshot)
+
+    @Test("Recent lists what isn't in Up next or working, the last to move first, up to its limit")
+    func recent() {
+        let cards = [
+            Sidebar.Card(id: "old", title: "", status: .idle, createdAt: 0, updatedAt: 1),
+            Sidebar.Card(id: "new", title: "", status: .idle, createdAt: 0, updatedAt: 3),
+            Sidebar.Card(id: "run", title: "", status: .working, createdAt: 0, updatedAt: 4),
+            Sidebar.Card(id: "ask", title: "", status: .needsYou, createdAt: 0, updatedAt: 5),
+        ]
+        #expect(Workspaces.recent(cards, skipping: ["ask"]) == ["new", "old"])
+        #expect(Workspaces.recent(cards, skipping: ["ask"], limit: 1) == ["new"])
+    }
+
+    @Test("a session's meta line names its project and branch, Threads for one in no project, after the pin")
+    func meta() throws {
+        let places = SessionPlaces(host.homeList())
+        let failed = try #require(Sample.agents.first { $0.id == "a-failed" })
+        #expect(places.meta("a-failed", pinned: false) == [.project("anywhere"), .branch(failed.branch ?? "")])
+        #expect(places.meta("a-failed", pinned: true).first == .icon(.pin))
+        var threads = places
+        threads.threads = ["t"]
+        #expect(threads.meta("t", pinned: false) == [.icon(.sessions), .text("Threads")])
+        #expect(places.meta("unknown", pinned: false).isEmpty)
+    }
+
+    @Test("an ask answered in place shows what it would act on: the command, path, query or task")
+    func subject() {
+        #expect(SessionText.subject(Sample.permission) == "rm -rf build")
+        #expect(SessionText.subject(Sample.question) == "Which colour?")
+    }
+
+    @Test("a project's card lists each worktree and Local with its sessions under it, the project's own checkout last")
+    func items() throws {
+        let section = try #require(host.homeList().sections.first)
+        let items = ProjectScope.items(section.trees)
+        let own = try #require(section.trees.first { $0.kind == .own })
+        let lastTree = items.last { if case .tree = $0 { true } else { false } }
+        #expect(lastTree == .tree(own))
+        #expect(items.count == section.trees.count + section.trees.reduce(0) { $0 + $1.sessions.count })
+    }
+
+    @Test("a tree's line names it, with its branch where the two differ")
+    func treeName() {
+        let tree = HomeList.Tree(id: "/p", kind: .own, label: "Local 1", place: "main", sessions: [])
+        #expect(TreeLine.name(tree) == "Local 1 · main")
+        #expect(TreeLine.name(HomeList.Tree(id: "/w", kind: .worktree, label: "fix/x", place: "fix/x", sessions: [])) == "fix/x")
     }
 }
 

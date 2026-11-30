@@ -78,6 +78,17 @@ enum SessionText {
         }
     }
 
+    /// What an ask would act on, shown whole beside its Deny and Approve: the command, path, query or task.
+    static func subject(_ p: PermissionRequest) -> String {
+        switch p.detail {
+        case .shell(let command, _): command
+        case .read(let path), .edit(let path, _), .write(let path, _): path
+        case .search(let query, _): query
+        case .task(let description, _, _, _): description
+        case .other, .unknown: ask(p)
+        }
+    }
+
     private static func question(_ input: JSONValue) -> String? {
         guard case .object(let o) = input, case .array(let qs)? = o["questions"], case .object(let first)? = qs.first,
               case .string(let q)? = first["question"], !q.isEmpty
@@ -144,15 +155,5 @@ enum SessionText {
     static func account(_ a: Account) -> String {
         guard let peak = [a.fiveHour?.pct, a.week?.pct].compactMap(\.self).max() else { return a.name }
         return "\(a.name) · \(Int(peak.rounded()))%"
-    }
-
-    static func tone(_ status: Status) -> Pill.Tone {
-        switch status {
-        case .needsYou: .ink
-        case .failed: .failed
-        case .done: .success
-        case .working: .working
-        case .idle: .neutral
-        }
     }
 }

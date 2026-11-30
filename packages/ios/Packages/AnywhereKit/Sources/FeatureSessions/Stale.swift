@@ -3,8 +3,8 @@ import Foundation
 import Stores
 import SwiftUI
 
-/// Sessions as they stood when their Mac went offline: a strip says since when, and rows dim and stop their timers.
-/// A blip under `Reachability.reconnectingAfter` shows nothing.
+/// Sessions as they stood when their Mac went offline: rows dim and stop their timers, while the banner says why. A blip
+/// under `Reachability.reconnectingAfter` shows nothing.
 @MainActor
 struct Stale: ViewModifier {
     let host: HostModel
@@ -13,9 +13,6 @@ struct Stale: ViewModifier {
     func body(content: Content) -> some View {
         content
             .environment(\.staleSince, asOf)
-            .safeAreaInset(edge: .top, spacing: 0) {
-                if let asOf { StaleStrip(mac: host.name, asOf: asOf) }
-            }
             .task(id: host.link) {
                 asOf = nil
                 guard host.link != .online, host.hello != nil, let since = host.offlineSince else { return }

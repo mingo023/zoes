@@ -1,20 +1,41 @@
 import DesignSystem
+import Domain
 import SwiftUI
 import Wire
 
-/// A worktree's pull request on its row: its number, coloured by what it waits on.
+/// A worktree's pull request on its tile: its number and the glyph of what its checks wait on.
 @MainActor
 struct PrBadge: View {
     let item: PrItem
 
     var body: some View {
-        Pill("#\(item.number)", tone: Self.tone(item), dot: true)
-            .accessibilityLabel("Pull request \(SessionText.pullRequest(item))")
+        HStack(spacing: 3) {
+            Text("#\(item.number) ·")
+            if let status = Self.tone(item).status { StatusGlyph(status, size: 11) }
+            Text(Self.tone(item) == .merged ? "merged" : "checks")
+        }
+        .fixedSize()
+        .accessibilityElement()
+        .accessibilityLabel("Pull request \(SessionText.pullRequest(item))")
+    }
+
+    enum Tone: Hashable {
+        case merged, neutral, failed, working, success
+
+        /// The status glyph that says it; none for a merged, closed or draft one.
+        var status: Status? {
+            switch self {
+            case .failed: .failed
+            case .working: .working
+            case .success: .done
+            case .merged, .neutral: nil
+            }
+        }
     }
 
     /// Merged reads as done; failing checks, conflicts or requested changes as failed; running checks as working.
-    nonisolated static func tone(_ item: PrItem) -> Pill.Tone {
-        if item.state == "MERGED" { return .accent }
+    nonisolated static func tone(_ item: PrItem) -> Tone {
+        if item.state == "MERGED" { return .merged }
         if item.state == "CLOSED" || item.draft { return .neutral }
         if item.checks.failed > 0 || [.conflicts, .checksFailed, .changesRequested].contains(item.gate) { return .failed }
         if item.checks.pending > 0 || item.gate == .checksRunning { return .working }
