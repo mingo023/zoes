@@ -22,7 +22,7 @@ public struct EmptyState<Figure: View>: View {
     public var body: some View {
         VStack(spacing: 0) {
             figure.padding(.bottom, 10)
-            Text(title).font(TextStyle.rowTitle.weight(.semibold).font).foregroundStyle(Palette.text.color)
+            Text(title).textStyle(.headline).foregroundStyle(Palette.text.color)
             if let detail {
                 Text(detail).textStyle(.footnote).foregroundStyle(Palette.text2.color).multilineTextAlignment(.center).padding(.top, Space.xs)
             }
