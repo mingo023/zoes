@@ -46,9 +46,9 @@ public enum NewSessionGallery {
             sheet("d4.3", preview: open(.attach)),
             sheet("d4.4", preview: open(.access)),
             scene("d4.5") { ConfirmStandIn(host: host, typed: typed) },
-            scene("d4.7") { Ferry.launch(host, steps: ["prepare", "verify", "fetch", "worktree"]) },
-            scene("d4.19") { Ferry.launch(host, steps: [], took: 1) },
-            scene("d4.20") { Ferry.launch(host, steps: ["prepare", "verify", "fetch", "worktree"], failed: true) },
+            scene("d4.7") { Ferry.once("d4.7") { Ferry.launch(host, steps: ["prepare", "verify", "fetch", "worktree"]) } },
+            scene("d4.19") { Ferry.once("d4.19") { Ferry.launch(host, steps: [], took: 1) } },
+            scene("d4.20") { Ferry.once("d4.20") { Ferry.launch(host, steps: ["prepare", "verify", "fetch", "worktree"], failed: true) } },
             sheet("d4.8", place: .newLocal, preview: codex),
             sheet("d4.21", preview: open(.place)),
             sheet("d4.16", place: .tree(wallet), prompt: "", images: false, preview: open(.place)),
@@ -172,6 +172,16 @@ private enum Ferry {
         guard let destination = CGImageDestinationCreateWithData(data, "public.png" as CFString, 1, nil) else { return nil }
         CGImageDestinationAddImage(destination, image, nil)
         return CGImageDestinationFinalize(destination) ? data as Data : nil
+    }
+
+    private static var built: [String: AnyView] = [:]
+
+    /// `launch` writes to the store it then reads, so building it on every render of the host makes the render loop forever.
+    static func once(_ id: String, _ make: () -> some View) -> AnyView {
+        if let view = built[id] { return view }
+        let view = AnyView(make())
+        built[id] = view
+        return view
     }
 
     /// A launch into a new worktree of Ferry, `steps` into it.
