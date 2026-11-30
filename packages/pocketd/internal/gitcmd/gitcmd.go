@@ -206,8 +206,8 @@ func unset(key string) string {
 // firstWins is a key git reads the first value of, so the repo's beats a -c.
 func firstWins(key string) bool { return strings.HasPrefix(key, "remote.") || key == "core.gitproxy" }
 
-// isList is a key that adds to a list: the repo's value runs next to the user's, so an empty value, which clears
-// the list, comes before the trusted ones.
+// isList is a key that adds to one list with every other such key that matches the URL: the repo's value runs next
+// to the user's, so an empty value, which clears the whole list, comes before every trusted one.
 func isList(key string) bool { return strings.HasPrefix(key, "credential.") }
 
 // overrides are the keys whose effective value comes from the repo, each with what to run git with instead: the
@@ -216,6 +216,7 @@ func isList(key string) bool { return strings.HasPrefix(key, "credential.") }
 func overrides(entries []entry) []pair {
 	var out []pair
 	var seen []string
+	cleared := false
 	for _, e := range entries {
 		if slices.Contains(seen, e.key) {
 			continue
@@ -228,13 +229,14 @@ func overrides(entries []entry) []pair {
 			}
 		}
 		if isList(e.key) {
-			if !slices.ContainsFunc(mine, func(m entry) bool { return !trusted(m.scope) }) {
+			if cleared || !slices.ContainsFunc(entries, func(m entry) bool { return isList(m.key) && !trusted(m.scope) }) {
 				continue
 			}
-			out = append(out, pair{e.key, ""})
-			for _, m := range mine {
-				if trusted(m.scope) {
-					out = append(out, pair{e.key, m.value})
+			cleared = true
+			out = append(out, pair{"credential.helper", ""})
+			for _, m := range entries {
+				if isList(m.key) && trusted(m.scope) {
+					out = append(out, pair{m.key, m.value})
 				}
 			}
 			continue

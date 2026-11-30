@@ -147,8 +147,8 @@ fn first_wins(key: &str) -> bool {
     key.starts_with("remote.") || key == "core.gitproxy"
 }
 
-/// A key that adds to a list: the repo's value runs next to the user's, so an empty value, which clears the list,
-/// comes before the trusted ones.
+/// A key that adds to one list with every other such key that matches the URL: the repo's value runs next to the
+/// user's, so an empty value, which clears the whole list, comes before every trusted one.
 fn is_list(key: &str) -> bool {
     key.starts_with("credential.")
 }
@@ -164,12 +164,15 @@ fn overrides(entries: &[Entry]) -> Vec<(String, String)> {
         }
     }
     let mut out = Vec::new();
+    let mut cleared = false;
     for key in keys {
         let mine: Vec<&Entry> = entries.iter().filter(|e| e.key == key).collect();
         if is_list(key) {
-            if !mine.iter().all(|e| trusted(&e.scope)) {
-                out.push((key.to_string(), String::new()));
-                out.extend(mine.iter().filter(|e| trusted(&e.scope)).map(|e| (key.to_string(), e.value.clone())));
+            let lists = || entries.iter().filter(|e| is_list(&e.key));
+            if !cleared && !lists().all(|e| trusted(&e.scope)) {
+                cleared = true;
+                out.push(("credential.helper".to_string(), String::new()));
+                out.extend(lists().filter(|e| trusted(&e.scope)).map(|e| (e.key.clone(), e.value.clone())));
             }
             continue;
         }
@@ -337,7 +340,15 @@ mod tests {
             entry("local", "credential.helper", "!evil"),
             entry("global", "credential.https://github.com.helper", "!gh"),
         ]);
-        assert_eq!(got, [pair("credential.helper", ""), pair("credential.helper", "osxkeychain"), pair("credential.helper", "")]);
+        assert_eq!(
+            got,
+            [
+                pair("credential.helper", ""),
+                pair("credential.helper", "osxkeychain"),
+                pair("credential.helper", ""),
+                pair("credential.https://github.com.helper", "!gh"),
+            ]
+        );
     }
 
     #[test]

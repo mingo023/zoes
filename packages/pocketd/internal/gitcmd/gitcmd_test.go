@@ -128,7 +128,7 @@ func TestAReposCredentialHelperIsClearedAndTheUsersOwnArePutBack(t *testing.T) {
 		{"local", "credential.helper", "!evil"},
 		{"global", "credential.https://github.com.helper", "!gh"},
 	})
-	want := []pair{{"credential.helper", ""}, {"credential.helper", "osxkeychain"}, {"credential.helper", ""}}
+	want := []pair{{"credential.helper", ""}, {"credential.helper", "osxkeychain"}, {"credential.helper", ""}, {"credential.https://github.com.helper", "!gh"}}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("%+v", got)
 	}
