@@ -189,7 +189,8 @@ func (t *Turns) Map(raw []byte) []timeline.Event {
 		events = append([]timeline.Event{{Kind: "result", OK: true}}, events...)
 	}
 	// Claude stops obeying a Stop hook that blocked too often and ends the turn its last notice opened; nothing else says so.
-	overridden := l.overridesStopHook()
+	// A SubagentStop hook it overrides opened no such turn.
+	overridden := t.hooked && l.overridesStopHook()
 	if overridden {
 		events, t.hooked = []timeline.Event{{Kind: "result", OK: true}}, false
 	}
