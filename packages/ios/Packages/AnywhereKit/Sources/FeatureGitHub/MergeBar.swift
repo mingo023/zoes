@@ -101,8 +101,9 @@ struct MergeBar: View {
             Toggle("Delete the worktree after merging", isOn: $deleteAfter)
                 .labelsHidden()
                 .tint(Palette.greenBar.color)
+                .fixedSize()
                 .scaleEffect(0.7, anchor: .leading)
-                .frame(width: 36, height: 22)
+                .frame(width: 36, height: 22, alignment: .leading)
             Text("Delete the worktree after merging").textStyle(.meta).foregroundStyle(Palette.text2.color)
         }
         .accessibilityElement(children: .combine)

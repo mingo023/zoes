@@ -7,7 +7,7 @@ struct UnreachableStrip: View {
     let retry: () -> Void
 
     var body: some View {
-        Banner("Couldn't reach GitHub · showing the last answer", leading: .icon(.offline), actionTitle: "Retry", action: retry)
+        Banner("Couldn't reach GitHub", leading: .icon(.offline), actionTitle: "Retry", action: retry)
             .padding(.horizontal, Space.l)
             .padding(.bottom, Space.s)
     }

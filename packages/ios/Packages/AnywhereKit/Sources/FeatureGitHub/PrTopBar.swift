@@ -57,7 +57,7 @@ extension View {
     @ViewBuilder
     func hidesNavigationBar() -> some View {
         #if os(iOS)
-            toolbar(.hidden, for: .navigationBar)
+            toolbar(.hidden, for: .navigationBar).background(SwipeBackKeeper())
         #else
             self
         #endif
