@@ -177,22 +177,17 @@ struct NewSessionView: View {
 
     @ViewBuilder
     private var note: some View {
+        // On a card, as Home's banners are: bare text over the dither is unreadable in dark.
         if let wait = Self.waiting(online: online, providers: providers != nil, failed: providersError != nil, mac: host.name) {
-            noteText(wait, Palette.text2)
+            Banner(wait, leading: .working)
         } else if let providersError {
-            HStack {
-                Text(providersError).font(Typography.footnote).foregroundStyle(Palette.red.color)
-                Spacer(minLength: Space.s)
-                Button { Task { await load() } } label: { Text("Try Again").hitTarget() }.font(TextStyle.footnote.weight(.semibold).font)
-            }
-            .padding(.horizontal, 4)
+            Banner(providersError, leading: .icon(.offline), actionTitle: "Try Again") { Task { await load() } }
         } else if let problem = (preview.noProject ? nil : problem) ?? images.notice {
-            noteText(problem, Palette.red)
+            Text(problem).font(Typography.footnote).foregroundStyle(Palette.red.color)
+                .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
+                .padding(.horizontal, Space.m)
+                .cardBackground()
         }
-    }
-
-    private func noteText(_ text: String, _ color: Token) -> some View {
-        Text(text).font(Typography.footnote).foregroundStyle(color.color).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 4)
     }
 
 
