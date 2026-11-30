@@ -368,6 +368,30 @@ func TestAResumedWorkflowShowsTheAgentsItsRunHeldAndTheOneItReran(t *testing.T) 
 	}
 }
 
+func TestAConversationReadFromItsStartShowsAResumedRunsAgentsUnderBothCalls(t *testing.T) {
+	transcript := writeResumed(t, t.TempDir())
+	subs := NewSubagents(transcript)
+	var mu sync.Mutex
+	var got []timeline.Event
+	record := follow(subs, &got, &mu)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	// Both launches are in before Tail first looks, as when the whole transcript is read at once.
+	record([]timeline.Event{{Kind: "tool_background", ToolUseID: "toolu_wf", TaskID: "w1", Run: "wf_1"}})
+	record([]timeline.Event{{Kind: "tool_background", ToolUseID: "toolu_wf2", TaskID: "w2", Run: "wf_1"}})
+	subs.Tail(ctx, nil, record)
+
+	starts := map[string]int{}
+	for _, row := range journaledRows(got) {
+		if call, _, ok := strings.Cut(row, " tool_start"); ok {
+			starts[call]++
+		}
+	}
+	if starts["toolu_wf"] != 3 || starts["toolu_wf2"] != 3 {
+		t.Fatalf("agents started under each call: %v", starts)
+	}
+}
+
 func TestARestoredResumedWorkflowFillsInTheAgentsItsOwnCallDoesNotShow(t *testing.T) {
 	transcript := writeResumed(t, t.TempDir())
 	tl := timeline.New()
@@ -400,12 +424,11 @@ func TestARestoredResumedWorkflowFillsInTheAgentsItsOwnCallDoesNotShow(t *testin
 
 func TestAnAgentsResultIsItsTextOrTheJSONItAnsweredWith(t *testing.T) {
 	subs := NewSubagents(filepath.Join(t.TempDir(), "s.jsonl"))
-	subs.Workflow("wf", "wf_1")
 	for line, want := range map[string]string{
 		`{"type":"result","agentId":"a1","result":"found it"}`:         "found it",
 		`{"type":"result","agentId":"a1","result":{"files":["a.go"]}}`: "{\n  \"files\": [\n    \"a.go\"\n  ]\n}",
 	} {
-		got := subs.journaled([]byte(line), "wf")
+		got := subs.journaled([]byte(line), "wf", 0)
 		if len(got) != 1 || *got[0].Output != want {
 			t.Fatalf("%s: got %+v", line, got)
 		}
