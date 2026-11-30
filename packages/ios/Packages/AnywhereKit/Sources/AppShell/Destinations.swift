@@ -36,7 +36,7 @@ struct Destination: View {
                     .id(ObjectIdentifier(host))
                     .safeAreaInset(edge: .top, spacing: 0) {
                         VStack(spacing: 0) {
-                            if banner { ConnectionBanner(host: host) }
+                            if banner { ConnectionBanner(host: host).padding(.horizontal, Space.l) }
                             EndedStrip(app: app, host: host)
                         }
                     }

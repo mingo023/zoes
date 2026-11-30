@@ -13,22 +13,15 @@ struct AutomationsView: View {
     /// The automation whose row starts swiped open.
     var revealing: String?
     @State private var failure: String?
-    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         let all = host.workspace.automations
         let automations = all?.automations ?? []
         VStack(spacing: 0) {
-            HStack {
-                CircleButton(.chevronLeft, label: "Back") { dismiss() }
-                Spacer()
-            }
-            .padding(.horizontal, Space.l)
-            .frame(height: 52)
+            TopBar()
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    Text("Automations").textStyle(.largeTitle).foregroundStyle(Palette.text.color)
-                        .padding(.top, 6).padding(.bottom, Space.l).accessibilityAddTraits(.isHeader)
+                    LargeTitle("Automations").padding(.top, 6).padding(.bottom, Space.l)
                     if automations.isEmpty {
                         EmptyState("No automations", figure: { Mascot(.waiting, size: 112) }, detail: "Make one on your Mac.")
                             .padding(.top, 96).padding(.horizontal, 24)

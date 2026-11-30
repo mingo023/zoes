@@ -57,7 +57,7 @@ struct FilePreviewScreen: View {
             content(shown, read)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .fileScreen { bar(read, shown) }
+        .topBar { bar(read, shown) }.screenBackground()
         .task(id: preview.path) { files.load(preview) }
         .navigationDestination(item: $linked) { pick in
             FilePreviewScreen(files: files, preview: files.preview(tree: preview.tree, path: pick.path), line: pick.line, context: context)
@@ -155,8 +155,8 @@ struct FilePreviewScreen: View {
     }
 
     private func bar(_ read: FsRead?, _ shown: PreviewBody) -> some View {
-        FileBar {
-            FileBarTitle(title: FileText.baseName(preview.path)) {
+        TopBar {
+            TopBarTitle(FileText.baseName(preview.path)) {
                 if let subtitle = PreviewBody.subtitle(read, path: preview.path, source: showsSource) { Text(subtitle).truncationMode(.head) }
             }
         } trailing: {

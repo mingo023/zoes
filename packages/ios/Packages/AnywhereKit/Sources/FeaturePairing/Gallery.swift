@@ -88,7 +88,7 @@ public enum PairingGallery {
     @MainActor
     static func banner(offlineFor: TimeInterval) -> some View {
         VStack {
-            ConnectionBanner(host: host([.closed(.retrying(seconds: 2))], offlineFor: offlineFor))
+            ConnectionBanner(host: host([.closed(.retrying(seconds: 2))], offlineFor: offlineFor)).padding(.horizontal, Space.l)
             Spacer()
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)

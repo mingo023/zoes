@@ -21,12 +21,7 @@ struct MacSettingsView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack {
-                CircleButton(.chevronLeft, label: "Back") { dismiss() }
-                Spacer()
-            }
-            .padding(.horizontal, Space.l)
-            .frame(height: 52)
+            TopBar()
             ScrollView {
                 VStack(alignment: .leading, spacing: Space.xl) {
                     header
