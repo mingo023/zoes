@@ -28,8 +28,8 @@ public struct CodeTextView: View {
     @State private var shownLine: Int?
     @State private var scrollX: CGFloat = 0
     @Environment(\.colorScheme) private var scheme
-    @ScaledMetric(relativeTo: .footnote) private var baseRow: CGFloat = 18
-    @ScaledMetric(relativeTo: .footnote) private var baseSize = DrawnText.footnote
+    @ScaledMetric(relativeTo: .footnote) private var baseRow: CGFloat = 20
+    @ScaledMetric(relativeTo: .footnote) private var baseSize = CodeStyle.size
 
     private struct Loaded {
         let id: Int
