@@ -3,8 +3,7 @@ import DiffModel
 import SwiftUI
 import Wire
 
-/// Scenes for the gallery: source text, unwrapped and wrapped, a wrapped diff, and an agent's edit as a chat shows it
-/// inline.
+/// Scenes for the gallery: source text, unwrapped and wrapped and a wrapped diff.
 public enum CodeGallery {
     static let source = """
         /// Lays out the next commit, newest first.
@@ -16,18 +15,6 @@ public enum CodeGallery {
             GraphRow { lane, edges: Vec::new(), color: self.next_color() }
         }
         """
-
-    static let edit = FileDiff(
-        lines: [
-            DiffLine(number: 30, kind: .context, text: "    /// Lays out the next commit, newest first."),
-            DiffLine(number: 31, kind: .context, text: "    public mutating func push(_ sha: String, parents: [String]) -> GraphRow {"),
-            DiffLine(number: 32, kind: .del, text: "        let input = std::mem::take(&mut self.open)"),
-            DiffLine(number: 32, kind: .add, text: "        let input = open"),
-            DiffLine(number: 33, kind: .add, text: "        var output: [Lane] = []"),
-            DiffLine(number: 34, kind: .context, text: "        var placed = false"),
-            DiffLine(number: 62, kind: .del, text: "        next += 1; return .lane(next - 1)"),
-            DiffLine(number: 63, kind: .add, text: "        defer { next += 1 }"),
-        ], additions: 3, deletions: 2)
 
     static let diff = DiffDocument(
         GitDiff(
@@ -53,10 +40,6 @@ public enum CodeGallery {
                 },
                 GalleryScene("code-diff-wrapped\(suffix)", size: CGSize(width: 393, height: 240), dark: dark) {
                     AnyView(DiffView(diff, wrap: true))
-                },
-                GalleryScene("code-edit-inline\(suffix)", size: CGSize(width: 393, height: 240), dark: dark) {
-                    AnyView(EditDiffView(path: "Sources/DiffModel/Lanes.swift", diff: edit).padding(16).frame(maxHeight: .infinity, alignment: .top)
-                        .background(Palette.bg.color))
                 },
             ]
         }

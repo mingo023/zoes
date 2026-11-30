@@ -95,26 +95,6 @@ struct DiffRowsTests {
     }
 }
 
-@Suite("Edit previews")
-struct EditPreviewTests {
-    @Test("diff lines map onto git lines")
-    func mapsOntoGitLines() {
-        let diff = FileDiff(
-            lines: [
-                DiffLine(number: 4, kind: .context, text: "fn a() {"), DiffLine(number: 5, kind: .del, text: "    old();"),
-                DiffLine(number: 6, kind: .del, text: "    gone();"), DiffLine(number: 5, kind: .add, text: "    new();"),
-                DiffLine(number: 6, kind: .context, text: "}"), DiffLine(number: 20, kind: .context, text: "fn b() {"),
-                DiffLine(number: 21, kind: .add, text: "    more();"),
-            ], additions: 2, deletions: 2)
-        let got = EditPreview.lines(diff).map { "\($0.kind) \($0.old.map(String.init) ?? "-") \($0.new.map(String.init) ?? "-") \($0.text)" }
-        #expect(
-            got == [
-                "hunk - - @@ -4 +4 @@", "context 4 4 fn a() {", "deleted 5 -     old();", "deleted 6 -     gone();", "added - 5     new();",
-                "context 7 6 }", "hunk - - @@ -21 +20 @@", "context 21 20 fn b() {", "added - 21     more();",
-            ])
-    }
-}
-
 private func s(_ shas: String...) -> [String] { shas }
 private func shas(_ lanes: [Lane]) -> [String] { lanes.map(\.sha) }
 
