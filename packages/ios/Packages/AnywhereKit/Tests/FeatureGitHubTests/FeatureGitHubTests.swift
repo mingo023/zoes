@@ -52,81 +52,52 @@ struct PullRequestTextTests {
         #expect(PullRequestText.gate(.done, base: "main") == "")
     }
 
-    @Test("the merge section says whether it merges cleanly unless the gate already did")
-    func mergeable() {
-        #expect(PullRequestText.mergeable(pr { $0.gate = .checksFailed }) == "No conflicts with main")
-        #expect(PullRequestText.mergeable(pr { $0.gate = .draft; $0.mergeable = "UNKNOWN" }) == "Checking for conflicts…")
-        #expect(PullRequestText.mergeable(pr { $0.gate = .ready }) == nil)
-        #expect(PullRequestText.mergeable(pr { $0.gate = .conflicts; $0.mergeable = "CONFLICTING" }) == nil)
+    @Test("the merge bar says what gh or the agent is doing before what holds the merge back")
+    func mergeNote() {
+        #expect(PullRequestText.mergeNote(pr { $0.gate = .conflicts }, busy: "Merging…", resolving: nil) == "Merging…")
+        #expect(PullRequestText.mergeNote(pr { $0.gate = .conflicts }, busy: nil, resolving: "Claude is resolving the conflict") == "Claude is resolving the conflict")
+        #expect(PullRequestText.mergeNote(pr { $0.gate = .conflicts }, busy: nil, resolving: nil) == "Conflicts with main")
+        #expect(PullRequestText.mergeNote(pr { $0.gate = .checksRunning }, busy: nil, resolving: nil) == "Checks in progress")
     }
 
-    @Test("a folded card says what holds the PR back in its colour")
-    func verdict() {
-        let failed = Checks(passed: 5, failed: 2, pending: 1)
-        #expect(PullRequestText.verdict(pr { $0.checks = failed; $0.review = "CHANGES_REQUESTED"; $0.gate = .checksFailed }) == (.failed, "2 checks failed · changes requested"))
-        #expect(PullRequestText.verdict(pr { $0.checks = Checks(passed: 0, failed: 0, pending: 1); $0.gate = .checksRunning }) == (.waiting, "1 check in progress"))
-        #expect(PullRequestText.verdict(pr { $0.checks = Checks(passed: 3, failed: 0, pending: 0); $0.review = "APPROVED" }) == (.success, "Ready to merge"))
-        #expect(PullRequestText.verdict(pr { $0.mergeable = "CONFLICTING"; $0.gate = .conflicts }) == (.failed, "Conflicts with main"))
-        #expect(PullRequestText.verdict(pr { $0.draft = true; $0.gate = .draft }) == (.muted, "Draft"))
-        #expect(PullRequestText.verdict(pr { $0.gate = .reviewRequired }) == (.quiet, "Needs an approving review"))
-    }
-
-    @Test("what gh is doing comes before what holds the PR back")
-    func busy() {
-        #expect(PullRequestText.verdict(pr { $0.gate = .checksFailed }, busy: "Merging…") == (.waiting, "Merging…"))
-    }
-
-    @Test("a merged card names where it went")
-    func merged() {
-        #expect(PullRequestText.verdict(pr { $0.state = "MERGED"; $0.gate = .done }, busy: "Merging…") == (.merged, "Merged into main"))
-        #expect(PullRequestText.verdict(pr { $0.state = "CLOSED"; $0.gate = .done }) == (.muted, "Closed"))
-    }
-
-    @Test("the review lists verdicts then who is still asked")
-    func reviews() {
-        let p = pr {
-            $0.reviews = [Review(login: "mira", state: "APPROVED"), Review(login: "bo", state: "COMMENTED"), Review(login: "li", state: "CHANGES_REQUESTED")]
-            $0.requested = ["kai", "jo"]
+    @Test("a ready PR, a failed check and a draft need no note: the screen already says so")
+    func quietGates() {
+        for gate in [Gate.ready, .checksFailed, .draft] {
+            #expect(PullRequestText.mergeNote(pr { $0.gate = gate }, busy: nil, resolving: nil) == nil)
         }
-        #expect(PullRequestText.reviews(p).map(\.1) == ["mira approved", "li requested changes", "Review requested from kai, jo"])
-        #expect(PullRequestText.reviews(pr()).map(\.0) == [.none])
-        #expect(PullRequestText.reviews(pr()).map(\.1) == ["No review yet"])
     }
 
-    @Test("failed checks are named before running ones and the rest are only counted")
-    func checkRows() {
-        let rows = PullRequestText.checkRows(pr { $0.runs = [check("a", "passed"), check("b", "pending"), check("c", "failed"), check("d", "skipped"), check("e", "passed")] })
-        #expect(rows.named.map(\.name) == ["c", "b"])
-        #expect(rows.passed == 2 && rows.skipped == 1)
+    @Test("every check is listed, the failed ones first and the rest as gh gave them")
+    func orderedChecks() {
+        let p = pr { $0.runs = [check("a", "passed"), check("b", "pending"), check("c", "failed"), check("d", "skipped"), check("e", "failed")] }
+        #expect(PullRequestText.orderedChecks(p).map(\.name) == ["c", "e", "a", "b", "d"])
     }
 
-    @Test("counted checks leave out what is none")
-    func tally() {
-        #expect(PullRequestText.tally([(5, "passed"), (1, "skipped")]) == "5 passed · 1 skipped")
-        #expect(PullRequestText.tally([(3, "passed"), (0, "skipped")]) == "3 passed")
-        #expect(PullRequestText.tally([(0, "passed"), (2, "skipped")]) == "2 skipped")
+    @Test("the checks header counts failures, else the checks that have finished")
+    func checksCount() {
+        #expect(PullRequestText.checksCount(pr { $0.runs = [check("a", "passed"), check("b", "failed"), check("c", "failed")] }) == "2 failing")
+        #expect(PullRequestText.checksCount(pr { $0.runs = [check("a", "passed"), check("b", "pending"), check("c", "skipped")] }) == "2 of 3")
+        #expect(PullRequestText.checksCount(pr()) == nil)
     }
 
-    @Test("a list row names the state and counts the checks")
-    func detail() {
-        #expect(PullRequestText.detail(state: "OPEN", draft: false, checks: Checks(passed: 3, failed: 3, pending: 2)) == "3 failed · 2 pending · 3 passed")
-        #expect(PullRequestText.detail(state: "MERGED", draft: false, checks: Checks(passed: 0, failed: 0, pending: 0)) == "Merged · No checks")
-        #expect(PullRequestText.detail(state: "OPEN", draft: true, checks: Checks(passed: 0, failed: 0, pending: 1)) == "Draft · 1 pending")
+    @Test("the comments row counts what is unresolved")
+    func commentsValue() {
+        #expect(PullRequestText.commentsValue([]) == "None yet")
+        #expect(PullRequestText.commentsValue([thread("1"), thread("2", resolved: true), thread("3")]) == "2 unresolved")
+        #expect(PullRequestText.commentsValue([thread("1", resolved: true)]) == "All resolved")
     }
 
-    @Test("a row is toned by state then by its worst check")
-    func tone() {
-        let c = { (f: Int, p: Int, ok: Int) in Checks(passed: ok, failed: f, pending: p) }
-        let tones = [
-            PullRequestText.tone(state: "MERGED", draft: false, checks: c(1, 0, 0)),
-            PullRequestText.tone(state: "CLOSED", draft: false, checks: c(0, 0, 1)),
-            PullRequestText.tone(state: "OPEN", draft: true, checks: c(1, 0, 0)),
-            PullRequestText.tone(state: "OPEN", draft: false, checks: c(1, 1, 1)),
-            PullRequestText.tone(state: "OPEN", draft: false, checks: c(0, 1, 1)),
-            PullRequestText.tone(state: "OPEN", draft: false, checks: c(0, 0, 1)),
-            PullRequestText.tone(state: "OPEN", draft: false, checks: c(0, 0, 0)),
+    @Test("a list row ends with how its checks stand: the worst first, merged ones saying so")
+    func listStatus() {
+        let rows = [
+            PullRequestText.listStatus(state: "OPEN", checks: Checks(passed: 3, failed: 1, pending: 2)),
+            PullRequestText.listStatus(state: "OPEN", checks: Checks(passed: 2, failed: 0, pending: 1)),
+            PullRequestText.listStatus(state: "OPEN", checks: Checks(passed: 3, failed: 0, pending: 0)),
+            PullRequestText.listStatus(state: "MERGED", checks: Checks(passed: 3, failed: 0, pending: 0)),
+            PullRequestText.listStatus(state: "OPEN", checks: Checks(passed: 0, failed: 0, pending: 0)),
         ]
-        #expect(tones == [.merged, .muted, .muted, .failed, .waiting, .success, .quiet])
+        #expect(rows.map(\.kind) == [.failed, .working, .passed, .passed, nil])
+        #expect(rows.map(\.text) == ["1 failed", "2 of 3", "3 passed", "Merged · 3 passed", "No checks"])
     }
 
     @Test("a PR's icon shows its state as GitHub does, whatever its checks")
@@ -333,6 +304,14 @@ struct FixTargetTests {
         #expect(ChatTarget.choose([claude, ChatSession(id: "c", title: "", agent: "Claude")]).agent == "Claude")
     }
 
+    @Test("the tile is the agent's own when one agent is named and this build knows it")
+    func provider() {
+        #expect(ChatTarget.one(claude).provider == "claude")
+        #expect(ChatTarget.choose([claude, codex]).provider == nil)
+        #expect(ChatTarget.one(ChatSession(id: "d", title: "", agent: "Mystery")).provider == nil)
+        #expect(ChatTarget.none.provider == nil)
+    }
+
     @Test("a worktree without a session offers to start one")
     func none() {
         #expect(ChatTarget.none.agent == nil)
@@ -370,8 +349,8 @@ struct GoldenPrTests {
         let reply = try JSONDecoder().decode(GhPr.self, from: Data(contentsOf: url))
         let pr = try #require(reply.pr)
         #expect(pr.gate == .checksRunning)
-        #expect(PullRequestText.verdict(pr) == (.waiting, "1 check in progress"))
-        #expect(PullRequestText.checkRows(pr).named.map(\.name) == ["lint"])
+        #expect(PullRequestText.mergeNote(pr, busy: nil, resolving: nil) == "Checks in progress")
+        #expect(PullRequestText.orderedChecks(pr).contains { $0.name == "lint" && $0.outcome == "pending" })
         #expect(ThreadGroups.group(pr.threads, ThreadFilter()).map(\.path) == ["src/sync.rs"])
         #expect(FixPrompt.hunkTail(pr.threads[0].comments[0].hunk) == [" fn sync() {", "+    loop {", "+        retry();"])
     }
@@ -380,19 +359,42 @@ struct GoldenPrTests {
 @Suite("Gallery")
 @MainActor
 struct GitHubGalleryTests {
-    @Test("every screen has a light and a dark scene")
+    @Test("every state has a light and a dark scene, and every design frame its own")
     func scenes() {
         let names = GitHubGallery.scenes.map(\.name)
         #expect(names.count == Set(names).count)
-        #expect(names.filter { $0.hasSuffix("-dark") }.count * 2 == names.count)
-        #expect(names.contains("github-pr-failing") && names.contains("github-threads-all-dark"))
+        let states = names.filter { $0.hasPrefix("github-") }
+        #expect(states.filter { $0.hasSuffix("-dark") }.count * 2 == states.count)
+        #expect(names.contains("github-threads-all-dark"))
+        #expect((1...10).allSatisfy { names.contains("d11.\($0)") })
     }
 }
 
-@Test("a check's outcome takes the glyph that means the same on a session")
+@Test("a check says how it stands in a word")
 func checkStatus() {
-    #expect(CheckRow.status("failed") == .failed)
-    #expect(CheckRow.status("pending") == .working)
-    #expect(CheckRow.status("skipped") == .idle)
-    #expect(CheckRow.status("passed") == .done)
+    #expect(CheckRow.status("failed") == "Failed")
+    #expect(CheckRow.status("pending") == "Running")
+    #expect(CheckRow.status("skipped") == "Skipped")
+    #expect(CheckRow.status("passed") == "Passed")
+}
+
+@Suite("Comments")
+struct CommentsTests {
+    @Test("a hunk's lines are numbered back from the thread's line on its side, skipping the lines it isn't on")
+    func numbered() {
+        let hunk = [" a", "+b", "-c", "+d"]
+        let new = HunkLines.numbered(hunk, endingAt: 10, left: false)
+        #expect(new.map(\.number) == [8, 9, nil, 10])
+        #expect(new.map(\.text) == hunk)
+        #expect(HunkLines.numbered(hunk, endingAt: 10, left: true).map(\.number) == [9, nil, 10, nil])
+        #expect(HunkLines.numbered(hunk, endingAt: nil, left: false).map(\.number) == [nil, nil, nil, nil])
+    }
+
+    @Test("a commenter is their first two initials, the same colour every time")
+    func avatar() {
+        #expect(CommentAvatar.initials("Mira R.") == "MR")
+        #expect(CommentAvatar.initials("rina") == "RI")
+        #expect(CommentAvatar.initials("j") == "J")
+        #expect(CommentAvatar.colour("rina") == CommentAvatar.colour("rina"))
+    }
 }

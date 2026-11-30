@@ -45,13 +45,14 @@ struct PullRequestScreen: View {
     let fix: FixContext
     /// Asks the Mac again this often while on screen; the Mac answers from its cache while that is fresh.
     var every: Duration? = .seconds(30)
+    let methodMenuOpen: Bool
 
     @State private var creating = false
 
     init(
         store: GitHubStore, tree: String, mac: PrMac = PrMac(), newPr: NewPr = NewPr(), cleanup: WorktreeCleanup? = nil,
         deleteTree: (@MainActor () -> Void)? = nil, branches: (@MainActor () async throws -> BranchList)? = nil,
-        fix: FixContext = FixContext(), every: Duration? = .seconds(30)
+        fix: FixContext = FixContext(), every: Duration? = .seconds(30), methodMenuOpen: Bool = false
     ) {
         self.store = store
         model = store.pullRequest(tree)
@@ -62,6 +63,7 @@ struct PullRequestScreen: View {
         self.branches = branches
         self.fix = fix
         self.every = every
+        self.methodMenuOpen = methodMenuOpen
     }
 
     var body: some View {
@@ -73,18 +75,8 @@ struct PullRequestScreen: View {
                     UnreachableStrip { recheck() }
                 }
             }
+            .prTopBar(topBar)
             .navigationTitle(model.pr.map { "#\($0.number)" } ?? "Pull request")
-            #if os(iOS)
-                .navigationBarTitleDisplayMode(.inline)
-            #endif
-            .toolbar {
-                NoBarTitle()
-                if let url = model.pr.flatMap({ URL(string: $0.url) }) {
-                    ToolbarItem(placement: .primaryAction) {
-                        Link(destination: url) { Label("Open on GitHub", systemImage: "safari") }
-                    }
-                }
-            }
             .overlay(alignment: .bottom) {
                 if let notice = model.notice {
                     ToastBar(notice.text, actionTitle: "Undo", act: notice.undo == nil ? nil : { Task { await store.undo(model.tree) } }).disabled(mac.offline)
@@ -103,6 +95,24 @@ struct PullRequestScreen: View {
             }
     }
 
+    @ViewBuilder
+    private var topBar: some View {
+        if let pr = model.pr {
+            PrTopBar(title: nil, subtitle: { EmptyView() }, trailing: {
+                if let url = URL(string: pr.url) { OpenOnGitHub(url: url) }
+            })
+        } else {
+            PrTopBar(title: "Pull request", subtitle: {
+                if let branch = newPr.branch {
+                    HStack(spacing: Space.xs) {
+                        Icon.branch.image(size: 11).foregroundStyle(Palette.text3.color)
+                        Text(branch).font(.system(size: 11, weight: .medium, design: .monospaced)).truncationMode(.middle)
+                    }
+                }
+            })
+        }
+    }
+
     private func recheck() {
         Task { await store.recheck(model.tree) }
     }
@@ -112,7 +122,9 @@ struct PullRequestScreen: View {
         switch PullRequestPhase.of(hasPr: model.pr != nil, problem: model.problem, loaded: model.loaded, error: model.error) {
         case .card:
             if let pr = model.pr {
-                PullRequestCard(store: store, model: model, pr: pr, mac: mac, cleanup: cleanup, deleteTree: deleteTree, fix: fix, newPr: newPr)
+                PullRequestCard(
+                    store: store, model: model, pr: pr, mac: mac, cleanup: cleanup, deleteTree: deleteTree, fix: fix, newPr: newPr,
+                    methodMenuOpen: methodMenuOpen)
             }
         case .ghMissing, .ghSignedOut:
             Pullable(refresh: { await store.recheck(model.tree) }) {
@@ -120,25 +132,25 @@ struct PullRequestScreen: View {
             }
         case .noRemote:
             Pullable(refresh: { await store.recheck(model.tree) }) {
-                Placeholder("No GitHub remote", systemImage: "network.slash",
-                            detail: "This project's repository has no GitHub remote, so its branches can't have pull requests.")
+                PrEmpty(title: "No GitHub remote", mood: .stuck,
+                        detail: "This project's repository has no GitHub remote, so its branches can't have pull requests.")
             }
         case .unreachable:
             Pullable(refresh: { await store.recheck(model.tree) }) {
-                Placeholder("Couldn't reach GitHub", systemImage: "exclamationmark.icloud",
-                            detail: "gh on \(mac.name) couldn't get this branch's pull request.") { recheck() }
+                PrEmpty(title: "Couldn't reach GitHub", mood: .stuck, detail: "gh on \(mac.name) couldn't get this branch's pull request.",
+                        actionTitle: "Try Again") { recheck() }
             }
         case .none:
             if newPr.offered {
                 NoPullRequestView(newPr: newPr, mac: mac, tree: model.tree, refresh: { await store.recheck(model.tree) }) { creating = true }
             } else {
                 Pullable(refresh: { await store.recheck(model.tree) }) {
-                    Placeholder("No pull request", systemImage: "arrow.triangle.pull", detail: newPr.line ?? "This branch has no pull request yet.")
+                    PrEmpty(title: "No pull request", detail: newPr.line ?? "This branch has no pull request yet.")
                 }
             }
         case .failed(let error):
             Pullable(refresh: { await store.recheck(model.tree) }) {
-                Placeholder("Couldn't load the pull request", systemImage: "exclamationmark.triangle", detail: error) { recheck() }
+                PrEmpty(title: "Couldn't load the pull request", mood: .stuck, detail: error, actionTitle: "Try Again") { recheck() }
             }
         case .loading:
             ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity).screenBackground()
@@ -155,8 +167,7 @@ struct GhProblemView: View {
 
     var body: some View {
         let (title, detail) = Self.text(problem, mac: mac)
-        Placeholder(title, systemImage: problem == .missing ? "terminal" : "person.crop.circle.badge.exclamationmark", detail: detail,
-                    actionTitle: "Check Again", action: checkAgain)
+        PrEmpty(title: title, mood: .stuck, detail: detail, actionTitle: "Check Again", action: checkAgain)
     }
 
     nonisolated static func text(_ problem: GhState, mac: String) -> (title: String, detail: String) {

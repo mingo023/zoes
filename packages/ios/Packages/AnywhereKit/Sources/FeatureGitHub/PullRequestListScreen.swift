@@ -11,6 +11,7 @@ struct PullRequestListScreen: View {
     let mac: String
     var macName = ErrorText.unnamedMac
     let project: String
+    var projectName = ""
     var load = true
 
     @State private var error: String?
@@ -20,44 +21,47 @@ struct PullRequestListScreen: View {
         let problem = store.listProblems[project]
         Group {
             if let items, !items.isEmpty {
-                List {
-                    if let problem {
-                        Section { problemRow(problem) }
+                ScrollView {
+                    VStack(spacing: Space.m) {
+                        if let problem { problemBanner(problem) }
+                        GroupCard(items, id: \.tree) { item in
+                            NavigationLink(value: Route.pullRequest(mac: mac, tree: item.tree)) { PullRequestRow(item: item) }.buttonStyle(.plain)
+                        }
                     }
-                    ForEach(items, id: \.tree) { item in
-                        NavigationLink(value: Route.pullRequest(mac: mac, tree: item.tree)) { PullRequestRow(item: item) }
-                    }
+                    .padding(.horizontal, Space.l)
+                    .padding(.top, Space.s)
                 }
-                .groupedList()
+                .screenBackground()
                 .refreshable { await reload() }
             } else if let problem {
                 Pullable(refresh: reload) { GhProblemView(problem: problem, mac: macName) { Task { await reload() } } }
             } else if items != nil {
                 Pullable(refresh: reload) {
-                    Placeholder("No pull requests", systemImage: "arrow.triangle.pull", detail: "No worktree of this project has an open pull request.")
+                    PrEmpty(title: "No pull requests", detail: "No worktree of this project has an open pull request.")
                 }
             } else if let error {
                 Pullable(refresh: reload) {
-                    Placeholder("Couldn't load pull requests", systemImage: "exclamationmark.triangle", detail: error) { Task { await reload() } }
+                    PrEmpty(title: "Couldn't load pull requests", mood: .stuck, detail: error, actionTitle: "Try Again") { Task { await reload() } }
                 }
             } else {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity).screenBackground()
             }
         }
+        .prTopBar(PrTopBar(title: "Pull Requests", subtitle: {
+            if !projectName.isEmpty {
+                HStack(spacing: 5) {
+                    ProjectInitial(projectName)
+                    Text(projectName)
+                }
+            }
+        }))
         .navigationTitle("Pull requests")
         .task(id: project) { if load { await reload() } }
     }
 
-    private func problemRow(_ problem: GhState) -> some View {
-        let (title, detail) = GhProblemView.text(problem, mac: macName)
-        return HStack(spacing: Space.m) {
-            VStack(alignment: .leading, spacing: Space.xxs) {
-                Text(title).font(Typography.subheadline.weight(.semibold)).foregroundStyle(Palette.waitingText.color)
-                Text("\(detail) Until then this list isn't kept fresh.").font(Typography.footnote).foregroundStyle(Palette.text3.color)
-            }
-            Spacer(minLength: 0)
-            Button { Task { await reload() } } label: { Text("Check Again").hitTarget() }.buttonStyle(.borderless)
-        }
+    private func problemBanner(_ problem: GhState) -> some View {
+        let (title, _) = GhProblemView.text(problem, mac: macName)
+        return Banner("\(title) · this list isn't kept fresh", leading: .icon(.offline), actionTitle: "Check Again") { Task { await reload() } }
     }
 
     private func reload() async {
@@ -67,30 +71,5 @@ struct PullRequestListScreen: View {
         } catch {
             self.error = store.describe(error)
         }
-    }
-}
-
-/// One PR in a list: its state, number and title, and its checks in the colour of the worst.
-@MainActor
-struct PullRequestRow: View, Equatable {
-    let item: PrItem
-
-    var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: Space.m) {
-            PrGlyph(state: item.state, draft: item.draft)
-            VStack(alignment: .leading, spacing: Space.xxs) {
-                Text(item.title).font(Typography.body).foregroundStyle(Palette.text.color).lineLimit(2)
-                HStack(spacing: Space.xs) {
-                    Text("#\(item.number) · \((item.tree as NSString).lastPathComponent)").foregroundStyle(Palette.text3.color)
-                    Text("·").foregroundStyle(Palette.text4.color)
-                    let tone = PullRequestText.tone(state: item.state, draft: item.draft, checks: item.checks)
-                    Text(PullRequestText.detail(state: item.state, draft: item.draft, checks: item.checks)).foregroundStyle(tone.text.color)
-                }
-                .font(Typography.footnote)
-                .lineLimit(1)
-            }
-        }
-        .padding(.vertical, Space.xxs)
-        .accessibilityElement(children: .combine)
     }
 }

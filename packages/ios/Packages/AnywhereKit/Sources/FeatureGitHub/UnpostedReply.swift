@@ -19,7 +19,7 @@ struct UnpostedReply: View {
             } label: {
                 VStack(alignment: .leading, spacing: Space.xxs) {
                     Text(text).font(Typography.body).foregroundStyle(Palette.text.color).opacity(0.65).lineLimit(4)
-                    Text("Not posted · Tap to retry").font(Typography.caption).foregroundStyle(Palette.failedText.color)
+                    Text("Not posted · Tap to retry").textStyle(.meta).foregroundStyle(Palette.red.color)
                 }
                 .frame(maxWidth: .infinity, minHeight: HitTarget.minimum, alignment: .leading)
                 .contentShape(Rectangle())
@@ -30,6 +30,9 @@ struct UnpostedReply: View {
             Button(role: .destructive, action: delete) { Image(systemName: "trash").hitTarget() }
                 .accessibilityLabel("Delete")
         }
-        .buttonStyle(.borderless)
+        .buttonStyle(.plain)
+        .foregroundStyle(Palette.text2.color)
+        .padding(.leading, Space.m)
+        .cardBackground()
     }
 }

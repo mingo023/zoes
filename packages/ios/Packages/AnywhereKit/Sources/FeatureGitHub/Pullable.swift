@@ -1,3 +1,4 @@
+import DesignSystem
 import SwiftUI
 
 /// A full-screen state that pull-to-refresh reaches: a placeholder alone has no scroll view to pull.
@@ -10,6 +11,7 @@ struct Pullable<Content: View>: View {
         ScrollView {
             content.containerRelativeFrame([.horizontal, .vertical])
         }
+        .screenBackground()
         .refreshable { await refresh() }
     }
 }
