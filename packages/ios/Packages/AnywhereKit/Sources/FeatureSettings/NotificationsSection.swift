@@ -3,7 +3,7 @@ import Stores
 import SwiftUI
 import Wire
 
-/// What to be told about, the Live Activity, and each Mac's push registration, as sections of the Settings form.
+/// What to be told about, the Live Activity, and each Mac's push registration, as three groups of the Settings screen.
 @MainActor
 public struct NotificationsSection: View {
     /// One Mac's row: its name, where its registration stands, and its test alert.
@@ -12,6 +12,13 @@ public struct NotificationsSection: View {
         let name: String
         let state: PushStore.State
         let test: @MainActor () async throws -> Void
+    }
+
+    /// One switch of a group.
+    private struct Switch: Identifiable {
+        let id: String
+        let isOn: Binding<Bool>
+        var enabled = true
     }
 
     @Bindable var center: PushCenter
@@ -32,61 +39,65 @@ public struct NotificationsSection: View {
     }
 
     public var body: some View {
-        Section {
-            if center.permission == .denied { denied }
-            Toggle("Needs you", isOn: pref(\.needsYou))
-            Toggle("Failed", isOn: pref(\.failed))
-            Toggle("Finished", isOn: pref(\.done))
-            Toggle("Automations", isOn: pref(\.automations))
-        } header: {
-            Text("Notifications")
-        } footer: {
-            Text("Your Mac encrypts each alert so only this phone can read what it says.")
-        }
-        Section {
-            Toggle("Live Activities", isOn: Binding(get: { center.liveActivities }, set: { center.set(liveActivities: $0) }))
-            Toggle("Show Commands", isOn: pref(\.details))
-                .disabled(!center.liveActivities)
-        } footer: {
-            Text("Shows what a session asks to run on the Lock Screen and in the Dynamic Island. Live Activity updates pass through Apple unencrypted.")
-        }
-        if !rows.isEmpty {
-            Section("Alerts from Each Mac") {
-                ForEach(rows) { row in macRow(row) }
+        VStack(alignment: .leading, spacing: Space.xl) {
+            VStack(alignment: .leading, spacing: 0) {
+                SectionHeader("Notifications")
+                if center.permission == .denied { denied.padding(.bottom, Space.s) }
+                switches([
+                    Switch(id: "Needs you", isOn: pref(\.needsYou)), Switch(id: "Failed", isOn: pref(\.failed)),
+                    Switch(id: "Finished", isOn: pref(\.done)), Switch(id: "Automations", isOn: pref(\.automations)),
+                ])
             }
+            switches([
+                Switch(id: "Live Activities", isOn: Binding(get: { center.liveActivities }, set: { center.set(liveActivities: $0) })),
+                Switch(id: "Show Commands", isOn: pref(\.details), enabled: center.liveActivities),
+            ])
+            if !rows.isEmpty {
+                VStack(alignment: .leading, spacing: 0) {
+                    SectionHeader("Alerts from Each Mac").id(Self.alertsId)
+                    GroupCard(rows) { row in macRow(row) }
+                }
+            }
+        }
+    }
+
+    static let alertsId = "alerts"
+
+    private func switches(_ items: [Switch]) -> some View {
+        GroupCard(items, separatorInset: Space.m) { item in
+            GroupRow(item.id, leading: { EmptyView() }, trailing: {
+                Toggle(item.id, isOn: item.isOn).labelsHidden().toggleStyle(.switch).tint(Palette.greenBar.color).disabled(!item.enabled)
+            })
         }
     }
 
     private var denied: some View {
-        VStack(alignment: .leading, spacing: Space.xs) {
-            Label("Notifications are off for Zoes", systemImage: "bell.slash.fill")
-                .foregroundStyle(Palette.failedText.color)
-            #if os(iOS)
-                Button("Turn On in Settings") {
+        Banner(
+            "Notifications are off for Zoes", leading: .icon(.bell), actionTitle: "Turn On",
+            action: {
+                #if os(iOS)
                     if let url = URL(string: UIApplication.openNotificationSettingsURLString) { openURL(url) }
-                }
-            #endif
-        }
+                #endif
+            })
     }
 
     private func macRow(_ row: Row) -> some View {
-        HStack(spacing: Space.m) {
-            Image(systemName: "laptopcomputer").foregroundStyle(Palette.text3.color)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(row.name).foregroundStyle(Palette.text.color)
-                Text(tested[row.id] ?? Self.status(row.state, permission: center.permission))
-                    .font(Typography.footnote)
-                    .foregroundStyle(Self.failed(row.state) ? Palette.failedText.color : Palette.text3.color)
+        GroupRow(row.name, leading: { RowIcon(.laptop) }, meta: {
+            HStack(spacing: 5) {
+                Dot(Self.dot(row.state), size: 6)
+                Text(tested[row.id] ?? Self.status(row.state, permission: center.permission)).lineLimit(1)
             }
-            Spacer()
+            .font(Typography.meta)
+            .foregroundStyle(Palette.text2.color)
+        }, trailing: {
             if testing.contains(row.id) {
                 ProgressView().controlSize(.small)
             } else {
                 Button("Send Test") { test(row) }
-                    .buttonStyle(.borderless)
+                    .buttonStyle(.action(.secondary, size: .small))
                     .disabled(row.state != .registered)
             }
-        }
+        })
     }
 
     private func test(_ row: Row) {
@@ -115,12 +126,22 @@ public struct NotificationsSection: View {
         case .unsupported: "Update Zoes on this Mac to get notifications"
         case .waiting: permission == .denied ? "Notifications are off" : "Not registered yet"
         case .registering: "Registering…"
-        case .registered: "Notifies this phone"
+        case .registered: "Delivering"
         case .failed(let why): why
         }
     }
 
     nonisolated static func failed(_ state: PushStore.State) -> Bool {
         if case .failed = state { true } else { false }
+    }
+
+    /// Green once alerts are delivered, amber while that is pending, red when it failed, grey when this Mac can't.
+    nonisolated static func dot(_ state: PushStore.State) -> Token {
+        switch state {
+        case .registered: Palette.greenBar
+        case .waiting, .registering: Palette.amberDot
+        case .failed: Palette.redBar
+        case .unsupported: Palette.text3
+        }
     }
 }

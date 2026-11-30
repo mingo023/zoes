@@ -6,65 +6,128 @@ import Wire
 /// One Mac: its link, Tailscale and keep-awake, what this phone may do on it, and forgetting it.
 @MainActor
 struct MacSettingsView: View {
+    /// One line of the Connection group.
+    private struct Fact: Identifiable {
+        let id: String
+        let value: String
+        var mono = false
+        var failed = false
+    }
+
     let app: AppModel
     let host: HostModel
     @State private var forgetting = false
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        Form {
-            Section {
-                LabeledContent("Status") {
-                    TimelineView(.explicit(host.reachabilityMarks)) { _ in Text(host.reachability(at: .now).label) }
-                }
-                LabeledContent("Address") { Text(host.credentials.host).font(Typography.codeSmall).textSelection(.enabled) }
-                if let version = host.hello?.version { LabeledContent("Zoes", value: version) }
-                if let state = host.hostState {
-                    LabeledContent("Tailscale", value: state.tailnet ? "Connected" : "Off")
-                    LabeledContent("Keeping awake", value: state.keepingAwake ? "On" : "Off")
-                    if let failed = state.upgradeFailed {
-                        LabeledContent("Last update", value: "\(failed) failed").foregroundStyle(Palette.failedText.color)
-                    }
-                }
-                if host.reachability(at: .now) != .online {
-                    Button("Reconnect", systemImage: "arrow.clockwise") {
-                        Haptics.tap()
-                        if host.reachability(at: .now).isFinal { app.restart(host.id) } else { host.scene(active: true) }
-                    }
-                }
-            } header: {
-                Text("Connection")
+        VStack(spacing: 0) {
+            HStack {
+                CircleButton(.chevronLeft, label: "Back") { dismiss() }
+                Spacer()
             }
-
-            Section {
-                ForEach(MacFacts.grants(host.hello?.scopes)) { grant in
-                    Label {
-                        Text(grant.title).foregroundStyle(grant.allowed ? Palette.text.color : Palette.text4.color)
-                    } icon: {
-                        Image(systemName: grant.allowed ? grant.systemImage : "xmark")
-                            .foregroundStyle(grant.allowed ? Palette.text2.color : Palette.text4.color)
-                    }
-                    .accessibilityValue(grant.allowed ? "Allowed" : "Not allowed")
+            .padding(.horizontal, Space.l)
+            .frame(height: 52)
+            ScrollView {
+                VStack(alignment: .leading, spacing: Space.xl) {
+                    header
+                    connection
+                    grants
+                    forget
                 }
-            } header: {
-                Text("This iPhone can")
-            } footer: {
-                Text("The Mac decides these in Zoes → Settings → Phone.")
-            }
-
-            Section {
-                Button("Forget this Mac", role: .destructive) { forgetting = true }
-            } footer: {
-                Text("This iPhone stops connecting to \(host.name). To remove it on the Mac too, revoke it in Zoes → Settings → Phone.")
+                .padding(.horizontal, Space.l)
+                .padding(.bottom, Space.xl)
             }
         }
-        .formStyle(.grouped)
-        .navigationTitle(host.name)
+        .screenBackground()
+        #if os(iOS)
+            .toolbar(.hidden, for: .navigationBar)
+        #endif
         .confirmationDialog("Forget \(host.name)?", isPresented: $forgetting, titleVisibility: .visible) {
             Button("Forget", role: .destructive) {
                 dismiss()
                 app.forget(host.id)
             }
+        } message: {
+            Text("This iPhone stops connecting to \(host.name). To remove it on the Mac too, revoke it in Zoes → Settings → Phone.")
         }
+    }
+
+    private var header: some View {
+        VStack(spacing: Space.m) {
+            Icon.laptop.image(size: 38).font(.system(size: 30, weight: .light)).foregroundStyle(Palette.text.color)
+                .frame(width: 72, height: 72)
+                .cardBackground(radius: 20)
+            Text(host.name).textStyle(.title).foregroundStyle(Palette.text.color).lineLimit(1).accessibilityAddTraits(.isHeader)
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    private var connection: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            SectionHeader("Connection")
+            GroupCard(facts, separatorInset: Space.m) { fact in
+                GroupRow(fact.id, leading: { EmptyView() }, trailing: {
+                    Text(fact.value)
+                        .font(fact.mono ? .system(size: 13, design: .monospaced) : Typography.body)
+                        .foregroundStyle((fact.failed ? Palette.red : Palette.text2).color)
+                        .textSelection(.enabled)
+                })
+            }
+            if host.reachability(at: .now) != .online {
+                Button {
+                    Haptics.tap()
+                    if host.reachability(at: .now).isFinal { app.restart(host.id) } else { host.scene(active: true) }
+                } label: {
+                    Label("Reconnect", systemImage: "arrow.clockwise").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.action(.secondary))
+                .padding(.top, Space.m)
+            }
+        }
+    }
+
+    private var facts: [Fact] {
+        var facts = [
+            Fact(id: "Status", value: host.reachability(at: .now).label),
+            Fact(id: "Address", value: host.credentials.host, mono: true),
+        ]
+        if let version = host.hello?.version { facts.append(Fact(id: "Zoes", value: version, mono: true)) }
+        if let state = host.hostState {
+            facts.append(Fact(id: "Tailscale", value: state.tailnet ? "Connected" : "Off"))
+            facts.append(Fact(id: "Keeping awake", value: state.keepingAwake ? "On" : "Off"))
+            if let failed = state.upgradeFailed { facts.append(Fact(id: "Last update", value: "\(failed) failed", failed: true)) }
+        }
+        return facts
+    }
+
+    private var grants: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            SectionHeader("This iPhone can")
+            GroupCard(MacFacts.grants(host.hello?.scopes), separatorInset: Space.m) { grant in
+                GroupRow(grant.title, leading: { EmptyView() }, trailing: {
+                    if grant.allowed {
+                        Seal(size: 15)
+                    } else {
+                        Image(systemName: "xmark").font(.system(size: 12, weight: .semibold)).foregroundStyle(Palette.text3.color)
+                    }
+                })
+                .accessibilityElement(children: .combine)
+                .accessibilityValue(grant.allowed ? "Allowed" : "Not allowed")
+            }
+            Text("The Mac decides these in Zoes → Settings → Phone.")
+                .font(Typography.meta).foregroundStyle(Palette.text2.color).padding(.horizontal, Space.xs).padding(.top, Space.s)
+        }
+    }
+
+    private var forget: some View {
+        Button { forgetting = true } label: {
+            Text("Forget this Mac").font(Typography.rowTitle).foregroundStyle(Palette.red.color)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, Space.m)
+                .frame(minHeight: RowHeight.single)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .cardBackground()
     }
 }

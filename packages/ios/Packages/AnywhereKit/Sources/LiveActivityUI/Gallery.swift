@@ -3,88 +3,151 @@ import DesignSystem
 import Foundation
 import SwiftUI
 
-/// The Live Activity in each state the gallery renders: the Lock Screen and the Dynamic Island's compact, minimal and expanded forms.
+/// The Live Activity in each state the gallery renders: the Lock Screen's working and asking cards and the Dynamic Island's
+/// forms (16.1 to 16.3), and the other states the card can show.
 public enum LiveActivityGallery {
-    static let mac = MacActivity(mac: "mingos-mbp", macName: "Mingo's MacBook Pro")
+    static let mac = MacActivity(mac: "mingos-mbp", macName: "MacBook Pro")
 
     /// The states to review, by name.
     public static func states(now: Date = Date()) -> [(name: String, snapshot: ActivitySnapshot)] {
         let since = { (seconds: Double) in now.timeIntervalSince1970 - seconds }
-        let port = ActivityTitles.Entry(title: "Port the commit graph lanes", place: "anywhere · calm-otter")
-        let migration = ActivityTitles.Entry(title: "Approve the migration", place: "anywhere · calm-otter")
+        let build = ActivityTitles.Entry(title: "Live Activity for build status", place: "live-activity")
+        let wallet = ActivityTitles.Entry(title: "Wallet connect retry loop", place: "fix/wallet-retry")
         let flaky = ActivityTitles.Entry(title: "Fix the flaky timeline test", place: "anywhere · fix-login")
         return [
-            ("working", ActivitySnapshot(attributes: mac, state: .init(working: 2, needsYou: 0, unseen: 0,
-                top: .init(slot: "a-working", status: "working", sinceUnix: since(754), answerable: false)), isStale: false, entry: port)),
-            ("needs-you", ActivitySnapshot(attributes: mac, state: .init(working: 1, needsYou: 1, unseen: 1,
-                top: .init(slot: "a-needs", status: "needsYou", sinceUnix: since(180), verb: "Run", subject: "rm -rf build", answerable: true, request: "r-needs")),
-                isStale: false, entry: migration)),
+            ("working", ActivitySnapshot(attributes: mac, state: .init(working: 2, needsYou: 0, unseen: 3,
+                top: .init(slot: "a-working", status: "working", sinceUnix: since(134), answerable: false)), isStale: false, entry: build)),
+            ("needs-you", ActivitySnapshot(attributes: mac, state: .init(working: 1, needsYou: 2, unseen: 3,
+                top: .init(slot: "a-needs", status: "needsYou", sinceUnix: since(180), answerable: true, request: "r-needs")),
+                isStale: false, entry: wallet)),
+            ("needs-you-command", ActivitySnapshot(attributes: mac, state: .init(working: 1, needsYou: 2, unseen: 3,
+                top: .init(slot: "a-needs", status: "needsYou", sinceUnix: since(180), verb: "Allow Bash?", subject: "pnpm add -D @wallet/mock-provider", answerable: true, request: "r-needs")),
+                isStale: false, entry: wallet)),
             ("failed", ActivitySnapshot(attributes: mac, state: .init(working: 0, needsYou: 0, unseen: 2,
                 top: .init(slot: "a-failed", status: "failed", sinceUnix: since(540), answerable: false)), isStale: false, entry: flaky)),
             ("all-done", ActivitySnapshot(attributes: mac, state: .init(working: 0, needsYou: 0, unseen: 3), isStale: false, entry: ActivityTitles.fallback)),
             ("stale", ActivitySnapshot(attributes: mac, state: .init(working: 2, needsYou: 0, unseen: 0,
-                top: .init(slot: "a-working", status: "working", sinceUnix: since(1800), answerable: false)), isStale: true, entry: port)),
+                top: .init(slot: "a-working", status: "working", sinceUnix: since(1800), answerable: false)), isStale: true, entry: build)),
+            ("codex", ActivitySnapshot(attributes: mac, state: .init(working: 1, needsYou: 0, unseen: 0,
+                top: .init(slot: "a-codex", status: "working", sinceUnix: since(40), answerable: false)), isStale: false,
+                entry: .init(title: "Flight map arc rendering", place: "atlas", provider: "codex"))),
         ]
     }
 
     @MainActor public static var scenes: [GalleryScene] {
-        states().flatMap { state in
-            [false, true].map { dark in
-                GalleryScene("live-activity-\(state.name)\(dark ? "-dark" : "")", size: CGSize(width: 393, height: 760), dark: dark) {
-                    AnyView(ActivityBoard(snapshot: state.snapshot))
-                }
-            }
+        let all = Dictionary(uniqueKeysWithValues: states().map { ($0.name, $0.snapshot) })
+        let phone = CGSize(width: 393, height: 852)
+        return [
+            GalleryScene("d16.1", size: phone, dark: true) { AnyView(LockScreenBoard(snapshot: all["working"]!)) },
+            GalleryScene("d16.2", size: phone, dark: true) { AnyView(LockScreenBoard(snapshot: all["needs-you"]!)) },
+            GalleryScene("d16.3", size: phone, dark: true) { AnyView(IslandBoard(states: all)) },
+        ] + ["failed", "all-done", "stale"].map { name in
+            GalleryScene("live-activity-\(name)", size: phone, dark: true) { AnyView(LockScreenBoard(snapshot: all[name]!)) }
         }
     }
 }
 
-/// One state on a Lock Screen-like wallpaper, with the island's three forms under it.
+/// The Lock Screen with the activity on it: the wallpaper, the clock, the card, and the two corner buttons.
 @MainActor
-struct ActivityBoard: View {
+struct LockScreenBoard: View {
     let snapshot: ActivitySnapshot
-    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        VStack(spacing: Space.xl) {
-            LockScreenActivity(snapshot)
-                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: Radius.sheet, style: .continuous))
-                .padding(.horizontal, Space.m)
-            VStack(spacing: Space.m) {
-                HStack {
-                    IslandRegion.compactLeading(snapshot)
-                    Spacer(minLength: 126)
-                    IslandRegion.compactTrailing(snapshot)
-                }
-                .padding(.horizontal, Space.m)
-                .frame(height: 37)
-                .background(.black, in: Capsule())
-                .fixedSize()
-                IslandRegion.minimal(snapshot)
-                    .frame(width: 37, height: 37)
-                    .background(.black, in: Circle())
-                VStack(spacing: Space.s) {
-                    HStack(alignment: .top) {
-                        IslandRegion.expandedLeading(snapshot)
-                        Spacer()
-                        IslandRegion.expandedTrailing(snapshot)
-                    }
-                    IslandRegion.expandedCenter(snapshot)
-                    IslandRegion.expandedBottom(snapshot)
-                }
-                .padding(Space.l)
-                .background(.black, in: RoundedRectangle(cornerRadius: 42, style: .continuous))
-                .padding(.horizontal, Space.s)
-                .environment(\.colorScheme, .dark)
+        ZStack {
+            Color(red: 0.07, green: 0.06, blue: 0.12)
+            DitherBackground(.lockScreen)
+            VStack(spacing: 2) {
+                Text("Monday 30 November").font(.system(size: 15, weight: .semibold)).opacity(0.85)
+                Text("9:41").font(.system(size: 92, weight: .bold)).tracking(-1.8)
             }
+            .foregroundStyle(Token.fixed(0xF4F2FFFF).color)
+            .frame(maxHeight: .infinity, alignment: .top)
+            .padding(.top, 70)
+            LockScreenActivity(snapshot)
+                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+                .background(LockScreenActivity.background, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(.white.opacity(0.08), lineWidth: Border.width))
+                .padding(.horizontal, 12)
+                .frame(maxHeight: .infinity, alignment: .bottom)
+                .padding(.bottom, 118)
+            HStack {
+                corner("bolt")
+                Spacer()
+                corner("camera")
+            }
+            .padding(.horizontal, 46)
+            .frame(maxHeight: .infinity, alignment: .bottom)
+            .padding(.bottom, 48)
         }
-        .padding(.vertical, Space.xl)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .background(wallpaper.ignoresSafeArea())
+        .environment(\.colorScheme, .dark)
     }
 
-    var wallpaper: LinearGradient {
-        scheme == .dark
-            ? LinearGradient(colors: [Color(white: 0.16), Color(red: 0.1, green: 0.12, blue: 0.2)], startPoint: .top, endPoint: .bottom)
-            : LinearGradient(colors: [Color(red: 0.78, green: 0.84, blue: 0.95), Color(red: 0.93, green: 0.88, blue: 0.84)], startPoint: .top, endPoint: .bottom)
+    private func corner(_ symbol: String) -> some View {
+        Image(systemName: symbol).font(.system(size: 20)).foregroundStyle(.white)
+            .frame(width: 50, height: 50)
+            .background(.white.opacity(0.14), in: Circle())
+    }
+}
+
+/// The Dynamic Island's forms on a dark screen: expanded with an ask, then compact, minimal and expanded while working.
+@MainActor
+struct IslandBoard: View {
+    let states: [String: ActivitySnapshot]
+
+    var body: some View {
+        var one = states["needs-you"]!
+        one.state.needsYou = 1
+        return ZStack(alignment: .top) {
+            Color(red: 0.067, green: 0.067, blue: 0.063)
+            VStack(alignment: .leading, spacing: 22) {
+                form("Compact · running") {
+                    pill(width: 250) {
+                        IslandRegion.compactLeading(states["working"]!)
+                        Spacer()
+                        IslandRegion.compactTrailing(states["working"]!)
+                    }
+                }
+                form("Compact · needs you") {
+                    pill(width: 250) {
+                        IslandRegion.compactLeading(one)
+                        Spacer()
+                        IslandRegion.compactTrailing(one)
+                    }
+                }
+                form("Minimal · two activities") {
+                    HStack(spacing: 8) {
+                        pill(width: 170) { Spacer() }
+                        IslandRegion.minimal(states["codex"]!).frame(width: 37, height: 37).background(.black, in: Circle())
+                    }
+                }
+                form("Expanded · running") {
+                    IslandRegion.expanded(states["working"]!)
+                        .padding(.horizontal, 20).padding(.vertical, 16)
+                        .background(.black, in: RoundedRectangle(cornerRadius: 40, style: .continuous))
+                }
+            }
+            .padding(.horizontal, Space.l)
+            .padding(.top, 230)
+            IslandRegion.expanded(states["needs-you-command"]!)
+                .padding(.horizontal, 20).padding(.top, 18).padding(.bottom, 16)
+                .background(.black, in: RoundedRectangle(cornerRadius: 44, style: .continuous))
+                .padding(.horizontal, 11)
+                .padding(.top, 11)
+        }
+        .environment(\.colorScheme, .dark)
+    }
+
+    private func form<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(title).font(.system(size: 12, weight: .semibold)).foregroundStyle(Token.fixed(0xA8A8A2FF).color)
+            content().frame(maxWidth: .infinity)
+        }
+    }
+
+    private func pill<Content: View>(width: CGFloat, @ViewBuilder content: () -> Content) -> some View {
+        HStack(spacing: 8, content: content)
+            .padding(.horizontal, 10)
+            .frame(width: width, height: 37)
+            .background(.black, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
     }
 }

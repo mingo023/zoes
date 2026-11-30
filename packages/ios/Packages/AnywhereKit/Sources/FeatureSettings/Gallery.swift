@@ -8,15 +8,29 @@ import Wire
 
 public enum SettingsGallery {
     @MainActor public static var scenes: [GalleryScene] {
-        [false, true].flatMap { dark in
+        let tabs = [TabItem("Sessions", icon: .sessions, badge: 2), TabItem("Settings", icon: .gear)]
+        func screen(scrolled: Bool) -> AnyView {
+            let app = designApp()
+            let rows = app.hosts.map { NotificationsSection.Row(id: $0.id, name: $0.name, state: .registered, test: {}) }
+            return AnyView(
+                VStack(spacing: 0) {
+                    NavigationStack { SettingsView(app: app, center: NotificationsGallery.center(allowed: true), alerts: rows, scrolled: scrolled) }
+                    TabBar(tabs, selected: "Settings") { _ in }
+                }
+                .screenBackground())
+        }
+        return [
+            GalleryScene("d15.1", size: CGSize(width: 393, height: 890)) { screen(scrolled: false) },
+            GalleryScene("d15.3", size: CGSize(width: 393, height: 890)) { screen(scrolled: true) },
+            GalleryScene("d15.2", size: CGSize(width: 393, height: 890)) {
+                let app = designApp()
+                return AnyView(NavigationStack { MacSettingsView(app: app, host: app.hosts[0]) }.screenBackground())
+            },
+        ] + [false, true].flatMap { dark in
             let suffix = dark ? "-dark" : ""
             return [
                 GalleryScene("settings\(suffix)", dark: dark) {
                     AnyView(NavigationStack { SettingsView(app: sampleApp(), pair: {}) })
-                },
-                GalleryScene("settings-mac\(suffix)", dark: dark) {
-                    let app = sampleApp()
-                    return AnyView(NavigationStack { MacSettingsView(app: app, host: app.hosts[0]) })
                 },
                 GalleryScene("settings-mac-offline\(suffix)", dark: dark) {
                     let app = sampleApp()
@@ -24,6 +38,21 @@ public enum SettingsGallery {
                 },
             ]
         }
+    }
+
+    /// Two Macs online, as the design draws them: MacBook Pro with every phone scope but starting sessions.
+    @MainActor
+    static func designApp() -> AppModel {
+        let app = AppModel()
+        func mac(_ id: String, _ name: String, _ address: String, scopes: [Scope]) {
+            let hello = HelloOk(
+                serverId: id, hostname: name, protocolVersion: 3, caps: Caps.phone, protocol: .phone, scopes: scopes,
+                host: HostState(tailnet: true, keepingAwake: true), version: "0.1.13")
+            app.add(credentials(id, address, name), start: false).apply([.connected(hello)])
+        }
+        mac("d-mbp", "MacBook Pro", "100.84.12.7", scopes: [.observe, .drive, .approve])
+        mac("d-mini", "Mac mini", "100.84.12.8", scopes: [.observe, .drive, .approve, .spawn])
+        return app
     }
 
     /// Three Macs: one online with the sample snapshot, one dropped 12 s ago, one that revoked this phone.

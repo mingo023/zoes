@@ -122,11 +122,30 @@ struct AutomationTextTests {
         #expect(AutomationText.trigger(off, now: Sample.now, timeZone: utc) == "Every 12 hours")
     }
 
-    @Test("the last run says what needs a look, or when a good one ran")
+    @Test("the last run says what needs a look, or how it ended and how long ago")
     func last() {
         let runs = Sample.automations.runs
-        #expect(AutomationText.last(runs[0], now: Sample.now, timeZone: utc) == "Working")
-        #expect(AutomationText.last(runs[1], now: Sample.now, timeZone: utc) == "Fri 09:00")
+        #expect(AutomationText.last(runs[0], now: Sample.now) == "Running")
+        #expect(AutomationText.last(runs[1], now: Sample.now) == "Succeeded · yesterday")
+        let failed = Run(id: "r", automationId: "a", status: .failed, trigger: "schedule", startedAt: Sample.now - 3 * 3_600_000)
+        #expect(AutomationText.last(failed, now: Sample.now) == "Failed · 3h ago")
+    }
+
+    @Test("a run's age reads in minutes, hours, yesterday, then days")
+    func ago() {
+        let minute = 60_000
+        let ages = [0, 5 * minute, 6 * 60 * minute, 30 * 60 * minute, 72 * 60 * minute].map { AutomationText.ago(1_000_000_000 - $0, now: 1_000_000_000) }
+        #expect(ages == ["just now", "5m ago", "6h ago", "yesterday", "3d ago"])
+    }
+
+    @Test("a good run shows the seal, one that needs a look its status, a skipped one nothing")
+    func mark() {
+        let mark = { (status: RunStatus) in AutomationText.mark(Run(id: "r", automationId: "a", status: status, trigger: "schedule", startedAt: 0)) }
+        #expect(mark(.succeeded) == .seal)
+        #expect(mark(.failed) == .status(.failed))
+        #expect(mark(.running) == .status(.working))
+        #expect(mark(.waiting) == .status(.needsYou))
+        #expect(mark(.skipped) == nil)
     }
 }
 
