@@ -60,6 +60,7 @@ extension NewSessionView {
             #endif
         }
         .frame(width: 32, height: 32)
+        .clipShape(Circle())
         .contentShape(Rectangle().inset(by: -6))
     }
 
@@ -182,7 +183,7 @@ extension NewSessionView {
         if let open, [.attach, .agent, .model, .access].contains(open) {
             Group {
                 switch open {
-                case .attach: attachMenu
+                case .attach: AttachMenuStandIn()
                 case .agent: agentMenu
                 case .model: modelMenu
                 default: accessMenu
@@ -200,17 +201,6 @@ extension NewSessionView {
                 .anchoredAbove(gap: 8)
                 .transition(.scale(scale: 0.96, anchor: .bottomLeading).combined(with: .opacity))
         }
-    }
-
-    /// Stands in for the system menu the + opens on a phone, so the gallery can show it.
-    private var attachMenu: some View {
-        MenuCard([
-            MenuSection(items: [
-                MenuItem("Photo Library", icon: .photo) {}, MenuItem("Take Photo", icon: .camera) {},
-                MenuItem("Choose File", icon: .read) {}, MenuItem("Paste Image", icon: .copy) {},
-            ])
-        ], width: 220)
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var agentMenu: some View {

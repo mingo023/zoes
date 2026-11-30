@@ -20,6 +20,17 @@ struct LaunchRowTests {
         #expect(LaunchRow.rows(nil).map(\.label) == ["Asking your Mac"])
     }
 
+    @Test("a failed launch gives its reason on the step that failed, or on the first row when no step ran")
+    func failureReason() {
+        var failed = creation(["prepare", "verify"], failed: true)
+        failed.error = ServerError(message: "Couldn't create the worktree", detail: "fatal: already checked out")
+        #expect(LaunchRow.rows(failed).map(\.note).prefix(2) == [nil, "fatal: already checked out"])
+        var early = creation([], failed: true)
+        early.error = ServerError(message: "Mac unreachable", detail: "")
+        let first = LaunchRow.rows(early).first
+        #expect(first?.mark == .failed && first?.note == "Mac unreachable")
+    }
+
     @Test("the bar fills with the steps done and half the running one, from empty until the Mac reports a step")
     func progress() {
         #expect(LaunchRow.progress(nil) == 0)

@@ -216,7 +216,7 @@ struct NewSessionView: View {
         }
     }
 
-    var startBlocked: Bool { requestId != nil || !online || providers == nil || problem != nil || images.blocksStart }
+    var startBlocked: Bool { requestId != nil || !online || providers == nil || (problem != nil && !preview.noProject) || images.blocksStart }
 
     private func load() async {
         providersError = nil

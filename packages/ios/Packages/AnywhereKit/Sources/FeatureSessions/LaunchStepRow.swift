@@ -13,9 +13,11 @@ struct LaunchStepRow: View {
         if let note = row.note {
             GroupRow(row.label, leading: { mark }, meta: { Text(note).font(Typography.meta).foregroundStyle(Palette.text2.color) }, trailing: { took })
                 .foregroundStyle(title.color)
+                .opacity(row.mark == .later ? 0.65 : 1)
         } else {
             GroupRow(row.label, leading: { mark }, trailing: { took })
                 .foregroundStyle(title.color)
+                .opacity(row.mark == .later ? 0.65 : 1)
         }
     }
 
