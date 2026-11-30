@@ -26,7 +26,8 @@ struct ConfirmView: View {
             PairingBar(.chevronLeft, label: "Back") { model.path = [] }.fromScreenTop(54)
             ScrollView {
                 VStack(spacing: 0) {
-                    Icon.laptop.image(size: 36).font(.system(size: 32, weight: .light)).foregroundStyle(Palette.text.color)
+                    LaptopOutline().stroke(Palette.text.color, style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round))
+                        .frame(width: 32, height: 24)
                         .frame(width: 88, height: 88)
                         .cardBackground(radius: 24)
                         .accessibilityHidden(true)
@@ -37,10 +38,16 @@ struct ConfirmView: View {
                     Text(link.host).font(.system(size: 12.5, weight: .medium, design: .monospaced)).foregroundStyle(Palette.text2.color)
                         .textSelection(.enabled).padding(.top, 6)
                     GroupCard(Self.points) { point in
-                        GroupRow(point.title, leading: { RowIcon(point.icon) }, meta: {
-                            Text(point.detail).textStyle(.meta).foregroundStyle(Palette.text2.color).fixedSize(horizontal: false, vertical: true)
-                        }, trailing: { EmptyView() })
-                        .padding(.vertical, Space.xs)
+                        HStack(spacing: Space.m) {
+                            RowIcon(point.icon)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(point.title).font(Typography.rowTitle).foregroundStyle(Palette.text.color)
+                                Text(point.detail).textStyle(.meta).foregroundStyle(Palette.text2.color).fixedSize(horizontal: false, vertical: true)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        .padding(.horizontal, Space.m)
+                        .padding(.vertical, Space.s)
                     }
                     .padding(.top, 28)
                     if case .failed(let failure) = model.phase {

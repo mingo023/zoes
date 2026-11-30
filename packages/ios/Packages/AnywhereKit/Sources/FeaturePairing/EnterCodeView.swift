@@ -23,7 +23,7 @@ struct EnterCodeView: View {
                 Button("Next", action: next)
                     .buttonStyle(.plain)
                     .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle((link == nil ? Palette.text3 : Palette.text).color)
+                    .foregroundStyle((link == nil ? Palette.text2 : Palette.text).color)
                     .disabled(link == nil)
                     .padding(.horizontal, 4)
             }
@@ -36,13 +36,14 @@ struct EnterCodeView: View {
                     field("Mac address", prompt: "100.101.102.103", text: $host, mono: true, caption: "The Mac’s Tailscale address or name. Port 4517 is added if you leave it out.")
                     field("Code", prompt: "22 letters and digits", text: $code, caption: "Your Mac shows it under the QR code.", submit: next)
                         .padding(.top, Space.xl)
-                    PasteButton(payloadType: String.self) { strings in
-                        Task { @MainActor in pasteFound = strings.first.map { model.open($0) } ?? false }
+                    Button(action: paste) {
+                        Label { Text("Paste") } icon: { Icon.clip.image(size: 16) }
+                            .textStyle(.rowTitle)
+                            .foregroundStyle(Palette.text.color)
+                            .frame(maxWidth: .infinity, minHeight: 44)
                     }
-                    .labelStyle(.titleAndIcon)
-                    .buttonBorderShape(.roundedRectangle(radius: Radius.card))
-                    .tint(Palette.text.color)
-                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .buttonStyle(.plain)
+                    .cardBackground(radius: Radius.card)
                     .padding(.top, Space.xl)
                     Text(pasteFound ? "Paste the pairing link or the line pocketd pair prints." : "There’s no pairing code in what you copied.")
                         .textStyle(.meta)
@@ -65,6 +66,15 @@ struct EnterCodeView: View {
             EntryField(prompt: prompt, text: text, mono: mono, label: title, onSubmit: submit)
             Text(caption).textStyle(.meta).foregroundStyle(Palette.text2.color).padding(.horizontal, 4).padding(.top, Space.s)
         }
+    }
+
+    private func paste() {
+        #if os(iOS)
+            let copied = UIPasteboard.general.string
+        #else
+            let copied = NSPasteboard.general.string(forType: .string)
+        #endif
+        pasteFound = copied.map { model.open($0) } ?? false
     }
 
     private func next() {

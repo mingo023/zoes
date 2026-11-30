@@ -35,10 +35,9 @@ struct LaunchProgress: View {
                         }
                     }
                     .multilineTextAlignment(.center)
-                    .padding(.top, 96)
+                    .padding(.top, 46)
                     LaunchSteps(rows: rows, progress: LaunchRow.progress(creation), started: creation?.started, ended: creation?.ended)
                         .padding(.top, Space.xl)
-                    if let error { LaunchError(message: error.message, detail: error.detail).padding(.top, Space.m) }
                 }
                 .padding(.horizontal, Space.l)
                 .padding(.bottom, Space.l)
@@ -127,10 +126,12 @@ struct LaunchRow: Hashable {
         let failed = creation?.error != nil
         let waiting = creation?.waiting == true
         var rows: [LaunchRow] = []
-        if steps.isEmpty && !failed && !waiting { rows.append(LaunchRow(label: "Asking your Mac", mark: .running)) }
+        let reason = creation?.error.map { $0.detail.flatMap { $0.isEmpty ? nil : $0 } ?? $0.message }
+        if steps.isEmpty && !waiting { rows.append(LaunchRow(label: "Asking your Mac", note: reason, mark: failed ? .failed : .running)) }
         for (i, step) in steps.enumerated() {
             let mark: Mark = i < steps.count - 1 || creation?.done == true ? .done : failed ? .failed : waiting ? .done : .running
-            rows.append(LaunchRow(label: SessionText.step(step.step), note: step.note, mark: mark, took: creation?.took(i)))
+            let note = mark == .failed ? reason : step.note
+            rows.append(LaunchRow(label: SessionText.step(step.step), note: note, mark: mark, took: creation?.took(i)))
         }
         if let creation, waiting { rows.append(LaunchRow(label: SessionText.creating(creation), mark: .running)) }
         return rows + SessionText.stepsLeft(after: steps.last?.step, order: order(creation)).map { LaunchRow(label: SessionText.step($0), mark: .later) }
@@ -171,7 +172,7 @@ private struct LaunchSteps: View {
                 Spacer(minLength: Space.s)
                 if let started {
                     HStack(spacing: 4) {
-                        Image(systemName: "clock").font(.system(size: 11))
+                        Image(systemName: "stopwatch").font(.system(size: 11))
                         TimelineView(.periodic(from: started, by: 1)) { context in
                             Text(TimeText.stopwatch(seconds: Int((ended ?? context.date).timeIntervalSince(started))))
                         }
@@ -183,7 +184,7 @@ private struct LaunchSteps: View {
             .foregroundStyle(Palette.text2.color)
             .padding(.bottom, Space.s)
             GeometryReader { g in
-                Capsule().fill((ended != nil ? Palette.redBar : Palette.text).color).frame(width: max(g.size.width * progress, progress > 0 ? 4 : 0))
+                Capsule().fill((ended != nil ? Palette.redBar : Palette.text).color).frame(width: max(g.size.width * progress, 4))
             }
             .frame(height: 4)
             .background(Palette.fill.color, in: Capsule())
@@ -198,21 +199,5 @@ private struct LaunchSteps: View {
     private func stage(_ at: Int?) -> String {
         guard let at, progress > 0 else { return "Waiting for the first step" }
         return rows.count > 1 ? "Step \(at + 1) of \(rows.count)" : "Step 1"
-    }
-}
-
-@MainActor
-private struct LaunchError: View {
-    let message: String
-    let detail: String?
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: Space.xs) {
-            Text(message).font(Typography.footnote).foregroundStyle(Palette.red.color)
-            if let detail, !detail.isEmpty { Text(detail).font(Typography.code).foregroundStyle(Palette.text2.color) }
-        }
-        .padding(Space.m)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Palette.redBackground.color, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
     }
 }
