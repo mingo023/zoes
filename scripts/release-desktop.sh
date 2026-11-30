@@ -69,10 +69,10 @@ publish() {
   done
   "$ROOT/scripts/upload-r2.sh" "v$VERSION" "$ARCHIVE"
   gh release upload "v$VERSION" "$ARCHIVE" --repo "$REPO" --clobber
-  case "$VERSION" in
-    *-*) ;;
-    *) "$ROOT/scripts/upload-r2.sh" latest "$ARCHIVE" ;;
-  esac
+  # An older tag's run that ends last mustn't replace a newer archive.
+  if [ "$(gh release view --repo "$REPO" --json tagName -q .tagName)" = "v$VERSION" ]; then
+    "$ROOT/scripts/upload-r2.sh" latest "$ARCHIVE"
+  fi
 }
 
 main() {
