@@ -1,5 +1,6 @@
 use crate::desktop::Desktop;
 use crate::git_ui::pull_request::tally;
+use crate::org_avatars::OrgAvatars;
 use git::github::{self, GhProblem, GhStatus, Pr, PrState};
 use gpui_kit::*;
 use std::collections::HashMap;
@@ -11,7 +12,7 @@ const OTHERS_EVERY: Duration = Duration::from_secs(5 * 60);
 const GH_TURN: Duration = Duration::from_secs(60);
 pub(crate) const MERGED_BG: Token = Token::fixed(0x8250df1f);
 
-/// Each worktree's PR as `gh` last reported it, and when it was asked.
+/// Each worktree's PR as `gh` last reported it, and when it was asked, and each project's GitHub owner picture.
 #[derive(Default)]
 pub(crate) struct PullRequests {
     by_tree: HashMap<String, (Instant, Option<Arc<Pr>>)>,
@@ -23,6 +24,7 @@ pub(crate) struct PullRequests {
     failed: HashMap<String, Instant>,
     /// What the last Settings check of `gh` found; `Some(None)` while it runs.
     pub(crate) gh: Option<Option<GhStatus>>,
+    pub(crate) org_avatars: OrgAvatars,
 }
 
 /// What the Changes menu offers for the tree on screen.

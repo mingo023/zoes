@@ -433,7 +433,7 @@ impl Desktop {
 
     /// The project's tile mark, with its organization's picture, else `letters`, where it has no icon of its own.
     pub fn project_mark(&self, path: &str, letters: String) -> ui::Mark {
-        util::mark(self.store.repos.get(path).and_then(|r| r.icon.as_ref()), self.org_avatars.path(path), letters)
+        util::mark(self.store.repos.get(path).and_then(|r| r.icon.as_ref()), self.prs.org_avatars.path(path), letters)
     }
 
     pub(crate) fn keep_project(&mut self, p: &str, cx: &mut Context<Self>) {

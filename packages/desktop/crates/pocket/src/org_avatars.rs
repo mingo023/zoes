@@ -25,7 +25,7 @@ impl OrgAvatars {
 impl Desktop {
     /// Fetches each new project's owner picture. A project `readable` rejects, on a host not connected, isn't marked seen, so a later call retries it.
     pub(crate) fn fetch_org_avatars(&mut self, readable: fn(&str) -> bool, cx: &mut Context<Self>) {
-        let wanted = self.org_avatars.ask(self.store.projects.iter().map(String::as_str).filter(|&p| readable(p)));
+        let wanted = self.prs.org_avatars.ask(self.store.projects.iter().map(String::as_str).filter(|&p| readable(p)));
         if wanted.is_empty() {
             return;
         }
@@ -37,7 +37,7 @@ impl Desktop {
                 return;
             }
             this.update(cx, |d, cx| {
-                d.org_avatars.saved.extend(saved);
+                d.prs.org_avatars.saved.extend(saved);
                 cx.notify();
             })
             .ok();

@@ -42,7 +42,6 @@ use crate::modals::{add_project, clone_project, new_session};
 use crate::models::Models;
 use crate::notch::Notch;
 use crate::open_in::OpenIn;
-use crate::org_avatars::OrgAvatars;
 use crate::palette::Palette;
 use crate::panels::Panels;
 use crate::removal::Removals;
@@ -83,7 +82,6 @@ pub struct Desktop {
     pub(crate) creates: Entity<Creates>,
     pub(crate) removals: Removals,
     pub(crate) renames: Renames,
-    pub(crate) org_avatars: OrgAvatars,
     pub(crate) agents: Agents,
     pub(crate) models: Models,
     pub(crate) store: Store,
@@ -310,7 +308,6 @@ impl Desktop {
             creates,
             removals: Removals::default(),
             renames: Renames::default(),
-            org_avatars: OrgAvatars::default(),
             agents: Agents::default(),
             models: Models::default(),
             project: store.projects.first().cloned(),
