@@ -63,6 +63,8 @@ final class ScrollState {
     var seen: RowFrame?
     var firstId: String?
     var snapLimit = SnapLimit()
+    /// A gallery scene's row to scroll back to once the list first lays out, which lands it at the end.
+    var start: String?
 }
 
 /// The jump pill and the sticky card, read only by their overlays: a change to them redraws those, not the list.
@@ -161,8 +163,7 @@ struct TranscriptView: View {
                     scroll.proxy = proxy
                     scroll.viewport = outer.size.height
                     if let startAt {
-                        scroll.following = false
-                        proxy.scrollTo(startAt, anchor: .top)
+                        scroll.start = startAt
                     } else {
                         proxy.scrollTo(endId, anchor: .bottom)
                     }
@@ -228,6 +229,12 @@ struct TranscriptView: View {
 
     /// Rows moved: the jump pill, the sticky card and the pin follow, and the list keeps to the tail if it was there.
     private func laidOut(_ frames: [RowFrame]) {
+        if let start = scroll.start, !frames.isEmpty {
+            scroll.start = nil
+            scroll.following = false
+            scroll.proxy?.scrollTo(start, anchor: .top)
+            return
+        }
         let viewport = scroll.viewport
         let end = frames.first { $0.ix == RowFrame.end }
         let distance = end.map { $0.minY - viewport } ?? .infinity
