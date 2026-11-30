@@ -2,7 +2,6 @@ import DesignSystem
 import SwiftUI
 import Wire
 
-/// One PR in a list: its number and worktree over its title, and at the end how its checks stand.
 @MainActor
 struct PullRequestRow: View, Equatable {
     let item: PrItem

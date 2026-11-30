@@ -1,9 +1,7 @@
 import Domain
 import SwiftUI
 
-/// An agent's official mark on a soft rounded tile: ink on a neutral tile, Claude Code, omp and Antigravity on a light
-/// tint of their brand colour. A tile shows only the mark; state lives at the row's trailing edge. `running` circles it
-/// with a turning light, the "working" ring.
+/// A tile shows only the mark; state lives at the row's trailing edge.
 @MainActor
 public struct AgentTile: View {
     let provider: String
@@ -45,7 +43,6 @@ public struct AgentTile: View {
         }
     }
 
-    /// The working ring: a hairline band 2.5pt off the tile in a faint tint of the mark, a light turning round it every 1.4s.
     private func ring(_ ink: Token, radius: CGFloat) -> some View {
         let shape = RoundedRectangle(cornerRadius: radius + 4, style: .continuous)
         return ZStack {
@@ -63,10 +60,10 @@ public struct AgentTile: View {
         .allowsHitTesting(false)
     }
 
-    /// The mark's share of the tile: a 16pt tile gives it more room, as the desktop's does.
+    /// A 16pt tile gives the mark more room, as the desktop's does.
     nonisolated static func markScale(_ size: CGFloat) -> CGFloat { size <= 16 ? 0.72 : 0.62 }
 
-    /// The mark scaled to fill its 24-unit box on its longer side, centred, so every agent's sits at the same size.
+    /// Scaled on its longer side so every agent's mark sits at the same size.
     nonisolated static func fitted(_ shape: Path) -> Path {
         let box = shape.boundingRect
         guard box.width > 0, box.height > 0 else { return shape }

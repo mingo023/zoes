@@ -3,7 +3,6 @@ import DesignSystem
 import SwiftUI
 import Wire
 
-/// The reply composer, posted to GitHub as the Mac's gh account. What isn't sent stays as the thread's draft.
 @MainActor
 struct ReplySheet: View {
     let thread: ReviewThread

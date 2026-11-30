@@ -7,7 +7,6 @@ import SwiftUI
     import AppKit
 #endif
 
-/// The bar under picked lines: Done, how many lines, Copy, and Ask in Chat when the screen can send them.
 @MainActor
 struct PickBar: View {
     let quote: CodeQuote
@@ -22,7 +21,7 @@ struct PickBar: View {
         FloatingBar {
             Button("Done", action: close).buttonStyle(BarButtonStyle()).fixedSize()
             Text("\(count) line\(count == 1 ? "" : "s")")
-                .font(Typography.footnote.monospacedDigit())
+                .font(Typography.body.monospacedDigit())
                 .foregroundStyle(Palette.text3.color)
                 .lineLimit(1)
                 .layoutPriority(-1)
@@ -30,8 +29,8 @@ struct PickBar: View {
             Button {
                 copy()
             } label: {
-                HStack(spacing: 6) {
-                    (copied ? Icon.check : Icon.copy).image(size: 14)
+                HStack(spacing: Space.s) {
+                    (copied ? Icon.check : Icon.copy).image(size: 10).font(.system(size: 10, weight: .semibold))
                     Text(copied ? "Copied" : "Copy")
                 }
             }
@@ -42,8 +41,8 @@ struct PickBar: View {
                     ask(quote)
                     close()
                 } label: {
-                    HStack(spacing: 6) {
-                        Icon.quote.image(size: 14)
+                    HStack(spacing: Space.s) {
+                        Icon.sessions.image(size: 10).font(.system(size: 10, weight: .semibold))
                         Text("Ask in Chat")
                     }
                 }

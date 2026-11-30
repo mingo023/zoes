@@ -8,12 +8,7 @@ extension View {
     @ViewBuilder
     func macSwitcher(app: AppModel, navigator: Navigator, shown: Bool) -> some View {
         if shown {
-            environment(
-                \.macSwitch,
-                MacSwitch(
-                    othersWaiting: OtherMacs.waiting(
-                        Dictionary(app.hosts.map { ($0.id, $0.sessions.upNext.count) }, uniquingKeysWith: { $1 }), selected: navigator.macId)
-                ) { AnyView(MacMenu(app: app, navigator: navigator)) })
+            environment(\.macSwitch, MacMenu.macSwitch(app: app, navigator: navigator))
         } else {
             self
         }
@@ -27,30 +22,27 @@ enum OtherMacs {
     }
 }
 
-@MainActor
-struct MacMenu: View {
-    let app: AppModel
-    let navigator: Navigator
-
-    var body: some View {
-        ForEach(app.hosts) { host in
-            Button {
+enum MacMenu {
+    @MainActor
+    static func macSwitch(app: AppModel, navigator: Navigator) -> MacSwitch {
+        let upNext = Dictionary(app.hosts.map { ($0.id, $0.sessions.upNext.count) }, uniquingKeysWith: { $1 })
+        let macs: [MacSwitch.Mac] = app.hosts.map { host in
+            let reachability = host.reachability(at: .now)
+            return MacSwitch.Mac(
+                id: host.id, name: host.name, detail: detail(upNext: host.sessions.upNext.count, reachability: reachability),
+                tone: reachability.tone, current: host.id == navigator.macId)
+        }
+        var terminals: (@MainActor () -> Void)?
+        if let mac = app.hosts.first(where: { $0.id == navigator.macId })?.mac {
+            terminals = { navigator.push(.terminals(mac: mac)) }
+        }
+        return MacSwitch(
+            othersWaiting: OtherMacs.waiting(upNext, selected: navigator.macId), macs: macs,
+            select: { id in
                 Haptics.tap()
-                navigator.select(mac: host.id)
-            } label: {
-                Label {
-                    Text(host.name)
-                    Text(Self.detail(upNext: host.sessions.upNext.count, reachability: host.reachability(at: .now)))
-                } icon: {
-                    Image(systemName: host.id == navigator.macId ? "checkmark" : "laptopcomputer")
-                }
-            }
-        }
-        Divider()
-        Button("Pair another Mac", systemImage: "plus") { navigator.pairing = PairingRequest() }
-        if let host = app.hosts.first(where: { $0.id == navigator.macId }) {
-            Button("Terminals", systemImage: Icon.terminal.systemName) { navigator.push(.terminals(mac: host.mac)) }
-        }
+                navigator.select(mac: id)
+            },
+            pair: { navigator.pairing = PairingRequest() }, terminals: terminals)
     }
 
     /// A Mac's line under its name: what waits on it and how its link reads.

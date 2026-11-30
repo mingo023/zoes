@@ -6,7 +6,6 @@ import Stores
 import SwiftUI
 import Wire
 
-/// Scenes `d<id>` are the frames of design page 07, from the design's own files, commits and diff.
 public enum GitGallery {
     @MainActor public static var scenes: [GalleryScene] {
         [false, true].flatMap { dark in
@@ -24,6 +23,20 @@ public enum GitGallery {
                     }
                 },
                 GalleryScene("d8.3\(suffix)", dark: dark) { screen { ChangesScreen(host: $0, mac: Sample.mac, tree: Sample.tree, scopeMenu: true) } },
+                // Select mode with files of both sections picked, so the bar offers Unstage, Discard and Stage.
+                GalleryScene("git-changes-select\(suffix)", dark: dark) {
+                    screen {
+                        ChangesScreen(
+                            host: $0, mac: Sample.mac, tree: Sample.tree,
+                            selected: ["staged:src/wallet/connect.ts", "changes:src/wallet/retry.test.ts", "changes:package.json"])
+                    }
+                },
+                GalleryScene("git-changes-tree\(suffix)", dark: dark) {
+                    screen { ChangesScreen(host: $0, mac: Sample.mac, tree: Sample.tree, defaults: Design.treeDefaults) }
+                },
+                GalleryScene("git-changes-tree-menu\(suffix)", dark: dark) {
+                    screen { ChangesScreen(host: $0, mac: Sample.mac, tree: Sample.tree, scopeMenu: true, defaults: Design.treeDefaults) }
+                },
                 GalleryScene("d9.1\(suffix)", dark: dark) { screen { DiffScreen(host: $0, tree: Sample.tree, path: Design.connect, at: .working, files: .list(Design.staged)) } },
                 GalleryScene("d9.2\(suffix)", dark: dark) {
                     screen { DiffScreen(host: $0, tree: Sample.tree, path: Design.connect, at: .working, files: .list(Design.staged), open: { _ in }, picked: 3...7) }
@@ -69,14 +82,19 @@ public enum GitGallery {
     }
 }
 
-/// What the design's frames show: six files on fix/wallet-retry, the diff of connect.ts, seven commits of its history.
 private enum Design {
     static let connect = "src/wallet/connect.ts"
     static let staged = [connect, "src/wallet/session.ts", "src/util/backoff.ts"]
-    /// A store of the gallery's own, with All Branches on.
     static var defaults: UserDefaults {
         let defaults = UserDefaults(suiteName: "anywhere.gallery.git") ?? .standard
         defaults.set(true, forKey: "git.history.all")
+        return defaults
+    }
+
+    /// A store of the gallery's own, with the tree view on.
+    static var treeDefaults: UserDefaults {
+        let defaults = UserDefaults(suiteName: "anywhere.gallery.git.tree") ?? .standard
+        defaults.set(true, forKey: "git.changes.tree")
         return defaults
     }
 

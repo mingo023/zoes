@@ -3,8 +3,7 @@ import DiffModel
 import Observation
 import Stores
 
-/// The commit being written: its message, whether it amends, and the menu held on Commit. Read by the composer and the
-/// menu over the screen, each its own view, so typing redraws only the composer.
+/// Shared by the composer and the menu, each its own view, so typing redraws only the composer.
 @MainActor
 @Observable
 final class CommitDraft {
@@ -13,7 +12,6 @@ final class CommitDraft {
     var note: String?
     var menuOpen = false
 
-    /// What Commit does now: nothing, ask for the message, ask to stage first, or run `kind` and tidy up after it.
     func commit(_ kind: CommitKind, store: GitStore, changes: TreeChanges, askMessage: () -> Void, dismissKeyboard: () -> Void) {
         let totals = changes.head?.totals ?? .init(files: 0, added: 0, removed: 0, staged: 0)
         switch Composer.step(totals: totals, kind: kind, message: message, busy: changes.busy != nil, commitAll: changes.head?.commitAll ?? true) {

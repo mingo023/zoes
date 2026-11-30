@@ -1,10 +1,8 @@
 import SwiftUI
 
-/// One choice of a `SegmentedControl`.
 public struct Segment: Identifiable, Hashable, Sendable {
     public let id: String
     public let title: String
-    /// A grey line under the title ("New branch from main"); any segment with one makes the control 52pt.
     public let hint: String?
     public let mono: Bool
 
@@ -16,7 +14,6 @@ public struct Segment: Identifiable, Hashable, Sendable {
     }
 }
 
-/// The design's segmented control: equal segments on `fill`, the picked one raised on a hairline. 36pt, or 52pt with hints.
 @MainActor
 public struct SegmentedControl: View {
     let segments: [Segment]

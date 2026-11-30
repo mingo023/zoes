@@ -5,11 +5,9 @@ import Stores
 import SwiftUI
 import Wire
 
-/// The composer card and the place pills under it, with the menus that open from them.
 extension NewSessionView {
     private static let composerSpace = "composer"
 
-    // MARK: Composer
 
     var composer: some View {
         let shape = RoundedRectangle(cornerRadius: Radius.composer, style: .continuous)
@@ -125,10 +123,7 @@ extension NewSessionView {
         .confirmsFullAccess($confirmingStart, who: AgentName.label(draft.provider.rawValue), action: "Start with Full") { start() }
     }
 
-    // MARK: Place
 
-    /// The project, where it runs (a new Worktree or Local, or the workspace it was asked from), and the branch a new
-    /// worktree starts from.
     var placeRow: some View {
         HStack(spacing: Space.s) {
             Button { toggle(.project) } label: {
@@ -167,7 +162,6 @@ extension NewSessionView {
         if case .pr = draft.source { .prOpen } else { .branch }
     }
 
-    /// The base a new branch starts from, or the branch or pull request it opens.
     private var branchLabel: String {
         switch draft.source {
         case .new: return draft.base ?? Places.defaultBase(project: project, branches: branches) ?? "Default"
@@ -176,7 +170,6 @@ extension NewSessionView {
         }
     }
 
-    // MARK: Menus
 
     @ViewBuilder
     private var composerMenu: some View {
@@ -272,11 +265,10 @@ extension NewSessionView {
 }
 
 extension Places.Option {
-    /// The icon its pill and menu row show.
     var symbol: Icon {
         switch icon {
         case "worktree": .worktree
-        case "laptopcomputer": .laptop
+        case "laptop": .laptop
         default: .folder
         }
     }

@@ -2,7 +2,6 @@ import DesignSystem
 import Domain
 import SwiftUI
 
-/// An SVG drawn on its squares, with its source in a card under it.
 @MainActor
 struct SVGPreview: View {
     let source: String

@@ -1,11 +1,10 @@
 import SwiftUI
 
-/// One tab of `TabBar`.
 public struct TabItem: Identifiable, Hashable, Sendable {
     public var id: String { title }
     public let title: String
     public let icon: Icon
-    /// The red count on its icon; nil or 0 shows none.
+    /// Nil or 0 shows none.
     public let badge: Int?
 
     public init(_ title: String, icon: Icon, badge: Int? = nil) {
@@ -15,8 +14,6 @@ public struct TabItem: Identifiable, Hashable, Sendable {
     }
 }
 
-/// The tab bar's look (2.1): a translucent `surface` bar over a hairline, each tab an icon over a 10pt label, the
-/// selected one in ink and the rest in `text3`, with a red count badge. 49pt tall above the home indicator.
 @MainActor
 public struct TabBar: View {
     let items: [TabItem]
@@ -63,7 +60,6 @@ public struct TabBar: View {
     }
 }
 
-/// The red count on a tab's icon.
 @MainActor
 public struct TabBadge: View {
     let count: Int

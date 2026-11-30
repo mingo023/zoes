@@ -3,8 +3,7 @@ import DiffModel
 import SwiftUI
 
 extension View {
-    /// A row of a section's card: its surface, the card's rounded ends and hairline edge, and the separator under all but
-    /// the last. Drawn per row, so the card can be a lazy stack.
+    /// Drawn per row, so the card can be a lazy stack.
     func cell(_ line: ChangeLine) -> some View {
         cell(first: line.first, last: line.last)
     }
@@ -29,7 +28,6 @@ extension View {
     }
 }
 
-/// A section's title and count, which fold it, and Stage All or Unstage All.
 @MainActor
 struct ChangeSectionHeader: View {
     let section: ChangeSection

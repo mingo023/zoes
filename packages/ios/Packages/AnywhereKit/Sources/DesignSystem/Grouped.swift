@@ -8,14 +8,39 @@ extension View {
     }
 }
 
-/// The screen title's way to another Mac: a list that holds the menu's content, supplied by the shell.
 public struct MacSwitch {
-    public let othersWaiting: Bool
-    public let menu: @MainActor () -> AnyView
+    public struct Mac: Identifiable, Sendable {
+        public let id: String
+        public let name: String
+        public let detail: String
+        public let tone: LinkTone
+        public let current: Bool
 
-    public init(othersWaiting: Bool, menu: @escaping @MainActor () -> AnyView) {
+        public init(id: String, name: String, detail: String, tone: LinkTone, current: Bool) {
+            self.id = id
+            self.name = name
+            self.detail = detail
+            self.tone = tone
+            self.current = current
+        }
+    }
+
+    public let othersWaiting: Bool
+    public let macs: [Mac]
+    public let select: @MainActor (String) -> Void
+    public let pair: @MainActor () -> Void
+    /// Nil with no Mac selected.
+    public let terminals: (@MainActor () -> Void)?
+
+    public init(
+        othersWaiting: Bool, macs: [Mac], select: @escaping @MainActor (String) -> Void, pair: @escaping @MainActor () -> Void,
+        terminals: (@MainActor () -> Void)?
+    ) {
         self.othersWaiting = othersWaiting
-        self.menu = menu
+        self.macs = macs
+        self.select = select
+        self.pair = pair
+        self.terminals = terminals
     }
 }
 

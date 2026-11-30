@@ -1,12 +1,10 @@
-/// The lines of the hunk a thread is on, each with its place in the file.
 enum HunkLines {
     struct Line: Hashable {
         let number: Int?
         let text: String
     }
 
-    /// Numbers `lines` counting back from `line`, the thread's own, on the side it is on: removed lines have no place on
-    /// the new side and added ones none on the old. Without a line none is numbered.
+    /// Removed lines have no place on the new side and added ones none on the old; without `line` none is numbered.
     static func numbered(_ lines: [String], endingAt line: Int?, left: Bool) -> [Line] {
         var next = line
         var out: [Line] = []

@@ -28,7 +28,6 @@ public struct Mascot: View {
         .frame(width: size, height: size * MascotLook.height / 200)
         .background {
             if scheme == .dark {
-                // On dark the halo becomes a free glow fading out from under and behind the body, with no disc or edge.
                 RadialGradient(
                     stops: [(0, 0.62), (0.3, 0.5), (0.48, 0.32), (0.64, 0.16), (0.78, 0.06), (0.9, 0.015), (1, 0)].map {
                         .init(color: MascotLook.glow.color.opacity($0.1), location: $0.0)

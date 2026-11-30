@@ -1,6 +1,5 @@
 import SwiftTerm
 
-/// The sixteen colours a program names, tuned for the always-dark terminal: the design's greens, blues, yellows and reds.
 enum TerminalColors {
     private static let rgb: [UInt32] = [
         0x2A2A28, 0xF2766E, 0x7BD88F, 0xF3C26B, 0x82AAFF, 0xC792EA, 0x89DDFF, 0xE6E6E1,

@@ -5,7 +5,7 @@ import SwiftUI
 #endif
 
 #if os(iOS)
-    /// AVFoundation's QR reader behind a preview layer. It reports each new code once.
+    /// Reports each new code once.
     struct QRScanner: UIViewRepresentable {
         let found: @MainActor (String) -> Void
 

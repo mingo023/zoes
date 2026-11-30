@@ -109,7 +109,6 @@ struct SearchHitRow: View, Equatable {
         .contentShape(Rectangle())
     }
 
-    /// `text` with the characters at `marked` bold, in ink and underlined in the accent colour.
     static func marked(_ text: String, _ marked: [Int], base: Token, marking: Token, marked font: Font) -> AttributedString {
         var out = AttributedString()
         let marked = Set(marked)

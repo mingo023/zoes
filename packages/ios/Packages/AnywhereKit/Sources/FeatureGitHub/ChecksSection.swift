@@ -2,7 +2,6 @@ import DesignSystem
 import SwiftUI
 import Wire
 
-/// The PR's checks under their header, failed ones first.
 @MainActor
 struct ChecksSection: View {
     let pr: PullRequest

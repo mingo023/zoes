@@ -3,7 +3,6 @@ import Domain
 import SwiftUI
 import Wire
 
-/// The way into the PR's review comments: how many are unresolved.
 @MainActor
 struct CommentsRow: View {
     let threads: [ReviewThread]

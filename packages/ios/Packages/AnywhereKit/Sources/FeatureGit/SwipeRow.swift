@@ -19,7 +19,6 @@ struct SwipeAction {
 final class SwipeOpen {
     fileprivate var id: String?
     fileprivate var edge: HorizontalEdge = .leading
-    /// Rows held open as drawn, for a gallery scene that shows several at once.
     fileprivate let held: [String: HorizontalEdge]
 
     init(held: [String: HorizontalEdge] = [:]) { self.held = held }

@@ -3,8 +3,7 @@ import DiffModel
 import Stores
 import SwiftUI
 
-/// The card under Changes: the message, and Commit, with Amend and Commit & Push held on it. Its own view, so typing
-/// redraws only it.
+/// Its own view, so typing redraws only it.
 @MainActor
 struct CommitComposer: View {
     let store: GitStore
@@ -61,7 +60,6 @@ struct CommitComposer: View {
     }
 }
 
-/// Commit: a tap commits, or asks for the message or the staging it lacks; a long press opens the menu, ringed while it is open.
 @MainActor
 private struct CommitButton: View {
     let title: String

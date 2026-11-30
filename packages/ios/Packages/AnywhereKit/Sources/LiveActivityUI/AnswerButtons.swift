@@ -1,10 +1,9 @@
 import DesignSystem
 import SwiftUI
 
-/// Allow and Deny. On the phone they run `AnswerIntent` in the app without opening it; in the gallery they only show.
+/// On the phone they run `AnswerIntent` without opening the app; in the gallery they only show.
 @MainActor
 public struct AnswerButtons: View {
-    /// Where they sit: the Lock Screen has Allow first in rounded squares, the island Deny first in capsules, Allow wider.
     public enum Placement: Hashable, Sendable {
         case lockScreen, island
     }
@@ -34,7 +33,6 @@ public struct AnswerButtons: View {
         }
     }
 
-    /// Lays its children side by side with widths in proportion to `weights`.
     private struct Split: Layout {
         let weights: [CGFloat]
         let spacing: CGFloat

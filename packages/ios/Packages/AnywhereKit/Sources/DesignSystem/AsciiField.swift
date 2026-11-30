@@ -60,8 +60,8 @@ public struct AsciiField: View {
         let dark = scheme == .dark
         let (cols, rows) = (Int((size.width / Field.cellW).rounded(.up)), Int((size.height / Field.cellH).rounded(.up)))
         let grid = map.sized(cols, rows, around: content)
-        let faint = Token.components(Palette.text6.rgba(dark: dark))
-        let soft = Token.components(Palette.text5.rgba(dark: dark))
+        let faint = Token.components(Palette.line2.rgba(dark: dark))
+        let soft = Token.components(Palette.text3.rgba(dark: dark))
         let strong = Token.components(Palette.text2.rgba(dark: dark))
         // Thousands of cells a frame: dots batch into one path per alpha step, and glyphs share resolved text per shade.
         let steps = 8

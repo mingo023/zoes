@@ -4,8 +4,7 @@ import Stores
 import SwiftUI
 import Wire
 
-/// The New Worktree sheet (5.1–5.4): its header, the fields, and Run setup when the worktree is made on its own. Inside
-/// a `NavigationStack`, which the Base and Branch pickers push on.
+/// Inside a `NavigationStack`, which the Base and Branch pickers push on.
 @MainActor
 struct WorktreeSheet: View {
     let project: String?
@@ -15,12 +14,11 @@ struct WorktreeSheet: View {
     var retryBranches: () -> Void = {}
     let canChooseSource: Bool
     let taken: Set<String>
-    /// Whether the project's setup runs; nil leaves the row out, for a session's worktree, which `agent.create` sets up.
+    /// Nil leaves the row out, for a session's worktree, which `agent.create` sets up.
     let setup: Binding<Bool>?
     let actionTitle: String
     var actionEnabled = true
     var problem: String?
-    /// Takes the place of the fields once the worktree is being made.
     var progress: AnyView?
     let cancel: () -> Void
     let action: () -> Void
@@ -55,7 +53,7 @@ struct WorktreeSheet: View {
         }
         .background(Palette.surface.color.ignoresSafeArea())
         #if os(iOS)
-            .toolbar(.hidden, for: .navigationBar)
+            .hidesNavigationBar()
             .presentationDragIndicator(.hidden)
         #endif
     }

@@ -1,21 +1,22 @@
 import DesignSystem
 import SwiftUI
 
-/// Find in a file: the query, where the current match is, previous and next, and Done.
 @MainActor
 struct FindBar: View {
     @Binding var query: String
     let position: String
     let hasMatches: Bool
     let step: (Int) -> Void
-    let done: () -> Void
     @FocusState private var focused: Bool
 
     var body: some View {
-        HStack(spacing: Space.xs) {
-            HStack(spacing: Space.xs) {
-                Image(systemName: "magnifyingglass").foregroundStyle(Palette.text3.color)
+        HStack(spacing: Space.s) {
+            HStack(spacing: 10) {
+                Icon.search.image(size: 16).foregroundStyle(Palette.text3.color)
                 TextField("Find", text: $query)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 13.5, design: .monospaced))
+                    .foregroundStyle(Palette.text.color)
                     .focused($focused)
                     .autocorrectionDisabled()
                     .submitLabel(.search)
@@ -24,29 +25,31 @@ struct FindBar: View {
                     .textInputAutocapitalization(.never)
                 #endif
                 Text(position)
-                    .font(Typography.footnote.monospacedDigit())
-                    .foregroundStyle(Palette.text3.color)
+                    .font(Typography.meta.monospacedDigit())
+                    .foregroundStyle(Palette.text2.color)
                     .lineLimit(1)
                     .fixedSize()
             }
-            .padding(.horizontal, Space.s)
-            .frame(minHeight: 36)
-            .background(Palette.fill2.color, in: RoundedRectangle(cornerRadius: Radius.small))
-            Button("Previous Match", systemImage: "chevron.up") { step(-1) }
-                .labelStyle(.iconOnly)
-                .frame(minWidth: 44, minHeight: 44)
-                .disabled(!hasMatches)
-            Button("Next Match", systemImage: "chevron.down") { step(1) }
-                .labelStyle(.iconOnly)
-                .frame(minWidth: 44, minHeight: 44)
-                .disabled(!hasMatches)
-            Button("Done", action: done)
-                .frame(minHeight: 44)
+            .padding(.horizontal, Space.m)
+            .frame(height: 40)
+            .background(Palette.surface.color, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
+                    .strokeBorder((focused ? Palette.text : Palette.line).color, lineWidth: Border.width)
+            }
+            stepButton("Previous Match", systemName: "chevron.up", by: -1)
+            stepButton("Next Match", systemName: "chevron.down", by: 1)
         }
-        .padding(.horizontal, Space.m)
-        .padding(.vertical, Space.xxs)
-        .background(.bar)
-        .overlay(alignment: .bottom) { Divider() }
+        .padding(EdgeInsets(top: Space.xs, leading: Space.l, bottom: Space.s, trailing: Space.l))
+        .background(Palette.bg.color)
         .onAppear { focused = true }
+    }
+
+    private func stepButton(_ label: String, systemName: String, by: Int) -> some View {
+        Button { step(by) } label: { CircleMenuLabel(systemName: systemName) }
+            .buttonStyle(.plain)
+            .accessibilityLabel(label)
+            .disabled(!hasMatches)
+            .opacity(hasMatches ? 1 : 0.45)
     }
 }

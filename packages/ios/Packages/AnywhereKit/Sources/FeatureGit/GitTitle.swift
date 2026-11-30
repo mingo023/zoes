@@ -1,7 +1,6 @@
 import DesignSystem
 import SwiftUI
 
-/// A git screen's title with the branch under it, in the top bar.
 @MainActor
 struct GitTitle: View {
     let title: String

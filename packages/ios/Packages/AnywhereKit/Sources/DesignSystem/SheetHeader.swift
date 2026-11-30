@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// A sheet's top: the grabber, then Cancel, the centred title and the action ("Cancel  New Worktree in Ferry  Create").
 @MainActor
 public struct SheetHeader: View {
     let title: String
@@ -48,7 +47,6 @@ public struct SheetHeader: View {
     }
 }
 
-/// The 36×5 handle at a sheet's top.
 @MainActor
 public struct Grabber: View {
     public init() {}

@@ -3,7 +3,6 @@ import Stores
 import SwiftUI
 import Wire
 
-/// What to be told about, the Live Activity, and each Mac's push registration, as three groups of the Settings screen.
 @MainActor
 public struct NotificationsSection: View {
     /// One Mac's row: its name, where its registration stands, and its test alert.
@@ -14,7 +13,6 @@ public struct NotificationsSection: View {
         let test: @MainActor () async throws -> Void
     }
 
-    /// One switch of a group.
     private struct Switch: Identifiable {
         let id: String
         let isOn: Binding<Bool>
@@ -135,7 +133,6 @@ public struct NotificationsSection: View {
         if case .failed = state { true } else { false }
     }
 
-    /// Green once alerts are delivered, amber while that is pending, red when it failed, grey when this Mac can't.
     nonisolated static func dot(_ state: PushStore.State) -> Token {
         switch state {
         case .registered: Palette.greenBar

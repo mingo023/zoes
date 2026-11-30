@@ -19,7 +19,7 @@ public enum AutomationsGallery {
         return AnyView(NavigationStack { AutomationsView(host: host, mac: Sample.mac, revealing: revealing) }.screenBackground())
     }
 
-    /// The five automations of 14.1: today's runs are hours ago, so the rows read the same whenever it renders.
+    /// Today's runs are hours ago, so the rows read the same whenever it renders.
     static var sample: Automations {
         let now = Int(Date().timeIntervalSince1970 * 1000)
         let midnight = Int(Calendar.current.startOfDay(for: Date()).timeIntervalSince1970 * 1000)

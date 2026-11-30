@@ -3,8 +3,7 @@ import Domain
 import Stores
 import SwiftUI
 
-/// iPhone: a section per tab, each with its own stack, scoped to the selected Mac. Git, GitHub, files and terminals live
-/// inside a worktree's screens or the Mac menu, since each needs a tree; a tab for them would repeat the sessions tree as a picker.
+/// Git, GitHub, files and terminals live in a worktree's screens or the Mac menu: each needs a tree, and a tab would repeat the sessions tree as a picker.
 @MainActor
 struct PhoneRoot: View {
     let app: AppModel
@@ -22,9 +21,9 @@ struct PhoneRoot: View {
                 }
             }
             if !hidesTabBar {
-                TabBar(Self.items(upNext: host?.sessions.upNext.count ?? 0), selected: navigator.tab.rawValue) { id in
+                TabBar(Self.items(upNext: host?.sessions.upNext.count ?? 0), selected: navigator.tab.title) { id in
                     Haptics.tap()
-                    navigator.tab = Tab(rawValue: id) ?? .sessions
+                    navigator.tab = Self.tab(id)
                 }
             }
         }
@@ -45,6 +44,11 @@ struct PhoneRoot: View {
 
     nonisolated static func items(upNext: Int) -> [TabItem] {
         [TabItem(Tab.sessions.title, icon: .sessions, badge: upNext), TabItem(Tab.settings.title, icon: .gear)]
+    }
+
+    /// An item's id is its title.
+    nonisolated static func tab(_ id: String) -> Tab {
+        Tab.allCases.first { $0.title == id } ?? .sessions
     }
 
     private var host: HostModel? {

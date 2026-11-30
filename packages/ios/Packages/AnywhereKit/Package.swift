@@ -27,9 +27,9 @@ let modules: [(name: String, deps: [Target.Dependency], tested: Bool)] = [
     ("FeatureChat", ["Stores", "AttachUI", "ChatModel", "Wire", "MarkdownView", "CodeView", "DesignSystem", "Domain", "Fixtures"], true),
     ("FeatureSessions", ["Stores", "AttachUI", "DesignSystem", "Domain", "Fixtures"], true),
     ("FeatureTerminal", ["Stores", "DesignSystem", "Domain", "Fixtures", .product(name: "SwiftTerm", package: "SwiftTerm")], true),
-    ("FeatureGit", ["Stores", "Client", "CodeView", "DiffModel", "DesignSystem", "Domain", "FileIcons", "Fixtures"], true),
+    ("FeatureGit", ["Stores", "Client", "CodeView", "DiffModel", "DesignSystem", "Domain", "Fixtures"], true),
     ("FeatureGitHub", ["Stores", "ChatModel", "MarkdownView", "DesignSystem", "Domain", "Fixtures"], true),
-    ("FeatureFiles", ["Stores", "CodeView", "MarkdownView", "Highlight", "DesignSystem", "Domain", "FileIcons", "Fixtures"], true),
+    ("FeatureFiles", ["Stores", "CodeView", "MarkdownView", "Highlight", "DesignSystem", "Domain", "Fixtures"], true),
     ("FeaturePairing", ["Stores", "Client", "DesignSystem", "Domain", "Fixtures"], true),
     ("FeatureSettings", ["Stores", "DesignSystem", "Domain", "Wire", "Client", "Fixtures"], true),
     ("AppShell", [
@@ -44,7 +44,6 @@ let modules: [(name: String, deps: [Target.Dependency], tested: Bool)] = [
     ("BenchScenes", ["Client", "DesignSystem", "Domain", "FeatureChat", "FeatureFiles", "FeatureGit", "Fixtures", "Stores", "Wire"], false),
 ]
 
-/// Files a module ships: the desktop's file icons, and the pixel-art project icons.
 let resources: [String: [Resource]] = ["FileIcons": [.copy("Resources/material")], "DesignSystem": [.copy("Resources/pixel")]]
 
 /// Test modules that talk to a pocketd stand-in on loopback.

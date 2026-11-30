@@ -1,12 +1,10 @@
 import DesignSystem
 import SwiftUI
 
-/// What a swipe on a card row reveals: a coloured band with its label on the side it came from.
 struct SwipeButton {
     let title: String
     let icon: Icon
     let tint: Color
-    /// How far the row slides to show it.
     let width: CGFloat
     let action: @MainActor () -> Void
 
@@ -19,9 +17,7 @@ struct SwipeButton {
     }
 }
 
-/// A card row's swipes, drawn here because `swipeActions` needs a `List` and the cards aren't one. A horizontal drag
-/// slides the row to show `leading` or `trailing`; a press on the band runs it, a press on the row puts it back. A
-/// vertical drag is left to the scroll view. `open` starts it slid, for the gallery.
+/// Drawn here because `swipeActions` needs a `List` and the cards aren't one.
 @MainActor
 struct Swipe: ViewModifier {
     let leading: SwipeButton?
@@ -104,7 +100,6 @@ struct Swipe: ViewModifier {
         min(max(x, -trailing), leading)
     }
 
-    /// Where a row left at `rest` comes to after a drag of `translation`: a band's full width once past half of it, else shut.
     nonisolated static func resting(rest: CGFloat, translation: CGFloat, leading: CGFloat, trailing: CGFloat) -> CGFloat {
         let end = clamp(rest + translation, leading: leading, trailing: trailing)
         if end > leading / 2 { return leading }

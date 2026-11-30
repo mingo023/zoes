@@ -1,7 +1,6 @@
 import DesignSystem
 import SwiftUI
 
-/// The squares behind a picture, so its transparent parts show.
 struct Checkerboard: View {
     var cell: CGFloat = 12
 

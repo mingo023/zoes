@@ -69,7 +69,7 @@ struct ConfirmView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .ditherBackground(.confirm, height: 300)
         .screenBackground()
-        .toolbar(.hidden)
+        .hidesNavigationBar()
     }
 
     nonisolated static func phase(_ phase: PairingModel.Phase) -> ProgressButton.Phase {

@@ -6,7 +6,7 @@ import Stores
 import SwiftUI
 import Wire
 
-/// One file's diff with its header, side by side on a wide screen, and a bar to step between files and stage it; Options
+/// One file's diff with its header, side by side on a wide screen, and a bar to step between files and stage it; the file's row
 /// steps through its changes and discards it. A working or staged diff follows the tree, so it updates while an agent writes.
 @MainActor
 struct DiffScreen: View {
@@ -43,7 +43,6 @@ struct DiffScreen: View {
         @Environment(\.horizontalSizeClass) private var sizeClass
     #endif
 
-    /// `picked` starts with those lines of the diff picked: the gallery's state.
     init(
         host: HostModel, tree: String, path: String, at: DiffAt, files: DiffFiles, chat: String? = nil, open: ((Route) -> Void)? = nil,
         picked: ClosedRange<Int>? = nil
@@ -67,13 +66,19 @@ struct DiffScreen: View {
         let index = siblings.firstIndex(of: path)
         GeometryReader { geo in
             VStack(spacing: 0) {
-                DiffHeader(path: path, doc: doc)
+                Menu {
+                    options
+                } label: {
+                    DiffHeader(path: path, doc: doc)
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint("Options")
                 content(wide: geo.size.width >= 700)
                     .safeAreaInset(edge: .bottom, spacing: 0) {
                         if !picking {
                             DiffBar(
-                                previous: index.flatMap { $0 > 0 ? { step(-1, siblings) } : nil },
-                                next: index.flatMap { $0 + 1 < siblings.count || more ? { step(1, siblings) } : nil },
+                                previous: index.flatMap { $0 > 0 || (!more && siblings.count > 1) ? { step(-1, siblings) } : nil },
+                                next: index.flatMap { _ in siblings.count > 1 || more ? { step(1, siblings) } : nil },
                                 stage: stageTitle, staging: { stage(siblings) }, writable: host.link == .online
                             )
                         }
@@ -88,25 +93,6 @@ struct DiffScreen: View {
         .toolbar {
             ToolbarItem(placement: .principal) {
                 BarTitle(GitText.split(path).name, detail: GitText.place(index, of: siblings.count, at: at), mono: false, truncation: .tail)
-            }
-            ToolbarItem(placement: .primaryAction) {
-                Menu {
-                    if let doc, doc.path == path, !doc.changes.isEmpty {
-                        Section(GitText.position(change, of: doc.changes.count)) {
-                            Button("Previous Change", systemImage: "arrow.up") { stepChange(-1, doc) }.disabled((change ?? 0) <= 0)
-                            Button("Next Change", systemImage: "arrow.down") { stepChange(1, doc) }.disabled((change ?? -1) + 1 >= doc.changes.count)
-                        }
-                    }
-                    Toggle("Wrap Lines", systemImage: "text.alignleft", isOn: Binding(get: { wrap }, set: { wrapSet = $0 }))
-                    Toggle("Side by Side When Wide", systemImage: "rectangle.split.2x1", isOn: $sideBySide)
-                    Toggle("Ignore Whitespace", systemImage: "space", isOn: $ignoreWhitespace)
-                    if at == .working {
-                        Button("Discard Changes…", systemImage: "arrow.uturn.backward", role: .destructive) { discarding = true }
-                            .disabled(host.link != .online)
-                    }
-                } label: {
-                    Label("Options", systemImage: "ellipsis")
-                }
             }
         }
         .task(id: Load(path: path, ignoreWhitespace: ignoreWhitespace, rev: rev, context: context)) {
@@ -200,9 +186,31 @@ struct DiffScreen: View {
         }
     }
 
+    /// What the design leaves out of the bar: stepping through changes, the view's toggles and Discard, under the file's row.
+    @ViewBuilder
+    private var options: some View {
+        if let doc, doc.path == path, !doc.changes.isEmpty {
+            Section(GitText.position(change, of: doc.changes.count)) {
+                Button("Previous Change", systemImage: "arrow.up") { stepChange(-1, doc) }.disabled((change ?? 0) <= 0)
+                Button("Next Change", systemImage: "arrow.down") { stepChange(1, doc) }.disabled((change ?? -1) + 1 >= doc.changes.count)
+            }
+        }
+        Toggle("Wrap Lines", systemImage: "text.alignleft", isOn: Binding(get: { wrap }, set: { wrapSet = $0 }))
+        Toggle("Side by Side When Wide", systemImage: "rectangle.split.2x1", isOn: $sideBySide)
+        Toggle("Ignore Whitespace", systemImage: "space", isOn: $ignoreWhitespace)
+        if at == .working {
+            Button("Discard Changes…", systemImage: "arrow.uturn.backward", role: .destructive) { discarding = true }
+                .disabled(host.link != .online)
+        }
+    }
+
+    /// Past the last loaded file Next loads the next page; with none left, both ends go round.
     private func step(_ by: Int, _ siblings: [String]) {
         if let next = DiffFiles.step(from: path, by: by, in: siblings) { return open(next) }
-        guard by > 0, more else { return }
+        guard by > 0, more else {
+            if let round = DiffFiles.cycle(from: path, by: by, in: siblings) { open(round) }
+            return
+        }
         Task {
             await loadMore()
             if let next = DiffFiles.step(from: path, by: by, in: self.siblings) { open(next) }

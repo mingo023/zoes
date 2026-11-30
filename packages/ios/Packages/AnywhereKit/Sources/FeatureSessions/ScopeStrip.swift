@@ -2,19 +2,17 @@ import DesignSystem
 import Stores
 import SwiftUI
 
-/// What Home's list shows: everything that wants a look, the threads, or one project by its path.
 enum Scope: Hashable {
     case all
     case threads
     case project(String)
 }
 
-/// The row of tiles under Home's search: All, Threads, a divider, then each project with its pixel icon. It scrolls
-/// sideways; the next tile is cut at the edge. Long-pressing a project offers what can be made in it.
 @MainActor
 struct ScopeStrip<ProjectMenu: View>: View {
     let projects: [HomeList.Section]
     @Binding var scope: Scope
+    @Environment(\.projectFace) private var face
     @ViewBuilder let menu: (HomeList.Section) -> ProjectMenu
 
     var body: some View {
@@ -26,7 +24,7 @@ struct ScopeStrip<ProjectMenu: View>: View {
                     RoundedRectangle(cornerRadius: 1).fill(Palette.text.color.opacity(0.2)).frame(width: 1, height: 32).padding(.top, 12)
                 }
                 ForEach(projects) { section in
-                    tile(.pixel(PixelIcon.stable(for: section.name)), section.name, .project(section.id))
+                    tile(face(section.name), section.name, .project(section.id))
                         .contextMenu { menu(section) }
                 }
             }

@@ -78,18 +78,18 @@ public struct ToastBar: View {
 
     public var body: some View {
         HStack(spacing: Space.m) {
-            Text(text).font(Typography.subheadline).foregroundStyle(Palette.text.color).lineLimit(2)
+            Text(text).font(Typography.body).foregroundStyle(Palette.text.color).lineLimit(2)
             Spacer(minLength: 0)
             if let actionTitle, let act {
                 Button(action: act) { Text(actionTitle).hitTarget() }
-                    .font(Typography.subheadline.weight(.semibold))
+                    .font(Typography.body.weight(.semibold))
                     .buttonStyle(.borderless)
             }
         }
         .padding(.horizontal, Space.l)
         .padding(.vertical, act == nil ? Space.m : 0)
         .frame(minHeight: HitTarget.minimum)
-        .raised(in: RoundedRectangle(cornerRadius: Radius.float, style: .continuous))
+        .raised(in: RoundedRectangle(cornerRadius: Radius.popover, style: .continuous))
         .padding(.horizontal, Space.l)
         .padding(.bottom, Space.s)
         .transition(.move(edge: .bottom).combined(with: .opacity))

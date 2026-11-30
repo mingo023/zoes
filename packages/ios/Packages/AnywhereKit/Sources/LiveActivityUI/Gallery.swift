@@ -3,8 +3,6 @@ import DesignSystem
 import Foundation
 import SwiftUI
 
-/// The Live Activity in each state the gallery renders: the Lock Screen's working and asking cards and the Dynamic Island's
-/// forms (16.1 to 16.3), and the other states the card can show.
 public enum LiveActivityGallery {
     static let mac = MacActivity(mac: "mingos-mbp", macName: "MacBook Pro")
 
@@ -47,22 +45,13 @@ public enum LiveActivityGallery {
     }
 }
 
-/// The Lock Screen with the activity on it: the wallpaper, the clock, the card, and the two corner buttons.
 @MainActor
 struct LockScreenBoard: View {
     let snapshot: ActivitySnapshot
 
     var body: some View {
         ZStack {
-            Color(red: 0.07, green: 0.06, blue: 0.12)
-            DitherBackground(.lockScreen)
-            VStack(spacing: 2) {
-                Text("Monday 30 November").font(.system(size: 15, weight: .semibold)).opacity(0.85)
-                Text("9:41").font(.system(size: 92, weight: .bold)).tracking(-1.8)
-            }
-            .foregroundStyle(Token.fixed(0xF4F2FFFF).color)
-            .frame(maxHeight: .infinity, alignment: .top)
-            .padding(.top, 70)
+            LockBackdrop()
             LockScreenActivity(snapshot)
                 .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
                 .background(LockScreenActivity.background, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
@@ -90,7 +79,6 @@ struct LockScreenBoard: View {
     }
 }
 
-/// The Dynamic Island's forms on a dark screen: expanded with an ask, then compact, minimal and expanded while working.
 @MainActor
 struct IslandBoard: View {
     let states: [String: ActivitySnapshot]

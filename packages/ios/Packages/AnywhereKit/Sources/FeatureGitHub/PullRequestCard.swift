@@ -5,7 +5,6 @@ import Stores
 import SwiftUI
 import Wire
 
-/// The PR: where it stands, what to fix, its checks and comments, and at the foot its merge or what to do with its worktree.
 @MainActor
 struct PullRequestCard: View {
     let store: GitHubStore
@@ -133,7 +132,6 @@ struct PullRequestCard: View {
         }
     }
 
-    /// What's left to send while the agent isn't already fixing something, as the desktop's callout.
     @ViewBuilder
     private var callout: some View {
         let (checks, threads) = ThreadGroups.unsent(pr, fixing: model.fixing)

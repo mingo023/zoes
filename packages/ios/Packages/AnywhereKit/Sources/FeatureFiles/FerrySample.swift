@@ -2,7 +2,6 @@ import Fixtures
 import Foundation
 import Wire
 
-/// The design's Ferry project, for the gallery scenes that show its screens.
 enum FerrySample {
     static let tree = "/Users/mingo/code/ferry/.worktrees/wallet-retry"
     static let place = (project: "Ferry", branch: "fix/wallet-retry")

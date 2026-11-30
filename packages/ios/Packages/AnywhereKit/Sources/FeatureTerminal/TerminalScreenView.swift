@@ -20,7 +20,6 @@ public struct TerminalScreenView: View {
     let title: String
     /// The Mac, so a banner can open the chat of the terminal's agent.
     let mac: String?
-    /// Where the terminal is, for the line under its title.
     let projects: [Project]
     @State private var session: TerminalSession?
     @State private var fit = false
@@ -70,7 +69,7 @@ public struct TerminalScreenView: View {
                        paste: paste)
             }
         }
-        .terminalScreen { bar }
+        .topBar { bar }.screenBackground()
         .confirmationDialog("Close this terminal?", isPresented: $confirmClose, titleVisibility: .visible) {
             Button("Close Terminal", role: .destructive, action: close)
         } message: {
@@ -100,20 +99,13 @@ public struct TerminalScreenView: View {
     }
 
     private var bar: some View {
-        TerminalBar {
+        TopBar {
             BackButton()
         } center: {
-            VStack(spacing: 2) {
-                Text(title)
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(Palette.text.color)
-                    .lineLimit(1)
-                    .accessibilityAddTraits(.isHeader)
+            TopBarTitle(title) {
                 if let terminal = store.terminal(terminalId) {
                     Text("\(TerminalGroup.crumbs(terminal.cwd, in: projects)) · \(session?.cols ?? terminal.cols)×\(session?.rows ?? terminal.rows)")
                         .font(.system(size: 11, weight: .medium, design: .monospaced))
-                        .foregroundStyle(Palette.text2.color)
-                        .lineLimit(1)
                         .truncationMode(.head)
                 }
             }

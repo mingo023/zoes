@@ -8,8 +8,6 @@ import Stores
 import SwiftUI
 import Wire
 
-/// Page 05 of the design: the new session sheet and its menus (4.1–4.23), the model and effort picker for each agent (4.9–4.13),
-/// and the New Worktree sheet (5.1–5.4). 4.3 and 4.5 are system UI on a phone; their scenes stand in for it.
 public enum NewSessionGallery {
     @MainActor public static var scenes: [GalleryScene] {
         let host = Ferry.host()
@@ -99,7 +97,6 @@ extension NewSessionPreview {
     }
 }
 
-/// The design's Ferry Mac: six projects, ten agents, and the branches and accounts the pickers list.
 @MainActor
 private enum Ferry {
     static let projects: [Project] = [
@@ -140,7 +137,6 @@ private enum Ferry {
         ])
     }
 
-    /// The two images of the design's composer, as dithered tiles.
     static func images() -> LaunchImages {
         LaunchImages(files: nil, macName: Sample.mac, list: [
             .init(id: "a", name: "wallet.png", path: "/att/wallet.png", thumbnail: tile([0xE9E6F1FF, 0xC9C3E6FF, 0x7A6FD0FF], .field)),
@@ -184,7 +180,6 @@ private enum Ferry {
         return view
     }
 
-    /// A launch into a new worktree of Ferry, `steps` into it.
     static func launch(_ host: HostModel, steps: [String], failed: Bool = false, took: TimeInterval = 4) -> some View {
         var draft = NewSessionDraft(project: projects[0].path, place: .newWorktree)
         draft.prompt = "Add backoff to wallet connect"
@@ -204,7 +199,6 @@ private enum Ferry {
     }
 }
 
-/// The sheet as it sits over Home: a strip of Home above, then the sheet from 56pt down, its top corners rounded.
 @MainActor
 private struct SheetFrame<Content: View>: View {
     let dark: Bool
@@ -225,7 +219,6 @@ private struct SheetFrame<Content: View>: View {
     }
 }
 
-/// A 470pt sheet over the new session screen, dimmed: New Worktree and its pickers.
 @MainActor
 private struct SheetOver<Content: View>: View {
     let host: HostModel
@@ -247,7 +240,6 @@ private struct SheetOver<Content: View>: View {
     }
 }
 
-/// The system dialog Full asks with (4.5), over the sheet.
 @MainActor
 private struct ConfirmStandIn: View {
     let host: HostModel
@@ -283,7 +275,6 @@ private struct ConfirmStandIn: View {
     }
 }
 
-/// The model and effort picker over a running chat's composer (4.9, 4.10, 4.12, 4.13), which the chat module draws.
 @MainActor
 private struct ChatPicker: View {
     enum Kind { case claude, opencode, grok }
@@ -327,7 +318,6 @@ private struct ChatPicker: View {
     }
 }
 
-/// 4.14: the composer pill at its widths and states.
 @MainActor
 private struct PillStates: View {
     var body: some View {
@@ -363,7 +353,6 @@ private struct PillStates: View {
     }
 }
 
-/// 4.18: the effort slider at each level, from slate-blue at Low to lilac at Max.
 @MainActor
 private struct EffortLevels: View {
     private let levels = ["Low", "Medium", "High", "Extra high", "Max"]

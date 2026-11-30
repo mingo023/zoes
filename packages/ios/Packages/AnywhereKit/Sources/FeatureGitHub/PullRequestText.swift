@@ -36,8 +36,7 @@ public enum PullRequestText {
         }
     }
 
-    /// What the merge bar says under its button: what gh or the agent is doing, else what holds the merge back. A failed
-    /// check and a draft say so elsewhere on the screen.
+    /// A failed check and a draft say so elsewhere on the screen.
     public static func mergeNote(_ pr: PullRequest, busy: String?, resolving: String?) -> String? {
         if let busy { return busy }
         if let resolving { return resolving }
@@ -47,13 +46,10 @@ public enum PullRequestText {
         }
     }
 
-    /// How a PR's checks stand, for the glyph at the end of its list row.
     public enum ChecksKind: Hashable, Sendable {
         case failed, working, passed
     }
 
-    /// A list row's checks: the glyph's kind and "1 failed", "2 of 3" while some run, "3 passed"; "Merged · 3 passed" once
-    /// it has left open. A draft says so by its icon.
     public static func listStatus(state: String, checks c: Checks) -> (kind: ChecksKind?, text: String) {
         let (kind, counts): (ChecksKind?, String?) =
             if c.failed > 0 { (.failed, "\(c.failed) failed") }
@@ -77,7 +73,6 @@ public enum PullRequestText {
         }
     }
 
-    /// The state the PR's chip names: Open, Draft, Merged or Closed.
     public static func stateLabel(state: String, draft: Bool) -> String {
         switch state {
         case "MERGED": "Merged"
@@ -101,12 +96,10 @@ public enum PullRequestText {
         n == 1 ? "1 \(one)" : "\(n) \(one)s"
     }
 
-    /// Every check, failed ones first and the rest as gh listed them.
     public static func orderedChecks(_ pr: PullRequest) -> [CheckRun] {
         pr.runs.filter { $0.outcome == "failed" } + pr.runs.filter { $0.outcome != "failed" }
     }
 
-    /// The header over the checks: "1 failing", else how many have finished of all, "2 of 3".
     public static func checksCount(_ pr: PullRequest) -> String? {
         guard !pr.runs.isEmpty else { return nil }
         let failed = pr.runs.count { $0.outcome == "failed" }
@@ -114,7 +107,6 @@ public enum PullRequestText {
         return "\(pr.runs.count { $0.outcome != "pending" }) of \(pr.runs.count)"
     }
 
-    /// What the Comments row says about the PR's threads.
     public static func commentsValue(_ threads: [ReviewThread]) -> String {
         let open = threads.count { !$0.resolved }
         if threads.isEmpty { return "None yet" }

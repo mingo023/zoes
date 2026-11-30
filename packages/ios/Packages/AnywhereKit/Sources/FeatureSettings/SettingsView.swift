@@ -6,7 +6,6 @@ import SwiftUI
 /// Paired Macs, notifications, appearance and about.
 @MainActor
 public struct SettingsView: View {
-    /// One row of the Paired Macs group.
     private enum Paired: Identifiable {
         case mac(HostModel)
         case pair
@@ -22,9 +21,7 @@ public struct SettingsView: View {
     let app: AppModel
     let pair: (@MainActor () -> Void)?
     var center = PushCenter.shared
-    /// What the alerts group lists in place of each Mac's own registration, for the gallery.
     var alerts: [NotificationsSection.Row]?
-    /// Scrolls to the alerts group as the screen appears, for the gallery.
     var scrolled = false
     @AppStorage(Appearance.key) private var appearance = Appearance.system
     @State private var forgetting: HostModel?
@@ -48,8 +45,7 @@ public struct SettingsView: View {
         ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: Space.xl) {
-                    Text("Settings").textStyle(.largeTitle).foregroundStyle(Palette.text.color)
-                        .padding(.top, 18).padding(.bottom, -Space.s).accessibilityAddTraits(.isHeader)
+                    LargeTitle("Settings").padding(.top, 18).padding(.bottom, -Space.s)
                     macs
                     if let alerts { NotificationsSection(center: center, rows: alerts) } else { NotificationsSection(hosts: app.hosts) }
                     appearanceGroup
@@ -62,9 +58,7 @@ public struct SettingsView: View {
         }
         .modifier(CollapsedTitle(collapsed: $collapsed, title: "Settings"))
         .screenBackground()
-        #if os(iOS)
-            .toolbar(.hidden, for: .navigationBar)
-        #endif
+        .hidesNavigationBar()
         .tint(Palette.text.color)
         .confirmationDialog(
             "Forget \(forgetting?.name ?? "")?", isPresented: Binding(get: { forgetting != nil }, set: { if !$0 { forgetting = nil } }),
@@ -160,7 +154,6 @@ struct MacRow: View {
     }
 }
 
-/// Puts the screen's title in a bar at the top once the large one has scrolled away, as a large-title bar does.
 private struct CollapsedTitle: ViewModifier {
     @Binding var collapsed: Bool
     let title: String

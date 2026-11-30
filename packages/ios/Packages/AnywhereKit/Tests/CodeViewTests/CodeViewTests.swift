@@ -304,7 +304,17 @@ struct LinePickTests {
 
 @Suite("Wrapped rows")
 struct WrappedRowTests {
-    @Test("on a narrow screen a diff row shows one number: the new line's, or the old one's for a deletion")
+    @Test("a wrapped diff on a narrow screen keeps both numbers unless its lines all sit on one side")
+    func gutterChoice() {
+        let edit = [UnifiedLine(id: 0, kind: .deleted, old: 7, text: "y"), UnifiedLine(id: 1, kind: .added, new: 7, text: "x")]
+        let created = [UnifiedLine(id: 0, kind: .added, new: 1, text: "x")]
+        #expect(DiffView.gutter(wraps: true, width: 393, twoSided: DiffView.twoSided(edit)) == .both)
+        #expect(DiffView.gutter(wraps: true, width: 393, twoSided: DiffView.twoSided(created)) == .one)
+        #expect(DiffView.gutter(wraps: false, width: 393, twoSided: false) == .both)
+        #expect(DiffView.gutter(wraps: true, width: 1024, twoSided: false) == .both)
+    }
+
+    @Test("a one-number gutter shows the new line's, or the old one's for a deletion")
     func oneNumber() {
         let added = UnifiedLine(id: 0, kind: .added, new: 12, text: "x")
         let deleted = UnifiedLine(id: 1, kind: .deleted, old: 7, text: "y")

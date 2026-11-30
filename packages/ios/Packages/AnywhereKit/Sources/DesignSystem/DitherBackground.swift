@@ -1,8 +1,7 @@
 import CoreGraphics
 import SwiftUI
 
-/// A `Dither` filling its frame. The image is rendered once per dither and grid and kept, so redraws and scrolling only
-/// stretch a cached bitmap.
+/// Rendered once per dither and grid and cached, so redraws and scrolling only stretch a bitmap.
 @MainActor
 public struct DitherBackground: View {
     let dither: Dither
@@ -24,7 +23,7 @@ public struct DitherBackground: View {
 }
 
 extension View {
-    /// Draws `dither` `height` points tall behind this view, from the top edge of the screen.
+    /// Anchored to the screen's top edge.
     public func ditherBackground(_ dither: Dither, height: CGFloat) -> some View {
         background(alignment: .top) {
             DitherBackground(dither).frame(height: height).ignoresSafeArea(edges: .top)

@@ -4,9 +4,7 @@ import Foundation
 import Stores
 import Wire
 
-/// The Mac the design's Home and worktree screens show (page 04), for their gallery scenes: Ferry, Atlas, Quill and the
-/// rest, the same sessions in the same states. Times run back from the start of this minute, which is where `Elapsed` reads
-/// them, so rows read "2m", "3h".
+/// Times run back from the start of this minute, where `Elapsed` reads them, so rows read "2m", "3h".
 @MainActor
 enum HomeSample {
     static let ferry = "/Users/mingo/code/ferry"
@@ -79,7 +77,6 @@ enum HomeSample {
             totals: GitTotals(files: files, added: added, removed: removed, staged: 0), files: [], commits: [])
     }
 
-    /// The design's Mac; `empty` has no projects or sessions (2.8).
     static func host(empty: Bool = false) -> HostModel {
         let messages: [ServerMessage] = empty
             ? [.agentList(AgentList(agents: [])), .projectList(ProjectList(projects: []))]

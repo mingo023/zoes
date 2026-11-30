@@ -15,6 +15,8 @@ public struct CodeTextView: View {
     let textSize: Int
     let line: Int?
     let onAsk: ((CodeQuote) -> Void)?
+    /// From 0; for the gallery.
+    let initialPick: ClosedRange<Int>?
     @Binding var finding: Bool
     @State private var loaded: Loaded?
     @State private var laidOut: LaidOut?
@@ -28,8 +30,8 @@ public struct CodeTextView: View {
     @State private var shownLine: Int?
     @State private var scrollX: CGFloat = 0
     @Environment(\.colorScheme) private var scheme
-    @ScaledMetric(relativeTo: .footnote) private var baseRow: CGFloat = 18
-    @ScaledMetric(relativeTo: .footnote) private var baseSize = DrawnText.footnote
+    @ScaledMetric(relativeTo: .footnote) private var baseRow: CGFloat = 20
+    @ScaledMetric(relativeTo: .footnote) private var baseSize = CodeStyle.size
 
     private struct Loaded {
         let id: Int
@@ -54,6 +56,17 @@ public struct CodeTextView: View {
         text: String, language: String, lineNumbers: Bool = true, wrap: Bool = false, textSize: Int = 0, line: Int? = nil,
         finding: Binding<Bool> = .constant(false), onAsk: ((CodeQuote) -> Void)? = nil
     ) {
+        self.init(
+            text: text, language: language, lineNumbers: lineNumbers, wrap: wrap, textSize: textSize, line: line, finding: finding, onAsk: onAsk,
+            query: "", picked: nil)
+    }
+
+    package init(
+        text: String, language: String, lineNumbers: Bool = true, wrap: Bool = false, textSize: Int = 0, line: Int? = nil,
+        finding: Binding<Bool>, onAsk: ((CodeQuote) -> Void)?, query: String, picked: ClosedRange<Int>?
+    ) {
+        _query = State(initialValue: query)
+        initialPick = picked
         self.text = text
         self.language = language
         self.lineNumbers = lineNumbers
@@ -83,9 +96,7 @@ public struct CodeTextView: View {
         .background(Palette.surface.color)
         .safeAreaInset(edge: .top, spacing: 0) {
             if finding {
-                FindBar(query: $query, position: find?.position ?? "", hasMatches: !(find?.matches.isEmpty ?? true), step: step) {
-                    finding = false
-                }
+                FindBar(query: $query, position: find?.position ?? "", hasMatches: !(find?.matches.isEmpty ?? true), step: step)
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -170,6 +181,11 @@ public struct CodeTextView: View {
         if !expanded.isEmpty { expanded = [] }
         if let rows, let columns { laidOut = LaidOut(key: LayoutKey(id: id, columns: columns, expanded: []), rows: rows) }
         loaded = Loaded(id: id, lines: lines, spans: SpanCache(lines: lines.lines, language: language))
+        if id == 1, let initialPick {
+            var picked = LinePick(initialPick.lowerBound)
+            _ = picked.drag(to: initialPick.upperBound)
+            pick = picked
+        }
     }
 
     private func layOut(_ key: LayoutKey?) async {

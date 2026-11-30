@@ -53,7 +53,7 @@ public struct LineRuns: Equatable, Sendable {
             r.lowerBound >= 0 && r.upperBound <= n && r.lowerBound < r.upperBound ? (at + r.lowerBound)..<(at + r.upperBound) : nil
         }
         for s in spans {
-            if let rgb = SyntaxPalette.rgb(s.kind, dark: dark), let r = inside(s.range) { colors.append(Run(range: r, rgba: rgb << 8 | 0xff)) }
+            if let token = CodeStyle.syntax(s.kind), let r = inside(s.range) { colors.append(Run(range: r, rgba: token.rgba(dark: dark))) }
         }
         if let word {
             for w in words {
@@ -129,7 +129,6 @@ public final class DrawnText: @unchecked Sendable {
     private static let fontKey = NSAttributedString.Key(kCTFontAttributeName as String)
     private static let colorKey = NSAttributedString.Key(kCTForegroundColorAttributeName as String)
 
-    /// SF Mono, as `Typography.code` draws it.
     private static func font(_ size: CGFloat) -> CTFont {
         #if os(iOS)
             UIFont.monospacedSystemFont(ofSize: size, weight: .regular) as CTFont
@@ -151,15 +150,6 @@ public final class DrawnText: @unchecked Sendable {
         let (r, g, b, a) = Token.components(rgba)
         return CGColor(srgbRed: r, green: g, blue: b, alpha: a)
     }
-
-    /// The footnote size this platform starts from, before Dynamic Type scales it.
-    static let footnote: CGFloat = {
-        #if os(iOS)
-            UIFont.preferredFont(forTextStyle: .footnote).pointSize
-        #else
-            NSFont.preferredFont(forTextStyle: .footnote).pointSize
-        #endif
-    }()
 
     /// The caption size, for a diff's hunk headers.
     static let caption: CGFloat = {

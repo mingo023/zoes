@@ -1,7 +1,7 @@
 import DesignSystem
 import SwiftUI
 
-/// One entry of a menu, kept as data so the app's system menu and the gallery's drawing of it list the same rows.
+/// Data, so the app's system menu and the gallery's drawing of it list the same rows.
 struct Choice: Identifiable {
     let title: String
     var icon: Icon?
@@ -16,7 +16,6 @@ struct Choice: Identifiable {
     }
 }
 
-/// `choices` as the buttons of a system `Menu` or context menu.
 @MainActor
 struct ChoiceButtons: View {
     let choices: [Choice]
@@ -40,7 +39,6 @@ struct ChoiceButtons: View {
     }
 }
 
-/// A 36pt circle button, as `CircleButton` draws it, that opens a system menu.
 @MainActor
 struct ChoiceMenu<Content: View>: View {
     let icon: Icon

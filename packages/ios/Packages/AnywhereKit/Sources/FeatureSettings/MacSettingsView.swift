@@ -6,7 +6,6 @@ import Wire
 /// One Mac: its link, Tailscale and keep-awake, what this phone may do on it, and forgetting it.
 @MainActor
 struct MacSettingsView: View {
-    /// One line of the Connection group.
     private struct Fact: Identifiable {
         let id: String
         let value: String
@@ -21,12 +20,7 @@ struct MacSettingsView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack {
-                CircleButton(.chevronLeft, label: "Back") { dismiss() }
-                Spacer()
-            }
-            .padding(.horizontal, Space.l)
-            .frame(height: 52)
+            TopBar()
             ScrollView {
                 VStack(alignment: .leading, spacing: Space.xl) {
                     header
@@ -39,9 +33,7 @@ struct MacSettingsView: View {
             }
         }
         .screenBackground()
-        #if os(iOS)
-            .toolbar(.hidden, for: .navigationBar)
-        #endif
+        .hidesNavigationBar()
         .confirmationDialog("Forget \(host.name)?", isPresented: $forgetting, titleVisibility: .visible) {
             Button("Forget", role: .destructive) {
                 dismiss()

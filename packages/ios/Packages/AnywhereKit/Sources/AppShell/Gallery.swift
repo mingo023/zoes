@@ -48,7 +48,6 @@ public enum AppShellGallery {
         }
     }
 
-    /// The design's frames of the shell: Home with the tab bar (2.1), and the link banners over it (1.6, 1.7).
     @MainActor
     static var designScenes: [GalleryScene] {
         [

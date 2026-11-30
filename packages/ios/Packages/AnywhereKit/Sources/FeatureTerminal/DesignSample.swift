@@ -2,7 +2,6 @@ import Fixtures
 import Foundation
 import Wire
 
-/// The design's Ferry and Atlas projects and their terminals, for the gallery scenes that show their screens.
 enum DesignSample {
     static let projects = [
         Project(path: "/Users/mingo/code/ferry", name: "Ferry", worktrees: [
@@ -31,7 +30,6 @@ enum DesignSample {
         return [retry, flight]
     }
 
-    /// `pnpm dev` after a few retries, as the design draws it.
     static let screen = Data([
         "\u{1b}[90m~/code/ferry/.worktrees/wallet-retry\u{1b}[0m \u{1b}[34mfix/wallet-retry\u{1b}[0m\r\n",
         "\u{1b}[32m❯\u{1b}[0m pnpm dev\r\n\r\n",

@@ -4,7 +4,6 @@ import Stores
 import SwiftUI
 import Wire
 
-/// A Mac's terminals by project, with a new one in a worktree or Local.
 @MainActor
 struct TerminalListView: View {
     let host: HostModel
@@ -38,7 +37,7 @@ struct TerminalListView: View {
     var body: some View {
         content
             .onGeometryChange(for: CGSize.self, of: \.size) { area = $0 }
-            .terminalScreen { bar }
+            .topBar { bar }.screenBackground()
             .overlay(alignment: .bottom) {
                 if store.available, !store.terminals.isEmpty { newTerminalButton }
             }
@@ -56,7 +55,7 @@ struct TerminalListView: View {
     }
 
     private var bar: some View {
-        TerminalBar {
+        TopBar {
             if showInDetail == nil { BackButton() } else { Color.clear.frame(width: 36, height: 36) }
         } center: {
             macPill
@@ -67,7 +66,6 @@ struct TerminalListView: View {
         }
     }
 
-    /// The Mac whose terminals these are, which switches Macs where there are several.
     @ViewBuilder
     private var macPill: some View {
         let pill = HStack(spacing: Space.s) {
@@ -82,7 +80,7 @@ struct TerminalListView: View {
         .background(Palette.surface.color, in: Capsule())
         .overlay(Capsule().strokeBorder(Palette.line.color, lineWidth: Border.width))
         if let macSwitch {
-            Menu { macSwitch.menu() } label: { pill }.menuIndicator(.hidden).buttonStyle(.plain)
+            Menu { MacSwitchMenu(macSwitch: macSwitch) } label: { pill }.menuIndicator(.hidden).buttonStyle(.plain)
         } else {
             pill
         }
@@ -112,12 +110,9 @@ struct TerminalListView: View {
     }
 
     private var title: some View {
-        Text("Terminals")
-            .textStyle(.largeTitle)
-            .foregroundStyle(Palette.text.color)
+        LargeTitle("Terminals")
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(EdgeInsets(top: 18, leading: Space.l, bottom: Space.m, trailing: Space.l))
-            .accessibilityAddTraits(.isHeader)
     }
 
     private var list: some View {

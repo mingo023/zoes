@@ -1,7 +1,6 @@
 import Domain
 import SwiftUI
 
-/// One row of a `MenuCard`: 44pt, or 56pt with a hint under its title.
 public struct MenuItem: Identifiable {
     public let id: String
     let title: String
@@ -29,11 +28,9 @@ public struct MenuItem: Identifiable {
     }
 }
 
-/// A run of a `MenuCard`'s rows under an optional title; sections are parted by a thin `fill2` band.
 public struct MenuSection: Identifiable {
     public let id: Int
     let title: String?
-    /// Rows set their check in a leading column, as a sort menu does (2.5), rather than at the trailing edge.
     let leadingChecks: Bool
     let items: [MenuItem]
 
@@ -45,8 +42,7 @@ public struct MenuSection: Identifiable {
     }
 }
 
-/// The design's menu (2.5, 4.4, 6.15): `menu` fill, hairline, radius 12, a soft shadow, rows parted by full-width
-/// hairlines. For menus anchored in a custom layout; the system `Menu` stays the default where it fits.
+/// For menus anchored in a custom layout; the system `Menu` stays the default where it fits.
 @MainActor
 public struct MenuCard: View {
     let sections: [MenuSection]
@@ -90,14 +86,18 @@ private struct MenuRow: View {
     let item: MenuItem
     let leadingCheck: Bool
 
+    private var iconTrailing: Bool { item.hint == nil && !leadingCheck }
+
+    private var iconColor: Color { (item.iconTint ?? (item.destructive ? Palette.red : item.checked ? Palette.text : Palette.text2)).color }
+
     var body: some View {
         Button(action: item.action) {
             HStack(spacing: item.hint == nil ? 10 : 12) {
                 if leadingCheck {
                     Image(systemName: "checkmark").font(.system(size: 13, weight: .semibold)).opacity(item.checked ? 1 : 0).frame(width: 18, alignment: .leading)
                 }
-                if let icon = item.icon {
-                    icon.image(size: 18).font(.system(size: 16)).frame(width: 22).foregroundStyle((item.iconTint ?? (item.checked ? Palette.text : Palette.text2)).color)
+                if let icon = item.icon, !iconTrailing {
+                    icon.image(size: 18).font(.system(size: 16)).frame(width: 22).foregroundStyle(iconColor)
                 }
                 VStack(alignment: .leading, spacing: 3) {
                     Text(item.title).font(item.hint == nil ? Typography.body : Typography.rowTitle)
@@ -105,6 +105,9 @@ private struct MenuRow: View {
                 }
                 Spacer(minLength: Space.s)
                 if let detail = item.detail { Text(detail).font(Typography.body).foregroundStyle(Palette.text3.color) }
+                if let icon = item.icon, iconTrailing {
+                    icon.image(size: 16).font(.system(size: 14)).foregroundStyle(iconColor)
+                }
                 if item.checked && !leadingCheck { Image(systemName: "checkmark").font(.system(size: 14, weight: .semibold)) }
             }
             .foregroundStyle((item.destructive ? Palette.red : Palette.text).color)
@@ -118,7 +121,6 @@ private struct MenuRow: View {
     }
 }
 
-/// The access level menu (4.4): each level over its hint, the picked one checked, Full's shield in amber.
 @MainActor
 public struct AccessMenu: View {
     let choices: [AccessPill.Choice]
@@ -142,7 +144,6 @@ public struct AccessMenu: View {
         ], width: nil)
     }
 
-    /// The level's icon, as the access pill shows it too.
     public nonisolated static func icon(_ access: String) -> Icon {
         switch access {
         case "settings": .gear

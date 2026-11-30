@@ -2,19 +2,16 @@ import Domain
 import Foundation
 import Wire
 
-/// The terminals of one project, or those an agent started.
 public struct TerminalGroup: Identifiable, Hashable, Sendable {
     public static let agentsId = "agents"
 
     public let id: String
     public let title: String
-    /// The project's folder and its linked worktrees, so a row can show where in it a terminal is; nil for the agents' group.
+    /// Nil for the agents' group.
     public let project: String?
     public let linked: [String]
     public let terminals: [Terminal]
 
-    /// Terminals by the project each opened in, in pocketd's order, then the ones agents started. A terminal outside every
-    /// project is grouped by its folder.
     public nonisolated static func of(_ terminals: [Terminal], locals: [Local], projects: [Project] = []) -> [TerminalGroup] {
         var order: [String] = []
         var byGroup: [String: [Terminal]] = [:]
@@ -53,8 +50,6 @@ public struct TerminalGroup: Identifiable, Hashable, Sendable {
         }
     }
 
-    /// Where a terminal is: ".worktrees/wallet-retry" for one in a linked worktree inside the project's folder, else the
-    /// home-relative path.
     public nonisolated func place(_ cwd: String) -> String {
         guard let project, cwd.hasPrefix(project + "/"),
             linked.contains(where: { $0.hasPrefix(project + "/") && (cwd == $0 || cwd.hasPrefix($0 + "/")) })
@@ -62,7 +57,6 @@ public struct TerminalGroup: Identifiable, Hashable, Sendable {
         return String(cwd.dropFirst(project.count + 1))
     }
 
-    /// "ferry · wallet-retry": the project's folder and the worktree the terminal is in; the folder alone at the project's root.
     public nonisolated static func crumbs(_ cwd: String, in projects: [Project]) -> String {
         for project in projects {
             let tree = project.worktrees.filter { cwd == $0.path || cwd.hasPrefix($0.path + "/") }.max { $0.path.count < $1.path.count }

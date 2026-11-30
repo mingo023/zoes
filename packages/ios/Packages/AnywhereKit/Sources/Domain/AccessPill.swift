@@ -1,7 +1,7 @@
 /// The access pill: what the agent may do without asking.
 public enum AccessPill {
     static let text: [(value: String, label: String, hint: String)] = [
-        ("settings", "Agent's settings", "Use the agent's own permission config."),
+        ("settings", "Agent’s settings", "Use the agent’s own permission config."),
         ("ask", "Ask", "Ask before commands and file changes."),
         ("edits", "Edits", "Auto-approve edits, ask before other actions."),
         ("auto", "Auto", "A reviewer model approves or denies actions."),

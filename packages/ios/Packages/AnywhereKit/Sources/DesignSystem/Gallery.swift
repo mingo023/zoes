@@ -1,7 +1,6 @@
 import Domain
 import SwiftUI
 
-/// Scenes for the gallery: the shared pieces features build their screens from, each in light and dark, named `design-*`.
 public enum DesignSystemGallery {
     static let mac = "MacBook Pro"
 
@@ -225,7 +224,7 @@ private struct ProjectStrip: View {
             Rectangle().fill(Palette.text.color.opacity(0.2)).frame(width: 1, height: 32).padding(.top, 12)
             ProjectTile(.pixel(.rocket), name: "Ferry")
             ProjectTile(.pixel(.books), name: "Atlas")
-            ProjectTile(.initial("Lumen"), name: "Lumen")
+            ProjectTile(.pixel(.lightning), name: "Lumen")
         }
         .padding(.horizontal, Space.l)
         .frame(maxWidth: .infinity, alignment: .leading)

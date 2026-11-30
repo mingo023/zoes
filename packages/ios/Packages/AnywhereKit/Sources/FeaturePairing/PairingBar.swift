@@ -1,7 +1,6 @@
 import DesignSystem
 import SwiftUI
 
-/// The pairing screens' top bar: 52pt, a round button at each edge or none, a title between.
 @MainActor
 struct PairingBar<Trailing: View>: View {
     let icon: Icon?

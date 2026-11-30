@@ -47,14 +47,18 @@ struct PullRequestListScreen: View {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity).screenBackground()
             }
         }
-        .prTopBar(PrTopBar(title: "Pull Requests", subtitle: {
-            if !projectName.isEmpty {
-                HStack(spacing: 5) {
-                    ProjectInitial(projectName)
-                    Text(projectName)
+        .topBar {
+            TopBar {
+                TopBarTitle("Pull Requests") {
+                    if !projectName.isEmpty {
+                        HStack(spacing: 5) {
+                            ProjectInitial(projectName)
+                            Text(projectName)
+                        }
+                    }
                 }
             }
-        }))
+        }
         .navigationTitle("Pull requests")
         .task(id: project) { if load { await reload() } }
     }

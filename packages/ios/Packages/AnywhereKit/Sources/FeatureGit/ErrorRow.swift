@@ -1,7 +1,6 @@
 import DesignSystem
 import SwiftUI
 
-/// A failed read or write, in a card, with a way to dismiss it.
 @MainActor
 struct ErrorRow: View {
     let message: String

@@ -45,7 +45,7 @@ public struct EndedView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .ditherBackground(.ended(fade: roomy ? 0.4 : 0.3), height: roomy ? 420 : 220)
         .screenBackground()
-        .toolbar(.hidden)
+        .hidesNavigationBar()
         .sheet(isPresented: $pairing) {
             PairingView(app: app, knownHost: host.credentials.host) { pairing = false }
         }
@@ -95,6 +95,5 @@ public struct EndedView: View {
         }
     }
 
-    /// The App Store app; its Updates list has Zoes once an update is out.
     static let appStore = URL(string: "itms-apps://")!
 }

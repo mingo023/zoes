@@ -3,7 +3,6 @@ import DiffModel
 import Highlight
 import SwiftUI
 
-/// How code rows are drawn: SF Mono at the footnote size, one fixed height per row.
 public enum CodeStyle {
     static let font = Typography.code
     /// The longest a line is drawn; the Mac cuts at 1024 characters already.
@@ -11,14 +10,26 @@ public enum CodeStyle {
     /// Points a reader can add to or take from the Dynamic Type size of code.
     public static let textSizes = -4...8
 
-    static let match = Palette.amberBackground
-    /// The tint behind a changed word, stronger than its line's.
+    static let match = Token.fixed(0xE8912D47)
     static let addWord = Token(0x2DA44E40, 0x3FB46166)
     static let delWord = Token(0xE5534B40, 0xE5534B66)
-    /// A diff's code and its numbers are 12pt, hunk headers 11.
+    static let size: CGFloat = 12
     static let diffSize: CGFloat = 12
     static let hunkSize: CGFloat = 11
-    static let currentMatch = Token.fixed(0xffb22480)
+    static let currentMatch = Token.fixed(0xE8912DFF)
+
+    /// Kinds the design has no colour for read as plain text or borrow the nearest.
+    nonisolated static func syntax(_ kind: TokenKind) -> Token? {
+        switch kind {
+        case .plain, .property: nil
+        case .keyword, .preproc: Palette.syntaxKeyword
+        case .string: Palette.syntaxString
+        case .comment: Palette.syntaxComment
+        case .number: Palette.syntaxNumber
+        case .type, .attribute: Palette.syntaxType
+        case .title, .function, .url: Palette.syntaxFunction
+        }
+    }
 
     /// A line number right-aligned in `digits` columns of the monospaced font, and the gap after it.
     nonisolated static func number(_ n: Int?, digits: Int, dark: Bool, into runs: inout LineRuns) {

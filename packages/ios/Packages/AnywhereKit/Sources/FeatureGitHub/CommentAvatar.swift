@@ -1,7 +1,6 @@
 import DesignSystem
 import SwiftUI
 
-/// A commenter's initials on a round, muted colour of their own.
 @MainActor
 struct CommentAvatar: View {
     let author: String
@@ -17,7 +16,6 @@ struct CommentAvatar: View {
             .accessibilityHidden(true)
     }
 
-    /// The first letters of the first two words of a name or login: "Mira R." is MR, "rina" is RI.
     nonisolated static func initials(_ author: String) -> String {
         let words = author.split { !$0.isLetter && !$0.isNumber }
         let letters = words.count > 1 ? words.prefix(2).compactMap(\.first) : Array(words.first?.prefix(2) ?? "")

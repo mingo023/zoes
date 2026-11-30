@@ -3,7 +3,6 @@ import Foundation
 import ImageIO
 import SwiftUI
 
-/// The pixel-art project icons (`design/pixel`), 128px each, drawn without smoothing.
 public enum PixelIcon: String, CaseIterable, Sendable {
     case alien, books, brain, coffee, diamond, lightning, palette, rocket
 
@@ -25,17 +24,35 @@ public enum PixelIcon: String, CaseIterable, Sendable {
     }
 }
 
-/// What a project tile shows.
 public enum ProjectFace: Hashable, Sendable {
     case pixel(PixelIcon)
-    /// The project's initial, for one without an icon.
     case initial(String)
-    /// An `Icon` in ink: All, Threads.
     case icon(Icon)
 }
 
-/// A tile of the Home scope strip: a 56pt rounded square on a hairline over the name, ringed in ink when selected. No status
-/// shows on a tile.
+extension ProjectFace {
+    /// A project that hasn't picked an icon: the pixel icon its name hashes to.
+    public static func hashed(_ name: String) -> ProjectFace { .pixel(.stable(for: name)) }
+
+    /// The design's sample projects (2.1, 2.9) with the icons it draws, Orbit with its initial; any other name hashes.
+    public static func sample(_ name: String) -> ProjectFace {
+        switch name {
+        case "Ferry": .pixel(.rocket)
+        case "Atlas": .pixel(.books)
+        case "Quill": .pixel(.palette)
+        case "Lumen": .pixel(.lightning)
+        case "Harbor": .pixel(.coffee)
+        case "Orbit": .initial(name)
+        default: hashed(name)
+        }
+    }
+}
+
+extension EnvironmentValues {
+    /// A project's face by name: its hash in the app; fixtures and gallery scenes set `ProjectFace.sample`.
+    @Entry public var projectFace: @Sendable (String) -> ProjectFace = ProjectFace.hashed
+}
+
 @MainActor
 public struct ProjectTile: View {
     let face: ProjectFace
@@ -65,7 +82,6 @@ public struct ProjectTile: View {
     }
 }
 
-/// A project's square icon at any size: the 56pt tile, or smaller in a header.
 @MainActor
 public struct ProjectIcon: View {
     let face: ProjectFace
@@ -94,7 +110,6 @@ public struct ProjectIcon: View {
     }
 }
 
-/// The 16pt initial chip that stands for a project in a meta line: "F Ferry · fix/wallet-retry".
 @MainActor
 public struct ProjectInitial: View {
     let name: String

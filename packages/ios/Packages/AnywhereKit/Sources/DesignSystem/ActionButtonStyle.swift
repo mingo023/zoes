@@ -1,16 +1,12 @@
 import SwiftUI
 
-/// The design's buttons: primary is ink with inverse text, secondary a bordered surface, destructive a bordered surface
-/// with red text, accent the purple fill. Regular is 44pt with radius 12; small a 32pt capsule.
 public struct ActionButtonStyle: ButtonStyle {
     public enum Kind: Hashable, Sendable {
         case primary, secondary, destructive, accent
     }
 
     public enum Size: Hashable, Sendable {
-        /// 44pt, 15pt semibold.
         case regular
-        /// 32pt, 13pt semibold.
         case small
     }
 

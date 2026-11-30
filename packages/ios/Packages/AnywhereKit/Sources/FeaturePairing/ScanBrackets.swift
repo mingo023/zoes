@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// The viewfinder's four white corners: 44pt arms, 3pt lines, a 20pt outer radius.
 struct ScanBrackets: View {
     var body: some View {
         ZStack {

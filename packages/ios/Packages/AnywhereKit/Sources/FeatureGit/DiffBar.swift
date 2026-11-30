@@ -2,7 +2,6 @@ import CodeView
 import DesignSystem
 import SwiftUI
 
-/// Under a diff: the previous and next file, and Stage or Unstage, so the review of a file ends there.
 @MainActor
 struct DiffBar: View {
     let previous: (() -> Void)?

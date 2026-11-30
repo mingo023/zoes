@@ -1,7 +1,5 @@
 import SwiftUI
 
-/// A full-width action that shows its own progress, as Pair does (1.8): its title on ink; Waiting, the working grid on
-/// slightly faded ink; Done, a seal and the outcome on a bordered surface; Failed, the retry title back on ink.
 @MainActor
 public struct ProgressButton: View {
     public enum Phase: Hashable, Sendable {
@@ -45,7 +43,6 @@ public struct ProgressButton: View {
         return .primary
     }
 
-    /// Waiting and Done have nothing to tap.
     nonisolated static func taps(_ phase: Phase) -> Bool {
         switch phase {
         case .ready, .failed: true

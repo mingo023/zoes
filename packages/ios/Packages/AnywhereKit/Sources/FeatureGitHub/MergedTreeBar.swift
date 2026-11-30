@@ -1,7 +1,6 @@
 import DesignSystem
 import SwiftUI
 
-/// After the merge: keep the worktree, or delete it and keep its branch.
 @MainActor
 struct MergedTreeBar: View {
     let cleanup: WorktreeCleanup

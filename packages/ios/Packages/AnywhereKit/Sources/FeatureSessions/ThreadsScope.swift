@@ -3,8 +3,6 @@ import Domain
 import Stores
 import SwiftUI
 
-/// Home with Threads picked: chats started with no project, and loose rows, sessions in a folder no project holds, under
-/// their path in grey mono. "New thread" starts a session with no project.
 @MainActor
 struct ThreadsScope: View {
     let host: HostModel
@@ -14,10 +12,13 @@ struct ThreadsScope: View {
     @Binding var action: RowAction?
     var swiped: [String: HorizontalEdge] = [:]
 
+    /// An empty project, not nil, which the sheet fills with the first one.
+    static let newThread = Making.session(project: "", place: nil)
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             SectionHeader("Threads", count: "\(ids.count)") {
-                Button { making = .session(project: nil, place: nil) } label: {
+                Button { making = Self.newThread } label: {
                     HStack(spacing: 4) {
                         Icon.plus.image(size: 14).font(.system(size: 13, weight: .medium))
                         Text("New thread").font(.system(size: 13, weight: .medium))
@@ -52,8 +53,6 @@ struct ThreadsScope: View {
     }
 }
 
-/// A thread's row: a folder, its title, and for a loose one the folder it runs in; at the end its glyph while it works,
-/// else how long ago it moved.
 @MainActor
 struct ThreadRow: View {
     let session: SessionModel

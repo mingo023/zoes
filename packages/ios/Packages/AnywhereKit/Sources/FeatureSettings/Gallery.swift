@@ -40,7 +40,6 @@ public enum SettingsGallery {
         }
     }
 
-    /// Two Macs online, as the design draws them: MacBook Pro with every phone scope but starting sessions.
     @MainActor
     static func designApp() -> AppModel {
         let app = AppModel()

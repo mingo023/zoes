@@ -2,7 +2,6 @@ import DesignSystem
 import Domain
 import SwiftUI
 
-/// A branch with no pull request yet: its commits and Create, or the way to the commit it lacks.
 @MainActor
 struct NoPullRequestView: View {
     let newPr: NewPr

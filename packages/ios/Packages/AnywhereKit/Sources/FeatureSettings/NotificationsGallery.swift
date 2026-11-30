@@ -5,7 +5,6 @@ import PushSupport
 import Stores
 import SwiftUI
 
-/// The notification groups with every registration state a Mac row shows, and with notifications turned off.
 public enum NotificationsGallery {
     @MainActor public static var scenes: [GalleryScene] {
         phoneScenes + [("notifications", true), ("notifications-off", false)].flatMap { name, allowed in
@@ -25,7 +24,6 @@ public enum NotificationsGallery {
         return Text("3 files changed, \(mono("+45", 0x1D7F45FF)) \(mono("−2", 0xC33A32FF)). Ready to review.")
     }
 
-    /// 16.4 to 16.6: the alerts a Mac sends and the actions each category gives them.
     @MainActor static var phoneScenes: [GalleryScene] {
         let phone = CGSize(width: 393, height: 852)
         let mono = { (text: String) in Text(text).font(.system(size: 13, weight: .medium, design: .monospaced)) }

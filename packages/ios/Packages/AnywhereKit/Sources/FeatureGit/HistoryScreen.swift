@@ -12,11 +12,10 @@ struct HistoryScreen: View {
     let host: HostModel
     let mac: String
     let tree: String
-    /// False shows the log the store already holds and reads no more: the gallery's.
+    /// False in the gallery: shows the log the store holds and reads no more.
     let reads: Bool
     @AppStorage private var all: Bool
 
-    /// `defaults` holds the All Branches choice; the gallery gives it one of its own.
     init(host: HostModel, mac: String, tree: String, defaults: UserDefaults = .standard, reads: Bool = true) {
         self.host = host
         self.mac = mac

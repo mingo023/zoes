@@ -1,15 +1,10 @@
 import SwiftUI
 
-/// The design's UI icon family (page 02) by its names, each the SF Symbol that draws it, or the desktop's own outline
-/// where SF Symbols has none (worktree, branch). Ink by default; colour only for state.
+/// SF Symbols, or the desktop's own outline where SF Symbols has none (worktree, branch).
 public enum Icon: String, CaseIterable, Hashable, Sendable {
-    // Tool calls
     case read, edit, write, bash, search, webFetch, task, todo
-    // Git
     case branch, worktree, commit, staged, unstaged, compare, history, tag
-    // Pull requests
     case prOpen, merged, closed, draft, remote
-    // Interface
     case plus, chevronRight, chevronDown, chevronLeft, more, close, arrowUp, stop, mic
     case photo, camera, clip, at, slash, gear, sessions, terminal
     case pin, archive, qr, keyboard, laptop, refresh, unlink, bell
@@ -30,15 +25,16 @@ public enum Icon: String, CaseIterable, Hashable, Sendable {
         case .todo: "checklist"
         case .branch: "branch"
         case .worktree: "worktree"
-        case .commit: "circle.and.line.horizontal"
+        case .commit: "commit"
         case .staged: "checkmark.square"
         case .unstaged: "square"
         case .compare: "arrow.up.arrow.down"
         case .history: "clock.arrow.circlepath"
         case .tag: "tag"
-        case .prOpen, .closed: "arrow.triangle.pull"
-        case .merged: "arrow.triangle.merge"
-        case .draft: "circle.dashed"
+        case .prOpen: "prOpen"
+        case .merged: "prMerged"
+        case .closed: "prClosed"
+        case .draft: "prDraft"
         case .remote: "network"
         case .plus: "plus"
         case .chevronRight: "chevron.right"
@@ -60,7 +56,7 @@ public enum Icon: String, CaseIterable, Hashable, Sendable {
         case .archive: "archivebox"
         case .qr: "qrcode"
         case .keyboard: "keyboard"
-        case .laptop: "laptopcomputer"
+        case .laptop: "laptop"
         case .refresh: "arrow.clockwise"
         case .unlink: "personalhotspot.slash"
         case .bell: "bell"
@@ -93,7 +89,7 @@ public enum Icon: String, CaseIterable, Hashable, Sendable {
         }
     }
 
-    /// The icon at `size` points; an SF Symbol takes its size from the font, so set one with `.font(.system(size:))`.
+    /// An SF Symbol takes its size from the font: set one with `.font(.system(size:))`.
     @MainActor
     public func image(size: CGFloat) -> Image {
         .named(systemName, size: size)

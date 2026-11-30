@@ -2,7 +2,6 @@ import DesignSystem
 import SwiftUI
 import Wire
 
-/// One changed file: its type icon, name and folder, and its line counts. A rename reads "old → new" under the new folder.
 @MainActor
 struct FileRow: View, Equatable {
     let path: String
@@ -11,6 +10,8 @@ struct FileRow: View, Equatable {
     let added: Int?
     let removed: Int?
     var binary = false
+    var depth = 0
+    var nameOnly = false
 
     var body: some View {
         let _ = BodyCount.hit("FileRow")
@@ -24,7 +25,7 @@ struct FileRow: View, Equatable {
                     .strikethrough(status == .deleted)
                     .lineLimit(1)
                     .truncationMode(.middle)
-                if !dir.isEmpty {
+                if !nameOnly, !dir.isEmpty {
                     Text(dir)
                         .font(Typography.meta)
                         .foregroundStyle(Palette.text3.color)
@@ -36,13 +37,13 @@ struct FileRow: View, Equatable {
             Spacer(minLength: Space.s)
             LineCounts(status: status, added: added, removed: removed, binary: binary)
         }
+        .padding(.leading, CGFloat(depth) * GitMetrics.indent)
         .padding(.horizontal, Space.m)
         .frame(minHeight: GitMetrics.fileRow)
         .accessibilityElement(children: .combine)
     }
 }
 
-/// A file's added and removed lines in mono: both for an edit or a rename, one side for a file that is new or gone.
 @MainActor
 struct LineCounts: View, Equatable {
     let status: FileStatus?
@@ -63,7 +64,6 @@ struct LineCounts: View, Equatable {
         .font(Typography.diffStat)
     }
 
-    /// Which counts a file shows: a new file has only added lines and a deleted one only removed; with no status, both.
     nonisolated static func shown(_ status: FileStatus?) -> (added: Bool, removed: Bool) {
         (status != .deleted, status != .added && status != .untracked)
     }
@@ -71,4 +71,6 @@ struct LineCounts: View, Equatable {
 
 enum GitMetrics {
     static let fileRow: CGFloat = 48
+    /// How far each folder of the tree sets its rows in: past a folder row's chevron.
+    static let indent: CGFloat = 18
 }

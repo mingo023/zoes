@@ -206,8 +206,6 @@ extension View {
     }
 }
 
-/// A session's swipes and menu: pin on the leading edge, close on the trailing one, both in its menu. `open` starts a
-/// swipe slid, for the gallery.
 @MainActor
 struct SessionActions: ViewModifier {
     let host: HostModel

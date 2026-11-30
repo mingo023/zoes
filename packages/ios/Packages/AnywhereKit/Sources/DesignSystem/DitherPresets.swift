@@ -1,51 +1,40 @@
 import Domain
 
-/// The backgrounds the design uses, each with the height (points from the screen's top) it was drawn at.
 extension Dither {
-    /// Home, variant A "Bayer field": lavender on light, violet with a warm top tone on dark. 420pt.
     public static func home(dark: Bool) -> Dither {
         dark
             ? Dither(.field, palette: [nil, 0x1C1A2AFF, 0x2C2650FF, 0x4A3E92FF, 0xC9845FFF], fade: 0.42...0.98, seed: 11, gain: 0.9)
             : Dither(.field, palette: [nil, 0xECEAF3FF, 0xDEDAEEFF, 0xCFC8E8FF], fade: 0.42...0.98, seed: 11)
     }
 
-    /// New session, variant A "Pixel horizon", tinted by `provider`. 470pt from the sheet's top.
     public static func newSession(_ provider: String, dark: Bool) -> Dither {
         Dither(.horizon, palette: [nil] + AgentTint.of(provider).tones(dark: dark), fade: 0.62...1, seed: 21, gain: dark ? 1.08 : 0.95)
     }
 
-    /// The glow rising behind the New session composer, tinted by `provider`. 300pt tall, its foot 56pt above the screen's.
     public static func composerGlow(_ provider: String, dark: Bool) -> Dither {
         let tones = AgentTint.of(provider).tones(dark: dark)
         return Dither(.glow, palette: [nil] + (dark ? tones : Array(tones.prefix(2))), bayer: 8, fade: 0...0.75, reversed: true, seed: 4, gain: dark ? 1 : 0.85)
     }
 
-    /// Welcome (1.1): the Home field with a warm fourth tone. 420pt.
     public static let welcome = Dither(.field, palette: [nil, 0xECEAF3FF, 0xDEDAEEFF, 0xCFC8E8FF, 0xE9C2AAFF], fade: 0.45...1, seed: 5)
 
-    /// Confirm this Mac (1.4). 300pt.
     public static let confirm = Dither(.field, palette: [nil, 0xECEAF3FF, 0xDEDAEEFF, 0xCFC8E8FF], fade: 0.4...1, seed: 7)
 
-    /// The rose field over ended links and updates (1.5, 1.9–1.12): `fade` 0.4 at 420pt, 0.3 at 220pt.
     public static func ended(fade: Double = 0.4) -> Dither {
         Dither(.field, palette: [nil, 0xF1ECEAFF, 0xEADCD9FF, 0xE2CBC7FF], fade: fade...1, seed: 9)
     }
 
-    /// The scanner's dark orb (1.2, 1.13), over the whole screen.
     public static let scanner = Dither(.orb, palette: [nil, 0x1A1A19FF, 0x262624FF, 0x333331FF], bayer: 8, fade: 2...3, seed: 3)
 
-    /// The lock screen's wallpaper (16.x), over the whole screen.
     public static let lockScreen = Dither(.horizon, palette: [nil, 0x1D1834FF, 0x2B2454FF, 0x433889FF, 0x7F70D6FF], cell: 4, fade: 1.1...1.2, seed: 21, gain: 0.85)
 }
 
-/// The tones a New session scene takes from its agent ("tint follows the agent"), light to strong.
 public struct AgentTint: Hashable, Sendable {
     public let light: [UInt32]
     public let dark: [UInt32]
 
     public func tones(dark isDark: Bool) -> [UInt32?] { (isDark ? dark : light).map { $0 } }
 
-    /// Codex, and every agent the design gives no colour of its own.
     public static let neutral = AgentTint(light: [0xE6E6E2FF, 0xCDCDC8FF, 0xA9A9A3FF], dark: [0x1E1E1CFF, 0x353532FF, 0x6E6E68FF])
     public static let indigo = AgentTint(light: [0xE2E0F3FF, 0xC2BEEAFF, 0x9893DAFF], dark: [0x1D1834FF, 0x332B66FF, 0x7F70D6FF])
     public static let green = AgentTint(light: [0xD8EDE1FF, 0xA9D6BBFF, 0x6DB98DFF], dark: [0x142A1EFF, 0x1F5236FF, 0x3FB461FF])

@@ -3,8 +3,6 @@ import Domain
 import Stores
 import SwiftUI
 
-/// Home with one project picked: its name, path and menu, its own Up next, then each worktree and Local with its
-/// sessions under it.
 @MainActor
 struct ProjectScope: View {
     let host: HostModel
@@ -66,25 +64,22 @@ struct ProjectScope: View {
         case session(String)
     }
 
-    /// Each tree followed by its sessions, as one run of rows: the worktrees and Locals first, the project's own checkout last.
     nonisolated static func items(_ trees: [HomeList.Tree]) -> [Item] {
         (trees.filter { $0.kind != .own } + trees.filter { $0.kind == .own }).flatMap { tree in [Item.tree(tree)] + tree.sessions.map(Item.session) }
     }
 
-    /// The sessions of this project being started, oldest request first.
     private var creations: [(id: String, value: Creation)] {
         host.workspace.creations.filter { $0.value.project == section.id && !$0.value.done }.sorted { $0.key < $1.key }.map { ($0.key, $0.value) }
     }
 
-    /// The folder a tree's git is read in: a Local's is its project's own checkout.
+    /// A Local's is its project's own checkout.
     private func checkout(_ tree: HomeList.Tree) -> String {
         guard tree.kind == .local else { return tree.id }
         return NewSessionView.main(of: host.workspace.project(section.id)) ?? section.id
     }
 }
 
-/// A worktree's or Local's line in its project's card: its kind, its name in mono, and its changes, or that it holds no
-/// sessions. Its git is watched only while it's on screen.
+/// Its git is watched only while it's on screen.
 @MainActor
 struct TreeLine: View {
     let host: HostModel
@@ -110,7 +105,6 @@ struct TreeLine: View {
         .onDisappear { host.git.hide(checkout) }
     }
 
-    /// "fix/wallet-retry", or "Local 1 · main" where its name and branch differ.
     nonisolated static func name(_ tree: HomeList.Tree) -> String {
         guard let place = tree.place, place != tree.label else { return tree.label }
         return "\(tree.label) · \(place)"

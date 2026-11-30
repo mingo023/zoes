@@ -1,17 +1,11 @@
 import Foundation
 
-/// The design's dither renderer (`design/dither.js`), ported line for line so the same parameters give the same pixels:
-/// a scene's brightness field, faded out over a band of its height, quantised to a palette through an ordered Bayer
-/// matrix. One pixel is one cell of `cell` points; draw the image stretched with no interpolation.
+/// Port of `design/dither.js`, line for line, so the same parameters give the same pixels.
 public struct Dither: Hashable, Sendable {
     public enum Scene: Hashable, Sendable {
-        /// Soft blobs and noise, brightest along the top: Home.
         case field
-        /// A sun over two ridges of hills: New session.
         case horizon
-        /// A centred orb: the scanner's backdrop.
         case orb
-        /// Light rising from the bottom edge: behind the New session composer.
         case glow
     }
 
@@ -42,12 +36,10 @@ public struct Dither: Hashable, Sendable {
         self.gain = gain
     }
 
-    /// The grid that covers `size` points.
     public func grid(_ size: CGSize) -> (cols: Int, rows: Int) {
         (Int((size.width / cell).rounded(.up)), Int((size.height / cell).rounded(.up)))
     }
 
-    /// Each cell's palette index, row by row.
     public func indices(cols: Int, rows: Int) -> [UInt8] {
         let matrix = Self.matrix(bayer)
         let top = palette.count - 1
@@ -69,7 +61,7 @@ public struct Dither: Hashable, Sendable {
         return out
     }
 
-    /// Premultiplied RGBA bytes for `indices`.
+    /// Premultiplied RGBA.
     public func pixels(cols: Int, rows: Int) -> [UInt8] {
         var out = [UInt8](repeating: 0, count: cols * rows * 4)
         for (n, index) in indices(cols: cols, rows: rows).enumerated() {
@@ -110,7 +102,6 @@ public struct Dither: Hashable, Sendable {
         }
     }
 
-    /// The Bayer threshold matrix of order `n`, each cell `(v + 0.5) / n²`.
     static func matrix(_ n: Int) -> [[Double]] {
         // dither.js writes its order-4 matrix by hand, and it differs from the recursive one.
         var m: [[Int]] = n == 4 ? [[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]] : [[0]]

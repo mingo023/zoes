@@ -2,8 +2,6 @@ import DesignSystem
 import DiffModel
 import SwiftUI
 
-/// The lanes through one commit's row, drawn with Canvas: lanes passing by curve to their new column, lanes waiting
-/// for the commit end in its ring, and lanes to its parents leave it. The checked-out branch's lane is accent, the rest grey.
 @MainActor
 struct GraphCell: View {
     let edges: GraphEdges

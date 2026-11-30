@@ -23,7 +23,7 @@ struct FileTreeScreen: View {
 
     var body: some View {
         content
-            .fileScreen { bar }
+            .topBar { bar }.screenBackground()
             .sheet(isPresented: $searching) {
                 GoToFileSheet(search: files.makeSearch(tree: model.tree)) { path in
                     searching = false
@@ -48,8 +48,8 @@ struct FileTreeScreen: View {
     }
 
     private var bar: some View {
-        FileBar {
-            FileBarTitle(title: "Files") {
+        TopBar {
+            TopBarTitle("Files") {
                 if let place = context.place {
                     MetaLine([.project(place.project)] + (place.branch.isEmpty ? [] : [.branch(place.branch)]))
                 } else {

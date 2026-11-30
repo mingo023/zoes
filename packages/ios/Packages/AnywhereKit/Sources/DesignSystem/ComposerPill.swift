@@ -1,9 +1,6 @@
 import Domain
 import SwiftUI
 
-/// A setting in the composer's bar (4.14): 32pt, fully rounded, neutral fill; a leading mark or icon, its words, and a
-/// chevron while it opens a menu. Open, it rings in ink on `surface` (tap again to close); read-only, it drops the fill
-/// and chevron for a hairline. `surface` gives the bordered white look of the place and branch pills under the composer.
 @MainActor
 public struct ComposerPill<Leading: View>: View {
     public enum State: Hashable, Sendable {
@@ -50,7 +47,6 @@ public struct ComposerPill<Leading: View>: View {
         .contentShape(Capsule(style: .circular))
     }
 
-    /// The separator inside "Opus 5.5 · High".
     nonisolated static var dot: String { " · " }
 
     private var background: Color {
@@ -72,7 +68,6 @@ public struct ComposerPill<Leading: View>: View {
 }
 
 extension ComposerPill where Leading == AnyView {
-    /// A pill led by an `Icon`: Edits, Worktree.
     public init(_ title: String?, icon: Icon?, mono: Bool = false, state: State = .closed, surface: Bool = false) {
         self.init(title, mono: mono, state: state, surface: surface) {
             AnyView(icon.map { $0.image(size: 13).font(.system(size: 12, weight: .medium)).foregroundStyle(Palette.text.color) })
@@ -80,8 +75,6 @@ extension ComposerPill where Leading == AnyView {
     }
 }
 
-/// The model pill: the agent's 16pt tile, then "model · effort", shortening to fit the composer: "Opus 5.5 · High" →
-/// "Opus 5.5" → the mark alone. With no model it shows the effort alone ("Medium"); with neither, the mark alone.
 @MainActor
 public struct ModelPill: View {
     let provider: String
@@ -106,7 +99,6 @@ public struct ModelPill: View {
         .accessibilityLabel([AgentName.full(provider), model, effort].compactMap(\.self).joined(separator: ", "))
     }
 
-    /// The pill's words from widest to narrowest; the effort drops first.
     nonisolated static func widths(model: String?, effort: String?) -> [(title: String?, detail: String?)] {
         switch (model, effort) {
         case (let model?, let effort?): [(model, effort), (model, nil), (nil, nil)]

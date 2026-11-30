@@ -71,7 +71,7 @@ struct ThreadsScreen: View {
             .padding(.bottom, Space.xl)
         }
         .screenBackground()
-        .prTopBar(PrTopBar(title: "Comments", subtitle: { if let number = model.pr?.number { Text("#\(number)") } }))
+        .topBar { TopBar { TopBarTitle("Comments") { if let number = model.pr?.number { Text("#\(number)") } } } }
         .navigationTitle("Comments")
         .errorAlert(model)
         .sendsFixes($fixing, store: store, tree: model.tree, context: fix)

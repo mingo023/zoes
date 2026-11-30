@@ -1,7 +1,6 @@
 import SwiftUI
 
-/// A neutral capsule label: "Opus 5.5", "⑂ main", "Local". 24pt (32pt `large`); filled, outlined, or `on` in ink for a
-/// selected filter. Chips are always neutral grey; status is a dot or glyph.
+/// Always neutral: status is a dot or glyph, never a coloured chip.
 @MainActor
 public struct Chip: View {
     public enum Style: Hashable, Sendable {

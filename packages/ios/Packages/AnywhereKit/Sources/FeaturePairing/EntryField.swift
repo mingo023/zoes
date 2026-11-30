@@ -1,7 +1,6 @@
 import DesignSystem
 import SwiftUI
 
-/// A 44pt entry field on `surface` with a hairline; focused, its edge turns ink under a soft ring.
 @MainActor
 struct EntryField: View {
     let prompt: String
@@ -30,7 +29,6 @@ struct EntryField: View {
 }
 
 extension View {
-    /// An entry field for addresses and codes: no capitals, corrections or smart punctuation.
     @ViewBuilder
     func plainEntry() -> some View {
         #if os(iOS)

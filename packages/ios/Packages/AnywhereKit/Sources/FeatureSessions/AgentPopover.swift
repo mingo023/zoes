@@ -2,7 +2,6 @@ import DesignSystem
 import Domain
 import SwiftUI
 
-/// The agent menu (4.17): the agents as tiles, then Plan First and Chat Only, then the accounts of the picked agent.
 @MainActor
 struct AgentPopover: View {
     struct Account: Identifiable {
@@ -112,7 +111,6 @@ struct AgentPopover: View {
         .accessibilityAddTraits(choice.id == account ? .isSelected : [])
     }
 
-    /// "Claude Code" in full, as the design names it; the rest as a row has room for them.
     nonisolated static func name(_ agent: String) -> String {
         agent == "claude" ? AgentName.full(agent) ?? "Claude Code" : AgentName.label(agent)
     }

@@ -3,13 +3,11 @@ import Domain
 import SwiftUI
 import Wire
 
-/// The PR's top: its state and number, its title, and who it is from and into.
 @MainActor
 struct PrHeader: View {
     let pr: PullRequest
     /// The tree's own branch; `pr.head` is only a commit.
     let branch: String?
-    /// The agent working in the tree, by id.
     let provider: String?
 
     var body: some View {

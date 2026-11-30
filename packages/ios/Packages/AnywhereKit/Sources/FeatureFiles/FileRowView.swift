@@ -3,12 +3,9 @@ import Domain
 import Stores
 import SwiftUI
 
-/// One line of the tree: chevron, icon, name, and at the end a folder's item count, git's letter, or why a folder
-/// couldn't be listed.
 @MainActor
 struct FileRowView: View, Equatable {
     let row: FileRow
-    /// What a listed folder holds.
     let count: Int?
 
     nonisolated static let indent: CGFloat = 18
@@ -68,7 +65,6 @@ struct FileRowView: View, Equatable {
     }
 }
 
-/// An open folder's outline, on the design's 24-unit grid.
 private struct OpenFolderIcon: View {
     var body: some View {
         Canvas { canvas, box in

@@ -47,13 +47,6 @@ enum SessionText {
         }
     }
 
-    /// "Open · 3 of 4 checks": a worktree's pull request on its tile.
-    static func pullRequestState(_ item: PrItem) -> String {
-        let total = item.checks.passed + item.checks.failed + item.checks.pending
-        let state = item.draft ? "Draft" : item.state == "MERGED" ? "Merged" : item.state == "CLOSED" ? "Closed" : "Open"
-        return total == 0 ? state : "\(state) · \(item.checks.passed) of \(total) checks"
-    }
-
     /// The line under a session that wants a look: the ask it waits on, what failed, else `detail`.
     static func look(_ s: AgentSummary, _ status: Status, requests: [PermissionRequest]) -> String? {
         switch status {
@@ -78,7 +71,6 @@ enum SessionText {
         }
     }
 
-    /// What an ask would act on, shown whole beside its Deny and Approve: the command, path, query or task.
     static func subject(_ p: PermissionRequest) -> String {
         switch p.detail {
         case .shell(let command, _): command

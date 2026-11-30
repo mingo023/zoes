@@ -1,7 +1,5 @@
 import SwiftUI
 
-/// A file's kind as its icon labels it: a document outline with a coloured badge naming the language ("TS", "{}"), or
-/// the bare outline for a kind the design doesn't name.
 public struct FileType: Hashable, Sendable {
     public let label: String
     public let rgb: UInt32
@@ -21,7 +19,6 @@ public struct FileType: Hashable, Sendable {
         return types
     }()
 
-    /// The kind of the last component of `path`, by its extension; nil for one without a badge.
     public static func of(_ path: String) -> FileType? {
         let name = path.split(separator: "/").last.map(String.init) ?? path
         guard let dot = name.lastIndex(of: "."), dot != name.startIndex else { return nil }
@@ -29,7 +26,6 @@ public struct FileType: Hashable, Sendable {
     }
 }
 
-/// The design's file-type icon on its 24-unit grid, drawn at `size`; a folder's outline for `folder`.
 @MainActor
 public struct FileTypeIcon: View {
     let type: FileType?

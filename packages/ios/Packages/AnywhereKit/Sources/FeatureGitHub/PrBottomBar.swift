@@ -1,7 +1,6 @@
 import DesignSystem
 import SwiftUI
 
-/// A floating card over the foot of a PR screen, on a fade of the page so what scrolls under it stays out of its way.
 @MainActor
 struct PrBottomBar<Content: View>: View {
     let padding: CGFloat

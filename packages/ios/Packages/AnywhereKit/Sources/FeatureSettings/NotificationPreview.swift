@@ -2,8 +2,7 @@ import DesignSystem
 import PushSupport
 import SwiftUI
 
-/// How the system draws one of Zoes's notifications (16.4 to 16.6): the banner on the Lock Screen, and the card and
-/// action list a long press opens. The app doesn't draw these; the previews show what its categories and alerts become.
+/// The system draws these; the previews show what the app's categories and alerts become.
 @MainActor
 struct NotificationCard<Content: View>: View {
     let title: String
@@ -42,7 +41,6 @@ struct NotificationCard<Content: View>: View {
     }
 }
 
-/// Zoes's app icon as a notification wears it: the mascot over a dithered field.
 @MainActor
 struct NotificationIcon: View {
     private static let field = Dither(.field, palette: [0x1B1730FF, 0x2C2650FF, 0x4A3E92FF, 0xE59A6BFF], cell: 2, fade: 2...3)
@@ -58,7 +56,6 @@ struct NotificationIcon: View {
     }
 }
 
-/// The actions under a long-pressed notification, as the app registers them for its category.
 @MainActor
 struct NotificationActions: View {
     let category: String
@@ -79,7 +76,6 @@ struct NotificationActions: View {
     }
 }
 
-/// The Lock Screen behind a notification: the dithered wallpaper, and the clock unless a long press has blurred it.
 @MainActor
 struct NotificationBackdrop<Content: View>: View {
     let blurred: Bool
@@ -88,18 +84,7 @@ struct NotificationBackdrop<Content: View>: View {
 
     var body: some View {
         ZStack(alignment: .top) {
-            Color(red: 0.07, green: 0.06, blue: 0.12)
-            DitherBackground(.lockScreen).blur(radius: blurred ? 14 : 0)
-            if blurred {
-                Color(red: 0.04, green: 0.03, blue: 0.08).opacity(0.5)
-            } else {
-                VStack(spacing: 2) {
-                    Text("Monday 30 November").font(.system(size: 15, weight: .semibold)).opacity(0.85)
-                    Text("9:41").font(.system(size: 92, weight: .bold)).tracking(-1.8)
-                }
-                .foregroundStyle(Token.fixed(0xF4F2FFFF).color)
-                .padding(.top, 70)
-            }
+            LockBackdrop(blurred: blurred)
             VStack(spacing: 8) { content }.padding(.horizontal, 10).padding(.top, top)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)

@@ -3,7 +3,6 @@ import Domain
 import Stores
 import SwiftUI
 
-/// The branch and how far it is from its base, which opens History, and Pull and Push against the upstream.
 @MainActor
 struct BranchCard: View {
     let store: GitStore
