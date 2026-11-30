@@ -165,7 +165,7 @@ private struct CollapsedTitle: ViewModifier {
             .overlay(alignment: .top) {
                 if collapsed {
                     Text(title).font(TextStyle.rowTitle.weight(.semibold).font).foregroundStyle(Palette.text.color)
-                        .frame(maxWidth: .infinity).frame(height: 52)
+                        .frame(maxWidth: .infinity).frame(minHeight: 52)
                         .background(Palette.bg.color)
                         .accessibilityHidden(true)
                 }
