@@ -5,50 +5,66 @@ import Stores
 import SwiftUI
 import Wire
 
-/// The new session sheet: a calm headline over the desktop's ASCII field, and at the bottom a composer holding every
-/// control: the prompt, the pills for agent, model and access, and where it runs. Starting shows pocketd's steps, then
-/// opens the chat; hidden, the start goes on as a row under its project. Offline, the prompt can still be written, and
-/// Start waits for the Mac.
+/// The new session sheet: the headline over the agent-tinted horizon, and at the bottom a composer holding the prompt and
+/// the pills for agent, model and access, with where it runs under it. Starting shows pocketd's steps, then opens the
+/// chat; hidden, the start goes on as a row under its project. Offline, the prompt can still be written, and Start waits
+/// for the Mac.
 @MainActor
 struct NewSessionView: View {
     let host: HostModel
     let mac: String
-    @State private var confirmingFull = false
-    @State private var confirmingStart = false
-    @State private var draft: NewSessionDraft
-    @State private var images: LaunchImages
-    @State private var requestId: String?
-    @State private var worktreeOptions = false
-    @State private var providersError: String?
-    @State private var fieldSize = CGSize.zero
-    @State private var headlineFrame = CGRect.zero
-    @FocusState private var focused: Bool
+    let preview: NewSessionPreview
+    @State var confirmingFull = false
+    @State var confirmingStart = false
+    @State var draft: NewSessionDraft
+    @State var images: LaunchImages
+    @State var requestId: String?
+    @State var worktreeOptions = false
+    @State var providersError: String?
+    @State var open: NewSessionOpen?
+    @State var modelTail: CGFloat = 140
+    @State var agentTail: CGFloat = 49
+    @FocusState var focused: Bool
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    init(host: HostModel, mac: String, project: String?, place: NewSessionDraft.Place?, prompt: String = "", images: LaunchImages? = nil) {
+    init(
+        host: HostModel, mac: String, project: String?, place: NewSessionDraft.Place?, prompt: String = "", images: LaunchImages? = nil,
+        preview: NewSessionPreview = NewSessionPreview()
+    ) {
         self.host = host
         self.mac = mac
+        self.preview = preview
         var draft = NewSessionDraft(project: project ?? host.workspace.projects.first?.path ?? "", place: place ?? .newWorktree)
         draft.seed = Int.random(in: 0..<1_000_000)
         draft.prompt = prompt
+        if let provider = preview.provider { draft.provider = provider }
+        (draft.model, draft.effort) = (preview.model, preview.effort)
         _draft = State(initialValue: draft)
         _images = State(initialValue: images ?? LaunchImages(files: host.files, macName: host.name))
+        _open = State(initialValue: preview.open)
     }
 
-    private var workspace: WorkspaceStore { host.workspace }
-    private var project: Project? { workspace.project(draft.project) }
-    private var mainTree: String { Self.main(of: project) ?? draft.project }
-    private var providers: AgentProviders? { workspace.providers }
-    private var info: ProviderInfo? { providers?.info(draft.provider.rawValue) }
-    private var neverAsks: Bool { info?.neverAsks == true }
-    private var taken: Set<String> { Places.taken(project: project, branches: workspace.branches[mainTree]) }
-    private var canSpawn: Bool { host.hello?.scopes?.contains(.spawn) ?? true }
-    private var problem: String? {
+    var workspace: WorkspaceStore { host.workspace }
+    var project: Project? { workspace.project(draft.project) }
+    var mainTree: String { Self.main(of: project) ?? draft.project }
+    var providers: AgentProviders? { workspace.providers }
+    var info: ProviderInfo? { providers?.info(draft.provider.rawValue) }
+    var neverAsks: Bool { info?.neverAsks == true }
+    var branches: BranchList? { preview.branches ?? workspace.branches[mainTree] }
+    var taken: Set<String> { Places.taken(project: project, branches: branches) }
+    var canSpawn: Bool { host.hello?.scopes?.contains(.spawn) ?? true }
+    var problem: String? {
         canSpawn ? draft.problem(taken: taken) : "Your Mac doesn't let this phone start sessions"
     }
-    private var places: [Places.Option] { Places.options(canManage: workspace.canManage, canSpawn: canSpawn) }
-    private var existing: Places.Option? {
+    var places: [Places.Option] { Places.options(canManage: workspace.canManage, canSpawn: canSpawn) }
+    var existing: Places.Option? {
         project.flatMap { Places.existing(draft.place, project: $0, locals: workspace.locals, names: workspace.names) }
+    }
+    var online: Bool { host.link == .online }
+    var accounts: [Account] {
+        (preview.accounts ?? workspace.accounts[draft.provider.rawValue] ?? []).filter(\.signedIn)
     }
 
     var body: some View {
@@ -56,28 +72,20 @@ struct NewSessionView: View {
             if let requestId {
                 LaunchProgress(host: host, mac: mac, requestId: requestId)
             } else {
-                compose.toolbar {
-                    ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-                }
+                compose
             }
         }
         #if os(iOS)
-            .navigationBarTitleDisplayMode(.inline)
+            .toolbar(.hidden, for: .navigationBar)
         #endif
         .sheet(isPresented: $worktreeOptions) {
             NavigationStack {
-                Form {
-                    WorktreeFields(
-                        draft: $draft, branches: workspace.branches[mainTree], branchError: workspace.branchErrors[mainTree],
-                        retryBranches: { Task { await loadBranches() } }, canChooseSource: workspace.canManage, taken: taken)
-                }
-                .navigationTitle("New Worktree")
-                #if os(iOS)
-                    .navigationBarTitleDisplayMode(.inline)
-                #endif
-                .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { worktreeOptions = false } } }
+                WorktreeSheet(
+                    project: project?.name, draft: $draft, branches: branches, branchError: workspace.branchErrors[mainTree],
+                    retryBranches: { Task { await loadBranches() } }, canChooseSource: workspace.canManage, taken: taken,
+                    setup: nil, actionTitle: "Done", cancel: { worktreeOptions = false }, action: { worktreeOptions = false })
             }
-            .presentationDetents([.medium, .large])
+            .presentationDetents([.height(470), .large])
         }
         .task { await load() }
         .onChange(of: online) { _, online in
@@ -87,269 +95,128 @@ struct NewSessionView: View {
                 Task { await loadBranches() }
             }
         }
-        .onAppear { focused = true }
+        .onAppear { focused = open == nil && preview.focuses }
         .onChange(of: draft.provider) { _, provider in Task { try? await workspace.loadAccounts(provider: provider.rawValue) } }
         .onChange(of: draft.project) { _, _ in Task { await loadBranches() } }
+        .animation(reduceMotion ? nil : .spring(duration: 0.28, bounce: 0.12), value: open)
     }
 
     // MARK: Compose
 
     private var compose: some View {
-        VStack(spacing: Space.s) {
-            field
-            VStack(spacing: Space.s) {
-                note
-                composer
+        ZStack {
+            if open != nil { Color.clear.contentShape(Rectangle()).onTapGesture { open = nil } }
+            VStack(alignment: .leading, spacing: 0) {
+                Button("Cancel") { dismiss() }
+                    .buttonStyle(.plain)
+                    .font(.system(size: 16))
+                    .foregroundStyle(Palette.text.color)
+                    .frame(minWidth: HitTarget.minimum, minHeight: HitTarget.minimum, alignment: .leading)
+                    .padding(EdgeInsets(top: 6, leading: Space.l, bottom: 0, trailing: Space.l))
+                    .frame(height: 52)
+                ViewThatFits(in: .vertical) {
+                    headline
+                    Color.clear
+                }
+                .frame(maxHeight: .infinity, alignment: .top)
+                VStack(spacing: Space.m) {
+                    note
+                    composer
+                    placeRow
+                }
+                .padding(.horizontal, Space.l)
+                .padding(.bottom, Space.s)
+                .frame(maxWidth: 744)
+                .frame(maxWidth: .infinity)
             }
-            .padding(.horizontal, Space.m)
-            .frame(maxWidth: 744)
         }
-        .padding(.bottom, Space.s)
-        .frame(maxWidth: .infinity)
+        .ditherBackground(Dither.newSession(draft.provider.rawValue, dark: scheme == .dark), height: 470)
+        .background {
+            Color.clear.overlay(alignment: .bottom) {
+                DitherBackground(Dither.composerGlow(draft.provider.rawValue, dark: scheme == .dark)).frame(height: 300)
+            }
+            .ignoresSafeArea()
+        }
         .screenBackground()
     }
 
-    /// The open space: the field, and the headline while there's room for it above the keyboard.
-    private var field: some View {
-        ZStack {
-            AsciiField(content: fieldContent, rest: fieldRest)
-            ViewThatFits(in: .vertical) {
-                headline
-                Color.clear.onAppear { headlineFrame = .zero }
-            }
-        }
-        .coordinateSpace(.named(Self.fieldSpace))
-        .onGeometryChange(for: CGSize.self, of: \.size) { fieldSize = $0 }
-    }
-
-    nonisolated private static let fieldSpace = "field"
-
     private var headline: some View {
-        VStack(spacing: Space.xs) {
+        VStack(alignment: .leading, spacing: Space.s) {
             Text("What should we build next?")
-                .font(.system(.title, weight: .semibold))
+                .font(.system(size: 30, weight: .bold))
                 .foregroundStyle(Palette.text.color)
-            if let name = project?.name {
-                Text(name).font(Typography.subheadline).foregroundStyle(Palette.text3.color)
+                .frame(maxWidth: 280, alignment: .leading)
+            HStack(spacing: 6) {
+                if let project {
+                    ProjectChip(name: project.name)
+                    Text(project.name)
+                    Text("·").foregroundStyle(Palette.text3.color)
+                    Text(ProjectPath.short(project.path)).font(.system(size: 11.5, design: .monospaced)).lineLimit(1).truncationMode(.middle)
+                } else {
+                    Icon.folder.image(size: 14).foregroundStyle(Palette.text3.color)
+                    Text("No project")
+                }
             }
+            .font(Typography.meta)
+            .foregroundStyle(Palette.text2.color)
         }
-        .multilineTextAlignment(.center)
-        .padding(.horizontal, Space.xl)
+        .padding(.top, 28)
+        .padding(.horizontal, Space.l)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .allowsHitTesting(false)
-        .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .named(Self.fieldSpace)) }) { headlineFrame = $0 }
-    }
-
-    /// What the field fades around: the headline, and the composer along its bottom edge.
-    private var fieldContent: [CGRect] {
-        guard fieldSize != .zero else { return [] }
-        let composer = CGRect(x: 0, y: fieldSize.height, width: fieldSize.width, height: 1)
-        return headlineFrame.isEmpty ? [composer] : [headlineFrame, composer]
-    }
-
-    /// Where the lens rests: above the headline, so every state shows some of the map.
-    private var fieldRest: CGPoint {
-        CGPoint(x: fieldSize.width / 2, y: headlineFrame.isEmpty ? fieldSize.height / 2 : max(30, headlineFrame.minY - 76))
     }
 
     @ViewBuilder
     private var note: some View {
         if let wait = Self.waiting(online: online, providers: providers != nil, failed: providersError != nil, mac: host.name) {
-            Text(wait).font(Typography.footnote).foregroundStyle(Palette.text3.color).frame(maxWidth: .infinity, alignment: .leading)
+            noteText(wait, Palette.text2)
         } else if let providersError {
             HStack {
-                Text(providersError).font(Typography.footnote).foregroundStyle(Palette.failedText.color)
+                Text(providersError).font(Typography.footnote).foregroundStyle(Palette.red.color)
                 Spacer(minLength: Space.s)
-                Button { Task { await load() } } label: { Text("Try Again").hitTarget() }.font(Typography.footnote.weight(.semibold))
+                Button { Task { await load() } } label: { Text("Try Again").hitTarget() }.font(TextStyle.footnote.weight(.semibold).font)
             }
-        } else if let problem = problem ?? images.notice {
-            Text(problem).font(Typography.footnote).foregroundStyle(Palette.failedText.color).frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 4)
+        } else if let problem = (preview.noProject ? nil : problem) ?? images.notice {
+            noteText(problem, Palette.red)
         }
     }
 
-    private var composer: some View {
-        VStack(alignment: .leading, spacing: Space.s) {
-            if !images.list.isEmpty {
-                AttachmentStrip(images: images.list, locked: false, detach: { images.detach($0) }, retry: { images.retry($0) })
-            }
-            TextField("Prompt", text: $draft.prompt, prompt: Text("Describe the task…"), axis: .vertical)
-                .lineLimit(1...8)
-                .font(Typography.body)
-                .textFieldStyle(.plain)
-                .focused($focused)
-                #if os(iOS)
-                    .pastesImages(attach)
-                #endif
-                .padding(.horizontal, 4)
-                .padding(.top, 4)
-            HStack(spacing: Space.xs) {
-                agentMenu
-                modelMenu
-                accessMenu
-                Spacer(minLength: Space.s)
-                AttachMenu(enabled: true, attach: attach, unreadable: { images.unreadable() })
-                startButton
-            }
-            Palette.hairline.color.frame(height: 1)
-            where_
-        }
-        .padding(Space.s)
-        .raised(in: RoundedRectangle(cornerRadius: Radius.composer, style: .continuous), fill: Palette.surfaceRaised)
+    private func noteText(_ text: String, _ color: Token) -> some View {
+        Text(text).font(Typography.footnote).foregroundStyle(color.color).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 4)
     }
 
-    private func attach(_ data: Data, _ name: String, _ thumbnail: Data?) {
+    // MARK: Actions
+
+    func toggle(_ menu: NewSessionOpen) {
+        focused = false
+        open = open == menu ? nil : menu
+    }
+
+    func attach(_ data: Data, _ name: String, _ thumbnail: Data?) {
         images.attach(data, name: name, thumbnail: thumbnail)
     }
 
-    private var startButton: some View {
-        let blocked = requestId != nil || !online || providers == nil || problem != nil || images.blocksStart
-        return Button {
-            if draft.confirmsStart(neverAsks: neverAsks) {
-                Haptics.warning()
-                confirmingStart = true
-            } else {
-                start()
-            }
-        } label: {
-            Image(systemName: "arrow.up")
-                .font(.system(size: 15, weight: .bold))
-                .foregroundStyle((blocked ? Palette.text4 : Palette.onText).color)
-                .frame(width: 36, height: 36)
-                .background((blocked ? Palette.fill3 : Palette.text).color, in: Circle())
-                .hitTarget()
-        }
-        .buttonStyle(.plain)
-        .disabled(blocked)
-        .accessibilityLabel("Start")
-        .confirmsFullAccess($confirmingStart, who: AgentName.label(draft.provider.rawValue), action: "Start with Full", confirm: start)
-    }
-
-    private var agentMenu: some View {
-        Menu {
-            Picker("Agent", selection: Binding(get: { draft.provider }, set: { draft.pick(provider: $0) })) {
-                ForEach(providers?.providers.filter(\.available) ?? [], id: \.id) { Text(AgentName.label($0.id)).tag(ProviderId(rawValue: $0.id)) }
-            }
-            if info?.plan == true { Toggle("Plan First", isOn: $draft.plan) }
-            Toggle("Chat Only", isOn: $draft.chat)
-            if let accounts = workspace.accounts[draft.provider.rawValue]?.filter(\.signedIn), !accounts.isEmpty {
-                // pocketd picks the project's account, else the Mac's default.
-                Picker("Account", selection: $draft.account) {
-                    Text("Default Account").tag(String?.none)
-                    ForEach(accounts) { Text(SessionText.account($0)).tag(Optional($0.id)) }
-                }
-                .pickerStyle(.menu)
-            }
-        } label: {
-            ComposerPill(text: AgentName.label(draft.provider.rawValue), filled: true) { BrandMark(draft.provider.rawValue, size: 12) }
-        }
-        .menuOrder(.fixed)
-    }
-
-    private var modelMenu: some View {
-        let models = NewSessionDraft.models(draft.provider)
-        let efforts = info?.efforts ?? []
-        let model = draft.model.map(modelName) ?? "Default model"
-        let effortWord = AgentName.effort(draft.provider.rawValue)
-        return Menu {
-            if !models.isEmpty {
-                Picker("Model", selection: $draft.model) {
-                    Text("Default").tag(String?.none)
-                    ForEach(models, id: \.self) { Text(modelName($0)).tag(Optional($0)) }
-                }
-            }
-            if !efforts.isEmpty {
-                Picker(effortWord, selection: $draft.effort) {
-                    Text("Default \(effortWord)").tag(String?.none)
-                    ForEach(efforts, id: \.self) { Text($0.capitalized).tag(Optional($0)) }
-                }
-                .pickerStyle(.menu)
-            }
-        } label: {
-            ComposerPill(text: draft.effort.map { "\(model) · \($0.capitalized)" } ?? model, filled: true) { EmptyView() }
-        }
-        .menuOrder(.fixed)
-        .disabled(models.isEmpty && efforts.isEmpty)
-    }
-
-    /// An agent that never asks before a tool has only Full, so nothing to pick.
-    @ViewBuilder
-    private var accessMenu: some View {
-        if neverAsks {
-            ComposerPill(text: AccessPill.label(Access.full.rawValue), chevron: false, filled: true) { Image(systemName: "shield") }
-                .accessibilityLabel("Access: \(AccessPill.label(Access.full.rawValue))")
+    func pickAccess(_ value: String) {
+        open = nil
+        if AccessPill.confirms(value, from: draft.access.rawValue) {
+            Haptics.warning()
+            confirmingFull = true
         } else {
-            accessChoices
+            draft.access = Access(rawValue: value)
         }
     }
 
-    private var accessChoices: some View {
-        Menu {
-            AccessChoices(choices: AccessPill.choices(launching: true), picked: draft.access.rawValue) { value in
-                if AccessPill.confirms(value, from: draft.access.rawValue) {
-                    Haptics.warning()
-                    confirmingFull = true
-                } else {
-                    draft.access = Access(rawValue: value)
-                }
-            }
-        } label: {
-            ComposerPill(text: AccessPill.label(draft.access.rawValue), filled: true) { Image(systemName: "shield") }
-        }
-        .menuOrder(.fixed)
-        .confirmsFullAccess($confirmingFull, who: AgentName.label(draft.provider.rawValue)) { draft.access = .full }
-    }
-
-    /// The desktop's footer: the project · a new Worktree or Local · the branch a worktree starts from.
-    private var where_: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 0) {
-                Menu {
-                    Picker("Project", selection: Binding(get: { draft.project }, set: { draft.pick(project: $0) })) {
-                        ForEach(workspace.projects) { Text($0.name).tag($0.path) }
-                    }
-                } label: {
-                    ComposerPill(text: project?.name ?? "Project") { ProjectTile(name: project?.name ?? "") }
-                }
-                .disabled(workspace.projects.count < 2)
-                if let existing {
-                    ComposerPill(text: existing.label, chevron: false) { Image.named(existing.icon, size: 11) }
-                } else {
-                    let place = places.first { $0.place == draft.place }
-                    Menu {
-                        // Buttons, not a Picker: only a button's second text shows as the item's subtitle.
-                        ForEach(places) { option in
-                            Button { draft.place = option.place } label: {
-                                Label { Text(option.label) } icon: { Image.named(option.place == draft.place ? "checkmark" : option.icon, size: 16) }
-                                if let hint = option.hint { Text(hint) }
-                            }
-                        }
-                    } label: {
-                        ComposerPill(text: place?.label ?? "Worktree") { Image.named(place?.icon ?? "worktree", size: 11) }
-                    }
-                    .menuOrder(.fixed)
-                }
-                if draft.place == .newWorktree {
-                    Button { worktreeOptions = true } label: {
-                        ComposerPill(text: branchLabel, mono: true) { Image.named(branchIcon, size: 11) }
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-        }
-        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
-    }
-
-    private var branchIcon: String {
-        if case .pr = draft.source { "arrow.triangle.pull" } else { "branch" }
-    }
-
-    /// The base a new branch starts from, or the branch or pull request it opens.
-    private var branchLabel: String {
-        switch draft.source {
-        case .new: return draft.base ?? Places.defaultBase(project: project, branches: workspace.branches[mainTree]) ?? "Default"
-        case .branch(let b): return b.isEmpty ? "Pick a branch" : b
-        case .pr(let typed): return typed.isEmpty ? "Pick a pull request" : "PR \(typed)"
+    func startTapped() {
+        if draft.confirmsStart(neverAsks: neverAsks) {
+            Haptics.warning()
+            confirmingStart = true
+        } else {
+            start()
         }
     }
+
+    var startBlocked: Bool { requestId != nil || !online || providers == nil || problem != nil || images.blocksStart }
 
     private func load() async {
         providersError = nil
@@ -368,12 +235,12 @@ struct NewSessionView: View {
         await loadBranches()
     }
 
-    private func loadBranches() async {
+    func loadBranches() async {
         guard workspace.canManage, !draft.project.isEmpty else { return }
         _ = try? await workspace.loadBranches(tree: mainTree)
     }
 
-    private func start() {
+    func start() {
         let id = WorkspaceStore.newRequestId()
         let plan = draft.plan(
             taken: taken, localId: Sidebar.newLocalId(), localName: workspace.nextLocalName(project: draft.project), neverAsks: neverAsks,
@@ -382,8 +249,6 @@ struct NewSessionView: View {
         requestId = id
         workspace.runKept(id)
     }
-
-    private var online: Bool { host.link == .online }
 
     static func main(of project: Project?) -> String? {
         project.map { $0.worktrees.first(where: \.isMain)?.path ?? $0.path }
@@ -409,42 +274,5 @@ struct NewSessionView: View {
         case .local(let id): id
         case .new: nil
         }
-    }
-}
-
-/// A composer's menu button: an icon, what it holds, and the up-down chevron of a choice.
-@MainActor
-private struct ComposerPill<Icon: View>: View {
-    let text: String
-    var mono = false
-    var chevron = true
-    var filled = false
-    @ViewBuilder let icon: Icon
-
-    var body: some View {
-        HStack(spacing: 5) {
-            icon.font(.system(size: 11))
-            Text(text).font(mono ? Typography.codeSmall : Typography.footnote).lineLimit(1)
-            if chevron { Image(systemName: "chevron.down").font(.system(size: 8, weight: .semibold)).foregroundStyle(Palette.text4.color) }
-        }
-        .foregroundStyle(Palette.text2.color)
-        .padding(.horizontal, 8)
-        .frame(minHeight: filled ? 30 : 28)
-        .background(filled ? Palette.fill2.color : Color.clear, in: Capsule())
-        .frame(minHeight: HitTarget.minimum)
-        .contentShape(Rectangle())
-    }
-}
-
-/// A project's initials on a small tile, as the desktop's project chip.
-@MainActor
-private struct ProjectTile: View {
-    let name: String
-
-    var body: some View {
-        RoundedRectangle(cornerRadius: 4, style: .continuous)
-            .fill(Palette.fill3.color)
-            .overlay(Text(Workspaces.initials(name)).font(.system(size: 8, weight: .bold)).foregroundStyle(Palette.text2.color))
-            .frame(width: 16, height: 16)
     }
 }

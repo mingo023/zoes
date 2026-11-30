@@ -4,7 +4,7 @@ import Stores
 import SwiftUI
 import Wire
 
-/// A worktree made on its own, without a session in it yet.
+/// A worktree made on its own, without a session in it yet (5.1–5.4).
 @MainActor
 struct NewWorktreeView: View {
     let host: HostModel
@@ -12,58 +12,40 @@ struct NewWorktreeView: View {
     @State private var setup = true
     @State private var requestId: String?
     @Environment(\.dismiss) private var dismiss
+    private let seeded: BranchList?
 
-    init(host: HostModel, project: String) {
+    init(host: HostModel, project: String, source: NewSessionDraft.Source = .new, name: String = "", branches: BranchList? = nil) {
         self.host = host
         var draft = NewSessionDraft(project: project, place: .newWorktree)
         draft.seed = Int.random(in: 0..<1_000_000)
+        draft.source = source
+        draft.name = name
         _draft = State(initialValue: draft)
+        seeded = branches
     }
 
     private var workspace: WorkspaceStore { host.workspace }
     private var project: Project? { workspace.project(draft.project) }
     private var mainTree: String { NewSessionView.main(of: project) ?? draft.project }
-    private var taken: Set<String> { Places.taken(project: project, branches: workspace.branches[mainTree]) }
+    private var branches: BranchList? { seeded ?? workspace.branches[mainTree] }
+    private var taken: Set<String> { Places.taken(project: project, branches: branches) }
     private var problem: String? { draft.problem(taken: taken) }
 
     var body: some View {
-        Form {
-            if let requestId {
-                CreationProgress(creation: workspace.creations[requestId]) {
-                    workspace.forget(creation: requestId)
-                    self.requestId = nil
-                }
-            } else {
-                Section {
-                    WorktreeFields(
-                        draft: $draft, branches: workspace.branches[mainTree], branchError: workspace.branchErrors[mainTree],
-                        retryBranches: { Task { await loadBranches() } }, canChooseSource: true, taken: taken)
-                } footer: {
-                    if let problem { Text(problem).foregroundStyle(Palette.failedText.color) }
-                }
-                Section {
-                    Toggle("Run setup", isOn: $setup)
-                } footer: {
-                    Text("The project's setup runs in its own terminal, which stays open.")
-                }
-            }
-        }
-        .formStyle(.grouped)
-        .navigationTitle(project.map { "New Worktree in \($0.name)" } ?? "New Worktree")
-        #if os(iOS)
-            .navigationBarTitleDisplayMode(.inline)
-        #endif
-        .toolbar {
-            ToolbarItem(placement: .cancellationAction) {
-                Button("Cancel") {
-                    if let requestId { workspace.forget(creation: requestId) }
-                    dismiss()
-                }
-            }
-            ToolbarItem(placement: .confirmationAction) {
-                Button("Create", action: create).disabled(requestId != nil || problem != nil)
-            }
-        }
+        WorktreeSheet(
+            project: project?.name, draft: $draft, branches: branches, branchError: workspace.branchErrors[mainTree],
+            retryBranches: { Task { await loadBranches() } }, canChooseSource: true, taken: taken, setup: requestId == nil ? $setup : nil,
+            actionTitle: "Create", actionEnabled: requestId == nil && problem == nil, problem: requestId == nil ? problem : nil,
+            progress: requestId.map { id in
+                AnyView(CreationProgress(creation: workspace.creations[id]) {
+                    workspace.forget(creation: id)
+                    requestId = nil
+                })
+            },
+            cancel: {
+                if let requestId { workspace.forget(creation: requestId) }
+                dismiss()
+            }, action: create)
         .task { await loadBranches() }
     }
 

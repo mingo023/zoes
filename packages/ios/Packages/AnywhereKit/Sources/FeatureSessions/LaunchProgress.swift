@@ -3,8 +3,8 @@ import Domain
 import Stores
 import SwiftUI
 
-/// A launch in its sheet, as the desktop's creating page. Hide, or a swipe down, leaves it running as a row under its
-/// project; if it starts while shown, its chat opens.
+/// A launch in its sheet, as the desktop's creating page (4.7, 4.19, 4.20). Hide, or a swipe down, leaves it running as a
+/// row under its project; if it starts while shown, its chat opens.
 @MainActor
 struct LaunchProgress: View {
     let host: HostModel
@@ -12,6 +12,7 @@ struct LaunchProgress: View {
     let requestId: String
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
+    @Environment(\.colorScheme) private var scheme
     var shown: Creation?
     /// The launch as the sheet last showed it, kept while the sheet closes once the store has let it go.
     @State private var started: Creation?
@@ -22,52 +23,55 @@ struct LaunchProgress: View {
         let creation = shown ?? workspace.creations[requestId] ?? started
         let rows = LaunchRow.rows(creation)
         let error = creation?.error
+        let provider = creation?.plan?.spec.provider.rawValue ?? "claude"
         GeometryReader { screen in
-        ScrollView {
-            VStack(spacing: Space.xl) {
-                VStack(spacing: Space.l) {
-                    LaunchStage(mood: error != nil ? .stuck : creation?.agentId != nil ? .happy : .waiting)
+            ScrollView {
+                VStack(spacing: 0) {
                     VStack(spacing: Space.xs) {
-                        Text(error == nil ? "Starting session" : "Couldn't start the session").font(Typography.title).foregroundStyle(Palette.text.color)
+                        AgentTile(provider, size: 64, running: error == nil).padding(.bottom, Space.m)
+                        Text(error == nil ? "Starting session" : "Couldn’t start the session").textStyle(.title).foregroundStyle(Palette.text.color)
                         if let plan = creation?.plan {
-                            Label(SessionText.launchWhere(plan, project: workspace.project(plan.spec.project)?.name), systemImage: Self.isLocal(plan) ? "folder" : "arrow.triangle.branch")
-                                .font(Typography.codeSmall)
-                                .foregroundStyle(Palette.text3.color)
-                                .lineLimit(1)
-                                .truncationMode(.middle)
+                            Self.where_(SessionText.launchWhere(plan, project: workspace.project(plan.spec.project)?.name))
                         }
                     }
                     .multilineTextAlignment(.center)
-                }
-                if !rows.isEmpty {
+                    .padding(.top, 96)
                     LaunchSteps(rows: rows, progress: LaunchRow.progress(creation), started: creation?.started, ended: creation?.ended)
+                        .padding(.top, Space.xl)
+                    if let error { LaunchError(message: error.message, detail: error.detail).padding(.top, Space.m) }
                 }
-                if let error { LaunchError(message: error.message, detail: error.detail) }
+                .padding(.horizontal, Space.l)
+                .padding(.bottom, Space.l)
+                .frame(minHeight: screen.size.height, alignment: .top)
             }
-            .padding(.vertical, Space.l)
-            // Centred while it fits, scrolling on a small phone or at a large text size.
-            .frame(minHeight: screen.size.height)
-        }
-        .scrollBounceBehavior(.basedOnSize)
+            .scrollBounceBehavior(.basedOnSize)
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             Group {
                 if error != nil {
                     HStack(spacing: Space.s) {
-                        Button { dismissFailed() } label: { Text("Dismiss").frame(maxWidth: .infinity) }.buttonStyle(CapsuleButtonStyle(primary: false))
-                        Button { workspace.runKept(requestId) } label: { Text("Try Again").frame(maxWidth: .infinity) }.buttonStyle(CapsuleButtonStyle())
+                        Button("Dismiss") { dismissFailed() }.buttonStyle(.action(.secondary, fullWidth: true))
+                        Button("Try Again") { workspace.runKept(requestId) }.buttonStyle(.action(.primary, fullWidth: true))
                     }
                 } else {
-                    Button { dismiss() } label: { Text("Hide").frame(maxWidth: .infinity) }.buttonStyle(CapsuleButtonStyle(primary: false))
+                    Button("Hide") { dismiss() }.buttonStyle(.action(.secondary, fullWidth: true))
                 }
             }
-            .padding(.top, Space.s)
+            .padding(EdgeInsets(top: Space.s, leading: Space.l, bottom: Space.s, trailing: Space.l))
+            .frame(maxWidth: 560)
+            .frame(maxWidth: .infinity)
         }
-        .padding(.horizontal, Space.xl)
-        .padding(.bottom, Space.l)
-        .frame(maxWidth: 560)
-        .frame(maxWidth: .infinity)
+        .ditherBackground(Dither.newSession(provider, dark: scheme == .dark), height: 470)
+        .background {
+            Color.clear.overlay(alignment: .bottom) {
+                DitherBackground(Dither.composerGlow(provider, dark: scheme == .dark)).frame(height: 300)
+            }
+            .ignoresSafeArea()
+        }
         .screenBackground()
+        #if os(iOS)
+            .toolbar(.hidden, for: .navigationBar)
+        #endif
         .animation(.smooth, value: rows)
         .onAppear { workspace.watch(requestId, true) }
         .onDisappear { workspace.watch(requestId, false) }
@@ -84,8 +88,21 @@ struct LaunchProgress: View {
         }
     }
 
-    private static func isLocal(_ plan: LaunchPlan) -> Bool {
-        if case .local = plan.spec.checkout { true } else { false }
+    /// "wallet-retry-2 from main", the branch names in mono.
+    private static func where_(_ text: String) -> some View {
+        let mono = Font.system(size: 12, design: .monospaced)
+        let parts = text.components(separatedBy: " from ")
+        return Group {
+            if parts.count == 2 {
+                Text("\(Text(parts[0]).font(mono)) from \(Text(parts[1]).font(mono))")
+            } else {
+                Text(text).font(mono)
+            }
+        }
+        .font(Typography.meta)
+        .foregroundStyle(Palette.text2.color)
+        .lineLimit(1)
+        .truncationMode(.middle)
     }
 
     private func dismissFailed() {
@@ -139,26 +156,6 @@ struct LaunchRow: Hashable {
     }
 }
 
-/// The mascot on a lit disc: its body is near black, so on a dark screen it needs a light behind it to read.
-@MainActor
-private struct LaunchStage: View {
-    let mood: Mascot.Mood
-
-    private static let centre = Token(0xffffffff, 0x3a3a40ff)
-    private static let edge = Token(0xf0f0f2ff, 0x161618ff)
-
-    var body: some View {
-        Mascot(mood, size: 92)
-            .offset(y: -4)
-            .frame(width: 144, height: 144)
-            .background {
-                Circle()
-                    .fill(RadialGradient(colors: [Self.centre.color, Self.edge.color], center: UnitPoint(x: 0.5, y: 0.62), startRadius: 0, endRadius: 80))
-                    .overlay(Circle().strokeBorder(Palette.hairline.color, lineWidth: 0.5))
-            }
-    }
-}
-
 @MainActor
 private struct LaunchSteps: View {
     let rows: [LaunchRow]
@@ -167,69 +164,40 @@ private struct LaunchSteps: View {
     let ended: Date?
 
     var body: some View {
-        let card = RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
         let at = rows.firstIndex { $0.mark == .running || $0.mark == .failed } ?? rows.lastIndex { $0.mark == .done }
         VStack(spacing: 0) {
-            GeometryReader { g in
-                Rectangle().fill((ended != nil ? Palette.failed : Palette.success).color).frame(width: g.size.width * progress)
+            HStack(spacing: Space.s) {
+                Text(stage(at))
+                Spacer(minLength: Space.s)
+                if let started {
+                    HStack(spacing: 4) {
+                        Image(systemName: "clock").font(.system(size: 11))
+                        TimelineView(.periodic(from: started, by: 1)) { context in
+                            Text(TimeText.stopwatch(seconds: Int((ended ?? context.date).timeIntervalSince(started))))
+                        }
+                    }
+                    .font(.system(size: 12, design: .monospaced))
+                }
             }
-            .frame(height: 3)
-            .background(Palette.fill2.color)
+            .font(Typography.meta)
+            .foregroundStyle(Palette.text2.color)
+            .padding(.bottom, Space.s)
+            GeometryReader { g in
+                Capsule().fill((ended != nil ? Palette.redBar : Palette.text).color).frame(width: max(g.size.width * progress, progress > 0 ? 4 : 0))
+            }
+            .frame(height: 4)
+            .background(Palette.fill.color, in: Capsule())
             .accessibilityElement()
             .accessibilityLabel("Progress")
             .accessibilityValue("\(Int(progress * 100))%")
-            HStack {
-                if let at, rows.count > 1 { Text("Step \(at + 1) of \(rows.count)") }
-                Spacer(minLength: Space.s)
-                if let started {
-                    TimelineView(.periodic(from: started, by: 1)) { context in
-                        Text(TimeText.stopwatch(seconds: Int((ended ?? context.date).timeIntervalSince(started))))
-                    }
-                    .fontDesign(.monospaced)
-                }
-            }
-            .font(Typography.digits)
-            .foregroundStyle(Palette.text3.color)
-            .padding(.horizontal, Space.l)
-            .padding(.top, Space.m)
-            .padding(.bottom, Space.xs)
-            ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
-                LaunchStepRow(row: row)
-            }
+            .padding(.bottom, Space.m)
+            GroupCard(Array(rows.enumerated()), id: \.offset) { _, row in LaunchStepRow(row: row) }
         }
-        .padding(.bottom, Space.s)
-        .background(Palette.surface.color)
-        .clipShape(card)
-        .overlay(card.strokeBorder(Palette.hairline.color, lineWidth: 0.5))
-    }
-}
-
-@MainActor
-private struct LaunchStepRow: View {
-    let row: LaunchRow
-
-    var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: Space.m) {
-            mark.frame(width: 16, height: 16).alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 5 }
-            VStack(alignment: .leading, spacing: 2) {
-                Text(row.label).font(Typography.subheadline).foregroundStyle((row.mark == .later ? Palette.text4 : row.mark == .failed ? Palette.failedText : Palette.text).color)
-                if let note = row.note { Text(note).font(Typography.caption).foregroundStyle(Palette.text3.color) }
-            }
-            Spacer(minLength: Space.s)
-            if let took = row.took { Text(TimeText.took(seconds: took)).font(Typography.caption).fontDesign(.monospaced).foregroundStyle(Palette.text4.color) }
-        }
-        .padding(.horizontal, Space.l)
-        .padding(.vertical, 7)
     }
 
-    @ViewBuilder
-    private var mark: some View {
-        switch row.mark {
-        case .done: Image(systemName: "checkmark").font(.system(size: 12, weight: .bold)).foregroundStyle(Palette.success.color)
-        case .running: GradientSpinner(size: 14)
-        case .failed: Image(systemName: "xmark").font(.system(size: 11, weight: .bold)).foregroundStyle(Palette.failed.color)
-        case .later: Circle().fill(Palette.text5.color).frame(width: 6, height: 6)
-        }
+    private func stage(_ at: Int?) -> String {
+        guard let at, progress > 0 else { return "Waiting for the first step" }
+        return rows.count > 1 ? "Step \(at + 1) of \(rows.count)" : "Step 1"
     }
 }
 
@@ -240,12 +208,11 @@ private struct LaunchError: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.xs) {
-            Text(message).font(Typography.subheadline).foregroundStyle(Palette.failedText.color)
-            if let detail, !detail.isEmpty { Text(detail).font(Typography.codeSmall).foregroundStyle(Palette.text2.color) }
+            Text(message).font(Typography.footnote).foregroundStyle(Palette.red.color)
+            if let detail, !detail.isEmpty { Text(detail).font(Typography.code).foregroundStyle(Palette.text2.color) }
         }
-        .padding(.horizontal, Space.m)
-        .padding(.vertical, Space.m - 2)
+        .padding(Space.m)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Palette.failedBackground.color, in: RoundedRectangle(cornerRadius: Radius.small + 2, style: .continuous))
+        .background(Palette.redBackground.color, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
     }
 }

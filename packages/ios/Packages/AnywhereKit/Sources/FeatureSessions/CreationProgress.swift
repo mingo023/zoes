@@ -2,8 +2,7 @@ import DesignSystem
 import Stores
 import SwiftUI
 
-/// The steps pocketd reported for a worktree or session being made: done ones ticked, the running one turning, and
-/// what stopped it.
+/// The steps pocketd reported for a worktree being made: done ones ticked, the running one turning, and what stopped it.
 @MainActor
 struct CreationProgress: View {
     let creation: Creation?
@@ -12,42 +11,40 @@ struct CreationProgress: View {
     var dismiss: (() -> Void)?
 
     var body: some View {
-        Section {
-            let steps = creation?.steps ?? []
-            if steps.isEmpty && creation?.error == nil && creation?.waiting != true {
-                row("Asking your Mac", running: true)
-            }
-            ForEach(Array(steps.enumerated()), id: \.offset) { i, step in
-                let running = i == steps.count - 1 && creation?.done != true && creation?.error == nil && creation?.waiting != true
-                VStack(alignment: .leading, spacing: Space.xxs) {
-                    row(SessionText.step(step.step), running: running)
-                    if let note = step.note { Text(note).font(Typography.footnote).foregroundStyle(Palette.text3.color) }
+        let rows = rows
+        VStack(alignment: .leading, spacing: Space.m) {
+            Text("Starting").font(Typography.groupHeader).foregroundStyle(Palette.text2.color).padding(.leading, Space.xs)
+            GroupCard(Array(rows.enumerated()), id: \.offset) { _, row in LaunchStepRow(row: row) }
+            if let error = creation?.error {
+                VStack(alignment: .leading, spacing: Space.xs) {
+                    Text(error.message).font(Typography.footnote).foregroundStyle(Palette.red.color)
+                    if let detail = error.detail { Text(detail).font(Typography.code).foregroundStyle(Palette.text2.color) }
                 }
-            }
-            if let creation, creation.waiting {
-                row(SessionText.creating(creation), running: true)
-            }
-        } header: {
-            Text("Starting")
-        }
-        if let error = creation?.error {
-            Section {
-                Label(error.message, systemImage: "exclamationmark.triangle.fill").foregroundStyle(Palette.failedText.color)
-                if let detail = error.detail { Text(detail).font(Typography.codeSmall).foregroundStyle(Palette.text3.color) }
-                Button("Try Again", action: retry)
-                if let dismiss { Button("Dismiss", action: dismiss) }
+                .padding(Space.m)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Palette.redBackground.color, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+                HStack(spacing: Space.s) {
+                    if let dismiss { Button("Dismiss", action: dismiss).buttonStyle(.action(.secondary, fullWidth: true)) }
+                    Button("Try Again", action: retry).buttonStyle(.action(.primary, fullWidth: true))
+                }
             }
         }
     }
 
-    private func row(_ text: String, running: Bool) -> some View {
-        HStack(spacing: Space.m) {
-            if running {
-                ProgressView().controlSize(.small)
-            } else {
-                Image(systemName: "checkmark.circle.fill").foregroundStyle(Palette.success.color)
-            }
-            Text(text).foregroundStyle(Palette.text.color)
+    private var rows: [LaunchRow] {
+        let steps = creation?.steps ?? []
+        let failed = creation?.error != nil
+        let waiting = creation?.waiting == true
+        var rows = steps.enumerated().map { i, step in
+            let last = i == steps.count - 1
+            let mark: LaunchRow.Mark = !last || creation?.done == true || waiting ? .done : failed ? .failed : .running
+            return LaunchRow(label: SessionText.step(step.step), note: step.note, mark: mark, took: creation?.took(i))
         }
+        if let creation, waiting {
+            rows.append(LaunchRow(label: SessionText.creating(creation), mark: .running))
+        } else if steps.isEmpty && !failed {
+            rows.append(LaunchRow(label: "Asking your Mac", mark: .running))
+        }
+        return rows
     }
 }

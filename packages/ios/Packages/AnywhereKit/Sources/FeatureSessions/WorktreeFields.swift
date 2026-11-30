@@ -4,8 +4,8 @@ import Stores
 import SwiftUI
 import Wire
 
-/// A new worktree's name and where its branch comes from: a new one off a base, an existing branch, or a pull request.
-/// `canChooseSource` is workspace.v1, without which only a new branch off the default base can be made.
+/// A new worktree's name and where its branch comes from: a new one off a base, an existing branch, or a pull request
+/// (5.1, 5.3, 5.4). `canChooseSource` is workspace.v1, without which only a new branch off the default base can be made.
 @MainActor
 struct WorktreeFields: View {
     @Binding var draft: NewSessionDraft
@@ -16,34 +16,49 @@ struct WorktreeFields: View {
     let taken: Set<String>
 
     var body: some View {
-        if canChooseSource {
-            Picker("From", selection: kind) {
-                Text("New Branch").tag(0)
-                Text("Branch").tag(1)
-                Text("Pull Request").tag(2)
-            }
-            .pickerStyle(.segmented)
-        }
-        switch draft.source {
-        case .new:
-            TextField("Name", text: $draft.name, prompt: Text(namePlaceholder)).plainEntry()
+        VStack(alignment: .leading, spacing: 0) {
             if canChooseSource {
-                NavigationLink {
-                    BranchPicker(title: "Base", branches: branches, error: branchError, retry: retryBranches, allowDefault: true, selection: $draft.base)
-                } label: {
-                    LabeledContent("Base", value: draft.base ?? "Default")
+                label("From")
+                SegmentedControl(
+                    [Segment("new", title: "New Branch"), Segment("branch", title: "Branch"), Segment("pr", title: "Pull Request")],
+                    selected: kind, select: pick)
+                Color.clear.frame(height: Space.xl)
+            }
+            switch draft.source {
+            case .new:
+                label("Name")
+                FieldBox(text: $draft.name, prompt: namePlaceholder, mono: true)
+                if canChooseSource {
+                    Color.clear.frame(height: Space.m)
+                    NavigationLink {
+                        BranchPicker(title: "Base", branches: branches, error: branchError, retry: retryBranches, allowDefault: true, selection: $draft.base)
+                    } label: {
+                        pushRow("Base", value: draft.base ?? "Default")
+                    }
+                    .buttonStyle(.plain)
                 }
+            case .branch(let branch):
+                NavigationLink {
+                    BranchPicker(title: "Branch", branches: openable, error: branchError, retry: retryBranches, allowDefault: false, selection: Binding(
+                        get: { branch.isEmpty ? nil : branch }, set: { draft.source = .branch($0 ?? "") }))
+                } label: {
+                    pushRow("Branch", value: branch.isEmpty ? "Choose" : branch)
+                }
+                .buttonStyle(.plain)
+            case .pr(let typed):
+                label("Number or link")
+                FieldBox(text: Binding(get: { typed }, set: { draft.source = .pr($0) }), prompt: "Number or link", mono: true)
             }
-        case .branch(let branch):
-            NavigationLink {
-                BranchPicker(title: "Branch", branches: openable, error: branchError, retry: retryBranches, allowDefault: false, selection: Binding(
-                    get: { branch.isEmpty ? nil : branch }, set: { draft.source = .branch($0 ?? "") }))
-            } label: {
-                LabeledContent("Branch", value: branch.isEmpty ? "Choose" : branch)
-            }
-        case .pr(let typed):
-            TextField("Pull request", text: Binding(get: { typed }, set: { draft.source = .pr($0) }), prompt: Text("Number or link")).plainEntry()
         }
+    }
+
+    private func label(_ text: String) -> some View {
+        Text(text).font(Typography.groupHeader).foregroundStyle(Palette.text2.color).padding(EdgeInsets(top: 0, leading: Space.xs, bottom: Space.s, trailing: 0))
+    }
+
+    private func pushRow(_ title: String, value: String) -> some View {
+        GroupRow(title, leading: { Icon.branch.image(size: 18).foregroundStyle(Palette.text2.color).frame(width: 20) }, trailing: { RowValue(value) })
+            .cardBackground()
     }
 
     private var openable: BranchList? {
@@ -58,18 +73,45 @@ struct WorktreeFields: View {
             ? draft.worktreeName(taken: taken) : "Named from your prompt"
     }
 
-    private var kind: Binding<Int> {
-        Binding(
-            get: {
-                switch draft.source {
-                case .new: 0
-                case .branch: 1
-                case .pr: 2
-                }
-            },
-            set: { kind in
-                draft.source = [NewSessionDraft.Source.new, .branch(""), .pr("")][kind]
-            })
+    private var kind: String {
+        switch draft.source {
+        case .new: "new"
+        case .branch: "branch"
+        case .pr: "pr"
+        }
+    }
+
+    private func pick(_ id: String) {
+        switch id {
+        case "branch": draft.source = .branch("")
+        case "pr": draft.source = .pr("")
+        default: draft.source = .new
+        }
+    }
+}
+
+/// A text field in the design's box: 44pt, a hairline that turns to ink with a soft ring while it has focus.
+@MainActor
+private struct FieldBox: View {
+    @Binding var text: String
+    let prompt: String
+    let mono: Bool
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
+        TextField(prompt, text: $text, prompt: Text(prompt).foregroundStyle(Palette.text3.color))
+            .textFieldStyle(.plain)
+            .font(.system(size: mono ? 14 : 15, weight: mono ? .medium : .regular, design: mono ? .monospaced : .default))
+            .foregroundStyle(Palette.text.color)
+            .tint(Palette.accent.color)
+            .focused($focused)
+            .plainEntry()
+            .padding(.horizontal, Space.m)
+            .frame(height: 44)
+            .background(Palette.surface.color, in: shape)
+            .overlay(shape.strokeBorder((focused ? Palette.text : Palette.line).color, lineWidth: Border.width))
+            .overlay(shape.inset(by: -1.5).strokeBorder(Palette.fill.color, lineWidth: focused ? 3 : 0))
     }
 }
 
