@@ -16,15 +16,7 @@ public enum SessionsGallery {
             scene("d2.3") { home($0, swiped: ["swiftdata": .leading, "calendar": .trailing]) },
             scene("d2.4") { host in
                 home(host).overlay(alignment: .topLeading) {
-                    MacSwitcherCard(MacSwitch(
-                        othersWaiting: false,
-                        macs: [
-                            .init(id: "mbp", name: "MacBook Pro", detail: "2 up next · Connected", tone: .up, current: true),
-                            .init(id: "mini", name: "Mac mini", detail: "0 up next · Connected", tone: .up, current: false),
-                            .init(id: "studio", name: "Studio", detail: "1 up next · Asleep", tone: .off, current: false),
-                        ],
-                        select: { _ in }, pair: {}, terminals: nil))
-                    .padding(.top, 154).padding(.leading, Space.l)
+                    MacSwitcherCard(sampleMacs).padding(.top, 154).padding(.leading, Space.l)
                 }
             },
             scene("d2.5") { host in
@@ -42,7 +34,7 @@ public enum SessionsGallery {
                 return ZStack(alignment: .topLeading) {
                     home(host).blur(radius: 8).overlay(Color.black.opacity(0.06))
                     VStack(alignment: .leading, spacing: Space.s) {
-                        ProjectTile(.pixel(PixelIcon.stable(for: "Ferry")), name: "Ferry").padding(.horizontal, 6).padding(.vertical, 8)
+                        ProjectTile(.pixel(.rocket), name: "Ferry").padding(.horizontal, 6).padding(.vertical, 8)
                             .background(Palette.surface.color, in: RoundedRectangle(cornerRadius: Radius.tile, style: .continuous))
                         MenuCard([MenuSection(items: view.projectChoices(ferry, newSession: true).map(\.item))], width: 220)
                     }
@@ -96,8 +88,18 @@ public enum SessionsGallery {
 
     /// Home as the phone shows it: under the status bar, over the tab bar.
     @MainActor static func home(_ host: HostModel, scope: Scope = .all, swiped: [String: HorizontalEdge] = [:]) -> some View {
-        phone(HomeView(host: host, mac: Sample.mac, open: { _ in }, scope: scope, swiped: swiped))
+        phone(HomeView(host: host, mac: Sample.mac, open: { _ in }, scope: scope, swiped: swiped)).environment(\.macSwitch, sampleMacs)
     }
+
+    /// The design's three Macs (2.4), the first one's.
+    @MainActor private static let sampleMacs = MacSwitch(
+        othersWaiting: false,
+        macs: [
+            .init(id: "mbp", name: "MacBook Pro", detail: "2 up next · Connected", tone: .up, current: true),
+            .init(id: "mini", name: "Mac mini", detail: "0 up next · Connected", tone: .up, current: false),
+            .init(id: "studio", name: "Studio", detail: "1 up next · Asleep", tone: .off, current: false),
+        ],
+        select: { _ in }, pair: {}, terminals: nil)
 
     /// The worktree page with its bar drawn in: back, ⋯ and New Session.
     @MainActor static func tree(_ host: HostModel, _ key: String) -> some View {
@@ -199,8 +201,8 @@ private struct ScopeStripSheet: View {
             note("Tile 56pt, radius 14, hairline; glyphs 24pt; pixel icons 32pt (half the 128px art, so pixels stay whole on a 2× screen). Name 12pt, one line. A 1pt divider, 32pt tall, sits between Threads and the projects. Tiles sit 70pt apart, so the next one is cut at the edge.")
             label("Selected · one at a time")
             HStack(alignment: .top, spacing: 0) {
-                spec(.pixel(PixelIcon.stable(for: "Ferry")), "Ferry", "1.5pt ring in the text colour (light on dark). Name semibold.", selected: true, state: "Selected")
-                spec(.pixel(PixelIcon.stable(for: "Ferry")), "Ferry", "Hairline only. Name medium.", state: "Not selected")
+                spec(.pixel(.rocket), "Ferry", "1.5pt ring in the text colour (light on dark). Name semibold.", selected: true, state: "Selected")
+                spec(.pixel(.rocket), "Ferry", "Hairline only. Name medium.", state: "Not selected")
             }
             .padding(.vertical, Space.m)
             .cardBackground()
@@ -208,7 +210,7 @@ private struct ScopeStripSheet: View {
             note("The list under the strip shows only the selected scope. Search always searches everything.")
             label("Long-press a project · the project menu")
             HStack(alignment: .top, spacing: Space.l) {
-                ProjectTile(.pixel(PixelIcon.stable(for: "Ferry")), name: "Ferry")
+                ProjectTile(.pixel(.rocket), name: "Ferry")
                 MenuCard([MenuSection(items: view.projectChoices(sections[0], newSession: true).map(\.item))], width: 230)
             }
             .padding(.horizontal, Space.l)

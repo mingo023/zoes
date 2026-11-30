@@ -87,7 +87,7 @@ struct PadSidebar: View {
             TimelineView(.explicit(host.reachabilityMarks)) { context in
                 let reach = host.reachability(at: context.date)
                 HStack(spacing: Space.s) {
-                    Image(systemName: "laptopcomputer").font(.system(size: 14)).foregroundStyle(Palette.text3.color)
+                    Icon.laptop.image(size: 16).foregroundStyle(Palette.text3.color)
                     HStack(spacing: narrow ? 6 : Space.s) {
                         Text(host.name).font(Typography.body.bold()).foregroundStyle(Palette.text.color).lineLimit(1)
                         LinkDot(reach.tone)

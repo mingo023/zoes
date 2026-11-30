@@ -15,6 +15,7 @@ enum Scope: Hashable {
 struct ScopeStrip<ProjectMenu: View>: View {
     let projects: [HomeList.Section]
     @Binding var scope: Scope
+    @Environment(\.projectFace) private var face
     @ViewBuilder let menu: (HomeList.Section) -> ProjectMenu
 
     var body: some View {
@@ -26,7 +27,7 @@ struct ScopeStrip<ProjectMenu: View>: View {
                     RoundedRectangle(cornerRadius: 1).fill(Palette.text.color.opacity(0.2)).frame(width: 1, height: 32).padding(.top, 12)
                 }
                 ForEach(projects) { section in
-                    tile(.pixel(PixelIcon.stable(for: section.name)), section.name, .project(section.id))
+                    tile(face(section.name), section.name, .project(section.id))
                         .contextMenu { menu(section) }
                 }
             }

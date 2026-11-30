@@ -13,7 +13,7 @@ public struct LaptopOutline: View {
         Shape24().stroke(style: StrokeStyle(lineWidth: 1.5 * size / 24, lineCap: .round, lineJoin: .round)).frame(width: size, height: size)
     }
 
-    private struct Shape24: Shape {
+    struct Shape24: Shape {
         func path(in rect: CGRect) -> Path {
             let k = rect.width / 24
             var p = Path()

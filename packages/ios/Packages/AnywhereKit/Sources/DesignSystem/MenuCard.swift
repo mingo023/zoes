@@ -1,7 +1,8 @@
 import Domain
 import SwiftUI
 
-/// One row of a `MenuCard`: 44pt, or 56pt with a hint under its title.
+/// One row of a `MenuCard`: 44pt, or 56pt with a hint under its title. A plain row draws its icon at the trailing edge
+/// (6.15, 2.15); a row with a hint, or in a section with leading checks, draws it before the title (4.4, 2.5).
 public struct MenuItem: Identifiable {
     public let id: String
     let title: String
@@ -90,14 +91,18 @@ private struct MenuRow: View {
     let item: MenuItem
     let leadingCheck: Bool
 
+    private var iconTrailing: Bool { item.hint == nil && !leadingCheck }
+
+    private var iconColor: Color { (item.iconTint ?? (item.destructive ? Palette.red : item.checked ? Palette.text : Palette.text2)).color }
+
     var body: some View {
         Button(action: item.action) {
             HStack(spacing: item.hint == nil ? 10 : 12) {
                 if leadingCheck {
                     Image(systemName: "checkmark").font(.system(size: 13, weight: .semibold)).opacity(item.checked ? 1 : 0).frame(width: 18, alignment: .leading)
                 }
-                if let icon = item.icon {
-                    icon.image(size: 18).font(.system(size: 16)).frame(width: 22).foregroundStyle((item.iconTint ?? (item.checked ? Palette.text : Palette.text2)).color)
+                if let icon = item.icon, !iconTrailing {
+                    icon.image(size: 18).font(.system(size: 16)).frame(width: 22).foregroundStyle(iconColor)
                 }
                 VStack(alignment: .leading, spacing: 3) {
                     Text(item.title).font(item.hint == nil ? Typography.body : Typography.rowTitle)
@@ -105,6 +110,9 @@ private struct MenuRow: View {
                 }
                 Spacer(minLength: Space.s)
                 if let detail = item.detail { Text(detail).font(Typography.body).foregroundStyle(Palette.text3.color) }
+                if let icon = item.icon, iconTrailing {
+                    icon.image(size: 16).font(.system(size: 14)).foregroundStyle(iconColor)
+                }
                 if item.checked && !leadingCheck { Image(systemName: "checkmark").font(.system(size: 14, weight: .semibold)) }
             }
             .foregroundStyle((item.destructive ? Palette.red : Palette.text).color)

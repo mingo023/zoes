@@ -9,6 +9,7 @@ import SwiftUI
 @MainActor
 public struct TreeSidebar<Value: Hashable>: View {
     let host: HostModel
+    @Environment(\.projectFace) private var face
     let selected: Value?
     @Binding var folded: Set<String>
     let projectIndent: CGFloat
@@ -30,7 +31,7 @@ public struct TreeSidebar<Value: Hashable>: View {
             let project = value(.project(mac: host.mac, path: section.id))
             let open = !folded.contains(section.id)
             SidebarRow(section.name, strong: true, selected: project == selected) {
-                ProjectIcon(.pixel(PixelIcon.stable(for: section.name)), size: 20)
+                ProjectIcon(face(section.name), size: 20)
             } trailing: {
                 fold(section, open: open)
             }

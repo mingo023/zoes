@@ -23,7 +23,7 @@ struct IconTests {
 
     @Test("every UI icon resolves to an SF Symbol or one of the desktop's outlines")
     func symbols() {
-        for icon in Icon.allCases where !["branch", "worktree"].contains(icon.systemName) {
+        for icon in Icon.allCases where DesktopIcon(rawValue: icon.systemName) == nil {
             #expect(NSImage(systemSymbolName: icon.systemName, accessibilityDescription: nil) != nil, "\(icon) → \(icon.systemName)")
         }
     }
@@ -33,6 +33,14 @@ struct IconTests {
         for icon in PixelIcon.allCases { #expect(icon.image?.width == 128, "\(icon)") }
         #expect(PixelIcon.stable(for: "Ferry") == PixelIcon.stable(for: "Ferry"))
         #expect(Set(["Ferry", "Atlas", "Quill", "Lumen", "Orbit", "Kite"].map(PixelIcon.stable)).count > 2)
+    }
+
+    @Test("the design's sample projects wear the icons it draws, and any other name keeps its hash")
+    func sampleFaces() {
+        #expect(ProjectFace.sample("Ferry") == .pixel(.rocket))
+        #expect(ProjectFace.sample("Harbor") == .pixel(.coffee))
+        #expect(ProjectFace.sample("Orbit") == .initial("Orbit"))
+        #expect(ProjectFace.sample("Kite") == ProjectFace.hashed("Kite"))
     }
 
     @Test("Claude Code, omp and Antigravity sit on their brand's tint, the rest on the neutral tile")

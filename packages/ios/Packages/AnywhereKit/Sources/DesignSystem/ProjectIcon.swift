@@ -34,6 +34,29 @@ public enum ProjectFace: Hashable, Sendable {
     case icon(Icon)
 }
 
+extension ProjectFace {
+    /// A project that hasn't picked an icon: the pixel icon its name hashes to.
+    public static func hashed(_ name: String) -> ProjectFace { .pixel(.stable(for: name)) }
+
+    /// The design's sample projects (2.1, 2.9) with the icons it draws, Orbit with its initial; any other name hashes.
+    public static func sample(_ name: String) -> ProjectFace {
+        switch name {
+        case "Ferry": .pixel(.rocket)
+        case "Atlas": .pixel(.books)
+        case "Quill": .pixel(.palette)
+        case "Lumen": .pixel(.lightning)
+        case "Harbor": .pixel(.coffee)
+        case "Orbit": .initial(name)
+        default: hashed(name)
+        }
+    }
+}
+
+extension EnvironmentValues {
+    /// A project's face by name: its hash in the app; fixtures and gallery scenes set `ProjectFace.sample`.
+    @Entry public var projectFace: @Sendable (String) -> ProjectFace = ProjectFace.hashed
+}
+
 /// A tile of the Home scope strip: a 56pt rounded square on a hairline over the name, ringed in ink when selected. No status
 /// shows on a tile.
 @MainActor

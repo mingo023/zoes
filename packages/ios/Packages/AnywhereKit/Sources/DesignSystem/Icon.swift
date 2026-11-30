@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// The design's UI icon family (page 02) by its names, each the SF Symbol that draws it, or the desktop's own outline
-/// where SF Symbols has none (worktree, branch). Ink by default; colour only for state.
+/// The design's UI icon family (page 02) by its names, each the SF Symbol that draws it, or the design's own outline
+/// where SF Symbols draws it differently (git, pull requests, laptop). Ink by default; colour only for state.
 public enum Icon: String, CaseIterable, Hashable, Sendable {
     // Tool calls
     case read, edit, write, bash, search, webFetch, task, todo
@@ -30,15 +30,16 @@ public enum Icon: String, CaseIterable, Hashable, Sendable {
         case .todo: "checklist"
         case .branch: "branch"
         case .worktree: "worktree"
-        case .commit: "circle.and.line.horizontal"
+        case .commit: "commit"
         case .staged: "checkmark.square"
         case .unstaged: "square"
         case .compare: "arrow.up.arrow.down"
         case .history: "clock.arrow.circlepath"
         case .tag: "tag"
-        case .prOpen, .closed: "arrow.triangle.pull"
-        case .merged: "arrow.triangle.merge"
-        case .draft: "circle.dashed"
+        case .prOpen: "prOpen"
+        case .merged: "prMerged"
+        case .closed: "prClosed"
+        case .draft: "prDraft"
         case .remote: "network"
         case .plus: "plus"
         case .chevronRight: "chevron.right"
@@ -60,7 +61,7 @@ public enum Icon: String, CaseIterable, Hashable, Sendable {
         case .archive: "archivebox"
         case .qr: "qrcode"
         case .keyboard: "keyboard"
-        case .laptop: "laptopcomputer"
+        case .laptop: "laptop"
         case .refresh: "arrow.clockwise"
         case .unlink: "personalhotspot.slash"
         case .bell: "bell"

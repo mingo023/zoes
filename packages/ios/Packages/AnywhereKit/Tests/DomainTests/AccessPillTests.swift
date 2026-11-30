@@ -5,7 +5,7 @@ import Testing
 func aPhoneIsOfferedEveryAccess() {
     #expect(AccessPill.choices(launching: false).map(\.value) == ["ask", "edits", "auto", "full"])
     #expect(AccessPill.choices(launching: true).map(\.value) == ["settings", "ask", "edits", "auto", "full"])
-    #expect(AccessPill.label("auto") == "Auto" && AccessPill.label("") == "Agent's settings")
+    #expect(AccessPill.label("auto") == "Auto" && AccessPill.label("") == "Agent’s settings")
 }
 
 @Test("only a switch into Full asks first")

@@ -1,29 +1,33 @@
 import SwiftUI
 
 /// The top bar's round icon button: 36pt on `surface` with a hairline, a 44pt hit area, an optional accent badge dot.
-/// `ghost` drops the fill, over a dithered header.
+/// `ghost` drops the fill, over a dithered header; `large` is the composer's 40pt button.
 @MainActor
 public struct CircleButton: View {
     let icon: Icon
     let label: String
     let badge: Bool
     let ghost: Bool
+    let large: Bool
     let action: () -> Void
 
-    public init(_ icon: Icon, label: String, badge: Bool = false, ghost: Bool = false, action: @escaping () -> Void) {
+    public init(_ icon: Icon, label: String, badge: Bool = false, ghost: Bool = false, large: Bool = false, action: @escaping () -> Void) {
         self.icon = icon
         self.label = label
         self.badge = badge
         self.ghost = ghost
+        self.large = large
         self.action = action
     }
+
+    private var diameter: CGFloat { large ? 40 : 36 }
 
     public var body: some View {
         Button(action: action) {
             icon.image(size: 18)
-                .font(.system(size: icon == .more ? 15 : 16, weight: .medium))
+                .font(.system(size: icon.circleGlyphSize + (large ? 2 : 0), weight: .medium))
                 .foregroundStyle(Palette.text.color)
-                .frame(width: 36, height: 36)
+                .frame(width: diameter, height: diameter)
                 .background(ghost ? Color.clear : Palette.surface.color, in: Circle())
                 .overlay(Circle().strokeBorder(Palette.line.color, lineWidth: Border.width))
                 .overlay(alignment: .topTrailing) {
@@ -33,12 +37,23 @@ public struct CircleButton: View {
                             .offset(x: 1, y: -1)
                     }
                 }
-                // A 44pt hit area around the 36pt circle without taking the room in the bar's layout.
-                .padding(4)
+                // A 44pt hit area around the circle without taking the room in the bar's layout.
+                .padding((44 - diameter) / 2)
                 .contentShape(Circle())
-                .padding(-4)
+                .padding((diameter - 44) / 2)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
+    }
+}
+
+extension Icon {
+    /// The size its glyph takes in a round nav button, as the design draws each: close and copy small, more smaller than the rest.
+    var circleGlyphSize: CGFloat {
+        switch self {
+        case .close, .copy: 12
+        case .more: 15
+        default: 16
+        }
     }
 }

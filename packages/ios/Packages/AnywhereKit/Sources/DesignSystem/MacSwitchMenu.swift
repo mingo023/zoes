@@ -16,7 +16,7 @@ public struct MacSwitchMenu: View {
                     Text(mac.name)
                     Text(mac.detail)
                 } icon: {
-                    Image(systemName: mac.current ? "checkmark" : Icon.laptop.systemName)
+                    (mac.current ? Icon.check : Icon.laptop).image(size: 17)
                 }
             }
         }

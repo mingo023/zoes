@@ -8,7 +8,7 @@ public struct CircleMenuLabel: View {
 
     public init(icon: Icon) {
         systemName = icon.systemName
-        size = icon == .more ? 15 : 16
+        size = icon.circleGlyphSize
     }
 
     public init(systemName: String) {

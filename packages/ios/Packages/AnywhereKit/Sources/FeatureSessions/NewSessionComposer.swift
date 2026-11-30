@@ -276,7 +276,7 @@ extension Places.Option {
     var symbol: Icon {
         switch icon {
         case "worktree": .worktree
-        case "laptopcomputer": .laptop
+        case "laptop": .laptop
         default: .folder
         }
     }

@@ -12,6 +12,6 @@ public struct GalleryScene: Identifiable {
         self.name = name
         self.size = size
         self.dark = dark
-        self.view = view
+        self.view = { AnyView(view().environment(\.projectFace, ProjectFace.sample)) }
     }
 }
