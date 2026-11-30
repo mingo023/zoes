@@ -24,6 +24,20 @@ public enum GitGallery {
                     }
                 },
                 GalleryScene("d8.3\(suffix)", dark: dark) { screen { ChangesScreen(host: $0, mac: Sample.mac, tree: Sample.tree, scopeMenu: true) } },
+                // Select mode with files of both sections picked, so the bar offers Unstage, Discard and Stage.
+                GalleryScene("git-changes-select\(suffix)", dark: dark) {
+                    screen {
+                        ChangesScreen(
+                            host: $0, mac: Sample.mac, tree: Sample.tree,
+                            selected: ["staged:src/wallet/connect.ts", "changes:src/wallet/retry.test.ts", "changes:package.json"])
+                    }
+                },
+                GalleryScene("git-changes-tree\(suffix)", dark: dark) {
+                    screen { ChangesScreen(host: $0, mac: Sample.mac, tree: Sample.tree, defaults: Design.treeDefaults) }
+                },
+                GalleryScene("git-changes-tree-menu\(suffix)", dark: dark) {
+                    screen { ChangesScreen(host: $0, mac: Sample.mac, tree: Sample.tree, scopeMenu: true, defaults: Design.treeDefaults) }
+                },
                 GalleryScene("d9.1\(suffix)", dark: dark) { screen { DiffScreen(host: $0, tree: Sample.tree, path: Design.connect, at: .working, files: .list(Design.staged)) } },
                 GalleryScene("d9.2\(suffix)", dark: dark) {
                     screen { DiffScreen(host: $0, tree: Sample.tree, path: Design.connect, at: .working, files: .list(Design.staged), open: { _ in }, picked: 3...7) }
@@ -77,6 +91,13 @@ private enum Design {
     static var defaults: UserDefaults {
         let defaults = UserDefaults(suiteName: "anywhere.gallery.git") ?? .standard
         defaults.set(true, forKey: "git.history.all")
+        return defaults
+    }
+
+    /// A store of the gallery's own, with the tree view on.
+    static var treeDefaults: UserDefaults {
+        let defaults = UserDefaults(suiteName: "anywhere.gallery.git.tree") ?? .standard
+        defaults.set(true, forKey: "git.changes.tree")
         return defaults
     }
 

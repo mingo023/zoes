@@ -126,6 +126,15 @@ import Wire
     #expect(DiffFiles.after(removing: "a", in: ["a"]) == nil)
 }
 
+@Test func the_file_bar_goes_round_past_either_end_when_there_is_another_file() {
+    let files = ["a", "b", "c"]
+    #expect(DiffFiles.cycle(from: "a", by: -1, in: files) == "c")
+    #expect(DiffFiles.cycle(from: "c", by: 1, in: files) == "a")
+    #expect(DiffFiles.cycle(from: "b", by: 1, in: files) == "c")
+    #expect(DiffFiles.cycle(from: "a", by: -1, in: ["a"]) == nil)
+    #expect(DiffFiles.cycle(from: "x", by: 1, in: files) == nil)
+}
+
 @Test func stepping_changes_starts_at_either_end_and_stops_at_the_ends() {
     #expect(ChangeStep.step(from: nil, by: 1, count: 3) == 0)
     #expect(ChangeStep.step(from: nil, by: -1, count: 3) == 2)
@@ -158,21 +167,41 @@ import Wire
     #expect(lines.map(\.last) == [false, true, false, false, true])
 }
 
+@Test func a_selection_picks_files_of_its_own_section_only() {
+    let selection: Set = ["staged:a.swift", "changes:b.swift", "changes:dir/", "changes:dir/c.swift"]
+    #expect(ChangeLine.paths(selection, in: .changes) == ["b.swift", "dir/c.swift"])
+    #expect(ChangeLine.paths(selection, in: .staged) == ["a.swift"])
+}
+
 @MainActor
 @Test func the_list_keeps_its_lines_until_the_files_or_folds_change() {
     let host = HostModel.offline(hello: Sample.hello, messages: [])
     host.git.take(Sample.gitStatus(files: 3))
     let changes = host.git.changes(Sample.tree)
     let cache = ChangeLines()
-    let first = cache.lines(changes, folded: [])
-    #expect(cache.lines(changes, folded: []) == first)
-    #expect(cache.lines(changes, folded: ["changes"]).count < first.count)
+    let first = cache.lines(changes, tree: false, folded: [])
+    #expect(cache.lines(changes, tree: false, folded: []) == first)
+    #expect(cache.lines(changes, tree: false, folded: ["changes"]).count < first.count)
     var next = Sample.gitStatus(files: 3)
     next.files[0].added = 99
     host.git.take(next)
-    let moved = cache.lines(changes, folded: [])
+    let moved = cache.lines(changes, tree: false, folded: [])
     #expect(moved != first)
     #expect(moved.map(\.id) == first.map(\.id))
+}
+
+@MainActor
+@Test func the_tree_view_gives_the_list_folder_rows_the_flat_one_has_none_of() {
+    let host = HostModel.offline(hello: Sample.hello, messages: [])
+    host.git.take(Design.tree)
+    let changes = host.git.changes(Sample.tree)
+    let cache = ChangeLines()
+    func folders(_ lines: [ChangeLine]) -> [String] {
+        lines.compactMap { if case .folder(_, _, let label, _, _) = $0.row { label } else { nil } }
+    }
+    #expect(folders(cache.lines(changes, tree: false, folded: [])).isEmpty)
+    #expect(folders(cache.lines(changes, tree: true, folded: [])) == ["src", "util", "wallet"])
+    #expect(folders(cache.lines(changes, tree: true, folded: ["changes:src/"])) == ["src"])
 }
 
 @MainActor
@@ -181,7 +210,7 @@ import Wire
     host.git.take(Sample.gitStatus(files: 3))
     let changes = host.git.changes(Sample.tree)
     let path = changes.files[0].path
-    let lines = ChangeLines().lines(changes, folded: [], filter: " \(path.uppercased()) ")
+    let lines = ChangeLines().lines(changes, tree: false, folded: [], filter: " \(path.uppercased()) ")
     let files = lines.compactMap { line -> String? in
         if case .file(_, let f, _) = line.row { f.path } else { nil }
     }
@@ -234,4 +263,16 @@ struct GitHubMarksTests {
         #expect(GitText.diffstat(added: 1, removed: 99) == (1, 4, 0))
         #expect(GitText.diffstat(added: 50, removed: 0) == (5, 0, 0))
     }
+}
+
+private enum Design {
+    static let tree = GitStatus(
+        tree: Sample.tree, rev: "t", branch: "b", base: "main", ahead: 0, behind: 0,
+        totals: GitTotals(files: 3, added: 3, removed: 0, staged: 0),
+        files: [
+            GitFile(path: "src/util/a.ts", status: .modified, staged: false, unstaged: true, added: 1, removed: 0),
+            GitFile(path: "src/wallet/b.ts", status: .modified, staged: false, unstaged: true, added: 1, removed: 0),
+            GitFile(path: "README.md", status: .modified, staged: false, unstaged: true, added: 1, removed: 0),
+        ],
+        commits: [])
 }
