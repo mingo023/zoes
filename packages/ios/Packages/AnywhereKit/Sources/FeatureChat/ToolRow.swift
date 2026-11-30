@@ -1,5 +1,4 @@
 import ChatModel
-import CodeView
 import DesignSystem
 import SwiftUI
 import Wire
@@ -31,7 +30,7 @@ struct ToolRow: View {
             .buttonStyle(.plain)
             .disabled(!opens)
             if open, let diff {
-                EditDiffView(path: diff.path, diff: diff.diff).toolCard()
+                ChatDiff(lines: diff.diff.lines).toolCard()
             } else if open, let output {
                 ToolOutput(command: tool.icon == .bash ? tool.arg : nil, lines: DetailLines.output(output), failed: failed).toolCard()
             }

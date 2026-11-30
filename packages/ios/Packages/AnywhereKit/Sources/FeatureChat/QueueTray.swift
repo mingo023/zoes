@@ -69,6 +69,6 @@ extension View {
             .overlay(shape.strokeBorder(Palette.line.color, lineWidth: Border.width))
             .padding(.horizontal, Space.s)
             .padding(.bottom, -20)
-            .transition(.move(edge: .bottom).combined(with: .opacity))
+            .motionTransition(.move(edge: .bottom).combined(with: .opacity))
     }
 }

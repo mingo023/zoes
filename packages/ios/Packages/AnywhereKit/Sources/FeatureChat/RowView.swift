@@ -70,16 +70,26 @@ struct RowView: View, Equatable {
 struct RingSpinner: View {
     var size: CGFloat = 12
     var tint: Token = Palette.accent
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 20)) { context in
-            let turn = context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1)
-            ZStack {
-                Circle().stroke(Palette.line2.color, lineWidth: 1.5)
-                Circle().trim(from: 0, to: 0.3).stroke(tint.color, style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
-                    .rotationEffect(.degrees(turn * 360))
+        Group {
+            if reduceMotion {
+                ring(turn: 0)
+            } else {
+                TimelineView(.animation(minimumInterval: 1.0 / 20)) { context in
+                    ring(turn: context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1))
+                }
             }
         }
         .frame(width: size, height: size)
+    }
+
+    private func ring(turn: Double) -> some View {
+        ZStack {
+            Circle().stroke(Palette.line2.color, lineWidth: 1.5)
+            Circle().trim(from: 0, to: 0.3).stroke(tint.color, style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
+                .rotationEffect(.degrees(turn * 360))
+        }
     }
 }

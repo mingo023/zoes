@@ -36,12 +36,16 @@ final class RowBox {
 final class TranscriptRows {
     let ids = RowIds()
     private let store: ChatStore
+    /// The time in ms; the wall clock unless a gallery scene froze it.
+    private let now: () -> Int
     private var builder: RowBuilder
     private var boxes: [String: RowBox] = [:]
 
-    init(store: ChatStore) {
+    init(store: ChatStore, frozenNow: Int?) {
         self.store = store
-        builder = Self.builder(store)
+        let now = { frozenNow ?? Int(Date().timeIntervalSince1970 * 1000) }
+        self.now = now
+        builder = Self.builder(store, now: now())
         refresh()
     }
 
@@ -69,7 +73,7 @@ final class TranscriptRows {
     /// Reads what the rows show, and comes back after the next change to any of it.
     private func refresh() {
         builder = withObservationTracking {
-            Self.builder(store)
+            Self.builder(store, now: now())
         } onChange: { [weak self] in
             // Called before the change is made: read it once it's in.
             Task { @MainActor [weak self] in self?.refresh() }
@@ -94,10 +98,10 @@ final class TranscriptRows {
         ids.index[id].map(builder.item)
     }
 
-    private static func builder(_ store: ChatStore) -> RowBuilder {
+    private static func builder(_ store: ChatStore, now: Int) -> RowBuilder {
         RowBuilder(
             session: store.session, provider: store.provider, model: store.summary?.model, ask: store.ask.map { !$0.questions.isEmpty },
             stopping: store.stopping, reveals: store.reveals, settled: store.settled?.row, canSendNow: store.capabilities.sendNow,
-            now: Int(Date().timeIntervalSince1970 * 1000))
+            now: now)
     }
 }

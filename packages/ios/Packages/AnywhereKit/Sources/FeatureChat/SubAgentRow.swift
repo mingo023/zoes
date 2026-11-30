@@ -75,6 +75,7 @@ struct ClippedText<Content: View>: View {
     let estimate: Int
     @ViewBuilder let content: Content
     @State private var expanded = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -82,7 +83,7 @@ struct ClippedText<Content: View>: View {
                 .frame(maxHeight: expanded || estimate <= lines ? nil : CGFloat(lines) * 21, alignment: .top)
                 .clipped()
             if estimate > lines {
-                Button(expanded ? "Show less" : "Show more") { withAnimation(.easeOut(duration: 0.22)) { expanded.toggle() } }
+                Button(expanded ? "Show less" : "Show more") { withAnimation(reduceMotion ? nil : .easeOut(duration: 0.22)) { expanded.toggle() } }
                     .buttonStyle(.plain)
                     .font(ChatFont.caption.weight(.medium))
                     .foregroundStyle(Palette.text2.color)

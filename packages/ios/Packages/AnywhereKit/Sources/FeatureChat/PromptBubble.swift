@@ -1,6 +1,7 @@
 import ChatModel
 import DesignSystem
 import Domain
+import ImageIO
 import SwiftUI
 
 /// The user's prompt at the trailing edge, its images above it; its commands tinted and mentions shown by name,
@@ -31,6 +32,7 @@ struct BubbleBody: View {
     let images: [String]
     @State private var expanded = false
     @State private var fullHeight: CGFloat = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var collapses: Bool { fullHeight > CGFloat(Bubble.collapsedLines) * Self.lineHeight + 1 }
 
@@ -47,7 +49,8 @@ struct BubbleBody: View {
                         }
                     if collapses {
                         Button {
-                            withAnimation(.timingCurve(0.22, 1, 0.36, 1, duration: Bubble.tween(fullHeight - CGFloat(Bubble.collapsedLines) * Self.lineHeight))) {
+                            let tween = Bubble.tween(fullHeight - CGFloat(Bubble.collapsedLines) * Self.lineHeight)
+                            withAnimation(reduceMotion ? nil : .timingCurve(0.22, 1, 0.36, 1, duration: tween)) {
                                 expanded.toggle()
                             }
                         } label: {
@@ -95,24 +98,54 @@ struct BubbleText: View {
     }
 }
 
-/// Attached images as 64 pt tiles; the phone sees only their paths on the Mac, so a tile names the file.
+/// Attached images as 64 pt tiles. The phone sees only their paths on the Mac, so a tile names the file, unless
+/// `promptImages` can load it.
 @MainActor
 struct ImageTiles: View {
     let paths: [String]
 
     var body: some View {
         HStack(spacing: 6) {
-            ForEach(paths, id: \.self) { path in
+            ForEach(paths, id: \.self) { ImageTile(path: $0) }
+        }
+    }
+}
+
+extension EnvironmentValues {
+    /// A prompt's attached image by its path on the Mac; set only by gallery scenes, as the phone can't read them.
+    @Entry var promptImages: (@Sendable (String) async -> Data?)?
+}
+
+@MainActor
+private struct ImageTile: View {
+    let path: String
+    @Environment(\.promptImages) private var load
+    @State private var image: CGImage?
+
+    var body: some View {
+        Group {
+            if let image {
+                Image(decorative: image, scale: 1).interpolation(.none).resizable().scaledToFill()
+            } else {
                 VStack(spacing: 2) {
                     Icon.photo.image(size: 18).font(.system(size: 16))
                     Text(FileChip.name(path)).font(.system(size: 9)).lineLimit(1).truncationMode(.middle)
                 }
                 .foregroundStyle(Palette.text2.color)
                 .padding(4)
-                .frame(width: 64, height: 64)
-                .cardBackground(Palette.fill2, radius: Radius.card, line: Palette.line)
-                .accessibilityLabel(path)
             }
         }
+        .frame(width: 64, height: 64)
+        .cardBackground(Palette.fill2, radius: Radius.card, line: Palette.line)
+        .clipShape(RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+        .accessibilityLabel(path)
+        .task(id: path) {
+            guard let load, let data = await load(path) else { return }
+            image = await Self.decode(data)
+        }
+    }
+
+    nonisolated private static func decode(_ data: Data) async -> CGImage? {
+        CGImageSourceCreateWithData(data as CFData, nil).flatMap { CGImageSourceCreateImageAtIndex($0, 0, nil) }
     }
 }

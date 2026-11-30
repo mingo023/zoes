@@ -38,6 +38,6 @@ struct StickyPrompt: View {
         .offset(y: shift)
         .padding(.horizontal, Space.l)
         .padding(.top, Sticky.marginTop)
-        .transition(.opacity.combined(with: .offset(y: -6)))
+        .motionTransition(.opacity.combined(with: .offset(y: -6)))
     }
 }

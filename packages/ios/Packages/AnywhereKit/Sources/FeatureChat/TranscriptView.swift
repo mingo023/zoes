@@ -63,6 +63,8 @@ final class ScrollState {
     var seen: RowFrame?
     var firstId: String?
     var snapLimit = SnapLimit()
+    /// A gallery scene's row to scroll back to once the list first lays out, which lands it at the end.
+    var start: String?
 }
 
 /// The jump pill and the sticky card, read only by their overlays: a change to them redraws those, not the list.
@@ -88,6 +90,8 @@ struct TranscriptView: View {
     @Binding var showing: String?
     let openLink: (MarkdownLink) -> Void
     let openAgent: (_ callId: String) -> Void
+    /// The row a gallery scene opens on, scrolled back from the end.
+    var startAt: String?
 
     @State private var scroll = ScrollState()
     @State private var spacer: CGFloat = 0
@@ -96,6 +100,7 @@ struct TranscriptView: View {
     @State private var halted = false
     @State private var made = Made()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.frozenNow) private var frozenNow
 
     /// The rows, made once per store. Not observed: the list reads their ids and each row its own box.
     private final class Made {
@@ -157,7 +162,11 @@ struct TranscriptView: View {
                 .onAppear {
                     scroll.proxy = proxy
                     scroll.viewport = outer.size.height
-                    proxy.scrollTo(endId, anchor: .bottom)
+                    if let startAt {
+                        scroll.start = startAt
+                    } else {
+                        proxy.scrollTo(endId, anchor: .bottom)
+                    }
                 }
                 .onChange(of: outer.size.height) { _, height in scroll.viewport = height }
                 .onChange(of: store.sends) { _, _ in
@@ -220,6 +229,12 @@ struct TranscriptView: View {
 
     /// Rows moved: the jump pill, the sticky card and the pin follow, and the list keeps to the tail if it was there.
     private func laidOut(_ frames: [RowFrame]) {
+        if let start = scroll.start, !frames.isEmpty {
+            scroll.start = nil
+            scroll.following = false
+            scroll.proxy?.scrollTo(start, anchor: .top)
+            return
+        }
         let viewport = scroll.viewport
         let end = frames.first { $0.ix == RowFrame.end }
         let distance = end.map { $0.minY - viewport } ?? .infinity
@@ -357,7 +372,7 @@ struct TranscriptView: View {
 
     private var transcriptRows: TranscriptRows {
         if let rows = made.rows { return rows }
-        let rows = TranscriptRows(store: store)
+        let rows = TranscriptRows(store: store, frozenNow: frozenNow)
         made.rows = rows
         return rows
     }

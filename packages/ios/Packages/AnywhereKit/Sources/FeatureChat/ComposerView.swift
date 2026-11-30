@@ -52,7 +52,8 @@ struct ComposerView: View {
     private var cursor: Int {
         let text = store.draft.text
         #if os(iOS)
-            if case .selection(let range)? = selection?.indices, range.upperBound <= text.endIndex,
+            // An unfocused field still reports a selection (after its first character, on appear), but has no caret.
+            if focus.wrappedValue == .composer, case .selection(let range)? = selection?.indices, range.upperBound <= text.endIndex,
                 let upper = range.upperBound.samePosition(in: text.utf8)
             {
                 return text.utf8.distance(from: text.utf8.startIndex, to: upper)
@@ -97,7 +98,7 @@ struct ComposerView: View {
             }
             footer
         }
-        .animation(.easeOut(duration: 0.2), value: store.mode)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: store.mode)
         .padding(.horizontal, Space.l)
         .padding(.bottom, Space.s)
         .frame(maxWidth: 760)

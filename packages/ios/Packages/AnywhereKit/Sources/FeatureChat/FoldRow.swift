@@ -38,9 +38,7 @@ struct LiveRow: View {
     var body: some View {
         HStack(spacing: 6) {
             AgentTile(provider, size: 16)
-            TimelineView(.periodic(from: .now, by: 1)) { context in
-                Text(live.label(now: Int(context.date.timeIntervalSince1970 * 1000))).monospacedDigit()
-            }
+            Ticking { now in Text(live.label(now: now)).monospacedDigit() }
             .shimmer()
         }
         .font(ChatFont.fold)

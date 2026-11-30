@@ -2,7 +2,9 @@ import ChatModel
 import DesignSystem
 import Fixtures
 import Foundation
+import ImageIO
 import Stores
+import UniformTypeIdentifiers
 import SwiftUI
 import Wire
 
@@ -79,8 +81,14 @@ public enum ChatGallery {
         ]
         let chats = (transcripts + composer).flatMap { scene in
             [false, true].map { dark in
-                GalleryScene(dark ? "\(scene.name)-dark" : scene.name, dark: dark) {
-                    AnyView(NavigationStack { ChatScreen(store: scene.make(), machine: "Mingo's MacBook Pro", host: scene.host?() ?? HostModel.offline(hello: Sample.hello, messages: []), openLink: { _ in }, live: false) })
+                let name = dark ? "\(scene.name)-dark" : scene.name
+                return GalleryScene(name, dark: dark) {
+                    AnyView(NavigationStack {
+                        ChatScreen(
+                            store: once(name, scene.make), machine: "Mingo's MacBook Pro",
+                            host: once(name + "/host") { scene.host?() ?? HostModel.offline(hello: Sample.hello, messages: []) }, openLink: { _ in }, live: false)
+                    }
+                    .environment(\.frozenNow, Sample.now))
                 }
             }
         }
@@ -99,8 +107,9 @@ public enum ChatGallery {
             [false, true].map { dark in
                 GalleryScene(dark ? "\(name)-dark" : name, dark: dark) {
                     AnyView(NavigationStack {
-                        SubAgentScreen(store: store(Sample.chat(chat)), callId: call, openAgent: { _ in }, openLink: { _ in }, live: false)
-                    })
+                        SubAgentScreen(store: once("\(name)-\(dark)") { store(Sample.chat(chat)) }, callId: call, openAgent: { _ in }, openLink: { _ in }, live: false)
+                    }
+                    .environment(\.frozenNow, Sample.now))
                 }
             }
         }
@@ -121,8 +130,8 @@ public enum ChatGallery {
             frame("6.3") { wallet(WalletChat.solo, requests: [WalletChat.permission(agentId: agentId)]) },
             frame("6.4") { asking() },
             frame("6.12", dark: true) { asking() },
-            frame("6.5") {
-                let s = wallet(WalletChat.running(background: 1), goal: goal("active"))
+            frame("6.5", startAt: firstReply) {
+                let s = wallet(WalletChat.running(background: 1, helper: true), goal: goal("active"))
                 for text in ["Also log the retry count to Sentry", "Then open a PR against main"] {
                     s.draft.text = text
                     s.send(queue: true)
@@ -153,18 +162,19 @@ public enum ChatGallery {
             agent("7.1", height: 942, running: true),
             agent("7.3", running: false),
             GalleryScene("d7.2", size: CGSize(width: 393, height: 890)) {
-                let s = wallet(WalletChat.team)
-                let host = walletHost()
+                let s = once("d7.2/team") { wallet(WalletChat.team) }
+                let host = once("d7.2/host", walletHost)
                 return AnyView(
                     ZStack(alignment: .bottom) {
                         NavigationStack {
-                            ChatScreen(store: wallet(WalletChat.running), machine: "Mingo's MacBook Pro", host: host, openLink: { _ in }, live: false, git: host.git.changes(walletCwd))
+                            ChatScreen(store: once("d7.2") { wallet(WalletChat.running) }, machine: "Mingo's MacBook Pro", host: host, openLink: { _ in }, live: false, git: host.git.changes(walletCwd))
                         }
                         Color.black.opacity(0.32)
                         AgentMapSheet(transcript: s.session.transcript, provider: s.provider, title: WalletChat.title) { _ in }
                             .frame(height: 540)
                             .clipShape(UnevenRoundedRectangle(topLeadingRadius: Radius.sheet, topTrailingRadius: Radius.sheet, style: .continuous))
-                    })
+                    }
+                    .environment(\.frozenNow, Sample.now))
             },
         ]
     }
@@ -173,9 +183,16 @@ public enum ChatGallery {
     @MainActor static func agent(_ id: String, height: CGFloat = 890, running: Bool) -> GalleryScene {
         GalleryScene("d\(id)", size: CGSize(width: 393, height: height)) {
             AnyView(NavigationStack {
-                SubAgentScreen(store: wallet(WalletChat.explorer(running: running)), callId: "tu-ag1", openAgent: { _ in }, openLink: { _ in }, live: false)
-            })
+                SubAgentScreen(store: once("d\(id)") { wallet(WalletChat.explorer(running: running)) }, callId: "tu-ag1", openAgent: { _ in }, openLink: { _ in }, live: false)
+            }
+            .environment(\.frozenNow, Sample.now))
         }
+    }
+
+    /// The row of the turn at work's first reply, which 6.5 is scrolled back to.
+    @MainActor static func firstReply(_ s: ChatStore) -> String? {
+        let last = s.session.transcript.turns.count - 1
+        return s.session.rows.firstIndex { if case .text(last, _, _) = $0 { true } else { false } }.map { s.session.ids[$0] }
     }
 
     static func goal(_ status: String) -> Goal {
@@ -226,17 +243,50 @@ public enum ChatGallery {
 
     @MainActor static func frame(
         _ id: String, height: CGFloat = 890, dark: Bool = false, overlay: ChatOverlay? = nil,
-        make: @escaping @MainActor () -> ChatStore
+        startAt: (@MainActor (ChatStore) -> String?)? = nil, make: @escaping @MainActor () -> ChatStore
     ) -> GalleryScene {
         GalleryScene("d\(id)", size: CGSize(width: 393, height: height), dark: dark) {
-            let host = walletHost()
+            let host = once("d\(id)/host", walletHost)
             let more = ["Changes", "Files", "Pull request"].map { ChatMenuItem(title: $0, icon: $0 == "Changes" ? .commit : $0 == "Files" ? .folder : .prOpen) {} }
+            let store = once("d\(id)", make)
             return AnyView(NavigationStack {
                 ChatScreen(
-                    store: make(), machine: "Mingo's MacBook Pro", host: host, openLink: { _ in }, live: false, git: host.git.changes(walletCwd), more: more,
-                    overlay: overlay)
-            })
+                    store: store, machine: "Mingo's MacBook Pro", host: host, openLink: { _ in }, live: false, git: host.git.changes(walletCwd), more: more,
+                    overlay: overlay, startAt: startAt?(store))
+            }
+            .environment(\.frozenNow, Sample.now)
+            .environment(\.promptImages, attachment))
         }
+    }
+
+    /// The design's two attached images, a dithered field and a horizon, for the prompt's tiles.
+    @Sendable static func attachment(_ path: String) async -> Data? {
+        let dither =
+            path.hasSuffix("horizon.png")
+            ? Dither(.horizon, palette: [0xF6E7DCFF, 0xEDB396FF, 0xE08A62FF, 0xB8582FFF], cell: 1, fade: 0...1, seed: 21)
+            : Dither(.field, palette: [0xF1F0F7FF, 0xD9D5EEFF, 0xB1AAE3FF, 0x7F70D6FF], cell: 1, fade: 0...1, seed: 5)
+        let side = 28
+        var pixels = dither.pixels(cols: side, rows: side)
+        let out = NSMutableData()
+        guard
+            let context = CGContext(
+                data: &pixels, width: side, height: side, bitsPerComponent: 8, bytesPerRow: side * 4, space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue),
+            let image = context.makeImage(), let png = CGImageDestinationCreateWithData(out, UTType.png.identifier as CFString, 1, nil)
+        else { return nil }
+        CGImageDestinationAddImage(png, image, nil)
+        return CGImageDestinationFinalize(png) ? out as Data : nil
+    }
+
+    @MainActor private static var made: [String: AnyObject] = [:]
+
+    /// A scene's store or Mac, made once. Made in the scene's body, each redraw would bring a new one, dropping what was
+    /// typed, and the body, having read the new one as the fixture set it up, would redraw again as it settles.
+    @MainActor static func once<T: AnyObject>(_ key: String, _ make: () -> T) -> T {
+        if let made = made[key] as? T { return made }
+        let new = make()
+        made[key] = new
+        return new
     }
 
     struct Entry {

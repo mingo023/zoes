@@ -201,6 +201,8 @@ struct RowBuilder {
         case .end(let turn):
             return .end(end(turn))
         case .live(let turn):
+            // The ask's card, in the composer's place, already says the agent waits on it.
+            if ask != nil && !stopping { return .hidden }
             let reply = folded(t, turn)
             let first = t.turns[reply.lowerBound]
             let start = first.prompt?.at ?? first.blocks.lazy.compactMap(blockAt).first

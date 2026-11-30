@@ -1,13 +1,14 @@
 import SwiftUI
 
-/// Light sweeping across a label while its work runs, redrawn at most 20 times a second.
+/// Light sweeping across a label while its work runs, redrawn at most 20 times a second; still under Reduce Motion.
 public struct Shimmer: ViewModifier {
     let active: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     public init(active: Bool = true) { self.active = active }
 
     public func body(content: Content) -> some View {
-        if active {
+        if active && !reduceMotion {
             content.overlay {
                 TimelineView(.animation(minimumInterval: 1.0 / 20)) { context in
                     let phase = Self.phase(at: context.date)

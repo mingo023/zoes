@@ -25,6 +25,6 @@ struct JumpPill: View {
             .hitPad()
         }
         .buttonStyle(.plain)
-        .transition(.opacity.combined(with: .offset(y: 2)))
+        .motionTransition(.opacity.combined(with: .offset(y: 2)))
     }
 }

@@ -58,6 +58,21 @@ struct FeatureChatTests {
         #expect(live.label(now: (live.start ?? 0) + 7_000).hasSuffix("working for 7s"))
     }
 
+    @Test("the live line gives way to an ask, whose card says the agent waits on it")
+    func liveLineGivesWayToAnAsk() {
+        let live = { (items: [RowItem]) in items.contains { if case .live = $0.content { true } else { false } } }
+        #expect(live(rows(ChatGallery.wallet(WalletChat.solo))))
+        #expect(!live(rows(ChatGallery.wallet(WalletChat.solo, requests: [WalletChat.permission(agentId: ChatGallery.agentId)]))))
+        #expect(!live(rows(ChatGallery.wallet(WalletChat.solo, requests: [WalletChat.question(agentId: ChatGallery.agentId)]))))
+    }
+
+    @Test("a background command reads as what it last printed")
+    func backgroundCommandLastLine() {
+        #expect(BackgroundTray.lastLine("VITE ready\n  localhost:5173  \n\n") == "localhost:5173")
+        #expect(BackgroundTray.lastLine("\n  \n") == nil)
+        #expect(BackgroundTray.lastLine(nil) == nil)
+    }
+
     @Test("a steer under the reply says when the agent reads it")
     func steer() {
         let s = ChatGallery.store(Sample.chat("streaming-live"), status: .working)
