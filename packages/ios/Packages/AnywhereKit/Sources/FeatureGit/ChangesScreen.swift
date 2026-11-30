@@ -161,7 +161,9 @@ struct ChangesScreen: View {
                         MenuCard(commitSections(store: store, changes: changes), width: 230)
                             .frame(maxWidth: .infinity, alignment: .trailing)
                             .padding(.trailing, Space.l)
-                            .offset(y: commitFrame.minY - origin.y - Space.s - 89)
+                            // Grows upward from a line over Commit, so its height, which follows Dynamic Type, needn't be known.
+                            .frame(height: 0, alignment: .bottom)
+                            .offset(y: commitFrame.minY - origin.y - Space.s)
                     }
                 }
             }
