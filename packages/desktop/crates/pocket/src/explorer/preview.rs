@@ -109,7 +109,9 @@ pub fn load(path: &str, changed: bool, known: Option<Stamp>) -> (String, Option<
     let stamp = fs_for(path).stamp(Path::new(path));
     let preview = (stamp.is_none() || stamp != known).then(|| preview(path));
     let dir = Path::new(path).parent().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
-    let diff = if changed { git::file_diff(&hosts::runner_for(&dir), &dir, path) } else { Vec::new() };
+    // Git reads at most `MAX_READ` of the file, so a larger one would diff as if emptied.
+    let fits = stamp.is_none_or(|(len, _)| len <= git::MAX_READ as u64);
+    let diff = if changed && fits { git::file_diff(&hosts::runner_for(&dir), &dir, path) } else { Vec::new() };
     (path.to_string(), preview, stamp, diff)
 }
 
@@ -815,6 +817,21 @@ mod tests {
         assert_eq!(load(&path, false, stamp).1, None);
         std::fs::write(&path, "ab\n").unwrap();
         assert_eq!(load(&path, false, stamp).1, Some(text("ab\n")));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_changed_file_too_big_for_git_to_read_shows_no_diff_rather_than_all_deleted() {
+        let dir = std::env::temp_dir().join(format!("pocket-bigdiff-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let git = |args: &[&str]| assert!(std::process::Command::new("git").args(args).current_dir(&dir).output().unwrap().status.success());
+        git(&["init", "-q"]);
+        std::fs::write(dir.join("a.log"), "a\n").unwrap();
+        git(&["add", "."]);
+        git(&["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "a"]);
+        let path = dir.join("a.log").to_string_lossy().into_owned();
+        std::fs::write(&path, "a\n".repeat(git::MAX_READ / 2 + 1)).unwrap();
+        assert_eq!(load(&path, true, None).3, Vec::new());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
