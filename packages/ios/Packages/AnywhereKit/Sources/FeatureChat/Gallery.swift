@@ -79,8 +79,13 @@ public enum ChatGallery {
         ]
         let chats = (transcripts + composer).flatMap { scene in
             [false, true].map { dark in
-                GalleryScene(dark ? "\(scene.name)-dark" : scene.name, dark: dark) {
-                    AnyView(NavigationStack { ChatScreen(store: scene.make(), machine: "Mingo's MacBook Pro", host: scene.host?() ?? HostModel.offline(hello: Sample.hello, messages: []), openLink: { _ in }, live: false) })
+                let name = dark ? "\(scene.name)-dark" : scene.name
+                return GalleryScene(name, dark: dark) {
+                    AnyView(NavigationStack {
+                        ChatScreen(
+                            store: once(name, scene.make), machine: "Mingo's MacBook Pro",
+                            host: once(name + "/host") { scene.host?() ?? HostModel.offline(hello: Sample.hello, messages: []) }, openLink: { _ in }, live: false)
+                    })
                 }
             }
         }
@@ -99,7 +104,7 @@ public enum ChatGallery {
             [false, true].map { dark in
                 GalleryScene(dark ? "\(name)-dark" : name, dark: dark) {
                     AnyView(NavigationStack {
-                        SubAgentScreen(store: store(Sample.chat(chat)), callId: call, openAgent: { _ in }, openLink: { _ in }, live: false)
+                        SubAgentScreen(store: once("\(name)-\(dark)") { store(Sample.chat(chat)) }, callId: call, openAgent: { _ in }, openLink: { _ in }, live: false)
                     })
                 }
             }
@@ -153,12 +158,12 @@ public enum ChatGallery {
             agent("7.1", height: 942, running: true),
             agent("7.3", running: false),
             GalleryScene("d7.2", size: CGSize(width: 393, height: 890)) {
-                let s = wallet(WalletChat.team)
-                let host = walletHost()
+                let s = once("d7.2/team") { wallet(WalletChat.team) }
+                let host = once("d7.2/host", walletHost)
                 return AnyView(
                     ZStack(alignment: .bottom) {
                         NavigationStack {
-                            ChatScreen(store: wallet(WalletChat.running), machine: "Mingo's MacBook Pro", host: host, openLink: { _ in }, live: false, git: host.git.changes(walletCwd))
+                            ChatScreen(store: once("d7.2") { wallet(WalletChat.running) }, machine: "Mingo's MacBook Pro", host: host, openLink: { _ in }, live: false, git: host.git.changes(walletCwd))
                         }
                         Color.black.opacity(0.32)
                         AgentMapSheet(transcript: s.session.transcript, provider: s.provider, title: WalletChat.title) { _ in }
@@ -173,7 +178,7 @@ public enum ChatGallery {
     @MainActor static func agent(_ id: String, height: CGFloat = 890, running: Bool) -> GalleryScene {
         GalleryScene("d\(id)", size: CGSize(width: 393, height: height)) {
             AnyView(NavigationStack {
-                SubAgentScreen(store: wallet(WalletChat.explorer(running: running)), callId: "tu-ag1", openAgent: { _ in }, openLink: { _ in }, live: false)
+                SubAgentScreen(store: once("d\(id)") { wallet(WalletChat.explorer(running: running)) }, callId: "tu-ag1", openAgent: { _ in }, openLink: { _ in }, live: false)
             })
         }
     }
@@ -229,14 +234,25 @@ public enum ChatGallery {
         make: @escaping @MainActor () -> ChatStore
     ) -> GalleryScene {
         GalleryScene("d\(id)", size: CGSize(width: 393, height: height), dark: dark) {
-            let host = walletHost()
+            let host = once("d\(id)/host", walletHost)
             let more = ["Changes", "Files", "Pull request"].map { ChatMenuItem(title: $0, icon: $0 == "Changes" ? .commit : $0 == "Files" ? .folder : .prOpen) {} }
             return AnyView(NavigationStack {
                 ChatScreen(
-                    store: make(), machine: "Mingo's MacBook Pro", host: host, openLink: { _ in }, live: false, git: host.git.changes(walletCwd), more: more,
+                    store: once("d\(id)", make), machine: "Mingo's MacBook Pro", host: host, openLink: { _ in }, live: false, git: host.git.changes(walletCwd), more: more,
                     overlay: overlay)
             })
         }
+    }
+
+    @MainActor private static var made: [String: AnyObject] = [:]
+
+    /// A scene's store or Mac, made once. Made in the scene's body, each redraw would bring a new one, dropping what was
+    /// typed, and the body, having read the new one as the fixture set it up, would redraw again as it settles.
+    @MainActor static func once<T: AnyObject>(_ key: String, _ make: () -> T) -> T {
+        if let made = made[key] as? T { return made }
+        let new = make()
+        made[key] = new
+        return new
     }
 
     struct Entry {
