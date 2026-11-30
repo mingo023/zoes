@@ -5,7 +5,6 @@ import Wire
 public enum Composer {
     public static let placeholder = "Ask, build, / for commands, @ for files"
     public static let unreadableImage = "Couldn't read that image"
-    static let busyPlaceholder = "Send a follow-up into this turn…"
     static let stoppingPlaceholder = "Queue a follow-up…"
     public static let lineHeight: Double = 22
     /// Past these the input scrolls, and offers the full-size editor.
@@ -77,13 +76,9 @@ public enum Composer {
         sentAt.map { now - $0 < stopGuardMs } ?? false
     }
 
-    /// The input's placeholder: a turn being stopped takes a follow-up only into the queue.
+    /// The input's placeholder, the same while a turn runs; a turn being stopped takes a follow-up only into the queue.
     public static func placeholder(working: Bool, stopping: Bool, canQueue: Bool) -> String {
-        switch (working && canQueue, stopping) {
-        case (false, _): placeholder
-        case (true, false): busyPlaceholder
-        case (true, true): stoppingPlaceholder
-        }
+        working && canQueue && stopping ? stoppingPlaceholder : placeholder
     }
 
     /// Whether Stop stands beside Steer: while the agent can be stopped. Once stopping, a draft queues and the stop is on its way.

@@ -21,6 +21,8 @@ struct ChatScreen: View {
     var git: TreeChanges?
     /// The ⋯ menu: the screens of the tree the agent works in.
     var more: [ChatMenuItem]
+    /// The row a gallery scene opens the transcript on.
+    var startAt: String?
     @State private var overlay: ChatOverlay?
     @State private var mapOpen = false
     @State private var showing: String?
@@ -31,7 +33,8 @@ struct ChatScreen: View {
 
     init(
         store: ChatStore, machine: String, host: HostModel? = nil, openAgent: @escaping (_ callId: String) -> Void = { _ in },
-        openLink: @escaping (MarkdownLink) -> Void, live: Bool = true, git: TreeChanges? = nil, more: [ChatMenuItem] = [], overlay: ChatOverlay? = nil
+        openLink: @escaping (MarkdownLink) -> Void, live: Bool = true, git: TreeChanges? = nil, more: [ChatMenuItem] = [], overlay: ChatOverlay? = nil,
+        startAt: String? = nil
     ) {
         self.store = store
         self.machine = machine
@@ -41,6 +44,7 @@ struct ChatScreen: View {
         self.live = live
         self.git = git
         self.more = more
+        self.startAt = startAt
         _overlay = State(initialValue: overlay)
     }
 
@@ -53,7 +57,7 @@ struct ChatScreen: View {
                     title: store.summary?.title ?? "Chat", subtitle: ChatTitle.subtitle(store.summary, busy: store.busy, mac: machine),
                     branch: store.summary?.branch, git: git, context: store.summary.flatMap(ContextMeter.context), hasMore: !more.isEmpty,
                     overlay: $overlay)
-                TranscriptView(store: store, showing: $showing, openLink: openLink, openAgent: openAgent)
+                TranscriptView(store: store, showing: $showing, openLink: openLink, openAgent: openAgent, startAt: startAt)
                     .overlay(alignment: .top) { Fade(down: true).frame(height: 20) }
                     .overlay(alignment: .bottom) { Fade(down: false).frame(height: 24) }
                     .opacity(asking ? 0.4 : 1)

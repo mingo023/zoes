@@ -55,8 +55,7 @@ struct SubAgentScreen: View {
         let steps = Agent.steps(agent)
         return ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
-                TimelineView(.periodic(from: .now, by: 1)) { context in
-                    let now = Int(context.date.timeIntervalSince1970 * 1000)
+                Ticking { now in
                     HStack(spacing: Space.s) {
                         stat(TimeText.elapsed(seconds: AgentMap.ranMs(call, now) / 1000), running ? "so far" : "ran for")
                         stat(agent.tokens == 0 ? "—" : AgentMap.short(agent.tokens), "tokens")

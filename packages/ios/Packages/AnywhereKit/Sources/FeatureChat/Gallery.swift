@@ -2,7 +2,10 @@ import ChatModel
 import DesignSystem
 import Fixtures
 import Foundation
+import ImageIO
+import MarkdownView
 import Stores
+import UniformTypeIdentifiers
 import SwiftUI
 import Wire
 
@@ -85,7 +88,8 @@ public enum ChatGallery {
                         ChatScreen(
                             store: once(name, scene.make), machine: "Mingo's MacBook Pro",
                             host: once(name + "/host") { scene.host?() ?? HostModel.offline(hello: Sample.hello, messages: []) }, openLink: { _ in }, live: false)
-                    })
+                    }
+                    .environment(\.frozenNow, Sample.now))
                 }
             }
         }
@@ -105,7 +109,8 @@ public enum ChatGallery {
                 GalleryScene(dark ? "\(name)-dark" : name, dark: dark) {
                     AnyView(NavigationStack {
                         SubAgentScreen(store: once("\(name)-\(dark)") { store(Sample.chat(chat)) }, callId: call, openAgent: { _ in }, openLink: { _ in }, live: false)
-                    })
+                    }
+                    .environment(\.frozenNow, Sample.now))
                 }
             }
         }
@@ -126,8 +131,8 @@ public enum ChatGallery {
             frame("6.3") { wallet(WalletChat.solo, requests: [WalletChat.permission(agentId: agentId)]) },
             frame("6.4") { asking() },
             frame("6.12", dark: true) { asking() },
-            frame("6.5") {
-                let s = wallet(WalletChat.running(background: 1), goal: goal("active"))
+            frame("6.5", startAt: firstReply) {
+                let s = wallet(WalletChat.running(background: 1, helper: true), goal: goal("active"))
                 for text in ["Also log the retry count to Sentry", "Then open a PR against main"] {
                     s.draft.text = text
                     s.send(queue: true)
@@ -169,7 +174,8 @@ public enum ChatGallery {
                         AgentMapSheet(transcript: s.session.transcript, provider: s.provider, title: WalletChat.title) { _ in }
                             .frame(height: 540)
                             .clipShape(UnevenRoundedRectangle(topLeadingRadius: Radius.sheet, topTrailingRadius: Radius.sheet, style: .continuous))
-                    })
+                    }
+                    .environment(\.frozenNow, Sample.now))
             },
         ]
     }
@@ -179,8 +185,15 @@ public enum ChatGallery {
         GalleryScene("d\(id)", size: CGSize(width: 393, height: height)) {
             AnyView(NavigationStack {
                 SubAgentScreen(store: once("d\(id)") { wallet(WalletChat.explorer(running: running)) }, callId: "tu-ag1", openAgent: { _ in }, openLink: { _ in }, live: false)
-            })
+            }
+            .environment(\.frozenNow, Sample.now))
         }
+    }
+
+    /// The row of the turn at work's first reply, which 6.5 is scrolled back to.
+    @MainActor static func firstReply(_ s: ChatStore) -> String? {
+        let last = s.session.transcript.turns.count - 1
+        return s.session.rows.firstIndex { if case .text(last, _, _) = $0 { true } else { false } }.map { s.session.ids[$0] }
     }
 
     static func goal(_ status: String) -> Goal {
@@ -231,17 +244,39 @@ public enum ChatGallery {
 
     @MainActor static func frame(
         _ id: String, height: CGFloat = 890, dark: Bool = false, overlay: ChatOverlay? = nil,
-        make: @escaping @MainActor () -> ChatStore
+        startAt: (@MainActor (ChatStore) -> String?)? = nil, make: @escaping @MainActor () -> ChatStore
     ) -> GalleryScene {
         GalleryScene("d\(id)", size: CGSize(width: 393, height: height), dark: dark) {
             let host = once("d\(id)/host", walletHost)
             let more = ["Changes", "Files", "Pull request"].map { ChatMenuItem(title: $0, icon: $0 == "Changes" ? .commit : $0 == "Files" ? .folder : .prOpen) {} }
+            let store = once("d\(id)", make)
             return AnyView(NavigationStack {
                 ChatScreen(
-                    store: once("d\(id)", make), machine: "Mingo's MacBook Pro", host: host, openLink: { _ in }, live: false, git: host.git.changes(walletCwd), more: more,
-                    overlay: overlay)
-            })
+                    store: store, machine: "Mingo's MacBook Pro", host: host, openLink: { _ in }, live: false, git: host.git.changes(walletCwd), more: more,
+                    overlay: overlay, startAt: startAt?(store))
+            }
+            .environment(\.frozenNow, Sample.now)
+            .environment(\.repoImages, attachments))
         }
+    }
+
+    /// The design's two attached images, a dithered field and a horizon, for the prompt's tiles.
+    static let attachments = RepoImages(scope: "gallery-attachments") { path in
+        let dither =
+            path.hasSuffix("horizon.png")
+            ? Dither(.horizon, palette: [0xF6E7DCFF, 0xEDB396FF, 0xE08A62FF, 0xB8582FFF], cell: 1, fade: 0...1, seed: 21)
+            : Dither(.field, palette: [0xF1F0F7FF, 0xD9D5EEFF, 0xB1AAE3FF, 0x7F70D6FF], cell: 1, fade: 0...1, seed: 5)
+        let side = 28
+        var pixels = dither.pixels(cols: side, rows: side)
+        let out = NSMutableData()
+        guard
+            let context = CGContext(
+                data: &pixels, width: side, height: side, bitsPerComponent: 8, bytesPerRow: side * 4, space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue),
+            let image = context.makeImage(), let png = CGImageDestinationCreateWithData(out, UTType.png.identifier as CFString, 1, nil)
+        else { return nil }
+        CGImageDestinationAddImage(png, image, nil)
+        return CGImageDestinationFinalize(png) ? out as Data : nil
     }
 
     @MainActor private static var made: [String: AnyObject] = [:]

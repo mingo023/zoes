@@ -4,8 +4,8 @@ import SwiftUI
 /// (`img/logo.png`) and returns its bytes, nil when it isn't an image in the repo. `scope` names the file the sources
 /// are relative to, so two files' `logo.png` are cached apart.
 public struct RepoImages: Sendable {
-    let scope: String
-    let load: @Sendable (String) async -> Data?
+    public let scope: String
+    public let load: @Sendable (String) async -> Data?
 
     public init(scope: String, load: @escaping @Sendable (String) async -> Data?) {
         self.scope = scope
@@ -18,7 +18,8 @@ private struct RepoImagesKey: EnvironmentKey {
 }
 
 extension EnvironmentValues {
-    /// Set by the Files preview; chat and PR markdown has none, so its relative images stay chips.
+    /// Set by the Files preview; chat and PR markdown has none, so its relative images stay chips. Gallery chat scenes
+    /// set it for the prompt's attached images, which the phone otherwise knows only by their path on the Mac.
     public var repoImages: RepoImages? {
         get { self[RepoImagesKey.self] }
         set { self[RepoImagesKey.self] = newValue }

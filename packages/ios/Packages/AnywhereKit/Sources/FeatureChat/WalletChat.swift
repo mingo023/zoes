@@ -18,7 +18,8 @@ enum WalletChat {
         - `sync.ts:203` — background, no backoff
         """
 
-    private static let start = Sample.now - 120_000
+    /// The prompt's time: the gallery's frozen clock reads 42s later, so the Explore sub-agent has run the design's 41s.
+    private static let start = Sample.now - 42_000
 
     /// 6.1: the turn at work on its first phase, two sub-agents running beside it. Their phase needs a line of text
     /// after it, or the thought would join it.
@@ -41,16 +42,34 @@ enum WalletChat {
     }
 
     /// 6.5 and 6.6: an earlier turn's commands still running under the turn at work, without its sub-agents.
-    static func running(background: Int) -> [TimelineItem] {
-        let commands = [("pnpm dev", "Start the dev server"), ("tsc --watch", "Watch types"), ("pnpm test --watch", "Watch tests")].prefix(background)
+    static func running(background: Int, helper: Bool = false) -> [TimelineItem] {
+        let commands = [
+            ("pnpm dev", "Start the dev server", "VITE v5.4.2  ready in 312 ms\nlocalhost:5173"), ("tsc --watch", "Watch types", "no errors"),
+            ("pnpm test --watch", "Watch tests", "Tests 10 passed (10)"),
+        ].prefix(background)
         let earlier: [[String: Any]] =
-            [["id": "u0", "kind": "user", "text": "Start the dev server and keep the checks watching", "ts": start - 800_000]]
+            [["id": "u0", "kind": "user", "text": "Start the dev server and keep the checks watching", "ts": start - 710_000]]
             + commands.enumerated().map { i, c in
-                tool("bg\(i)", "Bash", ["kind": "shell", "command": c.0, "description": c.1], status: "running", at: -790_000 + i * 1000)
+                tool("bg\(i)", "Bash", ["kind": "shell", "command": c.0, "description": c.1], status: "running", output: c.2, at: -700_000 + i * 1000)
             }
-            + [["id": "r0", "kind": "result", "ok": true, "durationMs": 9_000, "ts": start - 780_000]]
-        return items(earlier + soloItems)
+            + [["id": "r0", "kind": "result", "ok": true, "durationMs": 9_000, "ts": start - 690_000]]
+        return items(earlier + soloItems + (helper ? [assistant("a2", helperText, at: 9000)] : []))
     }
+
+    private static let helperText = """
+        Here’s the new helper:
+
+        ```ts
+        export async function connectWithRetry(opts: ConnectOpts) {
+          for (let attempt = 0; attempt < 3; attempt++) {
+            const res = await connect(opts)
+            if (res) return res
+            await sleep(1000 * 2 ** attempt)
+          }
+          throw new WalletTimeout()
+        }
+        ```
+        """
 
     /// The turn at work without its sub-agents, as the composer's frames show it.
     static var solo: [TimelineItem] { items(soloItems) }
@@ -120,17 +139,18 @@ enum WalletChat {
 
     /// 7.2: the agents at work on the turn, Implement with two of its own.
     static var team: [TimelineItem] {
-        func calls(_ parent: String, _ n: Int) -> [[String: Any]] {
-            (0..<n).map { i in tool("\(parent)-c\(i)", parent: parent, "Read", ["kind": "read", "path": "src/wallet/f\(i).ts"], output: lines(4), at: 2000 + i * 100) }
+        func calls(_ parent: String, _ n: Int, from: Int) -> [[String: Any]] {
+            (0..<n).map { i in tool("\(parent)-c\(i)", parent: parent, "Read", ["kind": "read", "path": "src/wallet/f\(i).ts"], output: lines(4), at: from + i * 100) }
         }
+        // Times before the prompt's, so Implement has run 3m and its test runner 1m by the frozen clock.
         return items(
-            [user(prompt, at: 0), agent("ag1", "Explore · find retry call sites", status: "ok", at: 500)] + calls("ag1", 9)
-                + [agent("ag2", "Plan · backoff strategy", status: "ok", at: 600)] + calls("ag2", 4)
-                + [agent("ag3", "Implement · connectWithRetry", status: "running", at: 700)] + calls("ag3", 21)
+            [user(prompt, at: -360_000), agent("ag1", "Explore · find retry call sites", status: "ok", at: -300_000)] + calls("ag1", 9, from: -299_000)
+                + [agent("ag2", "Plan · backoff strategy", status: "ok", ran: 22_000, at: -280_000)] + calls("ag2", 4, from: -279_000)
+                + [agent("ag3", "Implement · connectWithRetry", status: "running", at: -138_000)] + calls("ag3", 21, from: -137_000)
                 + [
-                    agent("ag4", "Test runner", status: "running", parent: "ag3", at: 5000),
-                    tool("ag4-c0", parent: "ag4", "Bash", ["kind": "shell", "command": "pnpm test"], status: "running", at: 5100),
-                    agent("ag5", "Lint & types", status: "running", parent: "ag3", at: 5200),
+                    agent("ag4", "Test runner", status: "running", parent: "ag3", at: -18_000),
+                    tool("ag4-c0", parent: "ag4", "Bash", ["kind": "shell", "command": "pnpm test"], status: "running", at: -17_900),
+                    agent("ag5", "Lint & types", status: "running", parent: "ag3", at: -17_000),
                 ])
     }
 
@@ -160,12 +180,13 @@ enum WalletChat {
     }
 
     private static func agent(
-        _ id: String, _ description: String, status: String, output: String? = nil, tokens: Int? = nil, parent: String? = nil, at: Int
+        _ id: String, _ description: String, status: String, output: String? = nil, tokens: Int? = nil, ran: Int = 41_000, parent: String? = nil,
+        at: Int
     ) -> [String: Any] {
         var detail: [String: Any] = ["kind": "task", "description": description, "model": "claude-sonnet-4-5"]
         if let tokens { detail["tokens"] = tokens }
         var call: [String: Any] = ["toolUseId": "tu-\(id)", "name": "Agent", "detail": detail, "status": status]
-        if status != "running" { call["durationMs"] = 41_000 }
+        if status != "running" { call["durationMs"] = ran }
         if let output { call["output"] = output }
         var item: [String: Any] = ["id": id, "kind": "tool", "call": call, "ts": start + at]
         if let parent { item["parentToolUseId"] = "tu-\(parent)" }

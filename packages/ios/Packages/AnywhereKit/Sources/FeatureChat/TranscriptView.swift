@@ -88,6 +88,8 @@ struct TranscriptView: View {
     @Binding var showing: String?
     let openLink: (MarkdownLink) -> Void
     let openAgent: (_ callId: String) -> Void
+    /// The row a gallery scene opens on, scrolled back from the end.
+    var startAt: String?
 
     @State private var scroll = ScrollState()
     @State private var spacer: CGFloat = 0
@@ -96,6 +98,7 @@ struct TranscriptView: View {
     @State private var halted = false
     @State private var made = Made()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.frozenNow) private var frozenNow
 
     /// The rows, made once per store. Not observed: the list reads their ids and each row its own box.
     private final class Made {
@@ -157,7 +160,12 @@ struct TranscriptView: View {
                 .onAppear {
                     scroll.proxy = proxy
                     scroll.viewport = outer.size.height
-                    proxy.scrollTo(endId, anchor: .bottom)
+                    if let startAt {
+                        scroll.following = false
+                        proxy.scrollTo(startAt, anchor: .top)
+                    } else {
+                        proxy.scrollTo(endId, anchor: .bottom)
+                    }
                 }
                 .onChange(of: outer.size.height) { _, height in scroll.viewport = height }
                 .onChange(of: store.sends) { _, _ in
@@ -357,7 +365,7 @@ struct TranscriptView: View {
 
     private var transcriptRows: TranscriptRows {
         if let rows = made.rows { return rows }
-        let rows = TranscriptRows(store: store)
+        let rows = TranscriptRows(store: store, frozenNow: frozenNow)
         made.rows = rows
         return rows
     }

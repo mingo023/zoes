@@ -83,7 +83,7 @@ func aTurnBeingStoppedReadsStopping() {
     #expect(Composer.hint(.prompt, working: true, stopping: true, empty: false, canQueue: true, keyboard: true, mac: "Studio") == "Stopping…")
     #expect(Composer.hint(.prompt, working: false, stopping: true, empty: true, canQueue: true, keyboard: true, mac: "Studio") == nil)
     #expect(Composer.placeholder(working: true, stopping: true, canQueue: true) == "Queue a follow-up…")
-    #expect(Composer.placeholder(working: true, stopping: false, canQueue: true) == "Send a follow-up into this turn…")
+    #expect(Composer.placeholder(working: true, stopping: false, canQueue: true) == Composer.placeholder)
     #expect(Composer.stopBesideSteer(.steer, interrupt: true))
     #expect(!Composer.stopBesideSteer(.queue, interrupt: true))
     #expect(!Composer.stopBesideSteer(.steer, interrupt: false))

@@ -77,9 +77,7 @@ struct AgentMapSheet: View {
                             .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Palette.line.color, lineWidth: Border.width))
                         VStack(alignment: .leading, spacing: 2) {
                             Text(Agent.name(s.agent)).font(.system(size: 15, weight: .medium)).foregroundStyle(Palette.text.color)
-                            TimelineView(.periodic(from: .now, by: 1)) { context in
-                                Text(Self.meta(s, now: Int(context.date.timeIntervalSince1970 * 1000))).monospacedDigit()
-                            }
+                            Ticking { now in Text(Self.meta(s, now: now)).monospacedDigit() }
                             .font(ChatFont.caption)
                             .foregroundStyle((s.call.status == .failed ? Palette.red : Palette.text2).color)
                         }

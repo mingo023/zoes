@@ -53,9 +53,9 @@ struct BackgroundTray: View {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(Background.name(call)).font(call.agent == nil ? .system(size: 12.5, weight: .medium, design: .monospaced) : .system(size: 13.5))
                                 .foregroundStyle(Palette.text.color).lineLimit(1)
-                            TimelineView(.periodic(from: .now, by: 1)) { context in
-                                let ran = TimeText.elapsed(seconds: AgentMap.ranMs(call, Int(context.date.timeIntervalSince1970 * 1000)) / 1000)
-                                Text([Background.doing(call), ran].compactMap(\.self).joined(separator: " · ")).monospacedDigit()
+                            Ticking { now in
+                                let ran = TimeText.elapsed(seconds: AgentMap.ranMs(call, now) / 1000)
+                                Text([Background.doing(call) ?? Self.lastLine(call.output), ran].compactMap(\.self).joined(separator: " · ")).monospacedDigit()
                             }
                             .font(.system(size: 11))
                             .foregroundStyle(Palette.text2.color)
@@ -73,5 +73,10 @@ struct BackgroundTray: View {
                 .buttonStyle(.plain)
             }
         }
+    }
+
+    /// What a command last printed, as "localhost:5173".
+    static func lastLine(_ output: String?) -> String? {
+        output?.split(whereSeparator: \.isNewline).last { !$0.allSatisfy(\.isWhitespace) }.map { $0.trimmingCharacters(in: .whitespaces) }
     }
 }
