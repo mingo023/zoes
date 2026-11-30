@@ -180,7 +180,9 @@ check_tag() {
 publish() {
   tag="v$VERSION"
   # A rerun would replace on R2 the DMG its published appcast signed.
-  if gh release view "$tag" --repo "$REPO" >/dev/null 2>&1; then fail "release $tag already exists"; fi
+  if gh release view "$tag" --repo "$REPO" >/dev/null 2>&1; then
+    fail "release $tag already exists; to finish latest/, run gh release download $tag --repo $REPO --pattern 'Zoes.dmg*' && scripts/upload-r2.sh latest Zoes.dmg Zoes.dmg.sha256"
+  fi
   # The standalone pocketd archives a desktop installs on hosts.
   rm -rf "$ROOT/packages/pocketd/dist"
   "$ROOT/scripts/package-pocketd.sh" "$VERSION"
