@@ -482,7 +482,7 @@ impl Desktop {
                 online,
             }
         };
-        let mut hosts = vec![row(THIS_MAC, String::new(), true)];
+        let mut hosts: Vec<HostRow> = (!cfg!(windows)).then(|| row(THIS_MAC, String::new(), true)).into_iter().collect();
         hosts.extend(self.fleet.hosts.list.iter().map(|h| row(&h.id, h.address(), self.fleet.hosts.links.online(&h.id))));
         let (names, capturing) = (self.store.sidebar.space_names.clone(), self.capturing);
         self.handoff.update(cx, |h, _| h.show(hosts, names, capturing));
@@ -611,7 +611,9 @@ impl Desktop {
                 let source = machine(from);
                 let origin = source.as_ref().and_then(|m| handoff::pack::origin(&**m, path));
                 let w = Wanted { origin: origin.as_deref(), repo: &s.repo, branch: &s.branch, agent: Some(&s.provider) };
-                let holds = |oid: &str| source.as_ref().is_some_and(|m| handoff::pack::holds(&**m, path, oid));
+                // A source out of reach can't say what its branch holds; Pack finds it offline rather than the probe calling
+                // the branch taken.
+                let holds = |oid: &str| source.as_ref().is_none_or(|m| handoff::pack::holds(&**m, path, oid));
                 (handoff::checks::probe(&*destination, &on_machine, &w, &holds), caps)
             });
             cx.spawn(async move |this, cx| {

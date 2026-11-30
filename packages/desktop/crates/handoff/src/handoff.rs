@@ -110,7 +110,10 @@ fn read_in_parts(exec: &dyn Fn(&[&str]) -> io::Result<Output>, path: &str, size:
 /// `claude` and `codex` are installed.
 fn login_path() -> Option<&'static str> {
     static PATH: OnceLock<Option<String>> = OnceLock::new();
-    PATH.get_or_init(|| daemon::run_login(&["printenv", "PATH"], "/", "").ok().map(|p| p.trim().to_string()).filter(|p| !p.is_empty())).as_deref()
+    PATH.get_or_init(|| {
+        daemon::run_login(&["printenv", "PATH"], "/", "").ok().and_then(|out| out.lines().map(str::trim).rfind(|l| !l.is_empty()).map(String::from))
+    })
+    .as_deref()
 }
 
 /// This Mac as a `Host`, with `home` as `HOME` for what it runs.
