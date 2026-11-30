@@ -1,6 +1,5 @@
 import DiffModel
 import Foundation
-import Observation
 import Stores
 
 /// A row of the Changes list and where it sits in its section's card.
@@ -23,12 +22,6 @@ struct ChangeLine: Identifiable, Equatable {
             return ChangeLine(row: rows[i], first: !header(i) && header(i - 1), last: !header(i) && header(i + 1))
         }
     }
-
-    /// The paths a selection of row ids picks in one section.
-    nonisolated static func paths(_ selection: Set<String>, in section: ChangeSection) -> [String] {
-        let prefix = section.rawValue + ":"
-        return selection.filter { $0.hasPrefix(prefix) && !$0.hasSuffix("/") }.map { String($0.dropFirst(prefix.count)) }.sorted()
-    }
 }
 
 /// The list's lines, worked out once per read of the files, view and fold rather than on every redraw.
@@ -36,7 +29,6 @@ struct ChangeLine: Identifiable, Equatable {
 final class ChangeLines {
     private struct Key: Equatable {
         let revision: Int
-        let tree: Bool
         let folded: Set<String>
         let filter: String
     }
@@ -44,26 +36,14 @@ final class ChangeLines {
     private var key: Key?
     private var lines: [ChangeLine] = []
 
-    func lines(_ changes: TreeChanges, tree: Bool, folded: Set<String>, filter: String = "") -> [ChangeLine] {
+    func lines(_ changes: TreeChanges, folded: Set<String>, filter: String = "") -> [ChangeLine] {
         let filter = filter.trimmingCharacters(in: .whitespaces)
-        let key = Key(revision: changes.revision, tree: tree, folded: folded, filter: filter)
+        let key = Key(revision: changes.revision, folded: folded, filter: filter)
         if key != self.key {
             self.key = key
             let files = filter.isEmpty ? changes.files : changes.files.filter { $0.path.localizedCaseInsensitiveContains(filter) }
-            lines = ChangeLine.lines(ChangeTree.rows(files, tree: tree, folded: folded))
+            lines = ChangeLine.lines(ChangeTree.rows(files, tree: false, folded: folded))
         }
         return lines
-    }
-}
-
-/// Edit mode's picked rows, read by each row, so picking one redraws the rows on screen and not the list.
-@MainActor
-@Observable
-final class ChangeSelection {
-    var selecting = false
-    var ids: Set<String> = []
-
-    func toggle(_ id: String) {
-        if ids.remove(id) == nil { ids.insert(id) }
     }
 }

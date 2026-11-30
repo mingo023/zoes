@@ -1,5 +1,6 @@
 import DiffModel
 import Fixtures
+import Foundation
 import Stores
 import Testing
 import Wire
@@ -27,14 +28,17 @@ import Wire
     #expect(GitText.push(GitHead(s)) == nil)
 }
 
-@Test func the_branch_card_measures_against_the_base_in_words() {
+@Test func the_branch_card_names_the_branch_and_how_far_it_is_from_its_base() {
     var s = Sample.gitStatus(files: 1)
-    #expect(GitText.branchLine(GitHead(s)) == "calm-otter → main")
+    #expect(GitText.branchName(GitHead(s)) == "calm-otter")
     #expect(GitText.distance(GitHead(s)) == "4 ahead · 1 behind main")
-    #expect(GitText.sinceBase(GitHead(s)) == "4 commits since main")
     s.base = nil
-    #expect(GitText.branchLine(GitHead(s)) == "calm-otter")
+    #expect(GitText.distance(GitHead(s)) == "4 ahead · 1 behind")
+    s.ahead = 0
+    s.behind = 0
     #expect(GitText.distance(GitHead(s)) == nil)
+    s.detached = true
+    #expect(GitText.branchName(GitHead(s)) == "Detached HEAD")
 }
 
 @Test func pull_counts_what_the_upstream_has_and_hides_when_there_is_nothing() {
@@ -149,25 +153,19 @@ import Wire
     #expect(lines.map(\.last) == [false, true, false, false, true])
 }
 
-@Test func a_selection_picks_files_of_its_own_section_only() {
-    let selection: Set = ["staged:a.swift", "changes:b.swift", "changes:dir/", "changes:dir/c.swift"]
-    #expect(ChangeLine.paths(selection, in: .changes) == ["b.swift", "dir/c.swift"])
-    #expect(ChangeLine.paths(selection, in: .staged) == ["a.swift"])
-}
-
 @MainActor
 @Test func the_list_keeps_its_lines_until_the_files_or_folds_change() {
     let host = HostModel.offline(hello: Sample.hello, messages: [])
     host.git.take(Sample.gitStatus(files: 3))
     let changes = host.git.changes(Sample.tree)
     let cache = ChangeLines()
-    let first = cache.lines(changes, tree: false, folded: [])
-    #expect(cache.lines(changes, tree: false, folded: []) == first)
-    #expect(cache.lines(changes, tree: false, folded: ["changes"]).count < first.count)
+    let first = cache.lines(changes, folded: [])
+    #expect(cache.lines(changes, folded: []) == first)
+    #expect(cache.lines(changes, folded: ["changes"]).count < first.count)
     var next = Sample.gitStatus(files: 3)
     next.files[0].added = 99
     host.git.take(next)
-    let moved = cache.lines(changes, tree: false, folded: [])
+    let moved = cache.lines(changes, folded: [])
     #expect(moved != first)
     #expect(moved.map(\.id) == first.map(\.id))
 }
@@ -178,33 +176,38 @@ import Wire
     host.git.take(Sample.gitStatus(files: 3))
     let changes = host.git.changes(Sample.tree)
     let path = changes.files[0].path
-    let lines = ChangeLines().lines(changes, tree: false, folded: [], filter: " \(path.uppercased()) ")
+    let lines = ChangeLines().lines(changes, folded: [], filter: " \(path.uppercased()) ")
     let files = lines.compactMap { line -> String? in
         if case .file(_, let f, _) = line.row { f.path } else { nil }
     }
     #expect(Set(files) == [path])
 }
 
-@Test func the_branch_row_shows_only_with_something_to_offer() {
-    var s = Sample.gitStatus(files: 1)
-    s.unpushed = 0
-    s.unpulled = 0
-    #expect(GitText.showsHead(GitHead(s)))
-    s.ahead = 0
-    #expect(!GitText.showsHead(GitHead(s)))
-    s.detached = true
-    #expect(GitText.showsHead(GitHead(s)))
-    s.detached = false
-    s.unpushed = 1
-    #expect(GitText.showsHead(GitHead(s)))
+@Test func a_diff_says_which_file_of_how_many_and_without_a_place_what_it_is_against() {
+    #expect(GitText.place(0, of: 3, at: .working) == "1 of 3 files")
+    #expect(GitText.place(nil, of: 3, at: .staged) == "Staged")
+    #expect(GitText.place(nil, of: 2, at: .working) == "Unstaged")
+    #expect(GitText.place(nil, of: 2, at: .commit(rev: "abcdef1234567")) == GitText.short("abcdef1234567"))
+    #expect(GitText.place(nil, of: 1, at: .base(rev: "main")) == "main")
+    #expect(GitText.place(nil, of: 1, at: .base(rev: nil)) == "base")
 }
 
-@Test func a_diff_says_which_file_of_how_many_and_what_it_is_against() {
-    #expect(GitText.place(0, of: 3, at: .working) == "1 of 3 · Unstaged")
-    #expect(GitText.place(nil, of: 3, at: .staged) == "Staged")
-    #expect(GitText.place(1, of: 2, at: .commit(rev: "abcdef1234567")) == "2 of 2 · \(GitText.short("abcdef1234567"))")
-    #expect(GitText.place(0, of: 1, at: .base(rev: "main")) == "1 of 1 · main")
-    #expect(GitText.place(0, of: 1, at: .base(rev: nil)) == "1 of 1 · base")
+@Test func a_commit_reads_as_today_yesterday_or_its_day() {
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = TimeZone(identifier: "UTC")!
+    let now = Date(timeIntervalSince1970: 1_792_832_400)
+    #expect(GitText.when(1_792_832_400 - 3_600, now: now, calendar: calendar) == "Today, 08:00")
+    #expect(GitText.when(1_792_832_400 - 86_400, now: now, calendar: calendar) == "Yesterday, 09:00")
+    #expect(GitText.when(1_792_832_400 - 86_400 * 5, now: now, calendar: calendar) == "19 Oct, 09:00")
+}
+
+@Test func a_new_file_counts_only_added_lines_and_a_deleted_one_only_removed() {
+    #expect(LineCounts.shown(.added) == (true, false))
+    #expect(LineCounts.shown(.untracked) == (true, false))
+    #expect(LineCounts.shown(.deleted) == (false, true))
+    #expect(LineCounts.shown(.modified) == (true, true))
+    #expect(LineCounts.shown(.renamed) == (true, true))
+    #expect(LineCounts.shown(nil) == (true, true))
 }
 
 @Test func tips_label_the_commits_they_point_at_by_name() {
@@ -225,14 +228,5 @@ struct GitHubMarksTests {
         #expect(GitText.diffstat(added: 69, removed: 1) == (4, 1, 0))
         #expect(GitText.diffstat(added: 1, removed: 99) == (1, 4, 0))
         #expect(GitText.diffstat(added: 50, removed: 0) == (5, 0, 0))
-    }
-
-    @Test("a file's status shows as GitHub's square: plus, minus, arrow, or a dot for a change")
-    func glyph() {
-        #expect(GitText.glyph(.added) == "plus.square")
-        #expect(GitText.glyph(.untracked) == "plus.square")
-        #expect(GitText.glyph(.deleted) == "minus.square")
-        #expect(GitText.glyph(.renamed) == "arrow.right.square")
-        #expect(GitText.glyph(.modified) == "dot.square")
     }
 }

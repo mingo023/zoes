@@ -2,7 +2,6 @@ import CodeView
 import DesignSystem
 import DiffModel
 import Domain
-import FileIcons
 import Stores
 import SwiftUI
 import Wire
@@ -33,6 +32,8 @@ struct DiffScreen: View {
     /// A quote waiting for the user to pick which of these sessions takes it.
     @State private var asking: (quote: String, sessions: [ChatSession])?
     @State private var askable = false
+    @State private var picking: Bool
+    private let picked: ClosedRange<Int>?
     @State private var toast: Toast?
     @AppStorage("git.diff.sideBySide") private var sideBySide = true
     /// Nil until set, so wrap follows the width: on when compact.
@@ -42,13 +43,19 @@ struct DiffScreen: View {
         @Environment(\.horizontalSizeClass) private var sizeClass
     #endif
 
-    init(host: HostModel, tree: String, path: String, at: DiffAt, files: DiffFiles, chat: String? = nil, open: ((Route) -> Void)? = nil) {
+    /// `picked` starts with those lines of the diff picked: the gallery's state.
+    init(
+        host: HostModel, tree: String, path: String, at: DiffAt, files: DiffFiles, chat: String? = nil, open: ((Route) -> Void)? = nil,
+        picked: ClosedRange<Int>? = nil
+    ) {
         self.host = host
         self.tree = tree
         self.at = at
         self.files = files
         self.chat = chat
         self.open = open
+        self.picked = picked
+        _picking = State(initialValue: picked != nil)
         _path = State(initialValue: path)
         _doc = State(initialValue: host.git.cachedDiff(tree, path: path, at: at))
     }
@@ -60,15 +67,16 @@ struct DiffScreen: View {
         let index = siblings.firstIndex(of: path)
         GeometryReader { geo in
             VStack(spacing: 0) {
-                DiffHeader(path: path, doc: doc, status: status)
-                Divider()
+                DiffHeader(path: path, doc: doc)
                 content(wide: geo.size.width >= 700)
                     .safeAreaInset(edge: .bottom, spacing: 0) {
-                        DiffBar(
-                            previous: index.flatMap { $0 > 0 ? { step(-1, siblings) } : nil },
-                            next: index.flatMap { $0 + 1 < siblings.count || more ? { step(1, siblings) } : nil },
-                            stage: stageTitle, staging: { stage(siblings) }, writable: host.link == .online
-                        )
+                        if !picking {
+                            DiffBar(
+                                previous: index.flatMap { $0 > 0 ? { step(-1, siblings) } : nil },
+                                next: index.flatMap { $0 + 1 < siblings.count || more ? { step(1, siblings) } : nil },
+                                stage: stageTitle, staging: { stage(siblings) }, writable: host.link == .online
+                            )
+                        }
                     }
             }
         }
@@ -149,14 +157,6 @@ struct DiffScreen: View {
         let ignoreWhitespace: Bool
         let rev: String?
         let context: Int?
-    }
-
-    /// The file's letter from the tree's status, which a commit's or a comparison's files aren't in.
-    private var status: FileStatus? {
-        switch at {
-        case .working, .staged: host.git.changes(tree).files.first { $0.path == path }?.status
-        case .commit, .base: nil
-        }
     }
 
     private var siblings: [String] {
@@ -285,10 +285,10 @@ struct DiffScreen: View {
             switch doc.state {
             case .rows:
                 VStack(spacing: 0) {
-                    DiffView(doc, sideBySide: wide && sideBySide, wrap: wrap, scrollTo: target, onHunk: expand, onAsk: onAsk)
+                    DiffView(doc, sideBySide: wide && sideBySide, wrap: wrap, scrollTo: target, onHunk: expand, onAsk: onAsk, picked: picked, picking: $picking)
                     if let t = doc.truncated {
                         Text("Showing \(t.shown) of \(t.total) lines")
-                            .font(Typography.caption)
+                            .font(Typography.meta)
                             .foregroundStyle(Palette.text3.color)
                             .frame(maxWidth: .infinity)
                             .padding(Space.s)
@@ -296,46 +296,18 @@ struct DiffScreen: View {
                     }
                 }
             case .binary:
-                Placeholder("Binary file", systemImage: "doc.zipper", detail: "Its changes can't be shown as text.")
+                EmptyPane("Binary file", systemImage: "doc.zipper", detail: "Its changes can't be shown as text.")
             case .image:
-                Placeholder("Image", systemImage: "photo", detail: "Open it in Files to see it.")
+                EmptyPane("Image", systemImage: "photo", detail: "Open it in Files to see it.")
             case .tooLarge:
-                Placeholder("Too large to diff", systemImage: "doc.badge.ellipsis", detail: "One side is over 16 MB.")
+                EmptyPane("Too large to diff", systemImage: "doc.badge.ellipsis", detail: "One side is over 16 MB.")
             case .unchanged:
-                Placeholder("No changes", systemImage: "checkmark.circle", detail: "Nothing differs in this comparison.")
+                EmptyPane("No changes", systemImage: "checkmark.circle", detail: "Nothing differs in this comparison.")
             }
         } else if let error {
-            Placeholder("Couldn't load the diff", systemImage: "exclamationmark.triangle", detail: error)
+            EmptyPane("Couldn't load the diff", systemImage: "exclamationmark.triangle", detail: error)
         } else {
             ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-    }
-}
-
-/// The file's status mark, icon, path or rename, and its counts above its diff.
-@MainActor
-private struct DiffHeader: View {
-    let path: String
-    let doc: DiffDocument?
-    let status: FileStatus?
-
-    var body: some View {
-        HStack(spacing: Space.s) {
-            if let status { FileStatusMark(status: status) }
-            MaterialIcon(path)
-            Text(doc?.oldPath.map { "\($0) → \(path)" } ?? path)
-                .font(Typography.codeSmall)
-                .foregroundStyle(Palette.text2.color)
-                .lineLimit(1)
-                .truncationMode(.head)
-            Spacer(minLength: Space.s)
-            if let doc, doc.state == .rows {
-                LineCounts(added: doc.added, removed: doc.removed)
-                    .accessibilityLabel("\(doc.added) added, \(doc.removed) removed")
-            }
-        }
-        .padding(.horizontal, Space.l)
-        .padding(.vertical, Space.s)
-        .background(Palette.surface.color)
     }
 }

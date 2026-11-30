@@ -327,7 +327,7 @@ private struct CodeBlock: View {
     private var codeX: CGFloat { Space.m + CGFloat(CodeStyle.codeStart(digits: digits)) * DrawnText.advance(size) }
 
     private func selectionFill(_ line: Int) -> CGColor? {
-        picked.map { $0.contains(line) } == true ? DrawnText.cgColor(Palette.selection.rgba(dark: dark)) : nil
+        picked.map { $0.contains(line) } == true ? DrawnText.cgColor(Palette.accentBackground.rgba(dark: dark)) : nil
     }
 
     /// The line numbers, kept at the left edge once the code scrolls sideways.
@@ -355,8 +355,8 @@ private struct CodeBlock: View {
             let text = spans.texts.text(RowKey(line: row.line, part: -1..<0, numbers: digits != nil, dark: dark, size: size), coloured: true) {
                 var runs = LineRuns()
                 runs.append(String(repeating: " ", count: CodeStyle.codeStart(digits: digits)))
-                runs.append("Show full line", rgba: Palette.link.rgba(dark: dark))
-                return DrawnText(runs, size: size, color: Palette.link.rgba(dark: dark))
+                runs.append("Show full line", rgba: Palette.accent.rgba(dark: dark))
+                return DrawnText(runs, size: size, color: Palette.accent.rgba(dark: dark))
             }
             return Cell(fill: fill, text: text, inset: Space.m)
         }

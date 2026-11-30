@@ -12,7 +12,7 @@ struct PickHandle: View {
 
     var body: some View {
         Circle()
-            .fill(Palette.link.color)
+            .fill(Palette.accent.color)
             .frame(width: 12, height: 12)
             .frame(width: 44, height: 44)
             .contentShape(Rectangle())

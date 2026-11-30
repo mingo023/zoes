@@ -29,7 +29,7 @@ public struct EditDiffView: View {
             }
         }
         .padding(.vertical, Space.xs)
-        .background(Palette.well.color, in: RoundedRectangle(cornerRadius: Radius.small))
+        .background(Palette.codeBackground.color, in: RoundedRectangle(cornerRadius: Radius.small))
         .clipShape(RoundedRectangle(cornerRadius: Radius.small))
         // Before the first frame, so the transcript doesn't jump when the rows land.
         .onAppear { if spans == nil { spans = DiffSpans(lines, language: language) } }

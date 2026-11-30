@@ -3,14 +3,13 @@ import DiffModel
 import Stores
 import SwiftUI
 
-/// The bar under Changes: the message and Commit, with Amend and Commit & Push held on it. Its own view, so typing redraws only it.
+/// The card under Changes: the message, and Commit, with Amend and Commit & Push held on it. Its own view, so typing
+/// redraws only it.
 @MainActor
 struct CommitComposer: View {
     let store: GitStore
     let changes: TreeChanges
-    @State private var message = ""
-    @State private var amend = false
-    @State private var note: String?
+    let draft: CommitDraft
     @FocusState private var focused: Bool
 
     /// The desktop's `git.commit_all`, as pocketd reads it.
@@ -20,65 +19,75 @@ struct CommitComposer: View {
         let _ = BodyCount.hit("CommitComposer")
         let totals = changes.head?.totals ?? .init(files: 0, added: 0, removed: 0, staged: 0)
         let busy = changes.busy
-        let ready = amend || Composer.ready(totals: totals, message: message, busy: busy != nil, commitAll: commitAll)
-        VStack(alignment: .leading, spacing: Space.xs) {
-            if let note {
-                Text(note).font(Typography.caption).foregroundStyle(Palette.waitingText.color).padding(.horizontal, Space.m)
+        let ready = draft.amend || Composer.ready(totals: totals, message: draft.message, busy: busy != nil, commitAll: commitAll)
+        VStack(alignment: .leading, spacing: 0) {
+            if let note = draft.note {
+                Text(note).font(Typography.meta).foregroundStyle(Palette.amber.color).padding(.horizontal, Space.l).padding(.top, Space.s)
             }
-            HStack(spacing: Space.s) {
-                TextField(amend ? "Message (empty keeps the last)" : "Commit message", text: $message, axis: .vertical)
-                    .lineLimit(1...6)
-                    .textFieldStyle(.plain)
-                    .focused($focused)
-                    .font(Typography.body)
-                    .padding(.leading, Space.m)
-                Menu {
-                    Toggle("Amend Last Commit", isOn: $amend)
-                    if !amend { Button("Commit & Push") { commit(.push) }.disabled(!ready) }
-                } label: {
-                    Text(amend && busy == nil ? "Amend" : Composer.label(totals: totals, busy: busy, commitAll: commitAll))
-                        .font(Typography.body.weight(.semibold))
-                        .foregroundStyle((ready ? Palette.onText : Palette.text3).color)
-                        .lineLimit(1)
-                        .padding(.horizontal, Space.l)
-                        .frame(minHeight: HitTarget.minimum)
-                        .background((ready ? Palette.text : Palette.fill3).color, in: Capsule())
-                } primaryAction: {
-                    commit(amend ? .amend : .commit)
-                }
-                .fixedSize()
-                .disabled(busy != nil)
+            TextField(
+                draft.amend ? "Message (empty keeps the last)" : "Commit message", text: Bindable(draft).message, axis: .vertical
+            )
+            .lineLimit(1...6)
+            .textFieldStyle(.plain)
+            .focused($focused)
+            .font(Typography.body)
+            .padding(EdgeInsets(top: 13, leading: Space.l, bottom: 6, trailing: Space.l))
+            .frame(minHeight: 42, alignment: .topLeading)
+            HStack {
+                Spacer(minLength: 0)
+                CommitButton(
+                    title: draft.amend && busy == nil ? "Amend" : Composer.label(totals: totals, busy: busy, commitAll: commitAll), ready: ready,
+                    held: draft.menuOpen,
+                    tap: { commit(draft.amend ? .amend : .commit) },
+                    hold: {
+                        guard busy == nil else { return }
+                        Haptics.tap()
+                        draft.menuOpen = true
+                    })
             }
-            .padding(Space.xs)
-            .raised(in: RoundedRectangle(cornerRadius: Radius.composer, style: .continuous), fill: Palette.surfaceRaised)
+            .padding(EdgeInsets(top: Space.xs, leading: Space.s, bottom: Space.s, trailing: Space.s))
         }
-        .padding(.horizontal, Space.m)
+        .raised(in: RoundedRectangle(cornerRadius: Radius.composer, style: .continuous), fill: Palette.surface)
+        .padding(.horizontal, Space.l)
         .padding(.bottom, Space.xs)
+        .background(alignment: .bottom) {
+            LinearGradient(colors: [Palette.bg.color.opacity(0), Palette.bg.color], startPoint: .top, endPoint: UnitPoint(x: 0.5, y: 0.4))
+                .frame(height: 200)
+                .allowsHitTesting(false)
+        }
     }
 
     private func commit(_ kind: CommitKind) {
-        let totals = changes.head?.totals ?? .init(files: 0, added: 0, removed: 0, staged: 0)
-        switch Composer.step(totals: totals, kind: kind, message: message, busy: changes.busy != nil, commitAll: commitAll) {
-        case .skip:
-            return
-        case .askMessage:
-            focused = true
-        case .stageFirst:
-            note = "Stage the changes to commit first"
-        case .run(let all, _):
-            note = nil
-            focused = false
-            let text = message
-            let tree = changes.tree
-            Haptics.tap()
-            Task {
-                // The message goes once the commit lands, so a failed push leaves Push N as the retry, not a second commit.
-                guard await store.commit(tree, message: text, kind: kind == .amend ? .amend : .commit, all: all) else { return Haptics.warning() }
-                message = ""
-                amend = false
-                if kind == .push, !(await store.push(tree)) { return Haptics.warning() }
-                Haptics.success()
+        draft.commit(kind, store: store, changes: changes, askMessage: { focused = true }, dismissKeyboard: { focused = false })
+    }
+}
+
+/// Commit: a tap commits, a long press opens the menu, ringed while it is open. Dim until there is something to commit.
+@MainActor
+private struct CommitButton: View {
+    let title: String
+    let ready: Bool
+    let held: Bool
+    let tap: () -> Void
+    let hold: () -> Void
+
+    var body: some View {
+        Text(title)
+            .font(.system(size: 13, weight: .semibold))
+            .foregroundStyle((ready ? Palette.textInverse : Palette.text3).color)
+            .lineLimit(1)
+            .padding(.horizontal, Space.m)
+            .frame(height: 32)
+            .background((ready ? Palette.text : Palette.fill).color, in: Capsule(style: .circular))
+            .overlay {
+                if held { Capsule(style: .circular).strokeBorder(Palette.text.color, lineWidth: 1.5).padding(-3) }
             }
-        }
+            .contentShape(Capsule(style: .circular))
+            .onTapGesture(perform: tap)
+            .onLongPressGesture(minimumDuration: 0.4, perform: hold)
+            .accessibilityElement()
+            .accessibilityLabel(title)
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction(named: "More Commit Options", hold)
     }
 }
