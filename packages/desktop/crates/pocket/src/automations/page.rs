@@ -1,6 +1,7 @@
 use super::Automations;
 use crate::desktop::chrome::pill;
 use gpui_kit::*;
+use theme::*;
 use ui::Variant;
 
 /// The widest the page's column grows, and its padding either side.
@@ -16,7 +17,11 @@ impl Render for Automations {
             return div().flex_1().into_any_element();
         }
         let width = (f32::from(window.viewport_size().width) - self.side.beside).min(PAGE_WIDTH) - 2. * PAGE_PAD;
-        let body = if self.data.items.is_empty() { self.gallery(width, cx) } else { self.overview(width, cx) };
+        let body = match self.open_index() {
+            _ if self.data.items.is_empty() => self.gallery(width, cx),
+            Some(i) => self.detail(i, width, cx),
+            None => self.overview(width, cx),
+        };
         div()
             .id("automations-page")
             .flex_1()
@@ -35,7 +40,27 @@ impl Automations {
         if !self.data.loaded {
             return None;
         }
-        let title = div().flex_1().min_w_0().font_weight(FontWeight::SEMIBOLD).child("Automations");
+        let title = match self.open_index() {
+            Some(i) => div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .items_center()
+                .gap(px(6.))
+                .child(
+                    div()
+                        .id("automations-back")
+                        .flex_none()
+                        .cursor_pointer()
+                        .text_color(TEXT_3)
+                        .hover(|d| d.text_color(TEXT))
+                        .child("Automations")
+                        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.show(None, cx))),
+                )
+                .child(icon("chevron-right", 12., TEXT_4))
+                .child(div().min_w_0().truncate().font_weight(FontWeight::SEMIBOLD).child(self.data.items[i].name.clone())),
+            None => div().flex_1().min_w_0().font_weight(FontWeight::SEMIBOLD).child("Automations"),
+        };
         let new = if self.data.items.is_empty() {
             pill("automations-scratch", Variant::Secondary, Some("plus"), "Start from scratch")
         } else {
