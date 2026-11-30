@@ -9,7 +9,7 @@ enum HunkLines {
         var next = line
         var out: [Line] = []
         for text in lines.reversed() {
-            let onSide = text.hasPrefix(left ? "+" : "-") == false
+            let onSide = !text.hasPrefix(left ? "+" : "-")
             out.append(Line(number: onSide ? next : nil, text: text))
             if onSide { next = next.map { $0 - 1 } }
         }

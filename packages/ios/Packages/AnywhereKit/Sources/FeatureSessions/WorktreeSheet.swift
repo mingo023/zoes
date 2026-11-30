@@ -19,7 +19,7 @@ struct WorktreeSheet: View {
     let actionTitle: String
     var actionEnabled = true
     var problem: String?
-    var progress: AnyView?
+    var progress: CreationProgress?
     let cancel: () -> Void
     let action: () -> Void
 

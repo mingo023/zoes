@@ -10,7 +10,7 @@ struct TerminalRow: View, Equatable {
     let place: String
 
     var body: some View {
-        GroupRow(terminal.title?.isEmpty == false ? terminal.title! : "Shell") {
+        GroupRow(terminal.title.flatMap { $0.isEmpty ? nil : $0 } ?? "Shell") {
             if let agent {
                 AgentTile(agent.provider, size: 28)
             } else {

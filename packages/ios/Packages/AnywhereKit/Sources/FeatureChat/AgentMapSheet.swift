@@ -71,8 +71,7 @@ struct AgentMapSheet: View {
                     row(selected: nav.selected == node.index + 1) {
                         Icon.task.image(size: 14).font(.system(size: 12)).foregroundStyle(Palette.text2.color)
                             .frame(width: 28, height: 28)
-                            .background(Palette.fill2.color, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Palette.line.color, lineWidth: Border.width))
+                            .cardBackground(Palette.fill2, radius: 8)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(Agent.name(s.agent)).font(.system(size: 15, weight: .medium)).foregroundStyle(Palette.text.color)
                             Ticking { now in Text(Self.meta(s, now: now)).monospacedDigit() }

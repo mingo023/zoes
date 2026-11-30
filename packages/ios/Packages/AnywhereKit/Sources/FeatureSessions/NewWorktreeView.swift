@@ -36,10 +36,10 @@ struct NewWorktreeView: View {
             retryBranches: { Task { await loadBranches() } }, canChooseSource: true, taken: taken, setup: requestId == nil ? $setup : nil,
             actionTitle: "Create", actionEnabled: requestId == nil && problem == nil, problem: requestId == nil ? problem : nil,
             progress: requestId.map { id in
-                AnyView(CreationProgress(creation: workspace.creations[id]) {
+                CreationProgress(creation: workspace.creations[id]) {
                     workspace.forget(creation: id)
                     requestId = nil
-                })
+                }
             },
             cancel: {
                 if let requestId { workspace.forget(creation: requestId) }

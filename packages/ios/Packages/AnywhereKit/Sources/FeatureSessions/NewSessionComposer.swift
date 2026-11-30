@@ -190,7 +190,9 @@ extension NewSessionView {
     @ViewBuilder
     private var placeMenu: some View {
         if open == .place || open == .project {
-            Group { open == .place ? AnyView(placeChoices) : AnyView(projectChoices) }
+            Group {
+                if open == .place { placeChoices } else { projectChoices }
+            }
                 .anchoredAbove(gap: 8)
                 .transition(.scale(scale: 0.96, anchor: .bottomLeading).combined(with: .opacity))
         }

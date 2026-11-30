@@ -56,8 +56,7 @@ struct QuestionWizard: View {
                 .padding(.horizontal, 12)
                 .padding(.vertical, 11)
                 .frame(minHeight: 44)
-                .background(Palette.surface.color, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: Radius.card, style: .continuous).strokeBorder(Palette.line.color, lineWidth: Border.width))
+                .cardBackground()
             }
             .padding(.top, Space.m)
             .id(wizard.page)

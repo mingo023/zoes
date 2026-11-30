@@ -113,8 +113,7 @@ struct FilePreviewScreen: View {
                 MarkdownView(text, style: .document, onLink: open)
                     .padding(Space.l)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Palette.surface.color, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: Radius.card, style: .continuous).strokeBorder(Palette.line.color, lineWidth: Border.width))
+                    .cardBackground()
                     .frame(maxWidth: 760)
                     .frame(maxWidth: .infinity)
                     .padding(.horizontal, Space.l)
@@ -256,12 +255,17 @@ struct FilePreviewScreen: View {
     @ViewBuilder
     private func share(_ read: FsRead, iconOnly: Bool) -> some View {
         let name = FileText.baseName(preview.path)
-        let label = { iconOnly ? AnyView(CircleMenuLabel(icon: .external)) : AnyView(Label("Share", systemImage: "square.and.arrow.up")) }
+        let label = { shareLabel(iconOnly: iconOnly) }
         if let text = read.text {
             ShareLink(item: text, subject: Text(name), preview: SharePreview(name), label: label)
         } else if let data = read.data {
             ShareLink(item: SharedImage(data: data, name: name), preview: SharePreview(name), label: label)
         }
+    }
+
+    @ViewBuilder
+    private func shareLabel(iconOnly: Bool) -> some View {
+        if iconOnly { CircleMenuLabel(icon: .external) } else { Label("Share", systemImage: "square.and.arrow.up") }
     }
 }
 

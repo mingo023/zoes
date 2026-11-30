@@ -53,8 +53,7 @@ struct QueueTray: View {
 
 extension View {
     func trayRow() -> some View {
-        background(Palette.surface.color, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Palette.line.color, lineWidth: Border.width))
+        cardBackground(radius: 10)
     }
 
     func tray() -> some View {
