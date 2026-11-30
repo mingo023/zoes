@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -305,8 +306,101 @@ func TestARestoredAgentStoppedWithItsWorkflowTakesItsResultFromTheJournal(t *tes
 	}
 }
 
+// writeResumed lays out a run that Workflow call toolu_wf launched and toolu_wf2 resumed under the same run id, as
+// Claude does: the journal goes on. a1 was served from cache, a2 stopped mid-run and a3 ran its call again.
+func writeResumed(t *testing.T, dir string) (transcript string) {
+	transcript = filepath.Join(dir, "s1.jsonl")
+	launched := func(call, task string) []string {
+		return []string{
+			`{"type":"assistant","message":{"content":[{"type":"tool_use","id":"` + call + `","name":"Workflow","input":{"script":"export const meta = {}"}}]}}`,
+			`{"type":"user","toolUseResult":{"status":"async_launched","taskId":"` + task + `","taskType":"local_workflow","runId":"wf_1"},"message":{"content":[{"type":"tool_result","tool_use_id":"` + call + `","content":"Workflow launched in background."}]}}`,
+		}
+	}
+	write(t, transcript, append(launched("toolu_wf", "w1"), launched("toolu_wf2", "w2")...)...)
+	write(t, filepath.Join(dir, "s1", "subagents", "workflows", "wf_1", "journal.jsonl"),
+		`{"type":"launched"}`,
+		`{"type":"started","key":"k1","agentId":"a1","label":"probe-1","phase":"A"}`,
+		`{"type":"result","key":"k1","agentId":"a1","result":"ok"}`,
+		`{"type":"started","key":"k2","agentId":"a2","label":"probe-2","phase":"B"}`,
+		`{"type":"started","key":"k2","agentId":"a3","label":"probe-2","phase":"B"}`,
+		`{"type":"result","key":"k2","agentId":"a3","result":"done"}`)
+	return transcript
+}
+
+func journaledRows(events []timeline.Event) []string {
+	var rows []string
+	for _, e := range events {
+		if e.ParentToolUseID == "toolu_wf" || e.ParentToolUseID == "toolu_wf2" {
+			row := e.ParentToolUseID + " " + e.Kind + " " + e.ToolUseID
+			if e.Output != nil {
+				row += " " + *e.Output
+			}
+			rows = append(rows, row)
+		}
+	}
+	return rows
+}
+
+func TestAResumedWorkflowShowsTheAgentsItsRunHeldAndTheOneItReran(t *testing.T) {
+	transcript := writeResumed(t, t.TempDir())
+	subs := NewSubagents(transcript)
+	var mu sync.Mutex
+	var got []timeline.Event
+	record := follow(subs, &got, &mu)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	record([]timeline.Event{{Kind: "tool_background", ToolUseID: "toolu_wf", TaskID: "w1", Run: "wf_1"}})
+	subs.Tail(ctx, nil, record)
+	got = nil
+	record([]timeline.Event{{Kind: "tool_background", ToolUseID: "toolu_wf2", TaskID: "w2", Run: "wf_1"}})
+	subs.Tail(ctx, nil, record)
+
+	want := []string{
+		"toolu_wf2 tool_start a1",
+		"toolu_wf2 tool_end a1 ok",
+		"toolu_wf2 tool_start a2",
+		"toolu_wf2 tool_end a2 " + timeline.WorkflowStopped,
+		"toolu_wf2 tool_start a3",
+		"toolu_wf2 tool_end a3 done",
+	}
+	if rows := journaledRows(got); !reflect.DeepEqual(rows, want) {
+		t.Fatalf("got  %q\nwant %q", rows, want)
+	}
+}
+
+func TestARestoredResumedWorkflowFillsInTheAgentsItsOwnCallDoesNotShow(t *testing.T) {
+	transcript := writeResumed(t, t.TempDir())
+	tl := timeline.New()
+	// What an older pocketd showed: the first call's agents, and none under the call that resumed its run.
+	for _, e := range []timeline.Event{
+		{Kind: "tool_start", ToolUseID: "toolu_wf", Name: "Workflow"},
+		{Kind: "tool_start", ToolUseID: "a1", Name: "Agent", Detail: &proto.ToolDetail{Kind: "task"}, ParentToolUseID: "toolu_wf"},
+		{Kind: "tool_end", ToolUseID: "a1", OK: true, Output: new("ok")},
+		{Kind: "tool_end", ToolUseID: "toolu_wf", OK: true},
+		{Kind: "tool_start", ToolUseID: "toolu_wf2", Name: "Workflow"},
+		{Kind: "tool_end", ToolUseID: "toolu_wf2", OK: true},
+	} {
+		tl.Apply(e, 1)
+	}
+	shown, _ := tl.PageWithSubagents(0, 100)
+	subs := NewSubagents(transcript)
+	var mu sync.Mutex
+	var got []timeline.Event
+	record := follow(subs, &got, &mu)
+	subs.Restored(shown, record)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	subs.Tail(ctx, nil, record)
+
+	rows := journaledRows(got)
+	if len(rows) == 0 || rows[0] != "toolu_wf2 tool_start a1" || slices.ContainsFunc(rows, func(r string) bool { return strings.HasPrefix(r, "toolu_wf ") }) {
+		t.Fatalf("got %q", rows)
+	}
+}
+
 func TestAnAgentsResultIsItsTextOrTheJSONItAnsweredWith(t *testing.T) {
 	subs := NewSubagents(filepath.Join(t.TempDir(), "s.jsonl"))
+	subs.Workflow("wf", "wf_1")
 	for line, want := range map[string]string{
 		`{"type":"result","agentId":"a1","result":"found it"}`:         "found it",
 		`{"type":"result","agentId":"a1","result":{"files":["a.go"]}}`: "{\n  \"files\": [\n    \"a.go\"\n  ]\n}",
