@@ -335,6 +335,7 @@ func TestAPhonesPRWhoseHeadBranchHasTheProjectsOwnNameIsOpenedOnPRNAndOtherHeads
 	gitOut(t, b.project, "switch", "-q", "master")
 	gitOut(t, b.project, "branch", "-D", "heads")
 	gitOut(t, b.project, "push", "-q", bare, head+":refs/heads/main", head+":refs/heads/feature", head+":refs/pull/7/head", head+":refs/pull/8/head")
+	gitOut(t, b.project, "fetch", "-q", "origin")
 	bin := t.TempDir()
 	gh := "#!/bin/sh\nn=$6\nhead=main\n[ \"$n\" = 8 ] && head=feature\n" +
 		`printf '{"number":%s,"url":"https://github.com/owner/repo/pull/%s","headRefName":"%s","headRefOid":"` + head + `","isCrossRepository":false,"state":"OPEN"}' "$n" "$n" "$head"` + "\n"

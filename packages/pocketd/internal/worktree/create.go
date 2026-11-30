@@ -69,9 +69,14 @@ var ownBranches = []string{"main", "master", "trunk", "develop", "dev"}
 // its checkout is on, and any branch its remotes have. defaultBase and the owner's own picks resolve these, so a
 // branch a phone makes under one of them would pass for the project's code. Case is ignored, as APFS does.
 func Reserved(project, name string) bool {
+	return OwnName(project, name) || slices.ContainsFunc(remoteBranches(project), func(b string) bool { return strings.EqualFold(b, name) })
+}
+
+// OwnName is Reserved without the remotes' branches: a usual name, or the branch the project's checkout is on.
+func OwnName(project, name string) bool {
 	current, _ := gitcmd.Command("-C", project, "branch", "--show-current").Output()
 	own := append(slices.Clone(ownBranches), strings.TrimSpace(string(current)))
-	return slices.ContainsFunc(append(own, remoteBranches(project)...), func(b string) bool { return b != "" && strings.EqualFold(b, name) })
+	return slices.ContainsFunc(own, func(b string) bool { return b != "" && strings.EqualFold(b, name) })
 }
 
 // Free is name, or name-2, name-3… the first that no name in taken has.

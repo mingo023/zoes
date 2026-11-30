@@ -367,8 +367,9 @@ func openPR(w Who, f registry.File, s proto.LaunchSpec, env []string) (*worktree
 	if err != nil {
 		return nil, err
 	}
-	if !w.Owner && worktree.Reserved(s.Project, pr.Branch()) {
-		// As a fork's PR is: a branch under the project's own name would pass for its code.
+	// A PR from this repo opens on its head, at the commit the remote has under that name, so only the project's
+	// own names are refused; a fork's PR opens on pr/<n>.
+	if !w.Owner && worktree.OwnName(s.Project, pr.Branch()) {
 		pr.Fork = true
 		if worktree.Reserved(s.Project, pr.Branch()) {
 			return nil, worktree.ErrReserved
