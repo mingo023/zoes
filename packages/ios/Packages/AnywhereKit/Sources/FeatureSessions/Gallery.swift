@@ -121,7 +121,7 @@ public enum SessionsGallery {
 
     @MainActor static func phone(_ screen: some View) -> some View {
         screen
-            .scrollIndicators(.hidden)
+            .scrollIndicators(.never)
             .safeAreaInset(edge: .top, spacing: 0) { Color.clear.frame(height: 54) }
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 TabBar([TabItem("Sessions", icon: .sessions, badge: 2), TabItem("Settings", icon: .gear)], selected: "Sessions") { _ in }

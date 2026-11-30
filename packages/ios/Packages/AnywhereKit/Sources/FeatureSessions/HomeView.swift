@@ -70,6 +70,8 @@ struct HomeView: View {
                 .padding(.horizontal, Space.l)
                 .padding(.bottom, Space.xl)
             }
+            // A link outside a List otherwise takes the bordered style.
+            .buttonStyle(.plain)
         }
         .scrollDismissesKeyboard(.immediately)
         .ditherBackground(.home(dark: colorScheme == .dark), height: 420)

@@ -18,7 +18,7 @@ struct ScopeStrip<ProjectMenu: View>: View {
     @ViewBuilder let menu: (HomeList.Section) -> ProjectMenu
 
     var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
+        ScrollView(.horizontal) {
             HStack(alignment: .top, spacing: 10) {
                 tile(.icon(.layers), "All", .all)
                 tile(.icon(.sessions), "Threads", .threads)
@@ -33,6 +33,7 @@ struct ScopeStrip<ProjectMenu: View>: View {
             .padding(.horizontal, Space.l)
             .padding(.vertical, 2)
         }
+        .scrollIndicators(.never)
         .scrollClipDisabled()
     }
 

@@ -51,6 +51,8 @@ struct TreeView: View {
                     }
                     .padding(.horizontal, Space.l)
                     .padding(.bottom, Space.xl)
+                    // A link outside a List otherwise takes the bordered style.
+                    .buttonStyle(.plain)
                 }
                 .screenBackground()
                 .navigationTitle(tree.label)
