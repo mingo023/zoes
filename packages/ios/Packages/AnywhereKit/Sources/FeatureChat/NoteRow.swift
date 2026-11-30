@@ -10,11 +10,12 @@ struct NoteRow: View {
 
     var body: some View {
         HStack(spacing: 6) {
-            Image(systemName: error ? "exclamationmark.triangle" : "arrow.uturn.forward").font(.system(size: 11))
+            Image(systemName: error ? "exclamationmark.triangle" : "arrow.uturn.forward").font(.system(size: 11)).frame(width: 14)
             Text(text).lineLimit(2)
         }
-        .font(ChatFont.small)
-        .foregroundStyle(Palette.text3.color)
+        .font(ChatFont.fold)
+        .foregroundStyle(Palette.text2.color)
+        .frame(minHeight: 24)
     }
 }
 
@@ -30,12 +31,13 @@ struct NoticeRow: View {
             show()
         } label: {
             HStack(spacing: 6) {
-                Image(systemName: "bell").font(.system(size: 11))
+                Icon.bell.image(size: 13).font(.system(size: 11)).frame(width: 14)
                 Self.text(label).lineLimit(2)
                 Image(systemName: "arrow.up").font(.system(size: 9, weight: .semibold))
             }
-            .font(ChatFont.small)
-            .foregroundStyle(Palette.text3.color)
+            .font(ChatFont.fold)
+            .foregroundStyle(Palette.text2.color)
+            .frame(minHeight: 24)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -49,17 +51,29 @@ struct NoticeRow: View {
     }
 }
 
-/// Rules either side of "Context compacted".
+/// Dashed rules either side of "CONTEXT COMPACTED".
 @MainActor
 struct CompactedRow: View {
     let auto: Bool
 
     var body: some View {
-        HStack(spacing: Space.m) {
-            Rectangle().fill(Palette.separator.color).frame(height: 1)
-            Text(compactedLabel(auto: auto)).font(ChatFont.caption).foregroundStyle(Palette.text4.color).fixedSize()
-            Rectangle().fill(Palette.separator.color).frame(height: 1)
+        HStack(spacing: Space.s) {
+            dash
+            Text(compactedLabel(auto: auto).uppercased()).font(.system(size: 11, weight: .semibold)).tracking(0.66)
+                .foregroundStyle(Palette.text3.color).fixedSize()
+            dash
         }
-        .padding(.vertical, 14)
+        .frame(minHeight: 28)
+        .padding(.vertical, Space.s)
+    }
+
+    private var dash: some View {
+        Line().stroke(Palette.line2.color, style: StrokeStyle(lineWidth: Border.width, dash: [3, 3])).frame(height: Border.width)
+    }
+
+    private struct Line: Shape {
+        func path(in rect: CGRect) -> Path {
+            Path { $0.move(to: CGPoint(x: 0, y: rect.midY)); $0.addLine(to: CGPoint(x: rect.maxX, y: rect.midY)) }
+        }
     }
 }

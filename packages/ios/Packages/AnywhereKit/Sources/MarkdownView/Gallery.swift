@@ -135,7 +135,7 @@ public enum MarkdownGallery {
                 ScrollView {
                     MarkdownView(markdown, style: style).padding(16)
                 }
-                .background(Palette.background.color)
+                .background(Palette.bg.color)
                 .environment(\.colorScheme, dark ? .dark : .light))
         }
     }

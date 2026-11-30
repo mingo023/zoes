@@ -8,7 +8,6 @@ struct FoldRow: View {
     let open: Bool
     /// The reply just settled: its label fades in.
     let settled: Bool
-    let provider: String
     let toggle: () -> Void
     @State private var shown = true
 
@@ -17,19 +16,7 @@ struct FoldRow: View {
             Haptics.tap()
             toggle()
         } label: {
-            HStack(spacing: 6) {
-                if open {
-                    Image(systemName: "chevron.down").font(.system(size: 11, weight: .semibold)).frame(width: 14)
-                } else {
-                    BrandMark(provider).frame(width: 14)
-                }
-                Text(label)
-                if !open { Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold)) }
-            }
-            .font(ChatFont.fold)
-            .foregroundStyle(Palette.text3.color)
-            .frame(minHeight: 28)
-            .contentShape(Rectangle())
+            FoldLine(label: label, open: open).frame(minHeight: 32)
         }
         .buttonStyle(.plain)
         .opacity(shown ? 1 : 0)
@@ -50,15 +37,15 @@ struct LiveRow: View {
 
     var body: some View {
         HStack(spacing: 6) {
-            BrandMark(provider).frame(width: 14)
+            AgentTile(provider, size: 16)
             TimelineView(.periodic(from: .now, by: 1)) { context in
                 Text(live.label(now: Int(context.date.timeIntervalSince1970 * 1000))).monospacedDigit()
             }
             .shimmer()
         }
         .font(ChatFont.fold)
-        .foregroundStyle(Palette.text3.color)
-        .frame(minHeight: 28)
+        .foregroundStyle(Palette.text2.color)
+        .frame(minHeight: 32)
         .accessibilityAddTraits(.updatesFrequently)
     }
 }

@@ -74,7 +74,7 @@ public struct MarkdownView: View {
                 // Until a long document lands, its source reads as text.
                 Text(source.prefix(4000))
                     .font(.system(size: metrics.body))
-                    .foregroundStyle(Palette.textBody.color)
+                    .foregroundStyle(Palette.text.color)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .redacted(reason: .placeholder)
             }

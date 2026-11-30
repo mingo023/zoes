@@ -123,11 +123,11 @@ public struct CodeBlockView: View {
     public var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             header
-            Rectangle().fill(Palette.hairline.color).frame(height: 1)
+            Rectangle().fill(Palette.line.color).frame(height: 1)
             content
         }
-        .background(Palette.well.color, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Palette.hairline.color, lineWidth: 1))
+        .background(Palette.codeBackground.color, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Palette.line.color, lineWidth: 1))
         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         .task(id: RunKey(code: code, language: language, dark: dark)) { await highlight() }
     }
@@ -135,7 +135,7 @@ public struct CodeBlockView: View {
     private var header: some View {
         HStack(spacing: 2) {
             Text(label)
-                .font(.system(size: 11))
+                .font(.system(size: 11.5, weight: .medium, design: .monospaced))
                 .foregroundStyle(Palette.text2.color)
                 .lineLimit(1)
             Spacer(minLength: 8)
@@ -147,7 +147,7 @@ public struct CodeBlockView: View {
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle((wrapped ? Palette.text : Palette.text2).color)
                     .frame(width: 28, height: 28)
-                    .background(wrapped ? Palette.fill3.color : .clear, in: RoundedRectangle(cornerRadius: 5))
+                    .background(wrapped ? Palette.fill.color : .clear, in: RoundedRectangle(cornerRadius: 5))
                     .hitTarget()
             }
             .buttonStyle(.plain)
@@ -168,7 +168,7 @@ public struct CodeBlockView: View {
         }
         .padding(.leading, 12)
         .padding(.trailing, 2)
-        .background(Palette.fill1.color)
+        .frame(height: 32)
     }
 
     @ViewBuilder

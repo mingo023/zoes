@@ -20,14 +20,18 @@ extension Glyph {
     }
 }
 
-/// The chat's own sizes, from the desktop's points.
+/// The chat's own sizes, from the design's page 06.
 enum ChatFont {
-    static let body = Font.system(size: 14)
-    static let bubble = Font.system(size: Bubble.textSize)
-    static let fold = Font.system(size: 14)
+    static let body = Font.system(size: 15)
+    static let bubble = Font.system(size: 15)
+    /// A fold's line, "Thought for 3s", and a phase's title.
+    static let fold = Font.system(size: 13, weight: .medium)
+    static let tool = Font.system(size: 13.5)
     static let small = Font.system(size: 13)
-    static let mono = Font.system(size: 12, design: .monospaced)
-    static let monoSmall = Font.system(size: 11.5, design: .monospaced)
+    /// What a tool acted on.
+    static let mono = Font.system(size: 12, weight: .medium, design: .monospaced)
+    /// A tool's outcome, its output and a diff.
+    static let monoSmall = Font.system(size: 11.5, weight: .medium, design: .monospaced)
     static let caption = Font.system(size: 12)
 }
 
@@ -35,6 +39,11 @@ extension View {
     /// Calls `action` with the view's height whenever it lays out anew.
     func onHeight(_ action: @escaping (CGFloat) -> Void) -> some View {
         background(GeometryReader { geo in Color.clear.onChange(of: geo.size.height, initial: true) { _, h in action(h) } })
+    }
+
+    /// Grows what takes a tap by `by` on every side without growing the layout, so a 32 pt control is still 44 pt to touch.
+    func hitPad(_ by: CGFloat = 6) -> some View {
+        padding(by).contentShape(Rectangle()).padding(-by)
     }
 
     /// The FILL_4 flash a row gives when shown from a tray or a notice, fading over 900 ms.
@@ -49,7 +58,7 @@ private struct Flash: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .background(Palette.fill4.color.opacity(opacity), in: RoundedRectangle(cornerRadius: Radius.small))
+            .background(Palette.fill.color.opacity(opacity), in: RoundedRectangle(cornerRadius: Radius.small))
             .onChange(of: on, initial: true) { _, on in
                 guard on else { return }
                 opacity = 1
@@ -80,7 +89,7 @@ struct CopyButton: View {
                 if let label { Text(label) }
             }
             .font(ChatFont.caption)
-            .foregroundStyle(Palette.text3.color)
+            .foregroundStyle(Palette.text2.color)
             .frame(minWidth: 28, minHeight: 28)
             .contentShape(Rectangle())
         }

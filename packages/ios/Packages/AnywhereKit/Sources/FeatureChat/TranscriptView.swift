@@ -91,11 +91,23 @@ struct TranscriptView: View {
 
     @State private var scroll = ScrollState()
     @State private var spacer: CGFloat = 0
-    @State private var floating = Floating()
+    @State private var floating: Floating
     @State private var flash: String?
     @State private var halted = false
     @State private var made = Made()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    /// `floating` sets where the list starts out scrolled back to, for a gallery scene that can't scroll.
+    init(
+        store: ChatStore, showing: Binding<String?>, openLink: @escaping (MarkdownLink) -> Void, openAgent: @escaping (_ callId: String) -> Void,
+        floating: Floating = Floating()
+    ) {
+        self.store = store
+        _showing = showing
+        self.openLink = openLink
+        self.openAgent = openAgent
+        _floating = State(initialValue: floating)
+    }
 
     /// The rows, made once per store. Not observed: the list reads their ids and each row its own box.
     private final class Made {

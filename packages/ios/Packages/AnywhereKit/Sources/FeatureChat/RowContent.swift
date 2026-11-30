@@ -3,16 +3,10 @@ import Domain
 import Foundation
 import Wire
 
-/// Where a row sits on its fold's rail: hung off it, or the last there, whose spine stops at its elbow.
-enum Rail: Hashable, Sendable {
-    case none, mid, last
-}
-
 /// One row as it draws: what it shows, worked out from the session alone so a row redraws only when this changes.
 struct RowItem: Identifiable, Hashable, Sendable {
     let id: String
     let gap: Double
-    let rail: Rail
     let content: RowContent
 }
 
@@ -49,6 +43,8 @@ struct PhaseContent: Hashable, Sendable {
     var open: Bool
     /// A phase of one step that isn't a sub-agent shows just that step.
     var lone: Bool
+    /// All its steps, of which a live phase shows only the last few.
+    var count: Int
     var steps: [StepContent]
 }
 
@@ -60,6 +56,8 @@ struct StepContent: Hashable, Sendable, Identifiable {
     var live: Bool
     /// A thought's header once it's done: "Thought for 3s", or "Thought".
     var thought: String?
+    /// A tool call that isn't a sub-agent, as its row reads.
+    var tool: ToolSummary?
 }
 
 struct TextContent: Hashable, Sendable {
@@ -158,18 +156,12 @@ struct RowBuilder {
         return shown(t, row, foldOpen: row.turn.map(foldOpen) ?? false)
     }
 
-    func railed(_ ix: Int) -> Bool {
-        let row = session.rows[ix]
-        return visible(row) && inFold(t, liveTail: liveTail, row, foldOpen: row.turn.map(foldOpen) ?? false)
-    }
-
     func item(_ ix: Int) -> RowItem {
         let row = session.rows[ix]
         let id = session.ids[ix]
-        guard visible(row) else { return RowItem(id: id, gap: 0, rail: .none, content: .hidden) }
-        let rail: Rail = railed(ix) ? (ix + 1 < session.rows.count && railed(ix + 1) ? .mid : .last) : .none
+        guard visible(row) else { return RowItem(id: id, gap: 0, content: .hidden) }
         let prev = ix > 0 ? session.rows[ix - 1] : nil
-        return RowItem(id: id, gap: topGap(prev, row), rail: rail, content: content(row, id))
+        return RowItem(id: id, gap: topGap(prev, row), content: content(row, id))
     }
 
     func content(_ row: Row, _ id: String) -> RowContent {
@@ -234,7 +226,7 @@ struct RowBuilder {
         let slice = t.turns[turn].blocks[blocks]
         let all = Phase.steps(slice)
         let live = phaseLive(t, turn, blocks)
-        let open = live || session.open(id, all.contains { runningAgent($0.block) })
+        let open = live || session.open(id, true)
         let lastIndex = all.last?.index
         let steps = (live ? Array(all.suffix(Phase.liveSteps)) : all).map { (b, block) -> StepContent in
             let key = "\(id)/\(b)"
@@ -244,14 +236,25 @@ struct RowBuilder {
                 let thought = stepLive ? nil : Phase.thoughtFor(m.at, nextAt(t, turn, b + 1)) ?? "Thought"
                 return StepContent(id: key, block: block, open: session.open(key, false), live: stepLive, thought: thought)
             case .tool(let c):
-                return StepContent(id: key, block: block, open: session.open(key, c.agent != nil && c.status == .failed), live: c.status == .running)
+                let tool = c.agent == nil ? ToolSummary.of(c) : nil
+                return StepContent(id: key, block: block, open: session.open(key, Self.opens(c, live: live)), live: c.status == .running, tool: tool)
             default:
                 return StepContent(id: key, block: block, open: false, live: false)
             }
         }
         return PhaseContent(
             id: id, title: phaseTitle(slice, live: live), glyph: Phase.glyph(slice), live: live, open: open,
-            lone: all.count == 1 && all[0].block.call?.agent == nil, steps: steps)
+            lone: all.count == 1 && all[0].block.call?.agent == nil, count: all.count, steps: steps)
+    }
+
+    /// A call shows what it did while its phase runs, if an edit or a command, and when it failed; else it waits for a tap.
+    static func opens(_ call: Call, live: Bool) -> Bool {
+        if call.status == .failed { return true }
+        guard live, call.agent == nil else { return false }
+        switch call.kind {
+        case .edit, .write, .shell: return true
+        default: return false
+        }
     }
 
     func end(_ turn: Int) -> EndContent {

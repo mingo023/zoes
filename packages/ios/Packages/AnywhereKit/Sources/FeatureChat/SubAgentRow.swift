@@ -3,68 +3,68 @@ import DesignSystem
 import Domain
 import SwiftUI
 
-/// A spawned agent: its mark, name and what it does now; a tap opens its own screen.
+/// A spawned agent as a card: its agent's tile, name and where it stands; a tap opens its own screen.
 @MainActor
 struct SubAgentRow: View {
     let call: Call
     let agent: SubAgent
+    let provider: String
     let open: () -> Void
-
-    private var mark: Mark { Agent.mark(call, agent) }
-    private var running: Bool { call.status == .running }
 
     var body: some View {
         Button {
             Haptics.tap()
             open()
         } label: {
-            head.contentShape(Rectangle())
+            HStack(spacing: Space.m) {
+                AgentTile(provider, size: 28)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(Agent.name(agent)).font(.system(size: 15)).foregroundStyle(Palette.text.color).lineLimit(1)
+                    Text(SubAgentLine.status(call, agent)).font(ChatFont.caption).foregroundStyle(Palette.text2.color).lineLimit(1)
+                }
+                Spacer(minLength: Space.s)
+                AgentMark(mark: Agent.mark(call, agent))
+                Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold)).foregroundStyle(Palette.text3.color)
+            }
+            .padding(.horizontal, Space.m)
+            .frame(minHeight: 56)
+            .cardBackground(Palette.surface, radius: Radius.card, line: Palette.line)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-    }
-
-    private var head: some View {
-        HStack(spacing: 6) {
-            AgentMark(mark: mark)
-            Text(Agent.name(agent)).foregroundStyle((mark == .failed ? Palette.failedText : Palette.text2).color).lineLimit(1)
-            if running, let latest = Agent.latest(agent) {
-                Text(Agent.step(latest)).font(ChatFont.mono).foregroundStyle(Palette.text4.color).lineLimit(1).truncationMode(.tail)
-            }
-            Spacer(minLength: Space.s)
-            Group {
-                if !agent.model.isEmpty { Text(modelName(agent.model)) }
-                Text(Agent.meta(call, agent))
-                if running {
-                    TimelineView(.periodic(from: .now, by: 1)) { context in
-                        Text(TimeText.elapsed(seconds: max(Int(context.date.timeIntervalSince1970 * 1000) - call.at, 0) / 1000)).monospacedDigit()
-                    }
-                }
-            }
-            .font(ChatFont.caption)
-            .foregroundStyle(Palette.text4.color)
-            Image(systemName: "chevron.right").font(.system(size: 9, weight: .semibold)).foregroundStyle(Palette.text4.color)
-        }
-        .font(ChatFont.small)
-        .frame(minHeight: 26)
+        .padding(.vertical, 2)
     }
 }
 
-/// Where a sub-agent stands: a dotted ring while starting, a turning arc while running, a check, or a red cross.
+/// Where a sub-agent stands, as a session's status glyph: a clock while it waits to start, the spinner while it runs,
+/// the grid lit green once done, a red cross of it when it failed.
 @MainActor
 struct AgentMark: View {
     let mark: Mark
+    var size: CGFloat = 14
 
     var body: some View {
-        Group {
-            switch mark {
-            case .starting: Circle().strokeBorder(Palette.text5.color, style: StrokeStyle(lineWidth: 1.5, dash: [2, 2]))
-            case .running: GradientSpinner(size: 12)
-            case .done: Image(systemName: "checkmark.circle.fill").foregroundStyle(Palette.success.color)
-            case .failed: Image(systemName: "xmark.circle.fill").foregroundStyle(Palette.failed.color)
-            }
+        switch mark {
+        case .starting: StatusGlyph(.queued, size: size)
+        case .running: StatusGlyph(.working, size: size)
+        case .done: StatusGlyph(.done, size: size)
+        case .failed: StatusGlyph(.failed, size: size)
         }
-        .font(.system(size: 12))
-        .frame(width: 14, height: 14)
+    }
+}
+
+/// What a sub-agent's row says under its name.
+enum SubAgentLine {
+    /// "Done · 9 tool calls", "Running · 3 tool calls", "Failed · 2 tool calls", or "Waiting to start".
+    static func status(_ call: Call, _ agent: SubAgent) -> String {
+        let n = Agent.steps(agent).compactMap(\.call).count
+        let calls = "\(n) tool call\(n == 1 ? "" : "s")"
+        switch Agent.mark(call, agent) {
+        case .starting: return "Waiting to start"
+        case .running: return "Running · \(calls)"
+        case .done: return "Done · \(calls)"
+        case .failed: return "Failed · \(calls)"
+        }
     }
 }
 
@@ -85,7 +85,7 @@ struct ClippedText<Content: View>: View {
                 Button(expanded ? "Show less" : "Show more") { withAnimation(.easeOut(duration: 0.22)) { expanded.toggle() } }
                     .buttonStyle(.plain)
                     .font(ChatFont.caption.weight(.medium))
-                    .foregroundStyle(Palette.text3.color)
+                    .foregroundStyle(Palette.text2.color)
             }
         }
     }

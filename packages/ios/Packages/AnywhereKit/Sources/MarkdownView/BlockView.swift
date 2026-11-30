@@ -41,7 +41,7 @@ struct BlockView: View {
         case .table(let table):
             TableView(table: table, metrics: metrics)
         case .rule:
-            Rectangle().fill(Palette.separator.color).frame(height: 1).frame(maxWidth: .infinity).padding(.vertical, 4)
+            Rectangle().fill(Palette.line.color).frame(height: 1).frame(maxWidth: .infinity).padding(.vertical, 4)
         case .footnotes(let notes):
             FootnotesView(notes: notes, metrics: metrics)
         }
@@ -201,12 +201,12 @@ struct TaskBox: View {
         let shape = RoundedRectangle(cornerRadius: size * 0.25, style: .continuous)
         ZStack {
             if checked {
-                shape.fill(Palette.link.color)
+                shape.fill(Palette.accent.color)
                 Image(systemName: "checkmark")
                     .font(.system(size: size * 0.62, weight: .bold))
                     .foregroundStyle(.white)
             } else {
-                shape.strokeBorder(Palette.text4.color, lineWidth: 1.5)
+                shape.strokeBorder(Palette.text3.color, lineWidth: 1.5)
             }
         }
         .frame(width: size, height: size)
@@ -270,7 +270,7 @@ struct AlertView: View {
         .padding(.vertical, 12)
         .padding(.horizontal, 16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Palette.markdownAside.color, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+        .background(Palette.fill2.color, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
         .overlay(alignment: .leading) {
             UnevenRoundedRectangle(topLeadingRadius: 6, bottomLeadingRadius: 6, style: .continuous).fill(colour).frame(width: 4)
         }
@@ -287,7 +287,7 @@ struct FootnotesView: View {
     var body: some View {
         let small = Metrics.of(.chat, scale: metrics.body / 14 * 0.9)
         VStack(alignment: .leading, spacing: small.itemGap) {
-            Rectangle().fill(Palette.separator.color).frame(height: 1).padding(.bottom, 4)
+            Rectangle().fill(Palette.line.color).frame(height: 1).padding(.bottom, 4)
             ForEach(notes, id: \.number) { note in
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text("\(note.number).")

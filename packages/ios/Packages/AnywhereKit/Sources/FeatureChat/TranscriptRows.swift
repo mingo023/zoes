@@ -48,7 +48,7 @@ final class TranscriptRows {
     /// The box for a row, made with its item the first time the list builds the row.
     func box(_ id: String) -> RowBox {
         if let box = boxes[id] { return box }
-        let box = RowBox(item(id) ?? RowItem(id: id, gap: 0, rail: .none, content: .hidden))
+        let box = RowBox(item(id) ?? RowItem(id: id, gap: 0, content: .hidden))
         boxes[id] = box
         return box
     }

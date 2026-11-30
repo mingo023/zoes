@@ -104,7 +104,111 @@ public enum ChatGallery {
                 }
             }
         }
-        return chats + narrow + subAgents
+        return design + chats + narrow + subAgents
+    }
+
+    // MARK: Design frames
+
+    static let walletCwd = "/Users/mingo/dev/wallet"
+
+    /// The design's page 06 frames, each at its manifest size.
+    @MainActor static var design: [GalleryScene] {
+        [
+            frame("6.1", height: 960) { running() },
+            frame("6.2", height: 942) { settled() },
+            frame("6.10", dark: true) { running() },
+            frame("6.11", dark: true) { settled() },
+            frame("6.3") { wallet(WalletChat.running, requests: [WalletChat.permission(agentId: agentId)]) },
+            frame("6.4") { wallet(WalletChat.running, requests: [WalletChat.question(agentId: agentId)]) },
+            frame("6.12", dark: true) { wallet(WalletChat.running, requests: [WalletChat.question(agentId: agentId)]) },
+            frame("6.5", floating: scrolledBack) {
+                let s = wallet(WalletChat.running(background: 1), goal: goal("active"))
+                for text in ["Also log the retry count to Sentry", "Then open a PR against main"] {
+                    s.draft.text = text
+                    s.send(queue: true)
+                }
+                return s
+            },
+            frame("6.6", overlay: .background) { wallet(WalletChat.running(background: 3), goal: goal("paused")) },
+            frame("6.13", overlay: .goal) { wallet(WalletChat.running, goal: goal("active")) },
+            frame("6.14", height: 924, overlay: .send) {
+                let s = wallet(WalletChat.running)
+                s.draft.text = "Also cap the delay at 10s"
+                return s
+            },
+            frame("6.15", overlay: .more) { wallet(WalletChat.running) },
+            frame("6.16", overlay: .context) { wallet(WalletChat.running) },
+            frame("6.7") {
+                let s = settled()
+                s.draft.text = "/"
+                return s
+            },
+            frame("6.8", height: 942) {
+                let s = settled()
+                s.draft.text = "Also check how @conn"
+                return s
+            },
+            frame("6.9", overlay: .attach) { settled() },
+        ]
+    }
+
+    static func goal(_ status: String) -> Goal {
+        Goal(objective: "Get the wallet timeout tests green and open a PR against main.", status: status, tokensUsed: 48_200)
+    }
+
+    /// 6.5: scrolled back up the turn, the prompt stuck over the top and the jump pill showing.
+    @MainActor static var scrolledBack: Floating {
+        let f = Floating()
+        f.jump = true
+        f.stuck = Stuck(row: 1, shift: 0)
+        return f
+    }
+
+    /// 6.1: the turn at work, its sub-agents' phase shut.
+    @MainActor static func running() -> ChatStore {
+        let s = wallet(WalletChat.running)
+        for (ix, row) in s.session.rows.enumerated() {
+            if case .phase(let turn, let blocks) = row, s.session.transcript.turns[turn].blocks[blocks].contains(where: { $0.call?.agent != nil }) {
+                s.toggle(s.session.ids[ix], true)
+            }
+        }
+        return s
+    }
+
+    /// 6.2: the turn settled, its fold open.
+    @MainActor static func settled() -> ChatStore {
+        let s = wallet(WalletChat.done)
+        for id in s.session.ids where id.hasSuffix("#fold") { s.toggle(id, false) }
+        return s
+    }
+
+    @MainActor static func wallet(_ items: [TimelineItem], requests: [PermissionRequest] = [], goal: Goal? = nil) -> ChatStore {
+        store(items, requests: requests, goal: goal, tokens: 420_000, title: WalletChat.title, branch: WalletChat.branch, cwd: walletCwd)
+    }
+
+    /// A Mac whose tree for the wallet chat reads as the design's bar does: its branch, +45 −2.
+    @MainActor static func walletHost() -> HostModel {
+        let host = HostModel.offline(hello: Sample.hello, messages: [])
+        var status = Sample.gitStatus(files: 3, tree: walletCwd)
+        status.branch = WalletChat.branch
+        status.totals = GitTotals(files: 3, added: 45, removed: 2, staged: 0)
+        host.git.take(status)
+        return host
+    }
+
+    @MainActor static func frame(
+        _ id: String, height: CGFloat = 890, dark: Bool = false, overlay: ChatOverlay? = nil, floating: @autoclosure @escaping @MainActor () -> Floating = Floating(),
+        make: @escaping @MainActor () -> ChatStore
+    ) -> GalleryScene {
+        GalleryScene("d\(id)", size: CGSize(width: 393, height: height), dark: dark) {
+            let host = walletHost()
+            let more = ["Changes", "Files", "Pull request"].map { ChatMenuItem(title: $0, icon: $0 == "Changes" ? .commit : $0 == "Files" ? .folder : .prOpen) {} }
+            return AnyView(NavigationStack {
+                ChatScreen(
+                    store: make(), machine: "Mingo's MacBook Pro", host: host, openLink: { _ in }, live: false, git: host.git.changes(walletCwd), more: more,
+                    overlay: overlay, floating: floating())
+            })
+        }
     }
 
     struct Entry {
@@ -136,13 +240,14 @@ public enum ChatGallery {
     static func store(
         _ items: [TimelineItem], status: AgentStatus? = nil, requests: [PermissionRequest] = [], scopes: [Scope]? = nil, goal: Goal? = nil,
         tokens: Int = 48_000, window: Int = 1_000_000, chatOnly: Bool? = nil, access: String = "edits", provider: String = "claude",
-        model: String = "claude-opus-5-5"
+        model: String = "claude-opus-5-5", title: String = "Port the commit graph lanes", branch: String = "mobile/chat",
+        cwd: String = "/Users/mingo/dev/anywhere"
     ) -> ChatStore {
         let open = fold(items).turns.last.map { $0.end == nil } ?? false
         let agent = AgentSummary(
-            id: agentId, terminalId: "t-\(agentId)", title: "Port the commit graph lanes", cwd: "/Users/mingo/dev/anywhere", provider: provider,
+            id: agentId, terminalId: "t-\(agentId)", title: title, cwd: cwd, provider: provider,
             model: model, effort: "high", access: access, status: status ?? (open ? .working : .idle), attached: true, epoch: 1,
-            maxSeq: items.last?.seq ?? 0, createdAt: Sample.now - 600_000, updatedAt: Sample.now, branch: "mobile/chat", tokensUsed: tokens,
+            maxSeq: items.last?.seq ?? 0, createdAt: Sample.now - 600_000, updatedAt: Sample.now, branch: branch, tokensUsed: tokens,
             contextWindow: window, chatOnly: chatOnly, goal: goal)
         var hello = Sample.hello
         if let scopes { hello.scopes = scopes }

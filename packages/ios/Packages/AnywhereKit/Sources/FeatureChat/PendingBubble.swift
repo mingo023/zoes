@@ -21,11 +21,11 @@ struct PendingBubble: View {
                 }
                 .buttonStyle(.plain)
                 .font(ChatFont.caption)
-                .foregroundStyle(Palette.failedText.color)
+                .foregroundStyle(Palette.red.color)
             }
             if let waiting = pending.waiting {
                 HStack(spacing: Space.xs) {
-                    Circle().fill(Palette.working.color).frame(width: 5, height: 5)
+                    Circle().fill(Palette.accent.color).frame(width: 5, height: 5)
                     Text(waiting)
                     switch pending.sendNow {
                     case .offer?: Button("· Send now", action: actions.sendNow).buttonStyle(.plain).foregroundStyle(Palette.text.color)
@@ -34,7 +34,7 @@ struct PendingBubble: View {
                     }
                 }
                 .font(ChatFont.caption)
-                .foregroundStyle(Palette.text3.color)
+                .foregroundStyle(Palette.text2.color)
             }
         }
         .frame(maxWidth: .infinity, alignment: .trailing)

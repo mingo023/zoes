@@ -3,44 +3,42 @@ import DesignSystem
 import Domain
 import SwiftUI
 
-/// The user's prompt: right-aligned, its commands tinted and mentions shown by name, clipped past five lines.
+/// The user's prompt at the trailing edge, its images above it; its commands tinted and mentions shown by name,
+/// clipped past five lines. A long press copies it.
 @MainActor
 struct PromptBubble: View {
     let text: String
     let images: [String]
     let at: Int?
-    var dimmed = false
 
     var body: some View {
         let _ = BodyCount.hit("PromptBubble")
-        VStack(alignment: .trailing, spacing: Space.xs) {
-            BubbleBody(text: text, images: images).opacity(dimmed ? 0.65 : 1)
-            if let at {
-                HStack(spacing: Space.xs) {
-                    CopyButton(text: text)
-                    Text(TimeText.clock(ms: at)).font(ChatFont.caption).monospacedDigit().foregroundStyle(Palette.text4.color)
-                }
+        BubbleBody(text: text, images: images)
+            .contextMenu {
+                Button("Copy", systemImage: "doc.on.doc") { Clipboard.copy(text) }
             }
-        }
-        .frame(maxWidth: .infinity, alignment: .trailing)
+            .accessibilityHint(at.map { "Sent \(TimeText.clock(ms: $0))" } ?? "")
     }
 }
 
 /// The bubble itself, shared by prompts in the transcript and sends on their way.
 @MainActor
 struct BubbleBody: View {
+    static let maxWidth: CGFloat = 300
+    static let lineHeight: CGFloat = 21
+
     let text: String
     let images: [String]
     @State private var expanded = false
     @State private var fullHeight: CGFloat = 0
 
-    private var collapses: Bool { fullHeight > CGFloat(Bubble.collapsedLines) * Bubble.lineHeight + 1 }
+    private var collapses: Bool { fullHeight > CGFloat(Bubble.collapsedLines) * Self.lineHeight + 1 }
 
     var body: some View {
-        FractionWidth(fraction: Bubble.width) {
-            VStack(alignment: .leading, spacing: Space.s) {
-                if !images.isEmpty { ImageTiles(paths: images) }
-                if !text.isEmpty {
+        VStack(alignment: .trailing, spacing: 6) {
+            if !images.isEmpty { ImageTiles(paths: images) }
+            if !text.isEmpty {
+                VStack(alignment: .leading, spacing: Space.s) {
                     BubbleText(text: text)
                         .lineLimit(expanded ? nil : Bubble.collapsedLines)
                         .background(alignment: .topLeading) {
@@ -49,7 +47,7 @@ struct BubbleBody: View {
                         }
                     if collapses {
                         Button {
-                            withAnimation(.timingCurve(0.22, 1, 0.36, 1, duration: Bubble.tween(fullHeight - CGFloat(Bubble.collapsedLines) * Bubble.lineHeight))) {
+                            withAnimation(.timingCurve(0.22, 1, 0.36, 1, duration: Bubble.tween(fullHeight - CGFloat(Bubble.collapsedLines) * Self.lineHeight))) {
                                 expanded.toggle()
                             }
                         } label: {
@@ -58,16 +56,18 @@ struct BubbleBody: View {
                                 Image(systemName: expanded ? "chevron.up" : "chevron.down").imageScale(.small)
                             }
                             .font(ChatFont.caption.weight(.medium))
-                            .foregroundStyle(Palette.text3.color)
+                            .foregroundStyle(Palette.text2.color)
                         }
                         .buttonStyle(.plain)
                     }
                 }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+                .background(Palette.fill.color, in: UnevenRoundedRectangle(topLeadingRadius: 20, bottomLeadingRadius: 20, bottomTrailingRadius: 6, topTrailingRadius: 20, style: .continuous))
+                .frame(maxWidth: Self.maxWidth, alignment: .trailing)
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 9)
-            .background(Palette.bubble.color, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
         }
+        .frame(maxWidth: .infinity, alignment: .trailing)
     }
 }
 
@@ -79,7 +79,7 @@ struct BubbleText: View {
     var body: some View {
         Self.styled(text)
             .font(ChatFont.bubble)
-            .lineSpacing(Bubble.lineHeight - Bubble.textSize * 1.19)
+            .lineSpacing(BubbleBody.lineHeight - 15 * 1.19)
             .foregroundStyle(Palette.text.color)
             .textSelection(.enabled)
     }
@@ -88,57 +88,31 @@ struct BubbleText: View {
         Bubble.segments(text).reduce(Text(verbatim: "")) { acc, s in
             switch s.kind {
             case .plain: Text("\(acc)\(Text(verbatim: s.text))")
-            case .command: Text("\(acc)\(Text(verbatim: s.text).foregroundStyle(Palette.command.color))")
-            case .mention: Text("\(acc)\(Text("\(Image(systemName: "doc")) \(s.text)").foregroundStyle(Palette.mention.color))")
+            case .command: Text("\(acc)\(Text(verbatim: s.text).foregroundStyle(Palette.accent.color))")
+            case .mention: Text("\(acc)\(Text("\(Image(systemName: "doc")) \(s.text)").foregroundStyle(Palette.accent.color))")
             }
         }
     }
 }
 
-/// Attached images as 56 pt tiles; the phone sees only their paths on the Mac, so a tile names the file.
+/// Attached images as 64 pt tiles; the phone sees only their paths on the Mac, so a tile names the file.
 @MainActor
 struct ImageTiles: View {
     let paths: [String]
 
     var body: some View {
-        HStack(spacing: Space.xs) {
+        HStack(spacing: 6) {
             ForEach(paths, id: \.self) { path in
                 VStack(spacing: 2) {
-                    Image(systemName: "photo").font(.system(size: 16))
-                    Text(FileChip.name(path)).font(.system(size: 8)).lineLimit(1).truncationMode(.middle)
+                    Icon.photo.image(size: 18).font(.system(size: 16))
+                    Text(FileChip.name(path)).font(.system(size: 9)).lineLimit(1).truncationMode(.middle)
                 }
-                .foregroundStyle(Palette.text3.color)
+                .foregroundStyle(Palette.text2.color)
                 .padding(4)
-                .frame(width: 56, height: 56)
-                .background(Palette.fill3.color, in: RoundedRectangle(cornerRadius: 8))
+                .frame(width: 64, height: 64)
+                .cardBackground(Palette.fill2, radius: Radius.card, line: Palette.line)
                 .accessibilityLabel(path)
             }
         }
-    }
-}
-
-/// Lays its content out at most `fraction` of the width offered, at the trailing edge.
-struct FractionWidth<Content: View>: View {
-    let fraction: CGFloat
-    @ViewBuilder let content: Content
-
-    var body: some View {
-        FractionLayout(fraction: fraction) { content }
-    }
-}
-
-private struct FractionLayout: Layout {
-    let fraction: CGFloat
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        guard let child = subviews.first else { return .zero }
-        let size = child.sizeThatFits(ProposedViewSize(width: proposal.width.map { $0 * fraction }, height: nil))
-        return CGSize(width: proposal.width ?? size.width, height: size.height)
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        guard let child = subviews.first else { return }
-        let size = child.sizeThatFits(ProposedViewSize(width: bounds.width * fraction, height: nil))
-        child.place(at: CGPoint(x: bounds.maxX - size.width, y: bounds.minY), proposal: ProposedViewSize(size))
     }
 }
