@@ -30,17 +30,24 @@ struct FeatureChatTests {
         #expect(all.contains { if case .fold(let label, false, _) = $0 { label == "Claude worked for 1m 4s" } else { false } })
     }
 
-    @Test("an open fold hangs its work on the rail, whose last row stops at its elbow")
+    @Test("an open fold shows its phases open on their steps, then the tasks")
     func openFold() {
         let s = ChatGallery.store(Sample.chat("every-tool-kind"))
         let fold = s.session.ids.first { $0.hasSuffix("#fold") }!
         s.toggle(fold, false)
-        let items = rows(s)
-        let railed = items.filter { $0.rail != .none }
-        #expect(!railed.isEmpty)
-        #expect(railed.allSatisfy { if case .phase = $0.content { true } else if case .text = $0.content { true } else { false } })
-        #expect(items.contains { $0.rail == .last })
-        #expect(items.contains { if case .tasks = $0.content { true } else { false } })
+        let phases = shown(rows(s)).compactMap { c -> PhaseContent? in if case .phase(let p) = c { p } else { nil } }
+        #expect(!phases.isEmpty)
+        #expect(phases.allSatisfy { $0.open })
+        #expect(shown(rows(s)).contains { if case .tasks = $0 { true } else { false } })
+    }
+
+    @Test("a shut phase stays shut")
+    func shutPhase() {
+        let s = ChatGallery.store(Sample.chat("every-tool-kind"))
+        s.toggle(s.session.ids.first { $0.hasSuffix("#fold") }!, false)
+        let id = shown(rows(s)).compactMap { c -> String? in if case .phase(let p) = c { p.id } else { nil } }.first!
+        s.toggle(id, true)
+        #expect(shown(rows(s)).contains { if case .phase(let p) = $0 { p.id == id && !p.open } else { false } })
     }
 
     @Test("the live reply's fold gives way to the live line at the bottom")
@@ -89,6 +96,60 @@ struct FeatureChatTests {
             #expect(names.contains("chat-\(scenario.name)") && names.contains("chat-\(scenario.name)-dark"))
         }
     }
+}
+
+@MainActor
+private func calls(_ items: [TimelineItem]) -> [Call] {
+    func all(_ t: Transcript) -> [Call] {
+        t.turns.flatMap(\.blocks).compactMap(\.call).flatMap { c in [c] + (c.agent.map { all($0.transcript) } ?? []) }
+    }
+    return all(ChatGallery.wallet(items).session.transcript)
+}
+
+@Suite("Tool rows")
+@MainActor
+struct ToolRowTests {
+    @Test("a read counts its lines, a search its results, and an edit its diff")
+    func outcomes() {
+        let tools = calls(WalletChat.running).map(ToolSummary.of)
+        #expect(tools.contains { $0.verb == "Read" && $0.arg == "src/wallet/connect.ts" && $0.outcome == .count("84 lines") })
+        #expect(tools.contains { $0.verb == "Search" && $0.outcome == .count("6 results") })
+        #expect(tools.contains { $0.verb == "Edit" && $0.arg == "src/wallet/session.ts" && $0.outcome == .diff(added: 2, removed: 1) })
+        #expect(tools.contains { $0.verb == "Bash" && $0.arg.contains("pnpm test wallet") })
+    }
+
+    @Test("edits and commands open while their phase is live, failures always, reads never")
+    func opens() {
+        let all = calls(WalletChat.running)
+        let edit = all.first { $0.name == "Edit" }!
+        let read = all.first { $0.name == "Read" }!
+        var failed = read
+        failed.status = .failed
+        #expect(RowBuilder.opens(edit, live: true))
+        #expect(!RowBuilder.opens(edit, live: false))
+        #expect(!RowBuilder.opens(read, live: true))
+        #expect(RowBuilder.opens(failed, live: false))
+    }
+
+    @Test("a sub-agent's line says how far it got in tool calls, or that it waits")
+    func subAgentLine() {
+        let agents = calls(WalletChat.team).filter { $0.agent != nil }
+        let line = { (name: String) in agents.first { $0.agent.map(Agent.name)?.hasPrefix(name) == true }.map { SubAgentLine.status($0, $0.agent!) } }
+        #expect(line("Explore") == "Done · 9 tool calls")
+        #expect(line("Test runner") == "Running · 1 tool call")
+        #expect(line("Lint") == "Waiting to start")
+    }
+}
+
+@Test("the agents tree puts each agent under its spawner, its elbow ending at the last sibling")
+func agentTree() {
+    // 0 and 1 by the main agent, 2 and 3 by 0, 4 by 2.
+    let rows = AgentTree.rows([nil, nil, 0, 0, 2])
+    #expect(rows.map(\.index) == [0, 2, 4, 3, 1])
+    #expect(rows.map(\.depth) == [1, 2, 3, 2, 1])
+    #expect(rows.map(\.last) == [false, false, true, true, true])
+    #expect(rows.first { $0.index == 4 }?.through == [true, true])
+    #expect(rows.first { $0.index == 3 }?.through == [true])
 }
 
 @Test("a row on screen moving down means the list scrolled up; the last row growing or the end moving doesn't")
