@@ -12,25 +12,31 @@ struct SessionRow: View {
     var look = false
     var nested = false
     @Environment(\.staleSince) private var stale
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @ScaledMetric(relativeTo: .subheadline) private var titleScale: CGFloat = 1
 
     var body: some View {
         let s = session.summary
         let status = session.status
+        // At accessibility sizes the status goes under the title, so the title keeps the row's width.
+        let stacked = typeSize.isAccessibilitySize
         HStack(spacing: nested ? 10 : Space.m) {
             AgentTile(s.provider, running: status == .working && stale == nil)
             VStack(alignment: .leading, spacing: 2) {
                 Text(SessionText.title(s))
-                    .font(.system(size: nested ? 14 : 15, weight: .medium))
+                    .font(.system(size: (nested ? 14 : 15) * titleScale, weight: .medium))
                     .foregroundStyle(Palette.text.color)
-                    .lineLimit(1)
+                    .lineLimit(stacked ? 3 : 1)
                     .shimmer(status == .working && stale == nil)
                 if !meta.isEmpty { MetaLine(meta) }
+                if stacked { trailing(status, updatedAt: s.updatedAt) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            trailing(status, updatedAt: s.updatedAt)
+            if !stacked { trailing(status, updatedAt: s.updatedAt) }
         }
         .padding(.leading, nested ? 38 : Space.m)
         .padding(.trailing, Space.m)
+        .padding(.vertical, stacked ? Space.s : 0)
         .frame(minHeight: nested ? 48 : meta.isEmpty ? RowHeight.single : RowHeight.double)
         .opacity(stale == nil ? 1 : 0.55)
         .contentShape(Rectangle())

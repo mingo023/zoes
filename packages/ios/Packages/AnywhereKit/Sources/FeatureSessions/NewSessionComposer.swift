@@ -27,6 +27,8 @@ extension NewSessionView {
                 #endif
                 .padding(EdgeInsets(top: 13, leading: Space.l, bottom: 6, trailing: Space.l))
                 .frame(minHeight: 42, alignment: .top)
+                // Short of room (large text, the keyboard up), the headline above gives way rather than the prompt shrinking under the pills.
+                .fixedSize(horizontal: false, vertical: true)
             bar
         }
         .background(Palette.surface.color, in: shape)

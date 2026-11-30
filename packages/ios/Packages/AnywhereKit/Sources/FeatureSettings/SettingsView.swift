@@ -142,12 +142,13 @@ public struct SettingsView: View {
 @MainActor
 struct MacRow: View {
     let host: HostModel
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         TimelineView(.explicit(host.reachabilityMarks)) { _ in
             GroupRow(host.name, leading: { MacTile() }, meta: {
                 Text(MacFacts.status(host.reachability(at: .now), version: host.hello?.version))
-                    .font(Typography.meta).foregroundStyle(Palette.text2.color).lineLimit(1)
+                    .font(Typography.meta).foregroundStyle(Palette.text2.color).lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
             }, trailing: { RowChevron() })
             .accessibilityElement(children: .combine)
         }

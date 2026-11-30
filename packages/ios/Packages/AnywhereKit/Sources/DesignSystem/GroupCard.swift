@@ -62,17 +62,21 @@ public struct GroupRow<Leading: View, Meta: View, Trailing: View>: View {
         self.trailing = trailing()
     }
 
+    @Environment(\.dynamicTypeSize) private var typeSize
+
     public var body: some View {
+        let large = typeSize.isAccessibilitySize
         HStack(spacing: Space.m) {
             leading
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(Typography.rowTitle).foregroundStyle(Palette.text.color).lineLimit(1)
+                Text(title).font(Typography.rowTitle).foregroundStyle(Palette.text.color).lineLimit(large ? 3 : 1)
                 meta
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             trailing.font(Typography.meta).foregroundStyle(Palette.text3.color)
         }
         .padding(.horizontal, Space.m)
+        .padding(.vertical, large ? Space.s : 0)
         .frame(minHeight: Meta.self == EmptyView.self ? RowHeight.single : RowHeight.double)
         .contentShape(Rectangle())
     }

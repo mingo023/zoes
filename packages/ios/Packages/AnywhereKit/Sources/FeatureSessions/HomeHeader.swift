@@ -8,6 +8,7 @@ struct HomeHeader: View {
     let host: HostModel
     @State private var showsMacs = false
     @Environment(\.macSwitch) private var macSwitch
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
@@ -34,7 +35,7 @@ struct HomeHeader: View {
                 let reachability = host.reachability(at: .now)
                 HStack(spacing: 6) {
                     Dot(Self.dot(reachability), size: 6)
-                    Text(Self.status(reachability, sessions: host.sessions.sessions.count)).textStyle(.meta).foregroundStyle(Palette.text2.color).lineLimit(1)
+                    Text(Self.status(reachability, sessions: host.sessions.sessions.count)).textStyle(.meta).foregroundStyle(Palette.text2.color).lineLimit(lines)
                 }
             }
         }
@@ -42,13 +43,15 @@ struct HomeHeader: View {
 
     private var title: some View {
         HStack(spacing: 6) {
-            Text(host.name).textStyle(.largeTitle).foregroundStyle(Palette.text.color).lineLimit(1).minimumScaleFactor(0.7)
+            Text(host.name).textStyle(.largeTitle).foregroundStyle(Palette.text.color).lineLimit(lines).minimumScaleFactor(0.7)
             if macSwitch?.othersWaiting == true { Dot(Dot.unread, size: 7) }
             if macSwitch != nil {
                 Image(systemName: showsMacs ? "chevron.up" : "chevron.down").font(.system(size: 15, weight: .semibold)).foregroundStyle(Palette.text2.color).padding(.top, 4)
             }
         }
     }
+
+    private var lines: Int { typeSize.isAccessibilitySize ? 3 : 1 }
 
     static func dot(_ reachability: Reachability) -> Token {
         switch reachability {
