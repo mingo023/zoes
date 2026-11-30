@@ -60,7 +60,7 @@ struct PadSidebar: View {
     private func rows(_ host: HostModel) -> some View {
         let sessions = PadRoot.Item(tab: .sessions, mac: host.id)
         SidebarRow("Sessions", selected: sessions == selection) {
-            Image(systemName: "bubble.left")
+            Icon.sessions.image(size: 16)
         } trailing: {
             if host.sessions.upNext.count > 0 { SidebarCount(host.sessions.upNext.count) }
         }
@@ -69,6 +69,14 @@ struct PadSidebar: View {
         TreeSidebar(host: host, selected: selection, folded: $folds.foldedProjects, projectIndent: Self.indent, treeIndent: narrow ? 40 : 48) {
             PadRoot.Item(tab: .sessions, mac: host.id, tree: $0)
         }
+        let terminals = PadRoot.Item(tab: .terminals, mac: host.id)
+        SidebarRow("Terminals", selected: terminals == selection) {
+            Icon.terminal.image(size: 16)
+        } trailing: {
+            EmptyView()
+        }
+        .sidebarListRow(selected: terminals == selection, indent: Self.indent)
+        .tag(terminals)
     }
 
     private func header(_ host: HostModel) -> some View {
@@ -112,7 +120,7 @@ struct PadSidebar: View {
         let item = PadRoot.Item(tab: .settings, mac: nil)
         let selected = item == selection
         return VStack(spacing: Space.s) {
-            Rectangle().fill(Palette.separator.color).frame(height: 0.5)
+            Rectangle().fill(Palette.line.color).frame(height: Border.width)
             Button { selection = item } label: {
                 SidebarRow("Settings", selected: selected) {
                     Image(systemName: "gearshape")

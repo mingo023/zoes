@@ -4,44 +4,48 @@ import FeaturePairing
 import Stores
 import SwiftUI
 
-/// iPhone: a tab per section, each with its own stack, scoped to the selected Mac. Git, GitHub and files live inside
-/// a worktree's screens, since each needs a tree; a tab for them would repeat the sessions tree as a picker.
+/// iPhone: a section per tab, each with its own stack, scoped to the selected Mac. Git, GitHub, files and terminals live
+/// inside a worktree's screens or the Mac menu, since each needs a tree; a tab for them would repeat the sessions tree as a picker.
 @MainActor
 struct PhoneRoot: View {
     let app: AppModel
     @Bindable var navigator: Navigator
-
-    init(app: AppModel, navigator: Navigator) {
-        self.app = app
-        self.navigator = navigator
-        _ = Self.inkBadge
-    }
-
-    /// The tab's Up next count in ink: colour is for status, and SwiftUI has no way to set a badge's. Appearance is
-    /// process-wide, so once.
-    private static let inkBadge: Void = {
-        #if os(iOS)
-            let appearance = UITabBarAppearance()
-            appearance.configureWithDefaultBackground()
-            for layout in [appearance.stackedLayoutAppearance, appearance.inlineLayoutAppearance, appearance.compactInlineLayoutAppearance] {
-                layout.normal.badgeBackgroundColor = UIColor(Palette.text.color)
-                layout.normal.badgeTextAttributes = [.foregroundColor: UIColor(Palette.onText.color)]
-            }
-            UITabBar.appearance().standardAppearance = appearance
-            UITabBar.appearance().scrollEdgeAppearance = appearance
-        #endif
-    }()
+    @State private var typing = false
 
     var body: some View {
-        TabView(selection: $navigator.tab) {
-            section(.sessions)
-                .tabItem { Label("Sessions", systemImage: "rectangle.stack") }
-                .badge(host?.sessions.upNext.count ?? 0)
-                .tag(Tab.sessions)
-            section(.settings)
-                .tabItem { Label("Settings", systemImage: "gearshape") }
-                .tag(Tab.settings)
+        VStack(spacing: 0) {
+            ZStack {
+                ForEach([Tab.sessions, .settings], id: \.self) { tab in
+                    section(tab)
+                        .opacity(navigator.tab == tab ? 1 : 0)
+                        .allowsHitTesting(navigator.tab == tab)
+                        .accessibilityHidden(navigator.tab != tab)
+                }
+            }
+            if !hidesTabBar {
+                TabBar(Self.items(upNext: host?.sessions.upNext.count ?? 0), selected: navigator.tab.rawValue) { id in
+                    Haptics.tap()
+                    navigator.tab = Tab(rawValue: id) ?? .sessions
+                }
+            }
         }
+        #if os(iOS)
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in typing = true }
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in typing = false }
+        #endif
+    }
+
+    /// A session takes the screen, as the composer sits where the tab bar would; the keyboard takes the bar's place too.
+    private var hidesTabBar: Bool {
+        if typing { return true }
+        switch navigator.path(navigator.tab).last {
+        case .chat, .subAgent: return true
+        default: return false
+        }
+    }
+
+    nonisolated static func items(upNext: Int) -> [TabItem] {
+        [TabItem(Tab.sessions.title, icon: .sessions, badge: upNext), TabItem(Tab.settings.title, icon: .gear)]
     }
 
     private var host: HostModel? {
@@ -66,4 +70,14 @@ struct PhoneRoot: View {
     }
 
     private func pair() { navigator.pairing = PairingRequest() }
+}
+
+extension Tab {
+    var title: String {
+        switch self {
+        case .sessions: "Sessions"
+        case .terminals: "Terminals"
+        case .settings: "Settings"
+        }
+    }
 }

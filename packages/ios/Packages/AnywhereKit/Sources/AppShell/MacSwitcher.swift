@@ -1,4 +1,5 @@
 import DesignSystem
+import Domain
 import Stores
 import SwiftUI
 
@@ -47,6 +48,9 @@ struct MacMenu: View {
         }
         Divider()
         Button("Pair another Mac", systemImage: "plus") { navigator.pairing = PairingRequest() }
+        if let host = app.hosts.first(where: { $0.id == navigator.macId }) {
+            Button("Terminals", systemImage: Icon.terminal.systemName) { navigator.push(.terminals(mac: host.mac)) }
+        }
     }
 
     /// A Mac's line under its name: what waits on it and how its link reads.

@@ -20,20 +20,20 @@ public struct EndedStrip: View {
         if reachability.isFinal {
             let copy = EndedView.copy(reachability, mac: host.name)
             HStack(spacing: Space.m) {
-                Image(systemName: copy.systemImage).foregroundStyle(Palette.failedText.color)
+                Icon.unlink.image(size: 18).foregroundStyle(Palette.red.color)
                 VStack(alignment: .leading, spacing: Space.xxs) {
-                    Text(copy.title).font(Typography.footnote.weight(.semibold)).foregroundStyle(Palette.text.color)
-                    Text(copy.message).font(Typography.caption).foregroundStyle(Palette.text3.color).lineLimit(2)
+                    Text(copy.title).font(TextStyle.footnote.weight(.semibold).font).foregroundStyle(Palette.text.color)
+                    Text(copy.message).font(Typography.meta).foregroundStyle(Palette.text3.color).lineLimit(2)
                 }
                 Spacer(minLength: Space.s)
                 action(reachability)
-                    .font(Typography.subheadline.weight(.semibold))
+                    .font(TextStyle.body.weight(.semibold).font)
                     .buttonStyle(.borderless)
             }
             .padding(.horizontal, Space.l)
             .padding(.vertical, Space.s)
             .frame(maxWidth: .infinity, minHeight: HitTarget.minimum)
-            .background(Palette.failedBackground.color)
+            .background(Palette.redBackground.color)
             .background(Palette.surface.color)
             .sheet(isPresented: $pairing) {
                 PairingView(app: app, knownHost: host.credentials.host) { pairing = false }

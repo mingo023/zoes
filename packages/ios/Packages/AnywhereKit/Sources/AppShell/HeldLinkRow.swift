@@ -10,21 +10,10 @@ struct HeldLinkRow: View {
     let dismiss: () -> Void
 
     var body: some View {
-        HStack(spacing: Space.s) {
-            ProgressView().controlSize(.small)
-            Text(text).font(Typography.subheadline).foregroundStyle(Palette.text.color).lineLimit(2)
-            Spacer(minLength: Space.s)
-            Button(action: dismiss) { Image(systemName: "xmark").imageScale(.small).hitTarget() }
-                .buttonStyle(.borderless)
-                .foregroundStyle(Palette.text3.color)
-                .accessibilityLabel("Don't open")
-        }
-        .padding(.leading, Space.l)
-        .padding(.trailing, Space.xs)
-        .raised(in: RoundedRectangle(cornerRadius: Radius.float, style: .continuous))
-        .padding(.horizontal, Space.l)
-        .padding(.top, Space.xs)
-        .transition(.move(edge: .top).combined(with: .opacity))
+        Banner(text, leading: .working, actionTitle: "Don’t open", action: dismiss)
+            .padding(.horizontal, Space.l)
+            .padding(.top, Space.xs)
+            .transition(.move(edge: .top).combined(with: .opacity))
     }
 
     /// The row for a held chat link on a paired Mac; nil for anything else.

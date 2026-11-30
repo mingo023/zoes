@@ -2,7 +2,7 @@ import DesignSystem
 import Stores
 import SwiftUI
 
-/// "Reconnecting to <Mac>…" once a drop lasts 4 s, and "Can't reach <Mac>" with a Tailscale hint after 30 s.
+/// "Reconnecting to <Mac>…" once a drop lasts 4 s, and "Can’t reach <Mac>" with Retry after 30 s.
 /// It redraws only when its reading can change: on a link change and at those two marks.
 @MainActor
 public struct ConnectionBanner: View {
@@ -32,40 +32,14 @@ struct ConnectionBannerRow: View {
     let retry: () -> Void
 
     var body: some View {
-        switch reachability {
-        case .reconnecting:
-            HStack(spacing: Space.s) {
-                ProgressView().controlSize(.small)
-                Text("Reconnecting to \(name)…").font(Typography.subheadline).foregroundStyle(Palette.text.color).lineLimit(1)
+        Group {
+            switch reachability {
+            case .reconnecting: Banner.reconnecting(name)
+            case .unreachable: Banner.unreachable(name, retry: retry)
+            default: EmptyView()
             }
-            .bannerChrome()
-            .transition(.move(edge: .top).combined(with: .opacity))
-        case .unreachable:
-            HStack(spacing: Space.m) {
-                Image(systemName: "wifi.exclamationmark").foregroundStyle(Palette.waitingText.color)
-                VStack(alignment: .leading, spacing: 0) {
-                    Text("Can't reach \(name)").font(Typography.subheadline.weight(.semibold)).foregroundStyle(Palette.text.color)
-                    Text("Check Tailscale is on here and on the Mac.").font(Typography.caption).foregroundStyle(Palette.text3.color)
-                }
-                .lineLimit(1)
-                Spacer(minLength: Space.s)
-                Button("Retry", action: retry).font(Typography.subheadline.weight(.semibold))
-            }
-            .bannerChrome()
-            .transition(.move(edge: .top).combined(with: .opacity))
-            .accessibilityElement(children: .combine)
-        default:
-            EmptyView()
         }
-    }
-}
-
-extension View {
-    fileprivate func bannerChrome() -> some View {
-        padding(.horizontal, Space.l)
-            .padding(.vertical, Space.s + 2)
-            .raised(in: RoundedRectangle(cornerRadius: Radius.float, style: .continuous))
-            .padding(.horizontal, Space.l)
-            .padding(.top, Space.xs)
+        .padding(.horizontal, Space.l)
+        .transition(.move(edge: .top).combined(with: .opacity))
     }
 }
