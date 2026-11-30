@@ -29,6 +29,8 @@ struct NewSessionView: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    /// `project` nil starts in the Mac's first project; empty starts in none, which the Mac can't launch yet, so Start waits
+    /// for one to be picked.
     init(
         host: HostModel, mac: String, project: String?, place: NewSessionDraft.Place?, prompt: String = "", images: LaunchImages? = nil,
         preview: NewSessionPreview = NewSessionPreview()

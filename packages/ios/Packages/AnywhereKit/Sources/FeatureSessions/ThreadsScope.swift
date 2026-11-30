@@ -14,10 +14,13 @@ struct ThreadsScope: View {
     @Binding var action: RowAction?
     var swiped: [String: HorizontalEdge] = [:]
 
+    /// An empty project, not nil, which the sheet fills with the first one.
+    static let newThread = Making.session(project: "", place: nil)
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             SectionHeader("Threads", count: "\(ids.count)") {
-                Button { making = .session(project: nil, place: nil) } label: {
+                Button { making = Self.newThread } label: {
                     HStack(spacing: 4) {
                         Icon.plus.image(size: 14).font(.system(size: 13, weight: .medium))
                         Text("New thread").font(.system(size: 13, weight: .medium))
