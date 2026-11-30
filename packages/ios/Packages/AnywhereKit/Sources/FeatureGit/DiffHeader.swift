@@ -18,6 +18,7 @@ struct DiffHeader: View {
                 if !dir.isEmpty {
                     Text(dir).font(Typography.meta).foregroundStyle(Palette.text3.color).lineLimit(1).truncationMode(.head).layoutPriority(-1)
                 }
+                Icon.chevronDown.image(size: 14).font(.system(size: 10, weight: .semibold)).foregroundStyle(Palette.text3.color)
             }
             Spacer(minLength: Space.s)
             if let doc, doc.state == .rows {
