@@ -3,7 +3,7 @@ import Stores
 import SwiftUI
 
 /// A worktree's or Local's swipes and menu: a new session in it on the leading edge, Delete on the trailing one. Delete
-/// always asks first, so it never takes a full swipe, and the project's own checkout has none.
+/// always asks first, and the project's own checkout has none.
 @MainActor
 struct TreeActions: ViewModifier {
     let tree: HomeList.Tree
@@ -14,18 +14,25 @@ struct TreeActions: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .swipeActions(edge: .leading) {
-                Button { making = .session(project: project, place: TreeMenu.place(tree)) } label: {
-                    Label("New Session", systemImage: "square.and.pencil")
-                }
-                .tint(Palette.accent.color)
-            }
-            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                if canManage && tree.kind != .own {
-                    // No destructive role: that slides the row out before the confirm.
-                    Button { action = .delete(tree) } label: { Label("Delete", systemImage: "trash") }.tint(Palette.failed.color)
-                }
-            }
-            .contextMenu { TreeMenu(tree: tree, project: project, canManage: canManage, making: $making, action: $action) }
+            .swipe(
+                leading: SwipeButton(title: "New Session", icon: .newSession, tint: Palette.accent.color, width: 150) { newSession() },
+                trailing: canManage && tree.kind != .own ? SwipeButton(title: "Delete", icon: .trash, tint: Palette.redBar.color, width: 104) { action = .delete(tree) } : nil)
+            .contextMenu { ChoiceButtons([Choice(title: "New Session Here", icon: .newSession, action: newSession)] + Self.manage(tree, canManage: canManage, action: $action)) }
+    }
+
+    private func newSession() {
+        making = .session(project: project, place: Self.place(tree))
+    }
+
+    /// Renaming or deleting `tree`, when the Mac lets this phone; its project's own checkout can't be deleted.
+    static func manage(_ tree: HomeList.Tree, canManage: Bool, action: Binding<RowAction?>) -> [Choice] {
+        guard canManage else { return [] }
+        let rename = Choice(title: "Rename", icon: .edit) { action.wrappedValue = .rename(tree) }
+        guard tree.kind != .own else { return [rename] }
+        return [rename, Choice(title: "Delete", icon: .trash, destructive: true) { action.wrappedValue = .delete(tree) }]
+    }
+
+    static func place(_ tree: HomeList.Tree) -> NewSessionDraft.Place {
+        tree.kind == .local ? .local(tree.id) : .tree(tree.id)
     }
 }

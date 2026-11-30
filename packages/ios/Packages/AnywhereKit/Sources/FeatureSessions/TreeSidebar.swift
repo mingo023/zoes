@@ -30,7 +30,7 @@ public struct TreeSidebar<Value: Hashable>: View {
             let project = value(.project(mac: host.mac, path: section.id))
             let open = !folded.contains(section.id)
             SidebarRow(section.name, strong: true, selected: project == selected) {
-                ProjectAvatar(name: section.name, statuses: host.statuses(section), side: 20)
+                ProjectIcon(.pixel(PixelIcon.stable(for: section.name)), size: 20)
             } trailing: {
                 fold(section, open: open)
             }

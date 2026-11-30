@@ -4,62 +4,82 @@ import Stores
 import SwiftUI
 import Wire
 
-/// Up next, the sessions that want a look in the order to handle them, then those Working. A plain ask is answered where
-/// it's shown; anything with a choice opens its chat. `places` names each session's project and branch.
+/// Home's All scope: Up next, the sessions that want a look in the order to handle them; Working; then Recent, the rest
+/// by when they last moved. A plain ask is answered where it's shown; anything with a choice opens its chat.
 @MainActor
 struct UpNextSections: View {
     let host: HostModel
     let mac: String
-    let places: [String: SessionPlace]
+    let places: SessionPlaces
     @Binding var action: RowAction?
+    /// A row slid open, by session id, for the gallery.
+    var swiped: [String: HorizontalEdge] = [:]
 
     var body: some View {
+        let cards = host.sessions.recent.compactMap { host.sessions.session($0)?.listing.card }
         let upNext = host.sessions.upNext
-        let working = Workspaces.working(host.sessions.recent.compactMap { host.sessions.session($0)?.listing.card })
-        if !upNext.isEmpty {
-            Section {
-                ForEach(upNext, id: \.self, content: row)
-            } header: {
-                HStack {
-                    Text("Up next").sectionTitle()
-                    Spacer()
-                    let asking = host.sessions.needsYouCount
-                    if asking > 0 {
-                        Text("\(asking) need\(asking == 1 ? "s" : "") you").font(Typography.footnote.weight(.semibold)).foregroundStyle(Palette.text.color).textCase(nil)
-                    }
+        let working = Workspaces.working(cards)
+        let recent = Workspaces.recent(cards, skipping: Set(upNext))
+        VStack(alignment: .leading, spacing: 0) {
+            let asking = host.sessions.needsYouCount
+            SectionHeader("Up next", count: asking > 0 ? "\(asking) need\(asking == 1 ? "s" : "") you" : nil)
+            if upNext.isEmpty {
+                VStack(spacing: Space.xs) {
+                    Text("Nothing needs you").font(TextStyle.rowTitle.weight(.semibold).font).foregroundStyle(Palette.text.color)
+                    Text("Sessions that need you, fail or finish show here.").textStyle(.footnote).foregroundStyle(Palette.text2.color)
                 }
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, Space.xl)
+                .cardBackground()
+            } else {
+                SessionCard(host: host, mac: mac, ids: upNext, look: true, action: $action, swiped: swiped, meta: meta)
             }
-        }
-        if !working.isEmpty {
-            Section {
-                ForEach(working, id: \.self) { id in
-                    if let session = host.sessions.session(id) {
-                        PushRow(value: Route.chat(mac: mac, agentId: id)) { WorkingRow(session: session, place: places[id]) }
-                            .modifier(SessionActions(host: host, session: session, action: $action))
-                            .bareRow()
-                    }
-                }
-            } header: {
-                Text("Working").sectionTitle()
+            if !working.isEmpty {
+                SectionHeader("Working", count: "\(working.count)").padding(.top, Space.xl)
+                SessionCard(host: host, mac: mac, ids: working, action: $action, swiped: swiped, meta: meta)
+            }
+            if !recent.isEmpty {
+                SectionHeader("Recent").padding(.top, Space.xl)
+                SessionCard(host: host, mac: mac, ids: recent, action: $action, swiped: swiped, meta: meta)
             }
         }
     }
 
-    @ViewBuilder
-    private func row(_ id: String) -> some View {
-        if let session = host.sessions.session(id) {
-            let ask = session.requests.first.flatMap { SessionText.answersInPlace($0) && host.canApprove ? $0 : nil }
-            PushRow(value: Route.chat(mac: mac, agentId: id)) { ActiveRow(session: session, place: places[id]?.line, whole: ask != nil) }
-                .modifier(SessionActions(host: host, session: session, action: $action))
-                .listRowBackground(Color.clear)
-                .listRowSeparatorTint(Palette.separator.color)
-                .listRowSeparator(ask == nil ? .automatic : .hidden, edges: .bottom)
-            if let ask { AnswerRow(host: host, request: ask).listRowBackground(Color.clear).listRowSeparatorTint(Palette.separator.color) }
+    private func meta(_ session: SessionModel) -> [MetaLine.Part] {
+        places.meta(session.id, pinned: session.summary.pinned == true)
+    }
+}
+
+/// A card of session rows, each opening its chat, with an ask answered in place under its row.
+@MainActor
+struct SessionCard: View {
+    let host: HostModel
+    let mac: String
+    let ids: [String]
+    var look = false
+    @Binding var action: RowAction?
+    var swiped: [String: HorizontalEdge] = [:]
+    let meta: (SessionModel) -> [MetaLine.Part]
+
+    var body: some View {
+        GroupCard(ids, id: \.self) { id in
+            if let session = host.sessions.session(id) {
+                let ask = session.requests.first.flatMap { SessionText.answersInPlace($0) && host.canApprove ? $0 : nil }
+                VStack(spacing: 0) {
+                    PushRow(value: Route.chat(mac: mac, agentId: id)) {
+                        SessionRow(session: session, meta: meta(session), look: look)
+                    }
+                    if let ask { AnswerRow(host: host, request: ask) }
+                }
+                .modifier(SessionActions(host: host, session: session, action: $action, open: swiped[id]))
+            }
         }
     }
 }
 
-/// Deny and Approve under an ask, on its own list row so a press can't also open the chat above it.
+/// What an ask would do, with Deny and Approve, under its row and apart from its push target so a press can't also
+/// open the chat.
 @MainActor
 private struct AnswerRow: View {
     let host: HostModel
@@ -71,17 +91,20 @@ private struct AnswerRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Space.xxs) {
             HStack(spacing: Space.s) {
-                Button("Deny") { answer(.deny) }.buttonStyle(CapsuleButtonStyle(primary: false, compact: true))
-                Button("Approve") { answer(.allow) }.buttonStyle(CapsuleButtonStyle(compact: true))
+                Text(SessionText.subject(request)).font(.system(size: 11, design: .monospaced)).foregroundStyle(Palette.text2.color)
+                    .lineLimit(1).truncationMode(.tail).frame(maxWidth: .infinity, alignment: .leading)
+                Button("Deny") { answer(.deny) }.buttonStyle(.action(.secondary, size: .small))
+                Button("Approve") { answer(.allow) }.buttonStyle(.action(.primary, size: .small))
             }
             .disabled(answering == request.requestId || host.link != .online)
             if failed == request.requestId {
-                Text("Couldn't send your answer. Try again.").font(Typography.footnote).foregroundStyle(Palette.failedText.color)
+                Text("Couldn't send your answer. Try again.").textStyle(.footnote).foregroundStyle(Palette.red.color)
             }
         }
-        .padding(.leading, 16 + Space.m)
+        .padding(.leading, 52)
+        .padding(.trailing, Space.m)
+        .padding(.top, -10)
         .padding(.bottom, Space.xs)
-        .listRowInsets(EdgeInsets(top: 0, leading: Space.l, bottom: Space.xs, trailing: Space.l))
     }
 
     private func answer(_ decision: Decision) {

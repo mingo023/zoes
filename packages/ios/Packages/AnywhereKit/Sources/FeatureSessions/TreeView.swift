@@ -16,6 +16,8 @@ struct TreeView: View {
     @AppStorage("sessions.sort") private var sort = Sidebar.SessionSort.newest
     @State private var action: RowAction?
     @State private var making: Making?
+    /// The top bar drawn in the page, where the system's isn't: the gallery.
+    var bar: ((HomeList.Section, HomeList.Tree) -> AnyView)?
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -24,54 +26,40 @@ struct TreeView: View {
         Group {
             if let (section, tree) = found {
                 let creations = host.workspace.creations.filter { !$0.value.done && $0.value.place == key }.sorted { $0.key < $1.key }
-                List {
-                    Section {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 0) {
+                        if let bar { bar(section, tree) }
                         TreeHeader(section: section, tree: tree, head: host.git.changes(checkout(tree, project: section.id)).head)
-                    }
-                    .listRowBackground(Color.clear)
-                    // Clear of the row's rounded corner, which clips what sits in it.
-                    .listRowInsets(EdgeInsets(top: Space.l, leading: Space.xs, bottom: Space.s, trailing: Space.xs))
-                    .listRowSeparator(.hidden)
-                    TreeLinks(host: host, mac: mac, project: section.id, tree: checkout(tree, project: section.id), open: open)
-                    Section {
-                        ForEach(creations, id: \.key) { id, creation in
-                            CreationRow(creation: creation, retry: { host.workspace.runKept(id) }, dismiss: { host.workspace.forget(creation: id) })
-                                .onTapGesture { making = .progress(requestId: id) }
+                            .padding(.top, Space.s)
+                            .padding(.bottom, Space.l)
+                        TreeLinks(host: host, mac: mac, project: section.id, tree: checkout(tree, project: section.id), open: open)
+                        SectionHeader("Sessions", count: "\(tree.sessions.count)").padding(.top, Space.xl)
+                        if !creations.isEmpty {
+                            GroupCard(creations, id: \.key, separatorInset: Space.m) { id, creation in
+                                CreationRow(creation: creation, retry: { host.workspace.runKept(id) }, dismiss: { host.workspace.forget(creation: id) })
+                                    .padding(.horizontal, Space.m)
+                                    .onTapGesture { making = .progress(requestId: id) }
+                            }
+                            .padding(.bottom, Space.s)
                         }
                         if tree.sessions.isEmpty && creations.isEmpty {
-                            Text("No sessions here yet.").foregroundStyle(Palette.text3.color)
-                        }
-                        ForEach(tree.sessions, id: \.self) { id in
-                            if let session = host.sessions.session(id) {
-                                PushRow(value: Route.chat(mac: mac, agentId: id)) { SessionRow(session: session) }
-                                    .modifier(SessionActions(host: host, session: session, action: $action))
-                                    .bareRow()
-                            }
-                        }
-                    } header: {
-                        HStack {
-                            Text("Sessions").sectionTitle()
-                            Spacer()
-                            Text("\(tree.sessions.count)").font(Typography.footnote).foregroundStyle(Palette.text3.color)
+                            Text("No sessions here yet.").textStyle(.body).foregroundStyle(Palette.text2.color)
+                                .frame(maxWidth: .infinity, minHeight: RowHeight.single).cardBackground()
+                        } else {
+                            SessionCard(host: host, mac: mac, ids: tree.sessions, action: $action, meta: Self.meta)
                         }
                     }
+                    .padding(.horizontal, Space.l)
+                    .padding(.bottom, Space.xl)
                 }
-                #if os(iOS)
-                    .listSectionSpacing(.compact)
-                #endif
-                .scrollContentBackground(.hidden)
                 .screenBackground()
                 .navigationTitle(tree.label)
                 .toolbar {
                     NoBarTitle()
-                    if host.workspace.canManage {
+                    let manage = TreeActions.manage(tree, canManage: host.workspace.canManage, action: $action)
+                    if !manage.isEmpty {
                         ToolbarItem(placement: .primaryAction) {
-                            Menu {
-                                Button { action = .rename(tree) } label: { Label("Rename", systemImage: "pencil") }
-                                if tree.kind != .own {
-                                    Button(role: .destructive) { action = .delete(tree) } label: { Label("Delete", systemImage: "trash") }
-                                }
-                            } label: { Label("More", systemImage: "ellipsis") }
+                            Menu { ChoiceButtons(manage) } label: { Label("More", systemImage: Icon.more.systemName) }
                         }
                     }
                     #if os(iOS) && compiler(>=6.2)
@@ -83,7 +71,10 @@ struct TreeView: View {
                     .navigationBarTitleDisplayMode(.inline)
                 #endif
             } else {
-                Placeholder("It's gone", systemImage: "folder.badge.questionmark", detail: "This worktree or Local is no longer on the Mac.")
+                EmptyState("It's gone", figure: { Icon.folder.image(size: 28).font(.system(size: 26)).foregroundStyle(Palette.text3.color) },
+                           detail: "This worktree or Local is no longer on the Mac.")
+                    .frame(maxHeight: .infinity)
+                    .screenBackground()
             }
         }
         .stale(host)
@@ -93,9 +84,16 @@ struct TreeView: View {
         .rowActions(host, $action, deleting: { if let leave { leave(key) } else { dismiss() } })
     }
 
+    /// "Permission request · 1m": what a session is doing and when it moved, or "4m ago".
+    static func meta(_ session: SessionModel) -> [MetaLine.Part] {
+        let ago = TimeText.ago(ms: session.summary.updatedAt, now: Elapsed.ms(.now))
+        guard let detail = SessionText.detail(session.summary, session.status, model: false) else { return ago.isEmpty ? [] : [.text("\(ago) ago")] }
+        return [.text(detail), .text(ago)]
+    }
+
     private func newSession(_ section: HomeList.Section, _ tree: HomeList.Tree) -> some View {
-        Button { making = .session(project: section.id, place: TreeMenu.place(tree)) } label: {
-            Label("New Session", systemImage: "plus")
+        Button { making = .session(project: section.id, place: TreeActions.place(tree)) } label: {
+            Label("New Session", systemImage: Icon.plus.systemName)
         }
     }
 
@@ -106,24 +104,37 @@ struct TreeView: View {
     }
 }
 
-/// A worktree's or Local's title block: what kind of place it is, its name, and its branch against its base.
+/// A worktree's or Local's title block: its project, its branch against its base in mono, and how far ahead it is.
 @MainActor
 struct TreeHeader: View {
     let section: HomeList.Section
     let tree: HomeList.Tree
     let head: GitHead?
-    @Environment(\.showInDetail) private var showInDetail
 
     var body: some View {
-        let column = showInDetail != nil
-        VStack(alignment: .leading, spacing: Space.xs) {
-            Text("\(section.name) · \(tree.kind == .worktree ? "worktree" : "Local")").font(Typography.footnote).foregroundStyle(Palette.text3.color)
-            Text(tree.label).font(column ? .system(size: 18, weight: .semibold) : .system(.title, weight: .bold)).foregroundStyle(Palette.text.color)
-                .lineLimit(2)
-            if let line = Self.branchLine(branch: tree.branch, head: head) {
-                Text(line).font(Typography.codeSmall).foregroundStyle(Palette.text3.color).lineLimit(1).truncationMode(.middle)
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 6) {
+                ProjectInitial(section.name)
+                Text(section.name)
+            }
+            .textStyle(.meta)
+            .foregroundStyle(Palette.text2.color)
+            .padding(.bottom, 6)
+            let mono = Font.system(size: 18, weight: .semibold, design: .monospaced)
+            Group {
+                if let base = head?.base, let branch = tree.branch {
+                    Text("\(Text(branch).font(mono)) \(Text("from").font(.system(size: 20, weight: .medium)).foregroundColor(Palette.text2.color)) \(Text(base).font(mono))")
+                } else {
+                    Text(tree.branch ?? tree.label).font(tree.branch == nil ? .system(size: 20, weight: .semibold) : mono)
+                }
+            }
+            .foregroundStyle(Palette.text.color)
+            .lineLimit(2)
+            if let head, head.base != nil {
+                Text("\(head.ahead) ahead").textStyle(.meta).foregroundStyle(Palette.text2.color).padding(.top, Space.xs)
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     /// "fix/ws-reconnect from main · 3 ahead".

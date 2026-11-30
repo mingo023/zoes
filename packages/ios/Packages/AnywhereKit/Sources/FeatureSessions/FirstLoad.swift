@@ -15,9 +15,11 @@ struct FirstLoad: View {
             if Self.waits(reachability) {
                 ProgressView()
             } else if !reachability.isFinal {
-                Placeholder("Can't reach \(host.name)", systemImage: "wifi.slash", detail: "Is your Mac awake and on Tailscale?") {
+                EmptyState("Can't reach \(host.name)", figure: { Icon.offline.image(size: 28).font(.system(size: 26)).foregroundStyle(Palette.text3.color) },
+                           detail: "Is your Mac awake and on Tailscale?", actionTitle: "Try Again") {
                     Task { await host.connection.reconnectNow() }
                 }
+                .padding(Space.xl)
             }
         }
     }

@@ -206,28 +206,24 @@ extension View {
     }
 }
 
-/// A session's swipes and menu: pin on the leading edge, close on the trailing one, both in its menu.
+/// A session's swipes and menu: pin on the leading edge, close on the trailing one, both in its menu. `open` starts a
+/// swipe slid, for the gallery.
 @MainActor
 struct SessionActions: ViewModifier {
     let host: HostModel
     let session: SessionModel
     @Binding var action: RowAction?
+    var open: HorizontalEdge?
 
     func body(content: Content) -> some View {
         let pinned = session.summary.pinned == true
         content
-            .swipeActions(edge: .leading) {
-                Button { pin(!pinned) } label: { Label(pinned ? "Unpin" : "Pin", systemImage: pinned ? "pin.slash" : "pin") }
-                    .tint(Palette.accent.color)
-            }
-            .swipeActions(edge: .trailing) {
-                // No destructive role: that slides the row out before the confirm.
-                Button { close() } label: { Label("Close", systemImage: "xmark") }.tint(Palette.failed.color)
-            }
-            .contextMenu {
-                Button { pin(!pinned) } label: { Label(pinned ? "Unpin" : "Pin", systemImage: pinned ? "pin.slash" : "pin") }
-                Button(role: .destructive) { close() } label: { Label("Close Session", systemImage: "xmark") }
-            }
+            .swipe(leading: .pin(pinned) { pin(!pinned) }, trailing: .close { close() }, open: open)
+            .contextMenu { ChoiceButtons(Self.menu(pinned: pinned, pin: { pin(!pinned) }, close: close)) }
+    }
+
+    static func menu(pinned: Bool, pin: @escaping @MainActor () -> Void, close: @escaping @MainActor () -> Void) -> [Choice] {
+        [Choice(title: pinned ? "Unpin" : "Pin", icon: .pin, action: pin), Choice(title: "Close Session", icon: .close, destructive: true, action: close)]
     }
 
     private func pin(_ on: Bool) {

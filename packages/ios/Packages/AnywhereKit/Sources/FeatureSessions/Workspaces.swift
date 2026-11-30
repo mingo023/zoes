@@ -1,3 +1,4 @@
+import DesignSystem
 import Domain
 import Stores
 
@@ -7,6 +8,29 @@ struct SessionPlace: Hashable {
     let tree: String
 
     var line: String { "\(project) · \(tree)" }
+}
+
+/// Where each session runs, for the meta line under its title: a project's branch, or Threads for one in no project.
+struct SessionPlaces {
+    var places: [String: SessionPlace] = [:]
+    var threads: Set<String> = []
+
+    init(_ built: HomeList.Built) {
+        for section in built.sections {
+            for tree in section.trees {
+                for id in tree.sessions { places[id] = SessionPlace(project: section.name, tree: tree.branch ?? tree.label) }
+            }
+        }
+        threads = Set(built.elsewhere)
+    }
+
+    /// "📌 F Ferry · ⑂ fix/wallet-retry", or "💬 Threads".
+    func meta(_ id: String, pinned: Bool) -> [MetaLine.Part] {
+        let pin: [MetaLine.Part] = pinned ? [.icon(.pin)] : []
+        if let place = places[id] { return pin + [.project(place.project), .branch(place.tree)] }
+        if threads.contains(id) { return pin + [.icon(.sessions), .text("Threads")] }
+        return pin
+    }
 }
 
 /// What the Sessions home says about projects and sessions, over plain data.
@@ -31,6 +55,12 @@ enum Workspaces {
     /// The sessions working now, the last to move first.
     static func working(_ cards: [Sidebar.Card]) -> [String] {
         cards.filter { $0.status == .working }.sorted { $0.updatedAt != $1.updatedAt ? $0.updatedAt > $1.updatedAt : $0.id < $1.id }.map(\.id)
+    }
+
+    /// Recent, under Up next and Working: the other sessions, the last to move first, at most `limit`.
+    static func recent(_ cards: [Sidebar.Card], skipping: Set<String>, limit: Int = 20) -> [String] {
+        Array(cards.filter { !skipping.contains($0.id) && $0.status != .working }
+            .sorted { $0.updatedAt != $1.updatedAt ? $0.updatedAt > $1.updatedAt : $0.id < $1.id }.prefix(limit).map(\.id))
     }
 
     /// What a project's corner dot says: the most urgent of the sessions that want a look.
