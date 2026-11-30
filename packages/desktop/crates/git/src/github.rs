@@ -274,9 +274,11 @@ pub fn avatar_url(pr_url: &str, login: &str) -> Option<String> {
 
 /// The owner of a github.com `remote`, in any of its URL forms, and that owner's picture; `None` for another host.
 pub fn owner_avatar(remote: &str) -> Option<(String, String)> {
-    let rest = remote.trim().split_once("://").map_or(remote.trim(), |(_, r)| r);
+    let remote = remote.trim();
+    let (rest, scp) = remote.split_once("://").map_or((remote, true), |(_, r)| (r, false));
     let rest = rest.split_once('@').map_or(rest, |(_, r)| r);
-    let (host, path) = rest.split_once([':', '/'])?;
+    let (host, path) = if scp { rest.split_once(':')? } else { rest.split_once('/')? };
+    let host = host.split(':').next()?;
     let owner = path.split('/').next()?;
     (host.eq_ignore_ascii_case("github.com") && login_like(owner)).then(|| (owner.to_string(), format!("https://github.com/{owner}.png?size=160")))
 }
@@ -706,6 +708,8 @@ mod tests {
             "https://token@github.com/acme/app.git",
             "git@github.com:acme/app.git",
             "ssh://git@github.com/acme/app.git",
+            "https://github.com:443/acme/app.git",
+            "ssh://git@github.com:22/acme/app.git",
             "git@GitHub.com:acme/app\n",
         ] {
             assert_eq!(owner_avatar(remote), acme, "{remote}");
