@@ -18,7 +18,9 @@ use git::github::PrState;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::*;
 pub(crate) use logic::Menu;
-use logic::{Col, Entry, Escape, Filters, Grouped, Item, entries, escape, marks_seen, note, opens_preview, rest_note, retry_prompt, values};
+use logic::{
+    Anchor, Col, Entry, Escape, Filters, Grouped, Item, anchor, entries, escape, find, marks_seen, note, opens_preview, rest_note, retry_prompt, values,
+};
 use motion::Motion;
 use side::{Drawer, Extra, PrTag, Side};
 use std::cell::RefCell;
@@ -121,17 +123,23 @@ impl Activity {
 
     fn fold(&mut self, col: Col, cx: &mut Context<Self>) {
         logic::fold(&mut self.folded, col, self.grouped.columns[col as usize].len());
-        self.relist();
+        self.relist(self.top());
         cx.emit(ActivityEvent::Changed);
         cx.notify();
     }
 
-    /// Lays the list out again, keeping where it was scrolled to.
-    fn relist(&mut self) {
+    /// The line at the top of the list.
+    fn top(&self) -> Option<Anchor> {
+        anchor(&self.entries, &self.grouped.items, self.list.logical_scroll_top().item_ix)
+    }
+
+    /// Lays the list out again with `top` still at its top, or where it was scrolled to once `top` is gone.
+    fn relist(&mut self, top: Option<Anchor>) {
+        let offset = self.list.logical_scroll_top();
         self.entries = entries(&self.grouped.columns, &self.folded);
-        let top = self.list.logical_scroll_top();
+        let item_ix = top.and_then(|a| find(&self.entries, &self.grouped.items, &a)).unwrap_or(offset.item_ix);
         self.list.reset(self.entries.len());
-        self.list.scroll_to(top);
+        self.list.scroll_to(ListOffset { item_ix, ..offset });
     }
 
     pub(crate) fn set(&mut self, side: Side) {
@@ -190,11 +198,12 @@ impl Activity {
 
     fn regroup(&mut self, items: Vec<Item>) {
         let before = self.grouped.places();
+        let top = self.top();
         if !self.grouped.take(items, &self.filters) {
             return;
         }
         self.motion.borrow_mut().shift(&before, &self.grouped.places(), Instant::now());
-        self.relist();
+        self.relist(top);
         self.previewed = self.grouped.keep(self.previewed.take());
     }
 }

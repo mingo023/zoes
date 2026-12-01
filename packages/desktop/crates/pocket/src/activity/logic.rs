@@ -129,6 +129,46 @@ pub(crate) fn entries(columns: &Columns, folded: &HashSet<Col>) -> Vec<Entry> {
         .collect()
 }
 
+/// A line of the list by what it shows: unlike `Entry`'s index, it still names the line once the sessions change.
+#[derive(Clone, PartialEq, Debug)]
+pub(crate) enum Anchor {
+    Head(Col),
+    Row(String),
+}
+
+pub(crate) fn anchor(entries: &[Entry], items: &[Item], ix: usize) -> Option<Anchor> {
+    Some(match *entries.get(ix)? {
+        Entry::Head(col) => Anchor::Head(col),
+        Entry::Row(i) => Anchor::Row(items.get(i)?.id.clone()),
+    })
+}
+
+pub(crate) fn find(entries: &[Entry], items: &[Item], anchor: &Anchor) -> Option<usize> {
+    entries.iter().position(|e| match (e, anchor) {
+        (Entry::Head(col), Anchor::Head(at)) => col == at,
+        (Entry::Row(i), Anchor::Row(id)) => items.get(*i).is_some_and(|item| &item.id == id),
+        _ => false,
+    })
+}
+
+/// Which of a row's optional columns fit the list's width; before it is measured, all of them.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(crate) struct RowFit {
+    /// Project, agent and branch.
+    pub wide: bool,
+    /// The PR or diff pill.
+    pub pill: bool,
+}
+
+/// The widths below which a row's title would have under 200pt beside the columns it keeps.
+const WIDE_MIN: f32 = 960.;
+const PILL_MIN: f32 = 580.;
+
+pub(crate) fn row_fit(width: f32) -> RowFit {
+    let fits = |min| width <= 0. || width >= min;
+    RowFit { wide: fits(WIDE_MIN), pill: fits(PILL_MIN) }
+}
+
 /// Folds a group, or unfolds it when folded; an empty group has nothing to fold.
 pub(crate) fn fold(folded: &mut HashSet<Col>, col: Col, count: usize) {
     if !folded.remove(&col) && count > 0 {
@@ -597,6 +637,28 @@ mod tests {
         assert!(folded.contains(&Col::Done));
         fold(&mut folded, Col::Done, 2);
         assert!(folded.is_empty());
+    }
+
+    #[test]
+    fn the_list_keeps_its_top_line_when_sessions_above_it_move() {
+        let before = vec![item("a", Some(Status::Working), false, 0), item("b", Some(Status::Working), false, 1)];
+        let old = entries(&arrange(&before, &Filters::default()), &HashSet::new());
+        let top = old.iter().position(|e| *e == Entry::Head(Col::InReview)).unwrap();
+        let at = anchor(&old, &before, top).unwrap();
+        let after = vec![item("a", Some(Status::Done), false, 0), item("b", Some(Status::Done), false, 1)];
+        let new = entries(&arrange(&after, &Filters::default()), &HashSet::new());
+        assert_eq!(new[find(&new, &after, &at).unwrap()], Entry::Head(Col::InReview));
+        let row = anchor(&old, &before, 3).unwrap();
+        assert_eq!(row, Anchor::Row("a".into()));
+        assert_eq!(new[find(&new, &after, &row).unwrap()], Entry::Row(0));
+    }
+
+    #[test]
+    fn a_narrow_list_drops_the_rows_wide_columns_then_their_pill() {
+        assert_eq!(row_fit(1150.), RowFit { wide: true, pill: true });
+        assert_eq!(row_fit(770.), RowFit { wide: false, pill: true });
+        assert_eq!(row_fit(500.), RowFit { wide: false, pill: false });
+        assert_eq!(row_fit(0.), RowFit { wide: true, pill: true }, "not measured yet");
     }
 
     #[test]

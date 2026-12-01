@@ -1,4 +1,4 @@
-use super::logic::{Col, Item, Quick, quick};
+use super::logic::{Col, Item, Quick, quick, row_fit};
 use super::side::Extra;
 use super::{Activity, ActivityEvent};
 use crate::util::{ago, now_ms};
@@ -147,6 +147,7 @@ impl Activity {
     pub(super) fn activity_row_body(&self, item: &Item, extra: &Extra, cx: &mut Context<Self>) -> Stateful<Div> {
         let id = item.id.clone();
         let previewed = self.previewed.as_deref() == Some(item.id.as_str());
+        let fit = row_fit(f32::from(self.list.viewport_bounds().size.width));
         let lead = div()
             .flex_1()
             .min_w_0()
@@ -157,7 +158,7 @@ impl Activity {
             .child(div().size(px(14.)).flex_none().flex().items_center().justify_center().child(item_glyph(item, 14.)))
             .child(div().flex_none().max_w(relative(0.72)).truncate().font_weight(FontWeight::MEDIUM).text_color(TEXT).child(item.title.clone()))
             .children(self.activity_say(item, extra));
-        let wide = self.previewed.is_none().then(|| {
+        let wide = fit.wide.then(|| {
             let project = div()
                 .w(px(112.))
                 .flex_none()
@@ -173,7 +174,7 @@ impl Activity {
             });
             [project, agent, branch]
         });
-        let pill = div().w(px(PILL_W)).flex_none().min_w_0().flex().justify_end().children(self.activity_pill(extra));
+        let pill = fit.pill.then(|| div().w(px(PILL_W)).flex_none().min_w_0().flex().justify_end().children(self.activity_pill(extra)));
         let age = div().w(px(AGE_W)).flex_none().flex().justify_end().whitespace_nowrap().child(ago(item.at, now_ms()));
         let actions = div().w(px(ACTIONS_W)).flex_none().flex().justify_end().gap(px(6.)).children(self.activity_actions(item, extra, cx));
         div()
@@ -195,7 +196,7 @@ impl Activity {
             .when(!previewed, |d| d.hover(|s| s.bg(FILL_1)))
             .child(lead.text_size(px(13.)).line_height(px(18.)))
             .children(wide.into_iter().flatten())
-            .child(pill)
+            .children(pill)
             .child(age)
             .child(actions)
             .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
@@ -220,8 +221,11 @@ impl Activity {
                     .children(code),
             );
         }
-        if let Some(p) = extra.ask.as_ref().filter(|p| p.questions().is_empty()) {
-            return Some(say().overflow_hidden().whitespace_nowrap().child(ask_line(p)));
+        if let Some(p) = extra.ask.as_ref() {
+            return Some(match p.questions().first() {
+                None => say().overflow_hidden().whitespace_nowrap().child(ask_line(p)),
+                Some(q) => say().truncate().child(q.question.clone()),
+            });
         }
         (!item.note.is_empty()).then(|| say().truncate().child(item.note.clone()))
     }
