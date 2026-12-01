@@ -111,8 +111,10 @@ func Read(path string, offset, max int64) (data []byte, size int64, truncated bo
 	if err != nil {
 		return nil, 0, false, err
 	}
-	if _, err = f.Seek(offset, io.SeekStart); err != nil {
-		return nil, 0, false, err
+	if offset > 0 {
+		if _, err = f.Seek(offset, io.SeekStart); err != nil {
+			return nil, 0, false, err
+		}
 	}
 	data, err = io.ReadAll(io.LimitReader(f, max))
 	if err != nil {

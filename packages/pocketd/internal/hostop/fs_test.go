@@ -116,6 +116,22 @@ func TestReadFromAnOffsetSaysWhetherMoreFollows(t *testing.T) {
 	}
 }
 
+func TestReadFromTheStartTakesWhatAPipeIsGiven(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "p")
+	if err := exec.Command("mkfifo", path).Run(); err != nil {
+		t.Skip("no mkfifo here:", err)
+	}
+	go func() {
+		if f, err := os.OpenFile(path, os.O_WRONLY, 0); err == nil {
+			f.WriteString("hi")
+			f.Close()
+		}
+	}()
+	if data, _, _, err := Read(path, 0, 10); err != nil || string(data) != "hi" {
+		t.Fatalf("%q %v", data, err)
+	}
+}
+
 func TestWriteWithCreateRefusesAnExistingFile(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "f")
 	if err := Write(path, []byte("one"), true); err != nil {

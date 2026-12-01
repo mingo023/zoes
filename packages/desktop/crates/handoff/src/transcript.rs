@@ -93,12 +93,11 @@ pub fn moved(text: &str, from: &str, to: &str) -> String {
     while let Some(at) = rest.find(from) {
         let after = &rest[at + from.len()..];
         let whole = !after.starts_with(|c: char| c.is_alphanumeric() || matches!(c, '-' | '_' | '.'));
-        let value = rest[..at].ends_with('"') && !rest[..at].ends_with("\\\"");
         out.push_str(&rest[..at]);
         out.push_str(if whole { to } else { from });
         rest = after;
         if whole && was != now {
-            let (under, more) = rest.split_at(path_end(rest, value));
+            let (under, more) = rest.split_at(path_end(rest));
             out.push_str(&under.replace(was, now));
             rest = more;
         }
@@ -106,18 +105,15 @@ pub fn moved(text: &str, from: &str, to: &str) -> String {
     out + rest
 }
 
-/// Where a path that runs on in JSON text `s` ends: at the end of the string or an escape other than `\\` when the path
-/// is a whole JSON `value`. Inside prose it ends at a quote, a space or punctuation as well, so there a space inside a
-/// folder's name ends it, and past it the separators stay as they were.
-fn path_end(s: &str, value: bool) -> usize {
+/// Where a path that runs on in JSON text `s` ends: at a quote, a space, punctuation, or an escape other than `\\`.
+/// A message may go on past a path, so a space inside a folder's name ends it too, and past it the separators stay.
+fn path_end(s: &str) -> usize {
     let b = s.as_bytes();
     let mut i = 0;
     while i < b.len() {
         match b[i] {
             b'\\' if b.get(i + 1) == Some(&b'\\') => i += 2,
-            b'\\' | b'"' => break,
-            _ if value => i += 1,
-            b'\'' | b'`' | b',' | b';' | b'(' | b')' | b'[' | b']' | b'{' | b'}' | b'<' | b'>' | b'|' => break,
+            b'\\' | b'"' | b'\'' | b'`' | b',' | b';' | b'(' | b')' | b'[' | b']' | b'{' | b'}' | b'<' | b'>' | b'|' => break,
             c if c.is_ascii_whitespace() => break,
             _ => i += 1,
         }
@@ -180,7 +176,7 @@ fn frame(piece: &[u8]) -> std::io::Result<Vec<u8>> {
 
 #[cfg(test)]
 mod tests {
-    use super::{FRAME, carry, claude_slug, find, moved, native, paths};
+    use super::{FRAME, carry, claude_slug, codex_home, find, moved, native, paths};
     use crate::testing::{folder, scratch};
 
     #[test]
@@ -212,13 +208,21 @@ mod tests {
     }
 
     #[test]
+    fn codex_home_is_the_hosts_codex_home_variable_or_its_dot_codex() {
+        let mut host = folder("/h");
+        assert_eq!(codex_home(&host).unwrap(), "/h/.codex");
+        host.var = |name| (name == "CODEX_HOME").then(|| "/elsewhere/codex".into());
+        assert_eq!(codex_home(&host).unwrap(), "/elsewhere/codex");
+    }
+
+    #[test]
     fn a_file_under_the_folder_takes_the_destinations_separators_up_to_where_its_path_ends() {
         let mac = r#"{"file":"/Users/me/app/src/a.rs","said":"see /Users/me/app/src/a.rs, then \"/Users/me/app/b\""}"#;
         let windows = r#"{"file":"C:\\Users\\me\\w\\src\\a.rs","said":"see C:\\Users\\me\\w\\src\\a.rs, then \"C:\\Users\\me\\w\\b\""}"#;
         assert_eq!(moved(mac, "/Users/me/app", &native("C:/Users/me/w")), windows);
         assert_eq!(moved(windows, &native("C:/Users/me/w"), "/Users/me/app"), mac);
-        let spaced = r#"{"file":"C:\\Users\\me\\w\\My Files\\a.rs","said":"see C:\\Users\\me\\w\\My Files"}"#;
-        assert_eq!(moved(spaced, &native("C:/Users/me/w"), "/Users/me/app"), r#"{"file":"/Users/me/app/My Files/a.rs","said":"see /Users/me/app/My Files"}"#);
+        let two = r#"{"said":"/Users/me/app/a.rs and/or /Users/me/app/b.rs"}"#;
+        assert_eq!(moved(two, "/Users/me/app", &native("C:/Users/me/w")), r#"{"said":"C:\\Users\\me\\w\\a.rs and/or C:\\Users\\me\\w\\b.rs"}"#);
         let printed = r#"{"cmd":"printf '/Users/me/app\\n'"}"#;
         assert_eq!(moved(printed, "/Users/me/app", "/home/dev/w"), r#"{"cmd":"printf '/home/dev/w\\n'"}"#);
     }

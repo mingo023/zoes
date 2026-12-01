@@ -436,7 +436,11 @@ pub(crate) fn host_of(id: &str) -> Option<&str> {
 /// `None` while a host isn't connected.
 fn machine(id: &str) -> Option<Arc<dyn handoff::Host>> {
     if id == THIS_MAC {
-        return Some(Arc::new(handoff::Local { home: crate::modals::form::home(), shared: crate::modals::form::shared() }));
+        return Some(Arc::new(handoff::Local {
+            home: crate::modals::form::home(),
+            shared: crate::modals::form::shared(),
+            var: |name| std::env::var(name).ok(),
+        }));
     }
     hosts::remote::connected(id).map(|c| c as Arc<dyn handoff::Host>)
 }

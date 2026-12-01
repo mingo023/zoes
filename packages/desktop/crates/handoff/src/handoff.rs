@@ -144,6 +144,8 @@ pub struct Local {
     pub home: String,
     /// Anywhere's shared home here, which holds its worktrees and accounts.
     pub shared: String,
+    /// An environment variable's value here; a test gives its own.
+    pub var: fn(&str) -> Option<String>,
 }
 
 impl Host for Local {
@@ -221,7 +223,7 @@ impl Host for Local {
     }
 
     fn env(&self, name: &str) -> io::Result<Option<String>> {
-        Ok(std::env::var(name).ok())
+        Ok((self.var)(name))
     }
 
     fn home(&self) -> io::Result<String> {
@@ -361,7 +363,7 @@ pub(crate) mod testing {
 
     /// A machine that is a folder on this Mac: commands run here, with `home` as their home.
     pub fn folder(home: &str) -> Local {
-        Local { home: home.into(), shared: format!("{home}/.zoes") }
+        Local { home: home.into(), shared: format!("{home}/.zoes"), var: |_| None }
     }
 
     /// The Mac that `repos` made the clone `mac` on, as a machine.
