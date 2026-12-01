@@ -1,4 +1,4 @@
-use super::logic::{Col, Item, Quick, quick, row_fit};
+use super::logic::{Col, Item, Quick, quick};
 use super::side::Extra;
 use super::{Activity, ActivityEvent};
 use crate::util::{ago, now_ms};
@@ -147,7 +147,6 @@ impl Activity {
     pub(super) fn activity_row_body(&self, item: &Item, extra: &Extra, cx: &mut Context<Self>) -> Stateful<Div> {
         let id = item.id.clone();
         let previewed = self.previewed.as_deref() == Some(item.id.as_str());
-        let fit = row_fit(f32::from(self.list.viewport_bounds().size.width));
         let lead = div()
             .flex_1()
             .min_w_0()
@@ -158,7 +157,7 @@ impl Activity {
             .child(div().size(px(14.)).flex_none().flex().items_center().justify_center().child(item_glyph(item, 14.)))
             .child(div().flex_none().max_w(relative(0.72)).truncate().font_weight(FontWeight::MEDIUM).text_color(TEXT).child(item.title.clone()))
             .children(self.activity_say(item, extra));
-        let wide = fit.wide.then(|| {
+        let wide = self.fit.wide.then(|| {
             let project = div()
                 .w(px(112.))
                 .flex_none()
@@ -174,7 +173,7 @@ impl Activity {
             });
             [project, agent, branch]
         });
-        let pill = fit.pill.then(|| div().w(px(PILL_W)).flex_none().min_w_0().flex().justify_end().children(self.activity_pill(extra)));
+        let pill = self.fit.pill.then(|| div().w(px(PILL_W)).flex_none().min_w_0().flex().justify_end().children(self.activity_pill(extra)));
         let age = div().w(px(AGE_W)).flex_none().flex().justify_end().whitespace_nowrap().child(ago(item.at, now_ms()));
         let actions = div().w(px(ACTIONS_W)).flex_none().flex().justify_end().gap(px(6.)).children(self.activity_actions(item, extra, cx));
         div()

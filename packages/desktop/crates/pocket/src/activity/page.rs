@@ -1,5 +1,5 @@
 use super::Activity;
-use super::logic::Entry;
+use super::logic::{Entry, row_fit};
 use crate::desktop::Desktop;
 use gpui_kit::*;
 use std::time::Instant;
@@ -7,6 +7,7 @@ use theme::*;
 
 impl Render for Activity {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.fit = row_fit(f32::from(self.list.viewport_bounds().size.width));
         let rows = list(
             self.list.clone(),
             cx.processor(|this, ix, window, cx| match this.entries.get(ix).copied() {

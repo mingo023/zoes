@@ -19,7 +19,7 @@ use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::*;
 pub(crate) use logic::Menu;
 use logic::{
-    Anchor, Col, Entry, Escape, Filters, Grouped, Item, anchor, entries, escape, find, marks_seen, note, opens_preview, rest_note, retry_prompt, values,
+    Anchor, Col, Entry, Escape, Filters, Grouped, Item, RowFit, anchor, entries, escape, find, marks_seen, note, opens_preview, rest_note, retry_prompt, values,
 };
 use motion::Motion;
 use side::{Drawer, Extra, PrTag, Side};
@@ -57,6 +57,8 @@ pub struct Activity {
     folded: HashSet<Col>,
     entries: Vec<Entry>,
     list: ListState,
+    /// Read from the list's width before it draws: its rows can't, while it lays them out.
+    fit: RowFit,
     /// Shared with the rows' prepaint, which says where each was drawn.
     motion: Rc<RefCell<Motion>>,
     search: Entity<InputState>,
@@ -91,6 +93,7 @@ impl Activity {
             folded: HashSet::new(),
             entries: Vec::new(),
             list: ListState::new(0, ListAlignment::Top, px(OVERDRAW)),
+            fit: logic::row_fit(0.),
             motion: Rc::default(),
             search,
             reply,
