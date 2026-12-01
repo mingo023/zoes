@@ -1,2 +1,6 @@
 packages:
   - packages/*
+  - packages/cloudspike/worker
+allowBuilds:
+  esbuild: false
+  workerd: false
