@@ -35,6 +35,7 @@ extension NewSessionView {
         .overlay(shape.strokeBorder(Palette.line.color, lineWidth: Border.width))
         .floatingShadow()
         .coordinateSpace(.named(Self.composerSpace))
+        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named(Self.screenSpace)).minY } action: { composerTop = $0 }
         .overlay(alignment: .topLeading) { composerMenu }
     }
 
@@ -148,6 +149,7 @@ extension NewSessionView {
             }
             Spacer(minLength: 0)
         }
+        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named(Self.screenSpace)).minY } action: { placeRowTop = $0 }
         .overlay(alignment: .topLeading) { placeMenu }
     }
 
@@ -176,6 +178,7 @@ extension NewSessionView {
     @ViewBuilder
     private var composerMenu: some View {
         if let open, [.attach, .agent, .model, .access].contains(open) {
+            let gap: CGFloat = open == .attach ? -16 : 12
             Group {
                 switch open {
                 case .attach: AttachMenuStandIn()
@@ -184,7 +187,8 @@ extension NewSessionView {
                 default: accessMenu
                 }
             }
-            .anchoredAbove(gap: open == .attach ? -16 : 12)
+            .environment(\.popoverRoom, composerTop.map { $0 - gap - Space.s })
+            .anchoredAbove(gap: gap)
             .transition(.scale(scale: 0.96, anchor: .bottomLeading).combined(with: .opacity))
         }
     }
@@ -195,6 +199,7 @@ extension NewSessionView {
             Group {
                 if open == .place { placeChoices } else { projectChoices }
             }
+                .environment(\.popoverRoom, placeRowTop.map { $0 - 8 - Space.s })
                 .anchoredAbove(gap: 8)
                 .transition(.scale(scale: 0.96, anchor: .bottomLeading).combined(with: .opacity))
         }
