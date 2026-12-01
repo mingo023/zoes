@@ -1190,7 +1190,10 @@ impl View {
                         working::not_delivered(SharedString::from(format!("retry-{id}")), text)
                             .on_click(cx.listener(move |this, _, _, cx| this.retry(send, cx)))
                     });
-                    let action = |tip: &'static str| {
+                    let commands: Vec<u64> = s.outgoing.after_turn().map(|c| c.id).collect();
+                    // One Send now takes every steer, so a waiting command makes any of them stop the turn.
+                    let tip = if commands.is_empty() { "Have it read them now, not after this step" } else { "Stop this turn and run what waits now" };
+                    let action = || {
                         (send_now && !s.outgoing.sending_now()).then(|| {
                             user_bubble::send_now(&id, tip)
                                 .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(ViewEvent::Command(Command::SendNow))))
@@ -1203,12 +1206,11 @@ impl View {
                         if waiting.last() != Some(&p.id) {
                             return div();
                         }
-                        user_bubble::waiting(who, waiting.len(), action("Have it read them now, not after this step"))
+                        user_bubble::waiting(who, waiting.len(), action())
                     });
-                    let commands: Vec<u64> = s.outgoing.after_turn().map(|c| c.id).collect();
                     let under = under.or_else(|| {
                         let last = commands.last() == Some(&p.id);
-                        commands.contains(&p.id).then(|| user_bubble::after_turn(who, if last { action("Stop this turn and run it now") } else { None }))
+                        commands.contains(&p.id).then(|| user_bubble::after_turn(who, if last { action() } else { None }))
                     });
                     let dim = p.delivery == Delivery::Failed || under.is_some();
                     let colours = quote_colours(&mut view.code, &id, &p.text, &mut highlight);

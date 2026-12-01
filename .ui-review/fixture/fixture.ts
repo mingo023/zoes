@@ -988,6 +988,7 @@ const exit = (ws: Ws, agentId: string) => {
 const clear = (ws: Ws, agentId: string) => {
   clearInterval(streams.get(agentId));
   streams.delete(agentId);
+  commands.delete(agentId);
   const s = summaries.find((s) => s.id === agentId);
   if (s) s.resets += 1;
   update(ws, agentId, "idle");
@@ -1506,6 +1507,7 @@ Bun.serve({
           item(ws, f.agentId, { id: `r-${Date.now()}`, kind: "result", ok: false, durationMs: 0, error: "Interrupted" });
           update(ws, f.agentId, "idle");
           runCommands(ws, f.agentId);
+          takeSteers(ws, f.agentId);
         } else if (steers.has(f.agentId)) {
           clearInterval(streams.get(f.agentId));
           streams.delete(f.agentId);
