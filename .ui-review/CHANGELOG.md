@@ -1,5 +1,17 @@
 # UI Review Changelog
 
+## 2026-12-01 · ab840b4a · final-head re-review of card/drawer (verifies the Codex-review fixes landed)
+- passed: card 8.38%, drawer 8.12% — no new defects; both real findings from the prior entry (28f6d161) confirmed fixed by pixel
+- failed: none
+- skipped: all other screens (caller narrowed scope to card/drawer with captures and designs already named; same precedent as this file's 28f6d161/2026-11-19/2026-11-13 entries — did not run scope.py)
+- designs: card=332a2bafa834 (`empty.png`, light board — a different board than the prior entry's card design), drawer=1e4acc9ac3f8 (`dark-preview.png`, byte-identical to the prior entry's drawer design)
+- trigger: since 28f6d161 (3 "fix: address Codex review" commits — 044d0c56, ad1118b5, ab840b4a — landed on top of the feature): activity.rs, activity/{card,column,filter_bar,head,logic,page,panel,row,side}.rs, theme/theme.rs, 7 `state-*.svg` icons
+- measured: caller supplied the captures, not rebuilt — card=`.audit/final-light/impl-card.png` (light), drawer=`.audit/after-r3/impl-drawer.png` (dark). `compare.py --width 1440` against each 1440×900 design PNG
+- confirmed fixed by pixel: drawer composer placeholder now reads "Reply to Codex…" (capital C) on both sides — `activity.rs:288` now routes the provider through `row::agent_short()` before `activity.rs:186`'s `format!("Reply to {to}…")`, instead of the prior raw lowercase provider id. Card's "Turn failed · exit 1" row stays on one line in both light and dark, no longer wrapping to a second line
+- not a defect, dominates both %: same cause as every prior card/drawer entry — the two captures use independent datasets (static mock vs. the app's own capture fixture), so status counts/session order/+/- numbers disagree (card: design Idle 3 vs. fixture 2, "10 sessions" vs. "9"; drawer: design Done 2 vs. fixture's own working/done split) and cascade downstream, shifting rows. Also present: the decided deviations already on record (Working/Idle hint copy reworded for the `avoid_list` test, no "Seen" box in the preview, short brand names in the agent column, project/agent/branch columns dropped below 960pt list width with the preview open) and 1-3px font/anti-aliasing offsets in the sidebar header, filter pill buttons, and Changes file list (text identical, position shifted a few px only)
+- by-eye row check (asked for explicitly this round, not just the %): walked every row in both screens at crop resolution — no wrapping, truncation, or clipping beyond the one already-fixed case above; the long Bash-command text (`pnpm test --filter…`) truncates at the same point on both sides; columns dropped below 960pt list width (with the preview open) end cleanly, not mid-word
+- evidence: `.ui-review/shots/impl-card-compare.png`, `.ui-review/shots/impl-drawer-compare.png`, plus crops under the same directory (`crop-header`, `crop-sidebar`, `crop-filters`, `crop-needsyou`, `crop-composer`, `crop-drawerlist`)
+
 ## 2026-12-01 · 28f6d161 · caller-requested check of card/drawer (redesign-activity-section, PNG designs)
 - passed: card 8.71% (no real defect found; see note)
 - failed: drawer 8.12% — reply placeholder capitalization
