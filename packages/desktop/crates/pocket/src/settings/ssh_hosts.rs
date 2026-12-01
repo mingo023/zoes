@@ -245,10 +245,11 @@ impl Settings {
                     let row = host_row(n + usize::from(show_here), tile(glyph, *colour, 28.), shown.clone(), line, link_color(link))
                         .children(self.row_meters(&h.id, online, running(&h.id)))
                         .child(actions_column().child(actions));
-                    let row = self.pickable(&h.id, row, cx);
                     let panel = list.filter(|_| editing.is_none()).cloned().map(|list| self.checklist_panel(i, &h.id, &shown_name, &list, cx));
                     let form = editing.map(|e| edit_form(e, &h.target, &shown_name, cx));
-                    div().flex().flex_col().child(row).when(typing, |d| d.child(self.password_form(&h.name, cx))).children(form).children(panel)
+                    // A highlight on the row alone would end flush above the panel's card and fuse with it.
+                    let block = div().flex().flex_col().child(row).when(typing, |d| d.child(self.password_form(&h.name, cx))).children(form).children(panel);
+                    self.pickable(&h.id, block, cx)
                 },
             );
         let filter = filtering.then(|| filter_field(&self.projects.hosts_filter));
