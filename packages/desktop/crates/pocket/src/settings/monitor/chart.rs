@@ -67,27 +67,6 @@ pub(super) fn chart(traces: Vec<Trace>, ages: Vec<f32>, max: f32, bands: bool) -
     .size_full()
 }
 
-pub(super) fn sparkline(values: Vec<f32>, ages: Vec<f32>, max: f32, color: Hsla) -> impl IntoElement {
-    canvas(
-        |_, _, _| (),
-        move |b, _, window, _| {
-            let (w, h) = (f32::from(b.size.width), f32::from(b.size.height));
-            let pts = points(&values, &ages, max, w, h - 1.);
-            if pts.len() < 2 {
-                return;
-            }
-            let at = |(x, y): (f32, f32)| point(b.origin.x + px(x), b.origin.y + px(y + 0.5));
-            let mut line = PathBuilder::stroke(px(1.));
-            line.move_to(at(pts[0]));
-            pts[1..].iter().for_each(|&p| line.line_to(at(p)));
-            if let Ok(path) = line.build() {
-                window.paint_path(path, color);
-            }
-        },
-    )
-    .size_full()
-}
-
 #[cfg(test)]
 mod tests {
     use super::{points, top};

@@ -1,7 +1,7 @@
 //! The selected host's header and its CPU, Memory, Disk and Network cards.
 
-use super::chart::{Trace, chart, sparkline, top};
-use super::{HostFacts, agents, ago, cpu_line, disk_line, gb, mem_line, net_line, rate, size};
+use super::chart::{Trace, chart, top};
+use super::{HostFacts, ago, cpu_line, disk_line, gb, live_line, mem_line, net_line, rate, size, too_old};
 use crate::settings::Settings;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -400,69 +400,70 @@ fn network_card(s: &Stats, now: &Sample, samples: &[Sample], live: bool) -> Div 
     )
 }
 
-/// The row's summary pieces: `CPU 31%`, `RAM 18.4/36 GB`, `3 agents`, the first two coloured past their thresholds.
-pub(super) fn summary(now: &Sample, s: &Stats, running: usize) -> Div {
-    let piece = |label: &'static str, value: String, rest: String, level: Level| {
-        div()
-            .flex()
-            .items_baseline()
-            .gap(px(4.))
-            .child(div().text_color(TEXT_3).child(label))
-            .child(div().flex().child(div().text_color(level_color(level, TEXT_2)).child(value)).child(div().text_color(TEXT_3).child(rest)))
-    };
-    let sep = || div().text_color(TEXT_4).child("\u{b7}");
+/// The Hosts table's CPU, Memory, Agents and actions columns, as wide in its head as in each row.
+pub(in crate::settings) const COLUMNS: [f32; 4] = [60., 112., 56., 132.];
+
+pub(in crate::settings) fn column(w: f32) -> Div {
+    div().flex_none().w(px(w)).flex().justify_end().items_baseline().whitespace_nowrap()
+}
+
+fn dash() -> Div {
+    div().text_color(TEXT_4).child("\u{2014}")
+}
+
+/// The table's head, its labels over the columns the rows fill.
+pub(in crate::settings) fn table_head() -> Div {
+    let [cpu, memory, agents, actions] = COLUMNS;
     div()
+        .px(px(14.))
+        .py(px(8.))
         .flex()
-        .items_baseline()
-        .gap(px(6.))
-        .text_size(px(12.))
-        .whitespace_nowrap()
-        .child(piece("CPU", format!("{:.0}%", now.cpu), String::new(), Level::of(now.cpu)))
-        .child(sep())
-        .child(piece("RAM", gb(now.mem_used), format!("/{} GB", gb(s.mem.total)), Level::of(now.mem_pct)))
-        .child(sep())
-        .child(div().text_color(TEXT_3).child(agents(running)))
+        .items_center()
+        .gap(px(12.))
+        .text_size(px(11.5))
+        .text_color(TEXT_3)
+        .border_b(px(0.5))
+        .border_color(SEPARATOR)
+        .child(div().flex_none().w(px(28.)))
+        .child(div().flex_1().child("Host"))
+        .child(column(cpu).child("CPU"))
+        .child(column(memory).child("Memory"))
+        .child(column(agents).child("Agents"))
+        .child(div().flex_none().w(px(actions)))
+}
+
+/// A row's CPU, Memory and Agents cells, dashes for a host that has nothing to report.
+pub(in crate::settings) fn no_cells() -> [Div; 3] {
+    let [cpu, memory, agents, _] = COLUMNS;
+    [column(cpu).child(dash()), column(memory).child(dash()), column(agents).child(dash())]
 }
 
 impl Settings {
-    /// What a host's row shows of its readings: the summary and the CPU, RAM and NET lines; greyed with when it was last
-    /// seen once it's offline, and why there are none from a pocketd that can't report them.
-    pub(in crate::settings) fn row_metrics(&self, id: &str, online: bool, version: Option<&str>, running: usize) -> Option<Div> {
-        let m = &self.monitor;
-        if m.watch.reach.get(id).is_some_and(|r| !r.stats) {
-            let text = match version.filter(|v| !v.is_empty()) {
-                Some(v) => format!("pocketd {v} \u{b7} update needed for metrics"),
-                None => "Update needed for metrics".into(),
-            };
-            return Some(div().flex_none().text_size(px(12.)).text_color(TEXT_3).child(text));
+    /// A row's CPU and Memory cells from its newest reading, past their thresholds in colour, and its agents while online.
+    pub(in crate::settings) fn row_cells(&self, id: &str, online: bool, running: usize) -> [Div; 3] {
+        let [cpu, memory, agents, _] = COLUMNS;
+        let [no_cpu, no_memory, no_agents] = no_cells();
+        let agents = if online { column(agents).child(running.to_string()) } else { no_agents };
+        let series = self.monitor.watch.series.get(id).filter(|_| online);
+        let Some((latest, now)) = series.and_then(|s| Some((s.latest()?, s.now()?))) else { return [no_cpu, no_memory, agents] };
+        let cpu = column(cpu).text_color(level_color(Level::of(now.cpu), TEXT)).child(format!("{:.0}%", now.cpu));
+        let memory = column(memory)
+            .child(div().text_color(level_color(Level::of(now.mem_pct), TEXT)).child(gb(now.mem_used)))
+            .child(div().text_size(px(11.)).text_color(TEXT_4).child(format!("/{} GB", gb(latest.mem.total))));
+        [cpu, memory, agents]
+    }
+
+    /// A row's second line from what the host reported, or `None` to keep its link's own: when an offline host was last
+    /// heard from, why a pocketd too old has no readings, or what the machine is.
+    pub(in crate::settings) fn reading_line(&self, id: &str, online: bool, version: Option<&str>) -> Option<String> {
+        let watch = &self.monitor.watch;
+        let latest = watch.series.get(id).and_then(Series::latest);
+        if !online {
+            return latest.map(|s| format!("Offline \u{b7} last seen {} ago", seen_ago(s.t)));
         }
-        let series = m.watch.series.get(id)?;
-        let (latest, now) = (series.latest()?, series.now()?);
-        let samples = series.samples();
-        let grey = !online;
-        let spark = |label: &'static str, values: Vec<f32>, max: f32, level: Level| {
-            let color = if grey { Hsla::from(TEXT_4) } else { level_color(level, TEXT_3).into() };
-            div()
-                .flex()
-                .items_center()
-                .gap(px(5.))
-                .child(div().text_size(px(10.)).text_color(TEXT_4).child(label))
-                .child(div().w(px(44.)).h(px(14.)).child(sparkline(values, ages(&samples), max, color)))
-        };
-        let down: Vec<f32> = samples.iter().map(|s| s.net_down as f32).collect();
-        let net_max = top(&[&down], 1e5);
-        let sparks = div()
-            .flex()
-            .items_center()
-            .gap(px(10.))
-            .child(spark("CPU", samples.iter().map(|s| s.cpu).collect(), 100., Level::of(now.cpu)))
-            .child(spark("RAM", samples.iter().map(|s| s.mem_pct).collect(), 100., Level::of(now.mem_pct)))
-            .child(spark("NET", down, net_max, Level::Normal));
-        let text = if online {
-            summary(&now, latest, running)
-        } else {
-            div().text_size(px(12.)).text_color(TEXT_3).child(format!("Last seen {} ago", seen_ago(latest.t)))
-        };
-        Some(div().flex_none().flex().items_center().gap(px(16.)).child(text).child(sparks))
+        if watch.reach.get(id).is_some_and(|r| !r.stats) {
+            return Some(too_old(version));
+        }
+        latest.and_then(|s| live_line(id == super::THIS_MAC, s))
     }
 }

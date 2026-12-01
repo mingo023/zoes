@@ -5,6 +5,8 @@ mod cards;
 mod chart;
 mod procs;
 
+pub(super) use cards::{COLUMNS, column, no_cells, table_head};
+
 use super::Settings;
 use super::host::uptime;
 use crate::handoff::THIS_MAC;
@@ -352,6 +354,22 @@ pub(crate) fn net_line(s: &Stats) -> String {
 }
 
 /// How long ago a host last answered: `2h 14m`, `41d 9h`, `12m`.
+/// What a reporting host's row says of it: `Connected · MacBook Pro · M3 Max` for this Mac, which needs no address,
+/// `Connected · Ubuntu 24.04 · up 12d 4h` for another.
+pub(crate) fn live_line(here: bool, s: &Stats) -> Option<String> {
+    let up = (s.boot > 0).then(|| format!("up {}", ago((s.t / 1000 - s.boot).max(0) as u64)));
+    let parts: Vec<String> = if here { vec![s.machine.clone()] } else { [Some(s.system.clone()), up].into_iter().flatten().collect() };
+    let parts: Vec<String> = parts.into_iter().filter(|p| !p.is_empty()).collect();
+    (!parts.is_empty()).then(|| format!("Connected \u{b7} {}", parts.join(" \u{b7} ")))
+}
+
+pub(crate) fn too_old(version: Option<&str>) -> String {
+    match version.filter(|v| !v.is_empty()) {
+        Some(v) => format!("Connected \u{b7} pocketd {v} is too old to report metrics"),
+        None => "Connected \u{b7} pocketd is too old to report metrics".into(),
+    }
+}
+
 pub(crate) fn ago(secs: u64) -> String {
     let (d, h, m) = (secs / 86_400, secs / 3600 % 24, secs / 60 % 60);
     match (d, h) {
@@ -363,7 +381,10 @@ pub(crate) fn ago(secs: u64) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{HostFacts, Level, Reach, Reply, Sample, Stats, THIS_MAC, Volume, Watch, agents, ago, cpu_line, disk_line, gb, mem_line, net_line, rate, size};
+    use super::{
+        HostFacts, Level, Reach, Reply, Sample, Stats, THIS_MAC, Volume, Watch, agents, ago, cpu_line, disk_line, gb, live_line, mem_line, net_line, rate,
+        size, too_old,
+    };
 
     fn vol(mount: &str, used: u64, total: u64) -> Volume {
         Volume { name: mount.into(), mount: mount.into(), used, total }
@@ -437,6 +458,28 @@ mod tests {
         assert_eq!(ago(8040), "2h 14m");
         assert_eq!(ago(41 * 86_400 + 9 * 3600 + 5), "41d 9h");
         assert_eq!(ago(5), "1m");
+    }
+
+    #[test]
+    fn a_row_names_this_macs_chip_and_another_hosts_system_and_uptime() {
+        let s = Stats {
+            t: 900_000_000,
+            boot: 900_000 - 3 * 86_400 - 7200,
+            machine: "MacBook Pro \u{b7} M3 Max".into(),
+            system: "Ubuntu 24.04".into(),
+            ..Stats::default()
+        };
+        assert_eq!(live_line(true, &s).as_deref(), Some("Connected \u{b7} MacBook Pro \u{b7} M3 Max"));
+        assert_eq!(live_line(false, &s).as_deref(), Some("Connected \u{b7} Ubuntu 24.04 \u{b7} up 3d 2h"));
+        let bare = Stats { system: String::new(), boot: 0, machine: String::new(), ..s };
+        assert_eq!(live_line(false, &bare), None);
+        assert_eq!(live_line(true, &bare), None);
+    }
+
+    #[test]
+    fn a_pocketd_too_old_says_its_version_when_it_gave_one() {
+        assert_eq!(too_old(Some("0.9.1")), "Connected \u{b7} pocketd 0.9.1 is too old to report metrics");
+        assert_eq!(too_old(Some("")), "Connected \u{b7} pocketd is too old to report metrics");
     }
 
     #[test]

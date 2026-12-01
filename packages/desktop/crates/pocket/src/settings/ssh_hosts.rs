@@ -2,6 +2,7 @@ use super::catalog::Setting;
 use super::dropdown;
 use super::fields::{filter_field, filter_matches};
 use super::host::{service_line, uptime};
+use super::monitor::{COLUMNS, column, no_cells, table_head};
 use super::projects::FILTER_ABOVE;
 use super::side::{EditSide, HostRow};
 use super::{HostsAct, Settings, SettingsEvent, field_box, row};
@@ -149,7 +150,7 @@ fn host_row(i: usize, tile: Div, name: String, line: String, dot: Token) -> Div 
         .gap(px(1.))
         .child(div().truncate().text_size(px(13.)).font_weight(FontWeight::MEDIUM).text_color(TEXT).child(name))
         .child(line);
-    div().px(px(14.)).py(px(9.)).flex().items_center().gap(px(12.)).when(i > 0, |r| r.border_t(px(0.5)).border_color(SEPARATOR)).child(tile).child(text)
+    div().px(px(14.)).py(px(12.)).flex().items_center().gap(px(12.)).when(i > 0, |r| r.border_t(px(0.5)).border_color(SEPARATOR)).child(tile).child(text)
 }
 
 fn field(label: &'static str, input: &Entity<InputState>) -> Div {
@@ -178,27 +179,24 @@ impl Settings {
     fn host_rows(&self, cx: &mut Context<Self>) -> Div {
         let connected = !self.side.link_down;
         let running = |id: &str| self.side.hosts.agents.get(id).copied().unwrap_or(0);
-        let here_metrics = self.row_metrics(THIS_MAC, connected, self.host.status.as_ref().map(|s| s.version.as_str()), running(THIS_MAC));
+        let version = self.host.status.as_ref().map(|s| s.version.as_str());
+        let here_line = self.reading_line(THIS_MAC, connected, version).filter(|_| connected);
         let here = host_row(
             0,
             tile(LOCAL_ICON, None, 28.),
             "This Mac".into(),
-            service_line(connected, self.host.status.as_ref()),
+            here_line.unwrap_or_else(|| service_line(connected, self.host.status.as_ref())),
             if connected { SUCCESS } else { TEXT_4 },
         )
-        .children(here_metrics)
-        .child(div().flex_none().text_size(px(12.5)).text_color(TEXT_3).child("Here"));
+        .children(self.row_cells(THIS_MAC, connected, running(THIS_MAC)))
+        .child(column(COLUMNS[3]).text_size(px(12.5)).text_color(TEXT_3).child("Here"));
         let here = self.pickable(THIS_MAC, here, cx);
         if self.side.hosts.read_only {
             // The hosts the desktop linked itself before pocketd did, named as it saved them.
-            let saved = self
-                .side
-                .hosts
-                .saved
-                .iter()
-                .enumerate()
-                .map(|(i, name)| host_row(i + 1, tile("server", None, 28.), name.clone(), UPDATE_SERVICE.into(), TEXT_4));
-            return div().flex().flex_col().child(here).children(saved.collect::<Vec<_>>());
+            let saved = self.side.hosts.saved.iter().enumerate().map(|(i, name)| {
+                host_row(i + 1, tile("server", None, 28.), name.clone(), UPDATE_SERVICE.into(), TEXT_4).children(no_cells()).child(column(COLUMNS[3]))
+            });
+            return div().flex().flex_col().child(table_head()).child(here).children(saved.collect::<Vec<_>>());
         }
         let query = self.projects.hosts_filter.read(cx).value().to_string();
         let filtering = self.side.hosts.rows.len() + 1 > FILTER_ABOVE;
@@ -209,7 +207,6 @@ impl Settings {
                 |(n, (i, HostRow { host: h, link, shown, glyph, colour, install, notice, stuck }))| {
                     let link = link.as_ref();
                     let list = install.as_ref();
-                    let line = notice.clone().unwrap_or_else(|| host_line(h, shown, link));
                     let password_form = self.side.hosts.password.as_ref();
                     let typing = password_form.is_some_and(|p| p.host.as_ref() == Some(&h.id));
                     let editing = self.side.hosts.edit.as_ref().filter(|e| e.host.as_ref() == Some(&h.id));
@@ -236,10 +233,14 @@ impl Settings {
                         Some(Link::Online { version, .. }) => Some(version.as_str()),
                         _ => None,
                     };
-                    let metrics = self.row_metrics(&h.id, online, version, running(&h.id));
+                    // Connecting and retrying say what happens next, which beats when it was last seen.
+                    let trying = matches!(link, Some(Link::Connecting | Link::Retrying(_)));
+                    let reading = (!trying).then(|| self.reading_line(&h.id, online, version)).flatten();
+                    let line = notice.clone().or(reading).unwrap_or_else(|| host_line(h, shown, link));
+                    let actions = buttons(button.into_iter().map(IntoElement::into_any_element).chain([more.into_any_element()]));
                     let row = host_row(n + usize::from(show_here), tile(glyph, *colour, 28.), shown.clone(), line, link_color(link))
-                        .children(metrics)
-                        .child(buttons(button.into_iter().map(IntoElement::into_any_element).chain([more.into_any_element()])));
+                        .children(self.row_cells(&h.id, online, running(&h.id)))
+                        .child(column(COLUMNS[3]).child(actions));
                     let row = self.pickable(&h.id, row, cx);
                     let panel = list.filter(|_| editing.is_none()).cloned().map(|list| self.checklist_panel(i, &h.id, &shown_name, &list, cx));
                     let form = editing.map(|e| edit_form(e, &h.target, &shown_name, cx));
@@ -248,7 +249,7 @@ impl Settings {
             );
         let filter = filtering.then(|| filter_field(&self.projects.hosts_filter));
         let here = show_here.then_some(here);
-        div().flex().flex_col().children(filter).children(here).children(remotes.collect::<Vec<_>>())
+        div().flex().flex_col().children(filter).child(table_head()).children(here).children(remotes.collect::<Vec<_>>())
     }
 
     fn run_host_action(&mut self, action: HostAction, t: &Target, cx: &mut Context<Self>) {
