@@ -111,6 +111,7 @@ struct MergeBar: View {
         HStack(spacing: Space.s) {
             Toggle("Delete the worktree after merging", isOn: $deleteAfter)
                 .labelsHidden()
+                .toggleStyle(.switch)
                 .tint(Palette.greenBar.color)
                 .fixedSize()
                 .scaleEffect(0.7, anchor: .leading)

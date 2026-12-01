@@ -29,7 +29,6 @@ struct CardChoiceMenu: View {
                 }
             }
         }
-        .scrollsPastPopoverRoom()
         .frame(width: width)
         .background(Palette.menu.color, in: shape)
         .clipShape(shape)

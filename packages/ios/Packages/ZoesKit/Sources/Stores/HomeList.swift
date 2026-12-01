@@ -157,7 +157,7 @@ public enum HomeList {
     }
 
     /// Mirrors `project::scratch::made`: a folder directly in `<home>/{.anywhere,.zoes}/sessions`.
-    private static func isScratch(_ path: String) -> Bool {
+    public static func isScratch(_ path: String) -> Bool {
         guard let slash = path.lastIndex(of: "/") else { return false }
         let parent = path[..<slash]
         return path.index(after: slash) < path.endIndex && [".anywhere", ".zoes"].contains { parent.hasSuffix("/\($0)/sessions") }

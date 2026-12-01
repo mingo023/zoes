@@ -35,7 +35,6 @@ extension NewSessionView {
         .overlay(shape.strokeBorder(Palette.line.color, lineWidth: Border.width))
         .floatingShadow()
         .coordinateSpace(.named(Self.composerSpace))
-        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named(Self.screenSpace)).minY } action: { composerTop = $0 }
         .overlay(alignment: .topLeading) { composerMenu }
     }
 
@@ -135,7 +134,7 @@ extension NewSessionView {
                 }
             }
             .buttonStyle(.plain)
-            .disabled(workspace.projects.count < 2 && project != nil && !preview.noProject)
+            .disabled(workspace.ownProjects.count < 2 && project != nil && !preview.noProject)
             .accessibilityLabel("Project: \(project?.name ?? "No project")")
             if project != nil {
                 Button { toggle(.place) } label: { placePill }.buttonStyle(.plain)
@@ -149,7 +148,6 @@ extension NewSessionView {
             }
             Spacer(minLength: 0)
         }
-        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named(Self.screenSpace)).minY } action: { placeRowTop = $0 }
         .overlay(alignment: .topLeading) { placeMenu }
     }
 
@@ -178,7 +176,6 @@ extension NewSessionView {
     @ViewBuilder
     private var composerMenu: some View {
         if let open, [.attach, .agent, .model, .access].contains(open) {
-            let gap: CGFloat = open == .attach ? -16 : 12
             Group {
                 switch open {
                 case .attach: AttachMenuStandIn()
@@ -187,8 +184,7 @@ extension NewSessionView {
                 default: accessMenu
                 }
             }
-            .environment(\.popoverRoom, composerTop.map { $0 - gap - Space.s })
-            .anchoredAbove(gap: gap)
+            .anchoredAbove(gap: open == .attach ? -16 : 12)
             .transition(.scale(scale: 0.96, anchor: .bottomLeading).combined(with: .opacity))
         }
     }
@@ -199,7 +195,6 @@ extension NewSessionView {
             Group {
                 if open == .place { placeChoices } else { projectChoices }
             }
-                .environment(\.popoverRoom, placeRowTop.map { $0 - 8 - Space.s })
                 .anchoredAbove(gap: 8)
                 .transition(.scale(scale: 0.96, anchor: .bottomLeading).combined(with: .opacity))
         }
@@ -252,7 +247,7 @@ extension NewSessionView {
     }
 
     private var projectChoices: some View {
-        let own = workspace.projects.map { item in
+        let own = workspace.ownProjects.map { item in
             CardChoice(id: item.path, title: item.name, checked: item.path == draft.project, leading: AnyView(ProjectChip(name: item.name, size: 20))) {
                 draft.pick(project: item.path)
                 open = nil

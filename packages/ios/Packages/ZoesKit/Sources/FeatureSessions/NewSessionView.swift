@@ -13,7 +13,7 @@ enum StartProject: Hashable {
     @MainActor
     func path(in workspace: WorkspaceStore) -> String {
         switch self {
-        case .first: workspace.projects.first?.path ?? ""
+        case .first: workspace.ownProjects.first?.path ?? ""
         case .none: ""
         case .path(let path): path
         }
@@ -35,8 +35,6 @@ struct NewSessionView: View {
     @State var open: NewSessionOpen?
     @State var modelTail: CGFloat = 140
     @State var agentTail: CGFloat = 49
-    @State var composerTop: CGFloat?
-    @State var placeRowTop: CGFloat?
     @FocusState var focused: Bool
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var scheme
@@ -109,12 +107,12 @@ struct NewSessionView: View {
         .onAppear { focused = open == nil && preview.focuses }
         .onChange(of: draft.provider) { _, provider in Task { try? await workspace.loadAccounts(provider: provider.rawValue) } }
         .onChange(of: draft.project) { _, _ in Task { await loadBranches() } }
+        // A menu open above the composer has no room once the keyboard is up.
+        .onChange(of: focused) { _, focused in if focused { open = nil } }
         .animation(reduceMotion ? nil : .spring(duration: 0.28, bounce: 0.12), value: open)
     }
 
     // MARK: Compose
-
-    static let screenSpace = "screen"
 
     private var compose: some View {
         ZStack {
@@ -143,7 +141,6 @@ struct NewSessionView: View {
                 .frame(maxWidth: .infinity)
             }
         }
-        .coordinateSpace(.named(Self.screenSpace))
         .ditherBackground(Dither.newSession(draft.provider.rawValue, dark: scheme == .dark), height: 470)
         .background {
             Color.clear.overlay(alignment: .bottom) {
