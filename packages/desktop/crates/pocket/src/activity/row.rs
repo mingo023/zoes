@@ -1,119 +1,138 @@
 use super::logic::{Col, Item, Quick, quick};
 use super::side::Extra;
 use super::{Activity, ActivityEvent};
-use crate::desktop::alerts::answer_row;
 use crate::util::{ago, now_ms};
-use agents::Permission;
+use agents::{Decision, Permission};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use std::time::Instant;
 use theme::*;
 
-/// A column's mark; Working's spins while `busy`, as a spinner that never stops redraws the window for nothing.
-pub(super) fn col_glyph(col: Col, busy: bool) -> AnyElement {
-    let (name, color) = match col {
-        Col::Idle => ("status-todo", TEXT_4),
-        Col::Working if !busy => {
-            return div().size(px(14.)).flex().flex_none().items_center().justify_center().child(icon("spinner-ring", 12., WORKING)).into_any_element();
-        }
-        Col::Working => {
-            let ring = icon("spinner-ring", 12., WORKING).with_animation(
-                "activity-working",
-                Animation::new(std::time::Duration::from_millis(900)).repeat_synced().with_max_fps(20.),
-                |s, t| s.with_transformation(Transformation::rotate(percentage(t))),
-            );
-            return div().size(px(14.)).flex().flex_none().items_center().justify_center().child(ring).into_any_element();
-        }
-        Col::NeedsYou => return matrix(WAITING_DOT, MATRIX_FULL),
-        Col::Done => return matrix(SUCCESS, MATRIX_FULL),
-        Col::InReview => ("pull-request", GOAL_TEXT),
+const ROW_HEIGHT: f32 = 40.;
+const PILL_W: f32 = 104.;
+const AGE_W: f32 = 32.;
+const ACTIONS_W: f32 = 140.;
+
+/// A status's glyph, turning while `busy`: an animation that never stops redraws the whole window every frame.
+pub(super) fn state_glyph(name: &'static str, color: Token, size: f32, busy: bool) -> AnyElement {
+    let glyph = icon(name, size, color);
+    if !busy {
+        return glyph.into_any_element();
+    }
+    glyph
+        .with_animation(("activity-spin", size as usize), Animation::new(std::time::Duration::from_millis(1600)).repeat_synced().with_max_fps(20.), |s, t| {
+            s.with_transformation(Transformation::rotate(percentage(t)))
+        })
+        .into_any_element()
+}
+
+/// A group's glyph and colour.
+pub(super) fn col_icon(col: Col) -> (&'static str, Token) {
+    match col {
+        Col::NeedsYou => ("state-needs", WAITING),
+        Col::Done => ("state-done", SUCCESS),
+        Col::Working => ("state-working", WORKING),
+        Col::InReview => ("state-review", TEXT_2),
+        Col::Idle => ("state-idle", TEXT_3),
+    }
+}
+
+/// A session's glyph: its group's, but a failed turn and an agent that isn't attached say so.
+pub(super) fn item_glyph(item: &Item, size: f32) -> AnyElement {
+    let (name, color) = match item.status {
+        None => ("state-detached", TEXT_3),
+        Some(_) if item.failed() => ("state-failed", FAILED),
+        Some(_) => col_icon(item.col()),
     };
-    icon(name, 14., color).into_any_element()
+    state_glyph(name, color, size, item.col() == Col::Working)
 }
 
-/// A session's mark: its column's, but a failed turn shows as failed.
-pub(super) fn item_glyph(item: &Item) -> AnyElement {
-    if item.failed() { matrix(FAILED, MATRIX_CROSS) } else { col_glyph(item.col(), true) }
-}
-
-fn matrix(color: Token, lit: u16) -> AnyElement {
-    div().size(px(14.)).flex().flex_none().items_center().justify_center().child(dot_matrix(11., color, lit)).into_any_element()
-}
-
-/// A small outlined tag: a PR, a diff.
-pub(super) fn pill() -> Div {
+/// A small outlined tag, as a row's diff shows.
+fn tag() -> Div {
     div()
         .h(px(20.))
-        .px(px(6.))
+        .px(px(8.))
         .flex()
         .flex_none()
         .items_center()
         .gap(px(4.))
-        .rounded(px(6.))
-        .border(px(0.5))
-        .border_color(SEPARATOR_STRONG)
-        .text_size(px(11.))
-        .text_color(TEXT_3)
+        .rounded(px(10.))
+        .bg(SURFACE)
+        .shadow(vec![ui::ring(SEPARATOR_STRONG, 0.5)])
+        .text_size(px(11.5))
+        .text_color(TEXT_2)
+        .whitespace_nowrap()
 }
 
-/// A card's small button: primary is filled, the rest are tinted.
-fn sm_button(id: SharedString, lead: Option<Svg>, label: impl Into<SharedString>, primary: bool) -> Stateful<Div> {
+/// A 24px pill button: primary is ink, the rest are tinted.
+pub(super) fn sm_button(id: SharedString, lead: Option<&'static str>, label: impl Into<SharedString>, primary: bool) -> Stateful<Div> {
+    let fg = if primary { ON_PRIMARY } else { TEXT };
     let b = div()
         .id(id)
         .h(px(24.))
-        .px(px(9.))
+        .px(px(10.))
         .flex()
         .flex_none()
         .items_center()
-        .gap(px(4.))
-        .rounded(px(7.))
+        .gap(px(5.))
+        .rounded(px(12.))
         .cursor_pointer()
         .text_size(px(12.))
-        .font_weight(FontWeight::SEMIBOLD)
+        .line_height(px(16.))
+        .font_weight(FontWeight::MEDIUM)
         .whitespace_nowrap()
-        .children(lead)
+        .text_color(fg)
+        .children(lead.map(|name| icon(name, 12., fg)))
         .child(label.into());
-    if primary { b.bg(PRIMARY).text_color(ON_PRIMARY).hover(|s| s.opacity(0.9)) } else { b.bg(FILL_3).text_color(TEXT).hover(|s| s.bg(FILL_4)) }
+    if primary {
+        b.bg(PRIMARY).shadow(vec![BoxShadow { inset: true, ..ui::shadow(rgba(0xffffff2e), 1., 0.) }]).hover(|s| s.opacity(0.9))
+    } else {
+        b.bg(FILL_3).hover(|s| s.bg(FILL_4))
+    }
 }
 
-/// A permission ask as "Bash wants to run" over its command.
-pub(super) fn ask_lines(p: &Permission, size: f32) -> Div {
+/// The agent's short name, as its brand gives it, else its id.
+pub(super) fn agent_short(provider: &str) -> String {
+    brand(provider).map_or(provider, |b| b.short).to_string()
+}
+
+/// The project's tile, as the sidebar shows it.
+pub(super) fn badge(mark: &ui::Mark) -> Div {
+    ui::repo_tile(mark, 16., false)
+}
+
+/// "Bash wants to run" before its command in a chip.
+fn ask_line(p: &Permission) -> Div {
     let (verb, what) = p.parts();
-    let lead = div().flex().gap(px(4.)).child(div().font_weight(FontWeight::SEMIBOLD).child(p.tool_name.clone())).child(verb.replacen("Wants", "wants", 1));
-    let code =
-        div().mt(px(4.)).px(px(6.)).py(px(2.)).rounded(px(5.)).bg(rgba(0x00000040)).font_family(MONO).text_size(px(11.5)).line_height(px(14.)).child(what);
-    div().flex().flex_col().items_start().text_size(px(size)).line_height(px(size * 1.45)).text_color(TEXT).child(lead).child(code)
+    let code = div()
+        .min_w_0()
+        .truncate()
+        .px(px(5.))
+        .rounded(px(4.))
+        .bg(FILL_3)
+        .font_family(MONO)
+        .text_size(px(11.5))
+        .line_height(px(16.))
+        .text_color(TEXT_BODY)
+        .child(what);
+    div().flex().items_center().gap(px(6.)).child(div().flex_none().child(format!("{} {}", p.tool_name, verb.replacen("Wants", "wants", 1)))).child(code)
 }
 
 impl Activity {
-    /// The project's lettered tile, as the sidebar shows it.
-    pub(super) fn activity_badge(&self, mark: &ui::Mark) -> Div {
-        ui::repo_tile(mark, 16., false).bg(rgb(0x555555)).text_color(WHITE).shadow(Vec::new())
-    }
-
-    /// The agent's logo and id.
-    pub(super) fn activity_agent(&self, provider: &str) -> Div {
-        div().flex().flex_none().items_center().gap(px(4.)).child(provider_icon(provider, 11., TEXT_3)).child(provider.to_string())
-    }
-
-    pub(super) fn activity_card(&self, col: Col, ix: usize, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let Some(item) = self.grouped.shown(col, ix) else {
+    pub(super) fn activity_row(&self, i: usize, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let Some(item) = self.grouped.items.get(i) else {
             return div().into_any_element();
         };
         let Some(extra) = self.side.extras.get(&item.id) else {
             // Scrolled past what was asked for last frame; the next one asks again.
             window.request_animation_frame();
-            return div().into_any_element();
+            return div().h(px(ROW_HEIGHT)).into_any_element();
         };
         let (motion, id) = (self.motion.clone(), item.id.clone());
-        let card = self.activity_card_body(item, extra, cx).opacity(motion.borrow().opacity(&id, Instant::now()));
-        // The list clips at its top edge, which would cut the first card's hover ring.
+        let row = self.activity_row_body(item, extra, cx).opacity(motion.borrow().opacity(&id, Instant::now()));
         div()
             .w_full()
-            .px(px(8.))
-            .pb(px(8.))
-            .when(ix == 0, |d| d.pt(px(4.)))
-            .child(card)
+            .child(row)
             .on_children_prepainted(move |drawn, window, _| {
                 if let Some(&bounds) = drawn.first()
                     && motion.borrow_mut().drew(&id, bounds, Instant::now())
@@ -124,163 +143,156 @@ impl Activity {
             .into_any_element()
     }
 
-    /// A card on its own, for its place in a column or its copy in flight.
-    pub(super) fn activity_card_body(&self, item: &Item, extra: &Extra, cx: &mut Context<Self>) -> Stateful<Div> {
-        let (col, id) = (item.col(), item.id.clone());
-        let top = div()
+    /// A row on its own, for its place in the list or its copy in flight.
+    pub(super) fn activity_row_body(&self, item: &Item, extra: &Extra, cx: &mut Context<Self>) -> Stateful<Div> {
+        let id = item.id.clone();
+        let previewed = self.previewed.as_deref() == Some(item.id.as_str());
+        let lead = div()
+            .flex_1()
+            .min_w_0()
+            .h_full()
             .flex()
             .items_center()
-            .gap(px(6.))
-            .h(px(16.))
-            .mb(px(6.))
-            .text_size(px(11.))
-            .text_color(TEXT_3)
-            .whitespace_nowrap()
-            .child(self.activity_badge(&extra.mark))
-            .child(div().min_w_0().truncate().child(item.project_name.clone()))
-            .child(self.activity_agent(&item.provider))
-            .child(div().flex_none().ml_auto().child(ago(item.at, now_ms())));
-        let weight = if col == Col::Done { FontWeight::SEMIBOLD } else { FontWeight::MEDIUM };
-        let title = div().text_size(px(13.)).line_height(px(18.)).font_weight(weight).text_color(TEXT).line_clamp(2).child(item.title.clone());
-        let branch = (!item.branch.is_empty()).then(|| {
-            div()
-                .mt(px(4.))
-                .h(px(13.))
+            .gap(px(8.))
+            .child(div().size(px(14.)).flex_none().flex().items_center().justify_center().child(item_glyph(item, 14.)))
+            .child(div().flex_none().max_w(relative(0.72)).truncate().font_weight(FontWeight::MEDIUM).text_color(TEXT).child(item.title.clone()))
+            .children(self.activity_say(item, extra));
+        let wide = self.previewed.is_none().then(|| {
+            let project = div()
+                .w(px(112.))
+                .flex_none()
+                .min_w_0()
                 .flex()
                 .items_center()
-                .gap(px(5.))
-                .text_size(px(11.))
-                .line_height(px(12.8))
-                .font_family(MONO)
-                .text_color(TEXT_3)
-                .child(icon("branch", 11., TEXT_3))
-                .child(div().min_w_0().truncate().child(item.branch.clone()))
+                .gap(px(6.))
+                .child(badge(&extra.mark))
+                .child(div().min_w_0().truncate().child(item.project_name.clone()));
+            let agent = div().w(px(72.)).flex_none().min_w_0().child(ui::agent_label(&item.provider, agent_short(&item.provider)));
+            let branch = div().w(px(160.)).flex_none().min_w_0().flex().items_center().gap(px(5.)).when(!item.branch.is_empty(), |d| {
+                d.child(icon("branch", 12., TEXT_2)).child(div().min_w_0().truncate().font_family(MONO).text_size(px(11.5)).child(item.branch.clone()))
+            });
+            [project, agent, branch]
         });
-        let ask = self.activity_ask_box(item, extra, 12., cx).map(|b| b.mt(px(8.)).px(px(10.)).py(px(8.)).gap(px(7.)));
-        let note = (ask.is_none() && !item.note.is_empty())
-            .then(|| div().mt(px(6.)).text_size(px(12.)).line_height(px(16.8)).text_color(TEXT_3).line_clamp(2).child(item.note.clone()));
-        let pills = self.activity_pills(extra);
-        let quick = self.activity_quick(item, extra, cx);
-        let meta = (!pills.is_empty() || quick.is_some()).then(|| {
-            div().mt(px(8.)).h(px(20.)).flex().items_center().gap(px(6.)).children(pills).children(quick.map(|q| q.ml_auto().my(px(-2.)).mr(px(-4.))))
-        });
-        let previewed = self.previewed.as_deref() == Some(item.id.as_str());
-        let rest = vec![ui::ring(SEPARATOR_STRONG, 0.5)];
+        let pill = div().w(px(PILL_W)).flex_none().min_w_0().flex().justify_end().children(self.activity_pill(extra));
+        let age = div().w(px(AGE_W)).flex_none().flex().justify_end().whitespace_nowrap().child(ago(item.at, now_ms()));
+        let actions = div().w(px(ACTIONS_W)).flex_none().flex().justify_end().gap(px(6.)).children(self.activity_actions(item, extra, cx));
         div()
             .id(SharedString::from(format!("activity-{id}")))
-            .px(px(12.))
-            .py(px(10.))
-            .rounded(px(10.))
-            .bg(SURFACE_SOLID)
-            .shadow(if previewed { vec![ui::ring(Hsla::from(TEXT).opacity(0.4), 1.5)] } else { rest })
+            .w_full()
+            .h(px(ROW_HEIGHT))
+            .pl(px(38.))
+            .pr(px(12.))
+            .flex()
+            .items_center()
+            .gap(px(12.))
+            .border_b_1()
+            .border_color(HAIRLINE)
+            .text_size(px(12.))
+            .line_height(px(16.))
+            .text_color(TEXT_2)
             .cursor_pointer()
-            .when(!previewed, |d| d.hover(|s| s.shadow(vec![ui::ring(FILL_1, 4.), ui::ring(SEPARATOR_STRONG, 0.5)])))
-            .child(top)
-            .child(title)
-            .children(branch)
-            .children(ask)
-            .children(note)
-            .children(meta)
+            .when(previewed, |d| d.bg(SELECTION))
+            .when(!previewed, |d| d.hover(|s| s.bg(FILL_1)))
+            .child(lead.text_size(px(13.)).line_height(px(18.)))
+            .children(wide.into_iter().flatten())
+            .child(pill)
+            .child(age)
+            .child(actions)
             .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
-                // The columns close the drawer on a click; this one opens it instead.
+                // The list closes the preview on a click; a row opens it instead.
                 cx.stop_propagation();
                 cx.emit(ActivityEvent::Preview(id.clone()));
             }))
     }
 
-    /// The tinted box a session that needs you shows: its permission ask with Deny and Allow once, its question, or its failed turn.
-    pub(super) fn activity_ask_box(&self, item: &Item, extra: &Extra, size: f32, cx: &mut Context<Self>) -> Option<Div> {
-        if item.col() != Col::NeedsYou {
-            return None;
-        }
-        let tinted = |bg: Token| div().rounded(px(10.)).bg(bg).flex().flex_col();
-        let id = item.id.clone();
-        // The design pads the answer row 8px all round, past the box's own padding.
-        let row = || div().p(px(8.)).flex().flex_wrap().items_center().gap(px(6.));
-        let text = || div().text_size(px(size)).line_height(px(size * 1.45)).text_color(TEXT);
+    /// What the row says after its title: its ask, its failure, or what it is doing.
+    fn activity_say(&self, item: &Item, extra: &Extra) -> Option<Div> {
+        let say = || div().flex_shrink_1().min_w_0().pl(px(4.)).text_size(px(12.)).line_height(px(16.)).text_color(TEXT_2);
         if item.failed() {
-            let says = text()
-                .flex()
-                .gap(px(4.))
-                .child(div().font_weight(FontWeight::SEMIBOLD).text_color(FAILED_TEXT).child("Turn failed."))
-                .children((!item.note.is_empty()).then(|| item.note.clone()));
-            let again = extra.retry.then(|| {
-                let id = id.clone();
-                sm_button(format!("activity-retry-{id}").into(), None, "Retry", true).on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
-                    cx.stop_propagation();
-                    cx.emit(ActivityEvent::Retry(id.clone()));
-                }))
-            });
-            let dismiss = sm_button(format!("activity-dismiss-{id}").into(), None, "Dismiss", false).on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
-                cx.stop_propagation();
-                cx.emit(ActivityEvent::Seen(id.clone()));
-            }));
-            return Some(tinted(FAILED_BG).child(says).child(row().children(again).child(dismiss)));
+            let code = (!item.note.is_empty())
+                .then(|| div().flex_none().flex().child(" · ").child(div().font_family(MONO).text_size(px(11.5)).child(item.note.clone())));
+            return Some(
+                say()
+                    .flex()
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .child(div().flex_none().font_weight(FontWeight::MEDIUM).text_color(FAILED_TEXT).child("Turn failed"))
+                    .children(code),
+            );
         }
-        let p = extra.ask.as_ref()?;
-        let questions = p.questions();
-        let (ask, answers) = match questions.as_slice() {
-            [] => (ask_lines(p, size), self.activity_answers(&id, p, cx).map(|a| a.p(px(8.)).into_any_element())),
-            [q] if !q.multi_select && !q.options.is_empty() && !self.side.observe_only => {
-                let options = q.options.iter().enumerate().map(|(i, o)| {
-                    let (request, question, label) = (p.request_id.clone(), q.question.clone(), o.label.clone());
-                    sm_button(format!("activity-option-{id}-{i}").into(), None, o.label.clone(), i == 0).on_click(cx.listener(
-                        move |_, _: &ClickEvent, _, cx| {
-                            cx.stop_propagation();
-                            cx.emit(ActivityEvent::AnswerQuestion { request: request.clone(), question: question.clone(), label: label.clone() });
-                        },
-                    ))
-                });
-                (text().child(q.question.clone()), Some(row().children(options).into_any_element()))
-            }
-            [q, ..] => (text().child(q.question.clone()), None),
-        };
-        let answers = answers.unwrap_or_else(|| div().pt(px(4.)).text_size(px(12.)).text_color(TEXT_3).child("Answer it in the session.").into_any_element());
-        Some(tinted(WAITING_BG).child(ask).child(answers))
+        if let Some(p) = extra.ask.as_ref().filter(|p| p.questions().is_empty()) {
+            return Some(say().overflow_hidden().whitespace_nowrap().child(ask_line(p)));
+        }
+        (!item.note.is_empty()).then(|| say().truncate().child(item.note.clone()))
     }
 
-    /// Seen on a turn that ended unseen, Create PR for a branch's changes.
-    fn activity_quick(&self, item: &Item, extra: &Extra, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
+    /// The row's PR, else its uncommitted diff.
+    fn activity_pill(&self, extra: &Extra) -> Option<Div> {
+        if let Some(pr) = &extra.pr {
+            let (name, color) = pr.glyph;
+            return Some(
+                tag()
+                    .bg(ACCENT_BG)
+                    .shadow(Vec::new())
+                    .gap(px(5.))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(ACCENT)
+                    .child(icon(name, 12., color))
+                    .child(pr.word)
+                    .child(div().font_family(MONO).child(format!("#{}", pr.number))),
+            );
+        }
+        let (added, removed) = extra.diff?;
+        Some(tag().child(ui::meta_diff(added, removed, 11.5)))
+    }
+
+    /// Deny and Allow once on an ask, Dismiss and Retry on a failed turn, Seen on an unseen one, Create PR for a branch's changes.
+    fn activity_actions(&self, item: &Item, extra: &Extra, cx: &mut Context<Self>) -> Vec<Stateful<Div>> {
         let id = item.id.clone();
-        Some(match quick(item.col(), &item.branch, extra.diff.is_some(), extra.pr.is_some())? {
-            Quick::Seen => sm_button(format!("activity-seen-{id}").into(), Some(icon("check", 11., TEXT)), "Seen", false).on_click(cx.listener(
-                move |_, _: &ClickEvent, _, cx| {
-                    cx.stop_propagation();
-                    cx.emit(ActivityEvent::Seen(id.clone()));
-                },
-            )),
-            Quick::CreatePr => sm_button(format!("activity-pr-{id}").into(), Some(icon("pull-request", 12., TEXT)), "Create PR", false).on_click(cx.listener(
-                move |_, _: &ClickEvent, _, cx| {
-                    cx.stop_propagation();
-                    cx.emit(ActivityEvent::CreatePr(id.clone()));
-                },
-            )),
-        })
-    }
-
-    fn activity_answers(&self, id: &str, ask: &Permission, cx: &mut Context<Self>) -> Option<Div> {
-        if self.side.observe_only {
-            return None;
-        }
-        let buttons = answer_row("activity", id).into_iter().map(|(b, decision)| {
-            let request = ask.request_id.clone();
-            b.on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
+        let emit = |ev: ActivityEvent| {
+            move |_: &mut Activity, _: &ClickEvent, _: &mut Window, cx: &mut Context<Activity>| {
                 cx.stop_propagation();
-                cx.emit(ActivityEvent::Answer { request: request.clone(), decision });
-            }))
-            .h(px(24.))
-            .px(px(9.))
-            .rounded(px(7.))
-            .text_size(px(12.))
-            .font_weight(FontWeight::SEMIBOLD)
-        });
-        Some(div().flex().flex_none().items_center().gap(px(6.)).children(buttons))
+                cx.emit(ev.clone());
+            }
+        };
+        if item.failed() {
+            let dismiss =
+                sm_button(format!("activity-dismiss-{id}").into(), None, "Dismiss", false).on_click(cx.listener(emit(ActivityEvent::Seen(id.clone()))));
+            let retry = extra
+                .retry
+                .then(|| sm_button(format!("activity-retry-{id}").into(), None, "Retry", true).on_click(cx.listener(emit(ActivityEvent::Retry(id.clone())))));
+            return std::iter::once(dismiss).chain(retry).collect();
+        }
+        if item.col() == Col::NeedsYou {
+            return match extra.ask.as_ref() {
+                Some(p) if p.questions().is_empty() && !self.side.observe_only => self.activity_answers(&id, &p.request_id, cx),
+                _ => Vec::new(),
+            };
+        }
+        match quick(item.col(), &item.branch, extra.diff.is_some(), extra.pr.is_some()) {
+            Some(Quick::Seen) => {
+                vec![sm_button(format!("activity-seen-{id}").into(), Some("check"), "Seen", false).on_click(cx.listener(emit(ActivityEvent::Seen(id.clone()))))]
+            }
+            Some(Quick::CreatePr) => {
+                vec![
+                    sm_button(format!("activity-pr-{id}").into(), Some("pull-request"), "Create PR", false)
+                        .on_click(cx.listener(emit(ActivityEvent::CreatePr(id.clone())))),
+                ]
+            }
+            None => Vec::new(),
+        }
     }
 
-    /// Its PR and its uncommitted diff, when it has them.
-    fn activity_pills(&self, extra: &Extra) -> Vec<Div> {
-        let pr = extra.pr.map(|((name, color), number)| pill().child(icon(name, 12., color)).child(format!("#{number}")));
-        let diff = extra.diff.map(|(added, removed)| pill().font_family(MONO).child(ui::meta_diff(added, removed, 11.)));
-        [pr, diff].into_iter().flatten().collect()
+    pub(super) fn activity_answers(&self, id: &str, request: &str, cx: &mut Context<Self>) -> Vec<Stateful<Div>> {
+        [("deny", "Deny", Decision::Deny, false), ("allow", "Allow once", Decision::Allow, true)]
+            .into_iter()
+            .map(|(name, label, decision, primary)| {
+                let request = request.to_string();
+                sm_button(format!("activity-{name}-{id}").into(), None, label, primary).on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
+                    cx.stop_propagation();
+                    cx.emit(ActivityEvent::Answer { request: request.clone(), decision });
+                }))
+            })
+            .collect()
     }
 }

@@ -2,18 +2,19 @@ use crate::status::Status;
 use crate::util::first_line;
 use agents::{Recap, Summary};
 use std::cmp::Reverse;
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+/// A status group, in the order the page stacks them: what wants you first.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub(crate) enum Col {
-    Idle,
-    Working,
     NeedsYou,
     Done,
+    Working,
     InReview,
+    Idle,
 }
 
-pub(crate) const COLS: [Col; 5] = [Col::Idle, Col::Working, Col::NeedsYou, Col::Done, Col::InReview];
+pub(crate) const COLS: [Col; 5] = [Col::NeedsYou, Col::Done, Col::Working, Col::InReview, Col::Idle];
 
 impl Col {
     pub(crate) fn name(self) -> &'static str {
@@ -26,23 +27,14 @@ impl Col {
         }
     }
 
-    /// What it says while it holds nothing.
+    /// What puts a session in the group, beside its head.
     pub(crate) fn hint(self) -> &'static str {
         match self {
-            Col::Idle => "At the prompt, nothing unseen.",
-            Col::Working => "Agents mid-turn show up here.",
-            Col::NeedsYou => "Questions and permissions land here.",
-            Col::Done => "Ended turns you haven’t seen yet.",
-            Col::InReview => "Idle sessions with an open or draft PR.",
-        }
-    }
-
-    /// Why a session sits here, where its name alone doesn't say.
-    pub(crate) fn why(self) -> Option<&'static str> {
-        match self {
-            Col::Done => Some("unseen"),
-            Col::InReview => Some("PR open"),
-            Col::Idle | Col::Working | Col::NeedsYou => None,
+            Col::NeedsYou => "Permission asks and failed turns",
+            Col::Done => "Ended turns you haven’t seen yet",
+            Col::Working => "In the middle of a turn",
+            Col::InReview => "Idle with an open or draft PR",
+            Col::Idle => "At the prompt, nothing unseen",
         }
     }
 }
@@ -61,6 +53,8 @@ pub(crate) struct Item {
     pub project: String,
     pub project_name: String,
     pub branch: String,
+    /// The host it runs on, or `THIS_MAC`.
+    pub host: String,
     /// Its worktree's path, which PRs and diffs are kept under; empty outside a worktree.
     pub tree: String,
     pub provider: String,
@@ -117,6 +111,38 @@ pub(crate) fn column(status: Option<Status>, pr_open: bool) -> Col {
 
 pub(crate) type Columns = [Vec<usize>; COLS.len()];
 
+/// A line of the page's list: a group's head, or a session under it by its index into `Grouped::items`.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(crate) enum Entry {
+    Head(Col),
+    Row(usize),
+}
+
+/// The list's lines: each group's head, then its sessions unless it is empty or folded.
+pub(crate) fn entries(columns: &Columns, folded: &HashSet<Col>) -> Vec<Entry> {
+    COLS.iter()
+        .zip(columns)
+        .flat_map(|(&col, line)| {
+            let rows = if folded.contains(&col) { &[][..] } else { &line[..] };
+            std::iter::once(Entry::Head(col)).chain(rows.iter().map(|&i| Entry::Row(i)))
+        })
+        .collect()
+}
+
+/// Folds a group, or unfolds it when folded; an empty group has nothing to fold.
+pub(crate) fn fold(folded: &mut HashSet<Col>, col: Col, count: usize) {
+    if !folded.remove(&col) && count > 0 {
+        folded.insert(col);
+    }
+}
+
+/// The page's summary: how many sessions, and how many of them need you.
+pub(crate) fn summary(items: &[Item]) -> String {
+    let need = items.iter().filter(|i| i.col() == Col::NeedsYou).count();
+    let n = items.len();
+    format!("{n} session{} · {need} need{} you", if n == 1 { "" } else { "s" }, if need == 1 { "s" } else { "" })
+}
+
 /// Where each shown session sits: its column and its place in it.
 pub(crate) type Places = HashMap<String, (usize, usize)>;
 
@@ -148,8 +174,9 @@ impl Grouped {
         previewed.and_then(|id| self.item(id)).filter(|i| marks_seen(i.status)).map(|i| i.id.clone())
     }
 
-    pub(crate) fn shown(&self, col: Col, ix: usize) -> Option<&Item> {
-        self.columns[col as usize].get(ix).and_then(|&i| self.items.get(i))
+    /// The ids of the sessions a group shows.
+    pub(crate) fn ids(&self, col: Col) -> Vec<String> {
+        self.columns[col as usize].iter().map(|&i| self.items[i].id.clone()).collect()
     }
 
     pub(crate) fn item(&self, id: &str) -> Option<&Item> {
@@ -193,23 +220,26 @@ impl Filters {
 pub(crate) enum Menu {
     Project,
     Agent,
+    Host,
 }
 
 impl Menu {
-    pub(crate) const ALL: [Menu; 2] = [Menu::Project, Menu::Agent];
+    pub(crate) const ALL: [Menu; 3] = [Menu::Project, Menu::Agent, Menu::Host];
 
     pub(crate) fn label(self) -> &'static str {
         match self {
             Menu::Project => "Project",
             Menu::Agent => "Agent",
+            Menu::Host => "Host",
         }
     }
 
-    /// What the menu filters an item by: its project's path or its agent's provider.
+    /// What the menu filters an item by: its project's path, its agent's provider or its host.
     pub(crate) fn value(self, item: &Item) -> &String {
         match self {
             Menu::Project => &item.project,
             Menu::Agent => &item.provider,
+            Menu::Host => &item.host,
         }
     }
 }
@@ -283,6 +313,18 @@ pub(crate) fn note(a: &Summary, status: Option<Status>, ask: Option<String>) -> 
         Some(Status::Working) => a.activity.clone(),
         Some(Status::Done) => first_line(&a.recap.said),
         Some(Status::Idle) | None => String::new(),
+    }
+}
+
+/// What a session at rest says beside its title: that it isn't attached, its PR, or changes waiting for one.
+/// `draft_pr` is whether its open PR is a draft, `None` without one.
+pub(crate) fn rest_note(status: Option<Status>, draft_pr: Option<bool>, changed: bool) -> &'static str {
+    match (status, draft_pr) {
+        (None, _) => "Not attached",
+        (_, Some(true)) => "Draft PR open",
+        (_, Some(false)) => "PR open",
+        (_, None) if changed => "Turn ended · no PR yet",
+        _ => "",
     }
 }
 
@@ -469,8 +511,7 @@ mod tests {
         g.take(items.clone(), &Filters::default());
         let f = picked(Menu::Project, "/repos/web");
         assert!(g.take(items, &f));
-        assert_eq!(g.shown(Col::Idle, 0).map(|i| i.id.as_str()), Some("b"));
-        assert!(g.shown(Col::Idle, 1).is_none());
+        assert_eq!(g.ids(Col::Idle), ["b"]);
     }
 
     #[test]
@@ -513,6 +554,73 @@ mod tests {
         assert_eq!(line(Some(Status::NeedsYou), Some("Wants to use Bash")), "Wants to use Bash");
         assert_eq!(line(Some(Status::Working), None), "Running tests");
         assert_eq!(line(Some(Status::Idle), None), "");
+    }
+
+    #[test]
+    fn groups_stack_with_what_wants_you_first() {
+        assert_eq!(COLS, [Col::NeedsYou, Col::Done, Col::Working, Col::InReview, Col::Idle]);
+    }
+
+    #[test]
+    fn each_group_lists_its_head_then_its_sessions() {
+        let items = vec![item("w", Some(Status::Working), false, 0), item("n", Some(Status::NeedsYou), false, 0)];
+        let columns = arrange(&items, &Filters::default());
+        let e = entries(&columns, &HashSet::new());
+        assert_eq!(
+            e,
+            [
+                Entry::Head(Col::NeedsYou),
+                Entry::Row(1),
+                Entry::Head(Col::Done),
+                Entry::Head(Col::Working),
+                Entry::Row(0),
+                Entry::Head(Col::InReview),
+                Entry::Head(Col::Idle)
+            ]
+        );
+    }
+
+    #[test]
+    fn a_folded_group_keeps_only_its_head() {
+        let items = vec![item("w", Some(Status::Working), false, 0)];
+        let columns = arrange(&items, &Filters::default());
+        let e = entries(&columns, &HashSet::from([Col::Working]));
+        assert!(e.contains(&Entry::Head(Col::Working)) && !e.contains(&Entry::Row(0)));
+    }
+
+    #[test]
+    fn a_click_on_an_empty_group_leaves_it_to_open_once_it_fills() {
+        let mut folded = HashSet::new();
+        fold(&mut folded, Col::Done, 0);
+        assert!(folded.is_empty());
+        fold(&mut folded, Col::Done, 2);
+        assert!(folded.contains(&Col::Done));
+        fold(&mut folded, Col::Done, 2);
+        assert!(folded.is_empty());
+    }
+
+    #[test]
+    fn the_summary_counts_sessions_and_those_that_need_you() {
+        let items = vec![item("a", Some(Status::NeedsYou), false, 0), item("b", Some(Status::Failed), false, 0), item("c", Some(Status::Idle), false, 0)];
+        assert_eq!(summary(&items), "3 sessions · 2 need you");
+        assert_eq!(summary(&items[..1]), "1 session · 1 needs you");
+        assert_eq!(summary(&[]), "0 sessions · 0 need you");
+    }
+
+    #[test]
+    fn a_host_filter_keeps_only_its_hosts() {
+        let f = picked(Menu::Host, "devbox");
+        assert!(f.keeps(&Item { host: "devbox".into(), ..Item::default() }));
+        assert!(!f.keeps(&Item { host: "@this-mac".into(), ..Item::default() }));
+    }
+
+    #[test]
+    fn a_session_at_rest_says_why_it_waits() {
+        assert_eq!(rest_note(None, Some(true), true), "Not attached");
+        assert_eq!(rest_note(Some(Status::Idle), Some(true), true), "Draft PR open");
+        assert_eq!(rest_note(Some(Status::Idle), Some(false), false), "PR open");
+        assert_eq!(rest_note(Some(Status::Idle), None, true), "Turn ended · no PR yet");
+        assert_eq!(rest_note(Some(Status::Idle), None, false), "");
     }
 
     #[test]
