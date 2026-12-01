@@ -42,6 +42,7 @@ function ignoringErrors(f: () => void): void {
 }
 
 function authorized(request: Request, token: string): boolean {
+	if (!token) return false;
 	const got = new TextEncoder().encode(request.headers.get("Authorization") ?? "");
 	const want = new TextEncoder().encode(`Bearer ${token}`);
 	return got.length === want.length && crypto.subtle.timingSafeEqual(got, want);
