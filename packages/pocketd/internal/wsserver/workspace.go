@@ -351,9 +351,12 @@ func (c *conn) removeWorktree(path string, subagents []string, d hosts.Deletion)
 	}
 	for _, t := range trees {
 		err := c.removeTree(f, t, deleteBranch, force, d.Trash)
-		// A subagent's worktree its own cleanup took before the delete claimed it.
+		// A subagent's worktree its own cleanup took before the delete claimed it, keeping a branch with commits of its own.
 		if t.Path != tree.Path && errors.Is(err, worktree.ErrUnknownWorktree) {
-			continue
+			err = nil
+			if deleteBranch && t.Branch != "" && gitcmd.Command("-C", t.project, "show-ref", "--verify", "--quiet", "refs/heads/"+t.Branch).Run() == nil {
+				err = dropBranch(t.project, t.Branch, force)
+			}
 		}
 		if err != nil {
 			return err

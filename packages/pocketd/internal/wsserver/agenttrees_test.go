@@ -458,6 +458,7 @@ func TestADeleteFinishesThoughASubagentsCleanupAlreadyUnderWayTakesItsWorktreeFi
 		t.Fatal(err)
 	}
 	child = agentTree(t, &b, "child")
+	gitOut(t, child, "commit", "-q", "--allow-empty", "-m", "the child's own")
 	go b.s.AgentClosed("sub", child, "")
 	time.Sleep(700 * time.Millisecond)
 	helloWith(p, proto.CapWorkspace)
@@ -467,5 +468,8 @@ func TestADeleteFinishesThoughASubagentsCleanupAlreadyUnderWayTakesItsWorktreeFi
 	}
 	if !gone(t, parent.Path) || !gone(t, child) {
 		t.Fatal("a worktree the delete took stayed")
+	}
+	if gitOut(t, b.project, "branch", "--list", "child") != "" {
+		t.Fatal("the branch the cleanup kept stayed though the delete was asked to take it")
 	}
 }
