@@ -2,7 +2,7 @@ use super::catalog::Setting;
 use super::dropdown;
 use super::fields::{filter_field, filter_matches};
 use super::host::{service_line, uptime};
-use super::monitor::{COLUMNS, column, no_cells, table_head};
+use super::monitor::actions_column;
 use super::projects::FILTER_ABOVE;
 use super::side::{EditSide, HostRow};
 use super::{HostsAct, Settings, SettingsEvent, field_box, row};
@@ -188,15 +188,19 @@ impl Settings {
             here_line.unwrap_or_else(|| service_line(connected, self.host.status.as_ref())),
             if connected { SUCCESS } else { TEXT_4 },
         )
-        .children(self.row_cells(THIS_MAC, connected, running(THIS_MAC)))
-        .child(column(COLUMNS[3]).text_size(px(12.5)).text_color(TEXT_3).child("Here"));
+        .children(self.row_meters(THIS_MAC, connected, running(THIS_MAC)))
+        .child(actions_column().text_size(px(12.5)).text_color(TEXT_3).child("Here"));
         let here = self.pickable(THIS_MAC, here, cx);
         if self.side.hosts.read_only {
             // The hosts the desktop linked itself before pocketd did, named as it saved them.
-            let saved = self.side.hosts.saved.iter().enumerate().map(|(i, name)| {
-                host_row(i + 1, tile("server", None, 28.), name.clone(), UPDATE_SERVICE.into(), TEXT_4).children(no_cells()).child(column(COLUMNS[3]))
-            });
-            return div().flex().flex_col().child(table_head()).child(here).children(saved.collect::<Vec<_>>());
+            let saved = self
+                .side
+                .hosts
+                .saved
+                .iter()
+                .enumerate()
+                .map(|(i, name)| host_row(i + 1, tile("server", None, 28.), name.clone(), UPDATE_SERVICE.into(), TEXT_4));
+            return div().flex().flex_col().child(here).children(saved.collect::<Vec<_>>());
         }
         let query = self.projects.hosts_filter.read(cx).value().to_string();
         let filtering = self.side.hosts.rows.len() + 1 > FILTER_ABOVE;
@@ -239,8 +243,8 @@ impl Settings {
                     let line = notice.clone().or(reading).unwrap_or_else(|| host_line(h, shown, link));
                     let actions = buttons(button.into_iter().map(IntoElement::into_any_element).chain([more.into_any_element()]));
                     let row = host_row(n + usize::from(show_here), tile(glyph, *colour, 28.), shown.clone(), line, link_color(link))
-                        .children(self.row_cells(&h.id, online, running(&h.id)))
-                        .child(column(COLUMNS[3]).child(actions));
+                        .children(self.row_meters(&h.id, online, running(&h.id)))
+                        .child(actions_column().child(actions));
                     let row = self.pickable(&h.id, row, cx);
                     let panel = list.filter(|_| editing.is_none()).cloned().map(|list| self.checklist_panel(i, &h.id, &shown_name, &list, cx));
                     let form = editing.map(|e| edit_form(e, &h.target, &shown_name, cx));
@@ -249,7 +253,7 @@ impl Settings {
             );
         let filter = filtering.then(|| filter_field(&self.projects.hosts_filter));
         let here = show_here.then_some(here);
-        div().flex().flex_col().children(filter).child(table_head()).children(here).children(remotes.collect::<Vec<_>>())
+        div().flex().flex_col().children(filter).children(here).children(remotes.collect::<Vec<_>>())
     }
 
     fn run_host_action(&mut self, action: HostAction, t: &Target, cx: &mut Context<Self>) {

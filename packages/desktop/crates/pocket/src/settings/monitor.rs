@@ -5,7 +5,7 @@ mod cards;
 mod chart;
 mod procs;
 
-pub(super) use cards::{COLUMNS, column, no_cells, table_head};
+pub(super) use cards::actions_column;
 
 use super::Settings;
 use super::host::uptime;

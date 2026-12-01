@@ -400,57 +400,55 @@ fn network_card(s: &Stats, now: &Sample, samples: &[Sample], live: bool) -> Div 
     )
 }
 
-/// The Hosts table's CPU, Memory, Agents and actions columns, as wide in its head as in each row.
-pub(in crate::settings) const COLUMNS: [f32; 4] = [60., 112., 56., 132.];
-
-pub(in crate::settings) fn column(w: f32) -> Div {
-    div().flex_none().w(px(w)).flex().justify_end().items_baseline().whitespace_nowrap()
+/// A row's buttons, as wide in every row so their meters line up.
+pub(in crate::settings) fn actions_column() -> Div {
+    div().flex_none().w(px(132.)).flex().justify_end().items_center()
 }
 
-fn dash() -> Div {
-    div().text_color(TEXT_4).child("\u{2014}")
-}
-
-/// The table's head, its labels over the columns the rows fill.
-pub(in crate::settings) fn table_head() -> Div {
-    let [cpu, memory, agents, actions] = COLUMNS;
+/// `CPU      37%` over a bar filled as far, the bar coloured past its threshold.
+fn meter(label: &'static str, w: f32, value: Div, pct: f32, level: Level) -> Div {
+    let bar = div().h_full().rounded(px(1.5)).w(relative(pct.clamp(0., 100.) / 100.)).bg(level_color(level, TEXT_3));
     div()
-        .px(px(14.))
-        .py(px(8.))
+        .flex_none()
+        .w(px(w))
         .flex()
-        .items_center()
-        .gap(px(12.))
-        .text_size(px(11.5))
-        .text_color(TEXT_3)
-        .border_b(px(0.5))
-        .border_color(SEPARATOR)
-        .child(div().flex_none().w(px(28.)))
-        .child(div().flex_1().child("Host"))
-        .child(column(cpu).child("CPU"))
-        .child(column(memory).child("Memory"))
-        .child(column(agents).child("Agents"))
-        .child(div().flex_none().w(px(actions)))
-}
-
-/// A row's CPU, Memory and Agents cells, dashes for a host that has nothing to report.
-pub(in crate::settings) fn no_cells() -> [Div; 3] {
-    let [cpu, memory, agents, _] = COLUMNS;
-    [column(cpu).child(dash()), column(memory).child(dash()), column(agents).child(dash())]
+        .flex_col()
+        .gap(px(5.))
+        .child(div().flex().items_baseline().justify_between().child(div().text_size(px(11.)).text_color(TEXT_4).child(label)).child(value))
+        .child(div().h(px(3.)).w_full().rounded(px(1.5)).bg(FILL_2).child(bar))
 }
 
 impl Settings {
-    /// A row's CPU and Memory cells from its newest reading, past their thresholds in colour, and its agents while online.
-    pub(in crate::settings) fn row_cells(&self, id: &str, online: bool, running: usize) -> [Div; 3] {
-        let [cpu, memory, agents, _] = COLUMNS;
-        let [no_cpu, no_memory, no_agents] = no_cells();
-        let agents = if online { column(agents).child(running.to_string()) } else { no_agents };
-        let series = self.monitor.watch.series.get(id).filter(|_| online);
-        let Some((latest, now)) = series.and_then(|s| Some((s.latest()?, s.now()?))) else { return [no_cpu, no_memory, agents] };
-        let cpu = column(cpu).text_color(level_color(Level::of(now.cpu), TEXT)).child(format!("{:.0}%", now.cpu));
-        let memory = column(memory)
-            .child(div().text_color(level_color(Level::of(now.mem_pct), TEXT)).child(gb(now.mem_used)))
+    /// A row's CPU and RAM meters and its agents, from the newest reading of a host online; nothing without one.
+    pub(in crate::settings) fn row_meters(&self, id: &str, online: bool, running: usize) -> Option<Div> {
+        let series = self.monitor.watch.series.get(id).filter(|_| online)?;
+        let (latest, now) = (series.latest()?, series.now()?);
+        let (cpu, mem) = (Level::of(now.cpu), Level::of(now.mem_pct));
+        let cpu_value = div().text_color(level_color(cpu, TEXT)).child(format!("{:.0}%", now.cpu));
+        let mem_value = div()
+            .flex()
+            .items_baseline()
+            .child(div().text_color(level_color(mem, TEXT)).child(gb(now.mem_used)))
             .child(div().text_size(px(11.)).text_color(TEXT_4).child(format!("/{} GB", gb(latest.mem.total))));
-        [cpu, memory, agents]
+        let agents = div()
+            .flex_none()
+            .w(px(60.))
+            .flex()
+            .items_baseline()
+            .gap(px(4.))
+            .child(div().text_size(px(11.)).text_color(TEXT_4).child("Agents"))
+            .child(div().text_color(TEXT).child(running.to_string()));
+        let meters = div()
+            .flex_none()
+            .flex()
+            .items_start()
+            .gap(px(12.))
+            .text_size(px(12.5))
+            .whitespace_nowrap()
+            .child(meter("CPU", 108., cpu_value, now.cpu, cpu))
+            .child(meter("RAM", 120., mem_value, now.mem_pct, mem))
+            .child(agents);
+        Some(meters)
     }
 
     /// A row's second line from what the host reported, or `None` to keep its link's own: when an offline host was last
