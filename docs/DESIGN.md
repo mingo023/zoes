@@ -17,7 +17,7 @@ In the desktop app, build the trigger with `ui::popover_trigger(button, open, on
 
 In the desktop app, GPUI's scroll (`overflow_y_scroll`, `uniform_list`, `list`) never stops the wheel event, so without help the page moves together with the list. Wire every nested scroll area with `ui::nested_scroll`:
 
-- the outer area gets `.on_scroll(outer_wheel(&wheeled))`, with a `Wheeled` kept on its state;
+- the outer area gets `.on_scroll(outer_wheel(&wheeled))`, with a `Wheeled` kept on its state. An outer `list` records the time in its own `set_scroll_handler` instead (`chat/transcript.rs`);
 - the inner one gets `.on_scroll(inner_wheel(&handle, &last, &wheeled))`, where `handle` is the `ScrollHandle` it tracks (a `uniform_list`'s is `scroll.0.borrow().base_handle`) and `last` is a `Wheeled` that lives as long as the inner area does.
 
 See `chat/todos.rs` (inside the chat) and `settings/monitor/procs.rs` (inside Settings).
