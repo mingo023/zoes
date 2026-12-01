@@ -316,6 +316,8 @@ impl Explorer {
     pub(crate) fn replacing(&mut self, at: &Targets, cx: &mut Context<Self>) {
         if let Some(page) = self.search.as_mut() {
             page.results.remove(at);
+            // What's left keeps byte offsets the write may shift, so no other replace runs until the search after it lands.
+            page.searched = None;
             cx.notify();
         }
     }
