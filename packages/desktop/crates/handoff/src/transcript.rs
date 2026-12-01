@@ -93,11 +93,12 @@ pub fn moved(text: &str, from: &str, to: &str) -> String {
     while let Some(at) = rest.find(from) {
         let after = &rest[at + from.len()..];
         let whole = !after.starts_with(|c: char| c.is_alphanumeric() || matches!(c, '-' | '_' | '.'));
+        let value = rest[..at].ends_with('"') && !rest[..at].ends_with("\\\"");
         out.push_str(&rest[..at]);
         out.push_str(if whole { to } else { from });
         rest = after;
         if whole && was != now {
-            let (under, more) = rest.split_at(path_end(rest));
+            let (under, more) = rest.split_at(path_end(rest, value));
             out.push_str(&under.replace(was, now));
             rest = more;
         }
@@ -105,15 +106,18 @@ pub fn moved(text: &str, from: &str, to: &str) -> String {
     out + rest
 }
 
-/// Where a path that runs on in JSON text `s` ends: at a quote, a space, punctuation, or an escape other than `\\`.
-/// A space inside a folder's name ends it too; past it the separators stay as they were.
-fn path_end(s: &str) -> usize {
+/// Where a path that runs on in JSON text `s` ends: at the end of the string or an escape other than `\\` when the path
+/// is a whole JSON `value`. Inside prose it ends at a quote, a space or punctuation as well, so there a space inside a
+/// folder's name ends it, and past it the separators stay as they were.
+fn path_end(s: &str, value: bool) -> usize {
     let b = s.as_bytes();
     let mut i = 0;
     while i < b.len() {
         match b[i] {
             b'\\' if b.get(i + 1) == Some(&b'\\') => i += 2,
-            b'\\' | b'"' | b'\'' | b'`' | b',' | b';' | b'(' | b')' | b'[' | b']' | b'{' | b'}' | b'<' | b'>' | b'|' => break,
+            b'\\' | b'"' => break,
+            _ if value => i += 1,
+            b'\'' | b'`' | b',' | b';' | b'(' | b')' | b'[' | b']' | b'{' | b'}' | b'<' | b'>' | b'|' => break,
             c if c.is_ascii_whitespace() => break,
             _ => i += 1,
         }
@@ -213,6 +217,8 @@ mod tests {
         let windows = r#"{"file":"C:\\Users\\me\\w\\src\\a.rs","said":"see C:\\Users\\me\\w\\src\\a.rs, then \"C:\\Users\\me\\w\\b\""}"#;
         assert_eq!(moved(mac, "/Users/me/app", &native("C:/Users/me/w")), windows);
         assert_eq!(moved(windows, &native("C:/Users/me/w"), "/Users/me/app"), mac);
+        let spaced = r#"{"file":"C:\\Users\\me\\w\\My Files\\a.rs","said":"see C:\\Users\\me\\w\\My Files"}"#;
+        assert_eq!(moved(spaced, &native("C:/Users/me/w"), "/Users/me/app"), r#"{"file":"/Users/me/app/My Files/a.rs","said":"see /Users/me/app/My Files"}"#);
         let printed = r#"{"cmd":"printf '/Users/me/app\\n'"}"#;
         assert_eq!(moved(printed, "/Users/me/app", "/home/dev/w"), r#"{"cmd":"printf '/home/dev/w\\n'"}"#);
     }

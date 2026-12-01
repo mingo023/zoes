@@ -917,7 +917,7 @@ impl Desktop {
     }
 
     /// A Windows host's update closes its terminals, so it asks first, as Settings does. The ask covers the sheet
-    /// without closing it, and `reopen_handoff` brings the sheet back once it is answered.
+    /// without closing it, and `reopen_handoff` brings the sheet back however the ask is closed.
     fn update_from_handoff(&mut self, id: &str, cx: &mut Context<Self>) {
         match self.fleet.hosts.list.iter().find(|h| h.id == id && h.windows) {
             Some(_) => self.ask(Confirm::UpdateHost { id: id.into(), name: self.machine_label(id), windows: true }, cx),
@@ -925,7 +925,7 @@ impl Desktop {
         }
     }
 
-    /// Shows the sheet again after a confirm asked from it; the sheet's handoff stays open only while it is up or moving.
+    /// Shows the sheet again after a confirm that covered it: a closed sheet keeps its handoff only while it moves.
     pub(crate) fn reopen_handoff(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.overlay.is_none() && self.handoff.read(cx).open.as_ref().is_some_and(|h| h.stage != Stage::Moving) {
             self.open(Overlay::Handoff, window, cx);

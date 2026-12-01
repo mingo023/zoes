@@ -11,7 +11,6 @@ pub mod transcript;
 use hosts::remote::{Client, Entry, PORTABLE};
 use std::io;
 use std::path::Path;
-use std::process::Command;
 use std::sync::OnceLock;
 use std::time::{Duration, UNIX_EPOCH};
 
@@ -158,7 +157,9 @@ impl Host for Local {
             Err(refused) => return Ok(refused),
         };
         let (program, args) = argv.split_first().ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "no command"))?;
-        let mut cmd = Command::new(program);
+        #[cfg(windows)]
+        let program = &daemon::found(program, std::env::var("PATH").ok().as_deref());
+        let mut cmd = daemon::command(program);
         if cfg!(target_os = "macos")
             && let Some(path) = login_path()
         {
