@@ -236,12 +236,12 @@ impl Explorer {
         let (root, files) = (self.inputs.root.clone().filter(|_| self.inputs.local), self.inputs.files.clone());
         let Some(page) = self.search.as_mut() else { return };
         let query = page.query(cx);
-        page.run = None;
+        // The results stay up until the new search's first batch, but what they found may no longer be what the fields say.
+        (page.run, page.searched) = (None, None);
         cx.notify();
         let (root, re) = match plan(&query, root) {
             Ok(Some(found)) => found,
             Ok(None) => {
-                page.searched = None;
                 page.results.reset();
                 page.results.done = true;
                 return;
@@ -538,7 +538,7 @@ impl Explorer {
         let Some(page) = self.search.as_ref() else { return div().into_any_element() };
         let Some(h) = page.results.files.get(file).and_then(|f| f.hits.get(hit)) else { return div().into_any_element() };
         let new =
-            with.zip(page.searched.as_ref()).map(|(w, re)| ::search::replacement_for(re, &h.snippet[h.range.clone()], w, page.opts.regex, page.opts.keep));
+            with.zip(page.searched.as_ref()).map(|(w, re)| ::search::replacement_for(re, &h.snippet, h.range.clone(), w, page.opts.regex, page.opts.keep));
         let group = SharedString::from(format!("search-hit-{file}-{hit}"));
         let actions = div()
             .flex()

@@ -85,22 +85,29 @@ fn floor(s: &str, mut i: usize) -> usize {
     i
 }
 
-/// The matches in `text`, top to bottom.
-pub fn find(text: &str, re: &Regex) -> Vec<Hit> {
-    lines(text).enumerate().flat_map(|(line, content)| re.find_iter(content).filter(|m| !m.is_empty()).map(move |m| hit(line, content, m.range()))).collect()
+/// The first `limit` matches in `text`, top to bottom.
+pub fn find(text: &str, re: &Regex, limit: usize) -> Vec<Hit> {
+    let mut hits = Vec::new();
+    for (line, content) in lines(text).enumerate() {
+        // Counted on from the last match, so a long line of matches isn't rescanned from its start for each.
+        let (mut at, mut column) = (0, 0);
+        for m in re.find_iter(content).filter(|m| !m.is_empty()) {
+            if hits.len() == limit {
+                return hits;
+            }
+            column += content[at..m.start()].chars().count();
+            at = m.start();
+            hits.push(hit(line, content, m.range(), column));
+        }
+    }
+    hits
 }
 
-fn hit(line: usize, content: &str, m: Range<usize>) -> Hit {
+fn hit(line: usize, content: &str, m: Range<usize>, column: usize) -> Hit {
     let from = floor(content, m.start.saturating_sub(LEAD));
     let from = from + content[from..m.start].len() - content[from..m.start].trim_start().len();
     let to = floor(content, (from + SNIPPET).min(content.len()));
-    Hit {
-        line,
-        start: m.start,
-        column: content[..m.start].chars().count(),
-        snippet: content[from..to].to_string(),
-        range: m.start - from..m.end.min(to) - from,
-    }
+    Hit { line, start: m.start, column, snippet: content[from..to].to_string(), range: m.start - from..m.end.min(to) - from }
 }
 
 /// What one batch of a search found.
@@ -140,11 +147,10 @@ impl Search {
                 continue;
             }
             let Some(text) = read_text(entry.path()) else { continue };
-            let mut hits = find(&text, &self.re);
+            let hits = find(&text, &self.re, LIMIT - self.found);
             if hits.is_empty() {
                 continue;
             }
-            hits.truncate(LIMIT - self.found);
             self.found += hits.len();
             files.push(FileHits { path: entry.into_path(), hits });
             if self.found >= LIMIT {
@@ -193,9 +199,10 @@ pub fn replace(text: &str, re: &Regex, at: &HashSet<(usize, usize)>, with: &str,
     (out, count)
 }
 
-/// What `matched`, a match of `re`, becomes, as `replace` would write it.
-pub fn replacement_for(re: &Regex, matched: &str, with: &str, regex: bool, keep: bool) -> String {
-    re.captures(matched).map_or_else(|| with.to_string(), |caps| replacement(&caps, with, regex, keep))
+/// What the match of `re` at `at` in `line` becomes, as `replace` would write it.
+pub fn replacement_for(re: &Regex, line: &str, at: Range<usize>, with: &str, regex: bool, keep: bool) -> String {
+    let caps = re.captures_at(line, at.start).filter(|c| c.get(0).is_some_and(|m| m.range() == at));
+    caps.map_or_else(|| with.to_string(), |caps| replacement(&caps, with, regex, keep))
 }
 
 fn replacement(caps: &Captures, with: &str, regex: bool, keep: bool) -> String {
@@ -245,13 +252,19 @@ mod tests {
     }
 
     fn found(text: &str, q: &Query) -> Vec<(usize, usize)> {
-        find(text, &q.matcher().unwrap()).iter().map(|h| (h.line, h.start)).collect()
+        find(text, &q.matcher().unwrap(), LIMIT).iter().map(|h| (h.line, h.start)).collect()
     }
 
     #[test]
     fn a_match_knows_its_line_and_its_column_in_characters() {
-        let hits = find("fn a() {}\n  let é = needle;\r\n", &query("needle").matcher().unwrap());
+        let hits = find("fn a() {}\n  let é = needle;\r\n", &query("needle").matcher().unwrap(), LIMIT);
         assert_eq!(hits, [Hit { line: 1, start: 11, column: 10, snippet: "let é = needle;".into(), range: 9..15 }]);
+    }
+
+    #[test]
+    fn finding_stops_at_the_limit_and_counts_columns_along_a_line() {
+        let hits = find("é a a a", &query("a").matcher().unwrap(), 2);
+        assert_eq!(hits.iter().map(|h| (h.start, h.column)).collect::<Vec<_>>(), [(3, 2), (5, 4)]);
     }
 
     #[test]
@@ -272,7 +285,7 @@ mod tests {
     #[test]
     fn a_match_far_into_a_long_line_shows_near_the_start_of_its_snippet() {
         let line = format!("{}needle{}", "x".repeat(5000), "y".repeat(5000));
-        let hit = &find(&line, &query("needle").matcher().unwrap())[0];
+        let hit = &find(&line, &query("needle").matcher().unwrap(), LIMIT)[0];
         assert_eq!((hit.start, hit.range.clone(), hit.snippet.len()), (5000, 40..46, 240));
         assert_eq!(&hit.snippet[hit.range.clone()], "needle");
     }
@@ -308,8 +321,10 @@ mod tests {
     #[test]
     fn a_previewed_replacement_expands_groups_and_keeps_case_as_the_write_will() {
         let re = Query { regex: true, ..query(r"(\w+)@") }.matcher().unwrap();
-        assert_eq!(replacement_for(&re, "Me@", "$1 at", true, true), "Me at");
-        assert_eq!(replacement_for(&re, "Me@", "$1 at", false, false), "$1 at");
+        assert_eq!(replacement_for(&re, "Me@", 0..3, "$1 at", true, true), "Me at");
+        assert_eq!(replacement_for(&re, "Me@", 0..3, "$1 at", false, false), "$1 at");
+        let inside = Query { regex: true, ..query(r"\B(foo)") }.matcher().unwrap();
+        assert_eq!(replacement_for(&inside, "xfoo", 1..4, "$1!", true, false), "foo!");
     }
 
     #[test]
