@@ -159,6 +159,8 @@ pub(crate) struct SearchPage {
     exclude: Entity<InputState>,
     opts: Opts,
     replacing: bool,
+    /// A replace still writing; the results' offsets may shift under it, so no other runs till it's done.
+    writing: bool,
     results: Results,
     /// The pattern the results were found with, which a replace looks for again.
     searched: Option<Regex>,
@@ -194,6 +196,7 @@ impl SearchPage {
             exclude,
             opts: Opts::default(),
             replacing: false,
+            writing: false,
             results: Results::default(),
             searched: None,
             run: None,
@@ -206,6 +209,11 @@ impl SearchPage {
         let text = |f: &Entity<InputState>| f.read(cx).value().to_string();
         let Opts { case, word, regex, .. } = self.opts;
         Query { text: text(&self.query), case, word, regex, include: text(&self.include), exclude: text(&self.exclude) }
+    }
+
+    /// Replace All waits for the whole search, so it replaces every match rather than those found so far.
+    fn can_replace(&self, all: bool) -> bool {
+        !self.writing && self.searched.is_some() && (self.results.done || !all)
     }
 
     fn fail(&mut self, error: String) {
@@ -302,7 +310,7 @@ impl Explorer {
     }
 
     fn replace(&mut self, pick: Option<(usize, Option<usize>)>, cx: &mut Context<Self>) {
-        let Some(page) = self.search.as_ref() else { return };
+        let Some(page) = self.search.as_ref().filter(|p| p.can_replace(pick.is_none())) else { return };
         let Some(re) = page.searched.clone() else { return };
         let at = page.results.targets(pick);
         if at.is_empty() {
@@ -316,10 +324,16 @@ impl Explorer {
     pub(crate) fn replacing(&mut self, at: &Targets, cx: &mut Context<Self>) {
         if let Some(page) = self.search.as_mut() {
             page.results.remove(at);
-            // What's left keeps byte offsets the write may shift, so no other replace runs until the search after it lands.
-            page.searched = None;
+            page.writing = true;
             cx.notify();
         }
+    }
+
+    pub(crate) fn replaced(&mut self, cx: &mut Context<Self>) {
+        if let Some(page) = self.search.as_mut() {
+            page.writing = false;
+        }
+        self.start_search(cx);
     }
 
     fn open_hit(&self, file: usize, hit: usize, pin: bool, cx: &mut Context<Self>) {
@@ -373,9 +387,14 @@ impl Explorer {
             .child(opt_button("search-word", "ab", "Match Whole Word", o.word, Opt::Word, cx))
             .child(opt_button("search-regex", ".*", "Use Regular Expression", o.regex, Opt::Regex, cx));
         let replace = page.replacing.then(|| {
-            let all = ui::icon_button_sized("search-replace-all", "replace-all", 26., if page.results.count() > 0 { TEXT_2 } else { TEXT_4 })
-                .tooltip(|window, cx| Tooltip::new("Replace All").build(window, cx))
-                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.replace(None, cx)));
+            let all = ui::icon_button_sized(
+                "search-replace-all",
+                "replace-all",
+                26.,
+                if page.can_replace(true) && page.results.count() > 0 { TEXT_2 } else { TEXT_4 },
+            )
+            .tooltip(|window, cx| Tooltip::new("Replace All").build(window, cx))
+            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.replace(None, cx)));
             div()
                 .flex()
                 .items_center()
@@ -707,7 +726,7 @@ impl Desktop {
                 for pane in shown {
                     d.load_file(pane, cx);
                 }
-                d.explorer.update(cx, |e, cx| e.start_search(cx));
+                d.explorer.update(cx, |e, cx| e.replaced(cx));
                 cx.notify();
             })
             .ok();

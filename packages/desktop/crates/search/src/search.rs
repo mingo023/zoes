@@ -40,17 +40,16 @@ impl Query {
         RegexBuilder::new(&pattern).case_insensitive(!self.case).build().map_err(|e| e.to_string().lines().last().unwrap_or_default().trim().to_string())
     }
 
-    fn globs(&self, root: &Path) -> Result<Override, String> {
-        let mut globs = OverrideBuilder::new(root);
-        let split = |s: &str| s.split(',').map(str::trim).filter(|g| !g.is_empty()).map(str::to_string).collect::<Vec<_>>();
-        let pairs = split(&self.include).into_iter().map(|g| (g, "")).chain(split(&self.exclude).into_iter().map(|g| (g, "!")));
-        for (glob, not) in pairs {
+    /// Comma-separated `globs`, each kept or (`not` = "!") left out.
+    fn globs(root: &Path, globs: &str, not: &str) -> Result<Override, String> {
+        let mut built = OverrideBuilder::new(root);
+        for glob in globs.split(',').map(str::trim).filter(|g| !g.is_empty()) {
             // A bare folder name means everything inside it too.
             for g in [format!("{not}{glob}"), format!("{not}{glob}/**")] {
-                globs.add(&g).map_err(|e| e.to_string())?;
+                built.add(&g).map_err(|e| e.to_string())?;
             }
         }
-        globs.build().map_err(|e| e.to_string())
+        built.build().map_err(|e| e.to_string())
     }
 }
 
@@ -121,6 +120,8 @@ pub struct Batch {
 /// A search through the files under a folder, read a batch at a time so its results can show as they come.
 pub struct Search {
     walk: Walk,
+    /// Checked on each file rather than handed to the walk, where it would bring back what `.gitignore` leaves out.
+    include: Override,
     re: Regex,
     found: usize,
 }
@@ -131,11 +132,11 @@ impl Search {
         let re = query.matcher()?;
         let walk = WalkBuilder::new(root)
             .hidden(false)
-            .overrides(query.globs(root)?)
+            .overrides(Query::globs(root, &query.exclude, "!")?)
             .sort_by_file_name(|a, b| a.cmp(b))
             .filter_entry(move |e| e.depth() == 0 || (e.file_name() != ".git" && shows(&e.file_name().to_string_lossy())))
             .build();
-        Ok(Self { walk, re, found: 0 })
+        Ok(Self { walk, include: Query::globs(root, &query.include, "")?, re, found: 0 })
     }
 
     pub fn next_batch(&mut self) -> Batch {
@@ -143,7 +144,7 @@ impl Search {
         for _ in 0..BATCH {
             let Some(entry) = self.walk.next() else { return Batch { files, done: true, truncated: false } };
             let Ok(entry) = entry else { continue };
-            if !entry.file_type().is_some_and(|t| t.is_file()) {
+            if !entry.file_type().is_some_and(|t| t.is_file()) || self.include.matched(entry.path(), false).is_ignore() {
                 continue;
             }
             let Some(text) = read_text(entry.path()) else { continue };
@@ -364,7 +365,8 @@ mod tests {
         let root = scratch(
             "skips",
             &[
-                (".gitignore", b"target/\n"),
+                (".gitignore", b"target/\nsecret.rs\n"),
+                ("secret.rs", b"needle"),
                 ("target/out.rs", b"needle"),
                 (".env", b"needle"),
                 ("bin.dat", b"needle\0"),
@@ -377,6 +379,7 @@ mod tests {
         assert_eq!(run(&root, &query("needle")).0, ["docs/c.md", "src/a.rs", "src/vendor/b.rs"]);
         assert_eq!(run(&root, &Query { include: "src".into(), exclude: "vendor".into(), ..query("needle") }).0, ["src/a.rs"]);
         assert_eq!(run(&root, &Query { include: "*.md, *.txt".into(), ..query("needle") }).0, ["docs/c.md"]);
+        assert_eq!(run(&root, &Query { include: "*.rs".into(), ..query("needle") }).0, ["src/a.rs", "src/vendor/b.rs"]);
         std::fs::remove_dir_all(root).unwrap();
     }
 
