@@ -9,14 +9,21 @@ use std::time::{Duration, Instant};
 /// The longest pause between wheel events of one gesture, momentum included.
 const GESTURE_GAP: Duration = Duration::from_millis(500);
 
-/// When a wheel last reached a scroll area. The outer area records its own, so an inner one leaves it the rest of a
+/// When a wheel last moved a scroll area. The outer area records its own, so an inner one leaves it the rest of a
 /// gesture it took; the inner one keeps the last it owned, which lives as long as the area does.
 pub type Wheeled = Rc<Cell<Option<Instant>>>;
 
-/// The `on_scroll` listener for an outer scroll area, recording its wheel in `outer`.
-pub fn outer_wheel(outer: &Wheeled) -> impl Fn(&ScrollEvent, &mut Window, &mut App) + 'static {
-    let outer = outer.clone();
-    move |_, _, _| outer.set(Some(Instant::now()))
+/// The `on_scroll` listener for an outer scroll area tracking `scroll`, recording in `outer` each wheel that moved
+/// it. One that didn't, at an end or on a page too short to scroll, mustn't keep an inner area from the wheel.
+pub fn outer_wheel(scroll: &ScrollHandle, outer: &Wheeled) -> impl Fn(&ScrollEvent, &mut Window, &mut App) + 'static {
+    let (scroll, outer) = (scroll.clone(), outer.clone());
+    let before = Cell::new(clamped(&scroll));
+    move |_, _, _| {
+        if moved(before.get(), f32::from(scroll.offset().y), f32::from(scroll.max_offset().y)) {
+            outer.set(Some(Instant::now()));
+        }
+        before.set(clamped(&scroll));
+    }
 }
 
 /// The `on_scroll` listener for an inner area tracking `scroll`. It keeps the outer area still while the wheel moves
@@ -24,7 +31,6 @@ pub fn outer_wheel(outer: &Wheeled) -> impl Fn(&ScrollEvent, &mut Window, &mut A
 /// (`outer`) that carries the inner one under the pointer stays the outer's, and the inner offset is put back.
 pub fn inner_wheel(scroll: &ScrollHandle, last: &Wheeled, outer: &Wheeled) -> impl Fn(&ScrollEvent, &mut Window, &mut App) + 'static {
     let (scroll, last, outer) = (scroll.clone(), last.clone(), outer.clone());
-    let clamped = |s: &ScrollHandle| f32::from(s.offset().y).clamp(-f32::from(s.max_offset().y), 0.);
     let before = Cell::new(clamped(&scroll));
     move |e, _, cx| {
         let now = Instant::now();
@@ -39,6 +45,10 @@ pub fn inner_wheel(scroll: &ScrollHandle, last: &Wheeled, outer: &Wheeled) -> im
         }
         before.set(clamped(&scroll));
     }
+}
+
+fn clamped(s: &ScrollHandle) -> f32 {
+    f32::from(s.offset().y).clamp(-f32::from(s.max_offset().y), 0.)
 }
 
 /// Whether a wheel moved the area's offset from `before` to `now`, given its `max` scroll: the area's own scroll
