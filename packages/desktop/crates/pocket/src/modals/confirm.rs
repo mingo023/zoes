@@ -481,6 +481,7 @@ impl Desktop {
             ConfirmEvent::Cancelled => {}
         }
         self.close_overlay(window, cx);
+        self.reopen_handoff(window, cx);
     }
 
     fn confirmed_otherwise(&mut self, confirm: Confirm, cx: &mut Context<Self>) {

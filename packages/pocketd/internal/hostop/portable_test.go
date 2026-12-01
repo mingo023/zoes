@@ -2,6 +2,7 @@ package hostop
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"testing"
@@ -75,6 +76,29 @@ func TestFindDoesNotLoopOnALinkBackUp(t *testing.T) {
 		t.Skip("no links here:", err)
 	}
 	if got, _ := Find([]string{dir}, "nothing", 0); got != "" {
+		t.Fatalf("%q", got)
+	}
+}
+
+func TestFindSkipsWhatIsNotARegularFile(t *testing.T) {
+	dir := filepath.ToSlash(t.TempDir())
+	if err := exec.Command("mkfifo", dir+"/t.jsonl").Run(); err != nil {
+		t.Skip("no mkfifo here:", err)
+	}
+	write(t, dir+"/b/t.jsonl", "{}")
+	if got, _ := Find([]string{dir}, "t.jsonl", 0); got != dir+"/b/t.jsonl" {
+		t.Fatalf("%q", got)
+	}
+}
+
+func TestFindSearchesAgainAFolderFirstReachedTooDeepToLookInside(t *testing.T) {
+	dir := filepath.ToSlash(t.TempDir())
+	write(t, dir+"/t/s/f.txt", "")
+	os.MkdirAll(dir+"/x", 0o755)
+	if err := os.Symlink(filepath.FromSlash(dir+"/t"), filepath.FromSlash(dir+"/x/l")); err != nil {
+		t.Skip("no links here:", err)
+	}
+	if got, _ := Find([]string{dir + "/x", dir + "/t"}, "f.txt", 2); got != dir+"/t/s/f.txt" {
 		t.Fatalf("%q", got)
 	}
 }

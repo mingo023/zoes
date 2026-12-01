@@ -245,7 +245,7 @@ fn found_under(dir: &str, glob: &str, seen: &mut Vec<std::path::PathBuf>) -> Opt
         let (name, path) = (e.file_name().to_string_lossy().into_owned(), format!("{dir}/{}", e.file_name().to_string_lossy()));
         match std::fs::metadata(&path) {
             Ok(m) if m.is_dir() => dirs.push(path),
-            Ok(_) if matches_glob(glob, &name) => return Some(path),
+            Ok(m) if m.is_file() && matches_glob(glob, &name) => return Some(path),
             _ => {}
         }
     }
@@ -432,6 +432,17 @@ mod tests {
         assert!(matches_glob("abc.jsonl", "abc.jsonl"));
         assert!(!matches_glob("rollout-*-th1.jsonl", "rollout-x-th12.jsonl"));
         assert!(!matches_glob("abc.jsonl", "xabc.jsonl"));
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_search_here_skips_what_is_not_a_regular_file() {
+        let dir = scratch("find-fifo");
+        let root = dir.to_str().unwrap();
+        assert!(std::process::Command::new("mkfifo").arg(dir.join("t.jsonl")).status().unwrap().success());
+        std::fs::create_dir_all(dir.join("b")).unwrap();
+        std::fs::write(dir.join("b/t.jsonl"), "{}").unwrap();
+        assert_eq!(folder(root).find(&[root.to_string()], "t.jsonl").unwrap(), Some(format!("{root}/b/t.jsonl")));
     }
 
     #[test]

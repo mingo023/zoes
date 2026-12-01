@@ -66,8 +66,12 @@ pub fn paths(host: &dyn Host, cwd: &str) -> Vec<String> {
 
 /// `path` as the agents on its machine write it: `C:\…` on Windows, as given elsewhere.
 pub fn native(path: &str) -> String {
-    let windows = path.as_bytes().get(..3).is_some_and(|p| p[0].is_ascii_alphabetic() && p[1] == b':' && matches!(p[2], b'/' | b'\\'));
-    if windows { path.replace('/', "\\") } else { path.to_string() }
+    if drive_path(path) { path.replace('/', "\\") } else { path.to_string() }
+}
+
+/// Whether `path` is on a Windows drive, `C:/…` or `C:\…`.
+pub fn drive_path(path: &str) -> bool {
+    path.as_bytes().get(..3).is_some_and(|p| p[0].is_ascii_alphabetic() && p[1] == b':' && matches!(p[2], b'/' | b'\\'))
 }
 
 /// Claude's folder name for a project at `path`: each character that isn't a letter or digit becomes `-`.
@@ -76,9 +80,12 @@ pub fn claude_slug(path: &str) -> String {
 }
 
 /// `text` with `from`, and each path under it, pointing at `to` instead, wherever it appears: as a JSON value or
-/// inside one, such as a message naming a file. A longer name that starts the same, like `from2`, stays.
+/// inside one, such as a message naming a file. A longer name that starts the same, like `from2`, stays. A path under
+/// `from` takes `to`'s separators too.
 pub fn moved(text: &str, from: &str, to: &str) -> String {
     let json = |s: &str| serde_json::to_string(s).unwrap_or_default();
+    let separator = |s: &str| if s.contains('\\') { r"\\" } else { "/" };
+    let (was, now) = (separator(from), separator(to));
     let (from, to) = (json(from), json(to));
     let (from, to) = (&from[1..from.len() - 1], &to[1..to.len() - 1]);
     let mut out = String::with_capacity(text.len());
@@ -89,8 +96,29 @@ pub fn moved(text: &str, from: &str, to: &str) -> String {
         out.push_str(&rest[..at]);
         out.push_str(if whole { to } else { from });
         rest = after;
+        if whole && was != now {
+            let (under, more) = rest.split_at(path_end(rest));
+            out.push_str(&under.replace(was, now));
+            rest = more;
+        }
     }
     out + rest
+}
+
+/// Where a path that runs on in JSON text `s` ends: at a quote, a space, punctuation, or an escape other than `\\`.
+/// A space inside a folder's name ends it too; past it the separators stay as they were.
+fn path_end(s: &str) -> usize {
+    let b = s.as_bytes();
+    let mut i = 0;
+    while i < b.len() {
+        match b[i] {
+            b'\\' if b.get(i + 1) == Some(&b'\\') => i += 2,
+            b'\\' | b'"' | b'\'' | b'`' | b',' | b';' | b'(' | b')' | b'[' | b']' | b'{' | b'}' | b'<' | b'>' | b'|' => break,
+            c if c.is_ascii_whitespace() => break,
+            _ => i += 1,
+        }
+    }
+    i
 }
 
 /// Where `t` goes on the host, for a session in `cwd` there.
@@ -177,6 +205,16 @@ mod tests {
             back = moved(&back, from, "/Users/me/app");
         }
         assert_eq!(back, mac);
+    }
+
+    #[test]
+    fn a_file_under_the_folder_takes_the_destinations_separators_up_to_where_its_path_ends() {
+        let mac = r#"{"file":"/Users/me/app/src/a.rs","said":"see /Users/me/app/src/a.rs, then \"/Users/me/app/b\""}"#;
+        let windows = r#"{"file":"C:\\Users\\me\\w\\src\\a.rs","said":"see C:\\Users\\me\\w\\src\\a.rs, then \"C:\\Users\\me\\w\\b\""}"#;
+        assert_eq!(moved(mac, "/Users/me/app", &native("C:/Users/me/w")), windows);
+        assert_eq!(moved(windows, &native("C:/Users/me/w"), "/Users/me/app"), mac);
+        let printed = r#"{"cmd":"printf '/Users/me/app\\n'"}"#;
+        assert_eq!(moved(printed, "/Users/me/app", "/home/dev/w"), r#"{"cmd":"printf '/home/dev/w\\n'"}"#);
     }
 
     #[test]

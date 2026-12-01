@@ -1,5 +1,6 @@
 //! What a host must already have before anything is sent to it. Anything missing is fixed by hand on the host.
 
+use crate::transcript::drive_path;
 use crate::{Host, quoted, run};
 
 /// What the handoff needs the host to have.
@@ -52,7 +53,6 @@ impl Problem {
     pub fn why(&self) -> Option<&'static str> {
         match self {
             Problem::BranchTaken { .. } => Some("It has commits the session’s branch doesn’t."),
-            Problem::Outdated { .. } => Some("Updating restarts Anywhere there, which closes its terminals."),
             _ => None,
         }
     }
@@ -60,7 +60,11 @@ impl Problem {
     /// The command to run on the host; `None` when there's nothing to clone from.
     pub fn fix(&self) -> Option<String> {
         match self {
-            Problem::NoProject { origin, into, .. } => origin.as_ref().map(|o| format!("git clone {} {}", quoted(o), quoted(into))),
+            Problem::NoProject { origin, into, .. } => {
+                // A Windows host's shell is PowerShell, which takes a quote inside quotes doubled.
+                let quote = |s: &str| if drive_path(into) { format!("'{}'", s.replace('\'', "''")) } else { quoted(s) };
+                origin.as_ref().map(|o| format!("git clone {} {}", quote(o), quote(into)))
+            }
             Problem::NotSignedIn { provider } => Some(sign_in(provider).into()),
             Problem::BranchTaken { branch } => Some(format!("git branch -m {branch} {branch}-old")),
             Problem::Offline | Problem::Outdated { .. } => None,
@@ -190,6 +194,12 @@ mod tests {
         let host = folder(&home);
         let p = probe(&host, &[], &wanted(root.join("origin.git").to_str().unwrap()), &|o| holds(&mac_of(&mac), &mac, o));
         assert_eq!(p.project, Some(format!("{home}/code/app")));
+    }
+
+    #[test]
+    fn a_clone_onto_windows_is_quoted_for_powershell() {
+        let p = Problem::NoProject { repo: "app".into(), origin: Some("git@x:o'neil/app.git".into()), into: "C:/Users/o'neil/code/app".into() };
+        assert_eq!(p.fix().unwrap(), "git clone 'git@x:o''neil/app.git' 'C:/Users/o''neil/code/app'");
     }
 
     #[test]

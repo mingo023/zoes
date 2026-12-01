@@ -35,7 +35,7 @@ func Realpath(path string) (string, error) {
 	return filepath.ToSlash(real), nil
 }
 
-// Find is the first file under roots whose name matches the glob name, at most
+// Find is the first regular file under roots whose name matches the glob name, at most
 // maxDepth folders down (any depth when 0), following links. A root that
 // isn't there is skipped, and "" is none found. The path is its root as given
 // with the rest joined by /, so the caller can take the root off it.
@@ -43,7 +43,7 @@ func Find(roots []string, name string, maxDepth int) (string, error) {
 	if _, err := filepath.Match(name, ""); err != nil {
 		return "", err
 	}
-	seen := map[string]bool{}
+	seen := map[string]int{}
 	for _, root := range roots {
 		if found := find(root, name, maxDepth, 1, seen); found != "" {
 			return found, nil
@@ -53,13 +53,18 @@ func Find(roots []string, name string, maxDepth int) (string, error) {
 }
 
 // find looks in dir, depth folders below its root; seen holds the real paths
-// already searched, so a link back up doesn't loop.
-func find(dir, name string, maxDepth, depth int, seen map[string]bool) string {
+// already searched and the depth each was searched at, so a link back up
+// doesn't loop. A folder reached again higher up, with more depth left to
+// search, is searched again.
+func find(dir, name string, maxDepth, depth int, seen map[string]int) string {
 	real, err := filepath.EvalSymlinks(dir)
-	if err != nil || seen[real] {
+	if err != nil {
 		return ""
 	}
-	seen[real] = true
+	if was, ok := seen[real]; ok && (maxDepth == 0 || was <= depth) {
+		return ""
+	}
+	seen[real] = depth
 	des, err := os.ReadDir(dir)
 	if err != nil {
 		return ""
@@ -67,17 +72,17 @@ func find(dir, name string, maxDepth, depth int, seen map[string]bool) string {
 	var dirs []string
 	for _, de := range des {
 		path := dir + "/" + de.Name()
-		isDir := de.IsDir()
-		if de.Type()&fs.ModeSymlink != 0 {
+		mode := de.Type()
+		if mode&fs.ModeSymlink != 0 {
 			info, err := os.Stat(path)
 			if err != nil {
 				continue
 			}
-			isDir = info.IsDir()
+			mode = info.Mode()
 		}
-		if isDir {
+		if mode.IsDir() {
 			dirs = append(dirs, path)
-		} else if ok, _ := filepath.Match(name, de.Name()); ok {
+		} else if ok, _ := filepath.Match(name, de.Name()); ok && mode.IsRegular() {
 			return path
 		}
 	}

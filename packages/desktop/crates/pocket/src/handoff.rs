@@ -5,7 +5,7 @@ mod cheer;
 mod view;
 
 use crate::desktop::Desktop;
-use crate::desktop::chrome::Overlay;
+use crate::desktop::chrome::{Confirm, Overlay};
 use crate::spaces::Space;
 use crate::util::basename;
 use futures::StreamExt;
@@ -496,7 +496,7 @@ impl Desktop {
             HandoffEvent::Check => self.check_hosts(cx),
             HandoffEvent::Start => self.start_handoff(cx),
             HandoffEvent::OpenShell(id) => self.open_host_shell(id, window, cx),
-            HandoffEvent::UpdateHost(id) => self.install_host(id, true, cx),
+            HandoffEvent::UpdateHost(id) => self.update_from_handoff(id, cx),
             HandoffEvent::Cancel => self.cancel_handoff(window, cx),
             HandoffEvent::Retry => self.retry_handoff(cx),
             HandoffEvent::OpenHandedOff => self.open_handed_off(window, cx),
@@ -913,6 +913,22 @@ impl Desktop {
         });
         if retried.is_some() {
             self.next_step(cx);
+        }
+    }
+
+    /// A Windows host's update closes its terminals, so it asks first, as Settings does. The ask covers the sheet
+    /// without closing it, and `reopen_handoff` brings the sheet back once it is answered.
+    fn update_from_handoff(&mut self, id: &str, cx: &mut Context<Self>) {
+        match self.fleet.hosts.list.iter().find(|h| h.id == id && h.windows) {
+            Some(_) => self.ask(Confirm::UpdateHost { id: id.into(), name: self.machine_label(id), windows: true }, cx),
+            None => self.install_host(id, true, cx),
+        }
+    }
+
+    /// Shows the sheet again after a confirm asked from it; the sheet's handoff stays open only while it is up or moving.
+    pub(crate) fn reopen_handoff(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.overlay.is_none() && self.handoff.read(cx).open.as_ref().is_some_and(|h| h.stage != Stage::Moving) {
+            self.open(Overlay::Handoff, window, cx);
         }
     }
 
