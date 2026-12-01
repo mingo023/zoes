@@ -91,7 +91,8 @@ func (t *Tokens) Resolve(token string) (Grant, error) {
 	}
 	t.seen[h] = now
 	t.mu.Unlock()
-	if (expired || idle > IdleExpiry) && (t.Live == nil || !t.Live(g.Terminal)) {
+	stale := expired || idle > IdleExpiry
+	if stale && (t.Live == nil || !t.Live(g.Terminal)) {
 		if !expired {
 			t.store.Tx(func(tx *orch.Tx) error {
 				_, err := tx.Exec(`UPDATE tokens SET expired = 1 WHERE hash = ?`, h)
@@ -100,8 +101,12 @@ func (t *Tokens) Resolve(token string) (Grant, error) {
 		}
 		return Grant{}, ErrBadToken
 	}
+	renew := `UPDATE tokens SET last_alive = ? WHERE hash = ?`
+	if stale {
+		renew = `UPDATE tokens SET last_alive = ?, expired = 0 WHERE hash = ?`
+	}
 	t.store.Tx(func(tx *orch.Tx) error {
-		_, err := tx.Exec(`UPDATE tokens SET last_alive = ?, expired = 0 WHERE hash = ?`, now.UnixMilli(), h)
+		_, err := tx.Exec(renew, now.UnixMilli(), h)
 		return err
 	})
 	return g, nil
