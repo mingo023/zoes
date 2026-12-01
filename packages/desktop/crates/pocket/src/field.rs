@@ -102,15 +102,14 @@ impl Field {
     }
 }
 
-/// How much of the page's colour lies over the image: little where only dots and one prompt box sit on it, more under a transcript's text.
+/// How much of the page's colour lies over a prompt page's image: little, since only dots and one prompt box sit on it.
 pub(crate) const PROMPT_PAGE_TINT: f32 = 0.25;
-pub(crate) const CHAT_TINT: f32 = 0.7;
 
 pub(crate) fn veil() -> Hsla {
     page_fill().opacity(if is_dark() { 0.6 } else { 0.7 })
 }
 
-/// The page's own colour, which `backdrop` dissolves into: dark pages are glass, so the solid window colour stands in.
+/// The page's own colour, which the backdrops dissolve into: dark pages are glass, so the solid window colour stands in.
 fn page_fill() -> Hsla {
     if is_dark() { WINDOW_SOLID.into() } else { PAGE.into() }
 }
@@ -123,6 +122,20 @@ pub(crate) fn backdrop(path: String, tint: f32) -> impl IntoElement {
         .child(img(PathBuf::from(path)).size_full().object_fit(ObjectFit::Cover))
         .child(div().absolute().inset_0().bg(page.opacity(tint)))
         .child(div().absolute().inset_0().bg(linear_gradient(180., linear_color_stop(page.opacity(0.), 0.45), linear_color_stop(page, 1.))))
+}
+
+/// A chat's backdrop: the page's colour dims a `band` wide strip under the text, fading clear to both sides.
+pub(crate) fn chat_backdrop(path: String, band: f32) -> impl IntoElement {
+    let (clear, dim) = (page_fill().opacity(0.), page_fill().opacity(if is_dark() { 0.85 } else { 0.9 }));
+    div().absolute().inset_0().child(img(PathBuf::from(path)).size_full().object_fit(ObjectFit::Cover)).child(
+        div()
+            .absolute()
+            .inset_0()
+            .flex()
+            .child(div().flex_1().bg(linear_gradient(90., linear_color_stop(clear, 0.), linear_color_stop(dim, 1.))))
+            .child(div().w(px(band)).bg(dim))
+            .child(div().flex_1().bg(linear_gradient(90., linear_color_stop(dim, 0.), linear_color_stop(clear, 1.)))),
+    )
 }
 
 /// A prompt page: `content`, a column at most 600px wide, centred over `field`, which fades around it.
