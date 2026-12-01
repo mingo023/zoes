@@ -39,6 +39,17 @@ struct SessionsStoreTests {
         #expect(s.session("fork")?.listing.parent == nil)
     }
 
+    @Test("a session delegated to by a listed chat stays out of the lists, and comes to Up next only to ask or fail")
+    func delegatedLists() {
+        var done = agent("done", .done, updated: 1), asking = agent("asking", .needsYou, updated: 2), orphan = agent("orphan", .done, updated: 3)
+        (done.parent, done.relationship) = ("chat", "subagent")
+        (asking.parent, asking.relationship) = ("chat", "subagent")
+        (orphan.parent, orphan.relationship) = ("gone", "subagent")
+        let s = store([.agentList(.init(agents: [agent("chat", .working, updated: 0, created: 1), done, asking, orphan]))])
+        #expect(s.upNext == ["asking", "orphan"])
+        #expect(s.recent == ["chat", "orphan"])
+    }
+
     @Test("Up next counts those asking the user, not the failed or done")
     func needsYouCount() {
         #expect(store([.agentList(.init(agents: Sample.agents))]).needsYouCount == 2)
