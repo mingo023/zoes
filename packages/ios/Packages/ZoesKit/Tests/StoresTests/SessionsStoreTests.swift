@@ -50,6 +50,17 @@ struct SessionsStoreTests {
         #expect(s.recent == ["chat", "orphan"])
     }
 
+    @Test("a session that learns it was delegated leaves the lists")
+    func delegatedLater() {
+        let s = store([.agentList(.init(agents: [agent("chat", .working, updated: 0, created: 1), agent("child", .done, updated: 2)]))])
+        #expect(s.upNext == ["child"])
+        var child = agent("child", .done, updated: 2)
+        (child.parent, child.relationship) = ("chat", "subagent")
+        _ = s.apply(.agentUpdate(.init(agent: child)))
+        #expect(s.upNext.isEmpty)
+        #expect(s.recent == ["chat"])
+    }
+
     @Test("Up next counts those asking the user, not the failed or done")
     func needsYouCount() {
         #expect(store([.agentList(.init(agents: Sample.agents))]).needsYouCount == 2)
