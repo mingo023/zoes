@@ -19,13 +19,10 @@ struct OnboardingView: View {
     var body: some View {
         GeometryReader { screen in
             let width = screen.size.width
-            let height = screen.size.height + screen.safeAreaInsets.top + screen.safeAreaInsets.bottom
-            // The design's 852-point screen shows the art whole; a shorter one shrinks it so the words stay clear.
-            let scale = min(1, max(0.6, (height - 400) / 452))
             ZStack(alignment: .topTrailing) {
                 HStack(spacing: 0) {
                     ForEach(OnboardingSlide.allCases) { slide in
-                        page(slide, live: slide == pager.slide, scale: scale).frame(width: width).accessibilityHidden(slide != pager.slide)
+                        page(slide, live: slide == pager.slide, insets: screen.safeAreaInsets).frame(width: width).accessibilityHidden(slide != pager.slide)
                     }
                 }
                 .offset(x: -width * CGFloat(pager.slide.rawValue) + drag)
@@ -76,12 +73,18 @@ struct OnboardingView: View {
         }
     }
 
-    private func page(_ slide: OnboardingSlide, live: Bool, scale: CGFloat) -> some View {
-        ZStack(alignment: .top) {
-            art(slide, live: live)
-                .scaleEffect(scale, anchor: .top)
-                .frame(height: OnboardingArt.height * scale, alignment: .top)
-                .fromScreenTop(96)
+    /// The design measures from the screen's edges; the page starts inside the safe area, so its insets come off.
+    private func page(_ slide: OnboardingSlide, live: Bool, insets: EdgeInsets) -> some View {
+        VStack(spacing: 0) {
+            // The art takes the room the words leave, shrinking on a short screen and gone when too little is left.
+            GeometryReader { room in
+                let scale = min(1, room.size.height / OnboardingArt.height, room.size.width / OnboardingArt.width)
+                art(slide, live: live)
+                    .scaleEffect(scale, anchor: .top)
+                    .frame(width: room.size.width, alignment: .top)
+                    .opacity(scale < 0.4 ? 0 : 1)
+            }
+            .padding(.top, max(0, 96 - insets.top))
             VStack(spacing: 10) {
                 Text(slide.title)
                     .font(.system(size: 28, weight: .bold))
@@ -97,8 +100,7 @@ struct OnboardingView: View {
             .multilineTextAlignment(.center)
             .fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, 32)
-            .frame(maxHeight: .infinity, alignment: .bottom)
-            .fromScreenBottom(178)
+            .padding(.bottom, max(0, 178 - insets.bottom))
             .accessibilityElement(children: .combine)
             .accessibilityValue("\(slide.rawValue + 1) of \(OnboardingSlide.allCases.count)")
         }
@@ -160,5 +162,6 @@ struct OnboardingView: View {
 
 enum OnboardingArt {
     static let width: CGFloat = 393
-    static let height: CGFloat = 450
+    /// The tallest slide's content; the design's box is 450, but nothing is drawn in its last points.
+    static let height: CGFloat = 412
 }
