@@ -368,7 +368,7 @@ impl Desktop {
                 let repo = self.repos.get(&item.tree).filter(|r| !r.files.is_empty());
                 let ask = (item.col() == logic::Col::NeedsYou && !item.failed()).then(|| self.agents.pending.iter().find(|p| p.agent_id == item.id).cloned());
                 let extra = Extra {
-                    mark: self.project_mark(&item.project, item.project_name.chars().next().map(|c| c.to_uppercase().to_string()).unwrap_or_default()),
+                    mark: self.project_mark(&item.project, ui::mark_letter(&item.project_name)),
                     pr: tree.map(|pr| PrTag { glyph: pr_glyph(pr), word: pr_word(pr), number: pr.number }),
                     diff: repo.map(|r| r.totals()),
                     ask: ask.flatten(),
