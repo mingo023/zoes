@@ -163,7 +163,7 @@ struct NewSessionView: View {
                 .frame(maxWidth: 280, alignment: .leading)
             HStack(spacing: 6) {
                 if let project {
-                    ProjectIcon(face(project.name), size: 16)
+                    ProjectIcon(face(project.name), size: 16).accessibilityHidden(true)
                     Text(project.name)
                     Text("·").foregroundStyle(Palette.text3.color)
                     Text(ProjectPath.short(project.path)).font(.system(size: 11.5, design: .monospaced)).lineLimit(1).truncationMode(.middle)
