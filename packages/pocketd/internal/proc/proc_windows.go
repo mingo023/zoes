@@ -143,6 +143,10 @@ func processParams(h windows.Handle) (uintptr, error) {
 	return readWord(h, uintptr(unsafe.Pointer(info.PebBaseAddress))+pebParams)
 }
 
+// maxEnvironment bounds the read: EnvironmentSize sits in the other process's
+// memory, which it can overwrite.
+const maxEnvironment = 1 << 20
+
 // environ is nil when h's environment can't be read.
 func environ(h windows.Handle, params uintptr) []string {
 	at, err := readWord(h, params+paramsEnvironment)
@@ -150,7 +154,7 @@ func environ(h windows.Handle, params uintptr) []string {
 		return nil
 	}
 	n, err := readWord(h, params+paramsEnvironmentSize)
-	if err != nil || at == 0 || n < 2 {
+	if err != nil || at == 0 || n < 2 || n > maxEnvironment {
 		return nil
 	}
 	raw := make([]uint16, n/2)
