@@ -160,6 +160,16 @@ pub(crate) struct RowFit {
     pub pill: bool,
 }
 
+pub(crate) const PREVIEW_WIDTH: f32 = 380.;
+/// The narrowest list the preview docks beside; on a narrower page it lies over the list.
+const LIST_MIN: f32 = 460.;
+
+/// Whether the preview docks beside a list `list` wide, `docked` beside it last frame; before the list is measured, it does.
+pub(crate) fn docks(list: f32, docked: bool) -> bool {
+    let page = list + if docked { PREVIEW_WIDTH } else { 0. };
+    list <= 0. || page >= PREVIEW_WIDTH + LIST_MIN
+}
+
 /// The widths below which a row's title would have under 200pt beside the columns it keeps.
 const WIDE_MIN: f32 = 960.;
 const PILL_MIN: f32 = 580.;
@@ -187,10 +197,17 @@ pub(crate) fn summary(items: &[Item]) -> String {
 pub(crate) type Places = HashMap<String, (usize, usize)>;
 
 /// The sessions as last gathered, and the columns their kept ones fill.
-#[derive(Default)]
 pub(crate) struct Grouped {
     pub items: Vec<Item>,
     pub columns: Columns,
+    /// The page's summary of `items`, kept so a redraw doesn't count them again.
+    pub summary: String,
+}
+
+impl Default for Grouped {
+    fn default() -> Self {
+        Self { items: Vec::new(), columns: Columns::default(), summary: summary(&[]) }
+    }
 }
 
 impl Grouped {
@@ -200,6 +217,7 @@ impl Grouped {
         if items == self.items && columns == self.columns {
             return false;
         }
+        self.summary = summary(&items);
         (self.items, self.columns) = (items, columns);
         true
     }
@@ -659,6 +677,21 @@ mod tests {
         assert_eq!(row_fit(770.), RowFit { wide: false, pill: true });
         assert_eq!(row_fit(500.), RowFit { wide: false, pill: false });
         assert_eq!(row_fit(0.), RowFit { wide: true, pill: true }, "not measured yet");
+    }
+
+    #[test]
+    fn an_empty_page_still_lists_every_groups_head() {
+        assert_eq!(entries(&Columns::default(), &HashSet::new()), COLS.map(Entry::Head));
+        assert_eq!(Grouped::default().summary, "0 sessions · 0 need you");
+    }
+
+    #[test]
+    fn the_preview_lies_over_a_list_too_narrow_to_share_its_page() {
+        assert!(docks(770., true), "1440pt window: 770 beside 380");
+        assert!(docks(1150., false));
+        assert!(!docks(230., true), "900pt window with the sidebar open");
+        assert!(!docks(610., false));
+        assert!(docks(0., false), "not measured yet");
     }
 
     #[test]

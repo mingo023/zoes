@@ -1,13 +1,20 @@
 use super::Activity;
-use super::logic::{Entry, row_fit};
+use super::logic::{Entry, docks, row_fit};
 use crate::desktop::Desktop;
 use gpui_kit::*;
 use std::time::Instant;
 use theme::*;
 
 impl Render for Activity {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        self.fit = row_fit(f32::from(self.list.viewport_bounds().size.width));
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let width = f32::from(self.list.viewport_bounds().size.width);
+        let docked = self.previewed.is_some() && docks(width, self.docked);
+        if docked != self.docked {
+            // The list's width changes with it, and the rows read it next frame.
+            window.request_animation_frame();
+        }
+        self.docked = docked;
+        self.fit = row_fit(width);
         let rows = list(
             self.list.clone(),
             cx.processor(|this, ix, window, cx| match this.entries.get(ix).copied() {
@@ -23,7 +30,14 @@ impl Render for Activity {
             cx.notify();
         }));
         let flights = self.activity_flights(cx);
-        div().relative().flex_1().min_w_0().min_h_0().flex().child(body).children(self.activity_panel(cx)).children(flights)
+        let panel = self.activity_panel(cx).map(|p| {
+            if docked {
+                p
+            } else {
+                p.absolute().top_0().right_0().bottom_0().bg(POPOVER).shadow(vec![ui::ring(SEPARATOR_STRONG, 0.5), ui::shadow(rgba(0x00000040), 12., 32.)])
+            }
+        });
+        div().relative().flex_1().min_w_0().min_h_0().flex().child(body).children(panel).children(flights)
     }
 }
 

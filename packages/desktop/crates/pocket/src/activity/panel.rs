@@ -1,4 +1,4 @@
-use super::logic::{Col, Item, Quick, quick};
+use super::logic::{Col, Item, PREVIEW_WIDTH, Quick, quick};
 use super::row::{agent_short, badge, item_glyph, sm_button};
 use super::side::{Drawer, Extra, FILES_SHOWN};
 use super::{Activity, ActivityEvent};
@@ -11,8 +11,6 @@ use gpui_kit::component::input::Input;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::*;
 use theme::*;
-
-const PANEL_WIDTH: f32 = 380.;
 
 fn tool_line(name: &str, verb: &'static str, what: String) -> Div {
     div().flex().items_center().gap(px(8.)).text_color(TEXT_2).child(icon(name, 14., TEXT_2)).child(verb).child(div().text_color(TEXT_BODY).child(what))
@@ -340,7 +338,7 @@ impl Activity {
         Some(
             div()
                 .id("activity-panel")
-                .w(px(PANEL_WIDTH))
+                .w(px(PREVIEW_WIDTH))
                 .flex_none()
                 .h_full()
                 .flex()

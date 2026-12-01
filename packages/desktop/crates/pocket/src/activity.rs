@@ -59,6 +59,8 @@ pub struct Activity {
     list: ListState,
     /// Read from the list's width before it draws: its rows can't, while it lays them out.
     fit: RowFit,
+    /// The preview sat beside the list last frame, rather than over it.
+    docked: bool,
     /// Shared with the rows' prepaint, which says where each was drawn.
     motion: Rc<RefCell<Motion>>,
     search: Entity<InputState>,
@@ -91,9 +93,10 @@ impl Activity {
             menu: None,
             grouped: Grouped::default(),
             folded: HashSet::new(),
-            entries: Vec::new(),
-            list: ListState::new(0, ListAlignment::Top, px(OVERDRAW)),
+            entries: entries(&Default::default(), &HashSet::new()),
+            list: ListState::new(logic::COLS.len(), ListAlignment::Top, px(OVERDRAW)),
             fit: logic::row_fit(0.),
+            docked: false,
             motion: Rc::default(),
             search,
             reply,
@@ -107,7 +110,7 @@ impl Activity {
     }
 
     pub(crate) fn summary(&self) -> String {
-        logic::summary(&self.grouped.items)
+        self.grouped.summary.clone()
     }
 
     pub(crate) fn values(&self, menu: Menu) -> Vec<(String, usize)> {
