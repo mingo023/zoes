@@ -20,19 +20,19 @@ func near(t *testing.T, what string, got, want float64) {
 }
 
 func TestAnObjectAwakeAllMonthUsesThePlansGBSeconds(t *testing.T) {
-	u := Usage{ActiveMicros: float64(MonthLength.Microseconds())}
+	u := Usage{ActiveMicros: float64(MonthLength.Microseconds()), BilledGBSeconds: 324_000}
 	near(t, "GB-s", u.GBSeconds(), 324_000)
 	near(t, "USD before the allowance", u.Month(MonthLength, false), 4.05)
 }
 
 func TestTheAllowanceCoversTheFirstHostAwakeAllMonth(t *testing.T) {
-	u := Usage{ActiveMicros: float64(MonthLength.Microseconds())}
+	u := Usage{BilledGBSeconds: 324_000}
 	near(t, "USD after the allowance", u.Month(MonthLength, true), 0)
 }
 
 func TestAnAllowanceOnlyTakesWhatItCovers(t *testing.T) {
-	u := Usage{ActiveMicros: 2 * float64(MonthLength.Microseconds()), WebSocketEvents: 40_000_000}
 	gbSeconds := 2 * float64(MonthLength.Seconds()) * GBPerObject
+	u := Usage{BilledGBSeconds: gbSeconds, WebSocketEvents: 40_000_000}
 	requests := float64(40_000_000 / MessagesPerRequest)
 	want := (gbSeconds-IncludedGBSeconds)/1e6*USDPerMillionGBSeconds + (requests-IncludedRequests)/1e6*USDPerMillionRequests
 	near(t, "USD", u.Month(MonthLength, true), want)
@@ -43,8 +43,13 @@ func TestIncomingMessagesCountOneRequestForEveryTwenty(t *testing.T) {
 }
 
 func TestAShortWindowIsScaledUpToAThirtyDayMonth(t *testing.T) {
-	u := Usage{ActiveMicros: 3600e6}
+	u := Usage{BilledGBSeconds: 3600 * GBPerObject}
 	near(t, "USD", u.Month(time.Hour, false), 3600*GBPerObject*720/1e6*12.5)
+}
+
+func TestTheMonthIsPricedFromTheBilledDurationNotTheEstimate(t *testing.T) {
+	u := Usage{ActiveMicros: 3600e6, BilledGBSeconds: 100}
+	near(t, "USD", u.Month(time.Hour, false), 100*720/1e6*12.5)
 }
 
 func TestTwoObjectsAddUp(t *testing.T) {

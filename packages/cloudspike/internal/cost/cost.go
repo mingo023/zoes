@@ -55,7 +55,7 @@ func (u Usage) Add(o Usage) Usage {
 // price before the monthly allowances; with it, one host alone using them.
 func (u Usage) Month(window time.Duration, included bool) float64 {
 	scale := float64(MonthLength) / float64(window)
-	gbs, reqs := u.GBSeconds()*scale, u.RequestUnits()*scale
+	gbs, reqs := u.BilledGBSeconds*scale, u.RequestUnits()*scale
 	if included {
 		gbs, reqs = max(0, gbs-IncludedGBSeconds), max(0, reqs-IncludedRequests)
 	}
