@@ -23,6 +23,6 @@ func TestReadGivesAProcessItsEnvironment(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !slices.Contains(p.Env, "POCKET_PROC_TEST=read me") {
-		t.Fatalf("Read(%d).Env = %q", cmd.Process.Pid, p.Env)
+		t.Fatalf("Read(%d).Env lacks POCKET_PROC_TEST among %d entries", cmd.Process.Pid, len(p.Env))
 	}
 }
