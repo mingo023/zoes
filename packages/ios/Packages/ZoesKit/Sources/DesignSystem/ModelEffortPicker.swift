@@ -21,6 +21,7 @@ public struct PopoverCard<Content: View>: View {
             .scrollsPastPopoverRoom()
             .frame(width: width)
             .background(Palette.popover.color, in: shape)
+            .clipShape(shape)
             .overlay(shape.strokeBorder(Palette.line.color, lineWidth: Border.width))
             .overlay(alignment: tailUp ? .topLeading : .bottomLeading) {
                 if let tail {
