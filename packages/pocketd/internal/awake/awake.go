@@ -20,14 +20,20 @@ type Keeper struct {
 	OnHeld  func(bool)
 }
 
+// A lost hold is taken again after retryFirst, doubling up to retryMost while it keeps
+// being lost, so a helper that dies at once can't make Run start one after another.
+const retryFirst, retryMost = time.Second, time.Minute
+
 // Run holds S while Enabled() and busy(), and releases it Linger() after busy() goes false.
 // Enabled and Linger are read on each kick, so a changed setting applies at the next one.
 // busy is checked on each kick, so Run costs nothing between status changes.
 // A Sleeper that can lose its hold on its own says so on Lost(); Run then reports
-// the hold gone and takes it again if still busy.
+// the hold gone and checks again after a backoff. A kick still checks at once, and
+// turning keeping awake off or stopping Run cancels the pending retry.
 func (k *Keeper) Run(ctx context.Context, kick <-chan struct{}, busy func() bool) {
 	held := false
-	var linger <-chan time.Time
+	var linger, retry <-chan time.Time
+	wait := retryFirst
 	var lost <-chan struct{}
 	if l, ok := k.S.(interface{ Lost() <-chan struct{} }); ok {
 		lost = l.Lost()
@@ -53,7 +59,7 @@ func (k *Keeper) Run(ctx context.Context, kick <-chan struct{}, busy func() bool
 	}
 	check := func() {
 		if !k.Enabled() {
-			linger = nil
+			linger, retry, wait = nil, nil, retryFirst
 			set(false)
 		} else if busy() {
 			linger = nil
@@ -72,9 +78,15 @@ func (k *Keeper) Run(ctx context.Context, kick <-chan struct{}, busy func() bool
 		case <-lost:
 			linger = nil
 			set(false)
+			if retry == nil {
+				retry = k.After(wait)
+				wait = min(2*wait, retryMost)
+			}
+		case <-retry:
+			retry = nil
 			check()
 		case <-linger:
-			linger = nil
+			linger, wait = nil, retryFirst
 			set(false)
 		}
 	}

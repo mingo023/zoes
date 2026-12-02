@@ -2,6 +2,7 @@ package awake
 
 import (
 	"bytes"
+	"context"
 	"log"
 	"os"
 	"path/filepath"
@@ -182,5 +183,25 @@ func TestLogindReleaseKillsAndReapsAChildThatWontExit(t *testing.T) {
 			default:
 			}
 		})
+	}
+}
+
+func TestAKeeperOverAHelperThatDiesAtOnceRetriesWithoutAStorm(t *testing.T) {
+	count := filepath.Join(t.TempDir(), "count")
+	// Granted, echoes the byte, then exits: the inhibitor dies as soon as it is held.
+	s := fakeInhibit(t, `echo start >> `+count+`; head -c 1`)
+	k := &Keeper{S: s, Enabled: func() bool { return true }, Linger: func() time.Duration { return time.Hour }, After: time.After}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	kick := make(chan struct{}, 1)
+	go func() { k.Run(ctx, kick, func() bool { return true }); close(done) }()
+	kick <- struct{}{}
+	time.Sleep(2500 * time.Millisecond)
+	cancel()
+	<-done
+	raw, _ := os.ReadFile(count)
+	// One start at once and one after the first 1s retry; the next is due at 3s.
+	if n := strings.Count(string(raw), "start"); n < 2 || n > 3 {
+		t.Fatalf("%d helpers started in 2.5s, want 2 or 3", n)
 	}
 }
