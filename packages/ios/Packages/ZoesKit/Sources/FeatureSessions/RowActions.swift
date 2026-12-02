@@ -211,13 +211,13 @@ struct SessionActions: ViewModifier {
     let host: HostModel
     let session: SessionModel
     @Binding var action: RowAction?
-    var open: HorizontalEdge?
+    var open = false
 
     func body(content: Content) -> some View {
         let pinned = session.summary.pinned == true
         content
             // No long-press menu: holding a row before a drag would open it instead of scrolling the list.
-            .swipe(leading: .pin(pinned) { pin(!pinned) }, trailing: .close { close() }, open: open)
+            .swipe([.pin(pinned) { pin(!pinned) }, .close { close() }], open: open)
     }
 
     private func pin(_ on: Bool) {
