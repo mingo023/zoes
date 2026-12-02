@@ -177,6 +177,8 @@ struct ComposerView: View {
                     store.drafted(cursor: cursor)
                     store.suggest.selected = shownRows?.lead ?? 0
                 }
+                // Skills can arrive after an exact command was typed and push it down; keep it the one Return runs.
+                .onChange(of: shownRows?.lead) { _, lead in store.suggest.selected = lead ?? 0 }
                 .onKeyPress(.return, phases: .down) { press in
                     guard !press.modifiers.contains(.shift) else { return .ignored }
                     if let rows = shownRows, rows.count > 0 {

@@ -107,15 +107,32 @@ struct MergeBar: View {
         HStack(spacing: Space.s) {
             Toggle("Delete the worktree after merging", isOn: $deleteAfter)
                 .labelsHidden()
-                .toggleStyle(.switch)
-                .tint(Palette.greenBar.color)
-                .fixedSize()
-                .scaleEffect(0.7, anchor: .leading)
-                .frame(width: 36, height: 22, alignment: .leading)
+                .toggleStyle(SmallSwitch())
             Text("Delete the worktree after merging").textStyle(.meta).foregroundStyle(Palette.text2.color)
         }
         .accessibilityElement(children: .combine)
         .disabled(model.merging)
         .opacity(model.merging ? 0.4 : 1)
+    }
+}
+
+/// A switch at the design's 36×22: the system one scaled down leaves its knob hanging off the track.
+private struct SmallSwitch: ToggleStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        Button {
+            Haptics.tap()
+            configuration.isOn.toggle()
+        } label: {
+            Capsule()
+                .fill((configuration.isOn ? Palette.greenBar : Palette.line2).color)
+                .frame(width: 36, height: 22)
+                .overlay(alignment: configuration.isOn ? .trailing : .leading) {
+                    Circle().fill(.white).shadow(color: .black.opacity(0.15), radius: 1, y: 1).padding(2)
+                }
+                .animation(.snappy(duration: 0.2), value: configuration.isOn)
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(.isToggle)
+        .accessibilityValue(configuration.isOn ? "On" : "Off")
     }
 }

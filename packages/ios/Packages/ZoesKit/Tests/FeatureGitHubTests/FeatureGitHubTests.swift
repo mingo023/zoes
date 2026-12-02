@@ -116,6 +116,7 @@ struct PullRequestTextTests {
     func byline() {
         #expect(PullRequestText.reference(url: "https://github.com/acme/ferry/pull/128", number: 128) == "ferry#128")
         #expect(PullRequestText.blob(url: "https://github.com/acme/ferry/pull/128", head: "abc", path: "/docs/a.md", line: 3)?.absoluteString == "https://github.com/acme/ferry/blob/abc/docs/a.md#L3")
+        #expect(PullRequestText.blob(url: "https://github.com/acme/ferry/pull/128", head: "abc", path: "docs/FAQ#v2.md", line: nil)?.absoluteString == "https://github.com/acme/ferry/blob/abc/docs/FAQ%23v2.md")
         #expect(PullRequestText.opened(at: 1_000_000 - 43 * 60, now: 1_000_000) == "43m ago")
         #expect(PullRequestText.opened(at: 1_000_000 - 3 * 3600, now: 1_000_000) == "3h ago")
         #expect(PullRequestText.opened(at: 1_000_000, now: 1_000_000) == "just now")
