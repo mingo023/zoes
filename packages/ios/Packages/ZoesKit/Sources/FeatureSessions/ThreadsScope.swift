@@ -56,7 +56,7 @@ struct ThreadRow: View {
             }
         }
         .padding(.horizontal, Space.m)
-        .frame(minHeight: loose ? RowHeight.double : RowHeight.single)
+        .frame(minHeight: (loose ? RowHeight.double : RowHeight.single) + 10)
         .opacity(stale == nil ? 1 : 0.55)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)

@@ -99,7 +99,7 @@ struct TreeLine: View {
             }
         }
         .padding(.horizontal, Space.m)
-        .frame(minHeight: 40)
+        .frame(minHeight: 50)
         .contentShape(Rectangle())
         .onAppear { host.git.show(checkout) }
         .onDisappear { host.git.hide(checkout) }
