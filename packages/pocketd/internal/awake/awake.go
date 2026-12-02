@@ -28,8 +28,8 @@ const retryFirst, retryMost = time.Second, time.Minute
 // Enabled and Linger are read on each kick, so a changed setting applies at the next one.
 // busy is checked on each kick, so Run costs nothing between status changes.
 // A Sleeper that can lose its hold on its own says so on Lost(); Run then reports
-// the hold gone and checks again after a backoff. A kick still checks at once, and
-// turning keeping awake off or stopping Run cancels the pending retry.
+// the hold gone and checks again after a backoff. A kick still checks at once and, if it
+// takes the hold back, drops the pending retry, as do turning keeping awake off and stopping Run.
 func (k *Keeper) Run(ctx context.Context, kick <-chan struct{}, busy func() bool) {
 	held := false
 	var linger, retry <-chan time.Time
@@ -75,6 +75,9 @@ func (k *Keeper) Run(ctx context.Context, kick <-chan struct{}, busy func() bool
 			return
 		case <-kick:
 			check()
+			if held {
+				retry = nil // armed for a loss this kick has already made good
+			}
 		case <-lost:
 			linger = nil
 			set(false)

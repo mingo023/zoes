@@ -22,22 +22,22 @@ type rig struct {
 	kick   chan struct{}
 	lost   chan struct{}
 	linger chan time.Time
-	retry  chan time.Time
-	waits  chan time.Duration
+	armed  chan armed
 	busy   atomic.Bool
 	off    atomic.Bool
 }
 
 func start(t *testing.T) *rig {
 	r := &rig{calls: make(chan string, 8), held: make(chan bool, 16), kick: make(chan struct{}), lost: make(chan struct{}), linger: make(chan time.Time, 1),
-		retry: make(chan time.Time, 1), waits: make(chan time.Duration, 16)}
+		armed: make(chan armed, 16)}
 	k := &Keeper{S: fakeSleeper{r.calls, r.lost}, Enabled: func() bool { return !r.off.Load() }, Linger: func() time.Duration { return 2 * time.Minute },
 		After: func(d time.Duration) <-chan time.Time {
 			if d == 2*time.Minute {
 				return r.linger
 			}
-			r.waits <- d
-			return r.retry
+			a := armed{d, make(chan time.Time, 1)}
+			r.armed <- a
+			return a.fire
 		}, OnHeld: func(on bool) { r.held <- on }}
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
@@ -135,9 +135,9 @@ func TestKeeperTakesTheHoldAgainWhenItIsLostWhileBusy(t *testing.T) {
 	r.expect(t, "hold")
 	r.lost <- struct{}{}
 	r.expect(t, "release")
-	r.retried(t, time.Second)
+	retry := r.retried(t, time.Second)
 	r.none(t)
-	r.retry <- time.Now()
+	retry <- time.Now()
 	r.expect(t, "hold")
 	r.set(true)
 	if got := r.heldNow(t); len(got) != 3 || got[0] != true || got[1] != false || got[2] != true {
@@ -159,17 +159,25 @@ func TestKeeperReportsALostHoldGoneOnceNothingIsBusy(t *testing.T) {
 	}
 }
 
-// retried waits for Run to arm its retry and checks how long it waits.
-func (r *rig) retried(t *testing.T, want time.Duration) {
+// armed is a retry Run asked for: how long it waits, and the channel that fires it.
+type armed struct {
+	d    time.Duration
+	fire chan time.Time
+}
+
+// retried waits for Run to arm a retry, checks how long it waits and returns what fires it.
+func (r *rig) retried(t *testing.T, want time.Duration) chan time.Time {
 	t.Helper()
 	select {
-	case got := <-r.waits:
-		if got != want {
-			t.Fatalf("retry in %s, want %s", got, want)
+	case got := <-r.armed:
+		if got.d != want {
+			t.Fatalf("retry in %s, want %s", got.d, want)
 		}
+		return got.fire
 	case <-time.After(5 * time.Second):
 		t.Fatal("no retry armed")
 	}
+	return nil
 }
 
 func TestKeeperBacksOffWhileTheHoldKeepsBeingLost(t *testing.T) {
@@ -179,21 +187,33 @@ func TestKeeperBacksOffWhileTheHoldKeepsBeingLost(t *testing.T) {
 	for _, wait := range []time.Duration{time.Second, 2 * time.Second, 4 * time.Second, 8 * time.Second, 16 * time.Second, 32 * time.Second, time.Minute, time.Minute} {
 		r.lost <- struct{}{}
 		r.expect(t, "release")
-		r.retried(t, wait)
+		retry := r.retried(t, wait)
 		r.none(t)
-		r.retry <- time.Now()
+		retry <- time.Now()
 		r.expect(t, "hold")
 	}
 }
 
-func TestKeeperChecksAtOnceOnAKickWhileARetryIsPending(t *testing.T) {
+func TestKeeperChecksAtOnceOnAKickAndDropsTheRetryItMadeStale(t *testing.T) {
 	r := start(t)
 	r.set(true)
 	r.expect(t, "hold")
 	r.lost <- struct{}{}
 	r.expect(t, "release")
-	r.retried(t, time.Second)
+	stale := r.retried(t, time.Second)
 	r.set(true)
+	r.expect(t, "hold")
+	// Lost again before the first retry is due: the next one backs off further, and the first is dead.
+	r.lost <- struct{}{}
+	r.expect(t, "release")
+	retry := r.retried(t, 2*time.Second)
+	stale <- time.Now()
+	select {
+	case got := <-r.calls:
+		t.Fatalf("the stale retry fired a %s", got)
+	case <-time.After(100 * time.Millisecond):
+	}
+	retry <- time.Now()
 	r.expect(t, "hold")
 }
 
@@ -203,10 +223,10 @@ func TestKeeperDropsThePendingRetryWhenKeepingAwakeIsTurnedOff(t *testing.T) {
 	r.expect(t, "hold")
 	r.lost <- struct{}{}
 	r.expect(t, "release")
-	r.retried(t, time.Second)
+	retry := r.retried(t, time.Second)
 	r.off.Store(true)
 	r.set(true)
-	r.retry <- time.Now()
+	retry <- time.Now()
 	r.set(true)
 	r.none(t)
 	r.off.Store(false)
