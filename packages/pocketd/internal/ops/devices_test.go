@@ -1,8 +1,8 @@
 package ops
 
 import (
+	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -45,8 +45,8 @@ func TestTheOwnerListsRenamesAndRevokesDevices(t *testing.T) {
 }
 
 func TestAProcessInsideATerminalCantManageDevices(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("needs nc -U, which Windows lacks")
+	if _, err := exec.LookPath("nc"); err != nil {
+		t.Skip("needs nc -U")
 	}
 	srv, _ := withDevices(t)
 	sock := serve(t, srv)
