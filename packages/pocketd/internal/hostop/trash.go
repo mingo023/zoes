@@ -34,10 +34,16 @@ func CanTrash(path, fallback string) error {
 	case err != nil:
 		return err
 	case xdg:
-		_, err = xdgTrash(path, dir)
+		_, _, err = xdgTrash(path, dir)
 		return err
 	}
-	return os.MkdirAll(dir, 0o700)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	if same, err := sameDevice(path, dir); !same || err != nil {
+		return cmp.Or(err, fmt.Errorf("%s is on another filesystem than %s", path, dir))
+	}
+	return nil
 }
 
 // trashFor is the trash folder, or with xdg the freedesktop.org data home.
@@ -69,7 +75,7 @@ func trashInto(path, dir string) (string, error) {
 // trashXDG follows the freedesktop.org Trash spec: the .trashinfo, made
 // exclusively, claims the name before the file moves.
 func trashXDG(path, dataHome string) (string, error) {
-	trash, err := xdgTrash(path, dataHome)
+	trash, original, err := xdgTrash(path, dataHome)
 	if err != nil {
 		return "", err
 	}
@@ -93,7 +99,7 @@ func trashXDG(path, dataHome string) (string, error) {
 			f.Close()
 			continue
 		}
-		_, err = fmt.Fprintf(f, "[Trash Info]\nPath=%s\nDeletionDate=%s\n", (&url.URL{Path: path}).EscapedPath(), time.Now().Format("2006-01-02T15:04:05"))
+		_, err = fmt.Fprintf(f, "[Trash Info]\nPath=%s\nDeletionDate=%s\n", (&url.URL{Path: original}).EscapedPath(), time.Now().Format("2006-01-02T15:04:05"))
 		if cerr := f.Close(); err == nil {
 			err = cerr
 		}

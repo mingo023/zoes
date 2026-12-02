@@ -35,6 +35,10 @@ func TestTrashXDGPutsAFileOnAnotherFilesystemInThatMountsTrash(t *testing.T) {
 	if b, _ := os.ReadFile(got); string(b) != "x" {
 		t.Fatalf("trashed file holds %q", b)
 	}
+	info, _ := os.ReadFile(filepath.Join(trash, "info", "debug.log.trashinfo"))
+	if want := "Path=" + strings.TrimPrefix(path, "/dev/shm/") + "\n"; !strings.Contains(string(info), want) {
+		t.Fatalf("%q lacks %q", info, want)
+	}
 }
 
 func TestTopdirTrashUsesTheSharedTrashOnlyWhenStickyAndNotALink(t *testing.T) {

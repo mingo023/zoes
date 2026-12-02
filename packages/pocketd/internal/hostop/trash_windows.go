@@ -1,7 +1,15 @@
 package hostop
 
-import "errors"
+import (
+	"errors"
+	"path/filepath"
+	"strings"
+)
 
-func xdgTrash(path, dataHome string) (string, error) {
-	return "", errors.ErrUnsupported
+func xdgTrash(path, dataHome string) (string, string, error) {
+	return "", "", errors.ErrUnsupported
+}
+
+func sameDevice(a, b string) (bool, error) {
+	return strings.EqualFold(filepath.VolumeName(a), filepath.VolumeName(b)), nil
 }

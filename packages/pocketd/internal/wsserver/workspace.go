@@ -312,6 +312,13 @@ func (c *conn) removeWorktree(path string, subagents []string, d hosts.Deletion)
 	subtrees = slices.DeleteFunc(subtrees, func(t linkedTree) bool { return c.othersIn(t.Path, line) })
 	trees := append(subtrees, tree)
 	for _, t := range trees {
+		if _, err := os.Lstat(t.Path); d.Trash && err == nil {
+			if err := hostop.CanTrash(t.Path, c.s.Workspace.TrashDir); err != nil {
+				return fmt.Errorf("moving %s to the Trash: %w", t.Path, err)
+			}
+		}
+	}
+	for _, t := range trees {
 		c.s.deleting.Store(t.Path, true)
 	}
 	defer func() {
@@ -326,13 +333,6 @@ func (c *conn) removeWorktree(path string, subagents []string, d hosts.Deletion)
 	if !force {
 		if n := lostCommits(trees, deleteBranch); n > 0 {
 			return unpushedCommits(n)
-		}
-	}
-	for _, t := range trees {
-		if _, err := os.Lstat(t.Path); d.Trash && err == nil {
-			if err := hostop.CanTrash(t.Path, c.s.Workspace.TrashDir); err != nil {
-				return fmt.Errorf("moving %s to the Trash: %w", t.Path, err)
-			}
 		}
 	}
 	if del := c.s.Workspace.HostDelete; del != nil {

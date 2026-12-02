@@ -219,11 +219,16 @@ func TestADeleteToTheTrashKeepsTheFolderWhenTheTrashFails(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if err := b.s.Registry.AgentWorktree(c.Path, true); err != nil {
+		t.Fatal(err)
+	}
 	helloWith(p, proto.CapWorkspace)
 	p.send(`{"type":"worktree.delete","id":"wd","path":` + q(c.Path) + `,"trash":true,"force":true,"teardownSecs":5}`)
 	if m := p.reply("wd"); m["type"] != "error" {
 		t.Fatalf("%v", m)
 	}
+	// An agent's worktree the delete gave up on is reaped, which deletes it for good.
+	time.Sleep(3 * time.Second)
 	if gone(t, c.Path) || !strings.Contains(gitOut(t, b.project, "worktree", "list"), "calm-otter") {
 		t.Fatal("the worktree went for good though it couldn't be trashed")
 	}
