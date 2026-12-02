@@ -43,8 +43,8 @@ pub(crate) struct Switcher {
     buttons: Vec<Button>,
     /// Lays out the host buttons, which This Mac's stays out of: it holds the top.
     scroll: ScrollHandle,
-    /// The host button held in the rail, as an index among the hosts.
-    drag: Option<Slide>,
+    /// The host button held in the rail, as an index among the hosts, and the hosts' ids as the hold began.
+    drag: Option<(Slide, Vec<String>)>,
 }
 
 impl EventEmitter<SwitcherEvent> for Switcher {}
@@ -61,17 +61,23 @@ impl Switcher {
 impl Switcher {
     /// Follows the pointer at `y`; a drag move comes every frame, moved or not, so it notifies only on a change.
     fn hold(&mut self, y: f32, cx: &mut Context<Self>) {
-        let Some(d) = self.drag.as_mut() else { return };
+        let Some((d, _)) = self.drag.as_mut() else { return };
         if d.pointer != y {
             d.pointer = y;
             cx.notify();
         }
     }
 
+    fn hosts(&self) -> Vec<String> {
+        self.buttons.iter().filter_map(|b| b.space.host().map(str::to_string)).collect()
+    }
+
     fn release(&mut self, cx: &mut Context<Self>) {
-        let Some((from, to)) = self.drag.as_mut().and_then(Slide::release) else { return };
-        let hosts: Vec<_> = self.buttons.iter().filter_map(|b| b.space.host().map(str::to_string)).collect();
-        if from != to {
+        let hosts = self.hosts();
+        let Some((slide, held)) = self.drag.as_mut() else { return };
+        let Some((from, to)) = slide.release() else { return };
+        // The hosts changing under the hold leaves the slide's indices meaning other buttons.
+        if *held == hosts && from != to {
             let moved = self.buttons.remove(from + 1);
             self.buttons.insert(to + 1, moved);
             cx.emit(SwitcherEvent::Move { from: hosts[from].clone(), to: hosts[to].clone() });
@@ -79,9 +85,8 @@ impl Switcher {
         cx.notify();
     }
 
-    /// Steps the held button's slide a frame.
     fn slide(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(d) = self.drag.as_mut() else { return };
+        let Some((d, _)) = self.drag.as_mut() else { return };
         let slots: Vec<_> = (0..).map_while(|i| self.scroll.bounds_for_item(i)).map(|b| (f32::from(b.top()), f32::from(b.size.height))).collect();
         // gpui ends a drag on any mouse up, even one the rail never sees; a hold outliving it would keep its button lifted.
         if !d.lay(slots) || !(d.released || cx.has_active_drag()) {
@@ -98,7 +103,7 @@ impl Switcher {
     /// Button `i`, a host's when `host` is its index among the hosts, which can be dragged; `offset` from its place while it slides.
     fn button(&self, i: usize, b: &Button, host: Option<usize>, offset: f32, cx: &mut Context<Self>) -> Div {
         let (on, to, tip) = (b.on, b.space.clone(), b.tip.clone());
-        let held = host.is_some() && host == self.drag.as_ref().and_then(Slide::held);
+        let held = host.is_some() && host == self.drag.as_ref().and_then(|(d, _)| d.held());
         let this = cx.weak_entity();
         let button = slot(("nav-space", i), on, NAV_SLOT)
             .child(icon(b.glyph, 18., if on { TEXT } else { TEXT_2 }))
@@ -113,7 +118,7 @@ impl Switcher {
                 d.on_drag(DragHost, move |_, grab, window, cx| {
                     let pointer = f32::from(window.mouse_position().y);
                     this.update(cx, |this, cx| {
-                        this.drag = Some(Slide::new(ix, grab.y.into(), pointer, GAP));
+                        this.drag = Some((Slide::new(ix, grab.y.into(), pointer, GAP), this.hosts()));
                         cx.notify();
                     })
                     .ok();
@@ -130,7 +135,7 @@ impl Switcher {
 impl Render for Switcher {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.slide(window, cx);
-        let offsets = self.drag.as_ref().map(|d| d.offsets.clone()).unwrap_or_default();
+        let offsets = self.drag.as_ref().map(|(d, _)| d.offsets.clone()).unwrap_or_default();
         let mut cells: Vec<Div> = self
             .buttons
             .iter()
@@ -156,7 +161,7 @@ impl Render for Switcher {
             }))
             .on_mouse_up_out(MouseButton::Left, cx.listener(|this, _: &MouseUpEvent, _, cx| this.release(cx)))
             .children(hosts);
-        div().flex().flex_col().items_center().gap(px(GAP)).children(cells).child(hosts)
+        div().flex().flex_col().items_center().gap(px(GAP)).children(cells).children((self.buttons.len() > 1).then_some(hosts))
     }
 }
 
@@ -182,7 +187,7 @@ impl Desktop {
                     glyph: self.space_glyph(space),
                     dot: space.host().map(|_| link_color(link)),
                     count: waiting(waiting_in.iter().map(String::as_str), space),
-                    tint: self.space_colour(space, order),
+                    tint: self.space_colour(space),
                     tip: format!("{}{off}{keys}", self.space_name(space)),
                     flashed: self.spaces.flashed(&flash_key(space), now),
                     on: space == current,
