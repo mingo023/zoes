@@ -3,11 +3,13 @@ package hostop
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -231,5 +233,65 @@ func TestAppendLeavesTheFileAsItWasWhenTheFrameIsCutShort(t *testing.T) {
 	}
 	if got, _ := os.ReadFile(f); string(got) != "one\n" {
 		t.Fatalf("%q", got)
+	}
+}
+
+func TestTrashXDGPutsAFileOnAnotherFilesystemInThatMountsTrash(t *testing.T) {
+	dir, err := os.MkdirTemp("/dev/shm", "pk")
+	if err != nil {
+		t.Skip("no /dev/shm")
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	data := t.TempDir()
+	if same, _ := sameDevice(dir, data); same {
+		t.Skip("/dev/shm is on the same filesystem as the temp dir")
+	}
+	path := filepath.Join(dir, "debug.log")
+	write(t, path, "x")
+	got, err := trashXDG(path, data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		os.Remove(got)
+		os.Remove(filepath.Join(filepath.Dir(filepath.Dir(got)), "info", filepath.Base(got)+".trashinfo"))
+	})
+	if !strings.HasPrefix(got, "/dev/shm/.Trash") {
+		t.Fatalf("trashed to %q", got)
+	}
+	if b, _ := os.ReadFile(got); string(b) != "x" {
+		t.Fatalf("trashed file holds %q", b)
+	}
+}
+
+func TestTopdirTrashUsesTheSharedTrashOnlyWhenStickyAndNotALink(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the freedesktop.org trash is only used on Linux")
+	}
+	uid := os.Getuid()
+	own := fmt.Sprintf(".Trash-%d", uid)
+	cases := []struct {
+		name string
+		make func(top string)
+		want string
+	}{
+		{"none", func(string) {}, own},
+		{"sticky", func(top string) {
+			os.Mkdir(filepath.Join(top, ".Trash"), 0o777)
+			os.Chmod(filepath.Join(top, ".Trash"), 0o777|fs.ModeSticky)
+		}, filepath.Join(".Trash", strconv.Itoa(uid))},
+		{"not sticky", func(top string) { os.Mkdir(filepath.Join(top, ".Trash"), 0o777) }, own},
+		{"link", func(top string) {
+			os.Mkdir(filepath.Join(top, "elsewhere"), 0o777)
+			os.Chmod(filepath.Join(top, "elsewhere"), 0o777|fs.ModeSticky)
+			os.Symlink(filepath.Join(top, "elsewhere"), filepath.Join(top, ".Trash"))
+		}, own},
+	}
+	for _, c := range cases {
+		top := t.TempDir()
+		c.make(top)
+		if got := topdirTrash(top); got != filepath.Join(top, c.want) {
+			t.Errorf("%s: %q", c.name, got)
+		}
 	}
 }
