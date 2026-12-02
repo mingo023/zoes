@@ -4,12 +4,14 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log"
 	"os"
 	"os/exec"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -41,6 +43,7 @@ type Logind struct {
 	done     chan struct{} // closed once the child has exited
 	released chan struct{} // closed by Release, so the child's exit isn't reported as lost
 	lost     chan struct{}
+	mu       sync.Mutex // orders the reaper's loss report against Release closing released
 	warned   bool
 }
 
@@ -89,8 +92,12 @@ func (s *Logind) start(what, reason string) error {
 	}
 	if err != nil {
 		in.Close()
-		cmd.Process.Kill()
-		exit := cmd.Wait()
+		done := make(chan struct{})
+		var exit error
+		go func() { exit = cmd.Wait(); close(done) }()
+		if kerr := kill(cmd.Process, done); kerr != nil {
+			return fmt.Errorf("systemd-inhibit --what=%s: %v; %v", what, err, kerr)
+		}
 		why := cmp.Or(strings.TrimSpace(stderr.String()), err.Error())
 		return fmt.Errorf("systemd-inhibit --what=%s: %s (%v)", what, why, exit)
 	}
@@ -98,6 +105,8 @@ func (s *Logind) start(what, reason string) error {
 	go func() {
 		cmd.Wait() // only reaps: once the child is gone, so is the inhibitor
 		close(done)
+		s.mu.Lock()
+		defer s.mu.Unlock()
 		select {
 		case <-released:
 		default:
@@ -112,19 +121,46 @@ func (s *Logind) start(what, reason string) error {
 }
 
 // Release closes cat's stdin, which ends it and so the inhibitor. A child that is
-// stopped or ignores EOF gets answerWithin, then is killed; Release returns once it is reaped.
+// stopped or ignores EOF gets answerWithin, then is killed (see kill).
 func (s *Logind) Release() error {
 	if s.done == nil {
 		return nil
 	}
+	s.mu.Lock()
 	close(s.released)
+	s.mu.Unlock()
 	s.in.Close()
+	var err error
 	select {
 	case <-s.done:
 	case <-time.After(answerWithin):
-		s.proc.Kill()
-		<-s.done
+		err = kill(s.proc, s.done)
 	}
 	s.in, s.proc, s.done, s.released = nil, nil, nil, nil
-	return nil
+	// A loss of the hold just let go is moot, and the next Run must not drop its new hold
+	// over it. After released is closed under mu, the reaper can't send one any more.
+	select {
+	case <-s.lost:
+	default:
+	}
+	return err
+}
+
+// killChild is (*os.Process).Kill; a test swaps in one that misses, like a kill of a child stuck in the kernel.
+var killChild = (*os.Process).Kill
+
+// kill kills p and gives the reaper 2*answerWithin to close done: the kill to take, then
+// WaitDelay for Wait to give up on pipes a stopped grandchild holds. A child still not
+// reaped (stuck in the kernel) is an error, so no caller waits on it forever; the reaper
+// goroutine stays and reaps it whenever it goes.
+func kill(p *os.Process, done <-chan struct{}) error {
+	if err := killChild(p); err != nil && !errors.Is(err, os.ErrProcessDone) {
+		return fmt.Errorf("kill systemd-inhibit: %w", err)
+	}
+	select {
+	case <-done:
+		return nil
+	case <-time.After(2 * answerWithin):
+		return fmt.Errorf("systemd-inhibit (pid %d) not gone %s after its kill", p.Pid, 2*answerWithin)
+	}
 }

@@ -205,3 +205,98 @@ func TestAKeeperOverAHelperThatDiesAtOnceRetriesWithoutAStorm(t *testing.T) {
 		t.Fatalf("%d helpers started in 2.5s, want 2 or 3", n)
 	}
 }
+
+// missKills makes kill miss, as a kill does a child stuck in the kernel, and kills the
+// children listed in pids for real at the end.
+func missKills(t *testing.T, pids string) {
+	killChild = func(*os.Process) error { return nil }
+	t.Cleanup(func() {
+		killChild = (*os.Process).Kill
+		raw, _ := os.ReadFile(pids)
+		for _, f := range strings.Fields(string(raw)) {
+			pid, _ := strconv.Atoi(f)
+			syscall.Kill(pid, syscall.SIGKILL)
+		}
+	})
+}
+
+func TestLogindHoldReturnsWhenTheChildItKilledIsNeverReaped(t *testing.T) {
+	quickly(t)
+	logs(t)
+	pids := filepath.Join(t.TempDir(), "pids")
+	// Never answers, so Hold kills it, twice: sleep:idle, then idle.
+	s := fakeInhibit(t, `echo $$ >> `+pids+`; exec sleep 10`)
+	missKills(t, pids)
+	start := time.Now()
+	err := s.Hold("pocketd test")
+	if took := time.Since(start); took > 3*time.Second {
+		t.Fatalf("hold took %s", took)
+	}
+	if err == nil || !strings.Contains(err.Error(), "after its kill") {
+		t.Fatalf("err %v, want one saying the child wasn't reaped", err)
+	}
+}
+
+func TestLogindReleaseReturnsWhenTheChildItKilledIsNeverReaped(t *testing.T) {
+	quickly(t)
+	pids := filepath.Join(t.TempDir(), "pids")
+	// Granted, then ignores the closed stdin, so Release kills it.
+	s := fakeInhibit(t, `echo $$ >> `+pids+`; head -c 1; exec sleep 10`)
+	if err := s.Hold("pocketd test"); err != nil {
+		t.Fatal(err)
+	}
+	missKills(t, pids)
+	start := time.Now()
+	err := s.Release()
+	if took := time.Since(start); took > 3*time.Second {
+		t.Fatalf("release took %s", took)
+	}
+	if err == nil || !strings.Contains(err.Error(), "after its kill") {
+		t.Fatalf("err %v, want one saying the child wasn't reaped", err)
+	}
+	if err := s.Release(); err != nil {
+		t.Fatalf("a second release: %v", err)
+	}
+}
+
+// A Run stopped just as its helper dies takes ctx.Done and releases without reading
+// Lost; the Run that follows (after a failed exec) must keep the hold it takes.
+func TestALossAsTheKeeperStopsDoesntDropTheNextRunsHold(t *testing.T) {
+	pids := filepath.Join(t.TempDir(), "pids")
+	s := fakeInhibit(t, `echo $$ >> `+pids+`; `+grant)
+	if err := s.Hold("pocketd test"); err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := os.ReadFile(pids)
+	first, _ := strconv.Atoi(strings.TrimSpace(string(raw)))
+	syscall.Kill(first, syscall.SIGKILL)
+	for deadline := time.Now().Add(5 * time.Second); len(s.lost) == 0; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the child died and nothing said so")
+		}
+	}
+	if err := s.Release(); err != nil {
+		t.Fatal(err)
+	}
+	if len(s.lost) != 0 {
+		t.Fatal("the released hold's loss is still pending, for the next Run to act on")
+	}
+
+	held := make(chan bool, 4)
+	k := &Keeper{S: s, Enabled: func() bool { return true }, Linger: func() time.Duration { return time.Hour },
+		After: time.After, OnHeld: func(on bool) { held <- on }}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	kick := make(chan struct{}, 1)
+	kick <- struct{}{}
+	go func() { k.Run(ctx, kick, func() bool { return true }); close(done) }()
+	defer func() { cancel(); <-done }()
+	if !<-held {
+		t.Fatal("the next Run didn't hold")
+	}
+	select {
+	case on := <-held:
+		t.Fatalf("the next Run's hold was dropped (OnHeld %v)", on)
+	case <-time.After(300 * time.Millisecond):
+	}
+}
