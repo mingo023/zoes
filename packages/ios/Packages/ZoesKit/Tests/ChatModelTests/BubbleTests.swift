@@ -94,4 +94,5 @@ func aBackspaceAfterAChipTakesTheChip() {
     #expect(after("/review-pr  ", "/review-pr ", 12) == nil, "a second space goes alone")
     #expect(after("@file next", "@filenext", nil) == nil, "cutting a selected space leaves the chip")
     #expect(after("@file next", "@filenext", 10) == nil, "a deletion away from the caret is no backspace")
+    #expect(after("@file  next", "@file next", 6) == nil, "a forward delete of the space after the caret leaves the chip")
 }
