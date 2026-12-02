@@ -13,7 +13,7 @@ use agents::hosts::Link;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::*;
 use hosts::remote::Client;
-use hosts::stats::{self, Battery, Level, Mem, Series, Sort, Stats, Volume};
+use hosts::stats::{self, Battery, Level, Mem, Sample, Series, Sort, Stats, Volume};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -308,6 +308,12 @@ pub(crate) fn mean_peak(values: &[f32]) -> Option<(f32, f32)> {
     Some((values.iter().sum::<f32>() / values.len() as f32, peak))
 }
 
+/// The readings `of` has a value for, with each one's age in seconds before the newest sample, so a gap stays a gap.
+pub(crate) fn measured(samples: &[Sample], of: impl Fn(&Sample) -> Option<f32>) -> (Vec<f32>, Vec<f32>) {
+    let newest = samples.last().map_or(0, |s| s.t);
+    samples.iter().filter_map(|s| Some((of(s)?, (newest - s.t) as f32 / 1000.))).unzip()
+}
+
 /// Three per row past four cards, so six fill two rows.
 pub(crate) fn columns(cards: usize) -> usize {
     if cards > 4 { 3 } else { 2 }
@@ -414,9 +420,9 @@ pub(crate) fn ago(secs: u64) -> String {
 mod tests {
     use super::{
         Battery, HostFacts, Kind, Level, Mem, Reach, Reply, Stats, THIS_MAC, Volume, Watch, ago, battery_state, columns, disk_caption, duration, gb, live_line,
-        mean_peak, memory_types, power, rate, size, size_apart, too_old,
+        mean_peak, measured, memory_types, power, rate, size, size_apart, too_old,
     };
-    use hosts::stats::Part;
+    use hosts::stats::{Part, Sample};
 
     #[test]
     fn sizes_keep_three_figures_and_climb_a_unit_before_reaching_a_thousand() {
@@ -483,6 +489,14 @@ mod tests {
         assert_eq!(disk_caption(&[vol("/data", 97, 100)]).1, Level::Critical);
         assert_eq!(disk_caption(&[vol("/", 213_000_000_000, 494_000_000_000)]), ("Free of 494 GB".into(), Level::Normal));
         assert_eq!(disk_caption(&[]), ("Free of 0 B".into(), Level::Normal));
+    }
+
+    #[test]
+    fn a_reading_without_a_value_leaves_a_gap_rather_than_a_zero() {
+        let at = |t, gpu| Sample { t, gpu, ..Sample::default() };
+        let samples = [at(1000, Some(40.)), at(2000, None), at(3000, Some(60.))];
+        assert_eq!(measured(&samples, |s| s.gpu), (vec![40., 60.], vec![2., 0.]));
+        assert_eq!(measured(&[at(1000, None)], |s| s.gpu), (vec![], vec![]));
     }
 
     #[test]

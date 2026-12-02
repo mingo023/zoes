@@ -101,7 +101,8 @@ static CFDictionaryRef cf_dict(CFDictionaryRef d, const char *key) {
 
 typedef struct { char name[64]; int util; uint64_t mem; } gpuinfo;
 
-// gpu_stats takes the first accelerator with a PerformanceStatistics dict. Its
+// gpu_stats takes the first accelerator whose PerformanceStatistics give both
+// utilization and memory, so one without them can't pass for idle. Its
 // model is a CFString, or CFData holding a C string on some machines.
 static int gpu_stats(gpuinfo *o) {
 	io_iterator_t it;
@@ -110,11 +111,10 @@ static int gpu_stats(gpuinfo *o) {
 	io_registry_entry_t e;
 	while (found < 0 && (e = IOIteratorNext(it))) {
 		CFDictionaryRef s = IORegistryEntryCreateCFProperty(e, CFSTR("PerformanceStatistics"), kCFAllocatorDefault, 0);
-		if (s && CFGetTypeID(s) == CFDictionaryGetTypeID()) {
-			int64_t v = 0;
-			o->util = cf_int(s, "Device Utilization %", &v) ? (int)v : 0;
-			v = 0;
-			o->mem = cf_int(s, "In use system memory", &v) ? (uint64_t)v : 0;
+		int64_t util = 0, mem = 0;
+		if (s && CFGetTypeID(s) == CFDictionaryGetTypeID() && cf_int(s, "Device Utilization %", &util) && cf_int(s, "In use system memory", &mem)) {
+			o->util = (int)util;
+			o->mem = (uint64_t)mem;
 			o->name[0] = 0;
 			CFTypeRef m = IORegistryEntryCreateCFProperty(e, CFSTR("model"), kCFAllocatorDefault, 0);
 			if (m) {

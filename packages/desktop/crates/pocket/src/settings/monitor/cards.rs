@@ -2,7 +2,8 @@
 
 use super::chart::{bars, donut, top};
 use super::{
-    HostFacts, Kind, ago, battery_state, columns, disk_caption, duration, gb, live_line, mean_peak, memory_types, power, rate, size, size_apart, too_old,
+    HostFacts, Kind, ago, battery_state, columns, disk_caption, duration, gb, live_line, mean_peak, measured, memory_types, power, rate, size, size_apart,
+    too_old,
 };
 use crate::settings::Settings;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -45,40 +46,45 @@ pub(super) fn level_color(level: Level, normal: Token) -> Token {
     }
 }
 
-fn card(m: Metric, level: Level, body: Vec<AnyElement>) -> Div {
+/// Drawn like Automations' starter cards: a neutral tile holding the coloured glyph, the title, and under it the
+/// caption in the card's colour, which past its threshold takes a dot and the warning colour.
+fn card(m: Metric, caption: Option<(String, Level)>, body: Vec<AnyElement>) -> Div {
+    let level = caption.as_ref().map_or(Level::Normal, |c| c.1);
     let edge = match level {
         Level::Normal => Hsla::transparent_black(),
         Level::Busy => Hsla::from(WAITING_DOT).opacity(0.45),
         Level::Critical => Hsla::from(FAILED).opacity(0.5),
     };
-    let badge = div()
-        .size(px(22.))
-        .flex_none()
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded(px(6.))
-        .bg(Hsla::from(m.accent).opacity(0.14))
-        .child(icon(m.glyph, 13., m.accent));
-    let head = div()
-        .flex()
-        .items_center()
-        .gap(px(8.))
-        .child(badge)
-        .child(div().truncate().text_size(px(13.)).font_weight(FontWeight::MEDIUM).text_color(m.accent).child(m.title));
+    let tile = div().size(px(32.)).flex_none().flex().items_center().justify_center().rounded(px(9.)).bg(FILL_3).child(icon(m.glyph, 16., m.accent));
+    let caption = caption.map(|(text, level)| {
+        let warning = (level > Level::Normal).then(|| ui::dot(6., if level == Level::Busy { WAITING_DOT } else { FAILED }));
+        div()
+            .mt(px(1.))
+            .flex()
+            .items_center()
+            .gap(px(5.))
+            .text_size(px(11.5))
+            .font_weight(FontWeight::MEDIUM)
+            .text_color(level_color(level, m.accent))
+            .children(warning)
+            .child(div().truncate().child(text))
+    });
+    let head =
+        div().flex().items_center().gap(px(11.)).child(tile).child(
+            div().min_w_0().child(div().truncate().text_size(px(14.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child(m.title)).children(caption),
+        );
     div()
         .flex_1()
         .min_w_0()
         .p(px(14.))
         .flex()
         .flex_col()
-        .gap(px(10.))
-        .rounded(px(10.))
+        .gap(px(12.))
+        .rounded(px(13.))
         .bg(SURFACE)
-        // A ring is a shadow painted beneath the card; a coloured one would show through the translucent SURFACE.
         .border_1()
         .border_color(edge)
-        .shadow(vec![ui::ring(SEPARATOR, 0.5), ui::shadow(rgba(0x00000009), 1., 2.)])
+        .shadow(ui::row_shadow())
         .child(head)
         .children(body)
 }
@@ -95,24 +101,14 @@ fn grid(cards: Vec<Div>, per_row: usize) -> Div {
     div().flex().flex_col().gap(px(12.)).children(rows)
 }
 
-/// Past its threshold, the caption takes a dot and the warning colour, so a warning reads apart from the card's own colour.
-fn headline(caption: String, value: String, unit: &'static str, level: Level, badge: Option<Div>) -> AnyElement {
+fn headline(value: String, unit: &'static str, level: Level, badge: Option<Div>) -> AnyElement {
     let figure = div()
         .flex()
         .items_baseline()
         .gap(px(4.))
-        .child(div().text_size(px(28.)).line_height(px(34.)).font_weight(FontWeight::SEMIBOLD).text_color(level_color(level, TEXT)).child(value))
+        .child(div().text_size(px(28.)).line_height(px(34.)).font_weight(FontWeight::BOLD).text_color(level_color(level, TEXT)).child(value))
         .child(div().text_size(px(13.)).text_color(TEXT_2).child(unit));
-    let warning = (level > Level::Normal).then(|| ui::dot(6., if level == Level::Busy { WAITING_DOT } else { FAILED }));
-    let caption = div()
-        .flex()
-        .items_center()
-        .gap(px(6.))
-        .text_size(px(12.))
-        .text_color(level_color(level, TEXT_2))
-        .children(warning)
-        .child(div().truncate().child(caption));
-    div().flex().flex_col().child(caption).child(div().flex().items_center().justify_between().gap(px(8.)).child(figure).children(badge)).into_any_element()
+    div().flex().items_center().justify_between().gap(px(8.)).child(figure).children(badge).into_any_element()
 }
 
 fn fact(label: impl Into<SharedString>, value: String, dot: Option<Token>) -> Div {
@@ -128,22 +124,17 @@ fn fact(label: impl Into<SharedString>, value: String, dot: Option<Token>) -> Di
                 .items_center()
                 .gap(px(5.))
                 .children(dot.map(|c| ui::dot(6., c)))
-                .child(div().truncate().text_size(px(11.5)).text_color(TEXT_3).child(label.into())),
+                .child(div().truncate().text_size(px(11.5)).text_color(TEXT_2).child(label.into())),
         )
-        .child(div().truncate().text_size(px(12.5)).font_weight(FontWeight::MEDIUM).text_color(TEXT).child(value))
+        .child(div().truncate().text_size(px(12.5)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child(value))
 }
 
 fn facts(items: Vec<Div>) -> AnyElement {
     div().flex().gap(px(10.)).children(items).into_any_element()
 }
 
-fn minute(values: Vec<f32>, samples: &[Sample], max: f32, accent: Token) -> [AnyElement; 2] {
-    let chart = div().h(px(44.)).w_full().px(px(6.)).pt(px(6.)).rounded(px(6.)).bg(Hsla::from(accent).opacity(0.1)).child(bars(
-        values,
-        ages(samples),
-        max,
-        accent.into(),
-    ));
+fn minute(values: Vec<f32>, ages: Vec<f32>, max: f32, accent: Token) -> [AnyElement; 2] {
+    let chart = div().h(px(44.)).w_full().px(px(6.)).pt(px(6.)).rounded(px(8.)).bg(FILL_1).child(bars(values, ages, max, accent.into()));
     [div().flex_1().into_any_element(), chart.into_any_element()]
 }
 
@@ -273,8 +264,7 @@ fn seen_ago(t: i64) -> String {
 
 /// Seconds before the newest reading each sample was taken.
 fn ages(samples: &[Sample]) -> Vec<f32> {
-    let newest = samples.last().map_or(0, |s| s.t);
-    samples.iter().map(|s| (newest - s.t) as f32 / 1000.).collect()
+    measured(samples, |_| Some(0.)).1
 }
 
 /// Linux hosts have no GPU; desktop Macs no battery.
@@ -298,13 +288,13 @@ fn cpu_card(now: &Sample, samples: &[Sample]) -> Div {
     let mean = mean_peak(&values).map(|(m, _)| m);
     card(
         CPU,
-        level,
+        Some(("Now".into(), level)),
         [
-            headline("Now".into(), format!("{:.0}", now.cpu), "%", level, None),
+            headline(format!("{:.0}", now.cpu), "%", level, None),
             facts(vec![fact("User", pct(now.cpu_user), None), fact("System", pct(now.cpu_system), None), fact("Average", pct(mean), None)]),
         ]
         .into_iter()
-        .chain(minute(values, samples, 100., CPU.accent))
+        .chain(minute(values, ages(samples), 100., CPU.accent))
         .collect(),
     )
 }
@@ -348,28 +338,28 @@ fn memory_card(s: &Stats, now: &Sample, samples: &[Sample]) -> Div {
     let parts = parts.map(|(i, p)| fact(p.name.clone(), format!("{} GB", gb(p.bytes)), Some(PARTS[i]))).collect();
     card(
         MEMORY,
-        level,
-        [headline(format!("In Use of {} GB", gb(s.mem.total)), gb(now.mem_used), "GB", level, pressure_badge(s.mem.pressure)), facts(parts)]
+        Some((format!("In Use of {} GB", gb(s.mem.total)), level)),
+        [headline(gb(now.mem_used), "GB", level, pressure_badge(s.mem.pressure)), facts(parts)]
             .into_iter()
-            .chain(minute(samples.iter().map(|x| x.mem_pct).collect(), samples, 100., MEMORY.accent))
+            .chain(minute(samples.iter().map(|x| x.mem_pct).collect(), ages(samples), 100., MEMORY.accent))
             .collect(),
     )
 }
 
 fn gpu_card(gpu: &Gpu, samples: &[Sample]) -> Div {
     let level = Level::of(gpu.util);
-    let values: Vec<f32> = samples.iter().map(|x| x.gpu.unwrap_or(0.)).collect();
+    let (values, ages) = measured(samples, |x| x.gpu);
     let (mean, peak) = mean_peak(&values).unzip();
     let name = if gpu.name.is_empty() { "Graphics".to_string() } else { gpu.name.clone() };
     card(
         GPU,
-        level,
+        Some((name, level)),
         [
-            headline(name, format!("{:.0}", gpu.util), "%", level, None),
+            headline(format!("{:.0}", gpu.util), "%", level, None),
             facts(vec![fact("Memory", format!("{} GB", gb(gpu.mem)), None), fact("Average", pct(mean), None), fact("Peak", pct(peak), None)]),
         ]
         .into_iter()
-        .chain(minute(values, samples, 100., GPU.accent))
+        .chain(minute(values, ages, 100., GPU.accent))
         .collect(),
     )
 }
@@ -382,9 +372,9 @@ fn disk_card(s: &Stats, now: &Sample, samples: &[Sample]) -> Div {
     let max = top(&[&values], 1e6);
     card(
         DISK,
-        level,
+        Some((caption, level)),
         [
-            headline(caption, value, unit, level, None),
+            headline(value, unit, level, None),
             facts(vec![
                 fact("Reading", per_sec(now.disk_read), None),
                 fact("Writing", per_sec(now.disk_write), None),
@@ -392,7 +382,7 @@ fn disk_card(s: &Stats, now: &Sample, samples: &[Sample]) -> Div {
             ]),
         ]
         .into_iter()
-        .chain(minute(values, samples, max, DISK.accent))
+        .chain(minute(values, ages(samples), max, DISK.accent))
         .collect(),
     )
 }
@@ -403,13 +393,13 @@ fn network_card(s: &Stats, now: &Sample, samples: &[Sample]) -> Div {
     let max = top(&[&values], 1e6);
     card(
         NETWORK,
-        Level::Normal,
+        Some(("Downloading".into(), Level::Normal)),
         [
-            headline("Downloading".into(), value, unit, Level::Normal, None),
+            headline(value, unit, Level::Normal, None),
             facts(vec![fact("Uploading", per_sec(now.net_up), None), fact("Received", size(s.net.rx), None), fact("Sent", size(s.net.tx), None)]),
         ]
         .into_iter()
-        .chain(minute(values, samples, max, NETWORK.accent))
+        .chain(minute(values, ages(samples), max, NETWORK.accent))
         .collect(),
     )
 }
@@ -419,9 +409,9 @@ fn battery_card(b: &Battery, samples: &[Sample]) -> Div {
     let dash = || "\u{2014}".to_string();
     card(
         BATTERY,
-        Level::Normal,
+        Some((state.into(), Level::Normal)),
         [
-            headline(state.into(), format!("{:.0}", b.pct), "%", Level::Normal, None),
+            headline(format!("{:.0}", b.pct), "%", Level::Normal, None),
             facts(vec![
                 fact(left, b.minutes.map_or_else(dash, duration), None),
                 fact("Power Draw", b.power_mw.map_or_else(dash, |mw| format!("{:.1} W", mw as f64 / 1000.)), None),
@@ -429,7 +419,10 @@ fn battery_card(b: &Battery, samples: &[Sample]) -> Div {
             ]),
         ]
         .into_iter()
-        .chain(minute(samples.iter().map(|x| x.battery.unwrap_or(0.)).collect(), samples, 100., BATTERY.accent))
+        .chain({
+            let (values, ages) = measured(samples, |x| x.battery);
+            minute(values, ages, 100., BATTERY.accent)
+        })
         .collect(),
     )
 }
@@ -475,7 +468,7 @@ fn breakdown(m: Metric, center: (String, &'static str), rows: Vec<(String, f64, 
             .child(div().flex_1().min_w_0().truncate().text_color(TEXT).child(name.clone()))
             .child(div().flex_none().text_color(TEXT_2).child(value(*v)))
     }));
-    card(m, Level::Normal, vec![div().flex().items_center().gap(px(14.)).child(ring).child(legend).into_any_element()])
+    card(m, None, vec![div().flex().items_center().gap(px(14.)).child(ring).child(legend).into_any_element()])
 }
 
 /// A row's buttons, as wide in every row so their meters line up.
