@@ -669,7 +669,9 @@ function statsReading(host: string, procs: boolean) {
         r.cpu[pid] = (r.cpu[pid] ?? 0) + load * 10 * (1 + 0.2 * wave(r.k, pid));
         r.nj[pid] = (r.nj[pid] ?? 0) + mw * 1e6 * (1 + 0.1 * wave(r.k, pid));
         const restricted = here && user === "root";
-        return { pid, ppid, user, name, cmd: cmd || `[${name}]`, cpuMs: restricted ? 0 : Math.round(r.cpu[pid]), rss: restricted ? 0 : Math.round(load * (here ? 6e7 : 4e7) + pid * 1e5), start: now - pid * 1000, ...(mw && { energyNj: Math.round(r.nj[pid]) }), ...(restricted && { restricted }) };
+        const rss = restricted ? 0 : Math.round(load * (here ? 6e7 : 4e7) + pid * 1e5);
+        const app = here && cmd.startsWith("/") ? /([^/]+)\.app\/Contents\//.exec(cmd)?.[1] : undefined;
+        return { pid, ppid, user, name, cmd: cmd || `[${name}]`, cpuMs: restricted ? 0 : Math.round(r.cpu[pid]), rss, start: now - pid * 1000, ...(mw && { energyNj: Math.round(r.nj[pid]) }), ...(here && rss && { footprint: Math.round(rss * 0.8) }), ...(app && { app }), ...(restricted && { restricted }) };
       })
     : undefined;
   return {

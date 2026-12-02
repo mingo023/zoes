@@ -2,7 +2,10 @@
 // counters. Everything is cumulative or instantaneous; rates are the caller's.
 package sysstat
 
-import "unicode/utf8"
+import (
+	"strings"
+	"unicode/utf8"
+)
 
 // Stats is the ops `stats` reply (cap stats.v1).
 type Stats struct {
@@ -107,11 +110,26 @@ type Proc struct {
 	// EnergyNj is cumulative energy in nanojoules, macOS only; 0, so omitted,
 	// when the OS denies it.
 	EnergyNj uint64 `json:"energyNj,omitempty"`
+	// Footprint is the memory Activity Monitor charges the process, which,
+	// unlike RSS, leaves out pages it shares; macOS only, omitted when denied.
+	Footprint uint64 `json:"footprint,omitempty"`
+	// App is the .app bundle the executable runs from, macOS only.
+	App string `json:"app,omitempty"`
 	// Restricted is set when the OS denied the CPU and memory counters.
 	Restricted bool `json:"restricted,omitempty"`
 }
 
 const maxCmd = 200
+
+// bundle names the outermost .app bundle an executable path runs from, as
+// Activity Monitor groups a browser's helpers under the browser; "" outside one.
+func bundle(exe string) string {
+	end := strings.Index(exe, ".app/Contents/")
+	if !strings.HasPrefix(exe, "/") || end < 0 {
+		return ""
+	}
+	return exe[strings.LastIndexByte(exe[:end], '/')+1 : end]
+}
 
 // capCmd cuts a command line to maxCmd bytes without splitting a UTF-8 character.
 func capCmd(s string) string {

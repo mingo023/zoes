@@ -13,7 +13,7 @@ use agents::hosts::Link;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::*;
 use hosts::remote::Client;
-use hosts::stats::{self, Battery, Level, Mem, Series, Sort, Stats, Volume, top_and_rest};
+use hosts::stats::{self, Battery, Level, Mem, Series, Sort, Stats, Volume};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -322,26 +322,6 @@ pub(crate) fn disk_caption(volumes: &[Volume]) -> (String, Level) {
     }
 }
 
-/// How many apps a breakdown names before the rest go under Other.
-const NAMED: usize = 4;
-
-/// A breakdown's slice: the n-th largest app, or the rest together.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) enum Slice {
-    Named(usize),
-    Other,
-}
-
-/// The largest apps by name, then Other; nothing when there's nothing to share out.
-pub(crate) fn ranked(values: Vec<(String, f64)>) -> Vec<(String, f64, Slice)> {
-    let (named, rest) = top_and_rest(values, NAMED);
-    if named.iter().map(|n| n.1).sum::<f64>() + rest <= 0. {
-        return Vec::new();
-    }
-    let other = (rest > 0.).then(|| ("Other".to_string(), rest, Slice::Other));
-    named.into_iter().enumerate().map(|(i, (name, v))| (name, v, Slice::Named(i))).chain(other).collect()
-}
-
 /// What the Battery card says the power is doing, and what its time left counts down to.
 pub(crate) fn battery_state(b: &Battery) -> (&'static str, &'static str) {
     match (b.external, b.charging) {
@@ -433,8 +413,8 @@ pub(crate) fn ago(secs: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::{
-        Battery, HostFacts, Kind, Level, Mem, Reach, Reply, Slice, Stats, THIS_MAC, Volume, Watch, ago, battery_state, columns, disk_caption, duration, gb,
-        live_line, mean_peak, memory_types, power, ranked, rate, size, size_apart, too_old,
+        Battery, HostFacts, Kind, Level, Mem, Reach, Reply, Stats, THIS_MAC, Volume, Watch, ago, battery_state, columns, disk_caption, duration, gb, live_line,
+        mean_peak, memory_types, power, rate, size, size_apart, too_old,
     };
     use hosts::stats::Part;
 
@@ -503,20 +483,6 @@ mod tests {
         assert_eq!(disk_caption(&[vol("/data", 97, 100)]).1, Level::Critical);
         assert_eq!(disk_caption(&[vol("/", 213_000_000_000, 494_000_000_000)]), ("Free of 494 GB".into(), Level::Normal));
         assert_eq!(disk_caption(&[]), ("Free of 0 B".into(), Level::Normal));
-    }
-
-    #[test]
-    fn a_breakdown_names_the_four_largest_then_sums_the_rest_as_other() {
-        let v = |n: &str, x: f64| (n.to_string(), x);
-        let rows = ranked(vec![v("a", 1.), v("b", 5.), v("c", 4.), v("d", 3.), v("e", 2.), v("f", 0.5)]);
-        let shown: Vec<(&str, f64, Slice)> = rows.iter().map(|r| (r.0.as_str(), r.1, r.2)).collect();
-        assert_eq!(
-            shown,
-            [("b", 5., Slice::Named(0)), ("c", 4., Slice::Named(1)), ("d", 3., Slice::Named(2)), ("e", 2., Slice::Named(3)), ("Other", 1.5, Slice::Other)]
-        );
-        assert_eq!(ranked(vec![v("a", 1.)]).last().map(|r| r.2), Some(Slice::Named(0)));
-        assert!(ranked(vec![v("a", 0.)]).is_empty());
-        assert!(ranked(Vec::new()).is_empty());
     }
 
     #[test]

@@ -164,7 +164,8 @@ static int battery_stats(batinfo *o) {
 		int64_t volt, amp;
 		if (t && cf_int(t, "SystemLoad", &v) && v > 0) {
 			o->power_mw = (int)v;
-		} else if (cf_int(d, "Voltage", &volt) && cf_int(d, "InstantAmperage", &amp)) {
+		} else if (!o->external && cf_int(d, "Voltage", &volt) && cf_int(d, "InstantAmperage", &amp)) {
+			// On a charger the battery's own flow is what charges it, not what the machine draws.
 			int64_t mw = volt * amp / 1000;
 			o->power_mw = (int)(mw < 0 ? -mw : mw);
 		}
@@ -219,7 +220,7 @@ static int nics(nic *out, int cap) {
 typedef struct {
 	int ppid;
 	uint32_t uid;
-	uint64_t cpu_ms, rss, start_ms, energy_nj;
+	uint64_t cpu_ms, rss, start_ms, energy_nj, footprint;
 	char name[64];
 } pinfo;
 
@@ -239,12 +240,16 @@ static int pid_info(int pid, pinfo *o) {
 	o->cpu_ms = 0;
 	o->rss = 0;
 	o->energy_nj = 0;
+	o->footprint = 0;
 	if (proc_pidinfo(pid, PROC_PIDTASKINFO, 0, &ti, sizeof ti) != sizeof ti) return -2;
 	o->cpu_ms = (ti.pti_total_user + ti.pti_total_system) * tb.numer / tb.denom / 1000000;
 	o->rss = ti.pti_resident_size;
 	// Fails for another user's process without root.
 	struct rusage_info_v6 ru;
-	o->energy_nj = proc_pid_rusage(pid, RUSAGE_INFO_V6, (rusage_info_t *)&ru) == 0 ? ru.ri_energy_nj : 0;
+	if (proc_pid_rusage(pid, RUSAGE_INFO_V6, (rusage_info_t *)&ru) == 0) {
+		o->energy_nj = ru.ri_energy_nj;
+		o->footprint = ru.ri_phys_footprint;
+	}
 	return 0;
 }
 */
@@ -441,12 +446,13 @@ func readProcs() []Proc {
 		} else {
 			p = Proc{
 				Pid: int(pid), Ppid: int(pi.ppid), User: userName(uint32(pi.uid)), Name: C.GoString(&pi.name[0]),
-				CPUMs: uint64(pi.cpu_ms), RSS: uint64(pi.rss), Start: int64(pi.start_ms), EnergyNj: uint64(pi.energy_nj), Restricted: rc != 0,
+				CPUMs: uint64(pi.cpu_ms), RSS: uint64(pi.rss), Start: int64(pi.start_ms), EnergyNj: uint64(pi.energy_nj), Footprint: uint64(pi.footprint), Restricted: rc != 0,
 			}
 		}
 		p.Cmd = p.Name
 		if pr, err := proc.Read(int(pid)); err == nil && len(pr.Argv) > 0 {
 			p.Cmd = capCmd(strings.Join(pr.Argv, " "))
+			p.App = bundle(pr.Argv[0])
 		}
 		out = append(out, p)
 	}

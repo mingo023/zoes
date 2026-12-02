@@ -67,6 +67,9 @@ func TestMacReadsCPUSplitGPUBatteryAndEnergy(t *testing.T) {
 			if counted && p.EnergyNj == 0 {
 				t.Errorf("no energy for our own process: %+v", p)
 			}
+			if p.Footprint == 0 {
+				t.Errorf("no footprint for our own process: %+v", p)
+			}
 			return
 		}
 	}
