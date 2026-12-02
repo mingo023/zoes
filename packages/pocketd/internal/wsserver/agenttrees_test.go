@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -198,6 +199,50 @@ func TestADeleteToTheTrashMovesTheFolderThere(t *testing.T) {
 	}
 	if out := gitOut(t, b.project, "worktree", "list"); filepath.Base(out) == "calm-otter" {
 		t.Fatalf("git still lists it: %s", out)
+	}
+}
+
+func TestADeleteToTheTrashKeepsTheFolderWhenTheTrashFails(t *testing.T) {
+	var b bench
+	home := t.TempDir()
+	blocker := filepath.Join(home, "blocker")
+	os.WriteFile(blocker, nil, 0o644)
+	os.WriteFile(filepath.Join(home, ".Trash"), nil, 0o644)
+	_, _, p := local(t, aPhone, withWorkspace(t, &b), func(s *Server) { s.Workspace.TrashDir = filepath.Join(blocker, "trash") })
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_DATA_HOME", blocker)
+	c, err := worktree.Add(b.s.Registry.Load(), b.project, "calm-otter", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	helloWith(p, proto.CapWorkspace)
+	p.send(`{"type":"worktree.delete","id":"wd","path":` + q(c.Path) + `,"trash":true,"force":true,"teardownSecs":5}`)
+	if m := p.reply("wd"); m["type"] != "error" {
+		t.Fatalf("%v", m)
+	}
+	if gone(t, c.Path) || !strings.Contains(gitOut(t, b.project, "worktree", "list"), "calm-otter") {
+		t.Fatal("the worktree went for good though it couldn't be trashed")
+	}
+}
+
+func TestADeleteToTheTrashOfAWorktreeWhoseFolderIsGoneStillRemovesIt(t *testing.T) {
+	var b bench
+	home := t.TempDir()
+	_, _, p := local(t, aPhone, withWorkspace(t, &b), func(s *Server) { s.Workspace.TrashDir = filepath.Join(home, "trash") })
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_DATA_HOME", filepath.Join(home, ".local", "share"))
+	c, err := worktree.Add(b.s.Registry.Load(), b.project, "calm-otter", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.RemoveAll(c.Path)
+	helloWith(p, proto.CapWorkspace)
+	p.send(`{"type":"worktree.delete","id":"wd","path":` + q(c.Path) + `,"trash":true,"teardownSecs":5}`)
+	if m := p.reply("wd"); m["type"] != "ack" {
+		t.Fatalf("%v", m)
+	}
+	if strings.Contains(gitOut(t, b.project, "worktree", "list"), "calm-otter") {
+		t.Fatal("git still lists it")
 	}
 }
 
