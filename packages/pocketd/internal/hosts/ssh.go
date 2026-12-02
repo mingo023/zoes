@@ -331,7 +331,8 @@ func windowsTunnelCommand() string { return powershell(windowsTunnelScript(3 * h
 // windowsTunnelScript ends after quiet without a heartbeat, not only at EOF: Windows' sshd never notices a dead
 // client (ClientAliveInterval 0) nor ends a gone session's processes, so a stdin that never closes is left behind.
 func windowsTunnelScript(quiet time.Duration) string {
-	return fmt.Sprintf("[Console]::Out.WriteLine('READY'); [Console]::Out.Flush(); $in = [Console]::OpenStandardInput(); $b = New-Object byte[] 1; "+
+	// Stop makes a failed read end the script instead of the loop retrying it forever.
+	return fmt.Sprintf("$ErrorActionPreference = 'Stop'; [Console]::Out.WriteLine('READY'); [Console]::Out.Flush(); $in = [Console]::OpenStandardInput(); $b = New-Object byte[] 1; "+
 		"while ($true) { $r = $in.ReadAsync($b, 0, 1); if (-not $r.Wait(%d) -or $r.Result -eq 0) { break } }", quiet.Milliseconds())
 }
 

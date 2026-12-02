@@ -329,17 +329,23 @@ func TestEveryFailureTellsTheUserWhichHostItIsAbout(t *testing.T) {
 // runWindowsTunnel runs the tunnel's script under pwsh, the nearest a Linux or Mac test gets to a Windows host.
 func runWindowsTunnel(t *testing.T, quiet time.Duration) (*os.File, <-chan time.Duration) {
 	t.Helper()
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { w.Close() })
+	return w, startWindowsTunnel(t, quiet, r)
+}
+
+func startWindowsTunnel(t *testing.T, quiet time.Duration, stdin *os.File) <-chan time.Duration {
+	t.Helper()
 	pwsh, err := exec.LookPath("pwsh")
 	if err != nil {
 		t.Skip("no pwsh")
 	}
 	command := strings.Fields(powershell(windowsTunnelScript(quiet)))
 	cmd := exec.Command(pwsh, command[1:]...)
-	r, w, err := os.Pipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	cmd.Stdin = r
+	cmd.Stdin = stdin
 	out, err := cmd.StdoutPipe()
 	if err != nil {
 		t.Fatal(err)
@@ -347,8 +353,8 @@ func runWindowsTunnel(t *testing.T, quiet time.Duration) (*os.File, <-chan time.
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
-	r.Close()
-	t.Cleanup(func() { w.Close(); cmd.Process.Kill() })
+	stdin.Close()
+	t.Cleanup(func() { cmd.Process.Kill() })
 	ready := make([]byte, 6)
 	if _, err := io.ReadFull(out, ready); err != nil || string(ready) != "READY\n" {
 		t.Fatalf("%q %v", ready, err)
@@ -360,7 +366,7 @@ func runWindowsTunnel(t *testing.T, quiet time.Duration) (*os.File, <-chan time.
 		cmd.Wait()
 		exited <- time.Since(start)
 	}()
-	return w, exited
+	return exited
 }
 
 func TestTheWindowsTunnelEndsOnceItsClientGoesQuiet(t *testing.T) {
@@ -388,6 +394,18 @@ func TestTheWindowsTunnelStaysWhileItsClientBeats(t *testing.T) {
 	case <-exited:
 	case <-time.After(10 * time.Second):
 		t.Fatal("still running after its stdin closed")
+	}
+}
+
+func TestTheWindowsTunnelEndsWhenReadingItsStdinFails(t *testing.T) {
+	writeOnly, err := os.OpenFile(filepath.Join(t.TempDir(), "stdin"), os.O_CREATE|os.O_WRONLY, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-startWindowsTunnel(t, time.Minute, writeOnly):
+	case <-time.After(10 * time.Second):
+		t.Fatal("still running after its read failed")
 	}
 }
 
