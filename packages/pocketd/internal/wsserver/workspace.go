@@ -646,12 +646,11 @@ func (c *conn) removeTree(f registry.File, t linkedTree, deleteBranch, force, tr
 	trashed := ""
 	if trash {
 		var err error
-		trashed, err = hostop.Trash(path, c.s.Workspace.TrashDir)
-		switch {
-		case errors.Is(err, fs.ErrNotExist):
+		if trashed, err = hostop.Trash(path, c.s.Workspace.TrashDir); err != nil {
+			if _, gone := os.Lstat(path); !errors.Is(gone, fs.ErrNotExist) {
+				return fmt.Errorf("moving %s to the Trash: %w", path, err)
+			}
 			trashed = ""
-		case err != nil:
-			return fmt.Errorf("moving %s to the Trash: %w", path, err)
 		}
 	}
 	if err := worktree.Remove(f, project, path); err != nil {

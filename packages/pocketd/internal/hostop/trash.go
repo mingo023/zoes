@@ -9,7 +9,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"strconv"
 	"strings"
 	"time"
 )
@@ -81,43 +80,6 @@ func trashXDG(path, dataHome string) (string, error) {
 		}
 		return dst, nil
 	}
-}
-
-// xdgTrash is the home trash, or for a file on another filesystem, which a
-// rename can't cross, the trash at the top of that filesystem.
-func xdgTrash(path, dataHome string) (string, error) {
-	home := filepath.Join(dataHome, "Trash")
-	if err := os.MkdirAll(home, 0o700); err != nil {
-		return "", err
-	}
-	if same, err := sameDevice(path, home); same || err != nil {
-		return home, err
-	}
-	top, err := filepath.EvalSymlinks(filepath.Dir(path))
-	if err != nil {
-		return "", err
-	}
-	for top != filepath.Dir(top) {
-		if same, err := sameDevice(top, filepath.Dir(top)); !same || err != nil {
-			break
-		}
-		top = filepath.Dir(top)
-	}
-	return topdirTrash(top), nil
-}
-
-// topdirTrash is $top/.Trash/$uid when $top/.Trash is a sticky folder, not
-// a link, where that can be made, else $top/.Trash-$uid.
-func topdirTrash(top string) string {
-	uid := strconv.Itoa(os.Getuid())
-	shared := filepath.Join(top, ".Trash")
-	if fi, err := os.Lstat(shared); err == nil && fi.IsDir() && fi.Mode()&fs.ModeSticky != 0 {
-		own := filepath.Join(shared, uid)
-		if err := os.Mkdir(own, 0o700); err == nil || errors.Is(err, fs.ErrExist) {
-			return own
-		}
-	}
-	return filepath.Join(top, ".Trash-"+uid)
 }
 
 // numbered is name for n 1, else "a 2.txt" style.
