@@ -272,8 +272,8 @@ jobs:
           path: third_party/ghostty
           key: ghostty-${{ hashFiles('scripts/build-ghostty.sh') }}
 
-      # Same key as cache-mac.yml's ci-linux.
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      # Saved by cache-mac.yml's ci-linux. Restore-only: the repo's caches are at GitHub's 10 GB limit.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cargo/registry/index
@@ -308,6 +308,3 @@ jobs:
       - name: Test
         working-directory: packages/desktop
         run: cargo test --workspace
-
-      - name: Sources
-        run: git ls-files -s > packages/desktop/target/sources
