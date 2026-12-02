@@ -37,6 +37,7 @@ func answers(path string) bool {
 type Logind struct {
 	Path     string
 	in       io.WriteCloser
+	proc     *os.Process
 	done     chan struct{} // closed once the child has exited
 	released chan struct{} // closed by Release, so the child's exit isn't reported as lost
 	lost     chan struct{}
@@ -68,6 +69,8 @@ func (s *Logind) start(what, reason string) error {
 	var stderr bytes.Buffer
 	cmd := exec.Command(s.Path, "--what="+what, "--who=pocketd", "--why="+reason, "--mode=block", "cat")
 	cmd.Stderr = &stderr
+	// A grandchild still holding stderr mustn't keep Wait, and so the reaper, from returning once the child exits.
+	cmd.WaitDelay = answerWithin
 	in, err := cmd.StdinPipe()
 	if err != nil {
 		return err
@@ -104,17 +107,24 @@ func (s *Logind) start(what, reason string) error {
 			}
 		}
 	}()
-	s.in, s.done, s.released = in, done, released
+	s.in, s.proc, s.done, s.released = in, cmd.Process, done, released
 	return nil
 }
 
+// Release closes cat's stdin, which ends it and so the inhibitor. A child that is
+// stopped or ignores EOF gets answerWithin, then is killed; Release returns once it is reaped.
 func (s *Logind) Release() error {
 	if s.done == nil {
 		return nil
 	}
 	close(s.released)
 	s.in.Close()
-	<-s.done
-	s.in, s.done, s.released = nil, nil, nil
+	select {
+	case <-s.done:
+	case <-time.After(answerWithin):
+		s.proc.Kill()
+		<-s.done
+	}
+	s.in, s.proc, s.done, s.released = nil, nil, nil, nil
 	return nil
 }

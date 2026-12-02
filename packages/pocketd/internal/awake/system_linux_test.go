@@ -137,3 +137,50 @@ func TestAnswersGivesUpOnAWedgedBus(t *testing.T) {
 		}
 	}
 }
+
+func TestLogindReleaseKillsAndReapsAChildThatWontExit(t *testing.T) {
+	quickly(t)
+	for name, tc := range map[string]struct {
+		script string
+		stop   bool
+	}{
+		// Granted, then ignores the closed stdin.
+		"ignores EOF": {script: `head -c 1; exec sleep 60`},
+		// systemd-inhibit and its cat both stopped, the cat still holding stderr.
+		"stopped": {script: `while [ "${1#--}" != "$1" ]; do shift; done; "$@"`, stop: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			pidFile := filepath.Join(t.TempDir(), "pid")
+			s := fakeInhibit(t, `echo $$ > `+pidFile+`; `+tc.script)
+			if err := s.Hold("pocketd test"); err != nil {
+				t.Fatal(err)
+			}
+			raw, _ := os.ReadFile(pidFile)
+			pid, _ := strconv.Atoi(strings.TrimSpace(string(raw)))
+			if tc.stop {
+				kids, _ := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/task/" + strconv.Itoa(pid) + "/children")
+				for _, kid := range strings.Fields(string(kids)) {
+					cat, _ := strconv.Atoi(kid)
+					syscall.Kill(cat, syscall.SIGSTOP)
+					t.Cleanup(func() { syscall.Kill(cat, syscall.SIGKILL) })
+				}
+				syscall.Kill(pid, syscall.SIGSTOP)
+			}
+			start := time.Now()
+			if err := s.Release(); err != nil {
+				t.Fatal(err)
+			}
+			if took := time.Since(start); took > 3*time.Second {
+				t.Fatalf("release took %s", took)
+			}
+			if err := syscall.Kill(pid, 0); err != syscall.ESRCH {
+				t.Fatalf("the child %d is still there after Release (kill 0: %v)", pid, err)
+			}
+			select {
+			case <-s.Lost():
+				t.Fatal("a released child was reported lost")
+			default:
+			}
+		})
+	}
+}
