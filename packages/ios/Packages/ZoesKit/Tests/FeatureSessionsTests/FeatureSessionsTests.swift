@@ -516,6 +516,20 @@ struct SwipeRestingTests {
     }
 }
 
+@MainActor
+@Suite("A session row's More menu")
+struct SessionMoreTests {
+    @Test("copies the path, and offers Stop only while an agent that can stop works")
+    func stopWhileWorking() throws {
+        let host = HomeSample.host()
+        let working = try #require(host.sessions.session("pay"))
+        let idle = try #require(host.sessions.session("backoff"))
+        #expect(SessionActions.more(working, canStop: true, action: .constant(nil)).map(\.title) == ["Copy Path", "Stop Agent"])
+        #expect(SessionActions.more(working, canStop: false, action: .constant(nil)).map(\.title) == ["Copy Path"])
+        #expect(SessionActions.more(idle, canStop: true, action: .constant(nil)).map(\.title) == ["Copy Path"])
+    }
+}
+
 @Suite("A new session's project")
 @MainActor
 struct NewSessionProjectTests {

@@ -5,12 +5,19 @@ struct SwipeButton {
     let title: String
     let icon: Icon
     let tint: Color
+    var menu: [Choice] = []
     let action: @MainActor () -> Void
 
     static let neutral = Color(red: 0x5E / 255, green: 0x5E / 255, blue: 0x59 / 255)
+    static let light = Color(red: 0xA3 / 255, green: 0xA3 / 255, blue: 0x9E / 255)
 
     static func pin(_ pinned: Bool, action: @escaping @MainActor () -> Void) -> SwipeButton {
         SwipeButton(title: pinned ? "Unpin" : "Pin", icon: .pin, tint: neutral, action: action)
+    }
+
+    /// Opens a menu of the actions the band has no room for.
+    static func more(_ choices: [Choice]) -> SwipeButton {
+        SwipeButton(title: "More", icon: .more, tint: light, menu: choices) {}
     }
 
     static func close(action: @escaping @MainActor () -> Void) -> SwipeButton {
@@ -53,8 +60,13 @@ struct Swipe: ViewModifier {
                 .gesture(SidewaysPan(moved: { dragging = true; drag = $0 }, ended: { end($0, velocity: $1) }, cancelled: { end(0, velocity: 0) }))
             #endif
             .accessibilityActions {
-                ForEach(buttons.indices, id: \.self) { i in Button(buttons[i].title) { buttons[i].action() } }
+                ForEach(Array(spoken.enumerated()), id: \.offset) { _, b in Button(b.title) { b.action() } }
             }
+    }
+
+    /// A menu's actions in place of its button, so VoiceOver reaches each.
+    private var spoken: [(title: String, action: @MainActor () -> Void)] {
+        buttons.flatMap { b in b.menu.isEmpty ? [(b.title, b.action)] : b.menu.map { ($0.title, $0.action) } }
     }
 
     private var rest: CGFloat {
@@ -73,33 +85,49 @@ struct Swipe: ViewModifier {
         }
     }
 
+    @ViewBuilder
     private func button(_ swipe: SwipeButton, revealed: CGFloat) -> some View {
-        Button {
-            settle(0)
-            swipe.action()
-        } label: {
-            VStack(spacing: 2) {
-                swipe.icon.image(size: 15)
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .frame(width: 48)
-                    .frame(minHeight: 18, maxHeight: 34)
-                    .background(swipe.tint, in: Capsule())
-                Text(swipe.title)
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(Palette.text2.color)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
+        if swipe.menu.isEmpty {
+            Button {
+                settle(0)
+                swipe.action()
+            } label: {
+                label(swipe, revealed: revealed)
             }
-            .padding(.vertical, 4)
-            .opacity(revealed)
-            .scaleEffect(reduceMotion ? 1 : 0.8 + 0.2 * revealed)
-            .frame(width: Self.slot)
-            .frame(maxHeight: .infinity)
-            .contentShape(Rectangle())
+            .buttonStyle(.plain)
+            .accessibilityHidden(true)
+        } else {
+            Menu {
+                ChoiceButtons(swipe.menu.map { c in Choice(title: c.title, icon: c.icon, checked: c.checked, destructive: c.destructive) { settle(0); c.action() } })
+            } label: {
+                label(swipe, revealed: revealed)
+            }
+            .buttonStyle(.plain)
+            .menuIndicator(.hidden)
+            .accessibilityHidden(true)
         }
-        .buttonStyle(.plain)
-        .accessibilityHidden(true)
+    }
+
+    private func label(_ swipe: SwipeButton, revealed: CGFloat) -> some View {
+        VStack(spacing: 2) {
+            swipe.icon.image(size: 15)
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: 48)
+                .frame(minHeight: 18, maxHeight: 34)
+                .background(swipe.tint, in: Capsule())
+            Text(swipe.title)
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(Palette.text2.color)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+        }
+        .padding(.vertical, 4)
+        .opacity(revealed)
+        .scaleEffect(reduceMotion ? 1 : 0.8 + 0.2 * revealed)
+        .frame(width: Self.slot)
+        .frame(maxHeight: .infinity)
+        .contentShape(Rectangle())
     }
 
     /// Past the band's width the row follows the finger less and less, as a scroll view does past its end.

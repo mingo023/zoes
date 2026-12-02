@@ -66,6 +66,12 @@ public enum SessionsGallery {
                 }
             },
             scene("d2.16") { home($0, scope: .project(HomeSample.ferry), swiped: [HomeSample.applePay, "backoff"]) },
+            scene("d2.17", height: 1000) { host in
+                home(host, scope: .project(HomeSample.ferry), swiped: ["pay"]).overlay(alignment: .topTrailing) {
+                    MenuCard([MenuSection(items: SessionActions.more(host.sessions.session("pay")!, canStop: true, action: .constant(nil)).map(\.item))], width: 220)
+                        .padding(.top, 775).padding(.trailing, 70)
+                }
+            },
             scene("d3.1") { tree($0, HomeSample.walletRetry) },
             scene("d3.2") { host in
                 tree(host, HomeSample.applePay).overlay(alignment: .topTrailing) {
