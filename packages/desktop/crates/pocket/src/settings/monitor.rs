@@ -324,7 +324,8 @@ pub(crate) fn columns(cards: usize) -> usize {
 pub(crate) fn disk_caption(volumes: &[Volume]) -> (String, Level) {
     match volumes.iter().max_by(|a, b| a.pct().total_cmp(&b.pct())) {
         Some(v) if Level::of(v.pct()) > Level::Normal => (format!("{} is {:.0}% full", v.mount, v.pct()), Level::of(v.pct())),
-        _ => (format!("Free of {}", size(volumes.iter().map(|v| v.total).sum())), Level::Normal),
+        Some(_) => (format!("Free of {}", size(volumes.iter().map(|v| v.total).sum())), Level::Normal),
+        None => ("Capacity unknown".into(), Level::Normal),
     }
 }
 
@@ -488,7 +489,7 @@ mod tests {
         assert_eq!(disk_caption(&[vol("/", 46, 100), vol("/data", 84, 100)]), ("/data is 84% full".into(), Level::Busy));
         assert_eq!(disk_caption(&[vol("/data", 97, 100)]).1, Level::Critical);
         assert_eq!(disk_caption(&[vol("/", 213_000_000_000, 494_000_000_000)]), ("Free of 494 GB".into(), Level::Normal));
-        assert_eq!(disk_caption(&[]), ("Free of 0 B".into(), Level::Normal));
+        assert_eq!(disk_caption(&[]), ("Capacity unknown".into(), Level::Normal));
     }
 
     #[test]

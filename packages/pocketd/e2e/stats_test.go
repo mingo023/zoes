@@ -3,6 +3,7 @@ package e2e
 import (
 	"os/exec"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -30,8 +31,12 @@ func TestStatsOnAMacSplitsTheCPUAndReportsTheGPUItHas(t *testing.T) {
 	if s.CPU.User == 0 || s.CPU.User+s.CPU.System > s.CPU.Busy {
 		t.Fatalf("cpu %+v", s.CPU)
 	}
-	if has := strings.Contains(string(ioreg), "PerformanceStatistics"); has != (s.GPU != nil) {
-		t.Fatalf("ioreg lists GPU statistics: %v, stats has a GPU: %+v", has, s.GPU)
+	// pocketd takes an accelerator only when one dict gives both counters, which ioreg prints on one line.
+	has := slices.ContainsFunc(strings.Split(string(ioreg), "\n"), func(l string) bool {
+		return strings.Contains(l, `"Device Utilization %"`) && strings.Contains(l, `"In use system memory"`)
+	})
+	if has != (s.GPU != nil) {
+		t.Fatalf("ioreg lists GPU counters: %v, stats has a GPU: %+v", has, s.GPU)
 	}
 	if s.GPU != nil && (s.GPU.Name == "" || s.GPU.Util < 0 || s.GPU.Util > 100) {
 		t.Fatalf("gpu %+v", *s.GPU)

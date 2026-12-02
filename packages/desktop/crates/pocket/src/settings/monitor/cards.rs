@@ -367,7 +367,7 @@ fn gpu_card(gpu: &Gpu, samples: &[Sample]) -> Div {
 fn disk_card(s: &Stats, now: &Sample, samples: &[Sample]) -> Div {
     let (caption, level) = disk_caption(&s.disk.volumes);
     let free: u64 = s.disk.volumes.iter().map(|v| v.total.saturating_sub(v.used)).sum();
-    let (value, unit) = size_apart(free);
+    let (value, unit) = if s.disk.volumes.is_empty() { ("\u{2014}".into(), "") } else { size_apart(free) };
     let values: Vec<f32> = samples.iter().map(|x| (x.disk_read + x.disk_write) as f32).collect();
     let max = top(&[&values], 1e6);
     card(
