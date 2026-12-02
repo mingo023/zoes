@@ -1,23 +1,125 @@
 package awake
 
 import (
+	"bytes"
+	"log"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
+	"syscall"
 	"testing"
+	"time"
 )
+
+// Like systemd-inhibit once logind grants the inhibitor: skip the flags, run the command.
+const grant = `while [ "${1#--}" != "$1" ]; do shift; done; exec "$@"`
 
 // fakeInhibit stands in for systemd-inhibit, so the tests need no logind.
 func fakeInhibit(t *testing.T, script string) *Logind {
 	path := filepath.Join(t.TempDir(), "systemd-inhibit")
-	if err := os.WriteFile(path, []byte("#!/bin/sh\n"+script), 0o755); err != nil {
+	if err := os.WriteFile(path, []byte("#!/bin/sh\n"+script+"\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	return &Logind{Path: path}
+	return &Logind{Path: path, lost: make(chan struct{}, 1)}
+}
+
+func quickly(t *testing.T) {
+	was := answerWithin
+	answerWithin = 200 * time.Millisecond
+	t.Cleanup(func() { answerWithin = was })
+}
+
+func logs(t *testing.T) *bytes.Buffer {
+	var b bytes.Buffer
+	log.SetOutput(&b)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	return &b
 }
 
 func TestLogindHoldsThenReleases(t *testing.T) {
-	// Like systemd-inhibit once logind grants the inhibitor: skip the flags, run the command.
-	s := fakeInhibit(t, `while [ "${1#--}" != "$1" ]; do shift; done; exec "$@"`)
+	s := fakeInhibit(t, grant)
+	if err := s.Hold("pocketd test"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Release(); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-s.Lost():
+		t.Fatal("a release was reported as lost")
+	default:
+	}
+}
+
+func TestLogindBlocksIdleOnlyWhenSleepIsRefusedAndSaysSoOnce(t *testing.T) {
+	asked := filepath.Join(t.TempDir(), "asked")
+	s := fakeInhibit(t, `echo "$1" >> `+asked+`
+case "$1" in --what=sleep:idle) echo "Failed to inhibit: Interactive authentication required." >&2; exit 1;; esac
+`+grant)
+	out := logs(t)
+	for range 2 {
+		if err := s.Hold("pocketd test"); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.Release(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, _ := os.ReadFile(asked)
+	if want := "--what=sleep:idle\n--what=idle\n--what=sleep:idle\n--what=idle\n"; string(got) != want {
+		t.Fatalf("asked %q, want %q", got, want)
+	}
+	if n := strings.Count(out.String(), "Interactive authentication required"); n != 1 {
+		t.Fatalf("logged the refusal %d times, want once:\n%s", n, out)
+	}
+}
+
+func TestLogindHoldFailsWhenLogindRefusesEverything(t *testing.T) {
+	s := fakeInhibit(t, `echo "Failed to inhibit: Access denied" >&2; exit 1`)
+	logs(t)
+	err := s.Hold("pocketd test")
+	if err == nil || !strings.Contains(err.Error(), "--what=idle") || !strings.Contains(err.Error(), "Access denied") {
+		t.Fatalf("err %v", err)
+	}
+	if err := s.Release(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestLogindHoldGivesUpWhenLogindNeverAnswers(t *testing.T) {
+	quickly(t)
+	logs(t)
+	s := fakeInhibit(t, "exec sleep 60")
+	start := time.Now()
+	if err := s.Hold("pocketd test"); err == nil || !strings.Contains(err.Error(), "i/o timeout") {
+		t.Fatalf("err %v, want a timeout", err)
+	}
+	// Two attempts, sleep:idle then idle; each child is killed and reaped before Hold returns.
+	if took := time.Since(start); took > 3*time.Second {
+		t.Fatalf("took %s", took)
+	}
+}
+
+func TestLogindReportsTheChildDyingWhileHeld(t *testing.T) {
+	pidFile := filepath.Join(t.TempDir(), "pid")
+	s := fakeInhibit(t, `echo $$ > `+pidFile+`; `+grant)
+	if err := s.Hold("pocketd test"); err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := os.ReadFile(pidFile)
+	pid, _ := strconv.Atoi(strings.TrimSpace(string(raw)))
+	if err := syscall.Kill(pid, syscall.SIGKILL); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-s.Lost():
+	case <-time.After(5 * time.Second):
+		t.Fatal("the child died and nothing said so")
+	}
+	if err := s.Release(); err != nil {
+		t.Fatalf("release after the child died: %v", err)
+	}
 	if err := s.Hold("pocketd test"); err != nil {
 		t.Fatal(err)
 	}
@@ -26,12 +128,12 @@ func TestLogindHoldsThenReleases(t *testing.T) {
 	}
 }
 
-func TestLogindHoldFailsWhenLogindRefuses(t *testing.T) {
-	s := fakeInhibit(t, "exit 1")
-	if err := s.Hold("pocketd test"); err == nil {
-		t.Fatal("held without an inhibitor")
-	}
-	if err := s.Release(); err != nil {
-		t.Fatal(err)
+func TestAnswersGivesUpOnAWedgedBus(t *testing.T) {
+	quickly(t)
+	for script, want := range map[string]bool{"exit 0": true, "exit 1": false, "exec sleep 60": false} {
+		start := time.Now()
+		if got := answers(fakeInhibit(t, script).Path); got != want || time.Since(start) > 3*time.Second {
+			t.Errorf("%s: %v after %s, want %v", script, got, time.Since(start), want)
+		}
 	}
 }

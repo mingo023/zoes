@@ -1,37 +1,73 @@
 package awake
 
 import (
-	"errors"
+	"bytes"
+	"cmp"
+	"context"
 	"fmt"
 	"io"
+	"log"
 	"os"
 	"os/exec"
+	"strings"
+	"time"
 )
+
+// answerWithin bounds each wait on logind, so a wedged system bus can't stall startup or the Keeper.
+var answerWithin = 5 * time.Second
 
 // System is the platform's sleep holder: a logind inhibitor, or none where logind
 // doesn't answer (containers, hosts without systemd).
 func System() Sleeper {
 	path, err := exec.LookPath("systemd-inhibit")
-	if err != nil || exec.Command(path, "--list").Run() != nil {
+	if err != nil || !answers(path) {
 		return none{}
 	}
-	return &Logind{Path: path}
+	return &Logind{Path: path, lost: make(chan struct{}, 1)}
 }
 
-// Logind holds a sleep:idle inhibitor through systemd-inhibit running cat. cat exits
+func answers(path string) bool {
+	ctx, cancel := context.WithTimeout(context.Background(), answerWithin)
+	defer cancel()
+	return exec.CommandContext(ctx, path, "--list").Run() == nil
+}
+
+// Logind holds a block inhibitor through systemd-inhibit running cat. cat exits
 // when its stdin closes, so logind drops the inhibitor on Release or if pocketd dies.
 type Logind struct {
-	Path string
-	cmd  *exec.Cmd
-	in   io.WriteCloser
+	Path     string
+	in       io.WriteCloser
+	done     chan struct{} // closed once the child has exited
+	released chan struct{} // closed by Release, so the child's exit isn't reported as lost
+	lost     chan struct{}
+	warned   bool
 }
 
+// Lost receives when the child dies while held, so the Keeper stops reporting a hold.
+func (s *Logind) Lost() <-chan struct{} { return s.lost }
+
+// Hold blocks sleep and idle. polkit lets a process outside an active local session
+// (a lingering user service with nobody at the console) block idle only, so Hold
+// falls back to that and says so once.
 func (s *Logind) Hold(reason string) error {
-	if s.cmd != nil {
+	if s.done != nil {
 		return nil
 	}
-	cmd := exec.Command(s.Path, "--what=sleep:idle", "--who=pocketd", "--why="+reason, "--mode=block", "cat")
-	cmd.Stderr = os.Stderr
+	err := s.start("sleep:idle", reason)
+	if err == nil {
+		return nil
+	}
+	if !s.warned {
+		s.warned = true
+		log.Printf("keep awake: %v; blocking idle only", err)
+	}
+	return s.start("idle", reason)
+}
+
+func (s *Logind) start(what, reason string) error {
+	var stderr bytes.Buffer
+	cmd := exec.Command(s.Path, "--what="+what, "--who=pocketd", "--why="+reason, "--mode=block", "cat")
+	cmd.Stderr = &stderr
 	in, err := cmd.StdinPipe()
 	if err != nil {
 		return err
@@ -45,22 +81,40 @@ func (s *Logind) Hold(reason string) error {
 	}
 	// systemd-inhibit starts cat only once logind grants the inhibitor, so an echoed byte confirms it.
 	if _, err = in.Write([]byte{'\n'}); err == nil {
+		out.(*os.File).SetReadDeadline(time.Now().Add(answerWithin))
 		_, err = out.Read(make([]byte, 1))
 	}
 	if err != nil {
 		in.Close()
-		return fmt.Errorf("systemd-inhibit: %w", errors.Join(err, cmd.Wait()))
+		cmd.Process.Kill()
+		exit := cmd.Wait()
+		why := cmp.Or(strings.TrimSpace(stderr.String()), err.Error())
+		return fmt.Errorf("systemd-inhibit --what=%s: %s (%v)", what, why, exit)
 	}
-	s.cmd, s.in = cmd, in
+	done, released := make(chan struct{}), make(chan struct{})
+	go func() {
+		cmd.Wait() // only reaps: once the child is gone, so is the inhibitor
+		close(done)
+		select {
+		case <-released:
+		default:
+			select {
+			case s.lost <- struct{}{}:
+			default:
+			}
+		}
+	}()
+	s.in, s.done, s.released = in, done, released
 	return nil
 }
 
 func (s *Logind) Release() error {
-	if s.cmd == nil {
+	if s.done == nil {
 		return nil
 	}
+	close(s.released)
 	s.in.Close()
-	err := s.cmd.Wait()
-	s.cmd, s.in = nil, nil
-	return err
+	<-s.done
+	s.in, s.done, s.released = nil, nil, nil
+	return nil
 }
