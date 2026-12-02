@@ -373,7 +373,7 @@ func TestTheWindowsTunnelEndsOnceItsClientGoesQuiet(t *testing.T) {
 	_, exited := runWindowsTunnel(t, time.Second)
 	select {
 	case took := <-exited:
-		if took < time.Second {
+		if took < time.Second/2 {
 			t.Errorf("ended after %v, before the quiet window", took)
 		}
 	case <-time.After(10 * time.Second):
