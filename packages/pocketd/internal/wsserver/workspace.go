@@ -328,6 +328,13 @@ func (c *conn) removeWorktree(path string, subagents []string, d hosts.Deletion)
 			return unpushedCommits(n)
 		}
 	}
+	for _, t := range trees {
+		if _, err := os.Lstat(t.Path); d.Trash && err == nil {
+			if err := hostop.CanTrash(t.Path, c.s.Workspace.TrashDir); err != nil {
+				return fmt.Errorf("moving %s to the Trash: %w", t.Path, err)
+			}
+		}
+	}
 	if del := c.s.Workspace.HostDelete; del != nil {
 		for _, h := range onHosts {
 			ctx, cancel := context.WithTimeout(context.Background(), time.Duration(d.TeardownSecs)*time.Second+time.Minute)

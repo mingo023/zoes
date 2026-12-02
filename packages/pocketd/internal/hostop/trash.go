@@ -16,16 +16,42 @@ import (
 // Trash moves path where the OS's file manager would put it, or into
 // fallback where there is no such place, and returns where it went.
 func Trash(path, fallback string) (string, error) {
-	home, err := os.UserHomeDir()
+	dir, xdg, err := trashFor(fallback)
 	switch {
 	case err != nil:
 		return "", err
-	case runtime.GOOS == "darwin":
-		return trashInto(path, filepath.Join(home, ".Trash"))
-	case runtime.GOOS == "linux":
-		return trashXDG(path, cmp.Or(os.Getenv("XDG_DATA_HOME"), filepath.Join(home, ".local", "share")))
+	case xdg:
+		return trashXDG(path, dir)
 	}
-	return trashInto(path, fallback)
+	return trashInto(path, dir)
+}
+
+// CanTrash makes the folder Trash would move path into, so a delete can be
+// refused before it changes anything.
+func CanTrash(path, fallback string) error {
+	dir, xdg, err := trashFor(fallback)
+	switch {
+	case err != nil:
+		return err
+	case xdg:
+		_, err = xdgTrash(path, dir)
+		return err
+	}
+	return os.MkdirAll(dir, 0o700)
+}
+
+// trashFor is the trash folder, or with xdg the freedesktop.org data home.
+func trashFor(fallback string) (dir string, xdg bool, err error) {
+	home, err := os.UserHomeDir()
+	switch {
+	case err != nil:
+		return "", false, err
+	case runtime.GOOS == "darwin":
+		return filepath.Join(home, ".Trash"), false, nil
+	case runtime.GOOS == "linux":
+		return cmp.Or(os.Getenv("XDG_DATA_HOME"), filepath.Join(home, ".local", "share")), true, nil
+	}
+	return fallback, false, nil
 }
 
 func trashInto(path, dir string) (string, error) {
