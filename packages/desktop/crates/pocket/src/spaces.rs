@@ -114,7 +114,7 @@ pub(crate) fn flash_key(space: &Space) -> String {
     format!("space:{}", space.host().unwrap_or_default())
 }
 
-/// `space`'s colour as RGB: the saved one, else the palette's by `position` in `order`. This Mac has none.
+/// `space`'s colour as RGB: the saved one, else the palette's by `position`, the host's place in pocketd's list. This Mac has none.
 pub(crate) fn colour(space: &Space, saved: &HashMap<String, u32>, position: usize) -> Option<u32> {
     let id = space.host()?;
     Some(saved.get(id).copied().unwrap_or(ACCENT_SWATCHES[position.saturating_sub(1) % ACCENT_SWATCHES.len()]))

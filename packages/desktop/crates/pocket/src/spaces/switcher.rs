@@ -80,16 +80,18 @@ impl Switcher {
         if *held == hosts && from != to {
             let moved = self.buttons.remove(from + 1);
             self.buttons.insert(to + 1, moved);
+            *held = self.buttons.iter().filter_map(|b| b.space.host().map(str::to_string)).collect();
             cx.emit(SwitcherEvent::Move { from: hosts[from].clone(), to: hosts[to].clone() });
         }
         cx.notify();
     }
 
     fn slide(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some((d, _)) = self.drag.as_mut() else { return };
+        let hosts = self.hosts();
+        let Some((d, held)) = self.drag.as_mut() else { return };
         let slots: Vec<_> = (0..).map_while(|i| self.scroll.bounds_for_item(i)).map(|b| (f32::from(b.top()), f32::from(b.size.height))).collect();
         // gpui ends a drag on any mouse up, even one the rail never sees; a hold outliving it would keep its button lifted.
-        if !d.lay(slots) || !(d.released || cx.has_active_drag()) {
+        if *held != hosts || !d.lay(slots) || !(d.released || cx.has_active_drag()) {
             self.drag = None;
             window.request_animation_frame();
         } else if d.ease(Instant::now(), cx.reduce_motion()) {
