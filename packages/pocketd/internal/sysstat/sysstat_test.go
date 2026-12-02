@@ -45,6 +45,9 @@ func TestWireNamesAndOmissions(t *testing.T) {
 	if _, ok := proc["restricted"]; ok {
 		t.Error("restricted:false is sent")
 	}
+	if _, ok := proc["energyNj"]; ok {
+		t.Error("an unknown energyNj is sent as 0")
+	}
 	if _, ok := m["disk"].(map[string]any)["volumes"].([]any)[0].(map[string]any)["mount"]; !ok {
 		t.Error("volume.mount missing")
 	}
@@ -55,6 +58,16 @@ func TestWireNamesAndOmissions(t *testing.T) {
 	}
 	if _, ok := empty["procs"]; ok {
 		t.Error("procs must be omitted when empty")
+	}
+	for _, k := range []string{"gpu", "battery"} {
+		if _, ok := empty[k]; ok {
+			t.Errorf("%s must be omitted when unknown", k)
+		}
+	}
+	for _, k := range []string{"user", "system"} {
+		if _, ok := empty["cpu"].(map[string]any)[k]; ok {
+			t.Errorf("cpu.%s must be omitted when unknown", k)
+		}
 	}
 }
 
