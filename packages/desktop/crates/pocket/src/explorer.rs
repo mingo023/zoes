@@ -385,8 +385,20 @@ impl Explorer {
     }
 
     fn render_tools(&self, cx: &mut Context<Self>) -> Div {
-        let tool = |name: &'static str, glyph: &'static str, tip: &'static str| {
-            ui::icon_button_sized(name, glyph, 26., TEXT_2).tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(tip).build(window, cx))
+        let tool = |name: &'static str, glyph: &'static str, tip: SharedString| {
+            div()
+                .id(name)
+                .flex_1()
+                .h(px(30.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded(px(8.))
+                .cursor_pointer()
+                .hover(|s| s.bg(FILL_3))
+                .active(|s| s.bg(FILL_4))
+                .child(icon(glyph, 16., TEXT_2))
+                .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx))
         };
         let new = |folder: bool| {
             cx.listener(move |this: &mut Self, _: &ClickEvent, window, cx| {
@@ -398,24 +410,21 @@ impl Explorer {
         let hint = crate::settings::hint(&crate::actions::SearchInFiles, cx).unwrap_or_default();
         let search_tip = if hint.is_empty() { "Search in Files".to_string() } else { format!("Search in Files  {hint}") };
         div()
-            .h(px(34.))
-            .px(px(10.))
+            .px(px(8.))
+            .py(px(6.))
             .flex()
             .flex_none()
             .items_center()
-            .justify_end()
-            .gap(px(2.))
-            .child(tool("explorer-new-file", "file-plus", "New File…").on_click(new(false)))
-            .child(tool("explorer-new-folder", "folder-plus", "New Folder…").on_click(new(true)))
-            .child(tool("explorer-collapse", "fold", "Collapse Folders").on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+            .gap(px(4.))
+            .border_b(px(0.5))
+            .border_color(SEPARATOR)
+            .child(tool("explorer-new-file", "file-plus", "New File…".into()).on_click(new(false)))
+            .child(tool("explorer-new-folder", "folder-plus", "New Folder…".into()).on_click(new(true)))
+            .child(tool("explorer-collapse", "fold", "Collapse Folders".into()).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                 this.collapse_folders();
                 cx.notify();
             })))
-            .child(
-                ui::icon_button_sized("explorer-search", "search", 26., TEXT_2)
-                    .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(search_tip.clone()).build(window, cx))
-                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_search(window, cx))),
-            )
+            .child(tool("explorer-search", "search", search_tip.into()).on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_search(window, cx))))
     }
 
     pub fn collapse_folders(&mut self) {
