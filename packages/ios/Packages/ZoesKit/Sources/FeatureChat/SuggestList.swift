@@ -30,28 +30,33 @@ struct SuggestList: View {
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: Radius.popover, style: .continuous)
-        ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                if let title { header(title) }
-                switch rows {
-                case .commands(_, let query, let list):
-                    group("Skills", list, query, counted: true) { $0.skill }
-                    group("Commands", list, query, counted: false) { !$0.skill }
-                case .files(_, let query, let paths):
-                    ForEach(Array(paths.enumerated()), id: \.offset) { i, path in
-                        row(i) { file(path, query) }
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    if let title { header(title) }
+                    switch rows {
+                    case .commands(_, let query, let list):
+                        group("Skills", list, query, counted: true) { $0.skill }
+                        group("Commands", list, query, counted: false) { !$0.skill }
+                    case .files(_, let query, let paths):
+                        ForEach(Array(paths.enumerated()), id: \.offset) { i, path in
+                            row(i) { file(path, query) }
+                        }
+                    case .servers(_, _, nil, _):
+                        note("Checking MCP servers…", Palette.text3)
+                    case .servers(_, _, .failure(let e)?, _):
+                        note(e.message, Palette.red)
+                    case .servers(_, let query, .success(let all)?, _) where all.isEmpty:
+                        note(query.isEmpty ? "No MCP servers found" : "No matching MCP servers", Palette.text3)
+                    case .servers(_, _, .success(let all)?, let pickable):
+                        ForEach(Array(all.enumerated()), id: \.offset) { i, s in server(i, s, pickable: i < pickable) }
                     }
-                case .servers(_, _, nil, _):
-                    note("Checking MCP servers…", Palette.text3)
-                case .servers(_, _, .failure(let e)?, _):
-                    note(e.message, Palette.red)
-                case .servers(_, let query, .success(let all)?, _) where all.isEmpty:
-                    note(query.isEmpty ? "No MCP servers found" : "No matching MCP servers", Palette.text3)
-                case .servers(_, _, .success(let all)?, let pickable):
-                    ForEach(Array(all.enumerated()), id: \.offset) { i, s in server(i, s, pickable: i < pickable) }
                 }
+                .padding(.bottom, 4)
             }
-            .padding(.bottom, 4)
+            // The selected row stays in view: an exact command can be selected below the rows showing, and arrows step past them.
+            .onAppear { if selected > 0 { proxy.scrollTo(selected) } }
+            .onChange(of: selected) { _, row in proxy.scrollTo(row) }
         }
         .frame(maxHeight: min(height, cap))
         .fixedSize(horizontal: false, vertical: true)
@@ -127,6 +132,7 @@ struct SuggestList: View {
         }
         .buttonStyle(.plain)
         .disabled(!enabled)
+        .id(i)
     }
 
     private func file(_ path: String, _ query: String) -> some View {

@@ -181,13 +181,14 @@ public enum PullRequestText {
     }
 
     /// "acme/app" from a PR's URL, the repository a merge method is remembered for.
-    /// A file in the repository at the PR's `head` commit, as a description's relative link names it.
+    /// Where a description's link without a scheme goes: from `/` on GitHub's own host, else a file in the repository at
+    /// the PR's `head` commit.
     public static func blob(url: String, head: String, path: String, line: Int?) -> URL? {
         guard let page = URL(string: url), let repo = repo(url), !head.isEmpty else { return nil }
         var c = URLComponents()
         c.scheme = "https"
         c.host = page.host()
-        c.path = "/\(repo)/blob/\(head)/" + path.drop { $0 == "/" }
+        c.path = path.hasPrefix("/") ? path : "/\(repo)/blob/\(head)/\(path)"
         c.fragment = line.map { "L\($0)" }
         return c.url
     }
