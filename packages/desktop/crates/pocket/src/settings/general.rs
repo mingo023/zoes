@@ -128,8 +128,8 @@ pub(super) const ROWS: &[Setting] = &[
         |s, i| s.general.confirm_quit = CONFIRM[i],
     )
     .hint("Agents keep going in the background after you quit"),
-    Setting::switch("keep-awake", "Quitting & sleep", "Keep Mac awake while agents work", |s| s.general.keep_awake, |s, on| s.general.keep_awake = on)
-        .hint("Stops idle sleep; the display can still turn off")
+    Setting::switch("keep-awake", "Quitting & sleep", "Keep this host awake while agents work", |s| s.general.keep_awake, |s, on| s.general.keep_awake = on)
+        .hint("Stops idle sleep; the display can still turn off. On Linux it can also block suspending by hand")
         .effect(|d, cx| d.set_host("awake.enabled", d.store.general.keep_awake.to_string(), cx)),
     Setting::choice(
         "stay-awake",
@@ -140,7 +140,7 @@ pub(super) const ROWS: &[Setting] = &[
         |s| index(&LINGER, s.general.linger_minutes, 1),
         |s, i| s.general.linger_minutes = LINGER[i],
     )
-    .hint("Gives you time to read the result before the Mac sleeps")
+    .hint("Gives you time to read the result before the host sleeps")
     .under(|s| s.general.keep_awake)
     .effect(|d, cx| d.set_host("awake.lingerMinutes", d.store.general.linger_minutes.to_string(), cx)),
     Setting::switch("battery-saver", "Performance", "Battery saver", |s| s.general.battery_saver, |s, on| s.general.battery_saver = on)
