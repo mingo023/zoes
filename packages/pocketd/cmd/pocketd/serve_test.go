@@ -1,10 +1,12 @@
 package main
 
 import (
+	"context"
 	"path/filepath"
 	"testing"
 	"time"
 
+	"pocketd/internal/awake"
 	"pocketd/internal/devices"
 	"pocketd/internal/statedb/dbtest"
 )
@@ -60,5 +62,34 @@ func TestServeClosesTheLegacySocketsEvenWhenForgettingTheDeviceFailsToSave(t *te
 	}
 	if _, ok := s.Lookup("old-token"); ok {
 		t.Fatal("the old token works after its grace")
+	}
+}
+
+type releaseSleeper struct{ released chan struct{} }
+
+func (s releaseSleeper) Hold(string) error { return nil }
+func (s releaseSleeper) Release() error {
+	close(s.released)
+	return nil
+}
+
+func TestStoppingTheKeeperReleasesItsHoldBeforeReturning(t *testing.T) {
+	s := releaseSleeper{released: make(chan struct{})}
+	held := make(chan bool, 1)
+	k := &awake.Keeper{S: s, Enabled: func() bool { return true }, Linger: func() time.Duration { return time.Hour },
+		After: time.After, OnHeld: func(on bool) { held <- on }}
+	kick := make(chan struct{}, 1)
+	stop := keep(context.Background(), k, kick, func() bool { return true })
+	kick <- struct{}{}
+	if !<-held {
+		t.Fatal("the keeper didn't hold")
+	}
+
+	stop()
+
+	select {
+	case <-s.released:
+	default:
+		t.Fatal("stop returned before the hold was released")
 	}
 }

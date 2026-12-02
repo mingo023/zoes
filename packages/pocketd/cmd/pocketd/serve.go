@@ -244,7 +244,7 @@ func serve(sock, handed string) error {
 	notifier.Relay = &push.Client{URL: settings.PushRelay, HTTP: push.NewHTTP()}
 	keeper := &awake.Keeper{S: awake.System(), Enabled: settings.KeepAwake, Linger: settings.AwakeLinger, After: time.After,
 		OnHeld: func(on bool) { mon.Set(func(s *proto.HostState) { s.KeepingAwake = on }) }}
-	go keeper.Run(ctx, kick, d.Agents.Busy)
+	stopKeeper := keep(ctx, keeper, kick, d.Agents.Busy)
 	go tick(ctx, mon, evs)
 	if err := d.WritePlugin(); err != nil {
 		return err
@@ -301,7 +301,18 @@ func serve(sock, handed string) error {
 	d.OnRestore = func(id string, ok bool, ms int64, outcome, reason string) {
 		evs.Emit(events.Event{Kind: "restore", Agent: id, OK: &ok, MS: ms, Outcome: outcome, Reason: reason})
 	}
-	up := &upgrader{exe: exe, home: home, d: d, lock: held, starting: l.Starting, evs: evs, mon: mon, handover: o.handover, resume: o.engine.Resume, mcp: o.ln}
+	// The keeper lets go before the exec: on Linux its systemd-inhibit child would outlive it as a zombie the
+	// new image never reaps. The new image takes the hold again at its first kick.
+	handover := func() { o.handover(); stopKeeper() }
+	resume := func() {
+		o.engine.Resume()
+		stopKeeper = keep(ctx, keeper, kick, d.Agents.Busy)
+		select {
+		case kick <- struct{}{}:
+		default:
+		}
+	}
+	up := &upgrader{exe: exe, home: home, d: d, lock: held, starting: l.Starting, evs: evs, mon: mon, handover: handover, resume: resume, mcp: o.ln}
 	// Taken before restoring, so a binary swapped meanwhile still counts as a change.
 	var watch *selfWatch
 	if st, err := os.Stat(exe); err == nil {
@@ -615,6 +626,20 @@ func watchTailnet(ctx context.Context, phones func() *reach.Listener, mon *host.
 }
 
 // tick marks each minute pocketd is up while keeping the Mac awake; stats reads gaps as unreachable time.
+// keep runs k until stop, which returns once k has released its hold.
+func keep(ctx context.Context, k *awake.Keeper, kick <-chan struct{}, busy func() bool) (stop func()) {
+	ctx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() {
+		k.Run(ctx, kick, busy)
+		close(done)
+	}()
+	return func() {
+		cancel()
+		<-done
+	}
+}
+
 func tick(ctx context.Context, mon *host.Monitor, evs *events.Log) {
 	for {
 		select {
