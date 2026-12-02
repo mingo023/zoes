@@ -68,8 +68,7 @@ public func skipsQueue(_ text: String) -> Bool {
 }
 
 /// The commands whose name holds `query`, without what the chat can't run: the skills the agent's CLI `listed` first, then
-/// the adapter's own, those each starts with first. One name appears once, as the adapter's own. A name that is the whole
-/// query leads, so Return picks it.
+/// the adapter's own, those each starts with first. One name appears once, as the adapter's own.
 public func menu(_ adapter: Adapter, _ listed: [Command], _ query: String) -> [Slash] {
     let query = query.lowercased()
     let own = adapter.builtins.map { ($0.name, $0.hint, $0.description, false) }
@@ -83,8 +82,7 @@ public func menu(_ adapter: Adapter, _ listed: [Command], _ query: String) -> [S
     func startingFirst(_ rows: [Slash]) -> [Slash] {
         rows.filter { $0.name.lowercased().hasPrefix(query) } + rows.filter { !$0.name.lowercased().hasPrefix(query) }
     }
-    let ranked = startingFirst(rows.filter(\.skill)) + startingFirst(rows.filter { !$0.skill })
-    return ranked.filter { $0.name.lowercased() == query } + ranked.filter { $0.name.lowercased() != query }
+    return startingFirst(rows.filter(\.skill)) + startingFirst(rows.filter { !$0.skill })
 }
 
 /// `name` around the first place it holds `query`, whatever the case: what comes before, the match the menu bolds, what follows.

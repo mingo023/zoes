@@ -135,7 +135,7 @@ func theMenuKeepsNamesThatHoldTheQueryThoseItStartsFirstWithinEachGroup() {
     #expect(names(menu(codex, listed(["release-notes", "Rebase"]), "re")) == ["release-notes", "Rebase"])
     #expect(names(menu(codex, listed(["write-note"]), "e")) == ["write-note", "effort", "model", "new"])
     #expect(names(menu(codex, listed(["write-note", "email", "excel"]), "e")) == ["email", "excel", "write-note", "effort", "model", "new"])
-    #expect(names(menu(codex, listed(["remodel"]), "model")) == ["model", "remodel"])
+    #expect(SuggestRows.commands(at: 0, query: "model", rows: menu(codex, listed(["remodel"]), "model")).lead == 1, "Return runs the command typed in full")
 }
 
 @Test("a group the query matches nothing in has no rows")

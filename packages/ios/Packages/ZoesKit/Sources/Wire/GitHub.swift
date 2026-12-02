@@ -101,7 +101,7 @@ public struct Gate: OpenString {
     public static let ready: Self = "ready"
 }
 
-/// An issue merging the PR closes. `title` is absent on a merged or closed PR.
+/// An issue merging the PR closes. Only an open PR names them.
 public struct ClosingIssue: Codable, Hashable, Sendable {
     public var number: Int
     public var title: String?

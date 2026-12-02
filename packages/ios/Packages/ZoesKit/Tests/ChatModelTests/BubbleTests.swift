@@ -82,12 +82,16 @@ func aBackspaceAfterTheSpaceAPickLeavesTakesTheChipWhole() {
 
 @Test("a backspace that takes the space after a chip takes the chip with it, and leaves the caret where it stood")
 func aBackspaceAfterAChipTakesTheChip() {
-    func after(_ old: String, _ new: String) -> String? { Bubble.backspaced(from: old, to: new).map { "\($0.text)|\($0.cursor)" } }
-    #expect(after("/review-pr ", "/review-pr") == "|0")
-    #expect(after("look at @src/a.rs now", "look at @src/a.rsnow") == "look at now|8")
-    #expect(Bubble.backspaced(from: "/review-pr x", to: "/review-pr ") == nil, "a letter typed after it goes alone")
-    #expect(Bubble.backspaced(from: "/rev", to: "/re") == nil, "a name still being typed goes a letter at a time")
-    #expect(Bubble.backspaced(from: "/review-pr ", to: "/review-pr  ") == nil, "typing is no backspace")
-    #expect(Bubble.backspaced(from: "/review-pr ok", to: "ok") == nil, "a cut of more than one letter is the user's own")
-    #expect(Bubble.backspaced(from: "/review-pr  ", to: "/review-pr ") == nil, "a second space goes alone")
+    func after(_ old: String, _ new: String, _ caret: Int?) -> String? {
+        Bubble.backspaced(from: old, to: new, caret: caret).map { "\($0.text)|\($0.cursor)" }
+    }
+    #expect(after("/review-pr ", "/review-pr", 11) == "|0")
+    #expect(after("look at @src/a.rs now", "look at @src/a.rsnow", 18) == "look at now|8")
+    #expect(after("/review-pr x", "/review-pr ", 12) == nil, "a letter typed after it goes alone")
+    #expect(after("/rev", "/re", 4) == nil, "a name still being typed goes a letter at a time")
+    #expect(after("/review-pr ", "/review-pr  ", 11) == nil, "typing is no backspace")
+    #expect(after("/review-pr ok", "ok", 13) == nil, "a cut of more than one letter is the user's own")
+    #expect(after("/review-pr  ", "/review-pr ", 12) == nil, "a second space goes alone")
+    #expect(after("@file next", "@filenext", nil) == nil, "cutting a selected space leaves the chip")
+    #expect(after("@file next", "@filenext", 10) == nil, "a deletion away from the caret is no backspace")
 }

@@ -132,14 +132,14 @@ public enum Bubble {
     }
 
     /// The draft once a backspace from `old` to `new` takes the chip `chipBeforeSpace` names whole, and where the caret goes;
-    /// nil for any other edit.
-    public static func backspaced(from old: String, to new: String) -> (text: String, cursor: Int)? {
+    /// nil for any other edit. `caret` is the insertion point in `old`, nil while a range was selected: cutting a selected
+    /// space reads the same as a backspace.
+    public static func backspaced(from old: String, to new: String, caret: Int?) -> (text: String, cursor: Int)? {
         let a = Array(old.utf8), b = Array(new.utf8)
-        guard b.count < a.count else { return nil }
-        // Where the two first differ: in a run of equal bytes that is the run's last, the one a backspace at its end takes.
-        let start = zip(a, b).prefix { $0 == $1 }.count
-        let end = start + a.count - b.count
-        guard a[end...] == b[start...], String(decoding: a[start..<end], as: UTF8.self).count == 1,
+        guard let end = caret, end <= a.count, b.count < a.count else { return nil }
+        let start = end - (a.count - b.count)
+        guard start >= 0, a[..<start] == b[..<start], a[end...] == b[start...],
+              String(decoding: a[start..<end], as: UTF8.self).count == 1,
               let chip = chipBeforeSpace(old, cursor: end)
         else { return nil }
         return (String(decoding: a[..<chip.lowerBound] + a[chip.upperBound...], as: UTF8.self), chip.lowerBound)

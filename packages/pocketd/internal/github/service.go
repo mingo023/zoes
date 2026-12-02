@@ -236,7 +236,7 @@ func (s *Service) ask(ctx context.Context, queued bool, tree string) (*PR, Probl
 	issues := closingIssues(out)
 	if err != nil || !ok {
 		s.mu.Lock()
-		if old, _ := s.cache.get(tree); old != nil {
+		if old, _ := s.cache.get(tree); old != nil && old.Number == pr.Number {
 			threads, issues = old.Threads, old.ClosingIssues
 		}
 		s.mu.Unlock()

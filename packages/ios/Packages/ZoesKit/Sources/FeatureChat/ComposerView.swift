@@ -173,18 +173,9 @@ struct ComposerView: View {
                     .pastesImages(attach)
                 #endif
                 .padding(.trailing, overflows ? 24 : 0)
-                .onChange(of: store.draft.text) { old, new in
-                    // Only `PromptEditor` draws chips; a plain field's backspace takes one character.
-                    if #available(iOS 26, macOS 26, *), let (text, at) = Bubble.backspaced(from: old, to: new) {
-                        store.draft.text = text
-                        caret = at
-                        #if os(iOS)
-                            selection = TextSelection(insertionPoint: text.utf8.index(text.utf8.startIndex, offsetBy: at))
-                        #endif
-                        return
-                    }
-                    store.suggest.selected = 0
+                .onChange(of: store.draft.text) { _, _ in
                     store.drafted(cursor: cursor)
+                    store.suggest.selected = shownRows?.lead ?? 0
                 }
                 .onKeyPress(.return, phases: .down) { press in
                     guard !press.modifiers.contains(.shift) else { return .ignored }

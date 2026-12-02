@@ -12,7 +12,8 @@ struct PromptEditor: View {
     @Binding var caret: Int?
     @State private var shown = AttributedString()
     @State private var selection = AttributedTextSelection()
-    @State private var styledFor: String?
+    /// The text as last styled and its insertion point then, nil while a range is selected: what an edit started from.
+    @State private var before: (text: String, point: Int?) = ("", nil)
     /// The text view's own margin above and below the text.
     static let inset: CGFloat = 8
 
@@ -22,10 +23,15 @@ struct PromptEditor: View {
             .onAppear { load(text) }
             .onChange(of: shown) { _, new in
                 let plain = String(new.characters)
+                // The editor rewrites attributes as it goes, so act on a text change only, or the two never settle.
+                guard plain != before.text else { return }
+                if let (cut, at) = Bubble.backspaced(from: before.text, to: plain, caret: before.point) {
+                    load(cut, at: at)
+                    text = cut
+                    return
+                }
                 if plain != text { text = plain }
-                // The editor rewrites attributes as it goes, so restyle on a text change only, or the two never settle.
-                guard plain != styledFor else { return }
-                styledFor = plain
+                before = (plain, Self.point(selection, in: new))
                 shown.transform(updating: &selection) { $0 = Self.styled($0) }
             }
             .onChange(of: text) { _, new in
@@ -34,6 +40,8 @@ struct PromptEditor: View {
             .onChange(of: selection) { _, new in
                 let at = Self.offset(new, in: shown)
                 if at != caret { caret = at }
+                // An edit moves the selection too; only a move alone is where the next edit starts.
+                if String(shown.characters) == before.text { before.point = Self.point(new, in: shown) }
             }
             .onChange(of: caret) { _, new in
                 guard let new, new != Self.offset(selection, in: shown) else { return }
@@ -41,10 +49,12 @@ struct PromptEditor: View {
             }
     }
 
-    private func load(_ plain: String) {
-        styledFor = plain
+    private func load(_ plain: String, at: Int? = nil) {
+        let point = min(at ?? caret ?? plain.utf8.count, plain.utf8.count)
+        before = (plain, point)
         shown = Self.styled(AttributedString(plain))
-        selection = AttributedTextSelection(insertionPoint: Self.index(caret ?? plain.utf8.count, in: shown))
+        selection = AttributedTextSelection(insertionPoint: Self.index(point, in: shown))
+        if at != nil { caret = point }
     }
 
     private typealias Scope = AttributeScopes.SwiftUIAttributes
@@ -85,6 +95,11 @@ struct PromptEditor: View {
 
     private static func index(_ offset: Int, in s: AttributedString) -> AttributedString.Index {
         s.utf8.index(s.utf8.startIndex, offsetBy: min(offset, s.utf8.count))
+    }
+
+    private static func point(_ selection: AttributedTextSelection, in s: AttributedString) -> Int? {
+        guard case .insertionPoint(let at) = selection.indices(in: s) else { return nil }
+        return s.utf8.distance(from: s.utf8.startIndex, to: at)
     }
 
     private static func offset(_ selection: AttributedTextSelection, in s: AttributedString) -> Int? {

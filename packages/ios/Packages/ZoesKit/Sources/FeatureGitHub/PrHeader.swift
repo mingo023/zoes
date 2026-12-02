@@ -33,7 +33,7 @@ struct PrHeader: View {
             byline.padding(.top, 10)
             properties.padding(.top, 14)
             if let body = pr.body?.trimmingCharacters(in: .whitespacesAndNewlines), !body.isEmpty {
-                PrDescription(body, open: descriptionOpen).padding(.top, 14).padding(.horizontal, 2)
+                PrDescription(body, url: pr.url, head: pr.head, open: descriptionOpen).padding(.top, 14).padding(.horizontal, 2)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

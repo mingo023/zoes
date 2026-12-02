@@ -181,6 +181,13 @@ public enum PullRequestText {
     }
 
     /// "acme/app" from a PR's URL, the repository a merge method is remembered for.
+    /// A file in the repository at the PR's `head` commit, as a description's relative link names it.
+    public static func blob(url: String, head: String, path: String, line: Int?) -> URL? {
+        guard let page = URL(string: url), let host = page.host(), let repo = repo(url), !head.isEmpty else { return nil }
+        let file = path.drop { $0 == "/" }
+        return URL(string: "https://\(host)/\(repo)/blob/\(head)/\(file)" + (line.map { "#L\($0)" } ?? ""))
+    }
+
     public static func repo(_ url: String) -> String? {
         guard let path = URL(string: url)?.path.split(separator: "/"), path.count >= 2 else { return nil }
         return "\(path[0])/\(path[1])"

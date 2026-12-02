@@ -6,13 +6,18 @@ import SwiftUI
 @MainActor
 struct PrDescription: View {
     let markdown: String
+    /// The PR's page, which a link into the repository resolves against.
+    let url: String
+    let head: String
     @State private var open: Bool
     @State private var full: CGFloat = 0
     @ScaledMetric(relativeTo: .body) private var limit: CGFloat = 132
     @Environment(\.openURL) private var openURL
 
-    init(_ markdown: String, open: Bool = false) {
+    init(_ markdown: String, url: String, head: String, open: Bool = false) {
         self.markdown = markdown
+        self.url = url
+        self.head = head
         _open = State(initialValue: open)
     }
 
@@ -23,7 +28,10 @@ struct PrDescription: View {
         let overflows = Self.overflows(full: full, limit: limit)
         VStack(alignment: .leading, spacing: Space.s) {
             MarkdownView(markdown, style: .compact) { link in
-                if case .web(let url) = link { openURL(url) }
+                switch link {
+                case .web(let url): openURL(url)
+                case .file(let path, let line): PullRequestText.blob(url: url, head: head, path: path, line: line).map { openURL($0) }
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(GeometryReader { Color.clear.preference(key: FullHeight.self, value: $0.size.height) })

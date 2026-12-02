@@ -244,7 +244,7 @@ PR = {number, title, url, state:"OPEN"|"CLOSED"|"MERGED", draft, base, head,
       threads:[{id, path, line?, left?:bool, outdated, resolved, comments:[{author, body, at, hunk?}]}],
       body?, author?:login, createdAt?, additions?, deletions?, labels?:[name], closingIssues?:[{number, title?}]}
    // at, createdAt = unix seconds; body is markdown; the seven new fields are left out when empty or from an older pocketd.
-   //   A closing issue's title comes with the review threads, so a merged or closed PR has numbers only
+   //   Closing issues come with the review threads, so only an open PR has them
    // gate ∈ done draft conflicts checksFailed checksRunning changesRequested reviewRequired checking blocked ready
    //   (Pr::gate in packages/desktop/crates/git/src/github.rs)
 
