@@ -20,7 +20,13 @@ struct Listing {
     partial: bool,
     /// Set by `retry` and spent by the next `ask`, so a partial list is asked once per menu opening.
     again: bool,
+    /// How many asks in a row gave this same list.
+    repeats: u8,
 }
+
+/// How many times in a row a partial list may come back the same before it's taken as all its CLI offers: a CLI that
+/// failed to fetch its catalog backs off, so one repeat may only be the same failure.
+const SAME_ANSWERS: u8 = 3;
 
 /// Each provider's models, in `providers::ALL`'s order.
 #[derive(Clone)]
@@ -77,7 +83,7 @@ impl Models {
     }
 
     /// Marks `provider` as being asked and returns what `answer` takes back; `None` when there is nothing to ask: it
-    /// has listed, is being asked, or failed since the last `retry`.
+    /// has listed (but for a partial list, once per `retry`), is being asked, or failed since the last `retry`.
     pub(crate) fn ask(&mut self, provider: &str) -> Option<u32> {
         let l = &mut Arc::make_mut(&mut self.lists)[providers::index(provider)?];
         if (l.models.is_some() && !(l.partial && l.again)) || l.loading || l.failed.is_some() {
@@ -90,13 +96,14 @@ impl Models {
 
     /// Takes what `provider`'s CLI said, unless `forget` came after the `ask`. No models is a failure too: it lists
     /// nothing to keep, and may list some once the agent is signed in. A partial list is kept when asking again fails, and is
-    /// no longer partial when asking again changes nothing.
+    /// no longer partial once asking again has changed nothing `SAME_ANSWERS` times.
     pub(crate) fn answer(&mut self, provider: &str, asked: u32, read: Result<Vec<ListedModel>, String>) -> bool {
         let Some(l) = providers::index(provider).map(|i| &mut Arc::make_mut(&mut self.lists)[i]).filter(|l| l.asked == asked) else { return false };
         l.loading = false;
         match read {
             Ok(models) if !models.is_empty() => {
-                l.partial = providers::known(provider).models.is_partial(&models) && l.models.as_ref() != Some(&models);
+                l.repeats = if l.models.as_ref() == Some(&models) { l.repeats + 1 } else { 1 };
+                l.partial = providers::known(provider).models.is_partial(&models) && l.repeats < SAME_ANSWERS;
                 l.models = Some(models);
             }
             _ if l.models.is_some() => {}
@@ -379,15 +386,17 @@ mod tests {
     }
 
     #[test]
-    fn a_partial_list_that_asking_again_does_not_change_is_left() {
+    fn a_partial_list_that_asking_again_keeps_the_same_is_left_after_a_few_asks() {
         let mut models = Models::default();
-        let asked = models.ask("claude").unwrap();
-        models.answer("claude", asked, Ok(vec![listed("opus", "Opus")]));
-        models.retry();
-        let again = models.ask("claude").unwrap();
-        models.answer("claude", again, Ok(vec![listed("opus", "Opus")]));
-        models.retry();
-        assert_eq!(models.ask("claude"), None);
+        let mut answers = 0;
+        while let Some(asked) = {
+            models.retry();
+            models.ask("claude")
+        } {
+            models.answer("claude", asked, Ok(vec![listed("opus", "Opus")]));
+            answers += 1;
+        }
+        assert_eq!(answers, 3);
     }
 
     #[test]
