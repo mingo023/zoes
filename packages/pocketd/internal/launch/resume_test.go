@@ -9,6 +9,7 @@ import (
 
 	"pocketd/internal/bots"
 	"pocketd/internal/config"
+	"pocketd/internal/ghapp"
 	"pocketd/internal/state"
 )
 
@@ -200,5 +201,62 @@ func TestABotResumesAsTheSameBotInItsTeam(t *testing.T) {
 	}
 	if _, f := Resume(s, config.DefaultArgs("claude"), Bots{}); f == nil || f.Code != "invalid_resume_argv" {
 		t.Fatalf("resumed a bot without the plugin: %v", f)
+	}
+}
+
+// appBots runs every Bot as a GitHub App, recording the folder it was asked about.
+func appBots(asked *[]string) Bots {
+	return Bots{Plugin: "/s/bots/software-house-1", Teams: filepath.Join("/s", bots.TeamsDir), GitHub: func(cwd string) ghapp.Env {
+		*asked = append(*asked, cwd)
+		return ghapp.AppEnv("!'/pd' git-credential", "/s/bots-github/42", ghapp.Bot{Slug: "crew", ID: 7})
+	}}
+}
+
+func botResume(b Bots, bot *bots.Bot) []string {
+	s := state.Terminal{Provider: "claude", ConversationID: "c-1", LaunchDir: "/repo", Launch: &state.Launch{Access: "auto", Bot: bot}}
+	found := func(string) (string, bool) { return "/bin/claude", true }
+	_, args, _ := resumeCmd(s, config.DefaultArgs("claude"), b, "/bin/zsh", "/pd", nil, nil, found)
+	return args
+}
+
+func TestABotResumesInTheGitHubAppsEnv(t *testing.T) {
+	var asked []string
+	script := botResume(appBots(&asked), &bots.Bot{Role: bots.Dev, Team: "team-a1"})[2]
+	for _, want := range []string{
+		"unset GH_TOKEN GITHUB_TOKEN",
+		"export ANYWHERE_BOTS_GITHUB='app'\n",
+		"export GIT_CONFIG_COUNT='5'\n",
+		"export GIT_CONFIG_KEY_1='credential.https://github.com.helper'\nexport GIT_CONFIG_VALUE_1='!'\\''/pd'\\'' git-credential'\n",
+		"export GIT_AUTHOR_NAME='crew[bot]'\n",
+		"export GH_CONFIG_DIR='/s/bots-github/42'\n",
+	} {
+		if !strings.Contains(script, want) {
+			t.Errorf("script lacks %q:\n%s", want, script)
+		}
+	}
+	if !slices.Equal(asked, []string{"/repo"}) {
+		t.Errorf("asked about %q, want the session's folder", asked)
+	}
+}
+
+func TestABotWithNoGitHubAppKeepsTheUsersLoginAndSaysSo(t *testing.T) {
+	b := appBots(new([]string))
+	b.GitHub = nil
+	script := botResume(b, &bots.Bot{Role: bots.Dev, Team: "team-a1"})[2]
+	if !strings.Contains(script, "export ANYWHERE_BOTS_GITHUB='user'\n") || strings.Contains(script, "GIT_CONFIG") || strings.Contains(script, "GH_CONFIG_DIR") || strings.Contains(script, "unset") {
+		t.Errorf("script:\n%s", script)
+	}
+}
+
+func TestASessionThatIsNoBotResumesExactlyAsBefore(t *testing.T) {
+	var asked []string
+	s := saved("claude", state.Launch{Access: "ask"})
+	found := func(string) (string, bool) { return "/bin/claude", true }
+	_, with, _ := resumeCmd(s, config.DefaultArgs("claude"), appBots(&asked), "/bin/zsh", "/pd", nil, nil, found)
+	_, without, _ := resumeCmd(s, config.DefaultArgs("claude"), Bots{}, "/bin/zsh", "/pd", nil, nil, found)
+	argv, _ := Resume(s, config.DefaultArgs("claude"), Bots{})
+	argv[0] = "/bin/claude"
+	if !slices.Equal(with, without) || !slices.Equal(with, Wrap("/bin/zsh", "/pd", "", argv, nil)) || asked != nil {
+		t.Errorf("with an App = %q\nwithout     = %q\nasked %q", with, without, asked)
 	}
 }

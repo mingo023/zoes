@@ -6,6 +6,7 @@ import (
 	"strings"
 	"unicode"
 
+	"pocketd/internal/bots"
 	"pocketd/internal/config"
 	"pocketd/internal/state"
 )
@@ -91,5 +92,9 @@ func resumeCmd(saved state.Terminal, args config.AgentArgs, b Bots, shell, exe s
 	if saved.Chat {
 		argv = Piped(exe, append(argv, mcp...))
 	}
-	return shell, Wrap(shell, exe, "", argv, account), ""
+	var bot *bots.Bot
+	if saved.Launch != nil {
+		bot = saved.Launch.Bot
+	}
+	return shell, wrap(shell, exe, "", argv, account, b.github(bot, saved.LaunchDir)), ""
 }

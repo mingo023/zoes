@@ -189,6 +189,8 @@ type Server struct {
 	// LaunchExit gets `pocketd hook exit` from a create's wrapper.
 	LaunchExit func(terminalID, phase string, status int)
 	ConfigSet  func(key, value string) error
+	// GitHubToken answers `pocketd git-credential`: the bots' GitHub App's token for a repository ("owner/name").
+	GitHubToken func(ctx context.Context, repo string) (string, error)
 	// Upgrade execs pocketd's binary on disk. It returns only on failure;
 	// on success the caller sees the socket close.
 	Upgrade func() error
@@ -382,6 +384,21 @@ func (s *Server) handle(c *Conn, who peer.Principal) {
 				continue
 			}
 			c.Send(Msg{Ev: "ok"})
+			continue
+		case "github-token":
+			if s.GitHubToken == nil {
+				c.Send(Msg{Ev: "error", Error: "github tokens unsupported"})
+				continue
+			}
+			// Minting a token waits on GitHub.
+			go func() {
+				tok, err := s.GitHubToken(ctx, m.Text)
+				if err != nil {
+					c.Send(Msg{Ev: "error", Error: err.Error()})
+					return
+				}
+				c.Send(Msg{Ev: "github-token", Text: tok})
+			}()
 			continue
 		case "accounts", "accounts.usage", "accounts.signin", "accounts.rename", "accounts.default", "accounts.signout", "accounts.remove", "accounts.switch", "accounts.autoswitch":
 			if s.Accounts == nil {

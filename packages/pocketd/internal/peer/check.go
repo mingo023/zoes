@@ -115,6 +115,7 @@ var Needs = map[string]Scope{
 	"ws:worktree.inspect":     Spawn,
 	"ops:launch-exit":         Observe,
 	"ops:config-set":          Own,
+	"ops:github-token":        Own,
 	"ops:upgrade":             Own,
 	"ops:list":                Observe,
 	"ops:status":              Observe,
