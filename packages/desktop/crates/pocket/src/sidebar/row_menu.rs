@@ -145,6 +145,7 @@ pub(crate) fn menu_button<V: 'static>(
     };
     let button = if let Some((tip, action)) = delete {
         crate::sidebar::rail::tipped(icon_button_sized(id(format!("aside-delete:{key}")), "x", 22., TEXT_3).rounded(px(6.)), tip)
+            .mr(px(-3.))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                 cx.stop_propagation();
