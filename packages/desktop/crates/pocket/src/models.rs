@@ -16,8 +16,10 @@ struct Listing {
     failed: Option<String>,
     /// Bumped by `forget`, so a list asked for before it is dropped.
     asked: u32,
-    /// The list is short of what its CLI offers when it can: a menu that opens asks again.
+    /// The list lacks models its CLI may offer on another ask.
     partial: bool,
+    /// Set by `retry` and spent by the next `ask`, so a partial list is asked once per menu opening.
+    again: bool,
 }
 
 /// Each provider's models, in `providers::ALL`'s order.
@@ -78,24 +80,26 @@ impl Models {
     /// has listed, is being asked, or failed since the last `retry`.
     pub(crate) fn ask(&mut self, provider: &str) -> Option<u32> {
         let l = &mut Arc::make_mut(&mut self.lists)[providers::index(provider)?];
-        if (l.models.is_some() && !l.partial) || l.loading || l.failed.is_some() {
+        if (l.models.is_some() && !(l.partial && l.again)) || l.loading || l.failed.is_some() {
             return None;
         }
+        l.again = false;
         (l.loading, self.revision) = (true, self.revision + 1);
         Some(l.asked)
     }
 
     /// Takes what `provider`'s CLI said, unless `forget` came after the `ask`. No models is a failure too: it lists
-    /// nothing to keep, and may list some once the agent is signed in. A failure to improve a partial list keeps it.
+    /// nothing to keep, and may list some once the agent is signed in. A partial list is kept when asking again fails, and is
+    /// no longer partial when asking again changes nothing.
     pub(crate) fn answer(&mut self, provider: &str, asked: u32, read: Result<Vec<ListedModel>, String>) -> bool {
         let Some(l) = providers::index(provider).map(|i| &mut Arc::make_mut(&mut self.lists)[i]).filter(|l| l.asked == asked) else { return false };
         l.loading = false;
         match read {
             Ok(models) if !models.is_empty() => {
-                l.partial = providers::known(provider).models.is_partial(&models);
+                l.partial = providers::known(provider).models.is_partial(&models) && l.models.as_ref() != Some(&models);
                 l.models = Some(models);
             }
-            _ if l.models.is_some() => l.partial = false,
+            _ if l.models.is_some() => {}
             Ok(_) => l.failed = Some("it listed none".into()),
             Err(why) => l.failed = Some(why),
         }
@@ -103,10 +107,11 @@ impl Models {
         true
     }
 
-    /// Lets each agent whose last read failed be asked again, as when a menu that lists models opens.
+    /// Lets each agent whose last read failed or came up short be asked again, as when a menu that lists models opens.
     pub(crate) fn retry(&mut self) {
         for l in Arc::make_mut(&mut self.lists).iter_mut() {
             l.failed = None;
+            l.again = true;
         }
     }
 
@@ -358,15 +363,31 @@ mod tests {
     }
 
     #[test]
-    fn a_partial_list_is_asked_again_and_kept_if_the_ask_fails() {
+    fn a_partial_list_is_asked_once_each_time_a_menu_opens_and_kept_if_the_ask_fails() {
         let mut models = Models::default();
         let asked = models.ask("claude").unwrap();
         models.answer("claude", asked, Ok(vec![listed("opus", "Opus")]));
+        assert_eq!(models.ask("claude"), None, "until a menu opens");
+        models.retry();
         let again = models.ask("claude").expect("a list without older models is asked again");
         assert_eq!(models.ask("claude"), None, "while it's being asked");
         models.answer("claude", again, Err("timed out".into()));
         assert_eq!((models.listed("claude").len(), models.failure("claude")), (1, None));
-        assert_eq!(models.ask("claude"), None, "it gives up after a failed ask");
+        assert_eq!(models.ask("claude"), None, "once for that opening");
+        models.retry();
+        assert!(models.ask("claude").is_some(), "a failed ask is made again at the next");
+    }
+
+    #[test]
+    fn a_partial_list_that_asking_again_does_not_change_is_left() {
+        let mut models = Models::default();
+        let asked = models.ask("claude").unwrap();
+        models.answer("claude", asked, Ok(vec![listed("opus", "Opus")]));
+        models.retry();
+        let again = models.ask("claude").unwrap();
+        models.answer("claude", again, Ok(vec![listed("opus", "Opus")]));
+        models.retry();
+        assert_eq!(models.ask("claude"), None);
     }
 
     #[test]
@@ -374,6 +395,7 @@ mod tests {
         let mut models = Models::default();
         let asked = models.ask("claude").unwrap();
         models.answer("claude", asked, Ok(vec![ListedModel { overflow: true, ..listed("claude-opus-4-8", "Opus 4.8") }]));
+        models.retry();
         assert_eq!(models.ask("claude"), None);
     }
 

@@ -147,8 +147,7 @@ pub fn claude(output: &str) -> Vec<ListedModel> {
         })
 }
 
-/// Whether `models`, Claude Code's, lack its older models. It answers with only its aliases, bare, when its own fetch of
-/// the catalog failed; the next ask may get the rest.
+/// Whether `models` lack Claude Code's older ones, which it leaves out when its own fetch of the catalog failed.
 pub fn claude_partial(models: &[ListedModel]) -> bool {
     !models.iter().any(|m| m.overflow)
 }
@@ -398,9 +397,8 @@ mod tests {
     fn claude_without_its_older_models_is_partial() {
         let row = |value: &str, overflow: bool| format!(r#"{{"value":"{value}","resolvedModel":"{value}","displayName":"{value}","overflow":{overflow}}}"#);
         let out = |rows: &[String]| format!(r#"{{"type":"control_response","response":{{"response":{{"models":[{}]}}}}}}"#, rows.join(","));
-        let bare = claude(&out(&[row("opus", false), row("sonnet", false)]));
-        let full = claude(&out(&[row("opus", false), row("claude-opus-4-8", true)]));
-        assert_eq!((bare.len(), claude_partial(&bare), full.len(), claude_partial(&full)), (2, true, 2, false));
+        assert!(claude_partial(&claude(&out(&[row("opus", false), row("sonnet", false)]))));
+        assert!(!claude_partial(&claude(&out(&[row("opus", false), row("claude-opus-4-8", true)]))));
     }
 
     #[test]
