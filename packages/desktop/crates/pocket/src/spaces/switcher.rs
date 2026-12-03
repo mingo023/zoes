@@ -132,8 +132,11 @@ impl Switcher {
             });
         // The slot keeps the button's place so the rail can measure where buttons sit while they slide; deferred, the held one draws over the rest.
         let visual = div().relative().top(px(offset)).child(button);
-        let visual =
-            if held { deferred(lift_fill(visual.rounded(px(9.)), self.washed).shadow(ui::row_shadow())).into_any_element() } else { visual.into_any_element() };
+        let visual = if held {
+            deferred(lift_fill(visual.rounded(px(9.)), self.washed, cx).shadow(ui::row_shadow())).into_any_element()
+        } else {
+            visual.into_any_element()
+        };
         div().size(px(NAV_SLOT)).flex_none().child(visual)
     }
 }

@@ -180,12 +180,15 @@ impl Sidebar {
     }
 
     /// `el`, item `ix` of `list`, drawn where a held row's slide has it; the held row draws over the rest.
-    pub(super) fn placed(&self, el: AnyElement, list: &List, ix: usize, washed: bool) -> AnyElement {
+    pub(super) fn placed(&self, el: AnyElement, list: &List, ix: usize, washed: bool, cx: &App) -> AnyElement {
         let Some((offset, lifted)) = self.reorder.held.as_ref().and_then(|h| h.offset(list, ix)) else { return el };
         // The slot keeps the row's place, so the list can measure where rows sit while they slide.
         let visual = div().relative().top(px(offset)).child(el);
-        let visual =
-            if lifted { deferred(lift_fill(visual.rounded(px(8.)), washed).shadow(ui::row_shadow())).into_any_element() } else { visual.into_any_element() };
+        let visual = if lifted {
+            deferred(lift_fill(visual.rounded(px(8.)), washed, cx).shadow(ui::row_shadow())).into_any_element()
+        } else {
+            visual.into_any_element()
+        };
         div().child(visual).into_any_element()
     }
 
