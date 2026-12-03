@@ -98,7 +98,11 @@ impl Desktop {
     /// The name a team goes by: its project's, its Scratch folder's, or No project.
     pub(crate) fn team_place(&self, team_id: &str, cx: &App) -> String {
         let projects = self.projects(cx);
-        self.agents.teams.iter().find(|t| t.id == team_id).map_or_else(|| "Software house".to_string(), |t| self.team_heading(&t.project, &projects, ui::mark_letter).name)
+        self.agents
+            .teams
+            .iter()
+            .find(|t| t.id == team_id)
+            .map_or_else(|| "Software house".to_string(), |t| self.team_heading(&t.project, &projects, ui::mark_letter).name)
     }
 
     /// `folder`'s name and tile, its letters made by `letters`: one as on the sidebar, two as in New session's picker.
