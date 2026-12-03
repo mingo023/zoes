@@ -21,7 +21,6 @@ use crate::chat::ChatState;
 use crate::creating::Creates;
 use crate::desktop::alerts::Alerts;
 use crate::desktop::chrome::{Confirm, Layout, Overlay, RowMenu, Screen, Side};
-use crate::desktop::dock::Badge;
 use crate::desktop::geometry::Geometry;
 use crate::desktop::jump::Chips;
 use crate::desktop::sounds::Chime;
@@ -77,7 +76,6 @@ pub struct Desktop {
     pub(crate) alerts: Alerts,
     pub(crate) notch: Notch,
     pub(crate) chime: Chime,
-    pub(crate) badge: Badge,
     pub(crate) terminals: Entity<Terminals>,
     pub(crate) creates: Entity<Creates>,
     pub(crate) removals: Removals,
@@ -302,7 +300,6 @@ impl Desktop {
             alerts: Alerts::new(),
             notch,
             chime: Chime::new(),
-            badge: Badge::default(),
             terminals,
             themes,
             creates,

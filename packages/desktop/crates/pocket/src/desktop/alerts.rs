@@ -1,4 +1,5 @@
 use crate::desktop::Desktop;
+use crate::desktop::dock::Badge;
 use crate::desktop::chrome::Screen;
 use crate::renames::Feed;
 use crate::status::{self, Alert, Status};
@@ -41,6 +42,8 @@ pub struct Alerts {
     pub(crate) statuses: HashMap<String, Alert>,
     /// The ask each shown banner offers to answer, by agent.
     asks: HashMap<String, String>,
+    /// The count on the Dock icon.
+    pub(crate) badge: Badge,
 }
 
 /// "{place}\n{line}", the line cut to `LINE_MAX` characters.
@@ -68,7 +71,7 @@ fn line(agents: &Agents, a: &Summary, status: Status) -> String {
 
 impl Alerts {
     pub fn new() -> Self {
-        Self { viewing: None, statuses: HashMap::new(), asks: HashMap::new() }
+        Self { viewing: None, statuses: HashMap::new(), asks: HashMap::new(), badge: Badge::default() }
     }
 
     /// Takes the agents' new statuses and asks; returns the notifications to show, for the statuses `wanted` lets through.
@@ -242,7 +245,7 @@ impl Desktop {
         self.activity_changed(cx);
         self.sync_alerts(cx);
         if !self.capturing {
-            self.badge.show(&self.agents.list, self.store.notifications.badge);
+            self.alerts.badge.show(&self.agents.list, self.store.notifications.badge);
             self.chime(connected, cx);
         }
         cx.notify();
