@@ -294,6 +294,18 @@ func TestReplayedInProgressToolEndsOnce(t *testing.T) {
 	snk.wait(t, "tool_start:shell:shell:make", "tool_start:apply_patch:edit:/w/c.go", "tool_end:c4:true", "result:true:0:")
 }
 
+func TestACommandLeftRunningInAnEndedTurnEndsFailedAtResume(t *testing.T) {
+	srv, _, snk, _ := open(t, func(method string, _ json.RawMessage) (any, string) {
+		if method == "thread/resume" {
+			return json.RawMessage(`{"thread":{"turns":[{"id":"t1","status":"interrupted","items":[
+ {"type":"commandExecution","id":"c1","command":"make","status":"inProgress"}]}]}}`), ""
+		}
+		return map[string]any{}, ""
+	})
+	_ = srv
+	snk.wait(t, "tool_start:shell:shell:make", "tool_end:c1:false", "result:false:0:interrupted")
+}
+
 func TestFileApprovalForReplayedItemShowsDiff(t *testing.T) {
 	srv, _, _, b := open(t, resumeInProgress)
 	srv.Push("item/fileChange/requestApproval", "r4", `{"threadId":"th1","turnId":"t4","itemId":"f4","startedAtMs":1}`)
