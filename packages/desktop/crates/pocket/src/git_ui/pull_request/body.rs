@@ -215,7 +215,7 @@ pub(crate) fn selectable_text(id: impl Into<ElementId>, text: impl Into<SharedSt
 
 /// `md` as the panel's prose; `small` inside a comment.
 pub(crate) fn body_view(selection_scope: &str, md: &str, small: bool, pictures: &mut dyn FnMut(&str, &[Picture]) -> AnyElement) -> Div {
-    let (size, line, heading) = if small { (13.5, 20., 14.) } else { (14., 21., 15.) };
+    let (size, line, heading) = if small { (12.5, 18., 13.) } else { (13., 19., 13.5) };
     let blocks = blocks(md);
     let views: Vec<Div> = blocks
         .iter()
@@ -223,7 +223,7 @@ pub(crate) fn body_view(selection_scope: &str, md: &str, small: bool, pictures: 
         .map(|(i, b)| {
             let text = |t: String| selectable_text(SharedString::from(format!("{selection_scope}:{i}")), t);
             let view = match b.clone() {
-                Block::Heading(t) => div().text_size(px(heading)).line_height(px(20.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child(text(t)),
+                Block::Heading(t) => div().text_size(px(heading)).line_height(px(18.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child(text(t)),
                 Block::Para(t) => div().child(text(t)),
                 Block::Task(done, t) => div()
                     .py(px(2.))
@@ -249,8 +249,8 @@ pub(crate) fn body_view(selection_scope: &str, md: &str, small: bool, pictures: 
                     .border_1()
                     .border_color(SEPARATOR)
                     .font_family(MONO)
-                    .text_size(px(12.))
-                    .line_height(px(18.))
+                    .text_size(px(11.5))
+                    .line_height(px(16.))
                     .text_color(TEXT)
                     .child(text(t)),
             };

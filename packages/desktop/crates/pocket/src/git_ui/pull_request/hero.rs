@@ -22,10 +22,10 @@ fn prop(id: impl Into<ElementId>, glyph: &str, label: &'static str) -> Stateful<
         .flex()
         .items_start()
         .rounded(px(10.))
-        .text_size(px(14.))
-        .line_height(px(20.))
+        .text_size(px(12.5))
+        .line_height(px(18.))
         .text_color(TEXT)
-        .child(div().w(px(112.)).h(px(20.)).flex_none().flex().items_center().gap(px(8.)).text_color(TEXT_2).child(icon(glyph, 16., TEXT_3)).child(label))
+        .child(div().w(px(112.)).h(px(20.)).flex_none().flex().items_center().gap(px(8.)).text_color(TEXT_2).child(icon(glyph, 14., TEXT_3)).child(label))
 }
 
 fn pressable(d: Stateful<Div>) -> Stateful<Div> {
@@ -47,8 +47,8 @@ fn pill(label: impl Into<SharedString>) -> Div {
         .flex_none()
         .rounded(px(10.))
         .bg(FILL_2)
-        .text_size(px(12.))
-        .line_height(px(20.))
+        .text_size(px(11.5))
+        .line_height(px(18.))
         .text_color(TEXT_2)
         .whitespace_nowrap()
         .child(label.into())
@@ -57,10 +57,10 @@ fn pill(label: impl Into<SharedString>) -> Div {
 /// A check's mark, in the colour of how it went.
 fn check_glyph(id: impl Into<ElementId>, o: Outcome) -> AnyElement {
     match o {
-        Outcome::Failed => icon("circle-x", 16., FAILED_TEXT).into_any_element(),
+        Outcome::Failed => icon("circle-x", 14., FAILED_TEXT).into_any_element(),
         Outcome::Pending => spinner(id, 14., TEXT_2).into_any_element(),
-        Outcome::Passed => icon("circle-check", 16., SUCCESS_TEXT).into_any_element(),
-        Outcome::Skipped => icon("run-skipped", 16., TEXT_3).into_any_element(),
+        Outcome::Passed => icon("circle-check", 14., SUCCESS_TEXT).into_any_element(),
+        Outcome::Skipped => icon("run-skipped", 14., TEXT_3).into_any_element(),
     }
 }
 
@@ -103,7 +103,7 @@ pub(super) fn wide_button(id: impl Into<ElementId>, label: impl Into<SharedStrin
         .rounded(px(10.))
         .bg(TEXT)
         .text_color(ON_TEXT)
-        .text_size(px(13.))
+        .text_size(px(12.))
         .font_weight(FontWeight::SEMIBOLD)
         .whitespace_nowrap()
         .cursor_pointer()
@@ -124,8 +124,8 @@ impl PrSide {
             .flex()
             .items_center()
             .gap(px(8.))
-            .text_size(px(13.5))
-            .line_height(px(18.))
+            .text_size(px(12.5))
+            .line_height(px(16.))
             .text_color(TEXT_2)
             .whitespace_nowrap()
             .when(!pr.author.is_empty(), |d| {
@@ -140,7 +140,7 @@ impl PrSide {
             .flex()
             .flex_col()
             .child(
-                div().mt(px(4.)).mb(px(10.)).text_size(px(20.)).line_height(px(26.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child(pr.title.clone()),
+                div().mt(px(4.)).mb(px(10.)).text_size(px(16.)).line_height(px(21.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child(pr.title.clone()),
             )
             .child(byline)
             .child(self.props(pr, repo, cx))
@@ -155,9 +155,9 @@ impl PrSide {
         let status = prop("pr-status", "activity", "Status")
             .child(
                 value()
-                    .child(icon(glyph, 16., tone))
+                    .child(icon(glyph, 14., tone))
                     .child(div().min_w_0().truncate().child(label))
-                    .when(draft, |d| d.child(div().ml_auto().flex_none().child(icon("chevron-down", 14., TEXT_3)))),
+                    .when(draft, |d| d.child(div().ml_auto().flex_none().child(icon("chevron-down", 13., TEXT_3)))),
             )
             .when(draft, |d| {
                 ui::popover_trigger(
@@ -174,7 +174,7 @@ impl PrSide {
             self.menu_under(
                 "pr-status-menu",
                 vec![
-                    ui::menu_pick("pr-ready-menu", icon("pull-request", 14., TEXT), "Ready for review", false)
+                    ui::menu_pick("pr-ready-menu", icon("pull-request", 13., TEXT), "Ready for review", false)
                         .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                             this.status_menu = false;
                             this.mark_ready(cx);
@@ -185,7 +185,7 @@ impl PrSide {
             )
         });
         let open = self.track.checks_open;
-        let chevron = flipped(icon("chevron-right", 14., TEXT_3), "pr-checks-chevron", self.track.flips("checks"), 180, move |i, t| {
+        let chevron = flipped(icon("chevron-right", 13., TEXT_3), "pr-checks-chevron", self.track.flips("checks"), 180, move |i, t| {
             let turned = if open { t } else { 1. - t };
             i.with_transformation(Transformation::rotate(radians(std::f32::consts::FRAC_PI_2 * turned)))
         });
@@ -206,10 +206,10 @@ impl PrSide {
             .child(
                 value()
                     .font_family(MONO)
-                    .text_size(px(13.))
+                    .text_size(px(12.))
                     .font_weight(FontWeight::MEDIUM)
                     .child(div().min_w_0().truncate().child(head.clone()))
-                    .child(icon("chevron-right", 12., TEXT_3))
+                    .child(icon("chevron-right", 11., TEXT_3))
                     .child(div().flex_none().child(base_branch(&pr.base).to_string()))
                     .child(
                         div()
@@ -217,7 +217,7 @@ impl PrSide {
                             .flex()
                             .flex_none()
                             .gap(px(5.))
-                            .text_size(px(12.5))
+                            .text_size(px(11.5))
                             .font_weight(FontWeight::NORMAL)
                             .child(div().text_color(SUCCESS_TEXT).child(format!("+{}", pr.additions)))
                             .child(div().text_color(FAILED_TEXT).child(format!("−{}", pr.deletions))),
@@ -265,7 +265,7 @@ impl PrSide {
                     menu_item(("pr-reviewer", i))
                         .child(self.face(who, 20.))
                         .child(div().flex_1().min_w_0().truncate().child(who.clone()))
-                        .child(div().flex_none().text_size(px(12.5)).text_color(tone).child(said))
+                        .child(div().flex_none().text_size(px(11.5)).text_color(tone).child(said))
                         .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                             this.reviewers_menu = false;
                             this.open_pr(url.clone(), window, cx);
@@ -336,11 +336,17 @@ impl PrSide {
                             .flex()
                             .flex_col()
                             .child(
-                                div().truncate().text_size(px(14.)).line_height(px(19.)).font_weight(FontWeight::MEDIUM).text_color(TEXT).child(c.name.clone()),
+                                div()
+                                    .truncate()
+                                    .text_size(px(12.5))
+                                    .line_height(px(17.))
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(TEXT)
+                                    .child(c.name.clone()),
                             )
-                            .child(div().text_size(px(12.5)).line_height(px(16.)).text_color(TEXT_2).child(outcome_text(c.outcome))),
+                            .child(div().text_size(px(11.5)).line_height(px(15.)).text_color(TEXT_2).child(outcome_text(c.outcome))),
                     )
-                    .child(div().opacity(0.).group_hover(group, |s| s.opacity(1.)).child(icon("external", 14., TEXT_3)))
+                    .child(div().opacity(0.).group_hover(group, |s| s.opacity(1.)).child(icon("external", 13., TEXT_3)))
                     .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.open_pr(url.clone(), window, cx)))
                     .into_any_element()
             })
@@ -354,7 +360,7 @@ impl PrSide {
             .border_1()
             .border_color(SEPARATOR)
             .overflow_hidden()
-            .when(rows.is_empty(), |d| d.child(div().p(px(12.)).text_size(px(13.5)).text_color(TEXT_2).child("No checks")))
+            .when(rows.is_empty(), |d| d.child(div().p(px(12.)).text_size(px(12.5)).text_color(TEXT_2).child("No checks")))
             .children(rows);
         list.with_animation("pr-checks-in", Animation::new(Duration::from_millis(180)).with_easing(ui::ease::css_ease()), |d, t| d.opacity(t))
             .into_any_element()
@@ -364,7 +370,7 @@ impl PrSide {
     fn description(&self, pr: &Pr, cx: &mut Context<Self>) -> Div {
         let key = about(pr);
         let text = if pr.body.trim().is_empty() {
-            div().pt(px(12.)).text_size(px(14.)).text_color(TEXT_3).child("No description.")
+            div().pt(px(12.)).text_size(px(12.5)).text_color(TEXT_3).child("No description.")
         } else {
             self.clipped(&key, DESC_CLIP, body_view(&key, &pr.body, false, &mut |g, p| self.pictures(g, p, cx)), fade_into(None), cx)
         };
@@ -406,7 +412,7 @@ impl PrSide {
                             .flex()
                             .items_start()
                             .gap(px(10.))
-                            .child(icon("circle-x", 16., FAILED_TEXT).mt(px(2.)))
+                            .child(icon("circle-x", 14., FAILED_TEXT).mt(px(2.)))
                             .child(div().flex_1().min_w_0().child(title)),
                     )
                     .child(
@@ -457,11 +463,11 @@ impl PrSide {
             .cursor_pointer()
             .hover(|s| s.bg(FILL_1))
             .active(|s| s.bg(FILL_3))
-            .text_size(px(14.))
-            .child(div().size(px(28.)).flex_none().flex().items_center().justify_center().rounded(px(8.)).bg(FILL_2).child(icon("conversation", 16., TEXT_2)))
+            .text_size(px(12.5))
+            .child(div().size(px(28.)).flex_none().flex().items_center().justify_center().rounded(px(8.)).bg(FILL_2).child(icon("conversation", 14., TEXT_2)))
             .child(div().flex_1().font_weight(FontWeight::MEDIUM).text_color(TEXT).child("Conversation"))
-            .child(count.text_size(px(13.5)))
-            .child(icon("chevron-right", 14., TEXT_3))
+            .child(count.text_size(px(12.5)))
+            .child(icon("chevron-right", 13., TEXT_3))
             .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.show_view(PrView::Conversation, cx)))
     }
 }
@@ -484,7 +490,7 @@ pub(super) fn menu_item(id: impl Into<ElementId>) -> Stateful<Div> {
         .items_center()
         .gap(px(8.))
         .rounded(px(8.))
-        .text_size(px(13.5))
+        .text_size(px(12.5))
         .text_color(TEXT)
         .whitespace_nowrap()
         .cursor_pointer()
@@ -493,16 +499,16 @@ pub(super) fn menu_item(id: impl Into<ElementId>) -> Stateful<Div> {
 }
 
 fn card_title(text: String) -> Div {
-    div().text_size(px(14.)).line_height(px(19.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child(text)
+    div().text_size(px(12.5)).line_height(px(17.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child(text)
 }
 
 fn card_meta(text: impl Into<SharedString>) -> Div {
-    div().mt(px(2.)).text_size(px(13.)).line_height(px(18.)).text_color(TEXT_2).child(text.into())
+    div().mt(px(2.)).text_size(px(12.)).line_height(px(16.)).text_color(TEXT_2).child(text.into())
 }
 
 /// A branch named in running text, as markdown's inline code.
 pub(super) fn code_chip(text: String) -> Div {
-    div().px(px(5.)).py(px(1.)).rounded(px(5.)).bg(FILL_2).font_family(MONO).text_size(px(12.)).child(text)
+    div().px(px(5.)).py(px(1.)).rounded(px(5.)).bg(FILL_2).font_family(MONO).text_size(px(11.5)).child(text)
 }
 
 #[cfg(test)]

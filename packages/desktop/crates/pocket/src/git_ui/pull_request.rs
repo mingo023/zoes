@@ -289,8 +289,8 @@ pub(crate) struct Track {
     slid: Option<Instant>,
     /// The Checks row is unfolded to every run.
     pub(crate) checks_open: bool,
-    /// How often each two-way control has flipped, so its transition plays only on a flip, never when it first shows.
-    flips: HashMap<&'static str, usize>,
+    /// Each two-way control's last flip, so its transition plays only right after one, never when it first shows.
+    flips: HashMap<&'static str, Flip>,
     /// The Conversation lists resolved threads too.
     pub(crate) all: bool,
     /// Threads shown whole: a resolved one unfolded, or a long one with every reply.
@@ -444,7 +444,7 @@ impl Track {
         if self.view != view {
             self.view = view;
             self.slid = Some(now);
-            self.flip("view");
+            self.flip("view", now);
         }
     }
 
@@ -455,20 +455,20 @@ impl Track {
 
     pub(crate) fn toggle_checks(&mut self) {
         self.checks_open = !self.checks_open;
-        self.flip("checks");
+        self.flip("checks", Instant::now());
     }
 
     pub(crate) fn toggle_delete_after(&mut self) {
         self.delete_after = !self.delete_after;
-        self.flip("delete-after");
     }
 
-    fn flip(&mut self, key: &'static str) {
-        *self.flips.entry(key).or_default() += 1;
+    fn flip(&mut self, key: &'static str, now: Instant) {
+        let count = self.flips(key).map_or(0, |f| f.count) + 1;
+        self.flips.insert(key, Flip { count, at: now });
     }
 
-    pub(crate) fn flips(&self, key: &str) -> usize {
-        self.flips.get(key).copied().unwrap_or_default()
+    pub(crate) fn flips(&self, key: &str) -> Option<Flip> {
+        self.flips.get(key).copied()
     }
 
     pub(crate) fn height(&self, key: &str) -> Option<f32> {
@@ -484,13 +484,30 @@ impl Track {
     }
 }
 
-/// Draws `e` through `f` at 1, and from 0 to 1 over `ms` each time `flips` moves; a control never flipped sits still when it first shows.
-pub(crate) fn flipped<E: IntoElement + 'static>(e: E, id: &'static str, flips: usize, ms: u64, f: impl Fn(E, f32) -> E + 'static) -> AnyElement {
-    if flips == 0 {
-        return f(e, 1.).into_any_element();
+/// A two-way control's flips so far, and when the last one was.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Flip {
+    pub(crate) count: usize,
+    at: Instant,
+}
+
+impl Flip {
+    /// Whether a transition `over` long, started by this flip, still plays at `now`.
+    pub(crate) fn playing(self, over: Duration, now: Instant) -> bool {
+        now.saturating_duration_since(self.at) < over
     }
-    e.with_animation(ElementId::NamedInteger(id.into(), flips as u64), Animation::new(Duration::from_millis(ms)).with_easing(ui::ease::glide()), f)
-        .into_any_element()
+}
+
+/// Draws `e` through `f` from 0 to 1 over `ms` right after `flip`, else at 1.
+/// GPUI restarts an animation whose element was gone a frame, so one shown again (back from Settings) would replay it.
+pub(crate) fn flipped<E: IntoElement + 'static>(e: E, id: &'static str, flip: Option<Flip>, ms: u64, f: impl Fn(E, f32) -> E + 'static) -> AnyElement {
+    let over = Duration::from_millis(ms);
+    match flip.filter(|flip| flip.playing(over, Instant::now())) {
+        None => f(e, 1.).into_any_element(),
+        Some(flip) => {
+            e.with_animation(ElementId::NamedInteger(id.into(), flip.count as u64), Animation::new(over).with_easing(ui::ease::glide()), f).into_any_element()
+        }
+    }
 }
 
 /// Whether `height` moved `key`'s, so what was drawn from the old one needs another frame.
@@ -1378,9 +1395,9 @@ mod tests {
         let (mut track, at) = (Track::default(), Instant::now());
         track.show(PrView::Main, at);
         assert!(!track.sliding(at));
-        assert_eq!(track.flips("view"), 0);
+        assert_eq!(track.flips("view"), None);
         track.show(PrView::Conversation, at);
-        assert_eq!((track.view, track.flips("view")), (PrView::Conversation, 1));
+        assert_eq!((track.view, track.flips("view").map(|f| f.count)), (PrView::Conversation, Some(1)));
         assert!(track.sliding(at + SLIDE - Duration::from_millis(1)));
         assert!(!track.sliding(at + SLIDE));
     }
@@ -1388,13 +1405,19 @@ mod tests {
     #[test]
     fn a_control_counts_its_flips_so_only_a_flip_animates() {
         let mut track = Track::default();
-        assert_eq!(track.flips("checks"), 0);
+        assert_eq!(track.flips("checks"), None);
         track.toggle_checks();
         track.toggle_checks();
         assert!(!track.checks_open);
-        assert_eq!(track.flips("checks"), 2);
-        track.toggle_delete_after();
-        assert!(!track.delete_after);
-        assert_eq!(track.flips("delete-after"), 1);
+        assert_eq!(track.flips("checks").map(|f| f.count), Some(2));
+    }
+
+    #[test]
+    fn a_flip_plays_only_until_its_transition_ends_so_a_view_shown_again_sits_still() {
+        let (mut track, at) = (Track::default(), Instant::now());
+        track.show(PrView::Conversation, at);
+        let flip = track.flips("view").unwrap();
+        assert!(flip.playing(SLIDE, at + SLIDE - Duration::from_millis(1)));
+        assert!(!flip.playing(SLIDE, at + SLIDE));
     }
 }

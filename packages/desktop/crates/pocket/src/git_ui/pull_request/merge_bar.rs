@@ -1,27 +1,10 @@
 use super::PrSide;
+use super::card_busy;
 use super::hero::{code_chip, menu_item};
-use super::{card_busy, flipped};
 use git::github::{Gate, Method, Pr, PrState, base_branch};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use theme::*;
-
-/// `from` turned `t` of the way to `to`, through RGB so the hue doesn't sweep.
-fn mix(from: Token, to: Token, t: f32) -> Rgba {
-    let (a, b) = (Rgba::from(Hsla::from(from)), Rgba::from(Hsla::from(to)));
-    let l = |x: f32, y: f32| x + (y - x) * t;
-    Rgba { r: l(a.r, b.r), g: l(a.g, b.g), b: l(a.b, b.b), a: l(a.a, b.a) }
-}
-
-fn switch(on: bool, flips: usize) -> AnyElement {
-    let track = div().relative().w(px(36.)).h(px(22.)).flex_none().rounded(px(11.));
-    flipped(track, "pr-delete-after-switch", flips, 180, move |d, t| {
-        let at = if on { t } else { 1. - t };
-        d.bg(mix(SEPARATOR_STRONG, INDIGO, at)).child(
-            div().absolute().top(px(2.)).left(px(2. + 14. * at)).size(px(18.)).rounded_full().bg(WHITE).shadow(vec![ui::shadow(rgba(0x00000047), 1., 2.)]),
-        )
-    })
-}
 
 fn row_button(id: &'static str, label: &'static str, bg: Token, fg: Token) -> Stateful<Div> {
     div()
@@ -34,7 +17,7 @@ fn row_button(id: &'static str, label: &'static str, bg: Token, fg: Token) -> St
         .rounded(px(11.))
         .bg(bg)
         .text_color(fg)
-        .text_size(px(14.))
+        .text_size(px(12.5))
         .font_weight(FontWeight::SEMIBOLD)
         .cursor_pointer()
         .hover(|s| s.opacity(0.88))
@@ -55,8 +38,8 @@ impl PrSide {
                     .flex()
                     .items_center()
                     .gap(px(4.))
-                    .text_size(px(13.))
-                    .line_height(px(20.))
+                    .text_size(px(12.))
+                    .line_height(px(18.))
                     .text_color(TEXT_2)
                     .whitespace_nowrap()
                     .child("Merged into")
@@ -80,20 +63,20 @@ impl PrSide {
             PrState::Open if pr.draft => {
                 let lead = match busy {
                     Some(_) => spinner("pr-readying", 14., ON_TEXT).into_any_element(),
-                    None => icon("pull-request", 16., ON_TEXT).into_any_element(),
+                    None => icon("pull-request", 14., ON_TEXT).into_any_element(),
                 };
                 let button = div()
                     .id("pr-ready")
                     .w_full()
-                    .h(px(44.))
+                    .h(px(36.))
                     .flex()
                     .items_center()
                     .justify_center()
                     .gap(px(7.))
-                    .rounded(px(12.))
+                    .rounded(px(10.))
                     .bg(TEXT)
                     .text_color(ON_TEXT)
-                    .text_size(px(15.))
+                    .text_size(px(12.5))
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(lead)
                     .child(busy.unwrap_or("Ready for review"))
@@ -117,10 +100,10 @@ impl PrSide {
                         .items_center()
                         .justify_between()
                         .cursor_pointer()
-                        .text_size(px(13.))
+                        .text_size(px(12.))
                         .text_color(TEXT_2)
                         .child("Delete the worktree after merging")
-                        .child(switch(self.track.delete_after, self.track.flips("delete-after")))
+                        .child(ui::toggle("pr-delete-after-switch", self.track.delete_after))
                         .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                             this.track.toggle_delete_after();
                             cx.notify();
@@ -138,7 +121,7 @@ impl PrSide {
         let tint = |a: f32| Hsla::from(ON_TEXT).opacity(a);
         let lead = match busy {
             Some(_) => spinner("pr-merging", 14., ON_TEXT).into_any_element(),
-            None => icon("merge", 16., ON_TEXT).into_any_element(),
+            None => icon("merge", 14., ON_TEXT).into_any_element(),
         };
         let main = div()
             .id("pr-merge")
@@ -147,8 +130,8 @@ impl PrSide {
             .items_center()
             .justify_center()
             .gap(px(8.))
-            .rounded_l(px(12.))
-            .text_size(px(15.))
+            .rounded_l(px(10.))
+            .text_size(px(12.5))
             .font_weight(FontWeight::SEMIBOLD)
             .child(lead)
             .child(busy.unwrap_or(method.label()))
@@ -159,7 +142,7 @@ impl PrSide {
                     .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.merge_pr(cx)))
             });
         let chevron =
-            div().id("pr-merge-methods").w(px(46.)).flex().items_center().justify_center().rounded_r(px(12.)).child(icon("chevron-up", 14., ON_TEXT)).when(
+            div().id("pr-merge-methods").w(px(46.)).flex().items_center().justify_center().rounded_r(px(10.)).child(icon("chevron-up", 13., ON_TEXT)).when(
                 ready,
                 |d| {
                     ui::popover_trigger(
@@ -176,7 +159,7 @@ impl PrSide {
         let menu = (ready && self.merge_menu).then(|| {
             let rows = [Method::Merge, Method::Squash, Method::Rebase].into_iter().enumerate().map(|(i, m)| {
                 menu_item(("pr-method", i))
-                    .child(div().w(px(16.)).flex_none().children((m == method).then(|| icon("check", 14., TEXT))))
+                    .child(div().w(px(16.)).flex_none().children((m == method).then(|| icon("check", 13., TEXT))))
                     .child(m.label())
                     .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                         this.track.method = m;
@@ -191,36 +174,23 @@ impl PrSide {
                 .flex_col()
                 .on_mouse_down_out(cx.listener(|this, _: &MouseDownEvent, _, cx| this.shut_menus(cx)))
                 .children(rows);
-            div().absolute().right_0().bottom(px(52.)).child(deferred(ui::menu_in("pr-methods-in", menu)).with_priority(1))
+            div().absolute().right_0().bottom(px(44.)).child(deferred(ui::menu_in("pr-methods-in", menu)).with_priority(1))
         });
         div()
             .relative()
             .child(
                 div()
-                    .h(px(44.))
+                    .h(px(36.))
                     .flex()
                     .items_stretch()
-                    .rounded(px(12.))
+                    .rounded(px(10.))
                     .bg(TEXT)
                     .text_color(ON_TEXT)
                     .when(!ready && busy.is_none(), |d| d.opacity(0.45))
                     .child(main)
-                    .child(div().w(px(1.)).my(px(11.)).bg(tint(0.26)))
+                    .child(div().w(px(1.)).my(px(9.)).bg(tint(0.26)))
                     .child(chevron),
             )
             .children(menu)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::mix;
-    use theme::{FAILED, SUCCESS};
-
-    #[test]
-    fn a_mix_starts_at_one_colour_and_ends_at_the_other() {
-        let (a, b) = (gpui_kit::Rgba::from(gpui_kit::Hsla::from(SUCCESS)), gpui_kit::Rgba::from(gpui_kit::Hsla::from(FAILED)));
-        assert_eq!(mix(SUCCESS, FAILED, 0.), a);
-        assert_eq!(mix(SUCCESS, FAILED, 1.), b);
     }
 }

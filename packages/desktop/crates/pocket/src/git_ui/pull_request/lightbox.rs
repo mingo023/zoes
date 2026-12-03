@@ -253,7 +253,7 @@ impl PrSide {
                     .cursor_pointer()
                     .hover(|s| s.bg(hsla(0., 0., 1., 0.12)))
                     .active(|s| s.bg(hsla(0., 0., 1., 0.2)))
-                    .child(icon(glyph, 16., rgb(INK))),
+                    .child(icon(glyph, 14., rgb(INK))),
             )
         };
         let name = file_name(&picture.url).to_string();
@@ -268,25 +268,28 @@ impl PrSide {
             .flex()
             .items_center()
             .gap(px(4.))
-            .pl(px(18.))
+            .pl(px(crate::desktop::chrome::lights(window.zoom())))
             .pr(px(10.))
-            .bg(linear_gradient(180., linear_color_stop(hsla(0., 0., 0., 0.5), 0.), linear_color_stop(hsla(0., 0., 0., 0.), 1.)))
+            // Darker than the design's: GPUI has no backdrop blur to hide the window behind the bar.
+            .bg(linear_gradient(180., linear_color_stop(hsla(0., 0., 0., 0.85), 0.), linear_color_stop(hsla(0., 0., 0., 0.), 1.)))
             .child(
                 div()
                     .flex_1()
                     .min_w_0()
                     .mr(px(6.))
-                    .child(div().text_size(px(13.5)).line_height(px(18.)).font_weight(FontWeight::SEMIBOLD).truncate().child(title))
-                    .children(file.map(|f| div().font_family(theme::MONO).text_size(px(11.5)).line_height(px(15.)).text_color(ink(0.66)).truncate().child(f))),
+                    .child(div().text_size(px(12.5)).line_height(px(16.)).font_weight(FontWeight::SEMIBOLD).truncate().child(title))
+                    .children(file.map(|f| div().font_family(theme::MONO).text_size(px(11.)).line_height(px(14.)).text_color(ink(0.66)).truncate().child(f))),
             )
-            .when(multi, |d| d.child(div().px(px(6.)).font_family(theme::MONO).text_size(px(12.)).text_color(ink(0.75)).child(format!("{} / {count}", at + 1))))
+            .when(multi, |d| {
+                d.child(div().px(px(6.)).font_family(theme::MONO).text_size(px(11.5)).text_color(ink(0.75)).child(format!("{} / {count}", at + 1)))
+            })
             .children(scale.map(|s| {
                 div()
                     .min_w(px(44.))
                     .px(px(6.))
                     .text_right()
                     .font_family(theme::MONO)
-                    .text_size(px(12.))
+                    .text_size(px(11.5))
                     .text_color(ink(0.75))
                     .child(format!("{}%", (s * 100.).round()))
             }))
@@ -319,7 +322,7 @@ impl PrSide {
                     .bg(hsla(0., 0., 0.14, 0.72))
                     .border_1()
                     .border_color(hsla(0., 0., 1., 0.14))
-                    .child(icon(glyph, 16., gpui_kit::white())),
+                    .child(icon(glyph, 14., gpui_kit::white())),
             )
             .when(!enabled, |d| d.opacity(0.35))
             .when(enabled, |d| {
@@ -334,7 +337,7 @@ impl PrSide {
             .when(multi, |d| {
                 d.child(nav("pr-lb-prev", "arrow-left", -1, at > 0).left(px(14.))).child(nav("pr-lb-next", "arrow-right", 1, at + 1 < count).right(px(14.)))
             })
-            .child(div().absolute().left_0().right_0().bottom(px(14.)).text_center().text_size(px(12.)).text_color(ink(0.62)).child(foot));
+            .child(div().absolute().left_0().right_0().bottom(px(14.)).text_center().text_size(px(11.5)).text_color(ink(0.62)).child(foot));
 
         let image = match (rect, saved) {
             (Some(r), Some(s)) => div()
@@ -357,7 +360,7 @@ impl PrSide {
                 .flex()
                 .items_center()
                 .justify_center()
-                .text_size(px(13.))
+                .text_size(px(12.))
                 .text_color(ink(0.75))
                 .child(if self.images.load(&picture.url).is_failed() { "Image unavailable" } else { "Loading…" })
                 .into_any_element(),

@@ -36,7 +36,7 @@ fn who(id: impl Into<ElementId>, face: Div, author: &str, when: String, hidden: 
         .cursor_pointer()
         .hover(|s| s.bg(FILL_1))
         .active(|s| s.bg(FILL_3))
-        .text_size(px(13.))
+        .text_size(px(12.))
         .text_color(TEXT_2)
         .whitespace_nowrap()
         .when(hidden.is_some(), |d| d.flex_1())
@@ -89,8 +89,8 @@ fn verdict(r: Review) -> Option<Div> {
             .flex_none()
             .rounded(px(10.))
             .bg(bg)
-            .text_size(px(11.5))
-            .line_height(px(20.))
+            .text_size(px(11.))
+            .line_height(px(18.))
             .font_weight(FontWeight::MEDIUM)
             .text_color(fg)
             .child(text),
@@ -146,7 +146,7 @@ pub(super) fn button(id: impl Into<ElementId>, label: impl Into<SharedString>, p
         .gap(px(7.))
         .rounded(px(10.))
         .cursor_pointer()
-        .text_size(px(13.))
+        .text_size(px(12.))
         .whitespace_nowrap()
         .child(label.into());
     if primary {
@@ -157,11 +157,11 @@ pub(super) fn button(id: impl Into<ElementId>, label: impl Into<SharedString>, p
 }
 
 pub(super) fn field(min: f32) -> Div {
-    div().min_h(px(min)).px(px(10.)).py(px(8.)).rounded(px(10.)).border_1().border_color(SEPARATOR_STRONG).bg(WELL).text_size(px(13.5)).line_height(px(19.))
+    div().min_h(px(min)).px(px(10.)).py(px(8.)).rounded(px(10.)).border_1().border_color(SEPARATOR_STRONG).bg(WELL).text_size(px(12.5)).line_height(px(17.))
 }
 
 pub(super) fn key_hint(what: &str) -> Div {
-    div().mr_auto().text_size(px(11.5)).text_color(TEXT_3).whitespace_nowrap().child(format!("{} to {what}", ui::os_keys("⌘↩")))
+    div().mr_auto().text_size(px(11.)).text_color(TEXT_3).whitespace_nowrap().child(format!("{} to {what}", ui::os_keys("⌘↩")))
 }
 
 pub(super) fn fade_in<E: IntoElement + Styled + 'static>(id: &'static str, e: E) -> AnimationElement<E> {
@@ -187,18 +187,18 @@ impl PrSide {
             .cursor_pointer()
             .hover(|s| s.bg(FILL_2))
             .active(|s| s.bg(FILL_3))
-            .child(icon("back", 16., TEXT))
+            .child(icon("back", 14., TEXT))
             .child("Conversation")
             .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.show_view(PrView::Main, cx)));
         let n = said(pr);
         let top = view_top()
             .child(back)
             .child(div().flex_1())
-            .child(div().pr(px(6.)).text_size(px(13.)).font_weight(FontWeight::NORMAL).text_color(TEXT_2).child(plural(n, "comment")));
+            .child(div().pr(px(6.)).text_size(px(12.)).font_weight(FontWeight::NORMAL).text_color(TEXT_2).child(plural(n, "comment")));
         let entries: Vec<AnyElement> = timeline(pr, all).into_iter().enumerate().map(|(k, e)| self.pr_entry(k, e, &shown, cx)).collect();
         let quiet = entries.is_empty().then(|| {
             let text = if !all && !pr.threads.is_empty() { "All conversations resolved" } else { "Nothing said yet" };
-            div().pt(px(28.)).pb(px(4.)).text_center().text_size(px(13.5)).text_color(TEXT_2).child(text)
+            div().pt(px(28.)).pb(px(4.)).text_center().text_size(px(12.5)).text_color(TEXT_2).child(text)
         });
         div()
             .flex_1()
@@ -266,11 +266,11 @@ impl PrSide {
                     .cursor_pointer()
                     .hover(|s| s.bg(FILL_2))
                     .active(|s| s.bg(FILL_3))
-                    .text_size(px(14.))
+                    .text_size(px(12.5))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(TEXT)
                     .child(if whole { "Show less" } else { "Show more" })
-                    .child(icon(if whole { "chevron-up" } else { "chevron-down" }, 14., TEXT))
+                    .child(icon(if whole { "chevron-up" } else { "chevron-down" }, 13., TEXT))
                     .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                         this.track.toggle_whole(&key);
                         cx.notify();
@@ -311,13 +311,13 @@ impl PrSide {
                 .gap(px(6.))
                 .rounded(px(7.))
                 .cursor_pointer()
-                .text_size(px(12.5))
+                .text_size(px(11.5))
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(if on { TEXT } else { TEXT_2 })
                 .when(on, |d| d.bg(SURFACE).shadow(vec![ui::shadow(rgba(0x00000024), 1., 2.), ui::ring(SEPARATOR_STRONG, 0.5)]))
                 .when(!on, |d| d.hover(|s| s.text_color(TEXT)))
                 .child(label)
-                .child(div().text_size(px(11.5)).text_color(if on { TEXT_2 } else { TEXT_3 }).child(n.to_string()))
+                .child(div().text_size(px(11.)).text_color(if on { TEXT_2 } else { TEXT_3 }).child(n.to_string()))
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                     this.track.all = value;
                     cx.notify();
@@ -343,7 +343,7 @@ impl PrSide {
                 let (folded, drawn) = (self.track.folded(&r.id), self.track.drawn(&r.id));
                 let hidden = folded.then(|| match threads.len() {
                     0 => gist(&r.body),
-                    n => div().flex_1().flex().items_center().gap(px(3.)).text_color(TEXT_3).child(icon("comment", 12., TEXT_3)).child(n.to_string()),
+                    n => div().flex_1().flex().items_center().gap(px(3.)).text_color(TEXT_3).child(icon("comment", 11., TEXT_3)).child(n.to_string()),
                 });
                 let id = r.id.clone();
                 let who = who(("pr-review-who", k), self.face(&r.author, 24.), &r.author, ago(r.at as i64, now), hidden).on_click(cx.listener(
@@ -456,7 +456,7 @@ impl PrSide {
                 .border_color(SEPARATOR)
                 .cursor_pointer()
                 .hover(|s| s.bg(FILL_1).border_color(SEPARATOR_STRONG))
-                .text_size(px(13.5))
+                .text_size(px(12.5))
                 .text_color(TEXT_3)
                 .child(self.face(&me, 20.))
                 .child("Leave a comment…")

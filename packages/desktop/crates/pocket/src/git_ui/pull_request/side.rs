@@ -23,7 +23,7 @@ pub(super) fn icon_button(id: impl Into<ElementId>, glyph: impl IntoElement) -> 
 }
 
 pub(super) fn view_top() -> Div {
-    div().h(px(40.)).flex_none().pl(px(16.)).pr(px(8.)).flex().items_center().gap(px(2.)).text_size(px(13.5)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT)
+    div().h(px(40.)).flex_none().pl(px(16.)).pr(px(8.)).flex().items_center().gap(px(2.)).text_size(px(12.5)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT)
 }
 
 /// A placeholder bar of the loading skeleton.
@@ -92,8 +92,8 @@ fn empty_state(glyph: &str, title: impl Into<SharedString>) -> Div {
         .flex_col()
         .items_center()
         .text_center()
-        .child(div().size(px(40.)).mb(px(14.)).flex().items_center().justify_center().rounded_full().bg(FILL_2).child(icon(glyph, 18., TEXT_2)))
-        .child(div().text_size(px(15.)).line_height(px(20.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child(title.into()))
+        .child(div().size(px(40.)).mb(px(14.)).flex().items_center().justify_center().rounded_full().bg(FILL_2).child(icon(glyph, 16., TEXT_2)))
+        .child(div().text_size(px(12.5)).line_height(px(17.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child(title.into()))
 }
 
 impl PrSide {
@@ -142,7 +142,7 @@ impl PrSide {
     }
 
     fn pr_head(&self, cx: &mut Context<Self>) -> Div {
-        let glyph = icon("reload", 16., TEXT_2);
+        let glyph = icon("reload", 14., TEXT_2);
         let glyph = if self.frame.asking {
             glyph
                 .with_animation("pr-refreshing", Animation::new(Duration::from_millis(800)).repeat(), |i, t| {
@@ -157,7 +157,7 @@ impl PrSide {
             .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.refresh_pr(cx)));
         let open = self.shown_pr().map(|(_, pr)| {
             let url = pr.url.clone();
-            icon_button("pr-open", icon("external", 16., TEXT_2))
+            icon_button("pr-open", icon("external", 14., TEXT_2))
                 .tooltip(|window, cx| Tooltip::new("Open on GitHub").build(window, cx))
                 .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.open_pr(url.clone(), window, cx)))
         });
@@ -185,12 +185,12 @@ impl PrSide {
                             .max_w_full()
                             .truncate()
                             .font_family(MONO)
-                            .text_size(px(13.))
+                            .text_size(px(12.))
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(TEXT)
                             .child(format!("{} → {base}", repo.name)),
                     )
-                    .child(div().mt(px(4.)).text_size(px(13.5)).line_height(px(19.)).text_color(TEXT_2).child(format!("{} ahead", commits(repo.ahead))))
+                    .child(div().mt(px(4.)).text_size(px(12.5)).line_height(px(17.)).text_color(TEXT_2).child(format!("{} ahead", commits(repo.ahead))))
                     .child(div().w_full().mt(px(14.)).flex().gap(px(8.)).child(create).child(changes))
                     .into_any_element()
             }

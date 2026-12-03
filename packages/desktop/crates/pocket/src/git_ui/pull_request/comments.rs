@@ -45,7 +45,7 @@ fn numbered_tail(hunk: &str, n: usize) -> Vec<(Option<u32>, char, &str)> {
 fn code(t: &Thread) -> Option<Div> {
     let lines = numbered_tail(t.comments.first().map_or("", |c| c.hunk.as_str()), 3);
     (!lines.is_empty()).then(|| {
-        div().py(px(4.)).bg(WELL).border_b_1().border_color(SEPARATOR).font_family(MONO).text_size(px(11.5)).line_height(px(18.)).children(
+        div().py(px(4.)).bg(WELL).border_b_1().border_color(SEPARATOR).font_family(MONO).text_size(px(11.)).line_height(px(16.)).children(
             lines.into_iter().map(|(n, kind, text)| {
                 let (bg, sign) = match kind {
                     '+' => (Some(DIFF_ADD_BG), SUCCESS_TEXT),
@@ -292,14 +292,14 @@ impl PrSide {
                         .cursor_pointer()
                         .hover(|s| s.bg(FILL_2))
                         .active(|s| s.bg(FILL_3))
-                        .text_size(px(12.5))
+                        .text_size(px(11.5))
                         .text_color(TEXT_3)
-                        .child(icon("file", 16., TEXT_3))
-                        .child(div().flex_none().font_family(MONO).text_size(px(12.)).text_color(TEXT_2).child(spot(t)))
+                        .child(icon("file", 14., TEXT_3))
+                        .child(div().flex_none().font_family(MONO).text_size(px(11.5)).text_color(TEXT_2).child(spot(t)))
                         .children(thread_chip(state))
                         .children(outdated)
                         .child(div().flex_1().min_w_0().truncate().child(opening(t)))
-                        .child(icon("chevron-down", 14., TEXT_3)),
+                        .child(icon("chevron-down", 13., TEXT_3)),
                 )
                 .on_click(toggle(t.id.clone()))
                 .into_any_element();
@@ -318,7 +318,7 @@ impl PrSide {
             .cursor_pointer()
             .hover(|s| s.bg(FILL_2))
             .active(|s| s.bg(FILL_3))
-            .child(icon("file", 16., TEXT_3))
+            .child(icon("file", 14., TEXT_3))
             .child(
                 div()
                     .flex_1()
@@ -327,7 +327,7 @@ impl PrSide {
                     .whitespace_nowrap()
                     .overflow_hidden()
                     .font_family(MONO)
-                    .text_size(px(12.))
+                    .text_size(px(11.5))
                     .text_color(TEXT_2)
                     .child(place(t)),
             )
@@ -356,7 +356,7 @@ impl PrSide {
                         .rounded(px(7.))
                         .cursor_pointer()
                         .hover(|s| s.bg(FILL_2))
-                        .child(icon("chevron-up", 14., TEXT_3))
+                        .child(icon("chevron-up", 13., TEXT_3))
                         .on_click(toggle(t.id.clone())),
                 )
             });
@@ -366,7 +366,7 @@ impl PrSide {
                 .flex()
                 .items_center()
                 .gap(px(7.))
-                .text_size(px(13.))
+                .text_size(px(12.))
                 .text_color(TEXT_2)
                 .child(self.face(&c.author, 24.))
                 .child(div().font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child(c.author.clone()))
@@ -377,7 +377,7 @@ impl PrSide {
                 .pb(px(8.))
                 .when(!first, |d| d.border_t_1().border_color(SEPARATOR))
                 .child(name)
-                .child(div().mt(px(6.)).text_size(px(13.5)).line_height(px(20.)).text_color(TEXT).child(comment_text(t, c)))
+                .child(div().mt(px(6.)).text_size(px(12.5)).line_height(px(18.)).text_color(TEXT).child(comment_text(t, c)))
                 .into_any_element()
         };
         let rows: Vec<AnyElement> = match folded_replies(t.comments.len(), whole) {
@@ -402,7 +402,7 @@ impl PrSide {
                     .cursor_pointer()
                     .hover(|s| s.bg(FILL_2))
                     .active(|s| s.bg(FILL_3))
-                    .text_size(px(12.5))
+                    .text_size(px(11.5))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(INDIGO)
                     .child(div().flex().children(faces))

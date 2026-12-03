@@ -30,7 +30,7 @@ impl PrSide {
                 .items_center()
                 .gap(px(4.))
                 .rounded(px(12.))
-                .text_size(px(13.5))
+                .text_size(px(12.5))
                 .text_color(TEXT)
                 .whitespace_nowrap()
                 .child(notice.text.clone())

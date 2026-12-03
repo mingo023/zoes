@@ -105,7 +105,7 @@ fn more_label(n: usize) -> Div {
         .justify_center()
         .bg(rgba(0x0a0a0a8f))
         .text_color(gpui_kit::white())
-        .text_size(px(20.))
+        .text_size(px(16.))
         .font_weight(FontWeight::SEMIBOLD)
         .child(format!("+{n}"))
 }
@@ -308,7 +308,7 @@ impl PrSide {
                             .bg(rgba(0x000000a8))
                             .text_color(gpui_kit::white())
                             .text_size(px(10.))
-                            .line_height(px(14.))
+                            .line_height(px(13.))
                             .font_weight(FontWeight::BOLD)
                             .child("GIF")
                     }))
@@ -328,7 +328,7 @@ impl PrSide {
                 let (list, group) = (pictures.to_vec(), group.clone());
                 frame
                     .cursor_pointer()
-                    .child(div().absolute().top(px(10.)).left(px(10.)).child(icon("image-off", 18., TEXT_3)))
+                    .child(div().absolute().top(px(10.)).left(px(10.)).child(icon("image-off", 16., TEXT_3)))
                     .children(more.map(more_label))
                     .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.open_lightbox(group.clone(), list.clone(), i, window, cx)))
                     .into_any_element()
@@ -336,13 +336,13 @@ impl PrSide {
             Load::Failed => {
                 let url = p.url.clone();
                 let open = web(&url).then(|| {
-                    super::side::icon_button(SharedString::from(format!("pr-im-open:{group}:{i}")), icon("external", 16., TEXT_2))
+                    super::side::icon_button(SharedString::from(format!("pr-im-open:{group}:{i}")), icon("external", 14., TEXT_2))
                         .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.open_pr(url.clone(), window, cx)))
                 });
                 let text = div()
                     .min_w_0()
-                    .child(div().text_size(px(13.)).line_height(px(17.)).font_weight(FontWeight::MEDIUM).text_color(TEXT).child("Image unavailable"))
-                    .child(div().text_size(px(12.)).line_height(px(16.)).text_color(TEXT_2).truncate().child(p.alt.clone()));
+                    .child(div().text_size(px(12.)).line_height(px(15.)).font_weight(FontWeight::MEDIUM).text_color(TEXT).child("Image unavailable"))
+                    .child(div().text_size(px(11.5)).line_height(px(15.)).text_color(TEXT_2).truncate().child(p.alt.clone()));
                 if tile {
                     frame
                         .flex()
@@ -350,7 +350,7 @@ impl PrSide {
                         .justify_end()
                         .gap(px(6.))
                         .p(px(10.))
-                        .child(icon("image-off", 18., TEXT_3))
+                        .child(icon("image-off", 16., TEXT_3))
                         .child(text.w_full())
                         .children(open.map(|o| div().absolute().top(px(4.)).right(px(4.)).child(o)))
                         .into_any_element()
@@ -364,7 +364,7 @@ impl PrSide {
                         .pl(px(12.))
                         .pr(px(6.))
                         .py(px(8.))
-                        .child(icon("image-off", 18., TEXT_3))
+                        .child(icon("image-off", 16., TEXT_3))
                         .child(text.flex_1())
                         .children(open)
                         .into_any_element()
