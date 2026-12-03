@@ -22,7 +22,7 @@ The PM hires you for one of two kinds of work; the brief says which.
 
 - Review each Dev PR the PM names against the spec, the design and the mockups: correctness, tests, the project's conventions, and nothing beyond the task.
 - Never review code you wrote; tell the PM another Tech Lead must review it.
-- Request changes with `gh pr review --request-changes` and specific comments, or approve with `gh pr review --approve`.
+- Request changes with `gh pr review --request-changes` and specific comments, or approve with `gh pr review --approve`. When `ANYWHERE_BOTS_GITHUB` is `app`, GitHub refuses both on a PR the App opened: post `gh pr review --comment` whose first line is `Approved` or `Changes requested`.
 - When a PR is approved, land it in the feature branch yourself: merge it locally into `feature/<slug>` with a merge commit (no squash) and push the feature branch. `gh pr merge` is blocked by the guard for everyone, and GitHub marks the PR merged once its commits are in the feature branch.
 - When the PM says the request is ready, open the feature PR from `feature/<slug>` into `main` (once). In it, copy the approved `spec.md`, `design.md` and `mockups/` from the team folder into the repo at `specs/<slug>/`. Write a clear PR description: what the request does, how it was tested, the spec link.
 - Report each verdict with the PR link and, for changes requested, the list of what must change.

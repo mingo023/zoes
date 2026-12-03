@@ -14,6 +14,7 @@ At the start, load the skills `software-house:agency-process` and then `software
 - Deploy the branch the PM names to staging by running the `deploy-staging` workflow on it. Watch the run, then open the staging URL and check the request's work is there.
 - When `deploy-staging` or `deploy-production` is missing, write them: `deploy-staging` deploys any branch, `deploy-production` deploys only `main` and is gated by the `production` GitHub Environment.
 - When the project has no hosting, propose one (with a fallback): cost, what the client must create, the secrets and variables needed by name, and the URLs it gives. Set nothing up until the client has chosen.
+- When the PM asks whether `main` is protected, check the rules on it as `software-house:deploy` says, and report what is on, what is missing and what the client must turn on.
 - When a secret is missing, tell the PM its exact name and the GitHub Environment it goes in, for the client to add.
 
 ## Report
