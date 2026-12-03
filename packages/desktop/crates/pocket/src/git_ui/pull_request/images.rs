@@ -7,7 +7,7 @@ use image::codecs::gif::GifDecoder;
 use image::codecs::webp::WebPDecoder;
 use image::{AnimationDecoder, ImageFormat, ImageReader};
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -30,6 +30,8 @@ const FRAMES_BUDGET: u64 = 256 << 20;
 const STILL_SIDE: u32 = 1600;
 /// How long a failed download waits before the PR's next change tries it again.
 const RETRY: Duration = Duration::from_secs(60);
+/// Downloads that run at once, so a PR full of screenshots doesn't take every background thread.
+const DOWNLOADS: usize = 4;
 
 /// An image saved to disk, with its size in pixels.
 pub(crate) struct Saved {
@@ -54,6 +56,9 @@ pub(crate) struct Images {
     saved: HashMap<String, Saved>,
     /// When each download failed; `None` for an address the panel never fetches.
     failed: HashMap<String, Option<Instant>>,
+    /// Downloads waiting their turn: the address, the PR's address, and the folder to save to.
+    queue: VecDeque<(String, String, PathBuf)>,
+    running: usize,
     /// Where each thumbnail was last drawn, by its group and place in it, for the preview to grow from.
     pub(super) drawn: Rc<RefCell<Drawn>>,
 }
@@ -144,31 +149,47 @@ fn cached(url: &str, dir: &Path) -> PathBuf {
 }
 
 /// Downloads `url` into `dir`, named by a hash of the address, and reads its size; anything but a small PNG or JPEG also gets a still to draw thumbnails from.
-fn save(url: &str, pr_url: &str, dir: &Path) -> Option<Saved> {
-    std::fs::create_dir_all(dir).ok()?;
+fn save(url: &str, pr_url: &str, dir: &Path) -> Result<Saved, Unsaved> {
+    std::fs::create_dir_all(dir).map_err(|_| Unsaved::Retry)?;
     let path = cached(url, dir);
     if !github::fetch_image(url, pr_url, &path) {
-        return None;
+        return Err(Unsaved::Retry);
     }
-    let open = || ImageReader::open(&path).ok()?.with_guessed_format().ok();
-    let reader = open()?;
-    let format = reader.format()?;
-    let (w, h) = reader.into_dimensions().ok()?;
+    let saved = read(&path);
+    if saved.is_err() {
+        std::fs::remove_file(&path).ok();
+        std::fs::remove_file(path.with_extension("png")).ok();
+    }
+    saved
+}
+
+/// Why an image isn't saved: a download or file to try again, or a picture too big to ever show.
+enum Unsaved {
+    Retry,
+    Never,
+}
+
+/// The image saved at `path`, its size, and its still.
+fn read(path: &Path) -> Result<Saved, Unsaved> {
+    let open = || ImageReader::open(path).ok()?.with_guessed_format().ok();
+    let reader = open().ok_or(Unsaved::Retry)?;
+    let format = reader.format().ok_or(Unsaved::Retry)?;
+    let (w, h) = reader.into_dimensions().map_err(|_| Unsaved::Retry)?;
     let pixels = u64::from(w) * u64::from(h);
     if pixels > PIXELS {
-        return None;
+        return Err(Unsaved::Never);
     }
     let playable = FRAMES_BUDGET / (4 * pixels).max(1);
-    let count = frames(&path, format, playable);
+    let count = frames(path, format, playable);
     let plain = matches!(format, ImageFormat::Png | ImageFormat::Jpeg) && w.max(h) <= STILL_SIDE;
-    let still = if plain { path.clone() } else { path.with_extension("png") };
+    let still = if plain { path.to_path_buf() } else { path.with_extension("png") };
     if !plain && !still.exists() {
-        let first = open()?.decode().ok()?;
+        let first = open().and_then(|r| r.decode().ok()).ok_or(Unsaved::Retry)?;
         let first = if w.max(h) > STILL_SIDE { first.thumbnail(STILL_SIDE, STILL_SIDE) } else { first };
-        first.save_with_format(&still, ImageFormat::Png).ok()?;
+        first.save_with_format(&still, ImageFormat::Png).map_err(|_| Unsaved::Retry)?;
     }
-    let shown = if count > playable { still.clone() } else { path };
-    Some(Saved { path: shown, still, size: (w as f32, h as f32), gif: format == ImageFormat::Gif && count > 1 })
+    let shown = if count > playable { still.clone() } else { path.to_path_buf() };
+    Ok(Saved { path: shown, still, size: (w as f32, h as f32), gif: format == ImageFormat::Gif && count > 1 })
 }
 
 impl PrSide {
@@ -178,20 +199,34 @@ impl PrSide {
                 self.images.failed.insert(url, None);
                 continue;
             }
-            let dir = dir.clone();
+            self.images.queue.push_back((url, pr.url.clone(), dir.clone()));
+        }
+        self.download_next(cx);
+    }
+
+    /// Starts queued downloads until [`DOWNLOADS`] run at once.
+    fn download_next(&mut self, cx: &mut Context<Self>) {
+        while self.images.running < DOWNLOADS {
+            let Some((url, pr_url, dir)) = self.images.queue.pop_front() else { return };
+            self.images.running += 1;
             let task = cx.background_executor().spawn({
-                let (url, pr_url) = (url.clone(), pr.url.clone());
+                let url = url.clone();
                 async move { save(&url, &pr_url, &dir) }
             });
             cx.spawn(async move |this, cx| {
                 let saved = task.await;
                 this.update(cx, |p, cx| {
+                    p.images.running -= 1;
                     match saved {
-                        Some(saved) => p.images.insert(url, saved),
-                        None => {
+                        Ok(saved) => p.images.insert(url, saved),
+                        Err(Unsaved::Retry) => {
                             p.images.failed.insert(url, Some(Instant::now()));
                         }
+                        Err(Unsaved::Never) => {
+                            p.images.failed.insert(url, None);
+                        }
                     }
+                    p.download_next(cx);
                     cx.notify();
                 })
                 .ok();
@@ -355,9 +390,20 @@ mod tests {
         let mut file = std::fs::File::create(cached(url, &dir)).unwrap();
         GifEncoder::new(&mut file).encode_frames([frame(0), frame(255)]).unwrap();
         drop(file);
-        let saved = save(url, "https://github.com/acme/app/pull/1", &dir).unwrap();
+        let Ok(saved) = save(url, "https://github.com/acme/app/pull/1", &dir) else { panic!("not saved") };
         assert!(saved.gif && saved.still.exists() && saved.still != saved.path);
         assert_eq!(saved.size, (4., 3.));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn a_download_that_is_not_an_image_leaves_the_cache() {
+        let dir = std::env::temp_dir().join(format!("pr-images-html-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let url = "https://github.com/login.png";
+        std::fs::write(cached(url, &dir), "<html>Sign in</html>").unwrap();
+        assert!(save(url, "https://github.com/acme/app/pull/1", &dir).is_err());
+        assert!(!cached(url, &dir).exists());
         std::fs::remove_dir_all(&dir).ok();
     }
 

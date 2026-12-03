@@ -300,7 +300,7 @@ pub fn fetch_image(url: &str, pr_url: &str, to: &Path) -> bool {
             return false;
         }
         let out = Command::new("curl")
-            .args(["-fsS", "--proto", "=https", "--max-time", "30", "--max-filesize", "20000000", "-w", "%{redirect_url}", "-o"])
+            .args(["-q", "-fsS", "--proto", "=https", "--max-time", "30", "--max-filesize", "20000000", "-w", "%{redirect_url}", "-o"])
             .arg(&part)
             .arg(&at)
             .output();

@@ -31,41 +31,44 @@ fn in_code(line: &str, at: usize) -> bool {
 fn take_pictures(line: &str) -> (String, Vec<Picture>) {
     let (mut rest, mut found) = (line.to_string(), Vec::new());
     let mut from = 0;
-    while let Some(at) = rest[from..].find("![").map(|i| from + i) {
+    loop {
+        let markdown = rest[from..].find("![").map(|i| from + i);
+        let html = rest[from..].to_ascii_lowercase().find("<img").map(|i| from + i);
+        let Some(at) = markdown.into_iter().chain(html).min() else { break };
         from = at + 2;
         if in_code(&rest, at) {
             continue;
         }
-        let Some(mid) = rest[at..].find("](").map(|i| at + i) else { break };
-        let Some(end) = rest[mid..].find(')').map(|i| mid + i) else { break };
-        let url = rest[mid + 2..end].split_whitespace().next().unwrap_or_default().to_string();
-        found.push(Picture { alt: rest[at + 2..mid].to_string(), url });
-        let linked = at > 0 && rest[..at].ends_with('[') && rest[end + 1..].starts_with("](");
-        let (start, stop) = match rest[end + 1..].find(')').filter(|_| linked) {
-            Some(close) => (at - 1, end + 1 + close + 1),
-            None => (at, end + 1),
-        };
+        let image = if markdown == Some(at) { markdown_image(&rest, at) } else { Some(html_image(&rest, at)) };
+        let Some((start, stop, picture)) = image else { continue };
+        found.extend(picture);
         rest.replace_range(start..stop, "");
         from = start;
-    }
-    from = 0;
-    while let Some(at) = rest[from..].to_ascii_lowercase().find("<img").map(|i| from + i) {
-        from = at + 4;
-        if in_code(&rest, at) {
-            continue;
-        }
-        let end = rest[at..].find('>').map_or(rest.len(), |i| at + i + 1);
-        let tag = &rest[at..end];
-        if let Some(url) = attribute(tag, "src") {
-            found.push(Picture { alt: attribute(tag, "alt").unwrap_or_default(), url });
-        }
-        rest.replace_range(at..end, "");
-        from = at;
     }
     if !found.is_empty() {
         rest = rest.split_whitespace().collect::<Vec<_>>().join(" ");
     }
     (rest.trim().to_string(), found)
+}
+
+/// The `![alt](url)` at `at` in `s`, with the link around it if any: where it starts and ends, and the image.
+fn markdown_image(s: &str, at: usize) -> Option<(usize, usize, Option<Picture>)> {
+    let mid = s[at..].find("](").map(|i| at + i)?;
+    let end = s[mid..].find(')').map(|i| mid + i)?;
+    let url = s[mid + 2..end].split_whitespace().next().unwrap_or_default().to_string();
+    let picture = Picture { alt: s[at + 2..mid].to_string(), url };
+    let linked = at > 0 && s[..at].ends_with('[') && s[end + 1..].starts_with("](");
+    Some(match s[end + 1..].find(')').filter(|_| linked) {
+        Some(close) => (at - 1, end + 1 + close + 1, Some(picture)),
+        None => (at, end + 1, Some(picture)),
+    })
+}
+
+/// The `<img>` tag at `at` in `s`: where it starts and ends, and its image when it has a source.
+fn html_image(s: &str, at: usize) -> (usize, usize, Option<Picture>) {
+    let end = s[at..].find('>').map_or(s.len(), |i| at + i + 1);
+    let tag = &s[at..end];
+    (at, end, attribute(tag, "src").map(|url| Picture { alt: attribute(tag, "alt").unwrap_or_default(), url }))
 }
 
 /// The value of `name="…"` or `name='…'` in an HTML tag.
@@ -288,6 +291,14 @@ mod tests {
     fn an_image_tag_is_read_by_its_own_src_not_one_ending_in_src() {
         assert_eq!(blocks("<img data-src='https://x/lazy.png' src='https://x/real.png'>"), [Block::Pictures(vec![pic("", "https://x/real.png")])]);
         assert_eq!(blocks("<img alt=\"no source\">"), []);
+    }
+
+    #[test]
+    fn images_keep_their_written_order_across_html_and_markdown() {
+        assert_eq!(
+            blocks("<img src=\"https://x/1.png\"> ![two](https://x/2.png)"),
+            [Block::Pictures(vec![pic("", "https://x/1.png"), pic("two", "https://x/2.png")])]
+        );
     }
 
     #[test]
