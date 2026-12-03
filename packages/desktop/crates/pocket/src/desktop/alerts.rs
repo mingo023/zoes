@@ -230,6 +230,7 @@ impl Desktop {
         if connected && host.is_none() {
             self.leave_unoffered_automations();
             self.leave_unoffered_board();
+            self.leave_unoffered_bots();
         }
         if locals {
             self.leave_gone_local(cx);
@@ -259,7 +260,11 @@ impl Desktop {
                 self.on_hosts(ev, window, cx)
             }
             ev @ (Event::Creating { .. } | Event::Progress { .. } | Event::Created { .. } | Event::CreateFailed { .. }) => self.on_launch(ev, window, cx),
-            Event::SettingsFailed(message) | Event::AutomationError(message) | Event::BoardError(message) | Event::RegistryFailed(message) => {
+            Event::SettingsFailed(message)
+            | Event::AutomationError(message)
+            | Event::BoardError(message)
+            | Event::RegistryFailed(message)
+            | Event::TeamError(message) => {
                 self.fail(message, cx);
                 cx.notify();
             }

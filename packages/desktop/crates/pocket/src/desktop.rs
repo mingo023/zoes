@@ -110,6 +110,7 @@ pub struct Desktop {
     pub(crate) activity: Entity<Activity>,
     pub(crate) handoff: Entity<crate::handoff::HandoffState>,
     pub(crate) automations: Entity<Automations>,
+    pub(crate) bots: Entity<crate::bots::Bots>,
     pub(crate) board: Entity<Board>,
     pub(crate) toasts: Entity<Toasts>,
     pub(crate) root: FocusHandle,
@@ -199,6 +200,8 @@ impl Desktop {
         let (geometry, geometry_subs) = Geometry::new(window, cx);
         let automations = cx.new(|cx| Automations::new(window, cx));
         let automations_subs = Self::watch_automations(&automations, window, cx);
+        let bots = cx.new(|_| crate::bots::Bots::default());
+        let bots_subs = Self::watch_bots(&bots, window, cx);
         let board_start = Self::board_start_hook(cx);
         let shortcut_record = Self::shortcut_record_hook(cx);
         let board = cx.new(|cx| Board::new(window, cx));
@@ -285,6 +288,7 @@ impl Desktop {
         _subs.push(clone_subs);
         _subs.extend(geometry_subs);
         _subs.extend(automations_subs);
+        _subs.extend(bots_subs);
         _subs.push(board_start);
         _subs.push(shortcut_record);
         _subs.push(board_subs);
@@ -335,6 +339,7 @@ impl Desktop {
             activity,
             handoff,
             automations,
+            bots,
             board,
             palette,
             sidebar,
@@ -580,6 +585,7 @@ impl Desktop {
             || self.pr.read(cx).menu_open()
             || self.sidebar.read(cx).menu_open(cx)
             || self.automations.read(cx).menu_open()
+            || self.bots.read(cx).menu_open()
             || self.explorer.read(cx).menu_open()
             || self.terminal.menu.is_some()
             || self.accounts.menu.is_some()
@@ -599,6 +605,7 @@ impl Desktop {
         self.pr.update(cx, |p, cx| p.shut_menus(cx));
         self.sidebar.update(cx, |s, cx| s.shut_menus(cx));
         self.automations.update(cx, |a, cx| a.shut_menu(cx));
+        self.bots.update(cx, |b, cx| b.shut_menu(cx));
         self.board.update(cx, |b, _| b.close_menu());
         self.activity.update(cx, |a, _| a.menu = None);
         self.accounts.menu = None;
