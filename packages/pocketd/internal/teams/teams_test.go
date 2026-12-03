@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -97,6 +98,51 @@ func TestATeamOutsideAProjectOrUnderATakenIdIsRefusedAndSavesNothing(t *testing.
 	}
 	if got := s.List(); len(got) != 1 || got[0].Project != h.p {
 		t.Fatalf("%+v", got)
+	}
+}
+
+func TestASecondTeamOnAProjectIsRefusedAndTheFirstStays(t *testing.T) {
+	h := newHome(t)
+	s := h.open(t)
+	if _, err := s.Create("team-a", h.p, at); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Create("team-b", h.p, at); !errors.Is(err, ErrProjectTaken) {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(s.Dir("team-b")); !os.IsNotExist(err) {
+		t.Fatalf("the refused team left a folder: %v", err)
+	}
+	if _, err := s.Create("team-c", h.q, at); err != nil {
+		t.Fatalf("another project: %v", err)
+	}
+	want := []proto.Team{{ID: "team-a", Project: h.p, Kind: "software-house", CreatedAt: at.UnixMilli()}, {ID: "team-c", Project: h.q, Kind: "software-house", CreatedAt: at.UnixMilli()}}
+	if got := h.open(t).List(); !reflect.DeepEqual(got, want) {
+		t.Fatalf("%+v", got)
+	}
+}
+
+func TestCreatesForOneProjectAtOnceLeaveOneTeam(t *testing.T) {
+	h := newHome(t)
+	s := h.open(t)
+	const n = 8
+	errs := make([]error, n)
+	var wg sync.WaitGroup
+	for i := range n {
+		wg.Go(func() { _, errs[i] = s.Create("team-"+string(rune('a'+i)), h.p, at) })
+	}
+	wg.Wait()
+	made := 0
+	for _, err := range errs {
+		switch {
+		case err == nil:
+			made++
+		case !errors.Is(err, ErrProjectTaken):
+			t.Fatal(err)
+		}
+	}
+	if got := h.open(t).List(); made != 1 || len(got) != 1 || got[0].Project != h.p {
+		t.Fatalf("%d made, %+v", made, got)
 	}
 }
 

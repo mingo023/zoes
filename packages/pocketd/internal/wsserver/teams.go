@@ -51,6 +51,8 @@ func (c *conn) teamDone(m proto.ClientMessage, err error) {
 		c.send(proto.NewErrorCode(m.ID, proto.CodeUnknownProject, err.Error()))
 	case errors.Is(err, teams.ErrUnknown):
 		c.send(proto.NewErrorCode(m.ID, proto.CodeUnknownTeam, err.Error()))
+	case errors.Is(err, teams.ErrProjectTaken):
+		c.send(proto.NewErrorCode(m.ID, proto.CodeTeamExists, err.Error()))
 	case errors.As(err, &failed):
 		c.send(proto.NewCodedError(m.ID, failed.Code, failed.Message, failed.Detail))
 	default:
