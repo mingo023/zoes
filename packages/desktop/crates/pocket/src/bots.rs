@@ -9,7 +9,7 @@ use crate::desktop::Desktop;
 use crate::desktop::chrome::{Confirm, Screen, popup_closing};
 use gpui_kit::*;
 pub(crate) use logic::{BotsEvent, Menu};
-use logic::{Section, keep_menu, order, reachable, section};
+use logic::{Section, keep_menu, order, pickable, reachable, section};
 
 /// A team's heading, or a project in the picker: its name and tile.
 #[derive(Clone)]
@@ -98,27 +98,28 @@ impl Desktop {
     /// The name a team goes by: its project's, its Scratch folder's, or No project.
     pub(crate) fn team_place(&self, team_id: &str, cx: &App) -> String {
         let projects = self.projects(cx);
-        self.agents.teams.iter().find(|t| t.id == team_id).map_or_else(|| "Software house".to_string(), |t| self.team_heading(&t.project, &projects).name)
+        self.agents.teams.iter().find(|t| t.id == team_id).map_or_else(|| "Software house".to_string(), |t| self.team_heading(&t.project, &projects, ui::mark_letter).name)
     }
 
-    fn team_heading(&self, folder: &str, projects: &[String]) -> Place {
+    /// `folder`'s name and tile, its letters made by `letters`: one as on the sidebar, two as in New session's picker.
+    fn team_heading(&self, folder: &str, projects: &[String], letters: fn(&str) -> String) -> Place {
         let name = if projects.iter().any(|p| p == folder) || self.store.is_scratch(folder) {
             self.repo_name(folder)
         } else {
             crate::modals::new_session::NO_PROJECT.to_string()
         };
-        Place { mark: self.project_mark(folder, crate::util::initials(&name)), name }
+        Place { mark: self.project_mark(folder, letters(&name)), name }
     }
 
     fn bots_frame(&self, cx: &App) -> Frame {
         let all = self.projects(cx);
         let list = &self.agents.list;
         let teams = order(&self.agents.teams, &all);
-        let sections = teams.iter().map(|t| section(t, list)).collect();
-        let places = teams.iter().map(|t| self.team_heading(&t.project, &all)).collect();
+        let sections = teams.iter().map(|t| section(t, list, &self.agents.pending)).collect();
+        let places = teams.iter().map(|t| self.team_heading(&t.project, &all, ui::mark_letter)).collect();
         // Teams live on this Mac's pocketd, so a host's projects can't hold one.
-        let pickable = self.store.without_scratch(all.clone()).into_iter().filter(|p| hosts::split(p).0.is_none());
-        let projects = pickable.map(|p| (p.clone(), self.team_heading(&p, &all))).collect();
+        let local = self.store.without_scratch(all.clone()).into_iter().filter(|p| hosts::split(p).0.is_none()).collect();
+        let projects = pickable(local, &self.agents.teams).into_iter().map(|p| (p.clone(), self.team_heading(&p, &all, crate::util::initials))).collect();
         Frame { sections, places, projects, beside: self.lead_width(cx) }
     }
 

@@ -5,7 +5,7 @@ mod form;
 mod gallery;
 mod glyph;
 pub(crate) mod logic;
-mod overview;
+pub(crate) mod overview;
 mod page;
 pub(crate) mod parts;
 mod side;

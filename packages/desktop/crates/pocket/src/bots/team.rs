@@ -4,6 +4,7 @@ use super::logic::{Action, Pm, Worker};
 use super::{Bots, BotsEvent, Menu, emitting};
 use crate::automations::parts::{card, grid, heading, small};
 use crate::status::Status;
+use crate::util::{ago_long, now_ms};
 use agents::teams::ROLES;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -27,46 +28,44 @@ impl Bots {
                 .child(heading("Working now", s.working.len()))
                 .child(card().py(px(4.)).flex().flex_col().children(s.working.iter().enumerate().map(|(j, w)| worker_row(i, j, w, cx))))
         });
-        div().mb(px(36.)).flex().flex_col().child(head).child(self.pm_card(i, &s.pm, cx)).children(working).child(
+        let need = s.pm.needs_you().then(|| self.needs_you(i, &s.pm, cx));
+        div().mb(px(36.)).flex().flex_col().child(head).children(need).child(self.pm_card(i, &s.pm, cx)).children(working).child(
             div().mt(px(18.)).child(heading("Team", ROLES.len())).child(grid(cols).mb(px(0.)).children(ROLES.iter().map(|r| role_card(r.name, r.description)))),
         )
     }
 
-    /// The PM: its last line, the Needs-you look while it waits on the user; a click opens its chat.
+    /// The PM's ask while it waits on the user, as Automations' Needs-you card: what it asks, when, and Open.
+    fn needs_you(&self, i: usize, pm: &Pm, cx: &mut Context<Self>) -> Div {
+        div()
+            .mb(px(12.))
+            .py(px(12.))
+            .px(px(14.))
+            .flex()
+            .items_center()
+            .gap(px(12.))
+            .rounded(px(12.))
+            .bg(WAITING_BG)
+            .child(icon("warning", 16., WAITING_TEXT))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .text_size(px(13.))
+                    .line_height(px(19.))
+                    .child(
+                        div()
+                            .flex()
+                            .gap(px(6.))
+                            .child(div().font_weight(FontWeight::SEMIBOLD).child("PM"))
+                            .child(div().text_color(TEXT_3).child(format!("\u{b7} {}", ago_long(pm.since, now_ms())))),
+                    )
+                    .child(div().line_clamp(2).child(ask(pm))),
+            )
+            .child(small(("bots-need-open", i), Variant::Secondary, None, "Open").on_click(open_pm(pm, cx)))
+    }
+
+    /// The PM: how it is, its last line, and Open; a click anywhere on it opens its chat too.
     fn pm_card(&self, i: usize, pm: &Pm, cx: &mut Context<Self>) -> Stateful<Div> {
-        let agent = pm.agent.clone();
-        let open = move |_: &mut Self, _: &ClickEvent, _: &mut Window, cx: &mut Context<Self>| cx.emit(BotsEvent::OpenSession(agent.clone()));
-        if pm.needs_you() {
-            let button = small(("bots-pm-open", i), Variant::Primary, None, "Open").bg(WAITING).text_color(ON_WAITING);
-            return div()
-                .id(("bots-pm", i))
-                .py(px(12.))
-                .px(px(14.))
-                .flex()
-                .items_center()
-                .gap(px(12.))
-                .rounded(px(12.))
-                .bg(WAITING_BG)
-                .cursor_pointer()
-                .child(icon("warning", 16., WAITING_TEXT))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .text_size(px(13.))
-                        .line_height(px(19.))
-                        .child(
-                            div()
-                                .flex()
-                                .gap(px(6.))
-                                .child(div().font_weight(FontWeight::SEMIBOLD).child("PM"))
-                                .child(div().text_color(TEXT_3).child("· needs you")),
-                        )
-                        .child(div().text_color(TEXT_2).line_clamp(2).child(said(pm))),
-                )
-                .child(button)
-                .on_click(cx.listener(open));
-        }
         let status = match (pm.opens(), pm.status) {
             (false, _) => "Starting",
             (true, Some(s)) => s.label(),
@@ -85,6 +84,15 @@ impl Bots {
                     .child(div().mt(px(2.)).text_size(px(12.)).text_color(status_color(pm.status)).child(status)),
             );
         let last = div().px(px(10.)).py(px(8.)).rounded(px(9.)).bg(FILL_2).text_size(px(12.5)).text_color(TEXT_2).line_clamp(2).child(said(pm));
+        // Automations' card foot: its actions in a row. A PM still starting has no chat to open yet.
+        let foot = pm.opens().then(|| {
+            let agent = pm.agent.clone();
+            let open = small(("bots-pm-open", i), Variant::Secondary, None, "Open").on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
+                cx.stop_propagation();
+                cx.emit(BotsEvent::OpenSession(agent.clone()));
+            }));
+            div().mt_auto().flex().items_center().gap(px(6.)).child(open)
+        });
         card()
             .id(("bots-pm", i))
             .pt(px(14.))
@@ -96,7 +104,8 @@ impl Bots {
             .gap(px(10.))
             .child(top)
             .child(last)
-            .when(pm.opens(), |d| d.cursor_pointer().hover(|d| d.bg(FILL_1)).on_click(cx.listener(open)))
+            .children(foot)
+            .when(pm.opens(), |d| d.cursor_pointer().hover(|d| d.bg(FILL_1)).on_click(open_pm(pm, cx)))
     }
 
     /// The ⋯ beside a team's heading: Reset conversation, and Delete team after a confirm.
@@ -113,6 +122,17 @@ impl Bots {
             d.child(ui::dropdown_right(32., menu))
         })
     }
+}
+
+/// A click that opens the PM's chat.
+fn open_pm(pm: &Pm, cx: &mut Context<Bots>) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static {
+    let agent = pm.agent.clone();
+    cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(BotsEvent::OpenSession(agent.clone())))
+}
+
+/// What the PM waits on the user for, or its last line when it asks nothing it can name.
+fn ask(pm: &Pm) -> String {
+    if pm.ask.is_empty() { "Open the chat to answer the PM.".to_string() } else { pm.ask.clone() }
 }
 
 /// What the PM last said, or a stand-in before it says anything.
@@ -168,5 +188,5 @@ fn role_card(name: &'static str, description: &'static str) -> Div {
         .flex_col()
         .gap(px(4.))
         .child(div().text_size(px(13.5)).font_weight(FontWeight::SEMIBOLD).child(name))
-        .child(div().text_size(px(12.)).line_height(px(17.)).text_color(TEXT_3).child(description))
+        .child(div().text_size(px(12.5)).line_height(px(18.)).text_color(TEXT_2).child(description))
 }

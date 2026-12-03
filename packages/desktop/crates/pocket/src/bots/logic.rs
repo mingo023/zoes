@@ -3,8 +3,8 @@
 
 use crate::desktop::chrome::Screen;
 use crate::status::Status;
-use agents::Summary;
 use agents::teams::{PM, Team};
+use agents::{Permission, Summary};
 
 /// What a team's PM card says.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -13,6 +13,10 @@ pub(crate) struct Pm {
     pub agent: String,
     /// The last thing it said.
     pub line: String,
+    /// What it waits on the user for: its pending ask, else its last line.
+    pub ask: String,
+    /// When its session last changed, in ms.
+    pub since: i64,
     pub status: Option<Status>,
 }
 
@@ -54,16 +58,30 @@ pub(crate) fn order<'a>(teams: &'a [Team], projects: &[String]) -> Vec<&'a Team>
     shown
 }
 
-/// The team's PM: the session pocketd names, else the one playing its PM.
-pub(crate) fn pm_of(team: &Team, list: &[Summary]) -> Pm {
+/// The team's PM: the session pocketd names, else the one playing its PM; `pending` holds the asks waiting on the user.
+pub(crate) fn pm_of(team: &Team, list: &[Summary], pending: &[Permission]) -> Pm {
     let named = list.iter().find(|a| !team.pm.is_empty() && a.id == team.pm);
     let playing = || list.iter().find(|a| a.bot.as_ref().is_some_and(|b| b.team == team.id && b.role == PM));
-    named.or_else(playing).map_or_else(Pm::default, |a| Pm { agent: a.id.clone(), line: last_line(&a.recap.said), status: Status::of(a) })
+    named.or_else(playing).map_or_else(Pm::default, |a| {
+        let line = last_line(&a.recap.said);
+        let ask = pending.iter().find(|p| p.agent_id == a.id).map_or_else(|| line.clone(), ask_text);
+        Pm { agent: a.id.clone(), line, ask, since: a.updated_at, status: Status::of(a) }
+    })
+}
+
+/// An ask as one line: a question's own words, else what the agent wants to do, as Automations' Needs-you card says it.
+fn ask_text(p: &Permission) -> String {
+    p.questions().into_iter().map(|q| q.question).find(|q| !q.is_empty()).unwrap_or_else(|| p.ask())
+}
+
+/// The projects Create software house offers: one team per project, so a project that has one is left out.
+pub(crate) fn pickable(projects: Vec<String>, teams: &[Team]) -> Vec<String> {
+    projects.into_iter().filter(|p| !teams.iter().any(|t| t.project == *p)).collect()
 }
 
 /// The Bots the team's PM hired that are working or waiting on an answer, the earliest hired first.
 pub(crate) fn working(team: &Team, list: &[Summary]) -> Vec<Worker> {
-    let pm = pm_of(team, list).agent;
+    let pm = pm_of(team, list, &[]).agent;
     let mut hired: Vec<&Summary> = list
         .iter()
         .filter(|a| a.id != pm && a.bot.as_ref().is_some_and(|b| b.team == team.id && b.role != PM))
@@ -83,8 +101,8 @@ pub(crate) fn working(team: &Team, list: &[Summary]) -> Vec<Worker> {
 }
 
 /// Team `team`'s section of the page.
-pub(crate) fn section(team: &Team, list: &[Summary]) -> Section {
-    Section { team: team.id.clone(), pm: pm_of(team, list), working: working(team, list) }
+pub(crate) fn section(team: &Team, list: &[Summary], pending: &[Permission]) -> Section {
+    Section { team: team.id.clone(), pm: pm_of(team, list, pending), working: working(team, list) }
 }
 
 /// The last non-empty line of what the PM said.
@@ -129,8 +147,10 @@ impl Action {
 /// The page's popups, one at a time.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Menu {
-    /// The project picker of Create software house.
+    /// The project picker of Create software house, under the top bar's button.
     Create,
+    /// The same picker under the empty page's button.
+    CreateHere,
     /// The ⋯ menu of team `id`.
     Team(String),
 }
@@ -187,19 +207,50 @@ mod tests {
     fn the_pm_card_needs_the_user_only_while_the_pm_waits_on_them_and_says_its_last_line() {
         let mut pm = bot("pm1", "team-a", "pm", "PM", "needsYou", 1);
         pm.recap.said = "I wrote the spec.\nCan you approve it?\n".into();
-        let card = pm_of(&team("team-a", "/w/a", "pm1", 0), std::slice::from_ref(&pm));
+        let card = pm_of(&team("team-a", "/w/a", "pm1", 0), std::slice::from_ref(&pm), &[]);
         assert!(card.needs_you() && card.opens());
         assert_eq!(card.line, "Can you approve it?");
         pm.status = "working".into();
-        assert!(!pm_of(&team("team-a", "/w/a", "pm1", 0), std::slice::from_ref(&pm)).needs_you());
+        assert!(!pm_of(&team("team-a", "/w/a", "pm1", 0), std::slice::from_ref(&pm), &[]).needs_you());
     }
 
     #[test]
     fn a_team_whose_pm_is_still_starting_has_a_card_that_opens_nothing() {
-        let card = pm_of(&team("team-a", "/w/a", "", 0), &[]);
+        let card = pm_of(&team("team-a", "/w/a", "", 0), &[], &[]);
         assert!(!card.opens() && !card.needs_you());
         let playing = bot("pm2", "team-a", "pm", "PM", "idle", 1);
-        assert_eq!(pm_of(&team("team-a", "/w/a", "", 0), &[playing]).agent, "pm2");
+        assert_eq!(pm_of(&team("team-a", "/w/a", "", 0), &[playing], &[]).agent, "pm2");
+    }
+
+    #[test]
+    fn a_waiting_pm_states_its_pending_ask_and_falls_back_to_its_last_line() {
+        let mut pm = bot("pm1", "team-a", "pm", "PM", "needsYou", 1);
+        pm.recap.said = "Spec drafted.".into();
+        let t = team("team-a", "/w/a", "pm1", 0);
+        let shell = Permission {
+            agent_id: "pm1".into(),
+            tool_name: "Bash".into(),
+            detail: agents::Detail { kind: "shell".into(), command: "pnpm test".into(), ..Default::default() },
+            ..Default::default()
+        };
+        assert_eq!(pm_of(&t, std::slice::from_ref(&pm), std::slice::from_ref(&shell)).ask, "Wants to run pnpm test");
+        let input = serde_json::json!({"questions": [{"question": "Email only, or Google too?", "header": "Sign-in", "options": []}]});
+        let question = Permission {
+            agent_id: "pm1".into(),
+            tool_name: "AskUserQuestion".into(),
+            detail: agents::Detail { kind: "other".into(), name: "AskUserQuestion".into(), input, ..Default::default() },
+            ..Default::default()
+        };
+        assert_eq!(pm_of(&t, std::slice::from_ref(&pm), &[question]).ask, "Email only, or Google too?");
+        let elsewhere = Permission { agent_id: "other".into(), ..shell };
+        assert_eq!(pm_of(&t, std::slice::from_ref(&pm), &[elsewhere]).ask, "Spec drafted.");
+    }
+
+    #[test]
+    fn create_software_house_leaves_out_projects_that_already_have_a_team() {
+        let teams = [team("team-a", "/w/a", "", 0)];
+        assert_eq!(pickable(vec!["/w/a".into(), "/w/b".into()], &teams), ["/w/b"]);
+        assert_eq!(pickable(vec!["/w/a".into()], &[]), ["/w/a"]);
     }
 
     #[test]
@@ -214,6 +265,7 @@ mod tests {
         assert_eq!(keep_menu(Some(Menu::Team("team-b".into())), std::slice::from_ref(&section)), None);
         assert_eq!(keep_menu(Some(Menu::Team("team-a".into())), std::slice::from_ref(&section)), Some(Menu::Team("team-a".into())));
         assert_eq!(keep_menu(Some(Menu::Create), &[]), Some(Menu::Create));
+        assert_eq!(keep_menu(Some(Menu::CreateHere), &[]), Some(Menu::CreateHere));
     }
 
     #[test]
