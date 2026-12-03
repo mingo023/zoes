@@ -16,6 +16,8 @@ for spec in "$@"; do
   case ${spec%%=*} in
     settings-projects*|settings-hosts*) scenario=sessions extra=FIXTURE_HOST_FILES=1 ;;
     automations-empty*) scenario=sessions extra=FIXTURE_NO_AUTOMATIONS=1 ;;
+    bots-empty*) scenario=sessions extra=FIXTURE_NO_TEAMS=1 ;;
+    bots*) scenario=sessions extra=FIXTURE_BOTS=1 ;;
     compact-sidebar-open|repositories-worktrees) scenario=worktrees ;;
     restore-*) scenario=restored ;;
     agents-chat*) scenario=agents-chat ;;
