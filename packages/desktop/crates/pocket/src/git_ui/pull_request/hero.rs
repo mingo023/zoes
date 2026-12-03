@@ -151,7 +151,7 @@ impl PrSide {
 
     fn props(&self, pr: &Pr, repo: &Branch, cx: &mut Context<Self>) -> Div {
         let (glyph, label, tone) = status_label(pr);
-        let draft = pr.state == PrState::Open && pr.draft && !self.frame.observe_only;
+        let draft = pr.state == PrState::Open && pr.draft;
         let status = prop("pr-status", "activity", "Status")
             .child(
                 value()
@@ -160,10 +160,15 @@ impl PrSide {
                     .when(draft, |d| d.child(div().ml_auto().flex_none().child(icon("chevron-down", 14., TEXT_3)))),
             )
             .when(draft, |d| {
-                pressable(d).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                    this.status_menu = !this.status_menu;
-                    cx.notify();
-                }))
+                ui::popover_trigger(
+                    pressable(d),
+                    self.status_menu,
+                    cx.listener(|this, _: &MouseDownEvent, _, cx| {
+                        this.shut_menus(cx);
+                        this.status_menu = true;
+                        cx.notify();
+                    }),
+                )
             });
         let status_menu = (draft && self.status_menu).then(|| {
             self.menu_under(
@@ -235,12 +240,15 @@ impl PrSide {
                     .child(div().mr(px(5.)).min_w_0().truncate().child(who.clone()))
             });
             let more = (people.len() > 2).then(|| div().flex_none().text_color(TEXT_2).child(format!("+{}", people.len() - 2)));
-            pressable(prop("pr-reviewers", "people", "Reviewers")).child(value().gap(px(5.)).children(shown).children(more)).on_click(cx.listener(
-                |this, _: &ClickEvent, _, cx| {
-                    this.reviewers_menu = !this.reviewers_menu;
+            ui::popover_trigger(
+                pressable(prop("pr-reviewers", "people", "Reviewers")).child(value().gap(px(5.)).children(shown).children(more)),
+                self.reviewers_menu,
+                cx.listener(|this, _: &MouseDownEvent, _, cx| {
+                    this.shut_menus(cx);
+                    this.reviewers_menu = true;
                     cx.notify();
-                },
-            ))
+                }),
+            )
         });
         let reviewers_menu = (self.reviewers_menu && !people.is_empty()).then(|| {
             let rows = people
@@ -250,7 +258,8 @@ impl PrSide {
                     let (said, tone) = match r {
                         Review::Approved => ("Approved", SUCCESS_TEXT),
                         Review::ChangesRequested => ("Changes requested", FAILED_TEXT),
-                        _ => ("Pending", TEXT_2),
+                        Review::None => ("Commented", TEXT_2),
+                        Review::Required => ("Pending", TEXT_2),
                     };
                     let url = pr.url.clone();
                     menu_item(("pr-reviewer", i))

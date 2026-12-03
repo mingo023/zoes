@@ -1,6 +1,6 @@
 use super::PrSide;
 use super::hero::{code_chip, menu_item};
-use super::{bar_line, card_busy, flipped};
+use super::{card_busy, flipped};
 use git::github::{Gate, Method, Pr, PrState, base_branch};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -107,26 +107,7 @@ impl PrSide {
                 Some(bar.child(button))
             }
             PrState::Open => {
-                let line = busy.is_none().then(|| bar_line(pr)).flatten().map(|l| {
-                    let glyph = match l.glyph {
-                        Some(g) => icon(g, 14., l.tone).into_any_element(),
-                        None => spinner("pr-bar-spin", 12., l.tone).into_any_element(),
-                    };
-                    div()
-                        .h(px(16.))
-                        .mb(px(8.))
-                        .flex()
-                        .items_center()
-                        .gap(px(6.))
-                        .text_size(px(13.5))
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(l.tone)
-                        .whitespace_nowrap()
-                        .child(glyph)
-                        .child(l.text)
-                        .children(l.code.map(code_chip))
-                });
-                let ready = pr.gate() == Gate::Ready && busy.is_none() && !self.frame.observe_only;
+                let ready = pr.gate() == Gate::Ready && busy.is_none();
                 let after = self.frame.deletable.then(|| {
                     div()
                         .id("pr-delete-after")
@@ -145,7 +126,7 @@ impl PrSide {
                             cx.notify();
                         }))
                 });
-                Some(bar.children(line).child(self.split(ready, busy, cx)).children(after))
+                Some(bar.child(self.split(ready, busy, cx)).children(after))
             }
             _ => None,
         }
@@ -181,12 +162,15 @@ impl PrSide {
             div().id("pr-merge-methods").w(px(46.)).flex().items_center().justify_center().rounded_r(px(12.)).child(icon("chevron-up", 14., ON_TEXT)).when(
                 ready,
                 |d| {
-                    d.cursor_pointer().hover(move |s| s.bg(tint(0.12))).active(move |s| s.bg(tint(0.22))).on_click(cx.listener(
-                        |this, _: &ClickEvent, _, cx| {
-                            this.merge_menu = !this.merge_menu;
+                    ui::popover_trigger(
+                        d.cursor_pointer().hover(move |s| s.bg(tint(0.12))).active(move |s| s.bg(tint(0.22))),
+                        self.merge_menu,
+                        cx.listener(|this, _: &MouseDownEvent, _, cx| {
+                            this.shut_menus(cx);
+                            this.merge_menu = true;
                             cx.notify();
-                        },
-                    ))
+                        }),
+                    )
                 },
             );
         let menu = (ready && self.merge_menu).then(|| {

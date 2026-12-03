@@ -118,7 +118,18 @@ impl PrSide {
         let main = (!to_conversation || sliding).then(|| {
             let content = pane()
                 .child(self.pr_head(cx))
-                .child(div().id("pr-main").flex_1().min_h_0().overflow_y_scroll().px(px(16.)).pt(px(2.)).pb(px(24.)).child(self.pr_main(tree, pr, &repo, cx)))
+                .child(
+                    div()
+                        .id("pr-main")
+                        .flex_1()
+                        .min_h_0()
+                        .overflow_y_scroll()
+                        .track_scroll(&self.main_scroll)
+                        .px(px(16.))
+                        .pt(px(2.))
+                        .pb(px(24.))
+                        .child(self.pr_main(tree, pr, &repo, cx)),
+                )
                 .children(self.merge_bar(tree, pr, cx));
             flipped(content, "pr-slide-main", flips, SLIDE.as_millis() as u64, move |d, t| d.left(relative(-toward_conversation(t))))
         });

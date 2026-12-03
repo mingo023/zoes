@@ -26,7 +26,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use theme::{FAILED_TEXT, MERGED, SUCCESS_TEXT, TEXT_2, TEXT_3, TEXT_4, Token, WAITING_TEXT};
+use theme::{FAILED_TEXT, MERGED, SUCCESS_TEXT, TEXT_3, TEXT_4, Token, WAITING_TEXT};
 
 const NOTICE: Duration = Duration::from_millis(4000);
 
@@ -162,30 +162,6 @@ pub(crate) fn status_label(pr: &Pr) -> (&'static str, &'static str, Token) {
 pub(crate) fn pr_ref(pr: &Pr) -> String {
     let repo = pr.url.split("/pull/").next().and_then(|r| r.rsplit('/').next()).filter(|r| !r.is_empty() && !r.contains(':'));
     format!("{}#{}", repo.unwrap_or_default(), pr.number)
-}
-
-/// The line over the merge button saying what holds it back; `glyph` None spins.
-#[derive(Debug, PartialEq)]
-pub(crate) struct BarLine {
-    pub(crate) tone: Token,
-    pub(crate) glyph: Option<&'static str>,
-    pub(crate) text: String,
-    /// A branch named after the text, in code.
-    pub(crate) code: Option<String>,
-}
-
-pub(crate) fn bar_line(pr: &Pr) -> Option<BarLine> {
-    let line = |tone, glyph, text: &str| Some(BarLine { tone, glyph, text: text.to_string(), code: None });
-    match pr.gate() {
-        Gate::Conflicts => Some(BarLine { code: Some(github::base_branch(&pr.base).to_string()), ..line(FAILED_TEXT, Some("circle-x"), "Conflicts with")? }),
-        Gate::ChecksFailed => line(FAILED_TEXT, Some("circle-x"), &format!("{} failed", plural(pr.checks.failed.into(), "check"))),
-        Gate::ChecksRunning => line(TEXT_2, None, "Checks in progress"),
-        Gate::Checking => line(TEXT_2, None, "Checking for conflicts…"),
-        Gate::ChangesRequested => line(FAILED_TEXT, Some("circle-x"), "Changes requested"),
-        Gate::ReviewRequired => line(WAITING_TEXT, Some("people"), "Review required"),
-        Gate::Blocked => line(WAITING_TEXT, Some("lock"), "A branch rule holds the merge"),
-        Gate::Ready | Gate::Done | Gate::Draft => None,
-    }
 }
 
 pub(crate) fn fixing_text(agent: &str, items: usize) -> String {
@@ -632,6 +608,7 @@ pub(crate) struct PrSide {
     pub(crate) comment_error: Option<String>,
     /// What each worktree's comment box held while another's was open, and why its post failed; back in the box when that worktree's opens.
     pub(crate) drafts: HashMap<String, (String, Option<String>)>,
+    pub(crate) main_scroll: ScrollHandle,
     pub(crate) conversation_scroll: ScrollHandle,
     /// The worktree whose PR the composer writes.
     pub(crate) composing: Option<String>,
@@ -690,6 +667,7 @@ impl PrSide {
             commenting: None,
             drafts: HashMap::new(),
             comment_error: None,
+            main_scroll: ScrollHandle::new(),
             conversation_scroll: ScrollHandle::new(),
             avatars: avatars::Avatars::default(),
             composing: None,
@@ -1028,14 +1006,14 @@ impl PrSide {
 #[cfg(test)]
 mod tests {
     use super::{
-        BarLine, CLIP, Length, PrView, SLIDE, Ship, Status, Track, bar_line, card_busy, check_rows, checks_summary, conflict_prompt, fix_prompt, fix_summary,
-        from_commits, gate_text, hunk_tail, pr_ref, pr_wants_you, record_height, review_lines, ship, status_label, tally, to_fix, verdict,
+        CLIP, Length, PrView, SLIDE, Ship, Status, Track, card_busy, check_rows, checks_summary, conflict_prompt, fix_prompt, fix_summary, from_commits,
+        gate_text, hunk_tail, pr_ref, pr_wants_you, record_height, review_lines, ship, status_label, tally, to_fix, verdict,
     };
     use crate::git_ui::pull_requests::PrItem;
     use git::github::{Check, Checks, Comment, Gate, Mergeable, Outcome, Pr, PrState, Review, Thread};
     use git::{Commit, FileStat, Repo};
     use std::time::{Duration, Instant};
-    use theme::{FAILED_TEXT, MERGED, SUCCESS_TEXT, TEXT_2, TEXT_3, TEXT_4, WAITING_TEXT};
+    use theme::{FAILED_TEXT, MERGED, SUCCESS_TEXT, TEXT_3, TEXT_4, WAITING_TEXT};
 
     fn repo(files: usize, ahead: usize, unpushed: Option<usize>) -> Repo {
         let file = |i: usize| FileStat { path: format!("{i}.rs"), added: 1, removed: 0, staged: false, unstaged: true, status: 'M', old_path: None };
@@ -1386,17 +1364,6 @@ mod tests {
     fn a_pr_is_named_by_its_repository_and_number() {
         assert_eq!(pr_ref(&Pr { number: 128, url: "https://github.com/acme/app/pull/128".into(), ..Pr::default() }), "app#128");
         assert_eq!(pr_ref(&Pr { number: 7, ..Pr::default() }), "#7");
-    }
-
-    #[test]
-    fn the_merge_bar_says_what_holds_the_merge_back_and_nothing_when_ready() {
-        let line = |pr: Pr| bar_line(&pr).map(|l| (l.text, l.tone));
-        assert_eq!(bar_line(&Pr { mergeable: Mergeable::Conflicting, base: "main".into(), ..pr() }).and_then(|l| l.code), Some("main".into()));
-        assert_eq!(line(Pr { checks: Checks { failed: 2, ..Checks::default() }, ..pr() }), Some(("2 checks failed".into(), FAILED_TEXT)));
-        assert_eq!(line(Pr { checks: Checks { pending: 1, ..Checks::default() }, ..pr() }), Some(("Checks in progress".into(), TEXT_2)));
-        assert_eq!(line(Pr { review: Review::Required, ..pr() }), Some(("Review required".into(), WAITING_TEXT)));
-        assert_eq!(bar_line(&Pr { review: Review::Approved, mergeable: Mergeable::Clean, ..pr() }), None::<BarLine>);
-        assert_eq!(bar_line(&Pr { draft: true, ..pr() }), None);
     }
 
     #[test]
