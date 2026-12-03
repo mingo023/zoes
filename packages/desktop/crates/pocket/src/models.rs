@@ -96,7 +96,7 @@ impl Models {
 
     /// Takes what `provider`'s CLI said, unless `forget` came after the `ask`. No models is a failure too: it lists
     /// nothing to keep, and may list some once the agent is signed in. A partial list is kept when asking again fails, and is
-    /// no longer partial once asking again has changed nothing `SAME_ANSWERS` times.
+    /// no longer partial once `SAME_ANSWERS` asks in a row have given the same list.
     pub(crate) fn answer(&mut self, provider: &str, asked: u32, read: Result<Vec<ListedModel>, String>) -> bool {
         let Some(l) = providers::index(provider).map(|i| &mut Arc::make_mut(&mut self.lists)[i]).filter(|l| l.asked == asked) else { return false };
         l.loading = false;
