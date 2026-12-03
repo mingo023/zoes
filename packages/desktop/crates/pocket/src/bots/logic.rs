@@ -1,0 +1,225 @@
+//! The Bots page's decisions over plain data: which teams show and in what order, what each PM card says, and which Bots
+//! count as working.
+
+use crate::desktop::chrome::Screen;
+use crate::status::Status;
+use agents::Summary;
+use agents::teams::{PM, Team};
+
+/// What a team's PM card says.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct Pm {
+    /// Its session's agent id; empty while the team's first PM starts.
+    pub agent: String,
+    /// The last thing it said.
+    pub line: String,
+    pub status: Option<Status>,
+}
+
+impl Pm {
+    /// The PM waits on the user: its card takes the Needs-you look.
+    pub(crate) fn needs_you(&self) -> bool {
+        self.status == Some(Status::NeedsYou)
+    }
+
+    /// A card with a session behind it opens that session.
+    pub(crate) fn opens(&self) -> bool {
+        !self.agent.is_empty()
+    }
+}
+
+/// A Bot the PM hired that is still at work.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Worker {
+    pub agent: String,
+    /// Its role's name: `Dev`, `QA`, ...
+    pub role: String,
+    pub title: String,
+    pub provider: String,
+    pub status: Status,
+}
+
+/// One team's section of the page.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Section {
+    pub team: String,
+    pub pm: Pm,
+    pub working: Vec<Worker>,
+}
+
+/// The teams in the order the page shows them: by their project's place on the sidebar, then the rest as they were made.
+pub(crate) fn order<'a>(teams: &'a [Team], projects: &[String]) -> Vec<&'a Team> {
+    let mut shown: Vec<&Team> = teams.iter().collect();
+    shown.sort_by_key(|t| (projects.iter().position(|p| *p == t.project).unwrap_or(usize::MAX), t.created_at));
+    shown
+}
+
+/// The team's PM: the session pocketd names, else the one playing its PM.
+pub(crate) fn pm_of(team: &Team, list: &[Summary]) -> Pm {
+    let named = list.iter().find(|a| !team.pm.is_empty() && a.id == team.pm);
+    let playing = || list.iter().find(|a| a.bot.as_ref().is_some_and(|b| b.team == team.id && b.role == PM));
+    named.or_else(playing).map_or_else(Pm::default, |a| Pm { agent: a.id.clone(), line: last_line(&a.recap.said), status: Status::of(a) })
+}
+
+/// The Bots the team's PM hired that are working or waiting on an answer, the earliest hired first.
+pub(crate) fn working(team: &Team, list: &[Summary]) -> Vec<Worker> {
+    let pm = pm_of(team, list).agent;
+    let mut hired: Vec<&Summary> = list
+        .iter()
+        .filter(|a| a.id != pm && a.bot.as_ref().is_some_and(|b| b.team == team.id && b.role != PM))
+        .filter(|a| matches!(Status::of(a), Some(Status::Working | Status::NeedsYou)))
+        .collect();
+    hired.sort_by_key(|a| a.created_at);
+    hired
+        .into_iter()
+        .map(|a| Worker {
+            agent: a.id.clone(),
+            role: a.bot.as_ref().map(|b| b.name.clone()).unwrap_or_default(),
+            title: a.title.clone(),
+            provider: a.provider.clone(),
+            status: Status::of(a).unwrap_or(Status::Working),
+        })
+        .collect()
+}
+
+/// Team `team`'s section of the page.
+pub(crate) fn section(team: &Team, list: &[Summary]) -> Section {
+    Section { team: team.id.clone(), pm: pm_of(team, list), working: working(team, list) }
+}
+
+/// The last non-empty line of what the PM said.
+fn last_line(said: &str) -> String {
+    said.lines().map(str::trim).rfind(|l| !l.is_empty()).unwrap_or_default().to_string()
+}
+
+/// An older pocketd keeps no teams, so the page can't stay up.
+pub(crate) fn reachable(screen: Screen, offered: bool) -> Screen {
+    if screen == Screen::Bots && !offered { Screen::Sessions } else { screen }
+}
+
+/// What a team menu's row does.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Action {
+    Reset,
+    Delete,
+}
+
+/// What the page asks of `Desktop`.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum BotsEvent {
+    CloseMenus,
+    ToggleMenu(Menu),
+    /// Make a team in the project at this folder; none makes it in a new Scratch folder.
+    Create(Option<String>),
+    Reset(String),
+    AskDelete(String),
+    OpenSession(String),
+}
+
+impl Action {
+    /// The event the row sends for team `team`: a reset goes straight to pocketd, a delete asks first.
+    pub(crate) fn event(self, team: &str) -> BotsEvent {
+        match self {
+            Action::Reset => BotsEvent::Reset(team.to_string()),
+            Action::Delete => BotsEvent::AskDelete(team.to_string()),
+        }
+    }
+}
+
+/// The page's popups, one at a time.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Menu {
+    /// The project picker of Create software house.
+    Create,
+    /// The ⋯ menu of team `id`.
+    Team(String),
+}
+
+/// The menu still open once the teams are `teams`: a gone team's menu shuts.
+pub(crate) fn keep_menu(menu: Option<Menu>, teams: &[Section]) -> Option<Menu> {
+    match menu {
+        Some(Menu::Team(id)) if !teams.iter().any(|s| s.team == id) => None,
+        menu => menu,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use agents::Bot;
+
+    fn team(id: &str, project: &str, pm: &str, created_at: i64) -> Team {
+        Team { id: id.into(), project: project.into(), pm: pm.into(), created_at, ..Default::default() }
+    }
+
+    fn bot(id: &str, team: &str, role: &str, name: &str, status: &str, created_at: i64) -> Summary {
+        let bot = Some(Bot { role: role.into(), name: name.into(), team: team.into() });
+        Summary { id: id.into(), status: status.into(), attached: true, created_at, bot, ..Default::default() }
+    }
+
+    fn ids(teams: Vec<&Team>) -> Vec<&str> {
+        teams.into_iter().map(|t| t.id.as_str()).collect()
+    }
+
+    #[test]
+    fn teams_follow_the_sidebars_project_order_and_the_rest_come_after_as_they_were_made() {
+        let teams = [team("team-c", "/scratch/c", "", 1), team("team-b", "/w/b", "", 3), team("team-a", "/w/a", "", 2), team("team-d", "/scratch/d", "", 0)];
+        assert_eq!(ids(order(&teams, &["/w/a".into(), "/w/b".into()])), ["team-a", "team-b", "team-d", "team-c"]);
+        assert_eq!(ids(order(&teams, &[])), ["team-d", "team-c", "team-a", "team-b"]);
+    }
+
+    #[test]
+    fn only_the_teams_hired_bots_still_at_work_count_as_working() {
+        let list = [
+            bot("pm1", "team-a", "pm", "PM", "working", 1),
+            bot("dev1", "team-a", "dev", "Dev", "working", 3),
+            bot("qa1", "team-a", "qa", "QA", "needsYou", 2),
+            bot("done1", "team-a", "designer", "Designer", "done", 4),
+            bot("other", "team-b", "dev", "Dev", "working", 5),
+            Summary { id: "plain".into(), status: "working".into(), attached: true, ..Default::default() },
+        ];
+        let workers = working(&team("team-a", "/w/a", "pm1", 0), &list);
+        assert_eq!(workers.iter().map(|w| (w.agent.as_str(), w.role.as_str())).collect::<Vec<_>>(), [("qa1", "QA"), ("dev1", "Dev")]);
+        assert_eq!(workers[0].status, Status::NeedsYou);
+    }
+
+    #[test]
+    fn the_pm_card_needs_the_user_only_while_the_pm_waits_on_them_and_says_its_last_line() {
+        let mut pm = bot("pm1", "team-a", "pm", "PM", "needsYou", 1);
+        pm.recap.said = "I wrote the spec.\nCan you approve it?\n".into();
+        let card = pm_of(&team("team-a", "/w/a", "pm1", 0), std::slice::from_ref(&pm));
+        assert!(card.needs_you() && card.opens());
+        assert_eq!(card.line, "Can you approve it?");
+        pm.status = "working".into();
+        assert!(!pm_of(&team("team-a", "/w/a", "pm1", 0), std::slice::from_ref(&pm)).needs_you());
+    }
+
+    #[test]
+    fn a_team_whose_pm_is_still_starting_has_a_card_that_opens_nothing() {
+        let card = pm_of(&team("team-a", "/w/a", "", 0), &[]);
+        assert!(!card.opens() && !card.needs_you());
+        let playing = bot("pm2", "team-a", "pm", "PM", "idle", 1);
+        assert_eq!(pm_of(&team("team-a", "/w/a", "", 0), &[playing]).agent, "pm2");
+    }
+
+    #[test]
+    fn a_reset_goes_straight_to_pocketd_and_a_delete_asks_first() {
+        assert_eq!(Action::Reset.event("team-a"), BotsEvent::Reset("team-a".into()));
+        assert_eq!(Action::Delete.event("team-a"), BotsEvent::AskDelete("team-a".into()));
+    }
+
+    #[test]
+    fn a_deleted_teams_menu_shuts_and_the_create_picker_stays() {
+        let section = Section { team: "team-a".into(), pm: Pm::default(), working: vec![] };
+        assert_eq!(keep_menu(Some(Menu::Team("team-b".into())), std::slice::from_ref(&section)), None);
+        assert_eq!(keep_menu(Some(Menu::Team("team-a".into())), std::slice::from_ref(&section)), Some(Menu::Team("team-a".into())));
+        assert_eq!(keep_menu(Some(Menu::Create), &[]), Some(Menu::Create));
+    }
+
+    #[test]
+    fn the_page_leaves_once_pocketd_stops_keeping_teams() {
+        assert_eq!(reachable(Screen::Bots, false), Screen::Sessions);
+        assert_eq!(reachable(Screen::Bots, true), Screen::Bots);
+        assert_eq!(reachable(Screen::Board, false), Screen::Board);
+    }
+}

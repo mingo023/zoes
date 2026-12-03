@@ -7,7 +7,7 @@ mod glyph;
 pub(crate) mod logic;
 mod overview;
 mod page;
-mod parts;
+pub(crate) mod parts;
 mod side;
 mod starters;
 mod trigger;

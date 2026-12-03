@@ -149,6 +149,17 @@ impl ConfirmText {
         Self { title: format!("Delete {name}?"), action: "Delete", facts: vec!["Its run history goes too".into()], dirty: 0, lost: 0, danger: true }
     }
 
+    fn delete_team(place: &str) -> Self {
+        Self {
+            title: format!("Delete the {place} team?"),
+            action: "Delete",
+            facts: vec!["Its notes are moved to the Trash".into(), "Its sessions stay in the sidebar".into()],
+            dirty: 0,
+            lost: 0,
+            danger: true,
+        }
+    }
+
     fn revoke_device(name: &str) -> Self {
         Self {
             title: format!("Revoke {name}?"),
@@ -231,7 +242,12 @@ fn enter_confirms(key: &Keystroke, confirm: &Confirm) -> bool {
         && !key.modifiers.modified()
         && matches!(
             confirm,
-            Confirm::DeleteWorktree { .. } | Confirm::DeleteLocal(_) | Confirm::DeleteScratch { .. } | Confirm::DeleteAutomation(_) | Confirm::DeleteTicket(_)
+            Confirm::DeleteWorktree { .. }
+                | Confirm::DeleteLocal(_)
+                | Confirm::DeleteScratch { .. }
+                | Confirm::DeleteAutomation(_)
+                | Confirm::DeleteTicket(_)
+                | Confirm::DeleteTeam(_)
         )
 }
 
@@ -452,6 +468,7 @@ impl Desktop {
                 ConfirmText::delete_automation(self.agents.automations.items.iter().find(|a| &a.id == id).map_or("this automation", |a| a.name.as_str()))
             }
             Confirm::DeleteTicket(id) => ConfirmText::delete_ticket(&self.delete_ticket_title(id)),
+            Confirm::DeleteTeam(id) => ConfirmText::delete_team(&self.team_place(id, cx)),
             Confirm::RevokeDevice { name, .. } => ConfirmText::revoke_device(name),
             Confirm::RemoveHost { id, name } => {
                 let projects = self.projects(cx).iter().filter(|p| hosts::split(p).0 == Some(id.as_str())).count();
@@ -517,6 +534,7 @@ impl Desktop {
             Confirm::OpenExternal(url) => cx.open_url(&url),
             Confirm::DeleteAutomation(id) => self.delete_automation(&id, cx),
             Confirm::DeleteTicket(id) => self.delete_ticket(&id),
+            Confirm::DeleteTeam(id) => self.outbox.local.team_delete(&id),
             Confirm::ResetSection(section) => self.reset_section(section, window, cx),
             Confirm::RevokeDevice { id, .. } => self.revoke_device(id, cx),
             Confirm::RemoveHost { id, .. } => self.remove_host(&id, false, cx),
@@ -543,6 +561,7 @@ mod tests {
         let delete = Confirm::DeleteLocal("l".into());
         assert!(enter_confirms(&enter, &delete));
         assert!(enter_confirms(&enter, &Confirm::DeleteAutomation("a".into())));
+        assert!(enter_confirms(&enter, &Confirm::DeleteTeam("team-a".into())));
         assert!(!enter_confirms(&Keystroke::parse("cmd-enter").unwrap(), &delete));
         assert!(!enter_confirms(&Keystroke::parse("space").unwrap(), &delete));
         let removal = Removal { project: "/p".into(), tree: "/t".into(), branch: None, delete_branch: false, teardown: true };
