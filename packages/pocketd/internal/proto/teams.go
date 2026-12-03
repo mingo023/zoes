@@ -10,7 +10,11 @@ import (
 // CapBots gates team.create, team.reset, team.delete and team.list: the Software house's Teams.
 const CapBots = "bots.v1"
 
-const CodeUnknownTeam = "unknown_team"
+const (
+	CodeUnknownTeam = "unknown_team"
+	// CodeTeamExists refuses team.create on a project that already has a Team.
+	CodeTeamExists = "team_exists"
+)
 
 // Team is a Software house working for one project. PM and TerminalID are its PM's current session, empty
 // while the first one starts.

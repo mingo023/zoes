@@ -22,6 +22,8 @@ import (
 var (
 	ErrExists  = errors.New("A team with this id already exists")
 	ErrUnknown = errors.New("This team was deleted")
+	// ErrProjectTaken refuses a second Software house on a project: the client talks to one PM per project.
+	ErrProjectTaken = errors.New("This project already has a Software house")
 )
 
 // notes is what a new Team's NOTES.md starts with.
@@ -103,7 +105,8 @@ func (s *Store) Get(id string) (proto.Team, bool) {
 }
 
 // Create makes Software house id for project, with its folder: NOTES.md and requests/. A folder already
-// there, as a Team deleted and made again under its id left none, keeps what it holds.
+// there, as a Team deleted and made again under its id left none, keeps what it holds. A project has one
+// Team: the check and the write both happen under mu, so of two creates for one project only one lands.
 func (s *Store) Create(id, project string, now time.Time) (proto.Team, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -116,6 +119,9 @@ func (s *Store) Create(id, project string, now time.Time) (proto.Team, error) {
 	path, projectID, ok := s.project(project)
 	if !ok {
 		return proto.Team{}, registry.ErrUnknownProject
+	}
+	if slices.ContainsFunc(s.teams, func(t proto.Team) bool { return filepath.Clean(t.Project) == filepath.Clean(path) }) {
+		return proto.Team{}, ErrProjectTaken
 	}
 	if err := s.folder(id); err != nil {
 		return proto.Team{}, err
