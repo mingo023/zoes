@@ -155,7 +155,8 @@ fn status_color(status: Option<Status>) -> Token {
 /// A Bot at work, as a Delegated panel row: its agent, its role and task, its status; a click opens its chat.
 fn worker_row(i: usize, j: usize, w: &Worker, cx: &mut Context<Bots>) -> Stateful<Div> {
     let agent = w.agent.clone();
-    let title = if w.title.is_empty() { w.role.clone() } else { format!("{} \u{b7} {}", w.role, w.title) };
+    // The role never shrinks; only the task's title truncates.
+    let (role, title) = if w.title.is_empty() { (None, w.role.clone()) } else { (Some(format!("{} \u{b7}", w.role)), w.title.clone()) };
     div()
         .id(SharedString::from(format!("bots-working-{i}-{j}")))
         .px(px(14.))
@@ -172,7 +173,18 @@ fn worker_row(i: usize, j: usize, w: &Worker, cx: &mut Context<Bots>) -> Statefu
                 .min_w_0()
                 .flex()
                 .flex_col()
-                .child(div().h(px(18.)).truncate().text_size(px(13.)).font_weight(FontWeight::MEDIUM).text_color(TEXT).child(title))
+                .child(
+                    div()
+                        .h(px(18.))
+                        .flex()
+                        .items_center()
+                        .gap(px(4.))
+                        .text_size(px(13.))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(TEXT)
+                        .children(role.map(|role| div().flex_none().child(role)))
+                        .child(div().min_w_0().truncate().child(title)),
+                )
                 .child(div().h(px(16.)).text_size(px(12.)).text_color(status_color(Some(w.status))).child(w.status.label())),
         )
         .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(BotsEvent::OpenSession(agent.clone()))))

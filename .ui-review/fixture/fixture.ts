@@ -1373,19 +1373,19 @@ const prompted = (ws: Ws, f: any) => {
 };
 const delivered = new Set<string>();
 // FIXTURE_BOTS=1: pocketd offers bots.v1 and runs two Software house teams. app-android's PM ("fix", waiting on the user) hired a
-// Dev and a QA, both at work; app-ios's PM is idle and hired no one. FIXTURE_NO_TEAMS=1 offers bots.v1 with no team.
+// Dev (with a long title, so its row shows the role kept whole) and a QA, both at work; every Bot runs on Claude; app-ios's PM is idle and hired no one. FIXTURE_NO_TEAMS=1 offers bots.v1 with no team.
 const BOTS = !!process.env.FIXTURE_BOTS || process.env.FIXTURE_NO_TEAMS === "1";
 const TEAMS: Record<string, unknown>[] = [];
 if (process.env.FIXTURE_BOTS) {
   const bot = (role: string, name: string, team: string) => ({ role, name, team });
   const pm = summaries.find((s) => s.id === "fix")!;
-  Object.assign(pm, { bot: bot("pm", "PM", "team-android") });
+  Object.assign(pm, { bot: bot("pm", "PM", "team-android"), provider: "claude", model: "opus" });
   const ios = summaries.find((s) => s.id === "ios")!;
   const said = "The release plan is ready. Tell me when to start and I'll hire a Dev and a QA.";
-  summaries.push({ ...ios, id: "ios-pm", terminalId: "", title: "Plan the 2.4 release", status: "idle", failed: false, chatOnly: true, recap: { said }, bot: bot("pm", "PM", "team-ios"), createdAt: now - 180 * 60_000, updatedAt: now - 50 * 60_000 } as (typeof summaries)[number]);
+  summaries.push({ ...ios, id: "ios-pm", provider: "claude", model: "opus", terminalId: "", title: "Plan the 2.4 release", status: "idle", failed: false, chatOnly: true, recap: { said }, bot: bot("pm", "PM", "team-ios"), createdAt: now - 180 * 60_000, updatedAt: now - 50 * 60_000 } as (typeof summaries)[number]);
   const hired: [string, string, string, Provider][] = [
-    ["dev", "Dev", "Build the sign-in screen", "claude"],
-    ["qa", "QA", "Test the sign-in flow on Android", "codex"],
+    ["dev", "Dev", "Build the sign-in screen with email, Google and Apple, remembering the last account used on this device", "claude"],
+    ["qa", "QA", "Test the sign-in flow on Android", "claude"],
   ];
   tasks.set(
     "fix",

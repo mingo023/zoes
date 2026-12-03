@@ -684,13 +684,14 @@ fn bot_name(agents: &agents::Agents, d: &Delegation) -> Option<String> {
     agents.get(&d.child_id).and_then(|a| a.bot.as_ref()).map(|b| b.name.clone())
 }
 
-/// A row's title: the Bot's role, then the task's own title; "Session" for neither.
-fn row_title(d: &Delegation, bot: Option<&str>) -> String {
+/// A row's title in two parts: the Bot's role, which never shrinks, then the task's own title, which truncates.
+/// A role with no task title stands alone; "Session" for neither.
+fn row_title(d: &Delegation, bot: Option<&str>) -> (Option<String>, String) {
     match (bot, d.title.as_str()) {
-        (Some(bot), "") => bot.to_string(),
-        (Some(bot), title) => format!("{bot} \u{b7} {title}"),
-        (None, "") => "Session".to_string(),
-        (None, title) => title.to_string(),
+        (Some(bot), "") => (None, bot.to_string()),
+        (Some(bot), title) => (Some(format!("{bot} \u{b7}")), title.to_string()),
+        (None, "") => (None, "Session".to_string()),
+        (None, title) => (None, title.to_string()),
     }
 }
 
@@ -705,7 +706,7 @@ fn row(entry: &Entry, now: i64, live: bool, cx: &mut Context<PanelView>) -> Stat
         _ => TEXT_3,
     };
     let status = down.map_or_else(|| label(phase).to_string(), |host| super::unreachable_label(&host));
-    let title = row_title(d, entry.bot.as_deref());
+    let (role, title) = row_title(d, entry.bot.as_deref());
     let open = d.child_id.clone();
     let opens = live && !d.child_id.is_empty();
     let end = div()
@@ -734,7 +735,18 @@ fn row(entry: &Entry, now: i64, live: bool, cx: &mut Context<PanelView>) -> Stat
                 .min_w_0()
                 .flex()
                 .flex_col()
-                .child(div().h(px(18.)).truncate().text_size(px(13.)).font_weight(FontWeight::MEDIUM).text_color(TEXT).child(title))
+                .child(
+                    div()
+                        .h(px(18.))
+                        .flex()
+                        .items_center()
+                        .gap(px(4.))
+                        .text_size(px(13.))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(TEXT)
+                        .children(role.map(|role| div().flex_none().child(role)))
+                        .child(div().min_w_0().truncate().child(title)),
+                )
                 .child(
                     div()
                         .h(px(16.))
@@ -824,12 +836,13 @@ mod tests {
     }
 
     #[test]
-    fn a_hired_bots_row_leads_with_its_role() {
+    fn a_hired_bots_row_leads_with_its_role_kept_apart_from_the_title_that_truncates() {
         let task = |title: &str| Delegation { title: title.into(), ..Default::default() };
-        assert_eq!(row_title(&task("Build login"), Some("Dev")), "Dev \u{b7} Build login");
-        assert_eq!(row_title(&task(""), Some("QA")), "QA");
-        assert_eq!(row_title(&task("Build login"), None), "Build login");
-        assert_eq!(row_title(&task(""), None), "Session");
+        let parts = |role: Option<&str>, title: &str| (role.map(str::to_string), title.to_string());
+        assert_eq!(row_title(&task("Build login"), Some("Dev")), parts(Some("Dev \u{b7}"), "Build login"));
+        assert_eq!(row_title(&task(""), Some("QA")), parts(None, "QA"));
+        assert_eq!(row_title(&task("Build login"), None), parts(None, "Build login"));
+        assert_eq!(row_title(&task(""), None), parts(None, "Session"));
     }
 
     fn entry(id: &str, status: &str, question: &str, created_at: i64, settled_at: i64) -> Entry {

@@ -404,7 +404,7 @@ impl Render for ConfirmSheet {
         let fresh = matches!(self.confirm, Some(Confirm::SwitchAgent { .. })).then(|| second("confirm-start-fresh", Variant::Secondary, "Start fresh"));
         let cancel =
             ui::button("confirm-cancel", Variant::Secondary, None, "Cancel").on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(ConfirmEvent::Cancelled)));
-        if worktree {
+        if worktree || matches!(self.confirm, Some(Confirm::DeleteTeam(_))) {
             return ui::dialog(&text.title, body, [cancel, action]);
         }
         ui::alert(&text.title, body, std::iter::once(action).chain(dont_save).chain(uninstall).chain(fresh).chain([cancel]))
