@@ -74,7 +74,7 @@ impl Bots {
 }
 
 /// A click that sends `ev` up to `Desktop`, going no further.
-fn emitting(ev: BotsEvent, cx: &mut Context<Bots>) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static + use<> {
+fn emitting(ev: BotsEvent, cx: &mut Context<Bots>) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static {
     cx.listener(move |_, _: &ClickEvent, _, cx| {
         cx.stop_propagation();
         cx.emit(ev.clone());
