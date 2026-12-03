@@ -30,6 +30,22 @@ impl Pm {
     pub(crate) fn opens(&self) -> bool {
         !self.agent.is_empty()
     }
+
+    /// What it waits on the user for, or a nudge to open its chat when it names nothing.
+    pub(crate) fn asking(&self) -> String {
+        if self.ask.is_empty() { "Open the chat to answer the PM.".to_string() } else { self.ask.clone() }
+    }
+
+    /// The card's inset under its status: the ask while it waits on the user, as Automations' card under Needs you, else
+    /// its last line, or a stand-in while it starts or before it says anything.
+    pub(crate) fn inset(&self) -> String {
+        match (self.opens(), self.needs_you(), self.line.is_empty()) {
+            (false, _, _) => "The PM is starting. It'll greet you here once it's ready.".to_string(),
+            (true, true, _) => self.asking(),
+            (true, false, true) => "Nothing said yet.".to_string(),
+            (true, false, false) => self.line.clone(),
+        }
+    }
 }
 
 /// A Bot the PM hired that is still at work.
@@ -244,6 +260,25 @@ mod tests {
         assert_eq!(pm_of(&t, std::slice::from_ref(&pm), &[question]).ask, "Email only, or Google too?");
         let elsewhere = Permission { agent_id: "other".into(), ..shell };
         assert_eq!(pm_of(&t, std::slice::from_ref(&pm), &[elsewhere]).ask, "Spec drafted.");
+    }
+
+    #[test]
+    fn a_waiting_pms_card_shows_its_ask_under_needs_you_and_its_last_line_otherwise() {
+        let t = team("team-a", "/w/a", "pm1", 0);
+        let pm = bot("pm1", "team-a", "pm", "PM", "needsYou", 1);
+        let shell = Permission {
+            agent_id: "pm1".into(),
+            tool_name: "Bash".into(),
+            detail: agents::Detail { kind: "shell".into(), command: "pnpm test".into(), ..Default::default() },
+            ..Default::default()
+        };
+        assert_eq!(pm_of(&t, std::slice::from_ref(&pm), std::slice::from_ref(&shell)).inset(), "Wants to run pnpm test");
+        assert_eq!(pm_of(&t, std::slice::from_ref(&pm), &[]).inset(), "Open the chat to answer the PM.");
+        let mut idle = bot("pm1", "team-a", "pm", "PM", "idle", 1);
+        assert_eq!(pm_of(&t, std::slice::from_ref(&idle), &[]).inset(), "Nothing said yet.");
+        idle.recap.said = "Spec drafted.".into();
+        assert_eq!(pm_of(&t, std::slice::from_ref(&idle), &[]).inset(), "Spec drafted.");
+        assert_eq!(pm_of(&team("team-a", "/w/a", "", 0), &[], &[]).inset(), "The PM is starting. It'll greet you here once it's ready.");
     }
 
     #[test]

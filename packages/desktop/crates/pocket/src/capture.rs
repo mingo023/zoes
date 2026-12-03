@@ -45,7 +45,7 @@ const RICH_FILE: &str = "/repo/docs/Parser notes.pdf";
 /// The team `.ui-review/fixture/fixture.ts` runs on app-android with FIXTURE_BOTS.
 const BOTS_TEAM: &str = "team-android";
 
-const STEPS: [(&str, Step); 375] = [
+const STEPS: [(&str, Step); 378] = [
     ("session", session),
     ("chat", chat_session),
     ("delegate", |d, window, cx| {
@@ -683,6 +683,12 @@ const STEPS: [(&str, Step); 375] = [
         d.side = Side::Sessions;
         d.sidebar.update(cx, |s, cx| s.set_panel_open(true, cx));
     }),
+    // FIXTURE_BOTS's second team: app-ios's PM, on the Local worktree it shares with a plain session waiting on the user.
+    ("bots-pm-b", |d, window, cx| d.focus_agent("ios-pm", window, cx)),
+    // The Dev app-android's PM hired: a delegated session, so it opens inside its PM's chat and has no sidebar row.
+    ("bots-dev", |d, window, cx| d.delegated_open("fix-dev", window, cx)),
+    // A plain session waiting on the user, alone on app-ios's Local worktree: the Sessions panel's rows without a Bot.
+    ("focus-ios", |d, window, cx| d.focus_agent("ios", window, cx)),
     ("settings", |d, window, cx| d.open_settings(&crate::actions::OpenSettings, window, cx)),
     ("settings-appearance", |d, _, cx| d.settings.update(cx, |s, cx| s.set_section(Section::Appearance, cx))),
     ("settings-notifications", |d, _, cx| d.settings.update(cx, |s, cx| s.set_section(Section::Notifications, cx))),

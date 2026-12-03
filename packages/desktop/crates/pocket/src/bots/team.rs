@@ -59,7 +59,7 @@ impl Bots {
                             .child(div().font_weight(FontWeight::SEMIBOLD).child("PM"))
                             .child(div().text_color(TEXT_3).child(format!("\u{b7} {}", ago_long(pm.since, now_ms())))),
                     )
-                    .child(div().line_clamp(2).child(ask(pm))),
+                    .child(div().line_clamp(2).child(pm.asking())),
             )
             .child(small(("bots-need-open", i), Variant::Secondary, None, "Open").on_click(open_pm(pm, cx)))
     }
@@ -75,7 +75,8 @@ impl Bots {
             .flex()
             .items_center()
             .gap(px(11.))
-            .child(div().size(px(36.)).flex_none().rounded(px(9.)).bg(FILL_2).flex().items_center().justify_center().child(icon("bot", 18., TEXT_2)))
+            // Automations' card tile: white with a hairline ring, the PM's icon in place of a project's mark.
+            .child(ui::repo_tile(&ui::Mark::Letters(String::new()), 36., false).child(icon("bot", 18., TEXT_2)))
             .child(
                 div()
                     .flex_1()
@@ -83,7 +84,7 @@ impl Bots {
                     .child(div().text_size(px(14.5)).font_weight(FontWeight::SEMIBOLD).child("PM"))
                     .child(div().mt(px(2.)).text_size(px(12.)).text_color(status_color(pm.status)).child(status)),
             );
-        let last = div().px(px(10.)).py(px(8.)).rounded(px(9.)).bg(FILL_2).text_size(px(12.5)).text_color(TEXT_2).line_clamp(2).child(said(pm));
+        let last = div().px(px(10.)).py(px(8.)).rounded(px(9.)).bg(FILL_2).text_size(px(12.5)).text_color(TEXT_2).line_clamp(2).child(pm.inset());
         // Automations' card foot: its actions in a row. A PM still starting has no chat to open yet.
         let foot = pm.opens().then(|| {
             let agent = pm.agent.clone();
@@ -128,20 +129,6 @@ impl Bots {
 fn open_pm(pm: &Pm, cx: &mut Context<Bots>) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static {
     let agent = pm.agent.clone();
     cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(BotsEvent::OpenSession(agent.clone())))
-}
-
-/// What the PM waits on the user for, or its last line when it asks nothing it can name.
-fn ask(pm: &Pm) -> String {
-    if pm.ask.is_empty() { "Open the chat to answer the PM.".to_string() } else { pm.ask.clone() }
-}
-
-/// What the PM last said, or a stand-in before it says anything.
-fn said(pm: &Pm) -> String {
-    match (pm.opens(), pm.line.is_empty()) {
-        (false, _) => "The PM is starting. It'll greet you here once it's ready.".to_string(),
-        (true, true) => "Nothing said yet.".to_string(),
-        (true, false) => pm.line.clone(),
-    }
 }
 
 fn status_color(status: Option<Status>) -> Token {

@@ -1382,7 +1382,8 @@ if (process.env.FIXTURE_BOTS) {
   Object.assign(pm, { bot: bot("pm", "PM", "team-android"), provider: "claude", model: "opus" });
   const ios = summaries.find((s) => s.id === "ios")!;
   const said = "The release plan is ready. Tell me when to start and I'll hire a Dev and a QA.";
-  summaries.push({ ...ios, id: "ios-pm", provider: "claude", model: "opus", terminalId: "", title: "Plan the 2.4 release", status: "idle", failed: false, chatOnly: true, recap: { said }, bot: bot("pm", "PM", "team-ios"), createdAt: now - 180 * 60_000, updatedAt: now - 50 * 60_000 } as (typeof summaries)[number]);
+  sessions.push({ id: "ios-pm", cmd: "claude", args: [], cwd: ios.cwd });
+  summaries.push({ ...ios, id: "ios-pm", provider: "claude", model: "opus", terminalId: "ios-pm", title: "Plan the 2.4 release", status: "idle", failed: false, chatOnly: true, recap: { said }, bot: bot("pm", "PM", "team-ios"), createdAt: now - 180 * 60_000, updatedAt: now - 50 * 60_000 } as (typeof summaries)[number]);
   const hired: [string, string, string, Provider][] = [
     ["dev", "Dev", "Build the sign-in screen with email, Google and Apple, remembering the last account used on this device", "claude"],
     ["qa", "QA", "Test the sign-in flow on Android", "claude"],
@@ -1400,7 +1401,7 @@ if (process.env.FIXTURE_BOTS) {
   );
   TEAMS.push(
     { id: "team-android", project: repoPath("app-android"), kind: "software-house", pm: "fix", terminalId: "fix", createdAt: now - 2 * 86_400_000 },
-    { id: "team-ios", project: repoPath("app-ios"), kind: "software-house", pm: "ios-pm", terminalId: "", createdAt: now - 86_400_000 },
+    { id: "team-ios", project: repoPath("app-ios"), kind: "software-house", pm: "ios-pm", terminalId: "ios-pm", createdAt: now - 86_400_000 },
   );
 }
 let droppedPrompt = false;
