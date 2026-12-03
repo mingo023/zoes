@@ -21,7 +21,10 @@ export const Team = Schema.Struct({
 });
 export type Team = typeof Team.Type;
 
-/** A create without a project makes a Scratch for the Team. `access` is its PM's, auto when absent. */
+/**
+ * A create without a project makes a Scratch for the Team. `access` is its PM's, auto when absent. A project has one
+ * Team: a create on a project that has one is refused with `error{code:"team_exists"}`.
+ */
 export const TeamClient = [
   Schema.Struct({
     type: Schema.Literal("team.create"),
