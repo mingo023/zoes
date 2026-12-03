@@ -27,14 +27,9 @@ impl Bots {
                 .child(heading("Working now", s.working.len()))
                 .child(card().py(px(4.)).flex().flex_col().children(s.working.iter().enumerate().map(|(j, w)| worker_row(i, j, w, cx))))
         });
-        div()
-            .mb(px(36.))
-            .flex()
-            .flex_col()
-            .child(head)
-            .child(self.pm_card(i, &s.pm, cx))
-            .children(working)
-            .child(div().mt(px(18.)).child(heading("Team", ROLES.len())).child(grid(cols).mb(px(0.)).children(ROLES.iter().map(|r| role_card(r.name, r.description)))))
+        div().mb(px(36.)).flex().flex_col().child(head).child(self.pm_card(i, &s.pm, cx)).children(working).child(
+            div().mt(px(18.)).child(heading("Team", ROLES.len())).child(grid(cols).mb(px(0.)).children(ROLES.iter().map(|r| role_card(r.name, r.description)))),
+        )
     }
 
     /// The PM: its last line, the Needs-you look while it waits on the user; a click opens its chat.
@@ -60,7 +55,13 @@ impl Bots {
                         .min_w_0()
                         .text_size(px(13.))
                         .line_height(px(19.))
-                        .child(div().flex().gap(px(6.)).child(div().font_weight(FontWeight::SEMIBOLD).child("PM")).child(div().text_color(TEXT_3).child("· needs you")))
+                        .child(
+                            div()
+                                .flex()
+                                .gap(px(6.))
+                                .child(div().font_weight(FontWeight::SEMIBOLD).child("PM"))
+                                .child(div().text_color(TEXT_3).child("· needs you")),
+                        )
                         .child(div().text_color(TEXT_2).line_clamp(2).child(said(pm))),
                 )
                 .child(button)

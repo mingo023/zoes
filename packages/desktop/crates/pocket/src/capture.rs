@@ -2200,6 +2200,7 @@ fn reset(d: &mut Desktop, window: &mut Window, cx: &mut Context<Desktop>) {
     d.set_chat_text("", window, cx);
     d.close_overlay(window, cx);
     d.automations.update(cx, |a, _| a.reset());
+    d.bots.update(cx, |b, _| b.reset());
     (d.screen, d.side) = (Screen::Sessions, Side::Sessions);
     d.settings.update(cx, |s, cx| {
         s.reset(window, cx);

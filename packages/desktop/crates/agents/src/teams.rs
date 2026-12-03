@@ -37,7 +37,11 @@ pub const ROLES: [Role; 6] = [
         name: "PM",
         description: "The client's only contact: clarifies the request, writes the spec, hires the other bots and hands the go-live to the client.",
     },
-    Role { id: "tech-lead", name: "Tech Lead", description: "Writes the technical design, splits it into tasks and reviews every Dev's pull request against the spec." },
+    Role {
+        id: "tech-lead",
+        name: "Tech Lead",
+        description: "Writes the technical design, splits it into tasks and reviews every Dev's pull request against the spec.",
+    },
     Role { id: "dev", name: "Dev", description: "Implements one task in its own worktree, tests it and opens a pull request." },
     Role { id: "designer", name: "Designer", description: "Draws clickable HTML mockups in the project's own style for the client to approve." },
     Role {

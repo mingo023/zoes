@@ -84,7 +84,8 @@ impl Bots {
             .iter()
             .enumerate()
             .map(|(i, (folder, place))| {
-                ui::menu_pick(("bots-project", i), ui::repo_tile(&place.mark, 14., false), &place.name, false).on_click(emitting(BotsEvent::Create(Some(folder.clone())), cx))
+                ui::menu_pick(("bots-project", i), ui::repo_tile(&place.mark, 14., false), &place.name, false)
+                    .on_click(emitting(BotsEvent::Create(Some(folder.clone())), cx))
             })
             .collect();
         let menu = self.popup("bots-create-menu", 260., cx).max_h(px(360.)).overflow_y_scroll().child(none);

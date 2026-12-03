@@ -1,6 +1,6 @@
 use crate::desktop::Desktop;
-use crate::desktop::dock::Badge;
 use crate::desktop::chrome::Screen;
+use crate::desktop::dock::Badge;
 use crate::renames::Feed;
 use crate::status::{self, Alert, Status};
 use crate::terminals::link;
