@@ -98,6 +98,9 @@ public enum ClientMessage: Codable, Hashable, Sendable {
     case hostRetry(ClientMessage.HostRef)
     case hostInstall(ClientMessage.HostInstall)
     case hostSignIn(ClientMessage.HostSignIn)
+    case teamCreate(ClientMessage.TeamCreate)
+    case teamReset(ClientMessage.TeamReset)
+    case teamDelete(ClientMessage.TeamRef)
 
     public init(from decoder: any Decoder) throws {
         switch try decoder.container(keyedBy: TypeKey.self).decode(String.self, forKey: .type) {
@@ -199,6 +202,9 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case "host.retry": self = .hostRetry(try ClientMessage.HostRef(from: decoder))
         case "host.install": self = .hostInstall(try ClientMessage.HostInstall(from: decoder))
         case "host.sign_in": self = .hostSignIn(try ClientMessage.HostSignIn(from: decoder))
+        case "team.create": self = .teamCreate(try ClientMessage.TeamCreate(from: decoder))
+        case "team.reset": self = .teamReset(try ClientMessage.TeamReset(from: decoder))
+        case "team.delete": self = .teamDelete(try ClientMessage.TeamRef(from: decoder))
         case let type: throw malformed(decoder, "unknown message type \(type)")
         }
     }
@@ -303,6 +309,9 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case .hostRetry(let m): try m.encode(to: encoder)
         case .hostInstall(let m): try m.encode(to: encoder)
         case .hostSignIn(let m): try m.encode(to: encoder)
+        case .teamCreate(let m): try m.encode(to: encoder)
+        case .teamReset(let m): try m.encode(to: encoder)
+        case .teamDelete(let m): try m.encode(to: encoder)
         }
     }
 
@@ -406,6 +415,9 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case .hostRetry: "host.retry"
         case .hostInstall: "host.install"
         case .hostSignIn: "host.sign_in"
+        case .teamCreate: "team.create"
+        case .teamReset: "team.reset"
+        case .teamDelete: "team.delete"
         }
     }
 }

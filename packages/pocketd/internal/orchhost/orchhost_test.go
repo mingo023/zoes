@@ -7,13 +7,18 @@ import (
 	"path/filepath"
 	"pocketd/internal/agent"
 	"pocketd/internal/hub"
+	"reflect"
 	"runtime"
 	"strings"
 	"testing"
 	"time"
 
+	"pocketd/internal/bots"
+	"pocketd/internal/config"
+	"pocketd/internal/launch"
 	"pocketd/internal/mcp"
 	"pocketd/internal/orch"
+	"pocketd/internal/proto"
 	"pocketd/internal/registry"
 	"pocketd/internal/timeline"
 )
@@ -186,5 +191,32 @@ func TestOnlyAProjectThatIsAGitRepositoryCountsAsInsideGit(t *testing.T) {
 	}
 	if outsideGit(f, "/nowhere") {
 		t.Error("a cwd in no Project counted as outside git")
+	}
+}
+
+func TestAHiredBotJoinsItsParentsTeamAndRunsAsItsAgentOnClaude(t *testing.T) {
+	reg := agent.NewRegistry(hub.New())
+	reg.Add("pm", "/r", "claude", nil).SetBot(&proto.Bot{Role: "pm", Name: "PM", Team: "team-a1"})
+	reg.Add("solo", "/r", "claude", nil)
+	h := &Host{Registry: reg}
+	if b := h.bot(orch.LaunchPayload{Agent: "claude", Parent: "pm"}); b != nil {
+		t.Fatalf("a task that hires no bot got %+v", b)
+	}
+	if b := h.bot(orch.LaunchPayload{Agent: "claude", Parent: "solo", Bot: "qa"}); !reflect.DeepEqual(b, &bots.Bot{Role: bots.QA}) {
+		t.Fatalf("a bot hired outside a team: %+v", b)
+	}
+	b := h.bot(orch.LaunchPayload{Agent: "claude", Parent: "pm", Bot: "dev"})
+	if !reflect.DeepEqual(b, &bots.Bot{Role: bots.Dev, Team: "team-a1"}) {
+		t.Fatalf("%+v", b)
+	}
+	teams := filepath.Join(t.TempDir(), bots.TeamsDir)
+	spec := proto.LaunchSpec{Project: "/r", Checkout: proto.Checkout{Worktree: "/r"}, Provider: "claude", Access: "auto", Chat: true, Bot: b}
+	argv, f := launch.Argv(spec, "", config.DefaultArgs("claude"), launch.Bots{Plugin: "/p", Teams: teams})
+	if f != nil {
+		t.Fatal(f)
+	}
+	got := strings.Join(argv, " ")
+	if !strings.HasPrefix(got, "claude ") || !strings.Contains(got, " --agent software-house:dev ") || !strings.Contains(got, " --add-dir "+filepath.Join(teams, "team-a1")+" ") {
+		t.Fatalf("argv %q", argv)
 	}
 }

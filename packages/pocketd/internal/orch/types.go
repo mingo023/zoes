@@ -193,8 +193,10 @@ type Delegation struct {
 	ClientRequestID string `json:"clientRequestId,omitempty"`
 	Environment     string `json:"environmentId,omitempty"`
 	HostProject     string `json:"hostProject,omitempty"`
-	CreatedAt       int64  `json:"createdAt"`
-	SettledAt       int64  `json:"settledAt,omitempty"`
+	// Bot is the Software house role the child was hired as; empty for one that is no Bot.
+	Bot       string `json:"bot,omitempty"`
+	CreatedAt int64  `json:"createdAt"`
+	SettledAt int64  `json:"settledAt,omitempty"`
 }
 
 func (d Delegation) Terminal() bool {

@@ -1,0 +1,21 @@
+# Bots are Claude Code plugin agents that pocketd launches
+
+A Bot is an ordinary Claude Code session started with `--plugin-dir <plugin> --agent software-house:<role>`. The Software house ships as a Claude Code plugin, `software-house`, embedded in pocketd: one agent file per role (PM, Tech Lead, Dev, Designer, QA, DevOps) with its model, rules and skills. pocketd extracts it under `state/bots/` once per content hash and launches every Bot from it. The bots coordinate through Anywhere's orchestrator: the PM hires the others with `delegate_task`'s `bot`, and each hired Bot is a Delegated session of the bot that hired it. A Team's folder, `state/teams/<team-id>/`, holds the notes and requests its Bots share; every Bot of the Team gets it with `--add-dir`.
+
+We chose this because Tony wants Bots that run entirely on his Claude Code subscription. Anywhere already launches Claude Code, resumes it, shows its chat and delegates between sessions, so a Bot needs only the flags that pick its agent; everything else a session does it keeps.
+
+We rejected two other shapes. Hermes Agent runs its own loop and calls model APIs itself, and Anthropic bills a subscription used through a third-party harness as extra usage, so its bots would not run on the subscription. Claude Code's agent teams spawn teammates only in an interactive session, not in `-p` mode, which Anywhere's chat runs; and their lead and teammates live inside one process, where Anywhere can't show, resume or hand off each one as a session.
+
+## How it works
+
+- **The role table lives in Go** (`internal/bots`). A test checks that each role has an agent file named for it on its model (opus for PM, Tech Lead and Designer, sonnet for Dev, QA and DevOps), and that every agent file is a role.
+- **The launch carries the Bot.** `LaunchSpec.Bot` is set by pocketd only; a client's spec naming one is malformed. Only claude runs Bots. The Bot is read back from the agent's argv like the rest of `state.Launch`, so a resume runs the same agent in the same Team, and the session's summary says which Bot it is.
+- **A Team is pocketd's.** It is a row in `pocketd.db` (`teams`), made, reset and deleted with `team.create`, `team.reset` and `team.delete` under `bots.v1`, and sent whole as `team.list`. Creating one starts its PM: a claude chat in the project's main checkout that opens by introducing itself. A Team made with no project gets a Scratch named for it. Reset starts a new PM and keeps the folder; delete moves the folder to the Trash and leaves the sessions as ordinary ones.
+- **A guard stops what only the client does.** The plugin's `PreToolUse` hook runs `pocketd guard <teams dir>`, whose absolute path is written into the extracted `hooks.json`. It denies merging a pull request (`gh pr merge`, the merge API), pushing to main or master, running a production workflow, and the PM writing outside the teams folder. It is a mistake-catcher for the Bots, not a security boundary: a Bot can still reach GitHub in ways it doesn't parse.
+
+## Consequences
+
+- Bots spend the user's Claude Code usage like any other session, and stop where its limits stop them.
+- A Bot is visible, resumable and stoppable like every other session; nothing about it lives only in a process.
+- Changing a Bot's rules is a pocketd release: the new plugin content gets a new folder, and the next launch or resume uses it. Old folders are not pruned.
+- Bots run on this Mac only. A delegation naming a Bot to a remote Environment is refused until hosts carry the plugin.

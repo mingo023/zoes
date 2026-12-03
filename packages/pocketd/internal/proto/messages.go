@@ -119,6 +119,9 @@ type ClientMessage struct {
 	Uninstall  bool
 	ArchiveDir string
 
+	// TeamID names a Team in the bots.v1 verbs.
+	TeamID string
+
 	// worktree.delete with worktrees.v1: move folders to the Trash, bound each teardown script, or skip it.
 	Trash        bool
 	TeardownSecs int
@@ -271,6 +274,10 @@ func DecodeClient(raw []byte) (ClientMessage, error) {
 			break
 		}
 		if handled, good := hostVerb(f, &m); handled {
+			ok = good
+			break
+		}
+		if handled, good := teamVerb(f, &m); handled {
 			ok = good
 			break
 		}

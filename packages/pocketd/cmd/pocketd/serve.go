@@ -26,6 +26,7 @@ import (
 	"pocketd/internal/automation"
 	"pocketd/internal/awake"
 	"pocketd/internal/board"
+	"pocketd/internal/bots"
 	"pocketd/internal/broker"
 	"pocketd/internal/cliskill"
 	"pocketd/internal/config"
@@ -39,6 +40,7 @@ import (
 	"pocketd/internal/handoff"
 	"pocketd/internal/holder"
 	"pocketd/internal/host"
+	"pocketd/internal/hostop"
 	"pocketd/internal/hub"
 	"pocketd/internal/launch"
 	"pocketd/internal/launchagent"
@@ -60,6 +62,7 @@ import (
 	"pocketd/internal/skills"
 	"pocketd/internal/state"
 	"pocketd/internal/statedb"
+	"pocketd/internal/teams"
 	"pocketd/internal/terminal"
 	"pocketd/internal/workspace"
 	"pocketd/internal/worktree"
@@ -293,6 +296,20 @@ func serve(sock, handed string) error {
 		return err
 	}
 	l.Locals = localStore
+	teamsDir := filepath.Join(home, "state", bots.TeamsDir)
+	// The guard's command names this binary, so a pocketd at another path extracts a plugin of its own.
+	if plugin, err := bots.Extract(filepath.Join(home, "state", "bots"), daemon.ShellQuote(exe)+" guard "+daemon.ShellQuote(teamsDir)); err != nil {
+		log.Printf("bots: %v", err)
+	} else {
+		l.Bots = launch.Bots{Plugin: plugin, Teams: teamsDir}
+	}
+	teamStore, err := teams.Open(db, reg.Load, teamsDir, func(path string) error {
+		_, err := hostop.Trash(path, filepath.Join(home, "trash"))
+		return err
+	})
+	if err != nil {
+		return err
+	}
 	d.OnPrompt = l.Prompted
 	if settings.ResumeAgents() {
 		d.Resume = l.ResumeCmd
@@ -330,7 +347,7 @@ func serve(sock, handed string) error {
 	if err != nil {
 		return err
 	}
-	reloadOnRemove(reg, localStore, tickets, autos)
+	reloadOnRemove(reg, localStore, tickets, autos, teamStore)
 	boardScheduler := &board.Scheduler{Store: tickets, Now: time.Now, Watch: board.AgentWatcher(d.Agents),
 		Start: func(requestID string, t proto.Ticket, created func(string)) launch.Result {
 			return l.Create(launch.Who{Owner: true, Key: "board:" + t.ID}, requestID, board.Spec(t, requestID), func(string, string) {}, func(c launch.Creating) { created(c.Cwd) })
@@ -342,7 +359,7 @@ func serve(sock, handed string) error {
 	}
 	o.host.Sched = schedules{store: autos, scheduler: scheduler}
 	o.server.Hooks = hooks(schedules{store: autos, scheduler: scheduler})
-	ws := &wsserver.Server{Orch: o.engine, Owners: ownerTokens, Devices: devs, Pairing: pairs, Host: pairHost, MacName: computerName(hostname), Hostname: hostname, Agents: d.Agents, Broker: d.Broker, Hub: h, Monitor: mon, Events: evs, AskOpen: d.AskOpen, Projects: func() []proto.Project { return worktree.Projects(reg.Load()) }, Launch: l, Names: worktreeNames, Version: versionString(), Automations: autos, Scheduler: scheduler, Board: tickets, Locals: localStore, Registry: reg, Terminals: d.Terminals, Retitle: d.Retitle, Settings: settings, TerminalHost: d, Git: gitview.New(d.LoginEnv), Skills: skillStore}
+	ws := &wsserver.Server{Orch: o.engine, Owners: ownerTokens, Devices: devs, Pairing: pairs, Host: pairHost, MacName: computerName(hostname), Hostname: hostname, Agents: d.Agents, Broker: d.Broker, Hub: h, Monitor: mon, Events: evs, AskOpen: d.AskOpen, Projects: func() []proto.Project { return worktree.Projects(reg.Load()) }, Launch: l, Names: worktreeNames, Version: versionString(), Automations: autos, Scheduler: scheduler, Board: tickets, Locals: localStore, Teams: teamStore, Scratches: filepath.Join(config.SharedHome(), "sessions"), Registry: reg, Terminals: d.Terminals, Retitle: d.Retitle, Settings: settings, TerminalHost: d, Git: gitview.New(d.LoginEnv), Skills: skillStore}
 	if hm := openHosts(ctx, db, home, d.LoginEnv, ws.MacName, mirror{o}); hm != nil {
 		ws.Hosts = &wsserver.Hosts{Manager: hm}
 		o.host.Hosts, o.host.Envs = hm, environments{hm, o.host.Registry}

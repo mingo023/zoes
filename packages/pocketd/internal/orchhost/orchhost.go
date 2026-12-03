@@ -18,6 +18,7 @@ import (
 
 	"pocketd/internal/acp"
 	"pocketd/internal/agent"
+	"pocketd/internal/bots"
 	"pocketd/internal/broker"
 	"pocketd/internal/catalog"
 	"pocketd/internal/gitcmd"
@@ -313,6 +314,7 @@ func (h *Host) launch(e orch.Effect, p orch.LaunchPayload) (map[string]any, erro
 	}
 	spec := proto.LaunchSpec{Provider: p.Agent, Model: p.Model, Effort: p.Effort, Access: p.Access, Plan: h.planning(p.Parent), Prompt: p.Prompt, Project: project, Chat: p.Chat && providers.Get(p.Agent) != nil}
 	spec.Prompt = firstPrompt(p.Context, p.Prompt)
+	spec.Bot = h.bot(p)
 	if p.Fork != "" {
 		src, err := h.agent(p.Fork)
 		if err != nil {
@@ -347,6 +349,18 @@ func (h *Host) launch(e orch.Effect, p orch.LaunchPayload) (map[string]any, erro
 		}
 	}
 	return map[string]any{"childId": r.AgentID, "targetId": r.AgentID}, nil
+}
+
+// bot is the Bot p hires, in its parent's Team when the parent is in one; nil when p hires none.
+func (h *Host) bot(p orch.LaunchPayload) *bots.Bot {
+	if p.Bot == "" {
+		return nil
+	}
+	b := &bots.Bot{Role: bots.Role(p.Bot)}
+	if a, err := h.Registry.Get(p.Parent); err == nil && a.Summary().Bot != nil {
+		b.Team = a.Summary().Bot.Team
+	}
+	return b
 }
 
 // firstPrompt is what a session started from a context block is first told: the block, then the prompt.

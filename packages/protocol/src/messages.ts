@@ -14,6 +14,7 @@ import { FsClient, FsServer } from "./fs.js";
 import { PushClient } from "./push.js";
 import { HostsClient, HostsServer } from "./hosts.js";
 import { RegistryClient, RegistryServer } from "./registry.js";
+import { TeamClient, TeamServer } from "./teams.js";
 
 export const ProjectListRequest = Schema.Struct({ type: Schema.Literal("project.list"), id: Schema.String });
 export const Worktree = Schema.Struct({ name: Schema.String, path: Schema.String, branch: Schema.String, isMain: Schema.Boolean, createdAt: Schema.optional(Schema.Number) });
@@ -182,6 +183,7 @@ export const ClientMessage = Schema.Union(
   ...FsClient,
   ...PushClient,
   ...HostsClient,
+  ...TeamClient,
 );
 export type ClientMessage = typeof ClientMessage.Type;
 
@@ -313,6 +315,7 @@ export const ServerMessage = Schema.Union(
   ...GhServer,
   ...FsServer,
   ...HostsServer,
+  ...TeamServer,
 );
 export type ServerMessage = typeof ServerMessage.Type;
 
