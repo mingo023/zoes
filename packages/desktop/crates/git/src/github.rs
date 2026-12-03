@@ -32,7 +32,6 @@ pub struct Pr {
     pub additions: u32,
     pub deletions: u32,
     pub commits: Vec<PrCommit>,
-    pub files: Vec<PrFile>,
     /// What was said on the PR itself, outside any review.
     pub notes: Vec<Note>,
     /// Every review submitted, oldest first; a reply in a thread submits one with no body.
@@ -52,13 +51,6 @@ pub struct PrCommit {
     pub subject: String,
     pub author: String,
     pub at: u64,
-}
-
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct PrFile {
-    pub path: String,
-    pub additions: u32,
-    pub deletions: u32,
 }
 
 /// A comment on the PR itself; one still being posted has no `id`.
@@ -165,7 +157,7 @@ pub enum GhProblem {
     Failed,
 }
 
-const VIEW_FIELDS: &str = "number,title,url,state,isDraft,statusCheckRollup,reviewDecision,latestReviews,reviewRequests,mergeable,mergeStateStatus,headRefOid,baseRefName,body,author,createdAt,labels,additions,deletions,commits,files,comments,reviews";
+const VIEW_FIELDS: &str = "number,title,url,state,isDraft,statusCheckRollup,reviewDecision,latestReviews,reviewRequests,mergeable,mergeStateStatus,headRefOid,baseRefName,body,author,createdAt,labels,additions,deletions,commits,comments,reviews";
 
 /// The branch name on the remote, without `origin/`.
 pub fn base_branch(base: &str) -> &str {
@@ -553,7 +545,6 @@ fn parse(json: &str) -> Option<Pr> {
                 at: stamp(&c["authoredDate"]),
             })
             .collect(),
-        files: list(&v["files"]).map(|f| PrFile { path: str(&f["path"]), additions: count(&f["additions"]), deletions: count(&f["deletions"]) }).collect(),
         notes: list(&v["comments"])
             .map(|c| Note { id: str(&c["id"]), author: author(&c["author"]), body: str(&c["body"]), at: stamp(&c["createdAt"]), url: str(&c["url"]) })
             .collect(),
@@ -835,7 +826,7 @@ mod tests {
             {"author":{"login":"BagToad"},"body":"","id":"PRR_kwDODKw3uc8AAAABYlVB6Q","state":"APPROVED","submittedAt":"2026-11-17T18:59:36Z"}]}"#;
 
     #[test]
-    fn a_pr_reads_its_description_author_labels_size_commits_and_files() {
+    fn a_pr_reads_its_description_author_labels_size_and_commits() {
         let pr = view_result(Ok(DETAIL.into())).unwrap().unwrap();
         assert_eq!((pr.author.as_str(), pr.opened, pr.additions, pr.deletions), ("babakks", 1_794_937_463_000, 407, 62));
         assert!(pr.body.ends_with("## Summary"));
@@ -845,7 +836,6 @@ mod tests {
             (commit.oid.as_str(), commit.subject.as_str(), commit.author.as_str(), commit.at),
             ("4be67a7009cd25fb24704b462e8a7f5dabba13f0", "fix(eventstream): split a buffered line after a skipped LF", "babakks", 1_794_936_158_000)
         );
-        assert_eq!(pr.files, [PrFile { path: "evals/src/commands.test.ts".into(), additions: 10, deletions: 1 }]);
     }
 
     #[test]

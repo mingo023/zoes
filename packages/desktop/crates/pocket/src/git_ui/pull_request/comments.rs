@@ -1,7 +1,8 @@
 use super::PrSide;
 use super::body::selectable_text;
-use super::card::{pill, small, small_with, thread_chip};
-use super::{opening, spot};
+use super::card::{pill, small, thread_chip};
+use super::conversation::{button, fade_in, field, key_hint};
+use super::{opening, place, spot};
 use crate::util::{ago, now_ms};
 use git::github::{Comment, Pr, Thread, ThreadState};
 use gpui_kit::component::input::Textarea;
@@ -40,36 +41,32 @@ fn numbered_tail(hunk: &str, n: usize) -> Vec<(Option<u32>, char, &str)> {
     lines.split_off(lines.len().saturating_sub(n))
 }
 
+/// The last lines of the code a thread is on, numbered in the new file.
 fn code(t: &Thread) -> Option<Div> {
     let lines = numbered_tail(t.comments.first().map_or("", |c| c.hunk.as_str()), 3);
     (!lines.is_empty()).then(|| {
-        div().py(px(3.)).bg(FILL_2).font_family(MONO).text_size(px(11.5)).overflow_hidden().children(lines.into_iter().map(|(n, kind, text)| {
-            let (bg, fg, edge) = match kind {
-                '+' => (Some(DIFF_ADD_BG), DIFF_ADD_TEXT, Some(SUCCESS)),
-                '-' => (Some(DIFF_DEL_BG), DIFF_DEL_TEXT, Some(FAILED)),
-                _ => (None, TEXT_2, None),
-            };
-            div()
-                .h(px(18.))
-                .flex()
-                .items_center()
-                .whitespace_nowrap()
-                .text_color(fg)
-                .when_some(bg, |d, bg| d.bg(bg))
-                .when_some(edge, |d, edge| d.border_l_2().border_color(edge))
-                .child(div().w(px(34.)).flex_none().pr(px(10.)).flex().justify_end().text_color(TEXT_4).children(n.map(|n| n.to_string())))
-                .child(text.to_string())
-        }))
+        div().py(px(4.)).bg(WELL).border_b_1().border_color(SEPARATOR).font_family(MONO).text_size(px(11.5)).line_height(px(18.)).children(
+            lines.into_iter().map(|(n, kind, text)| {
+                let (bg, sign) = match kind {
+                    '+' => (Some(DIFF_ADD_BG), SUCCESS_TEXT),
+                    '-' => (Some(DIFF_DEL_BG), FAILED_TEXT),
+                    _ => (None, TEXT_3),
+                };
+                div()
+                    .flex()
+                    .whitespace_nowrap()
+                    .text_color(TEXT)
+                    .when_some(bg, |d, bg| d.bg(bg))
+                    .child(div().w(px(34.)).flex_none().pr(px(6.)).flex().justify_end().text_color(TEXT_3).children(n.map(|n| n.to_string())))
+                    .child(div().w(px(16.)).flex_none().flex().justify_center().text_color(sign).child(if kind == ' ' {
+                        String::new()
+                    } else {
+                        kind.to_string()
+                    }))
+                    .child(div().flex_1().min_w_0().pr(px(8.)).truncate().child(text.to_string()))
+            }),
+        )
     })
-}
-
-fn path_line(t: &Thread) -> Div {
-    let cut = t.path.rfind('/').map_or(0, |i| i + 1);
-    div()
-        .min_w_0()
-        .flex()
-        .child(div().min_w_0().truncate().child(t.path[..cut].to_string()))
-        .child(div().flex_none().text_color(TEXT_2).child(t.path[cut..].to_string()))
 }
 
 /// The replies a long thread folds away: all between its opening and its last `LATEST_SHOWN`, once that is at least two. `None` when it shows whole.
@@ -268,7 +265,7 @@ impl PrSide {
         frame(div().id(("pr-thread", i))).py(px(10.)).flex().flex_col().gap(px(8.)).child(top).children(said).child(foot).into_any_element()
     }
 
-    /// A thread in the Conversation, under the review that opened it: its file and line, the code, what was said, and what to do with it. A resolved one folds to a line.
+    /// A thread in the Conversation: its file and line, the code, what was said, and what to do with it. A resolved one folds to a line.
     pub(super) fn conv_thread(&self, i: usize, shown: &Shown, t: &Thread, cx: &mut Context<Self>) -> AnyElement {
         let (agent, can_send, now) = (shown.agent, shown.can_send, now_ms());
         let state = t.state(self.track.thread_sent(shown.tree, shown.pr, &t.id));
@@ -279,134 +276,190 @@ impl PrSide {
                 cx.notify();
             })
         };
-        let frame = |d: Stateful<Div>| d.mx(px(8.)).mb(px(8.)).rounded(px(9.)).border(px(0.5)).border_color(SEPARATOR_STRONG).overflow_hidden();
-        let outdated = t.outdated.then(|| pill("Outdated", FILL_3, TEXT_3).font_weight(FontWeight::MEDIUM));
+        let frame = |d: Stateful<Div>| d.flex().flex_col().rounded(px(10.)).border_1().border_color(SEPARATOR).bg(CARD).overflow_hidden();
+        let outdated = t.outdated.then(|| pill("Outdated", FILL_2, TEXT_2));
         if state == ThreadState::Resolved && !whole {
-            let n = t.comments.len();
             return frame(div().id(("pr-thread-min", i)))
-                .h(px(32.))
-                .px(px(10.))
-                .flex()
-                .items_center()
-                .gap(px(7.))
-                .cursor_pointer()
-                .hover(|s| s.bg(FILL_1))
-                .text_size(px(11.5))
-                .text_color(TEXT_3)
-                .child(ui::seal(13.))
-                .child(div().min_w_0().truncate().font_family(MONO).child(spot(t)))
-                .children(outdated)
-                .child(div().flex_1())
-                .child(div().flex_none().child(if n == 1 { "1 comment".to_string() } else { format!("{n} comments") }))
-                .child(icon("chevron-right", 12., TEXT_3))
+                .child(
+                    div()
+                        .id(("pr-thread-fold", i))
+                        .h(px(36.))
+                        .px(px(10.))
+                        .flex()
+                        .items_center()
+                        .gap(px(8.))
+                        .bg(FILL_1)
+                        .cursor_pointer()
+                        .hover(|s| s.bg(FILL_2))
+                        .active(|s| s.bg(FILL_3))
+                        .text_size(px(12.5))
+                        .text_color(TEXT_3)
+                        .child(icon("file", 16., TEXT_3))
+                        .child(div().flex_none().font_family(MONO).text_size(px(12.)).text_color(TEXT_2).child(spot(t)))
+                        .children(thread_chip(state))
+                        .children(outdated)
+                        .child(div().flex_1().min_w_0().truncate().child(opening(t)))
+                        .child(icon("chevron-down", 14., TEXT_3)),
+                )
                 .on_click(toggle(t.id.clone()))
                 .into_any_element();
         }
         let view = t.id.clone();
+        let path = div()
+            .id(("pr-thread-path", i))
+            .flex_1()
+            .min_w_0()
+            .h(px(28.))
+            .px(px(4.))
+            .flex()
+            .items_center()
+            .gap(px(7.))
+            .rounded(px(7.))
+            .cursor_pointer()
+            .hover(|s| s.bg(FILL_2))
+            .active(|s| s.bg(FILL_3))
+            .child(icon("file", 16., TEXT_3))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .text_ellipsis_start()
+                    .whitespace_nowrap()
+                    .overflow_hidden()
+                    .font_family(MONO)
+                    .text_size(px(12.))
+                    .text_color(TEXT_2)
+                    .child(place(t)),
+            )
+            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.view_thread(&view, cx)));
         let head = div()
-            .id(("pr-thread-head", i))
-            .h(px(30.))
-            .pl(px(10.))
-            .pr(px(6.))
+            .h(px(36.))
+            .px(px(6.))
             .flex()
             .items_center()
             .gap(px(6.))
-            .rounded_t(px(8.5))
             .bg(FILL_1)
-            .cursor_pointer()
-            .font_family(MONO)
-            .text_size(px(11.5))
-            .text_color(TEXT_3)
-            .child(icon("file", 12., TEXT_3))
-            .child(path_line(t))
-            .children(t.line.map(|l| div().flex_none().child(format!("L{l}"))))
+            .border_b_1()
+            .border_color(SEPARATOR)
+            .child(path)
             .children(outdated)
-            .child(div().flex_1())
             .children(thread_chip(state))
-            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.view_thread(&view, cx)));
-        let said = |c: &Comment| {
+            .when(state == ThreadState::Resolved, |d| {
+                d.child(
+                    div()
+                        .id(("pr-collapse", i))
+                        .size(px(24.))
+                        .flex()
+                        .flex_none()
+                        .items_center()
+                        .justify_center()
+                        .rounded(px(7.))
+                        .cursor_pointer()
+                        .hover(|s| s.bg(FILL_2))
+                        .child(icon("chevron-up", 14., TEXT_3))
+                        .on_click(toggle(t.id.clone())),
+                )
+            });
+        let said = |c: &Comment, first: bool| {
             let name = div()
+                .min_h(px(28.))
                 .flex()
                 .items_center()
-                .gap(px(6.))
+                .gap(px(7.))
+                .text_size(px(13.))
+                .text_color(TEXT_2)
+                .child(self.face(&c.author, 24.))
                 .child(div().font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child(c.author.clone()))
-                .child(div().text_size(px(11.5)).text_color(TEXT_4).child(ago(c.at as i64, now)));
+                .child(format!("· {}", ago(c.at as i64, now)));
             div()
-                .pt(px(9.))
+                .pt(px(10.))
                 .px(px(10.))
-                .flex()
-                .gap(px(8.))
-                .text_size(px(12.5))
-                .line_height(px(18.))
-                .text_color(TEXT_BODY)
-                .child(self.face(&c.author, 20.))
-                .child(div().flex_1().min_w_0().flex().flex_col().gap(px(1.)).child(name).child(comment_text(t, c)))
+                .pb(px(8.))
+                .when(!first, |d| d.border_t_1().border_color(SEPARATOR))
+                .child(name)
+                .child(div().mt(px(6.)).text_size(px(13.5)).line_height(px(20.)).text_color(TEXT).child(comment_text(t, c)))
                 .into_any_element()
         };
         let rows: Vec<AnyElement> = match folded_replies(t.comments.len(), whole) {
-            None => t.comments.iter().map(said).collect(),
+            None => t.comments.iter().enumerate().map(|(k, c)| said(c, k == 0)).collect(),
             Some(hidden) => {
+                let faces = authors(&t.comments[hidden.clone()])
+                    .into_iter()
+                    .take(3)
+                    .enumerate()
+                    .map(|(k, a)| self.face(a, 20.).shadow(vec![ui::ring(CARD, 2.)]).when(k > 0, |d| d.ml(px(-4.))));
                 let more = div()
                     .id(("pr-more", i))
-                    .mt(px(6.))
-                    .ml(px(38.))
-                    .mr(px(10.))
+                    .h(px(36.))
+                    .px(px(10.))
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .border_t_1()
+                    .border_b_1()
+                    .border_color(SEPARATOR)
+                    .bg(FILL_1)
                     .cursor_pointer()
-                    .text_size(px(12.))
-                    .text_color(TEXT_3)
-                    .hover(|s| s.text_color(TEXT))
-                    .child(format!("Show {} more replies", hidden.len()))
+                    .hover(|s| s.bg(FILL_2))
+                    .active(|s| s.bg(FILL_3))
+                    .text_size(px(12.5))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(INDIGO)
+                    .child(div().flex().children(faces))
+                    .child(format!("{} more replies", hidden.len()))
                     .on_click(toggle(t.id.clone()));
-                t.comments.first().map(said).into_iter().chain([more.into_any_element()]).chain(t.comments[hidden.end..].iter().map(said)).collect()
+                t.comments
+                    .first()
+                    .map(|c| said(c, true))
+                    .into_iter()
+                    .chain([more.into_any_element()])
+                    .chain(t.comments[hidden.end..].iter().map(|c| said(c, true)))
+                    .collect()
             }
         };
         let id = t.id.clone();
         let foot = if self.replying.as_deref() == Some(t.id.as_str()) {
             let ready = !self.reply.read(cx).value().trim().is_empty();
-            let send = small("pr-reply-send", Variant::Primary, "Reply")
-                .when(!ready, |d| d.opacity(0.5).cursor_default())
+            let send = button("pr-reply-send", "Reply", true)
+                .when(!ready, |d| d.opacity(0.45).cursor_default())
                 .when(ready, |d| d.on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.send_reply(window, cx))));
             let actions = div()
-                .px(px(6.))
-                .pt(px(4.))
-                .pb(px(6.))
+                .mt(px(8.))
                 .flex()
                 .items_center()
-                .gap(px(4.))
-                .child(div().flex_1().pl(px(4.)).text_size(px(11.)).text_color(TEXT_4).child(ui::os_keys("⌘↩")))
-                .child(
-                    small("pr-reply-cancel", Variant::Ghost, "Cancel").on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.cancel_reply(window, cx))),
-                )
+                .justify_end()
+                .gap(px(6.))
+                .child(key_hint("reply"))
+                .child(button("pr-reply-cancel", "Cancel", false).on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.cancel_reply(window, cx))))
                 .child(send);
-            let field = div().px(px(10.)).pt(px(8.)).text_size(px(12.5)).child(Textarea::new(&self.reply).appearance(false));
-            div()
-                .mt(px(8.))
-                .mr(px(8.))
-                .mb(px(8.))
-                .ml(px(36.))
-                .rounded(px(8.))
-                .bg(FILL_2)
-                .shadow(vec![ui::ring(SEPARATOR_STRONG, 0.5)])
-                .child(field)
-                .child(actions)
+            fade_in("pr-reply-in", div().px(px(10.)).pb(px(10.)).child(field(58.).child(Textarea::new(&self.reply).appearance(false))).child(actions))
+                .into_any_element()
         } else {
             let reply = {
                 let id = id.clone();
-                small_with(("pr-reply", i), Variant::Ghost, "reply", "Reply")
+                button(("pr-reply", i), "Reply", false)
+                    .px(px(9.))
                     .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.start_reply(id.clone(), window, cx)))
             };
-            let send = (can_send && state == ThreadState::Open).then(|| {
+            let resolved = state == ThreadState::Resolved;
+            let resolve = {
                 let id = id.clone();
-                small(("pr-thread-send", i), Variant::Secondary, format!("Send to {agent}"))
+                button(("pr-resolve", i), if resolved { "Reopen" } else { "Resolve" }, state == ThreadState::Replied)
+                    .px(px(9.))
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.resolve_thread(id.clone(), !resolved, true, cx)))
+            };
+            let send = (can_send && state == ThreadState::Open).then(|| {
+                button(("pr-thread-send", i), format!("Send to {agent}"), true)
+                    .flex_1()
+                    .min_w_0()
+                    .px(px(9.))
                     .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.send_fix(&[], std::slice::from_ref(&id), cx)))
             });
-            let resolved = state == ThreadState::Resolved;
-            let resolve = small(("pr-resolve", i), Variant::Ghost, if resolved { "Reopen" } else { "Resolve" })
-                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.resolve_thread(id.clone(), !resolved, true, cx)));
-            div().pt(px(8.)).pr(px(8.)).pb(px(8.)).pl(px(36.)).flex().gap(px(4.)).child(reply).children(send).child(div().flex_1()).child(resolve)
+            let fixing = (state == ThreadState::Sent).then(|| div().ml_auto().flex().items_center().children(thread_chip(state)));
+            div().pt(px(4.)).px(px(10.)).pb(px(10.)).flex().gap(px(5.)).child(reply).child(resolve).children(send).children(fixing).into_any_element()
         };
         frame(div().id(("pr-thread", i)))
-            .when(state == ThreadState::Resolved, |d| d.opacity(0.72))
+            .when(state == ThreadState::Resolved, |d| d.opacity(0.7))
             .child(head)
             .children(code(t))
             .children(rows)

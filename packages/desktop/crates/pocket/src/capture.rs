@@ -10,7 +10,7 @@ use crate::explorer::menu::{Arrow, TreeMenu};
 use crate::explorer::toast::Notice;
 use crate::git_ui::diff::At;
 use crate::git_ui::graph::Graph;
-use crate::git_ui::pull_request::PrTab;
+use crate::git_ui::pull_request::PrView;
 use crate::modals::new_session::picker::Picker;
 use crate::settings::Section;
 use crate::sidebar::header::HeaderMenu;
@@ -20,7 +20,7 @@ use crate::updates::Update;
 use agents::providers;
 use chat::{Block, Command, Row, ToolKind};
 use git::Kind;
-use git::github::{Check, Checks, Comment, Label, Mergeable, Note, Outcome, Pr, PrCommit, PrFile, PrState, Review, Submitted, Thread};
+use git::github::{Check, Checks, Comment, Label, Mergeable, Note, Outcome, Pr, PrCommit, PrState, Review, Submitted, Thread};
 use gpui_kit::component::Root;
 use gpui_kit::*;
 use serde_json::json;
@@ -42,7 +42,7 @@ const RICH: &str = "Plan for the **parser** fix, see https://docs.rs/nom and [th
 const RICH_SENT: &str = "Fix the **parser**, see [the notes](https://example.com/notes)\n- [x] read `lexer.rs`\n```rust\nfn quiet() {}\n```";
 const RICH_FILE: &str = "/repo/docs/Parser notes.pdf";
 
-const STEPS: [(&str, Step); 357] = [
+const STEPS: [(&str, Step); 359] = [
     ("session", session),
     ("chat", chat_session),
     ("delegate", |d, window, cx| {
@@ -1260,7 +1260,6 @@ const STEPS: [(&str, Step); 357] = [
             at: ago(mins),
         };
         let commit = |oid: &str, subject: &str, mins: u64| PrCommit { oid: oid.into(), subject: subject.into(), author: "minhngo".into(), at: ago(mins) };
-        let file = |path: &str, additions: u32, deletions: u32| PrFile { path: path.into(), additions, deletions };
         let run = |name: &str, outcome: Outcome| Check { name: name.into(), outcome, url: "https://github.com/acme/app/actions/runs/1".into() };
         let pr = Pr {
             number: 128,
@@ -1286,7 +1285,6 @@ const STEPS: [(&str, Step); 357] = [
             additions: 42,
             deletions: 17,
             commits: vec![commit("a1b2c3d4e5", "Reveal the terminal once the session restores", 170), commit("b2c3d4e5f6", "Drop the fixed reveal timeout", 12)],
-            files: vec![file("hooks/use-restore-preview.ts", 30, 12), file("components/terminal-pane.tsx", 12, 5)],
             notes: vec![Note { id: "c1".into(), author: "linh".into(), body: "Does this also cover a session restored from another machine?".into(), at: ago(60), url: "https://github.com/acme/app/pull/128#issuecomment-1".into() }],
             submitted: vec![review("r1", "linh", Review::None, "", 90), review("r2", "hoang", Review::ChangesRequested, "Close, but the first frame is still stale on a cold start.", 40)],
             ..Pr::default()
@@ -1363,19 +1361,26 @@ const STEPS: [(&str, Step); 357] = [
     ("pr-side", |d, _, cx| d.show_pr_side(cx)),
     ("pr-checks", |d, _, cx| {
         d.pr.update(cx, |p, cx| {
-            p.track.tab = PrTab::Checks;
+            p.track.toggle_checks();
             cx.notify();
         })
     }),
-    ("pr-commits", |d, _, cx| {
+    ("pr-conversation", |d, _, cx| d.pr.update(cx, |p, cx| p.show_view(PrView::Conversation, cx))),
+    ("pr-reviewers", |d, _, cx| {
         d.pr.update(cx, |p, cx| {
-            p.track.tab = PrTab::Commits;
+            p.reviewers_menu = true;
             cx.notify();
         })
     }),
-    ("pr-files", |d, _, cx| {
+    ("pr-methods", |d, _, cx| {
         d.pr.update(cx, |p, cx| {
-            p.track.tab = PrTab::Files;
+            p.merge_menu = true;
+            cx.notify();
+        })
+    }),
+    ("pr-status-menu", |d, _, cx| {
+        d.pr.update(cx, |p, cx| {
+            p.status_menu = true;
             cx.notify();
         })
     }),
@@ -2135,8 +2140,7 @@ fn reset(d: &mut Desktop, window: &mut Window, cx: &mut Context<Desktop>) {
     d.creates.update(cx, |c, _| c.list.clear());
     d.graph.update(cx, |g, _| *g = Graph::default());
     d.pr.update(cx, |p, cx| {
-        p.track.tab = PrTab::default();
-        p.track.all = false;
+        (p.track.view, p.track.all, p.track.checks_open) = (PrView::Main, false, false);
         cx.notify();
     });
     d.agents.names.clear();

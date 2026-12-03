@@ -1,4 +1,4 @@
-use super::{NoPr, PrEvent, PrFrame, PrSide, PrTab, Undo, conflict_prompt, fix_prompt, from_commits};
+use super::{NoPr, PrEvent, PrFrame, PrSide, PrView, Undo, conflict_prompt, fix_prompt, from_commits};
 use crate::chat::Route;
 use crate::desktop::Desktop;
 use crate::desktop::chrome::Side;
@@ -71,10 +71,6 @@ impl Desktop {
         match ev {
             PrEvent::Refresh => self.refresh_pr(cx),
             PrEvent::OpenUrl(url) => self.open_pr(url.clone(), window, cx),
-            PrEvent::OpenFile(path) => {
-                let Some(base) = self.shown_pr(cx).map(|(_, pr)| self.pr_base(pr)) else { return };
-                self.open_doc(Doc::PrFile { base, path: path.clone() }, false, cx);
-            }
             PrEvent::OpenComposer => self.open_pr_composer(window, cx),
             PrEvent::Write => self.write_pr(window, cx),
             PrEvent::Create => self.create_pr(window, cx),
@@ -93,6 +89,10 @@ impl Desktop {
             PrEvent::ViewThread(id) => self.view_thread(id, cx),
             PrEvent::DeleteMerged(tree) => self.delete_merged(tree, cx),
             PrEvent::Undo => self.undo_pr(cx),
+            PrEvent::ShowChanges => {
+                self.side = Side::Changes;
+                cx.notify();
+            }
         }
     }
 
@@ -258,10 +258,7 @@ impl Desktop {
         let Some((_, pr)) = self.shown_pr(cx) else { return };
         let Some(t) = pr.threads.iter().find(|t| t.id == id) else { return };
         if t.outdated || t.line.is_none() {
-            self.pr.update(cx, |p, cx| {
-                p.track.tab = PrTab::Conversation;
-                cx.notify();
-            });
+            self.pr.update(cx, |p, cx| p.show_view(PrView::Conversation, cx));
             return self.show_pr_side(cx);
         }
         let doc = Doc::PrFile { base: self.pr_base(pr), path: t.path.clone() };

@@ -1,4 +1,5 @@
 use crate::chat::selectable::selectable;
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use theme::*;
 
@@ -117,29 +118,46 @@ pub(crate) fn selectable_text(id: impl Into<ElementId>, text: impl Into<SharedSt
     selectable(id, text, layout, styled)
 }
 
-pub(crate) fn body_view(selection_scope: &str, md: &str) -> Div {
+/// `md` as the panel's prose; `small` inside a comment.
+pub(crate) fn body_view(selection_scope: &str, md: &str, small: bool) -> Div {
+    let (size, line, heading) = if small { (13.5, 20., 14.) } else { (14., 21., 15.) };
     let blocks = blocks(md);
     let views = blocks.iter().enumerate().map(|(i, b)| {
         let text = |t: String| selectable_text(SharedString::from(format!("{selection_scope}:{i}")), t);
         let view = match b.clone() {
-            Block::Heading(t) => div().text_size(px(13.5)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child(text(t)),
+            Block::Heading(t) => div().text_size(px(heading)).line_height(px(20.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child(text(t)),
             Block::Para(t) => div().child(text(t)),
-            Block::Task(done, t) => {
-                div().py(px(2.)).flex().items_start().gap(px(8.)).child(ui::checkbox(done).mt(px(3.))).child(div().flex_1().min_w_0().child(text(t)))
-            }
+            Block::Task(done, t) => div()
+                .py(px(2.))
+                .flex()
+                .items_start()
+                .gap(px(9.))
+                .when(done, |d| d.text_color(TEXT_2))
+                .child(ui::checkbox(done).mt(px(3.)))
+                .child(div().flex_1().min_w_0().child(text(t))),
             Block::Bullet(t) => div()
                 .py(px(2.))
                 .flex()
                 .items_start()
-                .gap(px(8.))
-                .child(div().flex_none().text_color(TEXT_4).child("•"))
+                .child(div().w(px(18.)).h(px(line)).flex_none().pl(px(5.)).flex().items_center().child(ui::dot(5., TEXT_3)))
                 .child(div().flex_1().min_w_0().child(text(t))),
-            Block::Quote(t) => div().pl(px(8.)).border_l_2().border_color(SEPARATOR_STRONG).text_color(TEXT_3).child(text(t)),
-            Block::Code(t) => div().px(px(8.)).py(px(6.)).rounded(px(7.)).bg(FILL_2).font_family(MONO).text_size(px(11.5)).text_color(TEXT_2).child(text(t)),
+            Block::Quote(t) => div().pl(px(10.)).border_l_2().border_color(SEPARATOR_STRONG).text_color(TEXT_2).child(text(t)),
+            Block::Code(t) => div()
+                .px(px(12.))
+                .py(px(8.))
+                .rounded(px(10.))
+                .bg(WELL)
+                .border_1()
+                .border_color(SEPARATOR)
+                .font_family(MONO)
+                .text_size(px(12.))
+                .line_height(px(18.))
+                .text_color(TEXT)
+                .child(text(t)),
         };
         view.mt(px(space(i.checked_sub(1).map(|k| &blocks[k]), b)))
     });
-    div().flex().flex_col().text_size(px(13.)).line_height(px(19.)).text_color(TEXT_BODY).children(views)
+    div().flex().flex_col().text_size(px(size)).line_height(px(line)).text_color(TEXT).children(views)
 }
 
 #[cfg(test)]
