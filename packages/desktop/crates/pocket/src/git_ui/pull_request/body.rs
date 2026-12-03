@@ -12,6 +12,70 @@ pub(crate) enum Block {
     Bullet(String),
     Quote(String),
     Code(String),
+    Pictures(Vec<Picture>),
+}
+
+/// An image the Markdown shows, as `![alt](url)` or `<img src alt>`.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Picture {
+    pub(crate) alt: String,
+    pub(crate) url: String,
+}
+
+/// `line` without its images, and the images in the order written; a linked image counts as the image.
+fn take_pictures(line: &str) -> (String, Vec<Picture>) {
+    let (mut rest, mut found) = (line.to_string(), Vec::new());
+    while let Some(at) = rest.find("![") {
+        let Some(mid) = rest[at..].find("](").map(|i| at + i) else { break };
+        let Some(end) = rest[mid..].find(')').map(|i| mid + i) else { break };
+        let url = rest[mid + 2..end].split_whitespace().next().unwrap_or_default().to_string();
+        found.push(Picture { alt: rest[at + 2..mid].to_string(), url });
+        let linked = at > 0 && rest[..at].ends_with('[') && rest[end + 1..].starts_with("](");
+        let (from, to) = match rest[end + 1..].find(')').filter(|_| linked) {
+            Some(close) => (at - 1, end + 1 + close + 1),
+            None => (at, end + 1),
+        };
+        rest.replace_range(from..to, "");
+    }
+    while let Some(at) = rest.to_ascii_lowercase().find("<img") {
+        let end = rest[at..].find('>').map_or(rest.len(), |i| at + i + 1);
+        let tag = &rest[at..end];
+        if let Some(url) = attribute(tag, "src") {
+            found.push(Picture { alt: attribute(tag, "alt").unwrap_or_default(), url });
+        }
+        rest.replace_range(at..end, "");
+    }
+    if !found.is_empty() {
+        rest = rest.split_whitespace().collect::<Vec<_>>().join(" ");
+    }
+    (rest.trim().to_string(), found)
+}
+
+/// The value of `name="…"` or `name='…'` in an HTML tag.
+fn attribute(tag: &str, name: &str) -> Option<String> {
+    let lower = tag.to_ascii_lowercase();
+    let mut from = 0;
+    while let Some(at) = lower[from..].find(name).map(|i| from + i) {
+        from = at + name.len();
+        let starts_word = lower[..at].ends_with(char::is_whitespace);
+        let value = lower[from..].trim_start().strip_prefix('=').map(str::trim_start).filter(|_| starts_word);
+        let Some(quote) = value.and_then(|v| v.chars().next()).filter(|c| matches!(c, '"' | '\'')) else { continue };
+        let start = tag.len() - value.unwrap_or_default().len() + 1;
+        let len = tag[start..].find(quote)?;
+        return Some(tag[start..start + len].to_string());
+    }
+    None
+}
+
+/// Adds `pictures` to the images just before, so images written one after another show as one group.
+fn push_pictures(out: &mut Vec<Block>, pictures: Vec<Picture>) {
+    if pictures.is_empty() {
+        return;
+    }
+    match out.last_mut() {
+        Some(Block::Pictures(last)) => last.extend(pictures),
+        _ => out.push(Block::Pictures(pictures)),
+    }
 }
 
 /// The blocks of `md`, leaving out HTML comments and lines that are only a tag, as templates and bots leave.
@@ -20,7 +84,10 @@ pub(crate) fn blocks(md: &str) -> Vec<Block> {
     let (mut comment, mut code): (bool, Option<Vec<&str>>) = (false, None);
     // A paragraph runs on until a blank line.
     let mut joins = false;
+    // Images found beside text, shown after the line they were on.
+    let mut pending = Vec::new();
     for line in md.lines() {
+        push_pictures(&mut out, std::mem::take(&mut pending));
         let t = line.trim();
         let joined = std::mem::replace(&mut joins, false);
         if let Some(lines) = code.as_mut() {
@@ -42,6 +109,13 @@ pub(crate) fn blocks(md: &str) -> Vec<Block> {
         }
         if t.starts_with("```") {
             code = Some(Vec::new());
+            continue;
+        }
+        let (rest, pictures) = take_pictures(t);
+        let t = rest.as_str();
+        pending = pictures;
+        if t.is_empty() && !pending.is_empty() {
+            push_pictures(&mut out, std::mem::take(&mut pending));
             continue;
         }
         let block = match () {
@@ -73,6 +147,7 @@ pub(crate) fn blocks(md: &str) -> Vec<Block> {
         };
         out.extend(block);
     }
+    push_pictures(&mut out, pending);
     if let Some(lines) = code {
         out.push(Block::Code(lines.join("\n")));
     }
@@ -119,50 +194,89 @@ pub(crate) fn selectable_text(id: impl Into<ElementId>, text: impl Into<SharedSt
 }
 
 /// `md` as the panel's prose; `small` inside a comment.
-pub(crate) fn body_view(selection_scope: &str, md: &str, small: bool) -> Div {
+pub(crate) fn body_view(selection_scope: &str, md: &str, small: bool, pictures: &mut dyn FnMut(&str, &[Picture]) -> AnyElement) -> Div {
     let (size, line, heading) = if small { (13.5, 20., 14.) } else { (14., 21., 15.) };
     let blocks = blocks(md);
-    let views = blocks.iter().enumerate().map(|(i, b)| {
-        let text = |t: String| selectable_text(SharedString::from(format!("{selection_scope}:{i}")), t);
-        let view = match b.clone() {
-            Block::Heading(t) => div().text_size(px(heading)).line_height(px(20.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child(text(t)),
-            Block::Para(t) => div().child(text(t)),
-            Block::Task(done, t) => div()
-                .py(px(2.))
-                .flex()
-                .items_start()
-                .gap(px(9.))
-                .when(done, |d| d.text_color(TEXT_2))
-                .child(ui::checkbox(done).mt(px(3.)))
-                .child(div().flex_1().min_w_0().child(text(t))),
-            Block::Bullet(t) => div()
-                .py(px(2.))
-                .flex()
-                .items_start()
-                .child(div().w(px(18.)).h(px(line)).flex_none().pl(px(5.)).flex().items_center().child(ui::dot(5., TEXT_3)))
-                .child(div().flex_1().min_w_0().child(text(t))),
-            Block::Quote(t) => div().pl(px(10.)).border_l_2().border_color(SEPARATOR_STRONG).text_color(TEXT_2).child(text(t)),
-            Block::Code(t) => div()
-                .px(px(12.))
-                .py(px(8.))
-                .rounded(px(10.))
-                .bg(WELL)
-                .border_1()
-                .border_color(SEPARATOR)
-                .font_family(MONO)
-                .text_size(px(12.))
-                .line_height(px(18.))
-                .text_color(TEXT)
-                .child(text(t)),
-        };
-        view.mt(px(space(i.checked_sub(1).map(|k| &blocks[k]), b)))
-    });
+    let views: Vec<Div> = blocks
+        .iter()
+        .enumerate()
+        .map(|(i, b)| {
+            let text = |t: String| selectable_text(SharedString::from(format!("{selection_scope}:{i}")), t);
+            let view = match b.clone() {
+                Block::Heading(t) => div().text_size(px(heading)).line_height(px(20.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child(text(t)),
+                Block::Para(t) => div().child(text(t)),
+                Block::Task(done, t) => div()
+                    .py(px(2.))
+                    .flex()
+                    .items_start()
+                    .gap(px(9.))
+                    .when(done, |d| d.text_color(TEXT_2))
+                    .child(ui::checkbox(done).mt(px(3.)))
+                    .child(div().flex_1().min_w_0().child(text(t))),
+                Block::Bullet(t) => div()
+                    .py(px(2.))
+                    .flex()
+                    .items_start()
+                    .child(div().w(px(18.)).h(px(line)).flex_none().pl(px(5.)).flex().items_center().child(ui::dot(5., TEXT_3)))
+                    .child(div().flex_1().min_w_0().child(text(t))),
+                Block::Quote(t) => div().pl(px(10.)).border_l_2().border_color(SEPARATOR_STRONG).text_color(TEXT_2).child(text(t)),
+                Block::Pictures(p) => div().child(pictures(&format!("{selection_scope}:{i}"), &p)),
+                Block::Code(t) => div()
+                    .px(px(12.))
+                    .py(px(8.))
+                    .rounded(px(10.))
+                    .bg(WELL)
+                    .border_1()
+                    .border_color(SEPARATOR)
+                    .font_family(MONO)
+                    .text_size(px(12.))
+                    .line_height(px(18.))
+                    .text_color(TEXT)
+                    .child(text(t)),
+            };
+            view.mt(px(space(i.checked_sub(1).map(|k| &blocks[k]), b)))
+        })
+        .collect();
     div().flex().flex_col().text_size(px(size)).line_height(px(line)).text_color(TEXT).children(views)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Block, blocks, quote, space};
+    use super::{Block, Picture, blocks, quote, space};
+
+    fn pic(alt: &str, url: &str) -> Picture {
+        Picture { alt: alt.into(), url: url.into() }
+    }
+
+    #[test]
+    fn images_written_one_after_another_show_as_one_group() {
+        let md = "![first](https://github.com/a.png)\n\n<img width=\"300\" alt=\"second\" src=\"https://github.com/b.png\" />\n\nAfter.";
+        assert_eq!(
+            blocks(md),
+            [Block::Pictures(vec![pic("first", "https://github.com/a.png"), pic("second", "https://github.com/b.png")]), Block::Para("After.".into())]
+        );
+    }
+
+    #[test]
+    fn an_image_inside_a_paragraph_shows_after_its_text() {
+        assert_eq!(blocks("See ![shot](https://x/s.png) here."), [Block::Para("See here.".into()), Block::Pictures(vec![pic("shot", "https://x/s.png")])]);
+    }
+
+    #[test]
+    fn a_linked_image_is_the_image_and_its_link_is_dropped() {
+        assert_eq!(blocks("[![CI](https://img.shields.io/ci.svg)](https://ci.example)"), [Block::Pictures(vec![pic("CI", "https://img.shields.io/ci.svg")])]);
+    }
+
+    #[test]
+    fn an_image_tag_is_read_by_its_own_src_not_one_ending_in_src() {
+        assert_eq!(blocks("<img data-src='https://x/lazy.png' src='https://x/real.png'>"), [Block::Pictures(vec![pic("", "https://x/real.png")])]);
+        assert_eq!(blocks("<img alt=\"no source\">"), []);
+    }
+
+    #[test]
+    fn an_image_in_code_stays_code() {
+        assert_eq!(blocks("```\n![a](https://x/a.png)\n```"), [Block::Code("![a](https://x/a.png)".into())]);
+    }
 
     #[test]
     fn a_description_reads_as_headings_paragraphs_and_tasks() {

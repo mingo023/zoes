@@ -42,7 +42,7 @@ const RICH: &str = "Plan for the **parser** fix, see https://docs.rs/nom and [th
 const RICH_SENT: &str = "Fix the **parser**, see [the notes](https://example.com/notes)\n- [x] read `lexer.rs`\n```rust\nfn quiet() {}\n```";
 const RICH_FILE: &str = "/repo/docs/Parser notes.pdf";
 
-const STEPS: [(&str, Step); 359] = [
+const STEPS: [(&str, Step); 360] = [
     ("session", session),
     ("chat", chat_session),
     ("delegate", |d, window, cx| {
@@ -1318,6 +1318,37 @@ const STEPS: [(&str, Step); 359] = [
         d.prs.start(&tree, now);
         d.prs.apply(tree, now, Ok(Some(pr)), now);
     }),
+    ("pr-images", |d, _, cx| {
+        let Some((tree, pr)) = d.shown_pr(cx) else { return };
+        let mut pr = pr.clone();
+        let dir = d.store.home().join("pr-images");
+        let shots = [("restored-session", 1600, 1000, [64u8, 110, 190]), ("cold-start", 900, 1400, [190, 96, 70])];
+        let mut saved = Vec::new();
+        for (name, w, h, [r, g, b]) in shots {
+            let path = dir.join(format!("{name}.png"));
+            let picture = image::RgbImage::from_fn(w, h, |x, y| {
+                let line = x % 100 < 3 || y % 100 < 3;
+                let shade = |c: u8| if line { 245 } else { (c as u32 * (w + h - x - y) / (w + h)) as u8 + 30 };
+                image::Rgb([shade(r), shade(g), shade(b)])
+            });
+            if std::fs::create_dir_all(&dir).is_err() || picture.save(&path).is_err() {
+                return;
+            }
+            let url = format!("https://github.com/user-attachments/assets/{name}.png");
+            saved.push((url, crate::git_ui::pull_request::Saved { path: path.clone(), still: path, size: (w as f32, h as f32), gif: false }));
+        }
+        let links: Vec<String> = saved.iter().map(|(url, _)| format!("![{}]({url})", url.rsplit('/').next().unwrap_or_default())).collect();
+        pr.body = format!("## Screenshots\n{}\n<img alt=\"CI badge\" src=\"https://img.shields.io/badge/ci-green.svg\">\n\n{}", links.join("\n"), pr.body);
+        d.pr.update(cx, |p, cx| {
+            for (url, s) in saved {
+                p.images.insert(url, s);
+            }
+            p.fetch_images(&pr, dir, cx);
+        });
+        let now = Instant::now();
+        d.prs.start(&tree, now);
+        d.prs.apply(tree, now, Ok(Some(pr)), now);
+    }),
     ("pr-long-body", |d, _, cx| {
         let Some((tree, pr)) = d.shown_pr(cx) else { return };
         let mut pr = pr.clone();
@@ -2141,6 +2172,7 @@ fn reset(d: &mut Desktop, window: &mut Window, cx: &mut Context<Desktop>) {
     d.graph.update(cx, |g, _| *g = Graph::default());
     d.pr.update(cx, |p, cx| {
         (p.track.view, p.track.all, p.track.checks_open) = (PrView::Main, false, false);
+        p.lightbox = None;
         cx.notify();
     });
     d.agents.names.clear();

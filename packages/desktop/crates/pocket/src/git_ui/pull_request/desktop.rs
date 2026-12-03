@@ -475,7 +475,10 @@ impl Desktop {
     pub(crate) fn fetch_avatars(&mut self, tree: &str, cx: &mut Context<Self>) {
         let Some(pr) = self.prs.handle(tree) else { return };
         let me = self.login(&self.gh_in(tree, cx));
-        let dir = self.store.home().join("avatars");
-        self.pr.update(cx, |p, cx| p.fetch_avatars(&pr, &me, dir, cx));
+        let (dir, pictures) = (self.store.home().join("avatars"), self.store.home().join("pr-images"));
+        self.pr.update(cx, |p, cx| {
+            p.fetch_avatars(&pr, &me, dir, cx);
+            p.fetch_images(&pr, pictures, cx);
+        });
     }
 }

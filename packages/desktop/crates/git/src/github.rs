@@ -278,6 +278,29 @@ pub fn fetch_avatar(url: &str, to: &Path) -> bool {
     (got && std::fs::rename(&part, to).is_ok()) || to.exists()
 }
 
+/// Whether the panel downloads the image at `url`: https on GitHub or the PR's own host, so a PR's text can't make the app call any other server.
+pub fn image_fetchable(url: &str, pr_url: &str) -> bool {
+    let host = |u: &str| u.strip_prefix("https://").map(|r| r.split(['/', '?', '#']).next().unwrap_or_default().to_ascii_lowercase());
+    let Some(h) = host(url) else { return false };
+    let plain = !h.is_empty() && h.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-');
+    plain && (h == "github.com" || h.ends_with(".githubusercontent.com") || host(pr_url).as_deref() == Some(h.as_str()))
+}
+
+/// Saves the image at `url` to `to`, over https only and at most 20 MB, unless it is there already. Whether `to` holds it now.
+pub fn fetch_image(url: &str, to: &Path) -> bool {
+    if to.exists() {
+        return true;
+    }
+    let part = to.with_extension("part");
+    let got = Command::new("curl")
+        .args(["-fsSL", "--proto", "=https", "--proto-redir", "=https", "--max-time", "30", "--max-filesize", "20000000", "-o"])
+        .arg(&part)
+        .arg(url)
+        .status()
+        .is_ok_and(|s| s.success());
+    got && std::fs::rename(&part, to).is_ok()
+}
+
 pub fn resolve_argv(thread: &str, resolved: bool) -> Vec<String> {
     let (id, query) = (format!("id={thread}"), format!("query={}", if resolved { RESOLVE } else { UNRESOLVE }));
     ["gh", "api", "graphql", "-f", &id, "-f", &query].map(String::from).to_vec()
@@ -666,6 +689,20 @@ fn epoch_ms(stamp: &str) -> Option<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_https_images_on_github_or_the_prs_host_are_downloaded() {
+        let pr = "https://ghe.corp.io/acme/app/pull/7";
+        assert!(image_fetchable("https://github.com/user-attachments/assets/1b99", pr));
+        assert!(image_fetchable("https://private-user-images.githubusercontent.com/1/a.png?jwt=x", pr));
+        assert!(image_fetchable("https://ghe.corp.io/acme/app/assets/1", pr));
+        assert!(!image_fetchable("http://github.com/a.png", pr));
+        assert!(!image_fetchable("https://img.shields.io/badge.svg", pr));
+        assert!(!image_fetchable("https://github.com.evil.io/a.png", pr));
+        assert!(!image_fetchable("https://user@github.com/a.png", pr));
+        assert!(!image_fetchable("-o/etc/passwd", pr));
+        assert!(!image_fetchable("https://", pr));
+    }
 
     #[test]
     fn an_avatar_comes_from_the_prs_own_host_and_only_for_a_login() {

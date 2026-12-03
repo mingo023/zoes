@@ -6,12 +6,15 @@ mod composer;
 mod conversation;
 mod desktop;
 mod hero;
+mod images;
+mod lightbox;
 mod merge_bar;
 mod notice;
 mod side;
 mod timeline;
 
 pub(crate) use card::{glyph_slot, review_icon, row, small};
+pub(crate) use images::Saved;
 
 use crate::git_ui::pull_requests::PrItem;
 use crate::sidebar::fold::Closing;
@@ -627,6 +630,8 @@ pub(crate) struct PrSide {
     pub(crate) notice: Option<Notice>,
     pub(crate) track: Track,
     pub(crate) avatars: avatars::Avatars,
+    pub(crate) images: images::Images,
+    pub(crate) lightbox: Option<lightbox::Lightbox>,
     _subs: Vec<Subscription>,
 }
 
@@ -670,6 +675,8 @@ impl PrSide {
             main_scroll: ScrollHandle::new(),
             conversation_scroll: ScrollHandle::new(),
             avatars: avatars::Avatars::default(),
+            images: images::Images::default(),
+            lightbox: None,
             composing: None,
             writing: false,
             busy: None,

@@ -202,7 +202,8 @@ impl PrSide {
 }
 
 impl Render for PrSide {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        self.pr_side(cx)
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let side = self.pr_side(cx);
+        side.children(self.lightbox_view(window, cx))
     }
 }

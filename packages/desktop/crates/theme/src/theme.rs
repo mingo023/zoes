@@ -795,6 +795,7 @@ const ICONS: &[(&str, &[u8])] = embed!(
     "antigravity",
     "appearance",
     "arrow-down-wide-narrow",
+    "arrow-left",
     "arrow-right",
     "arrow-up",
     "back",
@@ -849,12 +850,14 @@ const ICONS: &[(&str, &[u8])] = embed!(
     "grok",
     "hard-drive",
     "hermes",
+    "image-off",
     "inbox",
     "info",
     "keyboard",
     "laptop",
     "layers",
     "layout-grid",
+    "link",
     "list",
     "list-checks",
     "list-flat",
@@ -953,6 +956,8 @@ const ICONS: &[(&str, &[u8])] = embed!(
     "worktree",
     "x",
     "x-bold",
+    "zoom-in",
+    "zoom-out",
 );
 
 const MATERIAL: &[(&str, &[u8])] = include!(concat!(env!("OUT_DIR"), "/material.rs"));

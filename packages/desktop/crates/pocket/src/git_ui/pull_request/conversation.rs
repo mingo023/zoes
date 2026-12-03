@@ -368,7 +368,15 @@ impl PrSide {
                     .children(verdict(r.verdict))
                     .children(hover_actions(group.clone(), quote.into_iter().collect()));
                 let body = drawn.then(|| {
-                    let said = has_body.then(|| div().mt(px(6.)).child(self.clipped(&r.id, CLIP, body_view(&r.id, &r.body, true), fade_into(Some(CARD)), cx)));
+                    let said = has_body.then(|| {
+                        div().mt(px(6.)).child(self.clipped(
+                            &r.id,
+                            CLIP,
+                            body_view(&r.id, &r.body, true, &mut |g, p| self.pictures(g, p, cx)),
+                            fade_into(Some(CARD)),
+                            cx,
+                        ))
+                    });
                     let threads = (!threads.is_empty()).then(|| {
                         div().mt(px(10.)).flex().flex_col().gap(px(8.)).children(threads.into_iter().map(|i| self.conv_thread(i, shown, &pr.threads[i], cx)))
                     });
@@ -412,8 +420,18 @@ impl PrSide {
                     );
                 }
                 let head = div().relative().min_h(px(28.)).flex().items_center().child(who).children(hover_actions(group.clone(), actions));
-                let body = drawn
-                    .then(|| self.folding(&key, div().mt(px(6.)).child(self.clipped(&key, CLIP, body_view(&key, &n.body, true), fade_into(Some(CARD)), cx))));
+                let body = drawn.then(|| {
+                    self.folding(
+                        &key,
+                        div().mt(px(6.)).child(self.clipped(
+                            &key,
+                            CLIP,
+                            body_view(&key, &n.body, true, &mut |g, p| self.pictures(g, p, cx)),
+                            fade_into(Some(CARD)),
+                            cx,
+                        )),
+                    )
+                });
                 said_card(("pr-note", k), group).when(sending, |d| d.opacity(0.55)).child(head).children(body).into_any_element()
             }
         }

@@ -366,7 +366,7 @@ impl PrSide {
         let text = if pr.body.trim().is_empty() {
             div().pt(px(12.)).text_size(px(14.)).text_color(TEXT_3).child("No description.")
         } else {
-            self.clipped(&key, DESC_CLIP, body_view(&key, &pr.body, false), fade_into(None), cx)
+            self.clipped(&key, DESC_CLIP, body_view(&key, &pr.body, false, &mut |g, p| self.pictures(g, p, cx)), fade_into(None), cx)
         };
         div().mt(px(8.)).pt(px(14.)).border_t_1().border_color(SEPARATOR).child(text)
     }
