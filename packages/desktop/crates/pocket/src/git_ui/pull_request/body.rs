@@ -22,28 +22,45 @@ pub(crate) struct Picture {
     pub(crate) url: String,
 }
 
-/// `line` without its images, and the images in the order written; a linked image counts as the image.
+/// Whether `at` in `line` falls inside inline code, between backticks.
+fn in_code(line: &str, at: usize) -> bool {
+    line[..at].matches('`').count() % 2 == 1
+}
+
+/// `line` without its images, and the images in the order written; a linked image counts as the image, and one in inline code stays text.
 fn take_pictures(line: &str) -> (String, Vec<Picture>) {
     let (mut rest, mut found) = (line.to_string(), Vec::new());
-    while let Some(at) = rest.find("![") {
+    let mut from = 0;
+    while let Some(at) = rest[from..].find("![").map(|i| from + i) {
+        from = at + 2;
+        if in_code(&rest, at) {
+            continue;
+        }
         let Some(mid) = rest[at..].find("](").map(|i| at + i) else { break };
         let Some(end) = rest[mid..].find(')').map(|i| mid + i) else { break };
         let url = rest[mid + 2..end].split_whitespace().next().unwrap_or_default().to_string();
         found.push(Picture { alt: rest[at + 2..mid].to_string(), url });
         let linked = at > 0 && rest[..at].ends_with('[') && rest[end + 1..].starts_with("](");
-        let (from, to) = match rest[end + 1..].find(')').filter(|_| linked) {
+        let (start, stop) = match rest[end + 1..].find(')').filter(|_| linked) {
             Some(close) => (at - 1, end + 1 + close + 1),
             None => (at, end + 1),
         };
-        rest.replace_range(from..to, "");
+        rest.replace_range(start..stop, "");
+        from = start;
     }
-    while let Some(at) = rest.to_ascii_lowercase().find("<img") {
+    from = 0;
+    while let Some(at) = rest[from..].to_ascii_lowercase().find("<img").map(|i| from + i) {
+        from = at + 4;
+        if in_code(&rest, at) {
+            continue;
+        }
         let end = rest[at..].find('>').map_or(rest.len(), |i| at + i + 1);
         let tag = &rest[at..end];
         if let Some(url) = attribute(tag, "src") {
             found.push(Picture { alt: attribute(tag, "alt").unwrap_or_default(), url });
         }
         rest.replace_range(at..end, "");
+        from = at;
     }
     if !found.is_empty() {
         rest = rest.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -271,6 +288,13 @@ mod tests {
     fn an_image_tag_is_read_by_its_own_src_not_one_ending_in_src() {
         assert_eq!(blocks("<img data-src='https://x/lazy.png' src='https://x/real.png'>"), [Block::Pictures(vec![pic("", "https://x/real.png")])]);
         assert_eq!(blocks("<img alt=\"no source\">"), []);
+    }
+
+    #[test]
+    fn image_syntax_in_inline_code_stays_text() {
+        let said = blocks("Write `![alt](url)` or `<img src=\"x\">` to add one.");
+        assert!(!said.iter().any(|b| matches!(b, Block::Pictures(_))));
+        assert!(matches!(&said[..], [Block::Para(p)] if p.contains("<img src=\"x\">")));
     }
 
     #[test]

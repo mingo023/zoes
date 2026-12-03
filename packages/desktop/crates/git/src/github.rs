@@ -278,27 +278,39 @@ pub fn fetch_avatar(url: &str, to: &Path) -> bool {
     (got && std::fs::rename(&part, to).is_ok()) || to.exists()
 }
 
-/// Whether the panel downloads the image at `url`: https on GitHub or the PR's own host, so a PR's text can't make the app call any other server.
+/// Whether the panel downloads the image at `url`: https on GitHub, its asset bucket, or the PR's own host, so a PR's text can't make the app call any other server.
 pub fn image_fetchable(url: &str, pr_url: &str) -> bool {
     let host = |u: &str| u.strip_prefix("https://").map(|r| r.split(['/', '?', '#']).next().unwrap_or_default().to_ascii_lowercase());
     let Some(h) = host(url) else { return false };
     let plain = !h.is_empty() && h.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-');
-    plain && (h == "github.com" || h.ends_with(".githubusercontent.com") || host(pr_url).as_deref() == Some(h.as_str()))
+    let github =
+        h == "github.com" || h.ends_with(".githubusercontent.com") || (h.starts_with("github-production-user-asset-") && h.ends_with(".s3.amazonaws.com"));
+    plain && (github || host(pr_url).as_deref() == Some(h.as_str()))
 }
 
-/// Saves the image at `url` to `to`, over https only and at most 20 MB, unless it is there already. Whether `to` holds it now.
-pub fn fetch_image(url: &str, to: &Path) -> bool {
+/// Saves the image at `url` to `to`, unless it is there already: https only, at most 20 MB, and each redirect only to where [`image_fetchable`] allows. Whether `to` holds it now.
+pub fn fetch_image(url: &str, pr_url: &str, to: &Path) -> bool {
     if to.exists() {
         return true;
     }
     let part = to.with_extension("part");
-    let got = Command::new("curl")
-        .args(["-fsSL", "--proto", "=https", "--proto-redir", "=https", "--max-time", "30", "--max-filesize", "20000000", "-o"])
-        .arg(&part)
-        .arg(url)
-        .status()
-        .is_ok_and(|s| s.success());
-    got && std::fs::rename(&part, to).is_ok()
+    let mut at = url.to_string();
+    for _ in 0..5 {
+        if !image_fetchable(&at, pr_url) {
+            return false;
+        }
+        let out = Command::new("curl")
+            .args(["-fsS", "--proto", "=https", "--max-time", "30", "--max-filesize", "20000000", "-w", "%{redirect_url}", "-o"])
+            .arg(&part)
+            .arg(&at)
+            .output();
+        let Some(out) = out.ok().filter(|o| o.status.success()) else { return false };
+        match String::from_utf8_lossy(&out.stdout).trim() {
+            "" => return std::fs::rename(&part, to).is_ok(),
+            next => at = next.to_string(),
+        }
+    }
+    false
 }
 
 pub fn resolve_argv(thread: &str, resolved: bool) -> Vec<String> {
@@ -696,6 +708,8 @@ mod tests {
         assert!(image_fetchable("https://github.com/user-attachments/assets/1b99", pr));
         assert!(image_fetchable("https://private-user-images.githubusercontent.com/1/a.png?jwt=x", pr));
         assert!(image_fetchable("https://ghe.corp.io/acme/app/assets/1", pr));
+        assert!(image_fetchable("https://github-production-user-asset-6210df.s3.amazonaws.com/1/a.png?X-Amz=1", pr));
+        assert!(!image_fetchable("https://evil.s3.amazonaws.com/a.png", pr));
         assert!(!image_fetchable("http://github.com/a.png", pr));
         assert!(!image_fetchable("https://img.shields.io/badge.svg", pr));
         assert!(!image_fetchable("https://github.com.evil.io/a.png", pr));

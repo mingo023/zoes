@@ -298,7 +298,11 @@ impl PrSide {
                     .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.toggle_zoom(cx))),
             )
             .child(bar_button("pr-lb-copy", "link").on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.copy_image_link(cx))))
-            .child(bar_button("pr-lb-open", "external").on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.open_pr(url.clone(), window, cx))))
+            .when(super::images::web(&url), |d| {
+                d.child(
+                    bar_button("pr-lb-open", "external").on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.open_pr(url.clone(), window, cx))),
+                )
+            })
             .child(bar_button("pr-lb-close", "x").on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.close_lightbox(cx))));
         let nav = |id: &'static str, glyph: &'static str, by: isize, enabled: bool| {
             swallow(
