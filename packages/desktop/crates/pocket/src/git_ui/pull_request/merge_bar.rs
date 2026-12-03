@@ -129,9 +129,9 @@ impl PrSide {
             .flex()
             .items_center()
             .justify_center()
-            .gap(px(8.))
-            .rounded_l(px(10.))
-            .text_size(px(12.5))
+            .gap(px(6.))
+            .rounded_l(px(9.))
+            .text_size(px(13.))
             .font_weight(FontWeight::SEMIBOLD)
             .child(lead)
             .child(busy.unwrap_or(method.label()))
@@ -142,7 +142,7 @@ impl PrSide {
                     .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.merge_pr(cx)))
             });
         let chevron =
-            div().id("pr-merge-methods").w(px(46.)).flex().items_center().justify_center().rounded_r(px(10.)).child(icon("chevron-up", 13., ON_TEXT)).when(
+            div().id("pr-merge-methods").w(px(30.)).flex().items_center().justify_center().rounded_r(px(9.)).child(icon("chevron-up", 12., ON_TEXT)).when(
                 ready,
                 |d| {
                     ui::popover_trigger(
@@ -172,23 +172,24 @@ impl PrSide {
                 .p(px(4.))
                 .flex()
                 .flex_col()
+                .occlude()
                 .on_mouse_down_out(cx.listener(|this, _: &MouseDownEvent, _, cx| this.shut_menus(cx)))
                 .children(rows);
-            div().absolute().right_0().bottom(px(44.)).child(deferred(ui::menu_in("pr-methods-in", menu)).with_priority(1))
+            div().absolute().right_0().bottom(px(38.)).child(deferred(ui::menu_in("pr-methods-in", menu)).with_priority(1))
         });
         div()
             .relative()
             .child(
                 div()
-                    .h(px(36.))
+                    .h(px(30.))
                     .flex()
                     .items_stretch()
-                    .rounded(px(10.))
+                    .rounded(px(9.))
                     .bg(TEXT)
                     .text_color(ON_TEXT)
                     .when(!ready && busy.is_none(), |d| d.opacity(0.45))
                     .child(main)
-                    .child(div().w(px(1.)).my(px(9.)).bg(tint(0.26)))
+                    .child(div().w(px(1.)).flex_none().bg(tint(0.26)))
                     .child(chevron),
             )
             .children(menu)

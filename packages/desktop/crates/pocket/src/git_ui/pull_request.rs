@@ -307,7 +307,6 @@ pub(crate) struct Track {
 }
 
 pub(crate) const CLIP: f32 = 160.;
-pub(crate) const DESC_CLIP: f32 = 132.;
 /// A body only a line or two past [`CLIP`] shows whole: hiding so little behind Show more costs more than it saves.
 const CLIP_SLACK: f32 = 40.;
 /// Under this, a height change is layout rounding, not a new height.
@@ -611,7 +610,6 @@ pub(crate) enum PrEvent {
     ViewThread(String),
     DeleteMerged(String),
     Undo,
-    ShowChanges,
 }
 
 impl EventEmitter<PrEvent> for PrSide {}
@@ -626,6 +624,7 @@ pub(crate) struct PrSide {
     /// The worktree the comment box writes for, while it is open.
     pub(crate) commenting: Option<String>,
     pub(crate) comment_error: Option<String>,
+    pub(crate) comment_preview: bool,
     /// What each worktree's comment box held while another's was open, and why its post failed; back in the box when that worktree's opens.
     pub(crate) drafts: HashMap<String, (String, Option<String>)>,
     pub(crate) main_scroll: ScrollHandle,
@@ -689,6 +688,7 @@ impl PrSide {
             commenting: None,
             drafts: HashMap::new(),
             comment_error: None,
+            comment_preview: false,
             main_scroll: ScrollHandle::new(),
             conversation_scroll: ScrollHandle::new(),
             avatars: avatars::Avatars::default(),
@@ -920,6 +920,19 @@ impl PrSide {
         cx.notify();
     }
 
+    pub(super) fn quote_thread(&mut self, thread: String, said: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if self.replying.as_ref() != Some(&thread) {
+            self.start_reply(thread, window, cx);
+        }
+        let held = self.reply.read(cx).value().trim_end().to_string();
+        let text = if held.is_empty() { body::quote(said) } else { format!("{held}\n\n{}", body::quote(said)) };
+        self.reply.update(cx, |s, cx| {
+            s.set_value(text, window, cx);
+            s.focus(window, cx);
+        });
+        cx.notify();
+    }
+
     pub(crate) fn cancel_reply(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.replying = None;
         self.reply.update(cx, |s, cx| s.set_value("", window, cx));
@@ -947,6 +960,7 @@ impl PrSide {
             self.comment.update(cx, |s, cx| s.set_value(text, window, cx));
         }
         self.commenting = Some(tree);
+        self.comment_preview = false;
         // The box sits at the end of the Conversation, which may be scrolled far above it.
         self.conversation_scroll.scroll_to_bottom();
         self.comment.update(cx, |s, cx| s.focus(window, cx));
@@ -955,6 +969,7 @@ impl PrSide {
 
     pub(crate) fn cancel_comment(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.commenting = None;
+        self.comment_preview = false;
         self.comment_error = None;
         self.comment.update(cx, |s, cx| s.set_value("", window, cx));
         cx.notify();

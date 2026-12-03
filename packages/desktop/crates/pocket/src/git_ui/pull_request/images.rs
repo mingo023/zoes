@@ -89,6 +89,10 @@ impl Images {
         urls.into_iter()
             .filter(|u| {
                 let retry = self.failed.get(u).is_some_and(|at| at.is_some_and(|t| now.duration_since(t) >= RETRY));
+                if retry {
+                    // Restarts the wait, so a refresh while this retry runs doesn't queue a second download into the same file.
+                    self.failed.insert(u.clone(), Some(now));
+                }
                 self.asked.insert(u.clone()) || retry
             })
             .collect()
@@ -408,7 +412,7 @@ mod tests {
     }
 
     #[test]
-    fn a_failed_download_is_tried_again_only_after_a_wait_and_a_refused_address_never() {
+    fn a_failed_download_is_tried_again_once_after_a_wait_and_a_refused_address_never() {
         let (mut images, now) = (Images::default(), Instant::now());
         let urls = || ["https://github.com/a.png".to_string(), "https://x.io/b.png".to_string()];
         assert_eq!(images.ask(urls(), now).len(), 2);
@@ -416,5 +420,6 @@ mod tests {
         images.failed.insert(urls()[1].clone(), None);
         assert!(images.ask(urls(), now).is_empty());
         assert_eq!(images.ask(urls(), now + RETRY), [urls()[0].clone()]);
+        assert!(images.ask(urls(), now + RETRY).is_empty());
     }
 }

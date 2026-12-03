@@ -139,8 +139,11 @@ impl PrSide {
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(CLOSE).await;
             this.update(cx, |p, cx| {
-                p.lightbox = None;
-                cx.notify();
+                // A preview opened during the close animation isn't the one this timer closes.
+                if p.lightbox.as_ref().is_some_and(|lb| lb.closing == Some(now)) {
+                    p.lightbox = None;
+                    cx.notify();
+                }
             })
             .ok();
         })

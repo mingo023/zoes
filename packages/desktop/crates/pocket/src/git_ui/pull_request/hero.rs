@@ -1,8 +1,6 @@
 use super::PrSide;
 use super::body::body_view;
-use super::conversation::fade_into;
-use super::timeline::said;
-use super::{Branch, DESC_CLIP, PrView, about, checks_summary, fix_summary, fixing_text, flipped, pr_ref, resolving_text, status_label, to_fix};
+use super::{Branch, about, checks_summary, fix_summary, fixing_text, flipped, pr_ref, resolving_text, status_label, to_fix};
 use crate::util::{ago, now_ms};
 use git::github::{Check, Gate, Outcome, Pr, PrState, Review, base_branch};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -142,11 +140,10 @@ impl PrSide {
             .child(
                 div().mt(px(4.)).mb(px(10.)).text_size(px(16.)).line_height(px(21.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child(pr.title.clone()),
             )
-            .child(byline)
+            .child(div().flex().items_center().gap(px(8.)).child(byline.flex_1()).child(self.pr_actions(cx)))
             .child(self.props(pr, repo, cx))
             .child(self.description(pr, cx))
             .children(self.pr_callout(tree, pr, cx))
-            .child(self.conversation_row(pr, cx))
     }
 
     fn props(&self, pr: &Pr, repo: &Branch, cx: &mut Context<Self>) -> Div {
@@ -177,7 +174,9 @@ impl PrSide {
                     ui::menu_pick("pr-ready-menu", icon("pull-request", 13., TEXT), "Ready for review", false)
                         .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                             this.status_menu = false;
-                            this.mark_ready(cx);
+                            if this.busy.is_none() {
+                                this.mark_ready(cx);
+                            }
                         }))
                         .into_any_element(),
                 ],
@@ -366,13 +365,13 @@ impl PrSide {
             .into_any_element()
     }
 
-    /// The description under a hairline, clipped to its first lines until Show more.
+    /// The description under a hairline.
     fn description(&self, pr: &Pr, cx: &mut Context<Self>) -> Div {
         let key = about(pr);
         let text = if pr.body.trim().is_empty() {
             div().pt(px(12.)).text_size(px(12.5)).text_color(TEXT_3).child("No description.")
         } else {
-            self.clipped(&key, DESC_CLIP, body_view(&key, &pr.body, false, &mut |g, p| self.pictures(g, p, cx)), fade_into(None), cx)
+            body_view(&key, &pr.body, &mut |g, p| self.pictures(g, p, cx))
         };
         div().mt(px(8.)).pt(px(14.)).border_t_1().border_color(SEPARATOR).child(text)
     }
@@ -436,39 +435,6 @@ impl PrSide {
                     .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.send_fix(&names, &ids, cx))),
             ),
         )
-    }
-
-    /// The way into the Conversation, counting what is still unresolved.
-    fn conversation_row(&self, pr: &Pr, cx: &mut Context<Self>) -> Stateful<Div> {
-        let unresolved = pr.unresolved().count();
-        let total = said(pr);
-        let count = if unresolved > 0 {
-            div().text_color(WAITING_TEXT).child(format!("{unresolved} unresolved · {total}"))
-        } else {
-            div().text_color(TEXT_2).child(total.to_string())
-        };
-        div()
-            .id("pr-conversation-row")
-            .mt(px(12.))
-            .w_full()
-            .min_h(px(48.))
-            .px(px(10.))
-            .flex()
-            .items_center()
-            .gap(px(12.))
-            .rounded(px(12.))
-            .bg(CARD)
-            .border_1()
-            .border_color(SEPARATOR)
-            .cursor_pointer()
-            .hover(|s| s.bg(FILL_1))
-            .active(|s| s.bg(FILL_3))
-            .text_size(px(12.5))
-            .child(div().size(px(28.)).flex_none().flex().items_center().justify_center().rounded(px(8.)).bg(FILL_2).child(icon("conversation", 14., TEXT_2)))
-            .child(div().flex_1().font_weight(FontWeight::MEDIUM).text_color(TEXT).child("Conversation"))
-            .child(count.text_size(px(12.5)))
-            .child(icon("chevron-right", 13., TEXT_3))
-            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.show_view(PrView::Conversation, cx)))
     }
 }
 

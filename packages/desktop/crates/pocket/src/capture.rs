@@ -42,7 +42,7 @@ const RICH: &str = "Plan for the **parser** fix, see https://docs.rs/nom and [th
 const RICH_SENT: &str = "Fix the **parser**, see [the notes](https://example.com/notes)\n- [x] read `lexer.rs`\n```rust\nfn quiet() {}\n```";
 const RICH_FILE: &str = "/repo/docs/Parser notes.pdf";
 
-const STEPS: [(&str, Step); 360] = [
+const STEPS: [(&str, Step); 370] = [
     ("session", session),
     ("chat", chat_session),
     ("delegate", |d, window, cx| {
@@ -1389,7 +1389,39 @@ const STEPS: [(&str, Step); 360] = [
         d.prs.start(&tree, now);
         d.prs.apply(tree, now, Ok(None), now);
     }),
+    ("pr-unavailable", |d, _, cx| {
+        let tree = d.cwd(cx).expect("PR fallback requires a worktree");
+        let now = Instant::now();
+        d.prs.forget(&tree);
+        d.prs.start(&tree, now);
+        d.prs.apply(tree, now, Err(git::github::GhProblem::Failed), now);
+        d.store.git.ai = false;
+    }),
+    ("pr-assert-composer", |d, _, cx| {
+        let pr = d.pr.read(cx);
+        assert_eq!(pr.composing, d.cwd(cx));
+        assert!(pr.frame.branch.as_ref().is_some_and(|branch| branch.base.is_some()));
+    }),
     ("pr-side", |d, _, cx| d.show_pr_side(cx)),
+    ("pr-assert-main", |d, _, cx| assert_eq!(d.pr.read(cx).track.view, PrView::Main)),
+    ("selection-chat-only", |_, window, cx| {
+        let selected = gpui_kit::base::TextSelection::selected_text(window, cx);
+        assert!(!selected.is_empty(), "the drag must select chat text");
+        assert!(!selected.contains("first frame") && !selected.contains("Testing"), "chat selection includes PR text: {selected}");
+    }),
+    ("pr-menu-overlap", |d, _, cx| {
+        reshape_shown_pr(d, cx, |pr| pr.body = "A longer description to place the conversation behind the merge menu.\n\n".repeat(12));
+        d.pr.update(cx, |p, cx| {
+            p.main_scroll.scroll_to_bottom();
+            cx.notify();
+        });
+    }),
+    ("pr-scroll-end", |d, _, cx| {
+        d.pr.update(cx, |p, cx| {
+            p.main_scroll.scroll_to_bottom();
+            cx.notify();
+        })
+    }),
     ("pr-checks", |d, _, cx| {
         d.pr.update(cx, |p, cx| {
             p.track.toggle_checks();
@@ -1424,6 +1456,24 @@ const STEPS: [(&str, Step); 360] = [
     ("pr-comment", |d, window, cx| {
         d.sync_pr_side(cx);
         d.pr.update(cx, |p, cx| p.open_comment(window, cx));
+    }),
+    ("pr-comment-draft", |d, window, cx| {
+        d.pr.update(cx, |p, cx| p.comment.update(cx, |s, cx| s.set_value("**Preview** with `code` and a [link](https://example.com)", window, cx)));
+    }),
+    ("pr-assert-preview", |d, _, cx| {
+        let p = d.pr.read(cx);
+        assert!(p.comment_preview);
+        assert_eq!(p.comment.read(cx).value().as_str(), "**Preview** with `code` and a [link](https://example.com)");
+    }),
+    ("pr-assert-write", |d, _, cx| {
+        let p = d.pr.read(cx);
+        assert!(!p.comment_preview);
+        assert_eq!(p.comment.read(cx).value().as_str(), "**Preview** with `code` and a [link](https://example.com)");
+    }),
+    ("pr-loading", |d, _, cx| {
+        let tree = d.cwd(cx).expect("PR loading requires a worktree");
+        d.prs.forget(&tree);
+        d.prs.start(&tree, Instant::now());
     }),
     // Downloads from GitHub, so only the captures that show the pictures ask for it.
     ("pr-avatars", |d, _, cx| {

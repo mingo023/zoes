@@ -18,6 +18,7 @@ use workspace::tree::PaneId;
 impl Desktop {
     /// Opens the panel on the Pull request side.
     pub(crate) fn show_pr_side(&mut self, cx: &mut Context<Self>) {
+        self.pr.update(cx, |p, cx| p.show_view(PrView::Main, cx));
         self.side = Side::PullRequest;
         self.sidebar.update(cx, |s, cx| s.set_panel_open(true, cx));
         cx.notify();
@@ -89,10 +90,6 @@ impl Desktop {
             PrEvent::ViewThread(id) => self.view_thread(id, cx),
             PrEvent::DeleteMerged(tree) => self.delete_merged(tree, cx),
             PrEvent::Undo => self.undo_pr(cx),
-            PrEvent::ShowChanges => {
-                self.side = Side::Changes;
-                cx.notify();
-            }
         }
     }
 
@@ -258,8 +255,9 @@ impl Desktop {
         let Some((_, pr)) = self.shown_pr(cx) else { return };
         let Some(t) = pr.threads.iter().find(|t| t.id == id) else { return };
         if t.outdated || t.line.is_none() {
+            self.show_pr_side(cx);
             self.pr.update(cx, |p, cx| p.show_view(PrView::Conversation, cx));
-            return self.show_pr_side(cx);
+            return;
         }
         let doc = Doc::PrFile { base: self.pr_base(pr), path: t.path.clone() };
         self.diff.reveal = Some(id.to_string());
