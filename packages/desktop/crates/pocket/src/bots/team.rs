@@ -70,7 +70,7 @@ impl Bots {
         let status = match (pm.opens(), pm.status) {
             (false, _) => "Starting",
             (true, Some(s)) => s.label(),
-            (true, None) => "Not running",
+            (true, None) => "Stopped",
         };
         let top = div()
             .flex()
