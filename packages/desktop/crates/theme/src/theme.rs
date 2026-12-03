@@ -271,6 +271,8 @@ themed! {
     /// The window colour where nothing shows through: floated panels and images.
     pub WINDOW_SOLID "window.solid" = Token::new(0xf4f4f5ff, 0x121212ff);
     pub SURFACE "surface" = Token::new(0xffffffff, 0xebebeb1a);
+    /// The PR panel's cards and bars: white in light, barely lifted off the glass in dark.
+    pub CARD "card" = Token::new(0xffffffff, 0xebebeb0b);
     /// `SURFACE` with nothing showing through: Activity's cards.
     pub SURFACE_SOLID "surface.solid" = Token::new(0xffffffff, 0x2a2a2aff);
     pub SURFACE_SUNKEN "surface.sunken" = Token::new(0xfafafaff, 0x00000000);
@@ -783,6 +785,7 @@ macro_rules! embed {
 }
 
 const ICONS: &[(&str, &[u8])] = embed!(
+    "activity",
     "agent-arc",
     "agent-done",
     "agent-failed",
@@ -808,6 +811,7 @@ const ICONS: &[(&str, &[u8])] = embed!(
     "chevron-down",
     "chevron-right",
     "chevron-up",
+    "circle-check",
     "circle-x",
     "claude",
     "clock",
@@ -816,6 +820,7 @@ const ICONS: &[(&str, &[u8])] = embed!(
     "comment",
     "commit",
     "compose",
+    "conversation",
     "copy",
     "corner-down-right",
     "cpu",
@@ -875,12 +880,14 @@ const ICONS: &[(&str, &[u8])] = embed!(
     "package",
     "palette",
     "pencil",
+    "people",
     "phone",
     "pi",
     "pin",
     "play",
     "plus",
     "pointer",
+    "pr-branch",
     "priority-high",
     "priority-low",
     "priority-medium",
@@ -935,6 +942,7 @@ const ICONS: &[(&str, &[u8])] = embed!(
     "status-three-quarters",
     "status-todo",
     "stop",
+    "tag",
     "terminal",
     "text-wrap",
     "tool",
