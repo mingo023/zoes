@@ -2,11 +2,14 @@ package bots
 
 import (
 	"encoding/json"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
+
+	"mvdan.cc/sh/v3/syntax"
 
 	"pocketd/internal/botstore"
 )
@@ -166,7 +169,8 @@ func tokenCommandRule(_ Session, args []string) string {
 	if args[0] == "" {
 		// A name the guard can't read may be any of the commands that print a token, or a recursive reader.
 		for _, n := range unreadTokenReaders {
-			if readsToken(n, rest) {
+			// security alone reads its commands from stdin, but so does any command with no args.
+			if readsToken(n, rest) && (n != "security" || len(rest) > 0) {
 				return denyTokenRead
 			}
 		}
@@ -211,8 +215,17 @@ func readsToken(name string, args []string) bool {
 		return sub == "credential" && slices.Contains(positional(rest), "fill") ||
 			strings.HasPrefix(sub, "credential-") && slices.Contains(positional(rest), "get")
 	case "security":
+		// With no subcommand, or -i or -p (a prompt) before it, security reads its commands from stdin.
 		v := at(0)
-		return strings.HasPrefix(v, "find-") && strings.HasSuffix(v, "-password") || v == "dump-keychain" || v == "export"
+		for _, a := range args {
+			if !strings.HasPrefix(a, "-") {
+				break
+			}
+			if strings.ContainsAny(a[1:], "ip") {
+				return true
+			}
+		}
+		return v == "" || strings.HasPrefix(v, "find-") && strings.HasSuffix(v, "-password") || v == "dump-keychain" || v == "export"
 	case "secret-tool":
 		return at(0) == "lookup" || at(0) == "search"
 	case "printenv":
@@ -409,7 +422,8 @@ func ownLoginAPI(args []string) string {
 		return denyOwnUnread
 	}
 	endpoint = strings.TrimPrefix(endpoint, "https://api.github.com")
-	endpoint, _, _ = strings.Cut(strings.TrimPrefix(endpoint, "/"), "?")
+	endpoint, query, _ := strings.Cut(strings.TrimPrefix(endpoint, "/"), "?")
+	fields = append(queryFields(query), fields...)
 	if endpoint == "" || strings.Contains(endpoint, "//") {
 		return denyOwnUnread
 	}
@@ -428,6 +442,24 @@ func ownLoginAPI(args []string) string {
 	}
 	return ownLoginREST(method, endpoint, fields, input)
 }
+
+// queryFields are an endpoint's query parameters as key=value fields: GitHub reads them as it reads the body's.
+func queryFields(query string) []string {
+	var fields []string
+	for _, kv := range strings.FieldsFunc(query, func(r rune) bool { return r == '&' || r == ';' }) {
+		if u, err := url.QueryUnescape(kv); err == nil {
+			kv = u
+		}
+		fields = append(fields, kv)
+	}
+	return fields
+}
+
+// reviewFields are the fields a pull request review takes; comments' own keys are nested under "comments[".
+var reviewFields = []string{"body", "event", "commit_id"}
+
+// reviewEvents are the events of a review that doesn't approve.
+var reviewEvents = []string{"COMMENT", "REQUEST_CHANGES", "PENDING"}
 
 // fieldValue is the value of the last key=value field named key.
 func fieldValue(fields []string, key string) (string, bool) {
@@ -468,12 +500,25 @@ func ownLoginREST(method, endpoint string, fields []string, input bool) string {
 	}
 	switch {
 	case strings.HasSuffix(endpoint, "/reviews"):
-		event, _ := fieldValue(fields, "event")
-		switch {
-		case input || strings.HasPrefix(event, "@"):
+		// Every field must be one a review takes, with its key read, and every event one that doesn't approve.
+		if input {
 			return denyOwnUnread
-		case strings.EqualFold(event, "APPROVE"):
-			return denyOwnApprove
+		}
+		unread := false
+		for _, f := range fields {
+			k, v, ok := strings.Cut(f, "=")
+			switch {
+			case !ok || !slices.Contains(reviewFields, k) && !strings.HasPrefix(k, "comments["):
+				unread = true
+			case !strings.EqualFold(k, "event"):
+			case strings.EqualFold(v, "APPROVE"):
+				return denyOwnApprove
+			case !slices.ContainsFunc(reviewEvents, func(e string) bool { return strings.EqualFold(e, v) }):
+				unread = true
+			}
+		}
+		if unread {
+			return denyOwnUnread
 		}
 	case strings.Contains(endpoint, "/git/refs"):
 		ref, _ := fieldValue(fields, "ref")
@@ -880,4 +925,332 @@ func httpieData(item string) bool {
 		return !strings.HasPrefix(item[i:], "==")
 	}
 	return strings.HasPrefix(item[i:], ":=")
+}
+
+// The run's GitHub identity (decisions 22 and 24). Anywhere sets it in the env claude starts with, so no command
+// sets, unsets or clears the vars that choose it, in any mode, and none names the gh folder that holds its token.
+
+// identityVars are the env vars that choose who gh and git act as on GitHub.
+var identityVars = []string{"GH_CONFIG_DIR", "GH_TOKEN", "GITHUB_TOKEN", "GH_HOST", "GH_ENTERPRISE_TOKEN",
+	"GITHUB_ENTERPRISE_TOKEN", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_CONFIG_NOSYSTEM", "GIT_CONFIG_COUNT",
+	"GIT_CONFIG_PARAMETERS", "GIT_ASKPASS", "SSH_ASKPASS", "GIT_SSH", "GIT_SSH_COMMAND", "ZDOTDIR"}
+
+// identityVar is whether name is one of identityVars, or one of git's numbered GIT_CONFIG_KEY_n/VALUE_n.
+func identityVar(name string) bool {
+	return slices.Contains(identityVars, name) ||
+		strings.HasPrefix(name, "GIT_CONFIG_KEY_") || strings.HasPrefix(name, "GIT_CONFIG_VALUE_")
+}
+
+// assignName is the variable an assignment word (NAME=value, NAME+=value, NAME[i]=value) sets, read from how it
+// was written; ok is false when the name holds an expansion the guard can't read.
+func assignName(w word) (name string, ok bool) {
+	raw, _, _ := strings.Cut(w.raw, "=")
+	raw = strings.Trim(raw, `"'`)
+	if strings.ContainsAny(raw, "$`\\\"'") {
+		return "", false
+	}
+	raw = strings.TrimSuffix(raw, "+")
+	raw, _, _ = strings.Cut(raw, "[")
+	return raw, true
+}
+
+// setsIdentity is whether the assignment word w may set an identity var.
+func setsIdentity(w word) bool {
+	name, ok := assignName(w)
+	return !ok || identityVar(name)
+}
+
+// identityNode denies a shell node that changes the run's GitHub identity or reaches its token by name: an
+// assignment to an identity var (VAR=x cmd, export, declare, a nameref to one), ${VAR:=x} on one, an indirect
+// ${!name} the guard can't follow, a token var's value, and any text naming GH_CONFIG_DIR, wherever it sits (a
+// word, a for list, a redirect, a here-doc, a $( )).
+func (g *guard) identityNode(n syntax.Node) string {
+	switch n := n.(type) {
+	case *syntax.CallExpr:
+		for _, a := range n.Assigns {
+			if why := g.assign(a, false); why != "" {
+				return why
+			}
+		}
+	case *syntax.DeclClause:
+		for _, a := range n.Args {
+			if why := g.assign(a, true); why != "" {
+				return why
+			}
+		}
+	case *syntax.ParamExp:
+		switch {
+		case n.Param == nil:
+		case n.Exp != nil && (n.Exp.Op == syntax.AssignUnset || n.Exp.Op == syntax.AssignUnsetOrNull) && identityVar(n.Param.Value):
+			return denyIdentity
+		case slices.Contains(tokenEnv, n.Param.Value):
+			return denyTokenRead
+		case n.Excl && n.Index == nil && n.Names == 0:
+			return unread("an indirect expansion (${!name}) may reach the GitHub token")
+		}
+	case *syntax.Lit:
+		if strings.Contains(n.Value, "GH_CONFIG_DIR") {
+			return denyTokenRead
+		}
+	case *syntax.SglQuoted:
+		if strings.Contains(n.Value, "GH_CONFIG_DIR") {
+			return denyTokenRead
+		}
+	}
+	return ""
+}
+
+// assign denies an assignment to an identity var, or one to a name it points at (declare -n ref=GH_TOKEN). In a
+// declaration (export, declare, local, ...) a word the guard can't read may be any assignment.
+func (g *guard) assign(a *syntax.Assign, decl bool) string {
+	if a.Name != nil && identityVar(a.Name.Value) {
+		return denyIdentity
+	}
+	if a.Value == nil {
+		return ""
+	}
+	v := g.word(a.Value)
+	switch {
+	case a.Name == nil && decl && (!v.ok || setsIdentity(v)):
+		return denyIdentity
+	case v.ok && v.s == "GH_CONFIG_DIR":
+		return denyTokenRead
+	case v.ok && identityVar(v.s):
+		return denyIdentity
+	}
+	return ""
+}
+
+// varBuiltins are the shell builtins that set or unset the variables their args name.
+var varBuiltins = []string{"unset", "export", "declare", "typeset", "local", "readonly", "read", "mapfile",
+	"readarray", "getopts", "printf"}
+
+// githubWords are the GitHub rules that need to know which words the guard can't read and how they were written.
+func (g *guard) githubWords(w []word) string {
+	if why := identityWords(w); why != "" {
+		return why
+	}
+	if why := recursiveTokenRead(w); why != "" {
+		return why
+	}
+	if ownLogin(g.sess) && w[0].ok && filepath.Base(w[0].s) == "gh" {
+		return ownLoginGHWords(w[1:])
+	}
+	return ""
+}
+
+// identityWords denies a builtin that sets or unsets an identity var, or one of the vars its args name it can't
+// read; a command whose name it can't read may be such a builtin. printf sets only -v's var.
+func identityWords(w []word) string {
+	name := filepath.Base(w[0].s)
+	if w[0].ok && !slices.Contains(varBuiltins, name) {
+		return ""
+	}
+	for i := 1; i < len(w); i++ {
+		a := w[i]
+		switch {
+		case !w[0].ok:
+			if a.ok && identityVar(a.s) {
+				return denyIdentity
+			}
+		case name == "printf":
+			if a.ok && a.s == "-v" && i+1 < len(w) {
+				i++
+				if setsIdentity(w[i]) {
+					return denyIdentity
+				}
+			} else if a.ok && strings.HasPrefix(a.s, "-v") && identityVar(a.s[2:]) || !a.ok && strings.HasPrefix(a.raw, "-v") {
+				return denyIdentity
+			}
+		case a.ok && strings.HasPrefix(a.s, "-"):
+		case setsIdentity(a):
+			return denyIdentity
+		}
+	}
+	return ""
+}
+
+// envCommand reads env's flags and assignments: it denies -i, - and -u (an emptied env, or an identity var
+// unset), an assignment to an identity var, and a word before the command it can't read, which may be any of
+// them. It returns -S's text, which env splits into words ahead of the command, and the command.
+func envCommand(flags, rest []word) (why string, split *word, cmd []word) {
+	for i := 0; i < len(flags); i++ {
+		f := flags[i]
+		value := func(attached string) word {
+			if attached != "" {
+				return word{s: attached, raw: attached, ok: f.ok}
+			}
+			if i+1 < len(flags) {
+				i++
+				return flags[i]
+			}
+			return word{ok: true}
+		}
+		long, v, _ := strings.Cut(f.s, "=")
+		switch {
+		case !f.ok:
+			return denyIdentity, nil, nil
+		case long == "--ignore-environment":
+			return denyIdentity, nil, nil
+		case long == "--unset":
+			if u := value(v); !u.ok || identityVar(u.s) {
+				return denyIdentity, nil, nil
+			}
+		case long == "--split-string":
+			s := value(v)
+			split = &s
+		case long == "--chdir":
+			value(v)
+		case strings.HasPrefix(f.s, "--"):
+		default:
+			// A group of short flags: -i anywhere in it, -u, -S, -C and -P with their value attached or next.
+		group:
+			for j := 1; j < len(f.s); j++ {
+				switch f.s[j] {
+				case 'i':
+					return denyIdentity, nil, nil
+				case 'u':
+					if u := value(f.s[j+1:]); !u.ok || identityVar(u.s) {
+						return denyIdentity, nil, nil
+					}
+					break group
+				case 'S':
+					s := value(f.s[j+1:])
+					split = &s
+					break group
+				case 'C', 'P':
+					value(f.s[j+1:])
+					break group
+				}
+			}
+		}
+	}
+	if len(rest) > 0 && rest[0].ok && rest[0].s == "-" {
+		return denyIdentity, nil, nil
+	}
+	why, rest = assignWords(rest)
+	return why, split, rest
+}
+
+// assignWords skips the NAME=value words env and sudo set before the command they run, denying one that sets an
+// identity var and a word the guard can't read, which may be one.
+func assignWords(w []word) (string, []word) {
+	for len(w) > 0 && (!w[0].ok || strings.Contains(w[0].s, "=")) {
+		if !strings.Contains(w[0].s, "=") || setsIdentity(w[0]) {
+			return denyIdentity, nil
+		}
+		w = w[1:]
+	}
+	return "", w
+}
+
+// homeRef is an expansion of the home or config folder, where gh's own folder sits.
+var homeRef = regexp.MustCompile(`\$\{?(HOME|XDG_CONFIG_HOME)\b`)
+
+// recursiveTokenRead denies a recursive reader a folder the guard can't read that may hold a token folder: the
+// home or config folder by its var, or anything that reads as a parent of a token home ("$X/.config").
+func recursiveTokenRead(w []word) string {
+	if w[0].ok && !slices.Contains(recursiveReaders, filepath.Base(w[0].s)) {
+		return ""
+	}
+	for _, a := range w[1:] {
+		if a.ok {
+			continue
+		}
+		p := filepath.ToSlash(filepath.Clean("/" + a.s))
+		if p == "/" {
+			if homeRef.MatchString(a.raw) {
+				return denyTokenRead
+			}
+			continue
+		}
+		for _, h := range tokenHomes {
+			if within("/"+h, p) {
+				return denyTokenRead
+			}
+		}
+	}
+	return ""
+}
+
+// splits is whether the word as written has an expansion outside quotes, which the shell may split into several
+// words: flags among them.
+func splits(raw string) bool {
+	var quote byte
+	for i := 0; i < len(raw); i++ {
+		switch c := raw[i]; {
+		case c == '\\' && quote != '\'':
+			i++
+		case quote != 0:
+			if c == quote {
+				quote = 0
+			}
+		case c == '\'' || c == '"':
+			quote = c
+		case c == '$' || c == '`':
+			return true
+		}
+	}
+	return false
+}
+
+// ghReviewValued are gh pr review's flags that take a value.
+var ghReviewValued = []string{"-b", "--body", "-F", "--body-file", "-R", "--repo"}
+
+// ownLoginGHWords denies an own-login gh call a word the guard can't read where it may change what the call does:
+// gh's command or subcommand, and in gh pr review or gh api any word but a quoted flag value (an approving flag,
+// a method, a field, an endpoint). An unquoted expansion may be several words, so it is never a value.
+func ownLoginGHWords(args []word) string {
+	var pos []int
+	for i := 0; i < len(args); i++ {
+		switch a := args[i]; {
+		case a.ok && (a.s == "-R" || a.s == "--repo"):
+			i++
+		case a.ok && strings.HasPrefix(a.s, "-"):
+		default:
+			pos = append(pos, i)
+		}
+	}
+	at := func(n int) word {
+		if n < len(pos) {
+			return args[pos[n]]
+		}
+		return word{ok: true}
+	}
+	if !at(0).ok || !at(1).ok {
+		return denyOwnUnread
+	}
+	valued, endpoint := ghReviewValued, -1
+	switch {
+	case at(0).s == "pr" && at(1).s == "review":
+	case at(0).s == "api":
+		valued = apiValued
+		if len(pos) > 1 {
+			endpoint = pos[1]
+		}
+	default:
+		return ""
+	}
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		switch {
+		case a.ok && slices.Contains(valued, a.s):
+			if i+1 < len(args) && !args[i+1].ok && splits(args[i+1].raw) {
+				return denyOwnUnread
+			}
+			i++
+		case a.ok:
+		case splits(a.raw):
+			return denyOwnUnread
+		case strings.HasPrefix(a.s, "-"):
+			// A flag with its value attached is read as long as its name is: --field="body=$MSG".
+			if name, ok := assignName(a); !ok || !strings.Contains(a.s, "=") || len(name) < 2 {
+				return denyOwnUnread
+			}
+		case i != endpoint:
+			// gh api's quoted endpoint is left to ownLoginAPI, which judges what of it it reads.
+			return denyOwnUnread
+		}
+	}
+	return ""
 }
