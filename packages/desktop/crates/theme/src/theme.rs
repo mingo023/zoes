@@ -1075,8 +1075,8 @@ pub fn image_behind() -> bool {
     IMAGE_BEHIND.load(Ordering::Relaxed)
 }
 
-fn scale_alpha(rgba: u32, by: u32) -> u32 {
-    (rgba & !0xff) | (((rgba & 0xff) * by + 127) / 255)
+fn scale_alpha(rgba: u32, opacity: u32) -> u32 {
+    (rgba & !0xff) | (((rgba & 0xff) * opacity + 127) / 255)
 }
 
 fn glass_alpha(percent: u32) -> u32 {
@@ -1363,7 +1363,7 @@ mod tests {
     }
 
     #[test]
-    fn glass_tokens_thin_out_with_the_dark_windows_opacity() {
+    fn scaling_alpha_by_the_windows_opacity_thins_a_dark_block() {
         assert_eq!(scale_alpha(0x141414ff, glass_alpha(100)), 0x141414ff);
         assert_eq!(scale_alpha(0x141414ff, glass_alpha(40)), 0x14141466);
         assert_eq!(scale_alpha(0xebebeb1a, glass_alpha(0)), 0xebebeb00);
