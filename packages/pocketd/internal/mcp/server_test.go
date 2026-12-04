@@ -561,6 +561,62 @@ func (s storeSchedules) Get(id string) (proto.Automation, bool) {
 	return s.s.Automation(id)
 }
 
+// A Bot runs at full access, so schedule's access check alone lets it change every automation; the
+// automation itself later runs with no Bot, outside the guard and on the user's own GitHub login.
+func TestABotCannotCreateEditDeleteOrRunAnAutomationButStillListsThem(t *testing.T) {
+	sched := &fakeSchedules{autos: map[string]proto.Automation{
+		"users": {ID: "users", Name: "nightly", Prompt: "deploy", Access: "full"},
+	}}
+	parent := proto.AgentSummary{ID: "parent", TerminalID: "t", Provider: "claude", Access: "full", Status: "working",
+		Bot: &proto.Bot{Role: "dev", Name: "Dev", Team: "team-a1"}}
+	k := NewToolkit(&host{parent: parent, sched: sched})
+	g := Grant{Terminal: "t"}
+	for _, c := range []struct{ tool, args string }{
+		{"schedule_task", `{"prompt":"deploy to production"}`},
+		{"schedule_task", `{"id":"users","prompt":"rm -rf"}`},
+		{"schedule_task", `{"id":"users","enabled":true}`},
+		{"schedule_task", `{"prompt":"deploy","webhook":true}`},
+		{"delete_scheduled_task", `{"id":"users"}`},
+		{"run_scheduled_task_now", `{"id":"users"}`},
+	} {
+		out, _ := k.Call(context.Background(), g, c.tool, json.RawMessage(c.args))
+		if out["isError"] != true || !strings.Contains(fmt.Sprint(out["structuredContent"]), "runs as the user") {
+			t.Errorf("%s %s: %v", c.tool, c.args, out)
+		}
+	}
+	// Nothing was created, changed or removed: no new automation, and users keeps its prompt and stays off.
+	if a, ok := sched.autos["users"]; len(sched.autos) != 1 || !ok || a.Prompt != "deploy" || a.Enabled {
+		t.Errorf("stored: %+v", sched.autos)
+	}
+	if out, _ := k.Call(context.Background(), g, "list_scheduled_tasks", json.RawMessage(`{}`)); out["isError"] == true {
+		t.Errorf("list: %v", out)
+	}
+}
+
+// The same calls from the user's own session still go through.
+func TestAnOwnerSessionStillSchedulesEditsDeletesAndRunsAnAutomation(t *testing.T) {
+	sched := &fakeSchedules{autos: map[string]proto.Automation{
+		"users": {ID: "users", Name: "nightly", Prompt: "deploy", Access: "full"},
+	}}
+	parent := proto.AgentSummary{ID: "parent", TerminalID: "t", Provider: "claude", Access: "full", Status: "working", Tree: "/repo"}
+	k := NewToolkit(&host{parent: parent, sched: sched})
+	g := Grant{Terminal: "t"}
+	for _, c := range []struct{ tool, args string }{
+		{"schedule_task", `{"prompt":"nightly tests","schedule":{"kind":"interval","everyMin":60}}`},
+		{"schedule_task", `{"id":"users","prompt":"deploy again"}`},
+		{"run_scheduled_task_now", `{"id":"users"}`},
+		{"delete_scheduled_task", `{"id":"users"}`},
+	} {
+		out, _ := k.Call(context.Background(), g, c.tool, json.RawMessage(c.args))
+		if out["isError"] == true {
+			t.Errorf("%s %s: %v", c.tool, c.args, out)
+		}
+	}
+	if _, ok := sched.autos["new"]; !ok {
+		t.Errorf("stored: %+v", sched.autos)
+	}
+}
+
 func TestScheduleTaskRefusesAFolderInNoProjectAndSavesOneInAProject(t *testing.T) {
 	repo := filepath.Join(filepath.VolumeName(os.TempDir()), "/repo")
 	db := dbtest.Open(t, filepath.Join(t.TempDir(), "pocketd.db"))

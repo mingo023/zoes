@@ -3,6 +3,7 @@
 package bots
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -92,6 +93,13 @@ func (r Role) Spec() Spec {
 // run outside the guard, on the user's own GitHub login.
 func Unhired() error {
 	return fmt.Errorf("a Software house bot hires with bot: one of %s", ids(Hireable()))
+}
+
+// AsUser is why a Bot may not create, change, delete or run an automation: an automation's runs carry no Bot,
+// so they would run as the user, outside the guard and on the user's own GitHub login. A Bot's access is no
+// guard here, since a Bot runs at full access and so nothing runs with broader access than its own.
+func AsUser() error {
+	return errors.New("a Software house bot cannot set up work that runs as the user: an automation runs with no bot, outside the guard and on the user's own GitHub login - ask whoever handed you this work to set it up")
 }
 
 func (r Role) Agent() string { return Plugin + ":" + string(r) }
