@@ -132,7 +132,7 @@ func Decide(c Call, s Session) (decision, why string) {
 			Command string `json:"command"`
 		}
 		json.Unmarshal(c.Input, &in)
-		g := &guard{git: s.Git, dir: c.Cwd, branches: map[string]word{}, sess: s}
+		g := &guard{git: s.Git.remembered(), dir: c.Cwd, branches: map[string]word{}, sess: s}
 		if why := g.script(in.Command); why != "" {
 			return "deny", why
 		}
@@ -654,6 +654,45 @@ func (g *guard) push(args []word, dir string, lost bool) string {
 		}
 	}
 	return ""
+}
+
+// remembered asks git each question once per call: a script can name the same ref hundreds of times, each
+// question is a git process, and a guard that runs past the hook's timeout lets claude run the tool unchecked.
+// The script hasn't run yet, so every answer is about the folder as it is now.
+func (g Git) remembered() Git {
+	type tagAnswer struct{ tag, ok bool }
+	out := Git{}
+	if g.Branch != nil {
+		out.Branch = remember(g.Branch)
+	}
+	if g.PushesTo != nil {
+		pushes := remember(func(k [2]string) string { return g.PushesTo(k[0], k[1]) })
+		out.PushesTo = func(dir, branch string) string { return pushes([2]string{dir, branch}) }
+	}
+	if g.Tag != nil {
+		tags := remember(func(k [2]string) tagAnswer {
+			tag, ok := g.Tag(k[0], k[1])
+			return tagAnswer{tag, ok}
+		})
+		out.Tag = func(dir, name string) (bool, bool) {
+			a := tags([2]string{dir, name})
+			return a.tag, a.ok
+		}
+	}
+	return out
+}
+
+// remember is ask answering each key once.
+func remember[K comparable, V any](ask func(K) V) func(K) V {
+	seen := map[K]V{}
+	return func(k K) V {
+		v, ok := seen[k]
+		if !ok {
+			v = ask(k)
+			seen[k] = v
+		}
+		return v
+	}
 }
 
 // tag tells whether name is a tag in dir, and not ok when the guard can't ask.
