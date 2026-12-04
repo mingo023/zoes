@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 
+	"pocketd/internal/botstore"
 	"pocketd/internal/proto"
 )
 
@@ -262,6 +263,15 @@ type Limits struct {
 }
 
 var DefaultLimits = Limits{Depth: 3, PerSession: 6, PerMac: 12}
+
+// Hop is the bot store's verdict on a delegate command's hand-off, which Engine.Bots loads.
+type Hop struct {
+	Caller *botstore.Run      // the calling session's run; nil: the session is no bot
+	Target string             // bot id the name resolved to; "" = a worker ("dev" or omitted)
+	Group  string             // the shared group the job comes through
+	Err    *botstore.HopError // the chain check's refusal; nil allows the hop
+	Root   string             // the chain root's agent id, where a refusal's Needs you goes
+}
 
 // accessRank orders access from narrowest to broadest; settings is ask.
 var accessRank = map[string]int{"settings": 0, "ask": 0, "edits": 1, "auto": 2, "full": 3}
