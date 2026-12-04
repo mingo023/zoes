@@ -1,0 +1,55 @@
+package bots
+
+import (
+	"regexp"
+	"strings"
+	"testing"
+)
+
+// skill is the text of one embedded plugin skill, as a bot loads it.
+func skill(t *testing.T, name string) string {
+	t.Helper()
+	raw, err := embedded.ReadFile("plugin/skills/" + name + "/SKILL.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(raw)
+}
+
+var (
+	hireWord   = regexp.MustCompile(`(?i)\bhir(e|es|ed|ing)\b`)
+	clientWord = regexp.MustCompile(`(?i)\bclients?\b`)
+	devWord    = regexp.MustCompile(`\bDevs?\b`)
+)
+
+func TestTheProcessHandsWorkToMembersByNameAndRepoWorkToWorkers(t *testing.T) {
+	text := skill(t, "agency-process")
+	for _, want := range []string{
+		`"bot": "Tech Lead"`,
+		"no `bot`",
+		"anywhere_thread_wait",
+		"not_a_member",
+		"chain_loop",
+		"chain_too_deep",
+		"ANYWHERE_BOTS_GITHUB_IDENTITY",
+		"group folder",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("agency-process lacks %q", want)
+		}
+	}
+	for _, gone := range []string{"team folder", `"bot": "dev"`, "`dev`"} {
+		if strings.Contains(strings.ToLower(text), strings.ToLower(gone)) {
+			t.Errorf("agency-process still says %q", gone)
+		}
+	}
+	if m := hireWord.FindString(text); m != "" {
+		t.Errorf("agency-process still hires bots: %q", m)
+	}
+	if m := devWord.FindString(text); m != "" {
+		t.Errorf("agency-process still names a Dev role: %q", m)
+	}
+	if n := len(clientWord.FindAllString(text, -1)); n > 1 {
+		t.Errorf("agency-process says client %d times; it speaks of the owner and names the souls' word once", n)
+	}
+}
