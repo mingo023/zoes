@@ -1,4 +1,4 @@
-# Generic bots, modelled on Orca — phases and open decisions
+# Generic bots, modelled on Orca — phases and decisions
 
 > **For Claude:** this is the decision and phase plan that write-plans needs before tasks. It has no task code yet.
 > After Tony answers the open decisions, each phase gets a task plan per slice (write-plans `--human`), run with /implement.
@@ -60,13 +60,13 @@ flowchart LR
     group folders: state/teams/&lt;id&gt;/NOTES.md (existing paths kept)
     templates: built-in + state/templates/&lt;id&gt;/template.json"]
     PR["preamble (NEW): soul + base rules + lead rules (if lead) + group roster + memory as notes"]
-    L["internal/launch (CHANGED): renders preamble, ANYWHERE_RUN env, identity env (App or own login), approved skills only"]
+    L["internal/launch (CHANGED): renders preamble, ANYWHERE_RUN env, --session-id, model and tools flags, identity env (App or own login), approved skills only"]
     O["internal/orch (CHANGED): delegate_task to an existing member or a worker; chain depth + loop check"]
     BR["broker (CHANGED): approvals shown on the chain root, resolved only by the owner"]
     MCP["MCP tools (NEW): propose_bot, propose_group -> drafts; never a permission change"]
     A["internal/automation (CHANGED): bot_id, starts paused; once, github, watch-pr kinds"]
     GH["internal/github poller (CHANGED): polls live waits"]
-    G["pocketd guard (CHANGED): bot by run id; hard blocks; folder rule; token reads; own-login rules; run-kind limits"]
+    G["pocketd guard (CHANGED): bot by run id bound to its session; mode check; hard blocks; folder rule; token reads; own-login rules; run-kind limits"]
     APP["internal/ghapp (CHANGED): App token per bot, one repo; skipped in own-login mode"]
     ROOM["group_posts (LATER, schema only): group room"]
   end
@@ -163,24 +163,34 @@ Goal: today's Software house runs on generic bots in a group with a lead, with n
   `state/teams/team-xxx/` path, so live sessions' `--add-dir` stays valid; the group's NOTES.md is its shared notes.
 - Preamble (decisions 1, 18): soul, base rules, lead rules when the bot leads a group, the roster of each group it
   is in, MEMORY.md quoted as notes. Rendered fresh at every launch and resume.
-- Launch: a bot run renders the preamble, sets `ANYWHERE_RUN=<run id>` and writes a run record (decision 2) with
-  run kind, parent run, chain root, chain bot ids, depth and resolved identity. Restore reads the record, not
-  argv. Titles become the bot's name; workers are "<bot> worker N". Only skills in `skills/` are exposed (template
-  skills, approved by construction); the bot cannot write there until Phase 1 adds approval.
+- Launch: a bot run renders the preamble, sets `ANYWHERE_RUN=<run id>` (128 random bits) and writes a run record
+  (decision 2) with run kind, parent run, chain root, chain bot ids, depth, resolved identity, effective mode
+  (decision 4) and human approver (decision 5). It binds the run to its session before claude starts: it picks the
+  session id, stores it, starts `claude --session-id <it>` and stores the claude pid and start time. The permission
+  mode is the run's effective mode; model and tools come from the bot record as `--model`, `--tools` and
+  `--disallowedTools` (decision 27). Restore reads the record, not argv, and resumes the same session id.
+  Titles become the bot's name; workers are "<bot> worker N". Only skills in `skills/` are exposed (template skills,
+  approved by construction); the bot cannot write there until Phase 1 adds approval.
 - Identity (decisions 22–24): launch resolves `app` or `owner` per run. `app` keeps today's App env. `owner` gives
   the host's gh login env (`LoginEnv`), with no App token. A missing App in `app` mode still means no credentials.
 - Guard: identity and run kind from the run record; `pmWrite` becomes the folder rule for every bot (workers
   exempt; `skills/` read-only for bots); deny texts say "the owner"/"you". New for every bot and worker: no token
-  reads. New in own-login runs: the write rules of decision 23.
+  reads. New in own-login runs: the write rules of decision 23. New on every call (decision 2): the hook's
+  `session_id` and the claude process found by the parent-pid walk must match the record for `ANYWHERE_RUN`; a
+  mismatch denies everything and is reported to pocketd, which raises Needs you. A hook `permission_mode` looser
+  than the record's effective mode gets `ask` (decision 4); a tool outside the bot's `tools` is denied (decision 27).
 - Orch: `delegate_task` takes a member name or starts a worker (decision 8), and never creates a bot; `hire`
   becomes "is the target an existing member of a group the caller shares". A worker carries its bot id and is a
   leaf. A bot with no default project names the repo in the call (`project`). Chain check (decision 17): depth cap
-  and no hand-back to an ancestor; a refusal raises Needs you on the chain root. Questions route to the delegator,
-  approvals to the chain root (decision 5). `bots.Unhired` goes: a bot's child is a bot run or a worker, both under
+  and no hand-back to an ancestor; a refusal raises Needs you on the chain root. Effective mode = the strictest of the
+  parent run's and the target bot's (decision 4); a hand-off to a member starts a new run of it in that mode, never a
+  turn in its live home chat. Questions route to the delegator; approvals go to the chain's human approver, never a
+  bot (decision 5). `bots.Unhired` goes: a bot's child is a bot run or a worker, both under
   the guard, both on the resolved identity.
 - Automations: a `bot_id`; a run launches as that bot, with its memory, permissions and identity. `schedule_task`
   stamps the calling bot, may name a member it shares a group with, and always creates the automation paused; only
-  a client turns it on. The automation's creator is its run's delegator (decision 5).
+  a client turns it on, which records `enabled_by` (the person) and `enabled_at`. That person approves its runs'
+  requests; the creating bot only hears their questions (decision 5).
 - ghapp: token minted per bot name and narrowed to the worker's repo (decision 7). Not used in own-login runs.
 
 **plugin**
@@ -206,9 +216,11 @@ Goal: today's Software house runs on generic bots in a group with a lead, with n
 - Go constants, decoder, `peer/check.go` scopes, goldens, TS schema in `packages/protocol/src/bots.ts`, iOS kit.
 
 **database**
-- `pocketd.db` `009_bots.sql`: tables `bots` (… `github_identity` NULL = inherit), `groups`, `group_members`
-  (group, bot, position), `bot_runs` (id, bot, kind, parent_run, chain_root, chain JSON, depth, group, identity,
-  terminal, created_at); `automations.bot_id` and `automations.created_by_bot`. `teams` is rebuilt into `groups`
+- `pocketd.db` `009_bots.sql`: tables `bots` (… `model`, `tools`, `disallowed_tools`, `github_identity` NULL =
+  inherit), `groups`, `group_members` (group, bot, position), `bot_runs` (id = 128 random bits, bot, kind,
+  parent_run, chain_root, chain JSON, depth, group, identity, effective_mode, approver, session_id, claude_pid,
+  claude_started_at, terminal, created_at); `automations.bot_id`, `automations.created_by_bot`,
+  `automations.enabled_by` and `automations.enabled_at`. `teams` is rebuilt into `groups`
   (drop the `kind` CHECK, project optional, add `template`, `lead_bot`, `github_identity` default `app`, `folder`).
 - A Go step after 009 (idempotent, marked done in `meta`) creates the five bots per team, sets the PM as lead,
   copies template folders, and links live role sessions to their bot. It is safe to re-run.
@@ -227,15 +239,25 @@ Goal: today's Software house runs on generic bots in a group with a lead, with n
 - The preamble of a member lists its group's roster; the lead's preamble also holds the lead rules.
 - `delegate_task` to a non-member returns `not_a_member`; a chain at the cap returns `chain_too_deep`; TL handing to
   the PM inside a chain the PM started returns `chain_loop`, and the PM's chat shows a Needs you naming the hop.
-- A member bot's question wakes the PM; a member's permission request shows on the PM's chat only, and the owner's
-  Needs you holds the PM session, not the member.
+- A member bot's question wakes the PM; a member's permission request shows on the PM's chat only, resolvable only
+  by the owner's client (no MCP tool resolves it), and the owner's Needs you holds the PM session, not the member.
 - A bot's `schedule_task` creates a paused automation with that `bot_id`; it runs under the guard with that bot's
-  memory once a client turns it on.
+  memory once a client turns it on, which sets `enabled_by` and `enabled_at`. A permission request from its run
+  reaches the person who turned it on, not the bot that created it; its question reaches that bot.
+- A child `claude` that a bot starts with another run's `ANYWHERE_RUN` is denied on its first tool call, and the
+  owner's Needs you names the run it claimed; `claude --resume <that run's session id>` from a bot's Bash is denied
+  too (pid check); the real run keeps working. Run ids decode to 16 random bytes.
+- A full-access Tech Lead handed work by an ask-mode PM asks before an edit, and so does its worker; the Tech Lead's
+  own home chat still runs at Full access. Shift-tab to bypass inside the delegated run still gets `ask`.
+- A bot with `tools: ["Read","Grep"]` and `model: sonnet` launches with `--tools Read,Grep --model sonnet`; a Bash
+  call from it is denied.
 - Killing pocketd and restarting it restores every bot session with the same bot id and identity.
 
-**Slices:** A schema + store + migration + team shim; B identity (run record, env, guard, restore) and workers;
-C folders, templates, preamble (soul, base rules, lead rules, roster), slim plugin, wording; D delegate_task to
-members + chain check + orch 009; E permission modes + approval and question routing; F automations as a bot;
+**Slices:** A schema + store + migration + team shim (bots' model and tools columns); B identity (unguessable run
+ids, run record bound to the session and pid, env, guard session check, restore) and workers; C folders, templates,
+preamble (soul, base rules, lead rules, roster), model and tools flags, slim plugin, wording; D delegate_task to
+members + chain check + effective mode + orch 009; E permission modes + guard mode check + approval (to a human) and
+question routing; F automations as a bot (`enabled_by`, `enabled_at`);
 G `bots.v2` read side; H GitHub identity choice + token-read and own-login guard rules + deploy skill.
 Order: A, then B and C in parallel, then D, E, F, G, H (H after B).
 
@@ -256,9 +278,10 @@ bots draft skills the owner approves; any group can be saved as a template.
 - Drafts (decision 19): `propose_bot` and `propose_group` write a `bot_drafts` row and return its id. The owner sees
   it, edits it and accepts it; accepting runs `bot.create`/`group.create` with the owner's edits in one transaction.
   A draft never touches any bot's permissions. Open drafts expire after 14 days.
-- Skills (decision 20): a bot may write `state/bots/<id>/skills/<name>/SKILL.md`; it is a draft until the owner
-  approves its exact content (hash in `bot_skills`). Launch exposes only approved skills whose hash still matches;
-  an edit after approval turns it back into a draft.
+- Skills (decision 20): a bot proposes a skill with `propose_skill`; the draft is a `bot_drafts` row of kind
+  `skill`, never a file, and no run can read it. `draft.accept` writes `state/bots/<id>/skills/<name>/SKILL.md` and
+  its sha256 in `bot_skills`. Launch links only skills whose hash still matches; a file changed after approval drops
+  out until `bot.skill.approve`.
 - Templates (decision 21): built-in templates are embedded; user templates live in `state/templates/<id>/` with a
   `template.json`. `template.save {groupId}` copies souls, approved skills, the lead, connector names and paused
   automation definitions; never memory, NOTES.md, drafts, secrets or sessions. Bots made from a template start with
@@ -270,8 +293,8 @@ bots draft skills the owner approves; any group can be saved as a template.
 - File edits from clients go through pocketd (`bot.file.write` with a base revision), never straight to disk.
 
 **plugin**
-- A shared `bot-setup` skill (the first-run steps), and a `write-a-skill` skill (how to draft a skill after "do it
-  this way next time" and tell the owner it waits for approval). `make-a-bot` is dropped: proposing is a tool.
+- A shared `bot-setup` skill (the first-run steps), and a `write-a-skill` skill (how to draft a skill with `propose_skill`
+  after "do it this way next time" and tell the owner it waits for approval). `make-a-bot` is dropped: proposing is a tool.
 
 **protocol** (under `bots.v2`)
 - Client: `bot.create {name, hostId?, project?, template?, job?, avatar?, githubIdentity?}`, `bot.update {botId,
@@ -283,11 +306,12 @@ bots draft skills the owner approves; any group can be saved as a template.
 - Server: `bot.list`, `group.list`, `bot.file`, `bot.skills {botId, skills: [{name, sha, approved}]}`,
   `draft.list {drafts}`, `template.list`; codes `bot_exists`, `unknown_bot`, `unknown_group`, `stale_file`,
   `draft_gone`, `own_login_not_acknowledged`.
-- MCP tools for bots: `bot_setup_done`, `propose_bot {name, soul, skills, connectors, why}`, `propose_group {name,
+- MCP tools for bots: `bot_setup_done`, `propose_skill {name, body, why}`, `propose_bot {name, soul, skills,
+  connectors, why}`, `propose_group {name,
   members: [existing bot | new bot draft], lead, why}`. No tool changes a group, a permission or a skill approval.
 
 **database**
-- `010_bot_drafts.sql`: `bot_drafts` (id, proposer bot, kind, body JSON, status, created_at, expires_at,
+- `010_bot_drafts.sql`: `bot_drafts` (id, proposer bot, kind `bot|group|skill`, body JSON, status, created_at, expires_at,
   result ids), `bot_skills` (bot, name, sha256, approved_at), `bot_connectors` (bot, name, config JSON with no
   secrets), `templates` index (id, source builtin|user, path).
 
@@ -296,13 +320,15 @@ bots draft skills the owner approves; any group can be saved as a template.
   home chat opens; `first_run` clears after setup; delete moves the folder to the trash.
 - A bot's `propose_group` makes one draft and no bot; `draft.accept` with one member removed creates the group, the
   kept bots and the lead once, even when two clients accept at the same time.
-- A drafted skill is not loaded by the next run; after `bot.skill.approve` it is; after the bot edits it, it is not.
+- A skill sent with `propose_skill` leaves no file under the bot folder and the next run cannot read it (no tool
+  returns it, `Read` and `Grep` of the folder find nothing); after `draft.accept` its SKILL.md exists, its hash is in
+  `bot_skills` and the next run loads it; after the file changes on disk it is not loaded.
 - `template.save` of a group with memory and a NOTES.md produces a template with neither; a group created from it
   matches the original's souls, skills and lead.
 - Creating a group from `software-house` equals `team.create`. `group.create` with own login and no ack is refused.
 
 **Slices:** A bots CRUD + files; B groups CRUD + lead + open + identity; C drafts + propose tools; D skills drafts +
-approval; E templates (format, save, list); F first-run rules + skills; G connectors.
+approval (`propose_skill`, drafts in the DB); E templates (format, save, list); F first-run rules + skills; G connectors.
 
 ### Phase 2: wake on events, not polling in a turn
 
@@ -317,7 +343,9 @@ Goal: a bot ends its turn and is woken by what it waits on.
   sends the delegator a "waiting on …" note instead of settling; closing the item settles it with its result.
 - Event triggers on automations: `github` kind with rules (`ci_failed`, `pr_opened`, `review_requested`, scoped to a
   repo), and `once` (a reminder at a time).
-- Event source (decision 11): `internal/github` polls each live wait and event rule with the run's identity token.
+- Event source (decision 11): pocketd polls in its own loop, independent of any live run: every open wait (60s) and
+  every enabled `github` trigger's repo (2 min), with the identity of the bot that owns it (its App installation
+  token in App mode, the host's gh login in own-login mode), ETags on every call, slowing near the rate limit.
 
 **plugin**
 - deploy skill: no more `gh run watch` in the turn; set a wait, mark the item Waiting, end the turn.
@@ -339,6 +367,9 @@ Goal: a bot ends its turn and is woken by what it waits on.
 - A forced double delivery (poll and a second poll in the same second) wakes the bot once.
 - At the deadline the bot is woken with "re-read the PR".
 - A Tech Lead that waits on two PRs does not settle the PM's delegation; closing its item does.
+- With no session of the bot running, a failing CI on a repo with an enabled `ci_failed` trigger launches the bot.
+- Against a test GitHub server, an App-mode bot's polls carry its installation token and an own-login group's polls
+  carry the host's gh token; no poll carries another bot's token.
 
 **Slices:** A items + delegation hold; B waits + watch-pr + poller; C github and once triggers; D skills rewrite.
 
@@ -436,11 +467,11 @@ with how the plan now handles them.
 | 6 | PM reads the epic, asks one batch, writes a spec, waits for approval | Jira MCP; P0 C lead rules (batch questions); P0 B folder rule (spec in the group folder); the ask is the PM's own turn ending, the owner's reply wakes it |
 | 7 | PM hands to Tech Lead | P0 D `delegate_task {bot: "Tech Lead"}`, depth 1, member check |
 | 8 | Tech Lead splits into tasks, one worker per task; each opens a PR | P0 D worker (depth 2, leaf, own worktree); P0 B App token for repo X; guard allows `gh pr create` |
-| 9 | A watch-pr per PR; Tech Lead ends its turn Waiting; woken when CI ends | P2 B `wait_pr`; P2 A item Waiting; P2 A delegation stays open |
+| 9 | A watch-pr per PR; Tech Lead ends its turn Waiting; woken when CI ends | P2 B `wait_pr`, polled by pocketd with the Tech Lead's identity, no live run needed; P2 A item Waiting; P2 A delegation stays open |
 | 10 | QA tests through a worker | PM or TL `delegate_task {bot: "QA"}` (depth 1 or 2), QA's worker (depth 2 or 3) |
 | 11 | DevOps deploys to staging | `delegate_task {bot: "DevOps"}`; deploy skill; guard allows a non-main `workflow run` |
 | 12 | PM updates Jira and tells the owner to press Merge | Jira MCP (own ticket: part of the job, decision 18); guard denies merge for all |
-| 13 | Owner only talks to the PM; approvals reach the owner through the PM's chat | P0 E question routing to the delegator; approvals on the chain root; members never in Needs you |
+| 13 | Owner only talks to the PM; approvals reach the owner, a human, through the PM's chat | P0 E question routing to the delegator; approvals to the chain's human approver, never a bot; members never in Needs you; P0 D members run at the strictest mode in the chain |
 
 ### A. With the Software house template
 
@@ -474,8 +505,8 @@ Designer costs nothing until it runs.
 | 5 | Lead brings the owner a plan to approve | delegation result to the lead; the lead's own chat is the chain root |
 | 6 | Content writes posts and site fixes through a worker that opens PRs; a watch-pr each | P0 D worker with `project` named in the call; P2 B `wait_pr` |
 | 7 | Anything to post outside stays a draft for the owner | P0 C base rule (prompt); P4 B send tools become approvals; drafts as files in the group folder |
-| 8 | Lead sets a weekly SEO check, created paused; owner turns it on | P0 F `schedule_task {bot: "SEO"}` paused; client turns it on |
-| 9 | The check raises Needs you when it needs the owner | Its delegator is the lead (decision 5); the lead's item goes Needs you (P2 A); before P2, a pending request on the lead's chat |
+| 8 | Lead sets a weekly SEO check, created paused; owner turns it on | P0 F `schedule_task {bot: "SEO"}` paused; client turns it on, `enabled_by` = the owner |
+| 9 | The check raises Needs you when it needs the owner | Its approvals go to the owner, who turned it on, never to the lead; its questions go to the lead that created it (decision 5); the lead's item goes Needs you (P2 A) |
 
 ### B. With a saved group template
 
@@ -487,8 +518,9 @@ with `first_run`, so the lead asks for the new site; memory, NOTES.md and drafts
 - A worker inherits its parent's project today (`launchEffect` uses `parent.Project`), but the Marketing lead has
   none (step 6). `delegate_task` gains `project` in Phase 0 slice D.
 - Bot-created automations had no "paused" rule and no owner-only switch (step 8). Added to Phase 0 slice F.
-- Who hears an automation run's question (step 9): no one handed it work in a turn. Decision 5 now says the bot that
-  created the automation is its delegator, else the owner.
+- Who hears an automation run's question and approves its requests (step 9): no one handed it work in a turn.
+  Decision 5 now says questions go to the bot that created it (else the person who turned it on), and approvals
+  always to the person who turned it on, never a bot.
 - A saved template's souls name the old site. Bots from a template start with `first_run`; `template.save` shows
   the souls for the owner to edit first (Phase 1 slice E).
 - "Drafted, not sent" was prompt-only. Phase 4 makes connector send tools approvals (decision 18).
@@ -496,11 +528,14 @@ with `first_run`, so the lead asks for the new site; memory, NOTES.md and drafts
 
 ## Decisions
 
-Settled by Tony on 2026-12-04: every recommendation below is accepted.
+Settled by Tony on 2026-12-04: the recommendations below, as amended by his six points (strictest mode in the
+chain, human approvers, session-bound runs, skill drafts in the DB, secret storage off macOS, polling without a
+live run).
 
 Source prefixes: `O:` = https://github.com/stablyai/orca/blob/main/ , `H:` = https://github.com/nousresearch/hermes-agent/blob/main/ ,
 `CC:` = https://code.claude.com/docs/en/ . Orca docs: https://orca.dev/docs/bots (`OD`) and https://orca.dev/docs/bots/security (`OS`).
-UNVERIFIED = not read in a primary source during research. New in this revision: 17–26.
+UNVERIFIED = not read in a primary source during research. New in earlier revisions: 17–26. Amended by Tony: 2, 4,
+5, 11, 20, 25. Added after his review: 27.
 
 ### 1. How a bot's soul reaches claude
 Options: A generated agent file in the embedded plugin (`--agent`); B generated `~/.claude/agents/<bot>.md`;
@@ -519,20 +554,45 @@ the user's `~/.claude`, and SOUL.md edits apply at the next run. Verify in slice
 pointing at the file). Decision 18 adds the base rules, lead rules and roster to the same preamble.
 Blocks: Phase 0 slice C, Phase 1 "agent definition".
 
-### 2. How the guard and restore know the bot
+### 2. How the guard and restore know the bot (amended by Tony: runs bound to the session, unguessable ids)
 Today four argv readers: `bots.SessionBot`, `cmd/pocketd/guard.go sessionBot` (parent pid walk), `state/claude.go
 botOf`, and `launch` flags/resume. Options: A an env var (`ANYWHERE_BOT=<id>`); B the bot id in argv; C a run
-record in `pocketd.db` keyed by run id, with `ANYWHERE_RUN=<run id>` in the env as the key.
+record in `pocketd.db` keyed by run id, with `ANYWHERE_RUN=<run id>` in the env as the key; D as C, with the record
+bound by pocketd to the claude session id and to the process it started.
 
 | product | how | source |
 |---|---|---|
 | Orca | Who a turn acts for comes from stamped askers the platform records, "never the model's say-so" | O:src/main/bots/bot-request-asker.ts#L1-L2 |
 | Hermes | The profile is a separate HERMES_HOME chosen at start (env/flag) | H:website/docs/user-guide/profiles.md#L11 |
-| Claude Code | Hooks get `session_id` on stdin and run as children of claude (env inherited: inferred, verify) | CC:hooks (UNVERIFIED) |
+| Claude Code hooks | Every hook gets `session_id` ("Current session identifier") on stdin; a hook "inherits the parent environment", so it sees `ANYWHERE_RUN`; a subagent's tool calls carry `agent_id`/`agent_type` in the same session | CC:hooks |
+| Claude Code CLI | `--session-id <uuid>`: "Use a specific session ID" chosen by the launcher (seen in `claude --help`, v2.1.336). That stream-json's first `system` message carries the session id: UNVERIFIED in this pass | CC:cli-reference |
+| Linux, macOS | A process of the same user can read another's environment (`/proc/<pid>/environ`, `ps eww`), so an env value is no secret from the bots (inferred) | https://man7.org/linux/man-pages/man5/proc_pid_environ.5.html |
 
-Recommend **C**. The record holds bot id, run kind, parent run, chain, depth, group and resolved identity; the guard
-opens `pocketd.db` read-only (`statedb.OpenReadOnly` exists), so it works while pocketd restarts. A missing or
-unknown run id fails closed: hard blocks, own-login rules and no writes. Blocks: Phase 0 slice B and everything after.
+Decision, amended by Tony: **D**. `ANYWHERE_RUN` alone can be spoofed: a bot can start a child `claude` with another
+bot's run id in its env.
+- Run ids are unguessable: 128 bits from `crypto/rand`, written `run_` + 26 base32 characters; never derived from a
+  time, a counter or the bot.
+- pocketd binds the record at launch, never from a hook. It picks the session id itself (a UUID v4 from
+  `crypto/rand`), writes `bot_runs.session_id`, then starts `claude --session-id <it>` (restore: `--resume <it>`, the
+  same id). It also stores the pid of the process it spawned with that process's start time (`claude_pid`,
+  `claude_started_at`), so a reused pid does not match. Nothing a bot runs can write the record: the guard opens
+  `pocketd.db` read-only, and the folder rule keeps bots out of pocketd's state.
+- How the first binding is trusted when `--session-id` cannot be used: if slice B finds it is not honoured in the
+  chat (stream-json) mode or on resume, pocketd still binds, from the `system` init message on the stdout pipe of the
+  process it spawned; that message comes before any tool call, so the binding exists before the first hook. Until a
+  run is bound, its tool calls are denied. No hook ever binds a run: "first hook wins" is not used, because a spoofing
+  child's hook could come first.
+- The guard, on every call: finds the record by `ANYWHERE_RUN`; denies when the hook's `session_id` differs from
+  `bot_runs.session_id`, or when its parent-pid walk (today's `sessionBot`) does not reach `claude_pid` with that start
+  time. The pid check closes `claude --resume <another run's session id>` started from a bot's Bash, which would carry
+  the right session id.
+- A mismatch denies everything in that process (every tool, as an unknown run: hard blocks, no writes), and the guard
+  reports it to pocketd over the local socket. pocketd checks the report against the record and raises Needs you for
+  the run's human approver (decision 5), naming the run it claimed and the bot run whose process tree it came from.
+  The real run keeps working. A missing or unknown run id fails closed as before.
+
+The record holds bot id, run kind, parent run, chain, depth, group, resolved identity, session id, claude pid and
+start time, effective mode (decision 4) and human approver (decision 5). Blocks: Phase 0 slice B and everything after.
 
 ### 3. The bot record, and repo per bot or per job
 Options: A a required repo per bot; B no repo field, the repo is chosen per job; C an optional default project,
@@ -545,40 +605,74 @@ with the job (worker, wait, trigger) naming its own repo.
 | Claude Code | A subagent has no repo; it runs in the caller's cwd or `isolation: worktree` | CC:sub-agents |
 
 Recommend **C**. Fields: id, name (unique per host, case-insensitive), host, project (optional), template
-(provenance only, nothing reads it for behaviour), model, effort, permission mode, github_identity (NULL =
-inherit), askers, avatar, paused, first_run, home chat terminal, look_around, tidy_up, created_at, position.
+(provenance only, nothing reads it for behaviour), model, effort, tools, disallowed_tools (decision 27), permission
+mode, github_identity (NULL = inherit), askers, avatar, paused, first_run, home chat terminal, look_around,
+tidy_up, created_at, position.
 `delegate_task` gains `project` for a caller with none. Blocks: Phase 0 slices A and D.
 
-### 4. Permission modes, and runs nobody watches
-Options for unattended runs in Ask mode: A deny anything that would prompt (`dontAsk`); B prompt the owner and wait,
-denied after a deadline; C run at the bot's mode anyway.
+### 4. Permission modes, delegated work, and runs nobody watches (amended by Tony: strictest mode in the chain)
+Options for the mode of delegated work: A each bot runs in its own mode; B the strictest mode along the delegation
+chain; C the delegator's mode. Options for unattended runs in Ask mode: A deny anything that would prompt
+(`dontAsk`); B prompt the human and wait, denied after a deadline; C run at the bot's mode anyway.
 
 | product | how | source |
 |---|---|---|
-| Orca | Four modes `ask`, `accept-edits`, `auto`, `full-access`; whoever asked approves | O:src/shared/agent-launch/permissions/agent-chat-permission-mode.ts#L15-L27 |
-| Hermes | `cron_mode`, `single_query_mode`, `unattended_mode` default `deny`; a timed-out approval is denied | H:website/docs/user-guide/security.md#L28-L62 |
+| Orca | Four modes `ask`, `accept-edits`, `auto`, `full-access`; "A bot's conversations run in a permission mode"; askers' "requests use your access, not their own". The docs say nothing on the mode a worker or a hand-off runs in | O:src/shared/agent-launch/permissions/agent-chat-permission-mode.ts#L15-L27 , OS "Permissions" |
+| Claude Code subagents | No `permissionMode` = inherit the main conversation's. A parent in `bypassPermissions`, `acceptEdits` or auto forces that mode on the subagent; a parent in `plan` keeps it in plan; a parent in `default`/`dontAsk` cannot give it `bypassPermissions` (it keeps the parent's mode). A child cannot climb to bypass, but a loose parent loosens a strict child: not strictest-wins | CC:sub-agents "Permission modes" |
+| Hermes | "Each subagent inherits the parent's enabled toolsets ... so the model cannot grant a child capabilities that the parent does not have"; children lose `clarify`, `memory`, `send_message`, `cronjob_manage`; unattended modes default `deny`; a timed-out approval is denied | H:website/docs/user-guide/features/delegation.md , H:website/docs/user-guide/security.md#L28-L62 |
 | Claude Code | `default`, `acceptEdits`, `plan`, `auto`, `dontAsk`, `bypassPermissions`; deny > ask > allow | CC:permissions |
 
-Recommend: map ask→`default`, accept edits→`acceptEdits`, approve for me→`auto`, full access→`bypassPermissions`
-(these exist as `proto.Accesses`). Unattended: **B** with a 24h deadline, then deny; look-around and tidy-up use
-`dontAsk`. New bots default to Ask; the Software house template keeps Full access (824ae790). A worker never gets a
-wider mode than its bot (`orch.Access`). A proposal never changes a mode (Tony's 16). Blocks: Phase 0 slice E.
+Decision, amended by Tony: **B** for delegated work. Delegated work runs in the strictest permission mode along its
+chain: effective mode = the strictest of every bot's mode from the chain root down to the bot doing the work, in the
+order ask (strictest), accept edits, approve for me, full access. A worker inherits its bot run's effective mode.
+Without this, "any member can delegate to any member" lets a bot that read untrusted content get a more trusted
+member to act for it. None of the products above enforces this along a chain of peers; it is stricter than Orca.
+- The root's mode: the root bot's own mode for a chain a person started; for an automation, the stricter of the
+  automation's `access` and its bot's mode.
+- orch computes `effective_mode = strictest(parent run's effective_mode, target bot's mode)` in `delegate` (today's
+  `orch.Access` already steps a child down; this extends it to bot hand-offs) and writes it on the child's
+  `bot_runs` row; launch passes it as `--permission-mode`.
+- A delegation to a member always starts a new run of that bot in the effective mode; it never injects the task into
+  the member's live home chat, which may run in the member's looser mode.
+- The guard backs it up: when the hook's `permission_mode` is looser than the record's `effective_mode` (shift-tab or
+  `/permissions` mid-run), it answers `ask` for what the effective mode would ask, and denies in an unattended run.
+  UNVERIFIED that a hook's `ask` still prompts under `bypassPermissions`; if not, the guard denies with "ask the
+  owner" text.
 
-### 5. Questions and approvals along the delegation chain (item 11)
-Options for approvals: A whoever asked approves (Orca); B always the owner, shown where the owner talks (the chain
-root's chat); C always the owner, in the member's own session. Questions: A to the owner; B to the delegator.
+Mapping as before: ask→`default`, accept edits→`acceptEdits`, approve for me→`auto`, full access→`bypassPermissions`
+(these exist as `proto.Accesses`). Unattended: **B** with a 24h deadline, then deny; look-around and tidy-up use
+`dontAsk`. New bots default to Ask; the Software house template keeps Full access (824ae790), and its chain runs at
+Full access only while every bot in it is Full access. A proposal never changes a mode (Tony's 16). Blocks: Phase 0
+slices D and E.
+
+### 5. Questions and approvals along the delegation chain (item 11) (amended by Tony: approvals always reach a human)
+Options for approvals: A whoever asked approves (Orca); B always a human, the person at the chain root, shown on the
+chain root's chat; C always the owner, in the member's own session. Questions: A to the owner; B to the delegator.
+Who approves an automation's runs: A its creator (a bot or a person); B the person who turned it on.
 
 | product | how | source |
 |---|---|---|
-| Orca | "Whoever asked it can approve"; approvals land in Needs you | OS "Permissions" |
-| Hermes | `approvals.approvers` sets who may answer; children return only a summary to the parent | H:website/docs/user-guide/security.md#L53 , H:website/docs/user-guide/features/delegation.md#L9-L11 |
+| Orca | "Whoever asked it can approve"; approvals land in Needs you; the docs do not say who approves an event automation's requests | OS "Permissions" |
+| Hermes | `approvals.approvers` sets who may answer; a background child's approval requests go to the chat the parent started from, and with no chat to show it "the child's command is refused with an explicit 'no approval channel' result" | H:website/docs/user-guide/security.md#L53 , H:website/docs/user-guide/features/delegation.md |
 | Claude Code | Subagent permission prompts surface in the main session | CC:sub-agents (UNVERIFIED in this pass) |
 
-Recommend **B** for both. A question from a session with a delegator becomes a wake message to that delegator. An
-approval is re-published on the chain root's session with "from <bot>", and only a client connection may resolve
-it. When the owner opens a member's chat directly, that turn's chain root is the member. An automation run's
-delegator is the bot that created the automation, if it still shares a group with the runner; else the owner.
-Hard blocks are denies, never approvals. Blocks: Phase 0 slice E; run `statechart` first.
+Decision, amended by Tony: approvals always reach a human, never a bot; questions still go up to the delegating bot.
+- Every run's approver is a person, stored on the chain root's run record (`approver`) and copied down the chain. For
+  a chain a person started (a message in a bot's chat, `group.open`, opening a member's chat directly), that person.
+  For an automation, the person who turned it on. Today every client of a host is the owner's, so the approver is the
+  owner; the field keeps the person so a shared host later needs no migration.
+- An approval request is re-published on the chain root's chat with "from <bot>" and shows in the approver's Needs
+  you. Only a client connection of that person may resolve it: no MCP tool, bot turn or wake message can answer one.
+  Hard blocks are denies, never approvals.
+- Automations are created paused, by a bot or a person. Turning one on is client-only and records
+  `automations.enabled_by` (the person) and `enabled_at`; turning it on again after a pause records them again. The
+  creator is not the delegator for approvals: a bot can create an automation, so "the creator approves" would let a
+  bot approve requests. Rows from before 009 count as enabled by the host owner.
+- Questions: a question from a session with a delegator becomes a wake message to that delegator; an answer is
+  information, not permission. An automation run's question goes to the bot that created it while it still shares a
+  group with the runner, else to the person who turned it on.
+
+Blocks: Phase 0 slices E and F; run `statechart` first.
 
 ### 6. Who may hand work to whom inside a group (rewritten: the lead and the room are settled by Tony's 12 and 20)
 Options: A any member to any member, limited only by the chain check (decision 17); B per-member edges
@@ -646,18 +740,33 @@ copies folders; C drop Teams.
 Recommend **B**, making all five bots per team with the PM as lead and identity `app` (what 0.1.81 did). The Go step
 is keyed by a `meta` row and safe to re-run. Blocks: Phase 0 slice A.
 
-### 11. Where GitHub events come from (watch-pr and triggers)
-Options: A the bots' App webhooks through `pushrelay`; B pocketd polls, only for live waits and rules; C a tunnel to
-the loopback `/hooks` endpoint; D a GitHub Actions job.
+### 11. Where GitHub events come from (watch-pr and triggers) (amended by Tony: polling never depends on a live run)
+Options: A the bots' App webhooks through `pushrelay`; B pocketd polls; C a tunnel to the loopback `/hooks` endpoint;
+D a GitHub Actions job. Identity for a poll: A the env of a live run; B the identity of the bot that owns the
+trigger or wait, held by pocketd.
 
 | product | how | source |
 |---|---|---|
 | Orca | GitHub App events via Orca Cloud | O:skill-guides/orca-cli/references/automations.md#L47 |
 | Hermes | Webhooks need a public URL; cron polling "works behind NAT" | H:website/docs/guides/webhook-github-pr-review.md#L14-L15 |
+| GitHub rate limits | A user token: "5,000 requests per hour"; an App installation: "minimum rate limit of 5,000 requests per hour", scaling with users and repos, "cannot increase beyond 12,500" (15,000 on Enterprise Cloud). GraphQL has its own 5,000 points/hour (UNVERIFIED in this pass) | https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api |
 | GitHub | Conditional requests that return 304 do not count against the rate limit (UNVERIFIED in this pass) | https://docs.github.com/en/rest/using-the-rest-api/best-practices-for-using-the-rest-api |
 
-Recommend **B**, with the run's identity token (App or own login). A needs a cloud account, which Tony ruled out. The
-one-shot claim is one conditional UPDATE. Keep the source behind one interface. Blocks: Phase 2.
+Decision, amended by Tony: **B + B**. Triggers fire when nothing is running, so pocketd polls in its own loop, with
+no live run: a new loop in `internal/github`, beside today's phone-only one, checks every open wait and every enabled
+`github` trigger whether or not any session runs, and launches or wakes the bot when one fires.
+- Each poll uses the identity of the bot that owns the trigger or wait, resolved by decision 22: in App mode an
+  installation token pocketd mints for that bot name (ghapp, narrowed to the repo, read scopes); in own-login mode
+  the host's gh login (`LoginEnv`). Never a run's env, never another bot's token.
+- Interval: each open wait every 60s; each repo with trigger rules every 2 min (one listing call per repo, details
+  only for what changed). ETags on every call. 30 waits plus 10 trigger repos cost about 2,100 calls an hour, under
+  half the 5,000/hour floor of either identity (inferred from the numbers above). Near the limit
+  (`X-RateLimit-Remaining` under 20%) the loop slows to 5 min; at 0 it pauses that identity until
+  `X-RateLimit-Reset`. A paused bot's or a disabled automation's rows are not polled.
+- A needs a cloud account, which Tony ruled out. The one-shot claim is one conditional UPDATE. Keep the source behind
+  one interface, so a webhook source can replace it later.
+
+Blocks: Phase 2.
 
 ### 12. Tidy-up: reply-only, and undo
 Options for enforcement: A flags only; B guard deny-all only; C both. For undo: A a journal table; B the bot folder
@@ -771,20 +880,30 @@ soul, members (existing bots and new ones), lead, skills, connectors, and the bo
 names connectors but holds no secrets. Open drafts expire after 14 days and show as expired in the proposer's chat.
 Blocks: Phase 1 slice C.
 
-### 20. Bot-drafted skills: where they wait, and how approval is enforced (NEW, Tony's 18)
+### 20. Bot-drafted skills: where they wait, and how approval is enforced (amended by Tony: drafts in the DB)
 Options: A drafts in `skills/`, approval is a content hash in `bot_skills`, launch exposes only approved, unchanged
-skills; B drafts in `skill-drafts/`, approving moves them into `skills/`; C no approval.
+skills; B drafts in `skill-drafts/`, approving moves them into `skills/`; C no approval; D a `propose_skill` tool
+stores the draft in the DB, and approval writes `skills/<name>/SKILL.md` with its hash.
 
 | product | how | source |
 |---|---|---|
 | Hermes | `skill_manage` creates skills; "by default the agent writes skills freely"; `skills.write_approval: true` stages writes in `~/.hermes/pending/skills/` until `/skills approve`; a separate content scanner; a curator archives stale ones | https://hermes-agent.nousresearch.com/docs/user-guide/features/skills , H:website/docs/user-guide/features/curator.md#L9-L13 |
-| Orca | A bot's own skills are `skills/<name>/SKILL.md` in its folder, linked for the agent when a chat starts | O:src/main/bots/bot-preamble.ts#L87-L88 |
+| Orca | A bot's own skills are `skills/<name>/SKILL.md` in its folder, linked for the agent when a chat starts; a bot proposes a bot, "nothing is created until you press Create bot" | O:src/main/bots/bot-preamble.ts#L87-L88 , OS |
 | Claude Code | Skills are discovered from skill folders and plugins, or preloaded with `skills:`; a missing one is skipped | CC:sub-agents , CC:skills (UNVERIFIED) |
 
-Recommend **A**, Tony's folder. pocketd never points claude at the bot's `skills/` directly: at launch it links
-only approved skills whose hash matches into the run's plugin dir. An edit after approval changes the hash, so the
-skill drops out until re-approved. Limit: the bot can still `Read` a draft file and follow it; that is prompt-level.
-Blocks: Phase 1 slice D.
+Decision, amended by Tony: **D**, closing the gap instead of relying on the prompt.
+- A bot calls `propose_skill {name, body, why}`. pocketd stores it as a `bot_drafts` row of kind `skill`, beside
+  `bot` and `group` (decision 19), never on disk under the bot folder.
+- No run can read a draft before approval: it is in no folder, no MCP tool returns a draft's body to a bot (the
+  proposer gets its id and status only), and the preamble lists none. The proposing turn still holds what it wrote;
+  later runs do not.
+- The owner sees, edits and approves it with `draft.accept`. pocketd then writes
+  `state/bots/<id>/skills/<name>/SKILL.md` and records its sha256 in `bot_skills`. Bots cannot write `skills/` (the
+  folder rule, Phase 0).
+- At launch pocketd links into the run's plugin dir only skills whose file hash matches `bot_skills`. A file changed
+  on disk by anything else drops out and shows as "changed, approve again" (`bot.skill.approve`).
+
+This removes A's limit (a bot could `Read` its own draft file and follow it). Blocks: Phase 1 slice D.
 
 ### 21. Templates as packaged groups (NEW, Tony's 19)
 Options: A a folder with `template.json` (members, lead, souls, skills, connector names, paused automations, notes
@@ -822,7 +941,8 @@ login shows Tony's warning and needs `ackOwnLogin`. Blocks: Phase 0 slice H, Pha
 ### 23. Own-login mode: extra guard rules, and what the guard cannot see (NEW, Tony's 22)
 Options: A a deny-list of known writes; B in own-login runs, deny GitHub writes not on an allow-list (push to a
 non-main branch, PR create/edit/comment, issue comment, non-production workflow run, GETs); C A plus a Claude Code
-sandbox for Bash (UNVERIFIED that it can block keychain reads).
+sandbox for Bash (UNVERIFIED that it can block keychain reads; on a Linux host without a keyring gh keeps its token in
+plain `hosts.yml`, which the token-read rule already denies, see decision 25).
 
 | product | how | source |
 |---|---|---|
@@ -862,20 +982,35 @@ Without one, the deploy skill says so, records the owner's acceptance in NOTES.m
 blocks. The warning also says PRs are authored by the owner, so a repo that requires a review needs a second
 reviewer or an admin bypass to merge. Blocks: Phase 0 slice H (deploy skill).
 
-### 25. Connectors (MCP servers per bot) (NEW, from acceptance A step 4)
+### 25. Connectors (MCP servers per bot), and where secrets are stored on each OS (amended by Tony: Keychain is macOS only)
 Options: A per-bot MCP list rendered into a per-run `--mcp-config` with `--strict-mcp-config`; B the user's own
-`~/.claude.json` MCP servers for every bot; C no connectors, only shell tools.
+`~/.claude.json` MCP servers for every bot; C no connectors, only shell tools. Secret storage: A the host's OS
+keyring, with a plain 0600 file where none exists; B always a 0600 file; C a keyring only, refuse without one.
 
 | product | how | source |
 |---|---|---|
 | Orca | Connectors per bot (Slack, Linear, GitHub, Google) set up in the first chat | O:src/shared/bots/bot-record-schemas.ts#L146-L261 , OD "Create a bot" |
+| Orca | Sign-ins are "encrypted with your operating system's keychain. Where no keychain is available, they are kept unencrypted in a file only your user can read (`0600`)"; remote MCP secrets are not saved without a keychain | OS |
+| gh | The token "will be stored securely in the system credential store"; with none, "gh will fallback to writing the token to a plain text file"; `--insecure-storage` forces plain text | https://cli.github.com/manual/gh_auth_login |
+| go-keyring | macOS through `/usr/bin/security`; Linux through the Secret Service D-Bus interface (GNOME Keyring, expects a `login` collection); Windows through Credential Manager. Nothing on headless Linux | https://github.com/zalando/go-keyring |
 | Hermes | MCP servers in the profile's config; `.env` per profile | H:website/docs/user-guide/profiles.md#L11 |
 | Claude Code | `--mcp-config` and `--strict-mcp-config` launch flags | CC:cli-reference |
 
-Recommend **A**. Secrets stay in the Keychain under pocketd and reach the server as env at launch, never in the bot
-folder or a template. Remote OAuth servers (Jira, Linear) log in through Claude Code's own flow on first use
-(UNVERIFIED headless; verify in slice G). B gives every bot every tool the owner has, including GitHub tokens that
-bypass decision 22. Blocks: Phase 1 slice G.
+Decision, amended by Tony: **A** for connectors, **A** for secrets. Secrets stay with pocketd and reach the server as
+env at launch, never in the bot folder or a template. Where they are stored, per host OS:
+- macOS: the Keychain (today's store for the App key).
+- Linux: the Secret Service (libsecret: GNOME Keyring or KWallet) when a session bus answers
+  (`DBUS_SESSION_BUS_ADDRESS` set and the service replies). Otherwise, the usual case on an SSH host, a file
+  `state/secrets.json` with mode 0600 under pocketd's state, **unencrypted**: anyone who can read the user's files,
+  root, or a backup can read those secrets. pocketd logs this once, and the connector form says "stored unencrypted
+  on this host", as Orca does.
+- Windows: Credential Manager, encrypted for the user by DPAPI (inferred from the Windows docs, UNVERIFIED in this
+  pass).
+
+One Go interface over go-keyring plus the file fallback; the App key and webhook secrets use the same store on every
+OS. The guard's folder rule denies every bot and worker a read of `state/secrets.json`. Remote OAuth servers (Jira,
+Linear) log in through Claude Code's own flow on first use (UNVERIFIED headless; verify in slice G). B gives every
+bot every tool the owner has, including GitHub tokens that bypass decision 22. Blocks: Phase 1 slice G.
 
 ### 26. When a delegation settles if the child waits (NEW, from acceptance A step 9)
 Today a delegation settles when the child goes idle, with its last reply. Options: A keep it, the child re-delegates
@@ -889,6 +1024,34 @@ C the child must call a `report` tool to settle.
 
 Recommend **B**: it reuses Phase 2 items and needs no new habit from the model. A would make the hand-back look like
 a loop to decision 17. Blocks: Phase 2 slice A.
+
+### 27. How a bot's model and allowed tools are set (NEW; added after Tony's review, follows his ask)
+The soul arrives as a preamble (decision 1), not an agent file, so no frontmatter carries `model` or `tools`.
+Options: A columns on the bot record, passed as launch flags, with the guard enforcing what flags cannot express;
+B a frontmatter block at the top of SOUL.md that pocketd parses; C `--agents '<json>'` built at launch.
+
+| product | how | source |
+|---|---|---|
+| Claude Code agent frontmatter | `tools` "Inherits every tool available to subagents if omitted"; `disallowedTools` "is applied first, then `tools` is resolved against the remaining pool"; `model` takes `sonnet`, `opus`, `haiku`, `fable`, a full id or `inherit`, and by default the subagent "runs on the same model as the conversation that starts it" | CC:sub-agents |
+| Claude Code CLI | `--model <model>`; `--tools <tools...>` (built-in tools to make available, `""` for none); `--allowedTools`/`--allowed-tools`; `--disallowedTools`/`--disallowed-tools`. All four seen in `claude --help` on v2.1.336 | CC:cli-reference |
+| Orca | The bot record carries `launch` (model and options); Orca reserves `--allowedTools` and `--disallowedTools` for itself | O:src/shared/bots/bot-record-schemas.ts#L146-L261 , O:src/main/claude/structured/launch/claude-structured-launch-args.ts#L3-L33 |
+| Hermes | Model and toolsets per profile; a child inherits its parent's toolsets and cannot widen them | H:website/docs/user-guide/profiles.md#L11 , H:website/docs/user-guide/features/delegation.md |
+
+Decision, added after Tony's review, follows his ask: **A**.
+- The bot record gains `model` (NULL = the host default), `tools` (a JSON list of built-in tools, NULL = all) and
+  `disallowed_tools` (a JSON list of rules such as `Bash(git push *)`); `effort` is already there (decision 3).
+- Launch passes `--model`, the effort flag as today, `--tools <list>` and `--disallowedTools <rules>`. It never passes
+  `--allowedTools`: a pre-allowed rule would skip the prompt that the chain's effective mode requires (decision 4).
+  MCP tools come only from the bot's connectors (decision 25, `--strict-mcp-config`).
+- The guard enforces what flags cannot express: the folder rule, token reads, identity rules, run-kind limits, the
+  mode check of decision 4, and a deny for any tool outside `tools` that reaches the run anyway.
+- A worker gets its bot's `model` and `tools`; a delegation may narrow them, never widen them (as in Hermes).
+- Template members carry defaults in `template.json` (`model`, `tools`, `disallowedTools`), copied into the bot on
+  create and editable after (`bot.update`).
+- Not B: a bot that rewrites its own SOUL.md (first-run setup does) could widen its own tools. Not C: `--agents`
+  makes the bot a subagent definition and brings back what decision 1 rejected.
+
+Blocks: Phase 0 slices A and C; Phase 1 slice A.
 
 ## Out of scope
 
