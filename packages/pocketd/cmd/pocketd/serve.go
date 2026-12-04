@@ -36,6 +36,7 @@ import (
 	"pocketd/internal/devices"
 	"pocketd/internal/events"
 	"pocketd/internal/fsview"
+	"pocketd/internal/ghapp"
 	"pocketd/internal/github"
 	"pocketd/internal/gitview"
 	"pocketd/internal/handoff"
@@ -52,6 +53,7 @@ import (
 	"pocketd/internal/ops"
 	"pocketd/internal/owners"
 	"pocketd/internal/pairing"
+	"pocketd/internal/peer"
 	"pocketd/internal/proc"
 	"pocketd/internal/proto"
 	"pocketd/internal/providers"
@@ -306,11 +308,19 @@ func serve(sock, handed string) error {
 	}
 	l.Locals = localStore
 	teamsDir := filepath.Join(home, "state", bots.TeamsDir)
+	apps := botsGitHub(home, exe, settings, d)
+	go apps.Run(ctx, func() bool {
+		return slices.ContainsFunc(d.Agents.List(), func(a proto.AgentSummary) bool { return a.Bot != nil })
+	})
 	// The guard's command names this binary, so a pocketd at another path extracts a plugin of its own.
 	if plugin, err := bots.Extract(filepath.Join(home, "state", "bots"), daemon.ShellQuote(exe)+" guard "+daemon.ShellQuote(teamsDir)); err != nil {
 		log.Printf("bots: %v", err)
 	} else {
-		l.Bots = launch.Bots{Plugin: plugin, Teams: teamsDir}
+		l.Bots = launch.Bots{Plugin: plugin, Teams: teamsDir, GitHub: func(cwd, role string) ghapp.Env {
+			ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+			defer cancel()
+			return apps.Env(ctx, cwd, role)
+		}}
 	}
 	teamStore, err := teams.Open(db, reg.Load, teamsDir, func(path string) error {
 		_, err := hostop.Trash(path, filepath.Join(home, "trash"))
@@ -544,9 +554,13 @@ func serve(sock, handed string) error {
 		Devices: devs, Kick: unpair,
 		Pairing: pairs, Host: pairHost, MacName: ws.MacName,
 		WS: ws, AskOpen: d.AskOpen,
-		Status:     status,
-		Cloud:      cloudOps(cloudSvc),
-		LaunchExit: l.Exited,
+		Status:      status,
+		Cloud:       cloudOps(cloudSvc),
+		LaunchExit:  l.Exited,
+		GitHubToken: apps.Token,
+		BotSession: func(terminalID string) peer.BotSession {
+			return botSession(d.Agents.List(), terminalID, originRepo(apps))
+		},
 		ConfigSet: tellCrashes(consent, networkSetter(&live, settings, func() {
 			mon.Set(func(s *proto.HostState) { s.Tailnet = live.Load().Tailnet() })
 			direct.Refresh()

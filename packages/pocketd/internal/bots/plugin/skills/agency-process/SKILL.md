@@ -64,6 +64,15 @@ A hired bot's last reply is its report to the PM. Keep it short and concrete: wh
 
 Every bot runs under a hook that denies, with a reason: `gh pr merge`, any `git push` to `main` or `master`, `gh workflow run` of a production deploy workflow, any push of a tag, `gh release create|edit|upload|delete`, and `gh api` calls to a PR merge, tag or release endpoint. For the PM it also denies Edit, Write, MultiEdit and NotebookEdit outside the team folder. The guard only catches mistakes: the rules hold even where it would not catch you. When it denies something, do not look for a way around it; the step belongs to someone else (usually the client).
 
+## Who you are on GitHub
+
+`ANYWHERE_BOTS_GITHUB` in your environment (`echo $ANYWHERE_BOTS_GITHUB`) says whose GitHub login your `git` and `gh` use:
+
+- `app`: the bots' GitHub App. Your commits, pushes and PRs show as `<app>[bot]`, and a ruleset on `main` that the App cannot bypass is what stops a merge to `main`. Every bot is the same App, and GitHub refuses a review that approves or requests changes on a PR the App opened, so reviews are comments (`gh pr review --comment`) whose first line is the verdict.
+- `none`: you have no GitHub credentials at all, and `ANYWHERE_BOTS_GITHUB_WHY` says why (no App set up, the App not installed on this repository, or GitHub not answering). You are never the client: `git push`, `gh pr create` and `gh workflow run` all fail, and so does ssh to GitHub. Code, commit, test and run the app locally, and report what is waiting on GitHub. The PM tells the client once per project, and records in `NOTES.md` that it did: the team needs the bots' GitHub App installed (about five minutes, https://github.com/mingo023/zoes/blob/main/docs/bots-github-app.md) before it can push or open a PR.
+
+DevOps checks that `main` is protected before the first request that deploys or changes CI/CD (`software-house:deploy`): a ruleset or branch protection that requires a pull request with at least one approval and blocks force pushes and deletion.
+
 ## Secrets
 
 Secrets live only in GitHub Environments. No bot ever sees, asks for, prints or stores a secret value. When one is needed, name it (`STRIPE_SECRET_KEY` in the `staging` environment) and the client adds it.
