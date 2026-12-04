@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"pocketd/internal/botstore"
 	"pocketd/internal/launch"
 	"pocketd/internal/proto"
 )
@@ -387,5 +388,29 @@ func TestABoundRunResumedAfterARestartIsNotEndedByTheSessionsEarlierDone(t *test
 	eventually(t, "succeeded", func() bool { return runOf(t, s, run.ID).Status == "succeeded" })
 	if got := runOf(t, s, run.ID).Summary; got != "Mine." || resumedAfter.Load() != 7 || resumedPrompt.Load() != morning.Prompt || resumedEntry.Load() != "q_1" {
 		t.Fatalf("summary %q after seq %d for prompt %q in entry %q", got, resumedAfter.Load(), resumedPrompt.Load(), resumedEntry.Load())
+	}
+}
+
+// A bot's automation bound to a session still starts a new run of its bot instead of posting a turn there.
+func TestABotsBoundAutomationStartsANewRunInsteadOfPostingIntoTheSession(t *testing.T) {
+	s := openNew(t)
+	bound := morning
+	bound.Bound, bound.BotID, bound.EnabledBy = "ag1", "bot_pm", botstore.Owner
+	a, err := s.Save(bound, at(9, 8, 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := func(string, proto.Automation) launch.Result { return launch.Result{AgentID: "fresh", TerminalID: "t2"} }
+	watch := func(string) (Seen, bool) { return Seen{Status: "done", Summary: "Ok."}, true }
+	sched := scheduler(s, at(9, 8, 30), start, watch)
+	var posted atomic.Int32
+	sched.Post = func(string, proto.Automation) (launch.Result, int64, string, bool) {
+		posted.Add(1)
+		return launch.Result{AgentID: "ag1", TerminalID: "t1"}, 7, "", true
+	}
+	run, _ := sched.RunNow(a.ID)
+	eventually(t, "succeeded", func() bool { return runOf(t, s, run.ID).Status == "succeeded" })
+	if got := runOf(t, s, run.ID).AgentID; got != "fresh" || posted.Load() != 0 {
+		t.Fatalf("ran in %q, posted %d times", got, posted.Load())
 	}
 }
