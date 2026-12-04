@@ -13,6 +13,7 @@ import { GhClient, GhServer } from "./gh.js";
 import { FsClient, FsServer } from "./fs.js";
 import { PushClient } from "./push.js";
 import { HostsClient, HostsServer } from "./hosts.js";
+import { CloudClient, CloudServer } from "./cloud.js";
 import { RegistryClient, RegistryServer } from "./registry.js";
 import { TeamClient, TeamServer } from "./teams.js";
 
@@ -38,6 +39,7 @@ export const McpServer = Schema.Struct({
   name: Schema.String,
   status: Schema.Literal("connected", "pending", "needsAuth", "failed", "disabled"),
   scope: Schema.optional(Schema.String),
+  error: Schema.optional(Schema.String),
 });
 export type McpServer = typeof McpServer.Type;
 
@@ -54,6 +56,8 @@ export const ClientMessage = Schema.Union(
     caps: Schema.optional(Schema.Array(Schema.String)),
     protocol: Schema.optional(Range),
   }),
+  // A cloud device's fresh access token on pocketd's TLS port.
+  Schema.Struct({ type: Schema.Literal("cloud.token"), id: Schema.String, token: Schema.String }),
   Schema.Struct({
     type: Schema.Literal("pair"),
     id: Schema.String,
@@ -184,6 +188,7 @@ export const ClientMessage = Schema.Union(
   ...PushClient,
   ...HostsClient,
   ...TeamClient,
+  ...CloudClient,
 );
 export type ClientMessage = typeof ClientMessage.Type;
 
@@ -204,6 +209,7 @@ export const ServerMessage = Schema.Union(
     scopes: Schema.optional(Schema.Array(Scope)),
     host: Schema.optional(HostState),
     version: Schema.optional(Schema.String),
+    hostId: Schema.optional(Schema.String),
   }),
   Schema.Struct({ type: Schema.Literal("pair.ok"), id: Schema.String, deviceId: Schema.String, token: Schema.String }),
   Schema.Struct({
@@ -316,6 +322,7 @@ export const ServerMessage = Schema.Union(
   ...FsServer,
   ...HostsServer,
   ...TeamServer,
+  ...CloudServer,
 );
 export type ServerMessage = typeof ServerMessage.Type;
 

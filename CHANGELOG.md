@@ -1,5 +1,36 @@
 # Changelog
 
+## 0.1.80
+
+- feat(cloud): add the zoes-api Worker for accounts, devices and machines (#525): (15d2b4f4)
+- feat(cloud): sign in with Google and Apple (#534): (46e4a11c)
+- feat(cloud): relay slots and how each machine is reached (#549): (5437fc4e)
+- feat(pocketd): sign in to Zoes Cloud and report this machine (#530): (73943cd6)
+- feat(pocketd): serve the account's devices on a TLS port (#533): (248aaf98)
+- feat(desktop): sign this Mac in to Zoes Cloud from Settings (#532): (b5cf599b)
+- feat(desktop): reach cloud machines directly over pinned TLS (#535): (73cae48c)
+- feat(ios): sign in to Zoes Cloud and reach the account's machines (#536): (72db028b)
+- Push notifications go through a new relay at push.zoes.app: (4dbacc17)
+- Messages and errors say Zoes instead of Anywhere: (fc2b8533)
+
+## 0.1.79
+
+- fix(chat): clear follow-ups echoed with task reports (#572): (67937286)
+- The site has terms of service, and the privacy policy covers Zoes Cloud (#573): (c16f5802)
+- fix(chat): manage MCP servers from /mcp (#569): (0db6d074)
+- fix(desktop): timeline card clears after a drag crosses the rail (#571): (fe59ec15)
+- Delete worktree sheet opens at once and fills in what it takes (#567): (b3db00ef)
+- fix(desktop): lifted sidebar rows take no fill on a washed sidebar (#559): (32936a70)
+
+## 0.1.78
+
+- feat(desktop): add sidebar delete buttons (#558): (07a117f7)
+- fix(desktop): align PR checks and use tick badges (#557): (03f9ca27)
+- fix(desktop): ask Claude for its models again when its answer lacks the older ones (#555): (bd98158f)
+- fix(pocketd): end Codex commands left running in an ended turn at resume (#553): (63ce49ba)
+- feat(desktop): rebuild the PR panel after the new design (#548): (0271a2b8)
+- Activity panel's close button centres its x (#550): (559194c2)
+
 ## 0.1.77
 
 - fix(pocketd): end a Windows tunnel's powershell once pocketd stops beating (#547): (274288e9)

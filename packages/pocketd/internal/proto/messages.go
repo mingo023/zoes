@@ -122,6 +122,15 @@ type ClientMessage struct {
 	// TeamID names a Team in the bots.v1 verbs.
 	TeamID string
 
+	// cloud.login's optional api base URL.
+	API string
+
+	// cloud.route's route ("network" or "relay") and the machine whose relay slot moves, which uses HostID for the
+	// machine routed; cloud.revoke's device.
+	Route    string
+	From     string
+	DeviceID string
+
 	// worktree.delete with worktrees.v1: move folders to the Trash, bound each teardown script, or skip it.
 	Trash        bool
 	TeardownSecs int
@@ -281,6 +290,10 @@ func DecodeClient(raw []byte) (ClientMessage, error) {
 			ok = good
 			break
 		}
+		if decode := cloudVerbs[m.Type]; decode != nil {
+			ok = decode(f, &m)
+			break
+		}
 		decode := phoneVerb(m.Type)
 		ok = decode != nil && decode(f, &m)
 	}
@@ -302,11 +315,13 @@ type HelloOK struct {
 	Host            *HostState `json:"host,omitempty"`
 	// Version is the pocketd build (the release tag, or a VCS stamp), not the protocol version.
 	Version string `json:"version,omitempty"`
+	// HostID is the machine's id in pocketd.db, the one the cloud lists it by, so a phone paired by QR code knows it.
+	HostID string `json:"hostId,omitempty"`
 }
 
 // NewHelloOK answers with the negotiated version and caps (see Negotiate) and this server's range.
 func NewHelloOK(id, hostname string, version int, caps []string) HelloOK {
-	return HelloOK{"hello.ok", id, hostname, hostname, version, caps, Range{MinVersion, MaxVersion}, nil, nil, ""}
+	return HelloOK{"hello.ok", id, hostname, hostname, version, caps, Range{MinVersion, MaxVersion}, nil, nil, "", ""}
 }
 
 type PairOK struct {
@@ -424,6 +439,7 @@ type McpServer struct {
 	Name   string `json:"name"`
 	Status string `json:"status"`
 	Scope  string `json:"scope,omitempty"`
+	Error  string `json:"error,omitempty"`
 }
 
 // AgentMcp lists the servers after any action the request asked for; a sign-in the user finishes in a browser
