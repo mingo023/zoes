@@ -85,6 +85,7 @@ public enum ClientMessage: Codable, Hashable, Sendable {
     case pushPrefs(ClientMessage.PushPrefsUpdate)
     case pushUnregister
     case pushTest
+    case cloudToken(ClientMessage.CloudToken)
     case agentDelegations(ClientMessage.AgentRef)
     case queueList(ClientMessage.AgentRef)
     case queueCancel(ClientMessage.QueueEntryRef)
@@ -101,6 +102,15 @@ public enum ClientMessage: Codable, Hashable, Sendable {
     case teamCreate(ClientMessage.TeamCreate)
     case teamReset(ClientMessage.TeamReset)
     case teamDelete(ClientMessage.TeamRef)
+    case cloudStatus
+    case cloudLogin(ClientMessage.CloudLogin)
+    case cloudCancel
+    case cloudLogout
+    case cloudMachines
+    case cloudRoute(ClientMessage.CloudRouteSet)
+    case cloudDeleteAccount
+    case cloudDevices
+    case cloudRevoke(ClientMessage.CloudRevoke)
 
     public init(from decoder: any Decoder) throws {
         switch try decoder.container(keyedBy: TypeKey.self).decode(String.self, forKey: .type) {
@@ -189,6 +199,7 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case "push.prefs": self = .pushPrefs(try ClientMessage.PushPrefsUpdate(from: decoder))
         case "push.unregister": self = .pushUnregister
         case "push.test": self = .pushTest
+        case "cloud.token": self = .cloudToken(try ClientMessage.CloudToken(from: decoder))
         case "agent.delegations": self = .agentDelegations(try ClientMessage.AgentRef(from: decoder))
         case "queue.list": self = .queueList(try ClientMessage.AgentRef(from: decoder))
         case "queue.cancel": self = .queueCancel(try ClientMessage.QueueEntryRef(from: decoder))
@@ -205,6 +216,15 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case "team.create": self = .teamCreate(try ClientMessage.TeamCreate(from: decoder))
         case "team.reset": self = .teamReset(try ClientMessage.TeamReset(from: decoder))
         case "team.delete": self = .teamDelete(try ClientMessage.TeamRef(from: decoder))
+        case "cloud.status": self = .cloudStatus
+        case "cloud.login": self = .cloudLogin(try ClientMessage.CloudLogin(from: decoder))
+        case "cloud.cancel": self = .cloudCancel
+        case "cloud.logout": self = .cloudLogout
+        case "cloud.machines": self = .cloudMachines
+        case "cloud.route": self = .cloudRoute(try ClientMessage.CloudRouteSet(from: decoder))
+        case "cloud.deleteAccount": self = .cloudDeleteAccount
+        case "cloud.devices": self = .cloudDevices
+        case "cloud.revoke": self = .cloudRevoke(try ClientMessage.CloudRevoke(from: decoder))
         case let type: throw malformed(decoder, "unknown message type \(type)")
         }
     }
@@ -298,6 +318,7 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case .pushPrefs(let m): try m.encode(to: encoder)
         case .pushUnregister: break
         case .pushTest: break
+        case .cloudToken(let m): try m.encode(to: encoder)
         case .agentDelegations(let m), .queueList(let m): try m.encode(to: encoder)
         case .queueCancel(let m), .queueSendNow(let m): try m.encode(to: encoder)
         case .queueEdit(let m): try m.encode(to: encoder)
@@ -312,6 +333,10 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case .teamCreate(let m): try m.encode(to: encoder)
         case .teamReset(let m): try m.encode(to: encoder)
         case .teamDelete(let m): try m.encode(to: encoder)
+        case .cloudLogin(let m): try m.encode(to: encoder)
+        case .cloudRoute(let m): try m.encode(to: encoder)
+        case .cloudRevoke(let m): try m.encode(to: encoder)
+        case .cloudStatus, .cloudCancel, .cloudLogout, .cloudMachines, .cloudDeleteAccount, .cloudDevices: break
         }
     }
 
@@ -402,6 +427,7 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case .pushPrefs: "push.prefs"
         case .pushUnregister: "push.unregister"
         case .pushTest: "push.test"
+        case .cloudToken: "cloud.token"
         case .agentDelegations: "agent.delegations"
         case .queueList: "queue.list"
         case .queueCancel: "queue.cancel"
@@ -418,6 +444,15 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case .teamCreate: "team.create"
         case .teamReset: "team.reset"
         case .teamDelete: "team.delete"
+        case .cloudStatus: "cloud.status"
+        case .cloudLogin: "cloud.login"
+        case .cloudCancel: "cloud.cancel"
+        case .cloudLogout: "cloud.logout"
+        case .cloudMachines: "cloud.machines"
+        case .cloudRoute: "cloud.route"
+        case .cloudDeleteAccount: "cloud.deleteAccount"
+        case .cloudDevices: "cloud.devices"
+        case .cloudRevoke: "cloud.revoke"
         }
     }
 }

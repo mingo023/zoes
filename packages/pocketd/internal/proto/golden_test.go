@@ -76,6 +76,7 @@ var serverGolden = map[string]any{
 	"agent_mcp": NewAgentMcp("m1", "a1", []McpServer{
 		{Name: "fff", Status: "connected", Scope: "user"},
 		{Name: "claude.ai Linear", Status: "needsAuth", Scope: "claude.ai"},
+		{Name: "figma", Status: "failed", Scope: "user", Error: "spawn npx ENOENT"},
 	}, ""),
 	"agent_mcp_auth": NewAgentMcp("m2", "a1", []McpServer{{Name: "linear", Status: "needsAuth", Scope: "user"}}, "https://mcp.linear.app/authorize?state=s1"),
 	"agent_list_restored": NewAgentList("l1", []AgentSummary{
@@ -198,6 +199,7 @@ var serverGolden = map[string]any{
 func helloOKHost() HelloOK {
 	ok := NewHelloOK("h1", "mac", 3, []string{CapHost})
 	ok.Host = &HostState{Tailnet: true, Terminals: true}
+	ok.HostID = "9f86d081884c7d659a2feaa0c55ad015"
 	return ok
 }
 
@@ -211,7 +213,7 @@ func all(goldens ...map[string]any) map[string]any {
 
 // TestServerGolden pins the exact JSON the phone decodes.
 func TestServerGolden(t *testing.T) {
-	for name, msg := range all(serverGolden, phoneServerGolden, hostsServerGolden) {
+	for name, msg := range all(serverGolden, phoneServerGolden, hostsServerGolden, cloudServerGolden) {
 		got, err := json.MarshalIndent(msg, "", "  ")
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
