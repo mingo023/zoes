@@ -494,7 +494,9 @@ with `first_run`, so the lead asks for the new site; memory, NOTES.md and drafts
 - "Drafted, not sent" was prompt-only. Phase 4 makes connector send tools approvals (decision 18).
 - MCP tool results (Jira text, fetched pages) are not fenced by pocketd. Stated as a limit in Phase 4.
 
-## Open decisions
+## Decisions
+
+Settled by Tony on 2026-12-04: every recommendation below is accepted.
 
 Source prefixes: `O:` = https://github.com/stablyai/orca/blob/main/ , `H:` = https://github.com/nousresearch/hermes-agent/blob/main/ ,
 `CC:` = https://code.claude.com/docs/en/ . Orca docs: https://orca.dev/docs/bots (`OD`) and https://orca.dev/docs/bots/security (`OS`).
@@ -899,6 +901,6 @@ a loop to decision 17. Blocks: Phase 2 slice A.
 
 ## Next step
 
-Tony answers decisions 1–26 (or accepts the recommendations). Then I write a task plan per Phase 0 slice with
-write-plans `--human`, run `statechart` and `create-formal-verification-skill` where the risk check says, and build
+Phase 0 is planned task by task, by slice, in `docs/plans/2026-12-04-generic-bots-phase0.md` (write-plans
+`--human`), with `statechart` and `create-formal-verification-skill` run where the risk check says. It is built
 slice by slice on branches, scoped `go test` locally and the rest in CI.
