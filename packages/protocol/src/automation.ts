@@ -41,6 +41,10 @@ export const Automation = Schema.Struct({
   bound: Schema.optional(Schema.String),
   webhook: Schema.optional(Schema.Boolean),
   webhookUrl: Schema.optional(Schema.String),
+  botId: Schema.optional(Schema.String),
+  createdByBot: Schema.optional(Schema.String),
+  enabledBy: Schema.optional(Schema.String),
+  enabledAt: Schema.optional(Schema.Number),
 });
 export type Automation = typeof Automation.Type;
 

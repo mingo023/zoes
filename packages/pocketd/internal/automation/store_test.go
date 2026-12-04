@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"pocketd/internal/botstore"
 	"pocketd/internal/proto"
 	"pocketd/internal/registry"
 	"pocketd/internal/statedb/dbtest"
@@ -123,19 +124,19 @@ func TestSavingRefusesWhatIsInvalidOrUnknown(t *testing.T) {
 func TestAPausedAutomationHasNoNextRunUntilItIsEnabledAgain(t *testing.T) {
 	s := openNew(t)
 	a := saved(t, s, at(9, 8, 0))
-	if err := s.Enable(a.ID, false, at(9, 8, 1)); err != nil {
+	if err := s.Enable(a.ID, false, botstore.Owner, at(9, 8, 1)); err != nil {
 		t.Fatal(err)
 	}
 	if got, _ := s.Automation(a.ID); got.Enabled || got.NextRunAt != 0 {
 		t.Fatalf("%+v", got)
 	}
-	if err := s.Enable(a.ID, true, at(9, 10, 0)); err != nil {
+	if err := s.Enable(a.ID, true, botstore.Owner, at(9, 10, 0)); err != nil {
 		t.Fatal(err)
 	}
 	if got, _ := s.Automation(a.ID); !got.Enabled || got.NextRunAt != at(12, 9, 0).UnixMilli() {
 		t.Fatalf("%+v", got)
 	}
-	if s.Enable("nope", true, at(9, 10, 0)) != ErrUnknown {
+	if s.Enable("nope", true, botstore.Owner, at(9, 10, 0)) != ErrUnknown {
 		t.Fatal("enabled an unknown automation")
 	}
 }
@@ -182,7 +183,7 @@ func TestAClaimSurvivesARestartSoTheSameDueTimeIsNotClaimedAgain(t *testing.T) {
 func TestAClaimOnAPausedOrDeletedAutomationLoses(t *testing.T) {
 	s := openNew(t)
 	a := saved(t, s, at(9, 8, 0))
-	s.Enable(a.ID, false, at(9, 8, 1))
+	s.Enable(a.ID, false, botstore.Owner, at(9, 8, 1))
 	if _, ok := s.Claim(a.ID, time.UnixMilli(a.NextRunAt), at(9, 9, 0)); ok {
 		t.Fatal("claimed a paused automation")
 	}
@@ -376,7 +377,7 @@ func TestEverySaveClosesTheChangedChannel(t *testing.T) {
 		t.Fatal("not closed by a save")
 	}
 	next := s.Changed()
-	s.Enable(a.ID, true, at(9, 8, 1))
+	s.Enable(a.ID, true, botstore.Owner, at(9, 8, 1))
 	select {
 	case <-next:
 		t.Fatal("closed by a change that changed nothing")
@@ -602,5 +603,50 @@ func TestRemovingAProjectDropsItsAutomationsAndRunsAndWakesWhoWatches(t *testing
 	db.QueryRow(`SELECT (SELECT COUNT(*) FROM automations) + (SELECT COUNT(*) FROM runs)`).Scan(&n)
 	if n != 2 {
 		t.Fatalf("%d rows", n)
+	}
+}
+
+// A bot's automation keeps its bot, its maker and who turned it on, and reads them back after a restart.
+func TestAnAutomationKeepsItsBotAndWhoTurnedItOnAcrossARestart(t *testing.T) {
+	db := newDB(t)
+	s := open(t, db)
+	bot := morning
+	bot.Enabled, bot.BotID, bot.CreatedByBot = false, "bot_pm", "bot_lead"
+	a, err := s.Save(bot, at(9, 8, 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Enable(a.ID, true, botstore.Owner, at(9, 8, 5)); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := open(t, db).Automation(a.ID)
+	if !got.Enabled || got.BotID != "bot_pm" || got.CreatedByBot != "bot_lead" || got.EnabledBy != botstore.Owner || got.EnabledAt != at(9, 8, 5).UnixMilli() {
+		t.Fatalf("%+v", got)
+	}
+}
+
+// Nobody turns a bot's automation on anonymously: not by saving it on, not by enabling it with no one named.
+func TestABotsAutomationIsNeverOnWithNobodyWhoTurnedItOn(t *testing.T) {
+	s := openNew(t)
+	bot := morning
+	bot.BotID = "bot_pm"
+	if _, err := s.Save(bot, at(9, 8, 0)); err != ErrInvalid {
+		t.Fatalf("saved on with nobody behind it: %v", err)
+	}
+	bot.Enabled = false
+	a, err := s.Save(bot, at(9, 8, 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Enable(a.ID, true, "", at(9, 8, 1)); err != ErrInvalid {
+		t.Fatalf("enabled by nobody: %v", err)
+	}
+	if got, _ := s.Automation(a.ID); got.Enabled || got.EnabledBy != "" {
+		t.Fatalf("%+v", got)
+	}
+	plain := morning
+	plain.EnabledBy = ""
+	if _, err := s.Save(plain, at(9, 8, 0)); err != nil {
+		t.Fatalf("an automation that is no bot's needs nobody named: %v", err)
 	}
 }
