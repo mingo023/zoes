@@ -417,8 +417,8 @@ pub(super) fn form_error(id: impl Into<ElementId>, text: String) -> Div {
 }
 
 /// The 24px button a row's panel uses.
-pub(super) fn small(id: impl Into<ElementId>, v: ui::Variant, label: impl Into<SharedString>) -> Stateful<Div> {
-    let b = ui::button(id, v, None, label.into()).h(px(24.)).px(px(10.)).rounded(px(12.)).text_size(px(12.)).gap(px(5.));
+pub(super) fn small(id: impl Into<ElementId>, v: ui::Variant, label: impl IntoElement) -> Stateful<Div> {
+    let b = ui::button(id, v, None, label).h(px(24.)).px(px(10.)).rounded(px(12.)).text_size(px(12.)).gap(px(5.));
     match v {
         // Small buttons drop the primary's drop shadow, which would bleed into the row.
         ui::Variant::Primary => b.font_weight(FontWeight::MEDIUM).shadow(vec![BoxShadow { inset: true, ..ui::shadow(rgba(0xffffff2e), 1., 0.) }]),

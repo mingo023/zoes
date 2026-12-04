@@ -1354,10 +1354,10 @@ impl Settings {
         });
         let title =
             div().flex().items_center().gap(px(4.)).text_size(px(13.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT).children(up).child(section.label());
-        let subtitle = self
-            .subtitle(section)
-            .filter(|s| !s.is_empty() && !has_hero(section))
-            .map(|s| div().mt(px(1.)).truncate().text_size(px(12.)).text_color(if section == Section::Hosts { TEXT_2 } else { TEXT_3 }).child(s));
+        let subtitle = self.subtitle(section).filter(|s| !s.is_empty() && !has_hero(section)).map(|s| {
+            let hosts = section == Section::Hosts;
+            div().mt(px(if hosts { 2. } else { 1. })).truncate().text_size(px(12.)).text_color(if hosts { TEXT_2 } else { TEXT_3 }).child(s)
+        });
         div().flex_1().min_w_0().flex().flex_col().child(title).children(subtitle)
     }
 
@@ -1388,20 +1388,37 @@ impl Settings {
         };
         let actions = if searching { Vec::new() } else { self.page_actions(section, cx) };
         let advanced = (!searching).then(|| self.advanced_toggle(section, cx)).flatten();
-        let bar = drag_area(ui::page_bar())
-            .h(px(56.))
-            .px(px(22.))
-            .gap(px(12.))
-            .border_b(px(0.5))
-            .border_color(SEPARATOR)
-            .child(head)
-            .children(actions)
-            .children(advanced);
         // The Machines table, cards and process list need the room a dashboard does: a 968px column.
         let wide = section == Section::Hosts && !searching;
+        let bar = drag_area(ui::page_bar()).h(px(56.)).border_b(px(0.5)).border_color(SEPARATOR);
+        let bar = if wide {
+            // Its title and Add machine line up with the table, 4px inside its edges, and its height puts the table 70px down.
+            let content = div()
+                .w_full()
+                .max_w(px(1032.))
+                .px(px(36.))
+                .flex()
+                .items_center()
+                .gap(px(12.))
+                .line_height(relative(1.45))
+                .child(head)
+                .children(actions)
+                .children(advanced);
+            bar.h_auto().px_0().pt(px(20.)).pb(px(12.)).justify_center().child(content)
+        } else {
+            bar.px(px(22.)).gap(px(12.)).child(head).children(actions).children(advanced)
+        };
         let hero = (!searching && has_hero(section)).then(|| hero(section, self.subtitle(section).unwrap_or_default()));
         let column = div().flex().flex_col().children(hero).child(column.w_full());
-        let column = column.w_full().max_w(px(if wide { 1032. } else { 704. })).px(px(32.)).pt(px(22.)).pb(px(96.)).flex().flex_col().gap(px(22.));
+        let column = column
+            .w_full()
+            .max_w(px(if wide { 1032. } else { 704. }))
+            .px(px(32.))
+            .pt(px(if wide { 0. } else { 22. }))
+            .pb(px(96.))
+            .flex()
+            .flex_col()
+            .gap(px(22.));
         ui::page(div())
             .when(self.side.washed, |d| d.rounded(px(crate::spaces::wash::CARD_RADIUS)))
             .relative()

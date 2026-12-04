@@ -2,7 +2,8 @@
 
 ## 2026-12-04 · 570a8d1b · settings-machines redesign, every prototype state
 - passed (≤2.5% outside overlays, by eye): base, menus (m1/pc/a1), pick (m1/linux/pc), pc timeout/auth/password/signing/wrong/wrong2, add/add-error/add-key, edit, remove, update, updating, updated, update-failed, installed, added (row flash), dark and light
-- deliberate deviations: modals use #583's shared `ui::scrim` (black) instead of the design's 60% window wash and 2px blur, so light-mode overlays read 80–95% different; the shared Settings bar holds the title, count and Add machine, so the table sits 8pt lower; a new SSH host joins the SSH rows ahead of network machines rather than at the end; a failed install shows its reason, and a Windows update says its terminals close
+- also compared: the header (`side/header-*.png`, within 1px once the bar's content takes the table's column and the design's 20/12 padding) and the lower cards and Processes (`side/scrolled-*.png`; the filter is the design's plain pill, Tree a ghost toggle)
+- deliberate deviations: modals use #583's shared `ui::scrim` (black) instead of the design's 60% window wash and 2px blur, so light-mode overlays read 80–95% different; the header stays in the shared Settings bar, so a hairline sits under it; a new SSH host joins the SSH rows ahead of network machines rather than at the end; a failed install shows its reason, and a Windows update says its terminals close
 - evidence: `.audit/machines-redesign/side/*.png` (design | app | diff)
 
 ## 2026-12-04 · 754cd93d · incremental (first pass, new `settings-machines` screen; caller asked to review `machines`, mapped to this screen since it's the actual Section::Hosts/"Machines" settings page)
