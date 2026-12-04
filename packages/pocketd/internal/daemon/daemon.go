@@ -45,6 +45,9 @@ type Daemon struct {
 	OnEnv func()
 	// OnPrompt hears each prompt typed to a claude, with its environment.
 	OnPrompt func(a *agent.Agent, prompt string, env []string)
+	// TurnPrefix is the block the next turn sent to the claude chat in a Terminal starts with, "" for none: a
+	// resumed bot run is told once what changed in its instructions, which claude --resume doesn't reload.
+	TurnPrefix func(terminalID string) string
 	// AgentTab gives shell's args that run argv, a provider's agent, in cwd
 	// on the account a new session there picks.
 	AgentTab func(provider, cwd, shell string, argv []string) []string

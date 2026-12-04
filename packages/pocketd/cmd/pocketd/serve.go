@@ -326,19 +326,20 @@ func serve(sock, handed string) error {
 	go apps.Run(ctx, func() bool {
 		return slices.ContainsFunc(d.Agents.List(), func(a proto.AgentSummary) bool { return a.Bot != nil })
 	})
+	teamStore, err := teams.Open(botStore, reg.Load, filepath.Join(home, "state"), house)
+	if err != nil {
+		return err
+	}
 	// The guard's command names this binary, so a pocketd at another path extracts a plugin of its own.
 	if plugin, err := bots.Extract(filepath.Join(home, "state", "bots"), daemon.ShellQuote(exe)+" guard "+daemon.ShellQuote(teamsDir)); err != nil {
 		log.Printf("bots: %v", err)
 	} else {
-		l.Bots = launch.Bots{Plugin: plugin, Teams: teamsDir, GitHub: func(cwd, role string) ghapp.Env {
+		l.Bots = launch.Bots{Plugin: plugin, State: filepath.Join(home, "state"), Store: botStore, GitHub: func(cwd, bot string) ghapp.Env {
 			ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 			defer cancel()
-			return apps.Env(ctx, cwd, role)
+			return apps.Env(ctx, cwd, bot)
 		}}
-	}
-	teamStore, err := teams.Open(botStore, reg.Load, filepath.Join(home, "state"), house)
-	if err != nil {
-		return err
+		d.TurnPrefix = l.Bots.TurnPrefix
 	}
 	d.OnPrompt = l.Prompted
 	if settings.ResumeAgents() {

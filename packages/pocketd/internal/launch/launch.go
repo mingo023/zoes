@@ -244,7 +244,7 @@ func (l *Launcher) create(w Who, s proto.LaunchSpec, progress func(step, note st
 		progress(proto.StepAgent, "")
 	}
 	local := s.Checkout.Local
-	t, err := l.d.Terminals.Spawn(terminal.Spec{ID: id, Cmd: shell, Args: wrap(shell, l.d.Exe, setup, argv, account, l.Bots.github(s.Bot, cwd)), Cwd: cwd,
+	t, err := l.d.Terminals.Spawn(terminal.Spec{ID: id, Cmd: shell, Args: wrap(shell, l.d.Exe, setup, argv, account, l.Bots.env(s.Bot, cwd)), Cwd: cwd,
 		Env: worktree.ScriptEnv(l.d.Env(l.d.GhEnv(env, cwd), id, local), s.Project, cwd), Cols: 100, Rows: 30, Origin: origin, Local: local})
 	if err != nil {
 		return Result{Err: &Failure{Code: "spawn_failed", Message: "Couldn't start a terminal", Detail: err.Error()}}
