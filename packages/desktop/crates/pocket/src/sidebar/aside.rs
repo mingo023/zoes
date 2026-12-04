@@ -69,6 +69,8 @@ pub(crate) struct TreeFrame {
     pub(crate) mark: RowMark,
     pub(crate) pr: Option<(&'static str, Token)>,
     pub(crate) diff: Option<(usize, usize)>,
+    /// Whether a Software house Bot's session runs in this checkout, which marks its row.
+    pub(crate) bot: bool,
     pub(crate) was: Option<(String, Instant)>,
     pub(crate) lit: bool,
     pub(crate) renames: bool,
@@ -322,6 +324,7 @@ impl Sidebar {
         let label = with_sub(self.name(f, rf, cx), f.sub.clone(), self.renaming(key));
         let open = rf.menu.as_ref().is_some_and(|m| m.menu == menu) || self.hover.on(key);
         let button = menu_button(key, menu.clone(), rf.menu.as_ref(), f.renames, Self::send, cx);
+        let bot = f.bot.then(|| icon("bot", 13., TEXT_3).into_any_element());
         let trail = if worktree {
             let diff = f.diff.map(|(added, removed)| {
                 ui::meta_diff(added, removed, 11.)
@@ -329,9 +332,9 @@ impl Sidebar {
                     .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SidebarEvent::OpenChanges)))
                     .into_any_element()
             });
-            Some(ui::row_trail(diff, vec![button], open))
+            Some(ui::row_trail(beside(diff, bot), vec![button], open))
         } else {
-            f.menus.then(|| ui::row_trail(None, vec![button], open))
+            (f.menus || f.bot).then(|| ui::row_trail(bot, vec![button], open))
         };
         let glyph = if worktree {
             WORKTREE_ICON
@@ -901,4 +904,12 @@ pub(crate) fn lock() -> Div {
 /// `list` dimmed under a cover that takes its presses but lets it scroll, as a locked space's rows show but don't act.
 fn inert(list: impl IntoElement) -> Div {
     div().relative().opacity(LOCKED).child(list).child(div().absolute().inset_0().block_mouse_except_scroll())
+}
+
+/// Two trail marks as one: `first`, then `second` after it, or whichever of them there is.
+fn beside(first: Option<AnyElement>, second: Option<AnyElement>) -> Option<AnyElement> {
+    match (first, second) {
+        (Some(a), Some(b)) => Some(div().flex().items_center().gap(px(6.)).child(a).child(b).into_any_element()),
+        (a, b) => a.or(b),
+    }
 }
