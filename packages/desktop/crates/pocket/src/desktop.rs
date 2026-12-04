@@ -786,12 +786,12 @@ impl Render for Desktop {
         {
             window.request_animation_frame();
         }
+        let gate = self.sync_sign_in(window, cx);
         self.sync_view(window, cx);
         self.sync_browser(window, cx);
         self.sync_videos(cx);
         let welcome = self.welcome_view(now, reduce_motion, window, cx);
         // The app isn't built while the welcome or the sign-in covers it, so what animates in it asks for no frames.
-        let gate = self.sync_sign_in(window, cx);
         let shown = gate == crate::sign_in::Gate::Open && !self.first_run.welcome.as_ref().is_some_and(|w| w.read(cx).covers());
         let sign_in = self.sign_in_view(gate, cx);
         let gated = gate != crate::sign_in::Gate::Open;

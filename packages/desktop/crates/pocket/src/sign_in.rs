@@ -18,7 +18,6 @@ pub(crate) struct Facts {
     pub(crate) account: Known,
     pub(crate) offered: bool,
     pub(crate) said_hello: bool,
-    pub(crate) link_down: bool,
     pub(crate) waited: bool,
 }
 
@@ -37,10 +36,10 @@ impl Gate {
     pub(crate) fn next(self, f: Facts) -> Gate {
         match f.account {
             Known::SignedIn => Gate::Open,
-            Known::SignedOut if f.offered && !f.link_down => Gate::SignIn,
+            Known::SignedOut if f.offered => Gate::SignIn,
             Known::SignedOut => Gate::Open,
             Known::Unknown if self != Gate::Hold => self,
-            Known::Unknown if f.link_down || f.waited || (f.said_hello && !f.offered) => Gate::Open,
+            Known::Unknown if f.waited || (f.said_hello && !f.offered) => Gate::Open,
             Known::Unknown => Gate::Hold,
         }
     }
@@ -119,6 +118,7 @@ impl Attempt {
         let failed = |provider, reason: Option<&str>| Attempt::Failed { provider, reason: reason.map(str::to_owned) };
         match (seen.account, self) {
             (Known::SignedIn, _) => Attempt::Idle,
+            (Known::Unknown, Attempt::Cancelling) => Attempt::Waiting(None),
             (Known::Unknown, now) => now,
             (Known::SignedOut, now) if seen.pending => match now {
                 Attempt::Starting(p) => Attempt::Waiting(Some(p)),
@@ -149,14 +149,14 @@ impl SignIn {
         Self { gate: Gate::default(), attempt: Attempt::default(), texture: None, drive: None, cut_for: (0, 0, 0), since: std::time::Instant::now() }
     }
 
-    pub(crate) fn sync(&mut self, account: &Account, offered: bool, said_hello: bool, link_down: bool) -> Gate {
+    pub(crate) fn sync(&mut self, account: &Account, offered: bool, said_hello: bool) -> Gate {
         let known = match account.stage() {
             Stage::Unknown => Known::Unknown,
             Stage::SignedIn { .. } => Known::SignedIn,
             Stage::SignedOut | Stage::Pending(_) => Known::SignedOut,
         };
         let waited = self.since.elapsed() > HOLD_FOR;
-        self.gate = self.gate.next(Facts { account: known, offered, said_hello, link_down, waited });
+        self.gate = self.gate.next(Facts { account: known, offered, said_hello, waited });
         let seen = Seen {
             account: known,
             pending: matches!(account.stage(), Stage::Pending(_)),
@@ -173,7 +173,7 @@ mod tests {
     use super::*;
 
     fn facts(account: Known) -> Facts {
-        Facts { account, offered: true, said_hello: true, link_down: false, waited: false }
+        Facts { account, offered: true, said_hello: true, waited: false }
     }
 
     #[test]
@@ -201,14 +201,13 @@ mod tests {
         let outdated = Facts { offered: false, ..facts(Known::Unknown) };
         assert_eq!(Gate::Hold.next(outdated), Gate::Open);
         assert_eq!(Gate::Hold.next(Facts { offered: false, ..facts(Known::SignedOut) }), Gate::Open);
-        assert_eq!(Gate::Hold.next(Facts { link_down: true, said_hello: false, offered: false, ..facts(Known::Unknown) }), Gate::Open);
     }
 
     #[test]
-    fn an_unreachable_pocketd_or_a_silent_one_cannot_hold_the_app_back_for_ever() {
-        let down = Facts { link_down: true, ..facts(Known::SignedOut) };
-        assert_eq!(Gate::SignIn.next(down), Gate::Open);
-        assert_eq!(Gate::Hold.next(Facts { waited: true, said_hello: false, ..facts(Known::Unknown) }), Gate::Open);
+    fn a_silent_or_unreachable_pocketd_cannot_hold_the_app_back_for_ever_but_is_waited_for_first() {
+        let silent = Facts { said_hello: false, ..facts(Known::Unknown) };
+        assert_eq!(Gate::Hold.next(silent), Gate::Hold);
+        assert_eq!(Gate::Hold.next(Facts { waited: true, ..silent }), Gate::Open);
         assert_eq!(Gate::SignIn.next(Facts { waited: true, ..facts(Known::Unknown) }), Gate::SignIn);
     }
 
@@ -225,6 +224,11 @@ mod tests {
         assert_eq!(a.next(pending), Attempt::Waiting(Some(Provider::GitHub)));
         assert_eq!(Attempt::Starting(Provider::GitHub).next(seen(Known::Unknown)).provider(), Some(Provider::GitHub));
         assert_eq!(Attempt::Waiting(Some(Provider::Google)).next(pending), Attempt::Waiting(Some(Provider::Google)));
+    }
+
+    #[test]
+    fn a_cancel_cut_off_by_a_reconnect_offers_cancel_again() {
+        assert_eq!(Attempt::Cancelling.next(seen(Known::Unknown)), Attempt::Waiting(None));
     }
 
     #[test]

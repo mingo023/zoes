@@ -34,8 +34,7 @@ fn alpha(hex: u32) -> Hsla {
 impl Desktop {
     pub(crate) fn sync_sign_in(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Gate {
         let (offered, said_hello) = (self.agents.cloud_offered(), self.agents.said_hello());
-        let link_down = self.terminals.read(cx).link.is_down();
-        let gate = self.with_sign_in(cx, |sign_in, account| sign_in.sync(account, offered, said_hello, link_down));
+        let gate = self.with_sign_in(cx, |sign_in, account| sign_in.sync(account, offered, said_hello));
         if gate == Gate::SignIn {
             self.cut_texture(window, cx);
         } else {
@@ -214,7 +213,7 @@ impl Desktop {
                 },
             ),
         };
-        let cancel = matches!(attempt, Attempt::Waiting(_)).then(|| {
+        let cancel = matches!(attempt, Attempt::Waiting(_) | Attempt::Starting(_)).then(|| {
             div()
                 .id("sign-in-cancel")
                 .mt(px(16.))
