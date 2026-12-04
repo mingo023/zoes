@@ -204,7 +204,13 @@ func (l *Launcher) create(w Who, s proto.LaunchSpec, progress func(step, note st
 	if s.Checkout.New != nil {
 		name = s.Checkout.New.Name
 	}
-	argv, fl := Argv(s, name, l.set.AgentArgs(s.Provider), l.Bots)
+	// A Bot's session is named for its role, which outranks a placeholder Worktree's name.
+	title := botTitle(s.Bot, l.d.Agents.List())
+	named := name
+	if title != "" {
+		named = title
+	}
+	argv, fl := Argv(s, named, l.set.AgentArgs(s.Provider), l.Bots)
 	if fl != nil {
 		return Result{Err: fl}
 	}
@@ -252,6 +258,12 @@ func (l *Launcher) create(w Who, s proto.LaunchSpec, progress func(step, note st
 	creating(Creating{Terminal: id, Cwd: cwd, Setup: setup != ""})
 	r := l.wait(t, id, exits, clis[s.Provider].attaches(s), progress)
 	r.Cwd = cwd
+	if r.Err == nil && title != "" {
+		// Named before naming could claim the session, so auto-titling leaves a Bot's own title alone.
+		if a, err := l.d.Agents.Get(r.AgentID); err == nil {
+			a.Rename(title)
+		}
+	}
 	if r.Err == nil && s.Prompt != "" && Chat(s) {
 		if a, err := l.d.Agents.Get(r.AgentID); err == nil {
 			if err := a.Driver().Prompt(s.Prompt); err != nil {

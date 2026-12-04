@@ -211,6 +211,11 @@ impl Outbox {
         self.send(json!({"type": "local.rename", "id": "local", "localId": id, "title": title}));
     }
 
+    /// Retitles a session, as its row menu's Rename does; pocketd keeps the title over the provider's own.
+    pub fn rename_session(&self, id: &str, title: &str) {
+        self.send(json!({"type": "agent.rename", "id": "rename", "agentId": id, "title": title}));
+    }
+
     /// Deletes the Local and closes its terminals; its files stay.
     pub fn local_delete(&self, id: &str) {
         self.send(json!({"type": "local.delete", "id": "local", "localId": id}));

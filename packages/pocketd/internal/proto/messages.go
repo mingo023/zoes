@@ -251,6 +251,8 @@ func DecodeClient(raw []byte) (ClientMessage, error) {
 		ok = get("requestId", &m.RequestID) && m.RequestID != "" && len(m.RequestID) <= 64 && decodeSpec(f["spec"], &m.Spec)
 	case m.Type == "config.set":
 		ok = get("key", &m.Key) && get("value", &m.Value) && validConfig(m.Key, m.Value)
+	case m.Type == "agent.rename":
+		ok = get("agentId", &m.AgentID) && get("title", &m.Title) && m.Title != ""
 	case m.Type == "worktree.rename":
 		ok = get("path", &m.Path) && m.Path != "" && get("title", &m.Title)
 	case m.Type == "local.create":

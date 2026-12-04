@@ -50,6 +50,11 @@ use std::time::{Duration, Instant};
 use store::sections::Sort;
 use theme::*;
 
+/// Whether `cards` hold a Bot's session, which marks its checkout's row with the bot icon.
+fn holds_bot(cards: &[Card]) -> bool {
+    cards.iter().any(|c| !c.bot.is_empty())
+}
+
 fn rolled_state(cards: &[Card]) -> Option<ui::State> {
     rolled(cards).map(|(s, _)| s)
 }
@@ -388,7 +393,13 @@ impl Desktop {
             }
             SidebarEvent::OpenChanges => self.pick_side(Side::Changes, cx),
             SidebarEvent::Rename(tree) => self.start_rename(tree.clone(), window, cx),
-            SidebarEvent::Renamed { tree, title } => self.save_rename(tree, title, cx),
+            SidebarEvent::Renamed { tree, title, session } => {
+                if *session {
+                    self.save_session_rename(tree, title, cx);
+                } else {
+                    self.save_rename(tree, title, cx);
+                }
+            }
             SidebarEvent::GroupRenamed { group, name } => {
                 self.store.sections.rename_group(*group, name);
                 self.store.save();
@@ -578,6 +589,7 @@ impl Desktop {
             mark,
             pr,
             diff: None,
+            bot: false,
             lit,
             renames,
             menus,
@@ -585,7 +597,8 @@ impl Desktop {
         match row.kind {
             Kind::Worktree => {
                 let (failed, setting) = (self.creates.read(cx).failed(key), setting_up(setups, key));
-                let state = self.calm(p, rolled_state(&self.tree_cards(p, key, cx)).filter(|_| !failed && !setting));
+                let cards = self.tree_cards(p, key, cx);
+                let state = self.calm(p, rolled_state(&cards).filter(|_| !failed && !setting));
                 let mark = if failed {
                     RowMark::Failed
                 } else if setting {
@@ -594,18 +607,19 @@ impl Desktop {
                     RowMark::Status
                 };
                 let diff = self.repos.get(key).filter(|r| !r.files.is_empty()).map(|r| r.totals());
-                TreeFrame { diff, sub, ..base(row.label.clone(), state, mark, self.pr_mark(key), self.agents.names_offered(), true, true) }
+                TreeFrame { diff, sub, bot: holds_bot(&cards), ..base(row.label.clone(), state, mark, self.pr_mark(key), self.agents.names_offered(), true, true) }
             }
             Kind::Own | Kind::Local => {
                 let own = row.kind == Kind::Own;
                 let renames = self.agents.renames_offered(key);
                 let pins = self.store.projects.iter().any(|k| k == p);
-                let state = self.calm(p, rolled_state(&self.tree_cards(p, key, cx)));
+                let cards = self.tree_cards(p, key, cx);
+                let state = self.calm(p, rolled_state(&cards));
                 let (label, sub) = match sub {
                     Some(project) if own => (project, Some(self.local_name(key))),
                     sub => (self.local_name(key), sub),
                 };
-                TreeFrame { sub, ..base(label, state, RowMark::Status, self.pr_mark(key).filter(|_| own), renames, pins || renames, own) }
+                TreeFrame { sub, bot: holds_bot(&cards), ..base(label, state, RowMark::Status, self.pr_mark(key).filter(|_| own), renames, pins || renames, own) }
             }
         }
     }
@@ -740,5 +754,16 @@ mod tests {
             sweep_base(Some(ui::State::Working), false, true),
         ];
         assert_eq!(got, [Some(theme::TEXT_BODY), Some(theme::TEXT), None, None, None]);
+    }
+
+    #[test]
+    fn a_checkout_is_marked_when_a_bot_session_runs_in_it() {
+        let card = |bot: serde_json::Value| {
+            let s: agents::Summary = serde_json::from_value(serde_json::json!({"id": "a1", "bot": bot})).unwrap();
+            crate::status::card(&s, "/repo")
+        };
+        assert!(super::holds_bot(&[card(serde_json::json!({"role": "dev", "name": "Dev"}))]));
+        assert!(!super::holds_bot(&[card(serde_json::Value::Null)]));
+        assert!(!super::holds_bot(&[]));
     }
 }

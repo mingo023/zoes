@@ -18,6 +18,7 @@ use workspace::Place;
 #[derive(Debug, PartialEq)]
 enum SessionItem {
     Pin(bool),
+    Rename,
     CopyPath,
     CopyResume(String),
     Fork,
@@ -41,6 +42,16 @@ fn offers_fork(s: &Summary, observe: bool, prefs: &Agents, offered: bool) -> boo
         && s.provider_session_id.is_some()
         && LaunchPick::PROVIDERS.contains(&s.provider.as_str())
         && !prefs.args(&s.provider, Args::Fork).is_empty()
+}
+
+/// `s`'s menu rows: its items, with "Rename…" after Pin when pocketd takes a session rename.
+fn session_menu(s: &Summary, observe: bool, prefs: &Agents, fork: bool, handoff: Option<bool>, rename: bool) -> Vec<SessionItem> {
+    let mut items = session_items(s, observe, prefs, fork, handoff);
+    if rename && !observe {
+        let at = items.iter().position(|i| !matches!(i, SessionItem::Pin(_))).unwrap_or(items.len());
+        items.insert(at, SessionItem::Rename);
+    }
+    items
 }
 
 /// `fork` is whether pocketd takes a fork; `handoff`, whether it can be handed off and whether that is underway.
@@ -77,6 +88,8 @@ fn fork_spec(s: &Summary, project: &str, prefs: &Agents, live: &agents::Agents, 
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum MenuAction {
+    /// Edits a session's title in its card.
+    RenameSession(String),
     ProjectSettings(String),
     Keep(String),
     Pin(Pin),
@@ -318,6 +331,7 @@ impl Desktop {
             MenuAction::NewGroup(project) => return self.new_group(project, window, cx),
             MenuAction::RemoveProject(p) => return self.ask_remove_project(p, cx),
             MenuAction::Rename(tree) => return self.start_rename(tree, window, cx),
+            MenuAction::RenameSession(id) => return self.start_session_rename(id, window, cx),
             MenuAction::RenameGroup(id) => return self.start_group_rename(id, window, cx),
             MenuAction::DeleteWorktree { project, tree } => return self.ask_delete_worktree(project, tree, cx),
             MenuAction::DeleteLocal(local) => return self.ask_delete_local(local, cx),
@@ -445,10 +459,14 @@ impl Desktop {
                 let Some(s) = self.agents.get(&id) else { return vec![] };
                 let handoff = self.can_hand_off().then(|| self.handoff.read(cx).moving(&id));
                 let mut rows = vec![];
-                for item in session_items(s, self.agents.observe_only(), &self.store.agents, self.agents.fork_offered(), handoff) {
+                let rename = self.agents.session_renames_offered();
+                for item in session_menu(s, self.agents.observe_only(), &self.store.agents, self.agents.fork_offered(), handoff, rename) {
                     match item {
                         SessionItem::Pin(pin) => {
                             rows.push(row("aside-menu-pin", "pin", if pin { "Pin" } else { "Unpin" }, MenuAction::SessionPin { id: id.clone(), pin }))
+                        }
+                        SessionItem::Rename => {
+                            rows.push(row("aside-menu-rename-session", "compose", "Rename\u{2026}", MenuAction::RenameSession(id.clone())))
                         }
                         SessionItem::CopyPath => rows.push(row("aside-menu-copy-path", "copy", "Copy path", MenuAction::CopyPath(s.cwd.clone()))),
                         SessionItem::CopyResume(line) => {
@@ -473,10 +491,21 @@ impl Desktop {
 
 #[cfg(test)]
 mod tests {
-    use super::{SessionItem, fork_spec, resume_command, session_items};
+    use super::{SessionItem, fork_spec, resume_command, session_items, session_menu};
     use agents::Summary;
     use serde_json::json;
     use store::prefs::agents::{Agents, Args};
+
+    #[test]
+    fn a_sessions_menu_offers_rename_after_pin_only_where_pocketd_takes_one() {
+        let s: Summary = serde_json::from_value(json!({"id": "a1"})).unwrap();
+        let prefs = Agents::default();
+        let offered = session_menu(&s, false, &prefs, false, None, true);
+        assert_eq!(offered.first(), Some(&SessionItem::Pin(true)));
+        assert_eq!(offered.get(1), Some(&SessionItem::Rename));
+        assert!(!session_menu(&s, false, &prefs, false, None, false).contains(&SessionItem::Rename));
+        assert!(!session_menu(&s, true, &prefs, false, None, true).contains(&SessionItem::Rename));
+    }
 
     #[test]
     fn resume_command_quotes_the_cwd() {

@@ -719,7 +719,7 @@ pub fn session_row(
     selected: bool,
     lead: impl IntoElement,
     when: impl IntoElement,
-    title: String,
+    title: impl IntoElement,
     notice: Option<Notice>,
     branch: Option<String>,
     state: Option<State>,
@@ -739,7 +739,7 @@ pub fn pinned_row(
     id: impl Into<ElementId>,
     selected: bool,
     when: impl IntoElement,
-    title: String,
+    title: impl IntoElement,
     notice: Option<Notice>,
     branch: Option<String>,
     state: Option<State>,
@@ -819,7 +819,7 @@ fn session_when(when: impl IntoElement) -> Div {
     div().group_hover(SESSION_ROW, |s| s.invisible()).child(when)
 }
 
-fn session_title(title: String) -> Div {
+fn session_title(title: impl IntoElement) -> Div {
     div().truncate().text_size(px(14.)).line_height(px(20.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child(title)
 }
 

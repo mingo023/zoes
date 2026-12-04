@@ -540,6 +540,12 @@ const STEPS: [(&str, Step); 393] = [
     }),
     ("session-menu", |d, _, cx| {
         let Some(workspace::Tab::Term(t)) = d.pane_tab(d.focused_pane(cx), cx) else { return };
+        // The menu offers Rename only where pocketd says it takes one, which a capture's fixtures never do.
+        d.agents.apply(agents::Event::Connected {
+            scopes: ["observe", "drive", "approve", "spawn", "owner"].iter().map(|s| s.to_string()).collect(),
+            caps: vec!["rename.v1".to_string()],
+            version: String::new(),
+        });
         d.row_menu = d.summary(&t).map(|s| RowMenu::Session(s.id.clone()));
     }),
     ("term-menu", |d, _, _| d.terminal.menu = d.terminal.focused.clone().map(|p| (p, point(px(520.), px(300.))))),

@@ -35,6 +35,8 @@ pub(crate) struct SessionsFrame {
     pub(crate) rows: Vec<SessionRow>,
     pub(crate) chips: bool,
     pub(crate) diff: bool,
+    /// The session whose title is being edited, with the field editing it.
+    pub(crate) rename: Option<(String, Entity<InputState>)>,
     pub(crate) menu: Option<MenuFrame>,
 }
 
@@ -84,15 +86,21 @@ impl SessionList {
             Self::send,
             cx,
         ));
+        let editing = f.rename.as_ref().filter(|(id, _)| *id == r.id);
+        let renaming = editing.is_some();
+        let title = match editing {
+            Some((_, input)) => Input::new(input).appearance(false).p_0().text_size(px(14.)).into_any_element(),
+            None => SharedString::from(r.title.clone()).into_any_element(),
+        };
         let row = if r.pinned {
-            ui::pinned_row(("card", i), r.selected, when, r.title.clone(), r.notice.clone(), r.branch.clone(), Some(r.pill), f.diff)
+            ui::pinned_row(("card", i), r.selected, when, title, r.notice.clone(), r.branch.clone(), Some(r.pill), f.diff)
         } else {
             ui::session_row(
                 ("card", i),
                 r.selected,
                 ui::agent_label(&r.provider, r.label.clone()),
                 when,
-                r.title.clone(),
+                title,
                 r.notice.clone(),
                 r.branch.clone(),
                 Some(r.pill),
@@ -103,7 +111,12 @@ impl SessionList {
         row.relative()
             .child(more)
             .on_mouse_down(MouseButton::Right, open_on_right_click(menu, Self::send, cx))
-            .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(SessionsEvent::Focus(id.clone()))))
+            .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
+                // The rename field sits inside the card; its clicks must not refocus the session and end the edit.
+                if !renaming {
+                    cx.emit(SessionsEvent::Focus(id.clone()));
+                }
+            }))
     }
 }
 
@@ -176,6 +189,7 @@ impl Desktop {
             rows,
             chips: self.chips.shown && self.overlay.is_none(),
             diff: details.diff,
+            rename: self.sidebar.read(cx).session_rename(),
             menu: self.row_menu.as_ref().filter(|m| matches!(m, RowMenu::Session(_))).and(self.menu_frame(cx)),
         };
         let list = self.sidebar.read(cx).sessions.clone();

@@ -41,7 +41,7 @@ impl Desktop {
         });
         let menu = agent.filter(|a| (self.chat_shown(&a.terminal_id) && self.can_fork(a)) || self.can_hand_off()).map(|a| a.id.clone());
         let lead = match (agent, head) {
-            (Some(a), _) => provider_icon(&a.provider, 14., ink).into_any_element(),
+            (Some(a), _) => icon(crate::panels::tab_face::agent_glyph(a.bot.is_some(), &a.provider), 14., ink).into_any_element(),
             (None, Some(Tab::Doc(Doc::Commit(_)))) => icon("diff-multiple", 14., ink).into_any_element(),
             (
                 None,

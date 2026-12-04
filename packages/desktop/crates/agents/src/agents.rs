@@ -43,7 +43,7 @@ pub use summary::{Bot, Goal, GoalStatus, ListedModel, ModelSetting, Recap, Summa
 use automations::Automations;
 use caps::{
     ACCESS_CAP, AUTOMATIONS_CAP, BOARD_CAP, BOTS_CAP, CLOUD_CAP, FORK_CAP, HOSTS_CAP, LOCALS_CAP, NAMES_CAP, OPEN_CAP, ORCHESTRATOR_CAP, PAIR_CAP,
-    REGISTRY_CAP, SETTINGS_CAP, WORKTREES_CAP,
+    REGISTRY_CAP, RENAME_CAP, SETTINGS_CAP, WORKTREES_CAP,
 };
 use delegations::Delegations;
 #[cfg(test)]
@@ -317,6 +317,11 @@ impl Agents {
     /// pocketd names worktrees from their prompt and takes this client's renames.
     pub fn names_offered(&self) -> bool {
         self.caps.iter().any(|c| c == NAMES_CAP) && !self.observe_only()
+    }
+
+    /// pocketd takes this client's rename of a session.
+    pub fn session_renames_offered(&self) -> bool {
+        self.caps.iter().any(|c| c == RENAME_CAP) && !self.observe_only()
     }
 
     /// pocketd keeps Locals and takes this client's changes to them.

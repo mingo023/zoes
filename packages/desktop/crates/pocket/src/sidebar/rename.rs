@@ -8,21 +8,37 @@ use agents::locals::is_local;
 /// A worktree's or Local's row name, edited in place; leaving it saves, as Enter does.
 pub(crate) struct Rename {
     pub(crate) tree: String,
+    /// Whether it edits a session's title rather than a checkout's name.
+    pub(crate) session: bool,
     pub(crate) input: Entity<InputState>,
     _sub: Subscription,
 }
 
 impl Sidebar {
     pub(crate) fn begin_rename(&mut self, tree: String, current: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.begin(tree, false, current, window, cx);
+    }
+
+    /// Edits `session`'s title in its card, the way a checkout's name is edited in its row.
+    pub(crate) fn begin_session_rename(&mut self, session: String, current: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.begin(session, true, current, window, cx);
+    }
+
+    fn begin(&mut self, tree: String, session: bool, current: String, window: &mut Window, cx: &mut Context<Self>) {
         let (input, sub) = rename_field(current, window, cx, Self::finish_rename);
-        self.rename = Some(Rename { tree, input, _sub: sub });
+        self.rename = Some(Rename { tree, session, input, _sub: sub });
         cx.notify();
+    }
+
+    /// The session whose title is being edited, with the field editing it.
+    pub(crate) fn session_rename(&self) -> Option<(String, Entity<InputState>)> {
+        self.rename.as_ref().filter(|r| r.session).map(|r| (r.tree.clone(), r.input.clone()))
     }
 
     fn finish_rename(&mut self, cx: &mut Context<Self>) {
         if let Some(r) = self.rename.take() {
             let title = r.input.read(cx).value().trim().to_string();
-            cx.emit(SidebarEvent::Renamed { tree: r.tree, title });
+            cx.emit(SidebarEvent::Renamed { tree: r.tree, title, session: r.session });
         }
         cx.notify();
     }
@@ -63,6 +79,23 @@ pub(crate) fn rename_field<T: 'static>(
 }
 
 impl Desktop {
+    /// Edits the session `id`'s title in its card, starting from the one it shows, all selected.
+    pub(crate) fn start_session_rename(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
+        let current = self.agents.get(&id).map(crate::status::title).unwrap_or_default();
+        self.row_menu = None;
+        self.sidebar.update(cx, |s, cx| s.begin_session_rename(id, current, window, cx));
+        cx.notify();
+    }
+
+    /// Sends `title` for the session `id`, unless it is empty or the title it already shows.
+    pub(super) fn save_session_rename(&mut self, id: &str, title: &str, cx: &mut Context<Self>) {
+        let shown = self.agents.get(id).map(crate::status::title).unwrap_or_default();
+        if !title.is_empty() && title != shown {
+            self.outbox.rename_session(id, title);
+        }
+        cx.notify();
+    }
+
     /// Edits `tree`'s display name in its row, starting from the current one, all selected. `tree` is a worktree's path or a Local's id.
     pub(crate) fn start_rename(&mut self, tree: String, window: &mut Window, cx: &mut Context<Self>) {
         let current = self.agents.given_name(&tree).unwrap_or_default().to_string();
