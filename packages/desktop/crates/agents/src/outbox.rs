@@ -294,7 +294,7 @@ impl Outbox {
 
     /// Asks pocketd to make team `team_id` in the project at `project`, or in a new Scratch folder for none, its PM working on auto.
     pub fn team_create(&self, team_id: &str, project: Option<&str>) {
-        let mut m = json!({"type": "team.create", "id": team_request_id(), "teamId": team_id, "access": "auto"});
+        let mut m = json!({"type": "team.create", "id": team_request_id(), "teamId": team_id, "access": "full"});
         if let Some(project) = project {
             m["project"] = json!(project);
         }
@@ -447,9 +447,9 @@ mod tests {
     fn team_verbs_name_the_team_and_a_create_with_no_project_leaves_it_out() {
         assert_eq!(
             sent_but_id(|o| o.team_create("team-a1", Some("/w/app"))),
-            json!({"type": "team.create", "teamId": "team-a1", "project": "/w/app", "access": "auto"})
+            json!({"type": "team.create", "teamId": "team-a1", "project": "/w/app", "access": "full"})
         );
-        assert_eq!(sent_but_id(|o| o.team_create("team-a1", None)), json!({"type": "team.create", "teamId": "team-a1", "access": "auto"}));
+        assert_eq!(sent_but_id(|o| o.team_create("team-a1", None)), json!({"type": "team.create", "teamId": "team-a1", "access": "full"}));
         assert_eq!(sent_but_id(|o| o.team_reset("team-a1")), json!({"type": "team.reset", "teamId": "team-a1"}));
         assert_eq!(sent_but_id(|o| o.team_delete("team-a1")), json!({"type": "team.delete", "teamId": "team-a1"}));
     }
