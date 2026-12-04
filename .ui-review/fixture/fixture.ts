@@ -14,6 +14,7 @@
 // FIXTURE_HOST_INSTALL=failed|final fails each install at Verify, retryably or as this Mac's app-owned pocketd that an update can't replace.
 // host.edit moves a host to a new target under the same id, and it comes online after 400ms.
 // FIXTURE_FAILED_ERROR=<text> is the error a failed session ends with, in place of "exit 1".
+// FIXTURE_INSPECT_MS=<ms> delays each worktree.inspect reply, as git over a big tree does.
 // FIXTURE_NO_AUTOMATIONS=1 sends no automations and no runs, as on a first launch.
 // FIXTURE_NO_HOSTS=1 leaves out hosts.v1, as a pocketd older than the hosts move, with devbox saved in desktop.json.
 // FIXTURE_HOST_FILES=1 runs devbox's own pocketd on its socket, answering status, the file reads the host finder makes, file writes and git in its
@@ -58,6 +59,7 @@
 // FIXTURE_DROP_FIRST_PROMPT=<ms> drops the link on the first prompt, unanswered, and refuses the socket for <ms>.
 // "/compact" works for 4s, then compacts. FIXTURE_REFUSE=1 refuses every other prompt with pocketd's error frame;
 // FIXTURE_SEND_NOW=1 says Claude's chat takes Send now, which ends the step underway so a steer runs at once;
+// FIXTURE_STEER_WAKE=1 appends a delegated-task completion report to a steered prompt echo.
 // FIXTURE_ECHO_MS delays a new session's prompt reaching its transcript, as Claude takes seconds to start;
 // FIXTURE_LOST_ECHO=1 never lets it reach the transcript, as when Claude couldn't write its transcript on a full disk;
 // FIXTURE_CREATE_MS holds pocketd's answer to a create that long, as starting a terminal takes a moment;
@@ -65,6 +67,7 @@
 // FIXTURE_THINK_MS holds a new session's reply that long after its prompt echoes, as Claude thinks before it answers;
 // FIXTURE_REFUSE_QUEUE=1 refuses every queue edit, cancel, reorder and send-now as pocketd does once the entry went out.
 // FIXTURE_REFUSE_STOP=1 refuses every stop the same way; FIXTURE_STOP_MS delays a stop's interrupted result, as Claude's lags. FIXTURE_CHUNKS sets how many 30ms chunks a reply streams in (default 40).
+// FIXTURE_CLOUD=in|failed|kicked: signed in, signed out after a sign-in failed, or signed out by another device at 09:12.
 // The "agents" and "agents-chat" scenarios' pocketd says all ten agents are installed; any other names none, as one older than the eight new ones.
 import { appendFileSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createConnection, createServer, type Socket } from "node:net";
@@ -380,6 +383,42 @@ const sessions = [
   ...(process.env.FIXTURE_LOOSE ? [{ id: "loose-shell", cmd: "/bin/zsh", args: ["-l"], cwd: join(home, "notes") }] : []),
 ];
 
+const CLOUD_NAME = "Lena's MacBook Pro";
+const CLOUD_OUT = { signedIn: false, apiUrl: "", deviceId: "", deviceName: CLOUD_NAME };
+// 09:12 on the app's clock, which capture.sh sets to 14 o'clock with the real minutes.
+const nineTwelve = Date.now() - ((5 * 60 + new Date().getUTCMinutes() - 12) * 60 + new Date().getUTCSeconds()) * 1000;
+let cloud: Record<string, unknown> = process.env.FIXTURE_CLOUD === "in"
+  ? { signedIn: true, apiUrl: "https://api.zoes.app", deviceId: "dev_7Hq2xK9m", deviceName: CLOUD_NAME, account: { login: "lena-okafor", provider: "github", since: Date.UTC(new Date().getUTCFullYear(), 10, 18) } }
+  : process.env.FIXTURE_CLOUD === "kicked"
+    ? { ...CLOUD_OUT, signedOut: { by: "Lena's iPhone", at: nineTwelve } }
+    : { ...CLOUD_OUT, ...(process.env.FIXTURE_CLOUD === "failed" && { error: "the api answered 500" }) };
+const CLOUD_CODE = { userCode: "WDJ-MJH", verificationUri: "https://api.zoes.app/device", verificationUriComplete: "https://api.zoes.app/device?code=WDJ-MJH", expiresAt: Date.now() + 581_000 };
+// The design's account: home-imac holds a relay slot, and with FIXTURE_RELAY=full studio-mini holds the other.
+let cloudMachines: Record<string, unknown>[] = [
+  { hostId: "fixture", name: CLOUD_NAME, publicKey: "MFkw", addresses: ["100.64.0.5:4518"], updatedAt: Date.now(), os: "macOS 15.1", lastSeenAt: Date.now(), route: "network" },
+  { hostId: "studio", name: "studio-mini", publicKey: "MFkx", addresses: ["100.64.0.9:4518"], updatedAt: Date.now() - 3_600_000, os: "macOS 15.1", lastSeenAt: Date.now() - 60_000, route: process.env.FIXTURE_RELAY === "full" ? "relay" : "network" },
+  { hostId: "imac", name: "home-imac", publicKey: "MFkz", addresses: ["100.64.0.12:4518"], updatedAt: Date.now() - 3_600_000, os: "macOS 14.7", lastSeenAt: Date.now() - 120_000, route: "relay" },
+  { hostId: "office", name: "office-mini", publicKey: "MFky", addresses: ["100.64.0.14:4518"], updatedAt: Date.now() - 86_400_000, os: "macOS 14.7", lastSeenAt: Date.now() - 3 * 3_600_000, route: "network" },
+];
+const DEVBOX_2 = { hostId: "devbox2", name: "devbox-2", publicKey: "MFkv", addresses: ["100.64.0.20:4518"], updatedAt: Date.now(), os: "Ubuntu 24.04", lastSeenAt: Date.now(), route: null };
+if (process.env.FIXTURE_JOINED) cloudMachines.push(DEVBOX_2);
+const relayUsed = () => cloudMachines.filter((m) => m.route === "relay").length;
+const machinesFrame = (id: string, refused?: string) => JSON.stringify({ type: "cloud.machines", id, machines: cloudMachines, relay: { used: relayUsed(), limit: 2 }, ...(refused && { refused }) });
+// cloud.route as the api answers it; with FIXTURE_RACE another device takes the free slot for devbox-2 first.
+const route = (f: { id: string; hostId: string; route: string; from?: string }) => {
+  if (f.route === "relay" && process.env.FIXTURE_RACE && !cloudMachines.includes(DEVBOX_2)) cloudMachines.push({ ...DEVBOX_2, route: "relay" });
+  const from = cloudMachines.find((m) => m.hostId === f.from && m.route === "relay");
+  if (f.route === "relay" && !from && relayUsed() >= 2) return machinesFrame(f.id, "relay_full");
+  if (from) from.route = null;
+  cloudMachines = cloudMachines.map((m) => (m.hostId === f.hostId ? { ...m, route: f.route } : m));
+  return machinesFrame(f.id);
+};
+let cloudDevices = [
+  { id: "d1", kind: "desktop", name: CLOUD_NAME, lastSeenAt: Date.now(), current: true },
+  { id: "d2", kind: "phone", name: "Lena's iPhone", lastSeenAt: Date.now() - 14 * 60_000, current: false },
+  { id: "d3", kind: "desktop", name: "home-imac", lastSeenAt: Date.now() - 120_000, current: false },
+  { id: "d4", kind: "desktop", name: "studio-mini", lastSeenAt: Date.now() - 60_000, current: false },
+];
 const SCOPES = process.env.FIXTURE_OBSERVE ? ["observe"] : ["observe", "drive", "approve", "spawn", "owner"];
 const port = 45000 + Math.floor(Math.random() * 5000);
 write(join(pocket, "config.json"), JSON.stringify({ token: "fixture", port }));
@@ -387,7 +426,7 @@ const tracked = [...trees.keys()].map((key) => treePath(...(key.split("\t") as [
 const legacyHosts = process.env.FIXTURE_NO_HOSTS ? [{ id: "devbox", name: "devbox", target: { kind: "alias", name: "devbox" } }] : [];
 const hostProjects = process.env.FIXTURE_HANDOFF_UNLISTED ? [] : process.env.FIXTURE_HANDOFF ? handoffHosts.filter((h) => h.clone).map((h) => `//${h.id}${h.home}/code/app-android`) : process.env.FIXTURE_HOST_FILES ? ["//devbox/home/dev/code/app-ios", "//10-0-4-12/home/dev/api"] : [];
 if (process.env.FIXTURE_HOST_GH) tracked.push("//devbox/home/dev/code/app-ios-login");
-write(join(pocket, "desktop.json"), JSON.stringify({ projects: [...scenario.repos.map(repoPath), ...hostProjects], children: children.map((c) => [c.id, c.parent]), repos: process.env.FIXTURE_HOST_GH ? { "//devbox/home/dev/code/app-ios": { gh_account: "work" } } : {}, tracked, hosts: legacyHosts, first_launch: process.env.FIXTURE_FIRST_LAUNCH ? Number(process.env.FIXTURE_FIRST_LAUNCH) : undefined, appearance: process.env.FIXTURE_BACKGROUND ? { background: process.env.FIXTURE_BACKGROUND } : undefined }));
+write(join(pocket, "desktop.json"), JSON.stringify({ agents: process.env.FIXTURE_PROVIDER ? { default: process.env.FIXTURE_PROVIDER } : undefined, projects: [...scenario.repos.map(repoPath), ...hostProjects], children: children.map((c) => [c.id, c.parent]), repos: process.env.FIXTURE_HOST_GH ? { "//devbox/home/dev/code/app-ios": { gh_account: "work" } } : {}, tracked, hosts: legacyHosts, first_launch: process.env.FIXTURE_FIRST_LAUNCH ? Number(process.env.FIXTURE_FIRST_LAUNCH) : undefined, appearance: process.env.FIXTURE_BACKGROUND ? { background: process.env.FIXTURE_BACKGROUND } : undefined }));
 
 // As pocketd's registry: the projects it holds, by path, each with the id it minted.
 const registered = new Map<string, { id: string; repo: Record<string, unknown> }>(
@@ -1035,6 +1074,7 @@ if (process.env.FIXTURE_HOST_AGENTS) {
 }
 
 type Ws = { send(msg: string): unknown };
+const mcpServers = new Map<string, { name: string; status: string; scope: string; error?: string }[]>();
 const streams = new Map<string, ReturnType<typeof setInterval>>();
 // Stamped now, as pocketd stamps a live item, so the desktop matches a sent prompt to its echo.
 const item = (ws: Ws, agentId: string, it: Item) => ws.send(JSON.stringify({ type: "agent.stream", agentId, epoch: 1, item: { ...stamp(agentId, [it])[0], ts: Date.now() } }));
@@ -1096,7 +1136,7 @@ const runCommands = (ws: Ws, agentId: string) => {
 const takeSteers = (ws: Ws, agentId: string) => {
   const texts = steers.get(agentId);
   steers.delete(agentId);
-  if (texts) takeTurn(ws, agentId, texts.join("\n"));
+  if (texts) takeTurn(ws, agentId, texts.join("\n") + (process.env.FIXTURE_STEER_WAKE ? "\nDelegated task t1 reached a terminal state.\n\nTask result: docs checked." : ""));
   return !!texts;
 };
 const REPLY = "The transcript jumped because a finished tool's row grew by its output before the list measured it. Rows now keep their height until the next frame measures them, so the list stays pinned to the bottom while text streams in.";
@@ -1416,7 +1456,8 @@ Bun.serve({
       // What the desktop sent, for checks that a click or key reached pocketd.
       if (process.env.FIXTURE_LOG) appendFileSync(process.env.FIXTURE_LOG, raw + "\n");
       if (f.type === "hello") {
-        ws.send(JSON.stringify({ type: "hello.ok", id: f.id, serverId: "fixture", hostname: "fixture", protocolVersion: 3, caps: ["pair.v1", "scopes.v1", "summary.v2", "host.v1", "automations.v1", "board.v1", "locals.v1", "settings.v1", "access.v1", "workspace.v1", "worktrees.v1", ...(process.env.FIXTURE_REGISTRY ? ["registry.v2"] : []), ...(process.env.FIXTURE_NO_ORCHESTRATOR ? [] : ["orchestrator.v1"]), ...(process.env.FIXTURE_NO_HOSTS ? [] : ["hosts.v1"]), ...(process.env.FIXTURE_DELIVERY ? ["delivery.v1"] : []), ...(BOTS ? ["bots.v1"] : [])], protocol: { min: 3, max: 3 }, scopes: SCOPES, host: { tailnet: false, keepingAwake: true } }));
+        ws.send(JSON.stringify({ type: "hello.ok", id: f.id, serverId: "fixture", hostname: "fixture", protocolVersion: 3, caps: ["pair.v1", "scopes.v1", "summary.v2", "host.v1", "automations.v1", "board.v1", "locals.v1", "settings.v1", "access.v1", "workspace.v1", "worktrees.v1", ...(process.env.FIXTURE_REGISTRY ? ["registry.v2"] : []), ...(process.env.FIXTURE_NO_ORCHESTRATOR ? [] : ["orchestrator.v1"]), ...(process.env.FIXTURE_NO_HOSTS ? [] : ["hosts.v1"]), ...(process.env.FIXTURE_DELIVERY ? ["delivery.v1"] : []), ...(BOTS ? ["bots.v1"] : []), ...(f.caps?.includes("cloud.v1") ? ["cloud.v1"] : [])], protocol: { min: 3, max: 3 }, scopes: SCOPES, host: { tailnet: false, keepingAwake: true } }));
+        if (f.caps?.includes("cloud.v1")) ws.send(JSON.stringify({ type: "cloud.status", ...cloud }));
         ws.send(JSON.stringify({ type: "agent.list", agents: summaries }));
         if (process.env.FIXTURE_REGISTRY) ws.send(registryList());
         ws.send(projectList());
@@ -1450,7 +1491,10 @@ Bun.serve({
       }
       if (f.type === "worktree.inspect" || f.type === "worktree.delete") {
         try {
-          if (f.type === "worktree.inspect") ws.send(JSON.stringify({ type: "worktree.inspect", id: f.id, ...inspect(f.path) }));
+          if (f.type === "worktree.inspect") {
+            const reply = JSON.stringify({ type: "worktree.inspect", id: f.id, ...inspect(f.path) });
+            setTimeout(() => ws.send(reply), Number(process.env.FIXTURE_INSPECT_MS ?? 0));
+          }
           else {
             deleteTree(f);
             ws.send(projectList());
@@ -1459,6 +1503,22 @@ Bun.serve({
         } catch (e) {
           ws.send(JSON.stringify({ type: "error", id: f.id, code: "git_failed", message: String(e) }));
         }
+      }
+      if (f.type === "cloud.login") {
+        cloud = { ...CLOUD_OUT, pending: CLOUD_CODE };
+        ws.send(JSON.stringify({ type: "cloud.login", id: f.id, ...CLOUD_CODE }));
+        ws.send(JSON.stringify({ type: "cloud.status", ...cloud }));
+      }
+      if (f.type === "cloud.cancel" || f.type === "cloud.logout" || f.type === "cloud.deleteAccount") {
+        cloud = CLOUD_OUT;
+        ws.send(JSON.stringify({ type: "cloud.status", id: f.id, ...cloud }));
+      }
+      if (f.type === "cloud.machines") ws.send(machinesFrame(f.id));
+      if (f.type === "cloud.route") ws.send(route(f));
+      if (f.type === "cloud.devices") ws.send(JSON.stringify({ type: "cloud.devices", id: f.id, devices: cloudDevices }));
+      if (f.type === "cloud.revoke") {
+        cloudDevices = cloudDevices.filter((d) => d.id !== f.deviceId);
+        ws.send(JSON.stringify({ type: "cloud.devices", id: f.id, devices: cloudDevices }));
       }
       if (f.type === "pair.begin") {
         const code = "abcdefghijklmnopqrstuv";
@@ -1545,14 +1605,27 @@ Bun.serve({
         ws.send(JSON.stringify({ type: "skills.list", id: f.id, provider: f.provider, account: f.account, project: f.project, commands }));
       }
       if (f.type === "agent.mcp") {
-        const servers = [
-          { name: "fff", status: "connected", scope: "user" },
-          { name: "github", status: "pending", scope: "project" },
-          { name: "linear", status: "needsAuth", scope: "claude.ai" },
-          { name: "figma", status: "failed", scope: "user" },
-          { name: "sentry", status: "disabled", scope: "local" },
-        ];
-        ws.send(JSON.stringify({ type: "agent.mcp", id: f.id, agentId: f.agentId, servers }));
+        let servers = mcpServers.get(f.agentId);
+        if (!servers) {
+          servers = process.env.FIXTURE_MCP_EMPTY === "1" ? [] : [
+            { name: "fff", status: "connected", scope: "user" },
+            { name: "github", status: "pending", scope: "project" },
+            { name: "linear", status: "needsAuth", scope: "claude.ai" },
+            { name: "figma", status: "failed", scope: "user", error: "spawn fixture-mcp ENOENT" },
+            { name: "sentry", status: "disabled", scope: "local" },
+          ];
+          mcpServers.set(f.agentId, servers);
+        }
+        if (f.action && process.env.FIXTURE_MCP_FAIL === "1") {
+          ws.send(JSON.stringify({ type: "error", id: f.id, message: "MCP action failed: spawn fixture-mcp ENOENT" }));
+        } else {
+          const server = servers.find((s) => s.name === f.server);
+          if (f.action && server) {
+            server.status = "connected";
+            server.error = "";
+          }
+          ws.send(JSON.stringify({ type: "agent.mcp", id: f.id, agentId: f.agentId, servers }));
+        }
       }
       if (f.type === "agent.remote_control") {
         const url = f.enabled ? { url: "https://claude.ai/code/session_fixture" } : {};

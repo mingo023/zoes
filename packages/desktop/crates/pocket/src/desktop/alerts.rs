@@ -140,7 +140,7 @@ impl Desktop {
     pub(crate) fn on_agents_from(&mut self, host: Option<&str>, ev: Event, window: &mut Window, cx: &mut Context<Self>) {
         let ev = match ev {
             Event::Registry(list) => return self.on_registry(host, list, cx),
-            Event::WorktreeInspected { request, reply } => return self.on_inspected(request, reply, cx),
+            Event::WorktreeInspected { request, reply } => return self.on_inspected(request, reply, window, cx),
             Event::WorktreeDeleted { request, reply } => return self.on_deleted(request, reply, cx),
             ev => ev,
         };
@@ -156,6 +156,7 @@ impl Desktop {
         let board = matches!(ev, Event::Board { .. });
         let locals = matches!(ev, Event::Locals(_));
         if let (Event::Connected { version, .. }, None) = (&ev, host) {
+            self.cloud_connected(cx);
             self.terminals.update(cx, |t, _| t.link.connected(channel::version(), version, channel::is_release(), Instant::now()));
             if self.terminals.read(cx).link.stale().is_some() {
                 self.relaunch_if_replaced(cx);
@@ -184,7 +185,7 @@ impl Desktop {
         if connected {
             self.renames.connected(host);
             self.delegated_reconnected();
-            self.removals.forget(host);
+            self.forget_removals(host, cx);
         }
         self.agents.apply_from(host, ev);
         if let (Some(before), Some(project)) = (&listed, &self.project)
@@ -256,6 +257,7 @@ impl Desktop {
     fn on_agent_reply(&mut self, ev: Event, window: &mut Window, cx: &mut Context<Self>) -> Option<Event> {
         match ev {
             ev @ (Event::PairCode { .. } | Event::Paired(_) | Event::PairFailed(_)) => self.on_pair(ev, cx),
+            Event::Cloud(reply) => self.on_cloud(reply, cx),
             ev @ (Event::Hosts(_) | Event::HostUpdate { .. } | Event::HostProgress { .. } | Event::HostError { .. } | Event::HostDone(_)) => {
                 self.on_hosts(ev, window, cx)
             }
