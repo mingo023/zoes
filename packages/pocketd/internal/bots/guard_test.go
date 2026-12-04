@@ -388,6 +388,28 @@ func TestAHookModeLooserThanTheRunsAsksAndAnUnattendedRunIsDenied(t *testing.T) 
 	}
 }
 
+// Tools Claude Code never asks permission for (its tools reference) run in every mode, attended or not, and with no
+// bound run: they change nothing outside the session, and a subagent's own calls still meet the guard.
+func TestToolsClaudeCodeNeverAsksForRunInEveryModeAndUnattended(t *testing.T) {
+	s := Session{Run: &botstore.Run{ID: "run_f", Kind: botstore.KindDelegated, EffectiveMode: "ask"}, Bot: &botstore.Bot{ID: "bot_f"}, Git: on("feat/login"), Unattended: true}
+	none := Session{Git: on("feat/login")}
+	for _, tool := range []string{"TodoWrite", "Agent", "ToolSearch", "AskUserQuestion", "TaskCreate", "TaskUpdate", "TaskList", "TaskGet", "TaskStop", "EnterPlanMode", "LSP"} {
+		c := Call{Tool: tool, Input: json.RawMessage(`{}`), Cwd: "/w", PermissionMode: "bypassPermissions"}
+		if d, why := Decide(c, s); d != "" {
+			t.Errorf("%s in an unattended ask run: %q %q", tool, d, why)
+		}
+		if d, why := Decide(c, none); d != "" {
+			t.Errorf("%s with no bound run: %q %q", tool, d, why)
+		}
+	}
+	for _, tool := range []string{"WebFetch", "WebSearch", "ExitPlanMode", "SendMessage", "RemoteTrigger", "Workflow", "Skill", "SomeNewTool"} {
+		c := Call{Tool: tool, Input: json.RawMessage(`{}`), Cwd: "/w", PermissionMode: "bypassPermissions"}
+		if d, _ := Decide(c, s); d != "deny" {
+			t.Errorf("%s in an unattended ask run: %q, want deny", tool, d)
+		}
+	}
+}
+
 // A built-in tool outside the run's tools is denied; MCP tools are not built-in tools.
 func TestABuiltInToolOutsideTheRunsToolsIsDenied(t *testing.T) {
 	s := Session{Run: &botstore.Run{ID: "run_r", Kind: botstore.KindChat, EffectiveMode: "full", Tools: []string{"Read", "Grep"}}, Bot: &botstore.Bot{ID: "bot_r"}, Git: on("feat/login")}
