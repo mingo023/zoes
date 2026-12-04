@@ -138,12 +138,9 @@ func (s *Service) noCreds(bot, why string) Env {
 // slug is name as one folder name that stays inside its parent: the name's letters and digits, lowercased and
 // joined by "-", then a short hash of the whole name, so names that differ only in other characters keep apart.
 func slug(name string) string {
-	var words []string
-	for _, w := range strings.FieldsFunc(strings.ToLower(name), func(r rune) bool {
+	words := strings.FieldsFunc(strings.ToLower(name), func(r rune) bool {
 		return !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9')
-	}) {
-		words = append(words, w)
-	}
+	})
 	base := strings.Join(words, "-")
 	if base == "" {
 		base = "bot"
