@@ -74,10 +74,11 @@ pub fn pop<E: Styled>(e: E) -> E {
 /// How opaque a sheet stays where it blurs, so its text never fights what's behind.
 const SHEET_OPACITY: f32 = 0.92;
 
-/// Modals and sheets: `pop`'s shape, near-opaque where `pop` would be see-through.
+/// Modals and sheets: `pop`'s shape with a stronger tint over the blur.
 pub fn sheet<E: Styled>(e: E) -> E {
     let e = if cfg!(target_os = "macos") && (image_behind() || is_dark()) {
-        e.bg(Hsla::from(POPOVER).opacity(SHEET_OPACITY)).backdrop_blur(px(POPOVER_BLUR))
+        let tint = if is_dark() { Hsla::from(WINDOW_SOLID).opacity(0.55) } else { Hsla::from(POPOVER).opacity(SHEET_OPACITY) };
+        e.bg(tint).backdrop_blur(px(POPOVER_BLUR))
     } else {
         e.bg(POPOVER)
     };
@@ -538,7 +539,7 @@ pub fn repo_tile(mark: &Mark, size: f32, selected: bool) -> Div {
 }
 
 const ROW_GROUP: &str = "sidebar-row";
-pub const SIDEBAR_ROW_H: f32 = 28.;
+pub const SIDEBAR_ROW_H: f32 = 32.;
 
 fn sidebar_row(id: impl Into<ElementId>, selected: bool) -> Stateful<Div> {
     control(div().id(id))
