@@ -13,6 +13,7 @@ import (
 	"pocketd/internal/config"
 	"pocketd/internal/ghapp"
 	"pocketd/internal/proc"
+	"pocketd/internal/proto"
 	"pocketd/internal/state"
 	"pocketd/internal/statedb/dbtest"
 )
@@ -252,5 +253,48 @@ func TestAResumedRunIsToldOnceWhatChangedInItsInstructions(t *testing.T) {
 	}
 	if got := b.TurnPrefix("no-such-terminal"); got != "" {
 		t.Fatalf("a session that is no bot got %q", got)
+	}
+}
+
+// A worker is titled after its bot and numbered after the live workers of that bot; other bots' workers don't count.
+func TestAWorkerIsTitledAfterItsBotAndTheLiveWorkersItHas(t *testing.T) {
+	b, s := storeBots(t)
+	dev := mustBot(t, s, botstore.Bot{Name: "Tech Lead", Access: "full"})
+	qa := mustBot(t, s, botstore.Bot{Name: "QA", Access: "full"})
+	_, root := launched(t, b, s, &bots.Bot{ID: dev.ID}, "full")
+	_, qaRoot := launched(t, b, s, &bots.Bot{ID: qa.ID}, "full")
+	for i, parent := range []string{root.ID, root.ID, qaRoot.ID} {
+		w, err := s.NewRun(botstore.RunSpec{Kind: botstore.KindWorker, Parent: parent}, newSessionID(), 2)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := s.Bind(w.ID, "t"+string(rune('1'+i)), "a"+string(rune('1'+i))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	live := []proto.AgentSummary{{ID: "a1"}, {ID: "a3"}, {ID: "other"}}
+	if got := workerTitle("Tech Lead", dev.ID, live, s.RunOfAgent); got != "Tech Lead worker 2" {
+		t.Fatalf("got %q", got)
+	}
+}
+
+// A run reads back as its bot for summary.bot: role, name, team and bot id.
+func TestARunReadsBackAsItsBot(t *testing.T) {
+	b, s := storeBots(t)
+	tmpl, err := bots.Builtin(bots.SoftwareHouse)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, members, err := s.CreateFromTemplate(tmpl, "team-a1", "", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, run := launched(t, b, s, &bots.Bot{ID: members[0].ID}, "full")
+	got := b.RunBot(run.ID)
+	if got == nil || got.ID != members[0].ID || got.Name != members[0].Name || string(got.Role) != members[0].TemplateKey || got.Team != "team-a1" || got.Run != run.ID {
+		t.Fatalf("%+v", got)
+	}
+	if b.RunBot("run_nosuch") != nil {
+		t.Fatal("an unknown run read back as a bot")
 	}
 }
