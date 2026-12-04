@@ -17,6 +17,13 @@ var (
 // reads are the built-in tools a session with no trusted run may still use.
 var reads = []string{"Read", "Grep", "Glob", "LS", "NotebookRead"}
 
+// free are the tools Claude Code runs without asking in every mode (https://code.claude.com/docs/en/tools-reference,
+// "Permission required: No"), less those that reach outside the session (SendMessage, Cron*, RemoteTrigger). Nothing
+// in it changes a file, a repo or another session, and an Agent's subagent meets the guard on its own calls. A tool
+// not named here asks, so a tool Claude Code adds later is held until it is judged.
+var free = []string{"TodoWrite", "Agent", "Task", "ToolSearch", "AskUserQuestion", "TaskCreate", "TaskGet", "TaskList",
+	"TaskUpdate", "TaskStop", "TaskOutput", "EnterPlanMode", "LSP", "ListMcpResourcesTool", "ReadMcpResourceTool"}
+
 // LoadSession checks the record for runID against the hook's session id and the claude process the parent-pid
 // walk finds (pid + start time). Any mismatch returns Run nil and Mismatch set; an unknown or unbound run returns
 // Run nil with no Mismatch. A run whose bot is gone fails closed too.
@@ -79,7 +86,7 @@ func looser(hook, effective string) bool {
 // lets is whether claude in mode runs tool without asking.
 func lets(mode, tool string) bool {
 	switch {
-	case ranks[mode] >= ranks["full"], slices.Contains(reads, tool):
+	case ranks[mode] >= ranks["full"], slices.Contains(reads, tool), slices.Contains(free, tool):
 		return true
 	case ranks[mode] >= ranks["edits"]:
 		return slices.Contains(writes, tool)

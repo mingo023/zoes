@@ -138,7 +138,7 @@ func Decide(c Call, s Session) (decision, why string) {
 		}
 	}
 	if s.Run == nil {
-		if slices.Contains(reads, c.Tool) {
+		if slices.Contains(reads, c.Tool) || slices.Contains(free, c.Tool) {
 			return "", ""
 		}
 		return "deny", denyUnbound
