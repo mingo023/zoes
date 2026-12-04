@@ -27,6 +27,7 @@ import (
 	"pocketd/internal/awake"
 	"pocketd/internal/board"
 	"pocketd/internal/bots"
+	"pocketd/internal/botstore"
 	"pocketd/internal/broker"
 	"pocketd/internal/cliskill"
 	"pocketd/internal/cloud"
@@ -196,6 +197,19 @@ func serve(sock, handed string) error {
 	if err != nil {
 		return err
 	}
+	// The bot store holds the bots, groups and runs; a deleted one's folder goes to the Trash.
+	botStore := botstore.Open(db, filepath.Join(home, "state"), func(path string) error {
+		_, err := hostop.Trash(path, filepath.Join(home, "trash"))
+		return err
+	})
+	house, err := bots.Builtin(bots.SoftwareHouse)
+	if err != nil {
+		return err
+	}
+	// A 0.1.81 Team gets its bots. A run cut short finishes at the next start.
+	if err := botstore.MigrateTeams(botStore, house, time.Now().UnixMilli()); err != nil {
+		log.Printf("bots: migrating Teams: %v", err)
+	}
 	h := hub.New()
 	d := &daemon.Daemon{
 		Terminals: terminal.NewManager(),
@@ -322,10 +336,7 @@ func serve(sock, handed string) error {
 			return apps.Env(ctx, cwd, role)
 		}}
 	}
-	teamStore, err := teams.Open(db, reg.Load, teamsDir, func(path string) error {
-		_, err := hostop.Trash(path, filepath.Join(home, "trash"))
-		return err
-	})
+	teamStore, err := teams.Open(botStore, reg.Load, filepath.Join(home, "state"), house)
 	if err != nil {
 		return err
 	}
