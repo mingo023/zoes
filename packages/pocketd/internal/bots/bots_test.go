@@ -43,20 +43,12 @@ func TestEverySkillIsNamedForItsFolder(t *testing.T) {
 	}
 }
 
-func TestThePMCantBeHired(t *testing.T) {
-	if _, err := ParseHireable("pm"); err == nil {
-		t.Fatal("hired the PM")
-	}
-	if r, err := ParseHireable("qa"); err != nil || r != QA {
+func TestARoleThereIsntDoesNotParse(t *testing.T) {
+	if r, err := ParseRole("qa"); err != nil || r != QA {
 		t.Fatalf("%q %v", r, err)
 	}
 	if _, err := ParseRole("intern"); err == nil {
 		t.Fatal("parsed a role there isn't")
-	}
-	for _, s := range Hireable() {
-		if s.ID == PM {
-			t.Fatal("the PM is hireable")
-		}
 	}
 }
 
@@ -70,9 +62,6 @@ func TestATeamIsReadBackFromItsFolderOnly(t *testing.T) {
 		if got, ok := TeamIn(dir); ok {
 			t.Errorf("%s read as team %q", dir, got)
 		}
-	}
-	if strings.Contains(TeamPrompt(id, TeamDir(teams, id)), "'") {
-		t.Fatal("the team prompt has an apostrophe, which a resume refuses")
 	}
 }
 

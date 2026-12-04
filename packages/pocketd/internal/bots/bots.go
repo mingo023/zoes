@@ -40,24 +40,12 @@ var Roles = []Spec{
 	{DevOps, "DevOps", "Sets up CI/CD in GitHub Actions and deploys branches to staging; never sees a secret's value."},
 }
 
-// Hireable are the roles a Bot hires with delegate_task: every one but the PM, who is made with its Team.
-func Hireable() []Spec { return Roles[1:] }
-
 // ParseRole is s as a Role, or an error naming the ones there are.
 func ParseRole(s string) (Role, error) {
 	if i := slices.IndexFunc(Roles, func(r Spec) bool { return string(r.ID) == s }); i >= 0 {
 		return Roles[i].ID, nil
 	}
 	return "", fmt.Errorf("%q is no bot; the bots are %s", s, ids(Roles))
-}
-
-// ParseHireable is s as a role delegate_task may hire.
-func ParseHireable(s string) (Role, error) {
-	r, err := ParseRole(s)
-	if err == nil && r == PM {
-		err = fmt.Errorf("the PM comes with its team and can't be hired; hire one of %s", ids(Hireable()))
-	}
-	return r, err
 }
 
 // Spec is r's entry in Roles; the zero Spec for a role that isn't one.
@@ -67,15 +55,6 @@ func (r Role) Spec() Spec {
 	}
 	return Spec{}
 }
-
-// Agent is how claude's --agent names r's agent in the plugin.
-// Unhired is why a Bot's delegate_task that names no bot is refused: a Bot's child is a Bot too, or it would
-// run outside the guard, on the user's own GitHub login.
-func Unhired() error {
-	return fmt.Errorf("a Software house bot hires with bot: one of %s", ids(Hireable()))
-}
-
-func (r Role) Agent() string { return Plugin + ":" + string(r) }
 
 func ids(specs []Spec) string {
 	var out []string
