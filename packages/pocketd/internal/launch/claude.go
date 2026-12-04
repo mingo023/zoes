@@ -33,11 +33,11 @@ const allowBypass = "--allow-dangerously-skip-permissions"
 var chatFlags = []string{"-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--permission-prompt-tool", "stdio", allowBypass}
 
 // Bots is where a Bot's claude finds the Software house: the plugin pocketd extracted, and the folder that
-// holds every Team's folder. GitHub is whom a Bot in a folder acts as on GitHub; nil leaves every Bot on the
-// user's own login.
+// holds every Team's folder. GitHub is whom a Bot of a role in a folder acts as on GitHub; nil leaves every
+// Bot with no GitHub credentials, because a Bot is never the user.
 type Bots struct {
 	Plugin, Teams string
-	GitHub        func(cwd string) ghapp.Env
+	GitHub        func(cwd, role string) ghapp.Env
 }
 
 // github is the env b runs in from cwd: nothing for a session that is no Bot, so it runs as it always has.
@@ -46,9 +46,9 @@ func (bs Bots) github(b *bots.Bot, cwd string) ghapp.Env {
 	case b == nil:
 		return ghapp.Env{}
 	case bs.GitHub == nil:
-		return ghapp.UserEnv()
+		return ghapp.NoCreds(b.Role.Spec().Name, "pocketd couldn't set up the bots' GitHub identity")
 	}
-	return bs.GitHub(cwd)
+	return bs.GitHub(cwd, b.Role.Spec().Name)
 }
 
 // flags run claude as b, when it starts and when it resumes: its role's agent from the plugin, which brings

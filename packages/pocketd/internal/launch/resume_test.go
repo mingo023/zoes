@@ -206,9 +206,9 @@ func TestABotResumesAsTheSameBotInItsTeam(t *testing.T) {
 
 // appBots runs every Bot as a GitHub App, recording the folder it was asked about.
 func appBots(asked *[]string) Bots {
-	return Bots{Plugin: "/s/bots/software-house-1", Teams: filepath.Join("/s", bots.TeamsDir), GitHub: func(cwd string) ghapp.Env {
+	return Bots{Plugin: "/s/bots/software-house-1", Teams: filepath.Join("/s", bots.TeamsDir), GitHub: func(cwd, role string) ghapp.Env {
 		*asked = append(*asked, cwd)
-		return ghapp.AppEnv("!'/pd' git-credential", "/s/bots-github/42", ghapp.Bot{Slug: "crew", ID: 7})
+		return ghapp.AppEnv("/s/bots-github/app-42", "!'/pd' git-credential", "/s/bots-github/42", ghapp.Bot{Slug: "crew", ID: 7})
 	}}
 }
 
@@ -239,12 +239,21 @@ func TestABotResumesInTheGitHubAppsEnv(t *testing.T) {
 	}
 }
 
-func TestABotWithNoGitHubAppKeepsTheUsersLoginAndSaysSo(t *testing.T) {
+func TestABotWithNoGitHubIdentityOfPocketdsGetsNoCredentialsAndSaysWhy(t *testing.T) {
 	b := appBots(new([]string))
 	b.GitHub = nil
 	script := botResume(b, &bots.Bot{Role: bots.Dev, Team: "team-a1"})[2]
-	if !strings.Contains(script, "export ANYWHERE_BOTS_GITHUB='user'\n") || strings.Contains(script, "GIT_CONFIG") || strings.Contains(script, "GH_CONFIG_DIR") || strings.Contains(script, "unset") {
-		t.Errorf("script:\n%s", script)
+	for _, want := range []string{
+		"unset GH_TOKEN GITHUB_TOKEN",
+		"export ANYWHERE_BOTS_GITHUB='none'\n",
+		"export ANYWHERE_BOTS_GITHUB_WHY='pocketd couldn'",
+		"export GIT_CONFIG_GLOBAL='/dev/null'\n",
+		"export GH_CONFIG_DIR='/dev/null'\n",
+		"export GIT_AUTHOR_NAME='Dev (Anywhere Software house)'\n",
+	} {
+		if !strings.Contains(script, want) {
+			t.Errorf("script lacks %q:\n%s", want, script)
+		}
 	}
 }
 

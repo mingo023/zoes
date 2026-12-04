@@ -39,7 +39,8 @@ for step 4; after that you can delete it.
 On the App's page open **Install App**, press **Install** next to your account, choose **Only select
 repositories** and pick each repository the bots work on. You can add more later from the same page.
 
-In a repository the App is not installed on, bots keep using your own login, as before.
+In a repository the App is not installed on, bots get no GitHub credentials at all: they code, commit, test and
+run the app locally, and their PM asks you to install the App. They never act as you.
 
 ## 4. Tell Anywhere about the App
 
@@ -80,6 +81,16 @@ approve, and so never merge, its own work. You approve it and press Merge.
 Rulesets on a private repository need GitHub Pro (personal account) or GitHub Team (organization). On GitHub Free,
 use a public repository, or the classic **Settings → Branches → Branch protection rule** where your plan offers it.
 
+## 6. Require your approval for production
+
+A ruleset on `main` does not cover a workflow dispatch, and the App can run workflows, so production is gated by a
+GitHub Environment instead: repo **Settings**, **Environments**, **production** (**New environment** if it is
+missing), tick **Required reviewers** and add yourself, then **Deployment branches and tags**, **Selected branches
+and tags**, add `main` and nothing else, **Save**.
+
+DevOps checks this before the first build and builds nothing for production until it is on, and a deploy job that
+carries `environment: production` then waits for your approval.
+
 ## How it works
 
 - For each bot session in a repository the App is installed on, pocketd mints a short-lived installation token
@@ -87,6 +98,12 @@ use a public repository, or the classic **Settings → Branches → Branch prote
 - git asks `pocketd git-credential` for the token each time it talks to GitHub; commits are authored as the App's
   bot user.
 - `gh` reads its login from a config folder pocketd keeps for the installation, so `gh pr create` runs as the App.
-- Bots see `ANYWHERE_BOTS_GITHUB=app` in their environment, or `user` when they act as you. With `user`, the PM tells
-  you once per project, and points you here.
+- There are two modes, and no third: `ANYWHERE_BOTS_GITHUB=app`, the App's identity above, or
+  `ANYWHERE_BOTS_GITHUB=none`, no GitHub credentials at all, with `ANYWHERE_BOTS_GITHUB_WHY` saying why (no App set
+  up, the App not installed here, an unreadable remote, a GitHub or Keychain error). A bot never acts as you, so any
+  failure to get the App's token ends in `none`, and the PM tells you once per project and points you here.
+- In `none` mode a push, a PR and a workflow run all fail, and so does ssh to GitHub. The team keeps working locally.
+- Either way a bot's `git`, `gh` and shells read a config folder pocketd writes for it, never yours: your
+  `insteadOf` rewrites, credential helpers and `~/.zshenv` tokens cannot sign a bot's push in as you, and a bot's
+  `git` cannot reach GitHub over ssh with your key.
 - Your own sessions (not bots) are never changed.

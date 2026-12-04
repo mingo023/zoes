@@ -62,7 +62,7 @@ Every bot runs under a hook that denies, with a reason: `gh pr merge`, any `git 
 `ANYWHERE_BOTS_GITHUB` in your environment (`echo $ANYWHERE_BOTS_GITHUB`) says whose GitHub login your `git` and `gh` use:
 
 - `app`: the bots' GitHub App. Your commits, pushes and PRs show as `<app>[bot]`, and a ruleset on `main` that the App cannot bypass is what stops a merge to `main`. Every bot is the same App, and GitHub refuses a review that approves or requests changes on a PR the App opened, so reviews are comments (`gh pr review --comment`) whose first line is the verdict.
-- `user`: the client's own login. GitHub sees every bot as the client, so the guard is the only thing stopping a merge to `main`. The PM tells the client once per project, and records in `NOTES.md` that it did: bots act as them on GitHub until they set up the bots' GitHub App, as https://github.com/mingo023/zoes/blob/main/docs/bots-github-app.md explains.
+- `none`: you have no GitHub credentials at all, and `ANYWHERE_BOTS_GITHUB_WHY` says why (no App set up, the App not installed on this repository, or GitHub not answering). You are never the client: `git push`, `gh pr create` and `gh workflow run` all fail, and so does ssh to GitHub. Code, commit, test and run the app locally, and report what is waiting on GitHub. The PM tells the client once per project, and records in `NOTES.md` that it did: the team needs the bots' GitHub App installed (about five minutes, https://github.com/mingo023/zoes/blob/main/docs/bots-github-app.md) before it can push or open a PR.
 
 DevOps checks that `main` is protected before the first build (`software-house:deploy`): a ruleset or branch protection that requires a pull request with at least one approval and blocks force pushes and deletion.
 

@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -17,60 +18,29 @@ import (
 	"pocketd/internal/atomicfile"
 )
 
-// Mode is the env var that tells a Bot whom it acts as on GitHub: "app" for the App, "user" for the
-// user's own login.
-const Mode = "ANYWHERE_BOTS_GITHUB"
+var remote = regexp.MustCompile(`(?i)^(?:(?:https?|ssh|git)://)?(?:[^@/]+@)?github\.com(?::\d+)?[:/]([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+?)(?:\.git)?/?$`)
 
-// Env is what a Bot's shell changes in its environment before claude starts: Unset first, then Set.
-type Env struct{ Unset, Set []string }
-
-// UserEnv leaves a Bot on the user's own GitHub login, and says so.
-func UserEnv() Env { return Env{Set: []string{Mode + "=user"}} }
-
-// tokenVars are the env vars gh and other tools take a token from before gh's config.
-var tokenVars = []string{"GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN"}
-
-// AppEnv runs git and gh as bot: git asks helper for its credentials for github.com and only it, with
-// the repository's path so the token is the repository's installation's, even for an ssh remote, which
-// it rewrites to https; it commits as the bot user; gh reads the token from ghConfig.
-func AppEnv(helper, ghConfig string, bot Bot) Env {
-	git := [][2]string{
-		// An empty helper first drops every helper the user's git config set, such as the Keychain's.
-		{"credential.https://github.com.helper", ""},
-		{"credential.https://github.com.helper", helper},
-		{"credential.https://github.com.useHttpPath", "true"},
-		{"url.https://github.com/.insteadOf", "git@github.com:"},
-		{"url.https://github.com/.insteadOf", "ssh://git@github.com/"},
-	}
-	set := []string{Mode + "=app", "GIT_CONFIG_COUNT=" + strconv.Itoa(len(git))}
-	for i, kv := range git {
-		n := strconv.Itoa(i)
-		set = append(set, "GIT_CONFIG_KEY_"+n+"="+kv[0], "GIT_CONFIG_VALUE_"+n+"="+kv[1])
-	}
-	set = append(set, "GIT_AUTHOR_NAME="+bot.Login(), "GIT_AUTHOR_EMAIL="+bot.Email(),
-		"GIT_COMMITTER_NAME="+bot.Login(), "GIT_COMMITTER_EMAIL="+bot.Email(), "GH_CONFIG_DIR="+ghConfig)
-	return Env{Unset: tokenVars, Set: set}
-}
-
-var remote = regexp.MustCompile(`^(?:https://(?:[^@/]+@)?github\.com/|git@github\.com:|ssh://git@github\.com/)([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+?)(?:\.git)?/?$`)
-
-// Repo is "owner/name" of a github.com remote URL.
+// Repo is "owner/name", lowercased as GitHub reads it, of a github.com remote URL in any spelling git
+// takes: https, ssh with or without a port, scp-like, or the bare host. An ssh host alias of the user's
+// (git@github-work:o/r.git) is not one: only ~/.ssh/config knows it is GitHub, so a Bot there gets no
+// credentials rather than the user's.
 func Repo(url string) (string, bool) {
 	m := remote.FindStringSubmatch(strings.TrimSpace(url))
 	if m == nil {
 		return "", false
 	}
-	return m[1] + "/" + m[2], true
+	return strings.ToLower(m[1] + "/" + m[2]), true
 }
 
-// Service hands Bot sessions the App's identity on GitHub, when the user set one up and installed it on the
-// session's repository. Each installation gets a gh config folder, whose hosts.yml Refresh keeps current.
+// Service hands Bot sessions the App's identity on GitHub, when the client set one up and installed it on the
+// session's repository. Each installation gets a gh config folder, whose hosts.yml Refresh keeps current, and
+// a folder of its own for the Bot's git, ssh and shell config.
 type Service struct {
 	// Dir holds one gh config folder per installation.
 	Dir string
 	// Helper is git's credential helper: pocketd's git-credential.
 	Helper string
-	// AppID is the App the user set up; "" is none.
+	// AppID is the App the client set up; "" is none.
 	AppID   func() string
 	LoadKey func() (*rsa.PrivateKey, error)
 	// Remote is the URL of cwd's origin.
@@ -100,35 +70,62 @@ func (s *Service) current() *Client {
 	return s.client
 }
 
-// Env is how a Bot in cwd acts on GitHub: as the App when it is set up and installed on cwd's repository,
-// else as the user, which never fails a launch.
-func (s *Service) Env(ctx context.Context, cwd string) Env {
+// Env is how a Bot of role in cwd acts on GitHub: as the App when the client set one up and installed it on
+// cwd's repository, else with no GitHub credentials at all. Every failure ends there, and says why for the
+// Bot's PM to tell the client, because a Bot that acted as the user could merge its own work.
+func (s *Service) Env(ctx context.Context, cwd, role string) Env {
 	c := s.current()
 	if c == nil {
-		return UserEnv()
+		return s.noCreds(role, "no GitHub App is set up for the bots")
 	}
 	url, err := s.Remote(cwd)
 	if err != nil {
-		return UserEnv()
+		return s.noCreds(role, "pocketd couldn't read this folder's origin: "+err.Error())
 	}
 	repo, ok := Repo(url)
 	if !ok {
-		return UserEnv()
+		return s.noCreds(role, "this folder's origin ("+url+") isn't a github.com URL pocketd can read")
 	}
 	inst, err := c.Installation(ctx, repo)
 	if err != nil {
-		if !errors.Is(err, ErrNotInstalled) {
-			log.Printf("bots: GitHub App for %s: %v", repo, err)
+		if errors.Is(err, ErrNotInstalled) {
+			return s.noCreds(role, "the bots' GitHub App isn't installed on "+repo)
 		}
-		return UserEnv()
+		log.Printf("bots: GitHub App for %s: %v", repo, err)
+		return s.noCreds(role, "GitHub didn't say whether the bots' App is installed on "+repo+": "+err.Error())
 	}
-	dir, err := s.write(ctx, c, inst)
+	dir, bot, err := s.write(ctx, c, inst)
 	if err != nil {
 		log.Printf("bots: GitHub App for %s: %v", repo, err)
-		return UserEnv()
+		return s.noCreds(role, "pocketd couldn't get the bots' GitHub App token for "+repo+": "+err.Error())
 	}
-	bot, _ := c.Bot(ctx)
-	return AppEnv(s.Helper, dir, bot)
+	own := filepath.Join(s.Dir, "app-"+strconv.FormatInt(inst, 10))
+	env := AppEnv(own, s.Helper, dir, bot)
+	s.writeOwn(own, env, "a bot pushes as the GitHub App over https")
+	return env
+}
+
+// noCreds is a Bot of role with no GitHub credentials, isolated from the user's git, gh and shell config all
+// the same, so nothing of the user's can sign a push in for it.
+func (s *Service) noCreds(role, why string) Env {
+	if s.Dir == "" {
+		return NoCreds(role, why)
+	}
+	own := filepath.Join(s.Dir, "no-github")
+	env := noCredsEnv(own, filepath.Join(own, "gh"), role, why)
+	if err := os.MkdirAll(filepath.Join(own, "gh"), 0o700); err != nil {
+		log.Printf("bots: %v", err)
+	}
+	s.writeOwn(own, env, why)
+	return env
+}
+
+// writeOwn puts the Bot's own config folder in place, and logs one it could not write: the Bot then has less
+// than this env promises, never the user's own credentials.
+func (s *Service) writeOwn(dir string, env Env, why string) {
+	if err := writeIdentity(dir, env, why); err != nil {
+		log.Printf("bots: %v", err)
+	}
 }
 
 // Token is a token for repo ("owner/name") that git's credential helper hands git.
@@ -146,49 +143,70 @@ func (s *Service) Token(ctx context.Context, repo string) (string, error) {
 }
 
 // write puts installation's current token in its gh config folder's hosts.yml, when it isn't there
-// already, and returns the folder.
-func (s *Service) write(ctx context.Context, c *Client, inst int64) (string, error) {
+// already, and returns the folder and the App's bot user.
+func (s *Service) write(ctx context.Context, c *Client, inst int64) (string, Bot, error) {
 	t, err := c.Token(ctx, inst)
 	if err != nil {
-		return "", err
+		return "", Bot{}, err
 	}
 	bot, err := c.Bot(ctx)
 	if err != nil {
-		return "", err
+		return "", Bot{}, err
 	}
 	dir := filepath.Join(s.Dir, strconv.FormatInt(inst, 10))
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.client != c {
-		return "", errors.New("the GitHub App changed")
+		return "", Bot{}, errors.New("the GitHub App changed")
 	}
 	if s.written[inst] == t.Value {
-		return dir, nil
+		return dir, bot, nil
 	}
 	if err := WriteConfig(dir, t.Value, bot.Login()); err != nil {
-		return "", err
+		return "", Bot{}, err
 	}
 	s.written[inst] = t.Value
-	return dir, nil
+	return dir, bot, nil
 }
 
-// Refresh rewrites each gh config folder handed out whose token is due for replacing.
+// Refresh rewrites each gh config folder whose token is due for replacing.
 func (s *Service) Refresh(ctx context.Context) {
 	c := s.current()
 	if c == nil {
 		return
 	}
-	s.mu.Lock()
-	var insts []int64
-	for inst := range s.written {
-		insts = append(insts, inst)
-	}
-	s.mu.Unlock()
-	for _, inst := range insts {
-		if _, err := s.write(ctx, c, inst); err != nil {
+	for _, inst := range s.installations() {
+		if _, _, err := s.write(ctx, c, inst); err != nil {
 			log.Printf("bots: GitHub App installation %d: %v", inst, err)
 		}
 	}
+}
+
+// installations are the installations a gh config folder was handed out for, read off Dir rather than
+// memory: a pocketd that replaced another one inherits its Bot terminals, whose gh keeps reading the
+// hosts.yml the old pocketd wrote, and GitHub stops taking that token within the hour.
+func (s *Service) installations() []int64 {
+	seen := map[int64]bool{}
+	s.mu.Lock()
+	for inst := range s.written {
+		seen[inst] = true
+	}
+	s.mu.Unlock()
+	entries, err := os.ReadDir(s.Dir)
+	if err != nil && !os.IsNotExist(err) {
+		log.Printf("bots: %v", err)
+	}
+	for _, e := range entries {
+		if inst, err := strconv.ParseInt(e.Name(), 10, 64); err == nil && e.IsDir() {
+			seen[inst] = true
+		}
+	}
+	insts := make([]int64, 0, len(seen))
+	for inst := range seen {
+		insts = append(insts, inst)
+	}
+	slices.Sort(insts)
+	return insts
 }
 
 // Run calls Refresh every minute while running says a Bot session runs, until ctx ends. A token is replaced

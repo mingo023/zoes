@@ -39,29 +39,39 @@ func gitConfig(env []string) [][2]string {
 	}
 }
 
-func TestWithNoAppSetUpABotStaysTheUserWithNoGitOrGhOverrides(t *testing.T) {
+func TestWithNoAppSetUpABotGetsNoGitHubCredentials(t *testing.T) {
 	s, f, _ := service(t, "", "git@github.com:o/r.git")
-	env := s.Env(context.Background(), "/repo")
-	if !slices.Equal(env.Set, []string{"ANYWHERE_BOTS_GITHUB=user"}) || env.Unset != nil {
-		t.Errorf("env = %+v", env)
+	env := s.Env(context.Background(), "/repo", "Dev")
+	if v, _ := lookup(env.Set, Mode); v != "none" {
+		t.Errorf("%s = %q, env = %+v", Mode, v, env)
+	}
+	if why, _ := lookup(env.Set, Why); !strings.Contains(why, "no GitHub App is set up") {
+		t.Errorf("%s = %q", Why, why)
+	}
+	if !slices.Equal(env.Unset, tokenVars) {
+		t.Errorf("unset = %q, want every token var", env.Unset)
 	}
 	if f.mints.Load() != 0 {
 		t.Error("minted a token with no App")
 	}
 }
 
-func TestARepoTheAppIsNotInstalledOnStaysTheUser(t *testing.T) {
+func TestARepoTheAppIsNotInstalledOnGetsNoGitHubCredentials(t *testing.T) {
 	for _, origin := range []string{"https://github.com/o/elsewhere.git", "https://gitlab.com/o/r.git"} {
 		s, _, _ := service(t, "123", origin)
-		if env := s.Env(context.Background(), "/repo"); !slices.Equal(env.Set, UserEnv().Set) {
-			t.Errorf("%s: env = %+v", origin, env)
+		env := s.Env(context.Background(), "/repo", "Dev")
+		if v, _ := lookup(env.Set, Mode); v != "none" {
+			t.Errorf("%s: %s = %q, env = %+v", origin, Mode, v, env)
+		}
+		if name, _ := lookup(env.Set, "GIT_AUTHOR_NAME"); name != "Dev (Anywhere Software house)" {
+			t.Errorf("%s: GIT_AUTHOR_NAME = %q", origin, name)
 		}
 	}
 }
 
 func TestABotOnARepoTheAppIsInstalledOnActsAsTheApp(t *testing.T) {
 	s, _, _ := service(t, "123", "git@github.com:o/r.git")
-	env := s.Env(context.Background(), "/repo")
+	env := s.Env(context.Background(), "/repo", "Dev")
 	if v, _ := lookup(env.Set, Mode); v != "app" {
 		t.Errorf("%s = %q", Mode, v)
 	}
@@ -103,7 +113,7 @@ func TestABotOnARepoTheAppIsInstalledOnActsAsTheApp(t *testing.T) {
 
 func TestRefreshRewritesHostsOnlyOnceTheTokenIsDue(t *testing.T) {
 	s, f, c := service(t, "123", "https://github.com/o/r")
-	env := s.Env(context.Background(), "/repo")
+	env := s.Env(context.Background(), "/repo", "Dev")
 	dir, _ := lookup(env.Set, "GH_CONFIG_DIR")
 	c.pass(30 * time.Minute)
 	s.Refresh(context.Background())
@@ -135,8 +145,16 @@ func TestRepoReadsGitHubRemotesOnly(t *testing.T) {
 		"https://x-access-token@github.com/o/r.js.git": "o/r.js",
 		"git@github.com:o/r.git":                       "o/r",
 		"ssh://git@github.com/o/r.git":                 "o/r",
+		"ssh://git@github.com:22/o/r.git":              "o/r",
+		"github.com/o/r":                               "o/r",
+		"github.com:o/r.git":                           "o/r",
+		"git@GitHub.com:O/R.git":                       "o/r",
+		"HTTPS://GITHUB.COM/O/R":                       "o/r",
 		"https://gitlab.com/o/r.git":                   "",
 		"https://github.com/o":                         "",
+		"git@github-work:o/r.git":                      "",
+		"https://github.com.evil.com/o/r":              "",
+		"https://evil.com/github.com/o/r":              "",
 	} {
 		if got, _ := Repo(url); got != want {
 			t.Errorf("Repo(%q) = %q, want %q", url, got, want)

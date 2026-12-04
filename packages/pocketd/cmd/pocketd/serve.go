@@ -306,10 +306,10 @@ func serve(sock, handed string) error {
 	if plugin, err := bots.Extract(filepath.Join(home, "state", "bots"), daemon.ShellQuote(exe)+" guard "+daemon.ShellQuote(teamsDir)); err != nil {
 		log.Printf("bots: %v", err)
 	} else {
-		l.Bots = launch.Bots{Plugin: plugin, Teams: teamsDir, GitHub: func(cwd string) ghapp.Env {
+		l.Bots = launch.Bots{Plugin: plugin, Teams: teamsDir, GitHub: func(cwd, role string) ghapp.Env {
 			ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 			defer cancel()
-			return apps.Env(ctx, cwd)
+			return apps.Env(ctx, cwd, role)
 		}}
 	}
 	teamStore, err := teams.Open(db, reg.Load, teamsDir, func(path string) error {

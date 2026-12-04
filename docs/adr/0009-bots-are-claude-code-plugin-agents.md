@@ -19,4 +19,10 @@ We rejected two other shapes. Hermes Agent runs its own loop and calls model API
 - A Bot is visible, resumable and stoppable like every other session; nothing about it lives only in a process.
 - Changing a Bot's rules is a pocketd release: the new plugin content gets a new folder, and the next launch or resume uses it. Old folders are not pruned.
 - Bots run on this Mac only. A delegation naming a Bot to a remote Environment is refused until hosts carry the plugin.
+- On GitHub a Bot is the client's GitHub App or nobody. pocketd hands a Bot session the App's installation token for
+  its repository, and every failure to get one (no App set up, not installed, a remote spelling it cannot read, a
+  GitHub or Keychain error) leaves the Bot with no GitHub credentials, never the client's own login, which could
+  merge. A Bot's `git`, `gh` and shells read config folders pocketd writes for it, so the client's `insteadOf`
+  rewrites, credential helpers, `gh` login and `~/.zshenv` tokens never apply, and a Bot's `git` cannot reach GitHub
+  over ssh with the client's key. With no App the team works locally only, and the PM asks the client to install it.
 - The guard reads a Bash command as the shell does (mvdan.cc/sh): through `if`, loops, `$( )`, `bash -c`, `eval`, `xargs` and the usual wrappers, refspecs in every spelling, `cd` and `git -C` before a push, and the merge, ref and dispatch endpoints of `gh api`. A push or deploy whose target it can't tell (a variable, an unreadable query) is denied with the reason. The PM's team is read from its claude's argv, and its writes are checked after links are followed. It still can't stop a Bot set on getting around it, and it doesn't read the PM's writes through Bash (`cat >`, `sed -i`). The boundary is GitHub's: the ruleset on main and the production Environment's required reviewer.

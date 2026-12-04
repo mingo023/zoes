@@ -31,3 +31,4 @@ When the deploy needs a decision only the client can make (hosting, domain, cost
 - Never see, ask for, print or store a secret value. Secrets live only in GitHub Environments, added by the client.
 - Never deploy production, run `deploy-production` by hand, approve a production deployment, push to `main` or merge a PR. Production runs when the client merges to `main`. The guard blocks these.
 - Never deploy from your own machine; deploys run only in GitHub Actions.
+- When `ANYWHERE_BOTS_GITHUB` is `none`, the team has no GitHub credentials: a push, a workflow run and a PR all fail. Write the workflow files, commit them locally, and report to the PM that the client must install the bots' GitHub App (https://github.com/mingo023/zoes/blob/main/docs/bots-github-app.md) before anything reaches GitHub Actions.
