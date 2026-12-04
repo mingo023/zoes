@@ -16,11 +16,12 @@ import (
 )
 
 // The guard is a mistake-catcher, not the security boundary: it stops a Bot doing by habit what the Software
-// house leaves to the client (merging, pushing to main, deploying production) and the PM writing code. It reads a
-// Bash command as the shell does, through `if`, loops, `$( )`, `bash -c`, `eval`, `xargs` and the usual wrappers,
-// and denies a push or deploy whose target it can't tell. A Bot that means to get around it can, and the PM's
-// writes through Bash (`cat >`, `sed -i`) are not read at all: GitHub's ruleset on main and the production
-// Environment are the boundary (ADR 0009).
+// house leaves to the client (merging, pushing to main, pushing a tag or cutting a release, deploying
+// production) and the PM writing code. It reads a Bash command as the shell does, through `if`, loops, `$( )`,
+// `bash -c`, `eval`, `xargs` and the usual wrappers, and denies a push or deploy whose target it can't tell. A
+// Bot that means to get around it can, and the PM's writes through Bash (`cat >`, `sed -i`) are not read at
+// all. The boundary is GitHub's: the ruleset on main and the production Environment's required reviewer, or,
+// on a plan that has neither, the production workflow's client gate job (ADR 0009).
 
 // Call is what a PreToolUse hook is told of a tool call, as far as the guard reads it.
 type Call struct {
@@ -48,10 +49,13 @@ type Git struct {
 	// PushesTo is the remote branch a push naming no branch sends branch to, as push.default and the remote's
 	// push refspecs make it.
 	PushesTo func(dir, branch string) string
+	// Tag tells whether name is a tag in dir. ok is false when git can't tell, and the guard then denies the
+	// push rather than guess.
+	Tag func(dir, name string) (tag, ok bool)
 }
 
 // LocalGit asks the git on this machine.
-var LocalGit = Git{Branch: checkedOut, PushesTo: pushesTo}
+var LocalGit = Git{Branch: checkedOut, PushesTo: pushesTo, Tag: isTag}
 
 func checkedOut(dir string) string {
 	out, err := gitcmd.Command("-C", dir, "symbolic-ref", "--quiet", "--short", "HEAD").Output()
@@ -59,6 +63,14 @@ func checkedOut(dir string) string {
 		return ""
 	}
 	return strings.TrimSpace(string(out))
+}
+
+func isTag(dir, name string) (tag, ok bool) {
+	out, err := gitcmd.Command("-C", dir, "tag", "--list", "--", name).Output()
+	if err != nil {
+		return false, false
+	}
+	return strings.TrimSpace(string(out)) != "", true
 }
 
 func pushesTo(dir, branch string) string {
@@ -106,7 +118,8 @@ const (
 	denyMerge      = "Bots never merge a pull request: the client presses Merge on it themselves. Report that it is ready instead."
 	denyMain       = "Bots never push to main or master: push a branch of your own and open a pull request."
 	denyProduction = "Bots never deploy production: it deploys when the client merges to main."
-	denyUnread     = "The guard could not read this command, so it can't tell that it doesn't merge, push to main or deploy production: "
+	denyTag        = "Bots never push a tag or cut a release: a tag deploys production, so the client tags and releases themselves. Say which commit is ready instead."
+	denyUnread     = "The guard could not read this command, so it can't tell that it doesn't merge, push to main, push a tag or deploy production: "
 	unreadHint     = ". Write the branch, endpoint or workflow out plainly, with no variable or $( ) where they go."
 )
 
@@ -204,7 +217,7 @@ type word struct {
 }
 
 // risky is what an unreadable command must not mention.
-var risky = regexp.MustCompile(`push|merge|workflow|api|dispatches|git/refs`)
+var risky = regexp.MustCompile(`push|merge|workflow|api|dispatches|git/refs|\btag|\brelease`)
 
 func (g *guard) script(text string) string {
 	if g.depth > 8 {
@@ -534,6 +547,8 @@ func (g *guard) push(args []word, dir string, lost bool) string {
 			flags = false
 		case a.s == "--all" || a.s == "--branches" || a.s == "--mirror":
 			return denyMain
+		case a.s == "--tags" || a.s == "--follow-tags":
+			return denyTag
 		case slices.Contains([]string{"--repo", "-o", "--push-option", "--receive-pack", "--exec"}, a.s):
 			i++
 		}
@@ -550,6 +565,9 @@ func (g *guard) push(args []word, dir string, lost bool) string {
 		}
 		return ""
 	}
+	if len(pos) > 2 && pos[1].ok && pos[1].s == "tag" {
+		return denyTag // git push origin tag v1
+	}
 	for _, ref := range pos[1:] {
 		if !ref.ok {
 			return unread("the push's refspec " + ref.raw + " holds a variable or $( )")
@@ -560,6 +578,9 @@ func (g *guard) push(args []word, dir string, lost bool) string {
 		}
 		src, dst, _ := strings.Cut(spec, ":")
 		dst = cmp.Or(dst, src)
+		if isTagRef(src) || isTagRef(dst) {
+			return denyTag
+		}
 		if dst == "HEAD" || dst == "@" {
 			branch, ok := g.current(dir, lost)
 			if !ok {
@@ -570,14 +591,40 @@ func (g *guard) push(args []word, dir string, lost bool) string {
 		if isMain(dst) {
 			return denyMain
 		}
+		// A bare name is a tag's name when the push's folder holds that tag: git then sends it under refs/tags.
+		for _, side := range []string{src, dst} {
+			if side == "" || side == "HEAD" || side == "@" || strings.HasPrefix(side, "refs/") || strings.HasPrefix(side, "heads/") {
+				continue
+			}
+			tag, ok := g.tag(dir, lost, side)
+			if !ok {
+				return unread("it can't tell whether " + side + " is a tag where the push runs")
+			}
+			if tag {
+				return denyTag
+			}
+		}
 	}
 	return ""
+}
+
+// tag tells whether name is a tag in dir, and not ok when the guard can't ask.
+func (g *guard) tag(dir string, lost bool, name string) (tag, ok bool) {
+	if lost || g.git.Tag == nil {
+		return false, false
+	}
+	return g.git.Tag(dir, name)
 }
 
 func isMain(ref string) bool {
 	ref = strings.TrimPrefix(ref, "refs/")
 	ref = strings.TrimPrefix(ref, "heads/")
 	return ref == "main" || ref == "master"
+}
+
+// isTagRef is a refspec side written out as a tag's ref, as refs/tags/v1 or tags/v1.
+func isTagRef(ref string) bool {
+	return strings.HasPrefix(strings.TrimPrefix(ref, "refs/"), "tags/")
 }
 
 var (
@@ -587,6 +634,8 @@ var (
 	mainRef        = regexp.MustCompile(`(^|/)git/refs/heads/(main|master)$`)
 	dispatch       = regexp.MustCompile(`(^|/)actions/workflows/[^/]+/dispatches$`)
 	productionWord = regexp.MustCompile(`(?i)(^|[^a-z])prod`)
+	tagEndpoint    = regexp.MustCompile(`(^|/)(releases|git/tags|git/refs/tags)($|/)`)
+	refsEndpoint   = regexp.MustCompile(`(^|/)git/refs$`)
 )
 
 func (g *guard) gh(args []word) string {
@@ -612,6 +661,8 @@ func (g *guard) gh(args []word) string {
 	switch {
 	case area.s == "pr" && verb.s == "merge":
 		return denyMerge
+	case area.s == "release" && slices.Contains([]string{"create", "edit", "upload", "delete", "delete-asset"}, verb.s):
+		return denyTag
 	case area.s == "workflow" && verb.s == "run":
 		return workflowRun(args[pos[1]+1:])
 	case area.s == "api":
@@ -650,7 +701,7 @@ var apiValued = []string{"-X", "--method", "-f", "--raw-field", "-F", "--field",
 // api reads gh api's endpoint, method and GraphQL query.
 func (g *guard) api(args []word) string {
 	var endpoint *word
-	method, fields := "", false
+	method, fields, tagged := "", false, false
 	var queries []word
 	for i := 0; i < len(args); i++ {
 		a := args[i]
@@ -692,6 +743,7 @@ func (g *guard) api(args []word) string {
 		if mergeMutation.MatchString(a.s) || mergeMutation.MatchString(val.s) {
 			return denyMerge
 		}
+		tagged = tagged || strings.Contains(val.s, "refs/tags/")
 	}
 	if endpoint == nil {
 		return ""
@@ -713,6 +765,8 @@ func (g *guard) api(args []word) string {
 		return denyMain
 	case dispatch.MatchString(path):
 		return denyProduction
+	case method != "" && method != "GET" && (tagEndpoint.MatchString(path) || refsEndpoint.MatchString(path) && tagged):
+		return denyTag
 	case path != "graphql":
 		return ""
 	}

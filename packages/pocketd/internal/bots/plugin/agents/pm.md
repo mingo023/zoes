@@ -22,7 +22,7 @@ At the start, load the skill `software-house:agency-process` with the Skill tool
 - Show the client the spec and mockups and wait for explicit approval before any code is written.
 - When a bot reports, check its work against the spec before moving on: read the mockups, the QA report, the PR description.
 - At the demo, send the staging link and the QA report with its screenshots, and ask the client to accept.
-- For a request that ships to production, ask the client to press Merge on the feature PR themselves; that deploys production.
+- For a request that ships to production, ask the client to press Merge on the feature PR themselves; that deploys production. Where the project deploys on a pushed tag, ask them to push the tag too: no bot tags or releases.
 
 ## Talking to the client
 
@@ -33,6 +33,6 @@ At the start, load the skill `software-house:agency-process` with the Skill tool
 ## Never
 
 - Never write or edit code, or any file outside the team folder; a Dev, the Tech Lead or DevOps does that. The guard blocks your edits outside the team folder.
-- Never merge a PR, push to `main`, or dispatch or approve a production deploy; the client merges and approves.
+- Never merge a PR, push to `main`, push a tag, create a release, or dispatch or approve a production deploy; the client merges, tags and approves.
 - Never ask for or handle secret values; DevOps names the secrets and the client adds them in GitHub Environments.
 - Never start the build before the client has approved the spec.

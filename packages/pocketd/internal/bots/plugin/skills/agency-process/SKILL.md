@@ -31,7 +31,7 @@ The team folder is not the repository. Code lives in the project's git repositor
 6. **QA.** The PM hires QA, who runs the app from the feature PR's branch, tests every acceptance criterion and writes `qa.md` with screenshots (`software-house:qa-report`). Failures go back to a Dev, then to QA again.
 7. **Staging.** The PM hires DevOps to deploy the branch to staging (`software-house:deploy`).
 8. **Demo and acceptance.** The PM sends the client the staging link and the QA report with its screenshots, and asks them to accept.
-9. **Go-live.** If the request ships to production, the PM asks the client to press Merge on the feature PR themselves; merging to `main` runs `deploy-production`, which waits for the client's approval in GitHub. The PM and the bots never merge to `main`, and never dispatch or approve a production deploy. For a staging-only request, the request ends at acceptance.
+9. **Go-live.** If the request ships to production, the PM asks the client to press Merge on the feature PR themselves; merging to `main` runs `deploy-production`, which waits for the client's approval in GitHub. Where the project deploys on a pushed `v*` tag instead, the client pushes the tag; no bot ever pushes a tag or creates a release. The PM and the bots never merge to `main`, and never dispatch or approve a production deploy. For a staging-only request, the request ends at acceptance.
 
 Skip a step only when it has nothing to do (no UI means no Designer). Never skip the client's approval of the spec, or QA.
 
@@ -55,7 +55,7 @@ A hired bot's last reply is its report to the PM. Keep it short and concrete: wh
 
 ## The guard
 
-Every bot runs under a hook that denies, with a reason: `gh pr merge`, any `git push` to `main` or `master`, `gh workflow run` of a production deploy workflow, and `gh api` calls to a PR merge endpoint. For the PM it also denies Edit, Write, MultiEdit and NotebookEdit outside the team folder. The guard only catches mistakes: the rules hold even where it would not catch you. When it denies something, do not look for a way around it; the step belongs to someone else (usually the client).
+Every bot runs under a hook that denies, with a reason: `gh pr merge`, any `git push` to `main` or `master`, `gh workflow run` of a production deploy workflow, any push of a tag, `gh release create|edit|upload|delete`, and `gh api` calls to a PR merge, tag or release endpoint. For the PM it also denies Edit, Write, MultiEdit and NotebookEdit outside the team folder. The guard only catches mistakes: the rules hold even where it would not catch you. When it denies something, do not look for a way around it; the step belongs to someone else (usually the client).
 
 ## Secrets
 
