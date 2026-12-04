@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"pocketd/internal/bots"
+	"pocketd/internal/botstore"
 	"pocketd/internal/proto"
 	"pocketd/internal/registry"
 	"pocketd/internal/statedb/dbtest"
@@ -22,7 +23,8 @@ import (
 type home struct {
 	db      *sql.DB
 	reg     *registry.Registry
-	dir     string
+	state   string
+	bots    *botstore.Store // the store the last open made
 	trashed []string
 	p, q    string
 }
@@ -34,7 +36,7 @@ func newHome(t *testing.T) *home {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := &home{db: db, reg: reg, dir: filepath.Join(t.TempDir(), bots.TeamsDir), p: t.TempDir(), q: t.TempDir()}
+	h := &home{db: db, reg: reg, state: t.TempDir(), p: t.TempDir(), q: t.TempDir()}
 	for _, dir := range []string{h.p, h.q} {
 		if err := reg.AddProject(dir, nil); err != nil {
 			t.Fatal(err)
@@ -43,12 +45,28 @@ func newHome(t *testing.T) *home {
 	return h
 }
 
+// house is a Software house template shaped like the shipped one.
+func house() botstore.Template {
+	m := func(key, name string) botstore.TemplateMember {
+		return botstore.TemplateMember{Key: key, Name: name, Access: "full", Soul: []byte("I am the " + key + ".")}
+	}
+	return botstore.Template{ID: bots.Kind, Name: "Software house", Lead: "pm", Identity: botstore.IdentityApp,
+		Notes:   []byte("# Notes\n\nThe PM's memory of this client and project.\n"),
+		Members: []botstore.TemplateMember{m("pm", "PM"), m("tech-lead", "Tech Lead"), m("designer", "Designer"), m("qa", "QA"), m("devops", "DevOps")}}
+}
+
 func (h *home) open(t *testing.T) *Store {
 	t.Helper()
-	s, err := Open(h.db, h.reg.Load, h.dir, func(path string) error {
+	return h.openWith(t, func(path string) error {
 		h.trashed = append(h.trashed, path)
 		return os.RemoveAll(path)
 	})
+}
+
+func (h *home) openWith(t *testing.T, trash func(path string) error) *Store {
+	t.Helper()
+	h.bots = botstore.Open(h.db, h.state, trash)
+	s, err := Open(h.bots, h.reg.Load, h.state, house())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -172,14 +190,22 @@ func TestDeletingATeamTrashesItsFolderAndAMadeAgainOneKeepsNoNotes(t *testing.T)
 	h := newHome(t)
 	s := h.open(t)
 	s.Create("team-a", h.p, at)
+	ms, err := h.bots.Members("team-a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{s.Dir("team-a")}
+	for _, b := range ms {
+		want = append(want, botstore.BotDir(h.state, b.ID))
+	}
 	if err := s.Delete("team-a"); err != nil {
 		t.Fatal(err)
 	}
 	if len(s.List()) != 0 || len(h.open(t).List()) != 0 {
 		t.Fatal("the team stayed")
 	}
-	if len(h.trashed) != 1 || h.trashed[0] != s.Dir("team-a") {
-		t.Fatalf("trashed %v", h.trashed)
+	if len(want) != 6 || !reflect.DeepEqual(h.trashed, want) {
+		t.Fatalf("trashed %v, want %v", h.trashed, want)
 	}
 	if err := s.Delete("team-a"); !errors.Is(err, ErrUnknown) {
 		t.Fatal(err)
@@ -188,7 +214,7 @@ func TestDeletingATeamTrashesItsFolderAndAMadeAgainOneKeepsNoNotes(t *testing.T)
 
 func TestATeamWhoseFolderCantBeTrashedStays(t *testing.T) {
 	h := newHome(t)
-	s, _ := Open(h.db, h.reg.Load, h.dir, func(string) error { return errors.New("no Trash") })
+	s := h.openWith(t, func(string) error { return errors.New("no Trash") })
 	s.Create("team-a", h.p, at)
 	if err := s.Delete("team-a"); err == nil {
 		t.Fatal("deleted")
@@ -232,14 +258,85 @@ func TestRemovingItsProjectDropsTheTeamOnReload(t *testing.T) {
 	}
 }
 
+func TestATeamIsAGroupFromTheTemplateWithThePMLeading(t *testing.T) {
+	h := newHome(t)
+	s := h.open(t)
+	if _, err := s.Create("team-a", h.p, at); err != nil {
+		t.Fatal(err)
+	}
+	g, err := h.bots.Group("team-a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if g.Template != bots.Kind || g.Project != h.reg.Load().Repos[h.p].ID || g.Folder != "teams/team-a" {
+		t.Fatalf("%+v", g)
+	}
+	if ms, err := h.bots.Members("team-a"); err != nil || len(ms) != 5 {
+		t.Fatalf("%+v %v", ms, err)
+	}
+	lead, err := s.Lead("team-a")
+	if err != nil || lead.ID != g.LeadBot || lead.TemplateKey != "pm" || lead.Name != "PM" {
+		t.Fatalf("%+v %v", lead, err)
+	}
+	if _, err := s.Lead("team-x"); !errors.Is(err, ErrUnknown) {
+		t.Fatal(err)
+	}
+}
+
+func TestSettingThePMMakesItsChatTheLeadsHomeChat(t *testing.T) {
+	h := newHome(t)
+	s := h.open(t)
+	s.Create("team-a", h.p, at)
+	if err := s.SetPM("team-a", "a1", "t1"); err != nil {
+		t.Fatal(err)
+	}
+	if lead, err := s.Lead("team-a"); err != nil || lead.Terminal != "t1" {
+		t.Fatalf("%+v %v", lead, err)
+	}
+	if g, err := h.bots.Group("team-a"); err != nil || g.PM != "a1" || g.Terminal != "t1" {
+		t.Fatalf("%+v %v", g, err)
+	}
+}
+
+func TestDeletingATeamDeletesItsBots(t *testing.T) {
+	h := newHome(t)
+	s := h.open(t)
+	s.Create("team-a", h.p, at)
+	if err := s.Delete("team-a"); err != nil {
+		t.Fatal(err)
+	}
+	if bs, err := h.bots.Bots(); err != nil || len(bs) != 0 {
+		t.Fatalf("%+v %v", bs, err)
+	}
+	if _, err := h.bots.Group("team-a"); !errors.Is(err, botstore.ErrUnknown) {
+		t.Fatal(err)
+	}
+}
+
+func TestAGroupNotFromTheTemplateIsNoTeamAndKeepsItsId(t *testing.T) {
+	h := newHome(t)
+	s := h.open(t)
+	crew := botstore.Group{ID: "team-z", Name: "Crew", Project: h.reg.Load().Repos[h.p].ID}
+	if _, err := h.bots.CreateGroup(crew, nil, 1); err != nil {
+		t.Fatal(err)
+	}
+	if got := h.open(t).List(); len(got) != 0 {
+		t.Fatalf("%+v", got)
+	}
+	if _, err := s.Create("team-z", h.q, at); !errors.Is(err, ErrExists) {
+		t.Fatal(err)
+	}
+}
+
 func TestThePMIsAClaudeChatAsThePMInTheMainCheckout(t *testing.T) {
-	s := PMSpec(proto.Team{ID: "team-a", Project: "/p"}, "")
+	lead := botstore.Bot{ID: "bot_pm", Name: "PM 2", TemplateKey: "pm"}
+	s := PMSpec(proto.Team{ID: "team-a", Project: "/p"}, lead, "")
 	want := proto.LaunchSpec{Project: "/p", Checkout: proto.Checkout{Worktree: "/p"}, Provider: "claude", Access: "full", Prompt: Kickoff, Chat: true,
-		Bot: &bots.Bot{Role: bots.PM, Team: "team-a"}}
+		Bot: &bots.Bot{Role: bots.PM, Team: "team-a", ID: "bot_pm", Name: "PM 2", Kind: botstore.KindChat, Group: "team-a", Approver: botstore.Owner}}
 	if !reflect.DeepEqual(s, want) {
 		t.Fatalf("%+v", s)
 	}
-	if PMSpec(proto.Team{ID: "team-a", Project: "/p"}, "edits").Access != "edits" {
+	if PMSpec(proto.Team{ID: "team-a", Project: "/p"}, lead, "edits").Access != "edits" {
 		t.Fatal("the client's access was dropped")
 	}
 }
