@@ -1,5 +1,5 @@
 use super::catalog::Setting;
-use super::projects::{MachineState, pill};
+use super::projects::MachineState;
 use super::side::MachineSide;
 use super::{AccountsAct, Settings, SettingsEvent, action, card, dropdown, focus_ring, row};
 use crate::accounts::{self, BUILT_IN, FLASH_FOR, Key, Tone};
@@ -48,6 +48,7 @@ impl View {
 pub(crate) fn tag(label: String, tone: Tone) -> Div {
     let (bg, ink) = match tone {
         Tone::Plain | Tone::Tag => (FILL_3, TEXT_2),
+        Tone::Stale => (WAITING_BG, WAITING_TEXT),
         Tone::Accent => (ACCENT_BG, ACCENT),
         Tone::Warn => (WAITING_BG, WAITING_TEXT),
         Tone::Bad => (FAILED_BG, FAILED_TEXT),
@@ -295,7 +296,7 @@ impl Settings {
                 .gap(px(8.))
                 .child(lead)
                 .child(div().child(name))
-                .child(div().flex().flex_1().items_center().justify_end().gap(px(8.)).children(state.map(|s| pill(s.label(), s))).child(count(n)))
+                .child(div().flex().flex_1().items_center().justify_end().gap(px(8.)).children(state.map(state_chip)).child(count(n)))
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                     this.menu = None;
                     this.accounts_view.scope = target.clone();
@@ -315,13 +316,13 @@ impl Settings {
         let rows = list::rows(&machines, &scope, &query);
         let all = scope == Scope::All;
         let toolbar = div()
+            .mb(px(-4.))
             .flex()
             .items_center()
             .gap(px(8.))
             .child(self.accounts_filter(&query, cx))
             .children((machines.len() > 1).then(|| self.machine_picker(&machines, &scope, cx)));
-        let found =
-            list::match_line(&rows, &machines, &scope, &query).map(|line| div().mt(px(-4.)).ml(px(2.)).text_size(px(12.)).text_color(TEXT_3).child(line));
+        let found = list::match_line(&rows, &machines, &scope, &query).map(|line| div().ml(px(2.)).text_size(px(12.)).text_color(TEXT_3).child(line));
         let policies: Vec<Div> = self
             .side
             .accounts
@@ -396,7 +397,7 @@ impl Settings {
         };
         let id = SharedString::from(format!("accounts-auto-{}", host.as_deref().unwrap_or_default()));
         let host = host.clone();
-        let toggle = div().id(id).flex_none().child(ui::toggle("switch", on)).when(!many, |d| d.opacity(0.45)).when(many, |d| {
+        let toggle = div().id(id).flex_none().child(switch(on)).when(!many, |d| d.opacity(0.45)).when(many, |d| {
             d.cursor_pointer()
                 .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::Accounts(AccountsAct::SetAuto { host: host.clone(), on: !on }))))
         });
@@ -533,17 +534,27 @@ impl Settings {
     }
 }
 
-/// A tag after an account's name: built-in logins in a ringed tag, the rest as chips that carry a dot for a warning.
-fn chip(label: String, tone: Tone) -> Div {
-    let dot = match tone {
-        Tone::Tag => return ui::tag(label),
-        Tone::Bad => Some(FAILED),
-        Tone::Warn => Some(WAITING_DOT),
-        Tone::Plain | Tone::Accent => None,
+/// How a chip marks its state: nothing, a dot, or a ring for one that has lapsed.
+#[derive(Clone, Copy)]
+enum Mark {
+    None,
+    Dot(Token),
+    Ring(Token),
+}
+
+/// A quiet chip: a neutral body with `mark` before its label.
+fn status_chip(label: impl Into<SharedString>, mark: Mark) -> Div {
+    let dot = |c: Token| match mark {
+        Mark::Ring(_) => ui::dot(6., c).bg(rgba(0x00000000)).border(px(1.5)).border_color(c),
+        _ => ui::dot(6., c),
+    };
+    let color = match mark {
+        Mark::None => None,
+        Mark::Dot(c) | Mark::Ring(c) => Some(c),
     };
     div()
         .h(px(20.))
-        .pl(px(if dot.is_some() { 7. } else { 8. }))
+        .pl(px(if color.is_some() { 7. } else { 8. }))
         .pr(px(8.))
         .flex()
         .flex_none()
@@ -555,8 +566,38 @@ fn chip(label: String, tone: Tone) -> Div {
         .text_size(px(11.5))
         .text_color(TEXT_2)
         .whitespace_nowrap()
-        .children(dot.map(|c| ui::dot(6., c)))
-        .child(label)
+        .children(color.map(dot))
+        .child(label.into())
+}
+
+/// A tag after an account's name: built-in logins in a ringed tag, the rest as chips that carry a dot for a warning.
+fn chip(label: String, tone: Tone) -> Div {
+    let mark = match tone {
+        Tone::Tag => return ui::tag(label),
+        Tone::Bad => Mark::Dot(FAILED),
+        Tone::Warn => Mark::Dot(WAITING_DOT),
+        Tone::Stale => Mark::Ring(WAITING_DOT),
+        Tone::Plain | Tone::Accent => Mark::None,
+    };
+    status_chip(label, mark)
+}
+
+/// A machine's state as the picker words it: Local has no dot, as it is where you are rather than a state.
+fn state_chip(state: MachineState) -> Div {
+    let mark = match state {
+        MachineState::Local => Mark::None,
+        MachineState::Connected => Mark::Dot(SUCCESS),
+        MachineState::Connecting => Mark::Ring(WAITING_DOT),
+        MachineState::Offline => Mark::Dot(FAILED),
+    };
+    status_chip(state.label(), mark)
+}
+
+/// The page's switch: neutral, where `ui::toggle` is green.
+fn switch(on: bool) -> Div {
+    let knob = div().size(px(14.)).rounded(px(7.)).bg(if on { WINDOW_SOLID } else { TEXT_2 });
+    let track = div().w(px(34.)).h(px(20.)).p(px(3.)).flex().flex_none().rounded(px(10.));
+    if on { track.bg(TEXT).justify_end().child(knob) } else { track.bg(FILL_4).shadow(vec![ui::ring(SEPARATOR, 1.)]).child(knob) }
 }
 
 fn account_menu(id: &SharedString, key: Key, a: &Account, name: String, cx: &mut Context<Settings>) -> impl IntoElement + use<> {
