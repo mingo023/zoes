@@ -320,6 +320,46 @@ func TestACommandWhoseNameCantBeReadStillReadsNoToken(t *testing.T) {
 	}
 }
 
+// An own-login run cannot hide curl or gh behind a variable: the guard can't tell where a command it can't read
+// writes on GitHub, so it is denied and told to write the name out. What it can read still runs.
+func TestAnOwnLoginRunCannotHideCurlOrGhBehindAVariable(t *testing.T) {
+	s := ghSession(botstore.IdentityOwner, botstore.KindChat)
+	repo := t.TempDir()
+	for _, cmd := range []string{
+		"$CURL -X POST https://api.github.com/repos/o/r/merges",
+		"$GH pr merge 1",
+		"${GH:-gh} api -X PUT repos/o/r/pulls/1/merge",
+		`"$(command -v curl)" -X DELETE https://api.github.com/repos/o/r`,
+		"$EDITOR README.md",
+	} {
+		if why := ghBash(s, repo, cmd); !strings.Contains(why, denyOwnUnreadName) {
+			t.Errorf("%q: deny = %q, want the unreadable-name deny", cmd, why)
+		}
+	}
+	for _, cmd := range []string{"gh pr view 1", "curl https://api.github.com/repos/o/r", "ls -la"} {
+		if why := ghBash(s, repo, cmd); why != "" {
+			t.Errorf("%q: denied: %q", cmd, why)
+		}
+	}
+}
+
+// An app-mode run with an unreadable command name is judged as before: the App's own permissions bound its
+// GitHub writes, so only the other rules (a token read, a risky word) may deny it.
+func TestAnAppModeRunWithAnUnreadableCommandNameIsJudgedAsBefore(t *testing.T) {
+	s := ghSession(botstore.IdentityApp, botstore.KindChat)
+	repo := t.TempDir()
+	for _, cmd := range []string{"$EDITOR README.md", "$KUBECTL get pods", "$CURL https://api.github.com/repos/o/r"} {
+		if why := ghBash(s, repo, cmd); why != "" {
+			t.Errorf("%q: denied: %q", cmd, why)
+		}
+	}
+	for _, cmd := range []string{"$CURL -X POST https://api.github.com/repos/o/r/merges", "$GH pr merge 1"} {
+		if why := ghBash(s, repo, cmd); strings.Contains(why, denyOwnUnreadName) {
+			t.Errorf("%q: an App bot denied by the own-login rules: %q", cmd, why)
+		}
+	}
+}
+
 // The deploy skill reads the run's GitHub identity, and in own-login mode gates production only by a second
 // login as required reviewer with self-review prevented and admin bypass off, else records the owner's
 // acceptance in NOTES.md. It speaks of the owner, never of a client.
