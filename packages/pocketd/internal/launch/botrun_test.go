@@ -1,10 +1,20 @@
 package launch
 
 import (
+	"os"
+	"path/filepath"
 	"regexp"
+	"slices"
+	"strings"
 	"testing"
 
+	"pocketd/internal/bots"
+	"pocketd/internal/botstore"
+	"pocketd/internal/config"
+	"pocketd/internal/ghapp"
 	"pocketd/internal/proc"
+	"pocketd/internal/state"
+	"pocketd/internal/statedb/dbtest"
 )
 
 // A session id pocketd picks is a version 4 UUID, and two are never the same.
@@ -39,5 +49,208 @@ func TestTheRunsClaudeIsTheOneClaudeStartedForItsSession(t *testing.T) {
 		if pid, ok := claudeIn(c.procs, sid); ok != c.ok || ok && pid != c.want {
 			t.Errorf("%s: %d, %v; want %d, %v", c.name, pid, ok, c.want, c.ok)
 		}
+	}
+}
+
+// storeBots is a Bots on a real pocketd.db in a temp home, with no GitHub App.
+func storeBots(t *testing.T) (Bots, *botstore.Store) {
+	t.Helper()
+	// dbtest, not statedb.Open: statedb imports automation, which imports launch.
+	home := t.TempDir()
+	db := dbtest.Open(t, filepath.Join(home, "pocketd.db"))
+	st := filepath.Join(home, "state")
+	s := botstore.Open(db, st, os.RemoveAll)
+	return Bots{Plugin: "/s/bots/software-house-1", State: st, Store: s}, s
+}
+
+func mustBot(t *testing.T, s *botstore.Store, b botstore.Bot) botstore.Bot {
+	t.Helper()
+	b, err := s.CreateBot(b, []byte("You are "+b.Name+"."), nil, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+// launched is the argv of a chat launch of bot as a root run at access, and the run it made.
+func launched(t *testing.T, b Bots, s *botstore.Store, bot *bots.Bot, access string) ([]string, botstore.Run) {
+	t.Helper()
+	sp := spec("claude", access, false)
+	sp.Chat, sp.Bot = true, bot
+	if f := b.start(&sp, 1); f != nil {
+		t.Fatal(f)
+	}
+	argv, f := Argv(sp, "", config.DefaultArgs("claude"), b)
+	if f != nil {
+		t.Fatal(f)
+	}
+	run, err := s.Run(sp.Bot.Run)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return argv, run
+}
+
+// A bot run starts claude on the session id its record holds, with its preamble, its own and its groups' folders,
+// its model and its tools, and never with --agent or --allowedTools.
+func TestABotRunLaunchesWithItsSessionPreambleFoldersModelAndTools(t *testing.T) {
+	b, s := storeBots(t)
+	r := mustBot(t, s, botstore.Bot{Name: "Reviewer", Access: "full", Model: "sonnet", Tools: []string{"Read", "Grep"}, DisallowedTools: []string{"Bash(git push *)"}})
+	g, err := s.CreateGroup(botstore.Group{Name: "Crew", Template: bots.Kind, GitHubIdentity: botstore.IdentityApp, Folder: "teams/team-a1"}, []string{r.ID}, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bot := &bots.Bot{ID: r.ID}
+	argv, run := launched(t, b, s, bot, "full")
+	pre := filepath.Join(b.State, "bot-runs", run.ID, "preamble.md")
+	want := strings.Join([]string{"--model sonnet", "--session-id " + run.SessionID, "--plugin-dir /s/bots/software-house-1",
+		"--append-system-prompt-file " + pre, "--add-dir " + botstore.BotDir(b.State, r.ID), "--add-dir " + botstore.GroupDir(b.State, g),
+		"--tools Read,Grep", "--disallowedTools Bash(git push *)"}, " ")
+	if got := strings.Join(argv, " "); !strings.Contains(got, "--permission-mode bypassPermissions") || !strings.Contains(got, strings.TrimPrefix(want, "--model sonnet ")) || !strings.Contains(got, "--model sonnet") {
+		t.Fatalf("argv %q\nlacks %q", got, want)
+	}
+	if slices.Contains(argv, "--agent") || slices.Contains(argv, "--allowedTools") {
+		t.Fatalf("argv %q", argv)
+	}
+	if _, err := os.Stat(pre); err != nil {
+		t.Fatalf("no preamble: %v", err)
+	}
+	if bot.Run != run.ID || bot.Name != "Reviewer" || bot.Team != g.ID || run.SessionID == "" {
+		t.Fatalf("bot %+v, run %+v", bot, run)
+	}
+}
+
+// A full-access bot handed work by an ask-mode bot runs it in ask; its own home chat still runs at full.
+func TestAHandOffRunsAtTheStrictestModeInItsChain(t *testing.T) {
+	b, s := storeBots(t)
+	pm := mustBot(t, s, botstore.Bot{Name: "PM", Access: "ask"})
+	tl := mustBot(t, s, botstore.Bot{Name: "Tech Lead", Access: "full"})
+	if _, err := s.CreateGroup(botstore.Group{Name: "Crew", GitHubIdentity: botstore.IdentityApp, Folder: "teams/team-a2"}, []string{pm.ID, tl.ID}, 1); err != nil {
+		t.Fatal(err)
+	}
+	_, root := launched(t, b, s, &bots.Bot{ID: pm.ID}, "full")
+	argv, child := launched(t, b, s, &bots.Bot{ID: tl.ID, Kind: botstore.KindDelegated, Parent: root.ID}, "full")
+	if child.EffectiveMode != "ask" || !strings.Contains(strings.Join(argv, " "), "--permission-mode default") || slices.Contains(argv, "bypassPermissions") {
+		t.Fatalf("hand-off at %q: %q", child.EffectiveMode, argv)
+	}
+	argv, home := launched(t, b, s, &bots.Bot{ID: tl.ID}, "full")
+	if home.EffectiveMode != "full" || !strings.Contains(strings.Join(argv, " "), "--permission-mode bypassPermissions") {
+		t.Fatalf("home chat at %q: %q", home.EffectiveMode, argv)
+	}
+}
+
+// A bot run's env names its run and identity; App mode keeps the App's env, own-login mode never asks the App.
+func TestARunsEnvNamesItsRunAndItsGitHubIdentity(t *testing.T) {
+	b, s := storeBots(t)
+	var asked []string
+	b.GitHub = func(cwd, bot string) ghapp.Env {
+		asked = append(asked, bot)
+		return ghapp.Env{Unset: []string{"GH_TOKEN"}, Set: []string{"ANYWHERE_BOTS_GITHUB=app"}}
+	}
+	app := mustBot(t, s, botstore.Bot{Name: "Dev", Access: "full"})
+	own := mustBot(t, s, botstore.Bot{Name: "Ops", Access: "full", GitHubIdentity: botstore.IdentityOwner})
+	ab, ob := &bots.Bot{ID: app.ID}, &bots.Bot{ID: own.ID}
+	launched(t, b, s, ab, "full")
+	launched(t, b, s, ob, "full")
+	e := b.env(ab, "/repo")
+	if !slices.Contains(e.Set, "ANYWHERE_RUN="+ab.Run) || !slices.Contains(e.Set, "ANYWHERE_BOTS_GITHUB_IDENTITY=app") || !slices.Contains(e.Set, "ANYWHERE_BOTS_GITHUB=app") {
+		t.Fatalf("app env %+v", e)
+	}
+	e = b.env(ob, "/repo")
+	if !slices.Contains(e.Set, "ANYWHERE_RUN="+ob.Run) || !slices.Contains(e.Set, "ANYWHERE_BOTS_GITHUB_IDENTITY=owner") || !slices.Contains(e.Unset, ghapp.Mode) {
+		t.Fatalf("owner env %+v", e)
+	}
+	if !slices.Equal(asked, []string{"Dev"}) {
+		t.Fatalf("asked the App for %q", asked)
+	}
+	if e := b.env(nil, "/repo"); len(e.Set)+len(e.Unset) != 0 {
+		t.Fatalf("a session that is no bot got %+v", e)
+	}
+}
+
+// A bot run resumes its own session id with a fresh preamble, and never passes --session-id with --resume.
+func TestABotRunResumesItsOwnSessionWithAFreshPreamble(t *testing.T) {
+	b, s := storeBots(t)
+	r := mustBot(t, s, botstore.Bot{Name: "QA", Access: "auto"})
+	bot := &bots.Bot{ID: r.ID}
+	_, run := launched(t, b, s, bot, "auto")
+	pre := filepath.Join(b.State, "bot-runs", run.ID, "preamble.md")
+	os.Remove(pre)
+	saved := state.Terminal{TerminalID: "t1", Provider: "claude", ConversationID: "c-1", Chat: true, Launch: &state.Launch{Access: "auto", Bot: &bots.Bot{Run: run.ID}}}
+	argv, f := Resume(saved, config.DefaultArgs("claude"), b)
+	if f != nil {
+		t.Fatal(f)
+	}
+	if !slices.Equal(argv[:3], []string{"claude", "--resume", run.SessionID}) || slices.Contains(argv, "--session-id") || !slices.Contains(argv, pre) {
+		t.Fatalf("argv %q", argv)
+	}
+	if _, err := os.Stat(pre); err != nil {
+		t.Fatalf("preamble not rendered again: %v", err)
+	}
+}
+
+// A 0.1.81 session, saved with a role and a team and no run, comes back as the member bot of that role.
+func TestA0181SessionResumesAsTheBotItsRoleNames(t *testing.T) {
+	b, s := storeBots(t)
+	tmpl, err := bots.Builtin(bots.SoftwareHouse)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, members, err := s.CreateFromTemplate(tmpl, "team-a1", "", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(members, func(m botstore.Bot) bool { return m.TemplateKey == string(bots.TechLead) })
+	saved := state.Terminal{TerminalID: "t1", Provider: "claude", ConversationID: "c-1", Chat: true,
+		Launch: &state.Launch{Access: "full", Bot: &bots.Bot{Role: bots.TechLead, Team: "team-a1"}}}
+	argv, f := Resume(saved, config.DefaultArgs("claude"), b)
+	if f != nil {
+		t.Fatal(f)
+	}
+	got := saved.Launch.Bot
+	if i < 0 || got.Run == "" || got.ID != members[i].ID || got.Name != members[i].Name || got.Team != "team-a1" || !slices.Equal(argv[:3], []string{"claude", "--resume", "c-1"}) {
+		t.Fatalf("bot %+v argv %q", got, argv)
+	}
+}
+
+// claude --resume ignores a new --append-system-prompt-file, so a resumed run whose preamble changed since its chat
+// started is told once, in its next turn, which sections changed; a run whose preamble didn't change is told nothing.
+func TestAResumedRunIsToldOnceWhatChangedInItsInstructions(t *testing.T) {
+	b, s := storeBots(t)
+	r := mustBot(t, s, botstore.Bot{Name: "QA", Access: "auto"})
+	bot := &bots.Bot{ID: r.ID}
+	_, run := launched(t, b, s, bot, "auto")
+	if err := s.Bind(run.ID, "t1", "a1"); err != nil {
+		t.Fatal(err)
+	}
+	saved := state.Terminal{TerminalID: "t1", Provider: "claude", ConversationID: "c-1", Chat: true, Launch: &state.Launch{Access: "auto", Bot: &bots.Bot{Run: run.ID}}}
+	if _, f := Resume(saved, config.DefaultArgs("claude"), b); f != nil {
+		t.Fatal(f)
+	}
+	if got := b.TurnPrefix("t1"); got != "" {
+		t.Fatalf("nothing changed, yet told %q", got)
+	}
+	soul := filepath.Join(botstore.BotDir(b.State, r.ID), "SOUL.md")
+	if err := os.WriteFile(soul, []byte("You are QA. Test every login twice."), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, f := Resume(saved, config.DefaultArgs("claude"), b); f != nil {
+		t.Fatal(f)
+	}
+	got := b.TurnPrefix("t1")
+	if !strings.HasPrefix(got, "Your instructions changed since this chat started:") || !strings.Contains(got, "## Your soul\n\nYou are QA. Test every login twice.") || strings.Contains(got, "## Rules for every bot") {
+		t.Fatalf("told %q", got)
+	}
+	if again := b.TurnPrefix("t1"); again != "" {
+		t.Fatalf("told twice: %q", again)
+	}
+	if _, f := Resume(saved, config.DefaultArgs("claude"), b); f != nil {
+		t.Fatal(f)
+	}
+	if got := b.TurnPrefix("t1"); got != "" {
+		t.Fatalf("told again after a resume with no change: %q", got)
+	}
+	if got := b.TurnPrefix("no-such-terminal"); got != "" {
+		t.Fatalf("a session that is no bot got %q", got)
 	}
 }
