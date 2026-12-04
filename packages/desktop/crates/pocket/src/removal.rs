@@ -185,7 +185,7 @@ impl Desktop {
         if asked.quiet && !takes.loses_kept(&removal) {
             return self.delete_worktree(Removal { delete_branch: false, ..removal }, cx);
         }
-        if !self.removals.running(&removal.tree) {
+        if self.overlay.is_none() && !self.removals.running(&removal.tree) {
             self.ask(Confirm::DeleteWorktree { removal, takes }, cx);
         }
         cx.notify();
