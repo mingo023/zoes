@@ -689,6 +689,8 @@ const STEPS: [(&str, Step); 393] = [
     ("bots-dev", |d, window, cx| d.delegated_open("fix-dev", window, cx)),
     // A plain session waiting on the user, alone on app-ios's Local worktree: the Sessions panel's rows without a Bot.
     ("focus-ios", |d, window, cx| d.focus_agent("ios", window, cx)),
+    // A plain Claude session (app-hook's), so the sidebar row and tab carry the Claude logo with no Bot anywhere.
+    ("focus-hook", |d, window, cx| d.focus_agent("hook", window, cx)),
     ("settings", |d, window, cx| d.open_settings(&crate::actions::OpenSettings, window, cx)),
     ("settings-appearance", |d, _, cx| d.settings.update(cx, |s, cx| s.set_section(Section::Appearance, cx))),
     ("settings-notifications", |d, _, cx| d.settings.update(cx, |s, cx| s.set_section(Section::Notifications, cx))),
