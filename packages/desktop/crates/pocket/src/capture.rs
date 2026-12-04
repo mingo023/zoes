@@ -45,7 +45,7 @@ const RICH_FILE: &str = "/repo/docs/Parser notes.pdf";
 /// The team `.ui-review/fixture/fixture.ts` runs on app-android with FIXTURE_BOTS.
 const BOTS_TEAM: &str = "team-android";
 
-const STEPS: [(&str, Step); 393] = [
+const STEPS: [(&str, Step); 394] = [
     ("session", session),
     ("chat", chat_session),
     ("delegate", |d, window, cx| {
