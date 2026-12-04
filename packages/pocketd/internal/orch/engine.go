@@ -39,7 +39,12 @@ type Engine struct {
 	// Live is a running session as the registry has it this instant; the
 	// store's row may lag it by a write. Nil reads the store alone.
 	Live func(id string) (Session, bool)
-	Now  func() time.Time
+	// Bots is the bot store's verdict on a delegate command's hand-off: the calling session's run and the member
+	// the name resolves to. Nil on a host with no bots.
+	Bots func(session, name string) Hop
+	// Refused hears the hop of a delegate command the chain check refused, after its transaction.
+	Refused func(h Hop)
+	Now     func() time.Time
 
 	mu      sync.Mutex
 	locks   map[string]*sync.Mutex
@@ -98,6 +103,7 @@ func (e *Engine) Dispatch(cmd Command) (Receipt, error) {
 	var r Receipt
 	var d Decision
 	var effects, follows []Effect
+	var hop Hop
 	err := e.store.Tx(func(tx *Tx) error {
 		if keep {
 			var hash, result string
@@ -118,6 +124,7 @@ func (e *Engine) Dispatch(cmd Command) (Receipt, error) {
 		if err != nil {
 			return err
 		}
+		hop = st.Hop
 		d, err = decide(st, cmd)
 		if err != nil {
 			return err
@@ -137,6 +144,10 @@ func (e *Engine) Dispatch(cmd Command) (Receipt, error) {
 		return err
 	})
 	unlock()
+	// The chain check refused the hand-off: whoever listens raises it where a person sees it.
+	if err != nil && hop.Err != nil && e.Refused != nil && AsFailure(err).Code == hop.Err.Code {
+		e.Refused(hop)
+	}
 	if err != nil || r.Replay {
 		return r, err
 	}
@@ -383,6 +394,7 @@ type peek struct {
 	Agent     string `json:"agent"`
 	ChildID   string `json:"childId"`
 	Turn      int64  `json:"turn"`
+	Bot       string `json:"bot"`
 }
 
 func (e *Engine) load(tx *Tx, cmd Command) (State, error) {
@@ -408,6 +420,9 @@ func (e *Engine) load(tx *Tx, cmd Command) (State, error) {
 	}
 	if p.Agent != "" {
 		st.Target = agentInfo(p.Agent)
+	}
+	if cmd.Kind == CmdDelegate && e.Bots != nil {
+		st.Hop = e.Bots(cmd.Session, p.Bot)
 	}
 	if st.Queue, err = loadQueue(tx, cmd.Session, true); err != nil {
 		return st, err
