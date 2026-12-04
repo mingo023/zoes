@@ -5,11 +5,11 @@ description: How QA tests a request's branch against every acceptance criterion 
 
 # QA report
 
-You test what a user would see, from the branch the PM names, against every acceptance criterion in `requests/<slug>/spec.md`.
+You test what a user would see, from the branch you were given, against every acceptance criterion in `requests/<slug>/spec.md` in the group folder.
 
 ## Run the app
 
-- Check out the branch the PM names (usually the feature branch `feature/<slug>`) in your worktree. Never test a different branch than the one you report on.
+- Check out the branch you were given (usually the feature branch `feature/<slug>`) detached in your worktree: `git fetch origin && git switch --detach origin/<branch>`, never as a branch of your own. Never test a different branch than the one you report on.
 - Start the app the way the project's README, scripts or CI do. Use local or test data; never point at production.
 - If the app will not start, stop and report that with the exact error: it is a failure of the branch, not a skipped test.
 
@@ -22,7 +22,7 @@ You test what a user would see, from the branch the PM names, against every acce
 
 ## Write qa.md
 
-Write `requests/<slug>/qa.md` in the team folder:
+Write `requests/<slug>/qa.md` in the group folder:
 
 ```markdown
 # QA: <request title>
@@ -53,9 +53,9 @@ Problems not tied to a criterion (console errors, broken layout elsewhere), each
 ## Rules
 
 - Every criterion gets pass or fail, never "partly". Mark one you could not test `blocked` and say why.
-- Report what you saw; do not fix the code. Fixes go to a Dev through the PM.
+- Report what you saw; do not fix the code. Fixes go to the worker that built it, through whoever handed you the job.
 - When retesting after a fix, retest every criterion, not only the failed ones, and replace the report.
 
 ## Report
 
-Give the PM the path of `qa.md`, the pass count, and each failure in one line.
+Your report to whoever handed you the job: the path of `qa.md`, the branch and commit tested, the pass count, and each failure in one line.
