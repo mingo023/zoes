@@ -72,8 +72,8 @@ const bashAsk = `{"hook_event_name":"PermissionRequest","session_id":"s1","permi
 
 const questionAsk = `{"hook_event_name":"PermissionRequest","session_id":"s1","permission_mode":"default","tool_name":"AskUserQuestion","tool_input":{"questions":[{"question":"Which database?","options":[{"label":"Postgres"}]}]}}`
 
-// asking runs payload through member's hook and returns the hook's decision when it answers.
-func asking(d *Daemon, member *presence, payload string) <-chan string {
+// hookAsking runs payload through member's hook and returns the hook's decision when it answers.
+func hookAsking(d *Daemon, member *presence, payload string) <-chan string {
 	out := make(chan string, 1)
 	go func() {
 		var got struct {
@@ -101,7 +101,7 @@ func TestAMembersRequestShowsOnTheRootFromTheMember(t *testing.T) {
 	root := d.Agents.Add("pm", "/w", "claude", nil)
 	_, member := claudeIn(t, d)
 	d.Route = routeTo(member.a.ID(), "pm", Route{From: "Tech Lead", Approver: botstore.Owner})
-	out := asking(d, member, bashAsk)
+	out := hookAsking(d, member, bashAsk)
 	eventually(t, "open request", func() bool { return len(d.Broker.Open()) == 1 })
 
 	req := d.Broker.Open()[0]
@@ -130,7 +130,7 @@ func TestARootOnATurnGoesBackToWorkingAfterTheApproval(t *testing.T) {
 	root.Working()
 	_, member := claudeIn(t, d)
 	d.Route = routeTo(member.a.ID(), "pm", Route{From: "QA", Approver: botstore.Owner})
-	out := asking(d, member, bashAsk)
+	out := hookAsking(d, member, bashAsk)
 	eventually(t, "open request", func() bool { return len(d.Broker.Open()) == 1 })
 	d.Broker.Resolve(d.Broker.Open()[0].RequestID, broker.Answer{Decision: "deny"})
 	<-out
@@ -148,7 +148,7 @@ func TestTheRootWaitsUntilTheLastMemberRequestIsAnswered(t *testing.T) {
 	d.Route = func(agentID string) (Route, bool) {
 		return Route{Root: "pm", From: agentID, Approver: botstore.Owner}, agentID == tl.a.ID() || agentID == qa.a.ID()
 	}
-	first, second := asking(d, tl, bashAsk), asking(d, qa, bashAsk)
+	first, second := hookAsking(d, tl, bashAsk), hookAsking(d, qa, bashAsk)
 	eventually(t, "two open requests", func() bool { return len(d.Broker.Open()) == 2 })
 	open := d.Broker.Open()
 	d.Broker.Resolve(open[0].RequestID, broker.Answer{Decision: "allow"})
@@ -169,7 +169,7 @@ func TestAMembersQuestionStaysWithTheMember(t *testing.T) {
 	d.Agents.Add("pm", "/w", "claude", nil)
 	_, member := claudeIn(t, d)
 	d.Route = routeTo(member.a.ID(), "pm", Route{From: "Designer", Approver: botstore.Owner})
-	out := asking(d, member, questionAsk)
+	out := hookAsking(d, member, questionAsk)
 	eventually(t, "open request", func() bool { return len(d.Broker.Open()) == 1 })
 	req := d.Broker.Open()[0]
 	if req.AgentID != member.a.ID() || req.FromAgentID != "" {
@@ -185,7 +185,7 @@ func TestARequestWithNoPersonToApproveItIsDenied(t *testing.T) {
 	d.Agents.Add("pm", "/w", "claude", nil)
 	_, member := claudeIn(t, d)
 	d.Route = routeTo(member.a.ID(), "pm", Route{From: "Tech Lead", Approver: ""})
-	got := <-asking(d, member, bashAsk)
+	got := <-hookAsking(d, member, bashAsk)
 	var dec hookDecision
 	json.Unmarshal([]byte(got), &dec)
 	if dec.Behavior != "deny" || dec.Message == "" {
@@ -204,7 +204,7 @@ func TestAnUnattendedRunsRequestOutlivesTheWatchedDeadline(t *testing.T) {
 	d := newDaemon(t)
 	_, run := claudeIn(t, d)
 	d.Route = routeTo(run.a.ID(), run.a.ID(), Route{From: "SEO", Approver: botstore.Owner, Unattended: true})
-	out := asking(d, run, bashAsk)
+	out := hookAsking(d, run, bashAsk)
 	eventually(t, "open request", func() bool { return len(d.Broker.Open()) == 1 })
 	time.Sleep(100 * time.Millisecond)
 	open := d.Broker.Open()
@@ -223,7 +223,7 @@ func TestARequestWhoseRootIsGoneShowsOnTheMember(t *testing.T) {
 	d := newDaemon(t)
 	_, member := claudeIn(t, d)
 	d.Route = routeTo(member.a.ID(), "gone", Route{From: "Tech Lead", Approver: botstore.Owner})
-	out := asking(d, member, bashAsk)
+	out := hookAsking(d, member, bashAsk)
 	eventually(t, "open request", func() bool { return len(d.Broker.Open()) == 1 })
 	req := d.Broker.Open()[0]
 	if req.AgentID != member.a.ID() || req.FromAgentID != "" {
@@ -331,7 +331,7 @@ func TestAnAutomationRunsQuestionWakesTheBotThatCreatedIt(t *testing.T) {
 	var w wakes
 	d.Wake = w.wake
 	d.QuestionTo = func(agentID string) (string, bool) { return "writer-chat", agentID == run.a.ID() }
-	out := asking(d, run, questionAsk)
+	out := hookAsking(d, run, questionAsk)
 	eventually(t, "open question", func() bool { return len(d.Broker.Open()) == 1 })
 	sent := w.all()
 	if len(sent) != 1 || !strings.HasPrefix(sent[0], "writer-chat|") || !strings.Contains(sent[0], "Which database?") || !strings.Contains(sent[0], run.a.ID()) {
@@ -352,7 +352,7 @@ func TestAnAutomationRunsApprovalWakesNoBot(t *testing.T) {
 	var w wakes
 	d.Wake = w.wake
 	d.QuestionTo = func(agentID string) (string, bool) { return "writer-chat", true }
-	out := asking(d, run, bashAsk)
+	out := hookAsking(d, run, bashAsk)
 	eventually(t, "open request", func() bool { return len(d.Broker.Open()) == 1 })
 	if sent := w.all(); len(sent) != 0 {
 		t.Fatalf("a bot heard an approval: %q", sent)
