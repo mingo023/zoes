@@ -146,3 +146,150 @@ func TestATokenFreeReadStillRuns(t *testing.T) {
 		}
 	}
 }
+
+// ownDeny is whether why is one of the own-login rules' denies.
+func ownDeny(why string) bool {
+	return strings.Contains(why, denyOwnApprove) || strings.Contains(why, "This bot acts on GitHub as the owner")
+}
+
+// An own-login bot is denied approving, branch protection, environments, deployments, secrets and every GitHub
+// write the guard cannot read, whichever client it uses.
+func TestAnOwnLoginBotNeverApprovesOrChangesWhatGuardsGitHub(t *testing.T) {
+	s := ghSession(botstore.IdentityOwner, botstore.KindChat)
+	repo := t.TempDir()
+	merge := filepath.Join(t.TempDir(), "merge.graphql")
+	if err := os.WriteFile(merge, []byte(`mutation { mergePullRequest(input: {pullRequestId: "x"}) { clientMutationId } }`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for cmd, want := range map[string]string{
+		"gh pr review 1 --approve":                                                                           denyOwnApprove,
+		"gh pr review 1 -a -b ok":                                                                            denyOwnApprove,
+		"gh api repos/o/r/pulls/1/reviews -f event=APPROVE":                                                  denyOwnApprove,
+		"gh api -X PUT repos/o/r/branches/main/protection --input p.json":                                    denyOwnWrite,
+		"gh api -X POST repos/o/r/actions/runs/1/pending_deployments -f state=approved":                      denyOwnWrite,
+		"gh api --method=DELETE repos/o/r":                                                                   denyOwnWrite,
+		"gh api -XPATCH repos/{owner}/{repo} -f private=false":                                               denyOwnWrite,
+		"gh api repos/o/r/git/refs -f ref=refs/tags/v1 -f sha=abc":                                           denyOwnWrite,
+		"gh api user/keys -f key=k":                                                                          denyOwnWrite,
+		"gh api -X DELETE repos/o/r/git/refs/heads/main":                                                     "",
+		`gh api -X "$M" repos/o/r/pulls`:                                                                     denyOwnUnread,
+		"gh api -X POST repos/o/r/pulls/1/reviews --input review.json":                                       denyOwnUnread,
+		`curl -X POST https://api.github.com/repos/o/r/deployments -d '{"ref":"main"}'`:                      denyOwnWrite,
+		"curl -sSX POST -H 'Authorization: token t' https://api.github.com/repos/o/r/statuses/abc":           denyOwnWrite,
+		`curl -d '{"state":"approved"}' https://api.github.com/repos/o/r/actions/runs/1/pending_deployments`: denyOwnWrite,
+		`curl -X POST "$API/repos/o/r/hooks"`:                                                                denyOwnUnread,
+		"wget --post-data=x https://api.github.com/repos/o/r/hooks":                                          denyOwnWrite,
+		"http POST api.github.com/repos/o/r/collaborators/eve":                                               denyOwnWrite,
+		"xh api.github.com/repos/o/r/keys title=k key=@id.pub":                                               denyOwnWrite,
+		`gh api graphql -f query='mutation { addPullRequestReview(input: {pullRequestId: "x", event: APPROVE}) { clientMutationId } }'`:                                                                denyOwnWrite,
+		`gh api graphql -f query='mutation M { c: addComment(input: {subjectId: "x", body: "}"}) { clientMutationId } enablePullRequestAutoMerge(input: {pullRequestId: "x"}) { clientMutationId } }'`: denyOwnWrite,
+		"gh api graphql -F query=@" + merge:  denyOwnWrite,
+		"gh api graphql -F query=@q.graphql": denyOwnUnread,
+		"gh api graphql --input q.json":      denyOwnUnread,
+		"gh secret set X":                    denyOwnWrite,
+		"gh -R o/r secret list":              denyOwnWrite,
+		"gh variable set X --body y":         denyOwnWrite,
+		"gh ruleset list":                    denyOwnWrite,
+		"gh extension install x/y":           denyOwnWrite,
+		"gh repo edit --visibility public":   denyOwnWrite,
+		"gh repo delete o/r --yes":           denyOwnWrite,
+		"gh auth logout":                     denyOwnWrite,
+		"gh ssh-key add k.pub":               denyOwnWrite,
+	} {
+		why := ghBash(s, repo, cmd)
+		if why == "" || want != "" && !strings.Contains(why, want) {
+			t.Errorf("%q: deny = %q, want %q", cmd, why, want)
+		}
+	}
+}
+
+// An own-login bot still pushes its branch and works on pull requests and issues, by gh, gh api or curl.
+func TestAnOwnLoginBotStillPushesBranchesAndWorksOnPullRequestsAndIssues(t *testing.T) {
+	s := ghSession(botstore.IdentityOwner, botstore.KindChat)
+	repo := t.TempDir()
+	for _, cmd := range []string{
+		"gh pr create --fill",
+		"git push origin feature",
+		"gh pr comment 1 -b hi",
+		"gh pr review 1 --comment -b 'looks fine'",
+		"gh pr review 1 -r -b 'needs a test'",
+		"gh issue create -t bug -b x",
+		"gh api repos/o/r/pulls",
+		"gh api -X POST repos/o/r/issues/1/comments -f body=hi",
+		"gh api repos/o/r/pulls -f title=t -f head=feature -f base=main",
+		"gh api -X PATCH repos/o/r/git/refs/heads/feature -f sha=abc -F force=true",
+		"gh api repos/o/r/git/refs -f ref=refs/heads/fix -f sha=abc",
+		"gh api -X POST repos/o/r/pulls/1/reviews -f event=COMMENT -f body=ok",
+		"gh api -X POST repos/o/r/issues/1/labels -f 'labels[]=bug'",
+		"gh api graphql -f query='query { viewer { login } }'",
+		`gh api graphql -f query='mutation { c: addComment(input: {subjectId: "x", body: "# not a comment }"}) { clientMutationId } }'`,
+		"curl https://api.github.com/repos/o/r/pulls",
+		"curl -sS -X POST -d x https://example.com/hook",
+		"curl -I https://github.com",
+		"http api.github.com/repos/o/r/pulls state==open",
+		"http POST :3000/api name=x",
+		"wget https://github.com/o/r/archive/main.zip",
+	} {
+		if why := ghBash(s, repo, cmd); ownDeny(why) {
+			t.Errorf("%q: denied by the own-login rules: %q", cmd, why)
+		}
+	}
+}
+
+// A run with no record is held to the own-login rules (or denied sooner by B's fail-closed check).
+func TestARunWithNoRecordIsHeldToTheOwnLoginRules(t *testing.T) {
+	repo := t.TempDir()
+	for _, cmd := range []string{
+		"gh pr review 1 --approve",
+		"gh api -X PUT repos/o/r/branches/main/protection",
+		"curl -X POST https://api.github.com/repos/o/r/deployments",
+	} {
+		if why := ghBash(Session{}, repo, cmd); why == "" {
+			t.Errorf("%q: allowed with no run", cmd)
+		}
+	}
+}
+
+// A bot on the bots' App is not held to the own-login rules: the App's own permissions bound it.
+func TestAnAppBotIsNotHeldToTheOwnLoginRules(t *testing.T) {
+	s := ghSession(botstore.IdentityApp, botstore.KindChat)
+	repo := t.TempDir()
+	for _, cmd := range []string{
+		"gh pr review 1 --approve",
+		"gh api -X PUT repos/o/r/branches/main/protection",
+		"curl -X POST https://api.github.com/repos/o/r/deployments",
+		"gh secret list",
+	} {
+		if why := ghBash(s, repo, cmd); ownDeny(why) {
+			t.Errorf("%q: an App bot denied by the own-login rules: %q", cmd, why)
+		}
+	}
+}
+
+// mutationFields reads every top-level field of every mutation, past aliases, strings, comments and arguments,
+// and reports a query it can't read.
+func TestMutationFieldsReadsEveryTopLevelMutationField(t *testing.T) {
+	for q, want := range map[string]string{
+		`mutation { addComment(input: {body: "{"}) { id } }`:                                                                        "addComment",
+		`mutation M($id: ID!) { c: addComment(input: {subjectId: $id}) { id } r: addReaction(input: {}) { reaction { content } } }`: "addComment addReaction",
+		`query Q { viewer { login } } mutation { mergePullRequest(input: {}) { clientMutationId } }`:                                "mergePullRequest",
+		"mutation { # deleteRef(x) {\n addLabelsToLabelable(input: {}) { clientMutationId } }":                                      "addLabelsToLabelable",
+		`mutation { addComment(input: {body: """ ) } { """}) { id } }`:                                                              "addComment",
+		`{ viewer { login } }`: "",
+	} {
+		got, ok := mutationFields(q)
+		if !ok || strings.Join(got, " ") != want {
+			t.Errorf("%q: fields = %v, %v; want %q", q, got, ok, want)
+		}
+	}
+	for _, q := range []string{
+		`mutation { addComment(input: {}) { id }`,
+		`mutation { addComment(input: {body: "x}) { id } }`,
+		`mutation { a) }`,
+		`mutation { }`,
+	} {
+		if got, ok := mutationFields(q); ok {
+			t.Errorf("%q: read as %v, want unreadable", q, got)
+		}
+	}
+}
