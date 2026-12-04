@@ -417,6 +417,8 @@ type McpServer struct {
 	Name   string `json:"name"`
 	Status string `json:"status"`
 	Scope  string `json:"scope,omitempty"`
+	// Error is why the server failed, as its agent says.
+	Error string `json:"error,omitempty"`
 }
 
 // AgentMcp lists the servers after any action the request asked for; a sign-in the user finishes in a browser

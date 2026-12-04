@@ -285,6 +285,7 @@ fn server_row(r: Stateful<Div>, s: &McpServer, provider: &str, query: &str, sign
     if action.is_some() {
         place.push(status);
     }
+    place.push(chat::mcp::reason(s));
     let place = place.into_iter().filter(|p| !p.is_empty()).collect::<Vec<_>>().join(" · ");
     let name = div().truncate().child(marked(s.name.clone(), &[query.to_lowercase()]));
     r.h(px(44.))
@@ -891,14 +892,19 @@ mod tests {
     fn a_send_asks_the_agent_to_use_only_the_servers_it_told_of() {
         let mut s = Suggest::default();
         assert_eq!(s.with_mcp_context("a", "codex", "use @mcp/fff"), "use @mcp/fff", "none listed yet");
-        s.mcp_listed("a".into(), Ok(vec![McpServer { name: "fff".into(), status: McpStatus::Connected, scope: String::new() }]), "", false);
+        s.mcp_listed(
+            "a".into(),
+            Ok(vec![McpServer { name: "fff".into(), status: McpStatus::Connected, scope: String::new(), ..Default::default() }]),
+            "",
+            false,
+        );
         assert!(s.with_mcp_context("a", "codex", "use @mcp/fff").starts_with("MCP context: Use the configured server \"fff\" (codex)"));
         assert_eq!(s.with_mcp_context("b", "codex", "use @mcp/fff"), "use @mcp/fff", "another agent's servers");
     }
 
     #[test]
     fn a_sign_in_sent_to_the_browser_waits_until_the_server_no_longer_needs_one() {
-        let server = |status| McpServer { name: "linear".into(), status, scope: String::new() };
+        let server = |status| McpServer { name: "linear".into(), status, scope: String::new(), ..Default::default() };
         let mut s = Suggest::default();
         assert_eq!(s.act("a", "codex", &server(McpStatus::NeedsAuth)), Some(McpAction::Auth));
         s.mcp_listed("a".into(), Ok(vec![server(McpStatus::NeedsAuth)]), "https://auth.example", true);
@@ -911,7 +917,7 @@ mod tests {
 
     #[test]
     fn an_agent_acts_on_one_server_at_a_time_until_the_actions_own_reply() {
-        let server = |name: &str| McpServer { name: name.into(), status: McpStatus::NeedsAuth, scope: String::new() };
+        let server = |name: &str| McpServer { name: name.into(), status: McpStatus::NeedsAuth, scope: String::new(), ..Default::default() };
         let mut s = Suggest::default();
         assert_eq!(s.act("a", "claude", &server("linear")), Some(McpAction::Auth));
         assert_eq!(s.act("a", "claude", &server("asana")), None);
@@ -932,7 +938,7 @@ mod tests {
 
     #[test]
     fn servers_are_asked_again_once_at_a_time_only_while_a_sign_in_or_a_connection_settles() {
-        let server = |status| McpServer { name: "fff".into(), status, scope: String::new() };
+        let server = |status| McpServer { name: "fff".into(), status, scope: String::new(), ..Default::default() };
         let mut s = Suggest::default();
         s.mcp_listed("a".into(), Ok(vec![server(McpStatus::Connected)]), "", false);
         assert!(!s.rechecks("a"));

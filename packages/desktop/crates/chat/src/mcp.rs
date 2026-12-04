@@ -20,6 +20,11 @@ pub fn action(provider: &str, s: &McpServer) -> Option<McpAction> {
     }
 }
 
+/// Why `s` failed, as its first line.
+pub fn reason(s: &McpServer) -> &str {
+    s.error.lines().next().unwrap_or_default().trim()
+}
+
 /// The `servers` whose name or scope holds `query`, each by name: the usable first, then those waiting on a sign-in,
 /// the failed and the disabled. So what a pick can take, a tag or an action, leads.
 pub fn picker(servers: &[McpServer], query: &str) -> Vec<McpServer> {
@@ -74,7 +79,7 @@ mod tests {
     use super::*;
 
     fn server(name: &str, status: McpStatus) -> McpServer {
-        McpServer { name: name.into(), status, scope: "user".into() }
+        McpServer { name: name.into(), status, scope: "user".into(), ..Default::default() }
     }
 
     fn names(rows: &[McpServer]) -> Vec<&str> {
@@ -93,6 +98,13 @@ mod tests {
         assert_eq!(names(&picker(&all, "")), ["Docs", "fff", "linear", "zed", "old"]);
         assert_eq!(names(&picker(&all, "LIN")), ["linear"]);
         assert_eq!(picker(&all, "user").len(), 5, "the scope matches too");
+    }
+
+    #[test]
+    fn a_failed_server_gives_the_first_line_of_its_error() {
+        let failed = |error: &str| McpServer { error: error.into(), ..server("figma", McpStatus::Failed) };
+        assert_eq!(reason(&failed("spawn npx ENOENT\n  at spawn")), "spawn npx ENOENT");
+        assert_eq!(reason(&failed("")), "");
     }
 
     #[test]
