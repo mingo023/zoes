@@ -942,7 +942,7 @@ const STEPS: [(&str, Step); 398] = [
     }),
     ("accounts-add-menu", |d, _, cx| d.settings.update(cx, |s, cx| s.set_menu(Some(crate::settings::accounts::ADD_MENU), cx))),
     ("accounts-machine-menu", |d, _, cx| d.settings.update(cx, |s, cx| s.set_menu(Some(crate::settings::accounts::MACHINE_MENU), cx))),
-    ("accounts-search", |d, window, cx| d.settings.update(cx, |s, cx| s.accounts_view.filter.update(cx, |f, cx| f.set_value("lomo", window, cx)))),
+    ("accounts-search", |d, window, cx| d.settings.update(cx, |s, cx| s.accounts_view.filter.update(cx, |f, cx| f.set_value("ops", window, cx)))),
     ("account-signin", |d, window, cx| {
         let id = "fx-signin".to_string();
         let mut term = term::Term::new(100, 30);

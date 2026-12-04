@@ -230,7 +230,7 @@
     },
     "settings-accounts-search": {
       "files": ["packages/desktop/crates/pocket/src/settings/accounts.rs", "packages/desktop/crates/pocket/src/settings/accounts/**"],
-      "open": ["press Cmd+,", "click Accounts", "type lomo in the filter"],
+      "open": ["press Cmd+,", "click Accounts", "type ops in the filter"],
       "capture": ["dark", "settings", "settings-accounts", "accounts-design", "accounts-all", "accounts-search"]
     },
     "settings-accounts-signin": {
