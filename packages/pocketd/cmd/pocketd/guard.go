@@ -3,10 +3,9 @@ package main
 import (
 	"io"
 	"os"
-	"strings"
 
 	"pocketd/internal/bots"
-	"pocketd/internal/gitcmd"
+	"pocketd/internal/proc"
 )
 
 // guard is the Software house plugin's PreToolUse hook: it prints a deny for what a Bot leaves to the client,
@@ -17,15 +16,28 @@ func guard(teams string) error {
 	if err != nil {
 		return nil
 	}
-	os.Stdout.Write(bots.Hook(input, teams, branch))
+	os.Stdout.Write(bots.Hook(input, bots.Session{Teams: teams, Bot: sessionBot(), Git: bots.LocalGit}))
 	return nil
 }
 
-// branch is the branch checked out in dir; "" when git can't tell.
-func branch(dir string) string {
-	out, err := gitcmd.Command("-C", dir, "symbolic-ref", "--quiet", "--short", "HEAD").Output()
-	if err != nil {
-		return ""
+// sessionBot is the Bot whose claude runs this hook, read from the argv of the nearest claude above it that
+// was started as one: the hook's input names a subagent's own type for the subagent's calls, and no Team.
+func sessionBot() *bots.Bot {
+	pid := os.Getppid()
+	for range 16 {
+		if pid <= 1 {
+			return nil
+		}
+		if p, err := proc.Read(pid); err == nil {
+			if b := bots.SessionBot(p.Argv); b != nil {
+				return b
+			}
+		}
+		parent, err := proc.Parent(pid)
+		if err != nil {
+			return nil
+		}
+		pid = parent
 	}
-	return strings.TrimSpace(string(out))
+	return nil
 }
