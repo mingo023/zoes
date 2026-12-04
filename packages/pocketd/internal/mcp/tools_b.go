@@ -154,7 +154,11 @@ func environmentUnlink(ctx context.Context, c *Call) (any, error) {
 	if err := c.args(&p); err != nil {
 		return nil, err
 	}
-	// The user linked the host; only a session they trust as fully forgets it, keys and all.
+	// The user linked the host; only a session they trust as fully forgets it, keys and all. A Bot runs at full
+	// access, so its access is no guard: only the user's own sessions unlink.
+	if c.Caller.Bot != nil {
+		return nil, fail(orch.CodeForbidden, "A Software house bot cannot unlink a host: the user linked it, so only the user's own sessions unlink it")
+	}
 	if c.Caller.Access != "full" {
 		return nil, fail(orch.CodeForbidden, "Unlinking a host needs full access")
 	}

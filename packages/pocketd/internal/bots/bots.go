@@ -102,6 +102,13 @@ func AsUser() error {
 	return errors.New("a Software house bot cannot set up work that runs as the user: an automation runs with no bot, outside the guard and on the user's own GitHub login - ask whoever handed you this work to set it up")
 }
 
+// NotTeammate is why a Bot may not message, steer, stop, configure, rename, archive or merge into a session
+// outside its team: the user's own sessions run as the user, so what a Bot sent there would run outside the guard
+// and on the user's own GitHub login.
+func NotTeammate() error {
+	return errors.New("a Software house bot acts only on its own team's sessions: that session is not one - ask whoever handed you this work")
+}
+
 func (r Role) Agent() string { return Plugin + ":" + string(r) }
 
 func ids(specs []Spec) string {

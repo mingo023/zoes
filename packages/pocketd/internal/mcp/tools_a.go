@@ -79,12 +79,28 @@ func session(c *Call, id string) (proto.AgentSummary, *orch.Session, error) {
 	return sum, row, nil
 }
 
-// ceiling refuses to act on a session that may do more than the caller.
+// ceiling refuses to act on a session that may do more than the caller, and a Bot to act on any session but
+// its own team's.
 func ceiling(c *Call, target proto.AgentSummary) error {
-	if target.ID != c.Caller.ID && orch.Broader(target.Access, c.Caller.Access) {
+	if target.ID == c.Caller.ID {
+		return nil
+	}
+	if orch.Broader(target.Access, c.Caller.Access) {
 		return fail(orch.CodeForbidden, fmt.Sprintf("That session runs with %s access, broader than this session's %s", target.Access, c.Caller.Access))
 	}
+	if c.Caller.Bot != nil && !teammate(c, target) {
+		return fail(orch.CodeForbidden, bots.NotTeammate().Error())
+	}
 	return nil
+}
+
+// teammate says whether a Bot caller may act on target: a session under it, which a Bot only ever hires as a
+// Bot of its team, or a live Bot of its own team. A Bot's access is no guard here, since it runs at full access.
+func teammate(c *Call, target proto.AgentSummary) bool {
+	if target.Bot != nil && target.Bot.Team == c.Caller.Bot.Team {
+		return true
+	}
+	return descends(c, target.ID)
 }
 
 // descends says whether id is the caller or a session under it.
