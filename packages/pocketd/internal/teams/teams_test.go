@@ -234,7 +234,7 @@ func TestRemovingItsProjectDropsTheTeamOnReload(t *testing.T) {
 
 func TestThePMIsAClaudeChatAsThePMInTheMainCheckout(t *testing.T) {
 	s := PMSpec(proto.Team{ID: "team-a", Project: "/p"}, "")
-	want := proto.LaunchSpec{Project: "/p", Checkout: proto.Checkout{Worktree: "/p"}, Provider: "claude", Access: "auto", Prompt: Kickoff, Chat: true,
+	want := proto.LaunchSpec{Project: "/p", Checkout: proto.Checkout{Worktree: "/p"}, Provider: "claude", Access: "full", Prompt: Kickoff, Chat: true,
 		Bot: &bots.Bot{Role: bots.PM, Team: "team-a"}}
 	if !reflect.DeepEqual(s, want) {
 		t.Fatalf("%+v", s)
