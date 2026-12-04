@@ -12,12 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"pocketd/internal/bots"
-	"pocketd/internal/config"
-	"pocketd/internal/launch"
 	"pocketd/internal/mcp"
 	"pocketd/internal/orch"
-	"pocketd/internal/proto"
 	"pocketd/internal/registry"
 	"pocketd/internal/timeline"
 )
