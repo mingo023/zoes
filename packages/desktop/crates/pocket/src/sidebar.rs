@@ -601,7 +601,8 @@ impl Desktop {
                     RowMark::Status
                 };
                 let diff = self.repos.get(key).filter(|r| !r.files.is_empty()).map(|r| r.totals());
-                TreeFrame { diff, sub, bot: holds_bot(&cards), ..base(row.label.clone(), state, mark, self.pr_mark(key), self.agents.names_offered(), true, true) }
+                let bot = holds_bot(&cards);
+                TreeFrame { diff, sub, bot, ..base(row.label.clone(), state, mark, self.pr_mark(key), self.agents.names_offered(), true, true) }
             }
             Kind::Own | Kind::Local => {
                 let own = row.kind == Kind::Own;
@@ -613,7 +614,8 @@ impl Desktop {
                     Some(project) if own => (project, Some(self.local_name(key))),
                     sub => (self.local_name(key), sub),
                 };
-                TreeFrame { sub, bot: holds_bot(&cards), ..base(label, state, RowMark::Status, self.pr_mark(key).filter(|_| own), renames, pins || renames, own) }
+                let bot = holds_bot(&cards);
+                TreeFrame { sub, bot, ..base(label, state, RowMark::Status, self.pr_mark(key).filter(|_| own), renames, pins || renames, own) }
             }
         }
     }
