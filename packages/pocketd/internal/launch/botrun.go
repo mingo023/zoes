@@ -50,7 +50,7 @@ func claudeIn(procs []proc.Proc, sid string) (int, bool) {
 func preamblePath(st, run string) string { return filepath.Join(st, "bot-runs", run, "preamble.md") }
 
 // start makes s's run when its bot has none, renders the run's preamble, and sets what the run decides: the mode
-// (its effective mode, decision 4), and the bot's model and effort when the bot sets them (decision 27).
+// (its effective mode, no looser than the launch asked, decision 4), and the bot's model and effort when the bot sets them (decision 27).
 func (bs Bots) start(s *proto.LaunchSpec, now int64) *Failure {
 	b := s.Bot
 	if b.Run == "" {
@@ -81,7 +81,9 @@ func (bs Bots) start(s *proto.LaunchSpec, now int64) *Failure {
 	if err := bs.started(run.ID); err != nil {
 		return fail("bots_unavailable", "pocketd couldn't write this bot's preamble")
 	}
-	s.Access, s.Plan = run.EffectiveMode, false
+	// No looser than the access and plan orch stepped this launch down to (decision 4): a parent the owner
+	// switched to Ask, or put in plan, keeps its children there.
+	s.Access = botstore.Strictest(run.EffectiveMode, s.Access)
 	s.Model, s.Effort = cmp.Or(bot.Model, s.Model), cmp.Or(bot.Effort, s.Effort)
 	return nil
 }

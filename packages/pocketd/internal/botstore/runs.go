@@ -32,7 +32,7 @@ type RunSpec struct {
 	Group      string   // the group the job came through; "" = the parent's, else the bot's first group
 	Project    string   // project id; "" = the parent's for a worker, else the bot's
 	Automation string   // automation id, for kind automation
-	Access     string   // the root's requested mode (an automation's access); "" = none
+	Access     string   // the mode the launch asked for: a root's (an automation's access), or the one orch stepped a child down to; "" = none
 	Approver   string   // for a root: the person who started it (Owner), or the automation's enabled_by
 	Tools      []string // a narrowing; nil = none
 }
@@ -109,7 +109,7 @@ func (s *Store) newRun(spec RunSpec, sessionID string, now int64) (Run, error) {
 		}
 		r.BotID, r.ParentRun, r.Root, r.Chain, r.Depth = bot.ID, parent.ID, parent.Root, slices.Clone(parent.Chain), parent.Depth
 		r.Group, r.Identity, r.Approver = cmp.Or(spec.Group, parent.Group), parent.Identity, parent.Approver
-		r.EffectiveMode, r.Project = Strictest(parent.EffectiveMode, bot.Access), cmp.Or(spec.Project, parent.Project)
+		r.EffectiveMode, r.Project = Strictest(parent.EffectiveMode, bot.Access, spec.Access), cmp.Or(spec.Project, parent.Project)
 		r.Tools = NarrowTools(parent.Tools, spec.Tools)
 		return r, insertRun(s.db, r)
 	}
@@ -130,7 +130,7 @@ func (s *Store) newRun(spec RunSpec, sessionID string, now int64) (Run, error) {
 		r.EffectiveMode = Strictest(spec.Access, bot.Access)
 	} else {
 		r.ParentRun, r.Root, r.Chain, r.Depth = parent.ID, parent.Root, append(slices.Clone(parent.Chain), bot.ID), parent.Depth+1
-		r.Approver, r.EffectiveMode, r.Group = parent.Approver, Strictest(parent.EffectiveMode, bot.Access), cmp.Or(r.Group, parent.Group)
+		r.Approver, r.EffectiveMode, r.Group = parent.Approver, Strictest(parent.EffectiveMode, bot.Access, spec.Access), cmp.Or(r.Group, parent.Group)
 	}
 	if r.Group == "" && len(in) > 0 {
 		r.Group = in[0].ID
