@@ -51,6 +51,21 @@ func (bs Bots) github(b *bots.Bot, cwd string) ghapp.Env {
 	return bs.GitHub(cwd, b.Role.Spec().Name)
 }
 
+// botTitle names b's session: its role's title, numbered after the Bots of its role already live in its
+// Team, so a team's second Dev is "Dev bot 2". A session that is no Bot is left to name itself.
+func botTitle(b *bots.Bot, live []proto.AgentSummary) string {
+	if b == nil {
+		return ""
+	}
+	taken := 0
+	for _, s := range live {
+		if s.Bot != nil && s.Bot.Role == string(b.Role) && s.Bot.Team == b.Team {
+			taken++
+		}
+	}
+	return b.Title(taken)
+}
+
 // flags run claude as b, when it starts and when it resumes: its role's agent from the plugin, which brings
 // the agent's prompt, model and skills, and in a Team the team folder and the line that names it.
 func (bs Bots) flags(b bots.Bot) []string {

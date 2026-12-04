@@ -40,6 +40,25 @@ var Roles = []Spec{
 	{DevOps, "DevOps", "Sets up CI/CD in GitHub Actions and deploys branches to staging; never sees a secret's value."},
 }
 
+// Title is what a Bot's session is called: its role's name and "bot", as "PM bot". A role Roles doesn't
+// list keeps its own id, so a custom bot is titled after itself.
+func (r Role) Title() string {
+	name := r.Spec().Name
+	if name == "" {
+		name = string(r)
+	}
+	return name + " bot"
+}
+
+// Title is b's session title among the taken Bots of its role in its Team: the first is "Dev bot", the next
+// "Dev bot 2", so two live Devs of one team never share a title.
+func (b Bot) Title(taken int) string {
+	if taken < 1 {
+		return b.Role.Title()
+	}
+	return fmt.Sprintf("%s %d", b.Role.Title(), taken+1)
+}
+
 // Hireable are the roles a Bot hires with delegate_task: every one but the PM, who is made with its Team.
 func Hireable() []Spec { return Roles[1:] }
 
