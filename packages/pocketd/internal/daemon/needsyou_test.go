@@ -5,7 +5,9 @@ package daemon
 import (
 	"encoding/json"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -302,5 +304,143 @@ func TestARunWhoseRootHasNoSessionShowsOnItself(t *testing.T) {
 func TestASessionThatIsNoBotRunIsNotRouted(t *testing.T) {
 	if r, ok := BotRoute(chain(t))("plain"); ok {
 		t.Fatalf("routed: %+v", r)
+	}
+}
+
+type wakes struct {
+	mu   sync.Mutex
+	sent []string // "to|text"
+}
+
+func (w *wakes) wake(to, text string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.sent = append(w.sent, to+"|"+text)
+}
+
+func (w *wakes) all() []string {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return slices.Clone(w.sent)
+}
+
+// An automation run's question wakes the creating bot's home chat with the question; it stays open on the run.
+func TestAnAutomationRunsQuestionWakesTheBotThatCreatedIt(t *testing.T) {
+	d := newDaemon(t)
+	_, run := claudeIn(t, d)
+	var w wakes
+	d.Wake = w.wake
+	d.QuestionTo = func(agentID string) (string, bool) { return "writer-chat", agentID == run.a.ID() }
+	out := asking(d, run, questionAsk)
+	eventually(t, "open question", func() bool { return len(d.Broker.Open()) == 1 })
+	sent := w.all()
+	if len(sent) != 1 || !strings.HasPrefix(sent[0], "writer-chat|") || !strings.Contains(sent[0], "Which database?") || !strings.Contains(sent[0], run.a.ID()) {
+		t.Fatalf("wakes %q, want one to writer-chat naming the question and the run", sent)
+	}
+	req := d.Broker.Open()[0]
+	if req.AgentID != run.a.ID() || run.a.Summary().Status != "needsYou" {
+		t.Fatalf("the question left the run: on %q, run %s", req.AgentID, run.a.Summary().Status)
+	}
+	d.Broker.Resolve(req.RequestID, broker.Answer{Decision: "deny"})
+	<-out
+}
+
+// A permission request from the same run wakes no bot: approvals reach a human only.
+func TestAnAutomationRunsApprovalWakesNoBot(t *testing.T) {
+	d := newDaemon(t)
+	_, run := claudeIn(t, d)
+	var w wakes
+	d.Wake = w.wake
+	d.QuestionTo = func(agentID string) (string, bool) { return "writer-chat", true }
+	out := asking(d, run, bashAsk)
+	eventually(t, "open request", func() bool { return len(d.Broker.Open()) == 1 })
+	if sent := w.all(); len(sent) != 0 {
+		t.Fatalf("a bot heard an approval: %q", sent)
+	}
+	d.Broker.Resolve(d.Broker.Open()[0].RequestID, broker.Answer{Decision: "deny"})
+	<-out
+}
+
+// questionChain adds to chain(t) a Writer bot sharing a group with SEO, owning a home chat, and a Lone bot in no
+// group, plus automation runs of SEO created by each.
+func questionChain(t *testing.T) (s *botstore.Store, createdBy func(string) string, home func(string) string) {
+	t.Helper()
+	s = chain(t)
+	seo, err := s.BotByName("SEO")
+	if err != nil {
+		t.Fatal(err)
+	}
+	writer, err := s.CreateBot(botstore.Bot{Name: "Writer", Access: "ask"}, []byte("soul"), nil, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lone, err := s.CreateBot(botstore.Bot{Name: "Lone", Access: "ask"}, []byte("soul"), nil, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetBotTerminal(writer.ID, "term-writer"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetBotTerminal(lone.ID, "term-lone"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.CreateGroup(botstore.Group{Name: "Marketing", Folder: "groups/marketing"}, []string{writer.ID, seo.ID}, 1); err != nil {
+		t.Fatal(err)
+	}
+	for _, a := range []struct{ automation, agent string }{{"by-writer", "seo-w"}, {"by-lone", "seo-l"}, {"by-seo", "seo-s"}} {
+		r, err := s.NewRun(botstore.RunSpec{BotID: seo.ID, Kind: botstore.KindAutomation, Automation: a.automation, Access: "ask", Approver: botstore.Owner}, "sid-"+a.agent, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := s.Bind(r.ID, "term-"+a.agent, a.agent); err != nil {
+			t.Fatal(err)
+		}
+	}
+	creators := map[string]string{"by-writer": writer.ID, "by-lone": lone.ID, "by-seo": seo.ID}
+	homes := map[string]string{"term-writer": "writer-chat", "term-lone": "lone-chat"}
+	return s, func(id string) string { return creators[id] }, func(term string) string { return homes[term] }
+}
+
+// The creating bot hears the question while it shares a group with the runner.
+func TestTheCreatorSharingAGroupHearsTheQuestion(t *testing.T) {
+	s, createdBy, home := questionChain(t)
+	if to, ok := QuestionToCreator(s, createdBy, home)("seo-w"); !ok || to != "writer-chat" {
+		t.Fatalf("%q %v, want writer-chat", to, ok)
+	}
+}
+
+// A creator that shares no group with the runner hears nothing: the person who turned it on has it.
+func TestACreatorInNoSharedGroupHearsNothing(t *testing.T) {
+	s, createdBy, home := questionChain(t)
+	if to, ok := QuestionToCreator(s, createdBy, home)("seo-l"); ok {
+		t.Fatalf("woke %q", to)
+	}
+}
+
+// A bot's own automation does not wake that bot with its own question.
+func TestARunOfItsOwnAutomationWakesNoOne(t *testing.T) {
+	s, createdBy, home := questionChain(t)
+	if to, ok := QuestionToCreator(s, createdBy, home)("seo-s"); ok {
+		t.Fatalf("woke %q", to)
+	}
+}
+
+// A delegated run's question is the orchestrator's (to the delegator), never this path's.
+func TestADelegatedRunsQuestionIsNotAnAutomations(t *testing.T) {
+	s, createdBy, home := questionChain(t)
+	if to, ok := QuestionToCreator(s, createdBy, home)("tl"); ok {
+		t.Fatalf("woke %q", to)
+	}
+}
+
+// AgentIn finds the live session in a terminal, and nothing in an empty one.
+func TestAgentInFindsTheSessionInATerminal(t *testing.T) {
+	d := newDaemon(t)
+	term, pr := claudeIn(t, d)
+	if got := d.AgentIn(term.Info().ID); got != pr.a.ID() {
+		t.Fatalf("%q, want %q", got, pr.a.ID())
+	}
+	if got := d.AgentIn("no-such-terminal"); got != "" {
+		t.Fatalf("%q in no terminal", got)
 	}
 }
