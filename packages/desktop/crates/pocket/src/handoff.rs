@@ -916,7 +916,7 @@ impl Desktop {
     /// without closing it, and `reopen_handoff` brings the sheet back however the ask is closed.
     fn update_from_handoff(&mut self, id: &str, cx: &mut Context<Self>) {
         match self.fleet.hosts.list.iter().find(|h| h.id == id && h.windows) {
-            Some(_) => self.ask(Confirm::UpdateHost { id: id.into(), name: self.machine_label(id), windows: true }, cx),
+            Some(_) => self.ask(Confirm::UpdateHost { id: id.into(), name: self.machine_label(id) }, cx),
             None => self.install_host(id, true, cx),
         }
     }

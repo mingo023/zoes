@@ -57,7 +57,7 @@ impl Settings {
         let tree = m.tree;
         let tree_toggle = crate::settings::action(
             "monitor-tree",
-            div().flex().items_center().gap(px(6.)).child(icon("list-tree", 13., if tree { TEXT } else { TEXT_3 })).child("Tree"),
+            div().flex().items_center().gap(px(6.)).child(icon("metric-tree", 13., if tree { TEXT } else { TEXT_3 })).child("Tree"),
         )
         .when(tree, |d| d.bg(FILL_3))
         .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {

@@ -116,19 +116,15 @@ pub enum Confirm {
         device: String,
         at: i64,
     },
+    /// `uninstall` also stops pocketd on it, as its box is ticked.
     RemoveHost {
         id: String,
         name: String,
-    },
-    /// Signs the account machine `name` out of Zoes Cloud, through the device it signed in as.
-    SignOutMachine {
-        device: String,
-        name: String,
+        uninstall: bool,
     },
     UpdateHost {
         id: String,
         name: String,
-        windows: bool,
     },
     RemoveAccount {
         key: Key,
