@@ -16,16 +16,22 @@ import (
 
 // guard is the bots plugin's PreToolUse hook: it prints a deny or an ask for what a bot run leaves to the owner, and
 // nothing otherwise. The run comes from ANYWHERE_RUN and is trusted only when pocketd's record of it names this
-// hook's session and the claude above it; pocketd.db is opened read-only. The hook names this binary and pocketd's
+// hook's session and the claude above it; pocketd.db is opened read-only, and a claimed run whose record names
+// another session or claude is reported to pocketd over sock. The hook names this binary and pocketd's
 // home when the plugin is extracted.
-func guard(arg string) error {
+func guard(sock, arg string) error {
 	input, err := io.ReadAll(os.Stdin)
 	if err != nil {
 		return nil
 	}
 	var c bots.Call
 	json.Unmarshal(input, &c)
-	s := session(guardHome(arg), os.Getenv("ANYWHERE_RUN"), c.SessionID)
+	run := os.Getenv("ANYWHERE_RUN")
+	s := session(guardHome(arg), run, c.SessionID)
+	if s.Mismatch != "" {
+		pid, _, _ := nearestClaude()
+		reportMismatch(sock, run, c.SessionID, pid)
+	}
 	os.Stdout.Write(bots.Hook(input, s))
 	return nil
 }

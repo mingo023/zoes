@@ -72,7 +72,7 @@ func main() {
 	case os.Args[1] == "hook":
 		err = hook(sock)
 	case os.Args[1] == "guard" && len(os.Args) == 3:
-		err = guard(os.Args[2])
+		err = guard(sock, os.Args[2])
 	case os.Args[1] == "git-credential" && len(os.Args) == 3:
 		err = gitCredential(sock, os.Args[2], os.Stdin, os.Stdout, os.Stderr)
 	case slices.Equal(os.Args[1:], []string{"hold"}):
