@@ -358,7 +358,8 @@ var wrapped = map[string][]string{
 func (g *guard) command(w []word) string {
 	for len(w) > 0 {
 		if !w[0].ok {
-			return ""
+			// A name the guard can't read may be any command: the registered rules still judge its words.
+			return g.rules(w)
 		}
 		name, args := filepath.Base(w[0].s), w[1:]
 		if valued, ok := wrapped[name]; ok {
@@ -388,14 +389,8 @@ func (g *guard) command(w []word) string {
 			}
 			continue
 		}
-		all := make([]string, len(w))
-		for i := range w {
-			all[i] = w[i].s
-		}
-		for _, rule := range commandRules {
-			if why := rule(g.sess, all); why != "" {
-				return why
-			}
+		if why := g.rules(w); why != "" {
+			return why
 		}
 		switch name {
 		case "eval":
@@ -415,6 +410,24 @@ func (g *guard) command(w []word) string {
 			return g.gh(args)
 		}
 		return ""
+	}
+	return ""
+}
+
+// rules is the first deny of the registered command rules. They get each word's readable text, and a name the
+// guard can't read as "".
+func (g *guard) rules(w []word) string {
+	all := make([]string, len(w))
+	for i := range w {
+		all[i] = w[i].s
+	}
+	if !w[0].ok {
+		all[0] = ""
+	}
+	for _, rule := range commandRules {
+		if why := rule(g.sess, all); why != "" {
+			return why
+		}
 	}
 	return ""
 }

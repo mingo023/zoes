@@ -161,6 +161,15 @@ func tokenCommandRule(_ Session, args []string) string {
 		return denyTokenRead
 	}
 	recursive := slices.Contains(recursiveReaders, name)
+	if args[0] == "" {
+		// A name the guard can't read may be any of the commands that print a token, or a recursive reader.
+		for _, n := range unreadTokenReaders {
+			if readsToken(n, rest) {
+				return denyTokenRead
+			}
+		}
+		recursive = true
+	}
 	for _, a := range rest {
 		if namesToken(argPath(a), recursive) {
 			return denyTokenRead
@@ -168,6 +177,10 @@ func tokenCommandRule(_ Session, args []string) string {
 	}
 	return ""
 }
+
+// unreadTokenReaders are the token printers a command whose name can't be read is checked as. secret-tool and
+// git's credential-* helpers are left out: their "lookup", "search" and "get" are what many other commands take.
+var unreadTokenReaders = []string{"gh", "git", "security", "printenv", "pocketd"}
 
 // readsToken is whether the command name runs with args prints a token: gh's, git's credential helpers',
 // the keychain's, a token var, or pocketd's own credential helper.
