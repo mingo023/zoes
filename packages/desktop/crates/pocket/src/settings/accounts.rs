@@ -397,7 +397,8 @@ impl Settings {
         };
         let id = SharedString::from(format!("accounts-auto-{}", host.as_deref().unwrap_or_default()));
         let host = host.clone();
-        let toggle = div().id(id).flex_none().child(switch(on)).when(!many, |d| d.opacity(0.45)).when(many, |d| {
+        let switch = switch(SharedString::from(format!("{id}-switch")), on);
+        let toggle = div().id(id).flex_none().child(switch).when(!many, |d| d.opacity(0.45)).when(many, |d| {
             d.cursor_pointer()
                 .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::Accounts(AccountsAct::SetAuto { host: host.clone(), on: !on }))))
         });
@@ -594,10 +595,17 @@ fn state_chip(state: MachineState) -> Div {
 }
 
 /// The page's switch: neutral, where `ui::toggle` is green.
-fn switch(on: bool) -> Div {
-    let knob = div().size(px(14.)).rounded(px(7.)).bg(if on { WINDOW_SOLID } else { TEXT_2 });
-    let track = div().w(px(34.)).h(px(20.)).p(px(3.)).flex().flex_none().rounded(px(10.));
-    if on { track.bg(TEXT).justify_end().child(knob) } else { track.bg(FILL_4).shadow(vec![ui::ring(SEPARATOR, 1.)]).child(knob) }
+fn switch(id: impl Into<ElementId>, on: bool) -> impl IntoElement {
+    div().w(px(34.)).h(px(20.)).p(px(3.)).flex().flex_none().rounded(px(10.)).shadow(vec![ui::ring(SEPARATOR, 1.)]).with_spring(
+        id,
+        SpringAnimation::new(SPRING).to(on),
+        |d, t| {
+            let rgb = |c: Token| Rgba::from(Hsla::from(c));
+            let track = t.interpolate_clamped(rgb(FILL_4), rgb(TEXT));
+            let knob = t.interpolate_clamped(rgb(TEXT_2), rgb(WINDOW_SOLID));
+            d.bg(track).child(div().ml(px(t.interpolate_clamped(0., 14.))).size(px(14.)).rounded(px(7.)).bg(knob))
+        },
+    )
 }
 
 fn account_menu(id: &SharedString, key: Key, a: &Account, name: String, cx: &mut Context<Settings>) -> impl IntoElement + use<> {
