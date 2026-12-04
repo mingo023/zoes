@@ -17,10 +17,10 @@ import (
 const Kickoff = "The client just opened this chat. Introduce yourself and ask what they want built."
 
 // PMSpec is the launch of Team t's PM: a claude chat as the PM, in its project's main checkout, at access
-// (auto when empty).
+// (full when empty: the client hired the team to work without asking; the guard and GitHub hold the lines).
 func PMSpec(t proto.Team, access string) proto.LaunchSpec {
 	return proto.LaunchSpec{Project: t.Project, Checkout: proto.Checkout{Worktree: t.Project}, Provider: providers.Claude.ID,
-		Access: cmp.Or(access, "auto"), Prompt: Kickoff, Chat: true, Bot: &bots.Bot{Role: bots.PM, Team: t.ID}}
+		Access: cmp.Or(access, "full"), Prompt: Kickoff, Chat: true, Bot: &bots.Bot{Role: bots.PM, Team: t.ID}}
 }
 
 // Scratch makes the folder a Team made with no project works in, as the desktop makes one for a session sent
