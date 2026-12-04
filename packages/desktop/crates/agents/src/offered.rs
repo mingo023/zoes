@@ -17,7 +17,6 @@ pub struct McpServer {
     pub status: McpStatus,
     /// Where it is configured, as `user` or `project`; empty when the agent doesn't say.
     pub scope: String,
-    /// Why it failed, as the agent says; empty when it doesn't.
     pub error: String,
 }
 
