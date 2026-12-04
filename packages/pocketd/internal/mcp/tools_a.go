@@ -242,7 +242,7 @@ func groupA() []Tool {
 		{Name: "delegate_task", Group: "A",
 			Description: "Start a child session on any agent with a brief, in a new worktree by default. mode 'async' (default) wakes you with its report when it finishes; 'wait' returns the result if it lands within 45 s. The child runs with your access.",
 			Schema: `{"type":"object","required":["task"],"properties":{"task":{"type":"string","description":"The brief: the child's only prompt."},"target":` + targetSchema + `,"title":{"type":"string"},"role":{"type":"string","enum":["implementation","research","review","design","test","general"]},` +
-				`"bot":{"type":"string","enum":` + hireable() + `,"description":"Hire a Software house bot (orchestrator_capabilities lists them): the child runs on claude as that bot, in your team when you are in one."},` +
+				`"bot":{"type":"string","enum":` + hireable() + `,"description":"Hire a Software house bot (orchestrator_capabilities lists them): the child runs on claude as that bot, in your team when you are in one. A bot always hires with bot."},` +
 				`"isolation":{"type":"string","enum":["worktree","shared"],"description":"'worktree' (default): a new worktree from your HEAD commit; uncommitted edits stay out. 'shared': your checkout."},` +
 				`"mode":{"type":"string","enum":["async","wait"]},"completionWake":{"type":"string","enum":["settled_only","always"],"description":"'always' also wakes you when the task is cancelled."},"timeoutMs":{"type":"number","description":"wait only; at most 45000."},"clientRequestId":{"type":"string"}}}`,
 			Run: delegateTask},

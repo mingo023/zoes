@@ -277,6 +277,9 @@ func decide(st State, cmd Command) (Decision, error) {
 			return Decision{}, err
 		}
 		if st.Session != nil {
+			if st.Session.Bot != "" {
+				return Decision{}, refuse(CodeInvalid, bots.Unhired().Error())
+			}
 			access, stepped, err := Access(st.Session.Access, st.Target)
 			if err != nil {
 				return Decision{}, err
@@ -714,7 +717,7 @@ func delegate(st State, cmd Command, p DelegatePayload, ids *idSeq) (Decision, e
 	if !st.Target.Known {
 		return Decision{}, refuse(CodeInvalid, "Unknown agent "+p.Agent)
 	}
-	if err := hire(p); err != nil {
+	if err := hire(parent, p); err != nil {
 		return Decision{}, err
 	}
 	if parent.Depth+1 > st.Limits.Depth {
@@ -783,9 +786,12 @@ func launchEffect(t Delegation, parent Session) Effect {
 	return e
 }
 
-// hire refuses a Bot other than one a session may hire, anywhere but on claude on this Mac.
-func hire(p DelegatePayload) error {
+// hire refuses a Bot other than one a session may hire, anywhere but on claude on this Mac, and a Bot's
+// child that is no Bot.
+func hire(parent Session, p DelegatePayload) error {
 	switch _, err := bots.ParseHireable(p.Bot); {
+	case p.Bot == "" && parent.Bot != "":
+		return refuse(CodeInvalid, bots.Unhired().Error())
 	case p.Bot == "":
 		return nil
 	case err != nil:
@@ -1142,6 +1148,9 @@ func transfer(st State, cmd Command, p TransferPayload, ids *idSeq) (Decision, e
 			return Decision{}, err
 		}
 		s := *st.Session
+		if s.Bot != "" {
+			return Decision{}, refuse(CodeInvalid, bots.Unhired().Error())
+		}
 		agent := cmp.Or(p.Agent, s.Agent)
 		if !st.Target.Known {
 			return Decision{}, refuse(CodeInvalid, "Unknown agent "+agent)

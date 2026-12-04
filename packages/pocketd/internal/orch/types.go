@@ -143,8 +143,10 @@ type Session struct {
 	Conversation, Terminal, Error                                    string
 	Depth                                                            int
 	Chat, Pinned, Failed, Archived                                   bool
-	ClosedAt, CreatedAt, UpdatedAt                                   int64
-	Recap                                                            proto.Recap
+	// Bot is the Software house role the session runs as; empty for one that is no Bot. Only a live session has it.
+	Bot                            string
+	ClosedAt, CreatedAt, UpdatedAt int64
+	Recap                          proto.Recap
 }
 
 func (s Session) Busy() bool { return s.Status == "working" || s.Status == "needsYou" }
