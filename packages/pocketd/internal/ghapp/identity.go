@@ -16,6 +16,17 @@ const Mode = "ANYWHERE_BOTS_GITHUB"
 // Why is the env var that says why a Bot has no GitHub credentials, so its PM can tell the client.
 const Why = "ANYWHERE_BOTS_GITHUB_WHY"
 
+// IdentityVar tells a bot's skills whose GitHub identity it acts as: "app" for the bots' GitHub App (or no
+// credentials when there is none), "owner" for the host owner's own gh login under the guard's own-login rules.
+const IdentityVar = "ANYWHERE_BOTS_GITHUB_IDENTITY"
+
+// OwnerEnv is a bot that acts on GitHub as the host's owner: the owner's own gh login, as the launch's login
+// env already holds it, with no App token and no folder of pocketd's. It only says so, and drops the App mode's
+// vars a parent shell may have left. Its type is launch.Bots.Login's.
+func OwnerEnv(string) Env {
+	return Env{Unset: []string{Mode, Why}, Set: []string{IdentityVar + "=owner"}}
+}
+
 // Env is what a Bot's shell changes in its environment before claude starts: Unset first, then Set.
 type Env struct{ Unset, Set []string }
 
@@ -43,7 +54,7 @@ func author(name string) (string, string) {
 // folder (Service.Env), so this is only the floor under a pocketd with no state folder for bots.
 func NoCreds(role, why string) Env {
 	name, email := author(role)
-	return Env{Unset: tokenVars, Set: []string{Mode + "=none", Why + "=" + why,
+	return Env{Unset: tokenVars, Set: []string{Mode + "=none", Why + "=" + why, IdentityVar + "=app",
 		"GIT_CONFIG_GLOBAL=" + nothing, "GIT_CONFIG_NOSYSTEM=1", "GH_CONFIG_DIR=" + nothing,
 		"GIT_SSH_COMMAND=false", "GIT_ASKPASS=false", "GIT_TERMINAL_PROMPT=0", "GIT_AUTHOR_NAME=" + name, "GIT_AUTHOR_EMAIL=" + email,
 		"GIT_COMMITTER_NAME=" + name, "GIT_COMMITTER_EMAIL=" + email}}
@@ -66,14 +77,14 @@ func AppEnv(dir, helper, ghConfig string, app Bot, name string) Env {
 	if n := strings.TrimSpace(name); n != "" {
 		who = n + " (Anywhere)"
 	}
-	return botEnv(dir, ghConfig, git, who, app.Email(), Mode+"=app")
+	return botEnv(dir, ghConfig, git, who, app.Email(), Mode+"=app", IdentityVar+"=app")
 }
 
 // noCredsEnv is AppEnv's opposite out of the same kind of folder: the same isolation from the user's git,
 // gh and shell config, and nothing to act on GitHub with, so a push, a PR and a workflow run all fail.
 func noCredsEnv(dir, ghConfig, role, why string) Env {
 	name, email := author(role)
-	return botEnv(dir, ghConfig, nil, name, email, Mode+"=none", Why+"="+why)
+	return botEnv(dir, ghConfig, nil, name, email, Mode+"=none", Why+"="+why, IdentityVar+"=app")
 }
 
 // botEnv is the env of a Bot whose own config folder is dir. Its git reads dir's global config and these
