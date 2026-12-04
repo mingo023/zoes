@@ -1,0 +1,25 @@
+{
+  "type": "group.list",
+  "groups": [
+    {
+      "id": "team-a1b2c3",
+      "name": "Software house",
+      "project": "/Users/me/dev/pocket",
+      "template": "software-house",
+      "leadBotId": "bot-1",
+      "githubIdentity": "",
+      "members": [
+        "bot-1",
+        "bot-2"
+      ],
+      "createdAt": 1
+    },
+    {
+      "id": "group-2",
+      "name": "Scouts",
+      "githubIdentity": "owner",
+      "members": [],
+      "createdAt": 2
+    }
+  ]
+}

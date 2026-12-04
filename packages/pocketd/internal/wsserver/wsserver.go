@@ -19,6 +19,7 @@ import (
 	"pocketd/internal/agent"
 	"pocketd/internal/automation"
 	"pocketd/internal/board"
+	"pocketd/internal/botstore"
 	"pocketd/internal/broker"
 	"pocketd/internal/cloud"
 	"pocketd/internal/config"
@@ -96,6 +97,8 @@ type Server struct {
 	// folder in Scratches.
 	Teams     *teams.Store
 	Scratches string
+	// Bots feed bot.list and group.list to owner conns that offer bots.v2; nil feeds none.
+	Bots *botstore.Store
 	// Retitle names the Claude conversations in the Terminals that match after
 	// a rename; nil names none.
 	Retitle func(match func(terminal.Info) bool, title string)
@@ -162,6 +165,7 @@ type conn struct {
 	stopLocals   func()
 	stopRegistry func()
 	stopTeams    func()
+	stopBots     func()
 
 	stopAutomations func()
 	stopBoard       func()
@@ -238,6 +242,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		if c.stopTeams != nil {
 			c.stopTeams()
+		}
+		if c.stopBots != nil {
+			c.stopBots()
 		}
 		c.closeAreas()
 	}()
@@ -370,6 +377,7 @@ func (c *conn) handle(raw []byte) {
 		c.send(ok)
 		c.send(proto.NewAgentList("", c.s.agents()))
 		c.automations(caps)
+		c.botsFeed(caps)
 		c.boardFeed(caps)
 		c.hostsFeed(caps)
 		c.cloudFeed(caps)
