@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"strings"
 
+	"pocketd/internal/botstore"
 	"pocketd/internal/config"
 	"pocketd/internal/daemon"
 	"pocketd/internal/ghapp"
@@ -69,16 +70,27 @@ func botsGitHub(home, exe string, settings *config.Settings, d *daemon.Daemon) *
 	}
 }
 
-// botSession is the session running in terminal, as a github-token request reads it: whether it runs as a
-// Software house Bot, and the github.com repository its checkout's origin names. repoOf answers for a
-// folder. An unknown terminal, and one running no Bot, come back empty, which refuses the request.
-func botSession(agents []proto.AgentSummary, terminal string, repoOf func(cwd string) string) peer.BotSession {
+// botSession is the Software house bot running in terminal and its checkout's repository, as far as a
+// github-token request needs it. Only a run that acts on GitHub as the bots' App gets the App token: an
+// own-login run signs in as the owner (decision 22), and a terminal with no run record gets nothing.
+func botSession(agents []proto.AgentSummary, terminal string, repoOf func(cwd string) string, identityOf func(terminal string) string) peer.BotSession {
 	for _, a := range agents {
-		if a.TerminalID == terminal && a.Bot != nil {
+		if a.TerminalID == terminal && a.Bot != nil && identityOf(terminal) == botstore.IdentityApp {
 			return peer.BotSession{Bot: true, Repo: repoOf(a.Cwd)}
 		}
 	}
 	return peer.BotSession{}
+}
+
+// runIdentity is the GitHub identity ("app" or "owner") of the bot run bound to a terminal; "" when none is.
+func runIdentity(s *botstore.Store) func(terminal string) string {
+	return func(terminal string) string {
+		r, err := s.RunOfTerminal(terminal)
+		if err != nil {
+			return ""
+		}
+		return r.Identity
+	}
 }
 
 // originRepo is the github.com repository ("owner/name") a folder's origin names; "" when pocketd can't tell.

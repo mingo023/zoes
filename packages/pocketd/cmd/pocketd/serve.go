@@ -594,7 +594,7 @@ func serve(sock, handed string) error {
 		LaunchExit:  l.Exited,
 		GitHubToken: apps.Token,
 		BotSession: func(terminalID string) peer.BotSession {
-			return botSession(d.Agents.List(), terminalID, originRepo(apps))
+			return botSession(d.Agents.List(), terminalID, originRepo(apps), runIdentity(botStore))
 		},
 		GuardMismatch: guardMismatch(botStore, d.NeedsYou),
 		ConfigSet: tellCrashes(consent, networkSetter(&live, settings, func() {
