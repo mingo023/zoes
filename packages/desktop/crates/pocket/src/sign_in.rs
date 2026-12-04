@@ -19,6 +19,7 @@ pub(crate) struct Facts {
     pub(crate) offered: bool,
     pub(crate) said_hello: bool,
     pub(crate) link_down: bool,
+    pub(crate) waited: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -28,16 +29,18 @@ pub(crate) enum Known {
     SignedIn,
 }
 
+const HOLD_FOR: std::time::Duration = std::time::Duration::from_secs(5);
+
 impl Gate {
     /// A reconnect resets the account to unknown, and a working app must not blank for it, so an unknown account keeps
     /// the last answer. No sign-in is possible when pocketd is outdated or unreachable: the app opens, as it did before.
     pub(crate) fn next(self, f: Facts) -> Gate {
         match f.account {
             Known::SignedIn => Gate::Open,
-            Known::SignedOut if f.offered => Gate::SignIn,
+            Known::SignedOut if f.offered && !f.link_down => Gate::SignIn,
             Known::SignedOut => Gate::Open,
             Known::Unknown if self != Gate::Hold => self,
-            Known::Unknown if f.link_down || (f.said_hello && !f.offered) => Gate::Open,
+            Known::Unknown if f.link_down || f.waited || (f.said_hello && !f.offered) => Gate::Open,
             Known::Unknown => Gate::Hold,
         }
     }
@@ -152,7 +155,8 @@ impl SignIn {
             Stage::SignedIn { .. } => Known::SignedIn,
             Stage::SignedOut | Stage::Pending(_) => Known::SignedOut,
         };
-        self.gate = self.gate.next(Facts { account: known, offered, said_hello, link_down });
+        let waited = self.since.elapsed() > HOLD_FOR;
+        self.gate = self.gate.next(Facts { account: known, offered, said_hello, link_down, waited });
         let seen = Seen {
             account: known,
             pending: matches!(account.stage(), Stage::Pending(_)),
@@ -169,7 +173,7 @@ mod tests {
     use super::*;
 
     fn facts(account: Known) -> Facts {
-        Facts { account, offered: true, said_hello: true, link_down: false }
+        Facts { account, offered: true, said_hello: true, link_down: false, waited: false }
     }
 
     #[test]
@@ -198,6 +202,14 @@ mod tests {
         assert_eq!(Gate::Hold.next(outdated), Gate::Open);
         assert_eq!(Gate::Hold.next(Facts { offered: false, ..facts(Known::SignedOut) }), Gate::Open);
         assert_eq!(Gate::Hold.next(Facts { link_down: true, said_hello: false, offered: false, ..facts(Known::Unknown) }), Gate::Open);
+    }
+
+    #[test]
+    fn an_unreachable_pocketd_or_a_silent_one_cannot_hold_the_app_back_for_ever() {
+        let down = Facts { link_down: true, ..facts(Known::SignedOut) };
+        assert_eq!(Gate::SignIn.next(down), Gate::Open);
+        assert_eq!(Gate::Hold.next(Facts { waited: true, said_hello: false, ..facts(Known::Unknown) }), Gate::Open);
+        assert_eq!(Gate::SignIn.next(Facts { waited: true, ..facts(Known::Unknown) }), Gate::SignIn);
     }
 
     fn seen(account: Known) -> Seen<'static> {

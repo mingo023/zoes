@@ -349,7 +349,7 @@ impl Desktop {
 
     /// Another device signed this Mac out: say so once for each time it happened, over whatever is on screen.
     pub(crate) fn tell_cloud_signed_out(&mut self, cx: &mut Context<Self>) {
-        if self.overlay.is_some() || self.settings.read(cx).sign_in.gate != crate::sign_in::Gate::Open {
+        if self.overlay.is_some() || self.agents.cloud_offered() {
             return;
         }
         let settings = self.settings.read(cx);

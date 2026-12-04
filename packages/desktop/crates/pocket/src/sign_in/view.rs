@@ -89,7 +89,7 @@ impl Desktop {
     pub(crate) fn sign_in_view(&mut self, gate: Gate, cx: &mut Context<Self>) -> Option<AnyElement> {
         match gate {
             Gate::Open => None,
-            Gate::Hold => Some(div().absolute().inset_0().bg(ink(WINDOW)).into_any_element()),
+            Gate::Hold => Some(div().absolute().inset_0().bg(theme::window_fill()).into_any_element()),
             Gate::SignIn => Some(self.sign_in_screen(cx).into_any_element()),
         }
     }

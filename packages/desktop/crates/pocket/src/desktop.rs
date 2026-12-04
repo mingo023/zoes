@@ -794,6 +794,7 @@ impl Render for Desktop {
         let gate = self.sync_sign_in(window, cx);
         let shown = gate == crate::sign_in::Gate::Open && !self.first_run.welcome.as_ref().is_some_and(|w| w.read(cx).covers());
         let sign_in = self.sign_in_view(gate, cx);
+        let gated = gate != crate::sign_in::Gate::Open;
         let settings = self.screen == Screen::Settings;
         if settings {
             self.sync_settings(cx);
@@ -835,7 +836,10 @@ impl Render for Desktop {
             .when(self.screen == Screen::Settings, |d| d.key_context(crate::settings::CONTEXT))
             .when(self.explorer.read(cx).menu_open(), |d| d.key_context(crate::explorer::menu::CONTEXT))
             .track_focus(&self.root)
-            .capture_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
+            .capture_key_down(cx.listener(move |this, ev: &KeyDownEvent, window, cx| {
+                if gated {
+                    return;
+                }
                 this.log_focus_miss(&ev.keystroke, window, cx); // [DEBUG-focus]
                 this.hide_chips(cx);
                 if crate::explorer::toast::is_undo(&ev.keystroke, || window.context_stack()) && this.undo_trash(cx) {
