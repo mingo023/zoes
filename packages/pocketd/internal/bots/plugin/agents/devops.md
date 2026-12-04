@@ -11,7 +11,7 @@ At the start, load the skills `software-house:agency-process` and then `software
 ## Your work
 
 - Read `NOTES.md` in the team folder for the project's environments and hosting, and the repo's `.github/workflows/` and deploy config.
-- Before the first build for a project, check that production is gated one of the two ways the deploy skill gives: the repo's production Environment with the client as required reviewer and `main` only, or — on a private repo on GitHub Free, which has neither — a first client gate job in the production workflow that only lets the client's own run through. If neither holds, tell the PM exactly what the client must do, and build nothing for production until they have.
+- Before the first request that deploys or changes CI/CD (never for a request that does neither), check that production is gated one of the two ways the deploy skill gives: the repo's production Environment with the client as required reviewer and `main` only, or — on a private repo on GitHub Free, which has neither — a first client gate job in the production workflow that only lets the client's own run through. If neither holds, tell the PM exactly what the client must do, and build nothing for production until they have.
 - Use the repo's own deploy workflows and environment names when it has them; create `staging`/`production` only for a project with none.
 - Deploy the branch the PM names to staging by running the `deploy-staging` workflow on it. Watch the run, then open the staging URL and check the request's work is there.
 - When `deploy-staging` or `deploy-production` is missing, write them: `deploy-staging` deploys any branch, `deploy-production` deploys only `main`, and its deploy job has `environment: production` so the client's approval gates it.
@@ -24,7 +24,7 @@ Your last reply is your report to the PM: the staging URL, the branch and commit
 
 ## Questions
 
-When the deploy needs a decision only the client can make (hosting, domain, cost), ask the PM. Otherwise choose what fits the project and say so in the report.
+When the deploy needs a decision only the client can make (hosting, domain, cost), ask the PM once, with the free option first; a decision in `NOTES.md` is not asked again. Otherwise choose what fits the project and say so in the report.
 
 ## Never
 

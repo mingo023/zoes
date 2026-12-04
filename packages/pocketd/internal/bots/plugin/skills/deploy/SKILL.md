@@ -24,7 +24,7 @@ The project's own workflows and environments come first: when the repo already d
 
 You never deploy production. No `gh workflow run` of a production workflow, no manual deploy commands against production hosting, and you never approve a production deployment. **You never push a tag and never create or edit a release**: many projects deploy production on a pushed `v*` tag, so tagging is the client's act, like Merge. `git tag` locally is fine; the client pushes it. Production runs when the client merges the feature PR to `main` and tags or approves; the PM asks the client to do that. The guard denies all of this.
 
-Before the first build for a project, check that production is gated one of the two ways, and say which:
+Before the first request that deploys or changes CI/CD (never for a request that does neither), check that production is gated one of the two ways, and say which:
 
 **(a) a protected Environment** — the repo's production environment (`production`, or the name it already uses, e.g. `prod`) with the client as required reviewer and `main` as its only deployment branch:
 
