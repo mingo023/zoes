@@ -533,8 +533,11 @@ pub fn repo_tile(mark: &Mark, size: f32, selected: bool) -> Div {
         .rounded(px(radius))
         .text_size(px((size * scale).round()))
         .font_weight(FontWeight::SEMIBOLD)
-        .when(selected, |d| d.bg(TEXT).text_color(ON_TEXT))
-        .when(!selected, |d| d.bg(SURFACE).text_color(TEXT_2).shadow(vec![BoxShadow { inset: true, ..ring(SEPARATOR_STRONG, 0.5) }]))
+        .text_color(TEXT_2)
+        .when(matches!(mark, Mark::Letters(_)), |d| {
+            d.when(selected, |d| d.bg(TEXT).text_color(ON_TEXT))
+                .when(!selected, |d| d.bg(FILL_3).shadow(vec![BoxShadow { inset: true, ..ring(SEPARATOR_STRONG, 0.5) }]))
+        })
         .child(mark.fill(radius))
 }
 
@@ -1160,7 +1163,7 @@ pub fn meta_value(text: impl Into<SharedString>) -> Div {
     div().text_color(TEXT).font_weight(FontWeight::MEDIUM).child(text.into())
 }
 
-/// A project's mark in white on its colour.
+/// A project's mark, with white initials on its colour when no icon is chosen.
 pub fn colour_tile(mark: &Mark, color: u32, size: f32, radius: f32) -> Div {
     div()
         .size(px(size))
@@ -1169,7 +1172,7 @@ pub fn colour_tile(mark: &Mark, color: u32, size: f32, radius: f32) -> Div {
         .items_center()
         .justify_center()
         .rounded(px(radius))
-        .bg(rgba(color))
+        .when(matches!(mark, Mark::Letters(_)), |d| d.bg(rgba(color)))
         .text_size(px(size * mark.scale(5. / 12.)))
         .font_weight(FontWeight::BOLD)
         .text_color(WHITE)
