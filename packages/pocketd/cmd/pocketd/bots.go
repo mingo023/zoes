@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"strings"
 
+	"pocketd/internal/botstore"
 	"pocketd/internal/config"
 	"pocketd/internal/daemon"
 	"pocketd/internal/ghapp"
@@ -69,16 +70,30 @@ func botsGitHub(home, exe string, settings *config.Settings, d *daemon.Daemon) *
 	}
 }
 
-// botSession is the session running in terminal, as a github-token request reads it: whether it runs as a
-// Software house Bot, and the github.com repository its checkout's origin names. repoOf answers for a
-// folder. An unknown terminal, and one running no Bot, come back empty, which refuses the request.
-func botSession(agents []proto.AgentSummary, terminal string, repoOf func(cwd string) string) peer.BotSession {
+// botSession is the Software house bot running in terminal and the repository its run was launched for, as far as
+// a github-token request needs it. Only a run that acts on GitHub as the bots' App gets the App token: an
+// own-login run signs in as the owner (decision 22), and a terminal with no run record gets nothing. The
+// repository is the one recorded on the run at launch, never the checkout's live origin, which the bot can
+// repoint (decision 7); a run with none recorded gets no token.
+func botSession(agents []proto.AgentSummary, terminal string, runOf func(terminal string) (botstore.Run, bool)) peer.BotSession {
 	for _, a := range agents {
-		if a.TerminalID == terminal && a.Bot != nil {
-			return peer.BotSession{Bot: true, Repo: repoOf(a.Cwd)}
+		if a.TerminalID != terminal || a.Bot == nil {
+			continue
 		}
+		if r, ok := runOf(terminal); ok && r.Identity == botstore.IdentityApp {
+			return peer.BotSession{Bot: true, Repo: r.Repo}
+		}
+		return peer.BotSession{}
 	}
 	return peer.BotSession{}
+}
+
+// runOfTerminal is the bot run bound to a terminal; false when none is.
+func runOfTerminal(s *botstore.Store) func(terminal string) (botstore.Run, bool) {
+	return func(terminal string) (botstore.Run, bool) {
+		r, err := s.RunOfTerminal(terminal)
+		return r, err == nil
+	}
 }
 
 // originRepo is the github.com repository ("owner/name") a folder's origin names; "" when pocketd can't tell.

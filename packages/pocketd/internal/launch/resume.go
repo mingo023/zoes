@@ -4,6 +4,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"time"
 	"unicode"
 
 	"pocketd/internal/bots"
@@ -25,6 +26,13 @@ func Resume(t state.Terminal, args config.AgentArgs, b Bots) ([]string, *Failure
 	if f := b.bot(t.Provider, l.Bot); f != nil {
 		return nil, invalidResume(f.Message)
 	}
+	if l.Bot != nil {
+		run, f := b.restore(l.Bot, t.TerminalID, t.ConversationID, time.Now().UnixMilli())
+		if f != nil {
+			return nil, invalidResume(f.Message)
+		}
+		t.ConversationID, l.Access = run.SessionID, run.EffectiveMode
+	}
 	if !resumeID.MatchString(t.ConversationID) {
 		return nil, invalidResume("conversation id")
 	}
@@ -38,7 +46,11 @@ func Resume(t state.Terminal, args config.AgentArgs, b Bots) ([]string, *Failure
 	argv := append(append([]string{command(t.Provider)}, args.Resume...), t.ConversationID)
 	argv = c.resume(t, l, argv)
 	if l.Bot != nil {
-		argv = append(argv, b.flags(*l.Bot)...)
+		flags, f := b.flags(*l.Bot, true)
+		if f != nil {
+			return nil, invalidResume(f.Message)
+		}
+		argv = append(argv, flags...)
 	}
 	if len(args.Resume) == 0 {
 		return nil, &Failure{Code: "resume_not_accepted", Message: "This agent has no resume args in Settings"}
@@ -96,5 +108,5 @@ func resumeCmd(saved state.Terminal, args config.AgentArgs, b Bots, shell, exe s
 	if saved.Launch != nil {
 		bot = saved.Launch.Bot
 	}
-	return shell, wrap(shell, exe, "", argv, account, b.github(bot, saved.LaunchDir)), ""
+	return shell, wrap(shell, exe, "", argv, account, b.env(bot, saved.LaunchDir)), ""
 }

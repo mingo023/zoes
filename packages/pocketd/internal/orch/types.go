@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 
+	"pocketd/internal/botstore"
 	"pocketd/internal/proto"
 )
 
@@ -195,8 +196,12 @@ type Delegation struct {
 	ClientRequestID string `json:"clientRequestId,omitempty"`
 	Environment     string `json:"environmentId,omitempty"`
 	HostProject     string `json:"hostProject,omitempty"`
-	// Bot is the Software house role the child was hired as; empty for one that is no Bot.
-	Bot       string `json:"bot,omitempty"`
+	// Bot is the member name the caller gave, or for a task from before bots had ids the Software house role the
+	// child was hired as; empty for one that is no Bot.
+	Bot string `json:"bot,omitempty"`
+	// BotID is the bot the child runs as, by bots.id: the member a bot handed the job to. Empty for a worker (it
+	// runs as its parent's bot) and for a child that is no bot.
+	BotID     string `json:"botId,omitempty"`
 	CreatedAt int64  `json:"createdAt"`
 	SettledAt int64  `json:"settledAt,omitempty"`
 }
@@ -258,6 +263,15 @@ type Limits struct {
 }
 
 var DefaultLimits = Limits{Depth: 3, PerSession: 6, PerMac: 12}
+
+// Hop is the bot store's verdict on a delegate command's hand-off, which Engine.Bots loads.
+type Hop struct {
+	Caller *botstore.Run      // the calling session's run; nil: the session is no bot
+	Target string             // bot id the name resolved to; "" = a worker ("dev" or omitted)
+	Group  string             // the shared group the job comes through
+	Err    *botstore.HopError // the chain check's refusal; nil allows the hop
+	Root   string             // the chain root's agent id, where a refusal's Needs you goes
+}
 
 // accessRank orders access from narrowest to broadest; settings is ask.
 var accessRank = map[string]int{"settings": 0, "ask": 0, "edits": 1, "auto": 2, "full": 3}

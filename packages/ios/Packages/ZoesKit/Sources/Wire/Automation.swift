@@ -54,11 +54,20 @@ public struct Automation: Codable, Hashable, Sendable, Identifiable {
     public var webhook: Bool?
     /// Where the webhook listens on the Mac; present only with `webhook`.
     public var webhookUrl: String?
+    /// The bot each run starts as; absent for none.
+    public var botId: String?
+    /// The bot that made it; only that bot may change it.
+    public var createdByBot: String?
+    /// Who last turned it on: the approver of a bot's runs.
+    public var enabledBy: String?
+    /// When `enabledBy` turned it on, Unix milliseconds.
+    public var enabledAt: Int?
 
     public init(
         id: String, name: String, prompt: String, provider: ProviderId, folder: String, schedule: Schedule, enabled: Bool,
         access: Access? = nil, newWorktree: Bool? = nil, nextRunAt: Int? = nil, createdBy: String? = nil, bound: String? = nil,
-        webhook: Bool? = nil, webhookUrl: String? = nil
+        webhook: Bool? = nil, webhookUrl: String? = nil, botId: String? = nil, createdByBot: String? = nil,
+        enabledBy: String? = nil, enabledAt: Int? = nil
     ) {
         self.id = id
         self.name = name
@@ -74,6 +83,10 @@ public struct Automation: Codable, Hashable, Sendable, Identifiable {
         self.bound = bound
         self.webhook = webhook
         self.webhookUrl = webhookUrl
+        self.botId = botId
+        self.createdByBot = createdByBot
+        self.enabledBy = enabledBy
+        self.enabledAt = enabledAt
     }
 }
 

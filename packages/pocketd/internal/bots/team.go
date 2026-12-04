@@ -28,10 +28,3 @@ func TeamIn(dir string) (string, bool) {
 	id := filepath.Base(dir)
 	return id, filepath.Base(filepath.Dir(dir)) == TeamsDir && ValidTeamID(id)
 }
-
-// TeamPrompt is the line every session of Team id is told, naming its folder dir. It holds no apostrophe, which a
-// resumed argv refuses.
-func TeamPrompt(id, dir string) string {
-	return "You work for Anywhere Software house team " + id + ". The team folder is " + dir +
-		": NOTES.md and requests/<slug>/ live there, and every bot of the team reads and writes it."
-}

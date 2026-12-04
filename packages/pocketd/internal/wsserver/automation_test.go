@@ -4,11 +4,13 @@ import (
 	"database/sql"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
 	"pocketd/internal/automation"
 	"pocketd/internal/board"
+	"pocketd/internal/botstore"
 	"pocketd/internal/peer"
 	"pocketd/internal/proto"
 	"pocketd/internal/registry"
@@ -86,5 +88,65 @@ func TestSavingATicketOrAnAutomationInNoProjectAnswersTheUnknownProjectCodeAndSa
 	as, _ := autos.Snapshot()
 	if len(ts) != 1 || len(as) != 1 {
 		t.Fatalf("saved %+v %+v", ts, as)
+	}
+}
+
+// The owner turning an automation on, by enable or by a save, is recorded; a save never drops or retargets its bot.
+func TestTheOwnerTurningAnAutomationOnIsRecordedAndASaveKeepsItsBot(t *testing.T) {
+	var autos *automation.Store
+	var bot proto.Automation
+	project := t.TempDir()
+	every := proto.Schedule{Kind: "interval", EveryMin: 60}
+	_, _, p := local(t, peer.OwnerOf(1), func(s *Server) {
+		db := dbtest.Open(t, filepath.Join(t.TempDir(), "pocketd.db"))
+		reg, err := registry.Open(db)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := reg.AddProject(project, nil); err != nil {
+			t.Fatal(err)
+		}
+		tickets, err := board.Open(db, reg.Load)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if autos, err = automation.Open(db, reg.Load); err != nil {
+			t.Fatal(err)
+		}
+		bot, err = autos.Save(proto.Automation{Name: "Nightly", Prompt: "p", Provider: "claude", Folder: project, Schedule: every,
+			BotID: "bot_pm", CreatedByBot: "bot_pm"}, time.Now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.Board, s.Automations, s.Registry = tickets, autos, reg
+		s.Scheduler = &automation.Scheduler{Store: autos, Now: time.Now}
+		s.Projects = func() []proto.Project { return []proto.Project{{Path: project}} }
+	})
+	p.send(helloWithBoardAndAutomations)
+	p.send(`{"type":"automation.enable","id":"e1","automationId":` + q(bot.ID) + `,"enabled":true}`)
+	if m := p.answer("e1"); m["type"] != "ack" {
+		t.Fatalf("enable: %v", m)
+	}
+	on, _ := autos.Automation(bot.ID)
+	if !on.Enabled || on.EnabledBy != botstore.Owner || on.EnabledAt == 0 {
+		t.Fatalf("enabled: %+v", on)
+	}
+	form := `"provider":"claude","name":"Renamed","prompt":"p","enabled":true,"schedule":{"kind":"interval","everyMin":60},"folder":` + q(project)
+	p.send(`{"type":"automation.save","id":"s1","automation":{"id":` + q(bot.ID) + `,` + form + `}}`)
+	if m := p.answer("s1"); m["type"] != "ack" {
+		t.Fatalf("save: %v", m)
+	}
+	saved, _ := autos.Automation(bot.ID)
+	if saved.Name != "Renamed" || saved.BotID != "bot_pm" || saved.CreatedByBot != "bot_pm" || saved.EnabledBy != botstore.Owner || saved.EnabledAt != on.EnabledAt {
+		t.Fatalf("saved: %+v", saved)
+	}
+	p.send(`{"type":"automation.save","id":"s2","automation":{` + form + `}}`)
+	if m := p.answer("s2"); m["type"] != "ack" {
+		t.Fatalf("new: %v", m)
+	}
+	all, _ := autos.Snapshot()
+	i := slices.IndexFunc(all, func(a proto.Automation) bool { return a.ID != bot.ID })
+	if i < 0 || all[i].BotID != "" || all[i].EnabledBy != botstore.Owner || all[i].EnabledAt == 0 {
+		t.Fatalf("new: %+v", all)
 	}
 }
