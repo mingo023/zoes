@@ -293,3 +293,29 @@ func TestMutationFieldsReadsEveryTopLevelMutationField(t *testing.T) {
 		}
 	}
 }
+
+// A command whose name the guard can't read may be any command, so it is still denied a token read; what reads
+// no token runs.
+func TestACommandWhoseNameCantBeReadStillReadsNoToken(t *testing.T) {
+	home, _, repo := ghHome(t)
+	s := ghSession(botstore.IdentityApp, botstore.KindChat)
+	for _, cmd := range []string{
+		"$GH auth token",
+		`"$(command -v gh)" auth status --show-token`,
+		"${GIT:-git} credential fill",
+		"$SEC find-internet-password -s github.com -w",
+		"$P GH_TOKEN",
+		"$CAT ~/.netrc",
+		`$READ "$GH_CONFIG_DIR/hosts.yml"`,
+		"$X -r oauth_token " + home,
+	} {
+		if why := ghBash(s, repo, cmd); !strings.Contains(why, denyTokenRead) {
+			t.Errorf("%q: deny = %q, want the token-read deny", cmd, why)
+		}
+	}
+	for _, cmd := range []string{"$EDITOR README.md", "$KUBECTL get pods", "$PKG search token", "xargs"} {
+		if why := ghBash(s, repo, cmd); strings.Contains(why, denyTokenRead) {
+			t.Errorf("%q: denied as a token read", cmd)
+		}
+	}
+}
