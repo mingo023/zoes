@@ -7,7 +7,6 @@ mod activity;
 mod add_to_chat;
 mod automations;
 mod board;
-mod bots;
 mod browser;
 mod capture;
 mod chat;

@@ -1,6 +1,5 @@
 use crate::desktop::Desktop;
 use crate::desktop::chrome::Screen;
-use crate::desktop::dock::Badge;
 use crate::renames::Feed;
 use crate::status::{self, Alert, Status};
 use crate::terminals::link;
@@ -42,8 +41,6 @@ pub struct Alerts {
     pub(crate) statuses: HashMap<String, Alert>,
     /// The ask each shown banner offers to answer, by agent.
     asks: HashMap<String, String>,
-    /// The count on the Dock icon.
-    pub(crate) badge: Badge,
 }
 
 /// "{place}\n{line}", the line cut to `LINE_MAX` characters.
@@ -71,7 +68,7 @@ fn line(agents: &Agents, a: &Summary, status: Status) -> String {
 
 impl Alerts {
     pub fn new() -> Self {
-        Self { viewing: None, statuses: HashMap::new(), asks: HashMap::new(), badge: Badge::default() }
+        Self { viewing: None, statuses: HashMap::new(), asks: HashMap::new() }
     }
 
     /// Takes the agents' new statuses and asks; returns the notifications to show, for the statuses `wanted` lets through.
@@ -231,7 +228,6 @@ impl Desktop {
         if connected && host.is_none() {
             self.leave_unoffered_automations();
             self.leave_unoffered_board();
-            self.leave_unoffered_bots();
         }
         if locals {
             self.leave_gone_local(cx);
@@ -247,7 +243,7 @@ impl Desktop {
         self.activity_changed(cx);
         self.sync_alerts(cx);
         if !self.capturing {
-            self.alerts.badge.show(&self.agents.list, self.store.notifications.badge);
+            self.badge.show(&self.agents.list, self.store.notifications.badge);
             self.chime(connected, cx);
         }
         cx.notify();
@@ -262,11 +258,7 @@ impl Desktop {
                 self.on_hosts(ev, window, cx)
             }
             ev @ (Event::Creating { .. } | Event::Progress { .. } | Event::Created { .. } | Event::CreateFailed { .. }) => self.on_launch(ev, window, cx),
-            Event::SettingsFailed(message)
-            | Event::AutomationError(message)
-            | Event::BoardError(message)
-            | Event::RegistryFailed(message)
-            | Event::TeamError(message) => {
+            Event::SettingsFailed(message) | Event::AutomationError(message) | Event::BoardError(message) | Event::RegistryFailed(message) => {
                 self.fail(message, cx);
                 cx.notify();
             }
