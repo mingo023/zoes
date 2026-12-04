@@ -136,7 +136,11 @@ func Argv(s proto.LaunchSpec, name string, args config.AgentArgs, b Bots) ([]str
 		argv = out
 	}
 	if s.Bot != nil {
-		argv = append(argv, b.flags(*s.Bot)...)
+		flags, f := b.flags(*s.Bot, false)
+		if f != nil {
+			return nil, f
+		}
+		argv = append(argv, flags...)
 	}
 	if prompt != "" && !Chat(s) {
 		argv = append(append(argv, args.Prompt...), prompt)
