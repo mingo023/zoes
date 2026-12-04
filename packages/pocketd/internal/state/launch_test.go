@@ -172,7 +172,9 @@ func TestParseReadsABotRunBackFromItsPreambleFile(t *testing.T) {
 	if got := Parse("claude", argv).Bot; !reflect.DeepEqual(got, &bots.Bot{Run: "run_abc"}) {
 		t.Fatalf("without a store: %+v", got)
 	}
-	RunBot = func(run string) *bots.Bot { return &bots.Bot{Role: bots.PM, Name: "PM", Team: "team-a1", ID: "bot_x", Run: run} }
+	RunBot = func(run string) *bots.Bot {
+		return &bots.Bot{Role: bots.PM, Name: "PM", Team: "team-a1", ID: "bot_x", Run: run}
+	}
 	t.Cleanup(func() { RunBot = nil })
 	if got := Parse("claude", argv).Bot; got == nil || got.Name != "PM" || got.Run != "run_abc" {
 		t.Fatalf("with a store: %+v", got)

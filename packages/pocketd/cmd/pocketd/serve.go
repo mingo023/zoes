@@ -340,6 +340,7 @@ func serve(sock, handed string) error {
 			return apps.Env(ctx, cwd, bot)
 		}}
 		d.TurnPrefix = l.Bots.TurnPrefix
+		state.RunBot = l.Bots.RunBot
 	}
 	d.OnPrompt = l.Prompted
 	if settings.ResumeAgents() {

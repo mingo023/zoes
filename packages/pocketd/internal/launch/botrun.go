@@ -5,10 +5,13 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
+	"time"
 
 	"pocketd/internal/bots"
 	"pocketd/internal/botstore"
@@ -16,6 +19,7 @@ import (
 	"pocketd/internal/proc"
 	"pocketd/internal/proto"
 	"pocketd/internal/providers"
+	"pocketd/internal/terminal"
 )
 
 // newSessionID is a version 4 UUID from crypto/rand: the claude session id pocketd picks for a bot run and binds
@@ -286,4 +290,98 @@ func writeAtomic(path, text string) error {
 		return err
 	}
 	return os.Rename(f.Name(), path)
+}
+
+// bindWait is how long pocketd looks for a run's claude after it spawned or restored it.
+const bindWait = 30 * time.Second
+
+// bindProcess binds run to the claude its session started in t, its pid and start time, once it appears. Until
+// then the guard denies every tool call of the run; after bindWait the run stays unbound, and so denied.
+func (l *Launcher) bindProcess(runID string, t *terminal.Terminal) {
+	run, err := l.Bots.Store.Run(runID)
+	if err != nil {
+		return
+	}
+	for deadline := time.Now().Add(bindWait); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
+		pid, ok := claudeIn(procsIn(t.Pid()), run.SessionID)
+		if !ok {
+			continue
+		}
+		started, err := proc.Started(pid)
+		if err != nil {
+			continue
+		}
+		if err := l.Bots.Store.BindProcess(runID, pid, started); err != nil {
+			log.Printf("bots: run %s: %v", runID, err)
+		}
+		return
+	}
+	log.Printf("bots: run %s: no claude on session %s after %s; its tool calls stay denied", runID, run.SessionID, bindWait)
+}
+
+// bindResumed binds a restored run once the daemon has spawned its Terminal and its agent attached.
+func (l *Launcher) bindResumed(runID, terminalID string) {
+	deadline := time.Now().Add(bindWait)
+	for ; time.Now().Before(deadline); time.Sleep(100 * time.Millisecond) {
+		if t := l.d.Terminals.Get(terminalID); t != nil {
+			l.bindProcess(runID, t)
+			break
+		}
+	}
+	for ; time.Now().Before(deadline); time.Sleep(100 * time.Millisecond) {
+		if a, ok := l.agentIn(terminalID); ok {
+			if err := l.Bots.Store.Bind(runID, terminalID, a.ID); err != nil {
+				log.Printf("bots: run %s: %v", runID, err)
+			}
+			return
+		}
+	}
+}
+
+// procsIn are the processes running in the Terminal whose shell is root.
+func procsIn(root int) []proc.Proc {
+	pids, _ := proc.Tree(root)
+	var out []proc.Proc
+	for _, pid := range pids {
+		if p, err := proc.Read(pid); err == nil {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// botTitle is a bot session's title: the bot's name, or "<bot> worker N" for a worker.
+func (l *Launcher) botTitle(b bots.Bot) string {
+	run, err := l.Bots.Store.Run(b.Run)
+	if err != nil || run.Kind != botstore.KindWorker {
+		return b.Name
+	}
+	return workerTitle(b.Name, run.BotID, l.d.Agents.List(), l.Bots.Store.RunOfAgent)
+}
+
+// workerTitle numbers a new worker of bot after the workers of bot among the live agents.
+func workerTitle(name, bot string, live []proto.AgentSummary, runOf func(agent string) (botstore.Run, error)) string {
+	n := 1
+	for _, a := range live {
+		if r, err := runOf(a.ID); err == nil && r.Kind == botstore.KindWorker && r.BotID == bot {
+			n++
+		}
+	}
+	return name + " worker " + strconv.Itoa(n)
+}
+
+// RunBot is who run is, as summary.bot shows it; nil for a run the store doesn't have. serve sets state.RunBot to it.
+func (bs Bots) RunBot(run string) *bots.Bot {
+	if bs.Store == nil {
+		return nil
+	}
+	r, err := bs.Store.Run(run)
+	if err != nil {
+		return nil
+	}
+	b := &bots.Bot{}
+	if _, f := bs.fill(b, r); f != nil {
+		return nil
+	}
+	return b
 }

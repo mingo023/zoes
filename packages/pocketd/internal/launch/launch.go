@@ -189,6 +189,14 @@ func (l *Launcher) create(w Who, s proto.LaunchSpec, progress func(step, note st
 	if !slices.Contains(f.Projects, s.Project) {
 		return Result{Err: fail("unknown_project", "This project isn't on your Mac anymore")}
 	}
+	if s.Bot != nil {
+		if fl := l.Bots.bot(s.Provider, s.Bot); fl != nil {
+			return Result{Err: fl}
+		}
+		if fl := l.Bots.start(&s, time.Now().UnixMilli()); fl != nil {
+			return Result{Err: fl}
+		}
+	}
 	env := l.d.LoginEnv()
 	account, fl := l.account(s.Provider, l.pick(s.Provider, s.Account, f.Repos[s.Project].Accounts[s.Provider]))
 	if fl != nil {
@@ -204,7 +212,11 @@ func (l *Launcher) create(w Who, s proto.LaunchSpec, progress func(step, note st
 	if s.Checkout.New != nil {
 		name = s.Checkout.New.Name
 	}
-	argv, fl := Argv(s, name, l.set.AgentArgs(s.Provider), l.Bots)
+	title := name
+	if s.Bot != nil {
+		title = l.botTitle(*s.Bot)
+	}
+	argv, fl := Argv(s, title, l.set.AgentArgs(s.Provider), l.Bots)
 	if fl != nil {
 		return Result{Err: fl}
 	}
@@ -249,9 +261,17 @@ func (l *Launcher) create(w Who, s proto.LaunchSpec, progress func(step, note st
 	if err != nil {
 		return Result{Err: &Failure{Code: "spawn_failed", Message: "Couldn't start a terminal", Detail: err.Error()}}
 	}
+	if s.Bot != nil {
+		go l.bindProcess(s.Bot.Run, t)
+	}
 	creating(Creating{Terminal: id, Cwd: cwd, Setup: setup != ""})
 	r := l.wait(t, id, exits, clis[s.Provider].attaches(s), progress)
 	r.Cwd = cwd
+	if s.Bot != nil && r.Err == nil {
+		if err := l.Bots.Store.Bind(s.Bot.Run, id, r.AgentID); err != nil {
+			log.Printf("bots: run %s: %v", s.Bot.Run, err)
+		}
+	}
 	if r.Err == nil && s.Prompt != "" && Chat(s) {
 		if a, err := l.d.Agents.Get(r.AgentID); err == nil {
 			if err := a.Driver().Prompt(s.Prompt); err != nil {
@@ -261,7 +281,7 @@ func (l *Launcher) create(w Who, s proto.LaunchSpec, progress func(step, note st
 	}
 	if r.Err == nil && s.Prompt != "" {
 		// Argv named the claude after the prompt or a placeholder Worktree name, unless the user gave the name.
-		j := job{provider: s.Provider, exe: exe, env: env, prompt: s.Prompt, local: local, retitle: name == "" || s.Checkout.New.AutoName}
+		j := job{provider: s.Provider, exe: exe, env: env, prompt: s.Prompt, local: local, retitle: s.Bot == nil && (name == "" || s.Checkout.New.AutoName)}
 		if n := s.Checkout.New; n != nil && n.AutoName {
 			j.project, j.tree, j.branch = s.Project, cwd, n.Name
 		}
@@ -593,7 +613,11 @@ func (l *Launcher) ResumeCmd(saved state.Terminal) (string, []string, string) {
 	if saved.Chat && l.MCPFlags != nil {
 		mcp = l.MCPFlags(saved.TerminalID, saved.Provider)
 	}
-	return resumeCmd(saved, l.set.AgentArgs(saved.Provider), l.Bots, shellenv.LoginShell(), l.d.Exe, account, mcp, func(p string) (string, bool) { return l.find(p, env) })
+	shell, args, code := resumeCmd(saved, l.set.AgentArgs(saved.Provider), l.Bots, shellenv.LoginShell(), l.d.Exe, account, mcp, func(p string) (string, bool) { return l.find(p, env) })
+	if code == "" && saved.Launch != nil && saved.Launch.Bot != nil && saved.Launch.Bot.Run != "" {
+		go l.bindResumed(saved.Launch.Bot.Run, saved.TerminalID)
+	}
+	return shell, args, code
 }
 
 // AgentTab is Daemon.AgentTab: argv wrapped as a launch wraps its agent,
