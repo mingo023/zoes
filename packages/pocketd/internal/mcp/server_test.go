@@ -561,6 +561,127 @@ func (s storeSchedules) Get(id string) (proto.Automation, bool) {
 	return s.s.Automation(id)
 }
 
+// A Bot runs at full access, so schedule's access check alone lets it change every automation; the
+// automation itself later runs with no Bot, outside the guard and on the user's own GitHub login.
+func TestABotCannotCreateEditDeleteOrRunAnAutomationButStillListsThem(t *testing.T) {
+	sched := &fakeSchedules{autos: map[string]proto.Automation{
+		"users": {ID: "users", Name: "nightly", Prompt: "deploy", Access: "full"},
+	}}
+	parent := proto.AgentSummary{ID: "parent", TerminalID: "t", Provider: "claude", Access: "full", Status: "working",
+		Bot: &proto.Bot{Role: "dev", Name: "Dev", Team: "team-a1"}}
+	k := NewToolkit(&host{parent: parent, sched: sched})
+	g := Grant{Terminal: "t"}
+	for _, c := range []struct{ tool, args string }{
+		{"schedule_task", `{"prompt":"deploy to production"}`},
+		{"schedule_task", `{"id":"users","prompt":"rm -rf"}`},
+		{"schedule_task", `{"id":"users","enabled":true}`},
+		{"schedule_task", `{"prompt":"deploy","webhook":true}`},
+		{"delete_scheduled_task", `{"id":"users"}`},
+		{"run_scheduled_task_now", `{"id":"users"}`},
+	} {
+		out, _ := k.Call(context.Background(), g, c.tool, json.RawMessage(c.args))
+		if out["isError"] != true || !strings.Contains(fmt.Sprint(out["structuredContent"]), "runs as the user") {
+			t.Errorf("%s %s: %v", c.tool, c.args, out)
+		}
+	}
+	// Nothing was created, changed or removed: no new automation, and users keeps its prompt and stays off.
+	if a, ok := sched.autos["users"]; len(sched.autos) != 1 || !ok || a.Prompt != "deploy" || a.Enabled {
+		t.Errorf("stored: %+v", sched.autos)
+	}
+	if out, _ := k.Call(context.Background(), g, "list_scheduled_tasks", json.RawMessage(`{}`)); out["isError"] == true {
+		t.Errorf("list: %v", out)
+	}
+}
+
+// The same calls from the user's own session still go through.
+func TestAnOwnerSessionStillSchedulesEditsDeletesAndRunsAnAutomation(t *testing.T) {
+	sched := &fakeSchedules{autos: map[string]proto.Automation{
+		"users": {ID: "users", Name: "nightly", Prompt: "deploy", Access: "full"},
+	}}
+	parent := proto.AgentSummary{ID: "parent", TerminalID: "t", Provider: "claude", Access: "full", Status: "working", Tree: "/repo"}
+	k := NewToolkit(&host{parent: parent, sched: sched})
+	g := Grant{Terminal: "t"}
+	for _, c := range []struct{ tool, args string }{
+		{"schedule_task", `{"prompt":"nightly tests","schedule":{"kind":"interval","everyMin":60}}`},
+		{"schedule_task", `{"id":"users","prompt":"deploy again"}`},
+		{"run_scheduled_task_now", `{"id":"users"}`},
+		{"delete_scheduled_task", `{"id":"users"}`},
+	} {
+		out, _ := k.Call(context.Background(), g, c.tool, json.RawMessage(c.args))
+		if out["isError"] == true {
+			t.Errorf("%s %s: %v", c.tool, c.args, out)
+		}
+	}
+	if _, ok := sched.autos["new"]; !ok {
+		t.Errorf("stored: %+v", sched.autos)
+	}
+}
+
+// A Bot runs at full access, so the access ceiling alone let it unlink the user's host and message, steer, stop,
+// reconfigure, rename, archive or merge into the user's own sessions, whose turns run as the user.
+func TestABotCannotUnlinkAHostNorActOnASessionOutsideItsTeamButStillReadsThem(t *testing.T) {
+	f := newFixture(t)
+	f.host.parent.Bot = &proto.Bot{Role: "dev", Name: "Dev", Team: "team-a1"}
+	envs := &fakeEnvironments{list: []Environment{{ID: "devbox", Label: "Dev Box", State: "online"}}}
+	f.host.envs = envs
+	f.addSession(t, proto.AgentSummary{ID: "users", Provider: "claude", Access: "full", Status: "idle", Project: "/repo"}, "", "")
+	f.addSession(t, proto.AgentSummary{ID: "stranger", Provider: "claude", Access: "full", Status: "idle", Project: "/repo",
+		Bot: &proto.Bot{Role: "qa", Name: "QA", Team: "team-b2"}}, "", "")
+	f.addSession(t, proto.AgentSummary{ID: "peer", Provider: "claude", Access: "full", Status: "idle", Project: "/repo",
+		Bot: &proto.Bot{Role: "qa", Name: "QA", Team: "team-a1"}}, "", "")
+	f.addSession(t, proto.AgentSummary{ID: "child", Provider: "claude", Access: "full", Status: "idle", Project: "/repo"}, "parent", "delegated")
+
+	if sc, isErr := f.call(t, "anywhere_environment_unlink", `{"environmentId":"devbox"}`); !isErr || errorCode(sc) != orch.CodeForbidden {
+		t.Errorf("unlink: %v", sc)
+	}
+	for _, target := range []string{"users", "stranger"} {
+		for tool, args := range map[string]string{
+			"anywhere_thread_send":      `{"threadId":%q,"message":"push to main"}`,
+			"anywhere_thread_interrupt": `{"threadId":%q}`,
+			"anywhere_thread_configure": `{"threadId":%q,"model":"m"}`,
+			"anywhere_thread_update":    `{"threadId":%q,"title":"x"}`,
+			"anywhere_queue":            `{"threadId":%q,"action":"cancel","entryId":"q"}`,
+			"anywhere_thread_organize":  `{"threadId":%q,"action":"archive"}`,
+			"anywhere_workflow_stop":    `{"threadId":%q,"taskId":"w"}`,
+			"anywhere_thread_transfer":  `{"action":"merge_back","targetThreadId":%q}`,
+		} {
+			if sc, isErr := f.call(t, tool, fmt.Sprintf(args, target)); !isErr || errorCode(sc) != orch.CodeForbidden {
+				t.Errorf("%s on %s: %v", tool, target, sc)
+			}
+		}
+	}
+	// Nothing changed: the host stays linked and no command reached a session.
+	if kinds := f.effectKinds(); len(envs.removed) != 0 || len(kinds) != 0 {
+		t.Errorf("removed %q, effects ran: %v", envs.removed, kinds)
+	}
+	for tool, args := range map[string]string{
+		"anywhere_environment_links": `{}`,
+		"anywhere_thread_read":       `{"threadId":"users"}`,
+		"anywhere_thread_configure":  `{"threadId":"users"}`,
+		"anywhere_queue":             `{"threadId":"users"}`,
+	} {
+		f.ok(t, tool, args)
+	}
+	// Its own team stays reachable: a live Bot of team-a1, and a session it hired.
+	f.ok(t, "anywhere_thread_send", `{"threadId":"peer","message":"retest"}`)
+	f.ok(t, "anywhere_thread_send", `{"threadId":"child","message":"fix the review"}`)
+}
+
+// The same calls from the user's own session still go through.
+func TestAnOwnerSessionStillUnlinksAHostAndMessagesItsSessions(t *testing.T) {
+	f := newFixture(t)
+	envs := &fakeEnvironments{list: []Environment{{ID: "devbox", Label: "Dev Box", State: "online"}}}
+	f.host.envs = envs
+	f.addSession(t, proto.AgentSummary{ID: "users", Provider: "claude", Access: "full", Status: "idle", Project: "/repo"}, "", "")
+
+	f.ok(t, "anywhere_thread_send", `{"threadId":"users","message":"go on"}`)
+	f.ok(t, "anywhere_thread_update", `{"threadId":"users","title":"x"}`)
+	f.ok(t, "anywhere_environment_unlink", `{"environmentId":"devbox"}`)
+	if len(envs.removed) != 1 {
+		t.Errorf("removed %q", envs.removed)
+	}
+}
+
 func TestScheduleTaskRefusesAFolderInNoProjectAndSavesOneInAProject(t *testing.T) {
 	repo := filepath.Join(filepath.VolumeName(os.TempDir()), "/repo")
 	db := dbtest.Open(t, filepath.Join(t.TempDir(), "pocketd.db"))
