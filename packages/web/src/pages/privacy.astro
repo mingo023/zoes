@@ -8,7 +8,7 @@ import Legal from "../layouts/Legal.astro";
       <p>This policy covers Zoes – Agent Remote, the iPhone and iPad app; Zoes Cloud, the optional account; and this website. Zoes was named Anywhere until November 2026, and this policy covers both names. The app is the companion to Zoes on your Mac. It is published by Minh Ngo. You can use the app without an account.</p>
 
       <h2>What stays on your Mac</h2>
-      <p>The phone talks to your own Mac over your Tailscale network. Chat messages, prompts, file contents, diffs, git and GitHub data, photos you attach, and the name of this iPhone or iPad (the name your Mac lists for the paired device) go to that Mac. They are not sent to a server operated by the publisher, except as described under Notifications.</p>
+      <p>The phone talks to your own Mac over your Tailscale network. Chat messages, prompts, file contents, diffs, git and GitHub data, photos you attach, and the name of this iPhone or iPad (the name your Mac lists for the paired device) go to that Mac. They are not sent to a server operated by the publisher, except as described under Zoes Cloud and Notifications.</p>
       <p>The app does not include Tailscale. It connects to your Mac's address on the tailnet. Tailscale is a separate app you install.</p>
 
       <h2>Zoes Cloud</h2>
@@ -25,7 +25,7 @@ import Legal from "../layouts/Legal.astro";
       <p>Signing a device out ends its session at once. Delete account, in the desktop app's settings, deletes the account with its sign-in identities, devices and machines, and signs every device out.</p>
 
       <h2>Notifications</h2>
-      <p>Push notifications and Live Activities go through a relay at <a href="https://push.zoes.app">push.zoes.app</a>, which the publisher operates on Cloudflare Workers. Versions before Zoes Cloud used push.getanywhere.dev. The relay holds the app's Apple Push key.</p>
+      <p>Push notifications and Live Activities go through a relay at <a href="https://push.zoes.app">push.zoes.app</a>, which the publisher operates on Cloudflare Workers. Earlier versions used push.getanywhere.dev. The relay holds the app's Apple Push key.</p>
       <p>The phone sends the relay its APNs device token, and the tokens used for Live Activities. The relay seals each token into a handle it gives back to the phone, and does not store tokens. The only records it keeps are rate counters, for each handle and each IP address, and deletes each one at most 15 minutes after its last use.</p>
       <p>Your Mac sends the notifications. The text of an alert is encrypted on the Mac with AES-256-GCM, under a key created on this phone and shared only with that Mac. A Notification Service Extension on the phone decrypts it. Until then, the relay and Apple can read the ciphertext, a fixed banner (the title is the app's name, and the body is a status such as "A session needs you"), a badge count, and an opaque id that is not the session's id. The session title, the project, and the line of the alert — which can include what a session asks to run, or the start of a reply — stay inside the ciphertext.</p>
       <p>Live Activity updates are not encrypted. They include session counts, statuses, one session's id, and, when the Lock Screen can answer that session, a request id. If you turn on Show Commands, they also include the verb and a short subject of the ask. A Live Activity started by push also includes the Mac's name and id, and the same kind of fixed banner. The relay and Apple can read all of that.</p>
