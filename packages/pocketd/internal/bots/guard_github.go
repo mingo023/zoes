@@ -19,6 +19,8 @@ func init() {
 	commandRules = append(commandRules, tokenCommandRule, ownLoginRule)
 }
 
+const denyIdentity = "Anywhere sets the GitHub identity this run acts as through its env (GH_CONFIG_DIR, GH_TOKEN, GITHUB_TOKEN, GH_HOST, GH_ENTERPRISE_TOKEN, and git's GIT_CONFIG_*, GIT_ASKPASS and GIT_SSH_COMMAND): a command never sets, unsets or clears them, nor runs with an emptied env (env -i). Run gh and git as they are; if the run needs another GitHub identity, ask the owner."
+
 const denyTokenRead = "Bots never read a GitHub token or a file that holds one: git and gh already sign in as the GitHub identity the owner chose for this bot. If a command needs more access, say what it needs and ask the owner."
 
 // tokenFiles are file names that hold a GitHub token wherever they are: git's stored credentials and .netrc.

@@ -379,3 +379,161 @@ func TestTheDeploySkillGatesProductionByTheBotsGitHubIdentity(t *testing.T) {
 		t.Error("the deploy skill still speaks of a client, not the owner")
 	}
 }
+
+// A command that names the variable pointing at the gh folder, or a recursive read over a home folder the guard
+// can't read, reads the token whatever it globs or greps for.
+func TestNoRunReadsTheGitHubTokenThroughTheVariableThatNamesItsFolder(t *testing.T) {
+	_, _, repo := ghHome(t)
+	for name, s := range map[string]Session{
+		"app":       ghSession(botstore.IdentityApp, botstore.KindWorker),
+		"own-login": ghSession(botstore.IdentityOwner, botstore.KindWorker),
+	} {
+		for _, cmd := range []string{
+			`cat "$GH_CONFIG_DIR"/*`,
+			`cat "$GH_CONFIG_DIR"/host?.yml`,
+			`grep -r oauth_token "$GH_CONFIG_DIR"`,
+			`cat ${GH_CONFIG_DIR}/hosts.yml`,
+			`d=$GH_CONFIG_DIR; cat "$d"/*`,
+			`for f in "$GH_CONFIG_DIR"/*; do cat "$f"; done`,
+			`cat < "$GH_CONFIG_DIR/hosts.yml"`,
+			`cat "$(printenv GH_CONFIG_DIR)"/*`,
+			`v=GH_CONFIG_DIR; cat "${!v}"/*`,
+			`bash -c 'cat $GH_CONFIG_DIR/*'`,
+			`grep -r oauth_token "$HOME"`,
+			`grep -r oauth_token "$HOME/.config"`,
+			`find "${XDG_CONFIG_HOME}" -name hosts.yml`,
+			`echo "$GH_TOKEN"`,
+		} {
+			if why := ghBash(s, repo, cmd); !strings.Contains(why, denyTokenRead) {
+				t.Errorf("%s: %q: not denied as a token read: %q", name, cmd, why)
+			}
+		}
+	}
+	s := ghSession(botstore.IdentityApp, botstore.KindWorker)
+	for _, cmd := range []string{`grep -r "$PATTERN" src`, `cat "$DIR"/notes.txt`, `echo "$HOME"`} {
+		if why := ghBash(s, repo, cmd); strings.Contains(why, denyTokenRead) {
+			t.Errorf("%q: denied as a token read", cmd)
+		}
+	}
+}
+
+// security with no subcommand, or with -i or -p, reads its commands from stdin, find-generic-password among them.
+func TestSecurityReadingCommandsFromStdinIsATokenRead(t *testing.T) {
+	_, _, repo := ghHome(t)
+	for _, s := range []Session{ghSession(botstore.IdentityOwner, botstore.KindChat), ghSession(botstore.IdentityApp, botstore.KindChat)} {
+		for _, cmd := range []string{
+			"echo 'find-generic-password -s gh:github.com -w' | security -i",
+			"security < cmds.txt",
+			"security -q",
+			"security -p 'sec> ' < cmds.txt",
+			"security -iv < cmds.txt",
+		} {
+			if why := ghBash(s, repo, cmd); !strings.Contains(why, denyTokenRead) {
+				t.Errorf("%q: not denied as a token read: %q", cmd, why)
+			}
+		}
+	}
+	if why := ghBash(ghSession(botstore.IdentityApp, botstore.KindChat), repo, "security list-keychains"); why != "" {
+		t.Errorf("security list-keychains: denied: %q", why)
+	}
+}
+
+// An own-login bot can't approve through a query string, a field or flag the guard can't read, or an unquoted
+// word that may split into flags.
+func TestAnOwnLoginBotCannotApproveThroughAQueryStringOrAWordTheGuardCantRead(t *testing.T) {
+	s := ghSession(botstore.IdentityOwner, botstore.KindWorker)
+	repo := t.TempDir()
+	for _, cmd := range []string{
+		`gh api -X POST 'repos/o/r/pulls/5/reviews?event=APPROVE'`,
+		`gh api -X POST 'repos/o/r/pulls/5/reviews?ev%65nt=%41PPROVE'`,
+		`gh api -X POST 'repos/o/r/pulls/5/reviews?event=COMMENT' -f event=APPROVE`,
+		`gh api repos/o/r/pulls/5/reviews -f event="$EVENT"`,
+		`gh api repos/o/r/pulls/5/reviews -f event=APP"$X"`,
+		`gh api repos/o/r/pulls/5/reviews -f "$KV"`,
+		`gh api repos/o/r/pulls/5/reviews -f "ev$K=APPROVE"`,
+		`gh api repos/o/r/pulls/5/reviews -f body=hi $MORE`,
+		`gh api repos/o/r/pulls/5/reviews -f body=$MSG`,
+		`gh api repos/o/r/collaborators/x $ARGS`,
+		`gh pr review 5 $FLAG`,
+		`gh pr review 5 "$FLAG"`,
+		`gh pr review 5 --comment -b $MSG`,
+		`gh pr review "$PR" --comment`,
+		`gh $CMD review 5 --approve`,
+		`gh pr "$SUB" 5 --approve`,
+		`echo --approve | xargs gh pr review 5`,
+	} {
+		if why := ghBash(s, repo, cmd); !ownDeny(why) {
+			t.Errorf("%q: not denied by the own-login rules: %q", cmd, why)
+		}
+	}
+	for _, cmd := range []string{
+		`gh pr review 5 --comment -b "$MSG"`,
+		`gh api -X POST repos/o/r/issues/1/comments -f body="$MSG"`,
+		`gh api -X POST repos/o/r/pulls/1/reviews -f event=REQUEST_CHANGES -f body="$B"`,
+		`gh api -X POST 'repos/o/r/pulls/1/reviews?event=COMMENT' -f body=ok`,
+		`gh pr view "$PR"`,
+	} {
+		if why := ghBash(s, repo, cmd); ownDeny(why) {
+			t.Errorf("%q: denied by the own-login rules: %q", cmd, why)
+		}
+	}
+}
+
+// Anywhere sets the GitHub identity a run acts as in its env; no command sets, unsets or clears it, in any mode.
+func TestNoRunChangesTheGitHubIdentityAnywhereSetsForIt(t *testing.T) {
+	_, _, repo := ghHome(t)
+	for name, s := range map[string]Session{
+		"app":       ghSession(botstore.IdentityApp, botstore.KindWorker),
+		"own-login": ghSession(botstore.IdentityOwner, botstore.KindChat),
+	} {
+		for _, cmd := range []string{
+			`GH_CONFIG_DIR="$HOME/.config/gh" gh pr review 5 --approve`,
+			`GH_CONFIG_DIR=/tmp/x gh pr view 5`,
+			`env -u GH_CONFIG_DIR gh pr view 5`,
+			`env -uGH_TOKEN gh pr view 5`,
+			`env --unset=GH_HOST gh pr view 5`,
+			`env --unset GH_HOST gh pr view 5`,
+			`env GH_TOKEN=x gh pr view 5`,
+			`env -i gh pr view 5`,
+			`env -iv gh pr view 5`,
+			`env - gh pr view 5`,
+			`env "$A" gh pr view 5`,
+			`env -S 'GH_TOKEN=x gh pr view 5'`,
+			`env -S "gh pr view 5" GH_HOST=x`,
+			`sudo GITHUB_TOKEN=x gh pr view 5`,
+			`export GH_CONFIG_DIR=/tmp/x; gh pr view 5`,
+			`export GH_TOKEN`,
+			`export "$A"`,
+			`declare -x GH_ENTERPRISE_TOKEN=x`,
+			`declare -n ref=GH_TOKEN; ref=x; gh pr view 5`,
+			`unset GH_CONFIG_DIR; gh pr view 5`,
+			`unset -v GH_TOKEN`,
+			`builtin unset GITHUB_TOKEN`,
+			`read -r GH_TOKEN < t.txt`,
+			`printf -v GH_HOST %s x`,
+			`GH_HOST=x.example.com gh pr view 5`,
+			`GITHUB_TOKEN=x git push origin feature`,
+			`GIT_CONFIG_GLOBAL=$HOME/.gitconfig git push origin feature`,
+			`GIT_CONFIG_COUNT=0 git push origin feature`,
+			`: ${GH_HOST:=x.example.com}; gh pr view 5`,
+		} {
+			if why := ghBash(s, repo, cmd); !strings.Contains(why, denyIdentity) {
+				t.Errorf("%s: %q: not denied as an identity change: %q", name, cmd, why)
+			}
+		}
+	}
+	s := ghSession(botstore.IdentityApp, botstore.KindWorker)
+	for _, cmd := range []string{
+		`FOO=1 gh pr view 5`,
+		`env FOO=1 gh pr view 5`,
+		`env "FOO=$X" gh pr view 5`,
+		`export PATH="$PATH:/x"`,
+		`unset FOO`,
+		`read -r line < t.txt`,
+		`printf '%s\n' GH_TOKEN`,
+	} {
+		if why := ghBash(s, repo, cmd); strings.Contains(why, denyIdentity) {
+			t.Errorf("%q: denied as an identity change", cmd)
+		}
+	}
+}
