@@ -215,9 +215,12 @@ impl Token {
 
     /// The colour painted now, as `0xRRGGBBAA`.
     pub fn rgba(self) -> u32 {
-        let look = Look::now();
+        self.painted(Look::now(), GLASS_ALPHA.load(Ordering::Relaxed))
+    }
+
+    fn painted(self, look: Look, glass: u32) -> u32 {
         let painted = self.paint(look, self.themed(look.dark));
-        if self.glass && look.dark && painted & 0xff == 0xff { scale_alpha(painted, GLASS_ALPHA.load(Ordering::Relaxed)) } else { painted }
+        if self.glass && look.dark && painted & 0xff == 0xff { scale_alpha(painted, glass) } else { painted }
     }
 
     /// The theme's colour in this appearance, ignoring the user's accent and diff colours.
@@ -1117,12 +1120,12 @@ pub fn window_background() -> WindowBackgroundAppearance {
 mod tests {
     use super::contrast::{over, ratio};
     use super::{
-        ACCENT, ACCENT_BG, ACCENT_LINK, ACCENT_SWATCHES, BRANDS, DIFF_ADD_BG, DIFF_ADD_TEXT, DIFF_DEL_TEXT, DIFF_DEL_WORD, FAILED, FAILED_TEXT, FILL_1, FILL_2,
-        FILL_3, FILL_4, GOAL_TEXT, HAIRLINE, INDIGO, Look, MATERIAL, MATRIX_CROSS, MATRIX_FULL, MODIFIED, NAV, ON_PRIMARY, ON_TEXT, PAGE, PIXEL_PACK, POPOVER,
-        PRIMARY, PROVIDER_NAMES, SELECTION, SEPARATOR, SEPARATOR_STRONG, SIDE, SPRING, SUCCESS, SUCCESS_TEXT, SURFACE, SURFACE_SUNKEN, SYN_COMMENT, SYN_FN,
-        SYN_KEYWORD, SYN_STRING, SYNTAX_THEMES, TEXT, TEXT_2, TEXT_3, TEXT_BODY, Token, WAITING, WAITING_TEXT, WHITE, WINDOW, WINDOW_SOLID, WORKING,
-        accent_rgba, glass_alpha, gradient_delay, gradient_opacity, highlight_theme_with, lit_at, material, material_icon, nav_rgba, pixel_icon,
-        provider_glyph, provider_name, provider_svg, scale_alpha, shows_through,
+        ACCENT, ACCENT_BG, ACCENT_LINK, ACCENT_SWATCHES, BRANDS, BUBBLE, DIFF_ADD_BG, DIFF_ADD_TEXT, DIFF_DEL_TEXT, DIFF_DEL_WORD, FAILED, FAILED_TEXT, FILL_1,
+        FILL_2, FILL_3, FILL_4, GOAL_TEXT, HAIRLINE, INDIGO, Look, MATERIAL, MATRIX_CROSS, MATRIX_FULL, MODIFIED, NAV, ON_PRIMARY, ON_TEXT, PAGE, PIXEL_PACK,
+        POPOVER, PRIMARY, PROVIDER_NAMES, SELECTION, SEPARATOR, SEPARATOR_STRONG, SIDE, SPRING, SUCCESS, SUCCESS_TEXT, SURFACE, SURFACE_SOLID, SURFACE_SUNKEN,
+        SYN_COMMENT, SYN_FN, SYN_KEYWORD, SYN_STRING, SYNTAX_THEMES, TEXT, TEXT_2, TEXT_3, TEXT_BODY, Token, WAITING, WAITING_TEXT, WHITE, WINDOW,
+        WINDOW_SOLID, WORKING, accent_rgba, glass_alpha, gradient_delay, gradient_opacity, highlight_theme_with, lit_at, material, material_icon, nav_rgba,
+        pixel_icon, provider_glyph, provider_name, provider_svg, scale_alpha, shows_through,
     };
     use gpui_kit::component::input::HighlightStyleResolver;
     use gpui_kit::{Hsla, SpringState, rgba};
@@ -1368,6 +1371,19 @@ mod tests {
         assert_eq!(scale_alpha(0x141414ff, glass_alpha(100)), 0x141414ff);
         assert_eq!(scale_alpha(0x141414ff, glass_alpha(40)), 0x14141466);
         assert_eq!(scale_alpha(0xebebeb1a, glass_alpha(0)), 0xebebeb00);
+    }
+
+    #[test]
+    fn a_glass_token_follows_the_dark_windows_opacity_and_nothing_else_does() {
+        let (dark, light) = (Look { dark: true, ..Look::default() }, Look::default());
+        for token in [SURFACE, SURFACE_SUNKEN, BUBBLE] {
+            assert_eq!(token.painted(dark, glass_alpha(100)), token.pick(true), "full opacity");
+            assert_eq!(token.painted(dark, glass_alpha(60)) & 0xff, glass_alpha(60), "60%");
+            assert_eq!(token.painted(light, glass_alpha(60)), token.pick(false), "light");
+        }
+        assert_eq!(SURFACE_SOLID.painted(dark, glass_alpha(60)), SURFACE_SOLID.pick(true), "solid stays solid");
+        let themed = Token::new(0xffffffff, 0xebebeb1a).glass();
+        assert_eq!(themed.painted(dark, glass_alpha(60)), 0xebebeb1a, "a translucent colour is not faded twice");
     }
 
     #[test]
