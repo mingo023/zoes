@@ -1,9 +1,13 @@
 package daemon
 
 import (
+	"fmt"
 	"log"
 	"strings"
 
+	"pocketd/internal/agent"
+	"pocketd/internal/botstore"
+	"pocketd/internal/proto"
 	"pocketd/internal/timeline"
 )
 
@@ -30,4 +34,68 @@ func headline(text string) string {
 		return string(r[:80])
 	}
 	return line
+}
+
+// Route is where a bot run's permission request goes (decision 5). Root is the chain root's session, where the
+// request shows and the Needs you holds; From names the asking bot ("from <bot>"); Approver is the person who
+// may answer, through one of their client connections only; Unattended is set when the root is an automation
+// run, whose requests are denied after broker.UnattendedTimeout.
+type Route struct {
+	Root       string
+	From       string
+	Approver   string
+	Unattended bool
+}
+
+// approvable says whether someone can answer r's requests: every client of this host is the owner's today, so
+// only the owner can.
+func approvable(r Route) bool { return r.Approver == botstore.Owner }
+
+// rootHold counts the member requests showing on a root, and the phase the root left for the first one.
+type rootHold struct {
+	open int
+	left string
+}
+
+// holdRoot shows root at Needs you for a member's request.
+func (d *Daemon) holdRoot(root *agent.Agent, req proto.PermissionRequest) {
+	d.mu.Lock()
+	if d.routed == nil {
+		d.routed = map[string]*rootHold{}
+	}
+	h := d.routed[root.ID()]
+	if h == nil {
+		h = &rootHold{left: root.Turn()}
+		d.routed[root.ID()] = h
+	}
+	h.open++
+	d.mu.Unlock()
+	root.NeedsYou()
+	root.SetActivity(fmt.Sprintf("Approve %s from %s", req.ToolName, req.FromBot))
+}
+
+// releaseRoot ends one member request on root; after the last, root goes back to the phase it left, unless
+// something else has moved it since.
+func (d *Daemon) releaseRoot(root *agent.Agent) {
+	d.mu.Lock()
+	h := d.routed[root.ID()]
+	if h == nil {
+		d.mu.Unlock()
+		return
+	}
+	if h.open--; h.open > 0 {
+		d.mu.Unlock()
+		return
+	}
+	delete(d.routed, root.ID())
+	d.mu.Unlock()
+	if root.Turn() != "needsYou" {
+		return
+	}
+	switch h.left {
+	case "working":
+		root.Unblocked()
+	case "idle", "done":
+		root.Clear()
+	}
 }
