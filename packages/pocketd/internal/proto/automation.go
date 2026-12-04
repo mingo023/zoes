@@ -95,6 +95,14 @@ type Automation struct {
 	CreatedBy string `json:"createdBy,omitempty"`
 	// Bound is the session a run posts into; one that closed gets a new session.
 	Bound string `json:"bound,omitempty"`
+	// BotID is the bot each run starts as; empty runs as no bot.
+	BotID string `json:"botId,omitempty"`
+	// CreatedByBot is the bot that made it through schedule_task; only that bot may change or delete it.
+	CreatedByBot string `json:"createdByBot,omitempty"`
+	// EnabledBy is the person who last turned it on (botstore.Owner today): the approver of a bot's runs.
+	EnabledBy string `json:"enabledBy,omitempty"`
+	// EnabledAt is when EnabledBy turned it on, unix ms.
+	EnabledAt int64 `json:"enabledAt,omitempty"`
 	// Webhook runs it on a POST to /hooks/<id>/<WebhookToken> on the loopback MCP port, signed with
 	// WebhookSecret (HMAC-SHA256 of the body, hex, in X-Anywhere-Signature) when one is set.
 	// A webhook-only automation has the schedule {"kind": "webhook"} and no next run.
