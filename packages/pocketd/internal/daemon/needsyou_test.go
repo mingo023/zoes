@@ -4,12 +4,14 @@ package daemon
 
 import (
 	"encoding/json"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"pocketd/internal/botstore"
 	"pocketd/internal/broker"
+	"pocketd/internal/statedb/dbtest"
 )
 
 // The person sees the text in the session's chat and the session waits at Needs you with its first line as activity.
@@ -227,4 +229,78 @@ func TestARequestWhoseRootIsGoneShowsOnTheMember(t *testing.T) {
 	}
 	d.Broker.Resolve(req.RequestID, broker.Answer{Decision: "deny"})
 	<-out
+}
+
+// chain is a PM chat run, a Tech Lead run it delegated, a worker of that run and an automation run, bound to
+// the sessions pm, tl, worker and seo.
+func chain(t *testing.T) *botstore.Store {
+	t.Helper()
+	state := t.TempDir()
+	s := botstore.Open(dbtest.Open(t, filepath.Join(t.TempDir(), "pocketd.db")), state, nil)
+	bot := func(name, access string) botstore.Bot {
+		b, err := s.CreateBot(botstore.Bot{Name: name, Access: access}, []byte("soul"), nil, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	run := func(spec botstore.RunSpec, agent string) botstore.Run {
+		r, err := s.NewRun(spec, "sid-"+agent, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if agent != "" {
+			if err := s.Bind(r.ID, "term-"+agent, agent); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return r
+	}
+	pm, tl, seo := bot("PM", "full"), bot("Tech Lead", "full"), bot("SEO", "ask")
+	root := run(botstore.RunSpec{BotID: pm.ID, Kind: botstore.KindChat, Approver: botstore.Owner}, "pm")
+	child := run(botstore.RunSpec{BotID: tl.ID, Kind: botstore.KindDelegated, Parent: root.ID}, "tl")
+	run(botstore.RunSpec{BotID: tl.ID, Kind: botstore.KindWorker, Parent: child.ID}, "worker")
+	run(botstore.RunSpec{BotID: seo.ID, Kind: botstore.KindAutomation, Automation: "auto-1", Access: "ask", Approver: botstore.Owner}, "seo")
+	unbound := run(botstore.RunSpec{BotID: pm.ID, Kind: botstore.KindChat, Approver: botstore.Owner}, "")
+	run(botstore.RunSpec{BotID: tl.ID, Kind: botstore.KindDelegated, Parent: unbound.ID}, "orphan")
+	return s
+}
+
+// A delegated member's request goes to the session of the run that started its chain, from the member, for the owner.
+func TestAMembersRunRoutesToItsChainRoot(t *testing.T) {
+	r, ok := BotRoute(chain(t))("tl")
+	if !ok || r != (Route{Root: "pm", From: "Tech Lead", Approver: botstore.Owner}) {
+		t.Fatalf("%+v %v", r, ok)
+	}
+}
+
+// A worker's request goes to the same root, from the bot whose worker it is.
+func TestAWorkerRoutesToItsChainRootFromItsBot(t *testing.T) {
+	r, ok := BotRoute(chain(t))("worker")
+	if !ok || r != (Route{Root: "pm", From: "Tech Lead", Approver: botstore.Owner}) {
+		t.Fatalf("%+v %v", r, ok)
+	}
+}
+
+// An automation run is its own root, and nobody watches it.
+func TestAnAutomationRunIsItsOwnUnattendedRoot(t *testing.T) {
+	r, ok := BotRoute(chain(t))("seo")
+	if !ok || r != (Route{Root: "seo", From: "SEO", Approver: botstore.Owner, Unattended: true}) {
+		t.Fatalf("%+v %v", r, ok)
+	}
+}
+
+// A run whose root has no session shows its request on itself, still for its approver.
+func TestARunWhoseRootHasNoSessionShowsOnItself(t *testing.T) {
+	r, ok := BotRoute(chain(t))("orphan")
+	if !ok || r != (Route{Root: "orphan", From: "Tech Lead", Approver: botstore.Owner}) {
+		t.Fatalf("%+v %v", r, ok)
+	}
+}
+
+// A session that is no bot's run is not routed: it asks as any session does.
+func TestASessionThatIsNoBotRunIsNotRouted(t *testing.T) {
+	if r, ok := BotRoute(chain(t))("plain"); ok {
+		t.Fatalf("routed: %+v", r)
+	}
 }
