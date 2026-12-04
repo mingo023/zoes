@@ -319,3 +319,23 @@ func TestACommandWhoseNameCantBeReadStillReadsNoToken(t *testing.T) {
 		}
 	}
 }
+
+// The deploy skill reads the run's GitHub identity, and in own-login mode gates production only by a second
+// login as required reviewer with self-review prevented and admin bypass off, else records the owner's
+// acceptance in NOTES.md. It speaks of the owner, never of a client.
+func TestTheDeploySkillGatesProductionByTheBotsGitHubIdentity(t *testing.T) {
+	b, err := os.ReadFile(filepath.Join("plugin", "skills", "deploy", "SKILL.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	skill := string(b)
+	for _, want := range []string{"ANYWHERE_BOTS_GITHUB_IDENTITY", "prevent_self_review", "can_admins_bypass",
+		"NOTES.md", "gh api user --jq .login", "triggering_actor"} {
+		if !strings.Contains(skill, want) {
+			t.Errorf("the deploy skill never says %q", want)
+		}
+	}
+	if strings.Contains(strings.ToLower(skill), "client") {
+		t.Error("the deploy skill still speaks of a client, not the owner")
+	}
+}
