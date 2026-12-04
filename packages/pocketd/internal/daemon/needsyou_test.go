@@ -150,14 +150,23 @@ func TestTheRootWaitsUntilTheLastMemberRequestIsAnswered(t *testing.T) {
 	}
 	first, second := hookAsking(d, tl, bashAsk), hookAsking(d, qa, bashAsk)
 	eventually(t, "two open requests", func() bool { return len(d.Broker.Open()) == 2 })
+	// Open() has no fixed order, so either member may be the one answered first.
+	answered := func() {
+		select {
+		case <-first:
+			first = nil
+		case <-second:
+			second = nil
+		}
+	}
 	open := d.Broker.Open()
 	d.Broker.Resolve(open[0].RequestID, broker.Answer{Decision: "allow"})
-	<-first
+	answered()
 	if s := root.Summary().Status; s != "needsYou" {
 		t.Fatalf("root %s with one request still open", s)
 	}
 	d.Broker.Resolve(open[1].RequestID, broker.Answer{Decision: "allow"})
-	<-second
+	answered()
 	if s := root.Summary().Status; s != "idle" {
 		t.Fatalf("root %s after both, want idle", s)
 	}
