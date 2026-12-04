@@ -1,0 +1,142 @@
+package statedb
+
+import (
+	"database/sql"
+	"io/fs"
+	"os"
+	"path"
+	"path/filepath"
+	"reflect"
+	"strconv"
+	"strings"
+	"testing"
+	"testing/fstest"
+
+	"pocketd/internal/sqlmigrate"
+)
+
+// upTo is the migrations numbered n or less: the schema of an older pocketd.
+func upTo(t *testing.T, n int) fs.FS {
+	t.Helper()
+	out := fstest.MapFS{}
+	names, err := fs.Glob(migrations, "migrations/*.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range names {
+		v, err := strconv.Atoi(strings.SplitN(path.Base(name), "_", 2)[0])
+		if err != nil {
+			t.Fatal(err)
+		}
+		if v <= n {
+			b, _ := fs.ReadFile(migrations, name)
+			out[name] = &fstest.MapFile{Data: b}
+		}
+	}
+	return out
+}
+
+// home0181 is a home whose pocketd.db a 0.1.81 pocketd wrote: a project, a Team in it, and two automations.
+func home0181(t *testing.T) string {
+	t.Helper()
+	home := t.TempDir()
+	os.MkdirAll(filepath.Join(home, "state"), 0o700)
+	db, err := sql.Open("sqlite", Path(home)+"?_pragma=foreign_keys(on)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	db.SetMaxOpenConns(1)
+	if err := sqlmigrate.Run(db, upTo(t, 8)); err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{
+		`INSERT INTO meta (key, value) VALUES ('imported_at', '1')`,
+		`INSERT INTO projects (id, path, position) VALUES ('p1', '/p', 0)`,
+		`INSERT INTO teams (id, project_id, kind, pm, terminal, created_at, position) VALUES ('team-a', 'p1', 'software-house', 'agent-1', 'term-1', 3, 0)`,
+		`INSERT INTO automations (id, project_id, name, prompt, provider, schedule, enabled, position) VALUES ('on', 'p1', 'On', 'x', 'claude', '{}', 1, 0), ('off', 'p1', 'Off', 'x', 'claude', '{}', 0, 1)`,
+	} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	return home
+}
+
+// A 0.1.81 Team becomes a Software house group with the same id, project, session and teams/ folder.
+func TestA0181TeamBecomesASoftwareHouseGroup(t *testing.T) {
+	db, err := Open(home0181(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var id, name, project, template, lead, identity, folder, pm, terminal string
+	var created int64
+	if err := db.QueryRow(`SELECT id, name, project_id, template, COALESCE(lead_bot, ''), github_identity, folder, pm, terminal, created_at FROM bot_groups`).
+		Scan(&id, &name, &project, &template, &lead, &identity, &folder, &pm, &terminal, &created); err != nil {
+		t.Fatal(err)
+	}
+	got := []any{id, name, project, template, lead, identity, folder, pm, terminal, created}
+	want := []any{"team-a", "Software house", "p1", "software-house", "", "app", "teams/team-a", "agent-1", "term-1", int64(3)}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("%v, want %v", got, want)
+	}
+	// The teams table stays for a rollback: a pocketd put back to main reads it at start.
+	var teams int
+	db.QueryRow(`SELECT COUNT(*) FROM teams`).Scan(&teams)
+	if teams != 1 {
+		t.Fatalf("%d teams left for a rollback, want 1", teams)
+	}
+}
+
+// An automation turned on before 009 counts as turned on by the owner; one that was off has nobody.
+func TestAnAutomationOnBefore009WasTurnedOnByTheOwner(t *testing.T) {
+	db, err := Open(home0181(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	rows, err := db.Query(`SELECT id, bot_id, created_by_bot, enabled_by, enabled_at FROM automations ORDER BY position`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var got []string
+	for rows.Next() {
+		var id, bot, by, enabledBy string
+		var at int64
+		rows.Scan(&id, &bot, &by, &enabledBy, &at)
+		got = append(got, strings.Join([]string{id, bot, by, enabledBy, strconv.FormatInt(at, 10)}, "|"))
+	}
+	if want := []string{"on|||owner|0", "off||||0"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("%q, want %q", got, want)
+	}
+}
+
+// The new tables take a bot, a group of it and a run, and refuse a second bot of the same name in any case.
+func TestTheBotTablesTakeABotAGroupAndARunAndRefuseADuplicateName(t *testing.T) {
+	db, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	for _, q := range []string{
+		`INSERT INTO bots (id, name, created_at, position) VALUES ('bot_a', 'PM', 1, 0)`,
+		`INSERT INTO bot_groups (id, name, folder, lead_bot, created_at, position) VALUES ('grp_a', 'G', 'groups/grp_a', 'bot_a', 1, 0)`,
+		`INSERT INTO group_members (group_id, bot_id, position) VALUES ('grp_a', 'bot_a', 0)`,
+		`INSERT INTO bot_runs (id, bot_id, kind, chain_root, identity, effective_mode, approver, session_id, created_at) VALUES ('run_a', 'bot_a', 'chat', 'run_a', 'app', 'ask', 'owner', 'sid', 1)`,
+	} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	if _, err := db.Exec(`INSERT INTO bots (id, name, created_at, position) VALUES ('bot_b', 'pm', 1, 1)`); err == nil {
+		t.Fatal("two bots named PM")
+	}
+	var access string
+	var first int
+	db.QueryRow(`SELECT access, first_run FROM bots WHERE id = 'bot_a'`).Scan(&access, &first)
+	if access != "ask" || first != 1 {
+		t.Fatalf("a new bot: access %q, first_run %d", access, first)
+	}
+}

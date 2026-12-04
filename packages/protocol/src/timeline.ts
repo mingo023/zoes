@@ -171,6 +171,7 @@ export type RestoreOutcome = (typeof RESTORE)[number];
 export const PermissionOption = Schema.Struct({ id: Schema.String, label: Schema.String });
 export type PermissionOption = typeof PermissionOption.Type;
 
+/** `fromAgentId` and `fromBot` are set when a member's request shows on its chain root: `agentId` is the root's session, `fromAgentId` the member that asked. */
 export const PermissionRequest = Schema.Struct({
   requestId: Schema.String,
   agentId: Schema.String,
@@ -178,5 +179,7 @@ export const PermissionRequest = Schema.Struct({
   detail: ToolDetail,
   options: Schema.optional(Schema.Array(PermissionOption)),
   feedback: Schema.optional(Schema.Boolean),
+  fromAgentId: Schema.optional(Schema.String),
+  fromBot: Schema.optional(Schema.String),
 });
 export type PermissionRequest = typeof PermissionRequest.Type;

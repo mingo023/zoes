@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"pocketd/internal/bots"
+	"pocketd/internal/botstore"
 	"pocketd/internal/gitcmd"
 	"pocketd/internal/proto"
 	"pocketd/internal/providers"
@@ -16,11 +17,13 @@ import (
 // Kickoff is a new PM's first prompt, so its chat opens with the PM's greeting.
 const Kickoff = "The client just opened this chat. Introduce yourself and ask what they want built."
 
-// PMSpec is the launch of Team t's PM: a claude chat as the PM, in its project's main checkout, at access
+// PMSpec is the launch of Team t's PM, its lead bot: a claude chat in its project's main checkout, at access
 // (full when empty: the client hired the team to work without asking; the guard and GitHub hold the lines).
-func PMSpec(t proto.Team, access string) proto.LaunchSpec {
+func PMSpec(t proto.Team, lead botstore.Bot, access string) proto.LaunchSpec {
 	return proto.LaunchSpec{Project: t.Project, Checkout: proto.Checkout{Worktree: t.Project}, Provider: providers.Claude.ID,
-		Access: cmp.Or(access, "full"), Prompt: Kickoff, Chat: true, Bot: &bots.Bot{Role: bots.PM, Team: t.ID}}
+		Access: cmp.Or(access, "full"), Prompt: Kickoff, Chat: true,
+		Bot: &bots.Bot{Role: bots.Role(lead.TemplateKey), Team: t.ID, ID: lead.ID, Name: lead.Name,
+			Kind: botstore.KindChat, Group: t.ID, Approver: botstore.Owner}}
 }
 
 // Scratch makes the folder a Team made with no project works in, as the desktop makes one for a session sent
