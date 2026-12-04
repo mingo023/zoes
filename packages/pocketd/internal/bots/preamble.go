@@ -2,7 +2,11 @@ package bots
 
 import (
 	"embed"
+	"errors"
 	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -25,9 +29,10 @@ func rule(name string) string {
 
 // Roster is one group a bot is in, as its preamble shows it. Group.Folder is absolute here.
 type Roster struct {
-	Group   botstore.Group
-	Members []botstore.Bot
-	Leads   bool // this bot leads the group
+	Group     botstore.Group
+	Members   []botstore.Bot
+	Leads     bool              // this bot leads the group
+	Summaries map[string]string // bot id -> the first line of that bot's SOUL.md, shown beside its name
 }
 
 // PreambleInput is everything a run's preamble says; WritePreamble gathers it.
@@ -113,6 +118,9 @@ func roster(self botstore.Bot, groups []Roster) string {
 			if len(tags) > 0 {
 				b.WriteString(" (" + strings.Join(tags, ", ") + ")")
 			}
+			if s := r.Summaries[m.ID]; s != "" && m.ID != self.ID {
+				b.WriteString(`: their SOUL.md opens "` + s + `"`)
+			}
 			b.WriteString("\n")
 		}
 	}
@@ -143,4 +151,95 @@ func notes(memory string) string {
 		b.WriteString("\n> " + strings.TrimRight(line, "\r\n"))
 	}
 	return b.String()
+}
+
+// WritePreamble renders run's preamble from the store and the bot folders and writes it to
+// <state>/bot-runs/<run.ID>/preamble.md (0600) by one rename, so a claude starting meanwhile never reads half of it.
+// It returns that path. Launch and resume both call it, so an edited soul, note or roster shows at the next start.
+// The file sits outside the bot's folder, so a bot can't edit what it is told.
+func WritePreamble(state string, s *botstore.Store, run botstore.Run) (string, error) {
+	if run.ID == "" || run.ID == "." || run.ID == ".." || filepath.Base(run.ID) != run.ID {
+		return "", fmt.Errorf("bots: run id %q can't name a folder", run.ID)
+	}
+	bot, err := s.Bot(run.BotID)
+	if err != nil {
+		return "", fmt.Errorf("bots: run %s: %w", run.ID, err)
+	}
+	folder := botstore.BotDir(state, bot.ID)
+	soul, err := readIfThere(filepath.Join(folder, "SOUL.md"))
+	if err != nil {
+		return "", err
+	}
+	memory, err := readIfThere(filepath.Join(folder, "MEMORY.md"))
+	if err != nil {
+		return "", err
+	}
+	groups, err := s.GroupsOf(bot.ID)
+	if err != nil {
+		return "", err
+	}
+	summaries := map[string]string{}
+	rosters := make([]Roster, 0, len(groups))
+	for _, g := range groups {
+		members, err := s.Members(g.ID)
+		if err != nil {
+			return "", err
+		}
+		for _, m := range members {
+			if _, ok := summaries[m.ID]; ok {
+				continue
+			}
+			soul, err := readIfThere(filepath.Join(botstore.BotDir(state, m.ID), "SOUL.md"))
+			if err != nil {
+				return "", err
+			}
+			summaries[m.ID] = opening(soul)
+		}
+		leads := g.LeadBot == bot.ID
+		g.Folder = botstore.GroupDir(state, g)
+		rosters = append(rosters, Roster{Group: g, Members: members, Leads: leads, Summaries: summaries})
+	}
+	text := Preamble(PreambleInput{Bot: bot, Run: run, Folder: folder, Soul: soul, Memory: memory, Groups: rosters})
+
+	dir := filepath.Join(state, "bot-runs", run.ID)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", err
+	}
+	f, err := os.CreateTemp(dir, ".preamble-*")
+	if err != nil {
+		return "", err
+	}
+	defer os.Remove(f.Name()) // nothing left to remove once renamed
+	if _, err := f.WriteString(text); err != nil {
+		f.Close()
+		return "", err
+	}
+	if err := f.Close(); err != nil {
+		return "", err
+	}
+	path := filepath.Join(dir, "preamble.md")
+	if err := os.Rename(f.Name(), path); err != nil {
+		return "", err
+	}
+	return path, nil
+}
+
+// readIfThere is the file's text, or "" when it doesn't exist.
+func readIfThere(path string) (string, error) {
+	b, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return "", nil
+	}
+	return string(b), err
+}
+
+// opening is a soul's first line with text in it, a heading's # marks dropped: what the roster shows beside a
+// member's name.
+func opening(soul string) string {
+	for line := range strings.Lines(soul) {
+		if line = strings.TrimSpace(strings.TrimLeft(strings.TrimSpace(line), "#")); line != "" {
+			return line
+		}
+	}
+	return ""
 }
