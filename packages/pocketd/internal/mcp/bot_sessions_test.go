@@ -124,3 +124,13 @@ func TestABotCannotRewriteAMessageTheUserQueued(t *testing.T) {
 	}
 	f.ok(t, "anywhere_queue", `{"threadId":"kid","action":"cancel","entryId":"`+q[0].ID+`"}`)
 }
+
+// The user linked a host, so only the user's own sessions unlink it; a bot runs at full access, so access is no
+// guard there.
+func TestABotCannotUnlinkAHost(t *testing.T) {
+	f := newFixtureAs(t, "working", "full")
+	botCaller(f, orch.Hop{Caller: pmRun, Root: "parent"})
+	if sc, isErr := f.call(t, "anywhere_environment_unlink", `{"environmentId":"env_1"}`); !isErr || errorCode(sc) != orch.CodeForbidden {
+		t.Fatalf("unlink = %v", sc)
+	}
+}
