@@ -19,6 +19,7 @@ import (
 	"pocketd/internal/acp"
 	"pocketd/internal/agent"
 	"pocketd/internal/bots"
+	"pocketd/internal/botstore"
 	"pocketd/internal/broker"
 	"pocketd/internal/catalog"
 	"pocketd/internal/gitcmd"
@@ -58,6 +59,10 @@ type Host struct {
 	PRs func(ctx context.Context, tree string) *proto.PR
 	// CloseTerminal ends a terminal here and its processes; nil leaves terminals be.
 	CloseTerminal func(id string)
+	// Bots is the bot store, read for hand-offs; nil on a host with no bots.
+	Bots *botstore.Store
+	// NeedsYou raises Needs you on an agent with a text for the owner (the daemon's primitive).
+	NeedsYou func(agentID, text string)
 
 	engine *orch.Engine
 	models sync.Map // kind -> func() listing
@@ -332,7 +337,8 @@ func (h *Host) launch(e orch.Effect, p orch.LaunchPayload, bot *bots.Bot) (map[s
 		if name == "" {
 			name = "task"
 		}
-		base := h.head(p.Cwd)
+		// A task that names its project has no cwd: its worktree starts from that project's HEAD.
+		base := h.head(cmp.Or(p.Cwd, project))
 		spec.Checkout = proto.Checkout{New: &proto.NewWorktree{Name: name, Base: base, AutoName: true, ForAgent: true}}
 	case "existing_worktree":
 		spec.Checkout = proto.Checkout{Worktree: p.Worktree}
@@ -355,24 +361,111 @@ func (h *Host) launch(e orch.Effect, p orch.LaunchPayload, bot *bots.Bot) (map[s
 	return map[string]any{"childId": r.AgentID, "targetId": r.AgentID}, nil
 }
 
-// bot is the Bot p hires, in its parent's Team when the parent is in one; nil when p hires none. A Bot's child
-// is always a Bot, so a launch under one that hires none is refused (the engine refuses it first).
+// Hop is the bot store's verdict on session handing work to name (orch.Engine.Bots): the session's run, the member
+// the name resolves to among the bots it shares a group with, and the chain check's refusal with bot names in it.
+// "dev" and no name start a worker. A session with no run gets no caller, and naming a bot from it is not_a_member.
+func (h *Host) Hop(session, name string) orch.Hop {
+	worker := name == "" || name == "dev"
+	var run botstore.Run
+	err := botstore.ErrUnknown
+	if h.Bots != nil {
+		run, err = h.Bots.RunOfAgent(session)
+	}
+	if err != nil {
+		if worker {
+			return orch.Hop{}
+		}
+		return orch.Hop{Err: &botstore.HopError{Code: botstore.CodeNotAMember, To: name}}
+	}
+	hop := orch.Hop{Caller: &run, Root: run.Agent}
+	if root, err := h.Bots.Root(run); err == nil && root.Agent != "" {
+		hop.Root = root.Agent
+	}
+	from := h.botName(run.BotID)
+	if worker {
+		hop.Group = run.Group
+		if e := botstore.CheckHop(run, "", true); e != nil {
+			e.From = from
+			hop.Err = e
+		}
+		return hop
+	}
+	target, err := h.Bots.Find(run.BotID, name)
+	if err != nil {
+		// A worker hears that it is a leaf before it hears who is not a member.
+		e := botstore.CheckHop(run, "", true)
+		if e == nil {
+			e = &botstore.HopError{Code: botstore.CodeNotAMember}
+		}
+		e.From, e.To = from, name
+		hop.Err = e
+		return hop
+	}
+	group, shares, err := h.Bots.Shares(run.BotID, target.ID)
+	if e := botstore.CheckHop(run, target.ID, shares && err == nil); e != nil {
+		e.From, e.To = from, target.Name
+		hop.Err = e
+		// A loop or a too-deep hop still names the member it was for; a non-member names none.
+		if e.Code != botstore.CodeNotAMember {
+			hop.Target = target.ID
+		}
+		return hop
+	}
+	hop.Target, hop.Group = target.ID, group
+	return hop
+}
+
+// HopRefused raises Needs you on the chain's root, naming the hop the chain check refused (orch.Engine.Refused).
+func (h *Host) HopRefused(hop orch.Hop) {
+	if h.NeedsYou == nil || hop.Err == nil || hop.Root == "" {
+		return
+	}
+	h.NeedsYou(hop.Root, fmt.Sprintf("%s could not hand work to %s (%s): %s", hop.Err.From, cmp.Or(hop.Err.To, "a worker"), hop.Err.Code, hop.Err.Error()))
+}
+
+// botName is a bot's name for a message; its id when the store has no such bot.
+func (h *Host) botName(id string) string {
+	if b, err := h.Bots.Bot(id); err == nil && b.Name != "" {
+		return b.Name
+	}
+	return id
+}
+
+// bot is the bot a launch runs as: a new delegated run of the member p.BotID under the parent's run, a worker of
+// the parent's run when it names no member, or nil when the parent is no bot. A launch under a bot always runs as
+// one, so a bot parent with no run launches nothing, and neither does a launch 0.1.81 queued to hire a role. The
+// membership is checked again here: a queued task can start long after it was decided.
 func (h *Host) bot(p orch.LaunchPayload) (*bots.Bot, error) {
-	var parent *proto.Bot
+	var run *botstore.Run
+	if h.Bots != nil && p.Parent != "" {
+		if r, err := h.Bots.RunOfAgent(p.Parent); err == nil {
+			run = &r
+		}
+	}
+	parentBot := false
 	if p.Parent != "" {
 		if a, err := h.Registry.Get(p.Parent); err == nil {
-			parent = a.Summary().Bot
+			parentBot = a.Summary().Bot != nil
 		}
 	}
 	switch {
-	case p.Bot != "" && parent != nil:
-		return &bots.Bot{Role: bots.Role(p.Bot), Team: parent.Team}, nil
-	case p.Bot != "":
-		return &bots.Bot{Role: bots.Role(p.Bot)}, nil
-	case parent != nil:
-		return nil, &orch.Failure{Code: orch.CodeInvalid, Message: bots.Unhired().Error()}
+	case run == nil && (parentBot || p.BotID != ""):
+		return nil, &orch.Failure{Code: orch.CodeForbidden, Message: "This bot session has no run record, so it can't hand work on; tell the owner to restart it"}
+	case run == nil && p.Bot != "" && p.Bot != "dev":
+		return nil, &orch.Failure{Code: orch.CodeInvalid, Message: "This hand-off was asked for before bots had names; ask for it again by the member's name"}
+	case run == nil:
+		return nil, nil
+	case p.BotID == "":
+		return &bots.Bot{ID: run.BotID, Kind: botstore.KindWorker, Parent: run.ID, Group: run.Group}, nil
 	}
-	return nil, nil
+	group, shares, err := h.Bots.Shares(run.BotID, p.BotID)
+	if err != nil {
+		return nil, &orch.Failure{Code: orch.CodeUnavailable, Message: err.Error()}
+	}
+	if !shares {
+		return nil, &orch.Failure{Code: botstore.CodeNotAMember, Message: (&botstore.HopError{Code: botstore.CodeNotAMember, To: h.botName(p.BotID)}).Error()}
+	}
+	return &bots.Bot{ID: p.BotID, Kind: botstore.KindDelegated, Parent: run.ID, Group: group}, nil
 }
 
 // firstPrompt is what a session started from a context block is first told: the block, then the prompt.
