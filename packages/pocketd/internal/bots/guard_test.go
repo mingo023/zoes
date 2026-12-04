@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"strings"
 	"testing"
@@ -362,7 +363,7 @@ func TestASessionsBotIsReadFromItsClaudesArgv(t *testing.T) {
 		{[]string{"zsh", "-c", "pocketd guard /s/teams"}, nil},
 	} {
 		got := SessionBot(c.argv)
-		if (got == nil) != (c.want == nil) || got != nil && *got != *c.want {
+		if !reflect.DeepEqual(got, c.want) {
 			t.Errorf("%v: %+v, want %+v", c.argv, got, c.want)
 		}
 	}

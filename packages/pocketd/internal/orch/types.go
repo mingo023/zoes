@@ -195,8 +195,12 @@ type Delegation struct {
 	ClientRequestID string `json:"clientRequestId,omitempty"`
 	Environment     string `json:"environmentId,omitempty"`
 	HostProject     string `json:"hostProject,omitempty"`
-	// Bot is the Software house role the child was hired as; empty for one that is no Bot.
-	Bot       string `json:"bot,omitempty"`
+	// Bot is the member name the caller gave, or for a task from before bots had ids the Software house role the
+	// child was hired as; empty for one that is no Bot.
+	Bot string `json:"bot,omitempty"`
+	// BotID is the bot the child runs as, by bots.id: the member a bot handed the job to. Empty for a worker (it
+	// runs as its parent's bot) and for a child that is no bot.
+	BotID     string `json:"botId,omitempty"`
 	CreatedAt int64  `json:"createdAt"`
 	SettledAt int64  `json:"settledAt,omitempty"`
 }
