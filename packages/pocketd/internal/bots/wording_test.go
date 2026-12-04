@@ -53,3 +53,22 @@ func TestTheProcessHandsWorkToMembersByNameAndRepoWorkToWorkers(t *testing.T) {
 		t.Errorf("agency-process says client %d times; it speaks of the owner and names the souls' word once", n)
 	}
 }
+
+var pmWord = regexp.MustCompile(`\bPM\b`)
+
+func TestTheSharedSkillsSpeakOfTheOwnerAndTheGroupFolder(t *testing.T) {
+	for _, name := range []string{"spec", "qa-report", "mockups"} {
+		text := skill(t, name)
+		if !strings.Contains(text, "group folder") {
+			t.Errorf("%s does not name the group folder", name)
+		}
+		if strings.Contains(strings.ToLower(text), "team folder") {
+			t.Errorf("%s still says team folder", name)
+		}
+		for _, w := range []*regexp.Regexp{clientWord, devWord, pmWord, hireWord} {
+			if m := w.FindString(text); m != "" {
+				t.Errorf("%s still says %q", name, m)
+			}
+		}
+	}
+}
