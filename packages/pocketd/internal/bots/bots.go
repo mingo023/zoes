@@ -85,9 +85,20 @@ func ids(specs []Spec) string {
 	return strings.Join(out, ", ")
 }
 
-// Bot is a session's place in the Software house: its role, and the Team it works for. A Bot hired by a
-// session outside any Team has no Team, and so no team folder.
+// Bot is who a session runs as. pocketd fills it at launch from the bot record and the run record
+// (internal/botstore); a client can never send one. Role, Team and Name are what summary.bot shows the shipped
+// desktop: the bot's member key in its template, its first Software house group, and its name.
 type Bot struct {
-	Role Role   `json:"role"`
-	Team string `json:"team,omitempty"`
+	Role Role   `json:"role,omitempty"` // template member key: summary.bot.role
+	Team string `json:"team,omitempty"` // first Software house group: summary.bot.team
+	ID   string `json:"id,omitempty"`   // bot id; "" only in a 0.1.81 saved state
+	Name string `json:"name,omitempty"` // bot name: summary.bot.name
+	Run  string `json:"run,omitempty"`  // run record id; empty on a new launch, launch fills it
+	// A new run's inputs (botstore.RunSpec), read only when Run is "".
+	Kind       string   `json:"kind,omitempty"`
+	Parent     string   `json:"parent,omitempty"` // parent run id
+	Group      string   `json:"group,omitempty"`
+	Automation string   `json:"automation,omitempty"`
+	Approver   string   `json:"approver,omitempty"`
+	Tools      []string `json:"tools,omitempty"`
 }
