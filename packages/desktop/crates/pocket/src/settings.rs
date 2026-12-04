@@ -173,7 +173,7 @@ impl Section {
                 "Crash reports and usage statistics. Both are off unless you turn them on, and Zoes never sends what you type, your code, or anything from your terminals."
             }
             Section::Agents => "The agent providers you use, and what a new session starts with.",
-            Section::Accounts => "Agent sign-ins on each machine, and the one new agents start on.",
+            Section::Accounts => "The selected account is where new agents start, per agent on each machine.",
             Section::Automations => "Defaults for new automations, and what happens to runs the Mac missed.",
             Section::Cloud => "An optional account that lets your machines and phones find each other.",
             Section::Phone => "Phones that can follow your sessions and answer for you.",
@@ -386,6 +386,7 @@ pub struct Settings {
     pub(crate) cloud_tick: Option<(i64, Task<()>)>,
     pub(crate) monitor: monitor::Monitor,
     pub(crate) projects: projects::View,
+    pub(crate) accounts_view: accounts::View,
     pub(crate) banners_denied: bool,
     /// What has the keyboard as of this frame, for the fields that ring while they have it.
     focused: Option<FocusHandle>,
@@ -456,6 +457,8 @@ impl Settings {
         subs.extend(monitor_subs);
         let (projects, projects_subs) = projects::View::new(window, cx);
         subs.extend(projects_subs);
+        let (accounts_view, accounts_sub) = accounts::View::new(window, cx);
+        subs.push(accounts_sub);
         let (keyboard, keyboard_subs) = keybindings::Keyboard::new(window, cx);
         subs.extend(keyboard_subs);
         let (launch, launch_subs) = provider::LaunchFields::new(store, window, cx);
@@ -484,6 +487,7 @@ impl Settings {
             cloud_tick: None,
             monitor,
             projects,
+            accounts_view,
             banners_denied: false,
             focused: None,
             dev_urls: HashMap::new(),
@@ -687,7 +691,7 @@ impl Settings {
     pub(crate) fn innermost(&self, cx: &App) -> Layer {
         innermost(
             self.menu.is_some() || self.swatch.is_some(),
-            self.side.hosts.form.as_ref().is_some_and(|f| f.open) || self.side.hosts.edit.as_ref().is_some_and(|e| e.host.is_some()),
+            self.side.hosts.form.as_ref().is_some_and(|f| f.open) || self.side.hosts.edit.as_ref().is_some_and(|e| e.host.is_some()) || self.signing_in(),
             self.keyboard.recording.is_some(),
             !self.search.read(cx).value().is_empty(),
         )
@@ -1306,6 +1310,7 @@ impl Settings {
         match section {
             Section::Provider(i) => self.provider_actions(i, cx),
             Section::Hosts if !self.side.hosts.read_only => vec![self.add_machine_button(cx)],
+            Section::Accounts => self.accounts_actions(cx),
             _ => Vec::new(),
         }
     }
@@ -1388,8 +1393,13 @@ impl Settings {
         };
         let actions = if searching { Vec::new() } else { self.page_actions(section, cx) };
         let advanced = (!searching).then(|| self.advanced_toggle(section, cx)).flatten();
-        // The Machines table, cards and process list need the room a dashboard does: a 968px column.
+        // The Machines table, cards and process list need the room a dashboard does: a 968px column. An account row needs its usage column.
         let wide = section == Section::Hosts && !searching;
+        let width = match section {
+            _ if wide => 1032.,
+            Section::Accounts if !searching => 836.,
+            _ => 704.,
+        };
         let bar = drag_area(ui::page_bar()).h(px(56.)).border_b(px(0.5)).border_color(SEPARATOR);
         let bar = if wide {
             // Its title and Add machine line up with the table, 4px inside its edges, and its height puts the table 70px down.
@@ -1410,15 +1420,7 @@ impl Settings {
         };
         let hero = (!searching && has_hero(section)).then(|| hero(section, self.subtitle(section).unwrap_or_default()));
         let column = div().flex().flex_col().children(hero).child(column.w_full());
-        let column = column
-            .w_full()
-            .max_w(px(if wide { 1032. } else { 704. }))
-            .px(px(32.))
-            .pt(px(if wide { 0. } else { 22. }))
-            .pb(px(96.))
-            .flex()
-            .flex_col()
-            .gap(px(22.));
+        let column = column.w_full().max_w(px(width)).px(px(32.)).pt(px(if wide { 0. } else { 22. })).pb(px(96.)).flex().flex_col().gap(px(22.));
         ui::page(div())
             .when(self.side.washed, |d| d.rounded(px(crate::spaces::wash::CARD_RADIUS)))
             .relative()
@@ -1451,6 +1453,9 @@ impl Render for Settings {
             self.sync_filter_hints(window, cx);
         }
         self.focused = window.focused(cx);
+        if self.section == Section::Accounts {
+            self.sync_accounts_hint(window, cx);
+        }
         let page = self.settings_page(cx);
         div().size_full().relative().child(page)
     }
@@ -1461,7 +1466,9 @@ impl Settings {
     pub(crate) fn modal(&mut self, page_left: f32, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         // The desktop asks for these before Settings renders this frame.
         self.focused = window.focused(cx);
-        self.machine_sheet((window.viewport_size().height.as_f32() * machines::SHEET_DROP, page_left), cx).map(IntoElement::into_any_element)
+        let machine = self.machine_sheet((window.viewport_size().height.as_f32() * machines::SHEET_DROP, page_left), cx);
+        let sign_in = self.sign_in_sheet(cx).filter(|_| self.signing_in());
+        (machine.is_some() || sign_in.is_some()).then(|| div().absolute().inset_0().children(machine).children(sign_in).into_any_element())
     }
 }
 
@@ -1561,8 +1568,15 @@ impl Desktop {
                 (s.menu, s.account_menu, s.swatch) = (None, None, None);
                 cx.notify();
             }),
-            Layer::Sheet if self.fleet.form.open => self.close_add_host(window, cx),
-            Layer::Sheet => self.close_edit_host(cx),
+            Layer::Sheet => {
+                if !self.settings.update(cx, |s, cx| s.cancel_sign_in(cx)) {
+                    if self.fleet.form.open {
+                        self.close_add_host(window, cx);
+                    } else {
+                        self.close_edit_host(cx);
+                    }
+                }
+            }
             Layer::Recording => self.settings.update(cx, |s, cx| {
                 s.keyboard.stop();
                 cx.notify();

@@ -136,7 +136,16 @@ fn facts(items: Vec<Div>) -> AnyElement {
 
 /// The last minute's chart, kept to the card's foot when a neighbour in its row is taller.
 fn minute(values: Vec<f32>, ages: Vec<f32>, max: f32, accent: Token) -> [AnyElement; 1] {
-    [div().mt_auto().h(px(44.)).w_full().px(px(6.)).pt(px(6.)).rounded(px(8.)).bg(FILL_1).child(bars(values, ages, max, accent.into())).into_any_element()]
+    [div()
+        .mt_auto()
+        .h(px(44.))
+        .w_full()
+        .px(px(6.))
+        .pt(px(6.))
+        .rounded(px(8.))
+        .bg(SURFACE_SUNKEN)
+        .child(bars(values, ages, max, accent.into()))
+        .into_any_element()]
 }
 
 fn pct(value: Option<f32>) -> String {
