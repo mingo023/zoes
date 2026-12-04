@@ -39,6 +39,8 @@ public enum Caps {
     public static let hosts = "hosts.v1"
     /// The Software house: the team verbs (owner only) and `team.list`. The phone doesn't speak it yet.
     public static let bots = "bots.v1"
+    /// Generic bots, read side: `bot.list` and `group.list`. The phone doesn't speak it yet.
+    public static let botsV2 = "bots.v2"
     /// On a cloud machine's TLS port: `cloud.token {token}` keeps the link past its token's expiry.
     public static let cloud = "cloud.v1"
 
