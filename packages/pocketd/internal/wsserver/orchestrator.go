@@ -241,6 +241,9 @@ func (c *conn) orchestrated(m proto.ClientMessage) (bool, error) {
 	case "agent.close":
 		_, err := e.DispatchWait(orch.Command{Kind: orch.CmdSessionClose, Session: m.AgentID}, promptWait)
 		return true, failureReply(err)
+	case "agent.rename":
+		_, err := e.DispatchWait(orch.NewCommand("", orch.CmdSessionRename, m.AgentID, orch.TitlePayload{Title: m.Title}), promptWait)
+		return true, failureReply(err)
 	case "agent.pin":
 		action := "unpin"
 		if m.Pinned {

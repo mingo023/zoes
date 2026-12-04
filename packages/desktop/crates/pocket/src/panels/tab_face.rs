@@ -44,6 +44,7 @@ impl Desktop {
                 Some(a) => Kind::Agent {
                     agent: a.id.clone(),
                     provider: a.provider.clone(),
+                    bot: a.bot.is_some(),
                     name: self.agent_name(&a.provider),
                     state: Status::of(a).map(|s| state(s, 0, 0)),
                 },
@@ -71,7 +72,7 @@ enum Kind {
     Web { id: u64, loading: bool, text: String },
     Commit { text: String },
     File { path: String, text: String, totals: Option<(usize, usize)>, unsaved: bool },
-    Agent { agent: String, provider: String, name: String, state: Option<ui::State> },
+    Agent { agent: String, provider: String, name: String, state: Option<ui::State>, bot: bool },
     Shell { text: String, mark: Mark },
 }
 
@@ -100,9 +101,9 @@ impl Lead {
                 .child(label(text).when(preview, |d| d.italic()))
                 .children(totals.map(|(added, removed)| ui::meta_diff(added, removed, 11.)))
                 .children(unsaved.then(|| dot(6., TEXT_2))),
-            Kind::Agent { agent, provider, name, state } => {
+            Kind::Agent { agent, provider, name, state, bot } => {
                 let mark = ui::indicator(id(format!("tab-mark:{agent}")), state);
-                row.child(lead(provider_icon(&provider, 13., ink).into_any_element())).child(label(name)).children(mark)
+                row.child(lead(icon(agent_glyph(bot, &provider), 13., ink).into_any_element())).child(label(name)).children(mark)
             }
             Kind::Shell { text, mark } => {
                 let mark = match mark {
@@ -113,5 +114,21 @@ impl Lead {
                 row.child(lead(icon("prompt", 13., TEXT_3).into_any_element())).child(label(text)).child(mark)
             }
         }
+    }
+}
+
+/// A session tab's lead glyph: a Bot shows the bot icon, every other session its provider's logo.
+pub(super) fn agent_glyph(bot: bool, provider: &str) -> &'static str {
+    if bot { "bot" } else { provider_glyph(provider) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::agent_glyph;
+
+    #[test]
+    fn a_bots_tab_shows_the_bot_icon_and_any_other_session_its_providers_logo() {
+        assert_eq!(agent_glyph(true, "claude"), "bot");
+        assert_eq!(agent_glyph(false, "claude"), theme::provider_glyph("claude"));
     }
 }

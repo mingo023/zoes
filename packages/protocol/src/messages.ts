@@ -119,6 +119,7 @@ export const ClientMessage = Schema.Union(
     options: Schema.optional(Schema.Record({ key: Schema.String, value: Schema.String })),
   }),
   Schema.Struct({ type: Schema.Literal("agent.pin"), id: Schema.String, agentId: Schema.String, pinned: Schema.Boolean }),
+  Schema.Struct({ type: Schema.Literal("agent.rename"), id: Schema.String, agentId: Schema.String, title: Schema.String }),
   Schema.Struct({
     type: Schema.Literal("agent.view"),
     id: Schema.String,

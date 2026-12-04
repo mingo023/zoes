@@ -25,6 +25,7 @@ var Needs = map[string]Scope{
 	"ws:agent.close":          Drive,
 	"ws:agent.settings":       Drive,
 	"ws:agent.pin":            Drive,
+	"ws:agent.rename":         Drive,
 	"ws:agent.btw":            Drive,
 	"ws:agent.remote_control": Drive,
 	"ws:agent.delegations":    Observe,

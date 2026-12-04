@@ -403,6 +403,16 @@ extension ClientMessage {
         }
     }
 
+    /// `agent.rename`: the title a client gives a session, which pocketd keeps over the provider's own.
+    public struct AgentRename: Codable, Hashable, Sendable {
+        public var agentId: String
+        public var title: String
+        public init(agentId: String, title: String) {
+            self.agentId = agentId
+            self.title = title
+        }
+    }
+
     /// `agent.view` and `agent.seen`.
     public struct AgentIds: Codable, Hashable, Sendable {
         public var agentIds: [String]
