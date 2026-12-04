@@ -324,7 +324,8 @@ impl Settings {
             .gap(px(8.))
             .child(self.accounts_filter(&query, cx))
             .children((machines.len() > 1).then(|| self.machine_picker(&machines, &scope, cx)));
-        let found = list::match_line(&rows, &machines, &scope, &query).map(|line| div().ml(px(2.)).text_size(px(12.)).text_color(TEXT_3).child(line));
+        let found =
+            list::match_line(&rows, &machines, &scope, &query).map(|line| div().ml(px(2.)).mb(px(-7.)).text_size(px(12.)).text_color(TEXT_3).child(line));
         let policies: Vec<Div> = self
             .side
             .accounts

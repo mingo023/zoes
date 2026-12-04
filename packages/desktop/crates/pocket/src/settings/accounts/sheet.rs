@@ -51,7 +51,7 @@ impl Settings {
         let sheet = ui::sheet(div().w(px(520.)).flex().flex_col())
             .rounded(px(R_DIALOG))
             .occlude()
-            .child(div().px(px(20.)).pt(px(16.)).pb(px(18.)).flex().flex_col().gap(px(12.)).child(head).child(body))
+            .child(div().px(px(20.)).pt(px(16.)).pb(px(18.)).flex().flex_col().gap(px(14.)).child(head).child(body))
             .child(foot);
         Some(
             div()
@@ -158,7 +158,7 @@ impl Settings {
                 .text_color(TEXT_BODY)
                 .children(lines.into_iter().map(|l| div().min_h(px(18.)).child(l)))
         });
-        div().flex().flex_col().gap(px(12.)).child(status).children(device).child(actions).child(div().flex().child(toggle)).children(output)
+        div().flex().flex_col().gap(px(16.)).child(status).children(device).child(actions).child(div().flex().child(toggle)).children(output)
     }
 }
 
