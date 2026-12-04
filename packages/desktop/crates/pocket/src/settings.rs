@@ -394,6 +394,7 @@ pub struct Settings {
     pub(crate) account_menu: Option<String>,
     pub(crate) host: host::Host,
     pub(crate) cloud: ::agents::cloud::Account,
+    pub(crate) sign_in: crate::sign_in::SignIn,
     /// Redraws the sign-in's countdown each second, for the code that expires at this time.
     pub(crate) cloud_tick: Option<(i64, Task<()>)>,
     /// The dialog asking which machine gives up its relay slot.
@@ -495,6 +496,7 @@ impl Settings {
             account_menu: None,
             host,
             cloud: Default::default(),
+            sign_in: crate::sign_in::SignIn::new(),
             cloud_tick: None,
             relay_full: None,
             add_machine: None,

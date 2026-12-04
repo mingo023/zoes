@@ -21,6 +21,7 @@ for spec in "$@"; do
     settings-projects*|settings-hosts*) scenario=sessions extra=FIXTURE_HOST_FILES=1 ;;
     automations-empty*) scenario=sessions extra=FIXTURE_NO_AUTOMATIONS=1 ;;
     settings-cloud-signed-in*) scenario=sessions extra=FIXTURE_CLOUD=in ;;
+    sign-in*) scenario=sessions extra=FIXTURE_CLOUD=out ;;
     settings-cloud-failed*) scenario=sessions extra=FIXTURE_CLOUD=failed ;;
     settings-cloud-kicked*) scenario=sessions extra=FIXTURE_CLOUD=kicked ;;
     settings-phone-signed-in*) scenario=sessions extra=FIXTURE_CLOUD=in ;;

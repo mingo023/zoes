@@ -42,7 +42,7 @@ const RICH: &str = "Plan for the **parser** fix, see https://docs.rs/nom and [th
 const RICH_SENT: &str = "Fix the **parser**, see [the notes](https://example.com/notes)\n- [x] read `lexer.rs`\n```rust\nfn quiet() {}\n```";
 const RICH_FILE: &str = "/repo/docs/Parser notes.pdf";
 
-const STEPS: [(&str, Step); 385] = [
+const STEPS: [(&str, Step); 387] = [
     ("session", session),
     ("chat", chat_session),
     ("delegate", |d, window, cx| {
@@ -680,6 +680,11 @@ const STEPS: [(&str, Step); 385] = [
         d.refresh_cloud_on_open(cx);
     }),
     ("cloud-sign-in", |d, _, cx| d.cloud_ask(agents::cloud::Verb::Login, cx)),
+    ("gate-github", |d, _, cx| d.pick_provider(crate::sign_in::Provider::GitHub, cx)),
+    ("gate-failed", |d, _, cx| {
+        d.settings.update(cx, |s, _| s.sign_in.attempt = crate::sign_in::Attempt::Failed { provider: Some(crate::sign_in::Provider::GitHub), reason: None });
+        cx.notify();
+    }),
     ("cloud-delete-confirm", |d, _, cx| d.ask(crate::desktop::chrome::Confirm::DeleteCloudAccount("lena-okafor".into()), cx)),
     ("cloud-notice-again", |d, _, cx| {
         d.store.cloud_notice_at = None;

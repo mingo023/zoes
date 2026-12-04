@@ -38,6 +38,7 @@ mod removal;
 mod renames;
 mod settings;
 mod sidebar;
+mod sign_in;
 mod slide;
 mod spaces;
 mod star;

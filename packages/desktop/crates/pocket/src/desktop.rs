@@ -790,8 +790,10 @@ impl Render for Desktop {
         self.sync_browser(window, cx);
         self.sync_videos(cx);
         let welcome = self.welcome_view(now, reduce_motion, window, cx);
-        // The welcome hides the app until it fades, so the app isn't built, and what animates in it asks for no frames.
-        let shown = !self.first_run.welcome.as_ref().is_some_and(|w| w.read(cx).covers());
+        // The app isn't built while the welcome or the sign-in covers it, so what animates in it asks for no frames.
+        let gate = self.sync_sign_in(window, cx);
+        let shown = gate == crate::sign_in::Gate::Open && !self.first_run.welcome.as_ref().is_some_and(|w| w.read(cx).covers());
+        let sign_in = self.sign_in_view(gate, cx);
         let settings = self.screen == Screen::Settings;
         if settings {
             self.sync_settings(cx);
@@ -943,6 +945,7 @@ impl Render for Desktop {
             .children(consent)
             .children(shown.then(|| self.chat_offers(cx)))
             .children(shown.then(|| self.chat_select_offer(cx)).flatten())
+            .children(sign_in)
             .children(welcome)
     }
 }
