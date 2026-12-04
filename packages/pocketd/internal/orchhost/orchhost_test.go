@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"pocketd/internal/agent"
 	"pocketd/internal/hub"
-	"reflect"
 	"runtime"
 	"strings"
 	"testing"

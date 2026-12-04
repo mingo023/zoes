@@ -33,7 +33,7 @@ func botCaller(f *fixture, verdict orch.Hop) func() []string {
 	}
 }
 
-func launched(t *testing.T, f *fixture) orch.LaunchPayload {
+func launchedChild(t *testing.T, f *fixture) orch.LaunchPayload {
 	t.Helper()
 	eventually(t, "the child to launch", func() bool { return len(f.eff.launches()) == 1 })
 	var p orch.LaunchPayload
@@ -46,7 +46,7 @@ func TestABotHandsWorkToAMemberByName(t *testing.T) {
 	f := newFixture(t)
 	asked := botCaller(f, orch.Hop{Caller: pmRun, Target: "bot_qa", Group: "grp_1", Root: "parent"})
 	f.ok(t, "delegate_task", `{"task":"Test the login form","bot":"QA"}`)
-	if p := launched(t, f); p.Agent != "claude" || p.Bot != "QA" || p.BotID != "bot_qa" || p.Parent != "parent" {
+	if p := launchedChild(t, f); p.Agent != "claude" || p.Bot != "QA" || p.BotID != "bot_qa" || p.Parent != "parent" {
 		t.Fatalf("launch = %+v", p)
 	}
 	if got := asked(); !slices.Equal(got, []string{"parent/QA"}) {
@@ -82,7 +82,7 @@ func TestABotsWorkerRunsOnClaudeHere(t *testing.T) {
 		}
 	}
 	f.ok(t, "delegate_task", `{"task":"Build task 1"}`)
-	if p := launched(t, f); p.Agent != "claude" || p.BotID != "" {
+	if p := launchedChild(t, f); p.Agent != "claude" || p.BotID != "" {
 		t.Fatalf("worker launch = %+v", p)
 	}
 }
@@ -98,7 +98,7 @@ func TestABotInNoProjectNamesTheRepo(t *testing.T) {
 		}
 	}
 	f.ok(t, "delegate_task", `{"task":"x","project":"/work/site"}`)
-	if p := launched(t, f); p.Project != "/work/site" || p.Cwd != "" {
+	if p := launchedChild(t, f); p.Project != "/work/site" || p.Cwd != "" {
 		t.Fatalf("launch = %+v", p)
 	}
 }
