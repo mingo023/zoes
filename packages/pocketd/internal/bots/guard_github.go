@@ -277,9 +277,10 @@ func globRoot(pattern string) string {
 // still reaches GitHub as the owner.
 
 const (
-	denyOwnApprove = "Bots never approve a pull request. This bot acts on GitHub as the owner, so its approval would count as the owner's own: report that the pull request is ready for the owner's review instead."
-	denyOwnWrite   = "This bot acts on GitHub as the owner, so the guard lets it change GitHub only by pushing a branch of its own, opening or editing a pull request or issue, commenting and labelling. Ask the owner to do this themselves: "
-	denyOwnUnread  = "This bot acts on GitHub as the owner, and the guard could not read where this command writes on GitHub, so it is denied. Use gh pr, gh issue, or a gh api call with its endpoint, method and fields written out."
+	denyOwnApprove    = "Bots never approve a pull request. This bot acts on GitHub as the owner, so its approval would count as the owner's own: report that the pull request is ready for the owner's review instead."
+	denyOwnWrite      = "This bot acts on GitHub as the owner, so the guard lets it change GitHub only by pushing a branch of its own, opening or editing a pull request or issue, commenting and labelling. Ask the owner to do this themselves: "
+	denyOwnUnreadName = "This bot acts on GitHub as the owner, and the guard cannot check a command whose name it cannot read. Write the command name literally (gh, curl, git, ...), not through a variable or a substitution."
+	denyOwnUnread     = "This bot acts on GitHub as the owner, and the guard could not read where this command writes on GitHub, so it is denied. Use gh pr, gh issue, or a gh api call with its endpoint, method and fields written out."
 )
 
 // ownLogin is whether s acts on GitHub as the owner: an owner-identity run, or no run at all (fail closed).
@@ -287,10 +288,14 @@ func ownLogin(s Session) bool {
 	return s.Run == nil || s.Run.Identity == botstore.IdentityOwner
 }
 
-// ownLoginRule denies an own-login run a GitHub write off the allow-list, by gh, curl, wget or httpie.
+// ownLoginRule denies an own-login run a GitHub write off the allow-list, by gh, curl, wget or httpie, and a
+// command whose name the guard can't read (args[0] == ""), since it may be any of them.
 func ownLoginRule(s Session, args []string) string {
 	if len(args) == 0 || !ownLogin(s) {
 		return ""
+	}
+	if args[0] == "" {
+		return denyOwnUnreadName
 	}
 	name, rest := filepath.Base(args[0]), args[1:]
 	switch name {
