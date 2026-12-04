@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"pocketd/internal/bots"
 	"pocketd/internal/orch"
 	"pocketd/internal/proto"
 	"pocketd/internal/registry"
@@ -324,7 +325,19 @@ func schedule(c *Call, s Schedules, id string) (proto.Automation, error) {
 	return a, nil
 }
 
+// ownerOnly refuses a Bot a tool whose work later runs as the user, the way decide.go refuses a Bot a thread
+// or a fork. Reading and listing stay open to a Bot.
+func ownerOnly(c *Call) error {
+	if c.Caller.Bot == nil {
+		return nil
+	}
+	return fail(orch.CodeForbidden, bots.AsUser().Error())
+}
+
 func scheduleTask(ctx context.Context, c *Call) (any, error) {
+	if err := ownerOnly(c); err != nil {
+		return nil, err
+	}
 	var p struct {
 		ID            string          `json:"id"`
 		Name          string          `json:"name"`
@@ -431,6 +444,9 @@ func listSchedules(ctx context.Context, c *Call) (any, error) {
 }
 
 func deleteSchedule(ctx context.Context, c *Call) (any, error) {
+	if err := ownerOnly(c); err != nil {
+		return nil, err
+	}
 	var p struct {
 		ID string `json:"id"`
 	}
@@ -451,6 +467,9 @@ func deleteSchedule(ctx context.Context, c *Call) (any, error) {
 }
 
 func runScheduleNow(ctx context.Context, c *Call) (any, error) {
+	if err := ownerOnly(c); err != nil {
+		return nil, err
+	}
 	var p struct {
 		ID string `json:"id"`
 	}
