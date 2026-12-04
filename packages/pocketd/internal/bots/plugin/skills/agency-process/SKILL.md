@@ -31,13 +31,13 @@ The team folder is not the repository. Code lives in the project's git repositor
 6. **QA.** The PM hires QA, who runs the app from the feature PR's branch, tests every acceptance criterion and writes `qa.md` with screenshots (`software-house:qa-report`). Failures go back to a Dev, then to QA again.
 7. **Staging.** The PM hires DevOps to deploy the branch to staging (`software-house:deploy`).
 8. **Demo and acceptance.** The PM sends the client the staging link and the QA report with its screenshots, and asks them to accept.
-9. **Go-live.** If the request ships to production, the PM asks the client to press Merge on the feature PR themselves; merging to `main` runs `deploy-production`. The PM and the bots never merge to `main` and never deploy production. For a staging-only request, the request ends at acceptance.
+9. **Go-live.** If the request ships to production, the PM asks the client to press Merge on the feature PR themselves; merging to `main` runs `deploy-production`, which waits for the client's approval in GitHub. The PM and the bots never merge to `main`, and never dispatch or approve a production deploy. For a staging-only request, the request ends at acceptance.
 
 Skip a step only when it has nothing to do (no UI means no Designer). Never skip the client's approval of the spec, or QA.
 
 ## Hiring (PM only)
 
-Hire with the `delegate_task` tool from the `anywhere` MCP server: `{"task": "<brief>", "bot": "<role>", "title": "<slug>: <what>", "isolation": "worktree"|"shared", "mode": "async"}`. Roles: `tech-lead`, `dev`, `designer`, `qa`, `devops`. `orchestrator_capabilities` lists them.
+Hire with the `delegate_task` tool from the `anywhere` MCP server: `{"task": "<brief>", "bot": "<role>", "title": "<slug>: <what>", "isolation": "worktree"|"shared", "mode": "async"}`. Roles: `tech-lead`, `dev`, `designer`, `qa`, `devops`. `orchestrator_capabilities` lists them. Always name `bot`: a bot's `delegate_task` without it is refused, so every session a bot starts is a bot of its team.
 
 - **The brief is the hired bot's only prompt.** It must stand alone: name the slug, the files to read in the team folder (`requests/<slug>/spec.md`, `design.md`, `mockups/`), the branch to start from and to target, what to deliver, and where.
 - **Isolation.** `worktree` (the default) gives the bot a new git worktree from your HEAD: use it for every Dev (one task each, so they run in parallel), for QA and DevOps (they check out a branch), and for the Tech Lead when it reviews or edits the feature branch. `shared` runs in your checkout: fine for the Designer and for the Tech Lead's design work, which only write to the team folder.

@@ -529,7 +529,7 @@ func (e *Engine) session(tx *Tx, id string) (*Session, error) {
 		}
 		return &live, nil
 	}
-	s.Status, s.Access, s.Agent, s.Project, s.Cwd, s.Worktree, s.Title = live.Status, live.Access, live.Agent, live.Project, live.Cwd, live.Worktree, live.Title
+	s.Status, s.Access, s.Agent, s.Project, s.Cwd, s.Worktree, s.Title, s.Bot = live.Status, live.Access, live.Agent, live.Project, live.Cwd, live.Worktree, live.Title, live.Bot
 	if live.Conversation != "" {
 		s.Conversation = live.Conversation
 	}

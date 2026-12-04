@@ -8,7 +8,7 @@ description: How DevOps deploys a request to staging with the project's GitHub A
 Deploys run only through the project's GitHub Actions, never from your machine. Two workflows:
 
 - `deploy-staging` (`.github/workflows/deploy-staging.yml`): deploys any branch to staging. Runs on `workflow_dispatch`, uses the GitHub Environment `staging`.
-- `deploy-production` (`.github/workflows/deploy-production.yml`): deploys only `main` to production. Runs on `push` to `main`, uses the GitHub Environment `production`, whose protection rules (required reviewer: the client) gate it.
+- `deploy-production` (`.github/workflows/deploy-production.yml`): deploys only `main` to production. Runs on `push` to `main`, and its deploy job always has `environment: production`, whose protection rules (required reviewer: the client) gate it.
 
 ## Deploy a branch to staging
 
@@ -20,7 +20,14 @@ Deploys run only through the project's GitHub Actions, never from your machine. 
 
 ## Production
 
-You never deploy production. No `gh workflow run` of `deploy-production`, no manual deploy commands against production hosting. Production runs when the client merges the feature PR to `main`; the PM asks the client to do that. The guard denies production workflow runs and pushes to `main`.
+You never deploy production. No `gh workflow run` of `deploy-production`, no manual deploy commands against production hosting, and you never approve a production deployment. Production runs when the client merges the feature PR to `main` and approves the run; the PM asks the client to do that. The guard denies production workflow runs and pushes to `main`.
+
+The `production` environment is what makes the client's approval required: the team's GitHub App can run workflows, and the ruleset on `main` does not stop a workflow dispatch. So before the first build for a project, check it:
+
+1. `gh api repos/{owner}/{repo}/environments/production --jq '{reviewers: [.protection_rules[] | select(.type == "required_reviewers") | .reviewers[].reviewer.login], branches: .deployment_branch_policy}'`
+2. `gh api repos/{owner}/{repo}/environments/production/deployment-branch-policies --jq '[.branch_policies[].name]'`
+
+It is right when the environment exists, the client is a required reviewer, `custom_branch_policies` is true and the only branch policy is `main`. Otherwise stop and tell the PM exactly what the client must turn on: GitHub repo, Settings, Environments, `production` (New environment if missing), Required reviewers: tick it and add themselves, Deployment branches and tags: Selected branches and tags, add `main` only, Save. Nothing deploys to production until they have.
 
 ## Secrets
 
@@ -33,7 +40,7 @@ Secrets live only in GitHub Environments. You never see, ask for, print or store
 
 - Read what exists first: other workflows, Dockerfile, hosting config (`vercel.json`, `fly.toml`, `render.yaml`, …), how the app builds and starts.
 - Write both workflows with an `environment:` per job, a build step matching how the project builds, and the deploy step for the chosen hosting.
-- GitHub can dispatch a workflow only once it is on the default branch. So open a separate setup PR into `main` with the workflows and hosting config, and tell the PM what the client must do: create the `staging` and `production` environments, add themselves as required reviewer on `production`, add the named secrets, then merge the setup PR. Merging it starts a `deploy-production` run that waits for their approval; say so.
+- GitHub can dispatch a workflow only once it is on the default branch. So open a separate setup PR into `main` with the workflows and hosting config, and tell the PM what the client must do: create the `staging` and `production` environments, on `production` add themselves as required reviewer and allow deployments from `main` only, add the named secrets, then merge the setup PR. Merging it starts a `deploy-production` run that waits for their approval; say so.
 
 ## Proposing hosting when there is none
 
