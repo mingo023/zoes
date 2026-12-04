@@ -332,7 +332,7 @@ impl Sidebar {
                     .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SidebarEvent::OpenChanges)))
                     .into_any_element()
             });
-            Some(ui::row_trail(beside(diff, bot), vec![button], open))
+            Some(ui::row_trail(beside(bot, diff), vec![button], open))
         } else {
             (f.menus || f.bot).then(|| ui::row_trail(bot, vec![button], open))
         };
