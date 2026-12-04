@@ -28,6 +28,8 @@ public enum ServerMessage: Codable, Hashable, Sendable {
     case namingFailed(NamingFailed)
     case localList(LocalList)
     case teamList(TeamList)
+    case botList(BotList)
+    case groupList(GroupList)
     case automations(Automations)
     case board(Board)
     case projectList(ProjectList)
@@ -101,6 +103,8 @@ public enum ServerMessage: Codable, Hashable, Sendable {
         case "naming.failed": self = .namingFailed(try NamingFailed(from: decoder))
         case "local.list": self = .localList(try LocalList(from: decoder))
         case "team.list": self = .teamList(try TeamList(from: decoder))
+        case "bot.list": self = .botList(try BotList(from: decoder))
+        case "group.list": self = .groupList(try GroupList(from: decoder))
         case "automations": self = .automations(try Automations(from: decoder))
         case "board": self = .board(try Board(from: decoder))
         case "project.list": self = .projectList(try ProjectList(from: decoder))
@@ -177,6 +181,8 @@ public enum ServerMessage: Codable, Hashable, Sendable {
         case .namingFailed(let m): try m.encode(to: encoder)
         case .localList(let m): try m.encode(to: encoder)
         case .teamList(let m): try m.encode(to: encoder)
+        case .botList(let m): try m.encode(to: encoder)
+        case .groupList(let m): try m.encode(to: encoder)
         case .automations(let m): try m.encode(to: encoder)
         case .board(let m): try m.encode(to: encoder)
         case .projectList(let m): try m.encode(to: encoder)
@@ -250,6 +256,8 @@ public enum ServerMessage: Codable, Hashable, Sendable {
         case .namingFailed: "naming.failed"
         case .localList: "local.list"
         case .teamList: "team.list"
+        case .botList: "bot.list"
+        case .groupList: "group.list"
         case .automations: "automations"
         case .board: "board"
         case .projectList: "project.list"
