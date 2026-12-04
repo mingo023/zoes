@@ -53,6 +53,7 @@ import (
 	"pocketd/internal/ops"
 	"pocketd/internal/owners"
 	"pocketd/internal/pairing"
+	"pocketd/internal/peer"
 	"pocketd/internal/proc"
 	"pocketd/internal/proto"
 	"pocketd/internal/providers"
