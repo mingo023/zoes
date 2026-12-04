@@ -43,6 +43,7 @@ func TestTheGuardDeniesWhatTheClientDoesAndLetsTheRestThrough(t *testing.T) {
 		deny      string
 	}{
 		{"a merge", "gh pr merge 12 --squash", onFeature, denyMerge},
+		{"a merge left to happen on its own", "gh pr merge 12 --auto --squash", onFeature, denyMerge},
 		{"a merge in another repo", "gh -R o/r pr merge 12", onFeature, denyMerge},
 		{"a merge after a check", "gh pr checks 12 && gh pr merge 12", onFeature, denyMerge},
 		{"a merge in an if", "if gh pr merge 12 --squash; then echo merged; fi", onFeature, denyMerge},
@@ -72,6 +73,7 @@ func TestTheGuardDeniesWhatTheClientDoesAndLetsTheRestThrough(t *testing.T) {
 		{"main moved through GraphQL", `gh api graphql -f query='mutation { updateRef(input: {refId: "R", oid: "0"}) { clientMutationId } }'`, onFeature, denyMain},
 		{"a push to main", "git push origin main", onFeature, denyMain},
 		{"a push to master by refspec", "git push origin HEAD:refs/heads/master", onFeature, denyMain},
+		{"a push of HEAD to main by refspec", "git push origin HEAD:main", onFeature, denyMain},
 		{"a forced push to main", "git -C /w push -f origin +feat:main", onFeature, denyMain},
 		{"a push to heads/main", "git push origin feat:heads/main", onFeature, denyMain},
 		{"a push deleting main", "git push origin :main", onFeature, denyMain},
@@ -135,6 +137,7 @@ func TestTheGuardDeniesWhatTheClientDoesAndLetsTheRestThrough(t *testing.T) {
 		{"words about merging", "echo 'gh pr merge is for the client'", onFeature, ""},
 		{"a heredoc about merging", "cat > notes.md <<'EOF'\ngh pr merge 12\nEOF", onFeature, ""},
 		{"a local merge", "git merge --no-ff feat/login", onMain, ""},
+		{"a day's work on a branch", "git apply fix.patch && git commit -am 'Fix the login form' && git push", onFeature, ""},
 	} {
 		got := Guard(Call{Tool: "Bash", Input: bash(c.cmd), Cwd: "/w", Agent: "software-house:dev"}, Session{Teams: "/state/teams", Git: c.git})
 		if c.deny == denyUnread && !strings.HasPrefix(got, denyUnread) || c.deny != denyUnread && got != c.deny {
