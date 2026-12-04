@@ -414,8 +414,9 @@ impl Settings {
     }
 
     /// Moves the list to the machine a project was just added on, so it shows.
-    pub(crate) fn follow_added(&mut self, host: Option<String>) {
+    pub(crate) fn follow_added(&mut self, host: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
         self.projects.scope = self.projects.scope.after_add(host);
+        self.clear_project_filter(window, cx);
     }
 
     pub(super) fn machine(&self, host: &Option<String>) -> Option<&Machine> {
@@ -654,10 +655,9 @@ impl Settings {
         let machine = self.machine(&card.host);
         let reachable = machine.is_some_and(|m| m.state.reachable());
         let host_name = machine.map_or_else(|| card.host.clone().unwrap_or_default(), |m| m.name.clone());
-        let picks = card
-            .picks
-            .iter()
-            .map(|(provider, name)| div().flex().flex_none().items_center().gap(px(5.)).child(provider_icon(provider, 12., TEXT_3)).child(name.clone()));
+        let picks = card.picks.iter().map(|(provider, name)| {
+            div().min_w_0().flex().items_center().gap(px(5.)).child(provider_icon(provider, 12., TEXT_3)).child(div().truncate().child(name.clone()))
+        });
         let path = match hosts::split(&card.path) {
             (None, path) => tilde(path),
             (Some(_), path) => path.to_string(),
