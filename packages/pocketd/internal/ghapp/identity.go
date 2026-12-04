@@ -29,13 +29,13 @@ const nothing = "/dev/null"
 // one a token in the user's own .zshenv comes back through.
 var zshFiles = []string{".zshenv", ".zprofile", ".zshrc", ".zlogin"}
 
-// author is the commit author of a Bot with no App to be: its role, never a person.
-func author(role string) (string, string) {
-	name := strings.TrimSpace(role)
+// author is the commit author of a bot with no App to be: its name, never a person.
+func author(name string) (string, string) {
+	name = strings.TrimSpace(name)
 	if name == "" {
 		name = "Bot"
 	}
-	return name + " (Anywhere Software house)", "anywhere-bots@users.noreply.github.com"
+	return name + " (Anywhere)", "anywhere-bots@users.noreply.github.com"
 }
 
 // NoCreds is a Bot with no GitHub credentials and no folder of its own to be isolated in: no token in its
@@ -49,11 +49,11 @@ func NoCreds(role, why string) Env {
 		"GIT_COMMITTER_NAME=" + name, "GIT_COMMITTER_EMAIL=" + email}}
 }
 
-// AppEnv runs a Bot's git and gh as the App's bot user, out of its own folder dir: git asks helper for its
-// credentials for github.com and only it, with the repository's path so the token is that repository's
-// installation's, even for an ssh remote, which it rewrites to https; gh reads the token from ghConfig; it
-// commits as the bot user.
-func AppEnv(dir, helper, ghConfig string, bot Bot) Env {
+// AppEnv runs a bot's git and gh as the App, out of its own folder dir: git asks helper for its credentials
+// for github.com and only it, with the repository's path so the token is that repository's, even for an ssh
+// remote, which it rewrites to https; gh reads the token from ghConfig; it commits as "<name> (Anywhere)" with
+// the App's bot user's email, which GitHub links to the App.
+func AppEnv(dir, helper, ghConfig string, app Bot, name string) Env {
 	git := [][2]string{
 		// An empty helper first drops every helper the user's git config set, such as the Keychain's.
 		{"credential.https://github.com.helper", ""},
@@ -62,7 +62,11 @@ func AppEnv(dir, helper, ghConfig string, bot Bot) Env {
 		{"url.https://github.com/.insteadOf", "git@github.com:"},
 		{"url.https://github.com/.insteadOf", "ssh://git@github.com/"},
 	}
-	return botEnv(dir, ghConfig, git, bot.Login(), bot.Email(), Mode+"=app")
+	who := app.Login()
+	if n := strings.TrimSpace(name); n != "" {
+		who = n + " (Anywhere)"
+	}
+	return botEnv(dir, ghConfig, git, who, app.Email(), Mode+"=app")
 }
 
 // noCredsEnv is AppEnv's opposite out of the same kind of folder: the same isolation from the user's git,
