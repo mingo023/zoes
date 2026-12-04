@@ -167,8 +167,9 @@ impl Desktop {
         match self.outbox.worktree_inspect(&asked.tree) {
             Some(request) => {
                 if !asked.quiet {
-                    let branch = self.worktrees.values().flatten().find(|w| w.path == asked.tree).map_or("", |w| w.branch.as_str());
-                    let removal = removal_of(asked.project.clone(), asked.tree.clone(), branch, self.store.worktree.delete_branch);
+                    let listed = self.listed_trees(&asked.project).into_iter().flatten();
+                    let branch = listed.chain(self.worktrees.values().flatten().cloned()).find(|w| w.path == asked.tree).map_or_else(String::new, |w| w.branch);
+                    let removal = removal_of(asked.project.clone(), asked.tree.clone(), &branch, self.store.worktree.delete_branch);
                     self.ask(Confirm::DeleteWorktree { removal, takes: None }, cx);
                 }
                 self.removals.asked.insert(request, asked);
@@ -206,6 +207,9 @@ impl Desktop {
             }
             self.ask(Confirm::DeleteWorktree { removal, takes: Some(takes) }, cx);
         } else if let Some(open) = waiting {
+            if self.removals.running(&open.tree) {
+                return self.close_overlay(window, cx);
+            }
             self.hold_confirm(Confirm::DeleteWorktree { removal: keep_choice(&open, removal), takes: Some(takes) }, cx);
         }
         cx.notify();
