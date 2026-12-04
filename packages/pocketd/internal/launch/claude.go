@@ -4,6 +4,7 @@ import (
 	"errors"
 	"slices"
 
+	"pocketd/internal/bots"
 	"pocketd/internal/proto"
 	"pocketd/internal/providers"
 	"pocketd/internal/state"
@@ -29,6 +30,34 @@ const allowBypass = "--allow-dangerously-skip-permissions"
 // can switch to it whatever it launched or resumed at, and its text as it
 // streams, which the transcript holds only once a block is whole.
 var chatFlags = []string{"-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--permission-prompt-tool", "stdio", allowBypass}
+
+// Bots is where a Bot's claude finds the Software house: the plugin pocketd extracted, and the folder that
+// holds every Team's folder.
+type Bots struct{ Plugin, Teams string }
+
+// flags run claude as b, when it starts and when it resumes: its role's agent from the plugin, which brings
+// the agent's prompt, model and skills, and in a Team the team folder and the line that names it.
+func (bs Bots) flags(b bots.Bot) []string {
+	argv := []string{"--plugin-dir", bs.Plugin, "--agent", b.Role.Agent()}
+	if b.Team != "" {
+		dir := bots.TeamDir(bs.Teams, b.Team)
+		argv = append(argv, "--add-dir", dir, "--append-system-prompt", bots.TeamPrompt(b.Team, dir))
+	}
+	return argv
+}
+
+// bot refuses a Bot anywhere but on claude, and one pocketd has no plugin to run.
+func (bs Bots) bot(provider string, b *bots.Bot) *Failure {
+	switch {
+	case b == nil:
+		return nil
+	case provider != providers.Claude.ID:
+		return fail("invalid_spec", "Only Claude runs bots")
+	case bs.Plugin == "" || bs.Teams == "":
+		return fail("bots_unavailable", "pocketd couldn't set up the bots")
+	}
+	return nil
+}
 
 func (claude) switchEffort(effort string) error {
 	if !slices.Contains(providers.Claude.Efforts, effort) {
