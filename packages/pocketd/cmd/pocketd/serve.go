@@ -377,7 +377,15 @@ func serve(sock, handed string) error {
 			return automation.TurnWatcher(d.Agents, after, prompt, entry, queuedEntry(o.store))
 		},
 		Start: func(runID string, a proto.Automation) launch.Result {
-			return l.Create(launch.Who{Owner: true, Key: "automation:" + a.ID}, runID, automation.Spec(a, runID), func(string, string) {}, func(launch.Creating) {})
+			spec := automation.Spec(a, runID)
+			if spec.Bot != nil {
+				b, err := botStore.Bot(a.BotID)
+				if err != nil {
+					return launch.Result{Err: &launch.Failure{Code: "unknown_bot", Message: "This automation's bot no longer exists"}}
+				}
+				spec = automation.AsBot(spec, a, b)
+			}
+			return l.Create(launch.Who{Owner: true, Key: "automation:" + a.ID}, runID, spec, func(string, string) {}, func(launch.Creating) {})
 		},
 		OnFinish: func(r proto.Run) {
 			a, _ := autos.Automation(r.AutomationID)
