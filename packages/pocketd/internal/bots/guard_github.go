@@ -1,0 +1,881 @@
+package bots
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+
+	"pocketd/internal/botstore"
+)
+
+// The guard's GitHub rules (decisions 22-23). No bot or worker ever reads a GitHub token, whatever identity it
+// acts as: git and gh sign in for it. A bot that acts as the owner changes GitHub only through an allow-list.
+// They plug into Guard through its seams.
+func init() {
+	callRules = append(callRules, tokenFileRule)
+	commandRules = append(commandRules, tokenCommandRule, ownLoginRule)
+}
+
+const denyTokenRead = "Bots never read a GitHub token or a file that holds one: git and gh already sign in as the GitHub identity the owner chose for this bot. If a command needs more access, say what it needs and ask the owner."
+
+// tokenFiles are file names that hold a GitHub token wherever they are: git's stored credentials and .netrc.
+// gh's hosts.yml is one only inside a gh folder (see namesToken).
+var tokenFiles = []string{".git-credentials", ".netrc", "_netrc"}
+
+// tokenHomes are the paths under a home folder that hold a GitHub token, matched however the command spells
+// the home folder ($HOME reaches the guard as nothing).
+var tokenHomes = []string{".config/gh", ".git-credentials", ".netrc", ".config/git/credentials"}
+
+// tokenDir is pocketd's folder of the App's gh config folders, one per repository (<home>/state/bots-github).
+const tokenDir = "bots-github"
+
+// tokenEnv are the env vars gh and other tools take a GitHub token from.
+var tokenEnv = []string{"GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN"}
+
+// recursiveReaders are commands that read every file under a folder they are given.
+var recursiveReaders = []string{"grep", "egrep", "fgrep", "rg", "ag", "ack", "tar", "zip", "7z", "cp", "rsync", "scp", "find"}
+
+// fileTools are claude's tools that take a path, and whether they read everything under a folder.
+var fileTools = map[string]bool{"Read": false, "Write": false, "Edit": false, "MultiEdit": false,
+	"NotebookEdit": false, "NotebookRead": false, "Grep": true, "Glob": true, "LS": true}
+
+// tokenPaths are the absolute folders and files that hold a GitHub token on this machine, as the guard finds
+// them in the bot's own env.
+func tokenPaths() []string {
+	var ps []string
+	add := func(p string) {
+		if filepath.IsAbs(p) && p != "/dev/null" {
+			ps = append(ps, filepath.Clean(p))
+		}
+	}
+	if home, err := os.UserHomeDir(); err == nil {
+		for _, h := range tokenHomes {
+			add(filepath.Join(home, filepath.FromSlash(h)))
+		}
+	}
+	if x := os.Getenv("XDG_CONFIG_HOME"); x != "" {
+		add(filepath.Join(x, "gh"))
+		add(filepath.Join(x, "git", "credentials"))
+	}
+	gh := os.Getenv("GH_CONFIG_DIR")
+	add(gh)
+	// An App-mode bot's gh config sits in pocketd's folder of every repository's token: all of it is guarded.
+	sep := string(filepath.Separator)
+	if i := strings.Index(gh, sep+tokenDir+sep); i >= 0 {
+		add(gh[:i+1+len(tokenDir)])
+	}
+	return ps
+}
+
+// namesToken is whether p, as a command or tool names it, is or holds a GitHub token. recursive is a reader
+// that reads everything under a folder, for which a folder holding a token counts too.
+func namesToken(p string, recursive bool) bool {
+	if p == "" {
+		return false
+	}
+	if p == "~" || strings.HasPrefix(p, "~/") {
+		if home, err := os.UserHomeDir(); err == nil {
+			p = home + p[1:]
+		}
+	}
+	p = filepath.Clean(p)
+	slash := filepath.ToSlash(p)
+	base := filepath.Base(p)
+	switch {
+	case slices.Contains(tokenFiles, base):
+		return true
+	case base == "hosts.yml" && (slash == "/hosts.yml" || filepath.Base(filepath.Dir(p)) == "gh"):
+		return true
+	case slices.Contains(strings.Split(slash, "/"), tokenDir):
+		return true
+	}
+	for _, h := range tokenHomes {
+		if slash == h || strings.HasPrefix(slash, h+"/") || strings.HasSuffix(slash, "/"+h) || strings.Contains(slash, "/"+h+"/") {
+			return true
+		}
+	}
+	if !filepath.IsAbs(p) {
+		return false
+	}
+	for _, t := range tokenPaths() {
+		if within(p, t) || recursive && within(t, p) {
+			return true
+		}
+	}
+	return false
+}
+
+// within is whether p is dir or inside it.
+func within(p, dir string) bool {
+	sep := string(filepath.Separator)
+	return p == dir || strings.HasPrefix(p, strings.TrimSuffix(dir, sep)+sep)
+}
+
+// argPath is the path a command's argument names: a flag's value after "=", or curl's "@file".
+func argPath(a string) string {
+	if strings.HasPrefix(a, "-") {
+		_, v, ok := strings.Cut(a, "=")
+		if !ok {
+			return ""
+		}
+		a = v
+	}
+	return strings.TrimPrefix(a, "@")
+}
+
+// positional are args that are not flags.
+func positional(args []string) []string {
+	var pos []string
+	for _, a := range args {
+		if !strings.HasPrefix(a, "-") {
+			pos = append(pos, a)
+		}
+	}
+	return pos
+}
+
+// gitSub is git's subcommand past its own flags, and what follows it.
+func gitSub(args []string) (string, []string) {
+	for i := 0; i < len(args); i++ {
+		switch a := args[i]; {
+		case a == "-C" || a == "-c" || a == "--git-dir" || a == "--work-tree" || a == "--namespace":
+			i++
+		case strings.HasPrefix(a, "-"):
+		default:
+			return a, args[i+1:]
+		}
+	}
+	return "", nil
+}
+
+// tokenCommandRule denies a command that prints a GitHub token or reads a file that holds one.
+func tokenCommandRule(_ Session, args []string) string {
+	if len(args) == 0 {
+		return ""
+	}
+	name, rest := filepath.Base(args[0]), args[1:]
+	if readsToken(name, rest) {
+		return denyTokenRead
+	}
+	recursive := slices.Contains(recursiveReaders, name)
+	if args[0] == "" {
+		// A name the guard can't read may be any of the commands that print a token, or a recursive reader.
+		for _, n := range unreadTokenReaders {
+			if readsToken(n, rest) {
+				return denyTokenRead
+			}
+		}
+		recursive = true
+	}
+	for _, a := range rest {
+		if namesToken(argPath(a), recursive) {
+			return denyTokenRead
+		}
+	}
+	return ""
+}
+
+// unreadTokenReaders are the token printers a command whose name can't be read is checked as. secret-tool and
+// git's credential-* helpers are left out: their "lookup", "search" and "get" are what many other commands take.
+var unreadTokenReaders = []string{"gh", "git", "security", "printenv", "pocketd"}
+
+// readsToken is whether the command name runs with args prints a token: gh's, git's credential helpers',
+// the keychain's, a token var, or pocketd's own credential helper.
+func readsToken(name string, args []string) bool {
+	pos := positional(args)
+	at := func(i int) string {
+		if i < len(pos) {
+			return pos[i]
+		}
+		return ""
+	}
+	switch name {
+	case "gh":
+		switch at(0) + " " + at(1) {
+		case "auth token", "auth git-credential":
+			return true
+		case "auth status":
+			return slices.ContainsFunc(args, func(a string) bool {
+				return a == "-t" || a == "--show-token" || strings.HasPrefix(a, "--show-token=")
+			})
+		case "config get":
+			return slices.ContainsFunc(pos[2:], func(a string) bool { return strings.Contains(strings.ToLower(a), "token") })
+		}
+	case "git":
+		sub, rest := gitSub(args)
+		return sub == "credential" && slices.Contains(positional(rest), "fill") ||
+			strings.HasPrefix(sub, "credential-") && slices.Contains(positional(rest), "get")
+	case "security":
+		v := at(0)
+		return strings.HasPrefix(v, "find-") && strings.HasSuffix(v, "-password") || v == "dump-keychain" || v == "export"
+	case "secret-tool":
+		return at(0) == "lookup" || at(0) == "search"
+	case "printenv":
+		return slices.ContainsFunc(pos, func(a string) bool { return slices.Contains(tokenEnv, a) })
+	case "pocketd", "anywhere":
+		return at(0) == "git-credential"
+	}
+	return strings.HasPrefix(name, "git-credential-") && slices.Contains(pos, "get")
+}
+
+// tokenFileRule denies a file tool a path that is or holds a GitHub token.
+func tokenFileRule(_ Session, c Call) string {
+	recursive, ok := fileTools[c.Tool]
+	if !ok {
+		return ""
+	}
+	var in struct {
+		FilePath     string `json:"file_path"`
+		NotebookPath string `json:"notebook_path"`
+		Path         string `json:"path"`
+		Pattern      string `json:"pattern"`
+	}
+	json.Unmarshal(c.Input, &in)
+	paths := []string{in.FilePath, in.NotebookPath, in.Path}
+	if recursive && in.Path == "" {
+		paths = append(paths, c.Cwd)
+	}
+	if c.Tool == "Glob" {
+		paths = append(paths, globRoot(in.Pattern))
+	}
+	for _, p := range paths {
+		if p != "" && !filepath.IsAbs(p) && !strings.HasPrefix(p, "~") {
+			base := c.Cwd
+			if in.Path != "" && p != in.Path {
+				base = in.Path
+			}
+			p = filepath.Join(base, p)
+		}
+		if namesToken(p, recursive) {
+			return denyTokenRead
+		}
+	}
+	return ""
+}
+
+// globRoot is the folder a glob pattern searches from: its segments before the first wildcard.
+func globRoot(pattern string) string {
+	segs := strings.Split(pattern, "/")
+	for i, s := range segs {
+		if strings.ContainsAny(s, "*?[{") {
+			if i == 0 {
+				return ""
+			}
+			return strings.Join(segs[:i], "/")
+		}
+	}
+	return pattern
+}
+
+// The own-login rules (decision 23). A run whose GitHub identity is the owner signs in to GitHub as the owner,
+// so GitHub can't tell its writes from the owner's own. The guard lets it change GitHub only by the writes on an
+// allow-list: push a branch of its own, open or edit a pull request or issue, comment, label, react. In this
+// mode the guard is a seatbelt, not a sandbox: a script file, an interpreter's own HTTP client or a build tool
+// still reaches GitHub as the owner.
+
+const (
+	denyOwnApprove    = "Bots never approve a pull request. This bot acts on GitHub as the owner, so its approval would count as the owner's own: report that the pull request is ready for the owner's review instead."
+	denyOwnWrite      = "This bot acts on GitHub as the owner, so the guard lets it change GitHub only by pushing a branch of its own, opening or editing a pull request or issue, commenting and labelling. Ask the owner to do this themselves: "
+	denyOwnUnreadName = "This bot acts on GitHub as the owner, and the guard cannot check a command whose name it cannot read. Write the command name literally (gh, curl, git, ...), not through a variable or a substitution."
+	denyOwnUnread     = "This bot acts on GitHub as the owner, and the guard could not read where this command writes on GitHub, so it is denied. Use gh pr, gh issue, or a gh api call with its endpoint, method and fields written out."
+)
+
+// ownLogin is whether s acts on GitHub as the owner: an owner-identity run, or no run at all (fail closed).
+func ownLogin(s Session) bool {
+	return s.Run == nil || s.Run.Identity == botstore.IdentityOwner
+}
+
+// ownLoginRule denies an own-login run a GitHub write off the allow-list, by gh, curl, wget or httpie, and a
+// command whose name the guard can't read (args[0] == ""), since it may be any of them.
+func ownLoginRule(s Session, args []string) string {
+	if len(args) == 0 || !ownLogin(s) {
+		return ""
+	}
+	if args[0] == "" {
+		return denyOwnUnreadName
+	}
+	name, rest := filepath.Base(args[0]), args[1:]
+	switch name {
+	case "gh":
+		return ownLoginGH(rest)
+	case "curl":
+		return ownLoginHTTP(curlRequest(rest))
+	case "wget":
+		return ownLoginHTTP(wgetRequest(rest))
+	case "http", "https", "xh", "xhs":
+		return ownLoginHTTP(httpieRequest(rest))
+	}
+	return ""
+}
+
+// ghWords are gh's args that are not flags, past -R/--repo's value: its command, subcommand and operands.
+func ghWords(args []string) []string {
+	var w []string
+	for i := 0; i < len(args); i++ {
+		switch a := args[i]; {
+		case a == "-R" || a == "--repo":
+			i++
+		case strings.HasPrefix(a, "-"):
+		default:
+			w = append(w, a)
+		}
+	}
+	return w
+}
+
+// ownLoginGH denies gh's commands that change what guards a repository or the owner's account, an approving
+// review, and an api call off the allow-list.
+func ownLoginGH(args []string) string {
+	words := ghWords(args)
+	at := func(i int) string {
+		if i < len(words) {
+			return words[i]
+		}
+		return ""
+	}
+	cmd, sub := at(0), at(1)
+	switch {
+	case slices.Contains([]string{"secret", "variable", "ruleset", "extension", "ext"}, cmd),
+		cmd == "repo" && slices.Contains([]string{"edit", "delete", "rename", "archive", "unarchive", "deploy-key"}, sub),
+		cmd == "auth" && slices.Contains([]string{"login", "logout", "refresh", "switch", "setup-git"}, sub),
+		(cmd == "ssh-key" || cmd == "gpg-key") && (sub == "add" || sub == "delete"):
+		return denyOwnWrite + strings.TrimSpace("gh "+cmd+" "+sub) + "."
+	case cmd == "pr" && sub == "review" && approves(args):
+		return denyOwnApprove
+	case cmd == "api":
+		return ownLoginAPI(args[slices.Index(args, "api")+1:])
+	}
+	return ""
+}
+
+// approves is whether gh pr review's args approve: --approve, or -a alone or in a group of short flags.
+func approves(args []string) bool {
+	return slices.ContainsFunc(args, func(a string) bool {
+		return a == "--approve" || strings.HasPrefix(a, "--approve=") ||
+			len(a) > 1 && a[0] == '-' && a[1] != '-' && strings.Contains(a[1:], "a")
+	})
+}
+
+// ghAPIValued are gh api's flags that take a value, other than the method, fields and input.
+var ghAPIValued = []string{"-H", "--header", "-q", "--jq", "-t", "--template", "--hostname", "--cache", "-p", "--preview"}
+
+// ownLoginAPI decides a gh api call: a read passes, a GraphQL mutation must be on the allow-list, a REST write
+// must match ownLoginWrites.
+func ownLoginAPI(args []string) string {
+	var endpoint, method string
+	var fields []string
+	methodSet, input := false, false
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		value := func() string {
+			if i+1 < len(args) {
+				i++
+				return args[i]
+			}
+			return ""
+		}
+		switch {
+		case a == "-X" || a == "--method":
+			method, methodSet = value(), true
+		case strings.HasPrefix(a, "--method="):
+			method, methodSet = strings.TrimPrefix(a, "--method="), true
+		case strings.HasPrefix(a, "-X"):
+			method, methodSet = a[2:], true
+		case a == "-f" || a == "-F" || a == "--field" || a == "--raw-field":
+			fields = append(fields, value())
+		case strings.HasPrefix(a, "--field=") || strings.HasPrefix(a, "--raw-field="):
+			_, v, _ := strings.Cut(a, "=")
+			fields = append(fields, v)
+		case strings.HasPrefix(a, "-f") || strings.HasPrefix(a, "-F"):
+			fields = append(fields, a[2:])
+		case a == "--input":
+			input = true
+			value()
+		case strings.HasPrefix(a, "--input="):
+			input = true
+		case slices.Contains(ghAPIValued, a):
+			value()
+		case strings.HasPrefix(a, "-"):
+		case endpoint == "":
+			endpoint = a
+		}
+	}
+	if methodSet && method == "" {
+		return denyOwnUnread
+	}
+	endpoint = strings.TrimPrefix(endpoint, "https://api.github.com")
+	endpoint, _, _ = strings.Cut(strings.TrimPrefix(endpoint, "/"), "?")
+	if endpoint == "" || strings.Contains(endpoint, "//") {
+		return denyOwnUnread
+	}
+	if endpoint == "graphql" {
+		return ownLoginGraphQL(fields, input)
+	}
+	method = strings.ToUpper(method)
+	if method == "" {
+		method = "GET"
+		if len(fields) > 0 || input {
+			method = "POST"
+		}
+	}
+	if method == "GET" || method == "HEAD" {
+		return ""
+	}
+	return ownLoginREST(method, endpoint, fields, input)
+}
+
+// fieldValue is the value of the last key=value field named key.
+func fieldValue(fields []string, key string) (string, bool) {
+	v, ok := "", false
+	for _, f := range fields {
+		if k, val, has := strings.Cut(f, "="); has && k == key {
+			v, ok = val, true
+		}
+	}
+	return v, ok
+}
+
+// ownLoginWrites are the GitHub REST writes an own-login run may make, as "METHOD path" with the path past
+// api.github.com/.
+var ownLoginWrites = regexp.MustCompile(`^(` + strings.Join([]string{
+	`POST repos/[^/]+/[^/]+/pulls`,
+	`PATCH repos/[^/]+/[^/]+/pulls/\d+`,
+	`POST repos/[^/]+/[^/]+/pulls/\d+/comments(/\d+/replies)?`,
+	`(POST|DELETE) repos/[^/]+/[^/]+/pulls/\d+/requested_reviewers`,
+	`POST repos/[^/]+/[^/]+/pulls/\d+/reviews`,
+	`POST repos/[^/]+/[^/]+/issues`,
+	`PATCH repos/[^/]+/[^/]+/issues/\d+`,
+	`POST repos/[^/]+/[^/]+/issues/\d+/comments`,
+	`(PATCH|DELETE) repos/[^/]+/[^/]+/(issues|pulls)/comments/\d+`,
+	`(POST|PUT|DELETE) repos/[^/]+/[^/]+/issues/\d+/labels(/[^/]+)?`,
+	`POST repos/[^/]+/[^/]+/(issues/\d+|issues/comments/\d+|pulls/comments/\d+)/reactions`,
+	`DELETE repos/[^/]+/[^/]+/(issues/\d+|issues/comments/\d+|pulls/comments/\d+)/reactions/\d+`,
+	`POST repos/[^/]+/[^/]+/git/refs`,
+	`(PATCH|DELETE) repos/[^/]+/[^/]+/git/refs/heads/.+`,
+}, "|") + `)$`)
+
+// ownLoginREST decides a REST write: on the allow-list, a review that doesn't approve, a ref that is a branch
+// other than main or master.
+func ownLoginREST(method, endpoint string, fields []string, input bool) string {
+	line := method + " " + endpoint
+	if !ownLoginWrites.MatchString(line) {
+		return denyOwnWrite + line + "."
+	}
+	switch {
+	case strings.HasSuffix(endpoint, "/reviews"):
+		event, _ := fieldValue(fields, "event")
+		switch {
+		case input || strings.HasPrefix(event, "@"):
+			return denyOwnUnread
+		case strings.EqualFold(event, "APPROVE"):
+			return denyOwnApprove
+		}
+	case strings.Contains(endpoint, "/git/refs"):
+		ref, _ := fieldValue(fields, "ref")
+		if _, rest, ok := strings.Cut(endpoint, "/git/refs/"); ok {
+			ref = "refs/" + rest
+		} else if input {
+			return denyOwnUnread
+		}
+		if branch, ok := strings.CutPrefix(ref, "refs/heads/"); !ok || branch == "main" || branch == "master" {
+			return denyOwnWrite + line + " (" + ref + ")."
+		}
+	}
+	return ""
+}
+
+// ownLoginMutations are the GraphQL mutations an own-login run may call: the GraphQL forms of the REST
+// allow-list.
+var ownLoginMutations = []string{"addComment", "updateIssueComment", "deleteIssueComment", "createPullRequest",
+	"updatePullRequest", "addPullRequestReviewComment", "addPullRequestReviewThreadReply", "createIssue",
+	"updateIssue", "closeIssue", "reopenIssue", "addLabelsToLabelable", "removeLabelsFromLabelable",
+	"requestReviews", "addReaction", "removeReaction", "markPullRequestReadyForReview", "convertPullRequestToDraft"}
+
+// ownLoginGraphQL decides a gh api graphql call by its query field: every mutation it calls must be on the
+// allow-list. A query from --input, stdin or a relative file is unread.
+func ownLoginGraphQL(fields []string, input bool) string {
+	q, ok := fieldValue(fields, "query")
+	if input || !ok {
+		return denyOwnUnread
+	}
+	if path, isFile := strings.CutPrefix(q, "@"); isFile {
+		if !filepath.IsAbs(path) {
+			return denyOwnUnread
+		}
+		b, err := os.ReadFile(path)
+		if err != nil {
+			return denyOwnUnread
+		}
+		q = string(b)
+	}
+	names, ok := mutationFields(q)
+	if !ok || strings.TrimSpace(q) == "" {
+		return denyOwnUnread
+	}
+	for _, n := range names {
+		if !slices.Contains(ownLoginMutations, n) {
+			return denyOwnWrite + "the GraphQL mutation " + n + "."
+		}
+	}
+	return ""
+}
+
+// mutationFields are the top-level fields of every mutation operation in a GraphQL document, with aliases
+// resolved; ok is false when the document can't be read (unbalanced, an unterminated string, a mutation with
+// no field).
+func mutationFields(q string) (names []string, ok bool) {
+	depth, parens, mutations := 0, 0, 0
+	op, mutation := "", false
+	for i := 0; i < len(q); {
+		c := q[i]
+		switch {
+		case c == '#':
+			for i < len(q) && q[i] != '\n' {
+				i++
+			}
+		case c == '"':
+			if i = stringEnd(q, i); i < 0 {
+				return nil, false
+			}
+		case c == '(':
+			parens++
+			i++
+		case c == ')':
+			if parens--; parens < 0 {
+				return nil, false
+			}
+			i++
+		case parens > 0:
+			i++
+		case c == '{':
+			if depth == 0 {
+				mutation = op == "mutation"
+				if mutation {
+					mutations++
+				}
+			}
+			depth++
+			i++
+		case c == '}':
+			if depth--; depth < 0 {
+				return nil, false
+			}
+			if depth == 0 {
+				op = ""
+			}
+			i++
+		case nameStart(c):
+			j := i
+			for j < len(q) && (nameStart(q[j]) || '0' <= q[j] && q[j] <= '9') {
+				j++
+			}
+			name := q[i:j]
+			i = j
+			switch {
+			case depth == 0 && op == "":
+				op = name
+			case depth == 1 && mutation:
+				k := i
+				for k < len(q) && strings.IndexByte(" \t\r\n,", q[k]) >= 0 {
+					k++
+				}
+				if k < len(q) && q[k] == ':' {
+					i = k + 1 // an alias: the field's own name follows
+				} else {
+					names = append(names, name)
+				}
+			}
+		default:
+			i++
+		}
+	}
+	if depth != 0 || parens != 0 || mutations > 0 && len(names) == 0 {
+		return nil, false
+	}
+	return names, true
+}
+
+// nameStart is whether c may start a GraphQL name.
+func nameStart(c byte) bool {
+	return c == '_' || 'a' <= c && c <= 'z' || 'A' <= c && c <= 'Z'
+}
+
+// stringEnd is the index just past the GraphQL string (or block string) that opens at q[i]; -1 when it never
+// closes.
+func stringEnd(q string, i int) int {
+	if strings.HasPrefix(q[i:], `"""`) {
+		if j := strings.Index(q[i+3:], `"""`); j >= 0 {
+			return i + 3 + j + 3
+		}
+		return -1
+	}
+	for j := i + 1; j < len(q); j++ {
+		switch q[j] {
+		case '\\':
+			j++
+		case '"':
+			return j + 1
+		case '\n':
+			return -1
+		}
+	}
+	return -1
+}
+
+// httpRequest is what an HTTP client command sends: its method, upper-cased, and the URLs it names. unread is
+// set when part of the request comes from somewhere the guard can't read (a config file, a URL list, a method
+// whose variable the parse dropped).
+type httpRequest struct {
+	method string
+	urls   []string
+	unread bool
+}
+
+// ownLoginHTTP denies a request that may write to GitHub: a method other than GET or HEAD to github.com or a
+// subdomain, or to a URL whose host the guard can't read.
+func ownLoginHTTP(r httpRequest) string {
+	switch {
+	case r.unread:
+		return denyOwnUnread
+	case r.method == "GET" || r.method == "HEAD":
+		return ""
+	case len(r.urls) == 0:
+		return denyOwnUnread
+	}
+	for _, u := range r.urls {
+		host := urlHost(u)
+		if host == "" {
+			return denyOwnUnread
+		}
+		if host == "github.com" || strings.HasSuffix(host, ".github.com") {
+			return denyOwnWrite + r.method + " " + u + "."
+		}
+	}
+	return ""
+}
+
+// urlHost is the host a URL as typed names, lower-cased: past its scheme and user, before its port and path.
+func urlHost(u string) string {
+	if _, rest, ok := strings.Cut(u, "://"); ok {
+		u = rest
+	}
+	if i := strings.IndexAny(u, "/?#"); i >= 0 {
+		u = u[:i]
+	}
+	if i := strings.LastIndex(u, "@"); i >= 0 {
+		u = u[i+1:]
+	}
+	if i := strings.Index(u, ":"); i >= 0 {
+		u = u[:i]
+	}
+	return strings.TrimSuffix(strings.ToLower(u), ".")
+}
+
+// curl's options that take a value: short ones (whose value may follow in the same word) and long ones.
+const curlValuedShort = "AbcCdDeEFHKmoPQrtTuUwxXyYz"
+
+var curlValuedLong = []string{"--header", "--output", "--user", "--user-agent", "--referer", "--cookie",
+	"--cookie-jar", "--write-out", "--max-time", "--proxy", "--range", "--cert", "--key", "--cacert", "--capath",
+	"--connect-timeout", "--retry", "--retry-delay", "--retry-max-time", "--resolve", "--connect-to", "--interface",
+	"--limit-rate", "--max-filesize", "--oauth2-bearer", "--dump-header", "--continue-at", "--pass", "--proxy-user",
+	"--trace", "--trace-ascii", "--unix-socket", "--abstract-unix-socket", "--output-dir", "--variable",
+	"--aws-sigv4", "--stderr", "--ciphers", "--max-redirs", "--noproxy", "--proto", "--proto-redir",
+	"--speed-limit", "--speed-time", "--time-cond", "--quote"}
+
+// curlData are curl's long options that send a body, which makes the method POST unless -G.
+var curlData = []string{"--data", "--data-ascii", "--data-binary", "--data-raw", "--data-urlencode", "--json",
+	"--form", "--form-string", "--upload-file"}
+
+// curlRequest reads curl's args: -X/--request, a body (POST unless -G), -I (HEAD), -K (unread), and its URLs.
+func curlRequest(args []string) httpRequest {
+	var r httpRequest
+	data, get, head, methodSet := false, false, false, false
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		value := func() string {
+			if i+1 < len(args) {
+				i++
+				return args[i]
+			}
+			return ""
+		}
+		switch {
+		case !strings.HasPrefix(a, "-") || a == "-":
+			r.urls = append(r.urls, a)
+		case a == "--request":
+			r.method, methodSet = value(), true
+		case a == "--url":
+			r.urls = append(r.urls, value())
+		case a == "--config":
+			r.unread = true
+			value()
+		case a == "--get":
+			get = true
+		case a == "--head":
+			head = true
+		case slices.Contains(curlData, a):
+			data = true
+			value()
+		case slices.Contains(curlValuedLong, a):
+			value()
+		case strings.HasPrefix(a, "--"):
+		default:
+			for j := 1; j < len(a); j++ {
+				c := a[j]
+				if strings.IndexByte(curlValuedShort, c) < 0 {
+					get = get || c == 'G'
+					head = head || c == 'I'
+					continue
+				}
+				v := a[j+1:]
+				if v == "" {
+					v = value()
+				}
+				switch c {
+				case 'X':
+					r.method, methodSet = v, true
+				case 'K':
+					r.unread = true
+				case 'd', 'F', 'T':
+					data = true
+				}
+				break
+			}
+		}
+	}
+	switch {
+	case methodSet && r.method == "":
+		r.unread = true
+	case methodSet:
+		r.method = strings.ToUpper(r.method)
+	case head:
+		r.method = "HEAD"
+	case data && !get:
+		r.method = "POST"
+	default:
+		r.method = "GET"
+	}
+	return r
+}
+
+// wget's options: those that send a body (POST), those that take a value, and those that read the request
+// from a file (unread).
+var (
+	wgetData        = []string{"--post-data", "--post-file", "--body-data", "--body-file"}
+	wgetValuedShort = []string{"-O", "-o", "-a", "-U", "-P", "-t", "-T", "-w", "-Q", "-B", "-l", "-D", "-I", "-X", "-A", "-R"}
+	wgetValuedLong  = []string{"--header", "--user-agent", "--output-document", "--output-file", "--append-output",
+		"--user", "--password", "--http-user", "--http-password", "--referer", "--load-cookies", "--save-cookies",
+		"--timeout", "--tries", "--directory-prefix", "--wait", "--quota"}
+	wgetUnread = []string{"-i", "--input-file", "-e", "--execute", "--config"}
+)
+
+// wgetRequest reads wget's args: --method, a body (POST), a request read from a file (unread), and its URLs.
+func wgetRequest(args []string) httpRequest {
+	var r httpRequest
+	data, methodSet := false, false
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		name, v, hasValue := strings.Cut(a, "=")
+		value := func() string {
+			if hasValue {
+				return v
+			}
+			if i+1 < len(args) {
+				i++
+				return args[i]
+			}
+			return ""
+		}
+		switch {
+		case !strings.HasPrefix(a, "-"):
+			r.urls = append(r.urls, a)
+		case name == "--method":
+			r.method, methodSet = value(), true
+		case slices.Contains(wgetData, name):
+			data = true
+			value()
+		case slices.Contains(wgetUnread, name) || strings.HasPrefix(a, "-i") || strings.HasPrefix(a, "-e"):
+			r.unread = true
+		case slices.Contains(wgetValuedShort, a) || slices.Contains(wgetValuedLong, name):
+			value()
+		}
+	}
+	switch {
+	case methodSet && r.method == "":
+		r.unread = true
+	case methodSet:
+		r.method = strings.ToUpper(r.method)
+	case data:
+		r.method = "POST"
+	default:
+		r.method = "GET"
+	}
+	return r
+}
+
+// httpieValued are httpie's (and xh's) options that take a value; --raw sends a body.
+var httpieValued = []string{"-a", "--auth", "-A", "--auth-type", "-o", "--output", "--session",
+	"--session-read-only", "--verify", "--cert", "--cert-key", "--cert-key-pass", "--timeout", "-p", "--print",
+	"--pretty", "-s", "--style", "--proxy", "--max-redirects", "--max-headers", "--ssl", "--ciphers",
+	"--default-scheme", "--format-options", "--response-charset", "--response-mime", "--boundary"}
+
+// httpieRequest reads httpie's args: [METHOD] URL [items]. An item that sends data (field=, field:=,
+// field@file) makes the default method POST; ":3000/x" is localhost.
+func httpieRequest(args []string) httpRequest {
+	var r httpRequest
+	var pos []string
+	data := false
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		name, _, hasValue := strings.Cut(a, "=")
+		switch {
+		case !strings.HasPrefix(a, "-"):
+			pos = append(pos, a)
+		case name == "--raw":
+			data = true
+			if !hasValue {
+				i++
+			}
+		case slices.Contains(httpieValued, name) && !hasValue:
+			i++
+		}
+	}
+	if len(pos) > 1 && strings.Trim(strings.ToUpper(pos[0]), "ABCDEFGHIJKLMNOPQRSTUVWXYZ") == "" {
+		r.method, pos = strings.ToUpper(pos[0]), pos[1:]
+	}
+	if len(pos) > 0 {
+		u := pos[0]
+		if strings.HasPrefix(u, ":") {
+			u = "localhost" + u
+		}
+		r.urls, pos = []string{u}, pos[1:]
+	}
+	for _, item := range pos {
+		data = data || httpieData(item)
+	}
+	if r.method == "" {
+		r.method = "GET"
+		if data {
+			r.method = "POST"
+		}
+	}
+	return r
+}
+
+// httpieData is whether a request item sends data (field=, field:=, field@file) rather than a header (Name:v)
+// or a query parameter (name==v).
+func httpieData(item string) bool {
+	i := strings.IndexAny(item, ":=@")
+	switch {
+	case i < 0:
+		return false
+	case item[i] == '@':
+		return true
+	case item[i] == '=':
+		return !strings.HasPrefix(item[i:], "==")
+	}
+	return strings.HasPrefix(item[i:], ":=")
+}

@@ -179,7 +179,20 @@ var serverGolden = map[string]any{
 		{ID: "team-a1b2c3", Project: "/Users/me/dev/pocket", Kind: "software-house", PM: "a1", TerminalID: "t1", CreatedAt: 1},
 		{ID: "team-d4e5f6", Project: "/Users/me/.anywhere/sessions/team-d4e5f6", Kind: "software-house", CreatedAt: 2},
 	}),
-	"team_list_empty":  NewTeamList(nil),
+	"team_list_empty": NewTeamList(nil),
+	"bot_list": NewBotList([]BotInfo{
+		{ID: "bot-1", Name: "Tech Lead", Project: "/Users/me/dev/pocket", Template: "software-house", Model: "opus", Effort: "high",
+			Access: "full", GitHubIdentity: "app", Paused: true, TerminalID: "t1", CreatedAt: 1},
+		{ID: "bot-2", Name: "Scout", Access: "ask", CreatedAt: 2},
+	}),
+	"bot_list_empty": NewBotList(nil),
+	"group_list": NewGroupList([]GroupInfo{
+		{ID: "team-a1b2c3", Name: "Software house", Project: "/Users/me/dev/pocket", Template: "software-house", LeadBotID: "bot-1",
+			Members: []string{"bot-1", "bot-2"}, CreatedAt: 1},
+		{ID: "group-2", Name: "Scouts", GitHubIdentity: "owner", CreatedAt: 2},
+	}),
+	"permission_request_from": NewPermissionRequest(PermissionRequest{RequestID: "r2", AgentID: "a1", ToolName: "Bash",
+		Detail: ToolDetail{Kind: "shell", Command: "rm x", Description: "remove"}, Feedback: true, FromAgentID: "a2", FromBot: "Tech Lead"}),
 	"agent_update_bot": NewAgentUpdate(with(func(s *AgentSummary) { s.Bot = &Bot{Role: "pm", Name: "PM", Team: "team-a1b2c3"} })),
 	"agent_update_placed": NewAgentUpdate(with(func(s *AgentSummary) {
 		s.ProjectID, s.Tree = "p1a2b3c4d5e6f7a8", "/Users/me/.anywhere/worktrees/pocket/calm-otter"

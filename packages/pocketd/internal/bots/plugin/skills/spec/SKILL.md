@@ -1,27 +1,27 @@
 ---
 name: spec
-description: How the PM writes requests/<slug>/spec.md - user stories with numbered acceptance criteria that the Designer, Tech Lead, Devs and QA all work from. Use when writing or updating a request's spec.
+description: How to write requests/<slug>/spec.md - user stories with numbered acceptance criteria that the Designer, the Tech Lead, the workers and QA all work from. Use when writing or updating a request's spec.
 ---
 
 # Writing the spec
 
-The spec is the contract for a request. The Designer draws it, the Tech Lead designs against it, Devs build it, QA tests every acceptance criterion in it, and the client approves it. Write it in the client's words and the client's language (the one they write to you in), not in code.
+The spec is the contract for a request. The Designer draws it, the Tech Lead designs against it, workers build it, QA tests every acceptance criterion in it, and the owner approves it. Write it in the owner's words and the owner's language (the one they write to you in), not in code.
 
 ## Before writing
 
 - Discovery is done: you know the goals, the users, the main flows, what is out of scope and where the request ships (staging then production, or staging only).
-- Read `NOTES.md` in the team folder and the parts of the project the request touches (README, existing screens, routes), so the spec fits what already exists.
+- Read `NOTES.md` in the group folder and the parts of the project the request touches (README, existing screens, routes), so the spec fits what already exists.
 
 ## Shape
 
-Write `requests/<slug>/spec.md` in the team folder:
+Write `requests/<slug>/spec.md` in the group folder:
 
 ```markdown
 # <Request title>
 
 Slug: <slug>
 Ships to: staging, then production   (or: staging only)
-Status: draft | approved by the client on <date>
+Status: draft | approved by the owner on <date>
 
 ## Goal
 One or two sentences: what changes for whom, and why.
@@ -57,4 +57,4 @@ Acceptance criteria:
 
 ## Approval
 
-Show the client the spec (and the mockups, when there is UI) and ask for explicit approval. Record the date in `Status`. A change after approval goes back to the client, and the spec is updated before anyone builds it. Note decisions that outlive this request in `NOTES.md`.
+Show the owner the spec (and the mockups, when there is UI) and ask for explicit approval. Record the date in `Status`. A change after approval goes back to the owner, and the spec is updated before anyone builds it. Note decisions that outlive this request in `NOTES.md`.

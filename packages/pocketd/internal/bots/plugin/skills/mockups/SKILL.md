@@ -5,7 +5,7 @@ description: How the Designer makes clickable static HTML mockups in requests/<s
 
 # Clickable HTML mockups
 
-The client approves the request from the spec and these mockups, and Devs build from them. They must look like the real app and click through like it.
+The owner approves the request from the spec and these mockups, and workers build from them. They must look like the real app and click through like it.
 
 ## First, read the app
 
@@ -15,7 +15,7 @@ The client approves the request from the spec and these mockups, and Devs build 
 
 ## Files
 
-Write into `requests/<slug>/mockups/` in the team folder:
+Write into `requests/<slug>/mockups/` in the group folder:
 
 - `index.html`: lists every screen and state with a link and one line on what it shows.
 - One HTML file per screen or state: `list.html`, `list-empty.html`, `edit.html`, `edit-error.html`.
@@ -24,7 +24,7 @@ Write into `requests/<slug>/mockups/` in the team folder:
 ## Rules
 
 - Static HTML and CSS that open straight from disk (`file://`). No build step, no server. Inline small JavaScript only for clicks the design depends on (opening a menu, switching tabs).
-- Clickable: every button and link that leads to another drawn screen links to it, so the client can walk each main flow from `index.html`.
+- Clickable: every button and link that leads to another drawn screen links to it, so the owner can walk each main flow from `index.html`.
 - Real-looking content: plausible names, numbers and text in the app's voice. No lorem ipsum.
 - Draw the states the spec names: empty, loading, error, no permission, long content.
 - Label each screen with the acceptance criteria it shows (a small note under the page, outside the app frame), e.g. `Shows 1.1, 1.2`.
@@ -32,4 +32,4 @@ Write into `requests/<slug>/mockups/` in the team folder:
 
 ## Report
 
-Give the PM the path of `index.html`, the list of screens, the components you reused and any you made new, and anything in the spec the mockups could not show or had to decide.
+Your report to whoever handed you the job: the path of `index.html`, the list of screens, the components you reused and any you made new, and anything in the spec the mockups could not show or had to decide.

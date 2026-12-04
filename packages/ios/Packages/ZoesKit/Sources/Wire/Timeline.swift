@@ -358,15 +358,24 @@ public struct PermissionRequest: Codable, Hashable, Sendable, Identifiable {
     public var options: [PermissionOption]?
     /// Set when a deny can carry a message back to the agent.
     public var feedback: Bool?
+    /// Set when a member's request shows on its chain root: `agentId` is the root's session, this the member that asked.
+    public var fromAgentId: String?
+    /// The bot name of the member that asked, beside `fromAgentId`.
+    public var fromBot: String?
 
     public var id: String { requestId }
 
-    public init(requestId: String, agentId: String, toolName: String, detail: ToolDetail, options: [PermissionOption]? = nil, feedback: Bool? = nil) {
+    public init(
+        requestId: String, agentId: String, toolName: String, detail: ToolDetail, options: [PermissionOption]? = nil,
+        feedback: Bool? = nil, fromAgentId: String? = nil, fromBot: String? = nil
+    ) {
         self.requestId = requestId
         self.agentId = agentId
         self.toolName = toolName
         self.detail = detail
         self.options = options
         self.feedback = feedback
+        self.fromAgentId = fromAgentId
+        self.fromBot = fromBot
     }
 }

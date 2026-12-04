@@ -1,0 +1,13 @@
+{
+  "id": "software-house",
+  "name": "Software house",
+  "lead": "pm",
+  "githubIdentity": "app",
+  "members": [
+    {"key": "pm", "name": "PM", "model": "opus", "effort": "", "access": "full", "tools": null, "disallowedTools": []},
+    {"key": "tech-lead", "name": "Tech Lead", "model": "opus", "effort": "", "access": "full", "tools": null, "disallowedTools": []},
+    {"key": "designer", "name": "Designer", "model": "opus", "effort": "", "access": "full", "tools": null, "disallowedTools": []},
+    {"key": "qa", "name": "QA", "model": "sonnet", "effort": "", "access": "full", "tools": null, "disallowedTools": []},
+    {"key": "devops", "name": "DevOps", "model": "sonnet", "effort": "", "access": "full", "tools": null, "disallowedTools": []}
+  ]
+}

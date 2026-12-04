@@ -12,34 +12,39 @@ import (
 
 	"mvdan.cc/sh/v3/syntax"
 
+	"pocketd/internal/botstore"
 	"pocketd/internal/gitcmd"
 )
 
 // The guard is a mistake-catcher, not the security boundary: it stops a Bot doing by habit what the Software
-// house leaves to the client (merging, pushing to main, pushing a tag or cutting a release, deploying
-// production) and the PM writing code. It reads a Bash command as the shell does, through `if`, loops, `$( )`,
+// house leaves to the owner (merging, pushing to main, pushing a tag or cutting a release, deploying
+// production) and a bot writing outside its folders. It reads a Bash command as the shell does, through `if`, loops, `$( )`,
 // `bash -c`, `eval`, `xargs` and the usual wrappers, and denies a push or deploy whose target it can't tell. A
-// Bot that means to get around it can, and the PM's writes through Bash (`cat >`, `sed -i`) are not read at
+// Bot that means to get around it can, and a bot's writes through Bash (`cat >`, `sed -i`) are not read at
 // all. The boundary is GitHub's: the ruleset on main and the production Environment's required reviewer, or,
-// on a plan that has neither, the production workflow's client gate job (ADR 0009).
+// on a plan that has neither, the production workflow's owner gate job (ADR 0009).
 
 // Call is what a PreToolUse hook is told of a tool call, as far as the guard reads it.
 type Call struct {
 	Tool  string          `json:"tool_name"`
 	Input json.RawMessage `json:"tool_input"`
 	Cwd   string          `json:"cwd"`
-	// Agent is the session's --agent, as software-house:pm, or a subagent's own type for the subagent's calls.
-	Agent string `json:"agent_type"`
+	// Agent is a subagent's own type for the subagent's calls; the run, not this, says who the session is.
+	Agent          string `json:"agent_type"`
+	SessionID      string `json:"session_id"`
+	PermissionMode string `json:"permission_mode"`
 }
 
-// Session is what the guard knows of the claude session a hook runs for.
+// Session is what the guard knows of the claude session a hook runs for, from its bound run record.
 type Session struct {
-	// Teams holds every Team's folder.
-	Teams string
-	// Bot is who the session runs as, read from its claude's argv; nil for a session that is no Bot or can't be
-	// read. A subagent's calls carry the subagent's agent_type, so this is how the guard knows they are the PM's.
-	Bot *Bot
-	Git Git
+	Run      *botstore.Run // nil = fail closed: missing/unknown run, session or process mismatch, or unbound
+	Bot      *botstore.Bot
+	Writable []string // bot (not worker): its folder and its groups' folders; skills/ excluded
+	ReadOnly []string // its skills/ folder
+	Mismatch string   // why Run was refused; "" when none (the guard reports a non-empty one to pocketd)
+	// Unattended is a run whose chain root is an automation run: no one is there to answer an ask.
+	Unattended bool
+	Git        Git
 }
 
 // Git answers what the guard asks git of a folder. Each answer is "" when git can't tell.
@@ -88,71 +93,75 @@ func pushesTo(dir, branch string) string {
 	return ""
 }
 
-// SessionBot is the Bot a claude started with argv runs as: the Software house agent it was given, in the Team
-// whose folder it was given. nil for any other claude.
-func SessionBot(argv []string) *Bot {
-	var b *Bot
-	team := ""
-	for i := 1; i < len(argv) && argv[i] != "--"; i++ {
-		flag, value, eq := strings.Cut(argv[i], "=")
-		if flag != "--agent" && flag != "--add-dir" {
-			continue
-		}
-		if !eq && i+1 < len(argv) {
-			i++
-			value = argv[i]
-		}
-		if role, ok := strings.CutPrefix(value, Plugin+":"); ok && flag == "--agent" {
-			b = &Bot{Role: Role(role)}
-		} else if id, ok := TeamIn(value); ok && flag == "--add-dir" {
-			team = id
-		}
-	}
-	if b != nil {
-		b.Team = team
-	}
-	return b
-}
-
 const (
-	denyMerge      = "Bots never merge a pull request: the client presses Merge on it themselves. Report that it is ready instead."
+	denyMerge      = "Bots never merge a pull request: the owner presses Merge on it. Report that it is ready instead."
 	denyMain       = "Bots never push to main or master: push a branch of your own and open a pull request."
-	denyProduction = "Bots never deploy production: it deploys when the client merges to main."
-	denyTag        = "Bots never push a tag or cut a release: a tag deploys production, so the client tags and releases themselves. Say which commit is ready instead."
+	denyProduction = "Bots never deploy production: it deploys when the owner merges to main."
+	denyTag        = "Bots never push a tag or cut a release: a tag deploys production, so the owner tags and releases. Say which commit is ready instead."
 	denyUnread     = "The guard could not read this command, so it can't tell that it doesn't merge, push to main, push a tag or deploy production: "
 	unreadHint     = ". Write the branch, endpoint or workflow out plainly, with no variable or $( ) where they go."
+	denyUnbound    = "This session is not a bot run pocketd started and bound, so it may only read. Ask the owner to start the bot from Anywhere."
+	denyUnattended = "No one is watching this run, so it can't ask for a mode looser than its own: the call is denied. Say what you needed in your report."
+	denySkills     = "Your skills are read-only: the owner approves every skill a bot runs. Leave "
+	denyOutside    = "You write only in your own folder and your groups' folders. Hand repo work to a worker with delegate_task (no bot named), which can change "
 )
 
 func unread(why string) string { return denyUnread + why + unreadHint }
 
 var writes = []string{"Edit", "Write", "MultiEdit", "NotebookEdit"}
 
-// Guard is why c is denied, or "" to let it through.
+// Guard is why c is denied, or "" when it may go on (an ask included).
 func Guard(c Call, s Session) string {
-	if slices.Contains(writes, c.Tool) {
-		if roleOf(c.Agent) == PM || s.Bot != nil && s.Bot.Role == PM {
-			return pmWrite(c, s)
+	if d, why := Decide(c, s); d == "deny" {
+		return why
+	}
+	return ""
+}
+
+// Decide is what the guard says of c: "deny" or "ask" with why, or "" to let it through. Rules H registers and the
+// hard blocks come first and hold in every session; then a session with no trusted run only reads; then the run's
+// tools, its folders and its mode.
+func Decide(c Call, s Session) (decision, why string) {
+	for _, rule := range callRules {
+		if why := rule(s, c); why != "" {
+			return "deny", why
 		}
-		return ""
 	}
-	if c.Tool != "Bash" {
-		return ""
+	if c.Tool == "Bash" {
+		var in struct {
+			Command string `json:"command"`
+		}
+		json.Unmarshal(c.Input, &in)
+		g := &guard{git: s.Git, dir: c.Cwd, branches: map[string]word{}, sess: s}
+		if why := g.script(in.Command); why != "" {
+			return "deny", why
+		}
 	}
-	var in struct {
-		Command string `json:"command"`
+	if s.Run == nil {
+		if slices.Contains(reads, c.Tool) || slices.Contains(free, c.Tool) {
+			return "", ""
+		}
+		return "deny", denyUnbound
 	}
-	json.Unmarshal(c.Input, &in)
-	g := &guard{git: s.Git, dir: c.Cwd, branches: map[string]word{}}
-	return g.script(in.Command)
+	if why := outsideTools(c, *s.Run); why != "" {
+		return "deny", why
+	}
+	if slices.Contains(writes, c.Tool) && s.Run.Kind != botstore.KindWorker {
+		if why := folderWrite(c, s); why != "" {
+			return "deny", why
+		}
+	}
+	if looser(c.PermissionMode, s.Run.EffectiveMode) && !lets(s.Run.EffectiveMode, c.Tool) {
+		if s.Unattended {
+			return "deny", denyUnattended
+		}
+		return "ask", "This run works in " + s.Run.EffectiveMode + " mode, so the owner approves this call."
+	}
+	return "", ""
 }
 
-func roleOf(agent string) Role {
-	return Role(strings.TrimPrefix(agent, Plugin+":"))
-}
-
-// pmWrite lets the PM, and any subagent of its session, write only inside its own team's folder, as the path
-// lands once every link in it is followed.
-func pmWrite(c Call, s Session) string {
+// target is the file a write names, absolute.
+func target(c Call) string {
 	var in struct {
 		File     string `json:"file_path"`
 		Notebook string `json:"notebook_path"`
@@ -162,14 +171,30 @@ func pmWrite(c Call, s Session) string {
 	if !filepath.IsAbs(path) {
 		path = c.Cwd + string(filepath.Separator) + path
 	}
-	if s.Bot != nil && s.Bot.Team != "" {
-		own, ok := resolve(TeamDir(s.Teams, s.Bot.Team))
-		file, ok2 := resolve(path)
-		if rel, err := filepath.Rel(own, file); ok && ok2 && err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-			return ""
+	return path
+}
+
+// folderWrite lets a bot, and any subagent of its session, write only inside its own and its groups' folders and
+// never in its skills, as the path lands once every link in it is followed.
+func folderWrite(c Call, s Session) string {
+	path := target(c)
+	file, ok := resolve(path)
+	inside := func(dirs []string) bool {
+		for _, d := range dirs {
+			own, ok2 := resolve(d)
+			if rel, err := filepath.Rel(own, file); ok && ok2 && err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+				return true
+			}
 		}
+		return false
 	}
-	return "The PM never writes code: it writes only in its own team folder. Hire a Dev with delegate_task (bot \"dev\") to change " + path + "."
+	switch {
+	case inside(s.ReadOnly):
+		return denySkills + path + " as it is."
+	case inside(s.Writable):
+		return ""
+	}
+	return denyOutside + path + "."
 }
 
 // resolve is path with every link in it followed, as a write would follow them. false when a part past the
@@ -207,6 +232,7 @@ type guard struct {
 	lost     bool
 	branches map[string]word // the branch a git switch or checkout earlier in the command left in a folder
 	depth    int
+	sess     Session // the session the command runs in, for commandRules
 }
 
 // word is a shell word as it reaches the command, ok when no expansion the guard can't do is in it. raw is how
@@ -332,7 +358,8 @@ var wrapped = map[string][]string{
 func (g *guard) command(w []word) string {
 	for len(w) > 0 {
 		if !w[0].ok {
-			return ""
+			// A name the guard can't read may be any command: the registered rules still judge its words.
+			return g.rules(w)
 		}
 		name, args := filepath.Base(w[0].s), w[1:]
 		if valued, ok := wrapped[name]; ok {
@@ -362,6 +389,9 @@ func (g *guard) command(w []word) string {
 			}
 			continue
 		}
+		if why := g.rules(w); why != "" {
+			return why
+		}
 		switch name {
 		case "eval":
 			return g.eval(args)
@@ -380,6 +410,24 @@ func (g *guard) command(w []word) string {
 			return g.gh(args)
 		}
 		return ""
+	}
+	return ""
+}
+
+// rules is the first deny of the registered command rules. They get each word's readable text, and a name the
+// guard can't read as "".
+func (g *guard) rules(w []word) string {
+	all := make([]string, len(w))
+	for i := range w {
+		all[i] = w[i].s
+	}
+	if !w[0].ok {
+		all[0] = ""
+	}
+	for _, rule := range commandRules {
+		if why := rule(g.sess, all); why != "" {
+			return why
+		}
 	}
 	return ""
 }
@@ -804,19 +852,19 @@ func (g *guard) read(name string) (string, bool) {
 	return string(b), err == nil
 }
 
-// Hook is the guard as a PreToolUse hook: what it prints for the hook's input, or nothing to let the call
-// go on as if there were no hook. Input it can't read is let through.
+// Hook is the guard as a PreToolUse hook: what it prints for the hook's input (a deny or an ask), or nothing to let
+// the call go on as if there were no hook. Input it can't read is let through.
 func Hook(input []byte, s Session) []byte {
 	var c Call
 	if json.Unmarshal(input, &c) != nil {
 		return nil
 	}
-	why := Guard(c, s)
-	if why == "" {
+	decision, why := Decide(c, s)
+	if decision == "" {
 		return nil
 	}
 	out, _ := json.Marshal(map[string]any{"hookSpecificOutput": map[string]string{
-		"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": why,
+		"hookEventName": "PreToolUse", "permissionDecision": decision, "permissionDecisionReason": why,
 	}})
 	return out
 }
