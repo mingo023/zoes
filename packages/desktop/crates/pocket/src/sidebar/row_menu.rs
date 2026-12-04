@@ -465,9 +465,7 @@ impl Desktop {
                         SessionItem::Pin(pin) => {
                             rows.push(row("aside-menu-pin", "pin", if pin { "Pin" } else { "Unpin" }, MenuAction::SessionPin { id: id.clone(), pin }))
                         }
-                        SessionItem::Rename => {
-                            rows.push(row("aside-menu-rename-session", "compose", "Rename\u{2026}", MenuAction::RenameSession(id.clone())))
-                        }
+                        SessionItem::Rename => rows.push(row("aside-menu-rename-session", "compose", "Rename…", MenuAction::RenameSession(id.clone()))),
                         SessionItem::CopyPath => rows.push(row("aside-menu-copy-path", "copy", "Copy path", MenuAction::CopyPath(s.cwd.clone()))),
                         SessionItem::CopyResume(line) => {
                             rows.push(row("aside-menu-copy-resume", "terminal", "Copy resume command", MenuAction::CopyResume(line)))
