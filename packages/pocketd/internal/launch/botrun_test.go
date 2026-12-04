@@ -353,3 +353,34 @@ func TestAChildOfAParentTheOwnerTightenedStartsNoLooserThanIt(t *testing.T) {
 		t.Errorf("a chat the owner left at Ask comes back from a restart with --permission-mode %q, want default", got)
 	}
 }
+
+// Decision 7: a run acting as the App records the repository its checkout's origin names when it launches, and a
+// worker takes its parent's. A later launch of the run (a restore) whose origin names another repository gets no
+// App credentials, so repointing origin never earns a token for another repository.
+func TestARunRecordsTheRepositoryItWasLaunchedForAndGetsNoCredentialsForAnother(t *testing.T) {
+	b, s := storeBots(t)
+	pm := mustBot(t, s, botstore.Bot{Name: "PM", Access: "full", GitHubIdentity: botstore.IdentityApp})
+	origin, minted := "o/r", 0
+	b.Repo = func(string) string { return origin }
+	b.GitHub = func(cwd, bot string) ghapp.Env { minted++; return ghapp.Env{Set: []string{"GH_CONFIG_DIR=/app"}} }
+	_, root := launched(t, b, s, &bots.Bot{ID: pm.ID}, "full")
+	b.env(&bots.Bot{ID: pm.ID, Name: "PM", Run: root.ID}, "/w")
+	if run, _ := s.Run(root.ID); run.Repo != "o/r" || minted != 1 {
+		t.Fatalf("the PM's run records %q and minted %d tokens, want o/r and 1", run.Repo, minted)
+	}
+	sp := spec("claude", "full", false)
+	sp.Chat, sp.Bot = true, &bots.Bot{ID: pm.ID, Kind: botstore.KindWorker, Parent: root.ID}
+	if f := b.start(&sp, 2); f != nil {
+		t.Fatal(f)
+	}
+	if run, _ := s.Run(sp.Bot.Run); run.Repo != "o/r" {
+		t.Errorf("the worker's run records %q, want its parent's o/r", run.Repo)
+	}
+	origin = "o/other"
+	for _, run := range []string{root.ID, sp.Bot.Run} {
+		e := b.env(&bots.Bot{ID: pm.ID, Name: "PM", Run: run}, "/w")
+		if minted != 1 || !slices.Contains(e.Set, ghapp.Mode+"=none") {
+			t.Errorf("run %s launched on an origin repointed to o/other: minted %d, env %v", run, minted, e.Set)
+		}
+	}
+}
