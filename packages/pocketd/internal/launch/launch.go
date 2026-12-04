@@ -204,8 +204,12 @@ func (l *Launcher) create(w Who, s proto.LaunchSpec, progress func(step, note st
 	if s.Checkout.New != nil {
 		name = s.Checkout.New.Name
 	}
-	// A Bot's session is named for its role, which outranks a placeholder Worktree's name.
-	title := botTitle(s.Bot, l.d.Agents.List())
+	// A Bot's session is named for its role, which outranks a placeholder Worktree's name. A launch with no Bot
+	// asks nothing of the registry, so a caller that has none (every launch unit test) is unaffected.
+	title := ""
+	if s.Bot != nil {
+		title = botTitle(s.Bot, l.d.Agents.List())
+	}
 	named := name
 	if title != "" {
 		named = title
