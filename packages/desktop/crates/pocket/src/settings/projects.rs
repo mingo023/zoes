@@ -555,7 +555,8 @@ impl Settings {
             .hover(|d| d.bg(FILL_3))
             .when(open, |d| d.bg(FILL_3))
             .child(tile(glyph, colour, 18.))
-            .child(div().text_size(px(13.)).font_weight(FontWeight::MEDIUM).text_color(TEXT).child(name))
+            .max_w(px(240.))
+            .child(div().min_w_0().truncate().text_size(px(13.)).font_weight(FontWeight::MEDIUM).text_color(TEXT).child(name))
             .child(count_text(count))
             .child(icon("chevron-down", 11., TEXT_3));
         let button = dropdown::trigger(focus_ring(button.tab_index(0)), SCOPE_MENU, open, cx);
