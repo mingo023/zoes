@@ -202,6 +202,14 @@ func serve(sock, handed string) error {
 		_, err := hostop.Trash(path, filepath.Join(home, "trash"))
 		return err
 	})
+	house, err := bots.Builtin(bots.SoftwareHouse)
+	if err != nil {
+		return err
+	}
+	// A 0.1.81 Team gets its bots. A run cut short finishes at the next start.
+	if err := botstore.MigrateTeams(botStore, house, time.Now().UnixMilli()); err != nil {
+		log.Printf("bots: migrating Teams: %v", err)
+	}
 	h := hub.New()
 	d := &daemon.Daemon{
 		Terminals: terminal.NewManager(),
@@ -299,7 +307,7 @@ func serve(sock, handed string) error {
 		return exe, env, ok && filepath.IsAbs(exe)
 	}
 	l.Names = worktreeNames
-	o.host.Broker, o.host.Launcher, o.host.LoginEnv, o.host.Projects, o.host.Planning, o.host.Bots, o.host.NeedsYou = d.Broker, l, d.LoginEnv, reg, d.Planning, botstore.OpenReadOnly(db, filepath.Join(home, "state")), d.NeedsYou
+	o.host.Broker, o.host.Launcher, o.host.LoginEnv, o.host.Projects, o.host.Planning, o.host.Bots, o.host.NeedsYou = d.Broker, l, d.LoginEnv, reg, d.Planning, botStore, d.NeedsYou
 	l.MCPFlags = o.host.ClaudeFlags
 	o.host.CloseTerminal = func(id string) {
 		if t := d.Terminals.Get(id); t != nil {
@@ -328,10 +336,7 @@ func serve(sock, handed string) error {
 			return apps.Env(ctx, cwd, role)
 		}}
 	}
-	teamStore, err := teams.Open(db, reg.Load, teamsDir, func(path string) error {
-		_, err := hostop.Trash(path, filepath.Join(home, "trash"))
-		return err
-	})
+	teamStore, err := teams.Open(botStore, reg.Load, filepath.Join(home, "state"), house)
 	if err != nil {
 		return err
 	}

@@ -40,7 +40,7 @@ CREATE TABLE bot_groups (
 CREATE INDEX bot_groups_project ON bot_groups (project_id);
 INSERT INTO bot_groups (id, name, project_id, template, folder, pm, terminal, created_at, position)
 	SELECT id, 'Software house', project_id, kind, 'teams/' || id, pm, terminal, created_at, position FROM teams;
-DROP TABLE teams;
+-- teams stays as a frozen 0.1.81 copy, so a pocketd rolled back to main still starts; nothing new reads or writes it.
 
 CREATE TABLE group_members (
 	group_id TEXT NOT NULL REFERENCES bot_groups(id) ON DELETE CASCADE,

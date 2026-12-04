@@ -81,10 +81,11 @@ func TestA0181TeamBecomesASoftwareHouseGroup(t *testing.T) {
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("%v, want %v", got, want)
 	}
+	// The teams table stays for a rollback: a pocketd put back to main reads it at start.
 	var teams int
-	db.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE name = 'teams'`).Scan(&teams)
-	if teams != 0 {
-		t.Fatal("the teams table stayed")
+	db.QueryRow(`SELECT COUNT(*) FROM teams`).Scan(&teams)
+	if teams != 1 {
+		t.Fatalf("%d teams left for a rollback, want 1", teams)
 	}
 }
 
