@@ -825,3 +825,25 @@ func quotedNoticesInCombinedSteersArePartOfTheUserText() {
         }
     }
 }
+
+@Test("a batch does not use a consumed send to hide a report")
+func aBatchDoesNotUseAConsumedSendToHideAReport() {
+    var o = Outgoing()
+    let notice = "Delegated task t1 reached a terminal state."
+    _ = o.steerText(notice, now: 1_000)
+    _ = o.steerText("check the docs", now: 1_100)
+    let t = tx(turn("u1", 1_500, notice, true), turn("u2", 1_600, "\(notice)\nReport: check the docs", true))
+    o.settle(t, working: false, now: 2_000)
+    #expect(texts(o) == ["check the docs"])
+}
+
+@Test("a batch joins steers past a send already consumed")
+func aBatchJoinsSteersPastASendAlreadyConsumed() {
+    var o = Outgoing()
+    for (i, text) in ["first", "second", "third"].enumerated() {
+        _ = o.steerText(text, now: 1_000 + i * 100)
+    }
+    let t = tx(turn("u1", 1_500, "second", true), turn("u2", 1_600, "first\nthird\nDelegated task t1 reached a terminal state.\nReport.", true))
+    o.settle(t, working: false, now: 2_000)
+    #expect(o.list.isEmpty)
+}
