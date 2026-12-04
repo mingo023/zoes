@@ -27,6 +27,7 @@ import (
 	"pocketd/internal/awake"
 	"pocketd/internal/board"
 	"pocketd/internal/bots"
+	"pocketd/internal/botstore"
 	"pocketd/internal/broker"
 	"pocketd/internal/cliskill"
 	"pocketd/internal/cloud"
@@ -196,6 +197,11 @@ func serve(sock, handed string) error {
 	if err != nil {
 		return err
 	}
+	// The bot store holds the bots, groups and runs; a deleted one's folder goes to the Trash.
+	botStore := botstore.Open(db, filepath.Join(home, "state"), func(path string) error {
+		_, err := hostop.Trash(path, filepath.Join(home, "trash"))
+		return err
+	})
 	h := hub.New()
 	d := &daemon.Daemon{
 		Terminals: terminal.NewManager(),
@@ -378,7 +384,7 @@ func serve(sock, handed string) error {
 	}
 	o.host.Sched = schedules{store: autos, scheduler: scheduler}
 	o.server.Hooks = hooks(schedules{store: autos, scheduler: scheduler})
-	ws := &wsserver.Server{Orch: o.engine, Owners: ownerTokens, Devices: devs, Pairing: pairs, Host: pairHost, MacName: computerName(hostname), Hostname: hostname, HostID: hostID, Agents: d.Agents, Broker: d.Broker, Hub: h, Monitor: mon, Events: evs, AskOpen: d.AskOpen, Projects: func() []proto.Project { return worktree.Projects(reg.Load()) }, Launch: l, Names: worktreeNames, Version: versionString(), Automations: autos, Scheduler: scheduler, Board: tickets, Locals: localStore, Teams: teamStore, Scratches: filepath.Join(config.SharedHome(), "sessions"), Registry: reg, Terminals: d.Terminals, Retitle: d.Retitle, Settings: settings, TerminalHost: d, Git: gitview.New(d.LoginEnv), Skills: skillStore, Cloud: cloudSvc, Tokens: &cloud.Verifier{Store: cloudStore, HTTP: push.NewHTTP(), HostID: hostID}}
+	ws := &wsserver.Server{Orch: o.engine, Owners: ownerTokens, Devices: devs, Pairing: pairs, Host: pairHost, MacName: computerName(hostname), Hostname: hostname, HostID: hostID, Agents: d.Agents, Broker: d.Broker, Hub: h, Monitor: mon, Events: evs, AskOpen: d.AskOpen, Projects: func() []proto.Project { return worktree.Projects(reg.Load()) }, Launch: l, Names: worktreeNames, Version: versionString(), Automations: autos, Scheduler: scheduler, Board: tickets, Locals: localStore, Teams: teamStore, Bots: botStore, Scratches: filepath.Join(config.SharedHome(), "sessions"), Registry: reg, Terminals: d.Terminals, Retitle: d.Retitle, Settings: settings, TerminalHost: d, Git: gitview.New(d.LoginEnv), Skills: skillStore, Cloud: cloudSvc, Tokens: &cloud.Verifier{Store: cloudStore, HTTP: push.NewHTTP(), HostID: hostID}}
 	direct.Handler = ws.DirectHandler()
 	if hm := openHosts(ctx, db, home, d.LoginEnv, ws.MacName, mirror{o}); hm != nil {
 		ws.Hosts = &wsserver.Hosts{Manager: hm}
