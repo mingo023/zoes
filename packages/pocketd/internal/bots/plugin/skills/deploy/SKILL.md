@@ -44,6 +44,15 @@ Secrets live only in GitHub Environments. You never see, ask for, print or store
 - In workflows, read them as `${{ secrets.NAME }}`; non-secret settings (URLs, region) as `${{ vars.NAME }}`.
 - When one is missing, give the PM the exact names and where they go, for the client to add: GitHub repo, Settings, Environments, `staging` (or `production`), Add secret, `NAME`, and what value it is (e.g. "the Postgres connection string of the staging database").
 
+## Checking that `main` is protected
+
+The PM asks for this before a project's first build. `main` stands for the default branch (`gh repo view --json defaultBranchRef -q .defaultBranchRef.name`).
+
+1. Read the rules that apply to it, from rulesets: `gh api repos/{owner}/{repo}/rules/branches/<main> --jq '.[] | .type + " " + ((.parameters.required_approving_review_count // "") | tostring)'`. `gh api repos/{owner}/{repo}/rulesets` lists the rulesets themselves.
+2. Read classic branch protection: `gh api repos/{owner}/{repo}/branches/<main>/protection`. A 404 means none. A 403 means you cannot read it (the bots' GitHub App has no admin rights); say so rather than guess.
+3. `main` is protected when, from either source, a pull request with at least one approval is required (`pull_request` with `required_approving_review_count` of 1 or more), force pushes are blocked (`non_fast_forward`) and deletion is blocked (`deletion`).
+4. Report each of the three as on or missing. For what is missing, give the PM the client's steps: Settings, Rules, Rulesets, New branch ruleset targeting the default branch, with Require a pull request before merging (1 approval), Block force pushes and Restrict deletions, and the bots' GitHub App never on the bypass list. Rulesets on a private repository need GitHub Pro or Team.
+
 ## Setting up CI/CD when it is missing
 
 - Read what exists first: other workflows, Dockerfile, hosting config (`vercel.json`, `fly.toml`, `render.yaml`, …), how the app builds and starts.
