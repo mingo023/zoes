@@ -101,7 +101,10 @@ func (s *Service) Env(ctx context.Context, cwd, role string) Env {
 	}
 	own := filepath.Join(s.Dir, "app-"+strconv.FormatInt(inst, 10))
 	env := AppEnv(own, s.Helper, dir, bot)
-	s.writeOwn(own, env, "a bot pushes as the GitHub App over https")
+	// The deny script stands in for ssh and for git's password prompt, and it runs when the credential
+	// helper gave git nothing. It must not blame ssh for that, so it says neither how nor why: the
+	// helper's own stderr carries the reason, and pocketd.log keeps it.
+	s.writeOwn(own, env, "the bot has no GitHub credentials for this repository; see pocketd.log")
 	return env
 }
 

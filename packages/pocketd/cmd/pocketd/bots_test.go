@@ -5,6 +5,9 @@ import (
 	"flag"
 	"io"
 	"testing"
+
+	"pocketd/internal/peer"
+	"pocketd/internal/proto"
 )
 
 func parseBotsGitHubAppArgs(args ...string) (botsGitHubApp, error) {
@@ -38,6 +41,27 @@ func TestTheBotsAppNeedsANumericIdAndAKeyOrClearAlone(t *testing.T) {
 	} {
 		if _, err := parseBotsGitHubAppArgs(args...); !errors.Is(err, errUsage) {
 			t.Errorf("%v: err = %v", args, err)
+		}
+	}
+}
+
+func TestBotSessionIsTheBotRunningInTheTerminalAndItsRepository(t *testing.T) {
+	agents := []proto.AgentSummary{
+		{ID: "a1", TerminalID: "t1", Cwd: "/w/one", Bot: &proto.Bot{Role: "dev", Name: "Dev"}},
+		{ID: "a2", TerminalID: "t2", Cwd: "/w/two"},
+	}
+	repoOf := func(cwd string) string {
+		if cwd == "/w/one" {
+			return "tiny/proxy"
+		}
+		return ""
+	}
+	if got := botSession(agents, "t1", repoOf); got != (peer.BotSession{Bot: true, Repo: "tiny/proxy"}) {
+		t.Errorf("the bot's terminal = %+v", got)
+	}
+	for _, id := range []string{"t2", "t3", ""} {
+		if got := botSession(agents, id, repoOf); got != (peer.BotSession{}) {
+			t.Errorf("terminal %q = %+v, want no bot", id, got)
 		}
 	}
 }

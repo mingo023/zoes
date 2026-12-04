@@ -13,6 +13,8 @@ import (
 	"pocketd/internal/config"
 	"pocketd/internal/daemon"
 	"pocketd/internal/ghapp"
+	"pocketd/internal/peer"
+	"pocketd/internal/proto"
 	"pocketd/internal/terminal"
 )
 
@@ -64,6 +66,30 @@ func botsGitHub(home, exe string, settings *config.Settings, d *daemon.Daemon) *
 			out, err := cmd.Output()
 			return strings.TrimSpace(string(out)), err
 		},
+	}
+}
+
+// botSession is the session running in terminal, as a github-token request reads it: whether it runs as a
+// Software house Bot, and the github.com repository its checkout's origin names. repoOf answers for a
+// folder. An unknown terminal, and one running no Bot, come back empty, which refuses the request.
+func botSession(agents []proto.AgentSummary, terminal string, repoOf func(cwd string) string) peer.BotSession {
+	for _, a := range agents {
+		if a.TerminalID == terminal && a.Bot != nil {
+			return peer.BotSession{Bot: true, Repo: repoOf(a.Cwd)}
+		}
+	}
+	return peer.BotSession{}
+}
+
+// originRepo is the github.com repository ("owner/name") a folder's origin names; "" when pocketd can't tell.
+func originRepo(s *ghapp.Service) func(cwd string) string {
+	return func(cwd string) string {
+		url, err := s.Remote(cwd)
+		if err != nil {
+			return ""
+		}
+		repo, _ := ghapp.Repo(url)
+		return repo
 	}
 }
 

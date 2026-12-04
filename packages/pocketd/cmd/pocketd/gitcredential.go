@@ -11,10 +11,9 @@ import (
 )
 
 // gitCredential is git's credential helper in a Bot session that acts as the bots' GitHub App: `pocketd
-// git-credential get` asks the running pocketd for a token for the repository git names. It never fails git:
-// with no token it prints nothing, and git goes on as if it had no helper.
-func gitCredential(sock, action string, in io.Reader, out io.Writer) error {
-	return credential(action, in, out, func(repo string) (string, error) {
+// git-credential get` asks the running pocketd for a token for the repository git names.
+func gitCredential(sock, action string, in io.Reader, out, errOut io.Writer) error {
+	return credential(action, in, out, errOut, func(repo string) (string, error) {
 		c, err := ops.Dial(sock)
 		if err != nil {
 			return "", err
@@ -36,8 +35,9 @@ func gitCredential(sock, action string, in io.Reader, out io.Writer) error {
 
 // credential speaks git's credential protocol for action. Only get answers: store and erase have nothing to
 // keep, since pocketd mints every token. A get names github.com over https and the repository's path, which
-// git sends with credential.useHttpPath.
-func credential(action string, in io.Reader, out io.Writer, token func(repo string) (string, error)) error {
+// git sends with credential.useHttpPath. A refusal goes to errOut and fails, because git shows a helper's
+// stderr: without it the bot sees only git's own "could not read Username" and has to guess why.
+func credential(action string, in io.Reader, out, errOut io.Writer, token func(repo string) (string, error)) error {
 	attrs := map[string]string{}
 	sc := bufio.NewScanner(in)
 	for sc.Scan() {
@@ -55,7 +55,11 @@ func credential(action string, in io.Reader, out io.Writer, token func(repo stri
 		return nil
 	}
 	tok, err := token(parts[0] + "/" + parts[1])
-	if err != nil || tok == "" {
+	if err != nil {
+		fmt.Fprintln(errOut, "pocketd git-credential: "+err.Error())
+		return err
+	}
+	if tok == "" {
 		return nil
 	}
 	_, err = fmt.Fprintf(out, "username=x-access-token\npassword=%s\n", tok)

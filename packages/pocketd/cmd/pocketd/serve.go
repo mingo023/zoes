@@ -557,6 +557,9 @@ func serve(sock, handed string) error {
 		Cloud:       cloudOps(cloudSvc),
 		LaunchExit:  l.Exited,
 		GitHubToken: apps.Token,
+		BotSession: func(terminalID string) peer.BotSession {
+			return botSession(d.Agents.List(), terminalID, originRepo(apps))
+		},
 		ConfigSet: tellCrashes(consent, networkSetter(&live, settings, func() {
 			mon.Set(func(s *proto.HostState) { s.Tailnet = live.Load().Tailnet() })
 			direct.Refresh()
