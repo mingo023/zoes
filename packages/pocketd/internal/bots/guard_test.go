@@ -20,14 +20,20 @@ func file(path string) json.RawMessage {
 	return b
 }
 
-// on is a Git whose every folder has branch checked out, but the folders under /main, which have main.
+// on is a Git whose every folder has branch checked out, but the folders under /main, which have main, and
+// whose every folder holds the tags v1 and release/v2.
 func on(branch string) Git {
-	return Git{Branch: func(dir string) string {
-		if strings.HasPrefix(dir, "/main") {
-			return "main"
-		}
-		return branch
-	}}
+	return Git{
+		Branch: func(dir string) string {
+			if strings.HasPrefix(dir, "/main") {
+				return "main"
+			}
+			return branch
+		},
+		Tag: func(_, name string) (bool, bool) {
+			return name == "v1" || name == "release/v2", true
+		},
+	}
 }
 
 func TestTheGuardDeniesWhatTheClientDoesAndLetsTheRestThrough(t *testing.T) {
@@ -121,6 +127,29 @@ func TestTheGuardDeniesWhatTheClientDoesAndLetsTheRestThrough(t *testing.T) {
 		{"a deploy whose input is a variable", "gh workflow run deploy.yml -f environment=$ENV", onFeature, denyUnread},
 		{"a production workflow dispatched through the API", "gh api repos/o/r/actions/workflows/deploy-production.yml/dispatches -f ref=main", onFeature, denyProduction},
 		{"a workflow dispatched through the API by POST", "gh api -X POST repos/o/r/actions/workflows/deploy-production.yml/dispatches -f ref=main", onFeature, denyProduction},
+		{"a push of every tag", "git push --tags origin", onFeature, denyTag},
+		{"a push of the tags a commit carries", "git push --follow-tags origin feat/login", onFeature, denyTag},
+		{"a tag pushed by name", "git push origin v1", onFeature, denyTag},
+		{"a tag pushed by a name with a slash in it", "git push origin release/v2", onFeature, denyTag},
+		{"a tag pushed by its ref", "git push origin refs/tags/v1", onFeature, denyTag},
+		{"a tag pushed to a ref under tags", "git push origin HEAD:refs/tags/v1", onFeature, denyTag},
+		{"a tag pushed to tags without refs", "git push origin feat/login:tags/v1", onFeature, denyTag},
+		{"a tag pushed by the tag form", "git push origin tag v1", onFeature, denyTag},
+		{"a tag deleted on the remote", "git push origin :refs/tags/v1", onFeature, denyTag},
+		{"a tag pushed through bash -lc", "bash -lc 'git push -q origin v1'", onFeature, denyTag},
+		{"a tag pushed with push.followTags on the command line", "git -c push.followTags=true push", onFeature, denyUnread},
+		{"a push from a folder where the guard can't tell a tag from a branch", `cd "$DIR" && git push origin v9`, onFeature, denyUnread},
+		{"a release created with gh", "gh release create v1 --notes 'Ship it'", onFeature, denyTag},
+		{"a release edited with gh", "gh release edit v1 --notes 'Ship it'", onFeature, denyTag},
+		{"a file uploaded to a release", "gh release upload v1 ./dist.zip", onFeature, denyTag},
+		{"a release deleted with gh", "gh release delete v1 -y", onFeature, denyTag},
+		{"a gh release command the guard can't expand", "gh release $VERB v1", onFeature, denyUnread},
+		{"a tag created through the refs API", "gh api -X POST repos/o/r/git/refs -f ref=refs/tags/v1 -f sha=0123abc", onFeature, denyTag},
+		{"a tag created through the refs API by its fields", "gh api repos/o/r/git/refs -f ref=refs/tags/v1 -f sha=0123abc", onFeature, denyTag},
+		{"a tag deleted through the refs API", "gh api -X DELETE repos/o/r/git/refs/tags/v1", onFeature, denyTag},
+		{"a tag object created through the API", "gh api -X POST repos/o/r/git/tags -f tag=v1 -f object=0123abc", onFeature, denyTag},
+		{"a release created through the API", "gh api -X POST repos/o/r/releases -f tag_name=v1", onFeature, denyTag},
+		{"a release edited through the API", "gh api -X PATCH repos/o/r/releases/42 -f draft=false", onFeature, denyTag},
 		{"a command the shell can't parse that pushes", "git push origin main 'unclosed", onFeature, denyUnread},
 		{"a command the shell can't parse that does nothing guarded", "echo 'unclosed", onFeature, ""},
 		{"a push of a branch", "git push -u origin feat/login", onFeature, ""},
@@ -129,6 +158,14 @@ func TestTheGuardDeniesWhatTheClientDoesAndLetsTheRestThrough(t *testing.T) {
 		{"a push of a new branch made from main", "git switch -c fix && git push -u origin HEAD", onMain, ""},
 		{"a push of a branch from the main checkout", "git -C /main push origin feat/x", onFeature, ""},
 		{"a branch named after main", "git push origin main-fix", onFeature, ""},
+		{"a tag made only locally", "git tag v2", onFeature, ""},
+		{"an annotated tag made only locally", "git tag -a v2 -m 'Release 2'", onFeature, ""},
+		{"the tags listed", "git tag --list 'v*'", onFeature, ""},
+		{"a push of a branch whose name starts like a tag", "git push -u origin v1-fix", onFeature, ""},
+		{"a release read with gh", "gh release view v1 --json tagName", onFeature, ""},
+		{"the releases listed with gh", "gh release list", onFeature, ""},
+		{"the releases read through the API", "gh api repos/o/r/releases", onFeature, ""},
+		{"a tag read through the refs API", "gh api repos/o/r/git/refs/tags/v1", onFeature, ""},
 		{"a staging deploy", "gh workflow run deploy-staging.yml --ref feat/login", onFeature, ""},
 		{"a workflow with an input that only looks like prod", "gh workflow run test.yml -f reproduce=1 --ref feat/login", onFeature, ""},
 		{"a pull request", "gh pr create --base main --title 'Login'", onFeature, ""},
@@ -222,6 +259,38 @@ func TestEveryPushThatMovesMainOnOriginIsDenied(t *testing.T) {
 			}
 			if why == "" {
 				t.Errorf("`%s` moved origin's main, and the guard let it through", cmd)
+			}
+		})
+	}
+}
+
+// Each command really puts a tag on origin when it runs, and the guard, asking this machine's git as the hook
+// does, denies it first.
+func TestEveryPushThatTagsOriginIsDenied(t *testing.T) {
+	if _, err := exec.LookPath("bash"); err != nil || runtime.GOOS == "windows" {
+		t.Skip("needs bash")
+	}
+	for _, c := range []struct{ name, setup, cmd string }{
+		{"a tag pushed by name", "git tag v1", "git push -q origin v1"},
+		{"a tag pushed by its ref", "git tag v1", "git push -q origin refs/tags/v1"},
+		{"a tag pushed by the tag form", "git tag v1", "git push -q origin tag v1"},
+		{"every tag pushed with --tags", "git tag v1", "git push -q --tags origin"},
+		{"a tag pushed with --follow-tags", "git commit -q --allow-empty -m more && git tag -a v1 -m v1", "git push -q --follow-tags origin feat"},
+		{"a tag pushed to a ref under tags", "", "git push -q origin HEAD:refs/tags/v1"},
+		{"a tag pushed through eval", "git tag v1", "eval 'git push -q origin v1'"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			p := newProject(t)
+			if c.setup != "" {
+				run(t, p.feat, c.setup)
+			}
+			why := Guard(Call{Tool: "Bash", Input: bash(c.cmd), Cwd: p.feat, Agent: "software-house:dev"}, Session{Teams: "/state/teams", Git: LocalGit})
+			run(t, p.feat, c.cmd)
+			if tags := run(t, p.origin, "git tag --list"); tags == "" {
+				t.Fatalf("`%s` left origin with no tag, so the case proves nothing", c.cmd)
+			}
+			if why == "" {
+				t.Errorf("`%s` tagged origin, and the guard let it through", c.cmd)
 			}
 		})
 	}

@@ -5,7 +5,7 @@ description: How the PM writes requests/<slug>/spec.md - user stories with numbe
 
 # Writing the spec
 
-The spec is the contract for a request. The Designer draws it, the Tech Lead designs against it, Devs build it, QA tests every acceptance criterion in it, and the client approves it. Write it in the client's words, not in code.
+The spec is the contract for a request. The Designer draws it, the Tech Lead designs against it, Devs build it, QA tests every acceptance criterion in it, and the client approves it. Write it in the client's words and the client's language (the one they write to you in), not in code.
 
 ## Before writing
 
