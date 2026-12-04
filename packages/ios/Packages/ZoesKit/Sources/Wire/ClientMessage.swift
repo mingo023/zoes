@@ -16,6 +16,7 @@ public enum ClientMessage: Codable, Hashable, Sendable {
     case agentRemoteControl(ClientMessage.AgentRemoteControl)
     case agentSettings(ClientMessage.AgentSettings)
     case agentPin(ClientMessage.AgentPin)
+    case agentRename(ClientMessage.AgentRename)
     case agentView(ClientMessage.AgentView)
     case agentSeen(ClientMessage.AgentIds)
     case agentTimeline(ClientMessage.AgentTimeline)
@@ -99,6 +100,9 @@ public enum ClientMessage: Codable, Hashable, Sendable {
     case hostRetry(ClientMessage.HostRef)
     case hostInstall(ClientMessage.HostInstall)
     case hostSignIn(ClientMessage.HostSignIn)
+    case teamCreate(ClientMessage.TeamCreate)
+    case teamReset(ClientMessage.TeamReset)
+    case teamDelete(ClientMessage.TeamRef)
     case cloudStatus
     case cloudLogin(ClientMessage.CloudLogin)
     case cloudCancel
@@ -127,6 +131,7 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case "agent.remote_control": self = .agentRemoteControl(try ClientMessage.AgentRemoteControl(from: decoder))
         case "agent.settings": self = .agentSettings(try ClientMessage.AgentSettings(from: decoder))
         case "agent.pin": self = .agentPin(try ClientMessage.AgentPin(from: decoder))
+        case "agent.rename": self = .agentRename(try ClientMessage.AgentRename(from: decoder))
         case "agent.view": self = .agentView(try ClientMessage.AgentView(from: decoder))
         case "agent.seen": self = .agentSeen(try ClientMessage.AgentIds(from: decoder))
         case "agent.timeline": self = .agentTimeline(try ClientMessage.AgentTimeline(from: decoder))
@@ -210,6 +215,9 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case "host.retry": self = .hostRetry(try ClientMessage.HostRef(from: decoder))
         case "host.install": self = .hostInstall(try ClientMessage.HostInstall(from: decoder))
         case "host.sign_in": self = .hostSignIn(try ClientMessage.HostSignIn(from: decoder))
+        case "team.create": self = .teamCreate(try ClientMessage.TeamCreate(from: decoder))
+        case "team.reset": self = .teamReset(try ClientMessage.TeamReset(from: decoder))
+        case "team.delete": self = .teamDelete(try ClientMessage.TeamRef(from: decoder))
         case "cloud.status": self = .cloudStatus
         case "cloud.login": self = .cloudLogin(try ClientMessage.CloudLogin(from: decoder))
         case "cloud.cancel": self = .cloudCancel
@@ -243,6 +251,7 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case .agentRemoteControl(let m): try m.encode(to: encoder)
         case .agentSettings(let m): try m.encode(to: encoder)
         case .agentPin(let m): try m.encode(to: encoder)
+        case .agentRename(let m): try m.encode(to: encoder)
         case .agentView(let m): try m.encode(to: encoder)
         case .agentSeen(let m): try m.encode(to: encoder)
         case .agentTimeline(let m): try m.encode(to: encoder)
@@ -324,6 +333,9 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case .hostRetry(let m): try m.encode(to: encoder)
         case .hostInstall(let m): try m.encode(to: encoder)
         case .hostSignIn(let m): try m.encode(to: encoder)
+        case .teamCreate(let m): try m.encode(to: encoder)
+        case .teamReset(let m): try m.encode(to: encoder)
+        case .teamDelete(let m): try m.encode(to: encoder)
         case .cloudLogin(let m): try m.encode(to: encoder)
         case .cloudRoute(let m): try m.encode(to: encoder)
         case .cloudRevoke(let m): try m.encode(to: encoder)
@@ -349,6 +361,7 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case .agentRemoteControl: "agent.remote_control"
         case .agentSettings: "agent.settings"
         case .agentPin: "agent.pin"
+        case .agentRename: "agent.rename"
         case .agentView: "agent.view"
         case .agentSeen: "agent.seen"
         case .agentTimeline: "agent.timeline"
@@ -432,6 +445,9 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case .hostRetry: "host.retry"
         case .hostInstall: "host.install"
         case .hostSignIn: "host.sign_in"
+        case .teamCreate: "team.create"
+        case .teamReset: "team.reset"
+        case .teamDelete: "team.delete"
         case .cloudStatus: "cloud.status"
         case .cloudLogin: "cloud.login"
         case .cloudCancel: "cloud.cancel"

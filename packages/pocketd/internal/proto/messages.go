@@ -119,6 +119,9 @@ type ClientMessage struct {
 	Uninstall  bool
 	ArchiveDir string
 
+	// TeamID names a Team in the bots.v1 verbs.
+	TeamID string
+
 	// cloud.login's optional api base URL.
 	API string
 
@@ -248,6 +251,8 @@ func DecodeClient(raw []byte) (ClientMessage, error) {
 		ok = get("requestId", &m.RequestID) && m.RequestID != "" && len(m.RequestID) <= 64 && decodeSpec(f["spec"], &m.Spec)
 	case m.Type == "config.set":
 		ok = get("key", &m.Key) && get("value", &m.Value) && validConfig(m.Key, m.Value)
+	case m.Type == "agent.rename":
+		ok = get("agentId", &m.AgentID) && get("title", &m.Title) && m.Title != ""
 	case m.Type == "worktree.rename":
 		ok = get("path", &m.Path) && m.Path != "" && get("title", &m.Title)
 	case m.Type == "local.create":
@@ -280,6 +285,10 @@ func DecodeClient(raw []byte) (ClientMessage, error) {
 			break
 		}
 		if handled, good := hostVerb(f, &m); handled {
+			ok = good
+			break
+		}
+		if handled, good := teamVerb(f, &m); handled {
 			ok = good
 			break
 		}
