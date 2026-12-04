@@ -168,3 +168,62 @@ func TestABotInNoProjectNamesTheRepo(t *testing.T) {
 		t.Errorf("launch = %+v", p)
 	}
 }
+
+func botEngine(t *testing.T) (*Engine, *Store) {
+	t.Helper()
+	s := openTest(t)
+	putSession(t, s, Session{ID: "p", Agent: "claude", Access: "auto", Status: "working", Project: "/r", Cwd: "/r"})
+	e := NewEngine(s, &fakeEffector{})
+	e.Agent = agents
+	t.Cleanup(e.Close)
+	return e, s
+}
+
+// The engine asks the bot store about a delegate command only, with the session and the name the call gave, and
+// stores the bot id the name resolved to.
+func TestTheEngineLoadsTheHopForADelegateCommand(t *testing.T) {
+	e, s := botEngine(t)
+	var asked []string
+	e.Bots = func(session, name string) Hop {
+		asked = append(asked, session+"/"+name)
+		return Hop{Caller: &botstore.Run{ID: "run_pm", BotID: "bot_pm", Kind: botstore.KindChat, Chain: []string{"bot_pm"}}, Target: "bot_qa", Group: "grp_1", Root: "p"}
+	}
+	if _, err := e.Dispatch(NewCommand("d1", CmdDelegate, "p", DelegatePayload{Agent: "claude", Brief: "Test the login form", Bot: "QA"})); err != nil {
+		t.Fatal(err)
+	}
+	if ts, err := s.Delegations(`parent_id = ?`, "p"); err != nil || len(ts) != 1 || ts[0].BotID != "bot_qa" {
+		t.Fatalf("stored %+v, %v", ts, err)
+	}
+	if _, err := e.Dispatch(NewCommand("m1", CmdMessageSend, "p", SendPayload{Text: "hello", Mode: "queue"})); err != nil {
+		t.Fatal(err)
+	}
+	if len(asked) != 1 || asked[0] != "p/QA" {
+		t.Fatalf("asked %v, want only p/QA", asked)
+	}
+}
+
+// A hop the chain check refuses fails the command with its code and writes nothing; Refused hears the hop once,
+// and does not hear a delegate command refused for another reason.
+func TestARefusedHopIsHeardOnceAfterTheCommandFails(t *testing.T) {
+	e, s := botEngine(t)
+	refusal := &botstore.HopError{Code: botstore.CodeChainLoop, From: "QA", To: "PM"}
+	e.Bots = func(string, string) Hop {
+		return Hop{Caller: &botstore.Run{ID: "run_qa", BotID: "bot_qa", Kind: botstore.KindDelegated, Chain: []string{"bot_pm", "bot_qa"}, Depth: 1}, Err: refusal, Root: "root-agent"}
+	}
+	var heard []Hop
+	e.Refused = func(h Hop) { heard = append(heard, h) }
+	_, err := e.Dispatch(NewCommand("d1", CmdDelegate, "p", DelegatePayload{Agent: "claude", Brief: "Fix it", Bot: "PM"}))
+	if f := AsFailure(err); err == nil || f.Code != botstore.CodeChainLoop {
+		t.Fatalf("dispatch: %v, want chain_loop", err)
+	}
+	if len(heard) != 1 || heard[0].Root != "root-agent" || heard[0].Err != refusal {
+		t.Fatalf("heard %+v", heard)
+	}
+	if ts, _ := s.Delegations(`parent_id = ?`, "p"); len(ts) != 0 {
+		t.Fatalf("a refused hop stored %+v", ts)
+	}
+	_, err = e.Dispatch(NewCommand("d2", CmdDelegate, "p", DelegatePayload{Agent: "claude", Brief: " ", Bot: "PM"}))
+	if f := AsFailure(err); err == nil || f.Code != CodeInvalid || len(heard) != 1 {
+		t.Fatalf("no brief: %v, heard %d", err, len(heard))
+	}
+}
