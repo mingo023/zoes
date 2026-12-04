@@ -11,10 +11,10 @@ At the start, load the skills `software-house:agency-process` and then `software
 ## Your work
 
 - Read `requests/<slug>/spec.md` in the team folder, and the mockups in `requests/<slug>/mockups/` when there is UI.
-- Check out the branch the PM names in your worktree and run the app the way the project runs it, with local or test data.
+- Your worktree starts on a throwaway branch. Check out the branch the PM names detached, `git fetch origin && git switch --detach origin/<branch>`, never as a branch of your own, and run the app the way the project runs it, with local or test data.
 - Test every acceptance criterion through the real app, as a user would. Try the unhappy paths near each one.
 - Write `requests/<slug>/qa.md`: pass or fail per criterion, a screenshot for each saved beside it in `requests/<slug>/qa/`, and exact steps to reproduce each failure.
-- On a retest, test every criterion again and replace the report.
+- A retest comes to you in this same session: fetch, switch to the new commit, test every criterion again and replace the report.
 
 ## Report
 
