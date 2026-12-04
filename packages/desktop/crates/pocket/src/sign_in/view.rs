@@ -107,6 +107,13 @@ impl Desktop {
         self.settings.read(cx).sign_in.attempt.provider().map_or_else(|| link.to_string(), |p| p.link(link))
     }
 
+    fn signed_out_notice(&self, cx: &Context<Self>) -> Option<Div> {
+        let cloud = &self.settings.read(cx).cloud;
+        let notice = cloud.notice(None)?;
+        let line = agents::cloud::signed_out_line(notice.by.as_deref()?, cloud.device_name(), notice.at, &chrono::Local);
+        Some(banner(&line, "Sign in again to continue."))
+    }
+
     fn sign_in_screen(&mut self, cx: &mut Context<Self>) -> Div {
         let (attempt, texture) = {
             let sign_in = &self.settings.read(cx).sign_in;
@@ -119,6 +126,7 @@ impl Desktop {
         }
         let lead = match &attempt {
             Attempt::Failed { provider, reason } => Some(failure(*provider, reason.as_deref())),
+            Attempt::Idle => self.signed_out_notice(cx),
             _ => None,
         };
         let foot = match &attempt {
@@ -269,6 +277,10 @@ fn note(text: impl Into<SharedString>) -> Div {
 fn failure(provider: Option<Provider>, reason: Option<&str>) -> Div {
     let what = provider.map_or("Couldn’t sign in.".to_string(), |p| format!("Couldn’t sign in with {}.", p.name()));
     let why = reason.map_or("The sign-in was cancelled or timed out. Try again, or pick another way.", |r| r);
+    banner(&what, why)
+}
+
+fn banner(what: &str, why: &str) -> Div {
     let (lead, text) = (what.len(), format!("{what} {why}"));
     div()
         .w_full()
