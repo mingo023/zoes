@@ -4,10 +4,10 @@ Anywhere's Software house bots (PM, Tech lead, Dev, QA, DevOps, Designer) write 
 requests. You stay the client: you review the work, approve it and press Merge, and merging to `main` is what
 deploys production. Bots must never be able to do that themselves.
 
-Out of the box a bot session uses your own `gh` and git login, so GitHub sees the bots as you, and only the bots'
-own instructions keep them from merging. This page sets up a GitHub App for the bots instead. Once it is in place,
-bots push and open pull requests as `<your-app>[bot]`, and a ruleset on `main` stops the App from merging or
-pushing there, whatever a bot tries.
+Bots never use your own `gh` or git login. Out of the box they have no GitHub credentials at all: they code, commit,
+test and run the app on your Mac, but cannot push or open a pull request. This page gives them a GitHub App of their
+own. Once it is in place, bots push and open pull requests as `<your-app>[bot]`, and a ruleset on `main` stops the
+App from merging or pushing there, whatever a bot tries.
 
 It takes about ten minutes, once.
 
