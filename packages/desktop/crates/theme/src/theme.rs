@@ -143,7 +143,8 @@ pub struct Token {
     /// Whether it's an added (`true`) or removed line's colour, and its alpha when the user picked that colour.
     diff: Option<(bool, u8)>,
     accent: Option<Accent>,
-    /// Whether dark paints it with its alpha scaled by the window's opacity, so a block thins out with the glass behind it.
+    /// Whether dark paints it, when opaque, with its alpha set to the window's opacity, so a block thins out with the glass behind it.
+    /// Only `rgba` does; `resolve` and `pick` give the unscaled colour.
     glass: bool,
 }
 
@@ -216,7 +217,7 @@ impl Token {
     pub fn rgba(self) -> u32 {
         let look = Look::now();
         let painted = self.paint(look, self.themed(look.dark));
-        if self.glass && look.dark { scale_alpha(painted, GLASS_ALPHA.load(Ordering::Relaxed)) } else { painted }
+        if self.glass && look.dark && painted & 0xff == 0xff { scale_alpha(painted, GLASS_ALPHA.load(Ordering::Relaxed)) } else { painted }
     }
 
     /// The theme's colour in this appearance, ignoring the user's accent and diff colours.
