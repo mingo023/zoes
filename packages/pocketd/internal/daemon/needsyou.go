@@ -2,12 +2,14 @@ package daemon
 
 import (
 	"cmp"
+	"encoding/json"
 	"fmt"
 	"log"
 	"strings"
 
 	"pocketd/internal/agent"
 	"pocketd/internal/botstore"
+	"pocketd/internal/orch"
 	"pocketd/internal/proto"
 	"pocketd/internal/timeline"
 )
@@ -121,4 +123,57 @@ func BotRoute(s *botstore.Store) func(agentID string) (Route, bool) {
 		}
 		return r, true
 	}
+}
+
+// QuestionToCreator says who besides the person hears a question asked in agentID's run: for an automation run,
+// the home chat of the bot that created the automation (createdBy), while it shares a group with the bot the run
+// runs as and is not that bot. home finds the session in a terminal.
+func QuestionToCreator(s *botstore.Store, createdBy func(automationID string) string, home func(terminalID string) string) func(agentID string) (string, bool) {
+	return func(agentID string) (string, bool) {
+		run, err := s.RunOfAgent(agentID)
+		if err != nil || run.Kind != botstore.KindAutomation {
+			return "", false
+		}
+		creator := createdBy(run.Automation)
+		if creator == "" || creator == run.BotID {
+			return "", false
+		}
+		if _, ok, err := s.Shares(creator, run.BotID); err != nil || !ok {
+			return "", false
+		}
+		b, err := s.Bot(creator)
+		if err != nil || b.Terminal == "" {
+			return "", false
+		}
+		to := home(b.Terminal)
+		return to, to != ""
+	}
+}
+
+// AgentIn is the live session in terminalID, or "".
+func (d *Daemon) AgentIn(terminalID string) string {
+	for _, a := range d.Agents.List() {
+		if a.TerminalID == terminalID && a.Status != "closed" {
+			return a.ID
+		}
+	}
+	return ""
+}
+
+// WakeVia hands a wake text to a session through the orchestrator, queued behind a turn in progress, as a
+// delegated child's question reaches its parent.
+func WakeVia(e *orch.Engine) func(agentID, text string) {
+	return func(agentID, text string) {
+		if _, err := e.Dispatch(orch.NewCommand("", orch.CmdMessageSend, agentID, orch.SendPayload{Text: text, Origin: orch.OriginQuestion})); err != nil {
+			log.Printf("wake %s: %v", agentID, err)
+		}
+	}
+}
+
+// automationQuestion is what the creating bot is told about a question its automation's run asked.
+func automationQuestion(runAgent, title string, input json.RawMessage) string {
+	return fmt.Sprintf("A run of an automation you created (%q, session %s) asks: %s\n"+
+		"The person who turned the automation on sees the question on that run and answers it there. "+
+		"Say here what you know that answers it; you cannot answer it in the run yourself.",
+		title, runAgent, orch.QuestionText(input))
 }

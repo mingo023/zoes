@@ -253,6 +253,7 @@ func serve(sock, handed string) error {
 	}
 	// A bot run's permission request shows on its chain root, for the person it answers to.
 	d.Route = daemon.BotRoute(botStore)
+	d.Wake = daemon.WakeVia(o.engine)
 	d.Agents.OnStatus = func(id, provider, from, to string) {
 		evs.Emit(events.Event{Kind: "status", Agent: id, Provider: provider, From: from, To: to})
 		notifier.Kick(id, from, to)
@@ -377,6 +378,11 @@ func serve(sock, handed string) error {
 			a, _ := autos.Automation(r.AutomationID)
 			notifier.Automation(r, a.Name)
 		}}
+	// An automation run's question also wakes the bot that created the automation, while they share a group.
+	d.QuestionTo = daemon.QuestionToCreator(botStore, func(id string) string {
+		a, _ := autos.Automation(id)
+		return a.CreatedByBot
+	}, d.AgentIn)
 	tickets, err := board.Open(db, reg.Load)
 	if err != nil {
 		return err

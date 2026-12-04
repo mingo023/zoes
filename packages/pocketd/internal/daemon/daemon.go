@@ -57,6 +57,12 @@ type Daemon struct {
 	// Route says where a bot run's permission request shows and who may answer it. Nil, or ok false, shows it on
 	// the session that asked, as for any session.
 	Route func(agentID string) (r Route, ok bool)
+	// QuestionTo names the session that also hears a question agentID asks, beside the person who sees it on
+	// agentID: for an automation run, the home chat of the bot that created the automation. Nil, or ok false,
+	// tells no one else.
+	QuestionTo func(agentID string) (to string, ok bool)
+	// Wake hands text to agentID as a message it takes on its next turn.
+	Wake func(agentID, text string)
 
 	mu       sync.Mutex
 	env      *shellenv.Result
@@ -360,6 +366,11 @@ func (d *Daemon) decide(ctx context.Context, pr *presence, in hookInput) *hookDe
 					req.AgentID, req.FromAgentID, req.FromBot = r.Root, ag.ID(), r.From
 				}
 			}
+		}
+	}
+	if in.ToolName == "AskUserQuestion" && d.QuestionTo != nil && d.Wake != nil {
+		if to, ok := d.QuestionTo(ag.ID()); ok {
+			d.Wake(to, automationQuestion(ag.ID(), ag.Summary().Title, in.ToolInput))
 		}
 	}
 	pr.mu.Lock()
