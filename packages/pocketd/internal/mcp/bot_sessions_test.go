@@ -88,17 +88,30 @@ func TestABotLaunchesNoPlainSession(t *testing.T) {
 	}
 }
 
-// A bot may still follow up with a session under it, but its message never arrives as the user's.
+// A bot may still follow up with a session it handed work to: the message never arrives as the user's, and on a
+// settled task it still opens a follow-up that reports back.
 func TestABotFollowsUpWithItsOwnChildButNeverAsTheUser(t *testing.T) {
 	f := newFixtureAs(t, "working", "full")
 	botCaller(f, orch.Hop{Caller: pmRun, Root: "parent"})
-	f.addSession(t, proto.AgentSummary{ID: "kid", Provider: "claude", Access: "full", Status: "idle", Project: "/repo"}, "parent", "subagent")
-	f.ok(t, "anywhere_thread_send", `{"threadId":"kid","message":"also test the logout"}`)
-	eventually(t, "the turn to start", func() bool { return len(f.eff.effects(orch.EffTurnStart)) == 1 })
+	task := f.ok(t, "delegate_task", `{"task":"Test the login form"}`)["taskId"].(string)
+	eventually(t, "the child to start", func() bool {
+		return f.ok(t, "task_status", `{"taskId":"`+task+`"}`)["tasks"].([]any)[0].(map[string]any)["status"] == "running"
+	})
+	if _, err := f.engine.Dispatch(orch.NewCommand("", orch.CmdDelegateSettle, "parent", orch.TaskPayload{TaskID: task, Status: orch.TaskCompleted, Summary: "Tested"})); err != nil {
+		t.Fatal(err)
+	}
+	f.addSession(t, proto.AgentSummary{ID: "child", Provider: "claude", Access: "full", Status: "idle", Project: "/repo"}, "parent", "subagent")
+	f.ok(t, "anywhere_thread_send", `{"threadId":"child","message":"also test the logout"}`)
+	eventually(t, "the turn to start", func() bool { return len(f.eff.effects(orch.EffTurnStart)) >= 1 })
+	turns := f.eff.effects(orch.EffTurnStart)
 	var p orch.TurnPayload
-	json.Unmarshal(f.eff.effects(orch.EffTurnStart)[0].Payload, &p)
+	json.Unmarshal(turns[len(turns)-1].Payload, &p)
 	if p.Text != "also test the logout" || p.Origin == "" || p.Origin == orch.OriginUser {
 		t.Fatalf("turn = %+v, want the bot's text with an origin other than the user's", p)
+	}
+	ts, err := f.store.Delegations(`child_id = 'child' ORDER BY created_at DESC, rowid DESC`)
+	if err != nil || len(ts) != 2 || ts[0].TaskID == task || ts[0].Status != orch.TaskWorking || ts[0].Brief != "also test the logout" {
+		t.Fatalf("delegations = %+v, %v; want a working follow-up on the settled task", ts, err)
 	}
 }
 
