@@ -199,15 +199,12 @@ func TestAHiredBotJoinsItsParentsTeamAndRunsAsItsAgentOnClaude(t *testing.T) {
 	reg.Add("pm", "/r", "claude", nil).SetBot(&proto.Bot{Role: "pm", Name: "PM", Team: "team-a1"})
 	reg.Add("solo", "/r", "claude", nil)
 	h := &Host{Registry: reg}
-	if b := h.bot(orch.LaunchPayload{Agent: "claude", Parent: "pm"}); b != nil {
-		t.Fatalf("a task that hires no bot got %+v", b)
+	if b, err := h.bot(orch.LaunchPayload{Agent: "claude", Parent: "solo", Bot: "qa"}); err != nil || !reflect.DeepEqual(b, &bots.Bot{Role: bots.QA}) {
+		t.Fatalf("a bot hired outside a team: %+v, %v", b, err)
 	}
-	if b := h.bot(orch.LaunchPayload{Agent: "claude", Parent: "solo", Bot: "qa"}); !reflect.DeepEqual(b, &bots.Bot{Role: bots.QA}) {
-		t.Fatalf("a bot hired outside a team: %+v", b)
-	}
-	b := h.bot(orch.LaunchPayload{Agent: "claude", Parent: "pm", Bot: "dev"})
-	if !reflect.DeepEqual(b, &bots.Bot{Role: bots.Dev, Team: "team-a1"}) {
-		t.Fatalf("%+v", b)
+	b, err := h.bot(orch.LaunchPayload{Agent: "claude", Parent: "pm", Bot: "dev"})
+	if err != nil || !reflect.DeepEqual(b, &bots.Bot{Role: bots.Dev, Team: "team-a1"}) {
+		t.Fatalf("%+v, %v", b, err)
 	}
 	teams := filepath.Join(t.TempDir(), bots.TeamsDir)
 	spec := proto.LaunchSpec{Project: "/r", Checkout: proto.Checkout{Worktree: "/r"}, Provider: "claude", Access: "auto", Chat: true, Bot: b}
@@ -218,5 +215,32 @@ func TestAHiredBotJoinsItsParentsTeamAndRunsAsItsAgentOnClaude(t *testing.T) {
 	got := strings.Join(argv, " ")
 	if !strings.HasPrefix(got, "claude ") || !strings.Contains(got, " --agent software-house:dev ") || !strings.Contains(got, " --add-dir "+filepath.Join(teams, "team-a1")+" ") {
 		t.Fatalf("argv %q", argv)
+	}
+}
+
+// Fable's interrogate, finding 1: the PM calls delegate_task with the tool's older role and no bot. Started, the
+// child would have no plugin, so no guard hook, and would push with the user's own GitHub login.
+func TestASessionABotStartsWithDelegateTaskRunsUnderTheGuardToo(t *testing.T) {
+	reg := agent.NewRegistry(hub.New())
+	reg.Add("pm", "/r", "claude", nil).SetBot(&proto.Bot{Role: "pm", Name: "PM", Team: "team-a1"})
+	h := &Host{Registry: reg}
+	p, _ := json.Marshal(orch.LaunchPayload{Agent: "claude", Parent: "pm", Prompt: "Implement the login form", Access: "auto"})
+	_, err := h.Run(context.Background(), orch.Effect{Kind: orch.EffLaunch, Payload: p})
+	if f := orch.AsFailure(err); f == nil || f.Code != orch.CodeInvalid || !strings.Contains(f.Message, "hires with bot") {
+		t.Fatalf("the PM's child that is no bot launched: %v", err)
+	}
+	if b, err := h.bot(orch.LaunchPayload{Agent: "claude", Parent: "pm", Prompt: "Implement the login form", Bot: "dev"}); err != nil || b.Team != "team-a1" {
+		t.Fatalf("hired as a dev: %+v, %v", b, err)
+	}
+}
+
+func TestASessionThatIsNoBotStillStartsAChildThatIsNoBot(t *testing.T) {
+	reg := agent.NewRegistry(hub.New())
+	reg.Add("solo", "/r", "claude", nil)
+	h := &Host{Registry: reg}
+	for _, parent := range []string{"solo", "", "gone"} {
+		if b, err := h.bot(orch.LaunchPayload{Agent: "claude", Parent: parent, Prompt: "go"}); b != nil || err != nil {
+			t.Errorf("parent %q: %+v, %v", parent, b, err)
+		}
 	}
 }

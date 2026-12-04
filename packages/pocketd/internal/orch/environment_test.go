@@ -371,3 +371,43 @@ func TestOnlyAHireableBotOnClaudeHereCanBeHired(t *testing.T) {
 		}
 	}
 }
+
+func TestABotsDelegationThatHiresNoBotIsRefusedAndNamesTheBotsItMayHire(t *testing.T) {
+	st := parentState("working", 0)
+	st.Session.Bot = "pm"
+	st.Target = agents("claude")
+	_, err := decide(st, NewCommand("c", CmdDelegate, "p", DelegatePayload{Agent: "claude", Brief: "Implement the login form", Role: "implementation"}))
+	if f := AsFailure(err); f == nil || f.Code != CodeInvalid || !strings.Contains(f.Message, "tech-lead, dev, designer, qa, devops") {
+		t.Fatalf("a PM's delegation with no bot: %v", err)
+	}
+	d, err := decide(st, NewCommand("c", CmdDelegate, "p", DelegatePayload{Agent: "claude", Brief: "Implement the login form", Bot: "dev"}))
+	if err != nil || launchPayload(t, d.Effects[0]).Bot != "dev" {
+		t.Fatalf("a PM hiring a dev: %v", err)
+	}
+}
+
+func TestASessionThatIsNoBotStillDelegatesWithoutABot(t *testing.T) {
+	st := parentState("working", 0)
+	st.Target = agents("claude")
+	d, err := decide(st, NewCommand("c", CmdDelegate, "p", DelegatePayload{Agent: "claude", Brief: "Implement the login form", Role: "implementation"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p := launchPayload(t, d.Effects[0]); p.Bot != "" || p.Agent != "claude" {
+		t.Errorf("launch = %+v, want a claude session that is no bot", p)
+	}
+}
+
+func TestABotStartsNoSessionAndNoForkOutsideItsTeam(t *testing.T) {
+	st := parentState("working", 0)
+	st.Session.Bot = "dev"
+	st.Target = agents("claude")
+	for _, cmd := range []Command{
+		NewCommand("c1", CmdSessionCreate, "p", LaunchPayload{Agent: "claude", Prompt: "go"}),
+		NewCommand("c2", CmdTransferFork, "p", TransferPayload{Agent: "claude", Prompt: "go"}),
+	} {
+		if _, err := decide(st, cmd); AsFailure(err) == nil || AsFailure(err).Code != CodeInvalid {
+			t.Errorf("%s by a bot: %v", cmd.Kind, err)
+		}
+	}
+}

@@ -69,6 +69,12 @@ func (r Role) Spec() Spec {
 }
 
 // Agent is how claude's --agent names r's agent in the plugin.
+// Unhired is why a Bot's delegate_task that names no bot is refused: a Bot's child is a Bot too, or it would
+// run outside the guard, on the user's own GitHub login.
+func Unhired() error {
+	return fmt.Errorf("a Software house bot hires with bot: one of %s", ids(Hireable()))
+}
+
 func (r Role) Agent() string { return Plugin + ":" + string(r) }
 
 func ids(specs []Spec) string {
