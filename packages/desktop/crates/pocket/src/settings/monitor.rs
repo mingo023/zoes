@@ -537,6 +537,19 @@ mod tests {
         assert_eq!(live_line(true, &bare), None);
     }
 
+    fn host(id: &str, online: bool, version: &str) -> HostFacts {
+        HostFacts { id: id.into(), name: id.into(), address: None, online, version: Some(version.into()), uptime: None }
+    }
+
+    fn answer(w: &mut Watch, id: &str, t: i64, stats: bool) {
+        let reach = Some(Reach { stats, os: "linux".into(), version: Some("1.4".into()) });
+        w.apply(Reply { id: id.into(), reach, stats: stats.then(|| Stats { t, ..Stats::default() }) }, true);
+    }
+
+    fn asked(w: &mut Watch, hosts: &[HostFacts]) -> Vec<(String, bool, bool)> {
+        w.due(hosts).into_iter().map(|d| (d.id, d.procs, d.probe)).collect()
+    }
+
     #[test]
     fn each_online_host_is_asked_once_at_a_time_with_processes_only_for_the_selected_one() {
         let hosts = [host(THIS_MAC, true, "1.4"), host("devbox", true, "1.4"), host("mini", false, "1.4")];
