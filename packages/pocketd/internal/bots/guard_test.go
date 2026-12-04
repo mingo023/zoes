@@ -411,7 +411,8 @@ func TestRegisteredRulesSeeEveryCallAndEveryCommand(t *testing.T) {
 		}
 		return ""
 	})
-	callRules = append(slices.Clone(savedCalls), func(s Session, c Call) string {
+	// The stub stands alone, so H's own token rule (which denies this read too) cannot answer for it.
+	callRules = append([]func(Session, Call) string(nil), func(s Session, c Call) string {
 		if c.Tool == "Read" && strings.HasSuffix(string(c.Input), `hosts.yml"}`) {
 			return "no token reads"
 		}
