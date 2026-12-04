@@ -239,7 +239,8 @@ impl Settings {
             .gap(px(8.))
             .rounded(px(16.))
             .bg(FILL_1)
-            .shadow(vec![ui::ring(SEPARATOR, 1.)])
+            .border_1()
+            .border_color(SEPARATOR)
             .child(icon("search", 14., TEXT_3))
             .child(div().flex_1().min_w_0().child(Input::new(&self.accounts_view.filter).appearance(false).p_0().text_size(px(13.))))
             .children(clear)
@@ -265,7 +266,8 @@ impl Settings {
             .gap(px(8.))
             .rounded(px(16.))
             .bg(FILL_1)
-            .shadow(vec![ui::ring(SEPARATOR, 1.)])
+            .border_1()
+            .border_color(SEPARATOR)
             .hover(|d| d.bg(FILL_3))
             .when(open, |d| d.bg(FILL_3))
             .child(lead)
@@ -416,7 +418,7 @@ impl Settings {
         } else {
             "Switch accounts at a limit".into_any_element()
         };
-        row(title, Some(hint), toggle)
+        row(title, Some(hint), toggle).min_h(px(57.5))
     }
 
     fn account_row(&self, m: &MachineSide, a: &Account, shared: bool, named: bool, now: i64, cx: &mut Context<Self>) -> Div {
@@ -496,7 +498,7 @@ impl Settings {
         );
         let row = div()
             .id(SharedString::from(format!("{id}-row")))
-            .min_h(px(58.))
+            .min_h(px(57.5))
             .py(px(9.))
             .pl(px(14.))
             .pr(px(12.))
