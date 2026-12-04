@@ -18,6 +18,7 @@ pub enum Screen {
     Activity,
     Automations,
     Board,
+    Bots,
     Settings,
 }
 
@@ -65,11 +66,10 @@ pub enum Overlay {
 #[derive(Clone)]
 pub enum Confirm {
     RemoveProject(String),
-    /// `takes` is what its pocketd says goes with it, the worktrees its sessions' subagents worked in too; `None` while it
-    /// still checks.
+    /// `takes` is what its pocketd says goes with it, the worktrees its sessions' subagents worked in too.
     DeleteWorktree {
         removal: Removal,
-        takes: Option<Inspection>,
+        takes: Inspection,
     },
     DeleteLocal(String),
     DeleteScratch {
@@ -99,6 +99,8 @@ pub enum Confirm {
     Relaunch(usize),
     OpenExternal(String),
     DeleteAutomation(String),
+    /// A Software house team, by its id.
+    DeleteTeam(String),
     DeleteTicket(String),
     ResetSection(Section),
     RevokeDevice {
