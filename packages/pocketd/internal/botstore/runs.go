@@ -21,6 +21,7 @@ type Run struct {
 	ClaudePID                                                     int   // 0 = not bound yet: every tool call is denied
 	ClaudeStarted                                                 int64 // unix ms
 	Terminal, Agent                                               string
+	Repo                                                          string // github.com "owner/name" the run was launched for; "" = none yet
 	CreatedAt                                                     int64
 }
 
@@ -39,14 +40,14 @@ type RunSpec struct {
 
 var kinds = []string{KindChat, KindDelegated, KindWorker, KindAutomation}
 
-const runCols = `id, bot_id, kind, parent_run, chain_root, chain, depth, group_id, identity, effective_mode, approver, project_id, automation, tools, session_id, claude_pid, claude_started_at, terminal, agent, created_at`
+const runCols = `id, bot_id, kind, parent_run, chain_root, chain, depth, group_id, identity, effective_mode, approver, project_id, automation, tools, session_id, claude_pid, claude_started_at, terminal, agent, repo, created_at`
 
 func scanRun(row scanner) (Run, error) {
 	var r Run
 	var chain string
 	var tools sql.NullString
 	err := row.Scan(&r.ID, &r.BotID, &r.Kind, &r.ParentRun, &r.Root, &chain, &r.Depth, &r.Group, &r.Identity, &r.EffectiveMode, &r.Approver,
-		&r.Project, &r.Automation, &tools, &r.SessionID, &r.ClaudePID, &r.ClaudeStarted, &r.Terminal, &r.Agent, &r.CreatedAt)
+		&r.Project, &r.Automation, &tools, &r.SessionID, &r.ClaudePID, &r.ClaudeStarted, &r.Terminal, &r.Agent, &r.Repo, &r.CreatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Run{}, ErrUnknown
 	}
@@ -63,15 +64,15 @@ func scanRun(row scanner) (Run, error) {
 }
 
 func insertRun(q querier, r Run) error {
-	_, err := q.Exec(`INSERT INTO bot_runs (`+runCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+	_, err := q.Exec(`INSERT INTO bot_runs (`+runCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		r.ID, r.BotID, r.Kind, r.ParentRun, r.Root, jsonList(r.Chain), r.Depth, r.Group, r.Identity, r.EffectiveMode, r.Approver,
-		r.Project, r.Automation, nullList(r.Tools), r.SessionID, r.ClaudePID, r.ClaudeStarted, r.Terminal, r.Agent, r.CreatedAt)
+		r.Project, r.Automation, nullList(r.Tools), r.SessionID, r.ClaudePID, r.ClaudeStarted, r.Terminal, r.Agent, r.Repo, r.CreatedAt)
 	return err
 }
 
 // NewRun records a run of spec bound to claude session sessionID, not yet bound to a process. A child takes
 // its chain from its parent, the strictest of the parent's mode and its bot's, and the parent's approver; a
-// worker is its parent bot's, with the parent's chain, depth, identity and approver. It never checks the
+// worker is its parent bot's, with the parent's chain, depth, identity, approver and repository. It never checks the
 // chain: botstore.CheckHop does.
 func (s *Store) NewRun(spec RunSpec, sessionID string, now int64) (Run, error) {
 	var r Run
@@ -108,7 +109,7 @@ func (s *Store) newRun(spec RunSpec, sessionID string, now int64) (Run, error) {
 			return Run{}, err
 		}
 		r.BotID, r.ParentRun, r.Root, r.Chain, r.Depth = bot.ID, parent.ID, parent.Root, slices.Clone(parent.Chain), parent.Depth
-		r.Group, r.Identity, r.Approver = cmp.Or(spec.Group, parent.Group), parent.Identity, parent.Approver
+		r.Group, r.Identity, r.Approver, r.Repo = cmp.Or(spec.Group, parent.Group), parent.Identity, parent.Approver, parent.Repo
 		r.EffectiveMode, r.Project = Strictest(parent.EffectiveMode, bot.Access, spec.Access), cmp.Or(spec.Project, parent.Project)
 		r.Tools = NarrowTools(parent.Tools, spec.Tools)
 		return r, insertRun(s.db, r)
@@ -148,6 +149,18 @@ func (s *Store) BindProcess(runID string, pid int, started int64) error {
 	}
 	return s.change(func() error {
 		return updateOne(s.db, `UPDATE bot_runs SET claude_pid = ?, claude_started_at = ? WHERE id = ?`, pid, started, runID)
+	})
+}
+
+// RecordRepo records repo as the github.com repository run runID was launched for, unless it has one already:
+// the first launch decides it, and a later one never changes it (decision 7).
+func (s *Store) RecordRepo(runID, repo string) error {
+	if repo == "" {
+		return errors.New("a run's repository can't be empty")
+	}
+	return s.change(func() error {
+		_, err := s.db.Exec(`UPDATE bot_runs SET repo = ? WHERE id = ? AND repo = ''`, repo, runID)
+		return err
 	})
 }
 
