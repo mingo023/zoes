@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"cmp"
 	"fmt"
 	"log"
 	"strings"
@@ -97,5 +98,27 @@ func (d *Daemon) releaseRoot(root *agent.Agent) {
 		root.Unblocked()
 	case "idle", "done":
 		root.Clear()
+	}
+}
+
+// BotRoute reads a session's Route from the bot store. Every bot run is routed: to the session of its chain
+// root's run, or to itself when that root has none (or is itself), from its bot's name, for the approver copied
+// down its chain; the route is unattended when the root is an automation run. A session that is no bot run is
+// not routed.
+func BotRoute(s *botstore.Store) func(agentID string) (Route, bool) {
+	return func(agentID string) (Route, bool) {
+		run, err := s.RunOfAgent(agentID)
+		if err != nil {
+			return Route{}, false
+		}
+		r := Route{Root: agentID, From: run.BotID, Approver: run.Approver, Unattended: run.Kind == botstore.KindAutomation}
+		if b, err := s.Bot(run.BotID); err == nil {
+			r.From = cmp.Or(b.Name, run.BotID)
+		}
+		if root, err := s.Root(run); err == nil {
+			r.Root = cmp.Or(root.Agent, agentID)
+			r.Unattended = root.Kind == botstore.KindAutomation
+		}
+		return r, true
 	}
 }
