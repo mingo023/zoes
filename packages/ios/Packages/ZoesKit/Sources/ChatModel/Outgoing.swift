@@ -124,12 +124,12 @@ public struct Outgoing: Sendable {
             for turn in t.turns.reversed() {
                 guard let p = turn.prompt else { continue }
                 if p.at < send.sentAt - skewMs { break }
-                if !claimed.contains(p.id) && sameText(p.text, send.text) { prompt = p }
+                if !claimed.contains(p.id) && sameText(userEcho(p.text, sends), send.text) { prompt = p }
             }
             guard let prompt else { continue }
             claimed.append(prompt.id)
             settled.insert(send.id)
-            settled.formUnion(joinedBefore(sends, send, prompt.text))
+            settled.formUnion(joinedBefore(sends, send, userEcho(prompt.text, sends)))
         }
         sends.removeAll { settled.contains($0.id) }
         // A command that never echoes goes once it reads as done.
@@ -307,6 +307,25 @@ func joinedBefore(_ sends: [Pending], _ last: Pending, _ echo: String) -> [Int] 
         ids.append(send.id)
     }
     return ids
+}
+
+private func userEcho(_ echo: String, _ sends: [Pending]) -> String {
+    let text = tidy(echo)
+    var before = ""
+    for line in echo.split(whereSeparator: \.isNewline) {
+        if (line.hasPrefix("Delegated task ") || line.hasPrefix("Delegated tasks ")) && line.contains(" reached a terminal state.") {
+            let prefix = tidy(before)
+            let at = text.index(text.startIndex, offsetBy: prefix.count + (prefix.isEmpty ? 0 : 1))
+            let quoted = sends.contains { send in
+                guard send.delivery != .queued || send.stopped else { return false }
+                return text.ranges(of: tidy(send.text)).contains { $0.contains(at) }
+            }
+            if !quoted { return prefix }
+        }
+        before.append(contentsOf: line)
+        before.append("\n")
+    }
+    return text
 }
 
 private func tidy(_ text: String) -> String {

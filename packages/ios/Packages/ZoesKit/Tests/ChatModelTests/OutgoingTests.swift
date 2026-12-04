@@ -774,3 +774,54 @@ func aTurnBeingStoppedOffersNoSecondStopButStillQueues() {
     #expect(action(working: true, stopping: true, empty: false) == .queue)
     #expect(action(working: false, stopping: true, empty: true) == .send, "the turn ended before the stop cleared")
 }
+
+@Test("a steer echoed before a task report stops waiting and releases the queue")
+func aSteerEchoedBeforeATaskReportStopsWaitingAndReleasesTheQueue() {
+    for notice in ["Delegated task t1", "Delegated tasks t1, t2"] {
+        var o = Outgoing()
+        _ = o.steerText("check the docs", now: 1_000)
+        _ = o.steerText("and the tests", now: 1_100)
+        let sending = o.sendNow(now: 2_000)
+        #expect(sending)
+        let echo = "check the docs\nand the tests\n\(notice) reached a terminal state.\nReport: check the docs"
+        let t = tx(turn("u1", 1_500, echo, true))
+        o.settle(t, working: false, now: 12_001)
+        #expect(waiting(o).isEmpty)
+        #expect(!o.sendingNow && !busy(t, o, working: false))
+        _ = o.steerText("check the docs", now: 12_100)
+        o.settle(t, working: false, now: 12_200)
+        #expect(texts(o) == ["check the docs"], "a repeat waits for its own echo")
+        let next = tx(t.turns[0], turn("u2", 12_300, "check the docs\n\(notice) reached a terminal state.", true))
+        o.push("next", working: true, now: 12_200)
+        o.settle(next, working: false, now: 12_400)
+        #expect(released(&o) == ["next"])
+    }
+}
+
+@Test("a task report quoting a pending send does not consume it")
+func aTaskReportQuotingAPendingSendDoesNotConsumeIt() {
+    for echo in [
+        "Delegated task t1 reached a terminal state.\nReport: check the docs",
+        "other prompt\nDelegated task t1 reached a terminal state.\nReport: check the docs",
+    ] {
+        var o = Outgoing()
+        _ = o.steerText("check the docs", now: 1_000)
+        o.settle(tx(turn("u1", 1_500, echo, true)), working: false, now: 2_000)
+        #expect(texts(o) == ["check the docs"])
+    }
+}
+
+@Test("quoted notices in combined steers are part of the user text")
+func quotedNoticesInCombinedSteersArePartOfTheUserText() {
+    let quoted = "Delegated task old reached a terminal state.\nwhy did it fail?"
+    for newline in ["\n", "\r\n"] {
+        for report in ["", "\nDelegated task new reached a terminal state.\nDone."] {
+            var o = Outgoing()
+            _ = o.steerText(quoted, now: 1_000)
+            _ = o.steerText("check the docs", now: 1_100)
+            let echo = "left in input\n\(quoted)\ncheck the docs\(report)".split(separator: "\n", omittingEmptySubsequences: false).joined(separator: newline)
+            o.settle(tx(turn("u1", 1_500, echo, true)), working: false, now: 2_000)
+            #expect(o.list.isEmpty)
+        }
+    }
+}
