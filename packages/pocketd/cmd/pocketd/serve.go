@@ -27,6 +27,7 @@ import (
 	"pocketd/internal/awake"
 	"pocketd/internal/board"
 	"pocketd/internal/bots"
+	"pocketd/internal/botstore"
 	"pocketd/internal/broker"
 	"pocketd/internal/cliskill"
 	"pocketd/internal/cloud"
@@ -196,6 +197,19 @@ func serve(sock, handed string) error {
 	if err != nil {
 		return err
 	}
+	// The bot store holds the bots, groups and runs; a deleted one's folder goes to the Trash.
+	botStore := botstore.Open(db, filepath.Join(home, "state"), func(path string) error {
+		_, err := hostop.Trash(path, filepath.Join(home, "trash"))
+		return err
+	})
+	house, err := bots.Builtin(bots.SoftwareHouse)
+	if err != nil {
+		return err
+	}
+	// A 0.1.81 Team gets its bots. A run cut short finishes at the next start.
+	if err := botstore.MigrateTeams(botStore, house, time.Now().UnixMilli()); err != nil {
+		log.Printf("bots: migrating Teams: %v", err)
+	}
 	h := hub.New()
 	d := &daemon.Daemon{
 		Terminals: terminal.NewManager(),
@@ -235,9 +249,19 @@ func serve(sock, handed string) error {
 	}
 	d.Broker.OnAsk = func(req proto.PermissionRequest) {
 		notifier.Ask(req)
-		o.ask(req)
+		// A member's request shows on its chain root, but the orchestrator tracks it on the member that asked.
+		asked := req
+		asked.AgentID = broker.Asker(req)
+		o.ask(asked)
 	}
-	d.Broker.OnClose = o.asked
+	d.Broker.OnClose = func(req proto.PermissionRequest) {
+		asked := req
+		asked.AgentID = broker.Asker(req)
+		o.asked(asked)
+	}
+	// A bot run's permission request shows on its chain root, for the person it answers to.
+	d.Route = daemon.BotRoute(botStore)
+	d.Wake = daemon.WakeVia(o.engine)
 	d.Agents.OnStatus = func(id, provider, from, to string) {
 		evs.Emit(events.Event{Kind: "status", Agent: id, Provider: provider, From: from, To: to})
 		notifier.Kick(id, from, to)
@@ -293,7 +317,7 @@ func serve(sock, handed string) error {
 		return exe, env, ok && filepath.IsAbs(exe)
 	}
 	l.Names = worktreeNames
-	o.host.Broker, o.host.Launcher, o.host.LoginEnv, o.host.Projects, o.host.Planning = d.Broker, l, d.LoginEnv, reg, d.Planning
+	o.host.Broker, o.host.Launcher, o.host.LoginEnv, o.host.Projects, o.host.Planning, o.host.Bots, o.host.NeedsYou = d.Broker, l, d.LoginEnv, reg, d.Planning, botStore, d.NeedsYou
 	l.MCPFlags = o.host.ClaudeFlags
 	o.host.CloseTerminal = func(id string) {
 		if t := d.Terminals.Get(id); t != nil {
@@ -307,27 +331,25 @@ func serve(sock, handed string) error {
 		return err
 	}
 	l.Locals = localStore
-	teamsDir := filepath.Join(home, "state", bots.TeamsDir)
 	apps := botsGitHub(home, exe, settings, d)
 	go apps.Run(ctx, func() bool {
 		return slices.ContainsFunc(d.Agents.List(), func(a proto.AgentSummary) bool { return a.Bot != nil })
 	})
-	// The guard's command names this binary, so a pocketd at another path extracts a plugin of its own.
-	if plugin, err := bots.Extract(filepath.Join(home, "state", "bots"), daemon.ShellQuote(exe)+" guard "+daemon.ShellQuote(teamsDir)); err != nil {
-		log.Printf("bots: %v", err)
-	} else {
-		l.Bots = launch.Bots{Plugin: plugin, Teams: teamsDir, GitHub: func(cwd, role string) ghapp.Env {
-			ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-			defer cancel()
-			return apps.Env(ctx, cwd, role)
-		}}
-	}
-	teamStore, err := teams.Open(db, reg.Load, teamsDir, func(path string) error {
-		_, err := hostop.Trash(path, filepath.Join(home, "trash"))
-		return err
-	})
+	teamStore, err := teams.Open(botStore, reg.Load, filepath.Join(home, "state"), house)
 	if err != nil {
 		return err
+	}
+	// The guard's command names this binary, so a pocketd at another path extracts a plugin of its own.
+	if plugin, err := bots.Extract(filepath.Join(home, "state", "bots"), daemon.ShellQuote(exe)+" guard "+daemon.ShellQuote(home)); err != nil {
+		log.Printf("bots: %v", err)
+	} else {
+		l.Bots = launch.Bots{Plugin: plugin, State: filepath.Join(home, "state"), Store: botStore, GitHub: func(cwd, bot string) ghapp.Env {
+			ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+			defer cancel()
+			return apps.Env(ctx, cwd, bot)
+		}}
+		d.TurnPrefix = l.Bots.TurnPrefix
+		state.RunBot = l.Bots.RunBot
 	}
 	d.OnPrompt = l.Prompted
 	if settings.ResumeAgents() {
@@ -356,12 +378,25 @@ func serve(sock, handed string) error {
 			return automation.TurnWatcher(d.Agents, after, prompt, entry, queuedEntry(o.store))
 		},
 		Start: func(runID string, a proto.Automation) launch.Result {
-			return l.Create(launch.Who{Owner: true, Key: "automation:" + a.ID}, runID, automation.Spec(a, runID), func(string, string) {}, func(launch.Creating) {})
+			spec := automation.Spec(a, runID)
+			if spec.Bot != nil {
+				b, err := botStore.Bot(a.BotID)
+				if err != nil {
+					return launch.Result{Err: &launch.Failure{Code: "unknown_bot", Message: "This automation's bot no longer exists"}}
+				}
+				spec = automation.AsBot(spec, a, b)
+			}
+			return l.Create(launch.Who{Owner: true, Key: "automation:" + a.ID}, runID, spec, func(string, string) {}, func(launch.Creating) {})
 		},
 		OnFinish: func(r proto.Run) {
 			a, _ := autos.Automation(r.AutomationID)
 			notifier.Automation(r, a.Name)
 		}}
+	// An automation run's question also wakes the bot that created the automation, while they share a group.
+	d.QuestionTo = daemon.QuestionToCreator(botStore, func(id string) string {
+		a, _ := autos.Automation(id)
+		return a.CreatedByBot
+	}, d.AgentIn)
 	tickets, err := board.Open(db, reg.Load)
 	if err != nil {
 		return err
@@ -378,7 +413,7 @@ func serve(sock, handed string) error {
 	}
 	o.host.Sched = schedules{store: autos, scheduler: scheduler}
 	o.server.Hooks = hooks(schedules{store: autos, scheduler: scheduler})
-	ws := &wsserver.Server{Orch: o.engine, Owners: ownerTokens, Devices: devs, Pairing: pairs, Host: pairHost, MacName: computerName(hostname), Hostname: hostname, HostID: hostID, Agents: d.Agents, Broker: d.Broker, Hub: h, Monitor: mon, Events: evs, AskOpen: d.AskOpen, Projects: func() []proto.Project { return worktree.Projects(reg.Load()) }, Launch: l, Names: worktreeNames, Version: versionString(), Automations: autos, Scheduler: scheduler, Board: tickets, Locals: localStore, Teams: teamStore, Scratches: filepath.Join(config.SharedHome(), "sessions"), Registry: reg, Terminals: d.Terminals, Retitle: d.Retitle, Settings: settings, TerminalHost: d, Git: gitview.New(d.LoginEnv), Skills: skillStore, Cloud: cloudSvc, Tokens: &cloud.Verifier{Store: cloudStore, HTTP: push.NewHTTP(), HostID: hostID}}
+	ws := &wsserver.Server{Orch: o.engine, Owners: ownerTokens, Devices: devs, Pairing: pairs, Host: pairHost, MacName: computerName(hostname), Hostname: hostname, HostID: hostID, Agents: d.Agents, Broker: d.Broker, Hub: h, Monitor: mon, Events: evs, AskOpen: d.AskOpen, Projects: func() []proto.Project { return worktree.Projects(reg.Load()) }, Launch: l, Names: worktreeNames, Version: versionString(), Automations: autos, Scheduler: scheduler, Board: tickets, Locals: localStore, Teams: teamStore, Bots: botStore, Scratches: filepath.Join(config.SharedHome(), "sessions"), Registry: reg, Terminals: d.Terminals, Retitle: d.Retitle, Settings: settings, TerminalHost: d, Git: gitview.New(d.LoginEnv), Skills: skillStore, Cloud: cloudSvc, Tokens: &cloud.Verifier{Store: cloudStore, HTTP: push.NewHTTP(), HostID: hostID}}
 	direct.Handler = ws.DirectHandler()
 	if hm := openHosts(ctx, db, home, d.LoginEnv, ws.MacName, mirror{o}); hm != nil {
 		ws.Hosts = &wsserver.Hosts{Manager: hm}
@@ -559,8 +594,9 @@ func serve(sock, handed string) error {
 		LaunchExit:  l.Exited,
 		GitHubToken: apps.Token,
 		BotSession: func(terminalID string) peer.BotSession {
-			return botSession(d.Agents.List(), terminalID, originRepo(apps))
+			return botSession(d.Agents.List(), terminalID, originRepo(apps), runIdentity(botStore))
 		},
+		GuardMismatch: guardMismatch(botStore, d.NeedsYou),
 		ConfigSet: tellCrashes(consent, networkSetter(&live, settings, func() {
 			mon.Set(func(s *proto.HostState) { s.Tailnet = live.Load().Tailnet() })
 			direct.Refresh()

@@ -199,6 +199,9 @@ type Server struct {
 	// BotSession is the session running in a Terminal, which says whether a PTY peer asking for a
 	// github-token is a Bot and which repository is its own; nil leaves every PTY peer refused.
 	BotSession func(terminalID string) peer.BotSession
+	// GuardMismatch gets a guard's report that a hook claimed run with a session or claude the run's record doesn't
+	// name; pocketd checks it against the record before telling anyone. nil drops reports.
+	GuardMismatch func(who peer.Principal, run, sessionID string, pid int)
 	// Upgrade execs pocketd's binary on disk. It returns only on failure;
 	// on success the caller sees the socket close.
 	Upgrade func() error
@@ -246,6 +249,9 @@ func (s *Server) check(who peer.Principal, m Msg) *peer.Refusal {
 // allow is the scope gate. github-token is the one op a PTY peer runs without the owner scope, and only
 // a Software house Bot's own terminal, for its own checkout's repository.
 func (s *Server) allow(who peer.Principal, m Msg) *peer.Refusal {
+	if m.Op == "guard-mismatch" && who.Kind == peer.PTY {
+		return nil // any guard may report; pocketd trusts only its own record
+	}
 	if m.Op == "github-token" && who.Kind == peer.PTY {
 		return peer.BotToken(who, m.Text, s.botSession(who.Terminal))
 	}
@@ -394,6 +400,12 @@ func (s *Server) handle(c *Conn, who peer.Principal) {
 				c.Send(refused(m.ID, err))
 			}
 			return
+		case "guard-mismatch":
+			if s.GuardMismatch != nil {
+				s.GuardMismatch(who, m.ID, m.Text, m.Code)
+			}
+			c.Send(Msg{Ev: "ok"})
+			continue
 		case "launch-exit":
 			if who.Terminal != m.ID {
 				c.Send(refused(m.ID, &peer.Refusal{Code: proto.CodeNotOwnTerminal, Message: "launch exits are accepted only from the Terminal itself"}))

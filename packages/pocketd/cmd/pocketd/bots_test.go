@@ -6,6 +6,7 @@ import (
 	"io"
 	"testing"
 
+	"pocketd/internal/botstore"
 	"pocketd/internal/peer"
 	"pocketd/internal/proto"
 )
@@ -56,12 +57,24 @@ func TestBotSessionIsTheBotRunningInTheTerminalAndItsRepository(t *testing.T) {
 		}
 		return ""
 	}
-	if got := botSession(agents, "t1", repoOf); got != (peer.BotSession{Bot: true, Repo: "tiny/proxy"}) {
+	app := func(string) string { return botstore.IdentityApp }
+	if got := botSession(agents, "t1", repoOf, app); got != (peer.BotSession{Bot: true, Repo: "tiny/proxy"}) {
 		t.Errorf("the bot's terminal = %+v", got)
 	}
 	for _, id := range []string{"t2", "t3", ""} {
-		if got := botSession(agents, id, repoOf); got != (peer.BotSession{}) {
+		if got := botSession(agents, id, repoOf, app); got != (peer.BotSession{}) {
 			t.Errorf("terminal %q = %+v, want no bot", id, got)
+		}
+	}
+}
+
+// A bot that acts on GitHub as the owner, or whose terminal has no run record, gets no App token.
+func TestAnOwnLoginBotsTerminalGetsNoAppToken(t *testing.T) {
+	agents := []proto.AgentSummary{{ID: "a1", TerminalID: "t1", Cwd: "/w/one", Bot: &proto.Bot{Role: "dev", Name: "Dev"}}}
+	repoOf := func(string) string { return "tiny/proxy" }
+	for _, identity := range []string{botstore.IdentityOwner, ""} {
+		if got := botSession(agents, "t1", repoOf, func(string) string { return identity }); got != (peer.BotSession{}) {
+			t.Errorf("identity %q: %+v, want no bot", identity, got)
 		}
 	}
 }

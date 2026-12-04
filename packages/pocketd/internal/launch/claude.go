@@ -3,8 +3,10 @@ package launch
 import (
 	"errors"
 	"slices"
+	"strings"
 
 	"pocketd/internal/bots"
+	"pocketd/internal/botstore"
 	"pocketd/internal/ghapp"
 	"pocketd/internal/proto"
 	"pocketd/internal/providers"
@@ -32,44 +34,101 @@ const allowBypass = "--allow-dangerously-skip-permissions"
 // streams, which the transcript holds only once a block is whole.
 var chatFlags = []string{"-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--permission-prompt-tool", "stdio", allowBypass}
 
-// Bots is where a Bot's claude finds the Software house: the plugin pocketd extracted, and the folder that
-// holds every Team's folder. GitHub is whom a Bot of a role in a folder acts as on GitHub; nil leaves every
-// Bot with no GitHub credentials, because a Bot is never the user.
+// Bots is where a bot's claude finds what it runs as: the plugin pocketd extracted (skills and the guard hook),
+// pocketd's state folder, and the store of bots, groups and run records. GitHub is the App env a bot acts in from a
+// folder (App mode); Login the host's own gh env (own-login mode), nil for ghapp.OwnerEnv. A nil GitHub leaves
+// every App-mode bot with no GitHub credentials, because a bot is never the user.
 type Bots struct {
-	Plugin, Teams string
-	GitHub        func(cwd, role string) ghapp.Env
+	Plugin, State string // State = <home>/state
+	Store         *botstore.Store
+	GitHub        func(cwd, bot string) ghapp.Env
+	Login         func(cwd string) ghapp.Env
 }
 
-// github is the env b runs in from cwd: nothing for a session that is no Bot, so it runs as it always has.
-func (bs Bots) github(b *bots.Bot, cwd string) ghapp.Env {
-	switch {
-	case b == nil:
+// env is the env b's run works in from cwd: nothing for a session that is no bot, so it runs as it always has.
+// Every run is told its run id, which the guard looks its record up by, and its GitHub identity.
+func (bs Bots) env(b *bots.Bot, cwd string) ghapp.Env {
+	if b == nil {
 		return ghapp.Env{}
-	case bs.GitHub == nil:
-		return ghapp.NoCreds(b.Role.Spec().Name, "pocketd couldn't set up the bots' GitHub identity")
 	}
-	return bs.GitHub(cwd, b.Role.Spec().Name)
+	if bs.Store == nil {
+		return ghapp.NoCreds(b.Name, "pocketd couldn't find this bot's run")
+	}
+	run, err := bs.Store.Run(b.Run)
+	if err != nil {
+		// No ANYWHERE_RUN: the guard fails closed.
+		return ghapp.NoCreds(b.Name, "pocketd couldn't find this bot's run")
+	}
+	var e ghapp.Env
+	switch {
+	case run.Identity == botstore.IdentityOwner:
+		login := bs.Login
+		if login == nil {
+			login = ghapp.OwnerEnv
+		}
+		e = login(cwd)
+		for _, v := range []string{ghapp.Mode, ghapp.Why} {
+			if !slices.Contains(e.Unset, v) {
+				e.Unset = append(e.Unset, v)
+			}
+		}
+	case bs.GitHub == nil:
+		e = ghapp.NoCreds(b.Name, "pocketd couldn't set up the bots' GitHub identity")
+	default:
+		e = bs.GitHub(cwd, b.Name)
+	}
+	e.Set = append(e.Set, "ANYWHERE_RUN="+run.ID)
+	if !slices.ContainsFunc(e.Set, func(kv string) bool { return strings.HasPrefix(kv, ghapp.IdentityVar+"=") }) {
+		e.Set = append(e.Set, ghapp.IdentityVar+"="+run.Identity)
+	}
+	return e
 }
 
-// flags run claude as b, when it starts and when it resumes: its role's agent from the plugin, which brings
-// the agent's prompt, model and skills, and in a Team the team folder and the line that names it.
-func (bs Bots) flags(b bots.Bot) []string {
-	argv := []string{"--plugin-dir", bs.Plugin, "--agent", b.Role.Agent()}
-	if b.Team != "" {
-		dir := bots.TeamDir(bs.Teams, b.Team)
-		argv = append(argv, "--add-dir", dir, "--append-system-prompt", bots.TeamPrompt(b.Team, dir))
+// flags run claude as b's run: a new launch on the session id its record holds (a resume names it with --resume),
+// the plugin for skills and the guard, the preamble, the bot's and its groups' folders, and its tools.
+func (bs Bots) flags(b bots.Bot, resume bool) ([]string, *Failure) {
+	run, err := bs.Store.Run(b.Run)
+	if err != nil {
+		return nil, fail("bots_unavailable", "pocketd couldn't find this bot's run")
+	}
+	bot, err := bs.Store.Bot(run.BotID)
+	if err != nil {
+		return nil, fail("bots_unavailable", "This bot is gone")
+	}
+	groups, err := bs.Store.GroupsOf(bot.ID)
+	if err != nil {
+		return nil, fail("bots_unavailable", "pocketd couldn't read this bot's groups")
+	}
+	var argv []string
+	if !resume {
+		argv = append(argv, "--session-id", run.SessionID)
+	}
+	return append(argv, runFlags(bs.Plugin, bs.State, run, bot, groups)...), nil
+}
+
+// runFlags are the flags every launch and resume of run gives claude, in this order.
+func runFlags(plugin, st string, run botstore.Run, bot botstore.Bot, groups []botstore.Group) []string {
+	argv := []string{"--plugin-dir", plugin, "--append-system-prompt-file", preamblePath(st, run.ID), "--add-dir", botstore.BotDir(st, bot.ID)}
+	for _, g := range groups {
+		argv = append(argv, "--add-dir", botstore.GroupDir(st, g))
+	}
+	if run.Tools != nil {
+		argv = append(argv, "--tools", strings.Join(run.Tools, ","))
+	}
+	if len(bot.DisallowedTools) > 0 {
+		argv = append(append(argv, "--disallowedTools"), bot.DisallowedTools...)
 	}
 	return argv
 }
 
-// bot refuses a Bot anywhere but on claude, and one pocketd has no plugin to run.
+// bot refuses a bot anywhere but on claude, and one pocketd has no plugin or store to run.
 func (bs Bots) bot(provider string, b *bots.Bot) *Failure {
 	switch {
 	case b == nil:
 		return nil
 	case provider != providers.Claude.ID:
 		return fail("invalid_spec", "Only Claude runs bots")
-	case bs.Plugin == "" || bs.Teams == "":
+	case bs.Plugin == "" || bs.State == "" || bs.Store == nil:
 		return fail("bots_unavailable", "pocketd couldn't set up the bots")
 	}
 	return nil

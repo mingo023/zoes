@@ -132,7 +132,8 @@ func (s *Store) mintTokens() error {
 func load(db *sql.DB) (f File, nextAuto, nextRun int64, err error) {
 	f.Version = Version
 	rows, err := db.Query(`SELECT a.id, COALESCE(a.tree, p.path), a.name, a.prompt, a.provider, a.schedule, a.enabled, a.next_run_at, a.access, a.new_worktree,
-		a.base, a.model, a.effort, a.created_by, a.bound, a.webhook, a.webhook_secret, a.webhook_token, a.position
+		a.base, a.model, a.effort, a.created_by, a.bound, a.webhook, a.webhook_secret, a.webhook_token,
+		a.bot_id, a.created_by_bot, a.enabled_by, a.enabled_at, a.position
 		FROM automations a JOIN projects p ON p.id = a.project_id ORDER BY a.position`)
 	if err != nil {
 		return f, 0, 0, err
@@ -143,7 +144,8 @@ func load(db *sql.DB) (f File, nextAuto, nextRun int64, err error) {
 		var schedule string
 		var pos int64
 		if err := rows.Scan(&a.ID, &a.Folder, &a.Name, &a.Prompt, &a.Provider, &schedule, &a.Enabled, &a.NextRunAt, &a.Access, &a.NewWorktree,
-			&a.Base, &a.Model, &a.Effort, &a.CreatedBy, &a.Bound, &a.Webhook, &a.WebhookSecret, &a.WebhookToken, &pos); err != nil {
+			&a.Base, &a.Model, &a.Effort, &a.CreatedBy, &a.Bound, &a.Webhook, &a.WebhookSecret, &a.WebhookToken,
+			&a.BotID, &a.CreatedByBot, &a.EnabledBy, &a.EnabledAt, &pos); err != nil {
 			return f, 0, 0, err
 		}
 		if err := json.Unmarshal([]byte(schedule), &a.Schedule); err != nil {
@@ -353,9 +355,10 @@ func insert(tx *sql.Tx, files registry.File, a proto.Automation, pos int64) erro
 		return err
 	}
 	_, err = tx.Exec(`INSERT INTO automations (id, project_id, tree, name, prompt, provider, schedule, enabled, next_run_at, access, new_worktree,
-		base, model, effort, created_by, bound, webhook, webhook_secret, webhook_token, position) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		base, model, effort, created_by, bound, webhook, webhook_secret, webhook_token, bot_id, created_by_bot, enabled_by, enabled_at, position)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		a.ID, id, tree, a.Name, a.Prompt, a.Provider, scheduleJSON(a.Schedule), a.Enabled, a.NextRunAt, a.Access, a.NewWorktree,
-		a.Base, a.Model, a.Effort, a.CreatedBy, a.Bound, a.Webhook, a.WebhookSecret, a.WebhookToken, pos)
+		a.Base, a.Model, a.Effort, a.CreatedBy, a.Bound, a.Webhook, a.WebhookSecret, a.WebhookToken, a.BotID, a.CreatedByBot, a.EnabledBy, a.EnabledAt, pos)
 	return err
 }
 
@@ -371,9 +374,11 @@ func update(tx *sql.Tx, files registry.File, a proto.Automation, was string) err
 		}
 	}
 	_, err := tx.Exec(`UPDATE automations SET name = ?, prompt = ?, provider = ?, schedule = ?, enabled = ?, next_run_at = ?, access = ?, new_worktree = ?,
-		base = ?, model = ?, effort = ?, created_by = ?, bound = ?, webhook = ?, webhook_secret = ?, webhook_token = ? WHERE id = ?`,
+		base = ?, model = ?, effort = ?, created_by = ?, bound = ?, webhook = ?, webhook_secret = ?, webhook_token = ?,
+		bot_id = ?, created_by_bot = ?, enabled_by = ?, enabled_at = ? WHERE id = ?`,
 		a.Name, a.Prompt, a.Provider, scheduleJSON(a.Schedule), a.Enabled, a.NextRunAt, a.Access, a.NewWorktree,
-		a.Base, a.Model, a.Effort, a.CreatedBy, a.Bound, a.Webhook, a.WebhookSecret, a.WebhookToken, a.ID)
+		a.Base, a.Model, a.Effort, a.CreatedBy, a.Bound, a.Webhook, a.WebhookSecret, a.WebhookToken,
+		a.BotID, a.CreatedByBot, a.EnabledBy, a.EnabledAt, a.ID)
 	return err
 }
 
@@ -396,6 +401,10 @@ func (s *Store) Save(a proto.Automation, now time.Time) (proto.Automation, error
 	if !a.Valid() {
 		return a, ErrInvalid
 	}
+	// A bot's runs are approved by whoever turned it on, so a bot's automation is never on with nobody behind it.
+	if a.BotID != "" && a.Enabled && a.EnabledBy == "" {
+		return a, ErrInvalid
+	}
 	a.NextRunAt = nextRunAt(a, now)
 	if a.Webhook && a.WebhookToken == "" {
 		a.WebhookToken = rand.Text()
@@ -416,8 +425,12 @@ func (s *Store) Save(a proto.Automation, now time.Time) (proto.Automation, error
 	return a, err
 }
 
-// Enable turns an automation on, scheduling its next run from now, or off.
-func (s *Store) Enable(id string, on bool, now time.Time) error {
+// Enable turns an automation on for the person by, scheduling its next run from now, or off. Only a client turns
+// one on, so by is required then: it is kept, with the time, as the approver of a bot's runs.
+func (s *Store) Enable(id string, on bool, by string, now time.Time) error {
+	if on && by == "" {
+		return ErrInvalid
+	}
 	return s.commit(func(f *File) error {
 		i := f.find(id)
 		if i < 0 {
@@ -428,6 +441,9 @@ func (s *Store) Enable(id string, on bool, now time.Time) error {
 			return errNoChange
 		}
 		a.Enabled = on
+		if on {
+			a.EnabledBy, a.EnabledAt = by, now.UnixMilli()
+		}
 		a.NextRunAt = nextRunAt(*a, now)
 		return nil
 	})
