@@ -3,8 +3,13 @@
 package daemon
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
+	"time"
+
+	"pocketd/internal/botstore"
+	"pocketd/internal/broker"
 )
 
 // The person sees the text in the session's chat and the session waits at Needs you with its first line as activity.
@@ -57,4 +62,169 @@ func TestALongNeedsYouIsCutForTheActivityOnly(t *testing.T) {
 func TestNeedsYouForAGoneSessionIsDropped(t *testing.T) {
 	d := newDaemon(t)
 	d.NeedsYou("no-such-agent", "anything")
+}
+
+const bashAsk = `{"hook_event_name":"PermissionRequest","session_id":"s1","permission_mode":"default","tool_name":"Bash","tool_input":{"command":"touch c.txt"}}`
+
+const questionAsk = `{"hook_event_name":"PermissionRequest","session_id":"s1","permission_mode":"default","tool_name":"AskUserQuestion","tool_input":{"questions":[{"question":"Which database?","options":[{"label":"Postgres"}]}]}}`
+
+// asking runs payload through member's hook and returns the hook's decision when it answers.
+func asking(d *Daemon, member *presence, payload string) <-chan string {
+	out := make(chan string, 1)
+	go func() {
+		var got struct {
+			HookSpecificOutput struct{ Decision json.RawMessage }
+		}
+		json.Unmarshal(hookFrom(d, member, payload), &got)
+		out <- string(got.HookSpecificOutput.Decision)
+	}()
+	return out
+}
+
+func routeTo(member, root string, r Route) func(string) (Route, bool) {
+	return func(agentID string) (Route, bool) {
+		if agentID != member {
+			return Route{}, false
+		}
+		r.Root = root
+		return r, true
+	}
+}
+
+// A member's request shows on the root "from" the member; the root waits at Needs you, the member does not.
+func TestAMembersRequestShowsOnTheRootFromTheMember(t *testing.T) {
+	d := newDaemon(t)
+	root := d.Agents.Add("pm", "/w", "claude", nil)
+	_, member := claudeIn(t, d)
+	d.Route = routeTo(member.a.ID(), "pm", Route{From: "Tech Lead", Approver: botstore.Owner})
+	out := asking(d, member, bashAsk)
+	eventually(t, "open request", func() bool { return len(d.Broker.Open()) == 1 })
+
+	req := d.Broker.Open()[0]
+	if req.AgentID != "pm" || req.FromAgentID != member.a.ID() || req.FromBot != "Tech Lead" {
+		t.Fatalf("request on %q from %q (%q), want on pm from the member", req.AgentID, req.FromAgentID, req.FromBot)
+	}
+	if s := root.Summary(); s.Status != "needsYou" || s.Activity != "Approve Bash from Tech Lead" {
+		t.Fatalf("root %s %q", s.Status, s.Activity)
+	}
+	if s := member.a.Summary().Status; s == "needsYou" {
+		t.Fatal("the member holds the Needs you; the root should")
+	}
+	d.Broker.Resolve(req.RequestID, broker.Answer{Decision: "allow"})
+	if got := <-out; got != `{"behavior":"allow"}` {
+		t.Fatalf("decision %s", got)
+	}
+	if s := root.Summary().Status; s != "idle" {
+		t.Fatalf("root %s after the approval, want idle as before", s)
+	}
+}
+
+// A root that was on a turn goes back to working once the member's request is answered.
+func TestARootOnATurnGoesBackToWorkingAfterTheApproval(t *testing.T) {
+	d := newDaemon(t)
+	root := d.Agents.Add("pm", "/w", "claude", nil)
+	root.Working()
+	_, member := claudeIn(t, d)
+	d.Route = routeTo(member.a.ID(), "pm", Route{From: "QA", Approver: botstore.Owner})
+	out := asking(d, member, bashAsk)
+	eventually(t, "open request", func() bool { return len(d.Broker.Open()) == 1 })
+	d.Broker.Resolve(d.Broker.Open()[0].RequestID, broker.Answer{Decision: "deny"})
+	<-out
+	if s := root.Summary().Status; s != "working" {
+		t.Fatalf("root %s, want working", s)
+	}
+}
+
+// Two member requests on one root: the root waits until the last one is answered.
+func TestTheRootWaitsUntilTheLastMemberRequestIsAnswered(t *testing.T) {
+	d := newDaemon(t)
+	root := d.Agents.Add("pm", "/w", "claude", nil)
+	_, tl := claudeIn(t, d)
+	_, qa := claudeIn(t, d)
+	d.Route = func(agentID string) (Route, bool) {
+		return Route{Root: "pm", From: agentID, Approver: botstore.Owner}, agentID == tl.a.ID() || agentID == qa.a.ID()
+	}
+	first, second := asking(d, tl, bashAsk), asking(d, qa, bashAsk)
+	eventually(t, "two open requests", func() bool { return len(d.Broker.Open()) == 2 })
+	open := d.Broker.Open()
+	d.Broker.Resolve(open[0].RequestID, broker.Answer{Decision: "allow"})
+	<-first
+	if s := root.Summary().Status; s != "needsYou" {
+		t.Fatalf("root %s with one request still open", s)
+	}
+	d.Broker.Resolve(open[1].RequestID, broker.Answer{Decision: "allow"})
+	<-second
+	if s := root.Summary().Status; s != "idle" {
+		t.Fatalf("root %s after both, want idle", s)
+	}
+}
+
+// A member's question stays on the member, where the orchestrator hands it to the delegator.
+func TestAMembersQuestionStaysWithTheMember(t *testing.T) {
+	d := newDaemon(t)
+	d.Agents.Add("pm", "/w", "claude", nil)
+	_, member := claudeIn(t, d)
+	d.Route = routeTo(member.a.ID(), "pm", Route{From: "Designer", Approver: botstore.Owner})
+	out := asking(d, member, questionAsk)
+	eventually(t, "open request", func() bool { return len(d.Broker.Open()) == 1 })
+	req := d.Broker.Open()[0]
+	if req.AgentID != member.a.ID() || req.FromAgentID != "" {
+		t.Fatalf("question on %q from %q, want on the member", req.AgentID, req.FromAgentID)
+	}
+	d.Broker.Resolve(req.RequestID, broker.Answer{Decision: "deny"})
+	<-out
+}
+
+// A run whose approver is no person on this host has no one to answer it: denied at once, nothing shown.
+func TestARequestWithNoPersonToApproveItIsDenied(t *testing.T) {
+	d := newDaemon(t)
+	d.Agents.Add("pm", "/w", "claude", nil)
+	_, member := claudeIn(t, d)
+	d.Route = routeTo(member.a.ID(), "pm", Route{From: "Tech Lead", Approver: ""})
+	got := <-asking(d, member, bashAsk)
+	var dec hookDecision
+	json.Unmarshal([]byte(got), &dec)
+	if dec.Behavior != "deny" || dec.Message == "" {
+		t.Fatalf("decision %s, want a deny that says why", got)
+	}
+	if n := len(d.Broker.Open()); n != 0 {
+		t.Fatalf("%d requests shown", n)
+	}
+}
+
+// An unattended run's request outlives the watched deadline.
+func TestAnUnattendedRunsRequestOutlivesTheWatchedDeadline(t *testing.T) {
+	old := broker.Timeout
+	broker.Timeout = 30 * time.Millisecond
+	t.Cleanup(func() { broker.Timeout = old })
+	d := newDaemon(t)
+	_, run := claudeIn(t, d)
+	d.Route = routeTo(run.a.ID(), run.a.ID(), Route{From: "SEO", Approver: botstore.Owner, Unattended: true})
+	out := asking(d, run, bashAsk)
+	eventually(t, "open request", func() bool { return len(d.Broker.Open()) == 1 })
+	time.Sleep(100 * time.Millisecond)
+	open := d.Broker.Open()
+	if len(open) != 1 {
+		t.Fatal("the unattended request closed at the watched deadline")
+	}
+	if open[0].AgentID != run.a.ID() || open[0].FromAgentID != "" {
+		t.Fatalf("a root run's own request moved: %+v", open[0])
+	}
+	d.Broker.Resolve(open[0].RequestID, broker.Answer{Decision: "allow"})
+	<-out
+}
+
+// A root that is gone leaves the request on the member, so it is never lost.
+func TestARequestWhoseRootIsGoneShowsOnTheMember(t *testing.T) {
+	d := newDaemon(t)
+	_, member := claudeIn(t, d)
+	d.Route = routeTo(member.a.ID(), "gone", Route{From: "Tech Lead", Approver: botstore.Owner})
+	out := asking(d, member, bashAsk)
+	eventually(t, "open request", func() bool { return len(d.Broker.Open()) == 1 })
+	req := d.Broker.Open()[0]
+	if req.AgentID != member.a.ID() || req.FromAgentID != "" {
+		t.Fatalf("request on %q from %q", req.AgentID, req.FromAgentID)
+	}
+	d.Broker.Resolve(req.RequestID, broker.Answer{Decision: "deny"})
+	<-out
 }
