@@ -20,9 +20,12 @@ pub fn action(provider: &str, s: &McpServer) -> Option<McpAction> {
     }
 }
 
-/// Why `s` failed, as its first line.
+/// Why `s` failed, as the first line the error has.
 pub fn reason(s: &McpServer) -> &str {
-    s.error.lines().next().unwrap_or_default().trim()
+    if s.status != McpStatus::Failed {
+        return "";
+    }
+    s.error.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or_default()
 }
 
 /// The `servers` whose name or scope holds `query`, each by name: the usable first, then those waiting on a sign-in,
@@ -104,7 +107,9 @@ mod tests {
     fn a_failed_server_gives_the_first_line_of_its_error() {
         let failed = |error: &str| McpServer { error: error.into(), ..server("figma", McpStatus::Failed) };
         assert_eq!(reason(&failed("spawn npx ENOENT\n  at spawn")), "spawn npx ENOENT");
+        assert_eq!(reason(&failed("\n  spawn npx ENOENT")), "spawn npx ENOENT");
         assert_eq!(reason(&failed("")), "");
+        assert_eq!(reason(&McpServer { error: "old".into(), ..server("figma", McpStatus::Connected) }), "", "only a failed server has a reason");
     }
 
     #[test]
