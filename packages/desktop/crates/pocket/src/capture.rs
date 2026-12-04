@@ -775,10 +775,10 @@ const STEPS: [(&str, Step); 409] = [
         d.fleet.form.address.update(cx, |f, cx| f.set_value("10.0.4.12", window, cx));
         d.add_host(cx);
     }),
-    // The capture settles longer than the flash lasts, so this lights it again for the shot.
+    // The capture settles longer than the flash lasts, so this dates it ahead to keep it lit for the shot.
     ("machines-flash-new", |d, _, _| {
         if let Some((_, at)) = &mut d.fleet.added {
-            *at = std::time::Instant::now();
+            *at = std::time::Instant::now() + Duration::from_secs(10);
         }
     }),
     ("machines-installed-new", |d, window, cx| capture_progress(d, "10-0-4-12", false, &[agents::hosts::Progress::Done], window, cx)),

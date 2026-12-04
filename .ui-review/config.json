@@ -202,7 +202,7 @@
     "settings-machines-add": {
       "files": ["packages/desktop/crates/pocket/src/settings/ssh_hosts.rs", "packages/desktop/crates/pocket/src/settings/machines/sheet.rs"],
       "open": ["press Cmd+,", "click Machines", "click Add machine"],
-      "capture": ["dark", "settings", "settings-hosts", "add-machine"],
+      "capture": ["dark", "settings", "settings-hosts", "machines-add"],
       "design": "docs/design/machines-redesign/Zoes Machines redesign.html"
     },
     "settings-search": {
