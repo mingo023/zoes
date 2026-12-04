@@ -62,6 +62,17 @@ impl Counts {
         }
     }
 
+    /// Counts an account machine by this Mac's link to it; one not dialled yet is neither.
+    pub fn machine(&mut self, reach: Option<&agents::direct::Reach>) {
+        use agents::direct::Reach;
+        match reach {
+            Some(Reach::Connected { .. }) => self.ready += 1,
+            Some(Reach::Connecting) => self.connecting += 1,
+            Some(Reach::Unreachable(_)) => self.failed += 1,
+            None => {}
+        }
+    }
+
     /// "4 ready · 1 connecting · 1 can't connect", leaving out what's none.
     pub fn line(self) -> String {
         let mut line = format!("{} ready", self.ready);
@@ -428,9 +439,7 @@ impl Settings {
             counts.host(row.link.as_ref());
         }
         for row in self.side.cloud_hosts.iter().filter(|r| r.via == agents::direct::Via::Direct) {
-            if matches!(row.reach, Some(agents::direct::Reach::Connected { .. })) {
-                counts.ready += 1;
-            }
+            counts.machine(row.reach.as_ref());
         }
         counts.line()
     }
@@ -483,6 +492,16 @@ mod tests {
             c.host(link.as_ref());
         }
         assert_eq!(c, Counts { ready: 1, connecting: 2, failed: 1 });
+    }
+
+    #[test]
+    fn an_account_machine_counts_as_ready_connecting_or_failed_by_its_reach() {
+        use agents::direct::Reach;
+        let mut c = Counts::default();
+        for reach in [Some(Reach::Connected { address: "10.0.0.1:4518".into() }), Some(Reach::Connecting), Some(Reach::Unreachable("x".into())), None] {
+            c.machine(reach.as_ref());
+        }
+        assert_eq!(c, Counts { ready: 1, connecting: 1, failed: 1 });
     }
 
     #[test]
