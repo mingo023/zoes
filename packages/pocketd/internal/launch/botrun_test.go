@@ -298,3 +298,58 @@ func TestARunReadsBackAsItsBot(t *testing.T) {
 		t.Fatal("an unknown run read back as a bot")
 	}
 }
+
+// permissionMode is the --permission-mode argv starts claude with, or "" when it has none.
+func permissionMode(argv []string) string {
+	if i := slices.Index(argv, "--permission-mode"); i >= 0 && i+1 < len(argv) {
+		return argv[i+1]
+	}
+	return ""
+}
+
+// Decision 4: orch hands a delegated member or a worker the access and plan its parent session is held to now
+// (the owner switched the PM's chat from Full to Ask, or put it in plan). The child starts no looser than that,
+// its run records it, and a chat saved at Ask comes back from a restart at Ask.
+func TestAChildOfAParentTheOwnerTightenedStartsNoLooserThanIt(t *testing.T) {
+	b, s := storeBots(t)
+	pm := mustBot(t, s, botstore.Bot{Name: "PM", Access: "full"})
+	dev := mustBot(t, s, botstore.Bot{Name: "Dev", Access: "full"})
+	if _, err := s.CreateGroup(botstore.Group{Name: "Crew", Folder: "teams/team-a1"}, []string{pm.ID, dev.ID}, 1); err != nil {
+		t.Fatal(err)
+	}
+	_, root := launched(t, b, s, &bots.Bot{ID: pm.ID}, "full")
+	for _, c := range []struct {
+		name string
+		bot  bots.Bot
+		plan bool
+		want string
+	}{
+		{"a member of a parent switched to ask", bots.Bot{ID: dev.ID, Kind: botstore.KindDelegated, Parent: root.ID}, false, "default"},
+		{"a worker of a parent switched to ask", bots.Bot{ID: pm.ID, Kind: botstore.KindWorker, Parent: root.ID}, false, "default"},
+		{"a member of a parent in plan", bots.Bot{ID: dev.ID, Kind: botstore.KindDelegated, Parent: root.ID}, true, "plan"},
+	} {
+		sp := spec("claude", "ask", c.plan)
+		sp.Chat, sp.Bot = true, &c.bot
+		if f := b.start(&sp, 2); f != nil {
+			t.Fatal(f)
+		}
+		argv, f := Argv(sp, "", config.DefaultArgs("claude"), b)
+		if f != nil {
+			t.Fatal(f)
+		}
+		if got := permissionMode(argv); got != c.want {
+			t.Errorf("%s: claude starts with --permission-mode %q, want %q", c.name, got, c.want)
+		}
+		if run, err := s.Run(sp.Bot.Run); err != nil || run.EffectiveMode != "ask" {
+			t.Errorf("%s: run's effective mode = %q (%v), want ask", c.name, run.EffectiveMode, err)
+		}
+	}
+	argv, f := Resume(state.Terminal{TerminalID: "t1", Provider: "claude", ConversationID: root.SessionID,
+		Launch: &state.Launch{Access: "ask", Bot: &bots.Bot{ID: pm.ID, Run: root.ID}}}, config.DefaultArgs("claude"), b)
+	if f != nil {
+		t.Fatal(f)
+	}
+	if got := permissionMode(argv); got != "default" {
+		t.Errorf("a chat the owner left at Ask comes back from a restart with --permission-mode %q, want default", got)
+	}
+}
