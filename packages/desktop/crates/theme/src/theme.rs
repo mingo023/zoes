@@ -143,11 +143,18 @@ pub struct Token {
     /// Whether it's an added (`true`) or removed line's colour, and its alpha when the user picked that colour.
     diff: Option<(bool, u8)>,
     accent: Option<Accent>,
+    /// Whether dark paints it with its alpha scaled by the window's opacity, so a block thins out with the glass behind it.
+    glass: bool,
 }
 
 impl Token {
     pub const fn new(light: u32, dark: u32) -> Self {
-        Self { light, dark, slot: None, blue_orange: None, diff: None, accent: None }
+        Self { light, dark, slot: None, blue_orange: None, diff: None, accent: None, glass: false }
+    }
+
+    const fn glass(mut self) -> Self {
+        self.glass = true;
+        self
     }
 
     const fn slot(mut self, slot: u8) -> Self {
@@ -208,7 +215,8 @@ impl Token {
     /// The colour painted now, as `0xRRGGBBAA`.
     pub fn rgba(self) -> u32 {
         let look = Look::now();
-        self.paint(look, self.themed(look.dark))
+        let painted = self.paint(look, self.themed(look.dark));
+        if self.glass && look.dark { scale_alpha(painted, GLASS_ALPHA.load(Ordering::Relaxed)) } else { painted }
     }
 
     /// The theme's colour in this appearance, ignoring the user's accent and diff colours.
@@ -270,12 +278,12 @@ themed! {
     pub WINDOW "window" = Token::new(0xf4f4f5ff, 0x121212d9);
     /// The window colour where nothing shows through: floated panels and images.
     pub WINDOW_SOLID "window.solid" = Token::new(0xf4f4f5ff, 0x121212ff);
-    pub SURFACE "surface" = Token::new(0xffffffff, 0x141414ff);
+    pub SURFACE "surface" = Token::new(0xffffffff, 0x141414ff).glass();
     /// The PR panel's cards and bars: white in light, barely lifted off the glass in dark.
     pub CARD "card" = Token::new(0xffffffff, 0xebebeb0b);
     /// `SURFACE` with nothing showing through: Activity's cards.
     pub SURFACE_SOLID "surface.solid" = Token::new(0xffffffff, 0x141414ff);
-    pub SURFACE_SUNKEN "surface.sunken" = Token::new(0xfafafaff, 0x141414ff);
+    pub SURFACE_SUNKEN "surface.sunken" = Token::new(0xfafafaff, 0x141414ff).glass();
     pub PAGE "page" = Token::new(0xf7f7f7ff, 0x00000000);
     pub CANVAS "canvas" = Token::new(0xffffffff, 0x00000000);
     /// A recessed block inside a page: tables, code blocks.
@@ -343,7 +351,7 @@ themed! {
 
     /// A chat's work rail: the line a reply's phases and steps hang from.
     pub RAIL "chat.rail" = Token::new(0xdcdcdeff, 0x323237ff);
-    pub BUBBLE "chat.bubble" = Token::new(0xf1f1f2ff, 0x2c2c30ff);
+    pub BUBBLE "chat.bubble" = Token::new(0xf1f1f2ff, 0x2c2c30ff).glass();
     pub MENTION "chat.mention" = Token::new(0x0284c7ff, 0x5bb8f0ff);
     /// A prompt's opening `/command`.
     pub COMMAND "chat.command" = Token::new(0x5b5bd6ff, 0xb1a9ffff);
@@ -1067,6 +1075,10 @@ pub fn image_behind() -> bool {
     IMAGE_BEHIND.load(Ordering::Relaxed)
 }
 
+fn scale_alpha(rgba: u32, by: u32) -> u32 {
+    (rgba & !0xff) | (((rgba & 0xff) * by + 127) / 255)
+}
+
 fn glass_alpha(percent: u32) -> u32 {
     (percent.min(100) * 0xff + 50) / 100
 }
@@ -1109,7 +1121,7 @@ mod tests {
         PRIMARY, PROVIDER_NAMES, SELECTION, SEPARATOR, SEPARATOR_STRONG, SIDE, SPRING, SUCCESS, SUCCESS_TEXT, SURFACE, SURFACE_SUNKEN, SYN_COMMENT, SYN_FN,
         SYN_KEYWORD, SYN_STRING, SYNTAX_THEMES, TEXT, TEXT_2, TEXT_3, TEXT_BODY, Token, WAITING, WAITING_TEXT, WHITE, WINDOW, WINDOW_SOLID, WORKING,
         accent_rgba, glass_alpha, gradient_delay, gradient_opacity, highlight_theme_with, lit_at, material, material_icon, nav_rgba, pixel_icon,
-        provider_glyph, provider_name, provider_svg, shows_through,
+        provider_glyph, provider_name, provider_svg, scale_alpha, shows_through,
     };
     use gpui_kit::component::input::HighlightStyleResolver;
     use gpui_kit::{Hsla, SpringState, rgba};
@@ -1348,6 +1360,13 @@ mod tests {
     #[test]
     fn light_sidebar_ignores_the_dark_windows_opacity() {
         assert_eq!(nav_rgba(false, glass_alpha(40)), NAV.pick(false));
+    }
+
+    #[test]
+    fn glass_tokens_thin_out_with_the_dark_windows_opacity() {
+        assert_eq!(scale_alpha(0x141414ff, glass_alpha(100)), 0x141414ff);
+        assert_eq!(scale_alpha(0x141414ff, glass_alpha(40)), 0x14141466);
+        assert_eq!(scale_alpha(0xebebeb1a, glass_alpha(0)), 0xebebeb00);
     }
 
     #[test]
