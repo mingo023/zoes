@@ -89,8 +89,9 @@ func botEnv(dir, ghConfig string, git [][2]string, name, email string, mode ...s
 			set = append(set, "GIT_CONFIG_KEY_"+n+"="+kv[0], "GIT_CONFIG_VALUE_"+n+"="+kv[1])
 		}
 	}
-	deny := shQuote(filepath.Join(dir, "deny"))
-	set = append(set, "GIT_SSH_COMMAND="+deny, "GIT_ASKPASS="+deny, "GIT_TERMINAL_PROMPT=0",
+	// git runs GIT_SSH_COMMAND through a shell but execs GIT_ASKPASS as is, so only the first is quoted.
+	deny := filepath.Join(dir, "deny")
+	set = append(set, "GIT_SSH_COMMAND="+shQuote(deny), "GIT_ASKPASS="+deny, "GIT_TERMINAL_PROMPT=0",
 		"GIT_AUTHOR_NAME="+name, "GIT_AUTHOR_EMAIL="+email,
 		"GIT_COMMITTER_NAME="+name, "GIT_COMMITTER_EMAIL="+email,
 		"GH_CONFIG_DIR="+ghConfig, "ZDOTDIR="+dir)
