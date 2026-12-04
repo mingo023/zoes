@@ -78,6 +78,7 @@ pub(super) fn actions(f: &Facts) -> Vec<HostAction> {
 pub(super) struct Target {
     id: String,
     name: String,
+    windows: bool,
 }
 
 /// What a host's row says while an older pocketd, which doesn't link hosts, runs here.
@@ -231,7 +232,7 @@ impl Settings {
             typing_password: typing,
             signing_in: typing && password_form.is_some_and(|p| p.signing_in),
         };
-        let target = Target { id: h.id.clone(), name: shown.clone() };
+        let target = Target { id: h.id.clone(), name: shown.clone(), windows: h.windows };
         let mut items: Vec<Item> = actions(&facts)
             .into_iter()
             .map(|a| {
@@ -284,7 +285,7 @@ impl Settings {
         self.menu = None;
         let id = t.id.clone();
         cx.emit(match action {
-            HostAction::Update => SettingsEvent::Ask(Confirm::UpdateHost { id, name: t.name.clone() }),
+            HostAction::Update => SettingsEvent::Ask(Confirm::UpdateHost { id, name: t.name.clone(), windows: t.windows }),
             HostAction::Open => SettingsEvent::Hosts(HostsAct::Open(Space::Host(id))),
             HostAction::UsePassword => SettingsEvent::Hosts(HostsAct::OpenPassword(id)),
             HostAction::Install => SettingsEvent::Hosts(HostsAct::Install { id, update: false }),
@@ -336,7 +337,25 @@ impl Settings {
             .child(glyph(("host-install-glyph", i), lead, 14.))
             .child(div().flex_1().text_size(px(13.)).font_weight(FontWeight::MEDIUM).text_color(TEXT).child(title))
             .child(div().flex().items_center().gap(px(8.)).on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()).children(buttons));
-        div().ml(px(40.)).mr(px(12.)).mb(px(12.)).p(px(12.)).flex().flex_col().gap(px(10.)).rounded(px(R_POPOVER)).bg(WELL).cursor_default().child(head)
+        let failure = match &list.outcome {
+            Some(Outcome::Failed(e)) => Some(div().text_size(px(12.)).text_color(FAILED_TEXT).child(e.clone())),
+            _ => None,
+        };
+        let warnings = list.warnings.iter().map(|w| div().text_size(px(12.)).text_color(TEXT_3).child(w.clone()));
+        div()
+            .ml(px(40.))
+            .mr(px(12.))
+            .mb(px(12.))
+            .p(px(12.))
+            .flex()
+            .flex_col()
+            .gap(px(10.))
+            .rounded(px(R_POPOVER))
+            .bg(WELL)
+            .cursor_default()
+            .child(head)
+            .children(failure)
+            .children(warnings)
     }
 
     /// Signs in once with a password to put the app's own key on a host that refused the user's keys.
@@ -367,7 +386,7 @@ impl Settings {
                     .flex_wrap()
                     .items_center()
                     .gap(px(8.))
-                    .child(div().w(px(280.)).child(machines::input(&form.input, false)))
+                    .child(div().w(px(280.)).child(machines::input(&form.input, false, self.has_focus(&form.input, cx))))
                     .child(cancel)
                     .child(sign_in),
             )

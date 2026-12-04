@@ -17,7 +17,7 @@ fn alias_note(name: &str) -> String {
 
 const KEYS_NOTE: &str = "Signs in with your SSH keys and ~/.ssh/config.";
 
-fn field(label: &'static str, state: &Entity<InputState>, mono: bool) -> Div {
+fn field(label: &'static str, state: &Entity<InputState>, mono: bool, focused: bool) -> Div {
     div()
         .flex_1()
         .min_w_0()
@@ -25,7 +25,7 @@ fn field(label: &'static str, state: &Entity<InputState>, mono: bool) -> Div {
         .flex_col()
         .gap(px(6.))
         .child(div().text_size(px(13.)).font_weight(FontWeight::MEDIUM).text_color(TEXT).child(label))
-        .child(input(state, mono))
+        .child(input(state, mono, focused))
 }
 
 /// Two fields side by side: the first takes the room, the second is the port's 96px.
@@ -140,8 +140,16 @@ impl Settings {
         };
         let key = key.min_h(px(24.)).text_size(px(12.)).text_color(TEXT_2);
         let body = vec![
-            with_port(field("Address", &form.address, true), field("Port", &form.port, true)).into_any_element(),
-            pair(field("Username", &form.user, true), field("Password", &form.password, false)).into_any_element(),
+            with_port(
+                field("Address", &form.address, true, self.has_focus(&form.address, cx)),
+                field("Port", &form.port, true, self.has_focus(&form.port, cx)),
+            )
+            .into_any_element(),
+            pair(
+                field("Username", &form.user, true, self.has_focus(&form.user, cx)),
+                field("Password", &form.password, false, self.has_focus(&form.password, cx)),
+            )
+            .into_any_element(),
             key.into_any_element(),
         ]
         .into_iter()
@@ -168,12 +176,17 @@ impl Settings {
         };
         let fields = match alias {
             true => vec![
-                field("Address", &form.address, true).into_any_element(),
-                with_port(field("Username", &form.user, true), field("Port", &form.port, true)).into_any_element(),
+                field("Address", &form.address, true, self.has_focus(&form.address, cx)).into_any_element(),
+                with_port(field("Username", &form.user, true, self.has_focus(&form.user, cx)), field("Port", &form.port, true, self.has_focus(&form.port, cx)))
+                    .into_any_element(),
             ],
             false => vec![
-                with_port(field("Address", &form.address, true), field("Port", &form.port, true)).into_any_element(),
-                field("Username", &form.user, true).into_any_element(),
+                with_port(
+                    field("Address", &form.address, true, self.has_focus(&form.address, cx)),
+                    field("Port", &form.port, true, self.has_focus(&form.port, cx)),
+                )
+                .into_any_element(),
+                field("Username", &form.user, true, self.has_focus(&form.user, cx)).into_any_element(),
             ],
         };
         let body = fields

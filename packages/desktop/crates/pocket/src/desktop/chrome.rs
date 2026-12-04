@@ -122,9 +122,11 @@ pub enum Confirm {
         name: String,
         uninstall: bool,
     },
+    /// Windows' pocketd restarts to update, closing its terminals.
     UpdateHost {
         id: String,
         name: String,
+        windows: bool,
     },
     RemoveAccount {
         key: Key,

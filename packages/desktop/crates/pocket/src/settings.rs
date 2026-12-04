@@ -387,6 +387,8 @@ pub struct Settings {
     pub(crate) monitor: monitor::Monitor,
     pub(crate) projects: projects::View,
     pub(crate) banners_denied: bool,
+    /// What has the keyboard as of this frame, for the fields that ring while they have it.
+    focused: Option<FocusHandle>,
     /// Each project's dev server field, by project path.
     dev_urls: HashMap<String, (Entity<InputState>, Subscription)>,
     pub(crate) keyboard: keybindings::Keyboard,
@@ -483,6 +485,7 @@ impl Settings {
             monitor,
             projects,
             banners_denied: false,
+            focused: None,
             dev_urls: HashMap::new(),
             keyboard,
             fonts: Vec::new(),
@@ -1430,6 +1433,7 @@ impl Render for Settings {
         if matches!(self.section, Section::Projects | Section::Hosts) {
             self.sync_filter_hints(window, cx);
         }
+        self.focused = window.focused(cx);
         let page = self.settings_page(cx);
         div().size_full().relative().child(page)
     }
@@ -1438,6 +1442,8 @@ impl Render for Settings {
 impl Settings {
     /// The sheets open over Settings, which the desktop lays over the whole window so their dim covers the nav too.
     pub(crate) fn modal(&mut self, page_left: f32, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+        // The desktop asks for these before Settings renders this frame.
+        self.focused = window.focused(cx);
         self.machine_sheet((window.viewport_size().height.as_f32() * machines::SHEET_DROP, page_left), cx).map(IntoElement::into_any_element)
     }
 }

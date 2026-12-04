@@ -331,11 +331,14 @@ impl ConfirmSheet {
                 let ok = ui::button("confirm-go", Variant::Primary, None, "OK").h(px(30.)).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.accept(cx)));
                 ui::ruled_dialog(Some(tile), "This Mac was signed out of Zoes Cloud", [text(body)], [again, ok])
             }
-            Some(Confirm::UpdateHost { name, .. }) => {
+            Some(Confirm::UpdateHost { name, windows, .. }) => {
+                let closes = windows.then(|| {
+                    div().text_size(px(13.)).text_color(TEXT_BODY).child(format!("pocketd restarts, so terminals on {name} close.")).into_any_element()
+                });
                 let cancel = ui::button("confirm-cancel", Variant::Secondary, None, "Cancel")
                     .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(ConfirmEvent::Cancelled)));
                 let update = ui::button("confirm-go", Variant::Primary, None, "Update").on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.accept(cx)));
-                dialog(format!("Update pocketd on {name}?"), None, [cancel, update], height * DIALOG_DROP, self.page_left)
+                dialog(format!("Update pocketd on {name}?"), closes, [cancel, update], height * DIALOG_DROP, self.page_left)
             }
             Some(Confirm::RemoveHost { name, uninstall, .. }) => {
                 let tick = check("confirm-uninstall", *uninstall, format!("Also uninstall pocketd from {name}")).on_click(cx.listener(

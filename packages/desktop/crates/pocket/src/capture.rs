@@ -45,7 +45,7 @@ const RICH_FILE: &str = "/repo/docs/Parser notes.pdf";
 /// The team `.ui-review/fixture/fixture.ts` runs on app-android with FIXTURE_BOTS.
 const BOTS_TEAM: &str = "team-android";
 
-const STEPS: [(&str, Step); 408] = [
+const STEPS: [(&str, Step); 409] = [
     ("session", session),
     ("chat", chat_session),
     ("delegate", |d, window, cx| {
@@ -765,7 +765,7 @@ const STEPS: [(&str, Step); 408] = [
     ("machines-add-key", |d, _, _| d.fleet.form.key_file = Some("~/.ssh/id_ed25519".into())),
     ("machines-edit-m1", |d, window, cx| d.open_edit_host("m1", window, cx)),
     ("machines-remove-m1", |d, _, cx| d.ask(Confirm::RemoveHost { id: "m1".into(), name: "M1".into(), uninstall: false }, cx)),
-    ("machines-update-m1", |d, _, cx| d.ask(Confirm::UpdateHost { id: "m1".into(), name: "M1".into() }, cx)),
+    ("machines-update-m1", |d, _, cx| d.ask(Confirm::UpdateHost { id: "m1".into(), name: "M1".into(), windows: false }, cx)),
     ("machines-updating-m1", |d, window, cx| capture_progress(d, "m1", true, &[agents::hosts::Progress::Step(agents::hosts::Step::Detect)], window, cx)),
     ("machines-updated-m1", |d, window, cx| capture_progress(d, "m1", true, &[agents::hosts::Progress::Done], window, cx)),
     ("machines-update-failed-m1", |d, window, cx| {
@@ -774,6 +774,12 @@ const STEPS: [(&str, Step); 408] = [
     ("machines-add-host", |d, window, cx| {
         d.fleet.form.address.update(cx, |f, cx| f.set_value("10.0.4.12", window, cx));
         d.add_host(cx);
+    }),
+    // The capture settles longer than the flash lasts, so this lights it again for the shot.
+    ("machines-flash-new", |d, _, _| {
+        if let Some((_, at)) = &mut d.fleet.added {
+            *at = std::time::Instant::now();
+        }
     }),
     ("machines-installed-new", |d, window, cx| capture_progress(d, "10-0-4-12", false, &[agents::hosts::Progress::Done], window, cx)),
     ("machines-installed-pc", |d, window, cx| capture_progress(d, "pc", false, &[agents::hosts::Progress::Done], window, cx)),
@@ -790,7 +796,7 @@ const STEPS: [(&str, Step); 408] = [
     }),
     ("vm-update", |d, _, cx| {
         if let Some(h) = d.fleet.hosts.list.first() {
-            d.ask(Confirm::UpdateHost { id: h.id.clone(), name: h.name.clone() }, cx);
+            d.ask(Confirm::UpdateHost { id: h.id.clone(), name: h.name.clone(), windows: h.windows }, cx);
         }
     }),
     ("vm-remove", |d, _, cx| {

@@ -604,8 +604,8 @@ impl Desktop {
         });
         let installing = self.fleet.installs.get(id).is_some_and(|l| l.outcome.is_none());
         let Some(host) = self.fleet.hosts.list.iter().find(|h| h.id == id).filter(|_| !installing) else { return };
-        let name = self.host_name(&host.id);
-        self.ask(crate::desktop::chrome::Confirm::UpdateHost { id: id.into(), name }, cx);
+        let (name, windows) = (self.host_name(&host.id), host.windows);
+        self.ask(crate::desktop::chrome::Confirm::UpdateHost { id: id.into(), name, windows }, cx);
     }
 
     /// An older pocketd, without hosts.v1, answered: it links no hosts, so the saved ones only show.
@@ -686,7 +686,7 @@ impl Desktop {
                 f.set_value(value, window, cx);
             });
         }
-        form.user.update(cx, |f, cx| f.focus(window, cx));
+        form.address.update(cx, |f, cx| f.focus(window, cx));
         (self.fleet.edit.host, self.fleet.edit.error) = (Some(id.into()), None);
         if self.fleet.form.open {
             self.close_add_host(window, cx);

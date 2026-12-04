@@ -371,10 +371,11 @@ pub(super) fn popover() -> Div {
     div().bg(POPOVER).rounded(px(R_POPOVER)).occlude().shadow(vec![ui::ring(SEPARATOR_STRONG, 0.5), ui::shadow(SHADOW, 4., 12.)])
 }
 
-/// A text field: a pill on the card fill with a hairline ring, its text in mono unless `sans`.
-pub(super) fn input(state: &Entity<InputState>, mono: bool) -> Div {
+/// A text field: a pill on the card fill with a hairline ring, its text in mono when `mono`; while it has the keyboard,
+/// a firmer edge and the accent ring 2px outside it.
+pub(super) fn input(state: &Entity<InputState>, mono: bool, focused: bool) -> Div {
     let field = Input::new(state).appearance(false).p_0().text_size(px(13.));
-    div()
+    let pill = div()
         .h(px(32.))
         .w_full()
         .px(px(14.))
@@ -383,11 +384,13 @@ pub(super) fn input(state: &Entity<InputState>, mono: bool) -> Div {
         .rounded(px(16.))
         .bg(SURFACE)
         // A border, not the design's box-shadow ring: GPUI paints a shadow under the translucent fill too.
-        .border(px(0.5))
-        .border_color(SEPARATOR_STRONG)
+        .border(px(if focused { 1. } else { 0.5 }))
+        .border_color(if focused { TEXT_3 } else { SEPARATOR_STRONG })
         .hover(|d| d.bg(FILL_1))
         .when(mono, |d| d.font_family(MONO))
-        .child(div().flex_1().min_w_0().child(field))
+        .child(div().flex_1().min_w_0().child(field));
+    // The 4px the ring and its gap take come out of the margin, so nothing moves.
+    div().w_full().p(px(4.)).m(px(-4.)).rounded(px(20.)).when(focused, |d| d.shadow(vec![ui::ring(ACCENT_RING, 2.).inset()])).child(pill)
 }
 
 /// A form's error line, after the failed glyph.
@@ -413,6 +416,11 @@ pub(super) fn small(id: impl Into<ElementId>, v: ui::Variant, label: impl Into<S
 }
 
 impl Settings {
+    /// Whether `state`'s field has the keyboard.
+    pub(super) fn has_focus(&self, state: &Entity<InputState>, cx: &App) -> bool {
+        self.focused.as_ref() == Some(&state.read(cx).focus_handle(cx))
+    }
+
     /// What the bar says under "Machines": how many are ready, connecting, or can't connect.
     pub(super) fn machines_summary(&self) -> String {
         let mut counts = Counts { ready: usize::from(!self.side.link_down), ..Counts::default() };
