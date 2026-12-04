@@ -208,7 +208,7 @@ func TestABotResumesAsTheSameBotInItsTeam(t *testing.T) {
 func appBots(asked *[]string) Bots {
 	return Bots{Plugin: "/s/bots/software-house-1", Teams: filepath.Join("/s", bots.TeamsDir), GitHub: func(cwd, role string) ghapp.Env {
 		*asked = append(*asked, cwd)
-		return ghapp.AppEnv("/s/bots-github/app-42", "!'/pd' git-credential", "/s/bots-github/42", ghapp.Bot{Slug: "crew", ID: 7})
+		return ghapp.AppEnv("/s/bots-github/app-42", "!'/pd' git-credential", "/s/bots-github/42", ghapp.Bot{Slug: "crew", ID: 7}, "")
 	}}
 }
 
@@ -249,7 +249,7 @@ func TestABotWithNoGitHubIdentityOfPocketdsGetsNoCredentialsAndSaysWhy(t *testin
 		"export ANYWHERE_BOTS_GITHUB_WHY='pocketd couldn'",
 		"export GIT_CONFIG_GLOBAL='/dev/null'\n",
 		"export GH_CONFIG_DIR='/dev/null'\n",
-		"export GIT_AUTHOR_NAME='Dev (Anywhere Software house)'\n",
+		"export GIT_AUTHOR_NAME='Dev (Anywhere)'\n",
 	} {
 		if !strings.Contains(script, want) {
 			t.Errorf("script lacks %q:\n%s", want, script)
