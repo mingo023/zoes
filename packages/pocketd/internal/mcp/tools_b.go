@@ -156,7 +156,11 @@ func environmentUnlink(ctx context.Context, c *Call) (any, error) {
 	if err := c.args(&p); err != nil {
 		return nil, err
 	}
-	// The user linked the host; only a session they trust as fully forgets it, keys and all.
+	// The user linked the host; only a session they trust as fully forgets it, keys and all. A bot runs at full
+	// access, so its access is no guard: only the user's own sessions unlink.
+	if isBot(c) {
+		return nil, fail(orch.CodeForbidden, "A bot cannot unlink a host: the user linked it, so only the user's own sessions unlink it. Ask the user in your reply instead")
+	}
 	if c.Caller.Access != "full" {
 		return nil, fail(orch.CodeForbidden, "Unlinking a host needs full access")
 	}
@@ -210,6 +214,9 @@ func threadTransfer(ctx context.Context, c *Call) (any, error) {
 		}
 		return map[string]any{"threadId": src.ID, "link": Link(src.ID), "transfers": ts}, nil
 	case "fork":
+		if err := noLaunch(c); err != nil {
+			return nil, err
+		}
 		if err := ceiling(c, src); err != nil {
 			return nil, err
 		}

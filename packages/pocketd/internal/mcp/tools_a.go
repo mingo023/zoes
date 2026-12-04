@@ -79,10 +79,36 @@ func session(c *Call, id string) (proto.AgentSummary, *orch.Session, error) {
 	return sum, row, nil
 }
 
-// ceiling refuses to act on a session that may do more than the caller.
+// ceiling refuses to act on a session that may do more than the caller, and a bot to act on any session but itself
+// and those under it. A bot runs at full access, so access is no guard there: it reaches other sessions only by
+// handing work on with delegate_task, never by driving the owner's own sessions or the one that handed it the job.
 func ceiling(c *Call, target proto.AgentSummary) error {
-	if target.ID != c.Caller.ID && orch.Broader(target.Access, c.Caller.Access) {
+	if target.ID == c.Caller.ID {
+		return nil
+	}
+	if isBot(c) && !descends(c, target.ID) {
+		return fail(orch.CodeForbidden, "A bot acts only on itself and the sessions it handed work to. To reach a member of your group, hand it the work with delegate_task; to reach whoever handed you this job, report back in your reply")
+	}
+	if orch.Broader(target.Access, c.Caller.Access) {
 		return fail(orch.CodeForbidden, fmt.Sprintf("That session runs with %s access, broader than this session's %s", target.Access, c.Caller.Access))
+	}
+	return nil
+}
+
+// isBot says whether the caller runs as a bot or a bot's worker: shown as a bot, or holding a run in the bot store.
+// Either one is enough, so a session the store or the summary misses is still taken for a bot.
+func isBot(c *Call) bool {
+	if c.Caller.Bot != nil {
+		return true
+	}
+	e := c.Host.Engine()
+	return e != nil && e.Bots != nil && e.Bots(c.Caller.ID, "").Caller != nil
+}
+
+// noLaunch refuses a bot a session started outside the bot store, which no guard would watch.
+func noLaunch(c *Call) error {
+	if isBot(c) {
+		return fail(orch.CodeForbidden, "A bot starts no session of its own: hand the work to a member of your group with delegate_task, or leave bot out there to start a worker")
 	}
 	return nil
 }
@@ -574,6 +600,9 @@ func createThreads(ctx context.Context, c *Call) (any, error) {
 	if err := c.args(&p); err != nil {
 		return nil, err
 	}
+	if err := noLaunch(c); err != nil {
+		return nil, err
+	}
 	if len(p.Threads) < 1 || len(p.Threads) > 20 {
 		return nil, fail(orch.CodeInvalid, "threads takes 1 to 20 sessions")
 	}
@@ -634,6 +663,9 @@ func threadLaunch(ctx context.Context, c *Call) (any, error) {
 		ClientRequestID string `json:"clientRequestId"`
 	}
 	if err := c.args(&p); err != nil {
+		return nil, err
+	}
+	if err := noLaunch(c); err != nil {
 		return nil, err
 	}
 	lp, err := launchPayload(c, p.Prompt, p.Title, p.Target)
@@ -922,12 +954,25 @@ func threadSend(ctx context.Context, c *Call) (any, error) {
 	if err := ceiling(c, sum); err != nil {
 		return nil, err
 	}
-	r, err := c.Host.Engine().Dispatch(orch.NewCommand(commandID(c, "anywhere_thread_send", p.ClientRequestID), orch.CmdMessageSend, sum.ID, orch.SendPayload{Text: p.Message, Mode: p.Mode, Origin: orch.OriginUser}))
+	bot := isBot(c)
+	origin := orch.OriginUser
+	if bot {
+		origin = orch.OriginContext
+	}
+	e := c.Host.Engine()
+	r, err := e.Dispatch(orch.NewCommand(commandID(c, "anywhere_thread_send", p.ClientRequestID), orch.CmdMessageSend, sum.ID, orch.SendPayload{Text: p.Message, Mode: p.Mode, Origin: origin}))
 	if err != nil {
 		return nil, err
 	}
 	var res map[string]any
 	json.Unmarshal(r.Result, &res)
+	if bot && res["queued"] == false {
+		// The engine opens a follow-up only on a turn the user's or a wake's prompt starts, so a bot's message to a
+		// session whose task settled opens it here, and the bot still hears the report.
+		if ts, err := e.Store().Delegations(`child_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1`, sum.ID); err == nil && len(ts) == 1 && ts[0].Terminal() {
+			e.Dispatch(orch.NewCommand("", orch.CmdDelegateFollow, ts[0].ParentID, orch.TaskPayload{TaskID: ts[0].TaskID, Brief: p.Message}))
+		}
+	}
 	res["threadId"], res["link"] = sum.ID, Link(sum.ID)
 	return res, nil
 }
@@ -1083,6 +1128,9 @@ func queueTool(ctx context.Context, c *Call) (any, error) {
 		if err := ceiling(c, sum); err != nil {
 			return nil, err
 		}
+		if p.Action == "edit" && isBot(c) && userQueued(c, sum.ID, p.EntryID) {
+			return nil, fail(orch.CodeForbidden, "The user queued that message, so a bot can't rewrite it; cancel it and send your own with anywhere_thread_send")
+		}
 		if _, err := c.Host.Engine().Dispatch(orch.NewCommand("", kind, sum.ID, orch.EntryPayload{EntryID: p.EntryID, Text: p.Text, Before: p.Before})); err != nil {
 			return nil, err
 		}
@@ -1095,4 +1143,15 @@ func queueTool(ctx context.Context, c *Call) (any, error) {
 		entries = []orch.QueueEntry{}
 	}
 	return map[string]any{"threadId": sum.ID, "link": Link(sum.ID), "entries": entries}, nil
+}
+
+// userQueued says whether entry, in session's queue, is a message the user sent. A queue it can't read counts as
+// theirs; an entry no longer there doesn't, and the edit then reports it gone.
+func userQueued(c *Call, session, entry string) bool {
+	q, err := c.Host.Engine().Store().Queue(session, true)
+	if err != nil {
+		return true
+	}
+	i := slices.IndexFunc(q, func(e orch.QueueEntry) bool { return e.ID == entry })
+	return i >= 0 && (q[i].Origin == "" || q[i].Origin == orch.OriginUser)
 }
