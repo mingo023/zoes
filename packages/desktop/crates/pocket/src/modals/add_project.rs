@@ -711,6 +711,8 @@ impl Desktop {
         if self.screen != Screen::Settings {
             self.select_project(path, cx);
         } else {
+            let host = crate::accounts::host_of(Some(&path));
+            self.settings.update(cx, |s, _| s.follow_added(host));
             self.sync_settings(cx);
             self.settings.update(cx, |s, cx| s.load_dev_urls(window, cx));
         }

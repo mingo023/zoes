@@ -525,7 +525,6 @@ impl Settings {
     }
 
     pub(crate) fn hand(&mut self, store: Option<Arc<Store>>, live: Option<Arc<::agents::Agents>>, side: Side, cx: &mut Context<Self>) {
-        self.follow_added(&side);
         self.side = side;
         if store.is_none() && live.is_none() {
             return;
@@ -566,7 +565,6 @@ impl Settings {
 
     pub fn show(&mut self, section: Section) {
         (self.section, self.found, self.menu, self.swatch) = (section, None, None, None);
-        self.projects.adding = false;
         self.keyboard.stop();
     }
 
@@ -583,7 +581,6 @@ impl Settings {
     pub(crate) fn set_section(&mut self, section: Section, cx: &mut Context<Self>) {
         if self.section != section {
             self.section = section;
-            self.projects.adding = false;
             cx.notify();
         }
     }

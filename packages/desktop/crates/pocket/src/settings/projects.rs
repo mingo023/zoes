@@ -29,6 +29,7 @@ const MACHINE_W: f32 = 96.;
 const PICKS_W: f32 = 132.;
 const PICKS_W_WITH_MACHINE: f32 = 120.;
 const WORKTREES_W: f32 = 84.;
+const PATH_MIN_W: f32 = 72.;
 
 fn plural(n: usize, one: &str, many: &str) -> String {
     format!("{n} {}", if n == 1 { one } else { many })
@@ -294,11 +295,6 @@ pub(super) fn lines(entries: &[Entry], machines: &[Machine], query: &str) -> Vec
     lines
 }
 
-/// Where a project in `after` that `before` didn't hold lives.
-pub(super) fn landed(before: &[Entry], after: &[Entry]) -> Option<Option<String>> {
-    after.iter().find(|a| !before.iter().any(|b| b.path == a.path && b.host == a.host)).map(|a| a.host.map(str::to_string))
-}
-
 /// The filter field's hint: how many projects in scope, and where.
 pub(super) fn placeholder(entries: &[Entry], machines: &[Machine], scope: &Scope) -> String {
     match scope {
@@ -332,9 +328,6 @@ pub(crate) struct View {
     pub filter: Entity<InputState>,
     pub hosts_filter: Entity<InputState>,
     pub scope: Scope,
-    /// Add or Clone was pressed here, so the list moves to the next project that lands. Leaving the page drops it: away
-    /// from Projects the page holds no projects, so on return every one would look new.
-    pub(super) adding: bool,
     /// The host whose actions menu is open, while `Settings::menu` is `ssh_hosts::HOST_MENU`.
     pub host_menu: Option<String>,
     hint: String,
@@ -354,7 +347,7 @@ impl View {
                 })
             })
             .into();
-        (Self { filter, hosts_filter, scope: Scope::default(), adding: false, host_menu: None, hint: String::new(), hosts_hint: String::new() }, subs)
+        (Self { filter, hosts_filter, scope: Scope::default(), host_menu: None, hint: String::new(), hosts_hint: String::new() }, subs)
     }
 
     /// Words the filters' hints once the counts change; an input only takes a new one with a window.
@@ -420,16 +413,9 @@ impl Settings {
         self.side.projects.iter().map(|c| Entry { name: &c.name, path: &c.path, host: c.host.as_deref() }).collect()
     }
 
-    /// Moves the list to a project that lands after Add or Clone was pressed here, as `side` replaces what the page shows.
-    pub(super) fn follow_added(&mut self, side: &super::side::Side) {
-        if !self.projects.adding {
-            return;
-        }
-        let after: Vec<Entry> = side.projects.iter().map(|c| Entry { name: &c.name, path: &c.path, host: c.host.as_deref() }).collect();
-        if let Some(host) = landed(&self.project_entries(), &after) {
-            self.projects.scope = self.projects.scope.after_add(host);
-            self.projects.adding = false;
-        }
+    /// Moves the list to the machine a project was just added on, so it shows.
+    pub(crate) fn follow_added(&mut self, host: Option<String>) {
+        self.projects.scope = self.projects.scope.after_add(host);
     }
 
     pub(super) fn machine(&self, host: &Option<String>) -> Option<&Machine> {
@@ -464,12 +450,8 @@ impl Settings {
             .gap(px(4.))
             .child(div().text_size(px(15.)).line_height(px(20.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child("Projects"))
             .child(div().text_size(px(12.5)).text_color(TEXT_2).child(hint));
-        let clone = focus_ring(ui::button("settings-clone-project", Variant::Ghost, None, "Clone\u{2026}").tab_index(0)).on_click(cx.listener(
-            |this, _: &ClickEvent, _, cx| {
-                this.projects.adding = true;
-                cx.emit(SettingsEvent::CloneProject);
-            },
-        ));
+        let clone = focus_ring(ui::button("settings-clone-project", Variant::Ghost, None, "Clone\u{2026}").tab_index(0))
+            .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::CloneProject)));
         div().flex().items_start().gap(px(16.)).child(text).child(div().flex().flex_none().items_center().gap(px(8.)).child(self.add_button(cx)).child(clone))
     }
 
@@ -516,7 +498,6 @@ impl Settings {
     }
 
     fn add_on(&mut self, host: Option<String>, cx: &mut Context<Self>) {
-        self.projects.adding = true;
         cx.emit(add_event(host));
         cx.notify();
     }
@@ -681,7 +662,8 @@ impl Settings {
             (None, path) => tilde(path),
             (Some(_), path) => path.to_string(),
         };
-        let column = |w: f32| div().w(px(w)).flex_none().min_w_0();
+        // Name, machine and picks give up width before the path does, so a row fits the narrowest window.
+        let column = |w: f32| div().w(px(w)).min_w_0();
         let machine_col = with_machine.then(|| {
             let (glyph, colour) = machine.map_or(("server", None), |m| (m.glyph, m.colour));
             column(MACHINE_W)
@@ -711,11 +693,21 @@ impl Settings {
                     .text_color(if reachable { TEXT } else { TEXT_2 })
                     .child(card.name.clone()),
             )
-            .child(div().flex_1().min_w_0().truncate().font_family(MONO).text_size(px(12.)).text_color(if reachable { TEXT_3 } else { TEXT_4 }).child(path))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w(px(PATH_MIN_W))
+                    .truncate()
+                    .font_family(MONO)
+                    .text_size(px(12.))
+                    .text_color(if reachable { TEXT_3 } else { TEXT_4 })
+                    .child(path),
+            )
             .children(machine_col)
             .child(column(picks_w).flex().gap(px(10.)).overflow_hidden().text_size(px(12.)).text_color(TEXT_2).children(picks))
             .child(
                 column(WORKTREES_W)
+                    .flex_none()
                     .flex()
                     .justify_end()
                     .whitespace_nowrap()
@@ -766,8 +758,7 @@ fn offline_note(host: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::{
-        Empty, Entry, Line, MachineState, Note, Scope, add_targets, files_hint, landed, lines, listing, machine_state, placeholder, scope_count,
-        worktrees_shown,
+        Empty, Entry, Line, MachineState, Note, Scope, add_targets, files_hint, lines, listing, machine_state, placeholder, scope_count, worktrees_shown,
     };
     use crate::settings::side::Machine;
     use agents::hosts::{Failure, Link};
@@ -904,18 +895,6 @@ mod tests {
     fn adding_a_project_moves_a_machine_s_list_to_where_it_goes_but_all_stays_all() {
         assert_eq!(Scope::default().after_add(Some("build".into())), on(Some("build")));
         assert_eq!(Scope::All.after_add(Some("build".into())), Scope::All);
-    }
-
-    #[test]
-    fn a_project_lands_where_it_was_added_and_nothing_lands_when_the_list_is_unchanged() {
-        let before = fleet();
-        let mut after = fleet();
-        after.push(entry("new", "/srv/new", Some("build")));
-        assert_eq!(landed(&before, &after), Some(Some("build".into())));
-        assert_eq!(landed(&before, &before), None);
-        assert_eq!(landed(&after, &before), None, "a removal lands nothing");
-        let same_path = [entry("api", "/srv/api", Some("pc"))];
-        assert_eq!(landed(&[entry("api", "/srv/api", Some("build"))], &same_path), Some(Some("pc".into())), "a path is per machine");
     }
 
     #[test]
