@@ -321,7 +321,6 @@ func serve(sock, handed string) error {
 		return err
 	}
 	l.Locals = localStore
-	teamsDir := filepath.Join(home, "state", bots.TeamsDir)
 	apps := botsGitHub(home, exe, settings, d)
 	go apps.Run(ctx, func() bool {
 		return slices.ContainsFunc(d.Agents.List(), func(a proto.AgentSummary) bool { return a.Bot != nil })
@@ -331,7 +330,7 @@ func serve(sock, handed string) error {
 		return err
 	}
 	// The guard's command names this binary, so a pocketd at another path extracts a plugin of its own.
-	if plugin, err := bots.Extract(filepath.Join(home, "state", "bots"), daemon.ShellQuote(exe)+" guard "+daemon.ShellQuote(teamsDir)); err != nil {
+	if plugin, err := bots.Extract(filepath.Join(home, "state", "bots"), daemon.ShellQuote(exe)+" guard "+daemon.ShellQuote(home)); err != nil {
 		log.Printf("bots: %v", err)
 	} else {
 		l.Bots = launch.Bots{Plugin: plugin, State: filepath.Join(home, "state"), Store: botStore, GitHub: func(cwd, bot string) ghapp.Env {
