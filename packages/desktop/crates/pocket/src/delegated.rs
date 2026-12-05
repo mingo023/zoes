@@ -5,9 +5,10 @@ mod delivery;
 mod panel;
 mod push;
 mod reports;
+mod session;
 
 pub(crate) use delivery::{Arrivals, delivered};
-pub(crate) use panel::{Material, material};
+pub(crate) use panel::{EventRow, Material, material};
 pub(crate) use reports::{Group, Report, drawn, group, reading, spans, standing};
 
 use crate::desktop::Desktop;
@@ -27,7 +28,8 @@ struct Slot<V> {
 
 pub(crate) struct DelegatedState {
     /// Each delegating chat's panel, by agent id.
-    panels: HashMap<String, Slot<panel::PanelView>>,
+    panels: HashMap<String, Entity<panel::PanelView>>,
+    remote: HashMap<String, session::Remote>,
     crumbs: HashMap<String, Slot<child_view::Crumb>>,
     /// The chats whose delegations were asked for on this connection.
     asked: HashSet<String>,
@@ -45,6 +47,7 @@ impl DelegatedState {
     pub(crate) fn new() -> Self {
         Self {
             panels: HashMap::new(),
+            remote: HashMap::new(),
             crumbs: HashMap::new(),
             asked: HashSet::new(),
             cleared: HashMap::new(),
@@ -54,13 +57,31 @@ impl DelegatedState {
         }
     }
 
+    pub(crate) fn request_remote(&mut self, agent: &str, on: bool) -> bool {
+        let remote = self.remote.entry(agent.to_string()).or_default();
+        if remote.pending.is_some() {
+            return false;
+        }
+        remote.pending = Some(on);
+        true
+    }
+
+    pub(crate) fn remote_answered(&mut self, agent: &str, on: Option<bool>) {
+        let remote = self.remote.entry(agent.to_string()).or_default();
+        remote.pending = None;
+        if on.is_some() {
+            remote.confirmed = on;
+        }
+    }
+
     fn clear_settled(&mut self, list: &[Delegation]) {
         self.cleared.extend(list.iter().filter(|d| d.phase().settled()).map(|d| (d.task_id.clone(), d.settled_at)));
     }
 
     /// A new pocketd connection has told nothing yet.
-    fn reconnected(&mut self) {
+    fn reconnected(&mut self, host: Option<&str>) {
         self.asked.clear();
+        self.remote.retain(|id, _| hosts::session::untag(id).0 != host);
     }
 
     /// Shows `agent` in its owner's tab, or the owner's own chat when it has a tab of its own.
@@ -188,8 +209,8 @@ impl Desktop {
         }
     }
 
-    pub(crate) fn delegated_reconnected(&mut self) {
-        self.delegated.reconnected();
+    pub(crate) fn delegated_reconnected(&mut self, host: Option<&str>) {
+        self.delegated.reconnected(host);
     }
 
     pub(crate) fn delegated_open(&mut self, agent: &str, window: &mut Window, cx: &mut Context<Self>) {
@@ -232,8 +253,25 @@ mod tests {
         let mut state = DelegatedState::new();
         assert_eq!(state.ask(["p".to_string(), "q".to_string()]), ["p", "q"]);
         assert!(state.ask(["p".to_string()]).is_empty());
-        state.reconnected();
+        state.reconnected(None);
         assert_eq!(state.ask(["p".to_string()]), ["p"]);
+    }
+
+    #[test]
+    fn remote_control_keeps_the_last_confirmed_state_until_a_new_reply_or_reconnect() {
+        let mut state = DelegatedState::new();
+        assert!(state.request_remote("local", true));
+        assert!(!state.request_remote("local", false));
+        assert_eq!(state.remote["local"].confirmed, None);
+        state.remote_answered("local", Some(true));
+        assert!(state.request_remote("local", false));
+        state.remote_answered("local", None);
+        assert_eq!(state.remote["local"].confirmed, Some(true));
+        assert_eq!(state.remote["local"].pending, None);
+        state.remote_answered("devbox/remote", Some(false));
+        state.reconnected(Some("devbox"));
+        assert!(!state.remote.contains_key("devbox/remote"));
+        assert_eq!(state.remote["local"].confirmed, Some(true));
     }
 
     #[test]
@@ -314,7 +352,7 @@ mod tests {
         let mut state = DelegatedState::new();
         let list = [task("a", "completed"), task("b", "working")];
         state.clear_settled(&list);
-        state.reconnected();
+        state.reconnected(None);
         assert_eq!(ids(&state, &list), ["b"]);
         let later = [task("a", "completed"), task("b", "completed"), task("c", "completed")];
         assert_eq!(ids(&state, &later), ["b", "c"], "only what was cleared stays cleared");

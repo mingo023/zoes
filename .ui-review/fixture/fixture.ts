@@ -285,6 +285,7 @@ const subagent = (rows: number): Item[] => [
 ];
 const chatItems = (name: string): Item[] =>
   /^perf-\d+$/.test(name) ? perf(Number(name.slice(5))) : /^subagent-\d+$/.test(name) ? subagent(Number(name.slice(9))) : JSON.parse(readFileSync(join(import.meta.dir, "chat", `${name}.json`), "utf8"));
+const conversation = process.env.FIXTURE_CONVERSATION;
 const firstChat = chatItems(process.env.FIXTURE_CHAT ?? "every-tool-kind");
 const seqs = new Map<string, number>();
 // Numbered from the agent's last item, so a played scenario lands after what's shown.
@@ -341,7 +342,7 @@ const left: Record<Provider, number> = { claude: 62, codex: 41, cursor: 77, grok
 const summaries = scenario.agents.map((a) => ({
   id: a.id, terminalId: a.id, attached: true, failed: !!a.failed, title: a.title, cwd: cwd(a), provider: (a.id === "fix" && (process.env.FIXTURE_HANDOFF_PROVIDER as Provider)) || a.provider, model: a.model, effort: a.effort, pinned: a.pinned, chatOnly: !!process.env.FIXTURE_HOST_ONLY || (!!process.env.FIXTURE_HANDOFF_CHAT && a.id === "fix"), status: process.env.FIXTURE_HANDOFF_WORKING && a.id === "fix" ? "working" : status(a), restore: a.restore, activity: a.activity ?? "",
   createdAt: now - (a.ago + 30) * 60_000, updatedAt: now - a.ago * 60_000,
-  tokensUsed: (100 - left[a.provider]) * 2000, contextWindow: 200_000, resets: 0,
+  tokensUsed: conversation && a.id === CHAT_AGENT ? (conversation === "high" ? 184_000 : 146_000) : (100 - left[a.provider]) * 2000, contextWindow: 200_000, resets: 0,
   ...(process.env.FIXTURE_HANDOFF && a.id === "fix" && { providerSessionId: FIX_SESSION }),
 }));
 // A session waiting on a permission is mid-turn: its prompt, what it read and edited, and why it asks.
@@ -1286,6 +1287,39 @@ const MANY = Number(process.env.FIXTURE_DELEGATE_MANY ?? 0);
 const MORE = ["Profile the diff highlighter", "Virtualize the Explorer tree", "Port the board verbs", "Fix the sidebar hover flicker", "Bump the tree-sitter grammars", "Audit reduce-transparency fallbacks", "Trace the git refresh on Linux"];
 const many = (i: number): (typeof ALL_TASKS)[number] => (i < 3 ? ALL_TASKS[i] : [`${MORE[i % MORE.length]} ${i}`, ALL_TASKS[i % 3][1], ALL_TASKS[i % 3][2], "Take this one in your own worktree."]);
 const TASKS = process.env.FIXTURE_DELEGATE_ONE ? [["Review the diff on this branch and list what could break", ALL_TASKS[1][1], ALL_TASKS[1][2], ALL_TASKS[1][3]] as (typeof ALL_TASKS)[number]] : MANY ? Array.from({ length: Math.max(MANY, 3) }, (_, i) => many(i)) : ALL_TASKS;
+if (conversation) {
+  const parent = summaries.find((s) => s.id === CHAT_AGENT)!;
+  const total = conversation === "many" || conversation === "popover" ? 48 : 3;
+  const questions: (string | undefined)[] = [
+    "The repo has both Jest and Vitest configs. Which one should the new tests use?",
+    "Should the review cover the light theme as well or focus on contrast in dark mode?",
+    "Should the documentation include the override for worktrees with a custom theme?",
+  ];
+  const list = Array.from({ length: total }, (_, i) => {
+    const [title, provider, model, brief] = many(i);
+    const childId = `${parent.id}-conversation-${i}`;
+    const taskId = `${childId}-task`;
+    const question = i === 0 || conversation === "popover" ? questions[i] : undefined;
+    const working = !!question || (total > 3 && i >= 3 && i <= 5);
+    const status = working ? "working" : i % 4 === 2 ? "failed" : "completed";
+    const workState = question ? "needsYou" : working ? "working" : "done";
+    const createdAt = now - (90 + i * 11) * 1000;
+    const settledAt = working ? 0 : now - (20 + i) * 1000;
+    const task: Task = { taskId, parentId: parent.id, childId, title, agent: provider, model, status, question, createdAt, settledAt };
+    sessions.push({ id: childId, cmd: provider, args: [], cwd: parent.cwd });
+    summaries.push({
+      ...parent, id: childId, terminalId: childId, title, provider, model, chatOnly: true, parent: parent.id,
+      relationship: "subagent", status: workState, failed: status === "failed",
+      delegation: { taskId, status, workState }, createdAt, updatedAt: settledAt || now,
+    } as (typeof summaries)[number]);
+    const items: Item[] = [{ id: `${childId}-brief`, kind: "user", text: brief }];
+    if (question) items.push({ id: `${childId}-question`, kind: "assistant", text: question });
+    childItems.set(childId, items);
+    childTimelines.set(childId, stamp(childId, items));
+    return task;
+  });
+  tasks.set(parent.id, list);
+}
 const announce = () => conns.forEach((c) => c.write(JSON.stringify({ ev: "terminals", items: sessions }) + "\n"));
 const setTask = (ws: Ws, t: Task, patch: Partial<Task>) => {
   Object.assign(t, patch);
