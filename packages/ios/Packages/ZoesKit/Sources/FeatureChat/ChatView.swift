@@ -55,9 +55,12 @@ private struct HostedChat: View {
                 changes = nil
                 return
             }
+            let shown = changes ?? host.git.existingChanges(cwd)
             // Held open so `hide` runs when the chat leaves or moves to another folder.
             host.git.show(cwd)
-            changes = host.git.changes(cwd)
+            let made = host.git.changes(cwd)
+            // Setting what `body` already shows would lay the whole chat out again, mid-push.
+            if made !== shown { changes = made }
             while !Task.isCancelled { try? await Task.sleep(for: .seconds(60)) }
             host.git.hide(cwd)
         }

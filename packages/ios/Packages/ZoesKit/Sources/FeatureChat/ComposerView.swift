@@ -26,7 +26,6 @@ struct ComposerView: View {
     /// The field holding the keyboard; the chat screen lets it go on a tap or swipe down the transcript.
     var focus: FocusState<ChatField?>.Binding
     @Environment(\.openURL) private var openURL
-    @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var keyboard = HardwareKeyboard.attached
     /// The draft the suggest list was closed on; it opens again once the draft changes.
@@ -145,8 +144,7 @@ struct ComposerView: View {
     private var closedNote: some View {
         VStack(spacing: 0) {
             Text("This session was closed").font(ChatFont.small.weight(.semibold)).foregroundStyle(Palette.text2.color)
-            Button { dismiss() } label: { Text("Go Back").hitTarget() }
-                .buttonStyle(.plain).font(ChatFont.small).foregroundStyle(Palette.accent.color)
+            GoBack()
         }
         .frame(maxWidth: .infinity)
         .padding(.top, Space.s)
@@ -586,13 +584,24 @@ enum PillFit: Comparable {
     case all, noEffort, noModelName, noWords
 }
 
+/// Its own view: `dismiss` changes as the chat is pushed, and the composer would redraw with it.
+@MainActor
+private struct GoBack: View {
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        Button { dismiss() } label: { Text("Go Back").hitTarget() }
+            .buttonStyle(.plain).font(ChatFont.small).foregroundStyle(Palette.accent.color)
+    }
+}
+
 /// The queue tray; its own view, so only it reads the session that every stream frame changes.
 @MainActor
 private struct QueueSlot: View {
     let store: ChatStore
     let canSteer: Bool
 
-    var shows: Bool { !Queue.waiting(store.session.outgoing.list).isEmpty }
+    var shows: Bool { store.queueing }
 
     var body: some View {
         let session = store.session
