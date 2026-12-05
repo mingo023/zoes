@@ -10,8 +10,8 @@ use theme::*;
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub(super) struct Remote {
-    pub confirmed: Option<bool>,
-    pub pending: Option<bool>,
+    confirmed: bool,
+    pending: Option<bool>,
 }
 
 impl Remote {
@@ -19,20 +19,19 @@ impl Remote {
         match (self.pending, self.confirmed) {
             (Some(true), _) => "turning on",
             (Some(false), _) => "turning off",
-            (_, Some(true)) => "on",
-            (_, Some(false)) => "off",
-            _ => "status unknown",
+            (None, true) => "on",
+            (None, false) => "off",
         }
     }
 
-    fn switch_state(self) -> Option<bool> {
-        self.pending.or(self.confirmed)
+    fn switch_state(self) -> bool {
+        self.pending.unwrap_or(self.confirmed)
     }
 
     fn color(self) -> Token {
         match (self.pending, self.confirmed) {
             (Some(_), _) => TEXT_3,
-            (_, Some(true)) => TEXT,
+            (_, true) => TEXT,
             _ => TEXT_4,
         }
     }
@@ -117,8 +116,9 @@ impl From<FaceInputs<'_>> for Face {
     }
 }
 
-pub(super) fn remote_for(provider: &str, state: Option<Remote>) -> Option<Remote> {
-    matches!(chat::for_provider(provider).command("remote-control", ""), Kind::Local(Local::RemoteControl)).then(|| state.unwrap_or_default())
+pub(super) fn remote_for(agent: &Summary, pending: Option<bool>) -> Option<Remote> {
+    matches!(chat::for_provider(&agent.provider).command("remote-control", ""), Kind::Local(Local::RemoteControl))
+        .then(|| Remote { confirmed: agent.remote_url.as_deref().is_some_and(|url| !url.is_empty()), pending })
 }
 
 pub(super) fn strip_label(face: &Face, workflow: Option<&SessionMark>, delegated: Option<&(String, Phase, usize)>) -> String {
@@ -323,39 +323,25 @@ pub(super) fn context(face: &Face, usage: Usage) -> Div {
         })
 }
 
-pub(super) fn remote_row(remote: Remote, writable: bool, toggle: impl Fn(bool, &mut Window, &mut App) + Clone + 'static) -> Div {
-    let control = match remote.switch_state() {
-        Some(on) => div()
-            .id("session-remote-toggle")
-            .role(Role::Switch)
-            .aria_label("Remote control")
-            .aria_toggled(if on { Toggled::True } else { Toggled::False })
-            .w(px(30.))
-            .h(px(17.))
-            .p(px(2.))
-            .rounded_full()
-            .flex()
-            .justify_between()
-            .bg(if on { TEXT } else { FILL_4 })
-            .opacity(if remote.pending.is_some() { 0.5 } else { 1. })
-            .when(on, |d| d.child(div().flex_1()))
-            .child(div().size(px(13.)).rounded_full().bg(if on { POPOVER } else { TEXT_3 }))
-            .when(!on, |d| d.child(div().flex_1()))
-            .when(remote.pending.is_none() && writable, |d| d.cursor_pointer().on_click(move |_, window, cx| toggle(!on, window, cx))),
-        None if writable => {
-            let action = |id, title, label, on| {
-                let toggle = toggle.clone();
-                button(id).px(px(6.)).aria_label(label).child(title).on_click(move |_, window, cx| toggle(on, window, cx))
-            };
-            div().id("session-remote-actions").flex().gap(px(4.)).child(action("session-remote-off", "Off", "Turn off Remote Control", false)).child(action(
-                "session-remote-on",
-                "Turn on",
-                "Turn on Remote Control",
-                true,
-            ))
-        }
-        None => div().id("session-remote-status").text_color(TEXT_3).child("Status unknown"),
-    };
+pub(super) fn remote_row(remote: Remote, writable: bool, toggle: impl Fn(bool, &mut Window, &mut App) + 'static) -> Div {
+    let on = remote.switch_state();
+    let control = div()
+        .id("session-remote-toggle")
+        .role(Role::Switch)
+        .aria_label("Remote control")
+        .aria_toggled(if on { Toggled::True } else { Toggled::False })
+        .w(px(30.))
+        .h(px(17.))
+        .p(px(2.))
+        .rounded_full()
+        .flex()
+        .justify_between()
+        .bg(if on { TEXT } else { FILL_4 })
+        .opacity(if remote.pending.is_some() { 0.5 } else { 1. })
+        .when(on, |d| d.child(div().flex_1()))
+        .child(div().size(px(13.)).rounded_full().bg(if on { POPOVER } else { TEXT_3 }))
+        .when(!on, |d| d.child(div().flex_1()))
+        .when(remote.pending.is_none() && writable, |d| d.cursor_pointer().on_click(move |_, window, cx| toggle(!on, window, cx)));
     section()
         .h(px(40.))
         .px(px(14.))
@@ -377,32 +363,33 @@ mod tests {
     use agents::delegations::Phase;
 
     #[test]
-    fn remote_control_is_hidden_for_an_unsupported_provider_and_begins_unknown_for_a_supported_one() {
-        let known = Some(Remote { confirmed: Some(true), pending: None });
-        assert!(remote_for("codex", known).is_none());
-        assert_eq!(remote_for("claude", None).unwrap().switch_state(), None);
-        assert_eq!(remote_for("claude", known).unwrap().switch_state(), Some(true));
-        assert_eq!(Remote { confirmed: Some(true), pending: Some(false) }.switch_state(), Some(false));
+    fn the_remote_control_switch_reads_the_summary_for_supported_providers() {
+        let mut summary = Summary { provider: "claude".into(), ..Summary::default() };
+        assert!(!remote_for(&summary, None).unwrap().switch_state());
+        summary.remote_url = Some(String::new());
+        assert!(!remote_for(&summary, None).unwrap().switch_state());
+        summary.remote_url = Some("https://claude.ai/code/session_fixture".into());
+        assert!(remote_for(&summary, None).unwrap().switch_state());
+        assert!(!remote_for(&summary, Some(false)).unwrap().switch_state());
+        summary.provider = "codex".into();
+        assert!(remote_for(&summary, None).is_none());
     }
 
     #[test]
     fn only_rendered_session_fields_invalidate_a_faces_inputs() {
         let mut summary = Summary { provider: "claude".into(), model: Some("opus".into()), ..Summary::default() };
-        let input = FaceInputs::new(&summary, "Claude Code", Some("branch"), remote_for("claude", None), true);
+        let input = FaceInputs::new(&summary, "Claude Code", Some("branch"), remote_for(&summary, None), true);
         let face: Face = input.into();
         summary.title = "New transcript title".into();
-        assert!(face.matches(&FaceInputs::new(&summary, "Claude Code", Some("branch"), remote_for("claude", None), true)));
+        assert!(face.matches(&FaceInputs::new(&summary, "Claude Code", Some("branch"), remote_for(&summary, None), true)));
         summary.context_window = Some(200_000);
-        assert!(!face.matches(&FaceInputs::new(&summary, "Claude Code", Some("branch"), remote_for("claude", None), true)));
+        assert!(!face.matches(&FaceInputs::new(&summary, "Claude Code", Some("branch"), remote_for(&summary, None), true)));
     }
 
     #[test]
     fn the_strip_announces_only_available_session_details_in_design_order() {
-        let face = Face {
-            context: Some(Usage { used: 184_000, total: 200_000 }),
-            remote: Some(Remote { confirmed: Some(true), ..Remote::default() }),
-            ..Face::default()
-        };
+        let face =
+            Face { context: Some(Usage { used: 184_000, total: 200_000 }), remote: Some(Remote { confirmed: true, ..Remote::default() }), ..Face::default() };
         let delegated = ("1 needs you".into(), Phase::Asking, 3);
         assert_eq!(strip_label(&face, None, Some(&delegated)), "Session, context 92% used, remote control on, delegated: 1 needs you of 3");
         assert_eq!(strip_label(&Face::default(), None, None), "Session");
@@ -419,9 +406,9 @@ mod tests {
 
     #[test]
     fn a_remote_control_request_has_a_pending_status_before_it_is_confirmed() {
-        assert_eq!(Remote::default().status(), "status unknown");
+        assert_eq!(Remote::default().status(), "off");
         assert_eq!(Remote { pending: Some(true), ..Remote::default() }.status(), "turning on");
-        assert_eq!(Remote { confirmed: Some(true), pending: Some(false) }.status(), "turning off");
-        assert_eq!(Remote { confirmed: Some(false), ..Remote::default() }.status(), "off");
+        assert_eq!(Remote { confirmed: true, pending: Some(false) }.status(), "turning off");
+        assert_eq!(Remote { confirmed: true, pending: None }.status(), "on");
     }
 }

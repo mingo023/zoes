@@ -6,6 +6,7 @@
 // or "delegate" (the agent hands three sessions to others: they appear under it, one asks "Which test runner?", one finishes, one fails, and pocketd tells the chat of each).
 // FIXTURE_CHILD_ASK=1: the session that asks also asks to run a long Bash command, so its chat shows the permission card.
 // FIXTURE_DELEGATE_WAKE=1: each delivery wakes the agent into a short reply, as pocketd does, and the session that asked finishes last, waking it to sum all three up.
+// FIXTURE_REMOTE_ON=1 starts the chat agent with Remote Control already on in its summary.
 // A prompt sent with the queue mode while the agent works waits in pocketd's queue (queue.list, queue.update, edit, cancel, reorder, send_now) and runs once the turn ends; a Stop holds it.
 // FIXTURE_NO_ORCHESTRATOR=1 leaves out the orchestrator capability, as an older pocketd does: the desktop then holds sends to a busy agent itself.
 // pocketd links two SSH hosts: devbox (online, 1.4.2) and 10.0.4.12 (pocketd stopped there). Reconnecting 10.0.4.12 finds it refusing the
@@ -345,6 +346,10 @@ const summaries = scenario.agents.map((a) => ({
   tokensUsed: conversation && a.id === CHAT_AGENT ? (conversation === "high" ? 184_000 : 146_000) : (100 - left[a.provider]) * 2000, contextWindow: 200_000, resets: 0,
   ...(process.env.FIXTURE_HANDOFF && a.id === "fix" && { providerSessionId: FIX_SESSION }),
 }));
+const remoteURL = "https://claude.ai/code/session_fixture";
+const remoteURLs = new Map<string, string>();
+if (process.env.FIXTURE_REMOTE_ON === "1") remoteURLs.set(CHAT_AGENT, remoteURL);
+const withRemote = (summary: (typeof summaries)[number]) => ({ ...summary, remoteUrl: remoteURLs.get(summary.id) });
 // A session waiting on a permission is mid-turn: its prompt, what it read and edited, and why it asks.
 const asking = (a: Agent): Item[] => {
   const tool = (kind: string, path: string, i: number) => ({ id: `${a.id}-${kind}-${i}`, kind: "tool", call: { toolUseId: `${a.id}-${kind}-${i}`, name: kind, status: "ok", detail: { kind, path } } });
@@ -1139,12 +1144,13 @@ const streams = new Map<string, ReturnType<typeof setInterval>>();
 const item = (ws: Ws, agentId: string, it: Item) => ws.send(JSON.stringify({ type: "agent.stream", agentId, epoch: 1, item: { ...stamp(agentId, [it])[0], ts: Date.now() } }));
 const update = (ws: Ws, agentId: string, status: string) => {
   const s = summaries.find((s) => s.id === agentId);
-  if (s) ws.send(JSON.stringify({ type: "agent.update", agent: { ...s, status, updatedAt: Date.now() } }));
+  if (s) ws.send(JSON.stringify({ type: "agent.update", agent: { ...withRemote(s), status, updatedAt: Date.now() } }));
 };
 // As pocketd's Registry.Remove: one update to closed, then the agent is gone from every list.
 const exit = (ws: Ws, agentId: string) => {
   clearInterval(streams.get(agentId));
   streams.delete(agentId);
+  remoteURLs.delete(agentId);
   update(ws, agentId, "closed");
   const i = summaries.findIndex((s) => s.id === agentId);
   if (i >= 0) summaries.splice(i, 1);
@@ -1173,6 +1179,7 @@ const compact = (ws: Ws, agentId: string) => {
 const restart = (ws: Ws, agentId: string) => {
   clearInterval(streams.get(agentId));
   streams.delete(agentId);
+  remoteURLs.delete(agentId);
   const s = summaries.find((s) => s.id === agentId);
   if (s) s.resets = 0;
   update(ws, agentId, "working");
@@ -1327,7 +1334,7 @@ const setTask = (ws: Ws, t: Task, patch: Partial<Task>) => {
   if (child) {
     const phase = t.status === "completed" ? "done" : t.status === "failed" ? "done" : t.question ? "needsYou" : "working";
     Object.assign(child, { status: phase, failed: t.status === "failed", delegation: { taskId: t.taskId, status: t.status, workState: phase }, updatedAt: Date.now() });
-    ws.send(JSON.stringify({ type: "agent.update", agent: child }));
+    ws.send(JSON.stringify({ type: "agent.update", agent: withRemote(child) }));
     const ended: Item[] =
       t.status === "completed"
         ? [{ id: `${t.childId}-s`, kind: "assistant", text: t.summary ?? "" }, { id: `${t.childId}-r`, kind: "result", ok: true, durationMs: 1000, usage: { inputTokens: 9000, outputTokens: 400 } }]
@@ -1550,7 +1557,7 @@ Bun.serve({
       if (f.type === "hello") {
         ws.send(JSON.stringify({ type: "hello.ok", id: f.id, serverId: "fixture", hostname: "fixture", protocolVersion: 3, caps: ["pair.v1", "scopes.v1", "summary.v2", "host.v1", "automations.v1", "board.v1", "locals.v1", "settings.v1", "access.v1", "workspace.v1", "worktrees.v1", ...(process.env.FIXTURE_REGISTRY ? ["registry.v2"] : []), ...(process.env.FIXTURE_NO_ORCHESTRATOR ? [] : ["orchestrator.v1"]), ...(process.env.FIXTURE_NO_HOSTS ? [] : ["hosts.v1"]), ...(process.env.FIXTURE_DELIVERY ? ["delivery.v1"] : []), ...(BOTS ? ["bots.v1"] : []), ...(f.caps?.includes("cloud.v1") ? ["cloud.v1"] : [])], protocol: { min: 3, max: 3 }, scopes: SCOPES, host: { tailnet: false, keepingAwake: true } }));
         if (f.caps?.includes("cloud.v1")) ws.send(JSON.stringify({ type: "cloud.status", ...cloud }));
-        ws.send(JSON.stringify({ type: "agent.list", agents: summaries }));
+        ws.send(JSON.stringify({ type: "agent.list", agents: summaries.map(withRemote) }));
         if (process.env.FIXTURE_REGISTRY) ws.send(registryList());
         ws.send(projectList());
         const none = process.env.FIXTURE_NO_AUTOMATIONS === "1";
@@ -1719,8 +1726,13 @@ Bun.serve({
         }
       }
       if (f.type === "agent.remote_control") {
-        const url = f.enabled ? { url: "https://claude.ai/code/session_fixture" } : {};
-        ws.send(JSON.stringify({ type: "agent.remote_control", id: f.id, agentId: f.agentId, ...url }));
+        const s = summaries.find((s) => s.id === f.agentId);
+        if (s) {
+          if (f.enabled) remoteURLs.set(s.id, remoteURL);
+          else remoteURLs.delete(s.id);
+          ws.send(JSON.stringify({ type: "agent.update", agent: withRemote(s) }));
+        }
+        ws.send(JSON.stringify({ type: "agent.remote_control", id: f.id, agentId: f.agentId, url: f.enabled ? remoteURL : undefined }));
       }
       // A session from the New session page: its terminal and agent appear, then the agent answers the prompt.
       if (f.type === "agent.create") {
@@ -1734,7 +1746,7 @@ Bun.serve({
           else sessions.push(terminal);
           summaries.push({ ...summaries[0], id, terminalId: id, title: prompt ?? "New session", cwd: tree, provider, status: "working", pinned: false, chatOnly: !!f.spec.chat, createdAt: Date.now(), updatedAt: Date.now() });
           ws.send(JSON.stringify({ type: "agent.creating", id: f.id, requestId: f.requestId, terminalId: id, cwd: tree, setup: false }));
-          ws.send(JSON.stringify({ type: "agent.list", agents: summaries }));
+          ws.send(JSON.stringify({ type: "agent.list", agents: summaries.map(withRemote) }));
           ws.send(JSON.stringify({ type: "agent.created", id: f.id, requestId: f.requestId, agentId: id }));
           if (prompt) {
             setTimeout(() => {

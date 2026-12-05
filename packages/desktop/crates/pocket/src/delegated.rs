@@ -36,7 +36,7 @@ pub(crate) enum RemoteRequestError {
 pub(crate) struct DelegatedState {
     /// Each delegating chat's panel, by agent id.
     panels: HashMap<String, Entity<panel::PanelView>>,
-    remote: HashMap<String, session::Remote>,
+    remote_pending: HashMap<String, bool>,
     crumbs: HashMap<String, Slot<child_view::Crumb>>,
     /// The chats whose delegations were asked for on this connection.
     asked: HashSet<String>,
@@ -54,7 +54,7 @@ impl DelegatedState {
     pub(crate) fn new() -> Self {
         Self {
             panels: HashMap::new(),
-            remote: HashMap::new(),
+            remote_pending: HashMap::new(),
             crumbs: HashMap::new(),
             asked: HashSet::new(),
             cleared: HashMap::new(),
@@ -65,33 +65,28 @@ impl DelegatedState {
     }
 
     pub(crate) fn request_remote(&mut self, outbox: &Outboxes, agent: &str, on: bool) -> Result<(), RemoteRequestError> {
-        let remote = self.remote.entry(agent.to_string()).or_default();
-        if remote.pending.is_some() {
+        if self.remote_pending.contains_key(agent) {
             return Err(RemoteRequestError::Pending);
         }
         if !outbox.remote_control(agent, on) {
             return Err(RemoteRequestError::Unsent);
         }
-        remote.pending = Some(on);
+        self.remote_pending.insert(agent.to_string(), on);
         Ok(())
     }
 
-    pub(crate) fn remote_answered(&mut self, agent: &str, on: Option<bool>) {
-        let remote = self.remote.entry(agent.to_string()).or_default();
-        remote.pending = None;
-        if on.is_some() {
-            remote.confirmed = on;
-        }
+    pub(crate) fn remote_answered(&mut self, agent: &str) {
+        self.remote_pending.remove(agent);
     }
 
     fn clear_settled(&mut self, list: &[Delegation]) {
         self.cleared.extend(list.iter().filter(|d| d.phase().settled()).map(|d| (d.task_id.clone(), d.settled_at)));
     }
 
-    /// A new pocketd connection has told nothing yet.
+    /// Requests on the old connection are no longer pending. The new list gives the live state.
     fn reconnected(&mut self, host: Option<&str>) {
         self.asked.clear();
-        self.remote.retain(|id, _| hosts::session::untag(id).0 != host);
+        self.remote_pending.retain(|id, _| hosts::session::untag(id).0 != host);
     }
 
     /// Shows `agent` in its owner's tab, or the owner's own chat when it has a tab of its own.
@@ -270,21 +265,19 @@ mod tests {
     }
 
     #[test]
-    fn remote_control_keeps_the_last_confirmed_state_until_a_new_reply_or_reconnect() {
+    fn a_reply_or_the_agents_reconnect_releases_a_pending_remote_control_request() {
         let mut state = DelegatedState::new();
         let (tx, _rx) = channel();
         let outbox = Outboxes::new(tx.into());
+        let (host, _host_rx) = channel();
+        outbox.add("devbox", host.into());
         assert_eq!(state.request_remote(&outbox, "local", true), Ok(()));
-        assert_eq!(state.remote["local"].confirmed, None);
-        state.remote_answered("local", Some(true));
+        state.remote_answered("local");
         assert_eq!(state.request_remote(&outbox, "local", false), Ok(()));
-        state.remote_answered("local", None);
-        assert_eq!(state.remote["local"].confirmed, Some(true));
-        assert_eq!(state.remote["local"].pending, None);
-        state.remote_answered("devbox/remote", Some(false));
+        assert_eq!(state.request_remote(&outbox, "devbox/remote", true), Ok(()));
         state.reconnected(Some("devbox"));
-        assert!(!state.remote.contains_key("devbox/remote"));
-        assert_eq!(state.remote["local"].confirmed, Some(true));
+        assert!(!state.remote_pending.contains_key("devbox/remote"));
+        assert_eq!(state.remote_pending.get("local"), Some(&false));
     }
 
     #[test]
@@ -296,7 +289,7 @@ mod tests {
         assert_eq!(state.request_remote(&outbox, "a1", false), Err(RemoteRequestError::Pending));
         assert_eq!(rx.try_recv().unwrap()["enabled"], true);
         assert_eq!(rx.try_recv(), Err(TryRecvError::Empty));
-        assert_eq!(state.remote["a1"].pending, Some(true));
+        assert_eq!(state.remote_pending.get("a1"), Some(&true));
     }
 
     #[test]
@@ -305,15 +298,12 @@ mod tests {
         let (local, _local_rx) = channel();
         let outbox = Outboxes::new(local.into());
         let agent = "devbox/a1";
-        state.remote_answered(agent, Some(true));
-
         assert_eq!(state.request_remote(&outbox, agent, false), Err(RemoteRequestError::Unsent));
         let (closed, closed_rx) = channel();
         drop(closed_rx);
         outbox.add("devbox", closed.into());
         assert_eq!(state.request_remote(&outbox, agent, false), Err(RemoteRequestError::Unsent));
-        assert_eq!(state.remote[agent].pending, None);
-        assert_eq!(state.remote[agent].confirmed, Some(true));
+        assert!(!state.remote_pending.contains_key(agent));
 
         let (host, host_rx) = channel();
         outbox.add("devbox", host.into());

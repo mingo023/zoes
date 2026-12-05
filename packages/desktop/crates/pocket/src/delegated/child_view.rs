@@ -165,7 +165,7 @@ impl Desktop {
     pub(crate) fn delegated_forget(&mut self, agent: &str) {
         self.delegated.crumbs.remove(agent);
         self.delegated.panels.remove(agent);
-        self.delegated.remote.remove(agent);
+        self.delegated.remote_pending.remove(agent);
     }
 
     pub(crate) fn delegated_back(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {

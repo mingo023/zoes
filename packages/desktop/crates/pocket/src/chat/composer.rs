@@ -906,7 +906,7 @@ impl Desktop {
 
     /// Remote Control's answer for `agent`'s chat: its link goes to the clipboard and the footer says so.
     pub(crate) fn chat_remote_controlled(&mut self, agent: String, url: Result<String, String>, cx: &mut Context<Self>) {
-        self.delegated.remote_answered(&agent, url.as_ref().ok().map(|url| !url.is_empty()));
+        self.delegated.remote_answered(&agent);
         match url {
             Ok(url) => {
                 if !url.is_empty() {
