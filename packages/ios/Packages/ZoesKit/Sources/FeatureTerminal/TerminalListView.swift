@@ -71,7 +71,7 @@ struct TerminalListView: View {
         let pill = HStack(spacing: Space.s) {
             Dot(host.reachability(at: .now) == .online ? Dot.online : Dot.reconnecting)
             Icon.laptop.image(size: 17).foregroundStyle(Palette.text.color)
-            Text(host.name).font(.system(size: 15, weight: .semibold)).foregroundStyle(Palette.text.color).lineLimit(1)
+            Text(host.name).font(.system(size: 17, weight: .semibold)).foregroundStyle(Palette.text.color).lineLimit(1)
             if macSwitch?.othersWaiting == true { Dot(Dot.unread, size: 7) }
             if macSwitch != nil { Icon.chevronDown.image(size: 14).font(.system(size: 11, weight: .semibold)).foregroundStyle(Palette.text3.color) }
         }
@@ -159,7 +159,7 @@ struct TerminalListView: View {
         Button { creating = true } label: {
             HStack(spacing: Space.s) {
                 Icon.plus.image(size: 16)
-                Text("New terminal").font(.system(size: 15, weight: .semibold))
+                Text("New terminal").font(.system(size: 17, weight: .semibold))
             }
             .foregroundStyle(Palette.text.color)
             .frame(maxWidth: .infinity)

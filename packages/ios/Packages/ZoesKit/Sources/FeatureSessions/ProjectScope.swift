@@ -21,7 +21,7 @@ struct ProjectScope: View {
             HStack(spacing: 10) {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(section.name).font(.system(size: 17, weight: .semibold)).foregroundStyle(Palette.text.color).lineLimit(1)
-                    Text(FileText.home(section.id)).font(.system(size: 12, design: .monospaced)).foregroundStyle(Palette.text2.color).lineLimit(1)
+                    Text(FileText.home(section.id)).font(.system(size: 13, design: .monospaced)).foregroundStyle(Palette.text2.color).lineLimit(1)
                         .truncationMode(.middle)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -98,7 +98,7 @@ struct TreeLine: View {
         let totals = host.git.changes(checkout).head?.totals
         HStack(spacing: 10) {
             Image.named(TreeRow.symbol(tree.kind), size: 15).font(.system(size: 14)).foregroundStyle(Palette.text2.color).frame(width: 16)
-            Text(TreeLine.name(tree)).font(.system(size: 12.5, weight: .medium, design: .monospaced)).foregroundStyle(Palette.text.color).lineLimit(1)
+            Text(TreeLine.name(tree)).font(.system(size: 13, weight: .medium, design: .monospaced)).foregroundStyle(Palette.text.color).lineLimit(1)
                 .truncationMode(.middle).frame(maxWidth: .infinity, alignment: .leading)
             if let totals, totals.files > 0 {
                 DiffStat(added: totals.added, removed: totals.removed)
