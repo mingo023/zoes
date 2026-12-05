@@ -9,8 +9,12 @@ import Wire
 @MainActor
 @Observable
 public final class ChatStore: HostStore {
-    /// Items asked for when the chat opens and after a reconnect; older ones page in.
+    /// Items asked for after a reconnect, and by each older page.
     public static let page = 500
+    /// Items asked for when nothing is held, so the first paint waits on few bytes; older ones page in.
+    static let firstPage = 80
+    /// How long a timeline page or a send may take on a slow link; a dropped connection still fails it at once.
+    static let patience = Duration.seconds(60)
     /// The largest thumbnail a saved draft keeps.
     static let thumbnailMax = 64 * 1024
 
@@ -26,6 +30,10 @@ public final class ChatStore: HostStore {
     public private(set) var loaded = false
     public private(set) var hasOlder = false
     public private(set) var loadingOlder = false
+    /// The first page failed, after one retry.
+    public private(set) var loadFailed = false
+    /// The last older page failed; the next `loadOlder` asks again.
+    public private(set) var olderFailed = false
     /// Open asks of this agent, in the order they came.
     public private(set) var requests: [PermissionRequest] = []
     public private(set) var wizard: Wizard?
@@ -71,6 +79,8 @@ public final class ChatStore: HostStore {
     /// Items at the front untouched since the last refold.
     @ObservationIgnored var unchanged = 0
     @ObservationIgnored var flushing = false
+    /// Latest-page requests on their way.
+    @ObservationIgnored var fetching = 0
     @ObservationIgnored var primed = false
     /// Screens showing the chat or one of its sub-agents: one opening over another may appear before the other goes.
     @ObservationIgnored var viewers = 0
@@ -222,6 +232,7 @@ public final class ChatStore: HostStore {
         scopes = hello.scopes ?? []
         macName = hello.hostname
         online = true
+        olderFailed = false
         notice = nil
         requests = []
         answering = nil
@@ -252,6 +263,7 @@ public final class ChatStore: HostStore {
             primed = false
             loaded = false
             hasOlder = false
+            olderFailed = false
             fetch()
         }
         if reset || wasWorking != Composer.working(agent) { scheduleFlush() }
@@ -312,13 +324,15 @@ public final class ChatStore: HostStore {
     /// Brings the rows up to the items and pocketd's status, lets out what grew, and sends the queued prompts it releases.
     public func flush() {
         flushing = false
+        let now = Date.timeIntervalSinceReferenceDate
+        let moving = reveals.filter { $0.value.moving(now) }
+        if moving.count != reveals.count { reveals = moving }
         let before = textLengths(session.transcript)
         let tail = session.liveTail.map { session.transcript.turns[$0].id }
         let working = summary.map(Composer.working) ?? false
         let hint = min(unchanged, items.count)
         unchanged = items.count
         if session.update(revision, items, working: working, now: clock(), unchanged: hint) != nil {
-            let now = Date.timeIntervalSinceReferenceDate
             if let turn = settledTail(tail, session.transcript) { settled = ("\(turn)#fold", now) }
             let background = inBackground(session.transcript.turns[...]).map(\.call)
             if background != self.background { self.background = background }
@@ -334,6 +348,7 @@ public final class ChatStore: HostStore {
             let key = prompt(text)
             session.outgoing.sentAs(id, key)
         }
+        if loaded, hasOlder, !olderFailed, session.ids.isEmpty { loadOlder() }
         refreshWizard()
     }
 
@@ -352,7 +367,8 @@ public final class ChatStore: HostStore {
         ticker = Task { @MainActor [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(1))
-                self?.flush()
+                // A flush assigns `session` even when nothing changed, which redraws the chat; only time moves these.
+                if let self, session.outgoing.settling || !reveals.isEmpty { flush() }
             }
         }
     }
@@ -376,24 +392,46 @@ public final class ChatStore: HostStore {
         }
     }
 
-    /// Asks for the latest page; it upserts over what's held, so a reconnect keeps the pages paged in.
-    func fetch() {
+    /// Asks for the latest page; it upserts over what's held, so a reconnect keeps the pages paged in. A failure is
+    /// tried once more while the chat is on screen; a second one sets `loadFailed`.
+    func fetch(retrying: Bool = false) {
         let after = items.last?.seq
-        request(.agentTimeline(.init(agentId: agentId, limit: Self.page))) { [weak self] reply in
-            if case .agentTimeline(let t) = reply { self?.page(t, older: false, after: after) }
+        let limit = loaded || !items.isEmpty ? Self.page : Self.firstPage
+        loadFailed = false
+        fetching += 1
+        request(.agentTimeline(.init(agentId: agentId, limit: limit)), timeout: Self.patience) { [weak self] reply in
+            guard let self else { return }
+            fetching -= 1
+            if case .agentTimeline(let t) = reply { page(t, older: false, after: after) }
+        } failed: { [weak self] _ in
+            guard let self else { return }
+            fetching -= 1
+            if !retrying, viewing, online {
+                fetch(retrying: true)
+            } else if !loaded, fetching == 0 {
+                loadFailed = true
+            }
         }
     }
 
-    /// Pages in the items before the oldest held.
+    /// Asks for the first page again after `loadFailed`.
+    public func retryLoad() {
+        guard fetching == 0 else { return }
+        fetch()
+    }
+
+    /// Pages in the items before the oldest held. After a failure, asks again.
     public func loadOlder() {
         guard hasOlder, !loadingOlder, let oldest = items.first?.seq else { return }
         loadingOlder = true
-        request(.agentTimeline(.init(agentId: agentId, beforeSeq: oldest, limit: Self.page))) { [weak self] reply in
+        olderFailed = false
+        request(.agentTimeline(.init(agentId: agentId, beforeSeq: oldest, limit: Self.page)), timeout: Self.patience) { [weak self] reply in
             guard let self else { return }
             loadingOlder = false
             if case .agentTimeline(let t) = reply { page(t, older: true) }
         } failed: { [weak self] _ in
             self?.loadingOlder = false
+            self?.olderFailed = true
         }
     }
 
@@ -537,7 +575,7 @@ public final class ChatStore: HostStore {
     func prompt(_ text: String) -> String {
         requestsMade += 1
         let key = "p\(requestsMade)"
-        request(.agentPrompt(.init(agentId: agentId, text: text))) { _ in } failed: { [weak self] _ in
+        request(.agentPrompt(.init(agentId: agentId, text: text)), timeout: Self.patience) { _ in } failed: { [weak self] _ in
             self?.session.outgoing.fail(key)
             self?.scheduleFlush()
         }
@@ -547,7 +585,7 @@ public final class ChatStore: HostStore {
     public func stop() {
         guard online else { return }
         session.outgoing.stop(now: clock())
-        request(.agentInterrupt(.init(agentId: agentId))) { _ in } failed: { [weak self] _ in
+        request(.agentInterrupt(.init(agentId: agentId)), timeout: Self.patience) { _ in } failed: { [weak self] _ in
             self?.session.outgoing.stopRefused()
         }
         scheduleFlush()
@@ -644,7 +682,9 @@ public final class ChatStore: HostStore {
         guard online, let request = requests.first, answering != request.requestId else { return }
         let id = request.requestId
         answering = id
-        self.request(.permissionResolve(.init(requestId: id, decision: decision, message: message, answers: answers))) { _ in } failed: {
+        self.request(
+            .permissionResolve(.init(requestId: id, decision: decision, message: message, answers: answers)), timeout: Self.patience
+        ) { _ in } failed: {
             [weak self] error in
             guard let self else { return }
             if answering == id { answering = nil }
@@ -939,7 +979,7 @@ public final class ChatStore: HostStore {
     /// Sends a request; `done` takes its reply, `failed` why it failed as the reader sees it (nil once cancelled), both
     /// on the main actor.
     func request(
-        _ message: ClientMessage, done: @escaping @MainActor (ServerMessage) -> Void,
+        _ message: ClientMessage, timeout: Duration? = nil, done: @escaping @MainActor (ServerMessage) -> Void,
         failed: @escaping @MainActor (String?) -> Void = { _ in }
     ) {
         // Even offline the answer comes later, as a caller keys a send by what this returns before it fails.
@@ -949,7 +989,7 @@ public final class ChatStore: HostStore {
         }
         Task { @MainActor [macName] in
             do {
-                done(try await connection.request(message))
+                done(try await connection.request(message, timeout: timeout))
             } catch {
                 failed(ErrorText.describe(error, mac: macName))
             }
