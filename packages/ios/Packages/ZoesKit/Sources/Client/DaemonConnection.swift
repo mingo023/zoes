@@ -203,11 +203,7 @@ public actor DaemonConnection {
     private func pathChanged(_ path: NWPath) {
         let now = Set(path.availableInterfaces.map(\.name))
         defer { interfaces = now }
-        let socket = connection?.currentPath?.availableInterfaces.first?.name
-        revive(
-            Revival.onPath(
-                online: isOnline, satisfied: path.status == .satisfied, interfacesChanged: interfaces.map { $0 != now } ?? false,
-                socketInterfaceGone: Revival.interfaceGone(socket, available: now)))
+        revive(Revival.onPath(online: isOnline, satisfied: path.status == .satisfied, interfacesChanged: interfaces.map { $0 != now } ?? false))
     }
 
     /// The app is back in front after `away`: a socket that sat through a long background is presumed dead.

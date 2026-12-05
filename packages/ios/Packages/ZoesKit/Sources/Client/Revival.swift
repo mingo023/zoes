@@ -12,15 +12,10 @@ public enum Revival: Sendable, Equatable {
     /// unanswered for 20s plus 10s, and a suspended app answers none.
     public static let awayLimit = Duration.seconds(30)
 
-    /// A set that changed around a socket whose own interface is still there leaves it to the ping: patchy Wi-Fi next to a steady cellular link must not reset a healthy socket.
-    public static func onPath(online: Bool, satisfied: Bool, interfacesChanged: Bool, socketInterfaceGone: Bool = true) -> Revival {
+    public static func onPath(online: Bool, satisfied: Bool, interfacesChanged: Bool) -> Revival {
         guard satisfied else { return .none }
         guard online else { return .reconnect }
-        return interfacesChanged && socketInterfaceGone ? .redial : .verify
-    }
-
-    public static func interfaceGone(_ socket: String?, available: Set<String>) -> Bool {
-        socket.map { !available.contains($0) } ?? true
+        return interfacesChanged ? .redial : .verify
     }
 
     public static func onForeground(online: Bool, away: Duration) -> Revival {

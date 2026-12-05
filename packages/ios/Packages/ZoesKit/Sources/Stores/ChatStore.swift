@@ -294,6 +294,8 @@ public final class ChatStore: HostStore {
         if older, !timeline.items.isEmpty { olderLanded = true }
         loaded = true
         upsert(timeline.items)
+        // An empty page upserts nothing, and the rows still have to count as folded.
+        scheduleFlush()
     }
 
     /// Takes items in as the desktop does: replacing the one with its id, then in seq order.
