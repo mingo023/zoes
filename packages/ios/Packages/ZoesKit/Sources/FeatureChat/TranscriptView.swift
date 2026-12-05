@@ -67,6 +67,8 @@ final class ScrollState {
     var start: String?
     /// The list has sat at its end once: the spinner above it then means a scroll up, not a first layout.
     var settled = false
+    /// The spinner above the rows is built: the lazy stack builds it a little before it scrolls into view.
+    var olderBuilt = false
 }
 
 /// The jump pill and the sticky card, read only by their overlays: a change to them redraws those, not the list.
@@ -111,8 +113,9 @@ struct TranscriptView: View {
 
     var body: some View {
         let _ = BodyCount.hit("TranscriptView")
-        // Mounted once there's something to lay out, so the bottom anchor applies to real rows, not an empty list.
-        if store.loaded || !transcriptRows.ids.list.isEmpty {
+        // Mounted once there are rows, or the loaded chat has none, so the bottom anchor applies to real rows. Rows
+        // come first so a mounted list doesn't track `session`, which changes on each streamed word.
+        if !transcriptRows.ids.list.isEmpty || (store.folded && !store.hasOlder && store.session.ids.isEmpty) {
             list
         } else if store.loadFailed {
             Button {
@@ -125,6 +128,12 @@ struct TranscriptView: View {
             .font(ChatFont.small)
             .foregroundStyle(Palette.text2.color)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else if store.olderFailed {
+            Button("Load earlier") { store.loadOlder() }
+                .buttonStyle(.plain)
+                .font(ChatFont.small)
+                .foregroundStyle(Palette.text2.color)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
         }
@@ -150,7 +159,11 @@ struct TranscriptView: View {
                                     .frame(maxWidth: .infinity, minHeight: 44)
                             } else {
                                 ProgressView().controlSize(.small).frame(maxWidth: .infinity).padding(.vertical, Space.m)
-                                    .onAppear { if scroll.settled { store.loadOlder() } }
+                                    .onAppear {
+                                        scroll.olderBuilt = true
+                                        if scroll.settled { store.loadOlder() }
+                                    }
+                                    .onDisappear { scroll.olderBuilt = false }
                             }
                         }
                         if ids.isEmpty && store.loaded {
@@ -255,7 +268,7 @@ struct TranscriptView: View {
         let end = frames.first { $0.ix == RowFrame.end }
         let distance = end.map { $0.minY - viewport } ?? .infinity
         scroll.distance = distance
-        if distance <= 2 && !scroll.settled { settle(frames) }
+        if distance <= 2 && !scroll.settled { settle() }
         if RowFrame.scrolledUp(from: scroll.seen, to: frames) { left() }
         scroll.seen = RowFrame.seen(frames, viewport: viewport)
         if !scroll.dragging && distance <= 2 && scroll.pin == nil { scroll.following = true }
@@ -277,13 +290,11 @@ struct TranscriptView: View {
     }
 
     /// The spinner above the rows may have appeared during that first layout, before the list counted as settled.
-    private func settle(_ frames: [RowFrame]) {
+    private func settle() {
         scroll.settled = true
-        guard let top = frames.first(where: { $0.ix == RowFrame.top }), top.minY > -Self.olderRowHeight else { return }
+        guard scroll.olderBuilt else { return }
         Task { @MainActor in store.loadOlder() }
     }
-
-    private static let olderRowHeight: CGFloat = 40
 
     private func stepPin(_ frames: [RowFrame], end: RowFrame?) {
         guard var pin = scroll.pin else { return }

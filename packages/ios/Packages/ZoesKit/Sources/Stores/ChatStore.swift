@@ -28,6 +28,8 @@ public final class ChatStore: HostStore {
     public private(set) var session = Session()
     /// The first page came.
     public private(set) var loaded = false
+    /// The rows show what has loaded: `loaded` turns true a refold before them.
+    public private(set) var folded = false
     public private(set) var hasOlder = false
     public private(set) var loadingOlder = false
     /// The first page failed, after one retry.
@@ -82,6 +84,11 @@ public final class ChatStore: HostStore {
     /// Latest-page requests on their way.
     @ObservationIgnored var fetching = 0
     @ObservationIgnored var primed = false
+    /// An older page landed since the last refold: its text is history, not output to let out.
+    @ObservationIgnored var olderLanded = false
+    /// The newest seq held when the link dropped. Items streamed in since may sit past a gap, so the next latest page
+    /// checks for one from here.
+    @ObservationIgnored var heldAtDrop: Int?
     /// Screens showing the chat or one of its sub-agents: one opening over another may appear before the other goes.
     @ObservationIgnored var viewers = 0
     public var viewing: Bool { viewers > 0 }
@@ -242,6 +249,7 @@ public final class ChatStore: HostStore {
     }
 
     public func disconnected() {
+        if heldAtDrop == nil { heldAtDrop = items.last?.seq }
         loadingOlder = false
         online = false
     }
@@ -264,6 +272,7 @@ public final class ChatStore: HostStore {
             loaded = false
             hasOlder = false
             olderFailed = false
+            heldAtDrop = nil
             fetch()
         }
         if reset || wasWorking != Composer.working(agent) { scheduleFlush() }
@@ -282,6 +291,7 @@ public final class ChatStore: HostStore {
             loaded = false
         }
         if older || !loaded { hasOlder = timeline.hasOlder }
+        if older, !timeline.items.isEmpty { olderLanded = true }
         loaded = true
         upsert(timeline.items)
     }
@@ -339,7 +349,7 @@ public final class ChatStore: HostStore {
             let agents = spawned(session.transcript)
             if agents != self.agents { self.agents = agents }
             if primed {
-                streamIn(&reveals, before: before, session.transcript, now: now)
+                if !olderLanded { streamIn(&reveals, before: before, session.transcript, now: now) }
             } else {
                 primed = !session.transcript.turns.isEmpty
             }
@@ -348,6 +358,8 @@ public final class ChatStore: HostStore {
             let key = prompt(text)
             session.outgoing.sentAs(id, key)
         }
+        olderLanded = false
+        if folded != loaded { folded = loaded }
         if loaded, hasOlder, !olderFailed, session.ids.isEmpty { loadOlder() }
         refreshWizard()
     }
@@ -383,6 +395,7 @@ public final class ChatStore: HostStore {
     }
 
     func open() {
+        olderFailed = false
         fetch()
         if providers == nil { request(.agentProviders) { [weak self] in _ = self?.apply($0) } }
         if let agent = summary, agent.chatOnly == true {
@@ -395,14 +408,17 @@ public final class ChatStore: HostStore {
     /// Asks for the latest page; it upserts over what's held, so a reconnect keeps the pages paged in. A failure is
     /// tried once more while the chat is on screen; a second one sets `loadFailed`.
     func fetch(retrying: Bool = false) {
-        let after = items.last?.seq
+        let after = heldAtDrop ?? items.last?.seq
         let limit = loaded || !items.isEmpty ? Self.page : Self.firstPage
         loadFailed = false
         fetching += 1
         request(.agentTimeline(.init(agentId: agentId, limit: limit)), timeout: Self.patience) { [weak self] reply in
             guard let self else { return }
             fetching -= 1
-            if case .agentTimeline(let t) = reply { page(t, older: false, after: after) }
+            if case .agentTimeline(let t) = reply {
+                heldAtDrop = nil
+                page(t, older: false, after: after)
+            }
         } failed: { [weak self] _ in
             guard let self else { return }
             fetching -= 1
