@@ -24,8 +24,13 @@ public final class ChatStore: HostStore {
     @ObservationIgnored let defaults: UserDefaults?
     @ObservationIgnored let clock: @MainActor () -> Int
 
-    public private(set) var summary: AgentSummary?
-    public private(set) var session = Session()
+    public private(set) var summary: AgentSummary? { didSet { syncWork() } }
+    public private(set) var session = Session() { didSet { syncWork() } }
+    /// Kept apart from `session`, which every stream frame changes, so what reads only these redraws only when they do.
+    public private(set) var busy = false
+    public private(set) var stopping = false
+    /// Sends wait in the queue tray.
+    public private(set) var queueing = false
     /// The first page came.
     public private(set) var loaded = false
     /// The rows show what has loaded: `loaded` turns true a refold before them.
@@ -476,9 +481,13 @@ public final class ChatStore: HostStore {
 
     public var mode: Composer.Mode { Composer.mode(observeOnly: observeOnly, canApprove: canApprove, ask: ask, closed: closed) }
 
-    public var busy: Bool { summary.map { Composer.busy($0, session) } ?? false }
-
-    public var stopping: Bool { session.outgoing.stopping }
+    private func syncWork() {
+        let busy = summary.map { Composer.busy($0, session) } ?? false
+        if busy != self.busy { self.busy = busy }
+        if session.outgoing.stopping != stopping { stopping = session.outgoing.stopping }
+        let queueing = !Queue.waiting(session.outgoing.list).isEmpty
+        if queueing != self.queueing { self.queueing = queueing }
+    }
 
     public var action: Action { ChatModel.action(working: busy, stopping: stopping, empty: draft.isEmpty) }
 
