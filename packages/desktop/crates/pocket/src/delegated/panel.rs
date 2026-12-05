@@ -46,35 +46,12 @@ const GLASS_OPACITY: f32 = 0.86;
 const GROUP_DIVIDER_H: f32 = 7.;
 const SEARCH_H: f32 = 36.;
 
-/// What the panel saw of its chat's delegations last, to tell what's new.
-#[derive(Default)]
-pub(super) struct Watch {
-    total: usize,
-    asking: usize,
-    settled: bool,
-}
-
 #[derive(Debug, PartialEq)]
-pub(super) enum Act {
+enum Act {
     Nothing,
     Open,
+    OpenOverview,
     CollapseSoon,
-}
-
-impl Watch {
-    pub(super) fn observe(&mut self, c: Counts) -> Act {
-        let settled = c.settled();
-        let grew = c.total > self.total || c.asking > self.asking;
-        let just_settled = settled && !self.settled;
-        (self.total, self.asking, self.settled) = (c.total, c.asking, settled);
-        if grew && !settled {
-            Act::Open
-        } else if just_settled {
-            Act::CollapseSoon
-        } else {
-            Act::Nothing
-        }
-    }
 }
 
 #[derive(Debug, PartialEq)]
@@ -291,8 +268,9 @@ impl Tasks {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 enum Page {
+    #[default]
     Session,
     Delegated,
 }
@@ -300,9 +278,32 @@ enum Page {
 #[derive(Default)]
 struct Popover {
     open: bool,
+    page: Page,
+    last_counts: Counts,
 }
 
 impl Popover {
+    fn observe(&mut self, counts: Counts) -> Act {
+        let previous = std::mem::replace(&mut self.last_counts, counts);
+        if counts.settled() {
+            return if previous.settled() { Act::Nothing } else { Act::CollapseSoon };
+        }
+        if counts.asking > previous.asking {
+            self.open = true;
+            self.page = Page::Session;
+            Act::OpenOverview
+        } else if counts.total > previous.total {
+            self.open = true;
+            Act::Open
+        } else {
+            Act::Nothing
+        }
+    }
+
+    fn clear(&mut self) {
+        *self = Self::default();
+    }
+
     fn set(&mut self, open: bool) {
         self.open = open;
     }
@@ -368,10 +369,8 @@ type OnPanelAction = Rc<dyn Fn(PanelAction, &mut Window, &mut App)>;
 pub(crate) struct PanelView {
     popover: Popover,
     on_action: OnPanelAction,
-    page: Page,
     hovered: bool,
     spread: Glide,
-    watch: Watch,
     collapse: Option<Task<()>>,
     chat: Size<Pixels>,
     capturing: bool,
@@ -412,10 +411,8 @@ impl PanelView {
         Self {
             popover: Popover::default(),
             on_action,
-            page: Page::Session,
             hovered: false,
             spread: Glide::from(0.).response(PANEL_GLIDE_RESPONSE),
-            watch: Watch::default(),
             collapse: None,
             chat: size(px(FULL_W + 2. * SIDE), px(INITIAL_CHAT_HEIGHT)),
             capturing: false,
@@ -459,7 +456,7 @@ impl PanelView {
     }
 
     fn visible_groups(&self) -> &Groups {
-        if self.page == Page::Delegated { self.filtered.as_ref().unwrap_or(&self.tasks.groups) } else { &self.tasks.groups }
+        if self.popover.page == Page::Delegated { self.filtered.as_ref().unwrap_or(&self.tasks.groups) } else { &self.tasks.groups }
     }
 
     fn sync_lists(&mut self, reset: bool) {
@@ -490,10 +487,8 @@ impl PanelView {
     }
 
     fn set_page(&mut self, page: Page, window: &mut Window, cx: &mut Context<Self>) {
-        if self.page != page {
-            self.question_heights.get_mut().clear();
-        }
-        self.page = page;
+        self.popover.page = page;
+        self.question_heights.get_mut().clear();
         self.asking_scroll.reset(self.visible_groups().asking.len());
         if page == Page::Session {
             if self.search.read(cx).focus_handle(cx).is_focused(window) {
@@ -505,17 +500,19 @@ impl PanelView {
         cx.notify();
     }
 
-    fn changed(&mut self, cx: &mut Context<Self>) {
-        match self.watch.observe(self.tasks.counts) {
-            Act::Open => {
-                self.popover.set(true);
+    fn changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        match self.popover.observe(self.tasks.counts) {
+            Act::OpenOverview => {
+                self.set_page(Page::Session, window, cx);
+                self.session_scroll.set_offset(point(px(0.), px(0.)));
                 self.collapse = None;
             }
+            Act::Open => self.collapse = None,
             Act::CollapseSoon if self.popover.open => {
                 self.collapse = Some(cx.spawn(async move |this, cx| {
                     cx.background_executor().timer(COLLAPSE_AFTER).await;
                     this.update(cx, |v, cx| {
-                        if !v.hovered && v.page == Page::Session {
+                        if !v.hovered && v.popover.page == Page::Session {
                             v.popover.set(false);
                             cx.notify();
                         }
@@ -584,7 +581,7 @@ impl PanelView {
 
     fn draw_row(&self, i: usize, window: &Window) -> Stateful<Div> {
         let entry = &self.tasks.entries[i];
-        let height = self.measured_height(i, self.question_width(self.page == Page::Delegated), window);
+        let height = self.measured_height(i, self.question_width(self.popover.page == Page::Delegated), window);
         row(entry, super::unreachable_host(&entry.delegation, &self.hosts, &self.links), now_ms(), height, &self.on_action)
     }
 
@@ -724,7 +721,7 @@ impl PanelView {
         });
         let remote = self.face.remote.map(|remote| {
             let on_action = self.on_action.clone();
-            session::remote_row(remote, self.face.remote_writable, move |on, window, cx| on_action(PanelAction::RemoteControl(*on), window, cx))
+            session::remote_row(remote, self.face.remote_writable, move |on, window, cx| on_action(PanelAction::RemoteControl(on), window, cx))
         });
         div()
             .id("session-overview")
@@ -799,7 +796,7 @@ impl Render for PanelView {
         let popover = (self.popover.open || spread > 0.001).then(|| {
             let reduce_transparency = cx.try_global::<ReduceTransparency>().is_some_and(|r| r.0);
             let max_h = (f32::from(self.chat.height) - PANEL_TOP - 8.).max(0.);
-            let content = match self.page {
+            let content = match self.popover.page {
                 Page::Session => self.draw_session(max_h, window, cx).into_any_element(),
                 Page::Delegated => self.draw_full(max_h, window, cx).into_any_element(),
             };
@@ -935,11 +932,11 @@ impl Desktop {
                     let entries = self.delegated_entries(parent);
                     let Some(view) = self.delegated.panels.get(parent) else { return };
                     view.update(cx, |v, cx| {
+                        v.popover.clear();
+                        v.set_open(false, window, cx);
                         v.search.update(cx, |input, cx| input.set_value("", window, cx));
                         v.query.clear();
                         v.set_tasks(entries);
-                        v.watch = Watch::default();
-                        cx.notify();
                     });
                     cx.notify();
                 }
@@ -952,7 +949,7 @@ impl Desktop {
         let entries = self.delegated_entries(parent);
         view.update(cx, |v, cx| {
             v.set_tasks(entries);
-            v.changed(cx);
+            v.changed(window, cx);
             cx.notify();
         });
         cx.notify();
@@ -1181,7 +1178,7 @@ fn row(entry: &Entry, down: Option<String>, now: i64, height: f32, on_action: &O
 #[cfg(test)]
 mod tests {
     use super::{
-        Act, Entry, Groups, Item, Material, Popover, QUESTION_LINE, QUESTION_TOP_GAP, ROW_H, Watch, body_items, clock, ended_fold, groups, headline, matches,
+        Act, Entry, Groups, Item, Material, Page, Popover, QUESTION_LINE, QUESTION_TOP_GAP, ROW_H, body_items, clock, ended_fold, groups, headline, matches,
         material, named_questions, question, recent_events, row_height, row_title, session_chrome, still, update_roles, whole_rows,
     };
     use agents::Summary;
@@ -1194,11 +1191,11 @@ mod tests {
 
     #[test]
     fn the_panel_opens_for_a_new_delegation_or_a_new_question() {
-        let mut w = Watch::default();
+        let mut w = Popover::default();
         assert_eq!(w.observe(counts(1, 0, 0, 0, 0)), Act::Open);
         assert_eq!(w.observe(counts(0, 1, 0, 0, 0)), Act::Nothing);
         assert_eq!(w.observe(counts(0, 2, 0, 0, 0)), Act::Open);
-        assert_eq!(w.observe(counts(0, 1, 1, 0, 0)), Act::Open);
+        assert_eq!(w.observe(counts(0, 1, 1, 0, 0)), Act::OpenOverview);
         assert_eq!(w.observe(counts(0, 2, 0, 0, 0)), Act::Nothing, "an answered question is no news");
     }
 
@@ -1294,6 +1291,28 @@ mod tests {
     }
 
     #[test]
+    fn a_new_question_reopens_the_panel_on_the_session_overview() {
+        let mut panel = Popover::default();
+        panel.observe(counts(0, 1, 0, 0, 0));
+        panel.page = Page::Delegated;
+        panel.set(false);
+        assert_eq!(panel.observe(counts(0, 0, 1, 0, 0)), Act::OpenOverview);
+        assert!(panel.open);
+        assert_eq!(panel.page, Page::Session);
+    }
+
+    #[test]
+    fn clearing_a_settled_list_closes_the_panel_and_resets_the_overview() {
+        let mut panel = Popover { open: true, page: Page::Delegated, ..Popover::default() };
+        panel.observe(counts(0, 0, 0, 1, 0));
+        panel.clear();
+        assert!(!panel.open);
+        panel.set(true);
+        assert_eq!(panel.page, Page::Session);
+        assert_eq!(panel.observe(counts(0, 1, 0, 0, 0)), Act::Open);
+    }
+
+    #[test]
     fn glass_gives_way_to_a_solid_panel_where_blur_is_not_drawn_or_transparency_is_reduced() {
         assert_eq!(
             [material(false, true), material(true, true), material(false, false), material(true, false)],
@@ -1368,7 +1387,7 @@ mod tests {
 
     #[test]
     fn ending_the_last_active_session_schedules_a_collapse_once() {
-        let mut w = Watch::default();
+        let mut w = Popover::default();
         assert_eq!(w.observe(counts(0, 2, 0, 0, 0)), Act::Open);
         assert_eq!(w.observe(counts(0, 1, 0, 1, 0)), Act::Nothing);
         assert_eq!(w.observe(counts(0, 0, 0, 1, 1)), Act::CollapseSoon);

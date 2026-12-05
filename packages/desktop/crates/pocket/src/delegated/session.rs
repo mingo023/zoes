@@ -323,9 +323,8 @@ pub(super) fn context(face: &Face, usage: Usage) -> Div {
         })
 }
 
-pub(super) fn remote_row(remote: Remote, writable: bool, toggle: impl Fn(&bool, &mut Window, &mut App) + 'static) -> Div {
-    let state = remote.switch_state();
-    let control = match state {
+pub(super) fn remote_row(remote: Remote, writable: bool, toggle: impl Fn(bool, &mut Window, &mut App) + Clone + 'static) -> Div {
+    let control = match remote.switch_state() {
         Some(on) => div()
             .id("session-remote-toggle")
             .role(Role::Switch)
@@ -341,11 +340,22 @@ pub(super) fn remote_row(remote: Remote, writable: bool, toggle: impl Fn(&bool, 
             .opacity(if remote.pending.is_some() { 0.5 } else { 1. })
             .when(on, |d| d.child(div().flex_1()))
             .child(div().size(px(13.)).rounded_full().bg(if on { POPOVER } else { TEXT_3 }))
-            .when(!on, |d| d.child(div().flex_1())),
-        None if writable => button("session-remote-toggle").px(px(6.)).aria_label("Turn on Remote Control").child("Turn on"),
+            .when(!on, |d| d.child(div().flex_1()))
+            .when(remote.pending.is_none() && writable, |d| d.cursor_pointer().on_click(move |_, window, cx| toggle(!on, window, cx))),
+        None if writable => {
+            let action = |id, title, label, on| {
+                let toggle = toggle.clone();
+                button(id).px(px(6.)).aria_label(label).child(title).on_click(move |_, window, cx| toggle(on, window, cx))
+            };
+            div().id("session-remote-actions").flex().gap(px(4.)).child(action("session-remote-off", "Off", "Turn off Remote Control", false)).child(action(
+                "session-remote-on",
+                "Turn on",
+                "Turn on Remote Control",
+                true,
+            ))
+        }
         None => div().id("session-remote-status").text_color(TEXT_3).child("Status unknown"),
-    }
-    .when(remote.pending.is_none() && writable, |d| d.cursor_pointer().on_click(move |_, window, cx| toggle(&(state != Some(true)), window, cx)));
+    };
     section()
         .h(px(40.))
         .px(px(14.))
