@@ -72,7 +72,14 @@ The gains are in what the phone waits on, not frame time. `SLOWLINK=1 swift test
 | 128 kbps | 500 items, 468 KB | never: the 20 s timeout drops the reply | 80 items, 74 KB | 4933 ms |
 | Back out and into the same chat, 256 kbps | | 15130 ms (a new store fetches again) | | 0 ms (the kept store) |
 
-`UIBENCH_CYCLES=n` makes `chat-reopen` push and pop n times with idle frames between, for `sample`: a push and pop together keep the main thread busy ~100 ms on the simulator, a fifth of it a lazy-stack placement that the sticky card's write in `laidOut` triggers. Moving that write out of layout only moved the placement, and once kept the main thread busy for the whole run, so it stays. Over 40 cycles (3680 frames, Release, iPhone simulator at 60 Hz) 59 frames run late in two runs, about one per push-and-pop pair; the worst frame is the first, cold push at 600–680 ms. Sampled, a warm push spends about half its main-thread time building the transcript's rows and a fifth in the composer, a third of that creating its `UITextView`. Mounting the editor a frame later left the late frames at 58 and 60, so it was dropped.
+`UIBENCH_CYCLES=n` makes `chat-reopen` push and pop n times, after three idle seconds for a sampler to attach, and the IOSBENCH line then times the frame each push and pop lands in; `UIBENCH_ROOT=home` pushes from the Home screen instead of a bare root. Over 20 cycles (Release, iPhone simulator, 500 items, thread CPU of the main thread):
+
+| | First push | Later pushes, p50 / max | Pops, p50 / max |
+|---|---|---|---|
+| Bare root | 555–573 ms | 139–145 / 160–163 ms | 11 / 16–18 ms |
+| From Home | 552–582 ms | 142–149 / 166–172 ms | 15–16 / 27–30 ms |
+
+Reinstalling first adds a ~260 ms Metal pipeline compile to the first push under a sampler, but timed without one the first push costs about the same either way. On the Mac harness a push builds 31 rows: 14 at an estimated offset 20 rows above the end, then the 17 at the end, so about half are never seen. Mounting the composer's `UITextView` a frame later was tried before this timing existed and dropped as unmeasured.
 
 What changed:
 
@@ -82,7 +89,7 @@ What changed:
 - **A slow reply isn't thrown away.** Timeline pages, prompts, stops and answers wait 60 s instead of 20, and a request whose timer runs out while bytes still arrive gets it again, up to 3× in all. A first page that fails is tried once more, then shows Retry; an older page that fails shows Load earlier. Before, a page that outlasted 20 s left the chat blank with nothing to tap.
 - **Fewer redraws** (from reading the code; no bench isolates them): an idle chat's 1 s ticker no longer touches `session`, finished reveals are dropped, the pin's spacer is read only by the end of the list, the chat store is made before the screen's first pass, the phone shell's keyboard, path and Up next reads sit in leaves, and Home rows keep their identity through a status change.
 
-What is left: no smoother navigation was measured; a cold push is one 600–680 ms frame on the simulator and a warm push still drops about a frame. On the Mac harness it spreads over rows (~40 ms), the composer (~40 ms, the settings pills most) and a fixed ~40 ms, with no single hot spot; what is left of it is spread through SwiftUI's own layout and needs Instruments on a device. On pocketd, the keepalive ping can kill a socket while a large page drains, and a long timeline write holds up the next request.
+What is left: no smoother navigation was measured; the first push is one ~560 ms frame on the simulator and each later push one ~145 ms frame. On the Mac harness it spreads over rows (~40 ms), the composer (~40 ms, the settings pills most) and a fixed ~40 ms, with no single hot spot; what is left of it is spread through SwiftUI's own layout and needs Instruments on a device. On pocketd, the keepalive ping can kill a socket while a large page drains, and a long timeline write holds up the next request.
 
 ## How `zoes-bench ui` measures
 

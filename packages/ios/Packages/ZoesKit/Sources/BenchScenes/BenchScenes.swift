@@ -37,10 +37,13 @@ public enum BenchScenes {
         public let view: AnyView
         /// One live update, made ahead so building it isn't timed.
         public var updates: [@MainActor () -> Void] = []
+        /// Updates timed on their own under a name, such as "push": the frame each one lands in.
+        public var marks: [Int: String] = [:]
 
-        public init(view: AnyView, updates: [@MainActor () -> Void] = []) {
+        public init(view: AnyView, updates: [@MainActor () -> Void] = [], marks: [Int: String] = [:]) {
             self.view = view
             self.updates = updates
+            self.marks = marks
         }
     }
 
@@ -142,12 +145,19 @@ public enum BenchScenes {
         let nav = BenchPath([])
         let chat = Route.chat(mac: Sample.mac, agentId: agentId)
         var updates: [@MainActor () -> Void] = [{ nav.routes = [chat] }, { nav.routes = [] }, { nav.routes = [chat] }]
-        // `UIBENCH_CYCLES`: that many pushes and pops, each followed by idle frames so its transition ends, for sampling.
+        var marks = [0: "push", 1: "pop", 2: "push"]
+        // `UIBENCH_CYCLES`: that many pushes and pops, each followed by idle frames so its transition ends. Three idle
+        // seconds first give a sampler time to attach before the first, cold push.
         if let cycles = Int(ProcessInfo.processInfo.environment["UIBENCH_CYCLES"] ?? "") {
             let idle = [@MainActor () -> Void](repeating: {}, count: 45)
-            updates = (0..<cycles).flatMap { _ in [{ nav.routes = [chat] }] + idle + [{ nav.routes = [] }] + idle }
+            let wait = [@MainActor () -> Void](repeating: {}, count: 180)
+            updates = wait + (0..<cycles).flatMap { _ in [{ nav.routes = [chat] }] + idle + [{ nav.routes = [] }] + idle }
+            marks = [:]
+            for n in 0..<cycles { (marks[180 + n * 92], marks[180 + n * 92 + 46]) = ("push", "pop") }
         }
-        return Screen(view: AnyView(BenchStack(host: host, nav: nav)), updates: updates)
+        // `UIBENCH_ROOT=home`: pushed from the Home screen, as the app is, so the first push doesn't also pay for first text.
+        let home = ProcessInfo.processInfo.environment["UIBENCH_ROOT"] == "home"
+        return Screen(view: AnyView(BenchStack(host: host, nav: nav, home: home)), updates: updates, marks: marks)
     }
 
     /// A chat that spawned three sub-agents, still at work, under turns long enough to scroll beneath the bar; its

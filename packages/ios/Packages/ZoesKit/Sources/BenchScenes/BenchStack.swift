@@ -1,5 +1,7 @@
 import Domain
 import FeatureChat
+import FeatureSessions
+import Fixtures
 import Observation
 import Stores
 import SwiftUI
@@ -17,17 +19,19 @@ final class BenchPath {
 struct BenchStack: View {
     let host: HostModel
     @Bindable var nav: BenchPath
+    var home = false
 
     init(host: HostModel, path: [Route]) { self.init(host: host, nav: BenchPath(path)) }
 
-    init(host: HostModel, nav: BenchPath) {
+    init(host: HostModel, nav: BenchPath, home: Bool = false) {
         self.host = host
         self.nav = nav
+        self.home = home
     }
 
     var body: some View {
         NavigationStack(path: $nav.routes) {
-            Text("Sessions")
+            root
                 .navigationDestination(for: Route.self) { route in
                     switch route {
                     case .chat(_, let agentId): ChatView(host: host, agentId: agentId, open: push)
@@ -36,6 +40,11 @@ struct BenchStack: View {
                     }
                 }
         }
+    }
+
+    @ViewBuilder
+    private var root: some View {
+        if home { SessionsView(host: host, route: .sessions(mac: Sample.mac), open: push) } else { Text("Sessions") }
     }
 
     /// As the app's navigator: a chat already on the stack is gone back to.
