@@ -34,7 +34,7 @@ struct ConfirmView: View {
                         .font(.system(size: 26, weight: .semibold)).foregroundStyle(Palette.text.color)
                         .multilineTextAlignment(.center).padding(.top, 20)
                         .accessibilityAddTraits(.isHeader)
-                    Text(link.host).font(.system(size: 12.5, weight: .medium, design: .monospaced)).foregroundStyle(Palette.text2.color)
+                    Text(link.host).font(.system(size: 13, weight: .medium, design: .monospaced)).foregroundStyle(Palette.text2.color)
                         .textSelection(.enabled).padding(.top, 6)
                     GroupCard(Self.points) { point in
                         HStack(spacing: Space.m) {

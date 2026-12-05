@@ -1,3 +1,4 @@
+import Client
 import Domain
 import Foundation
 import Stores
@@ -382,5 +383,21 @@ struct TabBarVisibilityTests {
         #expect(PhoneRoot.hidesTabBar(.chat(mac: "mbp", agentId: "a1")))
         #expect(!PhoneRoot.hidesTabBar(.pullRequests(mac: "mbp", project: "/p")))
         #expect(!PhoneRoot.hidesTabBar(nil))
+    }
+}
+
+@Suite("Selected Mac")
+@MainActor
+struct SelectedHostTests {
+    @Test("the navigator's Mac is the host with its device id, and none while nothing is selected")
+    func host() {
+        let app = AppModel()
+        for id in ["d1", "d2"] {
+            app.add(Credentials(host: "100.64.0.1:4517", deviceToken: "t", deviceId: id, macName: id, clientId: "c"), start: false)
+        }
+        let nav = Navigator()
+        #expect(nav.host(in: app) == nil)
+        nav.select(mac: "d2")
+        #expect(nav.host(in: app)?.id == "d2")
     }
 }

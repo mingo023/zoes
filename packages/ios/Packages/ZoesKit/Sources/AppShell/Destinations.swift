@@ -102,11 +102,24 @@ struct Destination: View {
 
 extension View {
     /// Every `Route` a stack can push.
-    func routeDestinations(app: AppModel, navigator: Navigator, banner: Bool = false, pair: @escaping @MainActor () -> Void) -> some View {
-        navigationDestination(for: Route.self) {
-            // The iPad swaps the route in place: without the id, the next chat keeps the last one's store.
-            Destination(route: $0, app: app, pair: pair, open: navigator.push, leave: navigator.leave, banner: banner).id($0)
-        }
+    func routeDestinations(app: AppModel, navigator: Navigator, banner: Bool = false) -> some View {
+        // The iPad swaps the route in place: without the id, the next chat keeps the last one's store.
+        navigationDestination(for: Route.self) { RouteDestination(route: $0, app: app, navigator: navigator, banner: banner).id($0) }
+    }
+}
+
+/// A `Destination` with no closure props, so the stack building it again leaves a screen already pushed unchanged.
+@MainActor
+private struct RouteDestination: View {
+    let route: Route
+    let app: AppModel
+    let navigator: Navigator
+    let banner: Bool
+
+    var body: some View {
+        Destination(
+            route: route, app: app, pair: { navigator.pairing = PairingRequest() }, open: navigator.push, leave: navigator.leave,
+            banner: banner)
     }
 }
 

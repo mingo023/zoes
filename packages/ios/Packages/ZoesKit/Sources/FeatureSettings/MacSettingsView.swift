@@ -60,7 +60,7 @@ struct MacSettingsView: View {
             GroupCard(facts, separatorInset: Space.m) { fact in
                 GroupRow(fact.id, leading: { EmptyView() }, trailing: {
                     Text(fact.value)
-                        .font(fact.mono ? .system(size: 13, design: .monospaced) : Typography.body)
+                        .font(fact.mono ? .system(size: 14, design: .monospaced) : Typography.body)
                         .foregroundStyle((fact.failed ? Palette.red : Palette.text2).color)
                         .textSelection(.enabled)
                 })

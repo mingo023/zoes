@@ -42,7 +42,7 @@ public struct AttachmentStrip: View {
             Button { retry(image.id) } label: { Text("Retry").hitTarget() }
             if !locked { Button { detach(image.id) } label: { Text("Remove").hitTarget() } }
         }
-        .font(.system(size: 12))
+        .font(.system(size: 13))
         .buttonStyle(.plain)
         .foregroundStyle(Palette.text.color)
     }

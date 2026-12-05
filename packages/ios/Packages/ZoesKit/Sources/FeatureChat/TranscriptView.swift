@@ -65,6 +65,10 @@ final class ScrollState {
     var snapLimit = SnapLimit()
     /// Scrolled to once the list first lays out, which lands it at the end.
     var start: String?
+    /// The list has sat at its end once: the spinner above it then means a scroll up, not a first layout.
+    var settled = false
+    /// The spinner above the rows is built: the lazy stack builds it a little before it scrolls into view.
+    var olderBuilt = false
 }
 
 /// The jump pill and the sticky card, read only by their overlays: a change to them redraws those, not the list.
@@ -73,6 +77,8 @@ final class ScrollState {
 final class Floating {
     var jump = false
     var stuck: Stuck?
+    /// Room under the rows for a held prompt, read only by the end of the list.
+    var spacer: CGFloat = 0
 }
 
 /// The prompt card over the list's top, and how far the next prompt pushed it.
@@ -93,7 +99,6 @@ struct TranscriptView: View {
     var startAt: String?
 
     @State private var scroll = ScrollState()
-    @State private var spacer: CGFloat = 0
     @State private var floating = Floating()
     @State private var flash: String?
     @State private var halted = false
@@ -108,6 +113,34 @@ struct TranscriptView: View {
 
     var body: some View {
         let _ = BodyCount.hit("TranscriptView")
+        // Mounted once there are rows, or the loaded chat has none, so the bottom anchor applies to real rows. Rows
+        // come first so a mounted list doesn't track `session`, which changes on each streamed word.
+        if !transcriptRows.ids.list.isEmpty || (store.folded && !store.hasOlder && store.session.ids.isEmpty) {
+            list
+        } else if store.loadFailed {
+            Button {
+                Haptics.tap()
+                store.retryLoad()
+            } label: {
+                Label("Couldn't load · Retry", systemImage: "arrow.clockwise").frame(minHeight: 44)
+            }
+            .buttonStyle(.plain)
+            .font(ChatFont.small)
+            .foregroundStyle(Palette.text2.color)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else if store.olderFailed {
+            Button("Load earlier") { store.loadOlder() }
+                .buttonStyle(.plain)
+                .font(ChatFont.small)
+                .foregroundStyle(Palette.text2.color)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    @ViewBuilder
+    private var list: some View {
         let rows = transcriptRows
         let ids = rows.ids.list
         let last = ids.last
@@ -117,9 +150,21 @@ struct TranscriptView: View {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 0) {
                         marker(RowFrame.top)
-                        if store.hasOlder {
-                            ProgressView().controlSize(.small).frame(maxWidth: .infinity).padding(.vertical, Space.m)
-                                .onAppear { store.loadOlder() }
+                        if store.hasOlder && !ids.isEmpty {
+                            if store.olderFailed {
+                                Button("Load earlier") { store.loadOlder() }
+                                    .buttonStyle(.plain)
+                                    .font(ChatFont.small)
+                                    .foregroundStyle(Palette.text2.color)
+                                    .frame(maxWidth: .infinity, minHeight: 44)
+                            } else {
+                                ProgressView().controlSize(.small).frame(maxWidth: .infinity).padding(.vertical, Space.m)
+                                    .onAppear {
+                                        scroll.olderBuilt = true
+                                        if scroll.settled { store.loadOlder() }
+                                    }
+                                    .onDisappear { scroll.olderBuilt = false }
+                            }
                         }
                         if ids.isEmpty && store.loaded {
                             Text("Send a message to start.").font(ChatFont.small).foregroundStyle(Palette.text3.color)
@@ -129,7 +174,7 @@ struct TranscriptView: View {
                             // The end rides with the last row: built whenever it is, so a scroll to the end always lands.
                             VStack(alignment: .leading, spacing: 0) {
                                 RowSlot(box: rows.box(id), provider: store.provider, flash: flash == id, actions: actions)
-                                    .background(frame(rows.index(id)))
+                                    .background(frameReader(rows.index(id)))
                                     .onAppear { rows.appeared(id) }
                                     .onDisappear { rows.disappeared(id) }
                                 if id == last { end }
@@ -206,23 +251,7 @@ struct TranscriptView: View {
     private static let emptyEndId = "end"
 
     /// Room under the rows for a held prompt and the list's padding, then the end.
-    @ViewBuilder
-    private var end: some View {
-        Color.clear.frame(height: spacer)
-        Color.clear.frame(height: Pin.bottom)
-        marker(RowFrame.end)
-    }
-
-    private func marker(_ ix: Int) -> some View {
-        Color.clear.frame(height: 0).background(frame(ix))
-    }
-
-    private func frame(_ ix: Int) -> some View {
-        GeometryReader { g in
-            let f = g.frame(in: .named("chat"))
-            Color.clear.preference(key: RowFrames.self, value: [RowFrame(ix: ix, minY: f.minY, maxY: f.maxY)])
-        }
-    }
+    private var end: some View { EndRoom(floating: floating) }
 
     // MARK: Scrolling
 
@@ -230,6 +259,7 @@ struct TranscriptView: View {
     private func laidOut(_ frames: [RowFrame]) {
         if let start = scroll.start, !frames.isEmpty {
             scroll.start = nil
+            scroll.settled = true
             scroll.following = false
             scroll.proxy?.scrollTo(start, anchor: .top)
             return
@@ -238,6 +268,7 @@ struct TranscriptView: View {
         let end = frames.first { $0.ix == RowFrame.end }
         let distance = end.map { $0.minY - viewport } ?? .infinity
         scroll.distance = distance
+        if distance <= 2 && !scroll.settled { settle() }
         if RowFrame.scrolledUp(from: scroll.seen, to: frames) { left() }
         scroll.seen = RowFrame.seen(frames, viewport: viewport)
         if !scroll.dragging && distance <= 2 && scroll.pin == nil { scroll.following = true }
@@ -258,6 +289,13 @@ struct TranscriptView: View {
         }
     }
 
+    /// The spinner above the rows may have appeared during that first layout, before the list counted as settled.
+    private func settle() {
+        scroll.settled = true
+        guard scroll.olderBuilt else { return }
+        Task { @MainActor in store.loadOlder() }
+    }
+
     private func stepPin(_ frames: [RowFrame], end: RowFrame?) {
         guard var pin = scroll.pin else { return }
         let session = store.session
@@ -266,7 +304,7 @@ struct TranscriptView: View {
         let top = frames.first { $0.ix == RowFrame.top }
         let viewport = Double(scroll.viewport)
         let above = prompt.map { p in top.map { Double(p.minY - $0.minY) } ?? .infinity } ?? .infinity
-        let below = prompt.flatMap { p in end.map { Double($0.minY - spacer - Pin.bottom - p.minY) } }
+        let below = prompt.flatMap { p in end.map { Double($0.minY - floating.spacer - Pin.bottom - p.minY) } }
         let measuring = pin.unmeasured
         guard pin.step(viewport: viewport, above: above, below: below, glide: nil) else {
             if pin.anchored || pin.unmeasured { scroll.following = true }
@@ -274,7 +312,7 @@ struct TranscriptView: View {
             return
         }
         scroll.pin = pin
-        if abs(spacer - pin.spacer) > 0.5 { spacer = pin.spacer }
+        if abs(floating.spacer - pin.spacer) > 0.5 { floating.spacer = pin.spacer }
         guard measuring, !pin.unmeasured, let prompt else { return }
         let id = session.ids[row]
         let held = Pin.held(viewport: viewport, above: above)
@@ -304,7 +342,7 @@ struct TranscriptView: View {
 
     private func toEnd() {
         scroll.pin = nil
-        spacer = 0
+        floating.spacer = 0
         // The pill isn't on the list, so a tap on it leaves a flick's momentum running under the glide: halt it first.
         halted = true
         Task { @MainActor in
@@ -374,6 +412,31 @@ struct TranscriptView: View {
         let rows = TranscriptRows(store: store, frozenNow: frozenNow)
         made.rows = rows
         return rows
+    }
+}
+
+/// The room under the last row; its own view, so a growing pin spacer redraws it and not the list.
+@MainActor
+private struct EndRoom: View {
+    let floating: Floating
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Color.clear.frame(height: floating.spacer)
+            Color.clear.frame(height: Pin.bottom)
+            marker(RowFrame.end)
+        }
+    }
+}
+
+private func marker(_ ix: Int) -> some View {
+    Color.clear.frame(height: 0).background(frameReader(ix))
+}
+
+private func frameReader(_ ix: Int) -> some View {
+    GeometryReader { g in
+        let f = g.frame(in: .named("chat"))
+        Color.clear.preference(key: RowFrames.self, value: [RowFrame(ix: ix, minY: f.minY, maxY: f.maxY)])
     }
 }
 

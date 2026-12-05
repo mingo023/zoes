@@ -75,7 +75,7 @@ struct ScanView: View {
                     StatusGlyph(.failed, size: 11)
                     Text("That isn’t a Zoes pairing code.")
                 }
-                .font(.system(size: 15, weight: .medium))
+                .font(.system(size: 17, weight: .medium))
                 .foregroundStyle(Scan.errorText)
                 .padding(.horizontal, 14)
                 .padding(.vertical, Space.s)
@@ -154,7 +154,7 @@ enum Scan {
 private struct DarkButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(size: 15, weight: .semibold))
+            .font(.system(size: 17, weight: .semibold))
             .foregroundStyle(.white)
             .frame(maxWidth: .infinity)
             .frame(height: 44)
@@ -167,7 +167,7 @@ private struct DarkButtonStyle: ButtonStyle {
 private struct AllowButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(size: 15, weight: .semibold))
+            .font(.system(size: 17, weight: .semibold))
             .foregroundStyle(Color(red: 0x11 / 255, green: 0x11 / 255, blue: 0x11 / 255))
             .padding(.horizontal, Space.l)
             .frame(height: 40)

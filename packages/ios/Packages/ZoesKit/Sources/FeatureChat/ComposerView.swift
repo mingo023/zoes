@@ -26,7 +26,6 @@ struct ComposerView: View {
     /// The field holding the keyboard; the chat screen lets it go on a tap or swipe down the transcript.
     var focus: FocusState<ChatField?>.Binding
     @Environment(\.openURL) private var openURL
-    @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var keyboard = HardwareKeyboard.attached
     /// The draft the suggest list was closed on; it opens again once the draft changes.
@@ -145,8 +144,7 @@ struct ComposerView: View {
     private var closedNote: some View {
         VStack(spacing: 0) {
             Text("This session was closed").font(ChatFont.small.weight(.semibold)).foregroundStyle(Palette.text2.color)
-            Button { dismiss() } label: { Text("Go Back").hitTarget() }
-                .buttonStyle(.plain).font(ChatFont.small).foregroundStyle(Palette.accent.color)
+            GoBack()
         }
         .frame(maxWidth: .infinity)
         .padding(.top, Space.s)
@@ -242,7 +240,7 @@ struct ComposerView: View {
                             Icon.target.image(size: 13).font(.system(size: 11, weight: .medium))
                             Text(words).accentShimmer(g.status == "active")
                         }
-                        .font(.system(size: 12.5, weight: .medium))
+                        .font(.system(size: 13, weight: .medium))
                         .foregroundStyle(Palette.accent.color)
                         .padding(.horizontal, 10)
                         .frame(height: 26)
@@ -260,7 +258,7 @@ struct ComposerView: View {
                             Icon.layers.image(size: 13).font(.system(size: 11, weight: .medium))
                             Text("\(tasks) in background")
                         }
-                        .font(.system(size: 12.5, weight: .medium))
+                        .font(.system(size: 13, weight: .medium))
                         .foregroundStyle((open ? Palette.textInverse : Palette.text).color)
                         .padding(.horizontal, 10)
                         .frame(height: 26)
@@ -328,10 +326,10 @@ struct ComposerView: View {
         items.append(ChatMenuItem(title: "Clear the goal", icon: .trash, destructive: true) { sendGoal("clear") })
         return ChatMenu(items: items, width: 298) {
             VStack(alignment: .leading, spacing: 4) {
-                Text("Goal").font(.system(size: 12, weight: .medium)).foregroundStyle(Palette.text2.color)
-                Text(goal.objective).font(.system(size: 13.5)).foregroundStyle(Palette.text.color).fixedSize(horizontal: false, vertical: true)
+                Text("Goal").font(.system(size: 13, weight: .medium)).foregroundStyle(Palette.text2.color)
+                Text(goal.objective).font(.system(size: 14)).foregroundStyle(Palette.text.color).fixedSize(horizontal: false, vertical: true)
                 if let spent = Self.spent(goal) {
-                    Text(spent).font(.system(size: 11.5, weight: .medium, design: .monospaced)).foregroundStyle(Palette.text2.color)
+                    Text(spent).font(.system(size: 12, weight: .medium, design: .monospaced)).foregroundStyle(Palette.text2.color)
                 }
             }
             .padding(EdgeInsets(top: 12, leading: 14, bottom: 12, trailing: 14))
@@ -538,7 +536,7 @@ struct ComposerView: View {
                     StatusGlyph(live ? .working : .done, size: 11)
                     Text(fit <= .noEffort ? full : fit == .noModelName ? label : AgentMap.chipCount(map))
                 }
-                .font(.system(size: 12.5, weight: .medium))
+                .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(Palette.text.color)
                 .padding(.horizontal, 10)
                 .frame(height: 32)
@@ -562,7 +560,7 @@ struct ComposerView: View {
                 Spacer(minLength: 0)
                 if let notice = store.notice { Text(notice).foregroundStyle(Palette.amber.color).lineLimit(2) }
             }
-            .font(.system(size: 11.5))
+            .font(.system(size: 12))
             .foregroundStyle(Palette.text3.color)
             .padding(.horizontal, Space.xs)
         }
@@ -586,13 +584,24 @@ enum PillFit: Comparable {
     case all, noEffort, noModelName, noWords
 }
 
+/// Its own view: `dismiss` changes as the chat is pushed, and the composer would redraw with it.
+@MainActor
+private struct GoBack: View {
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        Button { dismiss() } label: { Text("Go Back").hitTarget() }
+            .buttonStyle(.plain).font(ChatFont.small).foregroundStyle(Palette.accent.color)
+    }
+}
+
 /// The queue tray; its own view, so only it reads the session that every stream frame changes.
 @MainActor
 private struct QueueSlot: View {
     let store: ChatStore
     let canSteer: Bool
 
-    var shows: Bool { !Queue.waiting(store.session.outgoing.list).isEmpty }
+    var shows: Bool { store.queueing }
 
     var body: some View {
         let session = store.session
