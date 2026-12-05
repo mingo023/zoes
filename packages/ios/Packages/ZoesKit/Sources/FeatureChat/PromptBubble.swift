@@ -182,7 +182,7 @@ private struct ImageTile: View {
             } else {
                 VStack(spacing: 2) {
                     Icon.photo.image(size: 18).font(.system(size: 16))
-                    Text(FileChip.name(path)).font(.system(size: 9)).lineLimit(1).truncationMode(.middle)
+                    Text(FileChip.name(path)).font(.system(size: 11)).lineLimit(1).truncationMode(.middle)
                 }
                 .foregroundStyle(Palette.text2.color)
                 .padding(4)
