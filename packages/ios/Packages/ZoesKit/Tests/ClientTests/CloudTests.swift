@@ -51,7 +51,7 @@ struct CloudSignInTests {
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         let spec = try String(contentsOf: ios.appending(path: "project.yml"), encoding: .utf8)
         #expect(spec.firstMatch(of: /Debug:\s*\n\s*ZOES_API:\s*(\S+)/)?.1 == "https://api-dev.zoes.app")
-        #expect(spec.firstMatch(of: /Release:\s*\n\s*ZOES_API:\s*(\S+)/)?.1 == "https://api.zoes.app")
+        #expect(spec.firstMatch(of: /Release:\s*\n\s*ZOES_API:\s*(\S+)/)?.1 == "https://app.zoes.app")
         let plist = try PropertyListSerialization.propertyList(from: Data(contentsOf: ios.appending(path: "App/Info.plist")), format: nil) as? [String: Any]
         #expect(plist?["ZoesAPI"] as? String == "$(ZOES_API)")
     }
