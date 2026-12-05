@@ -51,6 +51,7 @@ var serverGolden = map[string]any{
 	"agent_update_model":           NewAgentUpdate(with(func(s *AgentSummary) { s.Model, s.Effort, s.Access = "claude-opus-5-5", "high", "edits" })),
 	"agent_update_options":         NewAgentUpdate(with(func(s *AgentSummary) { s.Options = map[string]string{"fast": "true"} })),
 	"agent_update_pinned":          NewAgentUpdate(with(func(s *AgentSummary) { s.Pinned = true })),
+	"agent_update_remote_control":  NewAgentUpdate(with(func(s *AgentSummary) { s.RemoteURL = "https://claude.ai/code/session_01La8mPYSeyy7PpSsj7a8Yjq" })),
 	"agent_update_activity":        NewAgentUpdate(with(func(s *AgentSummary) { s.Status, s.Activity = "needsYou", "Approve Bash: rm marker" })),
 	"agent_update_account":         NewAgentUpdate(with(func(s *AgentSummary) { s.Account = "3f9a0c1b2d4e" })),
 	"agent_update_switching":       NewAgentUpdate(with(func(s *AgentSummary) { s.Account = "3f9a0c1b2d4e"; s.Switching = "builtin" })),

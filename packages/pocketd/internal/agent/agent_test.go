@@ -27,9 +27,10 @@ type msg struct {
 	Type  string `json:"type"`
 	Epoch int64  `json:"epoch"`
 	Agent struct {
-		Status string `json:"status"`
-		Title  string `json:"title"`
-		Error  string `json:"error"`
+		Status    string `json:"status"`
+		Title     string `json:"title"`
+		Error     string `json:"error"`
+		RemoteURL string `json:"remoteUrl"`
 	} `json:"agent"`
 	Item struct {
 		Kind string `json:"kind"`
@@ -120,6 +121,62 @@ func TestRemovePublishesClosed(t *testing.T) {
 	}
 	if len(r.List()) != 0 {
 		t.Fatal("still listed")
+	}
+}
+
+func TestRemoteControlLinkFollowsTheLiveProcess(t *testing.T) {
+	const url = "https://claude.ai/code/session_fixture"
+	for _, tc := range []struct {
+		name   string
+		change func(*Registry, *Agent)
+		want   string
+	}{
+		{"driver replaced", func(_ *Registry, a *Agent) { a.SetDriver(fakeDriver{}) }, ""},
+		{"detached", func(_ *Registry, a *Agent) { a.SetAttached(false) }, ""},
+		{"closed", func(r *Registry, a *Agent) { r.Remove(a.ID()) }, ""},
+		{"replacement failed", func(_ *Registry, a *Agent) { rollback := a.SetDriver(fakeDriver{}); rollback() }, url},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := hub.New()
+			r := NewRegistry(h)
+			a := r.Add("a1", "/w", "claude", fakeDriver{})
+			ch, _ := h.Subscribe()
+			a.SetRemoteURL(url)
+			if updates := drain(ch); len(updates) != 1 || updates[0].Agent.RemoteURL != url {
+				t.Fatalf("setting the link sent %+v", updates)
+			}
+			tc.change(r, a)
+			if got := a.Summary().RemoteURL; got != tc.want {
+				t.Fatalf("RemoteURL = %q, want %q", got, tc.want)
+			}
+			if updates := drain(ch); len(updates) == 0 || updates[len(updates)-1].Agent.RemoteURL != tc.want {
+				t.Fatalf("process change sent %+v", updates)
+			}
+		})
+	}
+}
+
+type delayedRemoteDriver struct {
+	fakeDriver
+	started, reply chan struct{}
+}
+
+func (d delayedRemoteDriver) RemoteControl(bool) (string, error) {
+	close(d.started)
+	<-d.reply
+	return "https://claude.ai/code/session_old", nil
+}
+
+func TestAReplacedProcessCannotPublishItsLateRemoteControlReply(t *testing.T) {
+	d := delayedRemoteDriver{started: make(chan struct{}), reply: make(chan struct{})}
+	a := NewRegistry(hub.New()).Add("a1", "/w", "claude", d)
+	done := make(chan error, 1)
+	go func() { _, err := a.RemoteControl(true); done <- err }()
+	<-d.started
+	a.SetDriver(fakeDriver{})
+	close(d.reply)
+	if err := <-done; err == nil || a.Summary().RemoteURL != "" {
+		t.Fatalf("late reply returned %v and left %q", err, a.Summary().RemoteURL)
 	}
 }
 

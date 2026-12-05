@@ -77,6 +77,9 @@ type Agent struct {
 
 	mu              sync.Mutex
 	driver          Driver
+	remoteMu        sync.Mutex // serializes Remote Control requests from different clients
+	remoteEpoch     uint64     // changes when the process behind the agent is lost or replaced
+	remoteURL       string
 	cwd             string
 	terminal        string
 	conversation    string
@@ -272,7 +275,7 @@ func (r *Registry) Remove(id string) {
 	delete(r.agents, id)
 	r.mu.Unlock()
 	if a != nil {
-		a.update(true, func() { a.closed = true })
+		a.update(true, func() { a.closed, a.remoteURL = true, "" })
 	}
 }
 
@@ -354,10 +357,27 @@ func (a *Agent) Driver() Driver {
 	return a.driver
 }
 
-func (a *Agent) SetDriver(d Driver) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	a.driver = d
+// SetDriver installs a new process. The returned function rolls back a failed replacement
+// if the waiting driver is still current.
+func (a *Agent) SetDriver(d Driver) func() {
+	var before Driver
+	var url string
+	var epoch uint64
+	a.update(false, func() {
+		before, url = a.driver, a.remoteURL
+		a.driver = d
+		a.remoteEpoch++
+		epoch = a.remoteEpoch
+		a.remoteURL = ""
+	})
+	return func() {
+		a.update(false, func() {
+			if a.remoteEpoch == epoch {
+				a.driver, a.remoteURL = before, url
+				a.remoteEpoch++
+			}
+		})
+	}
 }
 
 func (a *Agent) Summary() proto.AgentSummary {
@@ -377,7 +397,8 @@ func (a *Agent) summary() proto.AgentSummary {
 	return proto.AgentSummary{
 		ID: a.id, TerminalID: a.terminal, Title: cmp.Or(a.named, a.title, a.fallback), Cwd: a.cwd, Provider: a.provider, Model: a.model, Effort: a.effort, Access: a.access,
 		Status: status, Failed: failed, Error: lastError, Attached: a.attached, Restore: a.restore, Compacting: a.compacting, Pinned: a.pinned, Account: a.account, Switching: a.switching,
-		Epoch: epoch, MaxSeq: maxSeq, Resets: a.Timeline.Resets(), ProviderSessionID: a.conversation, CreatedAt: a.createdAt, UpdatedAt: a.updatedAt,
+		RemoteURL: a.remoteURL,
+		Epoch:     epoch, MaxSeq: maxSeq, Resets: a.Timeline.Resets(), ProviderSessionID: a.conversation, CreatedAt: a.createdAt, UpdatedAt: a.updatedAt,
 		Project: a.project, ProjectID: a.projectID, Tree: a.tree, Worktree: a.worktree, MainWorktree: a.mainWorktree, Branch: a.branch,
 		TokensUsed: a.tokensUsed, ContextWindow: a.contextWindow, Origin: a.origin, Activity: a.activity, ChatOnly: a.chatOnly, Goal: a.goal,
 		Options: maps.Clone(a.options), Parent: a.parent, Relationship: a.relationship, CreatedBy: a.createdBy, Delegation: a.delegation, Recap: a.recap,
@@ -641,7 +662,13 @@ func (a *Agent) SetTerminal(id string) {
 }
 
 func (a *Agent) SetAttached(attached bool) {
-	a.update(false, func() { a.attached = attached })
+	a.update(false, func() {
+		a.attached = attached
+		if !attached {
+			a.remoteEpoch++
+			a.remoteURL = ""
+		}
+	})
 }
 
 // SetRestore shows how the Agent came back from a restart, until its next turn.
@@ -746,6 +773,50 @@ func (a *Agent) SetSwitching(id string) {
 
 func (a *Agent) SetPinned(pinned bool) {
 	a.update(false, func() { a.pinned = pinned })
+}
+
+// SetRemoteURL publishes the live process's Remote Control link with its summary.
+func (a *Agent) SetRemoteURL(url string) {
+	a.update(false, func() { a.remoteURL = url })
+}
+
+// RemoteControl runs the request and publishes its result before replying. A late result
+// from a process that exited or was replaced must never become the next process's link.
+func (a *Agent) RemoteControl(enabled bool) (string, error) {
+	a.mu.Lock()
+	rc, ok := a.driver.(RemoteController)
+	epoch, live := a.remoteEpoch, a.attached && !a.closed
+	a.mu.Unlock()
+	if !ok || !live {
+		return "", errors.New("This agent has no Remote Control")
+	}
+	a.remoteMu.Lock()
+	defer a.remoteMu.Unlock()
+	a.mu.Lock()
+	current := a.remoteEpoch == epoch && !a.closed
+	a.mu.Unlock()
+	changed := errors.New("The agent's process changed during Remote Control")
+	if !current {
+		return "", changed
+	}
+	url, err := rc.RemoteControl(enabled)
+	if err != nil {
+		return "", err
+	}
+	current = false
+	a.update(false, func() {
+		if a.remoteEpoch == epoch {
+			current = true
+			a.remoteURL = ""
+			if enabled {
+				a.remoteURL = url
+			}
+		}
+	})
+	if !current {
+		return "", changed
+	}
+	return url, nil
 }
 
 // SetLocation places the agent in a registered Project; all "" when it is in none. While it stays in one, its

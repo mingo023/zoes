@@ -204,8 +204,7 @@ func (d *Daemon) restart(pr *presence, edit func(*state.Terminal), ok func(proto
 	d.restoring[info.ID] = h
 	h.timer = time.AfterFunc(RestoreWait, func() { d.finish(h, "resume_timeout") })
 	d.mu.Unlock()
-	driver := pr.a.Driver()
-	pr.a.SetDriver(d.waiting(h))
+	restoreDriver := pr.a.SetDriver(d.waiting(h))
 	spec := terminal.Spec{ID: info.ID, Cwd: info.Cwd, Local: info.Local}
 	if err := pr.t.Replace(cmd, args, d.terminalEnv(spec), pr.a.Summary().Origin); err != nil {
 		log.Printf("switch %s: %v", e.AgentID, err)
@@ -215,7 +214,7 @@ func (d *Daemon) restart(pr *presence, edit func(*state.Terminal), ok func(proto
 		}
 		d.mu.Unlock()
 		h.timer.Stop()
-		pr.a.SetDriver(driver)
+		restoreDriver()
 		return false
 	}
 	go func() {

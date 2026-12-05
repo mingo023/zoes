@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -357,6 +358,91 @@ func TestPinningAnAgentTellsEveryPhone(t *testing.T) {
 	}
 	if a, _ := reg.Get("a1"); !a.Summary().Pinned {
 		t.Fatal("the agent is not pinned")
+	}
+}
+
+const remoteTestURL = "https://claude.ai/code/session_fixture"
+
+type remoteTestDriver struct {
+	fakeDriver
+	refuse bool
+}
+
+func (d *remoteTestDriver) RemoteControl(enabled bool) (string, error) {
+	if d.refuse {
+		return "", errors.New("Remote Control refused")
+	}
+	if enabled {
+		return remoteTestURL, nil
+	}
+	return "", nil
+}
+
+func TestRemoteControlPublishesTheLinkAndKeepsTheDirectReply(t *testing.T) {
+	for _, tc := range []struct {
+		name            string
+		enabled, refuse bool
+		before, after   string
+	}{
+		{"on", true, false, "", remoteTestURL},
+		{"off", false, false, remoteTestURL, ""},
+		{"refused", false, true, remoteTestURL, remoteTestURL},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			reg, _, requester := setup(t)
+			a, _ := reg.Get("a1")
+			a.SetDriver(&remoteTestDriver{refuse: tc.refuse})
+			a.SetRemoteURL(tc.before)
+			requester.hello()
+
+			connect := func(want string) *phone {
+				t.Helper()
+				ws, _, err := requester.dial(nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				p := &phone{t: t, ws: ws, url: requester.url}
+				p.send(`{"type":"hello","id":"h","token":"tok","clientId":"observer","protocolVersion":3}`)
+				if m := p.recv(); m["type"] != "hello.ok" {
+					t.Fatalf("hello: %v", m)
+				}
+				m := p.recv()
+				if m["type"] != "agent.list" {
+					t.Fatalf("list: %v", m)
+				}
+				summary := m["agents"].([]any)[0].(map[string]any)
+				if got, _ := summary["remoteUrl"].(string); got != want {
+					t.Fatalf("list: got %v, want remoteUrl %q", summary, want)
+				}
+				return p
+			}
+			observer := connect(tc.before)
+			requester.send(fmt.Sprintf(`{"type":"agent.remote_control","id":"r1","agentId":"a1","enabled":%t}`, tc.enabled))
+			reply := requester.recv()
+			if reply["type"] == "agent.update" {
+				reply = requester.recv()
+			}
+			if reply["id"] != "r1" {
+				t.Fatalf("reply: %v", reply)
+			}
+			if tc.refuse {
+				if reply["type"] != "error" || reply["message"] != "Remote Control refused" {
+					t.Fatalf("reply: %v", reply)
+				}
+			} else {
+				if got, _ := reply["url"].(string); reply["type"] != "agent.remote_control" || reply["agentId"] != "a1" || got != tc.after {
+					t.Fatalf("reply: %v", reply)
+				}
+				m := observer.recv()
+				if m["type"] != "agent.update" {
+					t.Fatalf("update: %v", m)
+				}
+				if got, _ := m["agent"].(map[string]any)["remoteUrl"].(string); got != tc.after {
+					t.Fatalf("update: got %v, want remoteUrl %q", m, tc.after)
+				}
+			}
+			connect(tc.after)
+		})
 	}
 }
 
