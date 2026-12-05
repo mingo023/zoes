@@ -370,22 +370,6 @@ struct CloudTokensTests {
         await #expect(throws: CloudError.signedOut) { try await refused.withAPI { try await other.machines(access: $0) } }
     }
 
-    @Test("choosing a route PUTs it, with the machine to move the slot from, and a full relay names its holders")
-    func route() async throws {
-        let http = StubAPI.session { request in
-            if request.url?.path() == "/token" { return (200, #"{"access_token":"a.b.c","expires_in":900}"#) }
-            let body = String(data: request.httpBodyStream.map(readAll) ?? Data(), encoding: .utf8) ?? ""
-            if body.contains(#""from":"gone""#) { return (409, #"{"error":"relay_full","relay":["h2","h3"]}"#) }
-            if body.contains(#""route":"relay""#) { return (200, #"{"machines":[],"relay":{"used":1,"limit":2}}"#) }
-            return (404, #"{"error":"not_found"}"#)
-        }
-        let client = CloudClient(api: api, session: http)
-        #expect(try await client.route(.relay, for: "h1", from: "h2", access: "t").relay == RelayUsage(used: 1))
-        #expect(StubAPI.seen == ["PUT /machines/h1/route"])
-        await #expect(throws: CloudError.relayFull(holders: ["h2", "h3"])) { try await client.route(.relay, for: "h1", from: "gone", access: "t") }
-        await #expect(throws: CloudError.refused(status: 404, code: "not_found")) { try await client.route(.network, for: "h1", access: "t") }
-    }
-
     @Test("GET /account decodes the login and provider")
     func profile() async throws {
         let http = StubAPI.session { _ in (200, #"{"login":"lena-okafor","provider":"github","created_at":"2026-12-02T00:00:00Z"}"#) }

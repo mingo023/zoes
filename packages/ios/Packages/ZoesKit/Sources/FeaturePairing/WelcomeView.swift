@@ -20,7 +20,7 @@ struct WelcomeView: View {
 
     private static let points = [Point(icon: .bell, title: "Know when a session needs you"), Point(icon: .lock, title: "Private link over Tailscale")]
     private static let cloudPoints = [
-        Point(icon: .bell, title: "Know when a session needs you"), Point(icon: .remote, title: "Reach each machine on your network or by Zoes relay"),
+        Point(icon: .bell, title: "Know when a session needs you"), Point(icon: .remote, title: "Reach each machine on your network"),
     ]
 
     var body: some View {
