@@ -57,7 +57,7 @@ struct CloudSection: View {
                     .buttonStyle(.plain)
                 }
             }
-            Text("Phones don't use a slot. Add a machine from Zoes on your Mac, or run \(Text("pocketd login").font(.system(size: 12, design: .monospaced))) on it.")
+            Text("Phones don't use a slot. Add a machine from Zoes on your Mac, or run \(Text("pocketd login").font(.system(size: 13, design: .monospaced))) on it.")
                 .font(Typography.meta).foregroundStyle(Palette.text2.color).padding(.top, Space.s).padding(.horizontal, Space.xs)
         }
     }

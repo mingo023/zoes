@@ -103,7 +103,7 @@ struct PadSidebar: View {
                     SidebarChevron(open: isOpen)
                 }
                 .padding(.horizontal, Space.m)
-                .frame(height: 36)
+                .frame(height: 40)
                 .background(Palette.fill2.color, in: RoundedRectangle(cornerRadius: Radius.small, style: .continuous))
                 .contentShape(Rectangle())
             }

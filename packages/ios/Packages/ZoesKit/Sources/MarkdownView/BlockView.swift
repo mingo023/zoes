@@ -284,7 +284,7 @@ struct FootnotesView: View {
     let metrics: Metrics
 
     var body: some View {
-        let small = Metrics.of(.chat, scale: metrics.body / 14 * 0.9)
+        let small = Metrics.of(.chat, scale: metrics.body / 17 * 0.9)
         VStack(alignment: .leading, spacing: small.itemGap) {
             Rectangle().fill(Palette.line.color).frame(height: 1).padding(.bottom, 4)
             ForEach(notes, id: \.number) { note in

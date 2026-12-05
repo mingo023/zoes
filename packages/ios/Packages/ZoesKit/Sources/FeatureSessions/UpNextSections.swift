@@ -87,7 +87,7 @@ private struct AnswerRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Space.xxs) {
             HStack(spacing: Space.s) {
-                Text(SessionText.subject(request)).font(.system(size: 11, design: .monospaced)).foregroundStyle(Palette.text2.color)
+                Text(SessionText.subject(request)).font(.system(size: 12, design: .monospaced)).foregroundStyle(Palette.text2.color)
                     .lineLimit(1).truncationMode(.tail).frame(maxWidth: .infinity, alignment: .leading)
                 Button("Deny") { answer(.deny) }.buttonStyle(.action(.secondary, size: .small))
                 Button("Approve") { answer(.allow) }.buttonStyle(.action(.primary, size: .small))
