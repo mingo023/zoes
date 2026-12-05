@@ -45,6 +45,35 @@ Hitch counts vary between runs of the same build; run a scenario three times bef
 - **A Live Activity start blocked the main thread ~0.7 s** in ActivityKit's synchronous XPC; it now runs off it. `-check live-activity` starts one as a Mac turning busy would: the call returns in 0.2–1.2 ms, no frame gap over 17 ms, and the activity runs. It needs the app's push entitlement, so sign the build (ad hoc on a simulator: `CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO DEVELOPMENT_TEAM=`); unsigned, ActivityKit refuses a push-token request (`PermissionsError 3`).
 - **`select-text`** (run by name) is the Select Text sheet over the 258 KB document: ~200 ms to open, scroll p95 ~4–5 ms, no hitches.
 
+## Opening a chat, and slow links
+
+`chat-open` (run by name) mounts a chat with nothing loaded, then lands its first page as one update (`UIBENCH_ITEMS`, 500 by default); `chat-reopen` pushes a chat whose store holds 500 items, pops it and pushes it again. `zoes-bench` prints a timeline page's encoded size: 80 items are 15 KB (71 KB with 2 KB tool outputs), 496 are 98 KB (453 KB). Real pages carry tool outputs up to 64 KB each, so they run larger.
+
+iPhone 17 simulator, iOS 27.0, Release `BENCH`, base (`origin/main` plus these scenes) and new installed in turn, medians of 3 rounds:
+
+| Scenario | Base | New |
+|---|---:|---:|
+| chat-open, landing frame (500 items) | 209 ms | 193 ms |
+| chat-open, landing frame (80 items) | 193 ms | 181 ms |
+| chat-open, scroll max (500 items) | 18.4 ms | 11.2 ms |
+| chat-reopen, push / pop / push max | 538 ms | 575 ms |
+| chat-5000, scroll max | 37.6 ms | 30.9 ms |
+| chat-agents, scroll max / hitches | 31.1 ms / 3 | 22.7 ms / 0 |
+| chat-5000 / chat-agents, load | 721–736 / 745–824 ms | 779–827 / 826–879 ms |
+
+Loads of the chat scenes moved by +50–100 ms in one run and by less than their spread in another (base 752–826, new 798–823 for chat-5000); read them as noise until a device says otherwise.
+
+What changed:
+
+- **The first page is 80 items, not 500**, so the first paint waits on about a sixth of the bytes: at 1 Mbps 71 KB is ~0.6 s against ~3.6 s for 453 KB, at 256 kbps ~2 s against ~14 s. Older items page in as the reader scrolls up. A reconnect, or a chat already holding items, still asks for 500, as the gap rule drops what's held when more than a page was missed.
+- **The transcript mounts once its rows exist**, with a spinner until then, so the bottom anchor applies to real rows and the chat opens at its end. The older-page spinner loads only once the list has sat at its end, so the first layout doesn't pull 500 more items at once.
+- **The last 6 chats left stay in memory** (`HostModel.retainedChats`): going back into one shows what it held on the first frame and refreshes underneath. A chat that was hidden while the link dropped checks for a gap from the newest seq it held then.
+- **A slow reply isn't thrown away.** Timeline pages, prompts, stops and answers wait 60 s instead of 20, and a request whose timer runs out while bytes still arrive gets it again, up to 3× in all. A first page that fails is tried once more, then shows Retry; an older page that fails shows Load earlier. Before, a page that outlasted 20 s left the chat blank with nothing to tap.
+- **A healthy socket survives Wi-Fi flapping next to cellular:** an interface change redials only when the socket's own interface left, and otherwise checks the link.
+- **Fewer redraws:** an idle chat's 1 s ticker no longer touches `session`, finished reveals are dropped, the pin's spacer is read only by the end of the list, the chat store is made before the screen's first pass, the phone shell's keyboard, path and Up next reads sit in leaves, and Home rows keep their identity through a status change.
+
+What is left: pushing a chat is still one 190–575 ms frame on the simulator. On the Mac harness it spreads over rows (~40 ms), the composer (~40 ms, the settings pills most) and a fixed ~40 ms, with no single hot spot; the iOS-only candidates (pickers attached eagerly, first `UITextView`) need Instruments on a device. On pocketd, the keepalive ping can kill a socket while a large page drains, and a long timeline write holds up the next request.
+
 ## How `zoes-bench ui` measures
 
 Each scenario runs in its own process (so memory is its own) and hosts the public entry view (`ChatView`, `GitView`, `FilesView`) in an `NSHostingView` inside an offscreen, ordered-in window at phone size (393×852; the split diff at 1024×768).
