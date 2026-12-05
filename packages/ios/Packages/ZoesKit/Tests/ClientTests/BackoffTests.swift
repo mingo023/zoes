@@ -80,6 +80,15 @@ struct RevivalTests {
         #expect(Revival.onPath(online: true, satisfied: true, interfacesChanged: false) == .verify)
     }
 
+    @Test("a changed set redials only when the socket's own interface left it")
+    func socketInterface() {
+        #expect(Revival.onPath(online: true, satisfied: true, interfacesChanged: true, socketInterfaceGone: false) == .verify)
+        #expect(Revival.onPath(online: true, satisfied: true, interfacesChanged: true, socketInterfaceGone: true) == .redial)
+        #expect(Revival.interfaceGone("pdp_ip0", available: ["pdp_ip0"]) == false)
+        #expect(Revival.interfaceGone("en0", available: ["pdp_ip0"]))
+        #expect(Revival.interfaceGone(nil, available: ["pdp_ip0"]))
+    }
+
     @Test("a route back to an offline link dials now")
     func offlineOnPath() {
         #expect(Revival.onPath(online: false, satisfied: true, interfacesChanged: false) == .reconnect)
