@@ -18,7 +18,7 @@ use tungstenite::{Message, WebSocket};
 #[cfg(windows)]
 use uds_windows::UnixStream;
 
-/// Why a stop or queue change the socket never took failed.
+/// Why a request the socket never took failed.
 const UNSENT: &str = "Lost the connection to pocketd";
 /// How long a pocketd may take to answer the websocket handshake, and to take each write after it, before a host's link counts as lost.
 const STALL: Duration = Duration::from_secs(5);
@@ -337,7 +337,7 @@ impl Requests {
     }
 }
 
-/// The event for a prompt, stop or queue change `m` that failed for `reason`; none for other messages.
+/// The failure event for requests that the app tracks.
 pub(super) fn refused(m: &Value, reason: &str) -> Option<Event> {
     let field = |key: &str| m[key].as_str().unwrap_or_default().to_string();
     let queue_failed = |text: Option<String>| Some(Event::QueueFailed { agent: field("agentId"), reason: reason.into(), text });
@@ -347,6 +347,7 @@ pub(super) fn refused(m: &Value, reason: &str) -> Option<Event> {
         "queue.cancel" | "queue.reorder" | "queue.send_now" => queue_failed(None),
         "agent.prompt" => Some(Event::PromptFailed { agent: field("agentId"), request: field("id"), reason: reason.into() }),
         "agent.interrupt" => Some(Event::InterruptFailed { agent: field("agentId"), reason: reason.into() }),
+        "agent.remote_control" => Some(Event::RemoteControl { agent: field("agentId"), url: Err(reason.into()) }),
         _ => None,
     }
 }
@@ -748,7 +749,7 @@ mod tests {
     }
 
     #[test]
-    fn a_prompt_or_stop_the_socket_never_took_fails_and_nothing_else_does() {
+    fn a_prompt_or_stop_the_socket_never_took_reports_failure() {
         let unsent = json!({"type": "agent.prompt", "id": "prompt-1", "agentId": "a1", "text": "Fix it"});
         assert!(
             matches!(refused(&unsent, UNSENT), Some(Event::PromptFailed { agent, request, reason }) if agent == "a1" && request == "prompt-1" && reason == UNSENT)
@@ -756,6 +757,14 @@ mod tests {
         let stop = json!({"type": "agent.interrupt", "id": "interrupt-1", "agentId": "a1"});
         assert!(matches!(refused(&stop, UNSENT), Some(Event::InterruptFailed { agent, reason }) if agent == "a1" && reason == UNSENT));
         assert!(refused(&json!({"type": "agent.compact", "id": "compact", "agentId": "a1"}), UNSENT).is_none());
+    }
+
+    #[test]
+    fn a_remote_control_request_the_socket_never_took_fails() {
+        let (tx, rx) = channel();
+        assert!(Outbox::from(tx).remote_control("a1", true));
+        let request = rx.try_recv().unwrap();
+        assert!(matches!(refused(&request, UNSENT), Some(Event::RemoteControl { agent, url: Err(reason) }) if agent == "a1" && reason == UNSENT));
     }
 
     #[test]

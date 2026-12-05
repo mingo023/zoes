@@ -15,6 +15,7 @@ mod switch_agent;
 use super::question::{self, Wizard};
 use crate::composer::model_menu::focus_search;
 use crate::composer::{Draft, Held, Menu};
+use crate::delegated::RemoteRequestError;
 use crate::desktop::Desktop;
 use crate::desktop::chrome::id;
 use crate::explorer::toast::Notice;
@@ -892,10 +893,15 @@ impl Desktop {
     }
 
     pub(crate) fn chat_request_remote_control(&mut self, agent: &str, on: bool, cx: &mut Context<Self>) {
-        if !self.agents.observe_only() && self.delegated.request_remote(agent, on) {
-            self.outbox.remote_control(agent, on);
-            cx.notify();
+        if self.agents.observe_only() {
+            return;
         }
+        let text = match self.delegated.request_remote(&self.outbox, agent, on) {
+            Ok(()) => return cx.notify(),
+            Err(RemoteRequestError::Pending) => "A Remote Control request is already pending.",
+            Err(RemoteRequestError::Unsent) => "Couldn't send the Remote Control request.",
+        };
+        self.show_notice(Notice::InChat { agent: agent.into(), icon: "warning", text: text.into() }, cx);
     }
 
     /// Remote Control's answer for `agent`'s chat: its link goes to the clipboard and the footer says so.
@@ -935,10 +941,7 @@ impl Desktop {
             (Local::Btw, question) => self.chat_btw_ask(agent, question, cx),
             (Local::Mcp, query) => self.manage_mcp(agent, query, cx),
             (Local::RemoteControl, arg) => match remote_control_on(arg) {
-                Some(on) => {
-                    self.delegated.request_remote(agent, on);
-                    self.outbox.remote_control(agent, on);
-                }
+                Some(on) => self.chat_request_remote_control(agent, on, cx),
                 None => self.show_notice(Notice::InChat { agent: agent.into(), icon: "warning", text: "/remote-control takes on or off.".into() }, cx),
             },
         }

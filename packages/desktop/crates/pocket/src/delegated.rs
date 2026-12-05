@@ -18,12 +18,19 @@ use agents::delegations::{Delegation, Phase};
 use agents::hosts::Link;
 use gpui_kit::*;
 use hosts::Host;
+use hosts::session::Outboxes;
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
 struct Slot<V> {
     view: Entity<V>,
     _sub: Subscription,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum RemoteRequestError {
+    Pending,
+    Unsent,
 }
 
 pub(crate) struct DelegatedState {
@@ -57,13 +64,16 @@ impl DelegatedState {
         }
     }
 
-    pub(crate) fn request_remote(&mut self, agent: &str, on: bool) -> bool {
+    pub(crate) fn request_remote(&mut self, outbox: &Outboxes, agent: &str, on: bool) -> Result<(), RemoteRequestError> {
         let remote = self.remote.entry(agent.to_string()).or_default();
         if remote.pending.is_some() {
-            return false;
+            return Err(RemoteRequestError::Pending);
+        }
+        if !outbox.remote_control(agent, on) {
+            return Err(RemoteRequestError::Unsent);
         }
         remote.pending = Some(on);
-        true
+        Ok(())
     }
 
     pub(crate) fn remote_answered(&mut self, agent: &str, on: Option<bool>) {
@@ -229,13 +239,15 @@ impl Desktop {
 
 #[cfg(test)]
 mod tests {
-    use super::{DelegatedState, session_link, shown, unasked, unlisted_host, unreachable_host};
+    use super::{DelegatedState, RemoteRequestError, session_link, shown, unasked, unlisted_host, unreachable_host};
     use crate::fleet::Links;
     use agents::Summary;
     use agents::delegations::Delegation;
     use agents::hosts::{Failure, Link, Target};
     use hosts::Host;
+    use hosts::session::Outboxes;
     use std::collections::HashSet;
+    use std::sync::mpsc::{TryRecvError, channel};
 
     fn child(id: &str, parent: &str, relationship: &str) -> Summary {
         Summary { id: id.into(), parent: parent.into(), relationship: relationship.into(), ..Default::default() }
@@ -260,11 +272,12 @@ mod tests {
     #[test]
     fn remote_control_keeps_the_last_confirmed_state_until_a_new_reply_or_reconnect() {
         let mut state = DelegatedState::new();
-        assert!(state.request_remote("local", true));
-        assert!(!state.request_remote("local", false));
+        let (tx, _rx) = channel();
+        let outbox = Outboxes::new(tx.into());
+        assert_eq!(state.request_remote(&outbox, "local", true), Ok(()));
         assert_eq!(state.remote["local"].confirmed, None);
         state.remote_answered("local", Some(true));
-        assert!(state.request_remote("local", false));
+        assert_eq!(state.request_remote(&outbox, "local", false), Ok(()));
         state.remote_answered("local", None);
         assert_eq!(state.remote["local"].confirmed, Some(true));
         assert_eq!(state.remote["local"].pending, None);
@@ -272,6 +285,42 @@ mod tests {
         state.reconnected(Some("devbox"));
         assert!(!state.remote.contains_key("devbox/remote"));
         assert_eq!(state.remote["local"].confirmed, Some(true));
+    }
+
+    #[test]
+    fn a_pending_remote_control_request_blocks_a_second_send() {
+        let mut state = DelegatedState::new();
+        let (tx, rx) = channel();
+        let outbox = Outboxes::new(tx.into());
+        assert_eq!(state.request_remote(&outbox, "a1", true), Ok(()));
+        assert_eq!(state.request_remote(&outbox, "a1", false), Err(RemoteRequestError::Pending));
+        assert_eq!(rx.try_recv().unwrap()["enabled"], true);
+        assert_eq!(rx.try_recv(), Err(TryRecvError::Empty));
+        assert_eq!(state.remote["a1"].pending, Some(true));
+    }
+
+    #[test]
+    fn an_unsent_remote_control_request_leaves_the_switch_available() {
+        let mut state = DelegatedState::new();
+        let (local, _local_rx) = channel();
+        let outbox = Outboxes::new(local.into());
+        let agent = "devbox/a1";
+        state.remote_answered(agent, Some(true));
+
+        assert_eq!(state.request_remote(&outbox, agent, false), Err(RemoteRequestError::Unsent));
+        let (closed, closed_rx) = channel();
+        drop(closed_rx);
+        outbox.add("devbox", closed.into());
+        assert_eq!(state.request_remote(&outbox, agent, false), Err(RemoteRequestError::Unsent));
+        assert_eq!(state.remote[agent].pending, None);
+        assert_eq!(state.remote[agent].confirmed, Some(true));
+
+        let (host, host_rx) = channel();
+        outbox.add("devbox", host.into());
+        assert_eq!(state.request_remote(&outbox, agent, false), Ok(()));
+        let request = host_rx.try_recv().unwrap();
+        assert_eq!(request["agentId"], "a1");
+        assert_eq!(request["enabled"], false);
     }
 
     #[test]
