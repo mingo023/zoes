@@ -500,6 +500,17 @@ func TestAFollowUpToAGoalsTurnSteersIt(t *testing.T) {
 	snk.wait(t, "tool_start:shell:shell:sleep 9", "steer:also this")
 }
 
+func TestAnItemBetweenTurnsLeavesTheNextPromptANewTurn(t *testing.T) {
+	srv, _, snk, _ := open(t, emptyThread)
+	srv.Push("turn/started", nil, `{"threadId":"th1","turn":{"id":"t1","items":[],"status":"inProgress"}}`)
+	srv.Push("item/started", nil, `{"threadId":"th1","turnId":"t1","item":`+prompt+`}`)
+	srv.Push("turn/completed", nil, `{"threadId":"th1","turn":{"id":"t1","items":[],"status":"completed"}}`)
+	srv.Push("item/completed", nil, `{"threadId":"th1","turnId":"t1","item":{"type":"agentMessage","id":"a1","text":"late"}}`)
+	srv.Push("turn/started", nil, `{"threadId":"th1","turn":{"id":"t2","items":[],"status":"inProgress"}}`)
+	srv.Push("item/started", nil, `{"threadId":"th1","turnId":"t2","item":`+next+`}`)
+	snk.wait(t, "user:run it", "result:true:0:", "assistant_text:late", "user:next")
+}
+
 func TestThePromptAfterAResumedTurnEndedStartsANewTurn(t *testing.T) {
 	srv, snk := resumedWith(t, steered, false)
 	srv.Push("item/started", nil, `{"threadId":"th1","turnId":"t2","item":`+next+`}`)
