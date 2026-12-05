@@ -49,6 +49,9 @@ type Session struct {
 	// started before then would show only its tail, so its completion shows it.
 	midTurn bool
 	live    map[string]bool // messages started since replay
+	// asked is whether the turn under way has shown its prompt: codex echoes
+	// a prompt sent mid-turn into it, a steer that leaves its calls running.
+	asked bool
 	// thread is the one followed. Its sub-agents' threads send on the same
 	// connection; agents maps each to the call that spawned it.
 	thread string
@@ -235,6 +238,7 @@ func (s *Session) replay(r resumed) {
 		s.reconcile(r.Thread.Turns)
 	} else {
 		for _, t := range r.Thread.Turns {
+			s.asked = false
 			s.replayItems(t, "")
 			if t.Status != "inProgress" {
 				s.turnDone(t, false)
@@ -242,6 +246,7 @@ func (s *Session) replay(r resumed) {
 			s.midTurn = t.Status == "inProgress"
 		}
 	}
+	s.asked = prompted(r.Thread.Turns)
 	for _, f := range s.queued {
 		f()
 	}
@@ -283,6 +288,15 @@ func (s *Session) reconcile(turns []turn) {
 			}
 		}
 	}
+}
+
+// prompted is whether a turn is under way at resume and already shows its prompt.
+func prompted(turns []turn) bool {
+	if len(turns) == 0 {
+		return false
+	}
+	t := turns[len(turns)-1]
+	return t.Status == "inProgress" && slices.ContainsFunc(t.Items, func(it item) bool { return it.Type == "userMessage" })
 }
 
 func settled(it item, t turn) bool {
@@ -340,6 +354,7 @@ func (s *Session) Notify(method string, params json.RawMessage) {
 			s.sink.Apply(timeline.Event{Kind: "assistant_text", Text: p.Delta})
 		case "turn/completed":
 			s.midTurn = false
+			s.asked = false
 			s.turnDone(p.Turn, true)
 		case "thread/name/updated":
 			if p.ThreadName != nil {
@@ -425,7 +440,12 @@ func (s *Session) started(it item, parent string) {
 				parts = append(parts, c.Text)
 			}
 		}
-		s.apply(parent, timeline.Event{Kind: "user", Text: strings.Join(parts, "\n")})
+		e := timeline.Event{Kind: "user", Text: strings.Join(parts, "\n")}
+		if parent == "" {
+			e.Steer = s.asked
+			s.asked = true
+		}
+		s.apply(parent, e)
 	case "commandExecution", "fileChange", "mcpToolCall", "webSearch":
 		name, detail := tool(it)
 		s.details[it.ID] = detail
