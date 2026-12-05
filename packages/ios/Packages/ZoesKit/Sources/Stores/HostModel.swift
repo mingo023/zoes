@@ -36,7 +36,7 @@ public final class HostModel: Identifiable {
     public let files: FilesStore
     public let push: PushStore
     /// One per chat on a stack, keyed by agent id; a chat's store goes once its screen is popped or its session closes.
-    public private(set) var chats: [String: ChatStore] = [:]
+    @ObservationIgnored public private(set) var chats: [String: ChatStore] = [:]
     /// The Mac has sent its session list since this host was made, so a session it lacks is gone.
     public private(set) var agentsListed = false
 
