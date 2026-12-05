@@ -236,7 +236,7 @@ fn group(heading: Option<&str>, rows: Vec<AnyElement>, note: Option<&str>) -> Di
         .flex()
         .flex_col()
         .children(heading.map(|h| div().px(px(12.)).pb(px(7.)).text_size(px(12.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT_3).child(h.to_string())))
-        .child(div().flex().flex_col().rounded(px(12.)).bg(FILL_1).shadow(vec![ui::ring(SEPARATOR, 0.5)]).children(rows))
+        .child(div().flex().flex_col().rounded(px(12.)).bg(SURFACE).border(px(0.5)).border_color(SEPARATOR).children(rows))
         .children(note.map(|n| div().px(px(12.)).pt(px(7.)).text_size(px(12.)).text_color(TEXT_4).child(n.to_string())))
 }
 
@@ -610,7 +610,7 @@ impl Render for RepoForm {
             .border_color(if more { SEPARATOR.into() } else { transparent_black() })
             .child(scroll)
             .vertical_scrollbar(handle);
-        ui::pop(div().w(px(600.)).max_h(max_h).pt(px(14.)).pb(px(20.)).flex().flex_col().gap(px(14.)))
+        ui::sheet(div().w(px(600.)).max_h(max_h).pt(px(14.)).pb(px(20.)).flex().flex_col().gap(px(14.)))
             .rounded(px(R_DIALOG))
             .occlude()
             .child(header.px(px(18.)))
@@ -699,6 +699,7 @@ impl Desktop {
     }
 
     pub(crate) fn add_repo(&mut self, path: String, cfg: RepoConfig, window: &mut Window, cx: &mut Context<Self>) {
+        let added = !self.store.projects.contains(&path);
         self.store.add(&path);
         self.store.repos.insert(path.clone(), cfg);
         self.store.save();
@@ -711,6 +712,10 @@ impl Desktop {
         if self.screen != Screen::Settings {
             self.select_project(path, cx);
         } else {
+            if added {
+                let host = crate::accounts::host_of(Some(&path));
+                self.settings.update(cx, |s, cx| s.follow_added(host, window, cx));
+            }
             self.sync_settings(cx);
             self.settings.update(cx, |s, cx| s.load_dev_urls(window, cx));
         }
