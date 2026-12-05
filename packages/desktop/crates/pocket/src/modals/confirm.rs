@@ -250,6 +250,8 @@ pub(crate) enum Sheet {
 pub(crate) struct ConfirmSheet {
     confirm: Option<Confirm>,
     sheet: Option<Sheet>,
+    /// Opened by an answer rather than a click, so an Enter typed as it lands was meant for something else.
+    arrived: bool,
     /// Where the page starts, which a Machines dialog centres over.
     pub(crate) page_left: f32,
 }
@@ -266,6 +268,12 @@ impl ConfirmSheet {
     pub(crate) fn ask(&mut self, confirm: Confirm) {
         self.confirm = Some(confirm);
         self.sheet = None;
+        self.arrived = false;
+    }
+
+    fn arrive(&mut self, confirm: Confirm) {
+        self.ask(confirm);
+        self.arrived = true;
     }
 
     pub(crate) fn kind(&self) -> Option<&Confirm> {
@@ -282,7 +290,7 @@ impl ConfirmSheet {
     }
 
     pub(crate) fn takes_enter(&self, key: &Keystroke) -> bool {
-        self.confirm.as_ref().is_some_and(|c| enter_confirms(key, c))
+        !self.arrived && self.confirm.as_ref().is_some_and(|c| enter_confirms(key, c))
     }
 
     pub(crate) fn accept(&mut self, cx: &mut Context<Self>) {
@@ -465,6 +473,12 @@ impl Desktop {
         self.overlay = Some(Overlay::Confirm);
     }
 
+    /// Asks without the user having asked, as when pocketd's answer brings the sheet.
+    pub(crate) fn arrive(&mut self, confirm: Confirm, cx: &mut Context<Self>) {
+        self.confirm.update(cx, |c, _| c.arrive(confirm));
+        self.overlay = Some(Overlay::Confirm);
+    }
+
     pub(crate) fn hold_confirm(&mut self, confirm: Confirm, cx: &mut Context<Self>) {
         self.confirm.update(cx, |c, _| c.ask(confirm));
     }
@@ -607,7 +621,7 @@ impl Desktop {
 
 #[cfg(test)]
 mod tests {
-    use super::{Busy, Confirm, ConfirmText, FileStat, Takes, enter_confirms};
+    use super::{Busy, Confirm, ConfirmSheet, ConfirmText, FileStat, Takes, enter_confirms};
     use crate::removal::Removal;
     use gpui_kit::Keystroke;
 
@@ -628,6 +642,18 @@ mod tests {
         assert!(enter_confirms(&enter, &Confirm::DeleteWorktree { removal: removal.clone(), takes: Default::default() }));
         let teardown = Confirm::TeardownFailed { failed: removal.tree.clone(), removal, tail: String::new() };
         assert!(!enter_confirms(&enter, &teardown), "a sheet that arrives on its own");
+    }
+
+    #[test]
+    fn enter_does_not_take_a_worktree_sheet_that_arrived_with_pocketds_answer() {
+        let enter = Keystroke::parse("enter").unwrap();
+        let removal = Removal { project: "/p".into(), tree: "/t".into(), branch: None, delete_branch: false, teardown: true };
+        let delete = || Confirm::DeleteWorktree { removal: removal.clone(), takes: Default::default() };
+        let mut sheet = ConfirmSheet::default();
+        sheet.arrive(delete());
+        assert!(!sheet.takes_enter(&enter));
+        sheet.ask(delete());
+        assert!(sheet.takes_enter(&enter), "opened at the click");
     }
 
     #[test]

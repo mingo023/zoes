@@ -227,7 +227,7 @@ impl Desktop {
                 return self.delete_worktree(Removal { delete_branch: false, ..removal }, cx);
             }
             if self.overlay.is_none() && !self.removals.running(&removal.tree) {
-                self.ask(Confirm::DeleteWorktree { removal, takes }, cx);
+                self.arrive(Confirm::DeleteWorktree { removal, takes }, cx);
             }
         } else {
             match refill(open.as_ref(), self.removals.running(&removal.tree), removal) {
