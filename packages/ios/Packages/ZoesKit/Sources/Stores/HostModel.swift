@@ -37,7 +37,7 @@ public final class HostModel: Identifiable {
     public let push: PushStore
     /// One per chat on a stack, keyed by agent id; a chat's store goes once its session closes, or once it is among
     /// the oldest of the chats whose screens were popped past `retainedChats`.
-    public private(set) var chats: [String: ChatStore] = [:]
+    @ObservationIgnored public private(set) var chats: [String: ChatStore] = [:]
     static let retainedChats = 6
     /// Agents whose chat screen is gone but whose store is kept, oldest release first.
     @ObservationIgnored private var released: [String] = []
