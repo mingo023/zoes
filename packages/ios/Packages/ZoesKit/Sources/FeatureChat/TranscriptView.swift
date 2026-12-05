@@ -225,7 +225,8 @@ struct TranscriptView: View {
                 }
                 .onChange(of: ids.first) { old, _ in keepTop(old) }
                 .overlay(alignment: .bottom) { JumpOverlay(floating: floating) { toEnd() } }
-                .overlay(alignment: .top) { StickyOverlay(store: store, floating: floating) { pinToTop($0) } }
+                // Clipped: a card the next prompt pushes up slides out under the list's top, not over the header.
+                .overlay(alignment: .top) { StickyOverlay(store: store, floating: floating) { pinToTop($0) }.clipped() }
             }
         }
     }

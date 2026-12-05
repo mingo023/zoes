@@ -4,46 +4,27 @@ import Domain
 import SwiftUI
 import Wire
 
-/// A chat agent's account, when the Mac has several for its provider: its name and peak usage, opening on its usage and
-/// a page to switch.
+/// A chat agent's account, when the Mac has several for its provider: its usage, and a page to switch.
 @MainActor
-struct AccountChip: View {
+struct AccountPanel: View {
     let accounts: [Account]
     let current: Account
     let provider: String
     let machine: String
     let switchTo: (String) -> Void
-    @State private var open = false
+    let close: () -> Void
     @State private var switching = false
 
     static func peak(_ a: Account) -> Double { max(a.fiveHour?.pct ?? 0, a.week?.pct ?? 0) }
 
     var body: some View {
-        Button {
-            switching = false
-            open = true
-        } label: {
-            HStack(spacing: 5) {
-                BrandMark(provider, size: 10)
-                Text(current.name).lineLimit(1)
-                UsageBar(pct: Self.peak(current)).frame(width: 22)
-                Text("\(Int(Self.peak(current)))%").monospacedDigit()
-            }
-            .font(.system(size: 12))
-            .foregroundStyle(Palette.text3.color)
-            .frame(minHeight: 24)
-            .contentShape(Rectangle())
+        ZStack {
+            if switching { switchPage.motionTransition(.offset(x: 48).combined(with: .opacity)) } else { usagePage.motionTransition(.offset(x: -48).combined(with: .opacity)) }
         }
-        .buttonStyle(.plain)
-        .popover(isPresented: $open) {
-            ZStack {
-                if switching { switchPage.motionTransition(.offset(x: 48).combined(with: .opacity)) } else { usagePage.motionTransition(.offset(x: -48).combined(with: .opacity)) }
-            }
-            .animation(.easeOut(duration: 0.24), value: switching)
-            .padding(Space.m)
-            .frame(width: 300)
-            .presentationCompactAdaptation(.popover)
-        }
+        .animation(.easeOut(duration: 0.24), value: switching)
+        .padding(Space.m)
+        .frame(width: 300)
+        .presentationCompactAdaptation(.popover)
     }
 
     private var usagePage: some View {
@@ -97,7 +78,7 @@ struct AccountChip: View {
             ForEach(accounts) { a in
                 Button {
                     switchTo(a.id)
-                    open = false
+                    close()
                 } label: {
                     HStack(spacing: 8) {
                         Image(systemName: "checkmark").opacity(a.id == current.id ? 1 : 0)

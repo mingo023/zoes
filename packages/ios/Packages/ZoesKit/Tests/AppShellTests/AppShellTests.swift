@@ -381,6 +381,7 @@ struct TabBarVisibilityTests {
     @Test("a chat hides the bar, and the pull request list and a tab's root keep it")
     func otherScreens() {
         #expect(PhoneRoot.hidesTabBar(.chat(mac: "mbp", agentId: "a1")))
+        #expect(PhoneRoot.hidesTabBar(.changes(mac: "mbp", tree: "/w")))
         #expect(!PhoneRoot.hidesTabBar(.pullRequests(mac: "mbp", project: "/p")))
         #expect(!PhoneRoot.hidesTabBar(nil))
     }

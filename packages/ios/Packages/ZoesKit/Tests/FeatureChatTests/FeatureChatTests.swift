@@ -133,7 +133,7 @@ struct ToolRowTests {
         #expect(tools.contains { $0.verb == "Bash" && $0.arg.contains("pnpm test wallet") })
     }
 
-    @Test("edits and commands open while their phase is live, failures always, reads never")
+    @Test("edits open while their phase is live, failures always, reads and commands never")
     func opens() {
         let all = calls(WalletChat.running)
         let edit = all.first { $0.name == "Edit" }!
@@ -143,6 +143,7 @@ struct ToolRowTests {
         #expect(RowBuilder.opens(edit, live: true))
         #expect(!RowBuilder.opens(edit, live: false))
         #expect(!RowBuilder.opens(read, live: true))
+        #expect(!RowBuilder.opens(all.first { $0.name == "Bash" }!, live: true))
         #expect(RowBuilder.opens(failed, live: false))
     }
 

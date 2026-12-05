@@ -68,7 +68,7 @@ struct InlineText {
     }
 
     private func font(_ marks: Marks, mono: Bool = false) -> Font {
-        let size = mono ? style.size * 0.84 : style.size
+        let size = mono ? style.size * 0.78 : style.size
         var font = Font.system(size: size, weight: marks.bold ? .semibold : style.weight, design: mono ? .monospaced : .default)
         if marks.italic { font = font.italic() }
         return font

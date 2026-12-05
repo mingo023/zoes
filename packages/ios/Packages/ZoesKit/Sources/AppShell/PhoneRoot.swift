@@ -13,10 +13,14 @@ struct PhoneRoot: View {
     var body: some View {
         let _ = BodyCount.hit("PhoneRoot")
         // Only the shown tab is built, so a hidden one's screens get onDisappear and stop streaming; its path stays in `navigator`.
+        let bar = !typing && !Self.hidesTabBar(navigator.path(navigator.tab).last)
         PhoneSection(app: app, navigator: navigator, tab: navigator.tab).id(navigator.tab)
-            // An inset, not a sibling: hiding the bar then leaves the stack's frame alone, which UIKit grows only after a push ends.
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                PhoneTabBar(app: app, navigator: navigator, typing: typing)
+            // Lists scroll on under the glass bar and stop clear of it. The margin reaches every screen's scroll view, pushed
+            // ones too; the safe-area inset it replaces left lists' ends under the bar.
+            .contentMargins(.bottom, bar ? TabBar.height : 0, for: .scrollContent)
+            // An overlay, not a sibling: hiding the bar then leaves the stack's frame alone, which UIKit grows only after a push ends.
+            .overlay(alignment: .bottom) {
+                if bar { PhoneTabBar(app: app, navigator: navigator) }
             }
         #if os(iOS)
             .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in typing = true }
@@ -24,10 +28,11 @@ struct PhoneRoot: View {
         #endif
     }
 
-    /// A session takes the screen, as the composer sits where the tab bar would; a pull request's merge bar sits there too.
+    /// Screens with their own bar where the tab bar would float: a session's composer, a pull request's merge bar, the
+    /// commit box and a diff's actions.
     nonisolated static func hidesTabBar(_ route: Route?) -> Bool {
         switch route {
-        case .chat, .subAgent, .pullRequest, .reviewThreads: true
+        case .chat, .subAgent, .pullRequest, .reviewThreads, .changes, .diff: true
         default: false
         }
     }
@@ -42,19 +47,16 @@ struct PhoneRoot: View {
     }
 }
 
-/// Reads the path, the keyboard and the Up next count here, so a push, a keyboard toggle or a status change redraws the bar alone.
+/// Reads the Up next count here, so a status change redraws the bar alone.
 @MainActor
 private struct PhoneTabBar: View {
     let app: AppModel
     let navigator: Navigator
-    let typing: Bool
 
     var body: some View {
-        if !typing && !PhoneRoot.hidesTabBar(navigator.path(navigator.tab).last) {
-            TabBar(PhoneRoot.items(upNext: navigator.host(in: app)?.sessions.upNext.count ?? 0), selected: navigator.tab.title) { id in
-                Haptics.tap()
-                navigator.tab = PhoneRoot.tab(id)
-            }
+        TabBar(PhoneRoot.items(upNext: navigator.host(in: app)?.sessions.upNext.count ?? 0), selected: navigator.tab.title) { id in
+            Haptics.tap()
+            navigator.tab = PhoneRoot.tab(id)
         }
     }
 }

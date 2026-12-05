@@ -37,6 +37,7 @@ struct ComposerView: View {
     @State private var fullHeight: CGFloat = 0
     @State private var editing = false
     @State private var attachSource: AttachSource?
+    @State private var accountOpen = false
     @State private var confirmingFull = false
     #if os(iOS)
         @State private var selection: TextSelection?
@@ -282,7 +283,12 @@ struct ComposerView: View {
                     overlay = nil
                     attachSource = s
                 }
-            })
+            } + (account.map { _, current in
+                [ChatMenuItem(title: "Account", hint: "\(current.name) · \(Int(AccountPanel.peak(current)))% used", icon: .gauge) {
+                    overlay = nil
+                    accountOpen = true
+                }]
+            } ?? []))
             .menuTransition(.bottomLeading, reduce: reduceMotion)
         case .goal?:
             if let goal = store.summary?.goal { goalMenu(goal).menuTransition(.bottomLeading, reduce: reduceMotion) }
@@ -433,7 +439,9 @@ struct ComposerView: View {
                 .padding(.vertical, -PromptEditor.inset)
                 .clipped()
                 .overlay(alignment: .topLeading) {
-                    if store.draft.text.isEmpty { Text(placeholder).foregroundStyle(Palette.text3.color).allowsHitTesting(false) }
+                    if store.draft.text.isEmpty {
+                        Text(placeholder).foregroundStyle(Palette.text3.color).padding(.leading, PromptEditor.lead).allowsHitTesting(false)
+                    }
                 }
         } else {
             #if os(iOS)
@@ -470,7 +478,13 @@ struct ComposerView: View {
             }
             .buttonStyle(.plain)
             .disabled(store.armed)
-            .accessibilityLabel("Attach images")
+            .accessibilityLabel("Attach or switch account")
+            .popover(isPresented: $accountOpen, arrowEdge: .bottom) {
+                if let (agent, current) = account {
+                    AccountPanel(accounts: providerAccounts(agent), current: current, provider: agent.provider, machine: machine,
+                                 switchTo: { store.switchAccount($0) }, close: { accountOpen = false })
+                }
+            }
             ViewThatFits(in: .horizontal) {
                 settings(.all)
                 settings(.noEffort)
@@ -551,19 +565,17 @@ struct ComposerView: View {
 
     @ViewBuilder
     private var footer: some View {
-        let account = store.summary.flatMap { $0.chatOnly == true ? currentAccount($0).map { ($0, $1) } : nil }
-        if store.notice != nil || account != nil {
-            HStack(spacing: Space.s) {
-                if let (agent, current) = account {
-                    AccountChip(accounts: providerAccounts(agent), current: current, provider: agent.provider, machine: machine) { store.switchAccount($0) }
-                }
-                Spacer(minLength: 0)
-                if let notice = store.notice { Text(notice).foregroundStyle(Palette.amber.color).lineLimit(2) }
-            }
-            .font(.system(size: 12))
-            .foregroundStyle(Palette.text3.color)
-            .padding(.horizontal, Space.xs)
+        if let notice = store.notice {
+            Text(notice).foregroundStyle(Palette.amber.color).lineLimit(2)
+                .font(.system(size: 12))
+                .frame(maxWidth: .infinity, alignment: .trailing)
+                .padding(.horizontal, Space.xs)
         }
+    }
+
+    /// The agent and the account it runs on, for a chat agent on a Mac with several accounts for its provider.
+    private var account: (AgentSummary, Account)? {
+        store.summary.flatMap { $0.chatOnly == true ? currentAccount($0) : nil }
     }
 
     private func providerAccounts(_ agent: AgentSummary) -> [Account] {
@@ -635,7 +647,8 @@ extension View {
 private struct EditorLines: ViewModifier {
     func body(content: Content) -> some View {
         if #available(iOS 26, macOS 26, *) {
-            content.lineHeight(.exact(points: BubbleBody.lineHeight))
+            // The text view's margins narrow its lines, so it wraps sooner than a `Text` as wide.
+            content.lineHeight(.exact(points: BubbleBody.lineHeight)).padding(.horizontal, PromptEditor.lead)
         } else {
             content
         }
