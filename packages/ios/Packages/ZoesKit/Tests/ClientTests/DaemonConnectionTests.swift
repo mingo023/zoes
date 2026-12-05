@@ -346,14 +346,13 @@ struct DaemonConnectionTests {
         let server = try await TestServer { peer, frame in
             switch frame.message {
             case .hello: peer.send(ServerFrame(id: frame.id, .helloOk(helloOk)))
-            default: peer.sendSlowly(ServerFrame(id: frame.id, .agentCommands(.init(agentId: big, commands: []))), pieces: 25, over: .milliseconds(500))
+            default: peer.sendSlowly(ServerFrame(id: frame.id, .agentCommands(.init(agentId: big, commands: []))), pieces: 40, over: .milliseconds(800))
             }
         }
         defer { server.stop() }
         let (connection, recorder) = await connect(server)
         defer { Task { await connection.stop() } }
         #expect(await recorder.wait { $0.contains(where: \.isConnected) })
-        // 500 ms of reply against a 300 ms timeout, re-armed at most twice (900 ms), so a busy machine keeps 400 ms spare.
         let reply = try await connection.request(.agentCommands(.init(agentId: "a")), timeout: .milliseconds(300))
         #expect(reply == .agentCommands(.init(agentId: big, commands: [])))
     }
