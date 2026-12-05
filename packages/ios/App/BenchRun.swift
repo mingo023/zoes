@@ -42,6 +42,8 @@ final class BenchDriver {
     /// The mark of the update run on the last tick, whose frame this tick times.
     private var marking: String?
     private var marked: [String: [Double]] = [:]
+    /// The worst frame between marked ones, where work a mark put off lands.
+    private var unmarked = 0.0
 
     private enum Phase {
         case streaming(Int)
@@ -87,7 +89,7 @@ final class BenchDriver {
         if last != 0 {
             let cpu = Double(now - last) / 1e6
             let late = link.timestamp - lastStamp > (link.targetTimestamp - link.timestamp) * 1.5
-            if let mark = marking { marked[mark, default: []].append(cpu) }
+            if let mark = marking { marked[mark, default: []].append(cpu) } else if case .streaming = phase, !marked.isEmpty { unmarked = max(unmarked, cpu) }
             marking = nil
             switch phase {
             case .streaming:
@@ -142,7 +144,8 @@ final class BenchDriver {
             "IOSBENCH", scenario.name, String(format: "load %.0f ms", load), "stream cpu p50/p95/max \(stream.line())",
             "scroll cpu p50/p95/max \(scroll.line()) over \(Int(moved)) pt, ending \(Int(fromEnd)) pt above the end", String(format: "memory %.0f MB", Self.footprint()),
             "\(UIScreen.main.maximumFramesPerSecond) Hz",
-        ] + marked.keys.sorted().map { Self.markLine($0, marked[$0]!) }).joined(separator: "|")
+        ] + marked.keys.sorted().map { Self.markLine($0, marked[$0]!) } + (marked.isEmpty ? [] : [String(format: "unmarked max %.1f ms", unmarked)]))
+            .joined(separator: "|")
         print(line)
         NSLog("%@", line)
         exit(0)
