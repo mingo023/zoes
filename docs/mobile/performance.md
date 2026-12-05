@@ -63,11 +63,20 @@ iPhone 17 simulator, iOS 27.0, Release `BENCH`, base (`origin/main` plus these s
 
 Frame times are flat within noise: the scroll maxima are the worst of three runs, not a win, and the chat loads moved +50–100 ms in one run and by less than their spread in another (base 752–826, new 798–823 for chat-5000). `chat-reopen` can't show the kept stores, as both builds hold the page before the first push; `HostModelTests` pins that. Held on screen (`UIBENCH_HOLD`), `chat-open` at 80 and 500 items opens at its end in both builds, with no older-page spinner at first paint.
 
-The gains are in what the phone waits on, not frame time. The seconds below are worked out from the fixture's bytes, not timed over a throttled link.
+The gains are in what the phone waits on, not frame time. `SLOWLINK=1 swift test --filter SlowLinkMeasure` times it: a real `DaemonConnection` and `ChatStore` (and `HostModel` for the reopen) against a loopback socket that answers after 150 ms each way at a capped bandwidth, over a 2000-item chat with 2 KB tool outputs, until the first rows fold. Base is `origin/main` with the same file dropped in.
+
+| Link | Base: first page | Base: rows after | New: first page | New: rows after |
+|---|---:|---:|---:|---:|
+| 1 Mbps | 500 items, 468 KB | 3965 ms | 80 items, 74 KB | 746 ms |
+| 256 kbps | 500 items, 468 KB | 15148 ms | 80 items, 74 KB | 2524 ms |
+| 128 kbps | 500 items, 468 KB | never: the 20 s timeout drops the reply | 80 items, 74 KB | 4933 ms |
+| Back out and into the same chat, 256 kbps | | 15130 ms (a new store fetches again) | | 0 ms (the kept store) |
+
+`UIBENCH_CYCLES=n` makes `chat-reopen` push and pop n times with idle frames between, for `sample`: a push and pop together keep the main thread busy ~100 ms on the simulator, a fifth of it a lazy-stack placement that the sticky card's write in `laidOut` triggers. Moving that write out of layout only moved the placement, and once kept the main thread busy for the whole run, so it stays.
 
 What changed:
 
-- **The first page is 80 items, not 500**, so the first paint waits on about a sixth of the bytes: at 1 Mbps 71 KB is ~0.6 s against ~3.6 s for 453 KB, at 256 kbps ~2 s against ~14 s. Older items page in as the reader scrolls up. A reconnect, or a chat already holding items, still asks for 500, as the gap rule drops what's held when more than a page was missed.
+- **The first page is 80 items, not 500**, so the first paint waits on about a sixth of the bytes (table above). Older items page in as the reader scrolls up. A reconnect, or a chat already holding items, still asks for 500, as the gap rule drops what's held when more than a page was missed.
 - **The transcript mounts once its rows exist**, with a spinner until then, so the bottom anchor applies to real rows and the chat opens at its end. The older-page spinner loads only once the list has sat at its end, so the first layout doesn't pull 500 more items at once.
 - **The last 6 chats left stay in memory** (`HostModel.retainedChats`): going back into one shows what it held on the first frame and refreshes underneath. A chat that was hidden while the link dropped checks for a gap from the newest seq it held then.
 - **A slow reply isn't thrown away.** Timeline pages, prompts, stops and answers wait 60 s instead of 20, and a request whose timer runs out while bytes still arrive gets it again, up to 3× in all. A first page that fails is tried once more, then shows Retry; an older page that fails shows Load earlier. Before, a page that outlasted 20 s left the chat blank with nothing to tap.

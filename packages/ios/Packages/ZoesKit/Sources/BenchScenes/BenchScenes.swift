@@ -141,7 +141,12 @@ public enum BenchScenes {
         store.flush()
         let nav = BenchPath([])
         let chat = Route.chat(mac: Sample.mac, agentId: agentId)
-        let updates: [@MainActor () -> Void] = [{ nav.routes = [chat] }, { nav.routes = [] }, { nav.routes = [chat] }]
+        var updates: [@MainActor () -> Void] = [{ nav.routes = [chat] }, { nav.routes = [] }, { nav.routes = [chat] }]
+        // `UIBENCH_CYCLES`: that many pushes and pops, each followed by idle frames so its transition ends, for sampling.
+        if let cycles = Int(ProcessInfo.processInfo.environment["UIBENCH_CYCLES"] ?? "") {
+            let idle = [@MainActor () -> Void](repeating: {}, count: 45)
+            updates = (0..<cycles).flatMap { _ in [{ nav.routes = [chat] }] + idle + [{ nav.routes = [] }] + idle }
+        }
         return Screen(view: AnyView(BenchStack(host: host, nav: nav)), updates: updates)
     }
 
