@@ -25,8 +25,8 @@ impl Remote {
         }
     }
 
-    fn on(self) -> bool {
-        self.pending.or(self.confirmed).unwrap_or(false)
+    fn switch_state(self) -> Option<bool> {
+        self.pending.or(self.confirmed)
     }
 
     fn color(self) -> Token {
@@ -324,25 +324,28 @@ pub(super) fn context(face: &Face, usage: Usage) -> Div {
 }
 
 pub(super) fn remote_row(remote: Remote, writable: bool, toggle: impl Fn(&bool, &mut Window, &mut App) + 'static) -> Div {
-    let on = remote.on();
-    let pending = remote.pending.is_some();
-    let control = div()
-        .id("session-remote-toggle")
-        .role(Role::Switch)
-        .aria_label("Remote control")
-        .aria_toggled(if on { Toggled::True } else { Toggled::False })
-        .w(px(30.))
-        .h(px(17.))
-        .p(px(2.))
-        .rounded_full()
-        .flex()
-        .justify_between()
-        .bg(if on { TEXT } else { FILL_4 })
-        .opacity(if pending { 0.5 } else { 1. })
-        .when(on, |d| d.child(div().flex_1()))
-        .child(div().size(px(13.)).rounded_full().bg(if on { POPOVER } else { TEXT_3 }))
-        .when(!on, |d| d.child(div().flex_1()))
-        .when(!pending && writable, |d| d.cursor_pointer().on_click(move |_, window, cx| toggle(&!on, window, cx)));
+    let state = remote.switch_state();
+    let control = match state {
+        Some(on) => div()
+            .id("session-remote-toggle")
+            .role(Role::Switch)
+            .aria_label("Remote control")
+            .aria_toggled(if on { Toggled::True } else { Toggled::False })
+            .w(px(30.))
+            .h(px(17.))
+            .p(px(2.))
+            .rounded_full()
+            .flex()
+            .justify_between()
+            .bg(if on { TEXT } else { FILL_4 })
+            .opacity(if remote.pending.is_some() { 0.5 } else { 1. })
+            .when(on, |d| d.child(div().flex_1()))
+            .child(div().size(px(13.)).rounded_full().bg(if on { POPOVER } else { TEXT_3 }))
+            .when(!on, |d| d.child(div().flex_1())),
+        None if writable => button("session-remote-toggle").px(px(6.)).aria_label("Turn on Remote Control").child("Turn on"),
+        None => div().id("session-remote-status").text_color(TEXT_3).child("Status unknown"),
+    }
+    .when(remote.pending.is_none() && writable, |d| d.cursor_pointer().on_click(move |_, window, cx| toggle(&(state != Some(true)), window, cx)));
     section()
         .h(px(40.))
         .px(px(14.))
@@ -353,7 +356,7 @@ pub(super) fn remote_row(remote: Remote, writable: bool, toggle: impl Fn(&bool, 
         .text_color(TEXT_2)
         .child("Remote control")
         .child(div().flex_1())
-        .when(pending, |d| d.child(div().text_color(TEXT_3).child(if on { "Turning on…" } else { "Turning off…" })))
+        .children(remote.pending.map(|on| div().text_color(TEXT_3).child(if on { "Turning on…" } else { "Turning off…" })))
         .child(control)
 }
 
@@ -364,12 +367,12 @@ mod tests {
     use agents::delegations::Phase;
 
     #[test]
-    fn remote_control_is_hidden_for_an_unsupported_provider_and_begins_off_for_a_supported_one() {
+    fn remote_control_is_hidden_for_an_unsupported_provider_and_begins_unknown_for_a_supported_one() {
         let known = Some(Remote { confirmed: Some(true), pending: None });
         assert!(remote_for("codex", known).is_none());
-        let fresh = remote_for("claude", None).unwrap();
-        assert!(!fresh.on());
-        assert!(remote_for("claude", known).unwrap().on());
+        assert_eq!(remote_for("claude", None).unwrap().switch_state(), None);
+        assert_eq!(remote_for("claude", known).unwrap().switch_state(), Some(true));
+        assert_eq!(Remote { confirmed: Some(true), pending: Some(false) }.switch_state(), Some(false));
     }
 
     #[test]

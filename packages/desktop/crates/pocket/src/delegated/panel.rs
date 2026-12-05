@@ -300,13 +300,11 @@ enum Page {
 #[derive(Default)]
 struct Popover {
     open: bool,
-    outside_pressed: bool,
 }
 
 impl Popover {
     fn set(&mut self, open: bool) {
         self.open = open;
-        self.outside_pressed = false;
     }
 
     fn scrolled(&mut self, away: bool) -> bool {
@@ -317,16 +315,8 @@ impl Popover {
         close
     }
 
-    fn press_outside(&mut self) {
-        self.outside_pressed = self.open;
-    }
-
-    fn release_outside(&mut self) -> bool {
-        let close = self.open && self.outside_pressed;
-        if close {
-            self.set(false);
-        }
-        close
+    fn press_outside(&mut self) -> bool {
+        std::mem::replace(&mut self.open, false)
     }
 }
 
@@ -825,25 +815,13 @@ impl Render for PanelView {
                 .overflow_hidden()
                 .opacity(spread)
                 .when(self.popover.open, |d| {
-                    d.occlude()
-                        .on_hover(cx.listener(|this, hovered, _, _| this.hovered = *hovered))
-                        .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, _| this.popover.outside_pressed = false))
-                        // Keep the rendered targets stable until the outside click is delivered.
-                        .on_mouse_down_out(cx.listener(|this, event: &MouseDownEvent, window, cx| {
-                            if event.button == MouseButton::Left {
-                                this.popover.press_outside();
-                            } else {
+                    d.occlude().on_hover(cx.listener(|this, hovered, _, _| this.hovered = *hovered)).on_mouse_down_out(cx.listener(
+                        |this, _: &MouseDownEvent, window, cx| {
+                            if this.popover.press_outside() {
                                 this.set_open(false, window, cx);
                             }
-                        }))
-                        .on_mouse_up_out(
-                            MouseButton::Left,
-                            cx.listener(|this, _, window, cx| {
-                                if this.popover.release_outside() {
-                                    this.set_open(false, window, cx);
-                                }
-                            }),
-                        )
+                        },
+                    ))
                 })
                 .child(content)
         });
@@ -1307,15 +1285,12 @@ mod tests {
     }
 
     #[test]
-    fn an_outside_press_closes_an_open_panel_after_the_release() {
+    fn an_outside_press_closes_an_open_panel_immediately() {
         let mut panel = Popover::default();
         panel.set(true);
-        assert!(!panel.release_outside(), "a release alone leaves a freshly opened panel alone");
-        panel.press_outside();
-        assert!(panel.open, "the pressed target stays laid out");
-        assert!(panel.release_outside());
+        assert!(panel.press_outside());
         assert!(!panel.open);
-        assert!(!panel.release_outside());
+        assert!(!panel.press_outside());
     }
 
     #[test]
