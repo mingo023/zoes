@@ -61,7 +61,9 @@ iPhone 17 simulator, iOS 27.0, Release `BENCH`, base (`origin/main` plus these s
 | chat-agents, scroll max / hitches | 31.1 ms / 3 | 22.7 ms / 0 |
 | chat-5000 / chat-agents, load | 721–736 / 745–824 ms | 779–827 / 826–879 ms |
 
-Loads of the chat scenes moved by +50–100 ms in one run and by less than their spread in another (base 752–826, new 798–823 for chat-5000); read them as noise until a device says otherwise.
+Frame times are flat within noise: the scroll maxima are the worst of three runs, not a win, and the chat loads moved +50–100 ms in one run and by less than their spread in another (base 752–826, new 798–823 for chat-5000). `chat-reopen` can't show the kept stores, as both builds hold the page before the first push; `HostModelTests` pins that. Held on screen (`UIBENCH_HOLD`), `chat-open` at 80 and 500 items opens at its end in both builds, with no older-page spinner at first paint.
+
+The gains are in what the phone waits on, not frame time. The seconds below are worked out from the fixture's bytes, not timed over a throttled link.
 
 What changed:
 
@@ -69,10 +71,9 @@ What changed:
 - **The transcript mounts once its rows exist**, with a spinner until then, so the bottom anchor applies to real rows and the chat opens at its end. The older-page spinner loads only once the list has sat at its end, so the first layout doesn't pull 500 more items at once.
 - **The last 6 chats left stay in memory** (`HostModel.retainedChats`): going back into one shows what it held on the first frame and refreshes underneath. A chat that was hidden while the link dropped checks for a gap from the newest seq it held then.
 - **A slow reply isn't thrown away.** Timeline pages, prompts, stops and answers wait 60 s instead of 20, and a request whose timer runs out while bytes still arrive gets it again, up to 3× in all. A first page that fails is tried once more, then shows Retry; an older page that fails shows Load earlier. Before, a page that outlasted 20 s left the chat blank with nothing to tap.
-- **A healthy socket survives Wi-Fi flapping next to cellular:** an interface change redials only when the socket's own interface left, and otherwise checks the link.
-- **Fewer redraws:** an idle chat's 1 s ticker no longer touches `session`, finished reveals are dropped, the pin's spacer is read only by the end of the list, the chat store is made before the screen's first pass, the phone shell's keyboard, path and Up next reads sit in leaves, and Home rows keep their identity through a status change.
+- **Fewer redraws** (from reading the code; no bench isolates them): an idle chat's 1 s ticker no longer touches `session`, finished reveals are dropped, the pin's spacer is read only by the end of the list, the chat store is made before the screen's first pass, the phone shell's keyboard, path and Up next reads sit in leaves, and Home rows keep their identity through a status change.
 
-What is left: pushing a chat is still one 190–575 ms frame on the simulator. On the Mac harness it spreads over rows (~40 ms), the composer (~40 ms, the settings pills most) and a fixed ~40 ms, with no single hot spot; the iOS-only candidates (pickers attached eagerly, first `UITextView`) need Instruments on a device. On pocketd, the keepalive ping can kill a socket while a large page drains, and a long timeline write holds up the next request.
+What is left: no smoother navigation was measured; pushing a chat is still one 190–575 ms frame on the simulator. On the Mac harness it spreads over rows (~40 ms), the composer (~40 ms, the settings pills most) and a fixed ~40 ms, with no single hot spot; the iOS-only candidates (pickers attached eagerly, first `UITextView`) need Instruments on a device. On pocketd, the keepalive ping can kill a socket while a large page drains, and a long timeline write holds up the next request.
 
 ## How `zoes-bench ui` measures
 
