@@ -282,6 +282,17 @@ struct HomeTests {
         #expect(items.count == section.trees.count + section.trees.reduce(0) { $0 + $1.sessions.count })
     }
 
+    @Test("a row's id ignores a status change, so the row isn't recreated")
+    func itemIds() throws {
+        let section = try #require(host.homeList().sections.first)
+        var changed = section.trees
+        for i in changed.indices { changed[i].rollUp = HomeList.RollUp(status: .failed, count: 9) }
+        let before = ProjectScope.items(section.trees)
+        let after = ProjectScope.items(changed)
+        #expect(before.map(\.id) == after.map(\.id))
+        #expect(Set(before.map(\.id)).count == before.count)
+    }
+
     @Test("a tree's line names it, with its branch where the two differ")
     func treeName() {
         let tree = HomeList.Tree(id: "/p", kind: .own, label: "Local 1", place: "main", sessions: [])
