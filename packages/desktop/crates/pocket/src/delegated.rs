@@ -37,8 +37,8 @@ pub(crate) struct DelegatedState {
     /// Each delegating chat's panel, by agent id.
     panels: HashMap<String, Entity<panel::PanelView>>,
     remote_pending: HashMap<String, bool>,
-    /// Successful enable replies from pocketds that only report state to the requester.
-    legacy_remote_on: HashSet<String>,
+    /// Successful toggle replies from pocketds that only report state to the requester.
+    legacy_remote: HashMap<String, bool>,
     crumbs: HashMap<String, Slot<child_view::Crumb>>,
     /// The chats whose delegations were asked for on this connection.
     asked: HashSet<String>,
@@ -57,7 +57,7 @@ impl DelegatedState {
         Self {
             panels: HashMap::new(),
             remote_pending: HashMap::new(),
-            legacy_remote_on: HashSet::new(),
+            legacy_remote: HashMap::new(),
             crumbs: HashMap::new(),
             asked: HashSet::new(),
             cleared: HashMap::new(),
@@ -80,34 +80,32 @@ impl DelegatedState {
 
     pub(crate) fn remote_answered(&mut self, agents: &Agents, agent: &str, on: Option<bool>) {
         self.remote_pending.remove(agent);
-        if !agents.reports_remote_control(agent) {
-            match on {
-                Some(true) => {
-                    self.legacy_remote_on.insert(agent.into());
-                }
-                Some(false) => {
-                    self.legacy_remote_on.remove(agent);
-                }
-                None => {}
-            }
+        if !agents.reports_remote_control(agent)
+            && let Some(on) = on
+        {
+            self.legacy_remote.insert(agent.into(), on);
         }
     }
 
     fn remote(&self, agents: &Agents, summary: &Summary) -> Option<session::Remote> {
         let id = &summary.id;
-        let legacy_on = !agents.reports_remote_control(id) && self.legacy_remote_on.contains(id);
-        session::remote_for(summary, self.remote_pending.get(id).copied(), legacy_on)
+        let confirmed = if agents.reports_remote_control(id) {
+            Some(summary.remote_url.as_deref().is_some_and(|url| !url.is_empty()))
+        } else {
+            self.legacy_remote.get(id).copied()
+        };
+        session::remote_for(&summary.provider, self.remote_pending.get(id).copied(), confirmed)
     }
 
     fn clear_settled(&mut self, list: &[Delegation]) {
         self.cleared.extend(list.iter().filter(|d| d.phase().settled()).map(|d| (d.task_id.clone(), d.settled_at)));
     }
 
-    /// Requests on the old connection are no longer pending. The new list gives the live state.
+    /// Drops pending requests and legacy replies from the previous connection.
     fn reconnected(&mut self, host: Option<&str>) {
         self.asked.clear();
         self.remote_pending.retain(|id, _| hosts::session::untag(id).0 != host);
-        self.legacy_remote_on.retain(|id| hosts::session::untag(id).0 != host);
+        self.legacy_remote.retain(|id, _| hosts::session::untag(id).0 != host);
     }
 
     /// Shows `agent` in its owner's tab, or the owner's own chat when it has a tab of its own.
