@@ -81,6 +81,15 @@ The gains are in what the phone waits on, not frame time. `SLOWLINK=1 swift test
 
 Reinstalling first adds a ~260 ms Metal pipeline compile to the first push under a sampler, but timed without one the first push costs about the same either way. On the Mac harness a push builds 31 rows: 14 at an estimated offset 20 rows above the end, then the 17 at the end, so about half are never seen. Mounting the composer's `UITextView` a frame later was tried before this timing existed and dropped as unmeasured.
 
+**Prewarm.** A second after the sessions show, unless a chat is already open, `ChatPrewarm` lays out a 12-item sample chat once, unseen, in the key window, then drops it. The first push then skips most of SwiftUI's and UIKit's first-use cost (`UIBENCH_PREWARM`, from Home, 6 cycles, 3 runs each):
+
+| | Prewarm frame | First push | Later pushes, p50 |
+|---|---|---|---|
+| Without | – | 538–609 ms | 143–157 ms |
+| With | 301–336 ms | 322–352 ms | 144–160 ms |
+
+The cost moves to one frame a second after launch, on Home. The sample's size doesn't matter (40 items cost the same), and building the chat through a pushed stack instead of a root saved nothing more.
+
 What changed:
 
 - **The first page is 80 items, not 500**, so the first paint waits on about a sixth of the bytes (table above). Older items page in as the reader scrolls up. A reconnect, or a chat already holding items, still asks for 500, as the gap rule drops what's held when more than a page was missed.
@@ -89,7 +98,7 @@ What changed:
 - **A slow reply isn't thrown away.** Timeline pages, prompts, stops and answers wait 60 s instead of 20, and a request whose timer runs out while bytes still arrive gets it again, up to 3× in all. A first page that fails is tried once more, then shows Retry; an older page that fails shows Load earlier. Before, a page that outlasted 20 s left the chat blank with nothing to tap.
 - **Fewer redraws** (from reading the code; no bench isolates them): an idle chat's 1 s ticker no longer touches `session`, finished reveals are dropped, the pin's spacer is read only by the end of the list, the chat store is made before the screen's first pass, the phone shell's keyboard, path and Up next reads sit in leaves, and Home rows keep their identity through a status change.
 
-What is left: no smoother navigation was measured; the first push is one ~560 ms frame on the simulator and each later push one ~145 ms frame. On the Mac harness it spreads over rows (~40 ms), the composer (~40 ms, the settings pills most) and a fixed ~40 ms, with no single hot spot; what is left of it is spread through SwiftUI's own layout and needs Instruments on a device. On pocketd, the keepalive ping can kill a socket while a large page drains, and a long timeline write holds up the next request.
+What is left: the first push is one ~340 ms frame on the simulator after the prewarm, and each later push one ~145 ms frame, about half of it rows, half of those built at an estimated offset and never seen. On the Mac harness it spreads over rows (~40 ms), the composer (~40 ms, the settings pills most) and a fixed ~40 ms, with no single hot spot; what is left of it is spread through SwiftUI's own layout and needs Instruments on a device. On pocketd, the keepalive ping can kill a socket while a large page drains, and a long timeline write holds up the next request.
 
 ## How `zoes-bench ui` measures
 
