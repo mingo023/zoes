@@ -142,7 +142,7 @@ struct RunNowSwipe<Content: View>: View {
             .background(alignment: .trailing) {
                 if offset < 0 {
                 HStack(spacing: 6) {
-                    Text("Run Now").font(.system(size: 13, weight: .semibold))
+                    Text("Run Now").font(.system(size: 14, weight: .semibold))
                     Icon.play.image(size: 16)
                 }
                 .foregroundStyle(.white)

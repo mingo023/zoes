@@ -90,7 +90,7 @@ public struct SearchBox<Content: View>: View {
         }
         .padding(.leading, Space.m)
         .padding(.trailing, Space.xs)
-        .frame(minHeight: 40)
+        .frame(minHeight: 44)
         .cardBackground()
     }
 }

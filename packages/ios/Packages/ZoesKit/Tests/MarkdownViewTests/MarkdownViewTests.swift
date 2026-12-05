@@ -161,14 +161,14 @@ import Testing
         #expect(DataImages.image("https://x.dev/a.png") == nil)
     }
 
-    @Test("a chat reads at the design's 15/22 with 12/18 code, and grows with the reader's text size")
+    @Test("a chat reads at the design's 17/24 with 13/19 code, and grows with the reader's text size")
     func metrics() {
         let chat = Metrics.of(.chat)
-        #expect((chat.body, chat.line) == (15, 22))
-        #expect(abs(chat.indent - 24) < 0.001)
-        #expect(chat.headings.map(\.size) == [20, 17, 15, 15])
-        #expect(chat.heading(6).line == 22)
-        #expect((chat.codeSize, chat.codeLine) == (12, 18))
+        #expect((chat.body, chat.line) == (17, 24))
+        #expect(abs(chat.indent - 27.2) < 0.001)
+        #expect(chat.headings.map(\.size) == [22, 19, 17, 17])
+        #expect(chat.heading(6).line == 24)
+        #expect((chat.codeSize, chat.codeLine) == (13, 19))
         #expect(Metrics.of(.chat, scale: Metrics.scale(.accessibility1)).body > 20)
     }
 }
