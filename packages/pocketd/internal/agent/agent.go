@@ -52,6 +52,9 @@ type RemoteController interface {
 	RemoteControl(enabled bool) (string, error)
 }
 
+// driverSlot identifies one installation, even when a driver is a value or is installed again.
+type driverSlot struct{ Driver }
+
 // TaskStopper is a driver that stops one of its agent's background tasks by id.
 type TaskStopper interface {
 	StopTask(id string) error
@@ -76,7 +79,7 @@ type Agent struct {
 	Timeline     *timeline.Timeline
 
 	mu              sync.Mutex
-	driver          Driver
+	driver          *driverSlot
 	remoteMu        sync.Mutex // serializes Remote Control requests from different clients
 	remoteEpoch     uint64     // changes when the process behind the agent is lost or replaced
 	remoteURL       string
@@ -201,7 +204,7 @@ func (r *Registry) Add(id, cwd, provider string, d Driver) *Agent {
 func (r *Registry) AddFunc(id, cwd, provider string, newDriver func(*Agent) Driver) *Agent {
 	t := now()
 	a := &Agent{id: id, cwd: cwd, provider: provider, hub: r.hub, reg: r, Timeline: timeline.New(), phase: "idle", attached: true, origin: "desktop", createdAt: t, updatedAt: t}
-	a.driver = newDriver(a)
+	a.driver = &driverSlot{newDriver(a)}
 	r.mu.Lock()
 	r.agents[id] = a
 	r.mu.Unlock()
@@ -238,7 +241,7 @@ type Restored struct {
 }
 
 func (r *Registry) Restore(x Restored, d Driver) *Agent {
-	a := &Agent{id: x.ID, cwd: x.Cwd, provider: x.Provider, hub: r.hub, reg: r, Timeline: timeline.New(), driver: d, terminal: x.Terminal,
+	a := &Agent{id: x.ID, cwd: x.Cwd, provider: x.Provider, hub: r.hub, reg: r, Timeline: timeline.New(), driver: &driverSlot{d}, terminal: x.Terminal,
 		conversation: x.Conversation, named: x.Named, fallback: x.Fallback, phase: cmp.Or(x.Phase, "idle"), unseenEnd: x.Done, failed: x.Failed, pinned: x.Pinned, account: x.Account, chatOnly: x.ChatOnly, attached: true,
 		origin: cmp.Or(x.Origin, "desktop"), createdAt: x.CreatedAt, updatedAt: now()}
 	if x.Seq > 0 {
@@ -354,28 +357,36 @@ func (a *Agent) Named() string {
 func (a *Agent) Driver() Driver {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	return a.driver
+	if a.driver == nil {
+		return nil
+	}
+	return a.driver.Driver
 }
 
 // SetDriver installs a new process. The returned function rolls back a failed replacement
 // if the waiting driver is still current.
 func (a *Agent) SetDriver(d Driver) func() {
-	var before Driver
+	installed := &driverSlot{d}
+	var before *driverSlot
 	var url string
 	var epoch uint64
 	a.update(false, func() {
 		before, url = a.driver, a.remoteURL
-		a.driver = d
+		a.driver = installed
 		a.remoteEpoch++
 		epoch = a.remoteEpoch
 		a.remoteURL = ""
 	})
 	return func() {
 		a.update(false, func() {
-			if a.remoteEpoch == epoch {
-				a.driver, a.remoteURL = before, url
-				a.remoteEpoch++
+			if a.driver != installed {
+				return
 			}
+			a.driver = before
+			if a.remoteEpoch == epoch {
+				a.remoteURL = url
+			}
+			a.remoteEpoch++
 		})
 	}
 }
@@ -775,19 +786,21 @@ func (a *Agent) SetPinned(pinned bool) {
 	a.update(false, func() { a.pinned = pinned })
 }
 
-// SetRemoteURL publishes the live process's Remote Control link with its summary.
-func (a *Agent) SetRemoteURL(url string) {
-	a.update(false, func() { a.remoteURL = url })
-}
-
 // RemoteControl runs the request and publishes its result before replying. A late result
 // from a process that exited or was replaced must never become the next process's link.
 func (a *Agent) RemoteControl(enabled bool) (string, error) {
 	a.mu.Lock()
-	rc, ok := a.driver.(RemoteController)
+	slot := a.driver
 	epoch, live := a.remoteEpoch, a.attached && !a.closed
 	a.mu.Unlock()
-	if !ok || !live {
+	if !live {
+		return "", errors.New("This session isn't running")
+	}
+	if slot == nil {
+		return "", errors.New("This agent has no Remote Control")
+	}
+	rc, ok := slot.Driver.(RemoteController)
+	if !ok {
 		return "", errors.New("This agent has no Remote Control")
 	}
 	a.remoteMu.Lock()

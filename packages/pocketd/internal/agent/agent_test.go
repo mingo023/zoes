@@ -124,8 +124,18 @@ func TestRemovePublishesClosed(t *testing.T) {
 	}
 }
 
+const remoteTestURL = "https://claude.ai/code/session_fixture"
+
+type remoteDriver struct{ fakeDriver }
+
+func (remoteDriver) RemoteControl(enabled bool) (string, error) {
+	if enabled {
+		return remoteTestURL, nil
+	}
+	return "", nil
+}
+
 func TestRemoteControlLinkFollowsTheLiveProcess(t *testing.T) {
-	const url = "https://claude.ai/code/session_fixture"
 	for _, tc := range []struct {
 		name   string
 		change func(*Registry, *Agent)
@@ -134,15 +144,17 @@ func TestRemoteControlLinkFollowsTheLiveProcess(t *testing.T) {
 		{"driver replaced", func(_ *Registry, a *Agent) { a.SetDriver(fakeDriver{}) }, ""},
 		{"detached", func(_ *Registry, a *Agent) { a.SetAttached(false) }, ""},
 		{"closed", func(r *Registry, a *Agent) { r.Remove(a.ID()) }, ""},
-		{"replacement failed", func(_ *Registry, a *Agent) { rollback := a.SetDriver(fakeDriver{}); rollback() }, url},
+		{"replacement failed", func(_ *Registry, a *Agent) { rollback := a.SetDriver(fakeDriver{}); rollback() }, remoteTestURL},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h := hub.New()
 			r := NewRegistry(h)
-			a := r.Add("a1", "/w", "claude", fakeDriver{})
+			a := r.Add("a1", "/w", "claude", remoteDriver{})
 			ch, _ := h.Subscribe()
-			a.SetRemoteURL(url)
-			if updates := drain(ch); len(updates) != 1 || updates[0].Agent.RemoteURL != url {
+			if _, err := a.RemoteControl(true); err != nil {
+				t.Fatal(err)
+			}
+			if updates := drain(ch); len(updates) != 1 || updates[0].Agent.RemoteURL != remoteTestURL {
 				t.Fatalf("setting the link sent %+v", updates)
 			}
 			tc.change(r, a)
@@ -156,27 +168,89 @@ func TestRemoteControlLinkFollowsTheLiveProcess(t *testing.T) {
 	}
 }
 
+func TestDriverRollbackDependsOnWhichDriverIsInstalled(t *testing.T) {
+	t.Run("detach and reattach still restore the old driver", func(t *testing.T) {
+		old := &remoteDriver{}
+		a := NewRegistry(hub.New()).Add("a1", "/w", "claude", old)
+		if _, err := a.RemoteControl(true); err != nil {
+			t.Fatal(err)
+		}
+		rollback := a.SetDriver(fakeDriver{})
+		a.SetAttached(false)
+		a.SetAttached(true)
+		rollback()
+		if a.Driver() != old || a.Summary().RemoteURL != "" {
+			t.Fatalf("driver = %T, RemoteURL = %q", a.Driver(), a.Summary().RemoteURL)
+		}
+	})
+	t.Run("a newer installation wins even with an equal driver value", func(t *testing.T) {
+		a := NewRegistry(hub.New()).Add("a1", "/w", "claude", remoteDriver{})
+		rollback := a.SetDriver(fakeDriver{})
+		a.SetDriver(fakeDriver{})
+		rollback()
+		if _, ok := a.Driver().(fakeDriver); !ok {
+			t.Fatalf("rollback replaced the newer driver with %T", a.Driver())
+		}
+	})
+}
+
 type delayedRemoteDriver struct {
-	fakeDriver
-	started, reply chan struct{}
+	remoteDriver
+	started chan bool
+	reply   chan struct{}
 }
 
-func (d delayedRemoteDriver) RemoteControl(bool) (string, error) {
-	close(d.started)
+func (d delayedRemoteDriver) RemoteControl(enabled bool) (string, error) {
+	d.started <- enabled
 	<-d.reply
-	return "https://claude.ai/code/session_old", nil
+	return d.remoteDriver.RemoteControl(enabled)
 }
 
-func TestAReplacedProcessCannotPublishItsLateRemoteControlReply(t *testing.T) {
-	d := delayedRemoteDriver{started: make(chan struct{}), reply: make(chan struct{})}
+func TestAProcessThatLeftCannotPublishItsLateRemoteControlReply(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		change func(*Agent)
+	}{
+		{"replaced", func(a *Agent) { a.SetDriver(fakeDriver{}) }},
+		{"detached", func(a *Agent) { a.SetAttached(false) }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d := delayedRemoteDriver{started: make(chan bool, 1), reply: make(chan struct{})}
+			a := NewRegistry(hub.New()).Add("a1", "/w", "claude", d)
+			done := make(chan error, 1)
+			go func() { _, err := a.RemoteControl(true); done <- err }()
+			<-d.started
+			tc.change(a)
+			close(d.reply)
+			if err := <-done; err == nil || a.Summary().RemoteURL != "" {
+				t.Fatalf("late reply returned %v and left %q", err, a.Summary().RemoteURL)
+			}
+		})
+	}
+}
+
+func TestRemoteControlSerializesRequestsForAnAgent(t *testing.T) {
+	d := delayedRemoteDriver{started: make(chan bool, 2), reply: make(chan struct{})}
+	t.Cleanup(func() { close(d.reply) })
 	a := NewRegistry(hub.New()).Add("a1", "/w", "claude", d)
-	done := make(chan error, 1)
-	go func() { _, err := a.RemoteControl(true); done <- err }()
+	enabled, disabled := make(chan error, 1), make(chan error, 1)
+	go func() { _, err := a.RemoteControl(true); enabled <- err }()
 	<-d.started
-	a.SetDriver(fakeDriver{})
-	close(d.reply)
-	if err := <-done; err == nil || a.Summary().RemoteURL != "" {
-		t.Fatalf("late reply returned %v and left %q", err, a.Summary().RemoteURL)
+	if a.remoteMu.TryLock() {
+		a.remoteMu.Unlock()
+		t.Fatal("the first request did not hold the agent's Remote Control lock while waiting for the driver")
+	}
+	go func() { _, err := a.RemoteControl(false); disabled <- err }()
+	d.reply <- struct{}{}
+	if err := <-enabled; err != nil {
+		t.Fatal(err)
+	}
+	if on := <-d.started; on || a.Summary().RemoteURL != remoteTestURL {
+		t.Fatalf("second request enabled = %t, RemoteURL = %q", on, a.Summary().RemoteURL)
+	}
+	d.reply <- struct{}{}
+	if err := <-disabled; err != nil || a.Summary().RemoteURL != "" {
+		t.Fatalf("disable returned %v and left %q", err, a.Summary().RemoteURL)
 	}
 }
 

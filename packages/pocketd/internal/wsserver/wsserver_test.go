@@ -369,7 +369,7 @@ type remoteTestDriver struct {
 }
 
 func (d *remoteTestDriver) RemoteControl(enabled bool) (string, error) {
-	if d.refuse {
+	if d.refuse && !enabled {
 		return "", errors.New("Remote Control refused")
 	}
 	if enabled {
@@ -380,19 +380,27 @@ func (d *remoteTestDriver) RemoteControl(enabled bool) (string, error) {
 
 func TestRemoteControlPublishesTheLinkAndKeepsTheDirectReply(t *testing.T) {
 	for _, tc := range []struct {
-		name            string
-		enabled, refuse bool
-		before, after   string
+		name                      string
+		enabled, refuse, detached bool
+		before, after, message    string
 	}{
-		{"on", true, false, "", remoteTestURL},
-		{"off", false, false, remoteTestURL, ""},
-		{"refused", false, true, remoteTestURL, remoteTestURL},
+		{"on", true, false, false, "", remoteTestURL, ""},
+		{"off", false, false, false, remoteTestURL, "", ""},
+		{"refused", false, true, false, remoteTestURL, remoteTestURL, "Remote Control refused"},
+		{"detached", true, false, true, "", "", "This session isn't running"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			reg, _, requester := setup(t)
 			a, _ := reg.Get("a1")
 			a.SetDriver(&remoteTestDriver{refuse: tc.refuse})
-			a.SetRemoteURL(tc.before)
+			if tc.before != "" {
+				if _, err := a.RemoteControl(true); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if tc.detached {
+				a.SetAttached(false)
+			}
 			requester.hello()
 
 			connect := func(want string) *phone {
@@ -425,8 +433,8 @@ func TestRemoteControlPublishesTheLinkAndKeepsTheDirectReply(t *testing.T) {
 			if reply["id"] != "r1" {
 				t.Fatalf("reply: %v", reply)
 			}
-			if tc.refuse {
-				if reply["type"] != "error" || reply["message"] != "Remote Control refused" {
+			if tc.message != "" {
+				if reply["type"] != "error" || reply["message"] != tc.message {
 					t.Fatalf("reply: %v", reply)
 				}
 			} else {
