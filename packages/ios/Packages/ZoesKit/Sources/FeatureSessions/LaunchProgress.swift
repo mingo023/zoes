@@ -84,7 +84,7 @@ struct LaunchProgress: View {
     }
 
     private static func where_(_ text: String) -> some View {
-        let mono = Font.system(size: 12, design: .monospaced)
+        let mono = Font.system(size: 13, design: .monospaced)
         let parts = text.components(separatedBy: " from ")
         return Group {
             if parts.count == 2 {
@@ -172,7 +172,7 @@ private struct LaunchSteps: View {
                             Text(TimeText.stopwatch(seconds: Int((ended ?? context.date).timeIntervalSince(started))))
                         }
                     }
-                    .font(.system(size: 12, design: .monospaced))
+                    .font(.system(size: 13, design: .monospaced))
                 }
             }
             .font(Typography.meta)

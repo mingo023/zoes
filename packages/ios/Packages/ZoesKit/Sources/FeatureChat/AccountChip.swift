@@ -29,7 +29,7 @@ struct AccountChip: View {
                 UsageBar(pct: Self.peak(current)).frame(width: 22)
                 Text("\(Int(Self.peak(current)))%").monospacedDigit()
             }
-            .font(.system(size: 11))
+            .font(.system(size: 12))
             .foregroundStyle(Palette.text3.color)
             .frame(minHeight: 24)
             .contentShape(Rectangle())
@@ -78,10 +78,10 @@ struct AccountChip: View {
                 Spacer()
                 Text("\(100 - Int(usage.pct))% remaining")
             }
-            .font(.system(size: 11)).monospacedDigit().foregroundStyle(Palette.text3.color)
+            .font(.system(size: 12)).monospacedDigit().foregroundStyle(Palette.text3.color)
             if let resets = usage.resetsAt {
                 Text("Resets in \(TimeText.elapsed(seconds: max(resets - Int(Date().timeIntervalSince1970), 0)))")
-                    .font(.system(size: 11)).foregroundStyle(Palette.text3.color)
+                    .font(.system(size: 12)).foregroundStyle(Palette.text3.color)
             }
         }
     }
@@ -108,7 +108,7 @@ struct AccountChip: View {
                                 if !a.signedIn { Text("Signed out").foregroundStyle(Palette.text3.color) }
                             }
                             Text("5h \(Int(a.fiveHour?.pct ?? 0))% · wk \(Int(a.week?.pct ?? 0))%")
-                                .font(.system(size: 11)).monospacedDigit().foregroundStyle(Palette.text3.color)
+                                .font(.system(size: 12)).monospacedDigit().foregroundStyle(Palette.text3.color)
                             UsageBar(pct: Self.peak(a))
                         }
                     }
@@ -118,7 +118,7 @@ struct AccountChip: View {
                 .buttonStyle(.plain)
                 .disabled(!a.signedIn || a.id == current.id)
             }
-            Text("Only \(AgentName.who(provider)) accounts on \(machine)").font(.system(size: 11)).foregroundStyle(Palette.text3.color)
+            Text("Only \(AgentName.who(provider)) accounts on \(machine)").font(.system(size: 12)).foregroundStyle(Palette.text3.color)
         }
     }
 }

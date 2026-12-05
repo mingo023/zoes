@@ -95,7 +95,7 @@ struct NewTerminalSheet: View {
         HStack(spacing: Space.m) {
             leading()
             Text(title)
-                .font(mono ? .system(size: 13.5, weight: .medium, design: .monospaced) : Typography.rowTitle)
+                .font(mono ? .system(size: 14, weight: .medium, design: .monospaced) : Typography.rowTitle)
                 .foregroundStyle(Palette.text.color)
                 .lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading)
