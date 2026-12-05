@@ -398,7 +398,7 @@ mod tests {
         agents.apply(hello(&["remote-control-state.v1"]));
         agents.apply_from(Some("old"), hello(&["summary.v2"]));
         agents.apply_from(Some("new"), hello(&["summary.v2", "remote-control-state.v1"]));
-        let legacy = Summary { id: "old/a1".into(), provider: "claude".into(), ..Summary::default() };
+        let legacy = Summary { id: "old/a1".into(), provider: "claude".into(), chat_only: true, ..Summary::default() };
         let mut modern = Summary { id: "new/a1".into(), ..legacy.clone() };
         let mut state = DelegatedState::new();
         let switch = |state: &DelegatedState, summary: &Summary| state.remote(&agents, summary).unwrap().switch_state();
@@ -422,6 +422,19 @@ mod tests {
         assert_eq!(switch(&state, &legacy), Some(true));
         state.reconnected(Some("old"));
         assert_eq!(switch(&state, &legacy), None);
+    }
+
+    #[test]
+    fn remote_control_is_available_only_for_a_claude_chat_session() {
+        let mut agents = Agents::default();
+        agents.apply(Event::Connected { scopes: vec![], caps: vec!["remote-control-state.v1".into()], version: String::new() });
+        let state = DelegatedState::new();
+        let terminal = Summary { id: "a1".into(), provider: "claude".into(), ..Summary::default() };
+        assert!(state.remote(&agents, &terminal).is_none());
+
+        let chat = Summary { id: "a2".into(), chat_only: true, ..terminal.clone() };
+        assert_eq!(state.remote(&agents, &chat).unwrap().switch_state(), Some(false));
+        assert!(state.remote(&Agents::default(), &terminal).is_none());
     }
 
     #[test]

@@ -88,6 +88,9 @@ impl DelegatedState {
     }
 
     fn remote(&self, agents: &Agents, summary: &Summary) -> Option<session::Remote> {
+        if !summary.chat_only {
+            return None;
+        }
         let id = &summary.id;
         let confirmed = if agents.reports_remote_control(id) {
             Some(summary.remote_url.as_deref().is_some_and(|url| !url.is_empty()))

@@ -238,12 +238,13 @@ type Restored struct {
 	Named, Phase string
 	Epoch, Seq   int64
 	Background   timeline.Background
+	RemoteURL    string // from a verified live handoff
 }
 
 func (r *Registry) Restore(x Restored, d Driver) *Agent {
 	a := &Agent{id: x.ID, cwd: x.Cwd, provider: x.Provider, hub: r.hub, reg: r, Timeline: timeline.New(), driver: &driverSlot{d}, terminal: x.Terminal,
 		conversation: x.Conversation, named: x.Named, fallback: x.Fallback, phase: cmp.Or(x.Phase, "idle"), unseenEnd: x.Done, failed: x.Failed, pinned: x.Pinned, account: x.Account, chatOnly: x.ChatOnly, attached: true,
-		origin: cmp.Or(x.Origin, "desktop"), createdAt: x.CreatedAt, updatedAt: now()}
+		origin: cmp.Or(x.Origin, "desktop"), createdAt: x.CreatedAt, updatedAt: now(), remoteURL: x.RemoteURL}
 	if x.Seq > 0 {
 		a.Timeline.Continue(x.Epoch, x.Seq)
 	}
@@ -365,10 +366,19 @@ func (a *Agent) Driver() Driver {
 
 // SetDriver installs a new process.
 func (a *Agent) SetDriver(d Driver) {
+	a.setDriver(d, "")
+}
+
+// ReattachDriver takes over the same running process and its carried Remote Control link.
+func (a *Agent) ReattachDriver(d Driver, remoteURL string) {
+	a.setDriver(d, remoteURL)
+}
+
+func (a *Agent) setDriver(d Driver, remoteURL string) {
 	a.update(false, func() {
 		a.driver = &driverSlot{d}
 		a.remoteEpoch++
-		a.remoteURL = ""
+		a.remoteURL = remoteURL
 	})
 }
 
@@ -862,7 +872,7 @@ func (a *Agent) SetOrigin(origin string) {
 	a.update(false, func() { a.origin = origin })
 }
 
-func (a *Agent) SetChatOnly() { a.update(false, func() { a.chatOnly = true }) }
+func (a *Agent) SetChatOnly(chatOnly bool) { a.update(false, func() { a.chatOnly = chatOnly }) }
 
 // SetBot names the Software house Bot the agent runs as; nil for none.
 func (a *Agent) SetBot(b *proto.Bot) { a.update(false, func() { a.bot = b }) }
