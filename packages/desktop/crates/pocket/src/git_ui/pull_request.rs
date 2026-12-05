@@ -250,6 +250,27 @@ pub(crate) fn gate_text(gate: Gate, base: &str) -> String {
     }
 }
 
+/// The merge card's heading for an open PR: its glyph, what holds the merge back or that nothing does, its colour, and why.
+pub(crate) fn merge_head(pr: &Pr) -> (&'static str, &'static str, Token, String) {
+    // Asked-for changes need a person, so they head the card over checks an agent can fix.
+    let gate = match pr.gate() {
+        Gate::ChecksFailed | Gate::ChecksRunning if pr.review == Review::ChangesRequested => Gate::ChangesRequested,
+        gate => gate,
+    };
+    match gate {
+        Gate::Ready => ("circle-check", "Ready to merge", SUCCESS_TEXT, gate_text(gate, &pr.base)),
+        Gate::Conflicts => ("warning", "Conflicts", FAILED_TEXT, gate_text(gate, &pr.base)),
+        Gate::ChecksFailed => ("circle-x", "Checks failed", FAILED_TEXT, format!("{} failed", plural(pr.checks.failed.into(), "check"))),
+        Gate::ChecksRunning => ("clock", "Checks pending", WAITING_TEXT, format!("{} in progress", plural(pr.checks.pending.into(), "check"))),
+        Gate::ChangesRequested | Gate::ReviewRequired => {
+            let asked = review_lines(pr).into_iter().find(|(r, _)| *r == Review::ChangesRequested).map(|(_, t)| t);
+            ("people", "Review required", WAITING_TEXT, asked.unwrap_or_else(|| gate_text(gate, &pr.base)))
+        }
+        Gate::Checking => ("clock", "Checking", TEXT_3, gate_text(gate, &pr.base)),
+        Gate::Blocked | Gate::Draft | Gate::Done => ("lock", "Can't merge yet", TEXT_3, gate_text(gate, &pr.base)),
+    }
+}
+
 /// What was handed to an agent since the PR's head last moved.
 #[derive(Debug, Default, PartialEq)]
 pub(crate) struct Sent {
@@ -631,13 +652,13 @@ pub(crate) struct PrSide {
     pub(crate) conversation_scroll: ScrollHandle,
     /// The worktree whose PR the composer writes.
     pub(crate) composing: Option<String>,
+    composer: composer::Composer,
     pub(crate) writing: bool,
     /// The worktree `gh` works for, and what its composer's or card's button says meanwhile.
     pub(crate) busy: Option<(String, &'static str)>,
     pub(crate) error: Option<String>,
     pub(crate) ship_menu: bool,
     pub(crate) merge_menu: bool,
-    pub(crate) create_menu: bool,
     pub(crate) reviewers_menu: bool,
     /// The draft's Status row, offering Ready for review.
     pub(crate) status_menu: bool,
@@ -654,12 +675,19 @@ pub(crate) struct PrSide {
 impl PrSide {
     pub(crate) fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let title = cx.new(|cx| InputState::new(window, cx).placeholder("Title"));
-        let body = cx.new(|cx| TextareaState::new(window, cx).placeholder("What this changes, and why").rows(8));
+        let body = cx.new(|cx| {
+            let mut body = TextareaState::new(window, cx).placeholder("What this changes, and why").auto_grow(5, 10);
+            body.set_scrollbar_renderer(Some(Rc::new(|_, _, _| div().into_any_element())));
+            body
+        });
         let reply = cx.new(|cx| TextareaState::new(window, cx).placeholder("Reply…").auto_grow(2, 8));
         let comment = cx.new(|cx| TextareaState::new(window, cx).placeholder("Leave a comment").auto_grow(3, 10));
         let subs = vec![
-            cx.subscribe_in(&title, window, |_, _, ev: &InputEvent, _, cx| {
+            cx.subscribe_in(&title, window, |this, input, ev: &InputEvent, _, cx| {
                 if let InputEvent::Change = ev {
+                    if !input.read(cx).value().trim().is_empty() {
+                        this.composer.missing_title = false;
+                    }
                     cx.notify();
                 }
             }),
@@ -695,12 +723,12 @@ impl PrSide {
             images: images::Images::default(),
             lightbox: None,
             composing: None,
+            composer: composer::Composer::default(),
             writing: false,
             busy: None,
             error: None,
             ship_menu: false,
             merge_menu: false,
-            create_menu: false,
             reviewers_menu: false,
             status_menu: false,
             replying: None,
@@ -723,12 +751,12 @@ impl PrSide {
     }
 
     pub(crate) fn menu_open(&self) -> bool {
-        self.ship_menu || self.merge_menu || self.create_menu || self.reviewers_menu || self.status_menu
+        self.ship_menu || self.merge_menu || self.reviewers_menu || self.status_menu
     }
 
     pub(crate) fn shut_menus(&mut self, cx: &mut Context<Self>) {
         if self.menu_open() {
-            (self.ship_menu, self.merge_menu, self.create_menu, self.reviewers_menu, self.status_menu) = (false, false, false, false, false);
+            (self.ship_menu, self.merge_menu, self.reviewers_menu, self.status_menu) = (false, false, false, false);
             cx.notify();
         }
     }
@@ -811,6 +839,7 @@ impl PrSide {
 
     pub(crate) fn open_composer(&mut self, tree: String, from_commits: Option<(String, String)>, window: &mut Window, cx: &mut Context<Self>) {
         self.composing = Some(tree);
+        self.composer = composer::Composer::default();
         self.error = None;
         if let Some((title, body)) = from_commits {
             self.fill_composer(title, body, window, cx);
@@ -826,6 +855,7 @@ impl PrSide {
 
     pub(crate) fn close_composer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.composing = None;
+        self.composer = composer::Composer::default();
         self.error = None;
         self.fill_composer(String::new(), String::new(), window, cx);
         cx.notify();
@@ -836,6 +866,8 @@ impl PrSide {
             return false;
         }
         self.writing = true;
+        self.composer.preview_height = None;
+        self.composer.missing_title = false;
         self.error = None;
         cx.notify();
         true
@@ -864,6 +896,8 @@ impl PrSide {
         }
         let title = self.title.read(cx).value().trim().to_string();
         if title.is_empty() {
+            self.composer.missing_title = true;
+            self.composer.scroll.set_offset(point(px(0.), px(0.)));
             self.title.update(cx, |s, cx| s.focus(window, cx));
             cx.notify();
             return None;
@@ -880,7 +914,7 @@ impl PrSide {
             return false;
         }
         self.busy = Some((tree.to_string(), busy));
-        (self.merge_menu, self.create_menu) = (false, false);
+        self.merge_menu = false;
         cx.notify();
         true
     }
@@ -1046,7 +1080,7 @@ impl PrSide {
 mod tests {
     use super::{
         CLIP, Length, PrView, SLIDE, Ship, Status, Track, card_busy, check_rows, checks_summary, conflict_prompt, fix_prompt, fix_summary, from_commits,
-        gate_text, hunk_tail, pr_ref, pr_wants_you, record_height, review_lines, ship, status_label, tally, to_fix, verdict,
+        gate_text, hunk_tail, merge_head, pr_ref, pr_wants_you, record_height, review_lines, ship, status_label, tally, to_fix, verdict,
     };
     use crate::git_ui::pull_requests::PrItem;
     use git::github::{Check, Checks, Comment, Gate, Mergeable, Outcome, Pr, PrState, Review, Thread};
@@ -1344,6 +1378,22 @@ mod tests {
         assert_eq!(gate_text(Gate::Ready, "main"), "No conflicts with main");
         assert_eq!(gate_text(Gate::Conflicts, "main"), "Conflicts with main");
         assert_eq!(gate_text(Gate::ChecksRunning, "main"), "Checks in progress");
+    }
+
+    #[test]
+    fn the_merge_card_heads_with_who_holds_the_merge_back() {
+        let asked = super::Pr { review: Review::ChangesRequested, reviews: vec![("kai".into(), Review::ChangesRequested)], ..super::Pr::default() };
+        assert_eq!(merge_head(&asked), ("people", "Review required", WAITING_TEXT, "kai requested changes".into()));
+        let unasked = super::Pr { review: Review::Required, mergeable: Mergeable::Clean, ..super::Pr::default() };
+        assert_eq!(merge_head(&unasked).3, "Needs an approving review");
+        let failing = super::Pr { checks: Checks { failed: 2, ..Checks::default() }, ..asked.clone() };
+        assert_eq!(merge_head(&failing).1, "Review required");
+        let failed = super::Pr { checks: Checks { failed: 2, ..Checks::default() }, ..super::Pr::default() };
+        assert_eq!(merge_head(&failed), ("circle-x", "Checks failed", FAILED_TEXT, "2 checks failed".into()));
+        let conflicted = super::Pr { mergeable: Mergeable::Conflicting, ..asked };
+        assert_eq!(merge_head(&conflicted).1, "Conflicts");
+        let ready = super::Pr { mergeable: Mergeable::Clean, base: "main".into(), ..super::Pr::default() };
+        assert_eq!(merge_head(&ready), ("circle-check", "Ready to merge", SUCCESS_TEXT, "No conflicts with main".into()));
     }
 
     #[test]

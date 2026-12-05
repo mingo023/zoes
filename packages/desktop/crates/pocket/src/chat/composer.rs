@@ -372,7 +372,7 @@ pub(crate) fn frame_on(base: Div, typing: bool) -> Div {
         .flex()
         .flex_col()
         .rounded(px(RADIUS))
-        .bg(if image_behind() { crate::field::veil() } else { SURFACE.into() })
+        .bg(COMPOSER_SURFACE)
         // A shadow fills beneath the box, so translucent themes need a border instead of a ring.
         .border_1()
         .border_color(ring)
@@ -763,7 +763,6 @@ impl Desktop {
             ("changes.menu", self.changes.read(cx).menu),
             ("pr.ship_menu", self.pr.read(cx).ship_menu),
             ("pr.merge_menu", self.pr.read(cx).merge_menu),
-            ("pr.create_menu", self.pr.read(cx).create_menu),
             ("sidebar.header_menu", self.sidebar.read(cx).header.read(cx).menu_open()),
             ("automations.menu", self.automations.read(cx).menu_open()),
             ("explorer.menu", self.explorer.read(cx).menu_open()),
