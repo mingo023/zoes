@@ -363,30 +363,35 @@ func (a *Agent) Driver() Driver {
 	return a.driver.Driver
 }
 
-// SetDriver installs a new process. The returned function rolls back a failed replacement
-// if the waiting driver is still current.
-func (a *Agent) SetDriver(d Driver) func() {
-	installed := &driverSlot{d}
-	var before *driverSlot
-	var url string
-	var epoch uint64
+// SetDriver installs a new process.
+func (a *Agent) SetDriver(d Driver) {
 	a.update(false, func() {
-		before, url = a.driver, a.remoteURL
-		a.driver = installed
+		a.driver = &driverSlot{d}
 		a.remoteEpoch++
-		epoch = a.remoteEpoch
 		a.remoteURL = ""
 	})
-	return func() {
+}
+
+// BeginDriverReplacement installs a waiting driver. Finish the attempt with whether the
+// terminal started its new process. Until then the outgoing process can still answer.
+func (a *Agent) BeginDriverReplacement(d Driver) func(replaced bool) {
+	installed := &driverSlot{d}
+	var before *driverSlot
+	a.update(false, func() {
+		before = a.driver
+		a.driver = installed
+	})
+	return func(replaced bool) {
 		a.update(false, func() {
 			if a.driver != installed {
 				return
 			}
-			a.driver = before
-			if a.remoteEpoch == epoch {
-				a.remoteURL = url
+			if !replaced {
+				a.driver = before
+				return
 			}
 			a.remoteEpoch++
+			a.remoteURL = ""
 		})
 	}
 }

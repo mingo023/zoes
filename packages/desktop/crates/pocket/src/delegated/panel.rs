@@ -1008,7 +1008,7 @@ impl Desktop {
         let summary = self.agents.get(agent)?;
         let branch = self.worktree_of(&summary.cwd).map(|tree| tree.branch.as_str()).filter(|b| !b.is_empty());
         let name = self.store.agents.label_ref(&summary.provider).unwrap_or_else(|| provider_name(&summary.provider));
-        let remote = session::remote_for(summary, self.delegated.remote_pending.get(agent).copied());
+        let remote = self.delegated.remote(&self.agents, summary);
         let face = FaceInputs::new(summary, name, branch, remote, !self.agents.observe_only());
         let transcript = self.chats.views.get(agent).map(|v| &v.read(cx).session().transcript);
         let hosts = &self.fleet.hosts;

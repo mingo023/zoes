@@ -144,7 +144,7 @@ func TestRemoteControlLinkFollowsTheLiveProcess(t *testing.T) {
 		{"driver replaced", func(_ *Registry, a *Agent) { a.SetDriver(fakeDriver{}) }, ""},
 		{"detached", func(_ *Registry, a *Agent) { a.SetAttached(false) }, ""},
 		{"closed", func(r *Registry, a *Agent) { r.Remove(a.ID()) }, ""},
-		{"replacement failed", func(_ *Registry, a *Agent) { rollback := a.SetDriver(fakeDriver{}); rollback() }, remoteTestURL},
+		{"replacement committed", func(_ *Registry, a *Agent) { a.BeginDriverReplacement(fakeDriver{})(true) }, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h := hub.New()
@@ -175,19 +175,19 @@ func TestDriverRollbackDependsOnWhichDriverIsInstalled(t *testing.T) {
 		if _, err := a.RemoteControl(true); err != nil {
 			t.Fatal(err)
 		}
-		rollback := a.SetDriver(fakeDriver{})
+		finish := a.BeginDriverReplacement(fakeDriver{})
 		a.SetAttached(false)
 		a.SetAttached(true)
-		rollback()
+		finish(false)
 		if a.Driver() != old || a.Summary().RemoteURL != "" {
 			t.Fatalf("driver = %T, RemoteURL = %q", a.Driver(), a.Summary().RemoteURL)
 		}
 	})
 	t.Run("a newer installation wins even with an equal driver value", func(t *testing.T) {
 		a := NewRegistry(hub.New()).Add("a1", "/w", "claude", remoteDriver{})
-		rollback := a.SetDriver(fakeDriver{})
+		finish := a.BeginDriverReplacement(fakeDriver{})
 		a.SetDriver(fakeDriver{})
-		rollback()
+		finish(false)
 		if _, ok := a.Driver().(fakeDriver); !ok {
 			t.Fatalf("rollback replaced the newer driver with %T", a.Driver())
 		}
@@ -206,12 +206,35 @@ func (d delayedRemoteDriver) RemoteControl(enabled bool) (string, error) {
 	return d.remoteDriver.RemoteControl(enabled)
 }
 
+func TestFailedDriverReplacementKeepsTheOutgoingProcessRemoteControlReply(t *testing.T) {
+	for _, replyBeforeRollback := range []bool{true, false} {
+		d := &delayedRemoteDriver{started: make(chan bool, 1), reply: make(chan struct{})}
+		a := NewRegistry(hub.New()).Add("a1", "/w", "claude", d)
+		done := make(chan error, 1)
+		go func() { _, err := a.RemoteControl(true); done <- err }()
+		<-d.started
+		finish := a.BeginDriverReplacement(fakeDriver{})
+		if !replyBeforeRollback {
+			finish(false)
+		}
+		close(d.reply)
+		err := <-done
+		if replyBeforeRollback {
+			finish(false)
+		}
+		if err != nil || a.Driver() != d || a.Summary().RemoteURL != remoteTestURL {
+			t.Fatalf("reply before rollback %t: err = %v, driver = %T, RemoteURL = %q", replyBeforeRollback, err, a.Driver(), a.Summary().RemoteURL)
+		}
+	}
+}
+
 func TestAProcessThatLeftCannotPublishItsLateRemoteControlReply(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
 		change func(*Agent)
 	}{
 		{"replaced", func(a *Agent) { a.SetDriver(fakeDriver{}) }},
+		{"replacement committed", func(a *Agent) { a.BeginDriverReplacement(fakeDriver{})(true) }},
 		{"detached", func(a *Agent) { a.SetAttached(false) }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

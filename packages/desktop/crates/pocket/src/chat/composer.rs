@@ -906,7 +906,7 @@ impl Desktop {
 
     /// Remote Control's answer for `agent`'s chat: its link goes to the clipboard and the footer says so.
     pub(crate) fn chat_remote_controlled(&mut self, agent: String, url: Result<String, String>, cx: &mut Context<Self>) {
-        self.delegated.remote_answered(&agent);
+        self.delegated.remote_answered(&self.agents, &agent, url.as_ref().ok().map(|url| !url.is_empty()));
         match url {
             Ok(url) => {
                 if !url.is_empty() {
@@ -914,11 +914,9 @@ impl Desktop {
                 }
                 self.show_notice(Notice::InChat { agent, icon: "check", text: remote_control_said(&url).into() }, cx);
             }
-            Err(reason) => {
-                self.fail(reason, cx);
-                cx.notify();
-            }
+            Err(reason) => self.fail(reason, cx),
         }
+        cx.notify();
     }
 
     /// Runs a command the desktop does itself: a picker without its argument opens the model pill on its side, and

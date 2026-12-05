@@ -13,9 +13,9 @@ pub(crate) use reports::{Group, Report, drawn, group, reading, spans, standing};
 
 use crate::desktop::Desktop;
 use crate::fleet::Links;
-use agents::Summary;
 use agents::delegations::{Delegation, Phase};
 use agents::hosts::Link;
+use agents::{Agents, Summary};
 use gpui_kit::*;
 use hosts::Host;
 use hosts::session::Outboxes;
@@ -37,6 +37,8 @@ pub(crate) struct DelegatedState {
     /// Each delegating chat's panel, by agent id.
     panels: HashMap<String, Entity<panel::PanelView>>,
     remote_pending: HashMap<String, bool>,
+    /// Successful enable replies from pocketds that only report state to the requester.
+    legacy_remote_on: HashSet<String>,
     crumbs: HashMap<String, Slot<child_view::Crumb>>,
     /// The chats whose delegations were asked for on this connection.
     asked: HashSet<String>,
@@ -55,6 +57,7 @@ impl DelegatedState {
         Self {
             panels: HashMap::new(),
             remote_pending: HashMap::new(),
+            legacy_remote_on: HashSet::new(),
             crumbs: HashMap::new(),
             asked: HashSet::new(),
             cleared: HashMap::new(),
@@ -75,8 +78,25 @@ impl DelegatedState {
         Ok(())
     }
 
-    pub(crate) fn remote_answered(&mut self, agent: &str) {
+    pub(crate) fn remote_answered(&mut self, agents: &Agents, agent: &str, on: Option<bool>) {
         self.remote_pending.remove(agent);
+        if !agents.reports_remote_control(agent) {
+            match on {
+                Some(true) => {
+                    self.legacy_remote_on.insert(agent.into());
+                }
+                Some(false) => {
+                    self.legacy_remote_on.remove(agent);
+                }
+                None => {}
+            }
+        }
+    }
+
+    fn remote(&self, agents: &Agents, summary: &Summary) -> Option<session::Remote> {
+        let id = &summary.id;
+        let legacy_on = !agents.reports_remote_control(id) && self.legacy_remote_on.contains(id);
+        session::remote_for(summary, self.remote_pending.get(id).copied(), legacy_on)
     }
 
     fn clear_settled(&mut self, list: &[Delegation]) {
@@ -87,6 +107,7 @@ impl DelegatedState {
     fn reconnected(&mut self, host: Option<&str>) {
         self.asked.clear();
         self.remote_pending.retain(|id, _| hosts::session::untag(id).0 != host);
+        self.legacy_remote_on.retain(|id| hosts::session::untag(id).0 != host);
     }
 
     /// Shows `agent` in its owner's tab, or the owner's own chat when it has a tab of its own.
@@ -236,9 +257,9 @@ impl Desktop {
 mod tests {
     use super::{DelegatedState, RemoteRequestError, session_link, shown, unasked, unlisted_host, unreachable_host};
     use crate::fleet::Links;
-    use agents::Summary;
     use agents::delegations::Delegation;
     use agents::hosts::{Failure, Link, Target};
+    use agents::{Agents, Summary};
     use hosts::Host;
     use hosts::session::Outboxes;
     use std::collections::HashSet;
@@ -272,7 +293,7 @@ mod tests {
         let (host, _host_rx) = channel();
         outbox.add("devbox", host.into());
         assert_eq!(state.request_remote(&outbox, "local", true), Ok(()));
-        state.remote_answered("local");
+        state.remote_answered(&Agents::default(), "local", Some(true));
         assert_eq!(state.request_remote(&outbox, "local", false), Ok(()));
         assert_eq!(state.request_remote(&outbox, "devbox/remote", true), Ok(()));
         state.reconnected(Some("devbox"));

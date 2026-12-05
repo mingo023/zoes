@@ -116,9 +116,9 @@ impl From<FaceInputs<'_>> for Face {
     }
 }
 
-pub(super) fn remote_for(agent: &Summary, pending: Option<bool>) -> Option<Remote> {
+pub(super) fn remote_for(agent: &Summary, pending: Option<bool>, legacy_on: bool) -> Option<Remote> {
     matches!(chat::for_provider(&agent.provider).command("remote-control", ""), Kind::Local(Local::RemoteControl))
-        .then(|| Remote { confirmed: agent.remote_url.as_deref().is_some_and(|url| !url.is_empty()), pending })
+        .then(|| Remote { confirmed: agent.remote_url.as_deref().map_or(legacy_on, |url| !url.is_empty()), pending })
 }
 
 pub(super) fn strip_label(face: &Face, workflow: Option<&SessionMark>, delegated: Option<&(String, Phase, usize)>) -> String {
@@ -359,31 +359,59 @@ pub(super) fn remote_row(remote: Remote, writable: bool, toggle: impl Fn(bool, &
 #[cfg(test)]
 mod tests {
     use super::{Face, FaceInputs, Remote, Usage, remote_for, strip_label, tokens};
-    use agents::Summary;
+    use crate::delegated::DelegatedState;
     use agents::delegations::Phase;
+    use agents::{Agents, Event, Summary};
 
     #[test]
     fn the_remote_control_switch_reads_the_summary_for_supported_providers() {
         let mut summary = Summary { provider: "claude".into(), ..Summary::default() };
-        assert!(!remote_for(&summary, None).unwrap().switch_state());
+        assert!(!remote_for(&summary, None, false).unwrap().switch_state());
         summary.remote_url = Some(String::new());
-        assert!(!remote_for(&summary, None).unwrap().switch_state());
+        assert!(!remote_for(&summary, None, true).unwrap().switch_state());
         summary.remote_url = Some("https://claude.ai/code/session_fixture".into());
-        assert!(remote_for(&summary, None).unwrap().switch_state());
-        assert!(!remote_for(&summary, Some(false)).unwrap().switch_state());
+        assert!(remote_for(&summary, None, false).unwrap().switch_state());
+        assert!(!remote_for(&summary, Some(false), false).unwrap().switch_state());
         summary.provider = "codex".into();
-        assert!(remote_for(&summary, None).is_none());
+        assert!(remote_for(&summary, None, false).is_none());
+    }
+
+    #[test]
+    fn a_linked_host_without_remote_control_summaries_uses_its_replies() {
+        let hello = |caps: &[&str]| Event::Connected { scopes: vec![], caps: caps.iter().map(|cap| (*cap).into()).collect(), version: String::new() };
+        let mut agents = Agents::default();
+        agents.apply(hello(&["remote-control-state.v1"]));
+        agents.apply_from(Some("old"), hello(&["summary.v2"]));
+        agents.apply_from(Some("new"), hello(&["summary.v2", "remote-control-state.v1"]));
+        let legacy = Summary { id: "old/a1".into(), provider: "claude".into(), ..Summary::default() };
+        let mut modern = Summary { id: "new/a1".into(), ..legacy.clone() };
+        let mut state = DelegatedState::new();
+        let is_on = |state: &DelegatedState, summary: &Summary, agents: &Agents| state.remote(agents, summary).unwrap().switch_state();
+        state.remote_answered(&agents, &legacy.id, Some(true));
+        state.remote_answered(&agents, &modern.id, Some(true));
+        assert!(is_on(&state, &legacy, &agents));
+        assert!(!is_on(&state, &modern, &agents), "an omitted URL on a reporting host means off");
+        modern.remote_url = Some("https://claude.ai/code/session_fixture".into());
+        state.remote_answered(&agents, &modern.id, Some(false));
+        assert!(is_on(&state, &modern, &agents));
+        state.remote_answered(&agents, &legacy.id, None);
+        assert!(is_on(&state, &legacy, &agents));
+        state.remote_answered(&agents, &legacy.id, Some(false));
+        assert!(!is_on(&state, &legacy, &agents));
+        state.remote_answered(&agents, &legacy.id, Some(true));
+        state.reconnected(Some("old"));
+        assert!(!is_on(&state, &legacy, &agents));
     }
 
     #[test]
     fn only_rendered_session_fields_invalidate_a_faces_inputs() {
         let mut summary = Summary { provider: "claude".into(), model: Some("opus".into()), ..Summary::default() };
-        let input = FaceInputs::new(&summary, "Claude Code", Some("branch"), remote_for(&summary, None), true);
+        let input = FaceInputs::new(&summary, "Claude Code", Some("branch"), remote_for(&summary, None, false), true);
         let face: Face = input.into();
         summary.title = "New transcript title".into();
-        assert!(face.matches(&FaceInputs::new(&summary, "Claude Code", Some("branch"), remote_for(&summary, None), true)));
+        assert!(face.matches(&FaceInputs::new(&summary, "Claude Code", Some("branch"), remote_for(&summary, None, false), true)));
         summary.context_window = Some(200_000);
-        assert!(!face.matches(&FaceInputs::new(&summary, "Claude Code", Some("branch"), remote_for(&summary, None), true)));
+        assert!(!face.matches(&FaceInputs::new(&summary, "Claude Code", Some("branch"), remote_for(&summary, None, false), true)));
     }
 
     #[test]

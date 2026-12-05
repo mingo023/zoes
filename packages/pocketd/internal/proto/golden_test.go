@@ -39,7 +39,11 @@ func providerInfos() []ProviderInfo {
 }
 
 var serverGolden = map[string]any{
-	"hello_ok":            NewHelloOK("h1", "mac", 3, []string{"pair.v1"}),
+	"hello_ok": NewHelloOK("h1", "mac", 3, []string{"pair.v1"}),
+	"hello_ok_remote_control_state": func() HelloOK {
+		version, caps, _ := Negotiate(Range{3, 3}, []string{CapRemoteControlState}, ServerCaps)
+		return NewHelloOK("h1", "mac", version, caps)
+	}(),
 	"agent_list":          NewAgentList("l1", []AgentSummary{summary()}),
 	"agent_list_push":     NewAgentList("", nil),
 	"agent_update":        NewAgentUpdate(summary()),
