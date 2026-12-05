@@ -44,7 +44,7 @@ struct ProjectScope: View {
                 .padding(.bottom, Space.xl)
             }
             SectionHeader("Worktrees and Locals", count: "\(section.trees.count)")
-            GroupCard(Self.items(section.trees), id: \.self, separatorInset: Space.m) { item in
+            GroupCard(Self.items(section.trees), id: \.id, separatorInset: Space.m) { item in
                 switch item {
                 case .tree(let tree):
                     PushRow(value: TreeRow.route(tree, mac: mac)) { TreeLine(host: host, tree: tree, checkout: checkout(tree)) }
@@ -59,9 +59,17 @@ struct ProjectScope: View {
         }
     }
 
-    enum Item: Hashable {
+    enum Item: Hashable, Identifiable {
         case tree(HomeList.Tree)
         case session(String)
+
+        /// Stays the same when a status changes, so the row keeps its swipe state and git watch.
+        var id: String {
+            switch self {
+            case .tree(let tree): "t:" + tree.id
+            case .session(let id): "s:" + id
+            }
+        }
     }
 
     nonisolated static func items(_ trees: [HomeList.Tree]) -> [Item] {
