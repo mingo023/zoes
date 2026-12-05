@@ -58,6 +58,7 @@ public enum BenchScenes {
         var extras = [
             Scenario(name: "chat-send", up: true, make: chatSend), Scenario(name: "chat-agents", up: true, make: { chatAgents() }),
             Scenario(name: "chat-subagent", make: { chatAgents(open: "tu-a1") }),
+            Scenario(name: "chat-open", up: true, follows: true, make: chatOpen), Scenario(name: "chat-reopen", up: true, make: chatReopen),
         ]
         #if os(iOS)
             // The sheet iOS selects markdown text in, over the 258 KB document.
@@ -110,6 +111,38 @@ public enum BenchScenes {
             store.send()
         }]
         return Screen(view: AnyView(NavigationStack { ChatView(host: host, agentId: agentId) }), updates: updates)
+    }
+
+    /// A host with one idle chat, its page on offer (`UIBENCH_ITEMS`, 500 items, older ones remaining) and its store still empty.
+    private static func pagedChat() -> (host: HostModel, store: ChatStore, page: ServerMessage) {
+        let items = Sample.chatPerf(items: Int(ProcessInfo.processInfo.environment["UIBENCH_ITEMS"] ?? "") ?? 500)
+        let agent = AgentSummary(
+            id: agentId, terminalId: "t-perf", title: "Perf", cwd: "/Users/mingo/dev/zoes", provider: "claude", model: "claude-opus-5-5",
+            effort: "high", access: "edits", status: .idle, attached: true, epoch: 1, maxSeq: items.count, createdAt: Sample.now - 600_000,
+            updatedAt: Sample.now, branch: "perf", tokensUsed: 48_000, contextWindow: 1_000_000)
+        let host = HostModel.offline(hello: Sample.hello, messages: [.agentList(.init(agents: [agent]))])
+        let page = ServerMessage.agentTimeline(.init(agentId: agentId, epoch: 1, items: items, hasOlder: true, maxSeq: items.count))
+        return (host, host.chat(agentId), page)
+    }
+
+    /// A tap on a session: the chat mounts with no timeline, then the reply lands. The no-op updates after it make the
+    /// median frame the idle one and the landing the slowest.
+    public static func chatOpen() -> Screen {
+        let (host, _, page) = pagedChat()
+        let landing: @MainActor () -> Void = { host.apply([.message(page)]) }
+        let idle: @MainActor () -> Void = {}
+        return Screen(view: AnyView(NavigationStack { ChatView(host: host, agentId: agentId) }), updates: [landing, idle, idle, idle])
+    }
+
+    /// Open a chat, go back, open it again, with its page already in the store: what the second open costs.
+    public static func chatReopen() -> Screen {
+        let (host, store, page) = pagedChat()
+        host.apply([.message(page)])
+        store.flush()
+        let nav = BenchPath([])
+        let chat = Route.chat(mac: Sample.mac, agentId: agentId)
+        let updates: [@MainActor () -> Void] = [{ nav.routes = [chat] }, { nav.routes = [] }, { nav.routes = [chat] }]
+        return Screen(view: AnyView(BenchStack(host: host, nav: nav)), updates: updates)
     }
 
     /// A chat that spawned three sub-agents, still at work, under turns long enough to scroll beneath the bar; its
