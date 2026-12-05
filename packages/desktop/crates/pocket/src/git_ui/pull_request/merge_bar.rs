@@ -82,7 +82,7 @@ impl PrSide {
                     .items_center()
                     .justify_center()
                     .gap(px(7.))
-                    .rounded(px(10.))
+                    .rounded(px(12.))
                     .bg(TEXT)
                     .text_color(ON_TEXT)
                     .text_size(px(12.5))
