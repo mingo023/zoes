@@ -18,8 +18,8 @@ struct ChatHeader: View {
     var body: some View {
         ScreenBar(back: { dismiss() }) {
             VStack(spacing: 2) {
-                Text(title).font(.system(size: 17, weight: .semibold)).foregroundStyle(Palette.text.color).frame(maxWidth: 240)
-                HeaderDetail(subtitle: subtitle, branch: branch, git: git).frame(maxWidth: 220)
+                Text(title).font(.system(size: 17, weight: .semibold)).foregroundStyle(Palette.text.color)
+                HeaderDetail(subtitle: subtitle, branch: branch, git: git)
             }
             .lineLimit(1)
             .accessibilityElement(children: .combine)
