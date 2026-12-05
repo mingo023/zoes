@@ -26,6 +26,9 @@ public final class ChatStore: HostStore {
     public private(set) var loaded = false
     public private(set) var hasOlder = false
     public private(set) var loadingOlder = false
+    public private(set) var loadFailed = false
+    public func retryLoad() { fetch() }
+    public private(set) var olderFailed = false
     /// Open asks of this agent, in the order they came.
     public private(set) var requests: [PermissionRequest] = []
     public private(set) var wizard: Wizard?
