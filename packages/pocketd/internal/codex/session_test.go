@@ -492,6 +492,14 @@ func TestAFollowUpCodexTakesIntoTheTurnUnderWaySteersIt(t *testing.T) {
 	snk.wait(t, "user:run it", "tool_start:shell:shell:sleep 9", "steer:also this", "tool_end:c1:true:", "result:true:5:", "user:next")
 }
 
+func TestAFollowUpToAGoalsTurnSteersIt(t *testing.T) {
+	srv, _, snk, _ := open(t, emptyThread)
+	srv.Push("turn/started", nil, `{"threadId":"th1","turn":{"id":"t1","items":[],"status":"inProgress"}}`)
+	srv.Push("item/started", nil, `{"threadId":"th1","turnId":"t1","item":`+running+`}`)
+	srv.Push("item/started", nil, `{"threadId":"th1","turnId":"t1","item":`+followUp+`}`)
+	snk.wait(t, "tool_start:shell:shell:sleep 9", "steer:also this")
+}
+
 func TestThePromptAfterAResumedTurnEndedStartsANewTurn(t *testing.T) {
 	srv, snk := resumedWith(t, steered, false)
 	srv.Push("item/started", nil, `{"threadId":"th1","turnId":"t2","item":`+next+`}`)
