@@ -336,6 +336,8 @@ func (a *appServer) run(t *liveTurn, text string) {
 			out, _ := json.Marshal(r)
 			a.say(t, "result "+string(out))
 		}
+	case strings.HasPrefix(text, "steered "):
+		a.runSteered(t, strings.TrimPrefix(text, "steered "))
 	case strings.HasPrefix(text, "slow "):
 		replies := []string{strings.TrimPrefix(text, "slow ")}
 		done := time.After(3 * time.Second)
@@ -415,6 +417,16 @@ func (a *appServer) runCommand(t *liveTurn, cmd string) {
 	}
 	out, code := "ran: "+cmd+"\n", 0
 	it["status"], it["aggregatedOutput"], it["exitCode"] = "completed", out, code
+	a.item(t, it, true)
+	a.say(t, "ran "+cmd)
+}
+
+// runSteered runs cmd unasked until a prompt steers the turn, then ends it.
+func (a *appServer) runSteered(t *liveTurn, cmd string) {
+	it := map[string]any{"type": "commandExecution", "id": "c-" + uuid(), "command": cmd, "status": "inProgress"}
+	a.item(t, it, false)
+	a.user(t, <-t.steers)
+	it["status"], it["aggregatedOutput"], it["exitCode"] = "completed", "ran: "+cmd+"\n", 0
 	a.item(t, it, true)
 	a.say(t, "ran "+cmd)
 }
