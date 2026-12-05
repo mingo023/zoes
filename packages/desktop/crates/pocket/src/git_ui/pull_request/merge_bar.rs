@@ -25,10 +25,20 @@ fn row_button(id: &'static str, label: &'static str, bg: Token, fg: Token) -> St
         .child(label)
 }
 
+/// `ui::pop` on macOS, where Metal blurs what's behind. Elsewhere nothing blurs and any see-through tint lets the Overview's text fight the card's, so it stays opaque and only takes glass's sheen, lit from the top.
+fn glass_card() -> Div {
+    if cfg!(target_os = "macos") {
+        return ui::pop(div());
+    }
+    let base = Hsla::from(POPOVER);
+    let lit = Hsla { l: (base.l + 0.05).min(1.), ..base };
+    ui::pop(div()).bg(linear_gradient(180., linear_color_stop(lit, 0.), linear_color_stop(base, 1.)))
+}
+
 impl PrSide {
     /// The card floating over the foot of the PR: merge an open PR, mark a draft ready, or decide a merged one's worktree.
     pub(crate) fn merge_bar(&self, tree: &str, pr: &Pr, cx: &mut Context<Self>) -> Option<Div> {
-        let bar = ui::pop(div())
+        let bar = glass_card()
             .absolute()
             .left(px(12.))
             .right(px(12.))
