@@ -117,7 +117,6 @@ extension Tab {
     var title: String {
         switch self {
         case .sessions: "Sessions"
-        case .terminals: "Terminals"
         case .settings: "Settings"
         }
     }

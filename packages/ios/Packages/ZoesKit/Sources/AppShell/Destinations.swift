@@ -7,7 +7,6 @@ import FeatureGitHub
 import FeaturePairing
 import FeatureSessions
 import FeatureSettings
-import FeatureTerminal
 import Stores
 import SwiftUI
 
@@ -57,8 +56,6 @@ struct Destination: View {
             ChatView(host: host, agentId: agentId, open: open)
         case .subAgent(_, let agentId, let callId):
             SubAgentView(host: host, agentId: agentId, callId: callId, open: open)
-        case .terminals, .terminal:
-            TerminalsView(host: host, route: route)
         case .changes, .diff, .history, .commit, .branches:
             GitView(host: host, route: route, open: open)
         case .pullRequest, .pullRequests, .reviewThreads:
@@ -80,18 +77,14 @@ struct Destination: View {
         switch tab {
         case .settings:
             SettingsView(app: app, pair: pair)
-        case .sessions, .terminals:
+        case .sessions:
             if let host {
                 if host.reachability(at: .now).isFinal {
                     EndedView(app: app, host: host)
-                } else if tab == .sessions {
-                    if upNext && tree == nil {
-                        UpNextList(host: host, open: open)
-                    } else {
-                        SessionsView(host: host, route: tree ?? .sessions(mac: host.mac), open: open, leave: leave)
-                    }
+                } else if upNext && tree == nil {
+                    UpNextList(host: host, open: open)
                 } else {
-                    TerminalsView(host: host, route: .terminals(mac: host.mac))
+                    SessionsView(host: host, route: tree ?? .sessions(mac: host.mac), open: open, leave: leave)
                 }
             } else {
                 EmptyState("No Mac selected", mood: .waiting).fullScreen()

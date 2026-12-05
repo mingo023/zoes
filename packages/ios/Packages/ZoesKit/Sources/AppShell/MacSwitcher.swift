@@ -43,17 +43,13 @@ enum MacMenu {
                 id: host.id, name: host.name, detail: detail(upNext: host.sessions.upNext.count, reachability: reachability),
                 tone: reachability.tone, current: host.id == navigator.macId)
         }
-        var terminals: (@MainActor () -> Void)?
-        if let mac = navigator.host(in: app)?.mac {
-            terminals = { navigator.push(.terminals(mac: mac)) }
-        }
         return MacSwitch(
             othersWaiting: OtherMacs.waiting(upNext, selected: navigator.macId), macs: macs,
             select: { id in
                 Haptics.tap()
                 navigator.select(mac: id)
             },
-            pair: { navigator.pairing = PairingRequest() }, terminals: terminals)
+            pair: { navigator.pairing = PairingRequest() })
     }
 
     /// A Mac's line under its name: what waits on it and how its link reads.

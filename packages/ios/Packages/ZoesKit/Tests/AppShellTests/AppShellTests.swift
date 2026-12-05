@@ -56,7 +56,7 @@ struct NavigatorTests {
         nav.push(.project(mac: "studio", path: "/p"))
         #expect(nav.held == nil)
         nav.open(link, macs: [online, offline])
-        nav.tab = .terminals
+        nav.tab = .settings
         #expect(nav.held == nil)
         nav.open(link, macs: [online, offline])
         nav.tree = .worktree(mac: "studio", path: "/p/wt")
@@ -126,11 +126,9 @@ struct NavigatorTests {
         let nav = Navigator()
         let tree = Route.worktree(mac: "mbp", path: "/p/wt")
         nav.sessionsPath = [.project(mac: "mbp", path: "/p"), tree, .pullRequest(mac: "mbp", tree: "/p/wt"), .chat(mac: "mbp", agentId: "a1")]
-        nav.terminalsPath = [.terminal(mac: "mbp", terminalId: "t1")]
         nav.tree = tree
         nav.leave(tree: "/p/wt")
         #expect(nav.sessionsPath == [.project(mac: "mbp", path: "/p")])
-        #expect(nav.terminalsPath == [.terminal(mac: "mbp", terminalId: "t1")])
         #expect(nav.tree == nil)
 
         nav.tree = .local(mac: "mbp", id: "l1")
@@ -153,7 +151,7 @@ struct NavigatorTests {
     func chats() {
         let nav = Navigator()
         nav.sessionsPath = [.project(mac: "mbp", path: "/p"), .chat(mac: "mbp", agentId: "a1")]
-        nav.terminalsPath = [.chat(mac: "mbp", agentId: "a2")]
+        nav.settingsPath = [.chat(mac: "mbp", agentId: "a2")]
         #expect(nav.chats == ["a1", "a2"])
     }
 
@@ -169,12 +167,10 @@ struct NavigatorTests {
         let nav = Navigator()
         nav.select(mac: "d1")
         nav.sessionsPath = [.project(mac: "mbp", path: "/p"), .chat(mac: "mbp", agentId: "gone"), .file(mac: "mbp", tree: "/p", path: "a.rs")]
-        nav.terminalsPath = [.chat(mac: "mbp", agentId: "kept")]
         let back = Navigator()
         back.restore(try #require(nav.encoded()), macs: [online])
         back.dropClosedChats(listed: ["kept"])
         #expect(back.sessionsPath == [.project(mac: "mbp", path: "/p")])
-        #expect(back.terminalsPath == [.chat(mac: "mbp", agentId: "kept")])
         back.sessionsPath = [.chat(mac: "mbp", agentId: "new")]
         back.dropClosedChats(listed: [])
         #expect(back.sessionsPath == [.chat(mac: "mbp", agentId: "new")], "only the restored place is checked")
@@ -200,12 +196,11 @@ struct NavigatorTests {
         let nav = Navigator()
         nav.select(mac: "d1")
         nav.sessionsPath = [.chat(mac: "mbp", agentId: "a1")]
-        nav.terminalsPath = [.terminal(mac: "mbp", terminalId: "t1")]
         nav.settingsPath = [.settings]
         nav.select(mac: "d1")
         #expect(!nav.sessionsPath.isEmpty, "selecting the same Mac keeps its place")
         nav.select(mac: "d2")
-        #expect(nav.sessionsPath.isEmpty && nav.terminalsPath.isEmpty)
+        #expect(nav.sessionsPath.isEmpty)
         #expect(nav.settingsPath == [.settings])
     }
 
@@ -240,7 +235,7 @@ struct NavigatorTests {
         let nav = Navigator()
         nav.select(mac: "d2")
         nav.tab = .settings
-        nav.terminalsPath = [.terminal(mac: "studio", terminalId: "t1")]
+        nav.sessionsPath = [.chat(mac: "studio", agentId: "a1")]
         nav.tree = .worktree(mac: "studio", path: "/p/wt")
         let data = try #require(nav.encoded())
 
@@ -251,7 +246,7 @@ struct NavigatorTests {
         let gone = Navigator()
         gone.restore(data, macs: [online])
         #expect(gone.macId == "d1")
-        #expect(gone.terminalsPath.isEmpty)
+        #expect(gone.sessionsPath.isEmpty)
         #expect(gone.tree == nil)
         #expect(gone.tab == .settings)
     }
@@ -318,15 +313,6 @@ struct NavigatorTests {
         nav.select(place: nil, chats: [])
         #expect(nav.tree == nil)
         #expect(nav.sessionsPath == [.chat(mac: "mbp", agentId: "a1")])
-    }
-
-    @Test("a saved Terminals tab opens on Sessions, as the tab is gone")
-    func savedTerminalsTabOpensOnSessions() throws {
-        let nav = Navigator()
-        nav.tab = .terminals
-        let back = Navigator()
-        back.restore(try #require(nav.encoded()), macs: [online])
-        #expect(back.tab == .sessions)
     }
 }
 

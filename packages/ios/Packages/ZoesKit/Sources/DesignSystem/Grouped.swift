@@ -29,18 +29,12 @@ public struct MacSwitch {
     public let macs: [Mac]
     public let select: @MainActor (String) -> Void
     public let pair: @MainActor () -> Void
-    /// Nil with no Mac selected.
-    public let terminals: (@MainActor () -> Void)?
 
-    public init(
-        othersWaiting: Bool, macs: [Mac], select: @escaping @MainActor (String) -> Void, pair: @escaping @MainActor () -> Void,
-        terminals: (@MainActor () -> Void)?
-    ) {
+    public init(othersWaiting: Bool, macs: [Mac], select: @escaping @MainActor (String) -> Void, pair: @escaping @MainActor () -> Void) {
         self.othersWaiting = othersWaiting
         self.macs = macs
         self.select = select
         self.pair = pair
-        self.terminals = terminals
     }
 }
 

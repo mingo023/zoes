@@ -69,14 +69,6 @@ struct PadSidebar: View {
         TreeSidebar(host: host, selected: selection, folded: $folds.foldedProjects, projectIndent: Self.indent, treeIndent: narrow ? 40 : 48) {
             PadRoot.Item(tab: .sessions, mac: host.id, tree: $0)
         }
-        let terminals = PadRoot.Item(tab: .terminals, mac: host.id)
-        SidebarRow("Terminals", selected: terminals == selection) {
-            Icon.terminal.image(size: 16)
-        } trailing: {
-            EmptyView()
-        }
-        .sidebarListRow(selected: terminals == selection, indent: Self.indent)
-        .tag(terminals)
     }
 
     private func header(_ host: HostModel) -> some View {
