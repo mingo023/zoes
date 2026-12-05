@@ -150,9 +150,13 @@ public enum BenchScenes {
         // seconds first give a sampler time to attach before the first, cold push.
         if let cycles = Int(ProcessInfo.processInfo.environment["UIBENCH_CYCLES"] ?? "") {
             let idle = [@MainActor () -> Void](repeating: {}, count: 45)
-            let wait = [@MainActor () -> Void](repeating: {}, count: 180)
+            var wait = [@MainActor () -> Void](repeating: {}, count: 180)
+            #if os(iOS)
+                // `UIBENCH_PREWARM`: as the app does a second after launch.
+                if ProcessInfo.processInfo.environment["UIBENCH_PREWARM"] != nil { wait[60] = { ChatPrewarm.run() } }
+            #endif
             updates = wait + (0..<cycles).flatMap { _ in [{ nav.routes = [chat] }] + idle + [{ nav.routes = [] }] + idle }
-            marks = [:]
+            marks = ProcessInfo.processInfo.environment["UIBENCH_PREWARM"] != nil ? [60: "prewarm"] : [:]
             for n in 0..<cycles { (marks[180 + n * 92], marks[180 + n * 92 + 46]) = ("push", "pop") }
         }
         // `UIBENCH_ROOT=home`: pushed from the Home screen, as the app is, so the first push doesn't also pay for first text.
