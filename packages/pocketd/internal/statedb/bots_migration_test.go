@@ -140,3 +140,60 @@ func TestTheBotTablesTakeABotAGroupAndARunAndRefuseADuplicateName(t *testing.T) 
 		t.Fatalf("a new bot: access %q, first_run %d", access, first)
 	}
 }
+
+func TestThePhase1TablesTakeADraftASkillAConnectorAndATemplateAndGoWithTheirBot(t *testing.T) {
+	db, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	for _, q := range []string{
+		`INSERT INTO bots (id, name, created_at, position) VALUES ('bot_a', 'Scout', 1, 0)`,
+		`INSERT INTO bot_drafts (id, proposer_bot, kind, body, why, created_at, expires_at) VALUES ('drf_a', 'bot_a', 'skill', '{"name":"seo","body":"x"}', 'asked twice', 1, 1209600001)`,
+		`INSERT INTO bot_skills (bot_id, name, sha256, approved_at) VALUES ('bot_a', 'seo', 'abc', 2)`,
+		`INSERT INTO bot_connectors (bot_id, name, config, position) VALUES ('bot_a', 'linear', '{"type":"http","url":"https://mcp.linear.app/mcp"}', 0)`,
+		`INSERT INTO templates (id, source, path, name, created_at) VALUES ('tpl_a', 'user', 'templates/tpl_a', 'SEO desk', 3)`,
+	} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	var status, result string
+	var closed int64
+	if err := db.QueryRow(`SELECT status, result, closed_at FROM bot_drafts WHERE id = 'drf_a'`).Scan(&status, &result, &closed); err != nil {
+		t.Fatal(err)
+	}
+	if status != "open" || result != "{}" || closed != 0 {
+		t.Fatalf("a new draft: status %q, result %q, closed_at %d", status, result, closed)
+	}
+	for _, q := range []string{
+		`INSERT INTO bot_drafts (id, proposer_bot, kind, body, created_at, expires_at) VALUES ('drf_b', 'bot_a', 'team', '{}', 1, 2)`,
+		`INSERT INTO bot_drafts (id, proposer_bot, kind, body, status, created_at, expires_at) VALUES ('drf_c', 'bot_a', 'bot', '{}', 'done', 1, 2)`,
+		`INSERT INTO bot_drafts (id, proposer_bot, kind, body, created_at, expires_at) VALUES ('drf_d', NULL, 'bot', '{}', 1, 2)`,
+	} {
+		if _, err := db.Exec(q); err == nil {
+			t.Fatalf("a draft of an unknown kind or status, or with no proposer, was stored: %s", q)
+		}
+	}
+	if _, err := db.Exec(`INSERT INTO bot_skills (bot_id, name, sha256, approved_at) VALUES ('bot_a', 'seo', 'def', 3)`); err == nil {
+		t.Fatal("a bot approved two skills of one name")
+	}
+	if _, err := db.Exec(`INSERT INTO bot_skills (bot_id, name, sha256, approved_at) VALUES ('bot_gone', 'seo', 'abc', 3)`); err == nil {
+		t.Fatal("a skill was approved for a bot that does not exist")
+	}
+	if _, err := db.Exec(`DELETE FROM bots WHERE id = 'bot_a'`); err != nil {
+		t.Fatal(err)
+	}
+	for _, table := range []string{"bot_drafts", "bot_skills", "bot_connectors"} {
+		var n int
+		db.QueryRow(`SELECT count(*) FROM ` + table).Scan(&n)
+		if n != 0 {
+			t.Errorf("%s kept %d rows of a deleted bot", table, n)
+		}
+	}
+	var templates int
+	db.QueryRow(`SELECT count(*) FROM templates`).Scan(&templates)
+	if templates != 1 {
+		t.Fatalf("templates = %d, want the one saved (a template outlives the group and bots it came from)", templates)
+	}
+}
