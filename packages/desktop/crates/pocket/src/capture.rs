@@ -676,10 +676,10 @@ const STEPS: &[(&str, Step)] = &[
     // FIXTURE_BOTS's team on app-android: its PM waits on the user and two hired Bots are at work.
     ("bots-menu", |d, _, cx| {
         let menu = crate::bots::Menu::Team(BOTS_TEAM.into());
-        d.bots.update(cx, |b, cx| b.set_menu(Some(menu), cx));
+        d.bot_screens.bots.update(cx, |b, cx| b.set_menu(Some(menu), cx));
     }),
     ("bots-delete", |d, _, cx| d.ask(Confirm::DeleteTeam(BOTS_TEAM.into()), cx)),
-    ("bots-create", |d, _, cx| d.bots.update(cx, |b, cx| b.set_menu(Some(crate::bots::Menu::Create), cx))),
+    ("bots-create", |d, _, cx| d.bot_screens.bots.update(cx, |b, cx| b.set_menu(Some(crate::bots::Menu::Create), cx))),
     // The sidebar's Sessions panel, where a Bot's session row names the Bot beside its agent's logo.
     ("sessions-panel", |d, _, cx| {
         d.side = Side::Sessions;
@@ -2314,7 +2314,7 @@ fn reset(d: &mut Desktop, window: &mut Window, cx: &mut Context<Desktop>) {
     d.set_chat_text("", window, cx);
     d.close_overlay(window, cx);
     d.automations.update(cx, |a, _| a.reset());
-    d.bots.update(cx, |b, _| b.reset());
+    d.bot_screens.bots.update(cx, |b, _| b.reset());
     (d.screen, d.side) = (Screen::Sessions, Side::Sessions);
     d.settings.update(cx, |s, cx| {
         s.reset(window, cx);

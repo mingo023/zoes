@@ -26,6 +26,8 @@ pub(crate) struct BotScreens {
     pub(crate) first_chats: first_chat::progress::FirstChats,
     pub(crate) bot_groups: groups::BotGroups,
     pub(crate) save_template: crate::modals::save_template::SaveTemplate,
+    /// The Software house page (Phase 0).
+    pub(crate) bots: Entity<Bots>,
 }
 
 impl BotScreens {
@@ -39,12 +41,15 @@ impl BotScreens {
         let (bot_home, home_subs) = crate::bot_home::BotHome::new(window, cx);
         let bot_list = cx.new(|_| list::BotList::default());
         let list_subs = Desktop::watch_bot_list(&bot_list, window, cx);
+        let bots = cx.new(|_| Bots::default());
+        let bots_subs = Desktop::watch_bots(&bots, window, cx);
         subs.extend(groups_subs);
         subs.extend(template_subs);
         subs.extend(settings_subs);
         subs.extend(home_subs);
         subs.extend(list_subs);
-        let screens = Self { bot_settings, bot_home, bot_list, bot_forms, first_chats: Default::default(), bot_groups, save_template };
+        subs.extend(bots_subs);
+        let screens = Self { bot_settings, bot_home, bot_list, bot_forms, first_chats: Default::default(), bot_groups, save_template, bots };
         (screens, subs)
     }
 }
@@ -168,22 +173,22 @@ impl Desktop {
     /// The Bots screen.
     pub(crate) fn bots_page(&mut self, cx: &mut Context<Self>) -> Div {
         let frame = self.bots_frame(cx);
-        let (title, right) = self.bots.update(cx, |b, cx| {
+        let (title, right) = self.bot_screens.bots.update(cx, |b, cx| {
             b.set(frame);
             b.bar(cx)
         });
         let bar = self.detail_bar(title, right, cx);
-        div().flex_1().min_w_0().min_h_0().flex().flex_col().child(bar).child(self.bots.clone())
+        div().flex_1().min_w_0().min_h_0().flex().flex_col().child(bar).child(self.bot_screens.bots.clone())
     }
 
     pub(crate) fn on_bots_event(&mut self, _: &Entity<Bots>, ev: &BotsEvent, window: &mut Window, cx: &mut Context<Self>) {
         match ev {
             BotsEvent::CloseMenus => _ = self.close_menus(cx),
             BotsEvent::ToggleMenu(menu) => {
-                let was = self.bots.read(cx).menu().cloned();
+                let was = self.bot_screens.bots.read(cx).menu().cloned();
                 self.close_menus(cx);
                 let menu = (was.as_ref() != Some(menu)).then(|| menu.clone());
-                self.bots.update(cx, |b, cx| b.set_menu(menu, cx));
+                self.bot_screens.bots.update(cx, |b, cx| b.set_menu(menu, cx));
             }
             BotsEvent::Create(folder) => {
                 self.close_menus(cx);
