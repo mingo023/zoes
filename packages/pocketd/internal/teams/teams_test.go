@@ -50,7 +50,7 @@ func house() botstore.Template {
 	m := func(key, name string) botstore.TemplateMember {
 		return botstore.TemplateMember{Key: key, Name: name, Access: "full", Soul: []byte("I am the " + key + ".")}
 	}
-	return botstore.Template{ID: bots.Kind, Name: "Software house", Lead: "pm", Identity: botstore.IdentityApp,
+	return botstore.Template{ID: bots.Kind, Name: "Software house", Identity: botstore.IdentityApp,
 		Notes:   []byte("# Notes\n\nThe PM's memory of this client and project.\n"),
 		Members: []botstore.TemplateMember{m("pm", "PM"), m("tech-lead", "Tech Lead"), m("designer", "Designer"), m("qa", "QA"), m("devops", "DevOps")}}
 }
@@ -258,7 +258,7 @@ func TestRemovingItsProjectDropsTheTeamOnReload(t *testing.T) {
 	}
 }
 
-func TestATeamIsAGroupFromTheTemplateWithThePMLeading(t *testing.T) {
+func TestATeamIsAGroupFromTheTemplateAndItsPMIsTheMemberKeyedPM(t *testing.T) {
 	h := newHome(t)
 	s := h.open(t)
 	if _, err := s.Create("team-a", h.p, at); err != nil {
@@ -274,11 +274,11 @@ func TestATeamIsAGroupFromTheTemplateWithThePMLeading(t *testing.T) {
 	if ms, err := h.bots.Members("team-a"); err != nil || len(ms) != 5 {
 		t.Fatalf("%+v %v", ms, err)
 	}
-	lead, err := s.Lead("team-a")
-	if err != nil || lead.ID != g.LeadBot || lead.TemplateKey != "pm" || lead.Name != "PM" {
-		t.Fatalf("%+v %v", lead, err)
+	pm, err := s.PMBot("team-a")
+	if err != nil || pm.TemplateKey != "pm" || pm.Name != "PM" {
+		t.Fatalf("%+v %v", pm, err)
 	}
-	if _, err := s.Lead("team-x"); !errors.Is(err, ErrUnknown) {
+	if _, err := s.PMBot("team-x"); !errors.Is(err, ErrUnknown) {
 		t.Fatal(err)
 	}
 }
@@ -302,15 +302,15 @@ func TestABotFromTeamCreateStartsPastSetup(t *testing.T) {
 	}
 }
 
-func TestSettingThePMMakesItsChatTheLeadsHomeChat(t *testing.T) {
+func TestSettingThePMMakesItsChatThePMBotsHomeChat(t *testing.T) {
 	h := newHome(t)
 	s := h.open(t)
 	s.Create("team-a", h.p, at)
 	if err := s.SetPM("team-a", "a1", "t1"); err != nil {
 		t.Fatal(err)
 	}
-	if lead, err := s.Lead("team-a"); err != nil || lead.Terminal != "t1" {
-		t.Fatalf("%+v %v", lead, err)
+	if pm, err := s.PMBot("team-a"); err != nil || pm.Terminal != "t1" {
+		t.Fatalf("%+v %v", pm, err)
 	}
 	if g, err := h.bots.Group("team-a"); err != nil || g.PM != "a1" || g.Terminal != "t1" {
 		t.Fatalf("%+v %v", g, err)

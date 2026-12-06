@@ -104,7 +104,7 @@ func (s *Store) Get(id string) (proto.Team, bool) {
 	return proto.Team{}, false
 }
 
-// Create makes Software house id for project from the template: its bots, the PM leading, and its folder with
+// Create makes Software house id for project from the template: its bots, the PM among them, and its folder with
 // NOTES.md and requests/. A folder already there, as a Team deleted and made again under its id left none,
 // keeps what it holds. A project has one Team: the check and the write both happen under mu, so of two creates
 // for one project only one lands.
@@ -151,23 +151,30 @@ func (s *Store) project(path string) (string, string, bool) {
 	return "", "", false
 }
 
-// Lead is Team id's lead bot, the one its PM sessions run as.
-func (s *Store) Lead(id string) (botstore.Bot, error) {
-	g, err := s.bots.Group(id)
-	if errors.Is(err, botstore.ErrUnknown) {
-		return botstore.Bot{}, ErrUnknown
-	}
+// PMBot is Team id's PM, the member whose template key is botstore.PMKey: the bot its PM sessions run as.
+func (s *Store) PMBot(id string) (botstore.Bot, error) {
+	ms, err := s.bots.Members(id)
 	if err != nil {
 		return botstore.Bot{}, err
 	}
-	if g.LeadBot == "" {
-		return botstore.Bot{}, fmt.Errorf("team %s has no lead", id)
+	if len(ms) == 0 {
+		if _, err := s.bots.Group(id); errors.Is(err, botstore.ErrUnknown) {
+			return botstore.Bot{}, ErrUnknown
+		}
 	}
-	return s.bots.Bot(g.LeadBot)
+	for _, m := range ms {
+		if m.TemplateKey == botstore.PMKey {
+			return m, nil
+		}
+	}
+	return botstore.Bot{}, fmt.Errorf("team %s: %w", id, errNoPM)
 }
 
-// SetPM records the session now the PM of Team id, its agent and its terminal; the terminal becomes the lead
-// bot's home chat.
+// errNoPM is PMBot's error for a Team none of whose members is a PM.
+var errNoPM = errors.New("no PM")
+
+// SetPM records the session now the PM of Team id, its agent and its terminal; the terminal becomes the
+// PM bot's home chat.
 func (s *Store) SetPM(id, agentID, terminalID string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -175,17 +182,13 @@ func (s *Store) SetPM(id, agentID, terminalID string) error {
 	if i < 0 {
 		return ErrUnknown
 	}
-	g, err := s.bots.Group(id)
-	if errors.Is(err, botstore.ErrUnknown) {
-		return ErrUnknown
-	}
-	if err != nil {
-		return err
-	}
-	if g.LeadBot != "" {
-		if err := s.bots.SetBotTerminal(g.LeadBot, terminalID); err != nil {
+	switch pm, err := s.PMBot(id); {
+	case err == nil:
+		if err := s.bots.SetBotTerminal(pm.ID, terminalID); err != nil {
 			return err
 		}
+	case !errors.Is(err, errNoPM):
+		return err
 	}
 	if err := s.bots.SetGroupSession(id, agentID, terminalID); err != nil {
 		return err
