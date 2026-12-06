@@ -64,13 +64,12 @@ its id with a `?`, so an orphan reads as `+ dir bots/?bot_…`. The empty `bots/
 
 ## Findings at the sync commit
 
-- **F1, a failed skill accept leaves its file.** `acceptSkillDraft` → `acceptSkill` writes
-  `state/bots/<bot>/skills/<name>/SKILL.md` before approving it and returns no folder for cleanup. A fault at the
-  approval or at closing the draft rolls the rows back but leaves: for a new skill, the folder and file (shown as an
-  unapproved skill); for an existing approved skill, the new text over the approved one, so that skill reads
-  "changed, approve again" and runs stop getting it until the owner re-approves. Runs never get an unapproved file,
-  so no unapproved text runs. The check pins exactly this (`leftover` in `acceptCases`); anything else left fails.
-  When F1 is fixed, set both `leftover` fields to `""` and the check must still pass.
+- **F1 (fixed), a failed skill accept left its file.** `acceptSkill` used to write
+  `state/bots/<bot>/skills/<name>/SKILL.md` before the approval committed, so a fault left a new skill's folder, or
+  the new text over an approved skill's. It now stages the text under a temporary name beside SKILL.md
+  (`stageFile` in `botfiles.go`), and `AcceptDraft` renames it into place (`stagedFile.show`) only after the commit,
+  removing the staged file (or the skill folder it made) on failure. Every case's `leftover` is `""`: a failed accept
+  leaves nothing at all. Not covered: a rename that fails after the commit (the draft is accepted, the error says so).
 
 ## When it fails
 
@@ -87,19 +86,20 @@ its id with a `?`, so an orphan reads as `+ dir bots/?bot_…`. The empty `bots/
 
 | Check | Code it covers |
 | --- | --- |
-| All four | `internal/botstore/drafts.go`: `AcceptDraft`, `DismissDraft`, `ExpireDrafts`, `scanDraft`, `editedBody`, `acceptBot`, `makeDraftBot`, `acceptGroup`; `internal/botstore/skills.go`: `acceptSkillDraft`, `acceptSkill`, `approve`, `approveSeeded`, `writeSkill`; `internal/botstore/botstore.go`: `Store.change`, `Store.inTx`, `updateOne`, `insertBot`, `prepareGroup`, `insertGroup`, `addMembers`, `setLead`; `internal/botstore/folders.go`: `seedBot`, `seedGroup` |
+| All four | `internal/botstore/drafts.go`: `AcceptDraft`, `DismissDraft`, `ExpireDrafts`, `scanDraft`, `editedBody`, `acceptBot`, `makeDraftBot`, `acceptGroup`; `internal/botstore/skills.go`: `acceptSkillDraft`, `acceptSkill`, `approve`, `approveSeeded`; `internal/botstore/botfiles.go`: `stageFile`, `stagedFile.show`; `internal/botstore/botstore.go`: `Store.change`, `Store.inTx`, `updateOne`, `insertBot`, `prepareGroup`, `insertGroup`, `addMembers`, `setLead`; `internal/botstore/folders.go`: `seedBot`, `seedGroup` |
 | Read only | `internal/wsserver/drafts.go` `draftVerb`; `internal/mcp/tools_drafts.go` |
 
 **Sync commit: `0aea2eba`** (branch p1/ind1). To see whether the check needs another look:
 
 ```sh
-git diff --stat 0aea2eba..HEAD -- packages/pocketd/internal/botstore/{drafts,skills,botstore,folders,groups}.go packages/pocketd/internal/wsserver/drafts.go packages/pocketd/internal/mcp/tools_drafts.go
+git diff --stat 0aea2eba..HEAD -- packages/pocketd/internal/botstore/{drafts,skills,botstore,botfiles,folders,groups}.go packages/pocketd/internal/wsserver/drafts.go packages/pocketd/internal/mcp/tools_drafts.go
 ```
 
 Move the sync commit forward only after you have read those diffs, confirmed the test still describes the code
 (same writes, same folders, same locking), and run `check.sh` green at the new commit.
 
-Proved able to fail at the sync commit: removing `AcceptDraft`'s folder cleanup (`os.RemoveAll(dir)` over `made`)
+Proved able to fail at the sync commit: removing `AcceptDraft`'s folder cleanup (`os.RemoveAll(path)` over `made`)
 fails the fault check with `+ dir bots/?bot_…` and `+ dir groups/grp_…`; removing the `d.Status != DraftOpen` check
 and the final UPDATE's `status = 'open'` fails the race check (a losing accept gets `ErrNameTaken`, not
-`ErrDraftGone`) and the closed-draft check (a dismissed draft is accepted).
+`ErrDraftGone`) and the closed-draft check (a dismissed draft is accepted). Writing the skill before the commit
+(F1, before its fix) fails the fault check with `+ dir bots/bot:PM/skills/weekly-report`.

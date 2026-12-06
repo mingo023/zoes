@@ -28,7 +28,7 @@ import (
 )
 
 // acceptCase is one draft the checks accept: how PM proposes it, the owner's edits for it, and the one path a
-// failed accept of it is known to leave behind (finding F1 in the skill; "" for none).
+// failed accept of it is known to leave behind ("" for none, as for every case since F1 was fixed).
 type acceptCase struct {
 	name     string
 	propose  func(s *Store, pm string) (Draft, error)
@@ -59,15 +59,13 @@ func acceptCases() []acceptCase {
 		edits: mustJSON(map[string]GroupDraft{"group": {Name: "Delivery", Lead: "qa",
 			Members: []DraftMember{newMember("tl", "Tech Lead"), newMember("qa", "QA Lead")}}}),
 	}, {
-		name:     "skill draft for a new skill",
-		propose:  skill("weekly-report", "List the pages that fell."),
-		edits:    mustJSON(map[string]SkillDraft{"skill": {Name: "weekly-report", Body: "List the pages that rose."}}),
-		leftover: "bots/bot:PM/skills/weekly-report",
+		name:    "skill draft for a new skill",
+		propose: skill("weekly-report", "List the pages that fell."),
+		edits:   mustJSON(map[string]SkillDraft{"skill": {Name: "weekly-report", Body: "List the pages that rose."}}),
 	}, {
-		name:     "skill draft replacing an approved skill",
-		propose:  skill("triage", "Triage v2."),
-		edits:    mustJSON(map[string]SkillDraft{"skill": {Name: "triage", Body: "Triage v3."}}),
-		leftover: "bots/bot:PM/skills/triage/SKILL.md",
+		name:    "skill draft replacing an approved skill",
+		propose: skill("triage", "Triage v2."),
+		edits:   mustJSON(map[string]SkillDraft{"skill": {Name: "triage", Body: "Triage v3."}}),
 	}}
 }
 

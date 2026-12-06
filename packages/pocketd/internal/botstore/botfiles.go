@@ -174,23 +174,62 @@ func readPlain(dir, name string) ([]byte, error) {
 // replaceFile writes name inside dir (0600, its missing folders 0700) by one rename, so a reader never sees half of
 // it. It refuses (ErrLinked) a name that is, or lies under, a symlink a run left in dir.
 func replaceFile(dir, name string, body []byte) error {
+	f, _, err := stageFile(dir, name, body)
+	if err != nil {
+		return err
+	}
+	return f.show()
+}
+
+// stagedFile is a file written beside its place under a temporary name: nothing reads it until show puts it in
+// place by one rename, so a change can write it first and show it only once its rows commit.
+type stagedFile struct{ dir, name, tmp string }
+
+// stageFile writes body beside name inside dir (0600, its missing folders 0700) under a temporary name. It also
+// gives the one path to remove if the change is dropped: the first folder on name's way it made, else the
+// temporary file. It refuses (ErrLinked) a name that is, or lies under, a symlink a run left in dir.
+func stageFile(dir, name string, body []byte) (stagedFile, string, error) {
 	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return stagedFile{}, "", err
+	}
+	defer root.Close()
+	if err := unlinked(root, name); err != nil {
+		return stagedFile{}, "", err
+	}
+	tmp := filepath.Join(filepath.Dir(name), "."+filepath.Base(name)+".tmp-"+NewID("", 5))
+	drop := filepath.Join(dir, tmp)
+	at := ""
+	for _, part := range strings.Split(filepath.Dir(filepath.Clean(name)), string(filepath.Separator)) {
+		at = filepath.Join(at, part)
+		if _, err := root.Lstat(at); errors.Is(err, fs.ErrNotExist) {
+			drop = filepath.Join(dir, at)
+			break
+		}
+	}
+	if err := root.MkdirAll(filepath.Dir(name), 0o700); err != nil {
+		return stagedFile{}, drop, err
+	}
+	if err := root.WriteFile(tmp, body, 0o600); err != nil {
+		return stagedFile{}, drop, err
+	}
+	return stagedFile{dir: dir, name: name, tmp: tmp}, drop, nil
+}
+
+// show puts f in place by one rename, and removes its temporary file if it can't. It refuses (ErrLinked) a place a
+// run turned into a symlink since f was staged.
+func (f stagedFile) show() error {
+	root, err := os.OpenRoot(f.dir)
 	if err != nil {
 		return err
 	}
 	defer root.Close()
-	if err := unlinked(root, name); err != nil {
+	if err := unlinked(root, f.name); err != nil {
+		root.Remove(f.tmp)
 		return err
 	}
-	if err := root.MkdirAll(filepath.Dir(name), 0o700); err != nil {
-		return err
-	}
-	tmp := filepath.Join(filepath.Dir(name), "."+filepath.Base(name)+".tmp-"+NewID("", 5))
-	if err := root.WriteFile(tmp, body, 0o600); err != nil {
-		return err
-	}
-	if err := root.Rename(tmp, name); err != nil {
-		root.Remove(tmp)
+	if err := root.Rename(f.tmp, f.name); err != nil {
+		root.Remove(f.tmp)
 		return err
 	}
 	return nil

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -57,8 +58,9 @@ type DraftResult struct {
 
 // draftAcceptor makes what an open draft of one kind proposes from body (the draft as the owner accepts it),
 // writing rows through tx only; proposer is the bot that proposed it (for a skill, the bot that gets it). It returns
-// what it made and every folder it made, even when it fails, so a failed accept can remove them.
-type draftAcceptor func(s *Store, tx *sql.Tx, proposer string, body json.RawMessage, now int64) (DraftResult, []string, error)
+// what it made and every path it made, even when it fails, so a failed accept can remove them. A file that replaces
+// one already in a folder goes into show instead, staged, and is put in place only once the rows commit.
+type draftAcceptor func(s *Store, tx *sql.Tx, proposer string, body json.RawMessage, now int64, show *[]stagedFile) (DraftResult, []string, error)
 
 // draftAcceptors by draft kind: task 17 adds DraftBot and DraftGroup, slice D adds DraftSkill from skills.go's init.
 var draftAcceptors = map[string]draftAcceptor{}
@@ -365,11 +367,14 @@ func init() {
 
 // AcceptDraft makes what open draft id proposes and closes the draft, all in one transaction: of two accepts of one
 // draft one makes everything and the other gets ErrDraftGone. edits, when given, is a proto.DraftBody's JSON whose
-// one field, of the draft's kind, replaces the body whole. A failed accept leaves no row and no folder, and the
-// draft open.
+// one field, of the draft's kind, replaces the body whole. A failed accept leaves no row and its folders and files
+// as they were, and the draft open. A staged file that can't be put in place after the commit is the one error
+// that comes after the draft is accepted.
 func (s *Store) AcceptDraft(id string, edits json.RawMessage, now int64) (DraftResult, error) {
 	var res DraftResult
 	var made []string
+	var staged []stagedFile
+	committed := false
 	err := s.change(func() error {
 		d, err := scanDraft(s.db.QueryRow(`SELECT `+draftCols+` FROM bot_drafts WHERE id = ?`, id), now)
 		switch {
@@ -388,9 +393,9 @@ func (s *Store) AcceptDraft(id string, edits json.RawMessage, now int64) (DraftR
 		if err != nil {
 			return err
 		}
-		return s.inTx(func(tx *sql.Tx) error {
+		err = s.inTx(func(tx *sql.Tx) error {
 			var err error
-			if res, made, err = accept(s, tx, d.Proposer, body, now); err != nil {
+			if res, made, err = accept(s, tx, d.Proposer, body, now, &staged); err != nil {
 				return err
 			}
 			out, err := json.Marshal(res)
@@ -404,14 +409,24 @@ func (s *Store) AcceptDraft(id string, edits json.RawMessage, now int64) (DraftR
 			}
 			return err
 		})
+		if err != nil {
+			return err
+		}
+		committed = true
+		for _, f := range staged {
+			if err := f.show(); err != nil {
+				return fmt.Errorf("the draft was accepted, but %s couldn't be put in place: %w", filepath.ToSlash(f.name), err)
+			}
+		}
+		return nil
 	})
-	if err != nil {
-		for _, dir := range made {
-			os.RemoveAll(dir)
+	if err != nil && !committed {
+		for _, path := range made {
+			os.RemoveAll(path)
 		}
 		return DraftResult{}, err
 	}
-	return res, nil
+	return res, err
 }
 
 // editedBody is d's body as the owner accepts it: edits, when given, is a proto.DraftBody's JSON whose one field,
@@ -431,7 +446,7 @@ func editedBody(d Draft, edits json.RawMessage) (json.RawMessage, error) {
 	return body, nil
 }
 
-func acceptBot(s *Store, tx *sql.Tx, _ string, body json.RawMessage, now int64) (DraftResult, []string, error) {
+func acceptBot(s *Store, tx *sql.Tx, _ string, body json.RawMessage, now int64, _ *[]stagedFile) (DraftResult, []string, error) {
 	var d BotDraft
 	if err := json.Unmarshal(body, &d); err != nil {
 		return DraftResult{}, nil, err
@@ -478,7 +493,7 @@ func (s *Store) makeDraftBot(tx *sql.Tx, d BotDraft, now int64) (Bot, []string, 
 
 // acceptGroup makes the group d proposes inside tx: its row and folder (by B's prepareGroup), each new member, the
 // members in order and the lead (checked by B's checkRoster once the new bots exist).
-func acceptGroup(s *Store, tx *sql.Tx, _ string, body json.RawMessage, now int64) (DraftResult, []string, error) {
+func acceptGroup(s *Store, tx *sql.Tx, _ string, body json.RawMessage, now int64, _ *[]stagedFile) (DraftResult, []string, error) {
 	var d GroupDraft
 	if err := json.Unmarshal(body, &d); err != nil {
 		return DraftResult{}, nil, err

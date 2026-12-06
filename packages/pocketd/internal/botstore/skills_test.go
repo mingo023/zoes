@@ -28,11 +28,15 @@ func accept(t *testing.T, f *fixture, bot string, d SkillDraft) (string, error) 
 	body, _ := json.Marshal(d)
 	var name string
 	err := f.s.change(func() error {
-		return f.s.inTx(func(tx *sql.Tx) error {
+		var staged stagedFile
+		if err := f.s.inTx(func(tx *sql.Tx) error {
 			var err error
-			name, err = f.s.acceptSkill(tx, bot, body, 5)
+			name, staged, _, err = f.s.acceptSkill(tx, bot, body, 5)
 			return err
-		})
+		}); err != nil {
+			return err
+		}
+		return staged.show()
 	})
 	return name, err
 }
