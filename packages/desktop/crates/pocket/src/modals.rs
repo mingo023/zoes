@@ -1,4 +1,5 @@
 pub(crate) mod add_project;
+pub(crate) mod bot_templates;
 pub(crate) mod clone_project;
 pub(crate) mod confirm;
 pub(crate) mod form;

@@ -303,15 +303,7 @@ impl NewBotForm {
     /// What a template brings with it (Orca's "comes with" rows).
     fn comes_with(&self) -> Option<Div> {
         let t = self.side.template.as_ref()?;
-        let skills: usize = t.members.iter().map(|m| m.skills.len()).sum();
-        let mut lines: Vec<String> = Vec::new();
-        if skills > 0 {
-            lines.push(format!("{skills} skill{}", if skills == 1 { "" } else { "s" }));
-        }
-        if t.automations > 0 {
-            lines.push(format!("{} automation{} (paused)", t.automations, if t.automations == 1 { "" } else { "s" }));
-        }
-        lines.extend(t.connectors.iter().map(|c| format!("Needs {c}")));
+        let mut lines: Vec<String> = crate::modals::bot_templates::logic::parts(t);
         lines.push("Set up in first chat".into());
         let rows =
             lines.into_iter().map(|l| div().flex().items_center().gap(px(8.)).text_size(px(13.)).text_color(TEXT_2).child(icon("check", 12., TEXT_3)).child(l));
