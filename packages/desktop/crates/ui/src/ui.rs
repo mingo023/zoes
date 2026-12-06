@@ -1408,8 +1408,15 @@ pub fn nav_row(id: impl Into<ElementId>, icon_name: &str, label: &str, selected:
 
 /// A nav row whose label is any element, such as a rename field.
 pub fn nav_row_with(id: impl Into<ElementId>, icon_name: &str, label: impl IntoElement, selected: bool) -> Stateful<Div> {
+    nav_row_led(id, None, icon_name, label, selected)
+}
+
+/// A nav row led by an element before its icon, in the slot a bot row's chevron takes: a fold's chevron, so the row
+/// folds from its left.
+pub fn nav_row_led(id: impl Into<ElementId>, lead: Option<AnyElement>, icon_name: &str, label: impl IntoElement, selected: bool) -> Stateful<Div> {
     sidebar_row(id, selected)
         .text_color(if selected { TEXT } else { TEXT_2 })
+        .children(lead)
         .child(mark_slot(icon(icon_name, 15., if selected { TEXT } else { TEXT_3 })))
         .child(div().flex_1().min_w_0().truncate().child(label))
 }

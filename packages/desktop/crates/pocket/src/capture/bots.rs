@@ -18,6 +18,8 @@ pub(super) const STEPS: &[(&str, Step)] = &[
     ("botlist-new-menu", |d, _, cx| d.bot_screens.bot_list.update(cx, |l, cx| l.set_menu(Some(crate::bots::list::Menu::New), cx))),
     // Release captain's fold: its Home chat with the Dev and QA it delegated to under it.
     ("botlist-unfold", |d, _, cx| d.bot_screens.bot_list.update(cx, |l, cx| l.toggle_fold("bot_captain", cx))),
+    // The Software house group's fold: Release captain, Dev and QA listed under its row.
+    ("botlist-group-unfold", |d, _, cx| d.bot_screens.bot_list.update(cx, |l, cx| l.toggle_fold("team-android", cx))),
     ("botlist-select-seo", |d, _, cx| d.open_bot("bot_seo", cx)),
     // Release captain (bot_captain): Home chat `fix` waiting on the owner, Dev's and QA's sessions under it, an automation.
     // Its panel open on Activity, as the Home tab shows it; `botlist-home-collapse` then shuts it to the rail.

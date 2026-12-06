@@ -86,7 +86,7 @@ pub(super) fn chat_row(bot: &str, c: &Chat, home: bool, cx: &mut Context<BotList
 /// A group's row; `open` while it shows its members under it, `rename` the field while its name is being edited in
 /// place.
 pub(super) fn group_row(g: &GroupRow, open: bool, rename: Option<&Entity<InputState>>, cx: &mut Context<BotList>) -> Stateful<Div> {
-    let (id, menu) = (g.id.clone(), g.id.clone());
+    let (id, fold, menu) = (g.id.clone(), g.id.clone(), g.id.clone());
     let row_id = SharedString::from(format!("bot-group-{}", g.id));
     let row = match rename {
         Some(input) => ui::nav_row_with(row_id, "people", Input::new(input).appearance(false).p_0().text_size(px(13.)).into_any_element(), false),
@@ -97,9 +97,15 @@ pub(super) fn group_row(g: &GroupRow, open: bool, rename: Option<&Entity<InputSt
                 let face = if is_initials(f) { f.chars().take(1).collect::<String>() } else { f.clone() };
                 div().flex_none().when(i > 0, |d| d.ml(px(-5.))).child(picture(&face, 20., |d| d.text_size(px(10.)).border_2().border_color(FILL_1)))
             }));
-            let chevron = ui::chevron(SharedString::from(format!("bot-group-fold-{}", g.id)), open);
-            ui::nav_row(row_id, "people", &g.name, false)
-                .child(div().ml_auto().flex().items_center().gap(px(6.)).child(faces).child(ui::group_count(g.members)).child(chevron))
+            // The fold's chevron leads the row, in the slot and size a bot row's takes; its own click folds the group
+            // without opening it as well.
+            let chevron =
+                ui::chevron(SharedString::from(format!("bot-group-fold-{}", g.id)), open).on_click(cx.listener(move |list, _: &ClickEvent, _, cx| {
+                    cx.stop_propagation();
+                    list.toggle_fold(&fold, cx);
+                }));
+            ui::nav_row_led(row_id, Some(chevron.into_any_element()), "people", g.name.clone(), false)
+                .child(div().ml_auto().flex().items_center().gap(px(6.)).child(faces).child(ui::group_count(g.members)))
         }
     };
     let renaming = rename.is_some();
