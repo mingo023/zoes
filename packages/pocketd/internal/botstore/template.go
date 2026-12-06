@@ -1,10 +1,14 @@
 package botstore
 
 import (
+	"bytes"
+	"cmp"
 	"database/sql"
 	"encoding/json"
 	"fmt"
 	"os"
+	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 )
@@ -141,4 +145,98 @@ func (s *Store) populate(g *Group, t Template, now int64, create bool) ([]Bot, e
 		return nil, err
 	}
 	return made, nil
+}
+
+// memberKeyPattern is a template member key, as bots.templateKey: one path segment, safe as a folder name.
+var memberKeyPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,31}$`)
+
+// notKey is what a name loses on its way to a key.
+var notKey = regexp.MustCompile(`[^a-z0-9]+`)
+
+// memberKey is b's key in a template: its own template key when that is free, else its name made a key
+// ("SEO watcher" -> "seo-watcher"), counted up past taken ("seo-watcher-2").
+func memberKey(b Bot, taken []string) string {
+	base := b.TemplateKey
+	if !memberKeyPattern.MatchString(base) {
+		base = strings.Trim(notKey.ReplaceAllString(strings.ToLower(b.Name), "-"), "-")
+		if len(base) > 28 { // room for "-99"
+			base = strings.TrimRight(base[:28], "-")
+		}
+		base = cmp.Or(base, "bot")
+	}
+	key := base
+	for n := 2; slices.Contains(taken, key); n++ {
+		key = fmt.Sprintf("%s-%d", base, n)
+	}
+	return key
+}
+
+// TemplateOf is what saving group id as a template keeps (decision 21): per member, in order, a key, its name,
+// model, effort, access, tools, SOUL.md, approved skills (the bytes approved, unchanged since) and connector names;
+// the lead's key and the group's identity default; the group's name. It never reads MEMORY.md, memory/, NOTES.md,
+// drafts, connector configs or secrets, nor any session. ids are the members' bot ids, in t.Members' order. The
+// template has no id, description or automations yet (the caller adds them).
+func (s *Store) TemplateOf(id string) (t Template, ids []string, err error) {
+	g, err := s.Group(id)
+	if err != nil {
+		return Template{}, nil, err
+	}
+	ms, err := s.Members(id)
+	if err != nil {
+		return Template{}, nil, err
+	}
+	if len(ms) == 0 {
+		return Template{}, nil, fmt.Errorf("%s has no bots to save", g.Name)
+	}
+	t = Template{Name: g.Name, Identity: g.GitHubIdentity}
+	var taken []string
+	for _, b := range ms {
+		key := memberKey(b, taken)
+		taken = append(taken, key)
+		soul, err := os.ReadFile(filepath.Join(BotDir(s.state, b.ID), "SOUL.md"))
+		if err != nil {
+			return Template{}, nil, fmt.Errorf("reading %s's SOUL.md: %w", b.Name, err)
+		}
+		if len(bytes.TrimSpace(soul)) == 0 {
+			return Template{}, nil, fmt.Errorf("%s's SOUL.md is empty: say who it is before saving the group", b.Name)
+		}
+		approved, err := s.ApprovedSkills(b.ID)
+		if err != nil {
+			return Template{}, nil, err
+		}
+		skills := make(map[string][]byte, len(approved))
+		for name, body := range approved {
+			skills[name+"/SKILL.md"] = body
+		}
+		connectors, err := connectorNamesOf(s.db, b.ID)
+		if err != nil {
+			return Template{}, nil, err
+		}
+		t.Members = append(t.Members, TemplateMember{Key: key, Name: b.Name, Model: b.Model, Effort: b.Effort, Access: b.Access,
+			Tools: slices.Clone(b.Tools), DisallowedTools: slices.Clone(b.DisallowedTools), Soul: soul, Skills: skills,
+			Connectors: connectors})
+		if b.ID == g.LeadBot {
+			t.Lead = key
+		}
+		ids = append(ids, b.ID)
+	}
+	return t, ids, nil
+}
+
+// connectorNamesOf are bot's connectors by name, in order. Their configs are never read.
+func connectorNamesOf(q querier, bot string) ([]string, error) {
+	rows, err := q.Query(`SELECT name FROM bot_connectors WHERE bot_id = ? ORDER BY position`, bot)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var names []string
+	for rows.Next() {
+		var n string
+		if err := rows.Scan(&n); err != nil {
+			return nil, err
+		}
+		names = append(names, n)
+	}
+	return names, rows.Err()
 }

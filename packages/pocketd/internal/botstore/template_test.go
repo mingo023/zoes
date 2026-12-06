@@ -1,9 +1,13 @@
 package botstore
 
 import (
+	"bytes"
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
+	"strings"
 	"testing"
 )
 
@@ -87,5 +91,135 @@ func TestATemplateWithNoLeadMemberMakesNothing(t *testing.T) {
 	}
 	if entries, _ := os.ReadDir(f.state); len(entries) != 0 {
 		t.Fatalf("left %v", entries)
+	}
+}
+
+// Saving a group as a template keeps each member's soul, approved skills, settings and connector names, and the
+// lead, and none of its memory, notes, unapproved skills or connector configs.
+func TestAGroupSavedAsATemplateKeepsSoulsApprovedSkillsAndTheLeadButNoMemoryOrNotes(t *testing.T) {
+	f := newStore(t)
+	seo := f.bot(t, Bot{Name: "SEO watcher", Model: "sonnet", Effort: "high", Access: "edits", Tools: []string{"Read", "WebFetch"}})
+	content := f.bot(t, Bot{Name: "Content", Access: "ask"})
+	g := f.group(t, Group{Name: "Marketing", GitHubIdentity: IdentityOwner}, seo, content)
+	if err := f.s.SetLead(g.ID, seo.ID); err != nil {
+		t.Fatal(err)
+	}
+	write := func(path, body string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	dir := BotDir(f.state, seo.ID)
+	write(filepath.Join(dir, "MEMORY.md"), "The site is example.com.")
+	write(filepath.Join(dir, "memory", "rankings.md"), "rank 3")
+	write(filepath.Join(dir, "skills", "audit", "SKILL.md"), "Check titles.")
+	write(filepath.Join(dir, "skills", "later", "SKILL.md"), "Never approved.")
+	write(filepath.Join(GroupDir(f.state, g), "NOTES.md"), "Site: example.com")
+	if err := f.s.ApproveSkill(seo.ID, "audit", SkillSHA([]byte("Check titles.")), 3); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.db.Exec(`INSERT INTO bot_connectors (bot_id, name, config, position) VALUES (?, 'search-console', '{"env":{"TOKEN":"s3cret"}}', 0)`, seo.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	tpl, ids, err := f.s.TemplateOf(g.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tpl.ID != "" || tpl.Name != "Marketing" || tpl.Lead != "seo-watcher" || tpl.Identity != IdentityOwner || tpl.Notes != nil {
+		t.Fatalf("id %q name %q lead %q identity %q notes %q", tpl.ID, tpl.Name, tpl.Lead, tpl.Identity, tpl.Notes)
+	}
+	if !slices.Equal(ids, []string{seo.ID, content.ID}) || len(tpl.Members) != 2 {
+		t.Fatalf("ids %v, members %+v", ids, tpl.Members)
+	}
+	s, c := tpl.Members[0], tpl.Members[1]
+	if s.Key != "seo-watcher" || s.Name != "SEO watcher" || s.Model != "sonnet" || s.Effort != "high" || s.Access != "edits" ||
+		!slices.Equal(s.Tools, []string{"Read", "WebFetch"}) || string(s.Soul) != "soul of SEO watcher" {
+		t.Fatalf("seo = %+v", s)
+	}
+	if !reflect.DeepEqual(s.Skills, map[string][]byte{"audit/SKILL.md": []byte("Check titles.")}) {
+		t.Fatalf("skills = %q, want only the approved audit", s.Skills)
+	}
+	if !slices.Equal(s.Connectors, []string{"search-console"}) || len(s.Automations) != 0 {
+		t.Fatalf("connectors %v automations %v", s.Connectors, s.Automations)
+	}
+	if c.Key != "content" || c.Access != "ask" || c.Tools != nil || len(c.Skills) != 0 || len(c.Connectors) != 0 {
+		t.Fatalf("content = %+v", c)
+	}
+	for _, m := range tpl.Members {
+		for _, leak := range []string{"example.com", "rank 3", "Never approved", "s3cret"} {
+			if bytes.Contains(m.Soul, []byte(leak)) || slices.Contains(m.Connectors, leak) {
+				t.Errorf("%s carries %q", m.Key, leak)
+			}
+			for path, body := range m.Skills {
+				if strings.Contains(path, "later") || bytes.Contains(body, []byte(leak)) {
+					t.Errorf("%s's skill %s carries %q", m.Key, path, leak)
+				}
+			}
+		}
+	}
+}
+
+// A group made from a template saves under its members' own keys, with the same lead.
+func TestAGroupFromATemplateSavesUnderItsOwnMemberKeys(t *testing.T) {
+	f := newStore(t)
+	g, _, err := f.s.CreateFromTemplate(softwareHouse(), "", "p1", 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tpl, _, err := f.s.TemplateOf(g.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, m := range tpl.Members {
+		got = append(got, m.Key)
+	}
+	if !slices.Equal(got, []string{"pm", "tech-lead", "designer", "qa", "devops"}) || tpl.Lead != "pm" || tpl.Identity != "app" {
+		t.Fatalf("keys %v lead %q identity %q", got, tpl.Lead, tpl.Identity)
+	}
+}
+
+// A hand-made bot's key is its name made a key, counted up when another member has it; a name with no letters
+// or digits it can use becomes "bot".
+func TestAMemberKeyIsTheBotsNameMadeAKeyAndCountsUp(t *testing.T) {
+	var taken []string
+	for _, c := range []struct{ name, key, want string }{
+		{"SEO watcher", "", "seo-watcher"},
+		{"SEO  Watcher!", "", "seo-watcher-2"},
+		{"QA", "qa", "qa"},
+		{"QA 2", "qa", "qa-2"},
+		{"日本", "", "bot"},
+		{"An extremely long bot name that goes on and on", "", "an-extremely-long-bot-name-t"},
+	} {
+		got := memberKey(Bot{Name: c.name, TemplateKey: c.key}, taken)
+		if got != c.want {
+			t.Errorf("memberKey(%q, %q) = %q, want %q", c.name, c.key, got, c.want)
+		}
+		taken = append(taken, got)
+	}
+}
+
+// An unknown group, a group of no bots and a bot with an empty soul save nothing.
+func TestOnlyAGroupWhoseBotsAllHaveASoulSavesAsATemplate(t *testing.T) {
+	f := newStore(t)
+	if _, _, err := f.s.TemplateOf("grp_nope"); !errors.Is(err, ErrUnknown) {
+		t.Fatalf("unknown group: %v", err)
+	}
+	empty := f.group(t, Group{Name: "Empty"})
+	if _, _, err := f.s.TemplateOf(empty.ID); err == nil {
+		t.Fatal("saved a group of no bots")
+	}
+	a, b := f.bot(t, Bot{Name: "A"}), f.bot(t, Bot{Name: "B"})
+	g := f.group(t, Group{Name: "Pair"}, a, b)
+	if err := os.WriteFile(filepath.Join(BotDir(f.state, b.ID), "SOUL.md"), []byte("  \n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := f.s.TemplateOf(g.ID); err == nil {
+		t.Fatal("saved a bot with an empty soul")
 	}
 }
