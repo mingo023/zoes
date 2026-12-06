@@ -496,7 +496,8 @@ impl Desktop {
             }
         }
         let rail = div().flex_none().h_full().child(region::cached(&self.sidebar.read(cx).rail, region::column(RAIL)));
-        let column = if listed { region::cached(&self.bot_screens.bot_list, region::column(wide)) } else { region::cached(&self.sidebar, region::column(wide)) };
+        let column =
+            if listed { region::cached(&self.bot_screens.bot_list, region::column(wide)) } else { region::cached(&self.sidebar, region::column(wide)) };
         let side = div().flex_none().h_full().child(column);
         div()
             .relative()
