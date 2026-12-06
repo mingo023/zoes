@@ -443,13 +443,7 @@ impl Desktop {
         };
         let side = Side {
             hosts: std::iter::once((None, "This Mac".to_string())).chain(self.host_choices().into_iter().map(|h| (Some(h.id), h.name))).collect(),
-            projects: self
-                .store
-                .repos
-                .iter()
-                .filter(|(key, _)| crate::accounts::host_of(Some(key.as_str())) == host)
-                .map(|(key, cfg)| (hosts::split(key).1.to_string(), cfg.name.clone()))
-                .collect(),
+            projects: self.store.projects_on(host.as_deref()),
             bots: self.agents.bots.bots.clone(),
             template: template.and_then(|id| self.agents.bots.templates.iter().find(|t| t.id == id).cloned()),
             agent: self.agent_name("claude"),

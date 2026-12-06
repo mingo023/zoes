@@ -453,17 +453,7 @@ impl Desktop {
             Mode::Template { id, .. } => roster.templates.iter().find(|t| &t.id == id).cloned(),
             _ => None,
         };
-        let side = Side {
-            bots: roster.bots.clone(),
-            template,
-            projects: self
-                .store
-                .repos
-                .iter()
-                .filter(|(key, _)| crate::accounts::host_of(Some(key.as_str())).is_none())
-                .map(|(key, cfg)| (hosts::split(key).1.to_string(), cfg.name.clone()))
-                .collect(),
-        };
+        let side = Side { bots: roster.bots.clone(), template, projects: self.store.projects_on(None) };
         form.update(cx, |f, _| f.hand(side));
         div().absolute().top(px(SHEET_TOP)).left_0().right_0().flex().justify_center().child(form)
     }
