@@ -177,3 +177,24 @@ func TestEverydayPathsAndGlobsStillPass(t *testing.T) {
 		}
 	}
 }
+
+// A brace expansion is read as each word it makes, and one too wide to read is denied.
+func TestABraceExpansionIsReadAsEachWordItMakes(t *testing.T) {
+	_, _, repo := ghHome(t)
+	s := ghSession(botstore.IdentityApp, botstore.KindChat)
+	for _, cmd := range []string{
+		`cat ~/.config/{gh,x}/hosts.yml`,
+		`cat "$HOME"/.config/{x,g{h,i}}/hosts.yml`,
+		`cat {a,b,~/.netrc}`,
+		`cat {1..100}/x`,
+	} {
+		if got := ghBash(s, repo, cmd); got == "" {
+			t.Errorf("%s was let through", cmd)
+		}
+	}
+	for _, cmd := range []string{`cp src/{a,b}.go /tmp/`, `curl -d '{"a":1,"b":2,"c":3}' https://example.com`, `echo {1..3}`} {
+		if got := ghBash(s, repo, cmd); got != "" {
+			t.Errorf("%s = %q, want it let through", cmd, got)
+		}
+	}
+}
