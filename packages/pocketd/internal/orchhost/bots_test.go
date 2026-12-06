@@ -17,6 +17,7 @@ import (
 	"pocketd/internal/orch"
 	"pocketd/internal/proto"
 	"pocketd/internal/statedb"
+	"pocketd/internal/timeline"
 )
 
 type botsFixture struct {
@@ -214,5 +215,64 @@ func TestEndingAHomeChatWaitsForItsTurnThenOpensTheNext(t *testing.T) {
 	}
 	if b, _ := f.h.Bots.Bot(f.qa.ID); b.Terminal != "t-home2" {
 		t.Fatalf("the bot's Home chat is %q", b.Terminal)
+	}
+}
+
+// A hand-off through the engine opens the target bot's Home chat and sends it the turn, whose timeline item names
+// the bot that handed it over.
+func TestAHandOffOpensTheTargetsHomeAndItsItemNamesTheSender(t *testing.T) {
+	f := newBotsFixture(t)
+	l := launch.New(nil, nil, nil, nil)
+	l.Bots = launch.Bots{Store: f.h.Bots}
+	f.h.Launcher = l
+	f.h.Registry.Add("agent-pm", "/r", "claude", &promptRecorder{}).Working()
+	home := &promptRecorder{}
+	var opened atomic.Int32
+	f.h.startHome = func(spec proto.LaunchSpec) launch.Result {
+		if spec.Bot == nil || spec.Bot.ID != f.qa.ID || spec.Bot.Kind != botstore.KindChat {
+			t.Errorf("Home spec = %+v", spec)
+		}
+		opened.Add(1)
+		f.h.Registry.Add("home-qa", "/r", "claude", home).SetTerminal("t-home-qa")
+		return launch.Result{AgentID: "home-qa", TerminalID: "t-home-qa"}
+	}
+	store, err := orch.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { store.Close() })
+	e := orch.NewEngine(store, f.h)
+	t.Cleanup(e.Close)
+	f.h.SetEngine(e)
+	e.Bots, e.Refused = f.h.Hop, f.h.HopRefused
+	e.Agent = func(string) orch.AgentInfo {
+		return orch.AgentInfo{Known: true, Access: []string{"settings", "ask", "edits", "auto", "full"}, CanSteer: true}
+	}
+	e.Live = func(id string) (orch.Session, bool) {
+		a, err := f.h.Registry.Get(id)
+		if err != nil {
+			return orch.Session{}, false
+		}
+		s := a.Summary()
+		return orch.Session{ID: s.ID, Agent: s.Provider, Access: "full", Status: s.Status, Project: "/r", Cwd: s.Cwd}, true
+	}
+	if _, err := e.DispatchWait(orch.NewCommand("", orch.CmdDelegate, "agent-pm", orch.DelegatePayload{
+		Agent: "claude", Title: "Test the login form", Brief: "Test the login form on feature/login.", Bot: "QA"}), 3*time.Second); err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(3 * time.Second); len(home.prompts()) == 0 && time.Now().Before(deadline); {
+		time.Sleep(5 * time.Millisecond)
+	}
+	sent := home.prompts()
+	if opened.Load() != 1 || len(sent) != 1 {
+		t.Fatalf("Home opened %d times, got %q", opened.Load(), sent)
+	}
+	if b, _ := f.h.Bots.Bot(f.qa.ID); b.Terminal != "t-home-qa" {
+		t.Fatalf("QA's Home chat is %q", b.Terminal)
+	}
+	a, _ := f.h.Registry.Get("home-qa")
+	it, _ := a.Timeline.Apply(timeline.Event{Kind: "user", Text: sent[0]}, 1)
+	if it.Origin != orch.OriginHandoff || it.From != "PM" {
+		t.Fatalf("the hand-off's item: origin %q, from %q", it.Origin, it.From)
 	}
 }
