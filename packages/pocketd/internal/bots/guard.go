@@ -511,7 +511,16 @@ const (
 // paths denies a word that, read from the folder the command runs in or with $HOME and $GH_CONFIG_DIR expanded,
 // names a GitHub token. The registered rules see a relative path and a variable only as written.
 func (g *guard) paths(w []word) string {
-	recursive := !w[0].ok || slices.Contains(recursiveReaders, filepath.Base(w[0].s))
+	args := make([]string, 0, len(w)-1)
+	for _, a := range w[1:] {
+		if !a.ok {
+			// A word the guard can't read may be a recursive flag.
+			args = append(args, "$")
+			continue
+		}
+		args = append(args, a.s)
+	}
+	recursive := !w[0].ok || readsFolders(filepath.Base(w[0].s), args)
 	for _, a := range w[1:] {
 		if a.wide {
 			return denyWideBraces
