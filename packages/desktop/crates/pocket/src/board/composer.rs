@@ -48,7 +48,8 @@ impl Board {
     }
 
     pub(crate) fn focus_composer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.composer.open = true;
+        // An empty board shows the composer as its hero, with no sheet to open.
+        self.composer.open = !self.tickets.tickets.is_empty();
         self.composer.text.update(cx, |s, cx| s.focus(window, cx));
         cx.notify();
     }

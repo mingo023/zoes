@@ -50,15 +50,12 @@ impl Board {
         let (text, tone) = self.ticket_note(t, slot)?;
         let line = div().text_size(px(12.)).line_height(px(17.)).line_clamp(2);
         Some(match note_kind(tone) {
-            Some((mark, kind, ink)) => line.text_color(TEXT).child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(5.))
-                    .child(icon(mark, 12., if tone == Tone::Failed { FAILED } else { TEXT }))
-                    .child(div().font_weight(FontWeight::SEMIBOLD).text_color(ink).child(kind))
-                    .child(div().min_w_0().flex_1().truncate().child(text)),
-            ),
+            Some((mark, kind, ink)) => {
+                let lead = HighlightStyle { color: Some(ink.into()), font_weight: Some(FontWeight::SEMIBOLD), ..Default::default() };
+                let said = StyledText::new(format!("{kind}  {text}")).with_highlights([(0..kind.len(), lead)]);
+                let mark = div().h(px(17.)).flex().flex_none().items_center().child(icon(mark, 12., if tone == Tone::Failed { FAILED } else { TEXT }));
+                div().flex().items_start().gap(px(5.)).child(mark).child(line.flex_1().min_w_0().text_color(TEXT).child(said))
+            }
             None => line.text_color(TEXT_3).child(text),
         })
     }
@@ -249,7 +246,7 @@ impl Board {
             .bg(SURFACE_RAISED)
             .shadow(rest)
             .when(col.finished(), |d| d.opacity(0.6))
-            .when(hoverable, |d| d.hover(|s| s.shadow(card_shadow(SEPARATOR_STRONG, 0.5))))
+            .when(hoverable && !at_cursor, |d| d.hover(|s| s.shadow(card_shadow(SEPARATOR_STRONG, 0.5))))
             .when(at_cursor, |d| d.shadow(vec![ui::ring(ACCENT_RING, 1.5)]))
             .when(picked, |d| d.bg(ACCENT_TINT).shadow(vec![ui::ring(TEXT_3, 1.5)]))
             .child(self.ticket_body(t, slot, cx));

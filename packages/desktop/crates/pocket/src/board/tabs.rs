@@ -94,6 +94,9 @@ impl Board {
                 .child(format!("{asking} need you"))
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                     toggle_needs(&mut this.filters.status);
+                    if needs_only(&this.filters.status) {
+                        this.tab = Tab::All;
+                    }
                     cx.emit(BoardEvent::Changed);
                     cx.notify();
                 }))

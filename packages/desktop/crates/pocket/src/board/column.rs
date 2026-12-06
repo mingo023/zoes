@@ -37,7 +37,10 @@ impl Board {
     }
 
     pub(super) fn board_column(&mut self, col: Col, cx: &mut Context<Self>) -> Stateful<Div> {
-        let drag = self.drag.filter(|_| cx.has_active_drag());
+        if !cx.has_active_drag() {
+            self.drag = None;
+        }
+        let drag = self.drag;
         let lifted = drag.map(|d| d.from);
         let message = drag.filter(|d| d.over == Some(col)).and_then(|d| drop_note(d.from, col)).map(|(ok, text)| drop_message(ok, text));
         let empty = self.columns[col as usize].is_empty().then(|| empty_hint(col.hint()));

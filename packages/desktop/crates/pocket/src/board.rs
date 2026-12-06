@@ -391,7 +391,7 @@ impl Board {
     pub(crate) fn escape(&self, window: &Window, cx: &App) -> Escape {
         let fields = [self.composer.text.focus_handle(cx), self.form.title.focus_handle(cx), self.form.prompt.focus_handle(cx), self.search.focus_handle(cx)];
         let typing = fields.iter().any(|field| field.is_focused(window));
-        let sheet = self.composer.open && !self.tickets.tickets.is_empty();
+        let sheet = self.composer.open && !self.tickets.tickets.is_empty() && !self.search.focus_handle(cx).is_focused(window);
         escape(self.page.is_some(), sheet, self.searching, typing, !self.selection.picked.is_empty())
     }
 
