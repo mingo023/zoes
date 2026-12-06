@@ -13,6 +13,12 @@ If loops show up: refuse a hand-off past a depth (Phase 1 had 5, which would hav
 it from real data), refuse a hand-off back to a bot already in the job's chain, and raise "Needs you" on a refusal.
 The depth is already carried on each request.
 
+## The mode a hand-off runs in (decided 2026-12-06)
+
+A hand-off runs in the receiving bot's own mode (Orca's way: "the bot takes it whoever that is"). Phase 0 used the
+strictest mode in the chain. Revisit if a low-permission bot steering a full-access bot becomes a risk: the owner
+set the first bot to ask for approval, yet it can hand a step to a bot that acts without asking.
+
 ## Isolating bot runs (deferred 2026-12-06)
 
 Bots run as the owner with the guard hook as a speed bump, as Orca's Claude bots do. See
