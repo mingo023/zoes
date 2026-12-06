@@ -110,7 +110,8 @@ func (bs Bots) env(b *bots.Bot, cwd string) ghapp.Env {
 }
 
 // flags run claude as b's run: a new launch on the session id its record holds (a resume names it with --resume),
-// the plugin for skills and the guard, the preamble, the bot's and its groups' folders, and its tools.
+// the plugin for skills and the guard, and its own approved skills as a second plugin, the preamble, the bot's and
+// its groups' folders, and its tools.
 func (bs Bots) flags(b bots.Bot, resume bool) ([]string, *Failure) {
 	run, err := bs.Store.Run(b.Run)
 	if err != nil {
@@ -128,7 +129,15 @@ func (bs Bots) flags(b bots.Bot, resume bool) ([]string, *Failure) {
 	if !resume {
 		argv = append(argv, "--session-id", run.SessionID)
 	}
-	return append(argv, runFlags(bs.Plugin, bs.State, run, bot, groups)...), nil
+	argv = append(argv, runFlags(bs.Plugin, bs.State, run, bot, groups)...)
+	own, err := skillsPlugin(bs.State, bs.Store, run.ID, bot.ID)
+	if err != nil {
+		return nil, fail("bots_unavailable", "pocketd couldn't give this bot its skills")
+	}
+	if own != "" {
+		argv = append(argv, "--plugin-dir", own)
+	}
+	return argv, nil
 }
 
 // runFlags are the flags every launch and resume of run gives claude, in this order.
