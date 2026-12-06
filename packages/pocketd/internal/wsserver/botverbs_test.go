@@ -1,0 +1,238 @@
+package wsserver
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+
+	"pocketd/internal/botstore"
+	"pocketd/internal/peer"
+	"pocketd/internal/proto"
+	"pocketd/internal/registry"
+	"pocketd/internal/statedb/dbtest"
+)
+
+// Own login needs its warning acknowledged on bot.create, and on a bot.update that moves a bot onto it.
+func TestBotCreateOrUpdateToOwnLoginNeedsTheWarningAcknowledged(t *testing.T) {
+	h := newBotsHost(t)
+	if m := h.ask("c1", map[string]any{"type": "bot.create", "name": "Mine", "githubIdentity": "owner"}); m["code"] != proto.CodeOwnLoginNotAcknowledged {
+		t.Fatalf("create without the ack = %v", m)
+	}
+	if m := h.ask("c2", map[string]any{"type": "bot.create", "name": "Mine", "githubIdentity": "owner", "ackOwnLogin": true}); m["type"] != "ack" {
+		t.Fatalf("create with the ack = %v", m)
+	}
+	h.ask("c3", map[string]any{"type": "bot.create", "name": "Other"})
+	other := h.bot("Other")
+	if m := h.ask("u1", map[string]any{"type": "bot.update", "botId": other.ID, "patch": map[string]any{"githubIdentity": "owner"}}); m["code"] != proto.CodeOwnLoginNotAcknowledged {
+		t.Fatalf("update without the ack = %v", m)
+	}
+	if m := h.ask("u2", map[string]any{"type": "bot.update", "botId": other.ID, "patch": map[string]any{"githubIdentity": "owner"}, "ackOwnLogin": true}); m["type"] != "ack" {
+		t.Fatalf("update with the ack = %v", m)
+	}
+	if m := h.ask("u3", map[string]any{"type": "bot.update", "botId": h.bot("Mine").ID, "patch": map[string]any{"name": "Mine too"}}); m["type"] != "ack" {
+		t.Fatalf("an edit of a bot already on own login = %v", m)
+	}
+}
+
+// allTools puts a bot back on every built-in tool.
+func TestBotUpdateWithAllToolsClearsTheToolList(t *testing.T) {
+	h := newBotsHost(t)
+	h.ask("c1", map[string]any{"type": "bot.create", "name": "Scout"})
+	id := h.bot("Scout").ID
+	h.ask("u1", map[string]any{"type": "bot.update", "botId": id, "patch": map[string]any{"tools": []string{"Read"}}})
+	if got := h.bot("Scout").Tools; strings.Join(got, ",") != "Read" {
+		t.Fatalf("tools = %v", got)
+	}
+	if m := h.ask("u2", map[string]any{"type": "bot.update", "botId": id, "patch": map[string]any{"allTools": true}}); m["type"] != "ack" {
+		t.Fatalf("reply = %v", m)
+	}
+	if got := h.bot("Scout").Tools; got != nil {
+		t.Fatalf("tools = %v, want every tool (nil)", got)
+	}
+}
+
+// A bot made from a one-member template takes that member's soul (after the job), skills, model, access and tools;
+// a template of more members is provenance only.
+func TestABotFromAOneMemberTemplateTakesItsMembersSoulSkillsAndSettings(t *testing.T) {
+	tpl := botstore.Template{ID: "tpl_seo", Members: []botstore.TemplateMember{{Key: "seo", Name: "SEO", Model: "sonnet",
+		Effort: "high", Access: "edits", Tools: []string{"Read"}, Soul: []byte("I watch rankings.\n"),
+		Skills: map[string][]byte{"crawl/SKILL.md": []byte("x")}}}}
+	b := botstore.Bot{Name: "Ranker"}
+	soul, skills := fromTemplate(&b, tpl, "Watch our blog")
+	if b.Name != "Ranker" || b.TemplateKey != "seo" || b.Model != "sonnet" || b.Effort != "high" || b.Access != "edits" || strings.Join(b.Tools, ",") != "Read" {
+		t.Fatalf("bot = %+v", b)
+	}
+	if string(soul) != "Watch our blog\n\nI watch rankings.\n" || string(skills["crawl/SKILL.md"]) != "x" {
+		t.Fatalf("soul %q, skills %v", soul, skills)
+	}
+	if soul, _ := fromTemplate(&botstore.Bot{}, tpl, ""); string(soul) != "I watch rankings.\n" {
+		t.Fatalf("soul with no job = %q", soul)
+	}
+	dev := botstore.Bot{Name: "Dev"}
+	soul, skills = fromTemplate(&dev, botstore.Template{ID: "software-house", Members: make([]botstore.TemplateMember, 2)}, "Build it")
+	if dev.Model != "" || dev.TemplateKey != "" || skills != nil || string(soul) != string(botstore.StarterSoul("Build it")) {
+		t.Fatalf("a bot named after a template of two: %+v, soul %q, skills %v", dev, soul, skills)
+	}
+}
+
+// botsHost is an owner connection that speaks bots.v2 to a server with a bot store and one listed project.
+type botsHost struct {
+	t       *testing.T
+	store   *botstore.Store
+	state   string
+	project string // the listed project's path
+	p       *phone
+
+	mu      sync.Mutex
+	trashed []string
+}
+
+func newBotsHost(t *testing.T) *botsHost {
+	t.Helper()
+	h := &botsHost{t: t, project: t.TempDir(), state: filepath.Join(t.TempDir(), "state")}
+	_, _, h.p = local(t, peer.OwnerOf(1), func(s *Server) {
+		db := dbtest.Open(t, filepath.Join(t.TempDir(), "pocketd.db"))
+		reg, err := registry.Open(db)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := reg.AddProject(h.project, nil); err != nil {
+			t.Fatal(err)
+		}
+		h.store = botstore.Open(db, h.state, func(path string) error {
+			h.mu.Lock()
+			h.trashed = append(h.trashed, path)
+			h.mu.Unlock()
+			return os.RemoveAll(path)
+		})
+		s.Bots, s.Registry = h.store, reg
+	})
+	helloWith(h.p, proto.CapBotsV2)
+	return h
+}
+
+// ask sends msg (a JSON object without its id) as request id and gives the reply to it, skipping the lists the
+// feed pushes meanwhile.
+func (h *botsHost) ask(id string, msg map[string]any) map[string]any {
+	h.t.Helper()
+	msg["id"] = id
+	raw, err := json.Marshal(msg)
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	h.p.send(string(raw))
+	for range 20 {
+		if m := h.p.recv(); m["id"] == id {
+			return m
+		}
+	}
+	h.t.Fatalf("no reply to %s", id)
+	return nil
+}
+
+func (h *botsHost) bot(name string) botstore.Bot {
+	h.t.Helper()
+	b, err := h.store.BotByName(name)
+	if err != nil {
+		h.t.Fatalf("bot %s: %v", name, err)
+	}
+	return b
+}
+
+func TestBotCreateMakesTheBotAndItsFolderWithTheJobAsTheSoulsFirstParagraph(t *testing.T) {
+	h := newBotsHost(t)
+	job := "Watch our search rankings every morning and tell me what moved."
+	if m := h.ask("c1", map[string]any{"type": "bot.create", "name": "SEO watcher", "job": job, "avatar": "owl", "hostId": "mac-1"}); m["type"] != "ack" {
+		t.Fatalf("reply = %v", m)
+	}
+	b := h.bot("SEO watcher")
+	if b.Project != "" || b.Avatar != "owl" || !b.FirstRun || b.GitHubIdentity != "" || b.Access != "ask" || b.Host != "" {
+		t.Fatalf("bot = %+v", b)
+	}
+	dir := botstore.BotDir(h.state, b.ID)
+	soul, err := os.ReadFile(filepath.Join(dir, "SOUL.md"))
+	if first, _, _ := strings.Cut(string(soul), "\n\n"); err != nil || first != job {
+		t.Fatalf("SOUL.md = %q, %v", soul, err)
+	}
+	if memory, err := os.ReadFile(filepath.Join(dir, "MEMORY.md")); err != nil || len(memory) != 0 {
+		t.Fatalf("MEMORY.md = %q, %v", memory, err)
+	}
+	// The pushed bot.list may land before or after the ack (the feed runs on its own); the feed's own test
+	// (TestAnOwnerSpeakingBotsV2GetsBotsAndGroupsOnHelloAndAgainAfterAChange) covers the push.
+}
+
+func TestBotCreateInAProjectKeepsTheProjectsId(t *testing.T) {
+	h := newBotsHost(t)
+	if m := h.ask("c1", map[string]any{"type": "bot.create", "name": "Tester", "project": h.project, "githubIdentity": "owner", "ackOwnLogin": true}); m["type"] != "ack" {
+		t.Fatalf("reply = %v", m)
+	}
+	if b := h.bot("Tester"); b.Project == "" || b.GitHubIdentity != botstore.IdentityOwner {
+		t.Fatalf("bot = %+v", b)
+	}
+}
+
+func TestBotCreateWithATakenNameOrAnUnknownProjectIsRefusedWithItsCode(t *testing.T) {
+	h := newBotsHost(t)
+	h.ask("c1", map[string]any{"type": "bot.create", "name": "Scout"})
+	if m := h.ask("c2", map[string]any{"type": "bot.create", "name": "scout"}); m["type"] != "error" || m["code"] != proto.CodeBotExists {
+		t.Fatalf("a taken name = %v", m)
+	}
+	if m := h.ask("c3", map[string]any{"type": "bot.create", "name": "Ranger", "project": "/not/listed"}); m["type"] != "error" || m["code"] != proto.CodeUnknownProject {
+		t.Fatalf("an unknown project = %v", m)
+	}
+	if _, err := h.store.BotByName("Ranger"); err == nil {
+		t.Fatal("a refused create left a bot")
+	}
+}
+
+func TestBotUpdateChangesOnlyWhatThePatchNames(t *testing.T) {
+	h := newBotsHost(t)
+	h.ask("c1", map[string]any{"type": "bot.create", "name": "Scout", "project": h.project, "avatar": "fox"})
+	b := h.bot("Scout")
+	patch := map[string]any{"name": "Ranger", "model": "opus", "tools": []string{"Read", "Grep"}, "paused": true, "project": ""}
+	if m := h.ask("u1", map[string]any{"type": "bot.update", "botId": b.ID, "patch": patch}); m["type"] != "ack" {
+		t.Fatalf("reply = %v", m)
+	}
+	got, err := h.store.Bot(b.ID)
+	if err != nil || got.Name != "Ranger" || got.Model != "opus" || !got.Paused || got.Project != "" || got.Avatar != "fox" ||
+		strings.Join(got.Tools, ",") != "Read,Grep" {
+		t.Fatalf("bot = %+v, %v", got, err)
+	}
+	if m := h.ask("u2", map[string]any{"type": "bot.update", "botId": b.ID, "patch": map[string]any{"allTools": true}}); m["type"] != "ack" {
+		t.Fatalf("reply = %v", m)
+	}
+	if got, _ := h.store.Bot(b.ID); got.Tools != nil {
+		t.Fatalf("allTools left %v, want every tool", got.Tools)
+	}
+}
+
+func TestBotUpdateAndDeleteOfABotThatIsGoneAreUnknownBot(t *testing.T) {
+	h := newBotsHost(t)
+	if m := h.ask("u1", map[string]any{"type": "bot.update", "botId": "bot_gone", "patch": map[string]any{"name": "X"}}); m["code"] != proto.CodeUnknownBot {
+		t.Fatalf("update = %v", m)
+	}
+	if m := h.ask("d1", map[string]any{"type": "bot.delete", "botId": "bot_gone"}); m["code"] != proto.CodeUnknownBot {
+		t.Fatalf("delete = %v", m)
+	}
+}
+
+func TestBotDeleteMovesTheBotsFolderToTheTrash(t *testing.T) {
+	h := newBotsHost(t)
+	h.ask("c1", map[string]any{"type": "bot.create", "name": "SEO watcher"})
+	b := h.bot("SEO watcher")
+	if m := h.ask("d1", map[string]any{"type": "bot.delete", "botId": b.ID}); m["type"] != "ack" {
+		t.Fatalf("reply = %v", m)
+	}
+	h.mu.Lock()
+	trashed := append([]string(nil), h.trashed...)
+	h.mu.Unlock()
+	if len(trashed) != 1 || trashed[0] != botstore.BotDir(h.state, b.ID) {
+		t.Fatalf("trashed = %v", trashed)
+	}
+	if _, err := h.store.Bot(b.ID); err == nil {
+		t.Fatal("the bot is still there")
+	}
+}
