@@ -1,5 +1,3 @@
-import Foundation
-
 /// Times here are seconds on one clock, as `Date.timeIntervalSinceReferenceDate`.
 public typealias Seconds = Double
 
@@ -88,15 +86,13 @@ public enum ListPadding {
     public static let bottom: Double = 24
 }
 
-/// A sent prompt held a quarter down the chat while its reply grows under it, by room padded under the list's end: the
-/// list keeps to its end as ever, and the end of what came before stays in sight over the prompt.
+/// A sent prompt held at the chat's top while its reply grows under it, by room padded under the list's end: the list
+/// keeps to its end as ever. Its row sits flush with the top, its own gap over the bubble, so nothing of the turn
+/// before shows over it.
 public enum PromptHold {
-    /// How far down the viewport the prompt is held.
-    static let depth = 0.25
-
     /// The held prompt's row: the last sent but for the `steers` sent into its turn since, whose rows land under it.
     public static func row(_ rows: [Row], steers: Int) -> Int? {
-        rows.indices.reversed().filter {
+        rows.indices.reversed().lazy.filter {
             switch rows[$0] {
             case .prompt, .pending: true
             default: false
@@ -104,43 +100,36 @@ public enum PromptHold {
         }.dropFirst(steers).first
     }
 
-    /// The room under the list's last row that holds the prompt in a `viewport` tall chat, under the rows `above` it,
-    /// when the prompt and what follows it are `below` tall; 0 once they fill what's under it.
-    public static func room(viewport: Double, above: Double, below: Double) -> Double {
-        let held = min(viewport * depth, ListPadding.top + above)
-        return max(viewport - held - ListPadding.bottom - below, 0)
+    /// The room under the list's last row that holds the prompt at the top of a `viewport` tall chat, when the prompt
+    /// and what follows it are `below` tall; 0 once they fill it.
+    public static func room(viewport: Double, below: Double) -> Double {
+        max(viewport - ListPadding.bottom - below, 0)
     }
 }
 
-/// How far below their place rows are drawn as they rise after a send, on a critically damped spring. A push midway
-/// adds to the offset and keeps the speed, so the prompt landing, the room under it and the keyboard going down read
-/// as one move rather than a restart each.
-public struct Rise: Equatable, Sendable {
-    static let stiffness = 14.0
-    /// By then it's within a point of rest from any offset a screen tall.
-    public static let duration: Seconds = 0.7
+/// How a held prompt comes in, as Monocode's chat does: the list is already where it lands, the prompt alone slides up
+/// from 30% of the chat lower and fades in, and the rest of its turn waits for it, then fades up.
+public enum PromptEntrance {
+    public static let rise: Seconds = 0.56
+    public static let fade: Seconds = 0.48
+    public static let reveal: Seconds = 0.32
+    /// How far below its place the prompt starts, as a share of the chat's height.
+    public static let drop = 0.3
+    /// How far below its place the rest of the turn starts.
+    public static let revealDrop = 10.0
+    public static let duration: Seconds = rise + reveal
 
-    var from = 0.0
-    var speed = 0.0
-    public private(set) var at: Seconds = 0
-
-    public init() {}
-
-    public func y(_ now: Seconds) -> Double {
-        let t = max(now - at, 0)
-        return (from + (speed + Self.stiffness * from) * t) * exp(-Self.stiffness * t)
+    /// The prompt's progress `t` seconds in: how far along its slide and its fade, 0 to 1.
+    public static func prompt(_ t: Seconds) -> (slide: Double, fade: Double) {
+        (progress(t, rise), progress(t, fade))
     }
 
-    func velocity(_ now: Seconds) -> Double {
-        let t = max(now - at, 0)
-        return (speed - Self.stiffness * t * (speed + Self.stiffness * from)) * exp(-Self.stiffness * t)
+    /// The rest of the turn's progress `t` seconds in, 0 until the prompt has landed.
+    public static func rest(_ t: Seconds) -> Double {
+        progress(t - rise, reveal)
     }
 
-    /// The rows jumped `distance` up: they're drawn that much lower, no more than `cap` below their place.
-    public mutating func push(_ distance: Double, cap: Double, _ now: Seconds) {
-        let y = min(y(now) + distance, cap)
-        speed = velocity(now)
-        from = y
-        at = now
+    private static func progress(_ t: Seconds, _ over: Seconds) -> Double {
+        min(max(t / over, 0), 1)
     }
 }

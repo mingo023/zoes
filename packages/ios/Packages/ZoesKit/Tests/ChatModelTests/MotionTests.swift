@@ -98,13 +98,8 @@ func aBlockBeforeTheRevealIsWhole() {
 
 @Test("a sent prompt is held by the room its reply doesn't yet fill")
 func aSentPromptIsHeldByTheRoomLeft() {
-    #expect(PromptHold.room(viewport: 800, above: 1000, below: 100) == 800 - 200 - ListPadding.bottom - 100)
-    #expect(PromptHold.room(viewport: 800, above: 1000, below: 600) == 0)
-}
-
-@Test("a prompt with little before it is held right under that")
-func aPromptWithLittleBeforeItIsHeldUnderIt() {
-    #expect(PromptHold.room(viewport: 800, above: 40, below: 100) == 800 - ListPadding.top - 40 - ListPadding.bottom - 100)
+    #expect(PromptHold.room(viewport: 800, below: 100) == 800 - ListPadding.bottom - 100)
+    #expect(PromptHold.room(viewport: 800, below: 900) == 0)
 }
 
 @Test("the held prompt is the last sent, but for steers into its turn")
@@ -115,28 +110,10 @@ func theHeldPromptSkipsSteers() {
     #expect(PromptHold.row([.fold(turn: 0)], steers: 0) == nil)
 }
 
-@Test("rows rising after a send settle within the rise's duration")
-func risingRowsSettle() {
-    var r = Rise()
-    r.push(800, cap: 1000, 0)
-    #expect(r.y(0) == 800)
-    #expect(r.y(0.2) < 800 && r.y(0.2) > 0)
-    #expect(r.y(Rise.duration) < 1)
-}
-
-@Test("a push midway keeps the rise's speed and adds to what's left")
-func aPushMidwayKeepsSpeed() {
-    var r = Rise()
-    r.push(300, cap: 1000, 0)
-    let (y, v) = (r.y(0.1), r.velocity(0.1))
-    r.push(200, cap: 1000, 0.1)
-    #expect(abs(r.y(0.1) - (y + 200)) < 0.001)
-    #expect(abs(r.velocity(0.1) - v) < 0.001)
-}
-
-@Test("a rise is drawn no farther down than its cap")
-func aRiseIsCapped() {
-    var r = Rise()
-    r.push(2000, cap: 700, 0)
-    #expect(r.y(0) == 700)
+@Test("the rest of a turn waits for its prompt to land, then fades up")
+func theRestWaitsForThePrompt() {
+    #expect(PromptEntrance.prompt(0) == (0, 0))
+    #expect(PromptEntrance.rest(PromptEntrance.rise - 0.01) == 0)
+    #expect(PromptEntrance.prompt(PromptEntrance.rise) == (1, 1))
+    #expect(PromptEntrance.rest(PromptEntrance.duration) == 1)
 }
