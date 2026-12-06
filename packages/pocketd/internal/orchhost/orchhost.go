@@ -132,7 +132,7 @@ func (h *Host) Run(ctx context.Context, e orch.Effect) (map[string]any, error) {
 	case orch.EffTurnStart:
 		var p orch.TurnPayload
 		json.Unmarshal(e.Payload, &p)
-		started, err := prompt(ctx, a, p)
+		started, err := prompt(ctx, a, p, h.handoffFrom(p))
 		if err != nil {
 			return nil, err
 		}
@@ -223,13 +223,13 @@ func (h *Host) Run(ctx context.Context, e orch.Effect) (map[string]any, error) {
 	return nil, fmt.Errorf("unknown effect %s", e.Kind)
 }
 
-// prompt starts a turn with p. A wake or notice to a session still resuming
+// prompt starts a turn with p; from names the bot a hand-off's turn comes from. A wake or notice to a session still resuming
 // from a restart waits until it has, since nobody sends it again; the user's
 // own prompt is refused at once, as before.
-func prompt(ctx context.Context, a *agent.Agent, p orch.TurnPayload) (started bool, err error) {
+func prompt(ctx context.Context, a *agent.Agent, p orch.TurnPayload, from string) (started bool, err error) {
 	own := p.Origin != "" && p.Origin != orch.OriginUser
 	if own {
-		a.Timeline.Expect(p.Text, p.Origin)
+		a.Timeline.ExpectFrom(p.Text, p.Origin, from)
 	}
 	unsent := func(err error) error {
 		if own && err != nil {

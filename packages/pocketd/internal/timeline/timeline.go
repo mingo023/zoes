@@ -63,7 +63,7 @@ type Timeline struct {
 	// tasks maps a background call's task id to its index in items.
 	tasks map[string]int
 	// expected maps a message pocketd is sending the agent to the origins of its copies in flight, oldest first, until their user items show.
-	expected map[string][]string
+	expected map[string][]mark
 	// drafts holds, per kind, the items Claude's stream opened that its transcript hasn't written yet, oldest first.
 	drafts map[string][]int
 	// draft names the streamed block each open draft item grows from.
@@ -313,8 +313,14 @@ func (t *Timeline) Unanswered() bool {
 	return t.last().Kind == "user"
 }
 
+// mark is who wrote a message pocketd is sending: its origin, and for a hand-off the bot that handed it over.
+type mark struct{ origin, from string }
+
 // Expect marks the next user item that will say text as pocketd's own, of origin. An empty origin takes the newest mark back.
-func (t *Timeline) Expect(text, origin string) {
+func (t *Timeline) Expect(text, origin string) { t.ExpectFrom(text, origin, "") }
+
+// ExpectFrom is Expect for a message another bot (from) wrote, as a hand-off's turn.
+func (t *Timeline) ExpectFrom(text, origin, from string) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	text = strings.TrimSpace(text)
@@ -323,9 +329,9 @@ func (t *Timeline) Expect(text, origin string) {
 		return
 	}
 	if t.expected == nil {
-		t.expected = map[string][]string{}
+		t.expected = map[string][]mark{}
 	}
-	t.expected[text] = append(t.expected[text], origin)
+	t.expected[text] = append(t.expected[text], mark{origin, from})
 }
 
 func (t *Timeline) unexpect(text string, i int) {
@@ -347,12 +353,12 @@ func (t *Timeline) Apply(e Event, ts int64) (proto.Item, bool) {
 	switch e.Kind {
 	case "user":
 		said := strings.TrimSpace(e.Text)
-		var origin string
+		var m mark
 		if marks := t.expected[said]; len(marks) > 0 {
-			origin = marks[0]
+			m = marks[0]
 		}
 		t.unexpect(said, 0)
-		return t.append(proto.Item{Kind: "user", Text: e.Text, Origin: origin}, e.ParentToolUseID, ts), true
+		return t.append(proto.Item{Kind: "user", Text: e.Text, Origin: m.origin, From: m.from}, e.ParentToolUseID, ts), true
 
 	case "user_images":
 		// Claude writes the images right after their prompt, so any other item before them means that prompt showed nothing.

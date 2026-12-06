@@ -157,8 +157,10 @@ type Item struct {
 	HostLink   *HostLink
 	// ParentToolUseID is the tool call that spawned the sub-agent this item belongs to.
 	ParentToolUseID string
-	// Origin is who wrote a user item pocketd sent itself: wake, question or context. Empty for the user's own.
+	// Origin is who wrote a user item pocketd sent itself: wake, question, context or handoff. Empty for the user's own.
 	Origin string
+	// From is the name of the bot that handed the work over, on a user item of origin handoff.
+	From string
 }
 
 func (it Item) MarshalJSON() ([]byte, error) {
@@ -169,8 +171,9 @@ func (it Item) MarshalJSON() ([]byte, error) {
 		Ts              int64  `json:"ts"`
 		ParentToolUseID string `json:"parentToolUseId,omitempty"`
 		Origin          string `json:"origin,omitempty"`
+		From            string `json:"from,omitempty"`
 	}
-	h := head{it.Kind, it.ID, it.Seq, it.Ts, it.ParentToolUseID, it.Origin}
+	h := head{it.Kind, it.ID, it.Seq, it.Ts, it.ParentToolUseID, it.Origin, it.From}
 	switch it.Kind {
 	case "user", "assistant", "thinking", "plan":
 		return json.Marshal(struct {
@@ -240,6 +243,7 @@ func (it *Item) UnmarshalJSON(b []byte) error {
 		Ts              int64      `json:"ts"`
 		ParentToolUseID string     `json:"parentToolUseId"`
 		Origin          string     `json:"origin"`
+		From            string     `json:"from"`
 		Text            string     `json:"text"`
 		Call            *ToolCall  `json:"call"`
 		Items           []TaskItem `json:"items"`
@@ -253,7 +257,7 @@ func (it *Item) UnmarshalJSON(b []byte) error {
 		return err
 	}
 	*it = Item{ID: w.ID, Seq: w.Seq, Ts: w.Ts, Kind: w.Kind, Text: w.Text, Call: w.Call, Tasks: w.Items, Trigger: w.Trigger,
-		OK: w.OK, DurationMs: w.DurationMs, Error: w.Error, Usage: w.Usage, ParentToolUseID: w.ParentToolUseID, Origin: w.Origin}
+		OK: w.OK, DurationMs: w.DurationMs, Error: w.Error, Usage: w.Usage, ParentToolUseID: w.ParentToolUseID, Origin: w.Origin, From: w.From}
 	switch w.Kind {
 	case "delivery":
 		it.Delivery = &Delivery{}

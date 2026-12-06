@@ -122,3 +122,20 @@ func (h *Host) waitIdle(ctx context.Context, id string) {
 		}
 	}
 }
+
+// handoffFrom is the name of the bot that sent the hand-off turn p starts: the bot its task's parent session runs as.
+// "" for any other turn, and for a hand-off from a session that is no bot.
+func (h *Host) handoffFrom(p orch.TurnPayload) string {
+	if p.Origin != orch.OriginHandoff || len(p.Refs) == 0 || h.engine == nil || h.Bots == nil {
+		return ""
+	}
+	ts, err := h.engine.Store().Delegations(`task_id = ?`, p.Refs[0])
+	if err != nil || len(ts) == 0 {
+		return ""
+	}
+	run, err := h.Bots.RunOfAgent(ts[0].ParentID)
+	if err != nil {
+		return ""
+	}
+	return h.botName(run.BotID)
+}
