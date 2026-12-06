@@ -16,7 +16,7 @@ import (
 	"pocketd/internal/registry"
 )
 
-// groupVerb serves group.create, group.update, group.delete and group.open to a conn that offers bots.v2; without
+// groupVerb serves group.create, group.update and group.delete to a conn that offers bots.v2; without
 // the cap they are as unknown as they were before it. Each answers ack or a coded error.
 func (c *conn) groupVerb(m proto.ClientMessage) error {
 	if c.s.Bots == nil || !slices.Contains(c.caps, proto.CapBotsV2) {
@@ -29,11 +29,8 @@ func (c *conn) groupVerb(m proto.ClientMessage) error {
 		touched, err = c.s.createGroup(m)
 	case "group.update":
 		touched, err = c.s.updateGroup(m)
-	case "group.delete":
+	default:
 		touched, err = c.s.deleteGroup(m.GroupID)
-	default: // group.open waits for the lead's claude; the conn's other messages don't wait for it.
-		go c.openGroup(m)
-		return nil
 	}
 	c.groupDone(m, touched, err)
 	return nil
@@ -66,16 +63,6 @@ func (c *conn) groupDone(m proto.ClientMessage, touched []string, err error) {
 	}
 }
 
-// openGroup opens group m.GroupID's lead's home chat, through the group, and answers m. A group with no lead opens
-// nothing: the owner picks one of its bots instead.
-func (c *conn) openGroup(m proto.ClientMessage) {
-	lead, ok, err := c.s.Bots.GroupLead(m.GroupID)
-	if err == nil && ok {
-		err = c.s.openBot(launchWho(c.who), "group:"+m.GroupID+":"+c.key+":"+m.ID, lead.ID, m.GroupID)
-	}
-	c.groupDone(m, nil, err)
-}
-
 // regrouped tells the live sessions of botIDs, whose roster a group change altered, on their next turn.
 func (s *Server) regrouped(botIDs []string) {
 	if s.Launch != nil {
@@ -100,8 +87,7 @@ func (s *Server) groupProject(path string) (string, error) {
 	return "", errUnknownProject
 }
 
-// createGroup makes the group m asks for: from a template, or of m.Members with m.LeadBotID as its lead. It returns
-// the bots now in it.
+// createGroup makes the group m asks for: from a template, or of m.Members. It returns the bots now in it.
 func (s *Server) createGroup(m proto.ClientMessage) ([]string, error) {
 	if err := ownLogin("", m.GitHubIdentity, m.AckOwnLogin); err != nil {
 		return nil, err
@@ -113,10 +99,10 @@ func (s *Server) createGroup(m proto.ClientMessage) ([]string, error) {
 	if m.Template != "" {
 		return s.templateGroup(m, project)
 	}
-	if err := s.Bots.CheckRoster(m.Members, m.LeadBotID); err != nil {
+	if err := s.Bots.CheckRoster(m.Members); err != nil {
 		return nil, err
 	}
-	_, err = s.Bots.CreateGroup(botstore.Group{Name: m.Name, Project: project, LeadBot: m.LeadBotID, GitHubIdentity: m.GitHubIdentity},
+	_, err = s.Bots.CreateGroup(botstore.Group{Name: m.Name, Project: project, GitHubIdentity: m.GitHubIdentity},
 		m.Members, time.Now().UnixMilli())
 	if err != nil {
 		return nil, err
@@ -178,7 +164,7 @@ func (s *Server) updateGroup(m proto.ClientMessage) ([]string, error) {
 		}
 	}
 	_, touched, err := s.Bots.UpdateGroup(m.GroupID, botstore.GroupPatch{
-		Name: m.GroupPatch.Name, Members: m.GroupPatch.Members, LeadBot: m.GroupPatch.LeadBotID, GitHubIdentity: m.GroupPatch.GitHubIdentity,
+		Name: m.GroupPatch.Name, Members: m.GroupPatch.Members, GitHubIdentity: m.GroupPatch.GitHubIdentity,
 	})
 	return touched, err
 }

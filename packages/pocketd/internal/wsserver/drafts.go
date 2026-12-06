@@ -30,26 +30,9 @@ func (c *conn) draftVerb(m proto.ClientMessage) error {
 			return nil
 		}
 	}
-	res, err := c.s.Bots.AcceptDraft(m.DraftID, edits, now)
-	if err == nil && res.GroupID != "" {
-		c.s.regroupedGroup(res.GroupID)
-	}
+	_, err := c.s.Bots.AcceptDraft(m.DraftID, edits, now)
 	c.draftDone(m.ID, err)
 	return nil
-}
-
-// regroupedGroup tells the live members of a group just made that their groups changed (B's regrouped).
-func (s *Server) regroupedGroup(id string) {
-	ms, err := s.Bots.Members(id)
-	if err != nil {
-		log.Printf("bots: listing the members of %s: %v", id, err)
-		return
-	}
-	ids := make([]string, 0, len(ms))
-	for _, b := range ms {
-		ids = append(ids, b.ID)
-	}
-	s.regrouped(ids)
 }
 
 // draftDone answers a draft verb through botDone, plus draft_gone. A refused one changed nothing, so the drafts as
@@ -87,9 +70,6 @@ func draftInfos(ds []botstore.Draft) []proto.DraftInfo {
 		case botstore.DraftBot:
 			info.Bot = new(proto.BotDraft)
 			err = json.Unmarshal(d.Body, info.Bot)
-		case botstore.DraftGroup:
-			info.Group = new(proto.GroupDraft)
-			err = json.Unmarshal(d.Body, info.Group)
 		case botstore.DraftSkill:
 			info.Skill = new(proto.SkillDraft)
 			err = json.Unmarshal(d.Body, info.Skill)
@@ -99,7 +79,7 @@ func draftInfos(ds []botstore.Draft) []proto.DraftInfo {
 			continue
 		}
 		if d.Status == botstore.DraftAccepted {
-			info.Result = &proto.DraftResult{BotIDs: d.Result.BotIDs, GroupID: d.Result.GroupID}
+			info.Result = &proto.DraftResult{BotIDs: d.Result.BotIDs}
 		}
 		out = append(out, info)
 	}

@@ -114,7 +114,7 @@ func groupInfos(gs []botstore.Group, members map[string][]string, paths map[stri
 	out := make([]proto.GroupInfo, 0, len(gs))
 	for _, g := range gs {
 		out = append(out, proto.GroupInfo{
-			ID: g.ID, Name: g.Name, Project: paths[g.Project], Template: g.Template, LeadBotID: g.LeadBot,
+			ID: g.ID, Name: g.Name, Project: paths[g.Project], Template: g.Template,
 			GitHubIdentity: g.GitHubIdentity, Members: members[g.ID], CreatedAt: g.CreatedAt,
 		})
 	}

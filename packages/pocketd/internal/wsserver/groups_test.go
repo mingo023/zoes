@@ -77,11 +77,11 @@ func (r *groupRig) memberNames(t *testing.T, group string) []string {
 	return out
 }
 
-// An owner makes a group of chosen bots with a lead, in a listed project, and every client hears of it.
-func TestAnOwnerCreatesAGroupWithMembersALeadAndAProject(t *testing.T) {
+// An owner makes a group of chosen bots in a listed project, and every client hears of it.
+func TestAnOwnerCreatesAGroupWithMembersAndAProject(t *testing.T) {
 	r := groupServer(t)
-	r.p.send(fmt.Sprintf(`{"type":"group.create","id":"g1","name":"Crew","project":%q,"members":[%q,%q],"leadBotId":%q,"githubIdentity":"app"}`,
-		r.project, r.ana.ID, r.ben.ID, r.ben.ID))
+	r.p.send(fmt.Sprintf(`{"type":"group.create","id":"g1","name":"Crew","project":%q,"members":[%q,%q],"githubIdentity":"app"}`,
+		r.project, r.ana.ID, r.ben.ID))
 	if m := r.reply("g1"); m["type"] != "ack" {
 		t.Fatalf("%v", m)
 	}
@@ -89,7 +89,7 @@ func TestAnOwnerCreatesAGroupWithMembersALeadAndAProject(t *testing.T) {
 	if err != nil || len(gs) != 1 {
 		t.Fatalf("%+v %v", gs, err)
 	}
-	if g := gs[0]; g.Name != "Crew" || g.LeadBot != r.ben.ID || g.Project != r.id || g.GitHubIdentity != botstore.IdentityApp {
+	if g := gs[0]; g.Name != "Crew" || g.Project != r.id || g.GitHubIdentity != botstore.IdentityApp {
 		t.Fatalf("%+v", g)
 	}
 	if got := r.memberNames(t, gs[0].ID); !reflect.DeepEqual(got, []string{"Ana", "Ben"}) {
@@ -98,8 +98,7 @@ func TestAnOwnerCreatesAGroupWithMembersALeadAndAProject(t *testing.T) {
 	// The feed's group.list push (bots_test.go) may land before or after the ack, so it isn't asserted here.
 }
 
-// A create naming a bot or a project that isn't there is refused by code, a lead outside it is refused, and none
-// makes a group.
+// A create naming a bot or a project that isn't there is refused by code, and none makes a group.
 func TestAGroupCreateNamingAnUnknownBotOrProjectIsRefusedByCode(t *testing.T) {
 	r := groupServer(t)
 	for id, c := range map[string]struct{ raw, code string }{
@@ -112,29 +111,25 @@ func TestAGroupCreateNamingAnUnknownBotOrProjectIsRefusedByCode(t *testing.T) {
 		}
 		r.p.recvType("group.list") // the refused change is taken back
 	}
-	r.p.send(fmt.Sprintf(`{"type":"group.create","id":"u3","name":"Crew","members":[%q],"leadBotId":%q,"githubIdentity":"app"}`, r.ana.ID, r.ben.ID))
-	if m := r.reply("u3"); m["type"] != "error" {
-		t.Fatalf("a lead outside the group was accepted: %v", m)
-	}
 	if gs, _ := r.store.Groups(); len(gs) != 0 {
 		t.Fatalf("%+v", gs)
 	}
 }
 
-// An owner renames a group, replaces its members and picks a new lead in one update, then deletes it; a group that
+// An owner renames a group and replaces its members in one update, then deletes it; a group that
 // isn't there is refused by code.
 func TestAnOwnerChangesAndDeletesAGroup(t *testing.T) {
 	r := groupServer(t)
-	g, err := r.store.CreateGroup(botstore.Group{Name: "Crew", LeadBot: r.ana.ID}, []string{r.ana.ID, r.ben.ID}, 1)
+	g, err := r.store.CreateGroup(botstore.Group{Name: "Crew"}, []string{r.ana.ID, r.ben.ID}, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
-	r.p.send(fmt.Sprintf(`{"type":"group.update","id":"c1","groupId":%q,"patch":{"name":"Studio","members":[%q,%q],"leadBotId":%q}}`,
-		g.ID, r.cy.ID, r.ben.ID, r.cy.ID))
+	r.p.send(fmt.Sprintf(`{"type":"group.update","id":"c1","groupId":%q,"patch":{"name":"Studio","members":[%q,%q]}}`,
+		g.ID, r.cy.ID, r.ben.ID))
 	if m := r.reply("c1"); m["type"] != "ack" {
 		t.Fatalf("%v", m)
 	}
-	if got, _ := r.store.Group(g.ID); got.Name != "Studio" || got.LeadBot != r.cy.ID {
+	if got, _ := r.store.Group(g.ID); got.Name != "Studio" {
 		t.Fatalf("%+v", got)
 	}
 	if got := r.memberNames(t, g.ID); !reflect.DeepEqual(got, []string{"Cy", "Ben"}) {
@@ -223,22 +218,18 @@ func TestOwnLoginOnAGroupNeedsTheWarningAcknowledged(t *testing.T) {
 	}
 }
 
-// Opening a group with no lead opens nothing and is no error; opening one that isn't there is refused by code.
-func TestOpeningAGroupWithNoLeadOpensNothingAndAnUnknownOneIsRefused(t *testing.T) {
+// A group has no lead to open, so group.open is no verb any more: it is refused and opens nothing.
+func TestGroupOpenIsRefusedAndOpensNothing(t *testing.T) {
 	r := groupServer(t)
 	g, err := r.store.CreateGroup(botstore.Group{Name: "Open"}, []string{r.ana.ID, r.ben.ID}, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
 	r.p.send(fmt.Sprintf(`{"type":"group.open","id":"p1","groupId":%q}`, g.ID))
-	if m := r.reply("p1"); m["type"] != "ack" {
+	if m := r.reply("p1"); m["type"] != "error" {
 		t.Fatalf("%v", m)
 	}
 	if bs, _ := r.store.Bots(); bs[0].Terminal != "" || bs[1].Terminal != "" {
 		t.Fatalf("a chat was opened: %+v", bs)
-	}
-	r.p.send(`{"type":"group.open","id":"p2","groupId":"grp_nope"}`)
-	if m := r.reply("p2"); m["code"] != proto.CodeUnknownGroup {
-		t.Fatalf("%v", m)
 	}
 }

@@ -36,11 +36,7 @@ func TestAnOwnerSpeakingBotsV2GetsBotsAndGroupsOnHelloAndAgainAfterAChange(t *te
 		if scout, err = store.CreateBot(botstore.Bot{Name: "Scout", Access: "ask"}, []byte("soul"), nil, 2); err != nil {
 			t.Fatal(err)
 		}
-		g, err := store.CreateGroup(botstore.Group{Name: "Crew", Project: id, GitHubIdentity: botstore.IdentityApp, Folder: "groups/crew"}, []string{lead.ID, scout.ID}, 3)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := store.SetLead(g.ID, lead.ID); err != nil {
+		if _, err := store.CreateGroup(botstore.Group{Name: "Crew", Project: id, GitHubIdentity: botstore.IdentityApp, Folder: "groups/crew"}, []string{lead.ID, scout.ID}, 3); err != nil {
 			t.Fatal(err)
 		}
 		s.Bots, s.Registry = store, reg
@@ -64,7 +60,7 @@ func TestAnOwnerSpeakingBotsV2GetsBotsAndGroupsOnHelloAndAgainAfterAChange(t *te
 		t.Fatalf("groups = %v", groups)
 	}
 	g := groups[0].(map[string]any)
-	if g["name"] != "Crew" || g["leadBotId"] != lead.ID || g["project"] != project || g["githubIdentity"] != "app" ||
+	if g["name"] != "Crew" || g["leadBotId"] != nil || g["project"] != project || g["githubIdentity"] != "app" ||
 		fmt.Sprint(g["members"]) != fmt.Sprint([]any{lead.ID, scout.ID}) {
 		t.Fatalf("group = %v", g)
 	}
@@ -94,8 +90,8 @@ func TestABotsProjectIsSentAsItsPathAndItsConnectorsByName(t *testing.T) {
 	if !reflect.DeepEqual(named[0].Connectors, []string{"linear", "files"}) || got[0].Connectors != nil {
 		t.Fatalf("connectors = %v and %v", named[0].Connectors, got[0].Connectors)
 	}
-	groups := groupInfos([]botstore.Group{{ID: "g1", Name: "Crew", Project: "p1", LeadBot: "b1"}}, map[string][]string{"g1": {"b1"}}, paths)
-	if groups[0].Project != "/w/app" || groups[0].LeadBotID != "b1" || len(groups[0].Members) != 1 {
+	groups := groupInfos([]botstore.Group{{ID: "g1", Name: "Crew", Project: "p1"}}, map[string][]string{"g1": {"b1"}}, paths)
+	if groups[0].Project != "/w/app" || len(groups[0].Members) != 1 {
 		t.Fatalf("group = %+v", groups[0])
 	}
 }

@@ -66,7 +66,7 @@ func (c *conn) pushTemplates(id string) {
 func templateInfos(ts []botstore.Template) []proto.TemplateInfo {
 	out := make([]proto.TemplateInfo, 0, len(ts))
 	for _, t := range ts {
-		info := proto.TemplateInfo{ID: t.ID, Name: t.Name, Source: "builtin", Description: t.Description, Lead: t.Lead,
+		info := proto.TemplateInfo{ID: t.ID, Name: t.Name, Source: "builtin", Description: t.Description,
 			GitHubIdentity: t.Identity, Members: []proto.TemplateMemberInfo{}, Connectors: []string{}}
 		if bots.IsUser(t.ID) {
 			info.Source = "user"

@@ -58,9 +58,6 @@ func TestAnOwnerSavesAGroupAsATemplateMakesAGroupFromItAndDeletesIt(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := r.store.SetLead(crew.ID, r.ana.ID); err != nil {
-		t.Fatal(err)
-	}
 
 	r.p.send(fmt.Sprintf(`{"type":"template.save","id":"s1","groupId":%q,"name":"Crew kit"}`, crew.ID))
 	if m := r.reply("s1"); m["type"] != "ack" {
@@ -73,11 +70,11 @@ func TestAnOwnerSavesAGroupAsATemplateMakesAGroupFromItAndDeletesIt(t *testing.T
 	}
 	house, kit := ts[0], ts[1]
 	if house["source"] != "builtin" || house["description"] == nil || len(house["members"].([]any)) != 5 ||
-		!reflect.DeepEqual(house["connectors"], []any{"jira"}) || house["lead"] != "pm" {
+		!reflect.DeepEqual(house["connectors"], []any{"jira"}) || house["lead"] != nil {
 		t.Fatalf("software house = %v", house)
 	}
 	ms := kit["members"].([]any)
-	if kit["source"] != "user" || kit["name"] != "Crew kit" || kit["lead"] != "ana" || len(ms) != 2 ||
+	if kit["source"] != "user" || kit["name"] != "Crew kit" || kit["lead"] != nil || len(ms) != 2 ||
 		ms[0].(map[string]any)["name"] != "Ana" || ms[1].(map[string]any)["key"] != "ben" {
 		t.Fatalf("saved = %v", kit)
 	}
@@ -91,7 +88,7 @@ func TestAnOwnerSavesAGroupAsATemplateMakesAGroupFromItAndDeletesIt(t *testing.T
 		t.Fatalf("members = %v", got)
 	}
 	made, _ := r.store.Members(g.ID)
-	if g.Template != kit["id"] || g.LeadBot != made[0].ID || g.Project != r.id || !made[0].FirstRun || !made[1].FirstRun {
+	if g.Template != kit["id"] || g.Project != r.id || !made[0].FirstRun || !made[1].FirstRun {
 		t.Fatalf("group %+v, bots %+v", g, made)
 	}
 
@@ -111,9 +108,6 @@ func (r *groupRig) savedKit(t *testing.T) string {
 	r.templates("")
 	crew, err := r.store.CreateGroup(botstore.Group{Name: "Crew"}, []string{r.ana.ID, r.ben.ID}, 5)
 	if err != nil {
-		t.Fatal(err)
-	}
-	if err := r.store.SetLead(crew.ID, r.ana.ID); err != nil {
 		t.Fatal(err)
 	}
 	r.p.send(fmt.Sprintf(`{"type":"template.save","id":"s1","groupId":%q,"name":"Crew kit"}`, crew.ID))
@@ -189,7 +183,7 @@ func TestTheSoftwareHouseWithoutTheDesignerIsTeamCreatesOtherFour(t *testing.T) 
 		t.Fatal(err)
 	}
 	want, _ := house.Without([]string{"designer"})
-	if len(made) != len(want.Members) || g.LeadBot != made[0].ID || g.GitHubIdentity != botstore.IdentityApp || g.Template != bots.SoftwareHouse {
+	if len(made) != len(want.Members) || made[0].TemplateKey != botstore.PMKey || g.GitHubIdentity != botstore.IdentityApp || g.Template != bots.SoftwareHouse {
 		t.Fatalf("group %+v, %d bots", g, len(made))
 	}
 	for i, b := range made {

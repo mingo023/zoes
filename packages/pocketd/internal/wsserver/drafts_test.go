@@ -103,12 +103,11 @@ func TestAnOwnerAcceptsADraftOnceAndSeesItAccepted(t *testing.T) {
 }
 
 // Edits of another kind and a name already taken are refused and the draft stays open; accepted with a free name,
-// the group is made with its lead and named in the result. Dismissing a draft closes it and makes nothing.
+// the bot is made and named in the result. Dismissing a draft closes it and makes nothing.
 func TestARefusedAcceptLeavesTheDraftOpenAndDismissCloses(t *testing.T) {
 	p, store, ds := draftServer(t, func(s *botstore.Store, lead botstore.Bot) []botstore.Draft {
 		now := time.Now().UnixMilli()
-		g, err := s.ProposeGroup(lead.ID, botstore.GroupDraft{Name: "Marketing", Lead: "lead", Members: []botstore.DraftMember{
-			{Key: "lead", BotID: lead.ID}, {Key: "seo", Bot: &botstore.BotDraft{Name: "Marketing lead 2", Soul: "x"}}}}, "why", now)
+		g, err := s.ProposeBot(lead.ID, botstore.BotDraft{Name: "Marketing lead 2", Soul: "x"}, "why", now)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -121,7 +120,7 @@ func TestARefusedAcceptLeavesTheDraftOpenAndDismissCloses(t *testing.T) {
 	group, bot := ds[0].ID, ds[1].ID
 	draftsUntil(t, p, group, "open")
 
-	p.send(fmt.Sprintf(`{"type":"draft.accept","id":"r1","draftId":%q,"edits":{"bot":{"name":"X","soul":"x","skills":[],"connectors":[]}}}`, group))
+	p.send(fmt.Sprintf(`{"type":"draft.accept","id":"r1","draftId":%q,"edits":{"skill":{"name":"x","body":"y"}}}`, group))
 	if m := p.recvType("error"); m["id"] != "r1" {
 		t.Fatalf("edits of another kind = %v, want an error", m)
 	}
@@ -136,12 +135,11 @@ func TestARefusedAcceptLeavesTheDraftOpenAndDismissCloses(t *testing.T) {
 	}
 	draftsUntil(t, p, group, "open")
 
-	p.send(fmt.Sprintf(`{"type":"draft.accept","id":"r3","draftId":%q,"edits":{"group":{"name":"Marketing","lead":"lead","members":[{"key":"lead","botId":%q},{"key":"seo","bot":{"name":"SEO","soul":"x","skills":[],"connectors":[]}}]}}}`,
-		group, ds[0].Proposer))
+	p.send(fmt.Sprintf(`{"type":"draft.accept","id":"r3","draftId":%q,"edits":{"bot":{"name":"SEO","soul":"x","skills":[],"connectors":[]}}}`, group))
 	res := ackAndDraft(t, p, "r3", group, "accepted")["result"].(map[string]any)
-	g, err := store.Group(res["groupId"].(string))
-	if err != nil || g.Name != "Marketing" || g.LeadBot != ds[0].Proposer {
-		t.Fatalf("group = %+v, %v; want Marketing led by the proposer", g, err)
+	made, err := store.BotByName("SEO")
+	if ids, _ := res["botIds"].([]any); err != nil || len(ids) != 1 || ids[0] != made.ID {
+		t.Fatalf("result = %v, bot = %+v, %v; want the new SEO bot", res, made, err)
 	}
 
 	p.send(fmt.Sprintf(`{"type":"draft.dismiss","id":"d1","draftId":%q}`, bot))

@@ -696,7 +696,7 @@ func (c *conn) dispatch(m proto.ClientMessage) error {
 		return c.botVerb(m)
 	case "bot.connector.set", "bot.connector.delete":
 		return c.connectorVerb(m)
-	case "group.create", "group.update", "group.delete", "group.open":
+	case "group.create", "group.update", "group.delete":
 		return c.groupVerb(m)
 	case "template.list", "template.save", "template.delete":
 		return c.templateVerb(m)

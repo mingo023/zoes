@@ -95,7 +95,6 @@ var Needs = map[string]Scope{
 	"ws:group.create":         Own,
 	"ws:group.update":         Own,
 	"ws:group.delete":         Own,
-	"ws:group.open":           Own,
 	"ws:draft.accept":         Own,
 	"ws:draft.dismiss":        Own,
 	"ws:template.list":        Own,
