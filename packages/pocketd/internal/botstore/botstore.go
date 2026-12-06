@@ -432,8 +432,9 @@ func (s *Store) Members(groupID string) ([]Bot, error) {
 	return bots(s.db, `JOIN group_members m ON m.bot_id = b.id WHERE m.group_id = ? ORDER BY m.position`, groupID)
 }
 
-// prepareGroup checks g and gives it an id, a folder, the App identity when it names none, and its time.
-func (s *Store) prepareGroup(g Group, now int64) (Group, error) {
+// prepareGroup checks g and gives it an id, a folder, the App identity when it names none, and its time. It reads
+// through q, so a write that holds the one connection in a transaction checks a group by the same rules.
+func prepareGroup(q querier, g Group, now int64) (Group, error) {
 	g.ID, g.Name = cmp.Or(g.ID, NewID("grp_", 10)), strings.TrimSpace(g.Name)
 	g.Folder, g.GitHubIdentity = cmp.Or(g.Folder, "groups/"+g.ID), cmp.Or(g.GitHubIdentity, IdentityApp)
 	g.LeadBot, g.CreatedAt = "", now
@@ -445,7 +446,7 @@ func (s *Store) prepareGroup(g Group, now int64) (Group, error) {
 	case g.GitHubIdentity != IdentityApp && g.GitHubIdentity != IdentityOwner:
 		return Group{}, fmt.Errorf("%q isn't a GitHub identity", g.GitHubIdentity)
 	}
-	if _, err := s.Group(g.ID); err == nil {
+	if _, err := scanGroup(q.QueryRow(`SELECT `+groupCols+` FROM bot_groups g WHERE g.id = ?`, g.ID)); err == nil {
 		return Group{}, fmt.Errorf("a group %q already exists", g.ID)
 	} else if !errors.Is(err, ErrUnknown) {
 		return Group{}, err
@@ -496,7 +497,7 @@ func (s *Store) CreateGroup(g Group, members []string, now int64) (Group, error)
 	lead := g.LeadBot
 	err := s.change(func() error {
 		var err error
-		if g, err = s.prepareGroup(g, now); err != nil {
+		if g, err = prepareGroup(s.db, g, now); err != nil {
 			return err
 		}
 		if err := seedGroup(s.state, g, []byte(groupNotes)); err != nil {

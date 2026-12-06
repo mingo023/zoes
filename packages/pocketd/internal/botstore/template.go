@@ -70,7 +70,7 @@ func (s *Store) CreateFromTemplate(t Template, groupID, projectID string, now in
 			return err
 		}
 		var err error
-		g, err = s.prepareGroup(Group{ID: groupID, Name: t.Name, Project: projectID, Template: t.ID, GitHubIdentity: t.Identity, Folder: folderOf(groupID)}, now)
+		g, err = prepareGroup(s.db, Group{ID: groupID, Name: t.Name, Project: projectID, Template: t.ID, GitHubIdentity: t.Identity, Folder: folderOf(groupID)}, now)
 		if err != nil {
 			return err
 		}
