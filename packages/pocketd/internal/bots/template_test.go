@@ -2,6 +2,10 @@ package bots
 
 import (
 	"bytes"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -105,5 +109,81 @@ func TestOnlyABuiltinTemplateLoads(t *testing.T) {
 		if _, err := Builtin(id); err == nil {
 			t.Errorf("Builtin(%q) loaded", id)
 		}
+	}
+}
+
+// userTemplate is a saved group: two members, the first leading, one approved skill, a connector name and a
+// paused weekly check.
+func userTemplate(id string) botstore.Template {
+	return botstore.Template{ID: id, Name: "SEO desk", Description: "Watches a site's search ranking.", Lead: "seo",
+		Identity: botstore.IdentityApp,
+		Members: []botstore.TemplateMember{
+			{Key: "seo", Name: "SEO", Model: "sonnet", Access: "edits", Tools: []string{"Read", "WebFetch"},
+				DisallowedTools: []string{"Bash"}, Soul: []byte("I watch rankings.\n"),
+				Skills:     map[string][]byte{"audit/SKILL.md": []byte("---\nname: audit\n---\nCheck titles.\n")},
+				Connectors: []string{"search-console"},
+				Automations: []botstore.TemplateAutomation{{Name: "Weekly check", Prompt: "Check the ranking.", Provider: "claude",
+					Schedule: json.RawMessage(`{"kind":"days","days":[1],"time":"09:00"}`)}}},
+			{Key: "content", Name: "Content", Access: "ask", Soul: []byte("I write posts.\n"), Skills: map[string][]byte{}},
+		}}
+}
+
+// A template written to a folder reads back as it was saved, and the folder holds no NOTES.md.
+func TestATemplateWrittenToAFolderReadsBackAsItWasSaved(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "templates", "tpl_abcdefghijklmnop")
+	want := userTemplate("tpl_abcdefghijklmnop")
+	if err := Write(dir, want); err != nil {
+		t.Fatal(err)
+	}
+	got, err := ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("read back\n%+v\nwant\n%+v", got, want)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "NOTES.md")); !os.IsNotExist(err) {
+		t.Fatalf("a saved template has a NOTES.md: %v", err)
+	}
+	if err := Write(dir, want); err == nil {
+		t.Fatal("wrote over a saved template")
+	}
+	if left, _ := filepath.Glob(filepath.Join(filepath.Dir(dir), ".save-*")); len(left) != 0 {
+		t.Fatalf("left %v", left)
+	}
+}
+
+// Only a folder named as a saved template's id reads, and Write refuses a folder its template isn't named for.
+func TestAUserTemplateIsReadOnlyFromAFolderNamedAsASavedTemplatesID(t *testing.T) {
+	root := t.TempDir()
+	for _, id := range []string{"software-house", "tpl_ABCDEFGHIJKLMNOP", "tpl_short", "../tpl_abcdefghijklmnop"} {
+		if _, err := ReadDir(filepath.Join(root, id)); err == nil {
+			t.Errorf("ReadDir(%q) read", id)
+		}
+	}
+	if err := Write(filepath.Join(root, "tpl_abcdefghijklmnop"), userTemplate("tpl_qrstuvwxyz234567")); err == nil {
+		t.Fatal("wrote a template into another id's folder")
+	}
+	bad := userTemplate("tpl_abcdefghijklmnop")
+	bad.Members[0].Skills = map[string][]byte{"../escape/SKILL.md": []byte("x")}
+	if err := Write(filepath.Join(root, "tpl_abcdefghijklmnop"), bad); err == nil {
+		t.Fatal("wrote a skill outside its member's folder")
+	}
+	if entries, _ := os.ReadDir(root); len(entries) != 0 {
+		t.Fatalf("left %v", entries)
+	}
+}
+
+// pocketd ships one template, the Software house; it says what it does, and its PM asks for Jira.
+func TestTheBuiltinsAreTheSoftwareHouseWhichSaysWhatItDoesAndAsksForJira(t *testing.T) {
+	ts, err := Builtins()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ts) != 1 || ts[0].ID != SoftwareHouse {
+		t.Fatalf("builtins = %+v", ts)
+	}
+	if ts[0].Description == "" || !slices.Equal(ts[0].Members[0].Connectors, []string{"jira"}) {
+		t.Fatalf("description %q, pm connectors %v", ts[0].Description, ts[0].Members[0].Connectors)
 	}
 }

@@ -2,6 +2,7 @@ package botstore
 
 import (
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"os"
 	"slices"
@@ -11,11 +12,12 @@ import (
 // Template is a packaged group: its members, which one leads, the group's GitHub identity and the seed of
 // its NOTES.md. A group made from it keeps its id as provenance only.
 type Template struct {
-	ID, Name string
-	Lead     string // member key of the lead
-	Identity string // group default: "app"
-	Notes    []byte // NOTES.md seed
-	Members  []TemplateMember
+	ID, Name    string
+	Description string // what it does, for the gallery; optional
+	Lead        string // member key of the lead; "" for none
+	Identity    string // group default: "app" or "owner"
+	Notes       []byte // NOTES.md seed; a saved template has none
+	Members     []TemplateMember
 }
 
 // TemplateMember is one bot of a template, by its key ("pm", "tech-lead").
@@ -24,6 +26,22 @@ type TemplateMember struct {
 	Tools, DisallowedTools           []string
 	Soul                             []byte
 	Skills                           map[string][]byte // path under skills/ -> content
+	Connectors                       []string          // MCP servers it wants, by name; the owner attaches them
+	Automations                      []TemplateAutomation
+}
+
+// TemplateAutomation is a scheduled job a member brings. A group made from the template gets it paused: nobody
+// has turned it on, so nobody approves its runs yet. It holds no secret, token, bound session or approver.
+type TemplateAutomation struct {
+	Name        string          `json:"name"`
+	Prompt      string          `json:"prompt"`
+	Provider    string          `json:"provider"`
+	Schedule    json.RawMessage `json:"schedule"` // a proto.Schedule
+	Access      string          `json:"access,omitempty"`
+	Model       string          `json:"model,omitempty"`
+	Effort      string          `json:"effort,omitempty"`
+	NewWorktree bool            `json:"newWorktree,omitempty"`
+	Webhook     bool            `json:"webhook,omitempty"`
 }
 
 func checkTemplate(t Template) error {
