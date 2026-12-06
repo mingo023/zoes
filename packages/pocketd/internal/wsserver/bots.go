@@ -42,7 +42,7 @@ func (c *conn) botsFeed(caps []string) {
 	}()
 }
 
-// pushBots sends both lists whole. A read that fails sends neither; the next change tries again.
+// pushBots sends both lists whole, then each bot's skills. A list read that fails sends neither; the next change tries again.
 func (c *conn) pushBots() {
 	bs, err := c.s.Bots.Bots()
 	if err != nil {
@@ -72,6 +72,9 @@ func (c *conn) pushBots() {
 	paths := projectPaths(f)
 	c.send(proto.NewBotList(botInfos(bs, paths)))
 	c.send(proto.NewGroupList(groupInfos(gs, members, paths)))
+	for _, b := range bs {
+		c.pushSkills(b.ID)
+	}
 }
 
 // projectPaths maps each listed project's id to its path.

@@ -683,6 +683,8 @@ func (c *conn) dispatch(m proto.ClientMessage) error {
 		return c.boardVerb(m)
 	case "local.create", "local.rename", "local.delete":
 		return c.local(m)
+	case "bot.skill.approve", "bot.skill.reject":
+		return c.botSkillVerb(m)
 	case "team.create", "team.reset", "team.delete":
 		return c.teamVerb(m)
 	case "group.create", "group.update", "group.delete", "group.open":
