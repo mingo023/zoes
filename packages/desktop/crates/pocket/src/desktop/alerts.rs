@@ -260,6 +260,7 @@ impl Desktop {
     /// Handles an event that answers one request or feeds one feature and changes nothing else; gives back the rest.
     fn on_agent_reply(&mut self, ev: Event, window: &mut Window, cx: &mut Context<Self>) -> Option<Event> {
         match ev {
+            ev @ (Event::BotFile { .. } | Event::BotError(_)) if self.bot_settings_owns(&ev, cx) => self.on_bot_settings_reply(ev, window, cx),
             ev @ (Event::PairCode { .. } | Event::Paired(_) | Event::PairFailed(_)) => self.on_pair(ev, cx),
             Event::Cloud(reply) => self.on_cloud(reply, cx),
             ev @ (Event::Hosts(_) | Event::HostUpdate { .. } | Event::HostProgress { .. } | Event::HostError { .. } | Event::HostDone(_)) => {

@@ -1571,6 +1571,39 @@ const botVerb = (ws: { send(s: string): unknown }, f: { type: string; id: string
   ws.send(JSON.stringify({ type: "ack", id: f.id }));
   botLists(ws);
 };
+// Bot files for U4's editor: bot.file.read answers from BOT_FILES; bot.file.write lands when its baseRevision is the file's
+// revision, else it is refused stale_file with the revision now. FIXTURE_BOT_FILE_STALE=1 makes the first write find the
+// soul rewritten by its bot, as first-run setup does.
+const BOT_FILES: Record<string, { text: string; revision: string }> = {
+  "bot_captain:SOUL.md": { text: "# Release captain\n\nI ship the Android app every second Tuesday.\n\n- Keep the changelog short.\n- Ask before a hotfix.", revision: "r1" },
+  "bot_captain:MEMORY.md": { text: "", revision: "" },
+  "bot_captain:skills/hotfix/SKILL.md": { text: "---\nname: hotfix\n---\n\nBranch from the release tag, fix, tag a patch.", revision: "d2" },
+};
+let staleOnce = !!process.env.FIXTURE_BOT_FILE_STALE;
+let fileRev = 1;
+const botFile = (ws: { send(s: string): unknown }, f: { type: string; id: string; botId?: string; path?: string; content?: string; baseRevision?: string }): boolean => {
+  if (f.type !== "bot.file.read" && f.type !== "bot.file.write") return false;
+  const key = `${f.botId}:${f.path}`;
+  const file = BOT_FILES[key] ?? { text: "", revision: "" };
+  const reply = (fl: { text: string; revision: string }) =>
+    ws.send(JSON.stringify({ type: "bot.file", id: f.id, botId: f.botId, path: f.path, content: fl.text, revision: fl.revision }));
+  if (f.type === "bot.file.read") {
+    reply(file);
+    return true;
+  }
+  if (staleOnce) {
+    staleOnce = false;
+    BOT_FILES[key] = { text: file.text + "\n- Greet new people by name.", revision: `r${++fileRev}` };
+  }
+  const now = BOT_FILES[key] ?? file;
+  if (f.baseRevision !== now.revision) {
+    ws.send(JSON.stringify({ type: "error", id: f.id, code: "stale_file", message: "The file changed since you opened it", detail: now.revision }));
+    return true;
+  }
+  BOT_FILES[key] = { text: f.content ?? "", revision: `r${++fileRev}` };
+  reply(BOT_FILES[key]);
+  return true;
+};
 let droppedPrompt = false;
 let downUntil = 0;
 
@@ -1593,7 +1626,7 @@ Bun.serve({
         if (BOTS) ws.send(JSON.stringify({ type: "team.list", teams: TEAMS }));
         if (BOTS_V2) {
           botLists(ws);
-          if (process.env.FIXTURE_BOTS) ws.send(JSON.stringify({ type: "bot.skills", botId: "bot_captain", skills: [{ name: "release-notes", sha: "a1", approved: true }, { name: "triage", sha: "b2", approved: false }] }));
+          if (process.env.FIXTURE_BOTS) ws.send(JSON.stringify({ type: "bot.skills", botId: "bot_captain", skills: [{ name: "release-notes", sha: "a1", approved: true }, { name: "triage", sha: "b2", approved: false }, { name: "hotfix", sha: "d2", approved: false }] }));
           ws.send(JSON.stringify({ type: "draft.list", drafts: [] }));
         }
         ws.send(JSON.stringify({ type: "board", tickets: TICKETS, limit: 4 }));
@@ -1616,7 +1649,7 @@ Bun.serve({
       }
       if (f.type.startsWith("host.")) hostVerb(ws, f);
       if (f.type.startsWith("team.")) ws.send(JSON.stringify({ type: "ack", id: f.id }));
-      if (BOTS_V2 && /^(bot|group|draft|template)\./.test(f.type)) botVerb(ws, f);
+      if (BOTS_V2 && !botFile(ws, f) && /^(bot|group|draft|template)\./.test(f.type)) botVerb(ws, f);
       if (process.env.FIXTURE_REGISTRY && registryVerb(f)) {
         ws.send(JSON.stringify({ type: "ack", id: f.id }));
         ws.send(registryList());

@@ -52,4 +52,26 @@ pub(super) const STEPS: &[(&str, Step)] = &[
     ("botlist-save-template", |d, window, cx| d.ask_save_template("team-android", window, cx)),
     // The sheet's Save, as pressing it does.
     ("botlist-save-template-send", |d, window, cx| d.save_template(window, cx)),
+    // U4: Release captain's soul in Bot Home's panel, read (the Files tab's open).
+    ("bot-soul", |d, window, cx| {
+        d.open_bot("bot_captain", cx);
+        d.sidebar.update(cx, |s, cx| s.set_panel_open(true, cx));
+        d.open_bot_file("bot_captain", "SOUL.md", window, cx);
+    }),
+    // The soul in Edit.
+    ("bot-soul-edit", |d, _, cx| d.bot_settings.update(cx, |s, cx| s.edit_for_capture(true, cx))),
+    // Typed into and saved (the blur's save): with FIXTURE_BOT_FILE_STALE the bar asks Keep mine / Use theirs.
+    ("bot-soul-type", |d, window, cx| d.bot_settings.update(cx, |s, cx| s.type_for_capture("# Release captain\n\nI ship on Tuesdays.", window, cx))),
+    // An empty memory index.
+    ("bot-memory", |d, window, cx| {
+        d.open_bot("bot_captain", cx);
+        d.sidebar.update(cx, |s, cx| s.set_panel_open(true, cx));
+        d.open_bot_file("bot_captain", "MEMORY.md", window, cx);
+    }),
+    // A skill file not approved yet: read only, Approve / Reject.
+    ("bot-skill-file", |d, window, cx| {
+        d.open_bot("bot_captain", cx);
+        d.sidebar.update(cx, |s, cx| s.set_panel_open(true, cx));
+        d.open_bot_file("bot_captain", "skills/hotfix/SKILL.md", window, cx);
+    }),
 ];

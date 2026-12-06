@@ -162,6 +162,7 @@ pub(crate) enum PanelBody {
     BotActivity(Entity<Activity>),
     BotConnectors(Entity<Connectors>),
     BotFiles(Entity<Files>),
+    BotSettings(Entity<crate::bot_settings::BotSettings>),
 }
 
 #[derive(Clone, Copy)]
@@ -247,6 +248,7 @@ impl Render for Panel {
             PanelBody::BotActivity(e) => e.clone().into_any_element(),
             PanelBody::BotConnectors(e) => e.clone().into_any_element(),
             PanelBody::BotFiles(e) => e.clone().into_any_element(),
+            PanelBody::BotSettings(e) => e.clone().into_any_element(),
         });
         let chrome = panel_chrome(frame, body, cx);
         root.child(chrome)

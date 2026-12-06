@@ -1,8 +1,6 @@
 //! One bot file open in the editor: its text, the revision a save names as its base, the read or write in flight, and
 //! the conflict when the file changed on disk since it was loaded.
 
-#![expect(dead_code, reason = "task 57 renders the file editor on it; this task writes the logic and its tests")]
-
 use agents::bots::{BotFile, STALE_FILE};
 use serde_json::Value;
 

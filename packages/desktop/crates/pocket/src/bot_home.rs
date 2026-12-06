@@ -72,6 +72,8 @@ impl Desktop {
 
     /// A press on a Bot Home rail icon: show that tab, or collapse the panel when it already shows.
     pub(crate) fn pick_bot_side(&mut self, side: BotSide, cx: &mut Context<Self>) {
+        // Picking a tab leaves the bot's settings (task 53, Settled).
+        self.close_bot_settings(cx);
         let (side, open) = logic::pick(self.bot_home.side, self.sidebar.read(cx).panel_open(), side);
         self.bot_home.side = side;
         self.sidebar.update(cx, |s, cx| s.set_panel_open(open, cx));
@@ -80,6 +82,10 @@ impl Desktop {
 
     /// Hands `bot`'s data to the shown tab's body, and returns that body for the panel.
     pub(crate) fn sync_bot_panel(&mut self, bot: &BotInfo, cx: &mut Context<Self>) -> PanelBody {
+        // While the bot's settings or one of its files is open, it shows in place of the tab body.
+        if let Some(settings) = self.bot_settings_sync(cx) {
+            return PanelBody::BotSettings(settings);
+        }
         match self.bot_home.side {
             BotSide::Activity => {
                 let frame = self.activity_frame(bot);
@@ -134,8 +140,11 @@ impl Desktop {
                 self.open_automations(window, cx);
                 self.automations.update(cx, |a, cx| a.show(Some(id.clone()), cx));
             }
-            // U4's task 56 fills this arm with `self.open_bot_file(&bot.id, path, window, cx)` for the shown bot.
-            BotHomeEvent::OpenFile(_) => {}
+            BotHomeEvent::OpenFile(path) => {
+                if let Some(bot) = self.bot_home_bot(cx) {
+                    self.open_bot_file(&bot.id, path, window, cx);
+                }
+            }
         }
     }
 

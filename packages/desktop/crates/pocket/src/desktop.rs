@@ -110,6 +110,7 @@ pub struct Desktop {
     pub(crate) activity: Entity<Activity>,
     pub(crate) handoff: Entity<crate::handoff::HandoffState>,
     pub(crate) automations: Entity<Automations>,
+    pub(crate) bot_settings: Entity<crate::bot_settings::BotSettings>,
     pub(crate) bots: Entity<crate::bots::Bots>,
     pub(crate) bot_home: crate::bot_home::BotHome,
     pub(crate) bot_list: Entity<crate::bots::list::BotList>,
@@ -204,6 +205,8 @@ impl Desktop {
         let (geometry, geometry_subs) = Geometry::new(window, cx);
         let automations = cx.new(|cx| Automations::new(window, cx));
         let automations_subs = Self::watch_automations(&automations, window, cx);
+        let bot_settings = cx.new(|_| crate::bot_settings::BotSettings::new());
+        let bot_settings_subs = Self::watch_bot_settings(&bot_settings, window, cx);
         let bots = cx.new(|_| crate::bots::Bots::default());
         let bots_subs = Self::watch_bots(&bots, window, cx);
         let (bot_home, bot_home_subs) = crate::bot_home::BotHome::new(window, cx);
@@ -297,6 +300,7 @@ impl Desktop {
         _subs.push(clone_subs);
         _subs.extend(geometry_subs);
         _subs.extend(automations_subs);
+        _subs.extend(bot_settings_subs);
         _subs.extend(bots_subs);
         _subs.extend(bot_list_subs);
         _subs.push(board_start);
@@ -349,6 +353,7 @@ impl Desktop {
             activity,
             handoff,
             automations,
+            bot_settings,
             bots,
             bot_list,
             board,
