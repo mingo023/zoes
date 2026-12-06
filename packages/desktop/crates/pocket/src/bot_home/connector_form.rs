@@ -5,6 +5,7 @@ pub(crate) mod draft;
 
 use crate::modals::add_project::{SHEET_TOP, group};
 use crate::modals::form::footer;
+use crate::modals::new_bot::scroll_area;
 use draft::{ConnectorDraft, Transport, VarRow};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -161,7 +162,7 @@ impl ConnectorForm {
                 let on = !this.rows[i].secret;
                 this.set_secret(i, on, window, cx);
             }));
-        div().px(px(12.)).flex().items_center().gap(px(8.)).child(field(&r.key, Some(160.))).child(field(&r.value, None)).child(secret).into_any_element()
+        div().p(px(12.)).flex().items_center().gap(px(8.)).child(field(&r.key, Some(160.))).child(field(&r.value, None)).child(secret).into_any_element()
     }
 }
 
@@ -196,8 +197,7 @@ impl Render for ConnectorForm {
         let mut rows: Vec<AnyElement> = self.rows.iter().enumerate().map(|(i, r)| self.row_view(i, r, cx)).collect();
         rows.push(
             div()
-                .px(px(12.))
-                .pb(px(12.))
+                .p(px(12.))
                 .child(ui::link("connector-add-row", "Add a row").on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.add_row(window, cx))))
                 .into_any_element(),
         );
@@ -206,11 +206,12 @@ impl Render for ConnectorForm {
             group(Some(self.transport.rows_label()), rows, Some("A Secret row stays in this computer's secret store; the bot's config holds only its name."))
                 .into_any_element(),
         ];
-        let note = match (&self.refused, &problem) {
-            (Some(r), _) => div().truncate().text_color(FAILED_TEXT).child(r.clone()),
-            (None, Some(p)) if touched => div().truncate().child(p.clone()),
+        // A refusal shows in full above the footer, so the note keeps only what blocks Submit.
+        let note = match &problem {
+            Some(p) if touched && self.refused.is_none() => div().truncate().child(p.clone()),
             _ => div(),
         };
+        let refused = self.refused.clone().map(|r| ui::failure(r, String::new()).mx(px(24.)));
         let ready = problem.is_none() && self.sending.is_none();
         let cancel = ui::large(ui::button("connector-cancel", Variant::Secondary, None, "Cancel"))
             .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(ConnectorFormEvent::Close)));
@@ -234,11 +235,13 @@ impl Render for ConnectorForm {
             .flex_col()
             .gap(px(20.))
             .children(body);
+        let scroll = scroll_area(scroll, &self.scroll, window);
         ui::sheet(div().w(px(600.)).max_h(max_h).pt(px(14.)).pb(px(20.)).flex().flex_col().gap(px(14.)))
             .rounded(px(R_DIALOG))
             .occlude()
             .child(header.px(px(18.)))
             .child(scroll)
+            .when_some(refused, |d, r| d.child(r))
             .child(footer(note, cancel, submit).px(px(24.)))
     }
 }
