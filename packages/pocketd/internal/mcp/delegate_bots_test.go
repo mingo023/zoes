@@ -41,8 +41,8 @@ func launchedChild(t *testing.T, f *fixture) orch.LaunchPayload {
 	return p
 }
 
-// A bot names a member; the engine is asked about that name and the child runs on claude as the member's bot id.
-func TestABotHandsWorkToAMemberByName(t *testing.T) {
+// A bot names another bot; the engine is asked about that name and the child runs on claude as that bot's id.
+func TestABotHandsWorkToAnotherBotByName(t *testing.T) {
 	f := newFixture(t)
 	asked := botCaller(f, orch.Hop{Caller: pmRun, Target: "bot_qa", Group: "grp_1", Root: "parent"})
 	f.ok(t, "delegate_task", `{"task":"Test the login form","bot":"QA"}`)
@@ -57,7 +57,7 @@ func TestABotHandsWorkToAMemberByName(t *testing.T) {
 // Each refusal of the chain check comes back with its own code as the tool's error code, is heard once by the
 // engine's Refused hook, and launches nothing.
 func TestARefusedHandOffReturnsItsChainCode(t *testing.T) {
-	for _, code := range []string{botstore.CodeNotAMember, botstore.CodeChainLoop, botstore.CodeChainTooDeep} {
+	for _, code := range []string{"unknown_bot", "bot_paused", "self_handoff", botstore.CodeChainTooDeep} {
 		f := newFixture(t)
 		botCaller(f, orch.Hop{Caller: pmRun, Err: &botstore.HopError{Code: code, From: "PM", To: "QA"}, Root: "parent"})
 		var heard atomic.Int32
@@ -103,7 +103,7 @@ func TestABotInNoProjectNamesTheRepo(t *testing.T) {
 	}
 }
 
-// The tool's schema takes any member name (no fixed role list) and a project.
+// The tool's schema takes any bot name (no fixed role list) and a project.
 func TestDelegateTaskTakesAnyMemberNameAndAProject(t *testing.T) {
 	for _, tool := range groupA() {
 		if tool.Name != "delegate_task" {

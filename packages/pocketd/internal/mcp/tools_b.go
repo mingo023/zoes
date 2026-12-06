@@ -335,8 +335,8 @@ func schedule(c *Call, s Schedules, id string) (proto.Automation, error) {
 }
 
 // scheduleBot is who a schedule call acts for: caller, the bot the calling session runs as ("" for a session that
-// is no bot), and as, the bot a schedule it makes runs as: the caller, or name, a member of a group it is in. A
-// session shown as a bot whose run can't be found is refused, never taken for a plain one.
+// is no bot), and as, the bot a schedule it makes runs as: the caller, or name, any bot on the host. A session
+// shown as a bot whose run can't be found is refused, never taken for a plain one.
 func scheduleBot(c *Call, name string) (caller, as string, err error) {
 	var hop orch.Hop
 	if e := c.Host.Engine(); e != nil && e.Bots != nil {
@@ -351,10 +351,10 @@ func scheduleBot(c *Call, name string) (caller, as string, err error) {
 		return "", "", nil
 	case name == "":
 		return hop.Caller.BotID, hop.Caller.BotID, nil
-	case hop.Target == "" || hop.Err != nil && hop.Err.Code == botstore.CodeNotAMember:
-		// A chain refusal doesn't apply: a schedule's run starts a chain of its own.
-		return "", "", fail(botstore.CodeNotAMember, name+" is no member of a group this bot is in")
+	case hop.Target == "":
+		return "", "", fail(proto.CodeUnknownBot, "No bot on this host is named "+name+"; list_bots names them")
 	}
+	// A hand-off refusal doesn't apply: a schedule's run starts on its own, when it is due.
 	return hop.Caller.BotID, hop.Target, nil
 }
 
