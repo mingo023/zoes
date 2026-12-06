@@ -21,6 +21,7 @@ for spec in "$@"; do
     botlist-empty*) scenario=sessions extra=FIXTURE_BOTS_V2=1 ;;
     botlist-stale*) scenario=sessions extra="FIXTURE_BOTS=1 FIXTURE_BOTS_V2=1 FIXTURE_BOT_FILE_STALE=1" ;;
     botlist-first*) scenario=sessions extra="FIXTURE_BOTS=1 FIXTURE_BOTS_V2=1 FIXTURE_FIRST_RUN=1" ;;
+    botlist-handoff*) scenario=sessions extra="FIXTURE_BOTS=1 FIXTURE_BOTS_V2=1 FIXTURE_BOT_HANDOFF=1" ;;
     botlist*) scenario=sessions extra="FIXTURE_BOTS=1 FIXTURE_BOTS_V2=1" ;;
     bots-empty*) scenario=sessions extra=FIXTURE_NO_TEAMS=1 ;;
     bots*) scenario=sessions extra=FIXTURE_BOTS=1 ;;

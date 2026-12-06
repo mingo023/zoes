@@ -1,5 +1,5 @@
 use crate::chat::transcript::{View, ViewEvent};
-use chat::{Child, Delivered, Outcome};
+use chat::{Delivered, Outcome};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use std::collections::{HashMap, HashSet};
@@ -45,27 +45,61 @@ fn faded_in(age: Duration) -> f32 {
 
 /// What pocketd told the chat of the sessions it delegated to, one quiet line each: their logo and title, then how it went. A click opens the session.
 pub(crate) fn delivered(id: &str, d: &Delivered, age: Option<Duration>, window: &mut Window, cx: &mut Context<View>) -> Div {
-    div()
-        .flex()
-        .flex_col()
-        .items_start()
-        .gap(px(1.))
-        .ml(px(-8.))
-        .children(d.children.iter().enumerate().map(|(i, child)| line(&format!("{id}-{i}"), child, d, age, window, cx)))
+    let (said, colour) = verb(d);
+    lines(d.children.iter().enumerate().map(|(i, child)| {
+        let title = if child.title.is_empty() { "Session".to_string() } else { child.title.clone() };
+        let said = Said { text: said.clone(), colour, quotes: d.outcome == Outcome::Asks };
+        line(&format!("{id}-{i}"), provider_icon(&child.agent, 13., TEXT_3), title, said, Some(child.id.clone()), age, window, cx)
+    }))
+}
+
+/// Work another bot handed over, heading the turn it set going: the delivery's quiet line, naming the bot and quoting
+/// the brief. It opens nothing: the sender's chat is its own.
+pub(crate) fn handed_off(id: &str, from: &str, brief: &str, age: Option<Duration>, window: &mut Window, cx: &mut Context<View>) -> Div {
+    let title = if from.is_empty() { "A bot".to_string() } else { from.to_string() };
+    let said = Said { text: hand_off(brief), colour: TEXT_2, quotes: true };
+    lines(std::iter::once(line(&format!("{id}-0"), icon("bot", 13., TEXT_3), title, said, None, age, window, cx)))
+}
+
+fn lines(lines: impl Iterator<Item = SpringAnimationElement<Stateful<Div>>>) -> Div {
+    div().flex().flex_col().items_start().gap(px(1.)).ml(px(-8.)).children(lines)
+}
+
+/// What a line says after its title, and whether it quotes text that may run long.
+struct Said {
+    text: String,
+    colour: Token,
+    quotes: bool,
+}
+
+/// Text quoted on one line: its whitespace, newlines included, folded to single spaces.
+fn quoted(text: &str) -> String {
+    format!("\u{201c}{}\u{201d}", text.split_whitespace().collect::<Vec<_>>().join(" "))
+}
+
+fn hand_off(brief: &str) -> String {
+    format!("handed off {}", quoted(brief))
 }
 
 fn verb(d: &Delivered) -> (String, Token) {
     match d.outcome {
         Outcome::Done => ("done".into(), TEXT_3),
         Outcome::Failed => ("failed".into(), FAILED_TEXT),
-        Outcome::Asks => (format!("asks \u{201c}{}\u{201d}", d.question.split_whitespace().collect::<Vec<_>>().join(" ")), TEXT_2),
+        Outcome::Asks => (format!("asks {}", quoted(&d.question)), TEXT_2),
     }
 }
 
-fn line(key: &str, child: &Child, d: &Delivered, age: Option<Duration>, window: &mut Window, cx: &mut Context<View>) -> SpringAnimationElement<Stateful<Div>> {
-    let (said, colour) = verb(d);
-    let open = child.id.clone();
-    let title = if child.title.is_empty() { "Session".to_string() } else { child.title.clone() };
+#[expect(clippy::too_many_arguments, reason = "a line's parts, each drawn once")]
+fn line(
+    key: &str,
+    glyph: Svg,
+    title: String,
+    said: Said,
+    open: Option<String>,
+    age: Option<Duration>,
+    window: &mut Window,
+    cx: &mut Context<View>,
+) -> SpringAnimationElement<Stateful<Div>> {
     let hover = window.use_keyed_state(SharedString::from(format!("delivery-hover-{key}")), cx, |_, _| false);
     let hovered = *hover.read(cx);
     let chevron = div().flex_none().text_color(TEXT_4).child(icon("chevron-right", 12., TEXT_4)).with_spring(
@@ -80,7 +114,7 @@ fn line(key: &str, child: &Child, d: &Delivered, age: Option<Duration>, window: 
     if fade < 1. {
         window.request_animation_frame();
     }
-    div()
+    let row = div()
         .id(SharedString::from(format!("delivery-{key}")))
         .max_w(relative(1.))
         .h(px(28.))
@@ -92,28 +126,32 @@ fn line(key: &str, child: &Child, d: &Delivered, age: Option<Duration>, window: 
         .text_size(px(14.))
         .text_color(TEXT_3)
         .whitespace_nowrap()
-        .cursor_pointer()
-        .hover(|s| s.bg(FILL_2))
-        .active(|s| s.bg(FILL_3))
-        .on_hover(move |over, _, cx| {
-            hover.update(cx, |h, cx| {
-                *h = *over;
-                cx.notify();
-            })
-        })
-        .on_click(cx.listener(move |_, _, _, cx| cx.emit(ViewEvent::OpenSession(open.clone()))))
-        .child(provider_icon(&child.agent, 13., TEXT_3))
+        .child(glyph)
         .child(div().min_w_0().truncate().font_weight(FontWeight::MEDIUM).text_color(TEXT_BODY).child(title))
-        .child(div().min_w_0().truncate().text_color(colour).when(d.outcome == Outcome::Asks, |s| s.max_w(px(340.))).child(said))
-        .child(chevron)
-        .with_spring(SharedString::from(format!("delivery-rise-{key}")), rise, move |d, t| {
+        .child(div().min_w_0().truncate().text_color(said.colour).when(said.quotes, |s| s.max_w(px(340.))).child(said.text));
+    let row = match open {
+        Some(open) => row
+            .cursor_pointer()
+            .hover(|s| s.bg(FILL_2))
+            .active(|s| s.bg(FILL_3))
+            .on_hover(move |over, _, cx| {
+                hover.update(cx, |h, cx| {
+                    *h = *over;
+                    cx.notify();
+                })
+            })
+            .on_click(cx.listener(move |_, _, _, cx| cx.emit(ViewEvent::OpenSession(open.clone()))))
+            .child(chevron),
+        None => row,
+    };
+    row.with_spring(SharedString::from(format!("delivery-rise-{key}")), rise, move |d, t| {
             d.relative().top(px(RISE * (1. - t.0))).opacity(t.0.clamp(0., 1.).min(fade))
         })
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Arrivals, faded_in, verb};
+    use super::{Arrivals, faded_in, hand_off, verb};
     use chat::{Delivered, Outcome};
     use std::time::{Duration, Instant};
 
@@ -125,6 +163,11 @@ mod tests {
     fn a_delivery_says_done_failed_or_what_the_session_asks_on_one_line() {
         assert_eq!([said(Outcome::Done, ""), said(Outcome::Failed, "")], ["done", "failed"]);
         assert_eq!(said(Outcome::Asks, "Which\ntest   runner?"), "asks \u{201c}Which test runner?\u{201d}");
+    }
+
+    #[test]
+    fn a_hand_off_quotes_its_brief_on_one_line() {
+        assert_eq!(hand_off("Draft the notes.\n\nSee  docs/2.4.md"), "handed off \u{201c}Draft the notes. See docs/2.4.md\u{201d}");
     }
 
     #[test]

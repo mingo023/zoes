@@ -9,7 +9,6 @@ use crate::desktop::Desktop;
 use crate::desktop::chrome::Overlay;
 use crate::modals::new_bot::Menu;
 use crate::modals::new_bot::draft::Identity;
-use crate::modals::new_group::Menu as GroupMenu;
 use agents::bots::BotError;
 use gpui_kit::*;
 use theme::PIXEL_PACK;
@@ -150,7 +149,7 @@ pub(super) const STEPS: &[(&str, Step)] = &[
         d.open_bot_settings("bot_captain", window, cx);
     }),
     // The fixture refuses a group id ending "_gone" with unknown_group: the toast comes through the wire.
-    ("bots-error-gone-group", |d, _, _| _ = d.outbox.local.group_open("grp_gone")),
+    ("bots-error-gone-group", |d, _, _| _ = d.outbox.local.group_delete("grp_gone")),
     // A refusal with no code and no words: Orca's fallback line.
     ("bots-error-fallback", |d, window, cx| {
         let e = BotError { request: "botreq-capture".into(), code: "spawn_failed".into(), ..Default::default() };
@@ -194,21 +193,12 @@ pub(super) const STEPS: &[(&str, Step)] = &[
         d.open_new_group(None, window, cx);
         d.bot_screens.bot_groups.form.update(cx, |f, cx| f.submit(cx));
     }),
-    // Two bots picked: the Name placeholder suggests "Release captain & SEO watcher"; Release captain leads.
+    // Two bots picked: the Name placeholder suggests "Release captain & SEO watcher".
     ("bots-group-picked", |d, window, cx| {
         new_group(d, window, cx);
         d.bot_screens.bot_groups.form.update(cx, |f, cx| {
             f.toggle_pick("bot_captain", window, cx);
             f.toggle_pick("bot_seo", window, cx);
-            f.draft.lead = Some("bot_captain".into());
-        });
-    }),
-    ("bots-group-lead-menu", |d, window, cx| {
-        new_group(d, window, cx);
-        d.bot_screens.bot_groups.form.update(cx, |f, cx| {
-            f.toggle_pick("bot_captain", window, cx);
-            f.toggle_pick("bot_seo", window, cx);
-            f.set_menu(Some(GroupMenu::Lead), cx);
         });
     }),
     // Own login without the tick: the warning, its tick in red, the line in the footer.
@@ -262,6 +252,8 @@ pub(super) const STEPS: &[(&str, Step)] = &[
     }),
     // The Planner's Home chat (ios-pm) with its two proposals: one open, one created.
     ("botlist-proposal", |d, _, cx| d.open_bot("bot_planner", cx)),
+    // The Planner's Home chat after Release captain handed it work (FIXTURE_BOT_HANDOFF): the hand-off heads its turn.
+    ("botlist-handoff", |d, _, cx| d.open_bot("bot_planner", cx)),
 ];
 
 /// The Bots screen on `bot`'s Home with its panel open: the steps that open a file or the settings in that panel start here.

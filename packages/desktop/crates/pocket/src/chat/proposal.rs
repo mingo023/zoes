@@ -52,7 +52,6 @@ pub(crate) fn shown(draft: Option<&Draft>, now: i64) -> Shown {
 /// What a card says about a draft.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct Proposal {
-    pub group: bool,
     pub name: String,
     /// The proposing bot's name.
     pub by: String,
@@ -61,44 +60,19 @@ pub(crate) struct Proposal {
     pub why: String,
     pub skills: Vec<String>,
     pub connectors: Vec<String>,
-    pub members: Vec<String>,
-    pub lead: String,
 }
 
 /// `d` as its card says it; `bots` maps bot ids to names.
 pub(crate) fn proposal(d: &Draft, bots: &[(String, String)]) -> Proposal {
     let text = |key: &str| d.body.get(key).and_then(Value::as_str).unwrap_or_default().to_string();
     let bot_name = |id: &str| bots.iter().find(|(b, _)| b == id).map_or_else(|| id.to_string(), |(_, n)| n.clone());
-    // Group members as (key, name): an existing bot by its name, a new one marked "(new)".
-    let members: Vec<(String, String)> = d
-        .body
-        .get("members")
-        .and_then(Value::as_array)
-        .map(|list| {
-            list.iter()
-                .filter_map(|m| {
-                    let key = m.get("key").and_then(Value::as_str).unwrap_or_default().to_string();
-                    match (m.get("botId").and_then(Value::as_str), m.get("bot").and_then(|b| b.get("name")).and_then(Value::as_str)) {
-                        (Some(id), _) => Some((key, bot_name(id))),
-                        (None, Some(name)) => Some((key, format!("{name} (new)"))),
-                        (None, None) => None,
-                    }
-                })
-                .collect()
-        })
-        .unwrap_or_default();
-    let lead = text("lead");
-    let lead = members.iter().find(|(k, _)| !lead.is_empty() && *k == lead).map(|(_, n)| n.trim_end_matches(" (new)").to_string()).unwrap_or_default();
     Proposal {
-        group: d.kind == "group",
         name: text("name"),
         by: bot_name(&d.bot_id),
         does: first_paragraph(&text("soul")),
         why: d.why.clone(),
         skills: names(d.body.get("skills")),
         connectors: names(d.body.get("connectors")),
-        members: members.into_iter().map(|(_, n)| n).collect(),
-        lead,
     }
 }
 
@@ -120,7 +94,6 @@ fn emit(action: ProposalAction) -> impl Fn(&mut View, &ClickEvent, &mut Window, 
 
 /// The card for draft `draft`, at transcript row `id`.
 pub(crate) fn card(id: &str, draft: &str, p: &Proposal, shown: &Shown, cx: &mut Context<View>) -> Div {
-    let kind = if p.group { "New group" } else { "New bot" };
     let head = div()
         .flex()
         .items_center()
@@ -135,13 +108,11 @@ pub(crate) fn card(id: &str, draft: &str, p: &Proposal, shown: &Shown, cx: &mut 
                 .child(div().text_size(px(14.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT).truncate().child(p.name.clone()))
                 .child(div().text_size(px(12.)).text_color(TEXT_3).child(format!("Proposed by {}", p.by))),
         )
-        .child(ui::tag(kind));
+        .child(ui::tag("New bot"));
     let list = |v: &[String]| v.join(", ");
     let fields = [
         ("Does", p.does.clone()),
         ("Why", p.why.clone()),
-        ("Members", list(&p.members)),
-        ("Lead", p.lead.clone()),
         ("Skills", list(&p.skills)),
         ("Connectors", list(&p.connectors)),
     ];
@@ -156,7 +127,6 @@ pub(crate) fn card(id: &str, draft: &str, p: &Proposal, shown: &Shown, cx: &mut 
     let note = |text: String| div().text_size(px(12.5)).text_color(TEXT_3).child(text);
     let foot = match shown {
         Shown::Open => {
-            let create = if p.group { "Create group" } else { "Create bot" };
             div()
                 .flex()
                 .items_center()
@@ -166,7 +136,7 @@ pub(crate) fn card(id: &str, draft: &str, p: &Proposal, shown: &Shown, cx: &mut 
                         .on_click(cx.listener(emit(ProposalAction::Edit(draft.into())))),
                 )
                 .child(
-                    ui::button(SharedString::from(format!("{id}-create")), Variant::Primary, None, create)
+                    ui::button(SharedString::from(format!("{id}-create")), Variant::Primary, None, "Create bot")
                         .on_click(cx.listener(emit(ProposalAction::Accept(draft.into())))),
                 )
                 .child(ui::link(SharedString::from(format!("{id}-dismiss")), "Not now").on_click(cx.listener(emit(ProposalAction::Dismiss(draft.into())))))
@@ -221,10 +191,10 @@ mod tests {
         assert_eq!(shown(Some(&draft("open", json!({}))), 2_000), Shown::Expired);
         assert_eq!(shown(Some(&draft("expired", json!({}))), 0), Shown::Expired);
         assert_eq!(shown(Some(&draft("dismissed", json!({}))), 0), Shown::Dismissed);
-        let made = Draft { result: DraftResult { bot_ids: vec!["bot_links".into()], ..Default::default() }, ..draft("accepted", json!({})) };
+        let made = Draft { result: DraftResult { bot_ids: vec!["bot_links".into()] }, ..draft("accepted", json!({})) };
         assert_eq!(shown(Some(&made), 0), Shown::Created { open: Some("bot_links".into()) });
-        let group = Draft { kind: "group".into(), result: DraftResult { group_id: "grp_1".into(), ..Default::default() }, ..draft("accepted", json!({})) };
-        assert_eq!(shown(Some(&group), 0), Shown::Created { open: None });
+        let skill = Draft { kind: "skill".into(), ..draft("accepted", json!({})) };
+        assert_eq!(shown(Some(&skill), 0), Shown::Created { open: None });
         assert_eq!(shown(None, 0), Shown::Gone);
     }
 
@@ -238,24 +208,10 @@ mod tests {
         });
         let d = Draft { why: "Broken links keep coming back.".into(), ..draft("open", body) };
         let p = proposal(&d, &[("bot_seo".into(), "SEO watcher".into())]);
-        assert_eq!((p.group, p.name.as_str(), p.by.as_str()), (false, "Link checker", "SEO watcher"));
+        assert_eq!((p.name.as_str(), p.by.as_str()), ("Link checker", "SEO watcher"));
         assert_eq!(p.does, "Checks every page for broken links each night.");
         assert_eq!(p.skills, ["link-audit", "report"]);
         assert_eq!(p.connectors, ["github"]);
         assert_eq!(p.why, "Broken links keep coming back.");
-    }
-
-    #[test]
-    fn a_group_proposal_names_existing_members_by_their_bot_and_marks_new_ones() {
-        let body = json!({
-            "name": "Growth",
-            "members": [{"key": "seo", "botId": "bot_seo"}, {"key": "copy", "bot": {"name": "Copywriter", "soul": "Writes."}}],
-            "lead": "seo"
-        });
-        let d = Draft { kind: "group".into(), ..draft("open", body) };
-        let p = proposal(&d, &[("bot_seo".into(), "SEO watcher".into())]);
-        assert!(p.group);
-        assert_eq!(p.members, ["SEO watcher", "Copywriter (new)"]);
-        assert_eq!(p.lead, "SEO watcher");
     }
 }

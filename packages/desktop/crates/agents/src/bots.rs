@@ -38,8 +38,8 @@ pub struct BotInfo {
     pub created_at: i64,
 }
 
-/// A group of bots as pocketd's `group.list` sends it: its members' bot ids in order, its lead's (empty for none),
-/// and its GitHub identity (empty when it inherits).
+/// A group of bots as pocketd's `group.list` sends it: its members' bot ids in order and its GitHub identity (empty
+/// when it inherits).
 #[derive(Deserialize, Default, Clone, Debug, PartialEq)]
 #[serde(default, rename_all = "camelCase")]
 pub struct GroupInfo {
@@ -47,15 +47,14 @@ pub struct GroupInfo {
     pub name: String,
     pub project: String,
     pub template: String,
-    pub lead_bot_id: String,
     pub github_identity: String,
     pub members: Vec<String>,
     pub created_at: i64,
 }
 
-/// What a bot proposed and waits on the owner: a bot, a group or a skill. `bot_id` is the bot that proposed it (the
-/// wire's `proposerBotId`; for a skill also the bot that gets it); `body` the proposal, the one of the wire's `bot`,
-/// `group` or `skill` that is set; `result` the ids accept made.
+/// What a bot proposed and waits on the owner: a bot or a skill. `bot_id` is the bot that proposed it (the wire's
+/// `proposerBotId`; for a skill also the bot that gets it); `body` the proposal, the one of the wire's `bot` or
+/// `skill` that is set; `result` the ids accept made.
 #[derive(Default, Clone, Debug, PartialEq)]
 pub struct Draft {
     pub id: String,
@@ -69,12 +68,11 @@ pub struct Draft {
     pub expires_at: i64,
 }
 
-/// The ids `draft.accept` made: the new bots, and the group for a group draft (empty otherwise).
+/// The ids `draft.accept` made: the new bots.
 #[derive(Deserialize, Default, Clone, Debug, PartialEq)]
 #[serde(default, rename_all = "camelCase")]
 pub struct DraftResult {
     pub bot_ids: Vec<String>,
-    pub group_id: String,
 }
 
 /// A draft as `draft.list` sends it: the body's one set field sits beside the others.
@@ -87,7 +85,6 @@ struct WireDraft {
     status: String,
     why: String,
     bot: Option<Value>,
-    group: Option<Value>,
     skill: Option<Value>,
     result: DraftResult,
     created_at: i64,
@@ -96,7 +93,7 @@ struct WireDraft {
 
 impl From<WireDraft> for Draft {
     fn from(d: WireDraft) -> Self {
-        let body = d.bot.or(d.group).or(d.skill).unwrap_or_default();
+        let body = d.bot.or(d.skill).unwrap_or_default();
         Draft {
             id: d.id,
             bot_id: d.proposer_bot_id,
@@ -120,8 +117,6 @@ pub struct TemplateInfo {
     /// `builtin` or `user`.
     pub source: String,
     pub description: String,
-    /// The lead member's key, empty for none.
-    pub lead: String,
     /// `app` or `owner`: the identity a group made from it gets.
     pub github_identity: String,
     pub members: Vec<TemplateMember>,
@@ -212,8 +207,8 @@ pub struct BotPatch {
     pub paused: Option<bool>,
 }
 
-/// A group the owner asks pocketd to make: its members always, at most one lead, and its identity; from a template,
-/// the members the owner left out by key.
+/// A group the owner asks pocketd to make: its members always and its identity; from a template, the members the owner
+/// left out by key.
 #[derive(Serialize, Default, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct NewGroup {
@@ -227,15 +222,13 @@ pub struct NewGroup {
     /// Bot ids; left out only for a group made from a template.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub members: Vec<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub lead_bot_id: Option<String>,
     pub github_identity: String,
     /// The owner read the own-login warning; pocketd refuses own login without it.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub ack_own_login: bool,
 }
 
-/// The fields of a group a `group.update` changes; a field left `None` stays. An empty lead id clears the lead.
+/// The fields of a group a `group.update` changes; a field left `None` stays.
 #[derive(Serialize, Default, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct GroupPatch {
@@ -243,8 +236,6 @@ pub struct GroupPatch {
     pub name: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub members: Option<Vec<String>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub lead_bot_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub github_identity: Option<String>,
 }
@@ -336,27 +327,26 @@ mod tests {
     }
 
     #[test]
-    fn a_group_list_keeps_each_groups_members_in_order_and_its_lead() {
+    fn a_group_list_keeps_each_groups_members_in_order_and_its_identity() {
         let Some(Event::GroupList(groups)) = decoded(golden_text!("server/group_list.json")) else { panic!("no groups") };
         assert_eq!(groups[0].members, ["bot-1", "bot-2"]);
-        assert_eq!(groups[0].lead_bot_id, "bot-1");
-        assert_eq!((groups[1].lead_bot_id.as_str(), groups[1].github_identity.as_str()), ("", "owner"));
+        assert_eq!(groups[1].github_identity, "owner");
     }
 
     #[test]
     fn drafts_templates_skills_and_a_file_each_decode_to_their_event() {
         let Some(Event::DraftList(drafts)) = decoded(
-            r#"{"type":"draft.list","drafts":[{"id":"drf_1","kind":"group","proposerBotId":"bot-1","status":"accepted","why":"a launch needs three","group":{"name":"Launch crew","members":[]},"result":{"botIds":["bot-7"],"groupId":"grp-2"},"createdAt":1,"expiresAt":2}]}"#,
+            r#"{"type":"draft.list","drafts":[{"id":"drf_1","kind":"bot","proposerBotId":"bot-1","status":"accepted","why":"a launch needs a writer","bot":{"name":"Copywriter"},"result":{"botIds":["bot-7"]},"createdAt":1,"expiresAt":2}]}"#,
         ) else {
             panic!("no drafts")
         };
-        assert_eq!((drafts[0].bot_id.as_str(), drafts[0].kind.as_str(), drafts[0].body["name"].as_str()), ("bot-1", "group", Some("Launch crew")));
+        assert_eq!((drafts[0].bot_id.as_str(), drafts[0].kind.as_str(), drafts[0].body["name"].as_str()), ("bot-1", "bot", Some("Copywriter")));
         assert_eq!(
-            (drafts[0].why.as_str(), drafts[0].result.bot_ids.as_slice(), drafts[0].result.group_id.as_str()),
-            ("a launch needs three", ["bot-7".to_string()].as_slice(), "grp-2")
+            (drafts[0].why.as_str(), drafts[0].result.bot_ids.as_slice()),
+            ("a launch needs a writer", ["bot-7".to_string()].as_slice())
         );
         let Some(Event::TemplateList(templates)) = decoded(
-            r#"{"type":"template.list","templates":[{"id":"software-house","name":"Software house","source":"builtin","lead":"pm","githubIdentity":"app","members":[{"key":"pm","name":"PM","skills":["triage"]}],"connectors":["linear"],"automations":2}]}"#,
+            r#"{"type":"template.list","templates":[{"id":"software-house","name":"Software house","source":"builtin","githubIdentity":"app","members":[{"key":"pm","name":"PM","skills":["triage"]}],"connectors":["linear"],"automations":2}]}"#,
         ) else {
             panic!("no templates")
         };
@@ -413,11 +403,11 @@ mod tests {
     fn the_roster_finds_a_bot_and_a_group_by_id() {
         let roster = Roster {
             bots: vec![BotInfo { id: "bot-1".into(), name: "Scout".into(), ..Default::default() }],
-            groups: vec![GroupInfo { id: "grp-1".into(), lead_bot_id: "bot-1".into(), ..Default::default() }],
+            groups: vec![GroupInfo { id: "grp-1".into(), name: "Launch".into(), ..Default::default() }],
             ..Default::default()
         };
         assert_eq!(roster.bot("bot-1").map(|b| b.name.as_str()), Some("Scout"));
         assert!(roster.bot("bot-2").is_none());
-        assert_eq!(roster.group("grp-1").map(|g| g.lead_bot_id.as_str()), Some("bot-1"));
+        assert_eq!(roster.group("grp-1").map(|g| g.name.as_str()), Some("Launch"));
     }
 }

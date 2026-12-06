@@ -8,7 +8,8 @@ use serde_json::Value;
 use std::collections::HashMap;
 
 /// Folds pocketd timeline items, in seq order, into turns:
-/// - `user` starts a turn, and `result` ends it.
+/// - `user` starts a turn, and `result` ends it; one another bot handed over (origin `handoff`) starts it with a
+///   `Block::HandOff` in place of a prompt.
 /// - `assistant` → `Block::Text`, `thinking` → `Block::Thinking`, `tasks` → `Block::Todos`, `plan` → `Block::Plan`.
 /// - `compact` → `Block::Compacted`.
 /// - `delivery` → `Block::Delivered`, its sessions side by side.
@@ -125,6 +126,10 @@ fn fold_level<'a>(items: &[&'a Item], children: &mut HashMap<&'a str, Vec<&'a It
 fn step(t: &mut Transcript, tools: &mut HashMap<String, (usize, usize)>, item: &Item) {
     match item.kind.as_str() {
         "user" if item.is_prompt() => t.turns.push(Turn { id: item.id.clone(), prompt: Some(message(item)), ..Turn::default() }),
+        "user" if item.is_handoff() => {
+            let hand_off = Block::HandOff { id: item.id.clone(), from: item.from.clone(), brief: item.text.clone() };
+            t.turns.push(Turn { id: item.id.clone(), blocks: vec![hand_off], ..Turn::default() });
+        }
         "user" => {}
         "result" => open(t, item).end = Some(end(item)),
         "tool" => {
@@ -694,6 +699,23 @@ mod tests {
         assert_eq!(t.turns.len(), 2);
         assert_eq!(t.turns[1].prompt, None);
         assert!(matches!(&t.turns[1].blocks[..], [Block::Delivered(_), Block::Text(said)] if said.text == "The tests pass."));
+    }
+
+    #[test]
+    fn a_hand_off_starts_a_turn_with_no_prompt_headed_by_the_bot_that_sent_it() {
+        let t = fold(&items(json!([
+            {"kind": "user", "text": "go"},
+            {"kind": "result", "ok": true, "durationMs": 5},
+            {"kind": "user", "origin": "handoff", "from": "Release captain", "text": "Draft the iOS notes from docs/release/2.4.md."},
+            {"kind": "assistant", "text": "On it."},
+        ])));
+        assert_eq!(t.turns.len(), 2);
+        assert_eq!(t.turns[1].prompt, None);
+        assert!(matches!(
+            &t.turns[1].blocks[..],
+            [Block::HandOff { from, brief, .. }, Block::Text(said)]
+                if from == "Release captain" && brief == "Draft the iOS notes from docs/release/2.4.md." && said.text == "On it."
+        ));
     }
 
     #[test]

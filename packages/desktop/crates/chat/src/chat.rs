@@ -75,6 +75,12 @@ pub enum Block {
     },
     /// What pocketd told the chat of the sessions it delegated to.
     Delivered(Delivered),
+    /// Work another bot handed over, `from` naming it: what starts a turn in place of the owner's prompt.
+    HandOff {
+        id: String,
+        from: String,
+        brief: String,
+    },
     /// An agent asks the user to add a host, `hint` naming it.
     HostLink {
         id: String,

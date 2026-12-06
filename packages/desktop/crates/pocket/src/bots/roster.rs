@@ -73,15 +73,14 @@ pub(crate) struct Entry {
     pub chats: Vec<Chat>,
 }
 
-/// A group's row: its name, its lead while that bot exists, and its first members' faces.
+/// A group's row: its name and its first members' faces.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct GroupRow {
     pub id: String,
     pub name: String,
-    pub lead: Option<String>,
     pub faces: Vec<String>,
     pub members: usize,
-    /// The members that exist, in order, as (bot id, name): what the group's fold lists when it has no lead.
+    /// The members that exist, in order, as (bot id, name): what the group's fold lists.
     pub bots: Vec<(String, String)>,
 }
 
@@ -173,7 +172,6 @@ pub(crate) fn group_rows(groups: &[GroupInfo], bots: &[BotInfo]) -> Vec<GroupRow
         .map(|g| GroupRow {
             id: g.id.clone(),
             name: g.name.clone(),
-            lead: bots.iter().any(|b| b.id == g.lead_bot_id).then(|| g.lead_bot_id.clone()),
             faces: g.members.iter().filter_map(|m| bots.iter().find(|b| b.id == *m)).take(FACES).map(face).collect(),
             members: g.members.len(),
             bots: g.members.iter().filter_map(|m| bots.iter().find(|b| b.id == *m)).map(|b| (b.id.clone(), b.name.clone())).collect(),
@@ -505,24 +503,17 @@ mod tests {
     }
 
     #[test]
-    fn a_group_row_names_its_lead_only_while_that_bot_exists() {
+    fn a_group_row_lists_only_the_members_that_still_exist() {
         let bots = [bot("bot-1", "Captain", ""), bot("bot-2", "Dev", "")];
         let groups = [
-            GroupInfo {
-                id: "g1".into(),
-                name: "Crew".into(),
-                lead_bot_id: "bot-1".into(),
-                members: vec!["bot-1".into(), "bot-2".into()],
-                ..Default::default()
-            },
-            GroupInfo { id: "g2".into(), name: "Gone".into(), lead_bot_id: "bot-9".into(), ..Default::default() },
+            GroupInfo { id: "g1".into(), name: "Crew".into(), members: vec!["bot-1".into(), "bot-2".into()], ..Default::default() },
+            GroupInfo { id: "g2".into(), name: "Gone".into(), members: vec!["bot-9".into()], ..Default::default() },
         ];
         let rows = group_rows(&groups, &bots);
-        assert_eq!((rows[0].lead.as_deref(), rows[0].members), (Some("bot-1"), 2));
+        assert_eq!((rows[0].members, rows[1].members), (2, 1));
         assert_eq!(rows[0].faces, [crate::util::initials("Captain"), crate::util::initials("Dev")]);
-        assert_eq!(rows[1].lead, None);
         assert_eq!(rows[0].bots, [("bot-1".to_string(), "Captain".to_string()), ("bot-2".to_string(), "Dev".to_string())]);
-        assert!(rows[1].bots.is_empty());
+        assert!(rows[1].bots.is_empty() && rows[1].faces.is_empty());
     }
 
     #[test]

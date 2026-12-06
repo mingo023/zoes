@@ -33,7 +33,7 @@ pub(crate) struct Frame {
     pub washed: bool,
 }
 
-/// The list's own state, apart from the frame: which bot is selected, which bots and lead-less groups are unfolded,
+/// The list's own state, apart from the frame: which bot is selected, which bots and groups are unfolded,
 /// and the name of a bot a create just sent, to select once it is listed.
 #[derive(Default)]
 pub(crate) struct ListState {
@@ -191,13 +191,13 @@ impl BotList {
         });
         let bots: Vec<AnyElement> = bots.collect();
         let groups = (!f.groups.is_empty()).then(|| {
-            // A group with no lead opens by unfolding its members here (the bot fold's pattern); the main area keeps
-            // the bot it shows.
+            // A group opens by unfolding its members here (the bot fold's pattern); the main area keeps the bot it
+            // shows.
             let rows: Vec<AnyElement> = f
                 .groups
                 .iter()
                 .flat_map(|g| {
-                    let open = g.lead.is_none() && self.state.folded_open(&g.id);
+                    let open = self.state.folded_open(&g.id);
                     let head = row::group_row(g, open, self.renaming_group(&g.id), cx).into_any_element();
                     let members: Vec<AnyElement> = if open {
                         g.bots.iter().map(|(id, name)| row::member_row(&g.id, id, name, row::face_of(&f.entries, id), cx).into_any_element()).collect()
@@ -293,19 +293,10 @@ impl Desktop {
                 self.bot_screens.bot_list.update(cx, |l, cx| l.set_menu(menu, cx));
             }
             BotListEvent::Open(bot) => self.open_bot(bot, cx),
+            // A group folds or unfolds its members in the sidebar; the main area keeps the bot it shows.
             BotListEvent::OpenGroup(group) => {
                 self.close_menus(cx);
-                let lead = self.agents.bots.group(group).map(|g| g.lead_bot_id.clone()).filter(|l| self.agents.bots.bot(l).is_some());
-                match lead {
-                    // group.open starts the lead's Home chat through its group; marked, so Bot Home sends no bot.open beside it.
-                    Some(lead) => {
-                        self.outbox.local.group_open(group);
-                        self.bot_screens.bot_home.opened.insert(lead.clone());
-                        self.bot_screens.bot_list.update(cx, |l, cx| l.select(&lead, cx));
-                    }
-                    // No lead (ruling): unfold its members in the sidebar; the main area keeps the bot it shows.
-                    None => self.bot_screens.bot_list.update(cx, |l, cx| l.toggle_fold(group, cx)),
-                }
+                self.bot_screens.bot_list.update(cx, |l, cx| l.toggle_fold(group, cx));
             }
             BotListEvent::OpenChat(agent) => self.focus_agent(agent, window, cx),
             BotListEvent::New(item) => {
@@ -416,7 +407,7 @@ mod tests {
     }
 
     #[test]
-    fn a_group_with_no_lead_unfolds_its_members_while_the_group_exists() {
+    fn a_group_unfolds_its_members_while_the_group_exists() {
         let mut s = ListState::default();
         s.toggle_fold("grp-1");
         s.keep(&bots(&["bot-1"]), &["grp-1".to_string()]);

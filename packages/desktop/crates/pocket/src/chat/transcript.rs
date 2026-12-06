@@ -380,6 +380,7 @@ impl View {
             }
             let delivered = self.session.transcript.turns.iter().rev().take(2).flat_map(|t| &t.blocks).filter_map(|b| match b {
                 Block::Delivered(d) => Some(d.id.as_str()),
+                Block::HandOff { id, .. } => Some(id.as_str()),
                 _ => None,
             });
             self.arrivals.observe(delivered, self.primed, Instant::now());
@@ -1134,6 +1135,9 @@ impl View {
             }
             Row::Delivery { turn, block } => match t.turns.get(*turn).and_then(|t| t.blocks.get(*block)) {
                 Some(Block::Delivered(d)) => crate::delegated::delivered(&id, d, view.arrivals.age(&d.id, Instant::now()), window, cx),
+                Some(Block::HandOff { id: item, from, brief }) => {
+                    crate::delegated::handed_off(&id, from, brief, view.arrivals.age(item, Instant::now()), window, cx)
+                }
                 _ => div(),
             },
             Row::HostLink { turn, block } => match t.turns.get(*turn).and_then(|t| t.blocks.get(*block)) {

@@ -150,7 +150,6 @@ impl TemplateGallery {
                 }
                 let names: Vec<&str> = t.members.iter().map(|m| m.name.as_str()).collect();
                 let members = t.members.iter().zip(member_marks(&names)).map(|(m, mark)| {
-                    let lead = t.members.len() > 1 && t.lead == m.key;
                     div()
                         .flex()
                         .items_center()
@@ -159,7 +158,6 @@ impl TemplateGallery {
                         .child(ui::repo_tile(&ui::Mark::Letters(mark), 20., false))
                         .child(m.name.clone())
                         .children(Some(m.model.clone()).filter(|model| !model.is_empty()).map(|model| div().text_color(TEXT_3).child(model)))
-                        .when(lead, |d| d.child(ui::tag("Lead")))
                 });
                 let brings = parts(t);
                 let id = t.id.clone();

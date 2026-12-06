@@ -57,7 +57,7 @@ mod tests {
         assert_eq!(p.draft_id, "drf_1");
         assert_eq!(name, "SEO watcher");
         assert_eq!(soul, "# SEO watcher\n\nWatches rankings.");
-        assert!(open(&proposed("group", json!({"name": "G", "members": []}))).is_none());
+        assert!(open(&proposed("skill", json!({"name": "seo", "body": "# SEO"}))).is_none());
     }
 
     #[test]

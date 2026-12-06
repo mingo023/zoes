@@ -1,12 +1,10 @@
 pub(crate) mod draft;
-pub(crate) mod proposal;
 
 use self::draft::{Draft, Mode, Outcome, Problem, Send, needs_ack, on_reply, picked, problems, request, suggested, toggle};
-use self::proposal::Proposal;
 use crate::bots::reply::GROUP_GONE;
 use crate::desktop::Desktop;
 use crate::desktop::chrome::Overlay;
-use crate::modals::add_project::{group, heading, note, plate_row};
+use crate::modals::add_project::{group, heading, plate_row};
 use crate::modals::form::footer;
 use crate::modals::github_identity::{GithubIdentity, github_identity};
 use crate::modals::new_bot::draft::Identity;
@@ -15,7 +13,6 @@ use agents::bots::{BotError, BotInfo, TemplateInfo};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use serde_json::Value;
 use theme::*;
 
 const SHEET_TOP: f32 = 48.;
@@ -25,7 +22,6 @@ const NAME_HINT: &str = "Name your group";
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(crate) enum Menu {
-    Lead,
     Project,
 }
 
@@ -42,11 +38,6 @@ pub(crate) struct Side {
 pub(crate) enum NewGroupEvent {
     Close,
     Send(Send),
-    /// Create group on a group proposal: `draft.accept` with the owner's edits (W's `DraftBody`).
-    Accept {
-        draft: String,
-        edits: Value,
-    },
 }
 
 /// One member the picker offers: a bot, or a template's member by key.
@@ -60,8 +51,6 @@ pub(crate) struct NewGroupForm {
     name: Entity<InputState>,
     filter: Entity<InputState>,
     pub(crate) draft: Draft,
-    /// The group draft being edited, when [Edit] on a proposal card opened the form; `draft.picked` then holds keys.
-    proposal: Option<Proposal>,
     menu: Option<Menu>,
     side: Side,
     scroll: ScrollHandle,
@@ -83,7 +72,7 @@ impl NewGroupForm {
             }),
             cx.subscribe(&filter, |_, _, _: &InputEvent, cx| cx.notify()),
         ];
-        Self { name, filter, draft: Draft::default(), proposal: None, menu: None, side: Side::default(), scroll: ScrollHandle::new(), _subs: subs }
+        Self { name, filter, draft: Draft::default(), menu: None, side: Side::default(), scroll: ScrollHandle::new(), _subs: subs }
     }
 
     pub(crate) fn hand(&mut self, side: Side) {
@@ -93,7 +82,6 @@ impl NewGroupForm {
     /// Starts over from `draft` with `name` typed in, the filter empty and the Name field focused.
     pub(crate) fn reset(&mut self, draft: Draft, name: String, window: &mut Window, cx: &mut Context<Self>) {
         self.draft = draft;
-        self.proposal = None;
         self.menu = None;
         self.scroll = ScrollHandle::new();
         self.filter.update(cx, |s, cx| s.set_value(String::new(), window, cx));
@@ -105,35 +93,19 @@ impl NewGroupForm {
         cx.notify();
     }
 
-    /// Starts over on group proposal `p`, its members ticked as `draft` says and `name` typed in.
-    pub(crate) fn propose(&mut self, p: Proposal, draft: Draft, name: String, window: &mut Window, cx: &mut Context<Self>) {
-        self.reset(draft, name, window, cx);
-        self.proposal = Some(p);
-        cx.notify();
-    }
-
-    /// The ticked members: keys on a proposal, else what task 60's `picked` keeps.
+    /// The ticked members, as task 60's `picked` keeps them.
     fn picks(&self) -> Vec<&str> {
-        match &self.proposal {
-            Some(_) => self.draft.picked.iter().map(String::as_str).collect(),
-            None => picked(&self.draft, &self.side.bots),
-        }
+        picked(&self.draft, &self.side.bots)
     }
 
-    /// What keeps the form from sending; a proposal asks only for two members.
+    /// What keeps the form from sending.
     fn check(&self) -> Vec<Problem> {
-        match &self.proposal {
-            Some(_) => proposal::problems(&self.draft),
-            None => problems(&self.draft, &self.side.bots),
-        }
+        problems(&self.draft, &self.side.bots)
     }
 
-    /// The members the picker offers: a proposal's or a template's members, else every bot pocketd lists.
+    /// The members the picker offers: a template's members, else every bot pocketd lists.
     fn choices(&self) -> Vec<Choice> {
         let face = |name: &str, avatar: &str| if avatar.is_empty() { crate::util::initials(name) } else { avatar.to_string() };
-        if let Some(p) = &self.proposal {
-            return p.members.iter().map(|m| Choice { id: m.key.clone(), name: m.name.clone(), face: face(&m.name, &m.avatar) }).collect();
-        }
         match &self.side.template {
             Some(t) if matches!(self.draft.mode, Mode::Template { .. }) => {
                 t.members.iter().map(|m| Choice { id: m.key.clone(), name: m.name.clone(), face: face(&m.name, "") }).collect()
@@ -174,12 +146,9 @@ impl NewGroupForm {
         self.draft.tried = true;
         if self.check().is_empty() {
             let name = self.group_name(cx);
-            cx.emit(match &self.proposal {
-                Some(p) => NewGroupEvent::Accept { draft: p.draft_id.clone(), edits: proposal::edits(p, &self.draft, &name) },
-                None => match request(&self.draft, &name, &self.side.bots) {
-                    Send::Nothing => NewGroupEvent::Close,
-                    send => NewGroupEvent::Send(send),
-                },
+            cx.emit(match request(&self.draft, &name, &self.side.bots) {
+                Send::Nothing => NewGroupEvent::Close,
+                send => NewGroupEvent::Send(send),
             });
         }
         cx.notify();
@@ -213,12 +182,10 @@ impl NewGroupForm {
 
     fn members(&self, problems: &[Problem], cx: &mut Context<Self>) -> Div {
         let filter = self.filter.read(cx).value().to_string();
-        let lead = self.draft.lead.clone();
         let chips = self.choices().into_iter().filter(|c| draft::matches(&c.name, &filter)).enumerate().map(|(i, c)| {
             let on = self.draft.picked.contains(&c.id);
             let face =
                 if c.face.chars().all(char::is_alphanumeric) { ui::avatar(&c.face, 16.).text_size(px(8.)).into_any_element() } else { ui::emoji(&c.face, 13.) };
-            let leads = (lead.as_deref() == Some(c.id.as_str())).then(|| ui::tag("Lead"));
             let id = c.id.clone();
             ui::chip(("new-group-member", i), on)
                 .h(px(24.))
@@ -226,7 +193,6 @@ impl NewGroupForm {
                 .rounded(px(12.))
                 .child(face)
                 .child(c.name)
-                .children(leads)
                 .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.toggle_pick(&id, window, cx)))
         });
         let count = self.picks().len();
@@ -261,9 +227,6 @@ impl NewGroupForm {
     fn options(&self, menu: Menu, cx: &mut Context<Self>) -> Stateful<Div> {
         let close = cx.listener(|this, _: &MouseDownEvent, _, cx| this.set_menu(None, cx));
         let entries: Vec<(Option<String>, String, &'static str)> = match menu {
-            Menu::Lead => std::iter::once((None, "No lead".to_string(), "minus"))
-                .chain(self.picks().into_iter().filter_map(|id| self.name_of(id).map(|n| (Some(id.to_string()), n, "bot"))))
-                .collect(),
             Menu::Project => std::iter::once((None, "No project".to_string(), "folder"))
                 .chain(self.side.projects.iter().map(|(path, name)| (Some(path.clone()), name.clone(), "folder")))
                 .collect(),
@@ -273,12 +236,10 @@ impl NewGroupForm {
             .enumerate()
             .map(|(i, (value, label, glyph))| {
                 let chosen = match menu {
-                    Menu::Lead => self.draft.lead == value,
                     Menu::Project => self.draft.project == value,
                 };
                 ui::menu_pick(("new-group-pick", i), icon(glyph, 14., TEXT_3), &label, chosen).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                     match menu {
-                        Menu::Lead => this.draft.lead = value.clone(),
                         Menu::Project => this.draft.project = value.clone(),
                     }
                     this.set_menu(None, cx);
@@ -298,31 +259,18 @@ impl NewGroupForm {
             .on_mouse_down_out(close)
     }
 
-    /// Lead and project; a template brings its own lead, and Manage members leaves the project as it is.
-    fn setup(&self, cx: &mut Context<Self>) -> Div {
-        let lead_name = self.draft.lead.as_deref().and_then(|id| self.name_of(id));
-        let hint = match &lead_name {
-            Some(name) => format!("{name} takes your messages and hands work to the others."),
-            None => "No lead: you talk to each bot yourself.".to_string(),
-        };
-        let mut items: Vec<AnyElement> = Vec::new();
-        if !matches!(self.draft.mode, Mode::Template { .. }) {
-            let label = lead_name.unwrap_or_else(|| "No lead".to_string());
-            items.push(labelled("Lead", self.picker("new-group-lead", Menu::Lead, label, cx).into_any_element()));
+    /// The group's project; Manage members leaves it as it is, so it shows none.
+    fn setup(&self, cx: &mut Context<Self>) -> Option<Div> {
+        if matches!(self.draft.mode, Mode::Edit(_)) {
+            return None;
         }
-        if !matches!(self.draft.mode, Mode::Edit(_)) && self.proposal.is_none() {
-            let project = self
-                .draft
-                .project
-                .as_ref()
-                .and_then(|p| self.side.projects.iter().find(|(path, _)| path == p))
-                .map_or_else(|| "No project".to_string(), |(_, n)| n.clone());
-            items.push(labelled("Project", self.picker("new-group-project", Menu::Project, project, cx).into_any_element()));
-        }
-        if items.is_empty() {
-            return div().flex().flex_col().gap(px(7.)).child(heading("Works as")).child(note(&hint));
-        }
-        group(Some("Works as"), items, Some(hint.as_str()))
+        let project = self
+            .draft
+            .project
+            .as_ref()
+            .and_then(|p| self.side.projects.iter().find(|(path, _)| path == p))
+            .map_or_else(|| "No project".to_string(), |(_, n)| n.clone());
+        Some(group(None, vec![labelled("Project", self.picker("new-group-project", Menu::Project, project, cx).into_any_element())], None))
     }
 
     fn github(&self, problems: &[Problem], cx: &mut Context<Self>) -> Div {
@@ -398,8 +346,8 @@ impl Render for NewGroupForm {
             .gap(px(20.))
             .child(self.hero())
             .child(self.members(&problems, cx))
-            .child(self.setup(cx))
-            .when(self.proposal.is_none(), |d| d.child(self.github(&problems, cx)));
+            .children(self.setup(cx))
+            .child(self.github(&problems, cx));
         let (label, busy_label) = if editing { ("Save", "Saving\u{2026}") } else { ("Create group", "Creating\u{2026}") };
         let cancel = ui::large(ui::button("new-group-cancel", ui::Variant::Secondary, None, "Cancel"))
             .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(NewGroupEvent::Close)));
@@ -464,7 +412,6 @@ impl Desktop {
             NewGroupEvent::Close | NewGroupEvent::Send(Send::Nothing) => return self.close_overlay(window, cx),
             NewGroupEvent::Send(Send::Create(new)) => self.outbox.local.group_create(new),
             NewGroupEvent::Send(Send::Update { group, patch, ack }) => self.outbox.local.group_update(group, patch, *ack),
-            NewGroupEvent::Accept { draft, edits } => self.outbox.local.draft_accept(draft, edits.clone()),
         };
         form.update(cx, |f, cx| f.sent(id, cx));
     }

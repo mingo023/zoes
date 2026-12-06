@@ -1,5 +1,5 @@
 //! The New group / Manage members dialog's values, its checks, the request it sends and what pocketd's reply does
-//! to it (Orca's group dialog, with our lead picker in place of its "Replies:"). The dialog only renders it.
+//! to it (Orca's group dialog). The dialog only renders it.
 
 use crate::bots::reply::message;
 use crate::modals::new_bot::draft::Identity;
@@ -25,8 +25,6 @@ pub(crate) struct Draft {
     pub mode: Mode,
     /// Bot ids in the order picked; from a template, the member keys kept.
     pub picked: Vec<String>,
-    /// The lead's bot id; from a template, its member key.
-    pub lead: Option<String>,
     /// The project path on this Mac; never changed by Manage members.
     pub project: Option<String>,
     pub identity: Identity,
@@ -43,11 +41,10 @@ fn identity_of(wire: &str) -> Identity {
     if wire == Identity::Owner.wire() { Identity::Owner } else { Identity::App }
 }
 
-/// A template's form: every member kept, its lead marked, its name typed in.
+/// A template's form: every member kept, its name typed in.
 pub(crate) fn from_template(t: &TemplateInfo) -> (Draft, String) {
     let keys: Vec<String> = t.members.iter().map(|m| m.key.clone()).collect();
-    let lead = (!t.lead.is_empty()).then(|| t.lead.clone());
-    let d = Draft { mode: Mode::Template { id: t.id.clone(), keys: keys.clone() }, picked: keys, lead, ..Default::default() };
+    let d = Draft { mode: Mode::Template { id: t.id.clone(), keys: keys.clone() }, picked: keys, ..Default::default() };
     (d, t.name.clone())
 }
 
@@ -56,7 +53,6 @@ pub(crate) fn edit(g: &GroupInfo) -> (Draft, String) {
     let d = Draft {
         mode: Mode::Edit(g.clone()),
         picked: g.members.clone(),
-        lead: (!g.lead_bot_id.is_empty()).then(|| g.lead_bot_id.clone()),
         project: (!g.project.is_empty()).then(|| g.project.clone()),
         identity: identity_of(&g.github_identity),
         ..Default::default()
@@ -64,13 +60,10 @@ pub(crate) fn edit(g: &GroupInfo) -> (Draft, String) {
     (d, g.name.clone())
 }
 
-/// Picks or drops one member; dropping the lead leaves the group with no lead.
+/// Picks or drops one member.
 pub(crate) fn toggle(d: &mut Draft, id: &str) {
     if let Some(at) = d.picked.iter().position(|p| p == id) {
         d.picked.remove(at);
-        if d.lead.as_deref() == Some(id) {
-            d.lead = None;
-        }
     } else {
         d.picked.push(id.to_string());
     }
@@ -160,7 +153,6 @@ pub(crate) fn request(d: &Draft, name: &str, bots: &[BotInfo]) -> Send {
             name: name.to_string(),
             project: d.project.clone(),
             members,
-            lead_bot_id: d.lead.clone(),
             github_identity,
             ack_own_login,
             ..Default::default()
@@ -176,11 +168,9 @@ pub(crate) fn request(d: &Draft, name: &str, bots: &[BotInfo]) -> Send {
             ..Default::default()
         }),
         Mode::Edit(g) => {
-            let lead = d.lead.clone().unwrap_or_default();
             let patch = GroupPatch {
                 name: (name != g.name).then(|| name.to_string()),
                 members: (members != g.members).then_some(members),
-                lead_bot_id: (lead != g.lead_bot_id).then_some(lead),
                 github_identity: (identity_of(&g.github_identity) != d.identity).then_some(github_identity),
             };
             if patch == GroupPatch::default() { Send::Nothing } else { Send::Update { group: g.id.clone(), patch, ack: ack_own_login } }
@@ -241,7 +231,6 @@ mod tests {
         GroupInfo {
             id: "grp-1".into(),
             name: "Growth".into(),
-            lead_bot_id: "bot-1".into(),
             github_identity: "app".into(),
             members: vec!["bot-1".into(), "bot-2".into()],
             ..Default::default()
@@ -265,13 +254,12 @@ mod tests {
     }
 
     #[test]
-    fn dropping_the_lead_leaves_the_group_without_one() {
-        let mut d = Draft { picked: vec!["bot-1".into(), "bot-2".into()], lead: Some("bot-2".into()), ..Default::default() };
-        toggle(&mut d, "bot-1");
-        assert_eq!(d.lead.as_deref(), Some("bot-2"));
-        toggle(&mut d, "bot-2");
-        assert_eq!(d.lead, None);
-        assert!(d.picked.is_empty());
+    fn picking_a_bot_again_drops_it_and_keeps_the_others_in_order() {
+        let mut d = Draft::default();
+        for id in ["bot-1", "bot-2", "bot-3", "bot-1"] {
+            toggle(&mut d, id);
+        }
+        assert_eq!(d.picked, ["bot-2", "bot-3"]);
     }
 
     #[test]
@@ -305,10 +293,9 @@ mod tests {
     }
 
     #[test]
-    fn a_new_group_sends_its_members_lead_and_identity() {
+    fn a_new_group_sends_its_members_and_identity() {
         let d = Draft {
             picked: vec!["bot-2".into(), "bot-9".into(), "bot-1".into()],
-            lead: Some("bot-1".into()),
             identity: Identity::Owner,
             acked: true,
             ..Default::default()
@@ -318,7 +305,6 @@ mod tests {
             Send::Create(NewGroup {
                 name: "Launch crew".into(),
                 members: vec!["bot-2".into(), "bot-1".into()],
-                lead_bot_id: Some("bot-1".into()),
                 github_identity: "owner".into(),
                 ack_own_login: true,
                 ..Default::default()
@@ -331,13 +317,12 @@ mod tests {
         let t = TemplateInfo {
             id: "software-house".into(),
             name: "Software house".into(),
-            lead: "pm".into(),
             members: ["pm", "dev", "designer"].iter().map(|k| TemplateMember { key: (*k).into(), name: k.to_uppercase(), ..Default::default() }).collect(),
             ..Default::default()
         };
         let (mut d, name) = from_template(&t);
         assert_eq!(name, "Software house");
-        assert_eq!(d.lead.as_deref(), Some("pm"));
+        assert_eq!(d.picked, ["pm", "dev", "designer"]);
         toggle(&mut d, "designer");
         assert!(problems(&d, &[]).is_empty());
         d.project = Some("/w/app".into());
@@ -367,7 +352,7 @@ mod tests {
             request(&d, "Growth", &bots()),
             Send::Update {
                 group: "grp-1".into(),
-                patch: GroupPatch { members: Some(vec!["bot-2".into(), "bot-3".into()]), lead_bot_id: Some(String::new()), ..Default::default() },
+                patch: GroupPatch { members: Some(vec!["bot-2".into(), "bot-3".into()]), ..Default::default() },
                 ack: false,
             }
         );

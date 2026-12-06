@@ -1504,8 +1504,8 @@ if (process.env.FIXTURE_BOTS) {
 }
 // FIXTURE_BOTS_V2=1: pocketd also offers bots.v2. With FIXTURE_BOTS, its sessions become runs of generic bots: app-android's PM is
 // "Release captain" (its home chat "fix" waits on the user), its Dev and QA are bots of their own at work, app-ios's PM is "Planner"
-// (idle), and "SEO watcher" (no project, paused, an emoji face) has never run; the Software house group holds the first three, led
-// by Release captain. Alone, FIXTURE_BOTS_V2 offers bots.v2 with no bot and no group.
+// (idle), and "SEO watcher" (no project, paused, an emoji face) has never run; the Software house group holds the first three.
+// Alone, FIXTURE_BOTS_V2 offers bots.v2 with no bot and no group.
 const BOTS_V2 = !!process.env.FIXTURE_BOTS_V2;
 let BOT_LIST: Record<string, unknown>[] = [];
 let GROUP_LIST: Record<string, unknown>[] = [];
@@ -1515,6 +1515,16 @@ const PROPOSALS = [
   { id: "ios-pm-p1", kind: "tool", call: { toolUseId: "tu-ios-pm-p1", name: "mcp__anywhere__propose_bot", detail: { kind: "other", input: {} }, status: "ok", output: '{"draftId":"drf_1"}', durationMs: 40 } },
   { id: "ios-pm-p2", kind: "tool", call: { toolUseId: "tu-ios-pm-p2", name: "mcp__anywhere__propose_bot", detail: { kind: "other", input: {} }, status: "ok", output: '{"draftId":"drf_2"}', durationMs: 40 } },
 ];
+// FIXTURE_BOT_HANDOFF=1: after its proposals, Release captain hands the Planner work, which starts a turn of its Home chat.
+const PLANNER_HOME = process.env.FIXTURE_BOT_HANDOFF
+  ? [
+      ...PROPOSALS,
+      { id: "ios-pm-r1", kind: "result", ok: true, durationMs: 40 },
+      { id: "ios-pm-h1", kind: "user", origin: "handoff", from: "Release captain", text: "Android 2.4 is out. Write the iOS release notes to match: the changes are in docs/release/2.4.md." },
+      { id: "ios-pm-h2", kind: "assistant", text: "I'll write the iOS notes from docs/release/2.4.md and send them back when they're ready." },
+      { id: "ios-pm-r2", kind: "result", ok: true, durationMs: 4_000 },
+    ]
+  : PROPOSALS;
 if (BOTS_V2 && process.env.FIXTURE_BOTS) {
   const tag = (id: string, botId: string) => {
     const s = summaries.find((s) => s.id === id) as { bot?: Record<string, unknown> } | undefined;
@@ -1535,7 +1545,7 @@ if (BOTS_V2 && process.env.FIXTURE_BOTS) {
     { id: "bot_seo", name: "SEO watcher", access: "ask", paused: true, avatar: "🔎", createdAt: now - 3_600_000 },
   ];
   GROUP_LIST = [
-    { id: "team-android", name: "Software house", project: android, template: "software-house", leadBotId: "bot_captain", githubIdentity: "app", members: ["bot_captain", "bot_dev", "bot_qa"], createdAt: now - 2 * 86_400_000 },
+    { id: "team-android", name: "Software house", project: android, template: "software-house", githubIdentity: "app", members: ["bot_captain", "bot_dev", "bot_qa"], createdAt: now - 2 * 86_400_000 },
   ];
   // Task 64: SEO watcher has two connectors to show and remove.
   BOT_LIST = BOT_LIST.map((b) => (b.id === "bot_seo" ? { ...b, connectors: ["github", "search-console"] } : b));
@@ -1546,7 +1556,7 @@ if (BOTS_V2 && process.env.FIXTURE_BOTS) {
 }
 // U3: the gallery's templates (Software house built in, "SEO watcher" saved by the owner), and the first-run bots of FIXTURE_FIRST_RUN.
 const BOT_TEMPLATES = [
-  { id: "software-house", name: "Software house", source: "builtin", lead: "pm", connectors: [], automations: 0,
+  { id: "software-house", name: "Software house", source: "builtin", connectors: [], automations: 0,
     members: [
       { key: "pm", name: "PM", model: "opus", access: "full", skills: ["plan-release", "write-spec"] },
       { key: "tech-lead", name: "Tech Lead", model: "opus", access: "full", skills: ["review-pr"] },
@@ -1782,7 +1792,7 @@ Bun.serve({
       if (f.type === "agent.delegations") ws.send(JSON.stringify({ type: "agent.delegations", id: f.id, agentId: f.agentId, items: tasks.get(f.agentId) ?? hostOnly(f.agentId) }));
       if (f.type === "agent.timeline" && childTimelines.has(f.agentId)) ws.send(JSON.stringify({ type: "agent.timeline", agentId: f.agentId, items: childTimelines.get(f.agentId) }));
       if (f.type === "agent.timeline" && f.beforeSeq != null) ws.send(JSON.stringify({ type: "agent.timeline", id: f.id, agentId: f.agentId, ...paged((held.get(f.agentId) ?? []).filter((i) => i.seq < f.beforeSeq), f.limit) }));
-      else if (BOTS_V2 && process.env.FIXTURE_BOTS && f.type === "agent.timeline" && f.agentId === "ios-pm") ws.send(JSON.stringify({ type: "agent.timeline", id: f.id, agentId: "ios-pm", ...paged(stamp("ios-pm", PROPOSALS), f.limit) }));
+      else if (BOTS_V2 && process.env.FIXTURE_BOTS && f.type === "agent.timeline" && f.agentId === "ios-pm") ws.send(JSON.stringify({ type: "agent.timeline", id: f.id, agentId: "ios-pm", ...paged(stamp("ios-pm", PLANNER_HOME), f.limit) }));
       else if (f.type === "agent.timeline") {
         const a = scenario.agents.find((a) => a.id === f.agentId);
         if (a) {

@@ -83,8 +83,8 @@ pub(super) fn chat_row(bot: &str, c: &Chat, home: bool, cx: &mut Context<BotList
         .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(ev.clone())))
 }
 
-/// A group's row; `open` while a group with no lead shows its members under it, `rename` the field while its name is
-/// being edited in place.
+/// A group's row; `open` while it shows its members under it, `rename` the field while its name is being edited in
+/// place.
 pub(super) fn group_row(g: &GroupRow, open: bool, rename: Option<&Entity<InputState>>, cx: &mut Context<BotList>) -> Stateful<Div> {
     let (id, menu) = (g.id.clone(), g.id.clone());
     let row_id = SharedString::from(format!("bot-group-{}", g.id));
@@ -97,9 +97,9 @@ pub(super) fn group_row(g: &GroupRow, open: bool, rename: Option<&Entity<InputSt
                 let face = if is_initials(f) { f.chars().take(1).collect::<String>() } else { f.clone() };
                 div().flex_none().when(i > 0, |d| d.ml(px(-5.))).child(picture(&face, 20., |d| d.text_size(px(10.)).border_2().border_color(FILL_1)))
             }));
-            let chevron = g.lead.is_none().then(|| ui::chevron(SharedString::from(format!("bot-group-fold-{}", g.id)), open));
+            let chevron = ui::chevron(SharedString::from(format!("bot-group-fold-{}", g.id)), open);
             ui::nav_row(row_id, "people", &g.name, false)
-                .child(div().ml_auto().flex().items_center().gap(px(6.)).child(faces).child(ui::group_count(g.members)).children(chevron))
+                .child(div().ml_auto().flex().items_center().gap(px(6.)).child(faces).child(ui::group_count(g.members)).child(chevron))
         }
     };
     let renaming = rename.is_some();
@@ -114,7 +114,7 @@ pub(super) fn group_row(g: &GroupRow, open: bool, rename: Option<&Entity<InputSt
     }))
 }
 
-/// A member under an unfolded group with no lead, marked with its `face`: picking it selects that bot.
+/// A member under an unfolded group, marked with its `face`: picking it selects that bot.
 pub(super) fn member_row(group: &str, bot: &str, name: &str, face: &str, cx: &mut Context<BotList>) -> Stateful<Div> {
     let ev = BotListEvent::Open(bot.to_string());
     ui::worktree_row(SharedString::from(format!("bot-group-member-{group}-{bot}")), "bot", name.to_string(), false, Some(picture(face, 16., |d| d)))

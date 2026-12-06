@@ -1,5 +1,5 @@
-//! Groups on the Bots screen: the New group / Manage members dialog's entity
-//! when it has no lead, and the Save as template requests awaiting pocketd's answer.
+//! Groups on the Bots screen: the New group / Manage members dialog's entity and the Save as template requests
+//! awaiting pocketd's answer.
 
 use crate::desktop::Desktop;
 use crate::explorer::toast::Notice;

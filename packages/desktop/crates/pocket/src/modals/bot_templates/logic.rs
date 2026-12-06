@@ -119,12 +119,11 @@ pub(crate) fn member_marks(names: &[&str]) -> Vec<String> {
     taken
 }
 
-/// "What it does first": the first-run steps every bot takes, said by whoever greets.
+/// "What it does first": the first-run steps every bot takes in its own Home chat.
 pub(crate) fn first_job(t: &TemplateInfo) -> String {
-    let lead = Some(&t.lead).filter(|k| !k.is_empty() && t.members.len() > 1).and_then(|k| t.members.iter().find(|m| &m.key == k)).map(|m| m.name.as_str());
     format!(
         "{} greets you in its Home chat, does one small real piece of work, then proposes skills, schedules (paused) and connectors for you to approve.",
-        lead.unwrap_or("It")
+        if t.members.len() > 1 { "Each bot" } else { "It" }
     )
 }
 
@@ -142,7 +141,6 @@ mod tests {
             id: "software-house".into(),
             name: "Software house".into(),
             source: "builtin".into(),
-            lead: "pm".into(),
             members: vec![
                 member("pm", "PM", 2),
                 member("tech-lead", "Tech Lead", 1),
@@ -219,8 +217,8 @@ mod tests {
     }
 
     #[test]
-    fn a_group_template_says_its_lead_greets_first() {
-        assert!(first_job(&house()).starts_with("PM greets you in its Home chat"));
+    fn a_group_template_says_each_bot_greets_in_its_own_home_chat() {
+        assert!(first_job(&house()).starts_with("Each bot greets you in its Home chat"));
         assert!(first_job(&seo()).starts_with("It greets you in its Home chat"));
     }
 }
