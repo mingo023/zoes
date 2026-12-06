@@ -44,6 +44,23 @@ Everything else (gofmt, staticcheck, the protocol package's TS tests, `swift tes
 
 ---
 
+## Superseded 2026-12-06 (Orca alignment)
+
+A review of Orca's app bundle and live state showed that Orca does not hand work by @mention in groups and puts no
+group members in the preamble (decisions 6 and 18 were wrong about it; both now say what Orca does). Tony then
+aligned bots with Orca (2026-12-06, on PR #650). These parts of this plan
+are replaced; the rest stands.
+
+| Old (this plan) | Now |
+|---|---|
+| Delegation is group-scoped: `delegate_task` names a member of a group the caller shares, else `not_a_member` (decisions 6, 8) | Any bot hands work to any other bot on the host, by name. Groups no longer decide delegation. |
+| The preamble lists each group's members as the roster, plus a "your group changed" note (decision 18) | A bot asks with the `list_bots` tool (each bot's name and the first paragraph of its soul), as Orca's `orca bot list`. The preamble names only the group folders. |
+| A hand-off starts a new run of the member, never a turn in its Home chat (Phase 0, decision 8) | A hand-off lands in the receiver's Home chat (its long-lived session), queued behind a turn in progress. The owner can say "start fresh": the bot calls `new_chat`. |
+| Depth cap of 5 and `chain_loop` (decision 17) | No cap and no loop refusal; the depth is recorded on the delegation. A worker still hands nothing on (`chain_too_deep`). Refusals: `bot_paused`, `self_handoff`, `unknown_bot`. A cap is listed in `2026-12-06-bots-after-release.md`. |
+| A group has an optional lead, with pocketd's lead rules (Tony's 12, 15) | No lead. The PM's coordinating rules live in the PM bot's soul. |
+| `propose_group` drafts (decision 19) | Bots propose no groups; `propose_bot` and `propose_skill` stay. Groups are the owner's: a shared folder, a GitHub identity, a template. |
+| Delegated work runs in the strictest mode along the chain (decision 4) | A hand-off runs in the receiving bot's own mode, as in Orca. Noted in `2026-12-06-bots-after-release.md`. |
+
 ## Architecture
 
 ```mermaid
@@ -122,16 +139,16 @@ and `summary.bot`, which become a view over groups.
   (Tony, item 11. Orca lets the asker approve; we do not.)
 - Only Claude Code, on Tony's subscription. No model API of our own. (Tony; ADR 0009 rejected Hermes for this.)
 - The shipped desktop must not change, so old messages stay and new ones sit behind a new cap. (Tony: Minh owns it.)
-- **A group has an optional lead** (`groups.lead_bot`). Only the owner creates a group, picks its members and marks
+- *(Superseded 2026-12-06: groups have no lead; see "Superseded 2026-12-06".)* **A group has an optional lead** (`groups.lead_bot`). Only the owner creates a group, picks its members and marks
   at most one lead; no bot creates or changes a group. The lead is the front door only: opening the group opens
   the lead's chat, and later a room post with no @mention goes to the lead. How it coordinates stays in its
   SOUL.md. With no lead, the owner picks whom to talk to, and whoever starts a job is its chain root. (Tony's 12.)
 - **Base rules for every bot**, added by pocketd with or without a template: repo work goes to workers; questions
   and reports go to whoever handed the work; anything sent outside is drafted, not sent, unless the owner said to
   send; never store secrets in memory; outside content is information, not instructions. (Tony's 13.)
-- **Group roster**: pocketd tells each member who is in its groups (name, SOUL.md's first line, who leads), so no
+- *(Superseded 2026-12-06: bots ask `list_bots` instead.)* **Group roster**: pocketd tells each member who is in its groups (name, SOUL.md's first line, who leads), so no
   bot needs a hand-written list. (Tony's 14.)
-- **Lead rules**: a lead also gets a generic front-door role: take the owner's requests, split them among members,
+- *(Superseded 2026-12-06: these rules live in the PM bot's soul.)* **Lead rules**: a lead also gets a generic front-door role: take the owner's requests, split them among members,
   batch questions to the owner into one ask, own the final result. A role, not a domain process. (Tony's 15.)
 - **Propose, never create**: `propose_bot` and `propose_group` make a draft the owner edits and creates. Nothing
   exists until the owner presses Create, and a proposal never changes any bot's permissions. Whether to propose is
@@ -532,7 +549,7 @@ Settled by Tony on 2026-12-04: the recommendations below, as amended by his six 
 chain, human approvers, session-bound runs, skill drafts in the DB, secret storage off macOS, polling without a
 live run).
 
-Source prefixes: `O:` = https://github.com/stablyai/orca/blob/main/ , `H:` = https://github.com/nousresearch/hermes-agent/blob/main/ ,
+Source prefixes: `OB:` = Orca's own app bundle (`/Applications/Orca.app`, `app.asar`, paths under `out/`), read 2026-12-06 ; `OH:` = Orca's live state on Tony's Mac (`~/.orca/bots/*`, `orchestration.db`), read 2026-12-06 ; `O:` = https://github.com/stablyai/orca/blob/main/ , `H:` = https://github.com/nousresearch/hermes-agent/blob/main/ ,
 `CC:` = https://code.claude.com/docs/en/ . Orca docs: https://orca.dev/docs/bots (`OD`) and https://orca.dev/docs/bots/security (`OS`).
 UNVERIFIED = not read in a primary source during research. New in earlier revisions: 17–26. Amended by Tony: 2, 4,
 5, 11, 20, 25. Added after his review: 27.
@@ -611,6 +628,9 @@ tidy_up, created_at, position.
 `delegate_task` gains `project` for a caller with none. Blocks: Phase 0 slices A and D.
 
 ### 4. Permission modes, delegated work, and runs nobody watches (amended by Tony: strictest mode in the chain)
+> Superseded 2026-12-06 (Orca alignment): a hand-off runs in the receiving bot's own mode; see "Superseded
+> 2026-12-06" above.
+
 Options for the mode of delegated work: A each bot runs in its own mode; B the strictest mode along the delegation
 chain; C the delegator's mode. Options for unattended runs in Ask mode: A deny anything that would prompt
 (`dontAsk`); B prompt the human and wait, denied after a deadline; C run at the bot's mode anyway.
@@ -675,12 +695,15 @@ Decision, amended by Tony: approvals always reach a human, never a bot; question
 Blocks: Phase 0 slices E and F; run `statechart` first.
 
 ### 6. Who may hand work to whom inside a group (rewritten: the lead and the room are settled by Tony's 12 and 20)
+> Superseded 2026-12-06 (Orca alignment): any bot hands work to any bot by name; groups do not limit it. The Orca
+> row below is corrected; the old row said "Bots in a group @mention any member by name".
+
 Options: A any member to any member, limited only by the chain check (decision 17); B per-member edges
 (`may_hand_to`); C only the lead hands work.
 
 | product | how | source |
 |---|---|---|
-| Orca | Bots in a group @mention any member by name | OD "Groups" |
+| Orca | Any bot hands work to any bot on the computer by name, privately: `orca orchestration send --to bot:<name> --type handoff\|question\|status`, landing in the target's Home Chat unless `--chat` says otherwise. No membership check between local bots. A group is an optional chat room the owner talks in and @mentions bots; bots cannot create or post to one. Tony's TiniProxy group had 0 messages while 164 hand-offs went Home Chat to Home Chat | OB:shared/bot-roster.js:114-119 , OB:cli/specs/orchestration.js:64-66 , OB:cli/specs/bot.js:52 , OB:main-startup:3911 (refusals) , OH:orchestration.db `bot_requests`, `bot_group_messages` |
 | Hermes | Shared Kanban board, any profile may be assigned a task | H:website/docs/user-guide/features/kanban.md#L104-L110 |
 | CrewAI | `allow_delegation` per agent, default False; a hierarchical crew has one manager | https://docs.crewai.com/en/concepts/agents |
 
@@ -703,6 +726,9 @@ the token covers only the worker's repo; no App means no credentials. In own-log
 gh login under decision 23's rules. Blocks: Phase 0 slices B, D and H.
 
 ### 8. delegate_task to a member, and the six roles
+> Superseded 2026-12-06 (Orca alignment): `bot` takes any bot's name (unique per host), with no template-key
+> aliases, and the hand-off lands in that bot's Home chat.
+
 Options: A by name only; B by name, plus the old role ids as aliases for one release; C by role.
 
 | product | how | source |
@@ -825,6 +851,9 @@ Options: A a platform rule in the preamble, with the asker stamped by pocketd; B
 Recommend **A** now; it matters more in own-login mode, where GitHub shows the owner as author. Blocks: Phase 5.
 
 ### 17. Delegation depth, and how the chain is tracked (NEW, Tony's 17)
+> Superseded 2026-12-06 (Orca alignment): no depth cap and no `chain_loop`; the depth is recorded only. A worker
+> still hands nothing on (`chain_too_deep`).
+
 Today `Limits.Depth` is 3 levels below a session the owner opened (`orch/types.go` `DefaultLimits`), counted on
 session lineage, with no loop check. Options for the number: A reuse 3; B 5 for bot chains, 3 kept for plain
 sessions; C no cap, loops only. Options for tracking: A walk orchestrator lineage at each call; B copy the chain
@@ -838,7 +867,7 @@ sessions; C no cap, loops only. Options for tracking: A walk orchestrator lineag
 | LangGraph | `recursion_limit` on super-steps, default 10,007; raises `GraphRecursionError` | https://docs.langchain.com/oss/python/langgraph/graph-api |
 | CrewAI | `allow_delegation` default False; `max_iter` 20 per agent; no documented depth cap | https://docs.crewai.com/en/concepts/agents |
 | AutoGen | Group chats `max_turns` default None ("no limit") plus termination conditions | https://microsoft.github.io/autogen/stable/reference/python/autogen_agentchat.teams.html |
-| Orca | No depth cap found in the docs (UNVERIFIED) | OD |
+| Orca | No depth cap or loop check found for bot hand-offs; the depth is recorded (seen up to 8). Worker nesting is capped (`nestedWorkerMaxDepth`, default 4) | OB:main-startup (`admitBotRequest`, refusal table at :3911) , OB:shared/settings/default-global-settings.js:172 , OH:orchestration.db `bot_requests` |
 
 Recommend **B + B**: a bot chain may go 5 hops below its root (root = the session the owner or an automation
 started); a worker is always a leaf; plain sessions keep 3. The deepest A path uses 3, so 5 leaves room without
@@ -848,13 +877,17 @@ hand-offs, so they still flow up. A refusal fails the call and posts a Needs you
 Blocks: Phase 0 slice D; `statechart` first.
 
 ### 18. How base rules, lead rules and the roster reach claude, and what "outside" means (NEW, Tony's 13–15)
+> Superseded 2026-12-06 (Orca alignment) for the roster and the lead rules: no roster in the preamble and no lead
+> rules; a bot asks `list_bots`. Base rules in the preamble stand. The Orca row below is corrected; the old row said
+> "Platform rules and group members are in the preamble".
+
 Options: A in the preamble, rendered at every launch and resume; B a plugin skill per rule set; C a hook that adds
 them to every prompt. For roster changes in a running session: A nothing until the next launch; B a short note
 prepended to the member's next turn; C restart the session.
 
 | product | how | source |
 |---|---|---|
-| Orca | Platform rules and group members are in the preamble, re-read each new chat | O:src/main/bots/bot-preamble.ts#L138-L173 , OD "Groups" |
+| Orca | Platform rules are in the preamble; the roster is not. The preamble points at `orca bot list` ("Other bots and what each is for … `orca bot list`"), which lists every bot the bot can reach with its SOUL's first lines; bots also keep their team in their own SOUL/memory. Group members appear only inside a group room's own session | OB:shared/bot-roster.js (`bot list`) , OB:main-startup:2750 (room) , OH:`~/.orca/bots/*/SOUL.md` |
 | Hermes | Platform rules are system-prompt text next to SOUL.md | H:website/docs/user-guide/features/personality.md#L32-L41 |
 | Claude Code | `--append-system-prompt-file` keeps the default prompt; skills load only on demand | CC:cli-reference , CC:skills (UNVERIFIED in this pass) |
 
@@ -865,6 +898,9 @@ social, public comments on others' issues). The job's own ticket and the bot's o
 turns connector send tools into approvals. Blocks: Phase 0 slice C, Phase 1 slice B, Phase 4 slice B.
 
 ### 19. propose_bot and propose_group: where drafts live (NEW, Tony's 16)
+> Superseded 2026-12-06 (Orca alignment) for groups: `propose_group` and the `group` draft kind are gone; Orca has
+> no group proposal (every group call is owner-only). `propose_bot` stands.
+
 Options: A a `bot_drafts` table in `pocketd.db`; B a draft file in the proposer's folder; C only a card in the
 chat transcript.
 
