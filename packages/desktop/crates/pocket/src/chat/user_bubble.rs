@@ -152,10 +152,10 @@ pub(super) fn shown_text(prompt: &str) -> String {
     shown(split_attachments(typed(prompt)).text).text
 }
 
-/// Where the pill from `start` to `end` goes, unless it wraps.
+/// Where the pill from `start` to `end` goes, unless it wraps. Compares the two `y`s, as `(y + line) - y` can round past `line`
+/// at a zoom.
 fn pill_bounds(start: Point<Pixels>, end: Point<Pixels>, line: Pixels) -> Option<Bounds<Pixels>> {
-    let span = Bounds::from_corners(start, end + point(px(0.), line));
-    (span.size.height <= line).then_some(span)
+    (start.y == end.y).then(|| Bounds::new(start, size(end.x - start.x, line)))
 }
 
 /// A skill's pill over `span`, sized as the composer's 20px pill on its 22px line.
