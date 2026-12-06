@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 
+	"mvdan.cc/sh/v3/expand"
 	"mvdan.cc/sh/v3/syntax"
 
 	"pocketd/internal/botstore"
@@ -175,23 +176,25 @@ func target(c Call) string {
 }
 
 // folderWrite lets a bot, and any subagent of its session, write only inside its own and its groups' folders and
-// never in its skills, as the path lands once every link in it is followed.
+// never in its skills, as the path lands once every link in it is followed. Skills are matched in any case, as
+// macOS's disk does; its own folders only as spelled.
 func folderWrite(c Call, s Session) string {
 	path := target(c)
 	file, ok := resolve(path)
-	inside := func(dirs []string) bool {
+	inside := func(dirs []string, fold func(string) string) bool {
 		for _, d := range dirs {
 			own, ok2 := resolve(d)
-			if rel, err := filepath.Rel(own, file); ok && ok2 && err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			if rel, err := filepath.Rel(fold(own), fold(file)); ok && ok2 && err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 				return true
 			}
 		}
 		return false
 	}
+	same := func(p string) string { return p }
 	switch {
-	case inside(s.ReadOnly):
+	case inside(s.ReadOnly, strings.ToLower):
 		return denySkills + path + " as it is."
-	case inside(s.Writable):
+	case inside(s.Writable, same):
 		return ""
 	}
 	return denyOutside + path + "."
@@ -232,15 +235,29 @@ type guard struct {
 	lost     bool
 	branches map[string]word // the branch a git switch or checkout earlier in the command left in a folder
 	depth    int
-	sess     Session // the session the command runs in, for commandRules
+	sess     Session         // the session the command runs in, for commandRules
+	braced   bool            // reading the words a brace expansion made
+	fixed    map[string]bool // the pathVars the whole command never sets, so $NAME is the guard's own env's
 }
 
+// pathVars are the env vars that name a folder holding a GitHub token, which the guard expands in a path when
+// the command doesn't set them itself.
+var pathVars = []string{"HOME", "GH_CONFIG_DIR", "XDG_CONFIG_HOME"}
+
 // word is a shell word as it reaches the command, ok when no expansion the guard can't do is in it. raw is how
-// it was written.
+// it was written. path is the word as a path, with the pathVars the command never sets expanded, pathOK when
+// nothing else unread is in it.
 type word struct {
 	s, raw string
 	ok     bool
+	path   string
+	pathOK bool
+	alts   []string // path as each word a brace expansion in it makes, past the first maxBraces cut off
+	wide   bool     // the brace expansion makes more than maxBraces words
 }
+
+// maxBraces are the words of one brace expansion the guard reads.
+const maxBraces = 64
 
 // risky is what an unreadable command must not mention.
 var risky = regexp.MustCompile(`push|merge|workflow|api|dispatches|git/refs|\btag|\brelease`)
@@ -251,6 +268,13 @@ func (g *guard) script(text string) string {
 	}
 	g.depth++
 	defer func() { g.depth-- }()
+	if g.fixed == nil {
+		// A script run inside this one (bash -c, eval) is part of its text, so the outer text decides for both.
+		g.fixed = map[string]bool{}
+		for _, v := range pathVars {
+			g.fixed[v] = strings.Count(text, v) == strings.Count(text, "$"+v)+strings.Count(text, "${"+v+"}")
+		}
+	}
 	f, err := syntax.NewParser().Parse(strings.NewReader(text), "")
 	if err != nil {
 		if risky.MatchString(text) {
@@ -275,31 +299,75 @@ func (g *guard) script(text string) string {
 func (g *guard) word(w *syntax.Word) word {
 	var raw bytes.Buffer
 	syntax.NewPrinter().Print(&raw, w)
-	out := word{raw: raw.String(), ok: true}
-	var b strings.Builder
+	out := word{raw: raw.String(), ok: true, pathOK: true}
+	var b, path strings.Builder
 	var parts func(ps []syntax.WordPart, quoted bool)
 	parts = func(ps []syntax.WordPart, quoted bool) {
 		for _, p := range ps {
 			switch p := p.(type) {
 			case *syntax.Lit:
 				b.WriteString(unescape(p.Value, quoted))
+				path.WriteString(unescape(p.Value, quoted))
 			case *syntax.SglQuoted:
 				b.WriteString(p.Value)
+				path.WriteString(p.Value)
 				out.ok = out.ok && !p.Dollar
+				out.pathOK = out.pathOK && !p.Dollar
 			case *syntax.DblQuoted:
 				parts(p.Parts, true)
 			case *syntax.CmdSubst:
 				s, ok := g.currentBranchOf(p)
 				b.WriteString(s)
+				path.WriteString(s)
 				out.ok = out.ok && ok
-			default:
+				out.pathOK = out.pathOK && ok
+			case *syntax.ParamExp:
 				out.ok = false
+				if v, ok := g.env(p); ok {
+					path.WriteString(v)
+				} else {
+					out.pathOK = false
+				}
+			default:
+				out.ok, out.pathOK = false, false
 			}
 		}
 	}
 	parts(w.Parts, false)
-	out.s = b.String()
+	out.s, out.path = b.String(), path.String()
+	if strings.Contains(out.raw, "{") && !g.braced {
+		cp := *w
+		cp.Parts = slices.Clone(w.Parts)
+		if syntax.SplitBraces(&cp) {
+			// The words a brace expansion makes are read as they are: their own braces were expanded with it.
+			g.braced = true
+			defer func() { g.braced = false }()
+			for bw, err := range expand.BracesSeq(nil, &cp) {
+				if err != nil || len(out.alts) == maxBraces {
+					out.wide = true
+					break
+				}
+				a := g.word(bw)
+				out.pathOK = out.pathOK && a.pathOK
+				out.alts = append(out.alts, a.path)
+			}
+		}
+	}
 	return out
+}
+
+// env is the value of a plain $NAME or ${NAME} of pathVars that the command never sets.
+func (g *guard) env(p *syntax.ParamExp) (string, bool) {
+	if p.Param == nil || p.NestedParam != nil || p.Exp != nil || p.Slice != nil || p.Repl != nil || p.Index != nil ||
+		p.Length || p.Width || p.Excl || p.IsSet || p.Names != 0 || p.Flags != nil || len(p.Modifiers) > 0 {
+		return "", false
+	}
+	name := p.Param.Value
+	if !slices.Contains(pathVars, name) || !g.fixed[name] {
+		return "", false
+	}
+	v := os.Getenv(name)
+	return v, v != ""
 }
 
 func unescape(s string, quoted bool) string {
@@ -400,10 +468,12 @@ func (g *guard) command(w []word) string {
 		case "cd", "pushd":
 			_, rest := splitFlags(args, nil)
 			if len(rest) == 0 {
-				g.lost = true
+				g.dir, g.lost = g.at(g.dir, g.lost, word{s: "~", ok: true})
 			} else {
-				g.dir, g.lost = at(g.dir, g.lost, rest[0])
+				g.dir, g.lost = g.at(g.dir, g.lost, rest[0])
 			}
+		case "ln":
+			return g.link(args)
 		case "git":
 			return g.gitCommand(args)
 		case "gh":
@@ -427,6 +497,102 @@ func (g *guard) rules(w []word) string {
 	for _, rule := range commandRules {
 		if why := rule(g.sess, all); why != "" {
 			return why
+		}
+	}
+	return g.paths(w)
+}
+
+const (
+	denyLostToken  = "The guard can't tell which folder this command runs in (a cd it couldn't read), and from there this path could name a GitHub token. cd to the folder written out in full, or give the path in full."
+	denyWideBraces = "The guard reads at most 64 of the words a brace expansion makes, and this one makes more, so it can't tell that none names a GitHub token. Split the command into smaller ones."
+	denyLink       = "Bots never link to a GitHub token, a folder that holds one, or a bot's skills, and the guard denies a link whose ends it can't read. Write both ends of the link out in full, and leave tokens and skills where they are."
+)
+
+// paths denies a word that, read from the folder the command runs in or with $HOME and $GH_CONFIG_DIR expanded,
+// names a GitHub token. The registered rules see a relative path and a variable only as written.
+func (g *guard) paths(w []word) string {
+	recursive := !w[0].ok || slices.Contains(recursiveReaders, filepath.Base(w[0].s))
+	for _, a := range w[1:] {
+		if a.wide {
+			return denyWideBraces
+		}
+		if !a.pathOK {
+			continue
+		}
+		for _, p := range append([]string{a.path}, a.alts...) {
+			p = g.home(argPath(p))
+			switch {
+			case p == "" || strings.HasPrefix(p, "~"):
+				// the registered rules read ~ as the home folder
+			case filepath.IsAbs(p):
+				if namesToken(p, recursive) {
+					return denyTokenRead
+				}
+			case g.lost:
+				// From a folder it can't read, a path is as a $VAR/ path: anywhere, so only its own name tells.
+				if namesToken(string(filepath.Separator)+p, false) {
+					return denyLostToken
+				}
+			default:
+				if namesToken(filepath.Join(g.dir, p), recursive) {
+					return denyTokenRead
+				}
+			}
+		}
+	}
+	return ""
+}
+
+// home is p with a leading ~ as the home folder, when the command never sets HOME.
+func (g *guard) home(p string) string {
+	if p == "~" || strings.HasPrefix(p, "~/") {
+		if home := os.Getenv("HOME"); g.fixed["HOME"] && home != "" {
+			return home + p[1:]
+		}
+	}
+	return p
+}
+
+// link denies ln a path that names a GitHub token or a folder holding one, or a bot's skills, at either end: a
+// link made in the same command would not be there yet for the guard to follow when the next command reads
+// through it, and a hard link is never followed.
+func (g *guard) link(args []word) string {
+	for _, a := range args {
+		if a.ok && strings.HasPrefix(a.s, "-") {
+			continue
+		}
+		if a.wide || !a.pathOK {
+			return denyLink
+		}
+		for _, p := range append([]string{a.path}, a.alts...) {
+			if why := g.linkEnd(g.home(p)); why != "" {
+				return why
+			}
+		}
+	}
+	return ""
+}
+
+// linkEnd is link's deny of one end of a link.
+func (g *guard) linkEnd(p string) string {
+	if p == "" || strings.HasPrefix(p, "~") {
+		return denyLink
+	}
+	abs := p
+	if !filepath.IsAbs(p) {
+		if g.lost && namesToken(string(filepath.Separator)+p, true) {
+			return denyLink
+		}
+		abs = filepath.Join(g.dir, p)
+	}
+	if namesToken(p, true) || namesToken(abs, true) {
+		return denyLink
+	}
+	real, ok := resolve(abs)
+	for _, ro := range g.sess.ReadOnly {
+		own, ok2 := resolve(ro)
+		if within(strings.ToLower(abs), strings.ToLower(ro)) || ok && ok2 && within(strings.ToLower(real), strings.ToLower(own)) {
+			return denyLink
 		}
 	}
 	return ""
@@ -488,15 +654,21 @@ func (g *guard) shell(args []word) string {
 	return ""
 }
 
-// at is the folder dir moves to for v, lost when v can't be read.
-func at(dir string, lost bool, v word) (string, bool) {
+// at is the folder dir moves to for v, lost when v can't be read. ~ is the home folder when the command never
+// sets HOME, and $HOME, $GH_CONFIG_DIR and $XDG_CONFIG_HOME are expanded the same way.
+func (g *guard) at(dir string, lost bool, v word) (string, bool) {
+	p, ok := v.s, v.ok
+	if !ok && v.pathOK {
+		p, ok = v.path, true
+	}
+	p = g.home(p)
 	switch {
-	case !v.ok || v.s == "-" || strings.HasPrefix(v.s, "~"):
+	case !ok || p == "-" || strings.HasPrefix(p, "~"):
 		return "", true
-	case filepath.IsAbs(v.s):
-		return filepath.Clean(v.s), false
+	case filepath.IsAbs(p):
+		return filepath.Clean(p), false
 	default:
-		return filepath.Join(dir, v.s), lost
+		return filepath.Join(dir, p), lost
 	}
 }
 
@@ -531,7 +703,7 @@ func (g *guard) gitCommand(args []word) string {
 				}
 				v, args = args[0], args[1:]
 			}
-			dir, lost = at(dir, lost, v)
+			dir, lost = g.at(dir, lost, v)
 		case "-c", "--config-env", "--namespace", "--super-prefix":
 			if !eq && len(args) > 0 {
 				key := strings.ToLower(args[0].s)
