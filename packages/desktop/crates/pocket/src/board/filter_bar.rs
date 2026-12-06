@@ -1,10 +1,9 @@
 use super::logic::{COLS, Choice, FilterCat, Filters, LABELS, PRIORITIES, column, priority_name};
-use super::parts::{bar_button, label_dot, priority_glyph, status_glyph};
+use super::parts::{bar_button, head_button, label_dot, priority_glyph, status_glyph};
 use super::{Board, BoardEvent, Menu};
 use crate::models::listed_agents;
 use agents::tickets::{Status, Ticket};
 use gpui_kit::component::input::Input;
-use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use theme::*;
@@ -49,21 +48,7 @@ impl Board {
         cx.notify();
     }
 
-    fn bar_toggle(&self, id: &'static str, glyph: &'static str, tip: &'static str, menu: Menu, open: bool, cx: &mut Context<Self>) -> Stateful<Div> {
-        let toggle = div()
-            .id(id)
-            .size(px(26.))
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded(px(13.))
-            .border_1()
-            .border_color(SEPARATOR)
-            .cursor_pointer()
-            .hover(|s| s.bg(FILL_2))
-            .when(open, |d| d.bg(FILL_3))
-            .child(icon(glyph, 13., TEXT_2))
-            .when(!open, |d| d.tooltip(move |window, cx| Tooltip::new(tip).build(window, cx)));
+    fn bar_toggle(&self, toggle: Stateful<Div>, menu: Menu, open: bool, cx: &mut Context<Self>) -> Stateful<Div> {
         ui::popover_trigger(
             toggle,
             open,
@@ -252,12 +237,15 @@ impl Board {
     pub(super) fn board_tools(&self, cx: &mut Context<Self>) -> Div {
         let open = matches!(self.menu, Some(Menu::Filter | Menu::FilterIn(_)));
         let menu = open.then(|| self.filter_menu(cx));
-        let mark = self.filters.any().then(|| div().absolute().top(px(2.)).right(px(2.)).size(px(6.)).rounded(px(3.)).bg(INDIGO));
-        let filter = div().relative().child(self.bar_toggle("board-add-filter", "filter", "Filter", Menu::Filter, open, cx)).children(mark).children(menu);
+        let filter = div()
+            .relative()
+            .child(self.bar_toggle(head_button("board-add-filter", "filter", "Filter", Some("F"), open), Menu::Filter, open, cx))
+            .children(menu);
         let open = self.menu == Some(Menu::Display);
         let menu = open.then(|| self.display_menu(cx));
-        let display = div().relative().child(self.bar_toggle("board-display", "sliders", "Display", Menu::Display, open, cx)).children(menu);
-        div().flex().items_center().gap(px(6.)).child(filter).child(display)
+        let display =
+            div().relative().child(self.bar_toggle(head_button("board-display", "sliders", "Display", None, open), Menu::Display, open, cx)).children(menu);
+        div().flex().items_center().gap(px(2.)).child(filter).child(display)
     }
 
     /// A field's token's value: the one chosen, or how many.

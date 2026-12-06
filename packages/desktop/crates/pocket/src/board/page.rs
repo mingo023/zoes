@@ -22,10 +22,11 @@ impl Render for Board {
                     .min_h_0()
                     .overflow_x_scroll()
                     .track_scroll(&self.columns_scroll)
-                    .px(px(12.))
-                    .pb(px(8.))
+                    .px(px(16.))
+                    .pt(px(2.))
+                    .pb(px(16.))
                     .flex()
-                    .gap(px(8.))
+                    .gap(px(10.))
                     .children(columns)
                     .children(self.hidden_columns(cx))
                     .into_any_element()
@@ -33,11 +34,11 @@ impl Render for Board {
             Body::List => self.board_list(cx).into_any_element(),
             Body::Filtered => self.filtered_out(cx).into_any_element(),
         };
-        let dock = (shown != Body::Hero).then(|| self.board_dock(cx));
+        let sheet = (shown != Body::Hero).then(|| self.board_composer_sheet(cx)).flatten();
         let notice = (shown != Body::Filtered).then(|| self.filter_notice(cx)).flatten();
         let area =
             div().relative().flex_1().min_h_0().flex().flex_col().child(main).children(notice).children(self.board_toast(cx)).children(self.bulk_bar(cx));
-        page.child(self.board_tabs(cx)).children(self.active_filters(cx)).child(area).children(dock).children(self.card_menu(cx))
+        page.child(self.board_tabs(cx)).children(self.active_filters(cx)).child(area).children(sheet).children(self.card_menu(cx))
     }
 }
 
@@ -54,7 +55,7 @@ impl Desktop {
             b.set(side);
             b.bar(cx)
         });
-        let bar = self.detail_bar(crumb, right, cx).h(px(44.));
+        let bar = self.detail_bar(crumb, right, cx).h(px(52.));
         self.page_corners(div().relative().flex_1().min_w_0().min_h_0().flex().flex_col().bg(CANVAS), cx).child(bar).child(self.board.clone())
     }
 }

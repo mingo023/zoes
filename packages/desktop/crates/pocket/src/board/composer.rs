@@ -1,5 +1,5 @@
 use super::logic::{Field, Surface, busy, split_draft, tab_for_new};
-use super::parts::{bar_button, flush_textarea, key_chip, start_kbd};
+use super::parts::{flush_textarea, kbd, slot_meter, start_kbd};
 use super::values::{Picks, Values, aim_filter, default_folder, needs_aim};
 use super::{Board, BoardEvent};
 use crate::desktop::Desktop;
@@ -10,12 +10,15 @@ use gpui_kit::*;
 use theme::*;
 use ui::Variant;
 
-const HERO_WIDTH: f32 = 652.;
+const HERO_WIDTH: f32 = 640.;
+const SHEET_WIDTH: f32 = 720.;
 const PLACEHOLDER: &str = "Fix the flaky login test";
 
 pub struct Composer {
     pub(super) text: Entity<TextareaState>,
     pub(super) picks: Picks,
+    /// The New ticket sheet is up over a board that has tickets.
+    pub(super) open: bool,
 }
 
 impl Composer {
@@ -26,7 +29,7 @@ impl Composer {
             InputEvent::Change => cx.notify(),
             _ => {}
         })];
-        (Self { text, picks: Picks::new(Values::new_in(String::new())) }, subs)
+        (Self { text, picks: Picks::new(Values::new_in(String::new())), open: false }, subs)
     }
 }
 
@@ -45,8 +48,38 @@ impl Board {
     }
 
     pub(crate) fn focus_composer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.composer.open = true;
         self.composer.text.update(cx, |s, cx| s.focus(window, cx));
         cx.notify();
+    }
+
+    pub(crate) fn close_composer(&mut self, cx: &mut Context<Self>) {
+        self.composer.open = false;
+        cx.emit(BoardEvent::FocusRoot);
+        cx.notify();
+    }
+
+    pub(super) fn new_button(&self, cx: &mut Context<Self>) -> Stateful<Div> {
+        div()
+            .id("board-new")
+            .h(px(32.))
+            .pl(px(10.))
+            .pr(px(8.))
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(px(7.))
+            .rounded(px(16.))
+            .cursor_pointer()
+            .bg(if self.composer.open { FILL_4 } else { FILL_3 })
+            .hover(|s| s.bg(FILL_4))
+            .text_size(px(13.))
+            .font_weight(FontWeight::MEDIUM)
+            .text_color(TEXT)
+            .child(icon("plus", 13., TEXT))
+            .child("New")
+            .child(kbd("N"))
+            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.focus_composer(window, cx)))
     }
 
     pub(super) fn composer_draft(&self, is_repo: bool, cx: &App) -> Option<TicketDraft> {
@@ -57,6 +90,7 @@ impl Board {
 
     pub(super) fn created(&mut self, start: bool, window: &mut Window, cx: &mut Context<Self>) {
         let c = &mut self.composer;
+        c.open = false;
         (c.picks.values.priority, c.picks.values.labels) = (0, Vec::new());
         c.text.update(cx, |s, cx| s.set_value("", window, cx));
         self.tab = tab_for_new(self.tab, start);
@@ -67,47 +101,60 @@ impl Board {
     fn board_composer(&self, hero: bool, cx: &mut Context<Self>) -> Div {
         let c = &self.composer;
         let ready = self.composer_draft(self.side.composer_repo, cx).is_some();
-        let text_size = px(if hero { 14. } else { 13. });
         // The input draws its placeholder in the theme's muted colour, too bright for this field.
         let placeholder =
-            c.text.read(cx).value().is_empty().then(|| div().absolute().top(px(8.)).left(px(10.)).text_size(text_size).text_color(TEXT_4).child(PLACEHOLDER));
-        let field = flush_textarea(div().relative())
-            .when(hero, |d| d.min_h(px(76.)))
-            .when(!hero, |d| d.line_height(px(18.)))
-            .child(Textarea::new(&c.text).appearance(false).text_size(text_size))
-            .children(placeholder);
+            c.text.read(cx).value().is_empty().then(|| div().absolute().top(px(8.)).left(px(10.)).text_size(px(15.)).text_color(TEXT_4).child(PLACEHOLDER));
+        let field = div()
+            .px(px(16.))
+            .pt(px(10.))
+            .child(flush_textarea(div().relative()).min_h(px(72.)).child(Textarea::new(&c.text).appearance(false).text_size(px(15.))).children(placeholder));
+        let head = if hero {
+            div().px(px(16.)).pt(px(14.)).text_size(px(15.)).font_weight(FontWeight::SEMIBOLD).child("What should an agent do?")
+        } else {
+            let close =
+                ui::icon_button_sized("board-composer-x", "x", 24., TEXT_3).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.close_composer(cx)));
+            div()
+                .pl(px(16.))
+                .pr(px(10.))
+                .pt(px(10.))
+                .flex()
+                .items_center()
+                .gap(px(6.))
+                .text_size(px(12.5))
+                .text_color(TEXT_2)
+                .child("New ticket")
+                .child(div().flex_1())
+                .child(close)
+        };
         let chips = [Field::Project, Field::Agent, Field::Priority, Field::Labels, Field::Base].map(|f| self.field_chip(Surface::Composer, f, cx));
+        let meter = slot_meter(busy(&self.tickets.tickets), self.tickets.limit);
+        let chips = div().px(px(16.)).pt(px(4.)).pb(px(14.)).flex().flex_wrap().items_center().gap(px(6.)).children(chips).child(meter.ml_auto());
         let hint = c.picks.values.hint(self.side.composer_repo, busy(&self.tickets.tickets), self.tickets.limit);
-        let spot = div().flex_1().min_w_0().px(px(8.)).truncate().text_right().text_size(px(12.)).text_color(TEXT_3).children(hint);
-        let dim = |b: Stateful<Div>| b.when(!ready, |d| d.opacity(0.4).cursor_default());
-        let add = dim(bar_button("board-add", Variant::Ghost, None, "Add to To do"))
+        let spot = div().flex_1().min_w_0().truncate().text_size(px(12.)).text_color(TEXT_3).children(hint);
+        let dim = |b: Stateful<Div>| b.when(!ready, |d| d.opacity(0.45).cursor_default());
+        let add = dim(sheet_button("board-add", Variant::Secondary, "Add to To do").child(kbd("↵")))
             .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(BoardEvent::Create { start: false })));
-        // A whole-element opacity fades the label with its fill and washes it out.
-        let start = bar_button("board-start", Variant::Primary, None, "Start")
-            .child(start_kbd())
-            .when(!ready, |d| d.bg(Hsla::from(PRIMARY).opacity(0.4)).shadow(Vec::new()).cursor_default())
+        let start = dim(sheet_button("board-start", Variant::Primary, "Start").child(start_kbd()))
             .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(BoardEvent::Create { start: true })));
-        let foot = div().flex().items_center().gap(px(2.)).mt(px(if hero { 9. } else { 5. })).mx(px(-4.)).children(chips).child(spot).child(add).child(start);
-        let (side, top, bottom) = if hero { (12., 12., 9.) } else { (10., 9., 6.) };
-        div().px(px(side)).pt(px(top)).pb(px(bottom)).rounded(px(12.)).bg(FILL_1).border_1().border_color(SEPARATOR).child(field).child(foot)
+        let foot =
+            div().pl(px(16.)).pr(px(12.)).py(px(10.)).flex().items_center().gap(px(8.)).border_t_1().border_color(HAIRLINE).child(spot).child(add).child(start);
+        ui::sheet(div().w_full().flex().flex_col()).rounded(px(16.)).occlude().child(head).child(field).child(chips).child(foot)
     }
 
     pub(super) fn board_hero(&self, cx: &mut Context<Self>) -> Div {
-        let heading =
-            div().mb(px(16.)).text_center().text_size(px(19.)).line_height(px(24.)).font_weight(FontWeight::SEMIBOLD).child("What should an agent do?");
         let hint = div()
-            .mt(px(12.))
+            .mt(px(14.))
             .flex()
             .items_center()
             .justify_center()
             .gap(px(5.))
             .text_size(px(12.))
-            .text_color(TEXT_4)
-            .child(key_chip("↵", FILL_2))
-            .child("adds to To do")
-            .child("·")
-            .child(key_chip("⌘↵", FILL_2))
-            .child("starts right away");
+            .text_color(TEXT_3)
+            .child("Tickets you add land in To do. Press")
+            .child(kbd("N"))
+            .child("from anywhere to add one,")
+            .child(kbd("⌘↵"))
+            .child("to start it right away.");
         div()
             .flex_1()
             .min_h_0()
@@ -115,12 +162,28 @@ impl Board {
             .items_center()
             .justify_center()
             .p(px(24.))
-            .child(div().w_full().max_w(px(HERO_WIDTH)).flex().flex_col().child(heading).child(self.board_composer(true, cx)).child(hint))
+            .child(div().w_full().max_w(px(HERO_WIDTH)).flex().flex_col().child(self.board_composer(true, cx)).child(hint))
     }
 
-    pub(super) fn board_dock(&self, cx: &mut Context<Self>) -> Div {
-        div().flex_none().px(px(16.)).pt(px(8.)).pb(px(14.)).child(self.board_composer(false, cx))
+    /// The New ticket sheet over the board, while it's open.
+    pub(super) fn board_composer_sheet(&self, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
+        self.composer.open.then(|| {
+            ui::scrim("board-composer-scrim").on_mouse_down(MouseButton::Left, cx.listener(|this, _: &MouseDownEvent, _, cx| this.close_composer(cx))).child(
+                div()
+                    .absolute()
+                    .top(px(4.))
+                    .left_0()
+                    .right_0()
+                    .flex()
+                    .justify_center()
+                    .child(div().w(px(SHEET_WIDTH)).on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()).child(self.board_composer(false, cx))),
+            )
+        })
     }
+}
+
+fn sheet_button(id: &'static str, v: Variant, label: &'static str) -> Stateful<Div> {
+    ui::button(id, v, None, label).h(px(36.)).px(px(14.)).rounded(px(18.)).text_size(px(13.)).font_weight(FontWeight::SEMIBOLD).gap(px(8.))
 }
 
 impl Desktop {

@@ -143,16 +143,19 @@ impl Board {
         let id = SharedString::from(format!("ticket-chip-{surface:?}-{field:?}"));
         let chip = match surface {
             Surface::Composer => div()
-                .h(px(24.))
-                .px(px(7.))
+                .h(px(28.))
+                .px(px(10.))
                 .flex()
                 .flex_none()
                 .items_center()
-                .gap(px(5.))
-                .max_w(px(170.))
-                .rounded(px(7.))
-                .text_size(px(12.))
-                .text_color(TEXT_2)
+                .gap(px(6.))
+                .max_w(px(180.))
+                .rounded(px(14.))
+                .bg(FILL_2)
+                .border_1()
+                .border_color(SEPARATOR)
+                .text_size(px(12.5))
+                .text_color(TEXT_BODY)
                 .whitespace_nowrap(),
             Surface::Page => prop_chip(),
         };

@@ -32,7 +32,7 @@ pub(crate) use card_menu::PropChange;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::*;
 use logic::{
-    Action, COLS, Col, Columns, Escape, Field, FilterCat, Filters, Key, Opens, Order, Props, Row, Slot, Surface, Tab, arrange, board_cols, board_key,
+    Action, COLS, Col, Columns, Drag, Escape, Field, FilterCat, Filters, Key, Opens, Order, Props, Row, Slot, Surface, Tab, arrange, board_cols, board_key,
     closed_note, column, drawn_rows, escape, hidden_by, opens, page_ids, rows, tab_count, ticket_key,
 };
 use selection::{Selection, walk};
@@ -143,6 +143,8 @@ pub struct Board {
     composer: composer::Composer,
     toast: Option<Toast>,
     toasts: u64,
+    /// Read only while a drag lasts.
+    drag: Option<Drag>,
     tickets: Arc<Snapshot>,
     side: Side,
     _subs: Vec<Subscription>,
@@ -152,7 +154,7 @@ impl EventEmitter<BoardEvent> for Board {}
 
 impl Board {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search"));
+        let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search tickets"));
         let filter_search = cx.new(|cx| InputState::new(window, cx).placeholder("Add filter…"));
         let (form, mut subs) = form::Form::new(window, cx);
         let (composer, composer_subs) = composer::Composer::new(window, cx);
@@ -191,6 +193,7 @@ impl Board {
             composer,
             toast: None,
             toasts: 0,
+            drag: None,
             tickets: Arc::default(),
             side: Side::default(),
             _subs: subs,
@@ -388,7 +391,8 @@ impl Board {
     pub(crate) fn escape(&self, window: &Window, cx: &App) -> Escape {
         let fields = [self.composer.text.focus_handle(cx), self.form.title.focus_handle(cx), self.form.prompt.focus_handle(cx), self.search.focus_handle(cx)];
         let typing = fields.iter().any(|field| field.is_focused(window));
-        escape(self.page.is_some(), self.searching, typing, !self.selection.picked.is_empty())
+        let sheet = self.composer.open && !self.tickets.tickets.is_empty();
+        escape(self.page.is_some(), sheet, self.searching, typing, !self.selection.picked.is_empty())
     }
 
     fn keys_free(&self, root_focused: bool, window: &Window, cx: &App) -> bool {
@@ -488,6 +492,7 @@ impl Desktop {
                 cx.notify();
             }
             Escape::ClearPicks => self.board.update(cx, |b, cx| b.clear_picks(cx)),
+            Escape::CloseComposer => self.board.update(cx, |b, cx| b.close_composer(cx)),
             Escape::LeaveBoard => self.leave_board(window, cx),
         }
     }
@@ -496,6 +501,7 @@ impl Desktop {
         if self.board.read(cx).has_page() {
             self.leave_ticket_page(window, cx);
         }
+        self.board.update(cx, |b, cx| b.close_composer(cx));
         self.screen = Screen::Sessions;
         cx.notify();
     }

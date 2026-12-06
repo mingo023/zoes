@@ -412,6 +412,7 @@ pub(crate) fn board_key(key: &str, command: bool, on_page: bool) -> Option<Key> 
 /// What Esc does on the Board, nearest thing first.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(crate) enum Escape {
+    CloseComposer,
     LeavePage,
     CloseSearch,
     LeaveField,
@@ -419,7 +420,10 @@ pub(crate) enum Escape {
     LeaveBoard,
 }
 
-pub(crate) fn escape(on_page: bool, searching: bool, typing: bool, picking: bool) -> Escape {
+pub(crate) fn escape(on_page: bool, sheet: bool, searching: bool, typing: bool, picking: bool) -> Escape {
+    if sheet && !on_page {
+        return Escape::CloseComposer;
+    }
     match (on_page, searching, typing) {
         (true, _, true) | (false, false, true) => Escape::LeaveField,
         (true, ..) => Escape::LeavePage,
@@ -427,6 +431,64 @@ pub(crate) fn escape(on_page: bool, searching: bool, typing: bool, picking: bool
         (_, true, _) => Escape::CloseSearch,
         _ => Escape::LeaveBoard,
     }
+}
+
+/// A ticket being dragged: the column it left and the one it was last over.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(crate) struct Drag {
+    pub(crate) from: Col,
+    pub(crate) over: Option<Col>,
+}
+
+/// The drag after the pointer moved inside or outside `col`; `None` when nothing changed.
+pub(crate) fn drag_moved(drag: Option<Drag>, from: Col, col: Col, inside: bool) -> Option<Drag> {
+    let was = drag.filter(|d| d.from == from).and_then(|d| d.over);
+    let over = if inside { Some(col) } else { was.filter(|c| *c != col) };
+    (drag.map(|d| d.from) != Some(from) || over != was).then_some(Drag { from, over })
+}
+
+/// What a column says while a ticket lifted from `from` hovers it: whether it lands, and why or why not.
+pub(crate) fn drop_note(from: Col, to: Col) -> Option<(bool, &'static str)> {
+    if from == to {
+        return None;
+    }
+    if to.takes(from) {
+        return Some((
+            true,
+            match to {
+                Col::Working => "Drop to start it now",
+                Col::Queued => "Drop to queue",
+                _ => "Drop to move back to To do",
+            },
+        ));
+    }
+    Some((
+        false,
+        match (from, to) {
+            (_, Col::Closed) => "Use Close from the ticket menu",
+            (Col::Queued, Col::Working) => "Queued tickets start on their own when a slot frees",
+            _ => "Moves with its agent session",
+        },
+    ))
+}
+
+/// What a column's head says after its count: how full the queue is, and in the list who's waiting.
+pub(crate) fn col_note(col: Col, list: bool, taken: usize, limit: usize) -> Option<String> {
+    match col {
+        Col::Queued => Some(format!("{taken} of {limit} working")),
+        Col::NeedsYou if list => Some("Your agents asked you something".to_string()),
+        _ => None,
+    }
+}
+
+/// Whether the status filter shows only what needs you, as the need-you pill sets it.
+pub(crate) fn needs_only(status: &Choice<Col>) -> bool {
+    !status.not && status.values == [Col::NeedsYou]
+}
+
+/// The need-you pill: shows only what needs you, or lets go of that.
+pub(crate) fn toggle_needs(status: &mut Choice<Col>) {
+    *status = if needs_only(status) { Choice::default() } else { Choice { values: vec![Col::NeedsYou], not: false } };
 }
 
 /// The tab that shows a ticket just made, so it doesn't land out of sight.
@@ -525,7 +587,10 @@ pub(crate) enum Row {
 /// The same buckets as the board, as sections; an empty one is left out.
 pub(crate) fn rows(columns: &Columns, tab: Tab, show_closed: bool, folded: &[bool; COLS.len()]) -> Vec<Row> {
     let mut out = Vec::new();
-    for col in shown_cols(tab, show_closed) {
+    // The list leads with what waits on you; the board keeps the flow left to right.
+    let mut cols: Vec<Col> = shown_cols(tab, show_closed).collect();
+    cols.sort_by_key(|c| *c != Col::NeedsYou);
+    for col in cols {
         let line = &columns[col as usize];
         if !line.is_empty() {
             out.push(Row::Head(col));
@@ -724,6 +789,18 @@ pub(crate) enum Tone {
     Quiet,
 }
 
+impl Tone {
+    /// The word a card leads a needs-you note with.
+    pub(crate) fn kind(self) -> Option<&'static str> {
+        match self {
+            Tone::Asking => Some("Asked"),
+            Tone::Failed => Some("Failed"),
+            Tone::Quiet => Some("Stopped"),
+            Tone::Dim => None,
+        }
+    }
+}
+
 /// The line a ticket says for itself: what its agent is at, its place in line, or what stopped it.
 pub(crate) fn note(t: &Ticket, slot: Slot, activity: Option<&str>, ask: Option<String>) -> Option<(String, Tone)> {
     let why = || (!t.why.is_empty()).then(|| t.why.clone());
@@ -810,11 +887,11 @@ mod tests {
 
     #[test]
     fn esc_lets_go_of_a_selection_before_it_leaves_but_not_while_typing() {
-        assert_eq!(escape(false, false, false, true), Escape::ClearPicks);
-        assert_eq!(escape(false, true, false, true), Escape::ClearPicks);
-        assert_eq!(escape(false, true, true, true), Escape::CloseSearch);
-        assert_eq!(escape(false, false, true, true), Escape::LeaveField);
-        assert_eq!(escape(true, false, false, true), Escape::LeavePage);
+        assert_eq!(escape(false, false, false, false, true), Escape::ClearPicks);
+        assert_eq!(escape(false, false, true, false, true), Escape::ClearPicks);
+        assert_eq!(escape(false, false, true, true, true), Escape::CloseSearch);
+        assert_eq!(escape(false, false, false, true, true), Escape::LeaveField);
+        assert_eq!(escape(true, false, false, false, true), Escape::LeavePage);
     }
 
     #[test]
@@ -908,12 +985,54 @@ mod tests {
     }
 
     #[test]
+    fn a_drag_tracks_the_column_it_is_over_and_only_changes_when_that_does() {
+        let started = drag_moved(None, Col::Queued, Col::Working, true);
+        assert_eq!(started, Some(Drag { from: Col::Queued, over: Some(Col::Working) }));
+        assert_eq!(drag_moved(started, Col::Queued, Col::Working, true), None);
+        assert_eq!(drag_moved(started, Col::Queued, Col::Todo, false), None);
+        assert_eq!(drag_moved(started, Col::Queued, Col::Working, false), Some(Drag { from: Col::Queued, over: None }));
+        assert_eq!(drag_moved(started, Col::Todo, Col::Todo, true), Some(Drag { from: Col::Todo, over: Some(Col::Todo) }));
+    }
+
+    #[test]
+    fn a_drop_says_whether_it_lands_and_why_a_queued_ticket_cannot_jump_to_working() {
+        assert_eq!(drop_note(Col::Queued, Col::Working), Some((false, "Queued tickets start on their own when a slot frees")));
+        assert_eq!(drop_note(Col::Todo, Col::Working), Some((true, "Drop to start it now")));
+        assert_eq!(drop_note(Col::Todo, Col::Done), Some((false, "Moves with its agent session")));
+        assert_eq!(drop_note(Col::Todo, Col::Closed), Some((false, "Use Close from the ticket menu")));
+        assert_eq!(drop_note(Col::Todo, Col::Todo), None);
+    }
+
+    #[test]
+    fn the_queue_head_says_how_full_the_slots_are_and_the_list_says_who_waits() {
+        assert_eq!(col_note(Col::Queued, false, 4, 4).as_deref(), Some("4 of 4 working"));
+        assert_eq!(col_note(Col::NeedsYou, true, 0, 4).as_deref(), Some("Your agents asked you something"));
+        assert_eq!(col_note(Col::NeedsYou, false, 0, 4), None);
+        assert_eq!(col_note(Col::Todo, true, 0, 4), None);
+    }
+
+    #[test]
+    fn the_need_you_pill_shows_only_what_needs_you_then_lets_go() {
+        let mut status = Choice { values: vec![Col::Todo], not: true };
+        toggle_needs(&mut status);
+        assert!(needs_only(&status));
+        toggle_needs(&mut status);
+        assert!(status.values.is_empty() && !status.not);
+    }
+
+    #[test]
+    fn esc_shuts_the_new_ticket_sheet_first_even_while_typing_in_it() {
+        assert_eq!(escape(false, true, true, true, true), Escape::CloseComposer);
+        assert_eq!(escape(true, true, false, false, false), Escape::LeavePage);
+    }
+
+    #[test]
     fn esc_goes_back_one_step_at_a_time() {
-        assert_eq!(escape(true, true, false, false), Escape::LeavePage);
-        assert_eq!(escape(false, true, true, false), Escape::CloseSearch);
-        assert_eq!(escape(false, false, true, false), Escape::LeaveField);
-        assert_eq!(escape(true, false, true, false), Escape::LeaveField);
-        assert_eq!(escape(false, false, false, false), Escape::LeaveBoard);
+        assert_eq!(escape(true, false, true, false, false), Escape::LeavePage);
+        assert_eq!(escape(false, false, true, true, false), Escape::CloseSearch);
+        assert_eq!(escape(false, false, false, true, false), Escape::LeaveField);
+        assert_eq!(escape(true, false, false, true, false), Escape::LeaveField);
+        assert_eq!(escape(false, false, false, false, false), Escape::LeaveBoard);
     }
 
     #[test]
@@ -1066,6 +1185,14 @@ mod tests {
         let closed = arrange(&tickets, &Filters::default(), Order::Name)[Col::Closed as usize].clone();
         assert_eq!(closed.len(), 50);
         assert!(closed.iter().all(|&i| i >= 10));
+    }
+
+    #[test]
+    fn the_list_leads_with_what_needs_you() {
+        let tickets = [ticket("a", State::Todo, Status::None), ticket("b", State::Live, Status::NeedsYou)];
+        let columns = arrange(&tickets, &Filters::default(), Order::Activity);
+        let heads: Vec<_> = rows(&columns, Tab::All, false, &FOLDED).into_iter().filter(|r| matches!(r, Row::Head(_))).collect();
+        assert_eq!(heads, [Row::Head(Col::NeedsYou), Row::Head(Col::Todo)]);
     }
 
     #[test]
