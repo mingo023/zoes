@@ -2,6 +2,8 @@ package launch
 
 import (
 	"errors"
+	"log"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -125,6 +127,9 @@ func (bs Bots) flags(b bots.Bot, resume bool) ([]string, *Failure) {
 	if err != nil {
 		return nil, fail("bots_unavailable", "pocketd couldn't read this bot's groups")
 	}
+	if f := bs.clearSettings(run.ID, bot, groups); f != nil {
+		return nil, f
+	}
 	var argv []string
 	if !resume {
 		argv = append(argv, "--session-id", run.SessionID)
@@ -138,6 +143,25 @@ func (bs Bots) flags(b bots.Bot, resume bool) ([]string, *Failure) {
 		argv = append(argv, "--plugin-dir", own)
 	}
 	return argv, nil
+}
+
+// clearSettings moves the .claude folder out of the bot's and its groups' folders before claude gets them with
+// --add-dir, on every start and resume: a bot may have written one, and claude would load what it holds unapproved.
+func (bs Bots) clearSettings(runID string, bot botstore.Bot, groups []botstore.Group) *Failure {
+	dirs := []string{botstore.BotDir(bs.State, bot.ID)}
+	for _, g := range groups {
+		dirs = append(dirs, botstore.GroupDir(bs.State, g))
+	}
+	for _, dir := range dirs {
+		moved, err := bs.Store.TrashClaudeSettings(dir)
+		if err != nil {
+			return fail("bots_unavailable", "pocketd couldn't move the .claude folder out of "+filepath.Base(dir))
+		}
+		if moved {
+			log.Printf("bots: run %s: moved the .claude folder in %s to the trash; a bot's skills come only from its owner", runID, dir)
+		}
+	}
+	return nil
 }
 
 // runFlags are the flags every launch and resume of run gives claude, in this order.

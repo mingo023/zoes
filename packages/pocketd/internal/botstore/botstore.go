@@ -164,6 +164,22 @@ func (s *Store) trashDir(path string) error {
 	return nil
 }
 
+// TrashClaudeSettings moves dir's .claude entry, if it has one, to the trash and says whether it did. Claude Code
+// loads the skills, commands, agents, hooks and settings in the .claude folder of every --add-dir folder, so a bot
+// or group folder never reaches a run with one: a bot's skills come only from those its owner approved.
+func (s *Store) TrashClaudeSettings(dir string) (bool, error) {
+	path := filepath.Join(dir, ".claude")
+	if _, err := os.Lstat(path); errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	} else if err != nil {
+		return false, err
+	}
+	if err := s.trashDir(path); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
 type querier interface {
 	Query(query string, args ...any) (*sql.Rows, error)
 	QueryRow(query string, args ...any) *sql.Row

@@ -21,8 +21,8 @@ import (
 // house leaves to the owner (merging, pushing to main, pushing a tag or cutting a release, deploying
 // production) and a bot writing outside its folders. It reads a Bash command as the shell does, through `if`, loops, `$( )`,
 // `bash -c`, `eval`, `xargs` and the usual wrappers, and denies a push or deploy whose target it can't tell. A
-// Bot that means to get around it can, and a bot's writes through Bash (`cat >`, `sed -i`) are not read at
-// all. The boundary is GitHub's: the ruleset on main and the production Environment's required reviewer, or,
+// Bot that means to get around it can, and a bot's writes through Bash (`cat >`, `sed -i`) are read only for a
+// .claude folder in its folders (launch also moves one aside before every run). The boundary is GitHub's: the ruleset on main and the production Environment's required reviewer, or,
 // on a plan that has neither, the production workflow's owner gate job (ADR 0009).
 
 // Call is what a PreToolUse hook is told of a tool call, as far as the guard reads it.
@@ -105,6 +105,7 @@ const (
 	denyUnattended = "No one is watching this run, so it can't ask for a mode looser than its own: the call is denied. Say what you needed in your report."
 	denySkills     = "Your skills are read-only: the owner approves every skill a bot runs. Leave "
 	denyOutside    = "You write only in your own folder and your groups' folders. Hand repo work to a worker with delegate_task (no bot named), which can change "
+	denySettings   = "Bots never write a .claude folder in a bot's or a group's folder: Claude Code would load its skills, commands, agents, hooks and settings, and the owner approves every skill a bot runs. Propose a skill for the owner to approve instead of writing "
 )
 
 func unread(why string) string { return denyUnread + why + unreadHint }
@@ -194,10 +195,28 @@ func folderWrite(c Call, s Session) string {
 	switch {
 	case inside(s.ReadOnly, strings.ToLower):
 		return denySkills + path + " as it is."
+	case inSettings(s, filepath.Clean(path)):
+		return denySettings + path + "."
 	case inside(s.Writable, same):
 		return ""
 	}
 	return denyOutside + path + "."
+}
+
+// inSettings is whether abs is, or is inside, the .claude folder of a folder s writes in, compared in any case (as
+// macOS's disk does), as spelled and as it lands once its links are followed. Claude Code loads skills, commands,
+// agents, hooks and settings from the .claude folder of every --add-dir folder, so one written there would run with
+// no approval, for every member of a group.
+func inSettings(s Session, abs string) bool {
+	real, ok := resolve(abs)
+	for _, d := range s.Writable {
+		d = filepath.Join(d, ".claude")
+		own, ok2 := resolve(d)
+		if within(strings.ToLower(abs), strings.ToLower(d)) || ok && ok2 && within(strings.ToLower(real), strings.ToLower(own)) {
+			return true
+		}
+	}
+	return false
 }
 
 // resolve is path with every link in it followed, as a write would follow them. false when a part past the
@@ -287,6 +306,9 @@ func (g *guard) script(text string) string {
 		if why == "" {
 			why = g.identityNode(n)
 		}
+		if r, ok := n.(*syntax.Redirect); ok && why == "" {
+			why = g.redirect(r)
+		}
 		if call, ok := n.(*syntax.CallExpr); ok && why == "" {
 			words := make([]word, len(call.Args))
 			for i, a := range call.Args {
@@ -297,6 +319,75 @@ func (g *guard) script(text string) string {
 		return why == ""
 	})
 	return why
+}
+
+// redirect judges the file a redirection names as a command's path words are judged: one that names a GitHub token
+// or pocketd's secrets is denied whether it is read (<, 0<) or written, and a write into a .claude folder of the
+// run's folders is denied. A here-doc and a here-string (<<<) are text, and <&N or >&N name a descriptor.
+func (g *guard) redirect(r *syntax.Redirect) string {
+	switch r.Op {
+	case syntax.Hdoc, syntax.DashHdoc, syntax.WordHdoc:
+		return ""
+	}
+	if r.Word == nil {
+		return ""
+	}
+	w := g.word(r.Word)
+	if (r.Op == syntax.DplIn || r.Op == syntax.DplOut) && w.ok && (w.s == "-" || strings.Trim(w.s, "0123456789") == "") {
+		return ""
+	}
+	if why := g.paths([]word{{s: "<", raw: "<", ok: true}, w}); why != "" {
+		return why
+	}
+	// paths leaves a ~ it can't expand to the registered rules, which never see a redirection.
+	if w.ok && namesToken(w.s, false) {
+		return denyTokenRead
+	}
+	if r.Op != syntax.RdrIn && r.Op != syntax.DplIn {
+		return g.settingsWrite(w)
+	}
+	return ""
+}
+
+// settingsWriters are the commands whose path words may be a file or folder they make or change.
+var settingsWriters = []string{"cp", "mv", "tee", "mkdir", "touch", "install", "rsync", "ditto", "ln", "sed", "perl",
+	"dd", "tar", "unzip", "curl", "wget", "patch", "truncate", "scp"}
+
+// settingsWrite denies a word that names a .claude folder of the run's folders, or a path inside one, as a write
+// would land: from the folder the command runs in, with the pathVars and ~ the command never sets expanded, and a
+// flag's or dd's value after "=". From a folder the guard can't read, any .claude part of the path counts.
+func (g *guard) settingsWrite(a word) string {
+	if len(g.sess.Writable) == 0 {
+		return ""
+	}
+	if !a.pathOK {
+		return ""
+	}
+	for _, p := range append([]string{a.path}, a.alts...) {
+		ps := []string{argPath(p)}
+		if _, v, ok := strings.Cut(p, "="); ok && !strings.HasPrefix(p, "-") {
+			ps = append(ps, v)
+		}
+		for _, p := range ps {
+			p = g.home(p)
+			switch {
+			case p == "" || strings.HasPrefix(p, "~"):
+			case filepath.IsAbs(p):
+				if inSettings(g.sess, filepath.Clean(p)) {
+					return denySettings + p + "."
+				}
+			case g.lost:
+				if slices.Contains(strings.Split(strings.ToLower(filepath.ToSlash(p)), "/"), ".claude") {
+					return denySettings + p + "."
+				}
+			default:
+				if inSettings(g.sess, filepath.Join(g.dir, p)) {
+					return denySettings + p + "."
+				}
+			}
+		}
+	}
+	return ""
 }
 
 func (g *guard) word(w *syntax.Word) word {
@@ -523,7 +614,17 @@ func (g *guard) rules(w []word) string {
 	if why := g.githubWords(w); why != "" {
 		return why
 	}
-	return g.paths(w)
+	if why := g.paths(w); why != "" {
+		return why
+	}
+	if !w[0].ok || slices.Contains(settingsWriters, filepath.Base(w[0].s)) {
+		for _, a := range w[1:] {
+			if why := g.settingsWrite(a); why != "" {
+				return why
+			}
+		}
+	}
+	return ""
 }
 
 const (

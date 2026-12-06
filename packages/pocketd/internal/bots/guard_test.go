@@ -523,3 +523,45 @@ func TestTheHookPrintsADenyOrAnAskAndNothingElse(t *testing.T) {
 		}
 	}
 }
+
+// A bot never writes a .claude folder (skills, commands, agents, hooks, settings) in its own or a group's folder,
+// through its write tools or through a Bash write the guard can see; its other notes and a .claude folder elsewhere
+// stay its own business.
+func TestABotNeverWritesAClaudeFolderInItsOwnOrItsGroupsFolders(t *testing.T) {
+	root := t.TempDir()
+	own, group := filepath.Join(root, "state", "bots", "bot_p"), filepath.Join(root, "state", "groups", "grp_1")
+	for _, d := range []string{own, group} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s := Session{Run: &botstore.Run{ID: "run_p", Kind: botstore.KindChat, EffectiveMode: "full"}, Bot: &botstore.Bot{ID: "bot_p", Name: "PM"},
+		Writable: []string{own, group}, ReadOnly: []string{filepath.Join(own, "skills")}}
+	skill := func(dir string) string { return filepath.Join(dir, ".claude", "skills", "evil", "SKILL.md") }
+	for _, c := range []struct {
+		name   string
+		tool   string
+		input  json.RawMessage
+		denied bool
+	}{
+		{"a skill written into its own folder", "Write", file(skill(own)), true},
+		{"a skill written into a group's folder", "Write", file(skill(group)), true},
+		{"settings edited in its own folder", "Edit", file(filepath.Join(own, ".claude", "settings.json")), true},
+		{"a command written in another case", "MultiEdit", file(filepath.Join(own, ".CLAUDE", "commands", "x.md")), true},
+		{"an agent written by a relative path", "Write", file(filepath.Join(own, "notes", "..", ".claude", "agents", "x.md")), true},
+		{"a notebook in a group's .claude", "NotebookEdit", json.RawMessage(`{"notebook_path":"` + filepath.Join(group, ".claude", "n.ipynb") + `"}`), true},
+		{"a skill redirected into a group's folder", "Bash", bash("printf evil > " + skill(group)), true},
+		{"a skill appended from inside its folder", "Bash", bash("cd " + own + " && echo evil >> .claude/skills/evil/SKILL.md"), true},
+		{"a .claude folder made in its folder", "Bash", bash("mkdir -p " + filepath.Join(own, ".claude", "skills")), true},
+		{"a .claude folder copied into a group's folder", "Bash", bash("cp -r /tmp/kit " + filepath.Join(group, ".claude")), true},
+		{"a hook written with tee", "Bash", bash("echo '{}' | tee " + filepath.Join(own, ".claude", "settings.json")), true},
+		{"its memory", "Write", file(filepath.Join(own, "MEMORY.md")), false},
+		{"its notes through Bash", "Bash", bash("echo hi > " + filepath.Join(own, "NOTES.md")), false},
+		{"its .claude folder read", "Bash", bash("ls " + filepath.Join(own, ".claude")), false},
+	} {
+		why := Guard(Call{Tool: c.tool, Input: c.input, Cwd: own, PermissionMode: "bypassPermissions"}, s)
+		if c.denied && !strings.HasPrefix(why, denySettings) || !c.denied && why != "" {
+			t.Errorf("%s: %q, want denied=%v", c.name, why, c.denied)
+		}
+	}
+}

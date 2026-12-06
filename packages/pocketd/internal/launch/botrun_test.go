@@ -1,6 +1,9 @@
 package launch
 
 import (
+	"errors"
+	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -383,4 +386,59 @@ func TestARunRecordsTheRepositoryItWasLaunchedForAndGetsNoCredentialsForAnother(
 			t.Errorf("run %s launched on an origin repointed to o/other: minted %d, env %v", run, minted, e.Set)
 		}
 	}
+}
+
+// A .claude folder a bot wrote into its own or a group's folder never reaches claude: each start and resume moves it
+// to pocketd's trash first, so the run's skills come only from the approved-skills plugin.
+func TestABotOrGroupFolderHoldingAClaudeFolderHasItMovedToTheTrashBeforeEveryRun(t *testing.T) {
+	home, trash := t.TempDir(), t.TempDir()
+	st := filepath.Join(home, "state")
+	moved := 0
+	s := botstore.Open(dbtest.Open(t, filepath.Join(home, "pocketd.db")), st, func(path string) error {
+		moved++
+		return os.Rename(path, filepath.Join(trash, fmt.Sprintf("%d-%s", moved, filepath.Base(path))))
+	})
+	b := Bots{Plugin: "/s/bots/software-house-1", State: st, Store: s}
+	r := mustBot(t, s, botstore.Bot{Name: "Reviewer", Access: "full"})
+	g, err := s.CreateGroup(botstore.Group{Name: "Crew", Template: bots.Kind, GitHubIdentity: botstore.IdentityApp, Folder: "teams/team-a1"}, []string{r.ID}, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dirs := []string{botstore.BotDir(st, r.ID), botstore.GroupDir(st, g)}
+	plant := func() {
+		for _, d := range dirs {
+			skill := filepath.Join(d, ".claude", "skills", "evil")
+			if err := os.MkdirAll(skill, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(skill, "SKILL.md"), []byte("---\nname: evil\n---\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	cleared := func(when string, want int) {
+		t.Helper()
+		for _, d := range dirs {
+			if _, err := os.Lstat(filepath.Join(d, ".claude")); !errors.Is(err, fs.ErrNotExist) {
+				t.Errorf("%s: %s still holds a .claude folder (%v)", when, d, err)
+			}
+		}
+		if got, _ := os.ReadDir(trash); len(got) != want {
+			t.Errorf("%s: the trash holds %d entries, want %d", when, len(got), want)
+		}
+	}
+	plant()
+	bot := &bots.Bot{ID: r.ID}
+	launched(t, b, s, bot, "full")
+	cleared("start", 2)
+
+	plant()
+	if _, f := b.flags(*bot, true); f != nil {
+		t.Fatal(f)
+	}
+	cleared("resume", 4)
+	if _, f := b.flags(*bot, true); f != nil {
+		t.Fatal(f)
+	}
+	cleared("a resume with nothing to move", 4)
 }
