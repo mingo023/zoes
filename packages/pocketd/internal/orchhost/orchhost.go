@@ -654,6 +654,9 @@ func (h *Host) Schedules() mcp.Schedules { return h.Sched }
 
 func (h *Host) Environments() mcp.Environments { return h.Envs }
 
+// BotStore is mcp.Host: the bot store, nil on a host with no bots.
+func (h *Host) BotStore() *botstore.Store { return h.Bots }
+
 func (h *Host) PR(ctx context.Context, tree string) *proto.PR {
 	if h.PRs == nil {
 		return nil

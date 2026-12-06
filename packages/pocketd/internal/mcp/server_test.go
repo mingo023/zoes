@@ -70,6 +70,7 @@ type host struct {
 	sched  Schedules
 	envs   Environments
 	prs    map[string]*proto.PR // by tree
+	bots   *botstore.Store
 	// outsideGit is the parent's Project not being a git repository.
 	outsideGit bool
 
@@ -111,6 +112,7 @@ func (h *host) OutsideGit(string) bool                      { return h.outsideGi
 func (h *host) Schedules() Schedules                        { return h.sched }
 func (h *host) Environments() Environments                  { return h.envs }
 func (h *host) PR(_ context.Context, tree string) *proto.PR { return h.prs[tree] }
+func (h *host) BotStore() *botstore.Store                   { return h.bots }
 
 type fixture struct {
 	srv    *httptest.Server
