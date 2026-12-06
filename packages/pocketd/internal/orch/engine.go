@@ -432,6 +432,11 @@ func (e *Engine) load(tx *Tx, cmd Command) (State, error) {
 	if st.Queue, err = loadQueue(tx, cmd.Session, true); err != nil {
 		return st, err
 	}
+	if cmd.Kind == CmdHomeMove {
+		if st.Handed, err = loadDelegations(tx, `child_id = ? AND isolation = '`+IsolationHome+`' AND status IN ('starting', 'working')`, cmd.Session); err != nil {
+			return st, err
+		}
+	}
 	if st.Children, err = loadDelegations(tx, `parent_id = ? ORDER BY created_at, task_id`, cmd.Session); err != nil {
 		return st, err
 	}

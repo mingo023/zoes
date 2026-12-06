@@ -421,3 +421,43 @@ func TestAHandOffFromAHandOffsTurnRecordsTheNextDepth(t *testing.T) {
 		t.Fatalf("depth = %+v, want 2", ts)
 	}
 }
+
+// A Home chat ended after its turn hands what it still has queued to the Home that follows it: the hand-off is sent
+// there, its task answers from there, and the old chat's close fails nothing.
+func TestAnEndedHomeChatMovesItsQueuedHandOffsToTheNextHome(t *testing.T) {
+	e, s, f, k := homeEngine(t)
+	putSession(t, s, Session{ID: "home-qa2", Agent: "claude", Access: "full", Status: "done", Project: "/r", Cwd: "/r"})
+	k.Summary(proto.AgentSummary{ID: "home-qa", Provider: "claude", Status: "working"})
+	k.Flush()
+	r, err := e.Dispatch(NewCommand("d1", CmdDelegate, "p", DelegatePayload{Agent: "claude", Brief: "Test the login form", Title: "Test login", Bot: "QA"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var task Delegation
+	json.Unmarshal(r.Result, &task)
+	waitFor(t, func() bool {
+		q, _ := s.Queue("home-qa", true)
+		return len(q) == 1 && q[0].State == EntryPending
+	})
+	if _, err := e.Dispatch(NewCommand("", CmdHomeMove, "home-qa", TaskPayload{ChildID: "home-qa2"})); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, func() bool { return len(turnStarts(f, "home-qa2")) == 1 })
+	if p := turnStarts(f, "home-qa2")[0]; p.Origin != OriginHandoff || len(p.Refs) != 1 || p.Refs[0] != task.TaskID {
+		t.Fatalf("moved turn = %+v", p)
+	}
+	turn(k, "home-qa", 1, "Owner, here is your answer")
+	k.Summary(proto.AgentSummary{ID: "home-qa", Provider: "claude", Status: "closed"})
+	k.Flush()
+	if got := turnStarts(f, "home-qa"); len(got) != 0 {
+		t.Fatalf("the ended Home chat was sent %+v", got)
+	}
+	if ts, _ := s.Delegations(`task_id = ?`, task.TaskID); ts[0].Status != TaskWorking || ts[0].ChildID != "home-qa2" {
+		t.Fatalf("after the old Home closed: %+v", ts[0])
+	}
+	turn(k, "home-qa2", 1, "Login form passes")
+	waitFor(t, func() bool {
+		ts, _ := s.Delegations(`task_id = ?`, task.TaskID)
+		return ts[0].Status == TaskCompleted && ts[0].Summary == "Login form passes"
+	})
+}

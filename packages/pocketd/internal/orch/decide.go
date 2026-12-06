@@ -44,6 +44,8 @@ type State struct {
 	ChildQueued bool      // Task's child has a prompt queued for its next turn
 	// HandedDepth is the depth of the hand-off whose turn the session is in; 0 when its turn is no hand-off's.
 	HandedDepth int
+	// Handed are the hand-offs delivered to or queued in the session, a Home chat (home.move).
+	Handed []Delegation
 	// Hop is the bot store's verdict on a delegate command's hand-off; zero for a session that is no bot.
 	Hop Hop
 }
@@ -239,6 +241,12 @@ func decide(st State, cmd Command) (Decision, error) {
 		return send(st, cmd, p, &ids)
 	case CmdQueueDrain:
 		return drain(st, cmd)
+	case CmdHomeMove:
+		var p TaskPayload
+		if err := decode(cmd, &p); err != nil {
+			return Decision{}, err
+		}
+		return moveHome(st, p.ChildID)
 	case CmdQueueSent, CmdQueueUnsent:
 		var p TurnPayload
 		if err := decode(cmd, &p); err != nil {
@@ -994,6 +1002,34 @@ func handedOff(t Delegation, p TaskPayload) (Decision, error) {
 	t.ChildID, t.Status = p.ChildID, TaskWorking
 	send := NewCommand("handoff_"+t.TaskID, CmdMessageSend, p.ChildID, SendPayload{Text: p.Brief, Origin: OriginHandoff, Refs: []string{t.TaskID}})
 	return Decision{Delegations: []Delegation{t}, Follow: []Command{send}, Events: []Event{{t.ParentID, "delegation.started", t.TaskID}}}, nil
+}
+
+// moveHome moves what a Home chat that ends after its turn still has queued to the Home that follows it (to): each
+// pending message is withdrawn and sent there, and a queued hand-off's task now answers from there. It refuses while a
+// message is on its way to the chat, so the caller tries again once that one has landed.
+func moveHome(st State, to string) (Decision, error) {
+	if to == "" {
+		return Decision{}, refuse(CodeInvalid, "home.move needs the Home chat that follows")
+	}
+	if slices.ContainsFunc(st.Queue, func(e QueueEntry) bool { return e.State == EntrySending }) {
+		return Decision{}, refuse(CodeConflict, "A queued message is on its way to this chat")
+	}
+	var d Decision
+	for _, e := range st.Queue {
+		if e.State != EntryPending {
+			continue
+		}
+		e.State = EntryCancelled
+		d.Queue = append(d.Queue, e)
+		for _, t := range st.Handed {
+			if slices.Contains(e.Refs, t.TaskID) {
+				t.ChildID = to
+				d.Delegations = append(d.Delegations, t)
+			}
+		}
+		d.Follow = append(d.Follow, NewCommand(e.ID+"@"+to, CmdMessageSend, to, SendPayload{Text: e.Text, Origin: e.Origin, Refs: e.Refs}))
+	}
+	return d, nil
 }
 
 // superseded says the child has a next turn, begun or queued, which settles the task instead.

@@ -25,6 +25,8 @@ const (
 	CmdQueueEdit       = "queue.edit"
 	CmdQueueCancel     = "queue.cancel"
 	CmdQueueCancelRefs = "queue.cancel_refs"
+	// CmdHomeMove moves what a Home chat that ends after its turn still has queued to the Home that follows it.
+	CmdHomeMove        = "home.move"
 	CmdQueueReorder    = "queue.reorder"
 	CmdQueueSendNow    = "queue.send_now"
 	CmdQueueDrain      = "queue.drain"
