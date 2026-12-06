@@ -284,6 +284,9 @@ func (g *guard) script(text string) string {
 	}
 	why := ""
 	syntax.Walk(f, func(n syntax.Node) bool {
+		if why == "" {
+			why = g.identityNode(n)
+		}
 		if call, ok := n.(*syntax.CallExpr); ok && why == "" {
 			words := make([]word, len(call.Args))
 			for i, a := range call.Args {
@@ -419,7 +422,7 @@ var wrapped = map[string][]string{
 	"nice":    {"-n"},
 	"timeout": {"-s", "-k"},
 	"xargs":   {"-I", "-J", "-L", "-n", "-P", "-s", "-d", "-E", "-a", "-R", "-S"},
-	"env":     {"-u", "-C", "-P", "-S"},
+	"env":     {"-u", "-C", "-P", "-S", "--unset", "--chdir", "--split-string"},
 	"command": nil,
 }
 
@@ -441,8 +444,26 @@ func (g *guard) command(w []word) string {
 			case "timeout":
 				w = w[min(1, len(w)):] // the duration
 			case "env":
-				for len(w) > 0 && w[0].ok && strings.Contains(w[0].s, "=") {
-					w = w[1:]
+				// env's flags and NAME=value words may change the run's GitHub identity; -S's text is words of
+				// the command.
+				why, split, rest := envCommand(flags, w)
+				if why != "" {
+					return why
+				}
+				if w = rest; split != nil {
+					if !split.ok {
+						return unread("env -S splits a string it can't read")
+					}
+					text := []string{split.s}
+					for _, a := range w {
+						text = append(text, a.raw)
+					}
+					return g.script(strings.Join(text, " "))
+				}
+			case "sudo":
+				var why string
+				if why, w = assignWords(w); why != "" {
+					return why
 				}
 			case "xargs":
 				// What xargs reads from its input lands after the command, or where -I's string is.
@@ -498,6 +519,9 @@ func (g *guard) rules(w []word) string {
 		if why := rule(g.sess, all); why != "" {
 			return why
 		}
+	}
+	if why := g.githubWords(w); why != "" {
+		return why
 	}
 	return g.paths(w)
 }
