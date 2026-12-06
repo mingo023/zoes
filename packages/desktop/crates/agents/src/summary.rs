@@ -47,8 +47,6 @@ pub struct Summary {
     pub project_id: String,
     /// The worktree it runs in, or the project's folder when that's no repository.
     pub tree: String,
-    /// The first line of the failed turn's error; only with `failed`.
-    pub error: String,
     pub recap: Recap,
     /// The Bot it plays in a Software house; none for a session the user started.
     pub bot: Option<Bot>,
