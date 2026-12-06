@@ -23,8 +23,8 @@ func TestTheSoftwareHouseTemplateMakesFiveMembersLedByThePM(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if tpl.ID != SoftwareHouse || tpl.Name != "Software house" || tpl.Lead != "pm" || tpl.Identity != botstore.IdentityApp {
-		t.Fatalf("id %q name %q lead %q identity %q", tpl.ID, tpl.Name, tpl.Lead, tpl.Identity)
+	if tpl.ID != SoftwareHouse || tpl.Name != "Software house" || tpl.Identity != botstore.IdentityApp {
+		t.Fatalf("id %q name %q identity %q", tpl.ID, tpl.Name, tpl.Identity)
 	}
 	var keys, names, models []string
 	for _, m := range tpl.Members {
@@ -78,8 +78,11 @@ func TestTheSoftwareHouseSoulsHandWorkToMembersAndNeverHire(t *testing.T) {
 		if bytes.Contains(m.Soul, []byte("team folder")) {
 			t.Errorf("%s still names the team folder", m.Key)
 		}
+		if bytes.Contains(m.Soul, []byte("lead your group")) || bytes.Contains(m.Soul, []byte("preamble")) {
+			t.Errorf("%s still leads a group from its preamble", m.Key)
+		}
 	}
-	for _, want := range []string{"`delegate_task`", `"bot": "Tech Lead"`, "no `bot`", "Never ask for a token", "the group's settings", "ANYWHERE_BOTS_GITHUB_IDENTITY"} {
+	for _, want := range []string{"`delegate_task`", `"bot": "Tech Lead"`, "no `bot`", "Never ask for a token", "the group's settings", "ANYWHERE_BOTS_GITHUB_IDENTITY", "`list_bots`"} {
 		if !strings.Contains(souls["pm"], want) {
 			t.Errorf("the PM's soul lacks %q", want)
 		}
@@ -114,10 +117,10 @@ func TestOnlyABuiltinTemplateLoads(t *testing.T) {
 	}
 }
 
-// userTemplate is a saved group: two members, the first leading, one approved skill, a connector name and a
+// userTemplate is a saved group: two members, one approved skill, a connector name and a
 // paused weekly check.
 func userTemplate(id string) botstore.Template {
-	return botstore.Template{ID: id, Name: "SEO desk", Description: "Watches a site's search ranking.", Lead: "seo",
+	return botstore.Template{ID: id, Name: "SEO desk", Description: "Watches a site's search ranking.",
 		Identity: botstore.IdentityApp,
 		Members: []botstore.TemplateMember{
 			{Key: "seo", Name: "SEO", Model: "sonnet", Access: "edits", Tools: []string{"Read", "WebFetch"},
@@ -206,9 +209,6 @@ func TestAGroupSavedAsATemplateHasNoMemoryOrNotesAndListsAfterTheBuiltins(t *tes
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.SetLead(g.ID, seo.ID); err != nil {
-		t.Fatal(err)
-	}
 	for _, p := range []string{filepath.Join(botstore.BotDir(state, seo.ID), "MEMORY.md"), filepath.Join(botstore.GroupDir(state, g), "NOTES.md")} {
 		if err := os.WriteFile(p, []byte("The site is example.com."), 0o600); err != nil {
 			t.Fatal(err)
@@ -244,7 +244,7 @@ func TestAGroupSavedAsATemplateHasNoMemoryOrNotesAndListsAfterTheBuiltins(t *tes
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(ts) != 2 || ts[0].ID != SoftwareHouse || ts[1].ID != id || ts[1].Name != "Marketing kit" || ts[1].Lead != "seo" {
+	if len(ts) != 2 || ts[0].ID != SoftwareHouse || ts[1].ID != id || ts[1].Name != "Marketing kit" {
 		t.Fatalf("list = %+v", ts)
 	}
 	got, err := Find(s, id)

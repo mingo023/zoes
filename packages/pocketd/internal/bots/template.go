@@ -45,7 +45,6 @@ type templateFile struct {
 	ID             string           `json:"id"`
 	Name           string           `json:"name"`
 	Description    string           `json:"description,omitempty"`
-	Lead           string           `json:"lead"`
 	GitHubIdentity string           `json:"githubIdentity"`
 	Members        []templateMember `json:"members"`
 }
@@ -127,7 +126,7 @@ func read(fsys fs.FS, id string) (botstore.Template, error) {
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return botstore.Template{}, fmt.Errorf("template %s: %w", id, err)
 	}
-	t := botstore.Template{ID: f.ID, Name: f.Name, Description: f.Description, Lead: f.Lead, Identity: f.GitHubIdentity, Notes: notes}
+	t := botstore.Template{ID: f.ID, Name: f.Name, Description: f.Description, Identity: f.GitHubIdentity, Notes: notes}
 	for _, m := range f.Members {
 		taken := slices.ContainsFunc(t.Members, func(o botstore.TemplateMember) bool { return o.Key == m.Key })
 		if !templateKey.MatchString(m.Key) || taken || m.Name == "" || !slices.Contains(templateAccesses, m.Access) ||
@@ -155,9 +154,6 @@ func read(fsys fs.FS, id string) (botstore.Template, error) {
 			Tools: m.Tools, DisallowedTools: m.DisallowedTools, Soul: soul, Skills: skills,
 			Connectors: m.Connectors, Automations: m.Automations,
 		})
-	}
-	if t.Lead != "" && !slices.ContainsFunc(t.Members, func(m botstore.TemplateMember) bool { return m.Key == t.Lead }) {
-		return botstore.Template{}, fmt.Errorf("template %s: lead %q is no member", id, t.Lead)
 	}
 	return t, nil
 }
@@ -193,7 +189,7 @@ func Write(dir string, t botstore.Template) error {
 	if _, err := os.Stat(dir); !errors.Is(err, fs.ErrNotExist) {
 		return fmt.Errorf("template %s is already saved", t.ID)
 	}
-	f := templateFile{ID: t.ID, Name: t.Name, Description: t.Description, Lead: t.Lead, GitHubIdentity: t.Identity}
+	f := templateFile{ID: t.ID, Name: t.Name, Description: t.Description, GitHubIdentity: t.Identity}
 	files := map[string][]byte{}
 	for _, m := range t.Members {
 		if !templateKey.MatchString(m.Key) {

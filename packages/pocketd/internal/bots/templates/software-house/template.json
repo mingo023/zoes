@@ -1,8 +1,7 @@
 {
   "id": "software-house",
   "name": "Software house",
-  "description": "A product team for one repo: a PM leads a Tech Lead, a Designer, QA and DevOps from spec to release.",
-  "lead": "pm",
+  "description": "A product team for one repo: a PM, a Tech Lead, a Designer, QA and DevOps take work from spec to release.",
   "githubIdentity": "app",
   "members": [
     {"key": "pm", "name": "PM", "model": "opus", "effort": "", "access": "full", "tools": null, "disallowedTools": [], "connectors": ["jira"]},
