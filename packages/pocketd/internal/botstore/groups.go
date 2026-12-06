@@ -144,3 +144,16 @@ func (s *Store) UpdateGroup(id string, p GroupPatch) (Group, []string, error) {
 	}
 	return g, touched, nil
 }
+
+// GroupLead is group id's lead; ok is false for a group with no lead, and ErrUnknown when there is no such group.
+func (s *Store) GroupLead(id string) (Bot, bool, error) {
+	g, err := s.Group(id)
+	if err != nil || g.LeadBot == "" {
+		return Bot{}, false, err
+	}
+	b, err := s.Bot(g.LeadBot)
+	if err != nil {
+		return Bot{}, false, err
+	}
+	return b, true, nil
+}

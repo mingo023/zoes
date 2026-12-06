@@ -8,6 +8,7 @@ import (
 
 	"pocketd/internal/bots"
 	"pocketd/internal/botstore"
+	"pocketd/internal/launch"
 	"pocketd/internal/proto"
 	"pocketd/internal/registry"
 )
@@ -27,8 +28,9 @@ func (c *conn) groupVerb(m proto.ClientMessage) error {
 		touched, err = c.s.updateGroup(m)
 	case "group.delete":
 		touched, err = c.s.deleteGroup(m.GroupID)
-	default:
-		return c.notImplemented(m)
+	default: // group.open waits for the lead's claude; the conn's other messages don't wait for it.
+		go c.openGroup(m)
+		return nil
 	}
 	c.groupDone(m, touched, err)
 	return nil
@@ -36,12 +38,15 @@ func (c *conn) groupVerb(m proto.ClientMessage) error {
 
 // groupDone answers m. touched are the bots whose roster the change altered.
 func (c *conn) groupDone(m proto.ClientMessage, touched []string, err error) {
+	var failed *launch.Failure
 	switch {
 	case err == nil:
 		c.send(proto.NewAck(m.ID))
 		return
 	case errors.Is(err, errOwnLoginNotAcknowledged):
 		c.send(proto.NewErrorCode(m.ID, proto.CodeOwnLoginNotAcknowledged, err.Error()))
+	case errors.As(err, &failed):
+		c.send(proto.NewCodedError(m.ID, failed.Code, failed.Message, failed.Detail))
 	case errors.Is(err, errUnknownProject):
 		c.send(proto.NewErrorCode(m.ID, proto.CodeUnknownProject, err.Error()))
 	case errors.Is(err, botstore.ErrUnknownMember):
@@ -55,6 +60,16 @@ func (c *conn) groupDone(m proto.ClientMessage, touched []string, err error) {
 	if c.stopBots != nil {
 		c.pushBots()
 	}
+}
+
+// openGroup opens group m.GroupID's lead's home chat, through the group, and answers m. A group with no lead opens
+// nothing: the owner picks one of its bots instead.
+func (c *conn) openGroup(m proto.ClientMessage) {
+	lead, ok, err := c.s.Bots.GroupLead(m.GroupID)
+	if err == nil && ok {
+		err = c.s.openBot(launchWho(c.who), "group:"+m.GroupID+":"+c.key+":"+m.ID, lead.ID, m.GroupID)
+	}
+	c.groupDone(m, nil, err)
 }
 
 // groupProject is the id of the listed project at path; "" for no path; errUnknownProject for one not listed.

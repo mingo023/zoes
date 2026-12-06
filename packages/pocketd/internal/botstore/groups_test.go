@@ -154,3 +154,21 @@ func TestALeadChangeForgetsTheOldLeadsSession(t *testing.T) {
 		t.Fatalf("%+v", back)
 	}
 }
+
+// A group's front door is its lead; a group with no lead has none, and one that isn't there is unknown.
+func TestAGroupsLeadIsItsFrontDoor(t *testing.T) {
+	f := newStore(t)
+	a, b := f.bot(t, Bot{Name: "A"}), f.bot(t, Bot{Name: "B"})
+	led := f.group(t, Group{Name: "Led", LeadBot: b.ID}, a, b)
+	open := f.group(t, Group{Name: "Open"}, a, b)
+
+	if lead, ok, err := f.s.GroupLead(led.ID); err != nil || !ok || lead.ID != b.ID {
+		t.Fatalf("%+v %v %v", lead, ok, err)
+	}
+	if _, ok, err := f.s.GroupLead(open.ID); err != nil || ok {
+		t.Fatalf("%v %v", ok, err)
+	}
+	if _, _, err := f.s.GroupLead("grp_nope"); !errors.Is(err, ErrUnknown) {
+		t.Fatal(err)
+	}
+}

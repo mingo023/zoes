@@ -222,3 +222,23 @@ func TestOwnLoginOnAGroupNeedsTheWarningAcknowledged(t *testing.T) {
 		t.Fatalf("%+v", g)
 	}
 }
+
+// Opening a group with no lead opens nothing and is no error; opening one that isn't there is refused by code.
+func TestOpeningAGroupWithNoLeadOpensNothingAndAnUnknownOneIsRefused(t *testing.T) {
+	r := groupServer(t)
+	g, err := r.store.CreateGroup(botstore.Group{Name: "Open"}, []string{r.ana.ID, r.ben.ID}, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.p.send(fmt.Sprintf(`{"type":"group.open","id":"p1","groupId":%q}`, g.ID))
+	if m := r.reply("p1"); m["type"] != "ack" {
+		t.Fatalf("%v", m)
+	}
+	if bs, _ := r.store.Bots(); bs[0].Terminal != "" || bs[1].Terminal != "" {
+		t.Fatalf("a chat was opened: %+v", bs)
+	}
+	r.p.send(`{"type":"group.open","id":"p2","groupId":"grp_nope"}`)
+	if m := r.reply("p2"); m["code"] != proto.CodeUnknownGroup {
+		t.Fatalf("%v", m)
+	}
+}
