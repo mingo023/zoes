@@ -71,7 +71,7 @@ impl Board {
     fn needs_pill(&self, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
         let asking = self.tickets.tickets.iter().filter(|t| column(t) == Col::NeedsYou).count();
         let on = needs_only(&self.filters.status);
-        (asking > 0).then(|| {
+        (asking > 0 || on).then(|| {
             div()
                 .id("board-needs-pill")
                 .h(px(28.))

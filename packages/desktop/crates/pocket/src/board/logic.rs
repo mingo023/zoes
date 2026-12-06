@@ -476,7 +476,7 @@ pub(crate) fn drop_note(from: Col, to: Col) -> Option<(bool, &'static str)> {
 pub(crate) fn col_note(col: Col, list: bool, taken: usize, limit: usize) -> Option<String> {
     match col {
         Col::Queued => Some(format!("{taken} of {limit} working")),
-        Col::NeedsYou if list => Some("Your agents asked you something".to_string()),
+        Col::NeedsYou if list => Some("Your agents need you".to_string()),
         _ => None,
     }
 }
@@ -1006,7 +1006,7 @@ mod tests {
     #[test]
     fn the_queue_head_says_how_full_the_slots_are_and_the_list_says_who_waits() {
         assert_eq!(col_note(Col::Queued, false, 4, 4).as_deref(), Some("4 of 4 working"));
-        assert_eq!(col_note(Col::NeedsYou, true, 0, 4).as_deref(), Some("Your agents asked you something"));
+        assert_eq!(col_note(Col::NeedsYou, true, 0, 4).as_deref(), Some("Your agents need you"));
         assert_eq!(col_note(Col::NeedsYou, false, 0, 4), None);
         assert_eq!(col_note(Col::Todo, true, 0, 4), None);
     }

@@ -55,6 +55,10 @@ impl Board {
         cx.notify();
     }
 
+    pub(crate) fn sheet_open(&self) -> bool {
+        self.composer.open && !self.tickets.tickets.is_empty()
+    }
+
     pub(crate) fn hide_composer(&mut self) {
         self.composer.open = false;
     }

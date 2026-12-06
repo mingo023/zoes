@@ -391,7 +391,7 @@ impl Board {
     pub(crate) fn escape(&self, window: &Window, cx: &App) -> Escape {
         let fields = [self.composer.text.focus_handle(cx), self.form.title.focus_handle(cx), self.form.prompt.focus_handle(cx), self.search.focus_handle(cx)];
         let typing = fields.iter().any(|field| field.is_focused(window));
-        let sheet = self.composer.open && !self.tickets.tickets.is_empty() && !self.search.focus_handle(cx).is_focused(window);
+        let sheet = self.sheet_open() && !self.search.focus_handle(cx).is_focused(window);
         escape(self.page.is_some(), sheet, self.searching, typing, !self.selection.picked.is_empty())
     }
 
@@ -502,7 +502,7 @@ impl Desktop {
         if self.board.read(cx).has_page() {
             self.leave_ticket_page(window, cx);
         }
-        self.board.update(cx, |b, cx| b.close_composer(cx));
+        self.board.update(cx, |b, _| b.hide_composer());
         self.screen = Screen::Sessions;
         cx.notify();
     }
@@ -511,7 +511,7 @@ impl Desktop {
     pub(crate) fn board_key(&mut self, key: &Keystroke, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let command = key.modifiers == Modifiers::command();
         let b = self.board.read(cx);
-        let free = b.keys_free(self.root.is_focused(window), window, cx);
+        let free = b.keys_free(self.root.is_focused(window), window, cx) && !b.sheet_open();
         if self.screen != Screen::Board || self.overlay.is_some() || b.menu_open() || (!command && key.modifiers.modified()) || !free {
             return false;
         }
