@@ -2,7 +2,7 @@
 //! blur, the conflict bar, and Approve / Reject for a skill that waits for the owner.
 
 use super::file_doc::{EMPTY_SOUL, FileDoc, Status, counts, title};
-use super::logic::{SkillState, skill_rows};
+use super::logic::{SkillState, skill_rows, without_front_matter};
 use super::{BotSettings, BotSettingsEvent, Page};
 use agents::bots::Roster;
 use gpui_kit::base::text::TextView;
@@ -54,7 +54,7 @@ impl Editor {
                     let text = code.read(cx).value().to_string();
                     if let Some(e) = this.editor.as_mut() {
                         e.doc.edit(&text);
-                        e.md.update(cx, |md, cx| md.set_text(&text, cx));
+                        e.md.update(cx, |md, cx| md.set_text(without_front_matter(&text), cx));
                     }
                     cx.notify();
                 }
@@ -67,7 +67,7 @@ impl Editor {
     /// Puts `text` in both the editor and the rendered view (a load, or Use theirs).
     pub(super) fn show_text(&mut self, text: &str, window: &mut Window, cx: &mut Context<BotSettings>) {
         self.code.update(cx, |c, cx| c.set_value(text.to_string(), window, cx));
-        self.md.update(cx, |md, cx| md.set_text(text, cx));
+        self.md.update(cx, |md, cx| md.set_text(without_front_matter(text), cx));
     }
 }
 
@@ -178,17 +178,22 @@ impl BotSettings {
                 .rounded(px(8.))
                 .bg(FILL_2)
                 .flex()
-                .items_center()
+                .flex_col()
                 .gap(px(8.))
-                .child(div().flex_1().text_size(px(12.5)).text_color(TEXT).child(e.doc.conflict_line()))
+                .child(div().text_size(px(12.5)).text_color(TEXT).child(e.doc.conflict_line()))
                 .when(e.doc.theirs_ready(), |d| {
                     d.child(
-                        ui::button("bot-file-keep", Variant::Secondary, None, "Keep mine")
-                            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.keep_mine(cx))),
-                    )
-                    .child(
-                        ui::button("bot-file-theirs", Variant::Secondary, None, "Use theirs")
-                            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.use_theirs(window, cx))),
+                        div()
+                            .flex()
+                            .gap(px(8.))
+                            .child(
+                                ui::button("bot-file-keep", Variant::Secondary, None, "Keep mine")
+                                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.keep_mine(cx))),
+                            )
+                            .child(
+                                ui::button("bot-file-theirs", Variant::Secondary, None, "Use theirs")
+                                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.use_theirs(window, cx))),
+                            ),
                     )
                 })
         });
@@ -223,6 +228,7 @@ impl BotSettings {
         } else {
             format!("{} · {}", counts(e.doc.text()), status.label())
         };
+        // The note wraps so Approve / Reject keep their room.
         let foot = div()
             .px(px(14.))
             .py(px(8.))
@@ -231,7 +237,7 @@ impl BotSettings {
             .flex()
             .items_center()
             .gap(px(8.))
-            .child(div().flex_1().text_size(px(11.5)).text_color(if matches!(status, Status::Failed(_)) { FAILED } else { TEXT_3 }).child(foot_note))
+            .child(div().flex_1().min_w_0().text_size(px(11.5)).text_color(if matches!(status, Status::Failed(_)) { FAILED } else { TEXT_3 }).child(foot_note))
             .children(self.verdict(cx));
         div().size_full().flex().flex_col().gap(px(8.)).child(top).children(conflict).child(body).child(foot)
     }

@@ -212,6 +212,16 @@ pub(crate) fn skills_title(bot: &str) -> String {
     format!("{bot}'s own skills")
 }
 
+/// `text` without a leading front matter block (`---` lines around a skill's `name:` and `description:`), for the
+/// rendered view; text that does not open with one comes back unchanged.
+pub(crate) fn without_front_matter(text: &str) -> &str {
+    let Some(rest) = text.strip_prefix("---\n") else { return text };
+    if let Some(body) = rest.strip_prefix("---\n") {
+        return body;
+    }
+    rest.split_once("\n---\n").map_or(text, |(_, body)| body)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -336,5 +346,13 @@ mod tests {
         assert!(skill_rows("bot_a", &[], &[]).is_empty());
         assert_eq!(skills_title("Scout"), "Scout's own skills");
         assert_eq!(NO_SKILLS, "No skills of its own yet.");
+    }
+
+    #[test]
+    fn the_rendered_skill_drops_its_front_matter_and_other_text_stays_whole() {
+        assert_eq!(without_front_matter("---\nname: hotfix\ndescription: Ship a fix.\n---\n# Hotfix\n"), "# Hotfix\n");
+        assert_eq!(without_front_matter("---\n---\nBody"), "Body");
+        assert_eq!(without_front_matter("# Soul\n\n---\nnot front matter\n---\n"), "# Soul\n\n---\nnot front matter\n---\n");
+        assert_eq!(without_front_matter("---\nunclosed"), "---\nunclosed");
     }
 }
