@@ -1,6 +1,6 @@
 pub(crate) mod logic;
 
-use self::logic::{Entry, Nav, Target, entries, first_job, line, nav, needs_setup, origin, parts, target};
+use self::logic::{Entry, Nav, Target, entries, first_job, line, member_marks, nav, needs_setup, origin, parts, target};
 use crate::desktop::Desktop;
 use crate::desktop::chrome::Overlay;
 use crate::util::initials;
@@ -102,7 +102,8 @@ impl TemplateGallery {
                 (ui::repo_tile(&ui::Mark::Letters(initials(&t.name)), 32., false), t.name.clone(), line(t))
             }
         };
-        let use_button = ui::button(("bot-template-use", i), ui::Variant::Secondary, None, "Use")
+        let use_button = crate::automations::parts::small(("bot-template-use", i), ui::Variant::Secondary, None, "Use")
+            .flex_none()
             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.pick(entry, cx)));
         div()
             .id(("bot-template", i))
@@ -151,14 +152,15 @@ impl TemplateGallery {
                 if needs_setup(t) {
                     tags.push(ui::tag("Needs setup"));
                 }
-                let members = t.members.iter().map(|m| {
+                let names: Vec<&str> = t.members.iter().map(|m| m.name.as_str()).collect();
+                let members = t.members.iter().zip(member_marks(&names)).map(|(m, mark)| {
                     let lead = t.members.len() > 1 && t.lead == m.key;
                     div()
                         .flex()
                         .items_center()
                         .gap(px(8.))
                         .text_size(px(13.))
-                        .child(ui::repo_tile(&ui::Mark::Letters(initials(&m.name)), 20., false))
+                        .child(ui::repo_tile(&ui::Mark::Letters(mark), 20., false))
                         .child(m.name.clone())
                         .children(Some(m.model.clone()).filter(|model| !model.is_empty()).map(|model| div().text_color(TEXT_3).child(model)))
                         .when(lead, |d| d.child(ui::tag("Lead")))
@@ -190,7 +192,7 @@ fn section(title: &'static str, body: Div) -> Div {
 }
 
 fn heading(tile: Div, name: &str, tags: Vec<Div>) -> Div {
-    div().flex().items_center().gap(px(12.)).child(tile).child(
+    div().flex().items_start().gap(px(12.)).child(tile).child(
         div()
             .flex()
             .flex_col()
