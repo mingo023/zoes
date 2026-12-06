@@ -96,8 +96,8 @@ impl Render for Activity {
             .iter()
             .enumerate()
             .map(|(i, b)| {
-                let avatar = ui::agent_avatar(("busy-avatar", i), &b.provider, String::new()).into_any_element();
-                row(("busy", i), avatar, &b.title, &b.who).cursor_pointer().on_click(cx.listener(open_session(&b.agent, &b.terminal))).into_any_element()
+                let avatar = ui::agent_avatar(("at-work-avatar", i), &b.provider, String::new()).into_any_element();
+                row(("at-work", i), avatar, &b.title, &b.who).cursor_pointer().on_click(cx.listener(open_session(&b.agent, &b.terminal))).into_any_element()
             })
             .collect();
         let automations = f
@@ -115,7 +115,7 @@ impl Render for Activity {
             .collect();
         column("bot-activity")
             .child(section("Needs you", f.needs.len(), needs, Some("Nothing needs you".into())))
-            .child(section("In progress", f.busy.len(), busy, Some("Nothing is running.".into())))
+            .child(section("In progress", f.busy.len(), busy, Some("Nothing in progress.".into())))
             .child(section("Automations", f.automations.len(), automations, Some(f.automations_hint())))
     }
 }

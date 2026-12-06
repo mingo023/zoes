@@ -29,7 +29,7 @@ impl AskKind {
     /// How a hover card names the ask.
     pub(crate) fn label(self) -> &'static str {
         match self {
-            AskKind::Answer => "Waiting for your answer",
+            AskKind::Answer => "Question for you",
             AskKind::Approval => "Wants your approval",
         }
     }
@@ -113,7 +113,7 @@ fn line(paused: bool, asks: &[Ask], status: Option<Status>, home: Option<&str>, 
     }
     if let Some(a) = asks.first() {
         return match a.kind {
-            AskKind::Answer => "Waiting for your answer",
+            AskKind::Answer => "Question for you",
             AskKind::Approval => "Permission needed",
         }
         .to_string();

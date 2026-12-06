@@ -162,7 +162,7 @@ impl SkillRow {
     pub(crate) fn hint(&self) -> String {
         match &self.state {
             SkillState::Proposed { why, .. } if !why.trim().is_empty() => format!("Proposed: {}", why.trim()),
-            SkillState::Proposed { .. } => "Proposed, waiting for you".into(),
+            SkillState::Proposed { .. } => "Proposed, needs your approval".into(),
             SkillState::Unapproved { .. } => "Not approved. Runs don't get it until you approve it.".into(),
             SkillState::Approved => "Approved".into(),
         }

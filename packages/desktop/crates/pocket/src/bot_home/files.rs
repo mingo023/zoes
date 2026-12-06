@@ -39,7 +39,7 @@ impl Render for Files {
                 let detail = if f.path.starts_with("skills/") { f.path.as_str() } else { "" };
                 row(("bot-file", i), icon("file", 14., TEXT_3).into_any_element(), &f.label, detail)
                     .cursor_pointer()
-                    .children(f.waiting.then(|| ui::tag("Waiting for approval")))
+                    .children(f.waiting.then(|| ui::tag("Needs approval")))
                     .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(BotHomeEvent::OpenFile(path.clone()))))
                     .into_any_element()
             })
