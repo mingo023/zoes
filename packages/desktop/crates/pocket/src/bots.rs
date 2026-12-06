@@ -16,6 +16,39 @@ use gpui_kit::*;
 pub(crate) use logic::{BotsEvent, Menu};
 use logic::{Section, keep_menu, order, pickable, reachable, section};
 
+/// The bot screens' state, composed into `Desktop` as one field (ADR 0003): the Bots sidebar list, Bot Home, Bot
+/// settings, the New bot and New group forms, first chats and the Save as template sheet.
+pub(crate) struct BotScreens {
+    pub(crate) bot_settings: Entity<crate::bot_settings::BotSettings>,
+    pub(crate) bot_home: crate::bot_home::BotHome,
+    pub(crate) bot_list: Entity<list::BotList>,
+    pub(crate) bot_forms: crate::modals::new_bot::BotForms,
+    pub(crate) first_chats: first_chat::progress::FirstChats,
+    pub(crate) bot_groups: groups::BotGroups,
+    pub(crate) save_template: crate::modals::save_template::SaveTemplate,
+}
+
+impl BotScreens {
+    /// Builds every bot screen's state and returns the subscriptions that wire them to the desktop.
+    pub(crate) fn new(window: &mut Window, cx: &mut Context<Desktop>) -> (Self, Vec<Subscription>) {
+        let (bot_forms, mut subs) = crate::modals::new_bot::BotForms::new(window, cx);
+        let (bot_groups, groups_subs) = groups::BotGroups::new(window, cx);
+        let (save_template, template_subs) = crate::modals::save_template::SaveTemplate::new(window, cx);
+        let bot_settings = cx.new(|cx| crate::bot_settings::BotSettings::new(window, cx));
+        let settings_subs = Desktop::watch_bot_settings(&bot_settings, window, cx);
+        let (bot_home, home_subs) = crate::bot_home::BotHome::new(window, cx);
+        let bot_list = cx.new(|_| list::BotList::default());
+        let list_subs = Desktop::watch_bot_list(&bot_list, window, cx);
+        subs.extend(groups_subs);
+        subs.extend(template_subs);
+        subs.extend(settings_subs);
+        subs.extend(home_subs);
+        subs.extend(list_subs);
+        let screens = Self { bot_settings, bot_home, bot_list, bot_forms, first_chats: Default::default(), bot_groups, save_template };
+        (screens, subs)
+    }
+}
+
 /// A team's heading, or a project in the picker: its name and tile.
 #[derive(Clone)]
 pub(crate) struct Place {

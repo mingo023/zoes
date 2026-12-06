@@ -129,7 +129,7 @@ impl Desktop {
             waiting: self.sessions_matching("", cx).iter().any(|c| c.status == Status::NeedsYou),
             changed: self.repo(cx).map_or(0, |r| r.files.len()),
             pr: pr.map(|pr| (glyph(pr).1, pr_wants_you(pr))),
-            bot: self.bot_home_bot(cx).map(|b| (self.bot_home.side, self.bot_needs(&b))),
+            bot: self.bot_home_bot(cx).map(|b| (self.bot_screens.bot_home.side, self.bot_needs(&b))),
         };
         self.sidebar.read(cx).panel_rail.clone().update(cx, |r, cx| r.set(frame, cx));
     }

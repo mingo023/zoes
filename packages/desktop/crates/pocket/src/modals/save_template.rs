@@ -37,9 +37,9 @@ impl Desktop {
     /// Opens the sheet for `group`, its field holding the group's name, all selected.
     pub(crate) fn ask_save_template(&mut self, group: &str, window: &mut Window, cx: &mut Context<Self>) {
         let Some(name) = self.agents.bots.group(group).map(|g| g.name.clone()) else { return };
-        self.save_template.group = group.to_string();
+        self.bot_screens.save_template.group = group.to_string();
         self.open(Overlay::SaveTemplate, window, cx);
-        self.save_template.name.update(cx, |s, cx| {
+        self.bot_screens.save_template.name.update(cx, |s, cx| {
             s.set_value(name, window, cx);
             s.focus(window, cx);
             s.select_all(window, cx);
@@ -48,15 +48,15 @@ impl Desktop {
 
     /// Sends `template.save` for the sheet's group under the typed name and shuts the sheet; a blank name sends nothing.
     pub(crate) fn save_template(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(name) = template_name(&self.save_template.name.read(cx).value()) else { return };
-        let group = self.save_template.group.clone();
+        let Some(name) = template_name(&self.bot_screens.save_template.name.read(cx).value()) else { return };
+        let group = self.bot_screens.save_template.group.clone();
         self.save_group_as_template(&group, &name, cx);
         self.close_overlay(window, cx);
     }
 
     pub(crate) fn save_template_view(&mut self, cx: &mut Context<Self>) -> Div {
         let hint = div().text_size(px(12.5)).line_height(px(18.)).text_color(TEXT_2).child(HINT);
-        let field = ui::field_box().w_full().child(Input::new(&self.save_template.name).appearance(false).text_size(px(13.)));
+        let field = ui::field_box().w_full().child(Input::new(&self.bot_screens.save_template.name).appearance(false).text_size(px(13.)));
         let save = ui::button("save-template-save", ui::Variant::Primary, None, "Save")
             .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.save_template(window, cx)));
         let cancel = ui::button("save-template-cancel", ui::Variant::Secondary, None, "Cancel")

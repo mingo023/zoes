@@ -11,8 +11,8 @@ impl Desktop {
     /// The selected bot's Home tab; empty when no bot is selected.
     pub(crate) fn bot_home_view(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let Some(bot) = self.bot_home_bot(cx) else { return div().flex_1() };
-        if logic::wants_open(&bot, &self.bot_home.opened) {
-            self.bot_home.opened.insert(bot.id.clone());
+        if logic::wants_open(&bot, &self.bot_screens.bot_home.opened) {
+            self.bot_screens.bot_home.opened.insert(bot.id.clone());
             self.outbox.local.bot_open(&bot.id);
         }
         let right = bot.paused.then(|| self.resume_button(&bot, cx));
@@ -30,10 +30,10 @@ impl Desktop {
 
     /// A bot newly shown hands the keys to its Home chat once, so typing goes to it; later clicks move them as anywhere.
     fn take_home_keys(&mut self, terminal: &str, window: &mut Window, cx: &mut Context<Self>) {
-        if self.bot_home.focused.as_deref() == Some(terminal) {
+        if self.bot_screens.bot_home.focused.as_deref() == Some(terminal) {
             return;
         }
-        self.bot_home.focused = Some(terminal.to_string());
+        self.bot_screens.bot_home.focused = Some(terminal.to_string());
         let terminal = terminal.to_string();
         cx.defer_in(window, move |this, window, cx| this.focus_chat_or_terminal(terminal, window, cx));
     }

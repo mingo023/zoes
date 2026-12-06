@@ -257,7 +257,7 @@ impl Desktop {
     pub(crate) fn sync_bot_list(&self, cx: &mut Context<Self>) {
         let frame = self.bot_list_frame();
         let roster = self.agents.bots.clone();
-        self.bot_list.update(cx, |l, cx| l.set(frame, &roster.bots, cx));
+        self.bot_screens.bot_list.update(cx, |l, cx| l.set(frame, &roster.bots, cx));
     }
 
     pub(crate) fn watch_bot_list(list: &Entity<BotList>, window: &mut Window, cx: &mut Context<Self>) -> Vec<Subscription> {
@@ -266,7 +266,7 @@ impl Desktop {
 
     /// Selects the bot a create just made once `bot.list` holds it; runs after each `bot.list` from this Mac.
     pub(crate) fn select_created_bot(&mut self, cx: &mut Context<Self>) {
-        let created = self.bot_list.update(cx, |l, _| l.state.take_created(&self.agents.bots.bots));
+        let created = self.bot_screens.bot_list.update(cx, |l, _| l.state.take_created(&self.agents.bots.bots));
         if let Some(bot) = created {
             self.open_bot(&bot, cx);
         }
@@ -275,9 +275,9 @@ impl Desktop {
     /// Selects `bot`; a running one whose Home chat isn't open yet is asked to start it, once.
     pub(crate) fn open_bot(&mut self, bot: &str, cx: &mut Context<Self>) {
         self.close_menus(cx);
-        self.bot_list.update(cx, |l, cx| l.select(bot, cx));
-        if self.agents.bots.bot(bot).is_some_and(|b| crate::bot_home::logic::wants_open(b, &self.bot_home.opened)) {
-            self.bot_home.opened.insert(bot.to_string());
+        self.bot_screens.bot_list.update(cx, |l, cx| l.select(bot, cx));
+        if self.agents.bots.bot(bot).is_some_and(|b| crate::bot_home::logic::wants_open(b, &self.bot_screens.bot_home.opened)) {
+            self.bot_screens.bot_home.opened.insert(bot.to_string());
             self.outbox.local.bot_open(bot);
         }
     }
@@ -286,10 +286,10 @@ impl Desktop {
         match ev {
             BotListEvent::CloseMenus => _ = self.close_menus(cx),
             BotListEvent::ToggleMenu(menu) => {
-                let was = self.bot_list.read(cx).menu().cloned();
+                let was = self.bot_screens.bot_list.read(cx).menu().cloned();
                 self.close_menus(cx);
                 let menu = (was.as_ref() != Some(menu)).then(|| menu.clone());
-                self.bot_list.update(cx, |l, cx| l.set_menu(menu, cx));
+                self.bot_screens.bot_list.update(cx, |l, cx| l.set_menu(menu, cx));
             }
             BotListEvent::Open(bot) => self.open_bot(bot, cx),
             BotListEvent::OpenGroup(group) => {
@@ -299,11 +299,11 @@ impl Desktop {
                     // group.open starts the lead's Home chat through its group; marked, so Bot Home sends no bot.open beside it.
                     Some(lead) => {
                         self.outbox.local.group_open(group);
-                        self.bot_home.opened.insert(lead.clone());
-                        self.bot_list.update(cx, |l, cx| l.select(&lead, cx));
+                        self.bot_screens.bot_home.opened.insert(lead.clone());
+                        self.bot_screens.bot_list.update(cx, |l, cx| l.select(&lead, cx));
                     }
                     // No lead (ruling): unfold its members in the sidebar; the main area keeps the bot it shows.
-                    None => self.bot_list.update(cx, |l, cx| l.toggle_fold(group, cx)),
+                    None => self.bot_screens.bot_list.update(cx, |l, cx| l.toggle_fold(group, cx)),
                 }
             }
             BotListEvent::OpenChat(agent) => self.focus_agent(agent, window, cx),
@@ -320,7 +320,7 @@ impl Desktop {
             BotListEvent::GroupAct(group, action) => self.group_action(group, *action, window, cx),
             BotListEvent::Review(bot) => {
                 self.close_menus(cx);
-                self.bot_list.update(cx, |l, cx| l.select(bot, cx));
+                self.bot_screens.bot_list.update(cx, |l, cx| l.select(bot, cx));
                 window.dispatch_action(Box::new(ShowBotActivity), cx);
             }
             BotListEvent::Renamed(named, typed) => self.save_bot_name(named, typed),
@@ -336,7 +336,7 @@ impl Desktop {
             BotAction::Open => self.open_bot(bot, cx),
             BotAction::Rename => self.start_bot_rename(Named::Bot(bot.to_string()), window, cx),
             BotAction::Settings => {
-                self.bot_list.update(cx, |l, cx| l.select(bot, cx));
+                self.bot_screens.bot_list.update(cx, |l, cx| l.select(bot, cx));
                 window.dispatch_action(Box::new(BotSettings), cx);
             }
             BotAction::Pause | BotAction::Resume => {
@@ -364,7 +364,7 @@ impl Desktop {
         };
         let Some(current) = current else { return };
         self.close_menus(cx);
-        self.bot_list.update(cx, |l, cx| l.begin_rename(named, current, window, cx));
+        self.bot_screens.bot_list.update(cx, |l, cx| l.begin_rename(named, current, window, cx));
     }
 
     /// Sends a rename that changes the name; the next list push shows it.

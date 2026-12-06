@@ -15,14 +15,14 @@ impl Desktop {
     /// Opens `path` of `bot_id` in Bot Home's panel (U2's Files tab, the settings root).
     pub(crate) fn open_bot_file(&mut self, bot_id: &str, path: &str, window: &mut Window, cx: &mut Context<Self>) {
         let request = self.outbox.local.bot_file_read(bot_id, path);
-        self.bot_settings.update(cx, |s, cx| s.open_file(bot_id, path, &request, window, cx));
+        self.bot_screens.bot_settings.update(cx, |s, cx| s.open_file(bot_id, path, &request, window, cx));
         cx.notify();
     }
 
     /// Shows `bot_id`'s settings in Bot Home's panel (U2's gear; U1's row menu).
     pub(crate) fn open_bot_settings(&mut self, bot_id: &str, window: &mut Window, cx: &mut Context<Self>) {
         let roster = self.agents.bots.clone();
-        self.bot_settings.update(cx, |s, cx| {
+        self.bot_screens.bot_settings.update(cx, |s, cx| {
             s.set_roster(roster, cx);
             s.show(bot_id, window, cx);
         });
@@ -31,20 +31,20 @@ impl Desktop {
 
     /// Opens the skill `bot_id` proposed in `draft_id`.
     pub(crate) fn open_bot_draft(&mut self, bot_id: &str, draft_id: &str, window: &mut Window, cx: &mut Context<Self>) {
-        self.bot_settings.update(cx, |s, cx| s.open_draft(bot_id, draft_id, window, cx));
+        self.bot_screens.bot_settings.update(cx, |s, cx| s.open_draft(bot_id, draft_id, window, cx));
         cx.notify();
     }
 
     pub(crate) fn close_bot_settings(&mut self, cx: &mut Context<Self>) {
-        self.bot_settings.update(cx, |s, cx| s.close(cx));
+        self.bot_screens.bot_settings.update(cx, |s, cx| s.close(cx));
         cx.notify();
     }
 
     /// Hands bot settings the roster and returns it while it shows (U2's panel body on Bot Home).
     pub(crate) fn bot_settings_sync(&mut self, cx: &mut Context<Self>) -> Option<Entity<BotSettings>> {
         let roster = self.agents.bots.clone();
-        let shown = self.bot_settings.update(cx, |s, cx| s.set_roster(roster, cx));
-        shown.then(|| self.bot_settings.clone())
+        let shown = self.bot_screens.bot_settings.update(cx, |s, cx| s.set_roster(roster, cx));
+        shown.then(|| self.bot_screens.bot_settings.clone())
     }
 
     fn on_bot_settings_event(&mut self, settings: &Entity<BotSettings>, ev: &BotSettingsEvent, window: &mut Window, cx: &mut Context<Self>) {
@@ -98,7 +98,7 @@ impl Desktop {
 
     /// Whether `ev` answers a request of the open bot file.
     pub(crate) fn bot_settings_owns(&self, ev: &Event, cx: &App) -> bool {
-        let s = self.bot_settings.read(cx);
+        let s = self.bot_screens.bot_settings.read(cx);
         match ev {
             Event::BotFile { request, .. } => s.owns(request),
             Event::BotError(e) => s.owns(&e.request),
@@ -108,8 +108,8 @@ impl Desktop {
 
     pub(crate) fn on_bot_settings_reply(&mut self, ev: Event, window: &mut Window, cx: &mut Context<Self>) {
         match ev {
-            Event::BotFile { request, file } => self.bot_settings.update(cx, |s, cx| s.on_file(&request, &file, window, cx)),
-            Event::BotError(e) => self.bot_settings.update(cx, |s, cx| s.on_error(&e, cx)),
+            Event::BotFile { request, file } => self.bot_screens.bot_settings.update(cx, |s, cx| s.on_file(&request, &file, window, cx)),
+            Event::BotError(e) => self.bot_screens.bot_settings.update(cx, |s, cx| s.on_error(&e, cx)),
             _ => {}
         }
         cx.notify();

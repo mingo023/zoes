@@ -71,7 +71,7 @@ impl Desktop {
         if !self.bots_listed() {
             return None;
         }
-        let id = self.bot_list.read(cx).selected()?.to_string();
+        let id = self.bot_screens.bot_list.read(cx).selected()?.to_string();
         self.agents.bots.bot(&id).cloned()
     }
 
@@ -84,8 +84,8 @@ impl Desktop {
     pub(crate) fn pick_bot_side(&mut self, side: BotSide, cx: &mut Context<Self>) {
         // Picking a tab leaves the bot's settings (task 53, Settled).
         self.close_bot_settings(cx);
-        let (side, open) = logic::pick(self.bot_home.side, self.sidebar.read(cx).panel_open(), side);
-        self.bot_home.side = side;
+        let (side, open) = logic::pick(self.bot_screens.bot_home.side, self.sidebar.read(cx).panel_open(), side);
+        self.bot_screens.bot_home.side = side;
         self.sidebar.update(cx, |s, cx| s.set_panel_open(open, cx));
         cx.notify();
     }
@@ -96,22 +96,22 @@ impl Desktop {
         if let Some(settings) = self.bot_settings_sync(cx) {
             return PanelBody::BotSettings(settings);
         }
-        match self.bot_home.side {
+        match self.bot_screens.bot_home.side {
             BotSide::Activity => {
                 let frame = self.activity_frame(bot);
-                self.bot_home.activity.update(cx, |a, cx| a.set(frame, cx));
-                PanelBody::BotActivity(self.bot_home.activity.clone())
+                self.bot_screens.bot_home.activity.update(cx, |a, cx| a.set(frame, cx));
+                PanelBody::BotActivity(self.bot_screens.bot_home.activity.clone())
             }
             BotSide::Connectors => {
                 let frame = ConnectorsFrame { bot: bot.name.clone(), names: bot.connectors.clone() };
-                self.bot_home.connectors.update(cx, |c, cx| c.set(frame, cx));
-                PanelBody::BotConnectors(self.bot_home.connectors.clone())
+                self.bot_screens.bot_home.connectors.update(cx, |c, cx| c.set(frame, cx));
+                PanelBody::BotConnectors(self.bot_screens.bot_home.connectors.clone())
             }
             BotSide::Files => {
                 let skills = self.agents.bots.skills.get(&bot.id).map(Vec::as_slice).unwrap_or_default();
                 let frame = FilesFrame { files: logic::files_of(skills) };
-                self.bot_home.files.update(cx, |f, cx| f.set(frame, cx));
-                PanelBody::BotFiles(self.bot_home.files.clone())
+                self.bot_screens.bot_home.files.update(cx, |f, cx| f.set(frame, cx));
+                PanelBody::BotFiles(self.bot_screens.bot_home.files.clone())
             }
         }
     }
@@ -157,7 +157,7 @@ impl Desktop {
             }
             BotHomeEvent::AddConnector => {
                 if let Some(bot) = self.bot_home_bot(cx) {
-                    self.bot_home.connector_form.update(cx, |f, cx| f.reset(&bot.name, bot.connectors.clone(), window, cx));
+                    self.bot_screens.bot_home.connector_form.update(cx, |f, cx| f.reset(&bot.name, bot.connectors.clone(), window, cx));
                     self.open(Overlay::Connector, window, cx);
                 }
             }
@@ -174,10 +174,10 @@ impl Desktop {
             connector_form::ConnectorFormEvent::Close => self.close_overlay(window, cx),
             connector_form::ConnectorFormEvent::Submit => {
                 let Some(bot) = self.bot_home_bot(cx) else { return };
-                let form = self.bot_home.connector_form.read(cx);
+                let form = self.bot_screens.bot_home.connector_form.read(cx);
                 let Ok(req) = form.draft(cx).request(form.taken()) else { return };
                 let id = self.outbox.local.bot_connector_set(&bot.id, &req.name, &req.config, &req.secrets);
-                self.bot_home.connector_form.update(cx, |f, cx| {
+                self.bot_screens.bot_home.connector_form.update(cx, |f, cx| {
                     f.sending = Some(id);
                     f.refused = None;
                     cx.notify();
@@ -188,18 +188,18 @@ impl Desktop {
 
     /// The Add connector sheet, placed as the Add project sheet is.
     pub(crate) fn connector_view(&self) -> Div {
-        div().absolute().top(px(SHEET_TOP)).left_0().right_0().flex().justify_center().child(self.bot_home.connector_form.clone())
+        div().absolute().top(px(SHEET_TOP)).left_0().right_0().flex().justify_center().child(self.bot_screens.bot_home.connector_form.clone())
     }
 
     /// pocketd answered the Add connector sheet's request: an ack shuts it, a refusal shows in its footer. False when
     /// `request` is not the sheet's.
     pub(crate) fn connector_form_reply(&mut self, request: &str, error: Option<&agents::bots::BotError>, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        if self.bot_home.connector_form.read(cx).sending.as_deref() != Some(request) {
+        if self.bot_screens.bot_home.connector_form.read(cx).sending.as_deref() != Some(request) {
             return false;
         }
         let refused = error.map(crate::bots::reply::message);
         let done = refused.is_none();
-        self.bot_home.connector_form.update(cx, |f, cx| {
+        self.bot_screens.bot_home.connector_form.update(cx, |f, cx| {
             f.sending = None;
             f.refused = refused;
             cx.notify();
@@ -212,7 +212,7 @@ impl Desktop {
 
     /// The hover card's Review (U1's `ShowBotActivity`): the panel opens on the selected bot's Activity.
     pub(crate) fn show_bot_activity(&mut self, cx: &mut Context<Self>) {
-        self.bot_home.side = BotSide::Activity;
+        self.bot_screens.bot_home.side = BotSide::Activity;
         self.sidebar.update(cx, |s, cx| s.set_panel_open(true, cx));
         cx.notify();
     }

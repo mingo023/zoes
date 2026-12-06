@@ -425,7 +425,7 @@ impl Desktop {
             Some(t) => draft::from_template(t),
             None => (Draft::default(), String::new()),
         };
-        self.bot_groups.form.update(cx, |f, cx| f.reset(draft, name, window, cx));
+        self.bot_screens.bot_groups.form.update(cx, |f, cx| f.reset(draft, name, window, cx));
         self.open(Overlay::NewGroup, window, cx);
     }
 
@@ -436,12 +436,12 @@ impl Desktop {
             return;
         };
         let (draft, name) = draft::edit(&group);
-        self.bot_groups.form.update(cx, |f, cx| f.reset(draft, name, window, cx));
+        self.bot_screens.bot_groups.form.update(cx, |f, cx| f.reset(draft, name, window, cx));
         self.open(Overlay::NewGroup, window, cx);
     }
 
     pub(crate) fn new_group_view(&mut self, cx: &mut Context<Self>) -> Div {
-        let form = self.bot_groups.form.clone();
+        let form = self.bot_screens.bot_groups.form.clone();
         let roster = self.agents.bots.clone();
         let template = match &form.read(cx).draft.mode {
             Mode::Template { id, .. } => roster.templates.iter().find(|t| &t.id == id).cloned(),
@@ -474,7 +474,7 @@ impl Desktop {
 
     /// Takes pocketd's reply when it answers the group form's request; false leaves it to the toasts.
     pub(crate) fn group_form_reply(&mut self, request: &str, error: Option<&BotError>, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        let form = self.bot_groups.form.clone();
+        let form = self.bot_screens.bot_groups.form.clone();
         match form.update(cx, |f, cx| f.reply(request, error, cx)) {
             Outcome::NotMine => return false,
             Outcome::Done => {

@@ -36,7 +36,7 @@ impl Desktop {
     pub(crate) fn first_chat_view(&mut self, bot_id: &str, cx: &mut Context<Self>) -> Option<AnyElement> {
         let bot = self.agents.bots.bot(bot_id)?.clone();
         let session = Some(&bot.terminal_id).filter(|t| !t.is_empty()).and_then(|t| self.agents.list.iter().find(|a| &a.terminal_id == t)).cloned();
-        let facts = Facts { first_run: bot.first_run, session: session.as_ref(), open_error: self.first_chats.open_error(bot_id) };
+        let facts = Facts { first_run: bot.first_run, session: session.as_ref(), open_error: self.bot_screens.first_chats.open_error(bot_id) };
         if !shows(&facts) {
             return None;
         }
@@ -68,11 +68,11 @@ impl Desktop {
             .child(step_row(2, first, p.first, moving));
 
         let failure = p.failure.clone().map(|why| {
-            let open = self.first_chats.details.contains(bot_id);
+            let open = self.bot_screens.first_chats.details.contains(bot_id);
             let (toggle_id, retry_id) = (bot.id.clone(), bot.id.clone());
             let details =
                 ui::link("first-chat-details", if open { "Hide details" } else { "Details" }).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                    let d = &mut this.first_chats.details;
+                    let d = &mut this.bot_screens.first_chats.details;
                     if !d.remove(&toggle_id) {
                         d.insert(toggle_id.clone());
                     }
@@ -126,13 +126,13 @@ impl Desktop {
     /// Try again: opens the bot's Home chat once more.
     pub(crate) fn retry_first_chat(&mut self, bot_id: &str, cx: &mut Context<Self>) {
         let request = self.outbox.local.bot_open(bot_id);
-        self.first_chats.sent(request, bot_id);
+        self.bot_screens.first_chats.sent(request, bot_id);
         cx.notify();
     }
 
     /// Takes pocketd's reply to a Try again; false when it answers something else.
     pub(crate) fn first_chat_reply(&mut self, request: &str, error: Option<&BotError>, cx: &mut Context<Self>) -> bool {
-        let taken = self.first_chats.answered(request, error);
+        let taken = self.bot_screens.first_chats.answered(request, error);
         if taken {
             cx.notify();
         }

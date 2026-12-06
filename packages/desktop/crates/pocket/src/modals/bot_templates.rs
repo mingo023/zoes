@@ -239,13 +239,13 @@ impl Render for TemplateGallery {
 impl Desktop {
     pub(crate) fn reset_bot_templates(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.outbox.local.template_list();
-        self.bot_forms.templates.update(cx, |g, cx| g.reset(window, cx));
+        self.bot_screens.bot_forms.templates.update(cx, |g, cx| g.reset(window, cx));
     }
 
     pub(crate) fn bot_templates_view(&mut self, cx: &mut Context<Self>) -> Div {
         let list = self.agents.bots.templates.clone();
-        self.bot_forms.templates.update(cx, |g, _| g.hand(list));
-        div().absolute().top(px(SHEET_TOP)).left_0().right_0().flex().justify_center().child(self.bot_forms.templates.clone())
+        self.bot_screens.bot_forms.templates.update(cx, |g, _| g.hand(list));
+        div().absolute().top(px(SHEET_TOP)).left_0().right_0().flex().justify_center().child(self.bot_screens.bot_forms.templates.clone())
     }
 
     pub(crate) fn on_gallery_event(&mut self, _: &Entity<TemplateGallery>, ev: &GalleryEvent, window: &mut Window, cx: &mut Context<Self>) {

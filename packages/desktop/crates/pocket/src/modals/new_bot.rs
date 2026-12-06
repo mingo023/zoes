@@ -404,11 +404,11 @@ impl Desktop {
     /// Empties the New bot form, or fills it from a one-member template.
     pub(crate) fn reset_new_bot(&mut self, seed: Option<&TemplateInfo>, window: &mut Window, cx: &mut Context<Self>) {
         let (draft, name) = seed.map(draft::seed).unwrap_or_default();
-        self.bot_forms.new_bot.update(cx, |f, cx| f.reset(draft, name, window, cx));
+        self.bot_screens.bot_forms.new_bot.update(cx, |f, cx| f.reset(draft, name, window, cx));
     }
 
     pub(crate) fn new_bot_view(&mut self, cx: &mut Context<Self>) -> Div {
-        let form = self.bot_forms.new_bot.clone();
+        let form = self.bot_screens.bot_forms.new_bot.clone();
         let (host, template) = {
             let f = form.read(cx);
             (f.host().map(str::to_string), f.draft.template.clone())
@@ -452,9 +452,9 @@ impl Desktop {
         let Some(draft) = roster.drafts.iter().find(|d| d.id == draft_id && d.status == "open") else { return };
         if let Some((p, name, soul)) = proposal::open(draft) {
             self.open(Overlay::NewBot, window, cx);
-            self.bot_forms.new_bot.update(cx, |f, cx| f.propose(p, name, soul, window, cx));
+            self.bot_screens.bot_forms.new_bot.update(cx, |f, cx| f.propose(p, name, soul, window, cx));
         } else if let Some((p, d, name)) = crate::modals::new_group::proposal::open(draft, &roster.bots) {
-            self.bot_groups.form.update(cx, |f, cx| f.propose(p, d, name, window, cx));
+            self.bot_screens.bot_groups.form.update(cx, |f, cx| f.propose(p, d, name, window, cx));
             self.open(Overlay::NewGroup, window, cx);
         }
     }
@@ -464,12 +464,12 @@ impl Desktop {
         if self.first_chat_reply(request, error, cx) {
             return true;
         }
-        let form = self.bot_forms.new_bot.clone();
+        let form = self.bot_screens.bot_forms.new_bot.clone();
         let name = form.read(cx).name(cx);
         match form.update(cx, |f, cx| f.reply(request, error, cx)) {
             Outcome::NotMine => return false,
             Outcome::Created => {
-                self.bot_list.update(cx, |l, _| l.await_created(&name));
+                self.bot_screens.bot_list.update(cx, |l, _| l.await_created(&name));
                 if self.overlay == Some(Overlay::NewBot) {
                     self.close_overlay(window, cx);
                 }

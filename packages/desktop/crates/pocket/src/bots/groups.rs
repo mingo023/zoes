@@ -44,13 +44,13 @@ impl Desktop {
     /// Saves group `group_id` as the template `name` (the group menu's Save as template… sheet).
     pub(crate) fn save_group_as_template(&mut self, group_id: &str, name: &str, cx: &mut Context<Self>) {
         let request = self.outbox.local.template_save(group_id, name);
-        self.bot_groups.saves.sent(request, name);
+        self.bot_screens.bot_groups.saves.sent(request, name);
         cx.notify();
     }
 
     /// Takes pocketd's reply to a Save as template: true when it landed and the toast shows.
     pub(crate) fn template_save_reply(&mut self, request: &str, error: Option<&BotError>, cx: &mut Context<Self>) -> bool {
-        let Some(name) = self.bot_groups.saves.answered(request, error.is_some()) else { return false };
+        let Some(name) = self.bot_screens.bot_groups.saves.answered(request, error.is_some()) else { return false };
         self.show_notice(Notice::TemplateSaved(name), cx);
         true
     }

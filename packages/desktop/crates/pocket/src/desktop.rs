@@ -110,10 +110,9 @@ pub struct Desktop {
     pub(crate) activity: Entity<Activity>,
     pub(crate) handoff: Entity<crate::handoff::HandoffState>,
     pub(crate) automations: Entity<Automations>,
-    pub(crate) bot_settings: Entity<crate::bot_settings::BotSettings>,
+    /// The bot screens: Bots sidebar, Bot Home, bot forms and sheets (one state struct, ADR 0003).
+    pub(crate) bot_screens: crate::bots::BotScreens,
     pub(crate) bots: Entity<crate::bots::Bots>,
-    pub(crate) bot_home: crate::bot_home::BotHome,
-    pub(crate) bot_list: Entity<crate::bots::list::BotList>,
     pub(crate) board: Entity<Board>,
     pub(crate) toasts: Entity<Toasts>,
     pub(crate) root: FocusHandle,
@@ -139,10 +138,6 @@ pub struct Desktop {
     pub(crate) preview: Entity<Previews>,
     pub(crate) new_form: Entity<new_session::NewForm>,
     pub(crate) repo_form: Entity<add_project::RepoForm>,
-    pub(crate) bot_forms: crate::modals::new_bot::BotForms,
-    pub(crate) first_chats: crate::bots::first_chat::progress::FirstChats,
-    pub(crate) bot_groups: crate::bots::groups::BotGroups,
-    pub(crate) save_template: crate::modals::save_template::SaveTemplate,
     pub(crate) host_finder: Entity<crate::modals::host_finder::HostFinder>,
     pub(crate) clone_form: Entity<clone_project::CloneForm>,
     pub(crate) pair: Entity<PairPhone>,
@@ -198,9 +193,7 @@ impl Desktop {
         let new_subs = Self::watch_new_form(&new_form, window, cx);
         let repo_form = cx.new(|cx| add_project::RepoForm::new(window, cx));
         let repo_subs = cx.subscribe_in(&repo_form, window, Self::on_repo_event);
-        let (bot_forms, bot_forms_subs) = crate::modals::new_bot::BotForms::new(window, cx);
-        let (bot_groups, bot_groups_subs) = crate::bots::groups::BotGroups::new(window, cx);
-        let (save_template, save_template_subs) = crate::modals::save_template::SaveTemplate::new(window, cx);
+        let (bot_screens, bot_screens_subs) = crate::bots::BotScreens::new(window, cx);
         let host_finder = cx.new(|cx| crate::modals::host_finder::HostFinder::new(cx));
         let host_finder_subs = cx.subscribe_in(&host_finder, window, Self::on_finder_event);
         let confirm = cx.new(|_| crate::modals::confirm::ConfirmSheet::default());
@@ -210,13 +203,8 @@ impl Desktop {
         let (geometry, geometry_subs) = Geometry::new(window, cx);
         let automations = cx.new(|cx| Automations::new(window, cx));
         let automations_subs = Self::watch_automations(&automations, window, cx);
-        let bot_settings = cx.new(|cx| crate::bot_settings::BotSettings::new(window, cx));
-        let bot_settings_subs = Self::watch_bot_settings(&bot_settings, window, cx);
         let bots = cx.new(|_| crate::bots::Bots::default());
         let bots_subs = Self::watch_bots(&bots, window, cx);
-        let (bot_home, bot_home_subs) = crate::bot_home::BotHome::new(window, cx);
-        let bot_list = cx.new(|_| crate::bots::list::BotList::default());
-        let bot_list_subs = Self::watch_bot_list(&bot_list, window, cx);
         let board_start = Self::board_start_hook(cx);
         let shortcut_record = Self::shortcut_record_hook(cx);
         let board = cx.new(|cx| Board::new(window, cx));
@@ -286,7 +274,7 @@ impl Desktop {
         _subs.extend(sidebar_subs);
         _subs.extend(settings_subs);
         _subs.extend(fleet_subs);
-        _subs.extend(bot_home_subs);
+        _subs.extend(bot_screens_subs);
         _subs.extend(chips_subs);
         _subs.extend(chat_subs);
         _subs.extend(chats_subs);
@@ -299,17 +287,12 @@ impl Desktop {
         _subs.extend(toasts_subs);
         _subs.extend(new_subs);
         _subs.push(repo_subs);
-        _subs.extend(bot_forms_subs);
-        _subs.extend(bot_groups_subs);
-        _subs.extend(save_template_subs);
         _subs.push(confirm_subs);
         _subs.push(host_finder_subs);
         _subs.push(clone_subs);
         _subs.extend(geometry_subs);
         _subs.extend(automations_subs);
-        _subs.extend(bot_settings_subs);
         _subs.extend(bots_subs);
-        _subs.extend(bot_list_subs);
         _subs.push(board_start);
         _subs.push(shortcut_record);
         _subs.push(board_subs);
@@ -360,16 +343,14 @@ impl Desktop {
             activity,
             handoff,
             automations,
-            bot_settings,
+            bot_screens,
             bots,
-            bot_list,
             board,
             palette,
             sidebar,
             spaces,
             settings,
             fleet,
-            bot_home,
             host_agents: HostAgents::new(links),
             registry,
             accounts: Accounts::default(),
@@ -387,10 +368,6 @@ impl Desktop {
             preview,
             new_form,
             repo_form,
-            bot_forms,
-            first_chats: Default::default(),
-            bot_groups,
-            save_template,
             host_finder,
             clone_form,
             pair,
@@ -614,7 +591,7 @@ impl Desktop {
             || self.sidebar.read(cx).menu_open(cx)
             || self.automations.read(cx).menu_open()
             || self.bots.read(cx).menu_open()
-            || self.bot_list.read(cx).menu_open()
+            || self.bot_screens.bot_list.read(cx).menu_open()
             || self.explorer.read(cx).menu_open()
             || self.terminal.menu.is_some()
             || self.accounts.menu.is_some()
@@ -635,7 +612,7 @@ impl Desktop {
         self.sidebar.update(cx, |s, cx| s.shut_menus(cx));
         self.automations.update(cx, |a, cx| a.shut_menu(cx));
         self.bots.update(cx, |b, cx| b.shut_menu(cx));
-        self.bot_list.update(cx, |l, cx| l.shut_menu(cx));
+        self.bot_screens.bot_list.update(cx, |l, cx| l.shut_menu(cx));
         self.board.update(cx, |b, _| b.close_menu());
         self.activity.update(cx, |a, _| a.menu = None);
         self.accounts.menu = None;
@@ -895,7 +872,7 @@ impl Render for Desktop {
                         was
                     })
                     || this.sidebar.update(cx, |s, cx| s.cancel_rename(cx))
-                    || this.bot_list.update(cx, |l, cx| l.cancel_rename(cx))
+                    || this.bot_screens.bot_list.update(cx, |l, cx| l.cancel_rename(cx))
                     || this.new_form.update(cx, |f, cx| f.close_picker(cx))
                     || this.escape_composer_menu(cx)
                     || this.inbox(cx).update(cx, |i, cx| i.cancel_reply(cx))
@@ -935,7 +912,7 @@ impl Render for Desktop {
                 .on_action(cx.listener(Self::settings_up))
                 .map(|root| pages::on_actions(root, cx))
                 .on_action(cx.listener(|this, _: &crate::bots::list::BotSettings, window, cx| {
-                    if let Some(bot) = this.bot_list.read(cx).selected().map(str::to_string) {
+                    if let Some(bot) = this.bot_screens.bot_list.read(cx).selected().map(str::to_string) {
                         this.open_bot_settings(&bot, window, cx);
                     }
                 }))
