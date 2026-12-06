@@ -216,4 +216,8 @@ pub(super) const STEPS: &[(&str, Step)] = &[
     // The Software house template with its members ticked (U3's fixture template).
     ("bots-group-template", |d, window, cx| d.open_new_group(Some("software-house".into()), window, cx)),
     ("bots-group-manage", |d, window, cx| d.manage_group("team-android", window, cx)),
+    // The row menu's Manage members… opens task 61's dialog on the group.
+    ("bots-group-menu-manage", |d, window, cx| d.group_action("team-android", crate::bots::roster::GroupAction::Members, window, cx)),
+    // The fixture acks template.save: the toast names the new template.
+    ("bots-template-saved", |d, _, cx| d.save_group_as_template("team-android", "Android crew", cx)),
 ];

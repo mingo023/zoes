@@ -278,6 +278,8 @@ pub(crate) fn bot_actions(paused: bool) -> [BotAction; 4] {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum GroupAction {
     Rename,
+    /// Opens the Manage members dialog on the group.
+    Members,
     /// Saves the group as a template, under a name the owner types.
     SaveTemplate,
     Delete,
@@ -287,6 +289,7 @@ impl GroupAction {
     pub(crate) fn label(self) -> &'static str {
         match self {
             GroupAction::Rename => "Rename…",
+            GroupAction::Members => "Manage members\u{2026}",
             GroupAction::SaveTemplate => "Save as template…",
             GroupAction::Delete => "Delete group",
         }
@@ -295,15 +298,16 @@ impl GroupAction {
     pub(crate) fn icon(self) -> &'static str {
         match self {
             GroupAction::Rename => "compose",
+            GroupAction::Members => "people",
             GroupAction::SaveTemplate => "copy",
             GroupAction::Delete => "trash",
         }
     }
 }
 
-/// A group's context menu, as the Projects sidebar's group menu: Rename, Save as template, Delete last.
-pub(crate) fn group_actions() -> [GroupAction; 3] {
-    [GroupAction::Rename, GroupAction::SaveTemplate, GroupAction::Delete]
+/// A group's context menu, as the Projects sidebar's group menu: Rename, Manage members, Save as template, Delete last.
+pub(crate) fn group_actions() -> [GroupAction; 4] {
+    [GroupAction::Rename, GroupAction::Members, GroupAction::SaveTemplate, GroupAction::Delete]
 }
 
 /// The name a rename sends: the typed one trimmed, unless it is blank or the name it already has.
@@ -561,7 +565,7 @@ mod tests {
     fn a_bot_menu_starts_with_rename_and_a_group_menu_offers_rename_then_delete() {
         assert_eq!(BotAction::Rename.label(), "Rename…");
         assert_eq!(BotAction::Rename.icon(), "compose");
-        assert_eq!(group_actions(), [GroupAction::Rename, GroupAction::SaveTemplate, GroupAction::Delete]);
+        assert_eq!(group_actions(), [GroupAction::Rename, GroupAction::Members, GroupAction::SaveTemplate, GroupAction::Delete]);
         assert_eq!(GroupAction::Rename.label(), "Rename…");
         assert_eq!(GroupAction::SaveTemplate.label(), "Save as template…");
         assert_eq!(GroupAction::SaveTemplate.icon(), "copy");
@@ -575,5 +579,14 @@ mod tests {
         assert_eq!(renamed("Planner", "Planner"), None);
         assert_eq!(renamed("Planner", " Planner "), None);
         assert_eq!(renamed("Planner", "   "), None);
+    }
+
+    #[test]
+    fn a_group_menu_offers_manage_members_right_after_rename() {
+        let menu = group_actions();
+        assert_eq!(menu[..2], [GroupAction::Rename, GroupAction::Members]);
+        assert_eq!(menu.last(), Some(&GroupAction::Delete));
+        assert_eq!(GroupAction::Members.label(), "Manage members\u{2026}");
+        assert_eq!(GroupAction::Members.icon(), "people");
     }
 }

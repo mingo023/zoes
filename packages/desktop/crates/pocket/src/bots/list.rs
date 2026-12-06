@@ -346,10 +346,11 @@ impl Desktop {
         }
     }
 
-    fn group_action(&mut self, group: &str, action: GroupAction, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn group_action(&mut self, group: &str, action: GroupAction, window: &mut Window, cx: &mut Context<Self>) {
         self.close_menus(cx);
         match action {
             GroupAction::Rename => self.start_bot_rename(Named::Group(group.to_string()), window, cx),
+            GroupAction::Members => self.manage_group(group, window, cx),
             GroupAction::SaveTemplate => self.ask_save_template(group, window, cx),
             GroupAction::Delete => self.ask(Confirm::DeleteGroup(group.to_string()), cx),
         }

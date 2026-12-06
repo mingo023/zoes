@@ -41,6 +41,9 @@ impl Desktop {
         if self.connector_form_reply(request, error, window, cx) {
             return;
         }
+        if self.template_save_reply(request, error, cx) {
+            return;
+        }
         if let Some(e) = error {
             self.fail(message(e), cx);
         }

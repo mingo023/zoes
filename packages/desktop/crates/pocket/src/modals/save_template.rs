@@ -50,7 +50,7 @@ impl Desktop {
     pub(crate) fn save_template(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(name) = template_name(&self.save_template.name.read(cx).value()) else { return };
         let group = self.save_template.group.clone();
-        self.outbox.local.template_save(&group, &name);
+        self.save_group_as_template(&group, &name, cx);
         self.close_overlay(window, cx);
     }
 
