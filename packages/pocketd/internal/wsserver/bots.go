@@ -81,6 +81,7 @@ func (c *conn) pushBots() {
 		c.pushSkills(b.ID)
 	}
 	c.pushTemplates("")
+	c.pushDrafts()
 }
 
 // projectPaths maps each listed project's id to its path.

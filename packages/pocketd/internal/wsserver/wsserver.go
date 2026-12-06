@@ -690,6 +690,8 @@ func (c *conn) dispatch(m proto.ClientMessage) error {
 		return c.botSkillVerb(m)
 	case "team.create", "team.reset", "team.delete":
 		return c.teamVerb(m)
+	case "draft.accept", "draft.dismiss":
+		return c.draftVerb(m)
 	case "bot.create", "bot.update", "bot.delete", "bot.open", "bot.file.read", "bot.file.write":
 		return c.botVerb(m)
 	case "bot.connector.set", "bot.connector.delete":

@@ -213,6 +213,8 @@ func serve(sock, handed string) error {
 	if err := botstore.MigrateTeams(botStore, house, time.Now().UnixMilli()); err != nil {
 		log.Printf("bots: migrating Teams: %v", err)
 	}
+	// An open proposal closes as expired after 14 days; clients hear of it with the next draft.list.
+	go botStore.ExpireDraftsEvery(ctx, time.Hour, func() int64 { return time.Now().UnixMilli() })
 	h := hub.New()
 	d := &daemon.Daemon{
 		Terminals: terminal.NewManager(),
