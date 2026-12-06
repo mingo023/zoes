@@ -49,11 +49,32 @@ type TemplateAutomation struct {
 	Webhook     bool            `json:"webhook,omitempty"`
 }
 
+// checkTemplate refuses a template whose lead is no member of it. A template may have no lead.
 func checkTemplate(t Template) error {
-	if !slices.ContainsFunc(t.Members, func(m TemplateMember) bool { return m.Key == t.Lead }) {
+	if t.Lead != "" && !slices.ContainsFunc(t.Members, func(m TemplateMember) bool { return m.Key == t.Lead }) {
 		return fmt.Errorf("template %s has no member %q to lead", t.ID, t.Lead)
 	}
 	return nil
+}
+
+// Without is t less the members whose keys omit names: what the owner kept in group.create. A key t has no member
+// for, or every member at once, can't be left out. Leaving out the lead leaves the group with no lead (a lead is
+// optional). t itself is not changed.
+func (t Template) Without(omit []string) (Template, error) {
+	for _, key := range omit {
+		if !slices.ContainsFunc(t.Members, func(m TemplateMember) bool { return m.Key == key }) {
+			return Template{}, fmt.Errorf("%s has no member %q", t.Name, key)
+		}
+	}
+	kept := slices.DeleteFunc(slices.Clone(t.Members), func(m TemplateMember) bool { return slices.Contains(omit, m.Key) })
+	if len(kept) == 0 {
+		return Template{}, fmt.Errorf("leaving out every member of %s leaves no group", t.Name)
+	}
+	if slices.Contains(omit, t.Lead) {
+		t.Lead = ""
+	}
+	t.Members = kept
+	return t, nil
 }
 
 // folderOf is where group id's folder goes: a Team ("team-…") keeps the teams/ folder 0.1.81 gave it, so
@@ -79,7 +100,11 @@ func (s *Store) CreateFromTemplate(t Template, groupID, projectID string, now in
 		if err != nil {
 			return err
 		}
-		if err := seedGroup(s.state, g, t.Notes); err != nil {
+		notes := t.Notes
+		if len(notes) == 0 { // a saved template keeps no notes; the group starts with the default ones
+			notes = []byte(groupNotes)
+		}
+		if err := seedGroup(s.state, g, notes); err != nil {
 			return err
 		}
 		made, err = s.populate(&g, t, now, true)
@@ -134,11 +159,17 @@ func (s *Store) populate(g *Group, t Template, now int64, create bool) ([]Bot, e
 			if err := insertBot(tx, &made[i]); err != nil {
 				return err
 			}
+			if err := approveSeeded(tx, made[i].ID, t.Members[i].Skills, now); err != nil {
+				return err
+			}
 		}
 		if err := addMembers(tx, g.ID, ids); err != nil {
 			return err
 		}
 		g.LeadBot = lead
+		if lead == "" { // a template may have no lead
+			return nil
+		}
 		return setLead(tx, g.ID, lead)
 	})
 	if err != nil {

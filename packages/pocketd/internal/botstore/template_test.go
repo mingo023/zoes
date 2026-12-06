@@ -280,3 +280,90 @@ func TestATemplateThatCantBeWrittenLeavesNoRow(t *testing.T) {
 		t.Fatalf("rows = %+v", rows)
 	}
 }
+
+// Leaving the Designer out of the Software house makes the other four, the PM leading; the template itself is
+// untouched.
+func TestAGroupFromATemplateLeavesOutTheMembersTheOwnerOmits(t *testing.T) {
+	f := newStore(t)
+	house := softwareHouse()
+	tpl, err := house.Without([]string{"designer"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	g, made, err := f.s.CreateFromTemplate(tpl, "", "p1", 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := keys(made); !slices.Equal(got, []string{"pm", "tech-lead", "qa", "devops"}) || g.LeadBot != made[0].ID {
+		t.Fatalf("keys %v lead %q", got, g.LeadBot)
+	}
+	if len(house.Members) != 5 {
+		t.Fatalf("Without changed the template: %d members", len(house.Members))
+	}
+}
+
+// A key the template has no member for, and every member at once, can't be left out.
+func TestLeavingOutAnUnknownMemberOrEveryoneIsRefused(t *testing.T) {
+	for _, omit := range [][]string{{"boss"}, {"tech-lead", "designer", "qa", "devops", "pm"}} {
+		if _, err := softwareHouse().Without(omit); err == nil {
+			t.Errorf("Without(%v) was allowed", omit)
+		}
+	}
+	noLead := softwareHouse()
+	noLead.Lead = ""
+	if _, err := noLead.Without([]string{"tech-lead", "designer", "qa", "devops", "pm"}); err == nil {
+		t.Error("left a template with no lead with no member")
+	}
+}
+
+// Leaving out the lead makes a group of the other members with no lead; the owner may pick one later.
+func TestLeavingOutTheLeadMakesAGroupWithNoLead(t *testing.T) {
+	f := newStore(t)
+	tpl, err := softwareHouse().Without([]string{"pm"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tpl.Lead != "" {
+		t.Fatalf("lead = %q", tpl.Lead)
+	}
+	g, made, err := f.s.CreateFromTemplate(tpl, "", "p1", 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if g.LeadBot != "" || len(made) != 4 {
+		t.Fatalf("lead %q, %d bots", g.LeadBot, len(made))
+	}
+}
+
+// A saved template with no lead and no notes makes a group with no lead and the default notes.
+func TestATemplateWithNoLeadMakesAGroupWithNoLeadAndDefaultNotes(t *testing.T) {
+	f := newStore(t)
+	tpl := softwareHouse()
+	tpl.Lead, tpl.Notes = "", nil
+	g, made, err := f.s.CreateFromTemplate(tpl, "", "", 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if g.LeadBot != "" || len(made) != 5 {
+		t.Fatalf("lead %q, %d bots", g.LeadBot, len(made))
+	}
+	if notes, _ := os.ReadFile(filepath.Join(GroupDir(f.state, g), "NOTES.md")); string(notes) != groupNotes {
+		t.Fatalf("notes = %q", notes)
+	}
+}
+
+// A template member's skills are approved as its bot is made: the owner chose them by choosing the template.
+func TestATemplateMembersSkillsAreApprovedAsItsBotIsMade(t *testing.T) {
+	f := newStore(t)
+	_, made, err := f.s.CreateFromTemplate(softwareHouse(), "", "p1", 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	skills, err := f.s.Skills(made[0].ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []Skill{{Name: "agency-process", Sha: SkillSHA([]byte("# Process")), Approved: true}}; !reflect.DeepEqual(skills, want) {
+		t.Fatalf("skills = %+v, want %+v", skills, want)
+	}
+}
