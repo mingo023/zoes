@@ -63,31 +63,6 @@ func TestABotDraftNeedsANameASoulAndSkillNamesThatStayInTheirFolder(t *testing.T
 	}
 }
 
-// A group draft needs two members with distinct keys, each an existing bot or a new one, and a lead (a member's key)
-// among them.
-func TestAGroupDraftNeedsTwoMembersThatExistAndALeadAmongThem(t *testing.T) {
-	f := newStore(t)
-	lead := f.bot(t, Bot{Name: "PM"})
-	seo := seoDraft()
-	ok := GroupDraft{Name: "Marketing", Lead: "pm", Members: []DraftMember{{Key: "pm", BotID: lead.ID}, {Key: "seo", Bot: &seo}}}
-	if _, err := f.s.ProposeGroup(lead.ID, ok, "why", 1); err != nil {
-		t.Fatal(err)
-	}
-	for name, g := range map[string]GroupDraft{
-		"one member":     {Name: "G", Lead: "pm", Members: []DraftMember{{Key: "pm", BotID: lead.ID}}},
-		"unknown bot":    {Name: "G", Lead: "pm", Members: []DraftMember{{Key: "pm", BotID: lead.ID}, {Key: "x", BotID: "bot_gone"}}},
-		"lead not in it": {Name: "G", Lead: "qa", Members: []DraftMember{{Key: "pm", BotID: lead.ID}, {Key: "seo", Bot: &seo}}},
-		"lead by name":   {Name: "G", Lead: "PM", Members: []DraftMember{{Key: "pm", BotID: lead.ID}, {Key: "seo", Bot: &seo}}},
-		"both kinds":     {Name: "G", Lead: "pm", Members: []DraftMember{{Key: "pm", BotID: lead.ID, Bot: &seo}, {Key: "seo", Bot: &seo}}},
-		"one key twice":  {Name: "G", Members: []DraftMember{{Key: "pm", BotID: lead.ID}, {Key: "pm", Bot: &seo}}},
-		"no name":        {Lead: "pm", Members: []DraftMember{{Key: "pm", BotID: lead.ID}, {Key: "seo", Bot: &seo}}},
-	} {
-		if _, err := f.s.ProposeGroup(lead.ID, g, "why", 1); err == nil {
-			t.Errorf("%s: proposed", name)
-		}
-	}
-}
-
 // Propose is the one way in: a skill draft is stored as its proposer sent it (slice D checks skills), and a kind
 // that is none of bot, group or skill is refused.
 func TestProposeStoresASkillDraftAndRefusesAKindThatIsNone(t *testing.T) {
@@ -149,20 +124,6 @@ func TestAnOpenDraftExpiresAfterFourteenDays(t *testing.T) {
 	}
 }
 
-func newMember(key, name string) DraftMember {
-	return DraftMember{Key: key, Bot: &BotDraft{Name: name, Soul: "You are " + name + "."}}
-}
-
-// groupEdits is g as draft.accept's edits: a DraftBody holding the group.
-func groupEdits(t *testing.T, g GroupDraft) json.RawMessage {
-	t.Helper()
-	raw, err := json.Marshal(map[string]any{"group": g})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return raw
-}
-
 func dirs(t *testing.T, path string) []string {
 	t.Helper()
 	es, err := os.ReadDir(path)
@@ -187,7 +148,7 @@ func TestAcceptingABotDraftMakesTheBotWithItsApprovedSkillsOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(res.BotIDs) != 1 || res.GroupID != "" {
+	if len(res.BotIDs) != 1 {
 		t.Fatalf("result = %+v", res)
 	}
 	b, err := f.s.Bot(res.BotIDs[0])
@@ -234,43 +195,11 @@ func TestEditsOfAnotherKindAreRefusedAndTheDraftStaysOpen(t *testing.T) {
 	}
 }
 
-// Accepting a group draft with one member removed makes the group, the kept new bots and the lead, once.
-func TestAcceptingAGroupDraftWithAMemberRemovedMakesTheGroupTheKeptBotsAndTheLead(t *testing.T) {
-	f := newStore(t)
-	lead := f.bot(t, Bot{Name: "Marketing lead"})
-	d, err := f.s.ProposeGroup(lead.ID, GroupDraft{Name: "Marketing", Lead: "lead",
-		Members: []DraftMember{{Key: "lead", BotID: lead.ID}, newMember("seo", "SEO"), newMember("content", "Content"), newMember("social", "Social")}}, "why", 1)
-	if err != nil {
-		t.Fatal(err)
-	}
-	g, _ := d.Group()
-	g.Members = g.Members[:3] // the owner drops Social
-	res, err := f.s.AcceptDraft(d.ID, groupEdits(t, g), 2)
-	if err != nil {
-		t.Fatal(err)
-	}
-	group, err := f.s.Group(res.GroupID)
-	if err != nil || group.Name != "Marketing" || group.LeadBot != lead.ID || group.GitHubIdentity != IdentityApp {
-		t.Fatalf("group = %+v, %v", group, err)
-	}
-	ms, _ := f.s.Members(group.ID)
-	if got := names(ms); !slices.Equal(got, []string{"Marketing lead", "SEO", "Content"}) {
-		t.Fatalf("members = %v", got)
-	}
-	if bs, _ := f.s.Bots(); len(bs) != 3 || len(res.BotIDs) != 2 {
-		t.Fatalf("bots = %v, made %v; want Social never made", names(bs), res.BotIDs)
-	}
-	if _, err := os.Stat(filepath.Join(GroupDir(f.state, group), "NOTES.md")); err != nil {
-		t.Fatalf("group folder: %v", err)
-	}
-}
-
-// Two clients accepting one draft at once: one makes the group and its bots, every other is refused as gone.
+// Two clients accepting one draft at once: one makes the bot, every other is refused as gone.
 func TestTwoClientsAcceptingOneDraftAtOnceMakeEachBotOnce(t *testing.T) {
 	f := newStore(t)
 	lead := f.bot(t, Bot{Name: "PM"})
-	d, _ := f.s.ProposeGroup(lead.ID, GroupDraft{Name: "Delivery", Lead: "pm",
-		Members: []DraftMember{{Key: "pm", BotID: lead.ID}, newMember("tl", "Tech Lead"), newMember("qa", "QA")}}, "why", 1)
+	d, _ := f.s.ProposeBot(lead.ID, seoDraft(), "why", 1)
 	const clients = 8
 	errs := make([]error, clients)
 	var start, done sync.WaitGroup
@@ -294,21 +223,19 @@ func TestTwoClientsAcceptingOneDraftAtOnceMakeEachBotOnce(t *testing.T) {
 			t.Fatalf("an accept failed with %v, want ErrDraftGone", err)
 		}
 	}
-	gs, _ := f.s.Groups()
 	bs, _ := f.s.Bots()
-	if won != 1 || len(gs) != 1 || len(bs) != 3 || len(dirs(t, filepath.Join(f.state, "bots"))) != 3 {
-		t.Fatalf("won %d, groups %d, bots %v, folders %v", won, len(gs), names(bs), dirs(t, filepath.Join(f.state, "bots")))
+	if won != 1 || len(bs) != 2 || len(dirs(t, filepath.Join(f.state, "bots"))) != 2 {
+		t.Fatalf("won %d, bots %v, folders %v", won, names(bs), dirs(t, filepath.Join(f.state, "bots")))
 	}
 }
 
-// An accept that fails half way (a new member's name was taken since) leaves no row and no folder, and the draft
+// An accept that fails half way (the new bot's name was taken since) leaves no row and no folder, and the draft
 // stays open, so the owner renames and accepts again.
 func TestAFailedAcceptLeavesNothingAndTheDraftOpen(t *testing.T) {
 	f := newStore(t)
 	lead := f.bot(t, Bot{Name: "PM"})
-	d, _ := f.s.ProposeGroup(lead.ID, GroupDraft{Name: "Delivery", Lead: "pm",
-		Members: []DraftMember{{Key: "pm", BotID: lead.ID}, newMember("tl", "Tech Lead"), newMember("qa", "QA")}}, "why", 1)
-	f.bot(t, Bot{Name: "qa"}) // made by hand after the proposal
+	d, _ := f.s.ProposeBot(lead.ID, seoDraft(), "why", 1)
+	f.bot(t, Bot{Name: "seo"}) // made by hand after the proposal
 	before := dirs(t, filepath.Join(f.state, "bots"))
 	if _, err := f.s.AcceptDraft(d.ID, nil, 2); !errors.Is(err, ErrNameTaken) {
 		t.Fatalf("accept = %v, want ErrNameTaken", err)
@@ -316,34 +243,25 @@ func TestAFailedAcceptLeavesNothingAndTheDraftOpen(t *testing.T) {
 	if after := dirs(t, filepath.Join(f.state, "bots")); !slices.Equal(before, after) {
 		t.Fatalf("bot folders %v after a failed accept, want %v", after, before)
 	}
-	if gs, _ := f.s.Groups(); len(gs) != 0 || len(dirs(t, filepath.Join(f.state, "groups"))) != 0 {
-		t.Fatalf("groups = %v after a failed accept", gs)
-	}
 	var skills int
 	f.db.QueryRow(`SELECT COUNT(*) FROM bot_skills`).Scan(&skills)
 	if ds, _ := f.s.Drafts(2); ds[0].Status != DraftOpen || skills != 0 {
 		t.Fatalf("draft = %s, skill rows %d; want open and none", ds[0].Status, skills)
 	}
-	g, _ := d.Group()
-	g.Members[2].Bot.Name = "QA 2"
-	if _, err := f.s.AcceptDraft(d.ID, groupEdits(t, g), 3); err != nil {
+	b := seoDraft()
+	b.Name += " 2"
+	edits, _ := json.Marshal(map[string]BotDraft{"bot": b})
+	if _, err := f.s.AcceptDraft(d.ID, edits, 3); err != nil {
 		t.Fatalf("accept after renaming = %v", err)
 	}
 }
 
-// A draft is refused from its fourteenth day, and an edit that removes the lead's member is refused.
-func TestAnExpiredDraftOrALeadWhoLeftCannotBeAccepted(t *testing.T) {
+// A draft is refused from its fourteenth day.
+func TestAnExpiredDraftCannotBeAccepted(t *testing.T) {
 	f := newStore(t)
 	lead := f.bot(t, Bot{Name: "PM"})
 	d, _ := f.s.ProposeBot(lead.ID, seoDraft(), "why", 0)
 	if _, err := f.s.AcceptDraft(d.ID, nil, 14*day); !errors.Is(err, ErrDraftGone) {
 		t.Fatalf("accepting on day 14 = %v, want ErrDraftGone", err)
-	}
-	gd, _ := f.s.ProposeGroup(lead.ID, GroupDraft{Name: "G", Lead: "pm",
-		Members: []DraftMember{{Key: "pm", BotID: lead.ID}, newMember("a", "A"), newMember("b", "B")}}, "why", 1)
-	g, _ := gd.Group()
-	g.Members = g.Members[1:]
-	if _, err := f.s.AcceptDraft(gd.ID, groupEdits(t, g), 2); !errors.Is(err, ErrNotMember) {
-		t.Fatalf("accept without the lead = %v, want ErrNotMember", err)
 	}
 }

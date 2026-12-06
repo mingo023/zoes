@@ -10,7 +10,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -18,7 +17,7 @@ import (
 
 // Draft kinds and states. A draft is open until the owner accepts or dismisses it, or DraftTTL passes.
 const (
-	DraftBot, DraftGroup, DraftSkill = "bot", "group", "skill"
+	DraftBot, DraftSkill = "bot", "skill"
 
 	DraftOpen, DraftAccepted, DraftDismissed, DraftExpired = "open", "accepted", "dismissed", "expired"
 
@@ -37,12 +36,10 @@ const (
 	maxDraftBody  = 64 << 10
 	maxSkills     = 20
 	maxConnectors = 20
-	minMembers    = 2
-	maxMembers    = 12
 )
 
 // Draft is a row of bot_drafts: something a bot proposed, waiting for the owner. Body is the JSON of the one field
-// of proto.DraftBody that Kind names (a BotDraft, GroupDraft or SkillDraft).
+// of proto.DraftBody that Kind names (a BotDraft or SkillDraft).
 type Draft struct {
 	ID, Proposer, Kind, Status, Why string // Proposer: the proposing bot's id (for a skill, the bot that gets it)
 	Body                            json.RawMessage
@@ -50,10 +47,9 @@ type Draft struct {
 	Result                          DraftResult
 }
 
-// DraftResult is what accepting a draft made: the new bots (for a skill, the bot that got it) and the new group.
+// DraftResult is what accepting a draft made: the new bot (for a skill, the bot that got it).
 type DraftResult struct {
-	BotIDs  []string `json:"botIds"`
-	GroupID string   `json:"groupId,omitempty"`
+	BotIDs []string `json:"botIds"`
 }
 
 // draftAcceptor makes what an open draft of one kind proposes from body (the draft as the owner accepts it),
@@ -62,7 +58,7 @@ type DraftResult struct {
 // one already in a folder goes into show instead, staged, and is put in place only once the rows commit.
 type draftAcceptor func(s *Store, tx *sql.Tx, proposer string, body json.RawMessage, now int64, show *[]stagedFile) (DraftResult, []string, error)
 
-// draftAcceptors by draft kind: task 17 adds DraftBot and DraftGroup, slice D adds DraftSkill from skills.go's init.
+// draftAcceptors by draft kind: task 17 adds DraftBot, slice D adds DraftSkill from skills.go's init.
 var draftAcceptors = map[string]draftAcceptor{}
 
 // SkillDraft is a skill a draft carries: its folder name under skills/ and its SKILL.md. Why is a skill draft's
@@ -81,31 +77,10 @@ type BotDraft struct {
 	Connectors []string     `json:"connectors"`
 }
 
-// DraftMember is one member of a proposed group: an existing bot (BotID) or a new one (Bot), never both. Key names
-// it inside the draft, so Lead still points at the same member after the owner removes another.
-type DraftMember struct {
-	Key   string    `json:"key"`
-	BotID string    `json:"botId,omitempty"`
-	Bot   *BotDraft `json:"bot,omitempty"`
-}
-
-// GroupDraft is a proposed group (W's proto.GroupDraft). Lead is a member's Key; "" proposes no lead.
-type GroupDraft struct {
-	Name    string        `json:"name"`
-	Members []DraftMember `json:"members"`
-	Lead    string        `json:"lead,omitempty"`
-}
-
 // Bot is d's body as a bot draft.
 func (d Draft) Bot() (BotDraft, error) {
 	var b BotDraft
 	return b, json.Unmarshal(d.Body, &b)
-}
-
-// Group is d's body as a group draft.
-func (d Draft) Group() (GroupDraft, error) {
-	var g GroupDraft
-	return g, json.Unmarshal(d.Body, &g)
 }
 
 var skillName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
@@ -154,60 +129,6 @@ func (b BotDraft) check() error {
 	return nil
 }
 
-// memberNames is the name of each member of g, in order: an existing bot's from q, a new one's from its draft.
-// A member with no key or a key used twice, one that is both or neither, an existing bot that is gone, or a new one
-// that can't be made is refused.
-func memberNames(q querier, g GroupDraft) ([]string, error) {
-	keys := map[string]bool{}
-	var out []string
-	for _, m := range g.Members {
-		switch {
-		case m.Key == "" || keys[m.Key]:
-			return nil, fmt.Errorf("each member needs a key of its own (%q)", m.Key)
-		case (m.BotID == "") == (m.Bot == nil):
-			return nil, errors.New("each member is either an existing bot or a new one")
-		case m.Bot != nil:
-			if err := m.Bot.check(); err != nil {
-				return nil, err
-			}
-			out = append(out, strings.TrimSpace(m.Bot.Name))
-		default:
-			var name string
-			if err := q.QueryRow(`SELECT name FROM bots WHERE id = ?`, m.BotID).Scan(&name); errors.Is(err, sql.ErrNoRows) {
-				return nil, fmt.Errorf("bot %s: %w", m.BotID, ErrUnknown)
-			} else if err != nil {
-				return nil, err
-			}
-			out = append(out, name)
-		}
-		keys[m.Key] = true
-	}
-	return out, nil
-}
-
-// check refuses a group draft no group could be made from; q reads the existing members.
-func (g GroupDraft) check(q querier) error {
-	if err := checkName("group", g.Name); err != nil {
-		return err
-	}
-	if len(g.Members) < minMembers || len(g.Members) > maxMembers {
-		return fmt.Errorf("a group has %d to %d bots", minMembers, maxMembers)
-	}
-	names, err := memberNames(q, g)
-	if err != nil {
-		return err
-	}
-	for i, n := range names {
-		if slices.ContainsFunc(names[:i], func(o string) bool { return strings.EqualFold(o, n) }) {
-			return fmt.Errorf("two members are called %s", n)
-		}
-	}
-	if g.Lead != "" && !slices.ContainsFunc(g.Members, func(m DraftMember) bool { return m.Key == g.Lead }) {
-		return fmt.Errorf("lead %s: %w", g.Lead, ErrNotMember)
-	}
-	return nil
-}
-
 // ProposeBot saves d, proposed by bot proposer for the reason why, as an open bot draft. No bot, folder or
 // permission changes.
 func (s *Store) ProposeBot(proposer string, d BotDraft, why string, now int64) (Draft, error) {
@@ -218,18 +139,8 @@ func (s *Store) ProposeBot(proposer string, d BotDraft, why string, now int64) (
 	return s.Propose(proposer, DraftBot, body, why, now)
 }
 
-// ProposeGroup saves d, proposed by bot proposer for the reason why, as an open group draft. Its existing members
-// must exist now.
-func (s *Store) ProposeGroup(proposer string, d GroupDraft, why string, now int64) (Draft, error) {
-	body, err := json.Marshal(d)
-	if err != nil {
-		return Draft{}, err
-	}
-	return s.Propose(proposer, DraftGroup, body, why, now)
-}
-
-// Propose saves body, proposed by bot proposer for the reason why, as an open draft of kind. A bot or group body
-// is checked here, under the store's lock, and stored in W's shape; a skill body is stored as sent (slice D's
+// Propose saves body, proposed by bot proposer for the reason why, as an open draft of kind. A bot body is checked
+// here, under the store's lock, and stored in W's shape; a skill body is stored as sent (slice D's
 // propose_skill checks it with CheckSkill, and its accept checks it again). Nothing but the draft changes.
 func (s *Store) Propose(proposer, kind string, body json.RawMessage, why string, now int64) (Draft, error) {
 	var check func() error
@@ -240,12 +151,6 @@ func (s *Store) Propose(proposer, kind string, body json.RawMessage, why string,
 			return Draft{}, fmt.Errorf("reading the bot draft: %w", err)
 		}
 		check, body = b.check, mustJSON(b)
-	case DraftGroup:
-		var g GroupDraft
-		if err := json.Unmarshal(body, &g); err != nil {
-			return Draft{}, fmt.Errorf("reading the group draft: %w", err)
-		}
-		check, body = func() error { return g.check(s.db) }, mustJSON(g)
 	case DraftSkill:
 	default:
 		return Draft{}, fmt.Errorf("%q isn't a kind of draft", kind)
@@ -359,10 +264,9 @@ func (s *Store) ExpireDraftsEvery(ctx context.Context, every time.Duration, cloc
 	}
 }
 
-// Bot and group drafts are accepted here; slice D registers DraftSkill from skills.go.
+// Bot drafts are accepted here; slice D registers DraftSkill from skills.go.
 func init() {
 	draftAcceptors[DraftBot] = acceptBot
-	draftAcceptors[DraftGroup] = acceptGroup
 }
 
 // AcceptDraft makes what open draft id proposes and closes the draft, all in one transaction: of two accepts of one
@@ -489,58 +393,4 @@ func (s *Store) makeDraftBot(tx *sql.Tx, d BotDraft, now int64) (Bot, []string, 
 		return Bot{}, made, err
 	}
 	return b, made, nil
-}
-
-// acceptGroup makes the group d proposes inside tx: its row and folder (by B's prepareGroup), each new member, the
-// members in order and the lead (checked by B's checkRoster once the new bots exist).
-func acceptGroup(s *Store, tx *sql.Tx, _ string, body json.RawMessage, now int64, _ *[]stagedFile) (DraftResult, []string, error) {
-	var d GroupDraft
-	if err := json.Unmarshal(body, &d); err != nil {
-		return DraftResult{}, nil, err
-	}
-	if err := d.check(tx); err != nil {
-		return DraftResult{}, nil, err
-	}
-	g, err := prepareGroup(tx, Group{Name: d.Name}, now)
-	if err != nil {
-		return DraftResult{}, nil, err
-	}
-	made := []string{GroupDir(s.state, g)}
-	if err := seedGroup(s.state, g, []byte(groupNotes)); err != nil {
-		return DraftResult{}, made, err
-	}
-	if err := insertGroup(tx, &g); err != nil {
-		return DraftResult{}, made, err
-	}
-	res := DraftResult{GroupID: g.ID}
-	ids := make([]string, 0, len(d.Members))
-	lead := ""
-	for _, m := range d.Members {
-		id := m.BotID
-		if m.Bot != nil {
-			b, dirs, err := s.makeDraftBot(tx, *m.Bot, now)
-			made = append(made, dirs...)
-			if err != nil {
-				return DraftResult{}, made, err
-			}
-			id = b.ID
-			res.BotIDs = append(res.BotIDs, id)
-		}
-		ids = append(ids, id)
-		if m.Key == d.Lead {
-			lead = id
-		}
-	}
-	if err := checkRoster(tx, ids, lead); err != nil {
-		return DraftResult{}, made, err
-	}
-	if err := addMembers(tx, g.ID, ids); err != nil {
-		return DraftResult{}, made, err
-	}
-	if lead != "" {
-		if err := setLead(tx, g.ID, lead); err != nil {
-			return DraftResult{}, made, err
-		}
-	}
-	return res, made, nil
 }

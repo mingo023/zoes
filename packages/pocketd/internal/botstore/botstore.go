@@ -60,13 +60,14 @@ type Bot struct {
 	Position                                       int
 }
 
-// Group is a row of bot_groups: bots working together, with a lead and a shared folder.
+// Group is a row of bot_groups: an optional container of bots, with a shared folder, a GitHub identity and the
+// template it came from. It decides nothing about who hands work to whom.
 type Group struct {
-	ID, Name, Project, Template, LeadBot, GitHubIdentity string
-	Folder                                               string // relative to state/
-	PM, Terminal                                         string // compat: the lead's current session, for team.list
-	CreatedAt                                            int64
-	Position                                             int
+	ID, Name, Project, Template, GitHubIdentity string
+	Folder                                      string // relative to state/
+	PM, Terminal                                string // compat: its PM bot's current session, for team.list
+	CreatedAt                                   int64
+	Position                                    int
 }
 
 // Member is a row of group_members.
@@ -370,8 +371,7 @@ func updateOne(q querier, query string, args ...any) error {
 	return nil
 }
 
-// DeleteBot moves bot id's folder to the trash and deletes it; it leaves its groups, and a group it led has
-// no lead. Its runs' records stay: a guard reading one fails closed.
+// DeleteBot moves bot id's folder to the trash and deletes it; it leaves its groups. Its runs' records stay: a guard reading one fails closed.
 func (s *Store) DeleteBot(id string) error {
 	return s.change(func() error {
 		if _, err := s.Bot(id); err != nil {
@@ -407,11 +407,11 @@ func uniqueName(q querier, base string, taken []string) (string, error) {
 	}
 }
 
-const groupCols = `g.id, g.name, COALESCE(g.project_id, ''), g.template, COALESCE(g.lead_bot, ''), g.github_identity, g.folder, g.pm, g.terminal, g.created_at, g.position`
+const groupCols = `g.id, g.name, COALESCE(g.project_id, ''), g.template, g.github_identity, g.folder, g.pm, g.terminal, g.created_at, g.position`
 
 func scanGroup(row scanner) (Group, error) {
 	var g Group
-	err := row.Scan(&g.ID, &g.Name, &g.Project, &g.Template, &g.LeadBot, &g.GitHubIdentity, &g.Folder, &g.PM, &g.Terminal, &g.CreatedAt, &g.Position)
+	err := row.Scan(&g.ID, &g.Name, &g.Project, &g.Template, &g.GitHubIdentity, &g.Folder, &g.PM, &g.Terminal, &g.CreatedAt, &g.Position)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Group{}, ErrUnknown
 	}
@@ -458,7 +458,7 @@ func (s *Store) Members(groupID string) ([]Bot, error) {
 func prepareGroup(q querier, g Group, now int64) (Group, error) {
 	g.ID, g.Name = cmp.Or(g.ID, NewID("grp_", 10)), strings.TrimSpace(g.Name)
 	g.Folder, g.GitHubIdentity = cmp.Or(g.Folder, "groups/"+g.ID), cmp.Or(g.GitHubIdentity, IdentityApp)
-	g.LeadBot, g.CreatedAt = "", now
+	g.CreatedAt = now
 	switch {
 	case g.Name == "":
 		return Group{}, errors.New("a group needs a name")
@@ -497,25 +497,9 @@ func addMembers(q querier, group string, ids []string) error {
 	return nil
 }
 
-// setLead makes bot the lead of group; ErrNotMember when it isn't in it.
-func setLead(q querier, group, bot string) error {
-	err := updateOne(q, `UPDATE bot_groups SET lead_bot = ? WHERE id = ? AND EXISTS (SELECT 1 FROM group_members WHERE group_id = ? AND bot_id = ?)`, bot, group, group, bot)
-	if !errors.Is(err, ErrUnknown) {
-		return err
-	}
-	var ok bool
-	if err := q.QueryRow(`SELECT EXISTS (SELECT 1 FROM bot_groups WHERE id = ?)`, group).Scan(&ok); err != nil {
-		return err
-	} else if !ok {
-		return ErrUnknown
-	}
-	return ErrNotMember
-}
-
-// CreateGroup makes group g with members, in order, and g.LeadBot (one of them) as its lead. Its folder is
-// made with NOTES.md; one already there keeps what it holds.
+// CreateGroup makes group g with members, in order. Its folder is made with NOTES.md; one already there keeps what
+// it holds.
 func (s *Store) CreateGroup(g Group, members []string, now int64) (Group, error) {
-	lead := g.LeadBot
 	err := s.change(func() error {
 		var err error
 		if g, err = prepareGroup(s.db, g, now); err != nil {
@@ -528,11 +512,7 @@ func (s *Store) CreateGroup(g Group, members []string, now int64) (Group, error)
 			if err := insertGroup(tx, &g); err != nil {
 				return err
 			}
-			if err := addMembers(tx, g.ID, members); err != nil || lead == "" {
-				return err
-			}
-			g.LeadBot = lead
-			return setLead(tx, g.ID, lead)
+			return addMembers(tx, g.ID, members)
 		})
 	})
 	if err != nil {
@@ -541,12 +521,7 @@ func (s *Store) CreateGroup(g Group, members []string, now int64) (Group, error)
 	return g, nil
 }
 
-// SetLead makes bot botID, a member, group groupID's lead.
-func (s *Store) SetLead(groupID, botID string) error {
-	return s.change(func() error { return setLead(s.db, groupID, botID) })
-}
-
-// SetGroupSession records the lead's current session of group groupID, which team.list shows as its PM.
+// SetGroupSession records its PM bot's current session of group groupID, which team.list shows as its PM.
 func (s *Store) SetGroupSession(groupID, pm, terminal string) error {
 	return s.change(func() error {
 		return updateOne(s.db, `UPDATE bot_groups SET pm = ?, terminal = ? WHERE id = ?`, pm, terminal, groupID)

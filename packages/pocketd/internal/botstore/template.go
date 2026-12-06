@@ -14,16 +14,19 @@ import (
 	"strings"
 )
 
-// Template is a packaged group: its members, which one leads, the group's GitHub identity and the seed of
-// its NOTES.md. A group made from it keeps its id as provenance only.
+// Template is a packaged group: its members, the group's GitHub identity and the seed of its NOTES.md. A group
+// made from it keeps its id as provenance only.
 type Template struct {
 	ID, Name    string
 	Description string // what it does, for the gallery; optional
-	Lead        string // member key of the lead; "" for none
 	Identity    string // group default: "app" or "owner"
 	Notes       []byte // NOTES.md seed; a saved template has none
 	Members     []TemplateMember
 }
+
+// PMKey is the template key of a Software house's PM: the bot a 0.1.81 Team's PM session belongs to, and the one
+// the legacy team.* verbs talk to.
+const PMKey = "pm"
 
 // TemplateMember is one bot of a template, by its key ("pm", "tech-lead").
 type TemplateMember struct {
@@ -49,17 +52,9 @@ type TemplateAutomation struct {
 	Webhook     bool            `json:"webhook,omitempty"`
 }
 
-// checkTemplate refuses a template whose lead is no member of it. A template may have no lead.
-func checkTemplate(t Template) error {
-	if t.Lead != "" && !slices.ContainsFunc(t.Members, func(m TemplateMember) bool { return m.Key == t.Lead }) {
-		return fmt.Errorf("template %s has no member %q to lead", t.ID, t.Lead)
-	}
-	return nil
-}
-
 // Without is t less the members whose keys omit names: what the owner kept in group.create. A key t has no member
-// for, or every member at once, can't be left out. Leaving out the lead leaves the group with no lead (a lead is
-// optional). t itself is not changed.
+// for, or every member at once, can't be left out. t itself is not
+// changed.
 func (t Template) Without(omit []string) (Template, error) {
 	for _, key := range omit {
 		if !slices.ContainsFunc(t.Members, func(m TemplateMember) bool { return m.Key == key }) {
@@ -69,9 +64,6 @@ func (t Template) Without(omit []string) (Template, error) {
 	kept := slices.DeleteFunc(slices.Clone(t.Members), func(m TemplateMember) bool { return slices.Contains(omit, m.Key) })
 	if len(kept) == 0 {
 		return Template{}, fmt.Errorf("leaving out every member of %s leaves no group", t.Name)
-	}
-	if slices.Contains(omit, t.Lead) {
-		t.Lead = ""
 	}
 	t.Members = kept
 	return t, nil
@@ -87,7 +79,7 @@ func folderOf(id string) string {
 }
 
 // CreateFromTemplate makes group groupID ("" picks an id) from t, in project projectID ("" none): one bot
-// per member, named the member's name or the first free "Name 2", the lead set, every folder seeded.
+// per member, named the member's name or the first free "Name 2", every folder seeded.
 func (s *Store) CreateFromTemplate(t Template, groupID, projectID string, now int64) (Group, []Bot, error) {
 	return s.createFromTemplate(t, groupID, projectID, now, true)
 }
@@ -102,9 +94,6 @@ func (s *Store) createFromTemplate(t Template, groupID, projectID string, now in
 	var g Group
 	var made []Bot
 	err := s.change(func() error {
-		if err := checkTemplate(t); err != nil {
-			return err
-		}
 		var err error
 		g, err = prepareGroup(s.db, Group{ID: groupID, Name: t.Name, Project: projectID, Template: t.ID, GitHubIdentity: t.Identity, Folder: folderOf(groupID)}, now)
 		if err != nil {
@@ -127,12 +116,11 @@ func (s *Store) createFromTemplate(t Template, groupID, projectID string, now in
 }
 
 // populate makes t's bots in group g (first_run set when firstRun), seeds their folders, and in one transaction
-// writes them, their membership and the lead (and g itself when create). A group with a session (a 0.1.81 Team's PM) gives it to
-// its lead as the lead's home chat. On failure the new bots' folders are removed.
+// writes them and their membership (and g itself when create). A group with a session (a 0.1.81 Team's PM) gives it
+// to its PMKey member as that bot's home chat. On failure the new bots' folders are removed.
 func (s *Store) populate(g *Group, t Template, now int64, create, firstRun bool) ([]Bot, error) {
 	var made []Bot
 	var taken, ids []string
-	lead := ""
 	for _, m := range t.Members {
 		name, err := uniqueName(s.db, m.Name, taken)
 		if err != nil {
@@ -143,8 +131,8 @@ func (s *Store) populate(g *Group, t Template, now int64, create, firstRun bool)
 		if err != nil {
 			return nil, fmt.Errorf("template %s, member %s: %w", t.ID, m.Key, err)
 		}
-		if m.Key == t.Lead {
-			lead, b.Terminal = b.ID, g.Terminal // a new group has none; a 0.1.81 Team's PM session is its lead's
+		if m.Key == PMKey {
+			b.Terminal = g.Terminal // a new group has none; a 0.1.81 Team's PM session is its PM bot's
 		}
 		taken, ids, made = append(taken, name), append(ids, b.ID), append(made, b)
 	}
@@ -173,14 +161,7 @@ func (s *Store) populate(g *Group, t Template, now int64, create, firstRun bool)
 				return err
 			}
 		}
-		if err := addMembers(tx, g.ID, ids); err != nil {
-			return err
-		}
-		g.LeadBot = lead
-		if lead == "" { // a template may have no lead
-			return nil
-		}
-		return setLead(tx, g.ID, lead)
+		return addMembers(tx, g.ID, ids)
 	})
 	if err != nil {
 		undo()
@@ -215,7 +196,7 @@ func memberKey(b Bot, taken []string) string {
 
 // TemplateOf is what saving group id as a template keeps (decision 21): per member, in order, a key, its name,
 // model, effort, access, tools, SOUL.md, approved skills (the bytes approved, unchanged since) and connector names;
-// the lead's key and the group's identity default; the group's name. It never reads MEMORY.md, memory/, NOTES.md,
+// the group's identity default; the group's name. It never reads MEMORY.md, memory/, NOTES.md,
 // drafts, connector configs or secrets, nor any session. ids are the members' bot ids, in t.Members' order. The
 // template has no id, description or automations yet (the caller adds them).
 func (s *Store) TemplateOf(id string) (t Template, ids []string, err error) {
@@ -257,9 +238,6 @@ func (s *Store) TemplateOf(id string) (t Template, ids []string, err error) {
 		t.Members = append(t.Members, TemplateMember{Key: key, Name: b.Name, Model: b.Model, Effort: b.Effort, Access: b.Access,
 			Tools: slices.Clone(b.Tools), DisallowedTools: slices.Clone(b.DisallowedTools), Soul: soul, Skills: skills,
 			Connectors: connectors})
-		if b.ID == g.LeadBot {
-			t.Lead = key
-		}
 		ids = append(ids, b.ID)
 	}
 	return t, ids, nil

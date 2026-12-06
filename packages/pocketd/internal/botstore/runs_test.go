@@ -12,7 +12,7 @@ func house(t *testing.T, f *fixture) (Group, Bot, Bot) {
 	t.Helper()
 	pm := f.bot(t, Bot{Name: "PM", TemplateKey: "pm", Access: "ask", Project: "p1"})
 	tl := f.bot(t, Bot{Name: "Tech Lead", TemplateKey: "tech-lead", Access: "full", Tools: []string{"Read", "Grep", "Bash"}, Project: "p1"})
-	return f.group(t, Group{ID: "team-a", Name: "House", Project: "p1", Folder: "teams/team-a", LeadBot: pm.ID}, pm, tl), pm, tl
+	return f.group(t, Group{ID: "team-a", Name: "House", Project: "p1", Folder: "teams/team-a"}, pm, tl), pm, tl
 }
 
 func (f *fixture) run(t *testing.T, spec RunSpec, sid string) Run {

@@ -51,14 +51,6 @@ func acceptCases() []acceptCase {
 		edits: mustJSON(map[string]BotDraft{"bot": {Name: "SEO", Soul: "You audit the shop.",
 			Skills: []SkillDraft{{Name: "audit-checklist", Body: "# Audit v2\n"}}}}),
 	}, {
-		name: "group draft with PM and two new bots, one the lead",
-		propose: func(s *Store, pm string) (Draft, error) {
-			return s.ProposeGroup(pm, GroupDraft{Name: "Delivery", Lead: "tl",
-				Members: []DraftMember{{Key: "pm", BotID: pm}, newMember("tl", "Tech Lead"), newMember("qa", "QA")}}, "why", 1)
-		},
-		edits: mustJSON(map[string]GroupDraft{"group": {Name: "Delivery", Lead: "qa",
-			Members: []DraftMember{newMember("tl", "Tech Lead"), newMember("qa", "QA Lead")}}}),
-	}, {
 		name:    "skill draft for a new skill",
 		propose: skill("weekly-report", "List the pages that fell."),
 		edits:   mustJSON(map[string]SkillDraft{"skill": {Name: "weekly-report", Body: "List the pages that rose."}}),
@@ -127,14 +119,10 @@ func picture(t *testing.T, f *fixture) []string {
 		named[a] = "bot:" + b
 		out = append(out, "bot "+b+" first_run="+c)
 	})
-	var groups [][2]string
-	each(`SELECT id, name, folder, COALESCE(lead_bot, '') FROM bot_groups`, []any{&a, &b, &c, &d}, func() {
+	each(`SELECT id, name, folder, '' FROM bot_groups`, []any{&a, &b, &c, &d}, func() {
 		named[a], named[c] = "group:"+b, "group:"+b
-		groups = append(groups, [2]string{b, d})
+		out = append(out, "group "+b)
 	})
-	for _, g := range groups {
-		out = append(out, "group "+g[0]+" lead="+name(g[1]))
-	}
 	each(`SELECT group_id, bot_id, position, '' FROM group_members`, []any{&a, &b, &c, &d}, func() {
 		out = append(out, "member "+name(a)+" #"+c+" "+name(b))
 	})
@@ -297,10 +285,10 @@ func TestAnAcceptFailingAtAnyWriteLeavesNothingAndARetryMakesOneSet(t *testing.T
 	}
 }
 
-// Promise 2 at a folder: a group accept whose new bot's folder can't be made (state/bots refuses it, after the
-// group's folder was made) leaves no group folder, no row, and the draft open; once it can, a retry makes one set.
-func TestAGroupAcceptWhoseBotFolderCantBeMadeLeavesNoGroupFolder(t *testing.T) {
-	c := acceptCases()[1]
+// Promise 2 at a folder: a bot accept whose folder can't be made (state/bots refuses it) leaves no folder, no row,
+// and the draft open; once it can, a retry makes one set.
+func TestABotAcceptWhoseFolderCantBeMadeLeavesNothing(t *testing.T) {
+	c := acceptCases()[0]
 	want := c.accepted(t, nil)
 	f, d := c.setup(t)
 	before := picture(t, f)

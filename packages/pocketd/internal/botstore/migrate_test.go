@@ -47,7 +47,7 @@ func TestATeamFrom0181GetsItsBotsWithThePMLeadingOnItsSession(t *testing.T) {
 	}
 	ms, _ := f.s.Members("team-a")
 	g, _ := f.s.Group("team-a")
-	if !reflect.DeepEqual(keys(ms), []string{"pm", "tech-lead", "designer", "qa", "devops"}) || g.LeadBot != ms[0].ID {
+	if !reflect.DeepEqual(keys(ms), []string{"pm", "tech-lead", "designer", "qa", "devops"}) {
 		t.Fatalf("%+v %+v", g, ms)
 	}
 	if ms[0].Terminal != "term-1" || ms[1].Terminal != "" || ms[0].Project != "p1" {
@@ -108,7 +108,7 @@ VALUES ('team-onmain', 'p1', 'software-house', 'agent-2', 'term-2', 12, 0)`); er
 		t.Fatalf("the Team made on main is not a group after the upgrade: %v", err)
 	}
 	ms, _ := f.s.Members(g.ID)
-	if !reflect.DeepEqual(keys(ms), []string{"pm", "tech-lead", "designer", "qa", "devops"}) || g.LeadBot != ms[0].ID || ms[0].Terminal != "term-2" {
+	if !reflect.DeepEqual(keys(ms), []string{"pm", "tech-lead", "designer", "qa", "devops"}) || ms[0].Terminal != "term-2" {
 		t.Fatalf("%+v %+v", g, ms)
 	}
 	if g.Name != "Software house" || g.Folder != "teams/team-onmain" || g.PM != "agent-2" || g.Project != "p1" {

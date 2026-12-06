@@ -11,7 +11,7 @@ import (
 	"testing"
 )
 
-// softwareHouse is a template shaped like the shipped one: five members, the PM leading.
+// softwareHouse is a template shaped like the shipped one: five members, the PM first.
 func softwareHouse() Template {
 	m := func(key, name string) TemplateMember {
 		return TemplateMember{Key: key, Name: name, Access: "full", Soul: []byte("I am the " + key + ".")}
@@ -19,7 +19,7 @@ func softwareHouse() Template {
 	pm, tl := m("pm", "PM"), m("tech-lead", "Tech Lead")
 	pm.Skills = map[string][]byte{"agency-process/SKILL.md": []byte("# Process")}
 	tl.Model, tl.Tools = "opus", []string{"Read", "Bash"}
-	return Template{ID: "software-house", Name: "Software house", Lead: "pm", Identity: "app", Notes: []byte("# Notes\n"),
+	return Template{ID: "software-house", Name: "Software house", Identity: "app", Notes: []byte("# Notes\n"),
 		Members: []TemplateMember{pm, tl, m("designer", "Designer"), m("qa", "QA"), m("devops", "DevOps")}}
 }
 
@@ -31,14 +31,14 @@ func keys(bs []Bot) []string {
 	return out
 }
 
-// A group from a template has one bot per member, in order, the PM as lead, and every folder seeded.
-func TestAGroupFromATemplateHasOneBotPerMemberAndItsLead(t *testing.T) {
+// A group from a template has one bot per member, in order, and every folder seeded.
+func TestAGroupFromATemplateHasOneBotPerMember(t *testing.T) {
 	f := newStore(t)
 	g, made, err := f.s.CreateFromTemplate(softwareHouse(), "team-a", "p1", 7)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if g.Folder != "teams/team-a" || g.Template != "software-house" || g.Name != "Software house" || g.GitHubIdentity != "app" || g.LeadBot != made[0].ID {
+	if g.Folder != "teams/team-a" || g.Template != "software-house" || g.Name != "Software house" || g.GitHubIdentity != "app" {
 		t.Fatalf("%+v", g)
 	}
 	ms, _ := f.s.Members("team-a")
@@ -75,35 +75,13 @@ func TestASecondGroupFromTheTemplateNamesItsBotsAfterTheFirst(t *testing.T) {
 	}
 }
 
-// A template whose lead is no member is refused and leaves no row and no folder.
-func TestATemplateWithNoLeadMemberMakesNothing(t *testing.T) {
-	f := newStore(t)
-	tpl := softwareHouse()
-	tpl.Lead = "boss"
-	if _, _, err := f.s.CreateFromTemplate(tpl, "team-a", "p1", 7); err == nil {
-		t.Fatal("made a group with no lead")
-	}
-	if bs, _ := f.s.Bots(); len(bs) != 0 {
-		t.Fatal(names(bs))
-	}
-	if gs, _ := f.s.Groups(); len(gs) != 0 {
-		t.Fatalf("%+v", gs)
-	}
-	if entries, _ := os.ReadDir(f.state); len(entries) != 0 {
-		t.Fatalf("left %v", entries)
-	}
-}
-
-// Saving a group as a template keeps each member's soul, approved skills, settings and connector names, and the
-// lead, and none of its memory, notes, unapproved skills or connector configs.
-func TestAGroupSavedAsATemplateKeepsSoulsApprovedSkillsAndTheLeadButNoMemoryOrNotes(t *testing.T) {
+// Saving a group as a template keeps each member's soul, approved skills, settings and connector names, and none of
+// its memory, notes, unapproved skills or connector configs.
+func TestAGroupSavedAsATemplateKeepsSoulsAndApprovedSkillsButNoMemoryOrNotes(t *testing.T) {
 	f := newStore(t)
 	seo := f.bot(t, Bot{Name: "SEO watcher", Model: "sonnet", Effort: "high", Access: "edits", Tools: []string{"Read", "WebFetch"}})
 	content := f.bot(t, Bot{Name: "Content", Access: "ask"})
 	g := f.group(t, Group{Name: "Marketing", GitHubIdentity: IdentityOwner}, seo, content)
-	if err := f.s.SetLead(g.ID, seo.ID); err != nil {
-		t.Fatal(err)
-	}
 	write := func(path, body string) {
 		t.Helper()
 		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
@@ -130,8 +108,8 @@ func TestAGroupSavedAsATemplateKeepsSoulsApprovedSkillsAndTheLeadButNoMemoryOrNo
 	if err != nil {
 		t.Fatal(err)
 	}
-	if tpl.ID != "" || tpl.Name != "Marketing" || tpl.Lead != "seo-watcher" || tpl.Identity != IdentityOwner || tpl.Notes != nil {
-		t.Fatalf("id %q name %q lead %q identity %q notes %q", tpl.ID, tpl.Name, tpl.Lead, tpl.Identity, tpl.Notes)
+	if tpl.ID != "" || tpl.Name != "Marketing" || tpl.Identity != IdentityOwner || tpl.Notes != nil {
+		t.Fatalf("id %q name %q identity %q notes %q", tpl.ID, tpl.Name, tpl.Identity, tpl.Notes)
 	}
 	if !slices.Equal(ids, []string{seo.ID, content.ID}) || len(tpl.Members) != 2 {
 		t.Fatalf("ids %v, members %+v", ids, tpl.Members)
@@ -164,7 +142,7 @@ func TestAGroupSavedAsATemplateKeepsSoulsApprovedSkillsAndTheLeadButNoMemoryOrNo
 	}
 }
 
-// A group made from a template saves under its members' own keys, with the same lead.
+// A group made from a template saves under its members' own keys.
 func TestAGroupFromATemplateSavesUnderItsOwnMemberKeys(t *testing.T) {
 	f := newStore(t)
 	g, _, err := f.s.CreateFromTemplate(softwareHouse(), "", "p1", 7)
@@ -179,8 +157,8 @@ func TestAGroupFromATemplateSavesUnderItsOwnMemberKeys(t *testing.T) {
 	for _, m := range tpl.Members {
 		got = append(got, m.Key)
 	}
-	if !slices.Equal(got, []string{"pm", "tech-lead", "designer", "qa", "devops"}) || tpl.Lead != "pm" || tpl.Identity != "app" {
-		t.Fatalf("keys %v lead %q identity %q", got, tpl.Lead, tpl.Identity)
+	if !slices.Equal(got, []string{"pm", "tech-lead", "designer", "qa", "devops"}) || tpl.Identity != "app" {
+		t.Fatalf("keys %v identity %q", got, tpl.Identity)
 	}
 }
 
@@ -281,8 +259,7 @@ func TestATemplateThatCantBeWrittenLeavesNoRow(t *testing.T) {
 	}
 }
 
-// Leaving the Designer out of the Software house makes the other four, the PM leading; the template itself is
-// untouched.
+// Leaving the Designer out of the Software house makes the other four; the template itself is untouched.
 func TestAGroupFromATemplateLeavesOutTheMembersTheOwnerOmits(t *testing.T) {
 	f := newStore(t)
 	house := softwareHouse()
@@ -294,8 +271,8 @@ func TestAGroupFromATemplateLeavesOutTheMembersTheOwnerOmits(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := keys(made); !slices.Equal(got, []string{"pm", "tech-lead", "qa", "devops"}) || g.LeadBot != made[0].ID {
-		t.Fatalf("keys %v lead %q", got, g.LeadBot)
+	if got := keys(made); !slices.Equal(got, []string{"pm", "tech-lead", "qa", "devops"}) || g.Template != house.ID {
+		t.Fatalf("keys %v template %q", got, g.Template)
 	}
 	if len(house.Members) != 5 {
 		t.Fatalf("Without changed the template: %d members", len(house.Members))
@@ -309,43 +286,35 @@ func TestLeavingOutAnUnknownMemberOrEveryoneIsRefused(t *testing.T) {
 			t.Errorf("Without(%v) was allowed", omit)
 		}
 	}
-	noLead := softwareHouse()
-	noLead.Lead = ""
-	if _, err := noLead.Without([]string{"tech-lead", "designer", "qa", "devops", "pm"}); err == nil {
-		t.Error("left a template with no lead with no member")
-	}
 }
 
-// Leaving out the lead makes a group of the other members with no lead; the owner may pick one later.
-func TestLeavingOutTheLeadMakesAGroupWithNoLead(t *testing.T) {
+// Leaving out the PM makes a group of the other members.
+func TestLeavingOutThePMMakesAGroupOfTheOthers(t *testing.T) {
 	f := newStore(t)
 	tpl, err := softwareHouse().Without([]string{"pm"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if tpl.Lead != "" {
-		t.Fatalf("lead = %q", tpl.Lead)
-	}
-	g, made, err := f.s.CreateFromTemplate(tpl, "", "p1", 7)
+	_, made, err := f.s.CreateFromTemplate(tpl, "", "p1", 7)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if g.LeadBot != "" || len(made) != 4 {
-		t.Fatalf("lead %q, %d bots", g.LeadBot, len(made))
+	if got := keys(made); !slices.Equal(got, []string{"tech-lead", "designer", "qa", "devops"}) {
+		t.Fatalf("keys %v", got)
 	}
 }
 
-// A saved template with no lead and no notes makes a group with no lead and the default notes.
-func TestATemplateWithNoLeadMakesAGroupWithNoLeadAndDefaultNotes(t *testing.T) {
+// A saved template with no notes makes a group with the default notes.
+func TestATemplateWithNoNotesMakesAGroupWithDefaultNotes(t *testing.T) {
 	f := newStore(t)
 	tpl := softwareHouse()
-	tpl.Lead, tpl.Notes = "", nil
+	tpl.Notes = nil
 	g, made, err := f.s.CreateFromTemplate(tpl, "", "", 7)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if g.LeadBot != "" || len(made) != 5 {
-		t.Fatalf("lead %q, %d bots", g.LeadBot, len(made))
+	if len(made) != 5 {
+		t.Fatalf("%d bots", len(made))
 	}
 	if notes, _ := os.ReadFile(filepath.Join(GroupDir(f.state, g), "NOTES.md")); string(notes) != groupNotes {
 		t.Fatalf("notes = %q", notes)

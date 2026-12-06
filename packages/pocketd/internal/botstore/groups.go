@@ -15,17 +15,16 @@ var ErrUnknownMember = errors.New("no such bot")
 type GroupPatch struct {
 	Name           *string
 	Members        *[]string // the whole member list, in order
-	LeadBot        *string   // "" = no lead
 	GitHubIdentity *string   // IdentityApp or IdentityOwner
 }
 
-// CheckRoster refuses members that name a bot twice or a bot that isn't there, and a lead ("" = none) that isn't one
-// of them. A create checks with it before it seeds a folder.
-func (s *Store) CheckRoster(members []string, lead string) error {
-	return checkRoster(s.db, members, lead)
+// CheckRoster refuses members that name a bot twice or a bot that isn't there. A create checks with it before it
+// seeds a folder.
+func (s *Store) CheckRoster(members []string) error {
+	return checkRoster(s.db, members)
 }
 
-func checkRoster(q querier, members []string, lead string) error {
+func checkRoster(q querier, members []string) error {
 	seen := make(map[string]bool, len(members))
 	for _, id := range members {
 		if seen[id] {
@@ -38,9 +37,6 @@ func checkRoster(q querier, members []string, lead string) error {
 		} else if !ok {
 			return fmt.Errorf("bot %s: %w", id, ErrUnknownMember)
 		}
-	}
-	if lead != "" && !seen[lead] {
-		return fmt.Errorf("the lead %s: %w", lead, ErrNotMember)
 	}
 	return nil
 }
@@ -75,9 +71,7 @@ func union(a, b []string) []string {
 }
 
 // UpdateGroup applies p to group id in one transaction. It returns the group as it now is and the bots whose roster
-// changed (its members before, then those who joined) when its name, members or lead changed; nil otherwise. A lead
-// who leaves stops leading unless p names a new lead, and a new lead drops the old lead's session (team.list's PM).
-// The GitHub identity applies to new runs only, so changing it alone touches nobody.
+// changed (its members before, then those who joined) when its name or members changed; nil otherwise. The GitHub identity applies to new runs only, so changing it alone touches nobody.
 func (s *Store) UpdateGroup(id string, p GroupPatch) (Group, []string, error) {
 	var g Group
 	var touched []string
@@ -91,16 +85,11 @@ func (s *Store) UpdateGroup(id string, p GroupPatch) (Group, []string, error) {
 			if err != nil {
 				return err
 			}
-			after, lead := before, g.LeadBot
+			after := before
 			if p.Members != nil {
-				if after = *p.Members; !slices.Contains(after, lead) {
-					lead = ""
-				}
+				after = *p.Members
 			}
-			if p.LeadBot != nil {
-				lead = *p.LeadBot
-			}
-			if err := checkRoster(tx, after, lead); err != nil {
+			if err := checkRoster(tx, after); err != nil {
 				return err
 			}
 			name, identity := g.Name, g.GitHubIdentity
@@ -123,19 +112,13 @@ func (s *Store) UpdateGroup(id string, p GroupPatch) (Group, []string, error) {
 					return err
 				}
 			}
-			if lead != g.LeadBot {
-				if _, err := tx.Exec(`UPDATE bot_groups SET lead_bot = ?, pm = '', terminal = '' WHERE id = ?`, null(lead), id); err != nil {
-					return err
-				}
-				g.PM, g.Terminal = "", ""
-			}
 			if _, err := tx.Exec(`UPDATE bot_groups SET name = ?, github_identity = ? WHERE id = ?`, name, identity, id); err != nil {
 				return err
 			}
-			if regrouped || lead != g.LeadBot || name != g.Name {
+			if regrouped || name != g.Name {
 				touched = union(before, after)
 			}
-			g.Name, g.GitHubIdentity, g.LeadBot = name, identity, lead
+			g.Name, g.GitHubIdentity = name, identity
 			return nil
 		})
 	})
@@ -143,19 +126,6 @@ func (s *Store) UpdateGroup(id string, p GroupPatch) (Group, []string, error) {
 		return Group{}, nil, err
 	}
 	return g, touched, nil
-}
-
-// GroupLead is group id's lead; ok is false for a group with no lead, and ErrUnknown when there is no such group.
-func (s *Store) GroupLead(id string) (Bot, bool, error) {
-	g, err := s.Group(id)
-	if err != nil || g.LeadBot == "" {
-		return Bot{}, false, err
-	}
-	b, err := s.Bot(g.LeadBot)
-	if err != nil {
-		return Bot{}, false, err
-	}
-	return b, true, nil
 }
 
 // TerminalRuns is, for each terminal whose latest run is one of botIDs' runs, that run, oldest first. A roster change
