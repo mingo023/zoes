@@ -255,8 +255,9 @@ func (bs Bots) noteChanges(run string) error {
 }
 
 // TurnPrefix is the block the next turn sent to the bot run shown in terminal starts with: what changed in its
-// instructions since its session started, once. "" for a session that is no bot, or one told everything. The
-// daemon calls it before each turn it sends a claude chat; serve sets Daemon.TurnPrefix to it.
+// instructions since its session started, once, then, while the bot is in its first-run setup and this is its
+// home chat, the first-run rules. "" for a session that is no bot, or one with nothing to be told. The daemon
+// calls it before each turn it sends a claude chat; serve sets Daemon.TurnPrefix to it.
 func (bs Bots) TurnPrefix(terminal string) string {
 	if bs.Store == nil || terminal == "" {
 		return ""
@@ -265,16 +266,42 @@ func (bs Bots) TurnPrefix(terminal string) string {
 	if err != nil {
 		return ""
 	}
-	dir := filepath.Dir(preamblePath(bs.State, run.ID))
-	note, err := os.ReadFile(filepath.Join(dir, changedNote))
+	var blocks []string
+	if note := bs.changed(run.ID); note != "" {
+		blocks = append(blocks, note)
+	}
+	if bs.firstRun(run) {
+		blocks = append(blocks, bots.FirstRunRules())
+	}
+	return strings.Join(blocks, "\n\n")
+}
+
+// changedPath is the note of what changed in run's instructions that its session has not been told.
+func changedPath(state, run string) string {
+	return filepath.Join(filepath.Dir(preamblePath(state, run)), changedNote)
+}
+
+// changed is what changed in run's instructions since its session started, once: "" when it was told everything.
+func (bs Bots) changed(run string) string {
+	note, err := os.ReadFile(changedPath(bs.State, run))
 	if err != nil {
 		return ""
 	}
 	// The session is told now: it knows the preamble as it stands.
-	if bs.started(run.ID) != nil {
+	if bs.started(run) != nil {
 		return ""
 	}
 	return string(note)
+}
+
+// firstRun reports whether run is the home chat of a bot still in its first-run setup. Its workers and the work
+// other bots hand it never run the setup: that is a talk with the owner, in the bot's own chat.
+func (bs Bots) firstRun(run botstore.Run) bool {
+	if run.Kind != botstore.KindChat {
+		return false
+	}
+	b, err := bs.Store.Bot(run.BotID)
+	return err == nil && b.FirstRun
 }
 
 // writeAtomic writes text to path (0600) by one rename.
