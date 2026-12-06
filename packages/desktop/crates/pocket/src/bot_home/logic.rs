@@ -168,6 +168,15 @@ pub(crate) fn wants_open(bot: &BotInfo, sent: &HashSet<String>) -> bool {
     bot.terminal_id.is_empty() && !bot.paused && !sent.contains(&bot.id)
 }
 
+/// What the Home tab says while the bot has no Home chat to show.
+pub(crate) fn waiting_line(bot: &BotInfo) -> String {
+    if bot.paused {
+        "Paused. Nothing runs for you until you turn it back on.".to_string()
+    } else {
+        format!("{} is starting. Its Home chat opens here once it's ready.", bot.name)
+    }
+}
+
 /// Of `total` asks, how many show and how many fold under "Show N more".
 pub(crate) fn fold(total: usize, open: bool) -> (usize, usize) {
     if open || total <= NEEDS_SHOWN { (total, 0) } else { (NEEDS_SHOWN, total - NEEDS_SHOWN) }
@@ -320,5 +329,12 @@ mod tests {
         assert_eq!(pick(BotSide::Activity, true, BotSide::Files), (BotSide::Files, true));
         assert_eq!(pick(BotSide::Files, true, BotSide::Files), (BotSide::Files, false));
         assert_eq!(pick(BotSide::Files, false, BotSide::Files), (BotSide::Files, true));
+    }
+
+    #[test]
+    fn a_bot_with_no_home_chat_says_it_is_starting_unless_it_is_paused() {
+        assert_eq!(waiting_line(&bot("bot_new", "Writer", "")), "Writer is starting. Its Home chat opens here once it's ready.");
+        let paused = BotInfo { paused: true, ..bot("bot_p", "Writer", "") };
+        assert_eq!(waiting_line(&paused), "Paused. Nothing runs for you until you turn it back on.");
     }
 }

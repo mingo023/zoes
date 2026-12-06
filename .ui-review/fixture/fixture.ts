@@ -1518,6 +1518,8 @@ if (BOTS_V2 && process.env.FIXTURE_BOTS) {
   tag("fix-dev", "bot_dev");
   tag("fix-qa", "bot_qa");
   tag("ios-pm", "bot_planner");
+  // Bot Home's Activity lists the automations that run as the bot: the webhook bound to the captain's Home chat.
+  Object.assign(AUTOMATIONS.find((a) => a.id === "au5")!, { botId: "bot_captain" });
   const android = repoPath("app-android");
   BOT_LIST = [
     { id: "bot_captain", name: "Release captain", project: android, template: "software-house", model: "opus", effort: "high", access: "full", githubIdentity: "app", terminalId: "fix", connectors: ["linear"], createdAt: now - 2 * 86_400_000 },
@@ -1585,6 +1587,7 @@ Bun.serve({
         if (BOTS) ws.send(JSON.stringify({ type: "team.list", teams: TEAMS }));
         if (BOTS_V2) {
           botLists(ws);
+          if (process.env.FIXTURE_BOTS) ws.send(JSON.stringify({ type: "bot.skills", botId: "bot_captain", skills: [{ name: "release-notes", sha: "a1", approved: true }, { name: "triage", sha: "b2", approved: false }] }));
           ws.send(JSON.stringify({ type: "draft.list", drafts: [] }));
         }
         ws.send(JSON.stringify({ type: "board", tickets: TICKETS, limit: 4 }));

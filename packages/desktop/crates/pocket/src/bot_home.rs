@@ -3,6 +3,7 @@
 mod activity;
 mod connectors;
 mod files;
+mod home;
 pub(crate) mod logic;
 mod rows;
 
@@ -35,10 +36,8 @@ pub(crate) struct BotHome {
     pub(crate) connectors: Entity<Connectors>,
     pub(crate) files: Entity<Files>,
     /// Bots sent a `bot.open`, once each while the app runs.
-    #[expect(dead_code, reason = "task 47 sends a bot's bot.open once and records it here")]
     pub(crate) opened: HashSet<String>,
     /// The Home chat that last took the keys, so a bot newly shown hands them to its own chat once.
-    #[expect(dead_code, reason = "task 47 hands the keys to a newly shown bot's Home chat once")]
     pub(crate) focused: Option<String>,
 }
 

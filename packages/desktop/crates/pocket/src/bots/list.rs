@@ -232,11 +232,12 @@ impl Desktop {
         }
     }
 
-    /// Selects `bot`; one whose home chat isn't running is asked to start it.
+    /// Selects `bot`; a running one whose Home chat isn't open yet is asked to start it, once.
     pub(crate) fn open_bot(&mut self, bot: &str, cx: &mut Context<Self>) {
         self.close_menus(cx);
         self.bot_list.update(cx, |l, cx| l.select(bot, cx));
-        if self.agents.bots.bot(bot).is_some_and(|b| b.terminal_id.is_empty()) {
+        if self.agents.bots.bot(bot).is_some_and(|b| crate::bot_home::logic::wants_open(b, &self.bot_home.opened)) {
+            self.bot_home.opened.insert(bot.to_string());
             self.outbox.local.bot_open(bot);
         }
     }
@@ -255,9 +256,10 @@ impl Desktop {
                 self.close_menus(cx);
                 let lead = self.agents.bots.group(group).map(|g| g.lead_bot_id.clone()).filter(|l| self.agents.bots.bot(l).is_some());
                 match lead {
-                    // group.open starts the lead's Home chat through its group.
+                    // group.open starts the lead's Home chat through its group; marked, so Bot Home sends no bot.open beside it.
                     Some(lead) => {
                         self.outbox.local.group_open(group);
+                        self.bot_home.opened.insert(lead.clone());
                         self.bot_list.update(cx, |l, cx| l.select(&lead, cx));
                     }
                     // No lead (ruling): unfold its members in the sidebar; the main area keeps the bot it shows.

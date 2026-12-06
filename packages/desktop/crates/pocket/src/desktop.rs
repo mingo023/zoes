@@ -701,7 +701,7 @@ impl Desktop {
             None if self.terminals.read(cx).link.is_down() || self.terminals.read(cx).link.update(now).is_some() => self.link_page(cx),
             None if self.screen == Screen::Sessions && self.locked_space().is_some() => self.offline_page(&self.space(), cx),
             None if self.new_form.read(cx).shown() && self.screen == Screen::Sessions => self.new_session_page(cx),
-            None => match self.screen_view(cx) {
+            None => match self.screen_view(window, cx) {
                 Some(page) => page,
                 None => self.blank_page(cx),
             },
