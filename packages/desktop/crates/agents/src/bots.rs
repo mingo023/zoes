@@ -3,7 +3,7 @@
 
 use crate::Event;
 use crate::ids::BOT;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::HashMap;
 
@@ -167,6 +167,84 @@ pub struct BotError {
     pub code: String,
     pub message: String,
     pub detail: Value,
+}
+
+/// A bot the owner asks pocketd to make; only what they gave is sent.
+#[derive(Serialize, Default, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct NewBot {
+    pub name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub host_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub project: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub template: Option<String>,
+    /// One sentence on what it does; SOUL.md's first paragraph.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub job: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub avatar: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub github_identity: Option<String>,
+    /// The owner read the own-login warning; pocketd refuses own login without it.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub ack_own_login: bool,
+}
+
+/// The fields of a bot a `bot.update` changes; a field left `None` stays.
+#[derive(Serialize, Default, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct BotPatch {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub avatar: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub effort: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub access: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub github_identity: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub paused: Option<bool>,
+}
+
+/// A group the owner asks pocketd to make: its members always, at most one lead, and its identity; from a template,
+/// the members the owner left out by key.
+#[derive(Serialize, Default, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct NewGroup {
+    pub name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub template: Option<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub omit: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub project: Option<String>,
+    /// Bot ids; left out only for a group made from a template.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub members: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub lead_bot_id: Option<String>,
+    pub github_identity: String,
+    /// The owner read the own-login warning; pocketd refuses own login without it.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub ack_own_login: bool,
+}
+
+/// The fields of a group a `group.update` changes; a field left `None` stays. An empty lead id clears the lead.
+#[derive(Serialize, Default, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct GroupPatch {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub members: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub lead_bot_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub github_identity: Option<String>,
 }
 
 /// Everything bots.v2 keeps on this Mac's pocketd, each list as last sent whole.

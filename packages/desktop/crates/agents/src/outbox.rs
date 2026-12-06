@@ -14,6 +14,8 @@ use std::collections::HashMap;
 use std::sync::atomic::Ordering;
 use std::sync::mpsc::Sender;
 
+mod bots;
+
 /// A reply to a permission ask. pocketd interrupts the turn on a deny.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Decision {
