@@ -172,3 +172,30 @@ func TestAGroupsLeadIsItsFrontDoor(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// The runs a roster change reaches are each terminal's latest run, of the bots named; a run with no terminal, an
+// older run of the same terminal and another bot's run are left alone.
+func TestTheRunsARosterChangeReachesAreEachTerminalsLatestRunOfThoseBots(t *testing.T) {
+	f := newStore(t)
+	a, b := f.bot(t, Bot{Name: "A"}), f.bot(t, Bot{Name: "B"})
+	chat := RunSpec{Kind: KindChat, Approver: Owner}
+	old, last, other, loose := chat, chat, chat, chat
+	old.BotID, last.BotID, other.BotID, loose.BotID = a.ID, a.ID, b.ID, a.ID
+	r1, r2, r3 := f.run(t, old, "s1"), f.run(t, last, "s2"), f.run(t, other, "s3")
+	f.run(t, loose, "s4")
+	for run, term := range map[string]string{r1.ID: "t1", r2.ID: "t1", r3.ID: "t2"} {
+		if err := f.s.Bind(run, term, "agent-"+run); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := f.s.TerminalRuns([]string{a.ID})
+	if err != nil || len(got) != 1 || got[0].ID != r2.ID {
+		t.Fatalf("%+v %v", got, err)
+	}
+	if got, _ := f.s.TerminalRuns([]string{a.ID, b.ID}); len(got) != 2 {
+		t.Fatalf("%+v", got)
+	}
+	if got, err := f.s.TerminalRuns(nil); err != nil || got != nil {
+		t.Fatalf("%+v %v", got, err)
+	}
+}

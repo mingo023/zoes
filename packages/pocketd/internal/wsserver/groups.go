@@ -41,6 +41,7 @@ func (c *conn) groupDone(m proto.ClientMessage, touched []string, err error) {
 	var failed *launch.Failure
 	switch {
 	case err == nil:
+		c.s.regrouped(touched) // before the ack, so a message sent right after it carries the note
 		c.send(proto.NewAck(m.ID))
 		return
 	case errors.Is(err, errOwnLoginNotAcknowledged):
@@ -70,6 +71,13 @@ func (c *conn) openGroup(m proto.ClientMessage) {
 		err = c.s.openBot(launchWho(c.who), "group:"+m.GroupID+":"+c.key+":"+m.ID, lead.ID, m.GroupID)
 	}
 	c.groupDone(m, nil, err)
+}
+
+// regrouped tells the live sessions of botIDs, whose roster a group change altered, on their next turn.
+func (s *Server) regrouped(botIDs []string) {
+	if s.Launch != nil {
+		s.Launch.Bots.Regrouped(botIDs)
+	}
 }
 
 // groupProject is the id of the listed project at path; "" for no path; errUnknownProject for one not listed.

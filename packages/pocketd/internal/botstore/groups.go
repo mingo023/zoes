@@ -157,3 +157,31 @@ func (s *Store) GroupLead(id string) (Bot, bool, error) {
 	}
 	return b, true, nil
 }
+
+// TerminalRuns is, for each terminal whose latest run is one of botIDs' runs, that run, oldest first. A roster change
+// re-renders their preambles; a run with no terminal (a worker not bound yet) has no session to tell.
+func (s *Store) TerminalRuns(botIDs []string) ([]Run, error) {
+	if len(botIDs) == 0 {
+		return nil, nil
+	}
+	args := make([]any, len(botIDs))
+	for i, id := range botIDs {
+		args[i] = id
+	}
+	rows, err := s.db.Query(`SELECT `+runCols+` FROM bot_runs r WHERE r.terminal != '' AND r.bot_id IN (?`+strings.Repeat(", ?", len(botIDs)-1)+`)
+AND r.rowid = (SELECT x.rowid FROM bot_runs x WHERE x.terminal = r.terminal ORDER BY x.created_at DESC, x.rowid DESC LIMIT 1)
+ORDER BY r.created_at, r.rowid`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Run
+	for rows.Next() {
+		r, err := scanRun(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
