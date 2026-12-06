@@ -42,7 +42,10 @@ pub(crate) enum NewBotEvent {
     Close,
     Create(NewBot),
     /// Create on a bot proposal: `draft.accept` with the owner's edits (W's `DraftBody`).
-    Accept { draft: String, edits: Value },
+    Accept {
+        draft: String,
+        edits: Value,
+    },
 }
 
 pub(crate) struct NewBotForm {
@@ -230,10 +233,12 @@ impl NewBotForm {
                 .enumerate()
                 .map(|(i, (path, name))| {
                     let chosen = self.draft.project == path;
-                    ui::menu_pick(("new-bot-project", i), icon("folder", 14., TEXT_3), &name, chosen).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                        this.draft.project = path.clone();
-                        this.set_menu(None, cx);
-                    }))
+                    ui::menu_pick(("new-bot-project", i), icon("folder", 14., TEXT_3), &name, chosen).on_click(cx.listener(
+                        move |this, _: &ClickEvent, _, cx| {
+                            this.draft.project = path.clone();
+                            this.set_menu(None, cx);
+                        },
+                    ))
                 })
                 .collect(),
             Menu::Avatar => Vec::new(),
@@ -260,16 +265,11 @@ impl NewBotForm {
             .and_then(|p| self.side.projects.iter().find(|(path, _)| path == p))
             .map_or_else(|| "No project".to_string(), |(_, n)| n.clone());
         let agent = div().text_size(px(13.)).text_color(TEXT_2).child(format!("{} \u{b7} chat default", self.side.agent));
-        div()
-            .flex()
-            .flex_col()
-            .gap(px(6.))
-            .child(ui::field_label("Runs on"))
-            .child(rows(vec![
-                labelled("Computer", self.picker("new-bot-host", Menu::Host, host, cx).into_any_element()),
-                labelled("Project", self.picker("new-bot-project", Menu::Project, project, cx).into_any_element()),
-                labelled("Agent", agent.into_any_element()),
-            ]))
+        div().flex().flex_col().gap(px(6.)).child(ui::field_label("Runs on")).child(rows(vec![
+            labelled("Computer", self.picker("new-bot-host", Menu::Host, host, cx).into_any_element()),
+            labelled("Project", self.picker("new-bot-project", Menu::Project, project, cx).into_any_element()),
+            labelled("Agent", agent.into_any_element()),
+        ]))
     }
 
     fn github(&self, problems: &[Problem], cx: &mut Context<Self>) -> Div {
@@ -313,9 +313,8 @@ impl NewBotForm {
         }
         lines.extend(t.connectors.iter().map(|c| format!("Needs {c}")));
         lines.push("Set up in first chat".into());
-        let rows = lines
-            .into_iter()
-            .map(|l| div().flex().items_center().gap(px(8.)).text_size(px(13.)).text_color(TEXT_2).child(icon("check", 12., TEXT_3)).child(l));
+        let rows =
+            lines.into_iter().map(|l| div().flex().items_center().gap(px(8.)).text_size(px(13.)).text_color(TEXT_2).child(icon("check", 12., TEXT_3)).child(l));
         Some(div().flex().flex_col().gap(px(6.)).child(ui::field_label("Comes with")).child(div().flex().flex_col().gap(px(5.)).children(rows)))
     }
 }

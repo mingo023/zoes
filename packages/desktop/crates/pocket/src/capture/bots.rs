@@ -77,6 +77,7 @@ pub(super) const STEPS: &[(&str, Step)] = &[
         d.open_bot("bot_captain", cx);
         d.sidebar.update(cx, |s, cx| s.set_panel_open(true, cx));
         d.open_bot_file("bot_captain", "skills/hotfix/SKILL.md", window, cx);
+    }),
     ("botlist-new", |d, window, cx| d.open(Overlay::NewBot, window, cx)),
     ("botlist-new-errors", |d, window, cx| {
         d.open(Overlay::NewBot, window, cx);
