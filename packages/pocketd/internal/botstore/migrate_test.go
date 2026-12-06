@@ -86,3 +86,39 @@ func TestMigratingTwiceLeavesTheSameRowsAndFolders(t *testing.T) {
 		t.Fatalf("after a second run:\n%+v\nwant\n%+v", got, want)
 	}
 }
+
+// A pocketd rolled back to 0.1.81 after 009 ran still writes Teams to the frozen teams table, and 009 does not run
+// again on the next upgrade. That start copies the Team made on main into bot_groups with the template's bots, the
+// PM leading on its session, and a second start changes nothing.
+func TestATeamMadeOnMainAfterARollbackComesBackOnTheNextUpgrade(t *testing.T) {
+	f := newStore(t)
+	team0181(t, f)
+	if err := MigrateTeams(f.s, softwareHouse(), 9); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.db.Exec(`INSERT INTO teams (id, project_id, kind, pm, terminal, created_at, position)
+VALUES ('team-onmain', 'p1', 'software-house', 'agent-2', 'term-2', 12, 0)`); err != nil {
+		t.Fatal(err)
+	}
+	if err := MigrateTeams(f.s, softwareHouse(), 13); err != nil {
+		t.Fatal(err)
+	}
+	g, err := f.s.Group("team-onmain")
+	if err != nil {
+		t.Fatalf("the Team made on main is not a group after the upgrade: %v", err)
+	}
+	ms, _ := f.s.Members(g.ID)
+	if !reflect.DeepEqual(keys(ms), []string{"pm", "tech-lead", "designer", "qa", "devops"}) || g.LeadBot != ms[0].ID || ms[0].Terminal != "term-2" {
+		t.Fatalf("%+v %+v", g, ms)
+	}
+	if g.Name != "Software house" || g.Folder != "teams/team-onmain" || g.PM != "agent-2" || g.Project != "p1" {
+		t.Fatalf("%+v", g)
+	}
+	want := snapshot(t, f)
+	if err := MigrateTeams(f.s, softwareHouse(), 14); err != nil {
+		t.Fatal(err)
+	}
+	if got := snapshot(t, f); !reflect.DeepEqual(got, want) {
+		t.Fatalf("after a second start:\n%+v\nwant\n%+v", got, want)
+	}
+}

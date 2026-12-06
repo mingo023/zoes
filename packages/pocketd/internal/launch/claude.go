@@ -43,6 +43,29 @@ type Bots struct {
 	Store         *botstore.Store
 	GitHub        func(cwd, bot string) ghapp.Env
 	Login         func(cwd string) ghapp.Env
+	Repo          func(cwd string) string // the github.com repository cwd's origin names; "" when pocketd can't tell
+}
+
+// appEnv is the App identity for run from cwd. Its first launch records the repository cwd's origin names; a
+// later launch (a restore) whose origin names another gets no credentials, so a bot that repointed origin never
+// gets a token for another repository (decision 7).
+func (bs Bots) appEnv(run botstore.Run, cwd, bot string) ghapp.Env {
+	repo := ""
+	if bs.Repo != nil {
+		repo = bs.Repo(cwd)
+	}
+	switch {
+	case repo == "":
+		// ghapp says why: no github.com origin, or one it can't read. The token check refuses a run with no repository.
+	case run.Repo == "":
+		if err := bs.Store.RecordRepo(run.ID, repo); err != nil {
+			return ghapp.NoCreds(bot, "pocketd couldn't record which repository this bot's run is for: "+err.Error())
+		}
+	case !strings.EqualFold(run.Repo, repo):
+		return ghapp.NoCreds(bot, "this bot's run was started for "+run.Repo+", but this folder's origin now names "+repo+
+			"; set origin back to "+run.Repo+", or start a new run for "+repo)
+	}
+	return bs.GitHub(cwd, bot)
 }
 
 // env is the env b's run works in from cwd: nothing for a session that is no bot, so it runs as it always has.
@@ -75,7 +98,7 @@ func (bs Bots) env(b *bots.Bot, cwd string) ghapp.Env {
 	case bs.GitHub == nil:
 		e = ghapp.NoCreds(b.Name, "pocketd couldn't set up the bots' GitHub identity")
 	default:
-		e = bs.GitHub(cwd, b.Name)
+		e = bs.appEnv(run, cwd, b.Name)
 	}
 	e.Set = append(e.Set, "ANYWHERE_RUN="+run.ID)
 	if !slices.ContainsFunc(e.Set, func(kv string) bool { return strings.HasPrefix(kv, ghapp.IdentityVar+"=") }) {

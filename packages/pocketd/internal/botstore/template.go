@@ -69,8 +69,8 @@ func (s *Store) CreateFromTemplate(t Template, groupID, projectID string, now in
 }
 
 // populate makes t's bots in group g, seeds their folders, and in one transaction writes them, their
-// membership and the lead (and g itself when create). A group that exists already gives its lead its
-// session as the lead's home chat. On failure the new bots' folders are removed.
+// membership and the lead (and g itself when create). A group with a session (a 0.1.81 Team's PM) gives it to
+// its lead as the lead's home chat. On failure the new bots' folders are removed.
 func (s *Store) populate(g *Group, t Template, now int64, create bool) ([]Bot, error) {
 	var made []Bot
 	var taken, ids []string
@@ -86,10 +86,7 @@ func (s *Store) populate(g *Group, t Template, now int64, create bool) ([]Bot, e
 			return nil, fmt.Errorf("template %s, member %s: %w", t.ID, m.Key, err)
 		}
 		if m.Key == t.Lead {
-			lead = b.ID
-			if !create {
-				b.Terminal = g.Terminal
-			}
+			lead, b.Terminal = b.ID, g.Terminal // a new group has none; a 0.1.81 Team's PM session is its lead's
 		}
 		taken, ids, made = append(taken, name), append(ids, b.ID), append(made, b)
 	}
