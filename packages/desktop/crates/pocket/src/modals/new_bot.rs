@@ -207,7 +207,8 @@ impl NewBotForm {
             .flex()
             .flex_col()
             .child(heading("Identity"))
-            .child(ui::field_box().mt(px(7.)).h_auto().py(px(9.)).items_start().child(area))
+            // The textarea's built-in padding, which its style can't reach, pulled back out (as `board::parts::flush_textarea`).
+            .child(ui::field_box().mt(px(7.)).h_auto().py(px(9.)).items_start().child(div().flex_1().mx(px(-10.)).my(px(-8.)).child(area)))
             .children(error.map(|e| e.mt(px(6.))))
     }
 
