@@ -16,6 +16,7 @@ import (
 	"pocketd/internal/bots"
 	"pocketd/internal/botstore"
 	"pocketd/internal/daemon"
+	"pocketd/internal/orch"
 	"pocketd/internal/proc"
 	"pocketd/internal/proto"
 	"pocketd/internal/providers"
@@ -254,11 +255,16 @@ func (bs Bots) noteChanges(run string) error {
 	return writeAtomic(filepath.Join(dir, changedNote), note)
 }
 
-// TurnPrefix is the block the next turn sent to the bot run shown in terminal starts with: what changed in its
-// instructions since its session started, once, then, while the bot is in its first-run setup and this is its
-// home chat, the first-run rules. "" for a session that is no bot, or one with nothing to be told. The daemon
-// calls it before each turn it sends a claude chat; serve sets Daemon.TurnPrefix to it.
-func (bs Bots) TurnPrefix(terminal string) string {
+// TurnPrefix is the block the next turn sent to the bot run shown in terminal starts with, taking that turn to be
+// the owner's: serve sets Daemon.TurnPrefix to it, and the daemon calls it before each turn it sends a claude chat.
+// TurnPrefixFor says what a turn of another origin is told.
+func (bs Bots) TurnPrefix(terminal string) string { return bs.TurnPrefixFor(terminal, orch.OriginUser) }
+
+// TurnPrefixFor is the block a turn of origin (an orch.Origin*; "" is the owner's) sent to the bot run shown in
+// terminal starts with: what changed in its instructions since its session started, once, then, on the owner's
+// turns in the home chat of a bot still in its first-run setup, the first-run rules, at most firstRunTurns times.
+// "" for a session that is no bot, or one with nothing to be told.
+func (bs Bots) TurnPrefixFor(terminal, origin string) string {
 	if bs.Store == nil || terminal == "" {
 		return ""
 	}
@@ -270,7 +276,7 @@ func (bs Bots) TurnPrefix(terminal string) string {
 	if note := bs.changed(run.ID); note != "" {
 		blocks = append(blocks, note)
 	}
-	if bs.firstRun(run) {
+	if bs.firstRun(run, origin) {
 		blocks = append(blocks, bots.FirstRunRules())
 	}
 	return strings.Join(blocks, "\n\n")
@@ -294,14 +300,47 @@ func (bs Bots) changed(run string) string {
 	return string(note)
 }
 
-// firstRun reports whether run is the home chat of a bot still in its first-run setup. Its workers and the work
-// other bots hand it never run the setup: that is a talk with the owner, in the bot's own chat.
-func (bs Bots) firstRun(run botstore.Run) bool {
-	if run.Kind != botstore.KindChat {
+// firstRunTurns is how many owner turns carry the first-run rules at most. A bot that never calls bot_setup_done
+// stops hearing them after these, so no chat carries them on every turn for ever.
+const firstRunTurns = 3
+
+// firstRun reports whether a turn of origin to run carries the first-run rules, and counts it when it does: the
+// owner's turn in the home chat of a bot still in its first-run setup, up to firstRunTurns of them. Its workers,
+// the work other bots hand it and wakes never run the setup: that is a talk with the owner, in the bot's own chat.
+func (bs Bots) firstRun(run botstore.Run, origin string) bool {
+	if run.Kind != botstore.KindChat || origin != "" && origin != orch.OriginUser {
 		return false
 	}
 	b, err := bs.Store.Bot(run.BotID)
-	return err == nil && b.FirstRun
+	if err != nil || !b.FirstRun {
+		return false
+	}
+	return bs.takeFirstRunTurn(b.ID)
+}
+
+// takeFirstRunTurn counts one more turn of bot's carrying the first-run rules, in <state>/bot-first-run/<bot>
+// (outside the bot's folder, so the bot can't reset it), and reports false once firstRunTurns have. The count is
+// the bot's, not its chat's: a new Home chat doesn't start it again.
+func (bs Bots) takeFirstRunTurn(bot string) bool {
+	path := filepath.Join(bs.State, "bot-first-run", bot)
+	raw, err := os.ReadFile(path)
+	if err != nil && !os.IsNotExist(err) {
+		log.Printf("bots: reading %s's first-run turns: %v", bot, err)
+		return false
+	}
+	n, _ := strconv.Atoi(strings.TrimSpace(string(raw)))
+	if n >= firstRunTurns {
+		return false
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		log.Printf("bots: counting %s's first-run turns: %v", bot, err)
+		return false
+	}
+	if err := writeAtomic(path, strconv.Itoa(n+1)); err != nil {
+		log.Printf("bots: counting %s's first-run turns: %v", bot, err)
+		return false
+	}
+	return true
 }
 
 // writeAtomic writes text to path (0600) by one rename.

@@ -6,11 +6,12 @@ import (
 
 	"pocketd/internal/bots"
 	"pocketd/internal/botstore"
+	"pocketd/internal/orch"
 )
 
-// A bot's home chat starts every turn with the first-run rules until the bot ends its setup; its workers never
-// hear them, and a bot past setup never does.
-func TestABotsHomeChatHearsTheFirstRunRulesOnEachTurnUntilItsSetupIsDone(t *testing.T) {
+// The owner's turns in a bot's home chat start with the first-run rules until the bot ends its setup; its workers
+// never hear them, and a bot past setup never does.
+func TestABotsHomeChatHearsTheFirstRunRulesOnTheOwnersTurnsUntilItsSetupIsDone(t *testing.T) {
 	b, s := storeBots(t)
 	seo := mustBot(t, s, botstore.Bot{Name: "SEO watcher", Access: "auto", FirstRun: true})
 	_, chat := launched(t, b, s, &bots.Bot{ID: seo.ID, Kind: botstore.KindChat}, "auto")
@@ -78,5 +79,62 @@ func TestAChangeNoteComesBeforeTheFirstRunRules(t *testing.T) {
 	}
 	if got := b.TurnPrefix("t1"); got != bots.FirstRunRules() {
 		t.Fatalf("the change note came twice: %q", got)
+	}
+}
+
+// homeInSetup is a bot in its first-run setup with its home chat bound to terminal t1.
+func homeInSetup(t *testing.T) (Bots, botstore.Bot) {
+	t.Helper()
+	b, s := storeBots(t)
+	seo := mustBot(t, s, botstore.Bot{Name: "SEO watcher", Access: "auto", FirstRun: true})
+	_, chat := launched(t, b, s, &bots.Bot{ID: seo.ID, Kind: botstore.KindChat}, "auto")
+	if err := s.Bind(chat.ID, "t1", "a1"); err != nil {
+		t.Fatal(err)
+	}
+	return b, seo
+}
+
+// A bot that never calls bot_setup_done hears the first-run rules on its first three owner turns, then never again.
+func TestTheFirstRunRulesStopAfterThreeOwnerTurnsWithoutBotSetupDone(t *testing.T) {
+	b, _ := homeInSetup(t)
+	for turn := 1; turn <= 3; turn++ {
+		if got := b.TurnPrefix("t1"); got != bots.FirstRunRules() {
+			t.Fatalf("owner turn %d was told %q, want the first-run rules", turn, got)
+		}
+	}
+	for turn := 4; turn <= 6; turn++ {
+		if got := b.TurnPrefix("t1"); got != "" {
+			t.Fatalf("owner turn %d was told %q, want nothing", turn, got)
+		}
+	}
+}
+
+// A hand-off, a wake or a question that lands in the home chat of a bot in setup carries no first-run rules, and
+// takes none of the owner's three turns.
+func TestAHandOffTurnHearsNoFirstRunRulesAndTakesNoneOfTheOwnersTurns(t *testing.T) {
+	b, _ := homeInSetup(t)
+	for _, origin := range []string{"handoff", orch.OriginWake, orch.OriginQuestion, orch.OriginContext} {
+		if got := b.TurnPrefixFor("t1", origin); got != "" {
+			t.Fatalf("a %s turn was told %q", origin, got)
+		}
+	}
+	for turn := 1; turn <= 3; turn++ {
+		if got := b.TurnPrefixFor("t1", orch.OriginUser); got != bots.FirstRunRules() {
+			t.Fatalf("owner turn %d after the hand-offs was told %q", turn, got)
+		}
+	}
+}
+
+// bot_setup_done ends the rules before the three owner turns are up.
+func TestBotSetupDoneEndsTheFirstRunRulesBeforeTheThirdOwnerTurn(t *testing.T) {
+	b, seo := homeInSetup(t)
+	if got := b.TurnPrefix("t1"); got != bots.FirstRunRules() {
+		t.Fatalf("first owner turn was told %q", got)
+	}
+	if _, err := b.Store.FinishSetup(seo.ID, "I watch example.com's ranking."); err != nil {
+		t.Fatal(err)
+	}
+	if got := b.TurnPrefix("t1"); got != "" {
+		t.Fatalf("after bot_setup_done the owner's turn was told %q", got)
 	}
 }
