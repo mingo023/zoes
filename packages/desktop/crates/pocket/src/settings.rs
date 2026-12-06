@@ -769,7 +769,7 @@ thread_local! {
     static DECOR: std::cell::RefCell<Option<Decor>> = const { std::cell::RefCell::new(None) };
 }
 
-fn row(title: impl IntoElement, hint: Option<&str>, control: impl IntoElement) -> Div {
+pub(crate) fn row(title: impl IntoElement, hint: Option<&str>, control: impl IntoElement) -> Div {
     let decor = DECOR.with_borrow_mut(Option::take).unwrap_or_default();
     let hint = decor.hint.or_else(|| hint.map(|h| h.to_string().into_any_element()));
     let control = if decor.off {
@@ -826,7 +826,7 @@ fn ring_around<E: InteractiveElement + Styled>(e: E, radius: f32) -> E {
 }
 
 /// The title of a row that belongs to the one above it.
-fn sub_title(label: &'static str) -> Div {
+pub(crate) fn sub_title(label: &'static str) -> Div {
     div().flex().items_center().gap(px(10.)).child(div().w(px(16.)).flex().child(icon("corner-down-right", 14., TEXT_4))).child(label)
 }
 
@@ -856,20 +856,20 @@ fn hero(section: Section, subtitle: SharedString) -> Div {
 }
 
 /// A line of small print under a card.
-fn footnote(text: impl Into<SharedString>) -> Div {
+pub(crate) fn footnote(text: impl Into<SharedString>) -> Div {
     div().mt(px(-12.)).ml(px(2.)).text_size(px(12.)).line_height(px(17.)).text_color(TEXT_3).child(text.into())
 }
 
-fn group(title: &str, rows: Vec<Div>) -> Div {
+pub(crate) fn group(title: &str, rows: Vec<Div>) -> Div {
     titled(title, card(rows))
 }
 
-fn titled(title: &str, body: Div) -> Div {
+pub(crate) fn titled(title: &str, body: Div) -> Div {
     titled_with(title, None, body)
 }
 
 /// `titled`, with `aside` at the title's right end.
-fn titled_with(title: &str, aside: Option<Div>, body: Div) -> Div {
+pub(crate) fn titled_with(title: &str, aside: Option<Div>, body: Div) -> Div {
     div()
         .flex()
         .flex_col()
@@ -889,7 +889,7 @@ fn titled_with(title: &str, aside: Option<Div>, body: Div) -> Div {
         .child(body)
 }
 
-fn card(rows: Vec<Div>) -> Div {
+pub(crate) fn card(rows: Vec<Div>) -> Div {
     let rows = rows.into_iter().enumerate().map(|(i, r)| r.when(i > 0, |r| r.border_t(px(0.5)).border_color(SEPARATOR)));
     div()
         .flex()
@@ -902,7 +902,7 @@ fn card(rows: Vec<Div>) -> Div {
 }
 
 /// A button; it takes focus, and Space or Enter presses it.
-fn action(id: impl Into<ElementId>, label: impl IntoElement) -> Stateful<Div> {
+pub(crate) fn action(id: impl Into<ElementId>, label: impl IntoElement) -> Stateful<Div> {
     let button = div()
         .id(id)
         .h(px(26.))
