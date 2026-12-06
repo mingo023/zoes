@@ -133,8 +133,8 @@ impl BotSettings {
             div()
                 .flex()
                 .gap(px(8.))
-                .child(ui::button("bot-file-approve", Variant::Primary, None, "Approve").on_click(emit(approve)))
-                .child(ui::button("bot-file-reject", Variant::Secondary, None, "Reject").on_click(emit(reject))),
+                .child(ui::button("bot-file-reject", Variant::Secondary, None, "Reject").on_click(emit(reject)))
+                .child(ui::button("bot-file-approve", Variant::Primary, None, "Approve").on_click(emit(approve))),
         )
     }
 
@@ -154,7 +154,10 @@ impl BotSettings {
             .gap(px(6.))
             .child(ui::link("bot-file-back", back).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.back(cx))))
             .child(
+                // As tall as the small Read | Edit control (24 + 3 above and below), so a read-only file's heading sits
+                // where Soul's and Memory's do.
                 div()
+                    .min_h(px(30.))
                     .flex()
                     .items_center()
                     .gap(px(8.))
@@ -223,7 +226,10 @@ impl BotSettings {
                 .on_mouse_down(MouseButton::Left, Self::edit_on_double_click(cx))
                 .child(TextView::new(&e.md).selectable(true).scrollable(true).size_full().font_family(SANS).text_size(px(13.)))
         };
-        let foot_note = if e.draft.is_some() || e.doc.read_only() {
+        let verdict = self.verdict(cx);
+        let foot_note = if verdict.is_some() {
+            "Approve to let runs use this skill.".to_string()
+        } else if e.draft.is_some() || e.doc.read_only() {
             "Read only. A skill changes only when you approve a new version.".to_string()
         } else {
             format!("{} · {}", counts(e.doc.text()), status.label())
@@ -238,7 +244,7 @@ impl BotSettings {
             .items_center()
             .gap(px(8.))
             .child(div().flex_1().min_w_0().text_size(px(11.5)).text_color(if matches!(status, Status::Failed(_)) { FAILED } else { TEXT_3 }).child(foot_note))
-            .children(self.verdict(cx));
+            .children(verdict);
         div().size_full().flex().flex_col().gap(px(8.)).child(top).children(conflict).child(body).child(foot)
     }
 }
