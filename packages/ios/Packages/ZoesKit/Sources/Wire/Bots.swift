@@ -47,20 +47,18 @@ public struct GroupInfo: Codable, Hashable, Sendable, Identifiable {
     public var name: String
     public var project: String?
     public var template: String?
-    public var leadBotId: String?
     public var githubIdentity: String
     public var members: [String]
     public var createdAt: Int
 
     public init(
-        id: String, name: String, project: String? = nil, template: String? = nil, leadBotId: String? = nil,
-        githubIdentity: String = "", members: [String] = [], createdAt: Int
+        id: String, name: String, project: String? = nil, template: String? = nil, githubIdentity: String = "",
+        members: [String] = [], createdAt: Int
     ) {
         self.id = id
         self.name = name
         self.project = project
         self.template = template
-        self.leadBotId = leadBotId
         self.githubIdentity = githubIdentity
         self.members = members
         self.createdAt = createdAt
@@ -115,17 +113,15 @@ public struct BotPatch: Codable, Hashable, Sendable {
     }
 }
 
-/// group.update's change: `members` replaces the list in order; `leadBotId` "" leaves the group with no lead.
+/// group.update's change: `members` replaces the list in order.
 public struct GroupPatch: Codable, Hashable, Sendable {
     public var name: String?
     public var members: [String]?
-    public var leadBotId: String?
     public var githubIdentity: String?
 
-    public init(name: String? = nil, members: [String]? = nil, leadBotId: String? = nil, githubIdentity: String? = nil) {
+    public init(name: String? = nil, members: [String]? = nil, githubIdentity: String? = nil) {
         self.name = name
         self.members = members
-        self.leadBotId = leadBotId
         self.githubIdentity = githubIdentity
     }
 }
@@ -154,43 +150,17 @@ public struct BotDraft: Codable, Hashable, Sendable {
     }
 }
 
-/// A proposed group's member: an existing bot (`botId`) or a new one (`bot`). `key` names it inside the draft.
-public struct DraftMember: Codable, Hashable, Sendable {
-    public var key: String
-    public var botId: String?
-    public var bot: BotDraft?
-    public init(key: String, botId: String? = nil, bot: BotDraft? = nil) {
-        self.key = key
-        self.botId = botId
-        self.bot = bot
-    }
-}
-
-/// A group a bot proposed; `lead` is a member's key.
-public struct GroupDraft: Codable, Hashable, Sendable {
-    public var name: String
-    public var members: [DraftMember]
-    public var lead: String?
-    public init(name: String, members: [DraftMember], lead: String? = nil) {
-        self.name = name
-        self.members = members
-        self.lead = lead
-    }
-}
-
-/// A draft's content, exactly one of `bot`, `group`, `skill`; draft.accept's `edits` replace it whole.
+/// A draft's content, exactly one of `bot`, `skill`; draft.accept's `edits` replace it whole.
 public struct DraftBody: Codable, Hashable, Sendable {
     public var bot: BotDraft?
-    public var group: GroupDraft?
     public var skill: SkillDraft?
-    public init(bot: BotDraft? = nil, group: GroupDraft? = nil, skill: SkillDraft? = nil) {
+    public init(bot: BotDraft? = nil, skill: SkillDraft? = nil) {
         self.bot = bot
-        self.group = group
         self.skill = skill
     }
 }
 
-/// A draft as the owner sees it. `kind` is bot, group or skill; `status` open, accepted, dismissed or expired;
+/// A draft as the owner sees it. `kind` is bot or skill; `status` open, accepted, dismissed or expired;
 /// `result` what accept made, nil while it is open.
 public struct DraftInfo: Codable, Hashable, Sendable, Identifiable {
     public var id: String
@@ -199,7 +169,6 @@ public struct DraftInfo: Codable, Hashable, Sendable, Identifiable {
     public var status: String
     public var why: String?
     public var bot: BotDraft?
-    public var group: GroupDraft?
     public var skill: SkillDraft?
     public var result: DraftResult?
     public var createdAt: Int
@@ -207,7 +176,7 @@ public struct DraftInfo: Codable, Hashable, Sendable, Identifiable {
 
     public init(
         id: String, kind: String, proposerBotId: String, status: String, why: String? = nil, bot: BotDraft? = nil,
-        group: GroupDraft? = nil, skill: SkillDraft? = nil, result: DraftResult? = nil, createdAt: Int, expiresAt: Int
+        skill: SkillDraft? = nil, result: DraftResult? = nil, createdAt: Int, expiresAt: Int
     ) {
         self.id = id
         self.kind = kind
@@ -215,7 +184,6 @@ public struct DraftInfo: Codable, Hashable, Sendable, Identifiable {
         self.status = status
         self.why = why
         self.bot = bot
-        self.group = group
         self.skill = skill
         self.result = result
         self.createdAt = createdAt
@@ -223,13 +191,11 @@ public struct DraftInfo: Codable, Hashable, Sendable, Identifiable {
     }
 }
 
-/// What draft.accept made: the new bots' ids (for a skill, the bot that got it) and the new group's id.
+/// What draft.accept made: the new bot's id (for a skill, the bot that got it).
 public struct DraftResult: Codable, Hashable, Sendable {
     public var botIds: [String]
-    public var groupId: String?
-    public init(botIds: [String], groupId: String? = nil) {
+    public init(botIds: [String]) {
         self.botIds = botIds
-        self.groupId = groupId
     }
 }
 
@@ -290,27 +256,25 @@ public struct TemplateMemberInfo: Codable, Hashable, Sendable {
     }
 }
 
-/// A template as the gallery shows it; `source` is builtin or user, `lead` a member key, `connectors` the MCP servers
-/// its members come with (by name), `automations` how many automations it defines.
+/// A template as the gallery shows it; `source` is builtin or user, `connectors` the MCP servers its members come
+/// with (by name), `automations` how many automations it defines.
 public struct TemplateInfo: Codable, Hashable, Sendable, Identifiable {
     public var id: String
     public var name: String
     public var source: String
     public var description: String?
-    public var lead: String?
     public var githubIdentity: String
     public var members: [TemplateMemberInfo]
     public var connectors: [String]
     public var automations: Int
     public init(
-        id: String, name: String, source: String, description: String? = nil, lead: String? = nil,
-        githubIdentity: String, members: [TemplateMemberInfo] = [], connectors: [String] = [], automations: Int = 0
+        id: String, name: String, source: String, description: String? = nil, githubIdentity: String,
+        members: [TemplateMemberInfo] = [], connectors: [String] = [], automations: Int = 0
     ) {
         self.id = id
         self.name = name
         self.source = source
         self.description = description
-        self.lead = lead
         self.githubIdentity = githubIdentity
         self.members = members
         self.connectors = connectors
@@ -439,19 +403,17 @@ extension ClientMessage {
         public var omit: [String]?
         public var project: String?
         public var members: [String]?
-        public var leadBotId: String?
         public var githubIdentity: String
         public var ackOwnLogin: Bool?
         public init(
             name: String, template: String? = nil, omit: [String]? = nil, project: String? = nil,
-            members: [String]? = nil, leadBotId: String? = nil, githubIdentity: String, ackOwnLogin: Bool? = nil
+            members: [String]? = nil, githubIdentity: String, ackOwnLogin: Bool? = nil
         ) {
             self.name = name
             self.template = template
             self.omit = omit
             self.project = project
             self.members = members
-            self.leadBotId = leadBotId
             self.githubIdentity = githubIdentity
             self.ackOwnLogin = ackOwnLogin
         }

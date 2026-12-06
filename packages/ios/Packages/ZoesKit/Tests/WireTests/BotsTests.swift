@@ -26,14 +26,13 @@ struct BotsTests {
     /// A group keeps its members in order and its (possibly empty) GitHub identity.
     @Test("a group list decodes its members in order")
     func groupList() throws {
-        let json = #"{"type":"group.list","groups":[{"id":"team-a1b2c3","name":"Software house","project":"/Users/me/dev/pocket","template":"software-house","leadBotId":"bot-1","githubIdentity":"","members":["bot-1","bot-2"],"createdAt":1}]}"#
+        let json = #"{"type":"group.list","groups":[{"id":"team-a1b2c3","name":"Software house","project":"/Users/me/dev/pocket","template":"software-house","githubIdentity":"","members":["bot-1","bot-2"],"createdAt":1}]}"#
         let decoded = try frame(json)
         guard case .groupList(let list) = decoded.message else {
             Issue.record("not a group list: \(decoded.message)")
             return
         }
         #expect(list.groups[0].members == ["bot-1", "bot-2"])
-        #expect(list.groups[0].leadBotId == "bot-1")
         #expect(try Golden.json(decoded.encoded()) == Golden.json(Data(json.utf8)))
     }
 
@@ -70,20 +69,25 @@ struct BotsTests {
         #expect(try Golden.json(decoded.encoded()) == Golden.json(Data(json.utf8)))
     }
 
-    /// A draft list holds each kind, a group's members by key, and the ids accept made.
-    @Test("a draft list decodes a skill draft and an accepted group draft")
+    /// A draft list holds each kind and the bot accept made.
+    @Test("a draft list decodes a skill draft and an accepted bot draft")
     func draftList() throws {
-        let json = #"{"type":"draft.list","drafts":[{"id":"drf-1","kind":"skill","proposerBotId":"bot-1","status":"open","why":"asked twice","skill":{"name":"weekly-report","body":"x"},"createdAt":1,"expiresAt":2},{"id":"drf-3","kind":"group","proposerBotId":"bot-1","status":"accepted","group":{"name":"SEO desk","members":[{"key":"lead","botId":"bot-1"},{"key":"scout","bot":{"name":"Scout","soul":"","skills":[],"connectors":[]}}],"lead":"lead"},"result":{"botIds":["bot-3"],"groupId":"grp-1"},"createdAt":1,"expiresAt":2}]}"#
+        let json = #"{"type":"draft.list","drafts":[{"id":"drf-1","kind":"skill","proposerBotId":"bot-1","status":"open","why":"asked twice","skill":{"name":"weekly-report","body":"x"},"createdAt":1,"expiresAt":2},{"id":"drf-3","kind":"bot","proposerBotId":"bot-1","status":"accepted","bot":{"name":"Scout","soul":"","skills":[],"connectors":[]},"result":{"botIds":["bot-3"]},"createdAt":1,"expiresAt":2}]}"#
         let decoded = try frame(json)
         guard case .draftList(let list) = decoded.message else {
             Issue.record("not a draft list: \(decoded.message)")
             return
         }
-        #expect(list.drafts.map(\.kind) == ["skill", "group"])
-        #expect(list.drafts[1].group?.members[1].bot?.name == "Scout")
-        #expect(list.drafts[1].result?.groupId == "grp-1")
+        #expect(list.drafts.map(\.kind) == ["skill", "bot"])
+        #expect(list.drafts[1].bot?.name == "Scout")
         #expect(list.drafts[1].result?.botIds == ["bot-3"])
         #expect(try Golden.json(decoded.encoded()) == Golden.json(Data(json.utf8)))
+    }
+
+    /// group.open is gone: groups no longer open a lead's chat, so the verb is an unknown message type.
+    @Test("a group.open frame no longer decodes")
+    func groupOpenGone() {
+        #expect(throws: (any Error).self) { try ClientFrame.decode(Data(#"{"type":"group.open","id":"go","groupId":"grp-1"}"#.utf8)) }
     }
 
     /// A file answer keeps its request id on the frame and its revision, "" for a file not made yet.

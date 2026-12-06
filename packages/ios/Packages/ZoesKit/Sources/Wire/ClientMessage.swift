@@ -114,7 +114,6 @@ public enum ClientMessage: Codable, Hashable, Sendable {
     case groupCreate(ClientMessage.GroupCreate)
     case groupUpdate(ClientMessage.GroupUpdate)
     case groupDelete(ClientMessage.GroupRef)
-    case groupOpen(ClientMessage.GroupRef)
     case draftAccept(ClientMessage.DraftAccept)
     case draftDismiss(ClientMessage.DraftRef)
     case templateList
@@ -248,7 +247,6 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case "group.create": self = .groupCreate(try ClientMessage.GroupCreate(from: decoder))
         case "group.update": self = .groupUpdate(try ClientMessage.GroupUpdate(from: decoder))
         case "group.delete": self = .groupDelete(try ClientMessage.GroupRef(from: decoder))
-        case "group.open": self = .groupOpen(try ClientMessage.GroupRef(from: decoder))
         case "draft.accept": self = .draftAccept(try ClientMessage.DraftAccept(from: decoder))
         case "draft.dismiss": self = .draftDismiss(try ClientMessage.DraftRef(from: decoder))
         case "template.list": self = .templateList
@@ -383,7 +381,7 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case .botSkillReject(let m): try m.encode(to: encoder)
         case .groupCreate(let m): try m.encode(to: encoder)
         case .groupUpdate(let m): try m.encode(to: encoder)
-        case .groupDelete(let m), .groupOpen(let m): try m.encode(to: encoder)
+        case .groupDelete(let m): try m.encode(to: encoder)
         case .draftAccept(let m): try m.encode(to: encoder)
         case .draftDismiss(let m): try m.encode(to: encoder)
         case .templateList: break
@@ -514,7 +512,6 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case .groupCreate: "group.create"
         case .groupUpdate: "group.update"
         case .groupDelete: "group.delete"
-        case .groupOpen: "group.open"
         case .draftAccept: "draft.accept"
         case .draftDismiss: "draft.dismiss"
         case .templateList: "template.list"
