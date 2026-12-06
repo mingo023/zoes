@@ -89,8 +89,8 @@ func TestA0181TeamBecomesASoftwareHouseGroup(t *testing.T) {
 	}
 }
 
-// An automation turned on before 009 counts as turned on by the owner; one that was off has nobody.
-func TestAnAutomationOnBefore009WasTurnedOnByTheOwner(t *testing.T) {
+// An automation turned on before the bots migration (015) counts as turned on by the owner; one that was off has nobody.
+func TestAnAutomationOnBeforeTheBotsMigrationWasTurnedOnByTheOwner(t *testing.T) {
 	db, err := Open(home0181(t))
 	if err != nil {
 		t.Fatal(err)

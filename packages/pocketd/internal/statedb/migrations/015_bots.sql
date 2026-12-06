@@ -80,5 +80,5 @@ ALTER TABLE automations ADD COLUMN bot_id         TEXT NOT NULL DEFAULT '';
 ALTER TABLE automations ADD COLUMN created_by_bot TEXT NOT NULL DEFAULT '';
 ALTER TABLE automations ADD COLUMN enabled_by     TEXT NOT NULL DEFAULT '';
 ALTER TABLE automations ADD COLUMN enabled_at     INTEGER NOT NULL DEFAULT 0;
--- Rows from before 009 count as enabled by the host owner (decision 5).
+-- Rows from before this migration count as enabled by the host owner (decision 5).
 UPDATE automations SET enabled_by = 'owner' WHERE enabled = 1;
