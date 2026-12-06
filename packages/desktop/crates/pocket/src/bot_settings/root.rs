@@ -6,6 +6,7 @@ use crate::modals::github_identity::{GithubIdentity, github_identity};
 use crate::models::effort_label;
 use crate::settings::{action, card, group, row, titled_with};
 use gpui_kit::component::input::Input;
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use theme::*;
 
