@@ -318,7 +318,12 @@ func (s *Store) CreateBot(b Bot, soul []byte, skills map[string][]byte, now int6
 		if err := seedBot(s.state, b.ID, soul, skills); err != nil {
 			return err
 		}
-		if err := s.inTx(func(tx *sql.Tx) error { return insertBot(tx, &b) }); err != nil {
+		if err := s.inTx(func(tx *sql.Tx) error {
+			if err := insertBot(tx, &b); err != nil {
+				return err
+			}
+			return approveSeeded(tx, b.ID, skills, now)
+		}); err != nil {
 			os.RemoveAll(BotDir(s.state, b.ID))
 			return err
 		}
