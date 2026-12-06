@@ -2217,8 +2217,8 @@ impl Capture {
         let screens = specs
             .iter()
             .map(|spec| {
-                let (name, steps) = spec.split_once('=').unwrap_or((spec, ""));
-                let steps = steps.split(',').filter(|s| !s.is_empty()).map(|s| {
+                let (name, list) = spec.split_once('=').unwrap_or((spec, ""));
+                let steps = list.split(',').filter(|s| !s.is_empty()).map(|s| {
                     steps().find(|(n, _)| *n == s).map(|(_, f)| *f).or_else(|| provider_step(s)).unwrap_or_else(|| {
                         let known: Vec<&str> = step_names().collect();
                         fail(&format!("unknown step '{s}' in {spec}; known: {}, settings-<agent>, model-<agent>", known.join(", ")))
