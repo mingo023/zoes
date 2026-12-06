@@ -19,7 +19,7 @@ func decodeBotVerb(t *testing.T, raw string) ClientMessage {
 // The bots.v2 client verbs are exactly the decision plan's Phase 1 list.
 func TestTheBotsV2VerbsAreThePlansNineteen(t *testing.T) {
 	want := []string{"bot.connector.delete", "bot.connector.set", "bot.create", "bot.delete", "bot.file.read", "bot.file.write", "bot.open", "bot.skill.approve", "bot.skill.reject", "bot.update",
-		"draft.accept", "draft.dismiss", "group.create", "group.delete", "group.open", "group.update", "template.delete", "template.list", "template.save"}
+		"draft.accept", "draft.dismiss", "group.create", "group.delete", "group.update", "template.delete", "template.list", "template.save"}
 	if got := BotVerbs(); !slices.Equal(got, want) {
 		t.Fatalf("BotVerbs = %v\nwant %v", got, want)
 	}
@@ -86,9 +86,9 @@ func TestBotRefsFilesAndSkillsDecode(t *testing.T) {
 	}
 }
 
-func TestAGroupCreateTakesMembersOrATemplateAndALeadAmongTheMembers(t *testing.T) {
-	m := decodeBotVerb(t, `{"type":"group.create","id":"r1","name":"SEO desk","project":"/Users/me/site","members":["bot_a","bot_b"],"leadBotId":"bot_b","githubIdentity":"owner","ackOwnLogin":true}`)
-	if m.Name != "SEO desk" || !slices.Equal(m.Members, []string{"bot_a", "bot_b"}) || m.LeadBotID != "bot_b" || m.GitHubIdentity != IdentityOwner || !m.AckOwnLogin {
+func TestAGroupCreateTakesMembersOrATemplate(t *testing.T) {
+	m := decodeBotVerb(t, `{"type":"group.create","id":"r1","name":"SEO desk","project":"/Users/me/site","members":["bot_a","bot_b"],"githubIdentity":"owner","ackOwnLogin":true}`)
+	if m.Name != "SEO desk" || !slices.Equal(m.Members, []string{"bot_a", "bot_b"}) || m.GitHubIdentity != IdentityOwner || !m.AckOwnLogin {
 		t.Fatalf("group.create = %+v", m)
 	}
 	t2 := decodeBotVerb(t, `{"type":"group.create","id":"r2","name":"Software house","template":"software-house","omit":["designer"],"githubIdentity":"app"}`)
@@ -98,17 +98,17 @@ func TestAGroupCreateTakesMembersOrATemplateAndALeadAmongTheMembers(t *testing.T
 }
 
 func TestGroupUpdatesRefsDraftsAndTemplatesDecode(t *testing.T) {
-	u := decodeBotVerb(t, `{"type":"group.update","id":"r1","groupId":"grp_a","patch":{"members":["bot_a"],"leadBotId":""},"ackOwnLogin":false}`)
-	if u.GroupID != "grp_a" || u.GroupPatch == nil || !slices.Equal(*u.GroupPatch.Members, []string{"bot_a"}) || *u.GroupPatch.LeadBotID != "" || u.GroupPatch.Name != nil {
+	u := decodeBotVerb(t, `{"type":"group.update","id":"r1","groupId":"grp_a","patch":{"members":["bot_a"]},"ackOwnLogin":false}`)
+	if u.GroupID != "grp_a" || u.GroupPatch == nil || !slices.Equal(*u.GroupPatch.Members, []string{"bot_a"}) || u.GroupPatch.Name != nil {
 		t.Fatalf("group.update = %+v", u)
 	}
-	for _, raw := range []string{`{"type":"group.delete","id":"r1","groupId":"grp_a"}`, `{"type":"group.open","id":"r1","groupId":"grp_a"}`} {
+	for _, raw := range []string{`{"type":"group.delete","id":"r1","groupId":"grp_a"}`} {
 		if m := decodeBotVerb(t, raw); m.GroupID != "grp_a" {
 			t.Fatalf("%s = %+v", raw, m)
 		}
 	}
-	a := decodeBotVerb(t, `{"type":"draft.accept","id":"r1","draftId":"drf_a","edits":{"group":{"name":"SEO desk","members":[{"key":"lead","botId":"bot_a"},{"key":"scout","bot":{"name":"Scout","soul":"Finds pages.","skills":[],"connectors":["linear"]}}],"lead":"scout"}}}`)
-	if a.DraftID != "drf_a" || a.Edits == nil || a.Edits.Kind() != DraftGroup || a.Edits.Group.Members[1].Bot.Connectors[0] != "linear" {
+	a := decodeBotVerb(t, `{"type":"draft.accept","id":"r1","draftId":"drf_a","edits":{"bot":{"name":"Scout","soul":"Finds pages.","skills":[],"connectors":["linear"]}}}`)
+	if a.DraftID != "drf_a" || a.Edits == nil || a.Edits.Kind() != DraftBot || a.Edits.Bot.Connectors[0] != "linear" {
 		t.Fatalf("draft.accept = %+v", a)
 	}
 	if m := decodeBotVerb(t, `{"type":"draft.accept","id":"r2","draftId":"drf_a"}`); m.Edits != nil {
@@ -154,11 +154,11 @@ func TestABotsV2VerbMissingWhatItNeedsIsRefused(t *testing.T) {
 		`{"type":"group.create","id":"1","name":"Desk","members":["bot_a"]}`,
 		`{"type":"group.create","id":"1","name":"Desk","members":["bot_a"],"githubIdentity":""}`,
 		`{"type":"group.create","id":"1","name":"Desk","members":["bot_a","bot_a"],"githubIdentity":"app"}`,
-		`{"type":"group.create","id":"1","name":"Desk","members":["bot_a"],"leadBotId":"bot_b","githubIdentity":"app"}`,
 		`{"type":"group.update","id":"1","groupId":"grp_a","patch":{"githubIdentity":""}}`,
-		`{"type":"group.update","id":"1","groupId":"grp_a","patch":{"members":["bot_a"],"leadBotId":"bot_b"}}`,
+		`{"type":"group.update","id":"1","groupId":"grp_a","patch":{"members":["bot_a"],"leadBotId":"bot_a"}}`,
 		`{"type":"group.update","id":"1","groupId":"grp_a","patch":{}}`,
-		`{"type":"group.open","id":"1"}`,
+		`{"type":"group.open","id":"1","groupId":"grp_a"}`,
+		`{"type":"draft.accept","id":"1","draftId":"drf_a","edits":{"group":{"name":"G","members":[{"key":"a","botId":"bot_a"}]}}}`,
 		`{"type":"draft.accept","id":"1"}`,
 		`{"type":"draft.accept","id":"1","draftId":"drf_a","edits":{}}`,
 		`{"type":"draft.accept","id":"1","draftId":"drf_a","edits":{"skill":{"name":"seo","body":"x"},"bot":{"name":"A","soul":"","skills":[],"connectors":[]}}}`,
@@ -172,12 +172,11 @@ func TestABotsV2VerbMissingWhatItNeedsIsRefused(t *testing.T) {
 	}
 }
 
-func TestADraftIsValidWithOneKindDistinctKeysAndALeadAmongThem(t *testing.T) {
+func TestADraftIsValidWithOneKindAndValidNames(t *testing.T) {
 	scout := &BotDraft{Name: "Scout", Soul: "Finds pages.", Skills: []SkillDraft{{Name: "crawl", Body: "Crawl the sitemap."}}}
 	for i, d := range []DraftBody{
 		{Bot: scout},
 		{Skill: &SkillDraft{Name: "weekly-report", Body: "Every Monday, list the pages that fell."}},
-		{Group: &GroupDraft{Name: "SEO desk", Members: []DraftMember{{Key: "lead", BotID: "bot_a"}, {Key: "scout", Bot: scout}}, Lead: "scout"}},
 	} {
 		if !d.Valid() {
 			t.Errorf("good draft %d refused", i)
@@ -191,11 +190,6 @@ func TestADraftIsValidWithOneKindDistinctKeysAndALeadAmongThem(t *testing.T) {
 		{Bot: &BotDraft{Name: "A", Connectors: []string{""}}},
 		{Skill: &SkillDraft{Name: "Weekly Report", Body: "x"}},
 		{Skill: &SkillDraft{Name: "weekly", Body: " "}},
-		{Group: &GroupDraft{Name: "G"}},
-		{Group: &GroupDraft{Name: "G", Members: []DraftMember{{Key: "a", BotID: "bot_a"}}, Lead: "b"}},
-		{Group: &GroupDraft{Name: "G", Members: []DraftMember{{Key: "a", BotID: "bot_a", Bot: scout}}}},
-		{Group: &GroupDraft{Name: "G", Members: []DraftMember{{Key: "a"}}}},
-		{Group: &GroupDraft{Name: "G", Members: []DraftMember{{Key: "a", BotID: "bot_a"}, {Key: "a", BotID: "bot_b"}}}},
 	} {
 		if d.Valid() {
 			t.Errorf("bad draft %d passed: %+v", i, d)
@@ -207,8 +201,6 @@ func TestADraftIsValidWithOneKindDistinctKeysAndALeadAmongThem(t *testing.T) {
 func TestDraftSkillAndTemplateListsSendNoNull(t *testing.T) {
 	for _, v := range []any{
 		NewDraftList(nil),
-		NewDraftList([]DraftInfo{{ID: "drf_a", Kind: DraftGroup, ProposerBotID: "bot_a", Status: DraftOpen,
-			DraftBody: DraftBody{Group: &GroupDraft{Name: "G", Members: []DraftMember{{Key: "n", Bot: &BotDraft{Name: "N"}}}}}, CreatedAt: 1, ExpiresAt: 2}}),
 		NewDraftList([]DraftInfo{{ID: "drf_b", Kind: DraftBot, ProposerBotID: "bot_a", Status: DraftOpen, DraftBody: DraftBody{Bot: &BotDraft{Name: "N"}}, CreatedAt: 1, ExpiresAt: 2}}),
 		NewBotSkills("bot_a", nil),
 		NewTemplateList("", nil),
@@ -226,16 +218,16 @@ func TestDraftSkillAndTemplateListsSendNoNull(t *testing.T) {
 	}
 }
 
-// What accept made goes out as an object, so the desktop can open the new group; an open draft has no result.
-func TestADraftsResultNamesTheNewBotsAndTheGroup(t *testing.T) {
-	accepted := DraftInfo{ID: "drf_a", Kind: DraftGroup, ProposerBotID: "bot_a", Status: DraftAccepted,
-		DraftBody: DraftBody{Group: &GroupDraft{Name: "G", Members: []DraftMember{{Key: "a", BotID: "bot_a"}}}},
-		Result:    &DraftResult{BotIDs: []string{"bot_b"}, GroupID: "grp_a"}, CreatedAt: 1, ExpiresAt: 2}
+// What accept made goes out as an object, so the desktop can open the new bot; an open draft has no result.
+func TestADraftsResultNamesTheNewBot(t *testing.T) {
+	accepted := DraftInfo{ID: "drf_a", Kind: DraftBot, ProposerBotID: "bot_a", Status: DraftAccepted,
+		DraftBody: DraftBody{Bot: &BotDraft{Name: "N"}},
+		Result:    &DraftResult{BotIDs: []string{"bot_b"}}, CreatedAt: 1, ExpiresAt: 2}
 	raw, err := json.Marshal(NewDraftList([]DraftInfo{accepted}))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(raw), `"result":{"botIds":["bot_b"],"groupId":"grp_a"}`) {
+	if !strings.Contains(string(raw), `"result":{"botIds":["bot_b"]}`) {
 		t.Fatalf("accepted draft = %s", raw)
 	}
 	accepted.Status, accepted.Result = DraftOpen, nil
@@ -269,7 +261,7 @@ func TestEveryBotsV2VerbHasAGolden(t *testing.T) {
 	seen := map[string]bool{}
 	for _, name := range []string{"bot_create", "bot_create_bare", "bot_connector_set", "bot_connector_delete", "bot_update", "bot_update_all_tools", "bot_delete", "bot_open",
 		"bot_file_read", "bot_file_write", "bot_skill_approve", "bot_skill_reject", "group_create", "group_create_template",
-		"group_update", "group_delete", "group_open", "draft_accept", "draft_accept_as_is", "draft_dismiss", "template_list",
+		"group_update", "group_delete", "draft_accept", "draft_accept_as_is", "draft_dismiss", "template_list",
 		"template_save", "template_delete"} {
 		m, err := DecodeClient(golden(t, "client", name+".json"))
 		if err != nil {

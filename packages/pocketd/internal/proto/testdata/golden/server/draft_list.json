@@ -37,33 +37,19 @@
     },
     {
       "id": "drf-3",
-      "kind": "group",
+      "kind": "bot",
       "proposerBotId": "bot-1",
       "status": "accepted",
-      "group": {
-        "name": "SEO desk",
-        "members": [
-          {
-            "key": "lead",
-            "botId": "bot-1"
-          },
-          {
-            "key": "scout",
-            "bot": {
-              "name": "Scout",
-              "soul": "",
-              "skills": [],
-              "connectors": []
-            }
-          }
-        ],
-        "lead": "lead"
+      "bot": {
+        "name": "Scout",
+        "soul": "",
+        "skills": [],
+        "connectors": []
       },
       "result": {
         "botIds": [
           "bot-3"
-        ],
-        "groupId": "grp-1"
+        ]
       },
       "createdAt": 1,
       "expiresAt": 2

@@ -6,7 +6,6 @@
       "name": "Software house",
       "project": "/Users/me/dev/pocket",
       "template": "software-house",
-      "leadBotId": "bot-1",
       "githubIdentity": "",
       "members": [
         "bot-1",

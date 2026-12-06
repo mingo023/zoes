@@ -49,7 +49,6 @@ type GroupInfo struct {
 	Name           string   `json:"name"`
 	Project        string   `json:"project,omitempty"`
 	Template       string   `json:"template,omitempty"`
-	LeadBotID      string   `json:"leadBotId,omitempty"`
 	GitHubIdentity string   `json:"githubIdentity"`
 	Members        []string `json:"members"`
 	CreatedAt      int64    `json:"createdAt"`
@@ -112,7 +111,6 @@ var GitHubIdentities = []string{IdentityApp, IdentityOwner}
 // A draft's kind, and where it stands. An open draft expires 14 days after it was made (decision 19).
 const (
 	DraftBot   = "bot"
-	DraftGroup = "group"
 	DraftSkill = "skill"
 
 	DraftOpen      = "open"
@@ -159,12 +157,11 @@ type BotPatch struct {
 	DisallowedTools *[]string `json:"disallowedTools,omitempty"`
 }
 
-// GroupPatch is group.update's change; a nil field stays as it is. Members replaces the list in order; LeadBotID ""
-// leaves the group with no lead. A group's identity is always app or owner.
+// GroupPatch is group.update's change; a nil field stays as it is. Members replaces the list in order. A group's
+// identity is always app or owner.
 type GroupPatch struct {
 	Name           *string   `json:"name,omitempty"`
 	Members        *[]string `json:"members,omitempty"`
-	LeadBotID      *string   `json:"leadBotId,omitempty"`
 	GitHubIdentity *string   `json:"githubIdentity,omitempty"`
 }
 
@@ -182,26 +179,10 @@ type BotDraft struct {
 	Connectors []string     `json:"connectors"`
 }
 
-// DraftMember is one member of a proposed group: an existing bot (BotID) or a new one (Bot), never both. Key names
-// it inside the draft, so Lead still points at the same member after the owner removes another.
-type DraftMember struct {
-	Key   string    `json:"key"`
-	BotID string    `json:"botId,omitempty"`
-	Bot   *BotDraft `json:"bot,omitempty"`
-}
-
-// GroupDraft is a group a bot proposed. Lead is a member's Key; "" proposes no lead.
-type GroupDraft struct {
-	Name    string        `json:"name"`
-	Members []DraftMember `json:"members"`
-	Lead    string        `json:"lead,omitempty"`
-}
-
-// DraftBody is a draft's content: exactly one of Bot, Group and Skill, as its kind says. draft.accept's edits take
+// DraftBody is a draft's content: exactly one of Bot and Skill, as its kind says. draft.accept's edits take
 // the same shape and replace it whole.
 type DraftBody struct {
 	Bot   *BotDraft   `json:"bot,omitempty"`
-	Group *GroupDraft `json:"group,omitempty"`
 	Skill *SkillDraft `json:"skill,omitempty"`
 }
 
@@ -210,9 +191,6 @@ func (d DraftBody) Kind() string {
 	kind, n := "", 0
 	if d.Bot != nil {
 		kind, n = DraftBot, n+1
-	}
-	if d.Group != nil {
-		kind, n = DraftGroup, n+1
 	}
 	if d.Skill != nil {
 		kind, n = DraftSkill, n+1
@@ -223,14 +201,11 @@ func (d DraftBody) Kind() string {
 	return kind
 }
 
-// Valid is a draft pocketd may store or accept: one kind; names not blank; skill names valid and distinct in a bot;
-// group members with distinct keys, each an existing bot or a valid new one, and the lead among them.
+// Valid is a draft pocketd may store or accept: one kind; names not blank; skill names valid and distinct in a bot.
 func (d DraftBody) Valid() bool {
 	switch d.Kind() {
 	case DraftBot:
 		return d.Bot.valid()
-	case DraftGroup:
-		return d.Group.valid()
 	case DraftSkill:
 		return d.Skill.valid()
 	}
@@ -250,29 +225,9 @@ func (b BotDraft) valid() bool {
 	return strings.TrimSpace(b.Name) != "" && !slices.Contains(b.Connectors, "")
 }
 
-func (g GroupDraft) valid() bool {
-	keys := map[string]bool{}
-	for _, m := range g.Members {
-		if m.Key == "" || keys[m.Key] || (m.BotID == "") == (m.Bot == nil) || (m.Bot != nil && !m.Bot.valid()) {
-			return false
-		}
-		keys[m.Key] = true
-	}
-	return strings.TrimSpace(g.Name) != "" && len(g.Members) > 0 && (g.Lead == "" || keys[g.Lead])
-}
-
 // sendable is d with every nil list as [], copied so the caller's draft is not changed.
 func (d DraftBody) sendable() DraftBody {
 	d.Bot = sendableBot(d.Bot)
-	if d.Group != nil {
-		g := *d.Group
-		g.Members = make([]DraftMember, len(d.Group.Members))
-		for i, m := range d.Group.Members {
-			m.Bot = sendableBot(m.Bot)
-			g.Members[i] = m
-		}
-		d.Group = &g
-	}
 	return d
 }
 
@@ -290,10 +245,9 @@ func sendableBot(b *BotDraft) *BotDraft {
 	return &c
 }
 
-// DraftResult is what draft.accept made: the new bots' ids (for a skill, the bot that got it) and the new group's.
+// DraftResult is what draft.accept made: the new bot's id (for a skill, the bot that got it).
 type DraftResult struct {
-	BotIDs  []string `json:"botIds"`
-	GroupID string   `json:"groupId,omitempty"`
+	BotIDs []string `json:"botIds"`
 }
 
 // DraftInfo is a draft as the owner's clients see it, body included (a bot only ever gets a draft's id and status).
@@ -322,7 +276,7 @@ func NewDraftList(ds []DraftInfo) DraftList {
 	for i, d := range ds {
 		d.DraftBody = d.DraftBody.sendable()
 		if d.Result != nil && d.Result.BotIDs == nil {
-			d.Result = &DraftResult{BotIDs: []string{}, GroupID: d.Result.GroupID}
+			d.Result = &DraftResult{BotIDs: []string{}}
 		}
 		out[i] = d
 	}
@@ -375,15 +329,13 @@ type TemplateMemberInfo struct {
 	Skills []string `json:"skills"`
 }
 
-// TemplateInfo is a template as the gallery shows it. Lead is a member key, "" for none; Description is the
-// gallery's "What it does first". Connectors are the MCP servers its members come with, by name (offered, never
+// TemplateInfo is a template as the gallery shows it. Description is the gallery's "What it does first". Connectors are the MCP servers its members come with, by name (offered, never
 // attached); Automations is how many automations it defines.
 type TemplateInfo struct {
 	ID             string               `json:"id"`
 	Name           string               `json:"name"`
 	Source         string               `json:"source"`
 	Description    string               `json:"description,omitempty"`
-	Lead           string               `json:"lead,omitempty"`
 	GitHubIdentity string               `json:"githubIdentity"`
 	Members        []TemplateMemberInfo `json:"members"`
 	Connectors     []string             `json:"connectors"`

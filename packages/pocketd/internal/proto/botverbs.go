@@ -38,7 +38,6 @@ var botVerbs = map[string]verbDecoder{
 		return named(f, m) && f.optionalString("template", &m.Template) && f.optionalList("omit", &m.Omit) &&
 			f.optionalString("project", &m.Project) && f.optionalList("members", &m.Members) && distinct(m.Members) &&
 			(len(m.Members) > 0 || m.Template != "") &&
-			f.optionalString("leadBotId", &m.LeadBotID) && (m.LeadBotID == "" || slices.Contains(m.Members, m.LeadBotID)) &&
 			f.get("githubIdentity", &m.GitHubIdentity) && slices.Contains(GitHubIdentities, m.GitHubIdentity) &&
 			f.optionalBool("ackOwnLogin", &m.AckOwnLogin)
 	},
@@ -47,7 +46,6 @@ var botVerbs = map[string]verbDecoder{
 		return groupRef(f, m) && strict(f["patch"], m.GroupPatch) && m.GroupPatch.valid() && f.optionalBool("ackOwnLogin", &m.AckOwnLogin)
 	},
 	"group.delete": groupRef,
-	"group.open":   groupRef,
 	"draft.accept": func(f fields, m *ClientMessage) bool {
 		if !draftRef(f, m) {
 			return false
@@ -141,10 +139,9 @@ func (p BotPatch) valid() bool {
 }
 
 func (p GroupPatch) valid() bool {
-	changes := p.Name != nil || p.Members != nil || p.LeadBotID != nil || p.GitHubIdentity != nil
+	changes := p.Name != nil || p.Members != nil || p.GitHubIdentity != nil
 	return changes &&
 		(p.Name == nil || strings.TrimSpace(*p.Name) != "") &&
 		(p.Members == nil || distinct(*p.Members)) &&
-		(p.GitHubIdentity == nil || slices.Contains(GitHubIdentities, *p.GitHubIdentity)) &&
-		(p.LeadBotID == nil || *p.LeadBotID == "" || p.Members == nil || slices.Contains(*p.Members, *p.LeadBotID))
+		(p.GitHubIdentity == nil || slices.Contains(GitHubIdentities, *p.GitHubIdentity))
 }

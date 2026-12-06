@@ -7,7 +7,6 @@
       "name": "Software house",
       "source": "builtin",
       "description": "Plans, builds and ships a product with you.",
-      "lead": "pm",
       "githubIdentity": "app",
       "members": [
         {

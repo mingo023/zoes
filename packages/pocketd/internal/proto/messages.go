@@ -123,11 +123,10 @@ type ClientMessage struct {
 	TeamID string
 
 	// The bots.v2 verbs' fields (generic bots, Phase 1). They also read Name, HostID, Project (a path), Path and
-	// Sha. Content is bot.file.write's file text. LeadBotID is group.create's; group.update's lead is in GroupPatch.
+	// Sha. Content is bot.file.write's file text.
 	// Edits is nil when draft.accept takes the draft as it stands.
 	BotID, GroupID, DraftID, TemplateID   string
 	Template, Job, Avatar, GitHubIdentity string
-	LeadBotID                             string
 	Members, Omit                         []string
 	AckOwnLogin                           bool
 	Content, BaseRevision                 string
