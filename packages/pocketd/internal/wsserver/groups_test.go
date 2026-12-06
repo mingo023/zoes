@@ -177,3 +177,48 @@ func TestGroupVerbsWithoutBotsV2AreMalformed(t *testing.T) {
 		t.Fatalf("%v", m)
 	}
 }
+
+// Own login is refused by code until the client acknowledges the warning; keeping it, or going back to the App,
+// needs no acknowledgement.
+func TestOwnLoginOnAGroupNeedsTheWarningAcknowledged(t *testing.T) {
+	r := groupServer(t)
+	r.p.send(fmt.Sprintf(`{"type":"group.create","id":"o1","name":"Mine","members":[%q],"githubIdentity":"owner"}`, r.ana.ID))
+	if m := r.reply("o1"); m["code"] != proto.CodeOwnLoginNotAcknowledged {
+		t.Fatalf("%v", m)
+	}
+	if gs, _ := r.store.Groups(); len(gs) != 0 {
+		t.Fatalf("made %+v", gs)
+	}
+	r.p.send(fmt.Sprintf(`{"type":"group.create","id":"o2","name":"Mine","members":[%q],"githubIdentity":"owner","ackOwnLogin":true}`, r.ana.ID))
+	if m := r.reply("o2"); m["type"] != "ack" {
+		t.Fatalf("%v", m)
+	}
+	gs, _ := r.store.Groups()
+	if len(gs) != 1 || gs[0].GitHubIdentity != botstore.IdentityOwner {
+		t.Fatalf("%+v", gs)
+	}
+	mine := gs[0].ID
+
+	r.p.send(fmt.Sprintf(`{"type":"group.update","id":"o3","groupId":%q,"patch":{"name":"Still mine"}}`, mine))
+	if m := r.reply("o3"); m["type"] != "ack" {
+		t.Fatalf("a rename of an own-login group asked again: %v", m)
+	}
+	r.p.send(fmt.Sprintf(`{"type":"group.update","id":"o4","groupId":%q,"patch":{"githubIdentity":"app"}}`, mine))
+	if m := r.reply("o4"); m["type"] != "ack" {
+		t.Fatalf("%v", m)
+	}
+	r.p.send(fmt.Sprintf(`{"type":"group.update","id":"o5","groupId":%q,"patch":{"githubIdentity":"owner"}}`, mine))
+	if m := r.reply("o5"); m["code"] != proto.CodeOwnLoginNotAcknowledged {
+		t.Fatalf("%v", m)
+	}
+	if g, _ := r.store.Group(mine); g.GitHubIdentity != botstore.IdentityApp {
+		t.Fatalf("an unacknowledged switch changed it: %+v", g)
+	}
+	r.p.send(fmt.Sprintf(`{"type":"group.update","id":"o6","groupId":%q,"patch":{"githubIdentity":"owner"},"ackOwnLogin":true}`, mine))
+	if m := r.reply("o6"); m["type"] != "ack" {
+		t.Fatalf("%v", m)
+	}
+	if g, _ := r.store.Group(mine); g.GitHubIdentity != botstore.IdentityOwner {
+		t.Fatalf("%+v", g)
+	}
+}

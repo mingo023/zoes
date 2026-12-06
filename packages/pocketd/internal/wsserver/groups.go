@@ -40,6 +40,8 @@ func (c *conn) groupDone(m proto.ClientMessage, touched []string, err error) {
 	case err == nil:
 		c.send(proto.NewAck(m.ID))
 		return
+	case errors.Is(err, errOwnLoginNotAcknowledged):
+		c.send(proto.NewErrorCode(m.ID, proto.CodeOwnLoginNotAcknowledged, err.Error()))
 	case errors.Is(err, errUnknownProject):
 		c.send(proto.NewErrorCode(m.ID, proto.CodeUnknownProject, err.Error()))
 	case errors.Is(err, botstore.ErrUnknownMember):
@@ -75,6 +77,9 @@ func (s *Server) groupProject(path string) (string, error) {
 // createGroup makes the group m asks for: from a template, or of m.Members with m.LeadBotID as its lead. It returns
 // the bots now in it.
 func (s *Server) createGroup(m proto.ClientMessage) ([]string, error) {
+	if err := ownLogin("", m.GitHubIdentity, m.AckOwnLogin); err != nil {
+		return nil, err
+	}
 	project, err := s.groupProject(m.Project)
 	if err != nil {
 		return nil, err
@@ -114,10 +119,20 @@ func (s *Server) templateGroup(m proto.ClientMessage, project string) ([]string,
 	return ids, nil
 }
 
-// updateGroup applies m's patch and returns the bots whose roster changed.
+// updateGroup applies m's patch and returns the bots whose roster changed. A patch moving the group onto own login
+// needs m.AckOwnLogin.
 func (s *Server) updateGroup(m proto.ClientMessage) ([]string, error) {
 	if m.GroupPatch == nil {
 		return nil, errors.New("group.update needs a patch")
+	}
+	if p := m.GroupPatch.GitHubIdentity; p != nil {
+		g, err := s.Bots.Group(m.GroupID)
+		if err != nil {
+			return nil, err
+		}
+		if err := ownLogin(g.GitHubIdentity, *p, m.AckOwnLogin); err != nil {
+			return nil, err
+		}
 	}
 	_, touched, err := s.Bots.UpdateGroup(m.GroupID, botstore.GroupPatch{
 		Name: m.GroupPatch.Name, Members: m.GroupPatch.Members, LeadBot: m.GroupPatch.LeadBotID, GitHubIdentity: m.GroupPatch.GitHubIdentity,
