@@ -41,7 +41,7 @@ page_list! {
     OpenActivity => Activity, "Activity", "radar", |_| true;
     OpenBoard => Board, "Board", "blocks", Agents::board_offered;
     OpenAutomations => Automations, "Automations", "bolt", Agents::automations_offered;
-    OpenBots => Bots, "Bots", "bot", Agents::bots_offered;
+    OpenBots => Bots, "Bots", "bot", |a| a.bots_offered() || a.bots_v2_offered();
 }
 
 /// The page an action named `action` goes to.

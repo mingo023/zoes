@@ -73,7 +73,8 @@ pub(crate) struct RailFrame {
     pub(crate) drawer: bool,
     pub(crate) spaces: Entity<Switcher>,
     pub(crate) screen: Screen,
-    pub(crate) pages: Vec<(&'static str, &'static str, Screen)>,
+    /// Each page's name, icon and screen, and the count its button carries (Bots: the asks waiting on the owner).
+    pub(crate) pages: Vec<(&'static str, &'static str, Screen, usize)>,
 }
 
 /// The global rail at the window's left in every layout but Focus and on every screen but Settings: what spans all
@@ -99,8 +100,9 @@ impl Render for Rail {
         let pages: Vec<_> = f
             .pages
             .iter()
-            .map(|&(name, icon, screen)| {
+            .map(|&(name, icon, screen, count)| {
                 tipped(nav_button(SharedString::from(format!("nav-{}", name.to_lowercase())), icon, f.screen == screen), name)
+                    .when(count > 0, |d| d.child(ui::count_badge(count).top(px(-3.)).right(px(-3.))))
                     .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(RailEvent::Page(screen))))
             })
             .collect();
@@ -144,13 +146,18 @@ impl Render for Rail {
 impl Desktop {
     pub(crate) fn sync_rail(&self, cx: &mut Context<Self>) {
         let (order, current) = (self.space_order(), self.space());
+        let waiting = if self.agents.bots_v2_offered() {
+            crate::bots::roster::waiting(&self.agents.bots.bots, &self.agents.list, &self.agents.pending)
+        } else {
+            0
+        };
         let frame = RailFrame {
             washed: self.wash().is_some(),
             unwashing: self.unwashing(cx),
             drawer: self.sidebar.read(cx).drawer.open,
             spaces: self.rail_spaces(&order, &current, cx),
             screen: self.screen,
-            pages: pages::offered(&self.agents).map(|p| (p.name, p.icon, p.screen)).collect(),
+            pages: pages::offered(&self.agents).map(|p| (p.name, p.icon, p.screen, if p.screen == Screen::Bots { waiting } else { 0 })).collect(),
         };
         self.sidebar.read(cx).rail.clone().update(cx, |r, cx| r.set(frame, cx));
     }

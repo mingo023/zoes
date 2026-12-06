@@ -3,4 +3,4 @@
 
 use super::Step;
 
-pub(super) const STEPS: &[(&str, Step)] = &[];
+pub(super) const STEPS: &[(&str, Step)] = &[("botlist", |d, window, cx| d.open_bots(window, cx))];

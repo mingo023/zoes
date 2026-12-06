@@ -3,6 +3,7 @@
 
 pub(crate) mod logic;
 mod page;
+pub(crate) mod roster;
 mod team;
 
 use crate::desktop::Desktop;
@@ -83,7 +84,7 @@ fn emitting(ev: BotsEvent, cx: &mut Context<Bots>) -> impl Fn(&ClickEvent, &mut 
 
 impl Desktop {
     pub(crate) fn open_bots(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.agents.bots_offered() {
+        if !(self.agents.bots_offered() || self.agents.bots_v2_offered()) {
             return;
         }
         self.close_menus(cx);
@@ -168,9 +169,9 @@ impl Desktop {
         vec![cx.subscribe_in(bots, window, Self::on_bots_event), cx.observe(bots, |_, _, cx| cx.notify())]
     }
 
-    /// Called when pocketd's caps change: an older one keeps no teams.
+    /// Called when pocketd's caps change: an older one keeps no bots.
     pub(crate) fn leave_unoffered_bots(&mut self) {
-        self.screen = reachable(self.screen, self.agents.bots_offered());
+        self.screen = reachable(self.screen, self.agents.bots_offered() || self.agents.bots_v2_offered());
     }
 
     /// Esc shuts an open menu, else leaves for the sessions.
