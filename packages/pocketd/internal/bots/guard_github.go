@@ -87,12 +87,29 @@ func readsFolders(name string, args []string) bool {
 var fileTools = map[string]bool{"Read": false, "Write": false, "Edit": false, "MultiEdit": false,
 	"NotebookEdit": false, "NotebookRead": false, "Grep": true, "Glob": true, "LS": true}
 
+// secretState is pocketd's state folder as the guard was told it: its secrets.json (connector secrets where no
+// keyring answers) and mcp/ (each run's MCP config, its secrets filled) hold secrets no bot reads (decision 25).
+var secretState struct {
+	sync.Mutex
+	dir string
+}
+
+// SecretsUnder tells the guard pocketd's state folder; "" forgets it.
+func SecretsUnder(state string) {
+	secretState.Lock()
+	secretState.dir = state
+	secretState.Unlock()
+}
+
 // tokenPaths are the absolute folders and files that hold a GitHub token on this machine, as the guard finds
 // them in the bot's own env, each also as it lands once its links are followed.
 func tokenPaths() []string {
 	gh, x := os.Getenv("GH_CONFIG_DIR"), os.Getenv("XDG_CONFIG_HOME")
 	home, _ := os.UserHomeDir()
-	key := home + "\x00" + x + "\x00" + gh
+	secretState.Lock()
+	st := secretState.dir
+	secretState.Unlock()
+	key := home + "\x00" + x + "\x00" + gh + "\x00" + st
 	tokenPathsMemo.Lock()
 	defer tokenPathsMemo.Unlock()
 	if tokenPathsMemo.key == key && tokenPathsMemo.paths != nil {
@@ -122,6 +139,10 @@ func tokenPaths() []string {
 	sep := string(filepath.Separator)
 	if i := strings.Index(gh, sep+tokenDir+sep); i >= 0 {
 		add(gh[:i+1+len(tokenDir)])
+	}
+	if st != "" {
+		add(filepath.Join(st, "secrets.json"))
+		add(filepath.Join(st, "mcp"))
 	}
 	tokenPathsMemo.key, tokenPathsMemo.paths = key, ps
 	return ps

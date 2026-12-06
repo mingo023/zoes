@@ -1043,6 +1043,7 @@ Decision, added after Tony's review, follows his ask: **A**.
 - Launch passes `--model`, the effort flag as today, `--tools <list>` and `--disallowedTools <rules>`. It never passes
   `--allowedTools`: a pre-allowed rule would skip the prompt that the chain's effective mode requires (decision 4).
   MCP tools come only from the bot's connectors (decision 25, `--strict-mcp-config`).
+- One pre-allowed rule stays (Phase 1 slice G): bot chats keep `--allowedTools=mcp__anywhere__*`, because anywhere's own tools check the bot's rules server-side (its run, chain and mode); connector tools get no pre-allowed rule and follow the run's mode.
 - The guard enforces what flags cannot express: the folder rule, token reads, identity rules, run-kind limits, the
   mode check of decision 4, and a deny for any tool outside `tools` that reaches the run anyway.
 - A worker gets its bot's `model` and `tools`; a delegation may narrow them, never widen them (as in Hermes).
