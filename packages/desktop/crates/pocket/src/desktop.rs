@@ -940,6 +940,7 @@ impl Render for Desktop {
                     }
                 }))
                 .on_action(cx.listener(|this, _: &crate::bots::list::NewBot, window, cx| this.open(Overlay::NewBot, window, cx)))
+                .on_action(cx.listener(|this, _: &crate::bots::list::BrowseTemplates, window, cx| this.open(Overlay::BotTemplates, window, cx)))
                 .on_action(cx.listener(|this, _: &crate::bots::list::NewGroup, window, cx| this.open_new_group(None, window, cx)))
                 .on_action(cx.listener(|this, _: &crate::bots::list::ShowBotActivity, _, cx| this.show_bot_activity(cx)))
                 .on_action(cx.listener(Self::check_for_updates))

@@ -21,7 +21,7 @@ use std::time::Duration;
 pub(crate) fn may_open(o: Overlay, agents: &Agents) -> bool {
     match o {
         Overlay::PairPhone => agents.owner() && agents.pairing(),
-        Overlay::NewBot | Overlay::NewGroup | Overlay::SaveTemplate | Overlay::Connector => agents.bots_v2_offered(),
+        Overlay::NewBot | Overlay::BotTemplates | Overlay::NewGroup | Overlay::SaveTemplate | Overlay::Connector => agents.bots_v2_offered(),
         Overlay::Palette | Overlay::AddRepo | Overlay::Clone | Overlay::More | Overlay::Confirm | Overlay::Handoff => true,
     }
 }
@@ -35,6 +35,7 @@ pub(crate) fn dims(o: Overlay) -> bool {
         | Overlay::Confirm
         | Overlay::SaveTemplate
         | Overlay::NewBot
+        | Overlay::BotTemplates
         | Overlay::NewGroup
         | Overlay::Connector
         | Overlay::PairPhone
@@ -53,6 +54,7 @@ pub(crate) fn entrance(o: Overlay, reduce_motion: bool) -> Option<(u64, f32)> {
         | Overlay::Confirm
         | Overlay::SaveTemplate
         | Overlay::NewBot
+        | Overlay::BotTemplates
         | Overlay::NewGroup
         | Overlay::Connector
         | Overlay::PairPhone
@@ -74,6 +76,7 @@ impl Desktop {
             Overlay::Clone => self.reset_clone_form(window, cx),
             Overlay::PairPhone => self.begin_pairing(window, cx),
             Overlay::NewBot => self.reset_new_bot(None, window, cx),
+            Overlay::BotTemplates => self.reset_bot_templates(window, cx),
             // The New group form is reset by `open_new_group` / `manage_group` before they call `open`.
             Overlay::More | Overlay::Confirm | Overlay::SaveTemplate | Overlay::Handoff | Overlay::NewGroup | Overlay::Connector => {}
         }
@@ -116,6 +119,7 @@ impl Desktop {
             Overlay::Handoff => self.handoff_view(cx),
             Overlay::SaveTemplate => self.save_template_view(cx),
             Overlay::NewBot => self.new_bot_view(cx),
+            Overlay::BotTemplates => self.bot_templates_view(cx),
             Overlay::NewGroup => self.new_group_view(cx),
             Overlay::Connector => self.connector_view(),
         };
@@ -185,6 +189,16 @@ mod tests {
         assert!(!may_open(Overlay::NewBot, &without));
         assert!(may_open(Overlay::NewBot, &with));
         assert!(super::dims(Overlay::NewBot));
+    }
+
+    #[test]
+    fn the_template_gallery_opens_only_where_pocketd_offers_bots_v2_and_dims_the_window() {
+        let without = connected(&["owner"], &["bots.v1"]);
+        let with = connected(&["owner"], &["bots.v1", "bots.v2"]);
+        assert!(!may_open(Overlay::BotTemplates, &without));
+        assert!(may_open(Overlay::BotTemplates, &with));
+        assert!(super::dims(Overlay::BotTemplates));
+        assert_eq!(super::entrance(Overlay::BotTemplates, false), Some((200, 8.)));
     }
 
     #[test]

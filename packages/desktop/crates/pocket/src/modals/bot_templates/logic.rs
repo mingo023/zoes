@@ -1,8 +1,6 @@
 //! The template gallery's plain logic: what the list shows for a search, how keys move through it, what "Use" opens and
 //! what the detail pane says.
 
-#![expect(dead_code, reason = "task 52 renders the template gallery on it; this task writes the logic and its tests")]
-
 use agents::bots::TemplateInfo;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

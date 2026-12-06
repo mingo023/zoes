@@ -46,6 +46,8 @@ pub(crate) enum NewBotEvent {
         draft: String,
         edits: Value,
     },
+    /// The footer's "Template" link: open the template gallery.
+    Templates,
 }
 
 pub(crate) struct NewBotForm {
@@ -372,20 +374,29 @@ impl Render for NewBotForm {
             }))
             .child(header.px(px(18.)))
             .child(body)
-            .child(footer(div(), cancel, submit).px(px(24.)))
+            .child(
+                footer(
+                    ui::link("new-bot-templates", "Template").on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(NewBotEvent::Templates))),
+                    cancel,
+                    submit,
+                )
+                .px(px(24.)),
+            )
     }
 }
 
 /// The bot create dialogs' state: the New bot form, and the name of a bot just made, selected once pocketd lists it.
 pub(crate) struct BotForms {
     pub(crate) new_bot: Entity<NewBotForm>,
+    pub(crate) templates: Entity<crate::modals::bot_templates::TemplateGallery>,
 }
 
 impl BotForms {
     pub(crate) fn new(window: &mut Window, cx: &mut Context<Desktop>) -> (Self, Vec<Subscription>) {
         let new_bot = cx.new(|cx| NewBotForm::new(window, cx));
-        let subs = vec![cx.subscribe_in(&new_bot, window, Desktop::on_new_bot_event)];
-        (Self { new_bot }, subs)
+        let templates = cx.new(|cx| crate::modals::bot_templates::TemplateGallery::new(window, cx));
+        let subs = vec![cx.subscribe_in(&new_bot, window, Desktop::on_new_bot_event), cx.subscribe_in(&templates, window, Desktop::on_gallery_event)];
+        (Self { new_bot, templates }, subs)
     }
 }
 
@@ -430,6 +441,7 @@ impl Desktop {
                 let id = self.outbox.local.draft_accept(draft, edits.clone());
                 form.update(cx, |f, cx| f.sent(id, cx));
             }
+            NewBotEvent::Templates => self.open(Overlay::BotTemplates, window, cx),
         }
     }
 

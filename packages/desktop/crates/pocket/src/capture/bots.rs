@@ -220,4 +220,24 @@ pub(super) const STEPS: &[(&str, Step)] = &[
     ("bots-group-menu-manage", |d, window, cx| d.group_action("team-android", crate::bots::roster::GroupAction::Members, window, cx)),
     // The fixture acks template.save: the toast names the new template.
     ("bots-template-saved", |d, _, cx| d.save_group_as_template("team-android", "Android crew", cx)),
+    ("botlist-templates", |d, window, cx| d.open(Overlay::BotTemplates, window, cx)),
+    ("botlist-templates-blank", |d, window, cx| {
+        d.open(Overlay::BotTemplates, window, cx);
+        d.bot_forms.templates.update(cx, |g, cx| g.select(0, cx));
+    }),
+    // The fixture's one-member user template, with a connector, so "Needs setup" shows.
+    ("botlist-templates-seo", |d, window, cx| {
+        d.open(Overlay::BotTemplates, window, cx);
+        d.bot_forms.templates.update(cx, |g, cx| g.query("seo", window, cx));
+        d.bot_forms.templates.update(cx, |g, cx| g.select(0, cx));
+    }),
+    ("botlist-templates-none", |d, window, cx| {
+        d.open(Overlay::BotTemplates, window, cx);
+        d.bot_forms.templates.update(cx, |g, cx| g.query("zzz", window, cx));
+    }),
+    ("botlist-new-from-template", |d, window, cx| {
+        d.open(Overlay::BotTemplates, window, cx);
+        let gallery = d.bot_forms.templates.clone();
+        d.on_gallery_event(&gallery, &crate::modals::bot_templates::GalleryEvent::Use("tpl_seo".into()), window, cx);
+    }),
 ];

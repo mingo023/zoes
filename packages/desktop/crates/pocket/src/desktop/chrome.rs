@@ -63,6 +63,7 @@ pub enum Overlay {
     Handoff,
     SaveTemplate,
     NewBot,
+    BotTemplates,
     NewGroup,
     Connector,
 }
