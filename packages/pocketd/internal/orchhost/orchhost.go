@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -672,6 +673,13 @@ func (h *Host) token(terminal, provider string) (string, error) {
 // gives the flags that load it. The token stays out of argv, which ps shows
 // and handoff.json keeps.
 func (h *Host) ClaudeFlags(terminal, provider string) []string {
+	return h.ClaudeFlagsWith(terminal, provider, nil)
+}
+
+// ClaudeFlagsWith is ClaudeFlags for a chat that also runs servers, a bot's connectors with their secrets filled
+// (decision 25). A non-nil servers, even empty, is a bot run: it gets --strict-mcp-config, so it runs only these
+// and anywhere, never the owner's own servers. anywhere is written last and always is pocketd's.
+func (h *Host) ClaudeFlagsWith(terminal, provider string, servers map[string]any) []string {
 	if provider != "claude" || h.URL == "" {
 		return nil
 	}
@@ -686,14 +694,20 @@ func (h *Host) ClaudeFlags(terminal, provider string) []string {
 		return nil
 	}
 	path := filepath.Join(dir, terminal+".json")
-	body, _ := json.Marshal(map[string]any{"mcpServers": map[string]any{"anywhere": map[string]any{
-		"type": "http", "url": h.URL, "headers": map[string]string{"Authorization": "Bearer " + token}}}})
+	all := make(map[string]any, len(servers)+1)
+	maps.Copy(all, servers)
+	all["anywhere"] = map[string]any{"type": "http", "url": h.URL, "headers": map[string]string{"Authorization": "Bearer " + token}}
+	body, _ := json.Marshal(map[string]any{"mcpServers": all})
 	if err := writePrivate(path, body); err != nil {
 		log.Printf("mcp: config for %s: %v", terminal, err)
 		return nil
 	}
 	log.Printf("mcp: %s launches with MCP config", terminal)
-	return []string{"--mcp-config=" + path, "--allowedTools=mcp__anywhere__*"}
+	flags := []string{"--mcp-config=" + path, "--allowedTools=mcp__anywhere__*"}
+	if servers != nil {
+		flags = append(flags, "--strict-mcp-config")
+	}
+	return flags
 }
 
 func writePrivate(path string, body []byte) error {

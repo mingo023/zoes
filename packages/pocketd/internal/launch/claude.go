@@ -10,6 +10,7 @@ import (
 	"pocketd/internal/ghapp"
 	"pocketd/internal/proto"
 	"pocketd/internal/providers"
+	"pocketd/internal/secrets"
 	"pocketd/internal/state"
 )
 
@@ -44,6 +45,7 @@ type Bots struct {
 	GitHub        func(cwd, bot string) ghapp.Env
 	Login         func(cwd string) ghapp.Env
 	Repo          func(cwd string) string // the github.com repository cwd's origin names; "" when pocketd can't tell
+	Secrets       secrets.Store           // connector secrets (decision 25); nil = no connector gets its secret
 }
 
 // appEnv is the App identity for run from cwd. Its first launch records the repository cwd's origin names; a

@@ -61,6 +61,7 @@ import (
 	"pocketd/internal/push"
 	"pocketd/internal/reach"
 	"pocketd/internal/registry"
+	"pocketd/internal/secrets"
 	"pocketd/internal/service"
 	"pocketd/internal/shellenv"
 	"pocketd/internal/skills"
@@ -318,7 +319,7 @@ func serve(sock, handed string) error {
 	}
 	l.Names = worktreeNames
 	o.host.Broker, o.host.Launcher, o.host.LoginEnv, o.host.Projects, o.host.Planning, o.host.Bots, o.host.NeedsYou = d.Broker, l, d.LoginEnv, reg, d.Planning, botStore, d.NeedsYou
-	l.MCPFlags = o.host.ClaudeFlags
+	l.MCPFlags = o.host.ClaudeFlagsWith
 	o.host.CloseTerminal = func(id string) {
 		if t := d.Terminals.Get(id); t != nil {
 			t.Close()
@@ -343,7 +344,7 @@ func serve(sock, handed string) error {
 	if plugin, err := bots.Extract(filepath.Join(home, "state", "bots"), daemon.ShellQuote(exe)+" guard "+daemon.ShellQuote(home)); err != nil {
 		log.Printf("bots: %v", err)
 	} else {
-		l.Bots = launch.Bots{Plugin: plugin, State: filepath.Join(home, "state"), Store: botStore, GitHub: func(cwd, bot string) ghapp.Env {
+		l.Bots = launch.Bots{Plugin: plugin, State: filepath.Join(home, "state"), Store: botStore, Secrets: secrets.Open(filepath.Join(home, "state")), GitHub: func(cwd, bot string) ghapp.Env {
 			ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 			defer cancel()
 			return apps.Env(ctx, cwd, bot)
