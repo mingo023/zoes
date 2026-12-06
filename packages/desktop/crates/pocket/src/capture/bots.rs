@@ -118,4 +118,12 @@ pub(super) const STEPS: &[(&str, Step)] = &[
         let e = BotError { request: "botreq-capture".into(), code: "spawn_failed".into(), ..Default::default() };
         d.on_bot_reply("botreq-capture", Some(&e), window, cx);
     }),
+    // Scout's Home session is writing its first message.
+    ("botlist-first-chat", |d, _, cx| d.open_bot("bot_scout", cx)),
+    // Nova's Home session exited before its first message.
+    ("botlist-first-chat-failed", |d, _, cx| d.open_bot("bot_nova", cx)),
+    ("botlist-first-chat-details", |d, _, cx| {
+        d.open_bot("bot_nova", cx);
+        d.first_chats.details.insert("bot_nova".into());
+    }),
 ];

@@ -20,7 +20,8 @@ impl Desktop {
         let body = match logic::home(&bot) {
             Home::Chat(terminal) => {
                 self.take_home_keys(&terminal, window, cx);
-                self.chat_view(&terminal, window, cx)
+                let first = self.first_chat_view(&bot.id, cx);
+                self.chat_view_with(&terminal, first, window, cx)
             }
             Home::Starting => waiting(&bot),
         };

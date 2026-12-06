@@ -1,6 +1,7 @@
 //! The Bots screen: each Software house team this Mac's pocketd keeps, with its PM, the Bots at work and its roles, and
 //! making, resetting and deleting a team.
 
+pub(crate) mod first_chat;
 pub(crate) mod list;
 pub(crate) mod logic;
 mod page;

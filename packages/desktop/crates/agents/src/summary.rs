@@ -15,6 +15,8 @@ pub struct Summary {
     pub access: Option<String>,
     pub status: String,
     pub failed: bool,
+    /// The first line of the failed turn's error; only with `failed`.
+    pub error: String,
     pub attached: bool,
     pub restore: String,
     pub compacting: bool,
