@@ -199,7 +199,8 @@ impl Desktop {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    // Not `super::*`: with it, `#[test]` here hit the recursion limit on CI.
+    use super::{Shown, draft_id, proposal, shown};
     use agents::bots::{Draft, DraftResult};
     use serde_json::json;
 

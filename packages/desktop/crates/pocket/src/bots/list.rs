@@ -386,7 +386,8 @@ impl Desktop {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    // Not `super::*`: with it, `#[test]` here hit the recursion limit on CI.
+    use super::ListState;
     use agents::bots::BotInfo;
 
     fn bots(ids: &[&str]) -> Vec<BotInfo> {

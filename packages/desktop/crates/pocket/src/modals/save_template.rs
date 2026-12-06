@@ -67,7 +67,8 @@ impl Desktop {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    // Not `super::*`: with it, `#[test]` here hit the recursion limit on CI.
+    use super::template_name;
 
     #[test]
     fn a_template_takes_the_typed_name_trimmed_and_none_when_blank() {
