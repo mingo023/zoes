@@ -47,6 +47,10 @@ func MigrateTeams(s *Store, t Template, now int64) error {
 			if _, err := s.populate(&g, t, now, false); err != nil {
 				return fmt.Errorf("team %s: %w", g.ID, err)
 			}
+			// A Team that existed before bots already ran: its bots are past their first-run setup.
+			if err := pastSetup(s.db, g.ID); err != nil {
+				return err
+			}
 		}
 		_, err = s.db.Exec(`INSERT INTO meta (key, value) VALUES (?, ?)`, MetaMigrated, strconv.FormatInt(now, 10))
 		return err
@@ -93,6 +97,9 @@ WHERE NOT EXISTS (SELECT 1 FROM bot_groups g WHERE g.id = t.id) ORDER BY t.posit
 			}
 			if _, err := s.populate(&g, t, now, true); err != nil {
 				return fmt.Errorf("team %s: %w", g.ID, err)
+			}
+			if err := pastSetup(s.db, g.ID); err != nil {
+				return err
 			}
 		}
 		return nil
