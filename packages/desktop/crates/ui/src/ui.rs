@@ -1395,10 +1395,15 @@ pub fn worktree_row(id: impl Into<ElementId>, icon_name: &str, label: impl IntoE
 
 /// A top-level sidebar destination: its icon sits in the project mark's column.
 pub fn nav_row(id: impl Into<ElementId>, icon_name: &str, label: &str, selected: bool) -> Stateful<Div> {
+    nav_row_with(id, icon_name, label.to_string(), selected)
+}
+
+/// A nav row whose label is any element, such as a rename field.
+pub fn nav_row_with(id: impl Into<ElementId>, icon_name: &str, label: impl IntoElement, selected: bool) -> Stateful<Div> {
     sidebar_row(id, selected)
         .text_color(if selected { TEXT } else { TEXT_2 })
         .child(mark_slot(icon(icon_name, 15., if selected { TEXT } else { TEXT_3 })))
-        .child(div().flex_1().min_w_0().truncate().child(label.to_string()))
+        .child(div().flex_1().min_w_0().truncate().child(label))
 }
 
 pub fn menu_chip(id: &'static str, open: bool) -> Stateful<Div> {

@@ -240,6 +240,8 @@ pub struct NewGroup {
 #[serde(rename_all = "camelCase")]
 pub struct GroupPatch {
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub members: Option<Vec<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub lead_bot_id: Option<String>,

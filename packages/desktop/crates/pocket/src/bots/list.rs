@@ -1,14 +1,20 @@
 //! The Bots screen's sidebar (bots.v2): the bot and group list that takes the Projects sidebar's place while Bots is
-//! open, with its + menu, each bot's row and fold, the group rows and the empty card.
+//! open, with its + menu, each bot's row and fold, the group rows, their hover card and right-click menus, and the
+//! empty card.
 
 mod empty;
+mod hover;
+mod menu;
 mod new_menu;
+mod rename;
 mod row;
 
-use super::roster::{self, Entry, GroupRow, NewItem};
+pub(crate) use rename::Named;
+
+use super::roster::{self, BotAction, Entry, GroupAction, GroupRow, NewItem};
 use crate::desktop::Desktop;
-use crate::desktop::chrome::{HEADER, Screen, drag_area};
-use agents::bots::BotInfo;
+use crate::desktop::chrome::{Confirm, HEADER, Screen, drag_area};
+use agents::bots::{BotInfo, BotPatch, GroupPatch};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use std::collections::HashSet;
@@ -70,6 +76,10 @@ impl ListState {
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Menu {
     New,
+    /// A bot row's right-click menu, at the pointer.
+    Bot { id: String, at: Point<Pixels> },
+    /// A group row's right-click menu, at the pointer.
+    Group { id: String, at: Point<Pixels> },
 }
 
 #[derive(Clone, Debug)]
@@ -82,6 +92,14 @@ pub(crate) enum BotListEvent {
     /// A worker or another chat in a fold, by agent id.
     OpenChat(String),
     New(NewItem),
+    /// A bot's menu row, or its card's Open Home.
+    Act(String, BotAction),
+    /// A group's menu row.
+    GroupAct(String, GroupAction),
+    /// The card's Review: the bot's Activity.
+    Review(String),
+    /// A rename's field closed with this text (not yet trimmed or compared).
+    Renamed(Named, String),
 }
 
 #[derive(Default)]
@@ -89,17 +107,22 @@ pub(crate) struct BotList {
     frame: Frame,
     state: ListState,
     menu: Option<Menu>,
+    hover: roster::Hover,
+    rename: Option<rename::Renaming>,
 }
 
 impl EventEmitter<BotListEvent> for BotList {}
 
 impl BotList {
-    /// Takes the latest rows; runs during `Desktop`'s draw, so it redraws after it.
+    /// Takes the latest rows; runs during `Desktop`'s draw, so it redraws after it. A gone bot's card hides.
     pub(crate) fn set(&mut self, frame: Frame, bots: &[BotInfo], cx: &mut Context<Self>) {
         let was = self.state.selected.clone();
         let groups: Vec<String> = frame.groups.iter().map(|g| g.id.clone()).collect();
         self.state.keep(bots, &groups);
-        if self.frame != frame || self.state.selected != was {
+        let carded = self.hover.shows().is_some();
+        let ids: Vec<String> = bots.iter().map(|b| b.id.clone()).collect();
+        self.hover.forget(&ids);
+        if self.frame != frame || self.state.selected != was || carded != self.hover.shows().is_some() {
             self.frame = frame;
             crate::region::notify_after_draw(cx);
         }
@@ -150,7 +173,10 @@ impl BotList {
         let bots = f.entries.iter().flat_map(|e| {
             let open = self.state.folded_open(&e.id);
             let selected = self.selected() == Some(e.id.as_str());
-            let head = row::bot_row(e, selected, open, f.now, cx).into_any_element();
+            let head = row::bot_row(e, selected, open, f.now, self.renaming_bot(&e.id), cx);
+            let carded = self.hover.shows() == Some(e.id.as_str()) && self.menu.is_none() && self.rename.is_none();
+            let card = carded.then(|| hover::hung(e, cx));
+            let head = div().relative().child(head).children(card).into_any_element();
             let chats: Vec<AnyElement> = if open {
                 e.chats.iter().map(|c| row::chat_row(&e.id, c, e.home.as_deref() == Some(c.agent.as_str()), cx).into_any_element()).collect()
             } else {
@@ -167,7 +193,7 @@ impl BotList {
                 .iter()
                 .flat_map(|g| {
                     let open = g.lead.is_none() && self.state.folded_open(&g.id);
-                    let head = row::group_row(g, open, cx).into_any_element();
+                    let head = row::group_row(g, open, self.renaming_group(&g.id), cx).into_any_element();
                     let members: Vec<AnyElement> =
                         if open { g.bots.iter().map(|(id, name)| row::member_row(&g.id, id, name, cx).into_any_element()).collect() } else { Vec::new() };
                     std::iter::once(head).chain(members).collect::<Vec<_>>()
@@ -184,6 +210,14 @@ impl Render for BotList {
         let new_open = self.menu == Some(Menu::New);
         let head = ui::group_head().child(div().flex_1().child("Bots")).child(new_menu::button(new_open, self.frame.entries.len(), cx));
         let body = if self.frame.entries.is_empty() { empty::card(cx) } else { self.rows(cx) };
+        let menu = match &self.menu {
+            Some(Menu::Bot { id, at }) => {
+                let paused = self.frame.entries.iter().any(|e| e.id == *id && e.paused);
+                Some(menu::bot_menu(id, *at, paused, cx))
+            }
+            Some(Menu::Group { id, at }) => Some(menu::group_menu(id, *at, cx)),
+            Some(Menu::New) | None => None,
+        };
         div()
             .size_full()
             .relative()
@@ -195,6 +229,7 @@ impl Render for BotList {
             .child(div().flex_none().px(px(6.)).pt(px(6.)).child(head))
             .child(div().id("bot-list-scroll").flex_1().min_h_0().overflow_y_scroll().px(px(6.)).pb(px(12.)).child(body))
             .child(div().absolute().top_0().bottom_0().right_0().w(px(0.5)).bg(SEPARATOR))
+            .children(menu)
     }
 }
 
@@ -276,8 +311,70 @@ impl Desktop {
                 };
                 window.dispatch_action(action, cx);
             }
+            BotListEvent::Act(bot, action) => self.bot_action(bot, *action, window, cx),
+            BotListEvent::GroupAct(group, action) => self.group_action(group, *action, window, cx),
+            BotListEvent::Review(bot) => {
+                self.close_menus(cx);
+                self.bot_list.update(cx, |l, cx| l.select(bot, cx));
+                window.dispatch_action(Box::new(ShowBotActivity), cx);
+            }
+            BotListEvent::Renamed(named, typed) => self.save_bot_name(named, typed),
         }
         cx.notify();
+    }
+
+    /// A bot menu's row: Rename edits the name in its row, Bot settings… and the card's Review select it and hand
+    /// over to the screen that handles the action, Pause/Resume send `bot.update`, Delete asks first.
+    pub(crate) fn bot_action(&mut self, bot: &str, action: BotAction, window: &mut Window, cx: &mut Context<Self>) {
+        self.close_menus(cx);
+        match action {
+            BotAction::Open => self.open_bot(bot, cx),
+            BotAction::Rename => self.start_bot_rename(Named::Bot(bot.to_string()), window, cx),
+            BotAction::Settings => {
+                self.bot_list.update(cx, |l, cx| l.select(bot, cx));
+                window.dispatch_action(Box::new(BotSettings), cx);
+            }
+            BotAction::Pause | BotAction::Resume => {
+                self.outbox.local.bot_update(bot, &BotPatch { paused: Some(action == BotAction::Pause), ..Default::default() });
+            }
+            BotAction::Delete => self.ask(Confirm::DeleteBot(bot.to_string()), cx),
+        }
+    }
+
+    fn group_action(&mut self, group: &str, action: GroupAction, window: &mut Window, cx: &mut Context<Self>) {
+        self.close_menus(cx);
+        match action {
+            GroupAction::Rename => self.start_bot_rename(Named::Group(group.to_string()), window, cx),
+            GroupAction::SaveTemplate => self.ask_save_template(group, window, cx),
+            GroupAction::Delete => self.ask(Confirm::DeleteGroup(group.to_string()), cx),
+        }
+    }
+
+    /// Edits a bot's or a group's name in its row, starting from the current one, all selected.
+    pub(crate) fn start_bot_rename(&mut self, named: Named, window: &mut Window, cx: &mut Context<Self>) {
+        let current = match &named {
+            Named::Bot(id) => self.agents.bots.bot(id).map(|b| b.name.clone()),
+            Named::Group(id) => self.agents.bots.group(id).map(|g| g.name.clone()),
+        };
+        let Some(current) = current else { return };
+        self.close_menus(cx);
+        self.bot_list.update(cx, |l, cx| l.begin_rename(named, current, window, cx));
+    }
+
+    /// Sends a rename that changes the name; the next list push shows it.
+    fn save_bot_name(&mut self, named: &Named, typed: &str) {
+        match named {
+            Named::Bot(id) => {
+                if let Some(name) = self.agents.bots.bot(id).and_then(|b| roster::renamed(&b.name, typed)) {
+                    self.outbox.local.bot_update(id, &BotPatch { name: Some(name), ..Default::default() });
+                }
+            }
+            Named::Group(id) => {
+                if let Some(name) = self.agents.bots.group(id).and_then(|g| roster::renamed(&g.name, typed)) {
+                    self.outbox.local.group_update(id, &GroupPatch { name: Some(name), ..Default::default() }, false);
+                }
+            }
+        }
     }
 }
 

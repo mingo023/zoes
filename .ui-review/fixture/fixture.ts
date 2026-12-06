@@ -1538,7 +1538,7 @@ const botLists = (ws: { send(s: string): unknown }) => {
 };
 // The bots.v2 verbs: every one is acked; a pause, a resume, a delete or a connector change changes the lists, which
 // go out again. A connector named "…_gone" is refused, as pocketd refuses a config of no known type.
-const botVerb = (ws: { send(s: string): unknown }, f: { type: string; id: string; botId?: string; groupId?: string; name?: string; patch?: { paused?: boolean } }) => {
+const botVerb = (ws: { send(s: string): unknown }, f: { type: string; id: string; botId?: string; groupId?: string; name?: string; patch?: { paused?: boolean; name?: string } }) => {
   if (f.type === "template.list") {
     ws.send(JSON.stringify({ type: "template.list", id: f.id, templates: [] }));
     return;
@@ -1556,6 +1556,12 @@ const botVerb = (ws: { send(s: string): unknown }, f: { type: string; id: string
   }
   if (f.type === "bot.update" && f.patch?.paused !== undefined) {
     BOT_LIST = BOT_LIST.map((b) => (b.id === f.botId ? { ...b, paused: f.patch!.paused } : b));
+  }
+  if (f.type === "bot.update" && f.patch?.name !== undefined) {
+    BOT_LIST = BOT_LIST.map((b) => (b.id === f.botId ? { ...b, name: f.patch!.name } : b));
+  }
+  if (f.type === "group.update" && f.patch?.name !== undefined) {
+    GROUP_LIST = GROUP_LIST.map((g) => (g.id === f.groupId ? { ...g, name: f.patch!.name } : g));
   }
   if (f.type === "bot.delete") {
     BOT_LIST = BOT_LIST.filter((b) => b.id !== f.botId);

@@ -61,6 +61,7 @@ pub enum Overlay {
     Confirm,
     PairPhone,
     Handoff,
+    SaveTemplate,
 }
 
 #[derive(Clone)]
@@ -101,6 +102,10 @@ pub enum Confirm {
     DeleteAutomation(String),
     /// A Software house team, by its id.
     DeleteTeam(String),
+    /// A bots.v2 bot, by its id.
+    DeleteBot(String),
+    /// A bots.v2 group, by its id.
+    DeleteGroup(String),
     DeleteTicket(String),
     ResetSection(Section),
     RevokeDevice {

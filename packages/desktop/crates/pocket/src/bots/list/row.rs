@@ -1,8 +1,9 @@
 //! A bot's row (face and mark, name, age, second line, fold), the rows its fold holds, and a group's row.
 
-use super::{BotList, BotListEvent};
+use super::{BotList, BotListEvent, Menu};
 use crate::bots::roster::{Chat, Entry, GroupRow};
 use crate::desktop::chrome::state;
+use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use theme::*;
@@ -18,17 +19,35 @@ fn face(e: &Entry) -> Div {
     div().relative().flex_none().child(ui::avatar(&e.face, 18.)).children(mark)
 }
 
-pub(super) fn bot_row(e: &Entry, selected: bool, open: bool, now: i64, cx: &mut Context<BotList>) -> Stateful<Div> {
-    let (id, fold) = (e.id.clone(), e.id.clone());
+/// `rename` is the field while the bot's name is being edited in place.
+pub(super) fn bot_row(e: &Entry, selected: bool, open: bool, now: i64, rename: Option<&Entity<InputState>>, cx: &mut Context<BotList>) -> Stateful<Div> {
+    let (id, fold, hover, menu) = (e.id.clone(), e.id.clone(), e.id.clone(), e.id.clone());
+    let renaming = rename.is_some();
     let chevron = ui::chevron(SharedString::from(format!("bot-fold-{}", e.id)), open).on_click(cx.listener(move |list, _: &ClickEvent, _, cx| {
         cx.stop_propagation();
         list.toggle_fold(&fold, cx);
     }));
-    let name = div().min_w_0().truncate().text_color(TEXT).font_weight(FontWeight::MEDIUM).child(e.name.clone());
+    let name = match rename {
+        Some(input) => Input::new(input).appearance(false).p_0().text_size(px(13.)).into_any_element(),
+        None => div().min_w_0().truncate().text_color(TEXT).font_weight(FontWeight::MEDIUM).child(e.name.clone()).into_any_element(),
+    };
     let lead = div().min_w_0().flex().items_center().gap(px(6.)).child(chevron).child(face(e)).child(name);
     let when = crate::util::ago(e.since, now);
     ui::session_row(SharedString::from(format!("bot-row-{}", e.id)), selected, lead, when, e.line.clone(), None, None, e.status.map(|s| state(s, 0, 0)), false)
-        .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(BotListEvent::Open(id.clone()))))
+        .on_hover(cx.listener(move |list, over: &bool, _, cx| list.hover_row(&hover, *over, cx)))
+        .on_mouse_down(
+            MouseButton::Right,
+            cx.listener(move |list, ev: &MouseDownEvent, _, cx| {
+                list.press_hover(cx);
+                cx.emit(BotListEvent::ToggleMenu(Menu::Bot { id: menu.clone(), at: ev.position }));
+            }),
+        )
+        .on_click(cx.listener(move |list, _: &ClickEvent, _, cx| {
+            list.press_hover(cx);
+            if !renaming {
+                cx.emit(BotListEvent::Open(id.clone()));
+            }
+        }))
 }
 
 /// A row in a bot's fold: its Home row selects the bot; any other opens that session.
@@ -40,14 +59,30 @@ pub(super) fn chat_row(bot: &str, c: &Chat, home: bool, cx: &mut Context<BotList
         .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(ev.clone())))
 }
 
-/// A group's row; `open` while a group with no lead shows its members under it.
-pub(super) fn group_row(g: &GroupRow, open: bool, cx: &mut Context<BotList>) -> Stateful<Div> {
-    let id = g.id.clone();
-    let faces = div().flex().items_center().children(g.faces.iter().enumerate().map(|(i, f)| ui::avatar(f, 16.).when(i > 0, |d| d.ml(px(-5.)))));
-    let chevron = g.lead.is_none().then(|| ui::chevron(SharedString::from(format!("bot-group-fold-{}", g.id)), open));
-    ui::nav_row(SharedString::from(format!("bot-group-{}", g.id)), "people", &g.name, false)
-        .child(div().ml_auto().flex().items_center().gap(px(6.)).child(faces).child(ui::group_count(g.members)).children(chevron))
-        .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(BotListEvent::OpenGroup(id.clone()))))
+/// A group's row; `open` while a group with no lead shows its members under it, `rename` the field while its name is
+/// being edited in place.
+pub(super) fn group_row(g: &GroupRow, open: bool, rename: Option<&Entity<InputState>>, cx: &mut Context<BotList>) -> Stateful<Div> {
+    let (id, menu) = (g.id.clone(), g.id.clone());
+    let row_id = SharedString::from(format!("bot-group-{}", g.id));
+    let row = match rename {
+        Some(input) => ui::nav_row_with(row_id, "people", Input::new(input).appearance(false).p_0().text_size(px(13.)).into_any_element(), false),
+        None => {
+            let faces = div().flex().items_center().children(g.faces.iter().enumerate().map(|(i, f)| ui::avatar(f, 16.).when(i > 0, |d| d.ml(px(-5.)))));
+            let chevron = g.lead.is_none().then(|| ui::chevron(SharedString::from(format!("bot-group-fold-{}", g.id)), open));
+            ui::nav_row(row_id, "people", &g.name, false)
+                .child(div().ml_auto().flex().items_center().gap(px(6.)).child(faces).child(ui::group_count(g.members)).children(chevron))
+        }
+    };
+    let renaming = rename.is_some();
+    row.on_mouse_down(
+        MouseButton::Right,
+        cx.listener(move |_, ev: &MouseDownEvent, _, cx| cx.emit(BotListEvent::ToggleMenu(Menu::Group { id: menu.clone(), at: ev.position }))),
+    )
+    .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
+        if !renaming {
+            cx.emit(BotListEvent::OpenGroup(id.clone()));
+        }
+    }))
 }
 
 /// A member under an unfolded group with no lead: picking it selects that bot.

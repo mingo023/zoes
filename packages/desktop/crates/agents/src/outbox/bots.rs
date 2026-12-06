@@ -215,4 +215,10 @@ mod tests {
         assert_eq!(sent(|o| o.template_save("grp-1", "My crew")), json!({"type": "template.save", "groupId": "grp-1", "name": "My crew"}));
         assert_eq!(sent(|o| o.template_delete("tpl-1")), json!({"type": "template.delete", "templateId": "tpl-1"}));
     }
+
+    #[test]
+    fn a_group_rename_sends_only_its_new_name() {
+        let patch = GroupPatch { name: Some("Launch crew".into()), ..Default::default() };
+        assert_eq!(sent(|o| o.group_update("grp-1", &patch, false)), json!({"type": "group.update", "groupId": "grp-1", "patch": {"name": "Launch crew"}}));
+    }
 }

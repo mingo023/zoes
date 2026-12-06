@@ -3,6 +3,7 @@
 
 use super::Step;
 use crate::bot_home::logic::BotSide;
+use gpui_kit::*;
 
 pub(super) const STEPS: &[(&str, Step)] = &[
     ("botlist", |d, window, cx| d.open_bots(window, cx)),
@@ -29,4 +30,26 @@ pub(super) const STEPS: &[(&str, Step)] = &[
     ("botlist-home-starting", |d, _, cx| d.open_bot("bot_dev", cx)),
     // SEO watcher: paused with no Home chat: no bot.open, the Paused line and Resume.
     ("botlist-home-paused", |d, _, cx| d.open_bot("bot_seo", cx)),
+    // Release captain's card: "Permission needed", "1 thing needs you", its ask, Review, Open Release captain's Home.
+    ("botlist-hover-captain", |d, _, cx| d.bot_list.update(cx, |l, cx| l.show_card("bot_captain", cx))),
+    ("botlist-context-captain", |d, _, cx| {
+        let menu = crate::bots::list::Menu::Bot { id: "bot_captain".into(), at: point(px(120.), px(150.)) };
+        d.bot_list.update(cx, |l, cx| l.set_menu(Some(menu), cx));
+    }),
+    // SEO watcher is paused: its menu offers Resume bot.
+    ("botlist-context-seo", |d, _, cx| {
+        let menu = crate::bots::list::Menu::Bot { id: "bot_seo".into(), at: point(px(120.), px(290.)) };
+        d.bot_list.update(cx, |l, cx| l.set_menu(Some(menu), cx));
+    }),
+    ("botlist-context-group", |d, _, cx| {
+        let menu = crate::bots::list::Menu::Group { id: "team-android".into(), at: point(px(120.), px(360.)) };
+        d.bot_list.update(cx, |l, cx| l.set_menu(Some(menu), cx));
+    }),
+    ("botlist-rename-planner", |d, window, cx| d.start_bot_rename(crate::bots::list::Named::Bot("bot_planner".into()), window, cx)),
+    ("botlist-pause-planner", |d, window, cx| d.bot_action("bot_planner", crate::bots::roster::BotAction::Pause, window, cx)),
+    ("botlist-delete-seo", |d, _, cx| d.ask(crate::desktop::chrome::Confirm::DeleteBot("bot_seo".into()), cx)),
+    ("botlist-delete-group", |d, _, cx| d.ask(crate::desktop::chrome::Confirm::DeleteGroup("team-android".into()), cx)),
+    ("botlist-save-template", |d, window, cx| d.ask_save_template("team-android", window, cx)),
+    // The sheet's Save, as pressing it does.
+    ("botlist-save-template-send", |d, window, cx| d.save_template(window, cx)),
 ];

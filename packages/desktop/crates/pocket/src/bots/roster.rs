@@ -1,7 +1,6 @@
 //! The bot list's decisions over plain data (bots.v2): each bot's row (its mark, second line and age), the asks
 //! waiting on the owner, what its fold holds, the group rows, what its menus offer, which bot is selected and when a
 //! row's hover card shows.
-#![expect(dead_code, reason = "the bot list's view (task 42) reads the rows, menus and hover card; only the rail's count does yet")]
 
 use crate::status::Status;
 use agents::bots::{BotInfo, GroupInfo};
@@ -38,6 +37,7 @@ impl AskKind {
 
 /// A pending ask of one of the bot's runs or workers.
 #[derive(Clone, Debug, PartialEq)]
+#[expect(dead_code, reason = "Bot Home's Activity (U2) answers by `request` and opens `agent`; the hover card reads only `kind` and `text`")]
 pub(crate) struct Ask {
     pub request: String,
     pub agent: String,
@@ -238,6 +238,7 @@ pub(crate) fn new_items(bots: usize) -> Vec<NewItem> {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum BotAction {
     Open,
+    Rename,
     Settings,
     Pause,
     Resume,
@@ -248,6 +249,7 @@ impl BotAction {
     pub(crate) fn label(self) -> &'static str {
         match self {
             BotAction::Open => "Open Home",
+            BotAction::Rename => "Rename…",
             BotAction::Settings => "Bot settings…",
             BotAction::Pause => "Pause bot",
             BotAction::Resume => "Resume bot",
@@ -258,6 +260,7 @@ impl BotAction {
     pub(crate) fn icon(self) -> &'static str {
         match self {
             BotAction::Open => "bot",
+            BotAction::Rename => "compose",
             BotAction::Settings => "settings",
             BotAction::Pause => "stop",
             BotAction::Resume => "play",
@@ -266,9 +269,47 @@ impl BotAction {
     }
 }
 
-/// A bot's context menu, Delete last.
-pub(crate) fn bot_actions(paused: bool) -> [BotAction; 3] {
-    [BotAction::Settings, if paused { BotAction::Resume } else { BotAction::Pause }, BotAction::Delete]
+/// A bot's context menu, Orca's order (Rename, Bot settings…, Pause/Resume), Delete last.
+pub(crate) fn bot_actions(paused: bool) -> [BotAction; 4] {
+    [BotAction::Rename, BotAction::Settings, if paused { BotAction::Resume } else { BotAction::Pause }, BotAction::Delete]
+}
+
+/// What a group row's context menu does.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum GroupAction {
+    Rename,
+    /// Saves the group as a template, under a name the owner types.
+    SaveTemplate,
+    Delete,
+}
+
+impl GroupAction {
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            GroupAction::Rename => "Rename…",
+            GroupAction::SaveTemplate => "Save as template…",
+            GroupAction::Delete => "Delete group",
+        }
+    }
+
+    pub(crate) fn icon(self) -> &'static str {
+        match self {
+            GroupAction::Rename => "compose",
+            GroupAction::SaveTemplate => "copy",
+            GroupAction::Delete => "trash",
+        }
+    }
+}
+
+/// A group's context menu, as the Projects sidebar's group menu: Rename, Save as template, Delete last.
+pub(crate) fn group_actions() -> [GroupAction; 3] {
+    [GroupAction::Rename, GroupAction::SaveTemplate, GroupAction::Delete]
+}
+
+/// The name a rename sends: the typed one trimmed, unless it is blank or the name it already has.
+pub(crate) fn renamed(current: &str, typed: &str) -> Option<String> {
+    let typed = typed.trim();
+    (!typed.is_empty() && typed != current).then(|| typed.to_string())
 }
 
 /// Which bot's hover card shows: once the pointer rests on its row; at once on another row while one shows; kept while
@@ -479,8 +520,8 @@ mod tests {
     fn new_group_needs_two_bots_and_a_paused_bot_offers_resume() {
         assert_eq!(new_items(1), [NewItem::Bot, NewItem::Templates]);
         assert_eq!(new_items(2), [NewItem::Bot, NewItem::Templates, NewItem::Group]);
-        assert_eq!(bot_actions(false), [BotAction::Settings, BotAction::Pause, BotAction::Delete]);
-        assert_eq!(bot_actions(true)[1], BotAction::Resume);
+        assert_eq!(bot_actions(false), [BotAction::Rename, BotAction::Settings, BotAction::Pause, BotAction::Delete]);
+        assert_eq!(bot_actions(true)[2], BotAction::Resume);
         assert_eq!(BotAction::Delete.label(), "Delete bot");
     }
 
@@ -514,5 +555,25 @@ mod tests {
         assert_eq!(h.shows(), None);
         h.forget(&[]);
         assert!(!h.press());
+    }
+
+    #[test]
+    fn a_bot_menu_starts_with_rename_and_a_group_menu_offers_rename_then_delete() {
+        assert_eq!(BotAction::Rename.label(), "Rename…");
+        assert_eq!(BotAction::Rename.icon(), "compose");
+        assert_eq!(group_actions(), [GroupAction::Rename, GroupAction::SaveTemplate, GroupAction::Delete]);
+        assert_eq!(GroupAction::Rename.label(), "Rename…");
+        assert_eq!(GroupAction::SaveTemplate.label(), "Save as template…");
+        assert_eq!(GroupAction::SaveTemplate.icon(), "copy");
+        assert_eq!(GroupAction::Delete.label(), "Delete group");
+        assert_eq!(GroupAction::Delete.icon(), "trash");
+    }
+
+    #[test]
+    fn a_rename_sends_the_trimmed_new_name_and_nothing_when_blank_or_unchanged() {
+        assert_eq!(renamed("Planner", "  Release planner "), Some("Release planner".to_string()));
+        assert_eq!(renamed("Planner", "Planner"), None);
+        assert_eq!(renamed("Planner", " Planner "), None);
+        assert_eq!(renamed("Planner", "   "), None);
     }
 }

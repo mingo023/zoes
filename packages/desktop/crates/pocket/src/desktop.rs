@@ -138,6 +138,7 @@ pub struct Desktop {
     pub(crate) preview: Entity<Previews>,
     pub(crate) new_form: Entity<new_session::NewForm>,
     pub(crate) repo_form: Entity<add_project::RepoForm>,
+    pub(crate) save_template: crate::modals::save_template::SaveTemplate,
     pub(crate) host_finder: Entity<crate::modals::host_finder::HostFinder>,
     pub(crate) clone_form: Entity<clone_project::CloneForm>,
     pub(crate) pair: Entity<PairPhone>,
@@ -193,6 +194,7 @@ impl Desktop {
         let new_subs = Self::watch_new_form(&new_form, window, cx);
         let repo_form = cx.new(|cx| add_project::RepoForm::new(window, cx));
         let repo_subs = cx.subscribe_in(&repo_form, window, Self::on_repo_event);
+        let (save_template, save_template_subs) = crate::modals::save_template::SaveTemplate::new(window, cx);
         let host_finder = cx.new(|cx| crate::modals::host_finder::HostFinder::new(cx));
         let host_finder_subs = cx.subscribe_in(&host_finder, window, Self::on_finder_event);
         let confirm = cx.new(|_| crate::modals::confirm::ConfirmSheet::default());
@@ -289,6 +291,7 @@ impl Desktop {
         _subs.extend(toasts_subs);
         _subs.extend(new_subs);
         _subs.push(repo_subs);
+        _subs.extend(save_template_subs);
         _subs.push(confirm_subs);
         _subs.push(host_finder_subs);
         _subs.push(clone_subs);
@@ -372,6 +375,7 @@ impl Desktop {
             preview,
             new_form,
             repo_form,
+            save_template,
             host_finder,
             clone_form,
             pair,
@@ -876,6 +880,7 @@ impl Render for Desktop {
                         was
                     })
                     || this.sidebar.update(cx, |s, cx| s.cancel_rename(cx))
+                    || this.bot_list.update(cx, |l, cx| l.cancel_rename(cx))
                     || this.new_form.update(cx, |f, cx| f.close_picker(cx))
                     || this.escape_composer_menu(cx)
                     || this.inbox(cx).update(cx, |i, cx| i.cancel_reply(cx))
