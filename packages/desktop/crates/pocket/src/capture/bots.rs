@@ -240,4 +240,6 @@ pub(super) const STEPS: &[(&str, Step)] = &[
         let gallery = d.bot_forms.templates.clone();
         d.on_gallery_event(&gallery, &crate::modals::bot_templates::GalleryEvent::Use("tpl_seo".into()), window, cx);
     }),
+    // The Planner's Home chat (ios-pm) with its two proposals: one open, one created.
+    ("botlist-proposal", |d, _, cx| d.open_bot("bot_planner", cx)),
 ];

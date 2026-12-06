@@ -144,7 +144,8 @@ fn same_content(old: &[Turn], from: usize, new: &Transcript, row: &Row) -> bool 
         | Row::Compacted { block, .. }
         | Row::Note { block, .. }
         | Row::Delivery { block, .. }
-        | Row::HostLink { block, .. } => a.blocks.get(*block) == b.blocks.get(*block),
+        | Row::HostLink { block, .. }
+        | Row::Proposal { block, .. } => a.blocks.get(*block) == b.blocks.get(*block),
         // One line, whatever the reply it heads does.
         Row::Fold { .. } | Row::Notice { .. } => true,
         Row::Reports { turns, .. } => turns.clone().all(|ix| old.get(ix - from) == new.turns.get(ix)),

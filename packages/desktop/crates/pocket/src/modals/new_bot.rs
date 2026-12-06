@@ -447,7 +447,6 @@ impl Desktop {
 
     /// [Edit] on a proposal card (task 47): opens the proposal in its create form, as Orca does. A bot draft opens New
     /// bot filled from it, a group draft New group; a draft no longer open does nothing, its card says why.
-    #[expect(dead_code, reason = "[Edit] on a proposal card (task 47) calls it")]
     pub(crate) fn edit_draft(&mut self, draft_id: &str, window: &mut Window, cx: &mut Context<Self>) {
         let roster = self.agents.bots.clone();
         let Some(draft) = roster.drafts.iter().find(|d| d.id == draft_id && d.status == "open") else { return };

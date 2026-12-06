@@ -18,6 +18,7 @@ mod permission;
 mod phase;
 mod pin;
 mod pr_link;
+pub(crate) mod proposal;
 pub(crate) mod question;
 mod question_marker;
 mod quote_card;
@@ -299,6 +300,13 @@ impl Desktop {
                 let to = pr_link::FixTo { tree: self.cwd(cx), agent: self.fix_agent(cx), can_send: !self.agents.observe_only() };
                 pr_link::peeks(&self.prs, self.pr.read(cx), &to)
             }),
+            drafts: agent
+                .bot
+                .as_ref()
+                .filter(|b| !b.bot_id.is_empty())
+                .map(|b| self.agents.bots.drafts.iter().filter(|d| d.bot_id == b.bot_id).cloned().collect())
+                .unwrap_or_default(),
+            bots: self.agents.bots.bots.iter().map(|b| (b.id.clone(), b.name.clone())).collect(),
         }
     }
 
@@ -319,6 +327,7 @@ impl Desktop {
             SendFix(checks, threads) => self.send_fix(checks, threads, cx),
             Scrolled(away) => self.delegated_scrolled(agent, *away, cx),
             ReachedTop => self.outbox.older(agent),
+            Proposal(action) => self.on_proposal(action, window, cx),
         }
     }
 

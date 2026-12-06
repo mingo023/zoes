@@ -1509,6 +1509,12 @@ if (process.env.FIXTURE_BOTS) {
 const BOTS_V2 = !!process.env.FIXTURE_BOTS_V2;
 let BOT_LIST: Record<string, unknown>[] = [];
 let GROUP_LIST: Record<string, unknown>[] = [];
+// FIXTURE_BOTS_V2 with FIXTURE_BOTS: the Planner proposed two bots; one waits on the owner, one was created.
+let DRAFT_LIST: Record<string, unknown>[] = [];
+const PROPOSALS = [
+  { id: "ios-pm-p1", kind: "tool", call: { toolUseId: "tu-ios-pm-p1", name: "mcp__anywhere__propose_bot", detail: { kind: "other", input: {} }, status: "ok", output: '{"draftId":"drf_1"}', durationMs: 40 } },
+  { id: "ios-pm-p2", kind: "tool", call: { toolUseId: "tu-ios-pm-p2", name: "mcp__anywhere__propose_bot", detail: { kind: "other", input: {} }, status: "ok", output: '{"draftId":"drf_2"}', durationMs: 40 } },
+];
 if (BOTS_V2 && process.env.FIXTURE_BOTS) {
   const tag = (id: string, botId: string) => {
     const s = summaries.find((s) => s.id === id) as { bot?: Record<string, unknown> } | undefined;
@@ -1533,6 +1539,10 @@ if (BOTS_V2 && process.env.FIXTURE_BOTS) {
   ];
   // Task 64: SEO watcher has two connectors to show and remove.
   BOT_LIST = BOT_LIST.map((b) => (b.id === "bot_seo" ? { ...b, connectors: ["github", "search-console"] } : b));
+  DRAFT_LIST = [
+    { id: "drf_1", kind: "bot", proposerBotId: "bot_planner", status: "open", why: "Broken links keep coming back after each deploy.", bot: { name: "Link checker", soul: "# Link checker\n\nChecks every page for broken links each night and reports them.\n", skills: [{ name: "link-audit", body: "Crawl the site and list broken links." }], connectors: ["github"] }, result: {}, createdAt: now - 600_000, expiresAt: now + 14 * 86_400_000 },
+    { id: "drf_2", kind: "bot", proposerBotId: "bot_planner", status: "accepted", why: "The sitemap drifts.", bot: { name: "Sitemap keeper", soul: "Keeps the sitemap current.", skills: [], connectors: [] }, result: { botIds: ["bot_links"] }, createdAt: now - 900_000, expiresAt: now + 14 * 86_400_000 },
+  ];
 }
 // U3: the gallery's templates (Software house built in, "SEO watcher" saved by the owner), and the first-run bots of FIXTURE_FIRST_RUN.
 const BOT_TEMPLATES = [
@@ -1662,7 +1672,7 @@ let U4_DRAFTS: Record<string, unknown>[] = [
 ];
 const u4Lists = (ws: { send(s: string): unknown }) => {
   ws.send(JSON.stringify({ type: "bot.skills", botId: "bot_captain", skills: CAPTAIN_SKILLS }));
-  ws.send(JSON.stringify({ type: "draft.list", drafts: U4_DRAFTS }));
+  ws.send(JSON.stringify({ type: "draft.list", drafts: [...U4_DRAFTS, ...DRAFT_LIST] }));
 };
 const botSkillVerb = (ws: { send(s: string): unknown }, f: { type: string; id: string; name?: string; draftId?: string }): boolean => {
   if (f.type === "bot.skill.approve") CAPTAIN_SKILLS = CAPTAIN_SKILLS.map((s) => (s.name === f.name ? { ...s, approved: true } : s));
@@ -1670,6 +1680,10 @@ const botSkillVerb = (ws: { send(s: string): unknown }, f: { type: string; id: s
   else if ((f.type === "draft.accept" || f.type === "draft.dismiss") && f.draftId === "drf_skill") {
     if (f.type === "draft.accept") CAPTAIN_SKILLS = [...CAPTAIN_SKILLS, { name: "changelog", sha: "e3", approved: true }];
     U4_DRAFTS = [];
+  } else if ((f.type === "draft.accept" || f.type === "draft.dismiss") && DRAFT_LIST.some((d) => d.id === f.draftId)) {
+    // The Planner's proposals (task 48): accept or dismiss turns the card to Created or Dismissed.
+    const status = f.type === "draft.accept" ? "accepted" : "dismissed";
+    DRAFT_LIST = DRAFT_LIST.map((d) => (d.id === f.draftId ? { ...d, status } : d));
   } else return false;
   ws.send(JSON.stringify({ type: "ack", id: f.id }));
   u4Lists(ws);
@@ -1768,6 +1782,7 @@ Bun.serve({
       if (f.type === "agent.delegations") ws.send(JSON.stringify({ type: "agent.delegations", id: f.id, agentId: f.agentId, items: tasks.get(f.agentId) ?? hostOnly(f.agentId) }));
       if (f.type === "agent.timeline" && childTimelines.has(f.agentId)) ws.send(JSON.stringify({ type: "agent.timeline", agentId: f.agentId, items: childTimelines.get(f.agentId) }));
       if (f.type === "agent.timeline" && f.beforeSeq != null) ws.send(JSON.stringify({ type: "agent.timeline", id: f.id, agentId: f.agentId, ...paged((held.get(f.agentId) ?? []).filter((i) => i.seq < f.beforeSeq), f.limit) }));
+      else if (BOTS_V2 && process.env.FIXTURE_BOTS && f.type === "agent.timeline" && f.agentId === "ios-pm") ws.send(JSON.stringify({ type: "agent.timeline", id: f.id, agentId: "ios-pm", ...paged(stamp("ios-pm", PROPOSALS), f.limit) }));
       else if (f.type === "agent.timeline") {
         const a = scenario.agents.find((a) => a.id === f.agentId);
         if (a) {
