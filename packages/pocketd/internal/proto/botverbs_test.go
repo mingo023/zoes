@@ -263,3 +263,23 @@ func TestASkillNameIsAFolderNameInKebabCase(t *testing.T) {
 		}
 	}
 }
+
+// Every bots.v2 client verb has a hand-written golden, which the TS schema and the Swift kit decode too.
+func TestEveryBotsV2VerbHasAGolden(t *testing.T) {
+	seen := map[string]bool{}
+	for _, name := range []string{"bot_create", "bot_create_bare", "bot_update", "bot_update_all_tools", "bot_delete", "bot_open",
+		"bot_file_read", "bot_file_write", "bot_skill_approve", "bot_skill_reject", "group_create", "group_create_template",
+		"group_update", "group_delete", "group_open", "draft_accept", "draft_accept_as_is", "draft_dismiss", "template_list",
+		"template_save", "template_delete"} {
+		m, err := DecodeClient(golden(t, "client", name+".json"))
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		seen[m.Type] = true
+	}
+	for _, verb := range BotVerbs() {
+		if !seen[verb] {
+			t.Errorf("%s has no golden", verb)
+		}
+	}
+}

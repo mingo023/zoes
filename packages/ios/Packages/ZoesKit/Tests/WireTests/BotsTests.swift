@@ -53,4 +53,67 @@ struct BotsTests {
     func cap() {
         #expect(Caps.botsV2 == "bots.v2")
     }
+
+    /// A bot.update decodes only the patch fields it was sent, and encodes back to the same JSON.
+    @Test("a bot.update keeps only the patch fields it was sent")
+    func botUpdate() throws {
+        let json = #"{"type":"bot.update","id":"bu","botId":"bot-1","patch":{"model":"","allTools":true}}"#
+        let decoded = try ClientFrame.decode(Data(json.utf8))
+        guard case .botUpdate(let m) = decoded.message else {
+            Issue.record("not a bot.update: \(decoded.message)")
+            return
+        }
+        #expect(m.botId == "bot-1")
+        #expect(m.patch.model == "")
+        #expect(m.patch.allTools == true)
+        #expect(m.patch.name == nil)
+        #expect(try Golden.json(decoded.encoded()) == Golden.json(Data(json.utf8)))
+    }
+
+    /// A draft list holds each kind, a group's members by key, and the ids accept made.
+    @Test("a draft list decodes a skill draft and an accepted group draft")
+    func draftList() throws {
+        let json = #"{"type":"draft.list","drafts":[{"id":"drf-1","kind":"skill","proposerBotId":"bot-1","status":"open","why":"asked twice","skill":{"name":"weekly-report","body":"x"},"createdAt":1,"expiresAt":2},{"id":"drf-3","kind":"group","proposerBotId":"bot-1","status":"accepted","group":{"name":"SEO desk","members":[{"key":"lead","botId":"bot-1"},{"key":"scout","bot":{"name":"Scout","soul":"","skills":[],"connectors":[]}}],"lead":"lead"},"result":{"botIds":["bot-3"],"groupId":"grp-1"},"createdAt":1,"expiresAt":2}]}"#
+        let decoded = try frame(json)
+        guard case .draftList(let list) = decoded.message else {
+            Issue.record("not a draft list: \(decoded.message)")
+            return
+        }
+        #expect(list.drafts.map(\.kind) == ["skill", "group"])
+        #expect(list.drafts[1].group?.members[1].bot?.name == "Scout")
+        #expect(list.drafts[1].result?.groupId == "grp-1")
+        #expect(list.drafts[1].result?.botIds == ["bot-3"])
+        #expect(try Golden.json(decoded.encoded()) == Golden.json(Data(json.utf8)))
+    }
+
+    /// A file answer keeps its request id on the frame and its revision, "" for a file not made yet.
+    @Test("a bot file decodes its content and revision")
+    func botFile() throws {
+        let json = #"{"type":"bot.file","id":"r2","botId":"bot-1","path":"skills/seo/SKILL.md","content":"","revision":""}"#
+        let decoded = try frame(json)
+        guard case .botFile(let file) = decoded.message else {
+            Issue.record("not a bot file: \(decoded.message)")
+            return
+        }
+        #expect(decoded.id == "r2")
+        #expect(file.revision == "")
+        #expect(try Golden.json(decoded.encoded()) == Golden.json(Data(json.utf8)))
+    }
+
+    /// A bot in the list carries its avatar and whether its first-run setup is still ahead.
+    @Test("a bot decodes its avatar and first run")
+    func botAvatarAndFirstRun() throws {
+        let bot = try JSONDecoder().decode(BotInfo.self, from: Data(#"{"id":"bot-3","name":"SEO watcher","access":"ask","avatar":"🔎","firstRun":true,"createdAt":3}"#.utf8))
+        #expect(bot.avatar == "🔎")
+        #expect(bot.firstRun == true)
+    }
+
+    /// summary.bot carries the bot id; a session saved before bots had ids has none.
+    @Test("summary.bot carries the bot id")
+    func summaryBotId() throws {
+        let bot = try JSONDecoder().decode(Bot.self, from: Data(#"{"role":"pm","name":"PM","team":"team-a1b2c3","botId":"bot-1"}"#.utf8))
+        #expect(bot.botId == "bot-1")
+        let old = try JSONDecoder().decode(Bot.self, from: Data(#"{"role":"pm","name":"PM"}"#.utf8))
+        #expect(old.botId == nil)
+    }
 }

@@ -103,6 +103,23 @@ public enum ClientMessage: Codable, Hashable, Sendable {
     case teamCreate(ClientMessage.TeamCreate)
     case teamReset(ClientMessage.TeamReset)
     case teamDelete(ClientMessage.TeamRef)
+    case botCreate(ClientMessage.BotCreate)
+    case botUpdate(ClientMessage.BotUpdate)
+    case botDelete(ClientMessage.BotRef)
+    case botOpen(ClientMessage.BotRef)
+    case botFileRead(ClientMessage.BotFileRef)
+    case botFileWrite(ClientMessage.BotFileWrite)
+    case botSkillApprove(ClientMessage.SkillApprove)
+    case botSkillReject(ClientMessage.SkillRef)
+    case groupCreate(ClientMessage.GroupCreate)
+    case groupUpdate(ClientMessage.GroupUpdate)
+    case groupDelete(ClientMessage.GroupRef)
+    case groupOpen(ClientMessage.GroupRef)
+    case draftAccept(ClientMessage.DraftAccept)
+    case draftDismiss(ClientMessage.DraftRef)
+    case templateList
+    case templateSave(ClientMessage.TemplateSave)
+    case templateDelete(ClientMessage.TemplateRef)
     case cloudStatus
     case cloudLogin(ClientMessage.CloudLogin)
     case cloudCancel
@@ -218,6 +235,23 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case "team.create": self = .teamCreate(try ClientMessage.TeamCreate(from: decoder))
         case "team.reset": self = .teamReset(try ClientMessage.TeamReset(from: decoder))
         case "team.delete": self = .teamDelete(try ClientMessage.TeamRef(from: decoder))
+        case "bot.create": self = .botCreate(try ClientMessage.BotCreate(from: decoder))
+        case "bot.update": self = .botUpdate(try ClientMessage.BotUpdate(from: decoder))
+        case "bot.delete": self = .botDelete(try ClientMessage.BotRef(from: decoder))
+        case "bot.open": self = .botOpen(try ClientMessage.BotRef(from: decoder))
+        case "bot.file.read": self = .botFileRead(try ClientMessage.BotFileRef(from: decoder))
+        case "bot.file.write": self = .botFileWrite(try ClientMessage.BotFileWrite(from: decoder))
+        case "bot.skill.approve": self = .botSkillApprove(try ClientMessage.SkillApprove(from: decoder))
+        case "bot.skill.reject": self = .botSkillReject(try ClientMessage.SkillRef(from: decoder))
+        case "group.create": self = .groupCreate(try ClientMessage.GroupCreate(from: decoder))
+        case "group.update": self = .groupUpdate(try ClientMessage.GroupUpdate(from: decoder))
+        case "group.delete": self = .groupDelete(try ClientMessage.GroupRef(from: decoder))
+        case "group.open": self = .groupOpen(try ClientMessage.GroupRef(from: decoder))
+        case "draft.accept": self = .draftAccept(try ClientMessage.DraftAccept(from: decoder))
+        case "draft.dismiss": self = .draftDismiss(try ClientMessage.DraftRef(from: decoder))
+        case "template.list": self = .templateList
+        case "template.save": self = .templateSave(try ClientMessage.TemplateSave(from: decoder))
+        case "template.delete": self = .templateDelete(try ClientMessage.TemplateRef(from: decoder))
         case "cloud.status": self = .cloudStatus
         case "cloud.login": self = .cloudLogin(try ClientMessage.CloudLogin(from: decoder))
         case "cloud.cancel": self = .cloudCancel
@@ -336,6 +370,21 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case .teamCreate(let m): try m.encode(to: encoder)
         case .teamReset(let m): try m.encode(to: encoder)
         case .teamDelete(let m): try m.encode(to: encoder)
+        case .botCreate(let m): try m.encode(to: encoder)
+        case .botUpdate(let m): try m.encode(to: encoder)
+        case .botDelete(let m), .botOpen(let m): try m.encode(to: encoder)
+        case .botFileRead(let m): try m.encode(to: encoder)
+        case .botFileWrite(let m): try m.encode(to: encoder)
+        case .botSkillApprove(let m): try m.encode(to: encoder)
+        case .botSkillReject(let m): try m.encode(to: encoder)
+        case .groupCreate(let m): try m.encode(to: encoder)
+        case .groupUpdate(let m): try m.encode(to: encoder)
+        case .groupDelete(let m), .groupOpen(let m): try m.encode(to: encoder)
+        case .draftAccept(let m): try m.encode(to: encoder)
+        case .draftDismiss(let m): try m.encode(to: encoder)
+        case .templateList: break
+        case .templateSave(let m): try m.encode(to: encoder)
+        case .templateDelete(let m): try m.encode(to: encoder)
         case .cloudLogin(let m): try m.encode(to: encoder)
         case .cloudRoute(let m): try m.encode(to: encoder)
         case .cloudRevoke(let m): try m.encode(to: encoder)
@@ -448,6 +497,23 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case .teamCreate: "team.create"
         case .teamReset: "team.reset"
         case .teamDelete: "team.delete"
+        case .botCreate: "bot.create"
+        case .botUpdate: "bot.update"
+        case .botDelete: "bot.delete"
+        case .botOpen: "bot.open"
+        case .botFileRead: "bot.file.read"
+        case .botFileWrite: "bot.file.write"
+        case .botSkillApprove: "bot.skill.approve"
+        case .botSkillReject: "bot.skill.reject"
+        case .groupCreate: "group.create"
+        case .groupUpdate: "group.update"
+        case .groupDelete: "group.delete"
+        case .groupOpen: "group.open"
+        case .draftAccept: "draft.accept"
+        case .draftDismiss: "draft.dismiss"
+        case .templateList: "template.list"
+        case .templateSave: "template.save"
+        case .templateDelete: "template.delete"
         case .cloudStatus: "cloud.status"
         case .cloudLogin: "cloud.login"
         case .cloudCancel: "cloud.cancel"
