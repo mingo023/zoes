@@ -8,15 +8,32 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use theme::*;
 
-/// The bot's face with its mark on the corner: how many asks wait on the owner, else its status glyph.
+/// Whether a bot's face is initials, drawn on a disc, rather than an emoji drawn as its picture.
+fn is_initials(face: &str) -> bool {
+    face.chars().all(char::is_alphanumeric)
+}
+
+/// A bot's face `size` px across: its initials on a disc that `disc` styles, else its emoji's picture (as the new
+/// group's chips draw it).
+fn picture(face: &str, size: f32, disc: impl FnOnce(Div) -> Div) -> AnyElement {
+    if is_initials(face) { disc(ui::avatar(face, size)).into_any_element() } else { ui::emoji(face, 16.) }
+}
+
+/// Bot `bot`'s face among the list's `entries`; none while it is missing.
+pub(super) fn face_of<'a>(entries: &'a [Entry], bot: &str) -> &'a str {
+    entries.iter().find(|e| e.id == bot).map_or("", |e| e.face.as_str())
+}
+
+/// The bot's face with its mark on the corner: how many asks wait on the owner, else its status glyph on a disc of
+/// the sidebar's fill.
 fn face(e: &Entry) -> Div {
     let mark = if e.asks.is_empty() {
         ui::indicator(SharedString::from(format!("bot-mark-{}", e.id)), e.status.map(|s| state(s, 0, 0)))
-            .map(|glyph| div().absolute().bottom(px(-3.)).right(px(-3.)).child(glyph).into_any_element())
+            .map(|glyph| div().absolute().bottom(px(-4.)).right(px(-5.)).p(px(1.)).rounded_full().bg(SIDE).child(glyph).into_any_element())
     } else {
-        Some(ui::count_badge(e.asks.len()).top(px(-5.)).right(px(-6.)).into_any_element())
+        Some(ui::count_badge(e.asks.len()).top(px(-6.)).right(px(-8.)).min_w(px(14.)).h(px(14.)).px(px(3.)).text_size(px(9.)).into_any_element())
     };
-    div().relative().flex_none().child(ui::avatar(&e.face, 18.)).children(mark)
+    div().relative().flex_none().mr(px(4.)).child(picture(&e.face, 20., |d| d)).children(mark)
 }
 
 /// `rename` is the field while the bot's name is being edited in place.
@@ -28,12 +45,14 @@ pub(super) fn bot_row(e: &Entry, selected: bool, open: bool, now: i64, rename: O
         list.toggle_fold(&fold, cx);
     }));
     let name = match rename {
-        Some(input) => Input::new(input).appearance(false).p_0().text_size(px(13.)).into_any_element(),
-        None => div().min_w_0().truncate().text_color(TEXT).font_weight(FontWeight::MEDIUM).child(e.name.clone()).into_any_element(),
+        Some(input) => Input::new(input).appearance(false).p_0().text_size(px(14.)).into_any_element(),
+        None => e.name.clone().into_any_element(),
     };
-    let lead = div().min_w_0().flex().items_center().gap(px(6.)).child(chevron).child(face(e)).child(name);
+    // A session title's face; while renamed the box stretches, as the sidebar's rename row does, so the field shows.
+    let name = div().min_w_0().truncate().when(renaming, |d| d.flex_1()).text_size(px(14.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child(name);
+    let lead = div().flex_1().min_w_0().flex().items_center().gap(px(6.)).child(chevron).child(face(e)).child(name);
     let when = crate::util::ago(e.since, now);
-    ui::session_row(SharedString::from(format!("bot-row-{}", e.id)), selected, lead, when, e.line.clone(), None, None, e.status.map(|s| state(s, 0, 0)), false)
+    ui::bot_row(SharedString::from(format!("bot-row-{}", e.id)), selected, lead, when, e.line.clone(), e.status.map(|s| state(s, 0, 0)))
         .on_hover(cx.listener(move |list, over: &bool, _, cx| list.hover_row(&hover, *over, cx)))
         .on_mouse_down(
             MouseButton::Right,
@@ -54,8 +73,9 @@ pub(super) fn bot_row(e: &Entry, selected: bool, open: bool, now: i64, rename: O
 pub(super) fn chat_row(bot: &str, c: &Chat, home: bool, cx: &mut Context<BotList>) -> Stateful<Div> {
     let ev = if home { BotListEvent::Open(bot.to_string()) } else { BotListEvent::OpenChat(c.agent.clone()) };
     let mark = ui::indicator(SharedString::from(format!("bot-chat-mark-{}", c.agent)), c.status.map(|s| state(s, 0, 0)));
-    ui::tree_row(SharedString::from(format!("bot-chat-{}", c.agent)), c.title.clone(), false, false, c.depth + 1, false, false, None)
-        .children(mark)
+    let glyph = if home { "bot" } else { "conversation" };
+    ui::worktree_row(SharedString::from(format!("bot-chat-{}", c.agent)), glyph, c.title.clone(), false, mark)
+        .pl(px(16. + c.depth as f32 * 16.))
         .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(ev.clone())))
 }
 
@@ -67,7 +87,10 @@ pub(super) fn group_row(g: &GroupRow, open: bool, rename: Option<&Entity<InputSt
     let row = match rename {
         Some(input) => ui::nav_row_with(row_id, "people", Input::new(input).appearance(false).p_0().text_size(px(13.)).into_any_element(), false),
         None => {
-            let faces = div().flex().items_center().children(g.faces.iter().enumerate().map(|(i, f)| ui::avatar(f, 16.).when(i > 0, |d| d.ml(px(-5.)))));
+            let faces =
+                div().flex().items_center().children(g.faces.iter().enumerate().map(|(i, f)| {
+                    div().flex_none().when(i > 0, |d| d.ml(px(-4.))).child(picture(f, 16., |d| d.text_size(px(8.)).border_1().border_color(SIDE)))
+                }));
             let chevron = g.lead.is_none().then(|| ui::chevron(SharedString::from(format!("bot-group-fold-{}", g.id)), open));
             ui::nav_row(row_id, "people", &g.name, false)
                 .child(div().ml_auto().flex().items_center().gap(px(6.)).child(faces).child(ui::group_count(g.members)).children(chevron))
@@ -85,9 +108,43 @@ pub(super) fn group_row(g: &GroupRow, open: bool, rename: Option<&Entity<InputSt
     }))
 }
 
-/// A member under an unfolded group with no lead: picking it selects that bot.
-pub(super) fn member_row(group: &str, bot: &str, name: &str, cx: &mut Context<BotList>) -> Stateful<Div> {
+/// A member under an unfolded group with no lead, marked with its `face`: picking it selects that bot.
+pub(super) fn member_row(group: &str, bot: &str, name: &str, face: &str, cx: &mut Context<BotList>) -> Stateful<Div> {
     let ev = BotListEvent::Open(bot.to_string());
-    ui::tree_row(SharedString::from(format!("bot-group-member-{group}-{bot}")), name.to_string(), false, false, 1, false, false, None)
+    ui::worktree_row(SharedString::from(format!("bot-group-member-{group}-{bot}")), "bot", name.to_string(), false, Some(picture(face, 16., |d| d)))
         .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(ev.clone())))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{face_of, is_initials};
+    use crate::bots::roster::Entry;
+
+    fn bot(id: &str, face: &str) -> Entry {
+        Entry {
+            id: id.into(),
+            name: id.into(),
+            face: face.into(),
+            paused: false,
+            status: None,
+            line: String::new(),
+            since: 0,
+            asks: Vec::new(),
+            home: None,
+            chats: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn a_face_of_letters_is_drawn_as_initials_and_an_emoji_as_its_picture() {
+        assert!(is_initials("CD"));
+        assert!(is_initials("Q2"));
+        assert!(!is_initials("🤖"));
+    }
+    #[test]
+    fn a_member_row_finds_its_bot_face_and_none_for_a_bot_gone_from_the_list() {
+        let entries = [bot("qa", "QA"), bot("dev", "🤖")];
+        assert_eq!(face_of(&entries, "dev"), "🤖");
+        assert_eq!(face_of(&entries, "gone"), "");
+    }
 }

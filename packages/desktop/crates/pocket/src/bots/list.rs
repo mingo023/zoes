@@ -199,8 +199,11 @@ impl BotList {
                 .flat_map(|g| {
                     let open = g.lead.is_none() && self.state.folded_open(&g.id);
                     let head = row::group_row(g, open, self.renaming_group(&g.id), cx).into_any_element();
-                    let members: Vec<AnyElement> =
-                        if open { g.bots.iter().map(|(id, name)| row::member_row(&g.id, id, name, cx).into_any_element()).collect() } else { Vec::new() };
+                    let members: Vec<AnyElement> = if open {
+                        g.bots.iter().map(|(id, name)| row::member_row(&g.id, id, name, row::face_of(&f.entries, id), cx).into_any_element()).collect()
+                    } else {
+                        Vec::new()
+                    };
                     std::iter::once(head).chain(members).collect::<Vec<_>>()
                 })
                 .collect();
