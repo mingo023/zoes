@@ -107,7 +107,7 @@ impl Board {
             div()
                 .ml(px(2.))
                 .flex_1()
-                .min_w_0()
+                .min_w(px(120.))
                 .flex()
                 .gap(px(5.))
                 .text_size(px(12.))
@@ -146,7 +146,7 @@ impl Board {
                     .key
                     .clone()
                     .filter(|_| props.id)
-                    .map(|k| div().flex_none().w(px(52.)).font_family(MONO).text_size(px(11.5)).text_color(TEXT_3).child(k)),
+                    .map(|k| div().flex_none().min_w(px(52.)).font_family(MONO).text_size(px(11.5)).text_color(TEXT_3).child(k)),
             )
             .child(self.ticket_status(t, slot, cx))
             .child(title)
@@ -154,11 +154,12 @@ impl Board {
             .when(!has_note, |d| d.child(div().flex_1()))
             .children(quick)
             .children(self.ticket_pills(t, slot))
+            .children(self.extra(t).diff.map(|(added, removed)| div().flex_none().font_family(MONO).child(ui::meta_diff(added, removed, 11.5))))
             .children(labels)
             .children(project)
             .children(agent)
             .children(
-                props.updated.then(|| div().flex_none().w(px(30.)).text_right().text_size(px(11.5)).text_color(TEXT_3).child(ago(activity(t), now_ms()))),
+                props.updated.then(|| div().flex_none().min_w(px(30.)).text_right().text_size(px(11.5)).text_color(TEXT_3).child(ago(activity(t), now_ms()))),
             );
         div().w_full().child(self.ticket_shell(row, t, cx)).into_any_element()
     }

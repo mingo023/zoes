@@ -57,7 +57,7 @@ impl Col {
     /// What it says while it holds nothing.
     pub(crate) fn hint(self) -> &'static str {
         match self {
-            Col::Todo => "Write a ticket below, or press N.",
+            Col::Todo => "Press N to write a ticket.",
             Col::Queued => "Tickets wait here until a slot frees up.",
             Col::Working => "Tickets you start show up here.",
             Col::NeedsYou => "Questions from your agents land here.",

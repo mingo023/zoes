@@ -449,6 +449,7 @@ impl Desktop {
             self.close_overlay(window, cx);
         }
         self.screen = Screen::Board;
+        self.board.update(cx, |b, _| b.hide_composer());
         let layout = if self.store.board_list { Layout::List } else { Layout::Board };
         self.board.update(cx, |b, _| b.set_layout(layout));
         self.aim_board_composer(cx);

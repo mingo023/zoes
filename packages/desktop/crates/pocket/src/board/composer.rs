@@ -1,4 +1,5 @@
-use super::logic::{Field, Surface, busy, split_draft, tab_for_new};
+use super::Layout;
+use super::logic::{Body, Field, Surface, body, busy, split_draft, tab_for_new};
 use super::parts::{flush_textarea, kbd, slot_meter, start_kbd};
 use super::values::{Picks, Values, aim_filter, default_folder, needs_aim};
 use super::{Board, BoardEvent};
@@ -49,9 +50,13 @@ impl Board {
 
     pub(crate) fn focus_composer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         // An empty board shows the composer as its hero, with no sheet to open.
-        self.composer.open = !self.tickets.tickets.is_empty();
+        self.composer.open = body(self.layout == Layout::List, self.tickets.tickets.len(), self.rows.len(), self.hidden) != Body::Hero;
         self.composer.text.update(cx, |s, cx| s.focus(window, cx));
         cx.notify();
+    }
+
+    pub(crate) fn hide_composer(&mut self) {
+        self.composer.open = false;
     }
 
     pub(crate) fn close_composer(&mut self, cx: &mut Context<Self>) {
@@ -97,6 +102,7 @@ impl Board {
         self.tab = tab_for_new(self.tab, start);
         self.filters = Default::default();
         self.search.update(cx, |s, cx| s.set_value("", window, cx));
+        cx.emit(BoardEvent::FocusRoot);
     }
 
     fn board_composer(&self, hero: bool, cx: &mut Context<Self>) -> Div {

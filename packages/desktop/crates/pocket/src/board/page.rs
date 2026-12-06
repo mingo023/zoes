@@ -12,6 +12,9 @@ impl Render for Board {
             return page.child(self.ticket_page(cx));
         }
         let shown = body(self.layout == Layout::List, self.tickets.tickets.len(), self.rows.len(), self.hidden);
+        if shown == Body::Hero {
+            self.hide_composer();
+        }
         let main = match shown {
             Body::Hero => self.board_hero(cx).into_any_element(),
             Body::Columns => {
