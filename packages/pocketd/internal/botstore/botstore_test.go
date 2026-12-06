@@ -185,13 +185,32 @@ func TestFindResolvesANameOrAKeyOnlyAmongBotsThatShareAGroup(t *testing.T) {
 	}
 }
 
-// Deleting a group trashes its folder and deletes its template's bots that are in no other group.
-func TestDeletingAGroupTakesItsTemplateBotsThatAreInNoOtherGroup(t *testing.T) {
+// Deleting a group trashes its folder and keeps every member as a bot, for a group made from a template too.
+func TestDeletingAGroupMadeFromATemplateKeepsItsBots(t *testing.T) {
+	f := newStore(t)
+	x, y := f.bot(t, Bot{Name: "X", Template: "t"}), f.bot(t, Bot{Name: "Y"})
+	g := f.group(t, Group{Name: "G", Template: "t"}, x, y)
+	if err := f.s.DeleteGroup(g.ID); err != nil {
+		t.Fatal(err)
+	}
+	if left, _ := f.s.Bots(); !reflect.DeepEqual(names(left), []string{"X", "Y"}) {
+		t.Fatal(names(left))
+	}
+	if want := []string{GroupDir(f.state, g)}; !reflect.DeepEqual(f.trashed, want) {
+		t.Fatalf("trashed %v, want %v", f.trashed, want)
+	}
+	if _, err := f.s.Group(g.ID); !errors.Is(err, ErrUnknown) {
+		t.Fatal(err)
+	}
+}
+
+// Deleting a Team trashes its folder and deletes its template's bots that are in no other group.
+func TestDeletingATeamTakesItsTemplateBotsThatAreInNoOtherGroup(t *testing.T) {
 	f := newStore(t)
 	x, y, z := f.bot(t, Bot{Name: "X", Template: "t"}), f.bot(t, Bot{Name: "Y", Template: "t"}), f.bot(t, Bot{Name: "Z"})
 	g := f.group(t, Group{Name: "G", Template: "t"}, x, y, z)
 	f.group(t, Group{Name: "Other"}, y)
-	if err := f.s.DeleteGroup(g.ID); err != nil {
+	if err := f.s.DeleteTeam(g.ID); err != nil {
 		t.Fatal(err)
 	}
 	if left, _ := f.s.Bots(); !reflect.DeepEqual(names(left), []string{"Y", "Z"}) {

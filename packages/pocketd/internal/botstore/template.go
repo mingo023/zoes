@@ -235,7 +235,7 @@ func (s *Store) TemplateOf(id string) (t Template, ids []string, err error) {
 	for _, b := range ms {
 		key := memberKey(b, taken)
 		taken = append(taken, key)
-		soul, err := os.ReadFile(filepath.Join(BotDir(s.state, b.ID), "SOUL.md"))
+		soul, err := readPlain(BotDir(s.state, b.ID), "SOUL.md")
 		if err != nil {
 			return Template{}, nil, fmt.Errorf("reading %s's SOUL.md: %w", b.Name, err)
 		}

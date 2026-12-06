@@ -367,3 +367,47 @@ func TestATemplateMembersSkillsAreApprovedAsItsBotIsMade(t *testing.T) {
 		t.Fatalf("skills = %+v, want %+v", skills, want)
 	}
 }
+
+// Saving a group as a template never follows a symlink a run left in a member's folder: a linked SOUL.md refuses the
+// save, and a linked approved skill is left out.
+func TestSavingATemplateFollowsNoSymlinkInABotsFolder(t *testing.T) {
+	f := newStore(t)
+	a, b := f.bot(t, Bot{Name: "A"}), f.bot(t, Bot{Name: "B"})
+	g := f.group(t, Group{Name: "Pair"}, a, b)
+	secret := filepath.Join(f.state, "secrets.json")
+	if err := os.WriteFile(secret, []byte(`{"k":"sk-test-123"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	d, err := f.s.Propose(a.ID, DraftSkill, []byte(`{"name":"audit","body":"Check titles."}`), "why", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.s.AcceptDraft(d.ID, nil, 2); err != nil {
+		t.Fatal(err)
+	}
+	// the run moves the approved skill aside and links its folder to a copy holding the same bytes
+	skill := filepath.Join(SkillsDir(f.state, a.ID), "audit")
+	if err := os.Rename(skill, skill+"-real"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("audit-real", skill); err != nil {
+		t.Fatal(err)
+	}
+	tpl, _, err := f.s.TemplateOf(g.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(tpl.Members[0].Skills) != 0 {
+		t.Fatalf("a linked skill went into the template: %v", tpl.Members[0].Skills)
+	}
+	soul := filepath.Join(BotDir(f.state, b.ID), "SOUL.md")
+	if err := os.Remove(soul); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("../../secrets.json", soul); err != nil {
+		t.Fatal(err)
+	}
+	if tpl, _, err := f.s.TemplateOf(g.ID); !errors.Is(err, ErrLinked) {
+		t.Fatalf("a linked SOUL.md saved = %v (%d members), want ErrLinked", err, len(tpl.Members))
+	}
+}

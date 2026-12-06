@@ -1,9 +1,7 @@
 package botstore
 
 import (
-	"errors"
 	"fmt"
-	"io/fs"
 	"os"
 	"path/filepath"
 )
@@ -38,18 +36,14 @@ func seedBot(state, id string, soul []byte, skills map[string][]byte) error {
 			return err
 		}
 	}
-	if err := writeNew(filepath.Join(dir, "SOUL.md"), soul); err != nil {
+	if err := writeNew(dir, "SOUL.md", soul); err != nil {
 		return err
 	}
-	if err := writeNew(filepath.Join(dir, "MEMORY.md"), nil); err != nil {
+	if err := writeNew(dir, "MEMORY.md", nil); err != nil {
 		return err
 	}
 	for name, body := range skills {
-		path := filepath.Join(SkillsDir(state, id), name)
-		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-			return err
-		}
-		if err := writeNew(path, body); err != nil {
+		if err := writeNew(dir, filepath.Join("skills", name), body); err != nil {
 			return err
 		}
 	}
@@ -63,18 +57,5 @@ func seedGroup(state string, g Group, notes []byte) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
-	return writeNew(filepath.Join(dir, "NOTES.md"), notes)
-}
-
-// writeNew writes body to a new file at path (0600). A file already there keeps what it holds.
-func writeNew(path string, body []byte) error {
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-	if errors.Is(err, fs.ErrExist) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	_, err = f.Write(body)
-	return errors.Join(err, f.Close())
+	return writeNew(dir, "NOTES.md", notes)
 }

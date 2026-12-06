@@ -205,7 +205,7 @@ func (s *Store) Delete(id string) error {
 	if i < 0 {
 		return ErrUnknown
 	}
-	if err := s.bots.DeleteGroup(id); err != nil && !errors.Is(err, botstore.ErrUnknown) {
+	if err := s.bots.DeleteTeam(id); err != nil && !errors.Is(err, botstore.ErrUnknown) {
 		return err
 	}
 	s.publish(slices.Delete(slices.Clone(s.teams), i, i+1))

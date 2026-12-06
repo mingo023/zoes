@@ -161,3 +161,39 @@ func TestADeletedBotTakesItsSkillApprovalsWithIt(t *testing.T) {
 		t.Fatalf("skills of a deleted bot = %v", err)
 	}
 }
+
+// Accepting a skill draft whose skills/<name> a run turned into a symlink is refused, and writes nothing through it:
+// not outside the bot's folder, not into another bot's approved skill.
+func TestAcceptingASkillDraftRefusesASkillFolderARunTurnedIntoASymlink(t *testing.T) {
+	f := newStore(t)
+	scout, ana := f.bot(t, Bot{Name: "Scout"}), f.bot(t, Bot{Name: "Ana"})
+	d0, err := f.s.Propose(ana.ID, DraftSkill, []byte(`{"name":"deploy","body":"Ana's own deploy steps."}`), "why", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.s.AcceptDraft(d0.ID, nil, 2); err != nil {
+		t.Fatal(err)
+	}
+	outside := t.TempDir()
+	for name, target := range map[string]string{"deploy": filepath.Join(SkillsDir(f.state, ana.ID), "deploy"), "notes": outside} {
+		if err := os.Symlink(target, filepath.Join(SkillsDir(f.state, scout.ID), name)); err != nil {
+			t.Fatal(err)
+		}
+		d, err := f.s.Propose(scout.ID, DraftSkill, []byte(`{"name":"`+name+`","body":"Scout wrote this."}`), "why", 3)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.s.AcceptDraft(d.ID, nil, 4); !errors.Is(err, ErrLinked) {
+			t.Fatalf("accept of %s through a symlink = %v, want ErrLinked", name, err)
+		}
+	}
+	if b, err := os.ReadFile(filepath.Join(outside, "SKILL.md")); err == nil {
+		t.Fatalf("accepting Scout's skill wrote outside Scout's folder: %q", b)
+	}
+	if got, _ := f.s.ApprovedSkills(ana.ID); !strings.Contains(string(got["deploy"]), "Ana's own deploy steps.") {
+		t.Fatalf("Ana's approved deploy skill = %q", got["deploy"])
+	}
+	if got, _ := f.s.ApprovedSkills(scout.ID); len(got) != 0 {
+		t.Fatalf("Scout's approved skills = %v, want none", got)
+	}
+}

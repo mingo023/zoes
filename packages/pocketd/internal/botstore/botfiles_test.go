@@ -114,3 +114,26 @@ func TestAFileOfABotThatIsGoneIsUnknown(t *testing.T) {
 		t.Fatalf("write: %v", err)
 	}
 }
+
+// A bot.file write refuses a path under a symlink a run left in the bot's folder, even one pointing inside it:
+// memory/ linked to skills/deploy would otherwise let a write replace an approved skill.
+func TestWritingABotFileRefusesAPathUnderASymlink(t *testing.T) {
+	f := newStore(t)
+	b := f.bot(t, Bot{Name: "Scout"})
+	dir := BotDir(f.state, b.ID)
+	if err := os.MkdirAll(filepath.Join(dir, "skills", "deploy"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.RemoveAll(filepath.Join(dir, "memory")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("skills/deploy", filepath.Join(dir, "memory")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.s.WriteBotFile(b.ID, "memory/SKILL.md", "replaced", ""); !errors.Is(err, ErrLinked) {
+		t.Fatalf("write under a symlink = %v, want ErrLinked", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "skills", "deploy", "SKILL.md")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the write landed in skills/deploy: %v", err)
+	}
+}

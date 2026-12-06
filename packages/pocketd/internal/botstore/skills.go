@@ -147,9 +147,9 @@ func (s *Store) ApprovedSkills(bot string) (map[string][]byte, error) {
 	}
 	approved := map[string][]byte{}
 	for name, want := range shas {
-		body, err := os.ReadFile(skillFile(s.state, bot, name))
-		if errors.Is(err, fs.ErrNotExist) {
-			continue
+		body, err := readPlain(BotDir(s.state, bot), filepath.Join("skills", name, "SKILL.md"))
+		if errors.Is(err, fs.ErrNotExist) || errors.Is(err, ErrLinked) || errors.Is(err, errNotRegular) {
+			continue // a skill a run turned into a symlink is not the file the owner approved
 		}
 		if err != nil {
 			return nil, err
@@ -236,26 +236,10 @@ func (s *Store) acceptSkill(tx *sql.Tx, bot string, body json.RawMessage, now in
 	return d.Name, approve(tx, bot, d.Name, SkillSHA(text), now)
 }
 
-// writeSkill replaces bot's skills/<name>/SKILL.md by one rename, so a launch never reads half of it.
+// writeSkill replaces bot's skills/<name>/SKILL.md by one rename, so a launch never reads half of it. A skills/<name>
+// a run turned into a symlink refuses it (ErrLinked).
 func writeSkill(state, bot, name string, text []byte) error {
-	dir := filepath.Join(SkillsDir(state, bot), name)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return err
-	}
-	f, err := os.CreateTemp(dir, ".SKILL-*.md")
-	if err != nil {
-		return err
-	}
-	_, werr := f.Write(text)
-	if err := errors.Join(werr, f.Close()); err != nil {
-		os.Remove(f.Name())
-		return err
-	}
-	if err := os.Rename(f.Name(), filepath.Join(dir, "SKILL.md")); err != nil {
-		os.Remove(f.Name())
-		return err
-	}
-	return nil
+	return replaceFile(BotDir(state, bot), filepath.Join("skills", name, "SKILL.md"), text)
 }
 
 // A skill draft is accepted through C's draft.accept: it goes to the bot that proposed it.

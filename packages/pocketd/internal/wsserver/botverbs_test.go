@@ -349,6 +349,32 @@ func TestBotDeleteForgetsTheBotsConnectorSecrets(t *testing.T) {
 	}
 }
 
+// A bot.delete that is refused (its folder can't go to the Trash) keeps the bot's connector secrets.
+func TestARefusedBotDeleteKeepsTheBotsConnectorSecrets(t *testing.T) {
+	h, keys := withSecrets(t)
+	h.ask("c1", map[string]any{"type": "bot.create", "name": "SEO watcher"})
+	b := h.bot("SEO watcher")
+	msg := set("linear", linearConfig, map[string]string{"TOKEN": "sk-test-123"})
+	msg["botId"] = b.ID
+	if m := h.ask("s1", msg); m["type"] != "ack" {
+		t.Fatalf("set = %v", m)
+	}
+	dir := h.store.Dir(b.ID) // a folder that can't be emptied, as the Trash refuses one on another filesystem
+	if err := os.Chmod(dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(dir, 0o700) })
+	if m := h.ask("d1", map[string]any{"type": "bot.delete", "botId": b.ID}); m["type"] != "error" {
+		t.Fatalf("bot.delete = %v, want it refused", m)
+	}
+	if _, err := h.store.Bot(b.ID); err != nil {
+		t.Fatal(err)
+	}
+	if len(keys) != 1 {
+		t.Fatalf("the refused delete forgot the bot's secrets: %d left, want 1", len(keys))
+	}
+}
+
 // The bots told of a deleted bot's leaving are the other members of every group it was in, each once.
 func TestADeletedBotsGroupMatesAreTheOtherMembersOfItsGroups(t *testing.T) {
 	h := newBotsHost(t)

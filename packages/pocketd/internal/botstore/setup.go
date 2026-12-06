@@ -3,8 +3,6 @@ package botstore
 import (
 	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
 	"strings"
 	"unicode/utf8"
 )
@@ -58,23 +56,4 @@ func (s *Store) FinishSetup(id, soul string) (Bot, error) {
 		return Bot{}, err
 	}
 	return b, nil
-}
-
-// replaceFile writes name in dir (0600) by one rename, through os.Root so a symlink a run left in dir can't lead
-// the write out of it.
-func replaceFile(dir, name string, body []byte) error {
-	root, err := os.OpenRoot(dir)
-	if err != nil {
-		return err
-	}
-	defer root.Close()
-	tmp := "." + filepath.Base(name) + ".tmp-" + NewID("", 5)
-	if err := root.WriteFile(tmp, body, 0o600); err != nil {
-		return err
-	}
-	if err := root.Rename(tmp, name); err != nil {
-		root.Remove(tmp)
-		return err
-	}
-	return nil
 }

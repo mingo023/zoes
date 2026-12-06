@@ -3,7 +3,10 @@ package wsserver
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"testing"
@@ -102,6 +105,54 @@ func TestAnOwnerSavesAGroupAsATemplateMakesAGroupFromItAndDeletesIt(t *testing.T
 	}
 }
 
+// savedKit saves a hand-made group "Crew" of Ana (lead) and Ben as the owner's template "Crew kit" and gives its id.
+func (r *groupRig) savedKit(t *testing.T) string {
+	t.Helper()
+	r.templates("")
+	crew, err := r.store.CreateGroup(botstore.Group{Name: "Crew"}, []string{r.ana.ID, r.ben.ID}, 5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.store.SetLead(crew.ID, r.ana.ID); err != nil {
+		t.Fatal(err)
+	}
+	r.p.send(fmt.Sprintf(`{"type":"template.save","id":"s1","groupId":%q,"name":"Crew kit"}`, crew.ID))
+	if m := r.reply("s1"); m["type"] != "ack" {
+		t.Fatalf("save = %v", m)
+	}
+	r.p.send(`{"type":"template.list","id":"l1"}`)
+	ts := r.templates("l1")
+	return ts[len(ts)-1]["id"].(string)
+}
+
+// Deleting a group made from a template keeps its bots and their memory, as deleting any group does.
+func TestDeletingAGroupMadeFromATemplateKeepsItsBots(t *testing.T) {
+	r := groupServer(t)
+	kit := r.savedKit(t)
+	r.p.send(fmt.Sprintf(`{"type":"group.create","id":"g1","name":"Crew 2","template":%q,"project":%q,"githubIdentity":"app"}`, kit, r.project))
+	if m := r.reply("g1"); m["type"] != "ack" {
+		t.Fatalf("create = %v", m)
+	}
+	g := r.groupNamed(t, "Crew 2")
+	made, _ := r.store.Members(g.ID)
+	mem := filepath.Join(r.store.Dir(made[0].ID), "MEMORY.md")
+	if err := os.WriteFile(mem, []byte("what Ana 2 learned"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	before, _ := r.store.Bots()
+	r.p.send(fmt.Sprintf(`{"type":"group.delete","id":"d1","groupId":%q}`, g.ID))
+	if m := r.reply("d1"); m["type"] != "ack" {
+		t.Fatalf("delete = %v", m)
+	}
+	if _, err := r.store.Group(g.ID); !errors.Is(err, botstore.ErrUnknown) {
+		t.Fatal(err)
+	}
+	after, _ := r.store.Bots()
+	if _, err := os.Stat(mem); len(after) != len(before) || err != nil {
+		t.Fatalf("group.delete took the group's bots: %d bots before, %d after; %s's MEMORY.md: %v", len(before), len(after), made[0].Name, err)
+	}
+}
+
 // A built-in can't be deleted, an unknown group can't be saved, and a member the template does not have can't be
 // left out.
 func TestTemplateRequestsTheStoreCantServeAreRefused(t *testing.T) {
@@ -176,4 +227,37 @@ func TestAnAutomationGoesIntoATemplateAsADefinitionAndComesOutPaused(t *testing.
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("made\n%+v\nwant\n%+v", got, want)
 	}
+}
+
+// A SOUL.md a run turned into a link to the secret store refuses template.save, and nothing under templates/ holds
+// the secret: no bot made later can be given it.
+func TestTemplateSaveRefusesASoulSymlinkToTheSecretStore(t *testing.T) {
+	r := groupServer(t)
+	state := filepath.Dir(filepath.Dir(r.store.Dir(r.ana.ID)))
+	if err := os.WriteFile(filepath.Join(state, "secrets.json"), []byte(`{"anywhere/bot/linear/TOKEN":"sk-test-123"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	soul := filepath.Join(r.store.Dir(r.ana.ID), "SOUL.md")
+	if err := os.Remove(soul); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("../../secrets.json", soul); err != nil {
+		t.Fatal(err)
+	}
+	crew, err := r.store.CreateGroup(botstore.Group{Name: "Crew"}, []string{r.ana.ID, r.ben.ID}, 5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.p.send(fmt.Sprintf(`{"type":"template.save","id":"s1","groupId":%q,"name":"Crew kit"}`, crew.ID))
+	if m := r.reply("s1"); m["type"] != "error" {
+		t.Fatalf("save = %v, want it refused", m)
+	}
+	filepath.WalkDir(filepath.Join(state, "templates"), func(p string, d os.DirEntry, err error) error {
+		if err == nil && !d.IsDir() {
+			if b, _ := os.ReadFile(p); bytes.Contains(b, []byte("sk-test-123")) {
+				t.Errorf("%s holds the secret", p)
+			}
+		}
+		return nil
+	})
 }

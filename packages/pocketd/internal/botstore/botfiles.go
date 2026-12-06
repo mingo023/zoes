@@ -21,6 +21,11 @@ var (
 	ErrStaleFile = errors.New("This file changed since you opened it")
 	// ErrBadPath refuses a path that isn't a file of a bot's folder a client may open, or, writing, change.
 	ErrBadPath = errors.New("That isn't a file of this bot you can open here")
+	// ErrLinked refuses a path inside a bot's or group's folder that is a symlink, or lies under one: a run may have
+	// planted it to lead pocketd's own copy or write somewhere else.
+	ErrLinked = errors.New("is a symlink, which pocketd never follows in a bot's folder")
+	// errNotRegular refuses a read of something other than a regular file.
+	errNotRegular = errors.New("isn't a regular file")
 )
 
 // BotFile is a file of a bot's folder as a client sees it. Path uses slashes; Revision is Content's sha256 in hex,
@@ -117,22 +122,101 @@ func (s *Store) WriteBotFile(id, p, content, base string) (BotFile, error) {
 	if now.Revision != base {
 		return now, ErrStaleFile
 	}
-	root, err := os.OpenRoot(dir)
-	if err != nil {
-		return BotFile{}, err
-	}
-	defer root.Close()
-	name := filepath.FromSlash(p)
-	if err := root.MkdirAll(filepath.Dir(name), 0o700); err != nil {
-		return BotFile{}, err
-	}
-	tmp := name + ".tmp-" + NewID("", 5)
-	if err := root.WriteFile(tmp, []byte(content), 0o600); err != nil {
-		return BotFile{}, err
-	}
-	if err := root.Rename(tmp, name); err != nil {
-		root.Remove(tmp)
+	if err := replaceFile(dir, filepath.FromSlash(p), []byte(content)); err != nil {
 		return BotFile{}, err
 	}
 	return BotFile{Path: p, Content: content, Revision: Revision([]byte(content))}, nil
+}
+
+// unlinked is nil when no element of name inside root, its parents or itself, is a symlink; a missing element ends
+// the walk, since nothing under it exists yet. It is the one check pocketd makes before a copy or write it does on
+// the owner's behalf inside a bot's or group's folder (template.save, a bot made from a template, a skill draft
+// accepted, bot.file), whatever the run left there; os.Root keeps a link planted after the check inside the folder.
+func unlinked(root *os.Root, name string) error {
+	at := ""
+	for _, part := range strings.Split(filepath.Clean(name), string(filepath.Separator)) {
+		at = filepath.Join(at, part)
+		info, err := root.Lstat(at)
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if info.Mode()&fs.ModeSymlink != 0 {
+			return fmt.Errorf("%s %w", filepath.ToSlash(at), ErrLinked)
+		}
+	}
+	return nil
+}
+
+// readPlain reads name inside dir when it is a regular file reached through no symlink: ErrLinked for a link,
+// errNotRegular for anything else that isn't a regular file, fs.ErrNotExist for a file not there.
+func readPlain(dir, name string) ([]byte, error) {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	if err := unlinked(root, name); err != nil {
+		return nil, err
+	}
+	info, err := root.Lstat(name)
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("%s %w", filepath.ToSlash(name), errNotRegular)
+	}
+	return root.ReadFile(name)
+}
+
+// replaceFile writes name inside dir (0600, its missing folders 0700) by one rename, so a reader never sees half of
+// it. It refuses (ErrLinked) a name that is, or lies under, a symlink a run left in dir.
+func replaceFile(dir, name string, body []byte) error {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	if err := unlinked(root, name); err != nil {
+		return err
+	}
+	if err := root.MkdirAll(filepath.Dir(name), 0o700); err != nil {
+		return err
+	}
+	tmp := filepath.Join(filepath.Dir(name), "."+filepath.Base(name)+".tmp-"+NewID("", 5))
+	if err := root.WriteFile(tmp, body, 0o600); err != nil {
+		return err
+	}
+	if err := root.Rename(tmp, name); err != nil {
+		root.Remove(tmp)
+		return err
+	}
+	return nil
+}
+
+// writeNew writes name inside dir (0600, its missing folders 0700) unless something is there already, which it
+// keeps. It refuses (ErrLinked) a name that is, or lies under, a symlink.
+func writeNew(dir, name string, body []byte) error {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	if err := unlinked(root, name); err != nil {
+		return err
+	}
+	if err := root.MkdirAll(filepath.Dir(name), 0o700); err != nil {
+		return err
+	}
+	f, err := root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if errors.Is(err, fs.ErrExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(body)
+	return errors.Join(err, f.Close())
 }

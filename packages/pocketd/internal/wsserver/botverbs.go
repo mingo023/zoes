@@ -229,17 +229,22 @@ func (c *conn) botFile(m proto.ClientMessage, f botstore.BotFile, err error) {
 	}
 }
 
-// deleteBot deletes bot id: its connector secrets first (its rows cascade, the keyring does not), then the bot and
-// its folder; then the live members of the groups it was in hear that their roster changed.
+// deleteBot deletes bot id and its folder, then its connector secrets (read before, since its rows cascade and the
+// keyring does not; a refused delete keeps them); then the live members of the groups it was in hear that their
+// roster changed.
 func (s *Server) deleteBot(id string) error {
 	mates, err := groupMates(s.Bots, id)
 	if err != nil {
 		return err
 	}
-	s.forgetConnectorSecrets(id)
+	cs, err := s.Bots.Connectors(id)
+	if err != nil {
+		return err
+	}
 	if err := s.Bots.DeleteBot(id); err != nil {
 		return err
 	}
+	s.forgetConnectorSecrets(id, cs)
 	s.regrouped(mates)
 	return nil
 }

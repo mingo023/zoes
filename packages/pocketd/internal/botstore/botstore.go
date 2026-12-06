@@ -553,17 +553,27 @@ func (s *Store) SetGroupSession(groupID, pm, terminal string) error {
 	})
 }
 
-// DeleteGroup moves group id's folder to the trash and deletes it, with the bots made from its template
-// that are in no other group (their folders go to the trash too). A folder that can't be trashed keeps
-// every row. Sessions stay, as ordinary sessions.
+// DeleteGroup moves group id's folder to the trash and deletes it. Its members stay, as bots: deleting a group
+// never deletes its bots, for a group made from a template too. A folder that can't be trashed keeps every row.
+// Sessions stay, as ordinary sessions.
 func (s *Store) DeleteGroup(id string) error {
+	return s.deleteGroup(id, false)
+}
+
+// DeleteTeam deletes Team id as DeleteGroup does, with the bots made from its template that are in no other group
+// (their folders go to the trash too), as team.delete always has.
+func (s *Store) DeleteTeam(id string) error {
+	return s.deleteGroup(id, true)
+}
+
+func (s *Store) deleteGroup(id string, templateBots bool) error {
 	return s.change(func() error {
 		g, err := s.Group(id)
 		if err != nil {
 			return err
 		}
 		var gone []string
-		if g.Template != "" {
+		if templateBots && g.Template != "" {
 			ms, err := s.Members(id)
 			if err != nil {
 				return err

@@ -77,14 +77,9 @@ func (s *Server) deleteConnector(botID, name string) error {
 	return nil
 }
 
-// forgetConnectorSecrets deletes every secret botID's connectors name; bot.delete calls it before DeleteBot,
-// since the rows cascade with the bot and the secret store does not.
-func (s *Server) forgetConnectorSecrets(botID string) {
-	cs, err := s.Bots.Connectors(botID)
-	if err != nil {
-		log.Printf("connectors: %s: %v", botID, err)
-		return
-	}
+// forgetConnectorSecrets deletes every secret connectors cs of botID name; bot.delete calls it once DeleteBot has
+// succeeded, with the connectors it read before, since the rows cascade with the bot and the secret store does not.
+func (s *Server) forgetConnectorSecrets(botID string, cs []botstore.Connector) {
 	for _, c := range cs {
 		for _, key := range botstore.SecretKeys(c.Config) {
 			s.forgetSecret(botID, c.Name, key)
