@@ -302,7 +302,7 @@ impl CloneForm {
     fn hint(&self, check: &Check, cx: &mut Context<Self>) -> Div {
         let line = div().h(px(18.)).flex().items_center().gap(px(6.)).text_size(px(12.5)).text_color(TEXT_4);
         if let Some(e) = &self.error {
-            return line.text_color(FAILED).child(div().truncate().child(e.clone()));
+            return line.h_auto().min_h(px(18.)).items_start().text_color(FAILED).child(div().flex_1().min_w_0().child(e.clone()));
         }
         match check {
             Check::Empty => line.child("HTTPS or SSH, from GitHub, GitLab or any git host."),
@@ -391,7 +391,6 @@ impl Render for CloneForm {
         let check = self.check(cx);
         let ready = self.ready(cx);
         let url = ui::field_box()
-            .when(check == Check::Invalid, |d| d.shadow(vec![ui::ring(FAILED, 1.)]))
             .child(icon("globe", 13., TEXT_3))
             .child(div().flex_1().font_family(MONO).child(Input::new(&self.url).appearance(false).p_0().text_size(px(13.))));
         let host = self.machine.host().map(str::to_string);

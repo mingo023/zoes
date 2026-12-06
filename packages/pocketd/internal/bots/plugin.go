@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 )
 
 //go:embed all:plugin
@@ -24,6 +25,10 @@ const hooksFile = "hooks/hooks.json"
 // guarded is every tool, so the guard's folder and token-read rules cover Read, Grep, Glob and MCP tools as well
 // as commands and writes. Guard lets a tool through when none of its rules is about it.
 const guarded = "*"
+
+// HookTimeout is how long claude waits for the guard before it runs the tool anyway: long enough for a slow disk,
+// with the guard's own deadline well inside it.
+const HookTimeout = 30 * time.Second
 
 // files is the plugin as Extract writes it, by its path in the plugin: what pocketd embeds, and hooks.json
 // running guard before every tool.
@@ -39,7 +44,7 @@ func files(guard string) (map[string][]byte, error) {
 	})
 	hooks := map[string]any{"hooks": map[string]any{"PreToolUse": []any{map[string]any{
 		"matcher": guarded,
-		"hooks":   []any{map[string]any{"type": "command", "command": guard, "timeout": 10}},
+		"hooks":   []any{map[string]any{"type": "command", "command": guard, "timeout": int(HookTimeout / time.Second)}},
 	}}}}
 	out[hooksFile], _ = json.MarshalIndent(hooks, "", "  ")
 	return out, err

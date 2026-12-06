@@ -6,6 +6,7 @@
 // or "delegate" (the agent hands three sessions to others: they appear under it, one asks "Which test runner?", one finishes, one fails, and pocketd tells the chat of each).
 // FIXTURE_CHILD_ASK=1: the session that asks also asks to run a long Bash command, so its chat shows the permission card.
 // FIXTURE_DELEGATE_WAKE=1: each delivery wakes the agent into a short reply, as pocketd does, and the session that asked finishes last, waking it to sum all three up.
+// FIXTURE_REMOTE_ON=1 starts the chat agent with Remote Control already on in its summary.
 // A prompt sent with the queue mode while the agent works waits in pocketd's queue (queue.list, queue.update, edit, cancel, reorder, send_now) and runs once the turn ends; a Stop holds it.
 // FIXTURE_NO_ORCHESTRATOR=1 leaves out the orchestrator capability, as an older pocketd does: the desktop then holds sends to a busy agent itself.
 // pocketd links two SSH hosts: devbox (online, 1.4.2) and 10.0.4.12 (pocketd stopped there). Reconnecting 10.0.4.12 finds it refusing the
@@ -42,6 +43,8 @@
 // FIXTURE_HOST_STATUS_FAILS=n refuses devbox's first n status asks, as a pocketd still starting does.
 // This Mac and devbox answer `stats` with readings a second apart however fast they're asked: devbox runs hot (CPU near 90%, memory
 // past 80%, /data 84% full); This Mac alone has a GPU, a battery and apps' energy. FIXTURE_STATS_OLD=1 leaves stats.v1 out of devbox's caps, as a pocketd too old to report metrics.
+// FIXTURE_MACHINES=1 lists the Machines design's hosts instead: M1 and Linux online with readings, PC (Windows) connecting; This Mac
+// reads as the design's M3 Pro and the account holds a1-free.
 // FIXTURE_FIRST_LAUNCH=<unix seconds> saves that first launch in desktop.json; three days back makes the sidebar ask for a star.
 // FIXTURE_BACKGROUND=<image path> saves it as the background image in desktop.json.
 // FIXTURE_REGISTRY=1 speaks registry.v2: pocketd sends registry.list with the scenario's repos plus app-extra, a clone desktop.json doesn't
@@ -67,7 +70,7 @@
 // FIXTURE_THINK_MS holds a new session's reply that long after its prompt echoes, as Claude thinks before it answers;
 // FIXTURE_REFUSE_QUEUE=1 refuses every queue edit, cancel, reorder and send-now as pocketd does once the entry went out.
 // FIXTURE_REFUSE_STOP=1 refuses every stop the same way; FIXTURE_STOP_MS delays a stop's interrupted result, as Claude's lags. FIXTURE_CHUNKS sets how many 30ms chunks a reply streams in (default 40).
-// FIXTURE_CLOUD=in|failed|kicked: signed in, signed out after a sign-in failed, or signed out by another device at 09:12.
+// FIXTURE_CLOUD=in|out|failed|kicked: signed in (default), signed out, signed out after a failed sign-in, or signed out by another device at 09:12.
 // The "agents" and "agents-chat" scenarios' pocketd says all ten agents are installed; any other names none, as one older than the eight new ones.
 import { appendFileSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createConnection, createServer, type Socket } from "node:net";
@@ -283,6 +286,7 @@ const subagent = (rows: number): Item[] => [
 ];
 const chatItems = (name: string): Item[] =>
   /^perf-\d+$/.test(name) ? perf(Number(name.slice(5))) : /^subagent-\d+$/.test(name) ? subagent(Number(name.slice(9))) : JSON.parse(readFileSync(join(import.meta.dir, "chat", `${name}.json`), "utf8"));
+const conversation = process.env.FIXTURE_CONVERSATION;
 const firstChat = chatItems(process.env.FIXTURE_CHAT ?? "every-tool-kind");
 const seqs = new Map<string, number>();
 // Numbered from the agent's last item, so a played scenario lands after what's shown.
@@ -337,11 +341,15 @@ const cwd = (a: Agent) => a.cwd ?? (a.branch ? treePath(a.repo, a.branch) : repo
 const status = (a: Agent) => (a.waiting ? "needsYou" : a.failed ? "done" : a.status === "running" ? "working" : "idle");
 const left: Record<Provider, number> = { claude: 62, codex: 41, cursor: 77, grok: 58, opencode: 49, pi: 83, omp: 91, fx: 66, hermes: 35, antigravity: 72 };
 const summaries = scenario.agents.map((a) => ({
-  id: a.id, terminalId: a.id, attached: true, failed: !!a.failed, title: a.title, cwd: cwd(a), provider: (a.id === "fix" && (process.env.FIXTURE_HANDOFF_PROVIDER as Provider)) || a.provider, model: a.model, effort: a.effort, pinned: a.pinned, chatOnly: !!process.env.FIXTURE_HOST_ONLY || (!!process.env.FIXTURE_HANDOFF_CHAT && a.id === "fix"), status: process.env.FIXTURE_HANDOFF_WORKING && a.id === "fix" ? "working" : status(a), restore: a.restore, activity: a.activity ?? "",
+  id: a.id, terminalId: a.id, attached: true, failed: !!a.failed, title: a.title, cwd: cwd(a), provider: (a.id === "fix" && (process.env.FIXTURE_HANDOFF_PROVIDER as Provider)) || a.provider, model: a.model, effort: a.effort, pinned: a.pinned, chatOnly: (!!conversation && a.id === CHAT_AGENT) || !!process.env.FIXTURE_HOST_ONLY || (!!process.env.FIXTURE_HANDOFF_CHAT && a.id === "fix"), status: process.env.FIXTURE_HANDOFF_WORKING && a.id === "fix" ? "working" : status(a), restore: a.restore, activity: a.activity ?? "",
   createdAt: now - (a.ago + 30) * 60_000, updatedAt: now - a.ago * 60_000,
-  tokensUsed: (100 - left[a.provider]) * 2000, contextWindow: 200_000, resets: 0,
+  tokensUsed: conversation && a.id === CHAT_AGENT ? (conversation === "high" ? 184_000 : 146_000) : (100 - left[a.provider]) * 2000, contextWindow: 200_000, resets: 0,
   ...(process.env.FIXTURE_HANDOFF && a.id === "fix" && { providerSessionId: FIX_SESSION }),
 }));
+const remoteURL = "https://claude.ai/code/session_fixture";
+const remoteURLs = new Map<string, string>();
+if (process.env.FIXTURE_REMOTE_ON === "1") remoteURLs.set(CHAT_AGENT, remoteURL);
+const withRemote = (summary: (typeof summaries)[number]) => ({ ...summary, remoteUrl: remoteURLs.get(summary.id) });
 // A session waiting on a permission is mid-turn: its prompt, what it read and edited, and why it asks.
 const asking = (a: Agent): Item[] => {
   const tool = (kind: string, path: string, i: number) => ({ id: `${a.id}-${kind}-${i}`, kind: "tool", call: { toolUseId: `${a.id}-${kind}-${i}`, name: kind, status: "ok", detail: { kind, path } } });
@@ -387,32 +395,24 @@ const CLOUD_NAME = "Lena's MacBook Pro";
 const CLOUD_OUT = { signedIn: false, apiUrl: "", deviceId: "", deviceName: CLOUD_NAME };
 // 09:12 on the app's clock, which capture.sh sets to 14 o'clock with the real minutes.
 const nineTwelve = Date.now() - ((5 * 60 + new Date().getUTCMinutes() - 12) * 60 + new Date().getUTCSeconds()) * 1000;
-let cloud: Record<string, unknown> = process.env.FIXTURE_CLOUD === "in"
+let cloud: Record<string, unknown> = (process.env.FIXTURE_CLOUD ?? "in") === "in"
   ? { signedIn: true, apiUrl: "https://api.zoes.app", deviceId: "dev_7Hq2xK9m", deviceName: CLOUD_NAME, account: { login: "lena-okafor", provider: "github", since: Date.UTC(new Date().getUTCFullYear(), 10, 18) } }
   : process.env.FIXTURE_CLOUD === "kicked"
     ? { ...CLOUD_OUT, signedOut: { by: "Lena's iPhone", at: nineTwelve } }
     : { ...CLOUD_OUT, ...(process.env.FIXTURE_CLOUD === "failed" && { error: "the api answered 500" }) };
 const CLOUD_CODE = { userCode: "WDJ-MJH", verificationUri: "https://api.zoes.app/device", verificationUriComplete: "https://api.zoes.app/device?code=WDJ-MJH", expiresAt: Date.now() + 581_000 };
-// The design's account: home-imac holds a relay slot, and with FIXTURE_RELAY=full studio-mini holds the other.
-let cloudMachines: Record<string, unknown>[] = [
+// The design's account; with FIXTURE_MACHINES, the Machines design's a1-free beside this Mac.
+const cloudMachines: Record<string, unknown>[] = [
   { hostId: "fixture", name: CLOUD_NAME, publicKey: "MFkw", addresses: ["100.64.0.5:4518"], updatedAt: Date.now(), os: "macOS 15.1", lastSeenAt: Date.now(), route: "network" },
-  { hostId: "studio", name: "studio-mini", publicKey: "MFkx", addresses: ["100.64.0.9:4518"], updatedAt: Date.now() - 3_600_000, os: "macOS 15.1", lastSeenAt: Date.now() - 60_000, route: process.env.FIXTURE_RELAY === "full" ? "relay" : "network" },
-  { hostId: "imac", name: "home-imac", publicKey: "MFkz", addresses: ["100.64.0.12:4518"], updatedAt: Date.now() - 3_600_000, os: "macOS 14.7", lastSeenAt: Date.now() - 120_000, route: "relay" },
-  { hostId: "office", name: "office-mini", publicKey: "MFky", addresses: ["100.64.0.14:4518"], updatedAt: Date.now() - 86_400_000, os: "macOS 14.7", lastSeenAt: Date.now() - 3 * 3_600_000, route: "network" },
+  ...(process.env.FIXTURE_MACHINES
+    ? [{ hostId: "a1", name: "a1-free", publicKey: "MFka", addresses: ["100.64.0.30:4518"], updatedAt: Date.now(), os: "Ubuntu 24.04", lastSeenAt: Date.now(), route: "network" }]
+    : [
+        { hostId: "studio", name: "studio-mini", publicKey: "MFkx", addresses: ["100.64.0.9:4518"], updatedAt: Date.now() - 3_600_000, os: "macOS 15.1", lastSeenAt: Date.now() - 60_000, route: "network" },
+        { hostId: "imac", name: "home-imac", publicKey: "MFkz", addresses: ["100.64.0.12:4518"], updatedAt: Date.now() - 3_600_000, os: "macOS 14.7", lastSeenAt: Date.now() - 120_000, route: "network" },
+        { hostId: "office", name: "office-mini", publicKey: "MFky", addresses: ["100.64.0.14:4518"], updatedAt: Date.now() - 86_400_000, os: "macOS 14.7", lastSeenAt: Date.now() - 3 * 3_600_000, route: "network" },
+      ]),
 ];
-const DEVBOX_2 = { hostId: "devbox2", name: "devbox-2", publicKey: "MFkv", addresses: ["100.64.0.20:4518"], updatedAt: Date.now(), os: "Ubuntu 24.04", lastSeenAt: Date.now(), route: null };
-if (process.env.FIXTURE_JOINED) cloudMachines.push(DEVBOX_2);
-const relayUsed = () => cloudMachines.filter((m) => m.route === "relay").length;
-const machinesFrame = (id: string, refused?: string) => JSON.stringify({ type: "cloud.machines", id, machines: cloudMachines, relay: { used: relayUsed(), limit: 2 }, ...(refused && { refused }) });
-// cloud.route as the api answers it; with FIXTURE_RACE another device takes the free slot for devbox-2 first.
-const route = (f: { id: string; hostId: string; route: string; from?: string }) => {
-  if (f.route === "relay" && process.env.FIXTURE_RACE && !cloudMachines.includes(DEVBOX_2)) cloudMachines.push({ ...DEVBOX_2, route: "relay" });
-  const from = cloudMachines.find((m) => m.hostId === f.from && m.route === "relay");
-  if (f.route === "relay" && !from && relayUsed() >= 2) return machinesFrame(f.id, "relay_full");
-  if (from) from.route = null;
-  cloudMachines = cloudMachines.map((m) => (m.hostId === f.hostId ? { ...m, route: f.route } : m));
-  return machinesFrame(f.id);
-};
+const machinesFrame = (id: string) => JSON.stringify({ type: "cloud.machines", id, machines: cloudMachines, relay: { used: 0, limit: 2 } });
 let cloudDevices = [
   { id: "d1", kind: "desktop", name: CLOUD_NAME, lastSeenAt: Date.now(), current: true },
   { id: "d2", kind: "phone", name: "Lena's iPhone", lastSeenAt: Date.now() - 14 * 60_000, current: false },
@@ -483,10 +483,14 @@ const deleteTree = (f: { path: string; deleteBranch?: boolean }) => {
 };
 
 type HostTarget = { kind: "alias"; name: string; port?: number; user?: string } | { kind: "address"; addr: string; port: number; user?: string; keyFile?: string };
-type Host = { id: string; name: string; target: HostTarget; socket: string; link: { state: string; version?: string; uptime?: number; failure?: string } };
+type Host = { id: string; name: string; target: HostTarget; windows?: boolean; socket: string; link: { state: string; version?: string; uptime?: number; failure?: string } };
 const hostEntry = (id: string, name: string, target: HostTarget, link: Host["link"]): Host => ({ id, name, target, socket: join(pocket, "hosts", `${id}.sock`), link });
 const ONLINE = { state: "online", version: "1.4.2", uptime: 3 * 86_400 };
-const hosts: Host[] = [
+const hosts: Host[] = process.env.FIXTURE_MACHINES ? [
+  hostEntry("m1", "M1", { kind: "address", addr: "m1.local", port: 22, user: "mingo" }, ONLINE),
+  { ...hostEntry("pc", "PC", { kind: "address", addr: "100.122.31.113", port: 22, user: "mingogl" }, { state: "connecting" }), windows: true },
+  hostEntry("linux", "Linux", { kind: "address", addr: "linux.local", port: 22, user: "mingo" }, ONLINE),
+] : [
   hostEntry("devbox", "devbox", { kind: "alias", name: "devbox" }, ONLINE),
   hostEntry("10-0-4-12", "10.0.4.12", { kind: "address", addr: "10.0.4.12", port: 2222, user: "dev" }, { state: "retrying", failure: "not_running" }),
   ...handoffHosts.slice(1).map((h) => hostEntry(h.id, h.id, { kind: "address", addr: h.id === "mac-mini" ? "100.67.254.9" : "gpu.local", port: 22, user: "mingo" }, ONLINE)),
@@ -654,13 +658,32 @@ function antigravity(state?: string) {
 }
 
 // Each host's `stats`: readings one second apart per ask, from smooth waves, so captures are the same every run.
-type Load = { cores: number; cpu: number; swing: number; memTotal: number; mem: number; system: string; machine: string; iface: string; volumes: { name: string; mount: string; used: number; total: number }[]; down: number; up: number; read: number; write: number };
+type Load = { cores: number; cpu: number; swing: number; memTotal: number; mem: number; system: string; machine: string; iface: string; volumes: { name: string; mount: string; used: number; total: number }[]; down: number; up: number; read: number; write: number;
+  // The Machines design's own figures: memory by type in GiB, the GPU, the battery, how long it's been up, and the totals so far.
+  parts?: [string, number, boolean?][]; pressure?: string; gpu?: { name: string; util: number; mem: number }; battery?: { pct: number; minutes: number; powerMw: number; health: number }; upSecs?: number; rx0?: number; tx0?: number; written0?: number };
 const GB = 1e9;
 const GIB = 2 ** 30;
 const LOADS: Record<string, Load> = {
   here: { cores: 12, cpu: 31, swing: 6, memTotal: 36 * GIB, mem: 0.51, system: "macOS 15.6", machine: "Apple M3 Max", iface: "en0", volumes: [{ name: "root", mount: "/", used: 213 * GB, total: 494 * GB }], down: 1.2e6, up: 0.3e6, read: 8e6, write: 4e6 },
   devbox: { cores: 32, cpu: 89, swing: 5, memTotal: 128 * GIB, mem: 0.86, system: "Ubuntu 22.04.4 LTS", machine: "AMD EPYC 7543 32-Core Processor", iface: "enp5s0", volumes: [{ name: "root", mount: "/", used: 213 * GB, total: 467 * GB }, { name: "data", mount: "/data", used: 3060 * GB, total: 3651 * GB }], down: 45e6, up: 11e6, read: 150e6, write: 110e6 },
 };
+// The Machines design's This Mac, M1 and Linux.
+if (process.env.FIXTURE_MACHINES) {
+  LOADS.here = {
+    cores: 12, cpu: 34, swing: 1.5, memTotal: 36 * GIB, mem: 30.8 / 36, system: "", machine: "Apple M3 Pro", iface: "en0", volumes: [{ name: "root", mount: "/", used: 612 * GB, total: 994 * GB }], down: 1.8e6, up: 0.24e6, read: 2.4e6, write: 1.1e6,
+    parts: [["App", 18.6], ["Wired", 5.2], ["Compressed", 7], ["Cached", 3.9, true]], pressure: "normal", gpu: { name: "Apple M3 Pro", util: 14, mem: 2.1 * GIB },
+    battery: { pct: 78, minutes: 252, powerMw: 14200, health: 92 }, rx0: 38.2 * GB, tx0: 6.1 * GB, written0: 4.8e12,
+  };
+  LOADS.m1 = {
+    cores: 8, cpu: 27, swing: 1.5, memTotal: 16 * GIB, mem: 13.4 / 16, system: "macOS 27.0.1", machine: "", iface: "en0", volumes: [{ name: "root", mount: "/", used: 245 * GB, total: 494 * GB }], down: 0.42e6, up: 3.2e6, read: 0.9e6, write: 1.6e6,
+    parts: [["App", 7.9], ["Wired", 2.6], ["Compressed", 2.9], ["Cached", 1.8, true]], pressure: "normal", gpu: { name: "Apple M1", util: 6, mem: 0.8 * GIB },
+    upSecs: 7 * 86400 + 6 * 3600 + 12 * 60, rx0: 120 * GB, tx0: 41 * GB, written0: 2.2e12,
+  };
+  LOADS.linux = {
+    cores: 8, cpu: 1, swing: 0.3, memTotal: Math.round(15.4 * GIB), mem: 3.1 / 15.4, system: "Omarchy", machine: "", iface: "wlan0", volumes: [{ name: "root", mount: "/", used: 410 * GB, total: 476 * GB }], down: 0.03e6, up: 0.012e6, read: 0.04e6, write: 0.12e6,
+    parts: [["Used", 3.1], ["Cache", 6.2, true]], pressure: "unknown", upSecs: 14 * 3600 + 18 * 60, rx0: 18 * GB, tx0: 2.4 * GB, written0: 0.94e12,
+  };
+}
 const readings: Record<string, { k: number; busy: number; user: number; total: number; rx: number; tx: number; rd: number; wr: number; cpu: Record<number, number>; nj: Record<number, number> }> = {};
 const wave = (k: number, seed: number) => Math.sin(k / 4 + seed) * 0.6 + Math.sin(k / 1.7 + seed * 3) * 0.4;
 const PROCS: [number, number, string, string, string, number][] = [
@@ -686,11 +709,20 @@ const MAC_PROCS: [number, number, string, string, string, number, number][] = [
   [961, 960, "dev", "claude", "claude --resume data-pipeline", 14, 22],
   [1300, 1, "root", "WindowServer", "/System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer -daemon", 0, 0],
 ];
+// The Machines design's This Mac: pid, parent, user, name, command, CPU%, RSS in GiB, mW; root's and the window server's are restricted.
+const DESIGN_PROCS: [number, number, string, string, string, number, number, number][] = [
+  [1, 0, "root", "launchd", "/sbin/launchd", 0, 0.02, 0], [412, 1, "mingo", "Zoes", "/Applications/Zoes.app/Contents/MacOS/Zoes", 9.4, 1.6, 2100],
+  [418, 1, "mingo", "pocketd", "~/Library/Application Support/Zoes/pocketd", 1.2, 0.08, 40], [903, 418, "mingo", "claude", "claude --resume", 6.1, 0.42, 300],
+  [911, 903, "mingo", "node", "node ./bin/mcp-server.js", 2.3, 0.21, 100], [1204, 1, "mingo", "Safari", "/Applications/Safari.app/Contents/MacOS/Safari", 4.8, 1.1, 1400],
+  [1388, 1, "mingo", "Xcode", "/Applications/Xcode.app/Contents/MacOS/Xcode", 3.2, 2.4, 900], [1520, 1, "mingo", "Terminal", "/System/Applications/Utilities/Terminal.app/Contents/MacOS/Terminal", 0.8, 0.31, 300],
+  [1531, 1520, "mingo", "zsh", "-zsh", 0, 0.01, 0], [96, 1, "_windowserver", "WindowServer", "/System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer", 0, 0.6, 0],
+  [140, 1, "root", "mds_stores", "/System/Library/Frameworks/CoreServices.framework/mds_stores", 0, 0.3, 0],
+];
 function statsReading(host: string, procs: boolean) {
   const l = LOADS[host];
   const r = (readings[host] ??= { k: 0, busy: 0, user: 0, total: 0, rx: 0, tx: 0, rd: 0, wr: 0, cpu: {}, nj: {} });
   r.k++;
-  const seed = host === "here" ? 1 : 2;
+  const seed = Object.keys(LOADS).indexOf(host) + 1;
   const cpu = Math.min(99, Math.max(1, l.cpu + l.swing * wave(r.k, seed)));
   r.total += 100 * l.cores;
   r.busy += cpu * l.cores;
@@ -701,9 +733,19 @@ function statsReading(host: string, procs: boolean) {
   r.wr += l.write * (1 + 0.6 * wave(r.k, seed + 4));
   const used = Math.round(l.memTotal * (l.mem + 0.005 * wave(r.k, seed)));
   const t = now + r.k * 1000;
+  const parts = l.parts?.map(([name, gib, cache]) => ({ name, bytes: Math.round(gib * GIB * (cache ? 1 : 1 + 0.002 * wave(r.k, seed))), ...(cache && { cache }) }));
   const here = host === "here";
   const table: [number, number, string, string, string, number, number][] = here ? MAC_PROCS : PROCS.map((p) => [...p, 0]);
-  const list = procs
+  const list = procs && here && process.env.FIXTURE_MACHINES
+    ? DESIGN_PROCS.map(([pid, ppid, user, name, cmd, load, gib, mw]) => {
+        r.cpu[pid] = (r.cpu[pid] ?? 0) + load * 10 * (1 + 0.1 * wave(r.k, pid));
+        r.nj[pid] = (r.nj[pid] ?? 0) + mw * 1e6;
+        const restricted = user === "root" || user === "_windowserver";
+        const rss = restricted ? 0 : Math.round(gib * GIB);
+        const app = cmd.startsWith("/") ? /([^/]+)\.app\/Contents\//.exec(cmd)?.[1] : undefined;
+        return { pid, ppid, user, name, cmd, cpuMs: restricted ? 0 : Math.round(r.cpu[pid]), rss, start: now - pid * 1000, ...(mw && { energyNj: Math.round(r.nj[pid]) }), ...(rss && { footprint: rss }), ...(app && { app }), ...(restricted && { restricted }) };
+      })
+    : procs
     ? table.map(([pid, ppid, user, name, cmd, load, mw]) => {
         r.cpu[pid] = (r.cpu[pid] ?? 0) + load * 10 * (1 + 0.2 * wave(r.k, pid));
         r.nj[pid] = (r.nj[pid] ?? 0) + mw * 1e6 * (1 + 0.1 * wave(r.k, pid));
@@ -714,13 +756,13 @@ function statsReading(host: string, procs: boolean) {
       })
     : undefined;
   return {
-    t, boot: Math.floor(now / 1000) - 41 * 86400 - 9 * 3600, machine: l.machine, system: l.system, cores: l.cores,
+    t, boot: l.parts ? (l.upSecs ? Math.floor(now / 1000) - l.upSecs : 0) : Math.floor(now / 1000) - 41 * 86400 - 9 * 3600, machine: l.machine, system: l.system, cores: l.cores,
     cpu: { busy: Math.round(r.busy), total: r.total, user: Math.round(r.user), system: Math.round(r.busy) - Math.round(r.user) }, load: [cpu / 10, cpu / 11, cpu / 12],
-    mem: { total: l.memTotal, parts: [{ name: "App", bytes: Math.round(used * 0.66) }, { name: host === "here" ? "Wired" : "Kernel", bytes: Math.round(used * 0.17) }, { name: "Compressed", bytes: Math.round(used * 0.17) }, { name: "Cached", bytes: Math.round(l.memTotal * 0.07), cache: true }], swapUsed: host === "here" ? 0 : Math.round(3.1 * GIB), swapTotal: host === "here" ? 0 : 16 * GIB, pressure: host === "here" ? "normal" : "high" },
-    disk: { read: Math.round(r.rd), written: Math.round(r.wr), volumes: l.volumes },
-    net: { iface: l.iface, rx: Math.round(r.rx + 416 * GB), tx: Math.round(r.tx + 96.8 * GB), ...(host === "devbox" && { tailnet: "100.71.30.9" }) },
-    ...(here && { gpu: { name: "Apple M3 Max", util: Math.round(50 + 30 * wave(r.k, 5)), mem: Math.round(1.69 * GIB) } }),
-    ...(here && { battery: { pct: 61, external: false, charging: false, minutes: 131, powerMw: Math.round(19500 + 1500 * wave(r.k, 6)), health: 76 } }),
+    mem: { total: l.memTotal, parts: parts ?? [{ name: "App", bytes: Math.round(used * 0.66) }, { name: host === "here" ? "Wired" : "Kernel", bytes: Math.round(used * 0.17) }, { name: "Compressed", bytes: Math.round(used * 0.17) }, { name: "Cached", bytes: Math.round(l.memTotal * 0.07), cache: true }], swapUsed: host === "here" ? 0 : Math.round(3.1 * GIB), swapTotal: host === "here" ? 0 : 16 * GIB, pressure: l.pressure ?? (host === "here" ? "normal" : "high") },
+    disk: { read: Math.round(r.rd), written: Math.round(r.wr + (l.written0 ?? 0)), volumes: l.volumes },
+    net: { iface: l.iface, rx: Math.round(r.rx + (l.rx0 ?? 416 * GB)), tx: Math.round(r.tx + (l.tx0 ?? 96.8 * GB)), ...(host === "devbox" && { tailnet: "100.71.30.9" }) },
+    ...(l.gpu ? { gpu: { name: l.gpu.name, util: Math.round(l.gpu.util + 2 * wave(r.k, 5)), mem: Math.round(l.gpu.mem) } } : here && { gpu: { name: "Apple M3 Max", util: Math.round(50 + 30 * wave(r.k, 5)), mem: Math.round(1.69 * GIB) } }),
+    ...(l.battery ? { battery: { ...l.battery, external: false, charging: false, powerMw: Math.round(l.battery.powerMw + 300 * wave(r.k, 6)) } } : here && !l.parts && { battery: { pct: 61, external: false, charging: false, minutes: 131, powerMw: Math.round(19500 + 1500 * wave(r.k, 6)), health: 76 } }),
     ...(list && { procs: list }),
   };
 }
@@ -952,6 +994,28 @@ const handoffOp = (op: HandoffOp, reply: (msg: object) => void, h = handoffHosts
   } else return false;
   return true;
 };
+// The Machines design's M1 and Linux answer status and stats on their sockets.
+if (process.env.FIXTURE_MACHINES) {
+  mkdirSync(join(pocket, "hosts"), { recursive: true });
+  for (const [id, os] of [["m1", "darwin"], ["linux", "linux"]]) {
+    createServer((c) => {
+      let buf = "";
+      c.on("data", (raw: Buffer) => {
+        if (!buf && raw[0] === 0x47) return c.destroy();
+        const lines = (buf + raw.toString()).split("\n");
+        buf = lines.pop()!;
+        for (const line of lines.filter(Boolean)) {
+          const op = JSON.parse(line);
+          const reply = (msg: object) => c.write(JSON.stringify({ id: op.id, ...msg }) + "\n");
+          if (op.op === "status") reply({ ev: "status", status: { hostId: id, os, arch: "arm64", userHome: "/home/mingo", shell: "/bin/zsh", name: id, caps: ["exec.v1", "fs.v1", "stats.v1"] } });
+          else if (op.op === "stats") reply({ ev: "stats", stats: statsReading(id, !!op.procs) });
+          else if (op.op === "list") reply({ ev: "terminals", items: [] });
+          else reply({ ev: "error", error: `${op.op} isn't in the fixture` });
+        }
+      });
+    }).listen(join(pocket, "hosts", `${id}.sock`));
+  }
+}
 if (process.env.FIXTURE_HOST_FILES) {
   let statusFails = Number(process.env.FIXTURE_HOST_STATUS_FAILS ?? 0);
   mkdirSync(join(pocket, "hosts"), { recursive: true });
@@ -1080,12 +1144,13 @@ const streams = new Map<string, ReturnType<typeof setInterval>>();
 const item = (ws: Ws, agentId: string, it: Item) => ws.send(JSON.stringify({ type: "agent.stream", agentId, epoch: 1, item: { ...stamp(agentId, [it])[0], ts: Date.now() } }));
 const update = (ws: Ws, agentId: string, status: string) => {
   const s = summaries.find((s) => s.id === agentId);
-  if (s) ws.send(JSON.stringify({ type: "agent.update", agent: { ...s, status, updatedAt: Date.now() } }));
+  if (s) ws.send(JSON.stringify({ type: "agent.update", agent: { ...withRemote(s), status, updatedAt: Date.now() } }));
 };
 // As pocketd's Registry.Remove: one update to closed, then the agent is gone from every list.
 const exit = (ws: Ws, agentId: string) => {
   clearInterval(streams.get(agentId));
   streams.delete(agentId);
+  remoteURLs.delete(agentId);
   update(ws, agentId, "closed");
   const i = summaries.findIndex((s) => s.id === agentId);
   if (i >= 0) summaries.splice(i, 1);
@@ -1114,6 +1179,7 @@ const compact = (ws: Ws, agentId: string) => {
 const restart = (ws: Ws, agentId: string) => {
   clearInterval(streams.get(agentId));
   streams.delete(agentId);
+  remoteURLs.delete(agentId);
   const s = summaries.find((s) => s.id === agentId);
   if (s) s.resets = 0;
   update(ws, agentId, "working");
@@ -1228,6 +1294,39 @@ const MANY = Number(process.env.FIXTURE_DELEGATE_MANY ?? 0);
 const MORE = ["Profile the diff highlighter", "Virtualize the Explorer tree", "Port the board verbs", "Fix the sidebar hover flicker", "Bump the tree-sitter grammars", "Audit reduce-transparency fallbacks", "Trace the git refresh on Linux"];
 const many = (i: number): (typeof ALL_TASKS)[number] => (i < 3 ? ALL_TASKS[i] : [`${MORE[i % MORE.length]} ${i}`, ALL_TASKS[i % 3][1], ALL_TASKS[i % 3][2], "Take this one in your own worktree."]);
 const TASKS = process.env.FIXTURE_DELEGATE_ONE ? [["Review the diff on this branch and list what could break", ALL_TASKS[1][1], ALL_TASKS[1][2], ALL_TASKS[1][3]] as (typeof ALL_TASKS)[number]] : MANY ? Array.from({ length: Math.max(MANY, 3) }, (_, i) => many(i)) : ALL_TASKS;
+if (conversation) {
+  const parent = summaries.find((s) => s.id === CHAT_AGENT)!;
+  const total = conversation === "many" || conversation === "popover" ? 48 : 3;
+  const questions: (string | undefined)[] = [
+    "The repo has both Jest and Vitest configs. Which one should the new tests use?",
+    "Should the review cover the light theme as well or focus on contrast in dark mode?",
+    "Should the documentation include the override for worktrees with a custom theme?",
+  ];
+  const list = Array.from({ length: total }, (_, i) => {
+    const [title, provider, model, brief] = many(i);
+    const childId = `${parent.id}-conversation-${i}`;
+    const taskId = `${childId}-task`;
+    const question = i === 0 || conversation === "popover" ? questions[i] : undefined;
+    const working = !!question || (total > 3 && i >= 3 && i <= 5);
+    const status = working ? "working" : i % 4 === 2 ? "failed" : "completed";
+    const workState = question ? "needsYou" : working ? "working" : "done";
+    const createdAt = now - (90 + i * 11) * 1000;
+    const settledAt = working ? 0 : now - (20 + i) * 1000;
+    const task: Task = { taskId, parentId: parent.id, childId, title, agent: provider, model, status, question, createdAt, settledAt };
+    sessions.push({ id: childId, cmd: provider, args: [], cwd: parent.cwd });
+    summaries.push({
+      ...parent, id: childId, terminalId: childId, title, provider, model, chatOnly: true, parent: parent.id,
+      relationship: "subagent", status: workState, failed: status === "failed",
+      delegation: { taskId, status, workState }, createdAt, updatedAt: settledAt || now,
+    } as (typeof summaries)[number]);
+    const items: Item[] = [{ id: `${childId}-brief`, kind: "user", text: brief }];
+    if (question) items.push({ id: `${childId}-question`, kind: "assistant", text: question });
+    childItems.set(childId, items);
+    childTimelines.set(childId, stamp(childId, items));
+    return task;
+  });
+  tasks.set(parent.id, list);
+}
 const announce = () => conns.forEach((c) => c.write(JSON.stringify({ ev: "terminals", items: sessions }) + "\n"));
 const setTask = (ws: Ws, t: Task, patch: Partial<Task>) => {
   Object.assign(t, patch);
@@ -1235,7 +1334,7 @@ const setTask = (ws: Ws, t: Task, patch: Partial<Task>) => {
   if (child) {
     const phase = t.status === "completed" ? "done" : t.status === "failed" ? "done" : t.question ? "needsYou" : "working";
     Object.assign(child, { status: phase, failed: t.status === "failed", delegation: { taskId: t.taskId, status: t.status, workState: phase }, updatedAt: Date.now() });
-    ws.send(JSON.stringify({ type: "agent.update", agent: child }));
+    ws.send(JSON.stringify({ type: "agent.update", agent: withRemote(child) }));
     const ended: Item[] =
       t.status === "completed"
         ? [{ id: `${t.childId}-s`, kind: "assistant", text: t.summary ?? "" }, { id: `${t.childId}-r`, kind: "result", ok: true, durationMs: 1000, usage: { inputTokens: 9000, outputTokens: 400 } }]
@@ -1456,9 +1555,10 @@ Bun.serve({
       // What the desktop sent, for checks that a click or key reached pocketd.
       if (process.env.FIXTURE_LOG) appendFileSync(process.env.FIXTURE_LOG, raw + "\n");
       if (f.type === "hello") {
-        ws.send(JSON.stringify({ type: "hello.ok", id: f.id, serverId: "fixture", hostname: "fixture", protocolVersion: 3, caps: ["pair.v1", "scopes.v1", "summary.v2", "host.v1", "automations.v1", "board.v1", "locals.v1", "settings.v1", "access.v1", "workspace.v1", "worktrees.v1", ...(process.env.FIXTURE_REGISTRY ? ["registry.v2"] : []), ...(process.env.FIXTURE_NO_ORCHESTRATOR ? [] : ["orchestrator.v1"]), ...(process.env.FIXTURE_NO_HOSTS ? [] : ["hosts.v1"]), ...(process.env.FIXTURE_DELIVERY ? ["delivery.v1"] : []), ...(BOTS ? ["bots.v1"] : []), ...(f.caps?.includes("cloud.v1") ? ["cloud.v1"] : [])], protocol: { min: 3, max: 3 }, scopes: SCOPES, host: { tailnet: false, keepingAwake: true } }));
+        const remoteState = f.caps?.includes("remote-control-state.v1") ? ["remote-control-state.v1"] : [];
+        ws.send(JSON.stringify({ type: "hello.ok", id: f.id, serverId: "fixture", hostname: "fixture", protocolVersion: 3, caps: ["pair.v1", "scopes.v1", "summary.v2", "host.v1", "automations.v1", "board.v1", "locals.v1", "settings.v1", "access.v1", "workspace.v1", "worktrees.v1", ...(process.env.FIXTURE_REGISTRY ? ["registry.v2"] : []), ...(process.env.FIXTURE_NO_ORCHESTRATOR ? [] : ["orchestrator.v1"]), ...(process.env.FIXTURE_NO_HOSTS ? [] : ["hosts.v1"]), ...(process.env.FIXTURE_DELIVERY ? ["delivery.v1"] : []), ...(BOTS ? ["bots.v1"] : []), ...(f.caps?.includes("cloud.v1") ? ["cloud.v1"] : []), ...remoteState], protocol: { min: 3, max: 3 }, scopes: SCOPES, host: { tailnet: false, keepingAwake: true } }));
         if (f.caps?.includes("cloud.v1")) ws.send(JSON.stringify({ type: "cloud.status", ...cloud }));
-        ws.send(JSON.stringify({ type: "agent.list", agents: summaries }));
+        ws.send(JSON.stringify({ type: "agent.list", agents: summaries.map(withRemote) }));
         if (process.env.FIXTURE_REGISTRY) ws.send(registryList());
         ws.send(projectList());
         const none = process.env.FIXTURE_NO_AUTOMATIONS === "1";
@@ -1514,7 +1614,6 @@ Bun.serve({
         ws.send(JSON.stringify({ type: "cloud.status", id: f.id, ...cloud }));
       }
       if (f.type === "cloud.machines") ws.send(machinesFrame(f.id));
-      if (f.type === "cloud.route") ws.send(route(f));
       if (f.type === "cloud.devices") ws.send(JSON.stringify({ type: "cloud.devices", id: f.id, devices: cloudDevices }));
       if (f.type === "cloud.revoke") {
         cloudDevices = cloudDevices.filter((d) => d.id !== f.deviceId);
@@ -1628,8 +1727,13 @@ Bun.serve({
         }
       }
       if (f.type === "agent.remote_control") {
-        const url = f.enabled ? { url: "https://claude.ai/code/session_fixture" } : {};
-        ws.send(JSON.stringify({ type: "agent.remote_control", id: f.id, agentId: f.agentId, ...url }));
+        const s = summaries.find((s) => s.id === f.agentId);
+        if (s) {
+          if (f.enabled) remoteURLs.set(s.id, remoteURL);
+          else remoteURLs.delete(s.id);
+          ws.send(JSON.stringify({ type: "agent.update", agent: withRemote(s) }));
+        }
+        ws.send(JSON.stringify({ type: "agent.remote_control", id: f.id, agentId: f.agentId, url: f.enabled ? remoteURL : undefined }));
       }
       // A session from the New session page: its terminal and agent appear, then the agent answers the prompt.
       if (f.type === "agent.create") {
@@ -1643,7 +1747,7 @@ Bun.serve({
           else sessions.push(terminal);
           summaries.push({ ...summaries[0], id, terminalId: id, title: prompt ?? "New session", cwd: tree, provider, status: "working", pinned: false, chatOnly: !!f.spec.chat, createdAt: Date.now(), updatedAt: Date.now() });
           ws.send(JSON.stringify({ type: "agent.creating", id: f.id, requestId: f.requestId, terminalId: id, cwd: tree, setup: false }));
-          ws.send(JSON.stringify({ type: "agent.list", agents: summaries }));
+          ws.send(JSON.stringify({ type: "agent.list", agents: summaries.map(withRemote) }));
           ws.send(JSON.stringify({ type: "agent.created", id: f.id, requestId: f.requestId, agentId: id }));
           if (prompt) {
             setTimeout(() => {
