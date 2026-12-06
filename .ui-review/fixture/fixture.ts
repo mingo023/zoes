@@ -1532,6 +1532,33 @@ if (BOTS_V2 && process.env.FIXTURE_BOTS) {
     { id: "team-android", name: "Software house", project: android, template: "software-house", leadBotId: "bot_captain", githubIdentity: "app", members: ["bot_captain", "bot_dev", "bot_qa"], createdAt: now - 2 * 86_400_000 },
   ];
 }
+// U3: the gallery's templates (Software house built in, "SEO watcher" saved by the owner), and the first-run bots of FIXTURE_FIRST_RUN.
+const BOT_TEMPLATES = [
+  { id: "software-house", name: "Software house", source: "builtin", lead: "pm", connectors: [], automations: 0,
+    members: [
+      { key: "pm", name: "PM", model: "opus", access: "full", skills: ["plan-release", "write-spec"] },
+      { key: "tech-lead", name: "Tech Lead", model: "opus", access: "full", skills: ["review-pr"] },
+      { key: "designer", name: "Designer", model: "opus", access: "full" },
+      { key: "qa", name: "QA", model: "sonnet", access: "full" },
+      { key: "devops", name: "DevOps", model: "sonnet", access: "full" },
+    ] },
+  { id: "tpl_seo", name: "SEO watcher", source: "user", description: "Watches search rankings. Reports every morning.", connectors: ["search-console"], automations: 1,
+    members: [{ key: "seo", name: "SEO watcher", access: "ask", skills: ["rank-report", "find-drops"] }] },
+];
+if (BOTS_V2 && process.env.FIXTURE_FIRST_RUN) {
+  const home = (terminalId: string, botId: string, status: string, extra: Record<string, unknown>) => {
+    const pm = summaries.find((s) => s.id === "ios-pm") as Record<string, unknown>;
+    const s = { ...structuredClone(pm), id: terminalId, status, ...extra } as Record<string, unknown> & { bot?: Record<string, unknown> };
+    if (s.bot) s.bot.botId = botId;
+    summaries.push(s as (typeof summaries)[number]);
+  };
+  home("scout-home", "bot_scout", "working", {});
+  home("nova-home", "bot_nova", "done", { failed: true, error: "claude exited with status 1" });
+  BOT_LIST.push(
+    { id: "bot_scout", name: "Scout", access: "ask", firstRun: true, terminalId: "scout-home", createdAt: now - 60_000 },
+    { id: "bot_nova", name: "Nova", access: "ask", firstRun: true, terminalId: "nova-home", createdAt: now - 120_000 },
+  );
+}
 const botLists = (ws: { send(s: string): unknown }) => {
   ws.send(JSON.stringify({ type: "bot.list", bots: BOT_LIST }));
   ws.send(JSON.stringify({ type: "group.list", groups: GROUP_LIST }));
@@ -1540,7 +1567,7 @@ const botLists = (ws: { send(s: string): unknown }) => {
 // go out again. A connector named "…_gone" is refused, as pocketd refuses a config of no known type.
 const botVerb = (ws: { send(s: string): unknown }, f: { type: string; id: string; botId?: string; groupId?: string; name?: string; patch?: { paused?: boolean; name?: string } }) => {
   if (f.type === "template.list") {
-    ws.send(JSON.stringify({ type: "template.list", id: f.id, templates: [] }));
+    ws.send(JSON.stringify({ type: "template.list", id: f.id, templates: BOT_TEMPLATES }));
     return;
   }
   if (f.type === "bot.connector.set" && f.name?.endsWith("_gone")) {
@@ -1568,6 +1595,10 @@ const botVerb = (ws: { send(s: string): unknown }, f: { type: string; id: string
     GROUP_LIST = GROUP_LIST.map((g) => ({ ...g, members: (g.members as string[]).filter((m) => m !== f.botId) }));
   }
   if (f.type === "group.delete") GROUP_LIST = GROUP_LIST.filter((g) => g.id !== f.groupId);
+  if (f.type === "bot.create" && (f as { name?: string }).name === "Taken") {
+    ws.send(JSON.stringify({ type: "error", id: f.id, code: "bot_exists", message: "a bot named Taken already exists" }));
+    return;
+  }
   ws.send(JSON.stringify({ type: "ack", id: f.id }));
   botLists(ws);
 };

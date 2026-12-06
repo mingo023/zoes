@@ -62,6 +62,7 @@ pub enum Overlay {
     PairPhone,
     Handoff,
     SaveTemplate,
+    NewBot,
 }
 
 #[derive(Clone)]

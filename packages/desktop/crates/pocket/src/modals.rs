@@ -2,6 +2,7 @@ pub(crate) mod add_project;
 pub(crate) mod clone_project;
 pub(crate) mod confirm;
 pub(crate) mod form;
+pub(crate) mod github_identity;
 pub(crate) mod host_finder;
 pub(crate) mod more;
 pub(crate) mod new_bot;
@@ -18,7 +19,7 @@ use std::time::Duration;
 pub(crate) fn may_open(o: Overlay, agents: &Agents) -> bool {
     match o {
         Overlay::PairPhone => agents.owner() && agents.pairing(),
-        Overlay::SaveTemplate => agents.bots_v2_offered(),
+        Overlay::NewBot | Overlay::SaveTemplate => agents.bots_v2_offered(),
         Overlay::Palette | Overlay::AddRepo | Overlay::Clone | Overlay::More | Overlay::Confirm | Overlay::Handoff => true,
     }
 }
@@ -27,7 +28,7 @@ pub(crate) fn may_open(o: Overlay, agents: &Agents) -> bool {
 pub(crate) fn dims(o: Overlay) -> bool {
     match o {
         Overlay::Palette | Overlay::More => false,
-        Overlay::AddRepo | Overlay::Clone | Overlay::Confirm | Overlay::SaveTemplate | Overlay::PairPhone | Overlay::Handoff => true,
+        Overlay::AddRepo | Overlay::Clone | Overlay::Confirm | Overlay::SaveTemplate | Overlay::NewBot | Overlay::PairPhone | Overlay::Handoff => true,
     }
 }
 
@@ -37,7 +38,7 @@ pub(crate) fn entrance(o: Overlay, reduce_motion: bool) -> Option<(u64, f32)> {
         // Opened from a shortcut many times a day; motion would only slow it.
         Overlay::Palette => return None,
         Overlay::More => (150, -4.),
-        Overlay::AddRepo | Overlay::Clone | Overlay::Confirm | Overlay::SaveTemplate | Overlay::PairPhone | Overlay::Handoff => (200, 8.),
+        Overlay::AddRepo | Overlay::Clone | Overlay::Confirm | Overlay::SaveTemplate | Overlay::NewBot | Overlay::PairPhone | Overlay::Handoff => (200, 8.),
     };
     Some((ms, if reduce_motion { 0. } else { rise }))
 }
@@ -54,6 +55,7 @@ impl Desktop {
             Overlay::AddRepo => self.reset_repo_form(None, window, cx),
             Overlay::Clone => self.reset_clone_form(window, cx),
             Overlay::PairPhone => self.begin_pairing(window, cx),
+            Overlay::NewBot => self.reset_new_bot(None, window, cx),
             Overlay::More | Overlay::Confirm | Overlay::SaveTemplate | Overlay::Handoff => {}
         }
         cx.notify();
@@ -94,6 +96,7 @@ impl Desktop {
             Overlay::PairPhone => self.pair_view(),
             Overlay::Handoff => self.handoff_view(cx),
             Overlay::SaveTemplate => self.save_template_view(cx),
+            Overlay::NewBot => self.new_bot_view(cx),
         };
         let entrance = entrance(o, cx.reduce_motion() || self.capturing);
         let backdrop = if dims(o) { ui::scrim("backdrop") } else { div().id("backdrop").absolute().inset_0().occlude() }
@@ -152,6 +155,15 @@ mod tests {
         }
         assert!(!dims(Overlay::Palette));
         assert!(!dims(Overlay::More));
+    }
+
+    #[test]
+    fn the_new_bot_dialog_opens_only_where_pocketd_offers_bots_v2() {
+        let without = connected(&["owner"], &["bots.v1"]);
+        let with = connected(&["owner"], &["bots.v1", "bots.v2"]);
+        assert!(!may_open(Overlay::NewBot, &without));
+        assert!(may_open(Overlay::NewBot, &with));
+        assert!(super::dims(Overlay::NewBot));
     }
 
     #[test]

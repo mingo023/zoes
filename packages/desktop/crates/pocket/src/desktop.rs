@@ -139,6 +139,7 @@ pub struct Desktop {
     pub(crate) preview: Entity<Previews>,
     pub(crate) new_form: Entity<new_session::NewForm>,
     pub(crate) repo_form: Entity<add_project::RepoForm>,
+    pub(crate) bot_forms: crate::modals::new_bot::BotForms,
     pub(crate) save_template: crate::modals::save_template::SaveTemplate,
     pub(crate) host_finder: Entity<crate::modals::host_finder::HostFinder>,
     pub(crate) clone_form: Entity<clone_project::CloneForm>,
@@ -195,6 +196,7 @@ impl Desktop {
         let new_subs = Self::watch_new_form(&new_form, window, cx);
         let repo_form = cx.new(|cx| add_project::RepoForm::new(window, cx));
         let repo_subs = cx.subscribe_in(&repo_form, window, Self::on_repo_event);
+        let (bot_forms, bot_forms_subs) = crate::modals::new_bot::BotForms::new(window, cx);
         let (save_template, save_template_subs) = crate::modals::save_template::SaveTemplate::new(window, cx);
         let host_finder = cx.new(|cx| crate::modals::host_finder::HostFinder::new(cx));
         let host_finder_subs = cx.subscribe_in(&host_finder, window, Self::on_finder_event);
@@ -294,6 +296,7 @@ impl Desktop {
         _subs.extend(toasts_subs);
         _subs.extend(new_subs);
         _subs.push(repo_subs);
+        _subs.extend(bot_forms_subs);
         _subs.extend(save_template_subs);
         _subs.push(confirm_subs);
         _subs.push(host_finder_subs);
@@ -380,6 +383,7 @@ impl Desktop {
             preview,
             new_form,
             repo_form,
+            bot_forms,
             save_template,
             host_finder,
             clone_form,
@@ -924,6 +928,7 @@ impl Render for Desktop {
                 .on_action(cx.listener(Self::focus_settings_search))
                 .on_action(cx.listener(Self::settings_up))
                 .map(|root| pages::on_actions(root, cx))
+                .on_action(cx.listener(|this, _: &crate::bots::list::NewBot, window, cx| this.open(Overlay::NewBot, window, cx)))
                 .on_action(cx.listener(|this, _: &crate::bots::list::ShowBotActivity, _, cx| this.show_bot_activity(cx)))
                 .on_action(cx.listener(Self::check_for_updates))
                 .on_action(cx.listener(Self::next_needs_you))

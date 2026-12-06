@@ -3,7 +3,11 @@
 
 use super::Step;
 use crate::bot_home::logic::BotSide;
+use crate::desktop::chrome::Overlay;
+use crate::modals::new_bot::Menu;
+use crate::modals::new_bot::draft::Identity;
 use gpui_kit::*;
+use theme::PIXEL_PACK;
 
 pub(super) const STEPS: &[(&str, Step)] = &[
     ("botlist", |d, window, cx| d.open_bots(window, cx)),
@@ -73,5 +77,36 @@ pub(super) const STEPS: &[(&str, Step)] = &[
         d.open_bot("bot_captain", cx);
         d.sidebar.update(cx, |s, cx| s.set_panel_open(true, cx));
         d.open_bot_file("bot_captain", "skills/hotfix/SKILL.md", window, cx);
+    ("botlist-new", |d, window, cx| d.open(Overlay::NewBot, window, cx)),
+    ("botlist-new-errors", |d, window, cx| {
+        d.open(Overlay::NewBot, window, cx);
+        d.bot_forms.new_bot.update(cx, |f, cx| f.submit(cx));
+    }),
+    ("botlist-new-filled", |d, window, cx| {
+        d.open(Overlay::NewBot, window, cx);
+        d.bot_forms.new_bot.update(cx, |f, cx| {
+            f.fill("SEO watcher", "Watches our search rankings every morning and tells me what moved and why.", window, cx);
+            f.draft.avatar = Some(PIXEL_PACK[3].0.to_string());
+        });
+    }),
+    ("botlist-new-project-menu", |d, window, cx| {
+        d.open(Overlay::NewBot, window, cx);
+        d.bot_forms.new_bot.update(cx, |f, cx| f.set_menu(Some(Menu::Project), cx));
+    }),
+    ("botlist-new-own-login", |d, window, cx| {
+        d.open(Overlay::NewBot, window, cx);
+        d.bot_forms.new_bot.update(cx, |f, cx| {
+            f.fill("Scout", "", window, cx);
+            f.draft.identity = Identity::Owner;
+            f.submit(cx);
+        });
+    }),
+    // The fixture answers a bot.create named "Taken" with bot_exists.
+    ("botlist-new-taken", |d, window, cx| {
+        d.open(Overlay::NewBot, window, cx);
+        d.bot_forms.new_bot.update(cx, |f, cx| {
+            f.fill("Taken", "", window, cx);
+            f.submit(cx);
+        });
     }),
 ];

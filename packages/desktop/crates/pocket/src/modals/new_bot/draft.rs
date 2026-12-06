@@ -1,7 +1,5 @@
 //! The New bot dialog's values, its checks and the `bot.create` it sends, as a plain value the dialog renders.
 
-#![expect(dead_code, reason = "task 50 builds the New bot dialog on it; this task writes the logic and its tests")]
-
 use agents::bots::{BOT_EXISTS, BotError, BotInfo, NewBot, OWN_LOGIN_NOT_ACKNOWLEDGED, TemplateInfo};
 
 /// The most an identity paragraph may hold, as Orca's purpose field.

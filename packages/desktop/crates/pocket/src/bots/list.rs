@@ -150,7 +150,6 @@ impl BotList {
         cx.notify();
     }
 
-    #[expect(dead_code, reason = "the New bot dialog calls it when pocketd acks its bot.create (task 50)")]
     pub(crate) fn await_created(&mut self, name: &str) {
         self.state.await_created(name);
     }
