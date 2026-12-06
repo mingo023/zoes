@@ -52,7 +52,7 @@ pub(super) const STEPS: &[(&str, Step)] = &[
     }),
     ("botlist-connector-filled", |d, window, cx| {
         d.bot_screens.bot_home.connector_form.update(cx, |f, cx| {
-            f.fill_for_capture("search-console", "npx -y search-console-mcp", &[("GSC_KEY", "k-123", true), ("REGION", "eu", false)], window, cx)
+            f.fill_for_capture("rank-tracker", "npx -y rank-tracker-mcp", &[("RANK_KEY", "k-123", true), ("REGION", "eu", false)], window, cx)
         });
     }),
     ("botlist-connector-url", |d, window, cx| {
@@ -270,23 +270,28 @@ fn new_group(d: &mut Desktop, window: &mut Window, cx: &mut Context<Desktop>) {
 }
 
 /// The bot list's geometry with every fold shut: under the title bar, its hairline and the "Bots" head, a filled box
-/// (4px padding, 2px gaps) of 80px bot cards (10px padding, three lines of 16, 20 and 16, 4px gaps); then, 8px below, the
+/// (4px padding, 2px gaps) of 60px bot cards (10px padding, two lines of 20 and 16, a 4px gap); then, 8px below, the
 /// "Groups" head and a box of nav rows.
 const LIST_TOP: f32 = crate::desktop::chrome::HEADER + 0.5 + 6. + 32.;
-const BOT_ROW_H: f32 = 80.;
+const BOT_ROW_H: f32 = 60.;
 const ROW_GAP: f32 = 2.;
 /// A right-click lands on the row's name, past the rail.
 const LIST_X: f32 = crate::desktop::chrome::RAIL + 90.;
 
+/// The bot list's rows in the order it shows them.
+fn shown_bots(d: &Desktop) -> Vec<crate::bots::roster::Entry> {
+    crate::bots::roster::entries(&d.agents.bots.bots, &d.agents.list, &d.agents.pending)
+}
+
 /// The middle of `bot`'s row in the bot list, where a right-click on it lands.
 fn bot_row_at(d: &Desktop, bot: &str) -> Point<Pixels> {
-    let i = d.agents.bots.bots.iter().position(|b| b.id == bot).unwrap_or(0) as f32;
+    let i = shown_bots(d).iter().position(|b| b.id == bot).unwrap_or(0) as f32;
     point(px(LIST_X), px(LIST_TOP + 4. + i * (BOT_ROW_H + ROW_GAP) + BOT_ROW_H / 2.))
 }
 
 /// The middle of `group`'s row under the bots' box.
 fn group_row_at(d: &Desktop, group: &str) -> Point<Pixels> {
-    let n = d.agents.bots.bots.len() as f32;
+    let n = shown_bots(d).len() as f32;
     let bots_box = 8. + n * BOT_ROW_H + (n - 1.).max(0.) * ROW_GAP;
     let j = d.agents.bots.groups.iter().position(|g| g.id == group).unwrap_or(0) as f32;
     let top = LIST_TOP + bots_box + 8. + 32. + 4.;
