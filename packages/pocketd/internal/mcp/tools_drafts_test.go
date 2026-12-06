@@ -55,43 +55,13 @@ func TestOnlyABotProposesAndABadDraftIsRefused(t *testing.T) {
 	}
 }
 
-// propose_group names existing bots by name and new ones by their draft; the proposer joins first and leads, each
-// member gets a key from its name, and the lead is a key.
-func TestABotProposesAGroupItLeadsWithExistingAndNewBots(t *testing.T) {
-	f := newFixture(t)
-	store, pm := botStoreFixture(t, f)
-	tl, err := store.CreateBot(botstore.Bot{Name: "Tech Lead"}, []byte("soul"), nil, 2)
-	if err != nil {
-		t.Fatal(err)
-	}
-	asBot(f, pm)
-	f.ok(t, "propose_group", `{"name":"Delivery","why":"The epic splits into long-running roles","members":[{"bot":"tech lead"},{"name":"QA","soul":"You test."}]}`)
-	ds, _ := store.Drafts(0)
-	if len(ds) != 1 || ds[0].Kind != botstore.DraftGroup {
-		t.Fatalf("drafts = %+v", ds)
-	}
-	g, _ := ds[0].Group()
-	if g.Lead != "pm" || len(g.Members) != 3 || g.Members[0].Key != "pm" || g.Members[0].BotID != pm.ID ||
-		g.Members[1].Key != "tech-lead" || g.Members[1].BotID != tl.ID || g.Members[2].Key != "qa" || g.Members[2].Bot == nil || g.Members[2].Bot.Name != "QA" {
-		t.Fatalf("group draft = %+v", g)
-	}
-	tid := f.ok(t, "propose_group", `{"name":"Testing","why":"y","lead":"qa","members":[{"bot":"Tech Lead"},{"name":"QA","soul":"You test."}]}`)["draftId"]
-	ds, _ = store.Drafts(0)
-	for _, d := range ds {
-		if g, _ := d.Group(); d.ID == tid && g.Lead != "qa" {
-			t.Fatalf("a lead named by the bot = %+v", g)
+// A bot proposes bots and skills, never a group: groups are the owner's to make (decision 5).
+func TestABotProposesNoGroup(t *testing.T) {
+	for _, list := range botToolLists {
+		for _, tool := range list() {
+			if strings.Contains(tool.Name, "group") {
+				t.Errorf("bots still have %s", tool.Name)
+			}
 		}
-	}
-	if len(ds) != 2 {
-		t.Fatalf("drafts = %d, want 2", len(ds))
-	}
-	if sc, isErr := f.call(t, "propose_group", `{"name":"G","why":"y","members":[{"bot":"Nobody"}]}`); !isErr || errorCode(sc) != orch.CodeNotFound {
-		t.Fatalf("an unknown member = %v, want %s", sc, orch.CodeNotFound)
-	}
-	if sc, isErr := f.call(t, "propose_group", `{"name":"G","why":"y","members":[{"bot":"Tech Lead","name":"QA","soul":"x"}]}`); !isErr || errorCode(sc) != orch.CodeInvalid {
-		t.Fatalf("a member both existing and new = %v, want %s", sc, orch.CodeInvalid)
-	}
-	if sc, isErr := f.call(t, "propose_group", `{"name":"G","why":"y","lead":"Nobody","members":[{"bot":"Tech Lead"}]}`); !isErr || errorCode(sc) != orch.CodeInvalid {
-		t.Fatalf("a lead who is no member = %v, want %s", sc, orch.CodeInvalid)
 	}
 }
