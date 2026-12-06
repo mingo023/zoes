@@ -160,7 +160,6 @@ pub(crate) fn request(d: &Draft, name: &str, bots: &[BotInfo]) -> Send {
             members: Vec::new(),
             github_identity,
             ack_own_login,
-            ..Default::default()
         }),
         Mode::Edit(g) => {
             let patch = GroupPatch {
