@@ -750,11 +750,12 @@ pub fn session_row(
         .child(session_foot(id, branch, state, stats))
 }
 
-/// A bot's card: a session card's lead line and when, then one line of what it is doing, with no foot.
+/// A bot's card: a session card's lead line and when, then one line of what it is doing, with no foot. The line starts
+/// under the bot's name, past the lead's chevron, face and gaps (chevron 20 + gap 6 + face 20 + margin 6 + gap 6).
 pub fn bot_row(id: impl Into<ElementId>, selected: bool, lead: impl IntoElement, when: impl IntoElement, line: String, state: Option<State>) -> Stateful<Div> {
     session_card(id.into(), selected, state)
         .child(session_line().h(px(20.)).child(div().flex_1().min_w_0().flex().child(lead)).child(session_when(when)))
-        .child(div().truncate().text_size(px(12.)).line_height(px(16.)).text_color(TEXT_2).child(line))
+        .child(div().pl(px(58.)).truncate().text_size(px(12.)).line_height(px(16.)).text_color(TEXT_2).child(line))
 }
 
 /// A pinned session's card: a pin before its title in place of the agent line.

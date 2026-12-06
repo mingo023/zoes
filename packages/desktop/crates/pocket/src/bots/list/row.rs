@@ -14,9 +14,13 @@ fn is_initials(face: &str) -> bool {
 }
 
 /// A bot's face `size` px across: its initials on a disc that `disc` styles, else its emoji's picture (as the new
-/// group's chips draw it).
+/// group's chips draw it) centred in a slot as wide, so every face takes the same room.
 fn picture(face: &str, size: f32, disc: impl FnOnce(Div) -> Div) -> AnyElement {
-    if is_initials(face) { disc(ui::avatar(face, size)).into_any_element() } else { ui::emoji(face, 16.) }
+    if is_initials(face) {
+        disc(ui::avatar(face, size)).into_any_element()
+    } else {
+        div().size(px(size)).flex_none().flex().items_center().justify_center().child(ui::emoji(face, 16.)).into_any_element()
+    }
 }
 
 /// Bot `bot`'s face among the list's `entries`; none while it is missing.
@@ -29,11 +33,11 @@ pub(super) fn face_of<'a>(entries: &'a [Entry], bot: &str) -> &'a str {
 fn face(e: &Entry) -> Div {
     let mark = if e.asks.is_empty() {
         ui::indicator(SharedString::from(format!("bot-mark-{}", e.id)), e.status.map(|s| state(s, 0, 0)))
-            .map(|glyph| div().absolute().bottom(px(-4.)).right(px(-5.)).p(px(1.)).rounded_full().bg(SIDE).child(glyph).into_any_element())
+            .map(|glyph| div().absolute().bottom(px(-5.)).right(px(-9.)).p(px(1.)).rounded_full().bg(SIDE).child(glyph).into_any_element())
     } else {
-        Some(ui::count_badge(e.asks.len()).top(px(-6.)).right(px(-8.)).min_w(px(14.)).h(px(14.)).px(px(3.)).text_size(px(9.)).into_any_element())
+        Some(ui::count_badge(e.asks.len()).top(px(-6.)).right(px(-9.)).min_w(px(14.)).h(px(14.)).px(px(3.)).text_size(px(9.)).into_any_element())
     };
-    div().relative().flex_none().mr(px(4.)).child(picture(&e.face, 20., |d| d)).children(mark)
+    div().relative().flex_none().mr(px(6.)).child(picture(&e.face, 20., |d| d)).children(mark)
 }
 
 /// `rename` is the field while the bot's name is being edited in place.
@@ -87,10 +91,12 @@ pub(super) fn group_row(g: &GroupRow, open: bool, rename: Option<&Entity<InputSt
     let row = match rename {
         Some(input) => ui::nav_row_with(row_id, "people", Input::new(input).appearance(false).p_0().text_size(px(13.)).into_any_element(), false),
         None => {
-            let faces =
-                div().flex().items_center().children(g.faces.iter().enumerate().map(|(i, f)| {
-                    div().flex_none().when(i > 0, |d| d.ml(px(-4.))).child(picture(f, 16., |d| d.text_size(px(8.)).border_1().border_color(SIDE)))
-                }));
+            // The app's stack of faces (the delegated capsule's): each overlaps the last, cut out of the group box's fill,
+            // and an initials face shows its first letter only, so neighbours never read as one word.
+            let faces = div().flex().items_center().children(g.faces.iter().enumerate().map(|(i, f)| {
+                let face = if is_initials(f) { f.chars().take(1).collect::<String>() } else { f.clone() };
+                div().flex_none().when(i > 0, |d| d.ml(px(-5.))).child(picture(&face, 20., |d| d.text_size(px(10.)).border_2().border_color(FILL_1)))
+            }));
             let chevron = g.lead.is_none().then(|| ui::chevron(SharedString::from(format!("bot-group-fold-{}", g.id)), open));
             ui::nav_row(row_id, "people", &g.name, false)
                 .child(div().ml_auto().flex().items_center().gap(px(6.)).child(faces).child(ui::group_count(g.members)).children(chevron))
