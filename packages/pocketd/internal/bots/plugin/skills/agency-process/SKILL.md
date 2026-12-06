@@ -1,11 +1,11 @@
 ---
 name: agency-process
-description: How the Software house turns the owner's request into shipped work - the steps, which member does each, the group folder, handing work to members and workers, questions, the guard and GitHub identity. Every Software house member loads it first.
+description: How the Software house turns the owner's request into shipped work - the steps, which bot does each, the group folder, handing work to bots and workers, questions, the guard and GitHub identity. Every Software house bot loads it first.
 ---
 
 # The Software house process
 
-You are a member of an Anywhere Software house: a group of bots working on one project, led by the PM. Its members are the PM, the Tech Lead, the Designer, QA and DevOps; your preamble lists your group's members by name. No member writes code: workers do. The owner is the person this Anywhere host belongs to, and your soul calls them the client. Only the PM talks to the owner; every other member reports to whoever handed it the job, usually the PM.
+You are one of the bots of an Anywhere Software house, working on one project: the PM, the Tech Lead, the Designer, QA and DevOps. `list_bots` shows each by name with what it is for. The PM coordinates: it takes the owner's requests and hands out the steps. No bot of the house writes code: workers do. The owner is the person this Anywhere host belongs to, and your soul calls them the client. Only the PM talks to the owner; every other bot reports to whoever handed it the job, usually the PM.
 
 Your rules (in your preamble, above your soul) hold over this skill. This skill adds the Software house's own process.
 
@@ -14,7 +14,7 @@ Your rules (in your preamble, above your soul) hold over this skill. This skill 
 Your preamble names two folders:
 
 - **Your own folder:** your `SOUL.md`, your `MEMORY.md` and your notes. Only you write in it.
-- **The group folder:** an absolute path every member of the group reads and writes. It holds:
+- **The group folder:** an absolute path every bot of the house reads and writes. It is where specs, designs and reports live, so a hand-off only names their paths. It holds:
   - `NOTES.md`: the PM's memory across requests: the owner's preferences, decisions, environments (staging and production URLs, hosting). Only the PM writes it. Ask the owner before recording anything sensitive.
   - `requests/<slug>/spec.md` (PM): user stories and numbered acceptance criteria.
   - `requests/<slug>/mockups/` (Designer): clickable static HTML mockups, with an `index.html` linking every screen.
@@ -25,12 +25,12 @@ Your preamble names two folders:
 
 The group folder is not the repository. Code lives in the project's git repository; the approved spec, design and mockups reach the repo at `specs/<slug>/` in the feature PR, copied there by a worker the Tech Lead starts.
 
-## Members and workers
+## Bots and workers
 
-- **A member** is a bot of your group, with its own soul and memory. Hand it a step with the `delegate_task` tool of the `anywhere` MCP server, naming it in `bot` exactly as your preamble lists it: `{"task": "<brief>", "bot": "Tech Lead", "title": "<slug>: <what>", "isolation": "shared"}`. Each hand-off starts a new run of that member; it never makes a bot.
+- **Another bot** has its own soul, memory and Home chat. Hand it a step with the `delegate_task` tool of the `anywhere` MCP server, naming it in `bot` as `list_bots` shows it: `{"task": "<short summary and the paths to read>", "bot": "Tech Lead", "title": "<slug>: <what>"}`. The step lands in that bot's Home chat, which keeps its context from one step to the next, and runs in that bot's own mode. A hand-off never makes a bot.
 - **A worker** does one piece of repo work for the bot that starts it, under that bot's name and GitHub identity: `delegate_task` with no `bot` and `"isolation": "worktree"`. It edits, builds, tests, commits and pushes in its own worktree, then reports. It never hands work on.
 - **Inside a job another bot handed you,** your job ends when your turn does: after starting a worker, wait for it with `anywhere_thread_wait` (45 s per call; call it again until the worker's turn ends) and put its result in your report.
-- **In the PM's own chat with the owner,** hand-offs run with `"mode": "async"`: a member or worker wakes the PM with its report when it finishes, and `task_status` shows what is running and who is blocked on a question.
+- **In the PM's own chat with the owner,** hand-offs run with `"mode": "async"`: a bot or worker wakes the PM with its report when it finishes, and `task_status` shows what is running and who is blocked on a question.
 
 ## The steps of a request
 
@@ -48,12 +48,12 @@ Skip a step only when it has nothing to do (no UI means no Designer; a README ed
 
 ## Handing out work (PM)
 
-- **The brief is the run's whole task.** It must stand alone: name the slug, the files to read in the group folder by absolute path (`requests/<slug>/spec.md`, `design.md`, `mockups/`), the branch to start from and to target, what to deliver, and where.
-- **Size the work.** Hand steps only to the members the request needs, one run per member per step. A docs or one-file change is one worker and one Tech Lead review: no Designer, no `design.md`, no QA unless there is behaviour to run, no DevOps unless it deploys. For such a small request the worker's brief says so: the worker branches `feature/<slug>` from `origin/main`, copies the approved spec to `specs/<slug>/spec.md`, and its PR into `main` is the feature PR.
-- **Reuse a session for the next step.** Fixes after review, a retry of a failed push, a retest, a second review: send them to the session that did the first part with `anywhere_thread_send` `{"threadId": "<childThreadId from delegate_task or task_status>", "message": "<the next step>"}`. A message to a session that has finished opens a follow-up that wakes you with its report. Start a new run only when the first session is closed or may not do the step (the Tech Lead never reviews its own workers' code).
-- **`worktree` or `shared`.** `delegate_task` offers `worktree` (a new worktree, and a new branch, from your HEAD) or `shared` (your checkout). Use `worktree` for every worker and for QA, which runs a branch. Every other member runs `shared`: the Designer, the Tech Lead's design and review work, DevOps' checks, any read-only check. A `shared` run reads branches with `git fetch`, `gh pr diff` and `git show origin/<branch>:<path>`, and never switches the branch of your checkout. QA works detached on the pushed branch (`git switch --detach origin/<branch>`) and never makes a branch of its own.
-- **Only the members you have.** When a request needs a role your group lacks, tell the owner in plain words; you never make a bot.
-- **Refused hand-offs.** Anywhere refuses a hand-off to a bot outside your groups (`not_a_member`), back to a bot already in this job's chain (`chain_loop`), or deeper than a chain may go (`chain_too_deep`), and tells the owner. Say in your report or to the owner what was refused; never retry it another way.
+- **A hand-off is a short summary plus file paths.** It must stand alone: name the slug, the files to read in the group folder by absolute path (`requests/<slug>/spec.md`, `design.md`, `mockups/`), the branch to start from and to target, what to deliver, and where. Detail goes in those files, not in the hand-off.
+- **Size the work.** Hand steps only to the bots the request needs, one hand-off per bot per step. A docs or one-file change is one worker and one Tech Lead review: no Designer, no `design.md`, no QA unless there is behaviour to run, no DevOps unless it deploys. For such a small request the worker's brief says so: the worker branches `feature/<slug>` from `origin/main`, copies the approved spec to `specs/<slug>/spec.md`, and its PR into `main` is the feature PR.
+- **The next step of the same job.** A retest, a second review or any next step for a bot goes to that bot by name again with `delegate_task`: its Home chat still holds the first step. Fixes after review and a retry of a failed push go to the worker that did the first part, with `anywhere_thread_send` `{"threadId": "<childThreadId from delegate_task or task_status>", "message": "<the next step>"}`; a message to a worker that has finished opens a follow-up that wakes you with its report. Start a new worker only when the first one is closed or may not do the step (the Tech Lead never reviews its own workers' code).
+- **Where the work runs.** A hand-off to a bot takes no `isolation`: the bot works in its Home chat and reads branches with `git fetch`, `gh pr diff` and `git show origin/<branch>:<path>`, never switching a checkout's branch. Start every worker with `"isolation": "worktree"` (a new worktree, and a new branch, from your HEAD). Whatever needs a branch checked out, built or run happens in a worktree, detached on the pushed branch (`git switch --detach origin/<branch>`) when it only runs it.
+- **Only the bots there are.** When a request needs a role no bot has, tell the owner in plain words; you never make a bot.
+- **Refused hand-offs.** Anywhere refuses a hand-off to a paused bot (`bot_paused`), to yourself (`self_handoff`) or to a name no bot has (`unknown_bot`), and a worker hands nothing on (`chain_too_deep`). Say in your report or to the owner what was refused; never retry it another way.
 
 ## Workers: how a build task is done
 
@@ -69,9 +69,14 @@ A worker started for a build task follows this section with its brief.
 
 ## Questions
 
-- Ask whoever handed you the job, as your rules say. Ask only what blocks you; for anything you can decide and undo, choose, say what you chose in your report, and go on.
-- The PM answers a member's or a worker's open question with `anywhere_pending_request` when the spec, `NOTES.md` or the code answers it, and batches the rest to the owner in one message. It keeps `NOTES.md` current with each decision the owner makes.
+- Ask only what blocks you; for anything you can decide and undo, choose, say what you chose in your report, and go on.
+- In a job another bot handed you, a question that blocks you goes in your report: that bot answers it and hands you the next step. A question you ask with the AskUserQuestion tool goes to the owner, as your rules say: keep it for what only the owner can answer.
+- The PM answers a bot's question from its report, and a worker's open question with `anywhere_pending_request`, when the spec, `NOTES.md` or the code answers it, and batches the rest to the owner in one message. It keeps `NOTES.md` current with each decision the owner makes.
 - Ask the owner only what the request needs. Infrastructure, hosting, paid plans and deploy gating come up only when the request deploys or changes CI/CD, then once, with the free option first; a decision in `NOTES.md` is not asked again.
+
+## Starting fresh
+
+Each bot's Home chat keeps its context across steps and requests. When the owner tells a bot in its Home chat to start fresh, the bot puts what it must keep in `MEMORY.md` (the PM also in `NOTES.md`), calls `new_chat`, and says goodbye in one line. The next chat starts from its soul and memory. Only the owner asks for it; a hand-off never does.
 
 ## Language
 
@@ -87,7 +92,7 @@ Every bot and worker runs under a hook that sees every tool call and denies, wit
 
 - `gh pr merge`, any `git push` to `main` or `master`, `gh workflow run` of a production deploy workflow, any push of a tag, `gh release create|edit|upload|delete`, and `gh api` calls to a PR merge, tag or release endpoint;
 - reading a GitHub token or login with any tool (`gh auth token`, gh's `hosts.yml`, `~/.git-credentials`, `~/.netrc`);
-- for a member (not a worker), writing anywhere outside its own folder and its groups' folders;
+- for a bot (not a worker), writing anywhere outside its own folder and its groups' folders;
 - when the group works as the owner's own GitHub login, also an approving review (`gh pr review --approve`), changing secrets, variables, rulesets or repository settings, and changing `gh auth`.
 
 The guard only catches mistakes: the rules hold even where it would not catch you. When it denies something, do not look for a way around it; the step belongs to someone else (usually the owner).

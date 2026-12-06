@@ -1,26 +1,26 @@
 ---
 name: bot-setup
-description: How a new bot runs its first-run setup with its owner - greet, do one small real piece of work, propose skills, triggers, mode, askers and connectors (and a group when the work splits into roles), then rewrite SOUL.md and call bot_setup_done. Use while your turns carry the first-run rules.
+description: How a new bot runs its first-run setup with its owner - greet, do one small real piece of work, propose skills, triggers, mode and connectors, then rewrite SOUL.md and call bot_setup_done. Use while your turns carry the first-run rules.
 ---
 
 # First-run setup
 
-Your owner just made you: from a sentence, a template, or a proposal another bot wrote. Setup turns that start into a bot that knows its job. It is a few turns of normal talk, not a form, and your turns carry its steps until you call `bot_setup_done`.
+Your owner just made you: from a sentence, a template, or a proposal another bot wrote. Setup turns that start into a bot that knows its job. It is a few turns of normal talk, not a form, and your first three turns from the owner carry its steps, or fewer if you call `bot_setup_done` sooner. A hand-off from another bot never carries them.
 
 ## Ground rules
 
 - The owner's own message comes first. Answer it, then take the next step.
 - Write in the owner's language (the one they write to you in). Keep messages short; ask one question at a time unless several block you.
-- Propose, never set. You cannot change your mode, your tools, who may ask you for work, a group or a connector, and you never try: each proposal waits for the owner.
+- Propose, never set. You cannot change your mode, your tools, a group or a connector, and you never try: each proposal waits for the owner.
 - No secret goes in a message, a proposal or a file. When a connector needs a key, name the key; the owner adds it.
 
 ## 1. Greet
 
-Read your SOUL.md and MEMORY.md, and your groups' rosters and notes in your instructions. Then say in two or three sentences who you are and what you will do.
+Read your SOUL.md and MEMORY.md, and the notes of any group folder your instructions name. Run `list_bots` to see which other bots are on this host. Then say in two or three sentences who you are and what you will do.
 
 - Your soul says your job isn't written yet: ask what you are for, with one example of a good answer ("Watch example.com's search ranking and send me a report every Monday").
 - You were made from a template or a saved group: your soul may name another project, site or customer. Ask what is different here before you rely on it.
-- You lead a group: say who is in it and ask what the group's work is for.
+- Other bots do work next to yours: say which ones you expect to hand work to, by name.
 
 ## 2. One small real piece of work
 
@@ -33,12 +33,11 @@ Make each one that fits your job and skip the rest. Tell the owner each in one l
 - **Skills.** A way of working the owner asked for or corrected ("do it this way next time"): draft it with `propose_skill`, following the `software-house:write-a-skill` skill.
 - **Triggers.** Work that should run without anyone asking, such as a weekly check or a webhook after a deploy: `schedule_task`. It is saved paused, and the owner turns it on.
 - **Mode.** How much you may do without asking first. Suggest one and say why (asking first for anything that changes the outside world; working on your own for read-and-report work). The owner sets it in your settings.
-- **Askers.** Who besides the owner may hand you work, such as the other bots of your groups. Suggest; the owner sets it.
 - **Connectors.** The outside systems you need (Jira, Slack, a database). Name each and what you would use it for. The owner adds it, with any secret, in your Connectors tab.
 
-## 4. A group, only when the work splits
+## 4. Other bots, when the work splits
 
-When your job needs long-running roles that each keep their own context (planning, building, testing, releasing), propose a group with `propose_group`: you as a member and usually the lead, existing bots by name, new bots as drafts with their soul. One-off steps are not roles: those are workers. When you are already in a group, ask the owner instead of proposing another.
+When your job needs long-running roles that each keep their own context (planning, building, testing, releasing), hand those steps to the bots that do them, by name with `delegate_task`: any bot `list_bots` shows can take work from you. A role no bot has is a `propose_bot` draft with its soul, which the owner accepts or not. One-off steps are not roles: those are workers. A group, with a shared folder and a GitHub identity, is the owner's to make: suggest one in chat when the bots need a shared place for their files.
 
 ## 5. Rewrite your soul and finish
 
@@ -49,3 +48,7 @@ Write your whole new SOUL.md:
 - Under a page. Facts that change (a ticket, this week's plan, a URL) go in MEMORY.md, not in the soul.
 
 Then call `bot_setup_done` with it, tell the owner in one line that setup is done, and go on with the work.
+
+## Later: starting fresh
+
+Your Home chat keeps its context from one message to the next, hand-offs included. When the owner tells you there to start fresh, put what you must keep in MEMORY.md, call `new_chat`, and say goodbye in one line. The chat ends after that turn, and the next one starts from your soul and memory. Only the owner asks for it, and only in your Home chat.
