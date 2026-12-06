@@ -6,6 +6,21 @@
 
 **Architecture:** pocketd gains the Phase 1 `bots.v2` verbs (bots, files, groups, drafts, skills, templates, connectors) on top of Phase 0's bot store, plus a secret store and per-run skills and connectors in launch. The desktop's Bots rail entry swaps the sidebar to a bot and group list and the main area to Bot Home, built from the app's existing components.
 
+> **Superseded 2026-12-06 (Orca alignment).** After this plan was written, bots were aligned with Orca (see
+> "Superseded 2026-12-06" in `docs/plans/2026-12-04-generic-bots.md`). Where the tasks below say otherwise, the new
+> behaviour wins:
+> - Any bot hands work to any bot on the host by name, and the hand-off lands in the receiver's Home chat. No
+>   group-scoped delegation (`not_a_member`), no depth cap or `chain_loop`; the depth is only recorded.
+> - Bots learn the others with the `list_bots` tool, as Orca's `orca bot list`. The preamble lists no group roster
+>   (Task 15's "your group changed" note goes with it).
+> - Groups have no lead (`lead_bot`, Task 11's lead, Task 14's `group.open`, Tasks 60-61's lead picker); the PM's
+>   coordinating rules live in the PM bot's soul.
+> - Bots propose no groups: `propose_group` and the `group` draft kind go (Tasks 17-20, 48); `propose_bot` and
+>   `propose_skill` stay.
+> - The first-run rules (Task 31) come with at most three owner turns, or until `bot_setup_done`, and never with a
+>   hand-off turn.
+> - A hand-off runs in the receiving bot's own mode, not the strictest mode in the chain.
+
 **Toolset:**
 - Go, locally through the vt stub: `cd packages/pocketd && go test -overlay /private/tmp/claude-501/-Users-tiennguyen--zoes-worktrees-anywhere-agreeable-pinniped/dc51d91f-0ba6-4e69-bcf9-c6f670c24649/scratchpad/gbb/overlay-gb-p1.json ./internal/<pkg>/ -run '<Test>'`. Format with `$(go env GOROOT)/bin/gofmt -l <files>` (the gofmt on PATH is older than CI's).
 - Protocol package, locally: `cd packages/protocol && npx tsc -b && node --test test/*.test.mjs`.
