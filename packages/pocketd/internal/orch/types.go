@@ -69,6 +69,8 @@ const (
 	EffHold       = "background.hold"
 	EffStopTask   = "stop_task"
 	EffForkLaunch = "fork.launch"
+	// EffHandoff finds or opens a bot's Home chat for a hand-off (HandoffPayload); its result names the Home's agent.
+	EffHandoff = "handoff.home"
 	// EffFollow is a command a decision set off, kept with it so Recover runs it if pocketd died first; it is
 	// never claimed.
 	EffFollow = "command.follow"
@@ -201,9 +203,12 @@ type Delegation struct {
 	Bot string `json:"bot,omitempty"`
 	// BotID is the bot the child runs as, by bots.id: the member a bot handed the job to. Empty for a worker (it
 	// runs as its parent's bot) and for a child that is no bot.
-	BotID     string `json:"botId,omitempty"`
-	CreatedAt int64  `json:"createdAt"`
-	SettledAt int64  `json:"settledAt,omitempty"`
+	BotID string `json:"botId,omitempty"`
+	// Depth is how many hand-offs deep the job is: the depth of the hand-off behind the caller's turn (or the caller's
+	// session depth) plus one. Recorded, never capped.
+	Depth     int   `json:"depth,omitempty"`
+	CreatedAt int64 `json:"createdAt"`
+	SettledAt int64 `json:"settledAt,omitempty"`
 }
 
 func (d Delegation) Terminal() bool {
@@ -212,11 +217,20 @@ func (d Delegation) Terminal() bool {
 
 func (d Delegation) Running() bool { return d.Status == TaskStarting || d.Status == TaskWorking }
 
+// Home says the task is a hand-off to a bot's Home chat: its child is that long-lived chat, which is no child of the
+// caller, never closed or interrupted for the task, and settles it by the turn the hand-off started.
+func (d Delegation) Home() bool { return d.Isolation == IsolationHome }
+
+// IsolationHome is a hand-off's isolation: it runs in the receiving bot's Home chat.
+const IsolationHome = "home"
+
 const (
 	OriginUser     = "user"
 	OriginWake     = "wake"
 	OriginQuestion = "question"
 	OriginContext  = "context"
+	// OriginHandoff is a hand-off's turn in the receiving bot's Home chat; its refs name the task.
+	OriginHandoff = "handoff"
 
 	EntryPending   = "pending"
 	EntrySending   = "sending"
@@ -271,6 +285,7 @@ type Hop struct {
 	Group  string             // the shared group the job comes through
 	Err    *botstore.HopError // the chain check's refusal; nil allows the hop
 	Root   string             // the chain root's agent id, where a refusal's Needs you goes
+	From   string             // the caller's bot name, which the hand-off's turn names; "" for a session that is no bot
 }
 
 // accessRank orders access from narrowest to broadest; settings is ask.

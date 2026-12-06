@@ -42,6 +42,8 @@ type State struct {
 	Starting    bool      // a turn start the session was sent is still out
 	ChildTurn   int64     // the latest turn of Task's child, for a settle that names its turn
 	ChildQueued bool      // Task's child has a prompt queued for its next turn
+	// HandedDepth is the depth of the hand-off whose turn the session is in; 0 when its turn is no hand-off's.
+	HandedDepth int
 	// Hop is the bot store's verdict on a delegate command's hand-off; zero for a session that is no bot.
 	Hop Hop
 }
@@ -163,6 +165,19 @@ type (
 		Text   string `json:"text"`
 		Key    string `json:"key"`
 		Origin string `json:"origin,omitempty"`
+		// Refs are the tasks the turn is for: a hand-off's turn names its task, which settles by that turn.
+		Refs []string `json:"refs,omitempty"`
+	}
+	// HandoffPayload is EffHandoff's: the task, its caller (parent) and the bot whose Home chat takes it. Brief is the
+	// whole text of the hand-off's turn, which delegation.started sends to the Home chat.
+	HandoffPayload struct {
+		TaskID string `json:"taskId"`
+		Parent string `json:"parent"`
+		BotID  string `json:"botId"`
+		Group  string `json:"group,omitempty"`
+		Title  string `json:"title"`
+		Brief  string `json:"brief"`
+		Depth  int    `json:"depth"`
 	}
 	DeliveryPayload struct {
 		TaskIDs  []string `json:"taskIds"`
@@ -462,7 +477,7 @@ func send(st State, cmd Command, p SendPayload, ids *idSeq) (Decision, error) {
 		d.Effects = append(d.Effects, effect(st.Session.ID, EffInterrupt, nil))
 		d.Events = append(d.Events, Event{st.Session.ID, "turn.restarted", nil})
 	}
-	eff := effect(st.Session.ID, EffTurnStart, TurnPayload{Text: p.Text, Key: cmd.ID, Origin: origin})
+	eff := effect(st.Session.ID, EffTurnStart, TurnPayload{Text: p.Text, Key: cmd.ID, Origin: origin, Refs: p.Refs})
 	// What queued behind this start goes out if no turn came of it, as no turn's end will send it.
 	eff.Then, eff.Else = CmdQueueDrain, CmdQueueDrain
 	d.Effects = append(d.Effects, eff)
@@ -503,7 +518,7 @@ func drain(st State, cmd Command) (Decision, error) {
 // sendEntry starts a turn with e; e counts as sent only once the agent takes it.
 func sendEntry(st State, e QueueEntry) Decision {
 	e.State = EntrySending
-	eff := effect(st.Session.ID, EffTurnStart, TurnPayload{Text: e.Text, Key: e.ID, Origin: e.Origin})
+	eff := effect(st.Session.ID, EffTurnStart, TurnPayload{Text: e.Text, Key: e.ID, Origin: e.Origin, Refs: e.Refs})
 	eff.Then, eff.Else = CmdQueueSent, CmdQueueUnsent
 	return Decision{Queue: []QueueEntry{e}, Effects: []Effect{eff}}
 }
@@ -726,19 +741,24 @@ func delegate(st State, cmd Command, p DelegatePayload, ids *idSeq) (Decision, e
 	if err := hire(st, p); err != nil {
 		return Decision{}, err
 	}
-	// A bot chain's depth is the chain check's (botstore.MaxChainDepth); session lineage caps plain sessions.
-	if st.Hop.Caller == nil && parent.Depth+1 > st.Limits.Depth {
+	// A hand-off to a bot runs in its Home chat at the bot's own mode, and goes any depth; session lineage caps plain
+	// sessions' children.
+	handoff := st.Hop.Target != ""
+	if !handoff && st.Hop.Caller == nil && parent.Depth+1 > st.Limits.Depth {
 		return Decision{}, refuse(CodeDepthExceeded, fmt.Sprintf("Delegation goes at most %d levels below a session you opened", st.Limits.Depth))
 	}
-	access, stepped, err := Access(parent.Access, st.Target)
-	if err != nil {
-		return Decision{}, err
+	access, stepped := "", ""
+	if !handoff {
+		var err error
+		if access, stepped, err = Access(parent.Access, st.Target); err != nil {
+			return Decision{}, err
+		}
 	}
 	project, named := parent.Project, ""
 	if p.Environment == "" && p.Project != "" {
 		project, named = p.Project, p.Project
 	}
-	if st.Hop.Caller != nil && project == "" {
+	if st.Hop.Caller != nil && !handoff && project == "" {
 		return Decision{}, refuse(CodeInvalid, "You are in no project: name the repo the work runs in with project")
 	}
 	isolation := p.Isolation
@@ -750,6 +770,9 @@ func delegate(st State, cmd Command, p DelegatePayload, ids *idSeq) (Decision, e
 	}
 	if (project == "" || p.OutsideGit && p.Environment == "") && isolation == "worktree" {
 		isolation = "shared"
+	}
+	if handoff {
+		isolation = IsolationHome
 	}
 	mode := p.Mode
 	if mode == "" {
@@ -768,18 +791,23 @@ func delegate(st State, cmd Command, p DelegatePayload, ids *idSeq) (Decision, e
 	}
 	t := Delegation{TaskID: p.TaskID, ParentID: parent.ID, Title: title, Role: p.Role, Agent: p.Agent, Model: p.Model, Effort: p.Effort, Brief: p.Brief,
 		Isolation: isolation, Mode: mode, Status: TaskQueued, Access: access, SteppedDown: stepped, CompletionWake: wake, Delivery: DeliverNone,
-		ClientRequestID: p.ClientRequestID, Environment: p.Environment, HostProject: cmp.Or(named, p.HostProject), Bot: p.Bot, BotID: st.Hop.Target, CreatedAt: st.Now}
+		ClientRequestID: p.ClientRequestID, Environment: p.Environment, HostProject: cmp.Or(named, p.HostProject), Bot: p.Bot, BotID: st.Hop.Target, Depth: max(parent.Depth, st.HandedDepth) + 1, CreatedAt: st.Now}
 	if t.TaskID == "" {
 		t.TaskID = ids.next("task")
 	}
 	d := Decision{Events: []Event{{parent.ID, "delegation.requested", t.TaskID}}}
 	running := 0
 	for _, c := range st.Children {
-		if c.Running() {
+		if c.Running() && !c.Home() {
 			running++
 		}
 	}
-	if running < st.Limits.PerSession && st.Running < st.Limits.PerMac {
+	switch {
+	case handoff:
+		// It starts no session of its own, so no limit holds it back: a busy Home chat queues it.
+		t.Status = TaskStarting
+		d.Effects = append(d.Effects, handoffEffect(t, parent, cmp.Or(st.Hop.From, "a session of your owner's"), st.Hop.Group))
+	case running < st.Limits.PerSession && st.Running < st.Limits.PerMac:
 		t.Status = TaskStarting
 		d.Effects = append(d.Effects, launchEffect(t, parent))
 	}
@@ -805,13 +833,27 @@ func launchEffect(t Delegation, parent Session) Effect {
 	return e
 }
 
+// handoffEffect finds or opens bot t.BotID's Home chat for t; delegation.started then sends it the hand-off's turn.
+func handoffEffect(t Delegation, parent Session, from, group string) Effect {
+	e := effect("handoff:"+t.TaskID, EffHandoff, HandoffPayload{TaskID: t.TaskID, Parent: parent.ID, BotID: t.BotID, Group: group, Title: t.Title,
+		Brief: HandoffText(from, t), Depth: t.Depth})
+	e.Then, e.Else = CmdDelegateStarted, CmdDelegateFailed
+	return e
+}
+
+// HandoffText is the turn a hand-off starts in the receiving bot's Home chat: who sent it, the task, and that the
+// turn's reply is the task's result.
+func HandoffText(from string, t Delegation) string {
+	return fmt.Sprintf("Hand-off from %s (task %s): %s\n\n%s\n\nYour reply to this message goes back to %s as the task's result.", from, t.TaskID, t.Title, t.Brief, from)
+}
+
 // botNoThreads is why a bot opens no thread and no fork: its children are its members' runs and its workers.
 const botNoThreads = "A bot starts no thread or fork; it hands work to a member of its groups by name with delegate_task, or leaves bot out for a worker"
 
-// hire rules on a delegate command's hand-off from the bot store's verdict, st.Hop. A bot hands work to a member
-// of a group it shares, or starts a worker that runs as itself; both run on claude on this Mac. A bot session the
-// store has no run for hands nothing on (fail closed), and a session that is no bot names no bot ("dev", the old
-// worker role, still starts a plain child for one release).
+// hire rules on a delegate command's hand-off from the bot store's verdict, st.Hop. Any session hands work to any bot
+// on the host by name, into its Home chat on this Mac; a bot also starts workers that run as itself on claude. A bot
+// session the store has no run for hands nothing on (fail closed). "dev", the old worker role, still starts a plain
+// child for one release.
 func hire(st State, p DelegatePayload) error {
 	h := st.Hop
 	switch {
@@ -819,8 +861,12 @@ func hire(st State, p DelegatePayload) error {
 		return refuse(h.Err.Code, h.Err.Error())
 	case h.Caller == nil && st.Session.Bot != "":
 		return refuse(CodeForbidden, "This bot session has no run record, so it can't hand work on; tell the owner to restart it")
+	case h.Target != "" && p.Environment != "":
+		return refuse(CodeUnsupported, "Bots run on this Mac only")
+	case h.Target != "":
+		return nil
 	case h.Caller == nil && p.Bot != "" && p.Bot != "dev":
-		return refuse(botstore.CodeNotAMember, (&botstore.HopError{Code: botstore.CodeNotAMember, To: p.Bot}).Error())
+		return refuse(botstore.CodeUnknownBot, (&botstore.HopError{Code: botstore.CodeUnknownBot, To: p.Bot}).Error())
 	case h.Caller == nil:
 		return nil
 	case p.Agent != providers.Claude.ID:
@@ -846,6 +892,9 @@ func task(st State, cmd Command, p TaskPayload, ids *idSeq) (Decision, error) {
 	t := *st.Task
 	switch cmd.Kind {
 	case CmdDelegateStarted:
+		if t.Home() {
+			return handedOff(t, p)
+		}
 		depth := 1
 		if st.Parent != nil {
 			depth = st.Parent.Depth + 1
@@ -911,7 +960,11 @@ func task(st State, cmd Command, p TaskPayload, ids *idSeq) (Decision, error) {
 			if x.Terminal() {
 				continue
 			}
-			wasRunning := x.ChildID != "" && x.Running()
+			// A hand-off is only marked: its Home chat goes on, but a hand-off not yet sent to it is withdrawn.
+			wasRunning := x.ChildID != "" && x.Running() && !x.Home()
+			if x.Home() && x.ChildID != "" {
+				d.Follow = append(d.Follow, NewCommand("", CmdQueueCancelRefs, x.ChildID, EntryPayload{Ref: x.TaskID}))
+			}
 			x.Status, x.SettledAt = TaskCancelled, st.Now
 			x.Delivery = DeliverDisposed
 			if x.PendingQuestion != "" {
@@ -929,6 +982,18 @@ func task(st State, cmd Command, p TaskPayload, ids *idSeq) (Decision, error) {
 		return d, nil
 	}
 	return Decision{}, nil
+}
+
+// handedOff records that the hand-off found its Home chat, p.ChildID, and sends it the hand-off's turn (p.Brief): at
+// once when the chat is idle, else queued behind its turn. The Home is no child of the caller, so no lineage is
+// written, and a task cancelled meanwhile sends nothing and closes nothing.
+func handedOff(t Delegation, p TaskPayload) (Decision, error) {
+	if t.Terminal() {
+		return Decision{}, nil
+	}
+	t.ChildID, t.Status = p.ChildID, TaskWorking
+	send := NewCommand("handoff_"+t.TaskID, CmdMessageSend, p.ChildID, SendPayload{Text: p.Brief, Origin: OriginHandoff, Refs: []string{t.TaskID}})
+	return Decision{Delegations: []Delegation{t}, Follow: []Command{send}, Events: []Event{{t.ParentID, "delegation.started", t.TaskID}}}, nil
 }
 
 // superseded says the child has a next turn, begun or queued, which settles the task instead.
@@ -973,14 +1038,14 @@ func pump(st State, cmd Command) (Decision, error) {
 	}
 	running := 0
 	for _, c := range st.Children {
-		if c.Running() {
+		if c.Running() && !c.Home() {
 			running++
 		}
 	}
 	var d Decision
 	mac := st.Running
 	for _, c := range st.Children {
-		if c.Status != TaskQueued || running >= st.Limits.PerSession || mac >= st.Limits.PerMac {
+		if c.Status != TaskQueued || c.Home() || running >= st.Limits.PerSession || mac >= st.Limits.PerMac {
 			continue
 		}
 		c.Status = TaskStarting
