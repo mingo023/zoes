@@ -1,6 +1,14 @@
 package proto
 
-import "pocketd/internal/botstore"
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"regexp"
+	"slices"
+	"strings"
+
+	"pocketd/internal/botstore"
+)
 
 // CapBotsV2 gates bot.list and group.list, the generic bots' read side. bots.v1 (the team verbs and team.list) keeps
 // working beside it for the shipped desktop.
@@ -26,7 +34,11 @@ type BotInfo struct {
 	GitHubIdentity string `json:"githubIdentity,omitempty"`
 	Paused         bool   `json:"paused,omitempty"`
 	TerminalID     string `json:"terminalId,omitempty"`
-	CreatedAt      int64  `json:"createdAt"`
+	// Avatar is an emoji, "" for the bot's initials on a colour tile. FirstRun is true until the bot's first-run
+	// setup is done (bot_setup_done).
+	Avatar    string `json:"avatar,omitempty"`
+	FirstRun  bool   `json:"firstRun,omitempty"`
+	CreatedAt int64  `json:"createdAt"`
 }
 
 // GroupInfo is a group of bots as clients see it. Members are bot ids in order; GitHubIdentity is "" when it inherits.
@@ -70,4 +82,334 @@ func NewGroupList(gs []GroupInfo) GroupList {
 		out[i] = g
 	}
 	return GroupList{"group.list", out}
+}
+
+// The bots.v2 Phase 1 error codes a client acts on.
+const (
+	// CodeBotExists refuses bot.create, bot.update or draft.accept: the name is taken on this host (case-insensitive).
+	CodeBotExists    = "bot_exists"
+	CodeUnknownBot   = "unknown_bot"
+	CodeUnknownGroup = "unknown_group"
+	// CodeStaleFile refuses bot.file.write: the file changed since its baseRevision. Detail is its revision now.
+	CodeStaleFile = "stale_file"
+	// CodeDraftGone refuses draft.accept or draft.dismiss: the draft was accepted, dismissed, expired or never made.
+	CodeDraftGone = "draft_gone"
+	// CodeOwnLoginNotAcknowledged refuses githubIdentity "owner" sent without ackOwnLogin (decision 23).
+	CodeOwnLoginNotAcknowledged = "own_login_not_acknowledged"
+)
+
+// A bot's or group's GitHub identity: the bots' App, or the owner's own login (decision 22). A bot may also send ""
+// to inherit its group's.
+const (
+	IdentityApp   = "app"
+	IdentityOwner = "owner"
+)
+
+var GitHubIdentities = []string{IdentityApp, IdentityOwner}
+
+// A draft's kind, and where it stands. An open draft expires 14 days after it was made (decision 19).
+const (
+	DraftBot   = "bot"
+	DraftGroup = "group"
+	DraftSkill = "skill"
+
+	DraftOpen      = "open"
+	DraftAccepted  = "accepted"
+	DraftDismissed = "dismissed"
+	DraftExpired   = "expired"
+)
+
+// Where a template comes from: embedded in pocketd, or saved by the user under state/templates/.
+const (
+	TemplateBuiltin = "builtin"
+	TemplateUser    = "user"
+)
+
+// MaxBotFileBytes bounds bot.file.write's content: a soul or a skill, never a dump.
+const MaxBotFileBytes = 256 << 10
+
+var skillName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,63}$`)
+
+// ValidSkillName is a skill's folder name under a bot's skills/: kebab case, 64 characters at most.
+func ValidSkillName(name string) bool { return skillName.MatchString(name) }
+
+// FileRevision is a bot file's revision: the sha256 of its bytes in hex. A file that does not exist has revision "".
+func FileRevision(data []byte) string {
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:])
+}
+
+// BotPatch is bot.update's change; a nil field stays as it is. Project "" moves the bot to no project, Model "" to
+// the host default, GitHubIdentity "" to its group's. AllTools puts Tools back to every tool; it never comes with
+// Tools. An empty Tools list is no built-in tool at all.
+type BotPatch struct {
+	Name            *string   `json:"name,omitempty"`
+	Project         *string   `json:"project,omitempty"`
+	Model           *string   `json:"model,omitempty"`
+	Effort          *string   `json:"effort,omitempty"`
+	Access          *string   `json:"access,omitempty"`
+	GitHubIdentity  *string   `json:"githubIdentity,omitempty"`
+	Avatar          *string   `json:"avatar,omitempty"`
+	Paused          *bool     `json:"paused,omitempty"`
+	Askers          *[]string `json:"askers,omitempty"`
+	Tools           *[]string `json:"tools,omitempty"`
+	AllTools        bool      `json:"allTools,omitempty"`
+	DisallowedTools *[]string `json:"disallowedTools,omitempty"`
+}
+
+// GroupPatch is group.update's change; a nil field stays as it is. Members replaces the list in order; LeadBotID ""
+// leaves the group with no lead. A group's identity is always app or owner.
+type GroupPatch struct {
+	Name           *string   `json:"name,omitempty"`
+	Members        *[]string `json:"members,omitempty"`
+	LeadBotID      *string   `json:"leadBotId,omitempty"`
+	GitHubIdentity *string   `json:"githubIdentity,omitempty"`
+}
+
+// SkillDraft is a skill a bot proposed: its folder name under skills/ and its SKILL.md.
+type SkillDraft struct {
+	Name string `json:"name"`
+	Body string `json:"body"`
+}
+
+// BotDraft is a bot a bot proposed. Connectors are server names only: a draft never holds a secret.
+type BotDraft struct {
+	Name       string       `json:"name"`
+	Soul       string       `json:"soul"`
+	Skills     []SkillDraft `json:"skills"`
+	Connectors []string     `json:"connectors"`
+}
+
+// DraftMember is one member of a proposed group: an existing bot (BotID) or a new one (Bot), never both. Key names
+// it inside the draft, so Lead still points at the same member after the owner removes another.
+type DraftMember struct {
+	Key   string    `json:"key"`
+	BotID string    `json:"botId,omitempty"`
+	Bot   *BotDraft `json:"bot,omitempty"`
+}
+
+// GroupDraft is a group a bot proposed. Lead is a member's Key; "" proposes no lead.
+type GroupDraft struct {
+	Name    string        `json:"name"`
+	Members []DraftMember `json:"members"`
+	Lead    string        `json:"lead,omitempty"`
+}
+
+// DraftBody is a draft's content: exactly one of Bot, Group and Skill, as its kind says. draft.accept's edits take
+// the same shape and replace it whole.
+type DraftBody struct {
+	Bot   *BotDraft   `json:"bot,omitempty"`
+	Group *GroupDraft `json:"group,omitempty"`
+	Skill *SkillDraft `json:"skill,omitempty"`
+}
+
+// Kind is the kind of the one field set; "" when none or more than one is.
+func (d DraftBody) Kind() string {
+	kind, n := "", 0
+	if d.Bot != nil {
+		kind, n = DraftBot, n+1
+	}
+	if d.Group != nil {
+		kind, n = DraftGroup, n+1
+	}
+	if d.Skill != nil {
+		kind, n = DraftSkill, n+1
+	}
+	if n != 1 {
+		return ""
+	}
+	return kind
+}
+
+// Valid is a draft pocketd may store or accept: one kind; names not blank; skill names valid and distinct in a bot;
+// group members with distinct keys, each an existing bot or a valid new one, and the lead among them.
+func (d DraftBody) Valid() bool {
+	switch d.Kind() {
+	case DraftBot:
+		return d.Bot.valid()
+	case DraftGroup:
+		return d.Group.valid()
+	case DraftSkill:
+		return d.Skill.valid()
+	}
+	return false
+}
+
+func (s SkillDraft) valid() bool { return ValidSkillName(s.Name) && strings.TrimSpace(s.Body) != "" }
+
+func (b BotDraft) valid() bool {
+	names := map[string]bool{}
+	for _, s := range b.Skills {
+		if !s.valid() || names[s.Name] {
+			return false
+		}
+		names[s.Name] = true
+	}
+	return strings.TrimSpace(b.Name) != "" && !slices.Contains(b.Connectors, "")
+}
+
+func (g GroupDraft) valid() bool {
+	keys := map[string]bool{}
+	for _, m := range g.Members {
+		if m.Key == "" || keys[m.Key] || (m.BotID == "") == (m.Bot == nil) || (m.Bot != nil && !m.Bot.valid()) {
+			return false
+		}
+		keys[m.Key] = true
+	}
+	return strings.TrimSpace(g.Name) != "" && len(g.Members) > 0 && (g.Lead == "" || keys[g.Lead])
+}
+
+// sendable is d with every nil list as [], copied so the caller's draft is not changed.
+func (d DraftBody) sendable() DraftBody {
+	d.Bot = sendableBot(d.Bot)
+	if d.Group != nil {
+		g := *d.Group
+		g.Members = make([]DraftMember, len(d.Group.Members))
+		for i, m := range d.Group.Members {
+			m.Bot = sendableBot(m.Bot)
+			g.Members[i] = m
+		}
+		d.Group = &g
+	}
+	return d
+}
+
+func sendableBot(b *BotDraft) *BotDraft {
+	if b == nil {
+		return nil
+	}
+	c := *b
+	if c.Skills == nil {
+		c.Skills = []SkillDraft{}
+	}
+	if c.Connectors == nil {
+		c.Connectors = []string{}
+	}
+	return &c
+}
+
+// DraftResult is what draft.accept made: the new bots' ids (for a skill, the bot that got it) and the new group's.
+type DraftResult struct {
+	BotIDs  []string `json:"botIds"`
+	GroupID string   `json:"groupId,omitempty"`
+}
+
+// DraftInfo is a draft as the owner's clients see it, body included (a bot only ever gets a draft's id and status).
+// ProposerBotID is the bot whose run proposed it, and for a skill the bot that gets it. Result is nil until accept.
+type DraftInfo struct {
+	ID            string `json:"id"`
+	Kind          string `json:"kind"`
+	ProposerBotID string `json:"proposerBotId"`
+	Status        string `json:"status"`
+	Why           string `json:"why,omitempty"`
+	DraftBody
+	Result    *DraftResult `json:"result,omitempty"`
+	CreatedAt int64        `json:"createdAt"`
+	ExpiresAt int64        `json:"expiresAt"`
+}
+
+// DraftList is every draft the owner can still see, newest first, sent whole on hello and on each change to a
+// connection with bots.v2.
+type DraftList struct {
+	Type   string      `json:"type"`
+	Drafts []DraftInfo `json:"drafts"`
+}
+
+func NewDraftList(ds []DraftInfo) DraftList {
+	out := make([]DraftInfo, len(ds))
+	for i, d := range ds {
+		d.DraftBody = d.DraftBody.sendable()
+		if d.Result != nil && d.Result.BotIDs == nil {
+			d.Result = &DraftResult{BotIDs: []string{}, GroupID: d.Result.GroupID}
+		}
+		out[i] = d
+	}
+	return DraftList{"draft.list", out}
+}
+
+// SkillInfo is one skill in a bot's skills/: Sha is its SKILL.md's sha256 now. Approved is false for a skill never
+// approved, or changed since it was ("changed, approve again", decision 20); launch links only approved ones.
+type SkillInfo struct {
+	Name     string `json:"name"`
+	Sha      string `json:"sha"`
+	Approved bool   `json:"approved"`
+}
+
+// BotSkills is one bot's skills, pushed on hello and again when they or their approvals change.
+type BotSkills struct {
+	Type   string      `json:"type"`
+	BotID  string      `json:"botId"`
+	Skills []SkillInfo `json:"skills"`
+}
+
+func NewBotSkills(botID string, ss []SkillInfo) BotSkills {
+	if ss == nil {
+		ss = []SkillInfo{}
+	}
+	return BotSkills{"bot.skills", botID, ss}
+}
+
+// BotFile answers bot.file.read, and a bot.file.write that landed: the file's content and its revision now
+// (FileRevision; "" for a file that does not exist yet).
+type BotFile struct {
+	Type     string `json:"type"`
+	ID       string `json:"id,omitempty"`
+	BotID    string `json:"botId"`
+	Path     string `json:"path"`
+	Content  string `json:"content"`
+	Revision string `json:"revision"`
+}
+
+func NewBotFile(id, botID, path, content, revision string) BotFile {
+	return BotFile{"bot.file", id, botID, path, content, revision}
+}
+
+// TemplateMemberInfo is one member a template creates: its key in the template, the bot's name and model, and the
+// names of the skills it comes with.
+type TemplateMemberInfo struct {
+	Key    string   `json:"key"`
+	Name   string   `json:"name"`
+	Model  string   `json:"model,omitempty"`
+	Skills []string `json:"skills"`
+}
+
+// TemplateInfo is a template as the gallery shows it. Lead is a member key, "" for none; Description is the
+// gallery's "What it does first". Connectors are the MCP servers its members come with, by name (offered, never
+// attached); Automations is how many automations it defines.
+type TemplateInfo struct {
+	ID             string               `json:"id"`
+	Name           string               `json:"name"`
+	Source         string               `json:"source"`
+	Description    string               `json:"description,omitempty"`
+	Lead           string               `json:"lead,omitempty"`
+	GitHubIdentity string               `json:"githubIdentity"`
+	Members        []TemplateMemberInfo `json:"members"`
+	Connectors     []string             `json:"connectors"`
+	Automations    int                  `json:"automations"`
+}
+
+// TemplateList is every template, built-ins first. ID is template.list's request id; "" on a push after a change.
+type TemplateList struct {
+	Type      string         `json:"type"`
+	ID        string         `json:"id,omitempty"`
+	Templates []TemplateInfo `json:"templates"`
+}
+
+func NewTemplateList(id string, ts []TemplateInfo) TemplateList {
+	out := make([]TemplateInfo, len(ts))
+	for i, t := range ts {
+		members := make([]TemplateMemberInfo, len(t.Members))
+		for j, m := range t.Members {
+			if m.Skills == nil {
+				m.Skills = []string{}
+			}
+			members[j] = m
+		}
+		t.Members = members
+		if t.Connectors == nil {
+			t.Connectors = []string{}
+		}
+		out[i] = t
+	}
+	return TemplateList{"template.list", id, out}
 }

@@ -91,7 +91,8 @@ func botInfos(bs []botstore.Bot, paths map[string]string) []proto.BotInfo {
 	for _, b := range bs {
 		out = append(out, proto.BotInfo{
 			ID: b.ID, Name: b.Name, Project: paths[b.Project], Template: b.Template, Model: b.Model, Effort: b.Effort,
-			Access: b.Access, GitHubIdentity: b.GitHubIdentity, Paused: b.Paused, TerminalID: b.Terminal, CreatedAt: b.CreatedAt,
+			Access: b.Access, GitHubIdentity: b.GitHubIdentity, Paused: b.Paused, TerminalID: b.Terminal,
+			Avatar: b.Avatar, FirstRun: b.FirstRun, CreatedAt: b.CreatedAt,
 		})
 	}
 	return out

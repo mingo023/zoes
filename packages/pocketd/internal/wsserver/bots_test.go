@@ -94,3 +94,17 @@ func TestABotsProjectIsSentAsItsPath(t *testing.T) {
 		t.Fatalf("group = %+v", groups[0])
 	}
 }
+
+// A bot goes out with its avatar and whether it still has its first-run setup ahead.
+func TestABotsAvatarAndFirstRunAreSent(t *testing.T) {
+	got := botInfos([]botstore.Bot{
+		{ID: "b1", Name: "SEO watcher", Access: "ask", Avatar: "🔎", FirstRun: true, CreatedAt: 1},
+		{ID: "b2", Name: "PM", Access: "ask", CreatedAt: 2},
+	}, nil)
+	if got[0].Avatar != "🔎" || !got[0].FirstRun {
+		t.Fatalf("new bot = %+v", got[0])
+	}
+	if got[1].Avatar != "" || got[1].FirstRun {
+		t.Fatalf("set-up bot = %+v", got[1])
+	}
+}

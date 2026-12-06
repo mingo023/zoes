@@ -320,11 +320,13 @@ type AgentSummary struct {
 	Bot *Bot `json:"bot,omitempty"`
 }
 
-// Bot is a session's Software house role, with the name a client shows for it, and the Team it works for.
+// Bot is a session's bot: its role (template member key), the name a client shows for it, the Team it works for,
+// and its bot id ("" only for a session saved before bots had ids, 0.1.81), which Bot Home maps sessions with.
 type Bot struct {
 	Role string `json:"role"`
 	Name string `json:"name"`
 	Team string `json:"team,omitempty"`
+	ID   string `json:"botId,omitempty"`
 }
 
 // BotOf is b as clients are told it; nil for nil. Name is the bot's own, or its role's for a bot saved before bots
@@ -333,7 +335,7 @@ func BotOf(b *bots.Bot) *Bot {
 	if b == nil {
 		return nil
 	}
-	return &Bot{Role: string(b.Role), Name: cmp.Or(b.Name, b.Role.Spec().Name), Team: b.Team}
+	return &Bot{Role: string(b.Role), Name: cmp.Or(b.Name, b.Role.Spec().Name), Team: b.Team, ID: b.ID}
 }
 
 // GoalFailed is Claude's judge giving a goal up; Codex has no such status.

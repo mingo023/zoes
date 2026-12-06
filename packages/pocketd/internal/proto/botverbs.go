@@ -1,0 +1,132 @@
+package proto
+
+import (
+	"bytes"
+	"encoding/json"
+	"io/fs"
+	"maps"
+	"slices"
+	"strings"
+)
+
+// The bots.v2 client verbs (generic bots, Phase 1). Every one is the owner's (peer.Needs) and gated on CapBotsV2.
+var botVerbs = map[string]verbDecoder{
+	"bot.create": func(f fields, m *ClientMessage) bool {
+		return named(f, m) && f.optionalString("hostId", &m.HostID) && f.optionalString("project", &m.Project) &&
+			f.optionalString("template", &m.Template) && f.optionalString("job", &m.Job) && f.optionalString("avatar", &m.Avatar) &&
+			f.optionalString("githubIdentity", &m.GitHubIdentity) && (m.GitHubIdentity == "" || slices.Contains(GitHubIdentities, m.GitHubIdentity)) &&
+			f.optionalBool("ackOwnLogin", &m.AckOwnLogin)
+	},
+	"bot.update": func(f fields, m *ClientMessage) bool {
+		m.BotPatch = new(BotPatch)
+		return botRef(f, m) && strict(f["patch"], m.BotPatch) && m.BotPatch.valid() && f.optionalBool("ackOwnLogin", &m.AckOwnLogin)
+	},
+	"bot.delete":    botRef,
+	"bot.open":      botRef,
+	"bot.file.read": func(f fields, m *ClientMessage) bool { return botRef(f, m) && botPath(f, m) },
+	"bot.file.write": func(f fields, m *ClientMessage) bool {
+		return botRef(f, m) && botPath(f, m) && f.get("content", &m.Content) && len(m.Content) <= MaxBotFileBytes && f.get("baseRevision", &m.BaseRevision)
+	},
+	"bot.skill.approve": func(f fields, m *ClientMessage) bool { return botRef(f, m) && skillRef(f, m) && f.text("sha", &m.Sha) },
+	"bot.skill.reject":  func(f fields, m *ClientMessage) bool { return botRef(f, m) && skillRef(f, m) },
+	"group.create": func(f fields, m *ClientMessage) bool {
+		return named(f, m) && f.optionalString("template", &m.Template) && f.optionalList("omit", &m.Omit) &&
+			f.optionalString("project", &m.Project) && f.optionalList("members", &m.Members) && distinct(m.Members) &&
+			(len(m.Members) > 0 || m.Template != "") &&
+			f.optionalString("leadBotId", &m.LeadBotID) && (m.LeadBotID == "" || slices.Contains(m.Members, m.LeadBotID)) &&
+			f.get("githubIdentity", &m.GitHubIdentity) && slices.Contains(GitHubIdentities, m.GitHubIdentity) &&
+			f.optionalBool("ackOwnLogin", &m.AckOwnLogin)
+	},
+	"group.update": func(f fields, m *ClientMessage) bool {
+		m.GroupPatch = new(GroupPatch)
+		return groupRef(f, m) && strict(f["patch"], m.GroupPatch) && m.GroupPatch.valid() && f.optionalBool("ackOwnLogin", &m.AckOwnLogin)
+	},
+	"group.delete": groupRef,
+	"group.open":   groupRef,
+	"draft.accept": func(f fields, m *ClientMessage) bool {
+		if !draftRef(f, m) {
+			return false
+		}
+		if !f.has("edits") {
+			return true
+		}
+		m.Edits = new(DraftBody)
+		return strict(f["edits"], m.Edits) && m.Edits.Valid()
+	},
+	"draft.dismiss":   draftRef,
+	"template.list":   func(fields, *ClientMessage) bool { return true },
+	"template.save":   func(f fields, m *ClientMessage) bool { return groupRef(f, m) && named(f, m) },
+	"template.delete": func(f fields, m *ClientMessage) bool { return f.text("templateId", &m.TemplateID) },
+}
+
+// BotVerbs are the bots.v2 client verbs, sorted.
+func BotVerbs() []string {
+	return slices.Sorted(maps.Keys(botVerbs))
+}
+
+func botVerb(f fields, m *ClientMessage) (handled, ok bool) {
+	decode, handled := botVerbs[m.Type]
+	return handled, handled && decode(f, m)
+}
+
+func named(f fields, m *ClientMessage) bool {
+	return f.text("name", &m.Name) && strings.TrimSpace(m.Name) != ""
+}
+
+func botRef(f fields, m *ClientMessage) bool   { return f.text("botId", &m.BotID) }
+func groupRef(f fields, m *ClientMessage) bool { return f.text("groupId", &m.GroupID) }
+func draftRef(f fields, m *ClientMessage) bool { return f.text("draftId", &m.DraftID) }
+
+// botPath is a path inside the bot's folder: relative, slash-separated, no "." or ".." element. Which files a client
+// may touch is botstore's rule, not the decoder's.
+func botPath(f fields, m *ClientMessage) bool {
+	return f.text("path", &m.Path) && fs.ValidPath(m.Path) && m.Path != "."
+}
+
+func skillRef(f fields, m *ClientMessage) bool {
+	return f.text("name", &m.Name) && ValidSkillName(m.Name)
+}
+
+// strict decodes raw into dst refusing unknown fields, so a misspelt patch field is malformed, not ignored.
+func strict(raw json.RawMessage, dst any) bool {
+	if len(raw) == 0 {
+		return false
+	}
+	d := json.NewDecoder(bytes.NewReader(raw))
+	d.DisallowUnknownFields()
+	return d.Decode(dst) == nil && !d.More()
+}
+
+// distinct is a list of non-empty ids, none twice.
+func distinct(ids []string) bool {
+	seen := map[string]bool{}
+	for _, id := range ids {
+		if id == "" || seen[id] {
+			return false
+		}
+		seen[id] = true
+	}
+	return true
+}
+
+func filled(l *[]string) bool { return l == nil || !slices.Contains(*l, "") }
+
+func (p BotPatch) valid() bool {
+	changes := p.Name != nil || p.Project != nil || p.Model != nil || p.Effort != nil || p.Access != nil || p.GitHubIdentity != nil ||
+		p.Avatar != nil || p.Paused != nil || p.Askers != nil || p.Tools != nil || p.AllTools || p.DisallowedTools != nil
+	return changes &&
+		(p.Name == nil || strings.TrimSpace(*p.Name) != "") &&
+		(p.Access == nil || slices.Contains(PhoneAccesses, *p.Access)) &&
+		(p.GitHubIdentity == nil || *p.GitHubIdentity == "" || slices.Contains(GitHubIdentities, *p.GitHubIdentity)) &&
+		!(p.AllTools && p.Tools != nil) &&
+		filled(p.Askers) && filled(p.Tools) && filled(p.DisallowedTools)
+}
+
+func (p GroupPatch) valid() bool {
+	changes := p.Name != nil || p.Members != nil || p.LeadBotID != nil || p.GitHubIdentity != nil
+	return changes &&
+		(p.Name == nil || strings.TrimSpace(*p.Name) != "") &&
+		(p.Members == nil || distinct(*p.Members)) &&
+		(p.GitHubIdentity == nil || slices.Contains(GitHubIdentities, *p.GitHubIdentity)) &&
+		(p.LeadBotID == nil || *p.LeadBotID == "" || p.Members == nil || slices.Contains(*p.Members, *p.LeadBotID))
+}

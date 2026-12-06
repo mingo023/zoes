@@ -1,0 +1,265 @@
+package proto
+
+import (
+	"encoding/json"
+	"slices"
+	"strings"
+	"testing"
+)
+
+func decodeBotVerb(t *testing.T, raw string) ClientMessage {
+	t.Helper()
+	m, err := DecodeClient([]byte(raw))
+	if err != nil {
+		t.Fatalf("%s: %v", raw, err)
+	}
+	return m
+}
+
+// The bots.v2 client verbs are exactly the decision plan's Phase 1 list.
+func TestTheBotsV2VerbsAreThePlansSeventeen(t *testing.T) {
+	want := []string{"bot.create", "bot.delete", "bot.file.read", "bot.file.write", "bot.open", "bot.skill.approve", "bot.skill.reject", "bot.update",
+		"draft.accept", "draft.dismiss", "group.create", "group.delete", "group.open", "group.update", "template.delete", "template.list", "template.save"}
+	if got := BotVerbs(); !slices.Equal(got, want) {
+		t.Fatalf("BotVerbs = %v\nwant %v", got, want)
+	}
+}
+
+// The six Phase 1 codes are the plan's strings, which clients compare with their own constants.
+func TestTheBotsV2CodesAreThePlansStrings(t *testing.T) {
+	got := []string{CodeBotExists, CodeUnknownBot, CodeUnknownGroup, CodeStaleFile, CodeDraftGone, CodeOwnLoginNotAcknowledged}
+	want := []string{"bot_exists", "unknown_bot", "unknown_group", "stale_file", "draft_gone", "own_login_not_acknowledged"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("codes = %v, want %v", got, want)
+	}
+}
+
+func TestABotCreateCarriesItsNameJobAndIdentity(t *testing.T) {
+	m := decodeBotVerb(t, `{"type":"bot.create","id":"r1","name":"SEO watcher","hostId":"h1","project":"/Users/me/site","template":"seo","job":"Watch rankings weekly","avatar":"sparkles","githubIdentity":"owner","ackOwnLogin":true}`)
+	if m.Name != "SEO watcher" || m.HostID != "h1" || m.Project != "/Users/me/site" || m.Template != "seo" || m.Job != "Watch rankings weekly" ||
+		m.Avatar != "sparkles" || m.GitHubIdentity != IdentityOwner || !m.AckOwnLogin {
+		t.Fatalf("bot.create = %+v", m)
+	}
+	if bare := decodeBotVerb(t, `{"type":"bot.create","id":"r2","name":"Scout"}`); bare.GitHubIdentity != "" || bare.AckOwnLogin || bare.Project != "" {
+		t.Fatalf("a bare bot.create = %+v", bare)
+	}
+}
+
+func TestABotUpdateCarriesOnlyTheFieldsItChanges(t *testing.T) {
+	m := decodeBotVerb(t, `{"type":"bot.update","id":"r1","botId":"bot_a","patch":{"name":"Ranker","model":"","access":"edits","paused":true,"tools":["Read","Grep"],"disallowedTools":["Bash(git push *)"]}}`)
+	p := m.BotPatch
+	if m.BotID != "bot_a" || p == nil || *p.Name != "Ranker" || *p.Model != "" || *p.Access != "edits" || !*p.Paused ||
+		!slices.Equal(*p.Tools, []string{"Read", "Grep"}) || !slices.Equal(*p.DisallowedTools, []string{"Bash(git push *)"}) {
+		t.Fatalf("bot.update = %+v, patch %+v", m, p)
+	}
+	if p.Project != nil || p.Effort != nil || p.GitHubIdentity != nil || p.Avatar != nil || p.Askers != nil || p.AllTools {
+		t.Fatalf("fields the client did not send were set: %+v", p)
+	}
+	back := decodeBotVerb(t, `{"type":"bot.update","id":"r2","botId":"bot_a","patch":{"allTools":true,"githubIdentity":""}}`).BotPatch
+	if !back.AllTools || back.Tools != nil || *back.GitHubIdentity != "" {
+		t.Fatalf("back to every tool and the group's identity: %+v", back)
+	}
+}
+
+func TestBotRefsFilesAndSkillsDecode(t *testing.T) {
+	if m := decodeBotVerb(t, `{"type":"bot.delete","id":"r1","botId":"bot_a"}`); m.BotID != "bot_a" {
+		t.Fatalf("bot.delete = %+v", m)
+	}
+	if m := decodeBotVerb(t, `{"type":"bot.open","id":"r1","botId":"bot_a"}`); m.BotID != "bot_a" {
+		t.Fatalf("bot.open = %+v", m)
+	}
+	if m := decodeBotVerb(t, `{"type":"bot.file.read","id":"r1","botId":"bot_a","path":"skills/seo/SKILL.md"}`); m.Path != "skills/seo/SKILL.md" {
+		t.Fatalf("bot.file.read = %+v", m)
+	}
+	w := decodeBotVerb(t, `{"type":"bot.file.write","id":"r1","botId":"bot_a","path":"SOUL.md","content":"","baseRevision":"abc"}`)
+	if w.Path != "SOUL.md" || w.Content != "" || w.BaseRevision != "abc" {
+		t.Fatalf("bot.file.write = %+v", w)
+	}
+	if m := decodeBotVerb(t, `{"type":"bot.file.write","id":"r1","botId":"bot_a","path":"SOUL.md","content":"new","baseRevision":""}`); m.BaseRevision != "" || m.Content != "new" {
+		t.Fatalf("a write of a file that does not exist yet = %+v", m)
+	}
+	if m := decodeBotVerb(t, `{"type":"bot.skill.approve","id":"r1","botId":"bot_a","name":"weekly-report","sha":"abc"}`); m.Name != "weekly-report" || m.Sha != "abc" {
+		t.Fatalf("bot.skill.approve = %+v", m)
+	}
+	if m := decodeBotVerb(t, `{"type":"bot.skill.reject","id":"r1","botId":"bot_a","name":"weekly-report"}`); m.Name != "weekly-report" {
+		t.Fatalf("bot.skill.reject = %+v", m)
+	}
+}
+
+func TestAGroupCreateTakesMembersOrATemplateAndALeadAmongTheMembers(t *testing.T) {
+	m := decodeBotVerb(t, `{"type":"group.create","id":"r1","name":"SEO desk","project":"/Users/me/site","members":["bot_a","bot_b"],"leadBotId":"bot_b","githubIdentity":"owner","ackOwnLogin":true}`)
+	if m.Name != "SEO desk" || !slices.Equal(m.Members, []string{"bot_a", "bot_b"}) || m.LeadBotID != "bot_b" || m.GitHubIdentity != IdentityOwner || !m.AckOwnLogin {
+		t.Fatalf("group.create = %+v", m)
+	}
+	t2 := decodeBotVerb(t, `{"type":"group.create","id":"r2","name":"Software house","template":"software-house","omit":["designer"],"githubIdentity":"app"}`)
+	if t2.Template != "software-house" || !slices.Equal(t2.Omit, []string{"designer"}) || len(t2.Members) != 0 {
+		t.Fatalf("group.create from a template = %+v", t2)
+	}
+}
+
+func TestGroupUpdatesRefsDraftsAndTemplatesDecode(t *testing.T) {
+	u := decodeBotVerb(t, `{"type":"group.update","id":"r1","groupId":"grp_a","patch":{"members":["bot_a"],"leadBotId":""},"ackOwnLogin":false}`)
+	if u.GroupID != "grp_a" || u.GroupPatch == nil || !slices.Equal(*u.GroupPatch.Members, []string{"bot_a"}) || *u.GroupPatch.LeadBotID != "" || u.GroupPatch.Name != nil {
+		t.Fatalf("group.update = %+v", u)
+	}
+	for _, raw := range []string{`{"type":"group.delete","id":"r1","groupId":"grp_a"}`, `{"type":"group.open","id":"r1","groupId":"grp_a"}`} {
+		if m := decodeBotVerb(t, raw); m.GroupID != "grp_a" {
+			t.Fatalf("%s = %+v", raw, m)
+		}
+	}
+	a := decodeBotVerb(t, `{"type":"draft.accept","id":"r1","draftId":"drf_a","edits":{"group":{"name":"SEO desk","members":[{"key":"lead","botId":"bot_a"},{"key":"scout","bot":{"name":"Scout","soul":"Finds pages.","skills":[],"connectors":["linear"]}}],"lead":"scout"}}}`)
+	if a.DraftID != "drf_a" || a.Edits == nil || a.Edits.Kind() != DraftGroup || a.Edits.Group.Members[1].Bot.Connectors[0] != "linear" {
+		t.Fatalf("draft.accept = %+v", a)
+	}
+	if m := decodeBotVerb(t, `{"type":"draft.accept","id":"r2","draftId":"drf_a"}`); m.Edits != nil {
+		t.Fatalf("draft.accept as it stands = %+v", m)
+	}
+	if m := decodeBotVerb(t, `{"type":"draft.dismiss","id":"r1","draftId":"drf_a"}`); m.DraftID != "drf_a" {
+		t.Fatalf("draft.dismiss = %+v", m)
+	}
+	decodeBotVerb(t, `{"type":"template.list","id":"r1"}`)
+	if m := decodeBotVerb(t, `{"type":"template.save","id":"r1","groupId":"grp_a","name":"SEO desk"}`); m.GroupID != "grp_a" || m.Name != "SEO desk" {
+		t.Fatalf("template.save = %+v", m)
+	}
+	if m := decodeBotVerb(t, `{"type":"template.delete","id":"r1","templateId":"tpl_a"}`); m.TemplateID != "tpl_a" {
+		t.Fatalf("template.delete = %+v", m)
+	}
+}
+
+func TestABotsV2VerbMissingWhatItNeedsIsRefused(t *testing.T) {
+	for _, raw := range []string{
+		`{"type":"bot.create","id":"1"}`,
+		`{"type":"bot.create","id":"1","name":"  "}`,
+		`{"type":"bot.create","id":"1","name":"A","githubIdentity":"me"}`,
+		`{"type":"bot.update","id":"1","botId":"bot_a"}`,
+		`{"type":"bot.update","id":"1","botId":"bot_a","patch":{}}`,
+		`{"type":"bot.update","id":"1","botId":"bot_a","patch":{"colour":"red"}}`,
+		`{"type":"bot.update","id":"1","botId":"bot_a","patch":{"access":"settings"}}`,
+		`{"type":"bot.update","id":"1","botId":"bot_a","patch":{"tools":["Read"],"allTools":true}}`,
+		`{"type":"bot.update","id":"1","botId":"bot_a","patch":{"name":""}}`,
+		`{"type":"bot.update","id":"1","botId":"bot_a","patch":{"askers":[""]}}`,
+		`{"type":"bot.update","id":"1","patch":{"paused":true}}`,
+		`{"type":"bot.delete","id":"1","botId":""}`,
+		`{"type":"bot.open","id":"1"}`,
+		`{"type":"bot.file.read","id":"1","botId":"bot_a","path":"../secrets.json"}`,
+		`{"type":"bot.file.read","id":"1","botId":"bot_a","path":"/etc/passwd"}`,
+		`{"type":"bot.file.read","id":"1","botId":"bot_a","path":"."}`,
+		`{"type":"bot.file.write","id":"1","botId":"bot_a","path":"SOUL.md","content":"x"}`,
+		`{"type":"bot.file.write","id":"1","botId":"bot_a","path":"SOUL.md","text":"x","baseRevision":""}`,
+		`{"type":"bot.file.write","id":"1","botId":"bot_a","path":"SOUL.md","baseRevision":""}`,
+		`{"type":"bot.skill.approve","id":"1","botId":"bot_a","name":"seo"}`,
+		`{"type":"bot.skill.approve","id":"1","botId":"bot_a","name":"../x","sha":"abc"}`,
+		`{"type":"bot.skill.reject","id":"1","botId":"bot_a","name":"SEO Notes"}`,
+		`{"type":"group.create","id":"1","name":"Desk","githubIdentity":"app"}`,
+		`{"type":"group.create","id":"1","name":"Desk","members":["bot_a"]}`,
+		`{"type":"group.create","id":"1","name":"Desk","members":["bot_a"],"githubIdentity":""}`,
+		`{"type":"group.create","id":"1","name":"Desk","members":["bot_a","bot_a"],"githubIdentity":"app"}`,
+		`{"type":"group.create","id":"1","name":"Desk","members":["bot_a"],"leadBotId":"bot_b","githubIdentity":"app"}`,
+		`{"type":"group.update","id":"1","groupId":"grp_a","patch":{"githubIdentity":""}}`,
+		`{"type":"group.update","id":"1","groupId":"grp_a","patch":{"members":["bot_a"],"leadBotId":"bot_b"}}`,
+		`{"type":"group.update","id":"1","groupId":"grp_a","patch":{}}`,
+		`{"type":"group.open","id":"1"}`,
+		`{"type":"draft.accept","id":"1"}`,
+		`{"type":"draft.accept","id":"1","draftId":"drf_a","edits":{}}`,
+		`{"type":"draft.accept","id":"1","draftId":"drf_a","edits":{"skill":{"name":"seo","body":"x"},"bot":{"name":"A","soul":"","skills":[],"connectors":[]}}}`,
+		`{"type":"draft.dismiss","id":"1","draftId":""}`,
+		`{"type":"template.save","id":"1","groupId":"grp_a"}`,
+		`{"type":"template.delete","id":"1"}`,
+	} {
+		if _, err := DecodeClient([]byte(raw)); err == nil {
+			t.Errorf("decoded %s", raw)
+		}
+	}
+}
+
+func TestADraftIsValidWithOneKindDistinctKeysAndALeadAmongThem(t *testing.T) {
+	scout := &BotDraft{Name: "Scout", Soul: "Finds pages.", Skills: []SkillDraft{{Name: "crawl", Body: "Crawl the sitemap."}}}
+	for i, d := range []DraftBody{
+		{Bot: scout},
+		{Skill: &SkillDraft{Name: "weekly-report", Body: "Every Monday, list the pages that fell."}},
+		{Group: &GroupDraft{Name: "SEO desk", Members: []DraftMember{{Key: "lead", BotID: "bot_a"}, {Key: "scout", Bot: scout}}, Lead: "scout"}},
+	} {
+		if !d.Valid() {
+			t.Errorf("good draft %d refused", i)
+		}
+	}
+	for i, d := range []DraftBody{
+		{},
+		{Bot: scout, Skill: &SkillDraft{Name: "x", Body: "y"}},
+		{Bot: &BotDraft{Name: " "}},
+		{Bot: &BotDraft{Name: "A", Skills: []SkillDraft{{Name: "x", Body: "1"}, {Name: "x", Body: "2"}}}},
+		{Bot: &BotDraft{Name: "A", Connectors: []string{""}}},
+		{Skill: &SkillDraft{Name: "Weekly Report", Body: "x"}},
+		{Skill: &SkillDraft{Name: "weekly", Body: " "}},
+		{Group: &GroupDraft{Name: "G"}},
+		{Group: &GroupDraft{Name: "G", Members: []DraftMember{{Key: "a", BotID: "bot_a"}}, Lead: "b"}},
+		{Group: &GroupDraft{Name: "G", Members: []DraftMember{{Key: "a", BotID: "bot_a", Bot: scout}}}},
+		{Group: &GroupDraft{Name: "G", Members: []DraftMember{{Key: "a"}}}},
+		{Group: &GroupDraft{Name: "G", Members: []DraftMember{{Key: "a", BotID: "bot_a"}, {Key: "a", BotID: "bot_b"}}}},
+	} {
+		if d.Valid() {
+			t.Errorf("bad draft %d passed: %+v", i, d)
+		}
+	}
+}
+
+// Clients refuse null where they expect a list, so every list goes out as [] when empty.
+func TestDraftSkillAndTemplateListsSendNoNull(t *testing.T) {
+	for _, v := range []any{
+		NewDraftList(nil),
+		NewDraftList([]DraftInfo{{ID: "drf_a", Kind: DraftGroup, ProposerBotID: "bot_a", Status: DraftOpen,
+			DraftBody: DraftBody{Group: &GroupDraft{Name: "G", Members: []DraftMember{{Key: "n", Bot: &BotDraft{Name: "N"}}}}}, CreatedAt: 1, ExpiresAt: 2}}),
+		NewDraftList([]DraftInfo{{ID: "drf_b", Kind: DraftBot, ProposerBotID: "bot_a", Status: DraftOpen, DraftBody: DraftBody{Bot: &BotDraft{Name: "N"}}, CreatedAt: 1, ExpiresAt: 2}}),
+		NewBotSkills("bot_a", nil),
+		NewTemplateList("", nil),
+		NewTemplateList("", []TemplateInfo{{ID: "t", Name: "T", Source: TemplateUser, GitHubIdentity: IdentityApp}}),
+		NewTemplateList("", []TemplateInfo{{ID: "t", Name: "T", Source: TemplateUser, GitHubIdentity: IdentityApp,
+			Members: []TemplateMemberInfo{{Key: "pm", Name: "PM"}}}}),
+	} {
+		raw, err := json.Marshal(v)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(raw), "null") {
+			t.Errorf("sent null: %s", raw)
+		}
+	}
+}
+
+// What accept made goes out as an object, so the desktop can open the new group; an open draft has no result.
+func TestADraftsResultNamesTheNewBotsAndTheGroup(t *testing.T) {
+	accepted := DraftInfo{ID: "drf_a", Kind: DraftGroup, ProposerBotID: "bot_a", Status: DraftAccepted,
+		DraftBody: DraftBody{Group: &GroupDraft{Name: "G", Members: []DraftMember{{Key: "a", BotID: "bot_a"}}}},
+		Result:    &DraftResult{BotIDs: []string{"bot_b"}, GroupID: "grp_a"}, CreatedAt: 1, ExpiresAt: 2}
+	raw, err := json.Marshal(NewDraftList([]DraftInfo{accepted}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), `"result":{"botIds":["bot_b"],"groupId":"grp_a"}`) {
+		t.Fatalf("accepted draft = %s", raw)
+	}
+	accepted.Status, accepted.Result = DraftOpen, nil
+	if raw, _ := json.Marshal(accepted); strings.Contains(string(raw), "result") {
+		t.Fatalf("open draft = %s", raw)
+	}
+}
+
+// A file's revision is the sha256 of its bytes in hex, so a client and pocketd agree on it without asking.
+func TestAFileRevisionIsTheSha256OfItsBytes(t *testing.T) {
+	if got := FileRevision([]byte("hello")); got != "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824" {
+		t.Fatalf("FileRevision(hello) = %s", got)
+	}
+}
+
+func TestASkillNameIsAFolderNameInKebabCase(t *testing.T) {
+	for _, ok := range []string{"seo", "weekly-report", "a1"} {
+		if !ValidSkillName(ok) {
+			t.Errorf("%q refused", ok)
+		}
+	}
+	for _, bad := range []string{"", "-x", "Weekly", "a b", "../x", "a/b", strings.Repeat("a", 65)} {
+		if ValidSkillName(bad) {
+			t.Errorf("%q passed", bad)
+		}
+	}
+}
