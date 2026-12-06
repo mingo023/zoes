@@ -37,7 +37,6 @@ impl AskKind {
 
 /// A pending ask of one of the bot's runs or workers.
 #[derive(Clone, Debug, PartialEq)]
-#[expect(dead_code, reason = "Bot Home's Activity (U2) answers by `request` and opens `agent`; the hover card reads only `kind` and `text`")]
 pub(crate) struct Ask {
     pub request: String,
     pub agent: String,

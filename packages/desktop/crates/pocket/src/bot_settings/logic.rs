@@ -54,7 +54,7 @@ fn identity_name(i: Identity) -> &'static str {
 }
 
 fn groups_of<'a>(bot: &'a BotInfo, groups: &'a [GroupInfo]) -> impl Iterator<Item = &'a GroupInfo> {
-    groups.iter().filter(|g| g.members.iter().any(|m| *m == bot.id))
+    groups.iter().filter(|g| g.members.contains(&bot.id))
 }
 
 /// The identity a bot's row shows as picked: a bot in no group that inherits runs as the App.
@@ -142,7 +142,6 @@ pub(crate) enum SkillState {
     /// The bot proposed it (`propose_skill`); it is a draft, never a file, until the owner accepts it.
     Proposed {
         draft: String,
-        #[expect(dead_code, reason = "the draft page reads the body from the draft itself")]
         body: String,
         why: String,
     },
