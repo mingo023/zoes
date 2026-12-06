@@ -54,7 +54,7 @@ pub(crate) struct Need {
     pub terminal: String,
     /// The question's own words, what the agent wants to do, or its last line.
     pub title: String,
-    /// Where it waits: "Permission · {tool} · Worker: {title}", "Your chat with {bot}", ...
+    /// Where it waits: "Permission · {tool} · Dev: {title}", "Your chat with {bot}", ...
     pub detail: String,
     /// A permission prompt, which leads the group.
     pub approval: bool,
@@ -66,7 +66,7 @@ pub(crate) struct Need {
 pub(crate) fn needs_you(bot: &BotInfo, list: &[Summary], pending: &[Permission]) -> Vec<Need> {
     let mut needs: Vec<Need> = Vec::new();
     for a in sessions_of(&bot.id, list) {
-        let place = if a.terminal_id == bot.terminal_id { format!("Your chat with {}", bot.name) } else { format!("Worker: {}", a.title) };
+        let place = if a.terminal_id == bot.terminal_id { format!("Your chat with {}", bot.name) } else { format!("{}: {}", who(&bot.id, a), a.title) };
         let asks: Vec<&Permission> = pending.iter().filter(|p| p.agent_id == a.id).collect();
         for p in &asks {
             let approval = p.questions().is_empty();
@@ -104,8 +104,8 @@ pub(crate) struct Busy {
     pub terminal: String,
     pub title: String,
     pub provider: String,
-    /// A worker under the bot, not one of its own chats.
-    pub worker: bool,
+    /// Whose session it is: "Home" for one of the bot's own chats, else the bot the worker plays ("Dev"), else "Worker".
+    pub who: String,
 }
 
 /// The bot's sessions at work, the earliest started first.
@@ -113,14 +113,18 @@ pub(crate) fn in_progress(bot: &str, list: &[Summary]) -> Vec<Busy> {
     let mut busy: Vec<&Summary> = sessions_of(bot, list).into_iter().filter(|a| Status::of(a) == Some(Status::Working)).collect();
     busy.sort_by_key(|a| a.created_at);
     busy.into_iter()
-        .map(|a| Busy {
-            agent: a.id.clone(),
-            terminal: a.terminal_id.clone(),
-            title: a.title.clone(),
-            provider: a.provider.clone(),
-            worker: !a.bot.as_ref().is_some_and(|b| b.bot_id == bot),
-        })
+        .map(|a| Busy { agent: a.id.clone(), terminal: a.terminal_id.clone(), title: a.title.clone(), provider: a.provider.clone(), who: who(bot, a) })
         .collect()
+}
+
+/// Who runs one of `bot`'s sessions: "Home" for its own chats, the other bot a delegated worker plays ("Dev", "QA"),
+/// or "Worker" for a worker playing none.
+fn who(bot: &str, a: &Summary) -> String {
+    match &a.bot {
+        Some(b) if b.bot_id == bot => "Home".to_string(),
+        Some(b) if !b.name.is_empty() => b.name.clone(),
+        _ => "Worker".to_string(),
+    }
 }
 
 /// The automations that run as the bot: enabled ones first, then by name.
@@ -161,6 +165,20 @@ pub(crate) enum Home {
 
 pub(crate) fn home(bot: &BotInfo) -> Home {
     if bot.terminal_id.is_empty() { Home::Starting } else { Home::Chat(bot.terminal_id.clone()) }
+}
+
+/// The Home chat Bot Home shows, which counts as on screen (so it asks for its history); none while it is starting.
+pub(crate) fn shown_chat(bot: &BotInfo) -> Option<String> {
+    match home(bot) {
+        Home::Chat(terminal) => Some(terminal),
+        Home::Starting => None,
+    }
+}
+
+/// Whether Bot Home's chat floats its Delegated card: only while the right panel is collapsed, since the open panel's
+/// In progress already lists the same workers.
+pub(crate) fn delegated_card_shows(panel_open: bool) -> bool {
+    !panel_open
 }
 
 /// A running bot with no Home chat gets one `bot.open`; `sent` holds the bots already asked.
@@ -270,7 +288,18 @@ mod tests {
         let busy = in_progress("bot_seo", &list);
         let working: Vec<&str> = busy.iter().map(|b| b.agent.as_str()).collect();
         assert_eq!(working, ["w1", "w2"]);
-        assert!(busy.iter().all(|b| b.worker));
+        assert!(busy.iter().all(|b| b.who == "Worker"));
+    }
+
+    #[test]
+    fn a_worker_delegated_to_another_bot_is_named_by_that_bot_and_the_bots_own_chat_is_home() {
+        let mut dev = session("w1", Some("bot_dev"), "home", "working", 2);
+        dev.bot = Some(agents::Bot { bot_id: "bot_dev".into(), name: "Dev".into(), ..Default::default() });
+        let list = vec![session("home", Some("bot_seo"), "", "working", 1), dev, session("w2", None, "home", "working", 3)];
+        let who: Vec<&str> = in_progress("bot_seo", &list).iter().map(|b| b.who.as_str()).collect();
+        assert_eq!(who, ["Home", "Dev", "Worker"]);
+        let needs = needs_you(&bot("bot_seo", "SEO watcher", "term-home"), &list, &[ask("w1", "Bash")]);
+        assert_eq!(needs[0].detail, "Permission · Bash · Dev: Title of w1");
     }
 
     #[test]
@@ -309,6 +338,18 @@ mod tests {
         let paused = BotInfo { paused: true, ..bot("bot_p", "Paused", "") };
         assert!(!wants_open(&paused, &HashSet::new()));
         assert_eq!(home(&bot("bot_seo", "SEO", "term-home")), Home::Chat("term-home".into()));
+    }
+
+    #[test]
+    fn bot_homes_chat_is_on_screen_once_it_has_one() {
+        assert_eq!(shown_chat(&bot("bot_seo", "SEO", "term-home")).as_deref(), Some("term-home"));
+        assert_eq!(shown_chat(&bot("bot_new", "Writer", "")), None);
+    }
+
+    #[test]
+    fn bot_homes_chat_floats_its_delegated_card_only_while_the_right_panel_is_collapsed() {
+        assert!(delegated_card_shows(false));
+        assert!(!delegated_card_shows(true));
     }
 
     #[test]

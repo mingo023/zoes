@@ -221,7 +221,7 @@ impl Desktop {
             None => composer,
         };
         let crumb = agent.as_ref().and_then(|agent| self.delegated_crumb(agent, window, cx));
-        let panel = agent.as_ref().and_then(|agent| self.delegated_panel(agent, window, cx));
+        let panel = agent.as_ref().filter(|_| self.delegated_card_shows(cx)).and_then(|agent| self.delegated_panel(agent, window, cx));
         let pushed = agent.as_ref().and_then(|agent| self.delegated_pushed(agent, window, cx));
         let dock = agent.as_ref().and_then(|agent| self.chat_dock(agent, cx));
         let find = agent.as_ref().and_then(|agent| self.chat_find_bar(agent, cx));

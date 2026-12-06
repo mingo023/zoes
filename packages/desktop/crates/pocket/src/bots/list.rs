@@ -43,9 +43,9 @@ pub(crate) struct ListState {
 }
 
 impl ListState {
-    /// After the bots or groups changed: the selection stays on a bot that exists, else falls to the first; a gone
-    /// bot's or group's fold is forgotten.
-    pub(crate) fn keep(&mut self, bots: &[BotInfo], groups: &[String]) {
+    /// After the bots or groups changed: the selection stays on a bot that exists, else falls to the most recently
+    /// active one (so opening Bots shows it); a gone bot's or group's fold is forgotten.
+    pub(crate) fn keep(&mut self, bots: &[Entry], groups: &[String]) {
         self.selected = roster::keep_selected(self.selected.take(), bots);
         self.unfolded.retain(|id| bots.iter().any(|b| b.id == *id) || groups.contains(id));
     }
@@ -124,7 +124,7 @@ impl BotList {
     pub(crate) fn set(&mut self, frame: Frame, bots: &[BotInfo], cx: &mut Context<Self>) {
         let was = self.state.selected.clone();
         let groups: Vec<String> = frame.groups.iter().map(|g| g.id.clone()).collect();
-        self.state.keep(bots, &groups);
+        self.state.keep(&frame.entries, &groups);
         let carded = self.hover.shows().is_some();
         let ids: Vec<String> = bots.iter().map(|b| b.id.clone()).collect();
         self.hover.forget(&ids);
@@ -391,10 +391,12 @@ impl Desktop {
 mod tests {
     // Not `super::*`: with it, `#[test]` here hit the recursion limit on CI.
     use super::ListState;
+    use crate::bots::roster::{Entry, entries};
     use agents::bots::BotInfo;
 
-    fn bots(ids: &[&str]) -> Vec<BotInfo> {
-        ids.iter().map(|id| BotInfo { id: id.to_string(), ..Default::default() }).collect()
+    fn bots(ids: &[&str]) -> Vec<Entry> {
+        let bots: Vec<BotInfo> = ids.iter().map(|id| BotInfo { id: id.to_string(), ..Default::default() }).collect();
+        entries(&bots, &[], &[])
     }
 
     #[test]

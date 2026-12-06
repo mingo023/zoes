@@ -75,6 +75,12 @@ impl Desktop {
         self.agents.bots.bot(&id).cloned()
     }
 
+    /// Whether a chat drawn now floats its Delegated card: always on the Sessions screen; in Bot Home only while the
+    /// right panel is collapsed.
+    pub(crate) fn delegated_card_shows(&self, cx: &App) -> bool {
+        !self.bots_listed() || logic::delegated_card_shows(self.sidebar.read(cx).panel_open())
+    }
+
     /// How many asks wait on the owner across `bot`'s sessions.
     pub(crate) fn bot_needs(&self, bot: &BotInfo) -> usize {
         logic::needs_you(bot, &self.agents.list, &self.agents.pending).len()

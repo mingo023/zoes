@@ -97,8 +97,7 @@ impl Render for Activity {
             .enumerate()
             .map(|(i, b)| {
                 let avatar = ui::agent_avatar(("busy-avatar", i), &b.provider, String::new()).into_any_element();
-                let detail = if b.worker { "Worker" } else { "Home" };
-                row(("busy", i), avatar, &b.title, detail).cursor_pointer().on_click(cx.listener(open_session(&b.agent, &b.terminal))).into_any_element()
+                row(("busy", i), avatar, &b.title, &b.who).cursor_pointer().on_click(cx.listener(open_session(&b.agent, &b.terminal))).into_any_element()
             })
             .collect();
         let automations = f

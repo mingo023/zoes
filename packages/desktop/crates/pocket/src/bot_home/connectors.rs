@@ -48,6 +48,6 @@ impl Render for Connectors {
         let empty = format!("No connectors yet. Ask {} in chat to connect what it needs.", f.bot);
         let add = ui::button("connector-add", Variant::Secondary, Some("plus"), "Add connector")
             .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(BotHomeEvent::AddConnector)));
-        column("bot-connectors").child(section("Connectors", f.names.len(), rows, Some(empty))).child(div().px(px(12.)).pt(px(8.)).child(add))
+        column("bot-connectors").child(section("Connectors", f.names.len(), rows, Some(empty))).child(div().px(px(12.)).pt(px(8.)).flex().child(add))
     }
 }

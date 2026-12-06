@@ -394,6 +394,11 @@ impl Desktop {
 
     /// The terminals on screen: those of the tabs the drawn panes show.
     fn visible_panes(&mut self, cx: &mut App) -> Vec<String> {
+        // Bot Home's chat is on screen as a Sessions pane is, so it asks for its history and timeline too.
+        if self.screen == Screen::Bots {
+            let shown = self.bot_home_bot(cx).and_then(|bot| crate::bot_home::logic::shown_chat(&bot));
+            return shown.map(|t| vec![self.delegated_term(&t)]).unwrap_or_default();
+        }
         let Some(tree) = self.place(cx).filter(|_| self.screen == Screen::Sessions) else { return Vec::new() };
         let shown: Vec<String> =
             self.workspace(&tree, cx, |w| w.shown().into_iter().filter_map(|(_, t)| if let Tab::Term(id) = t { Some(id.clone()) } else { None }).collect());

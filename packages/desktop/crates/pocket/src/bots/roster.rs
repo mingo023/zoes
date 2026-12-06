@@ -178,9 +178,10 @@ pub(crate) fn group_rows(groups: &[GroupInfo], bots: &[BotInfo]) -> Vec<GroupRow
         .collect()
 }
 
-/// The bot selected stays while it exists; else the first bot is.
-pub(crate) fn keep_selected(selected: Option<String>, bots: &[BotInfo]) -> Option<String> {
-    selected.filter(|id| bots.iter().any(|b| b.id == *id)).or_else(|| bots.first().map(|b| b.id.clone()))
+/// The bot selected stays while it exists; else the most recently active one is (the first of a tie), none with no bots.
+pub(crate) fn keep_selected(selected: Option<String>, entries: &[Entry]) -> Option<String> {
+    let recent = || entries.iter().rev().max_by_key(|e| e.since).map(|e| e.id.clone());
+    selected.filter(|id| entries.iter().any(|e| e.id == *id)).or_else(recent)
 }
 
 pub(crate) fn needs_heading(n: usize) -> String {
@@ -512,10 +513,15 @@ mod tests {
     }
 
     #[test]
-    fn the_selection_stays_on_a_bot_that_still_exists_else_falls_to_the_first() {
-        let bots = [bot("bot-1", "A", ""), bot("bot-2", "B", "")];
-        assert_eq!(keep_selected(Some("bot-2".into()), &bots).as_deref(), Some("bot-2"));
-        assert_eq!(keep_selected(Some("bot-9".into()), &bots).as_deref(), Some("bot-1"));
+    fn the_selection_stays_on_a_bot_that_still_exists_else_falls_to_the_most_recently_active() {
+        let bots = [bot("bot-1", "A", ""), bot("bot-2", "B", ""), bot("bot-3", "C", "")];
+        let list = [run("r2", "bot-2", "t2", "idle", 90), run("r3", "bot-3", "t3", "idle", 40)];
+        let rows = entries(&bots, &list, &[]);
+        assert_eq!(keep_selected(Some("bot-3".into()), &rows).as_deref(), Some("bot-3"));
+        assert_eq!(keep_selected(Some("bot-9".into()), &rows).as_deref(), Some("bot-2"));
+        assert_eq!(keep_selected(None, &rows).as_deref(), Some("bot-2"));
+        let idle = entries(&bots, &[], &[]);
+        assert_eq!(keep_selected(None, &idle).as_deref(), Some("bot-1"));
         assert_eq!(keep_selected(None, &[]), None);
     }
 

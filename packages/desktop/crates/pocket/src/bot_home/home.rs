@@ -16,7 +16,7 @@ impl Desktop {
             self.outbox.local.bot_open(&bot.id);
         }
         let right = bot.paused.then(|| self.resume_button(&bot, cx));
-        let bar = self.detail_bar(ui::breadcrumb(vec![bot.name.clone(), "Home".to_string()]), div().children(right), cx);
+        let bar = self.detail_bar(ui::breadcrumb(vec![bot.name.clone(), "Home".to_string()]).flex_1(), div().children(right), cx);
         let body = match logic::home(&bot) {
             Home::Chat(terminal) => {
                 self.take_home_keys(&terminal, window, cx);
