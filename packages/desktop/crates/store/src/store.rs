@@ -1391,8 +1391,7 @@ mod tests {
 
     #[test]
     fn a_project_menu_lists_the_hosts_projects_pocketd_sent_in_sidebar_order_even_without_saved_settings() {
-        let mut s = Store::default();
-        s.projects = ["/b", "/a", "/scratch/t1", "//mini/c"].map(String::from).to_vec();
+        let mut s = Store { projects: ["/b", "/a", "/scratch/t1", "//mini/c"].map(String::from).to_vec(), ..Default::default() };
         s.scratch.insert("/scratch/t1".into());
         s.repos.insert("/a".into(), RepoConfig { name: "Alpha".into(), ..RepoConfig::default() });
         let pair = |p: &str, n: &str| (p.to_string(), n.to_string());
