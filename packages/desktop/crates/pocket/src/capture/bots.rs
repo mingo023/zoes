@@ -6,6 +6,7 @@ use crate::bot_home::logic::BotSide;
 use crate::desktop::chrome::Overlay;
 use crate::modals::new_bot::Menu;
 use crate::modals::new_bot::draft::Identity;
+use crate::modals::new_group::Menu as GroupMenu;
 use agents::bots::BotError;
 use gpui_kit::*;
 use theme::PIXEL_PACK;
@@ -142,4 +143,51 @@ pub(super) const STEPS: &[(&str, Step)] = &[
     }),
     // The skill Release captain proposed, opened from its row.
     ("bot-skill-draft", |d, window, cx| d.open_bot_draft("bot_captain", "drf_skill", window, cx)),
+    ("bots-group-new", |d, window, cx| d.open_new_group(None, window, cx)),
+    // Pressing Create with nothing picked.
+    ("bots-group-errors", |d, window, cx| {
+        d.open_new_group(None, window, cx);
+        d.bot_groups.form.update(cx, |f, cx| f.submit(cx));
+    }),
+    // Two bots picked: the Name placeholder suggests "Release captain & SEO watcher"; Release captain leads.
+    ("bots-group-picked", |d, window, cx| {
+        d.open_new_group(None, window, cx);
+        d.bot_groups.form.update(cx, |f, cx| {
+            f.toggle_pick("bot_captain", window, cx);
+            f.toggle_pick("bot_seo", window, cx);
+            f.draft.lead = Some("bot_captain".into());
+        });
+    }),
+    ("bots-group-lead-menu", |d, window, cx| {
+        d.open_new_group(None, window, cx);
+        d.bot_groups.form.update(cx, |f, cx| {
+            f.toggle_pick("bot_captain", window, cx);
+            f.toggle_pick("bot_seo", window, cx);
+            f.set_menu(Some(GroupMenu::Lead), cx);
+        });
+    }),
+    // Own login without the tick: the warning, its tick in red, the line in the footer.
+    ("bots-group-own-login", |d, window, cx| {
+        d.open_new_group(None, window, cx);
+        d.bot_groups.form.update(cx, |f, cx| {
+            f.toggle_pick("bot_planner", window, cx);
+            f.toggle_pick("bot_seo", window, cx);
+            f.draft.identity = Identity::Owner;
+            f.submit(cx);
+        });
+    }),
+    // pocketd answers a create with unknown_bot: the form says a pick was deleted.
+    ("bots-group-gone", |d, window, cx| {
+        d.open_new_group(None, window, cx);
+        d.bot_groups.form.update(cx, |f, cx| {
+            f.toggle_pick("bot_planner", window, cx);
+            f.toggle_pick("bot_seo", window, cx);
+            f.sent("botreq-capture".into(), cx);
+        });
+        let e = BotError { request: "botreq-capture".into(), code: agents::bots::UNKNOWN_BOT.into(), ..Default::default() };
+        d.on_bot_reply("botreq-capture", Some(&e), window, cx);
+    }),
+    // The Software house template with its members ticked (U3's fixture template).
+    ("bots-group-template", |d, window, cx| d.open_new_group(Some("software-house".into()), window, cx)),
+    ("bots-group-manage", |d, window, cx| d.manage_group("team-android", window, cx)),
 ];

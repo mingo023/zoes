@@ -434,7 +434,7 @@ impl Desktop {
     }
 
     /// [Edit] on a proposal card (task 47): opens the proposal in its create form, as Orca does. A bot draft opens New
-    /// bot filled from it (task 61 adds the group draft); a draft no longer open does nothing, its card says why.
+    /// bot filled from it, a group draft New group; a draft no longer open does nothing, its card says why.
     #[expect(dead_code, reason = "[Edit] on a proposal card (task 47) calls it")]
     pub(crate) fn edit_draft(&mut self, draft_id: &str, window: &mut Window, cx: &mut Context<Self>) {
         let roster = self.agents.bots.clone();
@@ -442,6 +442,9 @@ impl Desktop {
         if let Some((p, name, soul)) = proposal::open(draft) {
             self.open(Overlay::NewBot, window, cx);
             self.bot_forms.new_bot.update(cx, |f, cx| f.propose(p, name, soul, window, cx));
+        } else if let Some((p, d, name)) = crate::modals::new_group::proposal::open(draft, &roster.bots) {
+            self.bot_groups.form.update(cx, |f, cx| f.propose(p, d, name, window, cx));
+            self.open(Overlay::NewGroup, window, cx);
         }
     }
 

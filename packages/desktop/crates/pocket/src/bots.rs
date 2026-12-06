@@ -2,6 +2,7 @@
 //! making, resetting and deleting a team.
 
 pub(crate) mod first_chat;
+pub(crate) mod groups;
 pub(crate) mod list;
 pub(crate) mod logic;
 mod page;

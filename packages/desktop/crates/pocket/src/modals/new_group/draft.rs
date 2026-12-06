@@ -1,8 +1,6 @@
 //! The New group / Manage members dialog's values, its checks, the request it sends and what pocketd's reply does
 //! to it (Orca's group dialog, with our lead picker in place of its "Replies:"). The dialog only renders it.
 
-#![cfg_attr(not(test), expect(dead_code, reason = "task 61's dialog renders it; this task writes the values and their tests"))]
-
 use crate::bots::reply::message;
 use crate::modals::new_bot::draft::Identity;
 use agents::bots::{BotError, BotInfo, GroupInfo, GroupPatch, NewGroup, OWN_LOGIN_NOT_ACKNOWLEDGED, TemplateInfo, UNKNOWN_BOT};
