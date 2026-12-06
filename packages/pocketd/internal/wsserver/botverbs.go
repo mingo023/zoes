@@ -4,12 +4,14 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"pocketd/internal/bots"
 	"pocketd/internal/botstore"
 	"pocketd/internal/launch"
 	"pocketd/internal/proto"
+	"pocketd/internal/providers"
 )
 
 // botVerb serves the bot verbs to a connection that offers bots.v2; without it they are as unknown as they were
@@ -25,6 +27,9 @@ func (c *conn) botVerb(m proto.ClientMessage) error {
 		c.botDone(m.ID, c.s.updateBot(m))
 	case "bot.delete":
 		c.botDone(m.ID, c.s.Bots.DeleteBot(m.BotID))
+	case "bot.open":
+		w, key := launchWho(c.who), "bot:"+m.BotID+":"+c.key+":"+m.ID
+		go func() { c.botDone(m.ID, c.s.openBot(w, key, m.BotID, "")) }()
 	default:
 		return proto.ErrMalformed
 	}
@@ -153,4 +158,54 @@ func (s *Server) projectID(path string) (string, error) {
 		return id, nil
 	}
 	return "", errUnknownProject
+}
+
+// BotKickoff is the first prompt of a first-run bot's new home chat, so it opens with the bot's greeting; slice F's
+// TurnPrefix adds the first-run rules to this turn.
+const BotKickoff = "Your owner just opened this chat. Greet them and ask what they want from you today."
+
+// opening holds a lock per bot id, so two opens of one bot start one home chat.
+var opening sync.Map
+
+// openBot shows bot id's home chat: a live one stays, else a new chat starts and becomes the bot's home chat. group
+// is the group it is opened through ("" for none), so the run's GitHub identity resolves through it.
+func (s *Server) openBot(w launch.Who, key, id, group string) error {
+	lock, _ := opening.LoadOrStore(id, &sync.Mutex{})
+	lock.(*sync.Mutex).Lock()
+	defer lock.(*sync.Mutex).Unlock()
+	b, err := s.Bots.Bot(id)
+	if err != nil {
+		return err
+	}
+	if b.Terminal != "" && s.Terminals != nil && s.Terminals.Get(b.Terminal) != nil {
+		return nil
+	}
+	r := s.run(w, key, homeChatSpec(b, s.botFolder(b), group))
+	if r.Err != nil {
+		return r.Err
+	}
+	return s.Bots.SetBotTerminal(b.ID, r.TerminalID)
+}
+
+// botFolder is where bot b's home chat runs: its project's main checkout, or, for a bot of no project (or of one no
+// longer listed), its own folder state/bots/<id>.
+func (s *Server) botFolder(b botstore.Bot) string {
+	if b.Project != "" && s.Registry != nil {
+		if path := projectPaths(s.Registry.Load())[b.Project]; path != "" {
+			return path
+		}
+	}
+	return s.Bots.Dir(b.ID)
+}
+
+// homeChatSpec is the launch of bot b's home chat in folder, opened through group ("" for none): a claude chat
+// that runs as b at b's access. A first-run bot's chat opens with the kickoff turn; any other waits for its owner.
+func homeChatSpec(b botstore.Bot, folder, group string) proto.LaunchSpec {
+	prompt := ""
+	if b.FirstRun {
+		prompt = BotKickoff
+	}
+	return proto.LaunchSpec{Project: folder, Checkout: proto.Checkout{Worktree: folder}, Provider: providers.Claude.ID,
+		Access: b.Access, Prompt: prompt, Chat: true,
+		Bot: &bots.Bot{Role: bots.Role(b.TemplateKey), ID: b.ID, Name: b.Name, Kind: botstore.KindChat, Approver: botstore.Owner, Group: group}}
 }

@@ -15,6 +15,9 @@ const groupNotes = "# Notes\n\nWhat this group's bots keep for each other: prefe
 // they never meet the plugin folders extracted beside them (state/bots/software-house-<sha>).
 func BotDir(state, id string) string { return filepath.Join(state, "bots", id) }
 
+// Dir is bot id's own folder in this store's state, state/bots/<id>.
+func (s *Store) Dir(id string) string { return BotDir(s.state, id) }
+
 // SkillsDir is the skills a bot's runs are given, read-only to the bot.
 func SkillsDir(state, id string) string { return filepath.Join(BotDir(state, id), "skills") }
 
