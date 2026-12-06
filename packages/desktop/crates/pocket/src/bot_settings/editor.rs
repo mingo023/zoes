@@ -8,6 +8,7 @@ use agents::bots::Roster;
 use gpui_kit::base::text::TextView;
 use gpui_kit::component::input::{Editor as CodeEditor, EditorState, InputEvent};
 use gpui_kit::component::text::TextViewState;
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use theme::*;
 use ui::{Segment, Variant};
@@ -122,7 +123,7 @@ impl BotSettings {
                 (BotSettingsEvent::ApproveSkill { bot: bot.into(), name: name.clone(), sha }, BotSettingsEvent::RejectSkill { bot: bot.into(), name })
             }
         };
-        let mut emit = |ev: BotSettingsEvent| {
+        let emit = |ev: BotSettingsEvent| {
             cx.listener(move |this: &mut Self, _: &ClickEvent, _, cx| {
                 cx.emit(ev.clone());
                 this.back(cx);
