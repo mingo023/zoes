@@ -122,3 +122,106 @@ VALUES ('team-onmain', 'p1', 'software-house', 'agent-2', 'term-2', 12, 0)`); er
 		t.Fatalf("after a second start:\n%+v\nwant\n%+v", got, want)
 	}
 }
+
+// A first start cut short while a Team's bots are made (a killed process never runs a later step: here any
+// UPDATE of first_run aborts) still leaves every migrated bot past its first-run setup after the next start.
+func TestBotsMigratedFromATeamStartPastSetupEvenWhenTheFirstStartWasCutShort(t *testing.T) {
+	f := newStore(t)
+	team0181(t, f)
+	if _, err := f.db.Exec(`CREATE TRIGGER crash BEFORE UPDATE OF first_run ON bots BEGIN SELECT RAISE(ABORT, 'crash injected'); END`); err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("first start: %v", MigrateTeams(f.s, softwareHouse(), 9))
+	if _, err := f.db.Exec(`DROP TRIGGER crash`); err != nil {
+		t.Fatal(err)
+	}
+	if err := MigrateTeams(f.s, softwareHouse(), 10); err != nil {
+		t.Fatalf("the next start: %v", err)
+	}
+	ms, _ := f.s.Members("team-a")
+	if len(ms) != 5 {
+		t.Fatalf("members after the next start = %d, want 5", len(ms))
+	}
+	for _, b := range ms {
+		if b.FirstRun {
+			t.Errorf("%s (%s) is in first run after the next start", b.Name, b.TemplateKey)
+		}
+	}
+}
+
+// counts is how many groups and bots there are.
+func counts(t *testing.T, f *fixture) (int, int) {
+	t.Helper()
+	gs, err := f.s.Groups()
+	if err != nil {
+		t.Fatal(err)
+	}
+	bs, err := f.s.Bots()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return len(gs), len(bs)
+}
+
+// A Team 009 copied (its frozen teams row stays, as on a real upgrade) that the owner deletes stays deleted: the
+// next start makes no group and no bots.
+func TestAMigratedTeamTheOwnerDeletedStaysDeletedAfterTheNextStart(t *testing.T) {
+	f := newStore(t)
+	if _, err := f.db.Exec(`INSERT INTO teams (id, project_id, kind, pm, terminal, created_at, position)
+VALUES ('team-a', 'p1', 'software-house', 'agent-1', 'term-1', 3, 0)`); err != nil {
+		t.Fatal(err)
+	}
+	team0181(t, f)
+	for _, now := range []int64{9, 10} {
+		if err := MigrateTeams(f.s, softwareHouse(), now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if gs, bs := counts(t, f); gs != 1 || bs != 5 {
+		t.Fatalf("after two starts: %d groups, %d bots, want one set (1, 5)", gs, bs)
+	}
+	if err := f.s.DeleteGroup("team-a"); err != nil {
+		t.Fatal(err)
+	}
+	_, before := counts(t, f)
+	if err := MigrateTeams(f.s, softwareHouse(), 11); err != nil {
+		t.Fatal(err)
+	}
+	if gs, bs := counts(t, f); gs != 0 || bs != before {
+		t.Fatalf("after the next start: %d groups, %d bots, want 0 groups and %d bots", gs, bs, before)
+	}
+}
+
+// A Team adopted after a rollback is adopted once: a start cut short before its migration was recorded leaves one
+// set of bots after the next start, and once the owner deletes it the start after that does not bring it back.
+func TestATeamAdoptedAfterARollbackIsAdoptedOnceAndStaysDeleted(t *testing.T) {
+	f := newStore(t)
+	if _, err := f.db.Exec(`INSERT INTO teams (id, project_id, kind, pm, terminal, created_at, position)
+VALUES ('team-onmain', 'p1', 'software-house', 'agent-2', 'term-2', 12, 0)`); err != nil {
+		t.Fatal(err)
+	}
+	if err := MigrateTeams(f.s, softwareHouse(), 13); err != nil {
+		t.Fatal(err)
+	}
+	want := snapshot(t, f)
+	// Cut short after the group was made, before its migration was recorded.
+	if _, err := f.db.Exec(`DELETE FROM meta WHERE key = ?`, metaTeamPrefix+"team-onmain"); err != nil {
+		t.Fatal(err)
+	}
+	if err := MigrateTeams(f.s, softwareHouse(), 14); err != nil {
+		t.Fatal(err)
+	}
+	if got := snapshot(t, f); !reflect.DeepEqual(got, want) {
+		t.Fatalf("after the next start:\n%+v\nwant\n%+v", got, want)
+	}
+	if err := f.s.DeleteGroup("team-onmain"); err != nil {
+		t.Fatal(err)
+	}
+	_, before := counts(t, f)
+	if err := MigrateTeams(f.s, softwareHouse(), 15); err != nil {
+		t.Fatal(err)
+	}
+	if gs, bs := counts(t, f); gs != 0 || bs != before {
+		t.Fatalf("after the owner deleted it and pocketd started again: %d groups, %d bots, want 0 groups and %d bots", gs, bs, before)
+	}
+}
