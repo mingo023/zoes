@@ -13,7 +13,7 @@ pub(crate) use rename::Named;
 
 use super::roster::{self, BotAction, Entry, GroupAction, GroupRow, NewItem};
 use crate::desktop::Desktop;
-use crate::desktop::chrome::{Confirm, HEADER, Screen, drag_area};
+use crate::desktop::chrome::{Confirm, Screen};
 use agents::bots::{BotInfo, BotPatch, GroupPatch};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -232,8 +232,6 @@ impl Render for BotList {
             .flex()
             .flex_col()
             .when(!self.frame.washed, |d| d.bg(nav_fill()))
-            .child(drag_area(div()).flex_none().h(px(HEADER)))
-            .child(div().flex_none().h(px(0.5)).bg(SEPARATOR))
             .child(div().flex_none().px(px(6.)).pt(px(6.)).child(head))
             .child(div().id("bot-list-scroll").flex_1().min_h_0().overflow_y_scroll().px(px(6.)).pb(px(12.)).child(body))
             .child(div().absolute().top_0().bottom_0().right_0().w(px(0.5)).bg(SEPARATOR))

@@ -16,7 +16,7 @@ pub(crate) mod sessions;
 mod tree_card;
 
 use crate::desktop::Desktop;
-use crate::desktop::chrome::{Column, Layout, Overlay, RAIL, RowMenu, Screen, Side, id, state};
+use crate::desktop::chrome::{Column, HEADER, Layout, Overlay, RAIL, RowMenu, Screen, Side, id, state};
 use crate::desktop::project::Placement;
 use crate::git_ui::pull_requests;
 use crate::glide::Glide;
@@ -40,7 +40,7 @@ use crate::spaces::theme_card::ThemeCard;
 use crate::status::{self, Card};
 use crate::util::{ago_long, basename, now_ms};
 use agents::Agents;
-use aside::{AsideFrame, CardFrame, RowMark, SidebarEvent, Tools, TreeFrame};
+use aside::{AsideFrame, Body, CardFrame, RowMark, SidebarEvent, Tools, TreeFrame};
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -485,19 +485,26 @@ impl Desktop {
     pub(crate) fn lead(&self, window: &Window, cx: &mut Context<Self>) -> Div {
         let (at, wide) = (self.sidebar.read(cx).lead.at(), self.aside_width());
         let out = at > 0.;
-        // Bots on a bots.v2 pocketd swaps the Projects sidebar for the bot list; the rail stays.
+        // Bots on a bots.v2 pocketd swaps the Projects sidebar for the bot list; the rail and the sidebar's stretch of the
+        // title bar stay.
         let listed = self.bots_listed();
         if out {
             self.sync_rail(cx);
             if listed {
+                self.sync_aside_head(cx);
                 self.sync_bot_list(cx);
             } else {
                 self.sync_aside(cx);
             }
         }
         let rail = div().flex_none().h_full().child(region::cached(&self.sidebar.read(cx).rail, region::column(RAIL)));
-        let column =
-            if listed { region::cached(&self.bot_screens.bot_list, region::column(wide)) } else { region::cached(&self.sidebar, region::column(wide)) };
+        let column = if listed {
+            let head = region::cached(&self.sidebar, StyleRefinement::default().w(px(wide)).flex_none().h(px(HEADER)));
+            let list = region::cached(&self.bot_screens.bot_list, StyleRefinement::default().w(px(wide)).flex_1().min_h_0());
+            div().w(px(wide)).h_full().flex().flex_col().child(head).child(list).into_any_element()
+        } else {
+            region::cached(&self.sidebar, region::column(wide))
+        };
         let side = div().flex_none().h_full().child(column);
         div()
             .relative()
@@ -525,11 +532,20 @@ impl Desktop {
         let space = self.space();
         self.space_header_set(&space, cx);
         self.projects_header(cx);
-        let frame = self.placed(cx, |cx| self.aside_frame(&space, cx));
+        let frame = self.placed(cx, |cx| self.aside_frame(&space, false, cx));
         self.sidebar.update(cx, |s, cx| s.set_frame(frame, cx));
     }
 
-    fn aside_frame(&self, space: &Space, cx: &mut Context<Self>) -> AsideFrame {
+    /// Hands the sidebar only what its stretch of the title bar shows, drawn over the bot list.
+    fn sync_aside_head(&self, cx: &mut Context<Self>) {
+        let space = self.space();
+        self.space_header_set(&space, cx);
+        let frame = self.placed(cx, |cx| self.aside_frame(&space, true, cx));
+        self.sidebar.update(cx, |s, cx| s.set_frame(frame, cx));
+    }
+
+    /// `head_only` leaves out the lists, which the title bar's stretch doesn't show.
+    fn aside_frame(&self, space: &Space, head_only: bool, cx: &mut Context<Self>) -> AsideFrame {
         let reduce_motion = cx.reduce_motion();
         let locked = self.locked_space().is_some();
         // A locked header hides the filter field, so its query mustn't keep filtering.
@@ -539,9 +555,9 @@ impl Desktop {
             seam: self.overlay.is_none(),
             washed: self.wash().is_some(),
             reduce_motion,
-            scratch: self.scratch_frame(&query, space, cx),
+            scratch: if head_only { None } else { self.scratch_frame(&query, space, cx) },
             locked,
-            body: self.body_frame(&query, space, cx),
+            body: if head_only { Body::Empty(None) } else { self.body_frame(&query, space, cx) },
             slide: self.spaces.sliding(Instant::now()).filter(|_| !reduce_motion && !self.capturing),
             unwashing: self.unwashing(cx),
             collapse: self.layout == Layout::Sidebars || self.sidebar.read(cx).lead.at() > 0.,
@@ -554,6 +570,7 @@ impl Desktop {
             update: self.updates.update.clone(),
             star: self.star.read(cx).visible().then(|| self.star.clone()),
             menu: self.row_menu.as_ref().filter(|m| !matches!(m, RowMenu::Session(_))).and(self.menu_frame(cx)),
+            head_only,
         }
     }
 
