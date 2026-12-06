@@ -71,11 +71,11 @@ impl Col {
     /// What it says while it holds nothing.
     pub(crate) fn hint(self) -> &'static str {
         match self {
-            Col::Todo => "Nothing waiting. Press N to add a ticket.",
+            Col::Todo => "Nothing to do. Press N to add a ticket.",
             Col::Queued => "Starts wait here when every slot is working.",
-            Col::Working => "No agent is running. Start a ticket from To do.",
+            Col::Working => "No agent at work. Start a ticket from To do.",
             Col::NeedsYou => "Nothing needs you right now.",
-            Col::Done => "Finished runs land here, ready for a PR.",
+            Col::Done => "Done runs land here, ready for a PR.",
             Col::InReview => "Open pull requests show up here.",
             Col::Merged => "Merged work collects here.",
             Col::Closed => "Closed tickets show up here.",

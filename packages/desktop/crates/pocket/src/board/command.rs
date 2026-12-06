@@ -257,7 +257,7 @@ impl Desktop {
             }
         }
         choices.truncate(9);
-        let label = if words.is_empty() { "Needs attention" } else { "Tickets" };
+        let label = if words.is_empty() { "Needs you" } else { "Tickets" };
         [("Actions", choices), (label, found)].into_iter().filter(|(_, rows)| !rows.is_empty()).collect()
     }
 

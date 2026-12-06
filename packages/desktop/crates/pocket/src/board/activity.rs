@@ -241,7 +241,7 @@ impl Board {
                 let (label, agent) = match column(ticket) {
                     Col::Queued => ("Queued", false),
                     Col::NeedsYou => ("Needs you", true),
-                    Col::Done | Col::InReview => ("Finished", true),
+                    Col::Done | Col::InReview => ("Done", true),
                     Col::Merged => ("Merged", false),
                     Col::Closed => ("Closed", false),
                     _ => ("Ticket updated", false),
