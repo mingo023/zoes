@@ -446,7 +446,6 @@ impl Desktop {
     }
 
     /// Takes pocketd's reply when it answers the New bot form's request; false leaves it to the bots.v2 error toasts.
-    #[expect(dead_code, reason = "U5's on_bot_reply (task 59) hands it pocketd's bot replies")]
     pub(crate) fn bot_form_reply(&mut self, request: &str, error: Option<&BotError>, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let form = self.bot_forms.new_bot.clone();
         let name = form.read(cx).name(cx);

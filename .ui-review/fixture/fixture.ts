@@ -1563,9 +1563,21 @@ const botLists = (ws: { send(s: string): unknown }) => {
   ws.send(JSON.stringify({ type: "bot.list", bots: BOT_LIST }));
   ws.send(JSON.stringify({ type: "group.list", groups: GROUP_LIST }));
 };
+// Refusals the bot screens' error states are captured against: a group, bot or draft id ending "_gone" is unknown.
+const refused = (
+  ws: { send(s: string): unknown },
+  f: { type: string; id: string; botId?: string; groupId?: string; draftId?: string },
+): boolean => {
+  const gone = (id?: string) => !!id && id.endsWith("_gone");
+  const code = gone(f.groupId) ? "unknown_group" : gone(f.botId) ? "unknown_bot" : gone(f.draftId) ? "draft_gone" : "";
+  if (!code) return false;
+  ws.send(JSON.stringify({ type: "error", id: f.id, code, message: `${code} (fixture)` }));
+  return true;
+};
 // The bots.v2 verbs: every one is acked; a pause, a resume, a delete or a connector change changes the lists, which
 // go out again. A connector named "…_gone" is refused, as pocketd refuses a config of no known type.
 const botVerb = (ws: { send(s: string): unknown }, f: { type: string; id: string; botId?: string; groupId?: string; name?: string; patch?: { paused?: boolean; name?: string } }) => {
+  if (refused(ws, f)) return;
   if (f.type === "template.list") {
     ws.send(JSON.stringify({ type: "template.list", id: f.id, templates: BOT_TEMPLATES }));
     return;

@@ -267,6 +267,11 @@ impl Desktop {
                 self.on_hosts(ev, window, cx)
             }
             ev @ (Event::Creating { .. } | Event::Progress { .. } | Event::Created { .. } | Event::CreateFailed { .. }) => self.on_launch(ev, window, cx),
+            Event::BotDone(request) => self.on_bot_reply(&request, None, window, cx),
+            Event::BotError(e) => {
+                let request = e.request.clone();
+                self.on_bot_reply(&request, Some(&e), window, cx);
+            }
             Event::SettingsFailed(message)
             | Event::AutomationError(message)
             | Event::BoardError(message)

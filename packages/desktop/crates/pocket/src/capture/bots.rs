@@ -6,6 +6,7 @@ use crate::bot_home::logic::BotSide;
 use crate::desktop::chrome::Overlay;
 use crate::modals::new_bot::Menu;
 use crate::modals::new_bot::draft::Identity;
+use agents::bots::BotError;
 use gpui_kit::*;
 use theme::PIXEL_PACK;
 
@@ -109,5 +110,12 @@ pub(super) const STEPS: &[(&str, Step)] = &[
             f.fill("Taken", "", window, cx);
             f.submit(cx);
         });
+    }),
+    // The fixture refuses a group id ending "_gone" with unknown_group: the toast comes through the wire.
+    ("bots-error-gone-group", |d, _, _| _ = d.outbox.local.group_open("grp_gone")),
+    // A refusal with no code and no words: Orca's fallback line.
+    ("bots-error-fallback", |d, window, cx| {
+        let e = BotError { request: "botreq-capture".into(), code: "spawn_failed".into(), ..Default::default() };
+        d.on_bot_reply("botreq-capture", Some(&e), window, cx);
     }),
 ];
