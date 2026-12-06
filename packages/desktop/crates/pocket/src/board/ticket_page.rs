@@ -113,18 +113,9 @@ impl Board {
         (crumb, right)
     }
 
-    fn detail_action(
-        &self,
-        ticket: &Ticket,
-        id: &'static str,
-        variant: Variant,
-        icon: Option<&str>,
-        label: impl Into<SharedString>,
-        action: Action,
-        cx: &mut Context<Self>,
-    ) -> Stateful<Div> {
+    fn detail_action(&self, ticket: &Ticket, button: Stateful<Div>, action: Action, cx: &mut Context<Self>) -> Stateful<Div> {
         let ticket_id = ticket.id.clone();
-        ui::button(id, variant, icon, label.into()).on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
+        button.on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
             cx.emit(BoardEvent::Action { action, id: ticket_id.clone() });
         }))
     }
@@ -144,17 +135,17 @@ impl Board {
             }
             Col::Working if opens(ticket, extra.reach).is_some() => {
                 let label = if extra.reach.session { "Open session" } else { "Open worktree" };
-                Some(self.detail_action(ticket, "detail-open-session", Variant::Primary, Some("external"), label, Action::Open, cx))
+                Some(self.detail_action(ticket, ui::button("detail-open-session", Variant::Primary, Some("external"), label), Action::Open, cx))
             }
             Col::Done if opens(ticket, extra.reach).is_some() => {
-                Some(self.detail_action(ticket, "detail-create-pr", Variant::Primary, Some("pull-request"), "Create PR", Action::CreatePr, cx))
+                Some(self.detail_action(ticket, ui::button("detail-create-pr", Variant::Primary, Some("pull-request"), "Create PR"), Action::CreatePr, cx))
             }
             Col::InReview => extra.pr.as_ref().map(|pr| {
                 let id = ticket.id.clone();
                 ui::button("detail-open-pr", Variant::Primary, Some("external"), format!("Open PR #{}", pr.number))
                     .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(BoardEvent::Detail(DetailEvent::OpenPr(id.clone())))))
             }),
-            Col::Closed => Some(self.detail_action(ticket, "detail-restore", Variant::Primary, Some("redo"), "Restore", Action::Restore, cx)),
+            Col::Closed => Some(self.detail_action(ticket, ui::button("detail-restore", Variant::Primary, Some("redo"), "Restore"), Action::Restore, cx)),
             _ => None,
         };
         let secondary =
@@ -166,7 +157,7 @@ impl Board {
                     ))
                 }
                 Col::Working if extra.reach.session => {
-                    Some(self.detail_action(ticket, "detail-stop", Variant::Secondary, Some("stop"), "Stop agent", Action::Stop, cx))
+                    Some(self.detail_action(ticket, ui::button("detail-stop", Variant::Secondary, Some("stop"), "Stop agent"), Action::Stop, cx))
                 }
                 Col::Queued => Some(
                     ui::button("detail-back-todo", Variant::Secondary, None, "Move back to To do")

@@ -46,7 +46,7 @@ impl Composer {
             }),
             cx.subscribe(&description, |_, _, _: &InputEvent, cx| cx.notify()),
             cx.subscribe_in(&description, window, |_, input, edits: &InputEditsEvent, window, cx| {
-                crate::composer::rich::rich_typed(&input, edits, window, cx);
+                crate::composer::rich::rich_typed(input, edits, window, cx);
             }),
         ];
         (Self { title, description, picks: Picks::new(Values::new_in(String::new())), open: false, more: false, restored: false, missing_title: false }, subs)
@@ -368,7 +368,7 @@ impl Board {
 }
 
 fn compose_keys(keys: &str) -> Div {
-    div().flex().items_center().gap(px(3.)).children(keys.split_whitespace().map(|key| kbd(key)))
+    div().flex().items_center().gap(px(3.)).children(keys.split_whitespace().map(kbd))
 }
 
 impl Desktop {

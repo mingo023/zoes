@@ -15,8 +15,10 @@ pub(super) fn input(window: &mut Window, cx: &mut Context<TextareaState>, rows: 
     TextareaState::new(window, cx).placeholder(DESCRIPTION_PLACEHOLDER).auto_grow(rows, max_rows).decorate(|text| markdown_decorations(text).collect())
 }
 
+type Format = fn(&str, Range<usize>) -> Edit;
+
 pub(super) fn editor(input: &Entity<TextareaState>, cx: &mut Context<Board>) -> Div {
-    let controls: [(&str, AnyElement, fn(&str, Range<usize>) -> Edit); 5] = [
+    let controls: [(&str, AnyElement, Format); 5] = [
         ("Bold", div().font_weight(FontWeight::BOLD).child("B").into_any_element(), |text, selection| rich::toggle(text, selection, "**")),
         ("Italic", div().italic().child("I").into_any_element(), |text, selection| rich::toggle(text, selection, "_")),
         ("Inline code", icon("code", 13., TEXT_2).into_any_element(), |text, selection| rich::toggle(text, selection, "`")),

@@ -927,6 +927,7 @@ mod tests {
             number: 0,
             priority: 0,
             labels: Vec::new(),
+            picked: String::new(),
         }
     }
 
@@ -957,7 +958,7 @@ mod tests {
         use Action::*;
         let reach = Reach::default();
         let todo = menu_items(&ticket("a", State::Todo, Status::None), reach, false);
-        assert_eq!(todo, vec![Start, Edit, Priority, Agent, Project, Labels, Select, Separator, Delete]);
+        assert_eq!(todo, vec![Start, Edit, Priority, Agent, Project, Labels, Select, Separator, Close, Delete]);
         let working = menu_items(&live(Status::Working), Reach { session: true, tree: false }, false);
         assert!(working.contains(&Priority) && !working.contains(&Agent) && !working.contains(&Project));
     }
@@ -1255,8 +1256,8 @@ mod tests {
         let tickets = [ticket("a", State::Todo, Status::None), ticket("c", State::Closed, Status::Idle)];
         let columns = arrange(&tickets, &Filters::default(), Order::Activity);
         assert_eq!(rows(&columns, Tab::All, false, &FOLDED, false), vec![Row::Head(Col::Todo), Row::Ticket(Slot { col: Col::Todo, pos: 0, index: 0 })]);
-        assert_eq!(rows(&columns, Tab::All, true, &FOLDED).len(), 4);
-        assert!(rows(&columns, Tab::Active, true, &FOLDED).is_empty());
+        assert_eq!(rows(&columns, Tab::All, true, &FOLDED, false).len(), 4);
+        assert!(rows(&columns, Tab::Active, true, &FOLDED, false).is_empty());
     }
 
     #[test]
@@ -1377,11 +1378,11 @@ mod tests {
     }
 
     #[test]
-    fn s_p_and_a_open_a_menu_and_space_opens_the_ticket() {
+    fn s_p_and_a_open_a_menu_and_space_peeks_at_the_ticket() {
         assert_eq!(board_key("s", false, false), Some(Key::Menu(Action::SetStatus)));
         assert_eq!(board_key("p", false, false), Some(Key::Menu(Action::Priority)));
         assert_eq!(board_key("a", false, false), Some(Key::Menu(Action::Agent)));
-        assert_eq!(board_key("space", false, false), Some(Key::Open));
+        assert_eq!(board_key("space", false, false), Some(Key::Peek));
         assert_eq!(board_key("p", false, true), None);
     }
 

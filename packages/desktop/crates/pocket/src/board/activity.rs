@@ -91,8 +91,10 @@ pub(super) struct Activity {
     /// Each previewed image's size in pixels, `None` when it can't be read.
     sizes: HashMap<PathBuf, Option<(f32, f32)>>,
     /// Where each comment image was last drawn, by its group and place in it.
-    thumbs: Rc<RefCell<HashMap<(SharedString, usize), Bounds<Pixels>>>>,
+    thumbs: Rc<RefCell<Thumbs>>,
 }
+
+type Thumbs = HashMap<(SharedString, usize), Bounds<Pixels>>;
 
 impl Activity {
     pub(super) fn new(window: &mut Window, cx: &mut Context<Board>) -> Self {
@@ -279,7 +281,7 @@ impl Board {
                     cx.notify();
                 }))
         });
-        let empty = rows.is_empty().then(|| match filter {
+        let empty = rows.is_empty().then_some(match filter {
             Filter::Comments if !activity.offered => "Comments require an updated pocketd.",
             Filter::Comments => "No comments yet.",
             Filter::Agents => "No agent activity yet.",

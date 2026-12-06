@@ -45,7 +45,7 @@ impl Form {
             cx.subscribe(&title, |this, _, ev: &InputEvent, cx| this.ticket_page_typed(ev, cx)),
             cx.subscribe(&prompt, |this, _, ev: &InputEvent, cx| this.ticket_page_typed(ev, cx)),
             cx.subscribe_in(&prompt, window, |_, input, edits: &InputEditsEvent, window, cx| {
-                crate::composer::rich::rich_typed(&input, edits, window, cx);
+                crate::composer::rich::rich_typed(input, edits, window, cx);
             }),
             cx.subscribe(&reply, |_, _, _: &InputEvent, cx| cx.notify()),
             cx.subscribe(&activity.input, |_, _, _: &InputEvent, cx| cx.notify()),

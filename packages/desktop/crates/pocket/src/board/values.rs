@@ -213,6 +213,7 @@ mod tests {
             number: 0,
             priority: 0,
             labels: Vec::new(),
+            picked: String::new(),
         }
     }
 
