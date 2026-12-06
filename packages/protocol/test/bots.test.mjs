@@ -56,7 +56,6 @@ test("a group list decodes its members, and a group missing its required fields 
         name: "Software house",
         project: "/Users/me/dev/pocket",
         template: "software-house",
-        leadBotId: "bot-1",
         githubIdentity: "",
         members: ["bot-1", "bot-2"],
         createdAt: 1,
@@ -116,12 +115,11 @@ test("every bots.v2 Phase 1 client verb decodes", () => {
     { type: "bot.file.write", id: "r1", botId: "bot_a", path: "SOUL.md", content: "I watch rankings.", baseRevision: "" },
     { type: "bot.skill.approve", id: "r1", botId: "bot_a", name: "weekly-report", sha: "abc" },
     { type: "bot.skill.reject", id: "r1", botId: "bot_a", name: "weekly-report" },
-    { type: "group.create", id: "r1", name: "SEO desk", project: "/Users/me/site", members: ["bot_a", "bot_b"], leadBotId: "bot_b", githubIdentity: "owner", ackOwnLogin: true },
+    { type: "group.create", id: "r1", name: "SEO desk", project: "/Users/me/site", members: ["bot_a", "bot_b"], githubIdentity: "owner", ackOwnLogin: true },
     { type: "group.create", id: "r2", name: "Software house", template: "software-house", omit: ["designer"], githubIdentity: "app" },
-    { type: "group.update", id: "r1", groupId: "grp_a", patch: { name: "Desk", members: ["bot_a"], leadBotId: "", githubIdentity: "app" } },
+    { type: "group.update", id: "r1", groupId: "grp_a", patch: { name: "Desk", members: ["bot_a"], githubIdentity: "app" } },
     { type: "group.delete", id: "r1", groupId: "grp_a" },
-    { type: "group.open", id: "r1", groupId: "grp_a" },
-    { type: "draft.accept", id: "r1", draftId: "drf_a", edits: { group: { name: "SEO desk", members: [{ key: "lead", botId: "bot_a" }, { key: "scout", bot: scout }], lead: "scout" } } },
+    { type: "draft.accept", id: "r1", draftId: "drf_a", edits: { bot: scout } },
     { type: "draft.accept", id: "r2", draftId: "drf_b" },
     { type: "draft.dismiss", id: "r1", draftId: "drf_a" },
     { type: "template.list", id: "r1" },
@@ -133,7 +131,7 @@ test("every bots.v2 Phase 1 client verb decodes", () => {
 });
 
 // What pocketd refuses, the schema refuses too: a patch field it does not know, an identity it does not know, a
-// group with no identity, a write with no base revision.
+// group with no identity, a write with no base revision, and the group lead and group drafts that are gone.
 test("a bots.v2 client message pocketd would refuse does not decode", () => {
   for (const raw of [
     { type: "bot.update", id: "r1", botId: "bot_a", patch: { colour: "red" } },
@@ -142,6 +140,10 @@ test("a bots.v2 client message pocketd would refuse does not decode", () => {
     { type: "group.create", id: "r1", name: "Desk", members: ["bot_a"] },
     { type: "group.update", id: "r1", groupId: "grp_a", patch: { githubIdentity: "" } },
     { type: "bot.file.write", id: "r1", botId: "bot_a", path: "SOUL.md", content: "x" },
+    { type: "group.create", id: "r1", name: "Desk", members: ["bot_a"], leadBotId: "bot_a", githubIdentity: "app" },
+    { type: "group.update", id: "r1", groupId: "grp_a", patch: { leadBotId: "" } },
+    { type: "group.open", id: "r1", groupId: "grp_a" },
+    { type: "draft.accept", id: "r1", draftId: "drf_a", edits: { group: { name: "SEO desk", members: [{ key: "lead", botId: "bot_a" }] } } },
     { type: "bot.file.write", id: "r1", botId: "bot_a", path: "SOUL.md", text: "x", baseRevision: "" },
   ]) {
     assert.ok(Either.isLeft(decodeClient(raw)), JSON.stringify(raw));
@@ -163,27 +165,32 @@ test("bot.file, bot.skills, draft.list and template.list decode", () => {
     drafts: [
       { id: "drf_s", kind: "skill", proposerBotId: "bot_a", status: "open", why: "asked twice", skill: { name: "weekly-report", body: "Every Monday…" }, createdAt: 1, expiresAt: 2 },
       {
-        id: "drf_g",
-        kind: "group",
+        id: "drf_b",
+        kind: "bot",
         proposerBotId: "bot_a",
         status: "accepted",
-        group: { name: "SEO desk", members: [{ key: "lead", botId: "bot_a" }, { key: "scout", bot: { name: "Scout", soul: "", skills: [], connectors: [] } }], lead: "lead" },
-        result: { botIds: ["bot_b"], groupId: "grp_a" },
+        bot: { name: "Scout", soul: "", skills: [], connectors: [] },
+        result: { botIds: ["bot_b"] },
         createdAt: 1,
         expiresAt: 2,
       },
     ],
   });
-  assert.deepEqual(drafts.drafts.map((d) => d.kind), ["skill", "group"]);
-  assert.equal(drafts.drafts[1].result?.groupId, "grp_a");
+  assert.deepEqual(drafts.drafts.map((d) => d.kind), ["skill", "bot"]);
+  assert.deepEqual(drafts.drafts[1].result?.botIds, ["bot_b"]);
+  const groupDraft = { id: "drf_g", kind: "group", proposerBotId: "bot_a", status: "open", group: { name: "SEO desk", members: [] }, createdAt: 1, expiresAt: 2 };
+  assert.ok(Either.isLeft(decode({ type: "draft.list", drafts: [groupDraft] })));
+  assert.ok(Either.isLeft(decode({ type: "draft.list", drafts: [{ id: "drf_b", kind: "bot", proposerBotId: "bot_a", status: "accepted", result: { botIds: [], groupId: "grp_a" }, createdAt: 1, expiresAt: 2 }] })));
+  assert.ok(Either.isLeft(decode({ type: "group.list", groups: [{ id: "g", name: "G", leadBotId: "bot_a", githubIdentity: "", members: [], createdAt: 1 }] })));
   const templates = ok({
     type: "template.list",
     id: "r1",
-    templates: [{ id: "software-house", name: "Software house", source: "builtin", lead: "pm", githubIdentity: "app", members: [{ key: "pm", name: "PM", model: "opus", skills: ["triage"] }], connectors: ["jira"], automations: 1 }],
+    templates: [{ id: "software-house", name: "Software house", source: "builtin", githubIdentity: "app", members: [{ key: "pm", name: "PM", model: "opus", skills: ["triage"] }], connectors: ["jira"], automations: 1 }],
   });
   assert.equal(templates.templates[0].members[0].key, "pm");
   assert.deepEqual([templates.templates[0].members[0].skills, templates.templates[0].connectors, templates.templates[0].automations], [["triage"], ["jira"], 1]);
   assert.ok(ok({ type: "template.list", templates: [] }));
+  assert.ok(Either.isLeft(decode({ type: "template.list", templates: [{ id: "t", name: "T", source: "user", lead: "pm", githubIdentity: "app", members: [], connectors: [], automations: 0 }] })));
 });
 
 // summary.bot carries the bot id beside its role, name and team; a session saved before bots had ids has none.

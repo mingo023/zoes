@@ -46,7 +46,6 @@ export const GroupInfo = Schema.Struct({
   name: Schema.String,
   project: Schema.optional(Schema.String),
   template: Schema.optional(Schema.String),
-  leadBotId: Schema.optional(Schema.String),
   githubIdentity: Schema.String,
   members: Schema.Array(Schema.String),
   createdAt: Schema.Number,
@@ -88,11 +87,10 @@ export const BotPatch = Schema.Struct({
 });
 export type BotPatch = typeof BotPatch.Type;
 
-/** group.update's change: `members` replaces the list in order; `leadBotId: ""` leaves the group with no lead. */
+/** group.update's change: `members` replaces the list in order. */
 export const GroupPatch = Schema.Struct({
   name: Schema.optional(Schema.String),
   members: Schema.optional(Schema.Array(Schema.String)),
-  leadBotId: Schema.optional(Schema.String),
   githubIdentity: Schema.optional(GroupIdentity),
 });
 export type GroupPatch = typeof GroupPatch.Type;
@@ -110,38 +108,21 @@ export const BotDraft = Schema.Struct({
 });
 export type BotDraft = typeof BotDraft.Type;
 
-/** A proposed group's member: an existing bot (`botId`) or a new one (`bot`). `key` names it inside the draft. */
-export const DraftMember = Schema.Struct({
-  key: Schema.String,
-  botId: Schema.optional(Schema.String),
-  bot: Schema.optional(BotDraft),
-});
-export type DraftMember = typeof DraftMember.Type;
-
-/** A group a bot proposed; `lead` is a member's key. */
-export const GroupDraft = Schema.Struct({
-  name: Schema.String,
-  members: Schema.Array(DraftMember),
-  lead: Schema.optional(Schema.String),
-});
-export type GroupDraft = typeof GroupDraft.Type;
-
-/** A draft's content, exactly one of `bot`, `group`, `skill`; draft.accept's `edits` replace it whole. */
+/** A draft's content, exactly one of `bot`, `skill`; draft.accept's `edits` replace it whole. */
 export const DraftBody = Schema.Struct({
   bot: Schema.optional(BotDraft),
-  group: Schema.optional(GroupDraft),
   skill: Schema.optional(SkillDraft),
 });
 export type DraftBody = typeof DraftBody.Type;
 
 /** What draft.accept made; absent while the draft is open. */
-export const DraftResult = Schema.Struct({ botIds: Schema.Array(Schema.String), groupId: Schema.optional(Schema.String) });
+export const DraftResult = Schema.Struct({ botIds: Schema.Array(Schema.String) });
 export type DraftResult = typeof DraftResult.Type;
 
 /**
- * A draft as the owner sees it. `kind` (bot, group, skill) and `status` (open, accepted, dismissed, expired) are plain
- * strings so a later one never breaks a decode. `result` is what accept made: the new bots' ids (for a skill, the bot
- * that got it) and the new group's id.
+ * A draft as the owner sees it. `kind` (bot, skill) and `status` (open, accepted, dismissed, expired) are plain
+ * strings so a later one never breaks a decode. `result` is what accept made: the new bot's id (for a skill, the bot
+ * that got it).
  */
 export const DraftInfo = Schema.Struct({
   id: Schema.String,
@@ -150,7 +131,6 @@ export const DraftInfo = Schema.Struct({
   status: Schema.String,
   why: Schema.optional(Schema.String),
   bot: Schema.optional(BotDraft),
-  group: Schema.optional(GroupDraft),
   skill: Schema.optional(SkillDraft),
   result: Schema.optional(DraftResult),
   createdAt: Schema.Number,
@@ -172,15 +152,13 @@ export const TemplateMemberInfo = Schema.Struct({
 export type TemplateMemberInfo = typeof TemplateMemberInfo.Type;
 
 /**
- * A template as the gallery shows it; `source` is builtin or user, `lead` a member key, `connectors` the MCP servers
- * its members come with (by name), `automations` how many automations it defines.
+ * A template as the gallery shows it; `source` is builtin or user, `connectors` the MCP servers its members come with (by name), `automations` how many automations it defines.
  */
 export const TemplateInfo = Schema.Struct({
   id: Schema.String,
   name: Schema.String,
   source: Schema.String,
   description: Schema.optional(Schema.String),
-  lead: Schema.optional(Schema.String),
   githubIdentity: Schema.String,
   members: Schema.Array(TemplateMemberInfo),
   connectors: Schema.Array(Schema.String),
@@ -228,13 +206,11 @@ export const BotClient = [
     omit: Schema.optional(Schema.Array(Schema.String)),
     project: Schema.optional(Schema.String),
     members: Schema.optional(Schema.Array(Schema.String)),
-    leadBotId: Schema.optional(Schema.String),
     githubIdentity: GroupIdentity,
     ackOwnLogin: Schema.optional(Schema.Boolean),
   }),
   Schema.Struct({ type: Schema.Literal("group.update"), ...GroupRef, patch: GroupPatch, ackOwnLogin: Schema.optional(Schema.Boolean) }),
   Schema.Struct({ type: Schema.Literal("group.delete"), ...GroupRef }),
-  Schema.Struct({ type: Schema.Literal("group.open"), ...GroupRef }),
   Schema.Struct({ type: Schema.Literal("draft.accept"), id: Schema.String, draftId: Schema.String, edits: Schema.optional(DraftBody) }),
   Schema.Struct({ type: Schema.Literal("draft.dismiss"), id: Schema.String, draftId: Schema.String }),
   Schema.Struct({ type: Schema.Literal("template.list"), id: Schema.String }),
