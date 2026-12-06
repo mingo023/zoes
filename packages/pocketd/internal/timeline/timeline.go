@@ -334,6 +334,17 @@ func (t *Timeline) ExpectFrom(text, origin, from string) {
 	t.expected[text] = append(t.expected[text], mark{origin, from})
 }
 
+// Origin is the origin the next user item saying text will carry: the oldest mark Expect left for it, "" for the
+// owner's own prompt. It takes no mark back.
+func (t *Timeline) Origin(text string) string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if marks := t.expected[strings.TrimSpace(text)]; len(marks) > 0 {
+		return marks[0].origin
+	}
+	return ""
+}
+
 func (t *Timeline) unexpect(text string, i int) {
 	marks := t.expected[text]
 	if i < 0 || i >= len(marks) {

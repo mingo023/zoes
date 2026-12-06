@@ -256,14 +256,14 @@ func (bs Bots) noteChanges(run string) error {
 }
 
 // TurnPrefix is the block the next turn sent to the bot run shown in terminal starts with, taking that turn to be
-// the owner's: serve sets Daemon.TurnPrefix to it, and the daemon calls it before each turn it sends a claude chat.
-// TurnPrefixFor says what a turn of another origin is told.
+// the owner's. TurnPrefixFor says what a turn of any origin is told.
 func (bs Bots) TurnPrefix(terminal string) string { return bs.TurnPrefixFor(terminal, orch.OriginUser) }
 
 // TurnPrefixFor is the block a turn of origin (an orch.Origin*; "" is the owner's) sent to the bot run shown in
 // terminal starts with: what changed in its instructions since its session started, once, then, on the owner's
 // turns in the home chat of a bot still in its first-run setup, the first-run rules, at most firstRunTurns times.
-// "" for a session that is no bot, or one with nothing to be told.
+// "" for a session that is no bot, or one with nothing to be told. serve sets Daemon.TurnPrefix to it, and the
+// daemon calls it before each turn it sends a claude chat, with the origin of that turn's timeline mark.
 func (bs Bots) TurnPrefixFor(terminal, origin string) string {
 	if bs.Store == nil || terminal == "" {
 		return ""

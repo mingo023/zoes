@@ -353,7 +353,7 @@ func serve(sock, handed string) error {
 			defer cancel()
 			return apps.Env(ctx, cwd, bot)
 		}, Repo: originRepo(apps)}
-		d.TurnPrefix = l.Bots.TurnPrefix
+		d.TurnPrefix = l.Bots.TurnPrefixFor
 		state.RunBot = l.Bots.RunBot
 	}
 	d.OnPrompt = l.Prompted
