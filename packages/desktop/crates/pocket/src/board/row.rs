@@ -1,4 +1,4 @@
-use super::logic::{Action, Col, Row, Slot, action_field, activity, busy, change_reaches, col_note, column, opens, stuck_head};
+use super::logic::{Action, Col, Row, Slot, action_field, activity, change_reaches, col_note, column, stuck_head};
 use super::parts::{agent_mark, col_heading, note_kind, project_mark};
 use super::{Board, BoardEvent};
 use crate::util::{ago, now_ms};
@@ -10,14 +10,15 @@ use theme::*;
 impl Board {
     fn section_bar(&self, col: Col, cx: &mut Context<Self>) -> Div {
         let n = self.columns[col as usize].len();
-        let add = (col == Col::Todo).then(|| self.add_ticket_button("board-list-add", cx));
+        let add = ui::icon_button_sized(("board-list-add", col as usize), "plus", 28., TEXT_2)
+            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.focus_composer(window, cx)));
         let glyph = if self.folded[col as usize] { "chevron-right" } else { "chevron-down" };
         let fold = ui::icon_button_sized(("board-fold", col as usize), glyph, 18., TEXT_4).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
             this.folded[col as usize] = !this.folded[col as usize];
             cx.emit(BoardEvent::Changed);
             cx.notify();
         }));
-        let taken = if col == Col::Queued { busy(&self.tickets.tickets) } else { 0 };
+        let taken = if col == Col::Queued { self.busy } else { 0 };
         let note = col_note(col, true, taken, self.tickets.limit);
         div()
             .h(px(36.))
@@ -30,9 +31,9 @@ impl Board {
             .border_b_1()
             .border_color(HAIRLINE)
             .child(fold)
-            .child(col_heading(col, n, note))
+            .child(col_heading(col, n, note, self.layout))
             .child(div().flex_1())
-            .children(add)
+            .child(add)
     }
 
     fn section_head(&self, col: Col, cx: &mut Context<Self>) -> AnyElement {
@@ -101,7 +102,7 @@ impl Board {
             .text_size(px(13.))
             .font_weight(FontWeight::MEDIUM)
             .text_color(if col.finished() { TEXT_3 } else { TEXT })
-            .child(t.title.clone());
+            .child(self.mark_search(&t.title));
         let note = self.ticket_note(t, slot).map(|(text, tone)| {
             let kind = note_kind(tone).map(|(_, k, ink)| div().flex_none().font_weight(FontWeight::MEDIUM).text_color(ink).child(k));
             div()
@@ -116,7 +117,7 @@ impl Board {
                 .child(div().min_w_0().truncate().child(text))
         });
         let has_note = note.is_some();
-        let quick = self.ticket_quick(t, slot, cx);
+        let quick = self.ticket_quick(t, col, cx);
         let labels = self.ticket_labels(t);
         let labels = (!labels.is_empty()).then(|| self.row_prop(t, Action::Labels, div().flex().items_center().gap(px(8.)).children(labels), cx));
         let (picked, at_cursor) = (self.selection.picked.contains(&t.id), self.selection.cursor.as_ref() == Some(&t.id));
@@ -136,7 +137,7 @@ impl Board {
             .gap(px(10.))
             .border_b_1()
             .border_color(HAIRLINE)
-            .when(opens(t, self.extra(t).reach).is_some(), |d| d.hover(|s| s.bg(FILL_1)))
+            .hover(|s| s.bg(FILL_1))
             .when(at_cursor, |d| d.bg(FILL_2))
             .when(picked, |d| d.bg(ACCENT_TINT))
             .children((!col.finished()).then(|| self.ticket_check(t, picked, at_cursor, cx)))
@@ -158,6 +159,7 @@ impl Board {
             .children(labels)
             .children(project)
             .children(agent)
+            .children(self.displayed_branch(t))
             .children(
                 props.updated.then(|| div().flex_none().min_w(px(30.)).text_right().text_size(px(11.5)).text_color(TEXT_3).child(ago(activity(t), now_ms()))),
             );
@@ -169,14 +171,55 @@ impl Board {
             self.rows_list.clone(),
             cx.processor(|this, ix, window, cx| match this.rows.get(ix).copied() {
                 Some(Row::Head(col)) => this.section_head(col, cx),
+                Some(Row::Group(i)) => div().w_full().child(this.group_header(i, true, cx)).into_any_element(),
+                Some(Row::Empty(col)) => div()
+                    .w_full()
+                    .pl(px(46.))
+                    .py(px(10.))
+                    .border_b_1()
+                    .border_color(HAIRLINE)
+                    .text_size(px(12.))
+                    .text_color(TEXT_3)
+                    .child(col.hint())
+                    .into_any_element(),
                 Some(Row::Ticket(slot)) => this.ticket_row(slot, window, cx),
                 None => div().into_any_element(),
             }),
         )
         .size_full();
         let top = self.rows_list.logical_scroll_top();
-        let stuck = stuck_head(&self.rows, top.item_ix, top.offset_in_item > px(0.)).map(|col| self.stuck_section(col, cx));
+        let past = top.offset_in_item > px(0.);
+        let stuck = if self.groups.active() {
+            if !past && matches!(self.rows.get(top.item_ix), Some(Row::Group(_))) {
+                None
+            } else {
+                self.rows.iter().take(top.item_ix + 1).rev().find_map(|row| match row {
+                    Row::Group(i) => Some(div().absolute().top_0().left_0().right_0().bg(WINDOW_SOLID).occlude().child(self.group_header(*i, true, cx))),
+                    _ => None,
+                })
+            }
+        } else {
+            stuck_head(&self.rows, top.item_ix, past).map(|col| self.stuck_section(col, cx))
+        };
         div().relative().flex_1().min_h_0().child(rows).children(stuck)
+    }
+
+    pub(super) fn displayed_branch(&self, t: &Ticket) -> Option<Div> {
+        if !self.props.branch {
+            return None;
+        }
+        let branch = self.extra(t).branch.as_deref().filter(|name| !name.is_empty()).unwrap_or(&t.base);
+        (!branch.is_empty()).then(|| {
+            div()
+                .max_w(px(140.))
+                .min_w_0()
+                .flex()
+                .items_center()
+                .gap(px(4.))
+                .text_color(TEXT_3)
+                .child(icon("branch", 11., TEXT_3))
+                .child(div().min_w_0().truncate().font_family(MONO).text_size(px(11.5)).child(branch.to_string()))
+        })
     }
 }
 
