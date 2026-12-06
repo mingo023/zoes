@@ -159,11 +159,10 @@ impl BotSettings {
             card(skill_rows),
         );
 
-        let page = div()
-            .id("bot-settings-root")
-            .track_scroll(&self.scroll)
-            .size_full()
-            .overflow_y_scroll()
+        // The column sits in its own box, as Settings' body does: a flex column that scrolls shrinks its clipped cards to
+        // fit, so the page never scrolls to the last skill.
+        let column = div()
+            .w_full()
             .px(px(14.))
             .py(px(10.))
             .flex()
@@ -175,6 +174,7 @@ impl BotSettings {
             .child(soul)
             .child(access)
             .child(skills);
+        let page = div().id("bot-settings-root").track_scroll(&self.scroll).size_full().overflow_y_scroll().child(column);
 
         div().relative().size_full().child(page).into_any_element()
     }
