@@ -2,7 +2,8 @@
 
 use super::logic::{ACCESSES, Change, EFFORTS, Identity, MODELS, NO_SKILLS, SkillState, identities, shown_identity, skill_rows, skills_title, waiting};
 use super::{BotSettings, BotSettingsEvent, Menu};
-use crate::modals::github_identity::{GithubIdentity, github_identity};
+use crate::bots::roster::face;
+use crate::modals::github_identity::own_login_warning;
 use crate::models::effort_label;
 use crate::settings::{action, card, group, row, titled_with};
 use gpui_kit::component::input::Input;
@@ -33,6 +34,10 @@ impl BotSettings {
             Menu::Model => Change::Model(value),
             Menu::Effort => Change::Effort(value),
             Menu::Access => Change::Access(value),
+            Menu::Identity => {
+                self.ask_own_login(false, cx);
+                Change::Identity(Identity::of(&value))
+            }
         };
         self.change(change, cx);
     }
@@ -40,7 +45,11 @@ impl BotSettings {
     /// A settings button showing the chosen value, opening `menu`'s choices under it.
     fn menu_button(&self, menu: Menu, choices: Vec<(String, String)>, chosen: &str, cx: &mut Context<Self>) -> Div {
         let open = self.menu == Some(menu);
-        let label = div().flex().items_center().gap(px(4.)).child(label_of(&choices, chosen).to_string()).child(icon("chevron-down", 11., TEXT_3));
+        let label = div().flex().items_center().gap(px(4.)).child(div().max_w(px(160.)).truncate().child(label_of(&choices, chosen).to_string())).child(icon(
+            "chevron-down",
+            11.,
+            TEXT_3,
+        ));
         let trigger = ui::popover_trigger(action(menu.id(), label), open, cx.listener(move |this, _: &MouseDownEvent, _, cx| this.open_menu(menu, cx)));
         let wrap = div().relative().child(trigger);
         if !open {
@@ -68,11 +77,9 @@ impl BotSettings {
         let Some(bot) = self.bot.as_deref().and_then(|id| roster.bot(id)) else { return div().into_any_element() };
         let id = bot.id.clone();
         let strings = |xs: &[(&str, &str)]| xs.iter().map(|(v, l)| (v.to_string(), l.to_string())).collect::<Vec<_>>();
-        let face = if bot.avatar.is_empty() {
-            ui::avatar(&bot.name.chars().take(1).collect::<String>().to_uppercase(), 32.).into_any_element()
-        } else {
-            ui::emoji(&bot.avatar, 24.)
-        };
+        // The same face the bot list shows: initials, or its emoji.
+        let f = face(bot);
+        let face = if bot.avatar.is_empty() { ui::avatar(&f, 32.).text_size(px(13.)).into_any_element() } else { ui::emoji(&f, 24.) };
         let header = div()
             .flex()
             .flex_col()
@@ -107,29 +114,25 @@ impl BotSettings {
 
         // While asking about own login, My login shows chosen with its tick; the tick is the owner's yes.
         let chosen = if self.asking_own_login { Identity::Owner } else { shown_identity(bot, &roster.groups) };
-        let block = GithubIdentity {
-            label: "GitHub identity",
-            choices: identities(bot, &roster.groups).into_iter().map(|(i, l)| (i, l.into())).collect(),
-            chosen,
-            own_login: chosen == Identity::Owner,
-            hint: identity_hint(chosen),
-            tick: self.asking_own_login.then_some(("bot-own-login-ack", false)),
-            missing: false,
-        };
+        let choices = identities(bot, &roster.groups).into_iter().map(|(i, l)| (i.wire().to_string(), l)).collect();
         let owner = id.clone();
-        let github = github_identity(
-            block,
-            |this: &mut Self, v, cx| {
-                this.ask_own_login(false, cx);
-                this.change(Change::Identity(v), cx);
-            },
-            move |this: &mut Self, cx| {
-                this.ask_own_login(false, cx);
-                cx.emit(BotSettingsEvent::OwnLogin { bot: owner.clone() });
-            },
-            cx,
-        );
-        let access = group("Access", vec![div().px(px(14.)).py(px(12.)).child(github)]);
+        let warning = (chosen == Identity::Owner).then(|| {
+            own_login_warning(
+                self.asking_own_login.then_some(("bot-own-login-ack", false)),
+                false,
+                move |this: &mut Self, cx| {
+                    this.ask_own_login(false, cx);
+                    cx.emit(BotSettingsEvent::OwnLogin { bot: owner.clone() });
+                },
+                cx,
+            )
+        });
+        let identity = div()
+            .flex()
+            .flex_col()
+            .child(row("GitHub identity", Some(identity_hint(chosen)), self.menu_button(Menu::Identity, choices, chosen.wire(), cx)))
+            .children(warning.map(|w| div().px(px(14.)).pb(px(12.)).child(w)));
+        let access = group("Access", vec![identity]);
 
         let skills = roster.skills.get(&id).map(Vec::as_slice).unwrap_or_default();
         let rows = skill_rows(&id, skills, &roster.drafts);
@@ -150,10 +153,15 @@ impl BotSettings {
                 })
                 .collect()
         };
-        let skills = titled_with(&skills_title(&bot.name), (count > 0).then(|| div().child(ui::count_badge(count))), card(skill_rows));
+        let skills = titled_with(
+            &skills_title(&bot.name),
+            (count > 0).then(|| div().child(ui::count_badge(count).relative().top(px(0.)).right(px(0.)))),
+            card(skill_rows),
+        );
 
         let page = div()
             .id("bot-settings-root")
+            .track_scroll(&self.scroll)
             .size_full()
             .overflow_y_scroll()
             .px(px(14.))

@@ -30,6 +30,7 @@ pub(crate) enum Menu {
     Model,
     Effort,
     Access,
+    Identity,
 }
 
 impl Menu {
@@ -38,6 +39,7 @@ impl Menu {
             Menu::Model => "bot-settings-model",
             Menu::Effort => "bot-settings-effort",
             Menu::Access => "bot-settings-access",
+            Menu::Identity => "bot-settings-identity",
         }
     }
 }
@@ -96,6 +98,8 @@ pub(crate) struct BotSettings {
     pub(crate) name_error: Option<String>,
     pub(crate) menu: Option<Menu>,
     pub(crate) asking_own_login: bool,
+    /// The settings root's scroll, so a capture can show its end.
+    pub(crate) scroll: ScrollHandle,
     _subs: Vec<Subscription>,
 }
 
@@ -123,6 +127,7 @@ impl BotSettings {
             name_error: None,
             menu: None,
             asking_own_login: false,
+            scroll: ScrollHandle::new(),
             _subs: subs,
         }
     }
@@ -167,6 +172,12 @@ impl BotSettings {
 
     pub(crate) fn open_menu(&mut self, menu: Menu, cx: &mut Context<Self>) {
         self.menu = Some(menu);
+        cx.notify();
+    }
+
+    /// Capture: scrolls the settings root to its end.
+    pub(crate) fn scroll_to_end(&mut self, cx: &mut Context<Self>) {
+        self.scroll.scroll_to_bottom();
         cx.notify();
     }
 

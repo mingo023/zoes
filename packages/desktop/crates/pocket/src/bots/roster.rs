@@ -85,7 +85,7 @@ pub(crate) struct GroupRow {
     pub bots: Vec<(String, String)>,
 }
 
-fn face(bot: &BotInfo) -> String {
+pub(crate) fn face(bot: &BotInfo) -> String {
     if bot.avatar.is_empty() { crate::util::initials(&bot.name) } else { bot.avatar.clone() }
 }
 
