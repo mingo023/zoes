@@ -7,7 +7,25 @@ import (
 	"slices"
 
 	"pocketd/internal/botstore"
+	"pocketd/internal/proto"
 )
+
+// connectorVerb serves bot.connector.set and bot.connector.delete to a connection that offers bots.v2, answered as
+// every bot verb is (botDone); the bots.v2 feed sends the changed bot.list.
+func (c *conn) connectorVerb(m proto.ClientMessage) error {
+	if c.s.Bots == nil || !slices.Contains(c.caps, proto.CapBotsV2) {
+		return proto.ErrMalformed
+	}
+	switch m.Type {
+	case "bot.connector.set":
+		c.botDone(m.ID, c.s.setConnector(m.BotID, botstore.Connector{Name: m.Name, Config: m.Config}, m.Secrets))
+	case "bot.connector.delete":
+		c.botDone(m.ID, c.s.deleteConnector(m.BotID, m.Name))
+	default:
+		return proto.ErrMalformed
+	}
+	return nil
+}
 
 // setConnector saves c for botID and its secrets in the secret store. A key c names that secrets leaves out keeps
 // its stored value; a key the connector's old config named and c does not is deleted.
@@ -59,7 +77,7 @@ func (s *Server) deleteConnector(botID, name string) error {
 	return nil
 }
 
-// forgetConnectorSecrets deletes every secret botID's connectors name; A's bot.delete calls it before DeleteBot,
+// forgetConnectorSecrets deletes every secret botID's connectors name; bot.delete calls it before DeleteBot,
 // since the rows cascade with the bot and the secret store does not.
 func (s *Server) forgetConnectorSecrets(botID string) {
 	cs, err := s.Bots.Connectors(botID)

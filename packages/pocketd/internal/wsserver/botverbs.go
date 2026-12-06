@@ -26,6 +26,7 @@ func (c *conn) botVerb(m proto.ClientMessage) error {
 	case "bot.update":
 		c.botDone(m.ID, c.s.updateBot(m))
 	case "bot.delete":
+		c.s.forgetConnectorSecrets(m.BotID)
 		c.botDone(m.ID, c.s.Bots.DeleteBot(m.BotID))
 	case "bot.open":
 		w, key := launchWho(c.who), "bot:"+m.BotID+":"+c.key+":"+m.ID

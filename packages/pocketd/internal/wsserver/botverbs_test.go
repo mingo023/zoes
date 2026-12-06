@@ -92,10 +92,11 @@ type botsHost struct {
 	trashed []string
 }
 
-func newBotsHost(t *testing.T) *botsHost {
+// newBotsHost is a server with a bot store and one listed project, opts applied to it, and a phone on bots.v2.
+func newBotsHost(t *testing.T, opts ...func(*Server)) *botsHost {
 	t.Helper()
 	h := &botsHost{t: t, project: t.TempDir(), state: filepath.Join(t.TempDir(), "state")}
-	_, _, h.p = local(t, peer.OwnerOf(1), func(s *Server) {
+	_, _, h.p = local(t, peer.OwnerOf(1), append([]func(*Server){func(s *Server) {
 		db := dbtest.Open(t, filepath.Join(t.TempDir(), "pocketd.db"))
 		reg, err := registry.Open(db)
 		if err != nil {
@@ -111,7 +112,7 @@ func newBotsHost(t *testing.T) *botsHost {
 			return os.RemoveAll(path)
 		})
 		s.Bots, s.Registry = h.store, reg
-	})
+	}}, opts...)...)
 	helloWith(h.p, proto.CapBotsV2)
 	return h
 }
