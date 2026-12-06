@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 
 	"pocketd/internal/botstore"
@@ -77,17 +78,21 @@ func TestAnOwnerSpeakingBotsV2GetsBotsAndGroupsOnHelloAndAgainAfterAChange(t *te
 }
 
 // A bot's project id goes out as the project's path, its home chat as terminalId, and an id no longer listed as no project.
-func TestABotsProjectIsSentAsItsPath(t *testing.T) {
+func TestABotsProjectIsSentAsItsPathAndItsConnectorsByName(t *testing.T) {
 	paths := projectPaths(registry.File{Projects: []string{"/w/app"}, Repos: map[string]registry.Repo{"/w/app": {ID: "p1"}}})
 	got := botInfos([]botstore.Bot{
 		{ID: "b1", Name: "PM", Project: "p1", Access: "ask", Terminal: "t1", CreatedAt: 1},
 		{ID: "b2", Name: "Old", Project: "p9", Access: "ask", CreatedAt: 2},
-	}, paths)
+	}, paths, nil)
 	if got[0].Project != "/w/app" || got[0].TerminalID != "t1" || got[0].CreatedAt != 1 {
 		t.Fatalf("bot in a listed project = %+v", got[0])
 	}
 	if got[1].Project != "" {
 		t.Fatalf("bot in a project no longer listed = %+v, want no project", got[1])
+	}
+	named := botInfos([]botstore.Bot{{ID: "b1", Name: "PM", Access: "ask"}}, paths, map[string][]string{"b1": {"linear", "files"}})
+	if !reflect.DeepEqual(named[0].Connectors, []string{"linear", "files"}) || got[0].Connectors != nil {
+		t.Fatalf("connectors = %v and %v", named[0].Connectors, got[0].Connectors)
 	}
 	groups := groupInfos([]botstore.Group{{ID: "g1", Name: "Crew", Project: "p1", LeadBot: "b1"}}, map[string][]string{"g1": {"b1"}}, paths)
 	if groups[0].Project != "/w/app" || groups[0].LeadBotID != "b1" || len(groups[0].Members) != 1 {
@@ -100,7 +105,7 @@ func TestABotsAvatarAndFirstRunAreSent(t *testing.T) {
 	got := botInfos([]botstore.Bot{
 		{ID: "b1", Name: "SEO watcher", Access: "ask", Avatar: "🔎", FirstRun: true, CreatedAt: 1},
 		{ID: "b2", Name: "PM", Access: "ask", CreatedAt: 2},
-	}, nil)
+	}, nil, nil)
 	if got[0].Avatar != "🔎" || !got[0].FirstRun {
 		t.Fatalf("new bot = %+v", got[0])
 	}

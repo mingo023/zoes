@@ -29,6 +29,11 @@ var botVerbs = map[string]verbDecoder{
 	},
 	"bot.skill.approve": func(f fields, m *ClientMessage) bool { return botRef(f, m) && skillRef(f, m) && f.text("sha", &m.Sha) },
 	"bot.skill.reject":  func(f fields, m *ClientMessage) bool { return botRef(f, m) && skillRef(f, m) },
+	"bot.connector.set": func(f fields, m *ClientMessage) bool {
+		return botRef(f, m) && connectorRef(f, m) && object(f["config"], &m.Config) &&
+			(!f.has("secrets") || f.get("secrets", &m.Secrets) && !slices.Contains(slices.Collect(maps.Values(m.Secrets)), ""))
+	},
+	"bot.connector.delete": func(f fields, m *ClientMessage) bool { return botRef(f, m) && connectorRef(f, m) },
 	"group.create": func(f fields, m *ClientMessage) bool {
 		return named(f, m) && f.optionalString("template", &m.Template) && f.optionalList("omit", &m.Omit) &&
 			f.optionalString("project", &m.Project) && f.optionalList("members", &m.Members) && distinct(m.Members) &&
@@ -85,6 +90,19 @@ func botPath(f fields, m *ClientMessage) bool {
 
 func skillRef(f fields, m *ClientMessage) bool {
 	return f.text("name", &m.Name) && ValidSkillName(m.Name)
+}
+
+// connectorRef names a connector; which names botstore takes is its rule (CheckConnector).
+func connectorRef(f fields, m *ClientMessage) bool { return f.text("name", &m.Name) }
+
+// object keeps raw in dst when it is a JSON object.
+func object(raw json.RawMessage, dst *json.RawMessage) bool {
+	var o map[string]json.RawMessage
+	if len(raw) == 0 || json.Unmarshal(raw, &o) != nil || o == nil {
+		return false
+	}
+	*dst = raw
+	return true
 }
 
 // strict decodes raw into dst refusing unknown fields, so a misspelt patch field is malformed, not ignored.

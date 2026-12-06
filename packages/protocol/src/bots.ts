@@ -35,6 +35,8 @@ export const BotInfo = Schema.Struct({
   /** True until the bot's first-run setup is done. */
   firstRun: Schema.optional(Schema.Boolean),
   createdAt: Schema.Number,
+  /** The bot's MCP servers by name, in order; never their config or secrets. */
+  connectors: Schema.optional(Schema.Array(Schema.String)),
 });
 export type BotInfo = typeof BotInfo.Type;
 
@@ -210,6 +212,14 @@ export const BotClient = [
   Schema.Struct({ type: Schema.Literal("bot.file.write"), ...BotRef, path: Schema.String, content: Schema.String, baseRevision: Schema.String }),
   Schema.Struct({ type: Schema.Literal("bot.skill.approve"), ...BotRef, name: Schema.String, sha: Schema.String }),
   Schema.Struct({ type: Schema.Literal("bot.skill.reject"), ...BotRef, name: Schema.String }),
+  Schema.Struct({
+    type: Schema.Literal("bot.connector.set"),
+    ...BotRef,
+    name: Schema.String,
+    config: Schema.Record({ key: Schema.String, value: Schema.Unknown }),
+    secrets: Schema.optional(Schema.Record({ key: Schema.String, value: Schema.String })),
+  }),
+  Schema.Struct({ type: Schema.Literal("bot.connector.delete"), ...BotRef, name: Schema.String }),
   Schema.Struct({
     type: Schema.Literal("group.create"),
     id: Schema.String,

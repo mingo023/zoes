@@ -15,11 +15,14 @@ public struct BotInfo: Codable, Hashable, Sendable, Identifiable {
     public var avatar: String?
     public var firstRun: Bool?
     public var createdAt: Int
+    /// The bot's MCP servers by name, in order; never their config or secrets.
+    public var connectors: [String]?
 
     public init(
         id: String, name: String, project: String? = nil, template: String? = nil, model: String? = nil,
         effort: String? = nil, access: String, githubIdentity: String? = nil, paused: Bool? = nil,
-        terminalId: String? = nil, avatar: String? = nil, firstRun: Bool? = nil, createdAt: Int
+        terminalId: String? = nil, avatar: String? = nil, firstRun: Bool? = nil, createdAt: Int,
+        connectors: [String]? = nil
     ) {
         self.id = id
         self.name = name
@@ -34,6 +37,7 @@ public struct BotInfo: Codable, Hashable, Sendable, Identifiable {
         self.avatar = avatar
         self.firstRun = firstRun
         self.createdAt = createdAt
+        self.connectors = connectors
     }
 }
 
@@ -393,6 +397,29 @@ extension ClientMessage {
             self.botId = botId
             self.name = name
             self.sha = sha
+        }
+    }
+
+    /// `config` is one MCP server entry with `{{secret:KEY}}` where a secret goes; `secrets` are those values by KEY.
+    public struct ConnectorSet: Codable, Hashable, Sendable {
+        public var botId: String
+        public var name: String
+        public var config: JSONValue
+        public var secrets: [String: String]?
+        public init(botId: String, name: String, config: JSONValue, secrets: [String: String]? = nil) {
+            self.botId = botId
+            self.name = name
+            self.config = config
+            self.secrets = secrets
+        }
+    }
+
+    public struct ConnectorRef: Codable, Hashable, Sendable {
+        public var botId: String
+        public var name: String
+        public init(botId: String, name: String) {
+            self.botId = botId
+            self.name = name
         }
     }
 

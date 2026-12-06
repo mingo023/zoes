@@ -39,6 +39,8 @@ type BotInfo struct {
 	Avatar    string `json:"avatar,omitempty"`
 	FirstRun  bool   `json:"firstRun,omitempty"`
 	CreatedAt int64  `json:"createdAt"`
+	// Connectors are the bot's MCP servers by name, in order; never their config or secrets.
+	Connectors []string `json:"connectors,omitempty"`
 }
 
 // GroupInfo is a group of bots as clients see it. Members are bot ids in order; GitHubIdentity is "" when it inherits.

@@ -65,12 +65,17 @@ func (c *conn) pushBots() {
 			members[g.ID] = append(members[g.ID], m.ID)
 		}
 	}
+	connectors, err := c.s.Bots.ConnectorNames()
+	if err != nil {
+		log.Printf("bots: listing connectors: %v", err)
+		return
+	}
 	var f registry.File
 	if c.s.Registry != nil {
 		f = c.s.Registry.Load()
 	}
 	paths := projectPaths(f)
-	c.send(proto.NewBotList(botInfos(bs, paths)))
+	c.send(proto.NewBotList(botInfos(bs, paths, connectors)))
 	c.send(proto.NewGroupList(groupInfos(gs, members, paths)))
 	for _, b := range bs {
 		c.pushSkills(b.ID)
@@ -88,14 +93,15 @@ func projectPaths(f registry.File) map[string]string {
 	return paths
 }
 
-// botInfos is bs as clients see them; a project id no longer listed goes out as no project.
-func botInfos(bs []botstore.Bot, paths map[string]string) []proto.BotInfo {
+// botInfos is bs as clients see them, each with its connectors' names; a project id no longer listed goes out as no
+// project.
+func botInfos(bs []botstore.Bot, paths map[string]string, connectors map[string][]string) []proto.BotInfo {
 	out := make([]proto.BotInfo, 0, len(bs))
 	for _, b := range bs {
 		out = append(out, proto.BotInfo{
 			ID: b.ID, Name: b.Name, Project: paths[b.Project], Template: b.Template, Model: b.Model, Effort: b.Effort,
 			Access: b.Access, GitHubIdentity: b.GitHubIdentity, Paused: b.Paused, TerminalID: b.Terminal,
-			Avatar: b.Avatar, FirstRun: b.FirstRun, CreatedAt: b.CreatedAt,
+			Avatar: b.Avatar, FirstRun: b.FirstRun, CreatedAt: b.CreatedAt, Connectors: connectors[b.ID],
 		})
 	}
 	return out

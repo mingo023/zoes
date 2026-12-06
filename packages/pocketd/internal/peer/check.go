@@ -101,6 +101,8 @@ var Needs = map[string]Scope{
 	"ws:template.list":        Own,
 	"ws:template.save":        Own,
 	"ws:template.delete":      Own,
+	"ws:bot.connector.set":    Own,
+	"ws:bot.connector.delete": Own,
 	"ws:terminal.list":        Observe,
 	"ws:terminal.attach":      Observe,
 	"ws:terminal.detach":      Observe,

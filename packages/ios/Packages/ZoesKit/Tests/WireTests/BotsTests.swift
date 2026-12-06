@@ -116,4 +116,25 @@ struct BotsTests {
         let old = try JSONDecoder().decode(Bot.self, from: Data(#"{"role":"pm","name":"PM"}"#.utf8))
         #expect(old.botId == nil)
     }
+
+    /// A bot.connector.set keeps its config as JSON and its secrets as text, and encodes back to the same JSON.
+    @Test("a bot.connector.set round-trips its config and secrets")
+    func connectorSet() throws {
+        let json = #"{"type":"bot.connector.set","id":"cs","botId":"bot-1","name":"linear","config":{"type":"http","url":"https://mcp.linear.app/mcp","headers":{"Authorization":"{{secret:TOKEN}}"}},"secrets":{"TOKEN":"Bearer lin_123"}}"#
+        let decoded = try ClientFrame.decode(Data(json.utf8))
+        guard case .botConnectorSet(let m) = decoded.message else {
+            Issue.record("not a bot.connector.set: \(decoded.message)")
+            return
+        }
+        #expect(m.botId == "bot-1")
+        #expect(m.name == "linear")
+        #expect(m.secrets == ["TOKEN": "Bearer lin_123"])
+        #expect(try Golden.json(decoded.encoded()) == Golden.json(Data(json.utf8)))
+    }
+
+    @Test("a bot lists its connectors by name")
+    func botConnectors() throws {
+        let bot = try JSONDecoder().decode(BotInfo.self, from: Data(#"{"id":"b","name":"PM","access":"ask","createdAt":1,"connectors":["linear"]}"#.utf8))
+        #expect(bot.connectors == ["linear"])
+    }
 }

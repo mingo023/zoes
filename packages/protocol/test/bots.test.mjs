@@ -192,3 +192,12 @@ test("summary.bot carries the bot id", () => {
   assert.ok(Either.isRight(withId) && withId.right.botId === "bot_a");
   assert.ok(Either.isRight(Schema.decodeUnknownEither(protocol.Bot)({ role: "pm", name: "PM" })));
 });
+
+test("the connector verbs decode, and a bot lists its connectors by name", () => {
+  clientOk({ type: "bot.connector.set", id: "c1", botId: "bot_a", name: "linear", config: { type: "http", url: "https://mcp.linear.app/mcp", headers: { Authorization: "{{secret:TOKEN}}" } }, secrets: { TOKEN: "Bearer lin_123" } });
+  clientOk({ type: "bot.connector.set", id: "c2", botId: "bot_a", name: "files", config: { command: "npx", args: ["-y", "files-mcp"] } });
+  clientOk({ type: "bot.connector.delete", id: "c3", botId: "bot_a", name: "linear" });
+  assert.ok(Either.isLeft(decodeClient({ type: "bot.connector.delete", id: "c4", botId: "bot_a" })));
+  const list = Schema.decodeUnknownSync(protocol.ServerMessage)({ type: "bot.list", bots: [{ id: "bot_a", name: "PM", access: "ask", createdAt: 1, connectors: ["linear"] }] }, { onExcessProperty: "error" });
+  assert.deepEqual(list.bots[0].connectors, ["linear"]);
+});

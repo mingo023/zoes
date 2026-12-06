@@ -36,6 +36,7 @@ import (
 	"pocketd/internal/peer"
 	"pocketd/internal/proto"
 	"pocketd/internal/registry"
+	"pocketd/internal/secrets"
 	"pocketd/internal/skills"
 	"pocketd/internal/teams"
 	"pocketd/internal/terminal"
@@ -99,6 +100,8 @@ type Server struct {
 	Scratches string
 	// Bots feed bot.list and group.list to owner conns that offer bots.v2; nil feeds none.
 	Bots *botstore.Store
+	// Secrets keep connector secrets (decision 25); nil refuses a connector that names one.
+	Secrets secrets.Store
 	// Retitle names the Claude conversations in the Terminals that match after
 	// a rename; nil names none.
 	Retitle func(match func(terminal.Info) bool, title string)

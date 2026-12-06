@@ -134,6 +134,10 @@ type ClientMessage struct {
 	BotPatch                              *BotPatch
 	GroupPatch                            *GroupPatch
 	Edits                                 *DraftBody
+	// bot.connector.set's server entry (a JSON object, {{secret:KEY}} where a secret goes) and its secrets by KEY;
+	// Name is the connector's name.
+	Config  json.RawMessage
+	Secrets map[string]string
 
 	// cloud.login's optional api base URL.
 	API string

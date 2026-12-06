@@ -17,8 +17,8 @@ func decodeBotVerb(t *testing.T, raw string) ClientMessage {
 }
 
 // The bots.v2 client verbs are exactly the decision plan's Phase 1 list.
-func TestTheBotsV2VerbsAreThePlansSeventeen(t *testing.T) {
-	want := []string{"bot.create", "bot.delete", "bot.file.read", "bot.file.write", "bot.open", "bot.skill.approve", "bot.skill.reject", "bot.update",
+func TestTheBotsV2VerbsAreThePlansNineteen(t *testing.T) {
+	want := []string{"bot.connector.delete", "bot.connector.set", "bot.create", "bot.delete", "bot.file.read", "bot.file.write", "bot.open", "bot.skill.approve", "bot.skill.reject", "bot.update",
 		"draft.accept", "draft.dismiss", "group.create", "group.delete", "group.open", "group.update", "template.delete", "template.list", "template.save"}
 	if got := BotVerbs(); !slices.Equal(got, want) {
 		t.Fatalf("BotVerbs = %v\nwant %v", got, want)
@@ -267,7 +267,7 @@ func TestASkillNameIsAFolderNameInKebabCase(t *testing.T) {
 // Every bots.v2 client verb has a hand-written golden, which the TS schema and the Swift kit decode too.
 func TestEveryBotsV2VerbHasAGolden(t *testing.T) {
 	seen := map[string]bool{}
-	for _, name := range []string{"bot_create", "bot_create_bare", "bot_update", "bot_update_all_tools", "bot_delete", "bot_open",
+	for _, name := range []string{"bot_create", "bot_create_bare", "bot_connector_set", "bot_connector_delete", "bot_update", "bot_update_all_tools", "bot_delete", "bot_open",
 		"bot_file_read", "bot_file_write", "bot_skill_approve", "bot_skill_reject", "group_create", "group_create_template",
 		"group_update", "group_delete", "group_open", "draft_accept", "draft_accept_as_is", "draft_dismiss", "template_list",
 		"template_save", "template_delete"} {
@@ -280,6 +280,38 @@ func TestEveryBotsV2VerbHasAGolden(t *testing.T) {
 	for _, verb := range BotVerbs() {
 		if !seen[verb] {
 			t.Errorf("%s has no golden", verb)
+		}
+	}
+}
+
+func TestABotConnectorSetCarriesItsConfigAndSecrets(t *testing.T) {
+	m := decodeBotVerb(t, `{"type":"bot.connector.set","id":"r1","botId":"bot_a","name":"linear","config":{"type":"http","url":"https://mcp.linear.app/mcp","headers":{"Authorization":"{{secret:TOKEN}}"}},"secrets":{"TOKEN":"Bearer lin_123"}}`)
+	if m.BotID != "bot_a" || m.Name != "linear" || m.Secrets["TOKEN"] != "Bearer lin_123" || !strings.Contains(string(m.Config), `"{{secret:TOKEN}}"`) {
+		t.Fatalf("bot.connector.set = %+v", m)
+	}
+	if bare := decodeBotVerb(t, `{"type":"bot.connector.set","id":"r2","botId":"bot_a","name":"files","config":{"command":"npx"}}`); bare.Secrets != nil {
+		t.Fatalf("a set with no secrets = %+v", bare)
+	}
+	if m := decodeBotVerb(t, `{"type":"bot.connector.delete","id":"r3","botId":"bot_a","name":"linear"}`); m.BotID != "bot_a" || m.Name != "linear" {
+		t.Fatalf("bot.connector.delete = %+v", m)
+	}
+}
+
+// The decoder refuses a connector verb's shape; what a config may hold is botstore's rule.
+func TestABotConnectorVerbWithoutItsPartsIsMalformed(t *testing.T) {
+	for _, raw := range []string{
+		`{"type":"bot.connector.set","id":"1","botId":"bot_a","name":"x"}`,
+		`{"type":"bot.connector.set","id":"1","botId":"bot_a","name":"x","config":["npx"]}`,
+		`{"type":"bot.connector.set","id":"1","botId":"bot_a","name":"x","config":null}`,
+		`{"type":"bot.connector.set","id":"1","botId":"bot_a","config":{"command":"npx"}}`,
+		`{"type":"bot.connector.set","id":"1","name":"x","config":{"command":"npx"}}`,
+		`{"type":"bot.connector.set","id":"1","botId":"bot_a","name":"x","config":{"command":"npx"},"secrets":{"K":""}}`,
+		`{"type":"bot.connector.set","id":"1","botId":"bot_a","name":"x","config":{"command":"npx"},"secrets":{"K":1}}`,
+		`{"type":"bot.connector.delete","id":"1","botId":"bot_a"}`,
+		`{"type":"bot.connector.delete","id":"1","name":"x"}`,
+	} {
+		if _, err := DecodeClient([]byte(raw)); err == nil {
+			t.Errorf("%s decoded", raw)
 		}
 	}
 }
