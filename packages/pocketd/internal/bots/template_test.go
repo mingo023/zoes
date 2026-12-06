@@ -3,6 +3,7 @@ package bots
 import (
 	"bytes"
 	"encoding/json"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -12,6 +13,7 @@ import (
 	"testing"
 
 	"pocketd/internal/botstore"
+	"pocketd/internal/statedb/dbtest"
 )
 
 // The Software house is five members led by the PM, on today's models, at Full access, in App identity. No member
@@ -185,5 +187,80 @@ func TestTheBuiltinsAreTheSoftwareHouseWhichSaysWhatItDoesAndAsksForJira(t *test
 	}
 	if ts[0].Description == "" || !slices.Equal(ts[0].Members[0].Connectors, []string{"jira"}) {
 		t.Fatalf("description %q, pm connectors %v", ts[0].Description, ts[0].Members[0].Connectors)
+	}
+}
+
+// A group with memory and notes, saved as a template, has neither; it lists after the built-ins and reads back by id.
+func TestAGroupSavedAsATemplateHasNoMemoryOrNotesAndListsAfterTheBuiltins(t *testing.T) {
+	state := t.TempDir()
+	s := botstore.Open(dbtest.Open(t, filepath.Join(t.TempDir(), "pocketd.db")), state, os.RemoveAll)
+	seo, err := s.CreateBot(botstore.Bot{Name: "SEO"}, []byte("I watch rankings."), nil, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	content, err := s.CreateBot(botstore.Bot{Name: "Content"}, []byte("I write posts."), nil, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	g, err := s.CreateGroup(botstore.Group{Name: "Marketing"}, []string{seo.ID, content.ID}, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetLead(g.ID, seo.ID); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{filepath.Join(botstore.BotDir(state, seo.ID), "MEMORY.md"), filepath.Join(botstore.GroupDir(state, g), "NOTES.md")} {
+		if err := os.WriteFile(p, []byte("The site is example.com."), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tpl, _, err := s.TemplateOf(g.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, err := Save(s, tpl, " Marketing kit ", 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	dir := filepath.Join(state, "templates", id)
+	var files []string
+	filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+		if err == nil && !d.IsDir() {
+			rel, _ := filepath.Rel(dir, p)
+			files = append(files, filepath.ToSlash(rel))
+			if b, _ := os.ReadFile(p); bytes.Contains(b, []byte("example.com")) {
+				t.Errorf("%s carries the group's memory or notes", rel)
+			}
+		}
+		return nil
+	})
+	slices.Sort(files)
+	if want := []string{"members/content/SOUL.md", "members/seo/SOUL.md", "template.json"}; !slices.Equal(files, want) {
+		t.Fatalf("files %v, want %v", files, want)
+	}
+
+	ts, err := List(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ts) != 2 || ts[0].ID != SoftwareHouse || ts[1].ID != id || ts[1].Name != "Marketing kit" || ts[1].Lead != "seo" {
+		t.Fatalf("list = %+v", ts)
+	}
+	got, err := Find(s, id)
+	if err != nil || string(got.Members[1].Soul) != "I write posts." || got.Notes != nil {
+		t.Fatalf("find = %+v, %v", got, err)
+	}
+	if _, err := Find(s, SoftwareHouse); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Find(s, "tpl_aaaaaaaaaaaaaaaa"); err == nil {
+		t.Fatal("found a template nobody saved")
+	}
+	if err := s.DeleteTemplate(id); err != nil {
+		t.Fatal(err)
+	}
+	if ts, _ := List(s); len(ts) != 1 {
+		t.Fatalf("list after delete = %+v", ts)
 	}
 }

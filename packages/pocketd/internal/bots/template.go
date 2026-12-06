@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log"
 	"os"
 	"path"
 	"path/filepath"
@@ -237,4 +238,51 @@ func Write(dir string, t botstore.Template) error {
 		return err
 	}
 	return nil
+}
+
+// Save saves t as the owner's template called name in s and returns its id. t comes from Store.TemplateOf, so it
+// holds no memory, notes, drafts, secrets or sessions, and Write adds no NOTES.md.
+func Save(s *botstore.Store, t botstore.Template, name string, now int64) (string, error) {
+	t.Name = strings.TrimSpace(name)
+	return s.SaveTemplate(t.Name, now, func(dir string) error {
+		t.ID = filepath.Base(dir)
+		return Write(dir, t)
+	})
+}
+
+// Find is template id: one pocketd ships, or one the owner saved in s.
+func Find(s *botstore.Store, id string) (botstore.Template, error) {
+	if !IsUser(id) {
+		return Builtin(id)
+	}
+	dir, err := s.TemplateDir(id)
+	if errors.Is(err, botstore.ErrUnknown) {
+		return botstore.Template{}, fmt.Errorf("no template %q", id)
+	}
+	if err != nil {
+		return botstore.Template{}, err
+	}
+	return ReadDir(dir)
+}
+
+// List is every template a group can be made from: the built-ins, then the owner's, oldest first. A saved
+// template whose folder no longer reads is left out and logged.
+func List(s *botstore.Store) ([]botstore.Template, error) {
+	out, err := Builtins()
+	if err != nil {
+		return nil, err
+	}
+	rows, err := s.UserTemplates()
+	if err != nil {
+		return nil, err
+	}
+	for _, r := range rows {
+		t, err := Find(s, r.ID)
+		if err != nil {
+			log.Printf("templates: %s (%s): %v", r.Name, r.ID, err)
+			continue
+		}
+		out = append(out, t)
+	}
+	return out, nil
 }

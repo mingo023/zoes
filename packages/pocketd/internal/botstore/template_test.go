@@ -223,3 +223,60 @@ func TestOnlyAGroupWhoseBotsAllHaveASoulSavesAsATemplate(t *testing.T) {
 		t.Fatal("saved a bot with an empty soul")
 	}
 }
+
+// A saved template gets its folder and a row; deleting it trashes the folder and drops the row. A built-in has no
+// row, so it can't be deleted.
+func TestASavedTemplateIsIndexedAndDeletingItTrashesItsFolder(t *testing.T) {
+	f := newStore(t)
+	id, err := f.s.SaveTemplate("  SEO desk ", 5, func(dir string) error {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			return err
+		}
+		return os.WriteFile(filepath.Join(dir, "template.json"), []byte("{}"), 0o600)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(id, "tpl_") || len(id) != len("tpl_")+16 {
+		t.Fatalf("id = %q", id)
+	}
+	rows, err := f.s.UserTemplates()
+	if err != nil || !reflect.DeepEqual(rows, []TemplateRow{{ID: id, Name: "SEO desk", Path: "templates/" + id, CreatedAt: 5}}) {
+		t.Fatalf("rows = %+v, %v", rows, err)
+	}
+	dir := filepath.Join(f.state, "templates", id)
+	if got, err := f.s.TemplateDir(id); err != nil || got != dir {
+		t.Fatalf("dir = %q, %v", got, err)
+	}
+	if err := f.s.DeleteTemplate(id); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(f.trashed, []string{dir}) {
+		t.Fatalf("trashed %v", f.trashed)
+	}
+	if rows, _ := f.s.UserTemplates(); len(rows) != 0 {
+		t.Fatalf("rows after delete = %+v", rows)
+	}
+	for _, gone := range []string{id, "software-house"} {
+		if _, err := f.s.TemplateDir(gone); !errors.Is(err, ErrUnknown) {
+			t.Errorf("TemplateDir(%q) = %v", gone, err)
+		}
+		if err := f.s.DeleteTemplate(gone); !errors.Is(err, ErrUnknown) {
+			t.Errorf("DeleteTemplate(%q) = %v", gone, err)
+		}
+	}
+}
+
+// A template with no name, or whose folder fails to write, leaves no row.
+func TestATemplateThatCantBeWrittenLeavesNoRow(t *testing.T) {
+	f := newStore(t)
+	if _, err := f.s.SaveTemplate(" ", 5, func(string) error { return nil }); err == nil {
+		t.Fatal("saved a template with no name")
+	}
+	if _, err := f.s.SaveTemplate("Kit", 5, func(string) error { return errors.New("disk full") }); err == nil {
+		t.Fatal("a failed write saved")
+	}
+	if rows, _ := f.s.UserTemplates(); len(rows) != 0 {
+		t.Fatalf("rows = %+v", rows)
+	}
+}

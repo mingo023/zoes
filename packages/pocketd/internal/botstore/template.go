@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -239,4 +240,85 @@ func connectorNamesOf(q querier, bot string) ([]string, error) {
 		names = append(names, n)
 	}
 	return names, rows.Err()
+}
+
+// TemplateRow is a template an owner saved, as the templates index lists it.
+type TemplateRow struct {
+	ID, Name  string
+	Path      string // relative to state/, slash-separated
+	CreatedAt int64
+}
+
+// SaveTemplate saves a template called name and returns its new id: write makes its folder at dir
+// (state/templates/<id>, not there yet), then the index gets its row. A row that can't be added takes the folder
+// away; a folder with no row is never listed.
+func (s *Store) SaveTemplate(name string, now int64, write func(dir string) error) (string, error) {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return "", errors.New("a template needs a name")
+	}
+	id := NewID("tpl_", 10)
+	rel := "templates/" + id
+	dir := filepath.Join(s.state, filepath.FromSlash(rel))
+	err := s.change(func() error {
+		if err := write(dir); err != nil {
+			return err
+		}
+		if _, err := s.db.Exec(`INSERT INTO templates (id, source, path, name, created_at) VALUES (?, 'user', ?, ?, ?)`, id, rel, name, now); err != nil {
+			os.RemoveAll(dir)
+			return err
+		}
+		return nil
+	})
+	if err != nil {
+		return "", err
+	}
+	return id, nil
+}
+
+// UserTemplates are the templates the owner saved, oldest first.
+func (s *Store) UserTemplates() ([]TemplateRow, error) {
+	rows, err := s.db.Query(`SELECT id, name, path, created_at FROM templates WHERE source = 'user' ORDER BY created_at, id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []TemplateRow
+	for rows.Next() {
+		var r TemplateRow
+		if err := rows.Scan(&r.ID, &r.Name, &r.Path, &r.CreatedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+// TemplateDir is the folder of the template the owner saved as id; ErrUnknown when none is (a built-in has no row).
+func (s *Store) TemplateDir(id string) (string, error) {
+	var rel string
+	err := s.db.QueryRow(`SELECT path FROM templates WHERE id = ? AND source = 'user'`, id).Scan(&rel)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", ErrUnknown
+	}
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(s.state, filepath.FromSlash(rel)), nil
+}
+
+// DeleteTemplate moves the saved template id's folder to the trash, then drops its row. Groups made from it keep
+// its id as provenance. ErrUnknown when the owner saved no template id; a built-in can't be deleted.
+func (s *Store) DeleteTemplate(id string) error {
+	return s.change(func() error {
+		dir, err := s.TemplateDir(id)
+		if err != nil {
+			return err
+		}
+		if err := s.trashDir(dir); err != nil {
+			return err
+		}
+		_, err = s.db.Exec(`DELETE FROM templates WHERE id = ?`, id)
+		return err
+	})
 }
