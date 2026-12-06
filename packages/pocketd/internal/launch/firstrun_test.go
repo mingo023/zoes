@@ -51,7 +51,7 @@ func TestABotsHomeChatHearsTheFirstRunRulesOnEachTurnUntilItsSetupIsDone(t *test
 // The first-run rules name the tool that ends setup and the skill that says how, and are no preamble section.
 func TestTheFirstRunRulesNameTheirSkillAndTheToolThatEndsThem(t *testing.T) {
 	r := bots.FirstRunRules()
-	for _, want := range []string{"## First-run setup", "`software-house:bot-setup`", "`bot_setup_done`", "`propose_skill`", "`propose_group`", "`schedule_task`"} {
+	for _, want := range []string{"## First-run setup", "`software-house:bot-setup`", "`bot_setup_done`", "`propose_skill`", "`schedule_task`"} {
 		if !strings.Contains(r, want) {
 			t.Errorf("first-run rules lack %s", want)
 		}

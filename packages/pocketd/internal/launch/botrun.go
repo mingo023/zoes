@@ -156,10 +156,10 @@ const (
 	changedNoteHead = "Your instructions changed since this chat started:"
 )
 
-// preambleHeads open the sections of a preamble (bots.Preamble): who the bot is, each rule file, the roster, the
-// soul and the notes. A soul's own headings stay inside its section.
-var preambleHeads = []string{"# Who you are", "## Rules for every bot", "## Rules for a lead", "## Rules for a worker",
-	"## Your groups", "## Group folders", "## Your soul", "## The soul of ", "## Your notes"}
+// preambleHeads open the sections of a preamble (bots.Preamble): who the bot is, each rule file, the group
+// folders, the soul and the notes. A soul's own headings stay inside its section.
+var preambleHeads = []string{"# Who you are", "## Rules for every bot", "## Rules for a worker",
+	"## Group folders", "## Your soul", "## The soul of ", "## Your notes"}
 
 type section struct{ head, text string }
 

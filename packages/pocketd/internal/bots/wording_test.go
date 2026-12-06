@@ -22,15 +22,13 @@ var (
 	devWord    = regexp.MustCompile(`\bDevs?\b`)
 )
 
-func TestTheProcessHandsWorkToMembersByNameAndRepoWorkToWorkers(t *testing.T) {
+// Any bot hands work to any other by name: the process names no group membership refusal and no loop refusal.
+func TestTheProcessHandsWorkToAnyBotByNameAndRepoWorkToWorkers(t *testing.T) {
 	text := skill(t, "agency-process")
 	for _, want := range []string{
 		`"bot": "Tech Lead"`,
 		"no `bot`",
 		"anywhere_thread_wait",
-		"not_a_member",
-		"chain_loop",
-		"chain_too_deep",
 		"ANYWHERE_BOTS_GITHUB_IDENTITY",
 		"group folder",
 	} {
@@ -38,7 +36,7 @@ func TestTheProcessHandsWorkToMembersByNameAndRepoWorkToWorkers(t *testing.T) {
 			t.Errorf("agency-process lacks %q", want)
 		}
 	}
-	for _, gone := range []string{"team folder", `"bot": "dev"`, "`dev`"} {
+	for _, gone := range []string{"team folder", `"bot": "dev"`, "`dev`", "not_a_member", "chain_loop", "propose_group"} {
 		if strings.Contains(strings.ToLower(text), strings.ToLower(gone)) {
 			t.Errorf("agency-process still says %q", gone)
 		}

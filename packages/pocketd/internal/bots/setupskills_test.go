@@ -12,11 +12,14 @@ func TestTheFirstRunRulesPointAtTheBotSetupSkillThePluginShips(t *testing.T) {
 		t.Fatalf("first-run rules don't name %s:bot-setup", Plugin)
 	}
 	text := skill(t, "bot-setup")
-	for _, want := range []string{"## 1. Greet", "## 2. One small real piece of work", "## 3. Proposals", "## 4. A group", "## 5. Rewrite your soul",
-		"`bot_setup_done`", "`propose_skill`", "`propose_group`", "`schedule_task`", "`" + Plugin + ":write-a-skill`", "saved paused", "Connectors tab", "MEMORY.md"} {
+	for _, want := range []string{"## 1. Greet", "## 2. One small real piece of work", "## 3. Proposals",
+		"`bot_setup_done`", "`propose_skill`", "`schedule_task`", "`" + Plugin + ":write-a-skill`", "saved paused", "Connectors tab", "MEMORY.md"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("bot-setup lacks %q", want)
 		}
+	}
+	if strings.Contains(text, "propose_group") {
+		t.Error("bot-setup still proposes a group: bots propose no groups")
 	}
 }
 

@@ -105,9 +105,8 @@ func bans(t *testing.T, p string, banned ...string) {
 	}
 }
 
-// A member's chat run gets its preamble under state/bot-runs/<run>/, 0600, with the roster (the opening of each
-// other member's soul beside its name), the group's absolute folder, its own folder, its soul and its MEMORY.md as
-// quoted notes; no lead or worker rules.
+// A member's chat run gets its preamble under state/bot-runs/<run>/, 0600, with the group's absolute folder, its
+// own folder, its soul and its MEMORY.md as quoted notes; no other member's soul, and no lead or worker rules.
 func TestAMembersPreambleIsWrittenOutsideItsFolderFromItsSoulNotesAndGroups(t *testing.T) {
 	h := newHouse(t)
 	if err := os.WriteFile(h.file("qa", "MEMORY.md"), []byte("Prefers Playwright.\n"), 0o600); err != nil {
@@ -129,17 +128,9 @@ func TestAMembersPreambleIsWrittenOutsideItsFolderFromItsSoulNotesAndGroups(t *t
 	if !filepath.IsAbs(folder) {
 		t.Fatalf("group folder %q is not absolute", folder)
 	}
-	wants(t, p, "- PM (lead): their SOUL.md opens \""+h.opening(t, "pm")+"\"\n", "- QA (you)\n",
-		h.opening(t, "qa"), "> Prefers Playwright.", "Folder: "+folder, botstore.BotDir(h.state, h.bots["qa"].ID))
-	bans(t, p, "## Rules for a lead", "## Rules for a worker")
-}
-
-// The lead's run is told the lead rules, and sees the other members' soul openings.
-func TestTheLeadsWrittenPreambleHoldsTheLeadRules(t *testing.T) {
-	h := newHouse(t)
-	_, p := h.write(t, h.chat(t, "pm", "6f1c2e7a-0000-4000-8000-000000000002"))
-	wants(t, p, "## Rules for a lead", "- PM (lead, you)\n",
-		"- Tech Lead: their SOUL.md opens \""+h.opening(t, "tech-lead")+"\"\n")
+	wants(t, p, h.opening(t, "qa"), "> Prefers Playwright.", "- "+h.group.Name+": "+folder,
+		botstore.BotDir(h.state, h.bots["qa"].ID), "`list_bots`")
+	bans(t, p, h.opening(t, "pm"), "## Your groups", "## Rules for a lead", "## Rules for a worker")
 }
 
 // Each call renders again from the folder, so an edited SOUL.md shows at the next launch or resume, and the
@@ -161,9 +152,8 @@ func TestThePreambleIsRewrittenAtEveryStart(t *testing.T) {
 	}
 }
 
-// A worker's run is its bot's: it gets the worker rules, that bot's soul and the group folders, but no roster and
-// no notes.
-func TestAWorkersWrittenPreambleHasItsBotsSoulButNoRoster(t *testing.T) {
+// A worker's run is its bot's: it gets the worker rules, that bot's soul and the group folders, but no notes.
+func TestAWorkersWrittenPreambleHasItsBotsSoulAndTheGroupFolders(t *testing.T) {
 	h := newHouse(t)
 	chat := h.chat(t, "tech-lead", "6f1c2e7a-0000-4000-8000-000000000004")
 	w, err := h.store.NewRun(botstore.RunSpec{BotID: chat.BotID, Kind: botstore.KindWorker, Parent: chat.ID}, "6f1c2e7a-0000-4000-8000-000000000005", 2)
@@ -201,20 +191,4 @@ func TestARunOfAnUnknownBotOrABadIDWritesNothing(t *testing.T) {
 			t.Errorf("%s: %v, want it absent", p, err)
 		}
 	}
-}
-
-// The roster prints each member's Summaries entry beside its name, and none beside the bot itself, whose whole
-// soul comes later.
-func TestTheRosterShowsTheFirstLineOfEachOtherMembersSoul(t *testing.T) {
-	pm := botstore.Bot{ID: "bot_pm", Name: "PM"}
-	qa := botstore.Bot{ID: "bot_qa", Name: "QA"}
-	g := botstore.Group{ID: "team-abc", Name: "Software house", LeadBot: pm.ID, Folder: "/s/state/teams/team-abc"}
-	p := bots.Preamble(bots.PreambleInput{
-		Bot: qa,
-		Run: botstore.Run{ID: "run_x", BotID: qa.ID, Kind: botstore.KindChat},
-		Groups: []bots.Roster{{Group: g, Members: []botstore.Bot{pm, qa},
-			Summaries: map[string]string{pm.ID: "You are the PM.", qa.ID: "You are the QA."}}},
-	})
-	wants(t, p, "- PM (lead): their SOUL.md opens \"You are the PM.\"\n", "- QA (you)\n")
-	bans(t, p, "You are the QA.")
 }

@@ -8,11 +8,12 @@ import (
 	"pocketd/internal/bots"
 )
 
-// Regrouped tells the live sessions of botIDs that their groups changed. Each terminal's latest run of those bots
-// gets its preamble rendered again, and what changed in it is noted for its next turn (TurnPrefix), as a resumed
-// session is told: claude only reads --append-system-prompt-file at launch. A run whose session hasn't started
-// (no preamble.sha) is left alone; it reads the roster as it stands when it starts. Failures are logged: the group
-// changed either way, and the next launch renders the roster afresh.
+// Regrouped tells the live sessions of botIDs that their groups changed: a preamble names the shared folder of each
+// group its bot is in. Each terminal's latest run of those bots gets its preamble rendered again, and what changed
+// in it is noted for its next turn (TurnPrefix), as a resumed session is told: claude only reads
+// --append-system-prompt-file at launch. A run whose session hasn't started (no preamble.sha) is left alone; it reads
+// its groups as they stand when it starts. Failures are logged: the group changed either way, and the next launch
+// renders the preamble afresh.
 func (bs Bots) Regrouped(botIDs []string) {
 	if bs.Store == nil || len(botIDs) == 0 {
 		return
