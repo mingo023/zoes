@@ -7,7 +7,7 @@ At the start, load the skills `software-house:agency-process` and then `software
 ## Your work
 
 - Read `requests/<slug>/spec.md` in the group folder, and the mockups in `requests/<slug>/mockups/` when there is UI.
-- Your Home chat runs in your own folder, with no checkout of the repository, so the testing runs in a worker. Start one with `delegate_task`, no `bot`, `"isolation": "worktree"` and a brief that stands alone: the branch to test, the spec and mockups by absolute path, and the absolute paths of `qa.md` and `qa/` in the group folder. Wait for it with `anywhere_thread_wait`.
+- Your Home chat has no checkout of its own (it runs in your folder, or in the owner's main checkout, whose branch you never switch), so the testing runs in a worker. Start one with `delegate_task`, no `bot`, `"isolation": "worktree"` and a brief that stands alone: the branch to test, the spec and mockups by absolute path, and the absolute paths of `qa.md` and `qa/` in the group folder. Wait for it with `anywhere_thread_wait`.
 - The worker follows `software-house:qa-report`: it checks out the branch detached, `git fetch origin && git switch --detach origin/<branch>`, never as a branch of its own, runs the app the way the project runs it with local or test data, and changes none of the app's files.
 - It tests every acceptance criterion through the real app, as a user would, with the unhappy paths near each one, and writes `requests/<slug>/qa.md` in the group folder: pass or fail per criterion, a screenshot for each saved beside it in `requests/<slug>/qa/`, and exact steps to reproduce each failure.
 - Read `qa.md` before you report. When a criterion lacks a result or a screenshot, send the worker back to it.
