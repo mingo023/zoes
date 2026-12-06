@@ -204,6 +204,14 @@ pub fn tag_event(host: &str, ev: &mut Event) -> bool {
         | Event::BoardError(_)
         | Event::Teams(_)
         | Event::TeamError(_)
+        | Event::BotList(_)
+        | Event::GroupList(_)
+        | Event::DraftList(_)
+        | Event::TemplateList(_)
+        | Event::BotSkills { .. }
+        | Event::BotFile { .. }
+        | Event::BotDone(_)
+        | Event::BotError(_)
         | Event::Hosts(_)
         | Event::HostUpdate { .. }
         | Event::HostProgress { .. }

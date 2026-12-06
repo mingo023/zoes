@@ -52,13 +52,16 @@ pub struct Summary {
     pub bot: Option<Bot>,
 }
 
-/// A Software house Bot: its role id (`pm`, `dev`, ...), the role's name, and the team it works for.
+/// The bot a session runs for: its role id (`pm`, `dev`, ...), the role's name, the team or group it works for, and
+/// (bots.v2) its id in pocketd's bot store, empty from a pocketd that predates it.
 #[derive(Deserialize, Default, Clone, Debug, PartialEq)]
 #[serde(default)]
 pub struct Bot {
     pub role: String,
     pub name: String,
     pub team: String,
+    #[serde(rename = "botId")]
+    pub bot_id: String,
 }
 
 /// What a session's last turn did: the prompt the user last sent, how many files it read and edited, and the last

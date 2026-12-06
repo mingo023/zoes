@@ -13,6 +13,7 @@ pub(super) const AUTO: &str = "auto-";
 pub(super) const BOARD: &str = "board-";
 /// Not `team-`, which starts a team's own id.
 pub(super) const TEAM: &str = "teamreq-";
+pub(super) const BOT: &str = "botreq-";
 pub(super) const PROMPT: &str = "prompt-";
 pub(super) const COMMANDS: &str = "commands-";
 pub(super) const BTW: &str = "btw-";

@@ -185,6 +185,22 @@ pub enum Event {
     Teams(Vec<Team>),
     /// pocketd refused a team message.
     TeamError(String),
+    /// Every bot on this Mac's pocketd (bots.v2), sent whole.
+    BotList(Vec<crate::bots::BotInfo>),
+    /// Every group of bots, sent whole.
+    GroupList(Vec<crate::bots::GroupInfo>),
+    /// Every open draft bots proposed, sent whole.
+    DraftList(Vec<crate::bots::Draft>),
+    /// Every group template, built in or saved.
+    TemplateList(Vec<crate::bots::TemplateInfo>),
+    /// Bot `bot`'s skills, sent whole.
+    BotSkills { bot: String, skills: Vec<crate::bots::Skill> },
+    /// A bot file, answering the `bot.file.read` or `bot.file.write` sent as `request`.
+    BotFile { request: String, file: crate::bots::BotFile },
+    /// pocketd did the bot request with this id.
+    BotDone(String),
+    /// pocketd refused a bot request.
+    BotError(crate::bots::BotError),
     /// pocketd refused the prompt sent under `request`, the agent didn't take it, or the link stayed down; `reason` says
     /// why. It isn't sent again, so it can't be typed twice.
     PromptFailed {
