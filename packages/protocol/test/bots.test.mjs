@@ -84,3 +84,111 @@ test("a permission request shown on the chain root carries the member that asked
   assert.equal(msg.request.fromAgentId, "a2");
   assert.equal(msg.request.fromBot, "Tech Lead");
 });
+
+const decodeClient = (raw) => Schema.decodeUnknownEither(protocol.ClientMessage)(raw, { onExcessProperty: "error" });
+const clientOk = (raw) => {
+  const decoded = decodeClient(raw);
+  assert.ok(Either.isRight(decoded), Either.isLeft(decoded) ? `${raw.type}: ${String(decoded.left)}` : "");
+  return decoded.right;
+};
+
+// The Phase 1 codes are the strings pocketd sends.
+test("the bots.v2 Phase 1 error codes are pocketd's strings", () => {
+  assert.equal(protocol.CODE_BOT_EXISTS, "bot_exists");
+  assert.equal(protocol.CODE_UNKNOWN_BOT, "unknown_bot");
+  assert.equal(protocol.CODE_UNKNOWN_GROUP, "unknown_group");
+  assert.equal(protocol.CODE_STALE_FILE, "stale_file");
+  assert.equal(protocol.CODE_DRAFT_GONE, "draft_gone");
+  assert.equal(protocol.CODE_OWN_LOGIN_NOT_ACKNOWLEDGED, "own_login_not_acknowledged");
+});
+
+// Every Phase 1 client verb decodes with all its fields, and with only the ones it needs.
+test("every bots.v2 Phase 1 client verb decodes", () => {
+  const scout = { name: "Scout", soul: "Finds pages.", skills: [{ name: "crawl", body: "Crawl the sitemap." }], connectors: ["linear"] };
+  for (const raw of [
+    { type: "bot.create", id: "r1", name: "SEO watcher", hostId: "h1", project: "/Users/me/site", template: "seo", job: "Watch rankings weekly", avatar: "sparkles", githubIdentity: "owner", ackOwnLogin: true },
+    { type: "bot.create", id: "r2", name: "Scout" },
+    { type: "bot.update", id: "r1", botId: "bot_a", patch: { name: "Ranker", model: "", access: "edits", paused: true, tools: ["Read"], disallowedTools: ["Bash(git push *)"], askers: ["owner"], githubIdentity: "" } },
+    { type: "bot.update", id: "r2", botId: "bot_a", patch: { allTools: true }, ackOwnLogin: true },
+    { type: "bot.delete", id: "r1", botId: "bot_a" },
+    { type: "bot.open", id: "r1", botId: "bot_a" },
+    { type: "bot.file.read", id: "r1", botId: "bot_a", path: "SOUL.md" },
+    { type: "bot.file.write", id: "r1", botId: "bot_a", path: "SOUL.md", content: "I watch rankings.", baseRevision: "" },
+    { type: "bot.skill.approve", id: "r1", botId: "bot_a", name: "weekly-report", sha: "abc" },
+    { type: "bot.skill.reject", id: "r1", botId: "bot_a", name: "weekly-report" },
+    { type: "group.create", id: "r1", name: "SEO desk", project: "/Users/me/site", members: ["bot_a", "bot_b"], leadBotId: "bot_b", githubIdentity: "owner", ackOwnLogin: true },
+    { type: "group.create", id: "r2", name: "Software house", template: "software-house", omit: ["designer"], githubIdentity: "app" },
+    { type: "group.update", id: "r1", groupId: "grp_a", patch: { name: "Desk", members: ["bot_a"], leadBotId: "", githubIdentity: "app" } },
+    { type: "group.delete", id: "r1", groupId: "grp_a" },
+    { type: "group.open", id: "r1", groupId: "grp_a" },
+    { type: "draft.accept", id: "r1", draftId: "drf_a", edits: { group: { name: "SEO desk", members: [{ key: "lead", botId: "bot_a" }, { key: "scout", bot: scout }], lead: "scout" } } },
+    { type: "draft.accept", id: "r2", draftId: "drf_b" },
+    { type: "draft.dismiss", id: "r1", draftId: "drf_a" },
+    { type: "template.list", id: "r1" },
+    { type: "template.save", id: "r1", groupId: "grp_a", name: "SEO desk" },
+    { type: "template.delete", id: "r1", templateId: "tpl_a" },
+  ]) {
+    assert.equal(clientOk(raw).type, raw.type);
+  }
+});
+
+// What pocketd refuses, the schema refuses too: a patch field it does not know, an identity it does not know, a
+// group with no identity, a write with no base revision.
+test("a bots.v2 client message pocketd would refuse does not decode", () => {
+  for (const raw of [
+    { type: "bot.update", id: "r1", botId: "bot_a", patch: { colour: "red" } },
+    { type: "bot.update", id: "r1", botId: "bot_a", patch: { access: "settings" } },
+    { type: "bot.create", id: "r1", name: "A", githubIdentity: "me" },
+    { type: "group.create", id: "r1", name: "Desk", members: ["bot_a"] },
+    { type: "group.update", id: "r1", groupId: "grp_a", patch: { githubIdentity: "" } },
+    { type: "bot.file.write", id: "r1", botId: "bot_a", path: "SOUL.md", content: "x" },
+    { type: "bot.file.write", id: "r1", botId: "bot_a", path: "SOUL.md", text: "x", baseRevision: "" },
+  ]) {
+    assert.ok(Either.isLeft(decodeClient(raw)), JSON.stringify(raw));
+  }
+});
+
+// The Phase 1 server messages decode: a file with its revision, a bot's skills, drafts of each kind, templates.
+test("bot.file, bot.skills, draft.list and template.list decode", () => {
+  assert.equal(ok({ type: "bot.file", id: "r1", botId: "bot_a", path: "SOUL.md", content: "", revision: "" }).revision, "");
+  assert.ok(Either.isLeft(decode({ type: "bot.file", id: "r1", botId: "bot_a", path: "SOUL.md", text: "", revision: "" })));
+  const [bot] = ok({ type: "bot.list", bots: [{ id: "bot_a", name: "SEO watcher", access: "ask", avatar: "🔎", firstRun: true, createdAt: 1 }] }).bots;
+  assert.ok(bot.avatar === "🔎" && bot.firstRun === true);
+  assert.deepEqual(
+    ok({ type: "bot.skills", botId: "bot_a", skills: [{ name: "weekly-report", sha: "abc", approved: false }] }).skills.map((s) => s.approved),
+    [false],
+  );
+  const drafts = ok({
+    type: "draft.list",
+    drafts: [
+      { id: "drf_s", kind: "skill", proposerBotId: "bot_a", status: "open", why: "asked twice", skill: { name: "weekly-report", body: "Every Monday…" }, createdAt: 1, expiresAt: 2 },
+      {
+        id: "drf_g",
+        kind: "group",
+        proposerBotId: "bot_a",
+        status: "accepted",
+        group: { name: "SEO desk", members: [{ key: "lead", botId: "bot_a" }, { key: "scout", bot: { name: "Scout", soul: "", skills: [], connectors: [] } }], lead: "lead" },
+        result: { botIds: ["bot_b"], groupId: "grp_a" },
+        createdAt: 1,
+        expiresAt: 2,
+      },
+    ],
+  });
+  assert.deepEqual(drafts.drafts.map((d) => d.kind), ["skill", "group"]);
+  assert.equal(drafts.drafts[1].result?.groupId, "grp_a");
+  const templates = ok({
+    type: "template.list",
+    id: "r1",
+    templates: [{ id: "software-house", name: "Software house", source: "builtin", lead: "pm", githubIdentity: "app", members: [{ key: "pm", name: "PM", model: "opus", skills: ["triage"] }], connectors: ["jira"], automations: 1 }],
+  });
+  assert.equal(templates.templates[0].members[0].key, "pm");
+  assert.deepEqual([templates.templates[0].members[0].skills, templates.templates[0].connectors, templates.templates[0].automations], [["triage"], ["jira"], 1]);
+  assert.ok(ok({ type: "template.list", templates: [] }));
+});
+
+// summary.bot carries the bot id beside its role, name and team; a session saved before bots had ids has none.
+test("summary.bot carries the bot id", () => {
+  const withId = Schema.decodeUnknownEither(protocol.Bot)({ role: "pm", name: "PM", team: "team-a1b2c3", botId: "bot_a" }, { onExcessProperty: "error" });
+  assert.ok(Either.isRight(withId) && withId.right.botId === "bot_a");
+  assert.ok(Either.isRight(Schema.decodeUnknownEither(protocol.Bot)({ role: "pm", name: "PM" })));
+});

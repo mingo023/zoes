@@ -6,8 +6,13 @@ export const CAP_BOTS = "bots.v1";
 
 export const TeamId = Schema.String.pipe(Schema.pattern(/^team-[a-z0-9-]{1,32}$/));
 
-/** A session's Software house role, the name a client shows for it, and the Team it works for. */
-export const Bot = Schema.Struct({ role: Schema.String, name: Schema.String, team: Schema.optional(Schema.String) });
+/** A session's bot: its role, the name a client shows for it, the Team it works for, and its bot id (absent for a session saved before bots had ids). */
+export const Bot = Schema.Struct({
+  role: Schema.String,
+  name: Schema.String,
+  team: Schema.optional(Schema.String),
+  botId: Schema.optional(Schema.String),
+});
 export type Bot = typeof Bot.Type;
 
 /** A Software house working for one project. `pm` and `terminalId` are its PM's current session, absent while the first one starts. */
