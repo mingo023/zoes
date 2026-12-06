@@ -327,7 +327,9 @@ mod tests {
         assert_eq!(bots.len(), 2);
         assert_eq!((bots[0].id.as_str(), bots[0].name.as_str(), bots[0].terminal_id.as_str(), bots[0].paused), ("bot-1", "Tech Lead", "t1", true));
         assert_eq!((bots[1].project.as_str(), bots[1].access.as_str(), bots[1].avatar.as_str()), ("", "ask", ""));
-        let Some(Event::BotList(bots)) = decoded(r#"{"type":"bot.list","bots":[{"id":"bot-3","name":"SEO watcher","access":"ask","avatar":"🔎","firstRun":true,"connectors":["linear"],"createdAt":3}]}"#) else {
+        let Some(Event::BotList(bots)) = decoded(
+            r#"{"type":"bot.list","bots":[{"id":"bot-3","name":"SEO watcher","access":"ask","avatar":"🔎","firstRun":true,"connectors":["linear"],"createdAt":3}]}"#,
+        ) else {
             panic!("no bots")
         };
         assert_eq!((bots[0].avatar.as_str(), bots[0].first_run, bots[0].connectors.as_slice()), ("🔎", true, ["linear".to_string()].as_slice()));
@@ -343,9 +345,9 @@ mod tests {
 
     #[test]
     fn drafts_templates_skills_and_a_file_each_decode_to_their_event() {
-        let Some(Event::DraftList(drafts)) =
-            decoded(r#"{"type":"draft.list","drafts":[{"id":"drf_1","kind":"group","proposerBotId":"bot-1","status":"accepted","why":"a launch needs three","group":{"name":"Launch crew","members":[]},"result":{"botIds":["bot-7"],"groupId":"grp-2"},"createdAt":1,"expiresAt":2}]}"#)
-        else {
+        let Some(Event::DraftList(drafts)) = decoded(
+            r#"{"type":"draft.list","drafts":[{"id":"drf_1","kind":"group","proposerBotId":"bot-1","status":"accepted","why":"a launch needs three","group":{"name":"Launch crew","members":[]},"result":{"botIds":["bot-7"],"groupId":"grp-2"},"createdAt":1,"expiresAt":2}]}"#,
+        ) else {
             panic!("no drafts")
         };
         assert_eq!((drafts[0].bot_id.as_str(), drafts[0].kind.as_str(), drafts[0].body["name"].as_str()), ("bot-1", "group", Some("Launch crew")));

@@ -194,9 +194,15 @@ pub enum Event {
     /// Every group template, built in or saved.
     TemplateList(Vec<crate::bots::TemplateInfo>),
     /// Bot `bot`'s skills, sent whole.
-    BotSkills { bot: String, skills: Vec<crate::bots::Skill> },
+    BotSkills {
+        bot: String,
+        skills: Vec<crate::bots::Skill>,
+    },
     /// A bot file, answering the `bot.file.read` or `bot.file.write` sent as `request`.
-    BotFile { request: String, file: crate::bots::BotFile },
+    BotFile {
+        request: String,
+        file: crate::bots::BotFile,
+    },
     /// pocketd did the bot request with this id.
     BotDone(String),
     /// pocketd refused a bot request.

@@ -77,9 +77,15 @@ impl ListState {
 pub(crate) enum Menu {
     New,
     /// A bot row's right-click menu, at the pointer.
-    Bot { id: String, at: Point<Pixels> },
+    Bot {
+        id: String,
+        at: Point<Pixels>,
+    },
     /// A group row's right-click menu, at the pointer.
-    Group { id: String, at: Point<Pixels> },
+    Group {
+        id: String,
+        at: Point<Pixels>,
+    },
 }
 
 #[derive(Clone, Debug)]

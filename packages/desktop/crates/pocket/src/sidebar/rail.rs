@@ -146,11 +146,8 @@ impl Render for Rail {
 impl Desktop {
     pub(crate) fn sync_rail(&self, cx: &mut Context<Self>) {
         let (order, current) = (self.space_order(), self.space());
-        let waiting = if self.agents.bots_v2_offered() {
-            crate::bots::roster::waiting(&self.agents.bots.bots, &self.agents.list, &self.agents.pending)
-        } else {
-            0
-        };
+        let waiting =
+            if self.agents.bots_v2_offered() { crate::bots::roster::waiting(&self.agents.bots.bots, &self.agents.list, &self.agents.pending) } else { 0 };
         let frame = RailFrame {
             washed: self.wash().is_some(),
             unwashing: self.unwashing(cx),

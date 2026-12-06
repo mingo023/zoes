@@ -30,12 +30,8 @@ impl Connectors {
 impl Render for Connectors {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         let f = &self.frame;
-        let rows = f
-            .names
-            .iter()
-            .enumerate()
-            .map(|(i, n)| row(("connector", i), icon("link", 14., TEXT_3).into_any_element(), n, "").into_any_element())
-            .collect();
+        let rows =
+            f.names.iter().enumerate().map(|(i, n)| row(("connector", i), icon("link", 14., TEXT_3).into_any_element(), n, "").into_any_element()).collect();
         let empty = format!("No connectors yet. Ask {} in chat to connect what it needs.", f.bot);
         column("bot-connectors").child(section("Connectors", f.names.len(), rows, Some(empty)))
     }

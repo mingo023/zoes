@@ -266,11 +266,7 @@ mod tests {
 
     #[test]
     fn in_progress_lists_the_bots_sessions_at_work_the_earliest_first() {
-        let list = vec![
-            session("w2", None, "home", "working", 3),
-            session("home", Some("bot_seo"), "", "idle", 1),
-            session("w1", None, "home", "working", 2),
-        ];
+        let list = vec![session("w2", None, "home", "working", 3), session("home", Some("bot_seo"), "", "idle", 1), session("w1", None, "home", "working", 2)];
         let busy = in_progress("bot_seo", &list);
         let working: Vec<&str> = busy.iter().map(|b| b.agent.as_str()).collect();
         assert_eq!(working, ["w1", "w2"]);
@@ -293,10 +289,8 @@ mod tests {
 
     #[test]
     fn the_files_tab_lists_the_soul_the_memory_and_each_skill_marking_one_waiting_for_approval() {
-        let skills = vec![
-            Skill { name: "weekly-report".into(), sha: "a1".into(), approved: true },
-            Skill { name: "audit".into(), sha: "b2".into(), approved: false },
-        ];
+        let skills =
+            vec![Skill { name: "weekly-report".into(), sha: "a1".into(), approved: true }, Skill { name: "audit".into(), sha: "b2".into(), approved: false }];
         let files = files_of(&skills);
         let paths: Vec<&str> = files.iter().map(|f| f.path.as_str()).collect();
         assert_eq!(paths, ["SOUL.md", "MEMORY.md", "skills/audit/SKILL.md", "skills/weekly-report/SKILL.md"]);

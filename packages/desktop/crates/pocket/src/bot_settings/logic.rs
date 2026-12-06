@@ -142,9 +142,15 @@ pub(crate) fn own_login() -> Send {
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum SkillState {
     /// The bot proposed it (`propose_skill`); it is a draft, never a file, until the owner accepts it.
-    Proposed { draft: String, body: String, why: String },
+    Proposed {
+        draft: String,
+        body: String,
+        why: String,
+    },
     /// Its SKILL.md is not the one the owner approved (changed since, or never approved); `sha` is the file's now.
-    Unapproved { sha: String },
+    Unapproved {
+        sha: String,
+    },
     Approved,
 }
 
