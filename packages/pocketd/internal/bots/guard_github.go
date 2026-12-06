@@ -44,6 +44,45 @@ var tokenEnv = []string{"GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITH
 // recursiveReaders are commands that read every file under a folder they are given.
 var recursiveReaders = []string{"grep", "egrep", "fgrep", "rg", "ag", "ack", "tar", "zip", "7z", "cp", "rsync", "scp", "find"}
 
+// recursiveFlags are the short and long flags without which a copy or archive reads no folder's files: cp x ~/
+// writes into the home folder and reads none of ~/.config/gh.
+var recursiveFlags = map[string]struct {
+	short string
+	long  []string
+}{
+	"cp":    {"rRa", []string{"--recursive", "--archive"}},
+	"scp":   {"r", nil},
+	"rsync": {"ra", []string{"--recursive", "--archive"}},
+	"zip":   {"rR", []string{"--recurse-paths", "--recurse-patterns"}},
+}
+
+// readsFolders is whether name, run with args, reads every file under a folder it is given. A flag the guard
+// can't read (a $VAR or a substitution) may be a recursive one.
+func readsFolders(name string, args []string) bool {
+	if !slices.Contains(recursiveReaders, name) {
+		return false
+	}
+	f, ok := recursiveFlags[name]
+	if !ok {
+		return true
+	}
+	for _, a := range args {
+		switch long, _, _ := strings.Cut(a, "="); {
+		case a == "--":
+			return false
+		case strings.ContainsAny(a, "$`"):
+			return true
+		case strings.HasPrefix(a, "--"):
+			if slices.Contains(f.long, long) {
+				return true
+			}
+		case strings.HasPrefix(a, "-") && strings.ContainsAny(a[1:], f.short):
+			return true
+		}
+	}
+	return false
+}
+
 // fileTools are claude's tools that take a path, and whether they read everything under a folder.
 var fileTools = map[string]bool{"Read": false, "Write": false, "Edit": false, "MultiEdit": false,
 	"NotebookEdit": false, "NotebookRead": false, "Grep": true, "Glob": true, "LS": true}
@@ -317,7 +356,7 @@ func tokenCommandRule(_ Session, args []string) string {
 	if readsToken(name, rest) {
 		return denyTokenRead
 	}
-	recursive := slices.Contains(recursiveReaders, name)
+	recursive := readsFolders(name, rest)
 	if args[0] == "" {
 		// A name the guard can't read may be any of the commands that print a token, or a recursive reader.
 		for _, n := range unreadTokenReaders {
