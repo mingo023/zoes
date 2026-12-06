@@ -1,7 +1,5 @@
 // Release builds open no console window beside the app on Windows.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
-// The test harness outgrew the default of 128 while expanding `#[test]` (rustc's own suggestion).
-#![recursion_limit = "256"]
 
 mod accounts;
 mod actions;

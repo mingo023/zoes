@@ -123,7 +123,8 @@ impl Render for Activity {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    // Not `super::*`: with it, `#[test]` here hit the recursion limit on CI.
+    use super::ActivityFrame;
     use crate::bot_home::logic::Need;
 
     fn need(i: usize, approval: bool) -> Need {
