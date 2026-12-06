@@ -109,6 +109,9 @@ pub(super) fn group_row(g: &GroupRow, open: bool, rename: Option<&Entity<InputSt
         }
     };
     let renaming = rename.is_some();
+    // A sidebar row pads its left less than a session card does, so the row takes the card's padding instead: the
+    // group's chevron then sits in the same column as the bot rows' chevrons under it.
+    let row = row.pl(px(10.));
     row.on_mouse_down(
         MouseButton::Right,
         cx.listener(move |_, ev: &MouseDownEvent, _, cx| cx.emit(BotListEvent::ToggleMenu(Menu::Group { id: menu.clone(), at: ev.position }))),
@@ -123,7 +126,11 @@ pub(super) fn group_row(g: &GroupRow, open: bool, rename: Option<&Entity<InputSt
 /// A member under an unfolded group, marked with its `face`: picking it selects that bot.
 pub(super) fn member_row(group: &str, bot: &str, name: &str, face: &str, cx: &mut Context<BotList>) -> Stateful<Div> {
     let ev = BotListEvent::Open(bot.to_string());
-    ui::worktree_row(SharedString::from(format!("bot-group-member-{group}-{bot}")), "bot", name.to_string(), false, Some(picture(face, 16., |d| d)))
+    // The group's own face stack's rule: an initials face shows its first letter only, at the text size a face this
+    // small takes elsewhere (the new group's chips), so two letters never spill out of the disc. An emoji is left alone.
+    let face = if is_initials(face) { face.chars().take(1).collect::<String>() } else { face.to_string() };
+    let mark = picture(&face, 16., |d| d.text_size(px(8.)));
+    ui::worktree_row(SharedString::from(format!("bot-group-member-{group}-{bot}")), "bot", name.to_string(), false, Some(mark))
         .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(ev.clone())))
 }
 
