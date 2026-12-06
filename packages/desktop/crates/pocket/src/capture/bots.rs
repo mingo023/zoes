@@ -172,7 +172,15 @@ pub(super) const STEPS: &[(&str, Step)] = &[
         d.bot_screens.first_chats.details.insert("bot_nova".into());
     }),
     ("bot-settings-model-menu", |d, _, cx| d.bot_screens.bot_settings.update(cx, |s, cx| s.open_menu(crate::bot_settings::Menu::Model, cx))),
-    ("bot-settings-own-login", |d, _, cx| d.bot_screens.bot_settings.update(cx, |s, cx| s.ask_own_login(true, cx))),
+    // The warning box sits under GitHub identity, near the page's end.
+    ("bot-settings-own-login", |d, _, cx| {
+        d.bot_screens.bot_settings.update(cx, |s, cx| {
+            s.ask_own_login(true, cx);
+            s.scroll_to_end(cx);
+        })
+    }),
+    // The end of the settings page: the bot's own skills.
+    ("bot-settings-scroll-end", |d, _, cx| d.bot_screens.bot_settings.update(cx, |s, cx| s.scroll_to_end(cx))),
     // Planner is in no group: no "Group default", and no skills.
     ("bot-settings-standalone", |d, window, cx| {
         bot_panel(d, "bot_planner", window, cx);
