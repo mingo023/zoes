@@ -72,16 +72,16 @@ pub(super) const STEPS: &[(&str, Step)] = &[
     // Release captain's card: "Permission needed", "1 thing needs you", its ask, Review, Open Release captain's Home.
     ("botlist-hover-captain", |d, _, cx| d.bot_screens.bot_list.update(cx, |l, cx| l.show_card("bot_captain", cx))),
     ("botlist-context-captain", |d, _, cx| {
-        let menu = crate::bots::list::Menu::Bot { id: "bot_captain".into(), at: point(px(120.), px(150.)) };
+        let menu = crate::bots::list::Menu::Bot { id: "bot_captain".into(), at: bot_row_at(d, "bot_captain") };
         d.bot_screens.bot_list.update(cx, |l, cx| l.set_menu(Some(menu), cx));
     }),
     // SEO watcher is paused: its menu offers Resume bot.
     ("botlist-context-seo", |d, _, cx| {
-        let menu = crate::bots::list::Menu::Bot { id: "bot_seo".into(), at: point(px(120.), px(290.)) };
+        let menu = crate::bots::list::Menu::Bot { id: "bot_seo".into(), at: bot_row_at(d, "bot_seo") };
         d.bot_screens.bot_list.update(cx, |l, cx| l.set_menu(Some(menu), cx));
     }),
     ("botlist-context-group", |d, _, cx| {
-        let menu = crate::bots::list::Menu::Group { id: "team-android".into(), at: point(px(120.), px(360.)) };
+        let menu = crate::bots::list::Menu::Group { id: "team-android".into(), at: group_row_at(d, "team-android") };
         d.bot_screens.bot_list.update(cx, |l, cx| l.set_menu(Some(menu), cx));
     }),
     ("botlist-rename-planner", |d, window, cx| d.start_bot_rename(crate::bots::list::Named::Bot("bot_planner".into()), window, cx)),
@@ -267,4 +267,28 @@ fn bot_panel(d: &mut Desktop, bot: &str, window: &mut Window, cx: &mut Context<D
 fn new_group(d: &mut Desktop, window: &mut Window, cx: &mut Context<Desktop>) {
     d.open_new_group(None, window, cx);
     _ = d.new_group_view(cx);
+}
+
+/// The bot list's geometry with every fold shut: under the title bar, its hairline and the "Bots" head, a filled box
+/// (4px padding, 2px gaps) of 80px bot cards (10px padding, three lines of 16, 20 and 16, 4px gaps); then, 8px below, the
+/// "Groups" head and a box of nav rows.
+const LIST_TOP: f32 = crate::desktop::chrome::HEADER + 0.5 + 6. + 32.;
+const BOT_ROW_H: f32 = 80.;
+const ROW_GAP: f32 = 2.;
+/// A right-click lands on the row's name, past the rail.
+const LIST_X: f32 = crate::desktop::chrome::RAIL + 90.;
+
+/// The middle of `bot`'s row in the bot list, where a right-click on it lands.
+fn bot_row_at(d: &Desktop, bot: &str) -> Point<Pixels> {
+    let i = d.agents.bots.bots.iter().position(|b| b.id == bot).unwrap_or(0) as f32;
+    point(px(LIST_X), px(LIST_TOP + 4. + i * (BOT_ROW_H + ROW_GAP) + BOT_ROW_H / 2.))
+}
+
+/// The middle of `group`'s row under the bots' box.
+fn group_row_at(d: &Desktop, group: &str) -> Point<Pixels> {
+    let n = d.agents.bots.bots.len() as f32;
+    let bots_box = 8. + n * BOT_ROW_H + (n - 1.).max(0.) * ROW_GAP;
+    let j = d.agents.bots.groups.iter().position(|g| g.id == group).unwrap_or(0) as f32;
+    let top = LIST_TOP + bots_box + 8. + 32. + 4.;
+    point(px(LIST_X), px(top + j * (ui::SIDEBAR_ROW_H + ROW_GAP) + ui::SIDEBAR_ROW_H / 2.))
 }
