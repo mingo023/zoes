@@ -41,13 +41,17 @@ func launchedChild(t *testing.T, f *fixture) orch.LaunchPayload {
 	return p
 }
 
-// A bot names another bot; the engine is asked about that name and the child runs on claude as that bot's id.
+// A bot names another bot; the engine is asked about that name and the work goes to that bot's Home chat, not a
+// new run.
 func TestABotHandsWorkToAnotherBotByName(t *testing.T) {
 	f := newFixture(t)
 	asked := botCaller(f, orch.Hop{Caller: pmRun, Target: "bot_qa", Group: "grp_1", Root: "parent"})
 	f.ok(t, "delegate_task", `{"task":"Test the login form","bot":"QA"}`)
-	if p := launchedChild(t, f); p.Agent != "claude" || p.Bot != "QA" || p.BotID != "bot_qa" || p.Parent != "parent" {
-		t.Fatalf("launch = %+v", p)
+	eventually(t, "the hand-off to reach a Home", func() bool { return len(f.eff.effects(orch.EffHandoff)) == 1 })
+	var p orch.HandoffPayload
+	json.Unmarshal(f.eff.effects(orch.EffHandoff)[0].Payload, &p)
+	if p.BotID != "bot_qa" || p.Parent != "parent" || len(f.eff.launches()) != 0 {
+		t.Fatalf("hand-off = %+v, launches %d", p, len(f.eff.launches()))
 	}
 	if got := asked(); !slices.Equal(got, []string{"parent/QA"}) {
 		t.Fatalf("asked %v", got)

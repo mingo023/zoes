@@ -36,6 +36,8 @@ func (l *launcher) Run(ctx context.Context, e orch.Effect) (map[string]any, erro
 		return map[string]any{"childId": "child", "targetId": "t-child"}, nil
 	case orch.EffForkLaunch:
 		return map[string]any{"childId": "fork", "targetId": "t-fork"}, nil
+	case orch.EffHandoff:
+		return map[string]any{"childId": "home"}, nil
 	}
 	return nil, nil
 }
