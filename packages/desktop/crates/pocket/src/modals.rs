@@ -4,6 +4,7 @@ pub(crate) mod confirm;
 pub(crate) mod form;
 pub(crate) mod host_finder;
 pub(crate) mod more;
+pub(crate) mod new_bot;
 pub(crate) mod new_session;
 pub(crate) mod pair_phone;
 
