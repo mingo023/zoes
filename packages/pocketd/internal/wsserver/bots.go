@@ -80,6 +80,7 @@ func (c *conn) pushBots() {
 	for _, b := range bs {
 		c.pushSkills(b.ID)
 	}
+	c.pushTemplates("")
 }
 
 // projectPaths maps each listed project's id to its path.

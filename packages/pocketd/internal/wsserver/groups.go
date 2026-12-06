@@ -1,9 +1,12 @@
 package wsserver
 
 import (
+	"cmp"
 	"errors"
+	"log"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 
 	"pocketd/internal/bots"
@@ -121,23 +124,40 @@ func (s *Server) createGroup(m proto.ClientMessage) ([]string, error) {
 	return slices.Clone(m.Members), nil
 }
 
-// templateGroup makes a group from template m.Template in project and returns its bots. It serves the built-in
-// templates with every member kept; the templates slice replaces this body (user templates, omit).
+// templateGroup makes a group from template m.Template (one pocketd ships or one the owner saved) in project, less
+// the members m.Omit names, called m.Name and with m.GitHubIdentity when given, and returns its bots. Each member's
+// automations are made paused in the group's project; a group with no project gets none (an automation runs in a
+// project folder).
 func (s *Server) templateGroup(m proto.ClientMessage, project string) ([]string, error) {
-	if len(m.Omit) > 0 {
-		return nil, errors.New("leaving template members out isn't served by this pocketd yet")
-	}
-	t, err := bots.Builtin(m.Template)
+	t, err := bots.Find(s.Bots, m.Template)
 	if err != nil {
 		return nil, err
 	}
-	_, made, err := s.Bots.CreateFromTemplate(t, "", project, time.Now().UnixMilli())
+	if t, err = t.Without(m.Omit); err != nil {
+		return nil, err
+	}
+	t.Name = cmp.Or(strings.TrimSpace(m.Name), t.Name)
+	t.Identity = cmp.Or(m.GitHubIdentity, t.Identity)
+	now := time.Now()
+	_, made, err := s.Bots.CreateFromTemplate(t, "", project, now.UnixMilli())
 	if err != nil {
 		return nil, err
 	}
 	ids := make([]string, 0, len(made))
-	for _, b := range made {
+	for i, b := range made {
 		ids = append(ids, b.ID)
+		if s.Automations == nil || m.Project == "" {
+			continue
+		}
+		for _, ta := range t.Members[i].Automations {
+			a, err := pausedAutomation(ta, b.ID, m.Project)
+			if err == nil {
+				_, err = s.Automations.Save(a, now)
+			}
+			if err != nil {
+				log.Printf("templates: %s's automation %q: %v", b.Name, ta.Name, err)
+			}
+		}
 	}
 	return ids, nil
 }
