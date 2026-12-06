@@ -5,6 +5,7 @@ use super::Step;
 use crate::bot_home::BotHomeEvent;
 use crate::bot_home::connector_form::ConnectorFormEvent;
 use crate::bot_home::logic::BotSide;
+use crate::desktop::Desktop;
 use crate::desktop::chrome::Overlay;
 use crate::modals::new_bot::Menu;
 use crate::modals::new_bot::draft::Identity;
@@ -20,7 +21,12 @@ pub(super) const STEPS: &[(&str, Step)] = &[
     ("botlist-unfold", |d, _, cx| d.bot_screens.bot_list.update(cx, |l, cx| l.toggle_fold("bot_captain", cx))),
     ("botlist-select-seo", |d, _, cx| d.open_bot("bot_seo", cx)),
     // Release captain (bot_captain): Home chat `fix` waiting on the owner, Dev's and QA's sessions under it, an automation.
-    ("botlist-home", |d, _, cx| d.open_bot("bot_captain", cx)),
+    // Its panel open on Activity, as the Home tab shows it; `botlist-home-collapse` then shuts it to the rail.
+    ("botlist-home", |d, _, cx| {
+        d.open_bot("bot_captain", cx);
+        d.bot_screens.bot_home.side = BotSide::Activity;
+        d.sidebar.update(cx, |s, cx| s.set_panel_open(true, cx));
+    }),
     ("botlist-home-connectors", |d, _, cx| {
         d.bot_screens.bot_home.side = BotSide::Connectors;
         d.sidebar.update(cx, |s, cx| s.set_panel_open(true, cx));
@@ -50,7 +56,8 @@ pub(super) const STEPS: &[(&str, Step)] = &[
         });
     }),
     ("botlist-connector-url", |d, window, cx| {
-        d.bot_screens.bot_home
+        d.bot_screens
+            .bot_home
             .connector_form
             .update(cx, |f, cx| f.fill_for_capture("linear", "https://mcp.linear.app/mcp", &[("Authorization", "Bearer lin_123", true)], window, cx));
     }),
@@ -86,24 +93,23 @@ pub(super) const STEPS: &[(&str, Step)] = &[
     ("botlist-save-template-send", |d, window, cx| d.save_template(window, cx)),
     // U4: Release captain's soul in Bot Home's panel, read (the Files tab's open).
     ("bot-soul", |d, window, cx| {
-        d.open_bot("bot_captain", cx);
-        d.sidebar.update(cx, |s, cx| s.set_panel_open(true, cx));
+        bot_panel(d, "bot_captain", window, cx);
         d.open_bot_file("bot_captain", "SOUL.md", window, cx);
     }),
     // The soul in Edit.
     ("bot-soul-edit", |d, _, cx| d.bot_screens.bot_settings.update(cx, |s, cx| s.edit_for_capture(true, cx))),
     // Typed into and saved (the blur's save): with FIXTURE_BOT_FILE_STALE the bar asks Keep mine / Use theirs.
-    ("bot-soul-type", |d, window, cx| d.bot_screens.bot_settings.update(cx, |s, cx| s.type_for_capture("# Release captain\n\nI ship on Tuesdays.", window, cx))),
+    ("bot-soul-type", |d, window, cx| {
+        d.bot_screens.bot_settings.update(cx, |s, cx| s.type_for_capture("# Release captain\n\nI ship on Tuesdays.", window, cx))
+    }),
     // An empty memory index.
     ("bot-memory", |d, window, cx| {
-        d.open_bot("bot_captain", cx);
-        d.sidebar.update(cx, |s, cx| s.set_panel_open(true, cx));
+        bot_panel(d, "bot_captain", window, cx);
         d.open_bot_file("bot_captain", "MEMORY.md", window, cx);
     }),
     // A skill file not approved yet: read only, Approve / Reject.
     ("bot-skill-file", |d, window, cx| {
-        d.open_bot("bot_captain", cx);
-        d.sidebar.update(cx, |s, cx| s.set_panel_open(true, cx));
+        bot_panel(d, "bot_captain", window, cx);
         d.open_bot_file("bot_captain", "skills/hotfix/SKILL.md", window, cx);
     }),
     ("botlist-new", |d, window, cx| d.open(Overlay::NewBot, window, cx)),
@@ -140,8 +146,7 @@ pub(super) const STEPS: &[(&str, Step)] = &[
     }),
     // U4: Release captain's settings (in the Software house group, App identity, opus, high, full).
     ("bot-settings", |d, window, cx| {
-        d.open_bot("bot_captain", cx);
-        d.sidebar.update(cx, |s, cx| s.set_panel_open(true, cx));
+        bot_panel(d, "bot_captain", window, cx);
         d.open_bot_settings("bot_captain", window, cx);
     }),
     // The fixture refuses a group id ending "_gone" with unknown_group: the toast comes through the wire.
@@ -152,10 +157,17 @@ pub(super) const STEPS: &[(&str, Step)] = &[
         d.on_bot_reply("botreq-capture", Some(&e), window, cx);
     }),
     // Scout's Home session is writing its first message.
-    ("botlist-first-chat", |d, _, cx| d.open_bot("bot_scout", cx)),
+    ("botlist-first-chat", |d, window, cx| {
+        d.open_bots(window, cx);
+        d.open_bot("bot_scout", cx);
+    }),
     // Nova's Home session exited before its first message.
-    ("botlist-first-chat-failed", |d, _, cx| d.open_bot("bot_nova", cx)),
-    ("botlist-first-chat-details", |d, _, cx| {
+    ("botlist-first-chat-failed", |d, window, cx| {
+        d.open_bots(window, cx);
+        d.open_bot("bot_nova", cx);
+    }),
+    ("botlist-first-chat-details", |d, window, cx| {
+        d.open_bots(window, cx);
         d.open_bot("bot_nova", cx);
         d.bot_screens.first_chats.details.insert("bot_nova".into());
     }),
@@ -163,8 +175,7 @@ pub(super) const STEPS: &[(&str, Step)] = &[
     ("bot-settings-own-login", |d, _, cx| d.bot_screens.bot_settings.update(cx, |s, cx| s.ask_own_login(true, cx))),
     // Planner is in no group: no "Group default", and no skills.
     ("bot-settings-standalone", |d, window, cx| {
-        d.open_bot("bot_planner", cx);
-        d.sidebar.update(cx, |s, cx| s.set_panel_open(true, cx));
+        bot_panel(d, "bot_planner", window, cx);
         d.open_bot_settings("bot_planner", window, cx);
     }),
     // The skill Release captain proposed, opened from its row.
@@ -177,7 +188,7 @@ pub(super) const STEPS: &[(&str, Step)] = &[
     }),
     // Two bots picked: the Name placeholder suggests "Release captain & SEO watcher"; Release captain leads.
     ("bots-group-picked", |d, window, cx| {
-        d.open_new_group(None, window, cx);
+        new_group(d, window, cx);
         d.bot_screens.bot_groups.form.update(cx, |f, cx| {
             f.toggle_pick("bot_captain", window, cx);
             f.toggle_pick("bot_seo", window, cx);
@@ -185,7 +196,7 @@ pub(super) const STEPS: &[(&str, Step)] = &[
         });
     }),
     ("bots-group-lead-menu", |d, window, cx| {
-        d.open_new_group(None, window, cx);
+        new_group(d, window, cx);
         d.bot_screens.bot_groups.form.update(cx, |f, cx| {
             f.toggle_pick("bot_captain", window, cx);
             f.toggle_pick("bot_seo", window, cx);
@@ -194,7 +205,7 @@ pub(super) const STEPS: &[(&str, Step)] = &[
     }),
     // Own login without the tick: the warning, its tick in red, the line in the footer.
     ("bots-group-own-login", |d, window, cx| {
-        d.open_new_group(None, window, cx);
+        new_group(d, window, cx);
         d.bot_screens.bot_groups.form.update(cx, |f, cx| {
             f.toggle_pick("bot_planner", window, cx);
             f.toggle_pick("bot_seo", window, cx);
@@ -204,7 +215,7 @@ pub(super) const STEPS: &[(&str, Step)] = &[
     }),
     // pocketd answers a create with unknown_bot: the form says a pick was deleted.
     ("bots-group-gone", |d, window, cx| {
-        d.open_new_group(None, window, cx);
+        new_group(d, window, cx);
         d.bot_screens.bot_groups.form.update(cx, |f, cx| {
             f.toggle_pick("bot_planner", window, cx);
             f.toggle_pick("bot_seo", window, cx);
@@ -213,7 +224,8 @@ pub(super) const STEPS: &[(&str, Step)] = &[
         let e = BotError { request: "botreq-capture".into(), code: agents::bots::UNKNOWN_BOT.into(), ..Default::default() };
         d.on_bot_reply("botreq-capture", Some(&e), window, cx);
     }),
-    // The Software house template with its members ticked (U3's fixture template).
+    // The Software house template with its members ticked (U3's fixture template); run after `botlist-templates`, whose
+    // template.list reply holds it.
     ("bots-group-template", |d, window, cx| d.open_new_group(Some("software-house".into()), window, cx)),
     ("bots-group-manage", |d, window, cx| d.manage_group("team-android", window, cx)),
     // The row menu's Manage members… opens task 61's dialog on the group.
@@ -235,11 +247,24 @@ pub(super) const STEPS: &[(&str, Step)] = &[
         d.open(Overlay::BotTemplates, window, cx);
         d.bot_screens.bot_forms.templates.update(cx, |g, cx| g.query("zzz", window, cx));
     }),
+    // Run after `botlist-templates`, once the fixture's template.list reply has landed: Use on the SEO watcher template.
     ("botlist-new-from-template", |d, window, cx| {
-        d.open(Overlay::BotTemplates, window, cx);
         let gallery = d.bot_screens.bot_forms.templates.clone();
         d.on_gallery_event(&gallery, &crate::modals::bot_templates::GalleryEvent::Use("tpl_seo".into()), window, cx);
     }),
     // The Planner's Home chat (ios-pm) with its two proposals: one open, one created.
     ("botlist-proposal", |d, _, cx| d.open_bot("bot_planner", cx)),
 ];
+
+/// The Bots screen on `bot`'s Home with its panel open: the steps that open a file or the settings in that panel start here.
+fn bot_panel(d: &mut Desktop, bot: &str, window: &mut Window, cx: &mut Context<Desktop>) {
+    d.open_bots(window, cx);
+    d.open_bot(bot, cx);
+    d.sidebar.update(cx, |s, cx| s.set_panel_open(true, cx));
+}
+
+/// A blank New group form handed the roster as its first frame hands it, so picks made before that frame are named.
+fn new_group(d: &mut Desktop, window: &mut Window, cx: &mut Context<Desktop>) {
+    d.open_new_group(None, window, cx);
+    _ = d.new_group_view(cx);
+}
