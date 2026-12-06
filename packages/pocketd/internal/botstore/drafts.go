@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"os"
 	"regexp"
 	"slices"
 	"strings"
@@ -354,4 +355,177 @@ func (s *Store) ExpireDraftsEvery(ctx context.Context, every time.Duration, cloc
 		case <-t.C:
 		}
 	}
+}
+
+// Bot and group drafts are accepted here; slice D registers DraftSkill from skills.go.
+func init() {
+	draftAcceptors[DraftBot] = acceptBot
+	draftAcceptors[DraftGroup] = acceptGroup
+}
+
+// AcceptDraft makes what open draft id proposes and closes the draft, all in one transaction: of two accepts of one
+// draft one makes everything and the other gets ErrDraftGone. edits, when given, is a proto.DraftBody's JSON whose
+// one field, of the draft's kind, replaces the body whole. A failed accept leaves no row and no folder, and the
+// draft open.
+func (s *Store) AcceptDraft(id string, edits json.RawMessage, now int64) (DraftResult, error) {
+	var res DraftResult
+	var made []string
+	err := s.change(func() error {
+		d, err := scanDraft(s.db.QueryRow(`SELECT `+draftCols+` FROM bot_drafts WHERE id = ?`, id), now)
+		switch {
+		case errors.Is(err, sql.ErrNoRows):
+			return ErrDraftGone
+		case err != nil:
+			return err
+		case d.Status != DraftOpen:
+			return ErrDraftGone
+		}
+		accept := draftAcceptors[d.Kind]
+		if accept == nil {
+			return fmt.Errorf("a %s draft can't be accepted by this pocketd", d.Kind)
+		}
+		body, err := editedBody(d, edits)
+		if err != nil {
+			return err
+		}
+		return s.inTx(func(tx *sql.Tx) error {
+			var err error
+			if res, made, err = accept(s, tx, d.Proposer, body, now); err != nil {
+				return err
+			}
+			out, err := json.Marshal(res)
+			if err != nil {
+				return err
+			}
+			err = updateOne(tx, `UPDATE bot_drafts SET status = 'accepted', body = ?, result = ?, closed_at = ? WHERE id = ? AND status = 'open' AND expires_at > ?`,
+				string(body), string(out), now, id, now)
+			if errors.Is(err, ErrUnknown) {
+				return ErrDraftGone
+			}
+			return err
+		})
+	})
+	if err != nil {
+		for _, dir := range made {
+			os.RemoveAll(dir)
+		}
+		return DraftResult{}, err
+	}
+	return res, nil
+}
+
+// editedBody is d's body as the owner accepts it: edits, when given, is a proto.DraftBody's JSON whose one field,
+// of d's kind, replaces the body whole.
+func editedBody(d Draft, edits json.RawMessage) (json.RawMessage, error) {
+	if len(edits) == 0 || string(edits) == "null" {
+		return d.Body, nil
+	}
+	var e map[string]json.RawMessage
+	if err := json.Unmarshal(edits, &e); err != nil {
+		return nil, fmt.Errorf("the edits aren't a draft: %w", err)
+	}
+	body, ok := e[d.Kind]
+	if len(e) != 1 || !ok {
+		return nil, fmt.Errorf("this is a %s draft: the edits must be one too", d.Kind)
+	}
+	return body, nil
+}
+
+func acceptBot(s *Store, tx *sql.Tx, _ string, body json.RawMessage, now int64) (DraftResult, []string, error) {
+	var d BotDraft
+	if err := json.Unmarshal(body, &d); err != nil {
+		return DraftResult{}, nil, err
+	}
+	b, made, err := s.makeDraftBot(tx, d, now)
+	if err != nil {
+		return DraftResult{}, made, err
+	}
+	return DraftResult{BotIDs: []string{b.ID}}, made, nil
+}
+
+// makeDraftBot makes the bot d proposes inside tx: its row (first run, no project, its identity inherited), its
+// folder with SOUL.md, and its skills, approved as the owner accepted them (D's approveSeeded). It returns the
+// folder it made, even when it fails.
+func (s *Store) makeDraftBot(tx *sql.Tx, d BotDraft, now int64) (Bot, []string, error) {
+	if err := d.check(); err != nil {
+		return Bot{}, nil, err
+	}
+	b, err := prepareBot(Bot{Name: d.Name, FirstRun: true}, now)
+	if err != nil {
+		return Bot{}, nil, err
+	}
+	if taken, err := nameTaken(tx, b.Host, b.Name); err != nil {
+		return Bot{}, nil, err
+	} else if taken {
+		return Bot{}, nil, fmt.Errorf("%s: %w", b.Name, ErrNameTaken)
+	}
+	skills := make(map[string][]byte, len(d.Skills))
+	for _, sk := range d.Skills {
+		skills[sk.Name+"/SKILL.md"] = []byte(sk.Body)
+	}
+	made := []string{BotDir(s.state, b.ID)}
+	if err := seedBot(s.state, b.ID, []byte(d.Soul), skills); err != nil {
+		return Bot{}, made, err
+	}
+	if err := insertBot(tx, &b); err != nil {
+		return Bot{}, made, err
+	}
+	if err := approveSeeded(tx, b.ID, skills, now); err != nil {
+		return Bot{}, made, err
+	}
+	return b, made, nil
+}
+
+// acceptGroup makes the group d proposes inside tx: its row and folder (by B's prepareGroup), each new member, the
+// members in order and the lead (checked by B's checkRoster once the new bots exist).
+func acceptGroup(s *Store, tx *sql.Tx, _ string, body json.RawMessage, now int64) (DraftResult, []string, error) {
+	var d GroupDraft
+	if err := json.Unmarshal(body, &d); err != nil {
+		return DraftResult{}, nil, err
+	}
+	if err := d.check(tx); err != nil {
+		return DraftResult{}, nil, err
+	}
+	g, err := prepareGroup(tx, Group{Name: d.Name}, now)
+	if err != nil {
+		return DraftResult{}, nil, err
+	}
+	made := []string{GroupDir(s.state, g)}
+	if err := seedGroup(s.state, g, []byte(groupNotes)); err != nil {
+		return DraftResult{}, made, err
+	}
+	if err := insertGroup(tx, &g); err != nil {
+		return DraftResult{}, made, err
+	}
+	res := DraftResult{GroupID: g.ID}
+	ids := make([]string, 0, len(d.Members))
+	lead := ""
+	for _, m := range d.Members {
+		id := m.BotID
+		if m.Bot != nil {
+			b, dirs, err := s.makeDraftBot(tx, *m.Bot, now)
+			made = append(made, dirs...)
+			if err != nil {
+				return DraftResult{}, made, err
+			}
+			id = b.ID
+			res.BotIDs = append(res.BotIDs, id)
+		}
+		ids = append(ids, id)
+		if m.Key == d.Lead {
+			lead = id
+		}
+	}
+	if err := checkRoster(tx, ids, lead); err != nil {
+		return DraftResult{}, made, err
+	}
+	if err := addMembers(tx, g.ID, ids); err != nil {
+		return DraftResult{}, made, err
+	}
+	if lead != "" {
+		if err := setLead(tx, g.ID, lead); err != nil {
+			return DraftResult{}, made, err
+		}
+	}
+	return res, made, nil
 }
