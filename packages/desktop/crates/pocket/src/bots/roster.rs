@@ -106,9 +106,9 @@ fn ask_of(p: &Permission) -> Ask {
     Ask { request: p.request_id.clone(), agent: p.agent_id.clone(), kind, text: question.unwrap_or_else(|| p.ask()) }
 }
 
-/// What the row's second line says, most pressing first.
-fn line(paused: bool, asks: &[Ask], status: Option<Status>, home: Option<&str>, all: &[&Summary]) -> String {
-    if paused {
+/// What the row's second line says, most pressing first. A first run that failed says so, as its mark does.
+fn line(bot: &BotInfo, asks: &[Ask], status: Option<Status>, home: Option<&str>, all: &[&Summary]) -> String {
+    if bot.paused {
         return "Paused".to_string();
     }
     if let Some(a) = asks.first() {
@@ -120,6 +120,9 @@ fn line(paused: bool, asks: &[Ask], status: Option<Status>, home: Option<&str>, 
     }
     if status == Some(Status::NeedsYou) {
         return "Needs you".to_string();
+    }
+    if bot.first_run && status == Some(Status::Failed) {
+        return "Setup failed".to_string();
     }
     match all.iter().find(|a| Status::of(a) == Some(Status::Working)) {
         Some(a) if Some(a.id.as_str()) == home => "Replying".to_string(),
@@ -147,7 +150,7 @@ pub(crate) fn entry(bot: &BotInfo, list: &[Summary], pending: &[Permission]) -> 
     let asks: Vec<Ask> = pending.iter().filter(|p| all.iter().any(|a| a.id == p.agent_id)).map(ask_of).collect();
     let status = all.iter().filter_map(|a| Status::of(a)).min();
     let since = all.iter().map(|a| a.updated_at).max().unwrap_or(bot.created_at);
-    let line = line(bot.paused, &asks, status, home.as_deref(), &all);
+    let line = line(bot, &asks, status, home.as_deref(), &all);
     Entry { id: bot.id.clone(), name: bot.name.clone(), face: face(bot), paused: bot.paused, status, line, since, asks, home, chats }
 }
 
@@ -457,6 +460,16 @@ mod tests {
         assert_eq!(entry(&b, &asking, &[]).line, "Needs you");
         let paused = BotInfo { paused: true, ..b };
         assert_eq!(entry(&paused, &asking, &[ask("r1", "home")]).line, "Paused");
+    }
+
+    #[test]
+    fn a_bot_whose_first_run_failed_says_setup_failed_not_idle() {
+        let b = BotInfo { first_run: true, ..bot("bot-1", "Nova", "t1") };
+        let failed = vec![Summary { failed: true, error: "claude exited with status 1".into(), ..run("home", "bot-1", "t1", "done", 1) }];
+        let e = entry(&b, &failed, &[]);
+        assert_eq!((e.status, e.line.as_str()), (Some(Status::Failed), "Setup failed"));
+        let set_up = BotInfo { first_run: false, ..b };
+        assert_ne!(entry(&set_up, &failed, &[]).line, "Setup failed");
     }
 
     #[test]
