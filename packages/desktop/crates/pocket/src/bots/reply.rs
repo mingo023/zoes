@@ -38,6 +38,9 @@ impl Desktop {
         if self.group_form_reply(request, error, window, cx) {
             return;
         }
+        if self.connector_form_reply(request, error, window, cx) {
+            return;
+        }
         if let Some(e) = error {
             self.fail(message(e), cx);
         }

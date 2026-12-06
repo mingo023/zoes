@@ -2,6 +2,8 @@
 //! (`botlist*` names in capture.sh). Each slice of the generic bots work appends its own steps here.
 
 use super::Step;
+use crate::bot_home::BotHomeEvent;
+use crate::bot_home::connector_form::ConnectorFormEvent;
 use crate::bot_home::logic::BotSide;
 use crate::desktop::chrome::Overlay;
 use crate::modals::new_bot::Menu;
@@ -36,6 +38,30 @@ pub(super) const STEPS: &[(&str, Step)] = &[
     ("botlist-home-starting", |d, _, cx| d.open_bot("bot_dev", cx)),
     // SEO watcher: paused with no Home chat: no bot.open, the Paused line and Resume.
     ("botlist-home-paused", |d, _, cx| d.open_bot("bot_seo", cx)),
+    // Task 64: the Connectors tab's Add connector sheet and Remove confirm, run after botlist-home-paused (SEO watcher
+    // lists github and search-console). A connector named "…_gone" is refused by the fixture.
+    ("botlist-connector-add", |d, window, cx| {
+        d.bot_home.side = BotSide::Connectors;
+        d.on_bot_home_event(&BotHomeEvent::AddConnector, window, cx);
+    }),
+    ("botlist-connector-filled", |d, window, cx| {
+        d.bot_home.connector_form.update(cx, |f, cx| {
+            f.fill_for_capture("search-console", "npx -y search-console-mcp", &[("GSC_KEY", "k-123", true), ("REGION", "eu", false)], window, cx)
+        });
+    }),
+    ("botlist-connector-url", |d, window, cx| {
+        d.bot_home
+            .connector_form
+            .update(cx, |f, cx| f.fill_for_capture("linear", "https://mcp.linear.app/mcp", &[("Authorization", "Bearer lin_123", true)], window, cx));
+    }),
+    ("botlist-connector-problem", |d, window, cx| {
+        d.bot_home.connector_form.update(cx, |f, cx| f.fill_for_capture("anywhere", "npx", &[], window, cx));
+    }),
+    ("botlist-connector-refused", |d, window, cx| {
+        d.bot_home.connector_form.update(cx, |f, cx| f.fill_for_capture("search-console_gone", "npx", &[], window, cx));
+        d.on_connector_form(&ConnectorFormEvent::Submit, window, cx);
+    }),
+    ("botlist-connector-remove", |d, window, cx| d.on_bot_home_event(&BotHomeEvent::RemoveConnector("github".into()), window, cx)),
     // Release captain's card: "Permission needed", "1 thing needs you", its ask, Review, Open Release captain's Home.
     ("botlist-hover-captain", |d, _, cx| d.bot_list.update(cx, |l, cx| l.show_card("bot_captain", cx))),
     ("botlist-context-captain", |d, _, cx| {

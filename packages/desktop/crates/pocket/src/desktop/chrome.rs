@@ -64,6 +64,7 @@ pub enum Overlay {
     SaveTemplate,
     NewBot,
     NewGroup,
+    Connector,
 }
 
 #[derive(Clone)]
@@ -104,6 +105,8 @@ pub enum Confirm {
     DeleteAutomation(String),
     /// A Software house team, by its id.
     DeleteTeam(String),
+    /// A bot's connector: (bot id, connector name). Its saved secrets go with it.
+    RemoveConnector(String, String),
     /// A bots.v2 bot, by its id.
     DeleteBot(String),
     /// A bots.v2 group, by its id.

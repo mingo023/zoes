@@ -1531,6 +1531,8 @@ if (BOTS_V2 && process.env.FIXTURE_BOTS) {
   GROUP_LIST = [
     { id: "team-android", name: "Software house", project: android, template: "software-house", leadBotId: "bot_captain", githubIdentity: "app", members: ["bot_captain", "bot_dev", "bot_qa"], createdAt: now - 2 * 86_400_000 },
   ];
+  // Task 64: SEO watcher has two connectors to show and remove.
+  BOT_LIST = BOT_LIST.map((b) => (b.id === "bot_seo" ? { ...b, connectors: ["github", "search-console"] } : b));
 }
 // U3: the gallery's templates (Software house built in, "SEO watcher" saved by the owner), and the first-run bots of FIXTURE_FIRST_RUN.
 const BOT_TEMPLATES = [
@@ -1682,8 +1684,10 @@ Bun.serve({
   websocket: {
     message(ws, raw) {
       const f = JSON.parse(raw.toString());
-      // What the desktop sent, for checks that a click or key reached pocketd.
-      if (process.env.FIXTURE_LOG) appendFileSync(process.env.FIXTURE_LOG, raw + "\n");
+      // What the desktop sent, for checks that a click or key reached pocketd. A connector's secrets are logged by
+      // name only: their values never land in a capture file (task 64).
+      const logged = f.secrets ? JSON.stringify({ ...f, secrets: Object.fromEntries(Object.keys(f.secrets).map((k) => [k, "[redacted]"])) }) : raw;
+      if (process.env.FIXTURE_LOG) appendFileSync(process.env.FIXTURE_LOG, logged + "\n");
       if (f.type === "hello") {
         ws.send(JSON.stringify({ type: "hello.ok", id: f.id, serverId: "fixture", hostname: "fixture", protocolVersion: 3, caps: ["pair.v1", "scopes.v1", "summary.v2", "host.v1", "automations.v1", "board.v1", "locals.v1", "settings.v1", "access.v1", "workspace.v1", "worktrees.v1", ...(process.env.FIXTURE_REGISTRY ? ["registry.v2"] : []), ...(process.env.FIXTURE_NO_ORCHESTRATOR ? [] : ["orchestrator.v1"]), ...(process.env.FIXTURE_NO_HOSTS ? [] : ["hosts.v1"]), ...(process.env.FIXTURE_DELIVERY ? ["delivery.v1"] : []), ...(BOTS ? ["bots.v1"] : []), ...(BOTS_V2 ? ["bots.v2"] : []), ...(f.caps?.includes("cloud.v1") ? ["cloud.v1"] : [])], protocol: { min: 3, max: 3 }, scopes: SCOPES, host: { tailnet: false, keepingAwake: true } }));
         if (f.caps?.includes("cloud.v1")) ws.send(JSON.stringify({ type: "cloud.status", ...cloud }));

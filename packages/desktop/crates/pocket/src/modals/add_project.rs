@@ -22,7 +22,7 @@ use store::{LaunchPick, ProjectIcon, RepoConfig};
 use theme::*;
 use ui::Variant;
 
-const SHEET_TOP: f32 = 48.;
+pub(crate) const SHEET_TOP: f32 = 48.;
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Source {
@@ -230,7 +230,7 @@ fn agent_row(provider: &str, name: String) -> Div {
 }
 
 /// Rows on one rounded plate, split by hairlines, with an optional heading above and note below.
-fn group(heading: Option<&str>, rows: Vec<AnyElement>, note: Option<&str>) -> Div {
+pub(crate) fn group(heading: Option<&str>, rows: Vec<AnyElement>, note: Option<&str>) -> Div {
     let rows = rows.into_iter().enumerate().map(|(i, r)| div().when(i > 0, |d| d.border_t(px(0.5)).border_color(SEPARATOR)).child(r));
     div()
         .flex()

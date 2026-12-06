@@ -21,7 +21,7 @@ use std::time::Duration;
 pub(crate) fn may_open(o: Overlay, agents: &Agents) -> bool {
     match o {
         Overlay::PairPhone => agents.owner() && agents.pairing(),
-        Overlay::NewBot | Overlay::NewGroup | Overlay::SaveTemplate => agents.bots_v2_offered(),
+        Overlay::NewBot | Overlay::NewGroup | Overlay::SaveTemplate | Overlay::Connector => agents.bots_v2_offered(),
         Overlay::Palette | Overlay::AddRepo | Overlay::Clone | Overlay::More | Overlay::Confirm | Overlay::Handoff => true,
     }
 }
@@ -36,6 +36,7 @@ pub(crate) fn dims(o: Overlay) -> bool {
         | Overlay::SaveTemplate
         | Overlay::NewBot
         | Overlay::NewGroup
+        | Overlay::Connector
         | Overlay::PairPhone
         | Overlay::Handoff => true,
     }
@@ -53,6 +54,7 @@ pub(crate) fn entrance(o: Overlay, reduce_motion: bool) -> Option<(u64, f32)> {
         | Overlay::SaveTemplate
         | Overlay::NewBot
         | Overlay::NewGroup
+        | Overlay::Connector
         | Overlay::PairPhone
         | Overlay::Handoff => (200, 8.),
     };
@@ -73,7 +75,7 @@ impl Desktop {
             Overlay::PairPhone => self.begin_pairing(window, cx),
             Overlay::NewBot => self.reset_new_bot(None, window, cx),
             // The New group form is reset by `open_new_group` / `manage_group` before they call `open`.
-            Overlay::More | Overlay::Confirm | Overlay::SaveTemplate | Overlay::Handoff | Overlay::NewGroup => {}
+            Overlay::More | Overlay::Confirm | Overlay::SaveTemplate | Overlay::Handoff | Overlay::NewGroup | Overlay::Connector => {}
         }
         cx.notify();
     }
@@ -115,6 +117,7 @@ impl Desktop {
             Overlay::SaveTemplate => self.save_template_view(cx),
             Overlay::NewBot => self.new_bot_view(cx),
             Overlay::NewGroup => self.new_group_view(cx),
+            Overlay::Connector => self.connector_view(),
         };
         let entrance = entrance(o, cx.reduce_motion() || self.capturing);
         let backdrop = if dims(o) { ui::scrim("backdrop") } else { div().id("backdrop").absolute().inset_0().occlude() }

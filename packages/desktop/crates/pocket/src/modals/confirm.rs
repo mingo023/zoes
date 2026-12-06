@@ -162,6 +162,10 @@ impl ConfirmText {
         }
     }
 
+    fn remove_connector(name: &str) -> Self {
+        Self { title: format!("Remove {name}?"), action: "Remove", facts: vec!["Its saved secrets are deleted".into()], dirty: 0, lost: 0, danger: true }
+    }
+
     fn delete_bot(name: &str) -> Self {
         Self {
             title: format!("Delete {name}?"),
@@ -258,6 +262,7 @@ fn enter_confirms(key: &Keystroke, confirm: &Confirm, shown: Duration) -> bool {
                 | Confirm::DeleteAutomation(_)
                 | Confirm::DeleteTicket(_)
                 | Confirm::DeleteTeam(_)
+                | Confirm::RemoveConnector(..)
                 | Confirm::DeleteBot(_)
                 | Confirm::DeleteGroup(_)
         )
@@ -482,7 +487,7 @@ impl Render for ConfirmSheet {
         let fresh = matches!(self.confirm, Some(Confirm::SwitchAgent { .. })).then(|| second("confirm-start-fresh", Variant::Secondary, "Start fresh"));
         let cancel =
             ui::button("confirm-cancel", Variant::Secondary, None, "Cancel").on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(ConfirmEvent::Cancelled)));
-        if worktree || matches!(self.confirm, Some(Confirm::DeleteTeam(_) | Confirm::DeleteBot(_) | Confirm::DeleteGroup(_))) {
+        if worktree || matches!(self.confirm, Some(Confirm::DeleteTeam(_) | Confirm::RemoveConnector(..) | Confirm::DeleteBot(_) | Confirm::DeleteGroup(_))) {
             return ui::dialog(&text.title, body, [cancel, action]);
         }
         ui::alert(&text.title, body, std::iter::once(action).chain(dont_save).chain(fresh).chain([cancel]))
@@ -549,6 +554,7 @@ impl Desktop {
             }
             Confirm::DeleteTicket(id) => ConfirmText::delete_ticket(&self.delete_ticket_title(id)),
             Confirm::DeleteTeam(id) => ConfirmText::delete_team(&self.team_place(id, cx)),
+            Confirm::RemoveConnector(_, name) => ConfirmText::remove_connector(name),
             Confirm::DeleteBot(id) => ConfirmText::delete_bot(self.agents.bots.bot(id).map_or("this bot", |b| b.name.as_str())),
             Confirm::DeleteGroup(id) => ConfirmText::delete_group(self.agents.bots.group(id).map_or("this group", |g| g.name.as_str())),
             Confirm::RevokeDevice { name, .. } => ConfirmText::revoke_device(name),
@@ -625,6 +631,7 @@ impl Desktop {
             Confirm::DeleteAutomation(id) => self.delete_automation(&id, cx),
             Confirm::DeleteTicket(id) => self.delete_ticket(&id),
             Confirm::DeleteTeam(id) => self.outbox.local.team_delete(&id),
+            Confirm::RemoveConnector(bot, name) => _ = self.outbox.local.bot_connector_delete(&bot, &name),
             Confirm::DeleteBot(id) => _ = self.outbox.local.bot_delete(&id),
             Confirm::DeleteGroup(id) => _ = self.outbox.local.group_delete(&id),
             Confirm::ResetSection(section) => self.reset_section(section, window, cx),
@@ -852,5 +859,13 @@ mod tests {
         );
         let group = ConfirmText::delete_group("Software house");
         assert_eq!(group, text("Delete Software house?", "Delete group", &["Its notes are moved to the Trash", "Its bots are not deleted"], 0));
+    }
+
+    #[test]
+    fn removing_a_connector_says_its_secrets_go() {
+        let t = ConfirmText::remove_connector("github");
+        assert_eq!(t.title, "Remove github?");
+        assert_eq!(t.facts, ["Its saved secrets are deleted"]);
+        assert!(t.danger);
     }
 }

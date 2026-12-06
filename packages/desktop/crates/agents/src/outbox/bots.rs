@@ -1,6 +1,8 @@
 //! The bots.v2 verbs: making, changing, opening and deleting bots and groups, their files and skills, the drafts bots
 //! proposed and the group templates. Each returns the request id pocketd's reply carries.
 
+mod connectors;
+
 use super::Outbox;
 use crate::bots::{BotPatch, GroupPatch, NewBot, NewGroup};
 use crate::ids::bot_request_id;
