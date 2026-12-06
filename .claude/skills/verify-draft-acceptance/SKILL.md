@@ -89,10 +89,10 @@ its id with a `?`, so an orphan reads as `+ dir bots/?bot_…`. The empty `bots/
 | All four | `internal/botstore/drafts.go`: `AcceptDraft`, `DismissDraft`, `ExpireDrafts`, `scanDraft`, `editedBody`, `acceptBot`, `makeDraftBot`, `acceptGroup`; `internal/botstore/skills.go`: `acceptSkillDraft`, `acceptSkill`, `approve`, `approveSeeded`; `internal/botstore/botfiles.go`: `stageFile`, `stagedFile.show`; `internal/botstore/botstore.go`: `Store.change`, `Store.inTx`, `updateOne`, `insertBot`, `prepareGroup`, `insertGroup`, `addMembers`, `setLead`; `internal/botstore/folders.go`: `seedBot`, `seedGroup` |
 | Read only | `internal/wsserver/drafts.go` `draftVerb`; `internal/mcp/tools_drafts.go` |
 
-**Sync commit: `0aea2eba`** (branch p1/ind1). To see whether the check needs another look:
+**Sync commit: `85f4371b`** (branch feat/generic-bots-p1). To see whether the check needs another look:
 
 ```sh
-git diff --stat 0aea2eba..HEAD -- packages/pocketd/internal/botstore/{drafts,skills,botstore,botfiles,folders,groups}.go packages/pocketd/internal/wsserver/drafts.go packages/pocketd/internal/mcp/tools_drafts.go
+git diff --stat 85f4371b..HEAD -- packages/pocketd/internal/botstore/{drafts,skills,botstore,botfiles,folders,groups}.go packages/pocketd/internal/wsserver/drafts.go packages/pocketd/internal/mcp/tools_drafts.go
 ```
 
 Move the sync commit forward only after you have read those diffs, confirmed the test still describes the code
