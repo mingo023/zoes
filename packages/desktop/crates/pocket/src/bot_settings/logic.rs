@@ -240,7 +240,7 @@ mod tests {
     #[test]
     fn a_new_model_sends_only_the_model() {
         let scout = bot("bot_a", "Scout");
-        let sent = change(&scout, Change::Model("opus".into()), &[scout.clone()], &[]);
+        let sent = change(&scout, Change::Model("opus".into()), std::slice::from_ref(&scout), &[]);
         assert_eq!(sent, Ok(Send::Patch(BotPatch { model: Some("opus".into()), ..Default::default() })));
     }
 
