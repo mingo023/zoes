@@ -2,9 +2,11 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"time"
 
 	"pocketd/internal/bots"
 	"pocketd/internal/botstore"
@@ -24,16 +26,40 @@ func guard(sock, arg string) error {
 	if err != nil {
 		return nil
 	}
-	var c bots.Call
-	json.Unmarshal(input, &c)
-	run := os.Getenv("ANYWHERE_RUN")
-	s := session(guardHome(arg), run, c.SessionID)
-	if s.Mismatch != "" {
-		pid, _, _ := nearestClaude()
-		reportMismatch(sock, run, c.SessionID, pid)
-	}
-	os.Stdout.Write(bots.Hook(input, s))
+	os.Stdout.Write(answer(input, func() bots.Session {
+		var c bots.Call
+		json.Unmarshal(input, &c)
+		run := os.Getenv("ANYWHERE_RUN")
+		s := session(guardHome(arg), run, c.SessionID)
+		if s.Mismatch != "" {
+			pid, _, _ := nearestClaude()
+			reportMismatch(sock, run, c.SessionID, pid)
+		}
+		return s
+	}, guardDeadline))
 	return nil
+}
+
+// guardDeadline is how long the guard may take. Claude runs the tool unchecked when the hook passes its timeout, so
+// the guard answers well inside it.
+const guardDeadline = bots.HookTimeout / 6
+
+// answer is the hook's output for input in the session load gives, or a deny when the two haven't finished within
+// limit: a guard that can't check a call in time refuses it, and says how to make it checkable.
+func answer(input []byte, load func() bots.Session, limit time.Duration) []byte {
+	done := make(chan []byte, 1)
+	go func() { done <- bots.Hook(input, load()) }()
+	select {
+	case out := <-done:
+		return out
+	case <-time.After(limit):
+		out, _ := json.Marshal(map[string]any{"hookSpecificOutput": map[string]string{
+			"hookEventName": "PreToolUse", "permissionDecision": "deny",
+			"permissionDecisionReason": fmt.Sprintf("The guard could not check this call within %v, so it is denied. "+
+				"Split the command into shorter ones and run them one at a time.", limit),
+		}})
+		return out
+	}
 }
 
 // guardHome is pocketd's home: a plugin 0.1.81 extracted names <home>/state/teams instead.

@@ -140,7 +140,7 @@ impl Desktop {
     pub(crate) fn on_agents_from(&mut self, host: Option<&str>, ev: Event, window: &mut Window, cx: &mut Context<Self>) {
         let ev = match ev {
             Event::Registry(list) => return self.on_registry(host, list, cx),
-            Event::WorktreeInspected { request, reply } => return self.on_inspected(request, reply, cx),
+            Event::WorktreeInspected { request, reply } => return self.on_inspected(request, reply, window, cx),
             Event::WorktreeDeleted { request, reply } => return self.on_deleted(request, reply, cx),
             ev => ev,
         };
@@ -184,7 +184,7 @@ impl Desktop {
         };
         if connected {
             self.renames.connected(host);
-            self.delegated_reconnected();
+            self.delegated_reconnected(host);
             self.forget_removals(host, cx);
         }
         self.agents.apply_from(host, ev);
@@ -200,8 +200,9 @@ impl Desktop {
         if connected {
             self.registry_connected(host);
         }
-        if listed.is_some() {
+        if let Some(before) = &listed {
             self.delegated_listed();
+            self.delegated_roles_changed(before, cx);
         }
         if let Some(parent) = delegating {
             self.delegated_changed(&parent, window, cx);
