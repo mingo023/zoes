@@ -283,6 +283,25 @@ func TestATeamIsAGroupFromTheTemplateWithThePMLeading(t *testing.T) {
 	}
 }
 
+// A Team's bots come with their souls written, and team.create already sends the PM its kickoff: none of them
+// starts a first-run setup, so the PM's turns carry no first-run rules.
+func TestABotFromTeamCreateStartsPastSetup(t *testing.T) {
+	h := newHome(t)
+	s := h.open(t)
+	if _, err := s.Create("team-a", h.p, at); err != nil {
+		t.Fatal(err)
+	}
+	ms, err := h.bots.Members("team-a")
+	if err != nil || len(ms) != 5 {
+		t.Fatalf("%+v %v", ms, err)
+	}
+	for _, m := range ms {
+		if m.FirstRun {
+			t.Errorf("%s starts a first-run setup; a Team's bot starts past it", m.Name)
+		}
+	}
+}
+
 func TestSettingThePMMakesItsChatTheLeadsHomeChat(t *testing.T) {
 	h := newHome(t)
 	s := h.open(t)

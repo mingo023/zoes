@@ -132,7 +132,7 @@ func (s *Store) Create(id, project string, now time.Time) (proto.Team, error) {
 	if err := os.MkdirAll(filepath.Join(s.Dir(id), "requests"), 0o700); err != nil {
 		return proto.Team{}, err
 	}
-	g, _, err := s.bots.CreateFromTemplate(s.template, id, projectID, now.UnixMilli())
+	g, _, err := s.bots.CreateTeam(s.template, id, projectID, now.UnixMilli())
 	if err != nil {
 		return proto.Team{}, err
 	}

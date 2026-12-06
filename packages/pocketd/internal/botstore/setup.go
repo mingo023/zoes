@@ -60,12 +60,6 @@ func (s *Store) FinishSetup(id, soul string) (Bot, error) {
 	return b, nil
 }
 
-// pastSetup marks every member of group past its first-run setup: the bots made for a Team that already ran.
-func pastSetup(q querier, group string) error {
-	_, err := q.Exec(`UPDATE bots SET first_run = 0 WHERE id IN (SELECT bot_id FROM group_members WHERE group_id = ?)`, group)
-	return err
-}
-
 // replaceFile writes name in dir (0600) by one rename, through os.Root so a symlink a run left in dir can't lead
 // the write out of it.
 func replaceFile(dir, name string, body []byte) error {

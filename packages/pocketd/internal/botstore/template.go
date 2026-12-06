@@ -89,6 +89,16 @@ func folderOf(id string) string {
 // CreateFromTemplate makes group groupID ("" picks an id) from t, in project projectID ("" none): one bot
 // per member, named the member's name or the first free "Name 2", the lead set, every folder seeded.
 func (s *Store) CreateFromTemplate(t Template, groupID, projectID string, now int64) (Group, []Bot, error) {
+	return s.createFromTemplate(t, groupID, projectID, now, true)
+}
+
+// CreateTeam makes group groupID from t as CreateFromTemplate does, its bots past their first-run setup: a Team
+// (team.create) brings souls already written and sends its PM its own kickoff.
+func (s *Store) CreateTeam(t Template, groupID, projectID string, now int64) (Group, []Bot, error) {
+	return s.createFromTemplate(t, groupID, projectID, now, false)
+}
+
+func (s *Store) createFromTemplate(t Template, groupID, projectID string, now int64, firstRun bool) (Group, []Bot, error) {
 	var g Group
 	var made []Bot
 	err := s.change(func() error {
@@ -107,7 +117,7 @@ func (s *Store) CreateFromTemplate(t Template, groupID, projectID string, now in
 		if err := seedGroup(s.state, g, notes); err != nil {
 			return err
 		}
-		made, err = s.populate(&g, t, now, true)
+		made, err = s.populate(&g, t, now, true, firstRun)
 		return err
 	})
 	if err != nil {
@@ -116,10 +126,10 @@ func (s *Store) CreateFromTemplate(t Template, groupID, projectID string, now in
 	return g, made, nil
 }
 
-// populate makes t's bots in group g, seeds their folders, and in one transaction writes them, their
-// membership and the lead (and g itself when create). A group with a session (a 0.1.81 Team's PM) gives it to
+// populate makes t's bots in group g (first_run set when firstRun), seeds their folders, and in one transaction
+// writes them, their membership and the lead (and g itself when create). A group with a session (a 0.1.81 Team's PM) gives it to
 // its lead as the lead's home chat. On failure the new bots' folders are removed.
-func (s *Store) populate(g *Group, t Template, now int64, create bool) ([]Bot, error) {
+func (s *Store) populate(g *Group, t Template, now int64, create, firstRun bool) ([]Bot, error) {
 	var made []Bot
 	var taken, ids []string
 	lead := ""
@@ -129,7 +139,7 @@ func (s *Store) populate(g *Group, t Template, now int64, create bool) ([]Bot, e
 			return nil, err
 		}
 		b, err := prepareBot(Bot{Name: name, Project: g.Project, Template: t.ID, TemplateKey: m.Key, Model: m.Model, Effort: m.Effort,
-			Access: m.Access, Tools: slices.Clone(m.Tools), DisallowedTools: slices.Clone(m.DisallowedTools), FirstRun: true}, now)
+			Access: m.Access, Tools: slices.Clone(m.Tools), DisallowedTools: slices.Clone(m.DisallowedTools), FirstRun: firstRun}, now)
 		if err != nil {
 			return nil, fmt.Errorf("template %s, member %s: %w", t.ID, m.Key, err)
 		}
