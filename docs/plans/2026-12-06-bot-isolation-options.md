@@ -1,6 +1,9 @@
 # Isolating bot runs: options and a recommendation (2026-12-06)
 
-Status: proposal from the Phase 1 adversarial review, waiting for the owner's decision. Nothing here is built yet.
+Status: deferred (owner, 2026-12-06). Bots ship at Orca's level for now: Claude bots run as the owner, with the guard
+hook as a speed bump and no OS boundary, as Orca Bots do. Nothing below is built. The gaps listed under "Problem" are
+known and accepted; revisit this before bots read untrusted input unattended (public issues, web pages, inbound
+webhooks), before a bot runs on a shared or remote machine, or when a user asks for stronger isolation.
 
 Problem: the guard hook is a speed bump, not a boundary (interrogate-a F1, F3, F4). A bot run's Bash can read
 `secrets.json`, `state/mcp/<run>.json` (connector secrets and the run's MCP bearer token, written by
