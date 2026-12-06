@@ -145,8 +145,8 @@ fn line(
         None => row,
     };
     row.with_spring(SharedString::from(format!("delivery-rise-{key}")), rise, move |d, t| {
-            d.relative().top(px(RISE * (1. - t.0))).opacity(t.0.clamp(0., 1.).min(fade))
-        })
+        d.relative().top(px(RISE * (1. - t.0))).opacity(t.0.clamp(0., 1.).min(fade))
+    })
 }
 
 #[cfg(test)]

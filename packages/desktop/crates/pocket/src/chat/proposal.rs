@@ -110,12 +110,7 @@ pub(crate) fn card(id: &str, draft: &str, p: &Proposal, shown: &Shown, cx: &mut 
         )
         .child(ui::tag("New bot"));
     let list = |v: &[String]| v.join(", ");
-    let fields = [
-        ("Does", p.does.clone()),
-        ("Why", p.why.clone()),
-        ("Skills", list(&p.skills)),
-        ("Connectors", list(&p.connectors)),
-    ];
+    let fields = [("Does", p.does.clone()), ("Why", p.why.clone()), ("Skills", list(&p.skills)), ("Connectors", list(&p.connectors))];
     let fields = fields.into_iter().filter(|(_, v)| !v.is_empty()).map(|(label, value)| {
         div()
             .flex()
@@ -126,21 +121,19 @@ pub(crate) fn card(id: &str, draft: &str, p: &Proposal, shown: &Shown, cx: &mut 
     });
     let note = |text: String| div().text_size(px(12.5)).text_color(TEXT_3).child(text);
     let foot = match shown {
-        Shown::Open => {
-            div()
-                .flex()
-                .items_center()
-                .gap(px(8.))
-                .child(
-                    ui::button(SharedString::from(format!("{id}-edit")), Variant::Secondary, None, "Edit")
-                        .on_click(cx.listener(emit(ProposalAction::Edit(draft.into())))),
-                )
-                .child(
-                    ui::button(SharedString::from(format!("{id}-create")), Variant::Primary, None, "Create bot")
-                        .on_click(cx.listener(emit(ProposalAction::Accept(draft.into())))),
-                )
-                .child(ui::link(SharedString::from(format!("{id}-dismiss")), "Not now").on_click(cx.listener(emit(ProposalAction::Dismiss(draft.into())))))
-        }
+        Shown::Open => div()
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .child(
+                ui::button(SharedString::from(format!("{id}-edit")), Variant::Secondary, None, "Edit")
+                    .on_click(cx.listener(emit(ProposalAction::Edit(draft.into())))),
+            )
+            .child(
+                ui::button(SharedString::from(format!("{id}-create")), Variant::Primary, None, "Create bot")
+                    .on_click(cx.listener(emit(ProposalAction::Accept(draft.into())))),
+            )
+            .child(ui::link(SharedString::from(format!("{id}-dismiss")), "Not now").on_click(cx.listener(emit(ProposalAction::Dismiss(draft.into()))))),
         Shown::Created { open } => {
             div().flex().items_center().gap(px(8.)).child(div().text_size(px(12.5)).text_color(SUCCESS).child("Created")).children(open.clone().map(|bot| {
                 ui::button(SharedString::from(format!("{id}-open")), Variant::Secondary, None, format!("Open {}", p.name))

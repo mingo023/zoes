@@ -149,14 +149,9 @@ pub(crate) fn request(d: &Draft, name: &str, bots: &[BotInfo]) -> Send {
     let github_identity = d.identity.wire().to_string();
     let ack_own_login = needs_ack(d) && d.acked;
     match &d.mode {
-        Mode::Create => Send::Create(NewGroup {
-            name: name.to_string(),
-            project: d.project.clone(),
-            members,
-            github_identity,
-            ack_own_login,
-            ..Default::default()
-        }),
+        Mode::Create => {
+            Send::Create(NewGroup { name: name.to_string(), project: d.project.clone(), members, github_identity, ack_own_login, ..Default::default() })
+        }
         Mode::Template { id, keys } => Send::Create(NewGroup {
             name: name.to_string(),
             template: Some(id.clone()),
@@ -294,12 +289,7 @@ mod tests {
 
     #[test]
     fn a_new_group_sends_its_members_and_identity() {
-        let d = Draft {
-            picked: vec!["bot-2".into(), "bot-9".into(), "bot-1".into()],
-            identity: Identity::Owner,
-            acked: true,
-            ..Default::default()
-        };
+        let d = Draft { picked: vec!["bot-2".into(), "bot-9".into(), "bot-1".into()], identity: Identity::Owner, acked: true, ..Default::default() };
         assert_eq!(
             request(&d, "Launch crew", &bots()),
             Send::Create(NewGroup {
@@ -350,11 +340,7 @@ mod tests {
         toggle(&mut d, "bot-1");
         assert_eq!(
             request(&d, "Growth", &bots()),
-            Send::Update {
-                group: "grp-1".into(),
-                patch: GroupPatch { members: Some(vec!["bot-2".into(), "bot-3".into()]), ..Default::default() },
-                ack: false,
-            }
+            Send::Update { group: "grp-1".into(), patch: GroupPatch { members: Some(vec!["bot-2".into(), "bot-3".into()]), ..Default::default() }, ack: false }
         );
         d.identity = Identity::Owner;
         d.acked = true;

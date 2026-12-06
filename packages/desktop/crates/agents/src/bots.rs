@@ -341,10 +341,7 @@ mod tests {
             panic!("no drafts")
         };
         assert_eq!((drafts[0].bot_id.as_str(), drafts[0].kind.as_str(), drafts[0].body["name"].as_str()), ("bot-1", "bot", Some("Copywriter")));
-        assert_eq!(
-            (drafts[0].why.as_str(), drafts[0].result.bot_ids.as_slice()),
-            ("a launch needs a writer", ["bot-7".to_string()].as_slice())
-        );
+        assert_eq!((drafts[0].why.as_str(), drafts[0].result.bot_ids.as_slice()), ("a launch needs a writer", ["bot-7".to_string()].as_slice()));
         let Some(Event::TemplateList(templates)) = decoded(
             r#"{"type":"template.list","templates":[{"id":"software-house","name":"Software house","source":"builtin","githubIdentity":"app","members":[{"key":"pm","name":"PM","skills":["triage"]}],"connectors":["linear"],"automations":2}]}"#,
         ) else {
