@@ -26,11 +26,16 @@ func (c *conn) botVerb(m proto.ClientMessage) error {
 	case "bot.update":
 		c.botDone(m.ID, c.s.updateBot(m))
 	case "bot.delete":
-		c.s.forgetConnectorSecrets(m.BotID)
-		c.botDone(m.ID, c.s.Bots.DeleteBot(m.BotID))
+		c.botDone(m.ID, c.s.deleteBot(m.BotID))
 	case "bot.open":
 		w, key := launchWho(c.who), "bot:"+m.BotID+":"+c.key+":"+m.ID
 		go func() { c.botDone(m.ID, c.s.openBot(w, key, m.BotID, "")) }()
+	case "bot.file.read":
+		f, err := c.s.Bots.ReadBotFile(m.BotID, m.Path)
+		c.botFile(m, f, err)
+	case "bot.file.write":
+		f, err := c.s.Bots.WriteBotFile(m.BotID, m.Path, m.Content, m.BaseRevision)
+		c.botFile(m, f, err)
 	default:
 		return proto.ErrMalformed
 	}
@@ -209,4 +214,54 @@ func homeChatSpec(b botstore.Bot, folder, group string) proto.LaunchSpec {
 	return proto.LaunchSpec{Project: folder, Checkout: proto.Checkout{Worktree: folder}, Provider: providers.Claude.ID,
 		Access: b.Access, Prompt: prompt, Chat: true,
 		Bot: &bots.Bot{Role: bots.Role(b.TemplateKey), ID: b.ID, Name: b.Name, Kind: botstore.KindChat, Approver: botstore.Owner, Group: group}}
+}
+
+// botFile answers bot.file.read and bot.file.write with the file as it now is, or a stale write with stale_file
+// and the file's revision now in the detail: writing again on it keeps the client's text, reading takes theirs.
+func (c *conn) botFile(m proto.ClientMessage, f botstore.BotFile, err error) {
+	switch {
+	case err == nil:
+		c.send(proto.NewBotFile(m.ID, m.BotID, f.Path, f.Content, f.Revision))
+	case errors.Is(err, botstore.ErrStaleFile):
+		c.send(proto.NewCodedError(m.ID, proto.CodeStaleFile, err.Error(), f.Revision))
+	default:
+		c.botDone(m.ID, err)
+	}
+}
+
+// deleteBot deletes bot id: its connector secrets first (its rows cascade, the keyring does not), then the bot and
+// its folder; then the live members of the groups it was in hear that their roster changed.
+func (s *Server) deleteBot(id string) error {
+	mates, err := groupMates(s.Bots, id)
+	if err != nil {
+		return err
+	}
+	s.forgetConnectorSecrets(id)
+	if err := s.Bots.DeleteBot(id); err != nil {
+		return err
+	}
+	s.regrouped(mates)
+	return nil
+}
+
+// groupMates are the other members of every group bot id is in, each once, sorted.
+func groupMates(store *botstore.Store, id string) ([]string, error) {
+	gs, err := store.GroupsOf(id)
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, g := range gs {
+		members, err := store.Members(g.ID)
+		if err != nil {
+			return nil, err
+		}
+		for _, b := range members {
+			if b.ID != id {
+				out = append(out, b.ID)
+			}
+		}
+	}
+	slices.Sort(out)
+	return slices.Compact(out), nil
 }

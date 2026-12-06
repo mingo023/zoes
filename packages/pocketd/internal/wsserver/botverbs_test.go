@@ -2,9 +2,11 @@ package wsserver
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -275,5 +277,97 @@ func TestBotOpenOfABotThatIsGoneIsUnknownBot(t *testing.T) {
 	h := newBotsHost(t)
 	if m := h.ask("o1", map[string]any{"type": "bot.open", "botId": "bot_gone"}); m["type"] != "error" || m["code"] != proto.CodeUnknownBot {
 		t.Fatalf("reply = %v", m)
+	}
+}
+
+func TestBotFileReadGivesTheSoulWithItsRevision(t *testing.T) {
+	h := newBotsHost(t)
+	h.ask("c1", map[string]any{"type": "bot.create", "name": "Scout", "job": "Find broken links."})
+	b := h.bot("Scout")
+	m := h.ask("r1", map[string]any{"type": "bot.file.read", "botId": b.ID, "path": "SOUL.md"})
+	soul := string(botstore.StarterSoul("Find broken links."))
+	if m["type"] != "bot.file" || m["botId"] != b.ID || m["path"] != "SOUL.md" || m["content"] != soul || m["revision"] != botstore.Revision([]byte(soul)) {
+		t.Fatalf("reply = %v", m)
+	}
+}
+
+func TestBotFileWriteOnTheRevisionItReadLandsAndAStaleOneIsRefusedWithTheRevisionNow(t *testing.T) {
+	h := newBotsHost(t)
+	h.ask("c1", map[string]any{"type": "bot.create", "name": "Scout"})
+	b := h.bot("Scout")
+	read := h.ask("r1", map[string]any{"type": "bot.file.read", "botId": b.ID, "path": "SOUL.md"})
+	wrote := h.ask("w1", map[string]any{"type": "bot.file.write", "botId": b.ID, "path": "SOUL.md", "content": "I find broken links.", "baseRevision": read["revision"]})
+	if wrote["type"] != "bot.file" || wrote["content"] != "I find broken links." || wrote["revision"] != botstore.Revision([]byte("I find broken links.")) {
+		t.Fatalf("write = %v", wrote)
+	}
+	stale := h.ask("w2", map[string]any{"type": "bot.file.write", "botId": b.ID, "path": "SOUL.md", "content": "mine", "baseRevision": read["revision"]})
+	if stale["type"] != "error" || stale["code"] != proto.CodeStaleFile || stale["detail"] != wrote["revision"] {
+		t.Fatalf("stale write = %v", stale)
+	}
+	if body, _ := os.ReadFile(filepath.Join(botstore.BotDir(h.state, b.ID), "SOUL.md")); string(body) != "I find broken links." {
+		t.Fatalf("a stale write changed SOUL.md to %q", body)
+	}
+	kept := h.ask("w3", map[string]any{"type": "bot.file.write", "botId": b.ID, "path": "SOUL.md", "content": "mine", "baseRevision": stale["detail"]})
+	if kept["type"] != "bot.file" || kept["content"] != "mine" {
+		t.Fatalf("keep mine = %v", kept)
+	}
+}
+
+func TestBotFileOutsideTheBotsFilesOrOfABotThatIsGoneIsRefused(t *testing.T) {
+	h := newBotsHost(t)
+	h.ask("c1", map[string]any{"type": "bot.create", "name": "Scout"})
+	b := h.bot("Scout")
+	if m := h.ask("r1", map[string]any{"type": "bot.file.read", "botId": b.ID, "path": "../../pocketd.db"}); m["type"] != "error" || m["code"] != nil {
+		t.Fatalf("a path out of the folder = %v", m)
+	}
+	if m := h.ask("w1", map[string]any{"type": "bot.file.write", "botId": b.ID, "path": "skills/seo/SKILL.md", "content": "x", "baseRevision": ""}); m["type"] != "error" {
+		t.Fatalf("a skill written by a client = %v", m)
+	}
+	if m := h.ask("r2", map[string]any{"type": "bot.file.read", "botId": "bot_gone", "path": "SOUL.md"}); m["code"] != proto.CodeUnknownBot {
+		t.Fatalf("a bot that is gone = %v", m)
+	}
+}
+
+// Deleting a bot forgets its connector secrets: its rows cascade, the keyring does not.
+func TestBotDeleteForgetsTheBotsConnectorSecrets(t *testing.T) {
+	h, keys := withSecrets(t)
+	h.ask("c1", map[string]any{"type": "bot.create", "name": "SEO watcher"})
+	id := h.bot("SEO watcher").ID
+	if m := h.ask("s1", map[string]any{"type": "bot.connector.set", "botId": id, "name": "linear",
+		"config":  map[string]any{"type": "http", "url": "https://mcp.linear.app/mcp", "headers": map[string]any{"Authorization": "{{secret:TOKEN}}"}},
+		"secrets": map[string]any{"TOKEN": "Bearer lin_123"}}); m["type"] != "ack" {
+		t.Fatalf("bot.connector.set = %v", m)
+	}
+	if len(keys) != 1 {
+		t.Fatalf("secrets before = %v", keys)
+	}
+	if m := h.ask("d1", map[string]any{"type": "bot.delete", "botId": id}); m["type"] != "ack" {
+		t.Fatalf("bot.delete = %v", m)
+	}
+	if len(keys) != 0 {
+		t.Fatalf("secrets left after the delete = %v", keys)
+	}
+}
+
+// The bots told of a deleted bot's leaving are the other members of every group it was in, each once.
+func TestADeletedBotsGroupMatesAreTheOtherMembersOfItsGroups(t *testing.T) {
+	h := newBotsHost(t)
+	for _, name := range []string{"PM", "Dev", "QA", "Alone"} {
+		h.ask(name, map[string]any{"type": "bot.create", "name": name})
+	}
+	pm, dev, qa := h.bot("PM"), h.bot("Dev"), h.bot("QA")
+	for i, g := range [][]string{{pm.ID, dev.ID}, {pm.ID, qa.ID, dev.ID}} {
+		if _, err := h.store.CreateGroup(botstore.Group{Name: fmt.Sprintf("Crew %d", i), GitHubIdentity: botstore.IdentityApp}, g, int64(i+1)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := groupMates(h.store, pm.ID)
+	want := []string{dev.ID, qa.ID}
+	slices.Sort(want)
+	if err != nil || !slices.Equal(got, want) {
+		t.Fatalf("mates = %v, %v; want %v", got, err, want)
+	}
+	if got, _ := groupMates(h.store, h.bot("Alone").ID); len(got) != 0 {
+		t.Fatalf("a bot in no group has mates %v", got)
 	}
 }
