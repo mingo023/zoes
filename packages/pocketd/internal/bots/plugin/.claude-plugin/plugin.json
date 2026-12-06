@@ -1,5 +1,5 @@
 {
   "name": "software-house",
   "version": "1.0.0",
-  "description": "Anywhere bots' shared skills (the Software house process, spec, QA report, mockups, deploy) and the guard hook."
+  "description": "Anywhere bots' shared skills (the Software house process, spec, QA report, mockups, deploy, first-run setup, writing a skill) and the guard hook."
 }
