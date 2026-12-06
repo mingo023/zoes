@@ -20,6 +20,6 @@ public struct MacSwitchMenu: View {
             }
         }
         Divider()
-        Button("Pair another Mac", systemImage: Icon.plus.systemName, action: macSwitch.pair)
+        Button("Pair another machine", systemImage: Icon.plus.systemName, action: macSwitch.pair)
     }
 }

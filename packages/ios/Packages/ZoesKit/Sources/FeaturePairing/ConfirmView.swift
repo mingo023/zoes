@@ -16,9 +16,9 @@ struct ConfirmView: View {
     }
 
     private static let points = [
-        Point(icon: .eye, title: "See sessions", detail: "Chats, changes and files on this Mac."),
+        Point(icon: .eye, title: "See sessions", detail: "Chats, changes and files on this machine."),
         Point(icon: .hand, title: "Drive them", detail: "Send prompts, answer permissions and start new sessions."),
-        Point(icon: .shieldCheck, title: "Remove it any time", detail: "On the Mac, in Zoes → Settings → Phone."),
+        Point(icon: .shieldCheck, title: "Remove it any time", detail: "On the machine, in Zoes → Settings → Phone."),
     ]
 
     var body: some View {

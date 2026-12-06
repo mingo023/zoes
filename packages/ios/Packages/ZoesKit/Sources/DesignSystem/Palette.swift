@@ -37,6 +37,10 @@ public enum Palette {
     public static let amberBackground = Token(0xE8912D1F, 0xF0A04A24)
 
     public static let codeBackground = Token(0xFAFAF8FF, 0x151514FF)
+    /// Inline code: its text, and the box and hairline around it.
+    public static let codeChipText = Token(0x2F5FC0FF, 0x7EA4E0FF)
+    public static let codeChip = Token(0xF1F1EEFF, 0x262626FF)
+    public static let codeChipLine = Token(0xDFDFDAFF, 0xFFFFFF1F)
     /// Behind a sheet or menu.
     public static let scrim = Token(0x1818164D, 0x00000080)
     /// A sheet's body, a step up from `surface` in dark.

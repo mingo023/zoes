@@ -122,7 +122,7 @@ struct LaunchRow: Hashable {
         let waiting = creation?.waiting == true
         var rows: [LaunchRow] = []
         let reason = creation?.error.map { $0.detail.flatMap { $0.isEmpty ? nil : $0 } ?? $0.message }
-        if steps.isEmpty && !waiting { rows.append(LaunchRow(label: "Asking your Mac", note: reason, mark: failed ? .failed : .running)) }
+        if steps.isEmpty && !waiting { rows.append(LaunchRow(label: "Asking your machine", note: reason, mark: failed ? .failed : .running)) }
         for (i, step) in steps.enumerated() {
             let mark: Mark = i < steps.count - 1 || creation?.done == true ? .done : failed ? .failed : waiting ? .done : .running
             let note = mark == .failed ? reason : step.note

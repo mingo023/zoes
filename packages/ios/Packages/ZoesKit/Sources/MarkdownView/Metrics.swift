@@ -23,7 +23,7 @@ struct Metrics: Equatable, Sendable {
         let m: Metrics
         switch style {
         case .chat:
-            m = Metrics(body: 17, line: 26, headings: [(22, 29), (19, 26), (17, 26), (17, 26)], gap: 20, itemGap: 5, indent: 17 * 1.6, codeSize: 13, codeLine: 19)
+            m = Metrics(body: 18, line: 29, headings: [(23, 31), (20, 29), (18, 29), (18, 29)], gap: 20, itemGap: 5, indent: 18 * 1.6, codeSize: 13, codeLine: 19)
         case .compact:
             m = Metrics(body: 15, line: 22, headings: [(18, 24), (16.5, 23), (15.5, 22), (15, 22)], gap: 12, itemGap: 6, indent: 15 * 1.9, codeSize: 13, codeLine: 18)
         case .document:

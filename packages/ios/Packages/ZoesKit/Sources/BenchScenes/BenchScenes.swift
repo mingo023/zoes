@@ -56,10 +56,10 @@ public enum BenchScenes {
         Scenario(name: "markdown-258k", make: markdown),
     ]
 
-    /// Run only by name: a prompt sent at the end of a long chat glides up and is held a quarter down (see its PNGs).
+    /// Run only by name: a prompt sent at the end of a long chat rises from the composer, pushing the chat up (see its PNGs).
     public static var extras: [Scenario] {
         var extras = [
-            Scenario(name: "chat-send", up: true, make: chatSend), Scenario(name: "chat-agents", up: true, make: { chatAgents() }),
+            Scenario(name: "chat-send", up: true, make: chatSend), Scenario(name: "chat-reply", make: chatReply), Scenario(name: "chat-agents", up: true, make: { chatAgents() }),
             Scenario(name: "chat-subagent", make: { chatAgents(open: "tu-a1") }),
             Scenario(name: "chat-open", up: true, follows: true, make: chatOpen), Scenario(name: "chat-reopen", up: true, make: chatReopen),
         ]
@@ -108,11 +108,42 @@ public enum BenchScenes {
         let store = host.chat(agentId)
         host.apply([.message(.agentTimeline(.init(agentId: agentId, epoch: 1, items: items, hasOlder: false, maxSeq: seq)))])
         store.flush()
-        let prompt = "Hold this prompt a quarter down"
+        let prompt = "Rise from the composer"
         let updates: [@MainActor () -> Void] = [{
             store.draft.text = prompt
             store.send()
         }]
+        return Screen(view: AnyView(NavigationStack { ChatView(host: host, agentId: agentId) }), updates: updates)
+    }
+
+    /// A prompt sent at the end of a long chat, echoed, then its reply streamed in word by word.
+    public static func chatReply() -> Screen {
+        let items = Sample.chatPerf(items: Int(ProcessInfo.processInfo.environment["UIBENCH_ITEMS"] ?? "") ?? 200)
+        let seq = items.count
+        let agent = AgentSummary(
+            id: agentId, terminalId: "t-perf", title: "Perf", cwd: "/Users/mingo/dev/zoes", provider: "claude", model: "claude-opus-5-5",
+            effort: "high", access: "edits", status: .idle, attached: true, epoch: 1, maxSeq: seq, createdAt: Sample.now - 600_000,
+            updatedAt: Sample.now, branch: "perf", tokensUsed: 48_000, contextWindow: 1_000_000)
+        let host = HostModel.offline(hello: Sample.hello, messages: [.agentList(.init(agents: [agent]))])
+        let store = host.chat(agentId)
+        host.apply([.message(.agentTimeline(.init(agentId: agentId, epoch: 1, items: items, hasOlder: false, maxSeq: seq)))])
+        store.flush()
+        let prompt = "Explain the fold"
+        var updates: [@MainActor () -> Void] = [{
+            store.draft.text = prompt
+            store.send()
+        }]
+        updates += Array(repeating: {}, count: 20)
+        updates.append {
+            let echo = TimelineItem(id: "r-u", seq: seq + 1, ts: Sample.now, body: .user(text: prompt))
+            host.apply([.message(.agentStream(.init(agentId: agentId, epoch: 1, item: echo)))])
+        }
+        var text = ""
+        for frame in 0..<240 {
+            text += frame % 25 == 24 ? "end of a paragraph.\n\n" : "word "
+            let item = TimelineItem(id: "r-a", seq: seq + 2, ts: Sample.now, body: .assistant(text: text))
+            updates.append { host.apply([.message(.agentStream(.init(agentId: agentId, epoch: 1, item: item)))]) }
+        }
         return Screen(view: AnyView(NavigationStack { ChatView(host: host, agentId: agentId) }), updates: updates)
     }
 

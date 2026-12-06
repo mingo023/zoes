@@ -53,7 +53,7 @@ struct CloudSection: View {
                     .buttonStyle(.plain)
                 }
             }
-            Text("Add a machine from Zoes on your Mac, or run \(Text("pocketd login").font(.system(size: 13, design: .monospaced))) on it.")
+            Text("Add a machine from the Zoes desktop app, or run \(Text("pocketd login").font(.system(size: 13, design: .monospaced))) on it.")
                 .font(Typography.meta).foregroundStyle(Palette.text2.color).padding(.top, Space.s).padding(.horizontal, Space.xs)
         }
     }
@@ -64,7 +64,7 @@ extension View {
         confirmationDialog("Sign out of Zoes Cloud?", isPresented: isPresented, titleVisibility: .visible) {
             Button("Sign out of Zoes Cloud", role: .destructive) { Task { await account.signOut() } }
         } message: {
-            Text("This iPhone stops reaching the account's machines. Macs paired by QR code stay.")
+            Text("This iPhone stops reaching the account's machines. Machines paired by QR code stay.")
         }
     }
 }

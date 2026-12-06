@@ -254,11 +254,12 @@ struct HomeTests {
         #expect(Workspaces.recent(cards, skipping: ["ask"], limit: 1) == ["new"])
     }
 
-    @Test("a session's meta line names its project and branch, Threads for one in no project, after the pin")
+    @Test("a session's meta line names its project and branch, or the name its worktree was given, Threads for one in no project, after the pin")
     func meta() throws {
         let places = SessionPlaces(host.homeList())
         let failed = try #require(Sample.agents.first { $0.id == "a-failed" })
         #expect(places.meta("a-failed", pinned: false) == [.project("zoes"), .branch(failed.branch ?? "")])
+        #expect(places.meta("a-working", pinned: false) == [.project("zoes"), .branch("Phone terminal")])
         #expect(places.meta("a-failed", pinned: true).first == .icon(.pin))
         var threads = places
         threads.threads = ["t"]
@@ -389,13 +390,13 @@ struct UpNextTextTests {
 struct StartingTests {
     @Test("a start's row says its step, waits for the Mac when the link dropped, and names the agent it starts")
     func steps() {
-        #expect(SessionText.creating(step: nil, waiting: false, provider: "claude") == "Asking your Mac…")
+        #expect(SessionText.creating(step: nil, waiting: false, provider: "claude") == "Asking your machine…")
         #expect(SessionText.creating(step: "worktree", waiting: false, provider: "claude") == "Creating git worktree…")
         #expect(SessionText.creating(step: "agent", waiting: false, provider: "claude") == "Starting Claude…")
         #expect(SessionText.creating(step: "agent", waiting: false, provider: "opencode") == "Starting OpenCode…")
         #expect(SessionText.creating(step: "agent", waiting: false, provider: "omp") == "Starting omp…")
         #expect(SessionText.creating(step: "agent", waiting: false, provider: "gemini") == "Starting Gemini…")
-        #expect(SessionText.creating(step: "agent", waiting: true, provider: "claude") == "Waiting for your Mac…")
+        #expect(SessionText.creating(step: "agent", waiting: true, provider: "claude") == "Waiting for your machine…")
     }
 
     @Test("Start says why it waits on the Mac: offline first, then agents still loading")

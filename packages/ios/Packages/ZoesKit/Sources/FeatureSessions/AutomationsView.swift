@@ -22,7 +22,7 @@ struct AutomationsView: View {
                 VStack(alignment: .leading, spacing: 0) {
                     LargeTitle("Automations").padding(.top, 6).padding(.bottom, Space.l)
                     if automations.isEmpty {
-                        EmptyState("No automations", figure: { Mascot(.waiting, size: 112) }, detail: "Make one on your Mac.")
+                        EmptyState("No automations", figure: { Mascot(.waiting, size: 112) }, detail: "Make one on your machine.")
                             .padding(.top, 96).padding(.horizontal, 24)
                     } else {
                         GroupCard(automations, separatorInset: Space.m) { automation in

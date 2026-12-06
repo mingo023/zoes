@@ -70,7 +70,7 @@ struct NewSessionView: View {
     var taken: Set<String> { Places.taken(project: project, branches: branches) }
     var canSpawn: Bool { host.hello?.scopes?.contains(.spawn) ?? true }
     var problem: String? {
-        canSpawn ? draft.problem(taken: taken) : "Your Mac doesn't let this phone start sessions"
+        canSpawn ? draft.problem(taken: taken) : "Your machine doesn't let this phone start sessions"
     }
     var places: [Places.Option] { Places.options(canManage: workspace.canManage, canSpawn: canSpawn) }
     var existing: Places.Option? {

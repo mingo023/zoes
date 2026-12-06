@@ -11,18 +11,6 @@ struct RowFrame: Equatable {
     let ix: Int
     let minY: CGFloat
     let maxY: CGFloat
-
-    /// The bottom-most row on screen, not the end marker: what `scrolledUp` compares the next layout against.
-    static func seen(_ frames: [RowFrame], viewport: CGFloat) -> RowFrame? {
-        frames.last { $0.ix >= 0 && $0.ix != end && $0.maxY > 0 && $0.minY < viewport }
-    }
-
-    /// The list scrolled up when a row on screen moved down. Rows growing at the end move none above them, and rows
-    /// above re-estimated as they're built shift the offset, not what's on screen.
-    static func scrolledUp(from seen: RowFrame?, to frames: [RowFrame]) -> Bool {
-        guard let seen, let now = frames.first(where: { $0.ix == seen.ix }) else { return false }
-        return now.minY > seen.minY + 1
-    }
 }
 
 struct RowFrames: PreferenceKey {
@@ -53,14 +41,16 @@ final class ScrollState {
     var proxy: ScrollViewProxy?
     var viewport: CGFloat = 0
     var distance: CGFloat = .infinity
+    var rowsSeen: [Int: CGFloat] = [:]
     /// The list follows new rows only while the user left it at the end.
     var following = true
+    /// The user's finger or a flick's momentum moves the list.
     var dragging = false
     /// A scroll to the end is animating: snapping to the end meanwhile would cut it short.
     var gliding = false
-    var pin: Pin?
-    /// A row on screen at the last layout, to tell the list scrolling up from rows growing at its end.
-    var seen: RowFrame?
+    /// When the last prompt went out, and the store's count of sends then; nil until first read.
+    var sentAt: Seconds = -.infinity
+    var sends: Int?
     var firstId: String?
     var snapLimit = SnapLimit()
     /// Scrolled to once the list first lays out, which lands it at the end.
@@ -77,8 +67,6 @@ final class ScrollState {
 final class Floating {
     var jump = false
     var stuck: Stuck?
-    /// Room under the rows for a held prompt, read only by the end of the list.
-    var spacer: CGFloat = 0
 }
 
 /// The prompt card over the list's top, and how far the next prompt pushed it.
@@ -87,8 +75,8 @@ struct Stuck: Equatable {
     let shift: Double
 }
 
-/// The transcript, bottom-anchored: it follows the tail while at the end, holds a sent prompt a quarter down while
-/// its reply grows, offers a jump to the end once far from it, and floats the exchange's prompt over the top.
+/// The transcript, bottom-anchored: it follows the tail while at the end, raises a sent prompt from behind the composer,
+/// offers a jump to the end once far from it, and floats the exchange's prompt over the top.
 @MainActor
 struct TranscriptView: View {
     let store: ChatStore
@@ -100,6 +88,7 @@ struct TranscriptView: View {
 
     @State private var scroll = ScrollState()
     @State private var floating = Floating()
+    @State private var lift = Lift()
     @State private var flash: String?
     @State private var halted = false
     @State private var made = Made()
@@ -145,6 +134,7 @@ struct TranscriptView: View {
         let ids = rows.ids.list
         let last = ids.last
         let actions = rowActions
+        let _ = noteSend()
         GeometryReader { outer in
             ScrollViewReader { proxy in
                 ScrollView {
@@ -174,6 +164,8 @@ struct TranscriptView: View {
                             // The end rides with the last row: built whenever it is, so a scroll to the end always lands.
                             VStack(alignment: .leading, spacing: 0) {
                                 RowSlot(box: rows.box(id), provider: store.provider, flash: flash == id, actions: actions)
+                                    // Inside the frame reader, which would otherwise report the lift as the rows moving.
+                                    .modifier(Lifted(lift: lift))
                                     .background(frameReader(rows.index(id)))
                                     .onAppear { rows.appeared(id) }
                                     .onDisappear { rows.disappeared(id) }
@@ -187,7 +179,7 @@ struct TranscriptView: View {
                         }
                     }
                     .padding(.horizontal, Space.l)
-                    .padding(.top, Pin.top)
+                    .padding(.top, ListPadding.top)
                     .frame(maxWidth: 760)
                     // Bottom-aligned: a short chat sits on the composer, as the desktop's list does.
                     .frame(maxWidth: .infinity, minHeight: outer.size.height, alignment: .bottom)
@@ -196,7 +188,7 @@ struct TranscriptView: View {
                 .scrollDismissesKeyboard(.interactively)
                 .scrollDisabled(halted)
                 .coordinateSpace(name: "chat")
-                .simultaneousGesture(DragGesture(minimumDistance: 6).onChanged { _ in dragged() }.onEnded { _ in scroll.dragging = false })
+                .onUserScroll { userScrolls($0) }
                 .onPreferenceChange(RowFrames.self) { frames in
                     MainActor.assumeIsolated {
                         scroll.viewport = outer.size.height
@@ -212,12 +204,8 @@ struct TranscriptView: View {
                         proxy.scrollTo(endId, anchor: .bottom)
                     }
                 }
+                .task { await reachEnd() }
                 .onChange(of: outer.size.height) { _, height in scroll.viewport = height }
-                .onChange(of: store.sends) { _, _ in
-                    scroll.pin = Pin()
-                    scroll.following = false
-                }
-                .onChange(of: store.steers) { _, _ in scroll.pin?.steered() }
                 .onChange(of: showing) { _, id in
                     guard let id else { return }
                     showing = nil
@@ -251,12 +239,17 @@ struct TranscriptView: View {
     private var endId: String { transcriptRows.ids.list.last ?? Self.emptyEndId }
     private static let emptyEndId = "end"
 
-    /// Room under the rows for a held prompt and the list's padding, then the end.
-    private var end: some View { EndRoom(floating: floating) }
+    /// The list's padding, then the end.
+    private var end: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Color.clear.frame(height: ListPadding.bottom)
+            marker(RowFrame.end)
+        }
+    }
 
     // MARK: Scrolling
 
-    /// Rows moved: the jump pill, the sticky card and the pin follow, and the list keeps to the tail if it was there.
+    /// Rows moved: the jump pill and the sticky card follow, and the list keeps to the tail if it was there.
     private func laidOut(_ frames: [RowFrame]) {
         if let start = scroll.start, !frames.isEmpty {
             scroll.start = nil
@@ -265,20 +258,23 @@ struct TranscriptView: View {
             scroll.proxy?.scrollTo(start, anchor: .top)
             return
         }
+        noteSend()
         let viewport = scroll.viewport
         let end = frames.first { $0.ix == RowFrame.end }
         let distance = end.map { $0.minY - viewport } ?? .infinity
+        let moved = shift(frames)
         scroll.distance = distance
         if distance <= 2 && !scroll.settled { settle() }
-        if RowFrame.scrolledUp(from: scroll.seen, to: frames) { left() }
-        scroll.seen = RowFrame.seen(frames, viewport: viewport)
-        if !scroll.dragging && distance <= 2 && scroll.pin == nil { scroll.following = true }
+        if !scroll.dragging && distance <= 2 { scroll.following = true }
+        // Measured where the rows moved rather than foretold at the snap: a snap lands a frame or more later, by
+        // however far the end then is. Lifted in the update that moved them, so no frame shows the jump.
+        if scroll.following && !scroll.dragging && moved < -1 { rise(by: -moved) }
         // Rows grew under a list that keeps to its end: it's back there below, so the pill stays as it was.
-        let snaps = scroll.following && scroll.pin == nil && distance > 2 && !scroll.dragging && !scroll.gliding
-        let showJump = scroll.pin?.holds == true ? false : snaps ? floating.jump : jumpVisibility(wasShown: floating.jump, distance: distance)
+        // The end above the viewport's bottom: the viewport grew as the keyboard went down.
+        let snaps = scroll.following && abs(distance) > 2 && !scroll.dragging && !scroll.gliding
+        let showJump = snaps || scroll.following && scroll.gliding ? floating.jump : jumpVisibility(wasShown: floating.jump, distance: distance)
         if showJump != floating.jump { floating.jump = showJump }
         updateSticky(frames)
-        if scroll.pin != nil { stepPin(frames, end: end) }
         if snaps {
             if scroll.snapLimit.allows(at: .now) {
                 scroll.proxy?.scrollTo(endId, anchor: .bottom)
@@ -290,6 +286,16 @@ struct TranscriptView: View {
         }
     }
 
+    /// A scroll made before a pushed list is on screen is dropped, and the rows it lays out once there may not change
+    /// again to retry it, so until the end is seen the list is sent there each frame for a second, unless the user takes it.
+    private func reachEnd() async {
+        for _ in 0..<60 {
+            try? await Task.sleep(for: .milliseconds(16))
+            guard !scroll.settled, scroll.following, !scroll.dragging, scroll.start == nil else { return }
+            scroll.proxy?.scrollTo(endId, anchor: .bottom)
+        }
+    }
+
     /// The spinner above the rows may have appeared during that first layout, before the list counted as settled.
     private func settle() {
         scroll.settled = true
@@ -297,53 +303,58 @@ struct TranscriptView: View {
         Task { @MainActor in store.loadOlder() }
     }
 
-    private func stepPin(_ frames: [RowFrame], end: RowFrame?) {
-        guard var pin = scroll.pin else { return }
-        let session = store.session
-        guard let row = pin.row(session.rows) else { return }
-        let prompt = frames.first { $0.ix == row }
-        let top = frames.first { $0.ix == RowFrame.top }
-        let viewport = Double(scroll.viewport)
-        let above = prompt.map { p in top.map { Double(p.minY - $0.minY) } ?? .infinity } ?? .infinity
-        let below = prompt.flatMap { p in end.map { Double($0.minY - floating.spacer - Pin.bottom - p.minY) } }
-        let measuring = pin.unmeasured
-        guard pin.step(viewport: viewport, above: above, below: below, glide: nil) else {
-            if pin.anchored || pin.unmeasured { scroll.following = true }
-            scroll.pin = nil
-            return
-        }
-        scroll.pin = pin
-        if abs(floating.spacer - pin.spacer) > 0.5 { floating.spacer = pin.spacer }
-        guard measuring, !pin.unmeasured, let prompt else { return }
-        let id = session.ids[row]
-        let held = Pin.held(viewport: viewport, above: above)
-        let room = max(viewport - Double(prompt.maxY - prompt.minY), 1)
-        let anchor = UnitPoint(x: 0, y: min(max(held / room, 0), 1))
-        Task { @MainActor in
-            withAnimation(reduceMotion ? nil : .timingCurve(0.33, 1, 0.68, 1, duration: Pin.glide)) {
-                scroll.proxy?.scrollTo(id, anchor: anchor)
-            }
-        }
-    }
-
     /// The user took the list: it follows the tail again only once they bring it back to the end.
-    private func dragged() {
-        guard !scroll.dragging else { return }
-        scroll.dragging = true
-        left()
+    private func userScrolls(_ moving: Bool) {
+        guard moving != scroll.dragging else { return }
+        scroll.dragging = moving
+        if moving { left() }
     }
 
     /// The list moved off the end by the user's doing: it follows the tail again once they bring it back.
     private func left() {
         scroll.gliding = false
-        guard scroll.following || scroll.pin != nil else { return }
         scroll.following = false
-        scroll.pin?.moved(atEnd: scroll.distance <= 2)
     }
 
+    /// A prompt went out: the chat goes back to its end, rising there once the prompt's row lands. Read off the store
+    /// wherever the list next looks rather than on a change: its row can land in the same update as the send, and
+    /// a change handler runs after that update has laid the row out.
+    private func noteSend() {
+        let sends = store.sends + store.steers
+        defer { scroll.sends = sends }
+        guard let seen = scroll.sends, sends != seen else { return }
+        scroll.following = true
+        scroll.sentAt = Date.timeIntervalSinceReferenceDate
+    }
+
+    /// Rows landed soon after a send and the list jumped to its end: they're drawn where they were and rise from
+    /// there, the prompt from behind the composer, as one push. Another landing midway adds to what's left of the rise.
+    private func rise(by distance: CGFloat) {
+        let now = Date.timeIntervalSinceReferenceDate
+        guard !reduceMotion, now - scroll.sentAt < Self.landing else { return }
+        let from = lift.y(now) + distance
+        guard from < scroll.viewport else { return }
+        lift.from = from
+        lift.at = now
+        lift.moving = true
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(Lift.duration))
+            if lift.at == now { lift.moving = false }
+        }
+    }
+
+    /// How far the rows on screen moved since the last layout: the first row built in both, as rows under it can grow.
+    private func shift(_ frames: [RowFrame]) -> CGFloat {
+        let rows = frames.filter { $0.ix != RowFrame.end && $0.ix != RowFrame.top }
+        defer { scroll.rowsSeen = Dictionary(rows.map { ($0.ix, $0.minY) }, uniquingKeysWith: { a, _ in a }) }
+        guard let row = rows.min(by: { $0.ix < $1.ix }), let was = scroll.rowsSeen[row.ix] else { return 0 }
+        return row.minY - was
+    }
+
+    /// How long after a send rows landing still rise.
+    private static let landing: Seconds = 1
+
     private func toEnd() {
-        scroll.pin = nil
-        floating.spacer = 0
         // The pill isn't on the list, so a tap on it leaves a flick's momentum running under the glide: halt it first.
         halted = true
         Task { @MainActor in
@@ -356,6 +367,11 @@ struct TranscriptView: View {
             // The animation's own completion fires at once for a scroll, so the glide is timed.
             try? await Task.sleep(for: .seconds(Glide.duration + 0.05))
             scroll.gliding = false
+            // Rows that grew meanwhile (the agent starting) moved the end past where the glide lands.
+            guard scroll.following, abs(scroll.distance) > 2 else { return }
+            withAnimation(reduceMotion ? nil : .smooth(duration: 0.25)) {
+                scroll.proxy?.scrollTo(endId, anchor: .bottom)
+            }
         }
     }
 
@@ -372,7 +388,6 @@ struct TranscriptView: View {
         store.show(row)
         let rowId = session.ids[row]
         scroll.following = false
-        scroll.pin = nil
         withAnimation(reduceMotion ? nil : .timingCurve(0.22, 1, 0.36, 1, duration: Glide.duration)) {
             scroll.proxy?.scrollTo(rowId, anchor: .center)
         }
@@ -416,20 +431,6 @@ struct TranscriptView: View {
     }
 }
 
-/// The room under the last row; its own view, so a growing pin spacer redraws it and not the list.
-@MainActor
-private struct EndRoom: View {
-    let floating: Floating
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Color.clear.frame(height: floating.spacer)
-            Color.clear.frame(height: Pin.bottom)
-            marker(RowFrame.end)
-        }
-    }
-}
-
 private func marker(_ ix: Int) -> some View {
     Color.clear.frame(height: 0).background(frameReader(ix))
 }
@@ -451,6 +452,35 @@ private struct RowSlot: View {
 
     var body: some View {
         RowView(item: box.item, provider: provider, flash: flash, actions: actions).equatable()
+    }
+}
+
+/// How far below their place the rows are drawn while they rise after a send. Its own object, read by `Lifted`
+/// alone: a change redraws that, not the list.
+@MainActor
+@Observable
+final class Lift {
+    static let duration: Seconds = 0.4
+    var from: CGFloat = 0
+    var at: Seconds = -.infinity
+    var moving = false
+
+    /// easeOutCubic from `from` to 0.
+    func y(_ now: Seconds) -> CGFloat {
+        let left = 1 - min(max(now - at, 0) / Self.duration, 1)
+        return from * left * left * left
+    }
+}
+
+/// Timed by hand, not by an animation: one would also carry the snap to the end that lands in the same update, and
+/// the lift and the snap must show in the same frame or the rows jump for one.
+private struct Lifted: ViewModifier {
+    let lift: Lift
+
+    func body(content: Content) -> some View {
+        TimelineView(.animation(paused: !lift.moving)) { context in
+            content.visualEffect { [y = lift.y(context.date.timeIntervalSinceReferenceDate)] content, _ in content.offset(y: y) }
+        }
     }
 }
 
@@ -478,8 +508,11 @@ private struct StickyOverlay: View {
     var body: some View {
         ZStack(alignment: .top) {
             if let stuck = floating.stuck {
+                // Pushed out with the card: left behind, it would hide the prompt pushing it.
                 LinearGradient(stops: [.init(color: Palette.bg.color, location: 0.6), .init(color: Palette.bg.color.opacity(0), location: 1)], startPoint: .top, endPoint: .bottom)
                     .frame(height: 80)
+                    .offset(y: stuck.shift)
+                    .opacity(max(0, 1 + stuck.shift / (Sticky.marginTop + StickyPrompt.height)))
                     .allowsHitTesting(false)
                 card(stuck)
             }
@@ -501,6 +534,16 @@ private struct StickyOverlay: View {
 }
 
 extension View {
+    /// Calls `moving` as the user starts and stops moving the list, by finger or a flick's momentum. Rows changing under
+    /// a list that follows its end move what's on screen too, so where rows sit can't tell the user's scroll from them.
+    fileprivate func onUserScroll(_ moving: @escaping (Bool) -> Void) -> some View {
+        #if os(iOS)
+            onScrollPhaseChange { _, phase in moving(phase == .interacting || phase == .decelerating) }
+        #else
+            simultaneousGesture(DragGesture(minimumDistance: 6).onChanged { _ in moving(true) }.onEnded { _ in moving(false) })
+        #endif
+    }
+
     /// Opens a long transcript at its end rather than laying it out from the top and chasing the end with `scrollTo`,
     /// which can leave the list on an offset where it builds no rows (under a tall code block, say).
     fileprivate func opensAtEnd() -> some View {

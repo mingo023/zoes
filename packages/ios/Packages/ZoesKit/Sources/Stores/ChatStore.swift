@@ -71,7 +71,7 @@ public final class ChatStore: HostStore {
     public private(set) var reveals: [String: Reveal] = [:]
     /// A reply that just settled, by its fold's row id, so its label fades in.
     public private(set) var settled: (row: String, at: Seconds)?
-    /// Bumped by each send the chat pins a quarter down; `steers` by each send into the pinned prompt's turn.
+    /// Bumped by each send now, `steers` by each send into the running turn: the chat glides to its end on either.
     public private(set) var sends = 0
     public private(set) var steers = 0
     public private(set) var mcpOffered = false
@@ -552,7 +552,7 @@ public final class ChatStore: HostStore {
         scheduleFlush()
     }
 
-    /// Sends `text` now if the agent is idle, else queues it for after the turn; a send now is pinned a quarter down.
+    /// Sends `text` now if the agent is idle, else queues it for after the turn.
     func push(_ text: String, busy: Bool) {
         if let id = session.outgoing.push(text, working: busy, now: clock()), !busy {
             session.outgoing.sentAs(id, prompt(text))

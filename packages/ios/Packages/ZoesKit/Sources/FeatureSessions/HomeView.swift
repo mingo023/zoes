@@ -126,7 +126,7 @@ struct HomeView: View {
     private func all(_ built: HomeList.Built) -> some View {
         UpNextSections(host: host, mac: mac, places: SessionPlaces(built), action: $action, swiped: swiped)
         if projects && host.workspace.loaded && host.workspace.projects.isEmpty {
-            EmptyState("No projects yet", mood: .waiting, detail: "Add a project on your Mac to start sessions here.")
+            EmptyState("No projects yet", mood: .waiting, detail: "Add a project on your machine to start sessions here.")
                 .padding(.vertical, Space.xl)
                 .cardBackground()
                 .padding(.top, Space.xl)

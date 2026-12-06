@@ -40,7 +40,7 @@ struct Destination: View {
                         }
                     }
             } else {
-                EmptyState("This Mac isn’t paired", mood: .stuck, detail: "Pair it again from Settings.").fullScreen()
+                EmptyState("This machine isn’t paired", mood: .stuck, detail: "Pair it again from Settings.").fullScreen()
             }
         }
     }
@@ -87,7 +87,7 @@ struct Destination: View {
                     SessionsView(host: host, route: tree ?? .sessions(mac: host.mac), open: open, leave: leave)
                 }
             } else {
-                EmptyState("No Mac selected", mood: .waiting).fullScreen()
+                EmptyState("No machine selected", mood: .waiting).fullScreen()
             }
         }
     }

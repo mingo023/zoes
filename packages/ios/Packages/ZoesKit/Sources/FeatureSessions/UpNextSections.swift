@@ -18,26 +18,17 @@ struct UpNextSections: View {
         let working = Workspaces.working(cards)
         let recent = Workspaces.recent(cards, skipping: Set(upNext))
         VStack(alignment: .leading, spacing: 0) {
-            let asking = host.sessions.needsYouCount
-            SectionHeader("Up next", count: asking > 0 ? "\(asking) need\(asking == 1 ? "s" : "") you" : nil)
-            if upNext.isEmpty {
-                VStack(spacing: Space.xs) {
-                    Text("Nothing needs you").font(TextStyle.rowTitle.weight(.semibold).font).foregroundStyle(Palette.text.color)
-                    Text("Sessions that need you, fail or finish show here.").textStyle(.footnote).foregroundStyle(Palette.text2.color)
-                }
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, Space.xl)
-                .cardBackground()
-            } else {
+            if !upNext.isEmpty {
+                let asking = host.sessions.needsYouCount
+                SectionHeader("Up next", count: asking > 0 ? "\(asking) need\(asking == 1 ? "s" : "") you" : nil)
                 SessionCard(host: host, mac: mac, ids: upNext, look: true, action: $action, swiped: swiped, meta: meta)
             }
             if !working.isEmpty {
-                SectionHeader("Working", count: "\(working.count)").padding(.top, Space.xl)
+                SectionHeader("Working", count: "\(working.count)").padding(.top, upNext.isEmpty ? 0 : Space.xl)
                 SessionCard(host: host, mac: mac, ids: working, action: $action, swiped: swiped, meta: meta)
             }
             if !recent.isEmpty {
-                SectionHeader("Recent").padding(.top, Space.xl)
+                SectionHeader("Recent").padding(.top, upNext.isEmpty && working.isEmpty ? 0 : Space.xl)
                 SessionCard(host: host, mac: mac, ids: recent, action: $action, swiped: swiped, meta: meta)
             }
         }

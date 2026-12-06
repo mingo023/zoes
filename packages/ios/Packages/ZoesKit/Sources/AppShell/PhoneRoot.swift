@@ -13,7 +13,7 @@ struct PhoneRoot: View {
     var body: some View {
         let _ = BodyCount.hit("PhoneRoot")
         // Only the shown tab is built, so a hidden one's screens get onDisappear and stop streaming; its path stays in `navigator`.
-        let bar = !typing && !Self.hidesTabBar(navigator.path(navigator.tab).last)
+        let bar = !typing && Self.showsTabBar(navigator.path(navigator.tab))
         PhoneSection(app: app, navigator: navigator, tab: navigator.tab).id(navigator.tab)
             // Lists scroll on under the glass bar and stop clear of it. The margin reaches every screen's scroll view, pushed
             // ones too; the safe-area inset it replaces left lists' ends under the bar.
@@ -28,14 +28,8 @@ struct PhoneRoot: View {
         #endif
     }
 
-    /// Screens with their own bar where the tab bar would float: a session's composer, a pull request's merge bar, the
-    /// commit box and a diff's actions.
-    nonisolated static func hidesTabBar(_ route: Route?) -> Bool {
-        switch route {
-        case .chat, .subAgent, .pullRequest, .reviewThreads, .changes, .diff: true
-        default: false
-        }
-    }
+    /// Only a tab's root: a pushed screen may keep its own bar where the tab bar would float, as a chat's composer does.
+    nonisolated static func showsTabBar(_ path: [Route]) -> Bool { path.isEmpty }
 
     nonisolated static func items(upNext: Int) -> [TabItem] {
         [TabItem(Tab.sessions.title, icon: .sessions, badge: upNext), TabItem(Tab.settings.title, icon: .gear)]

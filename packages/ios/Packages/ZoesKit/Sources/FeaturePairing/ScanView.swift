@@ -82,7 +82,7 @@ struct ScanView: View {
                 .background(Scan.errorFill, in: Capsule())
                 .transition(.opacity)
             } else {
-                Text("Point at the QR code on your Mac.").textStyle(.body).foregroundStyle(Scan.hint)
+                Text("Point at the QR code on your machine.").textStyle(.body).foregroundStyle(Scan.hint)
             }
         }
         .animation(.snappy, value: notOurs)

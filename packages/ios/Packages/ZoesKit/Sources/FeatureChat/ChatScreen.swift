@@ -88,6 +88,8 @@ struct ChatScreen: View {
         .screenBackground()
         .hidesNavigationBar()
         .viewed(store, live: live)
+        .onChange(of: store.sends) { _, _ in focus = nil }
+        .onChange(of: store.steers) { _, _ in focus = nil }
         .onChange(of: store.revealing, initial: true) { _, id in
             guard let id else { return }
             store.revealed()

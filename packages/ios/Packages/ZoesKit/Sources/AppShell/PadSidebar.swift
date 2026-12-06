@@ -105,7 +105,7 @@ struct PadSidebar: View {
         .listRowBackground(Color.clear)
         .accessibilityAddTraits(.isHeader)
         .accessibilityValue(host.reachability(at: .now).label)
-        .accessibilityHint(isOpen ? "Hides this Mac's sessions" : "Shows this Mac's sessions")
+        .accessibilityHint(isOpen ? "Hides this machine's sessions" : "Shows this machine's sessions")
     }
 
     private var settings: some View {

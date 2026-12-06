@@ -16,7 +16,7 @@ struct ProjectScope: View {
     var body: some View {
         let mine = Set(section.trees.flatMap(\.sessions))
         let upNext = host.sessions.upNext.filter(mine.contains)
-        let branches = Dictionary(section.trees.flatMap { t in t.sessions.map { ($0, t.branch ?? t.label) } }, uniquingKeysWith: { a, _ in a })
+        let branches = Dictionary(section.trees.flatMap { t in t.sessions.map { ($0, t.sessionPlace) } }, uniquingKeysWith: { a, _ in a })
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 10) {
                 VStack(alignment: .leading, spacing: 1) {

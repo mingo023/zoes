@@ -358,18 +358,11 @@ struct TabBarItemsTests {
 
 @Suite("Tab bar visibility")
 struct TabBarVisibilityTests {
-    @Test("a pull request and its review threads take the screen, as the merge bar sits where the tab bar would")
-    func pullRequestScreensHideTheBar() {
-        #expect(PhoneRoot.hidesTabBar(.pullRequest(mac: "mbp", tree: "/w")))
-        #expect(PhoneRoot.hidesTabBar(.reviewThreads(mac: "mbp", tree: "/w")))
-    }
-
-    @Test("a chat hides the bar, and the pull request list and a tab's root keep it")
-    func otherScreens() {
-        #expect(PhoneRoot.hidesTabBar(.chat(mac: "mbp", agentId: "a1")))
-        #expect(PhoneRoot.hidesTabBar(.changes(mac: "mbp", tree: "/w")))
-        #expect(!PhoneRoot.hidesTabBar(.pullRequests(mac: "mbp", project: "/p")))
-        #expect(!PhoneRoot.hidesTabBar(nil))
+    @Test("the tab bar shows at a tab's root and on no screen pushed over it")
+    func onlyAtTheRoot() {
+        #expect(PhoneRoot.showsTabBar([]))
+        #expect(!PhoneRoot.showsTabBar([.pullRequests(mac: "mbp", project: "/p")]))
+        #expect(!PhoneRoot.showsTabBar([.project(mac: "mbp", path: "/p"), .file(mac: "mbp", tree: "/p", path: "a.swift")]))
     }
 }
 
