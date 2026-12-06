@@ -208,7 +208,7 @@ impl Desktop {
         let (geometry, geometry_subs) = Geometry::new(window, cx);
         let automations = cx.new(|cx| Automations::new(window, cx));
         let automations_subs = Self::watch_automations(&automations, window, cx);
-        let bot_settings = cx.new(|_| crate::bot_settings::BotSettings::new());
+        let bot_settings = cx.new(|cx| crate::bot_settings::BotSettings::new(window, cx));
         let bot_settings_subs = Self::watch_bot_settings(&bot_settings, window, cx);
         let bots = cx.new(|_| crate::bots::Bots::default());
         let bots_subs = Self::watch_bots(&bots, window, cx);
@@ -930,6 +930,11 @@ impl Render for Desktop {
                 .on_action(cx.listener(Self::focus_settings_search))
                 .on_action(cx.listener(Self::settings_up))
                 .map(|root| pages::on_actions(root, cx))
+                .on_action(cx.listener(|this, _: &crate::bots::list::BotSettings, window, cx| {
+                    if let Some(bot) = this.bot_list.read(cx).selected().map(str::to_string) {
+                        this.open_bot_settings(&bot, window, cx);
+                    }
+                }))
                 .on_action(cx.listener(|this, _: &crate::bots::list::NewBot, window, cx| this.open(Overlay::NewBot, window, cx)))
                 .on_action(cx.listener(|this, _: &crate::bots::list::ShowBotActivity, _, cx| this.show_bot_activity(cx)))
                 .on_action(cx.listener(Self::check_for_updates))

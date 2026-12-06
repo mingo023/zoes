@@ -111,6 +111,12 @@ pub(super) const STEPS: &[(&str, Step)] = &[
             f.submit(cx);
         });
     }),
+    // U4: Release captain's settings (in the Software house group, App identity, opus, high, full).
+    ("bot-settings", |d, window, cx| {
+        d.open_bot("bot_captain", cx);
+        d.sidebar.update(cx, |s, cx| s.set_panel_open(true, cx));
+        d.open_bot_settings("bot_captain", window, cx);
+    }),
     // The fixture refuses a group id ending "_gone" with unknown_group: the toast comes through the wire.
     ("bots-error-gone-group", |d, _, _| _ = d.outbox.local.group_open("grp_gone")),
     // A refusal with no code and no words: Orca's fallback line.
@@ -126,4 +132,14 @@ pub(super) const STEPS: &[(&str, Step)] = &[
         d.open_bot("bot_nova", cx);
         d.first_chats.details.insert("bot_nova".into());
     }),
+    ("bot-settings-model-menu", |d, _, cx| d.bot_settings.update(cx, |s, cx| s.open_menu(crate::bot_settings::Menu::Model, cx))),
+    ("bot-settings-own-login", |d, _, cx| d.bot_settings.update(cx, |s, cx| s.ask_own_login(true, cx))),
+    // Planner is in no group: no "Group default", and no skills.
+    ("bot-settings-standalone", |d, window, cx| {
+        d.open_bot("bot_planner", cx);
+        d.sidebar.update(cx, |s, cx| s.set_panel_open(true, cx));
+        d.open_bot_settings("bot_planner", window, cx);
+    }),
+    // The skill Release captain proposed, opened from its row.
+    ("bot-skill-draft", |d, window, cx| d.open_bot_draft("bot_captain", "drf_skill", window, cx)),
 ];

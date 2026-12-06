@@ -1647,6 +1647,32 @@ const botFile = (ws: { send(s: string): unknown }, f: { type: string; id: string
   reply(BOT_FILES[key]);
   return true;
 };
+// U4's settings records: Release captain has an approved skill, one changed since approval (hotfix, task 56's file) and one
+// it proposed. Approving, rejecting, accepting or dismissing changes them and sends them again.
+let CAPTAIN_SKILLS: { name: string; sha: string; approved: boolean }[] = [
+  { name: "release-notes", sha: "c1", approved: true },
+  { name: "hotfix", sha: "d2", approved: false },
+];
+let U4_DRAFTS: Record<string, unknown>[] = [
+  { id: "drf_skill", proposerBotId: "bot_captain", kind: "skill", status: "open", createdAt: now - 600_000, expiresAt: now + 14 * 86_400_000,
+    why: "You asked me to keep the changelog short",
+    skill: { name: "changelog", body: "Write the changelog from the merged pull request titles, newest first." } },
+];
+const u4Lists = (ws: { send(s: string): unknown }) => {
+  ws.send(JSON.stringify({ type: "bot.skills", botId: "bot_captain", skills: CAPTAIN_SKILLS }));
+  ws.send(JSON.stringify({ type: "draft.list", drafts: U4_DRAFTS }));
+};
+const botSkillVerb = (ws: { send(s: string): unknown }, f: { type: string; id: string; name?: string; draftId?: string }): boolean => {
+  if (f.type === "bot.skill.approve") CAPTAIN_SKILLS = CAPTAIN_SKILLS.map((s) => (s.name === f.name ? { ...s, approved: true } : s));
+  else if (f.type === "bot.skill.reject") CAPTAIN_SKILLS = CAPTAIN_SKILLS.filter((s) => s.name !== f.name);
+  else if ((f.type === "draft.accept" || f.type === "draft.dismiss") && f.draftId === "drf_skill") {
+    if (f.type === "draft.accept") CAPTAIN_SKILLS = [...CAPTAIN_SKILLS, { name: "changelog", sha: "e3", approved: true }];
+    U4_DRAFTS = [];
+  } else return false;
+  ws.send(JSON.stringify({ type: "ack", id: f.id }));
+  u4Lists(ws);
+  return true;
+};
 let droppedPrompt = false;
 let downUntil = 0;
 
@@ -1669,8 +1695,8 @@ Bun.serve({
         if (BOTS) ws.send(JSON.stringify({ type: "team.list", teams: TEAMS }));
         if (BOTS_V2) {
           botLists(ws);
-          if (process.env.FIXTURE_BOTS) ws.send(JSON.stringify({ type: "bot.skills", botId: "bot_captain", skills: [{ name: "release-notes", sha: "a1", approved: true }, { name: "triage", sha: "b2", approved: false }, { name: "hotfix", sha: "d2", approved: false }] }));
-          ws.send(JSON.stringify({ type: "draft.list", drafts: [] }));
+          if (process.env.FIXTURE_BOTS) u4Lists(ws);
+          else ws.send(JSON.stringify({ type: "draft.list", drafts: [] }));
         }
         ws.send(JSON.stringify({ type: "board", tickets: TICKETS, limit: 4 }));
         if (!process.env.FIXTURE_NO_HOSTS) ws.send(JSON.stringify({ type: "host.list", hosts }));
@@ -1692,7 +1718,7 @@ Bun.serve({
       }
       if (f.type.startsWith("host.")) hostVerb(ws, f);
       if (f.type.startsWith("team.")) ws.send(JSON.stringify({ type: "ack", id: f.id }));
-      if (BOTS_V2 && !botFile(ws, f) && /^(bot|group|draft|template)\./.test(f.type)) botVerb(ws, f);
+      if (BOTS_V2 && !botFile(ws, f) && !botSkillVerb(ws, f) && /^(bot|group|draft|template)\./.test(f.type)) botVerb(ws, f);
       if (process.env.FIXTURE_REGISTRY && registryVerb(f)) {
         ws.send(JSON.stringify({ type: "ack", id: f.id }));
         ws.send(registryList());

@@ -1,8 +1,6 @@
 //! What bot settings show and send, over plain data: the choices of each row, the `bot.update` patch a change
 //! makes, the GitHub identity a bot runs with, and its skills in the order the owner deals with them.
 
-#![expect(dead_code, reason = "task 56 renders bot settings on it; this task writes the logic and its tests")]
-
 use agents::bots::{BotInfo, BotPatch, Draft, GroupInfo, Skill};
 
 /// The models a bot can run on: `""` is the host's default.
@@ -144,6 +142,7 @@ pub(crate) enum SkillState {
     /// The bot proposed it (`propose_skill`); it is a draft, never a file, until the owner accepts it.
     Proposed {
         draft: String,
+        #[expect(dead_code, reason = "the draft page reads the body from the draft itself")]
         body: String,
         why: String,
     },

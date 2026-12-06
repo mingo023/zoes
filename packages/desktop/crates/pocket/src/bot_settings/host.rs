@@ -1,6 +1,7 @@
 //! Desktop's side of bot settings: opening a file, handing the panel the view, sending what the owner did, and
 //! routing pocketd's replies to the open file.
 
+use super::logic::{self, Send};
 use super::{BotSettings, BotSettingsEvent};
 use crate::desktop::Desktop;
 use agents::Event;
@@ -18,8 +19,17 @@ impl Desktop {
         cx.notify();
     }
 
+    /// Shows `bot_id`'s settings in Bot Home's panel (U2's gear; U1's row menu).
+    pub(crate) fn open_bot_settings(&mut self, bot_id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let roster = self.agents.bots.clone();
+        self.bot_settings.update(cx, |s, cx| {
+            s.set_roster(roster, cx);
+            s.show(bot_id, window, cx);
+        });
+        cx.notify();
+    }
+
     /// Opens the skill `bot_id` proposed in `draft_id`.
-    #[expect(dead_code, reason = "task 58's settings root opens a proposed skill")]
     pub(crate) fn open_bot_draft(&mut self, bot_id: &str, draft_id: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.bot_settings.update(cx, |s, cx| s.open_draft(bot_id, draft_id, window, cx));
         cx.notify();
@@ -37,29 +47,50 @@ impl Desktop {
         shown.then(|| self.bot_settings.clone())
     }
 
-    fn on_bot_settings_event(&mut self, settings: &Entity<BotSettings>, ev: &BotSettingsEvent, _window: &mut Window, cx: &mut Context<Self>) {
-        let out = &self.outbox.local;
+    fn on_bot_settings_event(&mut self, settings: &Entity<BotSettings>, ev: &BotSettingsEvent, window: &mut Window, cx: &mut Context<Self>) {
         match ev {
             BotSettingsEvent::Write { bot, path, content, base } => {
-                let request = out.bot_file_write(bot, path, content, base);
+                let request = self.outbox.local.bot_file_write(bot, path, content, base);
                 settings.update(cx, |s, cx| s.writing(&request, content, cx));
             }
             BotSettingsEvent::Reread { bot, path } => {
-                let request = out.bot_file_read(bot, path);
+                let request = self.outbox.local.bot_file_read(bot, path);
                 settings.update(cx, |s, _| s.reading(&request));
             }
             BotSettingsEvent::ApproveSkill { bot, name, sha } => {
-                out.bot_skill_approve(bot, name, sha);
+                self.outbox.local.bot_skill_approve(bot, name, sha);
             }
             BotSettingsEvent::RejectSkill { bot, name } => {
-                out.bot_skill_reject(bot, name);
+                self.outbox.local.bot_skill_reject(bot, name);
             }
             BotSettingsEvent::AcceptDraft(id) => {
-                out.draft_accept(id, serde_json::Value::Null);
+                self.outbox.local.draft_accept(id, serde_json::Value::Null);
             }
             BotSettingsEvent::DismissDraft(id) => {
-                out.draft_dismiss(id);
+                self.outbox.local.draft_dismiss(id);
             }
+            BotSettingsEvent::Change { bot, change } => {
+                let roster = self.agents.bots.clone();
+                let Some(info) = roster.bot(bot) else { return };
+                match logic::change(info, change.clone(), &roster.bots, &roster.groups) {
+                    Ok(Send::Patch(patch)) => {
+                        self.outbox.local.bot_update(bot, &patch);
+                    }
+                    Ok(Send::OwnLogin(patch)) => {
+                        self.outbox.local.bot_update_own_login(bot, &patch);
+                    }
+                    Ok(Send::AskOwnLogin) => settings.update(cx, |s, cx| s.ask_own_login(true, cx)),
+                    Ok(Send::Nothing) => {}
+                    Err(why) => settings.update(cx, |s, cx| s.name_refused(why, cx)),
+                }
+            }
+            BotSettingsEvent::OwnLogin { bot } => {
+                if let Send::OwnLogin(patch) = logic::own_login() {
+                    self.outbox.local.bot_update_own_login(bot, &patch);
+                }
+            }
+            BotSettingsEvent::OpenFile { bot, path } => self.open_bot_file(bot, path, window, cx),
+            BotSettingsEvent::OpenDraft { bot, draft } => self.open_bot_draft(bot, draft, window, cx),
             BotSettingsEvent::Close => {}
         }
         cx.notify();

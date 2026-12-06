@@ -29,7 +29,6 @@ impl Editor {
         Self::with(doc, None, window, cx)
     }
 
-    #[expect(dead_code, reason = "task 58's settings root opens a proposed skill through open_bot_draft")]
     pub(super) fn draft(roster: &Roster, draft: &str, window: &mut Window, cx: &mut Context<BotSettings>) -> Self {
         let d = roster.drafts.iter().find(|d| d.id == draft);
         let text = |k: &str| d.and_then(|d| d.body.get(k)).and_then(|v| v.as_str()).unwrap_or_default().to_string();
