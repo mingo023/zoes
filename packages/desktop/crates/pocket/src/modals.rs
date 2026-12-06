@@ -7,6 +7,7 @@ pub(crate) mod github_identity;
 pub(crate) mod host_finder;
 pub(crate) mod more;
 pub(crate) mod new_bot;
+pub(crate) mod new_group;
 pub(crate) mod new_session;
 pub(crate) mod pair_phone;
 pub(crate) mod save_template;
