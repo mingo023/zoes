@@ -102,7 +102,11 @@ func (s *Server) resetTeam(w launch.Who, key, id, access string) error {
 }
 
 func (s *Server) startPM(w launch.Who, key string, t proto.Team, access string) error {
-	r := s.run(w, key, teams.PMSpec(t, access))
+	lead, err := s.Teams.Lead(t.ID)
+	if err != nil {
+		return err
+	}
+	r := s.run(w, key, teams.PMSpec(t, lead, access))
 	if r.Err != nil {
 		return r.Err
 	}

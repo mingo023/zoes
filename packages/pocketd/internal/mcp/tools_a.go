@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -13,7 +14,6 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"pocketd/internal/bots"
 	"pocketd/internal/orch"
 	"pocketd/internal/proto"
 	"pocketd/internal/providers"
@@ -79,28 +79,38 @@ func session(c *Call, id string) (proto.AgentSummary, *orch.Session, error) {
 	return sum, row, nil
 }
 
-// ceiling refuses to act on a session that may do more than the caller, and a Bot to act on any session but
-// its own team's.
+// ceiling refuses to act on a session that may do more than the caller, and a bot to act on any session but itself
+// and those under it. A bot runs at full access, so access is no guard there: it reaches other sessions only by
+// handing work on with delegate_task, never by driving the owner's own sessions or the one that handed it the job.
 func ceiling(c *Call, target proto.AgentSummary) error {
 	if target.ID == c.Caller.ID {
 		return nil
 	}
+	if isBot(c) && !descends(c, target.ID) {
+		return fail(orch.CodeForbidden, "A bot acts only on itself and the sessions it handed work to. To reach a member of your group, hand it the work with delegate_task; to reach whoever handed you this job, report back in your reply")
+	}
 	if orch.Broader(target.Access, c.Caller.Access) {
 		return fail(orch.CodeForbidden, fmt.Sprintf("That session runs with %s access, broader than this session's %s", target.Access, c.Caller.Access))
-	}
-	if c.Caller.Bot != nil && !teammate(c, target) {
-		return fail(orch.CodeForbidden, bots.NotTeammate().Error())
 	}
 	return nil
 }
 
-// teammate says whether a Bot caller may act on target: a session under it, which a Bot only ever hires as a
-// Bot of its team, or a live Bot of its own team. A Bot's access is no guard here, since it runs at full access.
-func teammate(c *Call, target proto.AgentSummary) bool {
-	if target.Bot != nil && target.Bot.Team == c.Caller.Bot.Team {
+// isBot says whether the caller runs as a bot or a bot's worker: shown as a bot, or holding a run in the bot store.
+// Either one is enough, so a session the store or the summary misses is still taken for a bot.
+func isBot(c *Call) bool {
+	if c.Caller.Bot != nil {
 		return true
 	}
-	return descends(c, target.ID)
+	e := c.Host.Engine()
+	return e != nil && e.Bots != nil && e.Bots(c.Caller.ID, "").Caller != nil
+}
+
+// noLaunch refuses a bot a session started outside the bot store, which no guard would watch.
+func noLaunch(c *Call) error {
+	if isBot(c) {
+		return fail(orch.CodeForbidden, "A bot starts no session of its own: hand the work to a member of your group with delegate_task, or leave bot out there to start a worker")
+	}
+	return nil
 }
 
 // descends says whether id is the caller or a session under it.
@@ -258,7 +268,8 @@ func groupA() []Tool {
 		{Name: "delegate_task", Group: "A",
 			Description: "Start a child session on any agent with a brief, in a new worktree by default. mode 'async' (default) wakes you with its report when it finishes; 'wait' returns the result if it lands within 45 s. The child runs with your access.",
 			Schema: `{"type":"object","required":["task"],"properties":{"task":{"type":"string","description":"The brief: the child's only prompt."},"target":` + targetSchema + `,"title":{"type":"string"},"role":{"type":"string","enum":["implementation","research","review","design","test","general"]},` +
-				`"bot":{"type":"string","enum":` + hireable() + `,"description":"Hire a Software house bot (orchestrator_capabilities lists them): the child runs on claude as that bot, in your team when you are in one. A bot always hires with bot."},` +
+				`"bot":{"type":"string","description":"A member of a group you share, by name (for one release a template key such as tech-lead also works): the job starts a new run of that member. Leave it out, or say dev, to start a worker that runs as you."},` +
+				`"project":{"type":"string","description":"Absolute path of the project (repo) the work runs in. Needed when you are in no project; otherwise yours."},` +
 				`"isolation":{"type":"string","enum":["worktree","shared"],"description":"'worktree' (default): a new worktree from your HEAD commit; uncommitted edits stay out. 'shared': your checkout."},` +
 				`"mode":{"type":"string","enum":["async","wait"]},"completionWake":{"type":"string","enum":["settled_only","always"],"description":"'always' also wakes you when the task is cancelled."},"timeoutMs":{"type":"number","description":"wait only; at most 45000."},"clientRequestId":{"type":"string"}}}`,
 			Run: delegateTask},
@@ -317,16 +328,6 @@ func groupA() []Tool {
 	}
 }
 
-// hireable is the roles delegate_task's bot takes, as a JSON array.
-func hireable() string {
-	var ids []bots.Role
-	for _, r := range bots.Hireable() {
-		ids = append(ids, r.ID)
-	}
-	b, _ := json.Marshal(ids)
-	return string(b)
-}
-
 func capabilities(ctx context.Context, c *Call) (any, error) {
 	var p struct {
 		Search string `json:"search"`
@@ -364,8 +365,9 @@ func capabilities(ctx context.Context, c *Call) (any, error) {
 	}
 	return map[string]any{
 		"self":   map[string]any{"threadId": c.Caller.ID, "agent": c.Caller.Provider, "access": c.Caller.Access, "depth": depth, "link": Link(c.Caller.ID)},
-		"agents": agents, "limits": limits, "bots": bots.Hireable(),
-		"notes": []string{"A child runs with your access; an agent without it steps down to a narrower one.", "Waits return within 45 s.", "tool_search loads the other tools."},
+		"agents": agents, "limits": limits,
+		"notes": []string{"A child runs with your access; an agent without it steps down to a narrower one.", "Waits return within 45 s.", "tool_search loads the other tools.",
+			"A bot hands work to a member of its groups by name with bot, or leaves bot out for a worker that runs as itself."},
 	}, nil
 }
 
@@ -381,6 +383,7 @@ func delegateTask(ctx context.Context, c *Call) (any, error) {
 		TimeoutMs       int64  `json:"timeoutMs"`
 		ClientRequestID string `json:"clientRequestId"`
 		Bot             string `json:"bot"`
+		Project         string `json:"project"`
 	}
 	if err := c.args(&p); err != nil {
 		return nil, err
@@ -388,17 +391,18 @@ func delegateTask(ctx context.Context, c *Call) (any, error) {
 	if strings.TrimSpace(p.Task) == "" {
 		return nil, fail(orch.CodeInvalid, "task is the child's brief and can't be empty")
 	}
-	if p.Bot != "" {
-		if _, err := bots.ParseHireable(p.Bot); err != nil {
-			return nil, fail(orch.CodeInvalid, err.Error())
-		}
+	// A bot's members and workers run on claude on this Mac; naming a bot asks for one too.
+	if p.Bot != "" || c.Caller.Bot != nil {
 		if p.Target.Agent != "" && p.Target.Agent != providers.Claude.ID {
-			return nil, fail(orch.CodeInvalid, "A bot runs on claude; leave target.agent out")
+			return nil, fail(orch.CodeInvalid, "A bot and its workers run on claude; leave target.agent out")
 		}
 		if p.Target.Environment != "" {
 			return nil, fail(orch.CodeUnsupported, "Bots run on this Mac only")
 		}
 		p.Target.Agent = providers.Claude.ID
+	}
+	if p.Project != "" && (p.Target.Environment != "" || !filepath.IsAbs(p.Project)) {
+		return nil, fail(orch.CodeInvalid, "project is the absolute path of a project on this Mac")
 	}
 	if utf8.RuneCountInString(p.Task) > 100_000 {
 		return nil, fail(orch.CodeInvalid, "task is longer than 100,000 characters")
@@ -417,7 +421,7 @@ func delegateTask(ctx context.Context, c *Call) (any, error) {
 	e := c.Host.Engine()
 	r, err := e.Dispatch(orch.NewCommand(commandID(c, "delegate_task", p.ClientRequestID), orch.CmdDelegate, c.Caller.ID, orch.DelegatePayload{
 		Agent: agent, Model: p.Target.Model, Effort: p.Target.Effort, Title: p.Title, Brief: p.Task, Role: p.Role, Isolation: p.Isolation, Mode: p.Mode, CompletionWake: p.CompletionWake, ClientRequestID: p.ClientRequestID,
-		Environment: p.Target.Environment, HostProject: hostProject, OutsideGit: c.Host.OutsideGit(c.Caller.Cwd), Bot: p.Bot}))
+		Environment: p.Target.Environment, HostProject: hostProject, OutsideGit: c.Host.OutsideGit(cmp.Or(p.Project, c.Caller.Cwd)), Bot: p.Bot, Project: p.Project}))
 	if err != nil {
 		return nil, err
 	}
@@ -596,6 +600,9 @@ func createThreads(ctx context.Context, c *Call) (any, error) {
 	if err := c.args(&p); err != nil {
 		return nil, err
 	}
+	if err := noLaunch(c); err != nil {
+		return nil, err
+	}
 	if len(p.Threads) < 1 || len(p.Threads) > 20 {
 		return nil, fail(orch.CodeInvalid, "threads takes 1 to 20 sessions")
 	}
@@ -656,6 +663,9 @@ func threadLaunch(ctx context.Context, c *Call) (any, error) {
 		ClientRequestID string `json:"clientRequestId"`
 	}
 	if err := c.args(&p); err != nil {
+		return nil, err
+	}
+	if err := noLaunch(c); err != nil {
 		return nil, err
 	}
 	lp, err := launchPayload(c, p.Prompt, p.Title, p.Target)
@@ -944,12 +954,25 @@ func threadSend(ctx context.Context, c *Call) (any, error) {
 	if err := ceiling(c, sum); err != nil {
 		return nil, err
 	}
-	r, err := c.Host.Engine().Dispatch(orch.NewCommand(commandID(c, "anywhere_thread_send", p.ClientRequestID), orch.CmdMessageSend, sum.ID, orch.SendPayload{Text: p.Message, Mode: p.Mode, Origin: orch.OriginUser}))
+	bot := isBot(c)
+	origin := orch.OriginUser
+	if bot {
+		origin = orch.OriginContext
+	}
+	e := c.Host.Engine()
+	r, err := e.Dispatch(orch.NewCommand(commandID(c, "anywhere_thread_send", p.ClientRequestID), orch.CmdMessageSend, sum.ID, orch.SendPayload{Text: p.Message, Mode: p.Mode, Origin: origin}))
 	if err != nil {
 		return nil, err
 	}
 	var res map[string]any
 	json.Unmarshal(r.Result, &res)
+	if bot && res["queued"] == false {
+		// The engine opens a follow-up only on a turn the user's or a wake's prompt starts, so a bot's message to a
+		// session whose task settled opens it here, and the bot still hears the report.
+		if ts, err := e.Store().Delegations(`child_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1`, sum.ID); err == nil && len(ts) == 1 && ts[0].Terminal() {
+			e.Dispatch(orch.NewCommand("", orch.CmdDelegateFollow, ts[0].ParentID, orch.TaskPayload{TaskID: ts[0].TaskID, Brief: p.Message}))
+		}
+	}
 	res["threadId"], res["link"] = sum.ID, Link(sum.ID)
 	return res, nil
 }
@@ -1105,6 +1128,9 @@ func queueTool(ctx context.Context, c *Call) (any, error) {
 		if err := ceiling(c, sum); err != nil {
 			return nil, err
 		}
+		if p.Action == "edit" && isBot(c) && userQueued(c, sum.ID, p.EntryID) {
+			return nil, fail(orch.CodeForbidden, "The user queued that message, so a bot can't rewrite it; cancel it and send your own with anywhere_thread_send")
+		}
 		if _, err := c.Host.Engine().Dispatch(orch.NewCommand("", kind, sum.ID, orch.EntryPayload{EntryID: p.EntryID, Text: p.Text, Before: p.Before})); err != nil {
 			return nil, err
 		}
@@ -1117,4 +1143,15 @@ func queueTool(ctx context.Context, c *Call) (any, error) {
 		entries = []orch.QueueEntry{}
 	}
 	return map[string]any{"threadId": sum.ID, "link": Link(sum.ID), "entries": entries}, nil
+}
+
+// userQueued says whether entry, in session's queue, is a message the user sent. A queue it can't read counts as
+// theirs; an entry no longer there doesn't, and the edit then reports it gone.
+func userQueued(c *Call, session, entry string) bool {
+	q, err := c.Host.Engine().Store().Queue(session, true)
+	if err != nil {
+		return true
+	}
+	i := slices.IndexFunc(q, func(e orch.QueueEntry) bool { return e.ID == entry })
+	return i >= 0 && (q[i].Origin == "" || q[i].Origin == orch.OriginUser)
 }
