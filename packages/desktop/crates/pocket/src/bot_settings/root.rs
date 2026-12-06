@@ -176,6 +176,8 @@ impl BotSettings {
             .child(skills);
         let page = div().id("bot-settings-root").track_scroll(&self.scroll).size_full().overflow_y_scroll().child(column);
 
-        div().relative().size_full().child(page).into_any_element()
+        // The panel's header shares its column, so the wrapper must shrink as a scroll area does (`overflow_hidden`
+        // makes its minimum height zero); at a full 100% its last row sat under the panel's bottom edge.
+        div().relative().size_full().overflow_hidden().child(page).into_any_element()
     }
 }
