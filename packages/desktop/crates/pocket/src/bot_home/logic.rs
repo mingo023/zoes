@@ -296,7 +296,8 @@ mod tests {
         let mut dev = session("w1", Some("bot_dev"), "home", "working", 2);
         dev.bot = Some(agents::Bot { bot_id: "bot_dev".into(), name: "Dev".into(), ..Default::default() });
         let list = vec![session("home", Some("bot_seo"), "", "working", 1), dev, session("w2", None, "home", "working", 3)];
-        let who: Vec<&str> = in_progress("bot_seo", &list).iter().map(|b| b.who.as_str()).collect();
+        let busy = in_progress("bot_seo", &list);
+        let who: Vec<&str> = busy.iter().map(|b| b.who.as_str()).collect();
         assert_eq!(who, ["Home", "Dev", "Worker"]);
         let needs = needs_you(&bot("bot_seo", "SEO watcher", "term-home"), &list, &[ask("w1", "Bash")]);
         assert_eq!(needs[0].detail, "Permission · Bash · Dev: Title of w1");

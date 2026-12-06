@@ -429,10 +429,11 @@ mod tests {
 
     #[test]
     fn a_created_bot_is_picked_once_bot_list_holds_it() {
+        let one = [BotInfo { id: "bot-1".into(), ..Default::default() }];
         let mut s = ListState::default();
-        assert_eq!(s.take_created(&bots(&["bot-1"])), None);
+        assert_eq!(s.take_created(&one), None);
         s.await_created("Scout");
-        assert_eq!(s.take_created(&bots(&["bot-1"])), None);
+        assert_eq!(s.take_created(&one), None);
         let listed = vec![BotInfo { id: "bot-7".into(), name: "Scout".into(), created_at: 5, ..Default::default() }];
         assert_eq!(s.take_created(&listed).as_deref(), Some("bot-7"));
         assert_eq!(s.take_created(&listed), None);
