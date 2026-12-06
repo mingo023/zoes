@@ -39,6 +39,28 @@ func TestTheGuardRunsBeforeEveryTool(t *testing.T) {
 	}
 }
 
+// The hook waits long enough for a slow disk: claude runs the tool unchecked when the hook passes its timeout, so
+// the guard keeps a deadline of its own well inside it.
+func TestTheGuardHookWaitsThirtySeconds(t *testing.T) {
+	dir, err := Extract(t.TempDir(), "guard")
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, hooksFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var hooks struct {
+		Hooks map[string][]struct{ Hooks []struct{ Timeout int } }
+	}
+	if err := json.Unmarshal(raw, &hooks); err != nil {
+		t.Fatal(err)
+	}
+	if pre := hooks.Hooks["PreToolUse"]; len(pre) != 1 || len(pre[0].Hooks) != 1 || pre[0].Hooks[0].Timeout != 30 {
+		t.Fatalf("%s", raw)
+	}
+}
+
 // The plugin keeps its name, so skills stay software-house:<skill>, and says it holds shared skills and the guard,
 // not a team of agents.
 func TestThePluginDescribesSharedSkillsNotATeam(t *testing.T) {

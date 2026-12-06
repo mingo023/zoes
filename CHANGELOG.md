@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.1.83
+
+- perf(ios): open chats on a small first page, keep recent chats, survive slow links (#622): (98d506d1)
+- Remote Control state comes from pocketd, so every client shows the real switch (#633): (96aedaac)
+- feat(desktop): compact the pull request composer (#630): (740fa0b8)
+- The right sidebar stays at least 304 px wide when resized (#629): (4f0e5a0c)
+- fix(codex): tag a prompt Codex takes into the turn under way as a steer (#627): (b0ef1db5)
+- Desktop status pills use one consistent style (#628): (7d2f3b97)
+
+## 0.1.82
+
+- fix: sign-in shows its code, and the web pages move to app.zoes.app (#624): (471c7ce4)
+- Composer stays opaque and clone errors no longer overlap fields (#623): (78efa487)
+- Activity PR chips sit beside session titles (#621): (7698305b)
+- feat(desktop): float the PR merge bar as a rounded glass card (#620): (a51c6819)
+- fix(desktop): open the delete worktree sheet at the click (#619): (130da2c6)
+- A signed-out Zoes shows the sign-in screen instead of the app (#577): (b0362941)
+- fix(pocketd): reconcile running Codex calls on a shown resume (#612): (90326687)
+- fix(pocketd): a chat stays Working while its background Workflow runs (#611): (8a5856a2)
+- Glass backgrounds stay readable and settings rows stop jumping (#613): (664e2c54)
+- feat(desktop): rebuild Settings › Machines to the redesign and drop the relay UI (#594): (91fceebb)
+- feat(desktop): Settings › Projects as a filterable table with a machine picker (#588): (02f629d2)
+- fix(desktop): match Accounts to the design: neutral switch, state chips, confirm copy (#596): (36d9e369)
+- fix(desktop): blocks follow window opacity (#595): (7f92853f)
+- feat(desktop): redesign Settings › Accounts as a filterable list (#587): (387b38d2)
+- feat(desktop): dim the window behind modals and make sheets opaque (#583): (9934ac62)
+
 ## 0.1.81
 
 - iOS: ship iPhone-only for 1.0 (#579): (aa3db701)

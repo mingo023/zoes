@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 
 	"mvdan.cc/sh/v3/syntax"
 
@@ -48,35 +49,56 @@ var fileTools = map[string]bool{"Read": false, "Write": false, "Edit": false, "M
 	"NotebookEdit": false, "NotebookRead": false, "Grep": true, "Glob": true, "LS": true}
 
 // tokenPaths are the absolute folders and files that hold a GitHub token on this machine, as the guard finds
-// them in the bot's own env.
+// them in the bot's own env, each also as it lands once its links are followed.
 func tokenPaths() []string {
-	var ps []string
+	gh, x := os.Getenv("GH_CONFIG_DIR"), os.Getenv("XDG_CONFIG_HOME")
+	home, _ := os.UserHomeDir()
+	key := home + "\x00" + x + "\x00" + gh
+	tokenPathsMemo.Lock()
+	defer tokenPathsMemo.Unlock()
+	if tokenPathsMemo.key == key && tokenPathsMemo.paths != nil {
+		return tokenPathsMemo.paths
+	}
+	ps := []string{}
 	add := func(p string) {
 		if filepath.IsAbs(p) && p != "/dev/null" {
-			ps = append(ps, filepath.Clean(p))
+			p = filepath.Clean(p)
+			ps = append(ps, p)
+			if real, ok := resolve(p); ok && real != p {
+				ps = append(ps, real)
+			}
 		}
 	}
-	if home, err := os.UserHomeDir(); err == nil {
+	if home != "" {
 		for _, h := range tokenHomes {
 			add(filepath.Join(home, filepath.FromSlash(h)))
 		}
 	}
-	if x := os.Getenv("XDG_CONFIG_HOME"); x != "" {
+	if x != "" {
 		add(filepath.Join(x, "gh"))
 		add(filepath.Join(x, "git", "credentials"))
 	}
-	gh := os.Getenv("GH_CONFIG_DIR")
 	add(gh)
 	// An App-mode bot's gh config sits in pocketd's folder of every repository's token: all of it is guarded.
 	sep := string(filepath.Separator)
 	if i := strings.Index(gh, sep+tokenDir+sep); i >= 0 {
 		add(gh[:i+1+len(tokenDir)])
 	}
+	tokenPathsMemo.key, tokenPathsMemo.paths = key, ps
 	return ps
 }
 
+// tokenPathsMemo keeps tokenPaths for the env it was found in: the guard asks for every word of a command.
+var tokenPathsMemo struct {
+	sync.Mutex
+	key   string
+	paths []string
+}
+
 // namesToken is whether p, as a command or tool names it, is or holds a GitHub token. recursive is a reader
-// that reads everything under a folder, for which a folder holding a token counts too.
+// that reads everything under a folder, for which a folder holding a token counts too. Names are compared in
+// any case (macOS's disk ignores it), an absolute p also as it lands once its links are followed, and a p with
+// glob characters as every path it could name: by its pattern and by what it matches on disk.
 func namesToken(p string, recursive bool) bool {
 	if p == "" {
 		return false
@@ -86,31 +108,161 @@ func namesToken(p string, recursive bool) bool {
 			p = home + p[1:]
 		}
 	}
-	p = filepath.Clean(p)
-	slash := filepath.ToSlash(p)
-	base := filepath.Base(p)
-	switch {
-	case slices.Contains(tokenFiles, base):
-		return true
-	case base == "hosts.yml" && (slash == "/hosts.yml" || filepath.Base(filepath.Dir(p)) == "gh"):
-		return true
-	case slices.Contains(strings.Split(slash, "/"), tokenDir):
+	if tokenShaped(p, recursive) {
 		return true
 	}
-	for _, h := range tokenHomes {
-		if slash == h || strings.HasPrefix(slash, h+"/") || strings.HasSuffix(slash, "/"+h) || strings.Contains(slash, "/"+h+"/") {
+	if !filepath.IsAbs(p) {
+		return false
+	}
+	if real, ok := resolve(p); ok && tokenShaped(real, recursive) {
+		return true
+	}
+	if !hasGlob(p) {
+		return false
+	}
+	budget := maxGlobReads
+	matches, whole := globPaths(p, &budget)
+	if !whole {
+		return true // too wide to read through: it might name one
+	}
+	for _, m := range matches {
+		if tokenShaped(m, recursive) {
 			return true
+		}
+		if real, ok := resolve(m); ok && tokenShaped(real, recursive) {
+			return true
+		}
+	}
+	return false
+}
+
+// tokenShaped is whether p, by its name alone, is or holds a token. Each part is compared in lower case, and a
+// glob part matches the names it could expand to. A part that is only wildcards (*, ?, [..]) doesn't count where
+// a token name can sit in any folder, or `cat *` would be a token read everywhere; what it matches on disk does.
+func tokenShaped(p string, recursive bool) bool {
+	p = filepath.Clean(p)
+	segs := strings.Split(strings.ToLower(filepath.ToSlash(p)), "/")
+	n := len(segs)
+	base := segs[n-1]
+	for _, f := range tokenFiles {
+		if segIs(base, f, false) {
+			return true
+		}
+	}
+	rooted := n == 2 && segs[0] == "" // "$GH_CONFIG_DIR"/hosts.yml reaches the guard as /hosts.yml
+	if segIs(base, "hosts.yml", true) && (rooted || n >= 2 && segIs(segs[n-2], "gh", true) &&
+		(segIs(base, "hosts.yml", false) || segIs(segs[n-2], "gh", false))) {
+		return true
+	}
+	for _, s := range segs {
+		if segIs(s, tokenDir, false) {
+			return true
+		}
+	}
+	for _, h := range tokenHomes {
+		hs := strings.Split(h, "/")
+		for i := 0; i+len(hs) <= n; i++ {
+			if segsAre(segs[i:i+len(hs)], hs, false) {
+				return true
+			}
 		}
 	}
 	if !filepath.IsAbs(p) {
 		return false
 	}
 	for _, t := range tokenPaths() {
-		if within(p, t) || recursive && within(t, p) {
+		ts := strings.Split(strings.ToLower(filepath.ToSlash(t)), "/")
+		if len(segs) >= len(ts) && segsAre(segs[:len(ts)], ts, true) || recursive && len(ts) >= len(segs) && segsAre(segs, ts[:len(segs)], true) {
 			return true
 		}
 	}
 	return false
+}
+
+// segsAre is whether each part of pats matches the name in names at its place.
+func segsAre(pats, names []string, wild bool) bool {
+	for i := range pats {
+		if !segIs(pats[i], names[i], wild) {
+			return false
+		}
+	}
+	return true
+}
+
+// segIs is whether the path part pat, in lower case, is or as a glob could be name, as the shell matches it: a
+// wildcard doesn't match a leading dot. wild lets a part that is only wildcards count.
+func segIs(pat, name string, wild bool) bool {
+	if !hasGlob(pat) {
+		return pat == name
+	}
+	if !wild && !literalIn(pat) {
+		return false
+	}
+	if strings.HasPrefix(name, ".") && !strings.HasPrefix(pat, ".") {
+		return false
+	}
+	ok, err := filepath.Match(pat, name)
+	return ok || err != nil && pat == name // a pattern the shell can't read it takes as it is
+}
+
+// literalIn is whether a glob part has a character outside its wildcards other than a dot.
+func literalIn(pat string) bool {
+	for i := 0; i < len(pat); i++ {
+		switch c := pat[i]; c {
+		case '*', '?', '.':
+		case '[':
+			if j := strings.IndexByte(pat[i+1:], ']'); j >= 0 {
+				i += j + 1
+			}
+		default:
+			return true
+		}
+	}
+	return false
+}
+
+// hasGlob is whether p has a character the shell expands as a glob.
+func hasGlob(p string) bool { return strings.ContainsAny(p, "*?[") }
+
+const (
+	maxGlobReads = 256 // the folders one glob may read on disk before the guard calls it a token
+	maxGlobPaths = 4096
+)
+
+// globPaths are the paths the absolute glob pattern matches on disk, each name matched in any case. false when
+// it reads more than budget folders or makes too many paths.
+func globPaths(pattern string, budget *int) ([]string, bool) {
+	segs := strings.Split(filepath.ToSlash(filepath.Clean(pattern)), "/")
+	paths := []string{string(filepath.Separator)}
+	for _, s := range segs[1:] {
+		if s == "" {
+			continue
+		}
+		var next []string
+		for _, dir := range paths {
+			if !hasGlob(s) {
+				next = append(next, filepath.Join(dir, s))
+				continue
+			}
+			if *budget--; *budget < 0 {
+				return nil, false
+			}
+			entries, err := os.ReadDir(dir)
+			if err != nil {
+				continue
+			}
+			for _, e := range entries {
+				if segIs(strings.ToLower(s), strings.ToLower(e.Name()), true) {
+					next = append(next, filepath.Join(dir, e.Name()))
+				}
+			}
+		}
+		if len(next) > maxGlobPaths {
+			return nil, false
+		}
+		paths = next
+	}
+	return paths, true
 }
 
 // within is whether p is dir or inside it.
