@@ -6,7 +6,7 @@ use self::draft::{Draft, Identity, Outcome, Problem, problems, request};
 use self::proposal::Proposal;
 use crate::desktop::Desktop;
 use crate::desktop::chrome::Overlay;
-use crate::modals::add_project::{group, more_below};
+use crate::modals::add_project::{group, heading, more_below, plate_row};
 use crate::modals::form::footer;
 use crate::modals::github_identity::{GithubIdentity, github_identity};
 use agents::bots::{BotError, BotInfo, NewBot, TemplateInfo};
@@ -180,14 +180,20 @@ impl NewBotForm {
 
     fn hero(&self, problems: &[Problem], cx: &mut Context<Self>) -> Div {
         let name = self.name(cx);
-        let error = problems.iter().find(|p| p.on_name()).map(|p| error_line(p.text()));
+        let tile = self.proposal.is_none();
+        // Beside the tile the error line floats under the name, so it never grows the header; with a proposal it flows.
+        let error = problems
+            .iter()
+            .find(|p| p.on_name())
+            .map(|p| error_line(p.text()).when(tile, |d| d.absolute().top(px((avatar::MARK - NAME_H) / 2. + NAME_H + 4.)).left_0().right_0()));
         let field = div()
+            .relative()
             .flex_1()
             .min_w_0()
             .flex()
             .flex_col()
             .gap(px(4.))
-            .when(self.proposal.is_none(), |d| d.pt(px((avatar::MARK - NAME_H) / 2.)))
+            .when(tile, |d| d.pt(px((avatar::MARK - NAME_H) / 2.)))
             .child(Input::new(&self.name).appearance(false).p_0().h(px(NAME_H)).line_height(px(30.)).text_size(px(22.)).font_weight(FontWeight::BOLD))
             .children(error);
         // Top-aligned, the name stays put when an error line shows under it.
@@ -200,10 +206,9 @@ impl NewBotForm {
         div()
             .flex()
             .flex_col()
-            .gap(px(6.))
-            .child(ui::field_label("Identity"))
-            .child(ui::field_box().h_auto().py(px(9.)).items_start().child(area))
-            .children(error)
+            .child(heading("Identity"))
+            .child(ui::field_box().mt(px(7.)).h_auto().py(px(9.)).items_start().child(area))
+            .children(error.map(|e| e.mt(px(6.))))
     }
 
     fn picker(&self, id: &'static str, menu: Menu, label: String, cx: &mut Context<Self>) -> Div {
@@ -321,7 +326,7 @@ impl NewBotForm {
         lines.push("Set up in first chat".into());
         let rows =
             lines.into_iter().map(|l| div().flex().items_center().gap(px(8.)).text_size(px(13.)).text_color(TEXT_2).child(icon("check", 12., TEXT_3)).child(l));
-        Some(div().flex().flex_col().gap(px(6.)).child(ui::field_label("Comes with")).child(div().flex().flex_col().gap(px(5.)).children(rows)))
+        Some(div().flex().flex_col().child(heading("Comes with")).child(div().mt(px(7.)).flex().flex_col().gap(px(5.)).children(rows)))
     }
 }
 
@@ -349,7 +354,7 @@ pub(crate) fn scroll_area(body: Stateful<Div>, handle: &ScrollHandle, window: &m
 }
 
 fn labelled(label: &'static str, control: AnyElement) -> AnyElement {
-    div().h(px(40.)).px(px(12.)).flex().items_center().gap(px(12.)).child(div().flex_1().text_size(px(13.)).child(label)).child(control).into_any_element()
+    plate_row().child(div().flex_1().text_size(px(13.)).child(label)).child(control).into_any_element()
 }
 
 impl Render for NewBotForm {

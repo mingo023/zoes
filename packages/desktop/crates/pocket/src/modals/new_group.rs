@@ -6,7 +6,7 @@ use self::proposal::Proposal;
 use crate::bots::reply::GROUP_GONE;
 use crate::desktop::Desktop;
 use crate::desktop::chrome::Overlay;
-use crate::modals::add_project::group;
+use crate::modals::add_project::{group, heading, note, plate_row};
 use crate::modals::form::footer;
 use crate::modals::github_identity::{GithubIdentity, github_identity};
 use crate::modals::new_bot::draft::Identity;
@@ -216,7 +216,8 @@ impl NewGroupForm {
         let lead = self.draft.lead.clone();
         let chips = self.choices().into_iter().filter(|c| draft::matches(&c.name, &filter)).enumerate().map(|(i, c)| {
             let on = self.draft.picked.contains(&c.id);
-            let face = if c.face.chars().all(char::is_alphanumeric) { ui::avatar(&c.face, 16.).into_any_element() } else { ui::emoji(&c.face, 13.) };
+            let face =
+                if c.face.chars().all(char::is_alphanumeric) { ui::avatar(&c.face, 16.).text_size(px(8.)).into_any_element() } else { ui::emoji(&c.face, 13.) };
             let leads = (lead.as_deref() == Some(c.id.as_str())).then(|| ui::tag("Lead"));
             let id = c.id.clone();
             ui::chip(("new-group-member", i), on)
@@ -233,14 +234,14 @@ impl NewGroupForm {
         let head = div()
             .flex()
             .items_center()
-            .child(div().flex_1().child(ui::field_label("Members")))
+            .child(div().flex_1().child(heading("Members")))
             .child(div().text_size(px(12.)).text_color(TEXT_3).child(format!("{count} picked")));
         div()
             .flex()
             .flex_col()
             .gap(px(6.))
             .child(head)
-            .child(ui::field_box().child(Input::new(&self.filter).appearance(false).p_0()))
+            .child(ui::field_box().mt(px(1.)).child(Input::new(&self.filter).appearance(false).p_0()))
             .child(div().flex().flex_wrap().gap(px(6.)).children(chips))
             .children(error)
     }
@@ -319,7 +320,7 @@ impl NewGroupForm {
             items.push(labelled("Project", self.picker("new-group-project", Menu::Project, project, cx).into_any_element()));
         }
         if items.is_empty() {
-            return div().flex().flex_col().gap(px(6.)).child(ui::field_label("Works as")).child(div().text_size(px(12.)).text_color(TEXT_3).child(hint));
+            return div().flex().flex_col().gap(px(7.)).child(heading("Works as")).child(note(&hint));
         }
         group(Some("Works as"), items, Some(hint.as_str()))
     }
@@ -358,7 +359,7 @@ fn error_line(text: &'static str) -> Div {
 }
 
 fn labelled(label: &'static str, control: AnyElement) -> AnyElement {
-    div().h(px(40.)).px(px(12.)).flex().items_center().gap(px(12.)).child(div().flex_1().text_size(px(13.)).child(label)).child(control).into_any_element()
+    plate_row().child(div().flex_1().text_size(px(13.)).child(label)).child(control).into_any_element()
 }
 
 impl Render for NewGroupForm {

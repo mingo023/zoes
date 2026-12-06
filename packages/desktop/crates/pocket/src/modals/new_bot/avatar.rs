@@ -8,7 +8,7 @@ use theme::*;
 pub(super) const MARK: f32 = 56.;
 const MARK_RADIUS: f32 = 15.;
 /// The emoji on the tile.
-const EMOJI: f32 = 34.;
+const EMOJI: f32 = 30.;
 const CELL: f32 = 30.;
 
 impl NewBotForm {

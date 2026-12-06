@@ -219,7 +219,7 @@ fn fact_chip(Fact { glyph, label, tone }: Fact) -> Div {
 }
 
 /// A row on a `group` plate.
-fn plate_row() -> Div {
+pub(crate) fn plate_row() -> Div {
     div().h(px(46.)).px(px(12.)).flex().items_center().gap(px(10.))
 }
 
@@ -235,9 +235,19 @@ pub(crate) fn group(heading: Option<&str>, rows: Vec<AnyElement>, note: Option<&
     div()
         .flex()
         .flex_col()
-        .children(heading.map(|h| div().px(px(12.)).pb(px(7.)).text_size(px(12.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT_3).child(h.to_string())))
+        .children(heading.map(|h| self::heading(h).pb(px(7.))))
         .child(div().flex().flex_col().rounded(px(12.)).bg(FILL_1).shadow(vec![ui::ring(SEPARATOR, 0.5)]).children(rows))
-        .children(note.map(|n| div().px(px(12.)).pt(px(7.)).text_size(px(12.)).text_color(TEXT_4).child(n.to_string())))
+        .children(note.map(|n| self::note(n).pt(px(7.))))
+}
+
+/// A section's label, over its plate or control.
+pub(crate) fn heading(h: &str) -> Div {
+    div().px(px(12.)).text_size(px(12.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT_3).child(h.to_string())
+}
+
+/// A muted line under a section, as a plate's note.
+pub(crate) fn note(n: &str) -> Div {
+    div().px(px(12.)).text_size(px(12.)).text_color(TEXT_4).child(n.to_string())
 }
 
 fn script_row(label: &str, hint: &str, input: &Entity<InputState>) -> AnyElement {

@@ -93,7 +93,7 @@ impl TemplateGallery {
         let selected = i == self.ix;
         let (tile, name, second) = match entry {
             Entry::Blank => (
-                div().size(px(32.)).flex_none().flex().items_center().justify_center().rounded(px(9.)).bg(FILL_3).child(icon("plus", 15., TEXT_2)),
+                ui::repo_tile(&ui::Mark::Letters(String::new()), 32., false).child(icon("plus", 15., TEXT_2)),
                 "Blank bot".to_string(),
                 "Name it and say what it does".to_string(),
             ),
@@ -134,11 +134,7 @@ impl TemplateGallery {
         match entry {
             None => pane.items_center().justify_center().child(ui::empty_hint("No templates match")),
             Some(Entry::Blank) => pane
-                .child(heading(
-                    div().size(px(44.)).flex().items_center().justify_center().rounded(px(12.)).bg(FILL_3).child(icon("plus", 18., TEXT_2)),
-                    "Blank bot",
-                    Vec::new(),
-                ))
+                .child(heading(ui::repo_tile(&ui::Mark::Letters(String::new()), 44., false).child(icon("plus", 18., TEXT_2)), "Blank bot", Vec::new()))
                 .child(section("About", text("A bot with nothing set up yet. Name it and say what it does; it learns the rest in its first chat.")))
                 .child(
                     div().mt_auto().flex().justify_end().child(
