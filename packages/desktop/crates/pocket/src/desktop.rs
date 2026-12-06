@@ -111,6 +111,7 @@ pub struct Desktop {
     pub(crate) handoff: Entity<crate::handoff::HandoffState>,
     pub(crate) automations: Entity<Automations>,
     pub(crate) bots: Entity<crate::bots::Bots>,
+    pub(crate) bot_home: crate::bot_home::BotHome,
     pub(crate) bot_list: Entity<crate::bots::list::BotList>,
     pub(crate) board: Entity<Board>,
     pub(crate) toasts: Entity<Toasts>,
@@ -203,6 +204,7 @@ impl Desktop {
         let automations_subs = Self::watch_automations(&automations, window, cx);
         let bots = cx.new(|_| crate::bots::Bots::default());
         let bots_subs = Self::watch_bots(&bots, window, cx);
+        let (bot_home, bot_home_subs) = crate::bot_home::BotHome::new(window, cx);
         let bot_list = cx.new(|_| crate::bots::list::BotList::default());
         let bot_list_subs = Self::watch_bot_list(&bot_list, window, cx);
         let board_start = Self::board_start_hook(cx);
@@ -274,6 +276,7 @@ impl Desktop {
         _subs.extend(sidebar_subs);
         _subs.extend(settings_subs);
         _subs.extend(fleet_subs);
+        _subs.extend(bot_home_subs);
         _subs.extend(chips_subs);
         _subs.extend(chat_subs);
         _subs.extend(chats_subs);
@@ -351,6 +354,7 @@ impl Desktop {
             spaces,
             settings,
             fleet,
+            bot_home,
             host_agents: HostAgents::new(links),
             registry,
             accounts: Accounts::default(),
@@ -664,7 +668,11 @@ impl Desktop {
     }
 
     /// The workspace panel shows beside the page; not beside a new session on No project, where it would show the last project's tree.
+    /// On the Bots screen it is Bot Home's panel, shown while a bot is selected.
     pub(crate) fn workspace_shown(&self, cx: &App) -> bool {
+        if self.screen == Screen::Bots {
+            return self.bot_home_bot(cx).is_some();
+        }
         let form = self.new_form.read(cx);
         self.screen == Screen::Sessions
             && self.locked_space().is_none()
@@ -906,6 +914,7 @@ impl Render for Desktop {
                 .on_action(cx.listener(Self::focus_settings_search))
                 .on_action(cx.listener(Self::settings_up))
                 .map(|root| pages::on_actions(root, cx))
+                .on_action(cx.listener(|this, _: &crate::bots::list::ShowBotActivity, _, cx| this.show_bot_activity(cx)))
                 .on_action(cx.listener(Self::check_for_updates))
                 .on_action(cx.listener(Self::next_needs_you))
                 .on_action(cx.listener(Self::go_to_up_next))
