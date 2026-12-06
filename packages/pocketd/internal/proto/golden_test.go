@@ -88,6 +88,7 @@ var serverGolden = map[string]any{
 	"error_agent_resuming": NewErrorCode("p1", CodeAgentResuming, "This session is still resuming"),
 	"stream_user":          NewAgentStream("a1", 1, Item{ID: "i1", Seq: 1, Ts: 10, Kind: "user", Text: "hi"}),
 	"stream_user_wake":     NewAgentStream("a1", 1, Item{ID: "i1", Seq: 1, Ts: 10, Kind: "user", Text: "Delegated task t1 reached a terminal state.", Origin: "wake"}),
+	"stream_user_handoff":  NewAgentStream("a1", 1, Item{ID: "i2", Seq: 2, Ts: 11, Kind: "user", Text: "Test the login form.", Origin: "handoff", From: "PM"}),
 	"stream_tool_running": NewAgentStream("a1", 1, Item{ID: "i2", Seq: 2, Ts: 11, Kind: "tool", Call: &ToolCall{
 		ToolUseID: "t1", Name: "Bash", Status: "running", Detail: ToolDetail{Kind: "shell", Command: "ls"},
 	}}),
@@ -136,6 +137,7 @@ var serverGolden = map[string]any{
 	"queue_list": NewQueueList("q1", "a1", []QueueEntry{
 		{ID: "e1", Text: "also fix the lint", Origin: "user", State: "pending", Order: 1},
 		{ID: "e2", Text: "Write the tests finished.", Origin: "wake", State: "pending", Order: 2},
+		{ID: "e3", Text: "Test the login form.", Origin: "handoff", State: "pending", Order: 3},
 	}),
 	"queue_update": NewQueueUpdate("a1", nil),
 	"stream_delivery": NewAgentStream("a1", 1, Item{ID: "i9", Seq: 9, Ts: 18, Kind: "delivery", Delivery: &Delivery{
