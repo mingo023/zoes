@@ -29,6 +29,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use workspace::{Doc, Tab};
 
+mod bots;
+
 type Step = fn(&mut Desktop, &mut Window, &mut Context<Desktop>);
 
 /// The first brand pair, with grain.
@@ -45,7 +47,7 @@ const RICH_FILE: &str = "/repo/docs/Parser notes.pdf";
 /// The team `.ui-review/fixture/fixture.ts` runs on app-android with FIXTURE_BOTS.
 const BOTS_TEAM: &str = "team-android";
 
-const STEPS: [(&str, Step); 410] = [
+const STEPS: &[(&str, Step)] = &[
     ("session", session),
     ("chat", chat_session),
     ("delegate", |d, window, cx| {
@@ -413,7 +415,7 @@ const STEPS: [(&str, Step); 410] = [
             d.chat_queue_resume(&agent, cx);
         }
     }),
-    ("chat-slash", |d, _, cx| {
+    ("chat-compact", |d, _, cx| {
         if let Some(agent) = d.session().map(str::to_string) {
             d.chat_command(&agent, Command::Send("/compact".into()), cx);
         }
@@ -1641,7 +1643,7 @@ const STEPS: [(&str, Step); 410] = [
 /// `CAPTURE_CLICKS` ("x,y;x,y" in window points), `move` from `CAPTURE_MOVES` (the same), `drop` from `CAPTURE_DROPS` ("x,y,file;…"), `drag` from `CAPTURE_DRAGS` (the same), `paste-image` from `CAPTURE_PASTE` (a PNG),
 /// `pan` from `CAPTURE_PANS` ("x,y,dx,dy;…", a left-button drag), `pinch` from `CAPTURE_PINCHES` ("x,y,delta;…"),
 /// `import-theme` from `CAPTURE_THEMES` ("file;file"), `right-click` from `CAPTURE_CLICKS`; `clipboard` prints the clipboard's text.
-const INPUT_STEPS: [(&str, Step); 25] = [
+const INPUT_STEPS: &[(&str, Step)] = &[
     ("key", |_, window, cx| {
         let Some(k) = next_arg("CAPTURE_KEYS", ';').and_then(|k| Keystroke::parse_with_os(&k, keys::OS).ok()) else { return };
         window.defer(cx, move |window, cx| {
@@ -1911,6 +1913,15 @@ thread_local! {
 }
 
 /// The next of `var`'s `sep`-separated arguments.
+/// Every named step: the screens', the input ones and the bots.v2 screens'.
+fn steps() -> impl Iterator<Item = &'static (&'static str, Step)> {
+    STEPS.iter().chain(INPUT_STEPS).chain(bots::STEPS)
+}
+
+fn step_names() -> impl Iterator<Item = &'static str> {
+    steps().map(|(n, _)| *n)
+}
+
 fn next_arg(var: &'static str, sep: char) -> Option<String> {
     let all = std::env::var(var).ok()?;
     let n = TAKEN.with(|t| {
@@ -2208,8 +2219,8 @@ impl Capture {
             .map(|spec| {
                 let (name, steps) = spec.split_once('=').unwrap_or((spec, ""));
                 let steps = steps.split(',').filter(|s| !s.is_empty()).map(|s| {
-                    STEPS.iter().chain(&INPUT_STEPS).find(|(n, _)| *n == s).map(|(_, f)| *f).or_else(|| provider_step(s)).unwrap_or_else(|| {
-                        let known: Vec<&str> = STEPS.iter().chain(&INPUT_STEPS).map(|(n, _)| *n).collect();
+                    steps().find(|(n, _)| *n == s).map(|(_, f)| *f).or_else(|| provider_step(s)).unwrap_or_else(|| {
+                        let known: Vec<&str> = step_names().collect();
                         fail(&format!("unknown step '{s}' in {spec}; known: {}, settings-<agent>, model-<agent>", known.join(", ")))
                     })
                 });
@@ -2523,5 +2534,25 @@ fn capture_link(d: &mut Desktop, id: &str, link: agents::hosts::Link, cx: &mut C
 fn capture_progress(d: &mut Desktop, host: &str, update: bool, steps: &[agents::hosts::Progress], window: &mut Window, cx: &mut Context<Desktop>) {
     for progress in steps {
         d.on_hosts(agents::Event::HostProgress { host: host.into(), update, progress: progress.clone() }, window, cx);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{step_names, steps};
+    use std::collections::HashSet;
+
+    #[test]
+    fn every_capture_step_has_a_name_of_its_own() {
+        let mut seen = HashSet::new();
+        let taken: Vec<&str> = step_names().filter(|n| !seen.insert(*n)).collect();
+        assert!(taken.is_empty(), "step names used twice: {taken:?}");
+    }
+
+    #[test]
+    fn the_bots_table_is_searched_with_the_others() {
+        assert!(steps().any(|(n, _)| *n == "session"));
+        assert!(steps().any(|(n, _)| *n == "key"));
+        assert!(steps().count() >= 435);
     }
 }

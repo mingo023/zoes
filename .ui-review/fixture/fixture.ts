@@ -1502,6 +1502,67 @@ if (process.env.FIXTURE_BOTS) {
     { id: "team-ios", project: repoPath("app-ios"), kind: "software-house", pm: "ios-pm", terminalId: "ios-pm", createdAt: now - 86_400_000 },
   );
 }
+// FIXTURE_BOTS_V2=1: pocketd also offers bots.v2. With FIXTURE_BOTS, its sessions become runs of generic bots: app-android's PM is
+// "Release captain" (its home chat "fix" waits on the user), its Dev and QA are bots of their own at work, app-ios's PM is "Planner"
+// (idle), and "SEO watcher" (no project, paused, an emoji face) has never run; the Software house group holds the first three, led
+// by Release captain. Alone, FIXTURE_BOTS_V2 offers bots.v2 with no bot and no group.
+const BOTS_V2 = !!process.env.FIXTURE_BOTS_V2;
+let BOT_LIST: Record<string, unknown>[] = [];
+let GROUP_LIST: Record<string, unknown>[] = [];
+if (BOTS_V2 && process.env.FIXTURE_BOTS) {
+  const tag = (id: string, botId: string) => {
+    const s = summaries.find((s) => s.id === id) as { bot?: Record<string, unknown> } | undefined;
+    if (s?.bot) s.bot.botId = botId;
+  };
+  tag("fix", "bot_captain");
+  tag("fix-dev", "bot_dev");
+  tag("fix-qa", "bot_qa");
+  tag("ios-pm", "bot_planner");
+  const android = repoPath("app-android");
+  BOT_LIST = [
+    { id: "bot_captain", name: "Release captain", project: android, template: "software-house", model: "opus", effort: "high", access: "full", githubIdentity: "app", terminalId: "fix", connectors: ["linear"], createdAt: now - 2 * 86_400_000 },
+    { id: "bot_dev", name: "Dev", project: android, template: "software-house", access: "full", createdAt: now - 2 * 86_400_000 + 1 },
+    { id: "bot_qa", name: "QA", project: android, template: "software-house", access: "full", createdAt: now - 2 * 86_400_000 + 2 },
+    { id: "bot_planner", name: "Planner", project: repoPath("app-ios"), access: "auto", terminalId: "ios-pm", createdAt: now - 86_400_000 },
+    { id: "bot_seo", name: "SEO watcher", access: "ask", paused: true, avatar: "🔎", createdAt: now - 3_600_000 },
+  ];
+  GROUP_LIST = [
+    { id: "team-android", name: "Software house", project: android, template: "software-house", leadBotId: "bot_captain", githubIdentity: "app", members: ["bot_captain", "bot_dev", "bot_qa"], createdAt: now - 2 * 86_400_000 },
+  ];
+}
+const botLists = (ws: { send(s: string): unknown }) => {
+  ws.send(JSON.stringify({ type: "bot.list", bots: BOT_LIST }));
+  ws.send(JSON.stringify({ type: "group.list", groups: GROUP_LIST }));
+};
+// The bots.v2 verbs: every one is acked; a pause, a resume, a delete or a connector change changes the lists, which
+// go out again. A connector named "…_gone" is refused, as pocketd refuses a config of no known type.
+const botVerb = (ws: { send(s: string): unknown }, f: { type: string; id: string; botId?: string; groupId?: string; name?: string; patch?: { paused?: boolean } }) => {
+  if (f.type === "template.list") {
+    ws.send(JSON.stringify({ type: "template.list", id: f.id, templates: [] }));
+    return;
+  }
+  if (f.type === "bot.connector.set" && f.name?.endsWith("_gone")) {
+    ws.send(JSON.stringify({ type: "error", id: f.id, message: `${f.name}: a connector's type is stdio, http or sse` }));
+    return;
+  }
+  const named = (b: Record<string, unknown>) => (b.connectors as string[] | undefined) ?? [];
+  if (f.type === "bot.connector.set") {
+    BOT_LIST = BOT_LIST.map((b) => (b.id === f.botId ? { ...b, connectors: [...named(b).filter((n) => n !== f.name), f.name!].sort() } : b));
+  }
+  if (f.type === "bot.connector.delete") {
+    BOT_LIST = BOT_LIST.map((b) => (b.id === f.botId ? { ...b, connectors: named(b).filter((n) => n !== f.name) } : b));
+  }
+  if (f.type === "bot.update" && f.patch?.paused !== undefined) {
+    BOT_LIST = BOT_LIST.map((b) => (b.id === f.botId ? { ...b, paused: f.patch!.paused } : b));
+  }
+  if (f.type === "bot.delete") {
+    BOT_LIST = BOT_LIST.filter((b) => b.id !== f.botId);
+    GROUP_LIST = GROUP_LIST.map((g) => ({ ...g, members: (g.members as string[]).filter((m) => m !== f.botId) }));
+  }
+  if (f.type === "group.delete") GROUP_LIST = GROUP_LIST.filter((g) => g.id !== f.groupId);
+  ws.send(JSON.stringify({ type: "ack", id: f.id }));
+  botLists(ws);
+};
 let droppedPrompt = false;
 let downUntil = 0;
 
@@ -1514,7 +1575,7 @@ Bun.serve({
       // What the desktop sent, for checks that a click or key reached pocketd.
       if (process.env.FIXTURE_LOG) appendFileSync(process.env.FIXTURE_LOG, raw + "\n");
       if (f.type === "hello") {
-        ws.send(JSON.stringify({ type: "hello.ok", id: f.id, serverId: "fixture", hostname: "fixture", protocolVersion: 3, caps: ["pair.v1", "scopes.v1", "summary.v2", "host.v1", "automations.v1", "board.v1", "locals.v1", "settings.v1", "access.v1", "workspace.v1", "worktrees.v1", ...(process.env.FIXTURE_REGISTRY ? ["registry.v2"] : []), ...(process.env.FIXTURE_NO_ORCHESTRATOR ? [] : ["orchestrator.v1"]), ...(process.env.FIXTURE_NO_HOSTS ? [] : ["hosts.v1"]), ...(process.env.FIXTURE_DELIVERY ? ["delivery.v1"] : []), ...(BOTS ? ["bots.v1"] : []), ...(f.caps?.includes("cloud.v1") ? ["cloud.v1"] : [])], protocol: { min: 3, max: 3 }, scopes: SCOPES, host: { tailnet: false, keepingAwake: true } }));
+        ws.send(JSON.stringify({ type: "hello.ok", id: f.id, serverId: "fixture", hostname: "fixture", protocolVersion: 3, caps: ["pair.v1", "scopes.v1", "summary.v2", "host.v1", "automations.v1", "board.v1", "locals.v1", "settings.v1", "access.v1", "workspace.v1", "worktrees.v1", ...(process.env.FIXTURE_REGISTRY ? ["registry.v2"] : []), ...(process.env.FIXTURE_NO_ORCHESTRATOR ? [] : ["orchestrator.v1"]), ...(process.env.FIXTURE_NO_HOSTS ? [] : ["hosts.v1"]), ...(process.env.FIXTURE_DELIVERY ? ["delivery.v1"] : []), ...(BOTS ? ["bots.v1"] : []), ...(BOTS_V2 ? ["bots.v2"] : []), ...(f.caps?.includes("cloud.v1") ? ["cloud.v1"] : [])], protocol: { min: 3, max: 3 }, scopes: SCOPES, host: { tailnet: false, keepingAwake: true } }));
         if (f.caps?.includes("cloud.v1")) ws.send(JSON.stringify({ type: "cloud.status", ...cloud }));
         ws.send(JSON.stringify({ type: "agent.list", agents: summaries }));
         if (process.env.FIXTURE_REGISTRY) ws.send(registryList());
@@ -1522,6 +1583,10 @@ Bun.serve({
         const none = process.env.FIXTURE_NO_AUTOMATIONS === "1";
         ws.send(JSON.stringify({ type: "automations", automations: none ? [] : AUTOMATIONS, runs: none ? [] : RUNS }));
         if (BOTS) ws.send(JSON.stringify({ type: "team.list", teams: TEAMS }));
+        if (BOTS_V2) {
+          botLists(ws);
+          ws.send(JSON.stringify({ type: "draft.list", drafts: [] }));
+        }
         ws.send(JSON.stringify({ type: "board", tickets: TICKETS, limit: 4 }));
         if (!process.env.FIXTURE_NO_HOSTS) ws.send(JSON.stringify({ type: "host.list", hosts }));
         hostsWs = ws;
@@ -1542,6 +1607,7 @@ Bun.serve({
       }
       if (f.type.startsWith("host.")) hostVerb(ws, f);
       if (f.type.startsWith("team.")) ws.send(JSON.stringify({ type: "ack", id: f.id }));
+      if (BOTS_V2 && /^(bot|group|draft|template)\./.test(f.type)) botVerb(ws, f);
       if (process.env.FIXTURE_REGISTRY && registryVerb(f)) {
         ws.send(JSON.stringify({ type: "ack", id: f.id }));
         ws.send(registryList());
