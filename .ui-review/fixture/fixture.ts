@@ -1560,7 +1560,7 @@ const BOT_TEMPLATES = [
 if (BOTS_V2 && process.env.FIXTURE_FIRST_RUN) {
   const home = (terminalId: string, botId: string, status: string, extra: Record<string, unknown>) => {
     const pm = summaries.find((s) => s.id === "ios-pm") as Record<string, unknown>;
-    const s = { ...structuredClone(pm), id: terminalId, status, ...extra } as Record<string, unknown> & { bot?: Record<string, unknown> };
+    const s = { ...structuredClone(pm), id: terminalId, terminalId, status, ...extra } as Record<string, unknown> & { bot?: Record<string, unknown> };
     if (s.bot) s.bot.botId = botId;
     summaries.push(s as (typeof summaries)[number]);
   };
