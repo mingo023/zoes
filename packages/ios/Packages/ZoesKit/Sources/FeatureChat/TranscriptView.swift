@@ -48,11 +48,18 @@ final class ScrollState {
     var dragging = false
     /// A scroll to the end is animating: snapping to the end meanwhile would cut it short.
     var gliding = false
-    /// When the last prompt went out, and the store's count of sends then; nil until first read.
+    /// When the last prompt went out, and the store's counts of sends and steers then; nil until first read.
     var sentAt: Seconds = -.infinity
-    var sends: Int?
+    var seen: (sends: Int, steers: Int)?
+    /// The store's steers when the held prompt went out; nil once its reply fills the chat.
+    var heldSteers: Int?
+    /// The reply filled the chat under a held prompt: the list stays put as it streams on, even at its end and through
+    /// steers, so the words fade in where they land rather than under a moving list. Until the agent stops, the next
+    /// send or a jump to the end.
+    var parked = false
     var firstId: String?
     var snapLimit = SnapLimit()
+    var frames: [RowFrame] = []
     /// Scrolled to once the list first lays out, which lands it at the end.
     var start: String?
     /// The list has sat at its end once: the spinner above it then means a scroll up, not a first layout.
@@ -89,6 +96,7 @@ struct TranscriptView: View {
     @State private var scroll = ScrollState()
     @State private var floating = Floating()
     @State private var lift = Lift()
+    @State private var room = Room()
     @State private var flash: String?
     @State private var halted = false
     @State private var made = Made()
@@ -205,7 +213,10 @@ struct TranscriptView: View {
                     }
                 }
                 .task { await reachEnd() }
-                .onChange(of: outer.size.height) { _, height in scroll.viewport = height }
+                .onChange(of: outer.size.height) { _, height in
+                    scroll.viewport = height
+                    hold(scroll.frames)
+                }
                 .onChange(of: showing) { _, id in
                     guard let id else { return }
                     showing = nil
@@ -239,9 +250,10 @@ struct TranscriptView: View {
     private var endId: String { transcriptRows.ids.list.last ?? Self.emptyEndId }
     private static let emptyEndId = "end"
 
-    /// The list's padding, then the end.
+    /// The room holding a sent prompt in place, the list's padding, then the end.
     private var end: some View {
         VStack(alignment: .leading, spacing: 0) {
+            RoomSpacer(room: room)
             Color.clear.frame(height: ListPadding.bottom)
             marker(RowFrame.end)
         }
@@ -259,13 +271,16 @@ struct TranscriptView: View {
             return
         }
         noteSend()
+        scroll.frames = frames
+        hold(frames)
         let viewport = scroll.viewport
         let end = frames.first { $0.ix == RowFrame.end }
         let distance = end.map { $0.minY - viewport } ?? .infinity
         let moved = shift(frames)
         scroll.distance = distance
         if distance <= 2 && !scroll.settled { settle() }
-        if !scroll.dragging && distance <= 2 { scroll.following = true }
+        if scroll.parked && !store.busy { scroll.parked = false }
+        if !scroll.dragging && !scroll.parked && distance <= 2 { scroll.following = true }
         // Measured where the rows moved rather than foretold at the snap: a snap lands a frame or more later, by
         // however far the end then is. Lifted in the update that moved them, so no frame shows the jump.
         if scroll.following && !scroll.dragging && moved < -1 { rise(by: -moved) }
@@ -320,11 +335,36 @@ struct TranscriptView: View {
     /// wherever the list next looks rather than on a change: its row can land in the same update as the send, and
     /// a change handler runs after that update has laid the row out.
     private func noteSend() {
-        let sends = store.sends + store.steers
-        defer { scroll.sends = sends }
-        guard let seen = scroll.sends, sends != seen else { return }
+        let now = (sends: store.sends, steers: store.steers)
+        defer { scroll.seen = now }
+        guard let seen = scroll.seen, now != seen else { return }
+        let sent = now.sends != seen.sends
+        guard sent || !scroll.parked else { return }
         scroll.following = true
         scroll.sentAt = Date.timeIntervalSinceReferenceDate
+        scroll.parked = false
+        if sent { scroll.heldSteers = now.steers }
+    }
+
+    /// Pads the list's end so the sent prompt sits a quarter down with its reply growing under it, and lets go once the
+    /// reply fills the chat, parking the list there. A prompt scrolled out of the built rows keeps the room it had.
+    /// Not let go right after the send: until the prompt's row lands, the last one found is the turn before's.
+    private func hold(_ frames: [RowFrame]) {
+        guard let steers = scroll.heldSteers else { return }
+        let rows = store.session.rows
+        guard let ix = PromptHold.row(rows, steers: store.steers - steers),
+            let top = frames.first(where: { $0.ix == ix }),
+            let last = frames.first(where: { $0.ix == rows.count - 1 })
+        else { return }
+        // The list's top is built only near it; farther, what's above is more than any hold.
+        let above = frames.first { $0.ix == RowFrame.top }.map { top.minY - $0.minY } ?? .infinity
+        let height = PromptHold.room(viewport: scroll.viewport, above: above, below: last.maxY - top.minY)
+        if height == 0 && Date.timeIntervalSinceReferenceDate - scroll.sentAt >= Self.landing {
+            scroll.heldSteers = nil
+            scroll.parked = true
+            scroll.following = false
+        }
+        if abs(height - room.height) > 0.5 { room.height = height }
     }
 
     /// Rows landed soon after a send and the list jumped to its end: they're drawn where they were and rise from
@@ -332,14 +372,11 @@ struct TranscriptView: View {
     private func rise(by distance: CGFloat) {
         let now = Date.timeIntervalSinceReferenceDate
         guard !reduceMotion, now - scroll.sentAt < Self.landing else { return }
-        let from = lift.y(now) + distance
-        guard from < scroll.viewport else { return }
-        lift.from = from
-        lift.at = now
+        lift.rise.push(distance, cap: scroll.viewport, now)
         lift.moving = true
         Task { @MainActor in
-            try? await Task.sleep(for: .seconds(Lift.duration))
-            if lift.at == now { lift.moving = false }
+            try? await Task.sleep(for: .seconds(Rise.duration))
+            if lift.rise.at == now { lift.moving = false }
         }
     }
 
@@ -359,6 +396,7 @@ struct TranscriptView: View {
         halted = true
         Task { @MainActor in
             halted = false
+            scroll.parked = false
             scroll.following = true
             scroll.gliding = !reduceMotion
             withAnimation(reduceMotion ? nil : .timingCurve(0.22, 1, 0.36, 1, duration: Glide.duration)) {
@@ -460,16 +498,23 @@ private struct RowSlot: View {
 @MainActor
 @Observable
 final class Lift {
-    static let duration: Seconds = 0.4
-    var from: CGFloat = 0
-    var at: Seconds = -.infinity
+    var rise = Rise()
     var moving = false
 
-    /// easeOutCubic from `from` to 0.
-    func y(_ now: Seconds) -> CGFloat {
-        let left = 1 - min(max(now - at, 0) / Self.duration, 1)
-        return from * left * left * left
-    }
+    func y(_ now: Seconds) -> CGFloat { rise.y(now) }
+}
+
+/// The room under the rows that holds a sent prompt in place. Its own object, read by `RoomSpacer` alone.
+@MainActor
+@Observable
+final class Room {
+    var height: CGFloat = 0
+}
+
+private struct RoomSpacer: View {
+    let room: Room
+
+    var body: some View { Color.clear.frame(height: room.height) }
 }
 
 /// Timed by hand, not by an animation: one would also carry the snap to the end that lands in the same update, and

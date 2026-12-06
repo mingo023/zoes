@@ -95,3 +95,48 @@ func aBlockBeforeTheRevealIsWhole() {
     #expect(r.cut(first, 0) == first.utf8.count)
     #expect(r.reaches(before: first.utf8.count + 1))
 }
+
+@Test("a sent prompt is held by the room its reply doesn't yet fill")
+func aSentPromptIsHeldByTheRoomLeft() {
+    #expect(PromptHold.room(viewport: 800, above: 1000, below: 100) == 800 - 200 - ListPadding.bottom - 100)
+    #expect(PromptHold.room(viewport: 800, above: 1000, below: 600) == 0)
+}
+
+@Test("a prompt with little before it is held right under that")
+func aPromptWithLittleBeforeItIsHeldUnderIt() {
+    #expect(PromptHold.room(viewport: 800, above: 40, below: 100) == 800 - ListPadding.top - 40 - ListPadding.bottom - 100)
+}
+
+@Test("the held prompt is the last sent, but for steers into its turn")
+func theHeldPromptSkipsSteers() {
+    let rows: [Row] = [.prompt(turn: 0), .text(turn: 0, block: 0, range: 0..<4), .prompt(turn: 1), .fold(turn: 1), .pending(0)]
+    #expect(PromptHold.row(rows, steers: 0) == 4)
+    #expect(PromptHold.row(rows, steers: 1) == 2)
+    #expect(PromptHold.row([.fold(turn: 0)], steers: 0) == nil)
+}
+
+@Test("rows rising after a send settle within the rise's duration")
+func risingRowsSettle() {
+    var r = Rise()
+    r.push(800, cap: 1000, 0)
+    #expect(r.y(0) == 800)
+    #expect(r.y(0.2) < 800 && r.y(0.2) > 0)
+    #expect(r.y(Rise.duration) < 1)
+}
+
+@Test("a push midway keeps the rise's speed and adds to what's left")
+func aPushMidwayKeepsSpeed() {
+    var r = Rise()
+    r.push(300, cap: 1000, 0)
+    let (y, v) = (r.y(0.1), r.velocity(0.1))
+    r.push(200, cap: 1000, 0.1)
+    #expect(abs(r.y(0.1) - (y + 200)) < 0.001)
+    #expect(abs(r.velocity(0.1) - v) < 0.001)
+}
+
+@Test("a rise is drawn no farther down than its cap")
+func aRiseIsCapped() {
+    var r = Rise()
+    r.push(2000, cap: 700, 0)
+    #expect(r.y(0) == 700)
+}

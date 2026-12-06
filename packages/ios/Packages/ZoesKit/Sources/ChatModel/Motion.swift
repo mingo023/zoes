@@ -1,3 +1,5 @@
+import Foundation
+
 /// Times here are seconds on one clock, as `Date.timeIntervalSinceReferenceDate`.
 public typealias Seconds = Double
 
@@ -84,4 +86,61 @@ public func jumpVisibility(wasShown: Bool, distance: Double) -> Bool {
 public enum ListPadding {
     public static let top: Double = 8
     public static let bottom: Double = 24
+}
+
+/// A sent prompt held a quarter down the chat while its reply grows under it, by room padded under the list's end: the
+/// list keeps to its end as ever, and the end of what came before stays in sight over the prompt.
+public enum PromptHold {
+    /// How far down the viewport the prompt is held.
+    static let depth = 0.25
+
+    /// The held prompt's row: the last sent but for the `steers` sent into its turn since, whose rows land under it.
+    public static func row(_ rows: [Row], steers: Int) -> Int? {
+        rows.indices.reversed().filter {
+            switch rows[$0] {
+            case .prompt, .pending: true
+            default: false
+            }
+        }.dropFirst(steers).first
+    }
+
+    /// The room under the list's last row that holds the prompt in a `viewport` tall chat, under the rows `above` it,
+    /// when the prompt and what follows it are `below` tall; 0 once they fill what's under it.
+    public static func room(viewport: Double, above: Double, below: Double) -> Double {
+        let held = min(viewport * depth, ListPadding.top + above)
+        return max(viewport - held - ListPadding.bottom - below, 0)
+    }
+}
+
+/// How far below their place rows are drawn as they rise after a send, on a critically damped spring. A push midway
+/// adds to the offset and keeps the speed, so the prompt landing, the room under it and the keyboard going down read
+/// as one move rather than a restart each.
+public struct Rise: Equatable, Sendable {
+    static let stiffness = 14.0
+    /// By then it's within a point of rest from any offset a screen tall.
+    public static let duration: Seconds = 0.7
+
+    var from = 0.0
+    var speed = 0.0
+    public private(set) var at: Seconds = 0
+
+    public init() {}
+
+    public func y(_ now: Seconds) -> Double {
+        let t = max(now - at, 0)
+        return (from + (speed + Self.stiffness * from) * t) * exp(-Self.stiffness * t)
+    }
+
+    func velocity(_ now: Seconds) -> Double {
+        let t = max(now - at, 0)
+        return (speed - Self.stiffness * t * (speed + Self.stiffness * from)) * exp(-Self.stiffness * t)
+    }
+
+    /// The rows jumped `distance` up: they're drawn that much lower, no more than `cap` below their place.
+    public mutating func push(_ distance: Double, cap: Double, _ now: Seconds) {
+        let y = min(y(now) + distance, cap)
+        speed = velocity(now)
+        from = y
+        at = now
+    }
 }
