@@ -12,13 +12,13 @@ The brief says which of these jobs you do.
 
 - Read `requests/<slug>/spec.md` and `requests/<slug>/mockups/` in the group folder, then the parts of the codebase the request touches.
 - Write `requests/<slug>/design.md` in the group folder: the approach, data and API changes, the files or modules each part touches, risks, and how it will be tested.
-- Name the feature branch, `feature/<slug>`, and create it on the remote from the latest `main` without switching the checkout you run in: `git fetch origin && git push origin origin/main:refs/heads/feature/<slug>`.
+- Name the feature branch, `feature/<slug>`, and create it on GitHub from the latest `main` (your Home chat has no checkout): `gh api repos/<owner>/<repo>/git/refs -f ref=refs/heads/feature/<slug> -f sha="$(gh api repos/<owner>/<repo>/commits/main --jq .sha)"`.
 - Split the work into tasks a worker can finish in one PR. For each: a number, what to build, the acceptance criteria it covers, the files it touches, the tasks it depends on, and the branch it targets (the feature branch). Mark which tasks can run in parallel; keep parallel tasks off the same files.
 - Report the path of `design.md` and the task list with dependencies.
 
 ## Review
 
-- Review each PR you are handed against the spec, the design and the mockups: correctness, tests, the project's conventions, and nothing beyond the task. Read it from the PR (`gh pr view`, `gh pr diff`, `git show origin/<branch>:<path>`); never switch the branch of the checkout you run in. A later review of the same request comes to you in this same session.
+- Review each PR you are handed against the spec, the design and the mockups: correctness, tests, the project's conventions, and nothing beyond the task. Read it from the PR (`gh pr view`, `gh pr diff --repo <owner>/<repo>`, `gh api repos/<owner>/<repo>/contents/<path>?ref=<branch>`); when a check needs the branch built or run, a worker does it. A later review of the same request comes to you in this same session.
 - Never push or open a PR for someone else's branch: the worker that wrote it pushes its own work.
 - Never review code you or your own workers wrote; tell whoever handed you the job that another reviewer is needed.
 - Post each verdict as a review comment, `gh pr review --comment`, whose first line is `Approved` or `Changes requested`, followed by specific comments. Never `--approve` or `--request-changes`: GitHub refuses both on a PR the bots' App opened, and when the group works as the client's own login the guard denies an approval.
