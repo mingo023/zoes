@@ -67,6 +67,10 @@ type Host struct {
 
 	engine *orch.Engine
 	models sync.Map // kind -> func() listing
+	// startHome starts a Home chat in place of Launcher.Create, and homeBusy says whether a session is in a turn in
+	// place of its summary; nil uses those (tests set them).
+	startHome func(proto.LaunchSpec) launch.Result
+	homeBusy  func(id string) bool
 }
 
 func (h *Host) SetEngine(e *orch.Engine) { h.engine = e }
@@ -112,6 +116,8 @@ func (h *Host) Run(ctx context.Context, e orch.Effect) (map[string]any, error) {
 		return h.launch(e, p, bot)
 	case orch.EffCreate:
 		return h.create(e)
+	case orch.EffHandoff:
+		return h.handoff(e)
 	}
 	// Naming has a lane of its own so it doesn't wait behind the session's turns.
 	e.Lane = strings.TrimPrefix(e.Lane, "naming:")
@@ -362,57 +368,60 @@ func (h *Host) launch(e orch.Effect, p orch.LaunchPayload, bot *bots.Bot) (map[s
 	return map[string]any{"childId": r.AgentID, "targetId": r.AgentID}, nil
 }
 
-// Hop is the bot store's verdict on session handing work to name (orch.Engine.Bots): the session's run, the member
-// the name resolves to among the bots it shares a group with, and the chain check's refusal with bot names in it.
-// "dev" and no name start a worker. A session with no run gets no caller, and naming a bot from it is not_a_member.
+// Hop is the bot store's verdict on session handing work to name (orch.Engine.Bots): the session's run (none for a
+// session that is no bot), the bot on this host the name resolves to, and the chain check's refusal with bot names in
+// it. "dev" and no name start a worker. Any session may hand work to any bot but itself or a paused one; a worker
+// hands nothing on.
 func (h *Host) Hop(session, name string) orch.Hop {
 	worker := name == "" || name == "dev"
-	var run botstore.Run
-	err := botstore.ErrUnknown
+	var hop orch.Hop
+	var run *botstore.Run
 	if h.Bots != nil {
-		run, err = h.Bots.RunOfAgent(session)
+		if r, err := h.Bots.RunOfAgent(session); err == nil {
+			run = &r
+			hop.Caller, hop.Root = run, run.Agent
+			if root, err := h.Bots.Root(r); err == nil && root.Agent != "" {
+				hop.Root = root.Agent
+			}
+			hop.From = h.botName(run.BotID)
+		}
 	}
-	if err != nil {
-		if worker {
+	refuse := func(e *botstore.HopError, to string) orch.Hop {
+		e.From, e.To = hop.From, to
+		hop.Err = e
+		return hop
+	}
+	if worker {
+		if run == nil {
 			return orch.Hop{}
 		}
-		return orch.Hop{Err: &botstore.HopError{Code: botstore.CodeNotAMember, To: name}}
-	}
-	hop := orch.Hop{Caller: &run, Root: run.Agent}
-	if root, err := h.Bots.Root(run); err == nil && root.Agent != "" {
-		hop.Root = root.Agent
-	}
-	from := h.botName(run.BotID)
-	if worker {
 		hop.Group = run.Group
-		if e := botstore.CheckHop(run, "", true); e != nil {
-			e.From = from
-			hop.Err = e
+		if e := botstore.CheckHop(run, nil); e != nil {
+			return refuse(e, "")
 		}
 		return hop
 	}
-	target, err := h.Bots.Find(run.BotID, name)
+	// A worker hears that it is a leaf before it hears that no bot has the name.
+	if e := botstore.CheckHop(run, nil); e != nil {
+		return refuse(e, name)
+	}
+	if h.Bots == nil {
+		return refuse(&botstore.HopError{Code: botstore.CodeUnknownBot}, name)
+	}
+	target, err := h.Bots.FindAny(name)
 	if err != nil {
-		// A worker hears that it is a leaf before it hears who is not a member.
-		e := botstore.CheckHop(run, "", true)
-		if e == nil {
-			e = &botstore.HopError{Code: botstore.CodeNotAMember}
-		}
-		e.From, e.To = from, name
-		hop.Err = e
-		return hop
+		return refuse(&botstore.HopError{Code: botstore.CodeUnknownBot}, name)
 	}
-	group, shares, err := h.Bots.Shares(run.BotID, target.ID)
-	if e := botstore.CheckHop(run, target.ID, shares && err == nil); e != nil {
-		e.From, e.To = from, target.Name
-		hop.Err = e
-		// A loop or a too-deep hop still names the member it was for; a non-member names none.
-		if e.Code != botstore.CodeNotAMember {
-			hop.Target = target.ID
-		}
-		return hop
+	if e := botstore.CheckHop(run, &target); e != nil {
+		hop.Target = target.ID
+		return refuse(e, target.Name)
 	}
-	hop.Target, hop.Group = target.ID, group
+	hop.Target = target.ID
+	if run != nil {
+		if group, shares, err := h.Bots.Shares(run.BotID, target.ID); err == nil && shares {
+			hop.Group = group
+		}
+	}
 	return hop
 }
 
@@ -434,8 +443,7 @@ func (h *Host) botName(id string) string {
 
 // bot is the bot a launch runs as: a new delegated run of the member p.BotID under the parent's run, a worker of
 // the parent's run when it names no member, or nil when the parent is no bot. A launch under a bot always runs as
-// one, so a bot parent with no run launches nothing, and neither does a launch 0.1.81 queued to hire a role. The
-// membership is checked again here: a queued task can start long after it was decided.
+// one, so a bot parent with no run launches nothing, and neither does a launch 0.1.81 queued to hire a role.
 func (h *Host) bot(p orch.LaunchPayload) (*bots.Bot, error) {
 	var run *botstore.Run
 	if h.Bots != nil && p.Parent != "" {
@@ -459,14 +467,7 @@ func (h *Host) bot(p orch.LaunchPayload) (*bots.Bot, error) {
 	case p.BotID == "":
 		return &bots.Bot{ID: run.BotID, Kind: botstore.KindWorker, Parent: run.ID, Group: run.Group}, nil
 	}
-	group, shares, err := h.Bots.Shares(run.BotID, p.BotID)
-	if err != nil {
-		return nil, &orch.Failure{Code: orch.CodeUnavailable, Message: err.Error()}
-	}
-	if !shares {
-		return nil, &orch.Failure{Code: botstore.CodeNotAMember, Message: (&botstore.HopError{Code: botstore.CodeNotAMember, To: h.botName(p.BotID)}).Error()}
-	}
-	return &bots.Bot{ID: p.BotID, Kind: botstore.KindDelegated, Parent: run.ID, Group: group}, nil
+	return &bots.Bot{ID: p.BotID, Kind: botstore.KindDelegated, Parent: run.ID, Group: run.Group}, nil
 }
 
 // firstPrompt is what a session started from a context block is first told: the block, then the prompt.

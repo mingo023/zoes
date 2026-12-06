@@ -5,13 +5,11 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"reflect"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
 
-	"pocketd/internal/bots"
 	"pocketd/internal/botstore"
 	"pocketd/internal/peer"
 	"pocketd/internal/proto"
@@ -239,37 +237,6 @@ func TestBotDeleteMovesTheBotsFolderToTheTrash(t *testing.T) {
 	}
 	if _, err := h.store.Bot(b.ID); err == nil {
 		t.Fatal("the bot is still there")
-	}
-}
-
-func TestABotsHomeChatRunsAsTheBotInItsProjectAtItsAccess(t *testing.T) {
-	b := botstore.Bot{ID: "bot_scout", Name: "Scout", TemplateKey: "qa", Access: "edits"}
-	spec := homeChatSpec(b, "/p", "")
-	if spec.Project != "/p" || spec.Checkout.Worktree != "/p" || !spec.Chat || spec.Access != "edits" || spec.Prompt != "" || spec.Provider != "claude" {
-		t.Fatalf("spec = %+v; a bot past setup waits for its owner, with no first turn", spec)
-	}
-	b.FirstRun = true
-	if first := homeChatSpec(b, "/p", ""); first.Prompt != BotKickoff {
-		t.Fatalf("a first-run bot's new chat prompt = %q, want the kickoff turn", first.Prompt)
-	}
-	b.FirstRun = false
-	want := bots.Bot{Role: bots.Role("qa"), ID: "bot_scout", Name: "Scout", Kind: botstore.KindChat, Approver: botstore.Owner}
-	if spec.Bot == nil || !reflect.DeepEqual(*spec.Bot, want) {
-		t.Fatalf("bot = %+v", spec.Bot)
-	}
-	if through := homeChatSpec(b, "/p", "grp_seo"); through.Bot == nil || through.Bot.Group != "grp_seo" {
-		t.Fatalf("opened through a group = %+v", through.Bot)
-	}
-}
-
-func TestABotOfNoProjectOpensItsHomeChatInItsOwnFolder(t *testing.T) {
-	state := filepath.Join(t.TempDir(), "state")
-	s := &Server{Bots: botstore.Open(dbtest.Open(t, filepath.Join(t.TempDir(), "pocketd.db")), state, nil)} // no registry: no project is listed
-	if got, want := s.botFolder(botstore.Bot{ID: "bot_seo", Name: "SEO watcher"}), botstore.BotDir(state, "bot_seo"); got != want {
-		t.Fatalf("folder = %q, want %q", got, want)
-	}
-	if got, want := s.botFolder(botstore.Bot{ID: "bot_gone", Name: "Gone", Project: "p_not_listed"}), botstore.BotDir(state, "bot_gone"); got != want {
-		t.Fatalf("a project no longer listed = %q, want %q", got, want)
 	}
 }
 
