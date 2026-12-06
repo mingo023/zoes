@@ -1,0 +1,179 @@
+package wsserver
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"reflect"
+	"testing"
+
+	"pocketd/internal/botstore"
+	"pocketd/internal/peer"
+	"pocketd/internal/proto"
+	"pocketd/internal/registry"
+	"pocketd/internal/statedb/dbtest"
+)
+
+type groupRig struct {
+	p            *phone
+	store        *botstore.Store
+	project      string // a listed project's path
+	id           string // its project id
+	ana, ben, cy botstore.Bot
+}
+
+// groupServer is an owner conn that offers bots.v2, over a store holding bots Ana, Ben and Cy and one listed project.
+func groupServer(t *testing.T) *groupRig {
+	t.Helper()
+	r := &groupRig{project: t.TempDir()}
+	_, _, p := local(t, peer.OwnerOf(1), func(s *Server) {
+		db := dbtest.Open(t, filepath.Join(t.TempDir(), "pocketd.db"))
+		reg, err := registry.Open(db)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := reg.AddProject(r.project, nil); err != nil {
+			t.Fatal(err)
+		}
+		r.id = reg.Load().Repos[r.project].ID
+		r.store = botstore.Open(db, filepath.Join(t.TempDir(), "state"), os.RemoveAll)
+		made := map[string]*botstore.Bot{"Ana": &r.ana, "Ben": &r.ben, "Cy": &r.cy}
+		for _, name := range []string{"Ana", "Ben", "Cy"} {
+			if *made[name], err = r.store.CreateBot(botstore.Bot{Name: name, Access: "ask"}, []byte("soul"), nil, 1); err != nil {
+				t.Fatal(err)
+			}
+		}
+		s.Bots, s.Registry = r.store, reg
+	})
+	r.p = p
+	helloWith(p, proto.CapBotsV2)
+	p.recvType("group.list")
+	return r
+}
+
+// reply is the ack or error answering request id, skipping the pushes around it.
+func (r *groupRig) reply(id string) map[string]any {
+	r.p.t.Helper()
+	for range 20 {
+		if m := r.p.recv(); m["id"] == id && (m["type"] == "ack" || m["type"] == "error") {
+			return m
+		}
+	}
+	r.p.t.Fatalf("no reply to %s", id)
+	return nil
+}
+
+func (r *groupRig) memberNames(t *testing.T, group string) []string {
+	t.Helper()
+	ms, err := r.store.Members(group)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []string
+	for _, b := range ms {
+		out = append(out, b.Name)
+	}
+	return out
+}
+
+// An owner makes a group of chosen bots with a lead, in a listed project, and every client hears of it.
+func TestAnOwnerCreatesAGroupWithMembersALeadAndAProject(t *testing.T) {
+	r := groupServer(t)
+	r.p.send(fmt.Sprintf(`{"type":"group.create","id":"g1","name":"Crew","project":%q,"members":[%q,%q],"leadBotId":%q,"githubIdentity":"app"}`,
+		r.project, r.ana.ID, r.ben.ID, r.ben.ID))
+	if m := r.reply("g1"); m["type"] != "ack" {
+		t.Fatalf("%v", m)
+	}
+	gs, err := r.store.Groups()
+	if err != nil || len(gs) != 1 {
+		t.Fatalf("%+v %v", gs, err)
+	}
+	if g := gs[0]; g.Name != "Crew" || g.LeadBot != r.ben.ID || g.Project != r.id || g.GitHubIdentity != botstore.IdentityApp {
+		t.Fatalf("%+v", g)
+	}
+	if got := r.memberNames(t, gs[0].ID); !reflect.DeepEqual(got, []string{"Ana", "Ben"}) {
+		t.Fatal(got)
+	}
+	// The feed's group.list push (bots_test.go) may land before or after the ack, so it isn't asserted here.
+}
+
+// A create naming a bot or a project that isn't there is refused by code, a lead outside it is refused, and none
+// makes a group.
+func TestAGroupCreateNamingAnUnknownBotOrProjectIsRefusedByCode(t *testing.T) {
+	r := groupServer(t)
+	for id, c := range map[string]struct{ raw, code string }{
+		"u1": {fmt.Sprintf(`{"type":"group.create","id":"u1","name":"Crew","members":[%q,"bot_nope"],"githubIdentity":"app"}`, r.ana.ID), proto.CodeUnknownBot},
+		"u2": {fmt.Sprintf(`{"type":"group.create","id":"u2","name":"Crew","project":"/no/such/project","members":[%q],"githubIdentity":"app"}`, r.ana.ID), proto.CodeUnknownProject},
+	} {
+		r.p.send(c.raw)
+		if m := r.reply(id); m["type"] != "error" || m["code"] != c.code {
+			t.Fatalf("%s: %v", id, m)
+		}
+		r.p.recvType("group.list") // the refused change is taken back
+	}
+	r.p.send(fmt.Sprintf(`{"type":"group.create","id":"u3","name":"Crew","members":[%q],"leadBotId":%q,"githubIdentity":"app"}`, r.ana.ID, r.ben.ID))
+	if m := r.reply("u3"); m["type"] != "error" {
+		t.Fatalf("a lead outside the group was accepted: %v", m)
+	}
+	if gs, _ := r.store.Groups(); len(gs) != 0 {
+		t.Fatalf("%+v", gs)
+	}
+}
+
+// An owner renames a group, replaces its members and picks a new lead in one update, then deletes it; a group that
+// isn't there is refused by code.
+func TestAnOwnerChangesAndDeletesAGroup(t *testing.T) {
+	r := groupServer(t)
+	g, err := r.store.CreateGroup(botstore.Group{Name: "Crew", LeadBot: r.ana.ID}, []string{r.ana.ID, r.ben.ID}, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.p.send(fmt.Sprintf(`{"type":"group.update","id":"c1","groupId":%q,"patch":{"name":"Studio","members":[%q,%q],"leadBotId":%q}}`,
+		g.ID, r.cy.ID, r.ben.ID, r.cy.ID))
+	if m := r.reply("c1"); m["type"] != "ack" {
+		t.Fatalf("%v", m)
+	}
+	if got, _ := r.store.Group(g.ID); got.Name != "Studio" || got.LeadBot != r.cy.ID {
+		t.Fatalf("%+v", got)
+	}
+	if got := r.memberNames(t, g.ID); !reflect.DeepEqual(got, []string{"Cy", "Ben"}) {
+		t.Fatal(got)
+	}
+
+	r.p.send(`{"type":"group.update","id":"c2","groupId":"grp_nope","patch":{"name":"X"}}`)
+	if m := r.reply("c2"); m["code"] != proto.CodeUnknownGroup {
+		t.Fatalf("%v", m)
+	}
+	r.p.send(fmt.Sprintf(`{"type":"group.update","id":"c3","groupId":%q,"patch":{"members":[%q,"bot_nope"]}}`, g.ID, r.ana.ID))
+	if m := r.reply("c3"); m["code"] != proto.CodeUnknownBot {
+		t.Fatalf("%v", m)
+	}
+
+	r.p.send(fmt.Sprintf(`{"type":"group.delete","id":"d1","groupId":%q}`, g.ID))
+	if m := r.reply("d1"); m["type"] != "ack" {
+		t.Fatalf("%v", m)
+	}
+	if _, err := r.store.Group(g.ID); !errors.Is(err, botstore.ErrUnknown) {
+		t.Fatal(err)
+	}
+	if bs, _ := r.store.Bots(); len(bs) != 3 {
+		t.Fatalf("deleting a hand-made group took its bots: %d left", len(bs))
+	}
+	r.p.send(fmt.Sprintf(`{"type":"group.delete","id":"d2","groupId":%q}`, g.ID))
+	if m := r.reply("d2"); m["code"] != proto.CodeUnknownGroup {
+		t.Fatalf("%v", m)
+	}
+}
+
+// Without bots.v2 the group verbs are as unknown as they were before it.
+func TestGroupVerbsWithoutBotsV2AreMalformed(t *testing.T) {
+	_, _, p := local(t, peer.OwnerOf(1), func(s *Server) {
+		s.Bots = botstore.Open(dbtest.Open(t, filepath.Join(t.TempDir(), "pocketd.db")), t.TempDir(), os.RemoveAll)
+	})
+	helloWith(p)
+	p.send(`{"type":"group.delete","id":"x","groupId":"grp_a"}`)
+	if m := p.recv(); m["type"] != "error" || m["message"] != "Malformed message" {
+		t.Fatalf("%v", m)
+	}
+}

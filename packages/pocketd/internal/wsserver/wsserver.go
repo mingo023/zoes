@@ -685,6 +685,8 @@ func (c *conn) dispatch(m proto.ClientMessage) error {
 		return c.local(m)
 	case "team.create", "team.reset", "team.delete":
 		return c.teamVerb(m)
+	case "group.create", "group.update", "group.delete", "group.open":
+		return c.groupVerb(m)
 	case "project.add", "project.remove", "project.set", "worktree.track", "settings.shared":
 		return c.registryVerb(m)
 	case "terminal.list", "terminal.attach", "terminal.detach", "terminal.input", "terminal.resize", "terminal.create", "terminal.close":
