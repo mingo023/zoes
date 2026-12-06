@@ -36,10 +36,10 @@ type PreambleInput struct {
 	Groups []botstore.Group // the groups the bot is in, each Folder absolute
 }
 
-// Preamble is the text claude is given with --append-system-prompt-file: who the bot is and what this run is, how
-// it finds the other bots, the base rules, the shared folders of its groups, its soul, and its MEMORY.md quoted as
-// notes. A worker gets the base and worker rules, its bot's soul and the group folders: no notes. No preamble lists
-// the other bots: a bot asks for them with list_bots, so a new bot is known at once.
+// Preamble is the text claude is given with --append-system-prompt-file: who the bot is and what this run is, the
+// base rules, the shared folders of its groups, its soul, and its MEMORY.md quoted as notes. A worker gets the base
+// and worker rules, its bot's soul and the group folders: no notes. No preamble lists the other bots: the base rules
+// send a bot to list_bots, so a bot made since its chat started is known at once.
 func Preamble(in PreambleInput) string {
 	var parts []string
 	add := func(s string) {
@@ -57,8 +57,8 @@ func Preamble(in PreambleInput) string {
 		}
 		return strings.Join(parts, "\n\n") + "\n"
 	}
-	add(fmt.Sprintf("# Who you are\n\nYou are %s, a bot on Anywhere. Your folder is %s: your SOUL.md, MEMORY.md, memory/ and skills/ are there.\n\n%s\n\n%s",
-		in.Bot.Name, in.Folder, runLine(in.Run.Kind), otherBots))
+	add(fmt.Sprintf("# Who you are\n\nYou are %s, a bot on Anywhere. Your folder is %s: your SOUL.md, MEMORY.md, memory/ and skills/ are there.\n\n%s",
+		in.Bot.Name, in.Folder, runLine(in.Run.Kind)))
 	add(rule("base"))
 	add(groupFolders("The shared folders of your groups, where the bots in them keep specs and notes:", in.Groups))
 	if strings.TrimSpace(in.Soul) != "" {
@@ -67,9 +67,6 @@ func Preamble(in PreambleInput) string {
 	add(notes(in.Memory))
 	return strings.Join(parts, "\n\n") + "\n"
 }
-
-// otherBots is how a bot learns who else is on the host and hands them work.
-const otherBots = "Find the other bots on this host with `list_bots`, and hand work to one by its name with `delegate_task`."
 
 // runLine says whom this run answers to.
 func runLine(kind string) string {

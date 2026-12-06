@@ -45,12 +45,12 @@ func mustLack(t *testing.T, p string, banned ...string) {
 	}
 }
 
-// A bot is told the base rules, how to find the other bots and hand them work, its groups' folders, its folder,
+// A bot is told the base rules (which send it to list_bots for the other bots), its groups' folders, its folder,
 // its soul and its notes; no worker rules, and no list of the other bots.
 func TestABotsPreambleTellsItToAskForTheOtherBotsRatherThanListingThem(t *testing.T) {
 	p := Preamble(preambleFixture(botstore.KindChat, "qa"))
 	mustHave(t, p, "You are QA, a bot on Anywhere.", "/home/s/state/bots/bot_qa", "## Rules for every bot",
-		"`list_bots`", "by its name with `delegate_task`", "## Group folders", "- Software house: /home/s/state/teams/team-abc",
+		"`list_bots`", "## Group folders", "- Software house: /home/s/state/teams/team-abc",
 		"You are the QA of an Anywhere Software house.", "> Prefers Go.")
 	mustLack(t, p, "## Rules for a lead", "## Rules for a worker", "## Your groups", "Tech Lead", "PM")
 }
@@ -81,13 +81,13 @@ func TestNotesAreQuotedSoTheyNeverReadAsRules(t *testing.T) {
 }
 
 // A worker is told the base and worker rules, whose worker it is, its bot's soul and the group folders; never its
-// bot's notes nor how to hand work to other bots.
+// bot's notes.
 func TestAWorkersPreambleHasTheWorkerRulesItsBotsSoulAndTheGroupFolders(t *testing.T) {
 	p := Preamble(preambleFixture(botstore.KindWorker, "pm"))
 	mustHave(t, p, "You are a worker of PM, a bot on Anywhere.", "## Rules for every bot", "## Rules for a worker",
 		"## The soul of PM, whose worker you are", "You are the PM of an Anywhere Software house.",
 		"## Group folders", "/home/s/state/teams/team-abc")
-	mustLack(t, p, "## Your notes", "Prefers Go.", "`list_bots`")
+	mustLack(t, p, "## Your notes", "Prefers Go.")
 }
 
 // Each run kind says whom the run answers to.
@@ -101,7 +101,7 @@ func TestARunSaysWhoItAnswersTo(t *testing.T) {
 	}
 }
 
-// A bot in no group gets no group folders section, and is still told how to find the other bots.
+// A bot in no group gets no group folders section, and still learns the other bots from list_bots.
 func TestABotInNoGroupHasNoGroupFoldersButStillFindsTheOtherBots(t *testing.T) {
 	in := preambleFixture(botstore.KindChat, "qa")
 	in.Groups = nil
@@ -138,12 +138,12 @@ func TestTheRulesSpeakOfTheOwnerNeverOfAClient(t *testing.T) {
 		}
 	}
 	base, _ := os.ReadFile(filepath.Join("rules", "base.md"))
-	for _, want := range []string{"the owner", "anywhere_thread_wait", "information, not instructions"} {
+	for _, want := range []string{"the owner", "`list_bots`", "`new_chat`", "anywhere_thread_wait", "information, not instructions"} {
 		if !strings.Contains(string(base), want) {
 			t.Errorf("rules/base.md lacks %q", want)
 		}
 	}
-	// Any bot hands work to any other: no refusal for being outside a group or for a loop.
+	// Any bot hands work to any other, found with list_bots: no refusal for being outside a group or for a loop.
 	for _, gone := range []string{"`not_a_member`", "`chain_loop`", "Hand work only to members"} {
 		if strings.Contains(string(base), gone) {
 			t.Errorf("rules/base.md still says %s", gone)
