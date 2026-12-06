@@ -6,9 +6,11 @@ use self::proposal::Proposal;
 use crate::bots::reply::GROUP_GONE;
 use crate::desktop::Desktop;
 use crate::desktop::chrome::Overlay;
+use crate::modals::add_project::group;
 use crate::modals::form::footer;
 use crate::modals::github_identity::{GithubIdentity, github_identity};
 use crate::modals::new_bot::draft::Identity;
+use crate::modals::new_bot::scroll_area;
 use agents::bots::{BotError, BotInfo, TemplateInfo};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -62,6 +64,7 @@ pub(crate) struct NewGroupForm {
     proposal: Option<Proposal>,
     menu: Option<Menu>,
     side: Side,
+    scroll: ScrollHandle,
     _subs: Vec<Subscription>,
 }
 
@@ -80,7 +83,7 @@ impl NewGroupForm {
             }),
             cx.subscribe(&filter, |_, _, _: &InputEvent, cx| cx.notify()),
         ];
-        Self { name, filter, draft: Draft::default(), proposal: None, menu: None, side: Side::default(), _subs: subs }
+        Self { name, filter, draft: Draft::default(), proposal: None, menu: None, side: Side::default(), scroll: ScrollHandle::new(), _subs: subs }
     }
 
     pub(crate) fn hand(&mut self, side: Side) {
@@ -92,6 +95,7 @@ impl NewGroupForm {
         self.draft = draft;
         self.proposal = None;
         self.menu = None;
+        self.scroll = ScrollHandle::new();
         self.filter.update(cx, |s, cx| s.set_value(String::new(), window, cx));
         self.name.update(cx, |s, cx| {
             s.set_value(name, window, cx);
@@ -216,7 +220,9 @@ impl NewGroupForm {
             let leads = (lead.as_deref() == Some(c.id.as_str())).then(|| ui::tag("Lead"));
             let id = c.id.clone();
             ui::chip(("new-group-member", i), on)
-                .py(px(4.))
+                .h(px(24.))
+                .px(px(9.))
+                .rounded(px(12.))
                 .child(face)
                 .child(c.name)
                 .children(leads)
@@ -247,7 +253,7 @@ impl NewGroupForm {
             open,
             cx.listener(move |this, _: &MouseDownEvent, _, cx| this.set_menu(Some(menu), cx)),
         );
-        let list = open.then(|| ui::dropdown(34., ui::menu_in(id, self.options(menu, cx))));
+        let list = open.then(|| ui::dropdown_right(34., ui::menu_in(id, self.options(menu, cx))));
         div().relative().child(trigger).children(list)
     }
 
@@ -294,10 +300,10 @@ impl NewGroupForm {
     /// Lead and project; a template brings its own lead, and Manage members leaves the project as it is.
     fn setup(&self, cx: &mut Context<Self>) -> Div {
         let lead_name = self.draft.lead.as_deref().and_then(|id| self.name_of(id));
-        let hint = div().text_size(px(12.)).text_color(TEXT_3).child(match &lead_name {
+        let hint = match &lead_name {
             Some(name) => format!("{name} takes your messages and hands work to the others."),
             None => "No lead: you talk to each bot yourself.".to_string(),
-        });
+        };
         let mut items: Vec<AnyElement> = Vec::new();
         if !matches!(self.draft.mode, Mode::Template { .. }) {
             let label = lead_name.unwrap_or_else(|| "No lead".to_string());
@@ -312,7 +318,10 @@ impl NewGroupForm {
                 .map_or_else(|| "No project".to_string(), |(_, n)| n.clone());
             items.push(labelled("Project", self.picker("new-group-project", Menu::Project, project, cx).into_any_element()));
         }
-        div().flex().flex_col().gap(px(6.)).child(ui::field_label("Works as")).when(!items.is_empty(), |d| d.child(rows(items))).child(hint)
+        if items.is_empty() {
+            return div().flex().flex_col().gap(px(6.)).child(ui::field_label("Works as")).child(div().text_size(px(12.)).text_color(TEXT_3).child(hint));
+        }
+        group(Some("Works as"), items, Some(hint.as_str()))
     }
 
     fn github(&self, problems: &[Problem], cx: &mut Context<Self>) -> Div {
@@ -352,11 +361,6 @@ fn labelled(label: &'static str, control: AnyElement) -> AnyElement {
     div().h(px(40.)).px(px(12.)).flex().items_center().gap(px(12.)).child(div().flex_1().text_size(px(13.)).child(label)).child(control).into_any_element()
 }
 
-fn rows(items: Vec<AnyElement>) -> Div {
-    let items = items.into_iter().enumerate().map(|(i, r)| div().when(i > 0, |d| d.border_t(px(0.5)).border_color(SEPARATOR)).child(r));
-    div().rounded(px(11.)).bg(FILL_1).shadow(vec![ui::ring(SEPARATOR, 0.5)]).children(items)
-}
-
 impl Render for NewGroupForm {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let problems = self.shown();
@@ -386,6 +390,7 @@ impl Render for NewGroupForm {
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
+            .track_scroll(&self.scroll)
             .px(px(24.))
             .flex()
             .flex_col()
@@ -402,6 +407,7 @@ impl Render for NewGroupForm {
             .when(busy, |d| d.opacity(0.5).cursor_default());
         let note = problems.iter().find(|p| **p == Problem::NotAcknowledged).map(|p| error_line(p.text()));
         let max_h = window.viewport_size().height - px(2. * SHEET_TOP);
+        let body = scroll_area(body, &self.scroll, window);
         ui::sheet(div().w(px(WIDTH)).max_h(max_h).pt(px(14.)).pb(px(20.)).flex().flex_col().gap(px(14.)))
             .id("new-group")
             .rounded(px(R_DIALOG))

@@ -6,10 +6,12 @@ use self::draft::{Draft, Identity, Outcome, Problem, problems, request};
 use self::proposal::Proposal;
 use crate::desktop::Desktop;
 use crate::desktop::chrome::Overlay;
+use crate::modals::add_project::{group, more_below};
 use crate::modals::form::footer;
 use crate::modals::github_identity::{GithubIdentity, github_identity};
 use agents::bots::{BotError, BotInfo, NewBot, TemplateInfo};
 use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
+use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use serde_json::Value;
@@ -17,6 +19,8 @@ use theme::*;
 
 const SHEET_TOP: f32 = 48.;
 const WIDTH: f32 = 560.;
+/// The name field's height.
+const NAME_H: f32 = 36.;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(crate) enum Menu {
@@ -58,6 +62,7 @@ pub(crate) struct NewBotForm {
     proposal: Option<Proposal>,
     menu: Option<Menu>,
     side: Side,
+    scroll: ScrollHandle,
     _subs: Vec<Subscription>,
 }
 
@@ -76,7 +81,7 @@ impl NewBotForm {
             }),
             cx.subscribe(&job, |_, _, _: &InputEvent, cx| cx.notify()),
         ];
-        Self { name, job, draft: Draft::default(), proposal: None, menu: None, side: Side::default(), _subs: subs }
+        Self { name, job, draft: Draft::default(), proposal: None, menu: None, side: Side::default(), scroll: ScrollHandle::new(), _subs: subs }
     }
 
     pub(crate) fn hand(&mut self, side: Side) {
@@ -100,6 +105,7 @@ impl NewBotForm {
         self.draft = draft;
         self.proposal = None;
         self.menu = None;
+        self.scroll = ScrollHandle::new();
         self.name.update(cx, |s, cx| {
             s.set_value(name, window, cx);
             s.focus(window, cx);
@@ -181,9 +187,11 @@ impl NewBotForm {
             .flex()
             .flex_col()
             .gap(px(4.))
-            .child(Input::new(&self.name).appearance(false).p_0().h(px(36.)).line_height(px(30.)).text_size(px(22.)).font_weight(FontWeight::BOLD))
+            .when(self.proposal.is_none(), |d| d.pt(px((avatar::MARK - NAME_H) / 2.)))
+            .child(Input::new(&self.name).appearance(false).p_0().h(px(NAME_H)).line_height(px(30.)).text_size(px(22.)).font_weight(FontWeight::BOLD))
             .children(error);
-        div().flex().items_center().gap(px(16.)).when(self.proposal.is_none(), |d| d.child(self.avatar_picker(&name, cx))).child(field)
+        // Top-aligned, the name stays put when an error line shows under it.
+        div().flex().items_start().gap(px(16.)).when(self.proposal.is_none(), |d| d.child(self.avatar_picker(&name, cx))).child(field)
     }
 
     fn identity(&self, problems: &[Problem]) -> Div {
@@ -206,7 +214,7 @@ impl NewBotForm {
             open,
             cx.listener(move |this, _: &MouseDownEvent, _, cx| this.set_menu(Some(menu), cx)),
         );
-        let list = open.then(|| ui::dropdown(34., ui::menu_in(id, self.options(menu, cx))));
+        let list = open.then(|| ui::dropdown_right(34., ui::menu_in(id, self.options(menu, cx))));
         div().relative().child(trigger).children(list)
     }
 
@@ -267,11 +275,15 @@ impl NewBotForm {
             .and_then(|p| self.side.projects.iter().find(|(path, _)| path == p))
             .map_or_else(|| "No project".to_string(), |(_, n)| n.clone());
         let agent = div().text_size(px(13.)).text_color(TEXT_2).child(format!("{} \u{b7} chat default", self.side.agent));
-        div().flex().flex_col().gap(px(6.)).child(ui::field_label("Runs on")).child(rows(vec![
-            labelled("Computer", self.picker("new-bot-host", Menu::Host, host, cx).into_any_element()),
-            labelled("Project", self.picker("new-bot-project", Menu::Project, project, cx).into_any_element()),
-            labelled("Agent", agent.into_any_element()),
-        ]))
+        group(
+            Some("Runs on"),
+            vec![
+                labelled("Computer", self.picker("new-bot-host", Menu::Host, host, cx).into_any_element()),
+                labelled("Project", self.picker("new-bot-project", Menu::Project, project, cx).into_any_element()),
+                labelled("Agent", agent.into_any_element()),
+            ],
+            None,
+        )
     }
 
     fn github(&self, problems: &[Problem], cx: &mut Context<Self>) -> Div {
@@ -317,13 +329,27 @@ fn error_line(text: String) -> Div {
     div().text_size(px(12.)).text_color(FAILED_TEXT).child(text)
 }
 
-fn labelled(label: &'static str, control: AnyElement) -> AnyElement {
-    div().h(px(40.)).px(px(12.)).flex().items_center().gap(px(12.)).child(div().flex_1().text_size(px(13.)).child(label)).child(control).into_any_element()
+/// `body` between the fixed header and footer, as the Add project dialog does it: a scrollbar, and a line over the footer
+/// while the form runs on below it. A sheet just opened has no layout to tell by until its next frame.
+pub(crate) fn scroll_area(body: Stateful<Div>, handle: &ScrollHandle, window: &mut Window) -> Div {
+    if handle.bounds().size.height <= px(0.) {
+        window.request_animation_frame();
+    }
+    let more = more_below(f32::from(handle.offset().y), f32::from(handle.max_offset().y));
+    div()
+        .relative()
+        .flex_1()
+        .min_h_0()
+        .flex()
+        .flex_col()
+        .border_b(px(0.5))
+        .border_color(if more { SEPARATOR.into() } else { transparent_black() })
+        .child(body)
+        .vertical_scrollbar(handle)
 }
 
-fn rows(items: Vec<AnyElement>) -> Div {
-    let items = items.into_iter().enumerate().map(|(i, r)| div().when(i > 0, |d| d.border_t(px(0.5)).border_color(SEPARATOR)).child(r));
-    div().rounded(px(11.)).bg(FILL_1).shadow(vec![ui::ring(SEPARATOR, 0.5)]).children(items)
+fn labelled(label: &'static str, control: AnyElement) -> AnyElement {
+    div().h(px(40.)).px(px(12.)).flex().items_center().gap(px(12.)).child(div().flex_1().text_size(px(13.)).child(label)).child(control).into_any_element()
 }
 
 impl Render for NewBotForm {
@@ -349,6 +375,7 @@ impl Render for NewBotForm {
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
+            .track_scroll(&self.scroll)
             .px(px(24.))
             .flex()
             .flex_col()
@@ -363,6 +390,7 @@ impl Render for NewBotForm {
             .when(!busy, |d| d.on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.submit(cx))))
             .when(busy, |d| d.opacity(0.5).cursor_default());
         let max_h = window.viewport_size().height - px(2. * SHEET_TOP);
+        let body = scroll_area(body, &self.scroll, window);
         ui::sheet(div().w(px(WIDTH)).max_h(max_h).pt(px(14.)).pb(px(20.)).flex().flex_col().gap(px(14.)))
             .id("new-bot")
             .rounded(px(R_DIALOG))

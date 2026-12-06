@@ -191,7 +191,7 @@ fn folder_facts(probe: Option<&Probe>) -> Vec<Fact> {
 }
 
 /// Whether settings scrolled `offset` down to at most `max` run on below the sheet's footer. As f32: Pixels orders -0 below 0.
-fn more_below(offset: f32, max: f32) -> bool {
+pub(crate) fn more_below(offset: f32, max: f32) -> bool {
     offset > -max
 }
 

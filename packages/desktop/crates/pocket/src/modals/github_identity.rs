@@ -56,11 +56,12 @@ pub(crate) fn github_identity<V: 'static, T: Copy + PartialEq + 'static>(
             .bg(WAITING_BG)
             .child(
                 div()
+                    .w_full()
                     .flex()
                     .items_start()
                     .gap(px(8.))
                     .child(icon("warning", 14., WAITING_TEXT))
-                    .child(div().flex_1().text_size(px(12.5)).line_height(px(18.)).text_color(TEXT_2).child(OWN_LOGIN_WARNING)),
+                    .child(div().flex_1().min_w_0().text_size(px(12.5)).line_height(px(18.)).text_color(TEXT_2).child(OWN_LOGIN_WARNING)),
             )
             .children(tick)
     });
@@ -69,6 +70,6 @@ pub(crate) fn github_identity<V: 'static, T: Copy + PartialEq + 'static>(
         .flex_col()
         .gap(px(6.))
         .child(ui::field_label(label))
-        .child(div().flex().items_center().gap(px(10.)).child(segments).child(hint))
+        .child(div().flex().flex_col().items_start().gap(px(6.)).child(segments).child(hint))
         .children(warning)
 }
