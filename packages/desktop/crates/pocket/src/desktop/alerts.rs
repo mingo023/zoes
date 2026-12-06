@@ -151,6 +151,7 @@ impl Desktop {
             self.fail(message, cx);
         }
         let connected = matches!(ev, Event::Connected { .. });
+        let bots_came = host.is_none() && matches!(ev, Event::BotList(_));
         let paged = if let Event::Page { agent, .. } = &ev { Some(agent.clone()) } else { None };
         let automations = matches!(ev, Event::Automations { .. });
         let board = matches!(ev, Event::Board { .. });
@@ -188,6 +189,9 @@ impl Desktop {
             self.forget_removals(host, cx);
         }
         self.agents.apply_from(host, ev);
+        if bots_came {
+            self.select_created_bot(cx);
+        }
         if let (Some(before), Some(project)) = (&listed, &self.project)
             && turn_changed(before, &self.agents.list, |cwd| self.project_of(cwd, &self.projects(cx)) == Some(project))
         {

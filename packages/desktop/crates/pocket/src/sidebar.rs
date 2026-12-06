@@ -485,12 +485,19 @@ impl Desktop {
     pub(crate) fn lead(&self, window: &Window, cx: &mut Context<Self>) -> Div {
         let (at, wide) = (self.sidebar.read(cx).lead.at(), self.aside_width());
         let out = at > 0.;
+        // Bots on a bots.v2 pocketd swaps the Projects sidebar for the bot list; the rail stays.
+        let listed = self.bots_listed();
         if out {
             self.sync_rail(cx);
-            self.sync_aside(cx);
+            if listed {
+                self.sync_bot_list(cx);
+            } else {
+                self.sync_aside(cx);
+            }
         }
         let rail = div().flex_none().h_full().child(region::cached(&self.sidebar.read(cx).rail, region::column(RAIL)));
-        let side = div().flex_none().h_full().child(region::cached(&self.sidebar, region::column(wide)));
+        let column = if listed { region::cached(&self.bot_list, region::column(wide)) } else { region::cached(&self.sidebar, region::column(wide)) };
+        let side = div().flex_none().h_full().child(column);
         div()
             .relative()
             .flex()
