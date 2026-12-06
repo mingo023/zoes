@@ -774,7 +774,7 @@ func TestAnOwnerSessionStillSchedulesEditsDeletesAndRunsAnAutomation(t *testing.
 
 // A Bot runs at full access, so the access ceiling alone let it unlink the user's host and message, steer, stop,
 // reconfigure, rename, archive or merge into the user's own sessions, whose turns run as the user. It acts only
-// on itself and the sessions under it: a member of its group is reached through delegate_task instead.
+// on itself and the sessions under it: another bot is reached through delegate_task instead.
 func TestABotCannotUnlinkAHostNorActOnASessionNotUnderItButStillReadsThem(t *testing.T) {
 	f := newFixture(t)
 	f.host.parent.Bot = &proto.Bot{Role: "dev", Name: "Dev", Team: "team-a1"}
