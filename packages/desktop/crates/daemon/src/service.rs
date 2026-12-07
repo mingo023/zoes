@@ -116,8 +116,14 @@ fn job(label: &str) -> Option<Job> {
 /// Blocks on launchd; keep it off the UI thread.
 #[cfg(target_os = "macos")]
 fn reregister() -> Result<(), String> {
-    if let Err(e) = unsafe { agent().unregisterAndReturnError() } {
-        eprintln!("pocketd service: unregister: {}", e.localizedDescription());
+    let (tx, rx) = std::sync::mpsc::channel();
+    let done = block2::RcBlock::new(move |e: *mut objc2_foundation::NSError| {
+        let _ = tx.send(unsafe { e.as_ref() }.map(|e| e.localizedDescription().to_string()));
+    });
+    // The synchronous unregister returns before launchd reaps the running agent, and registering during that teardown can fail.
+    unsafe { agent().unregisterWithCompletionHandler(&done) };
+    if let Ok(Some(e)) = rx.recv_timeout(std::time::Duration::from_secs(10)) {
+        eprintln!("pocketd service: unregister: {e}");
     }
     register()
 }
