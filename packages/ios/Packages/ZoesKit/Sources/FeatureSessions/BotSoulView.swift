@@ -41,7 +41,7 @@ struct BotSoulView: View {
         .screenBackground()
         .hidesNavigationBar()
         .task(id: host.link == .online) {
-            guard host.link == .online, soul == nil else { return }
+            guard host.link == .online else { return }
             await load()
         }
     }
@@ -85,7 +85,7 @@ struct BotSoulView: View {
             soul = try await host.bots.readFile(botId, path: "SOUL.md")
             failed = false
         } catch {
-            failed = true
+            failed = soul == nil
         }
     }
 
