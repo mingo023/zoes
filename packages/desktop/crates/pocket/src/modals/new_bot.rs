@@ -232,11 +232,15 @@ fn carries_over(from: &FromAutomation) -> Div {
     ];
     field(
         "What carries over",
-        div()
-            .flex()
-            .flex_col()
-            .gap(px(6.))
-            .children(lines.map(|l| div().flex().gap(px(8.)).text_size(px(13.)).text_color(TEXT_2).child(div().text_color(TEXT_3).child("\u{2022}")).child(l))),
+        div().flex().flex_col().gap(px(6.)).children(lines.map(|l| {
+            div()
+                .flex()
+                .gap(px(8.))
+                .text_size(px(13.))
+                .text_color(TEXT_2)
+                .child(div().text_color(TEXT_3).child("\u{2022}"))
+                .child(div().flex_1().min_w_0().child(l))
+        })),
     )
 }
 
