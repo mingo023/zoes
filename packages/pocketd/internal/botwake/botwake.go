@@ -73,7 +73,8 @@ type Watcher struct {
 		Changed() <-chan struct{}
 	}
 	Bots *botstore.Store
-	Wake func(botID, text string) error
+	// Wake gets the same key for the same change, so a retry after a crash sends it once.
+	Wake func(botID, key, text string) error
 }
 
 // retry is how often a change whose wake failed is tried again.
@@ -110,7 +111,7 @@ func (w *Watcher) once() {
 	tickets, _ := w.Tickets.Snapshot()
 	for _, d := range Dues(tickets, told, bots) {
 		if d.Wake {
-			if err := w.Wake(d.Bot.ID, Text(d)); err != nil {
+			if err := w.Wake(d.Bot.ID, fmt.Sprintf("%s_%s_%d", d.Ticket.ID, d.Change, d.Ticket.ChangedAt), Text(d)); err != nil {
 				log.Printf("botwake: waking %s for #%d: %v", d.Bot.ID, d.Ticket.Number, err)
 				continue
 			}

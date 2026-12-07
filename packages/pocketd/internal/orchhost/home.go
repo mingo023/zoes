@@ -140,8 +140,9 @@ func (h *Host) handoffFrom(p orch.TurnPayload) string {
 	return h.botName(run.BotID)
 }
 
-// WakeBot queues text as a wake turn in bot botID's Home chat, opening one when it has none.
-func (h *Host) WakeBot(botID, text string) error {
+// WakeBot queues text as a wake turn in bot botID's Home chat, opening one when it has none. The same key sent to the
+// same chat again is not sent twice.
+func (h *Host) WakeBot(botID, key, text string) error {
 	if h.Launcher == nil || h.Bots == nil || h.engine == nil {
 		return errors.New("this host runs no bots")
 	}
@@ -152,6 +153,7 @@ func (h *Host) WakeBot(botID, text string) error {
 	if home.AgentID == "" {
 		return errors.New("the bot's chat is still starting")
 	}
-	_, err = h.engine.Dispatch(orch.NewCommand("", orch.CmdMessageSend, home.AgentID, orch.SendPayload{Text: text, Origin: orch.OriginWake}))
+	_, err = h.engine.Dispatch(orch.NewCommand("wake_"+key+"_"+home.AgentID, orch.CmdMessageSend, home.AgentID,
+		orch.SendPayload{Text: text, Mode: "queue", Origin: orch.OriginWake}))
 	return err
 }

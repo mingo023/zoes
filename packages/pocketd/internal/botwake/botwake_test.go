@@ -99,9 +99,10 @@ func TestTheWatcherWakesABotOnceAndRetriesAWakeThatFailed(t *testing.T) {
 		ticket("t1", ci.ID, proto.TicketClosed, "", proto.ClosedMerged),
 		ticket("t2", quiet.ID, proto.TicketClosed, "", proto.ClosedMerged),
 	}}
-	var woke []string
+	var woke, keys []string
 	down := true
-	wake := func(id, _ string) error {
+	wake := func(id, key, _ string) error {
+		keys = append(keys, key)
 		if down {
 			return errors.New("still starting")
 		}
@@ -117,5 +118,8 @@ func TestTheWatcherWakesABotOnceAndRetriesAWakeThatFailed(t *testing.T) {
 	(&Watcher{Tickets: tickets, Bots: store, Wake: wake}).once()
 	if len(woke) != 1 || woke[0] != ci.ID {
 		t.Fatalf("woke = %v, want CI once", woke)
+	}
+	if len(keys) != 2 || keys[0] != keys[1] {
+		t.Fatalf("keys = %v; a retry must send the same key", keys)
 	}
 }
