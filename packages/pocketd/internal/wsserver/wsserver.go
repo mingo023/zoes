@@ -184,6 +184,7 @@ type conn struct {
 	// memoryBots are the bots whose bot.memory this conn asked for: the bots feed sends each again after a change.
 	memoryMu   sync.Mutex
 	memoryBots map[string]bool
+	memorySend sync.Mutex
 
 	stopAutomations func()
 	stopBoard       func()

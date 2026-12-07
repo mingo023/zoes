@@ -219,3 +219,41 @@ func TestRetryingAChangeWhoseFileWriteFailedPutsMemoryMdRight(t *testing.T) {
 		t.Fatalf("MEMORY.md = %q, want the archived fact gone", got)
 	}
 }
+
+// A forget whose MEMORY.md write failed can't be made again, but retrying it still puts the file right.
+func TestRetryingAForgetWhoseFileWriteFailedPutsMemoryMdRight(t *testing.T) {
+	f := newStore(t)
+	b := f.bot(t, Bot{Name: "CI Watch"})
+	flaky := f.remember(t, b.ID, "login.spec.ts is flaky", 1)
+	file := filepath.Join(f.s.Dir(b.ID), "MEMORY.md")
+	if err := os.Remove(file); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(file, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.s.SetFact(b.ID, flaky.ID, FactSet{Forget: true}, 2); err == nil {
+		t.Fatal("forgetting wrote MEMORY.md over a folder")
+	}
+	if err := os.Remove(file); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.s.SetFact(b.ID, flaky.ID, FactSet{Forget: true}, 3); !errors.Is(err, ErrUnknownFact) {
+		t.Fatalf("forgetting again = %v", err)
+	}
+	if got := f.memoryFile(t, b.ID); got != "" {
+		t.Fatalf("MEMORY.md = %q", got)
+	}
+}
+
+// MEMORY.md is written from the bot's facts, so a client can read it but not write it.
+func TestAClientCantWriteMemoryMd(t *testing.T) {
+	f := newStore(t)
+	b := f.bot(t, Bot{Name: "CI Watch"})
+	if _, err := f.s.WriteBotFile(b.ID, "MEMORY.md", "- hand edit\n", ""); !errors.Is(err, ErrBadPath) {
+		t.Fatalf("writing MEMORY.md = %v", err)
+	}
+	if _, err := f.s.ReadBotFile(b.ID, "MEMORY.md"); err != nil {
+		t.Fatalf("reading MEMORY.md = %v", err)
+	}
+}

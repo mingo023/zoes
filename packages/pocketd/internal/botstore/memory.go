@@ -269,19 +269,22 @@ func factJSON(f *Fact) any {
 }
 
 // memoryChange runs fn in one transaction on bot id's memory, then rewrites MEMORY.md from the New and Kept facts once
-// that commits. It rewrites the file even when fn changed nothing, so retrying a change whose file write failed puts
-// the file right. A bot's first change keeps the MEMORY.md it wrote before pocketd kept its memory.
+// that commits. It rewrites the file even when fn changed nothing or found its fact or change gone, so retrying a
+// change whose file write failed puts the file right. A bot's first change keeps the MEMORY.md it wrote before pocketd kept its memory.
 func (s *Store) memoryChange(id string, now int64, fn func(tx *sql.Tx) (bool, error)) error {
 	return s.change(func() error {
 		if _, err := s.Bot(id); err != nil {
 			return err
 		}
 		var body string
+		var gone error
 		err := s.inTx(func(tx *sql.Tx) error {
 			if err := s.adoptNotes(tx, id, now); err != nil {
 				return err
 			}
-			if _, err := fn(tx); err != nil {
+			if _, err := fn(tx); errors.Is(err, ErrUnknownFact) || errors.Is(err, ErrUnknownEntry) {
+				gone = err
+			} else if err != nil {
 				return err
 			}
 			var err error
@@ -294,7 +297,7 @@ func (s *Store) memoryChange(id string, now int64, fn func(tx *sql.Tx) (bool, er
 		if err := replaceFile(s.Dir(id), "MEMORY.md", []byte(body)); err != nil {
 			return fmt.Errorf("writing MEMORY.md: %w", err)
 		}
-		return nil
+		return gone
 	})
 }
 

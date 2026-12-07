@@ -58,6 +58,9 @@ func (c *conn) memoryDone(id string, err error) {
 // pushMemory sends bot's memory, as the answer to bot.memory id or, with id "", the push after a change, and says
 // whether it could. A bot that is gone is answered unknown_bot, and pushed no more.
 func (c *conn) pushMemory(id, bot string) bool {
+	// Read and sent under one lock, so a snapshot read before a change never lands after the one read after it.
+	c.memorySend.Lock()
+	defer c.memorySend.Unlock()
 	facts, history, err := c.s.Bots.Memory(bot)
 	if err != nil {
 		if id != "" {
