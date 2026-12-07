@@ -122,8 +122,10 @@ fn reregister() -> Result<(), String> {
     });
     // The synchronous unregister returns before launchd reaps the running agent, and registering during that teardown can fail.
     unsafe { agent().unregisterWithCompletionHandler(&done) };
-    if let Ok(Some(e)) = rx.recv_timeout(std::time::Duration::from_secs(10)) {
-        eprintln!("pocketd service: unregister: {e}");
+    match rx.recv_timeout(std::time::Duration::from_secs(10)) {
+        Ok(Some(e)) => eprintln!("pocketd service: unregister: {e}"),
+        Ok(None) => {}
+        Err(_) => return Err("launchd is still stopping the service; try again in a moment".into()),
     }
     register()
 }
