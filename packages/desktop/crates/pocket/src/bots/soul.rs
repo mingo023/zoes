@@ -86,10 +86,13 @@ impl SoulView {
         }
     }
 
-    /// Reads SOUL.md again, as the bot may have rewritten it while it was hidden; unsaved edits are saved first.
+    /// Reads SOUL.md again, as the bot may have rewritten it while it was hidden. A doc with the owner's text not yet
+    /// saved, or in conflict, stays as it is so that text isn't lost.
     pub(crate) fn reread(&mut self, cx: &mut Context<Self>) {
-        if self.doc.is_some() {
+        if self.doc.as_ref().is_some_and(|d| d.status() == DocStatus::Saved) {
             self.open(SOUL, cx);
+        } else {
+            self.save(cx);
         }
     }
 
