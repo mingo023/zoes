@@ -13,6 +13,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -691,8 +692,12 @@ func (h *Host) BotStore() *botstore.Store { return h.Bots }
 
 func (h *Host) Board() mcp.Board { return h.Tickets }
 
-// BotProject falls back to the bot's own project because a Home run's Project is the bot's folder, not a project id.
+// BotProject takes run's Project as a listed project's path or id. It falls back to the bot's own project because a
+// Home run's Project is the bot's folder, which no project lists.
 func (h *Host) BotProject(run botstore.Run) string {
+	if h.Projects != nil && slices.Contains(h.Projects.Load().Projects, run.Project) {
+		return run.Project
+	}
 	if p := h.botProject(run); p != "" {
 		return p
 	}

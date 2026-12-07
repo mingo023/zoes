@@ -16,6 +16,7 @@ import (
 	"pocketd/internal/launch"
 	"pocketd/internal/orch"
 	"pocketd/internal/proto"
+	"pocketd/internal/registry"
 	"pocketd/internal/statedb"
 	"pocketd/internal/timeline"
 )
@@ -274,5 +275,36 @@ func TestAHandOffOpensTheTargetsHomeAndItsItemNamesTheSender(t *testing.T) {
 	it, _ := a.Timeline.Apply(timeline.Event{Kind: "user", Text: sent[0]}, 1)
 	if it.Origin != orch.OriginHandoff || it.From != "PM" {
 		t.Fatalf("the hand-off's item: origin %q, from %q", it.Origin, it.From)
+	}
+}
+
+func TestABotsTicketGoesToTheProjectItsRunIsInElseItsOwn(t *testing.T) {
+	home := t.TempDir()
+	db, err := statedb.Open(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	reg, err := registry.Open(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	own, other := t.TempDir(), t.TempDir()
+	for _, p := range []string{own, other} {
+		if err := reg.AddProject(p, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s := botstore.Open(db, filepath.Join(home, "state"), func(string) error { return nil })
+	b, err := s.CreateBot(botstore.Bot{Name: "CI", Access: "full", Project: reg.Load().Repos[own].ID}, []byte("soul"), nil, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := &Host{Projects: reg, Bots: s}
+	if got := h.BotProject(botstore.Run{BotID: b.ID, Project: other}); got != other {
+		t.Errorf("a run in another project files into %q, want %q", got, other)
+	}
+	if got := h.BotProject(botstore.Run{BotID: b.ID, Project: filepath.Join(home, "state/bots", b.ID)}); got != own {
+		t.Errorf("a Home run files into %q, want the bot's project %q", got, own)
 	}
 }
