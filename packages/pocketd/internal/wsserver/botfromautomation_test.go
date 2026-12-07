@@ -16,6 +16,45 @@ import (
 // Turning an automation into a bot: the bot takes its prompt as the soul's first draft and its project, and the
 // automation becomes the bot's wake, once.
 func TestABotMadeFromAnAutomationTakesItsPromptAndMakesItItsWake(t *testing.T) {
+	h, autos := automationBotsHost(t)
+	prompt := "Label each new GitHub issue."
+	auto, err := autos.Save(proto.Automation{Name: "Triage new GitHub issues", Prompt: prompt, Provider: "claude", Folder: h.project,
+		Schedule: proto.Schedule{Kind: "interval", EveryMin: 60}, Enabled: true}, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkTurnedIntoBot(t, h, autos, auto, prompt)
+}
+
+// An automation in one of a project's worktrees makes a bot of that project.
+func TestABotMadeFromAnAutomationInAWorktreeTakesItsProject(t *testing.T) {
+	h, autos := automationBotsHost(t)
+	tree, gitdir := filepath.Join(t.TempDir(), "repo-wt"), filepath.Join(h.project, ".git", "worktrees", "wt")
+	for _, dir := range []string{gitdir, tree} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(gitdir, "commondir"), []byte("../.."), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(tree, ".git"), []byte("gitdir: "+gitdir), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	auto, err := autos.Save(proto.Automation{Name: "Lint", Prompt: "Lint it.", Provider: "claude", Folder: tree,
+		Schedule: proto.Schedule{Kind: "interval", EveryMin: 60}}, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m := h.ask("c1", map[string]any{"type": "bot.create", "name": "Linter", "automationId": auto.ID}); m["type"] != "ack" {
+		t.Fatalf("create = %v", m)
+	}
+	if b := h.bot("Linter"); b.Project == "" {
+		t.Fatalf("bot %+v has no project", b)
+	}
+}
+
+func automationBotsHost(t *testing.T) (*botsHost, *automation.Store) {
 	var autos *automation.Store
 	h := newBotsHost(t, func(s *Server) {
 		db := dbtest.Open(t, filepath.Join(t.TempDir(), "autos.db"))
@@ -33,12 +72,11 @@ func TestABotMadeFromAnAutomationTakesItsPromptAndMakesItItsWake(t *testing.T) {
 		}
 		s.Automations, s.Scheduler = autos, &automation.Scheduler{Store: autos, Now: time.Now}
 	})
-	prompt := "Label each new GitHub issue."
-	auto, err := autos.Save(proto.Automation{Name: "Triage new GitHub issues", Prompt: prompt, Provider: "claude", Folder: h.project,
-		Schedule: proto.Schedule{Kind: "interval", EveryMin: 60}, Enabled: true}, time.Now())
-	if err != nil {
-		t.Fatal(err)
-	}
+	return h, autos
+}
+
+func checkTurnedIntoBot(t *testing.T, h *botsHost, autos *automation.Store, auto proto.Automation, prompt string) {
+	t.Helper()
 	if m := h.ask("c1", map[string]any{"type": "bot.create", "name": "Issue Triage", "avatar": "face:wink:slate", "automationId": auto.ID}); m["type"] != "ack" {
 		t.Fatalf("create = %v", m)
 	}

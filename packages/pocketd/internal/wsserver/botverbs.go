@@ -89,10 +89,13 @@ func (s *Server) createBot(m proto.ClientMessage) error {
 	if err != nil {
 		return err
 	}
+	var project string
 	if auto.ID != "" {
-		m.Job, m.Project = cmp.Or(m.Job, auto.Prompt), cmp.Or(m.Project, auto.Folder)
+		m.Job = cmp.Or(m.Job, auto.Prompt)
+		project, err = s.automationProject(auto.Folder)
+	} else {
+		project, err = s.projectID(m.Project)
 	}
-	project, err := s.projectID(m.Project)
 	if err != nil {
 		return err
 	}
@@ -110,19 +113,22 @@ func (s *Server) createBot(m proto.ClientMessage) error {
 	if err != nil || auto.ID == "" {
 		return err
 	}
-	now := s.Scheduler.Now()
-	auto.BotID = made.ID
 	// The owner turning it into a bot approves the bot's runs, as turning a wake on would.
-	if auto.Enabled && auto.EnabledBy == "" {
-		auto.EnabledBy, auto.EnabledAt = botstore.Owner, now.UnixMilli()
-	}
-	if _, err := s.Automations.Save(auto, now); err != nil {
+	if err := s.Automations.AttachBot(auto.ID, made.ID, botstore.Owner, s.Scheduler.Now()); err != nil {
 		return errors.Join(err, s.deleteBot(made.ID))
 	}
 	return nil
 }
 
-var errAlreadyAWake = errors.New("This automation is already a bot's wake")
+// automationProject is the id of the project holding folder, an automation's folder: the project's root or one of
+// its worktrees.
+func (s *Server) automationProject(folder string) (string, error) {
+	if s.Registry == nil {
+		return "", errUnknownProject
+	}
+	id, _, err := automation.Place(s.Registry.Load(), folder)
+	return id, err
+}
 
 // automationForBot is automation id, which a new bot is made from; none when id is "".
 func (s *Server) automationForBot(id string) (proto.Automation, error) {
@@ -137,7 +143,7 @@ func (s *Server) automationForBot(id string) (proto.Automation, error) {
 	case !ok:
 		return a, automation.ErrUnknown
 	case a.BotID != "":
-		return a, errAlreadyAWake
+		return a, automation.ErrTaken
 	}
 	return a, nil
 }

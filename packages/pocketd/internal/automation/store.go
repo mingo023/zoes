@@ -29,6 +29,7 @@ var (
 	ErrInvalid = errors.New("This automation isn't valid")
 	ErrUnknown = errors.New("This automation doesn't exist anymore")
 	ErrBusy    = errors.New("This automation is already working")
+	ErrTaken   = errors.New("This automation is already a bot's wake")
 
 	errNoChange = errors.New("no change")
 )
@@ -423,6 +424,26 @@ func (s *Store) Save(a proto.Automation, now time.Time) (proto.Automation, error
 		return nil
 	})
 	return a, err
+}
+
+// AttachBot makes automation id the wake of bot, when it is no bot's wake yet, and leaves its schedule as it was. by
+// approves the bot's runs when it is on with nobody behind it.
+func (s *Store) AttachBot(id, bot, by string, now time.Time) error {
+	return s.commit(func(f *File) error {
+		i := f.find(id)
+		if i < 0 {
+			return ErrUnknown
+		}
+		a := &f.Automations[i]
+		if a.BotID != "" {
+			return ErrTaken
+		}
+		a.BotID = bot
+		if a.Enabled && a.EnabledBy == "" {
+			a.EnabledBy, a.EnabledAt = by, now.UnixMilli()
+		}
+		return nil
+	})
 }
 
 // Enable turns an automation on for the person by, scheduling its next run from now, or off. Only a client turns
