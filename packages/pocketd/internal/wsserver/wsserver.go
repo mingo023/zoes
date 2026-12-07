@@ -109,6 +109,8 @@ type Server struct {
 	Scratches string
 	// Bots feed bot.list and group.list to owner conns that offer bots.v2; nil feeds none.
 	Bots *botstore.Store
+	// WakeBot queues a turn in a bot's Home chat, as bot.ticket.hand does; the same key is sent once. nil refuses the verb.
+	WakeBot func(botID, key, text string) error
 	// Secrets keep connector secrets (decision 25); nil refuses a connector that names one.
 	Secrets secrets.Store
 	// Retitle names the Claude conversations in the Terminals that match after
@@ -756,6 +758,8 @@ func (c *conn) dispatch(m proto.ClientMessage) error {
 		return c.memoryVerb(m)
 	case "bot.activity":
 		return c.activityVerb(m)
+	case "bot.ticket.hand":
+		return c.handTicket(m)
 	case "group.create", "group.update", "group.delete":
 		return c.groupVerb(m)
 	case "template.list", "template.save", "template.delete":

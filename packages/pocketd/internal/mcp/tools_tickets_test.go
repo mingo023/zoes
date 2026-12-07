@@ -146,3 +146,69 @@ func TestListMyTicketsGivesTheLatestClosedFirst(t *testing.T) {
 		t.Fatalf("closed = %v, want older first", listed["closed"])
 	}
 }
+
+// A bot starts a ticket its owner handed it, with the prompt it gives, and the ticket queues like the owner's Start.
+func TestStartTicketReplacesThePromptQueuesTheTicketAndLogsIt(t *testing.T) {
+	f := newFixture(t)
+	store, pm := botStoreFixture(t, f)
+	tickets := boardFixture(t, f)
+	setCodeWork(t, store, pm.ID, botstore.CodeTodo, 3)
+	asBot(f, pm)
+	f.ok(t, "file_ticket", `{"title":"one","prompt":"first thoughts"}`)
+	all, _ := tickets.Snapshot()
+	if err := store.HandTicket(all[0].ID, pm.ID, 1); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.ok(t, "start_ticket", `{"number":1,"prompt":"first thoughts, plus what I know"}`); got["started"] != true || got["state"] != proto.TicketQueued {
+		t.Fatalf("start_ticket = %v", got)
+	}
+	if got, _ := tickets.Ticket(all[0].ID); got.Prompt != "first thoughts, plus what I know" || got.State != proto.TicketQueued {
+		t.Fatalf("ticket = %+v", got)
+	}
+	events, err := tickets.Events(all[0].ID)
+	if err != nil || len(events) != 1 || events[0].Actor != "PM" || events[0].Kind != proto.EventDescribed {
+		t.Fatalf("events = %+v, %v", events, err)
+	}
+}
+
+// Only the bot a ticket was handed to starts it, only while it waits in To do or Queued, and only with a prompt.
+func TestStartTicketRefusesATicketNotHandedToTheBotOneStartedAndAnEmptyPrompt(t *testing.T) {
+	f := newFixture(t)
+	store, pm := botStoreFixture(t, f)
+	tickets := boardFixture(t, f)
+	qa, err := store.CreateBot(botstore.Bot{Name: "QA"}, []byte("soul"), nil, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	setCodeWork(t, store, pm.ID, botstore.CodeTodo, 3)
+	asBot(f, pm)
+	f.ok(t, "file_ticket", `{"title":"one","prompt":"b"}`)
+	f.ok(t, "file_ticket", `{"title":"two","prompt":"b"}`)
+	all, _ := tickets.Snapshot()
+	call := func(args string, want string) {
+		t.Helper()
+		if sc, isErr := f.call(t, "start_ticket", args); !isErr || errorCode(sc) != want {
+			t.Errorf("start_ticket %s = %v (error %v), want %s", args, sc, isErr, want)
+		}
+	}
+	call(`{"number":1,"prompt":"go"}`, orch.CodeForbidden)
+	if err := store.HandTicket(all[0].ID, qa.ID, 1); err != nil {
+		t.Fatal(err)
+	}
+	call(`{"number":1,"prompt":"go"}`, orch.CodeForbidden)
+	call(`{"number":9,"prompt":"go"}`, orch.CodeNotFound)
+	if err := store.HandTicket(all[0].ID, pm.ID, 2); err != nil {
+		t.Fatal(err)
+	}
+	call(`{"number":1,"prompt":"  "}`, orch.CodeInvalid)
+	if err := tickets.Update(all[1].ID, func(t *proto.Ticket) { t.State = proto.TicketLive }); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.HandTicket(all[1].ID, pm.ID, 2); err != nil {
+		t.Fatal(err)
+	}
+	call(`{"number":2,"prompt":"go"}`, orch.CodeConflict)
+	if got, _ := tickets.Ticket(all[0].ID); got.Prompt != "b" || got.State != proto.TicketTodo {
+		t.Fatalf("ticket after the refusals = %+v", got)
+	}
+}

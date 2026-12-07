@@ -1,0 +1,63 @@
+package wsserver
+
+import (
+	"errors"
+	"fmt"
+	"slices"
+	"time"
+
+	"pocketd/internal/botstore"
+	"pocketd/internal/proto"
+)
+
+// handTicket serves bot.ticket.hand: the owner hands a To do or Queued ticket to a bot, which is told in its Home chat
+// and may then start the ticket with a prompt of its own.
+func (c *conn) handTicket(m proto.ClientMessage) error {
+	if c.s.Bots == nil || !slices.Contains(c.caps, proto.CapBotsV2) {
+		return proto.ErrMalformed
+	}
+	bot, err := c.s.Bots.Bot(m.BotID)
+	switch {
+	case err != nil:
+		c.botDone(m.ID, err)
+	case bot.Paused:
+		c.send(proto.NewErrorCode(m.ID, proto.CodeBotPaused, bot.Name+" is paused"))
+	case c.s.Board == nil || c.s.WakeBot == nil:
+		c.send(proto.NewError(m.ID, "This host runs no bots"))
+	default:
+		var refused ticketRefusal
+		if err := c.hand(bot, m.TicketID); errors.As(err, &refused) {
+			c.send(proto.NewErrorCode(m.ID, refused.code, refused.message))
+		} else {
+			c.botDone(m.ID, err)
+		}
+	}
+	return nil
+}
+
+func (c *conn) hand(bot botstore.Bot, ticketID string) error {
+	t, ok := c.s.Board.Ticket(ticketID)
+	if !ok {
+		return ticketRefusal{proto.CodeUnknownTicket, "This ticket no longer exists"}
+	}
+	if t.State != proto.TicketTodo && t.State != proto.TicketQueued {
+		return ticketRefusal{proto.CodeTicketBusy, "Only a ticket in To do or Queued can be handed to a bot"}
+	}
+	at := time.Now().UnixMilli()
+	if err := c.s.Bots.HandTicket(t.ID, bot.ID, at); err != nil {
+		return err
+	}
+	return c.s.WakeBot(bot.ID, fmt.Sprintf("handoff_%s_%d", t.ID, at), handoffText(t))
+}
+
+// ticketRefusal is a hand that botDone answers with its code.
+type ticketRefusal struct{ code, message string }
+
+func (r ticketRefusal) Error() string { return r.message }
+
+// handoffText is the turn that tells a bot its owner handed it t.
+func handoffText(t proto.Ticket) string {
+	return fmt.Sprintf("Your owner handed you ticket #%d %q. Its prompt now reads:\n\n%s\n\n"+
+		"Add what you know to the prompt, then start the ticket with the start_ticket tool, passing the whole prompt. "+
+		"The code still runs in a ticket session; you never change the project yourself.", t.Number, t.Title, t.Prompt)
+}

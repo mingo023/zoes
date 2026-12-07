@@ -111,6 +111,7 @@ var Needs = map[string]Scope{
 	"ws:bot.activity":         Own,
 	"ws:bot.memory.set":       Own,
 	"ws:bot.memory.undo":      Own,
+	"ws:bot.ticket.hand":      Own,
 	"ws:terminal.list":        Observe,
 	"ws:terminal.attach":      Observe,
 	"ws:terminal.detach":      Observe,

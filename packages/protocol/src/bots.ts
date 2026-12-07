@@ -253,6 +253,8 @@ export const CODE_UNKNOWN_FACT = "unknown_fact";
 export const CODE_UNKNOWN_MEMORY_ENTRY = "unknown_memory_entry";
 /** `error.code` when bot.memory.undo names a change that isn't the latest to its fact. */
 export const CODE_NOT_UNDOABLE = "not_undoable";
+/** `error.code` when bot.ticket.hand names a paused bot; a ticket that is gone or started is `unknown_ticket` or `ticket_busy`. */
+export const CODE_BOT_PAUSED = "bot_paused";
 
 const BotRef = { id: Schema.String, botId: Schema.String };
 const GroupRef = { id: Schema.String, groupId: Schema.String };
@@ -303,6 +305,8 @@ export const BotClient = [
   Schema.Struct({ type: Schema.Literal("bot.memory.undo"), ...BotRef, entryId: Schema.String }),
   /** Asks for a bot's activity; pocketd answers with bot.activity and sends it again after each change. */
   Schema.Struct({ type: Schema.Literal("bot.activity"), ...BotRef }),
+  /** Hands a To do or Queued ticket to a bot, which is told in its Home chat and may start it. */
+  Schema.Struct({ type: Schema.Literal("bot.ticket.hand"), ...BotRef, ticketId: Schema.String }),
   Schema.Struct({
     type: Schema.Literal("group.create"),
     id: Schema.String,

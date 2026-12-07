@@ -42,6 +42,7 @@ var botVerbs = map[string]verbDecoder{
 			(m.FactState == "" || slices.Contains(FactStates, m.FactState)) && oneOf(m.FactState != "", m.Text != "", m.Forget)
 	},
 	"bot.memory.undo": func(f fields, m *ClientMessage) bool { return botRef(f, m) && f.text("entryId", &m.EntryID) },
+	"bot.ticket.hand": func(f fields, m *ClientMessage) bool { return botRef(f, m) && f.text("ticketId", &m.TicketID) },
 	"group.create": func(f fields, m *ClientMessage) bool {
 		return named(f, m) && f.optionalString("template", &m.Template) && f.optionalList("omit", &m.Omit) &&
 			f.optionalString("project", &m.Project) && f.optionalList("members", &m.Members) && distinct(m.Members) &&
