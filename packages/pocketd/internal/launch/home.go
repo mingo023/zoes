@@ -66,17 +66,9 @@ func (l *Launcher) Renew(id, group string, start func(proto.LaunchSpec) Result) 
 	return l.home(id, group, start)
 }
 
-// BotFolder is where bot b's home chat runs: its project's main checkout, or, for a bot of no project (or of one no
-// longer listed), its own folder state/bots/<id>.
+// BotFolder is where bot b's home chat runs: always its own folder state/bots/<id>, with no checkout of a repo, so a
+// Home chat never edits the owner's working copy. Code work goes to a worker, which gets its own worktree.
 func (l *Launcher) BotFolder(b botstore.Bot) string {
-	if b.Project != "" && l.reg != nil {
-		f := l.reg.Load()
-		for _, p := range f.Projects {
-			if f.Repos[p].ID == b.Project {
-				return p
-			}
-		}
-	}
 	return l.Bots.Store.Dir(b.ID)
 }
 
