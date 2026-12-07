@@ -288,6 +288,10 @@ type Hop struct {
 	Err    *botstore.HopError // the chain check's refusal; nil allows the hop
 	Root   string             // the chain root's agent id, where a refusal's Needs you goes
 	From   string             // the caller's bot name, which the hand-off's turn names; "" for a session that is no bot
+	// Project is the calling bot's project as the path of its main checkout, where its workers' worktrees are made;
+	// "" for a bot of no project (it must name one) and for a session that is no bot. The bot's own Home chat runs in
+	// its folder, so the session's project never says where its code work goes.
+	Project string
 }
 
 // accessRank orders access from narrowest to broadest; settings is ask.

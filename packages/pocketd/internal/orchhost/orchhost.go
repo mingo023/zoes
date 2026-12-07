@@ -344,8 +344,13 @@ func (h *Host) launch(e orch.Effect, p orch.LaunchPayload, bot *bots.Bot) (map[s
 		if name == "" {
 			name = "task"
 		}
-		// A task that names its project has no cwd: its worktree starts from that project's HEAD.
-		base := h.head(cmp.Or(p.Cwd, project))
+		// A task that names its project has no cwd: its worktree starts from that project's HEAD. A bot's worker
+		// shares no checkout with the owner, so it starts from the project's default branch instead, which Prepare
+		// fetches before it branches.
+		base := ""
+		if !p.FromBot {
+			base = h.head(cmp.Or(p.Cwd, project))
+		}
 		spec.Checkout = proto.Checkout{New: &proto.NewWorktree{Name: name, Base: base, AutoName: true, ForAgent: true}}
 	case "existing_worktree":
 		spec.Checkout = proto.Checkout{Worktree: p.Worktree}
@@ -384,6 +389,7 @@ func (h *Host) Hop(session, name string) orch.Hop {
 				hop.Root = root.Agent
 			}
 			hop.From = h.botName(run.BotID)
+			hop.Project = h.botProject(*run)
 		}
 	}
 	refuse := func(e *botstore.HopError, to string) orch.Hop {
@@ -431,6 +437,28 @@ func (h *Host) HopRefused(hop orch.Hop) {
 		return
 	}
 	h.NeedsYou(hop.Root, fmt.Sprintf("%s could not hand work to %s (%s): %s", hop.Err.From, cmp.Or(hop.Err.To, "a worker"), hop.Err.Code, hop.Err.Error()))
+}
+
+// botProject is the main checkout of the project run works in: the run's, else the bot's, by the path this Mac lists
+// that project at. "" when the bot has no project or this Mac no longer lists it, and the bot must then name the repo
+// its work runs in.
+func (h *Host) botProject(run botstore.Run) string {
+	id := run.Project
+	if id == "" && h.Bots != nil {
+		if b, err := h.Bots.Bot(run.BotID); err == nil {
+			id = b.Project
+		}
+	}
+	if id == "" || h.Projects == nil {
+		return ""
+	}
+	f := h.Projects.Load()
+	for _, p := range f.Projects {
+		if f.Repos[p].ID == id {
+			return p
+		}
+	}
+	return ""
 }
 
 // botName is a bot's name for a message; its id when the store has no such bot.

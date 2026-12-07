@@ -162,6 +162,9 @@ type (
 		Bot string `json:"bot,omitempty"`
 		// BotID is the member the child runs as, by bots.id; "" under a bot parent starts a worker of its run.
 		BotID string `json:"botId,omitempty"`
+		// FromBot marks a launch a bot asked for: its worktree starts from the project's default branch, as the bot
+		// shares no checkout with its owner. A launch of the owner's own starts from the checkout they are in.
+		FromBot bool `json:"fromBot,omitempty"`
 	}
 	TurnPayload struct {
 		Text   string `json:"text"`
@@ -766,6 +769,11 @@ func delegate(st State, cmd Command, p DelegatePayload, ids *idSeq) (Decision, e
 	if p.Environment == "" && p.Project != "" {
 		project, named = p.Project, p.Project
 	}
+	// A bot's Home chat runs in its own folder, with no checkout, so the session it delegates from never says where
+	// the code work goes: a worker goes to the bot's own project, or to the one the bot names.
+	if st.Hop.Caller != nil && !handoff && p.Environment == "" && named == "" {
+		project, named = st.Hop.Project, st.Hop.Project
+	}
 	if st.Hop.Caller != nil && !handoff && project == "" {
 		return Decision{}, refuse(CodeInvalid, "You are in no project: name the repo the work runs in with project")
 	}
@@ -775,6 +783,10 @@ func delegate(st State, cmd Command, p DelegatePayload, ids *idSeq) (Decision, e
 	}
 	if isolation != "worktree" && isolation != "shared" {
 		return Decision{}, refuse(CodeInvalid, "isolation is worktree or shared")
+	}
+	// Nothing a bot starts touches a checkout somebody else works in.
+	if st.Hop.Caller != nil && !handoff && p.Isolation == "shared" {
+		return Decision{}, refuse(CodeInvalid, "A bot's worker runs in its own worktree: leave isolation out")
 	}
 	if (project == "" || p.OutsideGit && p.Environment == "") && isolation == "worktree" {
 		isolation = "shared"
@@ -817,14 +829,16 @@ func delegate(st State, cmd Command, p DelegatePayload, ids *idSeq) (Decision, e
 		d.Effects = append(d.Effects, handoffEffect(t, parent, cmp.Or(st.Hop.From, "a session of your owner's"), st.Hop.Group))
 	case running < st.Limits.PerSession && st.Running < st.Limits.PerMac:
 		t.Status = TaskStarting
-		d.Effects = append(d.Effects, launchEffect(t, parent))
+		d.Effects = append(d.Effects, launchEffect(t, parent, st.Hop.Caller != nil))
 	}
 	d.Delegations = append(d.Delegations, t)
 	d.Result = t
 	return d, nil
 }
 
-func launchEffect(t Delegation, parent Session) Effect {
+// launchEffect is the launch of task t under parent; fromBot says a bot asked for it, so its worktree starts from the
+// project's default branch instead of the checkout the parent sits in.
+func launchEffect(t Delegation, parent Session, fromBot bool) Effect {
 	checkout := "shared"
 	if t.Isolation == "worktree" {
 		checkout = "worktree"
@@ -836,7 +850,7 @@ func launchEffect(t Delegation, parent Session) Effect {
 	}
 	e := effect("launch:"+t.TaskID, EffLaunch, LaunchPayload{TaskID: t.TaskID, Parent: parent.ID, Agent: t.Agent, Model: t.Model, Effort: t.Effort, Access: t.Access,
 		Prompt: t.Brief, Title: t.Title, Project: project, Cwd: cwd, Checkout: checkout, Depth: parent.Depth + 1, CreatedBy: "agent", Rel: "subagent", Chat: true,
-		Env: t.Environment, HostProject: t.HostProject, Bot: t.Bot, BotID: t.BotID})
+		Env: t.Environment, HostProject: t.HostProject, Bot: t.Bot, BotID: t.BotID, FromBot: fromBot})
 	e.Then, e.Else = CmdDelegateStarted, CmdDelegateFailed
 	return e
 }
@@ -1088,7 +1102,7 @@ func pump(st State, cmd Command) (Decision, error) {
 		running++
 		mac++
 		d.Delegations = append(d.Delegations, c)
-		d.Effects = append(d.Effects, launchEffect(c, *st.Session))
+		d.Effects = append(d.Effects, launchEffect(c, *st.Session, st.Session.Bot != ""))
 	}
 	return d, nil
 }

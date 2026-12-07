@@ -50,12 +50,15 @@ func TestATaskThatIsNoBotsReadsAnEmptyBotID(t *testing.T) {
 	}
 }
 
-// botState is a PM bot's session mid-turn whose run sits depth hops below its chain's root.
+// botState is a PM bot's session mid-turn whose run sits depth hops below its chain's root. Its Home chat runs in the
+// bot's own folder, and its project (where its workers go) comes with the hop.
 func botState(depth int, chain ...string) State {
 	st := parentState("working", 0)
 	st.Session.Bot = "pm"
+	st.Session.Project, st.Session.Cwd = "/state/bots/bot_pm", "/state/bots/bot_pm"
 	st.Target = agents("claude")
-	st.Hop = Hop{Caller: &botstore.Run{ID: "run_pm", BotID: chain[len(chain)-1], Kind: botstore.KindChat, Chain: chain, Depth: depth}, Root: "root-agent"}
+	st.Hop = Hop{Caller: &botstore.Run{ID: "run_pm", BotID: chain[len(chain)-1], Kind: botstore.KindChat, Chain: chain, Depth: depth},
+		Root: "root-agent", Project: "/work/site"}
 	return st
 }
 
@@ -230,10 +233,11 @@ func TestABotChainIsNotCappedBySessionDepth(t *testing.T) {
 	}
 }
 
-// A bot in no project must name the repo, and the task then runs there, also when it is launched later.
+// A bot in no project must name the repo, and the task then runs there, also when it is launched later. The folder its
+// Home chat runs in is no project, so it never stands in for one.
 func TestABotInNoProjectNamesTheRepo(t *testing.T) {
 	st := botState(0, "bot_pm")
-	st.Session.Project, st.Session.Cwd = "", ""
+	st.Hop.Project = ""
 	if _, err := decide(st, NewCommand("c", CmdDelegate, "p", DelegatePayload{Agent: "claude", Brief: "x"})); AsFailure(err) == nil || AsFailure(err).Code != CodeInvalid || !strings.Contains(AsFailure(err).Message, "project") {
 		t.Fatalf("a bot in no project naming none: %v", err)
 	}
@@ -244,8 +248,63 @@ func TestABotInNoProjectNamesTheRepo(t *testing.T) {
 	if got := d.Delegations[0]; got.HostProject != "/work/site" || got.Isolation != "worktree" {
 		t.Errorf("task = %+v", got)
 	}
-	if p := launchPayload(t, launchEffect(d.Delegations[0], *st.Session)); p.Project != "/work/site" || p.Cwd != "" || p.Checkout != "worktree" {
+	if p := launchPayload(t, launchEffect(d.Delegations[0], *st.Session, true)); p.Project != "/work/site" || p.Cwd != "" || p.Checkout != "worktree" {
 		t.Errorf("launch = %+v", p)
+	}
+}
+
+// A bot that names no project sends its worker to its own project, not to the folder its Home chat runs in, and the
+// task records it, so a worker launched later from the queue goes to the same repo.
+func TestABotsWorkerGoesToTheBotsProjectNotTheFolderItsChatRunsIn(t *testing.T) {
+	st := botState(0, "bot_pm")
+	d, err := decide(st, NewCommand("c", CmdDelegate, "p", DelegatePayload{Agent: "claude", Brief: "Build the form"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := d.Delegations[0]; got.HostProject != "/work/site" || got.Isolation != "worktree" {
+		t.Fatalf("task = %+v, want the bot's project and its own worktree", got)
+	}
+	if p := launchPayload(t, d.Effects[0]); p.Project != "/work/site" || p.Cwd != "" || p.Checkout != "worktree" {
+		t.Fatalf("launch = %+v, want the bot's project and no cwd of the chat's folder", p)
+	}
+	// A project the bot names itself still wins over its own.
+	d, err = decide(st, NewCommand("c", CmdDelegate, "p", DelegatePayload{Agent: "claude", Brief: "x", Project: "/work/other"}))
+	if err != nil || d.Delegations[0].HostProject != "/work/other" {
+		t.Fatalf("a named project: %+v, %v", d.Delegations, err)
+	}
+}
+
+// A worker a bot asked for starts from its project's default branch, which the launch marks; a launch of the owner's
+// own keeps starting from the checkout they are in.
+func TestAWorkerABotAskedForStartsFromTheProjectsDefaultBranch(t *testing.T) {
+	d, err := decide(botState(0, "bot_pm"), NewCommand("c", CmdDelegate, "p", DelegatePayload{Agent: "claude", Brief: "x"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p := launchPayload(t, d.Effects[0]); !p.FromBot {
+		t.Fatalf("launch = %+v, want fromBot so the worktree starts from the default branch", p)
+	}
+	own, err := decide(parentState("working", 0), NewCommand("c", CmdDelegate, "p", DelegatePayload{Agent: "codex", Brief: "x"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p := launchPayload(t, own.Effects[0]); p.FromBot {
+		t.Fatalf("a session of the owner's = %+v, want fromBot unset", p)
+	}
+}
+
+// A bot's worker always gets a worktree of its own: it may not ask to run in the project's checkout, which is the
+// owner's. A hand-off still runs in the receiving bot's Home chat.
+func TestABotsWorkerIsRefusedTheProjectsOwnCheckout(t *testing.T) {
+	st := botState(0, "bot_pm")
+	_, err := decide(st, NewCommand("c", CmdDelegate, "p", DelegatePayload{Agent: "claude", Brief: "x", Isolation: "shared"}))
+	if f := AsFailure(err); f == nil || f.Code != CodeInvalid || !strings.Contains(f.Message, "its own worktree") {
+		t.Fatalf("a bot asking for a shared checkout: %v", err)
+	}
+	st.Hop.Target, st.Hop.From = "bot_qa", "PM"
+	d, err := decide(st, NewCommand("c", CmdDelegate, "p", DelegatePayload{Agent: "claude", Brief: "x", Bot: "QA", Isolation: "shared"}))
+	if err != nil || d.Delegations[0].Isolation != IsolationHome {
+		t.Fatalf("a hand-off = %+v, %v; want the receiving bot's Home chat", d.Delegations, err)
 	}
 }
 
