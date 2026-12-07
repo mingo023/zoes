@@ -691,7 +691,13 @@ func (h *Host) BotStore() *botstore.Store { return h.Bots }
 
 func (h *Host) Board() mcp.Board { return h.Tickets }
 
-func (h *Host) BotProject(botID string) string { return h.botProject(botstore.Run{BotID: botID}) }
+// BotProject falls back to the bot's own project because a Home run's Project is the bot's folder, not a project id.
+func (h *Host) BotProject(run botstore.Run) string {
+	if p := h.botProject(run); p != "" {
+		return p
+	}
+	return h.botProject(botstore.Run{BotID: run.BotID})
+}
 
 func (h *Host) PR(ctx context.Context, tree string) *proto.PR {
 	if h.PRs == nil {

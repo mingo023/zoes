@@ -60,8 +60,9 @@ type Host interface {
 	EndHome(ctx context.Context, botID string) error
 	// Board is where bots file tickets; nil on a host with no Board.
 	Board() Board
-	// BotProject is the main checkout of bot botID's project, "" when it has none this Mac lists.
-	BotProject(botID string) string
+	// BotProject is the main checkout of the project run works in, else of its bot's project; "" when this Mac lists
+	// neither.
+	BotProject(run botstore.Run) string
 }
 
 // Board is the Board's tickets, as bots file and read them.

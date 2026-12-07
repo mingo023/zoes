@@ -1,8 +1,10 @@
 package mcp
 
 import (
+	"cmp"
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 
@@ -75,16 +77,19 @@ func fileTicket(_ context.Context, c *Call) (any, error) {
 	if b.CodeWork == botstore.CodeNever {
 		return nil, fail(orch.CodeForbidden, "Your owner set you never to file tickets. Tell them in chat what needs changing.")
 	}
-	folder := c.Host.BotProject(b.ID)
+	folder := c.Host.BotProject(run)
 	if folder == "" {
 		return nil, fail(orch.CodeInvalid, "You have no project on this Mac to file into. Ask the owner to set one in Soul & skills.")
 	}
 	t, filed, err := tickets.File(board.Filing{BotID: b.ID, BotName: b.Name, RunAt: run.CreatedAt, Title: a.Title, Prompt: a.Prompt,
 		Provider: ticketProvider(c), Folder: folder, Queue: b.CodeWork == botstore.CodeQueued, Cap: b.OpenAtOnce}, time.Now())
 	var many board.TooMany
+	var open board.AlreadyOpen
 	switch {
 	case errors.As(err, &many):
 		return nil, fail(orch.CodeConflict, many.Error())
+	case errors.As(err, &open):
+		return nil, fail(orch.CodeConflict, open.Error())
 	case errors.Is(err, board.ErrInvalid):
 		return nil, fail(orch.CodeInvalid, "A ticket needs a title of at most 255 characters and a prompt")
 	case err != nil:
@@ -138,6 +143,7 @@ func listMyTickets(_ context.Context, c *Call) (any, error) {
 		}
 		open = append(open, myTicket{Number: t.Number, Title: t.Title, State: t.State, Status: t.Status})
 	}
+	slices.SortStableFunc(closed, func(x, y proto.Ticket) int { return cmp.Compare(x.ClosedAt, y.ClosedAt) })
 	recent := []myTicket{}
 	for i := len(closed) - 1; i >= 0 && len(recent) < closedShown; i-- {
 		t := closed[i]

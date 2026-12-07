@@ -26,6 +26,13 @@ func (e TooMany) Error() string {
 	return fmt.Sprintf("You have %d open tickets, the most you may have. Tell the owner in chat instead of filing another.", e.Open)
 }
 
+// AlreadyOpen is a filing whose ticket is open already but whose prompt is too long to go on it as a comment.
+type AlreadyOpen struct{ Number int64 }
+
+func (e AlreadyOpen) Error() string {
+	return fmt.Sprintf("You already have this open as ticket #%d, and your prompt is too long for a comment. Add only what is new with comment_ticket, in at most %d bytes.", e.Number, proto.MaxTicketComment)
+}
+
 // File adds f as a ticket and gives it with true. An open ticket the same bot filed under the same title, ignoring
 // case, takes f's prompt as a comment instead, and is given with false: one ticket per problem.
 func (s *Store) File(f Filing, now time.Time) (proto.Ticket, bool, error) {
@@ -62,6 +69,9 @@ func (s *Store) File(f Filing, now time.Time) (proto.Ticket, bool, error) {
 	})
 	if err != nil || filed {
 		return t, filed, err
+	}
+	if len(f.Prompt) > proto.MaxTicketComment {
+		return t, false, AlreadyOpen{Number: t.Number}
 	}
 	return t, false, s.Comment(t.ID, terminal.NewID(), f.BotName, f.Prompt, nil, now)
 }

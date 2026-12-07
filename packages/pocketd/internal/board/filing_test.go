@@ -2,6 +2,7 @@ package board
 
 import (
 	"errors"
+	"strings"
 	"testing"
 
 	"pocketd/internal/proto"
@@ -86,5 +87,20 @@ func TestAClosedTicketWithTheSameTitleIsNoReasonNotToFileAgain(t *testing.T) {
 	second, filed, err := s.File(filing("Fix flaky login test", false), at)
 	if err != nil || !filed || second.ID == first.ID {
 		t.Fatalf("File = %v, %v", filed, err)
+	}
+}
+
+func TestAPromptTooLongForACommentOnTheOpenTicketSaysWhichTicketItIs(t *testing.T) {
+	s := openNew(t)
+	f := filing("Fix flaky login test", false)
+	f.Prompt = strings.Repeat("x", proto.MaxTicketComment+1)
+	first, _, err := s.File(f, at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, filed, err := s.File(f, at)
+	var open AlreadyOpen
+	if filed || !errors.As(err, &open) || open.Number != first.Number {
+		t.Fatalf("File again = %v, %v; want AlreadyOpen #%d", filed, err, first.Number)
 	}
 }

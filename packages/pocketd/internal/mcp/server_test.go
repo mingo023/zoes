@@ -125,7 +125,7 @@ func (h *host) Board() Board {
 	}
 	return h.board
 }
-func (h *host) BotProject(string) string { return h.project }
+func (h *host) BotProject(botstore.Run) string { return h.project }
 func (h *host) EndHome(_ context.Context, botID string) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
