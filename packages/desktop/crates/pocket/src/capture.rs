@@ -1521,8 +1521,8 @@ const STEPS: [(&str, Step); 424] = [
     ("pr-draft", |d, _, cx| reshape_shown_pr(d, cx, |pr| pr.draft = true)),
     ("pr-long-names", |d, _, cx| {
         reshape_shown_pr(d, cx, |pr| {
-            pr.author = "hodfords-ming-be".into();
-            pr.url = "https://github.com/acme/employer-backend/pull/34".into();
+            pr.author = "maplewood-dev-01".into();
+            pr.url = "https://github.com/acme/payments-service/pull/34".into();
         })
     }),
     ("panel-narrowest", |d, _, _| d.widths[crate::desktop::chrome::Column::Sessions as usize] = Some(crate::sidebar::panel::MIN)),
