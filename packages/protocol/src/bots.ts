@@ -18,6 +18,10 @@ export const CODE_CHAIN_LOOP = "chain_loop";
 export const CodeWork = Schema.Literal("never", "todo", "queued");
 export type CodeWork = typeof CodeWork.Type;
 
+/** A change to a ticket a bot filed that can wake it. */
+export const TicketWake = Schema.Literal("merged", "failed", "closed");
+export type TicketWake = typeof TicketWake.Type;
+
 /**
  * A bot: a named agent with its own soul, memory and mode. `project` is the project's path, absent for a bot of no
  * project. `access` is its mode (ask, edits, auto, full), a plain string so a mode added later never breaks a decode.
@@ -45,6 +49,8 @@ export const BotInfo = Schema.Struct({
   /** Where a ticket the bot files lands; `openAtOnce` caps its open tickets. */
   codeWork: Schema.optional(CodeWork),
   openAtOnce: Schema.optional(Schema.Int),
+  /** The changes to a ticket it filed that don't wake it. */
+  ticketQuiet: Schema.optional(Schema.Array(TicketWake)),
 });
 export type BotInfo = typeof BotInfo.Type;
 
@@ -94,6 +100,7 @@ export const BotPatch = Schema.Struct({
   disallowedTools: Schema.optional(Schema.Array(Schema.String)),
   codeWork: Schema.optional(CodeWork),
   openAtOnce: Schema.optional(Schema.Int.pipe(Schema.between(1, 12))),
+  ticketQuiet: Schema.optional(Schema.Array(TicketWake)),
 });
 export type BotPatch = typeof BotPatch.Type;
 

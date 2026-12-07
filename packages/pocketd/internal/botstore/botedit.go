@@ -11,7 +11,7 @@ import (
 // Tools: a pointer to a nil list gives the bot every built-in tool again, a pointer to an empty list none.
 type BotPatch struct {
 	Name, Project, Model, Effort, Access, GitHubIdentity, Avatar, CodeWork *string
-	Tools, DisallowedTools, Askers                                         *[]string
+	Tools, DisallowedTools, Askers, QuietTicketChanges                     *[]string
 	Paused                                                                 *bool
 	OpenAtOnce                                                             *int
 }
@@ -49,9 +49,9 @@ func (s *Store) UpdateBot(id string, p BotPatch) (Bot, error) {
 		if taken {
 			return ErrNameTaken
 		}
-		return updateOne(s.db, `UPDATE bots SET name = ?, project_id = ?, model = ?, effort = ?, tools = ?, disallowed_tools = ?, access = ?, github_identity = ?, askers = ?, avatar = ?, paused = ?, code_work = ?, open_at_once = ? WHERE id = ?`,
+		return updateOne(s.db, `UPDATE bots SET name = ?, project_id = ?, model = ?, effort = ?, tools = ?, disallowed_tools = ?, access = ?, github_identity = ?, askers = ?, avatar = ?, paused = ?, code_work = ?, open_at_once = ?, ticket_quiet = ? WHERE id = ?`,
 			b.Name, null(b.Project), null(b.Model), b.Effort, nullList(b.Tools), jsonList(b.DisallowedTools), b.Access,
-			null(b.GitHubIdentity), jsonList(b.Askers), b.Avatar, b.Paused, b.CodeWork, b.OpenAtOnce, b.ID)
+			null(b.GitHubIdentity), jsonList(b.Askers), b.Avatar, b.Paused, b.CodeWork, b.OpenAtOnce, jsonList(b.QuietTicketChanges), b.ID)
 	})
 	if err != nil {
 		return Bot{}, err
@@ -67,7 +67,7 @@ func patched(b Bot, p BotPatch) (Bot, error) {
 			*dst = *v
 		}
 	}
-	for dst, v := range map[*[]string]*[]string{&b.Tools: p.Tools, &b.DisallowedTools: p.DisallowedTools, &b.Askers: p.Askers} {
+	for dst, v := range map[*[]string]*[]string{&b.Tools: p.Tools, &b.DisallowedTools: p.DisallowedTools, &b.Askers: p.Askers, &b.QuietTicketChanges: p.QuietTicketChanges} {
 		if v != nil {
 			*dst = *v
 		}
@@ -94,6 +94,11 @@ func checkBot(b Bot) error {
 	}
 	if b.OpenAtOnce < 1 || b.OpenAtOnce > MaxOpenAtOnce {
 		return fmt.Errorf("a bot keeps 1 to %d tickets open, not %d", MaxOpenAtOnce, b.OpenAtOnce)
+	}
+	for _, w := range b.QuietTicketChanges {
+		if !slices.Contains(TicketWakeKinds, w) {
+			return fmt.Errorf("%q isn't a ticket change a bot can be woken by", w)
+		}
 	}
 	if b.Name == "" {
 		return errors.New("a bot needs a name")

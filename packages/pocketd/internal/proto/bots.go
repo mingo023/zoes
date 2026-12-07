@@ -44,10 +44,15 @@ type BotInfo struct {
 	// CodeWork is where a ticket the bot files lands: never, todo or queued. OpenAtOnce caps its open tickets.
 	CodeWork   string `json:"codeWork,omitempty"`
 	OpenAtOnce int    `json:"openAtOnce,omitempty"`
+	// TicketQuiet are the changes to a ticket it filed that don't wake it, of TicketWakeKinds.
+	TicketQuiet []string `json:"ticketQuiet,omitempty"`
 }
 
 // CodeWorks are where a ticket a bot files may land: never filed, To do, or Queued.
 var CodeWorks = []string{"never", "todo", "queued"}
+
+// TicketWakeKinds are the changes to a ticket a bot filed that can wake it.
+var TicketWakeKinds = botstore.TicketWakeKinds
 
 // MaxOpenAtOnce bounds the open tickets a bot may have filed.
 const MaxOpenAtOnce = 12
@@ -166,6 +171,7 @@ type BotPatch struct {
 	DisallowedTools *[]string `json:"disallowedTools,omitempty"`
 	CodeWork        *string   `json:"codeWork,omitempty"`
 	OpenAtOnce      *int      `json:"openAtOnce,omitempty"`
+	TicketQuiet     *[]string `json:"ticketQuiet,omitempty"`
 }
 
 // GroupPatch is group.update's change; a nil field stays as it is. Members replaces the list in order. A group's

@@ -28,6 +28,7 @@ import (
 	"pocketd/internal/board"
 	"pocketd/internal/bots"
 	"pocketd/internal/botstore"
+	"pocketd/internal/botwake"
 	"pocketd/internal/broker"
 	"pocketd/internal/cliskill"
 	"pocketd/internal/cloud"
@@ -544,6 +545,7 @@ func serve(sock, handed string) error {
 	go scheduler.Run(ctx)
 	go o.run(ctx)
 	go boardScheduler.Run(ctx)
+	go (&botwake.Watcher{Tickets: tickets, Bots: botStore, Wake: o.host.WakeBot}).Run(ctx)
 	phones, err := reach.Listen(cfg.Port, cfg.Listen, ws)
 	if err != nil {
 		return err
