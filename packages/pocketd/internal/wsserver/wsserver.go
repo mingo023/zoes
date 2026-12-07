@@ -181,6 +181,9 @@ type conn struct {
 	stopRegistry func()
 	stopTeams    func()
 	stopBots     func()
+	// memoryBots are the bots whose bot.memory this conn asked for: the bots feed sends each again after a change.
+	memoryMu   sync.Mutex
+	memoryBots map[string]bool
 
 	stopAutomations func()
 	stopBoard       func()
@@ -742,6 +745,8 @@ func (c *conn) dispatch(m proto.ClientMessage) error {
 		return c.botVerb(m)
 	case "bot.connector.set", "bot.connector.delete":
 		return c.connectorVerb(m)
+	case "bot.memory", "bot.memory.set", "bot.memory.undo":
+		return c.memoryVerb(m)
 	case "group.create", "group.update", "group.delete":
 		return c.groupVerb(m)
 	case "template.list", "template.save", "template.delete":

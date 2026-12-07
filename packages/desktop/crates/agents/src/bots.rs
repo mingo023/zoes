@@ -11,8 +11,11 @@ pub const UNKNOWN_BOT: &str = "unknown_bot";
 pub const STALE_FILE: &str = "stale_file";
 pub const DRAFT_GONE: &str = "draft_gone";
 pub const OWN_LOGIN_NOT_ACKNOWLEDGED: &str = "own_login_not_acknowledged";
+pub const UNKNOWN_FACT: &str = "unknown_fact";
+pub const UNKNOWN_MEMORY_ENTRY: &str = "unknown_memory_entry";
+pub const NOT_UNDOABLE: &str = "not_undoable";
 /// The codes only a bots.v2 verb is refused with, so an error carrying one is a bot reply whatever its id.
-const CODES: [&str; 5] = [BOT_EXISTS, UNKNOWN_BOT, STALE_FILE, DRAFT_GONE, OWN_LOGIN_NOT_ACKNOWLEDGED];
+const CODES: [&str; 8] = [BOT_EXISTS, UNKNOWN_BOT, STALE_FILE, DRAFT_GONE, OWN_LOGIN_NOT_ACKNOWLEDGED, UNKNOWN_FACT, UNKNOWN_MEMORY_ENTRY, NOT_UNDOABLE];
 
 /// A bot as pocketd's `bot.list` sends it.
 #[derive(Deserialize, Default, Clone, Debug, PartialEq)]
@@ -123,6 +126,46 @@ pub struct Skill {
     pub approved: bool,
 }
 
+/// One fact of a bot's memory, a line of its MEMORY.md unless archived. `state` is new, kept or archived.
+#[derive(Deserialize, Default, Clone, Debug, PartialEq)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Fact {
+    pub id: String,
+    pub text: String,
+    pub state: String,
+    pub source: FactSource,
+    pub created_at: i64,
+    pub changed_at: i64,
+}
+
+/// Where a fact came from: `kind` is chat, run, ticket, bot (another bot) or owner; `label` names it.
+#[derive(Deserialize, Default, Clone, Debug, PartialEq)]
+#[serde(default)]
+pub struct FactSource {
+    pub kind: String,
+    pub label: String,
+}
+
+/// One change to a fact; `undoable` while it is the latest change to its fact.
+#[derive(Deserialize, Default, Clone, Debug, PartialEq)]
+#[serde(default, rename_all = "camelCase")]
+pub struct MemoryEntry {
+    pub id: String,
+    pub fact_id: String,
+    pub change: String,
+    pub actor: String,
+    pub text: String,
+    pub at: i64,
+    pub undoable: bool,
+}
+
+/// A bot's facts and its latest changes, newest first, as its last `bot.memory` said.
+#[derive(Default, Clone, Debug, PartialEq)]
+pub struct Memory {
+    pub facts: Vec<Fact>,
+    pub history: Vec<MemoryEntry>,
+}
+
 /// A file in a bot's folder as pocketd last read or wrote it; `revision` is what a write must name as its base.
 #[derive(Default, Clone, Debug, PartialEq)]
 pub struct BotFile {
@@ -198,6 +241,8 @@ pub struct Roster {
     pub drafts: Vec<Draft>,
     /// Each bot's skills as its last `bot.skills` said, by bot id.
     pub skills: HashMap<String, Vec<Skill>>,
+    /// The memory of each bot asked for, by bot id.
+    pub memory: HashMap<String, Memory>,
     /// The bot files read or written, by bot id and path.
     pub files: HashMap<(String, String), BotFile>,
     /// Whether a `bot.list` came yet, so no bots can tell empty from not loaded.
@@ -218,6 +263,8 @@ struct Frame {
     drafts: Vec<WireDraft>,
     bot_id: String,
     skills: Vec<Skill>,
+    facts: Vec<Fact>,
+    history: Vec<MemoryEntry>,
     path: String,
     content: String,
     revision: String,
@@ -228,7 +275,7 @@ struct Frame {
 
 /// The event a bots.v2 frame of type `kind` makes, or none when it is no bots.v2 frame.
 pub(crate) fn decode(kind: &str, raw: &str) -> Option<Event> {
-    if !matches!(kind, "bot.list" | "draft.list" | "bot.skills" | "bot.file" | "ack" | "error") {
+    if !matches!(kind, "bot.list" | "draft.list" | "bot.skills" | "bot.memory" | "bot.file" | "ack" | "error") {
         return None;
     }
     let f: Frame = serde_json::from_str(raw).ok()?;
@@ -236,6 +283,7 @@ pub(crate) fn decode(kind: &str, raw: &str) -> Option<Event> {
         "bot.list" => Some(Event::BotList(f.bots.into_iter().map(BotInfo::with_ticket_defaults).collect())),
         "draft.list" => Some(Event::DraftList(f.drafts.into_iter().map(Draft::from).collect())),
         "bot.skills" => Some(Event::BotSkills { bot: f.bot_id, skills: f.skills }),
+        "bot.memory" => Some(Event::BotMemory { bot: f.bot_id, memory: Memory { facts: f.facts, history: f.history } }),
         "bot.file" => Some(Event::BotFile { request: f.id, file: BotFile { bot_id: f.bot_id, path: f.path, content: f.content, revision: f.revision } }),
         "ack" if f.id.starts_with(BOT) => Some(Event::BotDone(f.id)),
         "error" if f.id.starts_with(BOT) || CODES.contains(&f.code.as_str()) => {
@@ -314,6 +362,15 @@ mod tests {
             panic!("no file")
         };
         assert_eq!((request.as_str(), file.path.as_str(), file.revision.as_str()), ("botreq-3", "SOUL.md", "r2"));
+    }
+
+    #[test]
+    fn a_bot_memory_carries_its_facts_and_which_changes_can_be_undone() {
+        let Some(Event::BotMemory { bot, memory }) = decoded(golden_text!("server/bot_memory.json")) else { panic!("no memory") };
+        assert_eq!((bot.as_str(), memory.facts.len()), ("bot-1", 2));
+        assert_eq!((memory.facts[0].state.as_str(), memory.facts[0].source.label.as_str()), ("new", "run Dec 1 9:00"));
+        let undoable: Vec<bool> = memory.history.iter().map(|e| e.undoable).collect();
+        assert_eq!(undoable, [true, true, false]);
     }
 
     #[test]

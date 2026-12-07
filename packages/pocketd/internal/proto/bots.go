@@ -384,3 +384,62 @@ func NewTemplateList(id string, ts []TemplateInfo) TemplateList {
 	}
 	return TemplateList{"template.list", id, out}
 }
+
+// The bot.memory error codes: bot.memory.set names a fact that is gone, bot.memory.undo a change that is gone or isn't
+// the latest change to its fact.
+const (
+	CodeUnknownFact        = "unknown_fact"
+	CodeUnknownMemoryEntry = "unknown_memory_entry"
+	CodeNotUndoable        = "not_undoable"
+)
+
+// FactStates are the states bot.memory.set may move a fact to; a fact the bot saves starts "new".
+var FactStates = []string{"kept", "archived"}
+
+// MemorySource is where a fact came from (chat, run, ticket, bot for another bot, owner) and how to name it.
+type MemorySource struct {
+	Kind  string `json:"kind"`
+	Label string `json:"label"`
+}
+
+// MemoryFact is one line of a bot's MEMORY.md, or an archived one it no longer reads. State is new, kept or archived.
+type MemoryFact struct {
+	ID        string       `json:"id"`
+	Text      string       `json:"text"`
+	State     string       `json:"state"`
+	Source    MemorySource `json:"source"`
+	CreatedAt int64        `json:"createdAt"`
+	ChangedAt int64        `json:"changedAt"`
+}
+
+// MemoryEntry is one change to a fact: added, kept, archived, edited or forgotten, by the bot or the owner. Text is
+// the fact after it (before it, for a forget). Undoable is whether it is the latest change to its fact.
+type MemoryEntry struct {
+	ID       string `json:"id"`
+	FactID   string `json:"factId"`
+	Change   string `json:"change"`
+	Actor    string `json:"actor"`
+	Text     string `json:"text"`
+	At       int64  `json:"at"`
+	Undoable bool   `json:"undoable"`
+}
+
+// BotMemory is a bot's facts, newest first, and its latest changes, newest first. It answers bot.memory (ID is its
+// request id) and is sent again, with no ID, after each change to that bot's memory.
+type BotMemory struct {
+	Type    string        `json:"type"`
+	ID      string        `json:"id,omitempty"`
+	BotID   string        `json:"botId"`
+	Facts   []MemoryFact  `json:"facts"`
+	History []MemoryEntry `json:"history"`
+}
+
+func NewBotMemory(id, botID string, facts []MemoryFact, history []MemoryEntry) BotMemory {
+	if facts == nil {
+		facts = []MemoryFact{}
+	}
+	if history == nil {
+		history = []MemoryEntry{}
+	}
+	return BotMemory{"bot.memory", id, botID, facts, history}
+}

@@ -42,7 +42,7 @@ func (c *conn) botsFeed(caps []string) {
 	}()
 }
 
-// pushBots sends both lists whole, then each bot's skills. A list read that fails sends neither; the next change tries again.
+// pushBots sends both lists whole, then each bot's skills, and the memory of each bot the conn asked for. A list read that fails sends neither; the next change tries again.
 func (c *conn) pushBots() {
 	bs, err := c.s.Bots.Bots()
 	if err != nil {
@@ -82,6 +82,7 @@ func (c *conn) pushBots() {
 	}
 	c.pushTemplates("")
 	c.pushDrafts()
+	c.pushMemories()
 }
 
 // projectPaths maps each listed project's id to its path.

@@ -12,7 +12,7 @@ A skill is a way of working you load when it fits, written as a `SKILL.md`. Your
 - The owner says "do it this way next time", "always …" or "never …" about how you do a task.
 - You did the same steps a third time.
 
-Not for facts (a URL, a ticket, whom to ask): those go in MEMORY.md. Not for who you are or what you never do: that is your soul.
+Not for facts (a URL, a ticket, whom to ask): save those with `remember`, into MEMORY.md. Not for who you are or what you never do: that is your soul.
 
 ## Draft it
 

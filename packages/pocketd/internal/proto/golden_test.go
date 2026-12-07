@@ -209,6 +209,15 @@ var serverGolden = map[string]any{
 	"bot_file_new":       NewBotFile("r2", "bot-1", "skills/seo/SKILL.md", "", ""),
 	"bot_skills":         NewBotSkills("bot-1", []SkillInfo{{Name: "weekly-report", Sha: "a1b2", Approved: true}, {Name: "crawl", Sha: "c3d4"}}),
 	"bot_skills_empty":   NewBotSkills("bot-2", nil),
+	"bot_memory": NewBotMemory("m1", "bot-1", []MemoryFact{
+		{ID: "mem-2", Text: "login.spec.ts is flaky: about 1 run in 6 on main", State: "new", Source: MemorySource{Kind: "run", Label: "run Dec 1 9:00"}, CreatedAt: 3, ChangedAt: 3},
+		{ID: "mem-1", Text: "Never merge without asking", State: "kept", Source: MemorySource{Kind: "chat", Label: "home chat"}, CreatedAt: 1, ChangedAt: 2},
+	}, []MemoryEntry{
+		{ID: "mch-3", FactID: "mem-2", Change: "added", Actor: "bot", Text: "login.spec.ts is flaky: about 1 run in 6 on main", At: 3, Undoable: true},
+		{ID: "mch-2", FactID: "mem-1", Change: "kept", Actor: "owner", Text: "Never merge without asking", At: 2, Undoable: true},
+		{ID: "mch-1", FactID: "mem-1", Change: "added", Actor: "bot", Text: "Never merge without asking", At: 1},
+	}),
+	"bot_memory_empty": NewBotMemory("", "bot-2", nil, nil),
 	"draft_list": NewDraftList([]DraftInfo{
 		{ID: "drf-1", Kind: DraftSkill, ProposerBotID: "bot-1", Status: DraftOpen, Why: "You asked for this twice",
 			DraftBody: DraftBody{Skill: &SkillDraft{Name: "weekly-report", Body: "Every Monday, list the pages that fell."}}, CreatedAt: 1, ExpiresAt: 1209600001},

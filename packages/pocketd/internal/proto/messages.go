@@ -140,6 +140,9 @@ type ClientMessage struct {
 	// Name is the connector's name.
 	Config  json.RawMessage
 	Secrets map[string]string
+	// bot.memory.set's fact and its one change: FactState, Text or Forget. bot.memory.undo names its change in EntryID.
+	FactID, FactState string
+	Forget            bool
 
 	// cloud.login's optional api base URL.
 	API string

@@ -211,6 +211,11 @@ pub enum Event {
         bot: String,
         skills: Vec<crate::bots::Skill>,
     },
+    /// Bot `bot`'s memory, sent whole.
+    BotMemory {
+        bot: String,
+        memory: crate::bots::Memory,
+    },
     /// A bot file, answering the `bot.file.read` or `bot.file.write` sent as `request`.
     BotFile {
         request: String,
