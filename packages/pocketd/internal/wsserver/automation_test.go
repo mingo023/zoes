@@ -150,3 +150,48 @@ func TestTheOwnerTurningAnAutomationOnIsRecordedAndASaveKeepsItsBot(t *testing.T
 		t.Fatalf("new: %+v", all)
 	}
 }
+
+// The owner adds a wake to a bot: a new automation may name the bot it runs as, if that bot is here.
+func TestANewAutomationCanBeABotsWakeButNotOneOfABotThatIsGone(t *testing.T) {
+	var autos *automation.Store
+	var bot botstore.Bot
+	project := t.TempDir()
+	_, _, p := local(t, peer.OwnerOf(1), func(s *Server) {
+		db := dbtest.Open(t, filepath.Join(t.TempDir(), "pocketd.db"))
+		reg, err := registry.Open(db)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := reg.AddProject(project, nil); err != nil {
+			t.Fatal(err)
+		}
+		tickets, err := board.Open(db, reg.Load)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if autos, err = automation.Open(db, reg.Load); err != nil {
+			t.Fatal(err)
+		}
+		bots := botstore.Open(db, filepath.Join(t.TempDir(), "state"), func(string) error { return nil })
+		if bot, err = bots.CreateBot(botstore.Bot{Name: "CI Watch"}, []byte("soul"), nil, 1); err != nil {
+			t.Fatal(err)
+		}
+		s.Board, s.Automations, s.Registry, s.Bots = tickets, autos, reg, bots
+		s.Scheduler = &automation.Scheduler{Store: autos, Now: time.Now}
+		s.Projects = func() []proto.Project { return []proto.Project{{Path: project}} }
+	})
+	p.send(helloWithBoardAndAutomations)
+	form := `"provider":"claude","name":"Weekdays at 9:00","prompt":"Check CI.","enabled":true,"schedule":{"kind":"interval","everyMin":60},"folder":` + q(project)
+	p.send(`{"type":"automation.save","id":"s1","automation":{"botId":` + q(bot.ID) + `,` + form + `}}`)
+	if m := p.answer("s1"); m["type"] != "ack" {
+		t.Fatalf("save: %v", m)
+	}
+	p.send(`{"type":"automation.save","id":"s2","automation":{"botId":"bot_gone",` + form + `}}`)
+	if m := p.answer("s2"); m["type"] != "error" {
+		t.Fatalf("a gone bot's wake: %v", m)
+	}
+	all, _ := autos.Snapshot()
+	if len(all) != 1 || all[0].BotID != bot.ID {
+		t.Fatalf("automations = %+v, want one wake of %s", all, bot.ID)
+	}
+}

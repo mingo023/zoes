@@ -21,6 +21,8 @@ export const AutomationDraft = Schema.Struct({
   base: Schema.optional(Schema.String),
   model: Schema.optional(Schema.String),
   effort: Schema.optional(Schema.String),
+  /** On a new automation, the bot it is a wake of; an edit keeps the bot it has. */
+  botId: Schema.optional(Schema.String),
 });
 
 export const Automation = Schema.Struct({
