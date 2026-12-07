@@ -4,7 +4,7 @@ use super::selectable::selectable;
 use crate::add_to_chat::{Body, split_quotes};
 use crate::composer::element_card::element_card;
 use crate::composer::elements::heading_parts;
-use crate::composer::file_card::file_card;
+use crate::composer::file_card::{file_card, sent_image};
 use crate::composer::rich::highlight;
 use crate::composer::{Sent, split_attachments};
 use chat::rich::Style;
@@ -22,9 +22,7 @@ const TEXT_SIZE: f32 = 14.5;
 /// A bubble's widest, of the reading width.
 const WIDTH: f32 = 0.78;
 /// A sent image's box; the image keeps its shape inside it.
-const IMAGE_H: f32 = 200.;
 const IMAGE_MAX_W: f32 = 320.;
-const IMAGE_RADIUS: f32 = 12.;
 
 /// A mention's `@` and the gap after it, which its icon covers; two narrow spaces, as one leaves the icon touching the name.
 const SLOT: &str = "@\u{202F}\u{202F}";
@@ -119,7 +117,8 @@ pub(super) fn styled(id: &str, text: &str, found: &[(Range<usize>, Hsla)]) -> Di
             let line = layout.line_height();
             let span =
                 |r: &Range<usize>| Some(Bounds::from_corners(layout.position_for_index(r.start)?, layout.position_for_index(r.end)? + point(px(0.), line)));
-            for pill in pills.iter().filter_map(&span) {
+            let bounds = |r: &Range<usize>| pill_bounds(layout.position_for_index(r.start)?, layout.position_for_index(r.end)?, line);
+            for pill in pills.iter().filter_map(bounds) {
                 paint_pill(pill, line, window, cx);
             }
             for shade in code
@@ -151,11 +150,14 @@ pub(super) fn shown_text(prompt: &str) -> String {
     shown(split_attachments(typed(prompt)).text).text
 }
 
+/// Where the pill from `start` to `end` goes, unless it wraps. Compares the two `y`s, as `(y + line) - y` can round past `line`
+/// at a zoom.
+fn pill_bounds(start: Point<Pixels>, end: Point<Pixels>, line: Pixels) -> Option<Bounds<Pixels>> {
+    (start.y == end.y).then(|| Bounds::new(start, size(end.x - start.x, line)))
+}
+
 /// A skill's pill over `span`, sized as the composer's 20px pill on its 22px line.
 fn paint_pill(span: Bounds<Pixels>, line: Pixels, window: &mut Window, cx: &mut App) {
-    if span.size.height > line {
-        return;
-    }
     let ink = Hsla::from(COMMAND);
     let height = line * (20. / 22.);
     let pill = Bounds::new(point(span.left(), span.center().y - height / 2.), size(span.size.width, height));
@@ -315,12 +317,6 @@ pub(super) fn bubble(
     let text = text.to_string();
     let attached = (!images.is_empty() || !files.is_empty() || !elements.is_empty()).then(|| {
         let fit = IMAGE_MAX_W.min(width * WIDTH - 2.);
-        let placeholder = || div().w(px(IMAGE_H * 0.75)).h_full().rounded(px(IMAGE_RADIUS)).bg(FILL_3).into_any_element();
-        // `img` takes its shape as its aspect ratio, so a max width also caps its height and a wide image shrinks to fit.
-        let picture = move |path: PathBuf| img(path).h(px(IMAGE_H)).max_w(px(fit)).rounded(px(IMAGE_RADIUS)).with_loading(placeholder);
-        let tile = |path: PathBuf| {
-            div().flex_none().rounded(px(IMAGE_RADIUS + 1.)).border_1().border_color(hairline(0.10)).child(picture(path).with_fallback(placeholder))
-        };
         let card = |(i, path): (usize, &str)| file_card(SharedString::from(format!("{id}-file-{i}")), Path::new(path));
         let element = |(i, heading): (usize, &str)| {
             let (number, host, title) = heading_parts(heading);
@@ -333,7 +329,7 @@ pub(super) fn bubble(
             .justify_end()
             .items_end()
             .gap(px(8.))
-            .children(images.into_iter().map(|path| tile(image_source(path, here, window, cx))))
+            .children(images.into_iter().map(|path| sent_image(image_source(path, here, window, cx), fit)))
             .children(files.into_iter().enumerate().map(card))
             .children(elements.into_iter().enumerate().map(element))
     });
@@ -431,7 +427,8 @@ pub(super) fn bubble(
 
 #[cfg(test)]
 mod tests {
-    use super::{needs_collapse, shown, shown_text, tween};
+    use super::{needs_collapse, pill_bounds, shown, shown_text, tween};
+    use gpui_kit::{point, px};
     use std::time::Duration;
 
     #[test]
@@ -497,5 +494,18 @@ mod tests {
     fn find_reads_a_quoted_prompt_as_its_bubble_shows_it_without_the_quotes() {
         let quote = crate::add_to_chat::Quote::code("src/a.rs", "let a = 1;\n", 0..10).unwrap();
         assert_eq!(shown_text(&quote.prompt("why?")), "why?");
+    }
+
+    #[test]
+    fn a_pill_on_one_line_paints_at_any_zoom() {
+        let line = px(22.095238);
+        let pill = pill_bounds(point(px(864.), px(404.5714)), point(px(923.16113), px(404.5714)), line);
+        assert_eq!(pill.map(|b| b.size.height), Some(line), "175% zoom put this pill's line at y 404.5714");
+    }
+
+    #[test]
+    fn a_pill_that_wraps_is_not_painted() {
+        let line = px(22.);
+        assert_eq!(pill_bounds(point(px(300.), px(10.)), point(px(20.), px(32.)), line), None);
     }
 }

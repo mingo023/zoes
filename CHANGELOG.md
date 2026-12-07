@@ -1,5 +1,52 @@
 # Changelog
 
+## 0.1.86
+
+- fix(cloud): sign and check access tokens with one issuer (#656): (6dddf164)
+- feat(desktop): restyle the Board to the new design (#635): (f55edcf4)
+- fix(desktop): name the local machine for its OS instead of always "This Mac" (#654): (11e8fc2f)
+
+## 0.1.85
+
+- iOS slides a sent prompt to the top while its reply streams under it (#649): (d6ae8798c)
+- feat(pocketd): phones on the Mac's network connect over LAN before Tailscale (#651): (fd29e6879)
+- Board tickets get labels you can create, a ticket page, and activity (#648): (c8643c776)
+
+## 0.1.84
+
+- Composer turns to glass when the window is see-through (#645): (4412d626)
+- The Bots page leaves the sidebar, rail and palette (#644): (1fc3fe7b)
+- fix(chat): sent bubbles keep their skill pills at any zoom (#642): (8151e913)
+- feat(desktop): ⌘M minimizes the window (#639): (01987b37)
+- Wallpapers render with ordered dithering (#637): (5b07638c)
+
+## 0.1.83
+
+- perf(ios): open chats on a small first page, keep recent chats, survive slow links (#622): (98d506d1)
+- Remote Control state comes from pocketd, so every client shows the real switch (#633): (96aedaac)
+- feat(desktop): compact the pull request composer (#630): (740fa0b8)
+- The right sidebar stays at least 304 px wide when resized (#629): (4f0e5a0c)
+- fix(codex): tag a prompt Codex takes into the turn under way as a steer (#627): (b0ef1db5)
+- Desktop status pills use one consistent style (#628): (7d2f3b97)
+
+## 0.1.82
+
+- fix: sign-in shows its code, and the web pages move to app.zoes.app (#624): (471c7ce4)
+- Composer stays opaque and clone errors no longer overlap fields (#623): (78efa487)
+- Activity PR chips sit beside session titles (#621): (7698305b)
+- feat(desktop): float the PR merge bar as a rounded glass card (#620): (a51c6819)
+- fix(desktop): open the delete worktree sheet at the click (#619): (130da2c6)
+- A signed-out Zoes shows the sign-in screen instead of the app (#577): (b0362941)
+- fix(pocketd): reconcile running Codex calls on a shown resume (#612): (90326687)
+- fix(pocketd): a chat stays Working while its background Workflow runs (#611): (8a5856a2)
+- Glass backgrounds stay readable and settings rows stop jumping (#613): (664e2c54)
+- feat(desktop): rebuild Settings › Machines to the redesign and drop the relay UI (#594): (91fceebb)
+- feat(desktop): Settings › Projects as a filterable table with a machine picker (#588): (02f629d2)
+- fix(desktop): match Accounts to the design: neutral switch, state chips, confirm copy (#596): (36d9e369)
+- fix(desktop): blocks follow window opacity (#595): (7f92853f)
+- feat(desktop): redesign Settings › Accounts as a filterable list (#587): (387b38d2)
+- feat(desktop): dim the window behind modals and make sheets opaque (#583): (9934ac62)
+
 ## 0.1.81
 
 - iOS: ship iPhone-only for 1.0 (#579): (aa3db701)

@@ -1,4 +1,3 @@
-use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use std::path::PathBuf;
@@ -7,7 +6,9 @@ use theme::*;
 pub mod ease;
 pub mod nested_scroll;
 mod scramble;
+mod status_pill;
 pub use scramble::{scramble, scramble_duration};
+pub use status_pill::{StatusMark, status_pill};
 
 pub fn shadow(color: impl Into<Hsla>, y: f32, blur: f32) -> BoxShadow {
     BoxShadow { color: color.into(), offset: point(px(0.), px(y)), blur_radius: px(blur), spread_radius: px(0.), inset: false }
@@ -74,10 +75,11 @@ pub fn pop<E: Styled>(e: E) -> E {
 /// How opaque a sheet stays where it blurs, so its text never fights what's behind.
 const SHEET_OPACITY: f32 = 0.92;
 
-/// Modals and sheets: `pop`'s shape, near-opaque where `pop` would be see-through.
+/// Modals and sheets: `pop`'s shape with a stronger tint over the blur.
 pub fn sheet<E: Styled>(e: E) -> E {
     let e = if cfg!(target_os = "macos") && (image_behind() || is_dark()) {
-        e.bg(Hsla::from(POPOVER).opacity(SHEET_OPACITY)).backdrop_blur(px(POPOVER_BLUR))
+        let tint = if is_dark() { Hsla::from(WINDOW_SOLID).opacity(0.55) } else { Hsla::from(POPOVER).opacity(SHEET_OPACITY) };
+        e.bg(tint).backdrop_blur(px(POPOVER_BLUR))
     } else {
         e.bg(POPOVER)
     };
@@ -334,25 +336,24 @@ pub enum Glyph {
     Cross,
 }
 
-/// How a status looks: its glyph, the glyph's colour, its label's colour and its fill.
+/// The colours and glyph of a session status.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Tone {
     pub glyph: Glyph,
     pub mark: Token,
     pub text: Token,
-    pub bg: Token,
 }
 
 /// The one map from a status to its look. States that are not an agent's status have none.
 pub fn tone(state: State) -> Option<Tone> {
-    let (glyph, mark, text, bg) = match state {
-        State::NeedsYou => (Glyph::Matrix, WAITING, WAITING_TEXT, WAITING_BG),
-        State::Working | State::Moving => (Glyph::Spinner, WORKING, ACCENT, ACCENT_TINT),
-        State::Done(..) => (Glyph::Matrix, SUCCESS, SUCCESS_TEXT, SUCCESS_BG),
-        State::Failed => (Glyph::Cross, FAILED, FAILED_TEXT, FAILED_BG),
+    let (glyph, mark, text) = match state {
+        State::NeedsYou => (Glyph::Matrix, WAITING, WAITING_TEXT),
+        State::Working | State::Moving => (Glyph::Spinner, WORKING, ACCENT),
+        State::Done(..) => (Glyph::Matrix, SUCCESS, SUCCESS_TEXT),
+        State::Failed => (Glyph::Cross, FAILED, FAILED_TEXT),
         _ => return None,
     };
-    Some(Tone { glyph, mark, text, bg })
+    Some(Tone { glyph, mark, text })
 }
 
 pub fn glyph(id: impl Into<ElementId>, t: Tone) -> AnyElement {
@@ -378,28 +379,13 @@ fn word(state: State) -> &'static str {
 }
 
 pub fn status(id: impl Into<ElementId>, state: State) -> Div {
-    let pill = |bg: Token, fg: Token| {
-        div()
-            .h(px(20.))
-            .pl(px(7.))
-            .pr(px(8.))
-            .flex()
-            .flex_none()
-            .items_center()
-            .gap(px(5.))
-            .rounded(px(10.))
-            .bg(bg)
-            .text_size(px(11.5))
-            .font_weight(FontWeight::SEMIBOLD)
-            .text_color(fg)
-    };
     match (state, tone(state)) {
         (State::Done(added, removed), Some(t)) => div().flex().flex_none().items_center().gap(px(6.)).child(glyph(id, t)).child(diffstat(added, removed)),
-        (_, Some(t)) => pill(t.bg, t.text).child(glyph(id, t)).child(word(state)),
-        (State::Sent, _) => pill(FILL_3, TEXT_2).child(icon("check", 11., TEXT_2)).child("Sent"),
-        (State::Draft, _) => pill(ACCENT_BG, ACCENT).child(dot(6., ACCENT)).child("Draft"),
+        (_, Some(t)) => status_pill(word(state), StatusMark::Dot(t.mark)),
+        (State::Sent, _) => status_pill(word(state), StatusMark::Dot(SUCCESS)),
+        (State::Draft, _) => status_pill(word(state), StatusMark::Ring(ACCENT)),
         (State::Idle(added, removed), _) => diffstat(added, removed),
-        _ => pill(FILL_3, TEXT_2).child("Not attached"),
+        _ => status_pill(word(state), StatusMark::None),
     }
 }
 
@@ -532,13 +518,16 @@ pub fn repo_tile(mark: &Mark, size: f32, selected: bool) -> Div {
         .rounded(px(radius))
         .text_size(px((size * scale).round()))
         .font_weight(FontWeight::SEMIBOLD)
-        .when(selected, |d| d.bg(TEXT).text_color(ON_TEXT))
-        .when(!selected, |d| d.bg(SURFACE).text_color(TEXT_2).shadow(vec![BoxShadow { inset: true, ..ring(SEPARATOR_STRONG, 0.5) }]))
+        .text_color(TEXT_2)
+        .when(matches!(mark, Mark::Letters(_)), |d| {
+            d.when(selected, |d| d.bg(TEXT).text_color(ON_TEXT))
+                .when(!selected, |d| d.bg(FILL_3).shadow(vec![BoxShadow { inset: true, ..ring(SEPARATOR_STRONG, 0.5) }]))
+        })
         .child(mark.fill(radius))
 }
 
 const ROW_GROUP: &str = "sidebar-row";
-pub const SIDEBAR_ROW_H: f32 = 28.;
+pub const SIDEBAR_ROW_H: f32 = 32.;
 
 fn sidebar_row(id: impl Into<ElementId>, selected: bool) -> Stateful<Div> {
     control(div().id(id))
@@ -1167,7 +1156,7 @@ pub fn meta_value(text: impl Into<SharedString>) -> Div {
     div().text_color(TEXT).font_weight(FontWeight::MEDIUM).child(text.into())
 }
 
-/// A project's mark in white on its colour.
+/// A project's mark, with white initials on its colour when no icon is chosen.
 pub fn colour_tile(mark: &Mark, color: u32, size: f32, radius: f32) -> Div {
     div()
         .size(px(size))
@@ -1176,7 +1165,7 @@ pub fn colour_tile(mark: &Mark, color: u32, size: f32, radius: f32) -> Div {
         .items_center()
         .justify_center()
         .rounded(px(radius))
-        .bg(rgba(color))
+        .when(matches!(mark, Mark::Letters(_)), |d| d.bg(rgba(color)))
         .text_size(px(size * mark.scale(5. / 12.)))
         .font_weight(FontWeight::BOLD)
         .text_color(WHITE)
@@ -1473,14 +1462,6 @@ pub fn failure(message: String, detail: String) -> Div {
         .when(!detail.is_empty(), |d| d.child(div().font_family(MONO).text_size(px(12.)).text_color(TEXT_2).child(detail)))
 }
 
-/// How round a Board or Activity card is.
-pub const CARD_RADIUS: f32 = 9.;
-
-/// A Board or Activity card's surface, before what it shows.
-pub fn card(id: impl Into<ElementId>) -> Stateful<Div> {
-    div().id(id).px(px(10.)).py(px(9.)).rounded(px(CARD_RADIUS)).bg(SURFACE).shadow(row_shadow())
-}
-
 /// A small outlined tag on a card: its PR, its diff.
 pub fn card_pill() -> Div {
     div()
@@ -1495,19 +1476,6 @@ pub fn card_pill() -> Div {
         .border_color(SEPARATOR)
         .text_size(px(11.5))
         .text_color(TEXT_2)
-}
-
-/// A column's mark, name and count.
-pub fn column_heading(glyph: impl IntoElement, name: &'static str, count: String) -> Div {
-    div()
-        .flex()
-        .items_center()
-        .gap(px(8.))
-        .text_size(px(12.5))
-        .font_weight(FontWeight::MEDIUM)
-        .child(glyph)
-        .child(name)
-        .child(div().font_weight(FontWeight::NORMAL).text_color(TEXT_3).child(count))
 }
 
 /// What an empty column says in place of its cards.
@@ -1530,22 +1498,6 @@ pub fn empty_hint(hint: &'static str) -> Div {
         .line_height(px(18.))
         .text_color(TEXT_4)
         .child(hint)
-}
-
-/// The agent on a card, where a person's avatar would go.
-pub fn agent_avatar(id: impl Into<ElementId>, provider: &str, name: String) -> Stateful<Div> {
-    let name = SharedString::from(name);
-    div()
-        .id(id)
-        .size(px(18.))
-        .flex()
-        .flex_none()
-        .items_center()
-        .justify_center()
-        .rounded(px(9.))
-        .bg(FILL_2)
-        .child(theme::provider_icon(provider, 11., TEXT_2))
-        .tooltip(move |window, cx| Tooltip::new(name.clone()).build(window, cx))
 }
 
 /// A card's small action button.
@@ -1602,7 +1554,7 @@ pub fn value_row(id: impl Into<ElementId>, on: bool, lead: impl IntoElement, nam
 #[cfg(test)]
 mod tests {
     use super::{Glyph, MARQUEE_REST, MARQUEE_SPEED, Mark, State, Tone, count_text, lit, marquee_cycle, marquee_offset, named_keys, tone, word};
-    use theme::{ACCENT, ACCENT_TINT, SUCCESS, SUCCESS_BG, SUCCESS_TEXT, WORKING};
+    use theme::{ACCENT, SUCCESS, SUCCESS_TEXT, WORKING};
 
     #[test]
     fn an_emoji_fills_more_of_its_tile_than_letters_or_a_picture_s_fallback() {
@@ -1657,14 +1609,14 @@ mod tests {
 
     #[test]
     fn working_spins_orange_and_reads_working_in_accent() {
-        assert_eq!(tone(State::Working), Some(Tone { glyph: Glyph::Spinner, mark: WORKING, text: ACCENT, bg: ACCENT_TINT }));
+        assert_eq!(tone(State::Working), Some(Tone { glyph: Glyph::Spinner, mark: WORKING, text: ACCENT }));
         assert_eq!(word(State::Working), "Working");
         assert_eq!((tone(State::Moving), word(State::Moving)), (tone(State::Working), "Moving"));
     }
 
     #[test]
     fn finished_states_rest_as_the_working_grid() {
-        assert_eq!(tone(State::Done(0, 0)), Some(Tone { glyph: Glyph::Matrix, mark: SUCCESS, text: SUCCESS_TEXT, bg: SUCCESS_BG }));
+        assert_eq!(tone(State::Done(0, 0)), Some(Tone { glyph: Glyph::Matrix, mark: SUCCESS, text: SUCCESS_TEXT }));
         assert_eq!(tone(State::NeedsYou).map(|t| t.glyph), Some(Glyph::Matrix));
         assert_eq!(tone(State::Failed).map(|t| t.glyph), Some(Glyph::Cross));
     }

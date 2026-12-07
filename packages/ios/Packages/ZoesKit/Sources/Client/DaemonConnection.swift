@@ -19,11 +19,17 @@ public actor DaemonConnection {
         /// How long a ping waits for anything to come back before the link counts as lost.
         public var pongTimeout: Duration
         public var direct: Direct?
+        /// Dialed before `host` while this phone is on one of its subnets; each `hello.ok` replaces it.
+        public var lan: LanRoute?
+        /// How long a local-network address gets to answer hello: a few milliseconds when it's there at all.
+        public var lanTimeout: Duration
+        public var subnets: @Sendable () -> [Subnet]
 
         public init(
             host: String, token: String?, clientId: String, caps: [String] = Caps.phone, helloTimeout: Duration = .seconds(10),
             requestTimeout: Duration = .seconds(20), backoff: Backoff = Backoff(), pingAfter: Duration = .seconds(25),
-            pongTimeout: Duration = .seconds(10), direct: Direct? = nil
+            pongTimeout: Duration = .seconds(10), direct: Direct? = nil, lan: LanRoute? = nil, lanTimeout: Duration = .seconds(2),
+            subnets: @escaping @Sendable () -> [Subnet] = Subnet.local
         ) {
             self.host = host
             self.token = token
@@ -35,6 +41,9 @@ public actor DaemonConnection {
             self.pingAfter = pingAfter
             self.pongTimeout = pongTimeout
             self.direct = direct
+            self.lan = lan
+            self.lanTimeout = lanTimeout
+            self.subnets = subnets
         }
     }
 
@@ -68,8 +77,14 @@ public actor DaemonConnection {
 
     private struct Pending {
         let continuation: CheckedContinuation<ServerMessage, any Error>
-        let timeout: Task<Void, Never>
+        var timeout: Task<Void, Never>
+        /// Bytes received since the timer was armed.
+        var arriving: NWConnection.PendingDataTransferReport?
+        var extended = 0
     }
+
+    /// A request whose timer fires while bytes still arrive gets the timer again this many times.
+    private static let maxExtensions = 2
 
     private let queue = DispatchSerialQueue(label: "dev.mingo.anywhere.connection")
     private let continuation: AsyncStream<ConnectionEvent>.Continuation
@@ -99,6 +114,8 @@ public actor DaemonConnection {
     private var path: NWPathMonitor?
     private var interfaces: Set<String>?
     private var route: DirectRoute?
+    private var lan: LanRoute?
+    private var dialedLan = false
     private var wrongKeyGeneration: Int?
     private var dialedWith: AccessToken?
     private var refresher: Task<Void, Never>?
@@ -107,6 +124,7 @@ public actor DaemonConnection {
         self.config = config
         backoff = config.backoff
         route = config.direct?.route
+        lan = config.lan
         (events, continuation) = AsyncStream.makeStream(of: ConnectionEvent.self, bufferingPolicy: .unbounded)
     }
 
@@ -252,17 +270,42 @@ public actor DaemonConnection {
         let id = nextId()
         try write(ClientFrame(id: id, message))
         let limit = timeout ?? config.requestTimeout
+        let arriving = connection?.startDataTransferReport()
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
-                let timer = Task { [weak self] in
-                    try? await Task.sleep(for: limit)
-                    await self?.abandon(id, .timedOut)
-                }
-                pending[id] = Pending(continuation: continuation, timeout: timer)
+                pending[id] = Pending(continuation: continuation, timeout: timer(id, limit), arriving: arriving)
             }
         } onCancel: {
             Task { await self.abandon(id, .cancelled) }
         }
+    }
+
+    private func timer(_ id: String, _ limit: Duration) -> Task<Void, Never> {
+        Task { [weak self] in
+            try? await Task.sleep(for: limit)
+            await self?.expired(id, limit)
+        }
+    }
+
+    /// A big reply crawling in over a slow link outlasts the timer, so bytes on the socket since it was armed buy another round.
+    private func expired(_ id: String, _ limit: Duration) {
+        guard var waiting = pending[id] else { return }
+        guard waiting.extended < Self.maxExtensions, let report = waiting.arriving else { return abandon(id, .timedOut) }
+        waiting.arriving = nil
+        pending[id] = waiting
+        report.collect(queue: queue) { [weak self] report in
+            let received = report.pathReports.contains { $0.receivedApplicationByteCount > 0 }
+            self?.assumeIsolated { $0.extend(id, limit, received: received) }
+        }
+    }
+
+    private func extend(_ id: String, _ limit: Duration, received: Bool) {
+        guard var waiting = pending[id] else { return }
+        guard received, let connection else { return abandon(id, .timedOut) }
+        waiting.extended += 1
+        waiting.arriving = connection.startDataTransferReport()
+        waiting.timeout = timer(id, limit)
+        pending[id] = waiting
     }
 
     /// Sends without waiting; any reply arrives on `events`. Returns the message's id.
@@ -285,7 +328,13 @@ public actor DaemonConnection {
 
     private func dial() {
         drop()
+        dialedLan = false
         if let direct = config.direct { return dialDirect(direct) }
+        if let lan, let address = lan.current(on: config.subnets()), let url = URL(string: "wss://\(address)") {
+            dialedLan = true
+            let generation = begin(timeout: config.lanTimeout)
+            return open(url, pinnedTLS(lan.pin, generation), headers: [], generation)
+        }
         guard let url = DaemonEndpoint.url(host: config.host) else {
             continuation.yield(.closed(.updatePhone))
             state = .stopped
@@ -296,14 +345,14 @@ public actor DaemonConnection {
         open(url, url.scheme == "wss" ? .tls : .tcp, headers: [], generation)
     }
 
-    private func begin() -> Int {
+    private func begin(timeout: Duration? = nil) -> Int {
         generation += 1
         let generation = generation
         state = .connecting
         refusal = nil
         wrongKeyGeneration = nil
         dialedWith = nil
-        helloTimer = Task { [weak self, limit = config.helloTimeout] in
+        helloTimer = Task { [weak self, limit = timeout ?? config.helloTimeout] in
             try? await Task.sleep(for: limit)
             await self?.helloTimedOut(generation)
         }
@@ -343,6 +392,10 @@ public actor DaemonConnection {
     private func openDirect(_ url: URL, pin: String, token: AccessToken, _ generation: Int) {
         guard generation == self.generation, case .connecting = state else { return }
         dialedWith = token
+        open(url, pinnedTLS(pin, generation), headers: [(name: "Authorization", value: "Bearer \(token.value)")], generation)
+    }
+
+    private func pinnedTLS(_ pin: String, _ generation: Int) -> NWParameters {
         let tls = NWProtocolTLS.Options()
         sec_protocol_options_set_min_tls_protocol_version(tls.securityProtocolOptions, .TLSv13)
         sec_protocol_options_set_verify_block(
@@ -352,7 +405,7 @@ public actor DaemonConnection {
                 if !pinned { self?.assumeIsolated { $0.refusedKey(generation) } }
                 complete(pinned)
             }, queue)
-        open(url, NWParameters(tls: tls), headers: [(name: "Authorization", value: "Bearer \(token.value)")], generation)
+        return NWParameters(tls: tls)
     }
 
     /// The leaf certificate's key is the machine's: its self-signed certificate has no chain to check.
@@ -514,6 +567,7 @@ public actor DaemonConnection {
             heard = .now
             watch(generation)
             route?.connected()
+            lan = LanRoute(addresses: ok.lan, pin: ok.pin)
             if let dialedWith { keepFresh(dialedWith) }
             continuation.yield(.connected(ok))
         case .error(let error):
@@ -544,6 +598,12 @@ public actor DaemonConnection {
         if !isOnline, var route {
             step = route.failed(wrongKeyGeneration == generation ? .wrongKey : .dropped)
             self.route = route
+        }
+        if !isOnline, dialedLan {
+            lan?.failed()
+            step = .next
+        } else {
+            lan?.restart()
         }
         drop(graceful: false)
         failPending(.closed)

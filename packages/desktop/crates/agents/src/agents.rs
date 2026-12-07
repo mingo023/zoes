@@ -44,7 +44,7 @@ pub use summary::{Bot, Goal, GoalStatus, ListedModel, ModelSetting, Recap, Summa
 use automations::Automations;
 use caps::{
     ACCESS_CAP, AUTOMATIONS_CAP, BOARD_CAP, BOTS_CAP, BOTS_V2_CAP, CLOUD_CAP, FORK_CAP, HOSTS_CAP, LOCALS_CAP, NAMES_CAP, OPEN_CAP, ORCHESTRATOR_CAP, PAIR_CAP,
-    REGISTRY_CAP, SETTINGS_CAP, WORKTREES_CAP,
+    REGISTRY_CAP, REMOTE_CONTROL_STATE_CAP, SETTINGS_CAP, WORKTREES_CAP,
 };
 use delegations::Delegations;
 #[cfg(test)]
@@ -90,6 +90,8 @@ pub struct Agents {
     pub queues: Queues,
     /// The pocketds that hold sessions' queues: this Mac's as "", a host's by its id.
     pub holders: HashSet<String>,
+    /// The pocketds that publish Remote Control state, keyed like `holders`.
+    pub remote_control_reporters: HashSet<String>,
     /// Whether each pocketd that said hello, this Mac's as "" and a host's by its id, takes registry changes.
     pub registries: HashMap<String, bool>,
     /// Whether each pocketd that said hello, keyed as `registries`, deletes its worktrees for this client.
@@ -153,6 +155,14 @@ impl Agents {
     pub fn apply_from(&mut self, source: Option<&str>, ev: Event) {
         let mine = |id: &str| id.split_once('/').map(|(h, _)| h) == source;
         let my_name = |path: &str| host_of_path(path) == source;
+        if let Event::Connected { caps, .. } = &ev {
+            let host = source.unwrap_or_default();
+            if caps.iter().any(|c| c == REMOTE_CONTROL_STATE_CAP) {
+                self.remote_control_reporters.insert(host.into());
+            } else {
+                self.remote_control_reporters.remove(host);
+            }
+        }
         let lineage = matches!(ev, Event::Agents(_) | Event::Agent(_) | Event::Delegations { .. } | Event::Delegated { .. });
         match ev {
             Event::Agents(list) => {
@@ -232,7 +242,7 @@ impl Agents {
                 snapshot.apply(automations, runs);
                 self.automations = Arc::new(snapshot);
             }
-            Event::Board { tickets, limit } => self.board = Arc::new(Board { tickets, limit }),
+            Event::Board { tickets, limit, labels } => self.board = Arc::new(Board { tickets, limit, labels }),
             Event::Teams(teams) if source.is_none() => self.teams = Arc::new(teams),
             Event::BotList(list) if source.is_none() => Arc::make_mut(&mut self.bots).bots = list,
             Event::GroupList(list) if source.is_none() => Arc::make_mut(&mut self.bots).groups = list,
@@ -247,6 +257,10 @@ impl Agents {
             Event::Queue { agent, entries } => self.queues.replace(&agent, entries),
             Event::AutomationError(_)
             | Event::BoardError(_)
+            | Event::BoardMutation { .. }
+            | Event::BoardPrepared { .. }
+            | Event::BoardComments { .. }
+            | Event::BoardCommentFile { .. }
             | Event::Teams(_)
             | Event::TeamError(_)
             | Event::BotList(_)
@@ -397,6 +411,30 @@ impl Agents {
         self.caps.iter().any(|c| c == BOARD_CAP)
     }
 
+    pub fn board_run_offered(&self) -> bool {
+        self.caps.iter().any(|c| c == crate::caps::BOARD_RUN_CAP)
+    }
+
+    pub fn board_comments_offered(&self) -> bool {
+        self.caps.iter().any(|c| c == crate::caps::BOARD_COMMENTS_CAP)
+    }
+
+    pub fn board_comment_files_offered(&self) -> bool {
+        self.caps.iter().any(|c| c == crate::caps::BOARD_COMMENT_FILES_CAP)
+    }
+
+    pub fn board_labels_offered(&self) -> bool {
+        self.caps.iter().any(|c| c == crate::caps::BOARD_LABELS_CAP)
+    }
+
+    pub fn board_pick_offered(&self) -> bool {
+        self.caps.iter().any(|c| c == crate::caps::BOARD_PICK_CAP)
+    }
+
+    pub fn board_comment_storage_offered(&self) -> bool {
+        self.caps.iter().any(|c| c == crate::caps::BOARD_COMMENT_STORAGE_CAP)
+    }
+
     /// Notes whether the pocketd that connected as `source` (this Mac's for `None`) keeps its sessions' queues; its queues are asked for again.
     fn holds_queues(&mut self, source: Option<&str>, caps: &[String]) {
         let key = source.unwrap_or_default();
@@ -446,9 +484,19 @@ impl Agents {
         self.holders.contains(host) && !self.observe_only()
     }
 
+    /// The pocketd for `agent_id` publishes state even when its summaries omit the off URL.
+    pub fn reports_remote_control(&self, agent_id: &str) -> bool {
+        let host = agent_id.split_once('/').map_or("", |(h, _)| h);
+        self.remote_control_reporters.contains(host)
+    }
+
     /// pocketd links the SSH hosts and takes their messages.
     pub fn hosts_offered(&self) -> bool {
         self.caps.iter().any(|c| c == HOSTS_CAP)
+    }
+
+    pub fn said_hello(&self) -> bool {
+        !self.caps.is_empty()
     }
 
     /// pocketd keeps Software house teams and takes their messages.

@@ -140,7 +140,7 @@ impl Desktop {
     pub(crate) fn on_agents_from(&mut self, host: Option<&str>, ev: Event, window: &mut Window, cx: &mut Context<Self>) {
         let ev = match ev {
             Event::Registry(list) => return self.on_registry(host, list, cx),
-            Event::WorktreeInspected { request, reply } => return self.on_inspected(request, reply, cx),
+            Event::WorktreeInspected { request, reply } => return self.on_inspected(request, reply, window, cx),
             Event::WorktreeDeleted { request, reply } => return self.on_deleted(request, reply, cx),
             ev => ev,
         };
@@ -156,6 +156,9 @@ impl Desktop {
         let automations = matches!(ev, Event::Automations { .. });
         let board = matches!(ev, Event::Board { .. });
         let locals = matches!(ev, Event::Locals(_));
+        if let Event::Asked(ask) = &ev {
+            self.board_needs_toast(ask, cx);
+        }
         if let (Event::Connected { version, .. }, None) = (&ev, host) {
             self.cloud_connected(cx);
             self.terminals.update(cx, |t, _| t.link.connected(channel::version(), version, channel::is_release(), Instant::now()));
@@ -185,7 +188,7 @@ impl Desktop {
         };
         if connected {
             self.renames.connected(host);
-            self.delegated_reconnected();
+            self.delegated_reconnected(host);
             self.forget_removals(host, cx);
         }
         self.agents.apply_from(host, ev);
@@ -204,8 +207,9 @@ impl Desktop {
         if connected {
             self.registry_connected(host);
         }
-        if listed.is_some() {
+        if let Some(before) = &listed {
             self.delegated_listed();
+            self.delegated_roles_changed(before, cx);
         }
         if let Some(parent) = delegating {
             self.delegated_changed(&parent, window, cx);
@@ -236,6 +240,7 @@ impl Desktop {
             self.leave_unoffered_automations();
             self.leave_unoffered_board();
             self.leave_unoffered_bots();
+            self.reconnect_board_activity(window, cx);
         }
         if locals {
             self.leave_gone_local(cx);
@@ -246,7 +251,8 @@ impl Desktop {
             self.automations_changed(cx);
         }
         if board {
-            self.board_changed(cx);
+            self.board_received(cx);
+            self.board_sent_selection(window, cx);
         }
         self.activity_changed(cx);
         self.sync_alerts(cx);
@@ -271,6 +277,14 @@ impl Desktop {
             Event::BotError(e) => {
                 let request = e.request.clone();
                 self.on_bot_reply(&request, Some(&e), window, cx);
+            }
+            Event::BoardPrepared { request, result } => self.board_prepared(&request, result, window, cx),
+            Event::BoardComments { ticket, comments, events } => self.receive_board_comments(&ticket, comments, events, cx),
+            Event::BoardCommentFile { name, data } => self.save_board_comment_file(name, data, cx),
+            Event::BoardMutation { request, result } => {
+                if !self.settle_board_comment(&request, &result, window, cx) {
+                    self.board_mutation_settled(&request, result, cx);
+                }
             }
             Event::SettingsFailed(message)
             | Event::AutomationError(message)

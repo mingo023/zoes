@@ -22,7 +22,7 @@ mod nav;
 mod notifications;
 mod phone;
 mod privacy;
-mod projects;
+pub(crate) mod projects;
 pub(crate) mod provider;
 mod related;
 mod search;
@@ -173,7 +173,7 @@ impl Section {
                 "Crash reports and usage statistics. Both are off unless you turn them on, and Zoes never sends what you type, your code, or anything from your terminals."
             }
             Section::Agents => "The agent providers you use, and what a new session starts with.",
-            Section::Accounts => "Agent sign-ins on each machine, and the one new agents start on.",
+            Section::Accounts => "The selected account is where new agents start, per agent on each machine.",
             Section::Automations => "Defaults for new automations, and what happens to runs the Mac missed.",
             Section::Cloud => "An optional account that lets your machines and phones find each other.",
             Section::Phone => "Phones that can follow your sessions and answer for you.",
@@ -382,10 +382,12 @@ pub struct Settings {
     pub(crate) account_menu: Option<String>,
     pub(crate) host: host::Host,
     pub(crate) cloud: ::agents::cloud::Account,
+    pub(crate) sign_in: crate::sign_in::SignIn,
     /// Redraws the sign-in's countdown each second, for the code that expires at this time.
     pub(crate) cloud_tick: Option<(i64, Task<()>)>,
     pub(crate) monitor: monitor::Monitor,
     pub(crate) projects: projects::View,
+    pub(crate) accounts_view: accounts::View,
     pub(crate) banners_denied: bool,
     /// What has the keyboard as of this frame, for the fields that ring while they have it.
     focused: Option<FocusHandle>,
@@ -456,6 +458,8 @@ impl Settings {
         subs.extend(monitor_subs);
         let (projects, projects_subs) = projects::View::new(window, cx);
         subs.extend(projects_subs);
+        let (accounts_view, accounts_sub) = accounts::View::new(window, cx);
+        subs.push(accounts_sub);
         let (keyboard, keyboard_subs) = keybindings::Keyboard::new(window, cx);
         subs.extend(keyboard_subs);
         let (launch, launch_subs) = provider::LaunchFields::new(store, window, cx);
@@ -481,9 +485,11 @@ impl Settings {
             account_menu: None,
             host,
             cloud: Default::default(),
+            sign_in: crate::sign_in::SignIn::new(),
             cloud_tick: None,
             monitor,
             projects,
+            accounts_view,
             banners_denied: false,
             focused: None,
             dev_urls: HashMap::new(),
@@ -687,9 +693,10 @@ impl Settings {
     pub(crate) fn innermost(&self, cx: &App) -> Layer {
         innermost(
             self.menu.is_some() || self.swatch.is_some(),
-            self.side.hosts.form.as_ref().is_some_and(|f| f.open) || self.side.hosts.edit.as_ref().is_some_and(|e| e.host.is_some()),
+            self.side.hosts.form.as_ref().is_some_and(|f| f.open) || self.side.hosts.edit.as_ref().is_some_and(|e| e.host.is_some()) || self.signing_in(),
             self.keyboard.recording.is_some(),
             !self.search.read(cx).value().is_empty(),
+            self.section == Section::Projects && !self.projects.filter.read(cx).value().is_empty(),
         )
     }
 
@@ -730,15 +737,18 @@ pub(crate) enum Layer {
     Sheet,
     Recording,
     Search,
+    /// The Projects page's filter holds a query.
+    Filter,
     Settings,
 }
 
-fn innermost(menu: bool, sheet: bool, recording: bool, searching: bool) -> Layer {
+fn innermost(menu: bool, sheet: bool, recording: bool, searching: bool, filtering: bool) -> Layer {
     match () {
         _ if menu => Layer::Menu,
         _ if sheet => Layer::Sheet,
         _ if recording => Layer::Recording,
         _ if searching => Layer::Search,
+        _ if filtering => Layer::Filter,
         _ => Layer::Settings,
     }
 }
@@ -1275,10 +1285,15 @@ impl Settings {
         let shown: Vec<&'static Setting> =
             section.rows().iter().filter(|r| r.group == title && r.allowed(&self.store) && r.shown(&self.cloud) && (open || !r.advanced)).collect();
         let bare = shown.iter().all(|r| r.bare);
+        let headed = shown.iter().all(|r| r.headed);
         let rows: Vec<Div> = shown.into_iter().map(|r| self.setting_row(r, cx)).collect();
         let related = related::of(section, title);
         (!rows.is_empty()).then(|| {
-            let card = if bare { titled(title, div().flex().flex_col().children(rows)) } else { titled_with(title, None, card(rows)) };
+            let card = match (headed, bare) {
+                (true, _) => div().flex().flex_col().children(rows),
+                (false, true) => titled(title, div().flex().flex_col().children(rows)),
+                (false, false) => titled_with(title, None, card(rows)),
+            };
             match related {
                 Some(r) => card.child(self.related_line(r, cx)),
                 None => card,
@@ -1306,6 +1321,7 @@ impl Settings {
         match section {
             Section::Provider(i) => self.provider_actions(i, cx),
             Section::Hosts if !self.side.hosts.read_only => vec![self.add_machine_button(cx)],
+            Section::Accounts => self.accounts_actions(cx),
             _ => Vec::new(),
         }
     }
@@ -1388,8 +1404,14 @@ impl Settings {
         };
         let actions = if searching { Vec::new() } else { self.page_actions(section, cx) };
         let advanced = (!searching).then(|| self.advanced_toggle(section, cx)).flatten();
-        // The Machines table, cards and process list need the room a dashboard does: a 968px column.
+        // The Machines table, cards and process list need the room a dashboard does: a 968px column. An account row needs its
+        // usage column, and the Projects table its columns.
         let wide = section == Section::Hosts && !searching;
+        let width = match section {
+            _ if wide => 1032.,
+            Section::Accounts | Section::Projects if !searching => 836.,
+            _ => 704.,
+        };
         let bar = drag_area(ui::page_bar()).h(px(56.)).border_b(px(0.5)).border_color(SEPARATOR);
         let bar = if wide {
             // Its title and Add machine line up with the table, 4px inside its edges, and its height puts the table 70px down.
@@ -1410,15 +1432,7 @@ impl Settings {
         };
         let hero = (!searching && has_hero(section)).then(|| hero(section, self.subtitle(section).unwrap_or_default()));
         let column = div().flex().flex_col().children(hero).child(column.w_full());
-        let column = column
-            .w_full()
-            .max_w(px(if wide { 1032. } else { 704. }))
-            .px(px(32.))
-            .pt(px(if wide { 0. } else { 22. }))
-            .pb(px(96.))
-            .flex()
-            .flex_col()
-            .gap(px(22.));
+        let column = column.w_full().max_w(px(width)).px(px(32.)).pt(px(if wide { 0. } else { 22. })).pb(px(96.)).flex().flex_col().gap(px(22.));
         ui::page(div())
             .when(self.side.washed, |d| d.rounded(px(crate::spaces::wash::CARD_RADIUS)))
             .relative()
@@ -1451,6 +1465,9 @@ impl Render for Settings {
             self.sync_filter_hints(window, cx);
         }
         self.focused = window.focused(cx);
+        if self.section == Section::Accounts {
+            self.sync_accounts_hint(window, cx);
+        }
         let page = self.settings_page(cx);
         div().size_full().relative().child(page)
     }
@@ -1461,7 +1478,9 @@ impl Settings {
     pub(crate) fn modal(&mut self, page_left: f32, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         // The desktop asks for these before Settings renders this frame.
         self.focused = window.focused(cx);
-        self.machine_sheet((window.viewport_size().height.as_f32() * machines::SHEET_DROP, page_left), cx).map(IntoElement::into_any_element)
+        let machine = self.machine_sheet((window.viewport_size().height.as_f32() * machines::SHEET_DROP, page_left), cx);
+        let sign_in = self.sign_in_sheet(cx).filter(|_| self.signing_in());
+        (machine.is_some() || sign_in.is_some()).then(|| div().absolute().inset_0().children(machine).children(sign_in).into_any_element())
     }
 }
 
@@ -1554,15 +1573,22 @@ impl Desktop {
         cx.notify();
     }
 
-    /// Esc closes the innermost layer: a menu, then a recording, then the search, then Settings.
+    /// Esc closes the innermost layer: a menu, then a recording, then the search, then the Projects filter, then Settings.
     pub(crate) fn escape_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         match self.settings.read(cx).innermost(cx) {
             Layer::Menu => self.settings.update(cx, |s, cx| {
                 (s.menu, s.account_menu, s.swatch) = (None, None, None);
                 cx.notify();
             }),
-            Layer::Sheet if self.fleet.form.open => self.close_add_host(window, cx),
-            Layer::Sheet => self.close_edit_host(cx),
+            Layer::Sheet => {
+                if !self.settings.update(cx, |s, cx| s.cancel_sign_in(cx)) {
+                    if self.fleet.form.open {
+                        self.close_add_host(window, cx);
+                    } else {
+                        self.close_edit_host(cx);
+                    }
+                }
+            }
             Layer::Recording => self.settings.update(cx, |s, cx| {
                 s.keyboard.stop();
                 cx.notify();
@@ -1571,6 +1597,7 @@ impl Desktop {
                 self.settings.update(cx, |s, cx| s.clear_search(window, cx));
                 window.focus(&self.root, cx);
             }
+            Layer::Filter => self.settings.update(cx, |s, cx| s.clear_project_filter(window, cx)),
             Layer::Settings => return self.close_settings(cx),
         }
         cx.notify();
@@ -1783,11 +1810,12 @@ mod tests {
 
     #[test]
     fn esc_closes_a_menu_then_a_sheet_then_a_recording_then_the_search_then_settings() {
-        assert_eq!(innermost(true, true, true, true), Layer::Menu);
-        assert_eq!(innermost(false, true, true, true), Layer::Sheet);
-        assert_eq!(innermost(false, false, true, true), Layer::Recording);
-        assert_eq!(innermost(false, false, false, true), Layer::Search);
-        assert_eq!(innermost(false, false, false, false), Layer::Settings);
+        assert_eq!(innermost(true, true, true, true, true), Layer::Menu);
+        assert_eq!(innermost(false, true, true, true, true), Layer::Sheet);
+        assert_eq!(innermost(false, false, true, true, true), Layer::Recording);
+        assert_eq!(innermost(false, false, false, true, true), Layer::Search);
+        assert_eq!(innermost(false, false, false, false, true), Layer::Filter);
+        assert_eq!(innermost(false, false, false, false, false), Layer::Settings);
     }
 
     #[test]

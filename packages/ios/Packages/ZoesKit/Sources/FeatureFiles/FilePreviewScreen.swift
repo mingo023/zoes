@@ -111,12 +111,10 @@ struct FilePreviewScreen: View {
         case .markdown(let text):
             ScrollView {
                 MarkdownView(text, style: .document, onLink: open)
-                    .padding(Space.l)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .cardBackground()
-                    .frame(maxWidth: 760)
+                    .frame(maxWidth: 760, alignment: .leading)
                     .frame(maxWidth: .infinity)
                     .padding(.horizontal, Space.l)
+                    .padding(.vertical, Space.s)
                     .padding(.bottom, Space.l)
             }
             .environment(\.repoImages, repoImages)
@@ -167,7 +165,7 @@ struct FilePreviewScreen: View {
             TopBarTitle(FileText.baseName(preview.path)) {
                 if let subtitle = PreviewBody.subtitle(read, path: preview.path, source: showsSource) {
                     if case .code = shown {
-                        Text(subtitle).font(.system(size: 11, design: .monospaced)).truncationMode(.head)
+                        Text(subtitle).font(.system(size: 12, design: .monospaced)).truncationMode(.head)
                     } else {
                         Text(subtitle).truncationMode(.head)
                     }

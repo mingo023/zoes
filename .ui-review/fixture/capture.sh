@@ -16,7 +16,7 @@ for spec in "$@"; do
   case ${spec%%=*} in
     settings-machines*) scenario=sessions extra="FIXTURE_HOST_FILES=1 FIXTURE_CLOUD=in" ;;
     machines*) scenario=sessions extra="FIXTURE_CLOUD=in FIXTURE_MACHINES=1" ;;
-    settings-projects*|settings-hosts*) scenario=sessions extra=FIXTURE_HOST_FILES=1 ;;
+    settings-projects*|settings-hosts*|settings-accounts*) scenario=sessions extra=FIXTURE_HOST_FILES=1 ;;
     automations-empty*) scenario=sessions extra=FIXTURE_NO_AUTOMATIONS=1 ;;
     botlist-empty*) scenario=sessions extra=FIXTURE_BOTS_V2=1 ;;
     botlist-stale*) scenario=sessions extra="FIXTURE_BOTS=1 FIXTURE_BOTS_V2=1 FIXTURE_BOT_FILE_STALE=1" ;;
@@ -26,6 +26,7 @@ for spec in "$@"; do
     bots-empty*) scenario=sessions extra=FIXTURE_NO_TEAMS=1 ;;
     bots*) scenario=sessions extra=FIXTURE_BOTS=1 ;;
     settings-cloud-signed-in*) scenario=sessions extra=FIXTURE_CLOUD=in ;;
+    sign-in*) scenario=sessions extra=FIXTURE_CLOUD=out ;;
     settings-cloud-failed*) scenario=sessions extra=FIXTURE_CLOUD=failed ;;
     settings-cloud-kicked*) scenario=sessions extra=FIXTURE_CLOUD=kicked ;;
     settings-phone-signed-in*) scenario=sessions extra=FIXTURE_CLOUD=in ;;
@@ -33,6 +34,10 @@ for spec in "$@"; do
     restore-*) scenario=restored ;;
     agents-chat*) scenario=agents-chat ;;
     agents*) scenario=agents ;;
+    conversation-context*) scenario=chat extra="FIXTURE_CONVERSATION=high FIXTURE_CHAT=workflow-long" ;;
+    conversation-popover*) scenario=chat extra="FIXTURE_CONVERSATION=popover FIXTURE_CHAT=workflow-long" ;;
+    conversation-list*|conversation-search*) scenario=chat extra="FIXTURE_CONVERSATION=many FIXTURE_CHAT=workflow-long" ;;
+    conversation-*) scenario=chat extra="FIXTURE_CONVERSATION=few FIXTURE_CHAT=workflow-long" ;;
     chat*|delegate*) scenario=chat ;;
     card|drawer) scenario=activity ;;
     *) scenario=sessions ;;

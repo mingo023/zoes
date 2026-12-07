@@ -180,6 +180,8 @@ pub(crate) struct MachineSide {
 
 pub(crate) struct SignInSide {
     pub(crate) provider: String,
+    /// The account it signs in again; empty while it adds one.
+    pub(crate) account: String,
     pub(crate) code: Entity<InputState>,
     pub(crate) output_open: bool,
     pub(crate) lines: Vec<String>,
@@ -207,7 +209,7 @@ impl Desktop {
             theme_edits: self.themes.edits,
             theme_error: self.themes.error.clone(),
             projects: projects.iter().map(|p| self.project_card(p, cx)).collect(),
-            machines: if on(Section::Projects) || on(Section::Git) { self.machines(&projects) } else { Vec::new() },
+            machines: if on(Section::Projects) || on(Section::Git) || on(Section::Accounts) { self.machines(&projects) } else { Vec::new() },
             models: self.models.clone(),
             hosts: if on(Section::Hosts) { self.hosts_side() } else { HostsSide::default() },
             cloud_hosts: if on(Section::Hosts) { self.fleet.cloud.plan.rows() } else { Vec::new() },
@@ -243,7 +245,7 @@ impl Desktop {
 
     /// This Mac, then each host pocketd links, then any host a project names that pocketd no longer lists.
     fn machines(&self, projects: &[String]) -> Vec<Machine> {
-        let here = Machine { host: None, name: "This Mac".into(), glyph: crate::util::LOCAL_ICON, colour: None, state: MachineState::Local };
+        let here = Machine { host: None, name: channel::this_machine!().into(), glyph: crate::util::LOCAL_ICON, colour: None, state: MachineState::Local };
         let linked = self.fleet.hosts.list.iter().map(|h| {
             let space = crate::spaces::Space::Host(h.id.clone());
             Machine {
@@ -344,7 +346,7 @@ impl Desktop {
             .chain(self.fleet.hosts.list.iter().map(|h| Some(h.id.clone())))
             .filter(|h| accounts.lists.contains_key(h))
             .map(|host| MachineSide {
-                title: host.as_deref().map_or_else(|| "This Mac".into(), |id| self.host_name(id)),
+                title: host.as_deref().map_or_else(|| channel::this_machine!().into(), |id| self.host_name(id)),
                 name: self.machine_name(&host),
                 auto_switch: accounts.auto_switch.get(&host).copied(),
                 list: accounts.list(&host).to_vec(),
@@ -373,6 +375,6 @@ impl Desktop {
                 })
             })
             .unwrap_or_default();
-        SignInSide { provider: s.key.provider.clone(), code: s.code.clone(), output_open: s.output_open, lines }
+        SignInSide { provider: s.key.provider.clone(), account: s.key.id.clone(), code: s.code.clone(), output_open: s.output_open, lines }
     }
 }

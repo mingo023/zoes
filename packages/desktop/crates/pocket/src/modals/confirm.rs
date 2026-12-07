@@ -7,7 +7,6 @@ use crate::terminals::close::Busy;
 use crate::util::{basename, tilde};
 use git::FileStat;
 use gpui_kit::*;
-use std::time::{Duration, Instant};
 use theme::*;
 use ui::{self, Variant};
 use workspace::Doc;
@@ -51,7 +50,8 @@ impl ConfirmText {
         let others = counted(subtrees, "Deletes the worktree its subagents worked in", |n| format!("Deletes the {n} worktrees its subagents worked in"));
         let facts = closes(terminals).into_iter().chain([format!("Deletes the folder {}", tilde(&r.tree))]).chain(others).collect();
         let lost = if r.branch.is_some() && !r.delete_branch { 0 } else { lost } + lost_anyway;
-        Self { title: format!("Delete {}?", basename(&r.tree)), action: "Delete", facts, dirty, lost, danger: true }
+        let action = if dirty + lost > 0 { "Delete anyway" } else { "Delete" };
+        Self { title: format!("Delete {}?", basename(&r.tree)), action, facts, dirty, lost, danger: true }
     }
 
     fn delete_local(name: &str, terminals: usize) -> Self {
@@ -200,21 +200,21 @@ impl ConfirmText {
         }
     }
 
-    fn remove_account(name: &str, machine: &str) -> Self {
+    fn remove_account(name: &str, provider: &str, machine: &str) -> Self {
         Self {
             title: format!("Remove {name}?"),
             action: "Remove",
-            facts: vec![format!("Deletes its folder and its sign-in on {machine}")],
+            facts: vec![format!("It leaves {provider} on {machine}"), format!("Deletes its folder and its sign-in on {machine}")],
             dirty: 0,
             lost: 0,
             danger: true,
         }
     }
 
-    fn sign_out_account(name: &str) -> Self {
+    fn sign_out_account(name: &str, provider: &str, machine: &str) -> Self {
         let facts = vec![
+            format!("{provider} on {machine} keeps the account listed, signed out, until you sign in again"),
             "Its open sessions keep going until they need to refresh their sign-in".into(),
-            "History stays, so signing back in picks up where you were".into(),
         ];
         Self { title: format!("Sign out of {name}?"), action: "Sign out", facts, dirty: 0, lost: 0, danger: false }
     }
@@ -246,14 +246,10 @@ fn delete_account_facts(login: &str) -> [String; 2] {
     [format!("Every machine and phone on @{login} is signed out."), "Projects and sessions on your machines are untouched.".into()]
 }
 
-/// How long a worktree sheet, which opens when pocketd answers, ignores Enter: one typed as it lands was meant for what had focus.
-const ENTER_GRACE: Duration = Duration::from_millis(400);
-
 /// Whether a key press takes the sheet's action. Only a delete the user just asked for does: a sheet that arrives on its own, like a failed teardown, could catch an Enter meant for something else.
-fn enter_confirms(key: &Keystroke, confirm: &Confirm, shown: Duration) -> bool {
+fn enter_confirms(key: &Keystroke, confirm: &Confirm) -> bool {
     key.key == "enter"
         && !key.modifiers.modified()
-        && (shown >= ENTER_GRACE || !matches!(confirm, Confirm::DeleteWorktree { .. }))
         && matches!(
             confirm,
             Confirm::DeleteWorktree { .. }
@@ -284,7 +280,8 @@ pub(crate) enum Sheet {
 pub(crate) struct ConfirmSheet {
     confirm: Option<Confirm>,
     sheet: Option<Sheet>,
-    asked_at: Option<Instant>,
+    /// Opened by an answer rather than a click, so an Enter typed as it lands was meant for something else.
+    arrived: bool,
     /// Where the page starts, which a Machines dialog centres over.
     pub(crate) page_left: f32,
 }
@@ -301,7 +298,12 @@ impl ConfirmSheet {
     pub(crate) fn ask(&mut self, confirm: Confirm) {
         self.confirm = Some(confirm);
         self.sheet = None;
-        self.asked_at = Some(Instant::now());
+        self.arrived = false;
+    }
+
+    fn arrive(&mut self, confirm: Confirm) {
+        self.ask(confirm);
+        self.arrived = true;
     }
 
     pub(crate) fn kind(&self) -> Option<&Confirm> {
@@ -318,7 +320,7 @@ impl ConfirmSheet {
     }
 
     pub(crate) fn takes_enter(&self, key: &Keystroke) -> bool {
-        self.confirm.as_ref().is_some_and(|c| enter_confirms(key, c, self.asked_at.map_or(Duration::MAX, |t| t.elapsed())))
+        !self.arrived && self.confirm.as_ref().is_some_and(|c| enter_confirms(key, c))
     }
 
     pub(crate) fn accept(&mut self, cx: &mut Context<Self>) {
@@ -346,8 +348,10 @@ impl ConfirmSheet {
             }
             Some(Confirm::CloudSignedOut { by, device, at }) => {
                 let line = agents::cloud::signed_out_line(by, device, *at, &chrono::Local);
-                let body =
-                    format!("{line} Projects and sessions on this Mac are untouched \u{2014} it just can't find your other machines until you sign in again.");
+                let body = format!(
+                    "{line} Projects and sessions on {} are untouched \u{2014} it just can't find your other machines until you sign in again.",
+                    channel::this_machine!(lower)
+                );
                 let tile = div()
                     .size(px(32.))
                     .flex()
@@ -359,7 +363,30 @@ impl ConfirmSheet {
                     .child(icon("log-out", 15., TEXT_2));
                 let again = cancel("Sign in again").on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.alternate(cx)));
                 let ok = ui::button("confirm-go", Variant::Primary, None, "OK").h(px(30.)).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.accept(cx)));
-                ui::ruled_dialog(Some(tile), "This Mac was signed out of Zoes Cloud", [text(body)], [again, ok])
+                ui::ruled_dialog(Some(tile), concat!(channel::this_machine!(), " was signed out of Zoes Cloud"), [text(body)], [again, ok])
+            }
+            Some(Confirm::UpdateHost { name, windows, .. }) => {
+                let closes = windows.then(|| {
+                    div().text_size(px(13.)).text_color(TEXT_BODY).child(format!("pocketd restarts, so terminals on {name} close.")).into_any_element()
+                });
+                let cancel = ui::button("confirm-cancel", Variant::Secondary, None, "Cancel")
+                    .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(ConfirmEvent::Cancelled)));
+                let update = ui::button("confirm-go", Variant::Primary, None, "Update").on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.accept(cx)));
+                dialog(format!("Update pocketd on {name}?"), closes, [cancel, update], height * DIALOG_DROP, self.page_left)
+            }
+            Some(Confirm::RemoveHost { name, uninstall, .. }) => {
+                let tick = check("confirm-uninstall", *uninstall, format!("Also uninstall pocketd from {name}")).on_click(cx.listener(
+                    |this, _: &ClickEvent, _, cx| {
+                        if let Some(Confirm::RemoveHost { uninstall, .. }) = &mut this.confirm {
+                            *uninstall = !*uninstall;
+                        }
+                        cx.notify();
+                    },
+                ));
+                let cancel = ui::button("confirm-cancel", Variant::Secondary, None, "Cancel")
+                    .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(ConfirmEvent::Cancelled)));
+                let remove = ui::button("confirm-go", Variant::Danger, None, "Remove").on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.accept(cx)));
+                dialog(format!("Remove {name}?"), Some(tick.into_any_element()), [cancel, remove], height * DIALOG_DROP, self.page_left)
             }
             Some(Confirm::UpdateHost { name, windows, .. }) => {
                 let closes = windows.then(|| {
@@ -445,8 +472,9 @@ impl Render for ConfirmSheet {
             );
         }
         let worktree = matches!(self.confirm, Some(Confirm::DeleteWorktree { .. }));
-        if let Some(warning) = text.warning().filter(|_| worktree) {
-            body.push(div().text_size(px(12.5)).text_color(FAILED_TEXT).child(warning).into_any_element());
+        if worktree {
+            // Held open while pocketd checks, so the warning it may bring lands without moving the buttons.
+            body.push(div().min_h(px(18.)).line_height(px(18.)).text_size(px(12.5)).text_color(FAILED_TEXT).children(text.warning()).into_any_element());
         } else if let Some(warning) = text.warning() {
             body.push(
                 div()
@@ -497,6 +525,12 @@ impl Render for ConfirmSheet {
 impl Desktop {
     pub(crate) fn ask(&mut self, confirm: Confirm, cx: &mut Context<Self>) {
         self.hold_confirm(confirm, cx);
+        self.overlay = Some(Overlay::Confirm);
+    }
+
+    /// Asks without the user having asked, as when pocketd's answer brings the sheet.
+    pub(crate) fn arrive(&mut self, confirm: Confirm, cx: &mut Context<Self>) {
+        self.confirm.update(cx, |c, _| c.arrive(confirm));
         self.overlay = Some(Overlay::Confirm);
     }
 
@@ -561,8 +595,8 @@ impl Desktop {
             Confirm::DeleteCloudAccount(_) | Confirm::CloudSignedOut { .. } | Confirm::RemoveHost { .. } | Confirm::UpdateHost { .. } => {
                 return Some(Sheet::Own);
             }
-            Confirm::RemoveAccount { key, name } => ConfirmText::remove_account(name, &self.machine_name(&key.host)),
-            Confirm::SignOutAccount { name, .. } => ConfirmText::sign_out_account(name),
+            Confirm::RemoveAccount { key, name } => ConfirmText::remove_account(name, theme::provider_name(&key.provider), &self.machine_name(&key.host)),
+            Confirm::SignOutAccount { key, name } => ConfirmText::sign_out_account(name, theme::provider_name(&key.provider), &self.machine_name(&key.host)),
             Confirm::SwitchAgent { agent, provider, .. } => {
                 let from = self.agents.get(agent).map_or_else(String::new, |a| self.agent_name(&a.provider));
                 ConfirmText::switch_agent(&self.agent_name(provider), &from)
@@ -648,42 +682,41 @@ impl Desktop {
 
 #[cfg(test)]
 mod tests {
-    use super::{Busy, Confirm, ConfirmText, ENTER_GRACE, FileStat, Takes, enter_confirms};
+    use super::{Busy, Confirm, ConfirmSheet, ConfirmText, FileStat, Takes, enter_confirms};
     use crate::removal::Removal;
     use gpui_kit::Keystroke;
-    use std::time::Duration;
 
     fn text(title: &str, action: &'static str, facts: &[&str], dirty: usize) -> ConfirmText {
         ConfirmText { title: title.into(), action, facts: facts.iter().map(|f| f.to_string()).collect(), dirty, lost: 0, danger: true }
     }
 
-    const LONG: Duration = Duration::from_secs(60);
-
     #[test]
     fn enter_takes_only_a_delete_the_user_just_asked_for() {
         let enter = Keystroke::parse("enter").unwrap();
         let delete = Confirm::DeleteLocal("l".into());
-        assert!(enter_confirms(&enter, &delete, LONG));
-        assert!(enter_confirms(&enter, &Confirm::DeleteAutomation("a".into()), LONG));
-        assert!(enter_confirms(&enter, &Confirm::DeleteTeam("team-a".into()), LONG));
-        assert!(enter_confirms(&enter, &Confirm::DeleteBot("bot_a".into()), LONG));
-        assert!(enter_confirms(&enter, &Confirm::DeleteGroup("grp_a".into()), LONG));
-        assert!(!enter_confirms(&Keystroke::parse("cmd-enter").unwrap(), &delete, LONG));
-        assert!(!enter_confirms(&Keystroke::parse("space").unwrap(), &delete, LONG));
+        assert!(enter_confirms(&enter, &delete));
+        assert!(enter_confirms(&enter, &Confirm::DeleteAutomation("a".into())));
+        assert!(enter_confirms(&enter, &Confirm::DeleteTeam("team-a".into())));
+        assert!(enter_confirms(&enter, &Confirm::DeleteBot("bot_a".into())));
+        assert!(enter_confirms(&enter, &Confirm::DeleteGroup("grp_a".into())));
+        assert!(!enter_confirms(&Keystroke::parse("cmd-enter").unwrap(), &delete));
+        assert!(!enter_confirms(&Keystroke::parse("space").unwrap(), &delete));
         let removal = Removal { project: "/p".into(), tree: "/t".into(), branch: None, delete_branch: false, teardown: true };
-        assert!(enter_confirms(&enter, &Confirm::DeleteWorktree { removal: removal.clone(), takes: Default::default() }, LONG));
+        assert!(enter_confirms(&enter, &Confirm::DeleteWorktree { removal: removal.clone(), takes: Default::default() }));
         let teardown = Confirm::TeardownFailed { failed: removal.tree.clone(), removal, tail: String::new() };
-        assert!(!enter_confirms(&enter, &teardown, LONG), "a sheet that arrives on its own");
+        assert!(!enter_confirms(&enter, &teardown), "a sheet that arrives on its own");
     }
 
     #[test]
-    fn enter_typed_as_a_worktree_sheet_lands_is_not_a_confirm() {
+    fn enter_does_not_take_a_worktree_sheet_that_arrived_with_pocketds_answer() {
         let enter = Keystroke::parse("enter").unwrap();
         let removal = Removal { project: "/p".into(), tree: "/t".into(), branch: None, delete_branch: false, teardown: true };
-        let delete = Confirm::DeleteWorktree { removal, takes: Default::default() };
-        assert!(!enter_confirms(&enter, &delete, Duration::ZERO));
-        assert!(enter_confirms(&enter, &delete, ENTER_GRACE));
-        assert!(enter_confirms(&enter, &Confirm::DeleteLocal("l".into()), Duration::ZERO), "a local's sheet opens at the click");
+        let delete = || Confirm::DeleteWorktree { removal: removal.clone(), takes: Default::default() };
+        let mut sheet = ConfirmSheet::default();
+        sheet.arrive(delete());
+        assert!(!sheet.takes_enter(&enter));
+        sheet.ask(delete());
+        assert!(sheet.takes_enter(&enter), "opened at the click");
     }
 
     #[test]
@@ -702,9 +735,13 @@ mod tests {
     }
 
     #[test]
-    fn removing_an_account_names_the_machine_it_leaves_and_signing_out_keeps_its_history() {
-        assert_eq!(ConfirmText::remove_account("Work", "devbox"), text("Remove Work?", "Remove", &["Deletes its folder and its sign-in on devbox"], 0));
-        let out = ConfirmText::sign_out_account("Work");
+    fn removing_an_account_names_the_machine_it_leaves_and_signing_out_keeps_it_listed() {
+        assert_eq!(
+            ConfirmText::remove_account("Work", "Claude Code", "devbox"),
+            text("Remove Work?", "Remove", &["It leaves Claude Code on devbox", "Deletes its folder and its sign-in on devbox"], 0)
+        );
+        let out = ConfirmText::sign_out_account("Work", "Claude Code", "devbox");
+        assert_eq!(out.facts[0], "Claude Code on devbox keeps the account listed, signed out, until you sign in again");
         assert_eq!((out.title.as_str(), out.action, out.danger), ("Sign out of Work?", "Sign out", false));
     }
 
@@ -749,9 +786,18 @@ mod tests {
     #[test]
     fn deleting_a_worktree_names_its_folder_and_warns_about_uncommitted_files() {
         let got = ConfirmText::delete_worktree(&removal(Some("feat-x"), true), 2, 0, 0, 1, 0);
-        assert_eq!(got, text("Delete feat?", "Delete", &["Closes 1 terminal", "Deletes the folder /src/feat"], 2));
+        assert_eq!(got, text("Delete feat?", "Delete anyway", &["Closes 1 terminal", "Deletes the folder /src/feat"], 2));
         let warnings = [0, 1, 2].map(|dirty| ConfirmText::delete_worktree(&removal(Some("feat-x"), true), dirty, 0, 0, 0, 0).warning());
         assert_eq!(warnings, [None, Some("1 uncommitted file will be lost.".into()), Some("2 uncommitted files will be lost.".into())]);
+    }
+
+    #[test]
+    fn a_worktree_delete_that_loses_work_reads_delete_anyway() {
+        let action = |delete_branch, dirty, lost| ConfirmText::delete_worktree(&removal(Some("feat-x"), delete_branch), dirty, lost, 0, 0, 0).action;
+        assert_eq!(action(true, 0, 0), "Delete");
+        assert_eq!(action(false, 0, 3), "Delete", "the kept branch holds its commits");
+        assert_eq!(action(true, 0, 3), "Delete anyway");
+        assert_eq!(action(false, 1, 0), "Delete anyway");
     }
 
     #[test]

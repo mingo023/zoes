@@ -10,6 +10,8 @@ interface Env extends ProviderEnv {
 	SIGNING_KEYS: string;
 	STATE_KEY: string;
 	APP_SCHEME: string;
+	WEB_ORIGIN?: string;
+	API_ORIGIN?: string;
 }
 
 interface ExecutionContext {
@@ -43,6 +45,8 @@ export default {
 				keys: s.keys,
 				sealer: await s.sealer,
 				appScheme: scheme,
+				webOrigin: env.WEB_ORIGIN ? new URL(env.WEB_ORIGIN).origin : undefined,
+				apiOrigin: env.API_ORIGIN ? new URL(env.API_ORIGIN).origin : undefined,
 			});
 			return await app.fetch(req);
 		} finally {
