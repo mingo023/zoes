@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.1.85
+
+- iOS slides a sent prompt to the top while its reply streams under it (#649): (d6ae8798c)
+- feat(pocketd): phones on the Mac's network connect over LAN before Tailscale (#651): (fd29e6879)
+- Board tickets get labels you can create, a ticket page, and activity (#648): (c8643c776)
+
+## 0.1.84
+
+- Composer turns to glass when the window is see-through (#645): (4412d626)
+- The Bots page leaves the sidebar, rail and palette (#644): (1fc3fe7b)
+- fix(chat): sent bubbles keep their skill pills at any zoom (#642): (8151e913)
+- feat(desktop): ⌘M minimizes the window (#639): (01987b37)
+- Wallpapers render with ordered dithering (#637): (5b07638c)
+
 ## 0.1.83
 
 - perf(ios): open chats on a small first page, keep recent chats, survive slow links (#622): (98d506d1)

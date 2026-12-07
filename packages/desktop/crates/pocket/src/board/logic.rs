@@ -1,4 +1,4 @@
-use agents::tickets::{ClosedWhy, State, Status, Ticket};
+use agents::tickets::{Board as Snapshot, ClosedWhy, Label, State, Status, Ticket};
 use std::cmp::Reverse;
 use std::collections::HashSet;
 use std::ops::Range;
@@ -18,6 +18,20 @@ pub(crate) enum Col {
 pub(crate) const COLS: [Col; 8] = [Col::Todo, Col::Queued, Col::Working, Col::NeedsYou, Col::Done, Col::InReview, Col::Merged, Col::Closed];
 
 impl Col {
+    /// How pocketd's board.pick names it.
+    pub(crate) fn key(self) -> &'static str {
+        match self {
+            Col::Todo => "todo",
+            Col::Queued => "queued",
+            Col::Working => "working",
+            Col::NeedsYou => "needsYou",
+            Col::Done => "done",
+            Col::InReview => "inReview",
+            Col::Merged => "merged",
+            Col::Closed => "closed",
+        }
+    }
+
     pub(crate) fn name(self) -> &'static str {
         match self {
             Col::Todo => "To do",
@@ -57,14 +71,14 @@ impl Col {
     /// What it says while it holds nothing.
     pub(crate) fn hint(self) -> &'static str {
         match self {
-            Col::Todo => "Press N to write a ticket.",
-            Col::Queued => "Tickets wait here until a slot frees up.",
-            Col::Working => "Tickets you start show up here.",
-            Col::NeedsYou => "Questions from your agents land here.",
-            Col::Done => "New results land here.",
-            Col::InReview => "Results you've opened wait here.",
-            Col::Merged => "Merged work ends up here.",
-            Col::Closed => "Closed tickets.",
+            Col::Todo => "Nothing to do. Press N to add a ticket.",
+            Col::Queued => "Starts wait here when every slot is working.",
+            Col::Working => "No agent at work. Start a ticket from To do.",
+            Col::NeedsYou => "Nothing needs you right now.",
+            Col::Done => "Done runs land here, ready for a PR.",
+            Col::InReview => "Open pull requests show up here.",
+            Col::Merged => "Merged work collects here.",
+            Col::Closed => "Closed tickets show up here.",
         }
     }
 }
@@ -86,7 +100,29 @@ fn priority_rank(p: u8) -> usize {
     PRIORITIES.iter().position(|x| *x == p).unwrap_or(PRIORITIES.len())
 }
 
-pub(crate) const LABELS: [&str; 4] = ["Bug", "Feature", "Docs", "Infra"];
+const DEFAULT_LABELS: [(&str, &str); 4] = [("Bug", "#eb5757"), ("Feature", "#bb87fc"), ("Docs", "#4ea7fc"), ("Infra", "#f2994a")];
+
+/// `name`'s `#rrggbb`, empty for a label with no color.
+pub(crate) fn label_hex<'a>(board: &'a Snapshot, name: &str) -> &'a str {
+    let defaults = || DEFAULT_LABELS.iter().filter(|_| board.labels.is_empty()).find(|(n, _)| *n == name).map(|(_, c)| *c);
+    board.labels.iter().find(|l| l.name == name).map(|l| l.color.as_str()).or_else(defaults).unwrap_or_default()
+}
+
+/// The labels to offer: the board's own (the defaults from a pocketd that keeps none), then any a ticket carries
+/// that neither lists, colorless.
+pub(crate) fn label_list(board: &Snapshot) -> Vec<Label> {
+    let mut labels = if board.labels.is_empty() {
+        DEFAULT_LABELS.iter().map(|(name, color)| Label { name: name.to_string(), color: color.to_string() }).collect()
+    } else {
+        board.labels.clone()
+    };
+    for name in board.tickets.iter().flat_map(|t| &t.labels) {
+        if !labels.iter().any(|l| l.name == *name) {
+            labels.push(Label { name: name.clone(), color: String::new() });
+        }
+    }
+    labels
+}
 
 /// A ticket's short ID, as `ANY-12`; none before it has a number.
 pub(crate) fn ticket_key(project: &str, number: u64) -> Option<String> {
@@ -98,11 +134,11 @@ pub(crate) fn ticket_key(project: &str, number: u64) -> Option<String> {
 
 const MAX_TITLE: usize = 200;
 
-/// The composer's text as a title, its first line, and a prompt, all of it.
-pub(crate) fn split_draft(text: &str) -> (String, String) {
-    let prompt = text.trim();
-    let title = prompt.lines().next().unwrap_or_default().trim().chars().take(MAX_TITLE).collect();
-    (title, prompt.to_string())
+pub(super) fn draft_text(title: &str, description: &str) -> (String, String) {
+    let title: String = title.trim().chars().take(MAX_TITLE).collect();
+    let description = description.trim();
+    let prompt = if description.is_empty() { title.clone() } else { description.to_string() };
+    (title, prompt)
 }
 
 /// What a card shows of a ticket's details; all of it unless switched off in Display.
@@ -114,11 +150,12 @@ pub(crate) struct Props {
     pub(crate) project: bool,
     pub(crate) agent: bool,
     pub(crate) updated: bool,
+    pub(crate) branch: bool,
 }
 
 impl Default for Props {
     fn default() -> Self {
-        Self { id: true, priority: true, labels: true, project: true, agent: true, updated: true }
+        Self { id: true, priority: true, labels: true, project: true, agent: true, updated: true, branch: false }
     }
 }
 
@@ -145,10 +182,11 @@ pub(crate) enum FilterCat {
     Project,
     Priority,
     Label,
+    Base,
 }
 
 impl FilterCat {
-    pub(crate) const ALL: [FilterCat; 5] = [FilterCat::Status, FilterCat::Agent, FilterCat::Project, FilterCat::Priority, FilterCat::Label];
+    pub(crate) const ALL: [FilterCat; 6] = [FilterCat::Status, FilterCat::Priority, FilterCat::Label, FilterCat::Agent, FilterCat::Project, FilterCat::Base];
 
     pub(crate) fn name(self) -> &'static str {
         match self {
@@ -156,9 +194,14 @@ impl FilterCat {
             FilterCat::Agent => "Agent",
             FilterCat::Project => "Project",
             FilterCat::Priority => "Priority",
-            FilterCat::Label => "Labels",
+            FilterCat::Label => "Label",
+            FilterCat::Base => "Base branch",
         }
     }
+}
+
+pub(super) fn base_name(base: &str) -> &str {
+    if base.is_empty() { "Default branch" } else { base }
 }
 
 /// Which part of the Board's flow the page shows.
@@ -190,7 +233,7 @@ impl Tab {
     }
 }
 
-fn on_page(col: Col, tab: Tab, show_closed: bool) -> bool {
+pub(super) fn on_page(col: Col, tab: Tab, show_closed: bool) -> bool {
     tab.shows(col) && (show_closed || col != Col::Closed)
 }
 
@@ -209,14 +252,14 @@ pub(crate) fn column(t: &Ticket) -> Col {
     }
 }
 
+/// Where a ticket shows: the column picked for it by hand, else the one its state gives.
+pub(crate) fn shown(t: &Ticket) -> Col {
+    COLS.into_iter().find(|c| !t.picked.is_empty() && c.key() == t.picked).unwrap_or_else(|| column(t))
+}
+
 /// The tickets counted against the Board's limit.
 pub(crate) fn busy(tickets: &[Ticket]) -> usize {
     tickets.iter().filter(|t| t.state == State::Live && matches!(t.status, Status::Starting | Status::Working | Status::NeedsYou)).count()
-}
-
-/// Said in the composer when a new ticket would not start right away.
-pub(crate) fn wait_hint(busy: usize, limit: usize) -> Option<String> {
-    (busy >= limit).then(|| format!("{limit} of {limit} working, so it will wait in Queued"))
 }
 
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
@@ -278,6 +321,7 @@ pub(crate) struct Filters {
     pub(crate) project: Choice<String>,
     pub(crate) priority: Choice<u8>,
     pub(crate) label: Choice<String>,
+    pub(crate) base: Choice<String>,
     pub(crate) query: String,
 }
 
@@ -294,6 +338,7 @@ impl Filters {
             FilterCat::Project => self.project.values.len(),
             FilterCat::Priority => self.priority.values.len(),
             FilterCat::Label => self.label.values.len(),
+            FilterCat::Base => self.base.values.len(),
         }
     }
 
@@ -304,6 +349,7 @@ impl Filters {
             FilterCat::Project => self.project.not,
             FilterCat::Priority => self.priority.not,
             FilterCat::Label => self.label.not,
+            FilterCat::Base => self.base.not,
         }
     }
 
@@ -314,6 +360,7 @@ impl Filters {
             FilterCat::Project => self.project.not = not,
             FilterCat::Priority => self.priority.not = not,
             FilterCat::Label => self.label.not = not,
+            FilterCat::Base => self.base.not = not,
         }
     }
 
@@ -324,18 +371,23 @@ impl Filters {
             FilterCat::Project => self.project = Choice::default(),
             FilterCat::Priority => self.priority = Choice::default(),
             FilterCat::Label => self.label = Choice::default(),
+            FilterCat::Base => self.base = Choice::default(),
         }
     }
 
-    fn keeper(&self) -> impl Fn(&Ticket) -> bool + '_ {
-        let query = self.query.trim().to_lowercase();
+    pub(super) fn keeper(&self) -> impl Fn(&Ticket) -> bool + '_ {
+        let words: Vec<_> = self.query.split_whitespace().map(str::to_lowercase).collect();
         move |t| {
-            self.status.keeps(|c| *c == column(t))
+            self.status.keeps(|c| *c == shown(t))
                 && self.agent.keeps(|a| *a == t.provider)
                 && self.project.keeps(|p| *p == t.folder)
                 && self.priority.keeps(|p| *p == t.priority)
                 && self.label.keeps(|l| t.labels.contains(l))
-                && (query.is_empty() || t.title.to_lowercase().contains(&query) || crate::util::basename(&t.worktree).to_lowercase().contains(&query))
+                && self.base.keeps(|b| *b == t.base)
+                && (words.is_empty() || {
+                    let key = ticket_key(&crate::util::basename(&t.folder), t.number).unwrap_or_default();
+                    crate::palette::matches(&words, &[&key, &t.title, &t.prompt, &t.base, &crate::util::basename(&t.worktree)])
+                })
         }
     }
 }
@@ -343,12 +395,12 @@ impl Filters {
 /// How many tickets the page would show but for the filters and the search.
 pub(crate) fn hidden_by(tickets: &[Ticket], filters: &Filters, tab: Tab, show_closed: bool) -> usize {
     let keeps = filters.keeper();
-    tickets.iter().filter(|t| on_page(column(t), tab, show_closed) && !keeps(t)).count()
+    tickets.iter().filter(|t| on_page(shown(t), tab, show_closed) && !keeps(t)).count()
 }
 
 /// How many tickets a tab holds, whatever the filters and the search hide.
 pub(crate) fn tab_count(tickets: &[Ticket], tab: Tab, show_closed: bool) -> usize {
-    tickets.iter().filter(|t| on_page(column(t), tab, show_closed)).count()
+    tickets.iter().filter(|t| on_page(shown(t), tab, show_closed)).count()
 }
 
 /// The columns the Board draws, then those it lists as hidden: what was folded away, Closed unless shown, and Queued and Merged while empty. Only All tickets lists them.
@@ -363,6 +415,7 @@ pub(crate) fn board_cols(columns: &Columns, tab: Tab, show_closed: bool, tucked:
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(crate) enum Body {
     Hero,
+    Empty,
     Columns,
     List,
     Filtered,
@@ -372,8 +425,8 @@ pub(crate) fn body(list: bool, tickets: usize, rows: usize, hidden: usize) -> Bo
     match (list, rows, hidden) {
         _ if tickets == 0 => Body::Hero,
         (_, 0, 1..) => Body::Filtered,
+        (_, 0, 0) => Body::Empty,
         (false, ..) => Body::Columns,
-        (true, 0, _) => Body::Hero,
         (true, ..) => Body::List,
     }
 }
@@ -387,6 +440,7 @@ pub(crate) enum Key {
     Next,
     Previous,
     Open,
+    Peek,
     Pick,
     PickAll,
     Menu(Action),
@@ -395,14 +449,17 @@ pub(crate) enum Key {
 pub(crate) fn board_key(key: &str, command: bool, on_page: bool) -> Option<Key> {
     match (key, command, on_page) {
         ("a", true, false) => Some(Key::PickAll),
+        ("f", true, false) => Some(Key::Search),
         ("n" | "c", false, false) => Some(Key::Compose),
         ("/", false, false) => Some(Key::Search),
         ("f", false, false) => Some(Key::Filter),
         ("j", false, _) | ("down", false, false) => Some(Key::Next),
         ("k", false, _) | ("up", false, false) => Some(Key::Previous),
-        ("enter" | "space", false, false) => Some(Key::Open),
+        ("enter", false, false) => Some(Key::Open),
+        ("space", false, false) => Some(Key::Peek),
         ("s", false, false) => Some(Key::Menu(Action::SetStatus)),
         ("p", false, false) => Some(Key::Menu(Action::Priority)),
+        ("l", false, false) => Some(Key::Menu(Action::Labels)),
         ("a", false, false) => Some(Key::Menu(Action::Agent)),
         ("x", false, false) => Some(Key::Pick),
         _ => None,
@@ -456,7 +513,7 @@ pub(crate) fn drop_note(from: Col, to: Col) -> Option<(bool, &'static str)> {
         return Some((
             true,
             match to {
-                Col::Working => "Drop to start it now",
+                Col::Working => "Drop to set up its session — nothing runs until you send",
                 Col::Queued => "Drop to queue",
                 _ => "Drop to move back to To do",
             },
@@ -547,7 +604,7 @@ pub(crate) fn arrange(tickets: &[Ticket], filters: &Filters, order: Order) -> Co
     let mut columns: Columns = Default::default();
     let keeps = filters.keeper();
     for (i, t) in tickets.iter().enumerate().filter(|(_, t)| keeps(t)) {
-        columns[column(t) as usize].push(i);
+        columns[shown(t) as usize].push(i);
     }
     for (col, line) in COLS.iter().zip(columns.iter_mut()) {
         if col.finished() {
@@ -581,21 +638,28 @@ pub(crate) struct Slot {
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(crate) enum Row {
     Head(Col),
+    Group(usize),
+    Empty(Col),
     Ticket(Slot),
 }
 
-/// The same buckets as the board, as sections; an empty one is left out.
-pub(crate) fn rows(columns: &Columns, tab: Tab, show_closed: bool, folded: &[bool; COLS.len()]) -> Vec<Row> {
+/// The status buckets as sections, with empty buckets only on an unfiltered list.
+pub(crate) fn rows(columns: &Columns, tab: Tab, show_closed: bool, folded: &[bool; COLS.len()], include_empty: bool) -> Vec<Row> {
     let mut out = Vec::new();
     // The list leads with what waits on you; the board keeps the flow left to right.
     let mut cols: Vec<Col> = shown_cols(tab, show_closed).collect();
+    let include_empty = include_empty && cols.iter().any(|&col| !columns[col as usize].is_empty());
     cols.sort_by_key(|c| *c != Col::NeedsYou);
     for col in cols {
         let line = &columns[col as usize];
-        if !line.is_empty() {
+        if include_empty || !line.is_empty() {
             out.push(Row::Head(col));
             if !folded[col as usize] {
-                out.extend(line.iter().enumerate().map(|(pos, &index)| Row::Ticket(Slot { col, pos, index })));
+                if line.is_empty() {
+                    out.push(Row::Empty(col));
+                } else {
+                    out.extend(line.iter().enumerate().map(|(pos, &index)| Row::Ticket(Slot { col, pos, index })));
+                }
             }
         }
     }
@@ -680,8 +744,8 @@ pub(crate) fn actions(t: &Ticket, reach: Reach) -> Vec<Action> {
     let copy = reach.tree.then_some(CopyBranch);
     let delete_tree = reach.tree.then_some([Separator, DeleteWorktree]).into_iter().flatten();
     match column(t) {
-        Col::Todo => vec![Start, Edit, Separator, Delete],
-        Col::Queued => vec![MoveBack, Edit, Separator, Delete],
+        Col::Todo => vec![Start, Edit, Separator, Close, Delete],
+        Col::Queued => vec![MoveBack, Edit, Separator, Close, Delete],
         Col::Working => open.into_iter().chain(copy).chain(reach.session.then_some([Separator, Stop]).into_iter().flatten()).collect(),
         Col::NeedsYou if ended(t) => open.into_iter().chain([StartAgain]).chain(copy).chain([Separator, Close]).collect(),
         Col::NeedsYou | Col::Done | Col::InReview => open.into_iter().chain(copy).chain([Separator, Close]).collect(),
@@ -710,7 +774,7 @@ pub(crate) fn with_properties(items: Vec<Action>, lifts: bool) -> Vec<Action> {
 pub(crate) fn change_reaches(col: Col, action: Action) -> bool {
     match action {
         Action::Start => col == Col::Todo,
-        Action::Close => matches!(col, Col::NeedsYou | Col::Done | Col::InReview),
+        Action::Close => matches!(col, Col::Todo | Col::Queued | Col::NeedsYou | Col::Done | Col::InReview),
         Action::Priority | Action::Labels => !col.finished(),
         Action::Agent | Action::Project | Action::SetStatus => col.lifts(),
         Action::Queue => col == Col::Todo,
@@ -730,17 +794,11 @@ pub(crate) fn action_field(action: Action) -> Option<Field> {
     }
 }
 
-/// What the toast says after closing `n` tickets, the first called `title`.
-pub(crate) fn closed_note(title: &str, n: usize) -> String {
+pub(crate) fn closed_note(key: &str, n: usize) -> String {
     match n {
-        1 => format!("Closed “{title}”. Its worktree stays."),
-        _ => format!("Closed {n} tickets. Their worktrees stay."),
+        1 => format!("Closed {key}"),
+        _ => format!("Closed {n} tickets"),
     }
-}
-
-/// How far down its column `t` sits.
-pub(crate) fn place_in_column(columns: &Columns, tickets: &[Ticket], t: &Ticket) -> Option<usize> {
-    columns[column(t) as usize].iter().position(|&i| tickets.get(i).is_some_and(|x| x.id == t.id))
 }
 
 /// The one thing a card offers without opening a menu.
@@ -869,6 +927,7 @@ mod tests {
             number: 0,
             priority: 0,
             labels: Vec::new(),
+            picked: String::new(),
         }
     }
 
@@ -899,7 +958,7 @@ mod tests {
         use Action::*;
         let reach = Reach::default();
         let todo = menu_items(&ticket("a", State::Todo, Status::None), reach, false);
-        assert_eq!(todo, vec![Start, Edit, Priority, Agent, Project, Labels, Select, Separator, Delete]);
+        assert_eq!(todo, vec![Start, Edit, Priority, Agent, Project, Labels, Select, Separator, Close, Delete]);
         let working = menu_items(&live(Status::Working), Reach { session: true, tree: false }, false);
         assert!(working.contains(&Priority) && !working.contains(&Agent) && !working.contains(&Project));
     }
@@ -927,6 +986,7 @@ mod tests {
     #[test]
     fn a_bulk_change_reaches_only_tickets_their_own_menu_would_let_it() {
         assert!(change_reaches(Col::Todo, Action::Start) && !change_reaches(Col::Queued, Action::Start));
+        assert!(change_reaches(Col::Todo, Action::Close) && change_reaches(Col::Queued, Action::Close));
         assert!(!change_reaches(Col::Working, Action::Close) && change_reaches(Col::Done, Action::Close));
         assert!(!change_reaches(Col::Merged, Action::Priority) && change_reaches(Col::Working, Action::Labels));
         assert!(change_reaches(Col::Queued, Action::Agent) && !change_reaches(Col::Working, Action::Agent));
@@ -979,12 +1039,6 @@ mod tests {
     }
 
     #[test]
-    fn the_composer_warns_only_when_every_slot_is_taken() {
-        assert_eq!(wait_hint(3, 4), None);
-        assert_eq!(wait_hint(4, 4).as_deref(), Some("4 of 4 working, so it will wait in Queued"));
-    }
-
-    #[test]
     fn a_drag_tracks_the_column_it_is_over_and_only_changes_when_that_does() {
         let started = drag_moved(None, Col::Queued, Col::Working, true);
         assert_eq!(started, Some(Drag { from: Col::Queued, over: Some(Col::Working) }));
@@ -997,7 +1051,7 @@ mod tests {
     #[test]
     fn a_drop_says_whether_it_lands_and_why_a_queued_ticket_cannot_jump_to_working() {
         assert_eq!(drop_note(Col::Queued, Col::Working), Some((false, "Queued tickets start on their own when a slot frees")));
-        assert_eq!(drop_note(Col::Todo, Col::Working), Some((true, "Drop to start it now")));
+        assert_eq!(drop_note(Col::Todo, Col::Working), Some((true, "Drop to set up its session — nothing runs until you send")));
         assert_eq!(drop_note(Col::Todo, Col::Done), Some((false, "Moves with its agent session")));
         assert_eq!(drop_note(Col::Todo, Col::Closed), Some((false, "Use Close from the ticket menu")));
         assert_eq!(drop_note(Col::Todo, Col::Todo), None);
@@ -1161,14 +1215,16 @@ mod tests {
     }
 
     #[test]
-    fn filters_narrow_by_agent_project_and_text() {
+    fn filters_narrow_by_agent_project_branch_and_text() {
         let mut a = ticket("Fix the login", State::Todo, Status::None);
         let mut b = ticket("Other", State::Todo, Status::None);
-        (a.provider, b.folder, b.worktree) = ("codex".into(), "/other".into(), "/worktrees/login-page".into());
+        (a.provider, b.folder, b.worktree, b.base) = ("codex".into(), "/other".into(), "/worktrees/login-page".into(), "main".into());
         let tickets = [a, b];
         let got = |f: Filters| arrange(&tickets, &f, Order::Activity)[Col::Todo as usize].clone();
         assert_eq!(got(Filters { agent: any_of("codex".to_string()), ..Default::default() }), vec![0]);
         assert_eq!(got(Filters { project: any_of("/other".to_string()), ..Default::default() }), vec![1]);
+        assert_eq!(got(Filters { base: any_of("main".to_string()), ..Default::default() }), vec![1]);
+        assert_eq!(got(Filters { base: any_of(String::new()), ..Default::default() }), vec![0]);
         assert_eq!(got(Filters { query: " LOGIN ".into(), ..Default::default() }), vec![0, 1]);
         assert_eq!(got(Filters { query: "worktrees".into(), ..Default::default() }), Vec::<usize>::new());
     }
@@ -1191,7 +1247,7 @@ mod tests {
     fn the_list_leads_with_what_needs_you() {
         let tickets = [ticket("a", State::Todo, Status::None), ticket("b", State::Live, Status::NeedsYou)];
         let columns = arrange(&tickets, &Filters::default(), Order::Activity);
-        let heads: Vec<_> = rows(&columns, Tab::All, false, &FOLDED).into_iter().filter(|r| matches!(r, Row::Head(_))).collect();
+        let heads: Vec<_> = rows(&columns, Tab::All, false, &FOLDED, false).into_iter().filter(|r| matches!(r, Row::Head(_))).collect();
         assert_eq!(heads, [Row::Head(Col::NeedsYou), Row::Head(Col::Todo)]);
     }
 
@@ -1199,9 +1255,9 @@ mod tests {
     fn the_list_skips_empty_sections_and_closed_unless_shown() {
         let tickets = [ticket("a", State::Todo, Status::None), ticket("c", State::Closed, Status::Idle)];
         let columns = arrange(&tickets, &Filters::default(), Order::Activity);
-        assert_eq!(rows(&columns, Tab::All, false, &FOLDED), vec![Row::Head(Col::Todo), Row::Ticket(Slot { col: Col::Todo, pos: 0, index: 0 })]);
-        assert_eq!(rows(&columns, Tab::All, true, &FOLDED).len(), 4);
-        assert!(rows(&columns, Tab::Active, true, &FOLDED).is_empty());
+        assert_eq!(rows(&columns, Tab::All, false, &FOLDED, false), vec![Row::Head(Col::Todo), Row::Ticket(Slot { col: Col::Todo, pos: 0, index: 0 })]);
+        assert_eq!(rows(&columns, Tab::All, true, &FOLDED, false).len(), 4);
+        assert!(rows(&columns, Tab::Active, true, &FOLDED, false).is_empty());
     }
 
     #[test]
@@ -1285,14 +1341,14 @@ mod tests {
         let columns = arrange(&tickets, &Filters::default(), Order::Activity);
         let mut folded = FOLDED;
         folded[Col::Todo as usize] = true;
-        assert_eq!(rows(&columns, Tab::All, false, &folded), vec![Row::Head(Col::Todo)]);
+        assert_eq!(rows(&columns, Tab::All, false, &folded, false), vec![Row::Head(Col::Todo)]);
     }
 
     #[test]
-    fn the_first_line_titles_a_draft_and_all_of_it_is_the_prompt() {
-        assert_eq!(split_draft("  Fix login\n\nIt flakes on CI \n"), ("Fix login".to_string(), "Fix login\n\nIt flakes on CI".to_string()));
-        assert_eq!(split_draft(&"a".repeat(300)).0.len(), MAX_TITLE);
-        assert_eq!(split_draft("  \n "), (String::new(), String::new()));
+    fn a_drafts_description_falls_back_to_its_title() {
+        assert_eq!(draft_text("  Fix login ", "\nIt flakes on CI \n"), ("Fix login".to_string(), "It flakes on CI".to_string()));
+        assert_eq!(draft_text(&"a".repeat(300), "").0.len(), MAX_TITLE);
+        assert_eq!(draft_text(" Fix login ", "  \n "), ("Fix login".to_string(), "Fix login".to_string()));
     }
 
     #[test]
@@ -1322,11 +1378,11 @@ mod tests {
     }
 
     #[test]
-    fn s_p_and_a_open_a_menu_and_space_opens_the_ticket() {
+    fn s_p_and_a_open_a_menu_and_space_peeks_at_the_ticket() {
         assert_eq!(board_key("s", false, false), Some(Key::Menu(Action::SetStatus)));
         assert_eq!(board_key("p", false, false), Some(Key::Menu(Action::Priority)));
         assert_eq!(board_key("a", false, false), Some(Key::Menu(Action::Agent)));
-        assert_eq!(board_key("space", false, false), Some(Key::Open));
+        assert_eq!(board_key("space", false, false), Some(Key::Peek));
         assert_eq!(board_key("p", false, true), None);
     }
 
@@ -1346,8 +1402,8 @@ mod tests {
 
     #[test]
     fn the_close_toast_names_one_ticket_or_counts_several() {
-        assert_eq!(closed_note("Fix it", 1), "Closed “Fix it”. Its worktree stays.");
-        assert_eq!(closed_note("Fix it", 3), "Closed 3 tickets. Their worktrees stay.");
+        assert_eq!(closed_note("APP-1", 1), "Closed APP-1");
+        assert_eq!(closed_note("APP-1", 3), "Closed 3 tickets");
     }
 
     #[test]
@@ -1372,8 +1428,8 @@ mod tests {
     fn the_page_shows_the_hero_until_there_is_something_to_list() {
         assert_eq!(body(false, 0, 0, 0), Body::Hero);
         assert_eq!(body(false, 3, 0, 3), Body::Filtered);
-        assert_eq!(body(false, 3, 0, 0), Body::Columns);
-        assert_eq!(body(true, 3, 0, 0), Body::Hero);
+        assert_eq!(body(false, 3, 0, 0), Body::Empty);
+        assert_eq!(body(true, 3, 0, 0), Body::Empty);
         assert_eq!(body(true, 3, 0, 2), Body::Filtered);
         assert_eq!(body(true, 3, 4, 0), Body::List);
     }
