@@ -2,7 +2,7 @@
 //! how a history entry reads.
 
 use crate::automations::logic::clock;
-use agents::bots::{Fact, MemoryEntry};
+use agents::bots::{Fact, MemoryEntry, Merged};
 use chrono::{DateTime, TimeZone};
 
 #[derive(Debug, Default, PartialEq)]
@@ -73,6 +73,16 @@ pub(crate) fn entry_title(e: &MemoryEntry) -> String {
         "archived" | "forgotten" => format!("\u{2212} {}", e.text),
         _ => e.text.clone(),
     }
+}
+
+/// A tidy-up's merge as two lines: the lines it took in joined by " + ", then what they became.
+pub(crate) fn merge_lines(m: &Merged) -> (String, String) {
+    (m.from.join(" + "), format!("\u{2192} {}", m.into))
+}
+
+/// The note under a tidy-up's lists, counting its lines as its title does.
+pub(crate) fn tidy_undo_note(e: &MemoryEntry) -> String {
+    format!("One Undo puts all {} lines back as they were.", e.merged.len() + e.archived.len())
 }
 
 /// Who changed it and when: "CI Watch · run Dec 1 9:00 · Dec 1 09:00", "You archived · Nov 30 18:20".
@@ -159,6 +169,27 @@ mod tests {
         assert_eq!(actions("new"), [Action::Keep, Action::Archive]);
         assert_eq!(actions("kept"), [Action::Edit, Action::Archive, Action::Forget]);
         assert_eq!(actions("archived"), [Action::Keep, Action::Forget]);
+    }
+
+    #[test]
+    fn a_merge_reads_as_the_lines_taken_in_then_the_line_they_became() {
+        let m = Merged {
+            from: vec!["Never merge without asking".into(), "Don't merge even when CI is green".into()],
+            into: "Never merge, even when CI is green; ask first".into(),
+        };
+        assert_eq!(
+            merge_lines(&m),
+            (
+                "Never merge without asking + Don't merge even when CI is green".to_string(),
+                "\u{2192} Never merge, even when CI is green; ask first".to_string()
+            )
+        );
+    }
+
+    #[test]
+    fn a_tidy_ups_undo_note_counts_its_merges_and_archived_lines() {
+        let tidy = MemoryEntry { merged: vec![Merged::default(); 3], archived: vec![String::new(); 9], ..Default::default() };
+        assert_eq!(tidy_undo_note(&tidy), "One Undo puts all 12 lines back as they were.");
     }
 
     #[test]
