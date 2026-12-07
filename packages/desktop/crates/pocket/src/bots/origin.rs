@@ -96,7 +96,9 @@ pub(crate) fn origin<'a>(a: &Summary, agents: &'a Agents) -> Origin<'a> {
 pub(crate) fn quiet_done(agents: &Agents) -> HashSet<String> {
     let tickets = agents.board.tickets.iter().filter(|t| !t.agent_id.is_empty()).map(|t| t.agent_id.clone());
     let bots = agents.bots.bots.iter().flat_map(|b| sessions_of(b, &agents.list)).map(|s| s.id.clone());
-    tickets.chain(bots).collect()
+    // A deleted bot's runs keep their bot tag, so their Done stays quiet after it leaves the roster.
+    let tagged = agents.list.iter().filter(|s| s.bot.is_some()).map(|s| s.id.clone());
+    tickets.chain(bots).chain(tagged).collect()
 }
 
 /// The first line of a banner: a bot says what it did, a ticket is named with the bot that filed it.
@@ -220,6 +222,15 @@ mod tests {
         let a = agents(vec![ticket(42, "bot_ci")], vec![ci()], vec![session("a42", "t-a42"), session("home", "t-home"), session("mine", "t-mine")]);
         let quiet = quiet_done(&a);
         assert!(quiet.contains("a42") && quiet.contains("home") && !quiet.contains("mine"));
+    }
+
+    #[test]
+    fn a_deleted_bots_run_stays_quiet() {
+        let mut run = session("run", "t-run");
+        run.bot = Some(agents::Bot { bot_id: "bot_gone".into(), ..Default::default() });
+        let a = agents(Vec::new(), Vec::new(), vec![run, session("mine", "t-mine")]);
+        let quiet = quiet_done(&a);
+        assert!(quiet.contains("run") && !quiet.contains("mine"));
     }
 
     #[test]

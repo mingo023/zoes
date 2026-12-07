@@ -27,37 +27,43 @@ func (c *conn) handTicket(m proto.ClientMessage) error {
 		c.send(proto.NewError(m.ID, "This host runs no bots"))
 	default:
 		var refused ticketRefusal
-		if err := c.hand(bot, m.TicketID); errors.As(err, &refused) {
+		wake, err := c.hand(bot, m.TicketID)
+		switch {
+		case errors.As(err, &refused):
 			c.send(proto.NewErrorCode(m.ID, refused.code, refused.message))
-		} else {
+		case err != nil:
 			c.botDone(m.ID, err)
+		default:
+			// Waking a bot with no Home chat launches one, which can take a while: the connection's other frames go on.
+			go func() { c.botDone(m.ID, wake()) }()
 		}
 	}
 	return nil
 }
 
-func (c *conn) hand(bot botstore.Bot, ticketID string) error {
+// hand records bot as the ticket's and returns the wake that tells the bot.
+func (c *conn) hand(bot botstore.Bot, ticketID string) (func() error, error) {
 	t, ok := c.s.Board.Ticket(ticketID)
 	if !ok {
-		return ticketRefusal{proto.CodeUnknownTicket, "This ticket no longer exists"}
+		return nil, ticketRefusal{proto.CodeUnknownTicket, "This ticket no longer exists"}
 	}
 	if t.State != proto.TicketTodo && t.State != proto.TicketQueued {
-		return ticketRefusal{proto.CodeTicketBusy, "Only a ticket in To do or Queued can be handed to a bot"}
+		return nil, ticketRefusal{proto.CodeTicketBusy, "Only a ticket in To do or Queued can be handed to a bot"}
 	}
 	now := time.Now()
 	// A Queued ticket goes back to To do, so a free slot can't start it before the bot has added what it knows.
 	if t.State == proto.TicketQueued {
 		if err := c.s.Board.MoveIfUnchanged(t.ID, proto.TicketTodo, "", &t.ChangedAt, now); errors.Is(err, board.ErrBusy) {
-			return ticketRefusal{proto.CodeTicketBusy, "This ticket just started"}
+			return nil, ticketRefusal{proto.CodeTicketBusy, "This ticket just started"}
 		} else if err != nil {
-			return err
+			return nil, err
 		}
 	}
 	at := now.UnixMilli()
 	if err := c.s.Bots.HandTicket(t.ID, bot.ID, at); err != nil {
-		return err
+		return nil, err
 	}
-	return c.s.WakeBot(bot.ID, fmt.Sprintf("handoff_%s_%d", t.ID, at), handoffText(t))
+	return func() error { return c.s.WakeBot(bot.ID, fmt.Sprintf("handoff_%s_%d", t.ID, at), handoffText(t)) }, nil
 }
 
 // ticketRefusal is a hand that botDone answers with its code.
