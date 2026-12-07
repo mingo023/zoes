@@ -178,6 +178,11 @@ impl Desktop {
             .child(close);
         let body = match view.empty(&bot.name) {
             None if view == View::Wakes => self.wakes_view(bot, cx),
+            None if view == View::Memory => {
+                let frame = super::memory::Frame { bot: bot.id.clone(), name: bot.name.clone(), memory: self.agents.bots.memory.get(&bot.id).cloned() };
+                self.bot_screens.memory.update(cx, |m, cx| m.set(frame, cx));
+                div().flex_1().min_h_0().child(self.bot_screens.memory.clone())
+            }
             Some((title, text)) => div()
                 .flex_1()
                 .flex()

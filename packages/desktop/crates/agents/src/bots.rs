@@ -159,6 +159,15 @@ pub struct MemoryEntry {
     pub undoable: bool,
 }
 
+/// What `bot.memory.set` does to a fact.
+#[derive(Clone, Debug, PartialEq)]
+pub enum FactChange {
+    Keep,
+    Archive,
+    Text(String),
+    Forget,
+}
+
 /// A bot's facts and its latest changes, newest first, as its last `bot.memory` said.
 #[derive(Default, Clone, Debug, PartialEq)]
 pub struct Memory {

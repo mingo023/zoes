@@ -1832,6 +1832,61 @@ const botSkillVerb = (ws: { send(s: string): unknown }, f: { type: string; id: s
   u4Lists(ws);
   return true;
 };
+// P3's memory: Release captain has two New facts, three Kept and one Archived. Set and undo change them and send the
+// memory again, with the latest change to each fact undoable.
+type Fact = { id: string; text: string; state: string; source: { kind: string; label: string }; createdAt: number; changedAt: number };
+type MemoryEntry = { id: string; factId: string; change: string; actor: string; text: string; at: number; before?: Fact };
+const fact = (id: string, text: string, state: string, kind: string, label: string, ago: number): Fact =>
+  ({ id, text, state, source: { kind, label }, createdAt: now - ago * MIN, changedAt: now - ago * MIN });
+let MEMORY: Fact[] = [
+  fact("mem_6", "login.spec.ts is flaky: about 1 run in 6 on main", "new", "run", "run today 9:00", 40),
+  fact("mem_5", "Linh owns the billing tests; tag her on real breaks", "new", "chat", "home chat", 95),
+  fact("mem_4", "Never merge without asking", "kept", "chat", "home chat", 6 * 1440),
+  fact("mem_3", "Release branches are cut on the second Tuesday", "kept", "ticket", "#42 merged", 8 * 1440),
+  fact("mem_2", "Changelog lines start with a verb", "kept", "bot", "from Dev", 9 * 1440),
+  fact("mem_1", "Start a worker session for each flaky test", "archived", "run", "run Nov 30 9:00", 10 * 1440),
+];
+let MEMORY_LOG: MemoryEntry[] = [
+  { id: "mch_6", factId: "mem_6", change: "added", actor: "bot", text: MEMORY[0].text, at: now - 40 * MIN },
+  { id: "mch_5", factId: "mem_5", change: "added", actor: "bot", text: MEMORY[1].text, at: now - 95 * MIN },
+  { id: "mch_4", factId: "mem_1", change: "archived", actor: "owner", text: MEMORY[5].text, at: now - 7 * 1440 * MIN, before: { ...MEMORY[5], state: "kept" } },
+  { id: "mch_3", factId: "mem_4", change: "kept", actor: "owner", text: MEMORY[2].text, at: now - 6 * 1440 * MIN + 8 * MIN, before: { ...MEMORY[2], state: "new" } },
+  { id: "mch_2", factId: "mem_4", change: "added", actor: "bot", text: MEMORY[2].text, at: now - 6 * 1440 * MIN },
+];
+let memoryRev = 6;
+const memorySnapshot = (id = "") => {
+  const latest = new Set<string>();
+  const history = MEMORY_LOG.map(({ before: _, ...e }) => {
+    const undoable = !latest.has(e.factId);
+    latest.add(e.factId);
+    return { ...e, undoable };
+  });
+  return JSON.stringify({ type: "bot.memory", id, botId: "bot_captain", facts: MEMORY, history });
+};
+const botMemoryVerb = (ws: { send(s: string): unknown }, f: { type: string; id: string; botId?: string; factId?: string; entryId?: string; state?: string; text?: string; forget?: boolean }): boolean => {
+  if (!f.type.startsWith("bot.memory") || f.botId !== "bot_captain") return false;
+  const log = (factId: string, change: string, text: string, before?: Fact) => MEMORY_LOG.unshift({ id: `mch_${++memoryRev}`, factId, change, actor: "owner", text, at: Date.now(), before });
+  if (f.type === "bot.memory.set") {
+    const was = MEMORY.find((m) => m.id === f.factId);
+    if (!was) return ws.send(JSON.stringify({ type: "error", id: f.id, code: "unknown_fact", message: "That fact is gone" })), true;
+    if (f.forget) {
+      MEMORY = MEMORY.filter((m) => m !== was);
+      log(was.id, "forgotten", was.text, was);
+    } else {
+      const next = { ...was, state: f.state ?? was.state, text: f.text ?? was.text, changedAt: Date.now() };
+      MEMORY = MEMORY.map((m) => (m === was ? next : m));
+      log(was.id, f.text ? "edited" : f.state ?? "edited", next.text, was);
+    }
+  } else if (f.type === "bot.memory.undo") {
+    const e = MEMORY_LOG.find((x) => x.id === f.entryId);
+    if (!e || MEMORY_LOG.find((x) => x.factId === e.factId) !== e) return ws.send(JSON.stringify({ type: "error", id: f.id, code: "not_undoable", message: "Only the latest change to a fact can be undone" })), true;
+    MEMORY_LOG = MEMORY_LOG.filter((x) => x !== e);
+    MEMORY = e.before ? [...MEMORY.filter((m) => m.id !== e.factId), e.before] : MEMORY.filter((m) => m.id !== e.factId);
+  }
+  if (f.type !== "bot.memory") ws.send(JSON.stringify({ type: "ack", id: f.id }));
+  ws.send(memorySnapshot(f.type === "bot.memory" ? f.id : ""));
+  return true;
+};
 let droppedPrompt = false;
 let downUntil = 0;
 
@@ -1885,7 +1940,7 @@ Bun.serve({
       if (f.type.startsWith("host.")) hostVerb(ws, f);
       if (f.type.startsWith("board.")) boardVerb(ws, f);
       if (f.type.startsWith("team.")) ws.send(JSON.stringify({ type: "ack", id: f.id }));
-      if (BOTS_V2 && !botFile(ws, f) && !botSkillVerb(ws, f) && /^(bot|group|draft|template)\./.test(f.type)) botVerb(ws, f);
+      if (BOTS_V2 && !botFile(ws, f) && !botSkillVerb(ws, f) && !botMemoryVerb(ws, f) && /^(bot|group|draft|template)\./.test(f.type)) botVerb(ws, f);
       if (process.env.FIXTURE_REGISTRY && registryVerb(f)) {
         ws.send(JSON.stringify({ type: "ack", id: f.id }));
         ws.send(registryList());

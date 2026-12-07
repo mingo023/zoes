@@ -209,9 +209,10 @@ impl FileDoc {
     }
 }
 
-/// Whether clients may only read `path`: a skill changes only through a draft the owner approves.
+/// Whether clients may only read `path`: a skill changes only through a draft the owner approves, and pocketd writes
+/// MEMORY.md from the facts.
 pub(crate) fn read_only(path: &str) -> bool {
-    !(path == "SOUL.md" || path == "MEMORY.md" || path.starts_with("memory/"))
+    path != "SOUL.md"
 }
 
 #[cfg(test)]
@@ -334,10 +335,9 @@ mod tests {
     }
 
     #[test]
-    fn skills_are_read_only_and_the_soul_and_memory_are_not() {
+    fn only_the_soul_is_written_by_clients() {
         assert!(!read_only("SOUL.md"));
-        assert!(!read_only("MEMORY.md"));
-        assert!(!read_only("memory/people.md"));
+        assert!(read_only("MEMORY.md"));
         assert!(read_only("skills/deploy/SKILL.md"));
         let mut d = FileDoc::new("bot_a", "skills/deploy/SKILL.md");
         d.reading("q1");
