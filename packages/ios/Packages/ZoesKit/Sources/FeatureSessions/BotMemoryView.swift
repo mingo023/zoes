@@ -55,7 +55,7 @@ struct BotMemoryView: View {
             if let text { toast = Toast(text) }
         }
         .onChange(of: scenePhase) { _, phase in
-            if phase != .active { undos.flush() }
+            if phase != .active { undos.flush(); toast = nil }
         }
         .onDisappear { undos.flush() }
     }
