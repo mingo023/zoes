@@ -49,12 +49,7 @@ struct BotMemoryView: View {
         .toast($toast)
         .task(id: host.link == .online) {
             guard host.link == .online else { return }
-            do {
-                try await host.bots.loadMemory(botId)
-                failed = false
-            } catch {
-                failed = host.bots.memory[botId] == nil
-            }
+            await load()
         }
         .onChange(of: undos.failure) { _, text in
             if let text { toast = Toast(text) }
@@ -78,11 +73,25 @@ struct BotMemoryView: View {
             EmptyState(
                 "Can’t load memory", figure: { Mascot(.stuck, size: 72) }, detail: "\(name) lives on your Mac. This comes back when the Mac does.",
                 actionTitle: "Try again"
-            ) { Task { await host.connection.reconnectNow() } }
+            ) { Task { await retry() } }
             .padding(.top, 72)
         } else {
             ProgressView().frame(maxWidth: .infinity).padding(.top, 72)
         }
+    }
+
+    private func load() async {
+        do {
+            try await host.bots.loadMemory(botId)
+            failed = false
+        } catch {
+            failed = host.bots.memory[botId] == nil
+        }
+    }
+
+    /// Online, the request failed on its own, so it is sent again; offline, the Mac is dialed and the task above asks once it answers.
+    private func retry() async {
+        if host.link == .online { await load() } else { await host.connection.reconnectNow() }
     }
 
     private var offline: Bool {

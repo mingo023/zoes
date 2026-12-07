@@ -234,13 +234,13 @@ public final class Navigator {
         restoredChats = !chats.isEmpty
     }
 
-    /// Once the restored Mac lists its sessions, drops restored chats of sessions it no longer has, with whatever was
-    /// opened over them. Chats opened since are left to show they closed.
-    public func dropClosedChats(listed: Set<String>) {
+    /// Once the restored Mac lists its sessions, drops restored chats whose session is gone from the Mac each was
+    /// opened on, with whatever was opened over them. Chats opened since are left to show they closed.
+    public func dropClosedChats(closed isClosed: (_ mac: String, _ agentId: String) -> Bool) {
         guard restoredChats else { return }
         restoredChats = false
         let closed = sessionsPath.firstIndex { route in
-            if case .chat(_, let agentId) = route { !listed.contains(agentId) } else { false }
+            if case .chat(let mac, let agentId) = route { isClosed(mac, agentId) } else { false }
         }
         if let closed { setPath(Array(sessionsPath[..<closed]), for: .sessions) }
     }
