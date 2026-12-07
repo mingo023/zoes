@@ -201,4 +201,15 @@ func TestANewAutomationCanBeABotsWakeButNotOneOfABotThatIsGone(t *testing.T) {
 	if edited, _ := autos.Automation(all[0].ID); edited.BotID != bot.ID {
 		t.Fatalf("an edit retargeted the wake to %q", edited.BotID)
 	}
+	p.send(`{"type":"automation.save","id":"s4","automation":{"id":` + q(all[0].ID) + `,"resultsTo":"home","onlyWhenFound":true,` + form + `}}`)
+	if m := p.answer("s4"); m["type"] != "ack" {
+		t.Fatalf("results: %v", m)
+	}
+	if edited, _ := autos.Automation(all[0].ID); edited.ResultsTo != proto.ResultsHome || !edited.OnlyWhenFound {
+		t.Fatalf("the wake reports to %q, only when found %v", edited.ResultsTo, edited.OnlyWhenFound)
+	}
+	p.send(`{"type":"automation.save","id":"s5","automation":{"resultsTo":"home",` + form + `}}`)
+	if m := p.answer("s5"); m["type"] != "error" {
+		t.Fatalf("a Home chat for an automation of no bot: %v", m)
+	}
 }

@@ -32,6 +32,8 @@ pub(super) const STEPS: &[(&str, Step)] = &[
     }),
     ("botlist-wakes", |d, _, cx| d.change_inspector(|i| i.show(View::Wakes), cx)),
     ("botlist-wake-new", |d, window, cx| d.open_wake_editor("bot_captain", None, window, cx)),
+    ("botlist-wake-edit", |d, window, cx| d.open_wake_editor("bot_captain", Some(Wake::Automation("au7".into())), window, cx)),
+    ("botlist-wake-webhook", |d, window, cx| d.open_wake_editor("bot_captain", Some(Wake::Automation("au5".into())), window, cx)),
     ("botlist-wake-ticket", |d, window, cx| d.open_wake_editor("bot_captain", Some(Wake::Ticket), window, cx)),
     ("botlist-automations", |d, window, cx| d.open_automations(window, cx)),
     ("botlist-automation-menu", |d, window, cx| d.automations.update(cx, |a, cx| a.set_menu(Some(Menu::More(0)), window, cx))),

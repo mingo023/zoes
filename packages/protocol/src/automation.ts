@@ -17,6 +17,9 @@ export const AutomationDraft = Schema.Struct({
   schedule: Schedule,
   /** The IANA zone a days schedule's clock time is in; absent is the host's. */
   timeZone: Schema.optional(Schema.String),
+  /** On a bot's wake: where its run reports, and whether a run that found nothing stays out of the chat. */
+  resultsTo: Schema.optional(Schema.Literal("new", "home")),
+  onlyWhenFound: Schema.optional(Schema.Boolean),
   enabled: Schema.Boolean,
   access: Schema.optional(Access),
   newWorktree: Schema.optional(Schema.Boolean),
@@ -36,6 +39,9 @@ export const Automation = Schema.Struct({
   schedule: Schedule,
   /** The IANA zone a days schedule's clock time is in; absent is the host's. */
   timeZone: Schema.optional(Schema.String),
+  /** On a bot's wake: where its run reports, and whether a run that found nothing stays out of the chat. */
+  resultsTo: Schema.optional(Schema.Literal("new", "home")),
+  onlyWhenFound: Schema.optional(Schema.Boolean),
   enabled: Schema.Boolean,
   access: Schema.optional(Access),
   newWorktree: Schema.optional(Schema.Boolean),
@@ -69,5 +75,7 @@ export const Run = Schema.Struct({
   terminalId: Schema.optional(Schema.String),
   access: Schema.optional(Schema.String),
   worktree: Schema.optional(Schema.String),
+  /** Ended having found nothing; `summary` says why. */
+  quiet: Schema.optional(Schema.Boolean),
 });
 export type Run = typeof Run.Type;

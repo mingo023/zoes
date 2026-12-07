@@ -190,3 +190,13 @@ func TestAnAskedForActivityIsSentAgainWhenTheBotRemembersAFact(t *testing.T) {
 		t.Fatalf("bot.activity of a gone bot = %v", m)
 	}
 }
+
+// A run that found nothing reads as quiet, with the why it gave.
+func TestARunThatFoundNothingIsQuietInActivity(t *testing.T) {
+	got := activityEntries(activityInput{Bot: botstore.Bot{ID: "bot_a"}, Autos: []proto.Automation{{ID: "auto1", BotID: "bot_a"}}, Runs: []proto.Run{
+		{ID: "r1", AutomationID: "auto1", Status: "succeeded", Trigger: "schedule", StartedAt: 100, FinishedAt: 131, Quiet: true, Summary: "Main was green, nothing to file"},
+	}})
+	if e := entry(t, got, "run:r1"); e.State != proto.RunQuiet || e.Title != "Woke on schedule: Main was green, nothing to file" {
+		t.Fatalf("entry = %+v", e)
+	}
+}

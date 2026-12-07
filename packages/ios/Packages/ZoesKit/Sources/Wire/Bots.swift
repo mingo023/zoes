@@ -22,13 +22,15 @@ public struct BotInfo: Codable, Hashable, Sendable, Identifiable {
     public var openAtOnce: Int?
     /// The changes to a ticket it filed that don't wake it: merged, failed, closed.
     public var ticketQuiet: [String]?
+    /// The ticket wake keeps a run that found nothing out of the Home chat.
+    public var ticketOnlyFound: Bool?
 
     public init(
         id: String, name: String, project: String? = nil, template: String? = nil, model: String? = nil,
         effort: String? = nil, access: String, githubIdentity: String? = nil, paused: Bool? = nil,
         terminalId: String? = nil, avatar: String? = nil, firstRun: Bool? = nil, createdAt: Int,
         connectors: [String]? = nil, codeWork: String? = nil, openAtOnce: Int? = nil,
-        ticketQuiet: [String]? = nil
+        ticketQuiet: [String]? = nil, ticketOnlyFound: Bool? = nil
     ) {
         self.id = id
         self.name = name
@@ -47,6 +49,7 @@ public struct BotInfo: Codable, Hashable, Sendable, Identifiable {
         self.codeWork = codeWork
         self.openAtOnce = openAtOnce
         self.ticketQuiet = ticketQuiet
+        self.ticketOnlyFound = ticketOnlyFound
     }
 }
 
@@ -104,12 +107,13 @@ public struct BotPatch: Codable, Hashable, Sendable {
     public var codeWork: String?
     public var openAtOnce: Int?
     public var ticketQuiet: [String]?
+    public var ticketOnlyFound: Bool?
 
     public init(
         name: String? = nil, project: String? = nil, model: String? = nil, effort: String? = nil, access: String? = nil,
         githubIdentity: String? = nil, avatar: String? = nil, paused: Bool? = nil, askers: [String]? = nil,
         tools: [String]? = nil, allTools: Bool? = nil, disallowedTools: [String]? = nil,
-        codeWork: String? = nil, openAtOnce: Int? = nil, ticketQuiet: [String]? = nil
+        codeWork: String? = nil, openAtOnce: Int? = nil, ticketQuiet: [String]? = nil, ticketOnlyFound: Bool? = nil
     ) {
         self.name = name
         self.project = project
@@ -126,6 +130,7 @@ public struct BotPatch: Codable, Hashable, Sendable {
         self.codeWork = codeWork
         self.openAtOnce = openAtOnce
         self.ticketQuiet = ticketQuiet
+        self.ticketOnlyFound = ticketOnlyFound
     }
 }
 

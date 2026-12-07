@@ -51,6 +51,8 @@ export const BotInfo = Schema.Struct({
   openAtOnce: Schema.optional(Schema.Int),
   /** The changes to a ticket it filed that don't wake it. */
   ticketQuiet: Schema.optional(Schema.Array(TicketWake)),
+  /** The ticket wake keeps a run that found nothing out of the Home chat. */
+  ticketOnlyFound: Schema.optional(Schema.Boolean),
 });
 export type BotInfo = typeof BotInfo.Type;
 
@@ -101,6 +103,7 @@ export const BotPatch = Schema.Struct({
   codeWork: Schema.optional(CodeWork),
   openAtOnce: Schema.optional(Schema.Int.pipe(Schema.between(1, 12))),
   ticketQuiet: Schema.optional(Schema.Array(TicketWake)),
+  ticketOnlyFound: Schema.optional(Schema.Boolean),
 });
 export type BotPatch = typeof BotPatch.Type;
 

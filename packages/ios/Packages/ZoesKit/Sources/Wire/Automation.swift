@@ -60,6 +60,9 @@ public struct Automation: Codable, Hashable, Sendable, Identifiable {
     public var createdByBot: String?
     /// The IANA zone a days schedule's clock time is in; nil is the host's.
     public var timeZone: String?
+    /// On a bot's wake: where its run reports (`new` or `home`), and whether a run that found nothing stays out of the chat.
+    public var resultsTo: String?
+    public var onlyWhenFound: Bool?
     /// Who last turned it on: the approver of a bot's runs.
     public var enabledBy: String?
     /// When `enabledBy` turned it on, Unix milliseconds.
@@ -69,7 +72,8 @@ public struct Automation: Codable, Hashable, Sendable, Identifiable {
         id: String, name: String, prompt: String, provider: ProviderId, folder: String, schedule: Schedule, enabled: Bool,
         access: Access? = nil, newWorktree: Bool? = nil, nextRunAt: Int? = nil, createdBy: String? = nil, bound: String? = nil,
         webhook: Bool? = nil, webhookUrl: String? = nil, botId: String? = nil, createdByBot: String? = nil,
-        enabledBy: String? = nil, enabledAt: Int? = nil, timeZone: String? = nil
+        enabledBy: String? = nil, enabledAt: Int? = nil, timeZone: String? = nil, resultsTo: String? = nil,
+        onlyWhenFound: Bool? = nil
     ) {
         self.id = id
         self.name = name
@@ -90,6 +94,8 @@ public struct Automation: Codable, Hashable, Sendable, Identifiable {
         self.enabledBy = enabledBy
         self.enabledAt = enabledAt
         self.timeZone = timeZone
+        self.resultsTo = resultsTo
+        self.onlyWhenFound = onlyWhenFound
     }
 }
 
@@ -107,10 +113,14 @@ public struct AutomationDraft: Codable, Hashable, Sendable {
     /// On a new automation, the bot it is a wake of.
     public var botId: String?
     public var timeZone: String?
+    /// On a bot's wake: where its run reports (`new` or `home`), and whether a run that found nothing stays out of the chat.
+    public var resultsTo: String?
+    public var onlyWhenFound: Bool?
 
     public init(
         id: String? = nil, name: String, prompt: String, provider: ProviderId, folder: String, schedule: Schedule, enabled: Bool,
-        access: Access? = nil, newWorktree: Bool? = nil, botId: String? = nil, timeZone: String? = nil
+        access: Access? = nil, newWorktree: Bool? = nil, botId: String? = nil, timeZone: String? = nil,
+        resultsTo: String? = nil, onlyWhenFound: Bool? = nil
     ) {
         self.id = id
         self.name = name
@@ -123,6 +133,8 @@ public struct AutomationDraft: Codable, Hashable, Sendable {
         self.newWorktree = newWorktree
         self.botId = botId
         self.timeZone = timeZone
+        self.resultsTo = resultsTo
+        self.onlyWhenFound = onlyWhenFound
     }
 }
 
@@ -154,11 +166,13 @@ public struct Run: Codable, Hashable, Sendable, Identifiable {
     public var terminalId: String?
     public var access: String?
     public var worktree: String?
+    /// Ended having found nothing; `summary` says why.
+    public var quiet: Bool?
 
     public init(
         id: String, automationId: String, status: RunStatus, trigger: String, why: String? = nil, summary: String? = nil,
         startedAt: Int, finishedAt: Int? = nil, agentId: String? = nil, terminalId: String? = nil, access: String? = nil,
-        worktree: String? = nil
+        worktree: String? = nil, quiet: Bool? = nil
     ) {
         self.id = id
         self.automationId = automationId
@@ -172,6 +186,7 @@ public struct Run: Codable, Hashable, Sendable, Identifiable {
         self.terminalId = terminalId
         self.access = access
         self.worktree = worktree
+        self.quiet = quiet
     }
 }
 

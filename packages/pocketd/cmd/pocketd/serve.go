@@ -392,6 +392,24 @@ func serve(sock, handed string) error {
 	autos.Grace, autos.History = settings.AutomationGrace, settings.AutomationHistory
 	scheduler := &automation.Scheduler{Store: autos, Now: time.Now, Watch: automation.AgentWatcher(d.Agents),
 		Post: postBound(d.Agents, o.engine),
+		Home: func(runID string, a proto.Automation) (launch.Result, int64, string, bool) {
+			b, err := botStore.Bot(a.BotID)
+			// The Home chat runs at the bot's access, which a wake of narrower access must not widen.
+			if err != nil || botstore.Strictest(a.Access, b.Access) != botstore.Strictest(b.Access) {
+				return launch.Result{}, 0, "", false
+			}
+			sent, err := o.host.WakeBot(a.BotID, "automation_"+runID, automation.Prompt(a))
+			if err != nil {
+				log.Printf("automations: run %s in the Home chat of %s: %v", runID, a.BotID, err)
+				return launch.Result{}, 0, "", false
+			}
+			var terminalID string
+			if home, err := d.Agents.Get(sent.Agent); err == nil {
+				terminalID = home.Summary().TerminalID
+			}
+			return launch.Result{AgentID: sent.Agent, TerminalID: terminalID}, sent.After, sent.Entry, true
+		},
+		Moved: o.store.Moved,
 		Turn: func(after int64, prompt, entry string) automation.Watcher {
 			return automation.TurnWatcher(d.Agents, after, prompt, entry, queuedEntry(o.store))
 		},
@@ -407,6 +425,9 @@ func serve(sock, handed string) error {
 			return l.Create(launch.Who{Owner: true, Key: "automation:" + a.ID}, runID, spec, func(string, string) {}, func(launch.Creating) {})
 		},
 		OnFinish: func(r proto.Run) {
+			if r.Quiet {
+				return
+			}
 			a, _ := autos.Automation(r.AutomationID)
 			notifier.Automation(r, a.Name)
 		}}

@@ -35,6 +35,10 @@ pub(crate) struct Form {
     pub(crate) quiet: Vec<String>,
     /// A schedule's IANA time zone; empty is this Mac's.
     pub(crate) zone: String,
+    /// "home" or "new": where the wake's results go. The ticket wake's always go to the home chat.
+    pub(crate) results_to: String,
+    /// Whether a run that found nothing stays out of the chat.
+    pub(crate) only_found: bool,
 }
 
 impl Form {
@@ -51,7 +55,12 @@ impl Form {
             _ => (WEEKDAYS.to_vec(), None),
         };
         let zone = editing.map(|a| a.time_zone.clone()).unwrap_or_default();
-        Self { kind, edit: ticket || editing.is_some(), days, every, quiet: bot.ticket_quiet.clone(), zone }
+        let (results_to, only_found) = match editing {
+            _ if ticket => ("home", bot.ticket_only_found),
+            Some(a) => (if a.results_to == "home" { "home" } else { "new" }, a.only_when_found),
+            None => ("home", false),
+        };
+        Self { kind, edit: ticket || editing.is_some(), days, every, quiet: bot.ticket_quiet.clone(), zone, results_to: results_to.into(), only_found }
     }
 
     pub(crate) fn may_pick(&self, kind: Kind) -> bool {
@@ -63,6 +72,10 @@ impl Form {
             Some(i) => _ = self.days.remove(i),
             None => self.days.push(day),
         }
+    }
+
+    pub(crate) fn home(&self) -> bool {
+        self.results_to == "home"
     }
 
     pub(crate) fn wakes(&self, change: &str) -> bool {
@@ -85,10 +98,15 @@ impl Form {
         Some(Schedule::Days { days, time: time.trim().to_string() })
     }
 
-    /// The bot's update for the ticket changes; none while they are as it has them.
+    /// The bot's update for the ticket changes and for whether a quiet run is kept out; none while both are as it has them.
     pub(crate) fn ticket_patch(&self, bot: &BotInfo) -> Option<BotPatch> {
         let same = self.quiet.len() == bot.ticket_quiet.len() && self.quiet.iter().all(|q| bot.ticket_quiet.contains(q));
-        (!same).then(|| BotPatch { ticket_quiet: Some(self.quiet.clone()), ..Default::default() })
+        let patch = BotPatch {
+            ticket_quiet: (!same).then(|| self.quiet.clone()),
+            ticket_only_found: (self.only_found != bot.ticket_only_found).then_some(self.only_found),
+            ..Default::default()
+        };
+        (patch != BotPatch::default()).then_some(patch)
     }
 }
 
@@ -110,6 +128,32 @@ mod tests {
         assert_eq!(Form::new(&bot(), None, false).days, WEEKDAYS);
         let fridays = wake(r#"{"kind": "days", "days": [5], "time": "17:00"}"#);
         assert_eq!(Form::new(&bot(), Some(&fridays), false).days, [5]);
+    }
+
+    #[test]
+    fn a_new_wake_reports_to_the_home_chat_and_an_edit_to_where_it_did() {
+        let new = Form::new(&bot(), None, false);
+        assert_eq!((new.results_to.as_str(), new.only_found), ("home", false));
+        let mut quiet = wake(r#"{"kind": "webhook"}"#);
+        quiet.only_when_found = true;
+        let f = Form::new(&bot(), Some(&quiet), false);
+        assert_eq!((f.results_to.as_str(), f.only_found, f.home()), ("new", true, false));
+        quiet.results_to = "home".into();
+        assert!(Form::new(&bot(), Some(&quiet), false).home());
+    }
+
+    #[test]
+    fn the_ticket_wake_updates_the_bot_only_for_what_differs_from_it() {
+        let found = BotInfo { ticket_only_found: true, ..bot() };
+        let mut f = Form::new(&found, None, true);
+        assert_eq!((f.results_to.as_str(), f.only_found, f.ticket_patch(&found)), ("home", true, None));
+        f.only_found = false;
+        assert_eq!(f.ticket_patch(&found), Some(BotPatch { ticket_only_found: Some(false), ..Default::default() }));
+        f.toggle_change("failed");
+        assert_eq!(
+            f.ticket_patch(&found),
+            Some(BotPatch { ticket_quiet: Some(vec!["closed".into(), "failed".into()]), ticket_only_found: Some(false), ..Default::default() })
+        );
     }
 
     #[test]

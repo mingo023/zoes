@@ -114,6 +114,11 @@ func (r *Runs) follow(ctx context.Context, run botstore.WakeRun, resumed bool) {
 			if outcome == botstore.OutcomeDone && line == "" && polls < summaryPolls {
 				polls++
 			} else if outcome != "" {
+				if b, err := r.Bots.Bot(run.BotID); outcome == botstore.OutcomeDone && err == nil && b.TicketOnlyFound {
+					if quiet, why := automation.Quiet(line); quiet {
+						outcome, line = botstore.OutcomeQuiet, why
+					}
+				}
 				if err := r.Bots.EndWakeRun(run.ID, r.Now().UnixMilli(), outcome, line); err != nil {
 					log.Printf("botwake: ending the wake run %s: %v", run.ID, err)
 				}

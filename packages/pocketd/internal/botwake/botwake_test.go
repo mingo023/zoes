@@ -126,3 +126,12 @@ func TestTheWatcherWakesABotOnceAndRetriesAWakeThatFailed(t *testing.T) {
 		t.Fatalf("keys = %v; a retry must send the same key", keys)
 	}
 }
+
+func TestATicketWakeThatReportsOnlyWhenItFoundSomethingIsToldHowToSayItFoundNothing(t *testing.T) {
+	tk := ticket("t1", "ci", proto.TicketClosed, "", proto.ClosedMerged)
+	plain := Text(Due{Bot: bot("ci"), Ticket: tk, Change: botstore.WakeMerged})
+	only := Text(Due{Bot: botstore.Bot{ID: "ci", TicketOnlyFound: true}, Ticket: tk, Change: botstore.WakeMerged})
+	if strings.Contains(plain, "Quiet:") || !strings.HasPrefix(only, plain) || !strings.Contains(only, "Quiet:") {
+		t.Fatalf("plain %q, only when found %q", plain, only)
+	}
+}

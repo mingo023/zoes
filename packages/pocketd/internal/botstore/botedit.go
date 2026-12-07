@@ -12,7 +12,7 @@ import (
 type BotPatch struct {
 	Name, Project, Model, Effort, Access, GitHubIdentity, Avatar, CodeWork *string
 	Tools, DisallowedTools, Askers, QuietTicketChanges                     *[]string
-	Paused                                                                 *bool
+	Paused, TicketOnlyFound                                                *bool
 	OpenAtOnce                                                             *int
 }
 
@@ -49,9 +49,9 @@ func (s *Store) UpdateBot(id string, p BotPatch) (Bot, error) {
 		if taken {
 			return ErrNameTaken
 		}
-		return updateOne(s.db, `UPDATE bots SET name = ?, project_id = ?, model = ?, effort = ?, tools = ?, disallowed_tools = ?, access = ?, github_identity = ?, askers = ?, avatar = ?, paused = ?, code_work = ?, open_at_once = ?, ticket_quiet = ? WHERE id = ?`,
+		return updateOne(s.db, `UPDATE bots SET name = ?, project_id = ?, model = ?, effort = ?, tools = ?, disallowed_tools = ?, access = ?, github_identity = ?, askers = ?, avatar = ?, paused = ?, code_work = ?, open_at_once = ?, ticket_quiet = ?, ticket_only_found = ? WHERE id = ?`,
 			b.Name, null(b.Project), null(b.Model), b.Effort, nullList(b.Tools), jsonList(b.DisallowedTools), b.Access,
-			null(b.GitHubIdentity), jsonList(b.Askers), b.Avatar, b.Paused, b.CodeWork, b.OpenAtOnce, jsonList(b.QuietTicketChanges), b.ID)
+			null(b.GitHubIdentity), jsonList(b.Askers), b.Avatar, b.Paused, b.CodeWork, b.OpenAtOnce, jsonList(b.QuietTicketChanges), b.TicketOnlyFound, b.ID)
 	})
 	if err != nil {
 		return Bot{}, err
@@ -77,6 +77,9 @@ func patched(b Bot, p BotPatch) (Bot, error) {
 	}
 	if p.OpenAtOnce != nil {
 		b.OpenAtOnce = *p.OpenAtOnce
+	}
+	if p.TicketOnlyFound != nil {
+		b.TicketOnlyFound = *p.TicketOnlyFound
 	}
 	b.Name = strings.TrimSpace(b.Name)
 	return b, checkBot(b)

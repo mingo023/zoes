@@ -47,6 +47,8 @@ pub struct BotInfo {
     pub open_at_once: u32,
     /// The changes to a ticket it filed that don't wake it: merged, failed, closed.
     pub ticket_quiet: Vec<String>,
+    /// The ticket wake keeps a run that found nothing out of the Home chat.
+    pub ticket_only_found: bool,
 }
 
 impl BotInfo {
@@ -270,6 +272,8 @@ pub struct BotPatch {
     /// Replaces the list whole; `Some(vec![])` wakes the bot on every change.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ticket_quiet: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ticket_only_found: Option<bool>,
 }
 
 /// Everything bots.v2 keeps on this Mac's pocketd, each list as last sent whole.
@@ -362,11 +366,12 @@ mod tests {
     #[test]
     fn a_bot_list_carries_where_its_tickets_land_and_which_ticket_changes_stay_quiet() {
         let Some(Event::BotList(bots)) = decoded(
-            r#"{"type":"bot.list","bots":[{"id":"bot-3","name":"CI Watch","access":"ask","createdAt":3,"codeWork":"queued","openAtOnce":5,"ticketQuiet":["closed"]}]}"#,
+            r#"{"type":"bot.list","bots":[{"id":"bot-3","name":"CI Watch","access":"ask","createdAt":3,"codeWork":"queued","openAtOnce":5,"ticketQuiet":["closed"],"ticketOnlyFound":true}]}"#,
         ) else {
             panic!("no bots")
         };
         assert_eq!((bots[0].code_work.as_str(), bots[0].open_at_once, bots[0].ticket_quiet.as_slice()), ("queued", 5, ["closed".to_string()].as_slice()));
+        assert!(bots[0].ticket_only_found);
     }
 
     #[test]
@@ -379,6 +384,10 @@ mod tests {
     fn a_patch_sends_an_empty_quiet_list_but_leaves_out_one_it_does_not_change() {
         let wake_on_all = BotPatch { ticket_quiet: Some(vec![]), ..Default::default() };
         assert_eq!(serde_json::to_value(&wake_on_all).unwrap(), serde_json::json!({"ticketQuiet": []}));
+        let found = BotPatch { ticket_only_found: Some(true), ..Default::default() };
+        let want: serde_json::Value =
+            serde_json::from_str(include_str!("../../../../pocketd/internal/proto/testdata/golden/client/bot_update_ticket_only_found.json")).unwrap();
+        assert_eq!(serde_json::to_value(&found).unwrap(), want["patch"]);
         let landing = BotPatch { code_work: Some("queued".into()), open_at_once: Some(4), ..Default::default() };
         assert_eq!(serde_json::to_value(&landing).unwrap(), serde_json::json!({"codeWork": "queued", "openAtOnce": 4}));
     }

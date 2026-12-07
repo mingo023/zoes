@@ -1,6 +1,7 @@
 //! What the Wakes view and editor show and send, over plain data: a wake's title and lines, the ticket wake's
 //! switch, and the automation a schedule saves as.
 
+use super::form::Form;
 use crate::automations::glyph;
 use crate::automations::logic::{stamp, when_label};
 use crate::bots::soul::settings::TICKET_WAKES;
@@ -49,13 +50,29 @@ pub(crate) fn zone_label(id: &str) -> String {
     }
 }
 
-/// "Schedule · Vietnam time", or just "Schedule" on pocketd's own clock.
+/// Where a wake's results go, in a row's words.
+pub(crate) fn results_line(home: bool, only_found: bool) -> &'static str {
+    match (home, only_found) {
+        (true, false) => "results to the home chat",
+        (true, true) => "results to the home chat only when something is found",
+        (false, false) => "results in a new chat each time",
+        (false, true) => "results only when something is found",
+    }
+}
+
+/// "Schedule · Vietnam time · results to the home chat"; a wake on pocketd's own clock leaves out the zone.
 pub(crate) fn meta(a: &Automation) -> String {
     let kind = if a.schedule == Schedule::Webhook { "Webhook" } else { "Schedule" };
+    let results = results_line(a.results_to == "home", a.only_when_found);
     match a.time_zone.as_str() {
-        "" => format!("{kind} · results in a new chat each time"),
-        zone => format!("{kind} · {} time · results in a new chat each time", zone_name(zone)),
+        "" => format!("{kind} · {results}"),
+        zone => format!("{kind} · {} time · {results}", zone_name(zone)),
     }
+}
+
+/// The ticket wake's line: its results always go to the home chat.
+pub(crate) fn ticket_meta(only_found: bool) -> String {
+    format!("Ticket · {}", results_line(true, only_found))
 }
 
 /// "today 09:00" from `stamp`'s "Today 09:00"; a weekday or date keeps its capital.
@@ -85,7 +102,7 @@ where
     Tz::Offset: Display,
 {
     let ran = match last {
-        Some(r) => format!("{} {}", glyph::label(r.status), in_line(r.started_at, now, tz)).trim().to_string(),
+        Some(r) => format!("{} {}", if r.quiet { "Quiet" } else { glyph::label(r.status) }, in_line(r.started_at, now, tz)).trim().to_string(),
         None => "Not woken yet".into(),
     };
     match a.enabled && a.next_run_at > 0 {
@@ -136,6 +153,8 @@ pub(crate) fn draft_of(a: &Automation) -> AutomationDraft {
         effort: a.effort.clone(),
         bot_id: String::new(),
         time_zone: a.time_zone.clone(),
+        results_to: a.results_to.clone(),
+        only_when_found: a.only_when_found,
     }
 }
 
@@ -147,7 +166,7 @@ pub(crate) fn duplicate(a: &Automation) -> Option<AutomationDraft> {
 
 /// What a schedule saves: a new wake of `bot`, or `editing` on the new schedule. A wake still named for its old
 /// schedule takes the new one's name.
-pub(crate) fn schedule_draft(bot: &BotInfo, editing: Option<&Automation>, schedule: Schedule, zone: &str) -> Result<AutomationDraft, String> {
+pub(crate) fn schedule_draft(bot: &BotInfo, editing: Option<&Automation>, schedule: Schedule, form: &Form) -> Result<AutomationDraft, String> {
     if editing.is_none() && bot.project.is_empty() {
         return Err(format!("{} has no project, so a schedule has nowhere to run.", bot.name));
     }
@@ -155,7 +174,14 @@ pub(crate) fn schedule_draft(bot: &BotInfo, editing: Option<&Automation>, schedu
     let draft = match editing {
         Some(a) => {
             let name = if a.name == title(&a.schedule) { name } else { a.name.clone() };
-            AutomationDraft { name, schedule, time_zone: zone.into(), ..draft_of(a) }
+            AutomationDraft {
+                name,
+                schedule,
+                time_zone: form.zone.clone(),
+                results_to: form.results_to.clone(),
+                only_when_found: form.only_found,
+                ..draft_of(a)
+            }
         }
         None => AutomationDraft {
             id: None,
@@ -171,7 +197,9 @@ pub(crate) fn schedule_draft(bot: &BotInfo, editing: Option<&Automation>, schedu
             model: String::new(),
             effort: String::new(),
             bot_id: bot.id.clone(),
-            time_zone: zone.into(),
+            time_zone: form.zone.clone(),
+            results_to: form.results_to.clone(),
+            only_when_found: form.only_found,
         },
     };
     draft.problem().map_or(Ok(draft), |p| Err(p.to_string()))
@@ -198,6 +226,10 @@ mod tests {
         serde_json::from_value(serde_json::json!({"id": "au1", "name": title(&schedule), "prompt": "Do your job.", "provider": "claude", "folder": "/app", "schedule": schedule, "enabled": true, "botId": "bot_ci"})).unwrap()
     }
 
+    fn in_zone(zone: &str) -> Form {
+        Form { zone: zone.into(), ..Default::default() }
+    }
+
     fn run(status: &str, started_at: i64) -> Run {
         serde_json::from_value(serde_json::json!({"id": "r1", "automationId": "au1", "status": status, "trigger": "schedule", "startedAt": started_at}))
             .unwrap()
@@ -213,6 +245,31 @@ mod tests {
         assert_eq!(title(&Schedule::Interval { every_min: 30 }), "Every 30 minutes");
         assert_eq!(title(&Schedule::Webhook), "When its webhook is called");
         assert_eq!(meta(&wake(Schedule::Webhook)), "Webhook · results in a new chat each time");
+    }
+
+    #[test]
+    fn a_rows_line_says_where_the_results_go_in_each_of_the_four_ways() {
+        let to = |results_to: &str, only_when_found| Automation { results_to: results_to.into(), only_when_found, ..wake(weekdays()) };
+        assert_eq!(meta(&to("home", false)), "Schedule · results to the home chat");
+        assert_eq!(meta(&to("new", false)), "Schedule · results in a new chat each time");
+        assert_eq!(meta(&to("", false)), "Schedule · results in a new chat each time");
+        assert_eq!(meta(&to("new", true)), "Schedule · results only when something is found");
+        let hook = Automation { only_when_found: true, ..wake(Schedule::Webhook) };
+        assert_eq!(meta(&hook), "Webhook · results only when something is found");
+        assert_eq!(ticket_meta(true), "Ticket · results to the home chat only when something is found");
+        assert_eq!(ticket_meta(false), "Ticket · results to the home chat");
+    }
+
+    #[test]
+    fn a_schedule_saves_where_its_results_go_and_a_duplicate_and_an_unrelated_edit_keep_it() {
+        let form = Form { results_to: "home".into(), only_found: true, ..Default::default() };
+        let d = schedule_draft(&bot(), None, weekdays(), &form).unwrap();
+        assert_eq!((d.results_to.as_str(), d.only_when_found), ("home", true));
+        let kept = Automation { results_to: "home".into(), only_when_found: true, ..wake(weekdays()) };
+        let copy = duplicate(&kept).unwrap();
+        assert_eq!((copy.results_to.as_str(), copy.only_when_found), ("home", true));
+        let moved = schedule_draft(&bot(), Some(&kept), weekdays(), &Form { results_to: "new".into(), ..Default::default() }).unwrap();
+        assert_eq!((moved.results_to.as_str(), moved.only_when_found), ("new", false));
     }
 
     #[test]
@@ -233,11 +290,11 @@ mod tests {
 
     #[test]
     fn a_schedule_saves_in_the_zone_picked_and_an_edit_can_change_it() {
-        let d = schedule_draft(&bot(), None, weekdays(), "Asia/Ho_Chi_Minh").unwrap();
+        let d = schedule_draft(&bot(), None, weekdays(), &in_zone("Asia/Ho_Chi_Minh")).unwrap();
         assert_eq!(d.time_zone, "Asia/Ho_Chi_Minh");
         let kept = Automation { time_zone: "Asia/Tokyo".into(), ..wake(weekdays()) };
-        assert_eq!(schedule_draft(&bot(), Some(&kept), weekdays(), "Asia/Tokyo").unwrap().time_zone, "Asia/Tokyo");
-        assert_eq!(schedule_draft(&bot(), Some(&kept), weekdays(), "").unwrap().time_zone, "");
+        assert_eq!(schedule_draft(&bot(), Some(&kept), weekdays(), &in_zone("Asia/Tokyo")).unwrap().time_zone, "Asia/Tokyo");
+        assert_eq!(schedule_draft(&bot(), Some(&kept), weekdays(), &Form::default()).unwrap().time_zone, "");
         assert_eq!(duplicate(&kept).unwrap().time_zone, "Asia/Tokyo");
     }
 
@@ -250,6 +307,8 @@ mod tests {
         assert_eq!(status_line(&a, None, now, &tz()), "Not woken yet · next tomorrow 09:00");
         a.enabled = false;
         assert_eq!(status_line(&a, Some(&run("failed", at(1, 14))), now, &tz()), "Failed yesterday 14:00");
+        let quiet = Run { quiet: true, ..run("succeeded", at(1, 14)) };
+        assert_eq!(status_line(&a, Some(&quiet), now, &tz()), "Quiet yesterday 14:00");
     }
 
     #[test]
@@ -270,7 +329,7 @@ mod tests {
 
     #[test]
     fn a_new_schedule_is_a_claude_wake_of_the_bot_in_its_project_told_to_do_its_job() {
-        let d = schedule_draft(&bot(), None, weekdays(), "").unwrap();
+        let d = schedule_draft(&bot(), None, weekdays(), &Form::default()).unwrap();
         assert_eq!((d.id, d.bot_id.as_str(), d.folder.as_str(), d.provider.as_str()), (None, "bot_ci", "/app", "claude"));
         assert_eq!((d.name.as_str(), d.prompt.as_str()), ("Weekdays at 09:00", "You woke on your schedule. Do your job as your soul says."));
     }
@@ -278,29 +337,29 @@ mod tests {
     #[test]
     fn an_edited_schedule_keeps_its_wake_and_takes_the_new_name_unless_it_was_renamed() {
         let fridays = Schedule::Days { days: vec![5], time: "17:00".into() };
-        let d = schedule_draft(&bot(), Some(&wake(weekdays())), fridays.clone(), "").unwrap();
+        let d = schedule_draft(&bot(), Some(&wake(weekdays())), fridays.clone(), &Form::default()).unwrap();
         assert_eq!((d.id.as_deref(), d.name.as_str(), d.prompt.as_str(), d.bot_id.as_str()), (Some("au1"), "Fridays at 17:00", "Do your job.", ""));
         let named = Automation { name: "Morning check".into(), ..wake(weekdays()) };
-        assert_eq!(schedule_draft(&bot(), Some(&named), fridays, "").unwrap().name, "Morning check");
+        assert_eq!(schedule_draft(&bot(), Some(&named), fridays, &Form::default()).unwrap().name, "Morning check");
     }
 
     #[test]
     fn a_schedule_needs_a_project_a_day_and_a_time() {
         let none = BotInfo { project: String::new(), ..bot() };
-        assert_eq!(schedule_draft(&none, None, weekdays(), "").unwrap_err(), "CI Watch has no project, so a schedule has nowhere to run.");
+        assert_eq!(schedule_draft(&none, None, weekdays(), &Form::default()).unwrap_err(), "CI Watch has no project, so a schedule has nowhere to run.");
         let no_days = Schedule::Days { days: vec![], time: "09:00".into() };
-        assert_eq!(schedule_draft(&bot(), None, no_days, "").unwrap_err(), "Pick at least one day");
+        assert_eq!(schedule_draft(&bot(), None, no_days, &Form::default()).unwrap_err(), "Pick at least one day");
         let bad_time = Schedule::Days { days: vec![1], time: "9am".into() };
-        assert_eq!(schedule_draft(&bot(), None, bad_time, "").unwrap_err(), "Set a time as HH:MM");
+        assert_eq!(schedule_draft(&bot(), None, bad_time, &Form::default()).unwrap_err(), "Set a time as HH:MM");
     }
 
     #[test]
     fn a_wake_keeps_its_folder_when_its_bot_has_lost_its_project() {
         let lost = BotInfo { project: String::new(), ..bot() };
         let a = wake(weekdays());
-        let d = schedule_draft(&lost, Some(&a), Schedule::Days { days: vec![5], time: "17:00".into() }, "").unwrap();
+        let d = schedule_draft(&lost, Some(&a), Schedule::Days { days: vec![5], time: "17:00".into() }, &Form::default()).unwrap();
         assert_eq!(d.folder, a.folder);
-        assert!(schedule_draft(&lost, None, weekdays(), "").is_err());
+        assert!(schedule_draft(&lost, None, weekdays(), &Form::default()).is_err());
     }
 
     #[test]

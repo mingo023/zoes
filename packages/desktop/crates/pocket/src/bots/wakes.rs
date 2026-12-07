@@ -125,7 +125,7 @@ impl Desktop {
             cx.notify();
         }));
         let open = self.bot_screens.wake_menu == Some(Wake::Ticket);
-        row("wake-ticket", tile("list-checks", false), lines(logic::ticket_title(&bot.ticket_quiet), "Ticket · results to the home chat", None))
+        row("wake-ticket", tile("list-checks", false), lines(logic::ticket_title(&bot.ticket_quiet), &logic::ticket_meta(bot.ticket_only_found), None))
             .child(switch)
             .child(self.wake_more("wake-ticket-more", Wake::Ticket, open, bot, cx))
     }

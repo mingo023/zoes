@@ -63,6 +63,12 @@ pub struct Automation {
     /// The IANA zone a days schedule's clock time is in; empty is pocketd's own.
     #[serde(default)]
     pub time_zone: String,
+    /// On a bot's wake: where its run reports, "home" or "new" (empty is a new chat each time), and whether a run that
+    /// found nothing stays out of the chat.
+    #[serde(default)]
+    pub results_to: String,
+    #[serde(default)]
+    pub only_when_found: bool,
 }
 
 #[derive(Deserialize, Clone, Copy, Debug, PartialEq)]
@@ -118,6 +124,9 @@ pub struct Run {
     /// The new worktree the run went to; empty when it ran in the folder.
     #[serde(default)]
     pub worktree: String,
+    /// Ended having found nothing; `summary` says why.
+    #[serde(default)]
+    pub quiet: bool,
 }
 
 /// What `automation.save` carries; no `id` creates.
@@ -146,6 +155,10 @@ pub struct AutomationDraft {
     pub bot_id: String,
     #[serde(rename = "timeZone", skip_serializing_if = "String::is_empty")]
     pub time_zone: String,
+    #[serde(rename = "resultsTo", skip_serializing_if = "String::is_empty")]
+    pub results_to: String,
+    #[serde(rename = "onlyWhenFound", skip_serializing_if = "std::ops::Not::not")]
+    pub only_when_found: bool,
 }
 
 impl AutomationDraft {
@@ -247,6 +260,8 @@ mod tests {
             effort: String::new(),
             bot_id: String::new(),
             time_zone: String::new(),
+            results_to: String::new(),
+            only_when_found: false,
         }
     }
 
@@ -264,6 +279,7 @@ mod tests {
             terminal_id: String::new(),
             access: String::new(),
             worktree: String::new(),
+            quiet: false,
         }
     }
 
@@ -428,6 +444,26 @@ mod tests {
         assert_eq!(serde_json::to_value(&d).unwrap(), want["automation"]);
         let json = r#"{"id": "au1", "name": "n", "prompt": "p", "provider": "claude", "folder": "/a", "schedule": {"kind": "webhook"}, "enabled": true, "timeZone": "Asia/Tokyo"}"#;
         assert_eq!(serde_json::from_str::<Automation>(json).unwrap().time_zone, "Asia/Tokyo");
+    }
+
+    #[test]
+    fn a_wakes_results_go_out_in_its_draft_and_come_back_with_its_quiet_runs() {
+        let d = AutomationDraft {
+            name: "Weekdays at 9:00".into(),
+            prompt: "Check CI on main.".into(),
+            bot_id: "bot-1".into(),
+            results_to: "home".into(),
+            only_when_found: true,
+            ..draft()
+        };
+        let want = include_str!("../../../../pocketd/internal/proto/testdata/golden/client/automation_save_results.json");
+        let want: serde_json::Value = serde_json::from_str(want).unwrap();
+        assert_eq!(serde_json::to_value(&d).unwrap(), want["automation"]);
+        let snapshot = include_str!("../../../../pocketd/internal/proto/testdata/golden/server/automations_bot_wake.json");
+        let au: Vec<Automation> = serde_json::from_value(serde_json::from_str::<serde_json::Value>(snapshot).unwrap()["automations"].clone()).unwrap();
+        let runs: Vec<Run> = serde_json::from_value(serde_json::from_str::<serde_json::Value>(snapshot).unwrap()["runs"].clone()).unwrap();
+        assert_eq!((au[0].results_to.as_str(), au[0].only_when_found, au[0].time_zone.as_str()), ("home", true, "Asia/Ho_Chi_Minh"));
+        assert!(runs[0].quiet && runs[0].status == RunStatus::Succeeded);
     }
 
     #[test]

@@ -134,7 +134,7 @@ func load(db *sql.DB) (f File, nextAuto, nextRun int64, err error) {
 	f.Version = Version
 	rows, err := db.Query(`SELECT a.id, COALESCE(a.tree, p.path), a.name, a.prompt, a.provider, a.schedule, a.enabled, a.next_run_at, a.access, a.new_worktree,
 		a.base, a.model, a.effort, a.created_by, a.bound, a.webhook, a.webhook_secret, a.webhook_token,
-		a.bot_id, a.created_by_bot, a.enabled_by, a.enabled_at, a.time_zone, a.position
+		a.bot_id, a.created_by_bot, a.enabled_by, a.enabled_at, a.time_zone, a.results_to, a.only_when_found, a.position
 		FROM automations a JOIN projects p ON p.id = a.project_id ORDER BY a.position`)
 	if err != nil {
 		return f, 0, 0, err
@@ -146,7 +146,7 @@ func load(db *sql.DB) (f File, nextAuto, nextRun int64, err error) {
 		var pos int64
 		if err := rows.Scan(&a.ID, &a.Folder, &a.Name, &a.Prompt, &a.Provider, &schedule, &a.Enabled, &a.NextRunAt, &a.Access, &a.NewWorktree,
 			&a.Base, &a.Model, &a.Effort, &a.CreatedBy, &a.Bound, &a.Webhook, &a.WebhookSecret, &a.WebhookToken,
-			&a.BotID, &a.CreatedByBot, &a.EnabledBy, &a.EnabledAt, &a.TimeZone, &pos); err != nil {
+			&a.BotID, &a.CreatedByBot, &a.EnabledBy, &a.EnabledAt, &a.TimeZone, &a.ResultsTo, &a.OnlyWhenFound, &pos); err != nil {
 			return f, 0, 0, err
 		}
 		if err := json.Unmarshal([]byte(schedule), &a.Schedule); err != nil {
@@ -160,7 +160,7 @@ func load(db *sql.DB) (f File, nextAuto, nextRun int64, err error) {
 	}
 	rows.Close()
 	if rows, err = db.Query(`SELECT id, automation_id, status, trigger, why, summary, started_at, finished_at, agent_id, terminal_id, access, worktree,
-		turn_after, turn_prompt, turn_entry, position FROM runs ORDER BY position`); err != nil {
+		turn_after, turn_prompt, turn_entry, quiet, position FROM runs ORDER BY position`); err != nil {
 		return f, 0, 0, err
 	}
 	defer rows.Close()
@@ -168,7 +168,7 @@ func load(db *sql.DB) (f File, nextAuto, nextRun int64, err error) {
 		var r proto.Run
 		var pos int64
 		if err := rows.Scan(&r.ID, &r.AutomationID, &r.Status, &r.Trigger, &r.Why, &r.Summary, &r.StartedAt, &r.FinishedAt, &r.AgentID, &r.TerminalID,
-			&r.Access, &r.Worktree, &r.TurnAfter, &r.TurnPrompt, &r.TurnEntry, &pos); err != nil {
+			&r.Access, &r.Worktree, &r.TurnAfter, &r.TurnPrompt, &r.TurnEntry, &r.Quiet, &pos); err != nil {
 			return f, 0, 0, err
 		}
 		f.Runs = append(f.Runs, r)
@@ -317,15 +317,15 @@ func (s *Store) write(next File) (nextAuto, nextRun int64, err error) {
 		switch {
 		case !had:
 			_, err = tx.Exec(`INSERT INTO runs (id, automation_id, status, trigger, why, summary, started_at, finished_at, agent_id, terminal_id,
-				access, worktree, turn_after, turn_prompt, turn_entry, position) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+				access, worktree, turn_after, turn_prompt, turn_entry, quiet, position) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 				r.ID, r.AutomationID, r.Status, r.Trigger, r.Why, r.Summary, r.StartedAt, r.FinishedAt, r.AgentID, r.TerminalID,
-				r.Access, r.Worktree, r.TurnAfter, r.TurnPrompt, r.TurnEntry, nextRun)
+				r.Access, r.Worktree, r.TurnAfter, r.TurnPrompt, r.TurnEntry, r.Quiet, nextRun)
 			nextRun++
 		case r != old:
 			_, err = tx.Exec(`UPDATE runs SET status = ?, trigger = ?, why = ?, summary = ?, started_at = ?, finished_at = ?, agent_id = ?, terminal_id = ?,
-				access = ?, worktree = ?, turn_after = ?, turn_prompt = ?, turn_entry = ? WHERE id = ?`,
+				access = ?, worktree = ?, turn_after = ?, turn_prompt = ?, turn_entry = ?, quiet = ? WHERE id = ?`,
 				r.Status, r.Trigger, r.Why, r.Summary, r.StartedAt, r.FinishedAt, r.AgentID, r.TerminalID,
-				r.Access, r.Worktree, r.TurnAfter, r.TurnPrompt, r.TurnEntry, r.ID)
+				r.Access, r.Worktree, r.TurnAfter, r.TurnPrompt, r.TurnEntry, r.Quiet, r.ID)
 		}
 		if err != nil {
 			return 0, 0, err
@@ -356,10 +356,10 @@ func insert(tx *sql.Tx, files registry.File, a proto.Automation, pos int64) erro
 		return err
 	}
 	_, err = tx.Exec(`INSERT INTO automations (id, project_id, tree, name, prompt, provider, schedule, enabled, next_run_at, access, new_worktree,
-		base, model, effort, created_by, bound, webhook, webhook_secret, webhook_token, bot_id, created_by_bot, enabled_by, enabled_at, time_zone, position)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		base, model, effort, created_by, bound, webhook, webhook_secret, webhook_token, bot_id, created_by_bot, enabled_by, enabled_at, time_zone, results_to, only_when_found, position)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		a.ID, id, tree, a.Name, a.Prompt, a.Provider, scheduleJSON(a.Schedule), a.Enabled, a.NextRunAt, a.Access, a.NewWorktree,
-		a.Base, a.Model, a.Effort, a.CreatedBy, a.Bound, a.Webhook, a.WebhookSecret, a.WebhookToken, a.BotID, a.CreatedByBot, a.EnabledBy, a.EnabledAt, a.TimeZone, pos)
+		a.Base, a.Model, a.Effort, a.CreatedBy, a.Bound, a.Webhook, a.WebhookSecret, a.WebhookToken, a.BotID, a.CreatedByBot, a.EnabledBy, a.EnabledAt, a.TimeZone, a.ResultsTo, a.OnlyWhenFound, pos)
 	return err
 }
 
@@ -376,10 +376,10 @@ func update(tx *sql.Tx, files registry.File, a proto.Automation, was string) err
 	}
 	_, err := tx.Exec(`UPDATE automations SET name = ?, prompt = ?, provider = ?, schedule = ?, enabled = ?, next_run_at = ?, access = ?, new_worktree = ?,
 		base = ?, model = ?, effort = ?, created_by = ?, bound = ?, webhook = ?, webhook_secret = ?, webhook_token = ?,
-		bot_id = ?, created_by_bot = ?, enabled_by = ?, enabled_at = ?, time_zone = ? WHERE id = ?`,
+		bot_id = ?, created_by_bot = ?, enabled_by = ?, enabled_at = ?, time_zone = ?, results_to = ?, only_when_found = ? WHERE id = ?`,
 		a.Name, a.Prompt, a.Provider, scheduleJSON(a.Schedule), a.Enabled, a.NextRunAt, a.Access, a.NewWorktree,
 		a.Base, a.Model, a.Effort, a.CreatedBy, a.Bound, a.Webhook, a.WebhookSecret, a.WebhookToken,
-		a.BotID, a.CreatedByBot, a.EnabledBy, a.EnabledAt, a.TimeZone, a.ID)
+		a.BotID, a.CreatedByBot, a.EnabledBy, a.EnabledAt, a.TimeZone, a.ResultsTo, a.OnlyWhenFound, a.ID)
 	return err
 }
 
@@ -407,6 +407,10 @@ func (s *Store) Save(a proto.Automation, now time.Time) (proto.Automation, error
 	}
 	// A bot's runs are approved by whoever turned it on, so a bot's automation is never on with nobody behind it.
 	if a.BotID != "" && a.Enabled && a.EnabledBy == "" {
+		return a, ErrInvalid
+	}
+	// Where results go and whether a quiet run is told are a bot's wake's, which no other automation has.
+	if a.BotID == "" && (a.ResultsTo != "" || a.OnlyWhenFound) {
 		return a, ErrInvalid
 	}
 	a.NextRunAt = nextRunAt(a, now)

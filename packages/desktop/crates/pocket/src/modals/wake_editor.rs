@@ -71,7 +71,7 @@ impl WakeEditor {
 
     fn schedule_draft(&self, cx: &App) -> Result<AutomationDraft, String> {
         let schedule = self.form.schedule(&self.time(cx)).ok_or_else(String::new)?;
-        schedule_draft(&self.bot, self.editing.as_ref(), schedule, &self.form.zone)
+        schedule_draft(&self.bot, self.editing.as_ref(), schedule, &self.form)
     }
 
     fn save(&mut self, cx: &mut Context<Self>) {
@@ -239,6 +239,56 @@ impl WakeEditor {
             .child(field("When a ticket becomes", div().flex().flex_col().children(rows)))
     }
 
+    /// The same for every kind of wake. The ticket wake's results always go to the home chat, so a new chat is not on offer.
+    fn results_body(&self, cx: &mut Context<Self>) -> Div {
+        let ticket = self.form.kind == Kind::Ticket;
+        let option = |id: &'static str, home: bool, label: &'static str| {
+            let on = self.form.home() == home;
+            let off = ticket && !home;
+            div()
+                .id(id)
+                .h(px(30.))
+                .flex()
+                .items_center()
+                .gap(px(10.))
+                .when(!off, |d| d.cursor_pointer())
+                .when(off, |d| d.opacity(0.45))
+                .child(ui::radio(on))
+                .child(div().text_size(px(13.)).text_color(TEXT).child(label))
+                .when(!off, |d| {
+                    d.on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                        this.form.results_to = if home { "home" } else { "new" }.into();
+                        cx.notify();
+                    }))
+                })
+        };
+        let found = div()
+            .flex()
+            .items_center()
+            .gap(px(10.))
+            .child(
+                div()
+                    .flex_1()
+                    .flex()
+                    .flex_col()
+                    .child(div().text_size(px(13.)).text_color(TEXT).child("Only when something is found"))
+                    .child(note("Quiet runs stay in Activity.")),
+            )
+            .child(ui::switch("wake-found", self.form.only_found).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                this.form.only_found = !this.form.only_found;
+                cx.notify();
+            })));
+        field(
+            "Send results to",
+            div()
+                .flex()
+                .flex_col()
+                .child(option("wake-results-home", true, "The home chat"))
+                .child(option("wake-results-new", false, "A new chat each time"))
+                .child(div().pt(px(6.)).child(found)),
+        )
+    }
+
     fn ask_in_chat(&self) -> Div {
         div().text_size(px(13.)).text_color(TEXT).child(format!("Ask {} in chat to set this one up.", self.bot.name))
     }
@@ -299,6 +349,7 @@ impl Render for WakeEditor {
             .child(header)
             .child(tabs)
             .child(body)
+            .child(self.results_body(cx))
             .child(footer(div(), cancel, save))
     }
 }

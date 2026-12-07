@@ -202,3 +202,30 @@ func TestAWakeRunKeepsTheChatItMovedTo(t *testing.T) {
 		t.Fatalf("open runs = %+v, want one in home2 as q1@home2", open)
 	}
 }
+
+// A wake that reports only when it found something ends quiet on a reply that says it found nothing, with the why as
+// the line; one that always reports keeps the reply as it was.
+func TestATicketWakeThatFoundNothingEndsQuietOnlyWhenTheBotAskedForIt(t *testing.T) {
+	for _, c := range []struct {
+		name      string
+		onlyFound bool
+		outcome   string
+		line      string
+	}{
+		{"asked for", true, botstore.OutcomeQuiet, "main is green"},
+		{"not asked for", false, botstore.OutcomeDone, "Quiet: main is green"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := newRuns(t)
+			if _, err := f.store.UpdateBot(f.bot.ID, botstore.BotPatch{TicketOnlyFound: &c.onlyFound}); err != nil {
+				t.Fatal(err)
+			}
+			f.begin(t)
+			f.seen <- automation.Seen{Status: "working", Before: true}
+			f.seen <- automation.Seen{Status: "idle", Answered: true, Summary: "Quiet: main is green"}
+			if got := f.ended(t); got.Outcome != c.outcome || got.Summary != c.line {
+				t.Fatalf("run = %+v, want %s saying %q", got, c.outcome, c.line)
+			}
+		})
+	}
+}

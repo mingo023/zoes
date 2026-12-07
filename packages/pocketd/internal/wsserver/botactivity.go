@@ -260,6 +260,9 @@ func runEntry(a proto.Automation, r proto.Run) proto.ActivityEntry {
 	switch r.Status {
 	case "succeeded":
 		state, line = proto.RunDone, r.Summary
+		if r.Quiet {
+			state = proto.RunQuiet
+		}
 	case "failed", "cancelled":
 		state, line = proto.RunFailed, r.Why
 	}

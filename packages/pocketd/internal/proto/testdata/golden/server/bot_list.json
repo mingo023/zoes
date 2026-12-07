@@ -21,7 +21,8 @@
       "openAtOnce": 3,
       "ticketQuiet": [
         "closed"
-      ]
+      ],
+      "ticketOnlyFound": true
     },
     {
       "id": "bot-2",

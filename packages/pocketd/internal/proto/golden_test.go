@@ -139,6 +139,10 @@ var serverGolden = map[string]any{
 		{ID: "au3", Name: "Weekday check", Prompt: "check the build", Provider: "codex", Folder: "/Users/me/app", Schedule: Schedule{Kind: "days", Days: []int{1, 2, 3, 4, 5}, Time: "09:00"}, Enabled: true,
 			NextRunAt: 1791450000000, CreatedBy: "a1", Webhook: true, WebhookURL: "http://127.0.0.1:7123/hooks/au3"},
 	}, nil),
+	"automations_bot_wake": NewAutomations([]Automation{
+		{ID: "au4", Name: "Weekdays at 09:00", Prompt: "Do your job.", Provider: "claude", Folder: "/Users/me/app", Schedule: Schedule{Kind: "days", Days: []int{1, 2, 3, 4, 5}, Time: "09:00"},
+			TimeZone: "Asia/Ho_Chi_Minh", Enabled: true, NextRunAt: 1791450000000, BotID: "bot-1", ResultsTo: ResultsHome, OnlyWhenFound: true, EnabledBy: "owner", EnabledAt: 1791360000000},
+	}, []Run{{ID: "r9", AutomationID: "au4", Status: "succeeded", Trigger: "schedule", Summary: "Main was green, nothing to file", Quiet: true, StartedAt: 1791363600000, FinishedAt: 1791363631000}}),
 	"queue_list": NewQueueList("q1", "a1", []QueueEntry{
 		{ID: "e1", Text: "also fix the lint", Origin: "user", State: "pending", Order: 1},
 		{ID: "e2", Text: "Write the tests finished.", Origin: "wake", State: "pending", Order: 2},
@@ -195,7 +199,7 @@ var serverGolden = map[string]any{
 	"bot_list": NewBotList([]BotInfo{
 		{ID: "bot-1", Name: "Tech Lead", Project: "/Users/me/dev/pocket", Template: "software-house", Model: "opus", Effort: "high",
 			Access: "full", GitHubIdentity: "app", Paused: true, TerminalID: "t1", CreatedAt: 1, Connectors: []string{"linear", "search-console"},
-			CodeWork: "queued", OpenAtOnce: 3, TicketQuiet: []string{"closed"}},
+			CodeWork: "queued", OpenAtOnce: 3, TicketQuiet: []string{"closed"}, TicketOnlyFound: true},
 		{ID: "bot-2", Name: "Scout", Access: "ask", CreatedAt: 2},
 	}),
 	"bot_list_empty": NewBotList(nil),

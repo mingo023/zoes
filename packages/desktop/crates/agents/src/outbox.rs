@@ -540,6 +540,8 @@ mod tests {
             effort: String::new(),
             bot_id: String::new(),
             time_zone: String::new(),
+            results_to: String::new(),
+            only_when_found: false,
         };
         out.automation_save(draft);
         out.automation_enable("au1", false);

@@ -1675,13 +1675,13 @@ if (BOTS_V2 && process.env.FIXTURE_BOTS) {
   filedBy("t13", "bot_qa", "QA");
   nextTicket = 14;
   // Bot Home's Activity lists the automations that run as the bot: the webhook bound to the captain's Home chat.
-  Object.assign(AUTOMATIONS.find((a) => a.id === "au5")!, { botId: "bot_captain" });
+  Object.assign(AUTOMATIONS.find((a) => a.id === "au5")!, { botId: "bot_captain", resultsTo: "home", onlyWhenFound: true });
   // The Wakes view's schedule: woken this morning, next due tomorrow.
-  AUTOMATIONS.push({ id: "au7", name: "Weekdays at 09:00", prompt: "Do your job: Weekdays at 09:00.", provider: "claude", folder: repoPath("app-android"), schedule: { kind: "days", days: [1, 2, 3, 4, 5], time: "09:00" }, timeZone: "Asia/Ho_Chi_Minh", enabled: true, nextRunAt: now + 21 * 60 * MIN, botId: "bot_captain" });
+  AUTOMATIONS.push({ id: "au7", name: "Weekdays at 09:00", prompt: "Do your job: Weekdays at 09:00.", provider: "claude", folder: repoPath("app-android"), schedule: { kind: "days", days: [1, 2, 3, 4, 5], time: "09:00" }, timeZone: "Asia/Ho_Chi_Minh", resultsTo: "home", enabled: true, nextRunAt: now + 21 * 60 * MIN, botId: "bot_captain" });
   RUNS.unshift(run("r9", "au7", "succeeded", 3 * 60, "Weekdays 09:00", "Checked the release branch; nothing to do.", 4));
   const android = repoPath("app-android");
   BOT_LIST = [
-    { id: "bot_captain", name: "Release captain", project: android, template: "software-house", model: "opus", effort: "high", access: "full", githubIdentity: "app", terminalId: "fix", connectors: ["linear"], avatar: "face:mascot:sage", codeWork: "queued", openAtOnce: 4, ticketQuiet: ["closed"], createdAt: now - 2 * 86_400_000 },
+    { id: "bot_captain", name: "Release captain", project: android, template: "software-house", model: "opus", effort: "high", access: "full", githubIdentity: "app", terminalId: "fix", connectors: ["linear"], avatar: "face:mascot:sage", codeWork: "queued", openAtOnce: 4, ticketQuiet: ["closed"], ticketOnlyFound: true, createdAt: now - 2 * 86_400_000 },
     { id: "bot_dev", name: "Dev", project: android, template: "software-house", access: "full", avatar: "face:dots:plum", createdAt: now - 2 * 86_400_000 + 1 },
     { id: "bot_qa", name: "QA", project: android, template: "software-house", access: "full", avatar: "face:squint:slate", createdAt: now - 2 * 86_400_000 + 2 },
     { id: "bot_planner", name: "Planner", project: repoPath("app-ios"), access: "auto", terminalId: "ios-pm", avatar: "face:round:teal", codeWork: "never", createdAt: now - 86_400_000 },
