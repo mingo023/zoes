@@ -18,8 +18,8 @@ pub(crate) fn title(s: &Schedule) -> String {
 
 pub(crate) fn meta(s: &Schedule) -> &'static str {
     match s {
-        Schedule::Webhook => "Webhook · results to the home chat",
-        _ => "Schedule · results to the home chat",
+        Schedule::Webhook => "Webhook · results in a new chat each time",
+        _ => "Schedule · results in a new chat each time",
     }
 }
 
@@ -103,7 +103,7 @@ pub(crate) fn duplicate(a: &Automation) -> Option<AutomationDraft> {
 /// What a schedule saves: a new wake of `bot`, or `editing` on the new schedule. A wake still named for its old
 /// schedule takes the new one's name.
 pub(crate) fn schedule_draft(bot: &BotInfo, editing: Option<&Automation>, schedule: Schedule) -> Result<AutomationDraft, String> {
-    if bot.project.is_empty() {
+    if editing.is_none() && bot.project.is_empty() {
         return Err(format!("{} has no project, so a schedule has nowhere to run.", bot.name));
     }
     let name = title(&schedule);
@@ -166,7 +166,7 @@ mod tests {
         assert_eq!(title(&weekdays()), "Weekdays at 09:00");
         assert_eq!(title(&Schedule::Interval { every_min: 30 }), "Every 30 minutes");
         assert_eq!(title(&Schedule::Webhook), "When its webhook is called");
-        assert_eq!(meta(&Schedule::Webhook), "Webhook · results to the home chat");
+        assert_eq!(meta(&Schedule::Webhook), "Webhook · results in a new chat each time");
     }
 
     #[test]
@@ -223,6 +223,15 @@ mod tests {
         assert_eq!(schedule_draft(&bot(), None, no_days).unwrap_err(), "Pick at least one day");
         let bad_time = Schedule::Days { days: vec![1], time: "9am".into() };
         assert_eq!(schedule_draft(&bot(), None, bad_time).unwrap_err(), "Set a time as HH:MM");
+    }
+
+    #[test]
+    fn a_wake_keeps_its_folder_when_its_bot_has_lost_its_project() {
+        let lost = BotInfo { project: String::new(), ..bot() };
+        let a = wake(weekdays());
+        let d = schedule_draft(&lost, Some(&a), Schedule::Days { days: vec![5], time: "17:00".into() }).unwrap();
+        assert_eq!(d.folder, a.folder);
+        assert!(schedule_draft(&lost, None, weekdays()).is_err());
     }
 
     #[test]
