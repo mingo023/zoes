@@ -123,6 +123,16 @@ func TestATidyUpMergesAndArchivesAsOneHistoryEntry(t *testing.T) {
 	}
 }
 
+func TestATidyUpOfOneLineSaysLine(t *testing.T) {
+	x := newTidyFixture(t)
+	if err := x.tidy(t, Tidy{Archive: []string{x.node.ID}}); err != nil {
+		t.Fatal(err)
+	}
+	if got := x.history(t, x.bot.ID)[0].Text; got != "Tidied 1 line: 1 moved to archive" {
+		t.Fatalf("text = %q", got)
+	}
+}
+
 // One Undo puts every line back as it was: the same facts, states and ids, and no entry left.
 func TestOneUndoPutsAllTheLinesOfATidyUpBackAsTheyWere(t *testing.T) {
 	x := newTidyFixture(t)

@@ -55,7 +55,8 @@ func (t *Tidier) Run(ctx context.Context) {
 
 // once asks at most one bot that is due, so a night's turns start a pass apart. A bot is due when its tidy-up is on,
 // it is not paused, it was there when the night began and the night has not been asked for it. One with fewer than
-// two lines to tidy, or nothing new since its last tidy-up, has the night marked done without a turn.
+// two lines to tidy, or nothing new since its last tidy-up, has the night marked done without a turn. A bot asked
+// the night before that never tidied is asked again.
 func (t *Tidier) once() {
 	now := t.Now()
 	night, start := Night(now)
@@ -68,7 +69,7 @@ func (t *Tidier) once() {
 		if b.TidyUp == botstore.TidyOff || b.Paused || b.CreatedAt >= start.UnixMilli() {
 			continue
 		}
-		last, _, at, err := t.Bots.TidyNight(b.ID)
+		last, state, at, err := t.Bots.TidyNight(b.ID)
 		if err != nil {
 			log.Printf("tidyup: %s: %v", b.ID, err)
 			continue
@@ -82,15 +83,15 @@ func (t *Tidier) once() {
 			continue
 		}
 		mine := botstore.TidyCandidates(facts, now.UnixMilli())
-		state, ask := botstore.TidyDone, false
-		if len(mine) >= 2 && changedSince(facts, at) {
-			state, ask = botstore.TidyAsked, true
+		next, ask := botstore.TidyDone, false
+		if len(mine) >= 2 && (state == botstore.TidyAsked || changedSince(facts, at)) {
+			next, ask = botstore.TidyAsked, true
 			if err := t.Wake(b.ID, "tidy_"+b.ID+"_"+night, Text(mine)); err != nil {
 				log.Printf("tidyup: asking %s: %v", b.ID, err)
 				continue
 			}
 		}
-		if err := t.Bots.SetTidyNight(b.ID, night, state, now.UnixMilli()); err != nil {
+		if err := t.Bots.SetTidyNight(b.ID, night, next, now.UnixMilli()); err != nil {
 			log.Printf("tidyup: %v", err)
 		}
 		if ask {

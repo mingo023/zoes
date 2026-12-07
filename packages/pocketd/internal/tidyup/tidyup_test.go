@@ -189,7 +189,8 @@ func TestAPausedBotIsAskedAfterItResumesAndATinyMemoryOnceItHasTwoLines(t *testi
 	}
 	w.now = at(8, 3, 5)
 	w.tidier().once()
-	if len(w.woke) != 2 || !strings.HasPrefix(w.woke[1], tiny.ID+" ") {
+	w.tidier().once()
+	if len(w.woke) != 3 || !strings.HasPrefix(w.woke[2], tiny.ID+" ") {
 		t.Fatalf("the tiny bot has two facts by the next night; woke = %v", w.woke)
 	}
 }
@@ -229,6 +230,18 @@ func TestAChatThatIsNotReadyIsTriedAgainAndBotsAreAskedOneAPass(t *testing.T) {
 	}
 	w.tidier().once()
 	if len(w.woke) != 2 || w.woke[0] == w.woke[1] || !strings.Contains(w.woke[0]+w.woke[1], a.ID) || !strings.Contains(w.woke[0]+w.woke[1], b.ID) {
+		t.Fatalf("woke = %v", w.woke)
+	}
+}
+
+// A bot asked last night that never tidied (its turn failed) is asked again, though nothing changed since.
+func TestABotThatNeverTidiedWhenAskedIsAskedAgainTheNextNight(t *testing.T) {
+	w := newWorld(t)
+	w.bot(t, botstore.Bot{Name: "CI Watch"}, 3)
+	w.tidier().once()
+	w.now = at(8, 3, 5)
+	w.tidier().once()
+	if len(w.woke) != 2 {
 		t.Fatalf("woke = %v", w.woke)
 	}
 }

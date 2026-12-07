@@ -56,7 +56,11 @@ type tidyDetail struct {
 }
 
 func (d tidyDetail) summary() string {
-	text := fmt.Sprintf("Tidied %d lines:", len(d.Merged)+len(d.Archived))
+	lines := len(d.Merged) + len(d.Archived)
+	text := fmt.Sprintf("Tidied %d lines:", lines)
+	if lines == 1 {
+		text = "Tidied 1 line:"
+	}
 	if len(d.Merged) > 0 {
 		text += fmt.Sprintf(" %d merged", len(d.Merged))
 	}
