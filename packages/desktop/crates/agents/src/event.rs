@@ -216,6 +216,11 @@ pub enum Event {
         bot: String,
         memory: crate::bots::Memory,
     },
+    /// Bot `bot`'s activity, newest first, sent whole.
+    BotActivity {
+        bot: String,
+        entries: Vec<crate::bots::ActivityEntry>,
+    },
     /// A bot file, answering the `bot.file.read` or `bot.file.write` sent as `request`.
     BotFile {
         request: String,

@@ -176,25 +176,19 @@ impl Desktop {
             .border_color(HAIRLINE)
             .child(div().flex_1().text_size(px(13.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child(view.name()))
             .child(close);
-        let body = match view.empty(&bot.name) {
-            None if view == View::Wakes => self.wakes_view(bot, cx),
-            None if view == View::Memory => {
+        let body = match view {
+            View::Wakes => self.wakes_view(bot, cx),
+            View::Activity => {
+                let frame = self.activity_frame(bot);
+                self.bot_screens.activity.update(cx, |a, cx| a.set(frame, cx));
+                div().flex_1().min_h_0().child(self.bot_screens.activity.clone())
+            }
+            View::Memory => {
                 let frame = super::memory::Frame { bot: bot.id.clone(), name: bot.name.clone(), memory: self.agents.bots.memory.get(&bot.id).cloned() };
                 self.bot_screens.memory.update(cx, |m, cx| m.set(frame, cx));
                 div().flex_1().min_h_0().child(self.bot_screens.memory.clone())
             }
-            Some((title, text)) => div()
-                .flex_1()
-                .flex()
-                .flex_col()
-                .items_center()
-                .justify_center()
-                .gap(px(8.))
-                .p(px(24.))
-                .text_center()
-                .child(div().text_size(px(14.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child(title))
-                .child(div().text_size(px(13.)).line_height(px(19.)).text_color(TEXT_2).child(text)),
-            None => {
+            View::Soul => {
                 let frame = soul::Frame {
                     bot: bot.clone(),
                     skills: self.agents.bots.skills.get(&bot.id).cloned().unwrap_or_default(),

@@ -1,5 +1,6 @@
 use super::Step;
 use crate::automations::Menu;
+use crate::bots::activity::logic::Filter;
 use crate::bots::inspector::View;
 use crate::bots::wakes::Wake;
 use crate::desktop::chrome::Overlay;
@@ -15,6 +16,10 @@ pub(super) const STEPS: &[(&str, Step)] = &[
         cx.notify();
     }),
     ("botlist-activity", |d, _, cx| d.change_inspector(|i| i.show(View::Activity), cx)),
+    ("botlist-activity-filter", |d, _, cx| d.bot_screens.activity.update(cx, |a, cx| a.capture_menu(cx))),
+    ("botlist-activity-attention", |d, _, cx| d.bot_screens.activity.update(cx, |a, cx| a.capture_filter(Filter::Attention, cx))),
+    ("botlist-activity-run", |d, _, cx| d.bot_screens.activity.update(cx, |a, cx| a.capture_preview("run:wake_au7_1", cx))),
+    ("botlist-activity-failed-run", |d, _, cx| d.bot_screens.activity.update(cx, |a, cx| a.capture_preview("run:wake_au7_2", cx))),
     ("botlist-soul", |d, _, cx| d.change_inspector(|i| i.show(View::Soul), cx)),
     ("botlist-memory", |d, _, cx| d.change_inspector(|i| i.show(View::Memory), cx)),
     ("botlist-memory-history", |d, _, cx| {

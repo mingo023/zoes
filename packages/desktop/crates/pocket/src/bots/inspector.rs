@@ -1,5 +1,5 @@
 //! The inspector beside a bot's chat: which view it shows, whether it is open, whether it sits beside the chat or over
-//! it, and what an empty view says.
+//! it.
 
 /// Below this window width the inspector covers the chat instead of narrowing it.
 const SIDE_BY_SIDE: f32 = 1200.;
@@ -24,14 +24,6 @@ impl View {
             View::Memory => "Memory",
             View::Wakes => "Wakes",
             View::Soul => "Soul & skills",
-        }
-    }
-
-    /// What the view says while it has nothing to list; the others say it themselves.
-    pub(crate) fn empty(self, bot: &str) -> Option<(&'static str, String)> {
-        match self {
-            View::Activity => Some(("Nothing yet", format!("{bot}'s runs, the tickets it files, handoffs and memory changes show up here."))),
-            View::Memory | View::Wakes | View::Soul => None,
         }
     }
 }
@@ -104,13 +96,5 @@ mod tests {
     fn the_inspector_sits_beside_the_chat_from_1200_points_and_covers_it_below() {
         assert!(overlays(900.));
         assert!(!overlays(1200.));
-    }
-
-    #[test]
-    fn only_activity_says_here_what_it_shows_while_empty() {
-        assert_eq!(View::Memory.empty("CI Watch"), None);
-        assert_eq!(View::Wakes.empty("CI Watch"), None);
-        assert!(View::Activity.empty("CI Watch").is_some_and(|(_, b)| b.starts_with("CI Watch's runs")));
-        assert_eq!(View::Soul.empty("CI Watch"), None);
     }
 }

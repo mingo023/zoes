@@ -248,6 +248,7 @@ impl Agents {
             Event::DraftList(list) if source.is_none() => Arc::make_mut(&mut self.bots).drafts = list,
             Event::BotSkills { bot, skills } if source.is_none() => _ = Arc::make_mut(&mut self.bots).skills.insert(bot, skills),
             Event::BotMemory { bot, memory } if source.is_none() => _ = Arc::make_mut(&mut self.bots).memory.insert(bot, memory),
+            Event::BotActivity { bot, entries } if source.is_none() => _ = Arc::make_mut(&mut self.bots).activity.insert(bot, entries.into()),
             Event::BotFile { file, .. } if source.is_none() => {
                 _ = Arc::make_mut(&mut self.bots).files.insert((file.bot_id.clone(), file.path.clone()), file);
             }
@@ -264,6 +265,7 @@ impl Agents {
             | Event::DraftList(_)
             | Event::BotSkills { .. }
             | Event::BotMemory { .. }
+            | Event::BotActivity { .. }
             | Event::BotFile { .. }
             | Event::BotDone(_)
             | Event::BotError(_)
