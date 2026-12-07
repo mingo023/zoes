@@ -6,6 +6,7 @@ mod list;
 mod page;
 pub(crate) mod soul;
 pub(crate) mod status;
+pub(crate) mod wakes;
 
 use crate::desktop::Desktop;
 use crate::desktop::chrome::{Overlay, Screen};
@@ -25,6 +26,8 @@ pub(crate) struct BotScreens {
     pub(crate) selected: Option<String>,
     pub(crate) inspector: Inspector,
     pub(crate) menu: bool,
+    pub(crate) wake_editor: Entity<crate::modals::wake_editor::WakeEditor>,
+    pub(crate) wake_menu: Option<wakes::WakeMenu>,
     opened: HashSet<String>,
     /// The home chat that last took the keys, so a bot newly shown hands them to its own chat once.
     focused: Option<String>,
@@ -37,14 +40,27 @@ impl BotScreens {
         let list = cx.new(|_| BotList::default());
         let soul = cx.new(|cx| SoulView::new(window, cx));
         let new_bot = cx.new(|cx| crate::modals::new_bot::NewBotForm::new(window, cx));
+        let wake_editor = cx.new(|cx| crate::modals::wake_editor::WakeEditor::new(window, cx));
         let subs = vec![
             cx.subscribe_in(&list, window, Desktop::on_bot_list_event),
             cx.subscribe_in(&soul, window, Desktop::on_soul_event),
             cx.subscribe_in(&new_bot, window, Desktop::on_new_bot_event),
+            cx.subscribe_in(&wake_editor, window, Desktop::on_wake_editor_event),
             cx.observe(&soul, |_, _, cx| cx.notify()),
         ];
-        let screens =
-            Self { list, soul, new_bot, selected: None, inspector: Inspector::default(), menu: false, opened: HashSet::new(), focused: None, awaited: None };
+        let screens = Self {
+            list,
+            soul,
+            new_bot,
+            selected: None,
+            inspector: Inspector::default(),
+            menu: false,
+            wake_editor,
+            wake_menu: None,
+            opened: HashSet::new(),
+            focused: None,
+            awaited: None,
+        };
         (screens, subs)
     }
 }
@@ -136,11 +152,12 @@ impl Desktop {
     }
 
     pub(crate) fn bots_menu_open(&self, cx: &App) -> bool {
-        self.bot_screens.menu || self.bot_screens.soul.read(cx).menu_open()
+        self.bot_screens.menu || self.bot_screens.wake_menu.is_some() || self.bot_screens.soul.read(cx).menu_open()
     }
 
     pub(crate) fn shut_bots_menus(&mut self, cx: &mut App) {
         self.bot_screens.menu = false;
+        self.bot_screens.wake_menu = None;
         self.bot_screens.soul.update(cx, |s, cx| s.shut_menu(cx));
     }
 

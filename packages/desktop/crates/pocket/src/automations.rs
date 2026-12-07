@@ -3,7 +3,7 @@ mod detail;
 mod editor;
 mod form;
 mod gallery;
-mod glyph;
+pub(crate) mod glyph;
 pub(crate) mod logic;
 pub(crate) mod overview;
 mod page;

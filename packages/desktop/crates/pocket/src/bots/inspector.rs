@@ -27,15 +27,14 @@ impl View {
         }
     }
 
-    /// What the view says while it has nothing to list; Soul & skills always has the soul.
+    /// What the view says while it has nothing to list; Soul & skills always has the soul, Wakes the ticket wake.
     pub(crate) fn empty(self, bot: &str) -> Option<(&'static str, String)> {
         match self {
             View::Activity => Some(("Nothing yet", format!("{bot}'s runs, the tickets it files, handoffs and memory changes show up here."))),
             View::Memory => {
                 Some(("No memories yet", format!("{bot} saves facts as it works: what you tell it in chat, and what it learns on runs and from its tickets.")))
             }
-            View::Wakes => Some(("No wakes", format!("{bot} only runs when you write to it. Add a schedule, a webhook, a bot, or its own tickets as a wake."))),
-            View::Soul => None,
+            View::Wakes | View::Soul => None,
         }
     }
 }
@@ -111,8 +110,9 @@ mod tests {
     }
 
     #[test]
-    fn every_view_but_soul_and_skills_names_the_bot_while_empty() {
-        assert_eq!(View::Wakes.empty("CI Watch").map(|(t, _)| t), Some("No wakes"));
+    fn activity_and_memory_name_the_bot_while_empty_and_wakes_and_soul_never_are() {
+        assert_eq!(View::Memory.empty("CI Watch").map(|(t, _)| t), Some("No memories yet"));
+        assert_eq!(View::Wakes.empty("CI Watch"), None);
         assert!(View::Activity.empty("CI Watch").is_some_and(|(_, b)| b.starts_with("CI Watch's runs")));
         assert_eq!(View::Soul.empty("CI Watch"), None);
     }

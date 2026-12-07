@@ -149,6 +149,7 @@ impl Values {
             base: if self.new_worktree { self.base.clone() } else { String::new() },
             model: self.model.clone(),
             effort: self.effort.clone(),
+            bot_id: String::new(),
         };
         draft.problem().map_or(Ok(draft), Err)
     }
@@ -269,6 +270,7 @@ mod tests {
                 base: String::new(),
                 model: String::new(),
                 effort: String::new(),
+                bot_id: String::new(),
             }
         );
         assert_eq!(Values { title: " Mine ".into(), ..ready() }.draft().unwrap().name, "Mine");

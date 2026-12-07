@@ -177,6 +177,7 @@ impl Desktop {
             .child(div().flex_1().text_size(px(13.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child(view.name()))
             .child(close);
         let body = match view.empty(&bot.name) {
+            None if view == View::Wakes => self.wakes_view(bot, cx),
             Some((title, text)) => div()
                 .flex_1()
                 .flex()
