@@ -128,14 +128,14 @@ impl PrSide {
             .whitespace_nowrap()
             .when(!pr.author.is_empty(), |d| {
                 d.child(self.face(&pr.author, 22.))
-                    .child(div().min_w_0().truncate().font_weight(FontWeight::MEDIUM).text_color(TEXT).child(pr.author.clone()))
+                    .child(div().min_w_0().truncate().text_ellipsis_middle().font_weight(FontWeight::MEDIUM).text_color(TEXT).child(pr.author.clone()))
                     .child(vd())
             })
             .child(
                 div()
                     .min_w_0()
                     .flex()
-                    .child(div().min_w_0().truncate().child(pr_repo(pr).to_string()))
+                    .child(div().min_w_0().truncate().text_ellipsis_middle().child(pr_repo(pr).to_string()))
                     .child(div().flex_none().child(format!("#{}", pr.number))),
             )
             // Takes only the room the author and repository leave, so it gives way, separator included, before they truncate.
