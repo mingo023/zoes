@@ -788,7 +788,11 @@ func delegate(st State, cmd Command, p DelegatePayload, ids *idSeq) (Decision, e
 	if st.Hop.Caller != nil && !handoff && p.Isolation == "shared" {
 		return Decision{}, refuse(CodeInvalid, "A bot's worker runs in its own worktree: leave isolation out")
 	}
-	if (project == "" || p.OutsideGit && p.Environment == "") && isolation == "worktree" {
+	// A bot's worker keeps its own worktree whatever the probe found: it is taken in the folder the Home chat runs in,
+	// which is no git repository and says nothing about the project the work goes to. A project that is no repository
+	// fails the worktree loudly instead of quietly sharing the owner's checkout.
+	botWorker := st.Hop.Caller != nil && !handoff
+	if (project == "" || p.OutsideGit && p.Environment == "") && isolation == "worktree" && !botWorker {
 		isolation = "shared"
 	}
 	if handoff {

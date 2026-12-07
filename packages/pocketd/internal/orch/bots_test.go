@@ -301,8 +301,13 @@ func TestABotsWorkerIsRefusedTheProjectsOwnCheckout(t *testing.T) {
 	if f := AsFailure(err); f == nil || f.Code != CodeInvalid || !strings.Contains(f.Message, "its own worktree") {
 		t.Fatalf("a bot asking for a shared checkout: %v", err)
 	}
+	// The folder a Home chat runs in is no git repository, so that probe never downgrades a worker to a checkout.
+	d, err := decide(st, NewCommand("c", CmdDelegate, "p", DelegatePayload{Agent: "claude", Brief: "x", OutsideGit: true}))
+	if err != nil || d.Delegations[0].Isolation != "worktree" {
+		t.Fatalf("a worker whose caller sits outside git = %+v, %v; want its own worktree", d.Delegations, err)
+	}
 	st.Hop.Target, st.Hop.From = "bot_qa", "PM"
-	d, err := decide(st, NewCommand("c", CmdDelegate, "p", DelegatePayload{Agent: "claude", Brief: "x", Bot: "QA", Isolation: "shared"}))
+	d, err = decide(st, NewCommand("c", CmdDelegate, "p", DelegatePayload{Agent: "claude", Brief: "x", Bot: "QA", Isolation: "shared"}))
 	if err != nil || d.Delegations[0].Isolation != IsolationHome {
 		t.Fatalf("a hand-off = %+v, %v; want the receiving bot's Home chat", d.Delegations, err)
 	}
