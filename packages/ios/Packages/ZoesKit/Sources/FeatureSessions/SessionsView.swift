@@ -35,7 +35,7 @@ public struct SessionsView: View {
         case .automations:
             AutomationsView(host: host, mac: mac)
         case .bots:
-            BotsView(host: host, mac: mac)
+            BotsView(host: host, mac: mac, open: open)
         case .botMemory(_, let botId):
             BotMemoryView(host: host, botId: botId)
         default:

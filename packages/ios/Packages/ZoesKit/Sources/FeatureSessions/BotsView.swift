@@ -11,9 +11,12 @@ import Wire
 struct BotsView: View {
     let host: HostModel
     let mac: String
+    var open: ((Route) -> Void)?
     @Environment(\.pairedHosts) private var pairedHosts
     @State private var toast: Toast?
     @State private var explaining = false
+    /// The bot whose home chat was asked for; its chat opens once pocketd lists it.
+    @State private var opening: String?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -32,6 +35,11 @@ struct BotsView: View {
         .screenBackground()
         .hidesNavigationBar()
         .toast($toast)
+        .onChange(of: openedHome) { _, route in
+            guard let route else { return }
+            opening = nil
+            open?(route)
+        }
         .alert("New bot on your Mac", isPresented: $explaining) {
             Button("OK", role: .cancel) {}
         } message: {
@@ -41,22 +49,37 @@ struct BotsView: View {
 
     @ViewBuilder
     private var content: some View {
-        if !host.bots.listed {
+        if !host.bots.listed && !others.contains(where: \.bots.listed) {
             switch host.link {
             case .retrying, .ended: unreachable
             default: BotsSkeleton()
             }
         } else {
             TimelineView(.everyMinute) { context in
-                let built = BotListing.build(
-                    here: host.botSource(), others: others.filter { $0.bots.listed }.map { $0.botSource() },
-                    now: Int(context.date.timeIntervalSince1970 * 1000))
+                let built = build(now: Int(context.date.timeIntervalSince1970 * 1000))
+                if !host.bots.listed {
+                    Text("Can’t reach \(host.name) yet. Bots on your other computers are below.")
+                        .textStyle(.footnote).foregroundStyle(Palette.text2.color)
+                        .padding(.horizontal, Space.xs).padding(.bottom, Space.m)
+                }
                 if built.isEmpty { empty } else { sections(built) }
             }
         }
     }
 
     private var others: [HostModel] { pairedHosts.filter { $0 !== host } }
+
+    private func build(now: Int) -> BotListing.Built {
+        let here = host.bots.listed ? host.botSource() : BotListing.Source(mac: mac, host: host.name, bots: [])
+        return BotListing.build(here: here, others: others.filter { $0.bots.listed }.map { $0.botSource() }, now: now)
+    }
+
+    private var openedHome: Route? {
+        guard let opening else { return nil }
+        let built = build(now: 0)
+        guard let row = (built.here + built.others).first(where: { $0.botId == opening }), let agentId = row.homeAgentId else { return nil }
+        return Route.chat(mac: row.mac, agentId: agentId)
+    }
 
     @ViewBuilder
     private func sections(_ built: BotListing.Built) -> some View {
@@ -89,9 +112,11 @@ struct BotsView: View {
     private func start(_ row: BotListing.Row) {
         guard let owner = ([host] + others).first(where: { ($0.hello?.serverId ?? $0.id) == row.mac }) else { return }
         Haptics.tap()
+        opening = row.botId
         toast = Toast("Starting \(row.name)'s chat on \(row.host)…")
         Task {
             do { try await owner.bots.open(row.botId) } catch {
+                opening = nil
                 guard let text = ErrorText.describe(error, mac: owner.name) else { return }
                 Haptics.warning()
                 toast = Toast("Couldn't open \(row.name) · \(text)")

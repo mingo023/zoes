@@ -74,7 +74,7 @@ struct BotMemoryView: View {
             }
             if !sections.new.isEmpty { section("New", count: sections.newCount, rows: sections.new) }
             if !sections.kept.isEmpty { section("Kept", count: sections.keptCount, rows: sections.kept).padding(.top, sections.new.isEmpty ? 0 : Space.xl) }
-        } else if failed {
+        } else if failed || offline {
             EmptyState(
                 "Can’t load memory", figure: { Mascot(.stuck, size: 72) }, detail: "\(name) lives on your Mac. This comes back when the Mac does.",
                 actionTitle: "Try again"
@@ -82,6 +82,13 @@ struct BotMemoryView: View {
             .padding(.top, 72)
         } else {
             ProgressView().frame(maxWidth: .infinity).padding(.top, 72)
+        }
+    }
+
+    private var offline: Bool {
+        switch host.link {
+        case .retrying, .ended: true
+        default: false
         }
     }
 
