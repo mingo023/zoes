@@ -82,8 +82,10 @@ func (c *conn) automate(m proto.ClientMessage) error {
 			if c.s.Bots == nil {
 				return errUnknownBot
 			}
-			if _, err := c.s.Bots.Bot(a.BotID); err != nil {
+			if _, err := c.s.Bots.Bot(a.BotID); errors.Is(err, botstore.ErrUnknown) {
 				return errUnknownBot
+			} else if err != nil {
+				return err
 			}
 			bot = a.BotID
 		}

@@ -194,4 +194,11 @@ func TestANewAutomationCanBeABotsWakeButNotOneOfABotThatIsGone(t *testing.T) {
 	if len(all) != 1 || all[0].BotID != bot.ID {
 		t.Fatalf("automations = %+v, want one wake of %s", all, bot.ID)
 	}
+	p.send(`{"type":"automation.save","id":"s3","automation":{"id":` + q(all[0].ID) + `,"botId":"bot_other",` + form + `}}`)
+	if m := p.answer("s3"); m["type"] != "ack" {
+		t.Fatalf("edit: %v", m)
+	}
+	if edited, _ := autos.Automation(all[0].ID); edited.BotID != bot.ID {
+		t.Fatalf("an edit retargeted the wake to %q", edited.BotID)
+	}
 }
