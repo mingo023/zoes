@@ -1,5 +1,5 @@
 use crate::desktop::Desktop;
-use crate::desktop::chrome::{HEADER, Layout, RAIL, Screen, drag_area};
+use crate::desktop::chrome::{HAS_LIGHTS, HEADER, Layout, RAIL, Screen, TOGGLE_AT, drag_area, rail_toggle};
 use crate::desktop::pages;
 use crate::spaces::switcher::Switcher;
 use gpui_kit::component::tooltip::Tooltip;
@@ -60,6 +60,7 @@ pub(crate) enum RailEvent {
     Page(Screen),
     AddHost,
     Settings,
+    ToggleSidebar,
 }
 
 impl EventEmitter<RailEvent> for Rail {}
@@ -74,6 +75,8 @@ pub(crate) struct RailFrame {
     pub(crate) spaces: Entity<Switcher>,
     pub(crate) screen: Screen,
     pub(crate) pages: Vec<(&'static str, &'static str, Screen)>,
+    /// The sidebar toggle in the title bar's stretch above the rail, by its icon, where no traffic lights hold it.
+    pub(crate) toggle: Option<&'static str>,
 }
 
 /// The global rail at the window's left in every layout but Focus and on every screen but Settings: what spans all
@@ -120,23 +123,39 @@ impl Render for Rail {
         });
         let title_line = (!f.drawer).then(|| div().absolute().top(px(HEADER)).left_0().right_0().h(px(0.5)).bg(SEPARATOR));
         let divider = div().absolute().top(px(HEADER)).bottom_0().right_0().w(px(0.5)).bg(SEPARATOR);
+        let toggle = f.toggle.map(|name| {
+            let tip = if name == "sidebar-collapse" { "Hide sidebar" } else { "Show sidebar" };
+            let button = tipped(slot("rail-sidebar-toggle", false, 28.).child(icon(name, 17., TEXT_2)), tip)
+                .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(RailEvent::ToggleSidebar)));
+            div().absolute().top(px((HEADER - 28.) / 2.)).left(px(TOGGLE_AT)).child(button)
+        });
         root.child(
-            div().relative().w(px(RAIL)).flex_none().h_full().children(fill).children(title_line).child(divider).child(
-                drag_area(div())
-                    .relative()
-                    .size_full()
-                    .pt(px(HEADER + 8.))
-                    .pb(px(12.))
-                    .flex()
-                    .flex_col()
-                    .items_center()
-                    .gap(px(6.))
-                    .children(pages)
-                    .child(separator)
-                    .child(machines)
-                    .child(add)
-                    .child(div().flex_none().mt_auto().pt(px(6.)).child(settings)),
-            ),
+            div()
+                .relative()
+                .w(px(RAIL))
+                .flex_none()
+                .h_full()
+                .children(fill)
+                .children(title_line)
+                .child(divider)
+                .child(
+                    drag_area(div())
+                        .relative()
+                        .size_full()
+                        .pt(px(HEADER + 8.))
+                        .pb(px(12.))
+                        .flex()
+                        .flex_col()
+                        .items_center()
+                        .gap(px(6.))
+                        .children(pages)
+                        .child(separator)
+                        .child(machines)
+                        .child(add)
+                        .child(div().flex_none().mt_auto().pt(px(6.)).child(settings)),
+                )
+                // Over the drag area, so a press on it is the toggle's, not the window's.
+                .children(toggle),
         )
     }
 }
@@ -151,6 +170,7 @@ impl Desktop {
             spaces: self.rail_spaces(&order, &current, cx),
             screen: self.screen,
             pages: pages::offered(&self.agents).map(|p| (p.name, p.icon, p.screen)).collect(),
+            toggle: rail_toggle(HAS_LIGHTS, self.layout),
         };
         self.sidebar.read(cx).rail.clone().update(cx, |r, cx| r.set(frame, cx));
     }
@@ -167,6 +187,7 @@ impl Desktop {
             RailEvent::Page(screen) => self.toggle_screen(*screen, window, cx),
             RailEvent::AddHost => self.add_host_from_sidebar(window, cx),
             RailEvent::Settings => self.open_settings(&crate::actions::OpenSettings, window, cx),
+            RailEvent::ToggleSidebar => self.toggle_sidebar(&crate::actions::ToggleSidebar, window, cx),
         }
     }
 }
