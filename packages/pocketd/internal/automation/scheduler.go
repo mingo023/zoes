@@ -110,7 +110,8 @@ func (s *Scheduler) launch(run proto.Run, a proto.Automation) {
 	var after int64
 	var prompt, entry string
 	posted := false
-	if a.Bound != "" && s.Post != nil {
+	// A bot's run is a new run of the bot, never a turn in a session it is bound to.
+	if a.Bound != "" && a.BotID == "" && s.Post != nil {
 		if res, after, entry, posted = s.Post(run.ID, a); posted {
 			prompt = a.Prompt
 			watch = s.Turn(after, prompt, entry)

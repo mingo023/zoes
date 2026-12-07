@@ -3,6 +3,7 @@
 package proto
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 
@@ -326,12 +327,13 @@ type Bot struct {
 	Team string `json:"team,omitempty"`
 }
 
-// BotOf is b as clients are told it; nil for nil.
+// BotOf is b as clients are told it; nil for nil. Name is the bot's own, or its role's for a bot saved before bots
+// had names (0.1.81).
 func BotOf(b *bots.Bot) *Bot {
 	if b == nil {
 		return nil
 	}
-	return &Bot{Role: string(b.Role), Name: b.Role.Spec().Name, Team: b.Team}
+	return &Bot{Role: string(b.Role), Name: cmp.Or(b.Name, b.Role.Spec().Name), Team: b.Team}
 }
 
 // GoalFailed is Claude's judge giving a goal up; Codex has no such status.
@@ -357,6 +359,10 @@ type PermissionRequest struct {
 	Options   []PermissionOption `json:"options,omitempty"`
 	// Feedback is set when a deny can carry a message back to the agent.
 	Feedback bool `json:"feedback,omitempty"`
+	// FromAgentID is set when a member's request shows on its chain root: AgentID is the root's session, this the
+	// member that asked; FromBot is that member's bot name.
+	FromAgentID string `json:"fromAgentId,omitempty"`
+	FromBot     string `json:"fromBot,omitempty"`
 }
 
 // PermissionOption is an allow variant offered beside plain allow and deny.

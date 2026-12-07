@@ -9,7 +9,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"pocketd/internal/bots"
+	"pocketd/internal/botstore"
 	"pocketd/internal/proto"
 	"pocketd/internal/providers"
 )
@@ -42,6 +42,8 @@ type State struct {
 	Starting    bool      // a turn start the session was sent is still out
 	ChildTurn   int64     // the latest turn of Task's child, for a settle that names its turn
 	ChildQueued bool      // Task's child has a prompt queued for its next turn
+	// Hop is the bot store's verdict on a delegate command's hand-off; zero for a session that is no bot.
+	Hop Hop
 }
 
 // Decision is what a command does: facts, row writes, effects and the
@@ -102,8 +104,10 @@ type (
 		HostProject     string `json:"hostProject,omitempty"`
 		// OutsideGit is the caller's Project not being a git repository, which the tool finds.
 		OutsideGit bool `json:"outsideGit,omitempty"`
-		// Bot is the Software house role the child runs as, on claude; empty hires no Bot.
+		// Bot is the member the caller hands the job to, by name or by a template key; empty or "dev" starts a worker.
 		Bot string `json:"bot,omitempty"`
+		// Project is the project the call names, for a caller in none; a path here, ignored with an Environment.
+		Project string `json:"project,omitempty"`
 	}
 	TaskPayload struct {
 		TaskID         string `json:"taskId"`
@@ -150,8 +154,10 @@ type (
 		Env         string `json:"environmentId,omitempty"`
 		HostProject string `json:"hostProject,omitempty"`
 		SteppedDown string `json:"steppedDown,omitempty"`
-		// Bot is the role a hired Bot runs as; it joins its parent's Team.
+		// Bot is the member name the caller gave; a launch queued by 0.1.81 carries a Software house role here.
 		Bot string `json:"bot,omitempty"`
+		// BotID is the member the child runs as, by bots.id; "" under a bot parent starts a worker of its run.
+		BotID string `json:"botId,omitempty"`
 	}
 	TurnPayload struct {
 		Text   string `json:"text"`
@@ -278,7 +284,7 @@ func decide(st State, cmd Command) (Decision, error) {
 		}
 		if st.Session != nil {
 			if st.Session.Bot != "" {
-				return Decision{}, refuse(CodeInvalid, bots.Unhired().Error())
+				return Decision{}, refuse(CodeInvalid, botNoThreads)
 			}
 			access, stepped, err := Access(st.Session.Access, st.Target)
 			if err != nil {
@@ -717,15 +723,23 @@ func delegate(st State, cmd Command, p DelegatePayload, ids *idSeq) (Decision, e
 	if !st.Target.Known {
 		return Decision{}, refuse(CodeInvalid, "Unknown agent "+p.Agent)
 	}
-	if err := hire(parent, p); err != nil {
+	if err := hire(st, p); err != nil {
 		return Decision{}, err
 	}
-	if parent.Depth+1 > st.Limits.Depth {
+	// A bot chain's depth is the chain check's (botstore.MaxChainDepth); session lineage caps plain sessions.
+	if st.Hop.Caller == nil && parent.Depth+1 > st.Limits.Depth {
 		return Decision{}, refuse(CodeDepthExceeded, fmt.Sprintf("Delegation goes at most %d levels below a session you opened", st.Limits.Depth))
 	}
 	access, stepped, err := Access(parent.Access, st.Target)
 	if err != nil {
 		return Decision{}, err
+	}
+	project, named := parent.Project, ""
+	if p.Environment == "" && p.Project != "" {
+		project, named = p.Project, p.Project
+	}
+	if st.Hop.Caller != nil && project == "" {
+		return Decision{}, refuse(CodeInvalid, "You are in no project: name the repo the work runs in with project")
 	}
 	isolation := p.Isolation
 	if isolation == "" {
@@ -734,7 +748,7 @@ func delegate(st State, cmd Command, p DelegatePayload, ids *idSeq) (Decision, e
 	if isolation != "worktree" && isolation != "shared" {
 		return Decision{}, refuse(CodeInvalid, "isolation is worktree or shared")
 	}
-	if (parent.Project == "" || p.OutsideGit && p.Environment == "") && isolation == "worktree" {
+	if (project == "" || p.OutsideGit && p.Environment == "") && isolation == "worktree" {
 		isolation = "shared"
 	}
 	mode := p.Mode
@@ -754,7 +768,7 @@ func delegate(st State, cmd Command, p DelegatePayload, ids *idSeq) (Decision, e
 	}
 	t := Delegation{TaskID: p.TaskID, ParentID: parent.ID, Title: title, Role: p.Role, Agent: p.Agent, Model: p.Model, Effort: p.Effort, Brief: p.Brief,
 		Isolation: isolation, Mode: mode, Status: TaskQueued, Access: access, SteppedDown: stepped, CompletionWake: wake, Delivery: DeliverNone,
-		ClientRequestID: p.ClientRequestID, Environment: p.Environment, HostProject: p.HostProject, Bot: p.Bot, CreatedAt: st.Now}
+		ClientRequestID: p.ClientRequestID, Environment: p.Environment, HostProject: cmp.Or(named, p.HostProject), Bot: p.Bot, BotID: st.Hop.Target, CreatedAt: st.Now}
 	if t.TaskID == "" {
 		t.TaskID = ids.next("task")
 	}
@@ -779,25 +793,38 @@ func launchEffect(t Delegation, parent Session) Effect {
 	if t.Isolation == "worktree" {
 		checkout = "worktree"
 	}
+	project, cwd := parent.Project, parent.Cwd
+	// A local task that names its project runs there, not in the parent's checkout.
+	if t.Environment == "" && t.HostProject != "" {
+		project, cwd = t.HostProject, ""
+	}
 	e := effect("launch:"+t.TaskID, EffLaunch, LaunchPayload{TaskID: t.TaskID, Parent: parent.ID, Agent: t.Agent, Model: t.Model, Effort: t.Effort, Access: t.Access,
-		Prompt: t.Brief, Title: t.Title, Project: parent.Project, Cwd: parent.Cwd, Checkout: checkout, Depth: parent.Depth + 1, CreatedBy: "agent", Rel: "subagent", Chat: true,
-		Env: t.Environment, HostProject: t.HostProject, Bot: t.Bot})
+		Prompt: t.Brief, Title: t.Title, Project: project, Cwd: cwd, Checkout: checkout, Depth: parent.Depth + 1, CreatedBy: "agent", Rel: "subagent", Chat: true,
+		Env: t.Environment, HostProject: t.HostProject, Bot: t.Bot, BotID: t.BotID})
 	e.Then, e.Else = CmdDelegateStarted, CmdDelegateFailed
 	return e
 }
 
-// hire refuses a Bot other than one a session may hire, anywhere but on claude on this Mac, and a Bot's
-// child that is no Bot.
-func hire(parent Session, p DelegatePayload) error {
-	switch _, err := bots.ParseHireable(p.Bot); {
-	case p.Bot == "" && parent.Bot != "":
-		return refuse(CodeInvalid, bots.Unhired().Error())
-	case p.Bot == "":
+// botNoThreads is why a bot opens no thread and no fork: its children are its members' runs and its workers.
+const botNoThreads = "A bot starts no thread or fork; it hands work to a member of its groups by name with delegate_task, or leaves bot out for a worker"
+
+// hire rules on a delegate command's hand-off from the bot store's verdict, st.Hop. A bot hands work to a member
+// of a group it shares, or starts a worker that runs as itself; both run on claude on this Mac. A bot session the
+// store has no run for hands nothing on (fail closed), and a session that is no bot names no bot ("dev", the old
+// worker role, still starts a plain child for one release).
+func hire(st State, p DelegatePayload) error {
+	h := st.Hop
+	switch {
+	case h.Err != nil:
+		return refuse(h.Err.Code, h.Err.Error())
+	case h.Caller == nil && st.Session.Bot != "":
+		return refuse(CodeForbidden, "This bot session has no run record, so it can't hand work on; tell the owner to restart it")
+	case h.Caller == nil && p.Bot != "" && p.Bot != "dev":
+		return refuse(botstore.CodeNotAMember, (&botstore.HopError{Code: botstore.CodeNotAMember, To: p.Bot}).Error())
+	case h.Caller == nil:
 		return nil
-	case err != nil:
-		return refuse(CodeInvalid, err.Error())
 	case p.Agent != providers.Claude.ID:
-		return refuse(CodeInvalid, "A bot runs on claude; leave target.agent out or name claude")
+		return refuse(CodeInvalid, "A bot and its workers run on claude; leave target.agent out or name claude")
 	case p.Environment != "":
 		return refuse(CodeUnsupported, "Bots run on this Mac only")
 	}
@@ -1149,7 +1176,7 @@ func transfer(st State, cmd Command, p TransferPayload, ids *idSeq) (Decision, e
 		}
 		s := *st.Session
 		if s.Bot != "" {
-			return Decision{}, refuse(CodeInvalid, bots.Unhired().Error())
+			return Decision{}, refuse(CodeInvalid, botNoThreads)
 		}
 		agent := cmp.Or(p.Agent, s.Agent)
 		if !st.Target.Known {

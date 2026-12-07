@@ -3,7 +3,6 @@
 package bots
 
 import (
-	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -41,43 +40,12 @@ var Roles = []Spec{
 	{DevOps, "DevOps", "Sets up CI/CD in GitHub Actions and deploys branches to staging; never sees a secret's value."},
 }
 
-// Title is what a Bot's session is called: its role's name and "bot", as "PM bot". A role Roles doesn't
-// list keeps its own id, so a custom bot is titled after itself.
-func (r Role) Title() string {
-	name := r.Spec().Name
-	if name == "" {
-		name = string(r)
-	}
-	return name + " bot"
-}
-
-// Title is b's session title among the taken Bots of its role in its Team: the first is "Dev bot", the next
-// "Dev bot 2", so two live Devs of one team never share a title.
-func (b Bot) Title(taken int) string {
-	if taken < 1 {
-		return b.Role.Title()
-	}
-	return fmt.Sprintf("%s %d", b.Role.Title(), taken+1)
-}
-
-// Hireable are the roles a Bot hires with delegate_task: every one but the PM, who is made with its Team.
-func Hireable() []Spec { return Roles[1:] }
-
 // ParseRole is s as a Role, or an error naming the ones there are.
 func ParseRole(s string) (Role, error) {
 	if i := slices.IndexFunc(Roles, func(r Spec) bool { return string(r.ID) == s }); i >= 0 {
 		return Roles[i].ID, nil
 	}
 	return "", fmt.Errorf("%q is no bot; the bots are %s", s, ids(Roles))
-}
-
-// ParseHireable is s as a role delegate_task may hire.
-func ParseHireable(s string) (Role, error) {
-	r, err := ParseRole(s)
-	if err == nil && r == PM {
-		err = fmt.Errorf("the PM comes with its team and can't be hired; hire one of %s", ids(Hireable()))
-	}
-	return r, err
 }
 
 // Spec is r's entry in Roles; the zero Spec for a role that isn't one.
@@ -88,29 +56,6 @@ func (r Role) Spec() Spec {
 	return Spec{}
 }
 
-// Agent is how claude's --agent names r's agent in the plugin.
-// Unhired is why a Bot's delegate_task that names no bot is refused: a Bot's child is a Bot too, or it would
-// run outside the guard, on the user's own GitHub login.
-func Unhired() error {
-	return fmt.Errorf("a Software house bot hires with bot: one of %s", ids(Hireable()))
-}
-
-// AsUser is why a Bot may not create, change, delete or run an automation: an automation's runs carry no Bot,
-// so they would run as the user, outside the guard and on the user's own GitHub login. A Bot's access is no
-// guard here, since a Bot runs at full access and so nothing runs with broader access than its own.
-func AsUser() error {
-	return errors.New("a Software house bot cannot set up work that runs as the user: an automation runs with no bot, outside the guard and on the user's own GitHub login - ask whoever handed you this work to set it up")
-}
-
-// NotTeammate is why a Bot may not message, steer, stop, configure, rename, archive or merge into a session
-// outside its team: the user's own sessions run as the user, so what a Bot sent there would run outside the guard
-// and on the user's own GitHub login.
-func NotTeammate() error {
-	return errors.New("a Software house bot acts only on its own team's sessions: that session is not one - ask whoever handed you this work")
-}
-
-func (r Role) Agent() string { return Plugin + ":" + string(r) }
-
 func ids(specs []Spec) string {
 	var out []string
 	for _, r := range specs {
@@ -119,9 +64,20 @@ func ids(specs []Spec) string {
 	return strings.Join(out, ", ")
 }
 
-// Bot is a session's place in the Software house: its role, and the Team it works for. A Bot hired by a
-// session outside any Team has no Team, and so no team folder.
+// Bot is who a session runs as. pocketd fills it at launch from the bot record and the run record
+// (internal/botstore); a client can never send one. Role, Team and Name are what summary.bot shows the shipped
+// desktop: the bot's member key in its template, its first Software house group, and its name.
 type Bot struct {
-	Role Role   `json:"role"`
-	Team string `json:"team,omitempty"`
+	Role Role   `json:"role,omitempty"` // template member key: summary.bot.role
+	Team string `json:"team,omitempty"` // first Software house group: summary.bot.team
+	ID   string `json:"id,omitempty"`   // bot id; "" only in a 0.1.81 saved state
+	Name string `json:"name,omitempty"` // bot name: summary.bot.name
+	Run  string `json:"run,omitempty"`  // run record id; empty on a new launch, launch fills it
+	// A new run's inputs (botstore.RunSpec), read only when Run is "".
+	Kind       string   `json:"kind,omitempty"`
+	Parent     string   `json:"parent,omitempty"` // parent run id
+	Group      string   `json:"group,omitempty"`
+	Automation string   `json:"automation,omitempty"`
+	Approver   string   `json:"approver,omitempty"`
+	Tools      []string `json:"tools,omitempty"`
 }

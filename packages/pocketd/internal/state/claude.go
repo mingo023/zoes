@@ -1,6 +1,7 @@
 package state
 
 import (
+	"path/filepath"
 	"strings"
 
 	"pocketd/internal/bots"
@@ -25,9 +26,19 @@ func parseClaude(argv []string) Launch {
 	return l
 }
 
-// botOf is the Bot a claude runs as: the Software house agent it was started with, in the Team whose folder
-// it was given. nil for any other agent.
+// botOf is the Bot a claude runs as: the run whose preamble file it was given, or for a 0.1.81 claude the
+// Software house agent it was started with, in the Team whose folder it was given. nil for any other agent.
 func botOf(argv []string, agent string) *bots.Bot {
+	for _, f := range values(argv, "--append-system-prompt-file") {
+		if run, ok := runOfPreamble(f); ok {
+			if RunBot != nil {
+				if b := RunBot(run); b != nil {
+					return b
+				}
+			}
+			return &bots.Bot{Run: run}
+		}
+	}
 	role, ok := strings.CutPrefix(agent, bots.Plugin+":")
 	r, err := bots.ParseRole(role)
 	if !ok || err != nil {
@@ -40,6 +51,14 @@ func botOf(argv []string, agent string) *bots.Bot {
 		}
 	}
 	return b
+}
+
+// runOfPreamble is the run whose preamble file path is: <state>/bot-runs/<run>/preamble.md.
+func runOfPreamble(path string) (string, bool) {
+	dir := filepath.Dir(path)
+	run := filepath.Base(dir)
+	ok := filepath.Base(path) == "preamble.md" && filepath.Base(filepath.Dir(dir)) == "bot-runs" && strings.HasPrefix(run, "run_")
+	return run, ok
 }
 
 // values are every value argv gives flag before "--", as --flag value or --flag=value.
