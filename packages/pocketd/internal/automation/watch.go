@@ -80,11 +80,10 @@ func TurnWatcher(reg *agent.Registry, after int64, prompt, entry string, queued 
 			items = nil
 		}
 		seen := Seen{Status: sum.Status, Failed: sum.Failed}
-		// A later message in the same session ends this turn: what follows it, and the session's status, are the next turn's.
-		if j := slices.IndexFunc(items[min(1, len(items)):], func(it proto.Item) bool { return it.Kind == "user" }); j >= 0 {
-			items = items[:j+1]
-			seen = Seen{Status: "done", Summary: lastAssistantText(items), Answered: Answered(items)}
-			return seen, true
+		// A message after this turn's result belongs to the next turn, and so does the session's status; one before
+		// it steers this turn.
+		if turn, ok := endedTurn(items); ok {
+			return Seen{Status: "done", Failed: !turn[len(turn)-1].OK, Summary: lastAssistantText(turn), Answered: Answered(turn)}, true
 		}
 		seen.Before = !slices.ContainsFunc(items, func(it proto.Item) bool { return it.Kind == "assistant" || it.Kind == "result" })
 		seen.Cut = shown && seen.Before && sum.Restore == proto.RestoreInterrupted
@@ -94,6 +93,20 @@ func TurnWatcher(reg *agent.Registry, after int64, prompt, entry string, queued 
 		}
 		return seen, true
 	}
+}
+
+// endedTurn is items cut where the next turn begins, ending at its last result; false while no message follows one.
+func endedTurn(items []proto.Item) ([]proto.Item, bool) {
+	last := -1
+	for k, it := range items {
+		switch {
+		case it.Kind == "result":
+			last = k
+		case it.Kind == "user" && k > 0 && last >= 0:
+			return items[:last+1], true
+		}
+	}
+	return nil, false
 }
 
 // Answered is whether an assistant item follows the last user item.
