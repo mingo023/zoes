@@ -55,7 +55,10 @@ impl WakeEditor {
             _ => DEFAULT_TIME.to_string(),
         };
         (self.bot, self.editing) = (bot, editing);
-        self.time.update(cx, |s, cx| s.set_value(time, window, cx));
+        self.time.update(cx, |s, cx| {
+            s.set_value(time, window, cx);
+            s.focus(window, cx);
+        });
         cx.notify();
     }
 
