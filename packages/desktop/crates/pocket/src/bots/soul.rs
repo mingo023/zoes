@@ -76,6 +76,7 @@ impl SoulView {
     /// Takes the bot shown; a bot newly shown opens its SOUL.md.
     pub(crate) fn set(&mut self, frame: Frame, cx: &mut Context<Self>) {
         let other = self.frame.bot.id != frame.bot.id;
+        self.draft = settings::open_draft(self.draft.take(), &frame.drafts);
         if self.frame != frame {
             self.frame = frame;
             cx.notify();

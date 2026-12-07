@@ -134,6 +134,11 @@ fn rank(s: &SkillState) -> u8 {
 }
 
 /// `bot`'s skills and the skills it proposed that wait on the owner, what waits first, then by name.
+/// The proposal shown, while it is still open: an accepted or dismissed one leaves `drafts`.
+pub(crate) fn open_draft(shown: Option<String>, drafts: &[Draft]) -> Option<String> {
+    shown.filter(|id| drafts.iter().any(|d| &d.id == id))
+}
+
 pub(crate) fn skill_rows(bot: &str, skills: &[Skill], drafts: &[Draft]) -> Vec<SkillRow> {
     let proposed = drafts.iter().filter(|d| d.bot_id == bot && d.kind == "skill" && d.status == "open").map(|d| SkillRow {
         name: d.body.get("name").and_then(|v| v.as_str()).unwrap_or_default().to_string(),
@@ -154,6 +159,13 @@ mod tests {
 
     fn bot() -> BotInfo {
         BotInfo { id: "bot_ci".into(), name: "CI Watch".into(), access: "ask".into(), code_work: "todo".into(), open_at_once: 3, ..Default::default() }
+    }
+
+    #[test]
+    fn a_proposal_shown_closes_once_it_leaves_the_drafts() {
+        let drafts = vec![Draft { id: "d1".into(), ..Default::default() }];
+        assert_eq!(open_draft(Some("d1".into()), &drafts), Some("d1".into()));
+        assert_eq!(open_draft(Some("d1".into()), &[]), None);
     }
 
     #[test]

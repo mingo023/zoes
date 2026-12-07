@@ -58,6 +58,9 @@ impl Desktop {
         if self.overlay.is_some() {
             self.close_overlay(window, cx);
         }
+        if self.screen != Screen::Bots {
+            self.bot_screens.focused = None;
+        }
         self.screen = Screen::Bots;
         window.focus(&self.root, cx);
         self.settle_shown_bot(window, cx);
@@ -209,6 +212,9 @@ impl Desktop {
             self.outbox.local.bot_update(&id, &patch);
         }
         self.open_bot(&id, window, cx);
+        if self.screen != Screen::Bots {
+            self.open_bots(window, cx);
+        }
     }
 
     /// Called when pocketd's caps change: an older one keeps no bots.
