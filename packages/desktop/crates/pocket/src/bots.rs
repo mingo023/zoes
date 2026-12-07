@@ -210,6 +210,13 @@ impl Desktop {
     fn on_bot_activity_event(&mut self, _: &Entity<ActivityView>, ev: &ActivityEvent, window: &mut Window, cx: &mut Context<Self>) {
         match ev {
             ActivityEvent::OpenTicket(id) => self.show_ticket_on_board(id, window, cx),
+            // A wake ran in the bot's Home chat, which lives outside every project: the Bots page shows it.
+            ActivityEvent::OpenChat(agent)
+                if self.shown_bot().is_some_and(|b| !b.terminal_id.is_empty() && self.agents.get(agent).is_some_and(|a| a.terminal_id == b.terminal_id)) =>
+            {
+                self.bot_screens.focused = None;
+                self.settle_shown_bot(window, cx);
+            }
             ActivityEvent::OpenChat(agent) => self.focus_agent(agent, window, cx),
             ActivityEvent::Undo { bot, entry } => _ = self.outbox.local.bot_memory_undo(bot, entry),
             ActivityEvent::RunAgain(automation) | ActivityEvent::RunNow(automation) => self.outbox.local.automation_run(automation),
