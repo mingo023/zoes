@@ -3815,6 +3815,9 @@ records its terminal with `SetBotTerminal`, and the feed pushes the new `termina
   ID, Name, Kind: KindChat, Approver: Owner}`; `Team` and `Group` stay empty (a standalone open; `launch` fills what
   the store knows). The launch takes the model and effort from the bot (`botrun.go:87`) and steps the access down
   per decision 4.
+- Superseded 2026-12-07 (Tony, after comparing with Orca): a Home chat always runs in the bot's own folder
+  `state/bots/<id>/`, whether the bot has a project or not. Code work goes to a worker, which gets its own worktree of
+  the bot's project started from origin's default branch, and a bot of no project names the repo in `project`.
 - Where it runs (coordinator ruling): a bot with a project runs in that project's main checkout; a bot of no project,
   or whose project is no longer listed, runs in its own folder `state/bots/<id>/`, as Orca does (the Files tab and
   "Copy Path" are that folder), not in the user's home (too wide) and not in a Scratch project per bot (clutters

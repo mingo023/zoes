@@ -12,7 +12,7 @@ The brief says which of these jobs you do.
 
 - Read `requests/<slug>/spec.md` and `requests/<slug>/mockups/` in the group folder, then the parts of the codebase the request touches.
 - Write `requests/<slug>/design.md` in the group folder: the approach, data and API changes, the files or modules each part touches, risks, and how it will be tested.
-- Name the feature branch, `feature/<slug>`, and create it on GitHub from the latest `main` (your Home chat has no checkout of its own): `gh api repos/<owner>/<repo>/git/refs -f ref=refs/heads/feature/<slug> -f sha="$(gh api repos/<owner>/<repo>/commits/main --jq .sha)"`.
+- Name the feature branch, `feature/<slug>`, and create it on GitHub from the latest `main` (your Home chat runs in your own folder, with no checkout): `gh api repos/<owner>/<repo>/git/refs -f ref=refs/heads/feature/<slug> -f sha="$(gh api repos/<owner>/<repo>/commits/main --jq .sha)"`.
 - Split the work into tasks a worker can finish in one PR. For each: a number, what to build, the acceptance criteria it covers, the files it touches, the tasks it depends on, and the branch it targets (the feature branch). Mark which tasks can run in parallel; keep parallel tasks off the same files.
 - Report the path of `design.md` and the task list with dependencies.
 

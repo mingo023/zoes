@@ -270,7 +270,7 @@ func groupA() []Tool {
 			Schema: `{"type":"object","required":["task"],"properties":{"task":{"type":"string","description":"The brief: the child's only prompt."},"target":` + targetSchema + `,"title":{"type":"string"},"role":{"type":"string","enum":["implementation","research","review","design","test","general"]},` +
 				`"bot":{"type":"string","description":"Any other bot on this host, by name (list_bots names them): the job lands in that bot's Home chat. Leave it out, or say dev, to start a worker that runs as you."},` +
 				`"project":{"type":"string","description":"Absolute path of the project (repo) the work runs in. Needed when you are in no project; otherwise yours."},` +
-				`"isolation":{"type":"string","enum":["worktree","shared"],"description":"'worktree' (default): a new worktree from your HEAD commit; uncommitted edits stay out. 'shared': your checkout."},` +
+				`"isolation":{"type":"string","enum":["worktree","shared"],"description":"'worktree' (default): a new worktree from your HEAD commit, or from the project's default branch when you are a bot; uncommitted edits stay out. 'shared': your checkout, which a bot's worker never gets."},` +
 				`"mode":{"type":"string","enum":["async","wait"]},"completionWake":{"type":"string","enum":["settled_only","always"],"description":"'always' also wakes you when the task is cancelled."},"timeoutMs":{"type":"number","description":"wait only; at most 45000."},"clientRequestId":{"type":"string"}}}`,
 			Run: delegateTask},
 		{Name: "task_status", Group: "A",

@@ -150,3 +150,20 @@ func TestTheRulesSpeakOfTheOwnerNeverOfAClient(t *testing.T) {
 		}
 	}
 }
+
+// The rules place a Home chat in the bot's own folder, with no checkout, and send code work to a worker that gets a
+// worktree from origin's default branch: no bot is told it sits in a checkout of the owner's.
+func TestTheRulesPlaceAHomeChatInTheBotsOwnFolderAndSendCodeWorkToAWorker(t *testing.T) {
+	base, err := os.ReadFile(filepath.Join("rules", "base.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"runs in your own folder, with no checkout", "`delegate_task`", "origin's default branch"} {
+		if !strings.Contains(string(base), want) {
+			t.Errorf("rules/base.md lacks %q", want)
+		}
+	}
+	if strings.Contains(string(base), "main checkout") {
+		t.Error("rules/base.md still sends the Home chat to the owner's main checkout")
+	}
+}
