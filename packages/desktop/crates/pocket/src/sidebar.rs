@@ -523,7 +523,8 @@ impl Desktop {
         let locked = self.locked_space().is_some();
         // A locked header hides the filter field, so its query mustn't keep filtering.
         let query = if locked { String::new() } else { self.sidebar.read(cx).query(cx) };
-        let (collapse, rule) = crate::desktop::chrome::aside_title(HAS_LIGHTS, self.layout, self.sidebar.read(cx).lead.at());
+        let sidebar = self.sidebar.read(cx);
+        let title = crate::desktop::chrome::aside_title(HAS_LIGHTS, self.layout, sidebar.lead.at(), sidebar.drawer.open);
         AsideFrame {
             width: self.aside_width(),
             seam: self.overlay.is_none(),
@@ -534,8 +535,8 @@ impl Desktop {
             body: self.body_frame(&query, space, cx),
             slide: self.spaces.sliding(Instant::now()).filter(|_| !reduce_motion && !self.capturing),
             unwashing: self.unwashing(cx),
-            collapse,
-            rule,
+            collapse: title.toggle,
+            rule: title.rule,
             head_pad: crate::desktop::chrome::aside_head_pad(HAS_LIGHTS, self.store.appearance.zoom_factor()),
             tools: self.tools_in_aside(cx).then(|| Tools {
                 search_keys: crate::settings::hint(&crate::actions::OpenPalette, cx).unwrap_or_default(),

@@ -4,8 +4,8 @@ use super::row_menu::{MenuEvent, MenuFrame, menu_button, open_on_right_click};
 use super::sections::{Section, emoji_mark, section_head};
 use super::tree_card::{self, WAIT};
 use super::{Kind, Sidebar, done_name, row_name, with_sub};
-use crate::desktop::chrome::HEADER;
 use crate::desktop::chrome::{Column, RowMenu, drag_area, id, seam_grip};
+use crate::desktop::chrome::{HEADER, TOGGLE};
 use crate::inbox::{Inbox, hung};
 use crate::sidebar::rail::inbox_button;
 use crate::sidebar::rail::{slot, tipped};
@@ -163,7 +163,7 @@ pub(crate) struct AsideFrame {
     pub(crate) washed: bool,
     /// The title bar's sidebar toggle, gone from the drawer and from windows without traffic lights.
     pub(crate) collapse: bool,
-    /// The title bar's rule, gone from the drawer.
+    /// The title bar's rule, gone from the drawer's top strip where the traffic lights hold it.
     pub(crate) rule: bool,
     /// The title bar's left padding: past the traffic lights and the toggle, or close to the edge where the rail holds the toggle.
     pub(crate) head_pad: f32,
@@ -797,7 +797,7 @@ impl Render for Sidebar {
         // The sidebar's stretch of the title bar: past the traffic lights, which overhang it from the rail, the sidebar
         // toggle, the space's name, and the inbox.
         let collapse = f.collapse.then(|| {
-            tipped(slot("aside-collapse", false, 28.).child(icon("sidebar-collapse", 17., TEXT_2)), "Hide sidebar")
+            tipped(slot("aside-collapse", false, TOGGLE).child(icon("sidebar-collapse", 17., TEXT_2)), "Hide sidebar")
                 .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SidebarEvent::Collapse)))
         });
         let reduce_transparency = cx.try_global::<crate::desktop::ReduceTransparency>().is_some_and(|r| r.0);

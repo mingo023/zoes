@@ -1,5 +1,5 @@
 use crate::desktop::Desktop;
-use crate::desktop::chrome::{HAS_LIGHTS, HEADER, Layout, RAIL, Screen, TOGGLE_AT, drag_area, rail_toggle};
+use crate::desktop::chrome::{HAS_LIGHTS, HEADER, Layout, RAIL, RailToggle, Screen, TOGGLE, TOGGLE_AT, drag_area, rail_rule, rail_toggle};
 use crate::desktop::pages;
 use crate::spaces::switcher::Switcher;
 use gpui_kit::component::tooltip::Tooltip;
@@ -70,13 +70,14 @@ pub(crate) struct RailFrame {
     /// The space's theme washes the window; the rail sits straight on it.
     pub(crate) washed: bool,
     pub(crate) unwashing: Option<u64>,
-    /// Floating in the drawer, whose top strip holds only the traffic lights, unruled.
-    pub(crate) drawer: bool,
+    /// The title bar's rule across the rail's stretch, left out of the drawer's top strip where it holds only the
+    /// traffic lights.
+    pub(crate) rule: bool,
     pub(crate) spaces: Entity<Switcher>,
     pub(crate) screen: Screen,
     pub(crate) pages: Vec<(&'static str, &'static str, Screen)>,
-    /// The sidebar toggle in the title bar's stretch above the rail, by its icon, where no traffic lights hold it.
-    pub(crate) toggle: Option<&'static str>,
+    /// The sidebar toggle in the title bar's stretch above the rail, where no traffic lights hold it.
+    pub(crate) toggle: Option<RailToggle>,
 }
 
 /// The global rail at the window's left in every layout but Focus and on every screen but Settings: what spans all
@@ -121,13 +122,12 @@ impl Render for Rail {
                 None => fill.into_any_element(),
             }
         });
-        let title_line = (!f.drawer).then(|| div().absolute().top(px(HEADER)).left_0().right_0().h(px(0.5)).bg(SEPARATOR));
+        let title_line = f.rule.then(|| div().absolute().top(px(HEADER)).left_0().right_0().h(px(0.5)).bg(SEPARATOR));
         let divider = div().absolute().top(px(HEADER)).bottom_0().right_0().w(px(0.5)).bg(SEPARATOR);
-        let toggle = f.toggle.map(|name| {
-            let tip = if name == "sidebar-collapse" { "Hide sidebar" } else { "Show sidebar" };
-            let button = tipped(slot("rail-sidebar-toggle", false, 28.).child(icon(name, 17., TEXT_2)), tip)
+        let toggle = f.toggle.map(|toggle| {
+            let button = tipped(slot("rail-sidebar-toggle", false, TOGGLE).child(icon(toggle.icon(), 17., TEXT_2)), toggle.tip())
                 .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(RailEvent::ToggleSidebar)));
-            div().absolute().top(px((HEADER - 28.) / 2.)).left(px(TOGGLE_AT)).child(button)
+            div().absolute().top(px((HEADER - TOGGLE) / 2.)).left(px(TOGGLE_AT)).child(button)
         });
         root.child(
             div()
@@ -166,7 +166,7 @@ impl Desktop {
         let frame = RailFrame {
             washed: self.wash().is_some(),
             unwashing: self.unwashing(cx),
-            drawer: self.sidebar.read(cx).drawer.open,
+            rule: rail_rule(HAS_LIGHTS, self.sidebar.read(cx).drawer.open),
             spaces: self.rail_spaces(&order, &current, cx),
             screen: self.screen,
             pages: pages::offered(&self.agents).map(|p| (p.name, p.icon, p.screen)).collect(),
