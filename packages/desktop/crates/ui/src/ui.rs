@@ -1,3 +1,4 @@
+use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use std::path::PathBuf;
@@ -1462,6 +1463,14 @@ pub fn failure(message: String, detail: String) -> Div {
         .when(!detail.is_empty(), |d| d.child(div().font_family(MONO).text_size(px(12.)).text_color(TEXT_2).child(detail)))
 }
 
+/// How round a bot proposal card is.
+pub const CARD_RADIUS: f32 = 9.;
+
+/// A bot proposal card's surface, before what it shows.
+pub fn card(id: impl Into<ElementId>) -> Stateful<Div> {
+    div().id(id).px(px(10.)).py(px(9.)).rounded(px(CARD_RADIUS)).bg(SURFACE).shadow(row_shadow())
+}
+
 /// A small outlined tag on a card: its PR, its diff.
 pub fn card_pill() -> Div {
     div()
@@ -1498,6 +1507,22 @@ pub fn empty_hint(hint: &'static str) -> Div {
         .line_height(px(18.))
         .text_color(TEXT_4)
         .child(hint)
+}
+
+/// The agent at work in Bot Home's Activity, where a person's avatar would go.
+pub fn agent_avatar(id: impl Into<ElementId>, provider: &str, name: String) -> Stateful<Div> {
+    let name = SharedString::from(name);
+    div()
+        .id(id)
+        .size(px(18.))
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .rounded(px(9.))
+        .bg(FILL_2)
+        .child(theme::provider_icon(provider, 11., TEXT_2))
+        .tooltip(move |window, cx| Tooltip::new(name.clone()).build(window, cx))
 }
 
 /// A card's small action button.
