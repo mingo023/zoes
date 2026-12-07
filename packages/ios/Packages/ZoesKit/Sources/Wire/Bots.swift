@@ -377,9 +377,11 @@ extension ClientMessage {
         public var avatar: String?
         public var githubIdentity: String?
         public var ackOwnLogin: Bool?
+        /// The automation the bot is made from: it becomes the bot's wake.
+        public var automationId: String?
         public init(
             name: String, hostId: String? = nil, project: String? = nil, template: String? = nil, job: String? = nil,
-            avatar: String? = nil, githubIdentity: String? = nil, ackOwnLogin: Bool? = nil
+            avatar: String? = nil, githubIdentity: String? = nil, ackOwnLogin: Bool? = nil, automationId: String? = nil
         ) {
             self.name = name
             self.hostId = hostId
@@ -389,6 +391,7 @@ extension ClientMessage {
             self.avatar = avatar
             self.githubIdentity = githubIdentity
             self.ackOwnLogin = ackOwnLogin
+            self.automationId = automationId
         }
     }
 

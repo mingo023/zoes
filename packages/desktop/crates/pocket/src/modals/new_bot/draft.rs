@@ -86,6 +86,25 @@ pub(crate) fn request(draft: &Draft, name: &str, job: &str, bots: &[BotInfo]) ->
     Ok(NewBot { name: name.into(), job: (!job.is_empty()).then(|| job.into()), avatar: Some(draft.face.encode()), ..Default::default() })
 }
 
+/// The automation the dialog turns into a bot, as much of it as the dialog shows.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct FromAutomation {
+    pub(crate) id: String,
+    pub(crate) name: String,
+    pub(crate) webhook: bool,
+}
+
+/// The `bot.create` that turns `from` into a bot named `name`: pocketd takes its prompt as the job.
+pub(crate) fn turn_request(draft: &Draft, name: &str, from: &FromAutomation, bots: &[BotInfo]) -> Result<NewBot, String> {
+    request(draft, name, "", bots).map(|req| NewBot { automation_id: Some(from.id.clone()), ..req })
+}
+
+/// The face Shuffle gives for `seed`.
+pub(crate) fn shuffled(seed: u64) -> Face {
+    let n = seed as usize;
+    Face { eyes: Eyes::ALL[n % Eyes::ALL.len()], tone: FaceTone::ALL[n / Eyes::ALL.len() % FaceTone::ALL.len()] }
+}
+
 /// What `bot.create` can't carry, sent as a `bot.update` once the bot is listed.
 pub(crate) fn follow_up(draft: &Draft) -> Option<BotPatch> {
     (draft.code_work != CodeWork::Todo).then(|| BotPatch { code_work: Some(draft.code_work.wire().into()), ..Default::default() })
@@ -136,5 +155,20 @@ mod tests {
         let bots = [named("Scout", 1), named("Other", 5), named("scout", 3)];
         assert_eq!(created(&bots, "Scout").map(|b| b.id.as_str()), Some("bot_3"));
         assert!(created(&bots, "Nova").is_none());
+    }
+
+    #[test]
+    fn turning_an_automation_into_a_bot_names_it_and_sends_no_job() {
+        let from = FromAutomation { id: "auto_1".into(), name: "Triage new GitHub issues".into(), webhook: true };
+        let sent = turn_request(&Draft::default(), " Issue Triage ", &from, &[]).unwrap();
+        assert_eq!((sent.name.as_str(), sent.job, sent.automation_id.as_deref()), ("Issue Triage", None, Some("auto_1")));
+        assert!(turn_request(&Draft::default(), "", &from, &[]).is_err());
+    }
+
+    #[test]
+    fn shuffle_reaches_every_eyes_and_tone() {
+        let faces: Vec<Face> = (0..64).map(shuffled).collect();
+        assert!(Eyes::ALL.iter().all(|e| faces.iter().any(|f| f.eyes == *e)));
+        assert!(FaceTone::ALL.iter().all(|t| faces.iter().any(|f| f.tone == *t)));
     }
 }

@@ -15,7 +15,7 @@ var botVerbs = map[string]verbDecoder{
 		return named(f, m) && f.optionalString("hostId", &m.HostID) && f.optionalString("project", &m.Project) &&
 			f.optionalString("template", &m.Template) && f.optionalString("job", &m.Job) && f.optionalString("avatar", &m.Avatar) &&
 			f.optionalString("githubIdentity", &m.GitHubIdentity) && (m.GitHubIdentity == "" || slices.Contains(GitHubIdentities, m.GitHubIdentity)) &&
-			f.optionalBool("ackOwnLogin", &m.AckOwnLogin)
+			f.optionalBool("ackOwnLogin", &m.AckOwnLogin) && f.optionalString("automationId", &m.AutomationID)
 	},
 	"bot.update": func(f fields, m *ClientMessage) bool {
 		m.BotPatch = new(BotPatch)

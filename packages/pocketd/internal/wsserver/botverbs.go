@@ -1,11 +1,13 @@
 package wsserver
 
 import (
+	"cmp"
 	"errors"
 	"slices"
 	"strings"
 	"time"
 
+	"pocketd/internal/automation"
 	"pocketd/internal/bots"
 	"pocketd/internal/botstore"
 	"pocketd/internal/launch"
@@ -77,10 +79,18 @@ func (c *conn) botDone(id string, err error) {
 // createBot makes the bot m asks for on this host (hostId only routed the message here). It starts with first_run
 // set and its job as SOUL.md's first paragraph; with no GitHub identity named it inherits one, the App while it is
 // in no group. A one-member template gives it that member's soul, skills and settings; any other template is kept
-// as provenance only.
+// as provenance only. Made from an automation, the bot takes its prompt as the job and its project, and the
+// automation becomes the bot's wake, so it runs once, as the bot.
 func (s *Server) createBot(m proto.ClientMessage) error {
 	if err := ownLogin("", m.GitHubIdentity, m.AckOwnLogin); err != nil {
 		return err
+	}
+	auto, err := s.automationForBot(m.AutomationID)
+	if err != nil {
+		return err
+	}
+	if auto.ID != "" {
+		m.Job, m.Project = cmp.Or(m.Job, auto.Prompt), cmp.Or(m.Project, auto.Folder)
 	}
 	project, err := s.projectID(m.Project)
 	if err != nil {
@@ -96,8 +106,40 @@ func (s *Server) createBot(m proto.ClientMessage) error {
 		}
 		soul, skills = fromTemplate(&b, t, m.Job)
 	}
-	_, err = s.Bots.CreateBot(b, soul, skills, time.Now().UnixMilli())
-	return err
+	made, err := s.Bots.CreateBot(b, soul, skills, time.Now().UnixMilli())
+	if err != nil || auto.ID == "" {
+		return err
+	}
+	now := s.Scheduler.Now()
+	auto.BotID = made.ID
+	// The owner turning it into a bot approves the bot's runs, as turning a wake on would.
+	if auto.Enabled && auto.EnabledBy == "" {
+		auto.EnabledBy, auto.EnabledAt = botstore.Owner, now.UnixMilli()
+	}
+	if _, err := s.Automations.Save(auto, now); err != nil {
+		return errors.Join(err, s.deleteBot(made.ID))
+	}
+	return nil
+}
+
+var errAlreadyAWake = errors.New("This automation is already a bot's wake")
+
+// automationForBot is automation id, which a new bot is made from; none when id is "".
+func (s *Server) automationForBot(id string) (proto.Automation, error) {
+	if id == "" {
+		return proto.Automation{}, nil
+	}
+	if s.Automations == nil {
+		return proto.Automation{}, automation.ErrUnknown
+	}
+	a, ok := s.Automations.Automation(id)
+	switch {
+	case !ok:
+		return a, automation.ErrUnknown
+	case a.BotID != "":
+		return a, errAlreadyAWake
+	}
+	return a, nil
 }
 
 // fromTemplate fills b from t when t has one member, and gives the soul (the job first, when there is one) and the

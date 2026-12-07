@@ -2,7 +2,7 @@
 
 pub(crate) mod draft;
 
-use self::draft::{Draft, TEMPLATES, Template, follow_up, request};
+use self::draft::{Draft, FromAutomation, TEMPLATES, Template, follow_up, request, shuffled, turn_request};
 use crate::bots::soul::settings::CodeWork;
 use crate::desktop::Desktop;
 use crate::modals::form::footer;
@@ -35,6 +35,8 @@ pub(crate) struct NewBotForm {
     name: Entity<InputState>,
     job: Entity<TextareaState>,
     draft: Draft,
+    /// The automation the dialog turns into a bot; none makes a new one.
+    from: Option<FromAutomation>,
     bots: Vec<BotInfo>,
     sending: Sending,
     error: Option<String>,
@@ -58,7 +60,7 @@ impl NewBotForm {
             }),
             cx.subscribe(&job, |_, _, _: &InputEvent, cx| cx.notify()),
         ];
-        Self { name, job, draft: Draft::default(), bots: Vec::new(), sending: Sending::Idle, error: None, _subs: subs }
+        Self { name, job, draft: Draft::default(), from: None, bots: Vec::new(), sending: Sending::Idle, error: None, _subs: subs }
     }
 
     fn name(&self, cx: &App) -> String {
@@ -67,12 +69,23 @@ impl NewBotForm {
 
     pub(crate) fn reset(&mut self, start: Option<&Template>, window: &mut Window, cx: &mut Context<Self>) {
         self.draft = Draft::default();
+        self.from = None;
         self.sending = Sending::Idle;
         self.error = None;
         match start {
             Some(t) => self.start_from(t, window, cx),
             None => self.fill("", "", window, cx),
         }
+        self.name.update(cx, |s, cx| s.focus(window, cx));
+    }
+
+    /// Opens the dialog on turning `from` into a bot, named as the automation is, with a shuffled face.
+    pub(crate) fn reset_from(&mut self, from: FromAutomation, window: &mut Window, cx: &mut Context<Self>) {
+        self.draft = Draft { face: shuffled(seed()), ..Draft::default() };
+        self.sending = Sending::Idle;
+        self.error = None;
+        self.fill(&from.name, "", window, cx);
+        self.from = Some(from);
         self.name.update(cx, |s, cx| s.focus(window, cx));
     }
 
@@ -94,7 +107,11 @@ impl NewBotForm {
             return;
         }
         let job = self.job.read(cx).value().to_string();
-        match request(&self.draft, &self.name(cx), &job, &self.bots) {
+        let req = match &self.from {
+            Some(from) => turn_request(&self.draft, &self.name(cx), from, &self.bots),
+            None => request(&self.draft, &self.name(cx), &job, &self.bots),
+        };
+        match req {
             Ok(req) => {
                 self.sending = Sending::Asked;
                 cx.emit(NewBotEvent::Create(req));
@@ -163,7 +180,12 @@ impl NewBotForm {
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.set_face(Face { tone: t, ..this.draft.face }, cx)))
         });
         let label = |s: &'static str| div().w(px(44.)).flex_none().text_size(px(12.)).text_color(TEXT_2).child(s);
-        div().flex().items_center().gap(px(18.)).child(ui::bot_face(face, 64., Light::Off, false)).child(
+        let shuffle = self.from.is_some().then(|| {
+            ui::button("new-bot-shuffle", Variant::Ghost, Some("sparkle"), "Shuffle mark")
+                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.set_face(shuffled(seed()), cx)))
+        });
+        let preview = div().flex().flex_col().items_center().gap(px(6.)).child(ui::bot_face(face, 64., Light::Off, false)).children(shuffle);
+        div().flex().items_center().gap(px(18.)).child(preview).child(
             div().flex().flex_col().gap(px(10.)).child(div().flex().items_center().child(label("Eyes")).child(div().flex().gap(px(2.)).children(eyes))).child(
                 div()
                     .flex()
@@ -191,6 +213,33 @@ impl NewBotForm {
     }
 }
 
+/// A seed for Shuffle that differs press to press.
+fn seed() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.subsec_nanos() as u64 / 1000)
+}
+
+/// What turning `from` into a bot keeps, as the dialog lists it.
+fn carries_over(from: &FromAutomation) -> Div {
+    let trigger = if from.webhook {
+        "The webhook becomes a wake, with the same URL \u{2014} nothing to change where it's called from."
+    } else {
+        "The schedule becomes a wake, at the same times."
+    };
+    let lines = [
+        "The prompt becomes the first draft of its soul. You'll go over it together in the first chat.",
+        trigger,
+        "Memory starts empty. Past runs aren't turned into facts.",
+    ];
+    field(
+        "What carries over",
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(6.))
+            .children(lines.map(|l| div().flex().gap(px(8.)).text_size(px(13.)).text_color(TEXT_2).child(div().text_color(TEXT_3).child("\u{2022}")).child(l))),
+    )
+}
+
 fn field(label: &'static str, control: impl IntoElement) -> Div {
     div().flex().flex_col().gap(px(6.)).child(ui::field_label(label)).child(control)
 }
@@ -198,6 +247,14 @@ fn field(label: &'static str, control: impl IntoElement) -> Div {
 impl Render for NewBotForm {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let busy = self.sending != Sending::Idle;
+        let from = self.from.clone();
+        let (title, line) = match &from {
+            Some(f) => (
+                format!("Turn \u{201c}{}\u{201d} into a bot", f.name),
+                format!("It keeps the prompt and the {}, and gains a name, a soul, a memory and a home chat.", if f.webhook { "webhook" } else { "schedule" }),
+            ),
+            None => ("New bot".into(), "Pick a starting point and a face. You'll write its soul together in the first chat.".into()),
+        };
         let close = ui::icon_button("new-bot-close", "x").on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(NewBotEvent::Close)));
         let header = div()
             .flex()
@@ -208,13 +265,8 @@ impl Render for NewBotForm {
                     .flex()
                     .flex_col()
                     .gap(px(4.))
-                    .child(div().text_size(px(17.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child("New bot"))
-                    .child(
-                        div()
-                            .text_size(px(13.))
-                            .text_color(TEXT_2)
-                            .child("Pick a starting point and a face. You'll write its soul together in the first chat."),
-                    ),
+                    .child(div().text_size(px(17.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child(title))
+                    .child(div().text_size(px(13.)).text_color(TEXT_2).child(line)),
             )
             .child(close);
         let name = field("Name", ui::field_box().child(Input::new(&self.name).appearance(false).flex_1().mx(px(-10.))))
@@ -229,24 +281,22 @@ impl Render for NewBotForm {
             .child(div().flex_1().text_size(px(13.)).text_color(TEXT).child("Runs on"))
             .child(div().flex().items_center().gap(px(6.)).text_size(px(13.)).text_color(TEXT_2).child(icon("laptop", 14., TEXT_3)).child("This Mac"));
         let max_h = window.viewport_size().height - px(2. * SHEET_TOP);
-        let body = div()
-            .id("new-bot-scroll")
-            .flex_1()
-            .min_h_0()
-            .overflow_y_scroll()
-            .px(px(24.))
-            .flex()
-            .flex_col()
-            .gap(px(18.))
-            .child(self.templates(cx))
-            .child(self.face_block(cx))
-            .child(name)
-            .child(job)
-            .child(runs_on)
-            .child(self.code_work(cx));
+        let body = div().id("new-bot-scroll").flex_1().min_h_0().overflow_y_scroll().px(px(24.)).flex().flex_col().gap(px(18.));
+        let body = match &from {
+            Some(f) => body.child(self.face_block(cx)).child(name).child(carries_over(f)).child(self.code_work(cx)),
+            None => body.child(self.templates(cx)).child(self.face_block(cx)).child(name).child(job).child(runs_on).child(self.code_work(cx)),
+        };
+        let (go, going) = if from.is_some() { ("Turn into bot", "Turning\u{2026}") } else { ("Create and chat", "Creating\u{2026}") };
+        let note = from.is_some().then(|| {
+            div()
+                .flex_1()
+                .text_size(px(12.))
+                .text_color(TEXT_3)
+                .child("The automation becomes the bot's wake, so it doesn't run twice. There's no way back: pause or delete the bot instead.")
+        });
         let cancel = ui::large(ui::button("new-bot-cancel", Variant::Secondary, None, "Cancel"))
             .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(NewBotEvent::Close)));
-        let submit = ui::large(ui::button("new-bot-create", Variant::Primary, None, if busy { "Creating\u{2026}" } else { "Create and chat" }))
+        let submit = ui::large(ui::button("new-bot-create", Variant::Primary, None, if busy { going } else { go }))
             .when(!busy, |d| d.child(ui::button_kbd("⌘↵")).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.submit(cx))))
             .when(busy, |d| d.opacity(0.5).cursor_default());
         ui::sheet(div().w(px(WIDTH)).max_h(max_h).pt(px(20.)).pb(px(20.)).flex().flex_col().gap(px(18.)))
@@ -260,7 +310,7 @@ impl Render for NewBotForm {
             }))
             .child(header.px(px(24.)))
             .child(body)
-            .child(footer(div(), cancel, submit).px(px(24.)))
+            .child(footer(div().children(note), cancel, submit).px(px(24.)))
     }
 }
 
@@ -272,6 +322,15 @@ impl Desktop {
     pub(crate) fn open_new_bot_from(&mut self, start: &'static Template, window: &mut Window, cx: &mut Context<Self>) {
         self.open(crate::desktop::chrome::Overlay::NewBot, window, cx);
         self.bot_screens.new_bot.update(cx, |f, cx| f.reset(Some(start), window, cx));
+    }
+
+    /// The dialog that turns automation `id` into a bot.
+    pub(crate) fn open_turn_into_bot(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(a) = self.agents.automations.items.iter().find(|a| a.id == id) else { return };
+        let from = FromAutomation { id: a.id.clone(), name: a.name.clone(), webhook: a.webhook };
+        self.close_menus(cx);
+        self.open(crate::desktop::chrome::Overlay::NewBot, window, cx);
+        self.bot_screens.new_bot.update(cx, |f, cx| f.reset_from(from, window, cx));
     }
 
     pub(crate) fn new_bot_view(&mut self, cx: &mut Context<Self>) -> Div {

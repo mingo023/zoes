@@ -239,6 +239,8 @@ export const BotClient = [
     avatar: Schema.optional(Schema.String),
     githubIdentity: Schema.optional(BotIdentity),
     ackOwnLogin: Schema.optional(Schema.Boolean),
+    /** The automation the bot is made from: it becomes the bot's wake. */
+    automationId: Schema.optional(Schema.String),
   }),
   Schema.Struct({ type: Schema.Literal("bot.update"), ...BotRef, patch: BotPatch, ackOwnLogin: Schema.optional(Schema.Boolean) }),
   Schema.Struct({ type: Schema.Literal("bot.delete"), ...BotRef }),
