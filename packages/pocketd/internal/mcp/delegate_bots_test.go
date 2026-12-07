@@ -76,7 +76,7 @@ func TestARefusedHandOffReturnsItsChainCode(t *testing.T) {
 // A bot's worker runs on claude on this Mac: another agent or a linked host is refused, no target is claude.
 func TestABotsWorkerRunsOnClaudeHere(t *testing.T) {
 	f := newFixture(t)
-	botCaller(f, orch.Hop{Caller: pmRun, Root: "parent"})
+	botCaller(f, orch.Hop{Caller: pmRun, Root: "parent", Project: "/repo"})
 	for args, code := range map[string]string{
 		`{"task":"x","target":{"agent":"codex"}}`:       orch.CodeInvalid,
 		`{"task":"x","target":{"environmentId":"box"}}`: orch.CodeUnsupported,
