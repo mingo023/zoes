@@ -115,7 +115,7 @@ pub(crate) fn schedule_draft(bot: &BotInfo, editing: Option<&Automation>, schedu
         }
         None => AutomationDraft {
             id: None,
-            prompt: format!("Do your job: {name}."),
+            prompt: format!("You woke on your schedule ({name}). Do your job as your soul says."),
             name,
             provider: "claude".into(),
             folder: bot.project.clone(),
@@ -201,7 +201,10 @@ mod tests {
     fn a_new_schedule_is_a_claude_wake_of_the_bot_in_its_project_told_to_do_its_job() {
         let d = schedule_draft(&bot(), None, weekdays()).unwrap();
         assert_eq!((d.id, d.bot_id.as_str(), d.folder.as_str(), d.provider.as_str()), (None, "bot_ci", "/app", "claude"));
-        assert_eq!((d.name.as_str(), d.prompt.as_str()), ("Weekdays at 09:00", "Do your job: Weekdays at 09:00."));
+        assert_eq!(
+            (d.name.as_str(), d.prompt.as_str()),
+            ("Weekdays at 09:00", "You woke on your schedule (Weekdays at 09:00). Do your job as your soul says.")
+        );
     }
 
     #[test]
