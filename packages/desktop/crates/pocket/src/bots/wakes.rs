@@ -154,25 +154,26 @@ impl Desktop {
         let list = match menu {
             Wake::Ticket => list,
             Wake::Automation(id) => {
-                let (run, dup, del) = (id.clone(), id.clone(), id);
+                let copy = self.agents.automations.items.iter().find(|a| a.id == id).and_then(logic::duplicate);
+                let (run, del) = (id.clone(), id);
                 let run = ui::menu_row("wake-menu-run", "play", "Run now", None).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                     this.bot_screens.wake_menu = None;
                     this.outbox.local.automation_run(&run);
                     cx.notify();
                 }));
-                let dup = ui::menu_row("wake-menu-duplicate", "copy", "Duplicate", None).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                    this.bot_screens.wake_menu = None;
-                    if let Some(a) = this.agents.automations.items.iter().find(|a| a.id == dup) {
-                        this.outbox.local.automation_save(logic::duplicate(a));
-                    }
-                    cx.notify();
-                }));
+                let dup = copy.map(|draft| {
+                    ui::menu_row("wake-menu-duplicate", "copy", "Duplicate", None).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                        this.bot_screens.wake_menu = None;
+                        this.outbox.local.automation_save(draft.clone());
+                        cx.notify();
+                    }))
+                });
                 let del = ui::danger_row("wake-menu-delete", "trash", "Delete wake").on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                     this.bot_screens.wake_menu = None;
                     this.outbox.local.automation_delete(&del);
                     cx.notify();
                 }));
-                list.child(run).child(dup).child(ui::menu_divider()).child(del)
+                list.child(run).children(dup).child(ui::menu_divider()).child(del)
             }
         };
         let list = list.on_mouse_down_out(cx.listener(|this, _: &MouseDownEvent, _, cx| {

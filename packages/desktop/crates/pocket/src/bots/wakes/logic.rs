@@ -95,8 +95,9 @@ pub(crate) fn draft_of(a: &Automation) -> AutomationDraft {
 }
 
 /// Off, so the owner turns the copy on deliberately.
-pub(crate) fn duplicate(a: &Automation) -> AutomationDraft {
-    AutomationDraft { id: None, bot_id: a.bot_id.clone(), enabled: false, ..draft_of(a) }
+/// None for a webhook wake: its endpoint is made by the bot's own tool, so a copy would have none.
+pub(crate) fn duplicate(a: &Automation) -> Option<AutomationDraft> {
+    (a.schedule != Schedule::Webhook).then(|| AutomationDraft { id: None, bot_id: a.bot_id.clone(), enabled: false, ..draft_of(a) })
 }
 
 /// What a schedule saves: a new wake of `bot`, or `editing` on the new schedule. A wake still named for its old
@@ -226,7 +227,8 @@ mod tests {
 
     #[test]
     fn a_duplicate_is_a_new_wake_of_the_same_bot_turned_off() {
-        let d = duplicate(&wake(weekdays()));
+        let d = duplicate(&wake(weekdays())).unwrap();
         assert_eq!((d.id, d.bot_id.as_str(), d.name.as_str(), d.enabled), (None, "bot_ci", "Weekdays at 09:00", false));
+        assert_eq!(duplicate(&wake(Schedule::Webhook)), None);
     }
 }
