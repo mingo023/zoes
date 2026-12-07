@@ -92,8 +92,11 @@ func (s *Scheduler) check() {
 	}
 }
 
-// RunNow starts a run of the automation now, ahead of its schedule.
+// RunNow starts a run of the automation now, ahead of its schedule. A paused bot's wake, webhook or Run now, is refused.
 func (s *Scheduler) RunNow(id string) (proto.Run, error) {
+	if a, ok := s.Store.Automation(id); ok && a.BotID != "" && s.Paused != nil && s.Paused(a.BotID) {
+		return proto.Run{}, ErrPaused
+	}
 	run, err := s.Store.Begin(id, s.Now())
 	if err != nil {
 		return run, err

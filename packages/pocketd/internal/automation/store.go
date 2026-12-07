@@ -32,6 +32,7 @@ var (
 	ErrUnknown = errors.New("This automation doesn't exist anymore")
 	ErrBusy    = errors.New("This automation is already working")
 	ErrTaken   = errors.New("This automation is already a bot's wake")
+	ErrPaused  = errors.New("Its bot is paused")
 
 	errNoChange = errors.New("no change")
 )

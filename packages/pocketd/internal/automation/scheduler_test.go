@@ -1,6 +1,7 @@
 package automation
 
 import (
+	"errors"
 	"reflect"
 	"sync"
 	"sync/atomic"
@@ -446,5 +447,27 @@ func TestABotsBoundAutomationStartsANewRunInsteadOfPostingIntoTheSession(t *test
 	eventually(t, "succeeded", func() bool { return runOf(t, s, run.ID).Status == "succeeded" })
 	if got := runOf(t, s, run.ID).AgentID; got != "fresh" || posted.Load() != 0 {
 		t.Fatalf("ran in %q, posted %d times", got, posted.Load())
+	}
+}
+
+func TestAPausedBotsWakeIsNotRunByItsWebhookOrRunNow(t *testing.T) {
+	s := openNew(t)
+	wake := morning
+	wake.BotID, wake.EnabledBy = "bot_pm", botstore.Owner
+	a, err := s.Save(wake, at(9, 8, 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var starts atomic.Int32
+	sched := scheduler(s, at(9, 8, 0), func(string, proto.Automation) launch.Result {
+		starts.Add(1)
+		return launch.Result{Err: &launch.Failure{Message: "stop here"}}
+	}, nil)
+	sched.Paused = func(string) bool { return true }
+	if _, err := sched.RunNow(a.ID); !errors.Is(err, ErrPaused) {
+		t.Fatalf("RunNow = %v", err)
+	}
+	if _, runs := s.Snapshot(); len(runs) != 0 || starts.Load() != 0 {
+		t.Fatalf("starts %d, runs %+v", starts.Load(), runs)
 	}
 }
