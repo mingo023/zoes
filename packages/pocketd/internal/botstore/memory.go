@@ -314,12 +314,14 @@ func renderMemory(tx *sql.Tx, id string) (string, error) {
 	return b.String(), nil
 }
 
-// adoptNotes makes each line of the MEMORY.md a bot wrote itself a Kept fact, when its memory has no fact and no
-// history yet, so pocketd's first rewrite of the file loses none of it.
+// adoptNotes makes each line of the MEMORY.md a bot wrote itself a Kept fact, once per bot, so pocketd's first rewrite
+// of the file loses none of it.
 func (s *Store) adoptNotes(tx *sql.Tx, id string, now int64) error {
-	var used bool
-	if err := tx.QueryRow(`SELECT EXISTS (SELECT 1 FROM bot_memory WHERE bot_id = ?) OR EXISTS (SELECT 1 FROM bot_memory_history WHERE bot_id = ?)`,
-		id, id).Scan(&used); err != nil || used {
+	res, err := tx.Exec(`UPDATE bots SET memory_adopted = 1 WHERE id = ? AND memory_adopted = 0`, id)
+	if err != nil {
+		return err
+	}
+	if n, err := res.RowsAffected(); err != nil || n == 0 {
 		return err
 	}
 	notes, err := readPlain(s.Dir(id), "MEMORY.md")

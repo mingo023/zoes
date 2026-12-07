@@ -257,3 +257,26 @@ func TestAClientCantWriteMemoryMd(t *testing.T) {
 		t.Fatalf("reading MEMORY.md = %v", err)
 	}
 }
+
+// Undoing a bot's only change when the MEMORY.md write failed doesn't bring the undone fact back as an adopted note.
+func TestUndoingTheOnlyChangeWhoseFileWriteFailedAdoptsNothing(t *testing.T) {
+	f := newStore(t)
+	b := f.bot(t, Bot{Name: "CI Watch"})
+	f.remember(t, b.ID, "login.spec.ts is flaky", 1)
+	added := f.history(t, b.ID)[0]
+	dir := f.s.Dir(b.ID)
+	if err := os.Chmod(dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	err := f.s.UndoMemory(b.ID, added.ID, 2)
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err == nil {
+		t.Fatal("undoing wrote MEMORY.md into a read-only folder")
+	}
+	facts, _, err := f.s.Memory(b.ID)
+	if err != nil || len(facts) != 0 {
+		t.Fatalf("facts = %+v, err %v", facts, err)
+	}
+}

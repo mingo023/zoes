@@ -26,3 +26,6 @@ CREATE TABLE bot_memory_history (
 );
 CREATE INDEX bot_memory_history_bot ON bot_memory_history (bot_id);
 CREATE INDEX bot_memory_history_fact ON bot_memory_history (fact_id);
+
+-- Set once pocketd has made the MEMORY.md a bot wrote itself into facts, so that file is never adopted twice.
+ALTER TABLE bots ADD COLUMN memory_adopted INTEGER NOT NULL DEFAULT 0;
