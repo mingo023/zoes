@@ -75,9 +75,7 @@ impl AgentCli {
         match row {
             Row::Missing => action.into_any_element(),
             Row::Busy => spinner(id),
-            Row::Ready => {
-                div().flex().items_center().gap(px(4.)).text_size(px(12.)).text_color(TEXT_2).child(done).child(icon("check", 14., TEXT)).into_any_element()
-            }
+            Row::Ready => div().flex().items_center().gap(px(4.)).text_size(px(12.)).text_color(TEXT_2).child(done).child(ui::seal(14.)).into_any_element(),
             Row::Failed => self.failed(id, cx).into_any_element(),
         }
     }
