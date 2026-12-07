@@ -25,7 +25,8 @@ pub enum Row {
         turn: usize,
         block: usize,
     },
-    /// A `Block::Delivered`: what pocketd told the chat of the sessions it delegated to.
+    /// A `Block::Delivered`: what pocketd told the chat of the sessions it delegated to; or a `Block::HandOff`, the work
+    /// another bot handed over, drawn the same way.
     Delivery {
         turn: usize,
         block: usize,
@@ -38,6 +39,11 @@ pub enum Row {
     },
     /// A `Block::HostLink`: a card asking the user to add a host.
     HostLink {
+        turn: usize,
+        block: usize,
+    },
+    /// A bot's `propose_bot` call: a card for the owner to create or dismiss the bot it proposes.
+    Proposal {
         turn: usize,
         block: usize,
     },
@@ -90,7 +96,8 @@ impl Row {
             | Row::Compacted { turn: ix, block }
             | Row::Note { turn: ix, block }
             | Row::Delivery { turn: ix, block }
-            | Row::HostLink { turn: ix, block } => {
+            | Row::HostLink { turn: ix, block }
+            | Row::Proposal { turn: ix, block } => {
                 format!("{}#{block}", turn(*ix))
             }
             Row::End { turn: ix } => format!("{}#end", turn(*ix)),
@@ -107,6 +114,7 @@ impl Row {
             | Row::Note { turn, .. }
             | Row::Delivery { turn, .. }
             | Row::HostLink { turn, .. }
+            | Row::Proposal { turn, .. }
             | Row::Fold { turn }
             | Row::Phase { turn, .. }
             | Row::Tasks { turn, .. }
@@ -135,11 +143,14 @@ pub struct Span {
 }
 
 /// Whether `turn` is the agent taking in news of its delegated sessions: begun by a delivery rather than a prompt, and
-/// holding no error, question or host link card, which the user has to see, and no sub-agent or command outliving the
+/// holding no error, question, host link card or proposal, which the user has to see, and no sub-agent or command outliving the
 /// turn, which the agent map and background tray show by its row.
 fn reports(turn: &Turn) -> bool {
     let news = turn.blocks.iter().take_while(|b| matches!(b, Block::Notice { .. } | Block::Delivered(_))).any(|b| matches!(b, Block::Delivered(_)));
-    let asks = turn.blocks.iter().any(|b| matches!(b, Block::HostLink { .. }) || matches!(b, Block::Tool(c) if matches!(c.kind, ToolKind::Question(_))));
+    let asks = turn
+        .blocks
+        .iter()
+        .any(|b| matches!(b, Block::HostLink { .. }) || matches!(b, Block::Tool(c) if matches!(c.kind, ToolKind::Question(_)) || is_proposal(c)));
     let left = turn.blocks.iter().any(|b| match b {
         Block::Tool(c) if matches!(c.kind, ToolKind::Agent(_) | ToolKind::Workflow(_)) => true,
         Block::Tool(c) if matches!(c.kind, ToolKind::Shell { .. }) => {
@@ -211,7 +222,7 @@ pub(crate) fn rows_from(rows: &mut Vec<Row>, t: &Transcript, from: usize, pendin
         if !reported(t, ix).is_empty() {
             rows.push(Row::Notice { turn: ix });
         }
-        let lead = turn.blocks.iter().take_while(|b| matches!(b, Block::Notice { .. } | Block::Delivered(_))).count();
+        let lead = turn.blocks.iter().take_while(|b| matches!(b, Block::Notice { .. } | Block::Delivered(_) | Block::HandOff { .. })).count();
         for (block, b) in turn.blocks[..lead].iter().enumerate().filter(|(_, b)| sum != Some(ix) || !matches!(b, Block::Delivered(_))) {
             plain(rows, ix, block, b);
         }
@@ -257,9 +268,10 @@ fn plain(rows: &mut Vec<Row>, turn: usize, b: usize, block: &Block) {
     match block {
         Block::Text(m) | Block::Plan(m) => rows.extend(markdown_blocks(&m.text).into_iter().map(|range| Row::Text { turn, block: b, range })),
         Block::Tool(c) if matches!(c.kind, ToolKind::Question(_)) => rows.push(Row::Question { turn, block: b }),
+        Block::Tool(c) if is_proposal(c) => rows.push(Row::Proposal { turn, block: b }),
         Block::Compacted { .. } => rows.push(Row::Compacted { turn, block: b }),
         Block::Notice { .. } => rows.push(Row::Note { turn, block: b }),
-        Block::Delivered(_) => rows.push(Row::Delivery { turn, block: b }),
+        Block::Delivered(_) | Block::HandOff { .. } => rows.push(Row::Delivery { turn, block: b }),
         Block::HostLink { .. } => rows.push(Row::HostLink { turn, block: b }),
         _ => {}
     }
@@ -271,11 +283,16 @@ fn flush(rows: &mut Vec<Row>, turn: usize, phase: &mut Option<usize>, end: usize
     }
 }
 
-/// A step of a phase: thinking, a tool call or a sub-agent, but not a question, which stands apart.
+/// A bot's call proposing a bot; once it failed it is an ordinary step of the work.
+pub fn is_proposal(c: &ToolCall) -> bool {
+    c.status != ToolStatus::Failed && c.name == "mcp__anywhere__propose_bot"
+}
+
+/// A step of a phase: thinking, a tool call or a sub-agent, but not a question or a proposal, which stand apart.
 pub fn is_work(b: &Block) -> bool {
     match b {
         Block::Thinking(_) => true,
-        Block::Tool(c) => !matches!(c.kind, ToolKind::Question(_)),
+        Block::Tool(c) => !matches!(c.kind, ToolKind::Question(_)) && !is_proposal(c),
         _ => false,
     }
 }
@@ -467,7 +484,8 @@ pub fn top_gap(prev: Option<&Row>, row: &Row) -> f32 {
             | Row::Note { .. }
             | Row::Delivery { .. }
             | Row::Reports { .. }
-            | Row::HostLink { .. },
+            | Row::HostLink { .. }
+            | Row::Proposal { .. },
         ) => 8.,
         _ => 6.,
     }
@@ -972,6 +990,16 @@ mod tests {
     }
 
     #[test]
+    fn a_hand_off_heads_its_turn_as_a_delivery_line_and_the_agent_is_at_work_on_it() {
+        let hand_off = Block::HandOff { id: "h1".into(), from: "Release captain".into(), brief: "Ship 2.4.".into() };
+        let own = Turn { prompt: None, ..turn("h1", vec![hand_off, shell()], None) };
+        let t = Transcript { turns: vec![turn("u1", vec![text("Done.")], done()), own] };
+        assert_eq!(ids_of(&t)[4], "h1#0");
+        assert_eq!(rows(&t, 0, false)[4], Row::Delivery { turn: 1, block: 0 });
+        assert!(at_work(&t));
+    }
+
+    #[test]
     fn news_of_a_delegated_session_is_one_row_with_no_fold_and_leaves_the_agent_idle() {
         let own = Turn { prompt: None, ..turn("d1", vec![delivered("d1"), delivered("d2")], None) };
         let t = Transcript { turns: vec![turn("u1", vec![text("Done.")], done()), own] };
@@ -1188,5 +1216,42 @@ mod tests {
         assert_eq!(phase_title(&[wf(ToolStatus::Ok)], false), "Used a workflow");
         let turn = Turn { blocks: vec![wf(ToolStatus::Running)], end: Some(End::Done { duration_ms: 1, usage: None }), ..Turn::default() };
         assert_eq!(in_background(&[turn]).count(), 1);
+    }
+
+    fn propose(status: ToolStatus) -> Block {
+        proposing("mcp__anywhere__propose_bot", status)
+    }
+
+    fn proposing(name: &str, status: ToolStatus) -> Block {
+        Block::Tool(ToolCall {
+            id: "p".into(),
+            name: name.into(),
+            kind: ToolKind::Other { input: "{}".into(), description: String::new() },
+            status,
+            output: Some(r#"{"draftId":"drf_1"}"#.into()),
+            duration_ms: None,
+            at: 0,
+        })
+    }
+
+    #[test]
+    fn a_bots_proposal_stands_apart_from_the_work_as_its_own_row() {
+        let t = one(vec![shell(), propose(ToolStatus::Ok), shell(), text("I proposed a bot.")]);
+        let rows = rows(&t, 0, false);
+        assert!(rows.contains(&Row::Proposal { turn: 0, block: 1 }));
+        assert!(!rows.iter().any(|r| matches!(r, Row::Phase { blocks, .. } if blocks.contains(&1))));
+        assert_eq!(Row::Proposal { turn: 0, block: 1 }.id(&t), "u1#1");
+    }
+
+    #[test]
+    fn a_failed_proposal_stays_a_step_of_the_work() {
+        let t = one(vec![shell(), propose(ToolStatus::Failed), text("It failed.")]);
+        assert!(!rows(&t, 0, false).iter().any(|r| matches!(r, Row::Proposal { .. })));
+    }
+
+    #[test]
+    fn a_group_proposal_from_an_older_chat_is_a_step_of_the_work_with_no_card() {
+        let t = one(vec![shell(), proposing("mcp__anywhere__propose_group", ToolStatus::Ok), text("I proposed a group.")]);
+        assert!(!rows(&t, 0, false).iter().any(|r| matches!(r, Row::Proposal { .. })));
     }
 }

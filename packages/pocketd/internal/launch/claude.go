@@ -2,6 +2,8 @@ package launch
 
 import (
 	"errors"
+	"log"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -10,6 +12,7 @@ import (
 	"pocketd/internal/ghapp"
 	"pocketd/internal/proto"
 	"pocketd/internal/providers"
+	"pocketd/internal/secrets"
 	"pocketd/internal/state"
 )
 
@@ -44,6 +47,7 @@ type Bots struct {
 	GitHub        func(cwd, bot string) ghapp.Env
 	Login         func(cwd string) ghapp.Env
 	Repo          func(cwd string) string // the github.com repository cwd's origin names; "" when pocketd can't tell
+	Secrets       secrets.Store           // connector secrets (decision 25); nil = no connector gets its secret
 }
 
 // appEnv is the App identity for run from cwd. Its first launch records the repository cwd's origin names; a
@@ -108,7 +112,8 @@ func (bs Bots) env(b *bots.Bot, cwd string) ghapp.Env {
 }
 
 // flags run claude as b's run: a new launch on the session id its record holds (a resume names it with --resume),
-// the plugin for skills and the guard, the preamble, the bot's and its groups' folders, and its tools.
+// the plugin for skills and the guard, and its own approved skills as a second plugin, the preamble, the bot's and
+// its groups' folders, and its tools.
 func (bs Bots) flags(b bots.Bot, resume bool) ([]string, *Failure) {
 	run, err := bs.Store.Run(b.Run)
 	if err != nil {
@@ -122,11 +127,41 @@ func (bs Bots) flags(b bots.Bot, resume bool) ([]string, *Failure) {
 	if err != nil {
 		return nil, fail("bots_unavailable", "pocketd couldn't read this bot's groups")
 	}
+	if f := bs.clearSettings(run.ID, bot, groups); f != nil {
+		return nil, f
+	}
 	var argv []string
 	if !resume {
 		argv = append(argv, "--session-id", run.SessionID)
 	}
-	return append(argv, runFlags(bs.Plugin, bs.State, run, bot, groups)...), nil
+	argv = append(argv, runFlags(bs.Plugin, bs.State, run, bot, groups)...)
+	own, err := skillsPlugin(bs.State, bs.Store, run.ID, bot.ID)
+	if err != nil {
+		return nil, fail("bots_unavailable", "pocketd couldn't give this bot its skills")
+	}
+	if own != "" {
+		argv = append(argv, "--plugin-dir", own)
+	}
+	return argv, nil
+}
+
+// clearSettings moves the .claude folder out of the bot's and its groups' folders before claude gets them with
+// --add-dir, on every start and resume: a bot may have written one, and claude would load what it holds unapproved.
+func (bs Bots) clearSettings(runID string, bot botstore.Bot, groups []botstore.Group) *Failure {
+	dirs := []string{botstore.BotDir(bs.State, bot.ID)}
+	for _, g := range groups {
+		dirs = append(dirs, botstore.GroupDir(bs.State, g))
+	}
+	for _, dir := range dirs {
+		moved, err := bs.Store.TrashClaudeSettings(dir)
+		if err != nil {
+			return fail("bots_unavailable", "pocketd couldn't move the .claude folder out of "+filepath.Base(dir))
+		}
+		if moved {
+			log.Printf("bots: run %s: moved the .claude folder in %s to the trash; a bot's skills come only from its owner", runID, dir)
+		}
+	}
+	return nil
 }
 
 // runFlags are the flags every launch and resume of run gives claude, in this order.

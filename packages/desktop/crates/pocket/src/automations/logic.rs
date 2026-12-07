@@ -262,6 +262,7 @@ mod tests {
             bound: String::new(),
             webhook: false,
             webhook_url: String::new(),
+            bot_id: String::new(),
         }
     }
 

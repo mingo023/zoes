@@ -3,18 +3,27 @@ package proto
 import (
 	"encoding/json"
 	"slices"
+	"strings"
 	"testing"
 
 	"pocketd/internal/bots"
 )
 
-// A session's bot summary shows the bot's own name, and the role's name only for a bot saved before bots had one.
-func TestABotSummaryShowsTheBotsOwnName(t *testing.T) {
-	if got := BotOf(&bots.Bot{Role: bots.TechLead, Name: "Ada", Team: "team-a1b2c3"}); got.Name != "Ada" || got.Role != "tech-lead" || got.Team != "team-a1b2c3" {
-		t.Fatalf("BotOf = %+v, want Ada as tech-lead of team-a1b2c3", got)
+// A session's bot summary shows the bot's own name and id, and the role's name only for a bot saved before bots had
+// one.
+func TestABotSummaryShowsTheBotsOwnNameAndID(t *testing.T) {
+	got := BotOf(&bots.Bot{Role: bots.TechLead, Name: "Ada", Team: "team-a1b2c3", ID: "bot_a"})
+	if got.Name != "Ada" || got.Role != "tech-lead" || got.Team != "team-a1b2c3" || got.ID != "bot_a" {
+		t.Fatalf("BotOf = %+v, want Ada (bot_a) as tech-lead of team-a1b2c3", got)
 	}
-	if got := BotOf(&bots.Bot{Role: bots.TechLead}); got.Name != bots.TechLead.Spec().Name {
-		t.Fatalf("BotOf without a name = %q, want the role's %q", got.Name, bots.TechLead.Spec().Name)
+	if raw, _ := json.Marshal(got); !strings.Contains(string(raw), `"botId":"bot_a"`) {
+		t.Fatalf("summary.bot = %s, want botId", raw)
+	}
+	if got := BotOf(&bots.Bot{Role: bots.TechLead}); got.Name != bots.TechLead.Spec().Name || got.ID != "" {
+		t.Fatalf("BotOf without a name or id = %+v, want the role's name %q and no id", got, bots.TechLead.Spec().Name)
+	}
+	if raw, _ := json.Marshal(BotOf(&bots.Bot{Role: bots.TechLead})); strings.Contains(string(raw), "botId") {
+		t.Fatalf("a 0.1.81 bot without an id sent %s", raw)
 	}
 	if BotOf(nil) != nil {
 		t.Fatal("BotOf(nil) is not nil")

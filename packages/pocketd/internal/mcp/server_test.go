@@ -36,6 +36,8 @@ func (l *launcher) Run(ctx context.Context, e orch.Effect) (map[string]any, erro
 		return map[string]any{"childId": "child", "targetId": "t-child"}, nil
 	case orch.EffForkLaunch:
 		return map[string]any{"childId": "fork", "targetId": "t-fork"}, nil
+	case orch.EffHandoff:
+		return map[string]any{"childId": "home"}, nil
 	}
 	return nil, nil
 }
@@ -70,6 +72,7 @@ type host struct {
 	sched  Schedules
 	envs   Environments
 	prs    map[string]*proto.PR // by tree
+	bots   *botstore.Store
 	// outsideGit is the parent's Project not being a git repository.
 	outsideGit bool
 
@@ -78,6 +81,7 @@ type host struct {
 	items      map[string][]proto.Item
 	tasks      map[string]string // "session/toolUseId" to task id
 	background map[string]bool
+	endedHomes []string // bot ids whose Home chat EndHome ended
 }
 
 func (h *host) Engine() *orch.Engine { return h.engine }
@@ -111,6 +115,13 @@ func (h *host) OutsideGit(string) bool                      { return h.outsideGi
 func (h *host) Schedules() Schedules                        { return h.sched }
 func (h *host) Environments() Environments                  { return h.envs }
 func (h *host) PR(_ context.Context, tree string) *proto.PR { return h.prs[tree] }
+func (h *host) BotStore() *botstore.Store                   { return h.bots }
+func (h *host) EndHome(_ context.Context, botID string) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.endedHomes = append(h.endedHomes, botID)
+	return nil
+}
 
 type fixture struct {
 	srv    *httptest.Server
@@ -423,8 +434,8 @@ func scheduleCalls(t *testing.T, sched *fakeSchedules, bot *proto.Bot, verdict f
 
 var pam = &proto.Bot{Role: "pm", Name: "Pam", Team: "Acme"}
 
-// pamWithQuinn is the bot store's verdict for the session "parent" running as bot_pm, in a group with bot_qa
-// ("Quinn"); any other name is no member.
+// pamWithQuinn is the bot store's verdict for the session "parent" running as bot_pm, on a host with bot_qa
+// ("Quinn"); no other name is a bot.
 func pamWithQuinn(session, name string) orch.Hop {
 	if session != "parent" {
 		return orch.Hop{}
@@ -436,15 +447,16 @@ func pamWithQuinn(session, name string) orch.Hop {
 	case "quinn":
 		return orch.Hop{Caller: caller, Target: "bot_qa", Group: "g1"}
 	}
-	return orch.Hop{Caller: caller, Err: &botstore.HopError{Code: botstore.CodeNotAMember, From: "bot_pm", To: name}}
+	return orch.Hop{Caller: caller, Err: &botstore.HopError{Code: proto.CodeUnknownBot, From: "bot_pm", To: name}}
 }
 
 func refused(out map[string]any, code string) bool {
 	return out["isError"] == true && strings.Contains(fmt.Sprint(out["structuredContent"]), code)
 }
 
-// A bot's schedule is saved paused and stamped, running as the bot or a member it names; a stranger or a bound one is refused.
-func TestABotsScheduleIsSavedPausedAndRunsAsItOrAMemberItNames(t *testing.T) {
+// A bot's schedule is saved paused and stamped, running as the bot or any bot it names; a name no bot has, or a
+// bound one, is refused.
+func TestABotsScheduleIsSavedPausedAndRunsAsItOrAnyBotItNames(t *testing.T) {
 	sched := &fakeSchedules{autos: map[string]proto.Automation{}}
 	call := scheduleCalls(t, sched, pam, pamWithQuinn)
 	if out := call("schedule_task", `{"prompt":"nightly tests","enabled":true}`); out["isError"] == true {
@@ -461,7 +473,7 @@ func TestABotsScheduleIsSavedPausedAndRunsAsItOrAMemberItNames(t *testing.T) {
 		t.Fatalf("member: %+v", a)
 	}
 	delete(sched.autos, "new")
-	if out := call("schedule_task", `{"prompt":"x","bot":"Stranger"}`); !refused(out, botstore.CodeNotAMember) {
+	if out := call("schedule_task", `{"prompt":"x","bot":"Stranger"}`); !refused(out, proto.CodeUnknownBot) {
 		t.Fatalf("stranger: %v", out)
 	}
 	if out := call("schedule_task", `{"prompt":"x","bindToThisSession":true}`); !refused(out, orch.CodeForbidden) {
@@ -764,7 +776,7 @@ func TestAnOwnerSessionStillSchedulesEditsDeletesAndRunsAnAutomation(t *testing.
 
 // A Bot runs at full access, so the access ceiling alone let it unlink the user's host and message, steer, stop,
 // reconfigure, rename, archive or merge into the user's own sessions, whose turns run as the user. It acts only
-// on itself and the sessions under it: a member of its group is reached through delegate_task instead.
+// on itself and the sessions under it: another bot is reached through delegate_task instead.
 func TestABotCannotUnlinkAHostNorActOnASessionNotUnderItButStillReadsThem(t *testing.T) {
 	f := newFixture(t)
 	f.host.parent.Bot = &proto.Bot{Role: "dev", Name: "Dev", Team: "team-a1"}

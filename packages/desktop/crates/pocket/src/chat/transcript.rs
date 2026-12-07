@@ -51,6 +51,10 @@ pub(crate) struct Side {
     pub(crate) hosts: Option<(Vec<hosts::Host>, crate::fleet::Links)>,
     pub(crate) capturing: bool,
     pub(crate) prs: Option<Arc<[pr_link::Peek]>>,
+    /// The drafts this chat's bot proposed, for its proposal cards.
+    pub(crate) drafts: Vec<agents::bots::Draft>,
+    /// Bot ids and names, to name a proposal's proposer and members.
+    pub(crate) bots: Vec<(String, String)>,
 }
 
 pub(crate) enum ViewEvent {
@@ -65,6 +69,7 @@ pub(crate) enum ViewEvent {
     SendFix(Vec<String>, Vec<String>),
     Scrolled(bool),
     ReachedTop,
+    Proposal(super::proposal::ProposalAction),
 }
 
 impl EventEmitter<ViewEvent> for View {}
@@ -375,6 +380,7 @@ impl View {
             }
             let delivered = self.session.transcript.turns.iter().rev().take(2).flat_map(|t| &t.blocks).filter_map(|b| match b {
                 Block::Delivered(d) => Some(d.id.as_str()),
+                Block::HandOff { id, .. } => Some(id.as_str()),
                 _ => None,
             });
             self.arrivals.observe(delivered, self.primed, Instant::now());
@@ -1129,6 +1135,9 @@ impl View {
             }
             Row::Delivery { turn, block } => match t.turns.get(*turn).and_then(|t| t.blocks.get(*block)) {
                 Some(Block::Delivered(d)) => crate::delegated::delivered(&id, d, view.arrivals.age(&d.id, Instant::now()), window, cx),
+                Some(Block::HandOff { id: item, from, brief }) => {
+                    crate::delegated::handed_off(&id, from, brief, view.arrivals.age(item, Instant::now()), window, cx)
+                }
                 _ => div(),
             },
             Row::HostLink { turn, block } => match t.turns.get(*turn).and_then(|t| t.blocks.get(*block)) {
@@ -1139,6 +1148,19 @@ impl View {
                     };
                     super::host_link::card(&id, hint, reason, linked, cx)
                 }
+                _ => div(),
+            },
+            Row::Proposal { turn, block } => match t.turns.get(*turn).and_then(|t| t.blocks.get(*block)) {
+                Some(Block::Tool(call)) => match call.output.as_deref().and_then(super::proposal::draft_id) {
+                    Some(draft) => {
+                        let found = side.drafts.iter().find(|d| d.id == draft);
+                        let shown = super::proposal::shown(found, now_ms());
+                        let p = found.map(|d| super::proposal::proposal(d, &side.bots)).unwrap_or_default();
+                        super::proposal::card(&id, &draft, &p, &shown, cx)
+                    }
+                    // Still running: the card comes with the result.
+                    None => div(),
+                },
                 _ => div(),
             },
             Row::Compacted { turn, block } => match t.turns.get(*turn).and_then(|t| t.blocks.get(*block)) {

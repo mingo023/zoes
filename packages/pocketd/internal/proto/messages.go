@@ -122,6 +122,22 @@ type ClientMessage struct {
 	// TeamID names a Team in the bots.v1 verbs.
 	TeamID string
 
+	// The bots.v2 verbs' fields (generic bots, Phase 1). They also read Name, HostID, Project (a path), Path and
+	// Sha. Content is bot.file.write's file text.
+	// Edits is nil when draft.accept takes the draft as it stands.
+	BotID, GroupID, DraftID, TemplateID   string
+	Template, Job, Avatar, GitHubIdentity string
+	Members, Omit                         []string
+	AckOwnLogin                           bool
+	Content, BaseRevision                 string
+	BotPatch                              *BotPatch
+	GroupPatch                            *GroupPatch
+	Edits                                 *DraftBody
+	// bot.connector.set's server entry (a JSON object, {{secret:KEY}} where a secret goes) and its secrets by KEY;
+	// Name is the connector's name.
+	Config  json.RawMessage
+	Secrets map[string]string
+
 	// cloud.login's optional api base URL.
 	API string
 
@@ -289,6 +305,10 @@ func DecodeClient(raw []byte) (ClientMessage, error) {
 			break
 		}
 		if handled, good := teamVerb(f, &m); handled {
+			ok = good
+			break
+		}
+		if handled, good := botVerb(f, &m); handled {
 			ok = good
 			break
 		}

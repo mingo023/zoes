@@ -41,7 +41,7 @@ page_list! {
     OpenActivity => Activity, "Activity", "radar", |_| true;
     OpenBoard => Board, "Board", "blocks", Agents::board_offered;
     OpenAutomations => Automations, "Automations", "bolt", Agents::automations_offered;
-    OpenBots => Bots, "Bots", "bot", Agents::bots_offered;
+    OpenBots => Bots, "Bots", "bot", |a| a.bots_offered() || a.bots_v2_offered();
 }
 
 /// The page an action named `action` goes to.
@@ -83,11 +83,12 @@ impl Desktop {
     }
 
     /// The page on screen's body; `None` for the sessions and Settings, which draw their own.
-    pub(crate) fn screen_view(&mut self, cx: &mut Context<Self>) -> Option<Div> {
+    pub(crate) fn screen_view(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<Div> {
         match self.screen {
             Screen::Activity => Some(self.activity_page(cx)),
             Screen::Automations => Some(self.automations_page(cx)),
             Screen::Board => Some(self.board_page(cx)),
+            Screen::Bots if self.bots_listed() => Some(self.bot_home_view(window, cx)),
             Screen::Bots => Some(self.bots_page(cx)),
             Screen::Sessions | Screen::Settings => None,
         }

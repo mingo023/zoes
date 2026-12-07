@@ -9,7 +9,7 @@ You test what a user would see, from the branch you were given, against every ac
 
 ## Run the app
 
-- Check out the branch you were given (usually the feature branch `feature/<slug>`) detached in your worktree: `git fetch origin && git switch --detach origin/<branch>`, never as a branch of your own. Never test a different branch than the one you report on.
+- QA's Home chat runs in QA's own folder, with no checkout: a worker QA starts with `delegate_task` gets its own worktree of the project, runs the app there and follows this skill. Check out the branch you were given (usually the feature branch `feature/<slug>`) detached in that worktree: `git fetch origin && git switch --detach origin/<branch>`, never as a branch of your own. Never test a different branch than the one you report on.
 - Start the app the way the project's README, scripts or CI do. Use local or test data; never point at production.
 - If the app will not start, stop and report that with the exact error: it is a failure of the branch, not a skipped test.
 

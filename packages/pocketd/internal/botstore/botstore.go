@@ -60,13 +60,14 @@ type Bot struct {
 	Position                                       int
 }
 
-// Group is a row of bot_groups: bots working together, with a lead and a shared folder.
+// Group is a row of bot_groups: an optional container of bots, with a shared folder, a GitHub identity and the
+// template it came from. It decides nothing about who hands work to whom.
 type Group struct {
-	ID, Name, Project, Template, LeadBot, GitHubIdentity string
-	Folder                                               string // relative to state/
-	PM, Terminal                                         string // compat: the lead's current session, for team.list
-	CreatedAt                                            int64
-	Position                                             int
+	ID, Name, Project, Template, GitHubIdentity string
+	Folder                                      string // relative to state/
+	PM, Terminal                                string // compat: its PM bot's current session, for team.list
+	CreatedAt                                   int64
+	Position                                    int
 }
 
 // Member is a row of group_members.
@@ -162,6 +163,22 @@ func (s *Store) trashDir(path string) error {
 		return fmt.Errorf("moving the folder %s to the Trash: %w", filepath.Base(path), err)
 	}
 	return nil
+}
+
+// TrashClaudeSettings moves dir's .claude entry, if it has one, to the trash and says whether it did. Claude Code
+// loads the skills, commands, agents, hooks and settings in the .claude folder of every --add-dir folder, so a bot
+// or group folder never reaches a run with one: a bot's skills come only from those its owner approved.
+func (s *Store) TrashClaudeSettings(dir string) (bool, error) {
+	path := filepath.Join(dir, ".claude")
+	if _, err := os.Lstat(path); errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	} else if err != nil {
+		return false, err
+	}
+	if err := s.trashDir(path); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 type querier interface {
@@ -318,7 +335,12 @@ func (s *Store) CreateBot(b Bot, soul []byte, skills map[string][]byte, now int6
 		if err := seedBot(s.state, b.ID, soul, skills); err != nil {
 			return err
 		}
-		if err := s.inTx(func(tx *sql.Tx) error { return insertBot(tx, &b) }); err != nil {
+		if err := s.inTx(func(tx *sql.Tx) error {
+			if err := insertBot(tx, &b); err != nil {
+				return err
+			}
+			return approveSeeded(tx, b.ID, skills, now)
+		}); err != nil {
 			os.RemoveAll(BotDir(s.state, b.ID))
 			return err
 		}
@@ -349,8 +371,7 @@ func updateOne(q querier, query string, args ...any) error {
 	return nil
 }
 
-// DeleteBot moves bot id's folder to the trash and deletes it; it leaves its groups, and a group it led has
-// no lead. Its runs' records stay: a guard reading one fails closed.
+// DeleteBot moves bot id's folder to the trash and deletes it; it leaves its groups. Its runs' records stay: a guard reading one fails closed.
 func (s *Store) DeleteBot(id string) error {
 	return s.change(func() error {
 		if _, err := s.Bot(id); err != nil {
@@ -386,11 +407,11 @@ func uniqueName(q querier, base string, taken []string) (string, error) {
 	}
 }
 
-const groupCols = `g.id, g.name, COALESCE(g.project_id, ''), g.template, COALESCE(g.lead_bot, ''), g.github_identity, g.folder, g.pm, g.terminal, g.created_at, g.position`
+const groupCols = `g.id, g.name, COALESCE(g.project_id, ''), g.template, g.github_identity, g.folder, g.pm, g.terminal, g.created_at, g.position`
 
 func scanGroup(row scanner) (Group, error) {
 	var g Group
-	err := row.Scan(&g.ID, &g.Name, &g.Project, &g.Template, &g.LeadBot, &g.GitHubIdentity, &g.Folder, &g.PM, &g.Terminal, &g.CreatedAt, &g.Position)
+	err := row.Scan(&g.ID, &g.Name, &g.Project, &g.Template, &g.GitHubIdentity, &g.Folder, &g.PM, &g.Terminal, &g.CreatedAt, &g.Position)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Group{}, ErrUnknown
 	}
@@ -432,11 +453,12 @@ func (s *Store) Members(groupID string) ([]Bot, error) {
 	return bots(s.db, `JOIN group_members m ON m.bot_id = b.id WHERE m.group_id = ? ORDER BY m.position`, groupID)
 }
 
-// prepareGroup checks g and gives it an id, a folder, the App identity when it names none, and its time.
-func (s *Store) prepareGroup(g Group, now int64) (Group, error) {
+// prepareGroup checks g and gives it an id, a folder, the App identity when it names none, and its time. It reads
+// through q, so a write that holds the one connection in a transaction checks a group by the same rules.
+func prepareGroup(q querier, g Group, now int64) (Group, error) {
 	g.ID, g.Name = cmp.Or(g.ID, NewID("grp_", 10)), strings.TrimSpace(g.Name)
 	g.Folder, g.GitHubIdentity = cmp.Or(g.Folder, "groups/"+g.ID), cmp.Or(g.GitHubIdentity, IdentityApp)
-	g.LeadBot, g.CreatedAt = "", now
+	g.CreatedAt = now
 	switch {
 	case g.Name == "":
 		return Group{}, errors.New("a group needs a name")
@@ -445,7 +467,7 @@ func (s *Store) prepareGroup(g Group, now int64) (Group, error) {
 	case g.GitHubIdentity != IdentityApp && g.GitHubIdentity != IdentityOwner:
 		return Group{}, fmt.Errorf("%q isn't a GitHub identity", g.GitHubIdentity)
 	}
-	if _, err := s.Group(g.ID); err == nil {
+	if _, err := scanGroup(q.QueryRow(`SELECT `+groupCols+` FROM bot_groups g WHERE g.id = ?`, g.ID)); err == nil {
 		return Group{}, fmt.Errorf("a group %q already exists", g.ID)
 	} else if !errors.Is(err, ErrUnknown) {
 		return Group{}, err
@@ -475,28 +497,12 @@ func addMembers(q querier, group string, ids []string) error {
 	return nil
 }
 
-// setLead makes bot the lead of group; ErrNotMember when it isn't in it.
-func setLead(q querier, group, bot string) error {
-	err := updateOne(q, `UPDATE bot_groups SET lead_bot = ? WHERE id = ? AND EXISTS (SELECT 1 FROM group_members WHERE group_id = ? AND bot_id = ?)`, bot, group, group, bot)
-	if !errors.Is(err, ErrUnknown) {
-		return err
-	}
-	var ok bool
-	if err := q.QueryRow(`SELECT EXISTS (SELECT 1 FROM bot_groups WHERE id = ?)`, group).Scan(&ok); err != nil {
-		return err
-	} else if !ok {
-		return ErrUnknown
-	}
-	return ErrNotMember
-}
-
-// CreateGroup makes group g with members, in order, and g.LeadBot (one of them) as its lead. Its folder is
-// made with NOTES.md; one already there keeps what it holds.
+// CreateGroup makes group g with members, in order. Its folder is made with NOTES.md; one already there keeps what
+// it holds.
 func (s *Store) CreateGroup(g Group, members []string, now int64) (Group, error) {
-	lead := g.LeadBot
 	err := s.change(func() error {
 		var err error
-		if g, err = s.prepareGroup(g, now); err != nil {
+		if g, err = prepareGroup(s.db, g, now); err != nil {
 			return err
 		}
 		if err := seedGroup(s.state, g, []byte(groupNotes)); err != nil {
@@ -506,11 +512,7 @@ func (s *Store) CreateGroup(g Group, members []string, now int64) (Group, error)
 			if err := insertGroup(tx, &g); err != nil {
 				return err
 			}
-			if err := addMembers(tx, g.ID, members); err != nil || lead == "" {
-				return err
-			}
-			g.LeadBot = lead
-			return setLead(tx, g.ID, lead)
+			return addMembers(tx, g.ID, members)
 		})
 	})
 	if err != nil {
@@ -519,29 +521,34 @@ func (s *Store) CreateGroup(g Group, members []string, now int64) (Group, error)
 	return g, nil
 }
 
-// SetLead makes bot botID, a member, group groupID's lead.
-func (s *Store) SetLead(groupID, botID string) error {
-	return s.change(func() error { return setLead(s.db, groupID, botID) })
-}
-
-// SetGroupSession records the lead's current session of group groupID, which team.list shows as its PM.
+// SetGroupSession records its PM bot's current session of group groupID, which team.list shows as its PM.
 func (s *Store) SetGroupSession(groupID, pm, terminal string) error {
 	return s.change(func() error {
 		return updateOne(s.db, `UPDATE bot_groups SET pm = ?, terminal = ? WHERE id = ?`, pm, terminal, groupID)
 	})
 }
 
-// DeleteGroup moves group id's folder to the trash and deletes it, with the bots made from its template
-// that are in no other group (their folders go to the trash too). A folder that can't be trashed keeps
-// every row. Sessions stay, as ordinary sessions.
+// DeleteGroup moves group id's folder to the trash and deletes it. Its members stay, as bots: deleting a group
+// never deletes its bots, for a group made from a template too. A folder that can't be trashed keeps every row.
+// Sessions stay, as ordinary sessions.
 func (s *Store) DeleteGroup(id string) error {
+	return s.deleteGroup(id, false)
+}
+
+// DeleteTeam deletes Team id as DeleteGroup does, with the bots made from its template that are in no other group
+// (their folders go to the trash too), as team.delete always has.
+func (s *Store) DeleteTeam(id string) error {
+	return s.deleteGroup(id, true)
+}
+
+func (s *Store) deleteGroup(id string, templateBots bool) error {
 	return s.change(func() error {
 		g, err := s.Group(id)
 		if err != nil {
 			return err
 		}
 		var gone []string
-		if g.Template != "" {
+		if templateBots && g.Template != "" {
 			ms, err := s.Members(id)
 			if err != nil {
 				return err

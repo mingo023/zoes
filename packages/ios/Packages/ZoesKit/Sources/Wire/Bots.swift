@@ -1,5 +1,6 @@
 /// A bot: a named agent with its own soul, memory and mode. `project` is the project's path, nil for a bot of no
-/// project. `access` is its mode (ask, edits, auto, full); `terminalId` its home chat.
+/// project. `access` is its mode (ask, edits, auto, full); `terminalId` its home chat; `avatar` an emoji, nil for its
+/// initials; `firstRun` true until its first-run setup is done.
 public struct BotInfo: Codable, Hashable, Sendable, Identifiable {
     public var id: String
     public var name: String
@@ -11,12 +12,17 @@ public struct BotInfo: Codable, Hashable, Sendable, Identifiable {
     public var githubIdentity: String?
     public var paused: Bool?
     public var terminalId: String?
+    public var avatar: String?
+    public var firstRun: Bool?
     public var createdAt: Int
+    /// The bot's MCP servers by name, in order; never their config or secrets.
+    public var connectors: [String]?
 
     public init(
         id: String, name: String, project: String? = nil, template: String? = nil, model: String? = nil,
         effort: String? = nil, access: String, githubIdentity: String? = nil, paused: Bool? = nil,
-        terminalId: String? = nil, createdAt: Int
+        terminalId: String? = nil, avatar: String? = nil, firstRun: Bool? = nil, createdAt: Int,
+        connectors: [String]? = nil
     ) {
         self.id = id
         self.name = name
@@ -28,7 +34,10 @@ public struct BotInfo: Codable, Hashable, Sendable, Identifiable {
         self.githubIdentity = githubIdentity
         self.paused = paused
         self.terminalId = terminalId
+        self.avatar = avatar
+        self.firstRun = firstRun
         self.createdAt = createdAt
+        self.connectors = connectors
     }
 }
 
@@ -38,20 +47,18 @@ public struct GroupInfo: Codable, Hashable, Sendable, Identifiable {
     public var name: String
     public var project: String?
     public var template: String?
-    public var leadBotId: String?
     public var githubIdentity: String
     public var members: [String]
     public var createdAt: Int
 
     public init(
-        id: String, name: String, project: String? = nil, template: String? = nil, leadBotId: String? = nil,
-        githubIdentity: String = "", members: [String] = [], createdAt: Int
+        id: String, name: String, project: String? = nil, template: String? = nil, githubIdentity: String = "",
+        members: [String] = [], createdAt: Int
     ) {
         self.id = id
         self.name = name
         self.project = project
         self.template = template
-        self.leadBotId = leadBotId
         self.githubIdentity = githubIdentity
         self.members = members
         self.createdAt = createdAt
@@ -68,4 +75,392 @@ public struct BotList: Codable, Hashable, Sendable {
 public struct GroupList: Codable, Hashable, Sendable {
     public var groups: [GroupInfo]
     public init(groups: [GroupInfo]) { self.groups = groups }
+}
+
+/// bot.update's change: a nil field stays as it is. `project` "" is no project, `model` "" the host default,
+/// `githubIdentity` "" the group's; `allTools` puts `tools` back to every tool.
+public struct BotPatch: Codable, Hashable, Sendable {
+    public var name: String?
+    public var project: String?
+    public var model: String?
+    public var effort: String?
+    public var access: String?
+    public var githubIdentity: String?
+    public var avatar: String?
+    public var paused: Bool?
+    public var askers: [String]?
+    public var tools: [String]?
+    public var allTools: Bool?
+    public var disallowedTools: [String]?
+
+    public init(
+        name: String? = nil, project: String? = nil, model: String? = nil, effort: String? = nil, access: String? = nil,
+        githubIdentity: String? = nil, avatar: String? = nil, paused: Bool? = nil, askers: [String]? = nil,
+        tools: [String]? = nil, allTools: Bool? = nil, disallowedTools: [String]? = nil
+    ) {
+        self.name = name
+        self.project = project
+        self.model = model
+        self.effort = effort
+        self.access = access
+        self.githubIdentity = githubIdentity
+        self.avatar = avatar
+        self.paused = paused
+        self.askers = askers
+        self.tools = tools
+        self.allTools = allTools
+        self.disallowedTools = disallowedTools
+    }
+}
+
+/// group.update's change: `members` replaces the list in order.
+public struct GroupPatch: Codable, Hashable, Sendable {
+    public var name: String?
+    public var members: [String]?
+    public var githubIdentity: String?
+
+    public init(name: String? = nil, members: [String]? = nil, githubIdentity: String? = nil) {
+        self.name = name
+        self.members = members
+        self.githubIdentity = githubIdentity
+    }
+}
+
+/// A skill a bot proposed: its folder name under `skills/` and its SKILL.md.
+public struct SkillDraft: Codable, Hashable, Sendable {
+    public var name: String
+    public var body: String
+    public init(name: String, body: String) {
+        self.name = name
+        self.body = body
+    }
+}
+
+/// A bot a bot proposed; `connectors` are server names only, never secrets.
+public struct BotDraft: Codable, Hashable, Sendable {
+    public var name: String
+    public var soul: String
+    public var skills: [SkillDraft]
+    public var connectors: [String]
+    public init(name: String, soul: String = "", skills: [SkillDraft] = [], connectors: [String] = []) {
+        self.name = name
+        self.soul = soul
+        self.skills = skills
+        self.connectors = connectors
+    }
+}
+
+/// A draft's content, exactly one of `bot`, `skill`; draft.accept's `edits` replace it whole.
+public struct DraftBody: Codable, Hashable, Sendable {
+    public var bot: BotDraft?
+    public var skill: SkillDraft?
+    public init(bot: BotDraft? = nil, skill: SkillDraft? = nil) {
+        self.bot = bot
+        self.skill = skill
+    }
+}
+
+/// A draft as the owner sees it. `kind` is bot or skill; `status` open, accepted, dismissed or expired;
+/// `result` what accept made, nil while it is open.
+public struct DraftInfo: Codable, Hashable, Sendable, Identifiable {
+    public var id: String
+    public var kind: String
+    public var proposerBotId: String
+    public var status: String
+    public var why: String?
+    public var bot: BotDraft?
+    public var skill: SkillDraft?
+    public var result: DraftResult?
+    public var createdAt: Int
+    public var expiresAt: Int
+
+    public init(
+        id: String, kind: String, proposerBotId: String, status: String, why: String? = nil, bot: BotDraft? = nil,
+        skill: SkillDraft? = nil, result: DraftResult? = nil, createdAt: Int, expiresAt: Int
+    ) {
+        self.id = id
+        self.kind = kind
+        self.proposerBotId = proposerBotId
+        self.status = status
+        self.why = why
+        self.bot = bot
+        self.skill = skill
+        self.result = result
+        self.createdAt = createdAt
+        self.expiresAt = expiresAt
+    }
+}
+
+/// What draft.accept made: the new bot's id (for a skill, the bot that got it).
+public struct DraftResult: Codable, Hashable, Sendable {
+    public var botIds: [String]
+    public init(botIds: [String]) {
+        self.botIds = botIds
+    }
+}
+
+/// Every draft the owner can still see, sent whole on hello and on each change to a connection with `bots.v2`.
+public struct DraftList: Codable, Hashable, Sendable {
+    public var drafts: [DraftInfo]
+    public init(drafts: [DraftInfo]) { self.drafts = drafts }
+}
+
+/// A skill in a bot's `skills/`; `approved` is false for one never approved or changed since.
+public struct SkillInfo: Codable, Hashable, Sendable {
+    public var name: String
+    public var sha: String
+    public var approved: Bool
+    public init(name: String, sha: String, approved: Bool) {
+        self.name = name
+        self.sha = sha
+        self.approved = approved
+    }
+}
+
+/// One bot's skills, pushed on hello and on each change.
+public struct BotSkills: Codable, Hashable, Sendable {
+    public var botId: String
+    public var skills: [SkillInfo]
+    public init(botId: String, skills: [SkillInfo]) {
+        self.botId = botId
+        self.skills = skills
+    }
+}
+
+/// The answer to bot.file.read and to a bot.file.write that landed (the request id is the frame's); `revision` ""
+/// is a file that does not exist yet.
+public struct BotFile: Codable, Hashable, Sendable {
+    public var botId: String
+    public var path: String
+    public var content: String
+    public var revision: String
+    public init(botId: String, path: String, content: String, revision: String) {
+        self.botId = botId
+        self.path = path
+        self.content = content
+        self.revision = revision
+    }
+}
+
+/// A member a template creates: its key, the bot's name and model, and the names of the skills it comes with.
+public struct TemplateMemberInfo: Codable, Hashable, Sendable {
+    public var key: String
+    public var name: String
+    public var model: String?
+    public var skills: [String]
+    public init(key: String, name: String, model: String? = nil, skills: [String] = []) {
+        self.key = key
+        self.name = name
+        self.model = model
+        self.skills = skills
+    }
+}
+
+/// A template as the gallery shows it; `source` is builtin or user, `connectors` the MCP servers its members come
+/// with (by name), `automations` how many automations it defines.
+public struct TemplateInfo: Codable, Hashable, Sendable, Identifiable {
+    public var id: String
+    public var name: String
+    public var source: String
+    public var description: String?
+    public var githubIdentity: String
+    public var members: [TemplateMemberInfo]
+    public var connectors: [String]
+    public var automations: Int
+    public init(
+        id: String, name: String, source: String, description: String? = nil, githubIdentity: String,
+        members: [TemplateMemberInfo] = [], connectors: [String] = [], automations: Int = 0
+    ) {
+        self.id = id
+        self.name = name
+        self.source = source
+        self.description = description
+        self.githubIdentity = githubIdentity
+        self.members = members
+        self.connectors = connectors
+        self.automations = automations
+    }
+}
+
+/// Every template, built-ins first: the answer to template.list (with the frame's id) and a push after a change.
+public struct TemplateList: Codable, Hashable, Sendable {
+    public var templates: [TemplateInfo]
+    public init(templates: [TemplateInfo]) { self.templates = templates }
+}
+
+extension ClientMessage {
+    /// `githubIdentity` "" inherits the group's; "owner" needs `ackOwnLogin`.
+    public struct BotCreate: Codable, Hashable, Sendable {
+        public var name: String
+        public var hostId: String?
+        public var project: String?
+        public var template: String?
+        public var job: String?
+        public var avatar: String?
+        public var githubIdentity: String?
+        public var ackOwnLogin: Bool?
+        public init(
+            name: String, hostId: String? = nil, project: String? = nil, template: String? = nil, job: String? = nil,
+            avatar: String? = nil, githubIdentity: String? = nil, ackOwnLogin: Bool? = nil
+        ) {
+            self.name = name
+            self.hostId = hostId
+            self.project = project
+            self.template = template
+            self.job = job
+            self.avatar = avatar
+            self.githubIdentity = githubIdentity
+            self.ackOwnLogin = ackOwnLogin
+        }
+    }
+
+    public struct BotUpdate: Codable, Hashable, Sendable {
+        public var botId: String
+        public var patch: BotPatch
+        public var ackOwnLogin: Bool?
+        public init(botId: String, patch: BotPatch, ackOwnLogin: Bool? = nil) {
+            self.botId = botId
+            self.patch = patch
+            self.ackOwnLogin = ackOwnLogin
+        }
+    }
+
+    public struct BotRef: Codable, Hashable, Sendable {
+        public var botId: String
+        public init(botId: String) { self.botId = botId }
+    }
+
+    public struct BotFileRef: Codable, Hashable, Sendable {
+        public var botId: String
+        public var path: String
+        public init(botId: String, path: String) {
+            self.botId = botId
+            self.path = path
+        }
+    }
+
+    /// `baseRevision` is the revision the edit started from, "" for a new file; a mismatch is `stale_file`.
+    public struct BotFileWrite: Codable, Hashable, Sendable {
+        public var botId: String
+        public var path: String
+        public var content: String
+        public var baseRevision: String
+        public init(botId: String, path: String, content: String, baseRevision: String) {
+            self.botId = botId
+            self.path = path
+            self.content = content
+            self.baseRevision = baseRevision
+        }
+    }
+
+    public struct SkillApprove: Codable, Hashable, Sendable {
+        public var botId: String
+        public var name: String
+        public var sha: String
+        public init(botId: String, name: String, sha: String) {
+            self.botId = botId
+            self.name = name
+            self.sha = sha
+        }
+    }
+
+    /// `config` is one MCP server entry with `{{secret:KEY}}` where a secret goes; `secrets` are those values by KEY.
+    public struct ConnectorSet: Codable, Hashable, Sendable {
+        public var botId: String
+        public var name: String
+        public var config: JSONValue
+        public var secrets: [String: String]?
+        public init(botId: String, name: String, config: JSONValue, secrets: [String: String]? = nil) {
+            self.botId = botId
+            self.name = name
+            self.config = config
+            self.secrets = secrets
+        }
+    }
+
+    public struct ConnectorRef: Codable, Hashable, Sendable {
+        public var botId: String
+        public var name: String
+        public init(botId: String, name: String) {
+            self.botId = botId
+            self.name = name
+        }
+    }
+
+    public struct SkillRef: Codable, Hashable, Sendable {
+        public var botId: String
+        public var name: String
+        public init(botId: String, name: String) {
+            self.botId = botId
+            self.name = name
+        }
+    }
+
+    /// From a template, `omit` lists the member keys not to create; otherwise `members` are bot ids in order.
+    public struct GroupCreate: Codable, Hashable, Sendable {
+        public var name: String
+        public var template: String?
+        public var omit: [String]?
+        public var project: String?
+        public var members: [String]?
+        public var githubIdentity: String
+        public var ackOwnLogin: Bool?
+        public init(
+            name: String, template: String? = nil, omit: [String]? = nil, project: String? = nil,
+            members: [String]? = nil, githubIdentity: String, ackOwnLogin: Bool? = nil
+        ) {
+            self.name = name
+            self.template = template
+            self.omit = omit
+            self.project = project
+            self.members = members
+            self.githubIdentity = githubIdentity
+            self.ackOwnLogin = ackOwnLogin
+        }
+    }
+
+    public struct GroupUpdate: Codable, Hashable, Sendable {
+        public var groupId: String
+        public var patch: GroupPatch
+        public var ackOwnLogin: Bool?
+        public init(groupId: String, patch: GroupPatch, ackOwnLogin: Bool? = nil) {
+            self.groupId = groupId
+            self.patch = patch
+            self.ackOwnLogin = ackOwnLogin
+        }
+    }
+
+    public struct GroupRef: Codable, Hashable, Sendable {
+        public var groupId: String
+        public init(groupId: String) { self.groupId = groupId }
+    }
+
+    /// `edits` nil accepts the draft as it stands.
+    public struct DraftAccept: Codable, Hashable, Sendable {
+        public var draftId: String
+        public var edits: DraftBody?
+        public init(draftId: String, edits: DraftBody? = nil) {
+            self.draftId = draftId
+            self.edits = edits
+        }
+    }
+
+    public struct DraftRef: Codable, Hashable, Sendable {
+        public var draftId: String
+        public init(draftId: String) { self.draftId = draftId }
+    }
+
+    public struct TemplateSave: Codable, Hashable, Sendable {
+        public var groupId: String
+        public var name: String
+        public init(groupId: String, name: String) {
+            self.groupId = groupId
+            self.name = name
+        }
+    }
+
+    public struct TemplateRef: Codable, Hashable, Sendable {
+        public var templateId: String
+        public init(templateId: String) { self.templateId = templateId }
+    }
 }

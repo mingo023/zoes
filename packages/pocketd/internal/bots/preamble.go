@@ -7,7 +7,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 
 	"pocketd/internal/botstore"
@@ -27,27 +26,20 @@ func rule(name string) string {
 	return string(b)
 }
 
-// Roster is one group a bot is in, as its preamble shows it. Group.Folder is absolute here.
-type Roster struct {
-	Group     botstore.Group
-	Members   []botstore.Bot
-	Leads     bool              // this bot leads the group
-	Summaries map[string]string // bot id -> the first line of that bot's SOUL.md, shown beside its name
-}
-
 // PreambleInput is everything a run's preamble says; WritePreamble gathers it.
 type PreambleInput struct {
 	Bot    botstore.Bot
 	Run    botstore.Run
-	Folder string // BotDir, absolute
-	Soul   string // SOUL.md
-	Memory string // MEMORY.md, quoted as notes
-	Groups []Roster
+	Folder string           // BotDir, absolute
+	Soul   string           // SOUL.md
+	Memory string           // MEMORY.md, quoted as notes
+	Groups []botstore.Group // the groups the bot is in, each Folder absolute
 }
 
 // Preamble is the text claude is given with --append-system-prompt-file: who the bot is and what this run is, the
-// base rules, the lead rules when it leads a group, the roster of each group, its soul, and its MEMORY.md quoted
-// as notes. A worker gets the base and worker rules, its bot's soul and the group folders: no roster, no notes.
+// base rules, the shared folders of its groups, its soul, and its MEMORY.md quoted as notes. A worker gets the base
+// and worker rules, its bot's soul and the group folders: no notes. No preamble lists the other bots: the base rules
+// send a bot to list_bots, so a bot made since its chat started is known at once.
 func Preamble(in PreambleInput) string {
 	var parts []string
 	add := func(s string) {
@@ -59,7 +51,7 @@ func Preamble(in PreambleInput) string {
 		add(fmt.Sprintf("# Who you are\n\nYou are a worker of %s, a bot on Anywhere.", in.Bot.Name))
 		add(rule("base"))
 		add(rule("worker"))
-		add(groupFolders(in.Groups))
+		add(groupFolders("The shared folders of your bot's groups, where briefs point to specs and notes:", in.Groups))
 		if strings.TrimSpace(in.Soul) != "" {
 			add(fmt.Sprintf("## The soul of %s, whose worker you are\n\n%s", in.Bot.Name, in.Soul))
 		}
@@ -68,10 +60,7 @@ func Preamble(in PreambleInput) string {
 	add(fmt.Sprintf("# Who you are\n\nYou are %s, a bot on Anywhere. Your folder is %s: your SOUL.md, MEMORY.md, memory/ and skills/ are there.\n\n%s",
 		in.Bot.Name, in.Folder, runLine(in.Run.Kind)))
 	add(rule("base"))
-	if slices.ContainsFunc(in.Groups, func(r Roster) bool { return r.Leads }) {
-		add(rule("lead"))
-	}
-	add(roster(in.Bot, in.Groups))
+	add(groupFolders("The shared folders of your groups, where the bots in them keep specs and notes:", in.Groups))
 	if strings.TrimSpace(in.Soul) != "" {
 		add("## Your soul\n\n" + in.Soul)
 	}
@@ -91,51 +80,15 @@ func runLine(kind string) string {
 	}
 }
 
-// roster lists each group the bot is in: its folder, its lead and its members, by the names delegate_task takes.
-func roster(self botstore.Bot, groups []Roster) string {
-	if len(groups) == 0 {
-		return "## Your groups\n\nYou are in no group: you work alone, with workers for repo work."
-	}
-	var b strings.Builder
-	b.WriteString("## Your groups\n\nHand work to a member with `delegate_task`, naming them in `bot` exactly as listed here.")
-	for _, r := range groups {
-		lead := "none: the owner picks whom to talk to"
-		for _, m := range r.Members {
-			if m.ID == r.Group.LeadBot {
-				lead = m.Name
-			}
-		}
-		fmt.Fprintf(&b, "\n\n### %s\n\nFolder: %s\nLead: %s\n\n", r.Group.Name, r.Group.Folder, lead)
-		for _, m := range r.Members {
-			var tags []string
-			if m.ID == r.Group.LeadBot {
-				tags = append(tags, "lead")
-			}
-			if m.ID == self.ID {
-				tags = append(tags, "you")
-			}
-			b.WriteString("- " + m.Name)
-			if len(tags) > 0 {
-				b.WriteString(" (" + strings.Join(tags, ", ") + ")")
-			}
-			if s := r.Summaries[m.ID]; s != "" && m.ID != self.ID {
-				b.WriteString(`: their SOUL.md opens "` + s + `"`)
-			}
-			b.WriteString("\n")
-		}
-	}
-	return b.String()
-}
-
-// groupFolders tells a worker where its bot's groups keep their shared files, which briefs point into.
-func groupFolders(groups []Roster) string {
+// groupFolders lists where the bot's groups keep their shared files, after intro.
+func groupFolders(intro string, groups []botstore.Group) string {
 	if len(groups) == 0 {
 		return ""
 	}
 	var b strings.Builder
-	b.WriteString("## Group folders\n\nThe shared folders of your bot's groups, where briefs point to specs and notes:\n")
-	for _, r := range groups {
-		fmt.Fprintf(&b, "\n- %s: %s", r.Group.Name, r.Group.Folder)
+	b.WriteString("## Group folders\n\n" + intro + "\n")
+	for _, g := range groups {
+		fmt.Fprintf(&b, "\n- %s: %s", g.Name, g.Folder)
 	}
 	return b.String()
 }
@@ -155,7 +108,7 @@ func notes(memory string) string {
 
 // WritePreamble renders run's preamble from the store and the bot folders and writes it to
 // <state>/bot-runs/<run.ID>/preamble.md (0600) by one rename, so a claude starting meanwhile never reads half of it.
-// It returns that path. Launch and resume both call it, so an edited soul, note or roster shows at the next start.
+// It returns that path. Launch and resume both call it, so an edited soul, note or group shows at the next start.
 // The file sits outside the bot's folder, so a bot can't edit what it is told.
 func WritePreamble(state string, s *botstore.Store, run botstore.Run) (string, error) {
 	if run.ID == "" || run.ID == "." || run.ID == ".." || filepath.Base(run.ID) != run.ID {
@@ -178,28 +131,10 @@ func WritePreamble(state string, s *botstore.Store, run botstore.Run) (string, e
 	if err != nil {
 		return "", err
 	}
-	summaries := map[string]string{}
-	rosters := make([]Roster, 0, len(groups))
-	for _, g := range groups {
-		members, err := s.Members(g.ID)
-		if err != nil {
-			return "", err
-		}
-		for _, m := range members {
-			if _, ok := summaries[m.ID]; ok {
-				continue
-			}
-			soul, err := readIfThere(filepath.Join(botstore.BotDir(state, m.ID), "SOUL.md"))
-			if err != nil {
-				return "", err
-			}
-			summaries[m.ID] = opening(soul)
-		}
-		leads := g.LeadBot == bot.ID
-		g.Folder = botstore.GroupDir(state, g)
-		rosters = append(rosters, Roster{Group: g, Members: members, Leads: leads, Summaries: summaries})
+	for i, g := range groups {
+		groups[i].Folder = botstore.GroupDir(state, g)
 	}
-	text := Preamble(PreambleInput{Bot: bot, Run: run, Folder: folder, Soul: soul, Memory: memory, Groups: rosters})
+	text := Preamble(PreambleInput{Bot: bot, Run: run, Folder: folder, Soul: soul, Memory: memory, Groups: groups})
 
 	dir := filepath.Join(state, "bot-runs", run.ID)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -233,13 +168,28 @@ func readIfThere(path string) (string, error) {
 	return string(b), err
 }
 
-// opening is a soul's first line with text in it, a heading's # marks dropped: what the roster shows beside a
-// member's name.
-func opening(soul string) string {
+// About is a soul's first paragraph, its lines joined by spaces: what list_bots says of a bot. Headings are no
+// paragraph: one before the text is skipped and one after it ends the paragraph. A soul of headings alone is
+// known by its first, # marks dropped.
+func About(soul string) string {
+	var lines []string
+	title := ""
 	for line := range strings.Lines(soul) {
-		if line = strings.TrimSpace(strings.TrimLeft(strings.TrimSpace(line), "#")); line != "" {
-			return line
+		line = strings.TrimSpace(line)
+		heading := strings.HasPrefix(line, "#")
+		if heading && title == "" {
+			title = strings.TrimSpace(strings.TrimLeft(line, "#"))
 		}
+		if line == "" || heading {
+			if len(lines) > 0 {
+				break
+			}
+			continue
+		}
+		lines = append(lines, line)
 	}
-	return ""
+	if len(lines) == 0 {
+		return title
+	}
+	return strings.Join(lines, " ")
 }

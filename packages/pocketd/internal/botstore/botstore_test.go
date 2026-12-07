@@ -127,12 +127,12 @@ func TestABotNameIsUniqueIgnoringCaseAndUniqueNameCountsUp(t *testing.T) {
 	}
 }
 
-// A group keeps its members in order, its lead, the App identity by default, and a folder with NOTES.md.
-func TestAGroupKeepsItsMembersInOrderAndItsLead(t *testing.T) {
+// A group keeps its members in order, the App identity by default, and a folder with NOTES.md.
+func TestAGroupKeepsItsMembersInOrder(t *testing.T) {
 	f := newStore(t)
 	a, b, c := f.bot(t, Bot{Name: "A"}), f.bot(t, Bot{Name: "B"}), f.bot(t, Bot{Name: "C"})
-	g := f.group(t, Group{Name: "House", Project: "p1", LeadBot: b.ID}, c, a, b)
-	if !strings.HasPrefix(g.ID, "grp_") || g.Folder != "groups/"+g.ID || g.GitHubIdentity != "app" || g.LeadBot != b.ID {
+	g := f.group(t, Group{Name: "House", Project: "p1"}, c, a, b)
+	if !strings.HasPrefix(g.ID, "grp_") || g.Folder != "groups/"+g.ID || g.GitHubIdentity != "app" {
 		t.Fatalf("%+v", g)
 	}
 	if got, err := f.s.Group(g.ID); err != nil || !reflect.DeepEqual(got, g) {
@@ -147,15 +147,6 @@ func TestAGroupKeepsItsMembersInOrderAndItsLead(t *testing.T) {
 	h := f.group(t, Group{Name: "Side", GitHubIdentity: "owner"}, a)
 	if in, _ := f.s.GroupsOf(a.ID); len(in) != 2 || in[0].ID != g.ID || in[1].ID != h.ID || in[1].Project != "" {
 		t.Fatalf("%+v", in)
-	}
-	if err := f.s.SetLead(h.ID, b.ID); !errors.Is(err, ErrNotMember) {
-		t.Fatal(err)
-	}
-	if err := f.s.SetLead("grp_nope", a.ID); !errors.Is(err, ErrUnknown) {
-		t.Fatal(err)
-	}
-	if _, err := f.s.CreateGroup(Group{Name: "Bad", LeadBot: c.ID}, []string{a.ID}, 2); !errors.Is(err, ErrNotMember) {
-		t.Fatal(err)
 	}
 }
 
@@ -185,13 +176,32 @@ func TestFindResolvesANameOrAKeyOnlyAmongBotsThatShareAGroup(t *testing.T) {
 	}
 }
 
-// Deleting a group trashes its folder and deletes its template's bots that are in no other group.
-func TestDeletingAGroupTakesItsTemplateBotsThatAreInNoOtherGroup(t *testing.T) {
+// Deleting a group trashes its folder and keeps every member as a bot, for a group made from a template too.
+func TestDeletingAGroupMadeFromATemplateKeepsItsBots(t *testing.T) {
+	f := newStore(t)
+	x, y := f.bot(t, Bot{Name: "X", Template: "t"}), f.bot(t, Bot{Name: "Y"})
+	g := f.group(t, Group{Name: "G", Template: "t"}, x, y)
+	if err := f.s.DeleteGroup(g.ID); err != nil {
+		t.Fatal(err)
+	}
+	if left, _ := f.s.Bots(); !reflect.DeepEqual(names(left), []string{"X", "Y"}) {
+		t.Fatal(names(left))
+	}
+	if want := []string{GroupDir(f.state, g)}; !reflect.DeepEqual(f.trashed, want) {
+		t.Fatalf("trashed %v, want %v", f.trashed, want)
+	}
+	if _, err := f.s.Group(g.ID); !errors.Is(err, ErrUnknown) {
+		t.Fatal(err)
+	}
+}
+
+// Deleting a Team trashes its folder and deletes its template's bots that are in no other group.
+func TestDeletingATeamTakesItsTemplateBotsThatAreInNoOtherGroup(t *testing.T) {
 	f := newStore(t)
 	x, y, z := f.bot(t, Bot{Name: "X", Template: "t"}), f.bot(t, Bot{Name: "Y", Template: "t"}), f.bot(t, Bot{Name: "Z"})
 	g := f.group(t, Group{Name: "G", Template: "t"}, x, y, z)
 	f.group(t, Group{Name: "Other"}, y)
-	if err := f.s.DeleteGroup(g.ID); err != nil {
+	if err := f.s.DeleteTeam(g.ID); err != nil {
 		t.Fatal(err)
 	}
 	if left, _ := f.s.Bots(); !reflect.DeepEqual(names(left), []string{"Y", "Z"}) {
@@ -225,16 +235,13 @@ func TestAGroupWhoseFolderCantBeTrashedStays(t *testing.T) {
 	}
 }
 
-// Deleting a bot trashes its folder and leaves its group with no lead.
-func TestDeletingABotLeavesItsGroupWithNoLead(t *testing.T) {
+// Deleting a bot trashes its folder and takes it out of its group.
+func TestDeletingABotTakesItOutOfItsGroup(t *testing.T) {
 	f := newStore(t)
 	a, b := f.bot(t, Bot{Name: "A"}), f.bot(t, Bot{Name: "B"})
-	g := f.group(t, Group{Name: "G", LeadBot: a.ID}, a, b)
+	g := f.group(t, Group{Name: "G"}, a, b)
 	if err := f.s.DeleteBot(a.ID); err != nil {
 		t.Fatal(err)
-	}
-	if got, _ := f.s.Group(g.ID); got.LeadBot != "" {
-		t.Fatalf("%+v", got)
 	}
 	if ms, _ := f.s.Members(g.ID); !reflect.DeepEqual(names(ms), []string{"B"}) {
 		t.Fatal(names(ms))

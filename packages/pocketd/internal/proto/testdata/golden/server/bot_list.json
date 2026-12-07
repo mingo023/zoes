@@ -12,7 +12,11 @@
       "githubIdentity": "app",
       "paused": true,
       "terminalId": "t1",
-      "createdAt": 1
+      "createdAt": 1,
+      "connectors": [
+        "linear",
+        "search-console"
+      ]
     },
     {
       "id": "bot-2",

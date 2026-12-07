@@ -151,6 +151,7 @@ impl Desktop {
             self.fail(message, cx);
         }
         let connected = matches!(ev, Event::Connected { .. });
+        let bots_came = host.is_none() && matches!(ev, Event::BotList(_));
         let paged = if let Event::Page { agent, .. } = &ev { Some(agent.clone()) } else { None };
         let automations = matches!(ev, Event::Automations { .. });
         let board = matches!(ev, Event::Board { .. });
@@ -188,6 +189,9 @@ impl Desktop {
             self.forget_removals(host, cx);
         }
         self.agents.apply_from(host, ev);
+        if bots_came {
+            self.select_created_bot(cx);
+        }
         if let (Some(before), Some(project)) = (&listed, &self.project)
             && turn_changed(before, &self.agents.list, |cwd| self.project_of(cwd, &self.projects(cx)) == Some(project))
         {
@@ -256,12 +260,18 @@ impl Desktop {
     /// Handles an event that answers one request or feeds one feature and changes nothing else; gives back the rest.
     fn on_agent_reply(&mut self, ev: Event, window: &mut Window, cx: &mut Context<Self>) -> Option<Event> {
         match ev {
+            ev @ (Event::BotFile { .. } | Event::BotError(_)) if self.bot_settings_owns(&ev, cx) => self.on_bot_settings_reply(ev, window, cx),
             ev @ (Event::PairCode { .. } | Event::Paired(_) | Event::PairFailed(_)) => self.on_pair(ev, cx),
             Event::Cloud(reply) => self.on_cloud(reply, cx),
             ev @ (Event::Hosts(_) | Event::HostUpdate { .. } | Event::HostProgress { .. } | Event::HostError { .. } | Event::HostDone(_)) => {
                 self.on_hosts(ev, window, cx)
             }
             ev @ (Event::Creating { .. } | Event::Progress { .. } | Event::Created { .. } | Event::CreateFailed { .. }) => self.on_launch(ev, window, cx),
+            Event::BotDone(request) => self.on_bot_reply(&request, None, window, cx),
+            Event::BotError(e) => {
+                let request = e.request.clone();
+                self.on_bot_reply(&request, Some(&e), window, cx);
+            }
             Event::SettingsFailed(message)
             | Event::AutomationError(message)
             | Event::BoardError(message)
@@ -384,6 +394,11 @@ impl Desktop {
 
     /// The terminals on screen: those of the tabs the drawn panes show.
     fn visible_panes(&mut self, cx: &mut App) -> Vec<String> {
+        // Bot Home's chat is on screen as a Sessions pane is, so it asks for its history and timeline too.
+        if self.screen == Screen::Bots {
+            let shown = self.bot_home_bot(cx).and_then(|bot| crate::bot_home::logic::shown_chat(&bot));
+            return shown.map(|t| vec![self.delegated_term(&t)]).unwrap_or_default();
+        }
         let Some(tree) = self.place(cx).filter(|_| self.screen == Screen::Sessions) else { return Vec::new() };
         let shown: Vec<String> =
             self.workspace(&tree, cx, |w| w.shown().into_iter().filter_map(|(_, t)| if let Tab::Term(id) = t { Some(id.clone()) } else { None }).collect());

@@ -17,6 +17,7 @@ import (
 	"syscall"
 	"time"
 
+	"pocketd/internal/bots"
 	"pocketd/internal/config"
 	"pocketd/internal/daemon"
 	"pocketd/internal/events"
@@ -94,8 +95,8 @@ type Launcher struct {
 	// Locals are the Locals a create may start in; nil has none.
 	Locals *locals.Locals
 	// MCPFlags gives the flags that hand a chat agent in a terminal Anywhere's
-	// MCP server; nil gives none.
-	MCPFlags func(terminalID, provider string) []string
+	// MCP server, and a bot's connectors (servers non-nil); nil gives none.
+	MCPFlags func(terminalID, provider string, servers map[string]any) []string
 	// Bots is where a Bot's claude finds the Software house; without it no Bot runs.
 	Bots     Bots
 	generate func(provider, exe, prompt string, env []string) (naming.Result, error)
@@ -224,7 +225,7 @@ func (l *Launcher) create(w Who, s proto.LaunchSpec, progress func(step, note st
 	id := terminal.NewID()
 	if Chat(s) {
 		if l.MCPFlags != nil {
-			argv = append(argv, l.MCPFlags(id, s.Provider)...)
+			argv = append(argv, l.MCPFlags(id, s.Provider, l.Bots.Servers(s.Bot))...)
 		}
 		argv = Piped(l.d.Exe, argv)
 	}
@@ -615,13 +616,21 @@ func (l *Launcher) ResumeCmd(saved state.Terminal) (string, []string, string) {
 	}
 	var mcp []string
 	if saved.Chat && l.MCPFlags != nil {
-		mcp = l.MCPFlags(saved.TerminalID, saved.Provider)
+		mcp = l.MCPFlags(saved.TerminalID, saved.Provider, l.Bots.Servers(savedBot(saved)))
 	}
 	shell, args, code := resumeCmd(saved, l.set.AgentArgs(saved.Provider), l.Bots, shellenv.LoginShell(), l.d.Exe, account, mcp, func(p string) (string, bool) { return l.find(p, env) })
 	if code == "" && saved.Launch != nil && saved.Launch.Bot != nil && saved.Launch.Bot.Run != "" {
 		go l.bindResumed(saved.Launch.Bot.Run, saved.TerminalID)
 	}
 	return shell, args, code
+}
+
+// savedBot is the bot a saved terminal ran as, or nil.
+func savedBot(saved state.Terminal) *bots.Bot {
+	if saved.Launch == nil {
+		return nil
+	}
+	return saved.Launch.Bot
 }
 
 // AgentTab is Daemon.AgentTab: argv wrapped as a launch wraps its agent,

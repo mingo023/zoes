@@ -20,8 +20,8 @@ pub use commands::{Kind, Local, Slash, menu, skips_queue, slash};
 pub use marks::{Code, marks_outside_code, mention_name};
 pub use outgoing::{Action, Delivery, Outgoing, Pending, action, busy};
 pub use rows::{
-    Row, Span, at_work, at_work_on, fold_of, folded, in_background, is_work, live_tail, narrates, phase_title, reply, reported, row_of, rows, running_agent,
-    settled_tail, splice, step_prompt, top_gap, worked,
+    Row, Span, at_work, at_work_on, fold_of, folded, in_background, is_proposal, is_work, live_tail, narrates, phase_title, reply, reported, row_of, rows,
+    running_agent, settled_tail, splice, step_prompt, top_gap, worked,
 };
 pub use session::Session;
 pub use spawned::{Spawned, spawned};
@@ -75,6 +75,12 @@ pub enum Block {
     },
     /// What pocketd told the chat of the sessions it delegated to.
     Delivered(Delivered),
+    /// Work another bot handed over, `from` naming it: what starts a turn in place of the owner's prompt.
+    HandOff {
+        id: String,
+        from: String,
+        brief: String,
+    },
     /// An agent asks the user to add a host, `hint` naming it.
     HostLink {
         id: String,

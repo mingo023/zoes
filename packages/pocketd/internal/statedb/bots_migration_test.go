@@ -70,14 +70,14 @@ func TestA0181TeamBecomesASoftwareHouseGroup(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	var id, name, project, template, lead, identity, folder, pm, terminal string
+	var id, name, project, template, identity, folder, pm, terminal string
 	var created int64
-	if err := db.QueryRow(`SELECT id, name, project_id, template, COALESCE(lead_bot, ''), github_identity, folder, pm, terminal, created_at FROM bot_groups`).
-		Scan(&id, &name, &project, &template, &lead, &identity, &folder, &pm, &terminal, &created); err != nil {
+	if err := db.QueryRow(`SELECT id, name, project_id, template, github_identity, folder, pm, terminal, created_at FROM bot_groups`).
+		Scan(&id, &name, &project, &template, &identity, &folder, &pm, &terminal, &created); err != nil {
 		t.Fatal(err)
 	}
-	got := []any{id, name, project, template, lead, identity, folder, pm, terminal, created}
-	want := []any{"team-a", "Software house", "p1", "software-house", "", "app", "teams/team-a", "agent-1", "term-1", int64(3)}
+	got := []any{id, name, project, template, identity, folder, pm, terminal, created}
+	want := []any{"team-a", "Software house", "p1", "software-house", "app", "teams/team-a", "agent-1", "term-1", int64(3)}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("%v, want %v", got, want)
 	}
@@ -122,7 +122,7 @@ func TestTheBotTablesTakeABotAGroupAndARunAndRefuseADuplicateName(t *testing.T) 
 	defer db.Close()
 	for _, q := range []string{
 		`INSERT INTO bots (id, name, created_at, position) VALUES ('bot_a', 'PM', 1, 0)`,
-		`INSERT INTO bot_groups (id, name, folder, lead_bot, created_at, position) VALUES ('grp_a', 'G', 'groups/grp_a', 'bot_a', 1, 0)`,
+		`INSERT INTO bot_groups (id, name, folder, created_at, position) VALUES ('grp_a', 'G', 'groups/grp_a', 1, 0)`,
 		`INSERT INTO group_members (group_id, bot_id, position) VALUES ('grp_a', 'bot_a', 0)`,
 		`INSERT INTO bot_runs (id, bot_id, kind, chain_root, identity, effective_mode, approver, session_id, created_at) VALUES ('run_a', 'bot_a', 'chat', 'run_a', 'app', 'ask', 'owner', 'sid', 1)`,
 	} {
@@ -138,5 +138,121 @@ func TestTheBotTablesTakeABotAGroupAndARunAndRefuseADuplicateName(t *testing.T) 
 	db.QueryRow(`SELECT access, first_run FROM bots WHERE id = 'bot_a'`).Scan(&access, &first)
 	if access != "ask" || first != 1 {
 		t.Fatalf("a new bot: access %q, first_run %d", access, first)
+	}
+}
+
+func TestThePhase1TablesTakeADraftASkillAConnectorAndATemplateAndGoWithTheirBot(t *testing.T) {
+	db, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	for _, q := range []string{
+		`INSERT INTO bots (id, name, created_at, position) VALUES ('bot_a', 'Scout', 1, 0)`,
+		`INSERT INTO bot_drafts (id, proposer_bot, kind, body, why, created_at, expires_at) VALUES ('drf_a', 'bot_a', 'skill', '{"name":"seo","body":"x"}', 'asked twice', 1, 1209600001)`,
+		`INSERT INTO bot_skills (bot_id, name, sha256, approved_at) VALUES ('bot_a', 'seo', 'abc', 2)`,
+		`INSERT INTO bot_connectors (bot_id, name, config, position) VALUES ('bot_a', 'linear', '{"type":"http","url":"https://mcp.linear.app/mcp"}', 0)`,
+		`INSERT INTO templates (id, source, path, name, created_at) VALUES ('tpl_a', 'user', 'templates/tpl_a', 'SEO desk', 3)`,
+	} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	var status, result string
+	var closed int64
+	if err := db.QueryRow(`SELECT status, result, closed_at FROM bot_drafts WHERE id = 'drf_a'`).Scan(&status, &result, &closed); err != nil {
+		t.Fatal(err)
+	}
+	if status != "open" || result != "{}" || closed != 0 {
+		t.Fatalf("a new draft: status %q, result %q, closed_at %d", status, result, closed)
+	}
+	for _, q := range []string{
+		`INSERT INTO bot_drafts (id, proposer_bot, kind, body, created_at, expires_at) VALUES ('drf_b', 'bot_a', 'team', '{}', 1, 2)`,
+		`INSERT INTO bot_drafts (id, proposer_bot, kind, body, status, created_at, expires_at) VALUES ('drf_c', 'bot_a', 'bot', '{}', 'done', 1, 2)`,
+		`INSERT INTO bot_drafts (id, proposer_bot, kind, body, created_at, expires_at) VALUES ('drf_d', NULL, 'bot', '{}', 1, 2)`,
+	} {
+		if _, err := db.Exec(q); err == nil {
+			t.Fatalf("a draft of an unknown kind or status, or with no proposer, was stored: %s", q)
+		}
+	}
+	if _, err := db.Exec(`INSERT INTO bot_skills (bot_id, name, sha256, approved_at) VALUES ('bot_a', 'seo', 'def', 3)`); err == nil {
+		t.Fatal("a bot approved two skills of one name")
+	}
+	if _, err := db.Exec(`INSERT INTO bot_skills (bot_id, name, sha256, approved_at) VALUES ('bot_gone', 'seo', 'abc', 3)`); err == nil {
+		t.Fatal("a skill was approved for a bot that does not exist")
+	}
+	if _, err := db.Exec(`DELETE FROM bots WHERE id = 'bot_a'`); err != nil {
+		t.Fatal(err)
+	}
+	for _, table := range []string{"bot_drafts", "bot_skills", "bot_connectors"} {
+		var n int
+		db.QueryRow(`SELECT count(*) FROM ` + table).Scan(&n)
+		if n != 0 {
+			t.Errorf("%s kept %d rows of a deleted bot", table, n)
+		}
+	}
+	var templates int
+	db.QueryRow(`SELECT count(*) FROM templates`).Scan(&templates)
+	if templates != 1 {
+		t.Fatalf("templates = %d, want the one saved (a template outlives the group and bots it came from)", templates)
+	}
+}
+
+// Migration 018 on a database whose group has a lead and whose bot proposed a group keeps the group, its members and
+// its PM session, drops the lead column, and deletes the group draft but not a bot draft.
+func TestMigration018KeepsTheGroupAndDropsItsLeadAndTheGroupDrafts(t *testing.T) {
+	home := t.TempDir()
+	os.MkdirAll(filepath.Join(home, "state"), 0o700)
+	db, err := sql.Open("sqlite", Path(home)+"?_pragma=foreign_keys(on)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	db.SetMaxOpenConns(1)
+	if err := sqlmigrate.Run(db, upTo(t, 17)); err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{
+		`INSERT INTO bots (id, name, created_at, position) VALUES ('bot_a', 'PM', 1, 0), ('bot_b', 'QA', 1, 1)`,
+		`INSERT INTO bot_groups (id, name, folder, lead_bot, pm, terminal, created_at, position) VALUES ('grp_a', 'House', 'groups/grp_a', 'bot_a', 'agent-1', 'term-1', 1, 0)`,
+		`INSERT INTO group_members (group_id, bot_id, position) VALUES ('grp_a', 'bot_a', 0), ('grp_a', 'bot_b', 1)`,
+		`INSERT INTO bot_drafts (id, proposer_bot, kind, body, created_at, expires_at) VALUES ('drf_g', 'bot_a', 'group', '{}', 1, 2), ('drf_b', 'bot_a', 'bot', '{}', 1, 2)`,
+	} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	if err := sqlmigrate.Run(db, migrations); err != nil {
+		t.Fatal(err)
+	}
+	var name, pm, terminal string
+	if err := db.QueryRow(`SELECT name, pm, terminal FROM bot_groups WHERE id = 'grp_a'`).Scan(&name, &pm, &terminal); err != nil || name != "House" || pm != "agent-1" || terminal != "term-1" {
+		t.Fatalf("group = %q %q %q, %v", name, pm, terminal, err)
+	}
+	var members, leads int
+	db.QueryRow(`SELECT COUNT(*) FROM group_members WHERE group_id = 'grp_a'`).Scan(&members)
+	db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('bot_groups') WHERE name = 'lead_bot'`).Scan(&leads)
+	if members != 2 || leads != 0 {
+		t.Fatalf("members %d, lead columns %d; want 2 and 0", members, leads)
+	}
+	var drafts []string
+	rows, err := db.Query(`SELECT id FROM bot_drafts ORDER BY id`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for rows.Next() {
+		var id string
+		rows.Scan(&id)
+		drafts = append(drafts, id)
+	}
+	rows.Close()
+	if !reflect.DeepEqual(drafts, []string{"drf_b"}) {
+		t.Fatalf("drafts = %v, want only the bot draft", drafts)
+	}
+	if _, err := db.Exec(`DELETE FROM bot_groups WHERE id = 'grp_a'`); err != nil {
+		t.Fatal(err)
+	}
+	if db.QueryRow(`SELECT COUNT(*) FROM group_members`).Scan(&members); members != 0 {
+		t.Fatalf("members %d after the group went; want the cascade kept", members)
 	}
 }

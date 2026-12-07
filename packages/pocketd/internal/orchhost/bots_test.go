@@ -1,18 +1,23 @@
 package orchhost
 
 import (
+	"context"
 	"path/filepath"
 	"reflect"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"pocketd/internal/agent"
 	"pocketd/internal/bots"
 	"pocketd/internal/botstore"
 	"pocketd/internal/hub"
+	"pocketd/internal/launch"
 	"pocketd/internal/orch"
 	"pocketd/internal/proto"
 	"pocketd/internal/statedb"
+	"pocketd/internal/timeline"
 )
 
 type botsFixture struct {
@@ -67,12 +72,19 @@ func newBotsFixture(t *testing.T) *botsFixture {
 	return f
 }
 
-// A member's name, in any case, resolves to its bot through the group the two share; the root is the PM's chat.
-func TestAMemberNameResolvesToItsBotThroughTheSharedGroup(t *testing.T) {
+// Any bot's name, in any case, resolves to its bot on the host, through the group the two share if they share one;
+// the root is the PM's chat, and the hop names the caller for the turn's text.
+func TestABotNameResolvesToAnyBotOnTheHost(t *testing.T) {
 	f := newBotsFixture(t)
 	hop := f.h.Hop("agent-pm", "qa")
-	if hop.Err != nil || hop.Caller == nil || hop.Caller.ID != f.pmRun.ID || hop.Target != f.qa.ID || hop.Group != f.group.ID || hop.Root != "agent-pm" {
+	if hop.Err != nil || hop.Caller == nil || hop.Caller.ID != f.pmRun.ID || hop.Target != f.qa.ID || hop.Group != f.group.ID || hop.Root != "agent-pm" || hop.From != "PM" {
 		t.Fatalf("hop = %+v, err %v", hop, hop.Err)
+	}
+	if out := f.h.Hop("agent-pm", "SEO"); out.Err != nil || out.Target != f.seo.ID || out.Group != "" {
+		t.Fatalf("a bot in no shared group: %+v, err %v", out, out.Err)
+	}
+	if back := f.h.Hop("agent-qa", "PM"); back.Err != nil || back.Target != f.pm.ID {
+		t.Fatalf("a hand-off back up the chain: %+v, err %v", back, back.Err)
 	}
 	for _, name := range []string{"", "dev"} {
 		if w := f.h.Hop("agent-pm", name); w.Err != nil || w.Target != "" || w.Caller == nil {
@@ -87,8 +99,8 @@ func TestARefusedHopNamesTheBotsAndIsRaisedOnTheRoot(t *testing.T) {
 	for _, c := range []struct {
 		session, name, code, from, to string
 	}{
-		{"agent-pm", "SEO", botstore.CodeNotAMember, "PM", "SEO"},
-		{"agent-qa", "PM", botstore.CodeChainLoop, "QA", "PM"},
+		{"agent-pm", "PM", botstore.CodeSelfHandoff, "PM", "PM"},
+		{"agent-qa", "Nobody", botstore.CodeUnknownBot, "QA", "Nobody"},
 		{"agent-w", "QA", botstore.CodeChainTooDeep, "PM", "QA"},
 		{"agent-w", "", botstore.CodeChainTooDeep, "PM", ""},
 	} {
@@ -99,31 +111,34 @@ func TestARefusedHopNamesTheBotsAndIsRaisedOnTheRoot(t *testing.T) {
 		}
 		f.h.HopRefused(hop)
 	}
-	if len(f.raised) != 4 || f.raised[1][0] != "agent-pm" || !strings.Contains(f.raised[1][1], "QA could not hand work to PM") {
+	if len(f.raised) != 4 || f.raised[1][0] != "agent-pm" || !strings.Contains(f.raised[1][1], "QA could not hand work to Nobody") {
 		t.Fatalf("raised %v", f.raised)
 	}
 }
 
-// A session with no run names no bot; with no name it gets no hop at all.
-func TestASessionWithNoRunNamesNoBot(t *testing.T) {
+// A session that is no bot may hand work to a bot, by a name the host has; with no name it gets no hop at all.
+func TestASessionThatIsNoBotHandsWorkToABot(t *testing.T) {
 	f := newBotsFixture(t)
-	if hop := f.h.Hop("solo", "QA"); hop.Caller != nil || hop.Err == nil || hop.Err.Code != botstore.CodeNotAMember {
+	if hop := f.h.Hop("solo", "QA"); hop.Caller != nil || hop.Err != nil || hop.Target != f.qa.ID {
 		t.Fatalf("solo naming QA: %+v", hop)
+	}
+	if hop := f.h.Hop("solo", "Nobody"); hop.Err == nil || hop.Err.Code != botstore.CodeUnknownBot {
+		t.Fatalf("solo naming no bot: %+v", hop)
 	}
 	if hop := f.h.Hop("solo", ""); !reflect.DeepEqual(hop, orch.Hop{}) {
 		t.Fatalf("solo starting a child: %+v", hop)
 	}
-	f.h.HopRefused(f.h.Hop("solo", "QA"))
+	f.h.HopRefused(f.h.Hop("solo", "Nobody"))
 	if len(f.raised) != 0 {
 		t.Fatalf("a refusal with no chain raised %v", f.raised)
 	}
 }
 
-// A hand-off launches a new delegated run of the member under the caller's run; no member launches a worker of it.
+// A launch naming a bot starts a new delegated run of it under the caller's run; no bot launches a worker of it.
 func TestAHandOffLaunchesANewRunOfTheMemberOrAWorker(t *testing.T) {
 	f := newBotsFixture(t)
 	b, err := f.h.bot(orch.LaunchPayload{Agent: "claude", Parent: "agent-pm", Bot: "QA", BotID: f.qa.ID})
-	if want := (&bots.Bot{ID: f.qa.ID, Kind: botstore.KindDelegated, Parent: f.pmRun.ID, Group: f.group.ID}); err != nil || !reflect.DeepEqual(b, want) {
+	if want := (&bots.Bot{ID: f.qa.ID, Kind: botstore.KindDelegated, Parent: f.pmRun.ID, Group: f.pmRun.Group}); err != nil || !reflect.DeepEqual(b, want) {
 		t.Fatalf("member: %+v, %v; want %+v", b, err, want)
 	}
 	b, err = f.h.bot(orch.LaunchPayload{Agent: "claude", Parent: "agent-pm"})
@@ -132,8 +147,7 @@ func TestAHandOffLaunchesANewRunOfTheMemberOrAWorker(t *testing.T) {
 	}
 }
 
-// A launch under a bot always runs as one: a bot with no run, a member no longer shared, and a 0.1.81 role launch
-// all launch nothing; a session that is no bot still starts a plain child.
+// A launch under a bot always runs as one: a bot with no run and a 0.1.81 role launch launch nothing; a session that is no bot still starts a plain child.
 func TestALaunchUnderABotNeverRunsAsNoBot(t *testing.T) {
 	f := newBotsFixture(t)
 	for _, c := range []struct {
@@ -142,7 +156,6 @@ func TestALaunchUnderABotNeverRunsAsNoBot(t *testing.T) {
 		code string
 	}{
 		{"a bot with no run", orch.LaunchPayload{Agent: "claude", Parent: "ghost"}, orch.CodeForbidden},
-		{"a member not shared", orch.LaunchPayload{Agent: "claude", Parent: "agent-pm", BotID: f.seo.ID}, botstore.CodeNotAMember},
 		{"a queued 0.1.81 role", orch.LaunchPayload{Agent: "claude", Parent: "solo", Bot: "qa"}, orch.CodeInvalid},
 	} {
 		if b, err := f.h.bot(c.p); b != nil || orch.AsFailure(err) == nil || orch.AsFailure(err).Code != c.code {
@@ -151,5 +164,115 @@ func TestALaunchUnderABotNeverRunsAsNoBot(t *testing.T) {
 	}
 	if b, err := f.h.bot(orch.LaunchPayload{Agent: "claude", Parent: "solo"}); b != nil || err != nil {
 		t.Errorf("a plain child: %+v, %v", b, err)
+	}
+}
+
+// EndHome leaves the Home chat's turn be, then opens the bot's next Home chat at once and closes the old one.
+func TestEndingAHomeChatWaitsForItsTurnThenOpensTheNext(t *testing.T) {
+	f := newBotsFixture(t)
+	l := launch.New(nil, nil, nil, nil)
+	l.Bots = launch.Bots{Store: f.h.Bots}
+	f.h.Launcher = l
+	if err := f.h.Bots.SetBotTerminal(f.qa.ID, "t-home1"); err != nil {
+		t.Fatal(err)
+	}
+	f.h.Registry.Add("home-1", "/r", "claude", nil).SetTerminal("t-home1")
+	var busy atomic.Bool
+	busy.Store(true)
+	f.h.homeBusy = func(id string) bool { return id == "home-1" && busy.Load() }
+	started, closed := make(chan proto.LaunchSpec, 1), make(chan string, 1)
+	f.h.startHome = func(spec proto.LaunchSpec) launch.Result {
+		started <- spec
+		return launch.Result{AgentID: "home-2", TerminalID: "t-home2"}
+	}
+	f.h.CloseTerminal = func(id string) { closed <- id }
+	if err := f.h.EndHome(context.Background(), f.qa.ID); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case spec := <-started:
+		t.Fatalf("a new Home chat started mid-turn: %+v", spec)
+	case id := <-closed:
+		t.Fatalf("the Home chat closed mid-turn: %s", id)
+	case <-time.After(300 * time.Millisecond):
+	}
+	busy.Store(false)
+	select {
+	case spec := <-started:
+		if spec.Bot == nil || spec.Bot.ID != f.qa.ID || spec.Bot.Kind != botstore.KindChat || !spec.Chat {
+			t.Fatalf("next Home chat = %+v", spec)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("no new Home chat opened")
+	}
+	select {
+	case id := <-closed:
+		if id != "t-home1" {
+			t.Fatalf("closed terminal %q", id)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("the old Home chat stayed open")
+	}
+	if b, _ := f.h.Bots.Bot(f.qa.ID); b.Terminal != "t-home2" {
+		t.Fatalf("the bot's Home chat is %q", b.Terminal)
+	}
+}
+
+// A hand-off through the engine opens the target bot's Home chat and sends it the turn, whose timeline item names
+// the bot that handed it over.
+func TestAHandOffOpensTheTargetsHomeAndItsItemNamesTheSender(t *testing.T) {
+	f := newBotsFixture(t)
+	l := launch.New(nil, nil, nil, nil)
+	l.Bots = launch.Bots{Store: f.h.Bots}
+	f.h.Launcher = l
+	f.h.Registry.Add("agent-pm", "/r", "claude", &promptRecorder{}).Working()
+	home := &promptRecorder{}
+	var opened atomic.Int32
+	f.h.startHome = func(spec proto.LaunchSpec) launch.Result {
+		if spec.Bot == nil || spec.Bot.ID != f.qa.ID || spec.Bot.Kind != botstore.KindChat {
+			t.Errorf("Home spec = %+v", spec)
+		}
+		opened.Add(1)
+		f.h.Registry.Add("home-qa", "/r", "claude", home).SetTerminal("t-home-qa")
+		return launch.Result{AgentID: "home-qa", TerminalID: "t-home-qa"}
+	}
+	store, err := orch.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { store.Close() })
+	e := orch.NewEngine(store, f.h)
+	t.Cleanup(e.Close)
+	f.h.SetEngine(e)
+	e.Bots, e.Refused = f.h.Hop, f.h.HopRefused
+	e.Agent = func(string) orch.AgentInfo {
+		return orch.AgentInfo{Known: true, Access: []string{"settings", "ask", "edits", "auto", "full"}, CanSteer: true}
+	}
+	e.Live = func(id string) (orch.Session, bool) {
+		a, err := f.h.Registry.Get(id)
+		if err != nil {
+			return orch.Session{}, false
+		}
+		s := a.Summary()
+		return orch.Session{ID: s.ID, Agent: s.Provider, Access: "full", Status: s.Status, Project: "/r", Cwd: s.Cwd}, true
+	}
+	if _, err := e.DispatchWait(orch.NewCommand("", orch.CmdDelegate, "agent-pm", orch.DelegatePayload{
+		Agent: "claude", Title: "Test the login form", Brief: "Test the login form on feature/login.", Bot: "QA"}), 3*time.Second); err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(3 * time.Second); len(home.prompts()) == 0 && time.Now().Before(deadline); {
+		time.Sleep(5 * time.Millisecond)
+	}
+	sent := home.prompts()
+	if opened.Load() != 1 || len(sent) != 1 {
+		t.Fatalf("Home opened %d times, got %q", opened.Load(), sent)
+	}
+	if b, _ := f.h.Bots.Bot(f.qa.ID); b.Terminal != "t-home-qa" {
+		t.Fatalf("QA's Home chat is %q", b.Terminal)
+	}
+	a, _ := f.h.Registry.Get("home-qa")
+	it, _ := a.Timeline.Apply(timeline.Event{Kind: "user", Text: sent[0]}, 1)
+	if it.Origin != orch.OriginHandoff || it.From != "PM" {
+		t.Fatalf("the hand-off's item: origin %q, from %q", it.Origin, it.From)
 	}
 }

@@ -179,6 +179,8 @@ pub(crate) struct AsideFrame {
     pub(crate) update: Update,
     pub(crate) star: Option<Entity<Star>>,
     pub(crate) menu: Option<MenuFrame>,
+    /// Bots shows its list in the aside's place: only the aside's stretch of the title bar is drawn, over the list.
+    pub(crate) head_only: bool,
 }
 
 pub(crate) enum SidebarEvent {
@@ -836,6 +838,10 @@ impl Render for Sidebar {
             .when(f.collapse, |d| d.border_b(px(0.5)).border_color(SEPARATOR))
             .children(collapse)
             .child(head);
+        if f.head_only {
+            let strip = ui::side(div()).map(|d| if f.washed { d.bg(transparent_black()) } else { d.bg(nav_fill()) });
+            return root.child(strip.w(px(f.width)).h(px(HEADER)).flex_none().px(px(8.)).flex().flex_col().child(top));
+        }
         let sections = match &f.body {
             Body::Empty(name) => name.iter().map(|n| self.empty_space(n, cx)).collect(),
             Body::Sections(s) => self.sections(s, f, cx),

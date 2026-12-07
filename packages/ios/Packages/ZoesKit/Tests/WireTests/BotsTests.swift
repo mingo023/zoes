@@ -26,14 +26,13 @@ struct BotsTests {
     /// A group keeps its members in order and its (possibly empty) GitHub identity.
     @Test("a group list decodes its members in order")
     func groupList() throws {
-        let json = #"{"type":"group.list","groups":[{"id":"team-a1b2c3","name":"Software house","project":"/Users/me/dev/pocket","template":"software-house","leadBotId":"bot-1","githubIdentity":"","members":["bot-1","bot-2"],"createdAt":1}]}"#
+        let json = #"{"type":"group.list","groups":[{"id":"team-a1b2c3","name":"Software house","project":"/Users/me/dev/pocket","template":"software-house","githubIdentity":"","members":["bot-1","bot-2"],"createdAt":1}]}"#
         let decoded = try frame(json)
         guard case .groupList(let list) = decoded.message else {
             Issue.record("not a group list: \(decoded.message)")
             return
         }
         #expect(list.groups[0].members == ["bot-1", "bot-2"])
-        #expect(list.groups[0].leadBotId == "bot-1")
         #expect(try Golden.json(decoded.encoded()) == Golden.json(Data(json.utf8)))
     }
 
@@ -52,5 +51,94 @@ struct BotsTests {
     @Test("the bots.v2 cap is pocketd's string")
     func cap() {
         #expect(Caps.botsV2 == "bots.v2")
+    }
+
+    /// A bot.update decodes only the patch fields it was sent, and encodes back to the same JSON.
+    @Test("a bot.update keeps only the patch fields it was sent")
+    func botUpdate() throws {
+        let json = #"{"type":"bot.update","id":"bu","botId":"bot-1","patch":{"model":"","allTools":true}}"#
+        let decoded = try ClientFrame.decode(Data(json.utf8))
+        guard case .botUpdate(let m) = decoded.message else {
+            Issue.record("not a bot.update: \(decoded.message)")
+            return
+        }
+        #expect(m.botId == "bot-1")
+        #expect(m.patch.model == "")
+        #expect(m.patch.allTools == true)
+        #expect(m.patch.name == nil)
+        #expect(try Golden.json(decoded.encoded()) == Golden.json(Data(json.utf8)))
+    }
+
+    /// A draft list holds each kind and the bot accept made.
+    @Test("a draft list decodes a skill draft and an accepted bot draft")
+    func draftList() throws {
+        let json = #"{"type":"draft.list","drafts":[{"id":"drf-1","kind":"skill","proposerBotId":"bot-1","status":"open","why":"asked twice","skill":{"name":"weekly-report","body":"x"},"createdAt":1,"expiresAt":2},{"id":"drf-3","kind":"bot","proposerBotId":"bot-1","status":"accepted","bot":{"name":"Scout","soul":"","skills":[],"connectors":[]},"result":{"botIds":["bot-3"]},"createdAt":1,"expiresAt":2}]}"#
+        let decoded = try frame(json)
+        guard case .draftList(let list) = decoded.message else {
+            Issue.record("not a draft list: \(decoded.message)")
+            return
+        }
+        #expect(list.drafts.map(\.kind) == ["skill", "bot"])
+        #expect(list.drafts[1].bot?.name == "Scout")
+        #expect(list.drafts[1].result?.botIds == ["bot-3"])
+        #expect(try Golden.json(decoded.encoded()) == Golden.json(Data(json.utf8)))
+    }
+
+    /// group.open is gone: groups no longer open a lead's chat, so the verb is an unknown message type.
+    @Test("a group.open frame no longer decodes")
+    func groupOpenGone() {
+        #expect(throws: (any Error).self) { try ClientFrame.decode(Data(#"{"type":"group.open","id":"go","groupId":"grp-1"}"#.utf8)) }
+    }
+
+    /// A file answer keeps its request id on the frame and its revision, "" for a file not made yet.
+    @Test("a bot file decodes its content and revision")
+    func botFile() throws {
+        let json = #"{"type":"bot.file","id":"r2","botId":"bot-1","path":"skills/seo/SKILL.md","content":"","revision":""}"#
+        let decoded = try frame(json)
+        guard case .botFile(let file) = decoded.message else {
+            Issue.record("not a bot file: \(decoded.message)")
+            return
+        }
+        #expect(decoded.id == "r2")
+        #expect(file.revision == "")
+        #expect(try Golden.json(decoded.encoded()) == Golden.json(Data(json.utf8)))
+    }
+
+    /// A bot in the list carries its avatar and whether its first-run setup is still ahead.
+    @Test("a bot decodes its avatar and first run")
+    func botAvatarAndFirstRun() throws {
+        let bot = try JSONDecoder().decode(BotInfo.self, from: Data(#"{"id":"bot-3","name":"SEO watcher","access":"ask","avatar":"🔎","firstRun":true,"createdAt":3}"#.utf8))
+        #expect(bot.avatar == "🔎")
+        #expect(bot.firstRun == true)
+    }
+
+    /// summary.bot carries the bot id; a session saved before bots had ids has none.
+    @Test("summary.bot carries the bot id")
+    func summaryBotId() throws {
+        let bot = try JSONDecoder().decode(Bot.self, from: Data(#"{"role":"pm","name":"PM","team":"team-a1b2c3","botId":"bot-1"}"#.utf8))
+        #expect(bot.botId == "bot-1")
+        let old = try JSONDecoder().decode(Bot.self, from: Data(#"{"role":"pm","name":"PM"}"#.utf8))
+        #expect(old.botId == nil)
+    }
+
+    /// A bot.connector.set keeps its config as JSON and its secrets as text, and encodes back to the same JSON.
+    @Test("a bot.connector.set round-trips its config and secrets")
+    func connectorSet() throws {
+        let json = #"{"type":"bot.connector.set","id":"cs","botId":"bot-1","name":"linear","config":{"type":"http","url":"https://mcp.linear.app/mcp","headers":{"Authorization":"{{secret:TOKEN}}"}},"secrets":{"TOKEN":"Bearer lin_123"}}"#
+        let decoded = try ClientFrame.decode(Data(json.utf8))
+        guard case .botConnectorSet(let m) = decoded.message else {
+            Issue.record("not a bot.connector.set: \(decoded.message)")
+            return
+        }
+        #expect(m.botId == "bot-1")
+        #expect(m.name == "linear")
+        #expect(m.secrets == ["TOKEN": "Bearer lin_123"])
+        #expect(try Golden.json(decoded.encoded()) == Golden.json(Data(json.utf8)))
+    }
+
+    @Test("a bot lists its connectors by name")
+    func botConnectors() throws {
+        let bot = try JSONDecoder().decode(BotInfo.self, from: Data(#"{"id":"b","name":"PM","access":"ask","createdAt":1,"connectors":["linear"]}"#.utf8))
+        #expect(bot.connectors == ["linear"])
     }
 }

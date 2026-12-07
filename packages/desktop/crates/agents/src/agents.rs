@@ -3,6 +3,7 @@
 mod golden;
 
 pub mod automations;
+pub mod bots;
 pub mod catalogs;
 pub mod cloud;
 pub mod delegations;
@@ -42,7 +43,7 @@ pub use summary::{Bot, Goal, GoalStatus, ListedModel, ModelSetting, Recap, Summa
 
 use automations::Automations;
 use caps::{
-    ACCESS_CAP, AUTOMATIONS_CAP, BOARD_CAP, BOTS_CAP, CLOUD_CAP, FORK_CAP, HOSTS_CAP, LOCALS_CAP, NAMES_CAP, OPEN_CAP, ORCHESTRATOR_CAP, PAIR_CAP,
+    ACCESS_CAP, AUTOMATIONS_CAP, BOARD_CAP, BOTS_CAP, BOTS_V2_CAP, CLOUD_CAP, FORK_CAP, HOSTS_CAP, LOCALS_CAP, NAMES_CAP, OPEN_CAP, ORCHESTRATOR_CAP, PAIR_CAP,
     REGISTRY_CAP, SETTINGS_CAP, WORKTREES_CAP,
 };
 use delegations::Delegations;
@@ -83,6 +84,8 @@ pub struct Agents {
     pub board: Arc<Board>,
     /// This Mac's Software house teams, from its pocketd's `team.list`.
     pub teams: Arc<Vec<teams::Team>>,
+    /// This Mac's generic bots, groups, drafts and templates, from its pocketd's bots.v2 lists.
+    pub bots: Arc<bots::Roster>,
     pub delegations: Delegations,
     pub queues: Queues,
     /// The pocketds that hold sessions' queues: this Mac's as "", a host's by its id.
@@ -231,6 +234,14 @@ impl Agents {
             }
             Event::Board { tickets, limit } => self.board = Arc::new(Board { tickets, limit }),
             Event::Teams(teams) if source.is_none() => self.teams = Arc::new(teams),
+            Event::BotList(list) if source.is_none() => Arc::make_mut(&mut self.bots).bots = list,
+            Event::GroupList(list) if source.is_none() => Arc::make_mut(&mut self.bots).groups = list,
+            Event::DraftList(list) if source.is_none() => Arc::make_mut(&mut self.bots).drafts = list,
+            Event::TemplateList(list) if source.is_none() => Arc::make_mut(&mut self.bots).templates = list,
+            Event::BotSkills { bot, skills } if source.is_none() => _ = Arc::make_mut(&mut self.bots).skills.insert(bot, skills),
+            Event::BotFile { file, .. } if source.is_none() => {
+                _ = Arc::make_mut(&mut self.bots).files.insert((file.bot_id.clone(), file.path.clone()), file);
+            }
             Event::Delegations { agent, items } => self.delegations.replace(&agent, items),
             Event::Delegated { agent, delegation } => self.delegations.update(&agent, delegation),
             Event::Queue { agent, entries } => self.queues.replace(&agent, entries),
@@ -238,6 +249,14 @@ impl Agents {
             | Event::BoardError(_)
             | Event::Teams(_)
             | Event::TeamError(_)
+            | Event::BotList(_)
+            | Event::GroupList(_)
+            | Event::DraftList(_)
+            | Event::TemplateList(_)
+            | Event::BotSkills { .. }
+            | Event::BotFile { .. }
+            | Event::BotDone(_)
+            | Event::BotError(_)
             | Event::PromptFailed { .. }
             | Event::PromptState { .. }
             | Event::InterruptFailed { .. }
@@ -435,6 +454,11 @@ impl Agents {
     /// pocketd keeps Software house teams and takes their messages.
     pub fn bots_offered(&self) -> bool {
         self.caps.iter().any(|c| c == BOTS_CAP)
+    }
+
+    /// pocketd keeps generic bots and groups (bots.v2) and takes their messages.
+    pub fn bots_v2_offered(&self) -> bool {
+        self.caps.iter().any(|c| c == BOTS_V2_CAP)
     }
 
     pub fn cloud_offered(&self) -> bool {
@@ -822,6 +846,22 @@ mod tests {
         a.apply(Event::Teams(vec![team("team-a")]));
         a.apply_from(Some("devbox"), Event::Teams(vec![team("team-b")]));
         assert_eq!(a.teams.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(), ["team-a"]);
+    }
+
+    #[test]
+    fn bots_v2_lists_wait_for_the_cap_and_only_this_macs_count() {
+        let bot = |id: &str| bots::BotInfo { id: id.into(), ..Default::default() };
+        let mut a = Agents::default();
+        assert!(!a.bots_v2_offered());
+        a.apply(Event::Connected { scopes: vec![], caps: vec!["bots.v2".into()], version: String::new() });
+        assert!(a.bots_v2_offered());
+        a.apply(Event::BotList(vec![bot("bot-a")]));
+        a.apply_from(Some("devbox"), Event::BotList(vec![bot("bot-b")]));
+        a.apply(Event::BotSkills { bot: "bot-a".into(), skills: vec![bots::Skill { name: "deploy".into(), ..Default::default() }] });
+        a.apply(Event::BotFile { request: "botreq-1".into(), file: bots::BotFile { bot_id: "bot-a".into(), path: "SOUL.md".into(), ..Default::default() } });
+        assert_eq!(a.bots.bots.iter().map(|b| b.id.as_str()).collect::<Vec<_>>(), ["bot-a"]);
+        assert_eq!(a.bots.skills["bot-a"][0].name, "deploy");
+        assert!(a.bots.files.contains_key(&("bot-a".to_string(), "SOUL.md".to_string())));
     }
 
     #[test]

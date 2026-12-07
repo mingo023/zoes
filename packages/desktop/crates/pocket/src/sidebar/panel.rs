@@ -1,3 +1,5 @@
+use crate::bot_home::logic::BotSide;
+use crate::bot_home::{Activity, Connectors, Files};
 use crate::desktop::Desktop;
 use crate::desktop::chrome::{Column, HEADER, SEAM, Side, drag_area, seam_handle_in};
 use crate::explorer::Explorer;
@@ -84,22 +86,29 @@ impl Desktop {
 
     fn panel_frame(&self, cx: &App) -> PanelFrame {
         let open = self.sidebar.read(cx).panel_open();
+        let bot = self.bot_home_bot(cx);
         PanelFrame {
             open,
             width: self.width(Column::Sessions, OPEN),
             shown: self.sidebar.read(cx).panel.at() > 0.,
             seam: open && self.overlay.is_none(),
-            title: self.place(cx).map(|t| self.place_name(&t)).or_else(|| self.project.as_deref().map(|p| self.repo_name(p))).unwrap_or_default(),
+            add: bot.is_none(),
+            title: match bot {
+                Some(bot) => bot.name,
+                None => self.place(cx).map(|t| self.place_name(&t)).or_else(|| self.project.as_deref().map(|p| self.repo_name(p))).unwrap_or_default(),
+            },
         }
     }
 
     fn sync_panel(&mut self, cx: &mut Context<Self>) {
         let frame = self.panel_frame(cx);
-        let body = frame.shown.then(|| match self.side {
-            Side::Sessions => PanelBody::Sessions(self.sessions_view(cx)),
-            Side::Explorer => PanelBody::Explorer(self.explorer_view(cx)),
-            Side::Changes => PanelBody::Changes(self.changes_list(cx)),
-            Side::PullRequest => PanelBody::PullRequest(self.pr.clone()),
+        let bot = self.bot_home_bot(cx);
+        let body = frame.shown.then(|| match (bot, self.side) {
+            (Some(bot), _) => self.sync_bot_panel(&bot, cx),
+            (None, Side::Sessions) => PanelBody::Sessions(self.sessions_view(cx)),
+            (None, Side::Explorer) => PanelBody::Explorer(self.explorer_view(cx)),
+            (None, Side::Changes) => PanelBody::Changes(self.changes_list(cx)),
+            (None, Side::PullRequest) => PanelBody::PullRequest(self.pr.clone()),
         });
         self.sidebar.read(cx).panel_view.clone().update(cx, |p, cx| p.set(frame, body, cx));
     }
@@ -120,12 +129,16 @@ impl Desktop {
             waiting: self.sessions_matching("", cx).iter().any(|c| c.status == Status::NeedsYou),
             changed: self.repo(cx).map_or(0, |r| r.files.len()),
             pr: pr.map(|pr| (glyph(pr).1, pr_wants_you(pr))),
+            bot: self.bot_home_bot(cx).map(|b| (self.bot_screens.bot_home.side, self.bot_needs(&b))),
         };
         self.sidebar.read(cx).panel_rail.clone().update(cx, |r, cx| r.set(frame, cx));
     }
 
-    pub(crate) fn on_panel_rail_event(&mut self, _: &Entity<PanelRail>, PanelRailEvent::Pick(side): &PanelRailEvent, _: &mut Window, cx: &mut Context<Self>) {
-        self.pick_side(*side, cx);
+    pub(crate) fn on_panel_rail_event(&mut self, _: &Entity<PanelRail>, ev: &PanelRailEvent, _: &mut Window, cx: &mut Context<Self>) {
+        match *ev {
+            PanelRailEvent::Pick(side) => self.pick_side(side, cx),
+            PanelRailEvent::PickBot(side) => self.pick_bot_side(side, cx),
+        }
     }
 }
 
@@ -135,6 +148,8 @@ pub(crate) struct PanelFrame {
     pub(crate) width: f32,
     pub(crate) shown: bool,
     pub(crate) seam: bool,
+    /// The header's "+" (a new session); off on Bot Home, whose header carries the bot's settings gear.
+    pub(crate) add: bool,
     pub(crate) title: String,
 }
 
@@ -144,6 +159,10 @@ pub(crate) enum PanelBody {
     Explorer(Entity<Explorer>),
     Changes(Entity<Changes>),
     PullRequest(Entity<PrSide>),
+    BotActivity(Entity<Activity>),
+    BotConnectors(Entity<Connectors>),
+    BotFiles(Entity<Files>),
+    BotSettings(Entity<crate::bot_settings::BotSettings>),
 }
 
 #[derive(Clone, Copy)]
@@ -163,6 +182,11 @@ fn panel_chrome(f: &PanelFrame, body: Option<AnyElement>, cx: &mut Context<Panel
         })
     });
     let add = icon_button_sized("column-add", "plus", 28., TEXT_2).on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(PanelEvent::NewSession)));
+    let gear = (!f.add).then(|| {
+        let b = ui::icon_button("bot-home-settings", "settings")
+            .on_click(|_: &ClickEvent, window, cx| window.dispatch_action(Box::new(crate::bots::list::BotSettings), cx));
+        crate::sidebar::rail::tipped(b, "Bot settings")
+    });
     let header = div()
         .pl(px(18.))
         .pr(px(12.))
@@ -182,7 +206,7 @@ fn panel_chrome(f: &PanelFrame, body: Option<AnyElement>, cx: &mut Context<Panel
             .overflow_hidden()
             .border_l(px(0.5))
             .border_color(SEPARATOR)
-            .child(drag_area(header.child(add)).h(px(HEADER)).flex_none().border_b(px(0.5)).border_color(SEPARATOR))
+            .child(drag_area(header.children(f.add.then_some(add)).children(gear)).h(px(HEADER)).flex_none().border_b(px(0.5)).border_color(SEPARATOR))
             .child(body)
     });
     div()
@@ -221,6 +245,10 @@ impl Render for Panel {
             PanelBody::Explorer(e) => e.clone().into_any_element(),
             PanelBody::Changes(e) => e.clone().into_any_element(),
             PanelBody::PullRequest(e) => e.clone().into_any_element(),
+            PanelBody::BotActivity(e) => e.clone().into_any_element(),
+            PanelBody::BotConnectors(e) => e.clone().into_any_element(),
+            PanelBody::BotFiles(e) => e.clone().into_any_element(),
+            PanelBody::BotSettings(e) => e.clone().into_any_element(),
         });
         let chrome = panel_chrome(frame, body, cx);
         root.child(chrome)
@@ -229,6 +257,7 @@ impl Render for Panel {
 
 pub(crate) enum PanelRailEvent {
     Pick(Side),
+    PickBot(BotSide),
 }
 
 impl EventEmitter<PanelRailEvent> for PanelRail {}
@@ -240,6 +269,13 @@ pub(crate) struct PanelRailFrame {
     waiting: bool,
     changed: usize,
     pr: Option<(Token, bool)>,
+    /// On Bot Home: the shown tab and the count of what needs the owner.
+    bot: Option<(BotSide, usize)>,
+}
+
+/// The count a Bot Home rail icon carries: what needs the owner, on Activity only.
+fn bot_badge(side: BotSide, needs: usize) -> Option<usize> {
+    (side == BotSide::Activity && needs > 0).then_some(needs)
 }
 
 /// The rail at the window's right edge: an icon per side, each opening the panel on it or closing it when shown.
@@ -261,19 +297,40 @@ impl Render for PanelRail {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let root = div().size_full().flex().flex_col();
         let Some(f) = self.frame.as_ref() else { return root };
-        let sides = [(Side::Sessions, "sessions"), (Side::Explorer, "explorer"), (Side::Changes, "branch"), (Side::PullRequest, "github")];
-        let sides = sides.into_iter().enumerate().map(|(i, (side, name))| {
-            let active = f.open && f.side == side;
-            let button = match f.pr.map(|(color, _)| color).filter(|_| side == Side::PullRequest) {
-                Some(color) => rail_slot(("panel-side", i), active).child(icon(name, 17., color)),
-                None => rail_button(("panel-side", i), name, active),
-            };
-            button
-                .when(side == Side::Sessions && f.waiting, |d| d.child(ui::dot(6., WAITING_DOT).absolute().top(px(5.)).right(px(5.))))
-                .when(side == Side::Changes && f.changed > 0, |d| d.child(changes_badge(f.changed)))
-                .when(side == Side::PullRequest && f.pr.is_some_and(|(_, wants)| wants), |d| d.child(ui::dot(6., FAILED).absolute().top(px(5.)).right(px(5.))))
-                .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(PanelRailEvent::Pick(side))))
-        });
+        let sides: Vec<AnyElement> = match f.bot {
+            Some((shown, needs)) => BotSide::ALL
+                .into_iter()
+                .enumerate()
+                .map(|(i, (side, name, _))| {
+                    rail_button(("bot-side", i), name, f.open && shown == side)
+                        .children(bot_badge(side, needs).map(|n| ui::count_badge(n).top(px(-3.)).right(px(-3.))))
+                        .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(PanelRailEvent::PickBot(side))))
+                        .into_any_element()
+                })
+                .collect(),
+            None => {
+                let sides = [(Side::Sessions, "sessions"), (Side::Explorer, "explorer"), (Side::Changes, "branch"), (Side::PullRequest, "github")];
+                sides
+                    .into_iter()
+                    .enumerate()
+                    .map(|(i, (side, name))| {
+                        let active = f.open && f.side == side;
+                        let button = match f.pr.map(|(color, _)| color).filter(|_| side == Side::PullRequest) {
+                            Some(color) => rail_slot(("panel-side", i), active).child(icon(name, 17., color)),
+                            None => rail_button(("panel-side", i), name, active),
+                        };
+                        button
+                            .when(side == Side::Sessions && f.waiting, |d| d.child(ui::dot(6., WAITING_DOT).absolute().top(px(5.)).right(px(5.))))
+                            .when(side == Side::Changes && f.changed > 0, |d| d.child(changes_badge(f.changed)))
+                            .when(side == Side::PullRequest && f.pr.is_some_and(|(_, wants)| wants), |d| {
+                                d.child(ui::dot(6., FAILED).absolute().top(px(5.)).right(px(5.)))
+                            })
+                            .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(PanelRailEvent::Pick(side))))
+                            .into_any_element()
+                    })
+                    .collect()
+            }
+        };
         root.child(
             drag_area(div().bg(SIDE))
                 .w(px(RAIL_WIDTH))
@@ -293,7 +350,8 @@ impl Render for PanelRail {
 
 #[cfg(test)]
 mod tests {
-    use super::{MAX, MIN, edge_width, rail_pick};
+    use super::{MAX, MIN, bot_badge, edge_width, rail_pick};
+    use crate::bot_home::logic::BotSide;
     use crate::desktop::chrome::Side;
 
     #[test]
@@ -309,5 +367,13 @@ mod tests {
             rail_pick(Side::Explorer, false, Side::Explorer),
         ];
         assert_eq!(got, [(Side::Explorer, true), (Side::Explorer, false), (Side::Explorer, true)]);
+    }
+
+    #[test]
+    fn only_the_activity_tab_carries_the_count_of_what_needs_you() {
+        assert_eq!(bot_badge(BotSide::Activity, 3), Some(3));
+        assert_eq!(bot_badge(BotSide::Activity, 0), None);
+        assert_eq!(bot_badge(BotSide::Files, 3), None);
+        assert_eq!(bot_badge(BotSide::Connectors, 3), None);
     }
 }

@@ -57,6 +57,9 @@ pub struct Automation {
     pub webhook: bool,
     #[serde(default)]
     pub webhook_url: String,
+    /// The bot this automation runs as (bots.v2), empty for one of no bot.
+    #[serde(default)]
+    pub bot_id: String,
 }
 
 #[derive(Deserialize, Clone, Copy, Debug, PartialEq)]

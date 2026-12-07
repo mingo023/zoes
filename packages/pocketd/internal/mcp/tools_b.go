@@ -67,10 +67,10 @@ func groupB() []Tool {
 			Run:         threadUpdate},
 		{Name: "schedule_task", Group: "B",
 			Description: "Create or update a schedule: an Automation that runs a prompt on a schedule or a local webhook. Bound to a session, it posts there. enabled false pauses it. " +
-				"From a bot, it runs as that bot (or as bot, a member of a group it is in) and is saved paused until the user turns it on; a bot changes only the schedules it made.",
+				"From a bot, it runs as that bot (or as bot, any bot on the host) and is saved paused until the user turns it on; a bot changes only the schedules it made.",
 			Schema: `{"type":"object","required":["prompt"],"properties":{"id":{"type":"string"},"name":{"type":"string"},"prompt":{"type":"string"},"agent":{"type":"string"},"schedule":{"type":"object","required":["kind"],"properties":{"kind":{"type":"string","enum":["days","interval"]},"days":{"type":"array","items":{"type":"integer","minimum":0,"maximum":6},"description":"days only: 0 is Sunday, 6 is Saturday."},"time":{"type":"string","description":"days only: HH:MM, 24-hour, this Mac's local time."},"everyMin":{"type":"integer","minimum":5,"maximum":10080,"description":"interval only: minutes between runs."}},"description":"days: on the listed days of the week at time. interval: every everyMin minutes. Leave it out only with webhook true."},` +
 				`"bindToThisSession":{"type":"boolean"},"webhook":{"type":"boolean"},"webhookSecret":{"type":"string"},"enabled":{"type":"boolean"},` +
-				`"bot":{"type":"string","description":"Bots only: the name of a member of a group you are in, to run the schedule as; omitted runs it as you."}}}`,
+				`"bot":{"type":"string","description":"Bots only: the name of any bot on this host (list_bots names them), to run the schedule as; omitted runs it as you."}}}`,
 			Run: scheduleTask},
 		{Name: "list_scheduled_tasks", Group: "B",
 			Description: "List schedules (Automations), with who made each.",
@@ -335,8 +335,8 @@ func schedule(c *Call, s Schedules, id string) (proto.Automation, error) {
 }
 
 // scheduleBot is who a schedule call acts for: caller, the bot the calling session runs as ("" for a session that
-// is no bot), and as, the bot a schedule it makes runs as: the caller, or name, a member of a group it is in. A
-// session shown as a bot whose run can't be found is refused, never taken for a plain one.
+// is no bot), and as, the bot a schedule it makes runs as: the caller, or name, any bot on the host. A session
+// shown as a bot whose run can't be found is refused, never taken for a plain one.
 func scheduleBot(c *Call, name string) (caller, as string, err error) {
 	var hop orch.Hop
 	if e := c.Host.Engine(); e != nil && e.Bots != nil {
@@ -351,10 +351,10 @@ func scheduleBot(c *Call, name string) (caller, as string, err error) {
 		return "", "", nil
 	case name == "":
 		return hop.Caller.BotID, hop.Caller.BotID, nil
-	case hop.Target == "" || hop.Err != nil && hop.Err.Code == botstore.CodeNotAMember:
-		// A chain refusal doesn't apply: a schedule's run starts a chain of its own.
-		return "", "", fail(botstore.CodeNotAMember, name+" is no member of a group this bot is in")
+	case hop.Target == "":
+		return "", "", fail(proto.CodeUnknownBot, "No bot on this host is named "+name+"; list_bots names them")
 	}
+	// A hand-off refusal doesn't apply: a schedule's run starts on its own, when it is due.
 	return hop.Caller.BotID, hop.Target, nil
 }
 

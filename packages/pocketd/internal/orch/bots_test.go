@@ -1,10 +1,13 @@
 package orch
 
 import (
+	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 
 	"pocketd/internal/botstore"
+	"pocketd/internal/proto"
 )
 
 // A task's bot id survives closing and reopening orchestrator.db, beside the role an older task kept.
@@ -47,28 +50,107 @@ func TestATaskThatIsNoBotsReadsAnEmptyBotID(t *testing.T) {
 	}
 }
 
-// botState is a PM bot's session mid-turn whose run sits depth hops below its chain's root.
+// botState is a PM bot's session mid-turn whose run sits depth hops below its chain's root. Its Home chat runs in the
+// bot's own folder, and its project (where its workers go) comes with the hop.
 func botState(depth int, chain ...string) State {
 	st := parentState("working", 0)
 	st.Session.Bot = "pm"
+	st.Session.Project, st.Session.Cwd = "/state/bots/bot_pm", "/state/bots/bot_pm"
 	st.Target = agents("claude")
-	st.Hop = Hop{Caller: &botstore.Run{ID: "run_pm", BotID: chain[len(chain)-1], Kind: botstore.KindChat, Chain: chain, Depth: depth}, Root: "root-agent"}
+	st.Hop = Hop{Caller: &botstore.Run{ID: "run_pm", BotID: chain[len(chain)-1], Kind: botstore.KindChat, Chain: chain, Depth: depth},
+		Root: "root-agent", Project: "/work/site"}
 	return st
 }
 
-// A hand-off to a member starts a child that runs as that member's bot id, under the caller.
-func TestABotHandsWorkToAMemberAsThatBot(t *testing.T) {
+// A hand-off to any bot on the host, in a group with the caller or not, goes to that bot's Home chat: no new session,
+// no access stepped down from the caller's, and a turn that names who sent it.
+func TestAHandOffToABotOutsideTheCallersGroupsGoesToItsHomeChat(t *testing.T) {
 	st := botState(0, "bot_pm")
-	st.Hop.Target, st.Hop.Group = "bot_qa", "grp_1"
-	d, err := decide(st, NewCommand("c", CmdDelegate, "p", DelegatePayload{Agent: "claude", Brief: "Test the login form", Bot: "QA"}))
+	st.Hop.Target, st.Hop.From = "bot_seo", "PM"
+	d, err := decide(st, NewCommand("c", CmdDelegate, "p", DelegatePayload{Agent: "claude", Brief: "Audit the landing page", Title: "Audit", Bot: "SEO"}))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := d.Delegations[0]; got.BotID != "bot_qa" || got.Bot != "QA" {
-		t.Errorf("task = %+v, want it run as bot_qa", got)
+	got := d.Delegations[0]
+	if got.BotID != "bot_seo" || !got.Home() || got.Status != TaskStarting || got.Access != "" {
+		t.Errorf("task = %+v, want a Home hand-off to bot_seo in the bot's own mode", got)
 	}
-	if p := launchPayload(t, d.Effects[0]); p.BotID != "bot_qa" || p.Agent != "claude" || p.Parent != "p" || p.Project != "proj" || p.Cwd != "/r" {
-		t.Errorf("launch = %+v", p)
+	if len(d.Effects) != 1 || d.Effects[0].Kind != EffHandoff {
+		t.Fatalf("effects = %+v, want one %s", d.Effects, EffHandoff)
+	}
+	var p HandoffPayload
+	json.Unmarshal(d.Effects[0].Payload, &p)
+	if p.BotID != "bot_seo" || p.Parent != "p" || p.TaskID != got.TaskID || !strings.Contains(p.Brief, "Hand-off from PM") || !strings.Contains(p.Brief, "Audit the landing page") {
+		t.Errorf("hand-off = %+v", p)
+	}
+}
+
+// A session that is no bot hands work to a bot the same way, even past the session depth plain children keep.
+func TestASessionThatIsNoBotHandsWorkToABot(t *testing.T) {
+	st := parentState("working", 3)
+	st.Target = agents("claude")
+	st.Hop = Hop{Target: "bot_qa"}
+	d, err := decide(st, NewCommand("c", CmdDelegate, "p", DelegatePayload{Agent: "claude", Brief: "Test the form", Bot: "QA"}))
+	if err != nil || !d.Delegations[0].Home() || d.Effects[0].Kind != EffHandoff {
+		t.Fatalf("a plain session's hand-off: %+v, %v", d.Delegations, err)
+	}
+}
+
+// Depth is recorded on the task and never capped: one below the hand-off whose turn the caller is in.
+func TestAHandOffRecordsItsDepthWithNoCap(t *testing.T) {
+	st := botState(0, "bot_pm")
+	st.Hop.Target = "bot_qa"
+	st.HandedDepth = 41
+	d, err := decide(st, NewCommand("c", CmdDelegate, "p", DelegatePayload{Agent: "claude", Brief: "x", Bot: "QA"}))
+	if err != nil || d.Delegations[0].Depth != 42 {
+		t.Fatalf("depth = %+v, %v; want 42 and no refusal", d.Delegations, err)
+	}
+	st.HandedDepth = 0
+	st.Session.Depth = 2
+	if d, err := decide(st, NewCommand("c", CmdDelegate, "p", DelegatePayload{Agent: "claude", Brief: "x", Bot: "QA"})); err != nil || d.Delegations[0].Depth != 3 {
+		t.Fatalf("a turn that is no hand-off's: %+v, %v; want the session's depth + 1", d.Delegations, err)
+	}
+}
+
+// The Home chat it found is no child of the caller: no lineage, and the hand-off's turn goes to it as a message
+// that queues behind a busy turn. A task cancelled while the Home opened sends nothing and closes nothing.
+func TestAHandOffThatFoundItsHomeSendsItTheTurnAndWritesNoLineage(t *testing.T) {
+	task := Delegation{TaskID: "task_1", ParentID: "p", BotID: "bot_qa", Isolation: IsolationHome, Status: TaskStarting}
+	st := parentState("working", 0)
+	st.Task = &task
+	d, err := decide(st, NewCommand("c", CmdDelegateStarted, "p", TaskPayload{TaskID: "task_1", ChildID: "home-qa", Brief: "Hand-off from PM"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(d.Lineage) != 0 || len(d.Effects) != 0 || d.Delegations[0].ChildID != "home-qa" || d.Delegations[0].Status != TaskWorking {
+		t.Fatalf("decision = %+v", d)
+	}
+	var p SendPayload
+	json.Unmarshal(d.Follow[0].Payload, &p)
+	if f := d.Follow[0]; f.Kind != CmdMessageSend || f.Session != "home-qa" || p.Origin != OriginHandoff || p.Text != "Hand-off from PM" || len(p.Refs) != 1 || p.Refs[0] != "task_1" {
+		t.Fatalf("follow = %+v %+v", d.Follow[0], p)
+	}
+	task.Status = TaskCancelled
+	if d, err := decide(st, NewCommand("c2", CmdDelegateStarted, "p", TaskPayload{TaskID: "task_1", ChildID: "home-qa"})); err != nil || len(d.Effects) != 0 || len(d.Follow) != 0 || len(d.Lineage) != 0 {
+		t.Fatalf("a hand-off cancelled meanwhile: %+v, %v", d, err)
+	}
+}
+
+// task_cancel on a hand-off marks the task: the Home chat's turn is never interrupted, and only a hand-off still
+// queued there is withdrawn.
+func TestCancellingAHandOffDoesNotInterruptTheHomeChat(t *testing.T) {
+	task := Delegation{TaskID: "task_1", ParentID: "p", ChildID: "home-qa", BotID: "bot_qa", Isolation: IsolationHome, Status: TaskWorking}
+	st := parentState("working", 0)
+	st.Task, st.Subtree = &task, []Delegation{task}
+	d, err := decide(st, NewCommand("c", CmdDelegateCancel, "p", TaskPayload{TaskID: "task_1"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if hasEffect(d, EffInterrupt) || hasEffect(d, EffClose) || d.Delegations[0].Status != TaskCancelled {
+		t.Fatalf("decision = %+v", d)
+	}
+	if f := d.Follow[0]; f.Kind != CmdQueueCancelRefs || f.Session != "home-qa" {
+		t.Fatalf("follow = %+v, want the queued hand-off withdrawn", f)
 	}
 }
 
@@ -85,9 +167,10 @@ func TestABotThatNamesNoMemberStartsAWorker(t *testing.T) {
 	}
 }
 
-// Every refusal of the chain check fails the call with its own code, names the target, and launches nothing.
+// Every refusal of the chain check (a worker handing on, a paused bot, the caller itself, an unknown name) fails the
+// call with its own code, names the target, and launches nothing.
 func TestAHopTheChainCheckRefusesFailsWithItsCode(t *testing.T) {
-	for _, code := range []string{botstore.CodeNotAMember, botstore.CodeChainLoop, botstore.CodeChainTooDeep} {
+	for _, code := range []string{botstore.CodeChainTooDeep, botstore.CodeBotPaused, botstore.CodeSelfHandoff, botstore.CodeUnknownBot} {
 		st := botState(1, "bot_pm", "bot_tl")
 		st.Hop.Err = &botstore.HopError{Code: code, From: "Tech lead", To: "PM"}
 		d, err := decide(st, NewCommand("c", CmdDelegate, "p", DelegatePayload{Agent: "claude", Brief: "x", Bot: "PM"}))
@@ -109,11 +192,11 @@ func TestABotSessionWithNoRunRecordHandsNothingOn(t *testing.T) {
 	}
 }
 
-// A session that is no bot names no bot; "dev" still starts a plain child for one release.
-func TestASessionThatIsNoBotNamesNoBot(t *testing.T) {
+// A session that is no bot on a host with no bot store names no bot; "dev" still starts a plain child for one release.
+func TestASessionThatIsNoBotNamesNoBotWhereThereAreNone(t *testing.T) {
 	st := parentState("working", 0)
 	st.Target = agents("claude")
-	if _, err := decide(st, NewCommand("c", CmdDelegate, "p", DelegatePayload{Agent: "claude", Brief: "x", Bot: "QA"})); AsFailure(err) == nil || AsFailure(err).Code != botstore.CodeNotAMember {
+	if _, err := decide(st, NewCommand("c", CmdDelegate, "p", DelegatePayload{Agent: "claude", Brief: "x", Bot: "QA"})); AsFailure(err) == nil || AsFailure(err).Code != botstore.CodeUnknownBot {
 		t.Fatalf("a plain session naming QA: %v", err)
 	}
 	d, err := decide(st, NewCommand("c", CmdDelegate, "p", DelegatePayload{Agent: "claude", Brief: "x", Bot: "dev"}))
@@ -135,7 +218,7 @@ func TestABotAndItsWorkersRunOnClaudeHereOnly(t *testing.T) {
 	}
 }
 
-// A bot chain is capped by the chain check, not by the three session levels plain sessions keep.
+// A bot's hand-offs are not capped by the three session levels plain sessions keep.
 func TestABotChainIsNotCappedBySessionDepth(t *testing.T) {
 	st := botState(3, "bot_a", "bot_b", "bot_c", "bot_pm")
 	st.Session.Depth = 3
@@ -150,10 +233,11 @@ func TestABotChainIsNotCappedBySessionDepth(t *testing.T) {
 	}
 }
 
-// A bot in no project must name the repo, and the task then runs there, also when it is launched later.
+// A bot in no project must name the repo, and the task then runs there, also when it is launched later. The folder its
+// Home chat runs in is no project, so it never stands in for one.
 func TestABotInNoProjectNamesTheRepo(t *testing.T) {
 	st := botState(0, "bot_pm")
-	st.Session.Project, st.Session.Cwd = "", ""
+	st.Hop.Project = ""
 	if _, err := decide(st, NewCommand("c", CmdDelegate, "p", DelegatePayload{Agent: "claude", Brief: "x"})); AsFailure(err) == nil || AsFailure(err).Code != CodeInvalid || !strings.Contains(AsFailure(err).Message, "project") {
 		t.Fatalf("a bot in no project naming none: %v", err)
 	}
@@ -164,8 +248,68 @@ func TestABotInNoProjectNamesTheRepo(t *testing.T) {
 	if got := d.Delegations[0]; got.HostProject != "/work/site" || got.Isolation != "worktree" {
 		t.Errorf("task = %+v", got)
 	}
-	if p := launchPayload(t, launchEffect(d.Delegations[0], *st.Session)); p.Project != "/work/site" || p.Cwd != "" || p.Checkout != "worktree" {
+	if p := launchPayload(t, launchEffect(d.Delegations[0], *st.Session, true)); p.Project != "/work/site" || p.Cwd != "" || p.Checkout != "worktree" {
 		t.Errorf("launch = %+v", p)
+	}
+}
+
+// A bot that names no project sends its worker to its own project, not to the folder its Home chat runs in, and the
+// task records it, so a worker launched later from the queue goes to the same repo.
+func TestABotsWorkerGoesToTheBotsProjectNotTheFolderItsChatRunsIn(t *testing.T) {
+	st := botState(0, "bot_pm")
+	d, err := decide(st, NewCommand("c", CmdDelegate, "p", DelegatePayload{Agent: "claude", Brief: "Build the form"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := d.Delegations[0]; got.HostProject != "/work/site" || got.Isolation != "worktree" {
+		t.Fatalf("task = %+v, want the bot's project and its own worktree", got)
+	}
+	if p := launchPayload(t, d.Effects[0]); p.Project != "/work/site" || p.Cwd != "" || p.Checkout != "worktree" {
+		t.Fatalf("launch = %+v, want the bot's project and no cwd of the chat's folder", p)
+	}
+	// A project the bot names itself still wins over its own.
+	d, err = decide(st, NewCommand("c", CmdDelegate, "p", DelegatePayload{Agent: "claude", Brief: "x", Project: "/work/other"}))
+	if err != nil || d.Delegations[0].HostProject != "/work/other" {
+		t.Fatalf("a named project: %+v, %v", d.Delegations, err)
+	}
+}
+
+// A worker a bot asked for starts from its project's default branch, which the launch marks; a launch of the owner's
+// own keeps starting from the checkout they are in.
+func TestAWorkerABotAskedForStartsFromTheProjectsDefaultBranch(t *testing.T) {
+	d, err := decide(botState(0, "bot_pm"), NewCommand("c", CmdDelegate, "p", DelegatePayload{Agent: "claude", Brief: "x"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p := launchPayload(t, d.Effects[0]); !p.FromBot {
+		t.Fatalf("launch = %+v, want fromBot so the worktree starts from the default branch", p)
+	}
+	own, err := decide(parentState("working", 0), NewCommand("c", CmdDelegate, "p", DelegatePayload{Agent: "codex", Brief: "x"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p := launchPayload(t, own.Effects[0]); p.FromBot {
+		t.Fatalf("a session of the owner's = %+v, want fromBot unset", p)
+	}
+}
+
+// A bot's worker always gets a worktree of its own: it may not ask to run in the project's checkout, which is the
+// owner's. A hand-off still runs in the receiving bot's Home chat.
+func TestABotsWorkerIsRefusedTheProjectsOwnCheckout(t *testing.T) {
+	st := botState(0, "bot_pm")
+	_, err := decide(st, NewCommand("c", CmdDelegate, "p", DelegatePayload{Agent: "claude", Brief: "x", Isolation: "shared"}))
+	if f := AsFailure(err); f == nil || f.Code != CodeInvalid || !strings.Contains(f.Message, "its own worktree") {
+		t.Fatalf("a bot asking for a shared checkout: %v", err)
+	}
+	// The folder a Home chat runs in is no git repository, so that probe never downgrades a worker to a checkout.
+	d, err := decide(st, NewCommand("c", CmdDelegate, "p", DelegatePayload{Agent: "claude", Brief: "x", OutsideGit: true}))
+	if err != nil || d.Delegations[0].Isolation != "worktree" {
+		t.Fatalf("a worker whose caller sits outside git = %+v, %v; want its own worktree", d.Delegations, err)
+	}
+	st.Hop.Target, st.Hop.From = "bot_qa", "PM"
+	d, err = decide(st, NewCommand("c", CmdDelegate, "p", DelegatePayload{Agent: "claude", Brief: "x", Bot: "QA", Isolation: "shared"}))
+	if err != nil || d.Delegations[0].Isolation != IsolationHome {
+		t.Fatalf("a hand-off = %+v, %v; want the receiving bot's Home chat", d.Delegations, err)
 	}
 }
 
@@ -206,15 +350,15 @@ func TestTheEngineLoadsTheHopForADelegateCommand(t *testing.T) {
 // and does not hear a delegate command refused for another reason.
 func TestARefusedHopIsHeardOnceAfterTheCommandFails(t *testing.T) {
 	e, s := botEngine(t)
-	refusal := &botstore.HopError{Code: botstore.CodeChainLoop, From: "QA", To: "PM"}
+	refusal := &botstore.HopError{Code: botstore.CodeBotPaused, From: "QA", To: "PM"}
 	e.Bots = func(string, string) Hop {
 		return Hop{Caller: &botstore.Run{ID: "run_qa", BotID: "bot_qa", Kind: botstore.KindDelegated, Chain: []string{"bot_pm", "bot_qa"}, Depth: 1}, Err: refusal, Root: "root-agent"}
 	}
 	var heard []Hop
 	e.Refused = func(h Hop) { heard = append(heard, h) }
 	_, err := e.Dispatch(NewCommand("d1", CmdDelegate, "p", DelegatePayload{Agent: "claude", Brief: "Fix it", Bot: "PM"}))
-	if f := AsFailure(err); err == nil || f.Code != botstore.CodeChainLoop {
-		t.Fatalf("dispatch: %v, want chain_loop", err)
+	if f := AsFailure(err); err == nil || f.Code != botstore.CodeBotPaused {
+		t.Fatalf("dispatch: %v, want bot_paused", err)
 	}
 	if len(heard) != 1 || heard[0].Root != "root-agent" || heard[0].Err != refusal {
 		t.Fatalf("heard %+v", heard)
@@ -226,4 +370,158 @@ func TestARefusedHopIsHeardOnceAfterTheCommandFails(t *testing.T) {
 	if f := AsFailure(err); err == nil || f.Code != CodeInvalid || len(heard) != 1 {
 		t.Fatalf("no brief: %v, heard %d", err, len(heard))
 	}
+}
+
+// homeEngine is a PM bot's session p handing work to QA, whose Home chat home-qa the effector finds; a turn start
+// says it started one.
+func homeEngine(t *testing.T) (*Engine, *Store, *fakeEffector, *Sink) {
+	t.Helper()
+	s := openTest(t)
+	putSession(t, s, Session{ID: "p", Agent: "claude", Access: "auto", Status: "working", Project: "/r", Cwd: "/r"})
+	putSession(t, s, Session{ID: "home-qa", Agent: "claude", Access: "full", Status: "done", Project: "/r", Cwd: "/r"})
+	f := &fakeEffector{result: func(e Effect) (map[string]any, error) {
+		switch e.Kind {
+		case EffHandoff:
+			return map[string]any{"childId": "home-qa"}, nil
+		case EffTurnStart:
+			return started()
+		}
+		return nil, nil
+	}}
+	e := NewEngine(s, f)
+	e.Agent = agents
+	e.Bots = func(string, string) Hop {
+		return Hop{Caller: &botstore.Run{ID: "run_pm", BotID: "bot_pm", Kind: botstore.KindChat, Chain: []string{"bot_pm"}}, Target: "bot_qa", From: "PM", Root: "p"}
+	}
+	k := NewSink(s)
+	k.OnTurn = e.OnTurn
+	t.Cleanup(func() { k.Close(); e.Close() })
+	return e, s, f, k
+}
+
+func turnStarts(f *fakeEffector, lane string) []TurnPayload {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []TurnPayload
+	for _, x := range f.ran {
+		if x.Kind == EffTurnStart && x.Lane == lane {
+			var p TurnPayload
+			json.Unmarshal(x.Payload, &p)
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// turn runs one turn of session whose reply is reply.
+func turn(k *Sink, session string, n int64, reply string) {
+	k.Summary(proto.AgentSummary{ID: session, Provider: "claude", Status: "working"})
+	k.Item(session, 1, proto.Item{ID: fmt.Sprint(session, n, "a"), Seq: 2 * n, Kind: "assistant", Text: reply})
+	k.Item(session, 1, proto.Item{ID: fmt.Sprint(session, n, "r"), Seq: 2*n + 1, Kind: "result", OK: true})
+	k.Summary(proto.AgentSummary{ID: session, Provider: "claude", Status: "done"})
+	k.Flush()
+}
+
+// A hand-off to a Home chat in its owner's turn waits in its queue; the owner's turn ending settles nothing, the
+// hand-off then goes as its own turn naming the sender, and that turn's reply settles the task.
+func TestAHandOffToABusyHomeChatIsQueuedThenDeliveredAndSettledByItsTurn(t *testing.T) {
+	e, s, f, k := homeEngine(t)
+	k.Summary(proto.AgentSummary{ID: "home-qa", Provider: "claude", Status: "working"})
+	k.Flush()
+	r, err := e.Dispatch(NewCommand("d1", CmdDelegate, "p", DelegatePayload{Agent: "claude", Brief: "Test the login form", Title: "Test login", Bot: "QA"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var task Delegation
+	json.Unmarshal(r.Result, &task)
+	waitFor(t, func() bool {
+		q, _ := s.Queue("home-qa", true)
+		return len(q) == 1 && q[0].Origin == OriginHandoff && q[0].State == EntryPending
+	})
+	if got := turnStarts(f, "home-qa"); len(got) != 0 {
+		t.Fatalf("a busy Home chat was sent %+v", got)
+	}
+	if home, _ := s.Session("home-qa"); home.ParentID != "" {
+		t.Fatalf("the Home chat became a child of %s", home.ParentID)
+	}
+	k.Item("home-qa", 1, proto.Item{ID: "o1", Seq: 1, Kind: "assistant", Text: "Owner, here is your answer"})
+	k.Item("home-qa", 1, proto.Item{ID: "o2", Seq: 2, Kind: "result", OK: true})
+	k.Summary(proto.AgentSummary{ID: "home-qa", Provider: "claude", Status: "done"})
+	k.Flush()
+	waitFor(t, func() bool { return len(turnStarts(f, "home-qa")) == 1 })
+	p := turnStarts(f, "home-qa")[0]
+	if p.Origin != OriginHandoff || !strings.Contains(p.Text, "Hand-off from PM") || len(p.Refs) != 1 || p.Refs[0] != task.TaskID {
+		t.Fatalf("hand-off turn = %+v", p)
+	}
+	if ts, _ := s.Delegations(`task_id = ?`, task.TaskID); ts[0].Status != TaskWorking {
+		t.Fatalf("the owner's turn settled the hand-off: %+v", ts[0])
+	}
+	turn(k, "home-qa", 2, "Login form passes")
+	waitFor(t, func() bool {
+		ts, _ := s.Delegations(`task_id = ?`, task.TaskID)
+		return ts[0].Status == TaskCompleted
+	})
+	if ts, _ := s.Delegations(`task_id = ?`, task.TaskID); ts[0].Summary != "Login form passes" || ts[0].Depth != 1 {
+		t.Fatalf("settled %+v", ts[0])
+	}
+}
+
+// A hand-off the Home chat hands on records one more hand-off of depth; the engine finds the depth from the turn.
+func TestAHandOffFromAHandOffsTurnRecordsTheNextDepth(t *testing.T) {
+	e, s, f, k := homeEngine(t)
+	if _, err := e.Dispatch(NewCommand("d1", CmdDelegate, "p", DelegatePayload{Agent: "claude", Brief: "Test it", Bot: "QA"})); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, func() bool { return len(turnStarts(f, "home-qa")) == 1 })
+	k.Summary(proto.AgentSummary{ID: "home-qa", Provider: "claude", Status: "working"})
+	k.Flush()
+	r, err := e.Dispatch(NewCommand("d2", CmdDelegate, "home-qa", DelegatePayload{Agent: "claude", Brief: "Check the copy", Bot: "Writer"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var next Delegation
+	json.Unmarshal(r.Result, &next)
+	if ts, _ := s.Delegations(`task_id = ?`, next.TaskID); len(ts) != 1 || ts[0].Depth != 2 {
+		t.Fatalf("depth = %+v, want 2", ts)
+	}
+}
+
+// A Home chat ended after its turn hands what it still has queued to the Home that follows it: the hand-off is sent
+// there, its task answers from there, and the old chat's close fails nothing.
+func TestAnEndedHomeChatMovesItsQueuedHandOffsToTheNextHome(t *testing.T) {
+	e, s, f, k := homeEngine(t)
+	putSession(t, s, Session{ID: "home-qa2", Agent: "claude", Access: "full", Status: "done", Project: "/r", Cwd: "/r"})
+	k.Summary(proto.AgentSummary{ID: "home-qa", Provider: "claude", Status: "working"})
+	k.Flush()
+	r, err := e.Dispatch(NewCommand("d1", CmdDelegate, "p", DelegatePayload{Agent: "claude", Brief: "Test the login form", Title: "Test login", Bot: "QA"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var task Delegation
+	json.Unmarshal(r.Result, &task)
+	waitFor(t, func() bool {
+		q, _ := s.Queue("home-qa", true)
+		return len(q) == 1 && q[0].State == EntryPending
+	})
+	if _, err := e.Dispatch(NewCommand("", CmdHomeMove, "home-qa", TaskPayload{ChildID: "home-qa2"})); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, func() bool { return len(turnStarts(f, "home-qa2")) == 1 })
+	if p := turnStarts(f, "home-qa2")[0]; p.Origin != OriginHandoff || len(p.Refs) != 1 || p.Refs[0] != task.TaskID {
+		t.Fatalf("moved turn = %+v", p)
+	}
+	turn(k, "home-qa", 1, "Owner, here is your answer")
+	k.Summary(proto.AgentSummary{ID: "home-qa", Provider: "claude", Status: "closed"})
+	k.Flush()
+	if got := turnStarts(f, "home-qa"); len(got) != 0 {
+		t.Fatalf("the ended Home chat was sent %+v", got)
+	}
+	if ts, _ := s.Delegations(`task_id = ?`, task.TaskID); ts[0].Status != TaskWorking || ts[0].ChildID != "home-qa2" {
+		t.Fatalf("after the old Home closed: %+v", ts[0])
+	}
+	turn(k, "home-qa2", 1, "Login form passes")
+	waitFor(t, func() bool {
+		ts, _ := s.Delegations(`task_id = ?`, task.TaskID)
+		return ts[0].Status == TaskCompleted && ts[0].Summary == "Login form passes"
+	})
 }

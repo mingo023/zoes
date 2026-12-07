@@ -35,14 +35,22 @@ pub struct Item {
     pub reason: String,
     /// The tool-use id of the sub-agent call this item belongs to.
     pub parent_tool_use_id: Option<String>,
-    /// Who wrote a user item pocketd sent itself: "wake", "question" or "context". Empty on the user's own.
+    /// Who wrote a user item pocketd sent itself: "wake", "question", "context" or "handoff". Empty on the user's own.
     pub origin: String,
+    /// A hand-off's: the name of the bot that handed the work over.
+    pub from: String,
 }
 
 impl Item {
-    /// Whether this is a prompt to show: a wake is told by the delivery before it instead.
+    /// Whether this is a prompt to show: a wake is told by the delivery before it instead, and a hand-off by a line
+    /// naming the bot that sent it.
     pub fn is_prompt(&self) -> bool {
-        self.kind == "user" && self.origin != "wake"
+        self.kind == "user" && !matches!(self.origin.as_str(), "wake" | "handoff")
+    }
+
+    /// Whether this is work another bot handed over, arriving as a turn of this chat.
+    pub fn is_handoff(&self) -> bool {
+        self.kind == "user" && self.origin == "handoff"
     }
 }
 
@@ -192,5 +200,14 @@ mod tests {
         let detail = item.call.unwrap().detail;
         assert_eq!(detail.questions()[0].question, "Which color?");
         assert_eq!(detail.input["questions"][0]["header"], "Color");
+    }
+
+    #[test]
+    fn a_hand_off_is_no_prompt_and_names_the_bot_that_sent_it() {
+        let it: Item = serde_json::from_value(json!({"kind": "user", "origin": "handoff", "from": "Release captain", "text": "Ship 2.4."})).unwrap();
+        assert!(it.is_handoff() && !it.is_prompt());
+        assert_eq!(it.from, "Release captain");
+        let own: Item = serde_json::from_value(json!({"kind": "user", "text": "go"})).unwrap();
+        assert!(own.is_prompt() && !own.is_handoff());
     }
 }

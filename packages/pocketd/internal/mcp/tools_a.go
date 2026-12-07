@@ -29,7 +29,7 @@ var waitPoll = 200 * time.Millisecond
 const RunningNext = "Completion wakes this session. Don't wait on it or poll it. Continue other work, and end your turn when none is left."
 
 func allTools() []Tool {
-	return slices.Concat(groupA(), groupB(), groupC())
+	return slices.Concat(groupA(), groupB(), groupC(), botTools())
 }
 
 func fail(code, message string) error { return &orch.Failure{Code: code, Message: message} }
@@ -87,7 +87,7 @@ func ceiling(c *Call, target proto.AgentSummary) error {
 		return nil
 	}
 	if isBot(c) && !descends(c, target.ID) {
-		return fail(orch.CodeForbidden, "A bot acts only on itself and the sessions it handed work to. To reach a member of your group, hand it the work with delegate_task; to reach whoever handed you this job, report back in your reply")
+		return fail(orch.CodeForbidden, "A bot acts only on itself and the sessions it handed work to. To reach another bot, hand it the work by name with delegate_task; to reach whoever handed you this job, report back in your reply")
 	}
 	if orch.Broader(target.Access, c.Caller.Access) {
 		return fail(orch.CodeForbidden, fmt.Sprintf("That session runs with %s access, broader than this session's %s", target.Access, c.Caller.Access))
@@ -108,7 +108,7 @@ func isBot(c *Call) bool {
 // noLaunch refuses a bot a session started outside the bot store, which no guard would watch.
 func noLaunch(c *Call) error {
 	if isBot(c) {
-		return fail(orch.CodeForbidden, "A bot starts no session of its own: hand the work to a member of your group with delegate_task, or leave bot out there to start a worker")
+		return fail(orch.CodeForbidden, "A bot starts no session of its own: hand the work to another bot by name with delegate_task (list_bots names them), or leave bot out there to start a worker")
 	}
 	return nil
 }
@@ -268,9 +268,9 @@ func groupA() []Tool {
 		{Name: "delegate_task", Group: "A",
 			Description: "Start a child session on any agent with a brief, in a new worktree by default. mode 'async' (default) wakes you with its report when it finishes; 'wait' returns the result if it lands within 45 s. The child runs with your access.",
 			Schema: `{"type":"object","required":["task"],"properties":{"task":{"type":"string","description":"The brief: the child's only prompt."},"target":` + targetSchema + `,"title":{"type":"string"},"role":{"type":"string","enum":["implementation","research","review","design","test","general"]},` +
-				`"bot":{"type":"string","description":"A member of a group you share, by name (for one release a template key such as tech-lead also works): the job starts a new run of that member. Leave it out, or say dev, to start a worker that runs as you."},` +
+				`"bot":{"type":"string","description":"Any other bot on this host, by name (list_bots names them): the job lands in that bot's Home chat. Leave it out, or say dev, to start a worker that runs as you."},` +
 				`"project":{"type":"string","description":"Absolute path of the project (repo) the work runs in. Needed when you are in no project; otherwise yours."},` +
-				`"isolation":{"type":"string","enum":["worktree","shared"],"description":"'worktree' (default): a new worktree from your HEAD commit; uncommitted edits stay out. 'shared': your checkout."},` +
+				`"isolation":{"type":"string","enum":["worktree","shared"],"description":"'worktree' (default): a new worktree from your HEAD commit, or from the project's default branch when you are a bot; uncommitted edits stay out. 'shared': your checkout, which a bot's worker never gets."},` +
 				`"mode":{"type":"string","enum":["async","wait"]},"completionWake":{"type":"string","enum":["settled_only","always"],"description":"'always' also wakes you when the task is cancelled."},"timeoutMs":{"type":"number","description":"wait only; at most 45000."},"clientRequestId":{"type":"string"}}}`,
 			Run: delegateTask},
 		{Name: "task_status", Group: "A",
@@ -367,7 +367,7 @@ func capabilities(ctx context.Context, c *Call) (any, error) {
 		"self":   map[string]any{"threadId": c.Caller.ID, "agent": c.Caller.Provider, "access": c.Caller.Access, "depth": depth, "link": Link(c.Caller.ID)},
 		"agents": agents, "limits": limits,
 		"notes": []string{"A child runs with your access; an agent without it steps down to a narrower one.", "Waits return within 45 s.", "tool_search loads the other tools.",
-			"A bot hands work to a member of its groups by name with bot, or leaves bot out for a worker that runs as itself."},
+			"A bot hands work to any other bot by name with bot (list_bots names them), or leaves bot out for a worker that runs as itself."},
 	}, nil
 }
 

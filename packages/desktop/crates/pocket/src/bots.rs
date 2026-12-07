@@ -1,8 +1,13 @@
 //! The Bots screen: each Software house team this Mac's pocketd keeps, with its PM, the Bots at work and its roles, and
 //! making, resetting and deleting a team.
 
+pub(crate) mod first_chat;
+pub(crate) mod groups;
+pub(crate) mod list;
 pub(crate) mod logic;
 mod page;
+pub(crate) mod reply;
+pub(crate) mod roster;
 mod team;
 
 use crate::desktop::Desktop;
@@ -10,6 +15,44 @@ use crate::desktop::chrome::{Confirm, Screen, popup_closing};
 use gpui_kit::*;
 pub(crate) use logic::{BotsEvent, Menu};
 use logic::{Section, keep_menu, order, pickable, reachable, section};
+
+/// The bot screens' state, composed into `Desktop` as one field (ADR 0003): the Bots sidebar list, Bot Home, Bot
+/// settings, the New bot and New group forms, first chats and the Save as template sheet.
+pub(crate) struct BotScreens {
+    pub(crate) bot_settings: Entity<crate::bot_settings::BotSettings>,
+    pub(crate) bot_home: crate::bot_home::BotHome,
+    pub(crate) bot_list: Entity<list::BotList>,
+    pub(crate) bot_forms: crate::modals::new_bot::BotForms,
+    pub(crate) first_chats: first_chat::progress::FirstChats,
+    pub(crate) bot_groups: groups::BotGroups,
+    pub(crate) save_template: crate::modals::save_template::SaveTemplate,
+    /// The Software house page (Phase 0).
+    pub(crate) bots: Entity<Bots>,
+}
+
+impl BotScreens {
+    /// Builds every bot screen's state and returns the subscriptions that wire them to the desktop.
+    pub(crate) fn new(window: &mut Window, cx: &mut Context<Desktop>) -> (Self, Vec<Subscription>) {
+        let (bot_forms, mut subs) = crate::modals::new_bot::BotForms::new(window, cx);
+        let (bot_groups, groups_subs) = groups::BotGroups::new(window, cx);
+        let (save_template, template_subs) = crate::modals::save_template::SaveTemplate::new(window, cx);
+        let bot_settings = cx.new(|cx| crate::bot_settings::BotSettings::new(window, cx));
+        let settings_subs = Desktop::watch_bot_settings(&bot_settings, window, cx);
+        let (bot_home, home_subs) = crate::bot_home::BotHome::new(window, cx);
+        let bot_list = cx.new(|_| list::BotList::default());
+        let list_subs = Desktop::watch_bot_list(&bot_list, window, cx);
+        let bots = cx.new(|_| Bots::default());
+        let bots_subs = Desktop::watch_bots(&bots, window, cx);
+        subs.extend(groups_subs);
+        subs.extend(template_subs);
+        subs.extend(settings_subs);
+        subs.extend(home_subs);
+        subs.extend(list_subs);
+        subs.extend(bots_subs);
+        let screens = Self { bot_settings, bot_home, bot_list, bot_forms, first_chats: Default::default(), bot_groups, save_template, bots };
+        (screens, subs)
+    }
+}
 
 /// A team's heading, or a project in the picker: its name and tile.
 #[derive(Clone)]
@@ -83,7 +126,7 @@ fn emitting(ev: BotsEvent, cx: &mut Context<Bots>) -> impl Fn(&ClickEvent, &mut 
 
 impl Desktop {
     pub(crate) fn open_bots(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.agents.bots_offered() {
+        if !(self.agents.bots_offered() || self.agents.bots_v2_offered()) {
             return;
         }
         self.close_menus(cx);
@@ -130,22 +173,22 @@ impl Desktop {
     /// The Bots screen.
     pub(crate) fn bots_page(&mut self, cx: &mut Context<Self>) -> Div {
         let frame = self.bots_frame(cx);
-        let (title, right) = self.bots.update(cx, |b, cx| {
+        let (title, right) = self.bot_screens.bots.update(cx, |b, cx| {
             b.set(frame);
             b.bar(cx)
         });
         let bar = self.detail_bar(title, right, cx);
-        div().flex_1().min_w_0().min_h_0().flex().flex_col().child(bar).child(self.bots.clone())
+        div().flex_1().min_w_0().min_h_0().flex().flex_col().child(bar).child(self.bot_screens.bots.clone())
     }
 
     pub(crate) fn on_bots_event(&mut self, _: &Entity<Bots>, ev: &BotsEvent, window: &mut Window, cx: &mut Context<Self>) {
         match ev {
             BotsEvent::CloseMenus => _ = self.close_menus(cx),
             BotsEvent::ToggleMenu(menu) => {
-                let was = self.bots.read(cx).menu().cloned();
+                let was = self.bot_screens.bots.read(cx).menu().cloned();
                 self.close_menus(cx);
                 let menu = (was.as_ref() != Some(menu)).then(|| menu.clone());
-                self.bots.update(cx, |b, cx| b.set_menu(menu, cx));
+                self.bot_screens.bots.update(cx, |b, cx| b.set_menu(menu, cx));
             }
             BotsEvent::Create(folder) => {
                 self.close_menus(cx);
@@ -168,9 +211,9 @@ impl Desktop {
         vec![cx.subscribe_in(bots, window, Self::on_bots_event), cx.observe(bots, |_, _, cx| cx.notify())]
     }
 
-    /// Called when pocketd's caps change: an older one keeps no teams.
+    /// Called when pocketd's caps change: an older one keeps no bots.
     pub(crate) fn leave_unoffered_bots(&mut self) {
-        self.screen = reachable(self.screen, self.agents.bots_offered());
+        self.screen = reachable(self.screen, self.agents.bots_offered() || self.agents.bots_v2_offered());
     }
 
     /// Esc shuts an open menu, else leaves for the sessions.

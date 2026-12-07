@@ -62,7 +62,7 @@ pub fn new_id() -> String {
 mod tests {
     use super::*;
     use crate::event::{Frame, team_event};
-    use crate::{Bot, Event, Summary};
+    use crate::{Event, Summary};
     use serde_json::Value;
 
     #[test]
@@ -95,7 +95,7 @@ mod tests {
     fn a_session_a_team_runs_carries_its_bot_and_any_other_none() {
         let raw: Value = golden!("server/agent_update_bot.json");
         let pm: Summary = serde_json::from_value(raw["agent"].clone()).unwrap();
-        assert_eq!(pm.bot, Some(Bot { role: "pm".into(), name: "PM".into(), team: "team-a1b2c3".into() }));
+        assert_eq!(pm.bot.map(|b| (b.role, b.name, b.team)), Some(("pm".into(), "PM".into(), "team-a1b2c3".into())));
         let plain: Summary = serde_json::from_str(r#"{"id":"a2"}"#).unwrap();
         assert_eq!(plain.bot, None);
         let teamless: Summary = serde_json::from_str(r#"{"id":"a3","bot":{"role":"dev","name":"Dev"}}"#).unwrap();

@@ -36,6 +36,7 @@ import (
 	"pocketd/internal/peer"
 	"pocketd/internal/proto"
 	"pocketd/internal/registry"
+	"pocketd/internal/secrets"
 	"pocketd/internal/skills"
 	"pocketd/internal/teams"
 	"pocketd/internal/terminal"
@@ -99,6 +100,8 @@ type Server struct {
 	Scratches string
 	// Bots feed bot.list and group.list to owner conns that offer bots.v2; nil feeds none.
 	Bots *botstore.Store
+	// Secrets keep connector secrets (decision 25); nil refuses a connector that names one.
+	Secrets secrets.Store
 	// Retitle names the Claude conversations in the Terminals that match after
 	// a rename; nil names none.
 	Retitle func(match func(terminal.Info) bool, title string)
@@ -683,8 +686,20 @@ func (c *conn) dispatch(m proto.ClientMessage) error {
 		return c.boardVerb(m)
 	case "local.create", "local.rename", "local.delete":
 		return c.local(m)
+	case "bot.skill.approve", "bot.skill.reject":
+		return c.botSkillVerb(m)
 	case "team.create", "team.reset", "team.delete":
 		return c.teamVerb(m)
+	case "draft.accept", "draft.dismiss":
+		return c.draftVerb(m)
+	case "bot.create", "bot.update", "bot.delete", "bot.open", "bot.file.read", "bot.file.write":
+		return c.botVerb(m)
+	case "bot.connector.set", "bot.connector.delete":
+		return c.connectorVerb(m)
+	case "group.create", "group.update", "group.delete":
+		return c.groupVerb(m)
+	case "template.list", "template.save", "template.delete":
+		return c.templateVerb(m)
 	case "project.add", "project.remove", "project.set", "worktree.track", "settings.shared":
 		return c.registryVerb(m)
 	case "terminal.list", "terminal.attach", "terminal.detach", "terminal.input", "terminal.resize", "terminal.create", "terminal.close":

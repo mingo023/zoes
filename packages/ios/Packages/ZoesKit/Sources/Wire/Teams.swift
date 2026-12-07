@@ -1,13 +1,16 @@
-/// A session's Software house role, the name a client shows for it, and the Team it works for.
+/// A session's bot: its role, the name a client shows for it, the Team it works for, and its bot id (nil for a
+/// session saved before bots had ids).
 public struct Bot: Codable, Hashable, Sendable {
     public var role: String
     public var name: String
     public var team: String?
+    public var botId: String?
 
-    public init(role: String, name: String, team: String? = nil) {
+    public init(role: String, name: String, team: String? = nil, botId: String? = nil) {
         self.role = role
         self.name = name
         self.team = team
+        self.botId = botId
     }
 }
 

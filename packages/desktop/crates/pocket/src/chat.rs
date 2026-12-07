@@ -18,6 +18,7 @@ mod permission;
 mod phase;
 mod pin;
 mod pr_link;
+pub(crate) mod proposal;
 pub(crate) mod question;
 mod question_marker;
 mod quote_card;
@@ -188,12 +189,19 @@ impl Desktop {
 
     /// An agent terminal's body while it shows the chat: the transcript over the composer.
     pub(crate) fn chat_view(&mut self, terminal: &str, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        self.chat_view_with(terminal, None, window, cx)
+    }
+
+    /// The chat with `in_place` shown where the transcript would be (a new bot's first chat screen); the composer,
+    /// dock, find bar and drop zone stay as they are.
+    pub(crate) fn chat_view_with(&mut self, terminal: &str, in_place: Option<AnyElement>, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let agent = self.summary(terminal).map(|s| s.id.clone());
         if let Some(agent) = agent.as_ref().filter(|_| self.terminal.focused.as_deref() == Some(terminal)) {
             self.chat_take_input(agent, window, cx);
         }
-        let transcript = match &agent {
-            Some(agent) => {
+        let transcript = match (in_place, &agent) {
+            (Some(screen), _) => screen,
+            (None, Some(agent)) => {
                 if self.chats.transcripts.get(agent).is_none_or(|(t, _)| t != terminal) {
                     let t = terminal.to_string();
                     let region = Region::new(cx, move |d, window, cx| match d.chat_transcript(&t, window, cx) {
@@ -205,7 +213,7 @@ impl Desktop {
                 let region = region::cached(&self.chats.transcripts[agent].1, StyleRefinement::default().flex_1().min_h_0());
                 self.offers_selection(agent, region, cx).into_any_element()
             }
-            None => div().flex_1().into_any_element(),
+            (None, None) => div().flex_1().into_any_element(),
         };
         let composer = self.chat_composer(terminal, window, cx);
         let composer = match &agent {
@@ -213,7 +221,7 @@ impl Desktop {
             None => composer,
         };
         let crumb = agent.as_ref().and_then(|agent| self.delegated_crumb(agent, window, cx));
-        let panel = agent.as_ref().and_then(|agent| self.delegated_panel(agent, window, cx));
+        let panel = agent.as_ref().filter(|_| self.delegated_card_shows(cx)).and_then(|agent| self.delegated_panel(agent, window, cx));
         let pushed = agent.as_ref().and_then(|agent| self.delegated_pushed(agent, window, cx));
         let dock = agent.as_ref().and_then(|agent| self.chat_dock(agent, cx));
         let find = agent.as_ref().and_then(|agent| self.chat_find_bar(agent, cx));
@@ -292,6 +300,13 @@ impl Desktop {
                 let to = pr_link::FixTo { tree: self.cwd(cx), agent: self.fix_agent(cx), can_send: !self.agents.observe_only() };
                 pr_link::peeks(&self.prs, self.pr.read(cx), &to)
             }),
+            drafts: agent
+                .bot
+                .as_ref()
+                .filter(|b| !b.bot_id.is_empty())
+                .map(|b| self.agents.bots.drafts.iter().filter(|d| d.bot_id == b.bot_id).cloned().collect())
+                .unwrap_or_default(),
+            bots: self.agents.bots.bots.iter().map(|b| (b.id.clone(), b.name.clone())).collect(),
         }
     }
 
@@ -312,6 +327,7 @@ impl Desktop {
             SendFix(checks, threads) => self.send_fix(checks, threads, cx),
             Scrolled(away) => self.delegated_scrolled(agent, *away, cx),
             ReachedTop => self.outbox.older(agent),
+            Proposal(action) => self.on_proposal(action, window, cx),
         }
     }
 

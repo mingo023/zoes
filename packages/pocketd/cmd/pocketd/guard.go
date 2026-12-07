@@ -22,6 +22,7 @@ import (
 // another session or claude is reported to pocketd over sock. The hook names this binary and pocketd's
 // home when the plugin is extracted.
 func guard(sock, arg string) error {
+	bots.SecretsUnder(filepath.Join(guardHome(arg), "state"))
 	input, err := io.ReadAll(os.Stdin)
 	if err != nil {
 		return nil

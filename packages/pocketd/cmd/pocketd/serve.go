@@ -61,6 +61,7 @@ import (
 	"pocketd/internal/push"
 	"pocketd/internal/reach"
 	"pocketd/internal/registry"
+	"pocketd/internal/secrets"
 	"pocketd/internal/service"
 	"pocketd/internal/shellenv"
 	"pocketd/internal/skills"
@@ -202,6 +203,8 @@ func serve(sock, handed string) error {
 		_, err := hostop.Trash(path, filepath.Join(home, "trash"))
 		return err
 	})
+	// One secret store per process: the file fallback keeps one lock, and the Linux probe runs once.
+	secretStore := secrets.Open(filepath.Join(home, "state"))
 	house, err := bots.Builtin(bots.SoftwareHouse)
 	if err != nil {
 		return err
@@ -210,6 +213,8 @@ func serve(sock, handed string) error {
 	if err := botstore.MigrateTeams(botStore, house, time.Now().UnixMilli()); err != nil {
 		log.Printf("bots: migrating Teams: %v", err)
 	}
+	// An open proposal closes as expired after 14 days; clients hear of it with the next draft.list.
+	go botStore.ExpireDraftsEvery(ctx, time.Hour, func() int64 { return time.Now().UnixMilli() })
 	h := hub.New()
 	d := &daemon.Daemon{
 		Terminals: terminal.NewManager(),
@@ -318,7 +323,7 @@ func serve(sock, handed string) error {
 	}
 	l.Names = worktreeNames
 	o.host.Broker, o.host.Launcher, o.host.LoginEnv, o.host.Projects, o.host.Planning, o.host.Bots, o.host.NeedsYou = d.Broker, l, d.LoginEnv, reg, d.Planning, botStore, d.NeedsYou
-	l.MCPFlags = o.host.ClaudeFlags
+	l.MCPFlags = o.host.ClaudeFlagsWith
 	o.host.CloseTerminal = func(id string) {
 		if t := d.Terminals.Get(id); t != nil {
 			t.Close()
@@ -343,12 +348,12 @@ func serve(sock, handed string) error {
 	if plugin, err := bots.Extract(filepath.Join(home, "state", "bots"), daemon.ShellQuote(exe)+" guard "+daemon.ShellQuote(home)); err != nil {
 		log.Printf("bots: %v", err)
 	} else {
-		l.Bots = launch.Bots{Plugin: plugin, State: filepath.Join(home, "state"), Store: botStore, GitHub: func(cwd, bot string) ghapp.Env {
+		l.Bots = launch.Bots{Plugin: plugin, State: filepath.Join(home, "state"), Store: botStore, Secrets: secretStore, GitHub: func(cwd, bot string) ghapp.Env {
 			ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 			defer cancel()
 			return apps.Env(ctx, cwd, bot)
 		}, Repo: originRepo(apps)}
-		d.TurnPrefix = l.Bots.TurnPrefix
+		d.TurnPrefix = l.Bots.TurnPrefixFor
 		state.RunBot = l.Bots.RunBot
 	}
 	d.OnPrompt = l.Prompted
@@ -413,7 +418,7 @@ func serve(sock, handed string) error {
 	}
 	o.host.Sched = schedules{store: autos, scheduler: scheduler}
 	o.server.Hooks = hooks(schedules{store: autos, scheduler: scheduler})
-	ws := &wsserver.Server{Orch: o.engine, Owners: ownerTokens, Devices: devs, Pairing: pairs, Host: pairHost, MacName: computerName(hostname), Hostname: hostname, HostID: hostID, Agents: d.Agents, Broker: d.Broker, Hub: h, Monitor: mon, Events: evs, AskOpen: d.AskOpen, Projects: func() []proto.Project { return worktree.Projects(reg.Load()) }, Launch: l, Names: worktreeNames, Version: versionString(), Automations: autos, Scheduler: scheduler, Board: tickets, Locals: localStore, Teams: teamStore, Bots: botStore, Scratches: filepath.Join(config.SharedHome(), "sessions"), Registry: reg, Terminals: d.Terminals, Retitle: d.Retitle, Settings: settings, TerminalHost: d, Git: gitview.New(d.LoginEnv), Skills: skillStore, Cloud: cloudSvc, Tokens: &cloud.Verifier{Store: cloudStore, HTTP: push.NewHTTP(), HostID: hostID}}
+	ws := &wsserver.Server{Orch: o.engine, Owners: ownerTokens, Devices: devs, Pairing: pairs, Host: pairHost, MacName: computerName(hostname), Hostname: hostname, HostID: hostID, Agents: d.Agents, Broker: d.Broker, Hub: h, Monitor: mon, Events: evs, AskOpen: d.AskOpen, Projects: func() []proto.Project { return worktree.Projects(reg.Load()) }, Launch: l, Names: worktreeNames, Version: versionString(), Automations: autos, Scheduler: scheduler, Board: tickets, Locals: localStore, Teams: teamStore, Bots: botStore, Secrets: secretStore, Scratches: filepath.Join(config.SharedHome(), "sessions"), Registry: reg, Terminals: d.Terminals, Retitle: d.Retitle, Settings: settings, TerminalHost: d, Git: gitview.New(d.LoginEnv), Skills: skillStore, Cloud: cloudSvc, Tokens: &cloud.Verifier{Store: cloudStore, HTTP: push.NewHTTP(), HostID: hostID}}
 	direct.Handler = ws.DirectHandler()
 	if hm := openHosts(ctx, db, home, d.LoginEnv, ws.MacName, mirror{o}); hm != nil {
 		ws.Hosts = &wsserver.Hosts{Manager: hm}

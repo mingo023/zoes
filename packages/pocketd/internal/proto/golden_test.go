@@ -88,6 +88,7 @@ var serverGolden = map[string]any{
 	"error_agent_resuming": NewErrorCode("p1", CodeAgentResuming, "This session is still resuming"),
 	"stream_user":          NewAgentStream("a1", 1, Item{ID: "i1", Seq: 1, Ts: 10, Kind: "user", Text: "hi"}),
 	"stream_user_wake":     NewAgentStream("a1", 1, Item{ID: "i1", Seq: 1, Ts: 10, Kind: "user", Text: "Delegated task t1 reached a terminal state.", Origin: "wake"}),
+	"stream_user_handoff":  NewAgentStream("a1", 1, Item{ID: "i2", Seq: 2, Ts: 11, Kind: "user", Text: "Test the login form.", Origin: "handoff", From: "PM"}),
 	"stream_tool_running": NewAgentStream("a1", 1, Item{ID: "i2", Seq: 2, Ts: 11, Kind: "tool", Call: &ToolCall{
 		ToolUseID: "t1", Name: "Bash", Status: "running", Detail: ToolDetail{Kind: "shell", Command: "ls"},
 	}}),
@@ -136,6 +137,7 @@ var serverGolden = map[string]any{
 	"queue_list": NewQueueList("q1", "a1", []QueueEntry{
 		{ID: "e1", Text: "also fix the lint", Origin: "user", State: "pending", Order: 1},
 		{ID: "e2", Text: "Write the tests finished.", Origin: "wake", State: "pending", Order: 2},
+		{ID: "e3", Text: "Test the login form.", Origin: "handoff", State: "pending", Order: 3},
 	}),
 	"queue_update": NewQueueUpdate("a1", nil),
 	"stream_delivery": NewAgentStream("a1", 1, Item{ID: "i9", Seq: 9, Ts: 18, Kind: "delivery", Delivery: &Delivery{
@@ -182,18 +184,41 @@ var serverGolden = map[string]any{
 	"team_list_empty": NewTeamList(nil),
 	"bot_list": NewBotList([]BotInfo{
 		{ID: "bot-1", Name: "Tech Lead", Project: "/Users/me/dev/pocket", Template: "software-house", Model: "opus", Effort: "high",
-			Access: "full", GitHubIdentity: "app", Paused: true, TerminalID: "t1", CreatedAt: 1},
+			Access: "full", GitHubIdentity: "app", Paused: true, TerminalID: "t1", CreatedAt: 1, Connectors: []string{"linear", "search-console"}},
 		{ID: "bot-2", Name: "Scout", Access: "ask", CreatedAt: 2},
 	}),
 	"bot_list_empty": NewBotList(nil),
 	"group_list": NewGroupList([]GroupInfo{
-		{ID: "team-a1b2c3", Name: "Software house", Project: "/Users/me/dev/pocket", Template: "software-house", LeadBotID: "bot-1",
+		{ID: "team-a1b2c3", Name: "Software house", Project: "/Users/me/dev/pocket", Template: "software-house",
 			Members: []string{"bot-1", "bot-2"}, CreatedAt: 1},
 		{ID: "group-2", Name: "Scouts", GitHubIdentity: "owner", CreatedAt: 2},
 	}),
+	"bot_list_first_run": NewBotList([]BotInfo{{ID: "bot-3", Name: "SEO watcher", Access: "ask", Avatar: "🔎", FirstRun: true, CreatedAt: 3}}),
+	"bot_file":           NewBotFile("r1", "bot-1", "SOUL.md", "I watch rankings.\n", "a1b2c3"),
+	"bot_file_new":       NewBotFile("r2", "bot-1", "skills/seo/SKILL.md", "", ""),
+	"bot_skills":         NewBotSkills("bot-1", []SkillInfo{{Name: "weekly-report", Sha: "a1b2", Approved: true}, {Name: "crawl", Sha: "c3d4"}}),
+	"bot_skills_empty":   NewBotSkills("bot-2", nil),
+	"draft_list": NewDraftList([]DraftInfo{
+		{ID: "drf-1", Kind: DraftSkill, ProposerBotID: "bot-1", Status: DraftOpen, Why: "You asked for this twice",
+			DraftBody: DraftBody{Skill: &SkillDraft{Name: "weekly-report", Body: "Every Monday, list the pages that fell."}}, CreatedAt: 1, ExpiresAt: 1209600001},
+		{ID: "drf-2", Kind: DraftBot, ProposerBotID: "bot-1", Status: DraftExpired,
+			DraftBody: DraftBody{Bot: &BotDraft{Name: "Scout", Soul: "Finds pages.", Skills: []SkillDraft{{Name: "crawl", Body: "Crawl the sitemap."}}, Connectors: []string{"linear"}}},
+			CreatedAt: 1, ExpiresAt: 2},
+		{ID: "drf-3", Kind: DraftBot, ProposerBotID: "bot-1", Status: DraftAccepted,
+			DraftBody: DraftBody{Bot: &BotDraft{Name: "Scout"}},
+			Result:    &DraftResult{BotIDs: []string{"bot-3"}}, CreatedAt: 1, ExpiresAt: 2},
+	}),
+	"draft_list_empty": NewDraftList(nil),
+	"template_list": NewTemplateList("r1", []TemplateInfo{
+		{ID: "software-house", Name: "Software house", Source: TemplateBuiltin, Description: "Plans, builds and ships a product with you.",
+			GitHubIdentity: IdentityApp, Members: []TemplateMemberInfo{{Key: "pm", Name: "PM", Model: "opus", Skills: []string{"triage"}}, {Key: "dev", Name: "Developer"}},
+			Connectors: []string{"jira"}, Automations: 1},
+		{ID: "tpl-1", Name: "SEO desk", Source: TemplateUser, GitHubIdentity: IdentityOwner},
+	}),
+	"template_list_push": NewTemplateList("", nil),
 	"permission_request_from": NewPermissionRequest(PermissionRequest{RequestID: "r2", AgentID: "a1", ToolName: "Bash",
 		Detail: ToolDetail{Kind: "shell", Command: "rm x", Description: "remove"}, Feedback: true, FromAgentID: "a2", FromBot: "Tech Lead"}),
-	"agent_update_bot": NewAgentUpdate(with(func(s *AgentSummary) { s.Bot = &Bot{Role: "pm", Name: "PM", Team: "team-a1b2c3"} })),
+	"agent_update_bot": NewAgentUpdate(with(func(s *AgentSummary) { s.Bot = &Bot{Role: "pm", Name: "PM", Team: "team-a1b2c3", ID: "bot-1"} })),
 	"agent_update_placed": NewAgentUpdate(with(func(s *AgentSummary) {
 		s.ProjectID, s.Tree = "p1a2b3c4d5e6f7a8", "/Users/me/.anywhere/worktrees/pocket/calm-otter"
 	})),

@@ -3,11 +3,21 @@ package botstore
 import (
 	"fmt"
 	"slices"
+	"strings"
 )
 
-// HopError is a hand-off the chain check refuses. Code is CodeNotAMember, CodeChainTooDeep or CodeChainLoop. From
-// and To are the bots: ids as CheckHop returns them, names once a caller swaps them in for the message. To is ""
-// for a worker start.
+const (
+	// CodeBotPaused refuses a hand-off to a bot its owner paused.
+	CodeBotPaused = "bot_paused"
+	// CodeSelfHandoff refuses a bot handing work to itself.
+	CodeSelfHandoff = "self_handoff"
+	// CodeUnknownBot refuses a hand-off to a name no bot on this host has (proto.CodeUnknownBot).
+	CodeUnknownBot = "unknown_bot"
+)
+
+// HopError is a hand-off the chain check refuses: CodeChainTooDeep (a worker hands nothing on), CodeBotPaused,
+// CodeSelfHandoff or CodeUnknownBot. From and To are the bots: ids as CheckHop returns them, names once a caller swaps
+// them in for the message. To is "" for a worker start.
 type HopError struct{ Code, From, To string }
 
 // Error speaks to the bot that tried the hand-off and says what to do instead.
@@ -17,34 +27,53 @@ func (e *HopError) Error() string {
 		to = "a worker"
 	}
 	switch e.Code {
-	case CodeNotAMember:
-		return fmt.Sprintf("%s is not a member of a group you share; hand work only to members of your groups, or leave bot out to start a worker", to)
-	case CodeChainLoop:
-		return fmt.Sprintf("%s is already working on this job further up the chain; report back to whoever handed it to you instead", to)
 	case CodeChainTooDeep:
-		return fmt.Sprintf("You can't hand this to %s: a worker hands nothing on, and a job goes at most %d hand-offs below where it started. Do the work or report back", to, MaxChainDepth)
+		return fmt.Sprintf("You can't hand this to %s: a worker hands nothing on. Do the work or report back", to)
+	case CodeBotPaused:
+		return fmt.Sprintf("%s is paused by its owner and takes no hand-offs now; do the work yourself or ask the owner", to)
+	case CodeSelfHandoff:
+		return fmt.Sprintf("%s is you, and you can't hand work to yourself; do it, or leave bot out to start a worker", to)
+	case CodeUnknownBot:
+		return fmt.Sprintf("No bot on this host is named %s; call list_bots for their names", to)
 	}
 	return e.Code
 }
 
-// CheckHop rules on a run handing work to the bot to ("" starts a worker); shares says whether the two bots share a
-// group. A worker is a leaf; a worker start is otherwise always allowed; else the target must be a member, must not
-// be in the chain already (that includes the caller itself), and must sit at most MaxChainDepth hops below the root.
-func CheckHop(from Run, to string, shares bool) *HopError {
-	hop := &HopError{From: from.BotID, To: to}
+// CheckHop rules on a session handing work to bot to (nil starts a worker). from is the caller's run, nil for a
+// session that is no bot. A worker is a leaf; any other caller may hand work to any bot on the host but itself or a
+// paused one. Depth is recorded, never capped: there is no loop check either.
+func CheckHop(from *Run, to *Bot) *HopError {
+	hop := &HopError{To: ""}
+	if from != nil {
+		hop.From = from.BotID
+	}
+	if to != nil {
+		hop.To = to.ID
+	}
 	switch {
-	case from.Kind == KindWorker:
+	case from != nil && from.Kind == KindWorker:
 		hop.Code = CodeChainTooDeep
-	case to == "":
+	case to == nil:
 		return nil
-	case !shares:
-		hop.Code = CodeNotAMember
-	case slices.Contains(from.Chain, to):
-		hop.Code = CodeChainLoop
-	case from.Depth+1 > MaxChainDepth:
-		hop.Code = CodeChainTooDeep
+	case from != nil && from.BotID == to.ID:
+		hop.Code = CodeSelfHandoff
+	case to.Paused:
+		hop.Code = CodeBotPaused
 	default:
 		return nil
 	}
 	return hop
+}
+
+// FindAny is the bot on this host named name, case-insensitive (names are unique per host); ErrUnknown when none.
+func (s *Store) FindAny(name string) (Bot, error) {
+	all, err := s.Bots()
+	if err != nil {
+		return Bot{}, err
+	}
+	name = strings.TrimSpace(name)
+	if i := slices.IndexFunc(all, func(b Bot) bool { return strings.EqualFold(b.Name, name) }); i >= 0 {
+		return all[i], nil
+	}
+	return Bot{}, ErrUnknown
 }

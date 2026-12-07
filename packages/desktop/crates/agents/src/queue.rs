@@ -144,7 +144,10 @@ mod tests {
         let (agent, entries) = decode("queue.list", golden_text!("server/queue_list.json")).unwrap();
         let mut q = Queues::default();
         q.replace(&agent, entries);
-        assert_eq!((ids(&q), q.of("a1")[1].origin.as_str(), q.of("a1")[0].state.as_str()), (vec!["e1", "e2"], "wake", "pending"));
+        assert_eq!(
+            (ids(&q), q.of("a1")[1].origin.as_str(), q.of("a1")[2].origin.as_str(), q.of("a1")[0].state.as_str()),
+            (vec!["e1", "e2", "e3"], "wake", "handoff", "pending")
+        );
         let (agent, entries) = decode("queue.update", golden_text!("server/queue_update.json")).unwrap();
         q.replace(&agent, entries);
         assert!(q.of("a1").is_empty());

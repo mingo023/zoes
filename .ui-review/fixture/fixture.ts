@@ -420,7 +420,7 @@ const tracked = [...trees.keys()].map((key) => treePath(...(key.split("\t") as [
 const legacyHosts = process.env.FIXTURE_NO_HOSTS ? [{ id: "devbox", name: "devbox", target: { kind: "alias", name: "devbox" } }] : [];
 const hostProjects = process.env.FIXTURE_HANDOFF_UNLISTED ? [] : process.env.FIXTURE_HANDOFF ? handoffHosts.filter((h) => h.clone).map((h) => `//${h.id}${h.home}/code/app-android`) : process.env.FIXTURE_HOST_FILES ? ["//devbox/home/dev/code/app-ios", "//10-0-4-12/home/dev/api"] : [];
 if (process.env.FIXTURE_HOST_GH) tracked.push("//devbox/home/dev/code/app-ios-login");
-write(join(pocket, "desktop.json"), JSON.stringify({ agents: process.env.FIXTURE_PROVIDER ? { default: process.env.FIXTURE_PROVIDER } : undefined, projects: [...scenario.repos.map(repoPath), ...hostProjects], children: children.map((c) => [c.id, c.parent]), repos: process.env.FIXTURE_HOST_GH ? { "//devbox/home/dev/code/app-ios": { gh_account: "work" } } : {}, tracked, hosts: legacyHosts, first_launch: process.env.FIXTURE_FIRST_LAUNCH ? Number(process.env.FIXTURE_FIRST_LAUNCH) : undefined, appearance: process.env.FIXTURE_BACKGROUND ? { background: process.env.FIXTURE_BACKGROUND } : undefined }));
+write(join(pocket, "desktop.json"), JSON.stringify({ agents: process.env.FIXTURE_PROVIDER ? { default: process.env.FIXTURE_PROVIDER } : undefined, projects: [...scenario.repos.map(repoPath), ...hostProjects], children: children.map((c) => [c.id, c.parent]), repos: process.env.FIXTURE_HOST_GH ? { "//devbox/home/dev/code/app-ios": { gh_account: "work" } } : process.env.FIXTURE_BOTS_V2 ? Object.fromEntries(scenario.repos.map((r) => [repoPath(r), { name: r }])) : {}, tracked, hosts: legacyHosts, first_launch: process.env.FIXTURE_FIRST_LAUNCH ? Number(process.env.FIXTURE_FIRST_LAUNCH) : undefined, appearance: process.env.FIXTURE_BACKGROUND ? { background: process.env.FIXTURE_BACKGROUND } : undefined }));
 
 // As pocketd's registry: the projects it holds, by path, each with the id it minted.
 const registered = new Map<string, { id: string; repo: Record<string, unknown> }>(
@@ -1502,6 +1502,203 @@ if (process.env.FIXTURE_BOTS) {
     { id: "team-ios", project: repoPath("app-ios"), kind: "software-house", pm: "ios-pm", terminalId: "ios-pm", createdAt: now - 86_400_000 },
   );
 }
+// FIXTURE_BOTS_V2=1: pocketd also offers bots.v2. With FIXTURE_BOTS, its sessions become runs of generic bots: app-android's PM is
+// "Release captain" (its home chat "fix" waits on the user), its Dev and QA are bots of their own at work, app-ios's PM is "Planner"
+// (idle), and "SEO watcher" (no project, paused, an emoji face) has never run; the Software house group holds the first three.
+// Alone, FIXTURE_BOTS_V2 offers bots.v2 with no bot and no group.
+const BOTS_V2 = !!process.env.FIXTURE_BOTS_V2;
+let BOT_LIST: Record<string, unknown>[] = [];
+let GROUP_LIST: Record<string, unknown>[] = [];
+// FIXTURE_BOTS_V2 with FIXTURE_BOTS: the Planner proposed two bots; one waits on the owner, one was created.
+let DRAFT_LIST: Record<string, unknown>[] = [];
+const PROPOSALS = [
+  { id: "ios-pm-p1", kind: "tool", call: { toolUseId: "tu-ios-pm-p1", name: "mcp__anywhere__propose_bot", detail: { kind: "other", input: {} }, status: "ok", output: '{"draftId":"drf_1"}', durationMs: 40 } },
+  { id: "ios-pm-p2", kind: "tool", call: { toolUseId: "tu-ios-pm-p2", name: "mcp__anywhere__propose_bot", detail: { kind: "other", input: {} }, status: "ok", output: '{"draftId":"drf_2"}', durationMs: 40 } },
+];
+// FIXTURE_BOT_HANDOFF=1: after its proposals, Release captain hands the Planner work, which starts a turn of its Home chat.
+const PLANNER_HOME = process.env.FIXTURE_BOT_HANDOFF
+  ? [
+      ...PROPOSALS,
+      { id: "ios-pm-r1", kind: "result", ok: true, durationMs: 40 },
+      { id: "ios-pm-h1", kind: "user", origin: "handoff", from: "Release captain", text: "Android 2.4 is out. Write the iOS release notes to match: the changes are in docs/release/2.4.md." },
+      { id: "ios-pm-h2", kind: "assistant", text: "I'll write the iOS notes from docs/release/2.4.md and send them back when they're ready." },
+      { id: "ios-pm-r2", kind: "result", ok: true, durationMs: 4_000 },
+    ]
+  : PROPOSALS;
+if (BOTS_V2 && process.env.FIXTURE_BOTS) {
+  const tag = (id: string, botId: string) => {
+    const s = summaries.find((s) => s.id === id) as { bot?: Record<string, unknown> } | undefined;
+    if (s?.bot) s.bot.botId = botId;
+  };
+  tag("fix", "bot_captain");
+  tag("fix-dev", "bot_dev");
+  tag("fix-qa", "bot_qa");
+  tag("ios-pm", "bot_planner");
+  // Bot Home's Activity lists the automations that run as the bot: the webhook bound to the captain's Home chat.
+  Object.assign(AUTOMATIONS.find((a) => a.id === "au5")!, { botId: "bot_captain" });
+  const android = repoPath("app-android");
+  BOT_LIST = [
+    { id: "bot_captain", name: "Release captain", project: android, template: "software-house", model: "opus", effort: "high", access: "full", githubIdentity: "app", terminalId: "fix", connectors: ["linear"], createdAt: now - 2 * 86_400_000 },
+    { id: "bot_dev", name: "Dev", project: android, template: "software-house", access: "full", createdAt: now - 2 * 86_400_000 + 1 },
+    { id: "bot_qa", name: "QA", project: android, template: "software-house", access: "full", createdAt: now - 2 * 86_400_000 + 2 },
+    { id: "bot_planner", name: "Planner", project: repoPath("app-ios"), access: "auto", terminalId: "ios-pm", createdAt: now - 86_400_000 },
+    { id: "bot_seo", name: "SEO watcher", access: "ask", paused: true, avatar: "🔎", createdAt: now - 3_600_000 },
+  ];
+  GROUP_LIST = [
+    { id: "team-android", name: "Software house", project: android, template: "software-house", githubIdentity: "app", members: ["bot_captain", "bot_dev", "bot_qa"], createdAt: now - 2 * 86_400_000 },
+  ];
+  // Task 64: SEO watcher has two connectors to show and remove.
+  BOT_LIST = BOT_LIST.map((b) => (b.id === "bot_seo" ? { ...b, connectors: ["github", "search-console"] } : b));
+  DRAFT_LIST = [
+    { id: "drf_1", kind: "bot", proposerBotId: "bot_planner", status: "open", why: "Broken links keep coming back after each deploy.", bot: { name: "Link checker", soul: "# Link checker\n\nChecks every page for broken links each night and reports them.\n", skills: [{ name: "link-audit", body: "Crawl the site and list broken links." }], connectors: ["github"] }, result: {}, createdAt: now - 600_000, expiresAt: now + 14 * 86_400_000 },
+    { id: "drf_2", kind: "bot", proposerBotId: "bot_planner", status: "accepted", why: "The sitemap drifts.", bot: { name: "Sitemap keeper", soul: "Keeps the sitemap current.", skills: [], connectors: [] }, result: { botIds: ["bot_links"] }, createdAt: now - 900_000, expiresAt: now + 14 * 86_400_000 },
+  ];
+}
+// U3: the gallery's templates (Software house built in, "SEO watcher" saved by the owner), and the first-run bots of FIXTURE_FIRST_RUN.
+const BOT_TEMPLATES = [
+  { id: "software-house", name: "Software house", source: "builtin", connectors: [], automations: 0,
+    members: [
+      { key: "pm", name: "PM", model: "opus", access: "full", skills: ["plan-release", "write-spec"] },
+      { key: "tech-lead", name: "Tech Lead", model: "opus", access: "full", skills: ["review-pr"] },
+      { key: "designer", name: "Designer", model: "opus", access: "full" },
+      { key: "qa", name: "QA", model: "sonnet", access: "full" },
+      { key: "devops", name: "DevOps", model: "sonnet", access: "full" },
+    ] },
+  { id: "tpl_seo", name: "SEO watcher", source: "user", description: "Watches search rankings. Reports every morning.", connectors: ["search-console"], automations: 1,
+    members: [{ key: "seo", name: "SEO watcher", access: "ask", skills: ["rank-report", "find-drops"] }] },
+];
+if (BOTS_V2 && process.env.FIXTURE_FIRST_RUN) {
+  const home = (terminalId: string, botId: string, status: string, extra: Record<string, unknown>) => {
+    const pm = summaries.find((s) => s.id === "ios-pm") as Record<string, unknown>;
+    const s = { ...structuredClone(pm), id: terminalId, terminalId, status, ...extra } as Record<string, unknown> & { bot?: Record<string, unknown> };
+    if (s.bot) s.bot.botId = botId;
+    summaries.push(s as (typeof summaries)[number]);
+  };
+  home("scout-home", "bot_scout", "working", {});
+  home("nova-home", "bot_nova", "done", { failed: true, error: "claude exited with status 1" });
+  BOT_LIST.push(
+    { id: "bot_scout", name: "Scout", access: "ask", firstRun: true, terminalId: "scout-home", createdAt: now - 60_000 },
+    { id: "bot_nova", name: "Nova", access: "ask", firstRun: true, terminalId: "nova-home", createdAt: now - 120_000 },
+  );
+}
+const botLists = (ws: { send(s: string): unknown }) => {
+  ws.send(JSON.stringify({ type: "bot.list", bots: BOT_LIST }));
+  ws.send(JSON.stringify({ type: "group.list", groups: GROUP_LIST }));
+};
+// Refusals the bot screens' error states are captured against: a group, bot or draft id ending "_gone" is unknown.
+const refused = (
+  ws: { send(s: string): unknown },
+  f: { type: string; id: string; botId?: string; groupId?: string; draftId?: string },
+): boolean => {
+  const gone = (id?: string) => !!id && id.endsWith("_gone");
+  const code = gone(f.groupId) ? "unknown_group" : gone(f.botId) ? "unknown_bot" : gone(f.draftId) ? "draft_gone" : "";
+  if (!code) return false;
+  ws.send(JSON.stringify({ type: "error", id: f.id, code, message: `${code} (fixture)` }));
+  return true;
+};
+// The bots.v2 verbs: every one is acked; a pause, a resume, a delete or a connector change changes the lists, which
+// go out again. A connector named "…_gone" is refused, as pocketd refuses a config of no known type.
+const botVerb = (ws: { send(s: string): unknown }, f: { type: string; id: string; botId?: string; groupId?: string; name?: string; patch?: { paused?: boolean; name?: string } }) => {
+  if (refused(ws, f)) return;
+  if (f.type === "template.list") {
+    ws.send(JSON.stringify({ type: "template.list", id: f.id, templates: BOT_TEMPLATES }));
+    return;
+  }
+  if (f.type === "bot.connector.set" && f.name?.endsWith("_gone")) {
+    ws.send(JSON.stringify({ type: "error", id: f.id, message: `${f.name}: a connector's type is stdio, http or sse` }));
+    return;
+  }
+  const named = (b: Record<string, unknown>) => (b.connectors as string[] | undefined) ?? [];
+  if (f.type === "bot.connector.set") {
+    BOT_LIST = BOT_LIST.map((b) => (b.id === f.botId ? { ...b, connectors: [...named(b).filter((n) => n !== f.name), f.name!].sort() } : b));
+  }
+  if (f.type === "bot.connector.delete") {
+    BOT_LIST = BOT_LIST.map((b) => (b.id === f.botId ? { ...b, connectors: named(b).filter((n) => n !== f.name) } : b));
+  }
+  if (f.type === "bot.update" && f.patch?.paused !== undefined) {
+    BOT_LIST = BOT_LIST.map((b) => (b.id === f.botId ? { ...b, paused: f.patch!.paused } : b));
+  }
+  if (f.type === "bot.update" && f.patch?.name !== undefined) {
+    BOT_LIST = BOT_LIST.map((b) => (b.id === f.botId ? { ...b, name: f.patch!.name } : b));
+  }
+  if (f.type === "group.update" && f.patch?.name !== undefined) {
+    GROUP_LIST = GROUP_LIST.map((g) => (g.id === f.groupId ? { ...g, name: f.patch!.name } : g));
+  }
+  if (f.type === "bot.delete") {
+    BOT_LIST = BOT_LIST.filter((b) => b.id !== f.botId);
+    GROUP_LIST = GROUP_LIST.map((g) => ({ ...g, members: (g.members as string[]).filter((m) => m !== f.botId) }));
+  }
+  if (f.type === "group.delete") GROUP_LIST = GROUP_LIST.filter((g) => g.id !== f.groupId);
+  if (f.type === "bot.create" && (f as { name?: string }).name === "Taken") {
+    ws.send(JSON.stringify({ type: "error", id: f.id, code: "bot_exists", message: "a bot named Taken already exists" }));
+    return;
+  }
+  ws.send(JSON.stringify({ type: "ack", id: f.id }));
+  botLists(ws);
+};
+// Bot files for U4's editor: bot.file.read answers from BOT_FILES; bot.file.write lands when its baseRevision is the file's
+// revision, else it is refused stale_file with the revision now. FIXTURE_BOT_FILE_STALE=1 makes the first write find the
+// soul rewritten by its bot, as first-run setup does.
+const BOT_FILES: Record<string, { text: string; revision: string }> = {
+  "bot_captain:SOUL.md": { text: "# Release captain\n\nI ship the Android app every second Tuesday.\n\n- Keep the changelog short.\n- Ask before a hotfix.", revision: "r1" },
+  "bot_captain:MEMORY.md": { text: "", revision: "" },
+  "bot_captain:skills/hotfix/SKILL.md": { text: "---\nname: hotfix\n---\n\nBranch from the release tag, fix, tag a patch.", revision: "d2" },
+};
+let staleOnce = !!process.env.FIXTURE_BOT_FILE_STALE;
+let fileRev = 1;
+const botFile = (ws: { send(s: string): unknown }, f: { type: string; id: string; botId?: string; path?: string; content?: string; baseRevision?: string }): boolean => {
+  if (f.type !== "bot.file.read" && f.type !== "bot.file.write") return false;
+  const key = `${f.botId}:${f.path}`;
+  const file = BOT_FILES[key] ?? { text: "", revision: "" };
+  const reply = (fl: { text: string; revision: string }) =>
+    ws.send(JSON.stringify({ type: "bot.file", id: f.id, botId: f.botId, path: f.path, content: fl.text, revision: fl.revision }));
+  if (f.type === "bot.file.read") {
+    reply(file);
+    return true;
+  }
+  if (staleOnce) {
+    staleOnce = false;
+    BOT_FILES[key] = { text: file.text + "\n- Greet new people by name.", revision: `r${++fileRev}` };
+  }
+  const now = BOT_FILES[key] ?? file;
+  if (f.baseRevision !== now.revision) {
+    ws.send(JSON.stringify({ type: "error", id: f.id, code: "stale_file", message: "The file changed since you opened it", detail: now.revision }));
+    return true;
+  }
+  BOT_FILES[key] = { text: f.content ?? "", revision: `r${++fileRev}` };
+  reply(BOT_FILES[key]);
+  return true;
+};
+// U4's settings records: Release captain has an approved skill, one changed since approval (hotfix, task 56's file) and one
+// it proposed. Approving, rejecting, accepting or dismissing changes them and sends them again.
+let CAPTAIN_SKILLS: { name: string; sha: string; approved: boolean }[] = [
+  { name: "release-notes", sha: "c1", approved: true },
+  { name: "hotfix", sha: "d2", approved: false },
+];
+let U4_DRAFTS: Record<string, unknown>[] = [
+  { id: "drf_skill", proposerBotId: "bot_captain", kind: "skill", status: "open", createdAt: now - 600_000, expiresAt: now + 14 * 86_400_000,
+    why: "You asked me to keep the changelog short",
+    skill: { name: "changelog", body: "Write the changelog from the merged pull request titles, newest first." } },
+];
+const u4Lists = (ws: { send(s: string): unknown }) => {
+  ws.send(JSON.stringify({ type: "bot.skills", botId: "bot_captain", skills: CAPTAIN_SKILLS }));
+  ws.send(JSON.stringify({ type: "draft.list", drafts: [...U4_DRAFTS, ...DRAFT_LIST] }));
+};
+const botSkillVerb = (ws: { send(s: string): unknown }, f: { type: string; id: string; name?: string; draftId?: string }): boolean => {
+  if (f.type === "bot.skill.approve") CAPTAIN_SKILLS = CAPTAIN_SKILLS.map((s) => (s.name === f.name ? { ...s, approved: true } : s));
+  else if (f.type === "bot.skill.reject") CAPTAIN_SKILLS = CAPTAIN_SKILLS.filter((s) => s.name !== f.name);
+  else if ((f.type === "draft.accept" || f.type === "draft.dismiss") && f.draftId === "drf_skill") {
+    if (f.type === "draft.accept") CAPTAIN_SKILLS = [...CAPTAIN_SKILLS, { name: "changelog", sha: "e3", approved: true }];
+    U4_DRAFTS = [];
+  } else if ((f.type === "draft.accept" || f.type === "draft.dismiss") && DRAFT_LIST.some((d) => d.id === f.draftId)) {
+    // The Planner's proposals (task 48): accept or dismiss turns the card to Created or Dismissed.
+    const status = f.type === "draft.accept" ? "accepted" : "dismissed";
+    DRAFT_LIST = DRAFT_LIST.map((d) => (d.id === f.draftId ? { ...d, status } : d));
+  } else return false;
+  ws.send(JSON.stringify({ type: "ack", id: f.id }));
+  u4Lists(ws);
+  return true;
+};
 let droppedPrompt = false;
 let downUntil = 0;
 
@@ -1511,10 +1708,12 @@ Bun.serve({
   websocket: {
     message(ws, raw) {
       const f = JSON.parse(raw.toString());
-      // What the desktop sent, for checks that a click or key reached pocketd.
-      if (process.env.FIXTURE_LOG) appendFileSync(process.env.FIXTURE_LOG, raw + "\n");
+      // What the desktop sent, for checks that a click or key reached pocketd. A connector's secrets are logged by
+      // name only: their values never land in a capture file (task 64).
+      const logged = f.secrets ? JSON.stringify({ ...f, secrets: Object.fromEntries(Object.keys(f.secrets).map((k) => [k, "[redacted]"])) }) : raw;
+      if (process.env.FIXTURE_LOG) appendFileSync(process.env.FIXTURE_LOG, logged + "\n");
       if (f.type === "hello") {
-        ws.send(JSON.stringify({ type: "hello.ok", id: f.id, serverId: "fixture", hostname: "fixture", protocolVersion: 3, caps: ["pair.v1", "scopes.v1", "summary.v2", "host.v1", "automations.v1", "board.v1", "locals.v1", "settings.v1", "access.v1", "workspace.v1", "worktrees.v1", ...(process.env.FIXTURE_REGISTRY ? ["registry.v2"] : []), ...(process.env.FIXTURE_NO_ORCHESTRATOR ? [] : ["orchestrator.v1"]), ...(process.env.FIXTURE_NO_HOSTS ? [] : ["hosts.v1"]), ...(process.env.FIXTURE_DELIVERY ? ["delivery.v1"] : []), ...(BOTS ? ["bots.v1"] : []), ...(f.caps?.includes("cloud.v1") ? ["cloud.v1"] : [])], protocol: { min: 3, max: 3 }, scopes: SCOPES, host: { tailnet: false, keepingAwake: true } }));
+        ws.send(JSON.stringify({ type: "hello.ok", id: f.id, serverId: "fixture", hostname: "fixture", protocolVersion: 3, caps: ["pair.v1", "scopes.v1", "summary.v2", "host.v1", "automations.v1", "board.v1", "locals.v1", "settings.v1", "access.v1", "workspace.v1", "worktrees.v1", ...(process.env.FIXTURE_REGISTRY ? ["registry.v2"] : []), ...(process.env.FIXTURE_NO_ORCHESTRATOR ? [] : ["orchestrator.v1"]), ...(process.env.FIXTURE_NO_HOSTS ? [] : ["hosts.v1"]), ...(process.env.FIXTURE_DELIVERY ? ["delivery.v1"] : []), ...(BOTS ? ["bots.v1"] : []), ...(BOTS_V2 ? ["bots.v2"] : []), ...(f.caps?.includes("cloud.v1") ? ["cloud.v1"] : [])], protocol: { min: 3, max: 3 }, scopes: SCOPES, host: { tailnet: false, keepingAwake: true } }));
         if (f.caps?.includes("cloud.v1")) ws.send(JSON.stringify({ type: "cloud.status", ...cloud }));
         ws.send(JSON.stringify({ type: "agent.list", agents: summaries }));
         if (process.env.FIXTURE_REGISTRY) ws.send(registryList());
@@ -1522,6 +1721,11 @@ Bun.serve({
         const none = process.env.FIXTURE_NO_AUTOMATIONS === "1";
         ws.send(JSON.stringify({ type: "automations", automations: none ? [] : AUTOMATIONS, runs: none ? [] : RUNS }));
         if (BOTS) ws.send(JSON.stringify({ type: "team.list", teams: TEAMS }));
+        if (BOTS_V2) {
+          botLists(ws);
+          if (process.env.FIXTURE_BOTS) u4Lists(ws);
+          else ws.send(JSON.stringify({ type: "draft.list", drafts: [] }));
+        }
         ws.send(JSON.stringify({ type: "board", tickets: TICKETS, limit: 4 }));
         if (!process.env.FIXTURE_NO_HOSTS) ws.send(JSON.stringify({ type: "host.list", hosts }));
         hostsWs = ws;
@@ -1542,6 +1746,7 @@ Bun.serve({
       }
       if (f.type.startsWith("host.")) hostVerb(ws, f);
       if (f.type.startsWith("team.")) ws.send(JSON.stringify({ type: "ack", id: f.id }));
+      if (BOTS_V2 && !botFile(ws, f) && !botSkillVerb(ws, f) && /^(bot|group|draft|template)\./.test(f.type)) botVerb(ws, f);
       if (process.env.FIXTURE_REGISTRY && registryVerb(f)) {
         ws.send(JSON.stringify({ type: "ack", id: f.id }));
         ws.send(registryList());
@@ -1587,6 +1792,7 @@ Bun.serve({
       if (f.type === "agent.delegations") ws.send(JSON.stringify({ type: "agent.delegations", id: f.id, agentId: f.agentId, items: tasks.get(f.agentId) ?? hostOnly(f.agentId) }));
       if (f.type === "agent.timeline" && childTimelines.has(f.agentId)) ws.send(JSON.stringify({ type: "agent.timeline", agentId: f.agentId, items: childTimelines.get(f.agentId) }));
       if (f.type === "agent.timeline" && f.beforeSeq != null) ws.send(JSON.stringify({ type: "agent.timeline", id: f.id, agentId: f.agentId, ...paged((held.get(f.agentId) ?? []).filter((i) => i.seq < f.beforeSeq), f.limit) }));
+      else if (BOTS_V2 && process.env.FIXTURE_BOTS && f.type === "agent.timeline" && f.agentId === "ios-pm") ws.send(JSON.stringify({ type: "agent.timeline", id: f.id, agentId: "ios-pm", ...paged(stamp("ios-pm", PLANNER_HOME), f.limit) }));
       else if (f.type === "agent.timeline") {
         const a = scenario.agents.find((a) => a.id === f.agentId);
         if (a) {

@@ -16,6 +16,7 @@ import (
 	"pocketd/internal/bots"
 	"pocketd/internal/botstore"
 	"pocketd/internal/daemon"
+	"pocketd/internal/orch"
 	"pocketd/internal/proc"
 	"pocketd/internal/proto"
 	"pocketd/internal/providers"
@@ -156,10 +157,10 @@ const (
 	changedNoteHead = "Your instructions changed since this chat started:"
 )
 
-// preambleHeads open the sections of a preamble (bots.Preamble): who the bot is, each rule file, the roster, the
-// soul and the notes. A soul's own headings stay inside its section.
-var preambleHeads = []string{"# Who you are", "## Rules for every bot", "## Rules for a lead", "## Rules for a worker",
-	"## Your groups", "## Group folders", "## Your soul", "## The soul of ", "## Your notes"}
+// preambleHeads open the sections of a preamble (bots.Preamble): who the bot is, each rule file, the group
+// folders, the soul and the notes. A soul's own headings stay inside its section.
+var preambleHeads = []string{"# Who you are", "## Rules for every bot", "## Rules for a worker",
+	"## Group folders", "## Your soul", "## The soul of ", "## Your notes"}
 
 type section struct{ head, text string }
 
@@ -254,10 +255,16 @@ func (bs Bots) noteChanges(run string) error {
 	return writeAtomic(filepath.Join(dir, changedNote), note)
 }
 
-// TurnPrefix is the block the next turn sent to the bot run shown in terminal starts with: what changed in its
-// instructions since its session started, once. "" for a session that is no bot, or one told everything. The
-// daemon calls it before each turn it sends a claude chat; serve sets Daemon.TurnPrefix to it.
-func (bs Bots) TurnPrefix(terminal string) string {
+// TurnPrefix is the block the next turn sent to the bot run shown in terminal starts with, taking that turn to be
+// the owner's. TurnPrefixFor says what a turn of any origin is told.
+func (bs Bots) TurnPrefix(terminal string) string { return bs.TurnPrefixFor(terminal, orch.OriginUser) }
+
+// TurnPrefixFor is the block a turn of origin (an orch.Origin*; "" is the owner's) sent to the bot run shown in
+// terminal starts with: what changed in its instructions since its session started, once, then, on the owner's
+// turns in the home chat of a bot still in its first-run setup, the first-run rules, at most firstRunTurns times.
+// "" for a session that is no bot, or one with nothing to be told. serve sets Daemon.TurnPrefix to it, and the
+// daemon calls it before each turn it sends a claude chat, with the origin of that turn's timeline mark.
+func (bs Bots) TurnPrefixFor(terminal, origin string) string {
 	if bs.Store == nil || terminal == "" {
 		return ""
 	}
@@ -265,16 +272,75 @@ func (bs Bots) TurnPrefix(terminal string) string {
 	if err != nil {
 		return ""
 	}
-	dir := filepath.Dir(preamblePath(bs.State, run.ID))
-	note, err := os.ReadFile(filepath.Join(dir, changedNote))
+	var blocks []string
+	if note := bs.changed(run.ID); note != "" {
+		blocks = append(blocks, note)
+	}
+	if bs.firstRun(run, origin) {
+		blocks = append(blocks, bots.FirstRunRules())
+	}
+	return strings.Join(blocks, "\n\n")
+}
+
+// changedPath is the note of what changed in run's instructions that its session has not been told.
+func changedPath(state, run string) string {
+	return filepath.Join(filepath.Dir(preamblePath(state, run)), changedNote)
+}
+
+// changed is what changed in run's instructions since its session started, once: "" when it was told everything.
+func (bs Bots) changed(run string) string {
+	note, err := os.ReadFile(changedPath(bs.State, run))
 	if err != nil {
 		return ""
 	}
 	// The session is told now: it knows the preamble as it stands.
-	if bs.started(run.ID) != nil {
+	if bs.started(run) != nil {
 		return ""
 	}
 	return string(note)
+}
+
+// firstRunTurns is how many owner turns carry the first-run rules at most. A bot that never calls bot_setup_done
+// stops hearing them after these, so no chat carries them on every turn for ever.
+const firstRunTurns = 3
+
+// firstRun reports whether a turn of origin to run carries the first-run rules, and counts it when it does: the
+// owner's turn in the home chat of a bot still in its first-run setup, up to firstRunTurns of them. Its workers,
+// the work other bots hand it and wakes never run the setup: that is a talk with the owner, in the bot's own chat.
+func (bs Bots) firstRun(run botstore.Run, origin string) bool {
+	if run.Kind != botstore.KindChat || origin != "" && origin != orch.OriginUser {
+		return false
+	}
+	b, err := bs.Store.Bot(run.BotID)
+	if err != nil || !b.FirstRun {
+		return false
+	}
+	return bs.takeFirstRunTurn(b.ID)
+}
+
+// takeFirstRunTurn counts one more turn of bot's carrying the first-run rules, in <state>/bot-first-run/<bot>
+// (outside the bot's folder, so the bot can't reset it), and reports false once firstRunTurns have. The count is
+// the bot's, not its chat's: a new Home chat doesn't start it again.
+func (bs Bots) takeFirstRunTurn(bot string) bool {
+	path := filepath.Join(bs.State, "bot-first-run", bot)
+	raw, err := os.ReadFile(path)
+	if err != nil && !os.IsNotExist(err) {
+		log.Printf("bots: reading %s's first-run turns: %v", bot, err)
+		return false
+	}
+	n, _ := strconv.Atoi(strings.TrimSpace(string(raw)))
+	if n >= firstRunTurns {
+		return false
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		log.Printf("bots: counting %s's first-run turns: %v", bot, err)
+		return false
+	}
+	if err := writeAtomic(path, strconv.Itoa(n+1)); err != nil {
+		log.Printf("bots: counting %s's first-run turns: %v", bot, err)
+		return false
+	}
+	return true
 }
 
 // writeAtomic writes text to path (0600) by one rename.

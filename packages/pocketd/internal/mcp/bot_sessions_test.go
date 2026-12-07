@@ -92,7 +92,7 @@ func TestABotLaunchesNoPlainSession(t *testing.T) {
 // settled task it still opens a follow-up that reports back.
 func TestABotFollowsUpWithItsOwnChildButNeverAsTheUser(t *testing.T) {
 	f := newFixtureAs(t, "working", "full")
-	botCaller(f, orch.Hop{Caller: pmRun, Root: "parent"})
+	botCaller(f, orch.Hop{Caller: pmRun, Root: "parent", Project: "/repo"})
 	task := f.ok(t, "delegate_task", `{"task":"Test the login form"}`)["taskId"].(string)
 	eventually(t, "the child to start", func() bool {
 		return f.ok(t, "task_status", `{"taskId":"`+task+`"}`)["tasks"].([]any)[0].(map[string]any)["status"] == "running"

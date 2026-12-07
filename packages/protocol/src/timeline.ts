@@ -105,7 +105,9 @@ export const TimelineItem = Schema.extend(
     /** The tool call that spawned the sub-agent this item belongs to. */
     parentToolUseId: Schema.optional(Schema.String),
     /** Who wrote a user item pocketd sent itself. Absent on the user's own. */
-    origin: Schema.optional(Schema.Literal("wake", "question", "context")),
+    origin: Schema.optional(Schema.Literal("wake", "question", "context", "handoff")),
+    /** The bot that handed this turn over, on an item of origin "handoff". */
+    from: Schema.optional(Schema.String),
   }),
 );
 export type TimelineItem = typeof TimelineItem.Type;

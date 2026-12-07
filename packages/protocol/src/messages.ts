@@ -16,7 +16,7 @@ import { HostsClient, HostsServer } from "./hosts.js";
 import { CloudClient, CloudServer } from "./cloud.js";
 import { RegistryClient, RegistryServer } from "./registry.js";
 import { TeamClient, TeamServer } from "./teams.js";
-import { BotServer } from "./bots.js";
+import { BotClient, BotServer } from "./bots.js";
 
 export const ProjectListRequest = Schema.Struct({ type: Schema.Literal("project.list"), id: Schema.String });
 export const Worktree = Schema.Struct({ name: Schema.String, path: Schema.String, branch: Schema.String, isMain: Schema.Boolean, createdAt: Schema.optional(Schema.Number) });
@@ -190,6 +190,7 @@ export const ClientMessage = Schema.Union(
   ...PushClient,
   ...HostsClient,
   ...TeamClient,
+  ...BotClient,
   ...CloudClient,
 );
 export type ClientMessage = typeof ClientMessage.Type;

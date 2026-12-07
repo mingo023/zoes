@@ -189,7 +189,7 @@ mod tests {
     }
 
     fn bot(id: &str, team: &str, role: &str, name: &str, status: &str, created_at: i64) -> Summary {
-        let bot = Some(Bot { role: role.into(), name: name.into(), team: team.into() });
+        let bot = Some(Bot { role: role.into(), name: name.into(), team: team.into(), ..Default::default() });
         Summary { id: id.into(), status: status.into(), attached: true, created_at, bot, ..Default::default() }
     }
 

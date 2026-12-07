@@ -750,6 +750,14 @@ pub fn session_row(
         .child(session_foot(id, branch, state, stats))
 }
 
+/// A bot's card: a session card's lead line and when, then one line of what it is doing, with no foot. The line starts
+/// under the bot's name, past the lead's chevron, face and gaps (chevron 20 + gap 6 + face 20 + margin 6 + gap 6).
+pub fn bot_row(id: impl Into<ElementId>, selected: bool, lead: impl IntoElement, when: impl IntoElement, line: String, state: Option<State>) -> Stateful<Div> {
+    session_card(id.into(), selected, state)
+        .child(session_line().h(px(20.)).child(div().flex_1().min_w_0().flex().child(lead)).child(session_when(when)))
+        .child(div().pl(px(58.)).truncate().text_size(px(12.)).line_height(px(16.)).text_color(TEXT_2).child(line))
+}
+
 /// A pinned session's card: a pin before its title in place of the agent line.
 #[expect(clippy::too_many_arguments, reason = "a view helper takes each part it draws")]
 pub fn pinned_row(
@@ -1395,10 +1403,22 @@ pub fn worktree_row(id: impl Into<ElementId>, icon_name: &str, label: impl IntoE
 
 /// A top-level sidebar destination: its icon sits in the project mark's column.
 pub fn nav_row(id: impl Into<ElementId>, icon_name: &str, label: &str, selected: bool) -> Stateful<Div> {
+    nav_row_with(id, icon_name, label.to_string(), selected)
+}
+
+/// A nav row whose label is any element, such as a rename field.
+pub fn nav_row_with(id: impl Into<ElementId>, icon_name: &str, label: impl IntoElement, selected: bool) -> Stateful<Div> {
+    nav_row_led(id, None, icon_name, label, selected)
+}
+
+/// A nav row led by an element before its icon, in the slot a bot row's chevron takes: a fold's chevron, so the row
+/// folds from its left.
+pub fn nav_row_led(id: impl Into<ElementId>, lead: Option<AnyElement>, icon_name: &str, label: impl IntoElement, selected: bool) -> Stateful<Div> {
     sidebar_row(id, selected)
         .text_color(if selected { TEXT } else { TEXT_2 })
+        .children(lead)
         .child(mark_slot(icon(icon_name, 15., if selected { TEXT } else { TEXT_3 })))
-        .child(div().flex_1().min_w_0().truncate().child(label.to_string()))
+        .child(div().flex_1().min_w_0().truncate().child(label))
 }
 
 pub fn menu_chip(id: &'static str, open: bool) -> Stateful<Div> {

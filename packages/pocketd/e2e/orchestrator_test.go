@@ -504,6 +504,7 @@ func TestAChatOnABigStoreFromBeforeKeepsItsTimelineAndWritesWithoutStalling(t *t
 		`ALTER TABLE sessions DROP COLUMN recap`,
 		`ALTER TABLE delegations DROP COLUMN bot`,
 		`ALTER TABLE delegations DROP COLUMN bot_id`,
+		`ALTER TABLE delegations DROP COLUMN depth`,
 	} {
 		if _, err := store.DB().Exec(q); err != nil {
 			t.Fatal(err)

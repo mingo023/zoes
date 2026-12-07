@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 
+	"pocketd/internal/botstore"
 	"pocketd/internal/orch"
 	"pocketd/internal/proto"
 )
@@ -51,6 +52,10 @@ type Host interface {
 	// PR is the pull request of the branch checked out at tree, as gh last told, asking gh within ctx for a
 	// tree it never told of; nil when it told none.
 	PR(ctx context.Context, tree string) *proto.PR
+	// BotStore is the bots, groups and drafts; nil on a host with no bots.
+	BotStore() *botstore.Store
+	// EndHome ends botID's Home chat once its current turn is over, and a new one starts in its place.
+	EndHome(ctx context.Context, botID string) error
 }
 
 type Environment struct {

@@ -738,6 +738,23 @@ func TestAMessagePocketdSendsShowsWithItsOriginAndTheUsersOwnWithNone(t *testing
 	}
 }
 
+func TestAHandOffsTurnShowsWithTheBotThatSentIt(t *testing.T) {
+	tl := New()
+	tl.ExpectFrom("Hand-off from PM: test the login form", "handoff", "PM")
+	item, _ := tl.Apply(Event{Kind: "user", Text: "Hand-off from PM: test the login form"}, 1)
+	if item.Origin != "handoff" || item.From != "PM" {
+		t.Fatalf("hand-off item = %+v", item)
+	}
+	b, _ := json.Marshal(item)
+	if !strings.Contains(string(b), `"origin":"handoff","from":"PM"`) {
+		t.Fatalf("wire = %s", b)
+	}
+	var back proto.Item
+	if err := json.Unmarshal(b, &back); err != nil || back.From != "PM" {
+		t.Fatalf("read back = %+v, %v", back, err)
+	}
+}
+
 func TestTwoIdenticalMessagesPocketdSendsBothShowWithTheirOrigin(t *testing.T) {
 	tl := New()
 	wake := "Delegated task t1 reached a terminal state."

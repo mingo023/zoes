@@ -42,7 +42,7 @@ func (c *conn) botsFeed(caps []string) {
 	}()
 }
 
-// pushBots sends both lists whole. A read that fails sends neither; the next change tries again.
+// pushBots sends both lists whole, then each bot's skills. A list read that fails sends neither; the next change tries again.
 func (c *conn) pushBots() {
 	bs, err := c.s.Bots.Bots()
 	if err != nil {
@@ -65,13 +65,23 @@ func (c *conn) pushBots() {
 			members[g.ID] = append(members[g.ID], m.ID)
 		}
 	}
+	connectors, err := c.s.Bots.ConnectorNames()
+	if err != nil {
+		log.Printf("bots: listing connectors: %v", err)
+		return
+	}
 	var f registry.File
 	if c.s.Registry != nil {
 		f = c.s.Registry.Load()
 	}
 	paths := projectPaths(f)
-	c.send(proto.NewBotList(botInfos(bs, paths)))
+	c.send(proto.NewBotList(botInfos(bs, paths, connectors)))
 	c.send(proto.NewGroupList(groupInfos(gs, members, paths)))
+	for _, b := range bs {
+		c.pushSkills(b.ID)
+	}
+	c.pushTemplates("")
+	c.pushDrafts()
 }
 
 // projectPaths maps each listed project's id to its path.
@@ -85,13 +95,15 @@ func projectPaths(f registry.File) map[string]string {
 	return paths
 }
 
-// botInfos is bs as clients see them; a project id no longer listed goes out as no project.
-func botInfos(bs []botstore.Bot, paths map[string]string) []proto.BotInfo {
+// botInfos is bs as clients see them, each with its connectors' names; a project id no longer listed goes out as no
+// project.
+func botInfos(bs []botstore.Bot, paths map[string]string, connectors map[string][]string) []proto.BotInfo {
 	out := make([]proto.BotInfo, 0, len(bs))
 	for _, b := range bs {
 		out = append(out, proto.BotInfo{
 			ID: b.ID, Name: b.Name, Project: paths[b.Project], Template: b.Template, Model: b.Model, Effort: b.Effort,
-			Access: b.Access, GitHubIdentity: b.GitHubIdentity, Paused: b.Paused, TerminalID: b.Terminal, CreatedAt: b.CreatedAt,
+			Access: b.Access, GitHubIdentity: b.GitHubIdentity, Paused: b.Paused, TerminalID: b.Terminal,
+			Avatar: b.Avatar, FirstRun: b.FirstRun, CreatedAt: b.CreatedAt, Connectors: connectors[b.ID],
 		})
 	}
 	return out
@@ -102,7 +114,7 @@ func groupInfos(gs []botstore.Group, members map[string][]string, paths map[stri
 	out := make([]proto.GroupInfo, 0, len(gs))
 	for _, g := range gs {
 		out = append(out, proto.GroupInfo{
-			ID: g.ID, Name: g.Name, Project: paths[g.Project], Template: g.Template, LeadBotID: g.LeadBot,
+			ID: g.ID, Name: g.Name, Project: paths[g.Project], Template: g.Template,
 			GitHubIdentity: g.GitHubIdentity, Members: members[g.ID], CreatedAt: g.CreatedAt,
 		})
 	}
