@@ -179,3 +179,30 @@ func TestABotsFirstChangeKeepsTheMemoryMdItWroteItself(t *testing.T) {
 		t.Fatalf("facts = %+v", facts)
 	}
 }
+
+// A change whose MEMORY.md write failed is committed; making it again writes the file, so the bot never reads a fact
+// the owner archived.
+func TestRetryingAChangeWhoseFileWriteFailedPutsMemoryMdRight(t *testing.T) {
+	f := newStore(t)
+	b := f.bot(t, Bot{Name: "CI Watch"})
+	flaky := f.remember(t, b.ID, "login.spec.ts is flaky", 1)
+	file := filepath.Join(f.s.Dir(b.ID), "MEMORY.md")
+	if err := os.Remove(file); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(file, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.s.SetFact(b.ID, flaky.ID, FactSet{State: FactArchived}, 2); err == nil {
+		t.Fatal("archiving wrote MEMORY.md over a folder")
+	}
+	if err := os.Remove(file); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.s.SetFact(b.ID, flaky.ID, FactSet{State: FactArchived}, 3); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.memoryFile(t, b.ID); got != "" {
+		t.Fatalf("MEMORY.md = %q, want the archived fact gone", got)
+	}
+}

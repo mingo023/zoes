@@ -19,12 +19,16 @@ func (c *conn) memoryVerb(m proto.ClientMessage) error {
 	now := time.Now().UnixMilli()
 	switch m.Type {
 	case "bot.memory":
-		if c.pushMemory(m.ID, m.BotID) {
+		// Listed before the read, so a change committed in between is pushed rather than missed.
+		c.memoryMu.Lock()
+		if c.memoryBots == nil {
+			c.memoryBots = map[string]bool{}
+		}
+		c.memoryBots[m.BotID] = true
+		c.memoryMu.Unlock()
+		if !c.pushMemory(m.ID, m.BotID) {
 			c.memoryMu.Lock()
-			if c.memoryBots == nil {
-				c.memoryBots = map[string]bool{}
-			}
-			c.memoryBots[m.BotID] = true
+			delete(c.memoryBots, m.BotID)
 			c.memoryMu.Unlock()
 		}
 	case "bot.memory.set":
