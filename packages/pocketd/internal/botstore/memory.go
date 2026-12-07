@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"path/filepath"
 	"strings"
+	"time"
 	"unicode/utf8"
 )
 
@@ -77,12 +78,21 @@ func scanFact(row interface{ Scan(...any) error }) (Fact, error) {
 }
 
 // Memory is bot id's facts, newest first, and its latest changes, newest first, read in one transaction so a change
-// committing meanwhile shows in both or neither.
+// committing meanwhile shows in both or neither. A bot's first read adopts the MEMORY.md it wrote itself.
 func (s *Store) Memory(id string) (all []Fact, history []MemoryEntry, err error) {
 	if _, err := s.Bot(id); err != nil {
 		return nil, nil, err
 	}
+	if !s.ro {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+	}
 	err = s.inTx(func(tx *sql.Tx) error {
+		if !s.ro {
+			if err := s.adoptNotes(tx, id, time.Now().UnixMilli()); err != nil {
+				return err
+			}
+		}
 		if all, err = facts(tx, id, `1`); err != nil {
 			return err
 		}

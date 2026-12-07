@@ -163,6 +163,12 @@ impl Desktop {
         cx.notify();
     }
 
+    /// A new pocketd connection has no memory subscriptions, so the open Memory view asks again.
+    pub(crate) fn bots_reconnected(&mut self) {
+        self.bot_screens.memory_for = None;
+        self.ask_memory();
+    }
+
     /// Asks for the shown bot's memory once the Memory view shows it; pocketd then sends each change itself.
     fn ask_memory(&mut self) {
         let shown = self.shown_bot().filter(|_| self.bot_screens.inspector.shows(View::Memory)).map(|b| b.id);

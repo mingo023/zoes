@@ -168,7 +168,7 @@ impl MemoryView {
             .child(div().truncate().child(f.source.label.clone()));
         let meta = div()
             .flex()
-            .overflow_hidden()
+            .flex_wrap()
             .items_center()
             .gap(px(4.))
             .text_size(px(12.))
@@ -182,7 +182,7 @@ impl MemoryView {
             .flex()
             .flex_col()
             .gap(px(2.))
-            .child(div().truncate().text_size(px(13.)).text_color(if f.state == "archived" { TEXT_2 } else { TEXT }).child(f.text.clone()))
+            .child(div().text_size(px(13.)).text_color(if f.state == "archived" { TEXT_2 } else { TEXT }).child(f.text.clone()))
             .child(meta);
         let row = div()
             .id(SharedString::from(format!("fact-{}", f.id)))

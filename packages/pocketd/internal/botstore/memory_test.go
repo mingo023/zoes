@@ -180,6 +180,19 @@ func TestABotsFirstChangeKeepsTheMemoryMdItWroteItself(t *testing.T) {
 	}
 }
 
+// The Memory tab shows the notes a bot wrote itself before it remembered anything through pocketd.
+func TestABotsFirstMemoryReadShowsTheMemoryMdItWroteItself(t *testing.T) {
+	f := newStore(t)
+	b := f.bot(t, Bot{Name: "CI Watch"})
+	if err := os.WriteFile(filepath.Join(f.s.Dir(b.ID), "MEMORY.md"), []byte("- Times in Vietnam time\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	facts, _, err := f.s.Memory(b.ID)
+	if err != nil || len(facts) != 1 || facts[0].State != FactKept || facts[0].Text != "Times in Vietnam time" {
+		t.Fatalf("facts = %+v, err %v", facts, err)
+	}
+}
+
 // A change whose MEMORY.md write failed is committed; making it again writes the file, so the bot never reads a fact
 // the owner archived.
 func TestRetryingAChangeWhoseFileWriteFailedPutsMemoryMdRight(t *testing.T) {
