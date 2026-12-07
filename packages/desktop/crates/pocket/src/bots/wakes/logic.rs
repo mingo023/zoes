@@ -9,9 +9,6 @@ use agents::bots::BotInfo;
 use chrono::TimeZone;
 use std::fmt::Display;
 
-/// How the ticket wake's title names each change, by wire name.
-const TICKET_TITLES: [(&str, &str); 3] = [("merged", "Merged"), ("failed", "Failed"), ("closed", "Closed")];
-
 pub(crate) fn title(s: &Schedule) -> String {
     match s {
         Schedule::Webhook => "When its webhook is called".into(),
@@ -63,8 +60,9 @@ fn or_list(words: &[&str]) -> String {
 
 /// Names the changes that wake the bot; with none, the ones its switch turns back on.
 pub(crate) fn ticket_title(quiet: &[String]) -> String {
-    let waking: Vec<&str> = TICKET_TITLES.iter().filter(|(w, _)| !quiet.iter().any(|q| q == w)).map(|(_, l)| *l).collect();
-    let named = if waking.is_empty() { TICKET_TITLES.map(|(_, l)| l).to_vec() } else { waking };
+    let short = |label: &'static str| label.split(' ').next().unwrap_or(label);
+    let waking: Vec<&str> = TICKET_WAKES.iter().filter(|(w, _)| !quiet.iter().any(|q| q == w)).map(|(_, l)| short(l)).collect();
+    let named = if waking.is_empty() { TICKET_WAKES.map(|(_, l)| short(l)).to_vec() } else { waking };
     format!("When a ticket I filed is {}", or_list(&named))
 }
 
@@ -96,9 +94,9 @@ pub(crate) fn draft_of(a: &Automation) -> AutomationDraft {
     }
 }
 
-/// A new wake of the same bot, set like `a`.
+/// Off, so the owner turns the copy on deliberately.
 pub(crate) fn duplicate(a: &Automation) -> AutomationDraft {
-    AutomationDraft { id: None, bot_id: a.bot_id.clone(), ..draft_of(a) }
+    AutomationDraft { id: None, bot_id: a.bot_id.clone(), enabled: false, ..draft_of(a) }
 }
 
 /// What a schedule saves: a new wake of `bot`, or `editing` on the new schedule. A wake still named for its old
@@ -227,8 +225,8 @@ mod tests {
     }
 
     #[test]
-    fn a_duplicate_is_a_new_wake_of_the_same_bot() {
+    fn a_duplicate_is_a_new_wake_of_the_same_bot_turned_off() {
         let d = duplicate(&wake(weekdays()));
-        assert_eq!((d.id, d.bot_id.as_str(), d.name.as_str()), (None, "bot_ci", "Weekdays at 09:00"));
+        assert_eq!((d.id, d.bot_id.as_str(), d.name.as_str(), d.enabled), (None, "bot_ci", "Weekdays at 09:00", false));
     }
 }

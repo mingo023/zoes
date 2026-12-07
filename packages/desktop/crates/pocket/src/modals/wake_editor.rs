@@ -3,7 +3,9 @@
 
 use crate::automations::logic::{DAYS, DEFAULT_TIME, WEEK};
 use crate::bots::soul::settings::TICKET_WAKES;
-use crate::bots::wakes::logic::schedule_draft;
+use crate::bots::wakes::Wake;
+use crate::bots::wakes::form::{Form, Kind};
+use crate::bots::wakes::logic::{schedule_draft, title};
 use crate::desktop::Desktop;
 use crate::desktop::chrome::Overlay;
 use crate::modals::form::footer;
@@ -17,74 +19,6 @@ use ui::Variant;
 
 const SHEET_TOP: f32 = 72.;
 const WIDTH: f32 = 440.;
-const WEEKDAYS: [u8; 5] = [1, 2, 3, 4, 5];
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) enum Kind {
-    #[default]
-    Schedule,
-    Webhook,
-    Bot,
-    Ticket,
-}
-
-impl Kind {
-    const ALL: [(Kind, &'static str); 4] = [(Kind::Schedule, "Schedule"), (Kind::Webhook, "Webhook"), (Kind::Bot, "Bot"), (Kind::Ticket, "Ticket")];
-
-    /// The tab an automation opens on.
-    pub(crate) fn of(a: &Automation) -> Self {
-        if a.schedule == Schedule::Webhook { Kind::Webhook } else { Kind::Schedule }
-    }
-}
-
-/// The editor's choices, apart from the time field.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub(crate) struct Form {
-    pub(crate) kind: Kind,
-    pub(crate) days: Vec<u8>,
-    pub(crate) quiet: Vec<String>,
-}
-
-impl Form {
-    /// On `editing`'s days, or weekdays for a new wake; the ticket changes as the bot has them.
-    pub(crate) fn new(bot: &BotInfo, editing: Option<&Automation>, kind: Kind) -> Self {
-        let days = match editing.map(|a| &a.schedule) {
-            Some(Schedule::Days { days, .. }) => days.clone(),
-            _ => WEEKDAYS.to_vec(),
-        };
-        Self { kind, days, quiet: bot.ticket_quiet.clone() }
-    }
-
-    pub(crate) fn toggle_day(&mut self, day: u8) {
-        match self.days.iter().position(|d| *d == day) {
-            Some(i) => _ = self.days.remove(i),
-            None => self.days.push(day),
-        }
-    }
-
-    pub(crate) fn wakes(&self, change: &str) -> bool {
-        !self.quiet.iter().any(|q| q == change)
-    }
-
-    pub(crate) fn toggle_change(&mut self, change: &str) {
-        match self.quiet.iter().position(|q| q == change) {
-            Some(i) => _ = self.quiet.remove(i),
-            None => self.quiet.push(change.to_string()),
-        }
-    }
-
-    /// The schedule on the week's order of days.
-    pub(crate) fn schedule(&self, time: &str) -> Schedule {
-        let days = WEEK.into_iter().filter(|d| self.days.contains(d)).collect();
-        Schedule::Days { days, time: time.trim().to_string() }
-    }
-
-    /// The bot's update for the ticket changes; none while they are as it has them.
-    pub(crate) fn ticket_patch(&self, bot: &BotInfo) -> Option<BotPatch> {
-        let same = self.quiet.len() == bot.ticket_quiet.len() && self.quiet.iter().all(|q| bot.ticket_quiet.contains(q));
-        (!same).then(|| BotPatch { ticket_quiet: Some(self.quiet.clone()), ..Default::default() })
-    }
-}
 
 pub(crate) enum WakeEditorEvent {
     Close,
@@ -114,8 +48,8 @@ impl WakeEditor {
         Self { time, form: Form::default(), bot: BotInfo::default(), editing: None, _subs: subs }
     }
 
-    pub(crate) fn reset(&mut self, bot: BotInfo, editing: Option<Automation>, kind: Kind, window: &mut Window, cx: &mut Context<Self>) {
-        self.form = Form::new(&bot, editing.as_ref(), kind);
+    pub(crate) fn reset(&mut self, bot: BotInfo, editing: Option<Automation>, ticket: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.form = Form::new(&bot, editing.as_ref(), ticket);
         let time = match editing.as_ref().map(|a| &a.schedule) {
             Some(Schedule::Days { time, .. }) => time.clone(),
             _ => DEFAULT_TIME.to_string(),
@@ -130,7 +64,8 @@ impl WakeEditor {
     }
 
     fn schedule_draft(&self, cx: &App) -> Result<AutomationDraft, String> {
-        schedule_draft(&self.bot, self.editing.as_ref(), self.form.schedule(&self.time(cx)))
+        let schedule = self.form.schedule(&self.time(cx)).ok_or_else(String::new)?;
+        schedule_draft(&self.bot, self.editing.as_ref(), schedule)
     }
 
     fn save(&mut self, cx: &mut Context<Self>) {
@@ -149,6 +84,14 @@ impl WakeEditor {
     }
 
     fn schedule_body(&self, cx: &mut Context<Self>) -> Div {
+        if let Some(every_min) = self.form.every {
+            return div()
+                .flex()
+                .flex_col()
+                .gap(px(16.))
+                .child(field("Repeats", placeholder(title(&Schedule::Interval { every_min })).text_color(TEXT)))
+                .child(div().text_size(px(13.)).text_color(TEXT).child(format!("Ask {} in chat to change how often it runs.", self.bot.name)));
+        }
         let days = WEEK.into_iter().map(|d| {
             let on = self.form.days.contains(&d);
             div()
@@ -258,15 +201,17 @@ fn placeholder(text: impl Into<SharedString>) -> Div {
 impl Render for WakeEditor {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let kind = self.form.kind;
-        let title = if self.editing.is_some() || kind == Kind::Ticket { "Edit wake" } else { "New wake" };
+        let title = if self.form.edit { "Edit wake" } else { "New wake" };
         let close = ui::icon_button("wake-close", "x").on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(WakeEditorEvent::Close)));
         let header =
             div().flex().items_center().child(div().flex_1().text_size(px(17.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child(title)).child(close);
-        let tabs = ui::segmented_control(
+        let form = self.form.clone();
+        let tabs = ui::segmented_control_with(
             "wake-kind",
             &Kind::ALL,
             kind,
             false,
+            move |k| form.may_pick(*k),
             cx.listener(|this, k: &Kind, _, cx| {
                 this.form.kind = *k;
                 cx.notify();
@@ -283,7 +228,7 @@ impl Render for WakeEditor {
             Kind::Ticket => true,
             Kind::Webhook | Kind::Bot => false,
         };
-        let label = if self.editing.is_some() || kind == Kind::Ticket { "Save" } else { "Add wake" };
+        let label = if self.form.edit { "Save" } else { "Add wake" };
         let cancel = ui::large(ui::button("wake-cancel", Variant::Secondary, None, "Cancel"))
             .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(WakeEditorEvent::Close)));
         let save = ui::large(ui::button("wake-save", Variant::Primary, None, label))
@@ -301,12 +246,15 @@ impl Render for WakeEditor {
 }
 
 impl Desktop {
-    /// Opens the editor on `bot`'s wake `editing`, or on a new one, at `kind`.
-    pub(crate) fn open_wake_editor(&mut self, bot: &str, editing: Option<&str>, kind: Kind, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn open_wake_editor(&mut self, bot: &str, wake: Option<Wake>, window: &mut Window, cx: &mut Context<Self>) {
         let Some(bot) = self.agents.bots.bot(bot).cloned() else { return };
-        let editing = editing.and_then(|id| self.agents.automations.items.iter().find(|a| a.id == id)).cloned();
+        let editing = match &wake {
+            Some(Wake::Automation(id)) => self.agents.automations.items.iter().find(|a| &a.id == id).cloned(),
+            _ => None,
+        };
+        let ticket = wake == Some(Wake::Ticket);
         self.open(Overlay::WakeEditor, window, cx);
-        self.bot_screens.wake_editor.update(cx, |e, cx| e.reset(bot, editing, kind, window, cx));
+        self.bot_screens.wake_editor.update(cx, |e, cx| e.reset(bot, editing, ticket, window, cx));
     }
 
     pub(crate) fn wake_editor_view(&mut self) -> Div {
@@ -320,44 +268,5 @@ impl Desktop {
             WakeEditorEvent::Patch(bot, patch) => _ = self.outbox.local.bot_update(bot, patch),
         }
         self.close_overlay(window, cx);
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{Form, Kind, WEEKDAYS};
-    use agents::automations::{Automation, Schedule};
-    use agents::bots::{BotInfo, BotPatch};
-
-    fn bot() -> BotInfo {
-        BotInfo { id: "bot_ci".into(), name: "CI Watch".into(), project: "/app".into(), ticket_quiet: vec!["closed".into()], ..Default::default() }
-    }
-
-    #[test]
-    fn a_new_wake_starts_on_weekdays_and_an_edit_on_its_own_days() {
-        assert_eq!(Form::new(&bot(), None, Kind::Schedule).days, WEEKDAYS);
-        let fridays: Automation = serde_json::from_str(
-            r#"{"id": "au1", "name": "n", "prompt": "p", "provider": "claude", "folder": "/app", "schedule": {"kind": "days", "days": [5], "time": "17:00"}, "enabled": true}"#,
-        )
-        .unwrap();
-        assert_eq!(Form::new(&bot(), Some(&fridays), Kind::of(&fridays)).days, [5]);
-    }
-
-    #[test]
-    fn days_are_saved_monday_first_whatever_order_they_were_picked_in() {
-        let mut f = Form { days: vec![], ..Default::default() };
-        [0, 3, 1].into_iter().for_each(|d| f.toggle_day(d));
-        f.toggle_day(3);
-        assert_eq!(f.schedule(" 08:30 "), Schedule::Days { days: vec![1, 0], time: "08:30".into() });
-    }
-
-    #[test]
-    fn ticket_checkboxes_update_the_bot_only_once_they_differ_from_it() {
-        let mut f = Form::new(&bot(), None, Kind::Ticket);
-        assert!(!f.wakes("closed") && f.wakes("merged"));
-        assert_eq!(f.ticket_patch(&bot()), None);
-        f.toggle_change("closed");
-        f.toggle_change("failed");
-        assert_eq!(f.ticket_patch(&bot()), Some(BotPatch { ticket_quiet: Some(vec!["failed".into()]), ..Default::default() }));
     }
 }

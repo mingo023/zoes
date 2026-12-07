@@ -1,10 +1,10 @@
 //! The inspector's Wakes view: a row per wake of the bot, each with its switch and ⋯ menu.
 
+pub(crate) mod form;
 pub(crate) mod logic;
 
 use crate::automations::glyph;
 use crate::desktop::Desktop;
-use crate::modals::wake_editor::Kind;
 use crate::util::now_ms;
 use agents::automations::Automation;
 use agents::bots::{BotInfo, BotPatch};
@@ -13,9 +13,8 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use theme::*;
 
-/// Whose ⋯ menu is open: an automation's, by id, or the ticket wake's.
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) enum WakeMenu {
+pub(crate) enum Wake {
     Automation(String),
     Ticket,
 }
@@ -77,7 +76,7 @@ impl Desktop {
     pub(crate) fn wakes_view(&mut self, bot: &BotInfo, cx: &mut Context<Self>) -> Div {
         let id = bot.id.clone();
         let add = super::soul::small("wake-add", ui::Variant::Secondary, "Add wake")
-            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.open_wake_editor(&id, None, Kind::Schedule, window, cx)));
+            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.open_wake_editor(&id, None, window, cx)));
         let head = div().flex().items_center().px(px(12.)).py(px(8.)).child(div().flex_1()).child(add);
         let autos: Vec<Automation> = self.agents.automations.items.iter().filter(|a| a.bot_id == bot.id).cloned().collect();
         let rows = autos.iter().enumerate().map(|(i, a)| self.wake_row(i, bot, a, cx).into_any_element()).collect::<Vec<_>>();
@@ -111,7 +110,7 @@ impl Desktop {
             this.outbox.local.automation_enable(&id, !on);
             cx.notify();
         }));
-        let menu = WakeMenu::Automation(a.id.clone());
+        let menu = Wake::Automation(a.id.clone());
         let open = self.bot_screens.wake_menu.as_ref() == Some(&menu);
         let glyph = if a.schedule == agents::automations::Schedule::Webhook { "bolt" } else { "clock" };
         row(("wake", i), tile(glyph, false), lines(logic::title(&a.schedule), logic::meta(&a.schedule), Some(status.into_any_element())))
@@ -125,13 +124,13 @@ impl Desktop {
             this.outbox.local.bot_update(&id, &BotPatch { ticket_quiet: Some(logic::ticket_switch(!on)), ..Default::default() });
             cx.notify();
         }));
-        let open = self.bot_screens.wake_menu == Some(WakeMenu::Ticket);
+        let open = self.bot_screens.wake_menu == Some(Wake::Ticket);
         row("wake-ticket", tile("list-checks", false), lines(logic::ticket_title(&bot.ticket_quiet), "Ticket · results to the home chat", None))
             .child(switch)
-            .child(self.wake_more("wake-ticket-more", WakeMenu::Ticket, open, bot, cx))
+            .child(self.wake_more("wake-ticket-more", Wake::Ticket, open, bot, cx))
     }
 
-    fn wake_more(&self, id: impl Into<ElementId>, menu: WakeMenu, open: bool, bot: &BotInfo, cx: &mut Context<Self>) -> Div {
+    fn wake_more(&self, id: impl Into<ElementId>, menu: Wake, open: bool, bot: &BotInfo, cx: &mut Context<Self>) -> Div {
         let toggle = menu.clone();
         let trigger = ui::popover_trigger(
             more(id, open),
@@ -145,23 +144,16 @@ impl Desktop {
         div().relative().child(trigger).children(open.then(|| self.wake_menu(menu, bot, cx)))
     }
 
-    fn wake_menu(&self, menu: WakeMenu, bot: &BotInfo, cx: &mut Context<Self>) -> impl IntoElement {
-        let bot_id = bot.id.clone();
-        let (editing, kind) = match &menu {
-            WakeMenu::Automation(id) => {
-                let a = self.agents.automations.items.iter().find(|a| &a.id == id);
-                (Some(id.clone()), a.map_or(Kind::Schedule, Kind::of))
-            }
-            WakeMenu::Ticket => (None, Kind::Ticket),
-        };
+    fn wake_menu(&self, menu: Wake, bot: &BotInfo, cx: &mut Context<Self>) -> impl IntoElement {
+        let (bot_id, wake) = (bot.id.clone(), menu.clone());
         let edit = ui::menu_row("wake-menu-edit", "pencil", "Edit…", None).on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
             this.bot_screens.wake_menu = None;
-            this.open_wake_editor(&bot_id, editing.as_deref(), kind, window, cx);
+            this.open_wake_editor(&bot_id, Some(wake.clone()), window, cx);
         }));
         let list = ui::pop(div().occlude().w(px(200.)).p(px(4.)).rounded(px(R_POPOVER)).flex().flex_col()).child(edit);
         let list = match menu {
-            WakeMenu::Ticket => list,
-            WakeMenu::Automation(id) => {
+            Wake::Ticket => list,
+            Wake::Automation(id) => {
                 let (run, dup, del) = (id.clone(), id.clone(), id);
                 let run = ui::menu_row("wake-menu-run", "play", "Run now", None).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                     this.bot_screens.wake_menu = None;

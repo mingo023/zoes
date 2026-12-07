@@ -27,7 +27,7 @@ pub(crate) struct BotScreens {
     pub(crate) inspector: Inspector,
     pub(crate) menu: bool,
     pub(crate) wake_editor: Entity<crate::modals::wake_editor::WakeEditor>,
-    pub(crate) wake_menu: Option<wakes::WakeMenu>,
+    pub(crate) wake_menu: Option<wakes::Wake>,
     opened: HashSet<String>,
     /// The home chat that last took the keys, so a bot newly shown hands them to its own chat once.
     focused: Option<String>,

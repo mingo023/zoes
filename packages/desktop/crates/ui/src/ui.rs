@@ -14,7 +14,7 @@ mod status_pill;
 mod switch;
 pub use bot_face::{Eyes, Face, FaceTone, Light, bot_face};
 pub use scramble::{scramble, scramble_duration};
-pub use segmented_control::segmented_control;
+pub use segmented_control::{segmented_control, segmented_control_with};
 pub use source_chip::source_chip;
 pub use status_pill::{StatusMark, status_pill};
 pub use switch::switch;
