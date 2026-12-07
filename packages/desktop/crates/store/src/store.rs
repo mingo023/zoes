@@ -353,6 +353,9 @@ pub struct BoardView {
     pub project: Vec<String>,
     pub priority: Vec<u8>,
     pub label: Vec<String>,
+    /// Who filed: `you`, `bots` or `bot:<id>`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub filer: Vec<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub base: Vec<String>,
     /// The fields, by name, that rule their values out.

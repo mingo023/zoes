@@ -1,10 +1,12 @@
 use super::Step;
 use crate::automations::Menu;
+use crate::board::logic::{FiledBy, FilterCat};
 use crate::bots::activity::logic::Filter;
 use crate::bots::inspector::View;
 use crate::bots::wakes::Wake;
 use crate::desktop::chrome::Overlay;
 use crate::modals::new_bot::draft::TEMPLATES;
+use gpui_kit::{point, px};
 
 pub(super) const STEPS: &[(&str, Step)] = &[
     ("botlist", |d, window, cx| d.open_bots(window, cx)),
@@ -36,6 +38,24 @@ pub(super) const STEPS: &[(&str, Step)] = &[
     ("botlist-turn-into-bot", |d, window, cx| d.open_turn_into_bot("au5", window, cx)),
     ("botlist-new", |d, window, cx| d.open(Overlay::NewBot, window, cx)),
     ("botlist-new-template", |d, window, cx| d.open_new_bot_from(&TEMPLATES[3], window, cx)),
+    ("board-filed-by-menu", |d, _, cx| {
+        d.board.update(cx, |b, _| b.toggle_menu(crate::board::Menu::FilterIn(FilterCat::Filer), None));
+        cx.notify();
+    }),
+    ("board-filed-by", |d, _, cx| {
+        d.board.update(cx, |b, _| b.filters.filer.toggle(FiledBy::AnyBot));
+        d.board_changed(cx);
+        cx.notify();
+    }),
+    ("board-ticket-bot", |d, window, cx| d.edit_ticket("t3", window, cx)),
+    ("board-card-menu-todo", |d, _, cx| {
+        d.board.update(cx, |b, _| b.toggle_menu(crate::board::Menu::Card { id: "t1".into(), at: point(px(700.), px(300.)), sub: None }, None));
+        cx.notify();
+    }),
+    ("board-ask-bot", |d, _, cx| {
+        d.board.update(cx, |b, _| b.toggle_menu(crate::board::Menu::AskBot { id: "t1".into(), at: point(px(700.), px(300.)) }, None));
+        cx.notify();
+    }),
     ("botlist-delete", |d, window, cx| {
         if let Some(bot) = d.shown_bot() {
             d.ask_delete_bot(&bot.id, window, cx);

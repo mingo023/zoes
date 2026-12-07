@@ -5,6 +5,7 @@ pub(crate) mod activity;
 pub(crate) mod inspector;
 mod list;
 pub(crate) mod memory;
+pub(crate) mod origin;
 mod page;
 pub(crate) mod soul;
 pub(crate) mod status;

@@ -570,6 +570,9 @@ mod tests {
         assert!(
             matches!(ev(snapshot), Some(Event::Board { tickets, limit: 4, .. }) if tickets.len() == 2 && tickets[0].status == tickets::Status::NeedsYou && tickets[1].closed_why == tickets::ClosedWhy::Merged)
         );
+        assert!(
+            matches!(ev(snapshot), Some(Event::Board { tickets, .. }) if (tickets[0].filed_by.as_str(), tickets[0].filed_by_name.as_str(), tickets[0].filed_run_at) == ("bot-1", "CI Watch", 900) && tickets[1].filed_by.is_empty())
+        );
         let newer = r#"{"type":"board","limit":2,"tickets":[{"id":"t2","state":"nonsense"}]}"#;
         assert!(matches!(ev(newer), Some(Event::Board { tickets, limit: 2, .. }) if tickets.is_empty()));
         assert!(matches!(ev(r#"{"type":"error","id":"board-3","message":"Nope"}"#), Some(Event::BoardError(m)) if m == "Nope"));

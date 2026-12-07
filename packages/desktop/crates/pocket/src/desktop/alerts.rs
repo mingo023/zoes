@@ -1,3 +1,4 @@
+use crate::bots::origin::{alert_title, origin, quiet_done};
 use crate::desktop::Desktop;
 use crate::desktop::chrome::Screen;
 use crate::desktop::dock::Badge;
@@ -79,16 +80,17 @@ impl Alerts {
     /// Shown ones stay until the user clears them or the agent's next one replaces them, as in Superset.
     pub fn sync(&mut self, agents: &Agents, place: impl Fn(&Summary) -> String, wanted: impl Fn(Status) -> bool, on_screen: bool) -> Vec<Notice> {
         let ask = |id: &str| agents.pending.iter().find(|p| p.agent_id == id).map(|p| p.request_id.clone());
+        let quiet = quiet_done(agents);
         let now: HashMap<String, Alert> =
-            agents.list.iter().filter_map(|a| Some((a.id.clone(), Alert { status: status::alert_status(a)?, ask: ask(&a.id) }))).collect();
+            agents.list.iter().filter_map(|a| Some((a.id.clone(), Alert { status: status::alert_status(a, &quiet)?, ask: ask(&a.id) }))).collect();
         let viewing = if on_screen { &[] } else { self.viewing.as_deref().unwrap_or_default() };
         let show = status::alerts(&self.statuses, &now, viewing);
         let mut notices = Vec::new();
         let fresh: Vec<String> = show.into_iter().filter(|id| now[id].ask.is_none() || self.asks.get(id) != now[id].ask.as_ref()).collect();
         for id in fresh.into_iter().filter(|id| wanted(now[id].status)) {
             let Some(a) = agents.get(&id) else { continue };
-            let title = who(a);
             let Alert { status, ask } = now[&id].clone();
+            let title = alert_title(&origin(a, agents), status, who(a));
             match &ask {
                 Some(q) => self.asks.insert(id.clone(), q.clone()),
                 None => self.asks.remove(&id),
@@ -260,7 +262,7 @@ impl Desktop {
         self.activity_changed(cx);
         self.sync_alerts(cx);
         if !self.capturing {
-            self.alerts.badge.show(&self.agents.list, self.store.notifications.badge);
+            self.alerts.badge.show(&self.agents.list, self.store.notifications.badge, &quiet_done(&self.agents));
             self.chime(connected, cx);
         }
         cx.notify();

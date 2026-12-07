@@ -53,6 +53,8 @@ pub(crate) enum RowMark {
 pub(crate) struct CardFrame {
     pub(crate) pr: Option<Pr>,
     pub(crate) when: Option<String>,
+    /// The ticket that runs in the tree, with the bot that filed it.
+    pub(crate) ticket: Option<String>,
 }
 
 #[derive(PartialEq)]
@@ -287,7 +289,7 @@ impl Sidebar {
     fn card_for(&self, f: &TreeFrame, reduce_motion: bool) -> Option<Div> {
         self.hover.shows(&f.key).zip(f.card.as_ref()).map(|(fades, card)| {
             let slide = self.hover.slide().filter(|_| !reduce_motion);
-            tree_card::hung(f.label.clone(), f.tip.clone(), card.pr.as_ref(), card.when.clone(), fades && !reduce_motion, slide)
+            tree_card::hung(f.label.clone(), f.tip.clone(), card.pr.as_ref(), card.when.clone(), card.ticket.clone(), fades && !reduce_motion, slide)
         })
     }
 

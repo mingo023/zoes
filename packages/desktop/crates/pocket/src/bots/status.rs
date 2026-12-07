@@ -170,6 +170,13 @@ mod tests {
     }
 
     #[test]
+    fn a_ticket_a_bot_filed_that_needs_you_never_counts_toward_the_rail() {
+        let ticket_session = session("tk", "needsYou", 0);
+        assert_eq!(waiting(&[bot()], &[home("idle", 0), ticket_session], &[ask("tk")]), 0);
+        assert_eq!(waiting(&[bot()], &[home("needsYou", 0)], &[]), 1);
+    }
+
+    #[test]
     fn the_selection_falls_to_the_first_bot_once_its_bot_is_gone() {
         let bots = [bot()];
         assert_eq!(keep_selected(Some("bot_gone".into()), &bots), Some("bot_ci".into()));
