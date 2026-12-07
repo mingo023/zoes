@@ -809,3 +809,11 @@ func (s *Store) Search(query string, limit int, where string, args ...any) ([]Hi
 	}
 	return out, nil
 }
+
+// Moved is where the queue entry home.move withdrew went: the Home chat that follows and the entry it holds there.
+// false while the message has not landed there.
+func (s *Store) Moved(entry string) (session, queued string, ok bool) {
+	prefix := entry + "@"
+	err := s.db.QueryRow(`SELECT session_id, id FROM queue WHERE substr(id, 1, ?) = ?`, len(prefix), prefix).Scan(&session, &queued)
+	return session, queued, err == nil
+}

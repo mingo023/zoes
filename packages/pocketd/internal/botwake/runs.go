@@ -17,6 +17,8 @@ const (
 	reattachWait = 30 * time.Second
 	// summaryPolls is how many looks a finished turn gets for its last text, which can lag the status.
 	summaryPolls = 3
+	// movedWait is how long a queue entry that was withdrawn may be nowhere before it counts as removed.
+	movedWait = 5 * time.Second
 )
 
 // Sent is a wake turn queued in a bot's Home chat: the chat, its timeline seq before the turn went in, and the turn's
@@ -35,6 +37,11 @@ type Runs struct {
 	Now   func() time.Time
 	// Poll is how often a turn is looked at; zero means a second.
 	Poll time.Duration
+	// Moved is where a Home chat's end sent a queued entry on: the chat that took it over and its entry there. ok is
+	// false while it is nowhere, as when the owner removed it.
+	Moved func(entry string) (agent, queued string, ok bool)
+	// MovedWait is how long a removed entry is looked for before the run fails; zero means 5 seconds.
+	MovedWait time.Duration
 }
 
 // Begin records the wake d sent as run of its bot and follows it until it ends or ctx does. The same key to the same
@@ -67,7 +74,7 @@ func (r *Runs) Resume(ctx context.Context) {
 }
 
 // follow looks at run's turn until it ends. A restart leaves the run as it was, to be followed again once pocketd is
-// back.
+// back. A turn whose queue entry went with its Home chat to the next one is followed there.
 func (r *Runs) follow(ctx context.Context, run botstore.WakeRun, resumed bool) {
 	watch := r.Watch(run.TurnAfter, run.TurnPrompt, run.TurnEntry)
 	began := r.Now()
@@ -76,6 +83,7 @@ func (r *Runs) follow(ctx context.Context, run botstore.WakeRun, resumed bool) {
 		absentWait = reattachWait
 	}
 	worked, polls := resumed, 0
+	var removed time.Time
 	tick := time.NewTicker(cmp.Or(r.Poll, defaultPoll))
 	defer tick.Stop()
 	for {
@@ -84,6 +92,24 @@ func (r *Runs) follow(ctx context.Context, run botstore.WakeRun, resumed bool) {
 			worked = worked || seen.Status == "working" || seen.Status == "needsYou"
 			next, _ := automation.Step(proto.Run{Status: "running"}, seen, present, worked)
 			outcome, line := ended(next)
+			if outcome == botstore.OutcomeFailed && run.TurnEntry != "" && r.Moved != nil {
+				if agent, entry, ok := r.Moved(run.TurnEntry); ok {
+					if err := r.Bots.RebindWakeRun(run.ID, agent, entry); err != nil {
+						log.Printf("botwake: moving the wake run %s to %s: %v", run.ID, agent, err)
+					}
+					run.Agent, run.TurnEntry, run.TurnAfter = agent, entry, 0
+					watch, began, worked, polls, removed = r.Watch(0, run.TurnPrompt, entry), r.Now(), false, 0, time.Time{}
+					outcome = ""
+				} else if seen.Cancel != "" {
+					// The resend lands a moment after the entry is withdrawn.
+					if removed.IsZero() {
+						removed = r.Now()
+					}
+					if r.Now().Sub(removed) < cmp.Or(r.MovedWait, movedWait) {
+						outcome = ""
+					}
+				}
+			}
 			// The transcript is read after the turn ends, so its last text can lag the status.
 			if outcome == botstore.OutcomeDone && line == "" && polls < summaryPolls {
 				polls++

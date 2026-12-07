@@ -73,6 +73,8 @@ type (
 		Mode   string   `json:"mode,omitempty"` // auto, queue, steer, restart
 		Origin string   `json:"origin,omitempty"`
 		Refs   []string `json:"refs,omitempty"`
+		// Entry names the queue entry the send makes when it queues, so a caller can find it again; empty derives it from the command.
+		Entry string `json:"entry,omitempty"`
 	}
 	EntryPayload struct {
 		EntryID string `json:"entryId"`
@@ -475,7 +477,7 @@ func send(st State, cmd Command, p SendPayload, ids *idSeq) (Decision, error) {
 		queueIt = busy
 	}
 	if queueIt {
-		e := QueueEntry{ID: ids.next("q"), Session: st.Session.ID, Text: p.Text, Origin: origin, Ord: nextOrd(st.Queue), State: EntryPending, Refs: p.Refs, CreatedAt: st.Now}
+		e := QueueEntry{ID: p.entryID(ids), Session: st.Session.ID, Text: p.Text, Origin: origin, Ord: nextOrd(st.Queue), State: EntryPending, Refs: p.Refs, CreatedAt: st.Now}
 		d.Queue = append(d.Queue, e)
 		d.Events = append(d.Events, Event{st.Session.ID, "queue.added", e})
 		if !st.Session.Busy() {
@@ -495,6 +497,13 @@ func send(st State, cmd Command, p SendPayload, ids *idSeq) (Decision, error) {
 	d.Events = append(d.Events, Event{st.Session.ID, "message.sent", map[string]string{"origin": origin}})
 	d.Result = map[string]any{"queued": false}
 	return d, nil
+}
+
+func (p SendPayload) entryID(ids *idSeq) string {
+	if p.Entry != "" {
+		return p.Entry
+	}
+	return ids.next("q")
 }
 
 func pendingAhead(q []QueueEntry) bool {
@@ -1045,7 +1054,7 @@ func moveHome(st State, to string) (Decision, error) {
 				d.Delegations = append(d.Delegations, t)
 			}
 		}
-		d.Follow = append(d.Follow, NewCommand(e.ID+"@"+to, CmdMessageSend, to, SendPayload{Text: e.Text, Origin: e.Origin, Refs: e.Refs}))
+		d.Follow = append(d.Follow, NewCommand(e.ID+"@"+to, CmdMessageSend, to, SendPayload{Text: e.Text, Mode: "queue", Origin: e.Origin, Refs: e.Refs, Entry: e.ID + "@" + to}))
 	}
 	return d, nil
 }
