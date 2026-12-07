@@ -236,7 +236,7 @@ pub(crate) fn group(heading: Option<&str>, rows: Vec<AnyElement>, note: Option<&
         .flex()
         .flex_col()
         .children(heading.map(|h| self::heading(h).pb(px(7.))))
-        .child(div().flex().flex_col().rounded(px(12.)).bg(FILL_1).shadow(vec![ui::ring(SEPARATOR, 0.5)]).children(rows))
+        .child(div().flex().flex_col().rounded(px(12.)).bg(SURFACE).border(px(0.5)).border_color(SEPARATOR).children(rows))
         .children(note.map(|n| self::note(n).pt(px(7.))))
 }
 
@@ -709,6 +709,7 @@ impl Desktop {
     }
 
     pub(crate) fn add_repo(&mut self, path: String, cfg: RepoConfig, window: &mut Window, cx: &mut Context<Self>) {
+        let added = !self.store.projects.contains(&path);
         self.store.add(&path);
         self.store.repos.insert(path.clone(), cfg);
         self.store.save();
@@ -721,6 +722,10 @@ impl Desktop {
         if self.screen != Screen::Settings {
             self.select_project(path, cx);
         } else {
+            if added {
+                let host = crate::accounts::host_of(Some(&path));
+                self.settings.update(cx, |s, cx| s.follow_added(host, window, cx));
+            }
             self.sync_settings(cx);
             self.settings.update(cx, |s, cx| s.load_dev_urls(window, cx));
         }

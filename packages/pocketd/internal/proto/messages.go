@@ -9,53 +9,56 @@ import (
 )
 
 type ClientMessage struct {
-	Type            string
-	ID              string
-	Token           string
-	OwnerToken      string
-	ClientID        string
-	ProtocolVersion float64
-	AgentID         string
-	Text            string
-	SinceSeq        *float64
-	Limit           *float64
-	RequestID       string
-	Decision        string
-	Option          string
-	Message         string
-	Answers         map[string]string
-	AgentIDs        []string
-	Pinned          bool
-	Spec            *LaunchSpec
-	Key             string
-	Value           string
-	Caps            []string
-	Protocol        *Range
-	Code            string
-	Name            string
-	Platform        string
-	Path            string
-	Title           string
-	Automation      *Automation
-	AutomationID    string
-	Ticket          *Ticket
-	TicketID        string
-	Column          string
-	Before          string
-	BoardLimit      int
-	StartNow        bool
-	Enabled         bool
-	LocalID         string
-	Project         string
-	Model           string
-	Effort          string
-	Access          string
-	Options         map[string]string
-	Action          string
-	Server          string
-	Repo            *RepoConfig
-	Tracked         bool
-	Settings        *SharedSettings
+	Type              string
+	ID                string
+	Token             string
+	OwnerToken        string
+	ClientID          string
+	ProtocolVersion   float64
+	AgentID           string
+	Text              string
+	SinceSeq          *float64
+	Limit             *float64
+	RequestID         string
+	Decision          string
+	Option            string
+	Message           string
+	Answers           map[string]string
+	AgentIDs          []string
+	Pinned            bool
+	Spec              *LaunchSpec
+	Key               string
+	Value             string
+	Caps              []string
+	Protocol          *Range
+	Code              string
+	Name              string
+	Platform          string
+	Path              string
+	Title             string
+	Automation        *Automation
+	AutomationID      string
+	Ticket            *Ticket
+	TicketID          string
+	CommentFiles      []CommentFileUpload
+	CommentFileID     int64
+	Column            string
+	Before            string
+	ExpectedChangedAt *int64
+	BoardLimit        int
+	StartNow          bool
+	Enabled           bool
+	LocalID           string
+	Project           string
+	Model             string
+	Effort            string
+	Access            string
+	Options           map[string]string
+	Action            string
+	Server            string
+	Repo              *RepoConfig
+	Tracked           bool
+	Settings          *SharedSettings
 	// BeforeSeq pages agent.timeline backwards; never set with SinceSeq.
 	BeforeSeq *float64
 	// Front is agent.view's word on whether the app is in front; nil leaves it to the ids.
@@ -284,11 +287,24 @@ func DecodeClient(raw []byte) (ClientMessage, error) {
 	case m.Type == "automation.delete", m.Type == "automation.run":
 		ok = get("automationId", &m.AutomationID)
 	case m.Type == "board.save":
-		ok = decodeTicket(f["ticket"], &m.Ticket) && f.optionalBool("start", &m.StartNow)
+		ok = decodeTicket(f["ticket"], &m.Ticket) && f.optionalBool("start", &m.StartNow) &&
+			(!f.has("expectedChangedAt") || get("expectedChangedAt", &m.ExpectedChangedAt))
 	case m.Type == "board.delete", m.Type == "board.start", m.Type == "board.close", m.Type == "board.reopen":
 		ok = get("ticketId", &m.TicketID) && m.TicketID != ""
+	case m.Type == "board.comments":
+		ok = get("ticketId", &m.TicketID)
+	case m.Type == "board.comment":
+		ok = m.ID != "" && len(m.ID) <= 64 && get("ticketId", &m.TicketID) && m.TicketID != "" && get("body", &m.Body) && len(m.Body) <= MaxTicketComment &&
+			(!f.has("files") || get("files", &m.CommentFiles))
+	case m.Type == "board.comment.file":
+		ok = m.ID != "" && get("ticketId", &m.TicketID) && m.TicketID != "" && get("fileId", &m.CommentFileID) && m.CommentFileID > 0
 	case m.Type == "board.move":
-		ok = get("ticketId", &m.TicketID) && m.TicketID != "" && get("column", &m.Column) && (m.Column == TicketTodo || m.Column == TicketQueued) && optionalString("before", &m.Before)
+		ok = get("ticketId", &m.TicketID) && m.TicketID != "" && get("column", &m.Column) && (m.Column == TicketTodo || m.Column == TicketQueued) &&
+			optionalString("before", &m.Before) && (!f.has("expectedChangedAt") || get("expectedChangedAt", &m.ExpectedChangedAt))
+	case m.Type == "board.label":
+		ok = get("name", &m.Name) && m.Name != ""
+	case m.Type == "board.pick":
+		ok = get("ticketId", &m.TicketID) && m.TicketID != "" && get("column", &m.Column) && slices.Contains(PickColumns, m.Column)
 	case m.Type == "board.limit":
 		ok = f.integer("limit", &m.BoardLimit, MinBoardLimit, MaxBoardLimit)
 	default:
@@ -339,11 +355,15 @@ type HelloOK struct {
 	Version string `json:"version,omitempty"`
 	// HostID is the machine's id in pocketd.db, the one the cloud lists it by, so a phone paired by QR code knows it.
 	HostID string `json:"hostId,omitempty"`
+	// LAN are the ip:port this machine serves over TLS on its local network, whose certificate's key is Pin (base64
+	// SPKI DER), so a phone on the same network can skip Tailscale.
+	LAN []string `json:"lan,omitempty"`
+	Pin string   `json:"pin,omitempty"`
 }
 
 // NewHelloOK answers with the negotiated version and caps (see Negotiate) and this server's range.
 func NewHelloOK(id, hostname string, version int, caps []string) HelloOK {
-	return HelloOK{"hello.ok", id, hostname, hostname, version, caps, Range{MinVersion, MaxVersion}, nil, nil, "", ""}
+	return HelloOK{"hello.ok", id, hostname, hostname, version, caps, Range{MinVersion, MaxVersion}, nil, nil, "", "", nil, ""}
 }
 
 type PairOK struct {

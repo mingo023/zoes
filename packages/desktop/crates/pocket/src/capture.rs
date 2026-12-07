@@ -54,15 +54,30 @@ const STEPS: &[(&str, Step)] = &[
         chat_session(d, window, cx);
         fixture(d, "delegate");
     }),
-    ("delegate-panel", |d, _, cx| {
+    ("delegate-panel", |d, window, cx| {
         if let Some(agent) = d.session().map(str::to_string) {
-            d.delegated_set_open(&agent, true, cx);
+            d.delegated_set_open(&agent, true, window, cx);
         }
     }),
-    ("delegate-capsule", |d, _, cx| {
+    ("delegate-capsule", |d, window, cx| {
         if let Some(agent) = d.session().map(str::to_string) {
-            d.delegated_set_open(&agent, false, cx);
+            d.delegated_set_open(&agent, false, window, cx);
         }
+    }),
+    ("conversation-list", |d, window, cx| {
+        if let Some(agent) = d.session().map(str::to_string) {
+            d.capture_delegated_list(&agent, "", window, cx);
+        }
+    }),
+    ("conversation-search", |d, window, cx| {
+        if let Some(agent) = d.session().map(str::to_string) {
+            d.capture_delegated_list(&agent, "failed", window, cx);
+        }
+    }),
+    ("conversation-child", |d, window, cx| {
+        let Some(parent) = d.session() else { return };
+        let Some(child) = d.agents.delegations.of(parent).iter().find(|task| task.phase() == agents::delegations::Phase::Asking) else { return };
+        d.delegated_open(&child.child_id.clone(), window, cx);
     }),
     ("delegate-push-mid", |d, window, cx| {
         let Some(child) = d.agents.list.iter().find(|a| crate::status::is_child(a)).map(|a| a.id.clone()) else { return };
@@ -75,10 +90,10 @@ const STEPS: &[(&str, Step)] = &[
         }
     }),
     ("reduce-motion", |_, _, cx| cx.set_reduce_motion(true)),
-    ("delegate-solid", |d, _, cx| {
+    ("delegate-solid", |d, window, cx| {
         cx.set_global(crate::desktop::ReduceTransparency(true));
         if let Some(agent) = d.session().map(str::to_string) {
-            d.delegated_set_open(&agent, true, cx);
+            d.delegated_set_open(&agent, true, window, cx);
         }
     }),
     ("compose", |d, window, cx| d.new_session(Some("Fix the flaky parser test".into()), true, window, cx)),
@@ -706,6 +721,11 @@ const STEPS: &[(&str, Step)] = &[
         d.refresh_cloud_on_open(cx);
     }),
     ("cloud-sign-in", |d, _, cx| d.cloud_ask(agents::cloud::Verb::Login, cx)),
+    ("gate-github", |d, _, cx| d.pick_provider(crate::sign_in::Provider::GitHub, cx)),
+    ("gate-failed", |d, _, cx| {
+        d.settings.update(cx, |s, _| s.sign_in.attempt = crate::sign_in::Attempt::Failed { provider: Some(crate::sign_in::Provider::GitHub), reason: None });
+        cx.notify();
+    }),
     ("cloud-delete-confirm", |d, _, cx| d.ask(crate::desktop::chrome::Confirm::DeleteCloudAccount("lena-okafor".into()), cx)),
     ("cloud-notice-again", |d, _, cx| {
         d.store.cloud_notice_at = None;
@@ -938,6 +958,22 @@ const STEPS: &[(&str, Step)] = &[
     ("settings-diff", |d, _, cx| d.settings.update(cx, |s, cx| s.set_section(Section::Diff, cx))),
     ("settings-accounts", |d, _, cx| d.settings.update(cx, |s, cx| s.set_section(Section::Accounts, cx))),
     ("accounts-sample", |d, _, _| _ = d.accounts.lists.insert(None, accounts_sample())),
+    ("accounts-design", |d, _, _| {
+        let (mac, devbox) = accounts_design();
+        d.accounts.lists.insert(None, mac);
+        d.accounts.lists.insert(Some("devbox".into()), devbox);
+        d.accounts.auto_switch.extend([(None, true), (Some("devbox".into()), true)]);
+        d.accounts.checked_at = crate::util::now_ms();
+    }),
+    ("accounts-all", |d, _, cx| {
+        d.settings.update(cx, |s, cx| {
+            s.accounts_view.scope = crate::settings::accounts::Scope::All;
+            cx.notify();
+        })
+    }),
+    ("accounts-add-menu", |d, _, cx| d.settings.update(cx, |s, cx| s.set_menu(Some(crate::settings::accounts::ADD_MENU), cx))),
+    ("accounts-machine-menu", |d, _, cx| d.settings.update(cx, |s, cx| s.set_menu(Some(crate::settings::accounts::MACHINE_MENU), cx))),
+    ("accounts-search", |d, window, cx| d.settings.update(cx, |s, cx| s.accounts_view.filter.update(cx, |f, cx| f.set_value("ops", window, cx)))),
     ("account-signin", |d, window, cx| {
         let id = "fx-signin".to_string();
         let mut term = term::Term::new(100, 30);
@@ -1232,14 +1268,14 @@ const STEPS: &[(&str, Step)] = &[
     }),
     ("code-font-menu", |d, _, cx| d.settings.update(cx, |s, cx| s.set_menu(Some("code-font"), cx))),
     ("settings-menu", |d, _, cx| d.settings.update(cx, |s, cx| s.set_menu(Some("close-window"), cx))),
-    ("settings-projects-fold", |d, _, cx| {
-        d.settings.update(cx, |s, cx| {
-            s.projects.toggle(None);
-            cx.notify();
-        })
-    }),
+    ("settings-projects-all", |d, _, cx| d.settings.update(cx, |s, cx| s.set_scope(crate::settings::projects::Scope::All, cx))),
+    ("settings-projects-offline", |d, _, cx| d.settings.update(cx, |s, cx| s.set_scope(crate::settings::projects::Scope::On(Some("10-0-4-12".into())), cx))),
+    ("settings-projects-scope-menu", |d, _, cx| d.settings.update(cx, |s, cx| s.set_menu(Some("projects-scope"), cx))),
     ("settings-projects-filter", |d, window, cx| {
         d.settings.update(cx, |s, cx| s.projects.filter.update(cx, |f, cx| f.set_value("ios", window, cx)));
+    }),
+    ("settings-projects-filter-none", |d, window, cx| {
+        d.settings.update(cx, |s, cx| s.projects.filter.update(cx, |f, cx| f.set_value("zzz", window, cx)));
     }),
     ("settings-projects-add-menu", |d, _, cx| d.settings.update(cx, |s, cx| s.set_menu(Some("add-project"), cx))),
     ("settings-hosts-menu", |d, _, cx| {
@@ -2095,6 +2131,8 @@ fn chat_session(d: &mut Desktop, window: &mut Window, cx: &mut Context<Desktop>)
     if let Some(Tab::Term(t)) = d.pane_tab(d.focused_pane(cx), cx) {
         d.store.chats.insert(t.clone());
         d.focus_chat_or_terminal(t, window, cx);
+        // The hidden window only paints at the end of the step. Request the timeline before that settle.
+        d.sync_view(window, cx);
     }
 }
 
@@ -2199,6 +2237,40 @@ fn accounts_sample() -> Vec<daemon::Account> {
         Account { label: "Work".into(), email: "work@example.com".into(), plan: "Team".into(), running: 2, usage: usage(100., 64.), ..claude("work") },
         Account { id: "builtin".into(), provider: "codex".into(), default: true, ..Default::default() },
     ]
+}
+
+/// The Accounts redesign's sample: seven logins on this Mac and three on devbox.
+fn accounts_design() -> (Vec<daemon::Account>, Vec<daemon::Account>) {
+    use daemon::{Account, Usage, Window};
+    let now = crate::util::now_ms();
+    let hour = 3_600_000;
+    let usage = |session: Option<(f64, i64)>, week: (f64, i64)| {
+        let window = |(percent, hours): (f64, i64)| Window { percent, resets_at: now + hours * hour };
+        Some(Usage { session: session.map(window), week: Some(window(week)), at: now, stale: false })
+    };
+    let login = |provider: &str, id: &str, email: &str, plan: &str| Account {
+        id: id.into(),
+        provider: provider.into(),
+        email: email.into(),
+        plan: plan.into(),
+        signed_in: true,
+        ..Default::default()
+    };
+    let mac = vec![
+        Account { running: 6, usage: usage(Some((89., 3)), (51., 60)), ..login("claude", "builtin", "dev.team@example.com", "Team") },
+        Account { running: 48, same: "builtin".into(), usage: usage(Some((89., 3)), (51., 60)), ..login("claude", "team", "dev.team@example.com", "Team") },
+        Account { default: true, usage: usage(None, (15., 48)), ..login("claude", "max", "dev.max@example.com", "Max") },
+        Account { running: 11, usage: usage(None, (100., 70)), ..login("claude", "ops", "ops.pro@example.org", "Max") },
+        Account { usage: usage(Some((4., 5)), (13., 50)), ..login("codex", "builtin", "dev.plus@example.org", "Plus") },
+        Account { running: 5, default: true, usage: usage(Some((14., 48)), (14., 48)), ..login("codex", "ops", "ops.pro@example.org", "Pro") },
+        Account { id: "builtin".into(), provider: "antigravity".into(), signed_in: true, default: true, usage: usage(None, (0., 20)), ..Default::default() },
+    ];
+    let devbox = vec![
+        Account { running: 45, usage: usage(None, (15., 48)), ..login("claude", "builtin", "dev.max@example.com", "Max") },
+        Account { running: 7, default: true, usage: usage(Some((89., 3)), (51., 60)), ..login("claude", "team", "dev.team@example.com", "Team") },
+        Account { running: 4, default: true, usage: usage(Some((14., 48)), (14., 48)), ..login("codex", "builtin", "ops.pro@example.org", "Pro") },
+    ];
+    (mac, devbox)
 }
 
 fn fail(msg: &str) -> ! {

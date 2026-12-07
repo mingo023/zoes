@@ -18,7 +18,7 @@ use tungstenite::{Message, WebSocket};
 #[cfg(windows)]
 use uds_windows::UnixStream;
 
-/// Why a stop or queue change the socket never took failed.
+/// Why a request the socket never took failed.
 const UNSENT: &str = "Lost the connection to pocketd";
 /// How long a pocketd may take to answer the websocket handshake, and to take each write after it, before a host's link counts as lost.
 const STALL: Duration = Duration::from_secs(5);
@@ -311,19 +311,21 @@ pub(crate) fn serve<S: Socket>(
     }
 }
 
-/// Stops and queue changes written to pocketd and not yet answered, so a refusal names the one it refused. Prompts
-/// are `Resend`'s.
+/// Sent requests that can fail when the connection closes. Prompts use `Resend`.
 #[derive(Default)]
 struct Requests(VecDeque<Value>);
 
 impl Requests {
     fn sent(&mut self, m: &Value) {
-        if matches!(m["type"].as_str(), Some("agent.interrupt" | "queue.edit" | "queue.cancel" | "queue.reorder" | "queue.send_now")) {
+        if matches!(
+            m["type"].as_str(),
+            Some("agent.interrupt" | "queue.edit" | "queue.cancel" | "queue.reorder" | "queue.send_now" | "board.comment" | "board.comment.file")
+        ) || prepares_ticket(m)
+        {
             self.0.push_back(m.clone());
         }
     }
 
-    /// Drops the request `f` answers; a refusal becomes `InterruptFailed` or `QueueFailed`.
     fn answer(&mut self, f: &Frame) -> Option<Event> {
         if !matches!(f.kind.as_str(), "ack" | "error") {
             return None;
@@ -338,7 +340,11 @@ impl Requests {
     }
 }
 
-/// The event for a prompt, stop or queue change `m` that failed for `reason`; none for other messages.
+fn prepares_ticket(m: &Value) -> bool {
+    m["type"] == "board.save" && m["id"].as_str().is_some_and(|id| id.starts_with(crate::ids::BOARD_PREPARE))
+}
+
+/// The failure event for requests that the app tracks.
 pub(super) fn refused(m: &Value, reason: &str) -> Option<Event> {
     let field = |key: &str| m[key].as_str().unwrap_or_default().to_string();
     let queue_failed = |text: Option<String>| Some(Event::QueueFailed { agent: field("agentId"), reason: reason.into(), text });
@@ -348,6 +354,10 @@ pub(super) fn refused(m: &Value, reason: &str) -> Option<Event> {
         "queue.cancel" | "queue.reorder" | "queue.send_now" => queue_failed(None),
         "agent.prompt" => Some(Event::PromptFailed { agent: field("agentId"), request: field("id"), reason: reason.into() }),
         "agent.interrupt" => Some(Event::InterruptFailed { agent: field("agentId"), reason: reason.into() }),
+        "agent.remote_control" => Some(Event::RemoteControl { agent: field("agentId"), url: Err(reason.into()) }),
+        "board.save" if prepares_ticket(m) => Some(Event::BoardPrepared { request: field("id"), result: Err(reason.into()) }),
+        "board.comment" => Some(Event::BoardMutation { request: field("id"), result: Err(reason.into()) }),
+        "board.comment.file" => Some(Event::BoardError(reason.into())),
         _ => None,
     }
 }
@@ -367,6 +377,16 @@ mod tests {
     use uds_windows::UnixListener;
 
     type Ws = tungstenite::WebSocket<UnixStream>;
+
+    #[test]
+    fn a_dropped_board_prepare_is_reported_without_resending_the_create() {
+        let prepare = json!({"type": "board.save", "id": "board-prepare-1", "ticket": {"title": "Review"}});
+        let mut requests = Requests::default();
+        requests.sent(&prepare);
+        let dropped = requests.refuse_all(UNSENT);
+        assert!(matches!(&dropped[..], [Event::BoardPrepared { request, result: Err(_) }] if request == "board-prepare-1"));
+        assert!(requests.refuse_all(UNSENT).is_empty());
+    }
 
     fn sock_path(name: &str) -> PathBuf {
         let dir = if cfg!(windows) { std::env::temp_dir() } else { PathBuf::from("/tmp") };
@@ -438,7 +458,7 @@ mod tests {
 
         assert_eq!(
             read(&mut ws),
-            json!({"type": "hello", "id": "h", "clientId": "desktop", "protocolVersion": 3, "caps": ["pair.v1", "scopes.v1", "summary.v2", "host.v1", "open.v1", "names.v1", "automations.v1", "board.v1", "locals.v1", "fork.v1", "accounts.v1", "subagents.v1", "settings.v1", "commands.v1", "access.v1", "skills.v1", "orchestrator.v1", "hosts.v1", "registry.v2", "workspace.v1", "worktrees.v1", "delivery.v1", "bots.v1", "bots.v2", "cloud.v1"]})
+            json!({"type": "hello", "id": "h", "clientId": "desktop", "protocolVersion": 3, "caps": ["pair.v1", "scopes.v1", "summary.v2", "host.v1", "open.v1", "names.v1", "automations.v1", "board.v1", "board-run.v1", "board-comments.v1", "board-comment-files.v1", "board-comment-files.v2", "board-pick.v1", "board-labels.v1", "locals.v1", "fork.v1", "accounts.v1", "subagents.v1", "settings.v1", "commands.v1", "access.v1", "skills.v1", "orchestrator.v1", "hosts.v1", "registry.v2", "workspace.v1", "worktrees.v1", "delivery.v1", "bots.v1", "bots.v2", "remote-control-state.v1", "cloud.v1"]})
         );
         out.view(&["a1".into()]);
         assert_eq!(read(&mut ws), json!({"type": "agent.view", "id": "view", "agentIds": ["a1"]}));
@@ -749,7 +769,7 @@ mod tests {
     }
 
     #[test]
-    fn a_prompt_or_stop_the_socket_never_took_fails_and_nothing_else_does() {
+    fn a_prompt_or_stop_the_socket_never_took_reports_failure() {
         let unsent = json!({"type": "agent.prompt", "id": "prompt-1", "agentId": "a1", "text": "Fix it"});
         assert!(
             matches!(refused(&unsent, UNSENT), Some(Event::PromptFailed { agent, request, reason }) if agent == "a1" && request == "prompt-1" && reason == UNSENT)
@@ -757,6 +777,14 @@ mod tests {
         let stop = json!({"type": "agent.interrupt", "id": "interrupt-1", "agentId": "a1"});
         assert!(matches!(refused(&stop, UNSENT), Some(Event::InterruptFailed { agent, reason }) if agent == "a1" && reason == UNSENT));
         assert!(refused(&json!({"type": "agent.compact", "id": "compact", "agentId": "a1"}), UNSENT).is_none());
+    }
+
+    #[test]
+    fn a_remote_control_request_the_socket_never_took_fails() {
+        let (tx, rx) = channel();
+        assert!(Outbox::from(tx).remote_control("a1", true));
+        let request = rx.try_recv().unwrap();
+        assert!(matches!(refused(&request, UNSENT), Some(Event::RemoteControl { agent, url: Err(reason) }) if agent == "a1" && reason == UNSENT));
     }
 
     #[test]

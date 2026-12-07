@@ -6,6 +6,7 @@
 // or "delegate" (the agent hands three sessions to others: they appear under it, one asks "Which test runner?", one finishes, one fails, and pocketd tells the chat of each).
 // FIXTURE_CHILD_ASK=1: the session that asks also asks to run a long Bash command, so its chat shows the permission card.
 // FIXTURE_DELEGATE_WAKE=1: each delivery wakes the agent into a short reply, as pocketd does, and the session that asked finishes last, waking it to sum all three up.
+// FIXTURE_REMOTE_ON=1 starts the chat agent with Remote Control already on in its summary.
 // A prompt sent with the queue mode while the agent works waits in pocketd's queue (queue.list, queue.update, edit, cancel, reorder, send_now) and runs once the turn ends; a Stop holds it.
 // FIXTURE_NO_ORCHESTRATOR=1 leaves out the orchestrator capability, as an older pocketd does: the desktop then holds sends to a busy agent itself.
 // pocketd links two SSH hosts: devbox (online, 1.4.2) and 10.0.4.12 (pocketd stopped there). Reconnecting 10.0.4.12 finds it refusing the
@@ -69,7 +70,7 @@
 // FIXTURE_THINK_MS holds a new session's reply that long after its prompt echoes, as Claude thinks before it answers;
 // FIXTURE_REFUSE_QUEUE=1 refuses every queue edit, cancel, reorder and send-now as pocketd does once the entry went out.
 // FIXTURE_REFUSE_STOP=1 refuses every stop the same way; FIXTURE_STOP_MS delays a stop's interrupted result, as Claude's lags. FIXTURE_CHUNKS sets how many 30ms chunks a reply streams in (default 40).
-// FIXTURE_CLOUD=in|failed|kicked: signed in, signed out after a sign-in failed, or signed out by another device at 09:12.
+// FIXTURE_CLOUD=in|out|failed|kicked: signed in (default), signed out, signed out after a failed sign-in, or signed out by another device at 09:12.
 // The "agents" and "agents-chat" scenarios' pocketd says all ten agents are installed; any other names none, as one older than the eight new ones.
 import { appendFileSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createConnection, createServer, type Socket } from "node:net";
@@ -285,6 +286,7 @@ const subagent = (rows: number): Item[] => [
 ];
 const chatItems = (name: string): Item[] =>
   /^perf-\d+$/.test(name) ? perf(Number(name.slice(5))) : /^subagent-\d+$/.test(name) ? subagent(Number(name.slice(9))) : JSON.parse(readFileSync(join(import.meta.dir, "chat", `${name}.json`), "utf8"));
+const conversation = process.env.FIXTURE_CONVERSATION;
 const firstChat = chatItems(process.env.FIXTURE_CHAT ?? "every-tool-kind");
 const seqs = new Map<string, number>();
 // Numbered from the agent's last item, so a played scenario lands after what's shown.
@@ -339,11 +341,15 @@ const cwd = (a: Agent) => a.cwd ?? (a.branch ? treePath(a.repo, a.branch) : repo
 const status = (a: Agent) => (a.waiting ? "needsYou" : a.failed ? "done" : a.status === "running" ? "working" : "idle");
 const left: Record<Provider, number> = { claude: 62, codex: 41, cursor: 77, grok: 58, opencode: 49, pi: 83, omp: 91, fx: 66, hermes: 35, antigravity: 72 };
 const summaries = scenario.agents.map((a) => ({
-  id: a.id, terminalId: a.id, attached: true, failed: !!a.failed, title: a.title, cwd: cwd(a), provider: (a.id === "fix" && (process.env.FIXTURE_HANDOFF_PROVIDER as Provider)) || a.provider, model: a.model, effort: a.effort, pinned: a.pinned, chatOnly: !!process.env.FIXTURE_HOST_ONLY || (!!process.env.FIXTURE_HANDOFF_CHAT && a.id === "fix"), status: process.env.FIXTURE_HANDOFF_WORKING && a.id === "fix" ? "working" : status(a), restore: a.restore, activity: a.activity ?? "",
+  id: a.id, terminalId: a.id, attached: true, failed: !!a.failed, title: a.title, cwd: cwd(a), provider: (a.id === "fix" && (process.env.FIXTURE_HANDOFF_PROVIDER as Provider)) || a.provider, model: a.model, effort: a.effort, pinned: a.pinned, chatOnly: (!!conversation && a.id === CHAT_AGENT) || !!process.env.FIXTURE_HOST_ONLY || (!!process.env.FIXTURE_HANDOFF_CHAT && a.id === "fix"), status: process.env.FIXTURE_HANDOFF_WORKING && a.id === "fix" ? "working" : status(a), restore: a.restore, activity: a.activity ?? "",
   createdAt: now - (a.ago + 30) * 60_000, updatedAt: now - a.ago * 60_000,
-  tokensUsed: (100 - left[a.provider]) * 2000, contextWindow: 200_000, resets: 0,
+  tokensUsed: conversation && a.id === CHAT_AGENT ? (conversation === "high" ? 184_000 : 146_000) : (100 - left[a.provider]) * 2000, contextWindow: 200_000, resets: 0,
   ...(process.env.FIXTURE_HANDOFF && a.id === "fix" && { providerSessionId: FIX_SESSION }),
 }));
+const remoteURL = "https://claude.ai/code/session_fixture";
+const remoteURLs = new Map<string, string>();
+if (process.env.FIXTURE_REMOTE_ON === "1") remoteURLs.set(CHAT_AGENT, remoteURL);
+const withRemote = (summary: (typeof summaries)[number]) => ({ ...summary, remoteUrl: remoteURLs.get(summary.id) });
 // A session waiting on a permission is mid-turn: its prompt, what it read and edited, and why it asks.
 const asking = (a: Agent): Item[] => {
   const tool = (kind: string, path: string, i: number) => ({ id: `${a.id}-${kind}-${i}`, kind: "tool", call: { toolUseId: `${a.id}-${kind}-${i}`, name: kind, status: "ok", detail: { kind, path } } });
@@ -389,7 +395,7 @@ const CLOUD_NAME = "Lena's MacBook Pro";
 const CLOUD_OUT = { signedIn: false, apiUrl: "", deviceId: "", deviceName: CLOUD_NAME };
 // 09:12 on the app's clock, which capture.sh sets to 14 o'clock with the real minutes.
 const nineTwelve = Date.now() - ((5 * 60 + new Date().getUTCMinutes() - 12) * 60 + new Date().getUTCSeconds()) * 1000;
-let cloud: Record<string, unknown> = process.env.FIXTURE_CLOUD === "in"
+let cloud: Record<string, unknown> = (process.env.FIXTURE_CLOUD ?? "in") === "in"
   ? { signedIn: true, apiUrl: "https://api.zoes.app", deviceId: "dev_7Hq2xK9m", deviceName: CLOUD_NAME, account: { login: "lena-okafor", provider: "github", since: Date.UTC(new Date().getUTCFullYear(), 10, 18) } }
   : process.env.FIXTURE_CLOUD === "kicked"
     ? { ...CLOUD_OUT, signedOut: { by: "Lena's iPhone", at: nineTwelve } }
@@ -613,6 +619,94 @@ const TICKETS = [
   ticket("t11", "Reveal worktree in Finder", "closed", "idle", 15, { closedWhy: "merged", closedAt: now - 15 * MIN, worktree: "/tmp/wt/reveal" }),
   ticket("t12", "Try a denser session list", "closed", "idle", 150, { closedWhy: "closed", closedAt: now - 150 * MIN, worktree: "/tmp/wt/denser" }),
 ];
+const boardMode = process.env.FIXTURE_BOARD;
+const boardTickets = boardMode === "empty" ? [] : TICKETS;
+let boardLimit = 4;
+let nextTicket = 13;
+const boardSnapshot = () => JSON.stringify({ type: "board", tickets: boardTickets, limit: boardLimit });
+const ticketComments = new Map<string, { id: number; author: string; body: string; createdAt: number }[]>();
+let nextComment = 1;
+const commentRequests = new Set<string>();
+if (process.env.FIXTURE_BOARD_COMMENTS) {
+  ticketComments.set("t1", [
+    { id: nextComment++, author: "Lena Okafor", body: "Please keep the current scroll position when the tree updates.", createdAt: now - 32 * MIN },
+  ]);
+}
+
+function boardVerb(ws: Ws, frame: { type: string; id: string; ticket?: typeof TICKETS[number]; ticketId?: string; start?: boolean; limit?: number; column?: string; before?: string; expectedChangedAt?: number; body?: string }) {
+  const reply = (ticketId?: string) => ws.send(JSON.stringify({ type: "ack", id: frame.id, ticketId }));
+  const fail = (message: string) => ws.send(JSON.stringify({ type: "error", id: frame.id, message }));
+  const id = frame.ticket?.id || frame.ticketId;
+  const current = boardTickets.find((entry) => entry.id === id);
+  const sendComments = (ticketId: string) => ws.send(JSON.stringify({ type: "board.comments", ticketId, comments: ticketComments.get(ticketId) ?? [] }));
+  if (frame.type === "board.comments") {
+    if (id) sendComments(id);
+    return reply();
+  }
+  if (frame.type === "board.comment") {
+    const body = frame.body?.trim();
+    if (!current || !body) return fail("A ticket and a comment are required");
+    if (!commentRequests.has(frame.id)) {
+      commentRequests.add(frame.id);
+      ticketComments.set(current.id, [...(ticketComments.get(current.id) ?? []), { id: nextComment++, author: "Lena Okafor", body, createdAt: Date.now() }]);
+    }
+    reply();
+    return sendComments(current.id);
+  }
+  if (frame.expectedChangedAt != null && (!current || current.changedAt !== frame.expectedChangedAt || !["todo", "queued"].includes(current.state))) {
+    return fail("This ticket has changed");
+  }
+  const queue = (entry: typeof TICKETS[number]) => {
+    const busy = boardTickets.filter((item) => item.state === "live" && ["working", "starting", "needsYou"].includes(item.status)).length;
+    entry.state = busy < boardLimit ? "live" : "queued";
+    entry.status = entry.state === "live" ? "starting" : "";
+  };
+  if (frame.type === "board.save" && frame.ticket) {
+    const draft = frame.ticket;
+    if (!draft.title.trim() || !draft.prompt.trim()) return fail("A title and a prompt are required");
+    if (id && !current) return fail("Ticket not found");
+    const number = current?.number ?? nextTicket++;
+    const written = current ?? ticket(`t${number}`, draft.title, "todo", "", 0);
+    const saved = { ...draft, id: written.id, number: written.number, state: written.state, status: written.status, order: written.order, createdAt: written.createdAt, changedAt: Math.max(Date.now(), written.changedAt + 1) };
+    Object.assign(written, saved);
+    if (frame.start) queue(written);
+    if (!current) boardTickets.push(written);
+    reply(written.id);
+  } else if (frame.type === "board.limit" && frame.limit) {
+    boardLimit = frame.limit;
+    reply();
+  } else if (current) {
+    switch (frame.type) {
+      case "board.start": queue(current); break;
+      case "board.move": {
+        if (!["todo", "queued"].includes(current.state) || !frame.column || !["todo", "queued"].includes(frame.column)) {
+          return fail("This ticket cannot move");
+        }
+        const column = boardTickets.filter((item) => item !== current && item.state === frame.column).sort((a, b) => a.order - b.order);
+        const before = column.findIndex((item) => item.id === frame.before);
+        if (frame.expectedChangedAt != null && frame.before && before < 0) return fail("The ticket order changed");
+        column.splice(before < 0 ? column.length : before, 0, current);
+        column.forEach((item, order) => { item.order = order; });
+        current.state = frame.column;
+        current.status = "";
+        current.changedAt = Math.max(Date.now(), current.changedAt + 1);
+        break;
+      }
+      case "board.close":
+        Object.assign(current, { state: "closed", closedWhy: "closed", closedAt: Date.now(), previousState: current.state });
+        break;
+      case "board.reopen":
+        Object.assign(current, { state: Reflect.get(current, "previousState") ?? "todo", closedWhy: "", closedAt: 0 });
+        break;
+      case "board.delete": boardTickets.splice(boardTickets.indexOf(current), 1); break;
+      default: return fail("Unsupported Board action");
+    }
+    reply(current.id);
+  } else {
+    return fail("Ticket not found");
+  }
+  ws.send(boardSnapshot());
+}
 const run = (id: string, automationId: string, status: string, ago: number, why: string, summary: string, took = 0, agent = "") =>
   ({ id, automationId, status, trigger: why === "Run now" ? "manual" : "schedule", why, summary, startedAt: now - ago * MIN, finishedAt: took ? now - (ago - took) * MIN : 0, agentId: agent, terminalId: agent });
 const RUNS = [
@@ -1138,12 +1232,13 @@ const streams = new Map<string, ReturnType<typeof setInterval>>();
 const item = (ws: Ws, agentId: string, it: Item) => ws.send(JSON.stringify({ type: "agent.stream", agentId, epoch: 1, item: { ...stamp(agentId, [it])[0], ts: Date.now() } }));
 const update = (ws: Ws, agentId: string, status: string) => {
   const s = summaries.find((s) => s.id === agentId);
-  if (s) ws.send(JSON.stringify({ type: "agent.update", agent: { ...s, status, updatedAt: Date.now() } }));
+  if (s) ws.send(JSON.stringify({ type: "agent.update", agent: { ...withRemote(s), status, updatedAt: Date.now() } }));
 };
 // As pocketd's Registry.Remove: one update to closed, then the agent is gone from every list.
 const exit = (ws: Ws, agentId: string) => {
   clearInterval(streams.get(agentId));
   streams.delete(agentId);
+  remoteURLs.delete(agentId);
   update(ws, agentId, "closed");
   const i = summaries.findIndex((s) => s.id === agentId);
   if (i >= 0) summaries.splice(i, 1);
@@ -1172,6 +1267,7 @@ const compact = (ws: Ws, agentId: string) => {
 const restart = (ws: Ws, agentId: string) => {
   clearInterval(streams.get(agentId));
   streams.delete(agentId);
+  remoteURLs.delete(agentId);
   const s = summaries.find((s) => s.id === agentId);
   if (s) s.resets = 0;
   update(ws, agentId, "working");
@@ -1286,6 +1382,39 @@ const MANY = Number(process.env.FIXTURE_DELEGATE_MANY ?? 0);
 const MORE = ["Profile the diff highlighter", "Virtualize the Explorer tree", "Port the board verbs", "Fix the sidebar hover flicker", "Bump the tree-sitter grammars", "Audit reduce-transparency fallbacks", "Trace the git refresh on Linux"];
 const many = (i: number): (typeof ALL_TASKS)[number] => (i < 3 ? ALL_TASKS[i] : [`${MORE[i % MORE.length]} ${i}`, ALL_TASKS[i % 3][1], ALL_TASKS[i % 3][2], "Take this one in your own worktree."]);
 const TASKS = process.env.FIXTURE_DELEGATE_ONE ? [["Review the diff on this branch and list what could break", ALL_TASKS[1][1], ALL_TASKS[1][2], ALL_TASKS[1][3]] as (typeof ALL_TASKS)[number]] : MANY ? Array.from({ length: Math.max(MANY, 3) }, (_, i) => many(i)) : ALL_TASKS;
+if (conversation) {
+  const parent = summaries.find((s) => s.id === CHAT_AGENT)!;
+  const total = conversation === "many" || conversation === "popover" ? 48 : 3;
+  const questions: (string | undefined)[] = [
+    "The repo has both Jest and Vitest configs. Which one should the new tests use?",
+    "Should the review cover the light theme as well or focus on contrast in dark mode?",
+    "Should the documentation include the override for worktrees with a custom theme?",
+  ];
+  const list = Array.from({ length: total }, (_, i) => {
+    const [title, provider, model, brief] = many(i);
+    const childId = `${parent.id}-conversation-${i}`;
+    const taskId = `${childId}-task`;
+    const question = i === 0 || conversation === "popover" ? questions[i] : undefined;
+    const working = !!question || (total > 3 && i >= 3 && i <= 5);
+    const status = working ? "working" : i % 4 === 2 ? "failed" : "completed";
+    const workState = question ? "needsYou" : working ? "working" : "done";
+    const createdAt = now - (90 + i * 11) * 1000;
+    const settledAt = working ? 0 : now - (20 + i) * 1000;
+    const task: Task = { taskId, parentId: parent.id, childId, title, agent: provider, model, status, question, createdAt, settledAt };
+    sessions.push({ id: childId, cmd: provider, args: [], cwd: parent.cwd });
+    summaries.push({
+      ...parent, id: childId, terminalId: childId, title, provider, model, chatOnly: true, parent: parent.id,
+      relationship: "subagent", status: workState, failed: status === "failed",
+      delegation: { taskId, status, workState }, createdAt, updatedAt: settledAt || now,
+    } as (typeof summaries)[number]);
+    const items: Item[] = [{ id: `${childId}-brief`, kind: "user", text: brief }];
+    if (question) items.push({ id: `${childId}-question`, kind: "assistant", text: question });
+    childItems.set(childId, items);
+    childTimelines.set(childId, stamp(childId, items));
+    return task;
+  });
+  tasks.set(parent.id, list);
+}
 const announce = () => conns.forEach((c) => c.write(JSON.stringify({ ev: "terminals", items: sessions }) + "\n"));
 const setTask = (ws: Ws, t: Task, patch: Partial<Task>) => {
   Object.assign(t, patch);
@@ -1293,7 +1422,7 @@ const setTask = (ws: Ws, t: Task, patch: Partial<Task>) => {
   if (child) {
     const phase = t.status === "completed" ? "done" : t.status === "failed" ? "done" : t.question ? "needsYou" : "working";
     Object.assign(child, { status: phase, failed: t.status === "failed", delegation: { taskId: t.taskId, status: t.status, workState: phase }, updatedAt: Date.now() });
-    ws.send(JSON.stringify({ type: "agent.update", agent: child }));
+    ws.send(JSON.stringify({ type: "agent.update", agent: withRemote(child) }));
     const ended: Item[] =
       t.status === "completed"
         ? [{ id: `${t.childId}-s`, kind: "assistant", text: t.summary ?? "" }, { id: `${t.childId}-r`, kind: "result", ok: true, durationMs: 1000, usage: { inputTokens: 9000, outputTokens: 400 } }]
@@ -1713,9 +1842,12 @@ Bun.serve({
       const logged = f.secrets ? JSON.stringify({ ...f, secrets: Object.fromEntries(Object.keys(f.secrets).map((k) => [k, "[redacted]"])) }) : raw;
       if (process.env.FIXTURE_LOG) appendFileSync(process.env.FIXTURE_LOG, logged + "\n");
       if (f.type === "hello") {
-        ws.send(JSON.stringify({ type: "hello.ok", id: f.id, serverId: "fixture", hostname: "fixture", protocolVersion: 3, caps: ["pair.v1", "scopes.v1", "summary.v2", "host.v1", "automations.v1", "board.v1", "locals.v1", "settings.v1", "access.v1", "workspace.v1", "worktrees.v1", ...(process.env.FIXTURE_REGISTRY ? ["registry.v2"] : []), ...(process.env.FIXTURE_NO_ORCHESTRATOR ? [] : ["orchestrator.v1"]), ...(process.env.FIXTURE_NO_HOSTS ? [] : ["hosts.v1"]), ...(process.env.FIXTURE_DELIVERY ? ["delivery.v1"] : []), ...(BOTS ? ["bots.v1"] : []), ...(BOTS_V2 ? ["bots.v2"] : []), ...(f.caps?.includes("cloud.v1") ? ["cloud.v1"] : [])], protocol: { min: 3, max: 3 }, scopes: SCOPES, host: { tailnet: false, keepingAwake: true } }));
+        const remoteState = f.caps?.includes("remote-control-state.v1") ? ["remote-control-state.v1"] : [];
+        if (f.caps?.includes("board-run.v1")) remoteState.push("board-run.v1");
+        if (f.caps?.includes("board-comments.v1")) remoteState.push("board-comments.v1");
+        ws.send(JSON.stringify({ type: "hello.ok", id: f.id, serverId: "fixture", hostname: "fixture", protocolVersion: 3, caps: ["pair.v1", "scopes.v1", "summary.v2", "host.v1", "automations.v1", "board.v1", "locals.v1", "settings.v1", "access.v1", "workspace.v1", "worktrees.v1", ...(process.env.FIXTURE_REGISTRY ? ["registry.v2"] : []), ...(process.env.FIXTURE_NO_ORCHESTRATOR ? [] : ["orchestrator.v1"]), ...(process.env.FIXTURE_NO_HOSTS ? [] : ["hosts.v1"]), ...(process.env.FIXTURE_DELIVERY ? ["delivery.v1"] : []), ...(BOTS ? ["bots.v1"] : []), ...(BOTS_V2 ? ["bots.v2"] : []), ...(f.caps?.includes("cloud.v1") ? ["cloud.v1"] : []), ...remoteState], protocol: { min: 3, max: 3 }, scopes: SCOPES, host: { tailnet: false, keepingAwake: true } }));
         if (f.caps?.includes("cloud.v1")) ws.send(JSON.stringify({ type: "cloud.status", ...cloud }));
-        ws.send(JSON.stringify({ type: "agent.list", agents: summaries }));
+        ws.send(JSON.stringify({ type: "agent.list", agents: summaries.map(withRemote) }));
         if (process.env.FIXTURE_REGISTRY) ws.send(registryList());
         ws.send(projectList());
         const none = process.env.FIXTURE_NO_AUTOMATIONS === "1";
@@ -1726,7 +1858,8 @@ Bun.serve({
           if (process.env.FIXTURE_BOTS) u4Lists(ws);
           else ws.send(JSON.stringify({ type: "draft.list", drafts: [] }));
         }
-        ws.send(JSON.stringify({ type: "board", tickets: TICKETS, limit: 4 }));
+        if (boardMode === "loading") setTimeout(() => ws.send(boardSnapshot()), 8000);
+        else ws.send(boardSnapshot());
         if (!process.env.FIXTURE_NO_HOSTS) ws.send(JSON.stringify({ type: "host.list", hosts }));
         hostsWs = ws;
         // FIXTURE_SUBAGENT_CLOSE_MS=<ms>: the FIXTURE_SUBAGENT session and its subagent close after that long.
@@ -1741,10 +1874,12 @@ Bun.serve({
           }, Number(process.env.FIXTURE_SUBAGENT_CLOSE_MS));
         }
         for (const a of scenario.agents.filter((a) => a.waiting)) {
-          ws.send(JSON.stringify({ type: "permission.request", request: { requestId: `ask-${a.id}`, agentId: a.id, toolName: "Bash", detail: { kind: "shell", command: a.waiting } } }));
+          if (boardMode === "question" && a.id === "fix") ask(ws, a.id, "question");
+          else ws.send(JSON.stringify({ type: "permission.request", request: { requestId: `ask-${a.id}`, agentId: a.id, toolName: "Bash", detail: { kind: "shell", command: a.waiting } } }));
         }
       }
       if (f.type.startsWith("host.")) hostVerb(ws, f);
+      if (f.type.startsWith("board.")) boardVerb(ws, f);
       if (f.type.startsWith("team.")) ws.send(JSON.stringify({ type: "ack", id: f.id }));
       if (BOTS_V2 && !botFile(ws, f) && !botSkillVerb(ws, f) && /^(bot|group|draft|template)\./.test(f.type)) botVerb(ws, f);
       if (process.env.FIXTURE_REGISTRY && registryVerb(f)) {
@@ -1891,8 +2026,13 @@ Bun.serve({
         }
       }
       if (f.type === "agent.remote_control") {
-        const url = f.enabled ? { url: "https://claude.ai/code/session_fixture" } : {};
-        ws.send(JSON.stringify({ type: "agent.remote_control", id: f.id, agentId: f.agentId, ...url }));
+        const s = summaries.find((s) => s.id === f.agentId);
+        if (s) {
+          if (f.enabled) remoteURLs.set(s.id, remoteURL);
+          else remoteURLs.delete(s.id);
+          ws.send(JSON.stringify({ type: "agent.update", agent: withRemote(s) }));
+        }
+        ws.send(JSON.stringify({ type: "agent.remote_control", id: f.id, agentId: f.agentId, url: f.enabled ? remoteURL : undefined }));
       }
       // A session from the New session page: its terminal and agent appear, then the agent answers the prompt.
       if (f.type === "agent.create") {
@@ -1906,7 +2046,7 @@ Bun.serve({
           else sessions.push(terminal);
           summaries.push({ ...summaries[0], id, terminalId: id, title: prompt ?? "New session", cwd: tree, provider, status: "working", pinned: false, chatOnly: !!f.spec.chat, createdAt: Date.now(), updatedAt: Date.now() });
           ws.send(JSON.stringify({ type: "agent.creating", id: f.id, requestId: f.requestId, terminalId: id, cwd: tree, setup: false }));
-          ws.send(JSON.stringify({ type: "agent.list", agents: summaries }));
+          ws.send(JSON.stringify({ type: "agent.list", agents: summaries.map(withRemote) }));
           ws.send(JSON.stringify({ type: "agent.created", id: f.id, requestId: f.requestId, agentId: id }));
           if (prompt) {
             setTimeout(() => {

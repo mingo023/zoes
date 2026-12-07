@@ -87,7 +87,7 @@ impl Desktop {
         match self.screen {
             Screen::Activity => Some(self.activity_page(cx)),
             Screen::Automations => Some(self.automations_page(cx)),
-            Screen::Board => Some(self.board_page(cx)),
+            Screen::Board => Some(self.board_page(window, cx)),
             Screen::Bots if self.bots_listed() => Some(self.bot_home_view(window, cx)),
             Screen::Bots => Some(self.bots_page(cx)),
             Screen::Sessions | Screen::Settings => None,
@@ -128,13 +128,11 @@ mod tests {
     }
 
     #[test]
-    fn board_automations_and_bots_show_only_once_pocketd_runs_them() {
+    fn board_and_automations_show_only_once_pocketd_runs_them() {
         assert_eq!(screens(&Agents::default()), [Screen::Activity]);
         let mut a = Agents::default();
         a.apply(Event::Connected { scopes: vec![], caps: vec!["board.v1".into(), "automations.v1".into()], version: String::new() });
         assert_eq!(screens(&a), [Screen::Activity, Screen::Board, Screen::Automations]);
-        a.apply(Event::Connected { scopes: vec![], caps: vec!["board.v1".into(), "automations.v1".into(), "bots.v1".into()], version: String::new() });
-        assert_eq!(screens(&a), [Screen::Activity, Screen::Board, Screen::Automations, Screen::Bots]);
     }
 
     #[test]

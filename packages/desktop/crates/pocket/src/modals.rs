@@ -13,7 +13,7 @@ pub(crate) mod pair_phone;
 pub(crate) mod save_template;
 
 use crate::desktop::Desktop;
-use crate::desktop::chrome::Overlay;
+use crate::desktop::chrome::{Overlay, Screen};
 use agents::Agents;
 use gpui_kit::*;
 use std::time::Duration;
@@ -109,6 +109,9 @@ impl Desktop {
 
     pub fn overlay_view(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let o = self.overlay?;
+        if o == Overlay::Palette && self.screen == Screen::Board {
+            return None;
+        }
         let body = match o {
             Overlay::Palette => self.palette_view(cx),
             Overlay::AddRepo => self.repo_view(cx),
