@@ -158,9 +158,9 @@ const (
 )
 
 // preambleHeads open the sections of a preamble (bots.Preamble): who the bot is, each rule file, the group
-// folders, the soul and the notes. A soul's own headings stay inside its section.
+// folders, who takes hand-offs, the soul and the notes. A soul's own headings stay inside its section.
 var preambleHeads = []string{"# Who you are", "## Rules for every bot", "## Rules for a worker",
-	"## Group folders", "## Your soul", "## The soul of ", "## Your notes"}
+	"## Group folders", "## Who takes hand-offs from you", "## Your soul", "## The soul of ", "## Your notes"}
 
 type section struct{ head, text string }
 

@@ -145,12 +145,24 @@ fn step(t: &mut Transcript, tools: &mut HashMap<String, (usize, usize)>, item: &
             let ix = turn.blocks.len() - 1;
             tools.insert(id.into(), (t.turns.len() - 1, ix));
         }
+        "assistant" if is_quiet_reply(t.turns.last().and_then(|turn| turn.prompt.as_ref()), &item.text) => {}
         _ => {
             if let Some(block) = block(item) {
                 open(t, item).blocks.push(block);
             }
         }
     }
+}
+
+/// What pocketd's wake prompt says to open a reply with when it found nothing (automation.QuietAsk).
+const QUIET_ASK: &str = "starts with “Quiet:”";
+
+/// Whether `reply` is the one-line "Quiet: <why>" a wake that reports only when it found something was asked for: the
+/// answer to a prompt that asked for it, which the chat keeps out of sight and Activity keeps.
+fn is_quiet_reply(prompt: Option<&Message>, reply: &str) -> bool {
+    let reply = reply.trim();
+    let quiet = reply.get(..5).is_some_and(|w| w.eq_ignore_ascii_case("quiet")) && reply[5..].starts_with(':') && !reply.contains('\n');
+    quiet && prompt.is_some_and(|p| p.text.contains(QUIET_ASK))
 }
 
 fn tool_id<'a>(item: &'a Item, call: &'a Call) -> &'a str {
@@ -369,6 +381,32 @@ mod tests {
             [Block::Tool(call)] => call,
             other => panic!("one tool, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn a_wakes_quiet_reply_is_left_out_of_the_chat_but_a_finding_is_not() {
+        let ask = "Check CI.\n\nReport only if you found something. If you found nothing, reply with one line that starts with “Quiet:” and says why, and nothing else.";
+        let quiet = fold(&items(json!([
+            {"kind": "user", "text": ask},
+            {"kind": "assistant", "text": "Quiet: CI is green."},
+            {"kind": "result"},
+        ])));
+        assert_eq!((quiet.turns.len(), quiet.turns[0].blocks.len()), (1, 0));
+        let found = fold(&items(json!([
+            {"kind": "user", "text": ask},
+            {"kind": "assistant", "text": "CI failed on main: 3 tests."},
+            {"kind": "result"},
+        ])));
+        assert_eq!(found.turns[0].blocks.len(), 1);
+    }
+
+    #[test]
+    fn a_reply_that_says_quiet_to_a_prompt_that_never_asked_for_it_stays() {
+        let t = fold(&items(json!([
+            {"kind": "user", "text": "How was the build?"},
+            {"kind": "assistant", "text": "Quiet: nothing to report."},
+        ])));
+        assert_eq!(t.turns[0].blocks.len(), 1);
     }
 
     #[test]

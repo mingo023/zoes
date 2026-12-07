@@ -200,3 +200,36 @@ func TestAHomeWakeWhoseEntryWasRemovedIsCancelledOnceNothingTookItOver(t *testin
 		t.Fatalf("%+v", got)
 	}
 }
+
+// A wake that moved to another Home chat has no sequence number, yet after a restart it is still followed by its
+// queue entry, not by whatever turn ends in that chat.
+func TestAHomeWakeThatMovedIsFollowedByItsEntryAfterARestart(t *testing.T) {
+	db := newDB(t)
+	s := open(t, db)
+	a, err := s.Save(botWake(false, proto.ResultsHome), at(9, 8, 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pending := func(string) (Seen, bool) { return Seen{Status: "idle", Summary: "Old.", Before: true}, true }
+	before := scheduler(s, at(9, 8, 30), refuse("no"), nil)
+	before.Home = func(string, proto.Automation) (launch.Result, int64, string, bool) {
+		return launch.Result{AgentID: "home2", TerminalID: "t1"}, 0, "q1@home2", true
+	}
+	before.Turn = func(int64, string, string) Watcher { return pending }
+	run, _ := before.RunNow(a.ID)
+	eventually(t, "running", func() bool { return runOf(t, s, run.ID).Status == "running" })
+	before.stopped.Store(true)
+
+	var entry atomic.Value
+	resumed := open(t, db)
+	after := scheduler(resumed, at(9, 9, 0), nil, func(string) (Seen, bool) { return Seen{Status: "done", Summary: "Unrelated."}, true })
+	after.Turn = func(_ int64, _ string, e string) Watcher {
+		entry.Store(e)
+		return pending
+	}
+	after.Resume()
+	time.Sleep(30 * time.Millisecond)
+	if got := runOf(t, resumed, run.ID).Status; got != "running" || entry.Load() != "q1@home2" {
+		t.Fatalf("run is %q, followed entry %v", got, entry.Load())
+	}
+}

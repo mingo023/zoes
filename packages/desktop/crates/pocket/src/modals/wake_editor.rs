@@ -252,12 +252,11 @@ impl WakeEditor {
                 cx.notify();
             }))
         });
-        let menu = ui::pop(div().occlude().w(px(220.)).max_h(px(260.)).p(px(5.)).flex().flex_col().overflow_hidden().children(rows)).on_mouse_down_out(
-            cx.listener(|this, _: &MouseDownEvent, _, cx| {
-                this.open = None;
-                cx.notify();
-            }),
-        );
+        let list = div().id((id, usize::MAX - 1)).max_h(px(250.)).overflow_y_scroll().flex().flex_col().children(rows);
+        let menu = ui::pop(div().occlude().w(px(220.)).p(px(5.)).child(list)).on_mouse_down_out(cx.listener(|this, _: &MouseDownEvent, _, cx| {
+            this.open = None;
+            cx.notify();
+        }));
         div().relative().child(trigger).children(open.then(|| ui::dropdown(42., ui::menu_in((id, usize::MAX), menu))))
     }
 

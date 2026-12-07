@@ -215,8 +215,38 @@ func (s *Server) updateBot(m proto.ClientMessage) error {
 		}
 		patch.Project = &id
 	}
-	_, err := s.Bots.UpdateBot(m.BotID, patch)
-	return err
+	var before []botstore.BotWake
+	if p.BotWakes != nil {
+		if b, err := s.Bots.Bot(m.BotID); err == nil {
+			before = b.BotWakes
+		}
+	}
+	b, err := s.Bots.UpdateBot(m.BotID, patch)
+	if err != nil {
+		return err
+	}
+	if p.BotWakes != nil {
+		s.regrouped(ruleSenders(before, b.BotWakes))
+	}
+	return nil
+}
+
+// ruleSenders are the bots a change from the hand-off rules before to those after tells something new: each sender
+// whose rule was added, removed or edited, once.
+func ruleSenders(before, after []botstore.BotWake) []string {
+	var out []string
+	for _, w := range before {
+		if !slices.Contains(after, w) {
+			out = append(out, w.From)
+		}
+	}
+	for _, w := range after {
+		if !slices.Contains(before, w) {
+			out = append(out, w.From)
+		}
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
 }
 
 // projectID is the id of the listed project at path, "" for no project; a path not listed is errUnknownProject.

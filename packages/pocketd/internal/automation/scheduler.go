@@ -104,7 +104,7 @@ func (s *Scheduler) Resume() {
 	for _, r := range runs {
 		if (r.Status == "running" || r.Status == "waiting") && r.AgentID != "" {
 			watch := s.Watch
-			if r.TurnAfter > 0 {
+			if r.TurnAfter > 0 || r.TurnPrompt != "" || r.TurnEntry != "" {
 				watch = s.Turn(r.TurnAfter, r.TurnPrompt, r.TurnEntry)
 			}
 			go s.observe(r.ID, watch, true, reattachWait)

@@ -8,8 +8,8 @@ import (
 	"pocketd/internal/bots"
 )
 
-// Regrouped tells the live sessions of botIDs that their groups changed: a preamble names the shared folder of each
-// group its bot is in. Each terminal's latest run of those bots gets its preamble rendered again, and what changed
+// Regrouped tells the live sessions of botIDs that their groups or the hand-off rules naming them changed: a preamble
+// names the shared folder of each group its bot is in, and who takes hand-offs from it. Each terminal's latest run of those bots gets its preamble rendered again, and what changed
 // in it is noted for its next turn (TurnPrefix), as a resumed session is told: claude only reads
 // --append-system-prompt-file at launch. A run whose session hasn't started (no preamble.sha) is left alone; it reads
 // its groups as they stand when it starts. Failures are logged: the group changed either way, and the next launch

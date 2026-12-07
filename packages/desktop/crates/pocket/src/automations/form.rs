@@ -37,6 +37,8 @@ pub struct Values {
     pub effort: String,
     /// The trigger is the webhook alone, which has nothing to edit.
     pub webhook_only: bool,
+    /// The IANA zone a days schedule's time is in; the form has no field for it, so an edit keeps the one it opened with.
+    pub time_zone: String,
 }
 
 impl Values {
@@ -67,6 +69,7 @@ impl Values {
             model: String::new(),
             effort: String::new(),
             webhook_only: false,
+            time_zone: String::new(),
         }
     }
 
@@ -90,6 +93,7 @@ impl Values {
             base: a.base.clone(),
             model: a.model.clone(),
             effort: a.effort.clone(),
+            time_zone: a.time_zone.clone(),
             ..Self::new(String::new())
         };
         match &a.schedule {
@@ -150,7 +154,7 @@ impl Values {
             model: self.model.clone(),
             effort: self.effort.clone(),
             bot_id: String::new(),
-            time_zone: String::new(),
+            time_zone: self.time_zone.clone(),
             results_to: String::new(),
             only_when_found: false,
         };
@@ -283,6 +287,14 @@ mod tests {
             }
         );
         assert_eq!(Values { title: " Mine ".into(), ..ready() }.draft().unwrap().name, "Mine");
+    }
+
+    #[test]
+    fn editing_an_automation_keeps_its_time_zone() {
+        let json = r#"{"id": "au1", "name": "n", "prompt": "p", "provider": "claude", "folder": "/app", "schedule": {"kind": "days", "days": [1], "time": "09:00"}, "enabled": true, "timeZone": "Asia/Ho_Chi_Minh"}"#;
+        let a: Automation = serde_json::from_str(json).unwrap();
+        let v = Values { prompt: "Changed".into(), ..Values::of(&a) };
+        assert_eq!(v.draft().unwrap().time_zone, "Asia/Ho_Chi_Minh");
     }
 
     #[test]
