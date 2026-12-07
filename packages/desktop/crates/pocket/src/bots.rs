@@ -20,7 +20,7 @@ use inspector::{Inspector, View};
 use list::{BotList, BotListEvent};
 use memory::{MemoryEvent, MemoryView};
 use soul::{SoulEvent, SoulView};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 actions!(desktop, [NewBot]);
 
@@ -40,6 +40,8 @@ pub(crate) struct BotScreens {
     focused: Option<String>,
     /// A create pocketd acked: the bot's name and the patch to send once it is listed.
     awaited: Option<(String, Option<BotPatch>)>,
+    /// The New bot dialog's creates not yet answered, by request id.
+    pub(crate) creating: HashMap<String, crate::modals::new_bot::draft::Submitted>,
     /// The bot whose memory was last asked for while the Memory view showed it.
     memory_for: Option<String>,
     /// The bot whose activity was last asked for while the Activity view showed it, and the request that asked.
@@ -80,6 +82,7 @@ impl BotScreens {
             opened: HashSet::new(),
             focused: None,
             awaited: None,
+            creating: HashMap::new(),
             memory_for: None,
             activity_for: None,
             activity_request: None,

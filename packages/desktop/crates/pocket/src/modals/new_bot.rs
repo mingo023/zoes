@@ -2,7 +2,7 @@
 
 pub(crate) mod draft;
 
-use self::draft::{Draft, FromAutomation, TEMPLATES, Template, follow_up, request, shuffled, turn_request};
+use self::draft::{Draft, FromAutomation, Submitted, TEMPLATES, Template, request, shuffled, turn_request};
 use crate::bots::soul::settings::CodeWork;
 use crate::desktop::Desktop;
 use crate::modals::form::footer;
@@ -28,7 +28,7 @@ enum Sending {
 
 pub(crate) enum NewBotEvent {
     Close,
-    Create(NewBot),
+    Create(Box<NewBot>, Box<Submitted>),
 }
 
 pub(crate) struct NewBotForm {
@@ -107,14 +107,15 @@ impl NewBotForm {
             return;
         }
         let job = self.job.read(cx).value().to_string();
+        let name = self.name(cx);
         let req = match &self.from {
-            Some(from) => turn_request(&self.draft, &self.name(cx), from, &self.bots),
-            None => request(&self.draft, &self.name(cx), &job, &self.bots),
+            Some(from) => turn_request(&self.draft, &name, from, &self.bots),
+            None => request(&self.draft, &name, &job, &self.bots),
         };
         match req {
             Ok(req) => {
                 self.sending = Sending::Asked;
-                cx.emit(NewBotEvent::Create(req));
+                cx.emit(NewBotEvent::Create(Box::new(req), Box::new(Submitted::of(&self.draft, &name))));
             }
             Err(e) => self.error = Some(e),
         }
@@ -347,8 +348,9 @@ impl Desktop {
     pub(crate) fn on_new_bot_event(&mut self, form: &Entity<NewBotForm>, ev: &NewBotEvent, window: &mut Window, cx: &mut Context<Self>) {
         match ev {
             NewBotEvent::Close => self.close_overlay(window, cx),
-            NewBotEvent::Create(req) => {
+            NewBotEvent::Create(req, submitted) => {
                 let id = self.outbox.local.bot_create(req);
+                self.bot_screens.creating.insert(id.clone(), (**submitted).clone());
                 form.update(cx, |f, cx| {
                     f.sending = Sending::Sent(id);
                     cx.notify();
@@ -357,27 +359,29 @@ impl Desktop {
         }
     }
 
-    /// Takes pocketd's answer to the dialog's `bot.create`: an ack closes it and selects the bot once listed, a refusal
-    /// shows under the name. False when the answer isn't the dialog's.
+    /// Takes pocketd's answer to the dialog's `bot.create`: an ack selects the bot once listed, with the choices the
+    /// create was submitted with, and closes the dialog if it still shows that create; a refusal shows under the name,
+    /// or as a toast once the dialog moved on. False when the answer isn't the dialog's.
     pub(crate) fn new_bot_reply(&mut self, request: &str, error: Option<&BotError>, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let form = self.bot_screens.new_bot.clone();
-        if !matches!(&form.read(cx).sending, Sending::Sent(id) if id == request) {
+        let here = matches!(&form.read(cx).sending, Sending::Sent(id) if id == request);
+        if error.is_some() && !here {
+            self.bot_screens.creating.remove(request);
             return false;
         }
-        let (name, follow) = {
-            let f = form.read(cx);
-            (f.name(cx).trim().to_string(), follow_up(&f.draft))
-        };
-        form.update(cx, |f, cx| {
-            f.sending = Sending::Idle;
-            f.error = error.map(crate::bots::reply_message);
-            cx.notify();
-        });
+        let Some(submitted) = self.bot_screens.creating.remove(request) else { return false };
+        if here {
+            form.update(cx, |f, cx| {
+                f.sending = Sending::Idle;
+                f.error = error.map(crate::bots::reply_message);
+                cx.notify();
+            });
+        }
         if error.is_none() {
-            if self.overlay == Some(crate::desktop::chrome::Overlay::NewBot) {
+            if here && self.overlay == Some(crate::desktop::chrome::Overlay::NewBot) {
                 self.close_overlay(window, cx);
             }
-            self.await_created_bot(name, follow, window, cx);
+            self.await_created_bot(submitted.name, submitted.follow_up, window, cx);
         }
         cx.notify();
         true
