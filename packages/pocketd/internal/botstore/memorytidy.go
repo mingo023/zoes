@@ -81,7 +81,7 @@ func TidyCandidates(all []Fact, now int64) []Fact {
 	})
 }
 
-// TidyNight is the last night bot id's tidy-up was asked for ("" none), its state and when that last changed.
+// TidyNight is the last night bot id's tidy-up was asked for ("" none), its state and the latest change among the facts offered.
 func (s *Store) TidyNight(id string) (night, state string, at int64, err error) {
 	err = s.db.QueryRow(`SELECT night, state, at FROM bot_tidy_nights WHERE bot_id = ?`, id).Scan(&night, &state, &at)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -90,7 +90,7 @@ func (s *Store) TidyNight(id string) (night, state string, at int64, err error) 
 	return night, state, at, err
 }
 
-// SetTidyNight records that bot id's tidy-up for night is in state at now.
+// SetTidyNight records that bot id's tidy-up for night is in state, with at the latest change among the facts offered.
 func (s *Store) SetTidyNight(id, night, state string, now int64) error {
 	return s.change(func() error {
 		_, err := s.db.Exec(`INSERT INTO bot_tidy_nights (bot_id, night, state, at) VALUES (?, ?, ?, ?)
@@ -126,7 +126,7 @@ func (s *Store) ApplyTidy(id string, tidy Tidy, now int64) (Tidied, error) {
 				return false, err
 			}
 		}
-		_, err = tx.Exec(`UPDATE bot_tidy_nights SET state = ?, at = ? WHERE bot_id = ?`, TidyDone, now, id)
+		_, err = tx.Exec(`UPDATE bot_tidy_nights SET state = ? WHERE bot_id = ?`, TidyDone, id)
 		return out != Tidied{}, err
 	})
 	return out, err

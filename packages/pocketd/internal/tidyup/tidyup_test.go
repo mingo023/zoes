@@ -245,3 +245,43 @@ func TestABotThatNeverTidiedWhenAskedIsAskedAgainTheNextNight(t *testing.T) {
 		t.Fatalf("woke = %v", w.woke)
 	}
 }
+
+// Lines the owner changed within the day are left for a later night, not forgotten: once they are a day old the bot is asked.
+func TestLinesDeferredForTheOwnersRecentChangeAreOfferedALaterNight(t *testing.T) {
+	w := newWorld(t)
+	b := w.bot(t, botstore.Bot{Name: "CI Watch"}, 1)
+	for i, text := range []string{"owner kept this", "and this"} {
+		f, _, err := w.store.Remember(b.ID, text, botstore.SourceChat, "home chat", at(7, 1, i).UnixMilli())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := w.store.SetFact(b.ID, f.ID, botstore.FactSet{State: botstore.FactKept}, at(7, 2, i).UnixMilli()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	w.tidier().once()
+	if len(w.woke) != 0 {
+		t.Fatalf("woke = %v; one line is all there is to tidy", w.woke)
+	}
+	w.now = at(8, 3, 5)
+	w.tidier().once()
+	if len(w.woke) != 1 {
+		t.Fatalf("the next night, woke = %v; the owner's lines are a day old", w.woke)
+	}
+}
+
+// A line saved after the tidy-up was asked for but before it ended was not offered, so the next night asks.
+func TestALineSavedWhileTheTidyUpWasRunningIsOfferedTheNextNight(t *testing.T) {
+	w := newWorld(t)
+	b := w.bot(t, botstore.Bot{Name: "CI Watch"}, 3)
+	w.tidier().once()
+	w.store.Remember(b.ID, "saved mid-turn", botstore.SourceChat, "home chat", at(7, 3, 20).UnixMilli())
+	if _, err := w.store.ApplyTidy(b.ID, botstore.Tidy{}, at(7, 3, 30).UnixMilli()); err != nil {
+		t.Fatal(err)
+	}
+	w.now = at(8, 3, 5)
+	w.tidier().once()
+	if len(w.woke) != 2 {
+		t.Fatalf("woke = %v", w.woke)
+	}
+}

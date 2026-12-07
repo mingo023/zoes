@@ -9,7 +9,7 @@ CREATE TABLE bot_memory_tidies (
 );
 
 -- The last night each bot's tidy-up was asked for: 'asked' while its turn may still tidy, 'done' once it has or there
--- was nothing to ask. at is unix ms of that change.
+-- was nothing to ask. at is unix ms of the latest change among the facts it was offered.
 CREATE TABLE bot_tidy_nights (
 	bot_id TEXT PRIMARY KEY REFERENCES bots(id) ON DELETE CASCADE,
 	night  TEXT NOT NULL,

@@ -55,7 +55,7 @@ func (t *Tidier) Run(ctx context.Context) {
 
 // once asks at most one bot that is due, so a night's turns start a pass apart. A bot is due when its tidy-up is on,
 // it is not paused, it was there when the night began and the night has not been asked for it. One with fewer than
-// two lines to tidy, or nothing new since its last tidy-up, has the night marked done without a turn. A bot asked
+// two lines to tidy, or nothing new since the last lines it was offered, has the night marked done without a turn. A bot asked
 // the night before that never tidied is asked again.
 func (t *Tidier) once() {
 	now := t.Now()
@@ -91,7 +91,7 @@ func (t *Tidier) once() {
 				continue
 			}
 		}
-		if err := t.Bots.SetTidyNight(b.ID, night, next, now.UnixMilli()); err != nil {
+		if err := t.Bots.SetTidyNight(b.ID, night, next, watermark(mine, at)); err != nil {
 			log.Printf("tidyup: %v", err)
 		}
 		if ask {
@@ -100,9 +100,18 @@ func (t *Tidier) once() {
 	}
 }
 
+// watermark is the latest change among the facts a pass looked at, or at when it looked at none. Facts left out of it
+// (a line the owner changed today, one saved after) count as changed the next night, so they are offered then.
+func watermark(looked []botstore.Fact, at int64) int64 {
+	for _, f := range looked {
+		at = max(at, f.CreatedAt, f.ChangedAt)
+	}
+	return at
+}
+
 func changedSince(facts []botstore.Fact, at int64) bool {
 	for _, f := range facts {
-		if f.CreatedAt > at || f.ChangedAt > at {
+		if f.State != botstore.FactArchived && (f.CreatedAt > at || f.ChangedAt > at) {
 			return true
 		}
 	}
