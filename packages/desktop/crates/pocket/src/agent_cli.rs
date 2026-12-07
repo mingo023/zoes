@@ -234,14 +234,16 @@ impl AgentCli {
         cx.notify();
     }
 
-    fn check(&mut self, cx: &mut Context<Self>) {
+    fn check(&mut self, command: impl Fn(&str) -> String, cx: &mut Context<Self>) {
         if self.checked {
             return;
         }
         self.checked = true;
-        let ids: Vec<&'static str> = self.installed.iter().copied().filter(|id| updates::latest_url(id).is_some()).collect();
+        let ids: Vec<(&'static str, String)> =
+            self.installed.iter().copied().filter(|id| updates::latest_url(id).is_some()).map(|id| (id, command(id))).collect();
         cx.spawn(async move |this, cx| {
-            let behind = cx.background_executor().spawn(async move { ids.into_iter().filter_map(behind).collect::<Vec<_>>() }).await;
+            let behind =
+                cx.background_executor().spawn(async move { ids.into_iter().filter_map(|(id, program)| behind(id, &program)).collect::<Vec<_>>() }).await;
             this.update(cx, |a, cx| {
                 a.behind = behind;
                 cx.notify();
@@ -257,8 +259,8 @@ fn run(argv: &[&str]) -> Result<String, String> {
     daemon::run_login_env(argv, &home(), "", path)
 }
 
-fn behind(id: &'static str) -> Option<Behind> {
-    let program = providers::known(id).command;
+/// `program` is what Settings runs `id` with, so the check reads the install sessions use.
+fn behind(id: &'static str, program: &str) -> Option<Behind> {
     let have = updates::version(&run(&[program, "--version"]).ok()?)?;
     let latest = updates::latest(&run(&["curl", "-fsSL", "--max-time", "15", &updates::latest_url(id)?]).ok()?)?;
     let path = run(&["/bin/sh", "-c", "realpath \"$(command -v \"$0\")\"", program]).ok()?;
@@ -287,11 +289,11 @@ impl Desktop {
             return;
         }
         let has_session = !self.agents.list.is_empty();
-        let (found, capturing) = (self.agents.providers.clone(), self.capturing);
+        let (found, capturing, prefs) = (self.agents.providers.clone(), self.capturing, self.store.agents.clone());
         self.sidebar.read(cx).agent_cli.clone().update(cx, |a, cx| {
             a.has_session = has_session;
             if providers && a.found(&found) && !capturing {
-                a.check(cx);
+                a.check(|id| prefs.command(id), cx);
             }
             cx.notify();
         });
