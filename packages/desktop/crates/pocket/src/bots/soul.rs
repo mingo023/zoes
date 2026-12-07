@@ -86,6 +86,13 @@ impl SoulView {
         }
     }
 
+    /// Reads SOUL.md again, as the bot may have rewritten it while it was hidden; unsaved edits are saved first.
+    pub(crate) fn reread(&mut self, cx: &mut Context<Self>) {
+        if self.doc.is_some() {
+            self.open(SOUL, cx);
+        }
+    }
+
     fn bot(&self) -> String {
         self.frame.bot.id.clone()
     }

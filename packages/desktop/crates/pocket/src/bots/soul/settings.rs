@@ -134,9 +134,10 @@ fn rank(s: &SkillState) -> u8 {
 }
 
 /// `bot`'s skills and the skills it proposed that wait on the owner, what waits first, then by name.
-/// The proposal shown, while it is still open: an accepted or dismissed one leaves `drafts`.
+/// The proposal shown, while it is still open: pocketd keeps an accepted or dismissed one in `drafts` with its new
+/// status.
 pub(crate) fn open_draft(shown: Option<String>, drafts: &[Draft]) -> Option<String> {
-    shown.filter(|id| drafts.iter().any(|d| &d.id == id))
+    shown.filter(|id| drafts.iter().any(|d| &d.id == id && d.status == "open"))
 }
 
 pub(crate) fn skill_rows(bot: &str, skills: &[Skill], drafts: &[Draft]) -> Vec<SkillRow> {
@@ -163,9 +164,11 @@ mod tests {
 
     #[test]
     fn a_proposal_shown_closes_once_it_leaves_the_drafts() {
-        let drafts = vec![Draft { id: "d1".into(), ..Default::default() }];
+        let mut drafts = vec![Draft { id: "d1".into(), status: "open".into(), ..Default::default() }];
         assert_eq!(open_draft(Some("d1".into()), &drafts), Some("d1".into()));
         assert_eq!(open_draft(Some("d1".into()), &[]), None);
+        drafts[0].status = "accepted".into();
+        assert_eq!(open_draft(Some("d1".into()), &drafts), None);
     }
 
     #[test]

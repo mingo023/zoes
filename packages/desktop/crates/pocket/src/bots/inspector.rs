@@ -53,6 +53,10 @@ impl Inspector {
         self.view = view;
     }
 
+    pub(crate) fn shows_soul(&self) -> bool {
+        self.open && self.view == View::Soul
+    }
+
     pub(crate) fn toggle(&mut self) {
         self.open = !self.open;
     }
@@ -73,6 +77,16 @@ pub(crate) fn overlays(width: f32) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_an_open_inspector_on_soul_and_skills_shows_the_soul() {
+        let mut i = Inspector { view: View::Soul, open: false };
+        assert!(!i.shows_soul());
+        i.press(View::Soul);
+        assert!(i.shows_soul());
+        i.press(View::Wakes);
+        assert!(!i.shows_soul());
+    }
 
     #[test]
     fn a_view_button_opens_its_view_and_pressing_it_again_closes_the_inspector() {

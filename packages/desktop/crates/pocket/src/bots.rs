@@ -60,6 +60,9 @@ impl Desktop {
         }
         if self.screen != Screen::Bots {
             self.bot_screens.focused = None;
+            if self.bot_screens.inspector.shows_soul() {
+                self.bot_screens.soul.update(cx, |s, cx| s.reread(cx));
+            }
         }
         self.screen = Screen::Bots;
         window.focus(&self.root, cx);
@@ -125,8 +128,10 @@ impl Desktop {
 
     /// Changes what the inspector shows; the soul's edits are saved as it goes.
     pub(crate) fn change_inspector(&mut self, change: impl FnOnce(&mut Inspector), cx: &mut Context<Self>) {
+        let showed = self.bot_screens.inspector.shows_soul();
         change(&mut self.bot_screens.inspector);
-        self.bot_screens.soul.update(cx, |s, cx| s.save(cx));
+        let reread = !showed && self.bot_screens.inspector.shows_soul();
+        self.bot_screens.soul.update(cx, |s, cx| if reread { s.reread(cx) } else { s.save(cx) });
         cx.notify();
     }
 
