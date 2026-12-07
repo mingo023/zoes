@@ -89,7 +89,7 @@ func TestTidyMemoryAppliesTheNightsTidyUpOnceAndSaysWhyItRefusesOne(t *testing.T
 	if sc, isErr := f.call(t, "tidy_memory", call); !isErr || errorCode(sc) != orch.CodeInvalid {
 		t.Fatalf("tidy on no open night = %v (error %v)", sc, isErr)
 	}
-	if err := store.SetTidyNight(pm.ID, "2026-12-07", botstore.TidyAsked, 1); err != nil {
+	if err := store.SetTidyNight(pm.ID, "2026-12-07", botstore.TidyAsked, 1, []string{never.ID, dont.ID, node.ID}); err != nil {
 		t.Fatal(err)
 	}
 	if sc, isErr := f.call(t, "tidy_memory", `{"archive":["mem_nope"]}`); !isErr || errorCode(sc) != orch.CodeInvalid {

@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"slices"
 	"strings"
 	"time"
 
@@ -83,6 +84,7 @@ func (t *Tidier) once() {
 			continue
 		}
 		mine := botstore.TidyCandidates(facts, now.UnixMilli())
+		deferred := deferredFacts(facts, mine)
 		next, ask := botstore.TidyDone, false
 		if len(mine) >= 2 && (state == botstore.TidyAsked || changedSince(facts, at)) {
 			next, ask = botstore.TidyAsked, true
@@ -91,7 +93,7 @@ func (t *Tidier) once() {
 				continue
 			}
 		}
-		if err := t.Bots.SetTidyNight(b.ID, night, next, watermark(mine, at)); err != nil {
+		if err := t.Bots.SetTidyNight(b.ID, night, next, watermark(mine, deferred, at), ids(mine)); err != nil {
 			log.Printf("tidyup: %v", err)
 		}
 		if ask {
@@ -100,13 +102,33 @@ func (t *Tidier) once() {
 	}
 }
 
-// watermark is the latest change among the facts a pass looked at, or at when it looked at none. Facts left out of it
-// (a line the owner changed today, one saved after) count as changed the next night, so they are offered then.
-func watermark(looked []botstore.Fact, at int64) int64 {
-	for _, f := range looked {
+// deferredFacts are the facts that are not archived and not among offered: the owner's changes of the day, which a
+// tidy-up leaves for a later night.
+func deferredFacts(facts, offered []botstore.Fact) []botstore.Fact {
+	return slices.DeleteFunc(slices.Clone(facts), func(f botstore.Fact) bool {
+		return f.State == botstore.FactArchived || slices.ContainsFunc(offered, func(o botstore.Fact) bool { return o.ID == f.ID })
+	})
+}
+
+// watermark is the latest change among the facts a pass offered, or at when it offered none, held back to just before
+// the earliest change of a deferred fact: those, and any line saved since, count as changed the next night, so they
+// are offered then.
+func watermark(offered, deferred []botstore.Fact, at int64) int64 {
+	for _, f := range offered {
 		at = max(at, f.CreatedAt, f.ChangedAt)
 	}
+	for _, f := range deferred {
+		at = min(at, f.ChangedAt-1)
+	}
 	return at
+}
+
+func ids(facts []botstore.Fact) []string {
+	out := make([]string, len(facts))
+	for i, f := range facts {
+		out[i] = f.ID
+	}
+	return out
 }
 
 func changedSince(facts []botstore.Fact, at int64) bool {

@@ -49,9 +49,19 @@ func (x tidyFixture) keep(t *testing.T, f *Fact, at int64) {
 	f.State, f.ChangedAt = FactKept, at
 }
 
+// open opens tonight's tidy-up, offering every fact there is now.
 func (x tidyFixture) open(t *testing.T) {
 	t.Helper()
-	if err := x.s.SetTidyNight(x.bot.ID, "2026-12-07", TidyAsked, tonight); err != nil {
+	var offered []string
+	for _, f := range x.facts(t) {
+		offered = append(offered, f.ID)
+	}
+	x.openOffering(t, offered...)
+}
+
+func (x tidyFixture) openOffering(t *testing.T, offered ...string) {
+	t.Helper()
+	if err := x.s.SetTidyNight(x.bot.ID, "2026-12-07", TidyAsked, tonight, offered); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -222,6 +232,25 @@ func TestATidyUpLeavesAloneWhatItMustAndAppliesNothingWhenRefused(t *testing.T) 
 	}
 }
 
+// A tidy-up may touch only the lines the night offered: one saved since, or one deferred for the owner's edit, is refused
+// though it is eligible now.
+func TestATidyUpRefusesALineTheNightDidNotOffer(t *testing.T) {
+	x := newTidyFixture(t)
+	x.openOffering(t, x.never.ID, x.dont.ID, x.flaky.ID, x.fixed.ID)
+	for name, tidy := range map[string]Tidy{
+		"archived": {Archive: []string{x.node.ID}},
+		"merged":   {Merge: []Merge{{IDs: []string{x.never.ID, x.node.ID}, Text: "Never merge"}}},
+		"in a mix": {Merge: []Merge{{IDs: []string{x.never.ID, x.dont.ID}, Text: "Never merge"}}, Archive: []string{x.node.ID}},
+	} {
+		if err := x.tidy(t, tidy); !errors.Is(err, ErrBadTidy) {
+			t.Errorf("%s: tidy = %v, want ErrBadTidy", name, err)
+		}
+	}
+	if err := x.tidy(t, Tidy{Merge: []Merge{{IDs: []string{x.never.ID, x.dont.ID}, Text: "Never merge"}}}); err != nil {
+		t.Fatalf("what was offered: %v", err)
+	}
+}
+
 // A merge that takes in a New line gives a New line, so the owner still gets to keep or archive what it says.
 func TestAMergeThatTakesInANewLineIsNewAndComesFromTheOldestOne(t *testing.T) {
 	x := newTidyFixture(t)
@@ -255,7 +284,7 @@ func TestAMergeOfKeptLinesIsKept(t *testing.T) {
 // A tidy-up needs the night open, and uses it up: a bot asked once a night can't tidy twice.
 func TestATidyUpNeedsTheNightOpenAndUsesItUp(t *testing.T) {
 	x := newTidyFixture(t)
-	if err := x.s.SetTidyNight(x.bot.ID, "2026-12-07", TidyDone, tonight); err != nil {
+	if err := x.s.SetTidyNight(x.bot.ID, "2026-12-07", TidyDone, tonight, nil); err != nil {
 		t.Fatal(err)
 	}
 	if err := x.tidy(t, x.standard()); !errors.Is(err, ErrNoTidyOpen) {
@@ -336,10 +365,10 @@ func TestABotsTidyNightIsKeptAndGoesWithTheBot(t *testing.T) {
 	if night, state, _, err := f.s.TidyNight(b.ID); err != nil || night != "" || state != "" {
 		t.Fatalf("night = %q %q, %v", night, state, err)
 	}
-	if err := f.s.SetTidyNight(b.ID, "2026-12-06", TidyDone, 5); err != nil {
+	if err := f.s.SetTidyNight(b.ID, "2026-12-06", TidyDone, 5, nil); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.s.SetTidyNight(b.ID, "2026-12-07", TidyAsked, 9); err != nil {
+	if err := f.s.SetTidyNight(b.ID, "2026-12-07", TidyAsked, 9, nil); err != nil {
 		t.Fatal(err)
 	}
 	if night, state, at, _ := f.s.TidyNight(b.ID); night != "2026-12-07" || state != TidyAsked || at != 9 {

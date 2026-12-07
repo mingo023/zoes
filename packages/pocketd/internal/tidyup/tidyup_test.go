@@ -144,7 +144,7 @@ func TestOnlyBotsThatMayAndNeedToTidyAreAsked(t *testing.T) {
 	paused := w.bot(t, botstore.Bot{Name: "Paused", Paused: true}, 3)
 	tiny := w.bot(t, botstore.Bot{Name: "Tiny"}, 1)
 	same := w.bot(t, botstore.Bot{Name: "Same"}, 3)
-	if err := w.store.SetTidyNight(same.ID, "2026-12-06", botstore.TidyDone, at(7, 3, 0).UnixMilli()-1); err != nil {
+	if err := w.store.SetTidyNight(same.ID, "2026-12-06", botstore.TidyDone, at(7, 3, 0).UnixMilli()-1, nil); err != nil {
 		t.Fatal(err)
 	}
 	newcomer, err := w.store.CreateBot(botstore.Bot{Name: "Newcomer"}, []byte("soul"), nil, at(7, 3, 1).UnixMilli())
@@ -283,5 +283,43 @@ func TestALineSavedWhileTheTidyUpWasRunningIsOfferedTheNextNight(t *testing.T) {
 	w.tidier().once()
 	if len(w.woke) != 2 {
 		t.Fatalf("woke = %v", w.woke)
+	}
+}
+
+// A line deferred for the owner's edit stays newer than the watermark even when a later line is offered that night.
+func TestADeferredLineIsOfferedLaterEvenWhenALaterLineWasOfferedFirst(t *testing.T) {
+	w := newWorld(t)
+	b := w.bot(t, botstore.Bot{Name: "CI Watch"}, 3)
+	edited, _, err := w.store.Remember(b.ID, "owner edited this", botstore.SourceChat, "home chat", at(7, 1, 0).UnixMilli())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := w.store.SetFact(b.ID, edited.ID, botstore.FactSet{State: botstore.FactKept}, at(7, 2, 0).UnixMilli()); err != nil {
+		t.Fatal(err)
+	}
+	w.store.Remember(b.ID, "saved later", botstore.SourceChat, "home chat", at(7, 2, 30).UnixMilli())
+	w.tidier().once()
+	if _, err := w.store.ApplyTidy(b.ID, botstore.Tidy{}, at(7, 3, 30).UnixMilli()); err != nil {
+		t.Fatal(err)
+	}
+	w.now = at(8, 3, 5)
+	w.tidier().once()
+	if len(w.woke) != 2 || !strings.Contains(w.texts[1], edited.ID) {
+		t.Fatalf("woke = %v; the owner's line is a day old and was never offered", w.woke)
+	}
+}
+
+// The turn may tidy the lines it was asked about, and not one saved after.
+func TestTheTurnMayTidyOnlyTheLinesItWasOffered(t *testing.T) {
+	w := newWorld(t)
+	b := w.bot(t, botstore.Bot{Name: "CI Watch"}, 3)
+	w.tidier().once()
+	offered, _, _ := w.store.Memory(b.ID)
+	late, _, err := w.store.Remember(b.ID, "saved mid-turn", botstore.SourceChat, "home chat", at(7, 3, 20).UnixMilli())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.store.ApplyTidy(b.ID, botstore.Tidy{Merge: []botstore.Merge{{IDs: []string{late.ID, offered[0].ID}, Text: "merged"}}}, at(7, 3, 30).UnixMilli()); !errors.Is(err, botstore.ErrBadTidy) {
+		t.Fatalf("tidy of a line saved after = %v", err)
 	}
 }

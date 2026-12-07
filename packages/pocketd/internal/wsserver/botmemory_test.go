@@ -93,7 +93,7 @@ func TestATidyUpIsPushedAsOneEntryAndUndoneWhole(t *testing.T) {
 		}
 		facts = append(facts, f)
 	}
-	if err := h.store.SetTidyNight(id, "2026-12-07", botstore.TidyAsked, 20); err != nil {
+	if err := h.store.SetTidyNight(id, "2026-12-07", botstore.TidyAsked, 20, []string{facts[0].ID, facts[1].ID, facts[2].ID}); err != nil {
 		t.Fatal(err)
 	}
 	h.pushedMemory(6)

@@ -90,33 +90,41 @@ func (s *Store) TidyNight(id string) (night, state string, at int64, err error) 
 	return night, state, at, err
 }
 
-// SetTidyNight records that bot id's tidy-up for night is in state, with at the latest change among the facts offered.
-func (s *Store) SetTidyNight(id, night, state string, now int64) error {
+// SetTidyNight records that bot id's tidy-up for night is in state, with at the latest change among the facts offered
+// and offered their ids: the only facts ApplyTidy may touch.
+func (s *Store) SetTidyNight(id, night, state string, at int64, offered []string) error {
+	raw, _ := json.Marshal(append([]string{}, offered...))
 	return s.change(func() error {
-		_, err := s.db.Exec(`INSERT INTO bot_tidy_nights (bot_id, night, state, at) VALUES (?, ?, ?, ?)
-			ON CONFLICT (bot_id) DO UPDATE SET night = excluded.night, state = excluded.state, at = excluded.at`, id, night, state, now)
+		_, err := s.db.Exec(`INSERT INTO bot_tidy_nights (bot_id, night, state, at, offered) VALUES (?, ?, ?, ?, ?)
+			ON CONFLICT (bot_id) DO UPDATE SET night = excluded.night, state = excluded.state, at = excluded.at, offered = excluded.offered`,
+			id, night, state, at, string(raw))
 		return err
 	})
 }
 
 // ApplyTidy does tidy to bot id's memory as one history entry, and uses up the night it was asked for. Nothing is
 // done, and the night stays open to try again, when any part is refused with ErrBadTidy: a line it may not touch
-// (archived, changed by the owner within TidyQuiet, or New and archived), one in two places, a merge of fewer than two
+// (archived, changed by the owner within TidyQuiet, not offered when the night was asked for, or New and archived), one in two places, a merge of fewer than two
 // lines or to text that isn't a fact. A tidy-up that changes nothing records nothing.
 func (s *Store) ApplyTidy(id string, tidy Tidy, now int64) (Tidied, error) {
 	var out Tidied
 	err := s.memoryChange(id, now, func(tx *sql.Tx) (bool, error) {
-		var state string
-		if err := tx.QueryRow(`SELECT state FROM bot_tidy_nights WHERE bot_id = ?`, id).Scan(&state); err != nil && !errors.Is(err, sql.ErrNoRows) {
+		var state, raw string
+		if err := tx.QueryRow(`SELECT state, offered FROM bot_tidy_nights WHERE bot_id = ?`, id).Scan(&state, &raw); err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return false, err
 		} else if state != TidyAsked {
 			return false, ErrNoTidyOpen
+		}
+		var offered []string
+		if err := json.Unmarshal([]byte(raw), &offered); err != nil {
+			return false, err
 		}
 		all, err := facts(tx, id, `1`)
 		if err != nil {
 			return false, err
 		}
-		plan, err := planTidy(tidy, TidyCandidates(all, now), now)
+		candidates := slices.DeleteFunc(TidyCandidates(all, now), func(f Fact) bool { return !slices.Contains(offered, f.ID) })
+		plan, err := planTidy(tidy, candidates, now)
 		if err != nil {
 			return false, err
 		}
@@ -156,7 +164,7 @@ func planTidy(tidy Tidy, candidates []Fact, now int64) (tidyPlan, error) {
 		f, ok := byID[id]
 		switch {
 		case !ok:
-			return f, badTidy("fact %s is not one to tidy: it is archived, changed by the owner today, or gone", id)
+			return f, badTidy("fact %s is not one to tidy: it is archived, changed by the owner today, saved since the tidy-up was asked for, or gone", id)
 		case used[id]:
 			return f, badTidy("fact %s is named twice", id)
 		}
