@@ -80,6 +80,12 @@ func TurnWatcher(reg *agent.Registry, after int64, prompt, entry string, queued 
 			items = nil
 		}
 		seen := Seen{Status: sum.Status, Failed: sum.Failed}
+		// A later message in the same session ends this turn: what follows it, and the session's status, are the next turn's.
+		if j := slices.IndexFunc(items[min(1, len(items)):], func(it proto.Item) bool { return it.Kind == "user" }); j >= 0 {
+			items = items[:j+1]
+			seen = Seen{Status: "done", Summary: lastAssistantText(items), Answered: Answered(items)}
+			return seen, true
+		}
 		seen.Before = !slices.ContainsFunc(items, func(it proto.Item) bool { return it.Kind == "assistant" || it.Kind == "result" })
 		seen.Cut = shown && seen.Before && sum.Restore == proto.RestoreInterrupted
 		if sum.Status == "done" || sum.Status == "idle" {

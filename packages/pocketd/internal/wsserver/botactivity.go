@@ -160,7 +160,15 @@ func (c *conn) handoffsOf(id string) ([]handoff, error) {
 	if c.s.Orch == nil {
 		return nil, nil
 	}
-	tasks, err := c.s.Orch.Store().Delegations(`bot_id != '' ORDER BY created_at DESC LIMIT 400`)
+	agents, err := c.s.Bots.AgentsOf(id)
+	if err != nil || len(agents) == 0 {
+		return nil, err
+	}
+	args := make([]any, len(agents))
+	for i, a := range agents {
+		args[i] = a
+	}
+	tasks, err := c.s.Orch.Store().Delegations(`bot_id != '' AND parent_id IN (?`+strings.Repeat(`, ?`, len(agents)-1)+`) ORDER BY created_at DESC LIMIT 200`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -172,19 +180,9 @@ func (c *conn) handoffsOf(id string) ([]handoff, error) {
 	for _, b := range all {
 		names[b.ID] = b.Name
 	}
-	from := map[string]string{}
-	var out []handoff
+	out := make([]handoff, 0, len(tasks))
 	for _, t := range tasks {
-		bot, ok := from[t.ParentID]
-		if !ok {
-			if r, err := c.s.Bots.RunOfAgent(t.ParentID); err == nil {
-				bot = r.BotID
-			}
-			from[t.ParentID] = bot
-		}
-		if bot == id {
-			out = append(out, handoff{ID: t.TaskID, To: cmp.Or(names[t.BotID], t.Bot), Title: t.Title, Status: t.Status, Summary: t.Summary, At: t.CreatedAt})
-		}
+		out = append(out, handoff{ID: t.TaskID, To: cmp.Or(names[t.BotID], t.Bot), Title: t.Title, Status: t.Status, Summary: t.Summary, At: t.CreatedAt})
 	}
 	return out, nil
 }

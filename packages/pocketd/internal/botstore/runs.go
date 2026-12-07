@@ -180,6 +180,24 @@ func (s *Store) Run(id string) (Run, error) {
 func (s *Store) RunOfAgent(agent string) (Run, error) { return s.runBy("agent", agent) }
 
 // RunOfTerminal is the newest run shown in terminal.
+// AgentsOf is every session a run of bot has been bound to.
+func (s *Store) AgentsOf(bot string) ([]string, error) {
+	rows, err := s.db.Query(`SELECT DISTINCT agent FROM bot_runs WHERE bot_id = ? AND agent != ''`, bot)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var a string
+		if err := rows.Scan(&a); err != nil {
+			return nil, err
+		}
+		out = append(out, a)
+	}
+	return out, rows.Err()
+}
+
 func (s *Store) RunOfTerminal(terminal string) (Run, error) { return s.runBy("terminal", terminal) }
 
 func (s *Store) runBy(col, v string) (Run, error) {
