@@ -33,6 +33,7 @@ public enum ServerMessage: Codable, Hashable, Sendable {
     case botFile(BotFile)
     case botSkills(BotSkills)
     case botMemory(BotMemory)
+    case botActivity(BotActivity)
     case draftList(DraftList)
     case templateList(TemplateList)
     case automations(Automations)
@@ -113,6 +114,7 @@ public enum ServerMessage: Codable, Hashable, Sendable {
         case "bot.file": self = .botFile(try BotFile(from: decoder))
         case "bot.skills": self = .botSkills(try BotSkills(from: decoder))
         case "bot.memory": self = .botMemory(try BotMemory(from: decoder))
+        case "bot.activity": self = .botActivity(try BotActivity(from: decoder))
         case "draft.list": self = .draftList(try DraftList(from: decoder))
         case "template.list": self = .templateList(try TemplateList(from: decoder))
         case "automations": self = .automations(try Automations(from: decoder))
@@ -196,6 +198,7 @@ public enum ServerMessage: Codable, Hashable, Sendable {
         case .botFile(let m): try m.encode(to: encoder)
         case .botSkills(let m): try m.encode(to: encoder)
         case .botMemory(let m): try m.encode(to: encoder)
+        case .botActivity(let m): try m.encode(to: encoder)
         case .draftList(let m): try m.encode(to: encoder)
         case .templateList(let m): try m.encode(to: encoder)
         case .automations(let m): try m.encode(to: encoder)
@@ -276,6 +279,7 @@ public enum ServerMessage: Codable, Hashable, Sendable {
         case .botFile: "bot.file"
         case .botSkills: "bot.skills"
         case .botMemory: "bot.memory"
+        case .botActivity: "bot.activity"
         case .draftList: "draft.list"
         case .templateList: "template.list"
         case .automations: "automations"

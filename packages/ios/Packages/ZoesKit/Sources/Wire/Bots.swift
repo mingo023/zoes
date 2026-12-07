@@ -320,6 +320,61 @@ public struct BotMemory: Codable, Hashable, Sendable {
     }
 }
 
+/// One line of a bot's activity. `id` is "<kind>:<source id>", `kind` ticket, run, handoff or memory, `at` when it last
+/// changed (unix ms). `state` is a ticket's Board state (todo, queued, live, closed, with `status` and `closedWhy`), a
+/// run's (working, done, quiet, failed), a hand-off's (sent, answered, noanswer) or a memory change. A run says what woke
+/// it in `trigger` (schedule, webhook, manual, ticket), the wake to run again in `automationId`, its session in
+/// `agentId` and when it ended in `endedAt`. `undo` is the memory history entry bot.memory.undo takes.
+public struct ActivityEntry: Codable, Hashable, Sendable, Identifiable {
+    public var id: String
+    public var kind: String
+    public var at: Int64
+    public var title: String
+    public var state: String
+    public var detail: String?
+    public var ticketId: String?
+    public var number: Int64?
+    public var status: String?
+    public var closedWhy: String?
+    public var trigger: String?
+    public var automationId: String?
+    public var agentId: String?
+    public var endedAt: Int64?
+    public var undo: String?
+    public init(
+        id: String, kind: String, at: Int64, title: String, state: String, detail: String? = nil, ticketId: String? = nil,
+        number: Int64? = nil, status: String? = nil, closedWhy: String? = nil, trigger: String? = nil, automationId: String? = nil,
+        agentId: String? = nil, endedAt: Int64? = nil, undo: String? = nil
+    ) {
+        self.id = id
+        self.kind = kind
+        self.at = at
+        self.title = title
+        self.state = state
+        self.detail = detail
+        self.ticketId = ticketId
+        self.number = number
+        self.status = status
+        self.closedWhy = closedWhy
+        self.trigger = trigger
+        self.automationId = automationId
+        self.agentId = agentId
+        self.endedAt = endedAt
+        self.undo = undo
+    }
+}
+
+/// A bot's activity, newest first (at most 200): the answer to bot.activity (with the frame's id) and a push after a
+/// change.
+public struct BotActivity: Codable, Hashable, Sendable {
+    public var botId: String
+    public var entries: [ActivityEntry]
+    public init(botId: String, entries: [ActivityEntry]) {
+        self.botId = botId
+        self.entries = entries
+    }
+}
+
 /// A member a template creates: its key, the bot's name and model, and the names of the skills it comes with.
 public struct TemplateMemberInfo: Codable, Hashable, Sendable {
     public var key: String

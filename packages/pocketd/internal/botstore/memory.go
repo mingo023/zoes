@@ -46,12 +46,12 @@ type Fact struct {
 	ChangedAt   int64  `json:"changedAt"`
 }
 
-// MemoryEntry is one change to a fact. Text is the fact's text after it, or before it for a forget. Undoable is
-// whether it is the latest change to its fact.
+// MemoryEntry is one change to a fact. Text is the fact's text after it, or before it for a forget, and
+// Source the label of where the fact came from. Undoable is whether it is the latest change to its fact.
 type MemoryEntry struct {
-	ID, FactID, Change, Actor, Text string
-	At                              int64
-	Undoable                        bool
+	ID, FactID, Change, Actor, Text, Source string
+	At                                      int64
+	Undoable                                bool
 }
 
 // FactSet is the owner's change to a fact: a new state, a new text, or forgetting it.
@@ -121,7 +121,7 @@ func memoryHistory(tx *sql.Tx, id string) ([]MemoryEntry, error) {
 		if err := json.Unmarshal([]byte(fact), &f); err != nil {
 			return nil, err
 		}
-		e.Text = f.Text
+		e.Text, e.Source = f.Text, f.SourceLabel
 		history = append(history, e)
 	}
 	return history, rows.Err()

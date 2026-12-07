@@ -124,6 +124,7 @@ public enum ClientMessage: Codable, Hashable, Sendable {
     case botMemory(ClientMessage.BotRef)
     case botMemorySet(ClientMessage.MemorySet)
     case botMemoryUndo(ClientMessage.MemoryUndo)
+    case botActivity(ClientMessage.BotRef)
     case cloudStatus
     case cloudLogin(ClientMessage.CloudLogin)
     case cloudCancel
@@ -260,6 +261,7 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case "bot.memory": self = .botMemory(try ClientMessage.BotRef(from: decoder))
         case "bot.memory.set": self = .botMemorySet(try ClientMessage.MemorySet(from: decoder))
         case "bot.memory.undo": self = .botMemoryUndo(try ClientMessage.MemoryUndo(from: decoder))
+        case "bot.activity": self = .botActivity(try ClientMessage.BotRef(from: decoder))
         case "cloud.status": self = .cloudStatus
         case "cloud.login": self = .cloudLogin(try ClientMessage.CloudLogin(from: decoder))
         case "cloud.cancel": self = .cloudCancel
@@ -398,6 +400,7 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case .botMemory(let m): try m.encode(to: encoder)
         case .botMemorySet(let m): try m.encode(to: encoder)
         case .botMemoryUndo(let m): try m.encode(to: encoder)
+        case .botActivity(let m): try m.encode(to: encoder)
         case .cloudLogin(let m): try m.encode(to: encoder)
         case .cloudRoute(let m): try m.encode(to: encoder)
         case .cloudRevoke(let m): try m.encode(to: encoder)
@@ -531,6 +534,7 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case .botMemory: "bot.memory"
         case .botMemorySet: "bot.memory.set"
         case .botMemoryUndo: "bot.memory.undo"
+        case .botActivity: "bot.activity"
         case .cloudStatus: "cloud.status"
         case .cloudLogin: "cloud.login"
         case .cloudCancel: "cloud.cancel"

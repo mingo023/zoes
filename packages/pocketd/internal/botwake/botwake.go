@@ -87,16 +87,21 @@ type Watcher struct {
 	}
 	Bots *botstore.Store
 	// Wake gets the same key for the same change, so a retry after a crash sends it once.
-	Wake func(botID, key, text string) error
+	Wake func(botID, key, text string) (Sent, error)
+	// Runs records each wake sent for Activity; nil records none.
+	Runs *Runs
 }
 
 // retry is how often a change whose wake failed is tried again.
 const retry = 30 * time.Second
 
 func (w *Watcher) Run(ctx context.Context) {
+	if w.Runs != nil {
+		w.Runs.Resume(ctx)
+	}
 	for {
 		changed := w.Tickets.Changed()
-		w.once()
+		w.once(ctx)
 		select {
 		case <-ctx.Done():
 			return
@@ -106,7 +111,7 @@ func (w *Watcher) Run(ctx context.Context) {
 	}
 }
 
-func (w *Watcher) once() {
+func (w *Watcher) once(ctx context.Context) {
 	told, err := w.Bots.TicketsTold()
 	if err != nil {
 		log.Printf("botwake: %v", err)
@@ -124,9 +129,14 @@ func (w *Watcher) once() {
 	tickets, _ := w.Tickets.Snapshot()
 	for _, d := range Dues(tickets, told, bots) {
 		if d.Wake {
-			if err := w.Wake(d.Bot.ID, d.Ticket.ID+"_"+d.Mark, Text(d)); err != nil {
+			key, text := d.Ticket.ID+"_"+d.Mark, Text(d)
+			sent, err := w.Wake(d.Bot.ID, key, text)
+			if err != nil {
 				log.Printf("botwake: waking %s for #%d: %v", d.Bot.ID, d.Ticket.Number, err)
 				continue
+			}
+			if w.Runs != nil {
+				w.Runs.Begin(ctx, d, key, text, sent)
 			}
 		}
 		if err := w.Bots.SetTicketTold(d.Ticket.ID, d.Mark); err != nil {

@@ -35,6 +35,7 @@ var botVerbs = map[string]verbDecoder{
 	},
 	"bot.connector.delete": func(f fields, m *ClientMessage) bool { return botRef(f, m) && connectorRef(f, m) },
 	"bot.memory":           botRef,
+	"bot.activity":         botRef,
 	"bot.memory.set": func(f fields, m *ClientMessage) bool {
 		return botRef(f, m) && f.text("factId", &m.FactID) && f.optionalString("state", &m.FactState) &&
 			f.optionalString("text", &m.Text) && f.optionalBool("forget", &m.Forget) &&

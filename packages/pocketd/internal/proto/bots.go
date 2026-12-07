@@ -443,3 +443,80 @@ func NewBotMemory(id, botID string, facts []MemoryFact, history []MemoryEntry) B
 	}
 	return BotMemory{"bot.memory", id, botID, facts, history}
 }
+
+// The kinds of a bot's activity entry, and for each the states its State takes: a ticket's is the Board's state
+// (todo, queued, live, closed) with Status and ClosedWhy beside it; a run's is working, done, quiet or failed; a
+// hand-off's sent (waiting), answered or noanswer; a memory change's the change itself (added, kept, archived, edited,
+// forgotten).
+const (
+	ActivityTicket  = "ticket"
+	ActivityRun     = "run"
+	ActivityHandoff = "handoff"
+	ActivityMemory  = "memory"
+)
+
+// The states of a run and of a hand-off.
+const (
+	RunWorking = "working"
+	RunDone    = "done"
+	RunQuiet   = "quiet"
+	RunFailed  = "failed"
+
+	HandoffSent     = "sent"
+	HandoffAnswered = "answered"
+	HandoffNoAnswer = "noanswer"
+)
+
+// What woke a run: its schedule, a webhook hit, the owner's Run now (a webhook wake's runs started by hand read as
+// webhook, as pocketd can't tell them apart), or a ticket the bot filed.
+const (
+	TriggerSchedule = "schedule"
+	TriggerWebhook  = "webhook"
+	TriggerManual   = "manual"
+	TriggerTicket   = "ticket"
+)
+
+// MaxActivity is how many entries a bot's activity holds, newest first.
+const MaxActivity = 200
+
+// ActivityEntry is one line of a bot's activity. ID is "<kind>:<source id>", stable across reads; At is when it last
+// changed, unix ms. Title is the line as pocketd words it; the fields past Detail are the kind's own.
+type ActivityEntry struct {
+	ID     string `json:"id"`
+	Kind   string `json:"kind"`
+	At     int64  `json:"at"`
+	Title  string `json:"title"`
+	State  string `json:"state"`
+	Detail string `json:"detail,omitempty"`
+
+	// A ticket: its Board id, number, status while live and why it closed, as the Board has them.
+	TicketID  string `json:"ticketId,omitempty"`
+	Number    int64  `json:"number,omitempty"`
+	Status    string `json:"status,omitempty"`
+	ClosedWhy string `json:"closedWhy,omitempty"`
+
+	// A run: what woke it, the wake to run again, the session it ran in and when it ended (0 while it works).
+	Trigger      string `json:"trigger,omitempty"`
+	AutomationID string `json:"automationId,omitempty"`
+	AgentID      string `json:"agentId,omitempty"`
+	EndedAt      int64  `json:"endedAt,omitempty"`
+
+	// A memory change that can be undone: the history entry bot.memory.undo takes.
+	Undo string `json:"undo,omitempty"`
+}
+
+// BotActivity is a bot's entries, newest first. It answers bot.activity (ID is its request id) and is sent again,
+// with no ID, after each change to what it holds.
+type BotActivity struct {
+	Type    string          `json:"type"`
+	ID      string          `json:"id,omitempty"`
+	BotID   string          `json:"botId"`
+	Entries []ActivityEntry `json:"entries"`
+}
+
+func NewBotActivity(id, botID string, entries []ActivityEntry) BotActivity {
+	if entries == nil {
+		entries = []ActivityEntry{}
+	}
+	return BotActivity{"bot.activity", id, botID, entries}
+}

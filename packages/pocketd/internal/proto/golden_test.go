@@ -218,6 +218,15 @@ var serverGolden = map[string]any{
 		{ID: "mch-1", FactID: "mem-1", Change: "added", Actor: "bot", Text: "Never merge without asking", At: 1},
 	}),
 	"bot_memory_empty": NewBotMemory("", "bot-2", nil, nil),
+	"bot_activity": NewBotActivity("a1", "bot-1", []ActivityEntry{
+		{ID: "memory:mch-3", Kind: ActivityMemory, At: 6, Title: "Remembered “login.spec.ts is flaky”", State: "added", Detail: "run Dec 1 9:00", Undo: "mch-3"},
+		{ID: "run:run-2", Kind: ActivityRun, At: 5, Title: "Woke because #42 merged: main is green again", State: "done", Trigger: TriggerTicket, AgentID: "a1", EndedAt: 5},
+		{ID: "ticket:t-42", Kind: ActivityTicket, At: 4, Title: "Fix flaky login test", State: "live", Status: "idle", TicketID: "t-42", Number: 42},
+		{ID: "handoff:task-1", Kind: ActivityHandoff, At: 3, Title: "Asked Dep Review: did Renovate PR #417 touch login", State: "answered", Detail: "only devDependencies changed"},
+		{ID: "run:run-1", Kind: ActivityRun, At: 2, Title: "Woke on schedule: gh isn't signed in", State: "failed", Trigger: TriggerSchedule, AutomationID: "auto-1", EndedAt: 2},
+		{ID: "ticket:t-38", Kind: ActivityTicket, At: 1, Title: "Retry flaky websocket test", State: "closed", ClosedWhy: "closed", TicketID: "t-38", Number: 38},
+	}),
+	"bot_activity_empty": NewBotActivity("", "bot-2", nil),
 	"draft_list": NewDraftList([]DraftInfo{
 		{ID: "drf-1", Kind: DraftSkill, ProposerBotID: "bot-1", Status: DraftOpen, Why: "You asked for this twice",
 			DraftBody: DraftBody{Skill: &SkillDraft{Name: "weekly-report", Body: "Every Monday, list the pages that fell."}}, CreatedAt: 1, ExpiresAt: 1209600001},

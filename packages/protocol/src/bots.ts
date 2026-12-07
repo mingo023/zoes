@@ -216,6 +216,37 @@ export const MemoryEntry = Schema.Struct({
 });
 export type MemoryEntry = typeof MemoryEntry.Type;
 
+/** What a bot's activity entry is: a ticket it filed, a run its wakes started, a job it handed on, or a change to its memory. */
+export const ActivityKind = Schema.Literal("ticket", "run", "handoff", "memory");
+export type ActivityKind = typeof ActivityKind.Type;
+
+/**
+ * One line of a bot's activity. `id` is "<kind>:<source id>", stable across reads; `at` is when it last changed (unix
+ * ms); `title` is the line as pocketd words it. `state` is a ticket's Board state (todo, queued, live, closed, with
+ * `status` and `closedWhy` as the Board has them), a run's (working, done, quiet, failed), a hand-off's (sent, answered,
+ * noanswer) or a memory change (added, kept, archived, edited, forgotten). A run says what woke it in `trigger`
+ * (schedule, webhook, manual, ticket), the wake to run again in `automationId`, its session in `agentId`, and when it
+ * ended in `endedAt`. `undo` is the memory history entry bot.memory.undo takes, while the change can be undone.
+ */
+export const ActivityEntry = Schema.Struct({
+  id: Schema.String,
+  kind: ActivityKind,
+  at: Schema.Number,
+  title: Schema.String,
+  state: Schema.String,
+  detail: Schema.optional(Schema.String),
+  ticketId: Schema.optional(Schema.String),
+  number: Schema.optional(Schema.Number),
+  status: Schema.optional(Schema.String),
+  closedWhy: Schema.optional(Schema.String),
+  trigger: Schema.optional(Schema.String),
+  automationId: Schema.optional(Schema.String),
+  agentId: Schema.optional(Schema.String),
+  endedAt: Schema.optional(Schema.Number),
+  undo: Schema.optional(Schema.String),
+});
+export type ActivityEntry = typeof ActivityEntry.Type;
+
 /** `error.code` when bot.memory.set names a fact that is gone. */
 export const CODE_UNKNOWN_FACT = "unknown_fact";
 /** `error.code` when bot.memory.undo names a change that is gone. */
@@ -270,6 +301,8 @@ export const BotClient = [
   }),
   /** Takes back a change, which must be the latest to its fact. */
   Schema.Struct({ type: Schema.Literal("bot.memory.undo"), ...BotRef, entryId: Schema.String }),
+  /** Asks for a bot's activity; pocketd answers with bot.activity and sends it again after each change. */
+  Schema.Struct({ type: Schema.Literal("bot.activity"), ...BotRef }),
   Schema.Struct({
     type: Schema.Literal("group.create"),
     id: Schema.String,
@@ -313,6 +346,8 @@ export const BotServer = [
     facts: Schema.Array(MemoryFact),
     history: Schema.Array(MemoryEntry),
   }),
+  /** A bot's activity (at most 200 entries), newest first: the answer to bot.activity (with its `id`), and a push after a change (without). */
+  Schema.Struct({ type: Schema.Literal("bot.activity"), id: Schema.optional(Schema.String), botId: Schema.String, entries: Schema.Array(ActivityEntry) }),
   /** The answer to template.list (with its `id`), and a push after a change (without). */
   Schema.Struct({ type: Schema.Literal("template.list"), id: Schema.optional(Schema.String), templates: Schema.Array(TemplateInfo) }),
 ] as const;

@@ -1,6 +1,7 @@
 package botwake
 
 import (
+	"context"
 	"errors"
 	"path/filepath"
 	"strings"
@@ -103,21 +104,21 @@ func TestTheWatcherWakesABotOnceAndRetriesAWakeThatFailed(t *testing.T) {
 	}}
 	var woke, keys []string
 	down := true
-	wake := func(id, key, _ string) error {
+	wake := func(id, key, _ string) (Sent, error) {
 		keys = append(keys, key)
 		if down {
-			return errors.New("still starting")
+			return Sent{}, errors.New("still starting")
 		}
 		woke = append(woke, id)
-		return nil
+		return Sent{}, nil
 	}
-	(&Watcher{Tickets: tickets, Bots: store, Wake: wake}).once()
+	(&Watcher{Tickets: tickets, Bots: store, Wake: wake}).once(context.Background())
 	if told, _ := store.TicketsTold(); told["t1"] != "" || told["t2"] != Mark(tickets.tickets[1]) {
 		t.Fatalf("told = %v; want t1 kept for a retry and t2 recorded quietly", told)
 	}
 	down = false
-	(&Watcher{Tickets: tickets, Bots: store, Wake: wake}).once()
-	(&Watcher{Tickets: tickets, Bots: store, Wake: wake}).once()
+	(&Watcher{Tickets: tickets, Bots: store, Wake: wake}).once(context.Background())
+	(&Watcher{Tickets: tickets, Bots: store, Wake: wake}).once(context.Background())
 	if len(woke) != 1 || woke[0] != ci.ID {
 		t.Fatalf("woke = %v, want CI once", woke)
 	}
