@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"pocketd/internal/board"
 	"pocketd/internal/botstore"
@@ -119,5 +120,29 @@ func TestCommentTicketTakesOnlyTheBotsOwnTickets(t *testing.T) {
 	comments, err := tickets.Comments(all[0].ID)
 	if err != nil || len(comments) != 1 || comments[0].Author != "PM" {
 		t.Fatalf("comments = %+v, %v", comments, err)
+	}
+}
+
+// list_my_tickets gives closed tickets by when they closed, not by when they were filed.
+func TestListMyTicketsGivesTheLatestClosedFirst(t *testing.T) {
+	f := newFixture(t)
+	store, pm := botStoreFixture(t, f)
+	tickets := boardFixture(t, f)
+	setCodeWork(t, store, pm.ID, botstore.CodeTodo, 3)
+	asBot(f, pm)
+	f.ok(t, "file_ticket", `{"title":"older","prompt":"b"}`)
+	f.ok(t, "file_ticket", `{"title":"newer","prompt":"b"}`)
+	all, _ := tickets.Snapshot()
+	now := time.Now()
+	if err := tickets.Close(all[1].ID, proto.ClosedByUser, now); err != nil {
+		t.Fatal(err)
+	}
+	if err := tickets.Close(all[0].ID, proto.ClosedByUser, now.Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	listed := f.ok(t, "list_my_tickets", `{}`)
+	closed, _ := listed["closed"].([]any)
+	if len(closed) != 2 || closed[0].(map[string]any)["title"] != "older" {
+		t.Fatalf("closed = %v, want older first", listed["closed"])
 	}
 }
