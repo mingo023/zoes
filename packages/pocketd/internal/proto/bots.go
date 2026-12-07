@@ -428,16 +428,27 @@ type MemoryFact struct {
 	ChangedAt int64        `json:"changedAt"`
 }
 
+// MemoryMerge is lines of a memory a tidy-up made one: the texts it took in and the text it made.
+type MemoryMerge struct {
+	From []string `json:"from"`
+	Into string   `json:"into"`
+}
+
 // MemoryEntry is one change to a fact: added, kept, archived, edited or forgotten, by the bot or the owner. Text is
 // the fact after it (before it, for a forget). Undoable is whether it is the latest change to its fact.
+// The nightly tidy-up is one entry, change tidied by actor tidy, with no factId: text says what it did ("Tidied 12
+// lines: 3 merged, 9 moved to archive"), merged and archived which lines, and undoable is whether each of them is
+// still the latest change to its fact. Undo takes all of it back.
 type MemoryEntry struct {
-	ID       string `json:"id"`
-	FactID   string `json:"factId"`
-	Change   string `json:"change"`
-	Actor    string `json:"actor"`
-	Text     string `json:"text"`
-	At       int64  `json:"at"`
-	Undoable bool   `json:"undoable"`
+	ID       string        `json:"id"`
+	FactID   string        `json:"factId"`
+	Change   string        `json:"change"`
+	Actor    string        `json:"actor"`
+	Text     string        `json:"text"`
+	At       int64         `json:"at"`
+	Undoable bool          `json:"undoable"`
+	Merged   []MemoryMerge `json:"merged,omitempty"`
+	Archived []string      `json:"archived,omitempty"`
 }
 
 // BotMemory is a bot's facts, newest first, and its latest changes, newest first. It answers bot.memory (ID is its
@@ -463,7 +474,7 @@ func NewBotMemory(id, botID string, facts []MemoryFact, history []MemoryEntry) B
 // The kinds of a bot's activity entry, and for each the states its State takes: a ticket's is the Board's state
 // (todo, queued, live, closed) with Status and ClosedWhy beside it; a run's is working, done, quiet or failed; a
 // hand-off's sent (waiting), answered or noanswer; a memory change's the change itself (added, kept, archived, edited,
-// forgotten).
+// forgotten, tidied).
 const (
 	ActivityTicket  = "ticket"
 	ActivityRun     = "run"

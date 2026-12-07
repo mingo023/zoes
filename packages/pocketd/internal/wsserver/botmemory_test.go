@@ -75,3 +75,42 @@ func TestAMemoryVerbOnWhatIsGoneIsRefusedWithItsCode(t *testing.T) {
 		}
 	}
 }
+
+// A tidy-up is pushed as one entry that names its merges and archived lines, and Undo over the wire takes all of it back.
+func TestATidyUpIsPushedAsOneEntryAndUndoneWhole(t *testing.T) {
+	h := newBotsHost(t)
+	h.ask("c1", map[string]any{"type": "bot.create", "name": "CI Watch"})
+	id := h.bot("CI Watch").ID
+	h.ask("m1", map[string]any{"type": "bot.memory", "botId": id})
+	var facts []botstore.Fact
+	for i, text := range []string{"Never merge without asking", "Don't merge even when CI is green", "CI uses Node 18"} {
+		f, _, err := h.store.Remember(id, text, botstore.SourceChat, "home chat", int64(i+1))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := h.store.SetFact(id, f.ID, botstore.FactSet{State: botstore.FactKept}, int64(i+10)); err != nil {
+			t.Fatal(err)
+		}
+		facts = append(facts, f)
+	}
+	if err := h.store.SetTidyNight(id, "2026-12-07", botstore.TidyAsked, 20); err != nil {
+		t.Fatal(err)
+	}
+	h.pushedMemory(6)
+	merge := botstore.Merge{IDs: []string{facts[0].ID, facts[1].ID}, Text: "Never merge, even when CI is green; ask first"}
+	if _, err := h.store.ApplyTidy(id, botstore.Tidy{Merge: []botstore.Merge{merge}, Archive: []string{facts[2].ID}}, 30*24*3600*1000); err != nil {
+		t.Fatal(err)
+	}
+	e := h.pushedMemory(7)["history"].([]any)[0].(map[string]any)
+	if e["change"] != "tidied" || e["actor"] != "tidy" || e["text"] != "Tidied 2 lines: 1 merged, 1 moved to archive" || e["undoable"] != true ||
+		fmt.Sprint(e["merged"]) != "[map[from:[Never merge without asking Don't merge even when CI is green] into:Never merge, even when CI is green; ask first]]" ||
+		fmt.Sprint(e["archived"]) != "[CI uses Node 18]" {
+		t.Fatalf("entry = %v", e)
+	}
+	if m := h.ask("u1", map[string]any{"type": "bot.memory.undo", "botId": id, "entryId": e["id"]}); m["type"] != "ack" {
+		t.Fatalf("undo = %v", m)
+	}
+	if got, _, _ := h.store.Memory(id); len(got) != 3 {
+		t.Fatalf("facts after undo = %+v", got)
+	}
+}

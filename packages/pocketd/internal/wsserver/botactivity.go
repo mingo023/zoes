@@ -332,6 +332,13 @@ func handoffEntry(h handoff, now int64) proto.ActivityEntry {
 }
 
 func memoryEntry(e botstore.MemoryEntry) proto.ActivityEntry {
+	if e.Change == botstore.ChangeTidied {
+		out := proto.ActivityEntry{ID: "memory:" + e.ID, Kind: proto.ActivityMemory, At: e.At, Title: e.Text, State: e.Change, Detail: "nightly tidy-up"}
+		if e.Undoable {
+			out.Undo = e.ID
+		}
+		return out
+	}
 	lead := map[string]string{
 		botstore.ChangeAdded: "Remembered", botstore.ChangeKept: "Kept", botstore.ChangeArchived: "Archived",
 		botstore.ChangeEdited: "Edited", botstore.ChangeForgotten: "Forgot",

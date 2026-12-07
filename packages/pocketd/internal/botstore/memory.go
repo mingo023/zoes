@@ -48,10 +48,14 @@ type Fact struct {
 
 // MemoryEntry is one change to a fact. Text is the fact's text after it, or before it for a forget, and
 // Source the label of where the fact came from. Undoable is whether it is the latest change to its fact.
+// A tidy-up is one entry with no fact: Text says what it did, Merged and Archived which lines, and it is
+// Undoable while each of them is the latest change to its fact.
 type MemoryEntry struct {
 	ID, FactID, Change, Actor, Text, Source string
 	At                                      int64
 	Undoable                                bool
+	Merged                                  []MergedLines
+	Archived                                []string
 }
 
 // FactSet is the owner's change to a fact: a new state, a new text, or forgetting it.
@@ -103,28 +107,46 @@ func (s *Store) Memory(id string) (all []Fact, history []MemoryEntry, err error)
 }
 
 func memoryHistory(tx *sql.Tx, id string) ([]MemoryEntry, error) {
+	// A tidy-up's rows come as the one row that is its last.
 	rows, err := tx.Query(`SELECT h.id, h.fact_id, h.change, h.actor, COALESCE(h.after, h.before), h.at,
-		h.rowid = (SELECT MAX(l.rowid) FROM bot_memory_history l WHERE l.fact_id = h.fact_id)
-		FROM bot_memory_history h WHERE h.bot_id = ? ORDER BY h.rowid DESC LIMIT ?`, id, MemoryHistoryShown)
+		h.rowid = (SELECT MAX(l.rowid) FROM bot_memory_history l WHERE l.fact_id = h.fact_id), h.tidy_id
+		FROM bot_memory_history h WHERE h.bot_id = ? AND (h.tidy_id = '' OR h.rowid = (SELECT MAX(g.rowid) FROM bot_memory_history g WHERE g.tidy_id = h.tidy_id))
+		ORDER BY h.rowid DESC LIMIT ?`, id, MemoryHistoryShown)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
 	var history []MemoryEntry
+	var tidies []string
 	for rows.Next() {
 		var e MemoryEntry
-		var fact string
-		if err := rows.Scan(&e.ID, &e.FactID, &e.Change, &e.Actor, &fact, &e.At, &e.Undoable); err != nil {
+		var fact, tidy string
+		if err := rows.Scan(&e.ID, &e.FactID, &e.Change, &e.Actor, &fact, &e.At, &e.Undoable, &tidy); err != nil {
+			rows.Close()
 			return nil, err
 		}
 		var f Fact
 		if err := json.Unmarshal([]byte(fact), &f); err != nil {
+			rows.Close()
 			return nil, err
 		}
 		e.Text, e.Source = f.Text, f.SourceLabel
 		history = append(history, e)
+		tidies = append(tidies, tidy)
 	}
-	return history, rows.Err()
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return nil, err
+	}
+	rows.Close()
+	for i, group := range tidies {
+		if group == "" {
+			continue
+		}
+		if history[i], err = tidyEntry(tx, id, group, history[i]); err != nil {
+			return nil, err
+		}
+	}
+	return history, nil
 }
 
 // facts is bot id's facts that match where, newest first.
@@ -212,8 +234,14 @@ func (s *Store) UndoMemory(id, entryID string, now int64) error {
 		var factID string
 		var before sql.NullString
 		var latest bool
+		var tidied int
+		if err := tx.QueryRow(`SELECT COUNT(*) FROM bot_memory_tidies WHERE id = ? AND bot_id = ?`, entryID, id).Scan(&tidied); err != nil {
+			return false, err
+		} else if tidied > 0 {
+			return true, undoTidy(tx, id, entryID)
+		}
 		err := tx.QueryRow(`SELECT h.fact_id, h.before, h.rowid = (SELECT MAX(l.rowid) FROM bot_memory_history l WHERE l.fact_id = h.fact_id)
-			FROM bot_memory_history h WHERE h.bot_id = ? AND h.id = ?`, id, entryID).Scan(&factID, &before, &latest)
+			FROM bot_memory_history h WHERE h.bot_id = ? AND h.id = ? AND h.tidy_id = ''`, id, entryID).Scan(&factID, &before, &latest)
 		switch {
 		case errors.Is(err, sql.ErrNoRows):
 			return false, ErrUnknownEntry
@@ -241,6 +269,11 @@ func (s *Store) UndoMemory(id, entryID string, now int64) error {
 
 // record puts the fact as it is after a change in bot_memory (none: it goes) and adds the change to the history.
 func record(tx *sql.Tx, id, factID, change, actor string, before, after *Fact, now int64) error {
+	return recordIn(tx, "", id, factID, change, actor, before, after, now)
+}
+
+// recordIn is record for a change that is part of tidy-up group tidy, "" for none.
+func recordIn(tx *sql.Tx, tidy, id, factID, change, actor string, before, after *Fact, now int64) error {
 	if _, err := tx.Exec(`DELETE FROM bot_memory WHERE id = ?`, factID); err != nil {
 		return err
 	}
@@ -249,8 +282,8 @@ func record(tx *sql.Tx, id, factID, change, actor string, before, after *Fact, n
 			return err
 		}
 	}
-	_, err := tx.Exec(`INSERT INTO bot_memory_history (id, bot_id, fact_id, change, actor, before, after, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-		NewID("mch_", 8), id, factID, change, actor, factJSON(before), factJSON(after), now)
+	_, err := tx.Exec(`INSERT INTO bot_memory_history (id, bot_id, fact_id, change, actor, before, after, at, tidy_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		NewID("mch_", 8), id, factID, change, actor, factJSON(before), factJSON(after), now, tidy)
 	return err
 }
 

@@ -61,3 +61,56 @@ func TestRememberOnAScheduledRunNamesTheRunAndRefusesTwoLines(t *testing.T) {
 		t.Fatalf("two lines = %v (error %v)", sc, isErr)
 	}
 }
+
+func tidyFacts(t *testing.T, store *botstore.Store, bot botstore.Bot) (a, b, c botstore.Fact) {
+	t.Helper()
+	old := time.Now().Add(-10 * 24 * time.Hour).UnixMilli()
+	var out []botstore.Fact
+	for i, text := range []string{"Never merge without asking", "Don't merge even when CI is green", "CI uses Node 18"} {
+		fact, _, err := store.Remember(bot.ID, text, botstore.SourceChat, "home chat", old+int64(i))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := store.SetFact(bot.ID, fact.ID, botstore.FactSet{State: botstore.FactKept}, old+10+int64(i)); err != nil {
+			t.Fatal(err)
+		}
+		out = append(out, fact)
+	}
+	return out[0], out[1], out[2]
+}
+
+// tidy_memory merges and archives in the night's one tidy-up, a refused one says why and keeps the night, and a second call finds it used.
+func TestTidyMemoryAppliesTheNightsTidyUpOnceAndSaysWhyItRefusesOne(t *testing.T) {
+	f := newFixture(t)
+	store, pm := botStoreFixture(t, f)
+	asBot(f, pm)
+	never, dont, node := tidyFacts(t, store, pm)
+	call := `{"merge":[{"ids":["` + never.ID + `","` + dont.ID + `"],"text":"Never merge, even when CI is green; ask first"}],"archive":["` + node.ID + `"]}`
+	if sc, isErr := f.call(t, "tidy_memory", call); !isErr || errorCode(sc) != orch.CodeInvalid {
+		t.Fatalf("tidy on no open night = %v (error %v)", sc, isErr)
+	}
+	if err := store.SetTidyNight(pm.ID, "2026-12-07", botstore.TidyAsked, 1); err != nil {
+		t.Fatal(err)
+	}
+	if sc, isErr := f.call(t, "tidy_memory", `{"archive":["mem_nope"]}`); !isErr || errorCode(sc) != orch.CodeInvalid {
+		t.Fatalf("tidy of a missing fact = %v (error %v)", sc, isErr)
+	}
+	got := f.ok(t, "tidy_memory", call)
+	if got["merged"] != float64(1) || got["archived"] != float64(1) {
+		t.Fatalf("tidy = %v", got)
+	}
+	if _, h, _ := store.Memory(pm.ID); h[0].Change != botstore.ChangeTidied || h[0].Text != "Tidied 2 lines: 1 merged, 1 moved to archive" {
+		t.Fatalf("history = %+v", h[0])
+	}
+	if _, isErr := f.call(t, "tidy_memory", call); !isErr {
+		t.Fatal("a second tidy-up the same night was applied")
+	}
+}
+
+func TestTidyMemoryIsForBotsOnly(t *testing.T) {
+	f := newFixture(t)
+	botStoreFixture(t, f)
+	if _, isErr := f.call(t, "tidy_memory", `{}`); !isErr {
+		t.Fatal("a caller that is no bot tidied")
+	}
+}

@@ -78,6 +78,9 @@ pub(crate) fn entry_title(e: &MemoryEntry) -> String {
 /// Who changed it and when: "CI Watch · run Dec 1 9:00 · Dec 1 09:00", "You archived · Nov 30 18:20".
 pub(crate) fn entry_meta<Tz: TimeZone>(e: &MemoryEntry, bot: &str, facts: &[Fact], tz: &Tz) -> String {
     let at = format!("{} {}", date(e.at, tz), clock(e.at, tz));
+    if e.actor == "tidy" {
+        return format!("Tidy-up · {at}");
+    }
     if e.actor == "bot" {
         let source = facts.iter().find(|f| f.id == e.fact_id).map(|f| f.source.label.as_str()).filter(|l| !l.is_empty());
         return match source {
@@ -128,6 +131,7 @@ mod tests {
             text: "Never merge".into(),
             at: at(1, 9),
             undoable: true,
+            ..Default::default()
         }
     }
 
@@ -165,5 +169,6 @@ mod tests {
         assert_eq!(entry_meta(&entry("archived", "owner"), "CI Watch", &facts, &tz()), "You archived · Dec 1 09:00");
         assert_eq!(entry_meta(&entry("added", "bot"), "CI Watch", &facts, &tz()), "CI Watch · run Dec 1 9:00 · Dec 1 09:00");
         assert_eq!(entry_meta(&entry("added", "bot"), "CI Watch", &[], &tz()), "CI Watch · Dec 1 09:00");
+        assert_eq!(entry_meta(&entry("tidied", "tidy"), "CI Watch", &facts, &tz()), "Tidy-up · Dec 1 09:00");
     }
 }

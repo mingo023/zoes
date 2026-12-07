@@ -217,9 +217,19 @@ export const MemoryFact = Schema.Struct({
 });
 export type MemoryFact = typeof MemoryFact.Type;
 
+/** Lines of a memory a tidy-up made one: the texts it took in and the text it made. */
+export const MemoryMerge = Schema.Struct({
+  from: Schema.Array(Schema.String),
+  into: Schema.String,
+});
+export type MemoryMerge = typeof MemoryMerge.Type;
+
 /**
  * One change to a fact: `change` is added, kept, archived, edited or forgotten, `actor` bot or owner, `text` the fact
  * after it (before it, for a forget). `undoable` is true for the latest change to its fact.
+ * The nightly tidy-up is one entry: `change` tidied, `actor` tidy, an empty `factId`, `text` what it did ("Tidied 12
+ * lines: 3 merged, 9 moved to archive"), `merged` and `archived` which lines. `undoable` is true while each of them
+ * is still the latest change to its fact, and Undo takes all of it back.
  */
 export const MemoryEntry = Schema.Struct({
   id: Schema.String,
@@ -229,6 +239,8 @@ export const MemoryEntry = Schema.Struct({
   text: Schema.String,
   at: Schema.Number,
   undoable: Schema.Boolean,
+  merged: Schema.optional(Schema.Array(MemoryMerge)),
+  archived: Schema.optional(Schema.Array(Schema.String)),
 });
 export type MemoryEntry = typeof MemoryEntry.Type;
 
@@ -240,7 +252,7 @@ export type ActivityKind = typeof ActivityKind.Type;
  * One line of a bot's activity. `id` is "<kind>:<source id>", stable across reads; `at` is when it last changed (unix
  * ms); `title` is the line as pocketd words it. `state` is a ticket's Board state (todo, queued, live, closed, with
  * `status` and `closedWhy` as the Board has them), a run's (working, done, quiet, failed), a hand-off's (sent, answered,
- * noanswer) or a memory change (added, kept, archived, edited, forgotten). A run says what woke it in `trigger`
+ * noanswer) or a memory change (added, kept, archived, edited, forgotten, tidied). A run says what woke it in `trigger`
  * (schedule, webhook, manual, ticket), the wake to run again in `automationId`, its session in `agentId`, and when it
  * ended in `endedAt`. `undo` is the memory history entry bot.memory.undo takes, while the change can be undone.
  */

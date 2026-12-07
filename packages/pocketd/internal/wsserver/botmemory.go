@@ -104,7 +104,11 @@ func memoryFacts(fs []botstore.Fact) []proto.MemoryFact {
 func memoryEntries(es []botstore.MemoryEntry) []proto.MemoryEntry {
 	out := make([]proto.MemoryEntry, 0, len(es))
 	for _, e := range es {
-		out = append(out, proto.MemoryEntry{ID: e.ID, FactID: e.FactID, Change: e.Change, Actor: e.Actor, Text: e.Text, At: e.At, Undoable: e.Undoable})
+		entry := proto.MemoryEntry{ID: e.ID, FactID: e.FactID, Change: e.Change, Actor: e.Actor, Text: e.Text, At: e.At, Undoable: e.Undoable, Archived: e.Archived}
+		for _, m := range e.Merged {
+			entry.Merged = append(entry.Merged, proto.MemoryMerge{From: m.From, Into: m.Into})
+		}
+		out = append(out, entry)
 	}
 	return out
 }

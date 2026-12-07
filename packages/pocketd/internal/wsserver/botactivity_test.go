@@ -130,6 +130,20 @@ func TestAMemoryChangeCarriesItsUndoOnlyWhileItIsTheLatestToItsFact(t *testing.T
 	}
 }
 
+// The nightly tidy-up is one Memory row, titled by what it did, with the Undo that takes the whole of it back.
+func TestATidyUpIsOneMemoryRowWithItsOwnUndo(t *testing.T) {
+	got := activityEntries(activityInput{Bot: botstore.Bot{ID: "bot_a"}, Memory: []botstore.MemoryEntry{
+		{ID: "tdy_1", Change: botstore.ChangeTidied, Actor: botstore.ActorTidy, Text: "Tidied 12 lines: 3 merged, 9 moved to archive", At: 30, Undoable: true},
+		{ID: "tdy_0", Change: botstore.ChangeTidied, Actor: botstore.ActorTidy, Text: "Tidied 2 lines: 1 merged", At: 10},
+	}})
+	if e := entry(t, got, "memory:tdy_1"); e.Title != "Tidied 12 lines: 3 merged, 9 moved to archive" || e.State != "tidied" || e.Detail != "nightly tidy-up" || e.Undo != "tdy_1" {
+		t.Errorf("tidy-up = %+v", e)
+	}
+	if e := entry(t, got, "memory:tdy_0"); e.Undo != "" {
+		t.Errorf("an earlier tidy-up = %+v", e)
+	}
+}
+
 // Activity is newest first whatever made the entry, and holds at most the newest 200.
 func TestActivityMixesWhatTheBotDidNewestFirstAndKeepsTwoHundred(t *testing.T) {
 	var memory []botstore.MemoryEntry
