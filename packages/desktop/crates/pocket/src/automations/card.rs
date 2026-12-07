@@ -164,7 +164,9 @@ impl Automations {
         let (target, turned) = (id.to_string(), id.to_string());
         let wrap = div().id(("automation-more-wrap", i)).relative().on_click(|_, _, cx| cx.stop_propagation());
         wrap.child(button).when(open, |d| {
-            let turn = self.bots.then(|| {
+            // Only Claude runs bots.
+            let turnable = self.bots && self.data.items.get(i).is_some_and(|a| a.provider == "claude");
+            let turn = turnable.then(|| {
                 ui::menu_row("automation-turn-into-bot", "bot", "Turn into a bot\u{2026}", None).on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
                     cx.stop_propagation();
                     cx.emit(AutomationsEvent::TurnIntoBot(turned.clone()));
@@ -172,7 +174,7 @@ impl Automations {
             });
             let menu = ui::menu_in(
                 "automation-more-in",
-                self.popup("automation-more-menu", 180., cx).children(turn).when(self.bots, |d| d.child(ui::menu_divider())).child(
+                self.popup("automation-more-menu", 180., cx).children(turn).when(turnable, |d| d.child(ui::menu_divider())).child(
                     ui::danger_row("automation-delete", "trash", "Delete").on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
                         cx.stop_propagation();
                         cx.emit(AutomationsEvent::AskDelete(target.clone()));

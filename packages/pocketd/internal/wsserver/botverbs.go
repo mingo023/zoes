@@ -12,6 +12,7 @@ import (
 	"pocketd/internal/botstore"
 	"pocketd/internal/launch"
 	"pocketd/internal/proto"
+	"pocketd/internal/providers"
 )
 
 // botVerb serves the bot verbs to a connection that offers bots.v2; without it they are as unknown as they were
@@ -120,6 +121,25 @@ func (s *Server) createBot(m proto.ClientMessage) error {
 	return nil
 }
 
+var errBotNeedsClaude = errors.New("Only Claude Code runs bots. Switch this automation to Claude Code first")
+
+// deleteWakes deletes the automations that are wakes of bot id, which go with the bot.
+func (s *Server) deleteWakes(id string) error {
+	if s.Automations == nil {
+		return nil
+	}
+	autos, _ := s.Automations.Snapshot()
+	for _, a := range autos {
+		if a.BotID != id {
+			continue
+		}
+		if err := s.Automations.Delete(a.ID); err != nil && !errors.Is(err, automation.ErrUnknown) {
+			return err
+		}
+	}
+	return nil
+}
+
 // automationProject is the id of the project holding folder, an automation's folder: the project's root or one of
 // its worktrees.
 func (s *Server) automationProject(folder string) (string, error) {
@@ -144,6 +164,8 @@ func (s *Server) automationForBot(id string) (proto.Automation, error) {
 		return a, automation.ErrUnknown
 	case a.BotID != "":
 		return a, automation.ErrTaken
+	case a.Provider != providers.Claude.ID:
+		return a, errBotNeedsClaude
 	}
 	return a, nil
 }
@@ -248,6 +270,9 @@ func (s *Server) deleteBot(id string) error {
 		return err
 	}
 	if err := s.Bots.DeleteBot(id); err != nil {
+		return err
+	}
+	if err := s.deleteWakes(id); err != nil {
 		return err
 	}
 	s.forgetConnectorSecrets(id, cs)

@@ -97,3 +97,32 @@ func checkTurnedIntoBot(t *testing.T, h *botsHost, autos *automation.Store, auto
 		t.Fatalf("bots = %+v, want only Issue Triage", bots)
 	}
 }
+
+// Only Claude runs bots, so an automation on another agent isn't turned into one; deleting a bot deletes its wakes.
+func TestOnlyAClaudeAutomationBecomesABotAndItsWakeGoesWithTheBot(t *testing.T) {
+	h, autos := automationBotsHost(t)
+	every := proto.Schedule{Kind: "interval", EveryMin: 60}
+	codex, err := autos.Save(proto.Automation{Name: "Audit", Prompt: "Audit deps.", Provider: "codex", Folder: h.project, Schedule: every}, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m := h.ask("c1", map[string]any{"type": "bot.create", "name": "Auditor", "automationId": codex.ID}); m["type"] != "error" {
+		t.Fatalf("a Codex automation = %v", m)
+	}
+	claude, err := autos.Save(proto.Automation{Name: "Lint", Prompt: "Lint it.", Provider: "claude", Folder: h.project, Schedule: every}, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m := h.ask("c2", map[string]any{"type": "bot.create", "name": "Linter", "automationId": claude.ID}); m["type"] != "ack" {
+		t.Fatalf("create = %v", m)
+	}
+	if m := h.ask("c3", map[string]any{"type": "bot.delete", "botId": h.bot("Linter").ID}); m["type"] != "ack" {
+		t.Fatalf("delete = %v", m)
+	}
+	if _, ok := autos.Automation(claude.ID); ok {
+		t.Fatal("the deleted bot's wake is still there")
+	}
+	if _, ok := autos.Automation(codex.ID); !ok {
+		t.Fatal("an automation of no bot went with the bot")
+	}
+}
