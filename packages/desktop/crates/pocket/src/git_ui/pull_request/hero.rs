@@ -138,18 +138,8 @@ impl PrSide {
                     .child(div().min_w_0().truncate().child(pr_repo(pr).to_string()))
                     .child(div().flex_none().child(format!("#{}", pr.number))),
             )
-            // Gives up its room, separator included, before the author and repository start to truncate.
-            .child(
-                div()
-                    .min_w_0()
-                    .flex_shrink(1000.)
-                    .overflow_hidden()
-                    .flex()
-                    .items_center()
-                    .gap(px(8.))
-                    .child(vd())
-                    .child(div().min_w_0().truncate().child(opened)),
-            );
+            // Takes only the room the author and repository leave, so it gives way, separator included, before they truncate.
+            .child(div().min_w_0().flex_1().overflow_hidden().flex().items_center().gap(px(8.)).child(vd()).child(div().min_w_0().truncate().child(opened)));
         div()
             .flex()
             .flex_col()
