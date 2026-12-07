@@ -13,7 +13,6 @@ pub mod locals;
 pub mod providers;
 pub mod queue;
 pub mod registry;
-pub mod teams;
 pub mod tickets;
 pub mod worktrees;
 
@@ -43,7 +42,7 @@ pub use summary::{Bot, Goal, GoalStatus, ListedModel, ModelSetting, Recap, Summa
 
 use automations::Automations;
 use caps::{
-    ACCESS_CAP, AUTOMATIONS_CAP, BOARD_CAP, BOTS_CAP, BOTS_V2_CAP, CLOUD_CAP, FORK_CAP, HOSTS_CAP, LOCALS_CAP, NAMES_CAP, OPEN_CAP, ORCHESTRATOR_CAP, PAIR_CAP,
+    ACCESS_CAP, AUTOMATIONS_CAP, BOARD_CAP, BOTS_V2_CAP, CLOUD_CAP, FORK_CAP, HOSTS_CAP, LOCALS_CAP, NAMES_CAP, OPEN_CAP, ORCHESTRATOR_CAP, PAIR_CAP,
     REGISTRY_CAP, REMOTE_CONTROL_STATE_CAP, SETTINGS_CAP, WORKTREES_CAP,
 };
 use delegations::Delegations;
@@ -82,8 +81,6 @@ pub struct Agents {
     pub version: String,
     pub automations: Arc<Automations>,
     pub board: Arc<Board>,
-    /// This Mac's Software house teams, from its pocketd's `team.list`.
-    pub teams: Arc<Vec<teams::Team>>,
     /// This Mac's generic bots, groups, drafts and templates, from its pocketd's bots.v2 lists.
     pub bots: Arc<bots::Roster>,
     pub delegations: Delegations,
@@ -243,11 +240,12 @@ impl Agents {
                 self.automations = Arc::new(snapshot);
             }
             Event::Board { tickets, limit, labels } => self.board = Arc::new(Board { tickets, limit, labels }),
-            Event::Teams(teams) if source.is_none() => self.teams = Arc::new(teams),
-            Event::BotList(list) if source.is_none() => Arc::make_mut(&mut self.bots).bots = list,
-            Event::GroupList(list) if source.is_none() => Arc::make_mut(&mut self.bots).groups = list,
+            Event::BotList(list) if source.is_none() => {
+                let roster = Arc::make_mut(&mut self.bots);
+                roster.bots = list;
+                roster.listed = true;
+            }
             Event::DraftList(list) if source.is_none() => Arc::make_mut(&mut self.bots).drafts = list,
-            Event::TemplateList(list) if source.is_none() => Arc::make_mut(&mut self.bots).templates = list,
             Event::BotSkills { bot, skills } if source.is_none() => _ = Arc::make_mut(&mut self.bots).skills.insert(bot, skills),
             Event::BotFile { file, .. } if source.is_none() => {
                 _ = Arc::make_mut(&mut self.bots).files.insert((file.bot_id.clone(), file.path.clone()), file);
@@ -261,12 +259,8 @@ impl Agents {
             | Event::BoardPrepared { .. }
             | Event::BoardComments { .. }
             | Event::BoardCommentFile { .. }
-            | Event::Teams(_)
-            | Event::TeamError(_)
             | Event::BotList(_)
-            | Event::GroupList(_)
             | Event::DraftList(_)
-            | Event::TemplateList(_)
             | Event::BotSkills { .. }
             | Event::BotFile { .. }
             | Event::BotDone(_)
@@ -497,11 +491,6 @@ impl Agents {
 
     pub fn said_hello(&self) -> bool {
         !self.caps.is_empty()
-    }
-
-    /// pocketd keeps Software house teams and takes their messages.
-    pub fn bots_offered(&self) -> bool {
-        self.caps.iter().any(|c| c == BOTS_CAP)
     }
 
     /// pocketd keeps generic bots and groups (bots.v2) and takes their messages.
@@ -882,18 +871,6 @@ mod tests {
         a.forget("devbox");
         assert_eq!(ids(&a), ["l2"]);
         assert!(!a.locals_offered_on(Some("devbox")));
-    }
-
-    #[test]
-    fn bots_wait_for_pocketd_to_offer_them_and_only_this_macs_teams_count() {
-        let team = |id: &str| teams::Team { id: id.into(), ..Default::default() };
-        let mut a = Agents::default();
-        assert!(!a.bots_offered());
-        a.apply(Event::Connected { scopes: vec![], caps: vec!["bots.v1".into()], version: String::new() });
-        assert!(a.bots_offered());
-        a.apply(Event::Teams(vec![team("team-a")]));
-        a.apply_from(Some("devbox"), Event::Teams(vec![team("team-b")]));
-        assert_eq!(a.teams.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(), ["team-a"]);
     }
 
     #[test]

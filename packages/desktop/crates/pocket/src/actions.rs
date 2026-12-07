@@ -143,6 +143,7 @@ pub fn bindings() -> Vec<KeyBinding> {
         bind("cmd-shift-n", NewWorktree, None),
         bind("cmd-,", OpenSettings, None),
         bind("cmd-shift-a", OpenAutomations, None),
+        bind("cmd-alt-b", crate::bots::NewBot, None),
         bind("cmd-=", ZoomIn, None),
         bind("cmd--", ZoomOut, None),
         bind("cmd-0", ResetZoom, None),

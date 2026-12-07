@@ -1,132 +1,57 @@
-//! The Bots screen: each Software house team this Mac's pocketd keeps, with its PM, the Bots at work and its roles, and
-//! making, resetting and deleting a team.
+//! The Bots page (bots.v2), a messenger: the bot list in the sidebar column, the selected bot's home chat, and the
+//! inspector beside it with Activity, Memory, Wakes and Soul & skills.
 
-pub(crate) mod first_chat;
-pub(crate) mod groups;
-pub(crate) mod list;
-pub(crate) mod logic;
+pub(crate) mod inspector;
+mod list;
 mod page;
-pub(crate) mod reply;
-pub(crate) mod roster;
-mod team;
+pub(crate) mod soul;
+pub(crate) mod status;
 
 use crate::desktop::Desktop;
-use crate::desktop::chrome::{Confirm, Screen, popup_closing};
+use crate::desktop::chrome::{Overlay, Screen};
+use agents::bots::{BotError, BotInfo, BotPatch};
 use gpui_kit::*;
-pub(crate) use logic::{BotsEvent, Menu};
-use logic::{Section, keep_menu, order, pickable, reachable, section};
+use inspector::Inspector;
+use list::{BotList, BotListEvent};
+use soul::{SoulEvent, SoulView};
+use std::collections::HashSet;
 
-/// The bot screens' state, composed into `Desktop` as one field (ADR 0003): the Bots sidebar list, Bot Home, Bot
-/// settings, the New bot and New group forms, first chats and the Save as template sheet.
+actions!(desktop, [NewBot]);
+
 pub(crate) struct BotScreens {
-    pub(crate) bot_settings: Entity<crate::bot_settings::BotSettings>,
-    pub(crate) bot_home: crate::bot_home::BotHome,
-    pub(crate) bot_list: Entity<list::BotList>,
-    pub(crate) bot_forms: crate::modals::new_bot::BotForms,
-    pub(crate) first_chats: first_chat::progress::FirstChats,
-    pub(crate) bot_groups: groups::BotGroups,
-    pub(crate) save_template: crate::modals::save_template::SaveTemplate,
-    /// The Software house page (Phase 0).
-    pub(crate) bots: Entity<Bots>,
+    pub(crate) list: Entity<BotList>,
+    pub(crate) soul: Entity<SoulView>,
+    pub(crate) new_bot: Entity<crate::modals::new_bot::NewBotForm>,
+    pub(crate) selected: Option<String>,
+    pub(crate) inspector: Inspector,
+    pub(crate) menu: bool,
+    opened: HashSet<String>,
+    /// The home chat that last took the keys, so a bot newly shown hands them to its own chat once.
+    focused: Option<String>,
+    /// A create pocketd acked: the bot's name and the patch to send once it is listed.
+    awaited: Option<(String, Option<BotPatch>)>,
 }
 
 impl BotScreens {
-    /// Builds every bot screen's state and returns the subscriptions that wire them to the desktop.
     pub(crate) fn new(window: &mut Window, cx: &mut Context<Desktop>) -> (Self, Vec<Subscription>) {
-        let (bot_forms, mut subs) = crate::modals::new_bot::BotForms::new(window, cx);
-        let (bot_groups, groups_subs) = groups::BotGroups::new(window, cx);
-        let (save_template, template_subs) = crate::modals::save_template::SaveTemplate::new(window, cx);
-        let bot_settings = cx.new(|cx| crate::bot_settings::BotSettings::new(window, cx));
-        let settings_subs = Desktop::watch_bot_settings(&bot_settings, window, cx);
-        let (bot_home, home_subs) = crate::bot_home::BotHome::new(window, cx);
-        let bot_list = cx.new(|_| list::BotList::default());
-        let list_subs = Desktop::watch_bot_list(&bot_list, window, cx);
-        let bots = cx.new(|_| Bots::default());
-        let bots_subs = Desktop::watch_bots(&bots, window, cx);
-        subs.extend(groups_subs);
-        subs.extend(template_subs);
-        subs.extend(settings_subs);
-        subs.extend(home_subs);
-        subs.extend(list_subs);
-        subs.extend(bots_subs);
-        let screens = Self { bot_settings, bot_home, bot_list, bot_forms, first_chats: Default::default(), bot_groups, save_template, bots };
+        let list = cx.new(|_| BotList::default());
+        let soul = cx.new(|cx| SoulView::new(window, cx));
+        let new_bot = cx.new(|cx| crate::modals::new_bot::NewBotForm::new(window, cx));
+        let subs = vec![
+            cx.subscribe_in(&list, window, Desktop::on_bot_list_event),
+            cx.subscribe_in(&soul, window, Desktop::on_soul_event),
+            cx.subscribe_in(&new_bot, window, Desktop::on_new_bot_event),
+            cx.observe(&soul, |_, _, cx| cx.notify()),
+        ];
+        let screens =
+            Self { list, soul, new_bot, selected: None, inspector: Inspector::default(), menu: false, opened: HashSet::new(), focused: None, awaited: None };
         (screens, subs)
     }
 }
 
-/// A team's heading, or a project in the picker: its name and tile.
-#[derive(Clone)]
-pub(crate) struct Place {
-    pub name: String,
-    pub mark: ui::Mark,
-}
-
-/// The plain data `Desktop` hands the page each frame.
-#[derive(Default)]
-pub(crate) struct Frame {
-    pub sections: Vec<Section>,
-    /// Each section's heading, in the same order.
-    pub places: Vec<Place>,
-    /// The projects a team can be made in, besides No project, by folder.
-    pub projects: Vec<(String, Place)>,
-    /// The width the sidebar takes beside the page.
-    pub beside: f32,
-}
-
-#[derive(Default)]
-pub struct Bots {
-    menu: Option<Menu>,
-    frame: Frame,
-}
-
-impl EventEmitter<BotsEvent> for Bots {}
-
-impl Bots {
-    pub(crate) fn reset(&mut self) {
-        self.menu = None;
-    }
-
-    /// Takes the latest teams; a gone team's menu shuts.
-    pub(crate) fn set(&mut self, frame: Frame) {
-        self.menu = keep_menu(self.menu.take(), &frame.sections);
-        self.frame = frame;
-    }
-
-    pub(crate) fn menu(&self) -> Option<&Menu> {
-        self.menu.as_ref()
-    }
-
-    pub(crate) fn menu_open(&self) -> bool {
-        self.menu.is_some()
-    }
-
-    pub(crate) fn set_menu(&mut self, menu: Option<Menu>, cx: &mut Context<Self>) {
-        self.menu = menu;
-        cx.notify();
-    }
-
-    pub(crate) fn shut_menu(&mut self, cx: &mut Context<Self>) {
-        if self.menu.take().is_some() {
-            cx.notify();
-        }
-    }
-
-    fn popup(&self, id: &'static str, width: f32, cx: &mut Context<Self>) -> Stateful<Div> {
-        popup_closing(id, width, cx.listener(|_, _: &MouseDownEvent, _, cx| cx.emit(BotsEvent::CloseMenus)))
-    }
-}
-
-/// A click that sends `ev` up to `Desktop`, going no further.
-fn emitting(ev: BotsEvent, cx: &mut Context<Bots>) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static {
-    cx.listener(move |_, _: &ClickEvent, _, cx| {
-        cx.stop_propagation();
-        cx.emit(ev.clone());
-    })
-}
-
 impl Desktop {
     pub(crate) fn open_bots(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !(self.agents.bots_offered() || self.agents.bots_v2_offered()) {
+        if !self.agents.bots_v2_offered() {
             return;
         }
         self.close_menus(cx);
@@ -135,92 +60,197 @@ impl Desktop {
         }
         self.screen = Screen::Bots;
         window.focus(&self.root, cx);
+        self.settle_shown_bot(window, cx);
         cx.notify();
     }
 
-    /// The name a team goes by: its project's, its Scratch folder's, or No project.
-    pub(crate) fn team_place(&self, team_id: &str, cx: &App) -> String {
-        let projects = self.projects(cx);
-        self.agents
-            .teams
-            .iter()
-            .find(|t| t.id == team_id)
-            .map_or_else(|| "Software house".to_string(), |t| self.team_heading(&t.project, &projects, ui::mark_letter).name)
+    pub(crate) fn bots_listed(&self) -> bool {
+        self.screen == Screen::Bots && self.agents.bots_v2_offered()
     }
 
-    /// `folder`'s name and tile, its letters made by `letters`: one as on the sidebar, two as in New session's picker.
-    fn team_heading(&self, folder: &str, projects: &[String], letters: fn(&str) -> String) -> Place {
-        let name = if projects.iter().any(|p| p == folder) || self.store.is_scratch(folder) {
-            self.repo_name(folder)
-        } else {
-            crate::modals::new_session::NO_PROJECT.to_string()
-        };
-        Place { mark: self.project_mark(folder, letters(&name)), name }
+    pub(crate) fn shown_bot(&self) -> Option<BotInfo> {
+        if !self.bots_listed() {
+            return None;
+        }
+        let id = status::keep_selected(self.bot_screens.selected.clone(), &self.agents.bots.bots)?;
+        self.agents.bots.bot(&id).cloned()
     }
 
-    fn bots_frame(&self, cx: &App) -> Frame {
-        let all = self.projects(cx);
-        let list = &self.agents.list;
-        let teams = order(&self.agents.teams, &all);
-        let sections = teams.iter().map(|t| section(t, list, &self.agents.pending)).collect();
-        let places = teams.iter().map(|t| self.team_heading(&t.project, &all, ui::mark_letter)).collect();
-        // Teams live on this Mac's pocketd, so a host's projects can't hold one.
-        let local = self.store.without_scratch(all.clone()).into_iter().filter(|p| hosts::split(p).0.is_none()).collect();
-        let projects = pickable(local, &self.agents.teams).into_iter().map(|p| (p.clone(), self.team_heading(&p, &all, crate::util::initials))).collect();
-        Frame { sections, places, projects, beside: self.lead_width(cx) }
+    pub(crate) fn bots_waiting(&self) -> usize {
+        if self.agents.bots_v2_offered() { status::waiting(&self.agents.bots.bots, &self.agents.list, &self.agents.pending) } else { 0 }
     }
 
-    /// The Bots screen.
-    pub(crate) fn bots_page(&mut self, cx: &mut Context<Self>) -> Div {
-        let frame = self.bots_frame(cx);
-        let (title, right) = self.bot_screens.bots.update(cx, |b, cx| {
-            b.set(frame);
-            b.bar(cx)
-        });
-        let bar = self.detail_bar(title, right, cx);
-        div().flex_1().min_w_0().min_h_0().flex().flex_col().child(bar).child(self.bot_screens.bots.clone())
+    pub(crate) fn open_bot(&mut self, bot: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.close_menus(cx);
+        if self.bot_screens.selected.as_deref() != Some(bot) {
+            self.bot_screens.soul.update(cx, |s, cx| s.leave(cx));
+        }
+        self.bot_screens.selected = Some(bot.to_string());
+        self.settle_shown_bot(window, cx);
+        cx.notify();
     }
 
-    pub(crate) fn on_bots_event(&mut self, _: &Entity<Bots>, ev: &BotsEvent, window: &mut Window, cx: &mut Context<Self>) {
+    /// Run when the bot shown may have changed: a running one with no home chat is asked to start it, once, and a home
+    /// chat newly shown takes the keys, once.
+    pub(crate) fn settle_shown_bot(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(bot) = self.shown_bot() else { return };
+        if status::wants_open(&bot, &self.bot_screens.opened) {
+            self.bot_screens.opened.insert(bot.id.clone());
+            self.outbox.local.bot_open(&bot.id);
+        }
+        if bot.terminal_id.is_empty() || self.bot_screens.focused.as_deref() == Some(bot.terminal_id.as_str()) {
+            return;
+        }
+        self.bot_screens.focused = Some(bot.terminal_id.clone());
+        cx.defer_in(window, move |this, window, cx| this.focus_chat_or_terminal(bot.terminal_id, window, cx));
+    }
+
+    pub(crate) fn set_bot_paused(&mut self, bot: &str, paused: bool, cx: &mut Context<Self>) {
+        self.bot_screens.menu = false;
+        self.outbox.local.bot_update(bot, &BotPatch { paused: Some(paused), ..Default::default() });
+        cx.notify();
+    }
+
+    pub(crate) fn ask_delete_bot(&mut self, bot: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.open(Overlay::DeleteBot(bot.to_string()), window, cx);
+    }
+
+    pub(crate) fn delete_bot(&mut self, bot: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.outbox.local.bot_delete(bot);
+        self.close_overlay(window, cx);
+    }
+
+    /// Changes what the inspector shows; the soul's edits are saved as it goes.
+    pub(crate) fn change_inspector(&mut self, change: impl FnOnce(&mut Inspector), cx: &mut Context<Self>) {
+        change(&mut self.bot_screens.inspector);
+        self.bot_screens.soul.update(cx, |s, cx| s.save(cx));
+        cx.notify();
+    }
+
+    pub(crate) fn bots_menu_open(&self, cx: &App) -> bool {
+        self.bot_screens.menu || self.bot_screens.soul.read(cx).menu_open()
+    }
+
+    pub(crate) fn shut_bots_menus(&mut self, cx: &mut App) {
+        self.bot_screens.menu = false;
+        self.bot_screens.soul.update(cx, |s, cx| s.shut_menu(cx));
+    }
+
+    fn on_bot_list_event(&mut self, _: &Entity<BotList>, ev: &BotListEvent, window: &mut Window, cx: &mut Context<Self>) {
         match ev {
-            BotsEvent::CloseMenus => _ = self.close_menus(cx),
-            BotsEvent::ToggleMenu(menu) => {
-                let was = self.bot_screens.bots.read(cx).menu().cloned();
-                self.close_menus(cx);
-                let menu = (was.as_ref() != Some(menu)).then(|| menu.clone());
-                self.bot_screens.bots.update(cx, |b, cx| b.set_menu(menu, cx));
+            BotListEvent::Select(bot) => self.open_bot(bot, window, cx),
+            BotListEvent::New => self.open(Overlay::NewBot, window, cx),
+        }
+    }
+
+    fn on_soul_event(&mut self, soul: &Entity<SoulView>, ev: &SoulEvent, _: &mut Window, cx: &mut Context<Self>) {
+        let out = &self.outbox.local;
+        match ev {
+            SoulEvent::Read { bot, path } => {
+                let request = out.bot_file_read(bot, path);
+                soul.update(cx, |s, _| s.reading(&request));
             }
-            BotsEvent::Create(folder) => {
-                self.close_menus(cx);
-                self.outbox.local.team_create(&agents::teams::new_id(), folder.as_deref());
+            SoulEvent::Write { bot, path, content, base } => {
+                let request = out.bot_file_write(bot, path, content, base);
+                soul.update(cx, |s, cx| s.writing(&request, content, cx));
             }
-            BotsEvent::Reset(team) => {
-                self.close_menus(cx);
-                self.outbox.local.team_reset(team);
-            }
-            BotsEvent::AskDelete(team) => {
-                self.close_menus(cx);
-                self.ask(Confirm::DeleteTeam(team.clone()), cx);
-            }
-            BotsEvent::OpenSession(agent) => self.focus_agent(agent, window, cx),
+            SoulEvent::Patch { bot, patch } => _ = out.bot_update(bot, patch),
+            SoulEvent::Approve { bot, name, sha } => _ = out.bot_skill_approve(bot, name, sha),
+            SoulEvent::Reject { bot, name } => _ = out.bot_skill_reject(bot, name),
+            SoulEvent::Accept(draft) => _ = out.draft_accept(draft, serde_json::Value::Null),
+            SoulEvent::Dismiss(draft) => _ = out.draft_dismiss(draft),
         }
         cx.notify();
     }
 
-    pub(crate) fn watch_bots(bots: &Entity<Bots>, window: &mut Window, cx: &mut Context<Self>) -> Vec<Subscription> {
-        vec![cx.subscribe_in(bots, window, Self::on_bots_event), cx.observe(bots, |_, _, cx| cx.notify())]
+    /// Whether `ev` answers a request of the file Soul & skills has open.
+    pub(crate) fn soul_owns(&self, ev: &agents::Event, cx: &App) -> bool {
+        let s = self.bot_screens.soul.read(cx);
+        match ev {
+            agents::Event::BotFile { request, .. } => s.owns(request),
+            agents::Event::BotError(e) => s.owns(&e.request),
+            _ => false,
+        }
+    }
+
+    pub(crate) fn on_soul_reply(&mut self, ev: agents::Event, window: &mut Window, cx: &mut Context<Self>) {
+        match ev {
+            agents::Event::BotFile { request, file } => self.bot_screens.soul.update(cx, |s, cx| s.on_file(&request, &file, window, cx)),
+            agents::Event::BotError(e) => self.bot_screens.soul.update(cx, |s, cx| s.on_error(&e, cx)),
+            _ => {}
+        }
+        cx.notify();
+    }
+
+    /// pocketd answered a bots.v2 request: the New bot dialog takes its own; any other refusal is an error toast.
+    pub(crate) fn on_bot_reply(&mut self, request: &str, error: Option<&BotError>, window: &mut Window, cx: &mut Context<Self>) {
+        if self.new_bot_reply(request, error, window, cx) {
+            return;
+        }
+        if let Some(e) = error {
+            self.fail(reply_message(e), cx);
+        }
+        cx.notify();
+    }
+
+    /// A create was acked: the bot is selected, and sent what `bot.create` can't carry, once `bot.list` holds it.
+    pub(crate) fn await_created_bot(&mut self, name: String, follow_up: Option<BotPatch>, window: &mut Window, cx: &mut Context<Self>) {
+        self.bot_screens.awaited = Some((name, follow_up));
+        self.on_bot_list(window, cx);
+    }
+
+    /// After each `bot.list` from this Mac: a bot just created is selected, and the bot shown settles.
+    pub(crate) fn on_bot_list(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.settle_shown_bot(window, cx);
+        let Some((name, follow_up)) = self.bot_screens.awaited.clone() else { return };
+        let Some(id) = crate::modals::new_bot::draft::created(&self.agents.bots.bots, &name).map(|b| b.id.clone()) else { return };
+        self.bot_screens.awaited = None;
+        if let Some(patch) = follow_up {
+            self.outbox.local.bot_update(&id, &patch);
+        }
+        self.open_bot(&id, window, cx);
     }
 
     /// Called when pocketd's caps change: an older one keeps no bots.
     pub(crate) fn leave_unoffered_bots(&mut self) {
-        self.screen = reachable(self.screen, self.agents.bots_offered() || self.agents.bots_v2_offered());
-    }
-
-    /// Esc shuts an open menu, else leaves for the sessions.
-    pub(crate) fn escape_bots(&mut self, cx: &mut Context<Self>) {
-        if !self.close_menus(cx) {
+        if self.screen == Screen::Bots && !self.agents.bots_v2_offered() {
             self.screen = Screen::Sessions;
         }
-        cx.notify();
+    }
+
+    pub(crate) fn escape_bots(&mut self, cx: &mut Context<Self>) {
+        if self.close_menus(cx) {
+            return;
+        }
+        if self.bot_screens.inspector.open {
+            self.change_inspector(|i| i.open = false, cx);
+        } else {
+            self.screen = Screen::Sessions;
+            cx.notify();
+        }
+    }
+}
+
+pub(crate) fn reply_message(e: &BotError) -> String {
+    match e.code.as_str() {
+        agents::bots::BOT_EXISTS => "A bot with that name already exists. Pick another name.".to_string(),
+        agents::bots::UNKNOWN_BOT => "That bot is gone. It was deleted, maybe on another device.".to_string(),
+        agents::bots::DRAFT_GONE => "That proposal is gone: it was accepted, dismissed or it expired.".to_string(),
+        _ if e.message.trim().is_empty() => "Something went wrong. Try again.".to_string(),
+        _ => e.message.clone(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::reply_message;
+    use agents::bots::{BOT_EXISTS, BotError};
+
+    #[test]
+    fn a_refusal_reads_as_a_plain_line_and_pocketds_own_words_otherwise() {
+        let refused = |code: &str, message: &str| BotError { code: code.into(), message: message.into(), ..Default::default() };
+        assert_eq!(reply_message(&refused(BOT_EXISTS, "raw")), "A bot with that name already exists. Pick another name.");
+        assert_eq!(reply_message(&refused("spawn_failed", "claude exited")), "claude exited");
+        assert_eq!(reply_message(&refused("", " ")), "Something went wrong. Try again.");
     }
 }

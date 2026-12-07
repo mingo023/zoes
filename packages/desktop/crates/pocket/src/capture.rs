@@ -44,9 +44,6 @@ const RICH: &str = "Plan for the **parser** fix, see https://docs.rs/nom and [th
 const RICH_SENT: &str = "Fix the **parser**, see [the notes](https://example.com/notes)\n- [x] read `lexer.rs`\n```rust\nfn quiet() {}\n```";
 const RICH_FILE: &str = "/repo/docs/Parser notes.pdf";
 
-/// The team `.ui-review/fixture/fixture.ts` runs on app-android with FIXTURE_BOTS.
-const BOTS_TEAM: &str = "team-android";
-
 const STEPS: &[(&str, Step)] = &[
     ("session", session),
     ("chat", chat_session),
@@ -688,13 +685,6 @@ const STEPS: &[(&str, Step)] = &[
     }),
     ("automations-webhook-editor", |d, window, cx| d.edit_automation(Some("au5"), window, cx)),
     ("bots", |d, window, cx| d.open_bots(window, cx)),
-    // FIXTURE_BOTS's team on app-android: its PM waits on the user and two hired Bots are at work.
-    ("bots-menu", |d, _, cx| {
-        let menu = crate::bots::Menu::Team(BOTS_TEAM.into());
-        d.bot_screens.bots.update(cx, |b, cx| b.set_menu(Some(menu), cx));
-    }),
-    ("bots-delete", |d, _, cx| d.ask(Confirm::DeleteTeam(BOTS_TEAM.into()), cx)),
-    ("bots-create", |d, _, cx| d.bot_screens.bots.update(cx, |b, cx| b.set_menu(Some(crate::bots::Menu::Create), cx))),
     // The sidebar's Sessions panel, where a Bot's session row names the Bot beside its agent's logo.
     ("sessions-panel", |d, _, cx| {
         d.side = Side::Sessions;
@@ -1026,7 +1016,7 @@ const STEPS: &[(&str, Step)] = &[
         }
     }),
     ("model-menu", |d, _, cx| {
-        let overlay = d.overlay;
+        let overlay = d.overlay.clone();
         d.settings.update(cx, |s, cx| {
             s.set_menu(
                 Some(match (overlay, s.section()) {
@@ -2386,7 +2376,7 @@ fn reset(d: &mut Desktop, window: &mut Window, cx: &mut Context<Desktop>) {
     d.set_chat_text("", window, cx);
     d.close_overlay(window, cx);
     d.automations.update(cx, |a, _| a.reset());
-    d.bot_screens.bots.update(cx, |b, _| b.reset());
+    (d.bot_screens.selected, d.bot_screens.inspector, d.bot_screens.menu) = (None, Default::default(), false);
     (d.screen, d.side) = (Screen::Sessions, Side::Sessions);
     d.settings.update(cx, |s, cx| {
         s.reset(window, cx);

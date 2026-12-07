@@ -52,7 +52,7 @@ pub enum Column {
     Sessions,
 }
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, PartialEq)]
 pub enum Overlay {
     Palette,
     AddRepo,
@@ -61,11 +61,9 @@ pub enum Overlay {
     Confirm,
     PairPhone,
     Handoff,
-    SaveTemplate,
     NewBot,
-    BotTemplates,
-    NewGroup,
-    Connector,
+    /// By bot id.
+    DeleteBot(String),
 }
 
 #[derive(Clone)]
@@ -104,14 +102,6 @@ pub enum Confirm {
     Relaunch(usize),
     OpenExternal(String),
     DeleteAutomation(String),
-    /// A Software house team, by its id.
-    DeleteTeam(String),
-    /// A bot's connector: (bot id, connector name). Its saved secrets go with it.
-    RemoveConnector(String, String),
-    /// A bots.v2 bot, by its id.
-    DeleteBot(String),
-    /// A bots.v2 group, by its id.
-    DeleteGroup(String),
     DeleteTicket(String),
     ResetSection(Section),
     RevokeDevice {

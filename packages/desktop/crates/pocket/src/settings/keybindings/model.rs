@@ -26,6 +26,7 @@ pub(crate) fn label(action: &str) -> Option<(&'static str, Topic)> {
     Some(match action {
         "StartSession" => ("New session", Sessions),
         "NewWorktree" => ("New worktree", Sessions),
+        "NewBot" => ("New bot", Sessions),
         "NextNeedsYou" => ("Next Needs you", Sessions),
         "GoToUpNext" => ("Go to Up next", Sessions),
         "NextSession" => ("Next session", Sessions),

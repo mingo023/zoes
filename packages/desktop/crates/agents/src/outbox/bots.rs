@@ -1,10 +1,8 @@
-//! The bots.v2 verbs: making, changing, opening and deleting bots and groups, their files and skills, the drafts bots
-//! proposed and the group templates. Each returns the request id pocketd's reply carries.
-
-mod connectors;
+//! The bots.v2 verbs: making, changing, opening and deleting bots, their files and skills, and the drafts bots
+//! proposed. Each returns the request id pocketd's reply carries.
 
 use super::Outbox;
-use crate::bots::{BotPatch, GroupPatch, NewBot, NewGroup};
+use crate::bots::{BotPatch, NewBot};
 use crate::ids::bot_request_id;
 use serde_json::{Value, json};
 
@@ -24,11 +22,6 @@ impl Outbox {
 
     pub fn bot_update(&self, bot_id: &str, patch: &BotPatch) -> String {
         self.bot_verb("bot.update", json!({"botId": bot_id, "patch": patch}))
-    }
-
-    /// `bot_update` once the owner read the own-login warning and chose their own login.
-    pub fn bot_update_own_login(&self, bot_id: &str, patch: &BotPatch) -> String {
-        self.bot_verb("bot.update", json!({"botId": bot_id, "patch": patch, "ackOwnLogin": true}))
     }
 
     /// pocketd moves the bot's folder to the Trash; its chats stay as ordinary sessions.
@@ -58,23 +51,6 @@ impl Outbox {
         self.bot_verb("bot.skill.reject", json!({"botId": bot_id, "name": name}))
     }
 
-    pub fn group_create(&self, new: &NewGroup) -> String {
-        self.bot_verb("group.create", json!(new))
-    }
-
-    /// `ack_own_login` once the owner read the own-login warning; pocketd refuses own login without it.
-    pub fn group_update(&self, group_id: &str, patch: &GroupPatch, ack_own_login: bool) -> String {
-        let mut m = json!({"groupId": group_id, "patch": patch});
-        if ack_own_login {
-            m["ackOwnLogin"] = json!(true);
-        }
-        self.bot_verb("group.update", m)
-    }
-
-    pub fn group_delete(&self, group_id: &str) -> String {
-        self.bot_verb("group.delete", json!({"groupId": group_id}))
-    }
-
     /// Accepts the draft, with the owner's `edits` (a whole `{bot}` or `{skill}` body) when given; null or
     /// `{}` accepts it as it stands.
     pub fn draft_accept(&self, draft_id: &str, edits: Value) -> String {
@@ -88,24 +64,12 @@ impl Outbox {
     pub fn draft_dismiss(&self, draft_id: &str) -> String {
         self.bot_verb("draft.dismiss", json!({"draftId": draft_id}))
     }
-
-    pub fn template_list(&self) -> String {
-        self.bot_verb("template.list", json!({}))
-    }
-
-    pub fn template_save(&self, group_id: &str, name: &str) -> String {
-        self.bot_verb("template.save", json!({"groupId": group_id, "name": name}))
-    }
-
-    pub fn template_delete(&self, template_id: &str) -> String {
-        self.bot_verb("template.delete", json!({"templateId": template_id}))
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use crate::Outbox;
-    use crate::bots::{BotPatch, GroupPatch, NewBot, NewGroup};
+    use crate::bots::{BotPatch, NewBot};
     use serde_json::{Value, json};
     use std::sync::mpsc::channel;
 
@@ -144,11 +108,6 @@ mod tests {
     fn a_bot_update_patches_only_the_fields_set() {
         let patch = BotPatch { paused: Some(true), ..Default::default() };
         assert_eq!(sent(|o| o.bot_update("bot-1", &patch)), json!({"type": "bot.update", "botId": "bot-1", "patch": {"paused": true}}));
-        let own = BotPatch { github_identity: Some("owner".into()), ..Default::default() };
-        assert_eq!(
-            sent(|o| o.bot_update_own_login("bot-1", &own)),
-            json!({"type": "bot.update", "botId": "bot-1", "patch": {"githubIdentity": "owner"}, "ackOwnLogin": true})
-        );
     }
 
     #[test]
@@ -168,37 +127,7 @@ mod tests {
     }
 
     #[test]
-    fn a_group_create_always_names_its_identity_and_sends_members_and_own_login_only_when_given() {
-        let new = NewGroup { name: "Launch crew".into(), members: vec!["bot-1".into(), "bot-2".into()], github_identity: "app".into(), ..Default::default() };
-        assert_eq!(
-            sent(|o| o.group_create(&new)),
-            json!({"type": "group.create", "name": "Launch crew", "members": ["bot-1", "bot-2"], "githubIdentity": "app"})
-        );
-        let own = NewGroup {
-            name: "Crew".into(),
-            template: Some("software-house".into()),
-            omit: vec!["designer".into()],
-            project: Some("/w/app".into()),
-            github_identity: "owner".into(),
-            ack_own_login: true,
-            ..Default::default()
-        };
-        assert_eq!(
-            sent(|o| o.group_create(&own)),
-            json!({"type": "group.create", "name": "Crew", "template": "software-house", "omit": ["designer"], "project": "/w/app", "githubIdentity": "owner", "ackOwnLogin": true})
-        );
-    }
-
-    #[test]
-    fn the_group_draft_and_template_verbs_name_what_they_act_on() {
-        let patch = GroupPatch { members: Some(vec!["bot-2".into()]), ..Default::default() };
-        assert_eq!(sent(|o| o.group_update("grp-1", &patch, false)), json!({"type": "group.update", "groupId": "grp-1", "patch": {"members": ["bot-2"]}}));
-        let own = GroupPatch { github_identity: Some("owner".into()), ..Default::default() };
-        assert_eq!(
-            sent(|o| o.group_update("grp-1", &own, true)),
-            json!({"type": "group.update", "groupId": "grp-1", "patch": {"githubIdentity": "owner"}, "ackOwnLogin": true})
-        );
-        assert_eq!(sent(|o| o.group_delete("grp-1")), json!({"type": "group.delete", "groupId": "grp-1"}));
+    fn the_draft_verbs_name_the_draft() {
         assert_eq!(
             sent(|o| o.draft_accept("drf_1", json!({"skill": {"name": "seo", "body": "# SEO"}}))),
             json!({"type": "draft.accept", "draftId": "drf_1", "edits": {"skill": {"name": "seo", "body": "# SEO"}}})
@@ -206,14 +135,5 @@ mod tests {
         assert_eq!(sent(|o| o.draft_accept("drf_1", Value::Null)), json!({"type": "draft.accept", "draftId": "drf_1"}));
         assert_eq!(sent(|o| o.draft_accept("drf_1", json!({}))), json!({"type": "draft.accept", "draftId": "drf_1"}));
         assert_eq!(sent(|o| o.draft_dismiss("drf_1")), json!({"type": "draft.dismiss", "draftId": "drf_1"}));
-        assert_eq!(sent(|o| o.template_list()), json!({"type": "template.list"}));
-        assert_eq!(sent(|o| o.template_save("grp-1", "My crew")), json!({"type": "template.save", "groupId": "grp-1", "name": "My crew"}));
-        assert_eq!(sent(|o| o.template_delete("tpl-1")), json!({"type": "template.delete", "templateId": "tpl-1"}));
-    }
-
-    #[test]
-    fn a_group_rename_sends_only_its_new_name() {
-        let patch = GroupPatch { name: Some("Launch crew".into()), ..Default::default() };
-        assert_eq!(sent(|o| o.group_update("grp-1", &patch, false)), json!({"type": "group.update", "groupId": "grp-1", "patch": {"name": "Launch crew"}}));
     }
 }
