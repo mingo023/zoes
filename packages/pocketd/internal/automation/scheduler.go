@@ -48,6 +48,8 @@ type Scheduler struct {
 	Moved func(entry string) (agent, queued string, ok bool)
 	// MovedWait is how long a removed entry is looked for before its run is cancelled; zero means 5 seconds.
 	MovedWait time.Duration
+	// Paused says whether the bot is paused; its schedule wakes don't run then.
+	Paused func(bot string) bool
 	// OnFinish runs once a run has finished, with it as stored.
 	OnFinish func(proto.Run)
 
@@ -78,9 +80,15 @@ func (s *Scheduler) check() {
 		if !a.Enabled || a.NextRunAt == 0 || a.NextRunAt > now.UnixMilli() {
 			continue
 		}
-		if run, ok := s.Store.Claim(a.ID, time.UnixMilli(a.NextRunAt), now); ok && run.Status == "pending" {
-			go s.launch(run, a)
+		run, ok := s.Store.Claim(a.ID, time.UnixMilli(a.NextRunAt), now)
+		if !ok || run.Status != "pending" {
+			continue
 		}
+		if a.BotID != "" && s.Paused != nil && s.Paused(a.BotID) {
+			s.Store.Update(run.ID, func(r *proto.Run) { r.Status, r.Why, r.StartedAt = "skipped", "Paused", a.NextRunAt })
+			continue
+		}
+		go s.launch(run, a)
 	}
 }
 

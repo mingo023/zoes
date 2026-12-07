@@ -392,7 +392,8 @@ func serve(sock, handed string) error {
 	}
 	autos.Grace, autos.History = settings.AutomationGrace, settings.AutomationHistory
 	scheduler := &automation.Scheduler{Store: autos, Now: time.Now, Watch: automation.AgentWatcher(d.Agents),
-		Post: postBound(d.Agents, o.engine),
+		Post:   postBound(d.Agents, o.engine),
+		Paused: func(bot string) bool { b, err := botStore.Bot(bot); return err == nil && b.Paused },
 		Home: func(runID string, a proto.Automation) (launch.Result, int64, string, bool) {
 			b, err := botStore.Bot(a.BotID)
 			if err != nil {

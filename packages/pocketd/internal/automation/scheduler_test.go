@@ -79,6 +79,40 @@ func TestAnAutomationThatIsNotDueYetDoesNotStart(t *testing.T) {
 	}
 }
 
+// A paused bot's schedule wake doesn't start; the run due then is recorded as skipped and not made up on resume.
+func TestAPausedBotsScheduleWakeIsSkippedAndNotMadeUpOnResume(t *testing.T) {
+	s := openNew(t)
+	wake := morning
+	wake.BotID, wake.EnabledBy = "bot_pm", botstore.Owner
+	a, err := s.Save(wake, at(9, 8, 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var starts atomic.Int32
+	start := func(string, proto.Automation) launch.Result {
+		starts.Add(1)
+		return launch.Result{Err: &launch.Failure{Message: "stop here"}}
+	}
+	paused := true
+	sched := scheduler(s, at(9, 9, 0), start, nil)
+	sched.Paused = func(bot string) bool { return bot == "bot_pm" && paused }
+	sched.check()
+	_, runs := s.Snapshot()
+	if len(runs) != 1 || runs[0].Status != "skipped" || runs[0].Why != "Paused" || starts.Load() != 0 {
+		t.Fatalf("starts %d, runs %+v", starts.Load(), runs)
+	}
+	got, _ := s.Automation(a.ID)
+	if got.NextRunAt <= at(9, 9, 0).UnixMilli() {
+		t.Fatalf("next run %v", time.UnixMilli(got.NextRunAt))
+	}
+	paused = false
+	sched.check()
+	time.Sleep(50 * time.Millisecond)
+	if _, runs := s.Snapshot(); len(runs) != 1 || starts.Load() != 0 {
+		t.Fatalf("starts %d, runs %+v", starts.Load(), runs)
+	}
+}
+
 func TestAFailedLaunchRecordsWhy(t *testing.T) {
 	s := openNew(t)
 	a := saved(t, s, at(9, 8, 0))
