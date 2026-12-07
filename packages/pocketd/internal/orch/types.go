@@ -233,6 +233,8 @@ const (
 	OriginContext  = "context"
 	// OriginHandoff is a hand-off's turn in the receiving bot's Home chat; its refs name the task.
 	OriginHandoff = "handoff"
+	// OriginTicket is a bot's wake about a ticket it filed: a queued one, which a delegation's delivery leaves as it is.
+	OriginTicket = "ticket"
 
 	EntryPending   = "pending"
 	EntrySending   = "sending"

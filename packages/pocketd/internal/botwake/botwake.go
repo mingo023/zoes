@@ -25,28 +25,41 @@ func Change(t proto.Ticket) string {
 	return ""
 }
 
-// Due is a ticket change its bot has not been told of; Wake false means it is only recorded. A Change of "" clears
-// what was told, so the ticket wakes its bot again if it gets there again, as when a retried ticket fails anew.
+// Mark names the change ticket t is in apart from an earlier one of the same kind, by the run that failed or when it
+// closed, so a retried ticket that fails again wakes its bot again. "" for no change.
+func Mark(t proto.Ticket) string {
+	switch c := Change(t); c {
+	case "":
+		return ""
+	case botstore.WakeFailed:
+		return c + ":" + t.AgentID
+	default:
+		return fmt.Sprintf("%s:%d", c, t.ClosedAt)
+	}
+}
+
+// Due is a ticket change its bot has not been told of; Wake false means it is only recorded.
 type Due struct {
-	Bot    botstore.Bot
-	Ticket proto.Ticket
-	Change string
-	Wake   bool
+	Bot          botstore.Bot
+	Ticket       proto.Ticket
+	Change, Mark string
+	Wake         bool
 }
 
 // Dues are the changes in tickets that bots, by id, have not been told of.
 func Dues(tickets []proto.Ticket, told map[string]string, bots map[string]botstore.Bot) []Due {
 	var due []Due
 	for _, t := range tickets {
-		change := Change(t)
-		if t.FiledBy == "" || told[t.ID] == change {
+		mark := Mark(t)
+		if t.FiledBy == "" || mark == "" || told[t.ID] == mark {
 			continue
 		}
 		b, ok := bots[t.FiledBy]
 		if !ok || b.Paused {
 			continue
 		}
-		due = append(due, Due{Bot: b, Ticket: t, Change: change, Wake: change != "" && !slices.Contains(b.QuietTicketChanges, change)})
+		change := Change(t)
+		due = append(due, Due{Bot: b, Ticket: t, Change: change, Mark: mark, Wake: !slices.Contains(b.QuietTicketChanges, change)})
 	}
 	return due
 }
@@ -111,12 +124,12 @@ func (w *Watcher) once() {
 	tickets, _ := w.Tickets.Snapshot()
 	for _, d := range Dues(tickets, told, bots) {
 		if d.Wake {
-			if err := w.Wake(d.Bot.ID, fmt.Sprintf("%s_%s_%d", d.Ticket.ID, d.Change, d.Ticket.ChangedAt), Text(d)); err != nil {
+			if err := w.Wake(d.Bot.ID, d.Ticket.ID+"_"+d.Mark, Text(d)); err != nil {
 				log.Printf("botwake: waking %s for #%d: %v", d.Bot.ID, d.Ticket.Number, err)
 				continue
 			}
 		}
-		if err := w.Bots.SetTicketTold(d.Ticket.ID, d.Change); err != nil {
+		if err := w.Bots.SetTicketTold(d.Ticket.ID, d.Mark); err != nil {
 			log.Printf("botwake: %v", err)
 		}
 	}

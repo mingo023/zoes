@@ -154,6 +154,6 @@ func (h *Host) WakeBot(botID, key, text string) error {
 		return errors.New("the bot's chat is still starting")
 	}
 	_, err = h.engine.Dispatch(orch.NewCommand("wake_"+key+"_"+home.AgentID, orch.CmdMessageSend, home.AgentID,
-		orch.SendPayload{Text: text, Mode: "queue", Origin: orch.OriginWake}))
+		orch.SendPayload{Text: text, Mode: "queue", Origin: orch.OriginTicket}))
 	return err
 }

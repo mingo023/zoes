@@ -26,11 +26,11 @@ func TestATicketWakesItsBotOnceForEachChangeItBecomes(t *testing.T) {
 	if len(due) != 1 || due[0].Change != botstore.WakeMerged || !due[0].Wake {
 		t.Fatalf("due = %+v, want one merged wake", due)
 	}
-	if again := Dues([]proto.Ticket{merged}, map[string]string{"t1": botstore.WakeMerged}, bots); len(again) != 0 {
+	if again := Dues([]proto.Ticket{merged}, map[string]string{"t1": due[0].Mark}, bots); len(again) != 0 {
 		t.Fatalf("told already, due = %+v", again)
 	}
 	failed := ticket("t1", "ci", proto.TicketLive, proto.TicketFailed, "")
-	if due := Dues([]proto.Ticket{failed}, map[string]string{"t1": botstore.WakeMerged}, bots); len(due) != 1 || due[0].Change != botstore.WakeFailed {
+	if due := Dues([]proto.Ticket{failed}, map[string]string{"t1": Mark(merged)}, bots); len(due) != 1 || due[0].Change != botstore.WakeFailed {
 		t.Fatalf("a new change, due = %+v", due)
 	}
 }
@@ -60,16 +60,18 @@ func TestAFailedTicketTellsTheBotWhy(t *testing.T) {
 	}
 }
 
+// Its bot may have been paused, or the watcher may have missed the retry in between: the new run tells them apart.
 func TestATicketThatFailsAgainAfterARetryWakesItsBotAgain(t *testing.T) {
 	bots := map[string]botstore.Bot{"ci": bot("ci")}
-	working := ticket("t1", "ci", proto.TicketLive, proto.TicketWorking, "")
-	due := Dues([]proto.Ticket{working}, map[string]string{"t1": botstore.WakeFailed}, bots)
-	if len(due) != 1 || due[0].Change != "" || due[0].Wake {
-		t.Fatalf("retried, due = %+v; want the told failure cleared without a wake", due)
+	first := ticket("t1", "ci", proto.TicketLive, proto.TicketFailed, "")
+	first.AgentID = "run-1"
+	again := first
+	again.AgentID = "run-2"
+	if due := Dues([]proto.Ticket{first}, map[string]string{"t1": Mark(first)}, bots); len(due) != 0 {
+		t.Fatalf("the same failure, due = %+v", due)
 	}
-	failed := ticket("t1", "ci", proto.TicketLive, proto.TicketFailed, "")
-	if due := Dues([]proto.Ticket{failed}, map[string]string{"t1": ""}, bots); len(due) != 1 || !due[0].Wake {
-		t.Fatalf("failed anew, due = %+v", due)
+	if due := Dues([]proto.Ticket{again}, map[string]string{"t1": Mark(first)}, bots); len(due) != 1 || !due[0].Wake {
+		t.Fatalf("a new run's failure, due = %+v", due)
 	}
 }
 
@@ -110,7 +112,7 @@ func TestTheWatcherWakesABotOnceAndRetriesAWakeThatFailed(t *testing.T) {
 		return nil
 	}
 	(&Watcher{Tickets: tickets, Bots: store, Wake: wake}).once()
-	if told, _ := store.TicketsTold(); told["t1"] != "" || told["t2"] != botstore.WakeMerged {
+	if told, _ := store.TicketsTold(); told["t1"] != "" || told["t2"] != Mark(tickets.tickets[1]) {
 		t.Fatalf("told = %v; want t1 kept for a retry and t2 recorded quietly", told)
 	}
 	down = false
