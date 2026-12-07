@@ -113,7 +113,7 @@ impl Desktop {
         let menu = Wake::Automation(a.id.clone());
         let open = self.bot_screens.wake_menu.as_ref() == Some(&menu);
         let glyph = if a.schedule == agents::automations::Schedule::Webhook { "bolt" } else { "clock" };
-        row(("wake", i), tile(glyph, false), lines(logic::title(&a.schedule), logic::meta(&a.schedule), Some(status.into_any_element())))
+        row(("wake", i), tile(glyph, false), lines(logic::title(&a.schedule), &logic::meta(a), Some(status.into_any_element())))
             .child(switch)
             .child(self.wake_more(("wake-more", i), menu, open, bot, cx))
     }

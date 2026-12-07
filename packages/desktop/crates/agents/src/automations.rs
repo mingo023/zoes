@@ -60,6 +60,9 @@ pub struct Automation {
     /// The bot this automation runs as (bots.v2), empty for one of no bot.
     #[serde(default)]
     pub bot_id: String,
+    /// The IANA zone a days schedule's clock time is in; empty is pocketd's own.
+    #[serde(default)]
+    pub time_zone: String,
 }
 
 #[derive(Deserialize, Clone, Copy, Debug, PartialEq)]
@@ -141,6 +144,8 @@ pub struct AutomationDraft {
     /// On a new automation, the bot it is a wake of; an edit keeps the bot it has.
     #[serde(rename = "botId", skip_serializing_if = "String::is_empty")]
     pub bot_id: String,
+    #[serde(rename = "timeZone", skip_serializing_if = "String::is_empty")]
+    pub time_zone: String,
 }
 
 impl AutomationDraft {
@@ -241,6 +246,7 @@ mod tests {
             model: String::new(),
             effort: String::new(),
             bot_id: String::new(),
+            time_zone: String::new(),
         }
     }
 
@@ -412,6 +418,16 @@ mod tests {
         let want = include_str!("../../../../pocketd/internal/proto/testdata/golden/client/automation_save_bot.json");
         let want: serde_json::Value = serde_json::from_str(want).unwrap();
         assert_eq!(serde_json::to_value(&wake).unwrap(), want["automation"]);
+    }
+
+    #[test]
+    fn a_draft_in_a_time_zone_matches_the_golden_and_pocketds_automation_reads_back_with_it() {
+        let d = AutomationDraft { name: "Weekdays at 9:00".into(), prompt: "Check CI on main.".into(), time_zone: "Asia/Ho_Chi_Minh".into(), ..draft() };
+        let want = include_str!("../../../../pocketd/internal/proto/testdata/golden/client/automation_save_zone.json");
+        let want: serde_json::Value = serde_json::from_str(want).unwrap();
+        assert_eq!(serde_json::to_value(&d).unwrap(), want["automation"]);
+        let json = r#"{"id": "au1", "name": "n", "prompt": "p", "provider": "claude", "folder": "/a", "schedule": {"kind": "webhook"}, "enabled": true, "timeZone": "Asia/Tokyo"}"#;
+        assert_eq!(serde_json::from_str::<Automation>(json).unwrap().time_zone, "Asia/Tokyo");
     }
 
     #[test]

@@ -33,6 +33,8 @@ pub(crate) struct Form {
     /// An interval wake's minutes, shown as they are: the editor sets only days and a time.
     pub(crate) every: Option<u32>,
     pub(crate) quiet: Vec<String>,
+    /// A schedule's IANA time zone; empty is this Mac's.
+    pub(crate) zone: String,
 }
 
 impl Form {
@@ -48,7 +50,8 @@ impl Form {
             Some(Schedule::Interval { every_min }) => (Vec::new(), Some(*every_min)),
             _ => (WEEKDAYS.to_vec(), None),
         };
-        Self { kind, edit: ticket || editing.is_some(), days, every, quiet: bot.ticket_quiet.clone() }
+        let zone = editing.map(|a| a.time_zone.clone()).unwrap_or_default();
+        Self { kind, edit: ticket || editing.is_some(), days, every, quiet: bot.ticket_quiet.clone(), zone }
     }
 
     pub(crate) fn may_pick(&self, kind: Kind) -> bool {
@@ -107,6 +110,14 @@ mod tests {
         assert_eq!(Form::new(&bot(), None, false).days, WEEKDAYS);
         let fridays = wake(r#"{"kind": "days", "days": [5], "time": "17:00"}"#);
         assert_eq!(Form::new(&bot(), Some(&fridays), false).days, [5]);
+    }
+
+    #[test]
+    fn a_new_wake_is_on_this_macs_clock_and_an_edit_keeps_its_zone() {
+        assert_eq!(Form::new(&bot(), None, false).zone, "");
+        let mut vietnam = wake(r#"{"kind": "days", "days": [1], "time": "09:00"}"#);
+        vietnam.time_zone = "Asia/Ho_Chi_Minh".into();
+        assert_eq!(Form::new(&bot(), Some(&vietnam), false).zone, "Asia/Ho_Chi_Minh");
     }
 
     #[test]

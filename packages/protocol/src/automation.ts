@@ -15,6 +15,8 @@ export const AutomationDraft = Schema.Struct({
   provider: ProviderId,
   folder: Schema.String,
   schedule: Schedule,
+  /** The IANA zone a days schedule's clock time is in; absent is the host's. */
+  timeZone: Schema.optional(Schema.String),
   enabled: Schema.Boolean,
   access: Schema.optional(Access),
   newWorktree: Schema.optional(Schema.Boolean),
@@ -32,6 +34,8 @@ export const Automation = Schema.Struct({
   provider: ProviderId,
   folder: Schema.String,
   schedule: Schedule,
+  /** The IANA zone a days schedule's clock time is in; absent is the host's. */
+  timeZone: Schema.optional(Schema.String),
   enabled: Schema.Boolean,
   access: Schema.optional(Access),
   newWorktree: Schema.optional(Schema.Boolean),

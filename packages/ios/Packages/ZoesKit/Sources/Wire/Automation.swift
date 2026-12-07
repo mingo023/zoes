@@ -58,6 +58,8 @@ public struct Automation: Codable, Hashable, Sendable, Identifiable {
     public var botId: String?
     /// The bot that made it; only that bot may change it.
     public var createdByBot: String?
+    /// The IANA zone a days schedule's clock time is in; nil is the host's.
+    public var timeZone: String?
     /// Who last turned it on: the approver of a bot's runs.
     public var enabledBy: String?
     /// When `enabledBy` turned it on, Unix milliseconds.
@@ -67,7 +69,7 @@ public struct Automation: Codable, Hashable, Sendable, Identifiable {
         id: String, name: String, prompt: String, provider: ProviderId, folder: String, schedule: Schedule, enabled: Bool,
         access: Access? = nil, newWorktree: Bool? = nil, nextRunAt: Int? = nil, createdBy: String? = nil, bound: String? = nil,
         webhook: Bool? = nil, webhookUrl: String? = nil, botId: String? = nil, createdByBot: String? = nil,
-        enabledBy: String? = nil, enabledAt: Int? = nil
+        enabledBy: String? = nil, enabledAt: Int? = nil, timeZone: String? = nil
     ) {
         self.id = id
         self.name = name
@@ -87,6 +89,7 @@ public struct Automation: Codable, Hashable, Sendable, Identifiable {
         self.createdByBot = createdByBot
         self.enabledBy = enabledBy
         self.enabledAt = enabledAt
+        self.timeZone = timeZone
     }
 }
 
@@ -103,10 +106,11 @@ public struct AutomationDraft: Codable, Hashable, Sendable {
     public var newWorktree: Bool?
     /// On a new automation, the bot it is a wake of.
     public var botId: String?
+    public var timeZone: String?
 
     public init(
         id: String? = nil, name: String, prompt: String, provider: ProviderId, folder: String, schedule: Schedule, enabled: Bool,
-        access: Access? = nil, newWorktree: Bool? = nil, botId: String? = nil
+        access: Access? = nil, newWorktree: Bool? = nil, botId: String? = nil, timeZone: String? = nil
     ) {
         self.id = id
         self.name = name
@@ -118,6 +122,7 @@ public struct AutomationDraft: Codable, Hashable, Sendable {
         self.access = access
         self.newWorktree = newWorktree
         self.botId = botId
+        self.timeZone = timeZone
     }
 }
 

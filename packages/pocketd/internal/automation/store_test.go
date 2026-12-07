@@ -674,3 +674,41 @@ func TestAttachingABotKeepsTheNextRunAndRefusesASecondBot(t *testing.T) {
 		t.Fatalf("a gone automation = %v", err)
 	}
 }
+
+// A days schedule with a time zone fires at its clock time there, whatever the host's clock says, and keeps the zone
+// across a restart.
+func TestAScheduleInATimeZoneFiresOnThatZonesClockAndKeepsTheZoneAcrossARestart(t *testing.T) {
+	db := newDB(t)
+	s := open(t, db)
+	vietnam := morning
+	vietnam.TimeZone = "Asia/Ho_Chi_Minh"
+	now := time.Date(2026, time.October, 9, 0, 0, 0, 0, time.UTC)
+	a, err := s.Save(vietnam, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := time.Date(2026, time.October, 9, 2, 0, 0, 0, time.UTC).UnixMilli(); a.NextRunAt != want {
+		t.Fatalf("next run = %v, want 09:00 in Vietnam, 02:00 UTC (%v)", time.UnixMilli(a.NextRunAt).UTC(), time.UnixMilli(want).UTC())
+	}
+	if got, _ := open(t, db).Automation(a.ID); got.TimeZone != "Asia/Ho_Chi_Minh" {
+		t.Fatalf("time zone after a restart = %q", got.TimeZone)
+	}
+}
+
+func TestATimeZoneIsKeptToADaysScheduleAndMustBeOneThatExists(t *testing.T) {
+	s := openNew(t)
+	for _, c := range []struct {
+		name     string
+		zone     string
+		schedule proto.Schedule
+	}{
+		{"an unknown zone", "Mars/Olympus", morning.Schedule},
+		{"a zone on an interval", "Asia/Ho_Chi_Minh", proto.Schedule{Kind: "interval", EveryMin: 60}},
+	} {
+		a := morning
+		a.TimeZone, a.Schedule = c.zone, c.schedule
+		if _, err := s.Save(a, at(9, 8, 0)); !errors.Is(err, ErrInvalid) {
+			t.Errorf("%s: err = %v, want invalid", c.name, err)
+		}
+	}
+}

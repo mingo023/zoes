@@ -16,10 +16,45 @@ pub(crate) fn title(s: &Schedule) -> String {
     }
 }
 
-pub(crate) fn meta(s: &Schedule) -> &'static str {
-    match s {
-        Schedule::Webhook => "Webhook · results in a new chat each time",
-        _ => "Schedule · results in a new chat each time",
+/// The zones the editor offers beside this Mac's own: IANA id, name, and the label with its offset where the zone has
+/// no daylight saving to change it.
+pub(crate) const ZONES: [(&str, &str, &str); 11] = [
+    ("UTC", "UTC", "UTC"),
+    ("Asia/Ho_Chi_Minh", "Vietnam", "Vietnam (UTC+7)"),
+    ("Asia/Singapore", "Singapore", "Singapore (UTC+8)"),
+    ("Asia/Tokyo", "Japan", "Japan (UTC+9)"),
+    ("Asia/Kolkata", "India", "India (UTC+5:30)"),
+    ("Australia/Sydney", "Sydney", "Sydney"),
+    ("Europe/London", "London", "London"),
+    ("Europe/Berlin", "Berlin", "Berlin"),
+    ("America/New_York", "New York", "New York"),
+    ("America/Chicago", "Chicago", "Chicago"),
+    ("America/Los_Angeles", "Los Angeles", "Los Angeles"),
+];
+
+/// "Vietnam" for a zone the editor offers; any other IANA id by its city.
+pub(crate) fn zone_name(id: &str) -> String {
+    match ZONES.iter().find(|(z, ..)| *z == id) {
+        Some((_, name, _)) => name.to_string(),
+        None => id.rsplit('/').next().unwrap_or(id).replace('_', " "),
+    }
+}
+
+/// What the zone field shows: "Vietnam (UTC+7)", or "This Mac" for a wake on pocketd's own clock.
+pub(crate) fn zone_label(id: &str) -> String {
+    match ZONES.iter().find(|(z, ..)| *z == id) {
+        _ if id.is_empty() => "This Mac".into(),
+        Some((_, _, label)) => label.to_string(),
+        None => zone_name(id),
+    }
+}
+
+/// "Schedule · Vietnam time", or just "Schedule" on pocketd's own clock.
+pub(crate) fn meta(a: &Automation) -> String {
+    let kind = if a.schedule == Schedule::Webhook { "Webhook" } else { "Schedule" };
+    match a.time_zone.as_str() {
+        "" => format!("{kind} · results in a new chat each time"),
+        zone => format!("{kind} · {} time · results in a new chat each time", zone_name(zone)),
     }
 }
 
@@ -33,6 +68,15 @@ where
         true => s[..1].to_lowercase() + &s[1..],
         false => s,
     }
+}
+
+/// "Next run tomorrow 09:00"; in a zone of its own the clock is this Mac's, so the line says so.
+pub(crate) fn next_run_line<Tz: TimeZone>(at: i64, now: i64, tz: &Tz, zoned: bool) -> String
+where
+    Tz::Offset: Display,
+{
+    let line = format!("Next run {}", in_line(at, now, tz));
+    if zoned { format!("{line} on this Mac's clock.") } else { format!("{line}.") }
 }
 
 /// "Done today 09:00 · next tomorrow 09:00", or "Not woken yet" before its first run.
@@ -91,6 +135,7 @@ pub(crate) fn draft_of(a: &Automation) -> AutomationDraft {
         model: a.model.clone(),
         effort: a.effort.clone(),
         bot_id: String::new(),
+        time_zone: a.time_zone.clone(),
     }
 }
 
@@ -102,7 +147,7 @@ pub(crate) fn duplicate(a: &Automation) -> Option<AutomationDraft> {
 
 /// What a schedule saves: a new wake of `bot`, or `editing` on the new schedule. A wake still named for its old
 /// schedule takes the new one's name.
-pub(crate) fn schedule_draft(bot: &BotInfo, editing: Option<&Automation>, schedule: Schedule) -> Result<AutomationDraft, String> {
+pub(crate) fn schedule_draft(bot: &BotInfo, editing: Option<&Automation>, schedule: Schedule, zone: &str) -> Result<AutomationDraft, String> {
     if editing.is_none() && bot.project.is_empty() {
         return Err(format!("{} has no project, so a schedule has nowhere to run.", bot.name));
     }
@@ -110,7 +155,7 @@ pub(crate) fn schedule_draft(bot: &BotInfo, editing: Option<&Automation>, schedu
     let draft = match editing {
         Some(a) => {
             let name = if a.name == title(&a.schedule) { name } else { a.name.clone() };
-            AutomationDraft { name, schedule, ..draft_of(a) }
+            AutomationDraft { name, schedule, time_zone: zone.into(), ..draft_of(a) }
         }
         None => AutomationDraft {
             id: None,
@@ -126,6 +171,7 @@ pub(crate) fn schedule_draft(bot: &BotInfo, editing: Option<&Automation>, schedu
             model: String::new(),
             effort: String::new(),
             bot_id: bot.id.clone(),
+            time_zone: zone.into(),
         },
     };
     draft.problem().map_or(Ok(draft), |p| Err(p.to_string()))
@@ -166,7 +212,33 @@ mod tests {
         assert_eq!(title(&weekdays()), "Weekdays at 09:00");
         assert_eq!(title(&Schedule::Interval { every_min: 30 }), "Every 30 minutes");
         assert_eq!(title(&Schedule::Webhook), "When its webhook is called");
-        assert_eq!(meta(&Schedule::Webhook), "Webhook · results in a new chat each time");
+        assert_eq!(meta(&wake(Schedule::Webhook)), "Webhook · results in a new chat each time");
+    }
+
+    #[test]
+    fn a_wake_in_a_time_zone_names_it_in_its_line_and_one_on_pocketds_clock_does_not() {
+        let vietnam = Automation { time_zone: "Asia/Ho_Chi_Minh".into(), ..wake(weekdays()) };
+        assert_eq!(meta(&vietnam), "Schedule · Vietnam time · results in a new chat each time");
+        let other = Automation { time_zone: "America/Argentina/Buenos_Aires".into(), ..wake(weekdays()) };
+        assert_eq!(meta(&other), "Schedule · Buenos Aires time · results in a new chat each time");
+        assert_eq!(meta(&wake(weekdays())), "Schedule · results in a new chat each time");
+        assert_eq!((zone_label("Asia/Ho_Chi_Minh"), zone_label(""), zone_label("Europe/Paris")), ("Vietnam (UTC+7)".into(), "This Mac".into(), "Paris".into()));
+    }
+
+    #[test]
+    fn the_next_run_is_told_on_this_macs_clock() {
+        assert_eq!(next_run_line(at(3, 9), at(2, 12), &tz(), false), "Next run tomorrow 09:00.");
+        assert_eq!(next_run_line(at(3, 2), at(2, 12), &tz(), true), "Next run tomorrow 02:00 on this Mac's clock.");
+    }
+
+    #[test]
+    fn a_schedule_saves_in_the_zone_picked_and_an_edit_can_change_it() {
+        let d = schedule_draft(&bot(), None, weekdays(), "Asia/Ho_Chi_Minh").unwrap();
+        assert_eq!(d.time_zone, "Asia/Ho_Chi_Minh");
+        let kept = Automation { time_zone: "Asia/Tokyo".into(), ..wake(weekdays()) };
+        assert_eq!(schedule_draft(&bot(), Some(&kept), weekdays(), "Asia/Tokyo").unwrap().time_zone, "Asia/Tokyo");
+        assert_eq!(schedule_draft(&bot(), Some(&kept), weekdays(), "").unwrap().time_zone, "");
+        assert_eq!(duplicate(&kept).unwrap().time_zone, "Asia/Tokyo");
     }
 
     #[test]
@@ -198,7 +270,7 @@ mod tests {
 
     #[test]
     fn a_new_schedule_is_a_claude_wake_of_the_bot_in_its_project_told_to_do_its_job() {
-        let d = schedule_draft(&bot(), None, weekdays()).unwrap();
+        let d = schedule_draft(&bot(), None, weekdays(), "").unwrap();
         assert_eq!((d.id, d.bot_id.as_str(), d.folder.as_str(), d.provider.as_str()), (None, "bot_ci", "/app", "claude"));
         assert_eq!((d.name.as_str(), d.prompt.as_str()), ("Weekdays at 09:00", "You woke on your schedule. Do your job as your soul says."));
     }
@@ -206,29 +278,29 @@ mod tests {
     #[test]
     fn an_edited_schedule_keeps_its_wake_and_takes_the_new_name_unless_it_was_renamed() {
         let fridays = Schedule::Days { days: vec![5], time: "17:00".into() };
-        let d = schedule_draft(&bot(), Some(&wake(weekdays())), fridays.clone()).unwrap();
+        let d = schedule_draft(&bot(), Some(&wake(weekdays())), fridays.clone(), "").unwrap();
         assert_eq!((d.id.as_deref(), d.name.as_str(), d.prompt.as_str(), d.bot_id.as_str()), (Some("au1"), "Fridays at 17:00", "Do your job.", ""));
         let named = Automation { name: "Morning check".into(), ..wake(weekdays()) };
-        assert_eq!(schedule_draft(&bot(), Some(&named), fridays).unwrap().name, "Morning check");
+        assert_eq!(schedule_draft(&bot(), Some(&named), fridays, "").unwrap().name, "Morning check");
     }
 
     #[test]
     fn a_schedule_needs_a_project_a_day_and_a_time() {
         let none = BotInfo { project: String::new(), ..bot() };
-        assert_eq!(schedule_draft(&none, None, weekdays()).unwrap_err(), "CI Watch has no project, so a schedule has nowhere to run.");
+        assert_eq!(schedule_draft(&none, None, weekdays(), "").unwrap_err(), "CI Watch has no project, so a schedule has nowhere to run.");
         let no_days = Schedule::Days { days: vec![], time: "09:00".into() };
-        assert_eq!(schedule_draft(&bot(), None, no_days).unwrap_err(), "Pick at least one day");
+        assert_eq!(schedule_draft(&bot(), None, no_days, "").unwrap_err(), "Pick at least one day");
         let bad_time = Schedule::Days { days: vec![1], time: "9am".into() };
-        assert_eq!(schedule_draft(&bot(), None, bad_time).unwrap_err(), "Set a time as HH:MM");
+        assert_eq!(schedule_draft(&bot(), None, bad_time, "").unwrap_err(), "Set a time as HH:MM");
     }
 
     #[test]
     fn a_wake_keeps_its_folder_when_its_bot_has_lost_its_project() {
         let lost = BotInfo { project: String::new(), ..bot() };
         let a = wake(weekdays());
-        let d = schedule_draft(&lost, Some(&a), Schedule::Days { days: vec![5], time: "17:00".into() }).unwrap();
+        let d = schedule_draft(&lost, Some(&a), Schedule::Days { days: vec![5], time: "17:00".into() }, "").unwrap();
         assert_eq!(d.folder, a.folder);
-        assert!(schedule_draft(&lost, None, weekdays()).is_err());
+        assert!(schedule_draft(&lost, None, weekdays(), "").is_err());
     }
 
     #[test]

@@ -5,12 +5,14 @@ use crate::automations::logic::{DAYS, DEFAULT_TIME, WEEK};
 use crate::bots::soul::settings::TICKET_WAKES;
 use crate::bots::wakes::Wake;
 use crate::bots::wakes::form::{Form, Kind};
-use crate::bots::wakes::logic::{schedule_draft, title};
+use crate::bots::wakes::logic::{ZONES, schedule_draft, title, zone_label};
 use crate::desktop::Desktop;
 use crate::desktop::chrome::Overlay;
 use crate::modals::form::footer;
+use crate::util::now_ms;
 use agents::automations::{Automation, AutomationDraft, Schedule};
 use agents::bots::{BotInfo, BotPatch};
+use chrono::Local;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -31,6 +33,7 @@ pub(crate) struct WakeEditor {
     form: Form,
     bot: BotInfo,
     editing: Option<Automation>,
+    zone_open: bool,
     _subs: Vec<Subscription>,
 }
 
@@ -45,7 +48,7 @@ impl WakeEditor {
             }
             cx.notify();
         })];
-        Self { time, form: Form::default(), bot: BotInfo::default(), editing: None, _subs: subs }
+        Self { time, form: Form::default(), bot: BotInfo::default(), editing: None, zone_open: false, _subs: subs }
     }
 
     pub(crate) fn reset(&mut self, bot: BotInfo, editing: Option<Automation>, ticket: bool, window: &mut Window, cx: &mut Context<Self>) {
@@ -54,7 +57,7 @@ impl WakeEditor {
             Some(Schedule::Days { time, .. }) => time.clone(),
             _ => DEFAULT_TIME.to_string(),
         };
-        (self.bot, self.editing) = (bot, editing);
+        (self.bot, self.editing, self.zone_open) = (bot, editing, false);
         self.time.update(cx, |s, cx| {
             s.set_value(time, window, cx);
             s.focus(window, cx);
@@ -68,7 +71,7 @@ impl WakeEditor {
 
     fn schedule_draft(&self, cx: &App) -> Result<AutomationDraft, String> {
         let schedule = self.form.schedule(&self.time(cx)).ok_or_else(String::new)?;
-        schedule_draft(&self.bot, self.editing.as_ref(), schedule)
+        schedule_draft(&self.bot, self.editing.as_ref(), schedule, &self.form.zone)
     }
 
     fn save(&mut self, cx: &mut Context<Self>) {
@@ -124,9 +127,61 @@ impl WakeEditor {
             .flex_col()
             .gap(px(16.))
             .child(field("Days", div().flex().gap(px(4.)).children(days)))
-            .child(field("Time", ui::field_box().w(px(92.)).child(Input::new(&self.time).appearance(false).flex_1().mx(px(-10.)))))
+            .child(
+                div()
+                    .flex()
+                    .gap(px(10.))
+                    .child(
+                        div()
+                            .flex_none()
+                            .w(px(92.))
+                            .child(field("Time", ui::field_box().child(Input::new(&self.time).appearance(false).flex_1().mx(px(-10.))))),
+                    )
+                    .child(div().flex_1().min_w_0().child(field("Time zone", self.zone_field(cx)))),
+            )
+            .children(self.next_run().map(note))
             .child(note(format!("If This Mac is asleep at {time}, the run starts when it wakes.")))
             .children(problem.map(|p| div().text_size(px(12.)).text_color(FAILED_TEXT).child(p)))
+    }
+
+    fn zone_field(&self, cx: &mut Context<Self>) -> Div {
+        let open = self.zone_open;
+        let trigger = ui::popover_trigger(
+            ui::field_box()
+                .id("wake-zone")
+                .cursor_pointer()
+                .child(div().flex_1().min_w_0().truncate().text_size(px(13.)).text_color(TEXT).child(zone_label(&self.form.zone)))
+                .child(icon("chevron-down", 12., TEXT_4)),
+            open,
+            cx.listener(|this, _: &MouseDownEvent, _, cx| {
+                this.zone_open = true;
+                cx.notify();
+            }),
+        );
+        let options = std::iter::once(("", "This Mac")).chain(ZONES.iter().map(|(id, _, label)| (*id, *label)));
+        let rows = options.enumerate().map(|(i, (id, label))| {
+            ui::pick_row(("wake-zone-row", i), self.form.zone == id, None::<Div>, div().child(label), None).on_click(cx.listener(
+                move |this, _: &ClickEvent, _, cx| {
+                    this.form.zone = id.to_string();
+                    this.zone_open = false;
+                    cx.notify();
+                },
+            ))
+        });
+        let menu = ui::pop(div().occlude().w(px(220.)).max_h(px(260.)).p(px(5.)).flex().flex_col().overflow_hidden().children(rows)).on_mouse_down_out(
+            cx.listener(|this, _: &MouseDownEvent, _, cx| {
+                this.zone_open = false;
+                cx.notify();
+            }),
+        );
+        div().relative().child(trigger).children(open.then(|| ui::dropdown(42., ui::menu_in("wake-zone-in", menu))))
+    }
+
+    /// When the wake runs next, on this Mac's clock: pocketd knows its zone's rules, this app does not.
+    fn next_run(&self) -> Option<String> {
+        let at = self.editing.as_ref().filter(|a| a.enabled && a.next_run_at > 0 && self.form.zone == a.time_zone)?.next_run_at;
+        let when = crate::bots::wakes::logic::next_run_line(at, now_ms(), &Local, !self.form.zone.is_empty());
+        Some(when)
     }
 
     fn webhook_body(&self, cx: &mut Context<Self>) -> Div {

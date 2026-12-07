@@ -134,7 +134,7 @@ func load(db *sql.DB) (f File, nextAuto, nextRun int64, err error) {
 	f.Version = Version
 	rows, err := db.Query(`SELECT a.id, COALESCE(a.tree, p.path), a.name, a.prompt, a.provider, a.schedule, a.enabled, a.next_run_at, a.access, a.new_worktree,
 		a.base, a.model, a.effort, a.created_by, a.bound, a.webhook, a.webhook_secret, a.webhook_token,
-		a.bot_id, a.created_by_bot, a.enabled_by, a.enabled_at, a.position
+		a.bot_id, a.created_by_bot, a.enabled_by, a.enabled_at, a.time_zone, a.position
 		FROM automations a JOIN projects p ON p.id = a.project_id ORDER BY a.position`)
 	if err != nil {
 		return f, 0, 0, err
@@ -146,7 +146,7 @@ func load(db *sql.DB) (f File, nextAuto, nextRun int64, err error) {
 		var pos int64
 		if err := rows.Scan(&a.ID, &a.Folder, &a.Name, &a.Prompt, &a.Provider, &schedule, &a.Enabled, &a.NextRunAt, &a.Access, &a.NewWorktree,
 			&a.Base, &a.Model, &a.Effort, &a.CreatedBy, &a.Bound, &a.Webhook, &a.WebhookSecret, &a.WebhookToken,
-			&a.BotID, &a.CreatedByBot, &a.EnabledBy, &a.EnabledAt, &pos); err != nil {
+			&a.BotID, &a.CreatedByBot, &a.EnabledBy, &a.EnabledAt, &a.TimeZone, &pos); err != nil {
 			return f, 0, 0, err
 		}
 		if err := json.Unmarshal([]byte(schedule), &a.Schedule); err != nil {
@@ -356,10 +356,10 @@ func insert(tx *sql.Tx, files registry.File, a proto.Automation, pos int64) erro
 		return err
 	}
 	_, err = tx.Exec(`INSERT INTO automations (id, project_id, tree, name, prompt, provider, schedule, enabled, next_run_at, access, new_worktree,
-		base, model, effort, created_by, bound, webhook, webhook_secret, webhook_token, bot_id, created_by_bot, enabled_by, enabled_at, position)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		base, model, effort, created_by, bound, webhook, webhook_secret, webhook_token, bot_id, created_by_bot, enabled_by, enabled_at, time_zone, position)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		a.ID, id, tree, a.Name, a.Prompt, a.Provider, scheduleJSON(a.Schedule), a.Enabled, a.NextRunAt, a.Access, a.NewWorktree,
-		a.Base, a.Model, a.Effort, a.CreatedBy, a.Bound, a.Webhook, a.WebhookSecret, a.WebhookToken, a.BotID, a.CreatedByBot, a.EnabledBy, a.EnabledAt, pos)
+		a.Base, a.Model, a.Effort, a.CreatedBy, a.Bound, a.Webhook, a.WebhookSecret, a.WebhookToken, a.BotID, a.CreatedByBot, a.EnabledBy, a.EnabledAt, a.TimeZone, pos)
 	return err
 }
 
@@ -376,10 +376,10 @@ func update(tx *sql.Tx, files registry.File, a proto.Automation, was string) err
 	}
 	_, err := tx.Exec(`UPDATE automations SET name = ?, prompt = ?, provider = ?, schedule = ?, enabled = ?, next_run_at = ?, access = ?, new_worktree = ?,
 		base = ?, model = ?, effort = ?, created_by = ?, bound = ?, webhook = ?, webhook_secret = ?, webhook_token = ?,
-		bot_id = ?, created_by_bot = ?, enabled_by = ?, enabled_at = ? WHERE id = ?`,
+		bot_id = ?, created_by_bot = ?, enabled_by = ?, enabled_at = ?, time_zone = ? WHERE id = ?`,
 		a.Name, a.Prompt, a.Provider, scheduleJSON(a.Schedule), a.Enabled, a.NextRunAt, a.Access, a.NewWorktree,
 		a.Base, a.Model, a.Effort, a.CreatedBy, a.Bound, a.Webhook, a.WebhookSecret, a.WebhookToken,
-		a.BotID, a.CreatedByBot, a.EnabledBy, a.EnabledAt, a.ID)
+		a.BotID, a.CreatedByBot, a.EnabledBy, a.EnabledAt, a.TimeZone, a.ID)
 	return err
 }
 
@@ -391,6 +391,9 @@ func scheduleJSON(s proto.Schedule) string {
 func nextRunAt(a proto.Automation, now time.Time) int64 {
 	if !a.Enabled || a.Schedule.Kind == "webhook" {
 		return 0
+	}
+	if loc := a.Location(); loc != nil {
+		now = now.In(loc)
 	}
 	return nextAfter(a.Schedule, now).UnixMilli()
 }

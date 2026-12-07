@@ -274,6 +274,7 @@ mod tests {
             webhook: false,
             webhook_url: String::new(),
             bot_id: String::new(),
+            time_zone: String::new(),
         }
     }
 

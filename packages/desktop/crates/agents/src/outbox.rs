@@ -539,6 +539,7 @@ mod tests {
             model: String::new(),
             effort: String::new(),
             bot_id: String::new(),
+            time_zone: String::new(),
         };
         out.automation_save(draft);
         out.automation_enable("au1", false);
