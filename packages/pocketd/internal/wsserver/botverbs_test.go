@@ -56,6 +56,34 @@ func TestBotUpdateWithAllToolsClearsTheToolList(t *testing.T) {
 	}
 }
 
+// botWakes replaces the bot's hand-off rules; a rule for a bot that isn't here or for the bot itself is refused.
+func TestBotUpdateSetsTheHandOffRulesAndRefusesOnesItCannotKeep(t *testing.T) {
+	h := newBotsHost(t)
+	h.ask("c1", map[string]any{"type": "bot.create", "name": "CI Watch"})
+	h.ask("c2", map[string]any{"type": "bot.create", "name": "Dep Review"})
+	ci, dep := h.bot("CI Watch"), h.bot("Dep Review")
+	rule := func(from string) map[string]any {
+		return map[string]any{"botWakes": []map[string]any{{"from": from, "about": "a failing test", "answerWithinHours": 24, "enabled": true}}}
+	}
+	if m := h.ask("u1", map[string]any{"type": "bot.update", "botId": ci.ID, "patch": rule(dep.ID)}); m["type"] != "ack" {
+		t.Fatalf("a rule = %v", m)
+	}
+	if got := h.bot("CI Watch").BotWakes; len(got) != 1 || got[0].From != dep.ID || !got[0].Enabled || got[0].AnswerWithinHours != 24 {
+		t.Fatalf("rules = %+v", got)
+	}
+	for _, from := range []string{ci.ID, "bot_gone"} {
+		if m := h.ask("u2", map[string]any{"type": "bot.update", "botId": ci.ID, "patch": rule(from)}); m["type"] != "error" {
+			t.Fatalf("a rule from %s = %v", from, m)
+		}
+	}
+	if m := h.ask("u3", map[string]any{"type": "bot.update", "botId": ci.ID, "patch": map[string]any{"botWakes": []any{}}}); m["type"] != "ack" {
+		t.Fatalf("no rules = %v", m)
+	}
+	if got := h.bot("CI Watch").BotWakes; len(got) != 0 {
+		t.Fatalf("rules = %+v", got)
+	}
+}
+
 // A bot made from a one-member template takes that member's soul (after the job), skills, model, access and tools;
 // a template of more members is provenance only.
 func TestABotFromAOneMemberTemplateTakesItsMembersSoulSkillsAndSettings(t *testing.T) {

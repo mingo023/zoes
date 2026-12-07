@@ -203,7 +203,7 @@ func (s *Server) updateBot(m proto.ClientMessage) error {
 	}
 	patch := botstore.BotPatch{Name: p.Name, Model: p.Model, Effort: p.Effort, Access: p.Access,
 		GitHubIdentity: p.GitHubIdentity, Avatar: p.Avatar, Tools: p.Tools, DisallowedTools: p.DisallowedTools,
-		Askers: p.Askers, Paused: p.Paused, CodeWork: p.CodeWork, OpenAtOnce: p.OpenAtOnce, QuietTicketChanges: p.TicketQuiet, TicketOnlyFound: p.TicketOnlyFound}
+		Askers: p.Askers, Paused: p.Paused, CodeWork: p.CodeWork, OpenAtOnce: p.OpenAtOnce, QuietTicketChanges: p.TicketQuiet, TicketOnlyFound: p.TicketOnlyFound, BotWakes: storeBotWakes(p.BotWakes)}
 	if p.AllTools {
 		every := []string(nil) // a pointer to no list: every built-in tool
 		patch.Tools = &every

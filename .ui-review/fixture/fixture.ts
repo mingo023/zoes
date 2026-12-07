@@ -1681,7 +1681,7 @@ if (BOTS_V2 && process.env.FIXTURE_BOTS) {
   RUNS.unshift(run("r9", "au7", "succeeded", 3 * 60, "Weekdays 09:00", "Checked the release branch; nothing to do.", 4));
   const android = repoPath("app-android");
   BOT_LIST = [
-    { id: "bot_captain", name: "Release captain", project: android, template: "software-house", model: "opus", effort: "high", access: "full", githubIdentity: "app", terminalId: "fix", connectors: ["linear"], avatar: "face:mascot:sage", codeWork: "queued", openAtOnce: 4, ticketQuiet: ["closed"], ticketOnlyFound: true, createdAt: now - 2 * 86_400_000 },
+    { id: "bot_captain", name: "Release captain", project: android, template: "software-house", model: "opus", effort: "high", access: "full", githubIdentity: "app", terminalId: "fix", connectors: ["linear"], avatar: "face:mascot:sage", codeWork: "queued", openAtOnce: 4, ticketQuiet: ["closed"], ticketOnlyFound: true, botWakes: [{ from: "bot_dev", about: "a test that fails after a bump", answerWithinHours: 24, enabled: true }], createdAt: now - 2 * 86_400_000 },
     { id: "bot_dev", name: "Dev", project: android, template: "software-house", access: "full", avatar: "face:dots:plum", createdAt: now - 2 * 86_400_000 + 1 },
     { id: "bot_qa", name: "QA", project: android, template: "software-house", access: "full", avatar: "face:squint:slate", createdAt: now - 2 * 86_400_000 + 2 },
     { id: "bot_planner", name: "Planner", project: repoPath("app-ios"), access: "auto", terminalId: "ios-pm", avatar: "face:round:teal", codeWork: "never", createdAt: now - 86_400_000 },

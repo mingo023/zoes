@@ -1,3 +1,18 @@
+/// A bot's rule for taking hand-offs: the bot `from` hands it work `about`, and wants an answer within `answerWithinHours`.
+public struct BotWake: Codable, Hashable, Sendable {
+    public var from: String
+    public var about: String
+    public var answerWithinHours: Int
+    public var enabled: Bool
+
+    public init(from: String, about: String, answerWithinHours: Int, enabled: Bool) {
+        self.from = from
+        self.about = about
+        self.answerWithinHours = answerWithinHours
+        self.enabled = enabled
+    }
+}
+
 /// A bot: a named agent with its own soul, memory and mode. `project` is the project's path, nil for a bot of no
 /// project. `access` is its mode (ask, edits, auto, full); `terminalId` its home chat; `avatar` an emoji, nil for its
 /// initials; `firstRun` true until its first-run setup is done.
@@ -24,13 +39,15 @@ public struct BotInfo: Codable, Hashable, Sendable, Identifiable {
     public var ticketQuiet: [String]?
     /// The ticket wake keeps a run that found nothing out of the Home chat.
     public var ticketOnlyFound: Bool?
+    /// The bots whose hand-offs it takes.
+    public var botWakes: [BotWake]?
 
     public init(
         id: String, name: String, project: String? = nil, template: String? = nil, model: String? = nil,
         effort: String? = nil, access: String, githubIdentity: String? = nil, paused: Bool? = nil,
         terminalId: String? = nil, avatar: String? = nil, firstRun: Bool? = nil, createdAt: Int,
         connectors: [String]? = nil, codeWork: String? = nil, openAtOnce: Int? = nil,
-        ticketQuiet: [String]? = nil, ticketOnlyFound: Bool? = nil
+        ticketQuiet: [String]? = nil, ticketOnlyFound: Bool? = nil, botWakes: [BotWake]? = nil
     ) {
         self.id = id
         self.name = name
@@ -50,6 +67,7 @@ public struct BotInfo: Codable, Hashable, Sendable, Identifiable {
         self.openAtOnce = openAtOnce
         self.ticketQuiet = ticketQuiet
         self.ticketOnlyFound = ticketOnlyFound
+        self.botWakes = botWakes
     }
 }
 
@@ -108,12 +126,15 @@ public struct BotPatch: Codable, Hashable, Sendable {
     public var openAtOnce: Int?
     public var ticketQuiet: [String]?
     public var ticketOnlyFound: Bool?
+    /// Replaces the whole list of hand-off rules.
+    public var botWakes: [BotWake]?
 
     public init(
         name: String? = nil, project: String? = nil, model: String? = nil, effort: String? = nil, access: String? = nil,
         githubIdentity: String? = nil, avatar: String? = nil, paused: Bool? = nil, askers: [String]? = nil,
         tools: [String]? = nil, allTools: Bool? = nil, disallowedTools: [String]? = nil,
-        codeWork: String? = nil, openAtOnce: Int? = nil, ticketQuiet: [String]? = nil, ticketOnlyFound: Bool? = nil
+        codeWork: String? = nil, openAtOnce: Int? = nil, ticketQuiet: [String]? = nil, ticketOnlyFound: Bool? = nil,
+        botWakes: [BotWake]? = nil
     ) {
         self.name = name
         self.project = project
@@ -131,6 +152,7 @@ public struct BotPatch: Codable, Hashable, Sendable {
         self.openAtOnce = openAtOnce
         self.ticketQuiet = ticketQuiet
         self.ticketOnlyFound = ticketOnlyFound
+        self.botWakes = botWakes
     }
 }
 

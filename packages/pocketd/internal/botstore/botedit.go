@@ -14,6 +14,7 @@ type BotPatch struct {
 	Tools, DisallowedTools, Askers, QuietTicketChanges                     *[]string
 	Paused, TicketOnlyFound                                                *bool
 	OpenAtOnce                                                             *int
+	BotWakes                                                               *[]BotWake
 }
 
 // noJob is a starter soul's first paragraph when the owner gave no job.
@@ -41,6 +42,13 @@ func (s *Store) UpdateBot(id string, p BotPatch) (Bot, error) {
 		if b, err = patched(old, p); err != nil {
 			return err
 		}
+		if p.BotWakes != nil {
+			for _, w := range b.BotWakes {
+				if _, err := s.Bot(w.From); err != nil {
+					return fmt.Errorf("hand-off rule: %w", err)
+				}
+			}
+		}
 		var taken bool
 		if err := s.db.QueryRow(`SELECT EXISTS (SELECT 1 FROM bots WHERE host = ? AND name = ? COLLATE NOCASE AND id <> ?)`,
 			b.Host, b.Name, b.ID).Scan(&taken); err != nil {
@@ -49,9 +57,9 @@ func (s *Store) UpdateBot(id string, p BotPatch) (Bot, error) {
 		if taken {
 			return ErrNameTaken
 		}
-		return updateOne(s.db, `UPDATE bots SET name = ?, project_id = ?, model = ?, effort = ?, tools = ?, disallowed_tools = ?, access = ?, github_identity = ?, askers = ?, avatar = ?, paused = ?, code_work = ?, open_at_once = ?, ticket_quiet = ?, ticket_only_found = ? WHERE id = ?`,
+		return updateOne(s.db, `UPDATE bots SET name = ?, project_id = ?, model = ?, effort = ?, tools = ?, disallowed_tools = ?, access = ?, github_identity = ?, askers = ?, avatar = ?, paused = ?, code_work = ?, open_at_once = ?, ticket_quiet = ?, ticket_only_found = ?, bot_wakes = ? WHERE id = ?`,
 			b.Name, null(b.Project), null(b.Model), b.Effort, nullList(b.Tools), jsonList(b.DisallowedTools), b.Access,
-			null(b.GitHubIdentity), jsonList(b.Askers), b.Avatar, b.Paused, b.CodeWork, b.OpenAtOnce, jsonList(b.QuietTicketChanges), b.TicketOnlyFound, b.ID)
+			null(b.GitHubIdentity), jsonList(b.Askers), b.Avatar, b.Paused, b.CodeWork, b.OpenAtOnce, jsonList(b.QuietTicketChanges), b.TicketOnlyFound, jsonBotWakes(b.BotWakes), b.ID)
 	})
 	if err != nil {
 		return Bot{}, err
@@ -80,6 +88,9 @@ func patched(b Bot, p BotPatch) (Bot, error) {
 	}
 	if p.TicketOnlyFound != nil {
 		b.TicketOnlyFound = *p.TicketOnlyFound
+	}
+	if p.BotWakes != nil {
+		b.BotWakes = *p.BotWakes
 	}
 	b.Name = strings.TrimSpace(b.Name)
 	return b, checkBot(b)
@@ -112,5 +123,5 @@ func checkBot(b Bot) error {
 	if !slices.Contains([]string{"", IdentityApp, IdentityOwner}, b.GitHubIdentity) {
 		return fmt.Errorf("%q isn't a GitHub identity", b.GitHubIdentity)
 	}
-	return nil
+	return checkBotWakes(b)
 }

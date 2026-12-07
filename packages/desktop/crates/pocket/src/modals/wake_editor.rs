@@ -1,11 +1,11 @@
-//! The wake editor: one dialog for a bot's four kinds of wake. A schedule saves as an automation and the ticket
-//! changes as the bot's `ticketQuiet`; a webhook or a hand-off is made by the bot itself, from its chat.
+//! The wake editor: one dialog for a bot's four kinds of wake. A schedule or a webhook saves as an automation, the ticket
+//! changes as the bot's `ticketQuiet` and a hand-off as one of the bot's `botWakes`.
 
 use crate::automations::logic::{DAYS, DEFAULT_TIME, WEEK};
 use crate::bots::soul::settings::TICKET_WAKES;
 use crate::bots::wakes::Wake;
 use crate::bots::wakes::form::{Form, Kind};
-use crate::bots::wakes::logic::{ZONES, schedule_draft, title, zone_label};
+use crate::bots::wakes::logic::{ANSWER_HOURS, ZONES, hours_label, rule_patch, schedule_draft, senders, title, zone_label};
 use crate::desktop::Desktop;
 use crate::desktop::chrome::Overlay;
 use crate::modals::form::footer;
@@ -28,12 +28,23 @@ pub(crate) enum WakeEditorEvent {
     Patch(String, BotPatch),
 }
 
+/// The dropdown that is open.
+#[derive(Clone, Copy, PartialEq)]
+enum Drop {
+    Zone,
+    Sender,
+    Hours,
+}
+
 pub(crate) struct WakeEditor {
     time: Entity<InputState>,
+    about: Entity<InputState>,
     form: Form,
     bot: BotInfo,
     editing: Option<Automation>,
-    zone_open: bool,
+    /// The bots a hand-off rule may be for, as (id, name).
+    senders: Vec<(String, String)>,
+    open: Option<Drop>,
     _subs: Vec<Subscription>,
 }
 
@@ -42,26 +53,60 @@ impl EventEmitter<WakeEditorEvent> for WakeEditor {}
 impl WakeEditor {
     pub(crate) fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let time = cx.new(|cx| InputState::new(window, cx).placeholder("09:00"));
-        let subs = vec![cx.subscribe(&time, |this, _, ev: &InputEvent, cx| {
-            if let InputEvent::PressEnter { .. } = ev {
-                this.save(cx);
-            }
-            cx.notify();
-        })];
-        Self { time, form: Form::default(), bot: BotInfo::default(), editing: None, zone_open: false, _subs: subs }
+        let about = cx.new(|cx| InputState::new(window, cx).placeholder("What it hands off"));
+        let subs = [&time, &about]
+            .map(|input| {
+                cx.subscribe(input, |this, _, ev: &InputEvent, cx| {
+                    if let InputEvent::PressEnter { .. } = ev {
+                        this.save(cx);
+                    }
+                    cx.notify();
+                })
+            })
+            .into();
+        Self { time, about, form: Form::default(), bot: BotInfo::default(), editing: None, senders: Vec::new(), open: None, _subs: subs }
     }
 
-    pub(crate) fn reset(&mut self, bot: BotInfo, editing: Option<Automation>, ticket: bool, window: &mut Window, cx: &mut Context<Self>) {
-        self.form = Form::new(&bot, editing.as_ref(), ticket);
+    pub(crate) fn reset(
+        &mut self,
+        bot: BotInfo,
+        editing: Option<Automation>,
+        form: Form,
+        senders: Vec<(String, String)>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let time = match editing.as_ref().map(|a| &a.schedule) {
             Some(Schedule::Days { time, .. }) => time.clone(),
             _ => DEFAULT_TIME.to_string(),
         };
-        (self.bot, self.editing, self.zone_open) = (bot, editing, false);
+        self.form = form;
+        (self.bot, self.editing, self.senders, self.open) = (bot, editing, senders, None);
+        let about = self.form.about.clone();
+        self.about.update(cx, |s, cx| s.set_value(about, window, cx));
         self.time.update(cx, |s, cx| {
             s.set_value(time, window, cx);
             s.focus(window, cx);
         });
+        cx.notify();
+    }
+
+    pub(crate) fn capture_tab(&mut self, kind: Kind, cx: &mut Context<Self>) {
+        self.form.kind = kind;
+        cx.notify();
+    }
+
+    /// Opens the time zone list, or the sender list.
+    pub(crate) fn capture_open(&mut self, zone: bool, cx: &mut Context<Self>) {
+        self.open = Some(if zone { Drop::Zone } else { Drop::Sender });
+        cx.notify();
+    }
+
+    /// The Bot tab filled in: the first sender and an About.
+    pub(crate) fn capture_rule(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.form.kind = Kind::Bot;
+        self.form.from = self.senders.first().map(|(id, _)| id.clone()).unwrap_or_default();
+        self.about.update(cx, |s, cx| s.set_value("a test that fails after a bump", window, cx));
         cx.notify();
     }
 
@@ -70,22 +115,33 @@ impl WakeEditor {
     }
 
     fn schedule_draft(&self, cx: &App) -> Result<AutomationDraft, String> {
-        let schedule = self.form.schedule(&self.time(cx)).ok_or_else(String::new)?;
+        let schedule = match self.form.kind {
+            Kind::Webhook => Schedule::Webhook,
+            _ => self.form.schedule(&self.time(cx)).ok_or_else(String::new)?,
+        };
         schedule_draft(&self.bot, self.editing.as_ref(), schedule, &self.form)
+    }
+
+    fn rule_patch(&self, cx: &App) -> Result<BotPatch, String> {
+        rule_patch(&self.bot, &self.form.from, &self.about.read(cx).value(), self.form.hours)
     }
 
     fn save(&mut self, cx: &mut Context<Self>) {
         match self.form.kind {
-            Kind::Schedule => {
+            Kind::Schedule | Kind::Webhook => {
                 if let Ok(draft) = self.schedule_draft(cx) {
                     cx.emit(WakeEditorEvent::Save(draft));
+                }
+            }
+            Kind::Bot => {
+                if let Ok(patch) = self.rule_patch(cx) {
+                    cx.emit(WakeEditorEvent::Patch(self.bot.id.clone(), patch));
                 }
             }
             Kind::Ticket => match self.form.ticket_patch(&self.bot) {
                 Some(patch) => cx.emit(WakeEditorEvent::Patch(self.bot.id.clone(), patch)),
                 None => cx.emit(WakeEditorEvent::Close),
             },
-            Kind::Webhook | Kind::Bot => {}
         }
     }
 
@@ -145,36 +201,64 @@ impl WakeEditor {
     }
 
     fn zone_field(&self, cx: &mut Context<Self>) -> Div {
-        let open = self.zone_open;
+        let options =
+            std::iter::once(("", "This Mac")).chain(ZONES.iter().map(|(id, _, label)| (*id, *label))).map(|(id, label)| (id.to_string(), label.to_string()));
+        self.pick_field(
+            "wake-zone",
+            Drop::Zone,
+            zone_label(&self.form.zone),
+            options.collect(),
+            &self.form.zone,
+            true,
+            |this, zone| this.form.zone = zone.into(),
+            cx,
+        )
+    }
+
+    /// A field that opens a list of (value, label) options, `selected` marked; `choose` takes the value picked. Without
+    /// `enabled` it only shows `current`.
+    #[expect(clippy::too_many_arguments, reason = "a dropdown is its id, state, options, selection and what a pick does")]
+    fn pick_field(
+        &self,
+        id: &'static str,
+        drop: Drop,
+        current: String,
+        options: Vec<(String, String)>,
+        selected: &str,
+        enabled: bool,
+        choose: fn(&mut Self, &str),
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let open = self.open == Some(drop);
+        let face = ui::field_box()
+            .id(id)
+            .child(div().flex_1().min_w_0().truncate().text_size(px(13.)).text_color(if enabled { TEXT } else { TEXT_2 }).child(current))
+            .when(enabled, |f| f.cursor_pointer().child(icon("chevron-down", 12., TEXT_4)));
+        if !enabled {
+            return div().child(face);
+        }
         let trigger = ui::popover_trigger(
-            ui::field_box()
-                .id("wake-zone")
-                .cursor_pointer()
-                .child(div().flex_1().min_w_0().truncate().text_size(px(13.)).text_color(TEXT).child(zone_label(&self.form.zone)))
-                .child(icon("chevron-down", 12., TEXT_4)),
+            face,
             open,
-            cx.listener(|this, _: &MouseDownEvent, _, cx| {
-                this.zone_open = true;
+            cx.listener(move |this, _: &MouseDownEvent, _, cx| {
+                this.open = Some(drop);
                 cx.notify();
             }),
         );
-        let options = std::iter::once(("", "This Mac")).chain(ZONES.iter().map(|(id, _, label)| (*id, *label)));
-        let rows = options.enumerate().map(|(i, (id, label))| {
-            ui::pick_row(("wake-zone-row", i), self.form.zone == id, None::<Div>, div().child(label), None).on_click(cx.listener(
-                move |this, _: &ClickEvent, _, cx| {
-                    this.form.zone = id.to_string();
-                    this.zone_open = false;
-                    cx.notify();
-                },
-            ))
+        let rows = options.into_iter().enumerate().map(|(i, (value, label))| {
+            ui::pick_row((id, i), selected == value, None::<Div>, div().child(label), None).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                choose(this, &value);
+                this.open = None;
+                cx.notify();
+            }))
         });
         let menu = ui::pop(div().occlude().w(px(220.)).max_h(px(260.)).p(px(5.)).flex().flex_col().overflow_hidden().children(rows)).on_mouse_down_out(
             cx.listener(|this, _: &MouseDownEvent, _, cx| {
-                this.zone_open = false;
+                this.open = None;
                 cx.notify();
             }),
         );
-        div().relative().child(trigger).children(open.then(|| ui::dropdown(42., ui::menu_in("wake-zone-in", menu))))
+        div().relative().child(trigger).children(open.then(|| ui::dropdown(42., ui::menu_in((id, usize::MAX), menu))))
     }
 
     /// When the wake runs next, on this Mac's clock: pocketd knows its zone's rules, this app does not.
@@ -192,7 +276,7 @@ impl WakeEditor {
                 .child(ui::button("wake-copy-url", Variant::Secondary, None, "Copy").h(px(26.)).on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
                     cx.write_to_clipboard(ClipboardItem::new_string(url.clone()));
                 }))),
-            None => placeholder(format!("Made when {} sets it up", self.bot.name)),
+            None => placeholder("Made when you add the wake"),
         };
         div()
             .flex()
@@ -200,17 +284,59 @@ impl WakeEditor {
             .gap(px(16.))
             .child(field("Webhook URL", address))
             .child(note("Listens on This Mac only. To reach it from GitHub, forward it with your own tunnel — Zoes has no cloud relay."))
-            .child(self.ask_in_chat())
     }
 
-    fn bot_body(&self) -> Div {
+    fn bot_body(&self, cx: &mut Context<Self>) -> Div {
+        let from = self.senders.iter().find(|(id, _)| *id == self.form.from).map(|(_, name)| name.clone());
+        let sender = self.pick_field(
+            "wake-sender",
+            Drop::Sender,
+            from.clone().unwrap_or_else(|| "Pick a bot".into()),
+            self.senders.clone(),
+            &self.form.from,
+            !self.form.edit && !self.senders.is_empty(),
+            |this, id| this.form.from = id.into(),
+            cx,
+        );
+        let mut hours = ANSWER_HOURS.to_vec();
+        if !hours.contains(&self.form.hours) {
+            hours.push(self.form.hours);
+            hours.sort_unstable();
+        }
+        let hours = hours.into_iter().map(|h| (h.to_string(), hours_label(h))).collect();
+        let wait = self.pick_field(
+            "wake-hours",
+            Drop::Hours,
+            hours_label(self.form.hours),
+            hours,
+            &self.form.hours.to_string(),
+            true,
+            |this, h| this.form.hours = h.parse().unwrap_or(this.form.hours),
+            cx,
+        );
+        let about = self.about.read(cx).value().trim().to_string();
+        let sees = from.as_ref().filter(|_| !about.is_empty()).map(|from| note(format!("{from} sees “{} takes {about}” in its own soul.", self.bot.name)));
         div()
             .flex()
             .flex_col()
             .gap(px(16.))
-            .child(field("When this bot hands off", placeholder("Another bot")))
-            .child(field("About", placeholder("What it hands off")))
-            .child(self.ask_in_chat())
+            .child(field("When this bot hands off", sender))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(6.))
+                    .child(field("About", ui::field_box().child(Input::new(&self.about).appearance(false).flex_1().mx(px(-10.)))))
+                    .children(sees),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(6.))
+                    .child(field("Answer within", wait))
+                    .children(from.map(|from| note(format!("Then {from} sees “No answer”.")))),
+            )
     }
 
     fn ticket_body(&self, cx: &mut Context<Self>) -> Div {
@@ -288,10 +414,6 @@ impl WakeEditor {
                 .child(div().pt(px(6.)).child(found)),
         )
     }
-
-    fn ask_in_chat(&self) -> Div {
-        div().text_size(px(13.)).text_color(TEXT).child(format!("Ask {} in chat to set this one up.", self.bot.name))
-    }
 }
 
 fn field(label: &'static str, control: impl IntoElement) -> Div {
@@ -328,13 +450,14 @@ impl Render for WakeEditor {
         let body = match kind {
             Kind::Schedule => self.schedule_body(cx),
             Kind::Webhook => self.webhook_body(cx),
-            Kind::Bot => self.bot_body(),
+            Kind::Bot => self.bot_body(cx),
             Kind::Ticket => self.ticket_body(cx),
         };
         let ready = match kind {
             Kind::Schedule => self.schedule_draft(cx).is_ok(),
+            Kind::Webhook => self.schedule_draft(cx).is_ok(),
+            Kind::Bot => self.rule_patch(cx).is_ok(),
             Kind::Ticket => true,
-            Kind::Webhook | Kind::Bot => false,
         };
         let label = if self.form.edit { "Save" } else { "Add wake" };
         let cancel = ui::large(ui::button("wake-cancel", Variant::Secondary, None, "Cancel"))
@@ -349,7 +472,7 @@ impl Render for WakeEditor {
             .child(header)
             .child(tabs)
             .child(body)
-            .child(self.results_body(cx))
+            .when(kind != Kind::Bot, |d| d.child(self.results_body(cx)))
             .child(footer(div(), cancel, save))
     }
 }
@@ -362,8 +485,14 @@ impl Desktop {
             _ => None,
         };
         let ticket = wake == Some(Wake::Ticket);
+        let rule = match &wake {
+            Some(Wake::Bot(from)) => bot.bot_wakes.iter().find(|w| &w.from == from).cloned(),
+            _ => None,
+        };
+        let senders = senders(&bot, &self.agents.bots.bots, rule.as_ref());
+        let form = Form::new(&bot, editing.as_ref(), ticket, rule.as_ref());
         self.open(Overlay::WakeEditor, window, cx);
-        self.bot_screens.wake_editor.update(cx, |e, cx| e.reset(bot, editing, ticket, window, cx));
+        self.bot_screens.wake_editor.update(cx, |e, cx| e.reset(bot, editing, form, senders, window, cx));
     }
 
     pub(crate) fn wake_editor_view(&mut self) -> Div {

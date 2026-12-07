@@ -6,7 +6,7 @@ use crate::automations::glyph;
 use crate::automations::logic::{stamp, when_label};
 use crate::bots::soul::settings::TICKET_WAKES;
 use agents::automations::{Automation, AutomationDraft, Run, Schedule};
-use agents::bots::BotInfo;
+use agents::bots::{BotInfo, BotPatch, BotWake};
 use chrono::TimeZone;
 use std::fmt::Display;
 
@@ -158,34 +158,94 @@ pub(crate) fn draft_of(a: &Automation) -> AutomationDraft {
     }
 }
 
-/// Off, so the owner turns the copy on deliberately.
-/// None for a webhook wake: its endpoint is made by the bot's own tool, so a copy would have none.
-pub(crate) fn duplicate(a: &Automation) -> Option<AutomationDraft> {
-    (a.schedule != Schedule::Webhook).then(|| AutomationDraft { id: None, bot_id: a.bot_id.clone(), enabled: false, ..draft_of(a) })
+/// Off, so the owner turns the copy on deliberately. A webhook's copy gets an address of its own.
+pub(crate) fn duplicate(a: &Automation) -> AutomationDraft {
+    AutomationDraft { id: None, bot_id: a.bot_id.clone(), enabled: false, ..draft_of(a) }
 }
 
-/// What a schedule saves: a new wake of `bot`, or `editing` on the new schedule. A wake still named for its old
-/// schedule takes the new one's name.
+/// The bots whose hand-offs `bot` may take a rule for: all but itself and the ones it has a rule for. Editing `rule`,
+/// only its own sender, whose name is as `all` has it.
+pub(crate) fn senders(bot: &BotInfo, all: &[BotInfo], rule: Option<&BotWake>) -> Vec<(String, String)> {
+    all.iter()
+        .filter(|b| match rule {
+            Some(w) => b.id == w.from,
+            None => b.id != bot.id && !bot.bot_wakes.iter().any(|w| w.from == b.id),
+        })
+        .map(|b| (b.id.clone(), b.name.clone()))
+        .collect()
+}
+
+/// The answer times the editor offers, in hours.
+pub(crate) const ANSWER_HOURS: [u32; 6] = [1, 4, 12, 24, 72, 168];
+
+/// "1 hour", "24 hours", "3 days".
+pub(crate) fn hours_label(hours: u32) -> String {
+    match hours {
+        1 => "1 hour".into(),
+        h if h >= 48 && h % 24 == 0 => format!("{} days", h / 24),
+        h => format!("{h} hours"),
+    }
+}
+
+/// A hand-off rule's row: "When Dep Review hands off".
+pub(crate) fn rule_title(from: &str) -> String {
+    format!("When {from} hands off")
+}
+
+/// "Bot · a test that fails after a bump · answer within 24 hours".
+pub(crate) fn rule_meta(w: &BotWake) -> String {
+    format!("Bot · {} · answer within {}", w.about.trim(), hours_label(w.answer_within_hours))
+}
+
+/// The update that saves a rule for hand-offs from `from`: a new one, or the one for that bot as it now reads.
+pub(crate) fn rule_patch(bot: &BotInfo, from: &str, about: &str, hours: u32) -> Result<BotPatch, String> {
+    let about = about.trim();
+    if from.is_empty() {
+        return Err("Pick the bot that hands off".into());
+    }
+    if about.is_empty() {
+        return Err("Say what it hands off".into());
+    }
+    let mut rules = bot.bot_wakes.clone();
+    let rule = BotWake { from: from.into(), about: about.into(), answer_within_hours: hours, enabled: true };
+    match rules.iter_mut().find(|w| w.from == from) {
+        Some(w) => *w = BotWake { enabled: w.enabled, ..rule },
+        None => rules.push(rule),
+    }
+    Ok(BotPatch { bot_wakes: Some(rules), ..Default::default() })
+}
+
+/// The update that turns the rule for `from` on or off.
+pub(crate) fn rule_switch(bot: &BotInfo, from: &str) -> BotPatch {
+    let rules = bot.bot_wakes.iter().cloned().map(|w| if w.from == from { BotWake { enabled: !w.enabled, ..w } } else { w }).collect();
+    BotPatch { bot_wakes: Some(rules), ..Default::default() }
+}
+
+/// The update that drops the rule for `from`.
+pub(crate) fn rule_delete(bot: &BotInfo, from: &str) -> BotPatch {
+    BotPatch { bot_wakes: Some(bot.bot_wakes.iter().filter(|w| w.from != from).cloned().collect()), ..Default::default() }
+}
+
+/// What a schedule or a webhook saves: a new wake of `bot`, or `editing` on the new schedule. A wake still named for its
+/// old schedule takes the new one's name. A webhook has no clock, so no zone.
 pub(crate) fn schedule_draft(bot: &BotInfo, editing: Option<&Automation>, schedule: Schedule, form: &Form) -> Result<AutomationDraft, String> {
     if editing.is_none() && bot.project.is_empty() {
         return Err(format!("{} has no project, so a schedule has nowhere to run.", bot.name));
     }
     let name = title(&schedule);
+    let zone = if schedule == Schedule::Webhook { String::new() } else { form.zone.clone() };
     let draft = match editing {
         Some(a) => {
             let name = if a.name == title(&a.schedule) { name } else { a.name.clone() };
-            AutomationDraft {
-                name,
-                schedule,
-                time_zone: form.zone.clone(),
-                results_to: form.results_to.clone(),
-                only_when_found: form.only_found,
-                ..draft_of(a)
-            }
+            AutomationDraft { name, schedule, time_zone: zone, results_to: form.results_to.clone(), only_when_found: form.only_found, ..draft_of(a) }
         }
         None => AutomationDraft {
             id: None,
-            prompt: "You woke on your schedule. Do your job as your soul says.".into(),
+            prompt: match schedule {
+                Schedule::Webhook => "A webhook woke you. Do your job as your soul says.",
+                _ => "You woke on your schedule. Do your job as your soul says.",
+            }
+            .into(),
             name,
             provider: "claude".into(),
             folder: bot.project.clone(),
@@ -197,7 +257,7 @@ pub(crate) fn schedule_draft(bot: &BotInfo, editing: Option<&Automation>, schedu
             model: String::new(),
             effort: String::new(),
             bot_id: bot.id.clone(),
-            time_zone: form.zone.clone(),
+            time_zone: zone,
             results_to: form.results_to.clone(),
             only_when_found: form.only_found,
         },
@@ -266,7 +326,7 @@ mod tests {
         let d = schedule_draft(&bot(), None, weekdays(), &form).unwrap();
         assert_eq!((d.results_to.as_str(), d.only_when_found), ("home", true));
         let kept = Automation { results_to: "home".into(), only_when_found: true, ..wake(weekdays()) };
-        let copy = duplicate(&kept).unwrap();
+        let copy = duplicate(&kept);
         assert_eq!((copy.results_to.as_str(), copy.only_when_found), ("home", true));
         let moved = schedule_draft(&bot(), Some(&kept), weekdays(), &Form { results_to: "new".into(), ..Default::default() }).unwrap();
         assert_eq!((moved.results_to.as_str(), moved.only_when_found), ("new", false));
@@ -295,7 +355,7 @@ mod tests {
         let kept = Automation { time_zone: "Asia/Tokyo".into(), ..wake(weekdays()) };
         assert_eq!(schedule_draft(&bot(), Some(&kept), weekdays(), &in_zone("Asia/Tokyo")).unwrap().time_zone, "Asia/Tokyo");
         assert_eq!(schedule_draft(&bot(), Some(&kept), weekdays(), &Form::default()).unwrap().time_zone, "");
-        assert_eq!(duplicate(&kept).unwrap().time_zone, "Asia/Tokyo");
+        assert_eq!(duplicate(&kept).time_zone, "Asia/Tokyo");
     }
 
     #[test]
@@ -364,8 +424,73 @@ mod tests {
 
     #[test]
     fn a_duplicate_is_a_new_wake_of_the_same_bot_turned_off() {
-        let d = duplicate(&wake(weekdays())).unwrap();
+        let d = duplicate(&wake(weekdays()));
         assert_eq!((d.id, d.bot_id.as_str(), d.name.as_str(), d.enabled), (None, "bot_ci", "Weekdays at 09:00", false));
-        assert_eq!(duplicate(&wake(Schedule::Webhook)), None);
+    }
+
+    #[test]
+    fn a_new_webhook_is_a_wake_of_the_bot_with_no_zone_and_a_prompt_that_says_a_webhook_woke_it() {
+        let form = Form { zone: "Asia/Tokyo".into(), results_to: "home".into(), only_found: true, ..Default::default() };
+        let d = schedule_draft(&bot(), None, Schedule::Webhook, &form).unwrap();
+        assert_eq!((d.schedule, d.bot_id.as_str(), d.time_zone.as_str(), d.name.as_str()), (Schedule::Webhook, "bot_ci", "", "When its webhook is called"));
+        assert_eq!((d.prompt.as_str(), d.results_to.as_str(), d.only_when_found), ("A webhook woke you. Do your job as your soul says.", "home", true));
+        let kept = schedule_draft(&bot(), Some(&wake(Schedule::Webhook)), Schedule::Webhook, &Form::default()).unwrap();
+        assert_eq!((kept.id.as_deref(), kept.prompt.as_str()), (Some("au1"), "Do your job."));
+    }
+
+    #[test]
+    fn a_duplicate_of_a_webhook_is_a_new_one_turned_off() {
+        let d = duplicate(&wake(Schedule::Webhook));
+        assert_eq!((d.id, d.schedule, d.enabled), (None, Schedule::Webhook, false));
+    }
+
+    fn rule(from: &str, enabled: bool) -> BotWake {
+        BotWake { from: from.into(), about: "a failing test".into(), answer_within_hours: 24, enabled }
+    }
+
+    #[test]
+    fn a_hand_off_rule_reads_as_who_hands_off_what_and_how_soon_it_is_answered() {
+        assert_eq!(rule_title("Dep Review"), "When Dep Review hands off");
+        assert_eq!(rule_meta(&rule("bot_dep", true)), "Bot · a failing test · answer within 24 hours");
+        assert_eq!(
+            (hours_label(1), hours_label(12), hours_label(72), hours_label(168)),
+            ("1 hour".into(), "12 hours".into(), "3 days".into(), "7 days".into())
+        );
+    }
+
+    #[test]
+    fn a_rule_needs_a_sender_and_an_about_and_saves_beside_the_ones_the_bot_has() {
+        let has = BotInfo { bot_wakes: vec![rule("bot_dep", true)], ..bot() };
+        assert_eq!(rule_patch(&has, "", "tests", 24).unwrap_err(), "Pick the bot that hands off");
+        assert_eq!(rule_patch(&has, "bot_qa", "  ", 24).unwrap_err(), "Say what it hands off");
+        let added = rule_patch(&has, "bot_qa", " docs ", 4).unwrap().bot_wakes.unwrap();
+        assert_eq!(added.len(), 2);
+        assert_eq!(added[1], BotWake { from: "bot_qa".into(), about: "docs".into(), answer_within_hours: 4, enabled: true });
+    }
+
+    #[test]
+    fn editing_a_rule_keeps_its_switch_and_the_other_rules() {
+        let has = BotInfo { bot_wakes: vec![rule("bot_dep", false), rule("bot_qa", true)], ..bot() };
+        let edited = rule_patch(&has, "bot_dep", "slow builds", 72).unwrap().bot_wakes.unwrap();
+        assert_eq!(edited[0], BotWake { from: "bot_dep".into(), about: "slow builds".into(), answer_within_hours: 72, enabled: false });
+        assert_eq!(edited[1], has.bot_wakes[1]);
+    }
+
+    #[test]
+    fn a_new_rule_may_take_hand_offs_from_any_other_bot_it_has_no_rule_for_and_an_edit_keeps_its_sender() {
+        let named = |id: &str| BotInfo { id: id.into(), name: id.to_uppercase(), ..Default::default() };
+        let all = [named("bot_ci"), named("bot_dep"), named("bot_qa")];
+        let has = BotInfo { bot_wakes: vec![rule("bot_dep", true)], ..bot() };
+        assert_eq!(senders(&bot(), &all, None), [("bot_dep".to_string(), "BOT_DEP".to_string()), ("bot_qa".to_string(), "BOT_QA".to_string())]);
+        assert_eq!(senders(&has, &all, None), [("bot_qa".to_string(), "BOT_QA".to_string())]);
+        assert_eq!(senders(&has, &all, Some(&has.bot_wakes[0])), [("bot_dep".to_string(), "BOT_DEP".to_string())]);
+    }
+
+    #[test]
+    fn a_rules_switch_and_delete_change_only_that_rule() {
+        let has = BotInfo { bot_wakes: vec![rule("bot_dep", true), rule("bot_qa", true)], ..bot() };
+        let switched = rule_switch(&has, "bot_qa").bot_wakes.unwrap();
+        assert_eq!((switched[0].enabled, switched[1].enabled), (true, false));
+        assert_eq!(rule_delete(&has, "bot_dep").bot_wakes.unwrap(), [rule("bot_qa", true)]);
     }
 }

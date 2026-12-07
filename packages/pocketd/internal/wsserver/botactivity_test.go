@@ -200,3 +200,18 @@ func TestARunThatFoundNothingIsQuietInActivity(t *testing.T) {
 		t.Fatalf("entry = %+v", e)
 	}
 }
+
+// A hand-off whose answer a rule wanted by a time is unanswered once that time has passed, and not before.
+func TestAHandoffTheOtherBotDidNotAnswerInTimeReadsAsUnanswered(t *testing.T) {
+	handoffs := []handoff{{ID: "k1", To: "CI Watch", Title: "A failing test", Status: orch.TaskWorking, At: 1, Due: 1000}}
+	if e := entry(t, activityEntries(activityInput{Bot: botstore.Bot{ID: "bot_a"}, Handoffs: handoffs, Now: 1000}), "handoff:k1"); e.State != "sent" {
+		t.Errorf("at the deadline = %+v", e)
+	}
+	if e := entry(t, activityEntries(activityInput{Bot: botstore.Bot{ID: "bot_a"}, Handoffs: handoffs, Now: 1001}), "handoff:k1"); e.State != "noanswer" {
+		t.Errorf("past it = %+v", e)
+	}
+	handoffs[0].Due = 0
+	if e := entry(t, activityEntries(activityInput{Bot: botstore.Bot{ID: "bot_a"}, Handoffs: handoffs, Now: 1 << 40}), "handoff:k1"); e.State != "sent" {
+		t.Errorf("with no rule = %+v", e)
+	}
+}
