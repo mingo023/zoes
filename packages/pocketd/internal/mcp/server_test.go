@@ -927,4 +927,8 @@ func TestScheduleTaskSavesTheTimeZoneItIsGivenAndAnEditWithoutOneKeepsIt(t *test
 	if autos, _ = store.Snapshot(); autos[0].Name != "Renamed" || autos[0].TimeZone != "Asia/Ho_Chi_Minh" {
 		t.Fatalf("after an edit %+v", autos)
 	}
+	call(`{"id":"` + autos[0].ID + `","schedule":{"kind":"interval","everyMin":60}}`)
+	if autos, _ = store.Snapshot(); autos[0].Schedule.Kind != "interval" || autos[0].TimeZone != "" {
+		t.Fatalf("an interval kept the zone: %+v", autos)
+	}
 }

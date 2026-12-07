@@ -414,3 +414,25 @@ func TestOnlyTheSendersOfARuleThatChangedOrWhoseRecipientWasRenamedHearOfIt(t *t
 		t.Fatalf("a rename told %v", got)
 	}
 }
+
+// A bot's leaving is also news to the senders of its hand-off rules, in a group of its or not.
+func TestADeletedBotsLeavingIsToldToItsGroupMatesAndTheSendersOfItsRules(t *testing.T) {
+	h := newBotsHost(t)
+	for _, name := range []string{"PM", "Dev", "CI Watch", "Alone"} {
+		h.ask(name, map[string]any{"type": "bot.create", "name": name})
+	}
+	pm, dev, ci, alone := h.bot("PM"), h.bot("Dev"), h.bot("CI Watch"), h.bot("Alone")
+	if _, err := h.store.CreateGroup(botstore.Group{Name: "Crew", GitHubIdentity: botstore.IdentityApp}, []string{ci.ID, dev.ID}, 1); err != nil {
+		t.Fatal(err)
+	}
+	rules := []botstore.BotWake{{From: pm.ID, About: "tests", AnswerWithinHours: 24, Enabled: true}, {From: alone.ID, About: "docs", AnswerWithinHours: 24}}
+	if _, err := h.store.UpdateBot(ci.ID, botstore.BotPatch{BotWakes: &rules}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := deletionAudience(h.store, ci.ID)
+	want := []string{dev.ID, pm.ID, alone.ID}
+	slices.Sort(want)
+	if err != nil || !slices.Equal(got, want) {
+		t.Fatalf("told %v, %v; want %v", got, err, want)
+	}
+}

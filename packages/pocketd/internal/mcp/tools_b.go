@@ -420,7 +420,9 @@ func scheduleTask(ctx context.Context, c *Call) (any, error) {
 	if p.Schedule != nil {
 		a.Schedule = *p.Schedule
 	}
-	a.TimeZone = cmp.Or(p.TimeZone, a.TimeZone)
+	if p.TimeZone != "" {
+		a.TimeZone = p.TimeZone
+	}
 	if p.Bind {
 		a.Bound = c.Caller.ID
 	}
@@ -430,6 +432,10 @@ func scheduleTask(ctx context.Context, c *Call) (any, error) {
 		if a.Schedule.Kind == "" {
 			a.Schedule = proto.Schedule{Kind: "webhook"}
 		}
+	}
+	// Only days have a clock: the zone an earlier days schedule had goes with it, but one asked for beside an interval is refused.
+	if p.TimeZone == "" && a.Schedule.Kind != "days" {
+		a.TimeZone = ""
 	}
 	if p.Enabled != nil {
 		a.Enabled = *p.Enabled

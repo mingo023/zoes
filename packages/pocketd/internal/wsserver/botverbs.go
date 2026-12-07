@@ -288,10 +288,10 @@ func (c *conn) botFile(m proto.ClientMessage, f botstore.BotFile, err error) {
 }
 
 // deleteBot deletes bot id and its folder, then its connector secrets (read before, since its rows cascade and the
-// keyring does not; a refused delete keeps them); then the live members of the groups it was in hear that their
-// roster changed.
+// keyring does not; a refused delete keeps them); then the live members of the groups it was in, and the
+// senders of its hand-off rules, hear that their instructions changed.
 func (s *Server) deleteBot(id string) error {
-	mates, err := groupMates(s.Bots, id)
+	audience, err := deletionAudience(s.Bots, id)
 	if err != nil {
 		return err
 	}
@@ -306,8 +306,26 @@ func (s *Server) deleteBot(id string) error {
 		return err
 	}
 	s.forgetConnectorSecrets(id, cs)
-	s.regrouped(mates)
+	s.regrouped(audience)
 	return nil
+}
+
+// deletionAudience are the bots told that bot id is gone: its group mates, and the senders of the hand-off rules it has,
+// whose instructions name it.
+func deletionAudience(store *botstore.Store, id string) ([]string, error) {
+	out, err := groupMates(store, id)
+	if err != nil {
+		return nil, err
+	}
+	b, err := store.Bot(id)
+	if err != nil {
+		return nil, err
+	}
+	for _, w := range b.BotWakes {
+		out = append(out, w.From)
+	}
+	slices.Sort(out)
+	return slices.Compact(out), nil
 }
 
 // groupMates are the other members of every group bot id is in, each once, sorted.
