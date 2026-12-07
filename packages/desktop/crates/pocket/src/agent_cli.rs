@@ -191,7 +191,7 @@ impl AgentCli {
         set(&mut self.installs, id, Job::Running);
         cx.notify();
         cx.spawn(async move |this, cx| {
-            let ran = cx.background_executor().spawn(async move { run(&["/bin/sh", "-c", command]) }).await;
+            let ran = cx.background_executor().spawn(async move { run(&["/bin/bash", "-o", "pipefail", "-c", command]) }).await;
             this.update(cx, |a, cx| {
                 set(&mut a.installs, id, ran.map_or_else(|e| failed(command, &e), Job::Finding));
                 if matches!(job(&a.installs, id), Some(Job::Finding(_))) {
@@ -212,7 +212,7 @@ impl AgentCli {
         cx.notify();
         cx.spawn(async move |this, cx| {
             let script = command.clone();
-            let ran = cx.background_executor().spawn(async move { run(&["/bin/sh", "-c", &script]) }).await;
+            let ran = cx.background_executor().spawn(async move { run(&["/bin/bash", "-o", "pipefail", "-c", &script]) }).await;
             this.update(cx, |a, cx| {
                 set(&mut a.updates, id, ran.map_or_else(|e| failed(&command, &e), |_| Job::Done));
                 cx.notify();
@@ -282,6 +282,10 @@ impl Desktop {
 
     /// Hands the card whether a session exists and, on pocketd's `providers` reply, what it found.
     pub(crate) fn sync_agent_cli(&mut self, providers: bool, cx: &mut Context<Self>) {
+        // Every install and update command is a POSIX shell pipeline.
+        if cfg!(windows) {
+            return;
+        }
         let has_session = !self.agents.list.is_empty();
         let (found, capturing) = (self.agents.providers.clone(), self.capturing);
         self.sidebar.read(cx).agent_cli.clone().update(cx, |a, cx| {
