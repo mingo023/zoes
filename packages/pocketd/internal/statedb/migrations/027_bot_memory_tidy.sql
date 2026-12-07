@@ -8,8 +8,8 @@ CREATE TABLE bot_memory_tidies (
 	detail TEXT NOT NULL
 );
 
--- The last night each bot's tidy-up was asked for: 'asked' while its turn may still tidy, 'done' once it has or there
--- was nothing to ask. at is unix ms of the latest change among the facts it was offered, and offered those facts' ids
+-- The last night each bot's tidy-up was asked for: 'open' once the tidy-up may be applied, 'asked' once its turn is
+-- known to be sent, 'done' once it has been applied or there was nothing to ask. at is unix ms of the latest change among the facts it was offered, and offered those facts' ids
 -- (JSON): the only ones the tidy-up may touch.
 CREATE TABLE bot_tidy_nights (
 	bot_id TEXT PRIMARY KEY REFERENCES bots(id) ON DELETE CASCADE,

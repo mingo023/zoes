@@ -38,6 +38,8 @@ type world struct {
 	woke  []string
 	texts []string
 	down  bool
+	// during runs inside the wake, as a bot that answers at once would.
+	during func(botID string)
 }
 
 func newWorld(t *testing.T) *world {
@@ -55,6 +57,9 @@ func (w *world) tidier() *Tidier {
 	return &Tidier{Bots: w.store, Now: func() time.Time { return w.now }, Wake: func(id, key, text string) error {
 		if w.down {
 			return errors.New("the chat is still starting")
+		}
+		if w.during != nil {
+			w.during(id)
 		}
 		w.woke = append(w.woke, id+" "+key)
 		w.texts = append(w.texts, text)
@@ -213,20 +218,23 @@ func TestABotWhoseMemoryDidNotChangeSinceLastNightIsNotAsked(t *testing.T) {
 	}
 }
 
-// A chat that isn't ready is tried again with the same key, without using the night up; one bot is asked a pass.
+// A chat that isn't ready leaves the night open, to be tried again with the same key; one bot is asked a pass.
 func TestAChatThatIsNotReadyIsTriedAgainAndBotsAreAskedOneAPass(t *testing.T) {
 	w := newWorld(t)
 	a := w.bot(t, botstore.Bot{Name: "A"}, 3)
 	b := w.bot(t, botstore.Bot{Name: "B"}, 3)
 	w.down = true
 	w.tidier().once()
-	if len(w.woke) != 0 || func() bool { n, _ := w.night(t, a.ID); return n != "" }() {
-		t.Fatalf("woke = %v", w.woke)
+	if night, state := w.night(t, a.ID); len(w.woke) != 0 || night != "2026-12-07" || state != botstore.TidyOpen {
+		t.Fatalf("woke = %v, night = %q %q", w.woke, night, state)
 	}
 	w.down = false
 	w.tidier().once()
 	if len(w.woke) != 1 {
 		t.Fatalf("woke = %v, want one bot", w.woke)
+	}
+	if _, state := w.night(t, a.ID); state != botstore.TidyAsked || !strings.HasPrefix(w.woke[0], a.ID+" ") {
+		t.Fatalf("state = %q", state)
 	}
 	w.tidier().once()
 	if len(w.woke) != 2 || w.woke[0] == w.woke[1] || !strings.Contains(w.woke[0]+w.woke[1], a.ID) || !strings.Contains(w.woke[0]+w.woke[1], b.ID) {
@@ -321,5 +329,28 @@ func TestTheTurnMayTidyOnlyTheLinesItWasOffered(t *testing.T) {
 	}
 	if _, err := w.store.ApplyTidy(b.ID, botstore.Tidy{Merge: []botstore.Merge{{IDs: []string{late.ID, offered[0].ID}, Text: "merged"}}}, at(7, 3, 30).UnixMilli()); !errors.Is(err, botstore.ErrBadTidy) {
 		t.Fatalf("tidy of a line saved after = %v", err)
+	}
+}
+
+// The night is recorded before the turn is sent, so a bot that calls tidy_memory at once is not refused, and the
+// pass that sent the turn doesn't open the night again afterwards.
+func TestABotThatTidiesAtOnceIsNotRefusedAndTheNightStaysDone(t *testing.T) {
+	w := newWorld(t)
+	b := w.bot(t, botstore.Bot{Name: "CI Watch"}, 3)
+	facts, _, _ := w.store.Memory(b.ID)
+	var tidyErr error
+	w.during = func(id string) {
+		_, tidyErr = w.store.ApplyTidy(id, botstore.Tidy{Archive: []string{facts[0].ID}}, w.now.UnixMilli())
+	}
+	w.tidier().once()
+	if tidyErr != nil {
+		t.Fatalf("tidy_memory during the wake = %v", tidyErr)
+	}
+	if night, state := w.night(t, b.ID); night != "2026-12-07" || state != botstore.TidyDone {
+		t.Fatalf("night = %q %q, want done", night, state)
+	}
+	w.tidier().once()
+	if len(w.woke) != 1 {
+		t.Fatalf("woke = %v", w.woke)
 	}
 }

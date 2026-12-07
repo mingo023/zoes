@@ -75,7 +75,7 @@ func (t *Tidier) once() {
 			log.Printf("tidyup: %s: %v", b.ID, err)
 			continue
 		}
-		if last == night {
+		if last == night && state != botstore.TidyOpen {
 			continue
 		}
 		facts, _, err := t.Bots.Memory(b.ID)
@@ -85,20 +85,27 @@ func (t *Tidier) once() {
 		}
 		mine := botstore.TidyCandidates(facts, now.UnixMilli())
 		deferred := deferredFacts(facts, mine)
-		next, ask := botstore.TidyDone, false
-		if len(mine) >= 2 && (state == botstore.TidyAsked || changedSince(facts, at)) {
-			next, ask = botstore.TidyAsked, true
-			if err := t.Wake(b.ID, "tidy_"+b.ID+"_"+night, Text(mine)); err != nil {
-				log.Printf("tidyup: asking %s: %v", b.ID, err)
-				continue
-			}
+		next, ask := botstore.TidyDone, len(mine) >= 2 && (state != botstore.TidyDone && state != "" || changedSince(facts, at))
+		if ask {
+			next = botstore.TidyOpen
 		}
 		if err := t.Bots.SetTidyNight(b.ID, night, next, watermark(mine, deferred, at), ids(mine)); err != nil {
 			log.Printf("tidyup: %v", err)
+			continue
 		}
-		if ask {
-			return
+		if !ask {
+			continue
 		}
+		// The night is open before the turn is sent, so a bot that answers at once is let tidy, and an open night
+		// whose turn failed or never went is sent again by the next pass, under the same key.
+		if err := t.Wake(b.ID, "tidy_"+b.ID+"_"+night, Text(mine)); err != nil {
+			log.Printf("tidyup: asking %s: %v", b.ID, err)
+			continue
+		}
+		if err := t.Bots.MarkTidyAsked(b.ID, night); err != nil {
+			log.Printf("tidyup: %v", err)
+		}
+		return
 	}
 }
 

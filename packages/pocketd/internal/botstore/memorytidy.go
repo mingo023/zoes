@@ -14,8 +14,9 @@ const (
 	ChangeTidied, ChangeMerged = "tidied", "merged"
 	ActorTidy                  = "tidy"
 
-	// TidyAsked is a night whose tidy-up the bot may still apply, TidyDone one that has been or needed none.
-	TidyAsked, TidyDone = "asked", "done"
+	// TidyOpen is a night whose tidy-up the bot may apply but whose turn is not yet known to be sent, TidyAsked one
+	// whose turn was sent, and TidyDone one that has been applied or needed none.
+	TidyOpen, TidyAsked, TidyDone = "open", "asked", "done"
 
 	// TidyOff is a bot's TidyUp when its owner turned the tidy-up off. Nothing else sets it, so empty is on.
 	TidyOff = "off"
@@ -81,6 +82,14 @@ func TidyCandidates(all []Fact, now int64) []Fact {
 	})
 }
 
+// MarkTidyAsked records that the turn of bot id's tidy-up for night was sent, unless the bot has tidied since.
+func (s *Store) MarkTidyAsked(id, night string) error {
+	return s.change(func() error {
+		_, err := s.db.Exec(`UPDATE bot_tidy_nights SET state = ? WHERE bot_id = ? AND night = ? AND state = ?`, TidyAsked, id, night, TidyOpen)
+		return err
+	})
+}
+
 // TidyNight is the last night bot id's tidy-up was asked for ("" none), its state and the latest change among the facts offered.
 func (s *Store) TidyNight(id string) (night, state string, at int64, err error) {
 	err = s.db.QueryRow(`SELECT night, state, at FROM bot_tidy_nights WHERE bot_id = ?`, id).Scan(&night, &state, &at)
@@ -112,7 +121,7 @@ func (s *Store) ApplyTidy(id string, tidy Tidy, now int64) (Tidied, error) {
 		var state, raw string
 		if err := tx.QueryRow(`SELECT state, offered FROM bot_tidy_nights WHERE bot_id = ?`, id).Scan(&state, &raw); err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return false, err
-		} else if state != TidyAsked {
+		} else if state != TidyAsked && state != TidyOpen {
 			return false, ErrNoTidyOpen
 		}
 		var offered []string
