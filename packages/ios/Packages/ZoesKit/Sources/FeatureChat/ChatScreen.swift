@@ -19,6 +19,8 @@ struct ChatScreen: View {
     /// The status of the tree the agent runs in, for the bar.
     var git: TreeChanges?
     var more: [ChatMenuItem]
+    /// Names the chat in place of its session's title: a bot's home chat takes the bot's name.
+    var title: String?
     var startAt: String?
     @State private var overlay: ChatOverlay?
     @State private var mapOpen = false
@@ -30,8 +32,8 @@ struct ChatScreen: View {
 
     init(
         store: ChatStore, machine: String, host: HostModel? = nil, openAgent: @escaping (_ callId: String) -> Void = { _ in },
-        openLink: @escaping (MarkdownLink) -> Void, live: Bool = true, git: TreeChanges? = nil, more: [ChatMenuItem] = [], overlay: ChatOverlay? = nil,
-        startAt: String? = nil
+        openLink: @escaping (MarkdownLink) -> Void, live: Bool = true, git: TreeChanges? = nil, more: [ChatMenuItem] = [], title: String? = nil,
+        overlay: ChatOverlay? = nil, startAt: String? = nil
     ) {
         self.store = store
         self.machine = machine
@@ -41,6 +43,7 @@ struct ChatScreen: View {
         self.live = live
         self.git = git
         self.more = more
+        self.title = title
         self.startAt = startAt
         _overlay = State(initialValue: overlay)
     }
@@ -51,7 +54,7 @@ struct ChatScreen: View {
         GeometryReader { screen in
             VStack(spacing: 0) {
                 ChatHeader(
-                    title: store.summary?.title ?? "Chat", subtitle: ChatTitle.subtitle(store.summary, busy: store.busy, mac: machine),
+                    title: title ?? store.summary?.title ?? "Chat", subtitle: ChatTitle.subtitle(store.summary, busy: store.busy, mac: machine),
                     branch: store.summary?.branch, git: git, context: store.summary.flatMap(ContextMeter.context), hasMore: !more.isEmpty,
                     overlay: $overlay)
                 TranscriptView(store: store, showing: $showing, openLink: openLink, openAgent: openAgent, startAt: startAt)

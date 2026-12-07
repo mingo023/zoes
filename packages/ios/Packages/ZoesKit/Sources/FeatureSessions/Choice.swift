@@ -7,12 +7,14 @@ struct Choice: Identifiable {
     var icon: Icon?
     var checked = false
     var destructive = false
+    /// A second line under the title, such as "1 needs you".
+    var detail: String?
     let action: @MainActor () -> Void
 
     var id: String { title }
 
     var item: MenuItem {
-        MenuItem(title, icon: icon, checked: checked, destructive: destructive, action: action)
+        MenuItem(title, icon: icon, checked: checked, destructive: destructive, detail: detail, action: action)
     }
 }
 
@@ -30,7 +32,12 @@ struct ChoiceButtons: View {
                 if choice.checked {
                     Label(choice.title, systemImage: "checkmark")
                 } else if let icon = choice.icon {
-                    Label { Text(choice.title) } icon: { icon.image(size: 17) }
+                    Label {
+                        Text(choice.title)
+                        if let detail = choice.detail { Text(detail) }
+                    } icon: {
+                        icon.image(size: 17)
+                    }
                 } else {
                     Text(choice.title)
                 }

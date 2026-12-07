@@ -39,15 +39,17 @@ public enum Caps {
     public static let hosts = "hosts.v1"
     /// The Software house: the team verbs (owner only) and `team.list`. The phone doesn't speak it yet.
     public static let bots = "bots.v1"
-    /// Generic bots, read side: `bot.list` and `group.list`. The phone doesn't speak it yet.
+    /// Generic bots: `bot.list`, a bot's memory and its Undo. The phone reads the list and undoes what a bot saved.
     public static let botsV2 = "bots.v2"
+    /// The board snapshot. The phone keeps only which bot filed the ticket a session works on.
+    public static let board = "board.v1"
     /// On a cloud machine's TLS port: `cloud.token {token}` keeps the link past its token's expiry.
     public static let cloud = "cloud.v1"
 
     /// Everything the phone speaks, sent in every hello.
     public static let phone: [String] = [
         pair, scopes, host, registry, summaryV2, launch, restore, open, names, automations, locals, fork, accounts,
-        subagents, settings, commands, access, terminal, workspace, git, gh, fs, push, compare, ghState, front,
+        subagents, settings, commands, access, terminal, workspace, git, gh, fs, push, compare, ghState, front, botsV2, board,
     ]
 }
 

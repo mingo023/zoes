@@ -113,7 +113,34 @@ public enum ChatGallery {
                 }
             }
         }
-        return design + chats + narrow + subAgents
+        return design + chats + narrow + subAgents + botChat
+    }
+
+    /// A bot's home chat: the bot's name for the title, and its menu holds Memory alone.
+    @MainActor static var botChat: [GalleryScene] {
+        [false, true].map { dark in
+            GalleryScene(dark ? "bots-chat-dark" : "bots-chat", dark: dark) {
+                let items = Sample.chatItems(
+                    """
+                    [{"id":"u1","kind":"user","text":"Check main for failing CI and tell me what you find."},
+                     {"id":"a1","kind":"assistant","text":"Read the last 36 CI runs on main and re-ran 2 failing tests.\\n\\nTwo failures on main. `login.spec.ts` is flaky; `billing.spec.ts` broke in #412, so I'm leaving it to Linh."},
+                     {"id":"r1","kind":"result","ok":true,"durationMs":41000,"usage":{"inputTokens":9000,"outputTokens":600}},
+                     {"id":"u2","kind":"user","text":"Make sure it doesn't touch billing.spec.ts."},
+                     {"id":"a2","kind":"assistant","text":"Ran login.spec.ts 20 times, all passed. +18 -6 in 3 files."},
+                     {"id":"r2","kind":"result","ok":true,"durationMs":52000,"usage":{"inputTokens":9500,"outputTokens":300}}]
+                    """)
+                let name = dark ? "bots-chat-dark" : "bots-chat"
+                let chat = once(name) { store(items, status: .idle, title: "Chat", branch: "", cwd: "/Users/mingo/.zoes/bots/ci-watch") }
+                let host = once("bots-chat/host") { HostModel.offline(hello: Sample.hello, messages: []) }
+                return AnyView(
+                    NavigationStack {
+                        ChatScreen(
+                            store: chat, machine: "Mingo's MacBook Pro", host: host, openLink: { _ in }, live: false,
+                            more: [ChatMenuItem(title: "Memory", icon: .history) {}], title: "CI Watch")
+                    }
+                    .environment(\.frozenNow, Sample.now))
+            }
+        }
     }
 
     static let walletCwd = "/Users/mingo/dev/wallet"

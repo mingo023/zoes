@@ -50,7 +50,7 @@ struct Destination: View {
         _ route: Route, _ host: HostModel, open: @escaping @MainActor (Route) -> Void, leave: @escaping @MainActor (String) -> Void
     ) -> some View {
         switch route {
-        case .sessions, .project, .worktree, .local, .newSession, .automations:
+        case .sessions, .project, .worktree, .local, .newSession, .automations, .bots, .botMemory:
             SessionsView(host: host, route: route, open: open, leave: leave)
         case .chat(_, let agentId):
             ChatView(host: host, agentId: agentId, open: open)
@@ -97,7 +97,8 @@ extension View {
     /// Every `Route` a stack can push.
     func routeDestinations(app: AppModel, navigator: Navigator, banner: Bool = false) -> some View {
         // The iPad swaps the route in place: without the id, the next chat keeps the last one's store.
-        navigationDestination(for: Route.self) { RouteDestination(route: $0, app: app, navigator: navigator, banner: banner).id($0) }
+        environment(\.pairedHosts, app.hosts)
+            .navigationDestination(for: Route.self) { RouteDestination(route: $0, app: app, navigator: navigator, banner: banner).id($0) }
     }
 }
 
@@ -112,7 +113,9 @@ private struct RouteDestination: View {
     var body: some View {
         Destination(
             route: route, app: app, pair: { navigator.pairing = PairingRequest() }, open: navigator.push, leave: navigator.leave,
-            banner: banner)
+            banner: banner
+        )
+        .environment(\.pairedHosts, app.hosts)
     }
 }
 
