@@ -75,9 +75,14 @@ private struct HostedChat: View {
         }
     }
 
-    /// A bot's home chat is its own folder, not a worktree, so its menu is the bot's. Activity, Wakes and Soul aren't on the phone.
+    /// A bot's home chat is its own folder, not a worktree, so its menu is the bot's: what it did, learned, wakes on and is told.
     private func botMenu(_ bot: BotInfo) -> [ChatMenuItem] {
-        [ChatMenuItem(title: "Memory", icon: .history) { open(.botMemory(mac: mac, botId: bot.id)) }]
+        [
+            ChatMenuItem(title: "Activity", icon: .list) { open(.botActivity(mac: mac, botId: bot.id)) },
+            ChatMenuItem(title: "Memory", icon: .history) { open(.botMemory(mac: mac, botId: bot.id)) },
+            ChatMenuItem(title: "Wakes", icon: .automation) { open(.botWakes(mac: mac, botId: bot.id)) },
+            ChatMenuItem(title: "Soul", icon: .bot) { open(.botSoul(mac: mac, botId: bot.id)) },
+        ]
     }
 
     private func more(_ cwd: String) -> [ChatMenuItem] {

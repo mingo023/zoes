@@ -21,7 +21,8 @@ struct RouteTests {
 
     @Test("the bot screens belong to a Mac and to no tree, and survive being saved with the stack")
     func bots() throws {
-        for route in [Route.bots(mac: "m1"), .botMemory(mac: "m1", botId: "b1")] {
+        for route in [Route.bots(mac: "m1"), .botMemory(mac: "m1", botId: "b1"), .botActivity(mac: "m1", botId: "b1"), .botWakes(mac: "m1", botId: "b1"),
+                      .botSoul(mac: "m1", botId: "b1")] {
             #expect(route.mac == "m1" && route.tree == nil)
             #expect(try JSONDecoder().decode(Route.self, from: JSONEncoder().encode(route)) == route)
         }

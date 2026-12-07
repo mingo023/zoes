@@ -54,4 +54,17 @@ struct BotListingTests {
         #expect(BotListing.needsYou(1) == "1 needs you")
         #expect(BotListing.needsYou(3) == "3 need you")
     }
+
+    @Test("a quiet bot's line carries the next time of its Mac's wake for it")
+    func quietLine() {
+        let now = 1_540_000 + 90 * 60_000
+        let wake = Automation(
+            id: "w", name: "w", prompt: "", provider: .claude, folder: "/w", schedule: .days([5], time: "16:00"), enabled: true,
+            nextRunAt: now + 60 * 60_000, botId: "ci")
+        var source = here
+        source.automations = [wake]
+        let row = BotListing.build(here: source, others: [], now: now).here[0]
+        #expect(row.line.word == "Quiet" && row.line.rest.hasPrefix(" · next "))
+        #expect(BotListing.build(here: here, others: [], now: now).here[0].line.word == "Finished")
+    }
 }

@@ -11,13 +11,18 @@ public enum BotListing {
         public var sessions: [AgentSummary]
         /// Agents with an ask open.
         public var asking: Set<String>
+        /// The Mac's automations, whose wakes say when a quiet bot next runs.
+        public var automations: [Automation]
 
-        public init(mac: String, host: String, bots: [BotInfo], sessions: [AgentSummary] = [], asking: Set<String> = []) {
+        public init(
+            mac: String, host: String, bots: [BotInfo], sessions: [AgentSummary] = [], asking: Set<String> = [], automations: [Automation] = []
+        ) {
             self.mac = mac
             self.host = host
             self.bots = bots
             self.sessions = sessions
             self.asking = asking
+            self.automations = automations
         }
     }
 
@@ -51,7 +56,8 @@ public enum BotListing {
         source.bots.map { bot in
             Row(
                 mac: source.mac, host: source.host, botId: bot.id, name: bot.name, face: BotFace(avatar: bot.avatar),
-                line: BotStatus.line(bot, in: source.sessions, asking: source.asking, now: now),
+                line: BotStatus.line(
+                    bot, in: source.sessions, asking: source.asking, nextWake: BotStatus.nextWake(of: bot, in: source.automations, now: now), now: now),
                 homeAgentId: BotStatus.home(of: bot, in: source.sessions)?.id)
         }
     }
@@ -78,6 +84,6 @@ extension HostModel {
         BotListing.Source(
             mac: hello?.serverId ?? id, host: name, bots: bots.bots,
             sessions: sessions.sessions.values.map(\.summary).sorted { $0.id < $1.id },
-            asking: Set(sessions.requests.values.map(\.agentId)))
+            asking: Set(sessions.requests.values.map(\.agentId)), automations: workspace.automations?.automations ?? [])
     }
 }
