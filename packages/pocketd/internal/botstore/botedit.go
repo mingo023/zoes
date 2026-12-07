@@ -10,9 +10,10 @@ import (
 // BotPatch is what bot.update changes; a nil field keeps what the bot has. Project is a project id, "" for none.
 // Tools: a pointer to a nil list gives the bot every built-in tool again, a pointer to an empty list none.
 type BotPatch struct {
-	Name, Project, Model, Effort, Access, GitHubIdentity, Avatar *string
-	Tools, DisallowedTools, Askers                               *[]string
-	Paused                                                       *bool
+	Name, Project, Model, Effort, Access, GitHubIdentity, Avatar, CodeWork *string
+	Tools, DisallowedTools, Askers                                         *[]string
+	Paused                                                                 *bool
+	OpenAtOnce                                                             *int
 }
 
 // noJob is a starter soul's first paragraph when the owner gave no job.
@@ -48,9 +49,9 @@ func (s *Store) UpdateBot(id string, p BotPatch) (Bot, error) {
 		if taken {
 			return ErrNameTaken
 		}
-		return updateOne(s.db, `UPDATE bots SET name = ?, project_id = ?, model = ?, effort = ?, tools = ?, disallowed_tools = ?, access = ?, github_identity = ?, askers = ?, avatar = ?, paused = ? WHERE id = ?`,
+		return updateOne(s.db, `UPDATE bots SET name = ?, project_id = ?, model = ?, effort = ?, tools = ?, disallowed_tools = ?, access = ?, github_identity = ?, askers = ?, avatar = ?, paused = ?, code_work = ?, open_at_once = ? WHERE id = ?`,
 			b.Name, null(b.Project), null(b.Model), b.Effort, nullList(b.Tools), jsonList(b.DisallowedTools), b.Access,
-			null(b.GitHubIdentity), jsonList(b.Askers), b.Avatar, b.Paused, b.ID)
+			null(b.GitHubIdentity), jsonList(b.Askers), b.Avatar, b.Paused, b.CodeWork, b.OpenAtOnce, b.ID)
 	})
 	if err != nil {
 		return Bot{}, err
@@ -61,7 +62,7 @@ func (s *Store) UpdateBot(id string, p BotPatch) (Bot, error) {
 // patched is b with p applied, checked as a new bot is.
 func patched(b Bot, p BotPatch) (Bot, error) {
 	for dst, v := range map[*string]*string{&b.Name: p.Name, &b.Project: p.Project, &b.Model: p.Model, &b.Effort: p.Effort,
-		&b.Access: p.Access, &b.GitHubIdentity: p.GitHubIdentity, &b.Avatar: p.Avatar} {
+		&b.Access: p.Access, &b.GitHubIdentity: p.GitHubIdentity, &b.Avatar: p.Avatar, &b.CodeWork: p.CodeWork} {
 		if v != nil {
 			*dst = *v
 		}
@@ -74,12 +75,26 @@ func patched(b Bot, p BotPatch) (Bot, error) {
 	if p.Paused != nil {
 		b.Paused = *p.Paused
 	}
+	if p.OpenAtOnce != nil {
+		b.OpenAtOnce = *p.OpenAtOnce
+	}
 	b.Name = strings.TrimSpace(b.Name)
 	return b, checkBot(b)
 }
 
-// checkBot refuses a bot no row may hold: no name, an access a bot can't have, an unknown GitHub identity.
+// MaxOpenAtOnce bounds a bot's open tickets. It repeats proto.MaxOpenAtOnce: proto imports bots, which imports
+// botstore, so botstore can't import proto.
+const MaxOpenAtOnce = 12
+
+// checkBot refuses a bot no row may hold: no name, an access a bot can't have, an unknown GitHub identity or code
+// work setting, an open-ticket cap out of range.
 func checkBot(b Bot) error {
+	if !slices.Contains([]string{CodeNever, CodeTodo, CodeQueued}, b.CodeWork) {
+		return fmt.Errorf("%q isn't a code work setting", b.CodeWork)
+	}
+	if b.OpenAtOnce < 1 || b.OpenAtOnce > MaxOpenAtOnce {
+		return fmt.Errorf("a bot keeps 1 to %d tickets open, not %d", MaxOpenAtOnce, b.OpenAtOnce)
+	}
 	if b.Name == "" {
 		return errors.New("a bot needs a name")
 	}

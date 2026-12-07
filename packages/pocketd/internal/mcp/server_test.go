@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"pocketd/internal/automation"
+	"pocketd/internal/board"
 	"pocketd/internal/botstore"
 	"pocketd/internal/orch"
 	"pocketd/internal/proto"
@@ -67,12 +68,14 @@ func (l *launcher) launches() []orch.Effect {
 }
 
 type host struct {
-	engine *orch.Engine
-	parent proto.AgentSummary
-	sched  Schedules
-	envs   Environments
-	prs    map[string]*proto.PR // by tree
-	bots   *botstore.Store
+	engine  *orch.Engine
+	parent  proto.AgentSummary
+	sched   Schedules
+	envs    Environments
+	prs     map[string]*proto.PR // by tree
+	bots    *botstore.Store
+	board   *board.Store
+	project string
 	// outsideGit is the parent's Project not being a git repository.
 	outsideGit bool
 
@@ -116,6 +119,13 @@ func (h *host) Schedules() Schedules                        { return h.sched }
 func (h *host) Environments() Environments                  { return h.envs }
 func (h *host) PR(_ context.Context, tree string) *proto.PR { return h.prs[tree] }
 func (h *host) BotStore() *botstore.Store                   { return h.bots }
+func (h *host) Board() Board {
+	if h.board == nil {
+		return nil
+	}
+	return h.board
+}
+func (h *host) BotProject(string) string { return h.project }
 func (h *host) EndHome(_ context.Context, botID string) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()

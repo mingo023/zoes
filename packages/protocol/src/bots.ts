@@ -14,11 +14,16 @@ export const CODE_CHAIN_TOO_DEEP = "chain_too_deep";
 /** `error.code` when a hand-off would reach a bot already in the chain. */
 export const CODE_CHAIN_LOOP = "chain_loop";
 
+/** Where a ticket a bot files lands: never filed, To do, or Queued. */
+export const CodeWork = Schema.Literal("never", "todo", "queued");
+export type CodeWork = typeof CodeWork.Type;
+
 /**
  * A bot: a named agent with its own soul, memory and mode. `project` is the project's path, absent for a bot of no
  * project. `access` is its mode (ask, edits, auto, full), a plain string so a mode added later never breaks a decode.
  * `terminalId` is its home chat.
  */
+
 export const BotInfo = Schema.Struct({
   id: Schema.String,
   name: Schema.String,
@@ -37,6 +42,9 @@ export const BotInfo = Schema.Struct({
   createdAt: Schema.Number,
   /** The bot's MCP servers by name, in order; never their config or secrets. */
   connectors: Schema.optional(Schema.Array(Schema.String)),
+  /** Where a ticket the bot files lands; `openAtOnce` caps its open tickets. */
+  codeWork: Schema.optional(CodeWork),
+  openAtOnce: Schema.optional(Schema.Int),
 });
 export type BotInfo = typeof BotInfo.Type;
 
@@ -84,6 +92,8 @@ export const BotPatch = Schema.Struct({
   tools: Schema.optional(Schema.Array(Schema.String)),
   allTools: Schema.optional(Schema.Boolean),
   disallowedTools: Schema.optional(Schema.Array(Schema.String)),
+  codeWork: Schema.optional(CodeWork),
+  openAtOnce: Schema.optional(Schema.Int.pipe(Schema.between(1, 12))),
 });
 export type BotPatch = typeof BotPatch.Type;
 

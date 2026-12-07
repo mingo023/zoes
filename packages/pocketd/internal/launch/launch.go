@@ -187,7 +187,8 @@ func (l *Launcher) create(w Who, s proto.LaunchSpec, progress func(step, note st
 	}
 	s.Access, s.Chat = Access(s), Chats(s)
 	f := l.reg.Load()
-	if !slices.Contains(f.Projects, s.Project) {
+	// A bot's Home chat runs in the bot's own folder, which no project lists.
+	if !slices.Contains(f.Projects, s.Project) && !(s.Bot != nil && l.botFolder(s.Project)) {
 		return Result{Err: fail("unknown_project", "This project isn't on your Mac anymore")}
 	}
 	if s.Bot != nil {

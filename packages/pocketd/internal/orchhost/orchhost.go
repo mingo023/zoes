@@ -62,6 +62,8 @@ type Host struct {
 	CloseTerminal func(id string)
 	// Bots is the bot store, read for hand-offs; nil on a host with no bots.
 	Bots *botstore.Store
+	// Tickets is the Board bots file into; nil on a host with no Board.
+	Tickets mcp.Board
 	// NeedsYou raises Needs you on an agent with a text for the owner (the daemon's primitive).
 	NeedsYou func(agentID, text string)
 
@@ -686,6 +688,10 @@ func (h *Host) Environments() mcp.Environments { return h.Envs }
 
 // BotStore is mcp.Host: the bot store, nil on a host with no bots.
 func (h *Host) BotStore() *botstore.Store { return h.Bots }
+
+func (h *Host) Board() mcp.Board { return h.Tickets }
+
+func (h *Host) BotProject(botID string) string { return h.botProject(botstore.Run{BotID: botID}) }
 
 func (h *Host) PR(ctx context.Context, tree string) *proto.PR {
 	if h.PRs == nil {

@@ -421,6 +421,7 @@ func serve(sock, handed string) error {
 	if err := tickets.OpenCommentFiles(filepath.Join(home, "attachments", "board")); err != nil {
 		return err
 	}
+	o.host.Tickets = tickets
 	reloadOnRemove(reg, localStore, tickets, autos, teamStore)
 	boardScheduler := &board.Scheduler{Store: tickets, Now: time.Now, Watch: board.AgentWatcher(d.Agents),
 		Start: func(requestID string, t proto.Ticket, created func(string)) launch.Result {

@@ -17,12 +17,15 @@ public struct BotInfo: Codable, Hashable, Sendable, Identifiable {
     public var createdAt: Int
     /// The bot's MCP servers by name, in order; never their config or secrets.
     public var connectors: [String]?
+    /// Where a ticket the bot files lands: never, todo or queued. `openAtOnce` caps its open tickets.
+    public var codeWork: String?
+    public var openAtOnce: Int?
 
     public init(
         id: String, name: String, project: String? = nil, template: String? = nil, model: String? = nil,
         effort: String? = nil, access: String, githubIdentity: String? = nil, paused: Bool? = nil,
         terminalId: String? = nil, avatar: String? = nil, firstRun: Bool? = nil, createdAt: Int,
-        connectors: [String]? = nil
+        connectors: [String]? = nil, codeWork: String? = nil, openAtOnce: Int? = nil
     ) {
         self.id = id
         self.name = name
@@ -38,6 +41,8 @@ public struct BotInfo: Codable, Hashable, Sendable, Identifiable {
         self.firstRun = firstRun
         self.createdAt = createdAt
         self.connectors = connectors
+        self.codeWork = codeWork
+        self.openAtOnce = openAtOnce
     }
 }
 
@@ -92,11 +97,14 @@ public struct BotPatch: Codable, Hashable, Sendable {
     public var tools: [String]?
     public var allTools: Bool?
     public var disallowedTools: [String]?
+    public var codeWork: String?
+    public var openAtOnce: Int?
 
     public init(
         name: String? = nil, project: String? = nil, model: String? = nil, effort: String? = nil, access: String? = nil,
         githubIdentity: String? = nil, avatar: String? = nil, paused: Bool? = nil, askers: [String]? = nil,
-        tools: [String]? = nil, allTools: Bool? = nil, disallowedTools: [String]? = nil
+        tools: [String]? = nil, allTools: Bool? = nil, disallowedTools: [String]? = nil,
+        codeWork: String? = nil, openAtOnce: Int? = nil
     ) {
         self.name = name
         self.project = project
@@ -110,6 +118,8 @@ public struct BotPatch: Codable, Hashable, Sendable {
         self.tools = tools
         self.allTools = allTools
         self.disallowedTools = disallowedTools
+        self.codeWork = codeWork
+        self.openAtOnce = openAtOnce
     }
 }
 

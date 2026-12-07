@@ -56,9 +56,21 @@ type Bot struct {
 	Paused, FirstRun                               bool
 	Terminal                                       string // home chat
 	LookAround, TidyUp                             string
+	CodeWork                                       string // where a ticket it files lands: never | todo | queued
+	OpenAtOnce                                     int    // the most open tickets it may have filed
 	CreatedAt                                      int64
 	Position                                       int
 }
+
+// The code work settings: a bot that never files tickets, or files them into To do or Queued.
+const (
+	CodeNever  = "never"
+	CodeTodo   = "todo"
+	CodeQueued = "queued"
+)
+
+// DefaultOpenAtOnce is the open tickets a bot may have filed until its owner says otherwise.
+const DefaultOpenAtOnce = 3
 
 // Group is a row of bot_groups: an optional container of bots, with a shared folder, a GitHub identity and the
 // template it came from. It decides nothing about who hands work to whom.
@@ -232,14 +244,14 @@ func readTools(s sql.NullString) ([]string, error) {
 	return l, json.Unmarshal([]byte(s.String), &l)
 }
 
-const botCols = `b.id, b.name, b.host, COALESCE(b.project_id, ''), b.template, b.template_key, COALESCE(b.model, ''), b.effort, b.tools, b.disallowed_tools, b.access, COALESCE(b.github_identity, ''), b.askers, b.avatar, b.paused, b.first_run, b.terminal, b.look_around, b.tidy_up, b.created_at, b.position`
+const botCols = `b.id, b.name, b.host, COALESCE(b.project_id, ''), b.template, b.template_key, COALESCE(b.model, ''), b.effort, b.tools, b.disallowed_tools, b.access, COALESCE(b.github_identity, ''), b.askers, b.avatar, b.paused, b.first_run, b.terminal, b.look_around, b.tidy_up, b.code_work, b.open_at_once, b.created_at, b.position`
 
 func scanBot(row scanner) (Bot, error) {
 	var b Bot
 	var tools sql.NullString
 	var disallowed, askers string
 	err := row.Scan(&b.ID, &b.Name, &b.Host, &b.Project, &b.Template, &b.TemplateKey, &b.Model, &b.Effort, &tools, &disallowed,
-		&b.Access, &b.GitHubIdentity, &askers, &b.Avatar, &b.Paused, &b.FirstRun, &b.Terminal, &b.LookAround, &b.TidyUp, &b.CreatedAt, &b.Position)
+		&b.Access, &b.GitHubIdentity, &askers, &b.Avatar, &b.Paused, &b.FirstRun, &b.Terminal, &b.LookAround, &b.TidyUp, &b.CodeWork, &b.OpenAtOnce, &b.CreatedAt, &b.Position)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Bot{}, ErrUnknown
 	}
@@ -296,21 +308,20 @@ func prepareBot(b Bot, now int64) (Bot, error) {
 		return Bot{}, errors.New("a bot needs a name")
 	}
 	b.Access = cmp.Or(b.Access, "ask")
-	if _, ok := modeRank[b.Access]; !ok || b.Access == "settings" {
-		return Bot{}, fmt.Errorf("%q isn't an access a bot can have", b.Access)
-	}
-	if !slices.Contains([]string{"", IdentityApp, IdentityOwner}, b.GitHubIdentity) {
-		return Bot{}, fmt.Errorf("%q isn't a GitHub identity", b.GitHubIdentity)
+	b.CodeWork = cmp.Or(b.CodeWork, CodeTodo)
+	b.OpenAtOnce = cmp.Or(b.OpenAtOnce, DefaultOpenAtOnce)
+	if err := checkBot(b); err != nil {
+		return Bot{}, err
 	}
 	b.ID, b.CreatedAt = NewID("bot_", 10), now
 	return b, nil
 }
 
 func insertBot(q querier, b *Bot) error {
-	return q.QueryRow(`INSERT INTO bots (id, name, host, project_id, template, template_key, model, effort, tools, disallowed_tools, access, github_identity, askers, avatar, paused, first_run, terminal, look_around, tidy_up, created_at, position)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT COALESCE(MAX(position) + 1, 0) FROM bots)) RETURNING position`,
+	return q.QueryRow(`INSERT INTO bots (id, name, host, project_id, template, template_key, model, effort, tools, disallowed_tools, access, github_identity, askers, avatar, paused, first_run, terminal, look_around, tidy_up, code_work, open_at_once, created_at, position)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT COALESCE(MAX(position) + 1, 0) FROM bots)) RETURNING position`,
 		b.ID, b.Name, b.Host, null(b.Project), b.Template, b.TemplateKey, null(b.Model), b.Effort, nullList(b.Tools), jsonList(b.DisallowedTools),
-		b.Access, null(b.GitHubIdentity), jsonList(b.Askers), b.Avatar, b.Paused, b.FirstRun, b.Terminal, b.LookAround, b.TidyUp, b.CreatedAt).Scan(&b.Position)
+		b.Access, null(b.GitHubIdentity), jsonList(b.Askers), b.Avatar, b.Paused, b.FirstRun, b.Terminal, b.LookAround, b.TidyUp, b.CodeWork, b.OpenAtOnce, b.CreatedAt).Scan(&b.Position)
 }
 
 func nameTaken(q querier, host, name string) (bool, error) {
