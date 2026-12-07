@@ -77,7 +77,7 @@ func (d *Daemon) observe(t *terminal.Terminal) {
 
 // foreground lists the group even when it is the terminal's own process:
 // that is where a Pocket-spawned or exec'd agent runs. read is false when the
-// group couldn't be read.
+// group couldn't be read, or one of it was mid-exec, its argv not there yet.
 func foreground(t *terminal.Terminal) (text string, procs []proc.Proc, read bool) {
 	pgid, err := t.Pgrp()
 	if err != nil {
@@ -86,14 +86,20 @@ func foreground(t *terminal.Terminal) (text string, procs []proc.Proc, read bool
 	if pgid <= 0 {
 		return "", nil, true
 	}
-	pids, err := proc.Members(pgid)
+	pids, err := proc.GroupIn(pgid, t.Pid())
 	if err != nil {
 		return "", nil, false
 	}
+	partial := false
 	for _, pid := range pids {
 		if p, err := proc.Read(pid); err == nil {
 			procs = append(procs, p)
+			partial = partial || p.Partial
 		}
+	}
+	if partial {
+		// One is mid-exec: its argv, which tells an agent and its options, shows on the next poll.
+		return "", procs, false
 	}
 	if pgid == t.Pid() || len(procs) == 0 {
 		return "", procs, true

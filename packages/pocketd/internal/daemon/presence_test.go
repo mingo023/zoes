@@ -90,6 +90,11 @@ func waitAgent(t *testing.T, d *Daemon, term *terminal.Terminal) proto.AgentSumm
 		a, ok = agentIn(d, term)
 		return ok
 	})
+	// The watcher's own poll may have listed it and not yet attached it: wait that observe out, so the agent's
+	// transcript search has started before the test writes one.
+	d.watch.Lock()
+	//lint:ignore SA2001 an empty section waits out the observe that holds it
+	d.watch.Unlock()
 	return a
 }
 

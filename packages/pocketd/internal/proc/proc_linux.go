@@ -80,8 +80,62 @@ func Members(pgid int) ([]int, error) {
 	return out, nil
 }
 
-// Read falls back to the kernel's name when argv is unreadable: a zombie, or
-// a kernel thread. environ is readable only for the same user.
+// GroupIn lists group pgid's live processes, in pid order, looking only at root and the processes under it: a
+// terminal's group, found from its shell, costs a few reads of /proc rather than one of every process on the machine,
+// as Members takes. A group with none of its processes left under root, as when a dead parent left them to init,
+// falls back to Members.
+func GroupIn(pgid, root int) ([]int, error) {
+	tree, err := descendants(root)
+	if err != nil {
+		return Members(pgid)
+	}
+	var out []int
+	for _, pid := range tree {
+		if s, err := readStat(pid); err == nil && s.pgrp == pgid && s.state != 'Z' {
+			out = append(out, pid)
+		}
+	}
+	if len(out) == 0 {
+		return Members(pgid)
+	}
+	slices.Sort(out)
+	return out, nil
+}
+
+// descendants is root and every process under it, from each thread's children file, which lists the processes that
+// thread started. It fails only when root's own can't be read: root gone, or a kernel built without them.
+func descendants(root int) ([]int, error) {
+	out := []int{root}
+	for i := 0; i < len(out); i++ {
+		dir := "/proc/" + strconv.Itoa(out[i]) + "/task/"
+		tasks, err := os.ReadDir(dir)
+		if err != nil {
+			if i == 0 {
+				return nil, err
+			}
+			continue // gone since its parent listed it
+		}
+		for _, task := range tasks {
+			b, err := os.ReadFile(dir + task.Name() + "/children")
+			if err != nil {
+				if i == 0 {
+					return nil, err
+				}
+				continue
+			}
+			for _, f := range strings.Fields(string(b)) {
+				if pid, err := strconv.Atoi(f); err == nil {
+					out = append(out, pid)
+				}
+			}
+		}
+	}
+	return out, nil
+}
+
+// Read falls back to the kernel's name when argv is unreadable: a zombie, a
+// kernel thread, or a process in the middle of an exec. A live one is Partial.
+// environ is readable only for the same user.
 func Read(pid int) (Proc, error) {
 	dir := "/proc/" + strconv.Itoa(pid) + "/"
 	if b, err := os.ReadFile(dir + "cmdline"); err == nil && len(b) > 0 {
@@ -94,7 +148,7 @@ func Read(pid int) (Proc, error) {
 	if err != nil {
 		return Proc{}, err
 	}
-	return Proc{Pid: pid, Argv: []string{s.comm}}, nil
+	return Proc{Pid: pid, Argv: []string{s.comm}, Partial: s.state != 'Z'}, nil
 }
 
 func Parent(pid int) (int, error) {
