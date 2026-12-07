@@ -23,6 +23,8 @@ const (
 	Version = 1
 	// history is how many runs an automation keeps unless Store.History says otherwise.
 	history = 50
+	// carriedRuns is how many of its runs an automation takes along when it becomes a bot's wake.
+	carriedRuns = 14
 )
 
 var (
@@ -434,7 +436,8 @@ func (s *Store) Save(a proto.Automation, now time.Time) (proto.Automation, error
 }
 
 // AttachBot makes automation id the wake of bot, when it is no bot's wake yet, and leaves its schedule as it was. by
-// approves the bot's runs when it is on with nobody behind it.
+// approves the bot's runs when it is on with nobody behind it. Only its last carriedRuns runs (skipped ones aren't runs)
+// stay, as what the bot's Activity starts with.
 func (s *Store) AttachBot(id, bot, by string, now time.Time) error {
 	return s.commit(func(f *File) error {
 		i := f.find(id)
@@ -448,6 +451,16 @@ func (s *Store) AttachBot(id, bot, by string, now time.Time) error {
 		a.BotID = bot
 		if a.Enabled && a.EnabledBy == "" {
 			a.EnabledBy, a.EnabledAt = by, now.UnixMilli()
+		}
+		kept := 0
+		for j := len(f.Runs) - 1; j >= 0; j-- {
+			switch {
+			case f.Runs[j].AutomationID != id:
+			case kept >= carriedRuns:
+				f.Runs = slices.Delete(f.Runs, j, j+1)
+			case f.Runs[j].Status != "skipped":
+				kept++
+			}
 		}
 		return nil
 	})
