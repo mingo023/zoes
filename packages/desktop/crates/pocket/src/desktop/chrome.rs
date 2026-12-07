@@ -40,6 +40,9 @@ pub(crate) const LIGHTS: f32 = 91.;
 /// The traffic lights' offset from the window's corner, at 100%.
 pub(crate) const LIGHTS_AT: f32 = 14.;
 
+/// Whether the window has traffic lights: AppKit draws them on macOS, and no other OS has them to hide or stand in for.
+pub(crate) const HAS_LIGHTS: bool = cfg!(target_os = "macos");
+
 pub(crate) const RAIL: f32 = 48.;
 
 /// A sidebar column's title bar.
@@ -252,6 +255,12 @@ pub(crate) fn lights(zoom: f32) -> f32 {
 /// The left padding of a bar beside a lead column `lead` wide: `pad`, or past the traffic lights where they overhang it.
 pub(crate) fn past_lights(zoom: f32, lead: f32, pad: f32) -> f32 {
     (lights(zoom) - lead).max(pad)
+}
+
+/// Whether stand-ins for the traffic lights show over the lead column `at` of the way out: only while it slides, when
+/// the window's own lights hide, and only where the window has lights.
+pub(crate) fn lights_drawn_in_lead(has_lights: bool, at: f32) -> bool {
+    has_lights && at > 0. && at < 1.
 }
 
 /// Whether the traffic lights are put away with the collapsed sidebar: Settings keeps them, having no drawer to bring them back.
@@ -477,7 +486,7 @@ impl Desktop {
 
 #[cfg(test)]
 mod tests {
-    use super::{BarPress, Column, Edge, Layout, RAIL, Screen, bar_pad, bar_press, dragged, lights, past_lights, sidebar_toggled};
+    use super::{BarPress, Column, Edge, Layout, RAIL, Screen, bar_pad, bar_press, dragged, lights, lights_drawn_in_lead, past_lights, sidebar_toggled};
 
     #[test]
     fn a_double_click_on_a_bar_zooms_the_window_but_not_on_a_control_in_it() {
@@ -521,5 +530,11 @@ mod tests {
     fn the_traffic_lights_take_less_of_a_zoomed_in_window_and_more_of_a_zoomed_out_one() {
         assert_eq!([lights(1.), lights(2.), lights(0.5)], [91., 52.5, 168.]);
         assert_eq!([past_lights(1., RAIL, 10.), past_lights(2., RAIL, 10.), past_lights(0.5, RAIL, 10.)], [43., 10., 120.]);
+    }
+
+    #[test]
+    fn stand_in_lights_cover_the_lead_column_only_while_it_slides_and_only_where_the_window_has_lights() {
+        assert_eq!([0., 0.5, 1.].map(|at| lights_drawn_in_lead(true, at)), [false, true, false]);
+        assert_eq!([0., 0.5, 1.].map(|at| lights_drawn_in_lead(false, at)), [false; 3], "Linux and Windows have none to cover");
     }
 }
