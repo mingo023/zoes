@@ -394,8 +394,14 @@ func serve(sock, handed string) error {
 		Post: postBound(d.Agents, o.engine),
 		Home: func(runID string, a proto.Automation) (launch.Result, int64, string, bool) {
 			b, err := botStore.Bot(a.BotID)
-			// The Home chat runs at the bot's access, which a wake of narrower access must not widen.
-			if err != nil || botstore.Strictest(a.Access, b.Access) != botstore.Strictest(b.Access) {
+			if err != nil {
+				return launch.Result{}, 0, "", false
+			}
+			var live *botstore.Run
+			if run, err := botStore.RunOfTerminal(b.Terminal); b.Terminal != "" && err == nil {
+				live = &run
+			}
+			if !homeKeepsWithin(a.Access, b, live) {
 				return launch.Result{}, 0, "", false
 			}
 			sent, err := o.host.WakeBot(a.BotID, "automation_"+runID, automation.Prompt(a))
@@ -850,4 +856,15 @@ func capLaunchdLog(home string) {
 	if err := crashreport.Cap(home, 5<<20); err != nil {
 		log.Printf("launchd.log: %v", err)
 	}
+}
+
+// homeKeepsWithin is whether a wake of access may be sent to bot b's Home chat: the chat runs at the bot's access, and
+// a live one at the mode its run started with, which a change to the bot leaves as it was. The wake must allow both:
+// it must not run at a wider mode than it asked for.
+func homeKeepsWithin(access string, b botstore.Bot, live *botstore.Run) bool {
+	modes := []string{b.Access}
+	if live != nil {
+		modes = append(modes, live.EffectiveMode)
+	}
+	return !slices.ContainsFunc(modes, func(m string) bool { return botstore.Strictest(access, m) != botstore.Strictest(m) })
 }

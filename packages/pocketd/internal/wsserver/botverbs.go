@@ -215,33 +215,33 @@ func (s *Server) updateBot(m proto.ClientMessage) error {
 		}
 		patch.Project = &id
 	}
-	var before []botstore.BotWake
-	if p.BotWakes != nil {
-		if b, err := s.Bots.Bot(m.BotID); err == nil {
-			before = b.BotWakes
-		}
+	var old botstore.Bot
+	if p.BotWakes != nil || p.Name != nil {
+		old, _ = s.Bots.Bot(m.BotID)
 	}
 	b, err := s.Bots.UpdateBot(m.BotID, patch)
 	if err != nil {
 		return err
 	}
-	if p.BotWakes != nil {
-		s.regrouped(ruleSenders(before, b.BotWakes))
+	if p.BotWakes != nil || b.Name != old.Name {
+		s.regrouped(ruleSenders(old, b))
 	}
 	return nil
 }
 
-// ruleSenders are the bots a change from the hand-off rules before to those after tells something new: each sender
-// whose rule was added, removed or edited, once.
-func ruleSenders(before, after []botstore.BotWake) []string {
+// ruleSenders are the bots a change to bot after, from before, tells something new: each sender whose hand-off rule
+// was added, removed or edited, and every sender of the rules it has when its name changed, once. A sender's
+// instructions name the bot that takes its hand-offs.
+func ruleSenders(before, after botstore.Bot) []string {
+	renamed := before.Name != after.Name
 	var out []string
-	for _, w := range before {
-		if !slices.Contains(after, w) {
+	for _, w := range before.BotWakes {
+		if renamed || !slices.Contains(after.BotWakes, w) {
 			out = append(out, w.From)
 		}
 	}
-	for _, w := range after {
-		if !slices.Contains(before, w) {
+	for _, w := range after.BotWakes {
+		if renamed || !slices.Contains(before.BotWakes, w) {
 			out = append(out, w.From)
 		}
 	}

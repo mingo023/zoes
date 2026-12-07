@@ -393,18 +393,24 @@ func TestADeletedBotsGroupMatesAreTheOtherMembersOfItsGroups(t *testing.T) {
 	}
 }
 
-func TestOnlyTheSendersOfARuleThatChangedHearOfIt(t *testing.T) {
+func TestOnlyTheSendersOfARuleThatChangedOrWhoseRecipientWasRenamedHearOfIt(t *testing.T) {
 	a := botstore.BotWake{From: "bot_a", About: "tests", AnswerWithinHours: 24, Enabled: true}
 	b := botstore.BotWake{From: "bot_b", About: "docs", AnswerWithinHours: 24, Enabled: true}
 	off := b
 	off.Enabled = false
-	if got := ruleSenders([]botstore.BotWake{a, b}, []botstore.BotWake{a, off}); !slices.Equal(got, []string{"bot_b"}) {
+	bot := func(name string, rules ...botstore.BotWake) botstore.Bot {
+		return botstore.Bot{Name: name, BotWakes: rules}
+	}
+	if got := ruleSenders(bot("CI", a, b), bot("CI", a, off)); !slices.Equal(got, []string{"bot_b"}) {
 		t.Fatalf("a rule turned off told %v", got)
 	}
-	if got := ruleSenders(nil, []botstore.BotWake{b, a}); !slices.Equal(got, []string{"bot_a", "bot_b"}) {
+	if got := ruleSenders(bot("CI"), bot("CI", b, a)); !slices.Equal(got, []string{"bot_a", "bot_b"}) {
 		t.Fatalf("rules added told %v", got)
 	}
-	if got := ruleSenders([]botstore.BotWake{a}, []botstore.BotWake{a}); len(got) != 0 {
+	if got := ruleSenders(bot("CI", a), bot("CI", a)); len(got) != 0 {
 		t.Fatalf("no change told %v", got)
+	}
+	if got := ruleSenders(bot("CI", a, b), bot("CI Watch", a, b)); !slices.Equal(got, []string{"bot_a", "bot_b"}) {
+		t.Fatalf("a rename told %v", got)
 	}
 }

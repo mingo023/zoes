@@ -110,10 +110,10 @@ impl Form {
         }
     }
 
-    /// The days schedule to save, on the week's order of days; none for an interval wake, which stays as it is.
+    /// The schedule to save: the days on the week's order, or an interval wake's own interval, which the editor never changes.
     pub(crate) fn schedule(&self, time: &str) -> Option<Schedule> {
-        if self.every.is_some() {
-            return None;
+        if let Some(every_min) = self.every {
+            return Some(Schedule::Interval { every_min });
         }
         let days = WEEK.into_iter().filter(|d| self.days.contains(d)).collect();
         Some(Schedule::Days { days, time: time.trim().to_string() })
@@ -186,10 +186,10 @@ mod tests {
     }
 
     #[test]
-    fn an_interval_wake_is_shown_as_it_is_and_never_saved_as_days() {
+    fn an_interval_wake_is_shown_as_it_is_and_saved_as_the_interval_it_is() {
         let f = Form::new(&bot(), Some(&wake(r#"{"kind": "interval", "everyMin": 60}"#)), false, None);
         assert_eq!((f.kind, f.every), (Kind::Schedule, Some(60)));
-        assert_eq!(f.schedule("09:00"), None);
+        assert_eq!(f.schedule("09:00"), Some(Schedule::Interval { every_min: 60 }));
     }
 
     #[test]

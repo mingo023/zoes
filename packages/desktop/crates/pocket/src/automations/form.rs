@@ -138,6 +138,7 @@ impl Values {
             return Err("Write instructions");
         }
         let schedule = self.schedule().ok_or("Add a trigger")?;
+        let time_zone = if matches!(schedule, Schedule::Days { .. }) { self.time_zone.clone() } else { String::new() };
         let title = self.title.trim();
         let name = if title.is_empty() { fallback_name(prompt) } else { title.to_string() };
         let draft = AutomationDraft {
@@ -154,7 +155,7 @@ impl Values {
             model: self.model.clone(),
             effort: self.effort.clone(),
             bot_id: String::new(),
-            time_zone: self.time_zone.clone(),
+            time_zone,
             results_to: String::new(),
             only_when_found: false,
         };
@@ -295,6 +296,12 @@ mod tests {
         let a: Automation = serde_json::from_str(json).unwrap();
         let v = Values { prompt: "Changed".into(), ..Values::of(&a) };
         assert_eq!(v.draft().unwrap().time_zone, "Asia/Ho_Chi_Minh");
+    }
+
+    #[test]
+    fn switching_a_zoned_automation_to_repeat_sends_no_zone() {
+        let v = Values { prompt: "Look".into(), time_zone: "Asia/Ho_Chi_Minh".into(), repeat: true, every: "60".into(), ..ready() };
+        assert_eq!(v.draft().unwrap().time_zone, "");
     }
 
     #[test]

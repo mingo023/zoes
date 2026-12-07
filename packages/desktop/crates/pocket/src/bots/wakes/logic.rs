@@ -227,13 +227,13 @@ pub(crate) fn rule_delete(bot: &BotInfo, from: &str) -> BotPatch {
 }
 
 /// What a schedule or a webhook saves: a new wake of `bot`, or `editing` on the new schedule. A wake still named for its
-/// old schedule takes the new one's name. A webhook has no clock, so no zone.
+/// old schedule takes the new one's name. Only days have a clock, so only days have a zone.
 pub(crate) fn schedule_draft(bot: &BotInfo, editing: Option<&Automation>, schedule: Schedule, form: &Form) -> Result<AutomationDraft, String> {
     if editing.is_none() && bot.project.is_empty() {
         return Err(format!("{} has no project, so a schedule has nowhere to run.", bot.name));
     }
     let name = title(&schedule);
-    let zone = if schedule == Schedule::Webhook { String::new() } else { form.zone.clone() };
+    let zone = if matches!(schedule, Schedule::Days { .. }) { form.zone.clone() } else { String::new() };
     let draft = match editing {
         Some(a) => {
             let name = if a.name == title(&a.schedule) { name } else { a.name.clone() };
@@ -436,6 +436,14 @@ mod tests {
         assert_eq!((d.prompt.as_str(), d.results_to.as_str(), d.only_when_found), ("A webhook woke you. Do your job as your soul says.", "home", true));
         let kept = schedule_draft(&bot(), Some(&wake(Schedule::Webhook)), Schedule::Webhook, &Form::default()).unwrap();
         assert_eq!((kept.id.as_deref(), kept.prompt.as_str()), (Some("au1"), "Do your job."));
+    }
+
+    #[test]
+    fn an_interval_wake_saves_its_results_and_never_a_zone() {
+        let every = Schedule::Interval { every_min: 60 };
+        let form = Form { zone: "Asia/Tokyo".into(), results_to: "home".into(), only_found: true, every: Some(60), ..Default::default() };
+        let d = schedule_draft(&bot(), Some(&wake(every.clone())), form.schedule("09:00").unwrap(), &form).unwrap();
+        assert_eq!((d.schedule, d.time_zone.as_str(), d.results_to.as_str(), d.only_when_found), (every, "", "home", true));
     }
 
     #[test]
