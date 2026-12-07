@@ -83,6 +83,19 @@ func TestHandingATicketToABotRecordsItAndWakesTheBotWithTheTicket(t *testing.T) 
 	}
 }
 
+func TestHandingAQueuedTicketTakesItOutOfLineUntilTheBotStartsIt(t *testing.T) {
+	h, tickets, ticket, _ := handHost(t)
+	if err := tickets.Move(ticket.ID, proto.TicketQueued, "", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if m := h.ask("t1", map[string]any{"type": "bot.ticket.hand", "botId": h.bot("PM").ID, "ticketId": ticket.ID}); m["type"] != "ack" {
+		t.Fatalf("hand = %v", m)
+	}
+	if got, _ := tickets.Ticket(ticket.ID); got.State != proto.TicketTodo {
+		t.Fatalf("state = %q", got.State)
+	}
+}
+
 func TestHandingATicketThatCannotBeHandedIsRefusedWithItsCodeAndWakesNoBot(t *testing.T) {
 	h, tickets, ticket, w := handHost(t)
 	bot := h.bot("PM")

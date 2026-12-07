@@ -6,6 +6,7 @@ import (
 	"slices"
 	"time"
 
+	"pocketd/internal/board"
 	"pocketd/internal/botstore"
 	"pocketd/internal/proto"
 )
@@ -43,7 +44,16 @@ func (c *conn) hand(bot botstore.Bot, ticketID string) error {
 	if t.State != proto.TicketTodo && t.State != proto.TicketQueued {
 		return ticketRefusal{proto.CodeTicketBusy, "Only a ticket in To do or Queued can be handed to a bot"}
 	}
-	at := time.Now().UnixMilli()
+	now := time.Now()
+	// A Queued ticket goes back to To do, so a free slot can't start it before the bot has added what it knows.
+	if t.State == proto.TicketQueued {
+		if err := c.s.Board.MoveIfUnchanged(t.ID, proto.TicketTodo, "", &t.ChangedAt, now); errors.Is(err, board.ErrBusy) {
+			return ticketRefusal{proto.CodeTicketBusy, "This ticket just started"}
+		} else if err != nil {
+			return err
+		}
+	}
+	at := now.UnixMilli()
 	if err := c.s.Bots.HandTicket(t.ID, bot.ID, at); err != nil {
 		return err
 	}
