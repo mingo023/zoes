@@ -61,6 +61,21 @@ func TestSubscribersHearOfPortsOnlyWhenTheyChange(t *testing.T) {
 	}
 }
 
+func TestAStopInTheTerminalsOwnGroupReachesOnlyTheListenerAndItsDescendants(t *testing.T) {
+	roots := map[int]string{10: "t1"}
+	procs := []proc.Entry{{Pid: 10, Ppid: 1, Pgrp: 10}, {Pid: 11, Ppid: 10, Pgrp: 10}, {Pid: 12, Ppid: 10, Pgrp: 10}, {Pid: 13, Ppid: 12, Pgrp: 10},
+		{Pid: 20, Ppid: 10, Pgrp: 20}, {Pid: 21, Ppid: 20, Pgrp: 20}}
+	if got := reach(12, 10, procs, roots); !slices.Equal(got, []int{12, 13}) {
+		t.Fatalf("sharing the root's group: %v", got)
+	}
+	if got := reach(21, 20, procs, roots); !slices.Equal(got, []int{20, 21}) {
+		t.Fatalf("a group of its own: %v", got)
+	}
+	if got := reach(10, 10, procs, roots); !slices.Equal(got, []int{10, 11, 12, 13}) {
+		t.Fatalf("a Terminal that is the server: %v", got)
+	}
+}
+
 func TestAStopSparesTheTerminalsOwnProcessAndPocketd(t *testing.T) {
 	roots := map[int]string{10: "t1"}
 	if got := targets(11, []int{1, 10, 11, 12, os.Getpid()}, roots); !slices.Equal(got, []int{11, 12}) {

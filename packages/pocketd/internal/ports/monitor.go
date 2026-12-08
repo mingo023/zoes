@@ -3,6 +3,7 @@ package ports
 import (
 	"context"
 	"log"
+	"maps"
 	"os"
 	"slices"
 	"sync"
@@ -76,22 +77,37 @@ func (m *Monitor) Run(ctx context.Context) {
 	}
 }
 
-// Stop ends the process group of the listener pid; false when pid listens on nothing the Terminals started.
+// Stop ends the process group of the listener pid, or its own tree when it shares its Terminal's group; false when pid listens on nothing the Terminals started.
 func (m *Monitor) Stop(pid int) bool {
 	ports := m.List()
 	i := slices.IndexFunc(ports, func(p proto.Port) bool { return p.Pid == pid })
 	if i < 0 {
 		return false
 	}
-	group, err := proc.Members(ports[i].Pgid)
-	if err != nil {
-		group = []int{pid}
+	roots := m.roots()
+	found := []int{pid}
+	if procs, err := proc.Table(); err == nil {
+		found = reach(pid, ports[i].Pgid, procs, roots)
 	}
-	proc.Kill(targets(pid, group, m.roots()), stopGrace)
+	proc.Kill(targets(pid, found, roots), stopGrace)
 	return true
 }
 
-// targets are the processes a stop of pid ends: its group, sparing pocketd and, unless it is the listener, a
+// reach is the listener pid's process group. A Terminal's own group also holds what the listener never started, such
+// as an agent's other commands, so there it is only pid and its descendants.
+func reach(pid, pgid int, procs []proc.Entry, roots map[int]string) []int {
+	table := map[int]proc.Entry{}
+	for _, p := range procs {
+		table[p.Pid] = p
+	}
+	if _, shared := roots[pgid]; shared && pid != pgid {
+		return slices.Sorted(maps.Keys(owned(table, map[int]string{pid: ""})))
+	}
+	maps.DeleteFunc(table, func(_ int, p proc.Entry) bool { return p.Pgrp != pgid })
+	return slices.Sorted(maps.Keys(table))
+}
+
+// targets are the processes a stop of pid ends: those in reach, sparing pocketd and, unless it is the listener, a
 // Terminal's own process, so that stopping a server never closes its Terminal.
 func targets(pid int, group []int, roots map[int]string) []int {
 	return slices.DeleteFunc(group, func(p int) bool {

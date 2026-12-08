@@ -92,6 +92,7 @@ type Agent struct {
 	fallback        string
 	named           string // from naming; outranks title until the Conversation changes
 	naming          bool   // naming has started on this Conversation
+	gaveUp          bool   // naming will give this Conversation no name
 	conversations   int    // Conversations so far, so a late name for an older one is dropped
 	model           string
 	effort          string
@@ -422,7 +423,7 @@ func (a *Agent) summary() proto.AgentSummary {
 		lastError = a.lastError
 	}
 	return proto.AgentSummary{
-		ID: a.id, TerminalID: a.terminal, Title: cmp.Or(a.named, a.title, a.fallback), Provisional: a.named == "" && !a.titled && !a.kept && a.title != "", Cwd: a.cwd, Provider: a.provider, Model: a.model, Effort: a.effort, Access: a.access,
+		ID: a.id, TerminalID: a.terminal, Title: cmp.Or(a.named, a.title, a.fallback), Provisional: a.naming && !a.gaveUp && a.named == "" && !a.titled && !a.kept && a.title != "", Cwd: a.cwd, Provider: a.provider, Model: a.model, Effort: a.effort, Access: a.access,
 		Status: status, Failed: failed, Error: lastError, Attached: a.attached, Restore: a.restore, Compacting: a.compacting, Pinned: a.pinned, Account: a.account, Switching: a.switching,
 		RemoteURL: a.remoteURL,
 		Epoch:     epoch, MaxSeq: maxSeq, Resets: a.Timeline.Resets(), ProviderSessionID: a.conversation, CreatedAt: a.createdAt, UpdatedAt: a.updatedAt,
@@ -716,7 +717,7 @@ func (a *Agent) SetConversation(id string) {
 			a.recap = proto.Recap{}
 			a.title, a.titled, a.kept = "", false, false
 			a.named = ""
-			a.naming = false
+			a.naming, a.gaveUp = false, false
 			a.conversations++
 			a.tokensUsed = 0
 			a.goal = proto.Goal{}
@@ -751,13 +752,22 @@ func (a *Agent) OwnTitle() string {
 // ClaimNaming starts naming the Conversation unless it has a name or naming
 // already started on it. The claim is what SetNamed takes.
 func (a *Agent) ClaimNaming() (claim int, ok bool) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	if a.named != "" || a.naming {
-		return 0, false
-	}
-	a.naming = true
-	return a.conversations, true
+	a.update(false, func() {
+		if a.named == "" && !a.naming {
+			a.naming = true
+			claim, ok = a.conversations, true
+		}
+	})
+	return claim, ok
+}
+
+// SettleTitle says naming will give claim's Conversation no name, so its title is no longer provisional.
+func (a *Agent) SettleTitle(claim int) {
+	a.update(false, func() {
+		if claim == a.conversations {
+			a.gaveUp = true
+		}
+	})
 }
 
 // SetNamed takes naming's title for the session, unless the Conversation it
