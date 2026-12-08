@@ -31,6 +31,7 @@ impl Desktop {
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.pick_side_tab(tab, cx)))
         });
         let close = ui::control(div().id("side-panel-close"))
+            .group("side-panel-close")
             .size(px(24.))
             .flex()
             .flex_none()
@@ -39,7 +40,8 @@ impl Desktop {
             .rounded(px(6.))
             .cursor_pointer()
             .hover(|s| s.bg(FILL_2))
-            .child(icon("x", 13., TEXT_2))
+            .active(|s| s.bg(FILL_3))
+            .child(icon("x", 13., TEXT_2).group_hover("side-panel-close", |s| s.text_color(TEXT)))
             .tooltip(|window, cx| Tooltip::new("Close side panel").build(window, cx))
             .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.toggle_side_panel(&ToggleSidePanel, window, cx)));
         div()
