@@ -52,6 +52,8 @@ struct Card {
     lines: Vec<Line>,
     hl: Vec<Spans>,
     at: Instant,
+    /// `Feed::paint` when its read began.
+    paint: u64,
 }
 
 /// Every changed file's diff stacked in one scroll, each read once it scrolls into view.
@@ -68,6 +70,8 @@ pub(super) struct Feed {
     /// The card whose fold was clicked last and when, so its chevron turns; `turns` counts the clicks to key each turn.
     turning: Option<(String, Instant)>,
     turns: usize,
+    /// Counts the changes of colours, which leave what cards hold painted in the old ones.
+    paint: u64,
     /// When a wheel last moved the feed, so the graph inside it keeps a wheel it took until its end.
     pub(super) wheeled: Wheeled,
 }
@@ -90,6 +94,7 @@ impl Default for Feed {
             stale: false,
             turning: None,
             turns: 0,
+            paint: 0,
             wheeled,
         }
     }
@@ -161,20 +166,30 @@ impl Feed {
         (self.items, self.stale) = (items, false);
     }
 
-    /// Whether file `i` needs reading at `now`: never read, read before its counts changed, or read over `STALE` ago.
+    /// Whether file `i` needs reading at `now`: never read, read before its counts or the colours changed, or read over `STALE` ago.
     fn needs_read(&self, i: usize, now: Instant) -> Option<&FileStat> {
         let f = self.files.get(i)?;
-        let fresh = self.cards.get(&f.path).is_some_and(|c| c.stat == (f.added, f.removed) && now.duration_since(c.at) < STALE);
+        let fresh = self.cards.get(&f.path).is_some_and(|c| c.stat == (f.added, f.removed) && c.paint == self.paint && now.duration_since(c.at) < STALE);
         (!fresh && !self.reading.contains(&f.path)).then_some(f)
     }
 
+    /// The lines of `path`'s card still in today's colours, which a read of the same lines needn't colour again.
+    fn shown(&self, path: &str) -> Vec<Line> {
+        self.cards.get(path).filter(|c| c.paint == self.paint).map(|c| c.lines.clone()).unwrap_or_default()
+    }
+
     /// Keeps `card` if it was read for what the feed still shows; returns whether its lines changed.
-    fn land(&mut self, of: &(String, At), path: String, card: Card) -> bool {
+    fn land(&mut self, of: &(String, At), path: String, mut card: Card) -> bool {
         if self.of.as_ref() != Some(of) {
             return false;
         }
         self.reading.remove(&path);
-        let changed = self.cards.get(&path).is_none_or(|c| c.lines != card.lines || c.stat != card.stat);
+        // `read_diff` leaves out the colours of lines it was shown.
+        if card.hl.is_empty() && !card.lines.is_empty() {
+            let Some(old) = self.cards.get_mut(&path).filter(|c| c.lines == card.lines) else { return false };
+            card.hl = std::mem::take(&mut old.hl);
+        }
+        let changed = self.cards.get(&path).is_none_or(|c| c.lines != card.lines || c.stat != card.stat || c.paint != card.paint);
         self.cards.insert(path, card);
         self.stale |= changed;
         changed
@@ -182,6 +197,11 @@ impl Feed {
 }
 
 impl Changes {
+    pub(crate) fn recolor(&mut self, cx: &mut Context<Self>) {
+        self.feed.paint += 1;
+        cx.notify();
+    }
+
     /// Every file in `files` as a card of its diff, in one scroll ending with the graph.
     pub(super) fn feed(&mut self, files: &[FileStat], at: At, cx: &mut Context<Self>) -> Div {
         self.feed.lay_out(files, (self.inputs.cwd.clone().unwrap_or_default(), at));
@@ -351,14 +371,15 @@ impl Changes {
     fn read_card(&mut self, i: usize, cx: &mut Context<Self>) {
         let (Some(f), Some(of)) = (self.feed.needs_read(i, Instant::now()), self.feed.of.clone()) else { return };
         let (path, stat, options) = (f.path.clone(), (f.added, f.removed), self.inputs.options);
+        let (shown, paint) = (self.feed.shown(&path), self.feed.paint);
         self.feed.reading.insert(path.clone());
         let (cwd, at) = of.clone();
         let read = path.clone();
-        let task = cx.background_executor().spawn(async move { read_diff(&cwd, read, at, HashSet::new(), options, &[]).lines() });
+        let task = cx.background_executor().spawn(async move { read_diff(&cwd, read, at, HashSet::new(), options, &shown).lines() });
         cx.spawn(async move |this, cx| {
             let (lines, hl) = task.await;
             this.update(cx, |c, cx| {
-                if c.feed.land(&of, path, Card { stat, lines, hl, at: Instant::now() }) {
+                if c.feed.land(&of, path, Card { stat, lines, hl, at: Instant::now(), paint }) {
                     cx.notify();
                 }
             })
@@ -372,12 +393,13 @@ impl Changes {
 mod tests {
     use super::{Feed, Item, TURN, items, sticky, turned};
     use crate::git_ui::diff::At;
-    use git::FileStat;
+    use crate::syntax::Spans;
+    use git::{FileStat, Kind, Line};
     use std::collections::HashSet;
     use std::time::{Duration, Instant};
 
     fn card(at: Instant) -> super::Card {
-        super::Card { stat: (1, 0), lines: Vec::new(), hl: Vec::new(), at }
+        super::Card { stat: (1, 0), lines: Vec::new(), hl: Vec::new(), at, paint: 0 }
     }
 
     fn file(path: &str) -> FileStat {
@@ -446,6 +468,36 @@ mod tests {
         assert!(feed.needs_read(0, now + Duration::from_secs(1)).is_none());
         assert!(feed.needs_read(0, now + Duration::from_secs(3)).is_some());
         assert!(!feed.land(&of, "a.rs".into(), card(now)), "the same lines read again change nothing");
+    }
+
+    fn coloured(hl: Vec<Spans>) -> super::Card {
+        let lines = vec![Line { kind: Kind::Add, old: None, new: Some(1), text: "let a;".into() }];
+        super::Card { lines, hl, ..card(Instant::now()) }
+    }
+
+    #[test]
+    fn a_card_read_again_with_the_same_lines_keeps_its_colours() {
+        let mut feed = Feed::default();
+        let of = ("/r".to_string(), At::Working);
+        feed.lay_out(&[file("a.rs")], of.clone());
+        let spans = vec![vec![(0..3, Default::default())]];
+        feed.land(&of, "a.rs".into(), coloured(spans.clone()));
+        assert_eq!(feed.shown("a.rs"), coloured(Vec::new()).lines);
+        assert!(!feed.land(&of, "a.rs".into(), coloured(Vec::new())));
+        assert_eq!(feed.cards["a.rs"].hl, spans);
+    }
+
+    #[test]
+    fn a_change_of_colours_has_a_card_read_and_coloured_again() {
+        let (mut feed, now) = (Feed::default(), Instant::now());
+        let of = ("/r".to_string(), At::Working);
+        feed.lay_out(&[file("a.rs")], of.clone());
+        feed.land(&of, "a.rs".into(), coloured(vec![Vec::new()]));
+        feed.paint += 1;
+        assert!(feed.needs_read(0, now).is_some());
+        assert!(feed.shown("a.rs").is_empty());
+        assert!(feed.land(&of, "a.rs".into(), super::Card { paint: 1, ..coloured(vec![Vec::new()]) }));
+        assert!(feed.needs_read(0, now).is_none());
     }
 
     #[test]

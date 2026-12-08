@@ -1021,6 +1021,7 @@ impl Desktop {
         for pane in self.diff.panes.keys().copied().collect::<Vec<_>>() {
             self.read_diff_in_background(pane, Vec::new(), cx);
         }
+        self.changes.update(cx, |c, cx| c.recolor(cx));
     }
 
     fn read_diff_in_background(&mut self, pane: PaneId, shown: Vec<Line>, cx: &mut Context<Self>) {
