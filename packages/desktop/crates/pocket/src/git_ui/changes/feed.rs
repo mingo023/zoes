@@ -172,8 +172,8 @@ impl Changes {
         if let Some(i) = item.card() {
             self.read_card(i, cx);
         }
-        let side = |d: Div| d.mx(px(8.)).border_l(px(1.)).border_r(px(1.)).border_color(SEPARATOR);
-        match item {
+        let side = |d: Div| d.border_l(px(1.)).border_r(px(1.)).border_color(SEPARATOR);
+        let row = match item {
             Item::Summary => self.summary(cx).into_any_element(),
             Item::Head(i) => self.card_head(i, false, cx).into_any_element(),
             Item::Line(i, j) => side(div()).when(j == 0, |d| d.pt(px(4.))).child(self.line(i, j)).into_any_element(),
@@ -191,15 +191,16 @@ impl Changes {
                 .text_size(px(12.))
                 .text_color(TEXT_3)
                 .child(div().size(px(20.)).flex().flex_none().items_center().justify_center().child(icon("chevron-down", 13., TEXT_3)))
-                .child(div().flex_1().h(px(1.)).bg(SEPARATOR))
-                .child(div().flex_none().child("More unchanged context may be available"))
-                .child(div().flex_1().h(px(1.)).bg(SEPARATOR))
+                .child(div().flex_1().min_w(px(12.)).h(px(1.)).bg(SEPARATOR))
+                .child(div().min_w_0().truncate().child("More unchanged context may be available"))
+                .child(div().flex_1().min_w(px(12.)).h(px(1.)).bg(SEPARATOR))
                 .into_any_element(),
             Item::Graph => {
                 let open = self.graph.read(cx).open;
                 div().mt(px(4.)).flex().flex_col().when(open, |d| d.h(px(GRAPH))).child(self.graph.clone()).into_any_element()
             }
-        }
+        };
+        div().w_full().when(item != Item::Graph, |d| d.px(px(8.))).flex().flex_col().child(row).into_any_element()
     }
 
     fn summary(&self, cx: &mut Context<Self>) -> Div {
@@ -217,7 +218,6 @@ impl Changes {
         let files = self.feed.files.len();
         div()
             .h(px(34.))
-            .mx(px(8.))
             .pl(px(6.))
             .pr(px(4.))
             .flex()
@@ -241,7 +241,7 @@ impl Changes {
         let quarter = std::f32::consts::FRAC_PI_2;
         div()
             .id(ElementId::Name(format!("feed-head:{pinned}:{}", f.path).into()))
-            .when(!pinned, |d| d.mx(px(8.)).mt(px(8.)).border_t(px(1.)).rounded_t(px(10.)))
+            .when(!pinned, |d| d.mt(px(8.)).border_t(px(1.)).rounded_t(px(10.)))
             .when(!pinned && shut, |d| d.rounded_b(px(10.)))
             .h(px(40.))
             .pl(px(6.))
@@ -266,7 +266,7 @@ impl Changes {
                     .child(icon("chevron-down", 13., TEXT_3).when(shut, |i| i.with_transformation(Transformation::rotate(radians(-quarter))))),
             )
             .child(file_icon(name, false, false, 16.))
-            .child(div().flex_none().max_w(relative(0.6)).truncate().text_color(TEXT).font_weight(FontWeight::MEDIUM).child(name.to_string()))
+            .child(div().min_w_0().truncate().text_color(TEXT).font_weight(FontWeight::MEDIUM).child(name.to_string()))
             .child(div().flex_1().min_w_0().truncate().text_color(TEXT_3).when(!dir.is_empty(), |d| d.child(format!("{dir}/"))))
             .child(
                 div()

@@ -192,3 +192,14 @@ impl Changes {
 pub(super) fn folder_of(path: &str) -> Option<&str> {
     path.rsplit('/').nth(1)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::folder_of;
+
+    #[test]
+    fn a_row_names_only_the_folder_its_file_sits_in() {
+        assert_eq!(folder_of("src/components/Button.tsx"), Some("components"));
+        assert_eq!(folder_of("README.md"), None);
+    }
+}
