@@ -24,7 +24,6 @@ use ui::{self, Segment};
 use workspace::tree::PaneId;
 use workspace::{Doc, Panel};
 
-/// The pane a panel previews in when no pane holds its tab.
 pub(crate) const NUM: f32 = 44.;
 pub(crate) const SIGN: f32 = 18.;
 pub(crate) const ROW: f32 = 22.;
