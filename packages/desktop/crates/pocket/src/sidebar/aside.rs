@@ -858,7 +858,7 @@ impl Render for Sidebar {
         let body = div().id("aside-repos").track_scroll(&self.reorder.projects).flex_1().min_h_0().overflow_y_scroll().flex().flex_col().child(list);
         let scratch = f.scratch.as_ref().map(|s| self.scratch_section(s, f, cx));
         let aside = ui::side(div())
-            .map(|d| if f.washed || f.unwashing.is_some() { d.bg(transparent_black()).border_r_0() } else { d.bg(nav_fill()) })
+            .map(|d| if f.washed || f.unwashing.is_some() { d.bg(transparent_black()) } else { d.bg(nav_fill()) })
             .relative()
             .children(f.unwashing.map(|n| {
                 div().absolute().inset_0().bg(nav_fill()).with_animation(("aside-unwash", n as usize), crate::spaces::wash::wash_fade(), |d, t| d.opacity(t))

@@ -1,5 +1,6 @@
 use crate::desktop::Desktop;
 use crate::desktop::chrome::{Column, HEADER, SEAM, Side, drag_area, seam_handle_in};
+use crate::desktop::shell::GAP;
 use crate::explorer::Explorer;
 use crate::git_ui::changes::Changes;
 use crate::git_ui::pull_request::{PrSide, pr_wants_you};
@@ -66,20 +67,19 @@ impl Desktop {
         self.sidebar.read(cx).panel.at() * self.width(Column::Sessions, OPEN)
     }
 
-    /// The right-hand panel and its rail.
-    pub(crate) fn workspace_side(&mut self, cx: &mut Context<Self>) -> Div {
-        self.sync_panel_rail(cx);
+    /// The right-hand panel, and how wide it is now.
+    pub(crate) fn workspace_side(&mut self, cx: &mut Context<Self>) -> (Div, f32) {
         let panel = self.workspace_panel_width(cx);
         self.sync_panel(cx);
-        let body = region::cached(&self.sidebar.read(cx).panel_view, region::column(panel));
-        div()
-            .flex()
-            .flex_none()
-            .h_full()
-            .w(px(panel + RAIL_WIDTH))
-            .overflow_hidden()
-            .child(body)
-            .child(region::cached(&self.sidebar.read(cx).panel_rail, region::column(RAIL_WIDTH)))
+        (
+            div().flex().flex_none().h_full().w(px(panel)).overflow_hidden().child(region::cached(&self.sidebar.read(cx).panel_view, region::column(panel))),
+            panel,
+        )
+    }
+
+    pub(crate) fn panel_rail(&mut self, cx: &mut Context<Self>) -> Div {
+        self.sync_panel_rail(cx);
+        div().flex_none().h_full().child(region::cached(&self.sidebar.read(cx).panel_rail, region::column(RAIL_WIDTH)))
     }
 
     fn panel_frame(&self, cx: &App) -> PanelFrame {
@@ -120,6 +120,7 @@ impl Desktop {
             waiting: self.sessions_matching("", cx).iter().any(|c| c.status == Status::NeedsYou),
             changed: self.repo(cx).map_or(0, |r| r.files.len()),
             pr: pr.map(|pr| (glyph(pr).1, pr_wants_you(pr))),
+            washed: self.wash().is_some(),
         };
         self.sidebar.read(cx).panel_rail.clone().update(cx, |r, cx| r.set(frame, cx));
     }
@@ -157,10 +158,13 @@ impl EventEmitter<PanelEvent> for Panel {}
 
 fn panel_chrome(f: &PanelFrame, body: Option<AnyElement>, cx: &mut Context<Panel>) -> Div {
     let seam = f.seam.then(|| {
-        seam_handle_in("panel-seam", Axis::Row, |_: &mut Panel, _, cx| cx.emit(PanelEvent::Reset), cx).left(px(-SEAM / 2.)).on_drag(PanelEdge, |_, _, _, cx| {
-            cx.stop_propagation();
-            cx.new(|_| EmptyView)
-        })
+        seam_handle_in("panel-seam", Axis::Row, |_: &mut Panel, _, cx| cx.emit(PanelEvent::Reset), cx).left(px(-(SEAM + GAP) / 2.)).on_drag(
+            PanelEdge,
+            |_, _, _, cx| {
+                cx.stop_propagation();
+                cx.new(|_| EmptyView)
+            },
+        )
     });
     let add = icon_button_sized("column-add", "plus", 28., TEXT_2).on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(PanelEvent::NewSession)));
     let header = div()
@@ -173,15 +177,12 @@ fn panel_chrome(f: &PanelFrame, body: Option<AnyElement>, cx: &mut Context<Panel
     // At its full width while the panel slides, so its rows don't reflow.
     let body = body.map(|body| {
         div()
-            .bg(SIDE)
             .h_full()
             .w(px(f.width))
             .flex_none()
             .flex()
             .flex_col()
             .overflow_hidden()
-            .border_l(px(0.5))
-            .border_color(SEPARATOR)
             .child(drag_area(header.child(add)).h(px(HEADER)).flex_none().border_b(px(0.5)).border_color(SEPARATOR))
             .child(body)
     });
@@ -240,6 +241,7 @@ pub(crate) struct PanelRailFrame {
     waiting: bool,
     changed: usize,
     pr: Option<(Token, bool)>,
+    washed: bool,
 }
 
 /// The rail at the window's right edge: an icon per side, each opening the panel on it or closing it when shown.
@@ -275,7 +277,7 @@ impl Render for PanelRail {
                 .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(PanelRailEvent::Pick(side))))
         });
         root.child(
-            drag_area(div().bg(SIDE))
+            drag_area(div().when(!f.washed, |d| d.bg(nav_fill())))
                 .w(px(RAIL_WIDTH))
                 .flex_none()
                 .h_full()
@@ -284,8 +286,6 @@ impl Render for PanelRail {
                 .flex_col()
                 .items_center()
                 .gap(px(6.))
-                .border_l(px(0.5))
-                .border_color(SEPARATOR)
                 .children(sides),
         )
     }

@@ -107,7 +107,7 @@ impl Desktop {
             draw: Drawing { panes, seams: self.overlay.is_none(), menus: self.panel_menus(cx) },
         };
         let panes = self.panels.update(cx, |p, cx| p.view(frame, window, cx));
-        self.page_corners(panes, cx)
+        crate::desktop::shell::corners(panes)
     }
 
     fn dress(&mut self, tree: &str, pane: &Pane<Tab>, window: &mut Window, cx: &mut Context<Self>) -> Dress {

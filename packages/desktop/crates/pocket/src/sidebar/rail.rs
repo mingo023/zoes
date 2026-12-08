@@ -123,7 +123,6 @@ impl Render for Rail {
             }
         });
         let title_line = f.rule.then(|| div().absolute().top(px(HEADER)).left_0().right_0().h(px(0.5)).bg(SEPARATOR));
-        let divider = div().absolute().top(px(HEADER)).bottom_0().right_0().w(px(0.5)).bg(SEPARATOR);
         let toggle = f.toggle.map(|toggle| {
             let button = tipped(slot("rail-sidebar-toggle", false, TOGGLE).child(icon(toggle.icon(), 17., TEXT_2)), toggle.tip())
                 .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(RailEvent::ToggleSidebar)));
@@ -137,7 +136,6 @@ impl Render for Rail {
                 .h_full()
                 .children(fill)
                 .children(title_line)
-                .child(divider)
                 .child(
                     drag_area(div())
                         .relative()

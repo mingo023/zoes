@@ -1433,8 +1433,7 @@ impl Settings {
         let hero = (!searching && has_hero(section)).then(|| hero(section, self.subtitle(section).unwrap_or_default()));
         let column = div().flex().flex_col().children(hero).child(column.w_full());
         let column = column.w_full().max_w(px(width)).px(px(32.)).pt(px(if wide { 0. } else { 22. })).pb(px(96.)).flex().flex_col().gap(px(22.));
-        ui::page(div())
-            .when(self.side.washed, |d| d.rounded(px(crate::spaces::wash::CARD_RADIUS)))
+        crate::desktop::shell::corners(ui::page(div()))
             .relative()
             .flex_1()
             .min_w_0()

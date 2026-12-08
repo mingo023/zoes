@@ -8,6 +8,7 @@ pub(crate) mod locals;
 pub(crate) mod pages;
 pub(crate) mod project;
 pub(crate) mod quit;
+pub(crate) mod shell;
 pub(crate) mod sounds;
 pub(crate) mod toast;
 
@@ -818,16 +819,13 @@ impl Render for Desktop {
                 self.settings.clone().into_any_element()
             } else {
                 let page = self.main_view(window, cx);
-                self.page_corners(page, cx).into_any_element()
+                shell::corners(page).into_any_element()
             }
         });
         let workspace = (shown && self.workspace_shown(cx)).then(|| self.workspace_side(cx));
-        let lead_width = self.lead_width(cx);
-        let (column, page, workspace, lifted) = match wash {
-            Some(_) if !settings => (None, None, None, Some(crate::spaces::wash::lifted(column, page, workspace, lead_width))),
-            Some(_) => (column, None, None, Some(crate::spaces::wash::lifted(None, page, workspace, nav_width))),
-            None => (column, page, workspace, None),
-        };
+        let panel_rail = workspace.is_some().then(|| self.panel_rail(cx));
+        let beside = if settings { nav_width } else { self.lead_width(cx) };
+        let cards = shown.then(|| shell::cards(page, workspace, beside, shell::fill(wash.is_some())));
         // The finder opened from the new-session page has no overlay under it.
         let settings_modal = (shown && settings).then(|| self.settings.update(cx, |s, cx| s.modal(nav_width, window, cx))).flatten();
         let overlay = if shown { self.overlay_view(cx).or_else(|| self.host_finder_view(cx)) } else { None };
@@ -951,9 +949,8 @@ impl Render for Desktop {
             .children(fading)
             .children(lead)
             .children(column)
-            .children(page)
-            .children(workspace)
-            .children(lifted)
+            .children(cards)
+            .children(panel_rail)
             .children(shown.then(|| self.drawer(window, cx)).flatten())
             .children(settings_modal)
             .children(overlay)

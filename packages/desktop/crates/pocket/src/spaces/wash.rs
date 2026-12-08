@@ -1,5 +1,5 @@
-//! A space's theme washed over the window: its colours as gradients under everything, grain on them, the sidebar clear
-//! over them and the page lifted onto them as a card.
+//! A space's theme washed over the window: its colours as gradients under everything, grain on them and the sidebar
+//! clear over them.
 
 use super::theme_card::{CardEvent, ThemeCard};
 use super::{SLIDE_MS, Space};
@@ -21,9 +21,6 @@ const GRAIN_MAX: f32 = 0.4;
 pub(super) const PAD: f32 = 340.;
 const DOT_GAP: f32 = 4.5;
 const DOT_RADIUS: f32 = 0.5;
-/// How far the page card sits in from the window's edges, and how round it is.
-const INSET: f32 = 8.;
-pub(crate) const CARD_RADIUS: f32 = 12.;
 
 /// The key a space's look is saved under: its host's id, or "" for This Mac.
 pub(crate) fn look_key(space: &Space) -> &str {
@@ -141,22 +138,6 @@ pub(crate) fn lift_fill<E: Styled>(e: E, washed: bool, cx: &App) -> E {
     if washed { field_glass(e, cx.try_global::<crate::desktop::ReduceTransparency>().is_some_and(|r| r.0)) } else { e.bg(nav_fill()) }
 }
 
-/// The page, and the column and workspace panel either side of it, lifted onto the wash as one card. It sits in from
-/// the left too once what's beside it, `beside` wide (the lead column, or Settings' nav), narrows past the rail.
-pub(crate) fn lifted(column: Option<AnyElement>, page: Option<AnyElement>, workspace: Option<Div>, beside: f32) -> Div {
-    let card = div()
-        .size_full()
-        .flex()
-        .rounded(px(CARD_RADIUS))
-        .bg(card_fill())
-        .shadow(vec![ui::ring(SEPARATOR_STRONG, 0.5), ui::shadow(rgba(0x0000000d), 1., 2.), ui::shadow(rgba(0x00000014), 6., 20.)])
-        .children(column)
-        .children(page)
-        .children(workspace);
-    let left = INSET * (1. - (beside / crate::desktop::chrome::RAIL).clamp(0., 1.));
-    div().flex_1().min_w_0().h_full().p(px(INSET)).pl(px(left)).flex().child(card)
-}
-
 impl Desktop {
     pub(crate) fn space_look(&self, space: &Space) -> Option<&SpaceLook> {
         self.store.sidebar.space_looks.get(look_key(space))
@@ -174,15 +155,6 @@ impl Desktop {
             self.spaces.look_dark = want;
             self.apply_theme(cx);
             window.set_background_appearance(theme::window_background());
-        }
-    }
-
-    /// Rounds a page fill's outer corners as the card's, so it doesn't square them off: all four, or the left two beside the workspace panel.
-    pub(crate) fn page_corners<E: Styled>(&self, e: E, cx: &App) -> E {
-        match (self.wash(), self.workspace_shown(cx)) {
-            (None, _) => e,
-            (Some(_), true) => e.rounded_l(px(CARD_RADIUS)),
-            (Some(_), false) => e.rounded(px(CARD_RADIUS)),
         }
     }
 

@@ -95,7 +95,7 @@ impl Settings {
             .overflow_y_scroll()
             .child(div().pt(px(4.)).px(px(10.)).pb(px(16.)).flex().flex_col().gap(px(14.)).children(groups));
         ui::side(div())
-            .when(washed, |d| d.bg(transparent_black()).border_r_0())
+            .when(washed, |d| d.bg(transparent_black()))
             .w(px(width))
             .flex_none()
             .h_full()

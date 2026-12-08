@@ -45,7 +45,7 @@ const RICH_FILE: &str = "/repo/docs/Parser notes.pdf";
 /// The team `.ui-review/fixture/fixture.ts` runs on app-android with FIXTURE_BOTS.
 const BOTS_TEAM: &str = "team-android";
 
-const STEPS: [(&str, Step); 430] = [
+const STEPS: [(&str, Step); 432] = [
     ("session", session),
     ("chat", chat_session),
     ("delegate", |d, window, cx| {
@@ -1274,6 +1274,8 @@ const STEPS: [(&str, Step); 430] = [
     }),
     ("dark", |d, window, cx| d.set_appearance(WindowAppearance::Dark, window, cx)),
     ("glass", |_, _, _| theme::set_glass(60)),
+    ("glass-85", |_, _, _| theme::set_glass(85)),
+    ("glass-100", |_, _, _| theme::set_glass(100)),
     // `CAPTURE_BACKGROUND` is the picture's path.
     ("background", |d, _, cx| {
         d.store.appearance.background = next_arg("CAPTURE_BACKGROUND", ';');
