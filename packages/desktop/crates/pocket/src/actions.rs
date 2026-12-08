@@ -48,6 +48,8 @@ actions!(
         ZoomOut,
         ResetZoom,
         CopyWorktreePath,
+        OpenWorktreeIn,
+        ToggleSidePanel,
         Minimize,
         FormatBold,
         FormatItalic,
@@ -139,6 +141,7 @@ pub fn bindings() -> Vec<KeyBinding> {
         bind("ctrl-shift-tab", PrevSession, None),
         bind("cmd-b", ToggleSidebar, None),
         bind("cmd-.", ToggleFocus, None),
+        bind("cmd-alt-b", ToggleSidePanel, None),
         bind("cmd-t", NewTab, None),
         bind("cmd-w", CloseTab, None),
         bind("cmd-s", Save, None),
@@ -205,6 +208,7 @@ pub fn bindings() -> Vec<KeyBinding> {
     ];
     if cfg!(target_os = "macos") {
         out.push(bind("cmd-shift-c", CopyWorktreePath, None));
+        out.push(bind("cmd-shift-o", OpenWorktreeIn, None));
         out.push(bind("cmd-m", Minimize, None));
     }
     out.extend((1..=9).map(|n| bind(&format!("cmd-{n}"), JumpToTab(n), None)));

@@ -280,7 +280,7 @@ impl Panels {
 
     /// The bar over worktree `tree`'s panes: its top tabs and a + that opens a new one. It moves the window.
     pub(super) fn top_bar(&mut self, tree: &str, bar: BarFrame, draw: &Drawing, window: &mut Window, cx: &mut Context<Self>) -> Div {
-        let BarFrame { at, closable, tabs, pad, toggle, open_in, pills } = bar;
+        let BarFrame { at, closable, tabs, pad, toggle, side_toggle } = bar;
         let bar = Bar {
             tree: tree.to_string(),
             at,
@@ -289,13 +289,12 @@ impl Panels {
             pad,
             toggle,
             plus: self.new_workspace_button(cx),
-            trailing: pills
+            trailing: self
+                .top_actions(draw.menus.top.as_ref(), cx)
+                .map(IntoElement::into_any_element)
                 .into_iter()
-                .chain(
-                    [open_in.map(IntoElement::into_any_element), self.top_actions(draw.menus.top.as_ref(), cx).map(IntoElement::into_any_element)]
-                        .into_iter()
-                        .flatten(),
-                )
+                // With the bar's gap and end padding, the toggle sits 8 after the tabs and 10 before the edge.
+                .chain([div().flex_none().flex().items_center().px(px(2.)).child(side_toggle).into_any_element()])
                 .collect(),
         };
         self.top.update(cx, |b, cx| b.view(bar, window, cx))

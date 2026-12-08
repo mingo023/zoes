@@ -1,4 +1,4 @@
-use crate::caps::{CAPS, CLOUD_CAP, DELIVERY_CAP};
+use crate::caps::{CAPS, CLOUD_CAP, DELIVERY_CAP, PORTS_CAP};
 use crate::event::{Frame, automation_event, board_event, delegation_event, host_event, launch_event, names_event, registry_event, team_event};
 use crate::ids::PAIR;
 use crate::linklog::LinkLog;
@@ -250,6 +250,7 @@ pub(crate) fn serve<S: Socket>(
             .or_else(|| team_event(&f))
             .or_else(|| registry_event(&f, &raw))
             .or_else(|| crate::worktrees::decode(&f.kind, &raw))
+            .or_else(|| crate::ports::decode(&f.kind, &raw))
             .or_else(|| hosts::decode(&f.kind, &raw))
             .or_else(|| cloud::decode(&f.kind, &raw))
             .or_else(|| delegation_event(&f.kind, &raw))
@@ -263,7 +264,11 @@ pub(crate) fn serve<S: Socket>(
             "hello.ok" => {
                 let host = host_event(&f);
                 let receipts = f.caps.iter().any(|cap| cap == DELIVERY_CAP);
+                let ports = f.caps.iter().any(|cap| cap == PORTS_CAP);
                 tx.unbounded_send(Event::Connected { scopes: f.scopes, caps: f.caps, version: f.version }).ok()?;
+                if ports {
+                    ws.send(Message::text(crate::ports::list_request().to_string())).ok()?;
+                }
                 let (again, events) = carry.resend.linked(receipts, Instant::now());
                 for m in &again {
                     ws.send(Message::text(m.to_string())).ok()?;

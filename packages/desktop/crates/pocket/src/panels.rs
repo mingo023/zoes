@@ -293,7 +293,7 @@ impl Panels {
 
     /// Worktree `tree`'s panes: all of them, or only the zoomed one.
     pub(crate) fn view(&mut self, frame: Frame, window: &mut Window, cx: &mut Context<Self>) -> Div {
-        let Frame { tree, bar, fill, banner, ghost, mut draw } = frame;
+        let Frame { side, tree, bar, fill, banner, ghost, mut draw } = frame;
         // gpui ends a drag on any mouse up, and one outside the panels never reaches the drop.
         if !cx.has_active_drag() {
             self.pane_drag = None;
@@ -339,9 +339,9 @@ impl Panels {
                     .mr(px(8.))
                     .mb(px(8.))
                     .flex()
-                    .child(measure)
                     .child(
                         div()
+                            .relative()
                             .size_full()
                             .flex()
                             .overflow_hidden()
@@ -353,8 +353,11 @@ impl Panels {
                             .border_1()
                             .border_color(SEPARATOR)
                             .rounded(px(crate::spaces::wash::CARD_RADIUS))
+                            // In the card, so the panes' bounds leave out the side panel beside it.
+                            .child(measure)
                             .child(body),
                     )
+                    .children(side)
                     .children(marks),
             )
             .when_some(banner, |d, banner| d.child(banner))
