@@ -46,6 +46,8 @@ public enum ClientMessage: Codable, Hashable, Sendable {
     case terminalResize(ClientMessage.TerminalResize)
     case terminalCreate(ClientMessage.TerminalCreate)
     case terminalClose(ClientMessage.TerminalRef)
+    case portsList
+    case portStop(ClientMessage.PortStop)
     case worktreeCreate(ClientMessage.WorktreeCreate)
     case projectAdd(ClientMessage.ProjectAdd)
     case projectRemove(ClientMessage.ProjectPath)
@@ -160,6 +162,8 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case "terminal.resize": self = .terminalResize(try ClientMessage.TerminalResize(from: decoder))
         case "terminal.create": self = .terminalCreate(try ClientMessage.TerminalCreate(from: decoder))
         case "terminal.close": self = .terminalClose(try ClientMessage.TerminalRef(from: decoder))
+        case "ports.list": self = .portsList
+        case "port.stop": self = .portStop(try ClientMessage.PortStop(from: decoder))
         case "worktree.create": self = .worktreeCreate(try ClientMessage.WorktreeCreate(from: decoder))
         case "project.add": self = .projectAdd(try ClientMessage.ProjectAdd(from: decoder))
         case "project.remove": self = .projectRemove(try ClientMessage.ProjectPath(from: decoder))
@@ -273,6 +277,8 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case .boardMove(let m): try m.encode(to: encoder)
         case .boardLimit(let m): try m.encode(to: encoder)
         case .terminalList: break
+        case .portsList: break
+        case .portStop(let m): try m.encode(to: encoder)
         case .terminalAttach(let m): try m.encode(to: encoder)
         case .terminalDetach(let m): try m.encode(to: encoder)
         case .terminalInput(let m): try m.encode(to: encoder)
@@ -388,6 +394,8 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case .terminalResize: "terminal.resize"
         case .terminalCreate: "terminal.create"
         case .terminalClose: "terminal.close"
+        case .portsList: "ports.list"
+        case .portStop: "port.stop"
         case .worktreeCreate: "worktree.create"
         case .projectAdd: "project.add"
         case .projectRemove: "project.remove"

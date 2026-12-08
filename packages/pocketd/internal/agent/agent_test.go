@@ -764,6 +764,44 @@ func TestTheFallbackTitleYieldsToAProviderTitle(t *testing.T) {
 	}
 }
 
+func TestAFirstPromptTitleIsProvisional(t *testing.T) {
+	a := NewRegistry(hub.New()).Add("a1", "/w", "claude", fakeDriver{})
+	if a.Summary().Provisional {
+		t.Fatal("no title yet, nothing to replace")
+	}
+	a.Record(timeline.Event{Kind: "user", Text: "fix the tests"})
+	if !a.Summary().Provisional {
+		t.Fatalf("summary = %+v", a.Summary())
+	}
+}
+
+func TestANamedTitleIsNotProvisional(t *testing.T) {
+	a := NewRegistry(hub.New()).Add("a1", "/w", "claude", fakeDriver{})
+	a.Record(timeline.Event{Kind: "user", Text: "fix the tests"})
+	claim, _ := a.ClaimNaming()
+	a.SetNamed(claim, "Fix tests")
+	if a.Summary().Provisional {
+		t.Fatalf("summary = %+v", a.Summary())
+	}
+}
+
+func TestAProvidersTitleIsNotProvisional(t *testing.T) {
+	a := NewRegistry(hub.New()).Add("a1", "/w", "claude", fakeDriver{})
+	a.Record(timeline.Event{Kind: "user", Text: "fix the tests"})
+	a.SetTitle("Fix tests")
+	if a.Summary().Provisional {
+		t.Fatalf("summary = %+v", a.Summary())
+	}
+}
+
+func TestATitleKeptAcrossARestartIsNotProvisional(t *testing.T) {
+	r := NewRegistry(hub.New())
+	r.Lineage = func(string) Lineage { return Lineage{Title: "Fix tests"} }
+	if a := restored(r, Restored{ID: "a1", Fallback: "pocket"}); a.Summary().Provisional {
+		t.Fatalf("summary = %+v", a.Summary())
+	}
+}
+
 func TestDoneSurvivesRestore(t *testing.T) {
 	r := NewRegistry(hub.New())
 	if s := restored(r, Restored{ID: "a1", Done: true, Failed: true}).Summary(); s.Status != "done" || !s.Failed {
