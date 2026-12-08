@@ -6,7 +6,7 @@ use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use std::path::Path;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use theme::*;
 use workspace::{Place, Tab};
 
@@ -14,6 +14,7 @@ const PULSE: Duration = Duration::from_millis(2400);
 /// The share of a pulse the ring spreads over; it rests for the rest.
 const SPREAD_UNTIL: f32 = 0.7;
 const RING: f32 = 5.;
+const FADE: Duration = Duration::from_millis(120);
 const RUNNERS: [&str; 4] = ["npm", "pnpm", "yarn", "bun"];
 const INTERPRETERS: [&str; 5] = ["node", "deno", "bun", "python", "python3"];
 
@@ -29,6 +30,35 @@ fn script<'a>(args: &[&'a str]) -> Option<&'a str> {
 /// One process may listen on several ports, so a row is known by both.
 fn key(pid: i64, port: u16) -> u64 {
     (pid as u64) << 16 | u64::from(port)
+}
+
+/// How visible a row's actions are on their way in or out.
+#[derive(Default)]
+struct Fade {
+    on: bool,
+    from: f32,
+    since: Option<Instant>,
+}
+
+impl Fade {
+    /// Heads for `on` from wherever it is; says how visible it is at `now`, and whether it is still moving.
+    fn tick(&mut self, on: bool, now: Instant) -> (f32, bool) {
+        if on != self.on {
+            (self.from, _) = self.tick(self.on, now);
+            (self.on, self.since) = (on, Some(now));
+        }
+        let to = if self.on { 1. } else { 0. };
+        let Some(since) = self.since else { return (to, false) };
+        let t = (now.duration_since(since).as_secs_f32() / FADE.as_secs_f32()).min(1.);
+        (self.from + (to - self.from) * ui::ease::cubic_bezier(0., 0., 0.58, 1.)(t), t < 1.)
+    }
+}
+
+/// A port row's Open and Stop, which show while the pointer is on the row or the keyboard on one of them.
+pub(super) struct Actions {
+    focus: [FocusHandle; 2],
+    hovered: bool,
+    fade: Fade,
 }
 
 /// What a port's row calls it, from the command that listens: the script a package manager runs, the script an
@@ -106,8 +136,9 @@ impl Desktop {
             .collect()
     }
 
-    pub(super) fn side_ports(&mut self, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn side_ports(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let shown = self.side_ports_shown();
+        self.side_panel.actions.retain(|k, _| shown.iter().any(|s| key(s.port.pid, s.port.port) == *k));
         let body = div().id("side-ports").flex_1().min_h_0().p(px(6.)).overflow_y_scroll().track_scroll(&self.side_panel.ports);
         if shown.is_empty() {
             return body
@@ -115,10 +146,10 @@ impl Desktop {
                 .into_any_element();
         }
         let (now, reduce) = (unix_now(), cx.reduce_motion());
-        body.children(shown.into_iter().map(|s| self.port_row(s, now, reduce, cx))).into_any_element()
+        body.children(shown.into_iter().map(|s| self.port_row(s, now, reduce, window, cx))).into_any_element()
     }
 
-    fn port_row(&self, s: Shown, now: i64, reduce: bool, cx: &mut Context<Self>) -> Stateful<Div> {
+    fn port_row(&mut self, s: Shown, now: i64, reduce: bool, window: &mut Window, cx: &mut Context<Self>) -> Stateful<Div> {
         let Shown { port: p, name, branch, url } = s;
         let (pid, key) = (p.pid, key(p.pid, p.port));
         let dot = div().relative().mt(px(6.)).size(px(8.)).flex_none().map(|d| {
@@ -173,8 +204,23 @@ impl Desktop {
             .child("\u{b7}")
             .child(div().flex_none().child(uptime(p.started_at, now)));
         let line3 = div().truncate().font_family(MONO).text_size(px(11.5)).line_height(px(14.)).text_color(TEXT_4).child(format!("$ {}", p.argv.join(" ")));
-        let action = |id: &'static str, glyph: &'static str, tip: &'static str| {
+        let row = self.side_panel.actions.entry(key).or_insert_with(|| Actions {
+            focus: std::array::from_fn(|_| cx.focus_handle().tab_stop(true)),
+            hovered: false,
+            fade: Fade::default(),
+        });
+        let on = row.hovered || row.focus.iter().any(|f| f.is_focused(window));
+        let (opacity, fading) = row.fade.tick(on, Instant::now());
+        if fading {
+            window.request_animation_frame();
+        }
+        let [open_focus, stop_focus] = row.focus.clone();
+        let action = |id: &'static str, glyph: &'static str, tip: &'static str, focus: FocusHandle| {
             ui::control(div().id((id, key)))
+                .track_focus(&focus)
+                .focus_visible(|s| s.bg(FILL_2).shadow(vec![ui::ring(ACCENT_GLOW, 2.).inset()]))
+                // A click leaves the keyboard where it was, so the actions don't stay shown after it.
+                .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
                 .size(px(24.))
                 .flex()
                 .items_center()
@@ -192,16 +238,20 @@ impl Desktop {
             .flex()
             .flex_none()
             .gap(px(1.))
-            .opacity(0.)
-            .group_hover("port-row", |s| s.opacity(1.))
-            .child(action("port-open", "machine-monitor", "Open in Browser").on_click(open_port(url, cx)))
-            .child(action("port-stop", "stop", "Stop").on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+            .opacity(opacity)
+            .child(action("port-open", "machine-monitor", "Open in Browser", open_focus).on_click(open_port(url, cx)))
+            .child(action("port-stop", "stop", "Stop", stop_focus).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                 cx.stop_propagation();
                 this.stop_port(pid, label.clone());
             })));
         div()
             .id(("port", key))
-            .group("port-row")
+            .on_hover(cx.listener(move |this, over: &bool, _, cx| {
+                if let Some(row) = this.side_panel.actions.get_mut(&key) {
+                    row.hovered = *over;
+                    cx.notify();
+                }
+            }))
             .flex()
             .items_start()
             .gap(px(10.))
@@ -248,7 +298,19 @@ impl Desktop {
 
 #[cfg(test)]
 mod tests {
-    use super::{key, name, uptime, url_path};
+    use super::{FADE, Fade, key, name, uptime, url_path};
+    use std::time::Instant;
+
+    #[test]
+    fn a_rows_actions_fade_in_and_turn_back_from_where_they_are() {
+        let (mut fade, start) = (Fade::default(), Instant::now());
+        assert_eq!(fade.tick(false, start), (0., false));
+        assert_eq!(fade.tick(true, start), (0., true));
+        let (halfway, _) = fade.tick(true, start + FADE / 2);
+        assert!(halfway > 0.5 && halfway < 1.);
+        assert_eq!(fade.tick(false, start + FADE / 2), (halfway, true));
+        assert_eq!(fade.tick(false, start + FADE * 2), (0., false));
+    }
 
     fn argv(s: &str) -> Vec<String> {
         s.split(' ').map(String::from).collect()
