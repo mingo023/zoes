@@ -361,6 +361,7 @@ impl Explorer {
             .child(div().text_size(px(13.)).font_weight(FontWeight::SEMIBOLD).child("Search in files"));
         div()
             .id("explore-search")
+            .size_full()
             .flex_1()
             .min_h_0()
             .flex()

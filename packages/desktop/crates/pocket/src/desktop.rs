@@ -523,7 +523,7 @@ impl Desktop {
         }
     }
 
-    fn show_doc(&mut self, pane: PaneId, doc: Doc, cx: &mut Context<Self>) {
+    pub(crate) fn show_doc(&mut self, pane: PaneId, doc: Doc, cx: &mut Context<Self>) {
         match doc {
             Doc::File(path) => {
                 let source = self.store.files.markdown_source;
@@ -568,10 +568,12 @@ impl Desktop {
     /// Drops what closed panes showed, and loads the docs that tabs revealed by closing or switching worktrees show, unless they are loaded already.
     pub(crate) fn load_active(&mut self, cx: &mut Context<Self>) {
         let panes = self.pane_ids(cx);
-        self.diff.retain_panes(&panes);
-        self.commit.retain_panes(&panes);
-        self.preview.update(cx, |p, _| p.retain_panes(&panes));
-        self.browsers.retain_panes(&panes);
+        // The Files, Changes and Browser panels draw in the card as a pane of their own, which no tree holds.
+        let kept = [panes.as_slice(), &[crate::launcher::PANEL_PANE]].concat();
+        self.diff.retain_panes(&kept);
+        self.commit.retain_panes(&kept);
+        self.preview.update(cx, |p, _| p.retain_panes(&kept));
+        self.browsers.retain_panes(&kept);
         for pane in panes {
             if let Some(Tab::Doc(doc)) = self.pane_tab(pane, cx)
                 && !self.loaded(pane, &doc, cx)
@@ -821,6 +823,7 @@ impl Render for Desktop {
         let nav_width = self.width(crate::desktop::chrome::Column::Projects, 272.);
         let column = (shown && settings).then(|| self.settings.update(cx, |s, cx| s.nav(nav_width, cx)).into_any_element());
         let wash = shown.then(|| self.wash_layer(window)).flatten();
+        self.launcher.fill = shell::fill(wash.is_some());
         let fading = shown.then(|| self.fading_wash(window, cx)).flatten();
         let mut title = None;
         let page = shown.then(|| {

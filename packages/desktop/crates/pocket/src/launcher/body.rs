@@ -33,11 +33,17 @@ fn empty(title: &'static str, line: &'static str, action: Option<Stateful<Div>>)
 
 impl Desktop {
     /// What panel `side` shows, in the card or docked beside the chat.
-    pub(crate) fn panel_body(&mut self, side: Side, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    pub(crate) fn panel_body(&mut self, side: Side, width: f32, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         match side {
             Side::Sessions => region::cached(&self.sessions_view(cx), filled()),
-            Side::Files => region::cached(&self.explorer_view(cx), filled()),
-            Side::Changes => region::cached(&self.changes_list(cx), filled()),
+            Side::Files => {
+                let list = region::cached(&self.explorer_view(cx), filled());
+                self.peek_body(side, list, width, cx)
+            }
+            Side::Changes => {
+                let list = region::cached(&self.changes_list(cx), filled());
+                self.peek_body(side, list, width, cx)
+            }
             Side::PullRequest => region::cached(&self.pr, filled()),
             Side::Browser => self.panel_browser(window, cx),
             Side::Terminal => self.panel_terminal(window, cx),
@@ -143,7 +149,7 @@ impl Desktop {
             .child(close)
             .on_drag(PanelDrag(side), move |_, grab, _, cx| cx.new(|_| Chip::new(side, grab, true)));
         let head = div().h(px(40.)).flex().flex_none().items_center().pl(px(12.)).pr(px(6.)).child(tab);
-        let body = self.panel_body(side, window, cx);
+        let body = self.panel_body(side, self.launcher.docked_width, window, cx);
         let card = div().size_full().flex().flex_col().child(head).child(div().flex_1().min_h_0().flex().flex_col().overflow_hidden().child(body));
         if cx.reduce_motion() {
             return Some(self.dock_target(1, card, cx).into_any_element());

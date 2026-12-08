@@ -48,7 +48,7 @@ fn empty_state(glyph: &str, title: impl Into<SharedString>) -> Div {
 impl PrSide {
     /// The worktree's pull request: the composer while one is written, else the PR with its Conversation beside it, else how to open one.
     fn pr_side(&self, window: &Window, cx: &mut Context<Self>) -> Div {
-        let panel = div().flex_1().min_h_0().flex().flex_col();
+        let panel = div().size_full().flex_1().min_h_0().flex().flex_col();
         let Some(repo) = self.frame.branch.clone() else {
             return panel.child(empty("Not a git repository."));
         };

@@ -14,6 +14,16 @@ const SHUT_BELOW: f32 = 180.;
 pub(crate) const NARROW: f32 = 380.;
 pub(crate) const OPEN_RESPONSE: f32 = 0.38;
 pub(crate) const FIRST_RESPONSE: f32 = 0.42;
+/// From this wide a preview sits beside the list rather than over it.
+pub(crate) const WIDE: f32 = 620.;
+/// The list's width beside a preview.
+pub(crate) const PEEK_LIST: f32 = 260.;
+const PREVIEW: f32 = 720.;
+
+/// What a panel that wants `want` asks for while it previews a file.
+pub(crate) fn asks(want: f32, previewing: bool) -> f32 {
+    if previewing { want.max(PREVIEW) } else { want }
+}
 
 /// The width a panel opens at before the user drags it: what its content needs.
 pub(crate) fn opens_at(side: Side) -> f32 {
@@ -108,9 +118,14 @@ pub(crate) fn settle(velocity: f32) -> SpringConfig {
 
 #[cfg(test)]
 mod tests {
-    use super::{EdgeDrag, GAP, Landing, MIN, fit, opens_at};
+    use super::{EdgeDrag, GAP, Landing, MIN, asks, fit, opens_at};
     use std::time::{Duration, Instant};
     use store::prefs::panels::Side;
+
+    #[test]
+    fn a_previewing_panel_asks_for_720_unless_it_is_wider() {
+        assert_eq!([asks(340., true), asks(800., true), asks(340., false)], [720., 800., 340.]);
+    }
 
     #[test]
     fn a_panel_opens_at_its_own_width() {

@@ -21,6 +21,7 @@ use std::collections::{BTreeMap, HashSet};
 use std::ops::Range;
 use std::sync::Arc;
 use std::time::Instant;
+use store::prefs::panels::Side;
 use store::scope::Scope;
 use theme::{TEXT_3, Token};
 use workspace::Doc;
@@ -368,7 +369,7 @@ impl Changes {
 
 impl Render for Changes {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let panel = div().flex_1().min_h_0().flex().flex_col();
+        let panel = div().size_full().flex_1().min_h_0().flex().flex_col();
         let Some(repo) = self.inputs.repo.clone() else {
             return panel.child(empty("Not a git repository."));
         };
@@ -670,7 +671,11 @@ impl Desktop {
                 self.changes.update(cx, |c, cx| c.land_compare(cwd.clone(), against.clone(), read.clone(), cx));
             }
             ChangesEvent::Discard(paths) => self.ask_discard(paths.clone(), cx),
+            ChangesEvent::Open { path, pin: false } if self.panel_visible(Side::Changes) => self.peek(Side::Changes, Doc::Diff(path.clone()), cx),
             ChangesEvent::Open { path, pin } => self.open_changes(Some(path.clone()), *pin, cx),
+            ChangesEvent::OpenDoc(doc, false) if self.panel_visible(Side::Changes) && !matches!(doc, Doc::Commit(_)) => {
+                self.peek(Side::Changes, doc.clone(), cx)
+            }
             ChangesEvent::OpenDoc(doc, pin) => self.open_doc(doc.clone(), *pin, cx),
             ChangesEvent::Scope(cwd, scope) => self.set_scope(cwd.clone(), scope.clone(), cx),
             ChangesEvent::ToggleTree => {

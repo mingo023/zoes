@@ -1,6 +1,7 @@
 mod body;
 pub(crate) mod card;
 mod desktop;
+mod peek;
 pub(crate) mod room;
 pub(crate) mod set;
 
@@ -8,7 +9,7 @@ use crate::desktop::Desktop;
 use crate::glide::{Glide, spring};
 use card::Card;
 use gpui_kit::*;
-use room::{EdgeDrag, FIRST_RESPONSE, OPEN_RESPONSE, fit};
+use room::{EdgeDrag, FIRST_RESPONSE, OPEN_RESPONSE, asks, fit};
 use set::Set;
 use std::collections::HashMap;
 use std::time::Instant;
@@ -38,6 +39,14 @@ pub(crate) struct Launcher {
     over: [Option<store::prefs::panels::Side>; 2],
     /// How many times a drag has come over the chat, so its hint fades in each time.
     aims: usize,
+    /// The file the Files or Changes panel previews inside itself.
+    peeks: HashMap<store::prefs::panels::Side, peek::Peek>,
+    /// How many previews have opened, so each slides in.
+    opens: usize,
+    /// The cards' fill, under a preview that covers a narrow panel's list.
+    pub(crate) fill: Hsla,
+    /// How wide the docked panel was drawn last, for the layout of a preview in it.
+    docked_width: f32,
 }
 
 impl Launcher {
@@ -57,6 +66,10 @@ impl Launcher {
             card,
             over: [None; 2],
             aims: 0,
+            peeks: HashMap::new(),
+            opens: 0,
+            fill: Hsla::default(),
+            docked_width: 0.,
         };
         (launcher, subs)
     }
@@ -66,7 +79,8 @@ impl Launcher {
         if !self.shown {
             return 0.;
         }
-        fit(self.set.want(), self.set.saved.expanded, span).unwrap_or(0.)
+        let previewing = self.set.shown().and_then(|side| self.peeks.get(&side)).is_some_and(|p| !p.closing);
+        fit(asks(self.set.want(), previewing), self.set.saved.expanded, span).unwrap_or(0.)
     }
 
     /// Steps the width toward `target`, unless the edge is held; true while it still moves.

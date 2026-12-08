@@ -24,6 +24,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use store::prefs::files::Files;
+use store::prefs::panels::Side;
 use theme::*;
 use workspace::Doc;
 
@@ -381,7 +382,7 @@ impl Explorer {
             .vertical_scrollbar(&self.scroll)
             .on_mouse_down(MouseButton::Right, self.open_tree_menu(None, cx))
             .when(self.menu_on(None), |d| d.shadow(outline(ACCENT)));
-        div().id("explore-side").flex_1().min_h_0().flex().flex_col().child(tools).child(list).children(self.tree_menu(cx))
+        div().id("explore-side").size_full().flex_1().min_h_0().flex().flex_col().child(tools).child(list).children(self.tree_menu(cx))
     }
 
     fn render_tools(&self, cx: &mut Context<Self>) -> Div {
@@ -543,6 +544,7 @@ impl Desktop {
 
     pub(crate) fn on_explorer_event(&mut self, _: &Entity<Explorer>, ev: &ExplorerEvent, window: &mut Window, cx: &mut Context<Self>) {
         match ev.clone() {
+            ExplorerEvent::Open { path, pin: false } if self.panel_visible(Side::Files) => self.peek(Side::Files, Doc::File(path), cx),
             ExplorerEvent::Open { path, pin } => self.open_file(path, pin, cx),
             ExplorerEvent::OpenAt { path, line, column, pin } => self.open_at(path, (line, column), pin, cx),
             ExplorerEvent::Replace(r) => self.replace_in_files(r, cx),

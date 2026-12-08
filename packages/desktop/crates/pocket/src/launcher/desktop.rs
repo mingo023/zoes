@@ -131,6 +131,19 @@ impl Desktop {
             .flex_col()
             .child(content)
             .children(self.dock_hint(slot, cx))
+            .when(slot == 1, |d| {
+                let this = cx.weak_entity();
+                d.child(
+                    canvas(
+                        move |b, _, cx| {
+                            this.update(cx, |d, _| d.launcher.docked_width = b.size.width.into()).ok();
+                        },
+                        |_, _, _, _| {},
+                    )
+                    .absolute()
+                    .inset_0(),
+                )
+            })
             .on_drag_move(cx.listener(move |this, e: &DragMoveEvent<PanelDrag>, _, cx| this.aim_dock(slot, e, cx)))
             .on_drop(cx.listener(|this, d: &PanelDrag, _, cx| this.drop_dock(d.0, cx)))
     }
@@ -265,7 +278,7 @@ impl Desktop {
             Some(_) => StyleRefinement::default().h(px(STRIP)).w_full().flex_none(),
             None => StyleRefinement::default().flex_1().w_full().min_h_0(),
         };
-        let body = shown.filter(|_| at > 0.).map(|side| self.panel_body(side, window, cx));
+        let body = shown.filter(|_| at > 0.).map(|side| self.panel_body(side, laid, window, cx));
         let edge = (at > 0. && self.launcher.shown && !self.launcher.set.saved.expanded && self.overlay.is_none()).then(|| {
             seam_handle_in(
                 "panel-edge",
