@@ -11,7 +11,7 @@ pub fn badge_label(agents: &[Summary], counts: DockBadge) -> Option<String> {
     let n = match counts {
         DockBadge::Off => 0,
         DockBadge::NeedsYou => agents.iter().filter(|a| noted(a) == Some(Status::NeedsYou)).count(),
-        DockBadge::Inbox => agents.iter().filter(|a| noted(a).is_some()).count(),
+        DockBadge::Alerts => agents.iter().filter(|a| noted(a).is_some()).count(),
     };
     (n > 0).then(|| n.to_string())
 }
@@ -64,8 +64,8 @@ mod tests {
             agent("w", "working"),
             Summary { attached: false, ..agent("d", "needsYou") },
         ];
-        assert_eq!(badge_label(&noted, DockBadge::Inbox).as_deref(), Some("3"));
-        assert_eq!(badge_label(&[agent("a", "working")], DockBadge::Inbox), None);
+        assert_eq!(badge_label(&noted, DockBadge::Alerts).as_deref(), Some("3"));
+        assert_eq!(badge_label(&[agent("a", "working")], DockBadge::Alerts), None);
     }
 
     #[test]

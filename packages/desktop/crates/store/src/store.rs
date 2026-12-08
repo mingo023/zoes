@@ -186,7 +186,7 @@ pub struct Notifications {
 
 impl Default for Notifications {
     fn default() -> Self {
-        Self { banners: true, needs_you: true, failed: true, done: true, on_screen: false, badge: DockBadge::Inbox }
+        Self { banners: true, needs_you: true, failed: true, done: true, on_screen: false, badge: DockBadge::Alerts }
     }
 }
 
@@ -198,7 +198,8 @@ pub enum DockBadge {
     NeedsYou,
     /// Sessions that need you, and failed or done ones not yet seen.
     #[default]
-    Inbox,
+    #[serde(rename = "inbox")]
+    Alerts,
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Default)]
@@ -1314,10 +1315,17 @@ mod tests {
         let s: Store = serde_json::from_str(r#"{"sounds":{"done":false,"done_tone":"Glass"},"notifications":{"banners":false}}"#).unwrap();
         assert_eq!(
             (s.sounds.done, s.sounds.sound, s.sounds.volume, s.notifications.banners, s.notifications.done, s.notifications.badge),
-            (false, Sound::Chime, 100, false, true, DockBadge::Inbox)
+            (false, Sound::Chime, 100, false, true, DockBadge::Alerts)
         );
         let s: Store = serde_json::from_str(r#"{"projects":["/w"],"sounds":{"sound":"Kazoo"},"notifications":{"badge":"everything"}}"#).unwrap();
-        assert_eq!((s.projects.len(), s.sounds.sound, s.notifications.badge), (1, Sound::Chime, DockBadge::Inbox));
+        assert_eq!((s.projects.len(), s.sounds.sound, s.notifications.badge), (1, Sound::Chime, DockBadge::Alerts));
+    }
+
+    #[test]
+    fn the_all_alerts_badge_is_still_saved_as_inbox() {
+        assert_eq!(serde_json::to_string(&DockBadge::Alerts).unwrap(), r#""inbox""#);
+        let s: Store = serde_json::from_str(r#"{"notifications":{"badge":"inbox"}}"#).unwrap();
+        assert_eq!(s.notifications.badge, DockBadge::Alerts);
     }
 
     #[test]

@@ -11,7 +11,7 @@ use store::prefs::terminal::Bell;
 use store::{DockBadge, Store};
 use theme::*;
 
-const BADGES: [DockBadge; 3] = [DockBadge::Off, DockBadge::NeedsYou, DockBadge::Inbox];
+const BADGES: [DockBadge; 3] = [DockBadge::Off, DockBadge::NeedsYou, DockBadge::Alerts];
 const SOUND: &str = "Notification sound";
 
 fn show_badge(d: &mut Desktop, _: &mut Context<Desktop>) {
