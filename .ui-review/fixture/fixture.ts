@@ -1663,6 +1663,17 @@ if (BOTS_V2 && process.env.FIXTURE_BOTS) {
   tag("fix-dev", "bot_dev");
   tag("fix-qa", "bot_qa");
   tag("ios-pm", "bot_planner");
+  // The Board: bots filed some tickets. The captain's home chat is "fix", so #7 moves to another session; a bot deleted
+  // since keeps its name on #4; #13 (QA's) waits on the plain session "ios", the Inbox's "via QA" entry.
+  const filedBy = (id: string, bot: string, name: string, extra: Record<string, unknown> = {}) =>
+    Object.assign(TICKETS.find((t) => t.id === id)!, { filedBy: bot, filedByName: name, filedRunAt: now - 190 * MIN, ...extra });
+  Object.assign(TICKETS.find((t) => t.id === "t7")!, { agentId: "parser", terminalId: "parser" });
+  filedBy("t3", "bot_captain", "Release captain");
+  filedBy("t4", "bot_gone", "CI Watch");
+  filedBy("t5", "bot_captain", "Release captain");
+  TICKETS.push(ticket("t13", "Bump react-native to 0.77", "live", "needsYou", 6, { folder: repoPath("app-ios"), agentId: "ios", terminalId: "ios", worktree: "/tmp/wt/bump-rn", labels: ["Infra"] }));
+  filedBy("t13", "bot_qa", "QA");
+  nextTicket = 14;
   // Bot Home's Activity lists the automations that run as the bot: the webhook bound to the captain's Home chat.
   Object.assign(AUTOMATIONS.find((a) => a.id === "au5")!, { botId: "bot_captain" });
   // The Wakes view's schedule: woken this morning, next due tomorrow.

@@ -31,6 +31,10 @@ func ticketTools() []Tool {
 			Description: "Bots only. Add a comment to a ticket you filed, by its number: what you learned since, or the same failure seen again.",
 			Schema:      `{"type":"object","properties":{"number":{"type":"integer"},"text":{"type":"string"}},"required":["number","text"]}`,
 			Run:         commentTicket},
+		{Name: "start_ticket", Group: "bots",
+			Description: "Bots only. Start a ticket your owner handed you, by its number, once you have added what you know to its prompt. prompt replaces the ticket's prompt, so give the whole of it. The ticket must be in To do or Queued; it then runs in a session like any started ticket, and waits in line when the Board is full.",
+			Schema:      `{"type":"object","properties":{"number":{"type":"integer"},"prompt":{"type":"string"}},"required":["number","prompt"]}`,
+			Run:         startTicket},
 	}
 }
 
@@ -185,4 +189,60 @@ func commentTicket(_ context.Context, c *Call) (any, error) {
 		return map[string]any{"number": t.Number, "commented": true}, nil
 	}
 	return nil, fail(orch.CodeNotFound, "No ticket has that number")
+}
+
+func startTicket(_ context.Context, c *Call) (any, error) {
+	var a struct {
+		Number int64
+		Prompt string
+	}
+	if err := c.args(&a); err != nil {
+		return nil, err
+	}
+	b, _, err := callerRun(c)
+	if err != nil {
+		return nil, err
+	}
+	tickets, err := ticketBoard(c)
+	if err != nil {
+		return nil, err
+	}
+	s, err := botStore(c)
+	if err != nil {
+		return nil, err
+	}
+	all, _ := tickets.Snapshot()
+	i := slices.IndexFunc(all, func(t proto.Ticket) bool { return t.Number == a.Number })
+	if i < 0 {
+		return nil, fail(orch.CodeNotFound, "No ticket has that number")
+	}
+	t := all[i]
+	h, handed, err := s.TicketHandoff(t.ID)
+	if err != nil {
+		return nil, err
+	}
+	if !handed || h.BotID != b.ID {
+		return nil, fail(orch.CodeForbidden, "You can start only a ticket your owner handed you")
+	}
+	if t.State != proto.TicketTodo && t.State != proto.TicketQueued {
+		return nil, fail(orch.CodeConflict, "This ticket has started already")
+	}
+	if strings.TrimSpace(a.Prompt) == "" {
+		return nil, fail(orch.CodeInvalid, "A ticket needs a prompt")
+	}
+	now := time.Now()
+	t.Prompt = a.Prompt
+	started, err := tickets.Save(t, true, now)
+	switch {
+	case errors.Is(err, board.ErrInvalid):
+		return nil, fail(orch.CodeInvalid, "A ticket needs a prompt that is not too long")
+	case errors.Is(err, board.ErrStarted), errors.Is(err, board.ErrBusy):
+		return nil, fail(orch.CodeConflict, "This ticket has started already")
+	case err != nil:
+		return nil, err
+	}
+	if err := tickets.Log(t.ID, b.Name, proto.EventDescribed, "", now); err != nil {
+		return nil, err
+	}
+	return map[string]any{"number": started.Number, "started": true, "state": started.State}, nil
 }

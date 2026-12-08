@@ -70,6 +70,8 @@ type Board interface {
 	File(f board.Filing, now time.Time) (proto.Ticket, bool, error)
 	Snapshot() ([]proto.Ticket, int)
 	Comment(id, request, author, body string, files []proto.CommentFileUpload, now time.Time) error
+	Save(t proto.Ticket, start bool, now time.Time) (proto.Ticket, error)
+	Log(id, actor, kind, value string, now time.Time) error
 }
 
 type Environment struct {

@@ -515,6 +515,16 @@ extension ClientMessage {
         }
     }
 
+    /// Hands a To do or Queued ticket to a bot, which is told in its Home chat and may start it.
+    public struct TicketHand: Codable, Hashable, Sendable {
+        public var botId: String
+        public var ticketId: String
+        public init(botId: String, ticketId: String) {
+            self.botId = botId
+            self.ticketId = ticketId
+        }
+    }
+
     public struct SkillApprove: Codable, Hashable, Sendable {
         public var botId: String
         public var name: String

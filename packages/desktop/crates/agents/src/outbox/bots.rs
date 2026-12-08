@@ -89,6 +89,11 @@ impl Outbox {
     pub fn bot_activity(&self, bot_id: &str) -> String {
         self.bot_verb("bot.activity", json!({"botId": bot_id}))
     }
+
+    /// Hands a To do or Queued ticket to the bot: it reads the ticket in its home chat, adds what it knows and starts it.
+    pub fn bot_ticket_hand(&self, bot_id: &str, ticket_id: &str) -> String {
+        self.bot_verb("bot.ticket.hand", json!({"botId": bot_id, "ticketId": ticket_id}))
+    }
 }
 
 #[cfg(test)]
@@ -177,5 +182,13 @@ mod tests {
     #[test]
     fn asking_for_a_bots_activity_names_the_bot() {
         assert_eq!(sent(|o| o.bot_activity("bot-1")), json!({"type": "bot.activity", "botId": "bot-1"}));
+    }
+
+    #[test]
+    fn handing_a_ticket_names_the_bot_and_the_ticket_like_the_golden() {
+        let golden: Value = serde_json::from_str(include_str!("../../../../../pocketd/internal/proto/testdata/golden/client/bot_ticket_hand.json")).unwrap();
+        let mut frame = sent(|o| o.bot_ticket_hand("bot-1", "tk-7"));
+        frame["id"] = golden["id"].clone();
+        assert_eq!(frame, golden);
     }
 }

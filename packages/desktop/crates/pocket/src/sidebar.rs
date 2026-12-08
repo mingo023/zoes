@@ -597,7 +597,11 @@ impl Desktop {
             project: p.to_string(),
             key: key.to_string(),
             was: row_was(&self.renames, key, &label),
-            card: hovered.then(|| CardFrame { pr: self.prs.get(key).filter(|_| shows_pr).cloned(), when: when() }),
+            card: hovered.then(|| CardFrame {
+                pr: self.prs.get(key).filter(|_| shows_pr).cloned(),
+                when: when(),
+                ticket: crate::bots::origin::tree_ticket_line(&self.agents, key),
+            }),
             label,
             tip: row.tip.clone(),
             kind: row.kind,
