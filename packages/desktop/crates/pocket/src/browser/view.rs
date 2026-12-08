@@ -29,19 +29,11 @@ struct Look {
 }
 
 fn button(id: &'static str, glyph: impl IntoElement) -> Stateful<Div> {
-    div()
-        .id(id)
-        .group(id)
-        .size(px(24.))
-        .flex()
-        .flex_none()
-        .items_center()
-        .justify_center()
-        .rounded(px(6.))
-        .cursor_pointer()
-        .hover(|s| s.bg(FILL_2))
-        .active(|s| s.bg(FILL_3))
-        .child(glyph)
+    inert(id, glyph).cursor_pointer().hover(|s| s.bg(FILL_2)).active(|s| s.bg(FILL_3))
+}
+
+fn inert(id: &'static str, glyph: impl IntoElement) -> Stateful<Div> {
+    div().id(id).group(id).size(px(24.)).flex().flex_none().items_center().justify_center().rounded(px(6.)).child(glyph)
 }
 
 fn lit(button: &'static str, name: &str) -> Svg {
@@ -110,7 +102,7 @@ impl Render for BrowserPane {
             address.update(cx, |s, cx| s.set_value(look.url.clone(), window, cx));
         }
         let nav = |id: &'static str, name: &str, on: bool| {
-            if on { button(id, lit(id, name)) } else { button(id, icon(name, 15., TEXT_5)).hover(|s| s).active(|s| s).cursor_default() }
+            if on { button(id, lit(id, name)) } else { inert(id, icon(name, 15., TEXT_5)) }
         };
         let url = look.url.clone();
         let bar = div()
