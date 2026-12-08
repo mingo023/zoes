@@ -18,7 +18,6 @@ use crate::desktop::chrome::{
 };
 use crate::desktop::project::Placement;
 use crate::glide::Glide;
-use crate::inbox::Inbox;
 use crate::modals::host_finder::Opener;
 use crate::region;
 use crate::renames::{self, Renames, Slot};
@@ -161,7 +160,6 @@ pub struct Sidebar {
     pub(crate) rail_spaces: Entity<Switcher>,
     /// Where a right-click opened the row menu; `None` drops it under its `···` button.
     pub(crate) menu_at: Option<Point<Pixels>>,
-    pub(crate) inbox: Entity<Inbox>,
     pub(crate) rail: Entity<Rail>,
     pub(crate) agent_cli: Entity<crate::agent_cli::AgentCli>,
     /// The worktree row being renamed.
@@ -182,7 +180,6 @@ impl Sidebar {
     pub fn new(agent_skips: std::collections::BTreeSet<String>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search sessions…"));
         let sessions = cx.new(|_| SessionList::new(search.clone()));
-        let inbox = cx.new(|cx| Inbox::new(window, cx));
         let rail = cx.new(|_| Rail::default());
         let header = cx.new(|cx| ProjectsHeader::new(window, cx));
         let theme_card = cx.new(|_| ThemeCard::new());
@@ -195,7 +192,6 @@ impl Sidebar {
             theme_card,
             rail_spaces,
             menu_at: None,
-            inbox,
             rail,
             agent_cli: cx.new(|_| crate::agent_cli::AgentCli::new(agent_skips)),
             rename: None,
@@ -236,7 +232,7 @@ impl Sidebar {
     }
 
     pub(crate) fn menu_open(&self, cx: &App) -> bool {
-        self.inbox.read(cx).open || self.header.read(cx).menu_open() || self.space_header.read(cx).menu_open(cx)
+        self.header.read(cx).menu_open() || self.space_header.read(cx).menu_open(cx)
     }
 
     pub(crate) fn close(&mut self, fold: Fold, cx: &mut Context<Self>) {
@@ -252,7 +248,6 @@ impl Sidebar {
     pub(crate) fn shut_menus(&mut self, cx: &mut Context<Self>) {
         cx.notify();
         self.menu_at = None;
-        self.inbox.update(cx, |i, cx| i.shut(cx));
         self.header.update(cx, |h, cx| h.shut(cx));
         self.space_header.update(cx, |h, cx| h.shut(cx));
     }
@@ -260,18 +255,9 @@ impl Sidebar {
 
 impl Desktop {
     pub(crate) fn sidebar_subs(sidebar: &Entity<Sidebar>, window: &mut Window, cx: &mut Context<Self>) -> Vec<Subscription> {
-        let (search, sessions, space_header, theme_card, rail_spaces, inbox, rail, header) = {
+        let (search, sessions, space_header, theme_card, rail_spaces, rail, header) = {
             let s = sidebar.read(cx);
-            (
-                s.search.clone(),
-                s.sessions.clone(),
-                s.space_header.clone(),
-                s.theme_card.clone(),
-                s.rail_spaces.clone(),
-                s.inbox.clone(),
-                s.rail.clone(),
-                s.header.clone(),
-            )
+            (s.search.clone(), s.sessions.clone(), s.space_header.clone(), s.theme_card.clone(), s.rail_spaces.clone(), s.rail.clone(), s.header.clone())
         };
         vec![
             cx.observe(sidebar, |_, _, cx| cx.notify()),
@@ -280,8 +266,6 @@ impl Desktop {
             cx.subscribe_in(&sessions, window, Self::on_sessions_event),
             cx.subscribe_in(&header, window, Self::on_header_event),
             cx.observe(&header, |_, _, cx| cx.notify()),
-            cx.subscribe_in(&inbox, window, Self::on_inbox_event),
-            cx.observe(&inbox, |_, _, cx| cx.notify()),
             cx.subscribe_in(&space_header, window, Self::on_space_header_event),
             cx.subscribe_in(&theme_card, window, Self::on_theme_card_event),
             cx.subscribe_in(&rail_spaces, window, Self::on_switcher_event),
@@ -424,10 +408,7 @@ impl Desktop {
             None | Some(Overlay::Palette) => deferred(strip).into_any_element(),
             Some(_) => strip.into_any_element(),
         };
-        // Opened from the keyboard alone, since the title strip has no bell.
-        let inbox = self.sidebar.read(cx).inbox.clone();
-        let inbox = inbox.read(cx).open.then(|| crate::inbox::hung(HEADER, strip_pad(HAS_LIGHTS, self.store.appearance.zoom_factor()), inbox));
-        div().relative().flex().flex_none().h_full().child(rail).child(side).child(strip).children(inbox)
+        div().relative().flex().flex_none().h_full().child(rail).child(side).child(strip)
     }
 
     /// The title strip over the rail and the `shown` sidebar: past the traffic lights, the space's host, then the

@@ -3,11 +3,10 @@ use super::{Settings, row};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use store::Store;
-use store::prefs::sidebar::{Details, InboxSort, SessionSort};
+use store::prefs::sidebar::{Details, SessionSort};
 use theme::*;
 
 const SORTS: [SessionSort; 4] = [SessionSort::Newest, SessionSort::Status, SessionSort::Activity, SessionSort::Name];
-const INBOX_SORTS: [InboxSort; 3] = [InboxSort::Urgent, InboxSort::Newest, InboxSort::Oldest];
 
 type Detail = (&'static str, fn(&mut Details) -> &mut bool);
 
@@ -56,15 +55,6 @@ pub(super) const ROWS: &[Setting] = &[
     )
     .under(|s| s.sidebar.jump_hints)
     .advanced(),
-    Setting::choice(
-        "inbox-sort",
-        "Inbox",
-        "Sort inbox by",
-        &["Most urgent first", "Newest", "Oldest"],
-        Look::Dropdown,
-        |s| s.sidebar.inbox_sort as usize,
-        |s, i| s.sidebar.inbox_sort = INBOX_SORTS[i],
-    ),
 ];
 
 impl Settings {

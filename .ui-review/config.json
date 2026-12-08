@@ -28,11 +28,6 @@
       "files": ["packages/desktop/crates/pocket/src/view.rs", "packages/desktop/crates/workspace/**", "packages/desktop/crates/pocket/src/termview.rs"],
       "open": ["select a session", "click the split-pane button to add panes to the active tab"]
     },
-    "inbox": {
-      "files": ["packages/desktop/crates/pocket/src/inbox.rs"],
-      "open": ["click the bell in the sidebar"],
-      "capture": ["inbox"]
-    },
     "explore": {
       "files": ["packages/desktop/crates/pocket/src/explore.rs"],
       "open": ["select a session", "click the Explore tab"],
@@ -165,7 +160,7 @@
     },
     "settings-sidebar": {
       "files": ["packages/desktop/crates/pocket/src/settings.rs", "packages/desktop/crates/pocket/src/settings/**"],
-      "open": ["press Cmd+,", "click Sidebar & Inbox"],
+      "open": ["press Cmd+,", "click Sidebar"],
       "capture": ["dark", "settings", "settings-sidebar"]
     },
     "settings-terminal": {

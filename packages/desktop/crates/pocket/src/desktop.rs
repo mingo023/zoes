@@ -801,7 +801,6 @@ impl Render for Desktop {
         }
         self.sync_drawer(cx);
         self.sync_lights(window, cx);
-        self.sync_inbox(cx);
         let lead = (shown && !settings).then(|| self.lead(window, cx));
         let nav_width = self.width(crate::desktop::chrome::Column::Projects, 240.);
         let column = (shown && settings).then(|| self.settings.update(cx, |s, cx| s.nav(nav_width, cx)).into_any_element());
@@ -868,7 +867,6 @@ impl Render for Desktop {
                     || this.sidebar.update(cx, |s, cx| s.cancel_rename(cx))
                     || this.new_form.update(cx, |f, cx| f.close_picker(cx))
                     || this.escape_composer_menu(cx)
-                    || this.inbox(cx).update(cx, |i, cx| i.cancel_reply(cx))
                     || this.close_menus(cx)
                     || this.panels.update(cx, |p, cx| p.unzoom(cx))
                     || this.chat_escape_dock(cx)
