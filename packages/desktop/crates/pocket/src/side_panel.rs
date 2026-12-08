@@ -105,10 +105,16 @@ pub(crate) fn branch_of<'a>(cwd: &str, trees: &'a [(String, String)]) -> Option<
     trees.iter().filter(|(path, _)| inside(path)).max_by_key(|(path, _)| path.len()).map(|(_, branch)| branch.as_str())
 }
 
+/// `shown` after a toggle; `None` away from the panes, where the dock isn't drawn.
+fn toggled(shown: store::SidePanel, panes: bool) -> Option<store::SidePanel> {
+    panes.then_some(store::SidePanel { open: !shown.open, ..shown })
+}
+
 impl Desktop {
     pub(crate) fn toggle_side_panel(&mut self, _: &ToggleSidePanel, _: &mut Window, cx: &mut Context<Self>) {
-        let open = !self.side_panel.shown.open;
-        self.side_panel.shown.open = open;
+        let panes = self.session_tree(cx).is_some() && self.shown_create(cx).is_none() && !self.idle_main(cx);
+        let Some(shown) = toggled(self.side_panel.shown, panes) else { return };
+        self.side_panel.shown = shown;
         self.remember_side_panel(cx);
     }
 
@@ -185,7 +191,15 @@ impl Desktop {
 
 #[cfg(test)]
 mod tests {
-    use super::{CARD_W, GAP, branch_of, width};
+    use super::{CARD_W, GAP, branch_of, toggled, width};
+    use store::{SidePanel, SideTab};
+
+    #[test]
+    fn a_toggle_flips_the_dock_over_the_panes_and_leaves_it_alone_elsewhere() {
+        let shut = SidePanel { open: false, tab: SideTab::Ports };
+        assert_eq!(toggled(shut, true).map(|s| (s.open, s.tab == SideTab::Ports)), Some((true, true)));
+        assert!(toggled(shut, false).is_none());
+    }
 
     fn trees() -> Vec<(String, String)> {
         vec![("/r/app".into(), "main".into()), ("/r/app/.wt/fix".into(), "fix/login".into()), ("/r/app-2".into(), "other".into())]
