@@ -162,7 +162,8 @@ impl TopBar {
             Some((from, at)) => ui::morph(SharedString::from(format!("top-title-{title}")), from.into(), title.clone().into(), at).into_any_element(),
             None => div().truncate().when(provisional, |d| d.opacity(0.5)).child(title).into_any_element(),
         };
-        // Kept in the layout while a tab is held, so content-sized tabs don't change width mid-drag.
+        // Kept in the layout even when it can't close, so content-sized tabs don't change width mid-drag, nor grow under the pointer as the + adds a second.
+        let armed = closable && !held;
         let close = ui::control(div().id(("close-top", i)))
             .size(px(20.))
             .flex()
@@ -171,8 +172,8 @@ impl TopBar {
             .justify_center()
             .rounded(px(5.))
             .group("top-close")
-            .opacity(if selected && !held { 1. } else { 0. })
-            .when(!held, |d| {
+            .opacity(if selected && armed { 1. } else { 0. })
+            .when(armed, |d| {
                 d.cursor_pointer().group_hover("top-tab", |s| s.opacity(1.)).hover(|s| s.bg(FILL_2)).on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
                     cx.stop_propagation();
                     cx.emit(TopEvent::Close(i));
@@ -205,7 +206,7 @@ impl TopBar {
             .when(!selected, |d| d.hover(|s| s.bg(FILL_1)))
             .child(div().w(px(16.)).flex_none().flex().justify_center().child(lead))
             .child(text)
-            .when(closable, |d| d.child(close))
+            .child(close)
             // Else the bar's drag_area takes the press and moves the window.
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(TopEvent::Switch(i))))
