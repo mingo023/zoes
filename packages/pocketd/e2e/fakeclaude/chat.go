@@ -201,6 +201,9 @@ func (c *chatter) turn(text string) {
 		c.resumeWorkflow(model, id)
 	case strings.HasPrefix(text, "mcp "):
 		c.reply(model, callMCP(strings.TrimPrefix(text, "mcp ")))
+	case strings.Contains(text, "\nmcp "):
+		// A bot's turn can open with rules Anywhere puts before the owner's words.
+		c.reply(model, callMCP(text[strings.LastIndex(text, "\nmcp ")+len("\nmcp "):]))
 	case strings.HasPrefix(text, "env "):
 		c.reply(model, os.Getenv(strings.TrimPrefix(text, "env ")))
 	case strings.HasPrefix(text, "narrate "):

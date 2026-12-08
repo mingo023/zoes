@@ -8,7 +8,9 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"time"
 
+	"pocketd/internal/board"
 	"pocketd/internal/botstore"
 	"pocketd/internal/orch"
 	"pocketd/internal/proto"
@@ -56,6 +58,18 @@ type Host interface {
 	BotStore() *botstore.Store
 	// EndHome ends botID's Home chat once its current turn is over, and a new one starts in its place.
 	EndHome(ctx context.Context, botID string) error
+	// Board is where bots file tickets; nil on a host with no Board.
+	Board() Board
+	// BotProject is the main checkout of the project run works in, else of its bot's project; "" when this Mac lists
+	// neither.
+	BotProject(run botstore.Run) string
+}
+
+// Board is the Board's tickets, as bots file and read them.
+type Board interface {
+	File(f board.Filing, now time.Time) (proto.Ticket, bool, error)
+	Snapshot() ([]proto.Ticket, int)
+	Comment(id, request, author, body string, files []proto.CommentFileUpload, now time.Time) error
 }
 
 type Environment struct {

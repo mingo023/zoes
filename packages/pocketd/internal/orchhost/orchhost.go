@@ -13,6 +13,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -62,6 +63,8 @@ type Host struct {
 	CloseTerminal func(id string)
 	// Bots is the bot store, read for hand-offs; nil on a host with no bots.
 	Bots *botstore.Store
+	// Tickets is the Board bots file into; nil on a host with no Board.
+	Tickets mcp.Board
 	// NeedsYou raises Needs you on an agent with a text for the owner (the daemon's primitive).
 	NeedsYou func(agentID, text string)
 
@@ -686,6 +689,20 @@ func (h *Host) Environments() mcp.Environments { return h.Envs }
 
 // BotStore is mcp.Host: the bot store, nil on a host with no bots.
 func (h *Host) BotStore() *botstore.Store { return h.Bots }
+
+func (h *Host) Board() mcp.Board { return h.Tickets }
+
+// BotProject takes run's Project as a listed project's path or id. It falls back to the bot's own project because a
+// Home run's Project is the bot's folder, which no project lists.
+func (h *Host) BotProject(run botstore.Run) string {
+	if h.Projects != nil && slices.Contains(h.Projects.Load().Projects, run.Project) {
+		return run.Project
+	}
+	if p := h.botProject(run); p != "" {
+		return p
+	}
+	return h.botProject(botstore.Run{BotID: run.BotID})
+}
 
 func (h *Host) PR(ctx context.Context, tree string) *proto.PR {
 	if h.PRs == nil {

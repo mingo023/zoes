@@ -104,7 +104,7 @@ const (
 	denyUnbound    = "This session is not a bot run pocketd started and bound, so it may only read. Ask the owner to start the bot from Anywhere."
 	denyUnattended = "No one is watching this run, so it can't ask for a mode looser than its own: the call is denied. Say what you needed in your report."
 	denySkills     = "Your skills are read-only: the owner approves every skill a bot runs. Leave "
-	denyOutside    = "You write only in your own folder and your groups' folders. Hand repo work to a worker with delegate_task (no bot named), which can change "
+	denyOutside    = "You write only in your own folder and your groups' folders. File code changes as a ticket with file_ticket; a ticket's session can change "
 	denySettings   = "Bots never write a .claude folder in a bot's or a group's folder: Claude Code would load its skills, commands, agents, hooks and settings, and the owner approves every skill a bot runs. Propose a skill for the owner to approve instead of writing "
 )
 

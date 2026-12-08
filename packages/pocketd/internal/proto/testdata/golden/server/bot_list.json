@@ -16,7 +16,9 @@
       "connectors": [
         "linear",
         "search-console"
-      ]
+      ],
+      "codeWork": "queued",
+      "openAtOnce": 3
     },
     {
       "id": "bot-2",

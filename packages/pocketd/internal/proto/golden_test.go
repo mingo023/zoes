@@ -194,7 +194,8 @@ var serverGolden = map[string]any{
 	"team_list_empty": NewTeamList(nil),
 	"bot_list": NewBotList([]BotInfo{
 		{ID: "bot-1", Name: "Tech Lead", Project: "/Users/me/dev/pocket", Template: "software-house", Model: "opus", Effort: "high",
-			Access: "full", GitHubIdentity: "app", Paused: true, TerminalID: "t1", CreatedAt: 1, Connectors: []string{"linear", "search-console"}},
+			Access: "full", GitHubIdentity: "app", Paused: true, TerminalID: "t1", CreatedAt: 1, Connectors: []string{"linear", "search-console"},
+			CodeWork: "queued", OpenAtOnce: 3},
 		{ID: "bot-2", Name: "Scout", Access: "ask", CreatedAt: 2},
 	}),
 	"bot_list_empty": NewBotList(nil),

@@ -41,7 +41,16 @@ type BotInfo struct {
 	CreatedAt int64  `json:"createdAt"`
 	// Connectors are the bot's MCP servers by name, in order; never their config or secrets.
 	Connectors []string `json:"connectors,omitempty"`
+	// CodeWork is where a ticket the bot files lands: never, todo or queued. OpenAtOnce caps its open tickets.
+	CodeWork   string `json:"codeWork,omitempty"`
+	OpenAtOnce int    `json:"openAtOnce,omitempty"`
 }
+
+// CodeWorks are where a ticket a bot files may land: never filed, To do, or Queued.
+var CodeWorks = []string{"never", "todo", "queued"}
+
+// MaxOpenAtOnce bounds the open tickets a bot may have filed.
+const MaxOpenAtOnce = 12
 
 // GroupInfo is a group of bots as clients see it. Members are bot ids in order; GitHubIdentity is "" when it inherits.
 type GroupInfo struct {
@@ -155,6 +164,8 @@ type BotPatch struct {
 	Tools           *[]string `json:"tools,omitempty"`
 	AllTools        bool      `json:"allTools,omitempty"`
 	DisallowedTools *[]string `json:"disallowedTools,omitempty"`
+	CodeWork        *string   `json:"codeWork,omitempty"`
+	OpenAtOnce      *int      `json:"openAtOnce,omitempty"`
 }
 
 // GroupPatch is group.update's change; a nil field stays as it is. Members replaces the list in order. A group's

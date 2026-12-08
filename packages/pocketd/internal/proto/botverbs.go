@@ -129,8 +129,11 @@ func filled(l *[]string) bool { return l == nil || !slices.Contains(*l, "") }
 
 func (p BotPatch) valid() bool {
 	changes := p.Name != nil || p.Project != nil || p.Model != nil || p.Effort != nil || p.Access != nil || p.GitHubIdentity != nil ||
-		p.Avatar != nil || p.Paused != nil || p.Askers != nil || p.Tools != nil || p.AllTools || p.DisallowedTools != nil
+		p.Avatar != nil || p.Paused != nil || p.Askers != nil || p.Tools != nil || p.AllTools || p.DisallowedTools != nil ||
+		p.CodeWork != nil || p.OpenAtOnce != nil
 	return changes &&
+		(p.CodeWork == nil || slices.Contains(CodeWorks, *p.CodeWork)) &&
+		(p.OpenAtOnce == nil || *p.OpenAtOnce >= 1 && *p.OpenAtOnce <= MaxOpenAtOnce) &&
 		(p.Name == nil || strings.TrimSpace(*p.Name) != "") &&
 		(p.Access == nil || slices.Contains(PhoneAccesses, *p.Access)) &&
 		(p.GitHubIdentity == nil || *p.GitHubIdentity == "" || slices.Contains(GitHubIdentities, *p.GitHubIdentity)) &&
