@@ -98,7 +98,7 @@ impl Desktop {
             Tab::Term(id) => self.summary(id).map_or_else(
                 || "Terminal".to_string(),
                 |a| {
-                    let name = self.agent_name(&a.provider);
+                    let name = short_name(&a.provider, || self.agent_name(&a.provider));
                     self.handoff_tab(&a.id, &name, cx).unwrap_or(name)
                 },
             ),
@@ -128,6 +128,11 @@ impl Desktop {
     }
 }
 
+/// An agent as a top tab's second line has room for it: "Claude", "Codex".
+fn short_name(provider: &str, full: impl FnOnce() -> String) -> String {
+    brand(provider).map_or_else(full, |b| b.short.to_string())
+}
+
 /// What a top tab calls a fresh chat, numbered after the `earlier` ones still fresh.
 fn new_session_title(earlier: usize) -> String {
     match earlier {
@@ -138,7 +143,7 @@ fn new_session_title(earlier: usize) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{copy, new_session_title};
+    use super::{copy, new_session_title, short_name};
     use workspace::tree::{Edge, Tree};
     use workspace::{Doc, Tab};
 
@@ -155,6 +160,12 @@ mod tests {
         assert_eq!(new_session_title(0), "New session");
         assert_eq!(new_session_title(1), "New session 2");
         assert_eq!(new_session_title(2), "New session 3");
+    }
+
+    #[test]
+    fn a_top_tab_calls_an_agent_by_its_short_name() {
+        assert_eq!(short_name("claude", || "Claude Code".into()), "Claude");
+        assert_eq!(short_name("mine", || "My agent".into()), "My agent");
     }
 
     #[test]
