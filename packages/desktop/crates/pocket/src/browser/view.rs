@@ -31,6 +31,7 @@ struct Look {
 fn button(id: &'static str, glyph: impl IntoElement) -> Stateful<Div> {
     div()
         .id(id)
+        .group(id)
         .size(px(24.))
         .flex()
         .flex_none()
@@ -43,8 +44,12 @@ fn button(id: &'static str, glyph: impl IntoElement) -> Stateful<Div> {
         .child(glyph)
 }
 
+fn lit(button: &'static str, name: &str) -> Svg {
+    icon(name, 15., TEXT_2).group_hover(button, |s| s.text_color(TEXT))
+}
+
 fn reload_glyph(loading: bool, reduce_motion: bool) -> AnyElement {
-    let glyph = icon("reload", 15., TEXT_2);
+    let glyph = lit("browser-reload", "reload");
     if !loading {
         return glyph.into_any_element();
     }
@@ -104,7 +109,7 @@ impl Render for BrowserPane {
         if !address.focus_handle(cx).is_focused(window) && *address.read(cx).value() != *look.url {
             address.update(cx, |s, cx| s.set_value(look.url.clone(), window, cx));
         }
-        let nav = |id: &'static str, name: &str, on: bool| button(id, icon(name, 15., if on { TEXT_2 } else { TEXT_5 }));
+        let nav = |id: &'static str, name: &str, on: bool| button(id, if on { lit(id, name) } else { icon(name, 15., TEXT_5) });
         let url = look.url.clone();
         let bar = div()
             .h(px(40.))
@@ -142,7 +147,7 @@ impl Render for BrowserPane {
                     .when(look.picking, |d| d.bg(FILL_3))
                     .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(BrowserEvent::Pick))),
             )
-            .child(button("browser-external", icon("external", 15., TEXT_2)).on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
+            .child(button("browser-external", lit("browser-external", "external")).on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
                 if !url.is_empty() {
                     cx.open_url(&url);
                 }
