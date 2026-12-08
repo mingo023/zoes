@@ -1,4 +1,4 @@
-use crate::desktop::shell::GAP;
+use crate::desktop::shell::{DOCKED_MIN, GAP, PAGE_MIN};
 use crate::glide::spring;
 use gpui_kit::SpringConfig;
 use std::collections::VecDeque;
@@ -19,6 +19,11 @@ pub(crate) const WIDE: f32 = 620.;
 /// The list's width beside a preview.
 pub(crate) const PEEK_LIST: f32 = 260.;
 const PREVIEW: f32 = 720.;
+
+/// The span the card fits in beside a docked panel: the page and the docked panel at their narrowest stand in for the chat's minimum.
+pub(crate) fn docked_span(span: f32) -> f32 {
+    span - (PAGE_MIN + GAP + DOCKED_MIN - MAIN_MIN)
+}
 
 /// What a panel that wants `want` asks for while it previews a file.
 pub(crate) fn asks(want: f32, previewing: bool) -> f32 {
@@ -71,8 +76,15 @@ pub(crate) struct EdgeDrag {
 /// Where a let-go edge lands.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Landing {
-    Shut { velocity: f32 },
-    At { width: f32, velocity: f32 },
+    /// Pressed and let go without a move: the width stays the panel's own.
+    Still,
+    Shut {
+        velocity: f32,
+    },
+    At {
+        width: f32,
+        velocity: f32,
+    },
 }
 
 impl EdgeDrag {
@@ -105,6 +117,9 @@ impl EdgeDrag {
 
     /// Lets go with the card drawn `at` wide: it shuts when the throw lands it under `SHUT_BELOW`.
     pub(crate) fn release(&self, at: f32) -> Landing {
+        if self.moves.iter().all(|&(_, w)| w == self.width) {
+            return Landing::Still;
+        }
         let velocity = self.velocity();
         let landing = at + project(velocity);
         if landing < SHUT_BELOW { Landing::Shut { velocity } } else { Landing::At { width: landing.clamp(MIN, self.max), velocity } }
@@ -118,9 +133,17 @@ pub(crate) fn settle(velocity: f32) -> SpringConfig {
 
 #[cfg(test)]
 mod tests {
-    use super::{EdgeDrag, GAP, Landing, MIN, asks, fit, opens_at};
+    use super::{DOCKED_MIN, EdgeDrag, GAP, Landing, MIN, PAGE_MIN, asks, docked_span, fit, opens_at};
     use std::time::{Duration, Instant};
     use store::prefs::panels::Side;
+
+    #[test]
+    fn beside_a_docked_panel_the_card_leaves_the_page_and_that_panel_their_narrowest() {
+        let span = 1000.;
+        let card = fit(1000., false, docked_span(span)).unwrap();
+        assert_eq!(span - card - GAP, PAGE_MIN + GAP + DOCKED_MIN);
+        assert_eq!(fit(320., false, docked_span(span)), Some(320.));
+    }
 
     #[test]
     fn a_previewing_panel_asks_for_720_unless_it_is_wider() {
@@ -157,11 +180,12 @@ mod tests {
     }
 
     #[test]
-    fn a_press_on_the_edge_of_a_card_wider_than_a_drag_reaches_keeps_its_width() {
+    fn a_press_on_the_edge_without_a_move_changes_no_width() {
         let t = Instant::now();
         let mut browser = EdgeDrag::new(1000., 600., 2000.);
         let at = browser.moved(1000., t);
-        assert!(matches!(browser.release(at), Landing::At { width, .. } if width == 600.));
+        assert!(matches!(browser.release(at), Landing::Still));
+        assert!(matches!(EdgeDrag::new(1000., 340., 2000.).release(340.), Landing::Still));
     }
 
     #[test]

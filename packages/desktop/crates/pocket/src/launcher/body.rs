@@ -109,6 +109,9 @@ impl Desktop {
 
     /// ⌥⌘D: sends the docked panel back to the card, else docks the one the card shows.
     pub(crate) fn dock_panel(&mut self, _: &DockPanel, _: &mut Window, cx: &mut Context<Self>) {
+        if self.screen != crate::desktop::chrome::Screen::Sessions {
+            return;
+        }
         self.change_panels(cx, |s, _| {
             if !s.undock()
                 && let Some(side) = s.shown()

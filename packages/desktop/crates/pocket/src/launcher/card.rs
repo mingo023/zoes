@@ -163,6 +163,11 @@ impl Card {
         held
     }
 
+    /// A panel is held, from the card or over it.
+    pub(crate) fn holding(&self) -> bool {
+        self.lifted || self.drag.is_some() || self.pull.is_some()
+    }
+
     fn over(&self, x: f32, y: f32) -> bool {
         let b = self.bounds;
         b.x <= x && x < b.x + b.w && b.y <= y && y < b.y + b.h

@@ -1,8 +1,9 @@
 use super::card::{Card, CardEvent, CardFrame, PanelDrag, STRIP, TabFace, face, lifted};
-use super::room::{EdgeDrag, Landing, OPEN_RESPONSE, settle};
+use super::room::{EdgeDrag, Landing, OPEN_RESPONSE, docked_span, settle};
 use super::set::Set;
 use crate::actions::{ExpandPanel, TogglePanel};
 use crate::desktop::Desktop;
+use crate::desktop::chrome::Screen;
 use crate::desktop::chrome::{SEAM, seam_handle_in};
 use crate::desktop::shell::{CARD_RADIUS, GAP, page_width};
 use crate::git_ui::pull_request::pr_wants_you;
@@ -24,7 +25,8 @@ struct Edge;
 impl Desktop {
     /// How wide the page and the card can be together.
     fn panel_span(&self, window: &Window, cx: &App) -> f32 {
-        page_width(f32::from(window.viewport_size().width), self.lead_width(cx))
+        let span = page_width(f32::from(window.viewport_size().width), self.lead_width(cx));
+        if self.launcher.set.saved.docked.is_some() { docked_span(span) } else { span }
     }
 
     /// Steps the card's width; true while it still moves.
@@ -35,13 +37,15 @@ impl Desktop {
 
     /// Changes the card's panels, or whether it shows, and keeps what changed.
     pub(crate) fn change_panels(&mut self, cx: &mut Context<Self>, change: impl FnOnce(&mut Set, &mut bool)) {
+        let changes = self.panel_visible(Side::Changes);
         let (was, was_launcher, was_docked, l) =
             (self.launcher.set.shown(), self.launcher.set.launcher_shown(), self.launcher.set.saved.docked, &mut self.launcher);
         change(&mut l.set, &mut l.shown);
         l.set.saved.expanded &= l.shown;
         l.retarget(was_launcher, was_docked);
+        l.let_go_of_shut();
         self.store.panels = self.launcher.set.saved.clone();
-        if self.launcher.set.shown() != was {
+        if self.launcher.set.shown() != was || self.panel_visible(Side::Changes) != changes {
             self.refresh_graph(cx);
             if self.panel_visible(Side::Changes) {
                 self.load_compare(cx);
@@ -67,6 +71,9 @@ impl Desktop {
     }
 
     pub(crate) fn toggle_panel(&mut self, a: &TogglePanel, _: &mut Window, cx: &mut Context<Self>) {
+        if self.screen != Screen::Sessions {
+            return;
+        }
         if let Some(&side) = Side::ALL.get(a.0.wrapping_sub(1)) {
             self.change_panels(cx, |s, shown| {
                 s.toggle(side, *shown);
@@ -80,6 +87,9 @@ impl Desktop {
     }
 
     pub(crate) fn expand_panel(&mut self, _: &ExpandPanel, _: &mut Window, cx: &mut Context<Self>) {
+        if self.screen != Screen::Sessions {
+            return;
+        }
         self.change_panels(cx, |s, shown| {
             if s.shown().is_some() {
                 s.saved.expanded = !s.saved.expanded;
@@ -90,11 +100,12 @@ impl Desktop {
 
     /// Esc puts an expanded card back to its width.
     pub(crate) fn escape_expanded(&mut self, key: &Keystroke, cx: &mut Context<Self>) -> bool {
-        let expanded = self.launcher.set.saved.expanded && self.launcher.shown && self.overlay.is_none();
-        if key.key == "escape" && key.modifiers == Modifiers::none() && expanded {
+        let expanded = self.launcher.set.saved.expanded && self.launcher.shown && self.overlay.is_none() && self.screen == Screen::Sessions;
+        let esc = key.key == "escape" && key.modifiers == Modifiers::none();
+        if esc && expanded {
             self.change_panels(cx, |s, _| s.saved.expanded = false);
         }
-        expanded && key.key == "escape"
+        esc && expanded
     }
 
     pub(crate) fn on_card_event(&mut self, _: &Entity<Card>, ev: &CardEvent, window: &mut Window, cx: &mut Context<Self>) {
@@ -233,6 +244,7 @@ impl Desktop {
     fn let_go_edge(&mut self, cx: &mut Context<Self>) {
         let Some(edge) = self.launcher.edge.take() else { return };
         let (velocity, settle) = match edge.release(self.launcher.at()) {
+            Landing::Still => (0., spring(1., OPEN_RESPONSE)),
             Landing::Shut { velocity } => {
                 self.change_panels(cx, |_, shown| *shown = false);
                 (velocity, spring(1., OPEN_RESPONSE))

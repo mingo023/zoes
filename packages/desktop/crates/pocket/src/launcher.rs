@@ -13,7 +13,7 @@ use room::{EdgeDrag, FIRST_RESPONSE, OPEN_RESPONSE, asks, fit};
 use set::Set;
 use std::collections::HashMap;
 use std::time::Instant;
-use store::prefs::panels::Panels;
+use store::prefs::panels::{Panels, Side};
 use workspace::tree::PaneId;
 
 /// The pane id the Terminal and Browser panels draw as; no worktree's tree hands it out.
@@ -36,11 +36,11 @@ pub(crate) struct Launcher {
     pub(crate) browsers: HashMap<String, u64>,
     pub(crate) card: Entity<Card>,
     /// The panel dragged over the chat (0) or the docked panel (1), which a drop there docks.
-    over: [Option<store::prefs::panels::Side>; 2],
+    over: [Option<Side>; 2],
     /// How many times a drag has come over the chat, so its hint fades in each time.
     aims: usize,
     /// The file the Files or Changes panel previews inside itself.
-    peeks: HashMap<store::prefs::panels::Side, peek::Peek>,
+    peeks: HashMap<Side, peek::Peek>,
     /// How many previews have opened, so each slides in.
     opens: usize,
     /// The cards' fill, under a preview that covers a narrow panel's list.
@@ -103,8 +103,18 @@ impl Launcher {
         self.width.at()
     }
 
+    /// Drops the previews and Browser pages of panels no longer open, in the card or docked.
+    fn let_go_of_shut(&mut self) {
+        let saved = &self.set.saved;
+        let open = |side: &Side| saved.open.contains(side) || saved.docked == Some(*side);
+        self.peeks.retain(|side, _| open(side));
+        if !open(&Side::Browser) {
+            self.browsers.clear();
+        }
+    }
+
     /// After the set or `shown` changed: the width springs on the open spring, a little slower from shut.
-    fn retarget(&mut self, was_launcher: bool, was_docked: Option<store::prefs::panels::Side>) {
+    fn retarget(&mut self, was_launcher: bool, was_docked: Option<Side>) {
         if self.set.saved.docked.is_some() && self.set.saved.docked != was_docked {
             self.docks += 1;
         }

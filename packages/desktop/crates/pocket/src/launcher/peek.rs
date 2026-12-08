@@ -15,6 +15,8 @@ const SLIDE: Duration = Duration::from_millis(380);
 /// A file the Files or Changes panel shows inside itself, beside or over its list.
 pub(crate) struct Peek {
     pub(crate) doc: Doc,
+    /// The worktree it is from; another worktree's panel shows its list.
+    tree: String,
     /// Bumped each time it opens, so it slides in again.
     opens: usize,
     /// Sliding out; it goes once the slide ends.
@@ -35,6 +37,7 @@ fn slid(t: f32, closing: bool) -> f32 {
 impl Desktop {
     /// Opens `doc` inside the panel `side`, which asks for room for it.
     pub(crate) fn peek(&mut self, side: Side, doc: Doc, cx: &mut Context<Self>) {
+        let Some(tree) = self.place(cx) else { return };
         let l = &mut self.launcher;
         let opens = match l.peeks.get(&side) {
             Some(p) if !p.closing => p.opens,
@@ -42,7 +45,7 @@ impl Desktop {
             None => l.opens + 1,
         };
         l.opens = l.opens.max(opens);
-        l.peeks.insert(side, Peek { doc: doc.clone(), opens, closing: false });
+        l.peeks.insert(side, Peek { doc: doc.clone(), tree, opens, closing: false });
         self.show_doc(PANEL_PANE, doc, cx);
         self.change_panels(cx, |_, _| {});
     }
@@ -69,6 +72,8 @@ impl Desktop {
 
     /// `list`, the Files or Changes panel's own body, with the file it previews beside it or over it.
     pub(crate) fn peek_body(&mut self, side: Side, list: AnyElement, width: f32, cx: &mut Context<Self>) -> AnyElement {
+        let tree = self.place(cx);
+        self.launcher.peeks.retain(|_, p| Some(&p.tree) == tree.as_ref());
         let Some((opens, closing)) = self.launcher.peeks.get(&side).map(|p| (p.opens, p.closing)) else { return list };
         let wide = beside(width);
         let view = match side {
@@ -100,7 +105,7 @@ impl Desktop {
                 .into_any_element();
         }
         let fill = self.launcher.fill;
-        let over = detail.absolute().top_0().bottom_0().w(px(width)).bg(fill).shadow(vec![ui::shadow(rgba(0x00000047), 0., 32.)]);
+        let over = detail.occlude().absolute().top_0().bottom_0().w(px(width)).bg(fill).shadow(vec![ui::shadow(rgba(0x00000047), 0., 32.)]);
         let under = div().relative().flex_1().min_h_0().flex().flex_col().child(list);
         let under = if reduce {
             under.when(!closing, |d| d.opacity(0.)).into_any_element()
