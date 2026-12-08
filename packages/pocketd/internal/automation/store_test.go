@@ -675,6 +675,34 @@ func TestAttachingABotKeepsTheNextRunAndRefusesASecondBot(t *testing.T) {
 	}
 }
 
+// Turning an automation into a bot's wake carries over its last 14 runs and nothing older.
+func TestAttachingABotKeepsTheLastFourteenRunsAndDropsTheOlder(t *testing.T) {
+	s := openNew(t)
+	a := saved(t, s, at(9, 8, 0))
+	var all []proto.Run
+	for i := range carriedRuns + 3 {
+		run, err := s.Begin(a.ID, at(9, 8, 0).Add(time.Duration(i)*time.Second))
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.Update(run.ID, func(r *proto.Run) { r.Status = "succeeded" })
+		all = append(all, run)
+	}
+	if err := s.AttachBot(a.ID, "bot_1", "owner", at(9, 9, 0)); err != nil {
+		t.Fatal(err)
+	}
+	_, runs := s.Snapshot()
+	if len(runs) != carriedRuns {
+		t.Fatalf("%d runs kept, want %d", len(runs), carriedRuns)
+	}
+	if _, ok := s.Run(all[2].ID); ok {
+		t.Fatal("a run older than the last 14 is kept")
+	}
+	if _, ok := s.Run(all[3].ID); !ok {
+		t.Fatal("the 14th run from last is gone")
+	}
+}
+
 // A days schedule with a time zone fires at its clock time there, whatever the host's clock says, and keeps the zone
 // across a restart.
 func TestAScheduleInATimeZoneFiresOnThatZonesClockAndKeepsTheZoneAcrossARestart(t *testing.T) {

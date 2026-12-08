@@ -9,7 +9,7 @@ use chrono::Local;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use logic::{Action, actions, entry_meta, entry_title, sections, when};
+use logic::{Action, actions, entry_meta, entry_title, merge_lines, sections, tidy_undo_note, when};
 use theme::*;
 use ui::Variant;
 
@@ -283,17 +283,18 @@ impl MemoryView {
     fn history(&self, memory: &Memory, cx: &mut Context<Self>) -> Div {
         let rows = memory.history.iter().map(|e: &MemoryEntry| {
             let removal = matches!(e.change.as_str(), "archived" | "forgotten");
+            let tidy = e.change == "tidied";
             let (bot, entry) = (self.frame.bot.clone(), e.id.clone());
-            div()
-                .h(px(56.))
+            let head = div()
+                .when(!tidy, |d| d.h(px(56.)))
+                .when(tidy, |d| d.min_h(px(56.)).py(px(10.)).items_start())
+                .when(!tidy, |d| d.items_center())
                 .flex_none()
                 .flex()
-                .items_center()
                 .gap(px(10.))
                 .pl(px(16.))
                 .pr(px(10.))
-                .border_b(px(0.5))
-                .border_color(HAIRLINE)
+                .when(tidy, |d| d.child(div().mt(px(3.)).flex_none().child(icon("archive", 14., TEXT_2))))
                 .child(
                     div()
                         .flex_1()
@@ -301,7 +302,7 @@ impl MemoryView {
                         .flex()
                         .flex_col()
                         .gap(px(2.))
-                        .child(div().truncate().text_size(px(12.5)).text_color(if removal { TEXT_2 } else { TEXT }).child(entry_title(e)))
+                        .child(div().when(!tidy, |d| d.truncate()).text_size(px(12.5)).text_color(if removal { TEXT_2 } else { TEXT }).child(entry_title(e)))
                         .child(div().truncate().text_size(px(11.5)).text_color(TEXT_3).child(entry_meta(e, &self.frame.name, &memory.facts, &Local))),
                 )
                 .when(e.undoable, |d| {
@@ -310,7 +311,8 @@ impl MemoryView {
                             cx.emit(MemoryEvent::Undo { bot: bot.clone(), entry: entry.clone() });
                         },
                     )))
-                })
+                });
+            div().flex_none().flex().flex_col().border_b(px(0.5)).border_color(HAIRLINE).child(head).when(tidy, |d| d.child(tidy_lines(e)))
         });
         div()
             .flex()
@@ -320,6 +322,41 @@ impl MemoryView {
             .children(rows)
             .child(div().px(px(16.)).py(px(12.)).text_size(px(12.)).text_color(TEXT_3).child("Undo works on the latest change to each fact."))
     }
+}
+
+/// What a tidy-up did, listed under its row: the lines it merged and the ones it moved to the archive.
+fn tidy_lines(e: &MemoryEntry) -> Div {
+    let heading = |label: &'static str, n: usize| {
+        div()
+            .mt(px(2.))
+            .flex()
+            .items_baseline()
+            .gap(px(6.))
+            .text_size(px(12.))
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(TEXT_2)
+            .child(label)
+            .child(div().font_weight(FontWeight::NORMAL).text_color(TEXT_3).child(n.to_string()))
+    };
+    let line = |text: String, color: Token| div().truncate().text_size(px(12.)).line_height(px(16.)).text_color(color).child(text);
+    let list = |lines: Vec<Div>| div().flex().flex_col().gap(px(4.)).children(lines);
+    let mut body = div().flex().flex_col().gap(px(6.)).pl(px(38.)).pr(px(16.)).pt(px(2.)).pb(px(14.));
+    if !e.merged.is_empty() {
+        let lines = e
+            .merged
+            .iter()
+            .map(|m| {
+                let (from, into) = merge_lines(m);
+                div().flex().flex_col().min_w_0().child(line(from, TEXT)).child(line(into, TEXT_2))
+            })
+            .collect();
+        body = body.child(heading("Merged", e.merged.len())).child(list(lines));
+    }
+    if !e.archived.is_empty() {
+        let lines = e.archived.iter().map(|t| line(t.clone(), TEXT)).collect();
+        body = body.child(heading("Moved to archive", e.archived.len())).child(list(lines));
+    }
+    body.child(div().text_size(px(12.)).text_color(TEXT_3).child(tidy_undo_note(e)))
 }
 
 fn empty(name: &str) -> Div {

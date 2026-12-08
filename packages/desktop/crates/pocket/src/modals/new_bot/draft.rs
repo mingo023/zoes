@@ -110,6 +110,19 @@ pub(crate) fn follow_up(draft: &Draft) -> Option<BotPatch> {
     (draft.code_work != CodeWork::Todo).then(|| BotPatch { code_work: Some(draft.code_work.wire().into()), ..Default::default() })
 }
 
+/// What a `bot.create` was asked for, held until pocketd answers it: the form may change or close meanwhile.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Submitted {
+    pub(crate) name: String,
+    pub(crate) follow_up: Option<BotPatch>,
+}
+
+impl Submitted {
+    pub(crate) fn of(draft: &Draft, name: &str) -> Self {
+        Self { name: name.trim().to_string(), follow_up: follow_up(draft) }
+    }
+}
+
 /// The bot a create named `name` made: the newest of that name.
 pub(crate) fn created<'a>(bots: &'a [BotInfo], name: &str) -> Option<&'a BotInfo> {
     bots.iter().filter(|b| b.name.trim().eq_ignore_ascii_case(name.trim())).max_by_key(|b| b.created_at)
@@ -148,6 +161,13 @@ mod tests {
         assert_eq!(follow_up(&queued), Some(BotPatch { code_work: Some("queued".into()), ..Default::default() }));
         let never = Draft { code_work: CodeWork::Never, ..Default::default() };
         assert_eq!(follow_up(&never).and_then(|p| p.code_work).as_deref(), Some("never"));
+    }
+
+    #[test]
+    fn a_submitted_create_keeps_the_choice_and_name_it_was_asked_with() {
+        let queued = Draft { code_work: CodeWork::Queued, ..Default::default() };
+        assert_eq!(Submitted::of(&queued, " Scout "), Submitted { name: "Scout".into(), follow_up: follow_up(&queued) });
+        assert_eq!(Submitted::of(&queued, "Scout").follow_up.and_then(|p| p.code_work).as_deref(), Some("queued"));
     }
 
     #[test]

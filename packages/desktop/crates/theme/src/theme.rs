@@ -817,6 +817,7 @@ const ICONS: &[(&str, &[u8])] = embed!(
     "antigravity",
     "apple",
     "appearance",
+    "archive",
     "arrow-down-wide-narrow",
     "arrow-left",
     "arrow-right",

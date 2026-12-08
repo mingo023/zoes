@@ -1,3 +1,4 @@
+import Foundation
 import Wire
 
 /// Folds pocketd timeline items, in seq order, into turns:
@@ -152,6 +153,8 @@ func step(_ t: inout Transcript, _ tools: inout [String: (Int, Int)], _ item: Ti
         t.turns[t.turns.count - 1].blocks.append(block)
         tools[id] = (t.turns.count - 1, t.turns[t.turns.count - 1].blocks.count - 1)
         return id
+    case .assistant(let text) where isQuietReply(t.turns.last?.prompt, text):
+        break
     default:
         if let block = block(item) {
             open(&t, item)
@@ -159,6 +162,17 @@ func step(_ t: inout Transcript, _ tools: inout [String: (Int, Int)], _ item: Ti
         }
     }
     return nil
+}
+
+/// What pocketd's wake prompt says to open a reply with when it found nothing (automation.QuietAsk).
+private let quietAsk = "starts with \u{201C}Quiet:\u{201D}"
+
+/// Whether `reply` is the one-line "Quiet: <why>" a wake that reports only when it found something was asked for: the
+/// answer to a prompt that asked for it, which the chat keeps out of sight and Activity keeps.
+func isQuietReply(_ prompt: Message?, _ reply: String) -> Bool {
+    guard let prompt, prompt.text.contains(quietAsk) else { return false }
+    let line = reply.trimmingCharacters(in: .whitespacesAndNewlines)
+    return line.lowercased().hasPrefix("quiet:") && !line.contains("\n")
 }
 
 func toolId(_ item: TimelineItem, _ call: Wire.ToolCall) -> String {

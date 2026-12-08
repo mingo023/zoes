@@ -1857,7 +1857,14 @@ let MEMORY: Fact[] = [
   fact("mem_2", "Changelog lines start with a verb", "kept", "bot", "from Dev", 9 * 1440),
   fact("mem_1", "Start a worker session for each flaky test", "archived", "run", "run Nov 30 9:00", 10 * 1440),
 ];
-let MEMORY_LOG: MemoryEntry[] = [
+type Tidy = { merged: { from: string[]; into: string }[]; archived: string[] };
+let MEMORY_LOG: (MemoryEntry & Partial<Tidy>)[] = [
+  { id: "mch_7", factId: "", change: "tidied", actor: "tidy", text: "Tidied 5 lines: 2 merged, 3 moved to archive", at: now - 20 * MIN,
+    merged: [
+      { from: ["login.spec.ts is flaky: about 1 run in 6 on main", "login.spec.ts was fixed by PR #418"], into: "login.spec.ts was flaky (1 in 6) until PR #418 fixed it; flag it if it fails again" },
+      { from: ["Never merge without asking", "Don't merge even when CI is green"], into: "Never merge, even when CI is green; ask first" },
+    ],
+    archived: ["Renovate opens PRs on Mondays", "CI uses Node 18", "The e2e suite takes 14 minutes"] },
   { id: "mch_6", factId: "mem_6", change: "added", actor: "bot", text: MEMORY[0].text, at: now - 40 * MIN },
   { id: "mch_5", factId: "mem_5", change: "added", actor: "bot", text: MEMORY[1].text, at: now - 95 * MIN },
   { id: "mch_4", factId: "mem_1", change: "archived", actor: "owner", text: MEMORY[5].text, at: now - 7 * 1440 * MIN, before: { ...MEMORY[5], state: "kept" } },
