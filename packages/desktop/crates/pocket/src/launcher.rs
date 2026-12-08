@@ -13,11 +13,11 @@ use room::{EdgeDrag, FIRST_RESPONSE, OPEN_RESPONSE, asks, fit};
 use set::Set;
 use std::collections::HashMap;
 use std::time::Instant;
+use store::prefs::panels::Panels;
 use workspace::tree::PaneId;
 
 /// The pane id the Terminal and Browser panels draw as; no worktree's tree hands it out.
 pub(crate) const PANEL_PANE: PaneId = PaneId::MAX;
-use store::prefs::panels::Panels;
 
 /// The right-hand card's state: its panels, whether it shows, and its width as it springs and as the edge is held.
 pub(crate) struct Launcher {
@@ -95,6 +95,7 @@ impl Launcher {
     /// Back to a first launch's: Sessions alone, hidden.
     pub(crate) fn reset(&mut self) {
         (self.set, self.shown, self.edge) = (Set::new(Panels::default()), false, None);
+        self.peeks.clear();
         self.width.hold(0.);
     }
 

@@ -696,7 +696,6 @@ const STEPS: [(&str, Step); 437] = [
     ("sessions-panel", |d, _, cx| {
         d.reveal_panel(Side::Sessions, cx);
     }),
-    // The right-hand card with Changes and Files open beside Sessions, or its launcher, or expanded.
     ("panel-changes", |d, _, cx| d.reveal_panel(Side::Changes, cx)),
     ("panel-files", |d, _, cx| d.reveal_panel(Side::Files, cx)),
     ("panel-terminal", |d, _, cx| d.reveal_panel(Side::Terminal, cx)),

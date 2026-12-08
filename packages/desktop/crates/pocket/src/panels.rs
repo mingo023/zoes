@@ -233,8 +233,7 @@ impl Panels {
         self.workspaces.read(cx).get(self.tree()?)?.tree.pane(*from)?.tabs.get(d.from).cloned()
     }
 
-    /// Worktree `tree`'s panes: all of them, or only the zoomed one.
-    /// The bar over the panes, for the window's title bar, and the panes.
+    /// The bar over worktree `tree`'s panes, for the window's title bar, and the panes: all of them, or only the zoomed one.
     pub(crate) fn view(&mut self, frame: Frame, window: &mut Window, cx: &mut Context<Self>) -> (Div, Div) {
         let Frame { tree, bar, banner, ghost, mut draw } = frame;
         // gpui ends a drag on any mouse up, and one outside the panels never reaches `drop_pane`.

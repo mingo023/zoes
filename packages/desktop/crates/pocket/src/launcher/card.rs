@@ -390,7 +390,6 @@ fn strip(card: &Card, f: &CardFrame, cx: &mut Context<Card>) -> Div {
         .filter(|(_, t)| pull.is_none_or(|(side, _)| side != t.side))
         .map(|(i, t)| {
             let tab = tab(f, i, *t, cx).left(px(offsets.get(i).copied().unwrap_or(0.)));
-            // Deferred, the held tab draws over the rest.
             if held == Some(i) { deferred(tab.bg(FILL_3).shadow(lifted())).into_any_element() } else { tab.into_any_element() }
         })
         .collect();
@@ -437,11 +436,12 @@ fn risen(delay: f32, total: f32) -> impl Fn(f32) -> f32 {
 
 fn launcher(f: &CardFrame, cx: &mut Context<Card>) -> Div {
     let open: Vec<Side> = f.tabs.iter().map(|t| t.side).collect();
+    let reduce = cx.reduce_motion();
     let rows = Side::ALL.into_iter().enumerate().map(|(i, side)| {
         let (label, glyph, n) = face(side);
         let delay = i as f32 * STAGGER;
         let total = RISE.as_millis() as f32 + delay;
-        div()
+        let row = div()
             .id(("panel-launch", n))
             .h(px(38.))
             .w_full()
@@ -472,12 +472,16 @@ fn launcher(f: &CardFrame, cx: &mut Context<Card>) -> Div {
                     this.update(cx, |this, _| this.lifted = true).ok();
                     cx.new(|_| Chip::new(side, grab, true))
                 }
-            })
-            .with_animation(
-                ("panel-launch-rise", f.launches * 8 + i),
-                Animation::new(Duration::from_millis(total as u64)).with_easing(risen(delay, total)),
-                |d, t| d.opacity(t).mt(px(6. * (1. - t))),
-            )
+            });
+        if reduce {
+            return row.into_any_element();
+        }
+        row.with_animation(
+            ("panel-launch-rise", f.launches * Side::ALL.len() + i),
+            Animation::new(Duration::from_millis(total as u64)).with_easing(risen(delay, total)),
+            |d, t| d.opacity(t).mt(px(6. * (1. - t))),
+        )
+        .into_any_element()
     });
     div()
         .flex_1()

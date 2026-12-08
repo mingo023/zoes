@@ -76,9 +76,9 @@ pub(crate) enum Landing {
 }
 
 impl EdgeDrag {
-    /// Grabbed at window x `from` with the card `width` wide, in `span`.
+    /// Grabbed at window x `from` with the card `width` wide, in `span`. A card opened wider than a drag reaches keeps its width.
     pub(crate) fn new(from: f32, width: f32, span: f32) -> Self {
-        Self { from, width, max: room(span).clamp(MIN, DRAG_MAX), moves: VecDeque::new() }
+        Self { from, width, max: room(span).clamp(MIN, DRAG_MAX.max(width)), moves: VecDeque::new() }
     }
 
     /// The card's drawn width with the pointer at window x `x`.
@@ -154,6 +154,14 @@ mod tests {
         assert_eq!([drag.shown(1000.), drag.shown(900.), drag.shown(1100.)], [340., 440., 240.]);
         let past = drag.shown(1000. - 400.);
         assert!(past > 560. && past < 740., "rubber-banded, {past}");
+    }
+
+    #[test]
+    fn a_press_on_the_edge_of_a_card_wider_than_a_drag_reaches_keeps_its_width() {
+        let t = Instant::now();
+        let mut browser = EdgeDrag::new(1000., 600., 2000.);
+        let at = browser.moved(1000., t);
+        assert!(matches!(browser.release(at), Landing::At { width, .. } if width == 600.));
     }
 
     #[test]

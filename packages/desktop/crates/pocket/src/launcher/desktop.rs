@@ -38,6 +38,7 @@ impl Desktop {
         let (was, was_launcher, was_docked, l) =
             (self.launcher.set.shown(), self.launcher.set.launcher_shown(), self.launcher.set.saved.docked, &mut self.launcher);
         change(&mut l.set, &mut l.shown);
+        l.set.saved.expanded &= l.shown;
         l.retarget(was_launcher, was_docked);
         self.store.panels = self.launcher.set.saved.clone();
         if self.launcher.set.shown() != was {
