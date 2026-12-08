@@ -121,6 +121,9 @@ impl SoulView {
         if other || self.face.as_ref().is_some_and(|f| f.encode() == frame.bot.avatar) {
             self.face = None;
         }
+        if other {
+            self.commit_typed_name(cx);
+        }
         let view = frame.view;
         if self.frame != frame {
             self.frame = frame;

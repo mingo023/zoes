@@ -240,6 +240,18 @@ impl SoulView {
             .child(ui::field_box().child(Input::new(&self.name).appearance(false).flex_1().mx(px(-10.))))
     }
 
+    /// Saves a name typed but not yet committed before the panel moves to another bot, whose name then fills the field
+    /// before the blur that would have saved it.
+    pub(super) fn commit_typed_name(&mut self, cx: &mut Context<Self>) {
+        if self.name_from.as_ref().is_none_or(|(id, _)| *id != self.frame.bot.id) {
+            return;
+        }
+        let text = self.name.read(cx).value().to_string();
+        if let Some(patch) = settings::patch(&self.frame.bot, Change::Name(text)) {
+            cx.emit(SoulEvent::Patch { bot: self.bot(), patch });
+        }
+    }
+
     /// Saves the name on Enter or blur; an empty one goes back to the bot's own.
     pub(super) fn commit_name(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let text = self.name.read(cx).value().to_string();

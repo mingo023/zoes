@@ -478,8 +478,8 @@ impl Desktop {
         if !self.agents.bots_v2_offered() {
             return false;
         }
-        self.open_bots(window, cx);
         self.bot_screens.create = true;
+        self.open_bots(window, cx);
         cx.notify();
         true
     }
@@ -568,6 +568,10 @@ impl Desktop {
         if error.is_none() {
             if here {
                 self.bot_screens.create = false;
+                form.update(cx, |f, cx| {
+                    (f.draft, f.from) = (Draft::default(), None);
+                    f.fill("", "", window, cx);
+                });
             }
             self.await_created_bot(submitted.name, submitted.follow_up, window, cx);
         }

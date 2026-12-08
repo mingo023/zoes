@@ -154,7 +154,7 @@ impl Desktop {
             self.bot_screens.opened.insert(bot.id.clone());
             self.outbox.local.bot_open(&bot.id);
         }
-        if bot.terminal_id.is_empty() || self.bot_screens.focused.as_deref() == Some(bot.terminal_id.as_str()) {
+        if self.bot_screens.create || bot.terminal_id.is_empty() || self.bot_screens.focused.as_deref() == Some(bot.terminal_id.as_str()) {
             return;
         }
         self.bot_screens.focused = Some(bot.terminal_id.clone());
@@ -355,7 +355,7 @@ impl Desktop {
     }
 
     pub(crate) fn escape_bots(&mut self, cx: &mut Context<Self>) {
-        if self.escape_create_bot(cx) || self.close_menus(cx) {
+        if self.close_menus(cx) || self.escape_create_bot(cx) {
             return;
         }
         if self.bot_screens.inspector.open {
