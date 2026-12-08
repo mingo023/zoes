@@ -775,12 +775,6 @@ impl PrSide {
         }
     }
 
-    /// Where the PR of `tree` stands, in its colour, as its card's header says it.
-    pub(crate) fn verdict(&self, tree: &str, pr: &Pr, agent: &str) -> (Token, String) {
-        let busy = card_busy(self.busy.as_ref(), self.composing.as_deref(), tree);
-        verdict(pr, self.track.fixing(tree, pr).as_ref(), busy, agent)
-    }
-
     pub(crate) fn open_pr(&self, url: String, _: &mut Window, cx: &mut Context<Self>) {
         cx.emit(PrEvent::OpenUrl(url));
     }

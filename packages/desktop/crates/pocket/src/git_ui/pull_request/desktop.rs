@@ -10,7 +10,7 @@ use crate::util::now_ms;
 use git::github::{self, Check, Note, Pr, PrState, Thread};
 use gpui_kit::*;
 use std::time::Instant;
-use theme::{Token, provider_name};
+use theme::provider_name;
 use workspace::tree::PaneId;
 use workspace::{Doc, Panel};
 
@@ -58,11 +58,6 @@ impl Desktop {
         let tree = self.cwd(cx)?;
         let pr = self.prs.get(&tree)?;
         Some((tree, pr))
-    }
-
-    /// Where the PR of `tree` stands, in its colour, as its card's header says it.
-    pub(crate) fn pr_verdict(&self, tree: &str, pr: &Pr, cx: &App) -> (Token, String) {
-        self.pr.read(cx).verdict(tree, pr, self.fix_agent(cx))
     }
 
     pub(crate) fn on_pr_event(&mut self, _: &Entity<PrSide>, ev: &PrEvent, window: &mut Window, cx: &mut Context<Self>) {
