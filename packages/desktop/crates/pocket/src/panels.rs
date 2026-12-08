@@ -284,7 +284,7 @@ impl Panels {
             .min_h_0()
             .flex()
             .flex_col()
-            .when(!see_through(), |d| d.bg(SURFACE_SUNKEN))
+            .when(fill.is_none(), |d| d.bg(nav_fill()))
             .child(bar)
             .child(
                 div()
@@ -301,7 +301,11 @@ impl Panels {
                             .size_full()
                             .flex()
                             .overflow_hidden()
-                            .when_some(fill, |d, fill| d.bg(fill))
+                            .map(|d| match fill {
+                                Some(fill) => d.bg(fill),
+                                None if !see_through() => d.bg(SURFACE_SUNKEN),
+                                None => d,
+                            })
                             .border_1()
                             .border_color(SEPARATOR)
                             .rounded(px(crate::spaces::wash::CARD_RADIUS))
