@@ -156,6 +156,18 @@ func TestASessionNamingCantNameIsNoLongerProvisional(t *testing.T) {
 	}
 }
 
+func TestASessionWhoseCLIIsNotFoundIsNoLongerProvisional(t *testing.T) {
+	l, a, _ := placed(t)
+	l.set.Set("claude.command", filepath.Join(t.TempDir(), "claude"))
+	prompts := answers(l, naming.Result{Title: "Fix login"})
+	a.Record(timeline.Event{Kind: "user", Text: "fix the login"})
+	l.Prompted(a, "fix the login", os.Environ())
+	eventually(t, func() bool { return !a.Summary().Provisional })
+	if len(*prompts) != 0 {
+		t.Fatalf("%q", *prompts)
+	}
+}
+
 func TestARenamedWorktreeKeepsTheUsersName(t *testing.T) {
 	l, a, j := placed(t)
 	l.Names.Rename(j.tree, "Mine")
