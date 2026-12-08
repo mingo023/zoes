@@ -3,12 +3,11 @@ use crate::desktop::chrome::{Confirm, Screen};
 use crate::modals::form::shared;
 use crate::removal::dispose;
 use crate::sidebar::aside::{ScratchFrame, ScratchRow};
-use crate::sidebar::fold::Fold;
 use crate::sidebar::sections::matches;
 use crate::sidebar::{rolled_state, row_was};
 use crate::spaces::{Space, space_of};
 use crate::status::Card;
-use crate::util::{now_ms, tilde};
+use crate::util::now_ms;
 use gpui_kit::*;
 use std::path::Path;
 
@@ -27,43 +26,31 @@ impl Desktop {
         if filtering && rows.is_empty() {
             return None;
         }
-        let open = filtering || !self.store.scratch_folded;
-        let roll = (!open).then(|| rolled_state(&rows.iter().flat_map(|p| self.cards(p, cx)).collect::<Vec<_>>())).flatten();
         let current = self.place(cx).filter(|_| self.screen == Screen::Sessions && self.project.as_deref().is_some_and(|p| rows.iter().any(|r| r == p)));
-        let drawn = if self.sidebar.read(cx).closing.drawn(&Fold::Scratch, open) {
-            rows.iter()
-                .enumerate()
-                .map(|(ix, p)| {
-                    let selected = current.as_deref() == Some(p.as_str());
-                    if loose.contains(p) {
-                        let cards = self.cards(p, cx);
-                        let title = thread_title(&cards);
-                        ScratchRow::Loose {
-                            path: p.clone(),
-                            selected,
-                            state: rolled_state(&cards),
-                            was: row_was(&self.renames, p, &title),
-                            folder: short_folder(&tilde(p)),
-                            title,
-                        }
-                    } else {
-                        let name = self.place_name(p);
-                        ScratchRow::Folder {
-                            ix,
-                            path: p.clone(),
-                            selected,
-                            state: rolled_state(&self.cards(p, cx)),
-                            was: row_was(&self.renames, p, &name),
-                            renames: self.agents.names_offered(),
-                            name,
-                        }
+        let drawn = rows
+            .iter()
+            .enumerate()
+            .map(|(ix, p)| {
+                let selected = current.as_deref() == Some(p.as_str());
+                if loose.contains(p) {
+                    let cards = self.cards(p, cx);
+                    let title = thread_title(&cards);
+                    ScratchRow::Loose { path: p.clone(), selected, state: rolled_state(&cards), was: row_was(&self.renames, p, &title), title }
+                } else {
+                    let name = self.place_name(p);
+                    ScratchRow::Folder {
+                        ix,
+                        path: p.clone(),
+                        selected,
+                        state: rolled_state(&self.cards(p, cx)),
+                        was: row_was(&self.renames, p, &name),
+                        renames: self.agents.names_offered(),
+                        name,
                     }
-                })
-                .collect()
-        } else {
-            vec![]
-        };
-        Some(ScratchFrame { open, roll, count: rows.len(), rows: drawn })
+                }
+            })
+            .collect();
+        Some(ScratchFrame { count: rows.len(), rows: drawn })
     }
 
     /// Makes a Scratch folder on the space on screen and returns its key.
@@ -89,7 +76,6 @@ impl Desktop {
 
     pub(crate) fn adopt_scratch(&mut self, path: &str, cx: &mut Context<Self>) {
         self.store.add_scratch(path);
-        self.store.scratch_folded = false;
         self.store.save();
         // pocketd starts sessions only in folders it lists.
         self.publish_registry(cx);
@@ -154,21 +140,13 @@ fn dispose_scratch(key: &str, trash: bool) {
     }
 }
 
-/// `~/Downloads` stays whole; a deeper folder keeps only its own name, so the title beside it isn't squeezed out.
-fn short_folder(path: &str) -> String {
-    match path.rsplit_once('/') {
-        Some((parent, name)) if !matches!(parent, "~" | "") => format!("…/{name}"),
-        _ => path.to_string(),
-    }
-}
-
 fn thread_title(cards: &[Card]) -> String {
     cards.iter().max_by_key(|c| c.at).map(|c| c.title.clone()).filter(|t| !t.is_empty()).unwrap_or_else(|| "Terminal".into())
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{short_folder, thread_title};
+    use super::thread_title;
     use crate::status::Card;
 
     fn card(title: &str, at: i64) -> Card {
@@ -180,13 +158,5 @@ mod tests {
         assert_eq!(thread_title(&[card("Old", 1), card("Fix login redirect", 9)]), "Fix login redirect");
         assert_eq!(thread_title(&[card("", 9)]), "Terminal");
         assert_eq!(thread_title(&[]), "Terminal");
-    }
-
-    #[test]
-    fn a_thread_shows_a_folder_under_home_whole_and_a_deeper_one_by_its_name() {
-        assert_eq!(short_folder("~/Downloads"), "~/Downloads");
-        assert_eq!(short_folder("~/code/clients/acme/api"), "…/api");
-        assert_eq!(short_folder("/tmp/x"), "…/x");
-        assert_eq!(short_folder("/opt"), "/opt");
     }
 }

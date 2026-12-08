@@ -68,9 +68,7 @@ impl Desktop {
     pub(super) fn shut_filtered_folds(&self, cx: &mut App) {
         let sections = &self.store.sections;
         let groups = sections.groups.iter().filter(|g| g.folded).map(|g| Fold::Group(g.id));
-        let projects = self.store.collapsed.iter().map(|p| Fold::Project(p.clone()));
-        let folds: Vec<Fold> =
-            groups.chain(sections.pins_folded.then_some(Fold::Pinned)).chain(self.store.scratch_folded.then_some(Fold::Scratch)).chain(projects).collect();
+        let folds: Vec<Fold> = groups.chain(sections.pins_folded.then_some(Fold::Pinned)).collect();
         self.sidebar.update(cx, |s, cx| {
             folds.into_iter().for_each(|fold| s.closing.start(fold));
             cx.notify();
@@ -112,7 +110,6 @@ impl Desktop {
         self.shut_filtered_folds(cx);
         self.sidebar.read(cx).header.clone().update(cx, |h, cx| h.close_filter(window, cx));
         self.store.sections.reveal(&p, tree.as_deref());
-        self.store.collapsed.remove(&p);
         self.store.save();
         match tree {
             Some(key) => {

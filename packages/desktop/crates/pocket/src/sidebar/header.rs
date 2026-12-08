@@ -1,5 +1,5 @@
 use super::filter::{FIELD_H, Filter};
-use super::sections::section_head;
+use super::sections::{field_head, head_button, section_head};
 use gpui_kit::component::input::{Input, InputEvent};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -9,21 +9,14 @@ use ui::{self, icon_button_sized};
 
 const FILTER_IN: std::time::Duration = std::time::Duration::from_millis(220);
 
-#[derive(Clone, Copy, PartialEq)]
-pub(crate) enum HeaderMenu {
-    Add,
-    Organize,
-}
-
 pub(crate) enum HeaderEvent {
-    Menu(HeaderMenu),
+    Menu,
     OpenFilter,
     FilterKey(&'static str),
     Filtered,
     FilterClosed,
     NewGroup,
     Sort(Sort),
-    FoldAll(bool),
     OpenFolder,
     CloneProject,
 }
@@ -40,7 +33,6 @@ pub(crate) struct HeaderFrame {
 pub(crate) struct ProjectsHeader {
     pub(crate) filter: Filter,
     add_menu: bool,
-    organize_menu: bool,
     frame: Option<HeaderFrame>,
     _sub: Subscription,
 }
@@ -54,7 +46,7 @@ impl ProjectsHeader {
             InputEvent::Blur if this.filter.query(cx).is_empty() => this.close_filter(window, cx),
             _ => {}
         });
-        Self { filter, add_menu: false, organize_menu: false, frame: None, _sub }
+        Self { filter, add_menu: false, frame: None, _sub }
     }
 
     pub(crate) fn set(&mut self, frame: HeaderFrame, cx: &mut Context<Self>) {
@@ -65,20 +57,17 @@ impl ProjectsHeader {
     }
 
     pub(crate) fn menu_open(&self) -> bool {
-        self.add_menu || self.organize_menu
+        self.add_menu
     }
 
-    pub(crate) fn show(&mut self, menu: HeaderMenu, cx: &mut Context<Self>) {
-        match menu {
-            HeaderMenu::Add => self.add_menu = true,
-            HeaderMenu::Organize => self.organize_menu = true,
-        }
+    pub(crate) fn show(&mut self, cx: &mut Context<Self>) {
+        self.add_menu = true;
         cx.notify();
     }
 
     pub(crate) fn shut(&mut self, cx: &mut Context<Self>) {
-        if self.menu_open() {
-            (self.add_menu, self.organize_menu) = (false, false);
+        if self.add_menu {
+            self.add_menu = false;
             cx.notify();
         }
     }
@@ -144,20 +133,31 @@ impl ProjectsHeader {
             })
     }
 
-    /// The Projects add button and its menu: add a project, or clone one.
+    /// The Projects `+` and its menu: open a folder or clone a project, filter the list, a new group, the sort.
     fn add_menu(&self, cx: &mut Context<Self>) -> Div {
         let open = self.add_menu;
-        let button = ui::popover_trigger(
-            icon_button_sized("aside-add", "folder-plus", 22., TEXT_3).rounded(px(6.)),
-            open,
-            cx.listener(|_, _: &MouseDownEvent, _, cx| cx.emit(HeaderEvent::Menu(HeaderMenu::Add))),
-        );
+        let button =
+            ui::popover_trigger(head_button("aside-add", "Add a project"), open, cx.listener(|_, _: &MouseDownEvent, _, cx| cx.emit(HeaderEvent::Menu)));
         div().relative().child(button).when(open, |d| {
+            let pick = |this: &mut Self, ev: HeaderEvent, cx: &mut Context<Self>| {
+                this.add_menu = false;
+                cx.emit(ev);
+                cx.notify();
+            };
             let host = self.frame.as_ref().and_then(|f| f.host.as_deref());
             let add = ui::menu_row("aside-add-project", "folder", &crate::spaces::on_host("Open folder", host), None)
-                .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(HeaderEvent::OpenFolder)));
+                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| pick(this, HeaderEvent::OpenFolder, cx)));
             let clone = ui::menu_row("aside-add-clone", "branch", &crate::spaces::on_host("Clone from URL", host), None)
-                .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(HeaderEvent::CloneProject)));
+                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| pick(this, HeaderEvent::CloneProject, cx)));
+            let filter = ui::menu_row("aside-filter", "search", "Filter projects", None)
+                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| pick(this, HeaderEvent::OpenFilter, cx)));
+            let group = ui::menu_row("aside-new-group", "folder-plus", "New group", None)
+                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| pick(this, HeaderEvent::NewGroup, cx)));
+            let sort = self.frame.as_ref().map(|f| f.sort).unwrap_or_default();
+            let sorts = [(Sort::Manual, "Manual"), (Sort::Name, "Name"), (Sort::Recent, "Recent activity")].map(|(s, label)| {
+                ui::menu_pick(SharedString::from(format!("aside-sort-{label}")), div(), label, s == sort)
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| pick(this, HeaderEvent::Sort(s), cx)))
+            });
             let menu = ui::pop(div().id("aside-add-menu"))
                 .w(px(238.))
                 .p(px(6.))
@@ -169,75 +169,26 @@ impl ProjectsHeader {
                     cx.notify();
                 }))
                 .child(add)
-                .child(clone);
-            d.child(ui::dropdown_right(26., ui::menu_in("aside-add-menu-in", menu)))
-        })
-    }
-
-    /// The header's sort button and its menu: new group, the sort, folding every project.
-    fn organize_menu(&self, cx: &mut Context<Self>) -> Div {
-        let open = self.organize_menu;
-        let button = ui::popover_trigger(
-            icon_button_sized("aside-organize", "arrow-down-wide-narrow", 22., TEXT_3).rounded(px(6.)),
-            open,
-            cx.listener(|_, _: &MouseDownEvent, _, cx| cx.emit(HeaderEvent::Menu(HeaderMenu::Organize))),
-        );
-        div().relative().child(button).when(open, |d| {
-            let new = ui::menu_row("aside-new-group", "folder-plus", "New group", None).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                this.organize_menu = false;
-                cx.emit(HeaderEvent::NewGroup);
-            }));
-            let sort = self.frame.as_ref().map(|f| f.sort).unwrap_or_default();
-            let sorts = [(Sort::Manual, "Manual"), (Sort::Name, "Name"), (Sort::Recent, "Recent activity")].map(|(s, label)| {
-                ui::menu_pick(SharedString::from(format!("aside-sort-{label}")), div(), label, s == sort).on_click(cx.listener(
-                    move |this, _: &ClickEvent, _, cx| {
-                        this.organize_menu = false;
-                        cx.emit(HeaderEvent::Sort(s));
-                    },
-                ))
-            });
-            let fold = |id: &'static str, label: &'static str, fold: bool| {
-                ui::menu_row(id, if fold { "chevron-right" } else { "chevron-down" }, label, None).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                    this.organize_menu = false;
-                    cx.emit(HeaderEvent::FoldAll(fold));
-                }))
-            };
-            let menu = ui::pop(div().id("aside-organize-menu"))
-                .w(px(220.))
-                .p(px(6.))
-                .flex()
-                .flex_col()
-                .occlude()
-                .on_mouse_down_out(cx.listener(|this, _: &MouseDownEvent, _, cx| {
-                    this.organize_menu = false;
-                    cx.notify();
-                }))
-                .child(new)
+                .child(clone)
+                .child(ui::menu_divider())
+                .child(filter)
+                .child(group)
                 .child(ui::menu_divider())
                 .child(ui::menu_label("Sort projects"))
-                .children(sorts)
-                .child(ui::menu_divider())
-                .child(fold("aside-collapse-all", "Collapse all projects", true))
-                .child(fold("aside-expand-all", "Expand all projects", false));
-            d.child(ui::dropdown_right(26., ui::menu_in("aside-organize-menu-in", menu)))
+                .children(sorts);
+            d.child(ui::dropdown_right(24., ui::menu_in("aside-add-menu-in", menu)))
         })
     }
 }
 
 impl Render for ProjectsHeader {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let labelled = || section_head().pl(px(6.)).child(div().flex_1().text_size(px(11.)).font_weight(FontWeight::BOLD).text_color(TEXT_3).child("PROJECTS"));
         if self.frame.as_ref().is_some_and(|f| f.locked) {
-            return labelled().child(super::aside::lock());
+            return section_head().child("PROJECTS").child(super::aside::lock());
         }
-        let header = if self.filter.open {
-            section_head().child(self.filter_field(cx))
-        } else {
-            let search = icon_button_sized("aside-filter", "search", 22., TEXT_3)
-                .rounded(px(6.))
-                .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(HeaderEvent::OpenFilter)));
-            labelled().child(search)
-        };
-        header.child(self.organize_menu(cx)).child(self.add_menu(cx))
+        if self.filter.open {
+            return field_head().child(self.filter_field(cx));
+        }
+        section_head().child("PROJECTS").child(self.add_menu(cx))
     }
 }

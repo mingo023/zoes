@@ -161,11 +161,6 @@ impl Panels {
         was
     }
 
-    /// Whether a pane is expanded over the window body.
-    pub(crate) fn zoomed(&self, cx: &App) -> bool {
-        self.tree().and_then(|t| self.workspaces.read(cx).get(t)).is_some_and(|w| w.tree.zoomed.is_some())
-    }
-
     pub(crate) fn close_menus(&mut self, cx: &mut Context<Self>) {
         if self.menu.is_some() || self.actions.is_some() || self.top_actions.is_some() {
             (self.menu, self.actions, self.top_actions) = (None, None, None);

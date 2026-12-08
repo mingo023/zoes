@@ -86,7 +86,7 @@ pub const UNIT: Rect = Rect { x: 0., y: 0., w: 1., h: 1. };
 /// The smallest a pane may be drawn; a split or resize that would go below it doesn't happen.
 pub const MIN_W: f32 = 240.;
 
-pub const MIN_H: f32 = 150.;
+pub const MIN_H: f32 = 96.;
 
 const EPS: f32 = 1e-4;
 
@@ -773,7 +773,8 @@ mod tests {
         let t = with(&["a"]);
         assert!(t.can_split(0, Edge::Right, WINDOW));
         assert!(!t.can_split(0, Edge::Right, Rect { w: 400., ..WINDOW }));
-        assert!(!t.can_split(0, Edge::Bottom, Rect { h: 290., ..WINDOW }));
+        assert!(t.can_split(0, Edge::Bottom, Rect { h: 192., ..WINDOW }));
+        assert!(!t.can_split(0, Edge::Bottom, Rect { h: 190., ..WINDOW }));
     }
 
     #[test]

@@ -42,7 +42,7 @@ pub(crate) enum HeaderEvent {
     Remove { id: String, name: String },
 }
 
-/// On the title bar above the sidebar: the space on screen and its link, its address on hover, opening the space menu.
+/// In the title strip above the sidebar: the space on screen and its link, its address on hover, opening the space menu.
 pub(crate) struct SpaceHeader {
     head: Head,
     menu: bool,
@@ -219,33 +219,30 @@ impl Render for SpaceHeader {
         let host = self.head.space.host();
         let renaming = self.rename.as_ref().filter(|r| host == Some(r.id.as_str()));
         let name = match renaming {
-            Some(r) => div()
-                .flex_1()
-                .min_w_0()
-                .text_size(px(14.))
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(TEXT)
-                .child(Input::new(&r.input).appearance(false).p_0().text_size(px(14.))),
-            None => div()
-                .flex_shrink_0()
-                .max_w(px(120.))
-                .truncate()
-                .text_size(px(14.))
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(TEXT)
-                .child(self.head.name.clone()),
+            Some(r) => div().flex_1().min_w_0().child(Input::new(&r.input).appearance(false).p_0().text_size(px(13.5))),
+            None => div().min_w_0().truncate().child(self.head.name.clone()),
         };
+        let glyph = self.head.glyph;
+        let tile = div().size(px(22.)).flex().flex_none().items_center().justify_center().rounded(px(6.)).map(|d| match self.head.tint {
+            Some(c) => d.bg(rgb(c)).child(icon(glyph, 13., WHITE)),
+            None => d.bg(FILL_2).child(icon(glyph, 13., TEXT_2)),
+        });
+        // Drawn out by its padding, so the tile sits where the title strip's padding ends.
         let row = div()
             .id("aside-space")
-            .h(px(34.))
-            .mt(px(6.))
-            .px(px(6.))
+            .h(px(28.))
+            .ml(px(-4.))
+            .px(px(4.))
             .flex()
             .items_center()
-            .gap(px(8.))
-            .rounded(px(8.))
+            .gap(px(7.))
+            .rounded(px(7.))
+            .whitespace_nowrap()
+            .text_size(px(13.5))
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(TEXT)
             .when(open, |d| d.bg(FILL_2))
-            .child(tile(self.head.glyph, self.head.tint, 22.))
+            .child(tile)
             .child(name)
             .children(self.head.dot.map(|dot| ui::dot(6., dot)));
         // While its name is edited, a press in the row places the caret rather than opening the menu.
@@ -267,12 +264,7 @@ impl Render for SpaceHeader {
         let card = self.card.read(cx).is_open().then(|| {
             div().absolute().top_0().right(px(-16.)).child(deferred(anchored().snap_to_window_with_margin(px(8.)).child(self.card.clone())).with_priority(1))
         });
-        div()
-            .relative()
-            .flex_none()
-            .child(row)
-            .when(open, |d| d.child(ui::dropdown(40., ui::menu_in("aside-space-menu-in", self.space_menu(cx)))))
-            .children(card)
+        div().relative().min_w_0().child(row).when(open, |d| d.child(ui::dropdown(32., ui::menu_in("aside-space-menu-in", self.space_menu(cx))))).children(card)
     }
 }
 

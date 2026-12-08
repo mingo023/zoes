@@ -13,7 +13,6 @@ use crate::git_ui::graph::Graph;
 use crate::git_ui::pull_request::PrView;
 use crate::modals::new_session::picker::Picker;
 use crate::settings::Section;
-use crate::sidebar::header::HeaderMenu;
 use crate::spaces::{Space, space_of};
 use crate::status::Status;
 use crate::updates::Update;
@@ -460,8 +459,8 @@ const STEPS: [(&str, Step); 428] = [
         d.sidebar.update(cx, |s, _| s.drawer.open = true);
         cx.notify();
     }),
-    ("add-menu", |d, _, cx| d.sidebar.read(cx).header.clone().update(cx, |h, cx| h.show(HeaderMenu::Add, cx))),
-    ("organize-menu", |d, _, cx| d.sidebar.read(cx).header.clone().update(cx, |h, cx| h.show(HeaderMenu::Organize, cx))),
+    ("add-menu", |d, _, cx| d.sidebar.read(cx).header.clone().update(cx, |h, cx| h.show(cx))),
+    ("organize-menu", |d, _, cx| d.sidebar.read(cx).header.clone().update(cx, |h, cx| h.show(cx))),
     ("sections", |d, _, cx| {
         let projects = d.projects(cx);
         let sections = &mut d.store.sections;

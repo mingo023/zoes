@@ -141,18 +141,13 @@ impl Render for Storybook {
                 "Project row",
                 "Sidebar rail",
                 list()
-                    .child(ui::repo_row(
-                        "repo-android",
-                        Some(ui::chevron("chev-android", true)),
-                        "app-android",
-                        &ui::Mark::Letters(ui::mark_letter("app-android")),
-                        true,
-                    ))
-                    .child(
-                        ui::repo_row("repo-ios", Some(ui::chevron("chev-ios", false)), "app-ios", &ui::Mark::Letters(ui::mark_letter("app-ios")), false)
-                            .child(ui::row_trail(ui::tally("tally-ios", State::NeedsYou, 1), vec![], false)),
-                    )
-                    .child(ui::repo_row("repo-scratch", None, "scratch", &ui::Mark::Letters(ui::mark_letter("scratch")), false).child(ui::row_trail(
+                    .child(ui::repo_row("repo-android", "app-android", &ui::Mark::Letters(ui::mark_letter("app-android"))))
+                    .child(ui::repo_row("repo-ios", "app-ios", &ui::Mark::Letters(ui::mark_letter("app-ios"))).child(ui::row_trail(
+                        ui::tally("tally-ios", State::NeedsYou, 1),
+                        vec![],
+                        false,
+                    )))
+                    .child(ui::repo_row("repo-scratch", "scratch", &ui::Mark::Letters(ui::mark_letter("scratch"))).child(ui::row_trail(
                         ui::tally("tally-scratch", State::Working, 2),
                         vec![],
                         false,

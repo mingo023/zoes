@@ -780,7 +780,7 @@ impl Render for Desktop {
         // A capture draws one frame a step, which would catch a glide midway.
         let (now, capturing, reduce_motion) = (Instant::now(), self.capturing, cx.reduce_motion() || self.capturing);
         // Not `||`: each steps every frame.
-        let layout = if self.panels.read(cx).zoomed(cx) && self.screen == Screen::Sessions { Layout::Focus } else { self.layout };
+        let layout = self.layout;
         if self.sidebar.update(cx, |s, _| s.tick(layout, now, reduce_motion))
             | self.panels.update(cx, |p, _| p.tick(now, reduce_motion))
             | self.star.update(cx, |s, _| s.tick(now, capturing))
@@ -805,7 +805,7 @@ impl Render for Desktop {
         self.sync_lights(window, cx);
         self.sync_inbox(cx);
         let lead = (shown && !settings).then(|| self.lead(window, cx));
-        let nav_width = self.width(crate::desktop::chrome::Column::Projects, 272.);
+        let nav_width = self.width(crate::desktop::chrome::Column::Projects, 240.);
         let column = (shown && settings).then(|| self.settings.update(cx, |s, cx| s.nav(nav_width, cx)).into_any_element());
         let wash = shown.then(|| self.wash_layer(window)).flatten();
         let fading = shown.then(|| self.fading_wash(window, cx)).flatten();

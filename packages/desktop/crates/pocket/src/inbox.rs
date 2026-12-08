@@ -6,10 +6,9 @@ use crate::desktop::Desktop;
 use crate::desktop::chrome::{Layout, Screen};
 use crate::status::{self, Status};
 use crate::util::basename;
-use agents::{Agents, Decision, Permission, Question, Summary};
+use agents::{Decision, Permission, Question, Summary};
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::*;
-pub(crate) use popover::hung;
 use question::Wizard;
 use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
@@ -17,10 +16,6 @@ use store::prefs::sidebar::InboxSort;
 
 pub(crate) fn noted(a: &Summary) -> Option<Status> {
     crate::status::alert_status(a).filter(Status::alerting)
-}
-
-pub fn count(agents: &Agents) -> usize {
-    agents.list.iter().filter(|a| noted(a).is_some()).count()
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -220,10 +215,6 @@ impl Inbox {
             (self.open, self.replying) = (false, None);
             cx.notify();
         }
-    }
-
-    pub(crate) fn hung_from(this: &Entity<Self>, cx: &App) -> Option<Entity<Self>> {
-        this.read(cx).open.then(|| this.clone())
     }
 
     fn lists(&self, replying: &Replying) -> bool {
@@ -444,7 +435,7 @@ impl Desktop {
 
 #[cfg(test)]
 mod tests {
-    use super::{Answers, Body, Card, Status, Tab, bell_shown, body, count, mark_all_seen, opening_tab, order};
+    use super::{Answers, Body, Card, Status, Tab, bell_shown, body, mark_all_seen, noted, opening_tab, order};
     use crate::desktop::chrome::{Layout, Screen};
     use agents::{Agents, Permission, Summary};
     use store::prefs::sidebar::InboxSort;
@@ -481,7 +472,7 @@ mod tests {
     }
 
     #[test]
-    fn the_bell_counts_the_agents_that_need_you_and_the_unseen_failed_and_done() {
+    fn the_inbox_notes_the_agents_that_need_you_and_the_unseen_failed_and_done() {
         let agents = Agents {
             list: vec![
                 agent("done", "done", 3),
@@ -493,7 +484,7 @@ mod tests {
             ],
             ..Default::default()
         };
-        assert_eq!(count(&agents), 3);
+        assert_eq!(agents.list.iter().filter(|a| noted(a).is_some()).count(), 3);
     }
 
     #[test]
