@@ -2,7 +2,7 @@ use gpui_kit::*;
 use std::time::Duration;
 use theme::*;
 
-const SWEEP: Duration = Duration::from_millis(1600);
+const SWEEP: Duration = Duration::from_millis(2200);
 const HALF_WIDTH: f32 = 0.25;
 
 /// How lit `x` across a label (0 to 1) is `t` through a sweep: one band crossing left to right, from off one edge to off the other.
@@ -28,6 +28,15 @@ pub(crate) fn shimmer(id: impl Into<ElementId>, text: impl Into<SharedString>, b
             .collect();
         d.whitespace_nowrap().overflow_hidden().child(StyledText::new(text.clone()).with_highlights(runs))
     })
+}
+
+/// What's at work as a live row says it: a `TEXT_4` label swept to `TEXT`, or held at `TEXT_2` with motion reduced.
+pub(crate) fn live_shimmer(id: impl Into<ElementId>, text: impl Into<SharedString>, reduce_motion: bool) -> AnyElement {
+    if reduce_motion {
+        div().whitespace_nowrap().overflow_hidden().text_color(TEXT_2).child(text.into()).into_any_element()
+    } else {
+        shimmer(id, text, TEXT_4).into_any_element()
+    }
 }
 
 #[cfg(test)]

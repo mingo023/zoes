@@ -480,26 +480,32 @@ impl Desktop {
         self.new_chat_tab_with(None, place, None, cx);
     }
 
-    /// `new_chat_tab` on `provider` when given; `replaces` names a terminal whose tab closes once the new one is there.
-    pub(crate) fn new_chat_tab_with(&mut self, provider: Option<&str>, place: Place, replaces: Option<String>, cx: &mut Context<Self>) {
-        let (Some(project), Some(tree)) = (self.project.clone(), self.place(cx)) else { return };
+    /// `new_chat_tab` on `pick`'s provider and model when given; `replaces` names a terminal whose tab closes once the new one is there. Whether the create was sent.
+    pub(crate) fn new_chat_tab_with(&mut self, pick: Option<(&str, &str)>, place: Place, replaces: Option<String>, cx: &mut Context<Self>) -> bool {
+        let (Some(project), Some(tree)) = (self.project.clone(), self.place(cx)) else { return false };
         if self.terminals.read(cx).link.stale().is_some() {
             self.fail(link::UPDATING, cx);
-            return cx.notify();
+            cx.notify();
+            return false;
         }
-        let mut pick = self.last_pick(Some(&project));
-        if let Some(provider) = provider {
-            pick = pick.switched(provider);
+        let mut launch = self.last_pick(Some(&project));
+        if let Some((provider, model)) = pick {
+            launch = launch.switched(provider);
+            if !model.is_empty() {
+                launch.model = model.to_string();
+            }
         }
         // Moving a chat to another agent keeps its access, so a swap never grants more.
         if let Some(access) = replaces.as_deref().and_then(|old| self.summary(old)).and_then(|s| s.access.clone()) {
-            pick.access = access;
+            launch.access = access;
         }
-        let mut spec = pick.spec(&project, agents::locals::checkout(&tree), "");
+        let mut spec = launch.spec(&project, agents::locals::checkout(&tree), "");
         spec["chat"] = true.into();
-        let efforts = self.launch_efforts(&pick.provider, &pick.model);
+        let efforts = self.launch_efforts(&launch.provider, &launch.model);
         self.store.agents.launch(&mut spec, &self.agents, &efforts);
-        if let Some(request) = self.send_create(spec, cx) {
+        let request = self.send_create(spec, cx);
+        let sent = request.is_some();
+        if let Some(request) = request {
             self.terminals.update(cx, |t, _| {
                 if let Some(old) = replaces {
                     t.swaps.insert(request.clone(), old);
@@ -508,6 +514,7 @@ impl Desktop {
             });
         }
         cx.notify();
+        sent
     }
 
     /// Spawns `op` in the worktree's folder; a host's folder gets its login shell running `argv` instead.
@@ -567,11 +574,11 @@ impl Desktop {
         }
     }
 
-    /// Replaces the empty chat `terminal` with a fresh one on `provider`, in the same pane.
-    pub(crate) fn swap_chat_agent(&mut self, terminal: &str, provider: &str, cx: &mut Context<Self>) {
-        let Some(tree) = self.place(cx) else { return };
-        let Some((pane, _)) = self.workspace(&tree, cx, |w| w.tab_of(terminal)) else { return };
-        self.new_chat_tab_with(Some(provider), Place::Pane(Some(pane)), Some(terminal.to_string()), cx);
+    /// Replaces the empty chat `terminal` with a fresh one on `provider` and `model`, in the same pane. Whether it was sent.
+    pub(crate) fn swap_chat_agent(&mut self, terminal: &str, provider: &str, model: &str, cx: &mut Context<Self>) -> bool {
+        let Some(tree) = self.place(cx) else { return false };
+        let Some((pane, _)) = self.workspace(&tree, cx, |w| w.tab_of(terminal)) else { return false };
+        self.new_chat_tab_with(Some((provider, model)), Place::Pane(Some(pane)), Some(terminal.to_string()), cx)
     }
 
     /// Closes the tab of terminal `old`, whose chat `new` took the place of, handing it the draft.

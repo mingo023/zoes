@@ -4,9 +4,11 @@ use std::path::PathBuf;
 use theme::*;
 
 pub mod ease;
+mod morph;
 pub mod nested_scroll;
 mod scramble;
 mod status_pill;
+pub use morph::{MORPH, morph};
 pub use scramble::{scramble, scramble_duration};
 pub use status_pill::{StatusMark, status_pill};
 
@@ -576,6 +578,15 @@ pub fn chevron(id: impl Into<ElementId>, open: bool) -> Stateful<Div> {
 /// A row's status mark: its status's glyph.
 pub fn indicator(id: impl Into<ElementId>, state: Option<State>) -> Option<AnyElement> {
     tone(state?).map(|t| glyph(id, t))
+}
+
+/// A tab's status mark, which unlike `indicator` shows idle too, as the grid with no dot lit; `still` holds the working pulse.
+pub fn status_mark(id: impl Into<ElementId>, state: Option<State>, still: bool) -> AnyElement {
+    match state.and_then(tone) {
+        Some(Tone { glyph: Glyph::Spinner, .. }) if still => gradient_still(11.).into_any_element(),
+        Some(t) => glyph(id, t),
+        None => dot_matrix(11., TEXT_3, MATRIX_NONE).into_any_element(),
+    }
 }
 
 /// A folded row's status glyph, preceded by how many share that status when more than one.

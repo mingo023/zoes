@@ -62,6 +62,11 @@ impl Desktop {
             self.ask(Confirm::SwitchAgent { agent: id.to_string(), provider, model }, cx);
             return cx.notify();
         }
+        // In its own pane, closing once the new chat is there: a top workspace holding only this chat stays open.
+        if switch == Switch::Replace && self.swap_chat_agent(&terminal, &provider, &model, cx) {
+            self.model_used(&provider, &model, cx);
+            return;
+        }
         if self.open_switched_chat(id, &provider, &model, false, cx) && switch == Switch::Replace {
             self.close_pane(&terminal, cx);
         }
