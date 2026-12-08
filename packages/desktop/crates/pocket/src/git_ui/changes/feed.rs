@@ -8,6 +8,7 @@ use gpui_kit::*;
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 use theme::*;
+use ui::nested_scroll::Wheeled;
 
 /// The graph's height at the end of the feed while it's open: a list inside the feed's scroll needs one of its own.
 const GRAPH: f32 = 280.;
@@ -67,10 +68,17 @@ pub(super) struct Feed {
     /// The card whose fold was clicked last and when, so its chevron turns; `turns` counts the clicks to key each turn.
     turning: Option<(String, Instant)>,
     turns: usize,
+    /// When a wheel last moved the feed, so the graph inside it keeps a wheel it took until its end.
+    pub(super) wheeled: Wheeled,
 }
 
 impl Default for Feed {
     fn default() -> Self {
+        let (list, wheeled) = (ListState::new(0, ListAlignment::Top, px(800.)), Wheeled::default());
+        list.set_scroll_handler({
+            let wheeled = wheeled.clone();
+            move |_, _, _| wheeled.set(Some(Instant::now()))
+        });
         Self {
             shut: HashSet::new(),
             cards: HashMap::new(),
@@ -78,10 +86,11 @@ impl Default for Feed {
             of: None,
             files: Vec::new(),
             items: Vec::new(),
-            list: ListState::new(0, ListAlignment::Top, px(800.)),
+            list,
             stale: false,
             turning: None,
             turns: 0,
+            wheeled,
         }
     }
 }

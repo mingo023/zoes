@@ -343,6 +343,8 @@ impl Changes {
                 _ => {}
             }),
         ];
+        let feed = feed::Feed::default();
+        graph.update(cx, |g, _| g.outer = feed.wheeled.clone());
         Self {
             input,
             busy: None,
@@ -357,7 +359,7 @@ impl Changes {
             detail_menu: false,
             width: 0.,
             mode: Mode::default(),
-            feed: feed::Feed::default(),
+            feed,
             view: CompareView::default(),
             compare_menu: false,
             search,

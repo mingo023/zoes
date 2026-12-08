@@ -12,6 +12,7 @@ use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 use theme::*;
+use ui::nested_scroll::{Wheeled, inner_wheel};
 use workspace::tree::Axis;
 use workspace::{Doc, Panel};
 
@@ -83,6 +84,9 @@ pub struct Graph {
     active: bool,
     seamed: bool,
     viewing: Option<(String, String)>,
+    wheeled: Wheeled,
+    /// When a wheel last moved the scroll the graph sits in, the narrow Changes feed's.
+    pub(crate) outer: Wheeled,
 }
 
 pub enum GraphEvent {
@@ -117,6 +121,8 @@ impl Default for Graph {
             active: false,
             seamed: true,
             viewing: None,
+            wheeled: Wheeled::default(),
+            outer: Wheeled::default(),
         }
     }
 }
@@ -411,7 +417,14 @@ impl Render for Graph {
             empty("No commits.")
         } else {
             let rows = list(self.list.clone(), cx.processor(|this, ix, window, cx| this.graph_item(ix, window, cx))).size_full().pb(px(8.));
-            div().relative().flex_1().min_h_0().px(px(8.)).child(rows).vertical_scrollbar(&self.list)
+            div()
+                .relative()
+                .flex_1()
+                .min_h_0()
+                .px(px(8.))
+                .child(rows)
+                .on_scroll(inner_wheel(&self.list, &self.wheeled, &self.outer))
+                .vertical_scrollbar(&self.list)
         };
         let section = section.flex_1().min_h_0().relative().child(body).children(self.graph_seam(cx));
         match self.share {
