@@ -49,6 +49,10 @@ func TestTheAutomationGoldensDecodeToTheirFields(t *testing.T) {
 	if err != nil || m.Automation.ID != "" || m.Automation.Provider != "codex" || m.Automation.Schedule.EveryMin != 60 {
 		t.Fatalf("%+v %v", m, err)
 	}
+	m, err = DecodeClient(golden(t, "client", "automation_save_bot.json"))
+	if err != nil || m.Automation.BotID != "bot-1" {
+		t.Fatalf("%+v %v", m, err)
+	}
 	m, err = DecodeClient(golden(t, "client", "automation_enable.json"))
 	if err != nil || m.AutomationID != "au1" || m.Enabled {
 		t.Fatalf("%+v %v", m, err)

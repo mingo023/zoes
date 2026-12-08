@@ -64,6 +64,7 @@ pub enum Overlay {
     NewBot,
     /// By bot id.
     DeleteBot(String),
+    WakeEditor,
 }
 
 #[derive(Clone)]

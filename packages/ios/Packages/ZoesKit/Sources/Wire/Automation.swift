@@ -101,10 +101,12 @@ public struct AutomationDraft: Codable, Hashable, Sendable {
     public var enabled: Bool
     public var access: Access?
     public var newWorktree: Bool?
+    /// On a new automation, the bot it is a wake of.
+    public var botId: String?
 
     public init(
         id: String? = nil, name: String, prompt: String, provider: ProviderId, folder: String, schedule: Schedule, enabled: Bool,
-        access: Access? = nil, newWorktree: Bool? = nil
+        access: Access? = nil, newWorktree: Bool? = nil, botId: String? = nil
     ) {
         self.id = id
         self.name = name
@@ -115,6 +117,7 @@ public struct AutomationDraft: Codable, Hashable, Sendable {
         self.enabled = enabled
         self.access = access
         self.newWorktree = newWorktree
+        self.botId = botId
     }
 }
 

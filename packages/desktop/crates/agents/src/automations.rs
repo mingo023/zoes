@@ -138,6 +138,9 @@ pub struct AutomationDraft {
     pub model: String,
     #[serde(skip_serializing_if = "String::is_empty")]
     pub effort: String,
+    /// On a new automation, the bot it is a wake of; an edit keeps the bot it has.
+    #[serde(rename = "botId", skip_serializing_if = "String::is_empty")]
+    pub bot_id: String,
 }
 
 impl AutomationDraft {
@@ -237,6 +240,7 @@ mod tests {
             base: String::new(),
             model: String::new(),
             effort: String::new(),
+            bot_id: String::new(),
         }
     }
 
@@ -404,6 +408,10 @@ mod tests {
         let want = include_str!("../../../../pocketd/internal/proto/testdata/golden/client/automation_save_interval.json");
         let want: serde_json::Value = serde_json::from_str(want).unwrap();
         assert_eq!(serde_json::to_value(&every).unwrap(), want["automation"]);
+        let wake = AutomationDraft { name: "Weekdays at 9:00".into(), prompt: "Check CI on main.".into(), bot_id: "bot-1".into(), ..draft() };
+        let want = include_str!("../../../../pocketd/internal/proto/testdata/golden/client/automation_save_bot.json");
+        let want: serde_json::Value = serde_json::from_str(want).unwrap();
+        assert_eq!(serde_json::to_value(&wake).unwrap(), want["automation"]);
     }
 
     #[test]
