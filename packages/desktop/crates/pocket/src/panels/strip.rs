@@ -89,7 +89,8 @@ impl Panels {
             .when(open, |d| d.bg(FILL_3))
             .when(!open, |d| d.hover(|s| s.bg(FILL_2)))
             .active(|s| s.bg(FILL_3))
-            .child(icon("plus", 14., TEXT_2))
+            .group("pane-plus")
+            .child(icon("plus", 14., if open { TEXT } else { TEXT_2 }).group_hover("pane-plus", |s| s.text_color(TEXT)))
             .when(!open, |d| d.tooltip(|window, cx| Tooltip::new("Open in this pane").build(window, cx)));
         let plus = ui::popover_trigger(
             plus,
@@ -173,7 +174,8 @@ impl Panels {
                     .cursor_pointer()
                     .when(!selected, |d| d.opacity(0.).group_hover("term-tab", |s| s.opacity(1.)))
                     .hover(|s| s.bg(FILL_3))
-                    .child(icon("x", 11., TEXT_3))
+                    .group("pane-close")
+                    .child(icon("x", 11., TEXT_3).group_hover("pane-close", |s| s.text_color(TEXT)))
                     .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
                         cx.stop_propagation();
                         cx.emit(PanelsEvent::Close(p, i));

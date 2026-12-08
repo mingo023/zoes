@@ -505,7 +505,8 @@ impl Panels {
             .cursor_pointer()
             .hover(|s| s.bg(FILL_2))
             .active(|s| s.bg(FILL_3))
-            .child(icon(if zoomed { "shrink" } else { "expand" }, 13., TEXT_2))
+            .group("pane-expand")
+            .child(icon(if zoomed { "shrink" } else { "expand" }, 13., TEXT_2).group_hover("pane-expand", |s| s.text_color(TEXT)))
             .tooltip(move |window, cx| {
                 Tooltip::new(format!(
                     "{}{}",
