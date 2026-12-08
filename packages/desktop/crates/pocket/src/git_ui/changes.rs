@@ -21,6 +21,7 @@ use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use std::collections::{BTreeMap, HashSet};
+use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Instant;
 use store::scope::Scope;
@@ -96,24 +97,16 @@ impl Section {
     }
 }
 
+#[derive(PartialEq)]
 enum Item {
     Dir { key: String, label: String, depth: usize, open: bool },
     File { file: FileStat, depth: usize },
 }
 
+#[derive(PartialEq)]
 enum Row {
     Header(Section, Vec<String>),
     Item(Section, Item),
-}
-
-impl Row {
-    fn key(&self) -> String {
-        match self {
-            Row::Header(s, _) => s.key().to_string(),
-            Row::Item(_, Item::Dir { key, .. }) => key.clone(),
-            Row::Item(s, Item::File { file, depth }) => format!("{}:{depth}:{}", s.key(), file.path),
-        }
-    }
 }
 
 /// The folder every file in `files` continues into below `base`, if they share one.
@@ -309,8 +302,8 @@ pub struct Changes {
     pub(crate) menu: bool,
     folded: HashSet<String>,
     list: ListState,
-    /// What each of the list's rows is, so a change remeasures only the rows it touches.
-    keys: Vec<String>,
+    /// The list's rows as last drawn, so a change remeasures only the rows it touches.
+    rows: Rc<[Row]>,
     /// The file previewed and how it's compared.
     pub(crate) preview: Option<(String, At)>,
     pub(crate) detail_menu: bool,
@@ -359,7 +352,7 @@ impl Changes {
             menu: false,
             folded: HashSet::new(),
             list: ListState::new(0, ListAlignment::Top, px(400.)),
-            keys: Vec::new(),
+            rows: Rc::new([]),
             preview: None,
             detail_menu: false,
             width: 0.,
@@ -500,12 +493,12 @@ impl Changes {
     }
 
     fn rows_list(&mut self, rows: Vec<Row>, cx: &mut Context<Self>) -> Div {
-        let keys: Vec<String> = rows.iter().map(Row::key).collect();
-        let (range, count) = changed(&self.keys, &keys);
+        let rows: Rc<[Row]> = rows.into();
+        let (range, count) = changed(&self.rows, &rows);
         if !range.is_empty() || count > 0 {
             self.list.splice(range, count);
         }
-        self.keys = keys;
+        self.rows = rows.clone();
         let list = list(
             self.list.clone(),
             cx.processor(move |this, ix, _, cx| {
