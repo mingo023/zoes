@@ -408,13 +408,15 @@ pub(crate) struct Frame {
     said: Option<(&'static str, String)>,
     branch: Option<Div>,
     host: Option<host_chip::HostChip>,
+    fresh: bool,
 }
 
 impl ComposerState {
     pub(crate) fn view(&mut self, frame: Frame, window: &mut Window, cx: &mut Context<Self>) -> Div {
-        let Frame { terminal, agent, name, mode, ask, focused, caps, busy, stopping, face, tray, transcript, map, chip, said, branch, host } = frame;
+        let Frame { terminal, agent, name, mode, ask, focused, caps, busy, stopping, face, tray, transcript, map, chip, said, branch, host, fresh } = frame;
         let agent = &agent;
-        let dock = div().flex_none().flex().justify_center().px(px(32.)).pb(px(16.));
+        // A fresh chat's page sets its own footer 10 below the card.
+        let dock = div().flex_none().flex().justify_center().px(px(32.)).pb(px(if fresh { 10. } else { 16. }));
         let input = self.input.read(cx).focus_handle(cx);
         let handoff = match mode {
             _ if !focused => None,
@@ -461,7 +463,7 @@ impl ComposerState {
         let asking = matches!(mode, Mode::Permission { .. } | Mode::Question { .. });
         let account = chip.map(|chip| self.account_chip(&chip, cx));
         let host = host.map(|h| self.host_chip(&h, cx));
-        let footer = footer(host, branch, account, hint(mode, busy, stopping, empty, can_queue), said, asking);
+        let footer = (!fresh || said.is_some()).then(|| footer(host, branch, account, hint(mode, busy, stopping, empty, can_queue), said, asking));
         let column = div()
             .w_full()
             .max_w(px(MAX_WIDTH))
@@ -472,7 +474,7 @@ impl ComposerState {
             .children(background)
             .children(tray)
             .child(body)
-            .child(footer)
+            .children(footer)
             .children(handoff);
         dock.child(column)
     }
@@ -1029,12 +1031,12 @@ impl Desktop {
         let tools = self.chats.views.get(&agent.id).map(|v| v.read(cx).tools());
         let map = transcript.as_ref().zip(tools).and_then(|(t, tools)| self.chats.map.update(cx, |m, cx| m.view(agent, t, &tools, cx)));
         let open = matches!(composer.read(cx).draft.menu, Some(Menu::Usage { .. } | Menu::Switch));
-        let chip = (mode != Mode::ViewOnly).then(|| self.chat_account_chip(agent, open)).flatten();
+        // A fresh chat's page names its machine and branch under the composer, and shows no usage.
+        let fresh = self.chat_fresh(&agent.id, terminal, cx);
+        let chip = (mode != Mode::ViewOnly && !fresh).then(|| self.chat_account_chip(agent, open)).flatten();
         let notice = self.explorer.read(cx).notice.as_ref().map(|(n, _)| n.clone());
         let said = said_in_chat(notice.as_ref(), &agent.id).map(|(glyph, said)| (glyph, said.to_string()));
         let reduce_motion = cx.reduce_motion();
-        // A fresh chat's page names its machine and branch under the composer.
-        let fresh = self.chat_fresh(&agent.id, terminal, cx);
         let branch = self.worktree_of(&agent.cwd).filter(|t| !fresh && !t.branch.is_empty()).map(|t| {
             div().min_w_0().flex().items_center().gap(px(6.)).child(icon("worktree", 13., TEXT_3)).child(
                 div().min_w_0().truncate().font_family(code_font()).text_size(px(11.5)).text_color(TEXT_2).child(renames::branch_label(
@@ -1065,6 +1067,7 @@ impl Desktop {
             said,
             branch,
             host: (!fresh && (mode != Mode::ViewOnly || mark.is_some())).then(|| self.chat_host_chip(agent, cx)).flatten(),
+            fresh,
         };
         composer.update(cx, |c, cx| c.view(frame, window, cx))
     }
