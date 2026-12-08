@@ -95,7 +95,7 @@ impl Desktop {
             chevron
                 .with_animation(
                     (SharedString::from(format!("side-fold-{}", group.label())), folded as usize),
-                    Animation::new(FOLD).with_easing(ease_out_quint()),
+                    Animation::new(FOLD).with_easing(ui::ease::cubic_bezier(0., 0., 0.58, 1.)),
                     move |c, t| c.with_transformation(turned(if folded { t } else { 1. - t })),
                 )
                 .into_any_element()
@@ -147,10 +147,11 @@ impl Desktop {
             .gap(px(8.))
             .min_w_0()
             .whitespace_nowrap()
+            .line_height(px(18.2))
             .child(div().size(px(15.)).flex().flex_none().items_center().justify_center().child(provider_icon(&r.provider, 15., TEXT)))
             .child(div().flex_1().min_w_0().truncate().text_size(px(13.)).font_weight(FontWeight::MEDIUM).text_color(TEXT).child(r.title))
             .children(diff)
-            .child(status(ix, r.status));
+            .child(status(ix, r.status, cx.reduce_motion()));
         let line2 = div()
             .pl(px(23.))
             .flex()
@@ -159,6 +160,7 @@ impl Desktop {
             .min_w_0()
             .whitespace_nowrap()
             .text_size(px(12.))
+            .line_height(px(16.8))
             .text_color(TEXT_4)
             .child(icon("branch", 11., TEXT_5))
             .child(div().min_w_0().truncate().child(r.branch))
@@ -190,13 +192,14 @@ impl Desktop {
 }
 
 /// A row's status: its glyph, then its word.
-fn status(ix: usize, status: Status) -> Div {
+fn status(ix: usize, status: Status, still: bool) -> Div {
     let (glyph, word): (AnyElement, Token) = match status {
+        Status::Working if still => (gradient_still(11.).into_any_element(), ACCENT),
         Status::Working => (gradient_spinner(("side-spinner", ix), 11.).into_any_element(), ACCENT),
         Status::NeedsYou => (dot_matrix(11., WAITING, MATRIX_FULL).into_any_element(), WAITING),
         Status::Failed => (dot_matrix(11., FAILED, MATRIX_CROSS).into_any_element(), FAILED_TEXT),
         Status::Done => (dot_matrix(11., SUCCESS, MATRIX_FULL).into_any_element(), SUCCESS_TEXT),
         Status::Idle => (dot_matrix(11., TEXT_3, 0).into_any_element(), TEXT_4),
     };
-    div().flex().flex_none().min_w(px(78.)).justify_end().items_center().gap(px(5.)).text_size(px(12.)).text_color(word).child(glyph).child(status.label())
+    div().flex().flex_none().justify_end().items_center().gap(px(5.)).text_size(px(12.)).text_color(word).child(glyph).child(status.label())
 }

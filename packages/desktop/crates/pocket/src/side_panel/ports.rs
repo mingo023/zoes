@@ -26,6 +26,11 @@ fn script<'a>(args: &[&'a str]) -> Option<&'a str> {
     args.iter().copied().find(|a| *a != "run")
 }
 
+/// One process may listen on several ports, so a row is known by both.
+fn key(pid: i64, port: u16) -> u64 {
+    (pid as u64) << 16 | u64::from(port)
+}
+
 /// What a port's row calls it, from the command that listens: the script a package manager runs, the script an
 /// interpreter runs (its package bin's name, or the file's stem), else the program.
 pub(crate) fn name(argv: &[String]) -> String {
@@ -115,21 +120,21 @@ impl Desktop {
 
     fn port_row(&self, s: Shown, now: i64, reduce: bool, cx: &mut Context<Self>) -> Stateful<Div> {
         let Shown { port: p, name, branch, url } = s;
-        let pid = p.pid;
+        let (pid, key) = (p.pid, key(p.pid, p.port));
         let dot = div().relative().mt(px(6.)).size(px(8.)).flex_none().map(|d| {
             let core = div().absolute().inset_0().rounded_full().bg(SUCCESS);
             if reduce {
                 return d.child(core);
             }
-            let ring = div().absolute().rounded_full().with_animation(("port-pulse", pid as u64), Animation::new(PULSE).repeat().with_max_fps(20.), |r, t| {
-                let k = ease_out_quint()((t / SPREAD_UNTIL).min(1.));
+            let ring = div().absolute().rounded_full().with_animation(("port-pulse", key), Animation::new(PULSE).repeat_synced().with_max_fps(20.), |r, t| {
+                let k = ui::ease::cubic_bezier(0., 0., 0.58, 1.)((t / SPREAD_UNTIL).min(1.));
                 let spread = RING * k;
                 r.top(px(-spread)).left(px(-spread)).size(px(8. + 2. * spread)).bg(Hsla::from(SUCCESS).opacity(0.45 * (1. - k)))
             });
             d.child(ring).child(core)
         });
         let chip = div()
-            .id(("port-url", pid as u64))
+            .id(("port-url", key))
             .h(px(20.))
             .px(px(6.))
             .flex()
@@ -161,14 +166,15 @@ impl Desktop {
             .min_w_0()
             .whitespace_nowrap()
             .text_size(px(12.))
+            .line_height(px(16.8))
             .text_color(TEXT_4)
             .child(icon("branch", 11., TEXT_5))
             .child(div().min_w_0().truncate().child(branch))
             .child("\u{b7}")
             .child(div().flex_none().child(uptime(p.started_at, now)));
-        let line3 = div().truncate().font_family(MONO).text_size(px(11.5)).text_color(TEXT_4).child(format!("$ {}", p.argv.join(" ")));
+        let line3 = div().truncate().font_family(MONO).text_size(px(11.5)).line_height(px(14.)).text_color(TEXT_4).child(format!("$ {}", p.argv.join(" ")));
         let action = |id: &'static str, glyph: &'static str, tip: &'static str| {
-            ui::control(div().id((id, pid as u64)))
+            ui::control(div().id((id, key)))
                 .size(px(24.))
                 .flex()
                 .items_center()
@@ -194,7 +200,7 @@ impl Desktop {
                 this.stop_port(pid, label.clone());
             })));
         div()
-            .id(("port", pid as u64))
+            .id(("port", key))
             .group("port-row")
             .flex()
             .items_start()
@@ -242,10 +248,16 @@ impl Desktop {
 
 #[cfg(test)]
 mod tests {
-    use super::{name, uptime, url_path};
+    use super::{key, name, uptime, url_path};
 
     fn argv(s: &str) -> Vec<String> {
         s.split(' ').map(String::from).collect()
+    }
+
+    #[test]
+    fn each_port_of_a_process_is_its_own_row() {
+        assert_ne!(key(4242, 8081), key(4242, 8082));
+        assert_ne!(key(4242, 8081), key(4243, 8081));
     }
 
     #[test]
