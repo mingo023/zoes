@@ -25,7 +25,6 @@ use workspace::tree::PaneId;
 use workspace::{Doc, Panel};
 
 /// The pane a panel previews in when no pane holds its tab.
-pub(crate) const DETACHED: PaneId = PaneId::MAX;
 pub(crate) const NUM: f32 = 44.;
 pub(crate) const SIGN: f32 = 18.;
 pub(crate) const ROW: f32 = 22.;
@@ -863,7 +862,7 @@ impl DiffState {
     }
 
     pub fn retain_panes(&mut self, panes: &[PaneId]) {
-        self.panes.retain(|p, _| panes.contains(p));
+        self.panes.retain(|p, _| panes.contains(p) || detail::is_preview(*p));
     }
 }
 
@@ -925,11 +924,6 @@ impl Desktop {
     /// Shows `path` in `pane` as `at` compares it, dropping the pick, folds and lines of another file.
     pub(crate) fn select_diff(&mut self, pane: PaneId, path: String, at: At, cx: &mut Context<Self>) {
         self.diff_entity(pane, cx).update(cx, |p, _| p.view.select(path, at, p.split));
-    }
-
-    /// The pane holding `panel`'s tab, whose diff and file previews the panel shows its own in; `DETACHED` when no pane holds it.
-    pub(crate) fn panel_pane(&self, panel: Panel, cx: &App) -> PaneId {
-        self.place(cx).and_then(|t| self.workspaces.read(cx).get(&t)?.panel_tab(panel)).map_or(DETACHED, |(pane, _)| pane)
     }
 
     pub fn diff_view(&mut self, pane: PaneId, cx: &mut Context<Self>) -> AnyElement {

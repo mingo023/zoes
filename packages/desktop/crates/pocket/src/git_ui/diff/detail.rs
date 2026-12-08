@@ -1,6 +1,16 @@
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use theme::*;
+use workspace::tree::PaneId;
+
+/// The keys the Changes and Files panels keep their previews under, apart from any pane's tabs so a preview never takes over a tab.
+pub(crate) const CHANGES_PREVIEW: PaneId = PaneId::MAX;
+pub(crate) const FILES_PREVIEW: PaneId = PaneId::MAX - 1;
+
+/// Whether `pane` is a panel's preview, kept while no pane holds it.
+pub(crate) fn is_preview(pane: PaneId) -> bool {
+    pane >= FILES_PREVIEW
+}
 
 /// How a Changes or Files panel lays out its list and the file it previews, by its own width.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
