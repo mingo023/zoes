@@ -422,9 +422,11 @@ impl Render for Changes {
         let scope = self.inputs.scope.clone();
         let against = self.compare_branch();
         let narrow = self.mode == Mode::Narrow;
-        let compared = against.as_deref().and_then(|a| self.view.get(&cwd, a)?.files.clone().filter(|f| !f.is_empty()).map(|f| (a.to_string(), f)));
+        let compared = (scope.compare && narrow)
+            .then(|| against.as_deref().and_then(|a| self.view.get(&cwd, a)?.files.clone().filter(|f| !f.is_empty()).map(|f| (a.to_string(), f))))
+            .flatten();
         let (changes, feeding) = match (scope.compare, compared) {
-            (true, Some((against, files))) if narrow => (self.feed(&files, At::Compare(against), cx), true),
+            (true, Some((against, files))) => (self.feed(&files, At::Compare(against), cx), true),
             (true, _) => (self.compare_list(&cwd, against.as_deref(), cx), false),
             _ if repo.files.is_empty() => (clean(&repo), false),
             _ if narrow => (self.feed(&repo.files, At::Working, cx), true),
