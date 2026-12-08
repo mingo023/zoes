@@ -1560,6 +1560,8 @@ mod tests {
         assert_eq!(inherited.clone().highlight(painted(glass)).color, glass);
         let grey = gpui_kit::hsla(0., 0., 0.5, 1.);
         assert_eq!(inherited.clone().highlight(painted(grey)).color, grey);
+        let dim = gpui_kit::TextStyle { color: gpui_kit::hsla(0., 0., 1., 0.4), ..Default::default() };
+        assert_eq!(dim.highlight(painted(glass)).color, glass, "a translucent parent doesn't dim it twice");
     }
 
     #[test]
