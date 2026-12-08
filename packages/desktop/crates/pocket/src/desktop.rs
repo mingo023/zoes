@@ -110,7 +110,6 @@ pub struct Desktop {
     pub(crate) activity: Entity<Activity>,
     pub(crate) handoff: Entity<crate::handoff::HandoffState>,
     pub(crate) automations: Entity<Automations>,
-    /// The bot screens: Bots sidebar, Bot Home, bot forms and sheets (one state struct, ADR 0003).
     pub(crate) bot_screens: crate::bots::BotScreens,
     pub(crate) board: Entity<Board>,
     pub(crate) toasts: Entity<Toasts>,
@@ -585,8 +584,7 @@ impl Desktop {
             || self.pr.read(cx).menu_open()
             || self.sidebar.read(cx).menu_open(cx)
             || self.automations.read(cx).menu_open()
-            || self.bot_screens.bots.read(cx).menu_open()
-            || self.bot_screens.bot_list.read(cx).menu_open()
+            || self.bots_menu_open(cx)
             || self.explorer.read(cx).menu_open()
             || self.terminal.menu.is_some()
             || self.accounts.menu.is_some()
@@ -606,8 +604,7 @@ impl Desktop {
         self.pr.update(cx, |p, cx| p.shut_menus(cx));
         self.sidebar.update(cx, |s, cx| s.shut_menus(cx));
         self.automations.update(cx, |a, cx| a.shut_menu(cx));
-        self.bot_screens.bots.update(cx, |b, cx| b.shut_menu(cx));
-        self.bot_screens.bot_list.update(cx, |l, cx| l.shut_menu(cx));
+        self.shut_bots_menus(cx);
         self.board.update(cx, |b, _| b.close_menu());
         self.activity.update(cx, |a, _| a.menu = None);
         self.accounts.menu = None;
@@ -659,11 +656,7 @@ impl Desktop {
     }
 
     /// The workspace panel shows beside the page; not beside a new session on No project, where it would show the last project's tree.
-    /// On the Bots screen it is Bot Home's panel, shown while a bot is selected.
     pub(crate) fn workspace_shown(&self, cx: &App) -> bool {
-        if self.screen == Screen::Bots {
-            return self.bot_home_bot(cx).is_some();
-        }
         let form = self.new_form.read(cx);
         self.screen == Screen::Sessions
             && self.locked_space().is_none()
@@ -874,7 +867,6 @@ impl Render for Desktop {
                         was
                     })
                     || this.sidebar.update(cx, |s, cx| s.cancel_rename(cx))
-                    || this.bot_screens.bot_list.update(cx, |l, cx| l.cancel_rename(cx))
                     || this.new_form.update(cx, |f, cx| f.close_picker(cx))
                     || this.escape_composer_menu(cx)
                     || this.inbox(cx).update(cx, |i, cx| i.cancel_reply(cx))
@@ -885,7 +877,7 @@ impl Render for Desktop {
                     || this.delegated_escape(window, cx)
                 {
                     cx.notify();
-                } else if this.overlay.is_some_and(|o| o != Overlay::Palette) {
+                } else if this.overlay.as_ref().is_some_and(|o| *o != Overlay::Palette) {
                     this.close_overlay(window, cx);
                 } else if this.overlay.is_none() && this.new_form.read(cx).shown() && this.screen == Screen::Sessions && !this.idle_main(cx) {
                     this.leave_new_session(window, cx);
@@ -915,15 +907,7 @@ impl Render for Desktop {
                 .on_action(cx.listener(Self::focus_settings_search))
                 .on_action(cx.listener(Self::settings_up))
                 .map(|root| pages::on_actions(root, cx))
-                .on_action(cx.listener(|this, _: &crate::bots::list::BotSettings, window, cx| {
-                    if let Some(bot) = this.bot_screens.bot_list.read(cx).selected().map(str::to_string) {
-                        this.open_bot_settings(&bot, window, cx);
-                    }
-                }))
-                .on_action(cx.listener(|this, _: &crate::bots::list::NewBot, window, cx| this.open(Overlay::NewBot, window, cx)))
-                .on_action(cx.listener(|this, _: &crate::bots::list::BrowseTemplates, window, cx| this.open(Overlay::BotTemplates, window, cx)))
-                .on_action(cx.listener(|this, _: &crate::bots::list::NewGroup, window, cx| this.open_new_group(None, window, cx)))
-                .on_action(cx.listener(|this, _: &crate::bots::list::ShowBotActivity, _, cx| this.show_bot_activity(cx)))
+                .on_action(cx.listener(|this, _: &crate::bots::NewBot, window, cx| this.open(Overlay::NewBot, window, cx)))
                 .on_action(cx.listener(Self::check_for_updates))
                 .on_action(cx.listener(Self::next_needs_you))
                 .on_action(cx.listener(Self::go_to_up_next))

@@ -1,16 +1,12 @@
 pub(crate) mod add_project;
-pub(crate) mod bot_templates;
 pub(crate) mod clone_project;
 pub(crate) mod confirm;
 pub(crate) mod form;
-pub(crate) mod github_identity;
 pub(crate) mod host_finder;
 pub(crate) mod more;
 pub(crate) mod new_bot;
-pub(crate) mod new_group;
 pub(crate) mod new_session;
 pub(crate) mod pair_phone;
-pub(crate) mod save_template;
 
 use crate::desktop::Desktop;
 use crate::desktop::chrome::{Overlay, Screen};
@@ -21,7 +17,7 @@ use std::time::Duration;
 pub(crate) fn may_open(o: Overlay, agents: &Agents) -> bool {
     match o {
         Overlay::PairPhone => agents.owner() && agents.pairing(),
-        Overlay::NewBot | Overlay::BotTemplates | Overlay::NewGroup | Overlay::SaveTemplate | Overlay::Connector => agents.bots_v2_offered(),
+        Overlay::NewBot | Overlay::DeleteBot(_) => agents.bots_v2_offered(),
         Overlay::Palette | Overlay::AddRepo | Overlay::Clone | Overlay::More | Overlay::Confirm | Overlay::Handoff => true,
     }
 }
@@ -30,16 +26,7 @@ pub(crate) fn may_open(o: Overlay, agents: &Agents) -> bool {
 pub(crate) fn dims(o: Overlay) -> bool {
     match o {
         Overlay::Palette | Overlay::More => false,
-        Overlay::AddRepo
-        | Overlay::Clone
-        | Overlay::Confirm
-        | Overlay::SaveTemplate
-        | Overlay::NewBot
-        | Overlay::BotTemplates
-        | Overlay::NewGroup
-        | Overlay::Connector
-        | Overlay::PairPhone
-        | Overlay::Handoff => true,
+        Overlay::AddRepo | Overlay::Clone | Overlay::Confirm | Overlay::NewBot | Overlay::DeleteBot(_) | Overlay::PairPhone | Overlay::Handoff => true,
     }
 }
 
@@ -49,36 +36,25 @@ pub(crate) fn entrance(o: Overlay, reduce_motion: bool) -> Option<(u64, f32)> {
         // Opened from a shortcut many times a day; motion would only slow it.
         Overlay::Palette => return None,
         Overlay::More => (150, -4.),
-        Overlay::AddRepo
-        | Overlay::Clone
-        | Overlay::Confirm
-        | Overlay::SaveTemplate
-        | Overlay::NewBot
-        | Overlay::BotTemplates
-        | Overlay::NewGroup
-        | Overlay::Connector
-        | Overlay::PairPhone
-        | Overlay::Handoff => (200, 8.),
+        Overlay::AddRepo | Overlay::Clone | Overlay::Confirm | Overlay::NewBot | Overlay::DeleteBot(_) | Overlay::PairPhone | Overlay::Handoff => (200, 8.),
     };
     Some((ms, if reduce_motion { 0. } else { rise }))
 }
 
 impl Desktop {
     pub fn open(&mut self, o: Overlay, window: &mut Window, cx: &mut Context<Self>) {
-        if !may_open(o, &self.agents) {
+        if !may_open(o.clone(), &self.agents) {
             return;
         }
         self.close_menus(cx);
-        self.overlay = Some(o);
+        self.overlay = Some(o.clone());
         match o {
             Overlay::Palette => self.open_palette(window, cx),
             Overlay::AddRepo => self.reset_repo_form(None, window, cx),
             Overlay::Clone => self.reset_clone_form(window, cx),
             Overlay::PairPhone => self.begin_pairing(window, cx),
-            Overlay::NewBot => self.reset_new_bot(None, window, cx),
-            Overlay::BotTemplates => self.reset_bot_templates(window, cx),
-            // The New group form is reset by `open_new_group` / `manage_group` before they call `open`.
-            Overlay::More | Overlay::Confirm | Overlay::SaveTemplate | Overlay::Handoff | Overlay::NewGroup | Overlay::Connector => {}
+            Overlay::NewBot => self.reset_new_bot(window, cx),
+            Overlay::More | Overlay::Confirm | Overlay::Handoff | Overlay::DeleteBot(_) => {}
         }
         cx.notify();
     }
@@ -108,11 +84,11 @@ impl Desktop {
     }
 
     pub fn overlay_view(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let o = self.overlay?;
+        let o = self.overlay.clone()?;
         if o == Overlay::Palette && self.screen == Screen::Board {
             return None;
         }
-        let body = match o {
+        let body = match &o {
             Overlay::Palette => self.palette_view(cx),
             Overlay::AddRepo => self.repo_view(cx),
             Overlay::Clone => self.clone_view(cx),
@@ -120,13 +96,10 @@ impl Desktop {
             Overlay::Confirm => self.confirm_view(cx),
             Overlay::PairPhone => self.pair_view(),
             Overlay::Handoff => self.handoff_view(cx),
-            Overlay::SaveTemplate => self.save_template_view(cx),
             Overlay::NewBot => self.new_bot_view(cx),
-            Overlay::BotTemplates => self.bot_templates_view(cx),
-            Overlay::NewGroup => self.new_group_view(cx),
-            Overlay::Connector => self.connector_view(),
+            Overlay::DeleteBot(bot) => self.delete_bot_view(bot, cx),
         };
-        let entrance = entrance(o, cx.reduce_motion() || self.capturing);
+        let entrance = entrance(o.clone(), cx.reduce_motion() || self.capturing);
         let backdrop = if dims(o) { ui::scrim("backdrop") } else { div().id("backdrop").absolute().inset_0().occlude() }
             .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.close_overlay(window, cx)));
         let finder = self.host_finder_view(cx);
@@ -192,26 +165,8 @@ mod tests {
         assert!(!may_open(Overlay::NewBot, &without));
         assert!(may_open(Overlay::NewBot, &with));
         assert!(super::dims(Overlay::NewBot));
-    }
-
-    #[test]
-    fn the_template_gallery_opens_only_where_pocketd_offers_bots_v2_and_dims_the_window() {
-        let without = connected(&["owner"], &["bots.v1"]);
-        let with = connected(&["owner"], &["bots.v1", "bots.v2"]);
-        assert!(!may_open(Overlay::BotTemplates, &without));
-        assert!(may_open(Overlay::BotTemplates, &with));
-        assert!(super::dims(Overlay::BotTemplates));
-        assert_eq!(super::entrance(Overlay::BotTemplates, false), Some((200, 8.)));
-    }
-
-    #[test]
-    fn the_new_group_dialog_opens_only_where_pocketd_offers_bots_v2() {
-        let without = connected(&["owner"], &["bots.v1"]);
-        let with = connected(&["owner"], &["bots.v1", "bots.v2"]);
-        assert!(!may_open(Overlay::NewGroup, &without));
-        assert!(may_open(Overlay::NewGroup, &with));
-        assert!(dims(Overlay::NewGroup));
-        assert_eq!(entrance(Overlay::NewGroup, false), Some((200, 8.)));
+        assert!(!may_open(Overlay::DeleteBot("bot_a".into()), &without));
+        assert!(super::dims(Overlay::DeleteBot("bot_a".into())));
     }
 
     #[test]

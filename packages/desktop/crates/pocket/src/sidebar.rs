@@ -500,7 +500,7 @@ impl Desktop {
         let rail = div().flex_none().h_full().child(region::cached(&self.sidebar.read(cx).rail, region::column(RAIL)));
         let column = if listed {
             let head = region::cached(&self.sidebar, StyleRefinement::default().w(px(wide)).flex_none().h(px(HEADER)));
-            let list = region::cached(&self.bot_screens.bot_list, StyleRefinement::default().w(px(wide)).flex_1().min_h_0());
+            let list = region::cached(&self.bot_screens.list, StyleRefinement::default().w(px(wide)).flex_1().min_h_0());
             div().w(px(wide)).h_full().flex().flex_col().child(head).child(list).into_any_element()
         } else {
             region::cached(&self.sidebar, region::column(wide))

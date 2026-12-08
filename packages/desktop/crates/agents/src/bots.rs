@@ -1,5 +1,4 @@
-//! Generic bots and groups as pocketd's bots.v2 sends them: the lists, the drafts bots proposed, the templates, each
-//! bot's skills and the bot files a client read, and the replies to the bot requests this client sent.
+//! Generic bots as pocketd's bots.v2 sends them: the list, the drafts bots proposed, each bot's skills and the bot files a client read, and the replies to the bot requests this client sent.
 
 use crate::Event;
 use crate::ids::BOT;
@@ -9,47 +8,54 @@ use std::collections::HashMap;
 
 pub const BOT_EXISTS: &str = "bot_exists";
 pub const UNKNOWN_BOT: &str = "unknown_bot";
-pub const UNKNOWN_GROUP: &str = "unknown_group";
 pub const STALE_FILE: &str = "stale_file";
 pub const DRAFT_GONE: &str = "draft_gone";
 pub const OWN_LOGIN_NOT_ACKNOWLEDGED: &str = "own_login_not_acknowledged";
 /// The codes only a bots.v2 verb is refused with, so an error carrying one is a bot reply whatever its id.
-const CODES: [&str; 6] = [BOT_EXISTS, UNKNOWN_BOT, UNKNOWN_GROUP, STALE_FILE, DRAFT_GONE, OWN_LOGIN_NOT_ACKNOWLEDGED];
+const CODES: [&str; 5] = [BOT_EXISTS, UNKNOWN_BOT, STALE_FILE, DRAFT_GONE, OWN_LOGIN_NOT_ACKNOWLEDGED];
 
-/// A bot as pocketd's `bot.list` sends it. `project` is the project's path, empty for a bot of no project; `access`
-/// its mode (ask, edits, auto, full); `terminal_id` its home chat, empty until it first opens; `avatar` an emoji, or
-/// empty for its initials; `first_run` until the bot finished its setup; `connectors` its connectors' names.
+/// A bot as pocketd's `bot.list` sends it.
 #[derive(Deserialize, Default, Clone, Debug, PartialEq)]
 #[serde(default, rename_all = "camelCase")]
 pub struct BotInfo {
     pub id: String,
     pub name: String,
+    /// The project's path; empty for a bot of no project.
     pub project: String,
     pub template: String,
     pub model: String,
     pub effort: String,
+    /// Its mode: ask, edits, auto or full.
     pub access: String,
     pub github_identity: String,
     pub paused: bool,
+    /// Its home chat; empty until it first opens.
     pub terminal_id: String,
+    /// `face:<eyes>:<tone>` as the New bot dialog writes it, an emoji from older clients, or empty.
     pub avatar: String,
+    /// Until the bot finished its setup.
     pub first_run: bool,
     pub connectors: Vec<String>,
     pub created_at: i64,
+    /// Where a ticket it files lands: never, todo or queued.
+    pub code_work: String,
+    /// How many of its tickets may be open at once.
+    pub open_at_once: u32,
+    /// The changes to a ticket it filed that don't wake it: merged, failed, closed.
+    pub ticket_quiet: Vec<String>,
 }
 
-/// A group of bots as pocketd's `group.list` sends it: its members' bot ids in order and its GitHub identity (empty
-/// when it inherits).
-#[derive(Deserialize, Default, Clone, Debug, PartialEq)]
-#[serde(default, rename_all = "camelCase")]
-pub struct GroupInfo {
-    pub id: String,
-    pub name: String,
-    pub project: String,
-    pub template: String,
-    pub github_identity: String,
-    pub members: Vec<String>,
-    pub created_at: i64,
+impl BotInfo {
+    /// A pocketd from before tickets sends no code work: its bots file into To do, three at once, as a new bot does.
+    fn with_ticket_defaults(mut self) -> Self {
+        if self.code_work.is_empty() {
+            self.code_work = "todo".into();
+        }
+        if self.open_at_once == 0 {
+            self.open_at_once = 3;
+        }
+        self
+    }
 }
 
 /// What a bot proposed and waits on the owner: a bot or a skill. `bot_id` is the bot that proposed it (the wire's
@@ -106,35 +112,6 @@ impl From<WireDraft> for Draft {
             expires_at: d.expires_at,
         }
     }
-}
-
-/// A group template: built in, or one the owner saved.
-#[derive(Deserialize, Default, Clone, Debug, PartialEq)]
-#[serde(default, rename_all = "camelCase")]
-pub struct TemplateInfo {
-    pub id: String,
-    pub name: String,
-    /// `builtin` or `user`.
-    pub source: String,
-    pub description: String,
-    /// `app` or `owner`: the identity a group made from it gets.
-    pub github_identity: String,
-    pub members: Vec<TemplateMember>,
-    /// The connectors it offers, by name (offered, never attached).
-    pub connectors: Vec<String>,
-    /// How many automations a group made from it gets.
-    pub automations: usize,
-}
-
-/// One bot a template makes: its key in the template, its name, its model (empty for the host default) and its
-/// skills' names.
-#[derive(Deserialize, Default, Clone, Debug, PartialEq)]
-#[serde(default, rename_all = "camelCase")]
-pub struct TemplateMember {
-    pub key: String,
-    pub name: String,
-    pub model: String,
-    pub skills: Vec<String>,
 }
 
 /// One of a bot's skills; `approved` while its file still has the sha the owner approved.
@@ -205,61 +182,31 @@ pub struct BotPatch {
     pub github_identity: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub paused: Option<bool>,
-}
-
-/// A group the owner asks pocketd to make: its members always and its identity; from a template, the members the owner
-/// left out by key.
-#[derive(Serialize, Default, Clone, Debug, PartialEq)]
-#[serde(rename_all = "camelCase")]
-pub struct NewGroup {
-    pub name: String,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub template: Option<String>,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub omit: Vec<String>,
+    pub code_work: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub project: Option<String>,
-    /// Bot ids; left out only for a group made from a template.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub members: Vec<String>,
-    pub github_identity: String,
-    /// The owner read the own-login warning; pocketd refuses own login without it.
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    pub ack_own_login: bool,
-}
-
-/// The fields of a group a `group.update` changes; a field left `None` stays.
-#[derive(Serialize, Default, Clone, Debug, PartialEq)]
-#[serde(rename_all = "camelCase")]
-pub struct GroupPatch {
+    pub open_at_once: Option<u32>,
+    /// Replaces the list whole; `Some(vec![])` wakes the bot on every change.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub name: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub members: Option<Vec<String>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub github_identity: Option<String>,
+    pub ticket_quiet: Option<Vec<String>>,
 }
 
 /// Everything bots.v2 keeps on this Mac's pocketd, each list as last sent whole.
 #[derive(Default, Clone, Debug, PartialEq)]
 pub struct Roster {
     pub bots: Vec<BotInfo>,
-    pub groups: Vec<GroupInfo>,
     pub drafts: Vec<Draft>,
-    pub templates: Vec<TemplateInfo>,
     /// Each bot's skills as its last `bot.skills` said, by bot id.
     pub skills: HashMap<String, Vec<Skill>>,
     /// The bot files read or written, by bot id and path.
     pub files: HashMap<(String, String), BotFile>,
+    /// Whether a `bot.list` came yet, so no bots can tell empty from not loaded.
+    pub listed: bool,
 }
 
 impl Roster {
     pub fn bot(&self, id: &str) -> Option<&BotInfo> {
         self.bots.iter().find(|b| b.id == id)
-    }
-
-    pub fn group(&self, id: &str) -> Option<&GroupInfo> {
-        self.groups.iter().find(|g| g.id == id)
     }
 }
 
@@ -268,9 +215,7 @@ impl Roster {
 struct Frame {
     id: String,
     bots: Vec<BotInfo>,
-    groups: Vec<GroupInfo>,
     drafts: Vec<WireDraft>,
-    templates: Vec<TemplateInfo>,
     bot_id: String,
     skills: Vec<Skill>,
     path: String,
@@ -283,15 +228,13 @@ struct Frame {
 
 /// The event a bots.v2 frame of type `kind` makes, or none when it is no bots.v2 frame.
 pub(crate) fn decode(kind: &str, raw: &str) -> Option<Event> {
-    if !matches!(kind, "bot.list" | "group.list" | "draft.list" | "template.list" | "bot.skills" | "bot.file" | "ack" | "error") {
+    if !matches!(kind, "bot.list" | "draft.list" | "bot.skills" | "bot.file" | "ack" | "error") {
         return None;
     }
     let f: Frame = serde_json::from_str(raw).ok()?;
     match kind {
-        "bot.list" => Some(Event::BotList(f.bots)),
-        "group.list" => Some(Event::GroupList(f.groups)),
+        "bot.list" => Some(Event::BotList(f.bots.into_iter().map(BotInfo::with_ticket_defaults).collect())),
         "draft.list" => Some(Event::DraftList(f.drafts.into_iter().map(Draft::from).collect())),
-        "template.list" => Some(Event::TemplateList(f.templates)),
         "bot.skills" => Some(Event::BotSkills { bot: f.bot_id, skills: f.skills }),
         "bot.file" => Some(Event::BotFile { request: f.id, file: BotFile { bot_id: f.bot_id, path: f.path, content: f.content, revision: f.revision } }),
         "ack" if f.id.starts_with(BOT) => Some(Event::BotDone(f.id)),
@@ -327,14 +270,31 @@ mod tests {
     }
 
     #[test]
-    fn a_group_list_keeps_each_groups_members_in_order_and_its_identity() {
-        let Some(Event::GroupList(groups)) = decoded(golden_text!("server/group_list.json")) else { panic!("no groups") };
-        assert_eq!(groups[0].members, ["bot-1", "bot-2"]);
-        assert_eq!(groups[1].github_identity, "owner");
+    fn a_bot_list_carries_where_its_tickets_land_and_which_ticket_changes_stay_quiet() {
+        let Some(Event::BotList(bots)) = decoded(
+            r#"{"type":"bot.list","bots":[{"id":"bot-3","name":"CI Watch","access":"ask","createdAt":3,"codeWork":"queued","openAtOnce":5,"ticketQuiet":["closed"]}]}"#,
+        ) else {
+            panic!("no bots")
+        };
+        assert_eq!((bots[0].code_work.as_str(), bots[0].open_at_once, bots[0].ticket_quiet.as_slice()), ("queued", 5, ["closed".to_string()].as_slice()));
     }
 
     #[test]
-    fn drafts_templates_skills_and_a_file_each_decode_to_their_event() {
+    fn a_bot_from_a_pocketd_before_tickets_files_into_to_do_three_at_once() {
+        let Some(Event::BotList(bots)) = decoded(r#"{"type":"bot.list","bots":[{"id":"bot-1","name":"Scout"}]}"#) else { panic!("no bots") };
+        assert_eq!((bots[0].code_work.as_str(), bots[0].open_at_once), ("todo", 3));
+    }
+
+    #[test]
+    fn a_patch_sends_an_empty_quiet_list_but_leaves_out_one_it_does_not_change() {
+        let wake_on_all = BotPatch { ticket_quiet: Some(vec![]), ..Default::default() };
+        assert_eq!(serde_json::to_value(&wake_on_all).unwrap(), serde_json::json!({"ticketQuiet": []}));
+        let landing = BotPatch { code_work: Some("queued".into()), open_at_once: Some(4), ..Default::default() };
+        assert_eq!(serde_json::to_value(&landing).unwrap(), serde_json::json!({"codeWork": "queued", "openAtOnce": 4}));
+    }
+
+    #[test]
+    fn drafts_skills_and_a_file_each_decode_to_their_event() {
         let Some(Event::DraftList(drafts)) = decoded(
             r#"{"type":"draft.list","drafts":[{"id":"drf_1","kind":"bot","proposerBotId":"bot-1","status":"accepted","why":"a launch needs a writer","bot":{"name":"Copywriter"},"result":{"botIds":["bot-7"]},"createdAt":1,"expiresAt":2}]}"#,
         ) else {
@@ -342,16 +302,6 @@ mod tests {
         };
         assert_eq!((drafts[0].bot_id.as_str(), drafts[0].kind.as_str(), drafts[0].body["name"].as_str()), ("bot-1", "bot", Some("Copywriter")));
         assert_eq!((drafts[0].why.as_str(), drafts[0].result.bot_ids.as_slice()), ("a launch needs a writer", ["bot-7".to_string()].as_slice()));
-        let Some(Event::TemplateList(templates)) = decoded(
-            r#"{"type":"template.list","templates":[{"id":"software-house","name":"Software house","source":"builtin","githubIdentity":"app","members":[{"key":"pm","name":"PM","skills":["triage"]}],"connectors":["linear"],"automations":2}]}"#,
-        ) else {
-            panic!("no templates")
-        };
-        assert_eq!((templates[0].source.as_str(), templates[0].members[0].name.as_str()), ("builtin", "PM"));
-        assert_eq!(
-            (templates[0].members[0].skills.as_slice(), templates[0].connectors.len(), templates[0].automations),
-            (["triage".to_string()].as_slice(), 1, 2)
-        );
         let Some(Event::BotSkills { bot, skills }) =
             decoded(r#"{"type":"bot.skills","botId":"bot-1","skills":[{"name":"deploy","sha":"ab","approved":true}]}"#)
         else {
@@ -397,14 +347,9 @@ mod tests {
     }
 
     #[test]
-    fn the_roster_finds_a_bot_and_a_group_by_id() {
-        let roster = Roster {
-            bots: vec![BotInfo { id: "bot-1".into(), name: "Scout".into(), ..Default::default() }],
-            groups: vec![GroupInfo { id: "grp-1".into(), name: "Launch".into(), ..Default::default() }],
-            ..Default::default()
-        };
+    fn the_roster_finds_a_bot_by_id() {
+        let roster = Roster { bots: vec![BotInfo { id: "bot-1".into(), name: "Scout".into(), ..Default::default() }], ..Default::default() };
         assert_eq!(roster.bot("bot-1").map(|b| b.name.as_str()), Some("Scout"));
         assert!(roster.bot("bot-2").is_none());
-        assert_eq!(roster.group("grp-1").map(|g| g.name.as_str()), Some("Launch"));
     }
 }

@@ -15,8 +15,6 @@ const READ_FOR: Duration = Duration::from_secs(5);
 #[derive(Clone, PartialEq)]
 pub(crate) enum Notice {
     Copied(String),
-    /// A group saved as a template, by the template's name.
-    TemplateSaved(String),
     Trashed(PathBuf),
     Mentioned {
         provider: String,
@@ -66,7 +64,7 @@ impl Explorer {
     pub(crate) fn show_notice(&mut self, notice: Notice, cx: &mut Context<Self>) {
         let showing = match notice {
             Notice::Trashed(_) => TRASHED_FOR,
-            Notice::InChat { .. } | Notice::TemplateSaved(_) => READ_FOR,
+            Notice::InChat { .. } => READ_FOR,
             _ => COPIED_FOR,
         };
         let hide = cx.spawn(async move |this, cx| {
@@ -184,14 +182,6 @@ pub(crate) fn notice(notice: &Notice, cx: &mut Context<Toasts>) -> Option<Statef
         Notice::Copied(text) => {
             toast.child(ui::seal(15.)).child("Copied").child(div().font_family(MONO).text_size(px(11.5)).text_color(TEXT).child(short(text)))
         }
-        Notice::TemplateSaved(name) => toast.child(ui::seal(15.)).child(
-            div()
-                .flex()
-                .gap(px(4.))
-                .child("Saved")
-                .child(div().max_w(px(240.)).truncate().font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child(name.clone()))
-                .child("as a template"),
-        ),
         Notice::Mentioned { provider, title } => toast.child(provider_icon(provider, 13., TEXT_2)).child(
             div()
                 .flex()

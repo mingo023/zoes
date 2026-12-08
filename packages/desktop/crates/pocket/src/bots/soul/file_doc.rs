@@ -4,8 +4,6 @@
 use agents::bots::{BotFile, STALE_FILE};
 use serde_json::Value;
 
-pub(crate) const EMPTY_SOUL: &str = "No instructions yet. Double-click or select Edit to write.";
-
 /// A save to send: `content` over the file at revision `base`.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Write {
@@ -18,7 +16,7 @@ pub(crate) struct Write {
 pub(crate) struct Reread;
 
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) enum Status {
+pub(crate) enum DocStatus {
     Loading,
     Saved,
     Unsaved,
@@ -28,15 +26,15 @@ pub(crate) enum Status {
     Failed(String),
 }
 
-impl Status {
+impl DocStatus {
     pub(crate) fn label(&self) -> String {
         match self {
-            Status::Loading => "Loading…".into(),
-            Status::Saved => "Saved".into(),
-            Status::Unsaved => "Unsaved".into(),
-            Status::Saving => "Saving…".into(),
-            Status::Conflict => "Changed on disk".into(),
-            Status::Failed(why) => format!("Couldn't save: {why}"),
+            DocStatus::Loading => "Loading…".into(),
+            DocStatus::Saved => "Saved".into(),
+            DocStatus::Unsaved => "Unsaved".into(),
+            DocStatus::Saving => "Saving…".into(),
+            DocStatus::Conflict => "Changed on disk".into(),
+            DocStatus::Failed(why) => format!("Couldn't save: {why}"),
         }
     }
 }
@@ -178,19 +176,19 @@ impl FileDoc {
         Some(content)
     }
 
-    pub(crate) fn status(&self) -> Status {
+    pub(crate) fn status(&self) -> DocStatus {
         if !self.loaded {
-            self.failed.clone().map_or(Status::Loading, Status::Failed)
+            self.failed.clone().map_or(DocStatus::Loading, DocStatus::Failed)
         } else if self.theirs.is_some() {
-            Status::Conflict
+            DocStatus::Conflict
         } else if self.write.is_some() {
-            Status::Saving
+            DocStatus::Saving
         } else if let Some(why) = &self.failed {
-            Status::Failed(why.clone())
+            DocStatus::Failed(why.clone())
         } else if self.text != self.saved {
-            Status::Unsaved
+            DocStatus::Unsaved
         } else {
-            Status::Saved
+            DocStatus::Saved
         }
     }
 
@@ -216,24 +214,6 @@ pub(crate) fn read_only(path: &str) -> bool {
     !(path == "SOUL.md" || path == "MEMORY.md" || path.starts_with("memory/"))
 }
 
-/// What the editor's header calls `path`.
-pub(crate) fn title(path: &str) -> String {
-    match path {
-        "SOUL.md" => "Soul".into(),
-        "MEMORY.md" => "Memory".into(),
-        p => match p.strip_prefix("skills/").and_then(|s| s.strip_suffix("/SKILL.md")) {
-            Some(skill) => skill.into(),
-            None => p.rsplit('/').next().unwrap_or(p).into(),
-        },
-    }
-}
-
-/// "N lines · N words", as Orca's soul editor footer.
-pub(crate) fn counts(text: &str) -> String {
-    let plural = |n: usize, one: &str| if n == 1 { format!("1 {one}") } else { format!("{n} {one}s") };
-    format!("{} · {}", plural(text.lines().count(), "line"), plural(text.split_whitespace().count(), "word"))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -254,13 +234,13 @@ mod tests {
     #[test]
     fn a_file_shows_once_its_read_answers_and_nothing_saves_before() {
         let mut d = FileDoc::new("bot_a", "SOUL.md");
-        assert_eq!(d.status(), Status::Loading);
+        assert_eq!(d.status(), DocStatus::Loading);
         d.edit("typed too early");
         assert_eq!(d.save(), None);
         d.reading("q1");
         assert_eq!(d.on_file("other", &file("x", "r9")), None);
         assert_eq!(d.on_file("q1", &file("v1", "r1")), Some("v1".to_string()));
-        assert_eq!(d.status(), Status::Saved);
+        assert_eq!(d.status(), DocStatus::Saved);
     }
 
     #[test]
@@ -268,13 +248,13 @@ mod tests {
         let mut d = loaded();
         assert_eq!(d.save(), None, "nothing changed");
         d.edit("v2");
-        assert_eq!(d.status(), Status::Unsaved);
+        assert_eq!(d.status(), DocStatus::Unsaved);
         assert_eq!(d.save(), Some(Write { content: "v2".into(), base: "r1".into() }));
         d.writing("w1", "v2");
-        assert_eq!(d.status(), Status::Saving);
+        assert_eq!(d.status(), DocStatus::Saving);
         assert_eq!(d.save(), None, "one write at a time");
         assert_eq!(d.on_file("w1", &file("v2", "r2")), None);
-        assert_eq!(d.status(), Status::Saved);
+        assert_eq!(d.status(), DocStatus::Saved);
         d.edit("v3");
         assert_eq!(d.save(), Some(Write { content: "v3".into(), base: "r2".into() }));
     }
@@ -286,7 +266,7 @@ mod tests {
         d.writing("w1", "v2");
         d.edit("v2 and more");
         d.on_file("w1", &file("v2", "r2"));
-        assert_eq!(d.status(), Status::Unsaved);
+        assert_eq!(d.status(), DocStatus::Unsaved);
         assert_eq!(d.save(), Some(Write { content: "v2 and more".into(), base: "r2".into() }));
     }
 
@@ -298,7 +278,7 @@ mod tests {
         assert_eq!(d.on_error("w1", STALE_FILE, "", &json!("r2")), Some(Reread));
         d.reading("q2");
         assert_eq!(d.on_file("q2", &file("theirs", "r2")), None, "the editor keeps the owner's text");
-        assert_eq!(d.status(), Status::Conflict);
+        assert_eq!(d.status(), DocStatus::Conflict);
         assert_eq!(d.save(), None, "no save while the bar asks");
         assert_eq!(d.conflict_line(), "SOUL.md changed on disk.");
     }
@@ -314,7 +294,7 @@ mod tests {
         assert_eq!(d.keep_mine(), Some(Write { content: "mine".into(), base: "r2".into() }));
         d.writing("w2", "mine");
         d.on_file("w2", &file("mine", "r3"));
-        assert_eq!(d.status(), Status::Saved);
+        assert_eq!(d.status(), DocStatus::Saved);
     }
 
     #[test]
@@ -326,7 +306,7 @@ mod tests {
         d.reading("q2");
         d.on_file("q2", &file("theirs", "r2"));
         assert_eq!(d.use_theirs(), Some("theirs".to_string()));
-        assert_eq!(d.status(), Status::Saved);
+        assert_eq!(d.status(), DocStatus::Saved);
         assert_eq!(d.save(), None);
     }
 
@@ -338,7 +318,7 @@ mod tests {
         d.on_error("w1", STALE_FILE, "", &json!("r2"));
         d.reading("q2");
         assert_eq!(d.on_file("q2", &file("same", "r2")), None);
-        assert_eq!(d.status(), Status::Saved);
+        assert_eq!(d.status(), DocStatus::Saved);
     }
 
     #[test]
@@ -347,7 +327,7 @@ mod tests {
         d.edit("v2");
         d.writing("w1", "v2");
         assert_eq!(d.on_error("w1", "", "The bot is gone", &json!(null)), None);
-        assert_eq!(d.status(), Status::Failed("The bot is gone".into()));
+        assert_eq!(d.status(), DocStatus::Failed("The bot is gone".into()));
         assert_eq!(d.status().label(), "Couldn't save: The bot is gone");
         d.edit("v2!");
         assert_eq!(d.save(), Some(Write { content: "v2!".into(), base: "r1".into() }));
@@ -367,14 +347,7 @@ mod tests {
     }
 
     #[test]
-    fn a_file_is_titled_by_what_it_is_and_counted_in_lines_and_words() {
-        assert_eq!(title("SOUL.md"), "Soul");
-        assert_eq!(title("MEMORY.md"), "Memory");
-        assert_eq!(title("skills/seo-audit/SKILL.md"), "seo-audit");
-        assert_eq!(title("memory/people.md"), "people.md");
-        assert_eq!(counts("One two\nthree"), "2 lines · 3 words");
-        assert_eq!(counts("Hi"), "1 line · 1 word");
-        assert_eq!(counts(""), "0 lines · 0 words");
-        assert_eq!([Status::Saving, Status::Unsaved, Status::Saved].map(|s| s.label()), ["Saving…", "Unsaved", "Saved"]);
+    fn a_save_says_where_it_stands() {
+        assert_eq!([DocStatus::Saving, DocStatus::Unsaved, DocStatus::Saved].map(|s| s.label()), ["Saving…", "Unsaved", "Saved"]);
     }
 }

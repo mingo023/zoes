@@ -1,4 +1,4 @@
-//! The card a bot's proposal draws in its chat: what it proposes, and Create / Edit / Not now until the owner answers.
+//! The card a bot's proposal draws in its chat: what it proposes, and Create / Not now until the owner answers.
 
 use crate::chat::transcript::{View, ViewEvent};
 use crate::desktop::Desktop;
@@ -13,7 +13,6 @@ use ui::Variant;
 pub(crate) enum ProposalAction {
     Accept(String),
     Dismiss(String),
-    Edit(String),
     OpenBot(String),
 }
 
@@ -126,10 +125,6 @@ pub(crate) fn card(id: &str, draft: &str, p: &Proposal, shown: &Shown, cx: &mut 
             .items_center()
             .gap(px(8.))
             .child(
-                ui::button(SharedString::from(format!("{id}-edit")), Variant::Secondary, None, "Edit")
-                    .on_click(cx.listener(emit(ProposalAction::Edit(draft.into())))),
-            )
-            .child(
                 ui::button(SharedString::from(format!("{id}-create")), Variant::Primary, None, "Create bot")
                     .on_click(cx.listener(emit(ProposalAction::Accept(draft.into())))),
             )
@@ -154,8 +149,7 @@ impl Desktop {
             // No edits: W refuses `edits: {}`, so Null leaves the field out.
             ProposalAction::Accept(draft) => _ = self.outbox.local.draft_accept(draft, Value::Null),
             ProposalAction::Dismiss(draft) => _ = self.outbox.local.draft_dismiss(draft),
-            ProposalAction::Edit(draft) => self.edit_draft(draft, window, cx),
-            ProposalAction::OpenBot(bot) => self.open_bot(bot, cx),
+            ProposalAction::OpenBot(bot) => self.open_bot(bot, window, cx),
         }
     }
 }

@@ -151,44 +151,6 @@ impl ConfirmText {
         Self { title: format!("Delete {name}?"), action: "Delete", facts: vec!["Its run history goes too".into()], dirty: 0, lost: 0, danger: true }
     }
 
-    fn delete_team(place: &str) -> Self {
-        Self {
-            title: format!("Delete the {place} team?"),
-            action: "Delete",
-            facts: vec!["Its notes are moved to the Trash".into(), "Its sessions stay in the sidebar".into()],
-            dirty: 0,
-            lost: 0,
-            danger: true,
-        }
-    }
-
-    fn remove_connector(name: &str) -> Self {
-        Self { title: format!("Remove {name}?"), action: "Remove", facts: vec!["Its saved secrets are deleted".into()], dirty: 0, lost: 0, danger: true }
-    }
-
-    fn delete_bot(name: &str) -> Self {
-        Self {
-            title: format!("Delete {name}?"),
-            action: "Delete bot",
-            facts: vec!["Its folder, with its soul and memory, is moved to the Trash".into(), "Its chats stay as ordinary sessions".into()],
-            dirty: 0,
-            lost: 0,
-            danger: true,
-        }
-    }
-
-    /// A group's bots are never deleted with it: each bot is deleted on its own.
-    fn delete_group(name: &str) -> Self {
-        Self {
-            title: format!("Delete {name}?"),
-            action: "Delete group",
-            facts: vec!["Its notes are moved to the Trash".into(), "Its bots are not deleted".into()],
-            dirty: 0,
-            lost: 0,
-            danger: true,
-        }
-    }
-
     fn revoke_device(name: &str) -> Self {
         Self {
             title: format!("Unpair {name}?"),
@@ -252,15 +214,7 @@ fn enter_confirms(key: &Keystroke, confirm: &Confirm) -> bool {
         && !key.modifiers.modified()
         && matches!(
             confirm,
-            Confirm::DeleteWorktree { .. }
-                | Confirm::DeleteLocal(_)
-                | Confirm::DeleteScratch { .. }
-                | Confirm::DeleteAutomation(_)
-                | Confirm::DeleteTicket(_)
-                | Confirm::DeleteTeam(_)
-                | Confirm::RemoveConnector(..)
-                | Confirm::DeleteBot(_)
-                | Confirm::DeleteGroup(_)
+            Confirm::DeleteWorktree { .. } | Confirm::DeleteLocal(_) | Confirm::DeleteScratch { .. } | Confirm::DeleteAutomation(_) | Confirm::DeleteTicket(_)
         )
 }
 
@@ -492,7 +446,7 @@ impl Render for ConfirmSheet {
         let fresh = matches!(self.confirm, Some(Confirm::SwitchAgent { .. })).then(|| second("confirm-start-fresh", Variant::Secondary, "Start fresh"));
         let cancel =
             ui::button("confirm-cancel", Variant::Secondary, None, "Cancel").on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(ConfirmEvent::Cancelled)));
-        if worktree || matches!(self.confirm, Some(Confirm::DeleteTeam(_) | Confirm::RemoveConnector(..) | Confirm::DeleteBot(_) | Confirm::DeleteGroup(_))) {
+        if worktree {
             return ui::dialog(&text.title, body, [cancel, action]);
         }
         ui::alert(&text.title, body, std::iter::once(action).chain(dont_save).chain(fresh).chain([cancel]))
@@ -564,10 +518,6 @@ impl Desktop {
                 ConfirmText::delete_automation(self.agents.automations.items.iter().find(|a| &a.id == id).map_or("this automation", |a| a.name.as_str()))
             }
             Confirm::DeleteTicket(id) => ConfirmText::delete_ticket(&self.delete_ticket_title(id)),
-            Confirm::DeleteTeam(id) => ConfirmText::delete_team(&self.team_place(id, cx)),
-            Confirm::RemoveConnector(_, name) => ConfirmText::remove_connector(name),
-            Confirm::DeleteBot(id) => ConfirmText::delete_bot(self.agents.bots.bot(id).map_or("this bot", |b| b.name.as_str())),
-            Confirm::DeleteGroup(id) => ConfirmText::delete_group(self.agents.bots.group(id).map_or("this group", |g| g.name.as_str())),
             Confirm::RevokeDevice { name, .. } => ConfirmText::revoke_device(name),
             Confirm::DeleteCloudAccount(_) | Confirm::CloudSignedOut { .. } | Confirm::RemoveHost { .. } | Confirm::UpdateHost { .. } => {
                 return Some(Sheet::Own);
@@ -641,10 +591,6 @@ impl Desktop {
             Confirm::OpenExternal(url) => cx.open_url(&url),
             Confirm::DeleteAutomation(id) => self.delete_automation(&id, cx),
             Confirm::DeleteTicket(id) => self.delete_ticket(&id),
-            Confirm::DeleteTeam(id) => self.outbox.local.team_delete(&id),
-            Confirm::RemoveConnector(bot, name) => _ = self.outbox.local.bot_connector_delete(&bot, &name),
-            Confirm::DeleteBot(id) => _ = self.outbox.local.bot_delete(&id),
-            Confirm::DeleteGroup(id) => _ = self.outbox.local.group_delete(&id),
             Confirm::ResetSection(section) => self.reset_section(section, window, cx),
             Confirm::RevokeDevice { id, .. } => self.revoke_device(id, cx),
             Confirm::DeleteCloudAccount(_) => self.cloud_ask(agents::cloud::Verb::DeleteAccount, cx),
@@ -673,9 +619,6 @@ mod tests {
         let delete = Confirm::DeleteLocal("l".into());
         assert!(enter_confirms(&enter, &delete));
         assert!(enter_confirms(&enter, &Confirm::DeleteAutomation("a".into())));
-        assert!(enter_confirms(&enter, &Confirm::DeleteTeam("team-a".into())));
-        assert!(enter_confirms(&enter, &Confirm::DeleteBot("bot_a".into())));
-        assert!(enter_confirms(&enter, &Confirm::DeleteGroup("grp_a".into())));
         assert!(!enter_confirms(&Keystroke::parse("cmd-enter").unwrap(), &delete));
         assert!(!enter_confirms(&Keystroke::parse("space").unwrap(), &delete));
         let removal = Removal { project: "/p".into(), tree: "/t".into(), branch: None, delete_branch: false, teardown: true };
@@ -872,23 +815,5 @@ mod tests {
         let shell = Busy::Shell { command: "npm test".into() };
         let got = ConfirmText::close_terminals(&shell, "app", 3);
         assert_eq!(got, text("Close 3 terminals?", "Close terminals", &["\"npm test\" is still working in app"], 0));
-    }
-
-    #[test]
-    fn deleting_a_bot_says_its_folder_goes_to_the_trash_and_a_group_says_its_bots_stay() {
-        assert_eq!(
-            ConfirmText::delete_bot("Planner"),
-            text("Delete Planner?", "Delete bot", &["Its folder, with its soul and memory, is moved to the Trash", "Its chats stay as ordinary sessions"], 0)
-        );
-        let group = ConfirmText::delete_group("Software house");
-        assert_eq!(group, text("Delete Software house?", "Delete group", &["Its notes are moved to the Trash", "Its bots are not deleted"], 0));
-    }
-
-    #[test]
-    fn removing_a_connector_says_its_secrets_go() {
-        let t = ConfirmText::remove_connector("github");
-        assert_eq!(t.title, "Remove github?");
-        assert_eq!(t.facts, ["Its saved secrets are deleted"]);
-        assert!(t.danger);
     }
 }

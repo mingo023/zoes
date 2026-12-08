@@ -41,7 +41,7 @@ page_list! {
     OpenActivity => Activity, "Activity", "radar", |_| true;
     OpenBoard => Board, "Board", "blocks", Agents::board_offered;
     OpenAutomations => Automations, "Automations", "bolt", Agents::automations_offered;
-    OpenBots => Bots, "Bots", "bot", |a| a.bots_offered() || a.bots_v2_offered();
+    OpenBots => Bots, "Bots", "bot", Agents::bots_v2_offered;
 }
 
 /// The page an action named `action` goes to.
@@ -88,8 +88,7 @@ impl Desktop {
             Screen::Activity => Some(self.activity_page(cx)),
             Screen::Automations => Some(self.automations_page(cx)),
             Screen::Board => Some(self.board_page(window, cx)),
-            Screen::Bots if self.bots_listed() => Some(self.bot_home_view(window, cx)),
-            Screen::Bots => Some(self.bots_page(cx)),
+            Screen::Bots => Some(self.bots_page(window, cx)),
             Screen::Sessions | Screen::Settings => None,
         }
     }

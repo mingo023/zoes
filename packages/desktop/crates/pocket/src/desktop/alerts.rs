@@ -193,7 +193,7 @@ impl Desktop {
         }
         self.agents.apply_from(host, ev);
         if bots_came {
-            self.select_created_bot(cx);
+            self.on_bot_list(window, cx);
         }
         if let (Some(before), Some(project)) = (&listed, &self.project)
             && turn_changed(before, &self.agents.list, |cwd| self.project_of(cwd, &self.projects(cx)) == Some(project))
@@ -266,7 +266,7 @@ impl Desktop {
     /// Handles an event that answers one request or feeds one feature and changes nothing else; gives back the rest.
     fn on_agent_reply(&mut self, ev: Event, window: &mut Window, cx: &mut Context<Self>) -> Option<Event> {
         match ev {
-            ev @ (Event::BotFile { .. } | Event::BotError(_)) if self.bot_settings_owns(&ev, cx) => self.on_bot_settings_reply(ev, window, cx),
+            ev @ (Event::BotFile { .. } | Event::BotError(_)) if self.soul_owns(&ev, cx) => self.on_soul_reply(ev, window, cx),
             ev @ (Event::PairCode { .. } | Event::Paired(_) | Event::PairFailed(_)) => self.on_pair(ev, cx),
             Event::Cloud(reply) => self.on_cloud(reply, cx),
             ev @ (Event::Hosts(_) | Event::HostUpdate { .. } | Event::HostProgress { .. } | Event::HostError { .. } | Event::HostDone(_)) => {
@@ -286,11 +286,7 @@ impl Desktop {
                     self.board_mutation_settled(&request, result, cx);
                 }
             }
-            Event::SettingsFailed(message)
-            | Event::AutomationError(message)
-            | Event::BoardError(message)
-            | Event::RegistryFailed(message)
-            | Event::TeamError(message) => {
+            Event::SettingsFailed(message) | Event::AutomationError(message) | Event::BoardError(message) | Event::RegistryFailed(message) => {
                 self.fail(message, cx);
                 cx.notify();
             }
@@ -408,9 +404,9 @@ impl Desktop {
 
     /// The terminals on screen: those of the tabs the drawn panes show.
     fn visible_panes(&mut self, cx: &mut App) -> Vec<String> {
-        // Bot Home's chat is on screen as a Sessions pane is, so it asks for its history and timeline too.
+        // A bot's home chat is on screen as a Sessions pane is, so it asks for its history and timeline too.
         if self.screen == Screen::Bots {
-            let shown = self.bot_home_bot(cx).and_then(|bot| crate::bot_home::logic::shown_chat(&bot));
+            let shown = self.shown_bot().map(|bot| bot.terminal_id).filter(|t| !t.is_empty());
             return shown.map(|t| vec![self.delegated_term(&t)]).unwrap_or_default();
         }
         let Some(tree) = self.place(cx).filter(|_| self.screen == Screen::Sessions) else { return Vec::new() };

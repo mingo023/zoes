@@ -206,12 +206,8 @@ pub fn tag_event(host: &str, ev: &mut Event) -> bool {
         | Event::BoardComments { .. }
         | Event::BoardCommentFile { .. }
         | Event::BoardPrepared { .. }
-        | Event::Teams(_)
-        | Event::TeamError(_)
         | Event::BotList(_)
-        | Event::GroupList(_)
         | Event::DraftList(_)
-        | Event::TemplateList(_)
         | Event::BotSkills { .. }
         | Event::BotFile { .. }
         | Event::BotDone(_)

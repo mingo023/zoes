@@ -1,13 +1,12 @@
 use crate::automations::{self, Automation, Run};
 use crate::delegations::Delegation;
 use crate::hosts;
-use crate::ids::{AUTO, BOARD, BTW, COMMANDS, CREATE, MCP, MCP_ACT, REGISTRY, REMOTE_CONTROL, SETTINGS, TEAM};
+use crate::ids::{AUTO, BOARD, BTW, COMMANDS, CREATE, MCP, MCP_ACT, REGISTRY, REMOTE_CONTROL, SETTINGS};
 use crate::locals::Local;
 use crate::providers::ProviderInfo;
 use crate::queue::Entry;
 use crate::registry;
 use crate::resend::PromptState;
-use crate::teams::Team;
 use crate::tickets::{self, Ticket};
 use crate::{Command, Item, McpServer, Permission, Summary};
 use serde::Deserialize;
@@ -66,7 +65,6 @@ pub(super) struct Frame {
     pub(super) file_data: String,
     pub(super) ticket_id: String,
     pub(super) limit: Option<usize>,
-    pub(super) teams: Vec<Team>,
     pub(super) state: String,
     pub(super) error: String,
 }
@@ -204,18 +202,10 @@ pub enum Event {
         request: String,
         result: Result<String, String>,
     },
-    /// This Mac's Software house teams, sent whole.
-    Teams(Vec<Team>),
-    /// pocketd refused a team message.
-    TeamError(String),
     /// Every bot on this Mac's pocketd (bots.v2), sent whole.
     BotList(Vec<crate::bots::BotInfo>),
-    /// Every group of bots, sent whole.
-    GroupList(Vec<crate::bots::GroupInfo>),
     /// Every open draft bots proposed, sent whole.
     DraftList(Vec<crate::bots::Draft>),
-    /// Every group template, built in or saved.
-    TemplateList(Vec<crate::bots::TemplateInfo>),
     /// Bot `bot`'s skills, sent whole.
     BotSkills {
         bot: String,
@@ -425,14 +415,6 @@ pub(super) fn board_event(f: &Frame) -> Option<Event> {
         "ack" if mutation => Some(Event::BoardMutation { request: f.id.clone(), result: Ok(()) }),
         "error" if mutation => Some(Event::BoardMutation { request: f.id.clone(), result: Err(readable(&f.message)) }),
         "error" if f.id.starts_with(BOARD) => Some(Event::BoardError(readable(&f.message))),
-        _ => None,
-    }
-}
-
-pub(super) fn team_event(f: &Frame) -> Option<Event> {
-    match f.kind.as_str() {
-        "team.list" => Some(Event::Teams(f.teams.clone())),
-        "error" if f.id.starts_with(TEAM) => Some(Event::TeamError(readable(&f.message))),
         _ => None,
     }
 }

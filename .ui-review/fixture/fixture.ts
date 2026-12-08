@@ -1667,10 +1667,10 @@ if (BOTS_V2 && process.env.FIXTURE_BOTS) {
   Object.assign(AUTOMATIONS.find((a) => a.id === "au5")!, { botId: "bot_captain" });
   const android = repoPath("app-android");
   BOT_LIST = [
-    { id: "bot_captain", name: "Release captain", project: android, template: "software-house", model: "opus", effort: "high", access: "full", githubIdentity: "app", terminalId: "fix", connectors: ["linear"], createdAt: now - 2 * 86_400_000 },
-    { id: "bot_dev", name: "Dev", project: android, template: "software-house", access: "full", createdAt: now - 2 * 86_400_000 + 1 },
-    { id: "bot_qa", name: "QA", project: android, template: "software-house", access: "full", createdAt: now - 2 * 86_400_000 + 2 },
-    { id: "bot_planner", name: "Planner", project: repoPath("app-ios"), access: "auto", terminalId: "ios-pm", createdAt: now - 86_400_000 },
+    { id: "bot_captain", name: "Release captain", project: android, template: "software-house", model: "opus", effort: "high", access: "full", githubIdentity: "app", terminalId: "fix", connectors: ["linear"], avatar: "face:mascot:sage", codeWork: "queued", openAtOnce: 4, ticketQuiet: ["closed"], createdAt: now - 2 * 86_400_000 },
+    { id: "bot_dev", name: "Dev", project: android, template: "software-house", access: "full", avatar: "face:dots:plum", createdAt: now - 2 * 86_400_000 + 1 },
+    { id: "bot_qa", name: "QA", project: android, template: "software-house", access: "full", avatar: "face:squint:slate", createdAt: now - 2 * 86_400_000 + 2 },
+    { id: "bot_planner", name: "Planner", project: repoPath("app-ios"), access: "auto", terminalId: "ios-pm", avatar: "face:round:teal", codeWork: "never", createdAt: now - 86_400_000 },
     { id: "bot_seo", name: "SEO watcher", access: "ask", paused: true, avatar: "🔎", createdAt: now - 3_600_000 },
   ];
   GROUP_LIST = [
@@ -1727,7 +1727,7 @@ const refused = (
 };
 // The bots.v2 verbs: every one is acked; a pause, a resume, a delete or a connector change changes the lists, which
 // go out again. A connector named "…_gone" is refused, as pocketd refuses a config of no known type.
-const botVerb = (ws: { send(s: string): unknown }, f: { type: string; id: string; botId?: string; groupId?: string; name?: string; patch?: { paused?: boolean; name?: string } }) => {
+const botVerb = (ws: { send(s: string): unknown }, f: { type: string; id: string; botId?: string; groupId?: string; name?: string; patch?: Record<string, unknown> }) => {
   if (refused(ws, f)) return;
   if (f.type === "template.list") {
     ws.send(JSON.stringify({ type: "template.list", id: f.id, templates: BOT_TEMPLATES }));
@@ -1744,11 +1744,8 @@ const botVerb = (ws: { send(s: string): unknown }, f: { type: string; id: string
   if (f.type === "bot.connector.delete") {
     BOT_LIST = BOT_LIST.map((b) => (b.id === f.botId ? { ...b, connectors: named(b).filter((n) => n !== f.name) } : b));
   }
-  if (f.type === "bot.update" && f.patch?.paused !== undefined) {
-    BOT_LIST = BOT_LIST.map((b) => (b.id === f.botId ? { ...b, paused: f.patch!.paused } : b));
-  }
-  if (f.type === "bot.update" && f.patch?.name !== undefined) {
-    BOT_LIST = BOT_LIST.map((b) => (b.id === f.botId ? { ...b, name: f.patch!.name } : b));
+  if (f.type === "bot.update" && f.patch) {
+    BOT_LIST = BOT_LIST.map((b) => (b.id === f.botId ? { ...b, ...f.patch } : b));
   }
   if (f.type === "group.update" && f.patch?.name !== undefined) {
     GROUP_LIST = GROUP_LIST.map((g) => (g.id === f.groupId ? { ...g, name: f.patch!.name } : g));
@@ -1761,6 +1758,10 @@ const botVerb = (ws: { send(s: string): unknown }, f: { type: string; id: string
   if (f.type === "bot.create" && (f as { name?: string }).name === "Taken") {
     ws.send(JSON.stringify({ type: "error", id: f.id, code: "bot_exists", message: "a bot named Taken already exists" }));
     return;
+  }
+  if (f.type === "bot.create") {
+    const { name, job, avatar } = f as { name?: string; job?: string; avatar?: string };
+    BOT_LIST.push({ id: `bot_${BOT_LIST.length + 1}`, name, job, avatar, access: "ask", firstRun: true, codeWork: "todo", openAtOnce: 3, ticketQuiet: [], createdAt: Date.now() });
   }
   ws.send(JSON.stringify({ type: "ack", id: f.id }));
   botLists(ws);

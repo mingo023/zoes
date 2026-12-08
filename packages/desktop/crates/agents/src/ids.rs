@@ -13,8 +13,6 @@ pub(super) const AUTO: &str = "auto-";
 pub(super) const BOARD: &str = "board-";
 pub(super) const BOARD_PREPARE: &str = "board-prepare-";
 pub(super) const BOARD_MUTATION: &str = "board-mutation-";
-/// Not `team-`, which starts a team's own id.
-pub(super) const TEAM: &str = "teamreq-";
 pub(super) const BOT: &str = "botreq-";
 pub(super) const PROMPT: &str = "prompt-";
 pub(super) const COMMANDS: &str = "commands-";
@@ -64,10 +62,6 @@ pub(super) fn host_id() -> String {
 
 pub(super) fn queue_id() -> String {
     format!("{QUEUE}{}", NEXT.fetch_add(1, Ordering::Relaxed))
-}
-
-pub(super) fn team_request_id() -> String {
-    format!("{TEAM}{}", NEXT.fetch_add(1, Ordering::Relaxed))
 }
 
 pub(super) fn bot_request_id() -> String {

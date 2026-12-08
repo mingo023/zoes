@@ -4,12 +4,20 @@ use gpui_kit::*;
 use std::path::PathBuf;
 use theme::*;
 
+mod bot_face;
 pub mod ease;
 pub mod nested_scroll;
 mod scramble;
+mod segmented_control;
+mod source_chip;
 mod status_pill;
+mod switch;
+pub use bot_face::{Eyes, Face, FaceTone, Light, bot_face};
 pub use scramble::{scramble, scramble_duration};
+pub use segmented_control::segmented_control;
+pub use source_chip::source_chip;
 pub use status_pill::{StatusMark, status_pill};
+pub use switch::switch;
 
 pub fn shadow(color: impl Into<Hsla>, y: f32, blur: f32) -> BoxShadow {
     BoxShadow { color: color.into(), offset: point(px(0.), px(y)), blur_radius: px(blur), spread_radius: px(0.), inset: false }
@@ -738,14 +746,6 @@ pub fn session_row(
         .child(session_title(title))
         .children(session_notice(notice))
         .child(session_foot(id, branch, state, stats))
-}
-
-/// A bot's card: a session card's lead line and when, then one line of what it is doing, with no foot. The line starts
-/// under the bot's name, past the lead's chevron, face and gaps (chevron 20 + gap 6 + face 20 + margin 6 + gap 6).
-pub fn bot_row(id: impl Into<ElementId>, selected: bool, lead: impl IntoElement, when: impl IntoElement, line: String, state: Option<State>) -> Stateful<Div> {
-    session_card(id.into(), selected, state)
-        .child(session_line().h(px(20.)).child(div().flex_1().min_w_0().flex().child(lead)).child(session_when(when)))
-        .child(div().pl(px(58.)).truncate().text_size(px(12.)).line_height(px(16.)).text_color(TEXT_2).child(line))
 }
 
 /// A pinned session's card: a pin before its title in place of the agent line.
