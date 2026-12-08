@@ -45,7 +45,7 @@ const RICH_FILE: &str = "/repo/docs/Parser notes.pdf";
 /// The team `.ui-review/fixture/fixture.ts` runs on app-android with FIXTURE_BOTS.
 const BOTS_TEAM: &str = "team-android";
 
-const STEPS: [(&str, Step); 432] = [
+const STEPS: [(&str, Step); 434] = [
     ("session", session),
     ("chat", chat_session),
     ("delegate", |d, window, cx| {
@@ -728,6 +728,14 @@ const STEPS: [(&str, Step); 432] = [
         d.agents.ports.clear();
         d.side_panel.show(store::SideTab::Ports, true);
         cx.notify();
+    }),
+    ("open-worktree-in", |d, window, cx| d.open_worktree_in(&crate::actions::OpenWorktreeIn, window, cx)),
+    // A right-click on the side panel's first row, which holds the session on screen.
+    ("side-panel-row-menu", |d, window, cx| {
+        d.side_panel.show(store::SideTab::Sessions, true);
+        let Some(id) = d.session().map(str::to_string) else { return };
+        let menu = crate::desktop::chrome::RowMenu::Session(id);
+        d.on_menu_event(crate::sidebar::row_menu::MenuEvent::Context(menu, point(px(1200.), px(150.))), window, cx);
     }),
     // FIXTURE_BOTS's second team: app-ios's PM, on the Local worktree it shares with a plain session waiting on the user.
     ("bots-pm-b", |d, window, cx| d.focus_agent("ios-pm", window, cx)),

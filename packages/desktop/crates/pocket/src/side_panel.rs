@@ -29,6 +29,8 @@ pub(crate) struct SidePanel {
     /// How open it is, 0 to 1.
     glide: Glide,
     folded: HashSet<Group>,
+    /// The group last folded or unfolded, whose chevron turns; the others' are drawn where they rest.
+    turned: Option<Group>,
     search: Entity<InputState>,
     list: ListState,
     /// The lines the list draws from.
@@ -50,6 +52,7 @@ impl SidePanel {
             shown,
             glide: Glide::from(if shown.open { 1. } else { 0. }).response(RESPONSE),
             folded: HashSet::new(),
+            turned: None,
             search,
             list: ListState::new(0, ListAlignment::Top, px(200.)),
             entries: Vec::new(),
@@ -74,6 +77,7 @@ impl SidePanel {
     }
 
     fn fold(&mut self, group: Group) {
+        self.turned = Some(group);
         if !self.folded.remove(&group) {
             self.folded.insert(group);
         }
