@@ -527,7 +527,7 @@ impl Desktop {
         let agent_name = self.agent_name(&s.provider);
         let repo = self.repos.get(&s.cwd);
         let projects = self.projects(cx);
-        let (added, removed) = repo.map(|r| r.totals()).unwrap_or_default();
+        let (added, removed) = repo.map(|r| r.totals).unwrap_or_default();
         let timeline = self.agents.timelines.get(id).map(Vec::as_slice).unwrap_or_default();
         let source = Source {
             agent: s.id.clone(),

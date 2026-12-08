@@ -534,7 +534,7 @@ impl Desktop {
                 } else {
                     None
                 };
-                let diff = self.repos.get(key).filter(|r| !r.files.is_empty()).map(|r| r.totals());
+                let diff = self.repos.get(key).filter(|r| !r.files.is_empty()).map(|r| r.totals);
                 TreeFrame { diff, sub, ..base(row.label.clone(), state, mark, self.agents.names_offered(), true) }
             }
             Kind::Own | Kind::Local => {

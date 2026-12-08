@@ -30,7 +30,7 @@ impl Desktop {
             .into_iter()
             .map(|c| {
                 let repo = self.repos.get(&c.cwd);
-                let (added, removed) = repo.map(|r| r.totals()).unwrap_or_default();
+                let (added, removed) = repo.map(|r| r.totals).unwrap_or_default();
                 let branch = branch_of(&c.cwd, &trees).map(str::to_string).or_else(|| repo.map(|r| r.branch.clone())).unwrap_or_default();
                 Row {
                     selected: selected == Some(c.id.as_str()),
