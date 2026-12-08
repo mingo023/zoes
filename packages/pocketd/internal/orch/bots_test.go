@@ -525,3 +525,39 @@ func TestAnEndedHomeChatMovesItsQueuedHandOffsToTheNextHome(t *testing.T) {
 		return ts[0].Status == TaskCompleted && ts[0].Summary == "Login form passes"
 	})
 }
+
+// A queued message that a Home chat's end moved to the next Home is found again there, as an entry of the next Home,
+// whether that chat was busy or idle.
+func TestAMovedQueueEntryIsFoundAgainWhereItWent(t *testing.T) {
+	for _, status := range []string{"working", "done"} {
+		t.Run(status, func(t *testing.T) {
+			e, s, f, k := homeEngine(t)
+			putSession(t, s, Session{ID: "home-qa2", Agent: "claude", Access: "full", Status: status, Project: "/r", Cwd: "/r"})
+			k.Summary(proto.AgentSummary{ID: "home-qa", Provider: "claude", Status: "working"})
+			k.Flush()
+			r, err := e.Dispatch(NewCommand("w1", CmdMessageSend, "home-qa", SendPayload{Text: "Ticket #42 was merged.", Mode: "queue", Origin: OriginTicket}))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var sent struct{ EntryID string }
+			json.Unmarshal(r.Result, &sent)
+			if _, _, ok := s.Moved(sent.EntryID); ok {
+				t.Fatal("an entry still in its chat counts as moved")
+			}
+			if _, err := e.Dispatch(NewCommand("", CmdHomeMove, "home-qa", TaskPayload{ChildID: "home-qa2"})); err != nil {
+				t.Fatal(err)
+			}
+			waitFor(t, func() bool { _, _, ok := s.Moved(sent.EntryID); return ok })
+			session, entry, _ := s.Moved(sent.EntryID)
+			if session != "home-qa2" || entry != sent.EntryID+"@home-qa2" {
+				t.Fatalf("moved to %q as entry %q, want home-qa2 as %s@home-qa2", session, entry, sent.EntryID)
+			}
+			if q, _ := s.Queue("home-qa", false); len(q) != 1 || q[0].State != EntryCancelled {
+				t.Fatalf("queue of the old Home = %+v, want its entry cancelled", q)
+			}
+			if status == "done" {
+				waitFor(t, func() bool { return len(turnStarts(f, "home-qa2")) == 1 })
+			}
+		})
+	}
+}

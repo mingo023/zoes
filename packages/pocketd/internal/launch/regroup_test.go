@@ -53,3 +53,27 @@ func TestABotAddedToAGroupIsToldItsFolderOnItsNextTurn(t *testing.T) {
 	}
 	b.Regrouped(nil) // nobody touched: nothing to do, no store read
 }
+
+// A bot whose session is live hears on its next turn that another bot now takes its hand-offs, and only that.
+func TestASenderIsToldOnItsNextTurnThatABotNowTakesItsHandOffs(t *testing.T) {
+	b, s := storeBots(t)
+	pm := mustBot(t, s, botstore.Bot{Name: "PM", Access: "auto"})
+	qa := mustBot(t, s, botstore.Bot{Name: "QA", Access: "auto"})
+	_, run := launched(t, b, s, &bots.Bot{ID: pm.ID}, "auto")
+	if err := s.Bind(run.ID, "t1", "a1"); err != nil {
+		t.Fatal(err)
+	}
+	rules := []botstore.BotWake{{From: pm.ID, About: "failing tests", AnswerWithinHours: 24, Enabled: true}}
+	if _, err := s.UpdateBot(qa.ID, botstore.BotPatch{BotWakes: &rules}); err != nil {
+		t.Fatal(err)
+	}
+	b.Regrouped([]string{pm.ID})
+
+	got := b.TurnPrefix("t1")
+	if !strings.HasPrefix(got, "Your instructions changed since this chat started:") || !strings.Contains(got, "- QA takes: failing tests") {
+		t.Fatalf("told %q", got)
+	}
+	if strings.Contains(got, "## Rules for every bot") {
+		t.Fatalf("told what didn't change: %q", got)
+	}
+}

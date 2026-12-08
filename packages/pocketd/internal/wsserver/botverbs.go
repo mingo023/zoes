@@ -203,7 +203,7 @@ func (s *Server) updateBot(m proto.ClientMessage) error {
 	}
 	patch := botstore.BotPatch{Name: p.Name, Model: p.Model, Effort: p.Effort, Access: p.Access,
 		GitHubIdentity: p.GitHubIdentity, Avatar: p.Avatar, Tools: p.Tools, DisallowedTools: p.DisallowedTools,
-		Askers: p.Askers, Paused: p.Paused, CodeWork: p.CodeWork, OpenAtOnce: p.OpenAtOnce, QuietTicketChanges: p.TicketQuiet}
+		Askers: p.Askers, Paused: p.Paused, CodeWork: p.CodeWork, OpenAtOnce: p.OpenAtOnce, QuietTicketChanges: p.TicketQuiet, TicketOnlyFound: p.TicketOnlyFound, BotWakes: storeBotWakes(p.BotWakes)}
 	if p.AllTools {
 		every := []string(nil) // a pointer to no list: every built-in tool
 		patch.Tools = &every
@@ -215,8 +215,38 @@ func (s *Server) updateBot(m proto.ClientMessage) error {
 		}
 		patch.Project = &id
 	}
-	_, err := s.Bots.UpdateBot(m.BotID, patch)
-	return err
+	var old botstore.Bot
+	if p.BotWakes != nil || p.Name != nil {
+		old, _ = s.Bots.Bot(m.BotID)
+	}
+	b, err := s.Bots.UpdateBot(m.BotID, patch)
+	if err != nil {
+		return err
+	}
+	if p.BotWakes != nil || b.Name != old.Name {
+		s.regrouped(ruleSenders(old, b))
+	}
+	return nil
+}
+
+// ruleSenders are the bots a change to bot after, from before, tells something new: each sender whose hand-off rule
+// was added, removed or edited, and every sender of the rules it has when its name changed, once. A sender's
+// instructions name the bot that takes its hand-offs.
+func ruleSenders(before, after botstore.Bot) []string {
+	renamed := before.Name != after.Name
+	var out []string
+	for _, w := range before.BotWakes {
+		if renamed || !slices.Contains(after.BotWakes, w) {
+			out = append(out, w.From)
+		}
+	}
+	for _, w := range after.BotWakes {
+		if renamed || !slices.Contains(before.BotWakes, w) {
+			out = append(out, w.From)
+		}
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
 }
 
 // projectID is the id of the listed project at path, "" for no project; a path not listed is errUnknownProject.
@@ -258,10 +288,10 @@ func (c *conn) botFile(m proto.ClientMessage, f botstore.BotFile, err error) {
 }
 
 // deleteBot deletes bot id and its folder, then its connector secrets (read before, since its rows cascade and the
-// keyring does not; a refused delete keeps them); then the live members of the groups it was in hear that their
-// roster changed.
+// keyring does not; a refused delete keeps them); then the live members of the groups it was in, and the
+// senders of its hand-off rules, hear that their instructions changed.
 func (s *Server) deleteBot(id string) error {
-	mates, err := groupMates(s.Bots, id)
+	audience, err := deletionAudience(s.Bots, id)
 	if err != nil {
 		return err
 	}
@@ -276,8 +306,26 @@ func (s *Server) deleteBot(id string) error {
 		return err
 	}
 	s.forgetConnectorSecrets(id, cs)
-	s.regrouped(mates)
+	s.regrouped(audience)
 	return nil
+}
+
+// deletionAudience are the bots told that bot id is gone: its group mates, and the senders of the hand-off rules it has,
+// whose instructions name it.
+func deletionAudience(store *botstore.Store, id string) ([]string, error) {
+	out, err := groupMates(store, id)
+	if err != nil {
+		return nil, err
+	}
+	b, err := store.Bot(id)
+	if err != nil {
+		return nil, err
+	}
+	for _, w := range b.BotWakes {
+		out = append(out, w.From)
+	}
+	slices.Sort(out)
+	return slices.Compact(out), nil
 }
 
 // groupMates are the other members of every group bot id is in, each once, sorted.

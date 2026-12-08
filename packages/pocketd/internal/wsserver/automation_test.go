@@ -201,4 +201,64 @@ func TestANewAutomationCanBeABotsWakeButNotOneOfABotThatIsGone(t *testing.T) {
 	if edited, _ := autos.Automation(all[0].ID); edited.BotID != bot.ID {
 		t.Fatalf("an edit retargeted the wake to %q", edited.BotID)
 	}
+	p.send(`{"type":"automation.save","id":"s4","automation":{"id":` + q(all[0].ID) + `,"resultsTo":"home","onlyWhenFound":true,` + form + `}}`)
+	if m := p.answer("s4"); m["type"] != "ack" {
+		t.Fatalf("results: %v", m)
+	}
+	if edited, _ := autos.Automation(all[0].ID); edited.ResultsTo != proto.ResultsHome || !edited.OnlyWhenFound {
+		t.Fatalf("the wake reports to %q, only when found %v", edited.ResultsTo, edited.OnlyWhenFound)
+	}
+	p.send(`{"type":"automation.save","id":"s5","automation":{"resultsTo":"home",` + form + `}}`)
+	if m := p.answer("s5"); m["type"] != "error" {
+		t.Fatalf("a Home chat for an automation of no bot: %v", m)
+	}
+}
+
+// The owner adds a webhook wake from the desktop: the form can't say it is one, so a new schedule of kind webhook makes it.
+func TestANewWebhookWakeGetsItsAddressAndAnEditKeepsIt(t *testing.T) {
+	var autos *automation.Store
+	var bot botstore.Bot
+	project := t.TempDir()
+	_, _, p := local(t, peer.OwnerOf(1), func(s *Server) {
+		db := dbtest.Open(t, filepath.Join(t.TempDir(), "pocketd.db"))
+		reg, err := registry.Open(db)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := reg.AddProject(project, nil); err != nil {
+			t.Fatal(err)
+		}
+		tickets, err := board.Open(db, reg.Load)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if autos, err = automation.Open(db, reg.Load); err != nil {
+			t.Fatal(err)
+		}
+		bots := botstore.Open(db, filepath.Join(t.TempDir(), "state"), func(string) error { return nil })
+		if bot, err = bots.CreateBot(botstore.Bot{Name: "CI Watch"}, []byte("soul"), nil, 1); err != nil {
+			t.Fatal(err)
+		}
+		s.Board, s.Automations, s.Registry, s.Bots = tickets, autos, reg, bots
+		s.Scheduler = &automation.Scheduler{Store: autos, Now: time.Now}
+		s.Projects = func() []proto.Project { return []proto.Project{{Path: project}} }
+	})
+	p.send(helloWithBoardAndAutomations)
+	form := `"provider":"claude","name":"Webhook","prompt":"Check CI.","enabled":true,"schedule":{"kind":"webhook"},"folder":` + q(project)
+	p.send(`{"type":"automation.save","id":"w1","automation":{"botId":` + q(bot.ID) + `,"resultsTo":"home","onlyWhenFound":true,` + form + `}}`)
+	if m := p.answer("w1"); m["type"] != "ack" {
+		t.Fatalf("save: %v", m)
+	}
+	all, _ := autos.Snapshot()
+	if len(all) != 1 || !all[0].Webhook || all[0].WebhookToken == "" || all[0].BotID != bot.ID {
+		t.Fatalf("automations = %+v, want one webhook wake of %s with its token", all, bot.ID)
+	}
+	token := all[0].WebhookToken
+	p.send(`{"type":"automation.save","id":"w2","automation":{"id":` + q(all[0].ID) + `,"resultsTo":"new",` + form + `}}`)
+	if m := p.answer("w2"); m["type"] != "ack" {
+		t.Fatalf("edit: %v", m)
+	}
+	if edited, _ := autos.Automation(all[0].ID); !edited.Webhook || edited.WebhookToken != token || edited.ResultsTo != proto.ResultsNew {
+		t.Fatalf("an edit changed the webhook: %+v", edited)
+	}
 }

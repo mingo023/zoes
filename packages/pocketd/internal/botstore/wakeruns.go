@@ -61,6 +61,15 @@ func (s *Store) EndWakeRun(id string, ended int64, outcome, summary string) erro
 	})
 }
 
+// RebindWakeRun points an open run at the queue entry of another chat, where a Home chat that ended sent its turn.
+// The entry is that chat's, so the turn is looked for there from its start.
+func (s *Store) RebindWakeRun(id, agent, entry string) error {
+	return s.change(func() error {
+		_, err := s.db.Exec(`UPDATE bot_wake_runs SET agent_id = ?, turn_entry = ?, turn_after = 0 WHERE id = ? AND ended_at = 0`, agent, entry, id)
+		return err
+	})
+}
+
 // WakeRuns is bot id's wake runs, newest first.
 func (s *Store) WakeRuns(id string) ([]WakeRun, error) {
 	return s.wakeRuns(`bot_id = ?`, id)

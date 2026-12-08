@@ -21,6 +21,15 @@
       "openAtOnce": 3,
       "ticketQuiet": [
         "closed"
+      ],
+      "ticketOnlyFound": true,
+      "botWakes": [
+        {
+          "from": "bot-2",
+          "about": "a test that fails after a bump",
+          "answerWithinHours": 24,
+          "enabled": true
+        }
       ]
     },
     {

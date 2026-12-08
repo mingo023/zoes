@@ -68,8 +68,8 @@ func groupB() []Tool {
 		{Name: "schedule_task", Group: "B",
 			Description: "Create or update a schedule: an Automation that runs a prompt on a schedule or a local webhook. Bound to a session, it posts there. enabled false pauses it. " +
 				"From a bot, it runs as that bot (or as bot, any bot on the host) and is saved paused until the user turns it on; a bot changes only the schedules it made.",
-			Schema: `{"type":"object","required":["prompt"],"properties":{"id":{"type":"string"},"name":{"type":"string"},"prompt":{"type":"string"},"agent":{"type":"string"},"schedule":{"type":"object","required":["kind"],"properties":{"kind":{"type":"string","enum":["days","interval"]},"days":{"type":"array","items":{"type":"integer","minimum":0,"maximum":6},"description":"days only: 0 is Sunday, 6 is Saturday."},"time":{"type":"string","description":"days only: HH:MM, 24-hour, this Mac's local time."},"everyMin":{"type":"integer","minimum":5,"maximum":10080,"description":"interval only: minutes between runs."}},"description":"days: on the listed days of the week at time. interval: every everyMin minutes. Leave it out only with webhook true."},` +
-				`"bindToThisSession":{"type":"boolean"},"webhook":{"type":"boolean"},"webhookSecret":{"type":"string"},"enabled":{"type":"boolean"},` +
+			Schema: `{"type":"object","required":["prompt"],"properties":{"id":{"type":"string"},"name":{"type":"string"},"prompt":{"type":"string"},"agent":{"type":"string"},"schedule":{"type":"object","required":["kind"],"properties":{"kind":{"type":"string","enum":["days","interval"]},"days":{"type":"array","items":{"type":"integer","minimum":0,"maximum":6},"description":"days only: 0 is Sunday, 6 is Saturday."},"time":{"type":"string","description":"days only: HH:MM, 24-hour, in timeZone, else this Mac's local time."},"everyMin":{"type":"integer","minimum":5,"maximum":10080,"description":"interval only: minutes between runs."}},"description":"days: on the listed days of the week at time. interval: every everyMin minutes. Leave it out only with webhook true."},` +
+				`"timeZone":{"type":"string","description":"days only: the IANA zone time is in, such as Asia/Ho_Chi_Minh; omitted keeps the one it has, else this Mac's."},"bindToThisSession":{"type":"boolean"},"webhook":{"type":"boolean"},"webhookSecret":{"type":"string"},"enabled":{"type":"boolean"},` +
 				`"bot":{"type":"string","description":"Bots only: the name of any bot on this host (list_bots names them), to run the schedule as; omitted runs it as you."}}}`,
 			Run: scheduleTask},
 		{Name: "list_scheduled_tasks", Group: "B",
@@ -365,6 +365,7 @@ func scheduleTask(ctx context.Context, c *Call) (any, error) {
 		Prompt        string          `json:"prompt"`
 		Agent         string          `json:"agent"`
 		Schedule      *proto.Schedule `json:"schedule"`
+		TimeZone      string          `json:"timeZone"`
 		Bind          bool            `json:"bindToThisSession"`
 		Webhook       bool            `json:"webhook"`
 		WebhookSecret string          `json:"webhookSecret"`
@@ -419,6 +420,9 @@ func scheduleTask(ctx context.Context, c *Call) (any, error) {
 	if p.Schedule != nil {
 		a.Schedule = *p.Schedule
 	}
+	if p.TimeZone != "" {
+		a.TimeZone = p.TimeZone
+	}
 	if p.Bind {
 		a.Bound = c.Caller.ID
 	}
@@ -428,6 +432,10 @@ func scheduleTask(ctx context.Context, c *Call) (any, error) {
 		if a.Schedule.Kind == "" {
 			a.Schedule = proto.Schedule{Kind: "webhook"}
 		}
+	}
+	// Only days have a clock: the zone an earlier days schedule had goes with it, but one asked for beside an interval is refused.
+	if p.TimeZone == "" && a.Schedule.Kind != "days" {
+		a.TimeZone = ""
 	}
 	if p.Enabled != nil {
 		a.Enabled = *p.Enabled

@@ -22,6 +22,15 @@ export type CodeWork = typeof CodeWork.Type;
 export const TicketWake = Schema.Literal("merged", "failed", "closed");
 export type TicketWake = typeof TicketWake.Type;
 
+/** A bot's rule for taking hand-offs: the bot `from` hands it work `about`, and wants an answer within `answerWithinHours`. */
+export const BotWake = Schema.Struct({
+  from: Schema.String,
+  about: Schema.String,
+  answerWithinHours: Schema.Int,
+  enabled: Schema.Boolean,
+});
+export type BotWake = typeof BotWake.Type;
+
 /**
  * A bot: a named agent with its own soul, memory and mode. `project` is the project's path, absent for a bot of no
  * project. `access` is its mode (ask, edits, auto, full), a plain string so a mode added later never breaks a decode.
@@ -51,6 +60,10 @@ export const BotInfo = Schema.Struct({
   openAtOnce: Schema.optional(Schema.Int),
   /** The changes to a ticket it filed that don't wake it. */
   ticketQuiet: Schema.optional(Schema.Array(TicketWake)),
+  /** The ticket wake keeps a run that found nothing out of the Home chat. */
+  ticketOnlyFound: Schema.optional(Schema.Boolean),
+  /** The bots whose hand-offs it takes. */
+  botWakes: Schema.optional(Schema.Array(BotWake)),
 });
 export type BotInfo = typeof BotInfo.Type;
 
@@ -101,6 +114,9 @@ export const BotPatch = Schema.Struct({
   codeWork: Schema.optional(CodeWork),
   openAtOnce: Schema.optional(Schema.Int.pipe(Schema.between(1, 12))),
   ticketQuiet: Schema.optional(Schema.Array(TicketWake)),
+  ticketOnlyFound: Schema.optional(Schema.Boolean),
+  /** Replaces the whole list of hand-off rules. */
+  botWakes: Schema.optional(Schema.Array(BotWake)),
 });
 export type BotPatch = typeof BotPatch.Type;
 

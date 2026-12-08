@@ -13,6 +13,7 @@ import (
 
 const (
 	maxSummaryPolls = 3
+	movedWait       = 5 * time.Second
 	defaultTick     = 10 * time.Second
 	defaultPoll     = time.Second
 	// reattachWait is how long after a restart an agent may be missing while
@@ -38,8 +39,15 @@ type Scheduler struct {
 	// when that session is gone or runs with broader access, and the run starts a new one.
 	// after is the session's timeline seq before the prompt went in, and entry its queue entry when it queued behind others.
 	Post func(runID string, a proto.Automation) (res launch.Result, after int64, entry string, ok bool)
+	// Home puts the prompt of a bot's automation that reports to its Home chat there, as Post does for a session.
+	Home func(runID string, a proto.Automation) (res launch.Result, after int64, entry string, ok bool)
 	// Turn follows a posted run's own turn, as TurnWatcher finds it, not the session's earlier ones.
 	Turn func(after int64, prompt, entry string) Watcher
+	// Moved is where a Home chat's end sent a queued entry on: the chat that took it over and its entry there. ok is
+	// false while it is nowhere, as when its message was removed.
+	Moved func(entry string) (agent, queued string, ok bool)
+	// MovedWait is how long a removed entry is looked for before its run is cancelled; zero means 5 seconds.
+	MovedWait time.Duration
 	// OnFinish runs once a run has finished, with it as stored.
 	OnFinish func(proto.Run)
 
@@ -96,7 +104,7 @@ func (s *Scheduler) Resume() {
 	for _, r := range runs {
 		if (r.Status == "running" || r.Status == "waiting") && r.AgentID != "" {
 			watch := s.Watch
-			if r.TurnAfter > 0 {
+			if r.TurnAfter > 0 || r.TurnPrompt != "" || r.TurnEntry != "" {
 				watch = s.Turn(r.TurnAfter, r.TurnPrompt, r.TurnEntry)
 			}
 			go s.observe(r.ID, watch, true, reattachWait)
@@ -114,6 +122,12 @@ func (s *Scheduler) launch(run proto.Run, a proto.Automation) {
 	if a.Bound != "" && a.BotID == "" && s.Post != nil {
 		if res, after, entry, posted = s.Post(run.ID, a); posted {
 			prompt = a.Prompt
+			watch = s.Turn(after, prompt, entry)
+		}
+	}
+	if a.BotID != "" && a.ResultsTo == proto.ResultsHome && s.Home != nil {
+		if res, after, entry, posted = s.Home(run.ID, a); posted {
+			prompt = Prompt(a)
 			watch = s.Turn(after, prompt, entry)
 		}
 	}
@@ -146,6 +160,7 @@ func (s *Scheduler) launch(run proto.Run, a proto.Automation) {
 func (s *Scheduler) observe(runID string, watch Watcher, worked bool, absentWait time.Duration) {
 	began := s.Now()
 	summaryPolls := 0
+	removedPolls := 0
 	tick := time.NewTicker(cmp.Or(s.Poll, defaultPoll))
 	defer tick.Stop()
 	for ; ; <-tick.C {
@@ -162,6 +177,19 @@ func (s *Scheduler) observe(runID string, watch Watcher, worked bool, absentWait
 		if !changed {
 			continue
 		}
+		if next.Status == "cancelled" && r.TurnEntry != "" && s.Moved != nil && s.Turn != nil {
+			if agent, entry, ok := s.Moved(r.TurnEntry); ok {
+				s.Store.Update(runID, func(r *proto.Run) { r.AgentID, r.TurnEntry, r.TurnAfter = agent, entry, 0 })
+				watch, began, worked, removedPolls = s.Turn(0, r.TurnPrompt, entry), s.Now(), false, 0
+				continue
+			}
+			if seen.Cancel != "" {
+				// The resend lands a moment after the entry is withdrawn.
+				if removedPolls++; time.Duration(removedPolls)*cmp.Or(s.Poll, defaultPoll) < cmp.Or(s.MovedWait, movedWait) {
+					continue
+				}
+			}
+		}
 		// The transcript is read after the turn ends, so its last text can lag the status.
 		if next.Status == "succeeded" && next.Summary == "" && summaryPolls < maxSummaryPolls {
 			summaryPolls++
@@ -170,8 +198,14 @@ func (s *Scheduler) observe(runID string, watch Watcher, worked bool, absentWait
 		if finished(next.Status) {
 			next.FinishedAt = s.Now().UnixMilli()
 		}
+		quiet := false
+		if a, ok := s.Store.Automation(r.AutomationID); ok && a.OnlyWhenFound && next.Status == "succeeded" {
+			if quiet, next.Summary = Quiet(next.Summary); !quiet {
+				next.Summary = seen.Summary
+			}
+		}
 		err := s.Store.Update(runID, func(r *proto.Run) {
-			r.Status, r.Why, r.Summary, r.FinishedAt = next.Status, next.Why, next.Summary, next.FinishedAt
+			r.Status, r.Why, r.Summary, r.FinishedAt, r.Quiet = next.Status, next.Why, next.Summary, next.FinishedAt, quiet
 		})
 		if err != nil {
 			log.Printf("automations: run %s: %v", runID, err)

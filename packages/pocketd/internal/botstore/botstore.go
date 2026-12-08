@@ -59,8 +59,12 @@ type Bot struct {
 	CodeWork                                       string // where a ticket it files lands: never | todo | queued
 	OpenAtOnce                                     int    // the most open tickets it may have filed
 	QuietTicketChanges                             []string
-	CreatedAt                                      int64
-	Position                                       int
+	// TicketOnlyFound keeps a ticket wake that found nothing out of the Home chat: its run ends quiet.
+	TicketOnlyFound bool
+	// BotWakes are the bots whose hand-offs it takes, one rule per sender.
+	BotWakes  []BotWake
+	CreatedAt int64
+	Position  int
 }
 
 // The code work settings: a bot that never files tickets, or files them into To do or Queued.
@@ -254,14 +258,14 @@ func readTools(s sql.NullString) ([]string, error) {
 	return l, json.Unmarshal([]byte(s.String), &l)
 }
 
-const botCols = `b.id, b.name, b.host, COALESCE(b.project_id, ''), b.template, b.template_key, COALESCE(b.model, ''), b.effort, b.tools, b.disallowed_tools, b.access, COALESCE(b.github_identity, ''), b.askers, b.avatar, b.paused, b.first_run, b.terminal, b.look_around, b.tidy_up, b.code_work, b.open_at_once, b.ticket_quiet, b.created_at, b.position`
+const botCols = `b.id, b.name, b.host, COALESCE(b.project_id, ''), b.template, b.template_key, COALESCE(b.model, ''), b.effort, b.tools, b.disallowed_tools, b.access, COALESCE(b.github_identity, ''), b.askers, b.avatar, b.paused, b.first_run, b.terminal, b.look_around, b.tidy_up, b.code_work, b.open_at_once, b.ticket_quiet, b.ticket_only_found, b.bot_wakes, b.created_at, b.position`
 
 func scanBot(row scanner) (Bot, error) {
 	var b Bot
 	var tools sql.NullString
-	var disallowed, askers, ticketQuiet string
+	var disallowed, askers, ticketQuiet, botWakes string
 	err := row.Scan(&b.ID, &b.Name, &b.Host, &b.Project, &b.Template, &b.TemplateKey, &b.Model, &b.Effort, &tools, &disallowed,
-		&b.Access, &b.GitHubIdentity, &askers, &b.Avatar, &b.Paused, &b.FirstRun, &b.Terminal, &b.LookAround, &b.TidyUp, &b.CodeWork, &b.OpenAtOnce, &ticketQuiet, &b.CreatedAt, &b.Position)
+		&b.Access, &b.GitHubIdentity, &askers, &b.Avatar, &b.Paused, &b.FirstRun, &b.Terminal, &b.LookAround, &b.TidyUp, &b.CodeWork, &b.OpenAtOnce, &ticketQuiet, &b.TicketOnlyFound, &botWakes, &b.CreatedAt, &b.Position)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Bot{}, ErrUnknown
 	}
@@ -278,6 +282,9 @@ func scanBot(row scanner) (Bot, error) {
 		return Bot{}, err
 	}
 	if b.QuietTicketChanges, err = readList(ticketQuiet); err != nil {
+		return Bot{}, err
+	}
+	if b.BotWakes, err = readBotWakes(botWakes); err != nil {
 		return Bot{}, err
 	}
 	return b, nil
@@ -404,8 +411,10 @@ func (s *Store) DeleteBot(id string) error {
 		if err := s.trashDir(BotDir(s.state, id)); err != nil {
 			return err
 		}
-		_, err := s.db.Exec(`DELETE FROM bots WHERE id = ?`, id)
-		return err
+		if _, err := s.db.Exec(`DELETE FROM bots WHERE id = ?`, id); err != nil {
+			return err
+		}
+		return s.dropRulesFrom(id)
 	})
 }
 

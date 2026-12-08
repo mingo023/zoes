@@ -56,6 +56,34 @@ func TestBotUpdateWithAllToolsClearsTheToolList(t *testing.T) {
 	}
 }
 
+// botWakes replaces the bot's hand-off rules; a rule for a bot that isn't here or for the bot itself is refused.
+func TestBotUpdateSetsTheHandOffRulesAndRefusesOnesItCannotKeep(t *testing.T) {
+	h := newBotsHost(t)
+	h.ask("c1", map[string]any{"type": "bot.create", "name": "CI Watch"})
+	h.ask("c2", map[string]any{"type": "bot.create", "name": "Dep Review"})
+	ci, dep := h.bot("CI Watch"), h.bot("Dep Review")
+	rule := func(from string) map[string]any {
+		return map[string]any{"botWakes": []map[string]any{{"from": from, "about": "a failing test", "answerWithinHours": 24, "enabled": true}}}
+	}
+	if m := h.ask("u1", map[string]any{"type": "bot.update", "botId": ci.ID, "patch": rule(dep.ID)}); m["type"] != "ack" {
+		t.Fatalf("a rule = %v", m)
+	}
+	if got := h.bot("CI Watch").BotWakes; len(got) != 1 || got[0].From != dep.ID || !got[0].Enabled || got[0].AnswerWithinHours != 24 {
+		t.Fatalf("rules = %+v", got)
+	}
+	for _, from := range []string{ci.ID, "bot_gone"} {
+		if m := h.ask("u2", map[string]any{"type": "bot.update", "botId": ci.ID, "patch": rule(from)}); m["type"] != "error" {
+			t.Fatalf("a rule from %s = %v", from, m)
+		}
+	}
+	if m := h.ask("u3", map[string]any{"type": "bot.update", "botId": ci.ID, "patch": map[string]any{"botWakes": []any{}}}); m["type"] != "ack" {
+		t.Fatalf("no rules = %v", m)
+	}
+	if got := h.bot("CI Watch").BotWakes; len(got) != 0 {
+		t.Fatalf("rules = %+v", got)
+	}
+}
+
 // A bot made from a one-member template takes that member's soul (after the job), skills, model, access and tools;
 // a template of more members is provenance only.
 func TestABotFromAOneMemberTemplateTakesItsMembersSoulSkillsAndSettings(t *testing.T) {
@@ -362,5 +390,49 @@ func TestADeletedBotsGroupMatesAreTheOtherMembersOfItsGroups(t *testing.T) {
 	}
 	if got, _ := groupMates(h.store, h.bot("Alone").ID); len(got) != 0 {
 		t.Fatalf("a bot in no group has mates %v", got)
+	}
+}
+
+func TestOnlyTheSendersOfARuleThatChangedOrWhoseRecipientWasRenamedHearOfIt(t *testing.T) {
+	a := botstore.BotWake{From: "bot_a", About: "tests", AnswerWithinHours: 24, Enabled: true}
+	b := botstore.BotWake{From: "bot_b", About: "docs", AnswerWithinHours: 24, Enabled: true}
+	off := b
+	off.Enabled = false
+	bot := func(name string, rules ...botstore.BotWake) botstore.Bot {
+		return botstore.Bot{Name: name, BotWakes: rules}
+	}
+	if got := ruleSenders(bot("CI", a, b), bot("CI", a, off)); !slices.Equal(got, []string{"bot_b"}) {
+		t.Fatalf("a rule turned off told %v", got)
+	}
+	if got := ruleSenders(bot("CI"), bot("CI", b, a)); !slices.Equal(got, []string{"bot_a", "bot_b"}) {
+		t.Fatalf("rules added told %v", got)
+	}
+	if got := ruleSenders(bot("CI", a), bot("CI", a)); len(got) != 0 {
+		t.Fatalf("no change told %v", got)
+	}
+	if got := ruleSenders(bot("CI", a, b), bot("CI Watch", a, b)); !slices.Equal(got, []string{"bot_a", "bot_b"}) {
+		t.Fatalf("a rename told %v", got)
+	}
+}
+
+// A bot's leaving is also news to the senders of its hand-off rules, in a group of its or not.
+func TestADeletedBotsLeavingIsToldToItsGroupMatesAndTheSendersOfItsRules(t *testing.T) {
+	h := newBotsHost(t)
+	for _, name := range []string{"PM", "Dev", "CI Watch", "Alone"} {
+		h.ask(name, map[string]any{"type": "bot.create", "name": name})
+	}
+	pm, dev, ci, alone := h.bot("PM"), h.bot("Dev"), h.bot("CI Watch"), h.bot("Alone")
+	if _, err := h.store.CreateGroup(botstore.Group{Name: "Crew", GitHubIdentity: botstore.IdentityApp}, []string{ci.ID, dev.ID}, 1); err != nil {
+		t.Fatal(err)
+	}
+	rules := []botstore.BotWake{{From: pm.ID, About: "tests", AnswerWithinHours: 24, Enabled: true}, {From: alone.ID, About: "docs", AnswerWithinHours: 24}}
+	if _, err := h.store.UpdateBot(ci.ID, botstore.BotPatch{BotWakes: &rules}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := deletionAudience(h.store, ci.ID)
+	want := []string{dev.ID, pm.ID, alone.ID}
+	slices.Sort(want)
+	if err != nil || !slices.Equal(got, want) {
+		t.Fatalf("told %v, %v; want %v", got, err, want)
 	}
 }

@@ -888,3 +888,47 @@ func TestScheduleTaskRefusesAFolderInNoProjectAndSavesOneInAProject(t *testing.T
 		t.Fatalf("saved %+v", autos)
 	}
 }
+
+func TestScheduleTaskSavesTheTimeZoneItIsGivenAndAnEditWithoutOneKeepsIt(t *testing.T) {
+	repo := filepath.Join(filepath.VolumeName(os.TempDir()), "/repo")
+	db := dbtest.Open(t, filepath.Join(t.TempDir(), "pocketd.db"))
+	tx, err := db.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := registry.Insert(tx, registry.State{Projects: []proto.RegistryProject{{ID: "p1", Path: repo}}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	reg, err := registry.Open(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store, err := automation.Open(db, reg.Load)
+	if err != nil {
+		t.Fatal(err)
+	}
+	parent := proto.AgentSummary{ID: "parent", TerminalID: "t", Provider: "claude", Access: "edits", Status: "working", Cwd: repo, Worktree: "repo", Tree: repo}
+	k := NewToolkit(&host{parent: parent, sched: storeSchedules{store}})
+	call := func(args string) {
+		t.Helper()
+		if out, _ := k.Call(context.Background(), Grant{Terminal: "t"}, "schedule_task", json.RawMessage(args)); out["isError"] == true {
+			t.Fatalf("%s: %v", args, out)
+		}
+	}
+	call(`{"prompt":"nightly tests","schedule":{"kind":"days","days":[1],"time":"09:00"},"timeZone":"Asia/Ho_Chi_Minh"}`)
+	autos, _ := store.Snapshot()
+	if len(autos) != 1 || autos[0].TimeZone != "Asia/Ho_Chi_Minh" {
+		t.Fatalf("saved %+v", autos)
+	}
+	call(`{"id":"` + autos[0].ID + `","name":"Renamed"}`)
+	if autos, _ = store.Snapshot(); autos[0].Name != "Renamed" || autos[0].TimeZone != "Asia/Ho_Chi_Minh" {
+		t.Fatalf("after an edit %+v", autos)
+	}
+	call(`{"id":"` + autos[0].ID + `","schedule":{"kind":"interval","everyMin":60}}`)
+	if autos, _ = store.Snapshot(); autos[0].Schedule.Kind != "interval" || autos[0].TimeZone != "" {
+		t.Fatalf("an interval kept the zone: %+v", autos)
+	}
+}

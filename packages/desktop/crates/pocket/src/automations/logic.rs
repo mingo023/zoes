@@ -274,6 +274,9 @@ mod tests {
             webhook: false,
             webhook_url: String::new(),
             bot_id: String::new(),
+            time_zone: String::new(),
+            results_to: String::new(),
+            only_when_found: false,
         }
     }
 
@@ -291,6 +294,7 @@ mod tests {
             terminal_id: String::new(),
             access: String::new(),
             worktree: String::new(),
+            quiet: false,
         }
     }
 

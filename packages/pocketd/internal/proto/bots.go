@@ -46,6 +46,19 @@ type BotInfo struct {
 	OpenAtOnce int    `json:"openAtOnce,omitempty"`
 	// TicketQuiet are the changes to a ticket it filed that don't wake it, of TicketWakeKinds.
 	TicketQuiet []string `json:"ticketQuiet,omitempty"`
+	// TicketOnlyFound keeps a ticket wake that found nothing out of the Home chat.
+	TicketOnlyFound bool `json:"ticketOnlyFound,omitempty"`
+	// BotWakes are the bots whose hand-offs it takes.
+	BotWakes []BotWake `json:"botWakes,omitempty"`
+}
+
+// BotWake is a bot's rule for taking hand-offs: the bot From hands it work About, and wants an answer within
+// AnswerWithinHours. A rule that is off is kept, and told to no one.
+type BotWake struct {
+	From              string `json:"from"`
+	About             string `json:"about"`
+	AnswerWithinHours int    `json:"answerWithinHours"`
+	Enabled           bool   `json:"enabled"`
 }
 
 // CodeWorks are where a ticket a bot files may land: never filed, To do, or Queued.
@@ -172,6 +185,9 @@ type BotPatch struct {
 	CodeWork        *string   `json:"codeWork,omitempty"`
 	OpenAtOnce      *int      `json:"openAtOnce,omitempty"`
 	TicketQuiet     *[]string `json:"ticketQuiet,omitempty"`
+	TicketOnlyFound *bool     `json:"ticketOnlyFound,omitempty"`
+	// BotWakes replaces the whole list.
+	BotWakes *[]BotWake `json:"botWakes,omitempty"`
 }
 
 // GroupPatch is group.update's change; a nil field stays as it is. Members replaces the list in order. A group's

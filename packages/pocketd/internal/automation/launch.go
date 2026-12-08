@@ -28,7 +28,7 @@ func Spec(a proto.Automation, run string) proto.LaunchSpec {
 		Model:    a.Model,
 		Effort:   a.Effort,
 		Access:   cmp.Or(a.Access, "settings"),
-		Prompt:   a.Prompt,
+		Prompt:   Prompt(a),
 		Chat:     providers.Get(a.Provider).OnlyChats(),
 	}
 	if a.BotID != "" {

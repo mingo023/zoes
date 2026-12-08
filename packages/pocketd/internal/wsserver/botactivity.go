@@ -151,6 +151,7 @@ func (c *conn) readActivity(id string) ([]proto.ActivityEntry, error) {
 	if in.Handoffs, err = c.handoffsOf(id); err != nil {
 		return nil, err
 	}
+	in.Now = time.Now().UnixMilli()
 	return activityEntries(in), nil
 }
 
@@ -176,21 +177,28 @@ func (c *conn) handoffsOf(id string) ([]handoff, error) {
 	if err != nil {
 		return nil, err
 	}
-	names := map[string]string{}
+	names, takers := map[string]string{}, map[string]botstore.Bot{}
 	for _, b := range all {
-		names[b.ID] = b.Name
+		names[b.ID], takers[b.ID] = b.Name, b
 	}
 	out := make([]handoff, 0, len(tasks))
 	for _, t := range tasks {
-		out = append(out, handoff{ID: t.TaskID, To: cmp.Or(names[t.BotID], t.Bot), Title: t.Title, Status: t.Status, Summary: t.Summary, At: t.CreatedAt})
+		h := handoff{ID: t.TaskID, To: cmp.Or(names[t.BotID], t.Bot), Title: t.Title, Status: t.Status, Summary: t.Summary, At: t.CreatedAt}
+		for _, w := range takers[t.BotID].BotWakes {
+			if w.From == id && w.Enabled {
+				h.Due = t.CreatedAt + int64(w.AnswerWithinHours)*time.Hour.Milliseconds()
+			}
+		}
+		out = append(out, h)
 	}
 	return out, nil
 }
 
-// handoff is a job a bot handed to another bot, with how far the other bot got.
+// handoff is a job a bot handed to another bot, with how far the other bot got. Due is when the other bot's rule wants
+// its answer by (unix ms), 0 when no rule does.
 type handoff struct {
 	ID, To, Title, Status, Summary string
-	At                             int64
+	At, Due                        int64
 }
 
 // activityInput is everything a bot's activity is made of.
@@ -202,6 +210,7 @@ type activityInput struct {
 	Runs     []proto.Run
 	Wakes    []botstore.WakeRun
 	Handoffs []handoff
+	Now      int64 // unix ms
 }
 
 // activityEntries is the bot's activity, newest first, at most proto.MaxActivity: the tickets it filed, the runs its
@@ -228,7 +237,7 @@ func activityEntries(in activityInput) []proto.ActivityEntry {
 		out = append(out, wakeEntry(w))
 	}
 	for _, h := range in.Handoffs {
-		out = append(out, handoffEntry(h))
+		out = append(out, handoffEntry(h, in.Now))
 	}
 	for _, m := range in.Memory {
 		out = append(out, memoryEntry(m))
@@ -260,6 +269,9 @@ func runEntry(a proto.Automation, r proto.Run) proto.ActivityEntry {
 	switch r.Status {
 	case "succeeded":
 		state, line = proto.RunDone, r.Summary
+		if r.Quiet {
+			state = proto.RunQuiet
+		}
 	case "failed", "cancelled":
 		state, line = proto.RunFailed, r.Why
 	}
@@ -302,13 +314,17 @@ func runTitle(lead, line string) string {
 	return lead + ": " + line
 }
 
-func handoffEntry(h handoff) proto.ActivityEntry {
+func handoffEntry(h handoff, now int64) proto.ActivityEntry {
 	state, detail := proto.HandoffSent, ""
 	switch h.Status {
 	case orch.TaskCompleted:
 		state, detail = proto.HandoffAnswered, automation.Plain(h.Summary, 120)
 	case orch.TaskFailed, orch.TaskCancelled:
 		state = proto.HandoffNoAnswer
+	default:
+		if h.Due > 0 && now > h.Due {
+			state = proto.HandoffNoAnswer
+		}
 	}
 	return proto.ActivityEntry{
 		ID: "handoff:" + h.ID, Kind: proto.ActivityHandoff, At: h.At, Title: "Asked " + h.To + ": " + automation.Plain(h.Title, 120), State: state, Detail: detail,

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"slices"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"pocketd/internal/providers"
@@ -16,6 +17,12 @@ const (
 	CodeUnknownAutomation = "unknown_automation"
 	CodeUnknownProject    = "unknown_project"
 	CodeAutomationBusy    = "automation_busy"
+)
+
+// Where a bot's wake sends its results.
+const (
+	ResultsNew  = "new"
+	ResultsHome = "home"
 )
 
 const (
@@ -74,14 +81,20 @@ func ParseClock(s string) (hour, minute int, ok bool) {
 }
 
 type Automation struct {
-	ID        string   `json:"id"`
-	Name      string   `json:"name"`
-	Prompt    string   `json:"prompt"`
-	Provider  string   `json:"provider"`
-	Folder    string   `json:"folder"`
-	Schedule  Schedule `json:"schedule"`
-	Enabled   bool     `json:"enabled"`
-	NextRunAt int64    `json:"nextRunAt,omitempty"` // unix ms; omitted when disabled
+	ID       string   `json:"id"`
+	Name     string   `json:"name"`
+	Prompt   string   `json:"prompt"`
+	Provider string   `json:"provider"`
+	Folder   string   `json:"folder"`
+	Schedule Schedule `json:"schedule"`
+	// ResultsTo is where a bot's run reports: ResultsHome, its Home chat, or a new chat each time (ResultsNew, or empty).
+	ResultsTo string `json:"resultsTo,omitempty"`
+	// OnlyWhenFound keeps a run that found nothing out of the chat: it ends quiet.
+	OnlyWhenFound bool `json:"onlyWhenFound,omitempty"`
+	// TimeZone is the IANA zone a days schedule's clock time is in; empty is the host's.
+	TimeZone  string `json:"timeZone,omitempty"`
+	Enabled   bool   `json:"enabled"`
+	NextRunAt int64  `json:"nextRunAt,omitempty"` // unix ms; omitted when disabled
 	// Access is what a run may do without asking, one of Accesses; empty is the agent's own settings.
 	Access string `json:"access,omitempty"`
 	// NewWorktree starts each run in a fresh Worktree of Folder, named from the prompt.
@@ -120,8 +133,25 @@ type Automation struct {
 func (a Automation) Valid() bool {
 	name := utf8.RuneCountInString(strings.TrimSpace(a.Name))
 	return name >= 1 && name <= MaxName && a.Prompt != "" && len(a.Prompt) <= MaxPrompt &&
-		providers.Get(a.Provider) != nil && a.Folder != "" && a.Schedule.ValidFor(a.Webhook) &&
+		providers.Get(a.Provider) != nil && a.Folder != "" && a.Schedule.ValidFor(a.Webhook) && a.validZone() && (a.ResultsTo == "" || a.ResultsTo == ResultsNew || a.ResultsTo == ResultsHome) &&
 		(a.Access == "" || slices.Contains(Accesses, a.Access)) && !strings.HasPrefix(a.Base, "-")
+}
+
+// validZone is whether TimeZone is empty, or names a zone for a days schedule.
+func (a Automation) validZone() bool {
+	if a.TimeZone == "" {
+		return true
+	}
+	_, err := time.LoadLocation(a.TimeZone)
+	return a.Schedule.Kind == "days" && a.TimeZone != "Local" && err == nil
+}
+
+// Location is the zone a's clock times are in: its TimeZone, or nil for the clock of whoever asks.
+func (a Automation) Location() *time.Location {
+	if loc, err := time.LoadLocation(a.TimeZone); err == nil && a.TimeZone != "" {
+		return loc
+	}
+	return nil
 }
 
 type Run struct {
@@ -139,6 +169,8 @@ type Run struct {
 	// Worktree it ran in, empty when it ran in the folder as it was.
 	Access   string `json:"access,omitempty"`
 	Worktree string `json:"worktree,omitempty"`
+	// Quiet is a run that ended having found nothing; Summary says why.
+	Quiet bool `json:"quiet,omitempty"`
 	// TurnAfter is the bound session's timeline seq before the run's prompt went into it, zero for a run in a new
 	// session. Never sent to clients.
 	TurnAfter int64 `json:"-"`
@@ -166,7 +198,7 @@ func NewAutomations(autos []Automation, runs []Run) Automations {
 }
 
 func decodeAutomation(raw json.RawMessage, dst **Automation) bool {
-	f, ok := strictObject(raw, "id", "name", "prompt", "provider", "folder", "schedule", "enabled", "access", "newWorktree", "base", "model", "effort", "botId")
+	f, ok := strictObject(raw, "id", "name", "prompt", "provider", "folder", "schedule", "enabled", "access", "newWorktree", "base", "model", "effort", "botId", "timeZone", "resultsTo", "onlyWhenFound")
 	if !ok {
 		return false
 	}

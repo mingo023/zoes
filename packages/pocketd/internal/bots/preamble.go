@@ -34,6 +34,7 @@ type PreambleInput struct {
 	Soul   string           // SOUL.md
 	Memory string           // MEMORY.md, quoted as notes
 	Groups []botstore.Group // the groups the bot is in, each Folder absolute
+	Takers []botstore.Taker // the bots that take hand-offs from this one
 }
 
 // Preamble is the text claude is given with --append-system-prompt-file: who the bot is and what this run is, the
@@ -61,6 +62,7 @@ func Preamble(in PreambleInput) string {
 		in.Bot.Name, in.Folder, runLine(in.Run.Kind)))
 	add(rule("base"))
 	add(groupFolders("The shared folders of your groups, where the bots in them keep specs and notes:", in.Groups))
+	add(takers(in.Takers))
 	if strings.TrimSpace(in.Soul) != "" {
 		add("## Your soul\n\n" + in.Soul)
 	}
@@ -89,6 +91,19 @@ func groupFolders(intro string, groups []botstore.Group) string {
 	b.WriteString("## Group folders\n\n" + intro + "\n")
 	for _, g := range groups {
 		fmt.Fprintf(&b, "\n- %s: %s", g.Name, g.Folder)
+	}
+	return b.String()
+}
+
+// takers lists the bots whose owner said what they take from this one, one per line with its about quoted on one line.
+func takers(ts []botstore.Taker) string {
+	if len(ts) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString("## Who takes hand-offs from you\n\nYour owner set these bots to take work from you. When you have work of that kind, hand it over with `delegate_task`, naming the bot, and don't do it yourself:\n")
+	for _, t := range ts {
+		fmt.Fprintf(&b, "\n- %s takes: %s", t.Bot.Name, strings.Join(strings.Fields(t.About), " "))
 	}
 	return b.String()
 }
@@ -134,7 +149,11 @@ func WritePreamble(state string, s *botstore.Store, run botstore.Run) (string, e
 	for i, g := range groups {
 		groups[i].Folder = botstore.GroupDir(state, g)
 	}
-	text := Preamble(PreambleInput{Bot: bot, Run: run, Folder: folder, Soul: soul, Memory: memory, Groups: groups})
+	taken, err := s.TakersFrom(bot.ID)
+	if err != nil {
+		return "", err
+	}
+	text := Preamble(PreambleInput{Bot: bot, Run: run, Folder: folder, Soul: soul, Memory: memory, Groups: groups, Takers: taken})
 
 	dir := filepath.Join(state, "bot-runs", run.ID)
 	if err := os.MkdirAll(dir, 0o700); err != nil {

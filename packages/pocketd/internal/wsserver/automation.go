@@ -91,6 +91,9 @@ func (c *conn) automate(m proto.ClientMessage) error {
 		}
 		a.CreatedBy, a.Bound, a.Webhook, a.WebhookSecret, a.WebhookToken = old.CreatedBy, old.Bound, old.Webhook, old.WebhookSecret, old.WebhookToken
 		a.BotID, a.CreatedByBot, a.EnabledBy, a.EnabledAt = bot, old.CreatedByBot, old.EnabledBy, old.EnabledAt
+		if old.ID == "" && a.Schedule.Kind == "webhook" {
+			a.Webhook = true
+		}
 		// Every client of this host is the owner's, so a save that turns it on is the owner turning it on.
 		if a.Enabled && !old.Enabled {
 			a.EnabledBy, a.EnabledAt = botstore.Owner, now.UnixMilli()

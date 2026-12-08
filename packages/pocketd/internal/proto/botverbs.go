@@ -150,7 +150,7 @@ func filled(l *[]string) bool { return l == nil || !slices.Contains(*l, "") }
 func (p BotPatch) valid() bool {
 	changes := p.Name != nil || p.Project != nil || p.Model != nil || p.Effort != nil || p.Access != nil || p.GitHubIdentity != nil ||
 		p.Avatar != nil || p.Paused != nil || p.Askers != nil || p.Tools != nil || p.AllTools || p.DisallowedTools != nil ||
-		p.CodeWork != nil || p.OpenAtOnce != nil || p.TicketQuiet != nil
+		p.CodeWork != nil || p.OpenAtOnce != nil || p.TicketQuiet != nil || p.TicketOnlyFound != nil || p.BotWakes != nil
 	return changes &&
 		(p.CodeWork == nil || slices.Contains(CodeWorks, *p.CodeWork)) &&
 		(p.OpenAtOnce == nil || *p.OpenAtOnce >= 1 && *p.OpenAtOnce <= MaxOpenAtOnce) &&

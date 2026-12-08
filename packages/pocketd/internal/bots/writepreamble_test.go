@@ -192,3 +192,28 @@ func TestARunOfAnUnknownBotOrABadIDWritesNothing(t *testing.T) {
 		}
 	}
 }
+
+func TestAPreambleNamesTheBotsThatTakeHandOffsFromItAndOnlyWhileTheRuleIsOn(t *testing.T) {
+	h := newHouse(t)
+	rules := []botstore.BotWake{{From: h.bots["pm"].ID, About: "a test that\nfails after a bump", AnswerWithinHours: 24, Enabled: true}}
+	if _, err := h.store.UpdateBot(h.bots["qa"].ID, botstore.BotPatch{BotWakes: &rules}); err != nil {
+		t.Fatal(err)
+	}
+	_, text := h.write(t, h.chat(t, "pm", "s1"))
+	for _, want := range []string{"## Who takes hand-offs from you", "- QA takes: a test that fails after a bump"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("the sender's preamble lacks %q:\n%s", want, text)
+		}
+	}
+	_, text = h.write(t, h.chat(t, "qa", "s2"))
+	if strings.Contains(text, "Who takes hand-offs") {
+		t.Errorf("the taker is told it takes its own work:\n%s", text)
+	}
+	rules[0].Enabled = false
+	if _, err := h.store.UpdateBot(h.bots["qa"].ID, botstore.BotPatch{BotWakes: &rules}); err != nil {
+		t.Fatal(err)
+	}
+	if _, text = h.write(t, h.chat(t, "pm", "s3")); strings.Contains(text, "Who takes hand-offs") {
+		t.Errorf("a rule that is off is still told:\n%s", text)
+	}
+}

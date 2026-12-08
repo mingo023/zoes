@@ -259,7 +259,7 @@ func TestASkillNameIsAFolderNameInKebabCase(t *testing.T) {
 // Every bots.v2 client verb has a hand-written golden, which the TS schema and the Swift kit decode too.
 func TestEveryBotsV2VerbHasAGolden(t *testing.T) {
 	seen := map[string]bool{}
-	for _, name := range []string{"bot_create", "bot_create_bare", "bot_create_from_automation", "bot_connector_set", "bot_connector_delete", "bot_update", "bot_update_all_tools", "bot_update_code_work", "bot_update_ticket_quiet", "bot_delete", "bot_open", "bot_activity", "bot_memory", "bot_memory_set_state", "bot_memory_set_text", "bot_memory_set_forget", "bot_memory_undo", "bot_ticket_hand",
+	for _, name := range []string{"bot_create", "bot_create_bare", "bot_create_from_automation", "bot_connector_set", "bot_connector_delete", "bot_update", "bot_update_all_tools", "bot_update_code_work", "bot_update_ticket_quiet", "bot_update_ticket_only_found", "bot_update_bot_wakes", "bot_delete", "bot_open", "bot_activity", "bot_memory", "bot_memory_set_state", "bot_memory_set_text", "bot_memory_set_forget", "bot_memory_undo", "bot_ticket_hand",
 		"bot_file_read", "bot_file_write", "bot_skill_approve", "bot_skill_reject", "group_create", "group_create_template",
 		"group_update", "group_delete", "draft_accept", "draft_accept_as_is", "draft_dismiss", "template_list",
 		"template_save", "template_delete"} {

@@ -392,6 +392,30 @@ func serve(sock, handed string) error {
 	autos.Grace, autos.History = settings.AutomationGrace, settings.AutomationHistory
 	scheduler := &automation.Scheduler{Store: autos, Now: time.Now, Watch: automation.AgentWatcher(d.Agents),
 		Post: postBound(d.Agents, o.engine),
+		Home: func(runID string, a proto.Automation) (launch.Result, int64, string, bool) {
+			b, err := botStore.Bot(a.BotID)
+			if err != nil {
+				return launch.Result{}, 0, "", false
+			}
+			var live *botstore.Run
+			if run, err := botStore.RunOfTerminal(b.Terminal); b.Terminal != "" && err == nil {
+				live = &run
+			}
+			if !homeKeepsWithin(a.Access, b, live) {
+				return launch.Result{}, 0, "", false
+			}
+			sent, err := o.host.WakeBot(a.BotID, "automation_"+runID, automation.Prompt(a))
+			if err != nil {
+				log.Printf("automations: run %s in the Home chat of %s: %v", runID, a.BotID, err)
+				return launch.Result{}, 0, "", false
+			}
+			var terminalID string
+			if home, err := d.Agents.Get(sent.Agent); err == nil {
+				terminalID = home.Summary().TerminalID
+			}
+			return launch.Result{AgentID: sent.Agent, TerminalID: terminalID}, sent.After, sent.Entry, true
+		},
+		Moved: o.store.Moved,
 		Turn: func(after int64, prompt, entry string) automation.Watcher {
 			return automation.TurnWatcher(d.Agents, after, prompt, entry, queuedEntry(o.store))
 		},
@@ -407,6 +431,9 @@ func serve(sock, handed string) error {
 			return l.Create(launch.Who{Owner: true, Key: "automation:" + a.ID}, runID, spec, func(string, string) {}, func(launch.Creating) {})
 		},
 		OnFinish: func(r proto.Run) {
+			if r.Quiet {
+				return
+			}
 			a, _ := autos.Automation(r.AutomationID)
 			notifier.Automation(r, a.Name)
 		}}
@@ -547,7 +574,7 @@ func serve(sock, handed string) error {
 	go boardScheduler.Run(ctx)
 	wakeRuns := &botwake.Runs{Bots: botStore, Now: time.Now, Watch: func(after int64, prompt, entry string) automation.Watcher {
 		return automation.TurnWatcher(d.Agents, after, prompt, entry, queuedEntry(o.store))
-	}}
+	}, Moved: o.store.Moved}
 	go (&botwake.Watcher{Tickets: tickets, Bots: botStore, Wake: o.host.WakeBot, Runs: wakeRuns}).Run(ctx)
 	phones, err := reach.Listen(cfg.Port, cfg.Listen, ws)
 	if err != nil {
@@ -829,4 +856,15 @@ func capLaunchdLog(home string) {
 	if err := crashreport.Cap(home, 5<<20); err != nil {
 		log.Printf("launchd.log: %v", err)
 	}
+}
+
+// homeKeepsWithin is whether a wake of access may be sent to bot b's Home chat: the chat runs at the bot's access, and
+// a live one at the mode its run started with, which a change to the bot leaves as it was. The wake must allow both:
+// it must not run at a wider mode than it asked for.
+func homeKeepsWithin(access string, b botstore.Bot, live *botstore.Run) bool {
+	modes := []string{b.Access}
+	if live != nil {
+		modes = append(modes, live.EffectiveMode)
+	}
+	return !slices.ContainsFunc(modes, func(m string) bool { return botstore.Strictest(access, m) != botstore.Strictest(m) })
 }

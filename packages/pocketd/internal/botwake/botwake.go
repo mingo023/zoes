@@ -8,6 +8,7 @@ import (
 	"slices"
 	"time"
 
+	"pocketd/internal/automation"
 	"pocketd/internal/botstore"
 	"pocketd/internal/proto"
 )
@@ -76,7 +77,11 @@ func Text(d Due) string {
 	if d.Change == botstore.WakeFailed && d.Ticket.Why != "" {
 		s += " Why: " + d.Ticket.Why
 	}
-	return s + " Check what it means for your job, remember what is worth keeping, and file or comment on a ticket if more code must change."
+	s += " Check what it means for your job, remember what is worth keeping, and file or comment on a ticket if more code must change."
+	if d.Bot.TicketOnlyFound {
+		s += "\n\n" + automation.QuietAsk
+	}
+	return s
 }
 
 // Watcher tells bots of changes to the tickets they filed, as Board saves them.
