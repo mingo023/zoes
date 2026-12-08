@@ -770,6 +770,38 @@ func TestAFirstPromptTitleIsProvisional(t *testing.T) {
 		t.Fatal("no title yet, nothing to replace")
 	}
 	a.Record(timeline.Event{Kind: "user", Text: "fix the tests"})
+	a.ClaimNaming()
+	if !a.Summary().Provisional {
+		t.Fatalf("summary = %+v", a.Summary())
+	}
+}
+
+func TestATitleNothingIsNamingIsNotProvisional(t *testing.T) {
+	a := NewRegistry(hub.New()).Add("a1", "/w", "claude", fakeDriver{})
+	a.Record(timeline.Event{Kind: "user", Text: "fix the tests"})
+	if a.Summary().Provisional {
+		t.Fatalf("summary = %+v", a.Summary())
+	}
+}
+
+func TestATitleNamingGaveUpOnIsNotProvisional(t *testing.T) {
+	a := NewRegistry(hub.New()).Add("a1", "/w", "claude", fakeDriver{})
+	a.Record(timeline.Event{Kind: "user", Text: "fix the tests"})
+	claim, _ := a.ClaimNaming()
+	a.SettleTitle(claim)
+	if a.Summary().Provisional {
+		t.Fatalf("summary = %+v", a.Summary())
+	}
+}
+
+func TestGivingUpOnAnEarlierConversationLeavesTheNewOneProvisional(t *testing.T) {
+	a := NewRegistry(hub.New()).Add("a1", "/w", "claude", fakeDriver{})
+	a.SetConversation("c1")
+	old, _ := a.ClaimNaming()
+	a.SetConversation("c2")
+	a.Record(timeline.Event{Kind: "user", Text: "fix the tests"})
+	a.ClaimNaming()
+	a.SettleTitle(old)
 	if !a.Summary().Provisional {
 		t.Fatalf("summary = %+v", a.Summary())
 	}

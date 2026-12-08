@@ -139,6 +139,23 @@ func TestAnAgentWithNoHeadlessRunIsNamedByItsOwnTitleOrLeftUnnamedWithNoFailure(
 	}
 }
 
+func TestASessionNamingCantNameIsNoLongerProvisional(t *testing.T) {
+	for what, err := range map[string]error{"every try fails": errors.New("boom"), "no headless run": errNoNaming} {
+		t.Run(what, func(t *testing.T) {
+			old, wait := replyPoll, replyWait
+			replyPoll, replyWait = time.Millisecond, time.Millisecond
+			t.Cleanup(func() { replyPoll, replyWait = old, wait })
+			l, a, j := placed(t)
+			a.Record(timeline.Event{Kind: "user", Text: "fix the login"})
+			answers(l, err)
+			name(l, a, j)
+			if a.Summary().Provisional {
+				t.Fatalf("%+v", a.Summary())
+			}
+		})
+	}
+}
+
 func TestARenamedWorktreeKeepsTheUsersName(t *testing.T) {
 	l, a, j := placed(t)
 	l.Names.Rename(j.tree, "Mine")
