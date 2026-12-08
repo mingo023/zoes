@@ -162,9 +162,9 @@ pub(crate) fn menu_button<V: 'static>(
     div().relative().child(button).when_some(frame, |d, f| d.child(menu_pop(f, send, cx))).into_any_element()
 }
 
-/// `menu`'s popover where a right-click opened it, while it shows.
+/// `menu`'s popover, for a row with no `⋯` to hang it from: where a right-click opened it, else under the row.
 pub(crate) fn context_menu<V: 'static>(menu: &RowMenu, shown: Option<&MenuFrame>, send: Send<V>, cx: &mut Context<V>) -> Option<AnyElement> {
-    shown.filter(|f| &f.menu == menu && f.at.is_some()).map(|f| menu_pop(f, send, cx))
+    shown.filter(|f| &f.menu == menu).map(|f| menu_pop(f, send, cx))
 }
 
 fn menu_pop<V: 'static>(frame: &MenuFrame, send: Send<V>, cx: &mut Context<V>) -> AnyElement {

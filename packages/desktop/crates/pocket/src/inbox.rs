@@ -9,6 +9,7 @@ use crate::util::basename;
 use agents::{Decision, Permission, Question, Summary};
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::*;
+pub(crate) use popover::hung;
 use question::Wizard;
 use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};

@@ -419,9 +419,15 @@ impl Desktop {
         let side = div().flex_none().h_full().w(px(shown)).overflow_hidden().when(shown > 0., |d| d.child(region::cached(&self.sidebar, region::column(wide))));
         let strip = self.title_strip(shown, cx);
         // Collapsed, the strip overhangs the page, which draws after the lead; deferred, it draws over the page, but
-        // under an overlay, which would otherwise draw under it.
-        let strip = if self.overlay.is_none() { deferred(strip).into_any_element() } else { strip.into_any_element() };
-        div().relative().flex().flex_none().h_full().child(rail).child(side).child(strip)
+        // not over a modal overlay's scrim. The palette has none.
+        let strip = match self.overlay {
+            None | Some(Overlay::Palette) => deferred(strip).into_any_element(),
+            Some(_) => strip.into_any_element(),
+        };
+        // Opened from the keyboard alone, since the title strip has no bell.
+        let inbox = self.sidebar.read(cx).inbox.clone();
+        let inbox = inbox.read(cx).open.then(|| crate::inbox::hung(HEADER, strip_pad(HAS_LIGHTS, self.store.appearance.zoom_factor()), inbox));
+        div().relative().flex().flex_none().h_full().child(rail).child(side).child(strip).children(inbox)
     }
 
     /// The title strip over the rail and the `shown` sidebar: past the traffic lights, the space's host, then the
@@ -448,7 +454,9 @@ impl Desktop {
         let opacity = host_opacity(shown);
         // Gone rather than see-through once faded, so it can't be pressed.
         let host = div().flex_1().min_w_0().when(opacity > 0., |d| d.opacity(opacity).child(self.sidebar.read(cx).space_header.clone()));
+        // Occludes the drag areas under it, the rail's and the page bar's, so a double-click zooms the window once.
         drag_area(div())
+            .occlude()
             .absolute()
             .top_0()
             .left_0()

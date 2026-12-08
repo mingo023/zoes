@@ -10,6 +10,11 @@ const WIDTH: f32 = 440.;
 /// What the popover leaves of the window's height: the title bar above it and a margin below.
 const CLEARANCE: f32 = 72.;
 
+pub(crate) fn hung(top: f32, left: f32, inbox: Entity<Inbox>) -> Div {
+    let menu = ui::menu_in("inbox-in", div().child(inbox));
+    div().absolute().top(px(top)).left(px(left)).child(deferred(anchored().snap_to_window_with_margin(px(8.)).child(menu)).with_priority(1))
+}
+
 fn empty(text: &'static str) -> Div {
     div()
         .py(px(46.))
