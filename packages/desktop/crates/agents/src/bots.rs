@@ -161,7 +161,17 @@ pub struct FactSource {
     pub label: String,
 }
 
-/// One change to a fact; `undoable` while it is the latest change to its fact.
+/// Lines of a memory a tidy-up made one: the texts it took in and the text it made.
+#[derive(Deserialize, Default, Clone, Debug, PartialEq)]
+#[serde(default)]
+pub struct Merged {
+    pub from: Vec<String>,
+    pub into: String,
+}
+
+/// One change to a fact; `undoable` while it is the latest change to its fact. The nightly tidy-up is one entry,
+/// change `tidied` by actor `tidy`, with no `fact_id`: `text` says what it did, `merged` and `archived` which lines,
+/// and `undoable` is whether each is still the latest change to its fact.
 #[derive(Deserialize, Default, Clone, Debug, PartialEq)]
 #[serde(default, rename_all = "camelCase")]
 pub struct MemoryEntry {
@@ -172,6 +182,8 @@ pub struct MemoryEntry {
     pub text: String,
     pub at: i64,
     pub undoable: bool,
+    pub merged: Vec<Merged>,
+    pub archived: Vec<String>,
 }
 
 /// What `bot.memory.set` does to a fact.
@@ -450,6 +462,18 @@ mod tests {
         assert_eq!((memory.facts[0].state.as_str(), memory.facts[0].source.label.as_str()), ("new", "run Dec 1 9:00"));
         let undoable: Vec<bool> = memory.history.iter().map(|e| e.undoable).collect();
         assert_eq!(undoable, [true, true, false]);
+    }
+
+    #[test]
+    fn a_tidy_up_is_one_history_entry_naming_its_merges_and_archived_lines() {
+        let Some(Event::BotMemory { memory, .. }) = decoded(golden_text!("server/bot_memory_tidied.json")) else { panic!("no memory") };
+        let tidy = &memory.history[0];
+        assert_eq!((tidy.change.as_str(), tidy.actor.as_str(), tidy.fact_id.as_str(), tidy.undoable), ("tidied", "tidy", "", true));
+        assert_eq!(tidy.text, "Tidied 2 lines: 1 merged, 1 moved to archive");
+        assert_eq!(tidy.merged.len(), 1);
+        assert_eq!(tidy.merged[0].from.len(), 2);
+        assert_eq!(tidy.merged[0].into, "Never merge, even when CI is green; ask first");
+        assert_eq!(tidy.archived, ["CI uses Node 18"]);
     }
 
     #[test]

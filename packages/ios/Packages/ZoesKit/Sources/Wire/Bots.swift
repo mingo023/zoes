@@ -313,8 +313,21 @@ public struct MemoryFact: Codable, Hashable, Sendable, Identifiable {
     }
 }
 
+/// Lines of a memory a tidy-up made one: the texts it took in and the text it made.
+public struct MemoryMerge: Codable, Hashable, Sendable {
+    public var from: [String]
+    public var into: String
+    public init(from: [String], into: String) {
+        self.from = from
+        self.into = into
+    }
+}
+
 /// One change to a fact: `change` is added, kept, archived, edited or forgotten, `actor` bot or owner, `text` the
 /// fact after it (before it, for a forget). `undoable` is true for the latest change to its fact.
+/// The nightly tidy-up is one entry: `change` tidied, `actor` tidy, an empty `factId`, `text` what it did ("Tidied 12
+/// lines: 3 merged, 9 moved to archive"), `merged` and `archived` which lines. `undoable` is true while each of them
+/// is still the latest change to its fact, and Undo takes all of it back.
 public struct MemoryEntry: Codable, Hashable, Sendable, Identifiable {
     public var id: String
     public var factId: String
@@ -323,7 +336,10 @@ public struct MemoryEntry: Codable, Hashable, Sendable, Identifiable {
     public var text: String
     public var at: Int64
     public var undoable: Bool
-    public init(id: String, factId: String, change: String, actor: String, text: String, at: Int64, undoable: Bool) {
+    public var merged: [MemoryMerge]?
+    public var archived: [String]?
+    public init(id: String, factId: String, change: String, actor: String, text: String, at: Int64, undoable: Bool,
+                merged: [MemoryMerge]? = nil, archived: [String]? = nil) {
         self.id = id
         self.factId = factId
         self.change = change
@@ -331,6 +347,8 @@ public struct MemoryEntry: Codable, Hashable, Sendable, Identifiable {
         self.text = text
         self.at = at
         self.undoable = undoable
+        self.merged = merged
+        self.archived = archived
     }
 }
 

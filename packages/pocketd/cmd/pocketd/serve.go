@@ -70,6 +70,7 @@ import (
 	"pocketd/internal/statedb"
 	"pocketd/internal/teams"
 	"pocketd/internal/terminal"
+	"pocketd/internal/tidyup"
 	"pocketd/internal/workspace"
 	"pocketd/internal/worktree"
 	"pocketd/internal/wsserver"
@@ -576,6 +577,10 @@ func serve(sock, handed string) error {
 		return automation.TurnWatcher(d.Agents, after, prompt, entry, queuedEntry(o.store))
 	}, Moved: o.store.Moved}
 	go (&botwake.Watcher{Tickets: tickets, Bots: botStore, Wake: o.host.WakeBot, Runs: wakeRuns}).Run(ctx)
+	go (&tidyup.Tidier{Bots: botStore, Now: time.Now, Wake: func(botID, key, text string) error {
+		_, err := o.host.WakeBot(botID, key, text)
+		return err
+	}}).Run(ctx)
 	phones, err := reach.Listen(cfg.Port, cfg.Listen, ws)
 	if err != nil {
 		return err

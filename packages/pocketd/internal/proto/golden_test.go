@@ -223,6 +223,15 @@ var serverGolden = map[string]any{
 		{ID: "mch-1", FactID: "mem-1", Change: "added", Actor: "bot", Text: "Never merge without asking", At: 1},
 	}),
 	"bot_memory_empty": NewBotMemory("", "bot-2", nil, nil),
+	"bot_memory_tidied": NewBotMemory("", "bot-1", []MemoryFact{
+		{ID: "mem-4", Text: "Never merge, even when CI is green; ask first", State: "kept", Source: MemorySource{Kind: "chat", Label: "home chat"}, CreatedAt: 1, ChangedAt: 9},
+		{ID: "mem-3", Text: "CI uses Node 18", State: "archived", Source: MemorySource{Kind: "run", Label: "run Nov 27 9:00"}, CreatedAt: 3, ChangedAt: 9},
+	}, []MemoryEntry{
+		{ID: "tdy-1", Change: "tidied", Actor: "tidy", Text: "Tidied 2 lines: 1 merged, 1 moved to archive", At: 9, Undoable: true,
+			Merged:   []MemoryMerge{{From: []string{"Never merge without asking", "Don't merge even when CI is green"}, Into: "Never merge, even when CI is green; ask first"}},
+			Archived: []string{"CI uses Node 18"}},
+		{ID: "mch-1", FactID: "mem-3", Change: "added", Actor: "bot", Text: "CI uses Node 18", At: 3},
+	}),
 	"bot_activity": NewBotActivity("a1", "bot-1", []ActivityEntry{
 		{ID: "memory:mch-3", Kind: ActivityMemory, At: 6, Title: "Remembered “login.spec.ts is flaky”", State: "added", Detail: "run Dec 1 9:00", Undo: "mch-3"},
 		{ID: "run:run-2", Kind: ActivityRun, At: 5, Title: "Woke because #42 merged: main is green again", State: "done", Trigger: TriggerTicket, AgentID: "a1", EndedAt: 5},
