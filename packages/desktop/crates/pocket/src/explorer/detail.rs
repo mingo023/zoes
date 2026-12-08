@@ -2,12 +2,11 @@ use super::{Explorer, ExplorerEvent};
 use crate::desktop::Desktop;
 use crate::explorer::preview::{FileView, relative};
 use crate::git_ui::changes::header::head_button;
-use crate::git_ui::diff::detail::{self as layout, Head, Mode, blank};
+use crate::git_ui::diff::detail::{self as layout, FILES_PREVIEW, Head, Mode, blank};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use std::time::Duration;
 use theme::*;
-use workspace::Panel;
 
 /// How long the preview takes to slide over the list or back off it.
 const SLIDE: Duration = Duration::from_millis(380);
@@ -112,7 +111,7 @@ impl Explorer {
 
     /// `tree` with the previewed file beside it, or slid over it while the panel is narrow.
     pub(super) fn with_preview(&mut self, tree: Stateful<Div>, cx: &mut Context<Self>) -> Stateful<Div> {
-        let measure = layout::measure(cx, |this: &mut Self, width| this.preview.measure(width));
+        let measure = layout::measure(cx, |this: &mut Self, width, _| this.preview.measure(width));
         let panel = div().id("explore-panel").relative().flex_1().min_h_0().flex().child(measure);
         let (mode, width) = (self.preview.mode, self.preview.width);
         let detail = self.detail(cx);
@@ -195,7 +194,7 @@ impl Desktop {
     /// The file the Files panel previews, kept in the pane holding the panel and read anew when that pane showed another.
     pub(super) fn files_detail(&mut self, cx: &mut Context<Self>) -> Option<Entity<FileView>> {
         let path = self.explorer.read(cx).preview.path.clone()?;
-        let pane = self.panel_pane(Panel::Files, cx);
+        let pane = FILES_PREVIEW;
         if self.preview.read(cx).file(pane) != Some(path.as_str()) {
             let source = self.store.files.markdown_source;
             self.preview.update(cx, |p, _| p.state.open(pane, path, source));

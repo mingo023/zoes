@@ -2,12 +2,12 @@ use super::{Changes, ChangesEvent};
 use crate::desktop::Desktop;
 use crate::git_ui::changes::header::head_button;
 use crate::git_ui::diff::At;
-use crate::git_ui::diff::detail::{Head, Mode, blank};
+use crate::git_ui::diff::detail::{CHANGES_PREVIEW, Head, Mode, blank};
 use git::Repo;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use theme::*;
-use workspace::{Doc, Panel};
+use workspace::Doc;
 
 /// The tab a previewed diff opens in.
 fn doc(path: &str, at: &At) -> Option<Doc> {
@@ -102,8 +102,7 @@ impl Desktop {
             (c.preview.clone(), c.mode)
         };
         let (path, at) = preview.filter(|_| mode != Mode::Narrow)?;
-        let pane = self.panel_pane(Panel::Changes, cx);
-        Some(self.panel_diff(pane, path, at, mode, cx))
+        Some(self.panel_diff(CHANGES_PREVIEW, path, at, mode, cx))
     }
 }
 

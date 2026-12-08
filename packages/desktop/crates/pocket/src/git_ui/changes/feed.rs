@@ -6,10 +6,14 @@ use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use std::collections::{HashMap, HashSet};
+use std::time::{Duration, Instant};
 use theme::*;
 
 /// The graph's height at the end of the feed while it's open: a list inside the feed's scroll needs one of its own.
 const GRAPH: f32 = 280.;
+
+/// How long a card's lines stand before it's read again as it draws, as git's own refresh re-reads an open diff.
+const STALE: Duration = Duration::from_secs(2);
 
 /// A row of the narrow Changes feed: the totals, then each file's card, then the graph.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -32,11 +36,12 @@ impl Item {
     }
 }
 
-/// One file's lines, read for its counts then.
+/// One file's lines, read for its counts then, at `at`.
 struct Card {
     stat: (usize, usize),
     lines: Vec<Line>,
     hl: Vec<Spans>,
+    at: Instant,
 }
 
 /// Every changed file's diff stacked in one scroll, each read once it scrolls into view.
@@ -133,20 +138,23 @@ impl Feed {
         (self.items, self.stale) = (items, false);
     }
 
-    /// Whether file `i` needs reading: never read, or read before its counts changed.
-    fn needs_read(&self, i: usize) -> Option<&FileStat> {
+    /// Whether file `i` needs reading at `now`: never read, read before its counts changed, or read over `STALE` ago.
+    fn needs_read(&self, i: usize, now: Instant) -> Option<&FileStat> {
         let f = self.files.get(i)?;
-        let fresh = self.cards.get(&f.path).is_some_and(|c| c.stat == (f.added, f.removed));
+        let fresh = self.cards.get(&f.path).is_some_and(|c| c.stat == (f.added, f.removed) && now.duration_since(c.at) < STALE);
         (!fresh && !self.reading.contains(&f.path)).then_some(f)
     }
 
-    fn land(&mut self, of: &(String, At), path: String, card: Card) {
+    /// Keeps `card` if it was read for what the feed still shows; returns whether its lines changed.
+    fn land(&mut self, of: &(String, At), path: String, card: Card) -> bool {
         if self.of.as_ref() != Some(of) {
-            return;
+            return false;
         }
         self.reading.remove(&path);
+        let changed = self.cards.get(&path).is_none_or(|c| c.lines != card.lines || c.stat != card.stat);
         self.cards.insert(path, card);
-        self.stale = true;
+        self.stale |= changed;
+        changed
     }
 }
 
@@ -317,7 +325,7 @@ impl Changes {
 
     /// Reads file `i`'s diff off the UI thread, once it scrolls into view.
     fn read_card(&mut self, i: usize, cx: &mut Context<Self>) {
-        let (Some(f), Some(of)) = (self.feed.needs_read(i), self.feed.of.clone()) else { return };
+        let (Some(f), Some(of)) = (self.feed.needs_read(i, Instant::now()), self.feed.of.clone()) else { return };
         let (path, stat, options) = (f.path.clone(), (f.added, f.removed), self.inputs.options);
         self.feed.reading.insert(path.clone());
         let (cwd, at) = of.clone();
@@ -326,8 +334,9 @@ impl Changes {
         cx.spawn(async move |this, cx| {
             let (lines, hl) = task.await;
             this.update(cx, |c, cx| {
-                c.feed.land(&of, path, Card { stat, lines, hl });
-                cx.notify();
+                if c.feed.land(&of, path, Card { stat, lines, hl, at: Instant::now() }) {
+                    cx.notify();
+                }
             })
             .ok();
         })
@@ -341,6 +350,11 @@ mod tests {
     use crate::git_ui::diff::At;
     use git::FileStat;
     use std::collections::HashSet;
+    use std::time::{Duration, Instant};
+
+    fn card(at: Instant) -> super::Card {
+        super::Card { stat: (1, 0), lines: Vec::new(), hl: Vec::new(), at }
+    }
 
     fn file(path: &str) -> FileStat {
         FileStat { path: path.into(), added: 1, removed: 0, staged: false, unstaged: true, status: 'M', old_path: None }
@@ -387,16 +401,27 @@ mod tests {
 
     #[test]
     fn a_card_is_read_again_once_its_counts_change_and_not_while_a_read_runs() {
-        let mut feed = Feed::default();
+        let (mut feed, now) = (Feed::default(), Instant::now());
         let of = ("/r".to_string(), At::Working);
         feed.lay_out(&[file("a.rs")], of.clone());
-        assert!(feed.needs_read(0).is_some());
+        assert!(feed.needs_read(0, now).is_some());
         feed.reading.insert("a.rs".into());
-        assert!(feed.needs_read(0).is_none());
-        feed.land(&of, "a.rs".into(), super::Card { stat: (1, 0), lines: Vec::new(), hl: Vec::new() });
-        assert!(feed.needs_read(0).is_none());
+        assert!(feed.needs_read(0, now).is_none());
+        feed.land(&of, "a.rs".into(), card(now));
+        assert!(feed.needs_read(0, now).is_none());
         feed.lay_out(&[FileStat { added: 3, ..file("a.rs") }], of);
-        assert!(feed.needs_read(0).is_some());
+        assert!(feed.needs_read(0, now).is_some());
+    }
+
+    #[test]
+    fn a_card_is_read_again_once_its_lines_have_stood_a_while_and_redraws_only_if_they_changed() {
+        let (mut feed, now) = (Feed::default(), Instant::now());
+        let of = ("/r".to_string(), At::Working);
+        feed.lay_out(&[file("a.rs")], of.clone());
+        assert!(feed.land(&of, "a.rs".into(), card(now)));
+        assert!(feed.needs_read(0, now + Duration::from_secs(1)).is_none());
+        assert!(feed.needs_read(0, now + Duration::from_secs(3)).is_some());
+        assert!(!feed.land(&of, "a.rs".into(), card(now)), "the same lines read again change nothing");
     }
 
     #[test]
@@ -404,10 +429,10 @@ mod tests {
         let mut feed = Feed::default();
         let of = ("/r".to_string(), At::Working);
         feed.lay_out(&[file("a.rs")], of.clone());
-        feed.land(&of, "a.rs".into(), super::Card { stat: (1, 0), lines: Vec::new(), hl: Vec::new() });
+        feed.land(&of, "a.rs".into(), card(Instant::now()));
         feed.lay_out(&[file("a.rs")], ("/r".into(), At::Compare("main".into())));
-        assert!(feed.needs_read(0).is_some());
-        feed.land(&of, "a.rs".into(), super::Card { stat: (1, 0), lines: Vec::new(), hl: Vec::new() });
-        assert!(feed.needs_read(0).is_some(), "a read for the old comparison is dropped");
+        assert!(feed.needs_read(0, Instant::now()).is_some());
+        feed.land(&of, "a.rs".into(), card(Instant::now()));
+        assert!(feed.needs_read(0, Instant::now()).is_some(), "a read for the old comparison is dropped");
     }
 }

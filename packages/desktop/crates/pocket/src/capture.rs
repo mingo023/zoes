@@ -30,20 +30,6 @@ use workspace::{Doc, Tab};
 
 type Step = fn(&mut Desktop, &mut Window, &mut Context<Desktop>);
 
-/// The Changes panel beside the chat previewing its first file; `zoom` widens it over the window, `split` shows the diff's sides apart.
-fn preview_change(d: &mut Desktop, zoom: bool, split: bool, cx: &mut Context<Desktop>) {
-    d.store.diff.split = split;
-    d.apply_diff_style(cx);
-    d.show_panel(workspace::Panel::Changes, cx);
-    d.refresh_graph(cx);
-    if zoom && let Some(tree) = d.place(cx) {
-        d.workspace(&tree, cx, |w| w.tree.zoomed = w.panel_tab(workspace::Panel::Changes).map(|(p, _)| p));
-    }
-    if let Some(path) = d.repo(cx).and_then(|r| r.files.first()).map(|f| f.path.clone()) {
-        d.changes.update(cx, |c, cx| c.show(path, At::Working, cx));
-    }
-}
-
 /// The first brand pair, with grain.
 fn brand_pair() -> store::prefs::sidebar::SpaceLook {
     let colours = theme::wash::page(1)[0].iter().map(|c| crate::spaces::wash::colour(theme::wash::Dot::from_hls(*c))).collect();
@@ -536,9 +522,25 @@ const STEPS: [(&str, Step); 447] = [
         d.open_changes(None, false, cx);
         d.refresh_graph(cx);
     }),
-    ("changes-columns", |d, _, cx| preview_change(d, false, false, cx)),
-    ("changes-wide", |d, _, cx| preview_change(d, true, false, cx)),
-    ("changes-split", |d, _, cx| preview_change(d, true, true, cx)),
+    // The Changes panel previewing its first file, as wide as its pane lets it; after `sidebar` it has room for a column beside the preview.
+    ("changes-preview", |d, _, cx| {
+        d.show_panel(workspace::Panel::Changes, cx);
+        d.refresh_graph(cx);
+        if let Some(path) = d.repo(cx).and_then(|r| r.files.first()).map(|f| f.path.clone()) {
+            d.changes.update(cx, |c, cx| c.show(path, At::Working, cx));
+        }
+    }),
+    // The Changes panel zoomed over the window, wide enough for a diff's two sides; run before `changes-preview`.
+    ("changes-wide", |d, _, cx| {
+        d.show_panel(workspace::Panel::Changes, cx);
+        if let Some(tree) = d.place(cx) {
+            d.workspace(&tree, cx, |w| w.tree.zoomed = w.panel_tab(workspace::Panel::Changes).map(|(p, _)| p));
+        }
+    }),
+    ("diff-unified", |d, _, cx| {
+        d.store.diff.split = false;
+        d.apply_diff_style(cx);
+    }),
     ("files-drill", |d, _, cx| {
         d.open_changes(None, false, cx);
         d.show_panel(workspace::Panel::Files, cx);

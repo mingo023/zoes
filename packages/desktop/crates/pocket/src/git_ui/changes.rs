@@ -279,7 +279,7 @@ pub(crate) enum ChangesEvent {
         staged: bool,
     },
     Discard(Vec<String>),
-    /// A file picked to preview beside the list.
+    /// A file picked to preview beside the list, or the panel's width changed how it shows one.
     Preview,
     OpenDoc(Doc, bool),
     Split(bool),
@@ -406,9 +406,12 @@ impl Changes {
 
 impl Render for Changes {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let measure = layout::measure(cx, |this: &mut Self, width| {
-            let moved = this.width != width;
-            (this.width, this.mode) = (width, layout::mode(width));
+        let measure = layout::measure(cx, |this: &mut Self, width, cx| {
+            let (moved, mode) = (this.width != width, layout::mode(width));
+            if mode != this.mode {
+                cx.emit(ChangesEvent::Preview);
+            }
+            (this.width, this.mode) = (width, mode);
             moved
         });
         let panel = div().relative().flex_1().min_h_0().flex().child(measure);
