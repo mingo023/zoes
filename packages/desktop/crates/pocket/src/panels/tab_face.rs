@@ -52,7 +52,7 @@ impl Desktop {
                 Kind::File { path: path.clone(), text: text(), totals, unsaved }
             }
             Tab::Term(term) => match self.summary(term) {
-                Some(a) => Kind::Agent { agent: a.id.clone(), name: text(), state: Status::of(a).map(|s| state(s, 0, 0)) },
+                Some(a) => Kind::Agent { agent: a.id.clone(), name: text(), state: Status::of(a).map(|s| state(s, 0, 0)), still: cx.reduce_motion() },
                 None => {
                     let mark = match self.terminals.read(cx).sessions.get(term) {
                         Some(s) if s.failed() => Some(Mark::Failed),
@@ -99,7 +99,7 @@ enum Kind {
     Web { id: u64, loading: bool, text: String },
     Commit { text: String },
     File { path: String, text: String, totals: Option<(usize, usize)>, unsaved: bool },
-    Agent { agent: String, name: String, state: Option<ui::State> },
+    Agent { agent: String, name: String, state: Option<ui::State>, still: bool },
     Shell { text: String, mark: Option<Mark> },
     Panel { icon: &'static str, text: String, count: usize },
 }
@@ -131,8 +131,8 @@ impl Lead {
                 .children(label(text).map(|l| l.when(preview, |d| d.italic())))
                 .children(totals.filter(|_| !compact).map(|(added, removed)| ui::meta_diff(added, removed, 11.)))
                 .children((unsaved && !compact).then(|| dot(6., TEXT_2))),
-            Kind::Agent { agent, name, state } => {
-                let mark = ui::indicator(id(format!("tab-mark:{agent}")), state).unwrap_or_else(|| theme::dot_matrix(11., TEXT_3, 0).into_any_element());
+            Kind::Agent { agent, name, state, still } => {
+                let mark = ui::status_mark(id(format!("tab-mark:{agent}")), state, still);
                 row.child(div().size(px(16.)).flex_none().flex().items_center().justify_center().child(mark)).children(label(name))
             }
             Kind::Panel { icon: name, text, count: n } => row.child(lead(icon(name, 14., ink).into_any_element())).children(label(text)).children(count(n)),
