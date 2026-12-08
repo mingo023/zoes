@@ -58,7 +58,8 @@ impl Panels {
                 let label = match edge {
                     Some(workspace::tree::Edge::Left) => "Split left",
                     Some(workspace::tree::Edge::Right) => "Split right",
-                    Some(_) => "Split",
+                    Some(workspace::tree::Edge::Top) => "Split up",
+                    Some(workspace::tree::Edge::Bottom) => "Split down",
                     None => "Add to this pane",
                 };
                 let chip = div()
