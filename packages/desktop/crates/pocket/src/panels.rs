@@ -549,11 +549,13 @@ impl Panels {
     /// Follows a + menu row held over the panes, lighting where it would drop.
     fn aim_row(&mut self, at: (f32, f32), cx: &mut Context<Self>) {
         let Some(tree) = self.tree() else { return };
-        if self.row.is_none() || self.at == Some(at) {
+        if self.at == Some(at) {
             return;
         }
-        let Some(w) = self.workspaces.read(cx).get(tree) else { return };
-        let aim = drop::aim(&w.tree.drawn_layout(self.bounds), at, None, 0, at.0, &self.slots, &self.bare);
+        let (Some(w), Some(panel)) = (self.workspaces.read(cx).get(tree), self.row) else { return };
+        // An open panel moves like its tab, so it can't split off the pane it alone fills.
+        let from = w.panel_tab(panel).and_then(|(p, _)| Some((p, w.tree.pane(p)?.tabs.len())));
+        let aim = drop::aim(&w.tree.drawn_layout(self.bounds), at, from.map(|(p, _)| p), from.map_or(0, |(_, n)| n), at.0, &self.slots, &self.bare);
         (self.aim, self.at) = (aim, Some(at));
         cx.notify();
     }

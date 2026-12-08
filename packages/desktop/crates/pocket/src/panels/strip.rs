@@ -38,6 +38,10 @@ impl Panels {
     }
 
     fn release_tab(&mut self, cx: &mut Context<Self>) {
+        // Every left release passes here, a held + menu row's too, whose drop still needs the aim.
+        if self.drag.is_none() {
+            return;
+        }
         let aim = self.aim.take();
         self.at = None;
         let Some((pane, d)) = self.drag.as_mut() else { return };
@@ -286,5 +290,16 @@ impl Panels {
             .when(offset < 0., |d| d.child(fade(true)))
             .when(offset > -max, |d| d.child(fade(false)))
             .children(self.tab_actions(tree, p, tabs, draw.menus.actions.as_ref(), cx))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::opens_leftward;
+
+    #[test]
+    fn a_menu_hangs_leftward_only_from_a_trigger_in_the_right_two_fifths() {
+        assert!(!opens_leftward(500., 1000.) && !opens_leftward(600., 1000.));
+        assert!(opens_leftward(601., 1000.));
     }
 }

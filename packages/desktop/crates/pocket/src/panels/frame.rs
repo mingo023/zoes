@@ -118,8 +118,9 @@ impl Desktop {
             Some(Tab::Term(t)) => self.summary(t).map(|a| a.id.clone()),
             _ => None,
         };
-        let bare = super::bare(&pane.tabs, |t| self.fresh_chat(t, cx));
         let body = self.pane_body(p, focused, pane.active().cloned(), window, cx);
+        // After the body, which makes a new chat's view, so a fresh chat is bare from its first frame.
+        let bare = super::bare(&pane.tabs, |t| self.fresh_chat(t, cx));
         Dress { body, tabs, arriving, bare, press: Box::new(cx.listener(move |this, _: &MouseDownEvent, window, cx| this.focus_panel(p, window, cx))) }
     }
 
