@@ -432,7 +432,7 @@ impl Desktop {
 
     /// The title strip over the rail and the `shown` sidebar: past the traffic lights, the space's host, then the
     /// sidebar toggle, which stays in reach as the sidebar collapses while the host fades out.
-    fn title_strip(&self, shown: f32, cx: &mut Context<Self>) -> Div {
+    fn title_strip(&self, shown: f32, cx: &mut Context<Self>) -> Stateful<Div> {
         let pad = strip_pad(HAS_LIGHTS, self.store.appearance.zoom_factor());
         let tip = if self.layout == Layout::Sidebars { "Hide sidebar" } else { "Show sidebar" };
         let toggle = rail::tipped(
@@ -456,6 +456,8 @@ impl Desktop {
         let host = div().flex_1().min_w_0().when(opacity > 0., |d| d.opacity(opacity).child(self.sidebar.read(cx).space_header.clone()));
         // Occludes the drag areas under it, the rail's and the page bar's, so a double-click zooms the window once.
         drag_area(div())
+            .id("title-strip")
+            .on_hover(cx.listener(|this, on: &bool, _, cx| this.point_drawer(drawer::Spot::Strip, *on, cx)))
             .occlude()
             .absolute()
             .top_0()

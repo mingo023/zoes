@@ -20,6 +20,8 @@ const SLIDE: Duration = Duration::from_millis(220);
 pub(crate) enum Spot {
     Edge,
     Drawer,
+    /// The title strip, which paints over the drawer's top and so takes the pointer from it.
+    Strip,
 }
 
 #[derive(Default)]
@@ -27,6 +29,7 @@ pub(crate) struct Drawer {
     pub(crate) open: bool,
     edge: bool,
     over: bool,
+    strip: bool,
     /// Bumped by each move on or off the edge or the drawer; a wait settles only if none came after it.
     turn: u64,
     /// How many times it has come out, keying its slide so each opening plays it.
@@ -46,6 +49,7 @@ impl Drawer {
         match spot {
             Spot::Edge => self.edge = on,
             Spot::Drawer => self.over = on,
+            Spot::Strip => self.strip = on,
         }
         self.turn += 1;
         self.waiting = true;
@@ -66,7 +70,7 @@ impl Drawer {
 
     /// Whether the drawer should be out: the pointer on the edge, or on the open drawer or a menu it opened.
     fn wanted(&self, menu: bool) -> bool {
-        self.edge || (self.open && (self.over || menu))
+        self.edge || (self.open && (self.over || self.strip || menu))
     }
 
     /// Opens or shuts the drawer `now` as the pointer wants, if nothing moved since `turn`; returns whether it changed.
@@ -91,7 +95,7 @@ impl Drawer {
 
     /// Shuts it at once, with no slide back in.
     pub(crate) fn shut(&mut self) {
-        (self.open, self.edge, self.over, self.wait, self.waiting, self.moved_at) = (false, false, false, None, false, None);
+        (self.open, self.edge, self.over, self.strip, self.wait, self.waiting, self.moved_at) = (false, false, false, false, None, false, None);
     }
 }
 
@@ -105,7 +109,7 @@ impl Desktop {
         self.row_menu.is_some() || self.sidebar.read(cx).menu_open(cx)
     }
 
-    fn point_drawer(&mut self, spot: Spot, on: bool, cx: &mut Context<Self>) {
+    pub(super) fn point_drawer(&mut self, spot: Spot, on: bool, cx: &mut Context<Self>) {
         let turn = self.sidebar.update(cx, |s, _| s.drawer.point(spot, on));
         self.wait_drawer(turn, cx);
     }
@@ -210,6 +214,28 @@ mod tests {
         let turn = d.point(Spot::Edge, true);
         d.point(Spot::Edge, false);
         assert!(!d.settle(turn, false, now), "a wait a later move overtook settles nothing");
+        assert!(!d.open);
+    }
+
+    #[test]
+    fn the_open_drawer_stays_while_the_pointer_is_on_the_title_strip_over_it() {
+        let now = Instant::now();
+        let mut d = Drawer::default();
+        let turn = d.point(Spot::Edge, true);
+        d.settle(turn, false, now);
+        d.point(Spot::Strip, true);
+        let turn = d.point(Spot::Edge, false);
+        assert!(!d.settle(turn, false, now));
+        let turn = d.point(Spot::Strip, false);
+        assert!(d.settle(turn, false, now));
+        assert!(!d.open);
+    }
+
+    #[test]
+    fn the_title_strip_alone_does_not_bring_the_drawer_out() {
+        let mut d = Drawer::default();
+        let turn = d.point(Spot::Strip, true);
+        assert!(!d.settle(turn, false, Instant::now()));
         assert!(!d.open);
     }
 
