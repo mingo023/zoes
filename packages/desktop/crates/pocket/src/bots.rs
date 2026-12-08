@@ -149,6 +149,7 @@ impl Desktop {
     pub(crate) fn settle_shown_bot(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.ask_memory();
         self.ask_activity();
+        self.see_shown_bot();
         let Some(bot) = self.shown_bot() else { return };
         if status::wants_open(&bot, &self.bot_screens.opened) {
             self.bot_screens.opened.insert(bot.id.clone());

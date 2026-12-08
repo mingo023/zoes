@@ -289,6 +289,14 @@ impl Desktop {
         cx.notify();
     }
 
+    /// A home chat shown on the page counts as seen once it finishes, as a session does in Activity.
+    pub(crate) fn see_shown_bot(&mut self) {
+        let Some(bot) = self.shown_bot().filter(|_| !self.bot_screens.create) else { return };
+        if let Some(chat) = logic::seen_target(status::home_chat(&bot, &self.agents.list)).map(String::from) {
+            self.outbox.seen(&[chat]);
+        }
+    }
+
     /// Tells pocketd the owner has seen what the bot's home chat finished.
     pub(crate) fn mark_bot_read(&mut self, bot: &str, cx: &mut Context<Self>) {
         self.bot_screens.menu = None;
