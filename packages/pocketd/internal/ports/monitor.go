@@ -98,7 +98,10 @@ func (m *Monitor) Stop(pid int) bool {
 func reach(pid, pgid int, procs []proc.Entry, roots map[int]string) []int {
 	table := map[int]proc.Entry{}
 	for _, p := range procs {
-		table[p.Pid] = p
+		// Kill takes a zombie for alive, so one would hold Stop for all of stopGrace.
+		if !p.Zombie {
+			table[p.Pid] = p
+		}
 	}
 	if _, shared := roots[pgid]; shared && pid != pgid {
 		return slices.Sorted(maps.Keys(owned(table, map[int]string{pid: ""})))

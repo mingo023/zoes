@@ -2,7 +2,10 @@
 package proc
 
 // Entry is one process in the table.
-type Entry struct{ Pid, Ppid, Pgrp int }
+type Entry struct {
+	Pid, Ppid, Pgrp int
+	Zombie          bool // set on Linux only
+}
 
 type Proc struct {
 	Pid  int
