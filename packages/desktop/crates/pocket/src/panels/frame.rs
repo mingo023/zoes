@@ -13,8 +13,8 @@ use workspace::{Doc, Panel, Place, Tab};
 pub(crate) struct Frame {
     pub(super) tree: String,
     pub(super) bar: BarFrame,
-    /// What the framed pane area is filled with.
-    pub(super) fill: Hsla,
+    /// What a washed space fills the framed pane area with; the area is otherwise as it always was.
+    pub(super) fill: Option<Hsla>,
     pub(super) banner: Option<Div>,
     pub(super) ghost: Option<Lead>,
     pub(super) draw: Drawing,
@@ -114,11 +114,7 @@ impl Desktop {
         let frame = Frame {
             tree: tree.to_string(),
             bar,
-            fill: match (self.wash(), theme::is_dark()) {
-                (Some(_), _) => crate::spaces::wash::card_fill(),
-                (None, true) => theme::SURFACE.into(),
-                (None, false) => theme::PAGE.into(),
-            },
+            fill: self.wash().map(|_| crate::spaces::wash::card_fill()),
             banner: self.agents.observe_only().then(observe_banner),
             ghost,
             draw: Drawing { panes, seams: self.overlay.is_none(), menus: self.panel_menus(cx), no_plus },

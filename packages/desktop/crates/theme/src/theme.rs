@@ -281,15 +281,15 @@ themed! {
     /// Text and glyphs on a `TEXT` fill.
     pub ON_TEXT "text.on" = Token::new(0xffffffff, 0x171717ff);
 
-    pub WINDOW "window" = Token::new(0xf4f4f5ff, 0x0c0c0dd9);
+    pub WINDOW "window" = Token::new(0xf4f4f5ff, 0x121212d9);
     /// The window colour where nothing shows through: floated panels and images.
-    pub WINDOW_SOLID "window.solid" = Token::new(0xf4f4f5ff, 0x0c0c0dff);
-    pub SURFACE "surface" = Token::new(0xffffffff, 0x161617ff).glass(0x08);
-    pub COMPOSER_SURFACE "composer.surface" = Token::new(0xffffffff, 0x1d1d1fff).glass(0x08);
+    pub WINDOW_SOLID "window.solid" = Token::new(0xf4f4f5ff, 0x121212ff);
+    pub SURFACE "surface" = Token::new(0xffffffff, 0x141414ff).glass(0x08);
+    pub COMPOSER_SURFACE "composer.surface" = Token::new(0xffffffff, 0x1f1f1fff).glass(0x08);
     /// The PR panel's cards and bars: white in light, barely lifted off the glass in dark.
     pub CARD "card" = Token::new(0xffffffff, 0xebebeb0b);
     /// `SURFACE` with nothing showing through: Activity's cards.
-    pub SURFACE_SOLID "surface.solid" = Token::new(0xffffffff, 0x161617ff);
+    pub SURFACE_SOLID "surface.solid" = Token::new(0xffffffff, 0x141414ff);
     /// A card lifted off a column: white in light, a light wash in dark where `SURFACE` is near black.
     pub SURFACE_RAISED "surface.raised" = Token::new(0xffffffff, 0xebebeb12);
     pub SURFACE_SUNKEN "surface.sunken" = Token::new(0xfafafaff, 0x141414ff).glass(0x08);
@@ -299,7 +299,7 @@ themed! {
     pub WELL "well" = Token::new(0xf4f4f5ff, 0xebebeb0d);
     pub SIDE "side" = Token::new(0xfafafbb3, 0x00000000);
     /// The left sidebar, and the rail it folds to; read it through `nav_fill`.
-    NAV "sidebar" = Token::new(0xfafafbb3, 0x0c0c0dff);
+    NAV "sidebar" = Token::new(0xfafafbb3, 0x0e0e0eff);
     /// Opaque, for floating surfaces with no blur behind them.
     pub POPOVER "popover" = Token::new(0xffffffff, 0x232323ff);
     /// Dark menus and popovers where the renderer blurs: a faint tint over the blur.
@@ -321,7 +321,7 @@ themed! {
     pub FILL_3 "fill.3" = Token::new(0x1111130e, 0xebebeb1a);
     pub FILL_4 "fill.4" = Token::new(0x11111311, 0xebebeb1f);
     pub HAIRLINE "hairline" = Token::new(0x11111312, 0xebebeb12);
-    pub SEPARATOR "separator" = Token::new(0x11111317, 0xebebeb1a);
+    pub SEPARATOR "separator" = Token::new(0x11111317, 0xebebeb14);
     pub SEPARATOR_STRONG "separator.strong" = Token::new(0x1111131f, 0xebebeb24);
     pub SELECTION "selection" = Token::new(0x11111324, 0xebebeb33).accent(Accent::Fill(0x40));
     /// Translucent so the character under a block cursor stays readable.
@@ -1380,8 +1380,8 @@ mod tests {
     #[test]
     fn dark_is_glass_over_the_desktop_and_light_is_opaque() {
         assert_eq!(WINDOW.pick(false) & 0xff, 0xff);
-        assert_eq!(WINDOW.pick(true), 0x0c0c0dd9);
-        assert_eq!(WINDOW_SOLID.pick(true), 0x0c0c0dff);
+        assert_eq!(WINDOW.pick(true), 0x121212d9);
+        assert_eq!(WINDOW_SOLID.pick(true), 0x121212ff);
     }
 
     #[test]
