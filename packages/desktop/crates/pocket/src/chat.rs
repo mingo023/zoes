@@ -248,8 +248,8 @@ impl Desktop {
             column.justify_center().items_center().child(div().absolute().inset_0().child(stage)).child(
                 div()
                     .w_full()
-                    .max_w(px(600.))
-                    .px(px(20.))
+                    // The composer's dock insets its card by 32 a side, so the card is 600 wide.
+                    .max_w(px(664.))
                     .pb(px(60.))
                     .flex()
                     .flex_col()
@@ -291,7 +291,7 @@ impl Desktop {
         let space = crate::spaces::Space::on(crate::handoff::host_of(machine));
         div()
             .w_full()
-            .mt(px(10.))
+            .px(px(32.))
             .flex()
             .items_center()
             .gap(px(2.))
