@@ -36,6 +36,8 @@ pub(crate) struct SidePanel {
     /// The lines the list draws from.
     entries: Vec<Entry>,
     ports: ScrollHandle,
+    /// Each port row's actions, by the row's key.
+    actions: HashMap<u64, ports::Actions>,
     /// What each `port.stop` in flight says once it lands, by its request id.
     stopping: HashMap<String, String>,
     pub(crate) open_in: Entity<OpenIn>,
@@ -57,6 +59,7 @@ impl SidePanel {
             list: ListState::new(0, ListAlignment::Top, px(200.)),
             entries: Vec::new(),
             ports: ScrollHandle::new(),
+            actions: HashMap::new(),
             stopping: HashMap::new(),
             open_in,
         };
@@ -125,6 +128,8 @@ impl Desktop {
 
     fn remember_side_panel(&mut self, cx: &mut Context<Self>) {
         self.store.side_panel = self.side_panel.shown;
+        // A row that goes off screen under the pointer never hears it leave.
+        self.side_panel.actions.clear();
         self.save_soon(cx);
         cx.notify();
     }
@@ -165,7 +170,7 @@ impl Desktop {
         }
         let body = match self.side_panel.shown.tab {
             SideTab::Sessions => self.side_sessions(cx),
-            SideTab::Ports => self.side_ports(cx),
+            SideTab::Ports => self.side_ports(window, cx),
         };
         let card = div()
             .w(px(CARD_W))
