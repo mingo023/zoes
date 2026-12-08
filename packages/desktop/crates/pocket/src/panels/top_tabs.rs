@@ -32,24 +32,7 @@ impl Desktop {
         let w = &self.workspaces.read(cx)[tree];
         let (at, closable) = (w.at, !w.others.is_empty());
         let tabs = w.tops().into_iter().enumerate().map(|(i, t)| self.top_face(w, i, t, cx)).collect();
-        BarFrame { at, closable, tabs, pad, toggle, open_in: self.open_in_button(cx), pills: self.bar_pills(tree, cx) }
-    }
-
-    /// The worktree's branch and its PR, at the bar's right end.
-    fn bar_pills(&self, tree: &str, cx: &App) -> Vec<AnyElement> {
-        let pill = |id: &'static str| div().id(id).h(px(26.)).px(px(10.)).flex().flex_none().items_center().gap(px(6.)).rounded(px(7.)).bg(FILL_1);
-        let branch = self.repo(cx).map(|r| {
-            pill("bar-branch")
-                .max_w(px(240.))
-                .child(icon("branch", 12., TEXT_3))
-                .child(div().min_w_0().truncate().text_size(px(12.)).text_color(TEXT_2).child(r.branch.clone()))
-                .into_any_element()
-        });
-        let pr = self.prs.get(tree).map(|pr| {
-            let color = self.pr_verdict(tree, pr, cx).0;
-            pill("bar-pr").child(ui::dot(6., color)).child(crate::git_ui::pull_requests::chip("bar-pr-chip", pr, TEXT_2)).into_any_element()
-        });
-        branch.into_iter().chain(pr).collect()
+        BarFrame { at, closable, tabs, pad, toggle, side_toggle: self.side_toggle(cx) }
     }
 
     fn top_face(&self, w: &Workspace, i: usize, t: &Tree<Tab>, cx: &App) -> Face {

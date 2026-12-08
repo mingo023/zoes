@@ -41,6 +41,7 @@ pub(crate) fn label(action: &str) -> Option<(&'static str, Topic)> {
         "SearchInFiles" => ("Search in files", Navigation),
         "ToggleSidebar" => ("Toggle sidebar", Navigation),
         "ToggleFocus" => ("Focus mode", Navigation),
+        "ToggleSidePanel" => ("Toggle side panel", Navigation),
         "NewTab" => ("New tab", Panels),
         "CloseTab" => ("Close tab", Panels),
         "PrevTab" => ("Previous tab", Panels),
@@ -71,6 +72,7 @@ pub(crate) fn label(action: &str) -> Option<(&'static str, Topic)> {
         "SelectAll" => ("Select all", App),
         "Paste" => ("Paste", App),
         "CopyWorktreePath" => ("Copy worktree path", App),
+        "OpenWorktreeIn" => ("Open worktree in…", App),
         _ => return None,
     })
 }

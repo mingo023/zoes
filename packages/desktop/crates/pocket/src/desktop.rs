@@ -40,12 +40,12 @@ use crate::modals::pair_phone::PairPhone;
 use crate::modals::{add_project, clone_project, new_session};
 use crate::models::Models;
 use crate::notch::Notch;
-use crate::open_in::OpenIn;
 use crate::palette::Palette;
 use crate::panels::Panels;
 use crate::removal::Removals;
 use crate::renames::Renames;
 use crate::settings::Settings;
+use crate::side_panel::SidePanel;
 use crate::sidebar::Sidebar;
 use crate::spaces::Spaces;
 use crate::star::Star;
@@ -102,7 +102,7 @@ pub struct Desktop {
     pub(crate) commit: Commits,
     pub(crate) terminal: TerminalViewState,
     pub(crate) panels: Entity<Panels>,
-    pub(crate) open_in: Entity<OpenIn>,
+    pub(crate) side_panel: SidePanel,
     pub(crate) browsers: Browsers,
     pub(crate) explorer: Entity<Explorer>,
     pub(crate) git_refresh: ::project::GitRefresh,
@@ -226,9 +226,7 @@ impl Desktop {
         let star = cx.new(|_| Star::new(&mut store, &updates.update, crate::star::unix_now()));
         let star_subs = cx.subscribe_in(&star, window, Self::on_star_event);
         let agent_cli_subs = cx.subscribe_in(&sidebar.read(cx).agent_cli.clone(), window, Self::on_agent_cli_event);
-        let home = store.home().to_path_buf();
-        let open_in = cx.new(|cx| OpenIn::new(&home, cx));
-        let open_in_subs = cx.subscribe_in(&open_in, window, Self::on_open_in_event);
+        let (side_panel, side_panel_subs) = SidePanel::new(&store, window, cx);
         let creates_subs = cx.subscribe_in(&creates, window, Self::on_creates_event);
         let terminals = cx.new(|_| Terminals::new(crate::terminals::sessions::config(&store.terminal)));
         let terminals_subs = [
@@ -267,7 +265,7 @@ impl Desktop {
         _subs.push(graph_subs);
         _subs.push(star_subs);
         _subs.push(agent_cli_subs);
-        _subs.push(open_in_subs);
+        _subs.extend(side_panel_subs);
         _subs.push(creates_subs);
         _subs.extend(sidebar_subs);
         _subs.extend(settings_subs);
@@ -334,7 +332,7 @@ impl Desktop {
             root,
             terminal: TerminalViewState::new(cx),
             panels,
-            open_in,
+            side_panel,
             browsers,
             activity,
             handoff,
@@ -592,7 +590,7 @@ impl Desktop {
             || self.clone_form.read(cx).machine_menu
             || self.chats.files.is_some()
             || self.chats.select.read(cx).menu_open()
-            || self.open_in.read(cx).menu.is_some()
+            || self.side_panel.open_in.read(cx).menu.is_some()
             || self.activity.read(cx).menu.is_some()
     }
 
@@ -618,7 +616,7 @@ impl Desktop {
         self.terminal.menu = None;
         self.chats.files = None;
         self.chats.select.update(cx, |s, _| s.close_menu());
-        self.open_in.update(cx, |o, _| o.menu = None);
+        self.side_panel.open_in.update(cx, |o, _| o.menu = None);
         open
     }
 
@@ -945,6 +943,8 @@ impl Render for Desktop {
                 .on_action(cx.listener(Self::tree_menu_arrow))
                 .on_action(cx.listener(Self::tree_menu_choose))
                 .on_action(cx.listener(Self::copy_worktree_path))
+                .on_action(cx.listener(Self::open_worktree_in))
+                .on_action(cx.listener(Self::toggle_side_panel))
             })
             .children(wash)
             .children(fading)

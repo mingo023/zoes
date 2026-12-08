@@ -45,7 +45,7 @@ const RICH_FILE: &str = "/repo/docs/Parser notes.pdf";
 /// The team `.ui-review/fixture/fixture.ts` runs on app-android with FIXTURE_BOTS.
 const BOTS_TEAM: &str = "team-android";
 
-const STEPS: [(&str, Step); 428] = [
+const STEPS: [(&str, Step); 432] = [
     ("session", session),
     ("chat", chat_session),
     ("delegate", |d, window, cx| {
@@ -693,6 +693,41 @@ const STEPS: [(&str, Step); 428] = [
     // The sidebar's Sessions panel, where a Bot's session row names the Bot beside its agent's logo.
     ("sessions-panel", |d, _, cx| {
         d.show_panel(workspace::Panel::Sessions, cx);
+    }),
+    // The side panel beside the panes: every session of the project, grouped by status.
+    ("side-panel", |d, _, cx| {
+        d.side_panel.show(store::SideTab::Sessions, true);
+        cx.notify();
+    }),
+    ("side-panel-search", |d, window, cx| {
+        d.side_panel.show(store::SideTab::Sessions, true);
+        d.side_panel.seek("fix", window, cx);
+    }),
+    // Three servers listening under the project's worktrees, as pocketd's `ports.list` would say.
+    ("side-panel-ports", |d, _, cx| {
+        let trees = d.project_trees();
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |t| t.as_secs() as i64);
+        let ports = [("pnpm start", 8081, 2 * 3600 + 14 * 60), ("pnpm storybook", 6006, 38 * 60), ("node mock/server.js", 4000, 5 * 60)];
+        let listed = ports
+            .into_iter()
+            .enumerate()
+            .map(|(i, (cmd, port, up))| agents::ports::Port {
+                pid: 4242 + i as i64,
+                port,
+                cwd: trees.get(i % trees.len().max(1)).map(|t| t.0.clone()).unwrap_or_default(),
+                argv: cmd.split(' ').map(String::from).collect(),
+                started_at: now - up,
+                ..Default::default()
+            })
+            .collect();
+        d.agents.ports.insert(String::new(), listed);
+        d.side_panel.show(store::SideTab::Ports, true);
+        cx.notify();
+    }),
+    ("side-panel-ports-empty", |d, _, cx| {
+        d.agents.ports.clear();
+        d.side_panel.show(store::SideTab::Ports, true);
+        cx.notify();
     }),
     // FIXTURE_BOTS's second team: app-ios's PM, on the Local worktree it shares with a plain session waiting on the user.
     ("bots-pm-b", |d, window, cx| d.focus_agent("ios-pm", window, cx)),

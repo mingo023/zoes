@@ -4,13 +4,14 @@ use super::{Panels, PanelsEvent};
 use crate::desktop::Desktop;
 use crate::desktop::chrome::{Overlay, observe_banner};
 use crate::explorer::preview::relative;
-use crate::open_in::OpenIn;
 use gpui_kit::*;
 use std::collections::{HashMap, HashSet};
 use workspace::tree::{Pane, PaneId};
 use workspace::{Doc, Panel, Place, Tab};
 
 pub(crate) struct Frame {
+    /// The side panel beside the framed panes, pushing them aside.
+    pub(super) side: Option<AnyElement>,
     pub(super) tree: String,
     pub(super) bar: BarFrame,
     /// What a washed space fills the framed pane area with.
@@ -35,8 +36,8 @@ pub(crate) struct BarFrame {
     pub(super) tabs: Vec<Face>,
     pub(super) pad: f32,
     pub(super) toggle: Option<Stateful<Div>>,
-    pub(super) open_in: Option<Entity<OpenIn>>,
-    pub(super) pills: Vec<AnyElement>,
+    /// The side panel's toggle, at the bar's right end.
+    pub(super) side_toggle: AnyElement,
 }
 
 pub(crate) type Press = Box<dyn Fn(&MouseDownEvent, &mut Window, &mut App)>;
@@ -112,6 +113,7 @@ impl Desktop {
         let bar = self.bar_frame(tree, pad, toggle, cx);
         let ghost = self.panels.read(cx).ghost_tab(cx).map(|tab| self.tab_lead(&tab, false, true, cx));
         let frame = Frame {
+            side: self.side_panel_view(self.wash().map(|_| crate::spaces::wash::card_fill()), window, cx),
             tree: tree.to_string(),
             bar,
             fill: self.wash().map(|_| crate::spaces::wash::card_fill()),
