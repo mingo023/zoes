@@ -45,7 +45,7 @@ const RICH_FILE: &str = "/repo/docs/Parser notes.pdf";
 /// The team `.ui-review/fixture/fixture.ts` runs on app-android with FIXTURE_BOTS.
 const BOTS_TEAM: &str = "team-android";
 
-const STEPS: [(&str, Step); 431] = [
+const STEPS: [(&str, Step); 430] = [
     ("session", session),
     ("chat", chat_session),
     ("delegate", |d, window, cx| {
@@ -546,11 +546,6 @@ const STEPS: [(&str, Step); 431] = [
     }),
     // The focused pane expanded over the pane card; run after a step that splits, such as `explore`.
     ("pane-zoom", |d, window, cx| d.zoom_pane(&crate::actions::ZoomPane, window, cx)),
-    // The focused pane with every tab closed.
-    ("pane-empty", |d, _, cx| {
-        let Some(tree) = d.place(cx) else { return };
-        d.workspace(&tree, cx, |w| w.tree.pane_mut(w.tree.focused).map(|p| (p.tabs.clear(), p.active = 0)));
-    }),
     // The split's last pane squeezed to 300px and given a second tab, so its inactive tab shows only its icon; run after `explore`.
     ("pane-narrow", |d, _, cx| {
         let (Some(tree), w) = (d.place(cx), d.panels.read(cx).bounds.w) else { return };

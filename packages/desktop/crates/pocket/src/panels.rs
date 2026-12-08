@@ -441,7 +441,7 @@ impl Panels {
             frame::Body::Empty => empty_pane().into_any_element(),
         };
         let entered = self.entered.filter(|(q, _)| *q == p).and_then(|(_, at)| creating::dock_in(Instant::now() - at, self.still));
-        let docking = entered.or_else(|| arriving.and_then(|a| self.creates.read(cx).docking(&a, Instant::now(), self.still || cx.reduce_motion())));
+        let docking = entered.or_else(|| arriving.and_then(|a| self.creates.read(cx).docking(&a, Instant::now(), self.still)));
         if docking.is_some() {
             window.request_animation_frame();
         }
