@@ -25,16 +25,15 @@ fn number(n: Option<usize>, picked: bool) -> Div {
         .child(n.map(|n| n.to_string()).unwrap_or_default())
 }
 
-/// Lines hidden before hunk `i`, and the code context git printed after its header.
-fn hunk_info(lines: &[Line], i: usize) -> (usize, String) {
-    let text = &lines[i].text;
+/// Lines hidden before hunk `i`.
+fn hidden_before(lines: &[Line], i: usize) -> usize {
     let before = lines[..i].iter().rev().find_map(|l| l.new).unwrap_or(0);
-    let context = text.splitn(3, "@@").nth(2).unwrap_or_default().trim().to_string();
-    (git::hunk_start(text, '+').saturating_sub(before + 1), context)
+    git::hunk_start(&lines[i].text, '+').saturating_sub(before + 1)
 }
 
+/// Hunk `i`'s header as git printed it, its range then the code context.
 pub(crate) fn hunk(lines: &[Line], i: usize) -> Div {
-    let (hidden, context) = hunk_info(lines, i);
+    let hidden = hidden_before(lines, i);
     div()
         .min_h(px(LINE))
         .my(px(6.))
@@ -48,12 +47,12 @@ pub(crate) fn hunk(lines: &[Line], i: usize) -> Div {
         .overflow_hidden()
         .child(icon("unfold", 11., TEXT_4))
         .when(hidden > 0, |d| d.child(div().flex_none().font_family(ui_font()).text_size(px(12.5)).child(format!("{hidden} unchanged lines"))))
-        .child(div().truncate().child(context))
+        .child(div().truncate().child(lines[i].text.trim().to_string()))
 }
 
 /// The first new-side line folded away above hunk `i`, the key `git::diff_texts` opens it by.
 pub(super) fn fold_start(lines: &[Line], i: usize) -> Option<usize> {
-    let (hidden, _) = hunk_info(lines, i);
+    let hidden = hidden_before(lines, i);
     (hidden > 0).then(|| git::hunk_start(&lines[i].text, '+') - hidden)
 }
 
@@ -96,14 +95,13 @@ pub(super) fn add_button(left: f32) -> Div {
 
 #[cfg(test)]
 mod tests {
-    use super::{fold_start, hunk_info};
+    use super::{fold_start, hidden_before};
     use git::parse;
 
     #[test]
     fn counts_lines_hidden_before_a_hunk() {
         let l = parse("@@ -40,2 +45,2 @@ export function f() {\n a\n b\n@@ -60,1 +65,1 @@\n c\n");
-        assert_eq!(hunk_info(&l, 0), (44, "export function f() {".into()));
-        assert_eq!(hunk_info(&l, 3), (18, String::new()));
+        assert_eq!((hidden_before(&l, 0), hidden_before(&l, 3)), (44, 18));
     }
 
     #[test]
