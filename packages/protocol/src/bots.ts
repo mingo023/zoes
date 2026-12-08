@@ -183,6 +183,46 @@ export const TemplateInfo = Schema.Struct({
 });
 export type TemplateInfo = typeof TemplateInfo.Type;
 
+/** A memory fact's state: New until the owner keeps or archives it; the bot reads New and Kept facts. */
+export const FactState = Schema.Literal("new", "kept", "archived");
+export type FactState = typeof FactState.Type;
+
+/**
+ * One fact of a bot's memory, a line of its MEMORY.md unless archived. `source.kind` is chat, run, ticket, bot (another
+ * bot) or owner; `source.label` names it ("home chat", "run Dec 1 9:00").
+ */
+export const MemoryFact = Schema.Struct({
+  id: Schema.String,
+  text: Schema.String,
+  state: FactState,
+  source: Schema.Struct({ kind: Schema.String, label: Schema.String }),
+  createdAt: Schema.Number,
+  changedAt: Schema.Number,
+});
+export type MemoryFact = typeof MemoryFact.Type;
+
+/**
+ * One change to a fact: `change` is added, kept, archived, edited or forgotten, `actor` bot or owner, `text` the fact
+ * after it (before it, for a forget). `undoable` is true for the latest change to its fact.
+ */
+export const MemoryEntry = Schema.Struct({
+  id: Schema.String,
+  factId: Schema.String,
+  change: Schema.String,
+  actor: Schema.String,
+  text: Schema.String,
+  at: Schema.Number,
+  undoable: Schema.Boolean,
+});
+export type MemoryEntry = typeof MemoryEntry.Type;
+
+/** `error.code` when bot.memory.set names a fact that is gone. */
+export const CODE_UNKNOWN_FACT = "unknown_fact";
+/** `error.code` when bot.memory.undo names a change that is gone. */
+export const CODE_UNKNOWN_MEMORY_ENTRY = "unknown_memory_entry";
+/** `error.code` when bot.memory.undo names a change that isn't the latest to its fact. */
+export const CODE_NOT_UNDOABLE = "not_undoable";
+
 const BotRef = { id: Schema.String, botId: Schema.String };
 const GroupRef = { id: Schema.String, groupId: Schema.String };
 
@@ -215,6 +255,19 @@ export const BotClient = [
     secrets: Schema.optional(Schema.Record({ key: Schema.String, value: Schema.String })),
   }),
   Schema.Struct({ type: Schema.Literal("bot.connector.delete"), ...BotRef, name: Schema.String }),
+  /** Asks for a bot's memory; pocketd answers with bot.memory and sends it again after each change. */
+  Schema.Struct({ type: Schema.Literal("bot.memory"), ...BotRef }),
+  /** The owner's change to a fact: exactly one of `state`, `text` or `forget: true`. */
+  Schema.Struct({
+    type: Schema.Literal("bot.memory.set"),
+    ...BotRef,
+    factId: Schema.String,
+    state: Schema.optional(Schema.Literal("kept", "archived")),
+    text: Schema.optional(Schema.String),
+    forget: Schema.optional(Schema.Literal(true)),
+  }),
+  /** Takes back a change, which must be the latest to its fact. */
+  Schema.Struct({ type: Schema.Literal("bot.memory.undo"), ...BotRef, entryId: Schema.String }),
   Schema.Struct({
     type: Schema.Literal("group.create"),
     id: Schema.String,
@@ -250,6 +303,14 @@ export const BotServer = [
   /** One bot's skills, pushed on hello and on each change. */
   Schema.Struct({ type: Schema.Literal("bot.skills"), botId: Schema.String, skills: Schema.Array(SkillInfo) }),
   Schema.Struct({ type: Schema.Literal("draft.list"), drafts: Schema.Array(DraftInfo) }),
+  /** A bot's facts and its latest changes (at most 200), newest first: the answer to bot.memory (with its `id`), and a push after a change (without). */
+  Schema.Struct({
+    type: Schema.Literal("bot.memory"),
+    id: Schema.optional(Schema.String),
+    botId: Schema.String,
+    facts: Schema.Array(MemoryFact),
+    history: Schema.Array(MemoryEntry),
+  }),
   /** The answer to template.list (with its `id`), and a push after a change (without). */
   Schema.Struct({ type: Schema.Literal("template.list"), id: Schema.optional(Schema.String), templates: Schema.Array(TemplateInfo) }),
 ] as const;

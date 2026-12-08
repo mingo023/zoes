@@ -121,6 +121,9 @@ public enum ClientMessage: Codable, Hashable, Sendable {
     case templateDelete(ClientMessage.TemplateRef)
     case botConnectorSet(ClientMessage.ConnectorSet)
     case botConnectorDelete(ClientMessage.ConnectorRef)
+    case botMemory(ClientMessage.BotRef)
+    case botMemorySet(ClientMessage.MemorySet)
+    case botMemoryUndo(ClientMessage.MemoryUndo)
     case cloudStatus
     case cloudLogin(ClientMessage.CloudLogin)
     case cloudCancel
@@ -254,6 +257,9 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case "template.delete": self = .templateDelete(try ClientMessage.TemplateRef(from: decoder))
         case "bot.connector.set": self = .botConnectorSet(try ClientMessage.ConnectorSet(from: decoder))
         case "bot.connector.delete": self = .botConnectorDelete(try ClientMessage.ConnectorRef(from: decoder))
+        case "bot.memory": self = .botMemory(try ClientMessage.BotRef(from: decoder))
+        case "bot.memory.set": self = .botMemorySet(try ClientMessage.MemorySet(from: decoder))
+        case "bot.memory.undo": self = .botMemoryUndo(try ClientMessage.MemoryUndo(from: decoder))
         case "cloud.status": self = .cloudStatus
         case "cloud.login": self = .cloudLogin(try ClientMessage.CloudLogin(from: decoder))
         case "cloud.cancel": self = .cloudCancel
@@ -389,6 +395,9 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case .templateDelete(let m): try m.encode(to: encoder)
         case .botConnectorSet(let m): try m.encode(to: encoder)
         case .botConnectorDelete(let m): try m.encode(to: encoder)
+        case .botMemory(let m): try m.encode(to: encoder)
+        case .botMemorySet(let m): try m.encode(to: encoder)
+        case .botMemoryUndo(let m): try m.encode(to: encoder)
         case .cloudLogin(let m): try m.encode(to: encoder)
         case .cloudRoute(let m): try m.encode(to: encoder)
         case .cloudRevoke(let m): try m.encode(to: encoder)
@@ -519,6 +528,9 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case .templateDelete: "template.delete"
         case .botConnectorSet: "bot.connector.set"
         case .botConnectorDelete: "bot.connector.delete"
+        case .botMemory: "bot.memory"
+        case .botMemorySet: "bot.memory.set"
+        case .botMemoryUndo: "bot.memory.undo"
         case .cloudStatus: "cloud.status"
         case .cloudLogin: "cloud.login"
         case .cloudCancel: "cloud.cancel"

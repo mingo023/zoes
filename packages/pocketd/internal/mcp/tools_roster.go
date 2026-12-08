@@ -17,7 +17,7 @@ func rosterTools() []Tool {
 			Schema:      `{"type":"object","properties":{}}`,
 			Run:         listBots},
 		{Name: "new_chat", Group: "bots",
-			Description: "Bots only, from your own Home chat. Start fresh when the owner asks you to: this chat ends after your current turn and a new one starts, which reads your soul and MEMORY.md again. Save what you must keep to MEMORY.md first.",
+			Description: "Bots only, from your own Home chat. Start fresh when the owner asks you to: this chat ends after your current turn and a new one starts, which reads your soul and MEMORY.md again. Save what you must keep with remember first.",
 			Schema:      `{"type":"object","properties":{}}`,
 			Run:         newChat},
 	}

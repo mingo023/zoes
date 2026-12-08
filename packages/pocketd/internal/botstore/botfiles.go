@@ -38,15 +38,16 @@ func Revision(body []byte) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// clientPath is p cleaned when it names a file a client may read: SOUL.md, MEMORY.md, one under memory/ or, read
-// only, one under skills/ (a skill changes only through a draft and its approval). A write takes .md files only.
+// clientPath is p cleaned when it names a file a client may read: SOUL.md, one under memory/ or, read only, MEMORY.md
+// (pocketd writes it from the bot's facts) or one under skills/ (a skill changes only through a draft and its
+// approval). A write takes .md files only.
 func clientPath(p string, write bool) (string, error) {
 	p = path.Clean(strings.ReplaceAll(p, `\`, "/"))
 	if p == "." || !fs.ValidPath(p) {
 		return "", ErrBadPath
 	}
 	switch {
-	case p == "SOUL.md", p == "MEMORY.md":
+	case p == "SOUL.md", p == "MEMORY.md" && !write:
 	case strings.HasPrefix(p, "memory/") && (!write || strings.HasSuffix(p, ".md")):
 	case strings.HasPrefix(p, "skills/") && !write:
 	default:

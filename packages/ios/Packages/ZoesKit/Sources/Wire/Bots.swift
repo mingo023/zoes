@@ -258,6 +258,68 @@ public struct BotFile: Codable, Hashable, Sendable {
     }
 }
 
+/// Where a memory fact came from: `kind` is chat, run, ticket, bot (another bot) or owner; `label` names it.
+public struct MemorySource: Codable, Hashable, Sendable {
+    public var kind: String
+    public var label: String
+    public init(kind: String, label: String) {
+        self.kind = kind
+        self.label = label
+    }
+}
+
+/// One fact of a bot's memory, a line of its MEMORY.md unless archived. `state` is new, kept or archived.
+public struct MemoryFact: Codable, Hashable, Sendable, Identifiable {
+    public var id: String
+    public var text: String
+    public var state: String
+    public var source: MemorySource
+    public var createdAt: Int64
+    public var changedAt: Int64
+    public init(id: String, text: String, state: String, source: MemorySource, createdAt: Int64, changedAt: Int64) {
+        self.id = id
+        self.text = text
+        self.state = state
+        self.source = source
+        self.createdAt = createdAt
+        self.changedAt = changedAt
+    }
+}
+
+/// One change to a fact: `change` is added, kept, archived, edited or forgotten, `actor` bot or owner, `text` the
+/// fact after it (before it, for a forget). `undoable` is true for the latest change to its fact.
+public struct MemoryEntry: Codable, Hashable, Sendable, Identifiable {
+    public var id: String
+    public var factId: String
+    public var change: String
+    public var actor: String
+    public var text: String
+    public var at: Int64
+    public var undoable: Bool
+    public init(id: String, factId: String, change: String, actor: String, text: String, at: Int64, undoable: Bool) {
+        self.id = id
+        self.factId = factId
+        self.change = change
+        self.actor = actor
+        self.text = text
+        self.at = at
+        self.undoable = undoable
+    }
+}
+
+/// A bot's facts and its latest changes, newest first: the answer to bot.memory (with the frame's id) and a push after
+/// a change.
+public struct BotMemory: Codable, Hashable, Sendable {
+    public var botId: String
+    public var facts: [MemoryFact]
+    public var history: [MemoryEntry]
+    public init(botId: String, facts: [MemoryFact], history: [MemoryEntry]) {
+        self.botId = botId
+        self.facts = facts
+        self.history = history
+    }
+}
+
 /// A member a template creates: its key, the bot's name and model, and the names of the skills it comes with.
 public struct TemplateMemberInfo: Codable, Hashable, Sendable {
     public var key: String
@@ -366,6 +428,32 @@ extension ClientMessage {
             self.path = path
             self.content = content
             self.baseRevision = baseRevision
+        }
+    }
+
+    /// The owner's change to a fact: exactly one of `state` (kept or archived), `text` or `forget` true.
+    public struct MemorySet: Codable, Hashable, Sendable {
+        public var botId: String
+        public var factId: String
+        public var state: String?
+        public var text: String?
+        public var forget: Bool?
+        public init(botId: String, factId: String, state: String? = nil, text: String? = nil, forget: Bool? = nil) {
+            self.botId = botId
+            self.factId = factId
+            self.state = state
+            self.text = text
+            self.forget = forget
+        }
+    }
+
+    /// Takes back a change, which must be the latest to its fact.
+    public struct MemoryUndo: Codable, Hashable, Sendable {
+        public var botId: String
+        public var entryId: String
+        public init(botId: String, entryId: String) {
+            self.botId = botId
+            self.entryId = entryId
         }
     }
 

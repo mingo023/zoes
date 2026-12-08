@@ -15,6 +15,13 @@ pub(super) const STEPS: &[(&str, Step)] = &[
     }),
     ("botlist-activity", |d, _, cx| d.change_inspector(|i| i.show(View::Activity), cx)),
     ("botlist-soul", |d, _, cx| d.change_inspector(|i| i.show(View::Soul), cx)),
+    ("botlist-memory", |d, _, cx| d.change_inspector(|i| i.show(View::Memory), cx)),
+    ("botlist-memory-history", |d, _, cx| {
+        d.bot_screens.memory.update(cx, |m, cx| {
+            m.history = true;
+            cx.notify();
+        })
+    }),
     ("botlist-wakes", |d, _, cx| d.change_inspector(|i| i.show(View::Wakes), cx)),
     ("botlist-wake-new", |d, window, cx| d.open_wake_editor("bot_captain", None, window, cx)),
     ("botlist-wake-ticket", |d, window, cx| d.open_wake_editor("bot_captain", Some(Wake::Ticket), window, cx)),

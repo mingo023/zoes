@@ -2,7 +2,7 @@
 //! proposed. Each returns the request id pocketd's reply carries.
 
 use super::Outbox;
-use crate::bots::{BotPatch, NewBot};
+use crate::bots::{BotPatch, FactChange, NewBot};
 use crate::ids::bot_request_id;
 use serde_json::{Value, json};
 
@@ -64,12 +64,32 @@ impl Outbox {
     pub fn draft_dismiss(&self, draft_id: &str) -> String {
         self.bot_verb("draft.dismiss", json!({"draftId": draft_id}))
     }
+
+    /// Asks for the bot's memory; pocketd sends it again on each change.
+    pub fn bot_memory(&self, bot_id: &str) -> String {
+        self.bot_verb("bot.memory", json!({"botId": bot_id}))
+    }
+
+    pub fn bot_memory_set(&self, bot_id: &str, fact_id: &str, change: &FactChange) -> String {
+        let mut m = json!({"botId": bot_id, "factId": fact_id});
+        match change {
+            FactChange::Keep => m["state"] = json!("kept"),
+            FactChange::Archive => m["state"] = json!("archived"),
+            FactChange::Text(text) => m["text"] = json!(text),
+            FactChange::Forget => m["forget"] = json!(true),
+        }
+        self.bot_verb("bot.memory.set", m)
+    }
+
+    pub fn bot_memory_undo(&self, bot_id: &str, entry_id: &str) -> String {
+        self.bot_verb("bot.memory.undo", json!({"botId": bot_id, "entryId": entry_id}))
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use crate::Outbox;
-    use crate::bots::{BotPatch, NewBot};
+    use crate::bots::{BotPatch, FactChange, NewBot};
     use serde_json::{Value, json};
     use std::sync::mpsc::channel;
 
@@ -135,5 +155,16 @@ mod tests {
         assert_eq!(sent(|o| o.draft_accept("drf_1", Value::Null)), json!({"type": "draft.accept", "draftId": "drf_1"}));
         assert_eq!(sent(|o| o.draft_accept("drf_1", json!({}))), json!({"type": "draft.accept", "draftId": "drf_1"}));
         assert_eq!(sent(|o| o.draft_dismiss("drf_1")), json!({"type": "draft.dismiss", "draftId": "drf_1"}));
+    }
+
+    #[test]
+    fn a_memory_change_carries_exactly_one_of_state_text_or_forget() {
+        assert_eq!(sent(|o| o.bot_memory("bot-1")), json!({"type": "bot.memory", "botId": "bot-1"}));
+        let set = |c: FactChange| sent(move |o| o.bot_memory_set("bot-1", "mem-1", &c));
+        assert_eq!(set(FactChange::Keep), json!({"type": "bot.memory.set", "botId": "bot-1", "factId": "mem-1", "state": "kept"}));
+        assert_eq!(set(FactChange::Archive)["state"], json!("archived"));
+        assert_eq!(set(FactChange::Text("Ask first".into()))["text"], json!("Ask first"));
+        assert_eq!(set(FactChange::Forget), json!({"type": "bot.memory.set", "botId": "bot-1", "factId": "mem-1", "forget": true}));
+        assert_eq!(sent(|o| o.bot_memory_undo("bot-1", "mch-2")), json!({"type": "bot.memory.undo", "botId": "bot-1", "entryId": "mch-2"}));
     }
 }

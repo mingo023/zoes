@@ -13,7 +13,7 @@ Your rules (in your preamble, above your soul) hold over this skill. This skill 
 
 Your preamble names two folders:
 
-- **Your own folder:** your `SOUL.md`, your `MEMORY.md` and your notes. Only you write in it.
+- **Your own folder:** your `SOUL.md`, your `MEMORY.md` and your notes. Only you write in it, except `MEMORY.md`, which pocketd rewrites from the facts you save with `remember`.
 - **The group folder:** an absolute path every bot of the house reads and writes. It is where specs, designs and reports live, so a hand-off only names their paths. It holds:
   - `NOTES.md`: the PM's memory across requests: the owner's preferences, decisions, environments (staging and production URLs, hosting). Only the PM writes it. Ask the owner before recording anything sensitive.
   - `requests/<slug>/spec.md` (PM): user stories and numbered acceptance criteria.
@@ -76,7 +76,7 @@ A worker started for a build task follows this section with its brief.
 
 ## Starting fresh
 
-Each bot's Home chat keeps its context across steps and requests. When the owner tells a bot in its Home chat to start fresh, the bot puts what it must keep in `MEMORY.md` (the PM also in `NOTES.md`), calls `new_chat`, and says goodbye in one line. The next chat starts from its soul and memory. Only the owner asks for it; a hand-off never does.
+Each bot's Home chat keeps its context across steps and requests. When the owner tells a bot in its Home chat to start fresh, the bot saves what it must keep with `remember` (the PM also writes it in `NOTES.md`), calls `new_chat`, and says goodbye in one line. The next chat starts from its soul and memory. Only the owner asks for it; a hand-off never does.
 
 ## Language
 

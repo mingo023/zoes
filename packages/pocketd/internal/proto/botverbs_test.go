@@ -18,7 +18,7 @@ func decodeBotVerb(t *testing.T, raw string) ClientMessage {
 
 // The bots.v2 client verbs are exactly the decision plan's Phase 1 list.
 func TestTheBotsV2VerbsAreThePlansNineteen(t *testing.T) {
-	want := []string{"bot.connector.delete", "bot.connector.set", "bot.create", "bot.delete", "bot.file.read", "bot.file.write", "bot.open", "bot.skill.approve", "bot.skill.reject", "bot.update",
+	want := []string{"bot.connector.delete", "bot.connector.set", "bot.create", "bot.delete", "bot.file.read", "bot.file.write", "bot.memory", "bot.memory.set", "bot.memory.undo", "bot.open", "bot.skill.approve", "bot.skill.reject", "bot.update",
 		"draft.accept", "draft.dismiss", "group.create", "group.delete", "group.update", "template.delete", "template.list", "template.save"}
 	if got := BotVerbs(); !slices.Equal(got, want) {
 		t.Fatalf("BotVerbs = %v\nwant %v", got, want)
@@ -259,7 +259,7 @@ func TestASkillNameIsAFolderNameInKebabCase(t *testing.T) {
 // Every bots.v2 client verb has a hand-written golden, which the TS schema and the Swift kit decode too.
 func TestEveryBotsV2VerbHasAGolden(t *testing.T) {
 	seen := map[string]bool{}
-	for _, name := range []string{"bot_create", "bot_create_bare", "bot_connector_set", "bot_connector_delete", "bot_update", "bot_update_all_tools", "bot_update_code_work", "bot_update_ticket_quiet", "bot_delete", "bot_open",
+	for _, name := range []string{"bot_create", "bot_create_bare", "bot_connector_set", "bot_connector_delete", "bot_update", "bot_update_all_tools", "bot_update_code_work", "bot_update_ticket_quiet", "bot_delete", "bot_open", "bot_memory", "bot_memory_set_state", "bot_memory_set_text", "bot_memory_set_forget", "bot_memory_undo",
 		"bot_file_read", "bot_file_write", "bot_skill_approve", "bot_skill_reject", "group_create", "group_create_template",
 		"group_update", "group_delete", "draft_accept", "draft_accept_as_is", "draft_dismiss", "template_list",
 		"template_save", "template_delete"} {
@@ -314,5 +314,25 @@ func TestABotPatchQuietingAChangeNoTicketMakesIsMalformed(t *testing.T) {
 	}
 	if _, err := DecodeClient([]byte(`{"type":"bot.update","id":"1","botId":"bot_a","patch":{"ticketQuiet":[]}}`)); err != nil {
 		t.Errorf("ticketQuiet [] = %v", err)
+	}
+}
+
+// bot.memory.set carries exactly one change: a state the owner may set, a text, or forget.
+func TestABotMemorySetCarriesExactlyOneChange(t *testing.T) {
+	if m := decodeBotVerb(t, string(golden(t, "client", "bot_memory_set_state.json"))); m.FactID != "mem-1" || m.FactState != "kept" || m.Text != "" || m.Forget {
+		t.Fatalf("bot.memory.set = %+v", m)
+	}
+	for _, raw := range []string{
+		`{"type":"bot.memory.set","id":"1","botId":"bot_a","factId":"mem-1"}`,
+		`{"type":"bot.memory.set","id":"1","botId":"bot_a","factId":"mem-1","forget":false}`,
+		`{"type":"bot.memory.set","id":"1","botId":"bot_a","factId":"mem-1","state":"new"}`,
+		`{"type":"bot.memory.set","id":"1","botId":"bot_a","factId":"mem-1","state":"kept","forget":true}`,
+		`{"type":"bot.memory.set","id":"1","botId":"bot_a","factId":"mem-1","state":"kept","text":"x"}`,
+		`{"type":"bot.memory.set","id":"1","botId":"bot_a","state":"kept"}`,
+		`{"type":"bot.memory.undo","id":"1","botId":"bot_a"}`,
+	} {
+		if _, err := DecodeClient([]byte(raw)); err == nil {
+			t.Errorf("%s decoded", raw)
+		}
 	}
 }

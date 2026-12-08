@@ -189,6 +189,9 @@ impl Desktop {
         if connected {
             self.renames.connected(host);
             self.delegated_reconnected(host);
+            if host.is_none() {
+                self.bots_reconnected();
+            }
             self.forget_removals(host, cx);
         }
         self.agents.apply_from(host, ev);

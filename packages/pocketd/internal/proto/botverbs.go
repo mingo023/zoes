@@ -34,6 +34,13 @@ var botVerbs = map[string]verbDecoder{
 			(!f.has("secrets") || f.get("secrets", &m.Secrets) && !slices.Contains(slices.Collect(maps.Values(m.Secrets)), ""))
 	},
 	"bot.connector.delete": func(f fields, m *ClientMessage) bool { return botRef(f, m) && connectorRef(f, m) },
+	"bot.memory":           botRef,
+	"bot.memory.set": func(f fields, m *ClientMessage) bool {
+		return botRef(f, m) && f.text("factId", &m.FactID) && f.optionalString("state", &m.FactState) &&
+			f.optionalString("text", &m.Text) && f.optionalBool("forget", &m.Forget) &&
+			(m.FactState == "" || slices.Contains(FactStates, m.FactState)) && oneOf(m.FactState != "", m.Text != "", m.Forget)
+	},
+	"bot.memory.undo": func(f fields, m *ClientMessage) bool { return botRef(f, m) && f.text("entryId", &m.EntryID) },
 	"group.create": func(f fields, m *ClientMessage) bool {
 		return named(f, m) && f.optionalString("template", &m.Template) && f.optionalList("omit", &m.Omit) &&
 			f.optionalString("project", &m.Project) && f.optionalList("members", &m.Members) && distinct(m.Members) &&
@@ -123,6 +130,17 @@ func distinct(ids []string) bool {
 		seen[id] = true
 	}
 	return true
+}
+
+// oneOf is exactly one of set being true.
+func oneOf(set ...bool) bool {
+	n := 0
+	for _, s := range set {
+		if s {
+			n++
+		}
+	}
+	return n == 1
 }
 
 func filled(l *[]string) bool { return l == nil || !slices.Contains(*l, "") }
