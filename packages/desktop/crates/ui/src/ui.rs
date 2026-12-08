@@ -175,7 +175,7 @@ pub fn button(id: impl Into<ElementId>, v: Variant, icon_name: Option<&str>, lab
             .active(|s| s.opacity(0.85)),
         Variant::Secondary => d.bg(FILL_3).font_weight(FontWeight::MEDIUM).hover(|s| s.bg(FILL_4)).active(|s| s.opacity(0.85)),
         Variant::Ghost => d.font_weight(FontWeight::MEDIUM).hover(|s| s.bg(FILL_3)).active(|s| s.bg(FILL_4)),
-        Variant::Danger => d.bg(FAILED).font_weight(FontWeight::SEMIBOLD).active(|s| s.opacity(0.85)),
+        Variant::Danger => d.bg(DANGER).font_weight(FontWeight::SEMIBOLD).active(|s| s.opacity(0.85)),
     };
     d.children(icon_name.map(|n| icon(n, 14., v.fg()))).child(label)
 }
