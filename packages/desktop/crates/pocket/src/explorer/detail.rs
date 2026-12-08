@@ -191,7 +191,7 @@ impl Explorer {
 }
 
 impl Desktop {
-    /// The file the Files panel previews, kept in the pane holding the panel and read anew when that pane showed another.
+    /// The file the Files panel previews, kept under the panel's own preview key and read anew when that key showed another.
     pub(super) fn files_detail(&mut self, cx: &mut Context<Self>) -> Option<Entity<FileView>> {
         let path = self.explorer.read(cx).preview.path.clone()?;
         let pane = FILES_PREVIEW;

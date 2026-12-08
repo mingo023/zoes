@@ -64,7 +64,7 @@ pub(crate) struct Inputs {
     pub(crate) local: bool,
     pub(crate) repo: Option<Arc<Repo>>,
     pub(crate) files: Files,
-    /// The previewed file, kept in the pane holding the panel.
+    /// The previewed file, kept under the panel's own preview key.
     pub(crate) detail: Option<Entity<preview::FileView>>,
     pub(crate) touched: (u64, Arc<HashSet<String>>),
     pub(crate) chats: Vec<Choice>,

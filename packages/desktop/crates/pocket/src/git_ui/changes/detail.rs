@@ -95,7 +95,7 @@ impl Changes {
 }
 
 impl Desktop {
-    /// The diff the Changes panel previews, kept in the pane holding the panel; none while the panel is too narrow to show it.
+    /// The diff the Changes panel previews, kept under the panel's own preview key; none while the panel is too narrow to show it.
     pub(super) fn changes_detail(&mut self, cx: &mut Context<Self>) -> Option<gpui_kit::Entity<crate::git_ui::diff::DiffPane>> {
         let (preview, mode) = {
             let c = self.changes.read(cx);
