@@ -143,8 +143,7 @@ impl Render for BrowserPane {
                     .child(Input::new(&address).appearance(false).p_0().text_size(px(12.))),
             )
             .child(
-                nav("browser-pick", "pointer", look.can_pick)
-                    .when(look.picking, |d| d.bg(FILL_3))
+                if look.picking { button("browser-pick", icon("pointer", 15., TEXT)).bg(FILL_3) } else { nav("browser-pick", "pointer", look.can_pick) }
                     .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(BrowserEvent::Pick))),
             )
             .child(button("browser-external", lit("browser-external", "external")).on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
