@@ -494,7 +494,8 @@ impl Panels {
     /// Fills the pane card with the pane, or gives it back.
     fn expand_button(&self, p: PaneId, cx: &mut Context<Self>) -> Stateful<Div> {
         let zoomed = self.tree().and_then(|t| self.workspaces.read(cx).get(t)).is_some_and(|w| w.tree.zoomed == Some(p));
-        ui::control(div().id(("expand-pane", p)))
+        // gpui keeps a tooltip as built while its element lives, so each state is its own element.
+        ui::control(div().id((if zoomed { "restore-pane" } else { "expand-pane" }, p)))
             .size(px(24.))
             .flex()
             .flex_none()
