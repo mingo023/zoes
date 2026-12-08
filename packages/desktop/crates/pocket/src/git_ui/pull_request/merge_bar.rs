@@ -49,14 +49,14 @@ impl PrSide {
             .flex_col()
             .gap(px(8.))
             .rounded(px(14.))
-            .bg(CARD)
+            .bg(CARD_RAISED)
             .border_1()
             .border_color(SEPARATOR)
             .text_size(px(13.));
         let busy = card_busy(self.busy.as_ref(), self.composing.as_deref(), tree);
         match pr.state {
             PrState::Merged => {
-                let head = head("merge", "Merged", MERGED, format!("into {}", base_branch(&pr.base)));
+                let head = head("merge", "Merged", MERGED_TEXT, format!("into {}", base_branch(&pr.base)));
                 let row = (self.frame.deletable && !self.track.kept(tree)).then(|| {
                     let (keep, delete) = (tree.to_string(), tree.to_string());
                     div()

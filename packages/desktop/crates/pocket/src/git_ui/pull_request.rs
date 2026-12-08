@@ -28,7 +28,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use theme::{FAILED_TEXT, MERGED, SUCCESS_TEXT, TEXT_3, TEXT_4, Token, WAITING, WAITING_TEXT};
+use theme::{FAILED_TEXT, MERGED, MERGED_TEXT, SUCCESS_TEXT, TEXT_3, TEXT_4, Token, WAITING, WAITING_TEXT};
 
 const NOTICE: Duration = Duration::from_millis(4000);
 
@@ -153,7 +153,7 @@ pub(crate) fn checks_summary(pr: &Pr) -> String {
 /// The Status row: its glyph, what it says and its colour.
 pub(crate) fn status_label(pr: &Pr) -> (&'static str, &'static str, Token) {
     match pr.state {
-        PrState::Merged => ("merge", "Merged", MERGED),
+        PrState::Merged => ("merge", "Merged", MERGED_TEXT),
         PrState::Closed => ("pull-request-closed", "Closed", FAILED_TEXT),
         _ if pr.draft => ("pull-request-draft", "Draft", TEXT_3),
         _ => ("pull-request", "Ready for review", SUCCESS_TEXT),
