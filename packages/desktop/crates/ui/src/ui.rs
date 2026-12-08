@@ -118,6 +118,18 @@ pub fn menu_pop_in<E: Styled + IntoElement + 'static>(id: impl Into<ElementId>, 
     })
 }
 
+/// `menu_pop_in` backwards, for a menu on its way out.
+pub fn menu_pop_out<E: Styled + IntoElement + 'static>(id: impl Into<ElementId>, menu: E, reduce_motion: bool) -> AnimationElement<E> {
+    let total = if reduce_motion { 120. } else { 180. };
+    let (fade, settle) = (ease::cubic_bezier(0., 0., 0.58, 1.), ease::cubic_bezier(0.23, 1., 0.32, 1.));
+    menu.with_animation(id, Animation::new(std::time::Duration::from_millis(total as u64)), move |e, t| {
+        if reduce_motion {
+            return e.opacity(1. - fade(t));
+        }
+        e.opacity(1. - fade(t * total / 140.)).mt(px(-4. * settle(t)))
+    })
+}
+
 /// Translucent chrome for floating buttons and groups.
 pub fn glass<E: Styled>(e: E) -> E {
     e.bg(GLASS).shadow(vec![ring(HAIRLINE, 0.5), highlight(HIGHLIGHT), shadow(rgba(0x0000000a), 1., 2.), shadow(rgba(0x0000000f), 6., 20.)])

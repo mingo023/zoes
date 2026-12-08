@@ -72,6 +72,7 @@ pub(crate) struct NewTab {
     pub(super) panels: Vec<PanelRow>,
 }
 
+#[derive(Clone, Copy)]
 pub(crate) struct PanelRow {
     pub(super) panel: Panel,
     /// A single panel already open in the workspace, which the row shows rather than opens.

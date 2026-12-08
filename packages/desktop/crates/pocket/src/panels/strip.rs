@@ -1,5 +1,6 @@
 use super::drop::Aim;
 use super::frame::{Drawing, TabFace};
+use super::tab_menu::leaving_view;
 use super::{Panels, PanelsEvent};
 use crate::slide::Slide;
 use gpui_kit::component::input::{InputEvent, InputState};
@@ -76,7 +77,7 @@ impl Panels {
     }
 
     /// A + whose menu opens a new tab at `place`, hung from its right edge when it sits in the window's right part.
-    pub(super) fn new_tab_controls(&self, place: Place, draw: &Drawing, cx: &mut Context<Self>) -> Div {
+    pub(super) fn new_tab_controls(&mut self, place: Place, draw: &Drawing, cx: &mut Context<Self>) -> Div {
         let open = self.menu == Some(place);
         let plus = ui::control(div().id("new-tab"))
             .size(px(24.))
@@ -106,10 +107,16 @@ impl Panels {
             }),
         );
         let still = self.still || cx.reduce_motion();
-        let menu = open.then(|| {
-            let menu = ui::menu_pop_in("tab-menu-in", self.tab_menu_view(place, draw.menus.new_tab.as_ref(), cx), still);
-            if self.menu_right { ui::dropdown_right(MENU_TOP, menu) } else { ui::dropdown(MENU_TOP, menu) }
-        });
+        let menu = if open {
+            let look = self.menu_look(draw.menus.new_tab.as_ref(), cx);
+            let menu = ui::menu_pop_in("tab-menu-in", self.tab_menu_view(place, &look, cx), still);
+            let right = look.right;
+            self.fade.open(place, look);
+            Some((right, menu.into_any_element()))
+        } else {
+            self.fade.leaving(place, Instant::now()).map(|look| (look.right, ui::menu_pop_out("tab-menu-out", leaving_view(look), still).into_any_element()))
+        };
+        let menu = menu.map(|(right, menu)| if right { ui::dropdown_right(MENU_TOP, menu) } else { ui::dropdown(MENU_TOP, menu) });
         div().relative().flex().flex_none().items_center().child(plus).children(menu)
     }
 

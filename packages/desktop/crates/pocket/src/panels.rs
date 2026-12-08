@@ -76,6 +76,7 @@ pub(crate) struct Panels {
     menu: Option<Place>,
     /// Whether the open + menu hangs leftward from its trigger.
     menu_right: bool,
+    fade: tab_menu::Fade<tab_menu::Look>,
     /// The tab whose right-click menu is open, its pane, and where the click was.
     actions: Option<(PaneId, Tab, Point<Pixels>)>,
     /// The agent whose top tab's right-click menu is open, and where the click was.
@@ -128,6 +129,7 @@ impl Panels {
             strips: HashMap::new(),
             menu: None,
             menu_right: false,
+            fade: Default::default(),
             actions: None,
             top_actions: None,
             drag: None,
@@ -246,6 +248,7 @@ impl Panels {
         let now = Instant::now();
         if self.tree.as_ref() != Some(&(tree.clone(), at)) {
             self.drag = None;
+            self.fade = Default::default();
             self.tree = Some((tree, at));
             // Pane ids repeat between trees, so one new here was not born of a split, and a zoom differing from the last tree's was not toggled.
             (self.panes, self.born, self.entered, self.flip, self.zoom_seen) = (Vec::new(), None, None, None, zoomed);
