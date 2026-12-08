@@ -344,9 +344,9 @@ impl Desktop {
                     self.workspaces.update(cx, |all, _| all.entry(tree).open_term(id.clone(), *place));
                 }
                 for (id, tree, place, replaces) in arrived {
-                    self.adopt(id, tree, place, window, cx);
+                    self.adopt(id.clone(), tree, place, window, cx);
                     if let Some(old) = replaces {
-                        self.close_swapped(&old, cx);
+                        self.close_swapped(&old, &id, window, cx);
                     }
                 }
                 if self.project.is_none() {
@@ -491,6 +491,10 @@ impl Desktop {
         if let Some(provider) = provider {
             pick = pick.switched(provider);
         }
+        // Moving a chat to another agent keeps its access, so a swap never grants more.
+        if let Some(access) = replaces.as_deref().and_then(|old| self.summary(old)).and_then(|s| s.access.clone()) {
+            pick.access = access;
+        }
         let mut spec = pick.spec(&project, agents::locals::checkout(&tree), "");
         spec["chat"] = true.into();
         let efforts = self.launch_efforts(&pick.provider, &pick.model);
@@ -570,8 +574,11 @@ impl Desktop {
         self.new_chat_tab_with(Some(provider), Place::Pane(Some(pane)), Some(terminal.to_string()), cx);
     }
 
-    /// Closes the tab of terminal `old`, which a chat of another agent took the place of.
-    fn close_swapped(&mut self, old: &str, cx: &mut Context<Self>) {
+    /// Closes the tab of terminal `old`, whose chat `new` took the place of, handing it the draft.
+    fn close_swapped(&mut self, old: &str, new: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if let (Some(from), Some(to)) = (self.summary(old).map(|s| s.id.clone()), self.summary(new).map(|s| s.id.clone())) {
+            self.chats.composer.update(cx, |c, cx| c.hand_draft(&from, &to, window, cx));
+        }
         let Some(tree) = self.place(cx) else { return };
         if let Some((pane, i)) = self.workspace(&tree, cx, |w| w.tab_of(old)) {
             self.close_tab(pane, i, cx);

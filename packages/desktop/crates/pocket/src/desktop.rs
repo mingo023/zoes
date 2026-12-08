@@ -475,11 +475,6 @@ impl Desktop {
         self.place(cx).and_then(|t| self.workspaces.read(cx).get(&t)).map_or(vec![MAIN], |w| w.tops().iter().flat_map(|t| t.panes()).map(|p| p.id).collect())
     }
 
-    /// Tab `i` of `pane` in the worktree on screen.
-    pub(crate) fn pane_tab_at(&self, pane: PaneId, i: usize, cx: &App) -> Option<Tab> {
-        self.workspaces.read(cx).get(&self.place(cx)?)?.tree.pane(pane)?.tabs.get(i).cloned()
-    }
-
     /// The tab `pane` shows in the worktree on screen.
     pub(crate) fn pane_tab(&self, pane: PaneId, cx: &App) -> Option<Tab> {
         self.workspaces.read(cx).get(&self.place(cx)?)?.tree.pane(pane)?.active().cloned()

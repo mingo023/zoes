@@ -59,7 +59,7 @@ impl Panels {
                 .children(tail.map(|t| div().font_family(MONO).font_weight(FontWeight::MEDIUM).child(t)))
         };
         let mut sessions = Vec::new();
-        if matches("New chat", &query) || query.is_empty() {
+        if matches(&query, "New chat") || query.is_empty() {
             sessions.push(item("tab-menu-chat".into(), icon("comment", 14., TEXT_2).into_any_element(), "New chat".into(), None, None).on_click(cx.listener(
                 move |this, _: &ClickEvent, _, cx| {
                     this.menu = None;

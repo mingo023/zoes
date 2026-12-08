@@ -38,9 +38,12 @@ impl Desktop {
         }
         if panel.is_tab() {
             let pressed = self.workspace(&tree, cx, |w| w.press_panel(panel));
-            if let Pressed::Shown(pane, i) = pressed {
-                self.select_tab(pane, i, window, cx);
-                self.panel_opened(panel, cx);
+            match pressed {
+                Pressed::Shown(pane, i) => {
+                    self.select_tab(pane, i, window, cx);
+                    self.panel_opened(panel, cx);
+                }
+                Pressed::Closed => self.load_active(cx),
             }
             self.save_soon(cx);
             cx.notify();
@@ -53,17 +56,16 @@ impl Desktop {
     /// A browser or a terminal: focused where one is, else opened at `place`.
     fn focus_or_open(&mut self, panel: Panel, place: Place, window: &mut Window, cx: &mut Context<Self>) {
         let Some(tree) = self.place(cx) else { return };
-        let existing = self.workspace(&tree, cx, |w| {
-            w.tree.find(|t| match t {
-                Tab::Web(_) => panel == Panel::Browser,
-                Tab::Term(_) => panel == Panel::Terminal,
-                _ => false,
-            })
+        let tabs = self.workspace(&tree, cx, |w| {
+            w.tree.panes().into_iter().flat_map(|p| p.tabs.iter().cloned().enumerate().map(|(i, t)| (p.id, i, t))).collect::<Vec<_>>()
         });
-        let existing = existing.filter(|(pane, i)| match self.pane_tab_at(*pane, *i, cx) {
-            Some(Tab::Term(id)) => self.summary(&id).is_none(),
-            Some(_) => true,
-            None => false,
+        let existing = tabs.into_iter().find_map(|(pane, i, t)| {
+            let shell = match &t {
+                Tab::Web(_) => panel == Panel::Browser,
+                Tab::Term(id) => panel == Panel::Terminal && self.summary(id).is_none(),
+                _ => false,
+            };
+            shell.then_some((pane, i))
         });
         match (existing, panel) {
             (Some((pane, i)), _) => self.select_tab(pane, i, window, cx),
@@ -91,9 +93,12 @@ impl Desktop {
                 Some(w.open_panel(panel, to))
             }
         });
-        if let Some((pane, i)) = opened {
-            self.select_tab(pane, i, window, cx);
-            self.panel_opened(panel, cx);
+        match opened {
+            Some((pane, i)) => {
+                self.select_tab(pane, i, window, cx);
+                self.panel_opened(panel, cx);
+            }
+            None => self.load_active(cx),
         }
         self.save_soon(cx);
         cx.notify();
