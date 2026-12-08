@@ -18,7 +18,7 @@ const CTRL_LETTERS: [&str; 26] = [
     "ctrl-p", "ctrl-q", "ctrl-r", "ctrl-s", "ctrl-t", "ctrl-u", "ctrl-v", "ctrl-w", "ctrl-x", "ctrl-y", "ctrl-z",
 ];
 
-/// gpui-component's Root binds tab and shift-tab to focus cycling, and Pocket binds cmd-enter to open the inbox's session; in the terminal they belong to the CLI.
+/// gpui-component's Root binds tab and shift-tab to focus cycling, and its text fields bind cmd-enter to Secondary Enter; in the terminal they belong to the CLI.
 /// Off macOS so do Ctrl and a letter, which Pocket's shortcuts use in place of ⌘.
 pub fn bindings() -> Vec<KeyBinding> {
     let mut out = vec![
@@ -210,12 +210,12 @@ mod tests {
         keymap.add_bindings([KeyBinding::load_for_os(
             "secondary-enter",
             Box::new(OpenSession),
-            KeyBindingContextPredicate::parse("Inbox").ok().map(Rc::new),
+            KeyBindingContextPredicate::parse("Input").ok().map(Rc::new),
             OS,
         )
         .unwrap()]);
         keymap.add_bindings(bindings());
-        let stack = [KeyContext::parse("Root").unwrap(), KeyContext::parse("Inbox").unwrap(), KeyContext::parse(CONTEXT).unwrap()];
+        let stack = [KeyContext::parse("Root").unwrap(), KeyContext::parse("Input").unwrap(), KeyContext::parse(CONTEXT).unwrap()];
         assert!(keymap.bindings_for_input(&[Keystroke::parse_with_os("secondary-enter", OS).unwrap()], &stack).0.is_empty());
     }
 
