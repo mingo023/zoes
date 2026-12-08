@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
+	"time"
 )
 
 // stat is the part of /proc/<pid>/stat this package uses.
@@ -80,23 +82,72 @@ func Members(pgid int) ([]int, error) {
 	return out, nil
 }
 
-// GroupIn lists group pgid's live processes, in pid order, looking only at root and the processes under it: a
-// terminal's group, found from its shell, costs a few reads of /proc rather than one of every process on the machine,
-// as Members takes. A group with none of its processes left under root, as when a dead parent left them to init,
-// falls back to Members.
-func GroupIn(pgid, root int) ([]int, error) {
+// GroupRescan is how often a Group reads every process however its group looks, so a member no look saw leave root's
+// tree, left to init by a parent that came and went between two looks, is found.
+var GroupRescan = 5 * time.Second
+
+// Group finds a terminal's foreground group from root, the terminal's own process, and the processes under it: a few
+// reads of /proc, where Members reads every process on the machine. A process whose parent exits is left to init, or
+// to a subreaper, outside root's tree though still in the group, so a Group reads every process as well when one may
+// have been: at its first look, at a new group, when a member it saw last is still in the group but no longer under
+// root, while some of the group are outside it, and every GroupRescan.
+type Group struct {
+	mu      sync.Mutex
+	looked  bool
+	pgid    int
+	members []int     // what the last look found
+	outside bool      // the last look found some of the group outside root's tree
+	scanned time.Time // when the last look that read every process ran
+}
+
+// Members lists group pgid's live processes, in pid order, at now.
+func (g *Group) Members(pgid, root int, now time.Time) ([]int, error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	under, err := groupUnder(pgid, root)
+	if err == nil && !g.mayBeOutside(pgid, under, now) {
+		g.pgid, g.members = pgid, under
+		return under, nil
+	}
+	all, err := Members(pgid)
+	if err != nil {
+		return nil, err
+	}
+	g.looked, g.pgid, g.members, g.scanned = true, pgid, all, now
+	g.outside = slices.ContainsFunc(all, func(pid int) bool { return !slices.Contains(under, pid) })
+	return all, nil
+}
+
+// mayBeOutside reports whether some of group pgid may be outside root's tree, where under, its members inside, doesn't
+// show them.
+func (g *Group) mayBeOutside(pgid int, under []int, now time.Time) bool {
+	if !g.looked || pgid != g.pgid || g.outside || len(under) == 0 {
+		return true
+	}
+	if now.Sub(g.scanned) >= GroupRescan {
+		return true
+	}
+	return slices.ContainsFunc(g.members, func(pid int) bool {
+		if slices.Contains(under, pid) {
+			return false
+		}
+		s, err := readStat(pid)
+		return err == nil && s.pgrp == pgid && s.state != 'Z'
+	})
+}
+
+// groupUnder lists group pgid's live processes among root and the processes under it, in pid order. It fails when
+// root's children can't be read.
+func groupUnder(pgid, root int) ([]int, error) {
 	tree, err := descendants(root)
 	if err != nil {
-		return Members(pgid)
+		return nil, err
 	}
 	var out []int
 	for _, pid := range tree {
 		if s, err := readStat(pid); err == nil && s.pgrp == pgid && s.state != 'Z' {
 			out = append(out, pid)
 		}
-	}
-	if len(out) == 0 {
-		return Members(pgid)
 	}
 	slices.Sort(out)
 	return out, nil

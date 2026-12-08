@@ -5,6 +5,7 @@ import (
 	"slices"
 	"syscall"
 	"testing"
+	"time"
 )
 
 func TestParseStatReadsPastAParenthesisedName(t *testing.T) {
@@ -23,25 +24,94 @@ func TestSplitDropsTitleFill(t *testing.T) {
 	}
 }
 
-func TestGroupInFindsTheGroupUnderItsShell(t *testing.T) {
+func TestAGroupFindsItsMembersUnderItsShell(t *testing.T) {
 	pgid := start(t, "sh", "-c", "sleep 10 & sleep 10 & wait").Process.Pid
+	var g Group
 	var pids []int
 	eventually(t, "three members", func() bool {
-		pids, _ = GroupIn(pgid, pgid)
+		pids, _ = g.Members(pgid, pgid, time.Now())
 		return len(pids) == 3
 	})
 	if !slices.IsSorted(pids) || !slices.Contains(pids, pgid) {
 		t.Fatalf("members = %v", pids)
 	}
+	if under, _ := groupUnder(pgid, pgid); !slices.Equal(under, pids) {
+		t.Fatalf("under its shell = %v, want %v", under, pids)
+	}
 }
 
-func TestGroupInFallsBackToEveryProcessWhenNoneOfTheGroupIsUnderRoot(t *testing.T) {
+func TestAGroupNoneOfWhichIsUnderRootIsReadFromEveryProcess(t *testing.T) {
 	pgid := start(t, "sh", "-c", "sleep 10 & sleep 10 & wait").Process.Pid
 	elsewhere := start(t, "sleep", "10").Process.Pid
+	var g Group
 	eventually(t, "three members", func() bool {
-		pids, _ := GroupIn(pgid, elsewhere)
+		pids, _ := g.Members(pgid, elsewhere, time.Now())
 		return len(pids) == 3
 	})
+}
+
+func TestAGroupFindsAMemberLeftToInitBeforeItsFirstLook(t *testing.T) {
+	// The inner shell starts a sleep and exits at once: init takes the sleep, still in the group. The true keeps the
+	// shell from exec'ing its last sleep.
+	pgid := start(t, "sh", "-c", `sh -c "sleep 30 &"; sleep 30; true`).Process.Pid
+	var all []int
+	eventually(t, "the shell, its sleep and the one left to init", func() bool {
+		all, _ = Members(pgid)
+		under, _ := groupUnder(pgid, pgid)
+		return len(all) == 3 && len(under) == 2
+	})
+	var g Group
+	at := time.Now()
+	for i := range 3 {
+		if got, _ := g.Members(pgid, pgid, at.Add(time.Duration(i)*time.Second)); !slices.Equal(got, all) {
+			t.Fatalf("look %d = %v, want %v", i, got, all)
+		}
+	}
+}
+
+func TestAGroupFollowsAMemberItSawLeftToInit(t *testing.T) {
+	pgid := start(t, "sh", "-c", `sh -c "sleep 30 & sleep 0.5"; sleep 30; true`).Process.Pid
+	var g Group
+	at := time.Now()
+	eventually(t, "the inner shell's sleeps, under the shell", func() bool {
+		got, _ := g.Members(pgid, pgid, at)
+		return len(got) >= 3 && !g.outside
+	})
+	var all []int
+	eventually(t, "the inner shell gone", func() bool {
+		all, _ = Members(pgid)
+		under, _ := groupUnder(pgid, pgid)
+		return len(all) == 3 && len(under) == 2
+	})
+	for i := 1; i <= 3; i++ {
+		if got, _ := g.Members(pgid, pgid, at.Add(time.Duration(i)*time.Second)); !slices.Equal(got, all) {
+			t.Fatalf("look %d = %v, want %v", i, got, all)
+		}
+	}
+}
+
+func TestAGroupFindsAMemberLeftToInitUnseenByItsNextRescan(t *testing.T) {
+	// The inner shell comes and goes between two looks, so no look sees the sleep leave the tree, and the shell becomes
+	// a sleep itself: the group under it is only it, as for a shell at its prompt.
+	pgid := start(t, "sh", "-c", `sleep 0.3; sh -c "sleep 30 &"; exec sleep 30`).Process.Pid
+	var g Group
+	at := time.Now()
+	eventually(t, "the shell and its first sleep", func() bool {
+		got, _ := g.Members(pgid, pgid, at)
+		return len(got) == 2
+	})
+	var all []int
+	eventually(t, "the sleep left to init", func() bool {
+		all, _ = Members(pgid)
+		under, _ := groupUnder(pgid, pgid)
+		return len(all) == 2 && slices.Equal(under, []int{pgid})
+	})
+	if got, _ := g.Members(pgid, pgid, at.Add(time.Second)); !slices.Equal(got, []int{pgid}) {
+		t.Fatalf("a look between rescans = %v, want only the shell", got)
+	}
+	if got, _ := g.Members(pgid, pgid, at.Add(GroupRescan)); !slices.Equal(got, all) {
+		t.Fatalf("the rescan = %v, want %v", got, all)
+	}
 }
 
 func TestDescendantsReachTheRootsGrandchildren(t *testing.T) {

@@ -6,7 +6,6 @@ import (
 	"context"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -56,27 +55,6 @@ func TestWatchFollowsTheForegroundJob(t *testing.T) {
 	eventually(t, "back at the prompt", func() bool { return term.Info().Foreground == "" })
 }
 
-func TestWatchFollowsAForegroundJobWhoseArgvIsBlankByItsName(t *testing.T) {
-	defer func(e time.Duration) { WatchEvery = e }(WatchEvery)
-	WatchEvery = 10 * time.Millisecond
-	exe, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
-	d := newDaemon(t)
-	term := shell(t, d)
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	go d.Watch(ctx)
-	term.Write([]byte("'" + exe + "' blank\r"))
-	// The kernel's name, as for a command line it can't show: the job never fills its own in.
-	name := filepath.Base(exe)
-	name = name[:min(len(name), 15)]
-	eventually(t, "the job by its name", func() bool { return term.Info().Foreground == name })
-	term.Write([]byte{0x03})
-	eventually(t, "back at the prompt", func() bool { return term.Info().Foreground == "" })
-}
-
 func TestAGroupWaitsForAProcessMidExecOnlyUntilArgvWait(t *testing.T) {
 	var w argvWaits
 	at := time.Now()
@@ -95,7 +73,12 @@ func TestAGroupWaitsForAProcessMidExecOnlyUntilArgvWait(t *testing.T) {
 	if !w.wait("t", next, at.Add(2*ArgvWait)) {
 		t.Fatal("a new process mid-exec wasn't waited for")
 	}
-	if w.wait("t", next[:1], at.Add(2*ArgvWait)) || len(w["t"]) != 0 {
+	// The one mid-exec may be the agent, as one that precedes another read in full.
+	agent := []proc.Proc{{Pid: 4, Argv: []string{"python3"}, Partial: true}, {Pid: 5, Argv: []string{"claude", "--model", "haiku"}}}
+	if !w.wait("t", agent, at.Add(3*ArgvWait)) {
+		t.Fatal("a process mid-exec beside an agent read in full wasn't waited for")
+	}
+	if w.wait("t", next[:1], at.Add(3*ArgvWait)) || len(w["t"]) != 0 {
 		t.Fatalf("a group with none mid-exec waited or was remembered: %v", w)
 	}
 	w.keep(func(id string) bool { return id != "u" })

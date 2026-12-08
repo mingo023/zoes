@@ -62,14 +62,19 @@ func (d *Daemon) exited() []*presence {
 	return gone
 }
 
-func (d *Daemon) observe(t *terminal.Terminal) {
+// observe looks at t's foreground for the agent in it. midExec is true when it left t for a later look because one of
+// the group was mid-exec.
+func (d *Daemon) observe(t *terminal.Terminal) (midExec bool) {
 	d.watch.Lock()
 	defer d.watch.Unlock()
 	text, procs, read := foreground(t)
-	if !read || d.argv.wait(t.Info().ID, procs, time.Now()) {
-		// A holder too busy to answer says nothing about the agent in it, nor does a group caught mid-exec, before
-		// argv tells an agent and its options.
-		return
+	if !read {
+		// A holder too busy to answer says nothing about the agent in it.
+		return false
+	}
+	if d.argv.wait(t.Info().ID, procs, time.Now()) {
+		// Nor does a group caught mid-exec, before argv tells an agent and its options, or which of it is the agent.
+		return true
 	}
 	t.SetForeground(text)
 	provider, p, ok := agentProc(procs)
@@ -86,6 +91,7 @@ func (d *Daemon) observe(t *terminal.Terminal) {
 	case !ok:
 		d.absent(t)
 	}
+	return false
 }
 
 // foreground lists the group even when it is the terminal's own process:
@@ -99,7 +105,7 @@ func foreground(t *terminal.Terminal) (text string, procs []proc.Proc, read bool
 	if pgid <= 0 {
 		return "", nil, true
 	}
-	pids, err := proc.GroupIn(pgid, t.Pid())
+	pids, err := t.Group(pgid)
 	if err != nil {
 		return "", nil, false
 	}
@@ -122,7 +128,8 @@ func foreground(t *terminal.Terminal) (text string, procs []proc.Proc, read bool
 type argvWaits map[string]map[int]time.Time
 
 // wait reports whether terminal id's group, read as procs at now, is left for a later look: one of it is Partial,
-// and has been for less than ArgvWait.
+// and has been for less than ArgvWait. Even beside an agent read in full: the one mid-exec may be the agent, as one
+// that precedes it.
 func (w *argvWaits) wait(id string, procs []proc.Proc, now time.Time) bool {
 	var since map[int]time.Time
 	waiting := false
