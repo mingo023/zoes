@@ -7,6 +7,7 @@ pub mod diff;
 pub mod files;
 pub mod general;
 pub mod git;
+pub mod panels;
 pub mod phone;
 pub mod privacy;
 pub mod sidebar;

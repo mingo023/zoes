@@ -19,8 +19,7 @@ impl Desktop {
     /// Opens the panel on the Pull request side.
     pub(crate) fn show_pr_side(&mut self, cx: &mut Context<Self>) {
         self.pr.update(cx, |p, cx| p.show_view(PrView::Main, cx));
-        self.side = Side::PullRequest;
-        self.sidebar.update(cx, |s, cx| s.set_panel_open(true, cx));
+        self.reveal_panel(Side::PullRequest, cx);
         cx.notify();
     }
 

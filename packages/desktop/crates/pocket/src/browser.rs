@@ -83,7 +83,7 @@ impl Browsers {
         Self { tabs: HashMap::new(), next: 0, panes: HashMap::new(), focus: cx.focus_handle(), shown: HashSet::new(), events, shots }
     }
 
-    fn open(&mut self) -> u64 {
+    pub(crate) fn open(&mut self) -> u64 {
         let id = self.next;
         self.next += 1;
         self.tabs.insert(id, Browser::default());
@@ -112,6 +112,9 @@ impl Browsers {
 
 impl Desktop {
     pub(crate) fn web_tab(&mut self, pane: PaneId, cx: &App) -> Option<u64> {
+        if pane == crate::launcher::PANEL_PANE {
+            return self.panel_page(cx);
+        }
         self.session_tree(cx)?;
         match self.pane_tab(pane, cx)? {
             Tab::Web(id) => Some(id),
@@ -140,12 +143,15 @@ impl Desktop {
             return;
         }
         let covered = self.covers_pages(cx);
-        let shown: Vec<u64> = match self.session_tree(cx).and_then(|t| self.workspaces.read(cx).get(&t)) {
+        let mut shown: Vec<u64> = match self.session_tree(cx).and_then(|t| self.workspaces.read(cx).get(&t)) {
             Some(w) if !covered => w.shown().into_iter().filter_map(|(_, t)| web(t)).collect(),
             _ => Vec::new(),
         };
-        let live: HashSet<u64> =
+        let panel = self.panel_page(cx).filter(|_| !covered && self.panel_visible(store::prefs::panels::Side::Browser) && self.workspace_shown(cx));
+        shown.extend(panel);
+        let mut live: HashSet<u64> =
             self.workspaces.read(cx).values().flat_map(|w| w.tops()).flat_map(|t| t.panes()).flat_map(|p| &p.tabs).filter_map(web).collect();
+        live.extend(self.launcher.browsers.values());
         let ended = !self.panels.read(cx).holding(cx);
         for shot in self.browsers.tabs.iter_mut().filter(|(id, _)| ended || !live.contains(*id)).filter_map(|(_, b)| b.shot.take()) {
             window.drop_image(shot).ok();
@@ -199,7 +205,7 @@ impl Desktop {
         cx.notify();
     }
 
-    fn browse(&mut self, id: u64, url: String, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn browse(&mut self, id: u64, url: String, window: &mut Window, cx: &mut Context<Self>) {
         let events = self.browsers.events.clone();
         let Some(b) = self.browsers.tabs.get_mut(&id) else { return };
         b.url = url.clone();

@@ -32,6 +32,8 @@ pub(crate) struct BarFrame {
     pub(super) pad: f32,
     pub(super) toggle: Option<Stateful<Div>>,
     pub(super) open_in: Option<Entity<OpenIn>>,
+    /// The branch and pull request chips and the panel's toggle, at the title bar's end.
+    pub(super) chips: Vec<AnyElement>,
 }
 
 pub(crate) type Press = Box<dyn Fn(&MouseDownEvent, &mut Window, &mut App)>;
@@ -40,6 +42,8 @@ pub(crate) struct Dress {
     pub(super) body: Body,
     pub(super) tabs: Vec<TabFace>,
     pub(super) title: String,
+    /// The agent whose actions the chat head's … lists.
+    pub(super) menu: Option<String>,
     pub(super) arriving: Option<String>,
     /// Focuses the pane before the press reaches what is under it.
     pub(super) press: Press,
@@ -87,7 +91,8 @@ pub(crate) struct TopActions {
 }
 
 impl Desktop {
-    pub(crate) fn panels_view(&mut self, tree: &str, window: &mut Window, cx: &mut Context<Self>) -> Div {
+    /// The window's title bar over the panes, and the panes.
+    pub(crate) fn panels_view(&mut self, tree: &str, window: &mut Window, cx: &mut Context<Self>) -> (Div, Div) {
         let shown: Vec<Pane<Tab>> = {
             let t = &self.workspaces.read(cx)[tree].tree;
             match t.zoomed.and_then(|z| t.pane(z)) {
@@ -96,7 +101,7 @@ impl Desktop {
             }
         };
         let panes = shown.iter().map(|pane| (pane.id, self.dress(tree, pane, window, cx))).collect();
-        let (pad, toggle) = self.bar_start(6., cx);
+        let (pad, toggle) = self.bar_start(crate::desktop::shell::GAP, cx);
         let bar = self.bar_frame(tree, pad, toggle, cx);
         let ghost = self.panels.read(cx).ghost_tab(cx).map(|tab| self.tab_lead(&tab, false, true, cx));
         let frame = Frame {
@@ -106,8 +111,8 @@ impl Desktop {
             ghost,
             draw: Drawing { panes, seams: self.overlay.is_none(), menus: self.panel_menus(cx) },
         };
-        let panes = self.panels.update(cx, |p, cx| p.view(frame, window, cx));
-        crate::desktop::shell::corners(panes)
+        let (bar, panes) = self.panels.update(cx, |p, cx| p.view(frame, window, cx));
+        (bar, crate::desktop::shell::corners(panes))
     }
 
     fn dress(&mut self, tree: &str, pane: &Pane<Tab>, window: &mut Window, cx: &mut Context<Self>) -> Dress {
@@ -117,7 +122,13 @@ impl Desktop {
             (t.focused == p, head(t, p))
         };
         let (tabs, title) = match shape {
-            Head::Bare => (Vec::new(), String::new()),
+            Head::Chat => (
+                pane.active()
+                    .map(|tab| TabFace { lead: self.tab_lead(tab, false, true, cx).titled(self.tab_text(tab, cx)), closable: false })
+                    .into_iter()
+                    .collect(),
+                String::new(),
+            ),
             Head::Title => (Vec::new(), pane.active().map(|tab| self.tab_text(tab, cx)).unwrap_or_default()),
             Head::Tabs => (self.tab_faces(tree, pane, cx), String::new()),
         };
@@ -126,7 +137,11 @@ impl Desktop {
             _ => None,
         };
         let body = self.pane_body(p, focused, pane.active().cloned(), window, cx);
-        Dress { body, tabs, title, arriving, press: Box::new(cx.listener(move |this, _: &MouseDownEvent, window, cx| this.focus_panel(p, window, cx))) }
+        let menu = arriving.clone().or_else(|| match pane.active() {
+            Some(Tab::Term(t)) => self.summary(t).map(|a| a.id.clone()),
+            _ => None,
+        });
+        Dress { body, tabs, title, menu, arriving, press: Box::new(cx.listener(move |this, _: &MouseDownEvent, window, cx| this.focus_panel(p, window, cx))) }
     }
 
     fn tab_faces(&self, tree: &str, pane: &Pane<Tab>, cx: &App) -> Vec<TabFace> {
@@ -304,13 +319,15 @@ impl Desktop {
             let drawn: Vec<PaneId> = w.tree.drawn().iter().map(|p| p.id).collect();
             (w.at, focused, live, drawn)
         });
-        self.terminal.focused = focused.map(|id| self.delegated_term(&id));
+        let panel = self.panel_term(cx).filter(|_| self.launcher.term_focus && self.panel_visible(store::prefs::panels::Side::Terminal));
+        self.terminal.focused = panel.or(focused.map(|id| self.delegated_term(&id)));
         let creating = self.shown_create(cx).is_some();
         self.panels.update(cx, |p, _| p.sync(tree, at, live, &drawn, creating));
     }
 
     /// Moves the focus to pane `p`, and the keys with it.
     pub(super) fn focus_panel(&mut self, p: PaneId, window: &mut Window, cx: &mut Context<Self>) {
+        self.launcher.term_focus = false;
         let Some(tree) = self.place(cx) else { return };
         if self.workspace(&tree, cx, |w| w.tree.focused == p) {
             return;

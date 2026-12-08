@@ -1,5 +1,5 @@
 mod divider;
-mod drop;
+pub(crate) mod drop;
 mod drop_marks;
 mod frame;
 mod layouts;
@@ -234,7 +234,8 @@ impl Panels {
     }
 
     /// Worktree `tree`'s panes: all of them, or only the zoomed one.
-    pub(crate) fn view(&mut self, frame: Frame, window: &mut Window, cx: &mut Context<Self>) -> Div {
+    /// The bar over the panes, for the window's title bar, and the panes.
+    pub(crate) fn view(&mut self, frame: Frame, window: &mut Window, cx: &mut Context<Self>) -> (Div, Div) {
         let Frame { tree, bar, banner, ghost, mut draw } = frame;
         // gpui ends a drag on any mouse up, and one outside the panels never reaches `drop_pane`.
         if !cx.has_active_drag() {
@@ -260,14 +261,12 @@ impl Panels {
         let drag_tree = tree.clone();
         let bar = self.top_bar(&tree, bar, &draw, window, cx);
         let marks = self.drop_marks(&tree, ghost, cx);
-        div()
+        let panes = div()
             .relative()
             .flex_1()
             .min_h_0()
             .flex()
             .flex_col()
-            .when(!see_through(), |d| d.bg(SURFACE_SUNKEN))
-            .child(bar)
             .child(div().relative().flex_1().min_h_0().flex().child(measure).child(body).children(marks))
             .when_some(banner, |d, banner| d.child(banner))
             .children(self.pane_marks(&tree, cx))
@@ -277,7 +276,8 @@ impl Panels {
             .on_drag_move(cx.listener(move |this, e: &DragMoveEvent<DragPane>, _, cx| {
                 this.aim_pane(&drag_tree, (e.event.position.x.into(), e.event.position.y.into()), cx)
             }))
-            .on_drop(cx.listener(|this, d: &DragPane, _, cx| this.drop_pane(d.0, cx)))
+            .on_drop(cx.listener(|this, d: &DragPane, _, cx| this.drop_pane(d.0, cx)));
+        (bar, panes)
     }
 
     fn node_view(&mut self, draw: &mut Drawing, tree: &str, node: &Node<Tab>, path: Vec<usize>, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
@@ -339,7 +339,7 @@ impl Panels {
             (t.focused == p, head(t, p), t.panes().len() > 1)
         };
         let bar = match shape {
-            Head::Bare => None,
+            Head::Chat => Some(self.chat_head(pane, dress.tabs, dress.menu, cx)),
             Head::Title => Some(self.title_head(pane, dress.title, focused, cx)),
             Head::Tabs => Some(self.tabs_head(draw, tree, pane, dress.tabs, split, window, cx)),
         };
@@ -450,6 +450,36 @@ impl Panels {
         div().flex().flex_none().child(self.pane_handle(head, p, cx))
     }
 
+    /// A lone chat's head: its session as a pill, and a … listing the agent's actions.
+    fn chat_head(&self, pane: &Pane<Tab>, faces: Vec<frame::TabFace>, menu: Option<String>, cx: &mut Context<Self>) -> Div {
+        let pill = faces.into_iter().next().map(|f| {
+            div()
+                .h(px(28.))
+                .min_w_0()
+                .flex()
+                .items_center()
+                .px(px(8.))
+                .rounded(px(7.))
+                .bg(FILL_2)
+                .font_weight(FontWeight::MEDIUM)
+                .text_size(px(13.))
+                .child(f.lead.view())
+        });
+        let more = menu.map(|agent| {
+            ui::control(div().id(("chat-more", pane.id)))
+                .size(px(24.))
+                .flex()
+                .flex_none()
+                .items_center()
+                .justify_center()
+                .rounded(px(6.))
+                .hover(|s| s.bg(FILL_2))
+                .child(icon("more", 15., TEXT_2))
+                .on_click(cx.listener(move |_, e: &ClickEvent, _, cx| cx.emit(PanelsEvent::TopMenu(agent.clone(), e.position()))))
+        });
+        div().h(px(40.)).flex().flex_none().items_center().gap(px(6.)).pl(px(12.)).pr(px(6.)).children(pill).child(div().flex_1()).children(more)
+    }
+
     /// The pane is focused before a click lands, so the browser and file search open in it.
     fn empty_pane(&self, p: PaneId, empty: frame::Empty, cx: &mut Context<Self>) -> Div {
         let title = div().pb(px(6.)).text_size(px(13.)).text_color(TEXT_3).child("No open tabs");
@@ -522,14 +552,14 @@ pub(crate) fn rect(b: Bounds<Pixels>) -> Rect {
 /// What sits atop a pane: nothing over a lone pane whose one tab is a terminal, since its top tab names it; a title over such a pane in a split, to drag it by; else its tabs.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Head {
-    Bare,
+    Chat,
     Title,
     Tabs,
 }
 
 pub(crate) fn head(t: &Tree<Tab>, pane: PaneId) -> Head {
     match (t.pane(pane).map(|p| p.tabs.as_slice()), t.panes().len()) {
-        (Some([Tab::Term(_)]), 1) => Head::Bare,
+        (Some([Tab::Term(_)]), 1) => Head::Chat,
         (Some([Tab::Term(_)]), _) => Head::Title,
         _ => Head::Tabs,
     }
@@ -555,9 +585,9 @@ mod tests {
     }
 
     #[test]
-    fn a_lone_terminal_has_no_head_and_a_title_in_a_split() {
+    fn a_lone_terminal_has_a_chat_head_and_a_title_in_a_split() {
         let mut t = Tree::lone(0, Tab::Term("a".into()));
-        assert_eq!(head(&t, 0), Head::Bare);
+        assert_eq!(head(&t, 0), Head::Chat);
         let b = t.split(0, Edge::Right, Tab::Term("b".into())).unwrap();
         assert_eq!((head(&t, 0), head(&t, b)), (Head::Title, Head::Title));
     }

@@ -1,9 +1,10 @@
 use crate::desktop::chrome::RAIL;
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use theme::*;
 
 pub(crate) const GAP: f32 = 8.;
-const CARD_RADIUS: f32 = 12.;
+pub(crate) const CARD_RADIUS: f32 = 12.;
 
 /// GPUI paints a shadow under a translucent fill too, so a hairline stands in for the ring and shadow there.
 fn card(fill: Hsla) -> Div {
@@ -33,11 +34,25 @@ fn panel_gap(width: f32) -> f32 {
     GAP.min(width.max(0.))
 }
 
-pub(crate) fn cards(page: Option<AnyElement>, panel: Option<(Div, f32)>, beside: f32, fill: Hsla) -> Div {
-    let page = page.map(|p| card(fill).flex_1().min_w_0().child(p));
-    // A shut panel stays drawn, as its edge's drag listener is what opens it again.
+/// The page, a panel docked beside it, and the right-hand panel as cards, under the window's title bar when the page
+/// has one; the cards meet the bar with no gap.
+pub(crate) fn cards(title: Option<Div>, page: Option<AnyElement>, docked: Option<AnyElement>, panel: Option<(Div, f32)>, beside: f32, fill: Hsla) -> Div {
+    let page = page.map(|p| card(fill).flex_1().min_w(px(260.)).child(p));
+    let docked = docked.map(|d| card(fill).flex_1().min_w(px(300.)).ml(px(GAP)).flex_col().overflow_hidden().child(d));
+    // A shut panel stays drawn, as an edge drag that shuts it still needs its listeners for the rest of the drag.
     let panel = panel.map(|(p, w)| if w > 0. { card(fill).flex_none().ml(px(panel_gap(w))).child(p) } else { div().flex_none().child(p) });
-    div().flex_1().min_w_0().h_full().p(px(GAP)).pl(px(left_inset(beside))).flex().children(page).children(panel)
+    let row = div()
+        .flex_1()
+        .min_h_0()
+        .w_full()
+        .p(px(GAP))
+        .pl(px(left_inset(beside)))
+        .when(title.is_some(), |d| d.pt_0())
+        .flex()
+        .children(page)
+        .children(docked)
+        .children(panel);
+    div().flex_1().min_w_0().h_full().flex().flex_col().children(title).child(row)
 }
 
 /// A fill painted to a card's edges would square off its corners.

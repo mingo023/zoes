@@ -1,7 +1,7 @@
 use super::drop::Aim;
 use super::frame::{Drawing, TabFace};
 use super::{Panels, PanelsEvent};
-use crate::slide::Slide;
+use crate::slide::{Slide, slots};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use std::time::Instant;
@@ -14,12 +14,6 @@ pub(super) const GAP: f32 = 2.;
 /// What a tab drag carries. The held tab draws itself on the strip, so the drag has no preview.
 pub(super) struct DragTab;
 pub(super) struct DragTop;
-
-/// Each of a strip's `n` tabs' left edge and width on screen, in the window; fewer before the strip is first drawn.
-pub(super) fn slots(scroll: &ScrollHandle, n: usize) -> Vec<(f32, f32)> {
-    let scrolled = f32::from(scroll.offset().x);
-    (0..n).map_while(|i| scroll.bounds_for_item(i)).map(|b| (f32::from(b.left()) + scrolled, f32::from(b.size.width))).collect()
-}
 
 impl Panels {
     /// Moves tab `from` of `pane` to `to` in the same strip.

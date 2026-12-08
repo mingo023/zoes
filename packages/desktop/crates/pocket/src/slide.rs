@@ -1,3 +1,4 @@
+use gpui_kit::ScrollHandle;
 use std::time::Instant;
 
 /// How quickly a sliding item closes on where it's going: about 90% of the way in 80ms.
@@ -113,6 +114,12 @@ impl Slide {
         self.offsets = offsets;
         Some((from, to))
     }
+}
+
+/// Each of a strip's `n` tabs' left edge and width on screen, in the window; fewer before the strip is first drawn.
+pub(crate) fn slots(scroll: &ScrollHandle, n: usize) -> Vec<(f32, f32)> {
+    let scrolled = f32::from(scroll.offset().x);
+    (0..n).map_while(|i| scroll.bounds_for_item(i)).map(|b| (f32::from(b.left()) + scrolled, f32::from(b.size.width))).collect()
 }
 
 #[cfg(test)]

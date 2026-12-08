@@ -82,6 +82,14 @@ enum Mark {
 }
 
 impl Lead {
+    /// An agent's lead named by its conversation rather than the agent, as a lone chat's head shows it.
+    pub(super) fn titled(mut self, title: String) -> Self {
+        if let Kind::Agent { name, .. } = &mut self.kind {
+            *name = title;
+        }
+        self
+    }
+
     pub(super) fn view(self) -> Div {
         let Self { kind, preview, selected } = self;
         let ink = if selected { TEXT } else { TEXT_3 };

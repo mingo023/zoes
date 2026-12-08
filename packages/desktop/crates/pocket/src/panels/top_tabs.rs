@@ -28,7 +28,7 @@ impl Desktop {
         let w = &self.workspaces.read(cx)[tree];
         let (at, closable) = (w.at, !w.others.is_empty());
         let tabs = w.tops().into_iter().enumerate().map(|(i, t)| self.top_face(w, i, t, cx)).collect();
-        BarFrame { at, closable, tabs, pad, toggle, open_in: self.open_in_button(cx) }
+        BarFrame { at, closable, tabs, pad, toggle, open_in: self.open_in_button(cx), chips: self.title_chips(cx) }
     }
 
     fn top_face(&self, w: &Workspace, i: usize, t: &Tree<Tab>, cx: &App) -> Face {

@@ -1,8 +1,8 @@
 use super::frame::{BarFrame, Drawing};
-use super::strip::{DragTop, GAP, slots};
+use super::strip::{DragTop, GAP};
 use super::{Panels, PanelsEvent, rect};
 use crate::desktop::chrome::drag_area;
-use crate::slide::Slide;
+use crate::slide::{Slide, slots};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use std::time::Instant;
@@ -130,15 +130,13 @@ impl TopBar {
         .absolute()
         .inset_0();
         drag_area(div())
-            .h(px(40.))
+            .h(px(crate::desktop::chrome::HEADER))
             .flex_none()
             .flex()
             .items_center()
             .gap(px(6.))
             .pl(px(pad))
-            .pr(px(6.))
-            .border_b(px(0.5))
-            .border_color(SEPARATOR)
+            .pr(px(crate::desktop::shell::GAP))
             .children(toggle)
             .child(strip)
             .children(trailing)
@@ -235,7 +233,7 @@ impl TopBar {
 impl Panels {
     /// The bar over worktree `tree`'s panes: its top tabs and a + whose menu opens a new one. It moves the window.
     pub(super) fn top_bar(&mut self, tree: &str, bar: BarFrame, draw: &Drawing, window: &mut Window, cx: &mut Context<Self>) -> Div {
-        let BarFrame { at, closable, tabs, pad, toggle, open_in } = bar;
+        let BarFrame { at, closable, tabs, pad, toggle, open_in, chips } = bar;
         let bar = Bar {
             tree: tree.to_string(),
             at,
@@ -247,6 +245,7 @@ impl Panels {
             trailing: [open_in.map(IntoElement::into_any_element), self.top_actions(draw.menus.top.as_ref(), cx).map(IntoElement::into_any_element)]
                 .into_iter()
                 .flatten()
+                .chain(chips)
                 .collect(),
         };
         self.top.update(cx, |b, cx| b.view(bar, window, cx))

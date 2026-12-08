@@ -437,6 +437,8 @@ pub struct Store {
     pub window: Option<WindowGeometry>,
     pub layout: Layout,
     pub widths: ColumnWidths,
+    #[serde(deserialize_with = "lenient")]
+    pub panels: prefs::panels::Panels,
     /// The Changes graph's dragged share; `None` splits evenly.
     pub graph_share: Option<f32>,
     pub sounds: Sounds,

@@ -27,6 +27,8 @@ pub(crate) struct SessionRow {
     pub(crate) notice: Option<ui::Notice>,
     pub(crate) label: String,
     pub(crate) ago: String,
+    /// Its worktree's lines added and removed.
+    pub(crate) stat: (usize, usize),
 }
 
 #[derive(PartialEq)]
@@ -87,17 +89,7 @@ impl SessionList {
         let row = if r.pinned {
             ui::pinned_row(("card", i), r.selected, when, r.title.clone(), r.notice.clone(), r.branch.clone(), Some(r.pill), f.diff)
         } else {
-            ui::session_row(
-                ("card", i),
-                r.selected,
-                ui::agent_label(&r.provider, r.label.clone()),
-                when,
-                r.title.clone(),
-                r.notice.clone(),
-                r.branch.clone(),
-                Some(r.pill),
-                f.diff,
-            )
+            panel_row(i, r, when, f.diff)
         };
         let id = r.id.clone();
         row.relative()
@@ -105,6 +97,103 @@ impl SessionList {
             .on_mouse_down(MouseButton::Right, open_on_right_click(menu, Self::send, cx))
             .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(SessionsEvent::Focus(id.clone()))))
     }
+}
+
+/// How a session's status reads in its row: its word, the colour it's written in, and the glyph before it.
+fn pill(state: State) -> Option<(&'static str, Token, Mark)> {
+    Some(match state {
+        State::Working | State::Moving => ("Working", WORKING, Mark::Spin),
+        State::NeedsYou => ("Needs you", WAITING_TEXT, Mark::Dot),
+        State::Failed => ("Failed", FAILED_TEXT, Mark::Dot),
+        State::Done(..) => ("Done", TEXT_3, Mark::Check),
+        State::NotAttached => ("Not attached", TEXT_3, Mark::Dot),
+        State::Sent | State::Draft | State::Idle(..) => return None,
+    })
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Mark {
+    Spin,
+    Dot,
+    Check,
+}
+
+fn pill_view(i: usize, state: State) -> Option<Div> {
+    let (word, ink, mark) = pill(state)?;
+    let fill = if ink == TEXT_3 { FILL_2.into() } else { Hsla::from(ink).opacity(0.16) };
+    let mark = match mark {
+        Mark::Spin => gradient_spinner(("session-pill", i), 9.).into_any_element(),
+        Mark::Dot => ui::dot(6., ink).into_any_element(),
+        Mark::Check => icon("check", 10., ink).into_any_element(),
+    };
+    Some(
+        div()
+            .h(px(18.))
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(px(5.))
+            .px(px(7.))
+            .rounded(px(9.))
+            .bg(fill)
+            .text_size(px(11.))
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(ink)
+            .child(mark)
+            .child(word),
+    )
+}
+
+/// A session in the Sessions panel: its agent, its title over its branch and diff, and its status over when it last moved.
+fn panel_row(i: usize, r: &SessionRow, when: AnyElement, diff: bool) -> Stateful<Div> {
+    let (added, removed) = r.stat;
+    let stat = if added + removed == 0 { div().text_size(px(11.5)).text_color(TEXT_4).child("No changes") } else { ui::diffstat(added, removed) };
+    let sub = div()
+        .flex()
+        .items_center()
+        .gap(px(8.))
+        .min_w_0()
+        .text_size(px(11.5))
+        .text_color(TEXT_3)
+        .children(r.branch.clone().map(|b| div().min_w_0().truncate().child(b)))
+        .when(diff, |d| d.child(stat));
+    div()
+        .id(("card", i))
+        .group(ui::SESSION_ROW)
+        .h(px(50.))
+        .w_full()
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(px(10.))
+        .px(px(8.))
+        .rounded(px(7.))
+        .text_color(TEXT_BODY)
+        .when(r.selected, |d| d.bg(FILL_3).text_color(TEXT))
+        .when(!r.selected, |d| d.hover(|s| s.bg(FILL_1)))
+        .active(|s| s.bg(FILL_3))
+        .child(div().size(px(24.)).flex().flex_none().items_center().justify_center().rounded(px(7.)).bg(FILL_2).child(provider_icon(&r.provider, 14., TEXT_2)))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .flex_col()
+                .gap(px(2.))
+                .child(div().truncate().text_size(px(13.)).font_weight(FontWeight::MEDIUM).child(r.title.clone()))
+                .child(sub),
+        )
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .flex_none()
+                .items_end()
+                .gap(px(3.))
+                .ml(px(6.))
+                .children(pill_view(i, r.pill))
+                .child(div().text_size(px(11.)).text_color(TEXT_4).child(when)),
+        )
 }
 
 impl Render for SessionList {
@@ -117,8 +206,6 @@ impl Render for SessionList {
             .flex()
             .items_center()
             .gap(px(9.))
-            .border_b(px(0.5))
-            .border_color(SEPARATOR)
             .child(icon("search", 14., TEXT_3))
             .child(div().flex_1().text_size(px(13.)).child(Input::new(&self.search).appearance(false).p_0().text_size(px(13.))));
         let list = div().id("cards").flex_1().min_h_0().overflow_y_scroll();
@@ -128,7 +215,8 @@ impl Render for SessionList {
             let (pinned, rest): (Vec<_>, Vec<_>) = f.rows.iter().enumerate().partition(|(_, r)| r.pinned);
             let pinned: Vec<_> = pinned.into_iter().map(|(i, r)| self.card(i, r, f, cx)).collect();
             let rest: Vec<_> = rest.into_iter().map(|(i, r)| self.card(i, r, f, cx)).collect();
-            let cards = div().p(px(8.)).flex().flex_col().gap(px(2.)).when(!pinned.is_empty(), |d| d.child(ui::pinned_group(pinned))).children(rest);
+            let cards =
+                div().py(px(4.)).px(px(6.)).flex().flex_col().gap(px(1.)).when(!pinned.is_empty(), |d| d.child(ui::pinned_group(pinned))).children(rest);
             wrap.child(list.child(cards))
         } else {
             wrap.child(list.child(empty("Add a project with + to start.")))
@@ -164,6 +252,7 @@ impl Desktop {
                     notice,
                     label,
                     ago: if details.time { ago(c.at, now_ms()) } else { String::new() },
+                    stat: (added, removed),
                     pinned: c.pinned,
                     provider: c.provider,
                     title: c.title,
@@ -199,9 +288,11 @@ fn row_label(bot: &str, rest: impl IntoIterator<Item = String>) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{matching, row_label};
+    use super::{Mark, matching, pill, row_label};
     use crate::status::{self, Card};
     use agents::Summary;
+    use theme::*;
+    use ui::State;
 
     fn card(title: &str, status: &str) -> Card {
         status::card(&Summary { id: title.into(), title: title.into(), status: status.into(), attached: true, ..Default::default() }, "/p")
@@ -209,6 +300,13 @@ mod tests {
 
     fn titles(cards: Vec<Card>) -> Vec<String> {
         cards.into_iter().map(|c| c.title).collect()
+    }
+
+    #[test]
+    fn a_session_pill_says_working_needs_you_failed_or_done_and_an_idle_one_has_none() {
+        let words = [State::Working, State::NeedsYou, State::Failed, State::Done(1, 2), State::Idle(0, 0)].map(|s| pill(s).map(|(w, _, m)| (w, m)));
+        assert_eq!(words, [Some(("Working", Mark::Spin)), Some(("Needs you", Mark::Dot)), Some(("Failed", Mark::Dot)), Some(("Done", Mark::Check)), None]);
+        assert_eq!(pill(State::NeedsYou).map(|p| p.1), Some(WAITING_TEXT));
     }
 
     #[test]

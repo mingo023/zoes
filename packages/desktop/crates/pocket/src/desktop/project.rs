@@ -262,7 +262,10 @@ impl Desktop {
 
     /// Runs `f` on worktree `tree`'s panels, once the terminals pocketd holds for it are in.
     pub(crate) fn workspace<R>(&mut self, tree: &str, cx: &mut App, f: impl FnOnce(&mut Workspace) -> R) -> R {
-        let (mine, theirs) = held(tree, &self.placed_terminals(cx));
+        let (mut mine, mut theirs) = held(tree, &self.placed_terminals(cx));
+        let panel: Vec<&String> = self.launcher.set.saved.terminals.values().collect();
+        mine.retain(|id| !panel.contains(&id));
+        theirs.extend(panel.into_iter().cloned());
         self.workspaces.update(cx, |all, _| {
             let w = all.entry(tree);
             w.sync(&mine, &theirs);
@@ -406,7 +409,7 @@ impl Desktop {
                 }
                 d.poll_prs(cx);
                 d.detect_gh_account(cx);
-                if d.side == Side::Changes && d.sidebar.read(cx).panel_open() && (hosts || !d.cwd(cx).as_deref().is_some_and(on_host)) {
+                if d.panel_visible(Side::Changes) && (hosts || !d.cwd(cx).as_deref().is_some_and(on_host)) {
                     d.load_compare(cx);
                 }
                 for (pane, file) in files {

@@ -40,7 +40,10 @@ pub(crate) fn label(action: &str) -> Option<(&'static str, Topic)> {
         "GoToFile" => ("Go to file", Navigation),
         "SearchInFiles" => ("Search in files", Navigation),
         "ToggleSidebar" => ("Toggle sidebar", Navigation),
-        "ToggleRail" => ("Toggle rail", Navigation),
+        "ToggleRail" => ("Show or hide panels", Panels),
+        "TogglePanel" => ("Toggle panel", Panels),
+        "ExpandPanel" => ("Expand panel", Panels),
+        "DockPanel" => ("Dock panel beside the chat", Panels),
         "ToggleFocus" => ("Focus mode", Navigation),
         "NewTab" => ("New tab", Panels),
         "CloseTab" => ("Close tab", Panels),
@@ -129,7 +132,7 @@ pub(crate) struct Set {
     pub shown: &'static str,
 }
 
-const DIGITS: &[&str] = &["ctrl", "cmd", "alt", "ctrl-cmd", "alt-cmd", "ctrl-alt"];
+const DIGITS: &[&str] = &["ctrl", "cmd", "alt", "ctrl-cmd", "alt-cmd", "ctrl-alt", "shift-alt-cmd"];
 const ARROWS: &[&str] = &["alt-cmd", "ctrl-cmd", "ctrl-alt", "ctrl-shift"];
 
 impl Set {
@@ -443,7 +446,7 @@ mod tests {
     #[test]
     fn removing_the_built_in_key_leaves_its_spot_empty_and_a_key_added_then_takes_it() {
         let mut c = Custom::default();
-        let rail = row("Toggle rail");
+        let rail = row("Show or hide panels");
         put(&mut c, rail, Slot::New, &k("cmd-i"));
         remove(&mut c, rail, Slot::Spot);
         assert_eq!(rail.chips(&c), [Chip { key: k("cmd-i"), slot: Slot::Added(0) }]);

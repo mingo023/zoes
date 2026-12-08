@@ -426,7 +426,7 @@ impl Render for Graph {
 
 impl Desktop {
     pub(crate) fn refresh_graph(&mut self, cx: &mut Context<Self>) {
-        let (cwd, active) = (self.cwd(cx), self.side == Side::Changes);
+        let (cwd, active) = (self.cwd(cx), self.panel_visible(Side::Changes));
         self.graph.update(cx, |g, cx| g.refresh(cwd, active, cx));
     }
 

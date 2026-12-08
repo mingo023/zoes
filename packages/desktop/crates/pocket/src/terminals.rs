@@ -393,6 +393,9 @@ impl Desktop {
 
     /// Opens a terminal in its worktree, focusing it only if that worktree is still on screen: it arrives after the user may have moved on.
     fn adopt(&mut self, id: String, tree: String, place: Place, window: &mut Window, cx: &mut Context<Self>) {
+        if self.adopt_panel_term(&id, &tree, place, cx) {
+            return;
+        }
         self.workspace(&tree, cx, |w| w.open_term(id.clone(), place));
         if self.place(cx).as_deref() == Some(tree.as_str()) {
             self.show_tree(&tree, cx);

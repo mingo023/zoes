@@ -50,6 +50,19 @@ impl Glide {
     pub(crate) fn at(&self) -> f32 {
         self.spring.map_or(0., |s| s.position)
     }
+
+    /// Puts it at `at`, still, as a pointer holding it would.
+    pub(crate) fn hold(&mut self, at: f32) {
+        self.spring = Some(SpringState { position: at, velocity: 0. });
+        self.stepped = None;
+    }
+
+    /// Lets it go moving at `velocity` a second, so the spring it settles on carries the throw.
+    pub(crate) fn fling(&mut self, velocity: f32) {
+        if let Some(s) = &mut self.spring {
+            s.velocity = velocity;
+        }
+    }
 }
 
 #[cfg(test)]
@@ -91,6 +104,20 @@ mod tests {
         };
         assert!(run(95) < 0.5, "a quarter of the response in, {}", run(95));
         assert!(run(380) > 0.95, "the response in, {}", run(380));
+    }
+
+    #[test]
+    fn a_held_glide_stays_put_and_a_flung_one_overshoots_its_still_twin() {
+        let start = Instant::now();
+        let mut held = Glide::from(0.);
+        held.hold(100.);
+        assert_eq!(held.at(), 100.);
+        let mut flung = Glide::from(100.);
+        flung.fling(2000.);
+        held.tick(100., start, false);
+        flung.tick(100., start, false);
+        (1..=4).for_each(|i| _ = flung.tick(100., start + Duration::from_millis(8 * i), false));
+        assert!(flung.at() > 110., "carried the throw, {}", flung.at());
     }
 
     #[test]

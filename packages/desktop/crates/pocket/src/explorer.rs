@@ -11,7 +11,7 @@ use crate::actions::{TreeMenuArrow, TreeMenuChoose, TreeMenuItem};
 use crate::add_to_chat::Choice;
 use crate::chat::Route;
 use crate::desktop::Desktop;
-use crate::desktop::chrome::{Overlay, Side, id};
+use crate::desktop::chrome::{Overlay, id};
 use crate::fs::fs_for;
 use crate::util::{list_dir, list_dirs};
 use git::{FileStat, Repo};
@@ -610,7 +610,6 @@ impl Desktop {
     }
 
     pub fn open_file(&mut self, path: String, pin: bool, cx: &mut Context<Self>) {
-        self.side = Side::Explorer;
         self.open_doc(Doc::File(path), pin, cx);
     }
 

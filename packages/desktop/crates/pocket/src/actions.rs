@@ -56,7 +56,9 @@ actions!(
         FormatLink,
         BackToParent,
         SettingsUp,
-        FindInChat
+        FindInChat,
+        ExpandPanel,
+        DockPanel
     ]
 );
 
@@ -69,6 +71,11 @@ pub struct JumpTo(pub usize);
 #[derive(Clone, PartialEq, Debug, Action)]
 #[action(namespace = desktop, no_json)]
 pub struct JumpToTab(pub usize);
+
+/// Opens the nth panel on the right-hand card, 1-based, or shuts it when it shows.
+#[derive(Clone, PartialEq, Debug, Action)]
+#[action(namespace = desktop, no_json)]
+pub struct TogglePanel(pub usize);
 
 /// The nth space in the sidebar's switcher, 1-based.
 #[derive(Clone, PartialEq, Debug, Action)]
@@ -122,6 +129,9 @@ fn bind<A: Action>(keys: &str, action: A, context: Option<&str>) -> KeyBinding {
     KeyBinding::load_for_os(&native(keys, context), Box::new(action), predicate, keys::OS).expect("keymap keys parse")
 }
 
+/// ⌥⌘n toggles a panel. Off a Mac ⌥ and ⌃ both become Alt, so there it takes Shift too, to stay apart from ⌃⌘n, which switches host.
+pub(crate) const PANEL_SHIFT: &str = if cfg!(target_os = "macos") { "" } else { "shift-" };
+
 pub fn bindings() -> Vec<KeyBinding> {
     let mut out = vec![
         bind("cmd-k", OpenPalette, None),
@@ -135,6 +145,9 @@ pub fn bindings() -> Vec<KeyBinding> {
         bind("ctrl-shift-tab", PrevSession, None),
         bind("cmd-b", ToggleSidebar, None),
         bind("cmd-\\", ToggleRail, None),
+        bind("cmd-alt-b", ToggleRail, None),
+        bind("cmd-alt-enter", ExpandPanel, None),
+        bind("cmd-alt-d", DockPanel, None),
         bind("cmd-.", ToggleFocus, None),
         bind("cmd-t", NewTab, None),
         bind("cmd-w", CloseTab, None),
@@ -204,6 +217,7 @@ pub fn bindings() -> Vec<KeyBinding> {
         out.push(bind("cmd-m", Minimize, None));
     }
     out.extend((1..=9).map(|n| bind(&format!("cmd-{n}"), JumpToTab(n), None)));
+    out.extend((1..=6).map(|n| bind(&format!("cmd-alt-{}{n}", PANEL_SHIFT), TogglePanel(n), None)));
     // Not ⌘⇧n: macOS takes ⌘⇧3–5 for screenshots before the app sees them.
     out.extend((1..=9).map(|n| bind(&format!("ctrl-{n}"), JumpTo(n), None)));
     // ⌃n is the session jump above, so spaces take ⌃⌘n.
@@ -222,6 +236,7 @@ pub fn action_id(a: &dyn Action) -> String {
         .map(|a| a.0.to_string())
         .or_else(|| any.downcast_ref::<JumpToTab>().map(|a| a.0.to_string()))
         .or_else(|| any.downcast_ref::<SwitchSpace>().map(|a| a.0.to_string()))
+        .or_else(|| any.downcast_ref::<TogglePanel>().map(|a| a.0.to_string()))
         .or_else(|| any.downcast_ref::<FocusPane>().map(|a| format!("{:?}", a.0)));
     match arg {
         Some(arg) => format!("{}({arg})", a.name()),

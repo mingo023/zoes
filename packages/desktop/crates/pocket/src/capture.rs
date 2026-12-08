@@ -45,7 +45,7 @@ const RICH_FILE: &str = "/repo/docs/Parser notes.pdf";
 /// The team `.ui-review/fixture/fixture.ts` runs on app-android with FIXTURE_BOTS.
 const BOTS_TEAM: &str = "team-android";
 
-const STEPS: [(&str, Step); 432] = [
+const STEPS: [(&str, Step); 437] = [
     ("session", session),
     ("chat", chat_session),
     ("delegate", |d, window, cx| {
@@ -484,8 +484,7 @@ const STEPS: [(&str, Step); 432] = [
         d.sidebar.read(cx).header.read(cx).filter.input.clone().update(cx, |s, cx| s.set_value("fix", window, cx));
     }),
     ("explore", |d, _, cx| {
-        d.side = Side::Explorer;
-        d.sidebar.update(cx, |s, cx| s.set_panel_open(true, cx));
+        d.reveal_panel(Side::Files, cx);
         d.refresh_git(cx);
     }),
     ("tree-menu", |d, window, cx| {
@@ -695,9 +694,19 @@ const STEPS: [(&str, Step); 432] = [
     ("bots-create", |d, _, cx| d.bots.update(cx, |b, cx| b.set_menu(Some(crate::bots::Menu::Create), cx))),
     // The sidebar's Sessions panel, where a Bot's session row names the Bot beside its agent's logo.
     ("sessions-panel", |d, _, cx| {
-        d.side = Side::Sessions;
-        d.sidebar.update(cx, |s, cx| s.set_panel_open(true, cx));
+        d.reveal_panel(Side::Sessions, cx);
     }),
+    // The right-hand card with Changes and Files open beside Sessions, or its launcher, or expanded.
+    ("panel-changes", |d, _, cx| d.reveal_panel(Side::Changes, cx)),
+    ("panel-files", |d, _, cx| d.reveal_panel(Side::Files, cx)),
+    ("panel-terminal", |d, _, cx| d.reveal_panel(Side::Terminal, cx)),
+    ("panel-launcher", |d, _, cx| {
+        d.change_panels(cx, |s, shown| {
+            s.plus();
+            *shown = true;
+        })
+    }),
+    ("panel-expand", |d, window, cx| d.expand_panel(&crate::actions::ExpandPanel, window, cx)),
     // FIXTURE_BOTS's second team: app-ios's PM, on the Local worktree it shares with a plain session waiting on the user.
     ("bots-pm-b", |d, window, cx| d.focus_agent("ios-pm", window, cx)),
     // The Dev app-android's PM hired: a delegated session, so it opens inside its PM's chat and has no sidebar row.
@@ -1568,7 +1577,7 @@ const STEPS: [(&str, Step); 432] = [
             pr.url = "https://github.com/acme/payments-service/pull/34".into();
         })
     }),
-    ("panel-narrowest", |d, _, _| d.widths[crate::desktop::chrome::Column::Sessions as usize] = Some(crate::sidebar::panel::MIN)),
+    ("panel-narrowest", |d, _, _| d.launcher.set.resized(crate::launcher::room::MIN)),
     ("pr-conflict", |d, _, cx| reshape_shown_pr(d, cx, |pr| pr.mergeable = Mergeable::Conflicting)),
     ("pr-none", |d, _, cx| {
         let Some(tree) = d.cwd(cx) else { return };
@@ -2424,13 +2433,13 @@ fn reset(d: &mut Desktop, window: &mut Window, cx: &mut Context<Desktop>) {
     d.close_overlay(window, cx);
     d.automations.update(cx, |a, _| a.reset());
     d.bots.update(cx, |b, _| b.reset());
-    (d.screen, d.side) = (Screen::Sessions, Side::Sessions);
+    d.screen = Screen::Sessions;
+    d.launcher.reset();
     d.settings.update(cx, |s, cx| {
         s.reset(window, cx);
         s.set_menu(None, cx);
     });
     (d.layout, d.widths) = (Layout::Sidebars, [None; 2]);
-    d.sidebar.update(cx, |s, cx| s.set_panel_open(false, cx));
     d.inbox(cx).update(cx, |i, cx| i.shut(cx));
     d.panels.update(cx, |p, cx| p.set_menu(None, cx));
     (d.worktree, d.terminal.focused) = (None, None);
