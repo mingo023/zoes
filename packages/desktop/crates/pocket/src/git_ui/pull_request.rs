@@ -28,7 +28,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use theme::{FAILED_TEXT, MERGED, SUCCESS_TEXT, TEXT_3, TEXT_4, Token, WAITING_TEXT};
+use theme::{FAILED_TEXT, MERGED, SUCCESS_TEXT, TEXT_3, TEXT_4, Token, WAITING, WAITING_TEXT};
 
 const NOTICE: Duration = Duration::from_millis(4000);
 
@@ -253,10 +253,10 @@ pub(crate) fn merge_head(pr: &Pr) -> (&'static str, &'static str, Token, String)
         Gate::Ready => ("circle-check", "Ready to merge", SUCCESS_TEXT, gate_text(gate, &pr.base)),
         Gate::Conflicts => ("warning", "Conflicts", FAILED_TEXT, gate_text(gate, &pr.base)),
         Gate::ChecksFailed => ("circle-x", "Checks failed", FAILED_TEXT, format!("{} failed", plural(pr.checks.failed.into(), "check"))),
-        Gate::ChecksRunning => ("clock", "Checks pending", WAITING_TEXT, format!("{} in progress", plural(pr.checks.pending.into(), "check"))),
+        Gate::ChecksRunning => ("clock", "Checks pending", WAITING, format!("{} in progress", plural(pr.checks.pending.into(), "check"))),
         Gate::ChangesRequested | Gate::ReviewRequired => {
             let asked = review_lines(pr).into_iter().find(|(r, _)| *r == Review::ChangesRequested).map(|(_, t)| t);
-            ("people", "Review required", WAITING_TEXT, asked.unwrap_or_else(|| gate_text(gate, &pr.base)))
+            ("people", "Review required", WAITING, asked.unwrap_or_else(|| gate_text(gate, &pr.base)))
         }
         Gate::Checking => ("clock", "Checking", TEXT_3, gate_text(gate, &pr.base)),
         Gate::Blocked | Gate::Draft | Gate::Done => ("lock", "Can't merge yet", TEXT_3, gate_text(gate, &pr.base)),
@@ -1078,7 +1078,7 @@ mod tests {
     use git::github::{Check, Checks, Comment, Gate, Mergeable, Outcome, Pr, PrState, Review, Thread};
     use git::{Commit, FileStat, Repo};
     use std::time::{Duration, Instant};
-    use theme::{FAILED_TEXT, MERGED, SUCCESS_TEXT, TEXT_3, TEXT_4, WAITING_TEXT};
+    use theme::{FAILED_TEXT, MERGED, SUCCESS_TEXT, TEXT_3, TEXT_4, WAITING, WAITING_TEXT};
 
     fn repo(files: usize, ahead: usize, unpushed: Option<usize>) -> Repo {
         let file = |i: usize| FileStat { path: format!("{i}.rs"), added: 1, removed: 0, staged: false, unstaged: true, status: 'M', old_path: None };
@@ -1360,7 +1360,7 @@ mod tests {
     #[test]
     fn the_merge_card_heads_with_who_holds_the_merge_back() {
         let asked = super::Pr { review: Review::ChangesRequested, reviews: vec![("kai".into(), Review::ChangesRequested)], ..super::Pr::default() };
-        assert_eq!(merge_head(&asked), ("people", "Review required", WAITING_TEXT, "kai requested changes".into()));
+        assert_eq!(merge_head(&asked), ("people", "Review required", WAITING, "kai requested changes".into()));
         let unasked = super::Pr { review: Review::Required, mergeable: Mergeable::Clean, ..super::Pr::default() };
         assert_eq!(merge_head(&unasked).3, "Needs an approving review");
         let failing = super::Pr { checks: Checks { failed: 2, ..Checks::default() }, ..asked.clone() };

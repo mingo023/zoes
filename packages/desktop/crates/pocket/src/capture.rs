@@ -45,7 +45,7 @@ const RICH_FILE: &str = "/repo/docs/Parser notes.pdf";
 /// The team `.ui-review/fixture/fixture.ts` runs on app-android with FIXTURE_BOTS.
 const BOTS_TEAM: &str = "team-android";
 
-const STEPS: [(&str, Step); 428] = [
+const STEPS: [(&str, Step); 430] = [
     ("session", session),
     ("chat", chat_session),
     ("delegate", |d, window, cx| {
@@ -556,6 +556,11 @@ const STEPS: [(&str, Step); 428] = [
     }),
     ("term-menu", |d, _, _| d.terminal.menu = d.terminal.focused.clone().map(|p| (p, point(px(520.), px(300.))))),
     ("browser", |d, window, cx| d.open_browser(None, window, cx)),
+    ("browser-loading", |d, window, cx| {
+        d.open_browser(None, window, cx);
+        d.browsers.tabs.values_mut().for_each(|b| b.loading = true);
+    }),
+    ("pr-overview", |d, _, cx| d.show_pr_side(cx)),
     ("file", |d, _, cx| {
         if let Some(path) = d.cwd(cx).zip(d.repo(cx).and_then(|r| r.files.first())).map(|(root, f)| format!("{root}/{}", f.path)) {
             d.open_file(path, false, cx);
