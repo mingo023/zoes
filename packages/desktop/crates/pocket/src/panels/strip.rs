@@ -90,7 +90,7 @@ impl Panels {
             .when(!open, |d| d.hover(|s| s.bg(FILL_2)))
             .active(|s| s.bg(FILL_3))
             .child(icon("plus", 14., TEXT_2))
-            .tooltip(|window, cx| Tooltip::new("Open in this pane").build(window, cx));
+            .when(!open, |d| d.tooltip(|window, cx| Tooltip::new("Open in this pane").build(window, cx)));
         let plus = ui::popover_trigger(
             plus,
             open,
