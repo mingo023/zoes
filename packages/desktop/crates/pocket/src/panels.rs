@@ -122,7 +122,13 @@ impl Panels {
     pub(crate) fn new(workspaces: Entity<Workspaces>, creates: Entity<Creates>, cx: &mut Context<Self>) -> Self {
         let top = cx.new(|_| TopBar::default());
         let more = cx.new(|_| MoreMenu::default());
-        let _subs = vec![cx.subscribe(&top, Self::on_top_event), cx.observe(&top, |_, _, cx| cx.notify())];
+        // Timed from the shut, not its next draw: a menu shut as its strip leaves the screen must not fade once it returns.
+        let shut = cx.observe_self(|this: &mut Self, _| {
+            if this.menu.is_none() {
+                this.fade.shut(Instant::now());
+            }
+        });
+        let _subs = vec![cx.subscribe(&top, Self::on_top_event), cx.observe(&top, |_, _, cx| cx.notify()), shut];
         Self {
             workspaces,
             creates,

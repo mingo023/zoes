@@ -30,7 +30,7 @@ pub(super) struct Look {
     pub(super) right: bool,
 }
 
-/// The + menu last drawn open: its place, what it showed, and when it was first drawn shut.
+/// The + menu last drawn open: its place, what it showed, and when it shut.
 pub(super) struct Fade<T>(Option<(Place, T, Option<Instant>)>);
 
 impl<T> Default for Fade<T> {
@@ -42,6 +42,12 @@ impl<T> Default for Fade<T> {
 impl<T> Fade<T> {
     pub(super) fn open(&mut self, place: Place, look: T) {
         self.0 = Some((place, look, None));
+    }
+
+    pub(super) fn shut(&mut self, now: Instant) {
+        if let Some((_, _, since)) = self.0.as_mut() {
+            since.get_or_insert(now);
+        }
     }
 
     /// What `place`'s shut menu still draws while it fades; `None` once gone.
@@ -170,6 +176,15 @@ mod tests {
         assert_eq!(menu_panels(""), [Panel::Files, Panel::Changes, Panel::PullRequest, Panel::Browser, Panel::Terminal]);
         assert_eq!(menu_panels("er"), [Panel::Browser, Panel::Terminal]);
         assert_eq!(menu_panels("sess"), []);
+    }
+
+    #[test]
+    fn a_menu_not_drawn_while_it_faded_is_gone() {
+        let (here, t) = (Place::Pane(Some(0)), Instant::now());
+        let mut fade = Fade::default();
+        fade.open(here, 7);
+        fade.shut(t);
+        assert_eq!(fade.leaving(here, t + LEAVE), None);
     }
 
     #[test]
