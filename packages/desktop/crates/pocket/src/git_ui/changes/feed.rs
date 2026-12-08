@@ -8,12 +8,22 @@ use gpui_kit::*;
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 use theme::*;
+use ui::nested_scroll::Wheeled;
 
 /// The graph's height at the end of the feed while it's open: a list inside the feed's scroll needs one of its own.
 const GRAPH: f32 = 280.;
 
 /// How long a card's lines stand before it's read again as it draws, as git's own refresh re-reads an open diff.
 const STALE: Duration = Duration::from_secs(2);
+
+/// How long a card's chevron takes to turn when its fold is clicked.
+const TURN: Duration = Duration::from_millis(150);
+
+/// How far a card's chevron has turned from pointing down to pointing right, `since` its fold was clicked.
+fn turned(shut: bool, since: Option<Duration>) -> f32 {
+    let t = since.map_or(1., |s| ui::ease::cubic_bezier(0., 0., 0.58, 1.)((s.as_secs_f32() / TURN.as_secs_f32()).min(1.)));
+    if shut { t } else { 1. - t }
+}
 
 /// A row of the narrow Changes feed: the totals, then each file's card, then the graph.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -55,10 +65,20 @@ pub(super) struct Feed {
     items: Vec<Item>,
     list: ListState,
     stale: bool,
+    /// The card whose fold was clicked last and when, so its chevron turns; `turns` counts the clicks to key each turn.
+    turning: Option<(String, Instant)>,
+    turns: usize,
+    /// When a wheel last moved the feed, so the graph inside it keeps a wheel it took until its end.
+    pub(super) wheeled: Wheeled,
 }
 
 impl Default for Feed {
     fn default() -> Self {
+        let (list, wheeled) = (ListState::new(0, ListAlignment::Top, px(800.)), Wheeled::default());
+        list.set_scroll_handler({
+            let wheeled = wheeled.clone();
+            move |_, _, _| wheeled.set(Some(Instant::now()))
+        });
         Self {
             shut: HashSet::new(),
             cards: HashMap::new(),
@@ -66,8 +86,11 @@ impl Default for Feed {
             of: None,
             files: Vec::new(),
             items: Vec::new(),
-            list: ListState::new(0, ListAlignment::Top, px(800.)),
+            list,
             stale: false,
+            turning: None,
+            turns: 0,
+            wheeled,
         }
     }
 }
@@ -103,7 +126,7 @@ impl Feed {
         if !self.shut.remove(path) {
             self.shut.insert(path.to_string());
         }
-        self.stale = true;
+        (self.turning, self.turns, self.stale) = (Some((path.to_string(), Instant::now())), self.turns + 1, true);
     }
 
     /// Shuts every card, or opens them all when all are shut.
@@ -113,7 +136,7 @@ impl Feed {
         } else {
             self.shut = self.files.iter().map(|f| f.path.clone()).collect();
         }
-        self.stale = true;
+        (self.turning, self.stale) = (None, true);
     }
 
     fn all_shut(&self) -> bool {
@@ -246,7 +269,16 @@ impl Changes {
         let shut = self.feed.shut.contains(&f.path);
         let (dir, name) = f.path.rsplit_once('/').map_or(("", f.path.as_str()), |(d, n)| (d, n));
         let path = f.path.clone();
-        let quarter = std::f32::consts::FRAC_PI_2;
+        let rotate = |turned: f32| Transformation::rotate(radians(-std::f32::consts::FRAC_PI_2 * turned));
+        let chevron = icon("chevron-down", 13., TEXT_3);
+        let chevron = match self.feed.turning.as_ref().filter(|(p, at)| *p == f.path && at.elapsed() < TURN && !cx.reduce_motion()) {
+            Some(&(_, at)) => chevron
+                .with_animation(("feed-chev", self.feed.turns), Animation::new(TURN), move |i, _| {
+                    i.with_transformation(rotate(turned(shut, Some(at.elapsed()))))
+                })
+                .into_any_element(),
+            None => chevron.when(shut, |i| i.with_transformation(rotate(1.))).into_any_element(),
+        };
         div()
             .id(ElementId::Name(format!("feed-head:{pinned}:{}", f.path).into()))
             .when(!pinned, |d| d.mt(px(8.)).border_t(px(1.)).rounded_t(px(10.)))
@@ -264,15 +296,7 @@ impl Changes {
             .border_color(SEPARATOR)
             .whitespace_nowrap()
             .cursor_pointer()
-            .child(
-                div()
-                    .size(px(22.))
-                    .flex()
-                    .flex_none()
-                    .items_center()
-                    .justify_center()
-                    .child(icon("chevron-down", 13., TEXT_3).when(shut, |i| i.with_transformation(Transformation::rotate(radians(-quarter))))),
-            )
+            .child(div().size(px(22.)).flex().flex_none().items_center().justify_center().child(chevron))
             .child(file_icon(name, false, false, 16.))
             .child(div().min_w_0().truncate().text_color(TEXT).font_weight(FontWeight::MEDIUM).child(name.to_string()))
             .child(div().flex_1().min_w_0().truncate().text_color(TEXT_3).when(!dir.is_empty(), |d| d.child(format!("{dir}/"))))
@@ -346,7 +370,7 @@ impl Changes {
 
 #[cfg(test)]
 mod tests {
-    use super::{Feed, Item, items, sticky};
+    use super::{Feed, Item, TURN, items, sticky, turned};
     use crate::git_ui::diff::At;
     use git::FileStat;
     use std::collections::HashSet;
@@ -434,5 +458,24 @@ mod tests {
         assert!(feed.needs_read(0, Instant::now()).is_some());
         feed.land(&of, "a.rs".into(), card(Instant::now()));
         assert!(feed.needs_read(0, Instant::now()).is_some(), "a read for the old comparison is dropped");
+    }
+
+    #[test]
+    fn a_clicked_chevron_turns_over_its_duration_toward_where_its_card_now_points() {
+        assert_eq!((turned(true, None), turned(false, None)), (1., 0.));
+        assert_eq!((turned(true, Some(Duration::ZERO)), turned(false, Some(Duration::ZERO))), (0., 1.));
+        let half = turned(true, Some(TURN / 2));
+        assert!(half > 0.5 && half < 1., "eases out: past halfway at half the time");
+        assert_eq!(turned(false, Some(TURN * 2)), 0.);
+    }
+
+    #[test]
+    fn folding_one_card_turns_its_chevron_but_folding_all_turns_none() {
+        let mut feed = Feed::default();
+        feed.lay_out(&[file("a.rs"), file("b.rs")], ("/r".into(), At::Working));
+        feed.toggle("a.rs");
+        assert_eq!((feed.turning.as_ref().map(|(p, _)| p.as_str()), feed.turns), (Some("a.rs"), 1));
+        feed.fold_all();
+        assert!(feed.turning.is_none());
     }
 }

@@ -21,6 +21,7 @@ use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use std::collections::{BTreeMap, HashSet};
+use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Instant;
 use store::scope::Scope;
@@ -96,24 +97,16 @@ impl Section {
     }
 }
 
+#[derive(PartialEq)]
 enum Item {
     Dir { key: String, label: String, depth: usize, open: bool },
     File { file: FileStat, depth: usize },
 }
 
+#[derive(PartialEq)]
 enum Row {
     Header(Section, Vec<String>),
     Item(Section, Item),
-}
-
-impl Row {
-    fn key(&self) -> String {
-        match self {
-            Row::Header(s, _) => s.key().to_string(),
-            Row::Item(_, Item::Dir { key, .. }) => key.clone(),
-            Row::Item(s, Item::File { file, depth }) => format!("{}:{depth}:{}", s.key(), file.path),
-        }
-    }
 }
 
 /// The folder every file in `files` continues into below `base`, if they share one.
@@ -309,8 +302,8 @@ pub struct Changes {
     pub(crate) menu: bool,
     folded: HashSet<String>,
     list: ListState,
-    /// What each of the list's rows is, so a change remeasures only the rows it touches.
-    keys: Vec<String>,
+    /// The list's rows as last drawn, so a change remeasures only the rows it touches.
+    rows: Rc<[Row]>,
     /// The file previewed and how it's compared.
     pub(crate) preview: Option<(String, At)>,
     pub(crate) detail_menu: bool,
@@ -350,6 +343,8 @@ impl Changes {
                 _ => {}
             }),
         ];
+        let feed = feed::Feed::default();
+        graph.update(cx, |g, _| g.outer = feed.wheeled.clone());
         Self {
             input,
             busy: None,
@@ -359,12 +354,12 @@ impl Changes {
             menu: false,
             folded: HashSet::new(),
             list: ListState::new(0, ListAlignment::Top, px(400.)),
-            keys: Vec::new(),
+            rows: Rc::new([]),
             preview: None,
             detail_menu: false,
             width: 0.,
             mode: Mode::default(),
-            feed: feed::Feed::default(),
+            feed,
             view: CompareView::default(),
             compare_menu: false,
             search,
@@ -422,9 +417,11 @@ impl Render for Changes {
         let scope = self.inputs.scope.clone();
         let against = self.compare_branch();
         let narrow = self.mode == Mode::Narrow;
-        let compared = against.as_deref().and_then(|a| self.view.get(&cwd, a)?.files.clone().filter(|f| !f.is_empty()).map(|f| (a.to_string(), f)));
+        let compared = (scope.compare && narrow)
+            .then(|| against.as_deref().and_then(|a| self.view.get(&cwd, a)?.files.clone().filter(|f| !f.is_empty()).map(|f| (a.to_string(), f))))
+            .flatten();
         let (changes, feeding) = match (scope.compare, compared) {
-            (true, Some((against, files))) if narrow => (self.feed(&files, At::Compare(against), cx), true),
+            (true, Some((against, files))) => (self.feed(&files, At::Compare(against), cx), true),
             (true, _) => (self.compare_list(&cwd, against.as_deref(), cx), false),
             _ if repo.files.is_empty() => (clean(&repo), false),
             _ if narrow => (self.feed(&repo.files, At::Working, cx), true),
@@ -443,12 +440,17 @@ impl Render for Changes {
             .children(notice)
             .children((!scope.compare).then(|| self.commit_box(&repo, cx)))
             .map(|d| if feeding { d.child(changes) } else { d.child(with_graph(&graph, changes, self.inputs.cwd.clone(), seamed, viewing, cx)) });
-        if narrow {
+        if !detail_beside(self.mode, &scope, &repo.files) {
             return panel.flex_col().child(list.flex_1());
         }
         let detail = self.detail(&repo, cx);
         panel.child(list.w(px(layout::list_width(self.width))).flex_none().border_r(px(1.)).border_color(SEPARATOR)).child(detail)
     }
+}
+
+/// Whether the list has the previewed diff beside it: not while narrow, nor once a clean tree leaves nothing to pick.
+fn detail_beside(mode: Mode, scope: &Scope, files: &[FileStat]) -> bool {
+    mode != Mode::Narrow && (scope.compare || !files.is_empty())
 }
 
 /// What the list shows once everything is committed: the last commit, above the graph.
@@ -493,12 +495,12 @@ impl Changes {
     }
 
     fn rows_list(&mut self, rows: Vec<Row>, cx: &mut Context<Self>) -> Div {
-        let keys: Vec<String> = rows.iter().map(Row::key).collect();
-        let (range, count) = changed(&self.keys, &keys);
+        let rows: Rc<[Row]> = rows.into();
+        let (range, count) = changed(&self.rows, &rows);
         if !range.is_empty() || count > 0 {
             self.list.splice(range, count);
         }
-        self.keys = keys;
+        self.rows = rows.clone();
         let list = list(
             self.list.clone(),
             cx.processor(move |this, ix, _, cx| {
@@ -803,11 +805,13 @@ pub(crate) fn push(cwd: &str, argv: &[String]) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::{
-        CommitKind, CommitStep, Item, Row, Section, change_rows, commit_label, commit_ready, commit_step, compare_rows, flip_staged, renamed_from, toggle_fold,
-        tree,
+        CommitKind, CommitStep, Item, Row, Section, change_rows, commit_label, commit_ready, commit_step, compare_rows, detail_beside, flip_staged,
+        renamed_from, toggle_fold, tree,
     };
+    use crate::git_ui::diff::detail::Mode;
     use git::FileStat;
     use std::collections::HashSet;
+    use store::scope::Scope;
 
     fn file(path: &str) -> FileStat {
         FileStat { path: path.into(), added: 0, removed: 0, staged: false, unstaged: true, status: 'M', old_path: None }
@@ -993,5 +997,14 @@ mod tests {
     fn tree_hides_what_a_folded_folder_holds() {
         let files = [file("src/a.rs"), file("src/b/c.rs"), file("d.rs")];
         assert_eq!(labels(&files, &HashSet::from(["changes:src/".to_string()])), ["src/", "d.rs"]);
+    }
+
+    #[test]
+    fn a_clean_tree_takes_the_whole_panel_with_no_diff_beside_it() {
+        let (uncommitted, compare) = (Scope::default(), Scope { compare: true, ..Scope::default() });
+        assert!(detail_beside(Mode::Wide, &uncommitted, &[file("a.rs")]));
+        assert!(!detail_beside(Mode::Wide, &uncommitted, &[]));
+        assert!(detail_beside(Mode::Columns, &compare, &[]));
+        assert!(!detail_beside(Mode::Narrow, &uncommitted, &[file("a.rs")]));
     }
 }
