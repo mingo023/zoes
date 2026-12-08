@@ -350,6 +350,7 @@ impl Desktop {
 
     /// Off the screen nothing reads the columns; opening it regroups.
     pub(crate) fn activity_changed(&mut self, cx: &mut Context<Self>) {
+        self.see_shown_bot();
         if self.screen == Screen::Activity {
             let items = self.activity_items(cx);
             if let Some(id) = self.activity.update(cx, |a, _| a.gather(items)) {

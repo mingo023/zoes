@@ -1,5 +1,5 @@
 //! The Bots page (bots.v2), a messenger: the bot list in the sidebar column, the selected bot's home chat, and the
-//! inspector beside it with Activity, Memory, Wakes and Soul & skills.
+//! Settings panel beside it, whose pages are the bot's face and name, Instructions & skills, Memory, Wakes and Activity.
 
 pub(crate) mod activity;
 pub(crate) mod inspector;
@@ -7,6 +7,7 @@ mod list;
 pub(crate) mod memory;
 pub(crate) mod origin;
 mod page;
+mod settings;
 pub(crate) mod soul;
 pub(crate) mod status;
 pub(crate) mod wakes;
@@ -17,7 +18,7 @@ use activity::{ActivityEvent, ActivityView};
 use agents::bots::{BotError, BotInfo, BotPatch};
 use gpui_kit::*;
 use inspector::{Inspector, View};
-use list::{BotList, BotListEvent};
+use list::BotList;
 use memory::{MemoryEvent, MemoryView};
 use soul::{SoulEvent, SoulView};
 use std::collections::{HashMap, HashSet};
@@ -31,16 +32,19 @@ pub(crate) struct BotScreens {
     pub(crate) activity: Entity<ActivityView>,
     pub(crate) new_bot: Entity<crate::modals::new_bot::NewBotForm>,
     pub(crate) selected: Option<String>,
+    /// The chat pane shows Create bot instead of the selected bot's chat.
+    pub(crate) create: bool,
     pub(crate) inspector: Inspector,
-    pub(crate) menu: bool,
+    /// The row menu a right-click on the bot list opened.
+    pub(crate) menu: Option<list::RowMenu>,
     pub(crate) wake_editor: Entity<crate::modals::wake_editor::WakeEditor>,
     pub(crate) wake_menu: Option<wakes::Wake>,
     opened: HashSet<String>,
     /// The home chat that last took the keys, so a bot newly shown hands them to its own chat once.
-    focused: Option<String>,
+    pub(crate) focused: Option<String>,
     /// A create pocketd acked: the bot's name and the patch to send once it is listed.
     awaited: Option<(String, Option<BotPatch>)>,
-    /// The New bot dialog's creates not yet answered, by request id.
+    /// Create bot's creates not yet answered, by request id.
     pub(crate) creating: HashMap<String, crate::modals::new_bot::draft::Submitted>,
     /// The bot whose memory was last asked for while the Memory view showed it.
     memory_for: Option<String>,
@@ -51,7 +55,7 @@ pub(crate) struct BotScreens {
 
 impl BotScreens {
     pub(crate) fn new(window: &mut Window, cx: &mut Context<Desktop>) -> (Self, Vec<Subscription>) {
-        let list = cx.new(|_| BotList::default());
+        let list = cx.new(|cx| BotList::new(window, cx));
         let soul = cx.new(|cx| SoulView::new(window, cx));
         let memory = cx.new(|cx| MemoryView::new(window, cx));
         let activity = cx.new(|_| ActivityView::new());
@@ -75,8 +79,9 @@ impl BotScreens {
             activity,
             new_bot,
             selected: None,
+            create: false,
             inspector: Inspector::default(),
-            menu: false,
+            menu: None,
             wake_editor,
             wake_menu: None,
             opened: HashSet::new(),
@@ -134,6 +139,7 @@ impl Desktop {
             self.bot_screens.soul.update(cx, |s, cx| s.leave(cx));
         }
         self.bot_screens.selected = Some(bot.to_string());
+        self.bot_screens.create = false;
         self.settle_shown_bot(window, cx);
         cx.notify();
     }
@@ -143,12 +149,13 @@ impl Desktop {
     pub(crate) fn settle_shown_bot(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.ask_memory();
         self.ask_activity();
+        self.see_shown_bot();
         let Some(bot) = self.shown_bot() else { return };
         if status::wants_open(&bot, &self.bot_screens.opened) {
             self.bot_screens.opened.insert(bot.id.clone());
             self.outbox.local.bot_open(&bot.id);
         }
-        if bot.terminal_id.is_empty() || self.bot_screens.focused.as_deref() == Some(bot.terminal_id.as_str()) {
+        if self.bot_screens.create || bot.terminal_id.is_empty() || self.bot_screens.focused.as_deref() == Some(bot.terminal_id.as_str()) {
             return;
         }
         self.bot_screens.focused = Some(bot.terminal_id.clone());
@@ -156,7 +163,7 @@ impl Desktop {
     }
 
     pub(crate) fn set_bot_paused(&mut self, bot: &str, paused: bool, cx: &mut Context<Self>) {
-        self.bot_screens.menu = false;
+        self.bot_screens.menu = None;
         self.outbox.local.bot_update(bot, &BotPatch { paused: Some(paused), ..Default::default() });
         cx.notify();
     }
@@ -191,7 +198,8 @@ impl Desktop {
 
     /// Asks for the shown bot's memory once the Memory view shows it; pocketd then sends each change itself.
     fn ask_memory(&mut self) {
-        let shown = self.shown_bot().filter(|_| self.bot_screens.inspector.shows(View::Memory)).map(|b| b.id);
+        let shown =
+            self.shown_bot().filter(|_| self.bot_screens.inspector.shows(View::Memory) || self.bot_screens.inspector.shows(View::Settings)).map(|b| b.id);
         if shown != self.bot_screens.memory_for
             && let Some(bot) = &shown
         {
@@ -241,7 +249,7 @@ impl Desktop {
     }
 
     pub(crate) fn bots_menu_open(&self, cx: &App) -> bool {
-        self.bot_screens.menu
+        self.bot_screens.menu.is_some()
             || self.bot_screens.wake_menu.is_some()
             || self.bot_screens.soul.read(cx).menu_open()
             || self.bot_screens.memory.read(cx).menu_open()
@@ -249,21 +257,19 @@ impl Desktop {
     }
 
     pub(crate) fn shut_bots_menus(&mut self, cx: &mut App) {
-        self.bot_screens.menu = false;
+        self.bot_screens.menu = None;
         self.bot_screens.wake_menu = None;
         self.bot_screens.soul.update(cx, |s, cx| s.shut_menu(cx));
         self.bot_screens.memory.update(cx, |m, cx| m.shut_menu(cx));
         self.bot_screens.activity.update(cx, |a, cx| a.shut_menu(cx));
     }
 
-    fn on_bot_list_event(&mut self, _: &Entity<BotList>, ev: &BotListEvent, window: &mut Window, cx: &mut Context<Self>) {
+    fn on_soul_event(&mut self, soul: &Entity<SoulView>, ev: &SoulEvent, window: &mut Window, cx: &mut Context<Self>) {
         match ev {
-            BotListEvent::Select(bot) => self.open_bot(bot, window, cx),
-            BotListEvent::New => self.open(Overlay::NewBot, window, cx),
+            SoulEvent::Go(view) => return self.change_inspector(|i| i.show(*view), cx),
+            SoulEvent::Delete(bot) => return self.ask_delete_bot(bot, window, cx),
+            _ => {}
         }
-    }
-
-    fn on_soul_event(&mut self, soul: &Entity<SoulView>, ev: &SoulEvent, _: &mut Window, cx: &mut Context<Self>) {
         let out = &self.outbox.local;
         match ev {
             SoulEvent::Read { bot, path } => {
@@ -279,6 +285,7 @@ impl Desktop {
             SoulEvent::Reject { bot, name } => _ = out.bot_skill_reject(bot, name),
             SoulEvent::Accept(draft) => _ = out.draft_accept(draft, serde_json::Value::Null),
             SoulEvent::Dismiss(draft) => _ = out.draft_dismiss(draft),
+            SoulEvent::Go(_) | SoulEvent::Delete(_) => {}
         }
         cx.notify();
     }
@@ -302,7 +309,7 @@ impl Desktop {
         cx.notify();
     }
 
-    /// pocketd answered a bots.v2 request: the New bot dialog takes its own; any other refusal is an error toast.
+    /// pocketd answered a bots.v2 request: Create bot takes its own while it shows; any other refusal is an error toast.
     pub(crate) fn on_bot_reply(&mut self, request: &str, error: Option<&BotError>, window: &mut Window, cx: &mut Context<Self>) {
         if self.new_bot_reply(request, error, window, cx) {
             return;
@@ -349,7 +356,7 @@ impl Desktop {
     }
 
     pub(crate) fn escape_bots(&mut self, cx: &mut Context<Self>) {
-        if self.close_menus(cx) {
+        if self.close_menus(cx) || self.escape_create_bot(cx) {
             return;
         }
         if self.bot_screens.inspector.open {

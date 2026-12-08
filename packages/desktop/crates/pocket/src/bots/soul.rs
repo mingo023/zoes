@@ -1,15 +1,17 @@
-//! Soul & skills in the inspector: SOUL.md to read and edit, the agent it runs, how it may change code, which ticket
-//! changes wake it, and its skills with the ones waiting on the owner's approval.
+//! The Settings panel's pages that talk to pocketd about the bot itself: the root (face, name, brain, rules), SOUL.md to
+//! read and edit, and its skills with the ones waiting on the owner's approval.
 
 pub(crate) mod file_doc;
+mod root;
 pub(crate) mod settings;
 
+use super::inspector::View;
 use agents::bots::{BotError, BotFile, BotInfo, BotPatch, Draft, Skill};
 use file_doc::{DocStatus, FileDoc};
-use gpui_kit::component::input::{Editor as CodeEditor, EditorState, InputEvent};
+use gpui_kit::component::input::{Editor as CodeEditor, EditorState, InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use settings::{ACCESSES, Change, CodeWork, EFFORTS, MODELS, OPEN_AT_ONCE, SkillRow, SkillState, TICKET_WAKES};
+use settings::{Change, SkillRow, SkillState};
 use theme::*;
 use ui::Variant;
 
@@ -18,13 +20,34 @@ const SOUL: &str = "SOUL.md";
 /// What the owner did, each naming its bot: an event is handled after the view may have moved on.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum SoulEvent {
-    Read { bot: String, path: String },
-    Write { bot: String, path: String, content: String, base: String },
-    Patch { bot: String, patch: BotPatch },
-    Approve { bot: String, name: String, sha: String },
-    Reject { bot: String, name: String },
+    Read {
+        bot: String,
+        path: String,
+    },
+    Write {
+        bot: String,
+        path: String,
+        content: String,
+        base: String,
+    },
+    Patch {
+        bot: String,
+        patch: BotPatch,
+    },
+    Approve {
+        bot: String,
+        name: String,
+        sha: String,
+    },
+    Reject {
+        bot: String,
+        name: String,
+    },
     Accept(String),
     Dismiss(String),
+    /// A row of the root page: show that page of the panel.
+    Go(View),
+    Delete(String),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -32,14 +55,20 @@ pub(crate) enum Menu {
     Model,
     Effort,
     Access,
+    CodeWork,
+    Face,
 }
 
 #[derive(Clone, Default, PartialEq)]
 pub(crate) struct Frame {
+    pub view: View,
     pub bot: BotInfo,
     pub skills: Vec<Skill>,
     pub drafts: Vec<Draft>,
     pub board_limit: usize,
+    pub wakes: usize,
+    /// Facts it keeps; none until its memory was asked for.
+    pub saved: Option<usize>,
 }
 
 pub(crate) struct SoulView {
@@ -49,6 +78,11 @@ pub(crate) struct SoulView {
     code: Entity<EditorState>,
     editing: bool,
     menu: Option<Menu>,
+    name: Entity<InputState>,
+    /// The (bot, name) the name field was last filled from.
+    name_from: Option<(String, String)>,
+    /// A face picked and not yet echoed back in the bot's avatar.
+    face: Option<ui::Face>,
     _subs: Vec<Subscription>,
 }
 
@@ -58,7 +92,13 @@ impl SoulView {
     pub(crate) fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let code = cx.new(|cx| EditorState::new(window, cx).line_number(false).soft_wrap(true));
         let focus = code.focus_handle(cx);
+        let name = cx.new(|cx| InputState::new(window, cx).placeholder("Name"));
         let subs = vec![
+            cx.subscribe_in(&name, window, |this, _, ev: &InputEvent, window, cx| {
+                if matches!(ev, InputEvent::PressEnter { .. } | InputEvent::Blur) {
+                    this.commit_name(window, cx);
+                }
+            }),
             cx.subscribe(&code, |this, code, ev: &InputEvent, cx| {
                 if let InputEvent::Change = ev {
                     let text = code.read(cx).value().to_string();
@@ -70,18 +110,33 @@ impl SoulView {
             }),
             cx.on_blur(&focus, window, |this, _, cx| this.save(cx)),
         ];
-        Self { frame: Frame::default(), doc: None, draft: None, code, editing: false, menu: None, _subs: subs }
+        Self { frame: Frame::default(), doc: None, draft: None, code, editing: false, menu: None, name, name_from: None, face: None, _subs: subs }
     }
 
-    /// Takes the bot shown; a bot newly shown opens its SOUL.md.
+    /// Takes the bot and page shown. A page of the bot's files opens SOUL.md when it has no file yet, or when the
+    /// Instructions page finds a skill open; the root reads nothing.
     pub(crate) fn set(&mut self, frame: Frame, cx: &mut Context<Self>) {
         let other = self.frame.bot.id != frame.bot.id;
         self.draft = settings::open_draft(self.draft.take(), &frame.drafts);
+        if other || self.face.as_ref().is_some_and(|f| f.encode() == frame.bot.avatar) {
+            self.face = None;
+        }
+        if other {
+            self.commit_typed_name(cx);
+        }
+        let view = frame.view;
         if self.frame != frame {
             self.frame = frame;
             cx.notify();
         }
-        if other || self.doc.is_none() {
+        if view == View::Settings {
+            if other {
+                self.leave(cx);
+            }
+            return;
+        }
+        let skill_open = self.doc.as_ref().is_some_and(|d| d.path != SOUL);
+        if other || self.doc.is_none() || (view == View::Soul && skill_open) {
             self.open(SOUL, cx);
         }
     }
@@ -219,18 +274,7 @@ fn section(title: &str, note: Option<&str>) -> Div {
 }
 
 fn block() -> Div {
-    div().px(px(16.)).py(px(14.)).flex().flex_col().gap(px(8.)).border_b(px(0.5)).border_color(HAIRLINE)
-}
-
-fn key_value(key: &str, value: impl IntoElement) -> Div {
-    div()
-        .min_h(px(30.))
-        .flex()
-        .items_center()
-        .justify_between()
-        .gap(px(10.))
-        .child(div().text_size(px(12.)).text_color(TEXT_2).child(key.to_string()))
-        .child(value)
+    div().px(px(16.)).py(px(14.)).flex().flex_col().gap(px(8.))
 }
 
 pub(super) fn small(id: impl Into<ElementId>, v: Variant, label: &'static str) -> Stateful<Div> {
@@ -261,50 +305,6 @@ fn soul_text(text: &str) -> Div {
 }
 
 impl SoulView {
-    fn menu_button(&self, menu: Menu, choices: Vec<(String, String)>, chosen: &str, cx: &mut Context<Self>) -> Div {
-        let open = self.menu == Some(menu);
-        let label = choices.iter().find(|(v, _)| v == chosen).map_or(chosen.to_string(), |(_, l)| l.clone());
-        let trigger = ui::popover_trigger(
-            div()
-                .id(SharedString::from(format!("soul-menu-{menu:?}")))
-                .h(px(26.))
-                .px(px(8.))
-                .flex()
-                .items_center()
-                .gap(px(4.))
-                .rounded(px(8.))
-                .cursor_pointer()
-                .text_size(px(13.))
-                .text_color(TEXT)
-                .hover(|s| s.bg(FILL_2))
-                .child(label)
-                .child(icon("chevron-down", 11., TEXT_3)),
-            open,
-            cx.listener(move |this, _: &MouseDownEvent, _, cx| {
-                this.menu = Some(menu);
-                cx.notify();
-            }),
-        );
-        let wrap = div().relative().child(trigger);
-        if !open {
-            return wrap;
-        }
-        let rows = choices.into_iter().enumerate().map(|(i, (value, label))| {
-            let picked = value == chosen;
-            let change = match menu {
-                Menu::Model => Change::Model(value),
-                Menu::Effort => Change::Effort(value),
-                Menu::Access => Change::Access(value),
-            };
-            ui::menu_pick((SharedString::from(format!("soul-pick-{menu:?}")), i), div(), &label, picked)
-                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.change(change.clone(), cx)))
-        });
-        let list = ui::pop(div().occlude().w(px(200.)).p(px(4.)).rounded(px(10.)).flex().flex_col())
-            .children(rows)
-            .on_mouse_down_out(cx.listener(|this, _: &MouseDownEvent, _, cx| this.shut_menu(cx)));
-        wrap.child(ui::dropdown_right(30., list))
-    }
-
     fn soul_block(&self, cx: &mut Context<Self>) -> Div {
         let Some(doc) = self.doc.as_ref() else { return block() };
         let status = doc.status();
@@ -313,7 +313,7 @@ impl SoulView {
             let (label, on) = if self.editing { ("Done", false) } else { ("Edit", true) };
             small("soul-edit", Variant::Secondary, label).on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.set_editing(on, window, cx)))
         });
-        let back = skill.then(|| ui::link("soul-back", "Back to the soul").on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.open(SOUL, cx))));
+        let back = skill.then(|| ui::link("soul-back", "Back to skills").on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.open(SOUL, cx))));
         let head = div()
             .flex()
             .items_center()
@@ -377,7 +377,7 @@ impl SoulView {
         let text = |k: &str| d.and_then(|d| d.body.get(k)).and_then(|v| v.as_str()).unwrap_or_default().to_string();
         let why = d.map(|d| d.why.clone()).unwrap_or_default();
         block()
-            .child(ui::link("soul-back", "Back to the soul").on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+            .child(ui::link("soul-back", "Back to skills").on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                 this.draft = None;
                 cx.notify();
             })))
@@ -393,76 +393,14 @@ impl SoulView {
             )
     }
 
-    fn agent_block(&self, cx: &mut Context<Self>) -> Div {
-        let b = &self.frame.bot;
-        let strings = |xs: &[(&str, &str)]| xs.iter().map(|(v, l)| (v.to_string(), l.to_string())).collect::<Vec<_>>();
-        let efforts = EFFORTS.iter().map(|e| (e.to_string(), crate::models::effort_label(e))).collect();
-        block()
-            .child(section("Agent", None))
-            .child(key_value("Model", self.menu_button(Menu::Model, strings(&MODELS), &b.model, cx)))
-            .child(key_value("Effort", self.menu_button(Menu::Effort, efforts, &b.effort, cx)))
-            .child(key_value("Permissions", self.menu_button(Menu::Access, strings(&ACCESSES), &b.access, cx)))
-    }
-
-    fn code_work_block(&self, cx: &mut Context<Self>) -> Div {
-        let b = &self.frame.bot;
-        let work = CodeWork::of(&b.code_work);
-        let picker =
-            ui::segmented_control("soul-code-work", &CodeWork::ALL, work, true, cx.listener(|this, w: &CodeWork, _, cx| this.change(Change::CodeWork(*w), cx)));
-        let at_most = b.open_at_once;
-        let step = |id: &'static str, name: &'static str, by: i32, enabled: bool| {
-            ui::icon_button_sized(id, name, 22., if enabled { TEXT_2 } else { TEXT_4 })
-                .when(enabled, |d| d.on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.change(Change::OpenAtOnce(by), cx))))
-        };
-        let stepper = div()
-            .flex()
-            .items_center()
-            .gap(px(4.))
-            .child(step("soul-open-less", "minus", -1, at_most > *OPEN_AT_ONCE.start()))
-            .child(div().text_size(px(13.)).text_color(TEXT).child(format!("At most {at_most}")))
-            .child(step("soul-open-more", "plus", 1, at_most < *OPEN_AT_ONCE.end()));
-        let open_at_once =
-            div().flex().flex_col().items_end().child(stepper).child(div().text_size(px(12.)).text_color(TEXT_3).child("then it tells you in chat"));
-        let wakes = TICKET_WAKES.iter().enumerate().map(|(i, (name, label))| {
-            let on = settings::wakes(b, name);
-            let name = name.to_string();
-            key_value(
-                label,
-                ui::switch(("soul-wake", i), on).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.change(Change::Wake(name.clone(), !on), cx))),
-            )
-        });
-        block()
-            .child(section("Code work", Some("goes to the Board as tickets")))
-            .child(div().flex().flex_col().gap(px(6.)).child(div().text_size(px(12.)).text_color(TEXT_2).child("When it needs code changed")).child(picker))
-            .child(note(settings::code_work_hint(self.frame.board_limit)))
-            .when(work != CodeWork::Never, |d| {
-                d.child(key_value("Open at once", open_at_once))
-                    .child(key_value("Questions from its tickets", div().text_size(px(13.)).text_color(TEXT).child("Go to you, in the Inbox")))
-                    .child(div().pt(px(4.)).text_size(px(12.)).text_color(TEXT_2).child("A ticket it filed wakes it when"))
-                    .children(wakes)
-            })
-    }
-
     fn skills_block(&self, cx: &mut Context<Self>) -> Div {
         let bot = self.bot();
         let rows = settings::skill_rows(&bot, &self.frame.skills, &self.frame.drafts);
-        let count = rows.len();
-        let body: Vec<AnyElement> = if rows.is_empty() {
-            vec![note("No skills of its own yet.").into_any_element()]
-        } else {
-            rows.into_iter().enumerate().map(|(i, r)| self.skill_row(i, r, cx).into_any_element()).collect()
-        };
-        block()
-            .border_b_0()
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(8.))
-                    .child(section("Skills", None))
-                    .child(div().text_size(px(12.)).text_color(TEXT_3).child(count.to_string())),
-            )
-            .children(body)
+        if rows.is_empty() {
+            return block().child(note("No skills of its own yet."));
+        }
+        let rows = rows.into_iter().enumerate().map(|(i, r)| self.skill_row(i, r, cx));
+        block().child(div().rounded(px(12.)).bg(SURFACE).shadow(vec![ui::ring(HAIRLINE, 1.)]).flex().flex_col().children(rows))
     }
 
     fn skill_row(&self, i: usize, r: SkillRow, cx: &mut Context<Self>) -> Stateful<Div> {
@@ -491,10 +429,9 @@ impl SoulView {
         };
         div()
             .id(("soul-skill", i))
-            .py(px(6.))
-            .px(px(6.))
-            .mx(px(-6.))
-            .rounded(px(8.))
+            .py(px(8.))
+            .px(px(12.))
+            .when(i > 0, |d| d.border_t(px(0.5)).border_color(HAIRLINE))
             .cursor_pointer()
             .hover(|s| s.bg(FILL_2))
             .flex()
@@ -523,11 +460,16 @@ impl SoulView {
 }
 
 impl Render for SoulView {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let column = match self.draft.clone() {
-            Some(draft) => div().child(self.draft_block(&draft, cx)),
-            None => div().child(self.soul_block(cx)).child(self.agent_block(cx)).child(self.code_work_block(cx)).child(self.skills_block(cx)),
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.frame.view == View::Settings {
+            return self.root(window, cx).into_any_element();
+        }
+        let skill_open = self.doc.as_ref().is_some_and(|d| d.path != SOUL);
+        let page = match (self.frame.view, self.draft.clone()) {
+            (View::Skills, Some(draft)) => self.draft_block(&draft, cx),
+            (View::Skills, None) if !skill_open => self.skills_block(cx),
+            _ => self.soul_block(cx),
         };
-        div().relative().size_full().overflow_hidden().child(div().id("soul-scroll").size_full().overflow_y_scroll().child(column))
+        div().relative().size_full().overflow_hidden().child(div().id("soul-scroll").size_full().overflow_y_scroll().child(page)).into_any_element()
     }
 }

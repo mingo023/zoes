@@ -128,7 +128,7 @@ pub enum Light {
     Failed,
 }
 
-const EYES: u32 = 0xf7f6f2;
+pub const FACE_EYES: u32 = 0xf7f6f2;
 
 /// `face` `size` px square. The SVGs share the mascot's 200-unit box; the body is cropped to 176 units, as the design
 /// draws it, so the art fills the square.
@@ -150,7 +150,7 @@ pub fn bot_face(face: Face, size: f32, light: Light, dim: bool) -> Div {
         .size(px(size))
         .when(dim, |d| d.opacity(0.55))
         .child(layer("icons/mascot-body.svg".into(), tone))
-        .child(layer(face.eyes.svg(), rgb(EYES).into()))
+        .child(layer(face.eyes.svg(), rgb(FACE_EYES).into()))
         .child(div().absolute().left(px(110.5 * k)).top(px(12.5 * k)).size(px(13. * k)).rounded_full().bg(lamp).shadow(glow.into_iter().collect()))
 }
 

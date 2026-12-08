@@ -7,17 +7,25 @@ use theme::*;
 mod bot_face;
 pub mod ease;
 pub mod nested_scroll;
+mod role_chip;
+mod round_button;
 mod scramble;
+mod search_pill;
 mod segmented_control;
 mod source_chip;
 mod status_pill;
 mod switch;
-pub use bot_face::{Eyes, Face, FaceTone, Light, bot_face};
+mod underline_tabs;
+pub use bot_face::{Eyes, FACE_EYES, Face, FaceTone, Light, bot_face};
+pub use role_chip::role_chip;
+pub use round_button::round_primary_button;
 pub use scramble::{scramble, scramble_duration};
+pub use search_pill::search_pill;
 pub use segmented_control::{segmented_control, segmented_control_with};
 pub use source_chip::source_chip;
 pub use status_pill::{StatusMark, status_pill};
 pub use switch::switch;
+pub use underline_tabs::{count_chip, underline_tab, underline_tabs};
 
 pub fn shadow(color: impl Into<Hsla>, y: f32, blur: f32) -> BoxShadow {
     BoxShadow { color: color.into(), offset: point(px(0.), px(y)), blur_radius: px(blur), spread_radius: px(0.), inset: false }

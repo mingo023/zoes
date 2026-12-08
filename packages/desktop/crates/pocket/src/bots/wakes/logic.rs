@@ -131,6 +131,11 @@ pub(crate) fn ticket_on(quiet: &[String]) -> bool {
     TICKET_WAKES.iter().any(|(w, _)| !quiet.iter().any(|q| q == w))
 }
 
+/// How many wakes the bot has: its automations, the hand-off rules switched on, and the ticket wake when on.
+pub(crate) fn count(automations: usize, bot: &BotInfo) -> usize {
+    automations + bot.bot_wakes.iter().filter(|w| w.enabled).count() + usize::from(ticket_on(&bot.ticket_quiet))
+}
+
 /// The `ticketQuiet` the switch sends: on, every change wakes the bot; off, none does.
 pub(crate) fn ticket_switch(on: bool) -> Vec<String> {
     if on { Vec::new() } else { TICKET_WAKES.map(|(w, _)| w.to_string()).to_vec() }
@@ -284,6 +289,16 @@ mod tests {
 
     fn wake(schedule: Schedule) -> Automation {
         serde_json::from_value(serde_json::json!({"id": "au1", "name": title(&schedule), "prompt": "Do your job.", "provider": "claude", "folder": "/app", "schedule": schedule, "enabled": true, "botId": "bot_ci"})).unwrap()
+    }
+
+    #[test]
+    fn the_wake_count_adds_automations_enabled_rules_and_the_ticket_wake_when_on() {
+        let rule = |enabled| BotWake { from: "bot_dev".into(), enabled, ..Default::default() };
+        let mut bot = BotInfo { bot_wakes: vec![rule(true), rule(false)], ..Default::default() };
+        assert_eq!(count(2, &bot), 4);
+        bot.ticket_quiet = ticket_switch(false);
+        assert_eq!(count(2, &bot), 3);
+        assert_eq!(count(0, &BotInfo { ticket_quiet: ticket_switch(false), ..Default::default() }), 0);
     }
 
     fn in_zone(zone: &str) -> Form {

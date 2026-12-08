@@ -1,4 +1,4 @@
-//! The inspector's Wakes view: a row per wake of the bot, each with its switch and ⋯ menu.
+//! The Settings panel's Wakes page: a card with a row per wake of the bot, each with its switch and ⋯ menu.
 
 pub(crate) mod form;
 pub(crate) mod logic;
@@ -44,7 +44,7 @@ fn row(id: impl Into<ElementId>, tile: Div, lines: Div) -> Stateful<Div> {
         .gap(px(12.))
         .pl(px(12.))
         .pr(px(8.))
-        .rounded(px(10.))
+        .rounded(px(8.))
         .hover(|s| s.bg(FILL_1))
         .child(tile)
         .child(lines.flex_1().min_w_0())
@@ -79,7 +79,7 @@ impl Desktop {
         let id = bot.id.clone();
         let add = super::soul::small("wake-add", ui::Variant::Secondary, "Add wake")
             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.open_wake_editor(&id, None, window, cx)));
-        let head = div().flex().items_center().px(px(12.)).py(px(8.)).child(div().flex_1()).child(add);
+        let head = div().flex().items_center().px(px(15.)).py(px(12.)).child(div().flex_1()).child(add);
         let autos: Vec<Automation> = self.agents.automations.items.iter().filter(|a| a.bot_id == bot.id).cloned().collect();
         let rows = autos.iter().enumerate().map(|(i, a)| self.wake_row(i, bot, a, cx).into_any_element()).collect::<Vec<_>>();
         let later = row(
@@ -93,7 +93,9 @@ impl Desktop {
         )
         .child(ui::tag("Later"));
         let rules = bot.bot_wakes.iter().enumerate().map(|(i, w)| self.rule_row(i, bot, w, cx).into_any_element()).collect::<Vec<_>>();
-        let list = div().px(px(4.)).flex().flex_col().children(rows).children(rules).child(self.ticket_row(bot, cx)).child(later);
+        let rows = rows.into_iter().chain(rules).chain([self.ticket_row(bot, cx).into_any_element(), later.into_any_element()]);
+        let rows = rows.enumerate().map(|(i, r)| div().when(i > 0, |d| d.mx(px(8.)).border_t(px(0.5)).border_color(HAIRLINE)).child(r));
+        let list = div().mx(px(15.)).mb(px(24.)).p(px(4.)).flex().flex_col().rounded(px(12.)).bg(SURFACE).shadow(vec![ui::ring(HAIRLINE, 1.)]).children(rows);
         div().flex_1().min_h_0().flex().flex_col().child(div().id("wakes").flex_1().min_h_0().overflow_y_scroll().child(head).child(list))
     }
 

@@ -33,6 +33,16 @@ const PILL_HEAD: &str = "/\u{2007}\u{2007}";
 const PILL_TAIL: &str = "\u{202F}\u{202F}";
 const PILL_ICON: f32 = 11.;
 
+/// A bubble's fill and the ink on it, in place of the neutral bubble.
+#[derive(Clone, Copy)]
+pub(super) struct Tint {
+    pub(super) fill: Hsla,
+    pub(super) ink: Hsla,
+}
+
+/// The corner radius of a tinted bubble.
+const TINTED_RADIUS: f32 = 22.;
+
 /// What a bubble shows of a prompt.
 #[derive(Default)]
 struct Shown {
@@ -295,6 +305,7 @@ pub(super) fn bubble(
     open_quote: impl Fn(&str, &mut Window, &mut App) + 'static,
     quote_colours: Vec<Option<super::markdown::Styles>>,
     found: Vec<(Range<usize>, Hsla)>,
+    tint: Option<Tint>,
     window: &mut Window,
     cx: &mut App,
 ) -> Div {
@@ -375,25 +386,27 @@ pub(super) fn bubble(
                 ),
         )
     });
+    let fill = tint.map_or(Hsla::from(BUBBLE), |t| t.fill);
+    let edge = tint.map_or(Hsla::from(HAIRLINE), |t| t.fill);
     let bubble = div()
         .min_w_0()
         .max_w(px(width * WIDTH))
-        .bg(BUBBLE)
+        .bg(fill)
         .border_1()
-        .border_color(HAIRLINE)
-        .rounded(px(RADIUS))
+        .border_color(edge)
+        .rounded(px(if tint.is_some() { TINTED_RADIUS } else { RADIUS }))
         .px(px(16.))
         .py(px(9.))
         .text_size(px(TEXT_SIZE))
         .line_height(px(LINE_HEIGHT))
-        .text_color(TEXT)
+        .text_color(tint.map_or(Hsla::from(TEXT), |t| t.ink))
         .child(body)
         .children(expander);
     let bubble = if lit {
         let fade = Animation::new(super::transcript::FLASH).with_easing(ease_in_out);
         bubble
-            .with_animation(SharedString::from(format!("{id}-lit")), fade, |d, t| {
-                d.bg(Hsla::from(BUBBLE).blend(ink(0.08 * (1. - t)))).border_color(Hsla::from(HAIRLINE).blend(hairline(0.4 * (1. - t))))
+            .with_animation(SharedString::from(format!("{id}-lit")), fade, move |d, t| {
+                d.bg(fill.blend(ink(0.08 * (1. - t)))).border_color(edge.blend(hairline(0.4 * (1. - t))))
             })
             .into_any_element()
     } else {

@@ -1843,6 +1843,15 @@ const INPUT_STEPS: &[(&str, Step)] = &[
             }
         });
     }),
+    ("wheel", |_, window, cx| {
+        let Some(arg) = next_arg("CAPTURE_WHEELS", ';') else { return };
+        let Some((at, by)) = arg.match_indices(',').nth(1).and_then(|(i, _)| Some((point_arg(&arg[..i])?, point_arg(&arg[i + 1..])?))) else { return };
+        window.defer(cx, move |window, cx| {
+            window.dispatch_event(PlatformInput::MouseMove(MouseMoveEvent { position: at, pressed_button: None, modifiers: Modifiers::default() }), cx);
+            let delta = ScrollDelta::Pixels(by);
+            window.dispatch_event(PlatformInput::Scroll(ScrollEvent { position: at, delta, ..Default::default() }), cx);
+        });
+    }),
     ("pan", |_, window, cx| {
         let Some(arg) = next_arg("CAPTURE_PANS", ';') else { return };
         let Some((from, by)) = arg.match_indices(',').nth(1).and_then(|(i, _)| Some((point_arg(&arg[..i])?, point_arg(&arg[i + 1..])?))) else { return };
@@ -2376,7 +2385,8 @@ fn reset(d: &mut Desktop, window: &mut Window, cx: &mut Context<Desktop>) {
     d.set_chat_text("", window, cx);
     d.close_overlay(window, cx);
     d.automations.update(cx, |a, _| a.reset());
-    (d.bot_screens.selected, d.bot_screens.inspector, d.bot_screens.menu) = (None, Default::default(), false);
+    (d.bot_screens.selected, d.bot_screens.inspector, d.bot_screens.menu) = (None, Default::default(), None);
+    d.bot_screens.list.update(cx, |l, cx| l.capture_view(false, "", &[], window, cx));
     (d.screen, d.side) = (Screen::Sessions, Side::Sessions);
     d.settings.update(cx, |s, cx| {
         s.reset(window, cx);

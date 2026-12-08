@@ -18,7 +18,7 @@ use std::time::Duration;
 pub(crate) fn may_open(o: Overlay, agents: &Agents) -> bool {
     match o {
         Overlay::PairPhone => agents.owner() && agents.pairing(),
-        Overlay::NewBot | Overlay::DeleteBot(_) | Overlay::WakeEditor => agents.bots_v2_offered(),
+        Overlay::DeleteBot(_) | Overlay::WakeEditor => agents.bots_v2_offered(),
         Overlay::Palette | Overlay::AddRepo | Overlay::Clone | Overlay::More | Overlay::Confirm | Overlay::Handoff => true,
     }
 }
@@ -27,14 +27,7 @@ pub(crate) fn may_open(o: Overlay, agents: &Agents) -> bool {
 pub(crate) fn dims(o: Overlay) -> bool {
     match o {
         Overlay::Palette | Overlay::More => false,
-        Overlay::AddRepo
-        | Overlay::Clone
-        | Overlay::Confirm
-        | Overlay::NewBot
-        | Overlay::DeleteBot(_)
-        | Overlay::WakeEditor
-        | Overlay::PairPhone
-        | Overlay::Handoff => true,
+        Overlay::AddRepo | Overlay::Clone | Overlay::Confirm | Overlay::DeleteBot(_) | Overlay::WakeEditor | Overlay::PairPhone | Overlay::Handoff => true,
     }
 }
 
@@ -44,14 +37,7 @@ pub(crate) fn entrance(o: Overlay, reduce_motion: bool) -> Option<(u64, f32)> {
         // Opened from a shortcut many times a day; motion would only slow it.
         Overlay::Palette => return None,
         Overlay::More => (150, -4.),
-        Overlay::AddRepo
-        | Overlay::Clone
-        | Overlay::Confirm
-        | Overlay::NewBot
-        | Overlay::DeleteBot(_)
-        | Overlay::WakeEditor
-        | Overlay::PairPhone
-        | Overlay::Handoff => (200, 8.),
+        Overlay::AddRepo | Overlay::Clone | Overlay::Confirm | Overlay::DeleteBot(_) | Overlay::WakeEditor | Overlay::PairPhone | Overlay::Handoff => (200, 8.),
     };
     Some((ms, if reduce_motion { 0. } else { rise }))
 }
@@ -68,7 +54,6 @@ impl Desktop {
             Overlay::AddRepo => self.reset_repo_form(None, window, cx),
             Overlay::Clone => self.reset_clone_form(window, cx),
             Overlay::PairPhone => self.begin_pairing(window, cx),
-            Overlay::NewBot => self.reset_new_bot(window, cx),
             Overlay::More | Overlay::Confirm | Overlay::Handoff | Overlay::DeleteBot(_) | Overlay::WakeEditor => {}
         }
         cx.notify();
@@ -111,7 +96,6 @@ impl Desktop {
             Overlay::Confirm => self.confirm_view(cx),
             Overlay::PairPhone => self.pair_view(),
             Overlay::Handoff => self.handoff_view(cx),
-            Overlay::NewBot => self.new_bot_view(cx),
             Overlay::DeleteBot(bot) => self.delete_bot_view(bot, cx),
             Overlay::WakeEditor => self.wake_editor_view(),
         };
@@ -175,12 +159,10 @@ mod tests {
     }
 
     #[test]
-    fn the_new_bot_dialog_opens_only_where_pocketd_offers_bots_v2() {
+    fn the_bot_dialogs_open_only_where_pocketd_offers_bots_v2() {
         let without = connected(&["owner"], &["bots.v1"]);
         let with = connected(&["owner"], &["bots.v1", "bots.v2"]);
-        assert!(!may_open(Overlay::NewBot, &without));
-        assert!(may_open(Overlay::NewBot, &with));
-        assert!(super::dims(Overlay::NewBot));
+        assert!(may_open(Overlay::WakeEditor, &with));
         assert!(!may_open(Overlay::DeleteBot("bot_a".into()), &without));
         assert!(super::dims(Overlay::DeleteBot("bot_a".into())));
     }

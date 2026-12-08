@@ -1,4 +1,4 @@
-//! The inspector's Memory view: a bot's facts as New, Kept and Archived, or the history of changes to them.
+//! The Settings panel's Memory page: a bot's facts as New, Kept and Archived, or the history of changes to them.
 
 pub(crate) mod logic;
 
@@ -117,7 +117,7 @@ impl MemoryView {
             .flex()
             .items_start()
             .gap(px(8.))
-            .px(px(16.))
+            .px(px(19.))
             .py(px(10.))
             .child(div().flex_1().min_w_0().text_size(px(12.)).line_height(px(17.)).text_color(TEXT_3).child(intro))
             .child(toggle)
@@ -128,7 +128,7 @@ impl MemoryView {
             .id(id)
             .h(px(28.))
             .mt(px(8.))
-            .px(px(16.))
+            .px(px(19.))
             .flex()
             .items_center()
             .gap(px(4.))
@@ -187,11 +187,12 @@ impl MemoryView {
         let row = div()
             .id(SharedString::from(format!("fact-{}", f.id)))
             .min_h(px(52.))
-            .px(px(16.))
+            .px(px(12.))
             .py(px(6.))
             .flex()
             .items_center()
             .gap(px(8.))
+            .rounded(px(8.))
             .hover(|s| s.bg(FILL_1))
             .child(lines);
         let row = if f.state == "new" {
@@ -250,6 +251,12 @@ impl MemoryView {
         div().relative().child(trigger).children(menu)
     }
 
+    /// A section's rows as one card, a hairline between them.
+    fn card(rows: impl Iterator<Item = AnyElement>) -> Div {
+        let rows = rows.enumerate().map(|(i, r)| div().when(i > 0, |d| d.mx(px(8.)).border_t(px(0.5)).border_color(HAIRLINE)).child(r));
+        div().mx(px(15.)).p(px(4.)).flex().flex_col().rounded(px(12.)).bg(SURFACE).shadow(vec![ui::ring(HAIRLINE, 1.)]).children(rows)
+    }
+
     fn facts(&self, memory: &Memory, cx: &mut Context<Self>) -> Div {
         let s = sections(&memory.facts);
         let mut list = div().flex().flex_col().pb(px(12.));
@@ -260,11 +267,12 @@ impl MemoryView {
                     this.change(id, FactChange::Keep, cx);
                 }
             }));
-            list =
-                list.child(self.section("memory-new", "New", s.new.len(), Some(keep_all.into_any_element()))).children(s.new.iter().map(|f| self.row(f, cx)));
+            list = list
+                .child(self.section("memory-new", "New", s.new.len(), Some(keep_all.into_any_element())))
+                .child(Self::card(s.new.iter().map(|f| self.row(f, cx))));
         }
         if !s.kept.is_empty() {
-            list = list.child(self.section("memory-kept", "Kept", s.kept.len(), None)).children(s.kept.iter().map(|f| self.row(f, cx)));
+            list = list.child(self.section("memory-kept", "Kept", s.kept.len(), None)).child(Self::card(s.kept.iter().map(|f| self.row(f, cx))));
         }
         if !s.archived.is_empty() {
             let open = self.archived_open;
@@ -275,7 +283,7 @@ impl MemoryView {
                     cx.notify();
                 },
             ));
-            list = list.child(head).when(open, |l| l.children(s.archived.iter().map(|f| self.row(f, cx))));
+            list = list.child(head).when(open, |l| l.child(Self::card(s.archived.iter().map(|f| self.row(f, cx)))));
         }
         list
     }

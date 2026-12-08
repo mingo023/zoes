@@ -1,4 +1,4 @@
-//! The New bot dialog over plain data: its starting points, what it checks before sending, the `bot.create` it sends,
+//! The Create bot screen over plain data: its starting points, what it checks before sending, the `bot.create` it sends,
 //! and the patch that follows once pocketd lists the bot.
 
 use crate::bots::soul::settings::CodeWork;
@@ -11,6 +11,7 @@ pub(crate) struct Template {
     pub(crate) name: &'static str,
     pub(crate) job: &'static str,
     pub(crate) face: Face,
+    pub(crate) code_work: CodeWork,
 }
 
 pub(crate) const TEMPLATES: [Template; 5] = [
@@ -20,6 +21,7 @@ pub(crate) const TEMPLATES: [Template; 5] = [
         name: "CI Watch",
         job: "Every weekday at 9:00, checks failed CI on main, sorts each failure into flaky or broken, and files a fix for flaky tests.",
         face: Face { eyes: Eyes::Mascot, tone: FaceTone::Sage },
+        code_work: CodeWork::Todo,
     },
     Template {
         title: "Dep reviewer",
@@ -27,6 +29,7 @@ pub(crate) const TEMPLATES: [Template; 5] = [
         name: "Dep Review",
         job: "Reviews the PRs Renovate opens and tells me which are safe to merge.",
         face: Face { eyes: Eyes::Dots, tone: FaceTone::Plum },
+        code_work: CodeWork::Never,
     },
     Template {
         title: "Release notes",
@@ -34,6 +37,7 @@ pub(crate) const TEMPLATES: [Template; 5] = [
         name: "Release Notes",
         job: "Drafts release notes from the PRs merged since the last release.",
         face: Face { eyes: Eyes::Sleepy, tone: FaceTone::Ochre },
+        code_work: CodeWork::Never,
     },
     Template {
         title: "Morning brief",
@@ -41,39 +45,56 @@ pub(crate) const TEMPLATES: [Template; 5] = [
         name: "Morning Brief",
         job: "Every weekday at 8:30, sums up what changed overnight: merged PRs, failed CI, and tickets that need me.",
         face: Face { eyes: Eyes::Round, tone: FaceTone::Teal },
+        code_work: CodeWork::Never,
     },
-    Template { title: "Blank", line: "Start from a chat", name: "", job: "", face: Face { eyes: Eyes::Mascot, tone: FaceTone::Graphite } },
-];
-
-/// The Bots page's empty state offers these, in longer words; one that is also a dialog card opens New bot on it.
-pub(crate) const EMPTY_STARTS: [Template; 4] = [
-    Template { title: "CI watcher", line: "Sorts failed CI and files a fix for flaky tests", ..TEMPLATES[0] },
-    Template { title: "Dependency reviewer", line: "Reviews the PRs Renovate opens", ..TEMPLATES[1] },
-    Template { title: "Release notes", line: "Drafts notes from merged PRs", ..TEMPLATES[2] },
     Template {
-        title: "Issue triage",
-        line: "Labels new GitHub issues",
-        name: "Issue Triage",
-        job: "Labels each new GitHub issue and asks me about the ones it can't place.",
-        face: Face { eyes: Eyes::Wink, tone: FaceTone::Slate },
+        title: "Blank",
+        line: "Start from a chat",
+        name: "",
+        job: "",
+        face: Face { eyes: Eyes::Mascot, tone: FaceTone::Graphite },
+        code_work: CodeWork::Todo,
     },
 ];
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Draft {
     pub(crate) template: Option<usize>,
     pub(crate) face: Face,
     pub(crate) code_work: CodeWork,
+    /// The path of the project the bot belongs to; none makes a bot of no project.
+    pub(crate) project: Option<String>,
 }
 
 impl Default for Draft {
     /// A new bot files into To do, as pocketd makes it.
     fn default() -> Self {
-        Draft { template: None, face: Face::default(), code_work: CodeWork::Todo }
+        Draft { template: None, face: Face::default(), code_work: CodeWork::Todo, project: None }
     }
 }
 
-/// The `bot.create` for `name` and `job`, or why it can't go: no name, or another bot's, ignoring case.
+impl Draft {
+    /// The draft once card `card` is picked: its face and code work replace the choices made, the project stays.
+    pub(crate) fn picked(&self, card: usize) -> Draft {
+        let t = &TEMPLATES[card];
+        Draft { template: Some(card), face: t.face, code_work: t.code_work, project: self.project.clone() }
+    }
+
+    /// The card still selected: it stays only while the fields it filled are its own, so editing one clears it.
+    pub(crate) fn selection(&self, name: &str, job: &str) -> Option<usize> {
+        self.template.filter(|&card| {
+            let t = &TEMPLATES[card];
+            t.name == name && t.job == job && t.face == self.face && t.code_work == self.code_work
+        })
+    }
+}
+
+/// The card `t` is, among the Create bot screen's own.
+pub(crate) fn card_of(t: &Template) -> Option<usize> {
+    TEMPLATES.iter().position(|card| card.name == t.name)
+}
+
+/// The `bot.create` for `name` and `job` in the draft's project, or why it can't go: no name, or another bot's, ignoring case.
 pub(crate) fn request(draft: &Draft, name: &str, job: &str, bots: &[BotInfo]) -> Result<NewBot, String> {
     let name = name.trim();
     if name.is_empty() {
@@ -83,7 +104,13 @@ pub(crate) fn request(draft: &Draft, name: &str, job: &str, bots: &[BotInfo]) ->
         return Err(format!("{name} is taken. Pick another name."));
     }
     let job = job.trim();
-    Ok(NewBot { name: name.into(), job: (!job.is_empty()).then(|| job.into()), avatar: Some(draft.face.encode()), ..Default::default() })
+    Ok(NewBot {
+        name: name.into(),
+        job: (!job.is_empty()).then(|| job.into()),
+        project: draft.project.clone(),
+        avatar: Some(draft.face.encode()),
+        ..Default::default()
+    })
 }
 
 /// The automation the dialog turns into a bot, as much of it as the dialog shows.
@@ -94,9 +121,10 @@ pub(crate) struct FromAutomation {
     pub(crate) webhook: bool,
 }
 
-/// The `bot.create` that turns `from` into a bot named `name`: pocketd takes its prompt as the job.
+/// The `bot.create` that turns `from` into a bot named `name`: pocketd takes its prompt as the job and its folder as
+/// the project.
 pub(crate) fn turn_request(draft: &Draft, name: &str, from: &FromAutomation, bots: &[BotInfo]) -> Result<NewBot, String> {
-    request(draft, name, "", bots).map(|req| NewBot { automation_id: Some(from.id.clone()), ..req })
+    request(draft, name, "", bots).map(|req| NewBot { automation_id: Some(from.id.clone()), project: None, ..req })
 }
 
 /// The face Shuffle gives for `seed`.
@@ -190,5 +218,62 @@ mod tests {
         let faces: Vec<Face> = (0..64).map(shuffled).collect();
         assert!(Eyes::ALL.iter().all(|e| faces.iter().any(|f| f.eyes == *e)));
         assert!(FaceTone::ALL.iter().all(|t| faces.iter().any(|f| f.tone == *t)));
+    }
+
+    #[test]
+    fn a_bot_in_a_project_sends_its_path_and_one_in_none_sends_nothing() {
+        let draft = Draft { project: Some("/Users/me/code/app".into()), ..Default::default() };
+        assert_eq!(request(&draft, "Scout", "", &[]).unwrap().project.as_deref(), Some("/Users/me/code/app"));
+        assert_eq!(request(&Draft::default(), "Scout", "", &[]).unwrap().project, None);
+    }
+
+    #[test]
+    fn an_automation_turned_into_a_bot_takes_its_project_from_the_automation() {
+        let from = FromAutomation { id: "auto_1".into(), name: "Triage".into(), webhook: false };
+        let draft = Draft { project: Some("/Users/me/code/app".into()), ..Default::default() };
+        assert_eq!(turn_request(&draft, "Triage", &from, &[]).unwrap().project, None);
+    }
+
+    #[test]
+    fn picking_a_card_sets_its_face_and_code_work_and_keeps_the_project() {
+        let before = Draft { code_work: CodeWork::Queued, project: Some("/p".into()), ..Default::default() };
+        let after = before.picked(1);
+        assert_eq!((after.template, after.face, after.code_work), (Some(1), TEMPLATES[1].face, TEMPLATES[1].code_work));
+        assert_eq!(after.project.as_deref(), Some("/p"));
+    }
+
+    #[test]
+    fn a_card_stays_selected_while_the_name_and_job_are_its_own() {
+        let t = &TEMPLATES[0];
+        let draft = Draft::default().picked(0);
+        assert_eq!(draft.selection(t.name, t.job), Some(0));
+        assert_eq!(Draft::default().selection(t.name, t.job), None);
+    }
+
+    #[test]
+    fn editing_the_name_or_the_job_clears_the_selected_card() {
+        let t = &TEMPLATES[0];
+        let draft = Draft::default().picked(0);
+        assert_eq!(draft.selection("CI Watcher", t.job), None);
+        assert_eq!(draft.selection(t.name, "Checks CI."), None);
+        let cleared = Draft { template: draft.selection("CI Watcher", t.job), ..draft };
+        assert_eq!(cleared.selection(t.name, t.job), None);
+    }
+
+    #[test]
+    fn changing_the_face_or_the_code_work_clears_the_selected_card() {
+        let t = &TEMPLATES[0];
+        let draft = Draft::default().picked(0);
+        let other_tone = Face { tone: FaceTone::Rose, ..draft.face };
+        assert_eq!(Draft { face: other_tone, ..draft.clone() }.selection(t.name, t.job), None);
+        assert_eq!(Draft { code_work: CodeWork::Queued, ..draft }.selection(t.name, t.job), None);
+    }
+
+    #[test]
+    fn the_blank_card_is_selected_until_something_is_typed() {
+        let blank = TEMPLATES.len() - 1;
+        let draft = Draft::default().picked(blank);
+        assert_eq!(draft.selection("", ""), Some(blank));
+        assert_eq!(draft.selection("S", ""), None);
     }
 }
