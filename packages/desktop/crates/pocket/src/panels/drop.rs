@@ -1,6 +1,6 @@
 use super::strip::GAP;
 use std::collections::{HashMap, HashSet};
-use workspace::tree::{Edge, MIN_W, PaneId, Rect, Target};
+use workspace::tree::{Edge, MIN_H, MIN_W, PaneId, Rect, Target};
 
 /// A strip's height: the top of every pane, where a held tab joins the pane's tabs.
 pub(crate) const STRIP_H: f32 = 40.;
@@ -37,29 +37,31 @@ pub(crate) fn aim(
 ) -> Option<Aim> {
     let &(pane, r) = layout.iter().find(|(_, r)| r.x <= x && x < r.x + r.w && r.y <= y && y < r.y + r.h)?;
     let slots = slots.get(&pane).map_or(&[][..], Vec::as_slice);
-    if y - r.y < strip_h(pane, bare) {
+    let strip = strip_h(pane, bare);
+    if y - r.y < strip {
         let index = slots.iter().filter(|(l, w)| l + w / 2. < mid).count();
         return Some(if Some(pane) == from { Aim::Home } else { Aim::To(Target::Into { pane, index }) });
     }
-    match zone(r, (x, y)) {
+    match zone(r, strip, (x, y)) {
         Some(edge) if Some(pane) != from || tabs > 1 => Some(Aim::To(Target::Split { pane, edge })),
         None if Some(pane) != from => Some(Aim::To(Target::Into { pane, index: slots.len() })),
         _ => None,
     }
 }
 
-/// How much of a pane's width, from each side, splits it when a tab drops there.
+/// How much of a pane's body, from each side, splits it when a tab drops there.
 const EDGE: f32 = 0.24;
 
-/// The side of pane `r` whose outer part `x` is in; `None` in the middle, or when the pane is too small to split.
-fn zone(r: Rect, (x, _): (f32, f32)) -> Option<Edge> {
-    let fx = (x - r.x) / r.w;
-    let edge = match fx {
-        fx if fx < EDGE => Edge::Left,
-        fx if fx > 1. - EDGE => Edge::Right,
-        _ => return None,
-    };
-    (r.w >= 2. * MIN_W).then_some(edge)
+/// The side of pane `r`, under a strip `strip` tall, whose outer part `(x, y)` is in, the nearer one in a corner;
+/// `None` in the middle, or when the pane is too small to split that way.
+fn zone(r: Rect, strip: f32, (x, y): (f32, f32)) -> Option<Edge> {
+    let (fx, fy) = ((x - r.x) / r.w, (y - r.y - strip) / (r.h - strip));
+    let (wide, tall) = (r.w >= 2. * MIN_W, r.h >= 2. * MIN_H);
+    [(Edge::Left, fx, wide), (Edge::Right, 1. - fx, wide), (Edge::Top, fy, tall), (Edge::Bottom, 1. - fy, tall)]
+        .into_iter()
+        .filter(|&(_, d, fits)| fits && d < EDGE)
+        .min_by(|a, b| a.1.total_cmp(&b.1))
+        .map(|(edge, ..)| edge)
 }
 
 /// What a drop lights up in pane `r`, whose strip is `strip` tall: the half of its body a split takes, else all of it, inset so the pane's edges show.
@@ -149,16 +151,25 @@ mod tests {
         let (layout, slots) = two();
         assert_eq!(aim(&layout, (820., 220.), Some(0), 3, 820., &slots, &HashSet::new()), split(1, Edge::Left));
         assert_eq!(aim(&layout, (1580., 220.), Some(0), 3, 1580., &slots, &HashSet::new()), split(1, Edge::Right));
-        assert_eq!(aim(&layout, (1100., 50.), Some(0), 3, 1100., &slots, &HashSet::new()), at(1, 2));
-        assert_eq!(aim(&layout, (1100., 390.), Some(0), 3, 1100., &slots, &HashSet::new()), at(1, 2));
+        assert_eq!(aim(&layout, (1100., 50.), Some(0), 3, 1100., &slots, &HashSet::new()), split(1, Edge::Top));
+        assert_eq!(aim(&layout, (1100., 390.), Some(0), 3, 1100., &slots, &HashSet::new()), split(1, Edge::Bottom));
         assert_eq!(aim(&layout, (1100., 220.), Some(0), 3, 1100., &slots, &HashSet::new()), at(1, 2));
     }
 
     #[test]
     fn a_pane_too_small_to_split_takes_the_tab_instead() {
-        let layout = vec![(0, Rect { x: 0., y: 0., w: 400., h: 250. })];
-        assert_eq!(aim(&layout, (10., 150.), Some(1), 1, 10., &HashMap::new(), &HashSet::new()), at(0, 0));
-        assert_eq!(aim(&layout, (200., 245.), Some(1), 1, 200., &HashMap::new(), &HashSet::new()), at(0, 0));
+        let layout = vec![(0, Rect { x: 0., y: 0., w: 400., h: 180. })];
+        assert_eq!(aim(&layout, (10., 110.), Some(1), 1, 10., &HashMap::new(), &HashSet::new()), at(0, 0));
+        assert_eq!(aim(&layout, (200., 175.), Some(1), 1, 200., &HashMap::new(), &HashSet::new()), at(0, 0));
+    }
+
+    #[test]
+    fn in_a_corner_the_nearer_edge_wins_among_those_the_pane_can_split() {
+        let (layout, slots) = two();
+        assert_eq!(aim(&layout, (810., 380.), None, 0, 810., &slots, &HashSet::new()), split(1, Edge::Left));
+        assert_eq!(aim(&layout, (900., 398.), None, 0, 900., &slots, &HashSet::new()), split(1, Edge::Bottom));
+        let narrow = vec![(0, Rect { x: 0., y: 0., w: 400., h: 400. })];
+        assert_eq!(aim(&narrow, (10., 380.), None, 0, 10., &HashMap::new(), &HashSet::new()), split(0, Edge::Bottom));
     }
 
     #[test]
@@ -182,7 +193,7 @@ mod tests {
         let (layout, slots) = two();
         let bare = HashSet::from([1]);
         assert_eq!(aim(&layout, (820., 20.), Some(0), 3, 820., &slots, &bare), split(1, Edge::Left));
-        assert_eq!(aim(&layout, (1100., 20.), Some(0), 3, 1100., &slots, &bare), at(1, 2));
+        assert_eq!(aim(&layout, (1100., 20.), Some(0), 3, 1100., &slots, &bare), split(1, Edge::Top));
     }
 
     #[test]

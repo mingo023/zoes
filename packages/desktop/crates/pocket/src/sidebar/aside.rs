@@ -250,8 +250,8 @@ impl Sidebar {
         }
     }
 
-    /// `p`'s block, item `at` of its section's. The last block in a box drops its rows' bottom pad, so the box's own padding is all that sits under them.
-    fn project_block(&self, p: &ProjectFrame, at: usize, ends_box: bool, rf: &AsideFrame, cx: &mut Context<Self>) -> (AnyElement, f32) {
+    /// `p`'s block, item `at` of its section's.
+    fn project_block(&self, p: &ProjectFrame, at: usize, rf: &AsideFrame, cx: &mut Context<Self>) -> (AnyElement, f32) {
         let (i, path) = (p.ix, p.path.as_str());
         let menu = RowMenu::Project(path.to_string());
         let setup = p.setting_up.then(|| ui::busy(id(format!("aside-setup:{path}")), "Setting up…"));
@@ -269,10 +269,9 @@ impl Sidebar {
         let trees = List::Trees(path.to_string());
         let out: Vec<AnyElement> =
             p.rows.iter().enumerate().map(|(ix, r)| self.placed(self.tree_row(r, Some(ix), rf, cx), &trees, ix, rf.washed, cx)).collect();
-        let bottom = if ends_box { 0. } else { 6. };
-        // The rows are fixed-height, so the height is known without measuring: top pad, rows, gaps between them, bottom pad.
-        let height = if out.is_empty() { 0. } else { 1. + fold::stacked(vec![ui::SIDEBAR_ROW_H; out.len()], 1.) + bottom };
-        let rows = self.tracks(trees, div().id("rows")).flex().flex_col().gap(px(1.)).when(!out.is_empty(), |d| d.pt(px(1.)).pb(px(bottom))).children(out);
+        // The rows are fixed-height, so the height is known without measuring: top pad, rows, gaps between them.
+        let height = if out.is_empty() { 0. } else { 1. + fold::stacked(vec![ui::SIDEBAR_ROW_H; out.len()], 1.) };
+        let rows = self.tracks(trees, div().id("rows")).flex().flex_col().gap(px(1.)).when(!out.is_empty(), |d| d.pt(px(1.))).children(out);
         let to = path.to_string();
         let block = div().flex().flex_col().child(row).child(rows).on_drop(cx.listener(move |_, d: &DragRow, _, cx| {
             if moves_into(d, section) {
@@ -293,9 +292,9 @@ impl Sidebar {
 
     /// A section's rows under its head, springing to their height as it opens and shuts; `group_box`'s gap moves inside, so a shut section keeps its height.
     fn section_body(&self, id: impl Into<ElementId>, open: bool, rows: Vec<(AnyElement, f32)>, section: Section) -> impl IntoElement {
-        let height = if rows.is_empty() { 0. } else { 2. + fold::stacked(rows.iter().map(|r| r.1), 2.) };
+        let height = if rows.is_empty() { 0. } else { 1. + fold::stacked(rows.iter().map(|r| r.1), 1.) };
         let body = self.tracks(List::Projects(section), div().id("rows"));
-        let body = body.flex().flex_col().gap(px(2.)).when(!rows.is_empty(), |d| d.pt(px(2.))).children(rows.into_iter().map(|r| r.0));
+        let body = body.flex().flex_col().gap(px(1.)).when(!rows.is_empty(), |d| d.pt(px(1.))).children(rows.into_iter().map(|r| r.0));
         fold::springing(id, open, height, div().child(body))
     }
 
@@ -303,7 +302,6 @@ impl Sidebar {
         let mut out = Vec::new();
         if let Some(pinned) = &s.pinned {
             let open = pinned.open;
-            let last = pinned.items.iter().rposition(|item| !matches!(item, PinnedItem::Tree { row: None, .. }));
             let head = ui::section_head("aside-pinned", icon("pin", 14., TEXT), "Pinned", open, None, false)
                 .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SidebarEvent::TogglePins)));
             let rows: Vec<(AnyElement, f32)> = pinned
@@ -311,12 +309,16 @@ impl Sidebar {
                 .iter()
                 .enumerate()
                 .map(|(at, item)| match item {
-                    PinnedItem::Project(b) => self.project_block(b, at, Some(at) == last, rf, cx),
+                    PinnedItem::Project(b) => self.project_block(b, at, rf, cx),
                     PinnedItem::Tree { key, row } => {
                         let row = row.as_ref().map(|r| self.tree_row(r, None, rf, cx));
                         let open = row.is_some();
-                        let height = if open { ui::SIDEBAR_ROW_H } else { 0. };
-                        (fold::springing(id(format!("aside-pin-fold:{key}")), open, ui::SIDEBAR_ROW_H, div().children(row)).into_any_element(), height)
+                        // Else a pinned tree reads as one of the project's rows above it.
+                        let apart = at > 0 && matches!(pinned.items[at - 1], PinnedItem::Project(_));
+                        let top = if apart { ui::REPO_ROW_TOP } else { 0. };
+                        let full = top + ui::SIDEBAR_ROW_H;
+                        let body = div().pt(px(top)).children(row);
+                        (fold::springing(id(format!("aside-pin-fold:{key}")), open, full, body).into_any_element(), if open { full } else { 0. })
                     }
                 })
                 .collect();
@@ -360,7 +362,7 @@ impl Sidebar {
                         .into_any_element(),
                     ui::SIDEBAR_ROW_H,
                 )],
-                GroupBody::Blocks(blocks) => blocks.iter().enumerate().map(|(at, b)| self.project_block(b, at, at + 1 == blocks.len(), rf, cx)).collect(),
+                GroupBody::Blocks(blocks) => blocks.iter().enumerate().map(|(at, b)| self.project_block(b, at, rf, cx)).collect(),
             };
             let body = self.section_body(("aside-group-fold", gid as usize), open, rows, Section::Group(gid));
             out.push(
@@ -385,7 +387,7 @@ impl Sidebar {
             Tail::Other { blocks, headed } => (blocks, *headed),
         };
         let (blocks, headed) = blocks;
-        let rows: Vec<AnyElement> = blocks.iter().enumerate().map(|(at, b)| self.project_block(b, at, false, rf, cx).0).collect();
+        let rows: Vec<AnyElement> = blocks.iter().enumerate().map(|(at, b)| self.project_block(b, at, rf, cx).0).collect();
         let other = div().id("aside-other").flex().flex_col().gap(px(1.)).when(headed && (!rows.is_empty() || cx.has_active_drag()), |d| {
             d.child(
                 div()

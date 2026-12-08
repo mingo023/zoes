@@ -76,6 +76,7 @@ pub(crate) struct Panels {
     menu: Option<Place>,
     /// Whether the open + menu hangs leftward from its trigger.
     menu_right: bool,
+    fade: tab_menu::Fade<tab_menu::Look>,
     /// The tab whose right-click menu is open, its pane, and where the click was.
     actions: Option<(PaneId, Tab, Point<Pixels>)>,
     /// The agent whose top tab's right-click menu is open, and where the click was.
@@ -128,6 +129,7 @@ impl Panels {
             strips: HashMap::new(),
             menu: None,
             menu_right: false,
+            fade: Default::default(),
             actions: None,
             top_actions: None,
             drag: None,
@@ -246,6 +248,7 @@ impl Panels {
         let now = Instant::now();
         if self.tree.as_ref() != Some(&(tree.clone(), at)) {
             self.drag = None;
+            self.fade = Default::default();
             self.tree = Some((tree, at));
             // Pane ids repeat between trees, so one new here was not born of a split, and a zoom differing from the last tree's was not toggled.
             (self.panes, self.born, self.entered, self.flip, self.zoom_seen) = (Vec::new(), None, None, None, zoomed);
@@ -474,7 +477,7 @@ impl Panels {
             .flex()
             .items_center()
             .gap(px(2.))
-            .px(px(6.))
+            .px(px(STRIP_PAD))
             .border_b(px(1.))
             .border_color(SEPARATOR)
             .child(self.strip_tabs(draw, tree, pane, faces, compact(width), window, cx))
@@ -494,7 +497,8 @@ impl Panels {
     /// Fills the pane card with the pane, or gives it back.
     fn expand_button(&self, p: PaneId, cx: &mut Context<Self>) -> Stateful<Div> {
         let zoomed = self.tree().and_then(|t| self.workspaces.read(cx).get(t)).is_some_and(|w| w.tree.zoomed == Some(p));
-        ui::control(div().id(("expand-pane", p)))
+        // gpui keeps a tooltip as built while its element lives, so each state is its own element.
+        ui::control(div().id((if zoomed { "restore-pane" } else { "expand-pane" }, p)))
             .size(px(24.))
             .flex()
             .flex_none()
@@ -504,7 +508,8 @@ impl Panels {
             .cursor_pointer()
             .hover(|s| s.bg(FILL_2))
             .active(|s| s.bg(FILL_3))
-            .child(icon(if zoomed { "shrink" } else { "expand" }, 13., TEXT_2))
+            .group("pane-expand")
+            .child(icon(if zoomed { "shrink" } else { "expand" }, 13., TEXT_2).group_hover("pane-expand", |s| s.text_color(TEXT)))
             .tooltip(move |window, cx| {
                 Tooltip::new(format!(
                     "{}{}",
@@ -590,9 +595,12 @@ fn empty_pane() -> Div {
         .child("Press + to open a session or a panel here.")
 }
 
-/// Whether a strip `width` px wide shows only its active tab's label, the rest as icons.
+/// A strip's inset from each side of its pane.
+const STRIP_PAD: f32 = 6.;
+
+/// Whether the strip of a pane `width` px wide shows only its active tab's label, the rest as icons.
 fn compact(width: f32) -> bool {
-    width <= 380.
+    width - 2. * STRIP_PAD <= 380.
 }
 
 /// Whether a pane holding `tabs` shows no strip: its only tab is a chat with nothing sent yet, by `fresh`, so it has nothing to switch between.
@@ -624,9 +632,9 @@ mod tests {
     use workspace::{Panel, Tab};
 
     #[test]
-    fn a_strip_at_most_380_wide_collapses_its_inactive_tabs() {
-        assert!(compact(380.) && compact(200.));
-        assert!(!compact(381.));
+    fn a_strip_with_at_most_380_inside_its_inset_collapses_its_inactive_tabs() {
+        assert!(compact(392.) && compact(200.));
+        assert!(!compact(393.));
     }
 
     #[test]
