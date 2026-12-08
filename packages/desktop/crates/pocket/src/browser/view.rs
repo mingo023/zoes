@@ -109,7 +109,9 @@ impl Render for BrowserPane {
         if !address.focus_handle(cx).is_focused(window) && *address.read(cx).value() != *look.url {
             address.update(cx, |s, cx| s.set_value(look.url.clone(), window, cx));
         }
-        let nav = |id: &'static str, name: &str, on: bool| button(id, if on { lit(id, name) } else { icon(name, 15., TEXT_5) });
+        let nav = |id: &'static str, name: &str, on: bool| {
+            if on { button(id, lit(id, name)) } else { button(id, icon(name, 15., TEXT_5)).hover(|s| s).active(|s| s).cursor_default() }
+        };
         let url = look.url.clone();
         let bar = div()
             .h(px(40.))

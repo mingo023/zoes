@@ -230,6 +230,7 @@ impl Desktop {
                 .text_color(TEXT_2)
                 .group("port-action")
                 .hover(|s| s.bg(FILL_2))
+                .active(|s| s.bg(FILL_3))
                 .child(icon(glyph, 14., TEXT_2).group_hover("port-action", |s| s.text_color(TEXT)))
                 .tooltip(move |window, cx| Tooltip::new(tip).build(window, cx))
         };

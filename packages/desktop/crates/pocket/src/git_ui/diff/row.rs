@@ -34,9 +34,8 @@ fn hidden_before(lines: &[Line], i: usize) -> usize {
 /// Hunk `i`'s header as git printed it, its range then the code context.
 pub(crate) fn hunk(lines: &[Line], i: usize) -> Div {
     let hidden = hidden_before(lines, i);
-    div()
+    let strip = div()
         .min_h(px(LINE))
-        .my(px(6.))
         .pl(px(16.))
         .flex()
         .items_center()
@@ -47,7 +46,9 @@ pub(crate) fn hunk(lines: &[Line], i: usize) -> Div {
         .overflow_hidden()
         .child(icon("unfold", 11., TEXT_4))
         .when(hidden > 0, |d| d.child(div().flex_none().font_family(ui_font()).text_size(px(12.5)).child(format!("{hidden} unchanged lines"))))
-        .child(div().truncate().child(lines[i].text.trim().to_string()))
+        .child(div().truncate().child(lines[i].text.trim().to_string()));
+    // A list row doesn't measure its own margin, so the gap is padding on a bare wrapper.
+    div().py(px(6.)).child(strip)
 }
 
 /// The first new-side line folded away above hunk `i`, the key `git::diff_texts` opens it by.
