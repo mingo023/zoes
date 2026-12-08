@@ -41,7 +41,7 @@ pub(crate) struct BotScreens {
     pub(crate) wake_menu: Option<wakes::Wake>,
     opened: HashSet<String>,
     /// The home chat that last took the keys, so a bot newly shown hands them to its own chat once.
-    focused: Option<String>,
+    pub(crate) focused: Option<String>,
     /// A create pocketd acked: the bot's name and the patch to send once it is listed.
     awaited: Option<(String, Option<BotPatch>)>,
     /// Create bot's creates not yet answered, by request id.
@@ -308,7 +308,7 @@ impl Desktop {
         cx.notify();
     }
 
-    /// pocketd answered a bots.v2 request: the New bot dialog takes its own; any other refusal is an error toast.
+    /// pocketd answered a bots.v2 request: Create bot takes its own while it shows; any other refusal is an error toast.
     pub(crate) fn on_bot_reply(&mut self, request: &str, error: Option<&BotError>, window: &mut Window, cx: &mut Context<Self>) {
         if self.new_bot_reply(request, error, window, cx) {
             return;

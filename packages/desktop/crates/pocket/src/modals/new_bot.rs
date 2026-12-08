@@ -478,7 +478,7 @@ impl Desktop {
         if !self.agents.bots_v2_offered() {
             return false;
         }
-        self.bot_screens.create = true;
+        (self.bot_screens.create, self.bot_screens.focused) = (true, None);
         self.open_bots(window, cx);
         cx.notify();
         true
@@ -552,7 +552,7 @@ impl Desktop {
     /// or as a toast once the screen moved on. False when the answer isn't the screen's.
     pub(crate) fn new_bot_reply(&mut self, request: &str, error: Option<&BotError>, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let form = self.bot_screens.new_bot.clone();
-        let here = matches!(&form.read(cx).sending, Sending::Sent(id) if id == request);
+        let here = self.bot_screens.create && matches!(&form.read(cx).sending, Sending::Sent(id) if id == request);
         if error.is_some() && !here {
             self.bot_screens.creating.remove(request);
             return false;
