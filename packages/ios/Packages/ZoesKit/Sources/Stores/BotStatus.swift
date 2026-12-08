@@ -53,15 +53,28 @@ public enum BotStatus {
         }
     }
 
+    /// A finish is news for this long; after it, with a wake coming, the line says when the bot wakes next.
+    static let quietAfter = 60 * 60_000
+
+    /// The soonest time an enabled wake of `bot` fires after `now`; none for a bot with no schedule coming.
+    public static func nextWake(of bot: BotInfo, in automations: [Automation], now: Int) -> Int? {
+        automations.filter { $0.botId == bot.id && $0.enabled }.compactMap(\.nextRunAt).filter { $0 > now }.min()
+    }
+
     /// The bot's line from its sessions in `list` and the agents with an ask open (`asking`), at `now`. Most pressing
-    /// first: paused, an ask waiting on the owner, a run at work, its last run failing, its last run finishing.
-    public static func line(_ bot: BotInfo, in list: [AgentSummary], asking: Set<String>, now: Int) -> Line {
+    /// first: paused, an ask waiting on the owner, a run at work, its last run failing, its last run finishing. A bot with
+    /// nothing running that finished over an hour ago, or never, and has a wake at `nextWake` reads "Quiet · next Fri 16:00".
+    public static func line(_ bot: BotInfo, in list: [AgentSummary], asking: Set<String>, nextWake: Int? = nil, now: Int) -> Line {
         if bot.paused == true { return Line("Paused", .paused, .off) }
         let own = sessions(of: bot, in: list)
         if own.contains(where: { asking.contains($0.id) || status($0) == .needsYou }) { return Line("Waiting on you", .waiting, .waiting) }
         if own.contains(where: { status($0) == .working }) { return Line("Working", .working, .working) }
-        guard let last = own.max(by: { $0.updatedAt < $1.updatedAt }) else { return Line("Idle", .quiet, .off) }
-        if status(last) == .failed { return Line("Failed", .failed, .failed) }
+        let last = own.max(by: { $0.updatedAt < $1.updatedAt })
+        if let last, status(last) == .failed { return Line("Failed", .failed, .failed) }
+        if let nextWake, last.map({ now - $0.updatedAt >= quietAfter }) ?? true {
+            return Line("Quiet", rest: " · next " + TimeText.when(ms: nextWake, now: now), .quiet, .off)
+        }
+        guard let last else { return Line("Idle", .quiet, .off) }
         return Line("Finished", rest: " " + finishedAgo(last.updatedAt, now: now), .quiet, .off)
     }
 

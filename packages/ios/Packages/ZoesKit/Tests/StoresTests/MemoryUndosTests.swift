@@ -34,6 +34,17 @@ struct MemoryUndosTests {
         #expect(sent.entries == ["m1"])
     }
 
+    @Test("an Undo keyed by any row id, as the Activity screen's, sends its entry after the grace")
+    func byId() async throws {
+        let sent = Sent()
+        let u = undos(sent)
+        u.remove(id: "memory:m1", entryId: "m1", text: "fact")
+        u.remove(id: "memory:m1", entryId: "m1", text: "fact")
+        #expect(u.ids == ["memory:m1"])
+        await eventually { !sent.entries.isEmpty }
+        #expect(sent.entries == ["m1"])
+    }
+
     @Test("the toast's Undo brings the row back and sends nothing")
     func restore() async throws {
         let sent = Sent()

@@ -70,4 +70,34 @@ struct BotStatusTests {
         #expect(BotStatus.home(of: bot(terminal: ""), in: [home(.idle)]) == nil)
         #expect(BotStatus.home(of: bot(), in: [home(.idle)])?.id == "home")
     }
+
+    @Test("a bot nothing runs for, with a wake coming, says when it wakes next, once its finish is over an hour old")
+    func quiet() {
+        let now = 10_000 * minute
+        let next = now + 3 * 60 * minute
+        func line(_ list: [AgentSummary], next: Int? = next) -> BotStatus.Line { BotStatus.line(bot(), in: list, asking: [], nextWake: next, now: now) }
+        let quiet = line([home(.done, updated: now - 61 * minute)])
+        #expect(quiet.word == "Quiet" && quiet.tone == .quiet && quiet.light == .off)
+        #expect(quiet.rest == " · next " + TimeText.when(ms: next, now: now))
+        #expect(line([home(.done, updated: now - 9 * minute)]).word == "Finished", "a fresh finish stays news")
+        #expect(line([home(.done, updated: now - 61 * minute)], next: nil).word == "Finished", "no wake coming, nothing to say")
+        #expect(line([]).word == "Quiet", "a bot that never ran with a wake coming is quiet rather than idle")
+        #expect(line([], next: nil).word == "Idle")
+        #expect(line([home(.done, updated: now - 61 * minute, failed: true)]).word == "Failed", "a failure outranks quiet")
+        #expect(line([home(.working)]).word == "Working")
+    }
+
+    @Test("the next wake is the soonest enabled one of the bot still to come")
+    func nextWake() {
+        func wake(_ id: String, bot: String?, on: Bool = true, next: Int?) -> Automation {
+            Automation(id: id, name: id, prompt: "", provider: .claude, folder: "/w", schedule: .webhook, enabled: on, nextRunAt: next, botId: bot)
+        }
+        let autos = [
+            wake("late", bot: "bot_ci", next: 900), wake("soon", bot: "bot_ci", next: 500), wake("past", bot: "bot_ci", next: 50),
+            wake("off", bot: "bot_ci", on: false, next: 200), wake("other", bot: "bot_dep", next: 150), wake("none", bot: "bot_ci", next: nil),
+            wake("plain", bot: nil, next: 120),
+        ]
+        #expect(BotStatus.nextWake(of: bot(), in: autos, now: 100) == 500)
+        #expect(BotStatus.nextWake(of: bot(), in: [], now: 100) == nil)
+    }
 }

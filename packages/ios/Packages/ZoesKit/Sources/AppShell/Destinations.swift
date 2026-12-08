@@ -50,7 +50,7 @@ struct Destination: View {
         _ route: Route, _ host: HostModel, open: @escaping @MainActor (Route) -> Void, leave: @escaping @MainActor (String) -> Void
     ) -> some View {
         switch route {
-        case .sessions, .project, .worktree, .local, .newSession, .automations, .bots, .botMemory:
+        case .sessions, .project, .worktree, .local, .newSession, .automations, .bots, .botMemory, .botActivity, .botWakes, .botSoul:
             SessionsView(host: host, route: route, open: open, leave: leave)
         case .chat(_, let agentId):
             ChatView(host: host, agentId: agentId, open: open)

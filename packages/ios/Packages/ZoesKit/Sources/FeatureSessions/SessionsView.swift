@@ -38,6 +38,12 @@ public struct SessionsView: View {
             BotsView(host: host, mac: mac, open: open)
         case .botMemory(_, let botId):
             BotMemoryView(host: host, botId: botId)
+        case .botActivity(_, let botId):
+            BotActivityView(host: host, mac: mac, botId: botId)
+        case .botWakes(_, let botId):
+            BotWakesView(host: host, botId: botId)
+        case .botSoul(_, let botId):
+            BotSoulView(host: host, botId: botId)
         default:
             HomeView(host: host, mac: mac, open: open)
         }

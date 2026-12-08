@@ -31,11 +31,17 @@ public final class MemoryUndos {
 
     /// Takes back `row`'s change once the toast has had its time.
     public func remove(_ row: BotMemoryRows.Row) {
-        guard let entry = row.undo, removed[row.id] == nil else { return }
-        let pending = Pending(factId: row.id, entryId: entry.id, text: row.fact.text)
-        removed[row.id] = pending
+        guard let entry = row.undo else { return }
+        remove(id: row.id, entryId: entry.id, text: row.fact.text)
+    }
+
+    /// Takes back history entry `entryId` once the toast has had its time; `id` is what the screen's row is keyed by.
+    public func remove(id: String, entryId: String, text: String) {
+        guard removed[id] == nil else { return }
+        let pending = Pending(factId: id, entryId: entryId, text: text)
+        removed[id] = pending
         failure = nil
-        timers[row.id] = Task { [weak self, grace] in
+        timers[id] = Task { [weak self, grace] in
             try? await Task.sleep(for: grace)
             guard !Task.isCancelled else { return }
             await self?.commit(pending)

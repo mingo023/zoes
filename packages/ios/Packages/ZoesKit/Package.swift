@@ -25,7 +25,7 @@ let modules: [(name: String, deps: [Target.Dependency], tested: Bool)] = [
     ("CodeView", ["Highlight", "DiffModel", "DesignSystem"], true),
     ("AttachUI", ["Stores", "DesignSystem"], true),
     ("FeatureChat", ["Stores", "AttachUI", "ChatModel", "Wire", "MarkdownView", "DesignSystem", "Domain", "Fixtures"], true),
-    ("FeatureSessions", ["Stores", "AttachUI", "DesignSystem", "Domain", "Fixtures"], true),
+    ("FeatureSessions", ["Stores", "AttachUI", "MarkdownView", "DesignSystem", "Domain", "Fixtures"], true),
     ("FeatureGit", ["Stores", "Client", "CodeView", "DiffModel", "DesignSystem", "Domain", "Fixtures"], true),
     ("FeatureGitHub", ["Stores", "ChatModel", "MarkdownView", "DesignSystem", "Domain", "Fixtures"], true),
     ("FeatureFiles", ["Stores", "CodeView", "MarkdownView", "Highlight", "DesignSystem", "Domain", "Fixtures"], true),

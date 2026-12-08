@@ -33,6 +33,17 @@ struct BotsStoreTests {
         #expect(s.memory["ci"]?.facts.count == 1 && s.memory["dep"] == nil)
     }
 
+    @Test("a bot's activity is kept by its id, and a push replaces it")
+    func activity() {
+        let s = BotsStore()
+        let entry = ActivityEntry(id: "run:1", kind: "run", at: 1, title: "Woke on schedule", state: "done")
+        let first = BotActivity(botId: "ci", entries: [])
+        #expect(s.apply(.botActivity(first)))
+        #expect(!s.apply(.botActivity(first)))
+        #expect(s.apply(.botActivity(BotActivity(botId: "ci", entries: [entry]))))
+        #expect(s.activity["ci"]?.entries == [entry] && s.activity["dep"] == nil)
+    }
+
     @Test("the board tells which bot filed the ticket an agent works on")
     func filedBy() {
         let s = BotsStore()
@@ -40,6 +51,12 @@ struct BotsStoreTests {
         #expect(s.apply(.board(board)))
         #expect(s.filedBy == ["a1": "CI Watch"])
         #expect(!s.apply(.board(board)))
+    }
+
+    @Test("reading a file with no connection is offline")
+    func fileOffline() async {
+        await #expect(throws: (any Error).self) { try await BotsStore().readFile("ci", path: "SOUL.md") }
+        await #expect(throws: (any Error).self) { try await BotsStore().loadActivity("ci") }
     }
 
     @Test("a request with no connection is offline")

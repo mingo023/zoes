@@ -28,6 +28,9 @@ public enum Route: Hashable, Codable, Sendable {
     /// Every paired Mac's bots, opened from this Mac's Options menu.
     case bots(mac: String)
     case botMemory(mac: String, botId: String)
+    case botActivity(mac: String, botId: String)
+    case botWakes(mac: String, botId: String)
+    case botSoul(mac: String, botId: String)
     case pairing
     case settings
 
@@ -37,7 +40,8 @@ public enum Route: Hashable, Codable, Sendable {
         case .sessions(let mac), .project(let mac, _), .worktree(let mac, _), .local(let mac, _), .chat(let mac, _), .subAgent(let mac, _, _), .newSession(let mac, _, _, _),
             .changes(let mac, _, _), .diff(let mac, _, _, _, _), .history(let mac, _),
             .commit(let mac, _, _), .branches(let mac, _), .pullRequest(let mac, _, _), .pullRequests(let mac, _), .files(let mac, _, _, _),
-            .reviewThreads(let mac, _, _), .file(let mac, _, _, _, _), .automations(let mac), .bots(let mac), .botMemory(let mac, _):
+            .reviewThreads(let mac, _, _), .file(let mac, _, _, _, _), .automations(let mac), .bots(let mac), .botMemory(let mac, _),
+            .botActivity(let mac, _), .botWakes(let mac, _), .botSoul(let mac, _):
             mac
         case .pairing, .settings:
             nil
@@ -51,7 +55,7 @@ public enum Route: Hashable, Codable, Sendable {
             .commit(_, let tree, _), .branches(_, let tree), .pullRequest(_, let tree, _), .reviewThreads(_, let tree, _), .files(_, let tree, _, _),
             .file(_, let tree, _, _, _):
             tree
-        case .sessions, .project, .chat, .subAgent, .newSession, .pullRequests, .automations, .bots, .botMemory, .pairing, .settings:
+        case .sessions, .project, .chat, .subAgent, .newSession, .pullRequests, .automations, .bots, .botMemory, .botActivity, .botWakes, .botSoul, .pairing, .settings:
             nil
         }
     }
