@@ -579,10 +579,8 @@ impl Desktop {
         if let (Some(from), Some(to)) = (self.summary(old).map(|s| s.id.clone()), self.summary(new).map(|s| s.id.clone())) {
             self.chats.composer.update(cx, |c, cx| c.hand_draft(&from, &to, window, cx));
         }
-        let Some(tree) = self.place(cx) else { return };
-        if let Some((pane, i)) = self.workspace(&tree, cx, |w| w.tab_of(old)) {
-            self.close_tab(pane, i, cx);
-        }
+        // Wherever its tab is: the worktree on screen may have changed while the new chat started.
+        self.close_pane(old, cx);
     }
 
     pub fn close_tab(&mut self, pane: PaneId, i: usize, cx: &mut Context<Self>) {

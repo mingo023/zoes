@@ -460,7 +460,8 @@ impl Desktop {
             }
             Some(Tab::Doc(doc)) => self.show_doc(pane, doc, cx),
             Some(Tab::Web(_)) => window.focus(&self.browsers.focus, cx),
-            Some(Tab::Panel(_)) | None => {}
+            Some(Tab::Panel(_)) => window.focus(&self.root, cx),
+            None => {}
         }
         self.save_soon(cx);
         cx.notify();
