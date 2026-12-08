@@ -2418,6 +2418,12 @@ fn first_reply_end(d: &Desktop, cx: &App) -> Option<usize> {
     rows.iter().rposition(|r| matches!(r, Row::Text { turn: 0, .. }))
 }
 
+/// `CAPTURE_MOTION=1` lets glides run as they would for the user, for a held window filmed from outside.
+pub(crate) fn moving() -> bool {
+    static MOVING: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| std::env::var_os("CAPTURE_MOTION").is_some());
+    *MOVING
+}
+
 /// `CAPTURE_HOLD=1` keeps the window shown and the app running after the last screen.
 fn holding() -> bool {
     std::env::var_os("CAPTURE_HOLD").is_some()

@@ -793,7 +793,7 @@ impl Render for Desktop {
         self.sync_pr_side(cx);
         self.follow_space_look(window, cx);
         // A capture draws one frame a step, which would catch a glide midway.
-        let (now, capturing, reduce_motion) = (Instant::now(), self.capturing, cx.reduce_motion() || self.capturing);
+        let (now, capturing, reduce_motion) = (Instant::now(), self.capturing, cx.reduce_motion() || self.capturing && !crate::capture::moving());
         // Not `||`: each steps every frame.
         if self.sidebar.update(cx, |s, _| s.tick(self.layout, now, reduce_motion))
             | self.tick_launcher(now, reduce_motion, window, cx)
