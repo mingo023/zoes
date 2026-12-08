@@ -117,10 +117,11 @@ mod tests {
             avatar: Some("🛠".into()),
             github_identity: Some("owner".into()),
             ack_own_login: true,
+            automation_id: Some("auto-1".into()),
         };
         assert_eq!(
             sent(|o| o.bot_create(&full)),
-            json!({"type": "bot.create", "name": "Dev", "hostId": "devbox", "project": "/w/app", "template": "software-house", "avatar": "🛠", "githubIdentity": "owner", "ackOwnLogin": true})
+            json!({"type": "bot.create", "name": "Dev", "hostId": "devbox", "project": "/w/app", "template": "software-house", "avatar": "🛠", "githubIdentity": "owner", "ackOwnLogin": true, "automationId": "auto-1"})
         );
     }
 

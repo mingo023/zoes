@@ -650,3 +650,27 @@ func TestABotsAutomationIsNeverOnWithNobodyWhoTurnedItOn(t *testing.T) {
 		t.Fatalf("an automation that is no bot's needs nobody named: %v", err)
 	}
 }
+
+// Turning an automation into a bot's wake keeps when it runs next, and a wake can't be taken by a second bot.
+func TestAttachingABotKeepsTheNextRunAndRefusesASecondBot(t *testing.T) {
+	s := open(t, newDB(t))
+	hourly := morning
+	hourly.Schedule = proto.Schedule{Kind: "interval", EveryMin: 60}
+	a, err := s.Save(hourly, at(9, 8, 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AttachBot(a.ID, "bot_1", "owner", at(9, 9, 59)); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := s.Automation(a.ID)
+	if got.BotID != "bot_1" || got.NextRunAt != a.NextRunAt || got.EnabledBy == "" {
+		t.Fatalf("attached = %+v, want bot_1 with next run %d", got, a.NextRunAt)
+	}
+	if err := s.AttachBot(a.ID, "bot_2", "owner", at(9, 9, 0)); !errors.Is(err, ErrTaken) {
+		t.Fatalf("a second bot = %v", err)
+	}
+	if err := s.AttachBot("auto_gone", "bot_2", "owner", at(9, 9, 0)); !errors.Is(err, ErrUnknown) {
+		t.Fatalf("a gone automation = %v", err)
+	}
+}

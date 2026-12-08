@@ -1,4 +1,5 @@
 use super::Step;
+use crate::automations::Menu;
 use crate::bots::inspector::View;
 use crate::bots::wakes::Wake;
 use crate::desktop::chrome::Overlay;
@@ -25,6 +26,9 @@ pub(super) const STEPS: &[(&str, Step)] = &[
     ("botlist-wakes", |d, _, cx| d.change_inspector(|i| i.show(View::Wakes), cx)),
     ("botlist-wake-new", |d, window, cx| d.open_wake_editor("bot_captain", None, window, cx)),
     ("botlist-wake-ticket", |d, window, cx| d.open_wake_editor("bot_captain", Some(Wake::Ticket), window, cx)),
+    ("botlist-automations", |d, window, cx| d.open_automations(window, cx)),
+    ("botlist-automation-menu", |d, window, cx| d.automations.update(cx, |a, cx| a.set_menu(Some(Menu::More(0)), window, cx))),
+    ("botlist-turn-into-bot", |d, window, cx| d.open_turn_into_bot("au5", window, cx)),
     ("botlist-new", |d, window, cx| d.open(Overlay::NewBot, window, cx)),
     ("botlist-new-template", |d, window, cx| d.open_new_bot_from(&TEMPLATES[3], window, cx)),
     ("botlist-delete", |d, window, cx| {

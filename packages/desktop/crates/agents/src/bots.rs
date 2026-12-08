@@ -214,6 +214,9 @@ pub struct NewBot {
     /// The owner read the own-login warning; pocketd refuses own login without it.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub ack_own_login: bool,
+    /// The automation the bot is made from: it becomes the bot's wake.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub automation_id: Option<String>,
 }
 
 /// The fields of a bot a `bot.update` changes; a field left `None` stays.
