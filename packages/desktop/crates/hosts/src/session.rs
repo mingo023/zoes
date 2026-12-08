@@ -210,6 +210,7 @@ pub fn tag_event(host: &str, ev: &mut Event) -> bool {
         | Event::DraftList(_)
         | Event::BotSkills { .. }
         | Event::BotMemory { .. }
+        | Event::BotActivity { .. }
         | Event::BotFile { .. }
         | Event::BotDone(_)
         | Event::BotError(_)

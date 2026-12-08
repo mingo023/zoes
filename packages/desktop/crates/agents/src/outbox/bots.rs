@@ -84,6 +84,11 @@ impl Outbox {
     pub fn bot_memory_undo(&self, bot_id: &str, entry_id: &str) -> String {
         self.bot_verb("bot.memory.undo", json!({"botId": bot_id, "entryId": entry_id}))
     }
+
+    /// Asks for the bot's activity; pocketd sends it again on each change.
+    pub fn bot_activity(&self, bot_id: &str) -> String {
+        self.bot_verb("bot.activity", json!({"botId": bot_id}))
+    }
 }
 
 #[cfg(test)]
@@ -167,5 +172,10 @@ mod tests {
         assert_eq!(set(FactChange::Text("Ask first".into()))["text"], json!("Ask first"));
         assert_eq!(set(FactChange::Forget), json!({"type": "bot.memory.set", "botId": "bot-1", "factId": "mem-1", "forget": true}));
         assert_eq!(sent(|o| o.bot_memory_undo("bot-1", "mch-2")), json!({"type": "bot.memory.undo", "botId": "bot-1", "entryId": "mch-2"}));
+    }
+
+    #[test]
+    fn asking_for_a_bots_activity_names_the_bot() {
+        assert_eq!(sent(|o| o.bot_activity("bot-1")), json!({"type": "bot.activity", "botId": "bot-1"}));
     }
 }

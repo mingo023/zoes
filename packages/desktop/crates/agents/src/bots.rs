@@ -5,6 +5,7 @@ use crate::ids::BOT;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::HashMap;
+use std::sync::Arc;
 
 pub const BOT_EXISTS: &str = "bot_exists";
 pub const UNKNOWN_BOT: &str = "unknown_bot";
@@ -168,6 +169,31 @@ pub enum FactChange {
     Forget,
 }
 
+/// One line of a bot's activity. `id` is "<kind>:<source id>", `kind` ticket, run, handoff or memory. `state` is a ticket's Board
+/// state (todo, queued, live, closed, with `status` and `closed_why`), a run's (working, done, quiet, failed), a hand-off's
+/// (sent, answered, noanswer) or a memory change. A run says what woke it in `trigger`, the wake to run again in
+/// `automation_id`, its session in `agent_id` and when it ended in `ended_at` (0 while it works). `undo` is the memory
+/// history entry `bot.memory.undo` takes.
+#[derive(Deserialize, Default, Clone, Debug, PartialEq)]
+#[serde(default, rename_all = "camelCase")]
+pub struct ActivityEntry {
+    pub id: String,
+    pub kind: String,
+    pub at: i64,
+    pub title: String,
+    pub state: String,
+    pub detail: String,
+    pub ticket_id: String,
+    pub number: i64,
+    pub status: String,
+    pub closed_why: String,
+    pub trigger: String,
+    pub automation_id: String,
+    pub agent_id: String,
+    pub ended_at: i64,
+    pub undo: String,
+}
+
 /// A bot's facts and its latest changes, newest first, as its last `bot.memory` said.
 #[derive(Default, Clone, Debug, PartialEq)]
 pub struct Memory {
@@ -255,6 +281,8 @@ pub struct Roster {
     pub skills: HashMap<String, Vec<Skill>>,
     /// The memory of each bot asked for, by bot id.
     pub memory: HashMap<String, Memory>,
+    /// The activity of each bot asked for, by bot id.
+    pub activity: HashMap<String, Arc<[ActivityEntry]>>,
     /// The bot files read or written, by bot id and path.
     pub files: HashMap<(String, String), BotFile>,
     /// Whether a `bot.list` came yet, so no bots can tell empty from not loaded.
@@ -277,6 +305,7 @@ struct Frame {
     skills: Vec<Skill>,
     facts: Vec<Fact>,
     history: Vec<MemoryEntry>,
+    entries: Vec<ActivityEntry>,
     path: String,
     content: String,
     revision: String,
@@ -287,7 +316,7 @@ struct Frame {
 
 /// The event a bots.v2 frame of type `kind` makes, or none when it is no bots.v2 frame.
 pub(crate) fn decode(kind: &str, raw: &str) -> Option<Event> {
-    if !matches!(kind, "bot.list" | "draft.list" | "bot.skills" | "bot.memory" | "bot.file" | "ack" | "error") {
+    if !matches!(kind, "bot.list" | "draft.list" | "bot.skills" | "bot.memory" | "bot.activity" | "bot.file" | "ack" | "error") {
         return None;
     }
     let f: Frame = serde_json::from_str(raw).ok()?;
@@ -296,6 +325,7 @@ pub(crate) fn decode(kind: &str, raw: &str) -> Option<Event> {
         "draft.list" => Some(Event::DraftList(f.drafts.into_iter().map(Draft::from).collect())),
         "bot.skills" => Some(Event::BotSkills { bot: f.bot_id, skills: f.skills }),
         "bot.memory" => Some(Event::BotMemory { bot: f.bot_id, memory: Memory { facts: f.facts, history: f.history } }),
+        "bot.activity" => Some(Event::BotActivity { bot: f.bot_id, entries: f.entries }),
         "bot.file" => Some(Event::BotFile { request: f.id, file: BotFile { bot_id: f.bot_id, path: f.path, content: f.content, revision: f.revision } }),
         "ack" if f.id.starts_with(BOT) => Some(Event::BotDone(f.id)),
         "error" if f.id.starts_with(BOT) || CODES.contains(&f.code.as_str()) => {
@@ -383,6 +413,19 @@ mod tests {
         assert_eq!((memory.facts[0].state.as_str(), memory.facts[0].source.label.as_str()), ("new", "run Dec 1 9:00"));
         let undoable: Vec<bool> = memory.history.iter().map(|e| e.undoable).collect();
         assert_eq!(undoable, [true, true, false]);
+    }
+
+    #[test]
+    fn a_bots_activity_carries_each_entry_with_what_its_kind_needs() {
+        let Some(Event::BotActivity { bot, entries }) = decoded(golden_text!("server/bot_activity.json")) else { panic!("no activity") };
+        assert_eq!((bot.as_str(), entries.len()), ("bot-1", 6));
+        let kinds: Vec<&str> = entries.iter().map(|e| e.kind.as_str()).collect();
+        assert_eq!(kinds, ["memory", "run", "ticket", "handoff", "run", "ticket"]);
+        assert_eq!((entries[0].undo.as_str(), entries[0].detail.as_str()), ("mch-3", "run Dec 1 9:00"));
+        assert_eq!((entries[1].trigger.as_str(), entries[1].agent_id.as_str(), entries[1].ended_at), ("ticket", "a1", 5));
+        assert_eq!((entries[2].ticket_id.as_str(), entries[2].number, entries[2].status.as_str()), ("t-42", 42, "idle"));
+        assert_eq!(entries[4].automation_id, "auto-1");
+        assert_eq!(entries[5].closed_why, "closed");
     }
 
     #[test]

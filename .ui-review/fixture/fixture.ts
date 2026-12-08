@@ -1887,6 +1887,29 @@ const botMemoryVerb = (ws: { send(s: string): unknown }, f: { type: string; id: 
   ws.send(memorySnapshot(f.type === "bot.memory" ? f.id : ""));
   return true;
 };
+// P4's activity: Release captain has tickets, runs, handoffs and memory changes over a week; every other bot has none.
+// FIXTURE_BOT_ACTIVITY=error refuses the ask, so the view shows its error state.
+const activity = (kind: string, key: string, ago: number, title: string, state: string, extra: Record<string, unknown> = {}) =>
+  ({ id: `${kind}:${key}`, kind, at: now - ago * MIN, title, state, ...extra });
+const ACTIVITY = [
+  activity("ticket", "t7", 7, "Trim scrollback under memory pressure", "live", { ticketId: "t7", number: 7, status: "needsYou" }),
+  activity("ticket", "t9", 22, "Rename groups inline in the sidebar", "live", { ticketId: "t9", number: 9, status: "done" }),
+  activity("run", "wake_au7_1", 40, "Woke on schedule: Reviewed 3 pull requests and left 2 comments", "done", { trigger: "schedule", automationId: "au7", agentId: "crash", endedAt: now - 40 * MIN + 112_000 }),
+  activity("memory", "mch_6", 41, "Remembered “login.spec.ts is flaky: about 1 run in 6 on main”", "added", { detail: "from run today 9:00", undo: "mch_6" }),
+  activity("run", "wake_au7_2", 1440 + 30, "Woke on schedule: cargo test failed in composer.rs", "failed", { trigger: "schedule", automationId: "au7", agentId: "haptics", endedAt: now - (1440 + 30) * MIN + 48_000 }),
+  activity("handoff", "dlg_1", 1440 + 90, "Asked Dev to look at the flaky login test", "answered", { detail: "Dev answered" }),
+  activity("ticket", "t11", 1440 + 200, "Reveal worktree in Finder", "closed", { ticketId: "t11", number: 11, closedWhy: "merged" }),
+  activity("memory", "mch_3", 2 * 1440, "Kept “Never merge without asking”", "kept", { detail: "by you" }),
+  activity("run", "wake_au7_3", 2 * 1440 + 10, "Woke on schedule", "quiet", { trigger: "schedule", automationId: "au7", agentId: "split", endedAt: now - (2 * 1440 + 10) * MIN + 9_000 }),
+  activity("handoff", "dlg_2", 3 * 1440, "Asked QA to retest the Android build", "noanswer", { detail: "QA didn't answer" }),
+  activity("ticket", "t12", 3 * 1440 + 60, "Try a denser session list", "closed", { ticketId: "t12", number: 12, closedWhy: "closed" }),
+];
+const botActivityVerb = (ws: { send(s: string): unknown }, f: { type: string; id: string; botId?: string }): boolean => {
+  if (f.type !== "bot.activity") return false;
+  if (process.env.FIXTURE_BOT_ACTIVITY === "error") return ws.send(JSON.stringify({ type: "error", id: f.id, code: "internal", message: "activity unavailable" })), true;
+  ws.send(JSON.stringify({ type: "bot.activity", id: f.id, botId: f.botId, entries: f.botId === "bot_captain" ? ACTIVITY : [] }));
+  return true;
+};
 let droppedPrompt = false;
 let downUntil = 0;
 
@@ -1940,7 +1963,7 @@ Bun.serve({
       if (f.type.startsWith("host.")) hostVerb(ws, f);
       if (f.type.startsWith("board.")) boardVerb(ws, f);
       if (f.type.startsWith("team.")) ws.send(JSON.stringify({ type: "ack", id: f.id }));
-      if (BOTS_V2 && !botFile(ws, f) && !botSkillVerb(ws, f) && !botMemoryVerb(ws, f) && /^(bot|group|draft|template)\./.test(f.type)) botVerb(ws, f);
+      if (BOTS_V2 && !botFile(ws, f) && !botSkillVerb(ws, f) && !botMemoryVerb(ws, f) && !botActivityVerb(ws, f) && /^(bot|group|draft|template)\./.test(f.type)) botVerb(ws, f);
       if (process.env.FIXTURE_REGISTRY && registryVerb(f)) {
         ws.send(JSON.stringify({ type: "ack", id: f.id }));
         ws.send(registryList());

@@ -1,6 +1,7 @@
 //! The Bots page (bots.v2), a messenger: the bot list in the sidebar column, the selected bot's home chat, and the
 //! inspector beside it with Activity, Memory, Wakes and Soul & skills.
 
+pub(crate) mod activity;
 pub(crate) mod inspector;
 mod list;
 pub(crate) mod memory;
@@ -11,6 +12,7 @@ pub(crate) mod wakes;
 
 use crate::desktop::Desktop;
 use crate::desktop::chrome::{Overlay, Screen};
+use activity::{ActivityEvent, ActivityView};
 use agents::bots::{BotError, BotInfo, BotPatch};
 use gpui_kit::*;
 use inspector::{Inspector, View};
@@ -25,6 +27,7 @@ pub(crate) struct BotScreens {
     pub(crate) list: Entity<BotList>,
     pub(crate) soul: Entity<SoulView>,
     pub(crate) memory: Entity<MemoryView>,
+    pub(crate) activity: Entity<ActivityView>,
     pub(crate) new_bot: Entity<crate::modals::new_bot::NewBotForm>,
     pub(crate) selected: Option<String>,
     pub(crate) inspector: Inspector,
@@ -38,6 +41,9 @@ pub(crate) struct BotScreens {
     awaited: Option<(String, Option<BotPatch>)>,
     /// The bot whose memory was last asked for while the Memory view showed it.
     memory_for: Option<String>,
+    /// The bot whose activity was last asked for while the Activity view showed it, and the request that asked.
+    activity_for: Option<String>,
+    activity_request: Option<String>,
 }
 
 impl BotScreens {
@@ -45,6 +51,7 @@ impl BotScreens {
         let list = cx.new(|_| BotList::default());
         let soul = cx.new(|cx| SoulView::new(window, cx));
         let memory = cx.new(|cx| MemoryView::new(window, cx));
+        let activity = cx.new(|_| ActivityView::new());
         let new_bot = cx.new(|cx| crate::modals::new_bot::NewBotForm::new(window, cx));
         let wake_editor = cx.new(|cx| crate::modals::wake_editor::WakeEditor::new(window, cx));
         let subs = vec![
@@ -52,6 +59,8 @@ impl BotScreens {
             cx.subscribe_in(&soul, window, Desktop::on_soul_event),
             cx.subscribe_in(&memory, window, Desktop::on_memory_event),
             cx.observe(&memory, |_, _, cx| cx.notify()),
+            cx.subscribe_in(&activity, window, Desktop::on_bot_activity_event),
+            cx.observe(&activity, |_, _, cx| cx.notify()),
             cx.subscribe_in(&new_bot, window, Desktop::on_new_bot_event),
             cx.subscribe_in(&wake_editor, window, Desktop::on_wake_editor_event),
             cx.observe(&soul, |_, _, cx| cx.notify()),
@@ -60,6 +69,7 @@ impl BotScreens {
             list,
             soul,
             memory,
+            activity,
             new_bot,
             selected: None,
             inspector: Inspector::default(),
@@ -70,6 +80,8 @@ impl BotScreens {
             focused: None,
             awaited: None,
             memory_for: None,
+            activity_for: None,
+            activity_request: None,
         };
         (screens, subs)
     }
@@ -126,6 +138,7 @@ impl Desktop {
     /// chat newly shown takes the keys, once.
     pub(crate) fn settle_shown_bot(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.ask_memory();
+        self.ask_activity();
         let Some(bot) = self.shown_bot() else { return };
         if status::wants_open(&bot, &self.bot_screens.opened) {
             self.bot_screens.opened.insert(bot.id.clone());
@@ -160,13 +173,16 @@ impl Desktop {
         let reread = !showed && self.bot_screens.inspector.shows_soul();
         self.bot_screens.soul.update(cx, |s, cx| if reread { s.reread(cx) } else { s.save(cx) });
         self.ask_memory();
+        self.ask_activity();
         cx.notify();
     }
 
     /// A new pocketd connection has no memory subscriptions, so the open Memory view asks again.
     pub(crate) fn bots_reconnected(&mut self) {
         self.bot_screens.memory_for = None;
+        self.bot_screens.activity_for = None;
         self.ask_memory();
+        self.ask_activity();
     }
 
     /// Asks for the shown bot's memory once the Memory view shows it; pocketd then sends each change itself.
@@ -178,6 +194,38 @@ impl Desktop {
             self.outbox.local.bot_memory(bot);
         }
         self.bot_screens.memory_for = shown;
+    }
+
+    /// Asks for the shown bot's activity once the Activity view shows it; pocketd then sends each change itself.
+    fn ask_activity(&mut self) {
+        let shown = self.shown_bot().filter(|_| self.bot_screens.inspector.shows(View::Activity)).map(|b| b.id);
+        if shown != self.bot_screens.activity_for
+            && let Some(bot) = &shown
+        {
+            self.bot_screens.activity_request = Some(self.outbox.local.bot_activity(bot));
+        }
+        self.bot_screens.activity_for = shown;
+    }
+
+    fn on_bot_activity_event(&mut self, _: &Entity<ActivityView>, ev: &ActivityEvent, window: &mut Window, cx: &mut Context<Self>) {
+        match ev {
+            ActivityEvent::OpenTicket(id) => self.show_ticket_on_board(id, window, cx),
+            // A wake ran in the bot's Home chat, which lives outside every project: the Bots page shows it.
+            ActivityEvent::OpenChat(agent)
+                if self.shown_bot().is_some_and(|b| !b.terminal_id.is_empty() && self.agents.get(agent).is_some_and(|a| a.terminal_id == b.terminal_id)) =>
+            {
+                self.bot_screens.focused = None;
+                self.settle_shown_bot(window, cx);
+            }
+            ActivityEvent::OpenChat(agent) => self.focus_agent(agent, window, cx),
+            ActivityEvent::Undo { bot, entry } => _ = self.outbox.local.bot_memory_undo(bot, entry),
+            ActivityEvent::RunAgain(automation) | ActivityEvent::RunNow(automation) => self.outbox.local.automation_run(automation),
+            ActivityEvent::Retry => {
+                self.bot_screens.activity_for = None;
+                self.ask_activity();
+            }
+        }
+        cx.notify();
     }
 
     fn on_memory_event(&mut self, _: &Entity<MemoryView>, ev: &MemoryEvent, _: &mut Window, cx: &mut Context<Self>) {
@@ -193,6 +241,7 @@ impl Desktop {
             || self.bot_screens.wake_menu.is_some()
             || self.bot_screens.soul.read(cx).menu_open()
             || self.bot_screens.memory.read(cx).menu_open()
+            || self.bot_screens.activity.read(cx).menu_open()
     }
 
     pub(crate) fn shut_bots_menus(&mut self, cx: &mut App) {
@@ -200,6 +249,7 @@ impl Desktop {
         self.bot_screens.wake_menu = None;
         self.bot_screens.soul.update(cx, |s, cx| s.shut_menu(cx));
         self.bot_screens.memory.update(cx, |m, cx| m.shut_menu(cx));
+        self.bot_screens.activity.update(cx, |a, cx| a.shut_menu(cx));
     }
 
     fn on_bot_list_event(&mut self, _: &Entity<BotList>, ev: &BotListEvent, window: &mut Window, cx: &mut Context<Self>) {
@@ -251,6 +301,13 @@ impl Desktop {
     /// pocketd answered a bots.v2 request: the New bot dialog takes its own; any other refusal is an error toast.
     pub(crate) fn on_bot_reply(&mut self, request: &str, error: Option<&BotError>, window: &mut Window, cx: &mut Context<Self>) {
         if self.new_bot_reply(request, error, window, cx) {
+            return;
+        }
+        if error.is_some()
+            && self.bot_screens.activity_request.as_deref() == Some(request)
+            && let Some(bot) = self.bot_screens.activity_for.clone()
+        {
+            self.bot_screens.activity.update(cx, |a, cx| a.fail(&bot, cx));
             return;
         }
         if let Some(e) = error {

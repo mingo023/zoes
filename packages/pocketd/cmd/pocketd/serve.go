@@ -545,7 +545,10 @@ func serve(sock, handed string) error {
 	go scheduler.Run(ctx)
 	go o.run(ctx)
 	go boardScheduler.Run(ctx)
-	go (&botwake.Watcher{Tickets: tickets, Bots: botStore, Wake: o.host.WakeBot}).Run(ctx)
+	wakeRuns := &botwake.Runs{Bots: botStore, Now: time.Now, Watch: func(after int64, prompt, entry string) automation.Watcher {
+		return automation.TurnWatcher(d.Agents, after, prompt, entry, queuedEntry(o.store))
+	}}
+	go (&botwake.Watcher{Tickets: tickets, Bots: botStore, Wake: o.host.WakeBot, Runs: wakeRuns}).Run(ctx)
 	phones, err := reach.Listen(cfg.Port, cfg.Listen, ws)
 	if err != nil {
 		return err

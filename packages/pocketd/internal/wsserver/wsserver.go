@@ -185,6 +185,12 @@ type conn struct {
 	memoryMu   sync.Mutex
 	memoryBots map[string]bool
 	memorySend sync.Mutex
+	// activityBots are the bots whose bot.activity this conn asked for, each with the entries it was last sent; the activity feed
+	// sends each again when it changed.
+	activityMu   sync.Mutex
+	activityBots map[string][]proto.ActivityEntry
+	activityOn   bool
+	activitySend sync.Mutex
 
 	stopAutomations func()
 	stopBoard       func()
@@ -748,6 +754,8 @@ func (c *conn) dispatch(m proto.ClientMessage) error {
 		return c.connectorVerb(m)
 	case "bot.memory", "bot.memory.set", "bot.memory.undo":
 		return c.memoryVerb(m)
+	case "bot.activity":
+		return c.activityVerb(m)
 	case "group.create", "group.update", "group.delete":
 		return c.groupVerb(m)
 	case "template.list", "template.save", "template.delete":

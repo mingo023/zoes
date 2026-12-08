@@ -108,6 +108,7 @@ var Needs = map[string]Scope{
 	"ws:bot.connector.set":    Own,
 	"ws:bot.connector.delete": Own,
 	"ws:bot.memory":           Own,
+	"ws:bot.activity":         Own,
 	"ws:bot.memory.set":       Own,
 	"ws:bot.memory.undo":      Own,
 	"ws:terminal.list":        Observe,

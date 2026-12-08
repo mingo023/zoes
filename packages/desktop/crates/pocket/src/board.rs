@@ -554,6 +554,11 @@ impl Desktop {
         self.store.without_scratch(self.projects(cx))
     }
 
+    pub(crate) fn show_ticket_on_board(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_board(window, cx);
+        self.open_ticket_detail(id, window, cx);
+    }
+
     pub(crate) fn open_board(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.agents.board_offered() {
             return;
