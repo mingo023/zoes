@@ -80,7 +80,7 @@ impl Panels {
                 .child(icon("search", 13., TEXT_3))
                 .child(div().flex_1().min_w_0().child(gpui_kit::component::input::Input::new(s).appearance(false).p_0().text_size(px(13.))))
         });
-        ui::pop(div().id("tab-menu")).w(px(280.)).p(px(6.)).flex().flex_col().children(search).children(items).on_mouse_down_out(cx.listener(
+        ui::pop(div().id("tab-menu")).occlude().w(px(280.)).p(px(6.)).flex().flex_col().children(search).children(items).on_mouse_down_out(cx.listener(
             |this, _: &MouseDownEvent, _, cx| {
                 this.menu = None;
                 cx.notify();
