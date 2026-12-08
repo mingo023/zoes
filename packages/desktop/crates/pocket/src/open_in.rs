@@ -276,9 +276,15 @@ impl Desktop {
         self.show_notice(Notice::Copied(folder), cx);
     }
 
-    /// Shows the apps the selected worktree opens in, under the bar's right end; none for a tree on a host or off macOS.
+    /// The folder Open in offers: the shown worktree's, while its panes and their bar are on screen; none for a tree on a host or off macOS.
+    pub(crate) fn opens_in(&self, cx: &App) -> Option<String> {
+        let shown = cfg!(target_os = "macos") && self.session_tree(cx).is_some() && self.shown_create(cx).is_none();
+        self.local_explore_root(cx).filter(|_| shown)
+    }
+
+    /// Shows the apps the selected worktree opens in, under the bar's right end.
     pub(crate) fn open_worktree_in(&mut self, _: &OpenWorktreeIn, _: &mut Window, cx: &mut Context<Self>) {
-        let Some(folder) = self.local_explore_root(cx).filter(|_| cfg!(target_os = "macos") && self.screen == Screen::Sessions) else { return };
+        let Some(folder) = self.opens_in(cx) else { return };
         let shown = self.side_panel.open_in.read(cx).menu.is_some();
         if !shown {
             self.close_menus(cx);

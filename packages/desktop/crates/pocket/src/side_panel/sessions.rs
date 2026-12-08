@@ -89,7 +89,7 @@ impl Desktop {
     fn side_head(&self, group: Group, count: usize, folded: bool, cx: &mut Context<Self>) -> AnyElement {
         let turned = |t: f32| Transformation::rotate(radians(-std::f32::consts::FRAC_PI_2 * t));
         let chevron = icon("chevron-down", 11., TEXT_4);
-        let chevron = if cx.reduce_motion() {
+        let chevron = if cx.reduce_motion() || self.side_panel.turned != Some(group) {
             chevron.with_transformation(turned(if folded { 1. } else { 0. })).into_any_element()
         } else {
             chevron

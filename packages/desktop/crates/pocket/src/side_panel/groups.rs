@@ -75,7 +75,7 @@ impl Entry {
 }
 
 fn matches(row: &Row, query: &str) -> bool {
-    format!("{} {} {}", row.title, row.branch, row.agent).to_lowercase().contains(query)
+    query.is_empty() || format!("{} {} {}", row.title, row.branch, row.agent).to_lowercase().contains(query)
 }
 
 /// `rows` under their groups' heads, pinned first in each: only those `query` matches, and none of a group with none.

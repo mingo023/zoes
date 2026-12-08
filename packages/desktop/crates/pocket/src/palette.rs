@@ -578,7 +578,7 @@ impl Desktop {
         if let Some(entry) = self.handoff_entry(cx).filter(|e| matches(words, &[&e.title])) {
             actions.push(entry);
         }
-        if cfg!(target_os = "macos") && self.local_explore_root(cx).is_some() && matches(words, &["Open worktree in…"]) {
+        if self.opens_in(cx).is_some() && matches(words, &["Open worktree in…"]) {
             actions.push(Entry { pick: Pick::OpenIn, lead: Lead::Icon("folder"), title: "Open worktree in…".into(), detail: String::new() });
         }
         let groups = match q {
