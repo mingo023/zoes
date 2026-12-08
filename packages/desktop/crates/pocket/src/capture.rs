@@ -765,16 +765,19 @@ const STEPS: [(&str, Step); 447] = [
         d.show_panel(workspace::Panel::Sessions, cx);
     }),
     // The side panel beside the panes: every session of the project, grouped by status.
-    ("side-panel", |d, _, cx| {
+    ("side-panel", |d, window, cx| {
+        session(d, window, cx);
         d.side_panel.show(store::SideTab::Sessions, true);
         cx.notify();
     }),
     ("side-panel-search", |d, window, cx| {
+        session(d, window, cx);
         d.side_panel.show(store::SideTab::Sessions, true);
         d.side_panel.seek("fix", window, cx);
     }),
     // Three servers listening under the project's worktrees, as pocketd's `ports.list` would say.
-    ("side-panel-ports", |d, _, cx| {
+    ("side-panel-ports", |d, window, cx| {
+        session(d, window, cx);
         let trees = d.project_trees();
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |t| t.as_secs() as i64);
         let ports = [("pnpm start", 8081, 2 * 3600 + 14 * 60), ("pnpm storybook", 6006, 38 * 60), ("node mock/server.js", 4000, 5 * 60)];
@@ -794,7 +797,8 @@ const STEPS: [(&str, Step); 447] = [
         d.side_panel.show(store::SideTab::Ports, true);
         cx.notify();
     }),
-    ("side-panel-ports-empty", |d, _, cx| {
+    ("side-panel-ports-empty", |d, window, cx| {
+        session(d, window, cx);
         d.agents.ports.clear();
         d.side_panel.show(store::SideTab::Ports, true);
         cx.notify();
@@ -802,6 +806,7 @@ const STEPS: [(&str, Step); 447] = [
     ("open-worktree-in", |d, window, cx| d.open_worktree_in(&crate::actions::OpenWorktreeIn, window, cx)),
     // A right-click on the side panel's first row, which holds the session on screen.
     ("side-panel-row-menu", |d, window, cx| {
+        session(d, window, cx);
         d.side_panel.show(store::SideTab::Sessions, true);
         let Some(id) = d.session().map(str::to_string) else { return };
         let menu = crate::desktop::chrome::RowMenu::Session(id);
