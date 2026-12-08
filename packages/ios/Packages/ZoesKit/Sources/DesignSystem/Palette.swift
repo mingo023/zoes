@@ -58,6 +58,8 @@ public enum Palette {
     public static let waiting = Token(0xAD5700FF, 0xFFB224FF)
     public static let success = Token(0x2B9A66FF, 0x30A46CFF)
     public static let failed = Token(0xCD2B31FF, 0xE5484DFF)
+    /// A bot at work: the desktop's `WORKING`, on its antenna and in its status word.
+    public static let working = Token(0xCC4E00FF, 0xF76B15FF)
     /// The band of light crossing a working label.
     public static let shimmer = Token(0xFFFFFFFF, 0xFFFFFFFF)
 

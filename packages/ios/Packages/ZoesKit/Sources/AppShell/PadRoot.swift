@@ -56,6 +56,7 @@ struct PadRoot: View {
                         }
                     }
                 }
+                .environment(\.pairedHosts, app.hosts)
                 .environment(\.showInDetail, ShowInDetail(owner: navigator) { navigator.setPath([$0], for: navigator.tab) })
                 .navigationSplitViewColumnWidth(min: 320, ideal: 380)
         } detail: {

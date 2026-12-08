@@ -53,6 +53,12 @@ struct BotsTests {
         #expect(Caps.botsV2 == "bots.v2")
     }
 
+    @Test("the phone asks for the bot list and the board, which tells who filed a ticket")
+    func phoneCaps() {
+        #expect(Caps.board == "board.v1")
+        #expect(Caps.phone.contains(Caps.botsV2) && Caps.phone.contains(Caps.board))
+    }
+
     /// A bot.update decodes only the patch fields it was sent, and encodes back to the same JSON.
     @Test("a bot.update keeps only the patch fields it was sent")
     func botUpdate() throws {

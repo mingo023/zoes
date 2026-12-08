@@ -117,7 +117,11 @@ public struct RootView: View {
 
     private func dropClosedChats() {
         guard let selected, selected.agentsListed else { return }
-        navigator.dropClosedChats(listed: Set(selected.sessions.sessions.keys))
+        // Another Mac's chat, such as one of its bots, is kept until that Mac has listed its sessions.
+        navigator.dropClosedChats { mac, agentId in
+            guard let host = app.host(mac: mac) else { return true }
+            return host.agentsListed && host.sessions.sessions[agentId] == nil
+        }
     }
 
     private var resolvedLayout: Layout {

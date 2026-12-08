@@ -150,7 +150,7 @@ struct MascotLook: Equatable {
         CGAffineTransform(translationX: c.x, y: c.y).rotated(by: degrees * .pi / 180).translatedBy(x: -c.x, y: -c.y)
     }
 
-    private nonisolated static let bodyPath: Path = {
+    nonisolated static let bodyPath: Path = {
         var p = Path()
         p.move(to: CGPoint(x: 26, y: 130))
         p.addCurve(to: CGPoint(x: 104, y: 46), control1: CGPoint(x: 26, y: 78), control2: CGPoint(x: 60, y: 46))

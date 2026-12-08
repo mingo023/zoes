@@ -31,6 +31,7 @@ struct HomeView: View {
     @State private var making: Making?
     @State private var toast: Toast?
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.pairedHosts) private var pairedHosts
 
     init(host: HostModel, mac: String, only: String? = nil, open: ((Route) -> Void)? = nil, projects: Bool = true, scope: Scope = .all,
          swiped: Set<String> = []) {
@@ -98,6 +99,7 @@ struct HomeView: View {
             ChoiceMenu(icon: .more, label: "Options") {
                 Section("Sessions") { ChoiceButtons(sortChoices) }
                 ChoiceButtons(automationChoices)
+                ChoiceButtons(botChoices)
             }
             CircleButton(.plus, label: "New Session") { making = .session(project: scopeProject, place: nil) }
         }
@@ -172,6 +174,14 @@ struct HomeView: View {
         // A link inside a Menu doesn't push onto the stack.
         guard only == nil, let open, host.workspace.automations != nil else { return [] }
         return [Choice(title: "Automations", icon: .automation) { open(.automations(mac: mac)) }]
+    }
+
+    /// Bots wait on you across every paired Mac, so the count reads them all.
+    var botChoices: [Choice] {
+        guard only == nil, let open, host.bots.listed else { return [] }
+        let now = Int(Date().timeIntervalSince1970 * 1000)
+        let waiting = BotListing.waiting((pairedHosts.isEmpty ? [host] : pairedHosts).map { $0.botSource() }, now: now)
+        return [Choice(title: "Bots", icon: .bot, detail: BotListing.needsYou(waiting)) { open(.bots(mac: mac)) }]
     }
 
     func projectChoices(_ section: HomeList.Section, newSession: Bool) -> [Choice] {

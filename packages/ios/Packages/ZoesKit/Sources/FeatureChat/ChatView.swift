@@ -47,9 +47,11 @@ private struct HostedChat: View {
 
     var body: some View {
         let cwd = store.summary?.cwd
+        let bot = store.summary.flatMap { host.bots.bot(terminal: $0.terminalId) }
         ChatScreen(
             store: store, machine: host.name, host: host, openAgent: { open(.subAgent(mac: mac, agentId: agentId, callId: $0)) },
-            openLink: { follow($0, in: store) }, git: changes ?? cwd.flatMap(host.git.existingChanges), more: cwd.map(more) ?? [])
+            openLink: { follow($0, in: store) }, git: changes ?? cwd.flatMap(host.git.existingChanges),
+            more: bot.map(botMenu) ?? cwd.map(more) ?? [], title: bot?.name)
         .task(id: cwd) {
             guard let cwd else {
                 changes = nil
@@ -71,6 +73,11 @@ private struct HostedChat: View {
             let at = ask.cwd.flatMap(host.workspace.place(of:))
             open(.newSession(mac: mac, project: at?.project, place: at?.tree, prompt: ask.prompt))
         }
+    }
+
+    /// A bot's home chat is its own folder, not a worktree, so its menu is the bot's. Activity, Wakes and Soul aren't on the phone.
+    private func botMenu(_ bot: BotInfo) -> [ChatMenuItem] {
+        [ChatMenuItem(title: "Memory", icon: .history) { open(.botMemory(mac: mac, botId: bot.id)) }]
     }
 
     private func more(_ cwd: String) -> [ChatMenuItem] {

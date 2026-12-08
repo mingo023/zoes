@@ -19,6 +19,14 @@ struct RouteTests {
         #expect(prompt == "Fix the build")
     }
 
+    @Test("the bot screens belong to a Mac and to no tree, and survive being saved with the stack")
+    func bots() throws {
+        for route in [Route.bots(mac: "m1"), .botMemory(mac: "m1", botId: "b1")] {
+            #expect(route.mac == "m1" && route.tree == nil)
+            #expect(try JSONDecoder().decode(Route.self, from: JSONEncoder().encode(route)) == route)
+        }
+    }
+
     @Test("a route names the tree it is about, and none for a Mac-wide screen or a chat")
     func tree() {
         #expect(Route.worktree(mac: "m1", path: "/r/wt").tree == "/r/wt")

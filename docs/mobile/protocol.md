@@ -353,6 +353,10 @@ With `front.v1`, `agent.view {id, agentIds, front?:bool}` says so outright, so l
 
 `ActivityAttributes` type name `MacActivity`: `{mac, macName}`; `ContentState = {working, needsYou, unseen, top?:{slot, status, sinceUnix, verb?, subject?, answerable, request?}}`. `slot` = agent id; `sinceUnix` = Unix seconds as a Double (ActivityKit decodes `Date` from 2001). pocketd sends `update` priority 5 coalesced to ≤1 per 15 s, priority 10 on entering or leaving Needs you or on Failed, a heartbeat every 4 min for as long as the activity lives (a long Needs you or the idle minutes before `end` would otherwise pass the stale date and read as offline), `stale-date = now+300`, and `end` with `dismissal-date = now+900` ten minutes after nothing works or needs you. With a `start` handle and no live activity, entering Needs you sends `event:"start"` with `input-push-token:1`.
 
+## bots.v2 and board.v1 on the phone
+
+The phone offers `bots.v2` and `board.v1` in its hello. pocketd then sends an owner's phone `bot.list` on hello and on each change, and `board` whole on each change; no new verb is added. The phone reads `bot.list` for the Bots screen (the face is `avatar` as `face:<eyes>:<tone>`), asks `bot.memory {botId}` for a bot's facts and `bot.memory.undo {botId, entryId}` to take back its latest change; pocketd pushes `bot.memory` again after each change to a connection that asked, so the phone asks again after every hello. It sends `bot.open {botId}` for a bot with no home chat yet. From `board` it keeps only `agentId → filedByName`, so a session whose ticket a bot filed reads "via <bot>" in Up next. `bot.memory.undo` is final (the change and, for a fact just saved, the fact are gone), so the phone holds each Undo for 5 s behind a toast and only then sends it.
+
 ## Deep links
 
 `anywhere://pair?v=1&h=…&c=…&n=…` (pairing, unchanged), `anywhere://mac/<serverId>`, `anywhere://mac/<serverId>/agent/<agentId>`.

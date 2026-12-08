@@ -35,7 +35,7 @@ struct UpNextSections: View {
     }
 
     private func meta(_ session: SessionModel) -> [MetaLine.Part] {
-        places.meta(session.id, pinned: session.summary.pinned == true)
+        places.meta(session.id, pinned: session.summary.pinned == true) + (host.bots.filedBy[session.id].map { [.text("via \($0)")] } ?? [])
     }
 }
 

@@ -169,11 +169,22 @@ struct NavigatorTests {
         nav.sessionsPath = [.project(mac: "mbp", path: "/p"), .chat(mac: "mbp", agentId: "gone"), .file(mac: "mbp", tree: "/p", path: "a.rs")]
         let back = Navigator()
         back.restore(try #require(nav.encoded()), macs: [online])
-        back.dropClosedChats(listed: ["kept"])
+        back.dropClosedChats { _, agentId in agentId != "kept" }
         #expect(back.sessionsPath == [.project(mac: "mbp", path: "/p")])
         back.sessionsPath = [.chat(mac: "mbp", agentId: "new")]
-        back.dropClosedChats(listed: [])
+        back.dropClosedChats { _, _ in true }
         #expect(back.sessionsPath == [.chat(mac: "mbp", agentId: "new")], "only the restored place is checked")
+    }
+
+    @Test("a restored chat on another Mac is judged by that Mac, not the selected one")
+    func restoredRemoteChat() throws {
+        let nav = Navigator()
+        nav.select(mac: "d1")
+        nav.sessionsPath = [.bots(mac: "mbp"), .chat(mac: "studio", agentId: "home")]
+        let back = Navigator()
+        back.restore(try #require(nav.encoded()), macs: [online])
+        back.dropClosedChats { mac, _ in mac == "mbp" }
+        #expect(back.sessionsPath == [.bots(mac: "mbp"), .chat(mac: "studio", agentId: "home")])
     }
 
     @Test("a Mac is found by its device id before it has said hello")

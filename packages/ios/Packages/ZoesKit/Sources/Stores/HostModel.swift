@@ -35,6 +35,7 @@ public final class HostModel: Identifiable {
     public let github: GitHubStore
     public let files: FilesStore
     public let push: PushStore
+    public let bots: BotsStore
     /// One per chat on a stack, keyed by agent id; a chat's store goes once its session closes, or once it is among
     /// the oldest of the chats whose screens were popped past `retainedChats`.
     @ObservationIgnored public private(set) var chats: [String: ChatStore] = [:]
@@ -67,6 +68,7 @@ public final class HostModel: Identifiable {
         github = GitHubStore(connection: connection, macName: credentials.macName)
         files = FilesStore(connection: connection, macName: credentials.macName)
         push = PushStore(connection: connection)
+        bots = BotsStore(connection: connection)
         workspace.onStart = { [weak self] creation in
             guard let self else { return }
             for chat in chats.values { chat.started(prompt: creation.plan?.spec.prompt) }
@@ -176,7 +178,7 @@ public final class HostModel: Identifiable {
     }
 
     private var stores: [any HostStore] {
-        [sessions, workspace, terminals, git, github, files, push] + Array(chats.values)
+        [sessions, workspace, terminals, git, github, files, push, bots] + Array(chats.values)
     }
 
     /// Hands a batch of events to the stores, in order.
@@ -213,7 +215,7 @@ public final class HostModel: Identifiable {
             hostState = changed.host
             taken = true
         }
-        for store in [sessions, workspace, terminals, git, github, files, push] as [any HostStore] {
+        for store in [sessions, workspace, terminals, git, github, files, push, bots] as [any HostStore] {
             taken = store.apply(message) || taken
         }
         if let agentId = message.agentId {
