@@ -121,6 +121,7 @@ impl Desktop {
             changed: self.repo(cx).map_or(0, |r| r.files.len()),
             pr: pr.map(|pr| (glyph(pr).1, pr_wants_you(pr))),
             washed: self.wash().is_some(),
+            unwashing: self.unwashing(cx),
         };
         self.sidebar.read(cx).panel_rail.clone().update(cx, |r, cx| r.set(frame, cx));
     }
@@ -195,7 +196,9 @@ fn panel_chrome(f: &PanelFrame, body: Option<AnyElement>, cx: &mut Context<Panel
         .children(body)
         // Deferred so the handle paints over the page it straddles.
         .children(seam.map(deferred))
-        .on_drag_move(cx.listener(|_, e: &DragMoveEvent<PanelEdge>, _, cx| cx.emit(PanelEvent::Drag(f32::from(e.bounds.right() - e.event.position.x)))))
+        .on_drag_move(
+            cx.listener(|_, e: &DragMoveEvent<PanelEdge>, _, cx| cx.emit(PanelEvent::Drag(f32::from(e.bounds.right() - e.event.position.x) - GAP / 2.))),
+        )
 }
 
 /// The right-hand panel, empty once collapsed; a drag that collapses it can still bring it back.
@@ -242,6 +245,7 @@ pub(crate) struct PanelRailFrame {
     changed: usize,
     pr: Option<(Token, bool)>,
     washed: bool,
+    unwashing: Option<u64>,
 }
 
 /// The rail at the window's right edge: an icon per side, each opening the panel on it or closing it when shown.
@@ -277,7 +281,16 @@ impl Render for PanelRail {
                 .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(PanelRailEvent::Pick(side))))
         });
         root.child(
-            drag_area(div().when(!f.washed, |d| d.bg(nav_fill())))
+            drag_area(div().relative())
+                .when(!f.washed, |d| {
+                    let fill = div().absolute().inset_0().bg(nav_fill());
+                    d.child(match f.unwashing {
+                        Some(n) => {
+                            fill.with_animation(("panel-rail-unwash", n as usize), crate::spaces::wash::wash_fade(), |d, t| d.opacity(t)).into_any_element()
+                        }
+                        None => fill.into_any_element(),
+                    })
+                })
                 .w(px(RAIL_WIDTH))
                 .flex_none()
                 .h_full()
