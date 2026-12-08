@@ -288,6 +288,7 @@ themed! {
     pub COMPOSER_SURFACE "composer.surface" = Token::new(0xffffffff, 0x1f1f1fff).glass(0x08);
     /// The PR panel's cards and bars: white in light, barely lifted off the glass in dark.
     pub CARD "card" = Token::new(0xffffffff, 0xebebeb0b);
+    /// The PR panel's merge card, a step above `CARD`.
     pub CARD_RAISED "card.raised" = Token::new(0xffffffff, 0xebebeb0d);
     /// `SURFACE` with nothing showing through: Activity's cards.
     pub SURFACE_SOLID "surface.solid" = Token::new(0xffffffff, 0x141414ff);
