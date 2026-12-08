@@ -111,7 +111,7 @@ impl Explorer {
 
     /// `tree` with the previewed file beside it, or slid over it while the panel is narrow.
     pub(super) fn with_preview(&mut self, tree: Stateful<Div>, cx: &mut Context<Self>) -> Stateful<Div> {
-        let measure = layout::measure(cx, |this: &mut Self, width| this.preview.measure(width));
+        let measure = layout::measure(cx, |this: &mut Self, width, _| this.preview.measure(width));
         let panel = div().id("explore-panel").relative().flex_1().min_h_0().flex().child(measure);
         let (mode, width) = (self.preview.mode, self.preview.width);
         let detail = self.detail(cx);

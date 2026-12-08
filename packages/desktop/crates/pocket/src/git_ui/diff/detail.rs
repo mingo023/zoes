@@ -50,12 +50,12 @@ pub(crate) fn crumbs(path: &str) -> (Vec<&str>, &str) {
 }
 
 /// A panel's width, measured as it lays out; `on` is told each time and returns whether the change needs a redraw.
-pub(crate) fn measure<V: 'static>(cx: &mut Context<V>, on: impl Fn(&mut V, f32) -> bool + 'static) -> impl IntoElement {
+pub(crate) fn measure<V: 'static>(cx: &mut Context<V>, on: impl Fn(&mut V, f32, &mut Context<V>) -> bool + 'static) -> impl IntoElement {
     let this = cx.weak_entity();
     canvas(
         move |b, _, cx| {
             this.update(cx, |v, cx| {
-                if on(v, f32::from(b.size.width)) {
+                if on(v, f32::from(b.size.width), cx) {
                     crate::region::notify_after_draw(cx);
                 }
             })

@@ -750,7 +750,7 @@ impl Render for DiffPane {
             }
         };
         let measure = bar.is_some().then(|| {
-            detail::measure(cx, |p: &mut Self, width| {
+            detail::measure(cx, |p: &mut Self, width, _| {
                 let mode = detail::mode(width);
                 let changed = mode != p.mode;
                 p.fit(p.pref, mode);
