@@ -12,11 +12,13 @@ use theme::*;
 use workspace::tree::Tree;
 use workspace::{Doc, Tab, Workspace};
 
-/// What a top tab says: the tab it is named after, and the tab its second line names. A workspace holding a terminal is named after the focused one, else its first, even behind another tab; without one, a focused doc leads in a split and the first other tab shown follows.
-pub(crate) fn copy(t: &Tree<Tab>) -> (Option<&Tab>, Option<&Tab>) {
+/// What a top tab says: the tab it is named after, and the tab its second line names. A workspace holding a terminal is named after the focused one, else its first, even behind another tab, and an agent's goes before a plain shell; without one, a focused doc leads in a split and the first other tab shown follows.
+pub(crate) fn copy(t: &Tree<Tab>, is_agent: impl Fn(&str) -> bool) -> (Option<&Tab>, Option<&Tab>) {
     let focused = t.focused().active();
     let term = |tab: &&Tab| matches!(tab, Tab::Term(_));
-    if let Some(tab) = focused.filter(term).or_else(|| t.panes().into_iter().flat_map(|p| p.tabs.iter()).find(term)) {
+    let agent = |tab: &&Tab| matches!(tab, Tab::Term(id) if is_agent(id));
+    let all = || t.panes().into_iter().flat_map(|p| p.tabs.iter());
+    if let Some(tab) = focused.filter(agent).or_else(|| all().find(agent)).or_else(|| focused.filter(term)).or_else(|| all().find(term)) {
         return (Some(tab), None);
     }
     let shown: Vec<&Tab> = t.panes().into_iter().filter_map(|p| p.active()).collect();
@@ -40,7 +42,7 @@ impl Desktop {
     }
 
     fn top_face(&self, w: &Workspace, i: usize, t: &Tree<Tab>, cx: &App) -> Face {
-        let (head, meta) = copy(t);
+        let (head, meta) = copy(t, |id| self.summary(id).is_some());
         let agent = [head, meta].into_iter().flatten().find_map(|tab| match tab {
             Tab::Term(id) => self.summary(id),
             _ => None,
@@ -79,7 +81,7 @@ impl Desktop {
 
     /// The agent a top tab is named after.
     fn top_agent(&self, t: &Tree<Tab>) -> Option<&Summary> {
-        match copy(t).0 {
+        match copy(t, |id| self.summary(id).is_some()).0 {
             Some(Tab::Term(id)) => self.summary(id),
             _ => None,
         }
@@ -158,34 +160,46 @@ mod tests {
     #[test]
     fn a_lone_pane_is_named_after_what_it_shows() {
         let t = Tree::lone(0, term("a"));
-        assert_eq!(copy(&t), (Some(&term("a")), None));
+        assert_eq!(copy(&t, |_| false), (Some(&term("a")), None));
     }
 
     #[test]
     fn a_workspace_is_named_after_its_terminal_even_when_a_file_is_focused() {
         let mut t = Tree::lone(0, term("a"));
         t.split(0, Edge::Right, file("/x.md"));
-        assert_eq!(copy(&t), (Some(&term("a")), None));
+        assert_eq!(copy(&t, |_| false), (Some(&term("a")), None));
     }
 
     #[test]
     fn a_terminal_behind_another_tab_still_names_the_workspace() {
         let mut t = Tree::lone(0, term("a"));
         t.push(0, file("/x.md"));
-        assert_eq!(copy(&t), (Some(&term("a")), None));
+        assert_eq!(copy(&t, |_| false), (Some(&term("a")), None));
     }
 
     #[test]
     fn of_several_terminals_the_focused_one_names_the_workspace() {
         let mut t = Tree::lone(0, term("a"));
         t.split(0, Edge::Right, term("b"));
-        assert_eq!(copy(&t), (Some(&term("b")), None));
+        assert_eq!(copy(&t, |_| false), (Some(&term("b")), None));
     }
 
     #[test]
     fn without_a_terminal_a_focused_file_leads_and_the_other_tab_follows() {
         let mut t = Tree::lone(0, Tab::Web(1));
         t.split(0, Edge::Right, file("/x.md"));
-        assert_eq!(copy(&t), (Some(&file("/x.md")), Some(&Tab::Web(1))));
+        assert_eq!(copy(&t, |_| false), (Some(&file("/x.md")), Some(&Tab::Web(1))));
+    }
+
+    #[test]
+    fn a_shell_never_names_a_workspace_that_holds_a_chat() {
+        let is_agent = |id: &str| id == "chat";
+        let mut t = Tree::lone(0, term("chat"));
+        t.push(0, term("zsh"));
+        assert_eq!(copy(&t, is_agent), (Some(&term("chat")), None));
+        let mut t = Tree::lone(0, term("zsh"));
+        t.split(0, Edge::Right, term("chat"));
+        t.focus(0);
+        assert_eq!(copy(&t, is_agent), (Some(&term("chat")), None));
     }
 }
