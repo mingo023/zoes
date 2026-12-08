@@ -38,7 +38,7 @@ pub(crate) fn aim(layout: &[(PaneId, Rect)], (x, y): (f32, f32), from: PaneId, t
 /// How much of a pane's width, from each side, splits it when a tab drops there.
 const EDGE: f32 = 0.24;
 
-/// The side of pane `r` whose outer part of the body `(x, y)` is in; `None` in the middle, or when the pane is too small to split.
+/// The side of pane `r` whose outer part `x` is in; `None` in the middle, or when the pane is too small to split.
 fn zone(r: Rect, (x, _): (f32, f32)) -> Option<Edge> {
     let fx = (x - r.x) / r.w;
     let edge = match fx {
@@ -132,12 +132,12 @@ mod tests {
     }
 
     #[test]
-    fn near_a_pane_edge_a_tab_splits_that_way_and_in_the_middle_joins_the_pane() {
+    fn near_a_pane_side_a_tab_splits_that_way_and_elsewhere_joins_the_pane() {
         let (layout, slots) = two();
         assert_eq!(aim(&layout, (820., 220.), 0, 3, 820., &slots), split(1, Edge::Left));
         assert_eq!(aim(&layout, (1580., 220.), 0, 3, 1580., &slots), split(1, Edge::Right));
-        assert_eq!(aim(&layout, (1100., 50.), 0, 3, 1100., &slots), split(1, Edge::Top));
-        assert_eq!(aim(&layout, (1100., 390.), 0, 3, 1100., &slots), split(1, Edge::Bottom));
+        assert_eq!(aim(&layout, (1100., 50.), 0, 3, 1100., &slots), at(1, 2));
+        assert_eq!(aim(&layout, (1100., 390.), 0, 3, 1100., &slots), at(1, 2));
         assert_eq!(aim(&layout, (1100., 220.), 0, 3, 1100., &slots), at(1, 2));
     }
 

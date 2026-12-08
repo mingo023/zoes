@@ -8,9 +8,13 @@ use theme::*;
 use workspace::tree::Tree;
 use workspace::{Doc, Tab, Workspace};
 
-/// What a top tab says: the tab it is named after, and the tab its second line names. In a split, a focused doc leads and the first terminal shown follows; otherwise the focused terminal, else the first shown, leads and the first doc shown follows.
+/// What a top tab says: the tab it is named after, and the tab its second line names. A workspace holding a terminal is named after the focused one, else its first, even behind another tab; without one, a focused doc leads in a split and the first other tab shown follows.
 pub(crate) fn copy(t: &Tree<Tab>) -> (Option<&Tab>, Option<&Tab>) {
     let focused = t.focused().active();
+    let term = |tab: &&Tab| matches!(tab, Tab::Term(_));
+    if let Some(tab) = focused.filter(term).or_else(|| t.panes().into_iter().flat_map(|p| p.tabs.iter()).find(term)) {
+        return (Some(tab), None);
+    }
     let shown: Vec<&Tab> = t.panes().into_iter().filter_map(|p| p.active()).collect();
     if shown.len() < 2 {
         return (focused, None);
@@ -28,7 +32,24 @@ impl Desktop {
         let w = &self.workspaces.read(cx)[tree];
         let (at, closable) = (w.at, !w.others.is_empty());
         let tabs = w.tops().into_iter().enumerate().map(|(i, t)| self.top_face(w, i, t, cx)).collect();
-        BarFrame { at, closable, tabs, pad, toggle, open_in: self.open_in_button(cx) }
+        BarFrame { at, closable, tabs, pad, toggle, open_in: self.open_in_button(cx), pills: self.bar_pills(tree, cx) }
+    }
+
+    /// The worktree's branch and its PR, at the bar's right end.
+    fn bar_pills(&self, tree: &str, cx: &App) -> Vec<AnyElement> {
+        let pill = |id: &'static str| div().id(id).h(px(26.)).px(px(10.)).flex().flex_none().items_center().gap(px(6.)).rounded(px(7.)).bg(FILL_1);
+        let branch = self.repo(cx).map(|r| {
+            pill("bar-branch")
+                .max_w(px(240.))
+                .child(icon("branch", 12., TEXT_3))
+                .child(div().min_w_0().truncate().text_size(px(12.)).text_color(TEXT_2).child(r.branch.clone()))
+                .into_any_element()
+        });
+        let pr = self.prs.get(tree).map(|pr| {
+            let color = self.pr_verdict(tree, pr, cx).0;
+            pill("bar-pr").child(ui::dot(6., color)).child(crate::git_ui::pull_requests::chip("bar-pr-chip", pr, TEXT_2)).into_any_element()
+        });
+        branch.into_iter().chain(pr).collect()
     }
 
     fn top_face(&self, w: &Workspace, i: usize, t: &Tree<Tab>, cx: &App) -> Face {
@@ -53,6 +74,10 @@ impl Desktop {
         let italic = matches!(head, Some(Tab::Doc(d)) if w.preview.as_ref() == Some(d));
         let meta = match (meta, head) {
             (Some(m), _) => self.tab_text(m, cx),
+            (None, Some(h @ Tab::Term(_))) => match self.repo(cx) {
+                Some(r) => format!("{} · {}", self.tab_kind(h, cx), r.branch),
+                None => self.tab_kind(h, cx),
+            },
             _ if panes > 1 => format!("{panes} panes"),
             (None, Some(h)) => self.tab_kind(h, cx),
             (None, None) => String::new(),
@@ -117,24 +142,30 @@ mod tests {
     }
 
     #[test]
-    fn in_a_split_a_focused_file_leads_and_the_terminal_follows() {
+    fn a_workspace_is_named_after_its_terminal_even_when_a_file_is_focused() {
         let mut t = Tree::lone(0, term("a"));
         t.split(0, Edge::Right, file("/x.md"));
-        assert_eq!(copy(&t), (Some(&file("/x.md")), Some(&term("a"))));
+        assert_eq!(copy(&t), (Some(&term("a")), None));
     }
 
     #[test]
-    fn in_a_split_with_the_terminal_focused_it_leads_and_the_file_follows() {
+    fn a_terminal_behind_another_tab_still_names_the_workspace() {
         let mut t = Tree::lone(0, term("a"));
-        t.split(0, Edge::Right, file("/x.md"));
-        t.focus(0);
-        assert_eq!(copy(&t), (Some(&term("a")), Some(&file("/x.md"))));
+        t.push(0, file("/x.md"));
+        assert_eq!(copy(&t), (Some(&term("a")), None));
     }
 
     #[test]
-    fn a_split_of_one_kind_leads_with_the_focus_and_counts_its_panes() {
+    fn of_several_terminals_the_focused_one_names_the_workspace() {
         let mut t = Tree::lone(0, term("a"));
         t.split(0, Edge::Right, term("b"));
         assert_eq!(copy(&t), (Some(&term("b")), None));
+    }
+
+    #[test]
+    fn without_a_terminal_a_focused_file_leads_and_the_other_tab_follows() {
+        let mut t = Tree::lone(0, Tab::Web(1));
+        t.split(0, Edge::Right, file("/x.md"));
+        assert_eq!(copy(&t), (Some(&file("/x.md")), Some(&Tab::Web(1))));
     }
 }

@@ -52,12 +52,7 @@ impl Desktop {
                 Kind::File { path: path.clone(), text: text(), totals, unsaved }
             }
             Tab::Term(term) => match self.summary(term) {
-                Some(a) => Kind::Agent {
-                    agent: a.id.clone(),
-                    provider: a.provider.clone(),
-                    name: self.agent_name(&a.provider),
-                    state: Status::of(a).map(|s| state(s, 0, 0)),
-                },
+                Some(a) => Kind::Agent { agent: a.id.clone(), provider: a.provider.clone(), name: text(), state: Status::of(a).map(|s| state(s, 0, 0)) },
                 None => {
                     let mark = match self.terminals.read(cx).sessions.get(term) {
                         Some(s) if s.failed() => Mark::Failed,

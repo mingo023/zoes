@@ -1,6 +1,6 @@
 use super::tab_face::Lead;
 use super::top_bar::Face;
-use super::{Head, Panels, PanelsEvent, head};
+use super::{Panels, PanelsEvent};
 use crate::desktop::Desktop;
 use crate::desktop::chrome::{Overlay, observe_banner};
 use crate::explorer::preview::relative;
@@ -13,7 +13,7 @@ use workspace::{Doc, Panel, Place, Tab};
 pub(crate) struct Frame {
     pub(super) tree: String,
     pub(super) bar: BarFrame,
-    /// What a washed space fills the framed pane area with; the area is otherwise as it always was.
+    /// What a washed space fills the framed pane area with.
     pub(super) fill: Option<Hsla>,
     pub(super) banner: Option<Div>,
     pub(super) ghost: Option<Lead>,
@@ -36,6 +36,7 @@ pub(crate) struct BarFrame {
     pub(super) pad: f32,
     pub(super) toggle: Option<Stateful<Div>>,
     pub(super) open_in: Option<Entity<OpenIn>>,
+    pub(super) pills: Vec<AnyElement>,
 }
 
 pub(crate) type Press = Box<dyn Fn(&MouseDownEvent, &mut Window, &mut App)>;
@@ -43,7 +44,6 @@ pub(crate) type Press = Box<dyn Fn(&MouseDownEvent, &mut Window, &mut App)>;
 pub(crate) struct Dress {
     pub(super) body: Body,
     pub(super) tabs: Vec<TabFace>,
-    pub(super) title: String,
     pub(super) arriving: Option<String>,
     /// Focuses the pane before the press reaches what is under it.
     pub(super) press: Press,
@@ -124,21 +124,14 @@ impl Desktop {
 
     fn dress(&mut self, tree: &str, pane: &Pane<Tab>, window: &mut Window, cx: &mut Context<Self>) -> Dress {
         let p = pane.id;
-        let (focused, shape) = {
-            let t = &self.workspaces.read(cx)[tree].tree;
-            (t.focused == p, head(t, p))
-        };
-        let (tabs, title) = match shape {
-            Head::Bare => (Vec::new(), String::new()),
-            Head::Title => (Vec::new(), pane.active().map(|tab| self.tab_text(tab, cx)).unwrap_or_default()),
-            Head::Tabs => (self.tab_faces(tree, pane, cx), String::new()),
-        };
+        let focused = self.workspaces.read(cx)[tree].tree.focused == p;
+        let tabs = self.tab_faces(tree, pane, cx);
         let arriving = match pane.active() {
             Some(Tab::Term(t)) => self.summary(t).map(|a| a.id.clone()),
             _ => None,
         };
         let body = self.pane_body(p, focused, pane.active().cloned(), window, cx);
-        Dress { body, tabs, title, arriving, press: Box::new(cx.listener(move |this, _: &MouseDownEvent, window, cx| this.focus_panel(p, window, cx))) }
+        Dress { body, tabs, arriving, press: Box::new(cx.listener(move |this, _: &MouseDownEvent, window, cx| this.focus_panel(p, window, cx))) }
     }
 
     fn tab_faces(&self, tree: &str, pane: &Pane<Tab>, cx: &App) -> Vec<TabFace> {
@@ -179,7 +172,7 @@ impl Desktop {
         })
     }
 
-    /// What a panel's tab shows: the entity the right-hand panel drew, now in a pane.
+    /// What a panel's tab shows.
     fn panel_body(&mut self, panel: Panel, cx: &mut Context<Self>) -> AnyElement {
         let body = match panel {
             Panel::Sessions => self.sessions_view(cx).into_any_element(),
@@ -300,10 +293,6 @@ impl Desktop {
             PanelsEvent::NewShell(place) => self.new_shell(*place, cx),
             PanelsEvent::NewChat(place) => self.new_chat_tab(*place, cx),
             PanelsEvent::NewAgent(provider, place) => self.new_agent_tab(provider, *place, cx),
-            PanelsEvent::OpenBrowser(place) => {
-                self.close_menus(cx);
-                self.open_browser_at(*place, None, window, cx);
-            }
             PanelsEvent::NewBrowser => self.new_browser(&crate::actions::NewBrowser, window, cx),
             PanelsEvent::GoToFile => self.go_to_file(&crate::actions::GoToFile, window, cx),
             PanelsEvent::Ask(prompt) => self.new_session(Some(prompt.clone()), false, window, cx),

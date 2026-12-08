@@ -677,7 +677,7 @@ impl Render for View {
 impl View {
     fn body(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         if self.list.item_count() == 0 {
-            return div().flex_1().flex().items_center().justify_center().text_size(px(14.)).text_color(TEXT_3).child("Send a message to start.");
+            return div().flex_1();
         }
         if self.scrolled.get().is_some() {
             self.seek = None;

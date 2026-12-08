@@ -60,24 +60,21 @@ impl Panels {
         };
         let mut sessions = Vec::new();
         if matches("New chat", &query) || query.is_empty() {
-            sessions.push(
-                item("tab-menu-chat".into(), icon("comment", 14., TEXT_2).into_any_element(), "New chat".into(), None, None).on_click(cx.listener(
-                    move |this, _: &ClickEvent, _, cx| {
-                        this.menu = None;
-                        cx.emit(PanelsEvent::NewChat(place));
-                    },
-                )),
-            );
+            sessions.push(item("tab-menu-chat".into(), icon("comment", 14., TEXT_2).into_any_element(), "New chat".into(), None, None).on_click(cx.listener(
+                move |this, _: &ClickEvent, _, cx| {
+                    this.menu = None;
+                    cx.emit(PanelsEvent::NewChat(place));
+                },
+            )));
         }
         for row in agents.iter().filter(|r| matches(&query, &format!("{} {}", r.name, r.hint.clone().unwrap_or_default()))) {
             let provider = row.provider;
             sessions.push(
-                item(format!("tab-menu-{provider}").into(), provider_icon(provider, 14., TEXT).into_any_element(), row.name.clone(), row.hint.clone(), None).on_click(
-                    cx.listener(move |this, _: &ClickEvent, _, cx| {
+                item(format!("tab-menu-{provider}").into(), provider_icon(provider, 14., TEXT).into_any_element(), row.name.clone(), row.hint.clone(), None)
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                         this.menu = None;
                         cx.emit(PanelsEvent::NewAgent(provider, place));
-                    }),
-                ),
+                    })),
             );
         }
         let panel_rows: Vec<Stateful<Div>> = panels

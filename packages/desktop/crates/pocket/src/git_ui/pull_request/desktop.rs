@@ -11,8 +11,8 @@ use git::github::{self, Check, Note, Pr, PrState, Thread};
 use gpui_kit::*;
 use std::time::Instant;
 use theme::{Token, provider_name};
-use workspace::{Doc, Panel};
 use workspace::tree::PaneId;
+use workspace::{Doc, Panel};
 
 impl Desktop {
     /// Opens the panel on the Pull request side.

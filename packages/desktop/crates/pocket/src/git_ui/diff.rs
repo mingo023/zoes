@@ -19,8 +19,8 @@ use std::ops::{Range, RangeInclusive};
 use std::sync::Arc;
 use theme::*;
 use ui::{self, Segment};
-use workspace::{Doc, Panel};
 use workspace::tree::PaneId;
+use workspace::{Doc, Panel};
 
 pub(crate) const NUM: f32 = 44.;
 pub(crate) const SIGN: f32 = 18.;

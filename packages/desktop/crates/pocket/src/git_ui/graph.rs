@@ -12,8 +12,8 @@ use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 use theme::*;
-use workspace::{Doc, Panel};
 use workspace::tree::Axis;
+use workspace::{Doc, Panel};
 
 const PAGE: usize = 50;
 const ROW_GROUP: &str = "graph-row";

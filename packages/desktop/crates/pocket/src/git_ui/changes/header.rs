@@ -32,7 +32,6 @@ impl Changes {
             .flex()
             .items_center()
             .gap(px(8.))
-            .child(div().flex_none().text_size(px(13.5)).font_weight(FontWeight::SEMIBOLD).child("Changes"))
             .child(div().flex_1().min_w_0().flex().items_center().gap(px(4.)).text_color(TEXT_3).child(icon("branch", 12., TEXT_3)).child(
                 div().truncate().font_family(MONO).text_size(px(12.)).child(match &self.inputs.cwd {
                     Some(tree) => {

@@ -193,11 +193,7 @@ impl Panels {
                     .child(tab)
                     .when(closable, |d| d.child(close));
                 // The slot holds the tab's place while it slides, so the strip can measure where tabs sit; deferred, the held tab draws over the rest.
-                div().w(px(224.)).min_w(px(112.)).flex_shrink(1.).h_full().child(if lifted {
-                    deferred(visual).into_any_element()
-                } else {
-                    visual.into_any_element()
-                })
+                div().flex_none().max_w(px(224.)).h_full().child(if lifted { deferred(visual).into_any_element() } else { visual.into_any_element() })
             })
             .collect();
         // As f32: Pixels orders -0 below 0, so a strip that can't scroll would show its right fade.

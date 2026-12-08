@@ -466,7 +466,8 @@ impl Desktop {
 
     /// ⌘N: a new workspace with a fresh chat in the worktree on screen, else the New session page.
     pub(crate) fn start_session_action(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let here = self.screen == crate::desktop::chrome::Screen::Sessions && self.overlay.is_none() && self.place(cx).is_some() && self.shown_create(cx).is_none();
+        let here =
+            self.screen == crate::desktop::chrome::Screen::Sessions && self.overlay.is_none() && self.place(cx).is_some() && self.shown_create(cx).is_none();
         if here {
             self.new_chat_tab(Place::Top, cx);
         } else {

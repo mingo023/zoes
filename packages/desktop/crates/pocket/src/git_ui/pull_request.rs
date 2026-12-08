@@ -173,12 +173,6 @@ pub(crate) fn resolving_text(agent: &str) -> String {
     format!("{agent} is resolving the conflict")
 }
 
-/// Whether the open PR holds something for someone to fix: a conflict, a failed check, asked-for changes or an unresolved thread, draft or not.
-pub(crate) fn pr_wants_you(pr: &Pr) -> bool {
-    pr.state == PrState::Open
-        && (pr.mergeable == Mergeable::Conflicting || pr.checks.failed > 0 || pr.review == Review::ChangesRequested || pr.unresolved().next().is_some())
-}
-
 /// What `tree`'s card says while `gh` works for it; its open composer says it instead.
 pub(crate) fn card_busy(busy: Option<&(String, &'static str)>, composing: Option<&str>, tree: &str) -> Option<&'static str> {
     busy.filter(|(t, _)| t == tree && composing != Some(tree)).map(|(_, text)| *text)
@@ -1078,7 +1072,7 @@ impl PrSide {
 mod tests {
     use super::{
         CLIP, Length, PrView, SLIDE, Ship, Status, Track, card_busy, check_rows, checks_summary, conflict_prompt, fix_prompt, fix_summary, from_commits,
-        gate_text, hunk_tail, merge_head, pr_repo, pr_wants_you, record_height, review_lines, ship, status_label, tally, to_fix, verdict,
+        gate_text, hunk_tail, merge_head, pr_repo, record_height, review_lines, ship, status_label, tally, to_fix, verdict,
     };
     use crate::git_ui::pull_requests::PrItem;
     use git::github::{Check, Checks, Comment, Gate, Mergeable, Outcome, Pr, PrState, Review, Thread};
@@ -1135,21 +1129,6 @@ mod tests {
 
     fn pr() -> Pr {
         Pr { number: 12, url: "https://github.com/acme/app/pull/12".into(), head: "aaa".into(), base: "main".into(), ..Pr::default() }
-    }
-
-    #[test]
-    fn a_pr_wants_you_for_a_conflict_a_failed_check_asked_changes_or_an_open_thread_while_it_is_open() {
-        assert!(!pr_wants_you(&pr()));
-        assert!(pr_wants_you(&Pr { mergeable: Mergeable::Conflicting, ..pr() }));
-        assert!(pr_wants_you(&Pr { checks: Checks { failed: 1, ..Checks::default() }, ..pr() }));
-        assert!(pr_wants_you(&Pr { review: Review::ChangesRequested, ..pr() }));
-        assert!(pr_wants_you(&Pr { threads: vec![thread("T1")], ..pr() }));
-        assert!(!pr_wants_you(&Pr { threads: vec![thread("T1")], state: PrState::Merged, ..pr() }));
-        assert!(pr_wants_you(&Pr { draft: true, checks: Checks { failed: 1, ..Checks::default() }, ..pr() }), "a draft's failure still wants you");
-        assert!(
-            pr_wants_you(&Pr { review: Review::ChangesRequested, checks: Checks { pending: 1, ..Checks::default() }, ..pr() }),
-            "asked-for changes while checks run"
-        );
     }
 
     fn thread(id: &str) -> Thread {

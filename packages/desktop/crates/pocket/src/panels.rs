@@ -29,7 +29,7 @@ use std::collections::HashMap;
 use std::time::Instant;
 use theme::*;
 use top_bar::TopBar;
-use workspace::tree::{Axis, Divider, Node, Pane, PaneId, Rect, Tree};
+use workspace::tree::{Axis, Divider, Node, Pane, PaneId, Rect};
 use workspace::{Doc, Place, Tab, Workspaces};
 
 #[derive(Default)]
@@ -52,7 +52,6 @@ pub(crate) enum PanelsEvent {
     NewShell(Place),
     NewChat(Place),
     NewAgent(&'static str, Place),
-    OpenBrowser(Place),
     NewBrowser,
     GoToFile,
     Ask(String),
@@ -287,7 +286,29 @@ impl Panels {
             .flex_col()
             .when(!see_through(), |d| d.bg(SURFACE_SUNKEN))
             .child(bar)
-            .child(div().relative().flex_1().min_h_0().ml(px(8.)).mr(px(8.)).mb(px(8.)).flex().child(measure).child(div().size_full().flex().overflow_hidden().when_some(fill, |d, fill| d.bg(fill)).border_1().border_color(SEPARATOR).rounded(px(crate::spaces::wash::CARD_RADIUS)).child(body)).children(marks))
+            .child(
+                div()
+                    .relative()
+                    .flex_1()
+                    .min_h_0()
+                    .ml(px(8.))
+                    .mr(px(8.))
+                    .mb(px(8.))
+                    .flex()
+                    .child(measure)
+                    .child(
+                        div()
+                            .size_full()
+                            .flex()
+                            .overflow_hidden()
+                            .when_some(fill, |d, fill| d.bg(fill))
+                            .border_1()
+                            .border_color(SEPARATOR)
+                            .rounded(px(crate::spaces::wash::CARD_RADIUS))
+                            .child(body),
+                    )
+                    .children(marks),
+            )
             .when_some(banner, |d, banner| d.child(banner))
             .children(self.pane_marks(&tree, cx))
             .on_drag_move(
@@ -353,18 +374,14 @@ impl Panels {
     fn pane_view(&mut self, draw: &mut Drawing, tree: &str, pane: &Pane<Tab>, window: &mut Window, cx: &mut Context<Self>) -> Stateful<Div> {
         let p = pane.id;
         let Some(dress) = draw.panes.remove(&p) else { return div().id(id(format!("pane:{p}"))) };
-        let (focused, shape, split) = {
+        let (focused, split) = {
             let t = &self.workspaces.read(cx)[tree].tree;
-            (t.focused == p, head(t, p), t.panes().len() > 1)
+            (t.focused == p, t.panes().len() > 1)
         };
-        let bar = match shape {
-            Head::Bare => None,
-            Head::Title => Some(self.title_head(pane, dress.title, focused, cx)),
-            Head::Tabs => Some(self.tabs_head(draw, tree, pane, dress.tabs, split, window, cx)),
-        };
-        let bar = match (bar, dress.arriving) {
-            (Some(bar), Some(agent)) => Some(creating::arriving(&self.creates, &agent, creating::BAR, bar, window, cx)),
-            (bar, _) => bar,
+        let bar = self.tabs_head(draw, tree, pane, dress.tabs, split, window, cx);
+        let bar = match dress.arriving {
+            Some(agent) => creating::arriving(&self.creates, &agent, creating::BAR, bar, window, cx),
+            None => bar,
         };
         let body = match dress.body {
             frame::Body::Page(body) => body,
@@ -383,7 +400,7 @@ impl Panels {
             // An unfocused pane tracks no focus, so the press would bubble to the root, whose `track_focus` retakes focus from `focus_panel`.
             .when(!focused, |d| d.on_any_mouse_down(|_, window, _| window.prevent_default()))
             .when(lifted, |d| d.opacity(0.4))
-            .children(bar)
+            .child(bar)
             .child(body)
     }
 
@@ -452,8 +469,12 @@ impl Panels {
             .hover(|s| s.bg(FILL_3))
             .child(icon(if zoomed { "shrink" } else { "expand" }, 13., TEXT_2))
             .tooltip(move |window, cx| {
-                Tooltip::new(format!("{}{}", if zoomed { "Restore" } else { "Expand" }, crate::settings::hint(&crate::actions::ZoomPane, cx).map(|k| format!(" ({k})")).unwrap_or_default()))
-                    .build(window, cx)
+                Tooltip::new(format!(
+                    "{}{}",
+                    if zoomed { "Restore" } else { "Expand" },
+                    crate::settings::hint(&crate::actions::ZoomPane, cx).map(|k| format!(" ({k})")).unwrap_or_default()
+                ))
+                .build(window, cx)
             })
             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                 cx.stop_propagation();
@@ -463,46 +484,6 @@ impl Panels {
                 });
                 cx.emit(PanelsEvent::Changed);
             }))
-    }
-
-    /// A lone terminal's head in a split: a grip, a dot while focused, its title and ×.
-    fn title_head(&self, pane: &Pane<Tab>, title: String, focused: bool, cx: &mut Context<Self>) -> Div {
-        let p = pane.id;
-        let close = ui::control(div().id(("close-pane", p)))
-            .size(px(20.))
-            .flex()
-            .flex_none()
-            .items_center()
-            .justify_center()
-            .rounded(px(4.))
-            .cursor_pointer()
-            .hover(|s| s.bg(FILL_3))
-            .child(icon("x", 12., TEXT_3))
-            .tooltip(|window, cx| {
-                Tooltip::new(format!("Close Pane{}", crate::settings::hint(&crate::actions::CloseTab, cx).map(|k| format!(" ({k})")).unwrap_or_default()))
-                    .build(window, cx)
-            })
-            .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
-                cx.stop_propagation();
-                cx.emit(PanelsEvent::Close(p, 0));
-            }));
-        let head = div()
-            .id("pane-title")
-            .h(px(drop::STRIP_H))
-            .flex_1()
-            .min_w_0()
-            .flex()
-            .items_center()
-            .gap(px(6.))
-            .px(px(8.))
-            .border_b(px(1.))
-            .border_color(SEPARATOR)
-            .child(icon("grip", 14., TEXT_4))
-            .child(if focused { ui::dot(8., ACCENT) } else { div().size(px(8.)).flex_none() })
-            .child(div().flex_1().min_w_0().truncate().text_size(px(12.)).child(title))
-            .child(close);
-        // A plain div around it, as a pane's head may rise in with its agent.
-        div().flex().flex_none().child(self.pane_handle(head, p, cx))
     }
 
     /// The pane is focused before a click lands, so the browser and file search open in it.
@@ -574,27 +555,9 @@ pub(crate) fn rect(b: Bounds<Pixels>) -> Rect {
     Rect { x: b.origin.x.into(), y: b.origin.y.into(), w: b.size.width.into(), h: b.size.height.into() }
 }
 
-/// What sits atop a pane: nothing over a lone pane whose one tab is a terminal, since its top tab names it; a title over such a pane in a split, to drag it by; else its tabs.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) enum Head {
-    Bare,
-    Title,
-    Tabs,
-}
-
-pub(crate) fn head(t: &Tree<Tab>, pane: PaneId) -> Head {
-    match (t.pane(pane).map(|p| p.tabs.as_slice()), t.panes().len()) {
-        (Some([Tab::Term(_)]), 1) => Head::Bare,
-        (Some([Tab::Term(_)]), _) => Head::Title,
-        _ => Head::Tabs,
-    }
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{Head, born, growing, head};
-    use workspace::tree::{Edge, Tree};
-    use workspace::{Doc, Tab};
+    use super::{born, growing};
 
     #[test]
     fn a_split_bears_the_one_pane_it_adds_and_nothing_else_does() {
@@ -607,23 +570,5 @@ mod tests {
         assert_eq!(growing(&[0.25, 0.25, 0.5], 2, 0.), [0.5, 0.5, 0.]);
         assert_eq!(growing(&[0.25, 0.25, 0.5], 2, 0.5), [0.375, 0.375, 0.25]);
         assert_eq!(growing(&[0.25, 0.25, 0.5], 2, 1.), [0.25, 0.25, 0.5]);
-    }
-
-    #[test]
-    fn a_lone_terminal_has_no_head_and_a_title_in_a_split() {
-        let mut t = Tree::lone(0, Tab::Term("a".into()));
-        assert_eq!(head(&t, 0), Head::Bare);
-        let b = t.split(0, Edge::Right, Tab::Term("b".into())).unwrap();
-        assert_eq!((head(&t, 0), head(&t, b)), (Head::Title, Head::Title));
-    }
-
-    #[test]
-    fn a_pane_with_docs_or_several_tabs_shows_its_tabs() {
-        let mut t = Tree::lone(0, Tab::Term("a".into()));
-        t.push(0, Tab::Term("b".into()));
-        assert_eq!(head(&t, 0), Head::Tabs);
-        let d = t.split(0, Edge::Right, Tab::Doc(Doc::File("/x".into()))).unwrap();
-        assert_eq!(head(&t, d), Head::Tabs);
-        assert_eq!(head(&Tree::default(), 0), Head::Tabs);
     }
 }

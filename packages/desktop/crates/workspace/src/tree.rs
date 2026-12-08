@@ -579,11 +579,11 @@ impl<T> Tree<T> {
         }
     }
 
-    /// Zooms the focused pane, or unzooms; a lone pane has nothing to zoom over.
+    /// Zooms the focused pane over the window, or unzooms.
     pub fn toggle_zoom(&mut self) {
         self.zoomed = match self.zoomed {
-            None if self.panes().len() > 1 => Some(self.focused),
-            _ => None,
+            None => Some(self.focused),
+            Some(_) => None,
         };
     }
 
@@ -596,7 +596,7 @@ impl<T> Tree<T> {
             let rects = self.layout(UNIT);
             self.focused = was.and_then(|c| rects.iter().find(|(_, r)| r.contains(c))).unwrap_or(&rects[0]).0;
         }
-        if self.zoomed.is_some_and(|z| self.pane(z).is_none() || self.panes().len() < 2) {
+        if self.zoomed.is_some_and(|z| self.pane(z).is_none()) {
             self.zoomed = None;
         }
     }
@@ -772,7 +772,7 @@ mod tests {
     fn a_pane_too_small_to_halve_can_not_be_split() {
         let t = with(&["a"]);
         assert!(t.can_split(0, Edge::Right, WINDOW));
-        assert!(!t.can_split(0, Edge::Right, Rect { w: 500., ..WINDOW }));
+        assert!(!t.can_split(0, Edge::Right, Rect { w: 400., ..WINDOW }));
         assert!(!t.can_split(0, Edge::Bottom, Rect { h: 290., ..WINDOW }));
     }
 
@@ -849,10 +849,11 @@ mod tests {
     }
 
     #[test]
-    fn only_a_pane_among_others_zooms_and_closing_it_unzooms() {
+    fn any_pane_zooms_even_alone_and_closing_it_unzooms() {
         let mut t = with(&["a"]);
         t.toggle_zoom();
-        assert_eq!(t.zoomed, None);
+        assert_eq!(t.zoomed, Some(0));
+        t.toggle_zoom();
         let b = t.split(0, Edge::Right, "b").unwrap();
         t.toggle_zoom();
         assert_eq!(t.zoomed, Some(b));

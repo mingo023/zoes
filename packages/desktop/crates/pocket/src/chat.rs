@@ -236,11 +236,13 @@ impl Desktop {
                 crate::field::chat_backdrop(path, transcript::WIDTH.max(composer::MAX_WIDTH), self.store.appearance.background_dim() as f32 / 100.)
             });
         let fresh = agent_id.as_ref().is_some_and(|a| {
-            self.chats.views.get(a).is_some_and(|v| v.read(cx).session.transcript.turns.is_empty()) && self.creates.read(cx).unsent(a, terminal, Instant::now()).is_none()
+            self.chats.views.get(a).is_some_and(|v| v.read(cx).session.transcript.turns.is_empty())
+                && self.creates.read(cx).unsent(a, terminal, Instant::now()).is_none()
         });
         let column = div().relative().flex_1().min_w_0().min_h_0().flex().flex_col().children(backdrop);
         let column = if fresh {
-            let (who, branch) = (self.summary(terminal).map(|s| self.agent_name(&s.provider)).unwrap_or_default(), self.repo(cx).map(|r| r.branch.clone()).unwrap_or_default());
+            let (who, branch) =
+                (self.summary(terminal).map(|s| self.agent_name(&s.provider)).unwrap_or_default(), self.repo(cx).map(|r| r.branch.clone()).unwrap_or_default());
             let heading = div()
                 .pb(px(14.))
                 .flex()
@@ -249,7 +251,7 @@ impl Desktop {
                 .text_size(px(17.))
                 .font_weight(FontWeight::SEMIBOLD)
                 .child(format!("What should {who} do in"))
-                .child(div().font_family(MONO).font_weight(FontWeight::MEDIUM).text_color(TEXT_2).child(branch).child("?"));
+                .child(div().flex().child(div().font_family(MONO).font_weight(FontWeight::MEDIUM).text_color(TEXT_2).child(branch)).child("?"));
             let current = self.summary(terminal).map(|s| s.provider.clone()).unwrap_or_default();
             let chips = div().pt(px(12.)).flex().justify_center().gap(px(8.)).children(self.offered().into_iter().map(|provider| {
                 let on = provider == current;

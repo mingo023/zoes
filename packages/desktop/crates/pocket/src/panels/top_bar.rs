@@ -3,8 +3,8 @@ use super::strip::{DragTop, GAP, slots};
 use super::{Panels, PanelsEvent, rect};
 use crate::desktop::chrome::drag_area;
 use crate::slide::Slide;
-use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::component::tooltip::Tooltip;
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use std::time::Instant;
 use theme::*;
@@ -245,7 +245,7 @@ impl Panels {
             .hover(|s| s.bg(FILL_3))
             .child(icon("plus", 15., TEXT_3))
             .tooltip(|window, cx| {
-                Tooltip::new(format!("New workspace{}", crate::settings::hint(&crate::actions::StartSession, cx).map(|k| format!(" ({k})")).unwrap_or_default()))
+                Tooltip::new(format!("New session{}", crate::settings::hint(&crate::actions::StartSession, cx).map(|k| format!(" ({k})")).unwrap_or_default()))
                     .build(window, cx)
             })
             .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
@@ -257,7 +257,7 @@ impl Panels {
 
     /// The bar over worktree `tree`'s panes: its top tabs and a + that opens a new one. It moves the window.
     pub(super) fn top_bar(&mut self, tree: &str, bar: BarFrame, draw: &Drawing, window: &mut Window, cx: &mut Context<Self>) -> Div {
-        let BarFrame { at, closable, tabs, pad, toggle, open_in } = bar;
+        let BarFrame { at, closable, tabs, pad, toggle, open_in, pills } = bar;
         let bar = Bar {
             tree: tree.to_string(),
             at,
@@ -266,9 +266,13 @@ impl Panels {
             pad,
             toggle,
             plus: self.new_workspace_button(cx),
-            trailing: [open_in.map(IntoElement::into_any_element), self.top_actions(draw.menus.top.as_ref(), cx).map(IntoElement::into_any_element)]
+            trailing: pills
                 .into_iter()
-                .flatten()
+                .chain(
+                    [open_in.map(IntoElement::into_any_element), self.top_actions(draw.menus.top.as_ref(), cx).map(IntoElement::into_any_element)]
+                        .into_iter()
+                        .flatten(),
+                )
                 .collect(),
         };
         self.top.update(cx, |b, cx| b.view(bar, window, cx))

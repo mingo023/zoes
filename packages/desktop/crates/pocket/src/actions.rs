@@ -438,7 +438,14 @@ mod tests {
     #[test]
     fn a_binding_of_a_set_is_told_apart_by_its_argument() {
         let ids: Vec<String> = bindings().iter().map(binding_id).collect();
-        for id in ["desktop::JumpTo(3)", "desktop::JumpToTab(9)", "desktop::SwitchSpace(1)", "desktop::TogglePanel(6)", "desktop::FocusPane(Left)", "desktop::FocusPane(Top) in Input"] {
+        for id in [
+            "desktop::JumpTo(3)",
+            "desktop::JumpToTab(9)",
+            "desktop::SwitchSpace(1)",
+            "desktop::TogglePanel(6)",
+            "desktop::FocusPane(Left)",
+            "desktop::FocusPane(Top) in Input",
+        ] {
             assert!(ids.iter().any(|i| i == id), "{id}");
         }
         assert!(ids.iter().any(|i| i == "desktop::Reload in Browser") && ids.iter().any(|i| i == "desktop::OpenPalette"));
