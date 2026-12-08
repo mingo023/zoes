@@ -1,6 +1,7 @@
 mod divider;
 mod drop;
 mod drop_marks;
+mod expand;
 mod frame;
 mod layouts;
 mod pane_drag;
@@ -24,8 +25,7 @@ use frame::{Drawing, Frame};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use pane_drag::{DragPane, Source};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::time::Instant;
 use theme::*;
 use top_bar::TopBar;
@@ -40,7 +40,11 @@ pub(crate) struct Strip {
 }
 
 pub(crate) enum PanelsEvent {
-    Select { pane: PaneId, tab: usize, pin: Option<Doc> },
+    Select {
+        pane: PaneId,
+        tab: usize,
+        pin: Option<Doc>,
+    },
     Close(PaneId, usize),
     CloseOthers(PaneId, usize),
     Grab(PaneId, usize),
@@ -49,11 +53,9 @@ pub(crate) enum PanelsEvent {
     TopMenu(String, Point<Pixels>),
     NewTabMenu,
     Panel(workspace::Panel, Place),
-    NewShell(Place),
+    /// A + menu row dropped on a strip or a pane's edge.
+    Place(workspace::Panel, workspace::tree::Target),
     NewChat(Place),
-    NewAgent(&'static str, Place),
-    NewBrowser,
-    GoToFile,
     Ask(String),
     Fork(String),
     TopSwitch(usize),
@@ -72,6 +74,8 @@ pub(crate) struct Panels {
     strips: HashMap<PaneId, Strip>,
     /// Where the open + menu's new tabs go: its pane, or a new top tab.
     menu: Option<Place>,
+    /// Whether the open + menu hangs leftward from its trigger.
+    menu_right: bool,
     /// The tab whose right-click menu is open, its pane, and where the click was.
     actions: Option<(PaneId, Tab, Point<Pixels>)>,
     /// The agent whose top tab's right-click menu is open, and where the click was.
@@ -98,6 +102,18 @@ pub(crate) struct Panels {
     panes: Vec<PaneId>,
     /// The pane a split just made, and how far it has grown to its share.
     born: Option<(PaneId, Glide)>,
+    /// The panes last drawn without a strip, which a held tab can't join by their top.
+    bare: HashSet<PaneId>,
+    /// The zoomed pane last synced, to tell when it changes.
+    zoom_seen: Option<PaneId>,
+    /// The pane flying into the card or out of it.
+    flip: Option<expand::Flip>,
+    /// The pane a split just made, while it fades in.
+    entered: Option<(PaneId, Instant)>,
+    /// The + menu row held, once it has left the menu.
+    row: Option<workspace::Panel>,
+    /// Whether motion is off this frame: reduced, or a capture catching each step settled.
+    still: bool,
     _subs: Vec<Subscription>,
 }
 
@@ -111,6 +127,7 @@ impl Panels {
             creates,
             strips: HashMap::new(),
             menu: None,
+            menu_right: false,
             actions: None,
             top_actions: None,
             drag: None,
@@ -125,27 +142,43 @@ impl Panels {
             pane_drag: None,
             panes: Vec::new(),
             born: None,
+            bare: HashSet::new(),
+            zoom_seen: None,
+            flip: None,
+            entered: None,
+            row: None,
+            still: false,
             _subs,
         }
     }
 
     /// Whether a held tab, pane or top tab may drop over a page, whose native view would hide the marks.
     pub(crate) fn parks_pages(&self) -> bool {
-        self.drag.as_ref().is_some_and(|(_, d)| d.away) || self.pane_drag.is_some()
+        self.drag.as_ref().is_some_and(|(_, d)| d.away) || self.pane_drag.is_some() || self.row.is_some() || self.flip.is_some()
+    }
+
+    /// Whether a pane flies into the card or out of it, so every pane is drawn under it.
+    pub(crate) fn flipping(&self) -> bool {
+        self.flip.is_some()
     }
 
     /// Steps the pane a split just made toward its share; true while it still grows.
     pub(crate) fn tick(&mut self, now: Instant, reduce_motion: bool) -> bool {
+        self.still = reduce_motion;
         let growing = self.born.as_mut().is_some_and(|(_, glide)| glide.tick(1., now, reduce_motion));
         if !growing {
             self.born = None;
         }
-        growing
+        let flying = self.flip.as_ref().is_some_and(|f| !f.done(now) && !reduce_motion);
+        if !flying {
+            self.flip = None;
+        }
+        growing | flying
     }
 
     /// Whether a tab, pane or top tab is held, so the pictures of pages taken for it are still wanted.
     pub(crate) fn holding(&self, cx: &App) -> bool {
-        self.drag.is_some() || self.pane_drag.is_some() || self.top.read(cx).holding()
+        self.drag.is_some() || self.pane_drag.is_some() || self.row.is_some() || self.top.read(cx).holding()
     }
 
     pub(crate) fn menu_open(&self) -> bool {
@@ -197,7 +230,7 @@ impl Panels {
     pub(crate) fn cancel_drag(&mut self, cx: &mut App) -> bool {
         let tab = self.drag.take_if(|(_, d)| !d.released).is_some();
         let top = self.top.update(cx, |b, _| b.cancel());
-        self.pane_drag.take().is_some() | tab | top
+        self.pane_drag.take().is_some() | self.row.take().is_some() | tab | top
     }
 
     fn tree(&self) -> Option<&str> {
@@ -209,15 +242,24 @@ impl Panels {
         self.workspaces.update(cx, |all, _| all.get_mut(tree).map(f))
     }
 
-    pub(crate) fn sync(&mut self, tree: String, at: usize, live: Vec<PaneId>, drawn: &[PaneId], creating: bool) {
+    pub(crate) fn sync(&mut self, tree: String, at: usize, live: Vec<PaneId>, drawn: &[PaneId], zoomed: Option<PaneId>, creating: bool) {
+        let now = Instant::now();
         if self.tree.as_ref() != Some(&(tree.clone(), at)) {
             self.drag = None;
             self.tree = Some((tree, at));
-            // Pane ids repeat between trees, so one new here was not born of a split.
-            (self.panes, self.born) = (Vec::new(), None);
+            // Pane ids repeat between trees, so one new here was not born of a split, and a zoom differing from the last tree's was not toggled.
+            (self.panes, self.born, self.entered, self.flip, self.zoom_seen) = (Vec::new(), None, None, None, zoomed);
         }
         if let Some(pane) = born(&self.panes, &live) {
             self.born = Some((pane, Glide::from(0.)));
+            self.entered = Some((pane, now));
+        }
+        if zoomed != self.zoom_seen {
+            self.flip = expand::Flip::of(self.zoom_seen, zoomed, now).filter(|_| !self.still);
+            self.zoom_seen = zoomed;
+        }
+        if self.flip.as_ref().is_some_and(|f| !live.contains(&f.pane)) {
+            self.flip = None;
         }
         self.strips.retain(|p, _| live.contains(p));
         if matches!(self.menu, Some(Place::Pane(Some(p))) if !live.contains(&p)) {
@@ -228,7 +270,7 @@ impl Panels {
         if creating || self.drag.as_ref().is_some_and(|(p, _)| !drawn.contains(p)) {
             self.drag = None;
         }
-        if self.drag.is_none() {
+        if self.drag.is_none() && self.row.is_none() {
             (self.aim, self.at) = (None, None);
             self.slots.clear();
         }
@@ -239,6 +281,9 @@ impl Panels {
     }
 
     pub(crate) fn ghost_tab(&self, cx: &App) -> Option<Tab> {
+        if let Some(panel) = self.row {
+            return self.at.map(|_| Tab::Panel(panel));
+        }
         let ((from, d), _) = (self.drag.as_ref()?, self.at?);
         if !d.away {
             return None;
@@ -249,17 +294,22 @@ impl Panels {
     /// Worktree `tree`'s panes: all of them, or only the zoomed one.
     pub(crate) fn view(&mut self, frame: Frame, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let Frame { tree, bar, fill, banner, ghost, mut draw } = frame;
-        // gpui ends a drag on any mouse up, and one outside the panels never reaches `drop_pane`.
+        // gpui ends a drag on any mouse up, and one outside the panels never reaches the drop.
         if !cx.has_active_drag() {
             self.pane_drag = None;
+            self.row = None;
         }
+        self.bare = draw.panes.iter().filter(|(_, d)| d.bare).map(|(p, _)| *p).collect();
         let (root, zoomed) = {
             let t = &self.workspaces.read(cx)[tree.as_str()].tree;
             (t.root.clone(), t.zoomed.and_then(|z| t.pane(z)).cloned())
         };
-        let body = match zoomed {
-            Some(p) => self.pane_view(&mut draw, &tree, &p, window, cx).into_any_element(),
-            None => self.node_view(&mut draw, &tree, &root, Vec::new(), window, cx),
+        let card = fill.unwrap_or_else(|| SURFACE_SUNKEN.into());
+        draw.seams &= zoomed.is_none() && self.flip.is_none();
+        let body = match (self.flip_view(&mut draw, &tree, card, window, cx), zoomed) {
+            (Some(flying), _) => flying,
+            (None, Some(p)) => self.pane_view(&mut draw, &tree, &p, window, cx).into_any_element(),
+            (None, None) => self.node_view(&mut draw, &tree, &root, Vec::new(), window, cx),
         };
         let this = cx.weak_entity();
         let measure = canvas(
@@ -270,7 +320,6 @@ impl Panels {
         )
         .absolute()
         .size_full();
-        let drag_tree = tree.clone();
         let bar = self.top_bar(&tree, bar, &draw, window, cx);
         let marks = self.drop_marks(&tree, ghost, cx);
         div()
@@ -313,10 +362,10 @@ impl Panels {
             .on_drag_move(
                 cx.listener(|this, e: &DragMoveEvent<strip::DragTab>, _, cx| this.aim_tab((e.event.position.x.into(), e.event.position.y.into()), cx)),
             )
-            .on_drag_move(cx.listener(move |this, e: &DragMoveEvent<DragPane>, _, cx| {
-                this.aim_pane(&drag_tree, (e.event.position.x.into(), e.event.position.y.into()), cx)
-            }))
-            .on_drop(cx.listener(|this, d: &DragPane, _, cx| this.drop_pane(d.0, cx)))
+            .on_drag_move(
+                cx.listener(|this, e: &DragMoveEvent<tab_menu::DragRow>, _, cx| this.aim_row((e.event.position.x.into(), e.event.position.y.into()), cx)),
+            )
+            .on_drop(cx.listener(|this, _: &tab_menu::DragRow, _, cx| this.drop_row(cx)))
     }
 
     fn node_view(&mut self, draw: &mut Drawing, tree: &str, node: &Node<Tab>, path: Vec<usize>, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
@@ -373,20 +422,24 @@ impl Panels {
     fn pane_view(&mut self, draw: &mut Drawing, tree: &str, pane: &Pane<Tab>, window: &mut Window, cx: &mut Context<Self>) -> Stateful<Div> {
         let p = pane.id;
         let Some(dress) = draw.panes.remove(&p) else { return div().id(id(format!("pane:{p}"))) };
-        let (focused, split) = {
-            let t = &self.workspaces.read(cx)[tree].tree;
-            (t.focused == p, t.panes().len() > 1)
-        };
-        let bar = self.tabs_head(draw, tree, pane, dress.tabs, split, window, cx);
-        let bar = match dress.arriving {
-            Some(agent) => creating::arriving(&self.creates, &agent, creating::BAR, bar, window, cx),
-            None => bar,
-        };
+        let focused = self.workspaces.read(cx)[tree].tree.focused == p;
+        let arriving = dress.arriving.clone();
+        let bar = (!dress.bare).then(|| {
+            let bar = self.tabs_head(draw, tree, pane, dress.tabs, window, cx);
+            match dress.arriving {
+                Some(agent) => creating::arriving(&self.creates, &agent, creating::BAR, bar, window, cx),
+                None => bar,
+            }
+        });
         let body = match dress.body {
             frame::Body::Page(body) => body,
-            frame::Body::Empty(empty) => self.empty_pane(p, empty, cx).into_any_element(),
+            frame::Body::Empty => empty_pane().into_any_element(),
         };
-        let lifted = self.pane_drag.as_ref().is_some_and(|h| h.from == Source::Pane(p));
+        let entered = self.entered.filter(|(q, _)| *q == p).and_then(|(_, at)| creating::dock_in(Instant::now() - at, self.still));
+        let docking = entered.or_else(|| arriving.and_then(|a| self.creates.read(cx).docking(&a, Instant::now(), self.still)));
+        if docking.is_some() {
+            window.request_animation_frame();
+        }
         div()
             .id(id(format!("pane:{p}")))
             .size_full()
@@ -398,63 +451,44 @@ impl Panels {
             .capture_any_mouse_down(dress.press)
             // An unfocused pane tracks no focus, so the press would bubble to the root, whose `track_focus` retakes focus from `focus_panel`.
             .when(!focused, |d| d.on_any_mouse_down(|_, window, _| window.prevent_default()))
-            .when(lifted, |d| d.opacity(0.4))
-            .child(bar)
+            .when_some(docking, |d, o| d.opacity(o))
+            .children(bar)
             .child(body)
     }
 
-    /// A pane's tabs, with a grip to drag it by when it shares the tree, and its + menu.
-    #[expect(clippy::too_many_arguments, reason = "what a pane's head draws comes from the frame, the pane and the window")]
-    fn tabs_head(
-        &mut self,
-        draw: &Drawing,
-        tree: &str,
-        pane: &Pane<Tab>,
-        faces: Vec<frame::TabFace>,
-        split: bool,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Div {
+    /// A pane's tabs, its + menu, and the button that expands it; a double-click on the strip's empty space expands it too.
+    fn tabs_head(&mut self, draw: &Drawing, tree: &str, pane: &Pane<Tab>, faces: Vec<frame::TabFace>, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let p = pane.id;
-        let grip = div()
-            .id("pane-grip")
-            .w(px(20.))
-            .h(px(30.))
-            .flex_none()
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded(px(6.))
-            .cursor_grab()
-            .hover(|s| s.bg(FILL_1))
-            .child(icon("grip", 14., TEXT_4));
+        let width = self.workspaces.read(cx)[tree].tree.drawn_layout(self.bounds).into_iter().find(|(q, _)| *q == p).map_or(f32::MAX, |(_, r)| r.w);
         let filler = div().id("pane-filler").flex_1().min_w(px(16.)).self_stretch().on_click(cx.listener(move |this, e: &ClickEvent, _, cx| {
             if e.click_count() == 2 {
-                this.edit(cx, |w| {
-                    w.tree.focus(p);
-                    w.tree.toggle_zoom();
-                });
-                cx.emit(PanelsEvent::Changed);
+                this.toggle_zoom(p, cx);
             }
         }));
-        let filler = if split { self.pane_handle(filler, p, cx) } else { filler };
         div()
             .h(px(drop::STRIP_H))
             .flex_none()
             .flex()
             .items_center()
-            .pl(px(6.))
-            .pr(px(10.))
+            .gap(px(2.))
+            .px(px(6.))
             .border_b(px(1.))
             .border_color(SEPARATOR)
-            .when(split, |d| d.child(self.pane_handle(grip, p, cx)))
-            .child(self.strip_tabs(draw, tree, pane, faces, window, cx))
-            .children((!draw.no_plus.contains(&p)).then(|| self.new_tab_controls(Place::Pane(Some(p)), TEXT_2, draw, cx).ml(px(2.))))
+            .child(self.strip_tabs(draw, tree, pane, faces, compact(width), window, cx))
+            .child(self.new_tab_controls(Place::Pane(Some(p)), draw, cx).ml(px(2.)))
             .child(filler)
             .child(self.expand_button(p, cx))
     }
 
-    /// Fills the window body with the pane, or gives it back; the double-click on the strip's empty space does the same.
+    fn toggle_zoom(&mut self, p: PaneId, cx: &mut Context<Self>) {
+        self.edit(cx, |w| {
+            w.tree.focus(p);
+            w.tree.toggle_zoom();
+        });
+        cx.emit(PanelsEvent::Changed);
+    }
+
+    /// Fills the pane card with the pane, or gives it back.
     fn expand_button(&self, p: PaneId, cx: &mut Context<Self>) -> Stateful<Div> {
         let zoomed = self.tree().and_then(|t| self.workspaces.read(cx).get(t)).is_some_and(|w| w.tree.zoomed == Some(p));
         ui::control(div().id(("expand-pane", p)))
@@ -465,7 +499,8 @@ impl Panels {
             .justify_center()
             .rounded(px(6.))
             .cursor_pointer()
-            .hover(|s| s.bg(FILL_3))
+            .hover(|s| s.bg(FILL_2))
+            .active(|s| s.bg(FILL_3))
             .child(icon(if zoomed { "shrink" } else { "expand" }, 13., TEXT_2))
             .tooltip(move |window, cx| {
                 Tooltip::new(format!(
@@ -477,32 +512,8 @@ impl Panels {
             })
             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                 cx.stop_propagation();
-                this.edit(cx, |w| {
-                    w.tree.focus(p);
-                    w.tree.toggle_zoom();
-                });
-                cx.emit(PanelsEvent::Changed);
+                this.toggle_zoom(p, cx);
             }))
-    }
-
-    /// The pane is focused before a click lands, so the browser and file search open in it.
-    fn empty_pane(&self, p: PaneId, empty: frame::Empty, cx: &mut Context<Self>) -> Div {
-        let title = div().pb(px(6.)).text_size(px(13.)).text_color(TEXT_3).child("No open tabs");
-        let pane = div().flex_1().flex().flex_col().items_center().justify_center();
-        let frame::Empty::Offers(agent) = empty else {
-            return pane.child(title);
-        };
-        let agent = agent.map(|(provider, name)| {
-            ui::menu_pick(id(format!("pane-new-agent:{p}")), provider_icon(provider, 14., TEXT_2), &name, false)
-                .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(PanelsEvent::NewAgent(provider, Place::Pane(Some(p))))))
-        });
-        let terminal = ui::menu_row(id(format!("pane-new-terminal:{p}")), "prompt", "Terminal", crate::settings::hint(&crate::actions::NewTab, cx).as_deref())
-            .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(PanelsEvent::NewShell(Place::Pane(Some(p))))));
-        let browser = ui::menu_row(id(format!("pane-new-browser:{p}")), "globe", "Browser", crate::settings::hint(&crate::actions::NewBrowser, cx).as_deref())
-            .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(PanelsEvent::NewBrowser)));
-        let file = ui::menu_row(id(format!("pane-go-to-file:{p}")), "search", "Go to file", crate::settings::hint(&crate::actions::GoToFile, cx).as_deref())
-            .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(PanelsEvent::GoToFile)));
-        pane.child(div().w(px(260.)).flex().flex_col().gap(px(2.)).child(title).children(agent).child(terminal).child(browser).child(file))
     }
 
     /// Follows a held tab over the bar and the panes; off its own strip, its siblings slide home and the drop lights up.
@@ -523,10 +534,34 @@ impl Panels {
         let Some(mid) = d.mid() else { return };
         let aim = match top {
             Some(i) => Some(Aim::Top(i)),
-            None => drop::aim(&layout, at, *from, tabs, mid, &self.slots),
+            None => drop::aim(&layout, at, Some(*from), tabs, mid, &self.slots, &self.bare),
         };
         d.away = aim != Some(Aim::Home);
         (self.aim, self.at) = (aim, Some(at));
+        cx.notify();
+    }
+
+    /// Follows a + menu row held over the panes, lighting where it would drop.
+    fn aim_row(&mut self, at: (f32, f32), cx: &mut Context<Self>) {
+        let Some(tree) = self.tree() else { return };
+        if self.at == Some(at) {
+            return;
+        }
+        let (Some(w), Some(panel)) = (self.workspaces.read(cx).get(tree), self.row) else { return };
+        // An open panel moves like its tab, so it can't split off the pane it alone fills.
+        let from = w.panel_tab(panel).and_then(|(p, _)| Some((p, w.tree.pane(p)?.tabs.len())));
+        let aim = drop::aim(&w.tree.drawn_layout(self.bounds), at, from.map(|(p, _)| p), from.map_or(0, |(_, n)| n), at.0, &self.slots, &self.bare);
+        (self.aim, self.at) = (aim, Some(at));
+        cx.notify();
+    }
+
+    /// Drops the held + menu row where it was aimed.
+    fn drop_row(&mut self, cx: &mut Context<Self>) {
+        let (Some(panel), aim) = (self.row.take(), self.aim.take()) else { return };
+        self.at = None;
+        if let Some(Aim::To(to)) = aim {
+            cx.emit(PanelsEvent::Place(panel, to));
+        }
         cx.notify();
     }
 
@@ -534,6 +569,32 @@ impl Panels {
         self.edit(cx, |w| w.tree.move_tab(pane, i, to));
         cx.emit(PanelsEvent::Shown);
     }
+}
+
+/// A pane with no tabs.
+fn empty_pane() -> Div {
+    div()
+        .flex_1()
+        .flex()
+        .flex_col()
+        .items_center()
+        .justify_center()
+        .gap(px(6.))
+        .p(px(24.))
+        .text_size(px(13.))
+        .text_color(TEXT_3)
+        .child(div().text_size(px(14.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child("Nothing open"))
+        .child("Press + to open a session or a panel here.")
+}
+
+/// Whether a strip `width` px wide shows only its active tab's label, the rest as icons.
+fn compact(width: f32) -> bool {
+    width <= 380.
+}
+
+/// Whether a pane holding `tabs` shows no strip: its only tab is a chat with nothing sent yet, by `fresh`, so it has nothing to switch between.
+pub(super) fn bare(tabs: &[Tab], fresh: impl Fn(&str) -> bool) -> bool {
+    matches!(tabs, [Tab::Term(t)] if fresh(t))
 }
 
 /// The pane a split just made: the one `now` has that `was` lacked, the rest unchanged.
@@ -556,7 +617,23 @@ pub(crate) fn rect(b: Bounds<Pixels>) -> Rect {
 
 #[cfg(test)]
 mod tests {
-    use super::{born, growing};
+    use super::{bare, born, compact, growing};
+    use workspace::{Panel, Tab};
+
+    #[test]
+    fn a_strip_at_most_380_wide_collapses_its_inactive_tabs() {
+        assert!(compact(380.) && compact(200.));
+        assert!(!compact(381.));
+    }
+
+    #[test]
+    fn only_a_pane_whose_one_tab_is_a_fresh_chat_goes_bare() {
+        let fresh = |t: &str| t == "new";
+        assert!(bare(&[Tab::Term("new".into())], fresh));
+        assert!(!bare(&[Tab::Term("old".into())], fresh));
+        assert!(!bare(&[Tab::Term("new".into()), Tab::Panel(Panel::Files)], fresh));
+        assert!(!bare(&[], fresh));
+    }
 
     #[test]
     fn a_split_bears_the_one_pane_it_adds_and_nothing_else_does() {

@@ -29,7 +29,7 @@ impl Desktop {
     }
 
     /// The number a panel's tab carries: the sessions that need you, the changed files.
-    fn panel_count(&self, panel: Panel, cx: &App) -> usize {
+    pub(super) fn panel_count(&self, panel: Panel, cx: &App) -> usize {
         match panel {
             Panel::Sessions => self.sessions_matching("", cx).iter().filter(|c| c.status == Status::NeedsYou).count(),
             Panel::Changes => self.repo(cx).map_or(0, |r| r.files.len()),
@@ -52,12 +52,12 @@ impl Desktop {
                 Kind::File { path: path.clone(), text: text(), totals, unsaved }
             }
             Tab::Term(term) => match self.summary(term) {
-                Some(a) => Kind::Agent { agent: a.id.clone(), provider: a.provider.clone(), name: text(), state: Status::of(a).map(|s| state(s, 0, 0)) },
+                Some(a) => Kind::Agent { agent: a.id.clone(), name: text(), state: Status::of(a).map(|s| state(s, 0, 0)) },
                 None => {
                     let mark = match self.terminals.read(cx).sessions.get(term) {
-                        Some(s) if s.failed() => Mark::Failed,
-                        Some(s) if s.busy().is_some() => Mark::Busy,
-                        _ => Mark::Idle,
+                        Some(s) if s.failed() => Some(Mark::Failed),
+                        Some(s) if s.busy().is_some() => Some(Mark::Busy),
+                        _ => None,
                     };
                     Kind::Shell { text: text(), mark }
                 }
@@ -81,11 +81,11 @@ pub(crate) fn panel_label(panel: Panel) -> &'static str {
 pub(crate) fn panel_icon(panel: Panel) -> &'static str {
     match panel {
         Panel::Sessions => "sessions",
-        Panel::Files => "explorer",
+        Panel::Files => "copy",
         Panel::Changes => "branch",
         Panel::PullRequest => "github",
-        Panel::Browser => "globe",
-        Panel::Terminal => "prompt",
+        Panel::Browser => "machine-monitor",
+        Panel::Terminal => "terminal",
     }
 }
 
@@ -99,51 +99,49 @@ enum Kind {
     Web { id: u64, loading: bool, text: String },
     Commit { text: String },
     File { path: String, text: String, totals: Option<(usize, usize)>, unsaved: bool },
-    Agent { agent: String, provider: String, name: String, state: Option<ui::State> },
-    Shell { text: String, mark: Mark },
+    Agent { agent: String, name: String, state: Option<ui::State> },
+    Shell { text: String, mark: Option<Mark> },
     Panel { icon: &'static str, text: String, count: usize },
 }
 
 enum Mark {
     Failed,
     Busy,
-    Idle,
 }
 
 impl Lead {
-    pub(super) fn view(self) -> Div {
+    /// The tab's face; `compact` keeps only its lead, for a strip too narrow for labels.
+    pub(super) fn view(self, compact: bool) -> Div {
         let Self { kind, preview, selected } = self;
-        let ink = if selected { TEXT } else { TEXT_3 };
+        let ink = if selected { TEXT } else { TEXT_2 };
         let row = div().flex().items_center().gap(px(6.));
-        let lead = |el: AnyElement| div().flex_none().flex().when(!selected, |d| d.opacity(0.55)).child(el);
-        let label = |text: String| div().flex_1().truncate().child(text);
+        let lead = |el: AnyElement| div().flex_none().flex().child(el);
+        let label = |text: String| (!compact).then(|| div().flex_1().truncate().child(text));
+        let count = |n: usize| (!compact && n > 0).then(|| div().flex_none().text_size(px(11.)).text_color(TEXT_3).child(n.to_string()));
         match kind {
             Kind::Web { id, loading, text } => {
-                let icon =
-                    if loading { spinner(format!("tab-loading:{id}"), 13., TEXT_3).into_any_element() } else { icon("globe", 13., TEXT_3).into_any_element() };
-                row.child(lead(icon)).child(label(text))
+                let icon = if loading { spinner(format!("tab-loading:{id}"), 13., ink).into_any_element() } else { icon("globe", 14., ink).into_any_element() };
+                row.child(lead(icon)).children(label(text))
             }
-            Kind::Commit { text } => row.child(lead(icon("diff-multiple", 14., ink).into_any_element())).child(label(text).when(preview, |d| d.italic())),
+            Kind::Commit { text } => {
+                row.child(lead(icon("diff-multiple", 14., ink).into_any_element())).children(label(text).map(|l| l.when(preview, |d| d.italic())))
+            }
             Kind::File { path, text, totals, unsaved } => row
                 .child(lead(file_icon(&path, false, false, 14.).into_any_element()))
-                .child(label(text).when(preview, |d| d.italic()))
-                .children(totals.map(|(added, removed)| ui::meta_diff(added, removed, 11.)))
-                .children(unsaved.then(|| dot(6., TEXT_2))),
-            Kind::Agent { agent, provider, name, state } => {
-                let mark = ui::indicator(id(format!("tab-mark:{agent}")), state);
-                row.child(lead(provider_icon(&provider, 13., ink).into_any_element())).child(label(name)).children(mark)
+                .children(label(text).map(|l| l.when(preview, |d| d.italic())))
+                .children(totals.filter(|_| !compact).map(|(added, removed)| ui::meta_diff(added, removed, 11.)))
+                .children((unsaved && !compact).then(|| dot(6., TEXT_2))),
+            Kind::Agent { agent, name, state } => {
+                let mark = ui::indicator(id(format!("tab-mark:{agent}")), state).unwrap_or_else(|| theme::dot_matrix(11., TEXT_3, 0).into_any_element());
+                row.child(div().size(px(16.)).flex_none().flex().items_center().justify_center().child(mark)).children(label(name))
             }
-            Kind::Panel { icon: name, text, count } => row
-                .child(lead(icon(name, 14., ink).into_any_element()))
-                .child(label(text))
-                .children((count > 0).then(|| div().flex_none().text_size(px(11.)).text_color(TEXT_3).child(count.to_string()))),
+            Kind::Panel { icon: name, text, count: n } => row.child(lead(icon(name, 14., ink).into_any_element())).children(label(text)).children(count(n)),
             Kind::Shell { text, mark } => {
-                let mark = match mark {
+                let mark = mark.filter(|_| !compact).map(|mark| match mark {
                     Mark::Failed => icon("x", 12., FAILED).into_any_element(),
                     Mark::Busy => dot(6., ACCENT).into_any_element(),
-                    Mark::Idle => dot(6., TEXT_5).into_any_element(),
-                };
-                row.child(lead(icon("prompt", 13., TEXT_3).into_any_element())).child(label(text)).child(mark)
+                });
+                row.child(lead(icon("terminal", 14., ink).into_any_element())).children(label(text)).children(mark)
             }
         }
     }
