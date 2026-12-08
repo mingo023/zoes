@@ -35,7 +35,7 @@ pub struct Item {
     pub reason: String,
     /// The tool-use id of the sub-agent call this item belongs to.
     pub parent_tool_use_id: Option<String>,
-    /// Who wrote a user item pocketd sent itself: "wake", "question", "context" or "handoff". Empty on the user's own.
+    /// Who wrote a user item pocketd sent itself: "wake", "question", "context", "handoff" or "ticket". Empty on the user's own.
     pub origin: String,
     /// A hand-off's: the name of the bot that handed the work over.
     pub from: String,

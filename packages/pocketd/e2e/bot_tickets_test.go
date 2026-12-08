@@ -74,4 +74,10 @@ func TestABotFilesATicketOverMCPAndTheBoardSaysWhoFiledIt(t *testing.T) {
 			c.Comments[0].Body == "Failed again." && c.Comments[0].Author == "CI Watch"
 	})
 	t.Logf("commented on #%d instead of filing a second ticket", ticket.Number)
+
+	phone.Send(map[string]any{"type": "board.close", "id": "cl", "ticketId": ticket.ID})
+	phone.WaitFor("the wake in the bot's Home chat", func(m Message) bool {
+		return m.Type == "agent.stream" && m.AgentID == home && m.Item.Kind == "user" && strings.Contains(m.Raw, "which you filed, was closed by your owner")
+	})
+	t.Logf("closing #%d woke CI Watch in its Home chat", ticket.Number)
 }

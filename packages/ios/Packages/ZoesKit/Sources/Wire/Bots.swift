@@ -20,12 +20,15 @@ public struct BotInfo: Codable, Hashable, Sendable, Identifiable {
     /// Where a ticket the bot files lands: never, todo or queued. `openAtOnce` caps its open tickets.
     public var codeWork: String?
     public var openAtOnce: Int?
+    /// The changes to a ticket it filed that don't wake it: merged, failed, closed.
+    public var ticketQuiet: [String]?
 
     public init(
         id: String, name: String, project: String? = nil, template: String? = nil, model: String? = nil,
         effort: String? = nil, access: String, githubIdentity: String? = nil, paused: Bool? = nil,
         terminalId: String? = nil, avatar: String? = nil, firstRun: Bool? = nil, createdAt: Int,
-        connectors: [String]? = nil, codeWork: String? = nil, openAtOnce: Int? = nil
+        connectors: [String]? = nil, codeWork: String? = nil, openAtOnce: Int? = nil,
+        ticketQuiet: [String]? = nil
     ) {
         self.id = id
         self.name = name
@@ -43,6 +46,7 @@ public struct BotInfo: Codable, Hashable, Sendable, Identifiable {
         self.connectors = connectors
         self.codeWork = codeWork
         self.openAtOnce = openAtOnce
+        self.ticketQuiet = ticketQuiet
     }
 }
 
@@ -99,12 +103,13 @@ public struct BotPatch: Codable, Hashable, Sendable {
     public var disallowedTools: [String]?
     public var codeWork: String?
     public var openAtOnce: Int?
+    public var ticketQuiet: [String]?
 
     public init(
         name: String? = nil, project: String? = nil, model: String? = nil, effort: String? = nil, access: String? = nil,
         githubIdentity: String? = nil, avatar: String? = nil, paused: Bool? = nil, askers: [String]? = nil,
         tools: [String]? = nil, allTools: Bool? = nil, disallowedTools: [String]? = nil,
-        codeWork: String? = nil, openAtOnce: Int? = nil
+        codeWork: String? = nil, openAtOnce: Int? = nil, ticketQuiet: [String]? = nil
     ) {
         self.name = name
         self.project = project
@@ -120,6 +125,7 @@ public struct BotPatch: Codable, Hashable, Sendable {
         self.disallowedTools = disallowedTools
         self.codeWork = codeWork
         self.openAtOnce = openAtOnce
+        self.ticketQuiet = ticketQuiet
     }
 }
 

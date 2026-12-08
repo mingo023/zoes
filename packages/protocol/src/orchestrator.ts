@@ -46,7 +46,7 @@ export const DeliveryBody = Schema.Struct({
 export const QueueEntry = Schema.Struct({
   id: Schema.String,
   text: Schema.String,
-  origin: Schema.Literal("user", "wake", "question", "context", "handoff"),
+  origin: Schema.Literal("user", "wake", "question", "context", "handoff", "ticket"),
   state: Schema.Literal("pending", "sending", "held"),
   order: Schema.Number,
 });

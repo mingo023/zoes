@@ -104,7 +104,7 @@ func botInfos(bs []botstore.Bot, paths map[string]string, connectors map[string]
 			ID: b.ID, Name: b.Name, Project: paths[b.Project], Template: b.Template, Model: b.Model, Effort: b.Effort,
 			Access: b.Access, GitHubIdentity: b.GitHubIdentity, Paused: b.Paused, TerminalID: b.Terminal,
 			Avatar: b.Avatar, FirstRun: b.FirstRun, CreatedAt: b.CreatedAt, Connectors: connectors[b.ID],
-			CodeWork: b.CodeWork, OpenAtOnce: b.OpenAtOnce,
+			CodeWork: b.CodeWork, OpenAtOnce: b.OpenAtOnce, TicketQuiet: b.QuietTicketChanges,
 		})
 	}
 	return out

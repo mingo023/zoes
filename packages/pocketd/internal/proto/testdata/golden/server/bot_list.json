@@ -18,7 +18,10 @@
         "search-console"
       ],
       "codeWork": "queued",
-      "openAtOnce": 3
+      "openAtOnce": 3,
+      "ticketQuiet": [
+        "closed"
+      ]
     },
     {
       "id": "bot-2",
