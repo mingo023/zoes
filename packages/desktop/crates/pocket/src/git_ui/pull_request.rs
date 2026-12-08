@@ -30,6 +30,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use theme::{FAILED_TEXT, MERGED, MERGED_TEXT, SUCCESS_TEXT, TEXT_3, TEXT_4, Token, WAITING, WAITING_TEXT};
 
+use timeline::said;
+
 const NOTICE: Duration = Duration::from_millis(4000);
 
 /// What the commit box offers once nothing is left to commit.
@@ -281,15 +283,13 @@ impl Sent {
     }
 }
 
-/// Which of the panel's two views is on screen; Conversation slides in over the PR.
+/// Which of the panel's two views is on screen.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) enum PrView {
     #[default]
     Main,
     Conversation,
 }
-
-pub(crate) const SLIDE: Duration = Duration::from_millis(300);
 
 /// The panel's choices and what agents were sent, apart from the inputs so it tests without a window.
 pub(crate) struct Track {
@@ -298,12 +298,12 @@ pub(crate) struct Track {
     pub(crate) method: Method,
     pub(crate) delete_after: bool,
     pub(crate) view: PrView,
-    /// When the views last started sliding; both are drawn until they settle.
-    slid: Option<Instant>,
     /// The Checks row is unfolded to every run.
     pub(crate) checks_open: bool,
     /// Each two-way control's last flip, so its transition plays only right after one, never when it first shows.
     flips: HashMap<&'static str, Flip>,
+    /// How much was said on each PR, by its address, when its Conversation was last drawn.
+    seen: HashMap<String, usize>,
     /// The Conversation lists resolved threads too.
     pub(crate) all: bool,
     /// Threads shown whole: a resolved one unfolded, or a long one with every reply.
@@ -346,9 +346,9 @@ impl Default for Track {
             method: Method::default(),
             delete_after: true,
             view: PrView::default(),
-            slid: None,
             checks_open: false,
             flips: HashMap::new(),
+            seen: HashMap::new(),
             all: false,
             expanded: HashSet::new(),
             folded: HashSet::new(),
@@ -451,18 +451,15 @@ impl Track {
         flip(&mut self.whole, key);
     }
 
-    /// Slides to `view`; nothing moves when it is already there.
-    pub(crate) fn show(&mut self, view: PrView, now: Instant) {
-        if self.view != view {
-            self.view = view;
-            self.slid = Some(now);
-            self.flip("view", now);
+    /// Marks what is said on `pr` as read, while the Conversation is the view drawn.
+    pub(crate) fn see(&mut self, pr: &Pr) {
+        if self.view == PrView::Conversation {
+            self.seen.insert(pr.url.clone(), said(pr));
         }
     }
 
-    /// Whether the views are still on their way, so the one leaving is drawn too.
-    pub(crate) fn sliding(&self, now: Instant) -> bool {
-        self.slid.is_some_and(|at| now.saturating_duration_since(at) < SLIDE)
+    pub(crate) fn unread(&self, pr: &Pr) -> bool {
+        said(pr) > self.seen.get(&pr.url).copied().unwrap_or_default()
     }
 
     pub(crate) fn toggle_checks(&mut self) {
@@ -753,20 +750,12 @@ impl PrSide {
         }
     }
 
-    /// Slides to `view`, then draws once more after the slide so the view that left stops being drawn.
     pub(crate) fn show_view(&mut self, view: PrView, cx: &mut Context<Self>) {
-        let now = Instant::now();
-        if self.track.view == view {
-            return;
+        if self.track.view != view {
+            self.track.view = view;
+            self.shut_menus(cx);
+            cx.notify();
         }
-        self.track.show(view, now);
-        self.shut_menus(cx);
-        cx.spawn(async |this, cx| {
-            cx.background_executor().timer(SLIDE).await;
-            this.update(cx, |_, cx| cx.notify()).ok();
-        })
-        .detach();
-        cx.notify();
     }
 
     pub(crate) fn settle(&mut self, status: impl Fn(&str) -> Option<Status>, cx: &mut Context<Self>) {
@@ -1065,13 +1054,13 @@ impl PrSide {
 #[cfg(test)]
 mod tests {
     use super::{
-        CLIP, Length, PrView, SLIDE, Ship, Status, Track, card_busy, check_rows, checks_summary, conflict_prompt, fix_prompt, fix_summary, from_commits,
-        gate_text, hunk_tail, merge_head, pr_repo, record_height, review_lines, ship, status_label, tally, to_fix, verdict,
+        CLIP, Length, PrView, Ship, Status, Track, card_busy, check_rows, checks_summary, conflict_prompt, fix_prompt, fix_summary, from_commits, gate_text,
+        hunk_tail, merge_head, pr_repo, record_height, review_lines, ship, status_label, tally, to_fix, verdict,
     };
     use crate::git_ui::pull_requests::PrItem;
     use git::github::{Check, Checks, Comment, Gate, Mergeable, Outcome, Pr, PrState, Review, Thread};
     use git::{Commit, FileStat, Repo};
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
     use theme::{FAILED_TEXT, MERGED, SUCCESS_TEXT, TEXT_3, TEXT_4, WAITING, WAITING_TEXT};
 
     fn repo(files: usize, ahead: usize, unpushed: Option<usize>) -> Repo {
@@ -1427,18 +1416,6 @@ mod tests {
     }
 
     #[test]
-    fn the_views_slide_only_on_a_change_and_draw_both_only_while_sliding() {
-        let (mut track, at) = (Track::default(), Instant::now());
-        track.show(PrView::Main, at);
-        assert!(!track.sliding(at));
-        assert_eq!(track.flips("view"), None);
-        track.show(PrView::Conversation, at);
-        assert_eq!((track.view, track.flips("view").map(|f| f.count)), (PrView::Conversation, Some(1)));
-        assert!(track.sliding(at + SLIDE - Duration::from_millis(1)));
-        assert!(!track.sliding(at + SLIDE));
-    }
-
-    #[test]
     fn a_control_counts_its_flips_so_only_a_flip_animates() {
         let mut track = Track::default();
         assert_eq!(track.flips("checks"), None);
@@ -1449,11 +1426,25 @@ mod tests {
     }
 
     #[test]
-    fn a_flip_plays_only_until_its_transition_ends_so_a_view_shown_again_sits_still() {
-        let (mut track, at) = (Track::default(), Instant::now());
-        track.show(PrView::Conversation, at);
-        let flip = track.flips("view").unwrap();
-        assert!(flip.playing(SLIDE, at + SLIDE - Duration::from_millis(1)));
-        assert!(!flip.playing(SLIDE, at + SLIDE));
+    fn a_flip_plays_only_until_its_transition_ends_so_a_control_shown_again_sits_still() {
+        let mut track = Track::default();
+        track.toggle_checks();
+        let (flip, over) = (track.flips("checks").unwrap(), Duration::from_millis(150));
+        assert!(flip.playing(over, flip.at + over - Duration::from_millis(1)));
+        assert!(!flip.playing(over, flip.at + over));
+    }
+
+    #[test]
+    fn the_conversation_is_unread_until_it_has_been_drawn_with_all_that_was_said() {
+        let mut track = Track::default();
+        let mut pr = Pr { notes: vec![Default::default()], ..pr() };
+        track.see(&pr);
+        assert!(track.unread(&pr), "the Overview shows none of it");
+        track.view = PrView::Conversation;
+        track.see(&pr);
+        track.view = PrView::Main;
+        assert!(!track.unread(&pr));
+        pr.notes.push(Default::default());
+        assert!(track.unread(&pr));
     }
 }
