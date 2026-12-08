@@ -10,9 +10,6 @@ use gpui_kit::*;
 use std::time::{Duration, Instant};
 use theme::*;
 
-/// Room under the Overview so its last row scrolls clear of the floating merge card.
-const BAR_CLEARANCE: f32 = 148.;
-
 pub(super) fn icon_button(id: impl Into<ElementId>, glyph: impl IntoElement) -> Stateful<Div> {
     div()
         .id(id)
@@ -67,21 +64,18 @@ impl PrSide {
         let toward_conversation = move |t: f32| if to_conversation { t } else { 1. - t };
         let pane = || div().absolute().top_0().bottom_0().w_full().flex().flex_col();
         let main = (!to_conversation || sliding).then(|| {
-            let bar = self.merge_bar(tree, pr, cx);
-            let content = pane()
-                .child(
-                    div()
-                        .id("pr-main")
-                        .flex_1()
-                        .min_h_0()
-                        .overflow_y_scroll()
-                        .track_scroll(&self.main_scroll)
-                        .px(px(16.))
-                        .pt(px(12.))
-                        .pb(px(if bar.is_some() { BAR_CLEARANCE } else { 24. }))
-                        .child(self.pr_main(tree, pr, &repo, cx)),
-                )
-                .children(bar);
+            let content = pane().child(
+                div()
+                    .id("pr-main")
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .track_scroll(&self.main_scroll)
+                    .px(px(15.))
+                    .pt(px(14.))
+                    .pb(px(16.))
+                    .child(self.pr_main(tree, pr, &repo, cx)),
+            );
             flipped(content, "pr-slide-main", flips, SLIDE.as_millis() as u64, move |d, t| d.left(relative(-toward_conversation(t))))
         });
         let conversation = (to_conversation || sliding).then(|| {
@@ -89,7 +83,10 @@ impl PrSide {
                 d.left(relative(1. - toward_conversation(t)))
             })
         });
-        panel.child(self.pr_tabs(pr, cx)).child(div().relative().flex_1().min_h_0().overflow_hidden().children(main).children(conversation))
+        panel
+            .child(self.pr_tabs(pr, cx))
+            .children(self.merge_bar(tree, pr, cx))
+            .child(div().relative().flex_1().min_h_0().overflow_hidden().children(main).children(conversation))
     }
 
     fn pr_tabs(&self, pr: &Pr, cx: &mut Context<Self>) -> Div {
@@ -107,27 +104,29 @@ impl PrSide {
                 .text_size(px(13.))
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(if active { TEXT } else { TEXT_3 })
-                .hover(|s| s.text_color(TEXT))
+                .when(!active, |d| d.hover(|s| s.text_color(TEXT_BODY)))
                 .child(label)
                 .when(view == PrView::Conversation, |d| {
                     d.child(
                         div()
-                            .px(px(6.))
+                            .min_w(px(18.))
                             .h(px(18.))
+                            .px(px(5.))
                             .flex()
                             .items_center()
-                            .rounded_full()
+                            .justify_center()
+                            .rounded(px(9.))
                             .bg(FILL_2)
-                            .text_size(px(11.5))
+                            .text_size(px(11.))
                             .text_color(TEXT_2)
                             .child(said(pr).to_string()),
                     )
-                    .when(pr.unresolved().next().is_some(), |d| d.child(ui::dot(5., WAITING_TEXT)))
+                    .when(pr.unresolved().next().is_some(), |d| d.child(ui::dot(6., WAITING)))
                 })
-                .when(active, |d| d.child(div().absolute().left_0().right_0().bottom(px(-1.)).h(px(2.)).rounded_full().bg(TEXT)))
+                .when(active, |d| d.child(div().absolute().left_0().right_0().bottom(px(-1.)).h(px(2.)).rounded(px(1.)).bg(TEXT)))
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.show_view(view, cx)))
         });
-        div().h(px(40.)).flex_none().px(px(16.)).flex().items_center().gap(px(20.)).border_b_1().border_color(SEPARATOR).children(tabs)
+        div().h(px(40.)).flex_none().px(px(15.)).flex().items_center().gap(px(18.)).border_b_1().border_color(SEPARATOR).children(tabs)
     }
 
     pub(super) fn pr_actions(&self, cx: &mut Context<Self>) -> Div {
@@ -141,12 +140,13 @@ impl PrSide {
         } else {
             glyph.into_any_element()
         };
-        let refresh = icon_button("pr-refresh", glyph)
+        let small = |id, glyph| icon_button(id, glyph).size(px(24.)).rounded(px(6.));
+        let refresh = small("pr-refresh", glyph)
             .tooltip(|window, cx| Tooltip::new("Refresh").build(window, cx))
             .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.refresh_pr(cx)));
         let open = self.shown_pr().map(|(_, pr)| {
             let url = pr.url.clone();
-            icon_button("pr-open", icon("external", 14., TEXT_2))
+            small("pr-open", icon("external", 14., TEXT_2).into_any_element())
                 .tooltip(|window, cx| Tooltip::new("Open on GitHub").build(window, cx))
                 .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.open_pr(url.clone(), window, cx)))
         });
