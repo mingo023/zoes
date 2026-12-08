@@ -1,5 +1,5 @@
-//! What Soul & skills shows and sends, over plain data: the agent's choices, where the bot's tickets land, which
-//! ticket changes wake it, and its skills in the order the owner deals with them.
+//! What the Settings pages show and send, over plain data: the bot's name and face, the agent's choices, where its
+//! tickets land, which ticket changes wake it, pausing, and its skills in the order the owner deals with them.
 
 use agents::bots::{BotInfo, BotPatch, Draft, Skill};
 
@@ -49,6 +49,9 @@ pub(crate) const OPEN_AT_ONCE: std::ops::RangeInclusive<u32> = 1..=12;
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Change {
+    Name(String),
+    Face(ui::Face),
+    Paused(bool),
     Model(String),
     Effort(String),
     Access(String),
@@ -60,6 +63,15 @@ pub(crate) enum Change {
 
 pub(crate) fn patch(bot: &BotInfo, change: Change) -> Option<BotPatch> {
     let p = match change {
+        Change::Name(n) => {
+            let n = n.trim();
+            if n.is_empty() || n == bot.name {
+                return None;
+            }
+            BotPatch { name: Some(n.into()), ..Default::default() }
+        }
+        Change::Face(f) if f.encode() != bot.avatar => BotPatch { avatar: Some(f.encode()), ..Default::default() },
+        Change::Paused(p) if p != bot.paused => BotPatch { paused: Some(p), ..Default::default() },
         Change::Model(m) if m != bot.model => BotPatch { model: Some(m), ..Default::default() },
         Change::Effort(e) if e != bot.effort => BotPatch { effort: Some(e), ..Default::default() },
         Change::Access(a) if a != bot.access => BotPatch { access: Some(a), ..Default::default() },
@@ -160,6 +172,34 @@ mod tests {
 
     fn bot() -> BotInfo {
         BotInfo { id: "bot_ci".into(), name: "CI Watch".into(), access: "ask".into(), code_work: "todo".into(), open_at_once: 3, ..Default::default() }
+    }
+
+    #[test]
+    fn a_new_name_is_trimmed_and_an_empty_or_unchanged_one_sends_nothing() {
+        let b = bot();
+        assert_eq!(patch(&b, Change::Name("  Release watch ".into())), Some(BotPatch { name: Some("Release watch".into()), ..Default::default() }));
+        assert_eq!(patch(&b, Change::Name("   ".into())), None);
+        assert_eq!(patch(&b, Change::Name("CI Watch ".into())), None);
+    }
+
+    #[test]
+    fn a_face_is_sent_as_the_avatar_unless_the_bot_already_wears_it() {
+        let mut b = bot();
+        let face = ui::Face { eyes: ui::Eyes::ALL[1], tone: ui::FaceTone::ALL[2] };
+        assert_eq!(patch(&b, Change::Face(face)), Some(BotPatch { avatar: Some(face.encode()), ..Default::default() }));
+        b.avatar = face.encode();
+        assert_eq!(patch(&b, Change::Face(face)), None);
+        b.avatar = "🤖".into();
+        assert!(patch(&b, Change::Face(face)).is_some());
+    }
+
+    #[test]
+    fn pausing_sends_only_a_change_of_state() {
+        let mut b = bot();
+        assert_eq!(patch(&b, Change::Paused(true)), Some(BotPatch { paused: Some(true), ..Default::default() }));
+        assert_eq!(patch(&b, Change::Paused(false)), None);
+        b.paused = true;
+        assert_eq!(patch(&b, Change::Paused(false)), Some(BotPatch { paused: Some(false), ..Default::default() }));
     }
 
     #[test]

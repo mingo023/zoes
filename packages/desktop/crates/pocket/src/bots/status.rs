@@ -48,6 +48,14 @@ pub(crate) fn sessions_of<'a>(bot: &BotInfo, list: &'a [Summary]) -> Vec<&'a Sum
     list.iter().filter(|a| ids.contains(a.id.as_str())).collect()
 }
 
+/// The bot's home chat: its session, once it has opened.
+pub(crate) fn home_chat<'a>(bot: &BotInfo, list: &'a [Summary]) -> Option<&'a Summary> {
+    if bot.terminal_id.is_empty() {
+        return None;
+    }
+    list.iter().find(|a| a.terminal_id == bot.terminal_id)
+}
+
 fn finished_ago(ms: i64, now: i64) -> String {
     match (now - ms).max(0) / 60_000 {
         0 => "just now".into(),
@@ -182,6 +190,14 @@ mod tests {
         assert_eq!(keep_selected(Some("bot_gone".into()), &bots), Some("bot_ci".into()));
         assert_eq!(keep_selected(Some("bot_ci".into()), &bots), Some("bot_ci".into()));
         assert_eq!(keep_selected(None, &[]), None);
+    }
+
+    #[test]
+    fn the_home_chat_is_the_session_on_the_bots_terminal_and_a_bot_with_none_has_no_home() {
+        let list = [session("other", "idle", 0), home("idle", 0)];
+        assert_eq!(home_chat(&bot(), &list).map(|a| a.id.as_str()), Some("home"));
+        assert!(home_chat(&bot(), &list[..1]).is_none());
+        assert!(home_chat(&BotInfo { terminal_id: String::new(), ..bot() }, &[Summary { terminal_id: String::new(), ..session("x", "idle", 0) }]).is_none());
     }
 
     #[test]

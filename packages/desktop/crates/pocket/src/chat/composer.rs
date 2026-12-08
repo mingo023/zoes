@@ -26,7 +26,7 @@ use agents::{Decision, Summary};
 use chat::{Action, Ask, Command, Kind, Local, Session};
 use gpui_kit::component::input::{InputEditsEvent, InputEvent, InputState, RopeExt as _, TextareaState};
 use gpui_kit::*;
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 use suggest::Prompt;
@@ -93,6 +93,28 @@ fn placeholder(working: bool, stopping: bool, can_queue: bool) -> &'static str {
     }
 }
 
+/// `placeholder` in a bot's chat: an idle box asks for a message to the bot by name.
+fn placeholder_for(home_bot: Option<&str>, working: bool, stopping: bool, can_queue: bool) -> String {
+    match (home_bot, placeholder(working, stopping, can_queue)) {
+        (Some(name), PLACEHOLDER) => format!("Message {name}"),
+        (_, said) => said.to_string(),
+    }
+}
+
+/// Whether the box is a bot's pill, with no setting chips: an open menu hangs off a chip, so the chips come back while one is open.
+fn compact_box(bot: bool, view_only: bool, menu_open: bool) -> bool {
+    bot && !view_only && !menu_open
+}
+
+/// The characters a bot's box holds on its one line, by about how many fit across the chat.
+const PILL_CHARS: usize = 72;
+pub(crate) const PILL_RADIUS: f32 = 24.;
+
+/// The radius of a bot's box: a pill while its text fits on one line, a card once it grows.
+pub(crate) fn pill_radius(typed: &str) -> f32 {
+    if typed.contains('\n') || typed.chars().count() > PILL_CHARS { RADIUS } else { PILL_RADIUS }
+}
+
 /// How long Stop ignores clicks after a send clicked on the same button, unless the pointer leaves it first.
 const CLICK_GUARD_MS: i64 = 3_000;
 
@@ -155,7 +177,9 @@ pub(crate) struct ComposerState {
     /// The permission request a reply is being typed for.
     pub(super) replying: Option<String>,
     /// The input's placeholder, which reads differently while the agent works.
-    placeholder: Cell<&'static str>,
+    placeholder: RefCell<String>,
+    /// The rows the input keeps while empty: a bot's chat takes one, a pill's.
+    min_rows: Cell<usize>,
     pub(crate) suggest: suggest::Suggest,
     /// Whether the background tray shows one line rather than its tasks; every chat's tray folds with it.
     pub(crate) background_folded: bool,
@@ -299,7 +323,8 @@ impl ComposerState {
             ask_focus: cx.focus_handle(),
             advance: None,
             replying: None,
-            placeholder: Cell::new(PLACEHOLDER),
+            placeholder: RefCell::new(PLACEHOLDER.to_string()),
+            min_rows: Cell::new(MIN_ROWS),
             suggest: Default::default(),
             background_folded: true,
             btw: HashMap::new(),
@@ -401,11 +426,14 @@ pub(crate) struct Frame {
     said: Option<(&'static str, String)>,
     branch: Option<Div>,
     host: Option<host_chip::HostChip>,
+    /// The name of the bot whose home chat this is.
+    home_bot: Option<String>,
 }
 
 impl ComposerState {
     pub(crate) fn view(&mut self, frame: Frame, window: &mut Window, cx: &mut Context<Self>) -> Div {
-        let Frame { terminal, agent, name, mode, ask, focused, caps, busy, stopping, face, tray, transcript, map, events, chip, said, branch, host } = frame;
+        let Frame { terminal, agent, name, mode, ask, focused, caps, busy, stopping, face, tray, transcript, map, events, chip, said, branch, host, home_bot } =
+            frame;
         let agent = &agent;
         let dock = div().flex_none().flex().justify_center().px(px(32.)).pb(px(16.));
         let input = self.input.read(cx).focus_handle(cx);
@@ -424,9 +452,15 @@ impl ComposerState {
             _ => None,
         };
         let can_queue = caps.send_while_working;
-        let placeholder = placeholder(busy, stopping, can_queue);
-        if self.placeholder.replace(placeholder) != placeholder {
+        let placeholder = placeholder_for(home_bot.as_deref(), busy, stopping, can_queue);
+        if *self.placeholder.borrow() != placeholder {
+            self.placeholder.replace(placeholder.clone());
             self.input.update(cx, |s, cx| s.set_placeholder(placeholder, window, cx));
+        }
+        // The input is shared by every chat, so its room for an empty prompt follows the chat that holds it.
+        let rows = if compact_box(home_bot.is_some(), face.as_ref().is_some_and(|f| f.locked.is_some()), self.draft.menu.is_some()) { 1 } else { MIN_ROWS };
+        if self.holds(&agent.id) && self.min_rows.replace(rows) != rows {
+            self.input.update(cx, |s, cx| s.set_auto_grow(rows, MAX_ROWS, cx));
         }
         let body = match (mode, ask, face) {
             (Mode::Permission { answerable }, Some((ask, feedback)), _) => {
@@ -439,7 +473,7 @@ impl ComposerState {
                 let panel = self.question_panel(&asked, answerable, cx);
                 fade_in(id(format!("chat-ask:{request}")), panel).into_any_element()
             }
-            (_, _, Some(face)) => self.prompt_box(agent, face, window, cx).into_any_element(),
+            (_, _, Some(face)) => self.prompt_box(agent, face, home_bot.is_some(), window, cx).into_any_element(),
             (_, _, None) => div().into_any_element(),
         };
         let tray = tray.and_then(|t| self.queue_tray(&t, cx));
@@ -1058,6 +1092,7 @@ impl Desktop {
             said,
             branch,
             host: (mode != Mode::ViewOnly || mark.is_some()).then(|| self.chat_host_chip(agent, cx)).flatten(),
+            home_bot: self.chats.views.get(&agent.id).and_then(|v| v.read(cx).side.home_bot.as_ref().map(|p| p.name.clone())),
         };
         composer.update(cx, |c, cx| c.view(frame, window, cx))
     }
@@ -1080,8 +1115,8 @@ fn added(draft: &str, text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::{
-        Mode, added, busy, composer_mode, guards_stop, hint, placeholder, pointer_left, remote_control_on, remote_control_said, said_in_chat, shows_button,
-        terminal_only_said, text_view_focused, typed_text, working,
+        Mode, added, busy, compact_box, composer_mode, guards_stop, hint, pill_radius, placeholder, placeholder_for, pointer_left, remote_control_on,
+        remote_control_said, said_in_chat, shows_button, terminal_only_said, text_view_focused, typed_text, working,
     };
     use crate::explorer::toast::Notice;
     use agents::Summary;
@@ -1176,6 +1211,29 @@ mod tests {
         );
         assert_eq!(hint(Mode::Permission { answerable: true }, true, false, true, true), Some("Answer the request above to continue"));
         assert_eq!(hint(Mode::ViewOnly, false, false, true, true), None);
+    }
+
+    #[test]
+    fn a_bots_idle_box_asks_for_a_message_to_it_by_name_and_other_chats_keep_theirs() {
+        assert_eq!(placeholder_for(Some("Atlas"), false, false, true), "Message Atlas");
+        assert_eq!(placeholder_for(Some("Atlas"), true, false, true), "Send a follow-up into this turn…");
+        assert_eq!(placeholder_for(None, false, false, true), super::PLACEHOLDER);
+    }
+
+    #[test]
+    fn a_bots_box_drops_its_chips_unless_a_menu_hangs_off_one_or_it_is_view_only() {
+        assert!(compact_box(true, false, false));
+        assert!(!compact_box(true, false, true));
+        assert!(!compact_box(true, true, false));
+        assert!(!compact_box(false, false, false));
+    }
+
+    #[test]
+    fn a_bots_box_is_a_pill_while_what_is_typed_fits_one_line() {
+        assert_eq!(pill_radius(""), 24.);
+        assert_eq!(pill_radius(&"a".repeat(72)), 24.);
+        assert_eq!(pill_radius(&"a".repeat(73)), 16.);
+        assert_eq!(pill_radius("one\ntwo"), 16.);
     }
 
     #[test]

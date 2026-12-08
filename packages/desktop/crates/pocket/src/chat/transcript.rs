@@ -5,7 +5,7 @@ use super::pin::{self, Pin};
 use super::reveal::{self, Reveal};
 use super::tool_row::Tools;
 use super::working::{self, format_elapsed};
-use super::{end_row, meta, phase, pr_link, question_marker, sticky, sub_agent, timeline, todos, user_bubble};
+use super::{bot_bubble, end_row, meta, phase, pr_link, question_marker, sticky, sub_agent, timeline, todos, user_bubble};
 use crate::creating::{self, Creates};
 use crate::explorer::mermaid::{self, Diagrams, Resized};
 use crate::util::now_ms;
@@ -22,6 +22,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use theme::*;
 
+mod day;
 mod finding;
 mod sends;
 
@@ -55,6 +56,14 @@ pub(crate) struct Side {
     pub(crate) drafts: Vec<agents::bots::Draft>,
     /// Bot ids and names, to name a proposal's proposer and members.
     pub(crate) bots: Vec<(String, String)>,
+    /// The bot whose home chat this is: its replies show as its messages, in bubbles.
+    pub(crate) home_bot: Option<HomeBot>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct HomeBot {
+    pub(crate) name: String,
+    pub(crate) face: ui::Face,
 }
 
 pub(crate) enum ViewEvent {
@@ -127,6 +136,8 @@ pub(crate) struct View {
     has_host_link: bool,
     /// The find bar's search, while it's open.
     finding: Option<finding::Finding>,
+    /// Per row, when it opens a calendar day, for a bot's chat; empty in any other.
+    days: Vec<Option<i64>>,
 }
 
 impl View {
@@ -199,6 +210,7 @@ impl View {
             links_pr: false,
             has_host_link: false,
             finding: None,
+            days: Vec::new(),
         }
     }
 
@@ -212,7 +224,31 @@ impl View {
 
     pub(crate) fn set_side(&mut self, side: Side) {
         self.inset = side.inset;
+        let home_bot_moved = self.side.home_bot != side.home_bot;
         self.side = Rc::new(side);
+        if home_bot_moved {
+            self.days = self.day_starts();
+            self.list.remeasure_items(0..self.list.item_count());
+        }
+    }
+
+    /// Per row, when it opens a calendar day; nothing outside a bot's chat.
+    fn day_starts(&self) -> Vec<Option<i64>> {
+        if self.side.home_bot.is_none() {
+            return Vec::new();
+        }
+        let s = &self.session;
+        let pending = |i: usize| s.outgoing.echoed().nth(i).map(|(_, p)| p.sent_at);
+        day::starts(s.rows.iter().map(|row| day::row_at(&s.transcript, row, pending)), &chrono::Local)
+    }
+
+    /// Takes the day openings of the rows as they now are, and has the list measure again each row kept whose opening moved.
+    fn mark_days(&mut self, replaced: &Range<usize>, count: usize) {
+        let new = self.day_starts();
+        let old = std::mem::replace(&mut self.days, new);
+        for ix in day::reopened(&old, &self.days, replaced, count) {
+            self.list.remeasure_items(ix..ix + 1);
+        }
     }
 
     /// How far the list sits above its end.
@@ -397,7 +433,10 @@ impl View {
             // Rows added above leave the list short of its top again.
             self.at_top = false;
             self.list.remeasure_items(changed.clone());
-            self.list.splice(range, count);
+            self.list.splice(range.clone(), count);
+            if self.side.home_bot.is_some() {
+                self.mark_days(&range, count);
+            }
             // Rows kept above the change can show or hide as their reply settles; the list measured them as they were.
             let rows = &self.session.rows[..changed.start.min(self.session.rows.len())];
             if let Some(fold) = rows.iter().rposition(|r| matches!(r, Row::Fold { .. })) {
@@ -638,6 +677,7 @@ fn prompt_bubble(
         open,
         quote_colours,
         found,
+        view.side.home_bot.as_ref().map(|p| bot_bubble::tint(p.face)),
         window,
         cx,
     );
@@ -942,6 +982,18 @@ impl View {
             rail && !s.rows[ix + 1..].iter().find(|next| !same_message(&row, next)).is_some_and(|next| in_fold(t, s.live_tail(), next, fold_open));
         let elbow = !ix.checked_sub(1).and_then(|i| s.rows.get(i)).is_some_and(|prev| same_message(prev, &row));
         let gap = if rail { 0. } else { chat::top_gap(ix.checked_sub(1).and_then(|i| s.rows.get(i)), &row) };
+        let shape = match &row {
+            Row::Text { turn, block, .. } if side.home_bot.is_some() && bot_bubble::bubbled(t, &row) => {
+                let now = Instant::now();
+                let streamed = message(t, *turn, *block).and_then(|m| view.reveals.get(&m.id).filter(|r| r.moving(now)).map(|r| r.cut(&m.text, now)));
+                let (above, below) = bot_bubble::neighbours(t, &s.rows, ix, streamed);
+                Some(bot_bubble::Shape::of(above, below))
+            }
+            _ => None,
+        };
+        let gap = shape.map_or(gap, |shape| shape.gap(gap));
+        let day = view.days.get(ix).copied().flatten().map(|at| day::line(day::label(at, now_ms(), &chrono::Local)));
+        let gap = if day.is_some() { 0. } else { gap };
         let width = content_width(WIDTH);
 
         let first = s.rows.iter().position(|r| matches!(r, Row::Prompt { .. } | Row::Pending(_))) == Some(ix);
@@ -1088,17 +1140,23 @@ impl View {
                         };
                         let doc = view.docs.get(&id, text, reveal.is_some() || live(t, *turn), cx);
                         finding::paint(&mut view.finding, ix, &id, false, &doc, window, cx);
-                        div().child(markdown::block(TextView::new(&doc), open.clone()).plugin(pr_link::PrLinks {
-                            peeks,
-                            open: open.clone(),
-                            view: this.clone(),
-                        }))
+                        let block = markdown::block(TextView::new(&doc), open.clone());
+                        let block = if shape.is_some() {
+                            block.text_size(px(bot_bubble::TEXT_SIZE)).line_height(px(bot_bubble::LINE_HEIGHT)).text_color(TEXT)
+                        } else {
+                            block
+                        };
+                        div().child(block.plugin(pr_link::PrLinks { peeks, open: open.clone(), view: this.clone() }))
                     }
                 };
                 let plan = range.start == 0
                     && !text.trim_start().starts_with('#')
                     && matches!(t.turns.get(*turn).and_then(|t| t.blocks.get(*block)), Some(Block::Plan(_)));
-                div().flex().flex_col().gap(px(8.)).children(plan.then(todos::plan_header)).child(body)
+                let text = div().flex().flex_col().gap(px(8.)).children(plan.then(todos::plan_header)).child(body);
+                match shape {
+                    Some(shape) => bot_bubble::bubble(text, shape, width),
+                    None => text,
+                }
             }
             Row::Question { turn, block } => match t.turns.get(*turn).and_then(|t| t.blocks.get(*block)) {
                 Some(Block::Tool(call)) => {
@@ -1277,7 +1335,7 @@ impl View {
             .justify_center()
             .pt(px(gap))
             .px(px(32.))
-            .child(div().w_full().max_w(px(width)).min_w_0().child(inner))
+            .child(div().w_full().max_w(px(width)).min_w_0().children(day).child(inner))
             .into_any_element();
         for (key, lang, code) in highlight {
             self.highlight(&key, &lang, &code, cx);

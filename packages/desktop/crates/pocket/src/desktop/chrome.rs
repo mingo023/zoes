@@ -61,7 +61,6 @@ pub enum Overlay {
     Confirm,
     PairPhone,
     Handoff,
-    NewBot,
     /// By bot id.
     DeleteBot(String),
     WakeEditor,

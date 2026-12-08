@@ -1,6 +1,7 @@
 mod agent_detail;
 mod agent_dock;
 mod agent_map;
+mod bot_bubble;
 pub(crate) mod composer;
 mod diff;
 pub(super) mod drafts;
@@ -311,6 +312,13 @@ impl Desktop {
                 .map(|b| self.agents.bots.drafts.iter().filter(|d| d.bot_id == b.bot_id).cloned().collect())
                 .unwrap_or_default(),
             bots: self.agents.bots.bots.iter().map(|b| (b.id.clone(), b.name.clone())).collect(),
+            home_bot: self
+                .agents
+                .bots
+                .bots
+                .iter()
+                .find(|b| !b.terminal_id.is_empty() && b.terminal_id == agent.terminal_id)
+                .map(|b| transcript::HomeBot { name: b.name.clone(), face: ui::Face::decode(&b.avatar) }),
         }
     }
 

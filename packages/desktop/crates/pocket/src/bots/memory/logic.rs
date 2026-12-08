@@ -22,6 +22,11 @@ pub(crate) fn sections(facts: &[Fact]) -> Sections<'_> {
     Sections { new, kept, archived }
 }
 
+/// How many facts the bot uses: every one not archived.
+pub(crate) fn saved(facts: &[Fact]) -> usize {
+    facts.iter().filter(|f| f.state != "archived").count()
+}
+
 fn day<Tz: TimeZone>(ms: i64, tz: &Tz) -> chrono::NaiveDate {
     DateTime::from_timestamp_millis(ms).unwrap_or_default().with_timezone(tz).date_naive()
 }
@@ -130,6 +135,13 @@ mod tests {
             created_at,
             changed_at,
         }
+    }
+
+    #[test]
+    fn saved_counts_new_and_kept_facts_but_not_archived_ones() {
+        let facts = [fact("a", "new", 0, 0), fact("b", "kept", 0, 0), fact("c", "archived", 0, 0)];
+        assert_eq!(saved(&facts), 2);
+        assert_eq!(saved(&[]), 0);
     }
 
     fn entry(change: &str, actor: &str) -> MemoryEntry {

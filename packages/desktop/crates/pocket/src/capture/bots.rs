@@ -3,26 +3,46 @@ use crate::automations::Menu;
 use crate::board::logic::{FiledBy, FilterCat};
 use crate::bots::activity::logic::Filter;
 use crate::bots::inspector::View;
+use crate::bots::soul::Menu as SoulMenu;
 use crate::bots::wakes::Wake;
 use crate::bots::wakes::form::Kind;
-use crate::desktop::chrome::Overlay;
 use crate::modals::new_bot::draft::TEMPLATES;
 use gpui_kit::{point, px};
 
 pub(super) const STEPS: &[(&str, Step)] = &[
     ("botlist", |d, window, cx| d.open_bots(window, cx)),
     ("botlist-captain", |d, window, cx| d.open_bot("bot_captain", window, cx)),
+    ("botlist-planner", |d, window, cx| d.open_bot("bot_planner", window, cx)),
     ("botlist-paused", |d, window, cx| d.open_bot("bot_seo", window, cx)),
     ("botlist-starting", |d, window, cx| d.open_bot("bot_dev", window, cx)),
-    ("botlist-menu", |d, _, cx| {
-        d.bot_screens.menu = true;
-        cx.notify();
-    }),
+    ("botlist-menu", |d, _, cx| d.show_bot_menu("bot_captain", point(px(150.), px(170.)), cx)),
+    ("botlist-menu-paused", |d, _, cx| d.show_bot_menu("bot_seo", point(px(150.), px(300.)), cx)),
+    ("botlist-unread", |d, window, cx| d.bot_screens.list.update(cx, |l, cx| l.capture_view(true, "", &[], window, cx))),
+    ("botlist-search", |d, window, cx| d.bot_screens.list.update(cx, |l, cx| l.capture_view(false, "plan", &[], window, cx))),
+    ("botlist-folded", |d, window, cx| d.bot_screens.list.update(cx, |l, cx| l.capture_view(false, "", &["app-android"], window, cx))),
     ("botlist-activity", |d, _, cx| d.change_inspector(|i| i.show(View::Activity), cx)),
     ("botlist-activity-filter", |d, _, cx| d.bot_screens.activity.update(cx, |a, cx| a.capture_menu(cx))),
     ("botlist-activity-attention", |d, _, cx| d.bot_screens.activity.update(cx, |a, cx| a.capture_filter(Filter::Attention, cx))),
     ("botlist-activity-run", |d, _, cx| d.bot_screens.activity.update(cx, |a, cx| a.capture_preview("run:wake_au7_1", cx))),
     ("botlist-activity-failed-run", |d, _, cx| d.bot_screens.activity.update(cx, |a, cx| a.capture_preview("run:wake_au7_2", cx))),
+    ("botlist-settings", |d, _, cx| d.change_inspector(|i| i.show(View::Settings), cx)),
+    ("botlist-settings-face", |d, _, cx| d.bot_screens.soul.update(cx, |s, cx| s.capture_menu(SoulMenu::Face, cx))),
+    ("botlist-settings-model", |d, _, cx| d.bot_screens.soul.update(cx, |s, cx| s.capture_menu(SoulMenu::Model, cx))),
+    ("botlist-settings-codework", |d, _, cx| d.bot_screens.soul.update(cx, |s, cx| s.capture_menu(SoulMenu::CodeWork, cx))),
+    ("botlist-settings-skills", |d, _, cx| d.change_inspector(|i| i.show(View::Skills), cx)),
+    ("botlist-chat-typed", |d, window, cx| d.set_chat_text("Can you take the pricing page next?", window, cx)),
+    ("botlist-create-error", |d, _, cx| {
+        d.bot_screens.new_bot.update(cx, |f, cx| {
+            f.error = Some("A bot needs a name.".into());
+            cx.notify()
+        })
+    }),
+    ("botlist-create-project-menu", |d, _, cx| {
+        d.bot_screens.new_bot.update(cx, |f, cx| {
+            f.project_menu = true;
+            cx.notify()
+        })
+    }),
     ("botlist-soul", |d, _, cx| d.change_inspector(|i| i.show(View::Soul), cx)),
     ("botlist-memory", |d, _, cx| d.change_inspector(|i| i.show(View::Memory), cx)),
     ("botlist-memory-history", |d, _, cx| {
@@ -45,8 +65,8 @@ pub(super) const STEPS: &[(&str, Step)] = &[
     ("botlist-automations", |d, window, cx| d.open_automations(window, cx)),
     ("botlist-automation-menu", |d, window, cx| d.automations.update(cx, |a, cx| a.set_menu(Some(Menu::More(0)), window, cx))),
     ("botlist-turn-into-bot", |d, window, cx| d.open_turn_into_bot("au5", window, cx)),
-    ("botlist-new", |d, window, cx| d.open(Overlay::NewBot, window, cx)),
-    ("botlist-new-template", |d, window, cx| d.open_new_bot_from(&TEMPLATES[3], window, cx)),
+    ("botlist-new", |d, window, cx| d.open_create_bot(None, window, cx)),
+    ("botlist-new-template", |d, window, cx| d.open_create_bot(Some(&TEMPLATES[3]), window, cx)),
     ("board-filed-by-menu", |d, _, cx| {
         d.board.update(cx, |b, _| b.toggle_menu(crate::board::Menu::FilterIn(FilterCat::Filer), None));
         cx.notify();

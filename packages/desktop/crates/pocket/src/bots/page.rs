@@ -1,12 +1,11 @@
-//! The Bots page's main pane: the bot's title bar and ⋯ menu, its home chat, the inspector beside it, the empty and
+//! The Bots page's main pane: the bot's title bar, its home chat, the Settings panel beside it, the Create bot and
 //! loading states, and the Delete dialog.
 
 use super::inspector::{self, Inspector, View};
-use super::soul::{self, small};
+use super::list::logic::humanise;
+use super::soul::small;
 use super::status;
 use crate::desktop::Desktop;
-use crate::desktop::chrome::Overlay;
-use crate::modals::new_bot::draft::EMPTY_STARTS;
 use agents::bots::BotInfo;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -14,7 +13,7 @@ use gpui_kit::*;
 use theme::*;
 use ui::{Face, Light, Variant};
 
-fn ghost(id: impl Into<ElementId>, name: &str, on: bool, tip: &'static str) -> Stateful<Div> {
+pub(super) fn ghost(id: impl Into<ElementId>, name: &str, on: bool, tip: &'static str) -> Stateful<Div> {
     div()
         .id(id)
         .size(px(28.))
@@ -60,12 +59,20 @@ fn centred(text: impl Into<SharedString>) -> Div {
 
 impl Desktop {
     pub(crate) fn bots_page(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        let pane = self.bots_pane(window, cx);
+        pane.children(self.bot_row_menu(cx))
+    }
+
+    fn bots_pane(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let page = div().flex_1().min_w_0().min_h_0().flex().flex_col();
         if !self.agents.bots.listed {
             return page.child(self.detail_bar(div().flex_1(), div(), cx)).child(loading());
         }
+        if self.bot_screens.create {
+            return page.child(self.detail_bar(div().flex_1(), div(), cx)).child(self.create_bot_pane(cx));
+        }
         let Some(bot) = self.shown_bot() else {
-            return page.child(self.detail_bar(div().flex_1(), div(), cx)).child(self.empty_bots(cx));
+            return page.child(self.detail_bar(div().flex_1(), div(), cx)).child(self.create_bot_pane(cx));
         };
         let line = status::line(&bot, &self.agents.list, &self.agents.pending, crate::util::now_ms());
         let bar = self.bot_bar(&bot, line.light, cx);
@@ -94,166 +101,34 @@ impl Desktop {
             self.chat_view(&bot.terminal_id, window, cx)
         };
         let over = inspector::overlays(window.viewport_size().width.as_f32());
-        let inspector = self.bot_screens.inspector.open.then(|| self.inspector_view(&bot, over, cx));
+        let inspector = self.bot_screens.inspector.open.then(|| self.bot_panel(&bot, over, cx));
         let column = div().flex_1().min_w_0().min_h_0().flex().flex_col().children(paused).children(stopped).child(chat);
         let body = div().relative().flex_1().min_h_0().flex().child(column).children(inspector);
         page.child(bar).child(body)
     }
 
     fn bot_bar(&mut self, bot: &BotInfo, light: Light, cx: &mut Context<Self>) -> Div {
-        let menu_open = self.bot_screens.menu;
-        let more = ui::popover_trigger(
-            ghost("bot-more", "more", menu_open, "Options"),
-            menu_open,
-            cx.listener(|this, _: &MouseDownEvent, _, cx| {
-                this.close_menus(cx);
-                this.bot_screens.menu = true;
-                cx.notify();
-            }),
-        );
-        let menu = menu_open.then(|| self.bot_menu(bot, cx));
+        let role = humanise(&bot.template);
         let title = div()
-            .flex_1()
+            .id("bot-title")
             .min_w_0()
+            .h(px(28.))
+            .px(px(4.))
             .flex()
             .items_center()
-            .gap(px(8.))
+            .gap(px(6.))
+            .rounded(px(6.))
+            .cursor_pointer()
+            .hover(|s| s.bg(FILL_2))
+            .active(|s| s.bg(FILL_4))
             .child(ui::bot_face(Face::decode(&bot.avatar), 20., light, bot.paused))
-            .child(div().min_w_0().truncate().text_size(px(13.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child(bot.name.clone()))
-            .child(div().relative().child(more).children(menu));
-        let insp = self.bot_screens.inspector;
-        let views = View::ALL.into_iter().enumerate().map(|(i, (view, name))| {
-            ghost(("bot-view", i), name, insp.shows(view), view.name())
-                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.change_inspector(|i| i.press(view), cx)))
-        });
-        let toggle = ghost("bot-inspector", "sidebar", insp.open, "Show or hide the inspector")
+            .child(div().min_w_0().truncate().text_size(px(14.)).text_color(TEXT).child(bot.name.clone()))
+            .children((!role.is_empty()).then(|| div().flex_none().text_size(px(13.)).text_color(TEXT_3).child(format!("· {role}"))))
+            .tooltip(|window, cx| Tooltip::new("Settings").build(window, cx))
+            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.change_inspector(|i| i.show(View::Settings), cx)));
+        let toggle = ghost("bot-inspector", "sidebar", self.bot_screens.inspector.open, "Show or hide the panel")
             .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.change_inspector(Inspector::toggle, cx)));
-        let right = div().flex().items_center().gap(px(2.)).children(views).child(div().w(px(1.)).h(px(16.)).mx(px(4.)).bg(SEPARATOR_STRONG)).child(toggle);
-        self.detail_bar(title, right, cx)
-    }
-
-    fn bot_menu(&self, bot: &BotInfo, cx: &mut Context<Self>) -> impl IntoElement {
-        let id = bot.id.clone();
-        let paused = bot.paused;
-        let pause =
-            if paused { ui::menu_row("bot-menu-pause", "play", "Resume", None) } else { ui::menu_row("bot-menu-pause", "status-paused", "Pause", None) }
-                .when(!paused, |d| d.child(div().pl(px(16.)).text_size(px(12.)).text_color(TEXT_2).child("wakes stop")))
-                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.set_bot_paused(&id, !paused, cx)));
-        let soul = ui::menu_row("bot-menu-soul", "sparkle", "Soul & skills", None).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-            this.bot_screens.menu = false;
-            this.change_inspector(|i| i.show(View::Soul), cx);
-        }));
-        let id = bot.id.clone();
-        let delete = ui::danger_row("bot-menu-delete", "trash", "Delete bot…").on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-            this.bot_screens.menu = false;
-            this.ask_delete_bot(&id, window, cx);
-        }));
-        let list = ui::pop(div().occlude().w(px(236.)).p(px(4.)).rounded(px(R_POPOVER)).flex().flex_col())
-            .child(pause)
-            .child(soul)
-            .child(ui::menu_divider())
-            .child(delete)
-            .on_mouse_down_out(cx.listener(|this, _: &MouseDownEvent, _, cx| {
-                this.bot_screens.menu = false;
-                cx.notify();
-            }));
-        ui::dropdown(32., ui::menu_in("bot-menu-in", list))
-    }
-
-    fn inspector_view(&mut self, bot: &BotInfo, over: bool, cx: &mut Context<Self>) -> Div {
-        let view = self.bot_screens.inspector.view;
-        let close = ghost("bot-inspector-close", "x", false, "Close")
-            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.change_inspector(|i| i.open = false, cx)));
-        let head = div()
-            .h(px(44.))
-            .flex_none()
-            .flex()
-            .items_center()
-            .gap(px(4.))
-            .pl(px(16.))
-            .pr(px(8.))
-            .border_b(px(0.5))
-            .border_color(HAIRLINE)
-            .child(div().flex_1().text_size(px(13.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child(view.name()))
-            .child(close);
-        let body = match view {
-            View::Wakes => self.wakes_view(bot, cx),
-            View::Activity => {
-                let frame = self.activity_frame(bot);
-                self.bot_screens.activity.update(cx, |a, cx| a.set(frame, cx));
-                div().flex_1().min_h_0().child(self.bot_screens.activity.clone())
-            }
-            View::Memory => {
-                let frame = super::memory::Frame { bot: bot.id.clone(), name: bot.name.clone(), memory: self.agents.bots.memory.get(&bot.id).cloned() };
-                self.bot_screens.memory.update(cx, |m, cx| m.set(frame, cx));
-                div().flex_1().min_h_0().child(self.bot_screens.memory.clone())
-            }
-            View::Soul => {
-                let frame = soul::Frame {
-                    bot: bot.clone(),
-                    skills: self.agents.bots.skills.get(&bot.id).cloned().unwrap_or_default(),
-                    drafts: self.agents.bots.drafts.clone(),
-                    board_limit: self.agents.board.limit,
-                };
-                self.bot_screens.soul.update(cx, |s, cx| s.set(frame, cx));
-                div().flex_1().min_h_0().child(self.bot_screens.soul.clone())
-            }
-        };
-        let panel = div().w(px(inspector::WIDTH)).flex_none().flex().flex_col().min_h_0().child(head).child(body);
-        if over {
-            panel.absolute().top_0().right_0().bottom_0().bg(POPOVER).shadow(vec![ui::shadow(rgba(0x0000001f), 0., 28.), ui::ring(SEPARATOR_STRONG, 0.5)])
-        } else {
-            panel.border_l(px(0.5)).border_color(HAIRLINE)
-        }
-    }
-
-    fn empty_bots(&self, cx: &mut Context<Self>) -> Div {
-        let new = ui::button("bots-empty-new", Variant::Primary, Some("plus"), "New bot")
-            .child(ui::button_kbd("⌥⌘B"))
-            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open(Overlay::NewBot, window, cx)));
-        let rows = EMPTY_STARTS.iter().enumerate().map(|(i, t)| {
-            div()
-                .id(("bots-empty-template", i))
-                .h(px(44.))
-                .px(px(14.))
-                .flex()
-                .items_center()
-                .gap(px(10.))
-                .cursor_pointer()
-                .hover(|s| s.bg(FILL_2))
-                .when(i > 0, |d| d.border_t(px(0.5)).border_color(HAIRLINE))
-                .child(ui::bot_face(t.face, 20., Light::Off, false))
-                .child(div().flex_none().text_size(px(13.)).font_weight(FontWeight::MEDIUM).text_color(TEXT).child(t.title))
-                .child(div().min_w_0().truncate().text_size(px(12.)).text_color(TEXT_2).child(t.line))
-                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.open_new_bot_from(t, window, cx)))
-        });
-        div().flex_1().flex().items_center().justify_center().child(
-            div()
-                .w(px(460.))
-                .flex()
-                .flex_col()
-                .items_center()
-                .gap(px(8.))
-                .p(px(24.))
-                .text_center()
-                .child(ui::bot_face(Face::default(), 64., Light::Off, false))
-                .child(div().mt(px(8.)).text_size(px(13.)).text_color(TEXT_BODY).child(
-                    "A bot does a repeating job for you and remembers how you like it done. When it needs code changed, it files a ticket on the Board.",
-                ))
-                .child(div().mt(px(6.)).child(new))
-                .child(
-                    div()
-                        .w_full()
-                        .mt(px(16.))
-                        .rounded(px(12.))
-                        .bg(SURFACE)
-                        .shadow(vec![ui::ring(HAIRLINE, 1.)])
-                        .overflow_hidden()
-                        .flex()
-                        .flex_col()
-                        .children(rows),
-                ),
-        )
+        self.detail_bar(div().flex_1().min_w_0().flex().child(title), toggle, cx)
     }
 
     pub(crate) fn delete_bot_view(&mut self, bot: &str, cx: &mut Context<Self>) -> Div {
@@ -263,7 +138,7 @@ impl Desktop {
             0 => "its soul, memory and its chat".to_string(),
             n => format!("its soul, memory, {} and its chat", crate::util::plural(n, "wake", "wakes")),
         };
-        let lead = div().flex().items_center().gap(px(10.)).child(ui::bot_face(Face::decode(&bot.avatar), 36., Light::Off, false));
+        let lead = div().size(px(36.)).flex().flex_none().items_center().justify_center().rounded_full().bg(FAILED_BG).child(icon("trash", 18., FAILED));
         let body = div().text_size(px(13.)).line_height(px(19.)).text_color(TEXT_BODY).child(format!("This removes {what} from This Mac. You can't undo it."));
         let cancel = ui::button("bot-delete-cancel", Variant::Secondary, None, "Cancel")
             .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.close_overlay(window, cx)));
