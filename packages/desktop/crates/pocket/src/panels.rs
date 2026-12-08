@@ -433,9 +433,9 @@ impl Panels {
             .border_color(SEPARATOR)
             .when(split, |d| d.child(self.pane_handle(grip, p, cx)))
             .child(self.strip_tabs(draw, tree, pane, faces, window, cx))
+            .children((!draw.no_plus.contains(&p)).then(|| self.new_tab_controls(Place::Pane(Some(p)), TEXT_2, draw, cx).ml(px(2.))))
             .child(filler)
             .child(self.expand_button(p, cx))
-            .children((!draw.no_plus.contains(&p)).then(|| self.new_tab_controls(Place::Pane(Some(p)), TEXT_2, draw, cx).ml(px(2.))))
     }
 
     /// Fills the window body with the pane, or gives it back; the double-click on the strip's empty space does the same.

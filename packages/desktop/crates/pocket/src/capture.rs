@@ -45,7 +45,7 @@ const RICH_FILE: &str = "/repo/docs/Parser notes.pdf";
 /// The team `.ui-review/fixture/fixture.ts` runs on app-android with FIXTURE_BOTS.
 const BOTS_TEAM: &str = "team-android";
 
-const STEPS: [(&str, Step); 428] = [
+const STEPS: [(&str, Step); 427] = [
     ("session", session),
     ("chat", chat_session),
     ("delegate", |d, window, cx| {
@@ -544,7 +544,6 @@ const STEPS: [(&str, Step); 428] = [
         let pane = d.focused_pane(cx);
         d.panels.update(cx, |p, cx| p.set_menu(Some(workspace::Place::Pane(Some(pane))), cx));
     }),
-    ("top-menu", |d, _, cx| d.panels.update(cx, |p, cx| p.set_menu(Some(workspace::Place::Top), cx))),
     // The focused session's right-click menus: its top tab's, and its row's.
     ("top-actions", |d, _, cx| {
         let Some(workspace::Tab::Term(t)) = d.pane_tab(d.focused_pane(cx), cx) else { return };

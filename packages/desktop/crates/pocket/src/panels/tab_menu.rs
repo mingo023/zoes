@@ -1,4 +1,4 @@
-use super::frame::{AgentRow, NewTab};
+use super::frame::NewTab;
 use super::{Panels, PanelsEvent};
 use crate::desktop::Desktop;
 use agents::Summary;

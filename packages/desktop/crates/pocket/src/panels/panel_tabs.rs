@@ -79,10 +79,6 @@ impl Desktop {
         if !panel.is_tab() {
             return self.focus_or_open(panel, place, window, cx);
         }
-        // From the top bar's +, a closed panel opens beside the focused pane.
-        if !matches!(place, Place::Pane(_)) && !self.workspace(&tree, cx, |w| w.panel_tab(panel).is_some()) {
-            return self.show_panel(panel, cx);
-        }
         let to = match place {
             Place::Pane(pane) => pane,
             _ => None,

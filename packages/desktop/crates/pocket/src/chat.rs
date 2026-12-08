@@ -42,6 +42,7 @@ use crate::explorer::mermaid::Diagrams;
 use crate::region::{self, Region};
 use agents::Summary;
 use gpui_kit::component::input::TextareaState;
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -249,12 +250,33 @@ impl Desktop {
                 .font_weight(FontWeight::SEMIBOLD)
                 .child(format!("What should {who} do in"))
                 .child(div().font_family(MONO).font_weight(FontWeight::MEDIUM).text_color(TEXT_2).child(branch).child("?"));
+            let current = self.summary(terminal).map(|s| s.provider.clone()).unwrap_or_default();
+            let chips = div().pt(px(12.)).flex().justify_center().gap(px(8.)).children(self.offered().into_iter().map(|provider| {
+                let on = provider == current;
+                let id = terminal.to_string();
+                div()
+                    .id(format!("agent-chip-{provider}"))
+                    .h(px(28.))
+                    .px(px(11.))
+                    .flex()
+                    .items_center()
+                    .gap(px(7.))
+                    .rounded_full()
+                    .border_1()
+                    .border_color(if on { TEXT_3 } else { SEPARATOR })
+                    .text_size(px(12.5))
+                    .text_color(if on { TEXT } else { TEXT_2 })
+                    .when(!on, |d| d.cursor_pointer().hover(|s| s.bg(FILL_2)))
+                    .child(provider_icon(provider, 13., if on { TEXT } else { TEXT_2 }))
+                    .child(self.agent_name(provider))
+                    .when(!on, |d| d.on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.swap_chat_agent(&id, provider, cx))))
+            }));
             // The stage stays under it, empty, so the find bar and quotes have their place.
             column
                 .justify_center()
                 .items_center()
                 .child(div().absolute().inset_0().child(stage))
-                .child(div().w_full().max_w(px(600.)).px(px(18.)).pb(px(60.)).flex().flex_col().child(heading).child(composer))
+                .child(div().w_full().max_w(px(600.)).px(px(18.)).pb(px(60.)).flex().flex_col().child(heading).child(composer).child(chips))
         } else {
             column.child(stage).child(composer)
         };

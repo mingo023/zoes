@@ -4,6 +4,7 @@ use super::{Panels, PanelsEvent, rect};
 use crate::desktop::chrome::drag_area;
 use crate::slide::Slide;
 use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::*;
 use std::time::Instant;
 use theme::*;
@@ -233,7 +234,30 @@ impl TopBar {
 }
 
 impl Panels {
-    /// The bar over worktree `tree`'s panes: its top tabs and a + whose menu opens a new one. It moves the window.
+    /// The + that opens a workspace holding a fresh chat, with no menu.
+    fn new_workspace_button(&self, cx: &mut Context<Self>) -> Div {
+        let plus = ui::control(div().id("new-workspace"))
+            .size(px(28.))
+            .flex()
+            .flex_none()
+            .items_center()
+            .justify_center()
+            .rounded(px(7.))
+            .cursor_pointer()
+            .hover(|s| s.bg(FILL_3))
+            .child(icon("plus", 15., TEXT_3))
+            .tooltip(|window, cx| {
+                Tooltip::new(format!("New workspace{}", crate::settings::hint(&crate::actions::StartSession, cx).map(|k| format!(" ({k})")).unwrap_or_default()))
+                    .build(window, cx)
+            })
+            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                this.menu = None;
+                cx.emit(PanelsEvent::NewChat(Place::Top));
+            }));
+        div().relative().flex().flex_none().items_center().child(plus)
+    }
+
+    /// The bar over worktree `tree`'s panes: its top tabs and a + that opens a new one. It moves the window.
     pub(super) fn top_bar(&mut self, tree: &str, bar: BarFrame, draw: &Drawing, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let BarFrame { at, closable, tabs, pad, toggle, open_in } = bar;
         let bar = Bar {
@@ -243,7 +267,7 @@ impl Panels {
             tabs,
             pad,
             toggle,
-            plus: self.new_tab_controls(Place::Top, TEXT_3, draw, cx),
+            plus: self.new_workspace_button(cx),
             trailing: [open_in.map(IntoElement::into_any_element), self.top_actions(draw.menus.top.as_ref(), cx).map(IntoElement::into_any_element)]
                 .into_iter()
                 .flatten()

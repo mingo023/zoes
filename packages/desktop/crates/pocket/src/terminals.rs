@@ -57,6 +57,8 @@ pub struct Terminals {
     made: HashMap<String, Instant>,
     /// Chats asked for from a tab menu, by create request, with where their tab goes.
     pub(crate) tab_chats: HashMap<String, Place>,
+    /// For a chat asked for to take another's place, by create request, the terminal whose tab closes once the new one arrives.
+    pub(crate) swaps: HashMap<String, String>,
     /// Terminals asked for from a tab menu that aren't chats, by create request, with where their tab goes.
     pub(crate) tab_terms: HashMap<String, Place>,
     /// The creates whose Terminal was taken in, so pocketd's replay of one after a reconnect adds nothing.
@@ -75,6 +77,7 @@ pub struct Terminals {
 pub(crate) struct Created {
     pub(crate) tree: String,
     pub(crate) place: Place,
+    pub(crate) replaces: Option<String>,
 }
 
 impl Terminals {
@@ -90,6 +93,7 @@ impl Terminals {
             created: HashMap::new(),
             made: HashMap::new(),
             tab_chats: HashMap::new(),
+            swaps: HashMap::new(),
             tab_terms: HashMap::new(),
             requests: HashSet::new(),
             reattach: HashSet::new(),
@@ -171,7 +175,8 @@ impl Terminals {
         }
         let place = self.tab_chats.remove(request).or_else(|| self.tab_terms.remove(request)).unwrap_or(Place::Pane(None));
         self.made.insert(id.clone(), Instant::now());
-        self.created.insert(id, Created { tree, place });
+        let replaces = self.swaps.remove(request);
+        self.created.insert(id, Created { tree, place, replaces });
     }
 
     pub(crate) fn starting_in(&self, tree: &str, now: Instant) -> bool {
@@ -331,15 +336,18 @@ impl Desktop {
                     .into_iter()
                     .map(|(id, c)| {
                         let local = self.terminals.read(cx).sessions.get(&id).map(|s| s.info.local.clone()).filter(|l| !l.is_empty());
-                        (id, local.unwrap_or(c.tree), c.place)
+                        (id, local.unwrap_or(c.tree), c.place, c.replaces)
                     })
                     .collect();
                 // Already listed, so adopting syncs them into the top-left pane unless each has its tab first.
-                for (id, tree, place) in &arrived {
+                for (id, tree, place, _) in &arrived {
                     self.workspaces.update(cx, |all, _| all.entry(tree).open_term(id.clone(), *place));
                 }
-                for (id, tree, place) in arrived {
+                for (id, tree, place, replaces) in arrived {
                     self.adopt(id, tree, place, window, cx);
+                    if let Some(old) = replaces {
+                        self.close_swapped(&old, cx);
+                    }
                 }
                 if self.project.is_none() {
                     self.project = self.projects(cx).into_iter().next();
@@ -456,20 +464,43 @@ impl Desktop {
         self.run_in_tree(place, &argv, Some(provider), |cwd| daemon::agent_op(&argv, cwd), cx);
     }
 
+    /// ⌘N: a new workspace with a fresh chat in the worktree on screen, else the New session page.
+    pub(crate) fn start_session_action(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let here = self.screen == crate::desktop::chrome::Screen::Sessions && self.overlay.is_none() && self.place(cx).is_some() && self.shown_create(cx).is_none();
+        if here {
+            self.new_chat_tab(Place::Top, cx);
+        } else {
+            self.new_session(None, false, window, cx);
+        }
+    }
+
     /// Starts the agent last picked here as a chat in the worktree on screen, its tab at `place`.
     pub(crate) fn new_chat_tab(&mut self, place: Place, cx: &mut Context<Self>) {
+        self.new_chat_tab_with(None, place, None, cx);
+    }
+
+    /// `new_chat_tab` on `provider` when given; `replaces` names a terminal whose tab closes once the new one is there.
+    pub(crate) fn new_chat_tab_with(&mut self, provider: Option<&str>, place: Place, replaces: Option<String>, cx: &mut Context<Self>) {
         let (Some(project), Some(tree)) = (self.project.clone(), self.place(cx)) else { return };
         if self.terminals.read(cx).link.stale().is_some() {
             self.fail(link::UPDATING, cx);
             return cx.notify();
         }
-        let pick = self.last_pick(Some(&project));
+        let mut pick = self.last_pick(Some(&project));
+        if let Some(provider) = provider {
+            pick = pick.switched(provider);
+        }
         let mut spec = pick.spec(&project, agents::locals::checkout(&tree), "");
         spec["chat"] = true.into();
         let efforts = self.launch_efforts(&pick.provider, &pick.model);
         self.store.agents.launch(&mut spec, &self.agents, &efforts);
         if let Some(request) = self.send_create(spec, cx) {
-            self.terminals.update(cx, |t, _| _ = t.tab_chats.insert(request, place));
+            self.terminals.update(cx, |t, _| {
+                if let Some(old) = replaces {
+                    t.swaps.insert(request.clone(), old);
+                }
+                t.tab_chats.insert(request, place);
+            });
         }
         cx.notify();
     }
@@ -528,6 +559,21 @@ impl Desktop {
     pub fn close_terminal(&mut self, id: &str, cx: &mut Context<Self>) {
         if self.terminals.read(cx).may_close(id, self.agents.observe_only()) && !self.ask_close(vec![id.to_string()], cx) {
             self.close_pane(id, cx);
+        }
+    }
+
+    /// Replaces the empty chat `terminal` with a fresh one on `provider`, in the same pane.
+    pub(crate) fn swap_chat_agent(&mut self, terminal: &str, provider: &str, cx: &mut Context<Self>) {
+        let Some(tree) = self.place(cx) else { return };
+        let Some((pane, _)) = self.workspace(&tree, cx, |w| w.tab_of(terminal)) else { return };
+        self.new_chat_tab_with(Some(provider), Place::Pane(Some(pane)), Some(terminal.to_string()), cx);
+    }
+
+    /// Closes the tab of terminal `old`, which a chat of another agent took the place of.
+    fn close_swapped(&mut self, old: &str, cx: &mut Context<Self>) {
+        let Some(tree) = self.place(cx) else { return };
+        if let Some((pane, i)) = self.workspace(&tree, cx, |w| w.tab_of(old)) {
+            self.close_tab(pane, i, cx);
         }
     }
 
@@ -943,7 +989,7 @@ mod tests {
         assert!(t.arrived().is_empty());
         assert_eq!(t.setups, HashMap::from([("a".to_string(), "/w/fix".to_string())]));
         t.listed(vec![info("x"), info("a")]);
-        assert_eq!(t.arrived(), vec![("a".to_string(), Created { tree: "/w/fix".into(), place: Place::Pane(None) })]);
+        assert_eq!(t.arrived(), vec![("a".to_string(), Created { tree: "/w/fix".into(), place: Place::Pane(None), replaces: None })]);
         assert!(t.arrived().is_empty());
     }
 
@@ -953,7 +999,7 @@ mod tests {
         t.tab_chats.insert("r1".into(), Place::Pane(Some(7)));
         t.created("r1", "a".into(), "/w".into(), false);
         t.listed(vec![info("a")]);
-        assert_eq!(t.arrived(), vec![("a".to_string(), Created { tree: "/w".into(), place: Place::Pane(Some(7)) })]);
+        assert_eq!(t.arrived(), vec![("a".to_string(), Created { tree: "/w".into(), place: Place::Pane(Some(7)), replaces: None })]);
         assert!(t.tab_chats.is_empty());
     }
 
@@ -963,7 +1009,7 @@ mod tests {
         t.tab_terms.insert("r1".into(), Place::Top);
         t.created("r1", "a".into(), "/w".into(), false);
         t.listed(vec![info("a")]);
-        assert_eq!(t.arrived(), vec![("a".to_string(), Created { tree: "/w".into(), place: Place::Top })]);
+        assert_eq!(t.arrived(), vec![("a".to_string(), Created { tree: "/w".into(), place: Place::Top, replaces: None })]);
         assert!(t.tab_terms.is_empty());
     }
 
@@ -972,7 +1018,7 @@ mod tests {
         let mut t = Terminals::new(Default::default());
         t.created("r1", "a".into(), "/w".into(), true);
         t.listed(vec![info("a")]);
-        assert_eq!(t.arrived(), vec![("a".to_string(), Created { tree: "/w".into(), place: Place::Pane(None) })]);
+        assert_eq!(t.arrived(), vec![("a".to_string(), Created { tree: "/w".into(), place: Place::Pane(None), replaces: None })]);
         t.created("r1", "a".into(), "/w".into(), true);
         t.listed(vec![info("a")]);
         assert!(t.arrived().is_empty());
