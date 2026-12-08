@@ -288,6 +288,7 @@ themed! {
     pub COMPOSER_SURFACE "composer.surface" = Token::new(0xffffffff, 0x1f1f1fff).glass(0x08);
     /// The PR panel's cards and bars: white in light, barely lifted off the glass in dark.
     pub CARD "card" = Token::new(0xffffffff, 0xebebeb0b);
+    pub CARD_RAISED "card.raised" = Token::new(0xffffffff, 0xebebeb0d);
     /// `SURFACE` with nothing showing through: Activity's cards.
     pub SURFACE_SOLID "surface.solid" = Token::new(0xffffffff, 0x141414ff);
     /// A card lifted off a column: white in light, a light wash in dark where `SURFACE` is near black.
@@ -354,6 +355,7 @@ themed! {
     pub GOAL_BG_STRONG "goal.bg.strong" = Token::fixed(0x3e8ef73d);
     pub WORKING "working" = Token::new(0xcc4e00ff, 0xf76b15ff);
     pub MERGED "merged" = Token::new(0x8250dfff, 0xa371f7ff);
+    pub MERGED_TEXT "merged.text" = Token::new(0x8250dfff, 0xc4a7ffff);
     /// The Board's action colour, until the user picks an accent.
     pub INDIGO "action" = Token::new(0x5e6ad2ff, 0x7c85e3ff).accent(Accent::Fill(0xff));
     pub ON_INDIGO "action.on" = WHITE.accent(Accent::On);

@@ -1,5 +1,5 @@
 use super::timeline::said;
-use super::{Branch, NoPr, PrSide, PrView, SLIDE, commits, flipped};
+use super::{Branch, NoPr, PrSide, PrView, commits};
 use crate::desktop::chrome::empty;
 use crate::lightbox::Gallery as _;
 use git::github::{Pr, base_branch};
@@ -7,7 +7,7 @@ use gpui_kit::base::ElementExt as _;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use theme::*;
 
 pub(super) fn icon_button(id: impl Into<ElementId>, glyph: impl IntoElement) -> Stateful<Div> {
@@ -57,36 +57,21 @@ impl PrSide {
                 .child(view_top().child(div().flex_1().child("Pull request")).child(self.pr_actions(cx)))
                 .child(div().id("pr-side").flex_1().min_h_0().overflow_y_scroll().px(px(16.)).flex().flex_col().justify_center().child(self.no_pr(&repo, cx)));
         };
-        let (view, flips) = (self.track.view, self.track.flips("view"));
-        let sliding = self.track.sliding(Instant::now());
-        let to_conversation = view == PrView::Conversation;
-        // How far toward the Conversation the views have slid, as `t` runs from the last view to this one.
-        let toward_conversation = move |t: f32| if to_conversation { t } else { 1. - t };
-        let pane = || div().absolute().top_0().bottom_0().w_full().flex().flex_col();
-        let main = (!to_conversation || sliding).then(|| {
-            let content = pane().child(
-                div()
-                    .id("pr-main")
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_y_scroll()
-                    .track_scroll(&self.main_scroll)
-                    .px(px(15.))
-                    .pt(px(14.))
-                    .pb(px(16.))
-                    .child(self.pr_main(tree, pr, &repo, cx)),
-            );
-            flipped(content, "pr-slide-main", flips, SLIDE.as_millis() as u64, move |d, t| d.left(relative(-toward_conversation(t))))
-        });
-        let conversation = (to_conversation || sliding).then(|| {
-            flipped(pane().child(self.pr_conversation(tree, pr, cx)), "pr-slide-conversation", flips, SLIDE.as_millis() as u64, move |d, t| {
-                d.left(relative(1. - toward_conversation(t)))
-            })
-        });
-        panel
-            .child(self.pr_tabs(pr, cx))
-            .children(self.merge_bar(tree, pr, cx))
-            .child(div().relative().flex_1().min_h_0().overflow_hidden().children(main).children(conversation))
+        let body = match self.track.view {
+            PrView::Main => div()
+                .id("pr-main")
+                .flex_1()
+                .min_h_0()
+                .overflow_y_scroll()
+                .track_scroll(&self.main_scroll)
+                .px(px(15.))
+                .pt(px(14.))
+                .pb(px(16.))
+                .child(self.pr_main(tree, pr, &repo, cx))
+                .into_any_element(),
+            PrView::Conversation => self.pr_conversation(tree, pr, cx).into_any_element(),
+        };
+        panel.child(self.pr_tabs(pr, cx)).children(self.merge_bar(tree, pr, cx)).child(body)
     }
 
     fn pr_tabs(&self, pr: &Pr, cx: &mut Context<Self>) -> Div {
@@ -121,7 +106,7 @@ impl PrSide {
                             .text_color(TEXT_2)
                             .child(said(pr).to_string()),
                     )
-                    .when(pr.unresolved().next().is_some(), |d| d.child(ui::dot(6., WAITING)))
+                    .when(self.track.unread(pr), |d| d.child(ui::dot(6., WAITING)))
                 })
                 .when(active, |d| d.child(div().absolute().left_0().right_0().bottom(px(-1.)).h(px(2.)).rounded(px(1.)).bg(TEXT)))
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.show_view(view, cx)))
@@ -186,6 +171,9 @@ impl PrSide {
 
 impl Render for PrSide {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if let Some(pr) = &self.frame.pr {
+            self.track.see(pr);
+        }
         let side = self.pr_side(window, cx);
         side.children(self.lightbox_view(window, cx)).text_selection_group(cx.entity_id())
     }
