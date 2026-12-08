@@ -474,7 +474,7 @@ impl Panels {
             .flex()
             .items_center()
             .gap(px(2.))
-            .px(px(6.))
+            .px(px(STRIP_PAD))
             .border_b(px(1.))
             .border_color(SEPARATOR)
             .child(self.strip_tabs(draw, tree, pane, faces, compact(width), window, cx))
@@ -592,9 +592,12 @@ fn empty_pane() -> Div {
         .child("Press + to open a session or a panel here.")
 }
 
-/// Whether a strip `width` px wide shows only its active tab's label, the rest as icons.
+/// A strip's inset from each side of its pane.
+const STRIP_PAD: f32 = 6.;
+
+/// Whether the strip of a pane `width` px wide shows only its active tab's label, the rest as icons.
 fn compact(width: f32) -> bool {
-    width <= 380.
+    width - 2. * STRIP_PAD <= 380.
 }
 
 /// Whether a pane holding `tabs` shows no strip: its only tab is a chat with nothing sent yet, by `fresh`, so it has nothing to switch between.
@@ -626,9 +629,9 @@ mod tests {
     use workspace::{Panel, Tab};
 
     #[test]
-    fn a_strip_at_most_380_wide_collapses_its_inactive_tabs() {
-        assert!(compact(380.) && compact(200.));
-        assert!(!compact(381.));
+    fn a_strip_with_at_most_380_inside_its_inset_collapses_its_inactive_tabs() {
+        assert!(compact(392.) && compact(200.));
+        assert!(!compact(393.));
     }
 
     #[test]
