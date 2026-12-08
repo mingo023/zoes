@@ -114,7 +114,11 @@ impl Desktop {
         let frame = Frame {
             tree: tree.to_string(),
             bar,
-            fill: if self.wash().is_some() { crate::spaces::wash::card_fill() } else { theme::PAGE.into() },
+            fill: match (self.wash(), theme::is_dark()) {
+                (Some(_), _) => crate::spaces::wash::card_fill(),
+                (None, true) => theme::SURFACE.into(),
+                (None, false) => theme::PAGE.into(),
+            },
             banner: self.agents.observe_only().then(observe_banner),
             ghost,
             draw: Drawing { panes, seams: self.overlay.is_none(), menus: self.panel_menus(cx), no_plus },

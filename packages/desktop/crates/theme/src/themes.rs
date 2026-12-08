@@ -238,8 +238,8 @@ mod tests {
                 assert_eq!(preset.theme.color(token) & 0xff, 0, "{} {key}", preset.id);
             }
             if preset.id == GRAPHITE_DARK {
-                for token in [SURFACE, SURFACE_SOLID, SURFACE_SUNKEN] {
-                    assert_eq!(preset.theme.color(token), 0x141414ff);
+                for (token, solid) in [(SURFACE, 0x161617ff), (SURFACE_SOLID, 0x161617ff), (SURFACE_SUNKEN, 0x141414ff)] {
+                    assert_eq!(preset.theme.color(token), solid);
                 }
             } else {
                 assert_eq!(preset.theme.color(SURFACE_SUNKEN) & 0xff, 0, "{} surface.sunken", preset.id);
