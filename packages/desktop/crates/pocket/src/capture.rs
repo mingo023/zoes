@@ -45,7 +45,7 @@ const RICH_FILE: &str = "/repo/docs/Parser notes.pdf";
 /// The team `.ui-review/fixture/fixture.ts` runs on app-android with FIXTURE_BOTS.
 const BOTS_TEAM: &str = "team-android";
 
-const STEPS: [(&str, Step); 428] = [
+const STEPS: [(&str, Step); 431] = [
     ("session", session),
     ("chat", chat_session),
     ("delegate", |d, window, cx| {
@@ -543,6 +543,27 @@ const STEPS: [(&str, Step); 428] = [
     ("tab-menu", |d, _, cx| {
         let pane = d.focused_pane(cx);
         d.panels.update(cx, |p, cx| p.set_menu(Some(workspace::Place::Pane(Some(pane))), cx));
+    }),
+    // The focused pane expanded over the pane card; run after a step that splits, such as `explore`.
+    ("pane-zoom", |d, window, cx| d.zoom_pane(&crate::actions::ZoomPane, window, cx)),
+    // The focused pane with every tab closed.
+    ("pane-empty", |d, _, cx| {
+        let Some(tree) = d.place(cx) else { return };
+        d.workspace(&tree, cx, |w| w.tree.pane_mut(w.tree.focused).map(|p| (p.tabs.clear(), p.active = 0)));
+    }),
+    // The split's last pane squeezed to 300px and given a second tab, so its inactive tab shows only its icon; run after `explore`.
+    ("pane-narrow", |d, _, cx| {
+        let (Some(tree), w) = (d.place(cx), d.panels.read(cx).bounds.w) else { return };
+        d.workspace(&tree, cx, |ws| {
+            if let workspace::tree::Node::Split { sizes, children, .. } = &mut ws.tree.root {
+                let n = sizes.len() as f32;
+                let last = 300. / w;
+                *sizes = (0..children.len()).map(|i| if i + 1 == children.len() { last } else { (1. - last) / (n - 1.) }).collect();
+            }
+            if let Some(&(pane, _)) = ws.tree.layout(workspace::tree::UNIT).last() {
+                ws.open_panel(workspace::Panel::Changes, Some(pane));
+            }
+        });
     }),
     // The focused session's right-click menus: its top tab's, and its row's.
     ("top-actions", |d, _, cx| {

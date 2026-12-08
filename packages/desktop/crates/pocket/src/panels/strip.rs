@@ -2,6 +2,8 @@ use super::drop::Aim;
 use super::frame::{Drawing, TabFace};
 use super::{Panels, PanelsEvent};
 use crate::slide::Slide;
+use gpui_kit::component::input::{InputEvent, InputState};
+use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use std::time::Instant;
@@ -10,6 +12,13 @@ use workspace::tree::{Pane, PaneId, Target};
 use workspace::{Place, Tab};
 
 pub(super) const GAP: f32 = 2.;
+/// The + menu's top: 6px below a 24px + centred in the strip.
+const MENU_TOP: f32 = 30.;
+
+/// Whether a menu opened from `x` hangs leftward from its trigger: when the trigger sits in the window's right 40%.
+pub(super) fn opens_leftward(x: f32, window: f32) -> bool {
+    x > window * 0.6
+}
 
 /// What a tab drag carries. The held tab draws itself on the strip, so the drag has no preview.
 pub(super) struct DragTab;
@@ -44,47 +53,73 @@ impl Panels {
         }
     }
 
-    /// The + menu's search box, emptied and focused as the menu opens.
+    /// The + menu's search box, emptied and focused as the menu opens; Enter in it opens the first row.
     fn open_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let search = self.search.get_or_insert_with(|| cx.new(|cx| gpui_kit::component::input::InputState::new(window, cx).placeholder("Search"))).clone();
+        if self.search.is_none() {
+            let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search"));
+            self._subs.push(cx.subscribe(&search, |this, _, e: &InputEvent, cx| {
+                if let InputEvent::PressEnter { .. } = e {
+                    this.pick_first(cx);
+                }
+            }));
+            self.search = Some(search);
+        }
+        let Some(search) = self.search.clone() else { return };
         search.update(cx, |s, cx| {
             s.set_value("", window, cx);
             s.focus(window, cx);
         });
     }
 
-    /// A + whose menu opens a new tab at `place`.
-    pub(super) fn new_tab_controls(&self, place: Place, ink: Token, draw: &Drawing, cx: &mut Context<Self>) -> Div {
+    /// A + whose menu opens a new tab at `place`, hung from its right edge when it sits in the window's right part.
+    pub(super) fn new_tab_controls(&self, place: Place, draw: &Drawing, cx: &mut Context<Self>) -> Div {
         let open = self.menu == Some(place);
         let plus = ui::control(div().id("new-tab"))
-            .size(px(28.))
+            .size(px(24.))
             .flex()
             .flex_none()
             .items_center()
             .justify_center()
-            .rounded(px(7.))
+            .rounded(px(6.))
             .cursor_pointer()
             .when(open, |d| d.bg(FILL_3))
-            .hover(|s| s.bg(FILL_3))
-            .child(icon("plus", 15., ink));
+            .when(!open, |d| d.hover(|s| s.bg(FILL_2)))
+            .active(|s| s.bg(FILL_3))
+            .child(icon("plus", 14., TEXT_2))
+            .tooltip(|window, cx| Tooltip::new("Open in this pane").build(window, cx));
         let plus = ui::popover_trigger(
             plus,
             open,
-            cx.listener(move |this, _: &MouseDownEvent, window, cx| {
+            cx.listener(move |this, e: &MouseDownEvent, window, cx| {
                 this.open_search(window, cx);
                 this.menu = Some(place);
+                this.menu_right = opens_leftward(e.position.x.into(), window.viewport_size().width.into());
                 this.actions = None;
                 this.top_actions = None;
                 cx.emit(PanelsEvent::NewTabMenu);
                 cx.notify();
             }),
         );
-        let menu = open.then(|| ui::dropdown(29., ui::menu_in("tab-menu-in", self.tab_menu_view(place, draw.menus.new_tab.as_ref(), cx))));
+        let still = self.still || cx.reduce_motion();
+        let menu = open.then(|| {
+            let menu = ui::menu_pop_in("tab-menu-in", self.tab_menu_view(place, draw.menus.new_tab.as_ref(), cx), still);
+            if self.menu_right { ui::dropdown_right(MENU_TOP, menu) } else { ui::dropdown(MENU_TOP, menu) }
+        });
         div().relative().flex().flex_none().items_center().child(plus).children(menu)
     }
 
     /// `pane`'s tabs in worktree `tree`.
-    pub(super) fn strip_tabs(&mut self, draw: &Drawing, tree: &str, pane: &Pane<Tab>, faces: Vec<TabFace>, window: &mut Window, cx: &mut Context<Self>) -> Div {
+    #[expect(clippy::too_many_arguments, reason = "a strip draws from the frame, the pane, its width and the window")]
+    pub(super) fn strip_tabs(
+        &mut self,
+        draw: &Drawing,
+        tree: &str,
+        pane: &Pane<Tab>,
+        faces: Vec<TabFace>,
+        compact: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let (p, active, tabs) = (pane.id, pane.active, &pane.tabs);
         let reduce_motion = cx.reduce_motion();
         let strip = self.strips.entry(p).or_default();
@@ -94,7 +129,7 @@ impl Panels {
             scroll.scroll_to_item(active);
             strip.revealed = shown;
         }
-        let slots = self.drag.is_some().then(|| slots(&scroll, tabs.len()));
+        let slots = (self.drag.is_some() || self.row.is_some()).then(|| slots(&scroll, tabs.len()));
         if let Some(slots) = &slots {
             self.slots.insert(p, slots.clone());
         }
@@ -112,6 +147,7 @@ impl Panels {
         }
         let drag = self.drag.as_ref().filter(|(at, _)| *at == p).map(|(_, d)| d);
         let held = drag.and_then(Slide::held);
+        let away = drag.is_some_and(|d| d.away);
         let offsets = drag.map(|d| d.offsets.clone()).unwrap_or_default();
         let items: Vec<_> = tabs
             .iter()
@@ -120,44 +156,41 @@ impl Panels {
             .map(|(i, (tab, face))| {
                 let lifted = held == Some(i);
                 let selected = i == active;
-                let TabFace { lead, closable } = face;
+                let bare = compact && !selected;
+                let TabFace { lead, closable, tip } = face;
                 let close = ui::control(div().id(("close-tab", i)))
-                    .absolute()
-                    .right(px(4.))
-                    .top(relative(0.5))
-                    .mt(px(-10.))
-                    .size(px(20.))
+                    .mr(px(6.))
+                    .size(px(18.))
                     .flex()
+                    .flex_none()
                     .items_center()
                     .justify_center()
-                    .rounded(px(4.))
+                    .rounded(px(5.))
                     .cursor_pointer()
                     .when(!selected, |d| d.opacity(0.).group_hover("term-tab", |s| s.opacity(1.)))
                     .hover(|s| s.bg(FILL_3))
-                    .child(icon("x", 12., TEXT_3))
+                    .child(icon("x", 11., TEXT_3))
                     .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
                         cx.stop_propagation();
                         cx.emit(PanelsEvent::Close(p, i));
                     }));
+                let shows_close = closable && !bare;
                 let doc = match tab {
                     Tab::Doc(d) => Some(d.clone()),
                     Tab::Term(_) | Tab::Web(_) | Tab::Panel(_) => None,
                 };
                 let menu_tab = tab.clone();
                 let tab = ui::control(div().id(("tab", i)))
-                    .h(px(30.))
+                    .h_full()
                     .flex_1()
                     .min_w_0()
                     .flex()
                     .items_center()
-                    .gap(px(6.))
                     .pl(px(8.))
-                    .pr(px(28.))
-                    .rounded(px(6.))
+                    .pr(px(if bare { 8. } else { 6. }))
                     .cursor_pointer()
-                    .when(selected, |d| d.bg(FILL_3).text_color(TEXT))
-                    .when(!selected, |d| d.text_color(TEXT_3).hover(|s| s.bg(FILL_1).text_color(TEXT)))
-                    .child(lead.view().flex_1().min_w_0())
+                    .child(lead.view(bare).flex_1().min_w_0())
+                    .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
                     .on_click(cx.listener(move |_, ev: &ClickEvent, _, cx| {
                         let pin = doc.clone().filter(|_| ev.click_count() > 1);
                         cx.emit(PanelsEvent::Select { pane: p, tab: i, pin });
@@ -179,21 +212,32 @@ impl Panels {
                         cx.listener(move |_, e: &MouseDownEvent, _, cx| cx.emit(PanelsEvent::TabMenu(p, menu_tab.clone(), e.position))),
                     );
                 let visual = div()
+                    .id(("tab-face", i))
                     .group("term-tab")
                     .relative()
                     .left(px(offsets.get(i).copied().unwrap_or(0.)))
-                    .size_full()
+                    .h(px(28.))
+                    .w_full()
                     .flex()
                     .items_center()
+                    .rounded(px(7.))
                     .text_size(px(13.))
+                    .font_weight(FontWeight::MEDIUM)
                     .whitespace_nowrap()
+                    .when(selected, |d| d.bg(FILL_3).text_color(TEXT))
+                    .when(!selected, |d| d.text_color(TEXT_2).hover(|s| s.bg(FILL_1).text_color(TEXT_BODY)))
+                    .when(lifted && away, |d| d.opacity(0.35))
                     // Else the bar's drag_area moves the window, which takes the mouse before the tab's drag can start.
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .on_mouse_down(MouseButton::Middle, cx.listener(move |_, _: &MouseDownEvent, _, cx| cx.emit(PanelsEvent::Close(p, i))))
                     .child(tab)
-                    .when(closable, |d| d.child(close));
+                    .when(shows_close, |d| d.child(close));
                 // The slot holds the tab's place while it slides, so the strip can measure where tabs sit; deferred, the held tab draws over the rest.
-                div().flex_none().max_w(px(224.)).h_full().child(if lifted { deferred(visual).into_any_element() } else { visual.into_any_element() })
+                div().flex_initial().min_w_0().max_w(px(240.)).h_full().flex().items_center().child(if lifted {
+                    deferred(visual).into_any_element()
+                } else {
+                    visual.into_any_element()
+                })
             })
             .collect();
         // As f32: Pixels orders -0 below 0, so a strip that can't scroll would show its right fade.

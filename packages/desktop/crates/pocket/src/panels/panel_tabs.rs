@@ -1,7 +1,7 @@
 use crate::actions::TogglePanel;
 use crate::desktop::Desktop;
 use gpui_kit::*;
-use workspace::tree::Edge;
+use workspace::tree::{Edge, Target};
 use workspace::{Panel, Place, Pressed, Tab};
 
 impl Desktop {
@@ -71,33 +71,76 @@ impl Desktop {
         }
     }
 
-    /// A panel row of a pane's + menu: a closed panel opens in that pane and an open one closes, except a browser or a terminal, which is focused.
+    /// A row of a pane's + menu: a single panel open anywhere is shown where it is, else opens at `place`; a browser or a terminal always opens a new one there.
     pub(crate) fn pick_panel(&mut self, panel: Panel, place: Place, window: &mut Window, cx: &mut Context<Self>) {
         self.panels.update(cx, |p, cx| p.close_menus(cx));
         let Some(tree) = self.place(cx) else { return };
-        if !panel.is_tab() {
-            return self.focus_or_open(panel, place, window, cx);
-        }
         let to = match place {
             Place::Pane(pane) => pane,
             _ => None,
         };
-        let opened = self.workspace(&tree, cx, |w| {
-            if w.panel_tab(panel).is_some() {
-                w.close_panel(panel);
-                None
-            } else {
-                Some(w.open_panel(panel, to))
-            }
-        });
-        match opened {
-            Some((pane, i)) => {
-                self.select_tab(pane, i, window, cx);
-                self.panel_opened(panel, cx);
-            }
-            None => self.load_active(cx),
-        }
+        let open = self.workspace(&tree, cx, |w| w.panel_tab(panel).is_some());
+        let (pane, i) = match pick(panel, open) {
+            Pick::NewInstance if panel == Panel::Browser => return self.open_browser_at(place, None, window, cx),
+            Pick::NewInstance => return self.new_shell(place, cx),
+            Pick::Show => self.workspace(&tree, cx, |w| w.open_panel(panel, None)),
+            Pick::Open => self.workspace(&tree, cx, |w| w.open_panel(panel, to)),
+        };
+        self.select_tab(pane, i, window, cx);
+        self.panel_opened(panel, cx);
         self.save_soon(cx);
         cx.notify();
+    }
+
+    /// A + menu row dropped at `to`: a single panel moves or opens there, a browser or a terminal opens anew.
+    pub(crate) fn drop_panel(&mut self, panel: Panel, to: Target, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(tree) = self.place(cx) else { return };
+        if panel.is_tab() {
+            self.workspace(&tree, cx, |w| w.place_panel(panel, to));
+            self.panel_opened(panel, cx);
+            self.save_soon(cx);
+            return cx.notify();
+        }
+        let place = match to {
+            Target::Into { pane, .. } => Place::Pane(Some(pane)),
+            Target::Split { pane, edge } => Place::Split(pane, edge),
+        };
+        if panel == Panel::Browser { self.open_browser_at(place, None, window, cx) } else { self.new_shell(place, cx) }
+    }
+}
+
+/// What picking a panel from a + menu does.
+#[derive(Debug, PartialEq)]
+enum Pick {
+    /// Shows the panel's one tab where it already is.
+    Show,
+    /// Opens the panel's one tab in the menu's pane.
+    Open,
+    /// Opens another browser or terminal in the menu's pane.
+    NewInstance,
+}
+
+fn pick(panel: Panel, open: bool) -> Pick {
+    match (panel.is_tab(), open) {
+        (false, _) => Pick::NewInstance,
+        (true, true) => Pick::Show,
+        (true, false) => Pick::Open,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Pick, pick};
+    use workspace::Panel;
+
+    #[test]
+    fn an_open_single_panel_is_shown_where_it_is_and_a_closed_one_opens_here() {
+        assert_eq!(pick(Panel::Changes, true), Pick::Show);
+        assert_eq!(pick(Panel::Files, false), Pick::Open);
+    }
+
+    #[test]
+    fn a_browser_or_terminal_always_opens_another() {
+        assert_eq!([pick(Panel::Browser, true), pick(Panel::Terminal, false)], [Pick::NewInstance, Pick::NewInstance]);
     }
 }
