@@ -534,8 +534,10 @@ pub struct DiffPane {
     pub(crate) view: DiffView,
     /// Whether the sides show apart: the setting, where the pane has room for them.
     pub(crate) split: bool,
-    /// Whether the pane is wide enough for two sides; a panel's preview says, a tab always is.
-    room: bool,
+    /// The setting for whether the sides show apart.
+    pref: bool,
+    /// How much room the pane has: a panel's preview says, a tab measures its own.
+    mode: Mode,
     pub(crate) options: git::Options,
     pub(crate) code_size: u32,
     pub(crate) cards: Cards,
@@ -547,7 +549,17 @@ impl EventEmitter<DiffEvent> for DiffPane {}
 
 impl DiffPane {
     fn new(chat: Entity<TextareaState>) -> Self {
-        Self { view: DiffView::default(), split: false, room: true, options: git::Options::default(), code_size: 0, cards: Cards::default(), head: None, chat }
+        Self {
+            view: DiffView::default(),
+            split: false,
+            pref: false,
+            mode: Mode::Wide,
+            options: git::Options::default(),
+            code_size: 0,
+            cards: Cards::default(),
+            head: None,
+            chat,
+        }
     }
 
     /// One side of a row: pressing picks its line, dragging or shift-clicking stretches the pick; "+" or a drag opens the composer.
@@ -626,9 +638,9 @@ impl DiffPane {
         if self.split { LN + MARK } else { 2. * LN + MARK }
     }
 
-    /// Lays the rows out again when the pane's `mode` changes whether the sides show apart under the setting `pref`.
-    pub(crate) fn set_room(&mut self, mode: Mode, pref: bool) {
-        self.room = mode == Mode::Wide;
+    /// Lays the rows out again when the setting `pref` or the pane's `mode` changes whether the sides show apart.
+    pub(crate) fn fit(&mut self, pref: bool, mode: Mode) {
+        (self.pref, self.mode) = (pref, mode);
         let split = detail::splits(pref, mode);
         if split != self.split {
             self.split = split;
@@ -687,7 +699,7 @@ impl DiffPane {
             .flex()
             .items_center()
             .gap(px(8.))
-            .when(!head.image, |d| {
+            .when(!head.image && self.mode == Mode::Wide, |d| {
                 d.child(div().id("diff-mode").child(ui::segmented(
                     vec![
                         Segment { icon: None, value: false, label: "Unified".into(), badge: None },
@@ -738,7 +750,15 @@ impl Render for DiffPane {
                     .into_any_element()
             }
         };
-        div().flex_1().min_h_0().flex().flex_col().children(bar).child(body)
+        let measure = bar.is_some().then(|| {
+            detail::measure(cx, |p: &mut Self, width| {
+                let mode = detail::mode(width);
+                let changed = mode != p.mode;
+                p.fit(p.pref, mode);
+                changed
+            })
+        });
+        div().relative().flex_1().min_h_0().flex().flex_col().children(measure).children(bar).child(body)
     }
 }
 
@@ -814,7 +834,7 @@ impl DiffState {
         let split = self.split;
         for s in self.panes.values() {
             s.view.update(cx, |p, cx| {
-                p.split = split && p.room;
+                (p.pref, p.split) = (split, detail::splits(split, p.mode));
                 p.view.layout(reset, p.split);
                 cx.notify();
             });
@@ -882,7 +902,7 @@ impl Desktop {
                 entity
             }
         };
-        entity.update(cx, |p, _| (p.split, p.options, p.code_size) = (split && p.room, options, code_size));
+        entity.update(cx, |p, _| (p.pref, p.split, p.options, p.code_size) = (split, detail::splits(split, p.mode), options, code_size));
         entity
     }
 
@@ -947,11 +967,8 @@ impl Desktop {
         };
         let crumbs = std::iter::once(first).chain(dir).chain([name]).collect();
         let cards = self.diff_cards(pane, cx);
-        let (entity, pref) = (self.diff_entity(pane, cx), self.diff.split);
-        entity.update(cx, |p, _| {
-            p.set_room(Mode::Wide, pref);
-            (p.cards, p.head) = (cards, Some(Head { crumbs, meta, image }));
-        });
+        let entity = self.diff_entity(pane, cx);
+        entity.update(cx, |p, _| (p.cards, p.head) = (cards, Some(Head { crumbs, meta, image })));
         entity.into_any_element()
     }
 
@@ -968,7 +985,7 @@ impl Desktop {
         let cards = self.diff_cards(pane, cx);
         let (entity, pref) = (self.diff_entity(pane, cx), self.diff.split);
         entity.update(cx, |p, _| {
-            p.set_room(mode, pref);
+            p.fit(pref, mode);
             (p.cards, p.head) = (cards, None);
         });
         entity

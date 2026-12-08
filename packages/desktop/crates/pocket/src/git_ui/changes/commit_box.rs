@@ -104,16 +104,16 @@ impl Changes {
         let field = div()
             .mt(px(4.))
             .min_h(px(34.))
-            .pl(px(10.))
+            .pl(px(2.))
             .pr(px(4.))
             .flex()
-            .items_start()
+            .items_center()
             .rounded(px(8.))
             .bg(FILL_2)
             .text_size(px(13.))
             .line_height(px(18.))
             .text_color(TEXT)
-            .child(div().flex_1().min_w_0().py(px(8.)).child(Textarea::new(&self.input).appearance(false)))
+            .child(div().flex_1().min_w_0().child(Textarea::new(&self.input).appearance(false)))
             .when(self.inputs.git.ai, |d| d.child(write));
         let commit_all = self.inputs.git.commit_all;
         let label = commit_label(&repo.files, self.busy, commit_all);
