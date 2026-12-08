@@ -50,16 +50,43 @@ func TestAGroupNoneOfWhichIsUnderRootIsReadFromEveryProcess(t *testing.T) {
 	})
 }
 
+// leftOutside waits until group pgid, led by root, holds want processes, all of them under root but one that init, or
+// a subreaper, holds, and returns them. Each read is taken twice, so a process exiting, or just started and not yet
+// listed under its parent, doesn't pass for one left to init.
+func leftOutside(t *testing.T, pgid, want int) []int {
+	t.Helper()
+	var all []int
+	eventually(t, "a member left to init", func() bool {
+		all, _ = Members(pgid)
+		under, _ := groupUnder(pgid, pgid)
+		again, _ := Members(pgid)
+		if len(all) != want || !slices.Equal(all, again) || len(under) != want-1 {
+			return false
+		}
+		var out []int
+		for _, pid := range all {
+			if !slices.Contains(under, pid) {
+				out = append(out, pid)
+			}
+		}
+		if len(out) != 1 {
+			return false
+		}
+		up, err := Parent(out[0])
+		if err != nil || slices.Contains(all, up) {
+			return false
+		}
+		underAgain, _ := groupUnder(pgid, pgid)
+		return slices.Equal(under, underAgain)
+	})
+	return all
+}
+
 func TestAGroupFindsAMemberLeftToInitBeforeItsFirstLook(t *testing.T) {
 	// The inner shell starts a sleep and exits at once: init takes the sleep, still in the group. The true keeps the
 	// shell from exec'ing its last sleep.
 	pgid := start(t, "sh", "-c", `sh -c "sleep 30 &"; sleep 30; true`).Process.Pid
-	var all []int
-	eventually(t, "the shell, its sleep and the one left to init", func() bool {
-		all, _ = Members(pgid)
-		under, _ := groupUnder(pgid, pgid)
-		return len(all) == 3 && len(under) == 2
-	})
+	all := leftOutside(t, pgid, 3)
 	var g Group
 	at := time.Now()
 	for i := range 3 {
@@ -77,12 +104,7 @@ func TestAGroupFollowsAMemberItSawLeftToInit(t *testing.T) {
 		got, _ := g.Members(pgid, pgid, at)
 		return len(got) >= 3 && !g.outside
 	})
-	var all []int
-	eventually(t, "the inner shell gone", func() bool {
-		all, _ = Members(pgid)
-		under, _ := groupUnder(pgid, pgid)
-		return len(all) == 3 && len(under) == 2
-	})
+	all := leftOutside(t, pgid, 3)
 	for i := 1; i <= 3; i++ {
 		if got, _ := g.Members(pgid, pgid, at.Add(time.Duration(i)*time.Second)); !slices.Equal(got, all) {
 			t.Fatalf("look %d = %v, want %v", i, got, all)
@@ -96,16 +118,11 @@ func TestAGroupFindsAMemberLeftToInitUnseenByItsNextRescan(t *testing.T) {
 	pgid := start(t, "sh", "-c", `sleep 0.3; sh -c "sleep 30 &"; exec sleep 30`).Process.Pid
 	var g Group
 	at := time.Now()
-	eventually(t, "the shell and its first sleep", func() bool {
+	eventually(t, "the shell and its first sleep, under it", func() bool {
 		got, _ := g.Members(pgid, pgid, at)
-		return len(got) == 2
+		return len(got) == 2 && !g.outside
 	})
-	var all []int
-	eventually(t, "the sleep left to init", func() bool {
-		all, _ = Members(pgid)
-		under, _ := groupUnder(pgid, pgid)
-		return len(all) == 2 && slices.Equal(under, []int{pgid})
-	})
+	all := leftOutside(t, pgid, 2)
 	if got, _ := g.Members(pgid, pgid, at.Add(time.Second)); !slices.Equal(got, []int{pgid}) {
 		t.Fatalf("a look between rescans = %v, want only the shell", got)
 	}
