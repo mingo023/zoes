@@ -1,14 +1,17 @@
-use crate::inbox;
-use crate::status::Status;
+use crate::status::{self, Status};
 use agents::Summary;
 use store::DockBadge;
 
-/// The Dock badge: by default the bell's count, so every session in the inbox; none at zero.
+fn noted(a: &Summary) -> Option<Status> {
+    status::alert_status(a).filter(Status::alerting)
+}
+
+/// The Dock badge: by default every session that needs you or ended unseen; none at zero.
 pub fn badge_label(agents: &[Summary], counts: DockBadge) -> Option<String> {
     let n = match counts {
         DockBadge::Off => 0,
-        DockBadge::NeedsYou => agents.iter().filter(|a| inbox::noted(a) == Some(Status::NeedsYou)).count(),
-        DockBadge::Inbox => agents.iter().filter(|a| inbox::noted(a).is_some()).count(),
+        DockBadge::NeedsYou => agents.iter().filter(|a| noted(a) == Some(Status::NeedsYou)).count(),
+        DockBadge::Inbox => agents.iter().filter(|a| noted(a).is_some()).count(),
     };
     (n > 0).then(|| n.to_string())
 }
@@ -53,7 +56,7 @@ mod tests {
     }
 
     #[test]
-    fn the_badge_counts_what_the_bell_counts_and_clears_at_zero() {
+    fn the_badge_counts_the_sessions_that_need_you_or_ended_unseen_and_clears_at_zero() {
         let noted = [
             agent("a", "needsYou"),
             agent("b", "done"),

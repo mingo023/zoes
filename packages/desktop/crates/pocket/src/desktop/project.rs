@@ -220,10 +220,6 @@ impl Desktop {
         self.summary(self.terminal.focused.as_deref()?).map(|a| a.id.as_str())
     }
 
-    pub fn cwd_of(&self, id: &str, cx: &App) -> Option<String> {
-        self.agents.get(id).map(|a| a.cwd.clone()).or_else(|| self.terminals.read(cx).sessions.get(id).map(|s| s.info.cwd.clone()))
-    }
-
     /// The tree on screen, by its worktree's path or its Local's id: the one picked, else the project's main worktree.
     pub fn place(&self, cx: &App) -> Option<String> {
         self.worktree.clone().or_else(|| self.tree_of(self.project.as_deref()?, cx))

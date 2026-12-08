@@ -27,16 +27,6 @@ impl Default for Details {
     }
 }
 
-#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Default)]
-#[serde(rename_all = "lowercase")]
-pub enum InboxSort {
-    /// Needs you, then Failed, then Done; oldest first within each.
-    #[default]
-    Urgent,
-    Newest,
-    Oldest,
-}
-
 /// Whose light or dark a space paints in: the app's, or its own.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Default)]
 #[serde(rename_all = "lowercase")]
@@ -79,7 +69,6 @@ impl SpaceLook {
     pub const MAX_COLOURS: usize = 3;
 }
 
-/// Sidebar and inbox.
 #[derive(Serialize, Deserialize, Debug, PartialEq, Clone)]
 #[serde(default)]
 pub struct Sidebar {
@@ -88,8 +77,6 @@ pub struct Sidebar {
     pub details: Details,
     pub jump_hints: bool,
     pub hint_delay_ms: u32,
-    #[serde(deserialize_with = "crate::lenient")]
-    pub inbox_sort: InboxSort,
     /// The host whose space the sidebar shows; `None` is This Mac.
     #[serde(deserialize_with = "crate::lenient")]
     pub space: Option<String>,
@@ -114,7 +101,6 @@ impl Default for Sidebar {
             details: Details::default(),
             jump_hints: true,
             hint_delay_ms: 280,
-            inbox_sort: InboxSort::default(),
             space: None,
             space_colours: HashMap::new(),
             space_names: HashMap::new(),

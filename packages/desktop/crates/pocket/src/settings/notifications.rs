@@ -51,7 +51,7 @@ pub(super) const ROWS: &[Setting] = &[
         "dock-badge",
         "Dock & bell",
         "Dock badge",
-        &["Off", "Needs you count", "Inbox count"],
+        &["Off", "Needs you count", "All alerts count"],
         Look::Dropdown,
         |s| BADGES.iter().position(|b| *b == s.notifications.badge).unwrap_or(2),
         |s, i| s.notifications.badge = BADGES[i],

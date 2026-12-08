@@ -196,7 +196,7 @@ impl Default for Notifications {
 pub enum DockBadge {
     Off,
     NeedsYou,
-    /// Everything in the inbox: sessions that need you, and failed or done ones not yet seen.
+    /// Sessions that need you, and failed or done ones not yet seen.
     #[default]
     Inbox,
 }
