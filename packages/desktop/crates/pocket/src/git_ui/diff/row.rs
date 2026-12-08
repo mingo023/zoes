@@ -1,4 +1,4 @@
-use super::{NUM, ROW, SIGN};
+use super::{LINE, LN, MARK};
 use crate::syntax::Spans;
 use git::{Kind, Line};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -7,21 +7,21 @@ use theme::*;
 
 fn colors(kind: Kind) -> (Option<Token>, Token, &'static str) {
     match kind {
-        Kind::Hunk => (Some(FILL_2), TEXT_3, ""),
-        Kind::Add => (Some(DIFF_ADD_BG), DIFF_ADD_TEXT, "+"),
-        Kind::Del => (Some(DIFF_DEL_BG), DIFF_DEL_TEXT, "-"),
-        Kind::Context => (None, TEXT_BODY, ""),
+        Kind::Hunk => (Some(FILL_1), TEXT_4, ""),
+        Kind::Add => (Some(DIFF_ADD_BG), SUCCESS_TEXT, "+"),
+        Kind::Del => (Some(DIFF_DEL_BG), FAILED_TEXT, "-"),
+        Kind::Context => (None, TEXT_4, ""),
     }
 }
 
 fn number(n: Option<usize>, picked: bool) -> Div {
     div()
-        .w(px(NUM))
+        .w(px(LN))
         .flex_none()
         .pr(px(8.))
         .flex()
         .justify_end()
-        .text_color(if picked { ACCENT } else { TEXT_4 })
+        .text_color(if picked { ACCENT } else { TEXT_5 })
         .child(n.map(|n| n.to_string()).unwrap_or_default())
 }
 
@@ -36,7 +36,8 @@ fn hunk_info(lines: &[Line], i: usize) -> (usize, String) {
 pub(crate) fn hunk(lines: &[Line], i: usize) -> Div {
     let (hidden, context) = hunk_info(lines, i);
     div()
-        .min_h(px(ROW))
+        .min_h(px(LINE))
+        .my(px(6.))
         .pl(px(16.))
         .flex()
         .items_center()
@@ -61,18 +62,18 @@ pub(crate) fn code(l: &Line, hl: Option<&Spans>, numbers: Vec<Option<usize>>, pi
     let bg = if picked { Some(if l.kind == Kind::Context { ACCENT_TINT } else { ACCENT_BG }) } else { bg };
     div()
         .relative()
-        .min_h(px(ROW))
+        .min_h(px(LINE))
         .flex()
         .items_start()
         .when_some(bg, |d, bg| d.bg(bg))
         .when(picked, |d| d.child(div().absolute().left_0().top_0().bottom_0().w(px(3.)).bg(ACCENT_FILL)))
         .children(numbers.into_iter().map(|n| number(n, picked)))
-        .child(div().w(px(SIGN)).flex_none().flex().justify_center().text_color(fg).child(sign))
+        .child(div().w(px(MARK)).flex_none().text_color(fg).child(sign))
         .child(
             div()
                 .flex_1()
                 .min_w_0()
-                .pr(px(20.))
+                .pr(px(16.))
                 .text_color(TEXT_BODY)
                 .child(StyledText::new(SharedString::from(l.text.clone())).with_highlights(hl.cloned().unwrap_or_default())),
         )

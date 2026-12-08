@@ -304,6 +304,40 @@ pub fn segmented<V: 'static, T: Copy + PartialEq + 'static>(
     }))
 }
 
+/// `segmented` as a pane's head carries it: smaller, and the picked item filled rather than raised.
+pub fn segmented_compact<V: 'static, T: Copy + PartialEq + 'static>(
+    items: Vec<(T, &'static str)>,
+    active: T,
+    on: impl Fn(&mut V, T, &mut Context<V>) + 'static,
+    cx: &mut Context<V>,
+) -> Div {
+    let on = std::rc::Rc::new(on);
+    div().p(px(2.)).flex().flex_none().rounded(px(8.)).bg(FILL_1).children(items.into_iter().enumerate().map(|(i, (v, label))| {
+        let on = on.clone();
+        let selected = v == active;
+        div()
+            .id(("segment", i))
+            .h(px(24.))
+            .px(px(10.))
+            .flex()
+            .items_center()
+            .rounded(px(6.))
+            .cursor_pointer()
+            .text_size(px(12.))
+            .font_weight(FontWeight::MEDIUM)
+            .whitespace_nowrap()
+            .text_color(if selected { TEXT } else { TEXT_2 })
+            .when(selected, |d| d.bg(FILL_3))
+            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| on(this, v, cx)))
+            .child(label)
+    }))
+}
+
+/// A chevron pointing right, turned down when `open`.
+pub fn disclosure(open: bool, size: f32, color: Token) -> Svg {
+    icon("chevron-right", size, color).when(open, |i| i.with_transformation(Transformation::rotate(radians(std::f32::consts::FRAC_PI_2))))
+}
+
 #[derive(Clone, Copy, PartialEq)]
 pub enum State {
     NeedsYou,
@@ -922,12 +956,12 @@ pub fn status_label(id: impl Into<ElementId>, state: State, stats: bool) -> Div 
 pub fn git_color(letter: char) -> Token {
     match letter {
         'A' => SUCCESS_TEXT,
-        'D' => FAILED,
-        _ => MODIFIED,
+        'D' => FAILED_TEXT,
+        _ => WAITING,
     }
 }
 
-/// `git` tints the name; only a file also shows the letter, as a folder's is drawn from what's inside it.
+/// `git` tints the name: a folder's is drawn from what's inside it, and a deleted file's is struck through.
 #[expect(clippy::too_many_arguments, reason = "a view helper takes each part it draws")]
 pub fn tree_row(
     id: impl Into<ElementId>,
@@ -939,28 +973,39 @@ pub fn tree_row(
     touched: bool,
     git: Option<char>,
 ) -> Stateful<Div> {
+    let indent = if folder { 6. } else { 26. } + depth as f32 * 14.;
+    let tint = match git {
+        Some(_) if folder => WAITING,
+        Some(g) => git_color(g),
+        None => TEXT_BODY,
+    };
     div()
         .id(id)
-        .h(px(28.))
-        .pl(px(8. + depth as f32 * 16.))
+        .w_full()
+        .h(px(26.))
+        .pl(px(indent))
         .pr(px(10.))
         .flex()
         .flex_none()
         .items_center()
         .gap(px(6.))
-        .rounded(px(8.))
+        .rounded(px(7.))
         .cursor_pointer()
-        .text_size(px(13.5))
-        .when(selected, |d| d.bg(ACCENT_BG).font_weight(FontWeight::SEMIBOLD))
-        .when(!selected, |d| d.font_weight(FontWeight(450.)).hover(|s| s.bg(FILL_2)))
-        .child(div().w(px(12.)).flex().when(folder, |d| d.child(icon(if open { "chevron-down" } else { "chevron-right" }, 12., TEXT_4))))
-        .child(file_icon(&label, folder, open, 16.))
-        .child(div().flex_1().truncate().when_some(git, |d, g| d.text_color(git_color(g))).child(label))
-        .when(touched, |d| d.child(dot(6., AGENT_CODEX)))
-        .children(
-            git.filter(|_| !folder)
-                .map(|g| div().font_family(MONO).text_size(px(11.)).font_weight(FontWeight::BOLD).text_color(git_color(g)).child(g.to_string())),
+        .text_size(px(12.5))
+        .when(selected, |d| d.bg(FILL_3))
+        .when(!selected, |d| d.hover(|s| s.bg(FILL_1)).active(|s| s.bg(FILL_3)))
+        .when(folder, |d| d.child(div().w(px(14.)).flex().flex_none().justify_center().child(disclosure(open, 12., TEXT_4))))
+        .child(file_icon(&label, folder, open, 15.))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .text_color(if selected && git.is_none() { TEXT } else { tint })
+                .when(!folder && git == Some('D'), |d| d.line_through())
+                .child(label),
         )
+        .when(touched, |d| d.child(dot(6., AGENT_CODEX)))
 }
 
 /// An on/off control that turns green when on. Its knob slides when `on` flips, and sits still when it first shows.

@@ -1,5 +1,6 @@
 use super::{Changes, ChangesEvent};
 use crate::desktop::Desktop;
+use crate::git_ui::diff::At;
 use crate::modals::new_session::listed_branches;
 use git::FileStat;
 use gpui_kit::*;
@@ -241,9 +242,14 @@ impl Changes {
     }
 
     /// Opens `path` as the Compare on screen shows it.
+    /// Shows a Compare's file beside the list; a double click opens it in a tab of its own.
     pub(crate) fn open_compare_file(&mut self, path: String, pin: bool, cx: &mut Context<Self>) {
         let Some(against) = self.view.against().map(str::to_string) else { return };
-        cx.emit(ChangesEvent::OpenDoc(Doc::CompareFile { against, path }, pin));
+        if pin {
+            cx.emit(ChangesEvent::OpenDoc(Doc::CompareFile { against, path }, true));
+        } else {
+            self.show(path, At::Compare(against), cx);
+        }
     }
 
     pub(crate) fn compared_first(&self) -> Option<String> {

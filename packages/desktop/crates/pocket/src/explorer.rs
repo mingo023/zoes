@@ -1,3 +1,4 @@
+pub(crate) mod detail;
 pub(crate) mod edit;
 pub(crate) mod files;
 pub(crate) mod frontmatter;
@@ -63,7 +64,8 @@ pub(crate) struct Inputs {
     pub(crate) local: bool,
     pub(crate) repo: Option<Arc<Repo>>,
     pub(crate) files: Files,
-    pub(crate) selected: Option<String>,
+    /// The previewed file, kept in the pane holding the panel.
+    pub(crate) detail: Option<Entity<preview::FileView>>,
     pub(crate) touched: (u64, Arc<HashSet<String>>),
     pub(crate) chats: Vec<Choice>,
     pub(crate) session: Option<String>,
@@ -135,6 +137,7 @@ pub(crate) struct Explorer {
     /// Built on first open, since its fields need the window, and kept when the tree shows again.
     search: Option<search::SearchPage>,
     searching: bool,
+    pub(crate) preview: detail::Preview,
 }
 
 impl EventEmitter<ExplorerEvent> for Explorer {}
@@ -163,6 +166,7 @@ impl Explorer {
             seek: false,
             search: None,
             searching: false,
+            preview: detail::Preview::default(),
         }
     }
 
@@ -381,22 +385,22 @@ impl Explorer {
             .vertical_scrollbar(&self.scroll)
             .on_mouse_down(MouseButton::Right, self.open_tree_menu(None, cx))
             .when(self.menu_on(None), |d| d.shadow(outline(ACCENT)));
-        div().id("explore-side").flex_1().min_h_0().flex().flex_col().child(tools).child(list).children(self.tree_menu(cx))
+        let tree = div().id("explore-side").flex_1().min_h_0().flex().flex_col().child(tools).child(list).children(self.tree_menu(cx));
+        self.with_preview(tree, cx)
     }
 
     fn render_tools(&self, cx: &mut Context<Self>) -> Div {
         let tool = |name: &'static str, glyph: &'static str, tip: SharedString| {
             div()
                 .id(name)
-                .flex_1()
-                .h(px(30.))
+                .size(px(28.))
                 .flex()
                 .items_center()
                 .justify_center()
-                .rounded(px(8.))
+                .rounded(px(7.))
                 .cursor_pointer()
-                .hover(|s| s.bg(FILL_3))
-                .active(|s| s.bg(FILL_4))
+                .hover(|s| s.bg(FILL_2))
+                .active(|s| s.bg(FILL_3))
                 .child(icon(glyph, 16., TEXT_2))
                 .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx))
         };
@@ -410,13 +414,12 @@ impl Explorer {
         let hint = crate::settings::hint(&crate::actions::SearchInFiles, cx).unwrap_or_default();
         let search_tip = if hint.is_empty() { "Search in Files".to_string() } else { format!("Search in Files  {hint}") };
         div()
-            .px(px(8.))
-            .py(px(6.))
+            .h(px(40.))
             .flex()
             .flex_none()
             .items_center()
-            .gap(px(4.))
-            .border_b(px(0.5))
+            .justify_around()
+            .border_b(px(1.))
             .border_color(SEPARATOR)
             .child(tool("explorer-new-file", "file-plus", "New File…".into()).on_click(new(false)))
             .child(tool("explorer-new-folder", "folder-plus", "New Folder…".into()).on_click(new(true)))
@@ -443,12 +446,12 @@ impl Explorer {
         let menu = self.open_tree_menu(Some((path.clone(), is_dir)), cx);
         let targeted = self.menu_on(Some(&path));
         let flash = self.flashing(&path).then(|| id(format!("flash-{key}")));
-        let selected = !is_dir && self.inputs.selected.as_deref() == Some(key.as_str());
+        let selected = !is_dir && self.preview.path.as_deref() == Some(key.as_str());
         let row = if !is_dir {
             let git = self.file_status(&key);
             let touched = git.is_some() && self.inputs.touched.1.contains(&key);
             ui::tree_row(id(format!("tree-{key}")), label, false, false, depth, selected, touched, git)
-                .on_click(cx.listener(move |_, ev: &ClickEvent, _, cx| cx.emit(ExplorerEvent::Open { path: key.clone(), pin: ev.click_count() > 1 })))
+                .on_click(cx.listener(move |this, ev: &ClickEvent, _, cx| this.open(key.clone(), ev.click_count() > 1, cx)))
         } else {
             ui::tree_row(id(format!("tree-{key}")), label, true, open, depth, false, false, self.folder_status(&key))
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.toggle_folder(path.clone(), cx)))
@@ -491,7 +494,7 @@ impl Desktop {
         let root = self.explore_root(cx);
         let repo = root.as_ref().and_then(|r| self.repos.get(r)).cloned();
         let local = root.as_deref().is_some_and(|r| fs_for(r).local().is_ok());
-        let selected = self.preview.read(cx).file(self.focused_pane(cx)).map(str::to_string);
+        let detail = self.files_detail(cx);
         let stamp = self.agents.edits_stamp();
         let (menu_open, touched_at) = {
             let e = self.explorer.read(cx);
@@ -508,9 +511,9 @@ impl Desktop {
                 _ => false,
             };
             let moved = i.root != root;
-            let mut changed = !same_repo || moved || i.local != local || i.selected != selected || i.files != files || i.session != session;
+            let mut changed = !same_repo || moved || i.local != local || i.detail != detail || i.files != files || i.session != session;
             changed |= i.observe_only != observe_only || touched.is_some() || chats.as_ref().is_some_and(|c| *c != i.chats);
-            (i.root, i.repo, i.local, i.selected, i.files, i.session, i.observe_only) = (root, repo, local, selected, files, session, observe_only);
+            (i.root, i.repo, i.local, i.detail, i.files, i.session, i.observe_only) = (root, repo, local, detail, files, session, observe_only);
             if let Some(touched) = touched {
                 i.touched = touched;
             }
