@@ -16,7 +16,7 @@ impl Render for Automations {
         if !self.data.loaded {
             return div().flex_1().into_any_element();
         }
-        let width = (f32::from(window.viewport_size().width) - self.side.beside).min(PAGE_WIDTH) - 2. * PAGE_PAD;
+        let width = crate::desktop::shell::page_width(window.viewport_size().width.into(), self.side.beside).min(PAGE_WIDTH) - 2. * PAGE_PAD;
         // An automation's page has its own scroll container, so it doesn't open at the overview's scroll position.
         let (id, body): (ElementId, _) = match self.open_index() {
             _ if self.data.items.is_empty() => ("automations-page".into(), self.gallery(width, cx)),

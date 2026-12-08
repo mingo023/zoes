@@ -24,6 +24,11 @@ fn left_inset(beside: f32) -> f32 {
     GAP * (1. - (beside / RAIL).clamp(0., 1.))
 }
 
+/// How wide a page card is in a window `viewport` px wide, with `beside` px of the lead column out and no panel.
+pub(crate) fn page_width(viewport: f32, beside: f32) -> f32 {
+    viewport - beside - left_inset(beside) - GAP
+}
+
 fn panel_gap(width: f32) -> f32 {
     GAP.min(width.max(0.))
 }
@@ -42,12 +47,17 @@ pub(crate) fn corners<E: Styled>(e: E) -> E {
 
 #[cfg(test)]
 mod tests {
-    use super::{GAP, left_inset, panel_gap};
+    use super::{GAP, left_inset, page_width, panel_gap};
     use crate::desktop::chrome::RAIL;
 
     #[test]
     fn the_cards_sit_a_gap_from_the_window_edge_and_meet_the_sidebar() {
         assert_eq!([0., RAIL / 2., RAIL, 300.].map(left_inset), [GAP, GAP / 2., 0., 0.]);
+    }
+
+    #[test]
+    fn a_page_card_loses_its_gaps_from_the_window_width() {
+        assert_eq!([page_width(1000., 0.), page_width(1000., 320.)], [1000. - 2. * GAP, 680. - GAP]);
     }
 
     #[test]

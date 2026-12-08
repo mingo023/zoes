@@ -14,7 +14,7 @@ const PAGE_PAD: f32 = 28.;
 
 impl Render for Bots {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let width = (f32::from(window.viewport_size().width) - self.frame.beside).min(PAGE_WIDTH) - 2. * PAGE_PAD;
+        let width = crate::desktop::shell::page_width(window.viewport_size().width.into(), self.frame.beside).min(PAGE_WIDTH) - 2. * PAGE_PAD;
         let cols = columns(width, CARD_MIN);
         let body: Vec<AnyElement> = if self.frame.sections.is_empty() {
             vec![self.empty(cx).into_any_element()]
