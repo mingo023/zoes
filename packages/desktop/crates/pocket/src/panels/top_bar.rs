@@ -1,5 +1,5 @@
 use super::frame::{BarFrame, Drawing};
-use super::strip::{DragTop, GAP, slots};
+use super::strip::{DragTop, slots};
 use super::{Panels, PanelsEvent, rect};
 use crate::desktop::chrome::drag_area;
 use crate::slide::Slide;
@@ -10,6 +10,9 @@ use std::time::Instant;
 use theme::*;
 use workspace::Place;
 use workspace::tree::Rect;
+
+/// The space between two top tabs.
+const TAB_GAP: f32 = 4.;
 
 #[derive(Default)]
 pub(crate) struct TopBar {
@@ -40,6 +43,10 @@ pub(super) struct Face {
     pub(super) meta: String,
     pub(super) italic: bool,
     pub(super) menu: Option<String>,
+    /// The title is still the prompt's first line, dimmed until the agent names the session.
+    pub(super) provisional: bool,
+    /// What the title read before the agent named the session, and when, while the swap runs.
+    pub(super) was: Option<(String, Instant)>,
 }
 
 pub(super) struct Bar {
@@ -99,7 +106,11 @@ impl TopBar {
             .map(|(i, face)| {
                 let tab = self.tab(i, i == at, closable, face, cx).left(px(offsets.get(i).copied().unwrap_or(0.)));
                 // The slot holds the tab's place while it slides, so the bar can measure where tabs sit; deferred, the held tab draws over the rest.
-                div().w(px(224.)).min_w(px(112.)).flex_shrink(1.).child(if held == Some(i) { deferred(tab).into_any_element() } else { tab.into_any_element() })
+                div().flex().flex_initial().min_w_0().max_w(px(230.)).child(if held == Some(i) {
+                    deferred(tab).into_any_element()
+                } else {
+                    tab.into_any_element()
+                })
             })
             .collect();
         let strip = div()
@@ -111,7 +122,7 @@ impl TopBar {
             .h_full()
             .flex()
             .items_center()
-            .gap(px(GAP))
+            .gap(px(TAB_GAP))
             .on_drag_move(cx.listener(|this, e: &DragMoveEvent<DragTop>, _, cx| this.hold((e.event.position.x.into(), e.event.position.y.into()), cx)))
             .capture_any_mouse_up(cx.listener(|this, e: &MouseUpEvent, _, cx| {
                 if e.button == MouseButton::Left {
@@ -131,7 +142,7 @@ impl TopBar {
         .absolute()
         .inset_0();
         drag_area(div())
-            .h(px(40.))
+            .h(px(44.))
             .flex_none()
             .flex()
             .items_center()
@@ -145,53 +156,56 @@ impl TopBar {
     }
 
     fn tab(&self, i: usize, selected: bool, closable: bool, face: Face, cx: &mut Context<Self>) -> Stateful<Div> {
-        let Face { lead, title, meta, italic, menu } = face;
-        let ink = if selected { TEXT } else { TEXT_3 };
+        let Face { lead, title, meta, italic, menu, provisional, was } = face;
+        let held = self.drag.is_some();
+        let title = match was.filter(|_| !cx.reduce_motion()) {
+            Some((from, at)) => ui::morph(SharedString::from(format!("top-title-{title}")), from.into(), title.clone().into(), at).into_any_element(),
+            None => div().truncate().when(provisional, |d| d.opacity(0.5)).child(title).into_any_element(),
+        };
+        // Kept in the layout while a tab is held, so content-sized tabs don't change width mid-drag.
         let close = ui::control(div().id(("close-top", i)))
-            .absolute()
-            .right(px(4.))
-            .top(px(5.))
             .size(px(20.))
             .flex()
+            .flex_none()
             .items_center()
             .justify_center()
-            .rounded(px(4.))
-            .cursor_pointer()
-            .opacity(0.)
-            .group_hover("top-tab", |s| s.opacity(1.))
-            .hover(|s| s.bg(FILL_3))
-            .child(icon("x", 12., TEXT_3))
-            .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
-                cx.stop_propagation();
-                cx.emit(TopEvent::Close(i));
-            }));
+            .rounded(px(5.))
+            .group("top-close")
+            .opacity(if selected && !held { 1. } else { 0. })
+            .when(!held, |d| {
+                d.cursor_pointer().group_hover("top-tab", |s| s.opacity(1.)).hover(|s| s.bg(FILL_2)).on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
+                    cx.stop_propagation();
+                    cx.emit(TopEvent::Close(i));
+                }))
+            })
+            .child(icon("x", 12., TEXT_3).group_hover("top-close", |s| s.text_color(TEXT)));
         let text = div()
             .min_w_0()
             .flex()
             .flex_col()
             .justify_center()
-            .line_height(relative(1.2))
-            .child(div().text_size(px(12.5)).font_weight(FontWeight::MEDIUM).truncate().when(italic, |d| d.italic()).child(title))
+            .line_height(relative(1.15))
+            .child(div().min_w_0().text_size(px(12.5)).font_weight(FontWeight::MEDIUM).when(italic, |d| d.italic()).child(title))
             .child(div().text_size(px(11.)).text_color(TEXT_3).truncate().child(meta));
         div()
             .id(("top-tab", i))
             .group("top-tab")
             .relative()
-            .w_full()
+            .min_w_0()
             .h(px(30.))
             .flex()
             .items_center()
-            .gap(px(7.))
-            .pl(px(8.))
-            .pr(px(28.))
-            .rounded(px(6.))
+            .gap(px(8.))
+            .pl(px(10.))
+            .pr(px(6.))
+            .rounded(px(9.))
             .cursor_pointer()
-            .text_color(ink)
+            .text_color(if selected { TEXT } else { TEXT_2 })
             .when(selected, |d| d.bg(FILL_3))
-            .when(!selected, |d| d.hover(|s| s.bg(FILL_1).text_color(TEXT)))
-            .child(div().flex_none().flex().when(!selected, |d| d.opacity(0.55)).child(lead))
+            .when(!selected, |d| d.hover(|s| s.bg(FILL_1)))
+            .child(div().w(px(16.)).flex_none().flex().justify_center().child(lead))
             .child(text)
-            .when(closable && self.drag.is_none(), |d| d.child(close))
+            .when(closable, |d| d.child(close))
             // Else the bar's drag_area takes the press and moves the window.
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(TopEvent::Switch(i))))
@@ -200,7 +214,7 @@ impl TopBar {
                 move |_, grab, window, cx| {
                     let pointer = f32::from(window.mouse_position().x);
                     this.update(cx, |this, cx| {
-                        this.drag = Some(Slide::new(i, grab.x.into(), pointer, GAP));
+                        this.drag = Some(Slide::new(i, grab.x.into(), pointer, TAB_GAP));
                         cx.emit(TopEvent::Grabbed);
                     })
                     .ok();
@@ -235,18 +249,27 @@ impl Panels {
     /// The + that opens a workspace holding a fresh chat, with no menu.
     fn new_workspace_button(&self, cx: &mut Context<Self>) -> Div {
         let plus = ui::control(div().id("new-workspace"))
-            .size(px(28.))
+            .group("new-workspace")
+            .size(px(24.))
             .flex()
             .flex_none()
             .items_center()
             .justify_center()
-            .rounded(px(7.))
+            .rounded(px(6.))
             .cursor_pointer()
-            .hover(|s| s.bg(FILL_3))
-            .child(icon("plus", 15., TEXT_3))
+            .hover(|s| s.bg(FILL_2))
+            .active(|s| s.bg(FILL_3))
+            .child(icon("plus", 15., TEXT_2).group_hover("new-workspace", |s| s.text_color(TEXT)))
             .tooltip(|window, cx| {
-                Tooltip::new(format!("New session{}", crate::settings::hint(&crate::actions::StartSession, cx).map(|k| format!(" ({k})")).unwrap_or_default()))
-                    .build(window, cx)
+                let key = crate::settings::hint(&crate::actions::StartSession, cx);
+                Tooltip::element(move |_, _| {
+                    div()
+                        .flex()
+                        .items_center()
+                        .child("New session")
+                        .children(key.clone().map(|k| div().ml(px(8.)).text_size(px(11.)).text_color(TEXT_3).child(k)))
+                })
+                .build(window, cx)
             })
             .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                 this.menu = None;

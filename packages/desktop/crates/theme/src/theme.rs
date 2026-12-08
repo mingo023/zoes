@@ -770,9 +770,15 @@ pub fn gradient_spinner(id: impl Into<ElementId>, size: f32) -> impl IntoElement
         })
 }
 
+/// The gradient spinner held still, every dot lit in its diagonal's colour: working, with motion reduced.
+pub fn gradient_still(size: f32) -> Div {
+    dot_grid(size).children(dot_rows(size, |row, col| rgb(GRADIENT_DIAGONALS[row + col]).into()))
+}
+
 /// Every dot of a `dot_matrix`, one bit per dot from the top-left, row by row.
 pub const MATRIX_FULL: u16 = 0b111_111_111;
 pub const MATRIX_CROSS: u16 = 0b101_010_101;
+pub const MATRIX_NONE: u16 = 0;
 
 /// The gradient spinner's grid at rest: `lit` dots in `color`, the rest at `GRADIENT_DIM`.
 pub fn dot_matrix(size: f32, color: impl Into<Hsla>, lit: u16) -> Div {

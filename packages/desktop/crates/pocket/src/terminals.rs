@@ -567,13 +567,6 @@ impl Desktop {
         }
     }
 
-    /// Replaces the empty chat `terminal` with a fresh one on `provider`, in the same pane.
-    pub(crate) fn swap_chat_agent(&mut self, terminal: &str, provider: &str, cx: &mut Context<Self>) {
-        let Some(tree) = self.place(cx) else { return };
-        let Some((pane, _)) = self.workspace(&tree, cx, |w| w.tab_of(terminal)) else { return };
-        self.new_chat_tab_with(Some(provider), Place::Pane(Some(pane)), Some(terminal.to_string()), cx);
-    }
-
     /// Closes the tab of terminal `old`, whose chat `new` took the place of, handing it the draft.
     fn close_swapped(&mut self, old: &str, new: &str, window: &mut Window, cx: &mut Context<Self>) {
         if let (Some(from), Some(to)) = (self.summary(old).map(|s| s.id.clone()), self.summary(new).map(|s| s.id.clone())) {

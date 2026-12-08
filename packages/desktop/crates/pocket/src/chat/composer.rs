@@ -1033,7 +1033,9 @@ impl Desktop {
         let notice = self.explorer.read(cx).notice.as_ref().map(|(n, _)| n.clone());
         let said = said_in_chat(notice.as_ref(), &agent.id).map(|(glyph, said)| (glyph, said.to_string()));
         let reduce_motion = cx.reduce_motion();
-        let branch = self.worktree_of(&agent.cwd).filter(|t| !t.branch.is_empty()).map(|t| {
+        // A fresh chat's page names its machine and branch under the composer.
+        let fresh = self.chat_fresh(&agent.id, terminal, cx);
+        let branch = self.worktree_of(&agent.cwd).filter(|t| !fresh && !t.branch.is_empty()).map(|t| {
             div().min_w_0().flex().items_center().gap(px(6.)).child(icon("worktree", 13., TEXT_3)).child(
                 div().min_w_0().truncate().font_family(code_font()).text_size(px(11.5)).text_color(TEXT_2).child(renames::branch_label(
                     &self.renames,
@@ -1062,7 +1064,7 @@ impl Desktop {
             chip,
             said,
             branch,
-            host: (mode != Mode::ViewOnly || mark.is_some()).then(|| self.chat_host_chip(agent, cx)).flatten(),
+            host: (!fresh && (mode != Mode::ViewOnly || mark.is_some())).then(|| self.chat_host_chip(agent, cx)).flatten(),
         };
         composer.update(cx, |c, cx| c.view(frame, window, cx))
     }

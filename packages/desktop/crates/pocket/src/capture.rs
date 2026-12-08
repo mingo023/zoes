@@ -45,7 +45,7 @@ const RICH_FILE: &str = "/repo/docs/Parser notes.pdf";
 /// The team `.ui-review/fixture/fixture.ts` runs on app-android with FIXTURE_BOTS.
 const BOTS_TEAM: &str = "team-android";
 
-const STEPS: [(&str, Step); 428] = [
+const STEPS: [(&str, Step); 431] = [
     ("session", session),
     ("chat", chat_session),
     ("delegate", |d, window, cx| {
@@ -88,6 +88,21 @@ const STEPS: [(&str, Step); 428] = [
         }
     }),
     ("reduce-motion", |_, _, cx| cx.set_reduce_motion(true)),
+    ("top-new-session", |d, _, cx| d.new_chat_tab(workspace::Place::Top, cx)),
+    ("top-provisional", |d, _, _| {
+        let id = d.session().map(str::to_string);
+        if let Some(a) = d.agents.list.iter_mut().find(|a| Some(&a.id) == id.as_ref()) {
+            a.title = "can you fix the login redirect when the token expires".into();
+            a.provisional = true;
+        }
+    }),
+    ("top-retitle", |d, _, _| {
+        let before = d.agents.list.clone();
+        for a in d.agents.list.iter_mut().filter(|a| a.provisional) {
+            (a.title, a.provisional) = ("Fix login redirect".into(), false);
+        }
+        d.renames.retitled(&before, &d.agents.list, Instant::now());
+    }),
     ("delegate-solid", |d, window, cx| {
         cx.set_global(crate::desktop::ReduceTransparency(true));
         if let Some(agent) = d.session().map(str::to_string) {

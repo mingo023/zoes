@@ -1,9 +1,13 @@
 use super::frame::BarFrame;
 use super::top_bar::Face;
 use crate::desktop::Desktop;
+use crate::desktop::chrome::state;
+use crate::status::Status;
 use crate::util::tilde;
+use agents::Summary;
 use gpui_kit::*;
 use std::path::Path;
+use std::time::Instant;
 use theme::*;
 use workspace::tree::Tree;
 use workspace::{Doc, Tab, Workspace};
@@ -53,36 +57,54 @@ impl Desktop {
     }
 
     fn top_face(&self, w: &Workspace, i: usize, t: &Tree<Tab>, cx: &App) -> Face {
-        let ink = if i == w.at { TEXT } else { TEXT_3 };
         let (head, meta) = copy(t);
-        let panes = t.panes().len();
         let agent = [head, meta].into_iter().flatten().find_map(|tab| match tab {
             Tab::Term(id) => self.summary(id),
             _ => None,
         });
         let menu = agent.filter(|a| (self.chat_shown(&a.terminal_id) && self.can_fork(a)) || self.can_hand_off()).map(|a| a.id.clone());
-        let lead = match (agent, head) {
-            (Some(a), _) => provider_icon(&a.provider, 14., ink).into_any_element(),
-            (None, Some(Tab::Doc(Doc::Commit(_)))) => icon("diff-multiple", 14., ink).into_any_element(),
-            (
-                None,
-                Some(Tab::Doc(Doc::File(p) | Doc::Diff(p) | Doc::CommitFile { path: p, .. } | Doc::PrFile { path: p, .. } | Doc::CompareFile { path: p, .. })),
-            ) => file_icon(p, false, false, 14.).into_any_element(),
-            (None, Some(Tab::Web(_))) => icon("globe", 14., TEXT_3).into_any_element(),
-            _ => icon("prompt", 14., TEXT_3).into_any_element(),
+        let lead = match agent {
+            Some(a) => match Status::of(a) {
+                Some(s) => ui::status_mark(SharedString::from(format!("top-mark-{}", a.id)), Some(state(s, 0, 0)), cx.reduce_motion()),
+                None => provider_icon(&a.provider, 14., if i == w.at { TEXT } else { TEXT_3 }).into_any_element(),
+            },
+            None => icon("layout-grid", 12., TEXT_3).into_any_element(),
         };
         let italic = matches!(head, Some(Tab::Doc(d)) if w.preview.as_ref() == Some(d));
-        let meta = match (meta, head) {
-            (Some(m), _) => self.tab_text(m, cx),
-            (None, Some(h @ Tab::Term(_))) => match self.repo(cx) {
-                Some(r) => format!("{} · {}", self.tab_kind(h, cx), r.branch),
-                None => self.tab_kind(h, cx),
-            },
+        let panes = t.panes().len();
+        let meta = match (meta, head, self.repo(cx)) {
+            (_, _, Some(r)) if agent.is_none() => r.branch.clone(),
+            (Some(m), _, _) => self.tab_text(m, cx),
+            (None, Some(h @ Tab::Term(_)), Some(r)) => format!("{} · {}", self.tab_kind(h, cx), r.branch),
             _ if panes > 1 => format!("{panes} panes"),
-            (None, Some(h)) => self.tab_kind(h, cx),
-            (None, None) => String::new(),
+            (None, Some(h), _) => self.tab_kind(h, cx),
+            (None, None, _) => String::new(),
         };
-        Face { lead, title: head.map(|h| self.tab_text(h, cx)).unwrap_or_default(), meta, italic, menu }
+        let named = agent.filter(|a| head == Some(&Tab::Term(a.terminal_id.clone())));
+        let title = match named {
+            Some(a) if self.unnamed_chat(a, cx) => {
+                let earlier =
+                    w.tops().into_iter().filter_map(|t| self.top_agent(t)).filter(|o| self.unnamed_chat(o, cx) && o.created_at < a.created_at).count();
+                new_session_title(earlier)
+            }
+            _ => head.map(|h| self.tab_text(h, cx)).unwrap_or_default(),
+        };
+        let provisional = named.is_some_and(|a| a.provisional);
+        let was = named.and_then(|a| self.renames.title_was(&a.id, &title, Instant::now())).map(|(from, at)| (from.to_string(), at));
+        Face { lead, title, meta, italic, menu, provisional, was }
+    }
+
+    /// The agent a top tab is named after.
+    fn top_agent(&self, t: &Tree<Tab>) -> Option<&Summary> {
+        match copy(t).0 {
+            Some(Tab::Term(id)) => self.summary(id),
+            _ => None,
+        }
+    }
+
+    /// A chat with no title that has had no turn yet, which its top tab calls a New session.
+    fn unnamed_chat(&self, a: &Summary, cx: &App) -> bool {
+        a.title.is_empty() && self.chat_fresh(&a.id, &a.terminal_id, cx)
     }
 
     /// What kind of tab a lone tab is: its agent, a terminal, the folder of its file, its changes, or a page.
@@ -121,9 +143,17 @@ impl Desktop {
     }
 }
 
+/// What a top tab calls a fresh chat, numbered after the `earlier` ones still fresh.
+fn new_session_title(earlier: usize) -> String {
+    match earlier {
+        0 => "New session".to_string(),
+        n => format!("New session {}", n + 1),
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::copy;
+    use super::{copy, new_session_title};
     use workspace::tree::{Edge, Tree};
     use workspace::{Doc, Tab};
 
@@ -133,6 +163,13 @@ mod tests {
 
     fn file(p: &str) -> Tab {
         Tab::Doc(Doc::File(p.into()))
+    }
+
+    #[test]
+    fn fresh_chats_after_the_first_are_numbered_from_two() {
+        assert_eq!(new_session_title(0), "New session");
+        assert_eq!(new_session_title(1), "New session 2");
+        assert_eq!(new_session_title(2), "New session 3");
     }
 
     #[test]
