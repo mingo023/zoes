@@ -189,6 +189,7 @@ impl Desktop {
     /// An agent terminal's body while it shows the chat: the transcript over the composer.
     pub(crate) fn chat_view(&mut self, terminal: &str, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let agent = self.summary(terminal).map(|s| s.id.clone());
+        let agent_id = agent.clone();
         if let Some(agent) = agent.as_ref().filter(|_| self.terminal.focused.as_deref() == Some(terminal)) {
             self.chat_take_input(agent, window, cx);
         }
@@ -233,8 +234,31 @@ impl Desktop {
             self.store.appearance.background.clone().map(|path| {
                 crate::field::chat_backdrop(path, transcript::WIDTH.max(composer::MAX_WIDTH), self.store.appearance.background_dim() as f32 / 100.)
             });
-        let column =
-            div().relative().flex_1().min_w_0().min_h_0().flex().flex_col().children(backdrop).child(stage).child(composer).children(files).children(drop);
+        let fresh = agent_id.as_ref().is_some_and(|a| {
+            self.chats.views.get(a).is_some_and(|v| v.read(cx).session.transcript.turns.is_empty()) && self.creates.read(cx).unsent(a, terminal, Instant::now()).is_none()
+        });
+        let column = div().relative().flex_1().min_w_0().min_h_0().flex().flex_col().children(backdrop);
+        let column = if fresh {
+            let (who, branch) = (self.summary(terminal).map(|s| self.agent_name(&s.provider)).unwrap_or_default(), self.repo(cx).map(|r| r.branch.clone()).unwrap_or_default());
+            let heading = div()
+                .pb(px(14.))
+                .flex()
+                .justify_center()
+                .gap(px(6.))
+                .text_size(px(17.))
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(format!("What should {who} do in"))
+                .child(div().font_family(MONO).font_weight(FontWeight::MEDIUM).text_color(TEXT_2).child(branch).child("?"));
+            // The stage stays under it, empty, so the find bar and quotes have their place.
+            column
+                .justify_center()
+                .items_center()
+                .child(div().absolute().inset_0().child(stage))
+                .child(div().w_full().max_w(px(600.)).px(px(18.)).pb(px(60.)).flex().flex_col().child(heading).child(composer))
+        } else {
+            column.child(stage).child(composer)
+        };
+        let column = column.children(files).children(drop);
         div().key_context(CONTEXT).relative().flex_1().min_h_0().flex().border_t(px(0.5)).border_color(SEPARATOR).child(column).children(dock)
     }
 

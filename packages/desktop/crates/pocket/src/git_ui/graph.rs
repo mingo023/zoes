@@ -2,7 +2,7 @@ mod lanes;
 mod row;
 
 use crate::desktop::Desktop;
-use crate::desktop::chrome::{SEAM, Side, empty, seam_handle};
+use crate::desktop::chrome::{SEAM, empty, seam_handle};
 use crate::git_ui::diff::{At, changed};
 use git::graph::{GraphRow, Lanes};
 use git::{CommitFile, GraphCommit, Tips};
@@ -12,7 +12,7 @@ use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 use theme::*;
-use workspace::Doc;
+use workspace::{Doc, Panel};
 use workspace::tree::Axis;
 
 const PAGE: usize = 50;
@@ -426,7 +426,7 @@ impl Render for Graph {
 
 impl Desktop {
     pub(crate) fn refresh_graph(&mut self, cx: &mut Context<Self>) {
-        let (cwd, active) = (self.cwd(cx), self.side == Side::Changes);
+        let (cwd, active) = (self.cwd(cx), self.panel_shown(Panel::Changes, cx));
         self.graph.update(cx, |g, cx| g.refresh(cwd, active, cx));
     }
 

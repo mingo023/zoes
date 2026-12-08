@@ -1,11 +1,11 @@
-use crate::actions::{ToggleFocus, ToggleRail, ToggleSidebar, TreeMenuArrow};
+use crate::actions::{ToggleFocus, ToggleSidebar, TreeMenuArrow};
 use crate::add_to_chat::Quote;
 use crate::chat::composer::suggest::Prompt;
 use crate::chat::tool_row::{self, Tools};
 use crate::composer::{Held, Menu};
 use crate::creating::Create;
 use crate::desktop::Desktop;
-use crate::desktop::chrome::{Confirm, Layout, Overlay, RowMenu, Screen, Side};
+use crate::desktop::chrome::{Confirm, Layout, Overlay, RowMenu, Screen};
 use crate::explorer::menu::{Arrow, TreeMenu};
 use crate::explorer::toast::Notice;
 use crate::git_ui::diff::At;
@@ -45,7 +45,7 @@ const RICH_FILE: &str = "/repo/docs/Parser notes.pdf";
 /// The team `.ui-review/fixture/fixture.ts` runs on app-android with FIXTURE_BOTS.
 const BOTS_TEAM: &str = "team-android";
 
-const STEPS: [(&str, Step); 430] = [
+const STEPS: [(&str, Step); 428] = [
     ("session", session),
     ("chat", chat_session),
     ("delegate", |d, window, cx| {
@@ -453,7 +453,6 @@ const STEPS: [(&str, Step); 430] = [
     ("chat-perf", |d, _, _| fixture(d, "perf-1200")),
     ("chat-stream-code", |d, _, _| fixture(d, "stream-code")),
     ("worktree", |d, _, cx| d.worktree = d.cwd(cx).and_then(|cwd| d.worktree_of(&cwd)).map(|w| w.path.clone())),
-    ("rail", |d, window, cx| d.toggle_rail(&ToggleRail, window, cx)),
     ("focus", |d, window, cx| d.toggle_focus(&ToggleFocus, window, cx)),
     ("sidebar", |d, window, cx| d.toggle_sidebar(&ToggleSidebar, window, cx)),
     // The collapsed sidebar's drawer out, as resting on the window's left edge brings it; run after `sidebar`.
@@ -484,8 +483,7 @@ const STEPS: [(&str, Step); 430] = [
         d.sidebar.read(cx).header.read(cx).filter.input.clone().update(cx, |s, cx| s.set_value("fix", window, cx));
     }),
     ("explore", |d, _, cx| {
-        d.side = Side::Explorer;
-        d.sidebar.update(cx, |s, cx| s.set_panel_open(true, cx));
+        d.show_panel(workspace::Panel::Files, cx);
         d.refresh_git(cx);
     }),
     ("tree-menu", |d, window, cx| {
@@ -695,8 +693,7 @@ const STEPS: [(&str, Step); 430] = [
     ("bots-create", |d, _, cx| d.bots.update(cx, |b, cx| b.set_menu(Some(crate::bots::Menu::Create), cx))),
     // The sidebar's Sessions panel, where a Bot's session row names the Bot beside its agent's logo.
     ("sessions-panel", |d, _, cx| {
-        d.side = Side::Sessions;
-        d.sidebar.update(cx, |s, cx| s.set_panel_open(true, cx));
+        d.show_panel(workspace::Panel::Sessions, cx);
     }),
     // FIXTURE_BOTS's second team: app-ios's PM, on the Local worktree it shares with a plain session waiting on the user.
     ("bots-pm-b", |d, window, cx| d.focus_agent("ios-pm", window, cx)),
@@ -1566,7 +1563,6 @@ const STEPS: [(&str, Step); 430] = [
             pr.url = "https://github.com/acme/payments-service/pull/34".into();
         })
     }),
-    ("panel-narrowest", |d, _, _| d.widths[crate::desktop::chrome::Column::Sessions as usize] = Some(crate::sidebar::panel::MIN)),
     ("pr-conflict", |d, _, cx| reshape_shown_pr(d, cx, |pr| pr.mergeable = Mergeable::Conflicting)),
     ("pr-none", |d, _, cx| {
         let Some(tree) = d.cwd(cx) else { return };
@@ -2422,13 +2418,12 @@ fn reset(d: &mut Desktop, window: &mut Window, cx: &mut Context<Desktop>) {
     d.close_overlay(window, cx);
     d.automations.update(cx, |a, _| a.reset());
     d.bots.update(cx, |b, _| b.reset());
-    (d.screen, d.side) = (Screen::Sessions, Side::Sessions);
+    d.screen = Screen::Sessions;
     d.settings.update(cx, |s, cx| {
         s.reset(window, cx);
         s.set_menu(None, cx);
     });
     (d.layout, d.widths) = (Layout::Sidebars, [None; 2]);
-    d.sidebar.update(cx, |s, cx| s.set_panel_open(false, cx));
     d.inbox(cx).update(cx, |i, cx| i.shut(cx));
     d.panels.update(cx, |p, cx| p.set_menu(None, cx));
     (d.worktree, d.terminal.focused) = (None, None);

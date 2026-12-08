@@ -1,5 +1,5 @@
 use crate::desktop::Desktop;
-use crate::desktop::chrome::{Confirm, Screen, Side};
+use crate::desktop::chrome::{Confirm, Screen};
 use crate::explorer::preview;
 use crate::fs::fs_for;
 use crate::git_ui::diff;
@@ -406,7 +406,7 @@ impl Desktop {
                 }
                 d.poll_prs(cx);
                 d.detect_gh_account(cx);
-                if d.side == Side::Changes && d.sidebar.read(cx).panel_open() && (hosts || !d.cwd(cx).as_deref().is_some_and(on_host)) {
+                if d.panel_shown(workspace::Panel::Changes, cx) && (hosts || !d.cwd(cx).as_deref().is_some_and(on_host)) {
                     d.load_compare(cx);
                 }
                 for (pane, file) in files {

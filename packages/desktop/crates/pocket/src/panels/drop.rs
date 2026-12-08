@@ -1,6 +1,6 @@
 use super::strip::GAP;
 use std::collections::HashMap;
-use workspace::tree::{Axis, Edge, MIN_H, MIN_W, PaneId, Rect, Target};
+use workspace::tree::{Edge, MIN_W, PaneId, Rect, Target};
 
 /// A strip's height: the top of every pane, where a held tab joins the pane's tabs.
 pub(crate) const STRIP_H: f32 = 36.;
@@ -35,16 +35,18 @@ pub(crate) fn aim(layout: &[(PaneId, Rect)], (x, y): (f32, f32), from: PaneId, t
     }
 }
 
-/// The edge of pane `r` whose outer third of the body `(x, y)` is in, the nearest if several; `None` in the middle, or when the pane is too small to split that way.
-fn zone(r: Rect, (x, y): (f32, f32)) -> Option<Edge> {
+/// How much of a pane's width, from each side, splits it when a tab drops there.
+const EDGE: f32 = 0.24;
+
+/// The side of pane `r` whose outer part of the body `(x, y)` is in; `None` in the middle, or when the pane is too small to split.
+fn zone(r: Rect, (x, _): (f32, f32)) -> Option<Edge> {
     let fx = (x - r.x) / r.w;
-    let fy = (y - r.y - STRIP_H) / (r.h - STRIP_H);
-    let (edge, d) = [(Edge::Left, fx), (Edge::Right, 1. - fx), (Edge::Top, fy), (Edge::Bottom, 1. - fy)].into_iter().min_by(|a, b| a.1.total_cmp(&b.1))?;
-    let room = match edge.axis() {
-        Axis::Row => r.w >= 2. * MIN_W,
-        Axis::Column => r.h >= 2. * MIN_H,
+    let edge = match fx {
+        fx if fx < EDGE => Edge::Left,
+        fx if fx > 1. - EDGE => Edge::Right,
+        _ => return None,
     };
-    (d < 1. / 3. && room).then_some(edge)
+    (r.w >= 2. * MIN_W).then_some(edge)
 }
 
 /// What a drop lights up in pane `r`: the half of its body a split takes, else all of it, inset so the pane's edges show.

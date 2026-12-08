@@ -44,6 +44,15 @@ impl Panels {
         }
     }
 
+    /// The + menu's search box, emptied and focused as the menu opens.
+    fn open_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let search = self.search.get_or_insert_with(|| cx.new(|cx| gpui_kit::component::input::InputState::new(window, cx).placeholder("Search"))).clone();
+        search.update(cx, |s, cx| {
+            s.set_value("", window, cx);
+            s.focus(window, cx);
+        });
+    }
+
     /// A + whose menu opens a new tab at `place`.
     pub(super) fn new_tab_controls(&self, place: Place, ink: Token, draw: &Drawing, cx: &mut Context<Self>) -> Div {
         let open = self.menu == Some(place);
@@ -61,7 +70,8 @@ impl Panels {
         let plus = ui::popover_trigger(
             plus,
             open,
-            cx.listener(move |this, _: &MouseDownEvent, _, cx| {
+            cx.listener(move |this, _: &MouseDownEvent, window, cx| {
+                this.open_search(window, cx);
                 this.menu = Some(place);
                 this.actions = None;
                 this.top_actions = None;
@@ -131,7 +141,7 @@ impl Panels {
                     }));
                 let doc = match tab {
                     Tab::Doc(d) => Some(d.clone()),
-                    Tab::Term(_) | Tab::Web(_) => None,
+                    Tab::Term(_) | Tab::Web(_) | Tab::Panel(_) => None,
                 };
                 let menu_tab = tab.clone();
                 let tab = ui::control(div().id(("tab", i)))

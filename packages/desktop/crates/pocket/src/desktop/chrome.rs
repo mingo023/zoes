@@ -1,5 +1,5 @@
 use crate::accounts::Key;
-use crate::actions::{ResetZoom, ToggleFocus, ToggleRail, ToggleSidebar, ZoomIn, ZoomOut};
+use crate::actions::{ResetZoom, ToggleFocus, ToggleSidebar, ZoomIn, ZoomOut};
 use crate::desktop::Desktop;
 use crate::removal::{Inspection, Removal};
 use crate::settings::Section;
@@ -20,14 +20,6 @@ pub enum Screen {
     Board,
     Bots,
     Settings,
-}
-
-#[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Side {
-    Sessions,
-    Explorer,
-    Changes,
-    PullRequest,
 }
 
 pub use store::Layout;
@@ -478,14 +470,6 @@ impl Desktop {
             .children(toggle)
             .child(crumb)
             .child(div().flex().flex_none().items_center().gap(px(8.)).child(right))
-    }
-
-    pub(crate) fn toggle_rail(&mut self, _: &ToggleRail, _: &mut Window, cx: &mut Context<Self>) {
-        // The panel shows only on the Sessions screen; flipping it elsewhere would surprise on the way back.
-        if self.screen == Screen::Sessions {
-            self.sidebar.update(cx, |s, cx| s.set_panel_open(!s.panel_open(), cx));
-            cx.notify();
-        }
     }
 
     pub(crate) fn toggle_sidebar(&mut self, _: &ToggleSidebar, _: &mut Window, cx: &mut Context<Self>) {

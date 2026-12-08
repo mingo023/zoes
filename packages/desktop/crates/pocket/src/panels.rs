@@ -4,10 +4,11 @@ mod drop_marks;
 mod frame;
 mod layouts;
 mod pane_drag;
+mod panel_tabs;
 mod shortcuts;
 mod strip;
 mod tab_actions;
-mod tab_face;
+pub(crate) mod tab_face;
 mod tab_menu;
 mod top_actions;
 mod top_bar;
@@ -47,6 +48,7 @@ pub(crate) enum PanelsEvent {
     TabMenu(PaneId, Tab, Point<Pixels>),
     TopMenu(String, Point<Pixels>),
     NewTabMenu,
+    Panel(workspace::Panel, Place),
     NewShell(Place),
     NewChat(Place),
     NewAgent(&'static str, Place),
@@ -78,6 +80,8 @@ pub(crate) struct Panels {
     /// The tab held on a strip, and the strip's pane.
     drag: Option<(PaneId, Slide)>,
     pub(crate) more: Entity<MoreMenu>,
+    /// The + menu's search box, made the first time a menu opens.
+    search: Option<Entity<gpui_kit::component::input::InputState>>,
     /// The main area as last drawn, in window pixels; which panes have room to split depends on it.
     pub(crate) bounds: Rect,
     /// Where the held tab would drop, once it has left its strip.
@@ -112,6 +116,7 @@ impl Panels {
             top_actions: None,
             drag: None,
             more,
+            search: None,
             bounds: Rect::default(),
             aim: None,
             at: None,
@@ -146,6 +151,20 @@ impl Panels {
 
     pub(crate) fn menu_open(&self) -> bool {
         self.menu.is_some() || self.actions.is_some() || self.top_actions.is_some()
+    }
+
+    /// Esc: gives an expanded pane back; true if one was.
+    pub(crate) fn unzoom(&mut self, cx: &mut Context<Self>) -> bool {
+        let was = self.edit(cx, |w| w.tree.zoomed.take().is_some()).unwrap_or(false);
+        if was {
+            cx.emit(PanelsEvent::Changed);
+        }
+        was
+    }
+
+    /// Whether a pane is expanded over the window body.
+    pub(crate) fn zoomed(&self, cx: &App) -> bool {
+        self.tree().and_then(|t| self.workspaces.read(cx).get(t)).is_some_and(|w| w.tree.zoomed.is_some())
     }
 
     pub(crate) fn close_menus(&mut self, cx: &mut Context<Self>) {
@@ -268,7 +287,7 @@ impl Panels {
             .flex_col()
             .when(!see_through(), |d| d.bg(SURFACE_SUNKEN))
             .child(bar)
-            .child(div().relative().flex_1().min_h_0().flex().child(measure).child(body).children(marks))
+            .child(div().relative().flex_1().min_h_0().mx(px(8.)).mb(px(8.)).flex().child(measure).child(div().size_full().flex().overflow_hidden().border_1().border_color(SEPARATOR).rounded(px(crate::spaces::wash::CARD_RADIUS)).child(body)).children(marks))
             .when_some(banner, |d, banner| d.child(banner))
             .children(self.pane_marks(&tree, cx))
             .on_drag_move(
@@ -308,8 +327,8 @@ impl Panels {
             };
             cells.push(match (j, axis) {
                 (0, _) => cell,
-                (_, Axis::Row) => cell.border_l(px(0.5)).border_color(SEPARATOR).children(self.divider(&path, j, axis, draw.seams, cx)),
-                (_, Axis::Column) => cell.border_t(px(0.5)).border_color(SEPARATOR).children(self.divider(&path, j, axis, draw.seams, cx)),
+                (_, Axis::Row) => cell.border_l(px(1.)).border_color(SEPARATOR).children(self.divider(&path, j, axis, draw.seams, cx)),
+                (_, Axis::Column) => cell.border_t(px(1.)).border_color(SEPARATOR).children(self.divider(&path, j, axis, draw.seams, cx)),
             });
         }
         div()
@@ -393,7 +412,15 @@ impl Panels {
             .cursor_grab()
             .hover(|s| s.bg(FILL_1))
             .child(icon("grip", 14., TEXT_4));
-        let filler = div().id("pane-filler").flex_1().min_w(px(16.)).self_stretch();
+        let filler = div().id("pane-filler").flex_1().min_w(px(16.)).self_stretch().on_click(cx.listener(move |this, e: &ClickEvent, _, cx| {
+            if e.click_count() == 2 {
+                this.edit(cx, |w| {
+                    w.tree.focus(p);
+                    w.tree.toggle_zoom();
+                });
+                cx.emit(PanelsEvent::Changed);
+            }
+        }));
         let filler = if split { self.pane_handle(filler, p, cx) } else { filler };
         div()
             .h(px(drop::STRIP_H))
@@ -402,12 +429,40 @@ impl Panels {
             .items_center()
             .pl(px(6.))
             .pr(px(10.))
-            .border_b(px(0.5))
+            .border_b(px(1.))
             .border_color(SEPARATOR)
             .when(split, |d| d.child(self.pane_handle(grip, p, cx)))
             .child(self.strip_tabs(draw, tree, pane, faces, window, cx))
             .child(filler)
-            .child(self.new_tab_controls(Place::Pane(Some(p)), TEXT_2, draw, cx).ml(px(2.)))
+            .child(self.expand_button(p, cx))
+            .children((!draw.no_plus.contains(&p)).then(|| self.new_tab_controls(Place::Pane(Some(p)), TEXT_2, draw, cx).ml(px(2.))))
+    }
+
+    /// Fills the window body with the pane, or gives it back; the double-click on the strip's empty space does the same.
+    fn expand_button(&self, p: PaneId, cx: &mut Context<Self>) -> Stateful<Div> {
+        let zoomed = self.tree().and_then(|t| self.workspaces.read(cx).get(t)).is_some_and(|w| w.tree.zoomed == Some(p));
+        ui::control(div().id(("expand-pane", p)))
+            .size(px(24.))
+            .flex()
+            .flex_none()
+            .items_center()
+            .justify_center()
+            .rounded(px(6.))
+            .cursor_pointer()
+            .hover(|s| s.bg(FILL_3))
+            .child(icon(if zoomed { "shrink" } else { "expand" }, 13., TEXT_2))
+            .tooltip(move |window, cx| {
+                Tooltip::new(format!("{}{}", if zoomed { "Restore" } else { "Expand" }, crate::settings::hint(&crate::actions::ZoomPane, cx).map(|k| format!(" ({k})")).unwrap_or_default()))
+                    .build(window, cx)
+            })
+            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                cx.stop_propagation();
+                this.edit(cx, |w| {
+                    w.tree.focus(p);
+                    w.tree.toggle_zoom();
+                });
+                cx.emit(PanelsEvent::Changed);
+            }))
     }
 
     /// A lone terminal's head in a split: a grip, a dot while focused, its title and ×.
@@ -440,7 +495,7 @@ impl Panels {
             .items_center()
             .gap(px(6.))
             .px(px(8.))
-            .border_b(px(0.5))
+            .border_b(px(1.))
             .border_color(SEPARATOR)
             .child(icon("grip", 14., TEXT_4))
             .child(if focused { ui::dot(8., ACCENT) } else { div().size(px(8.)).flex_none() })

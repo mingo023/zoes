@@ -4,7 +4,7 @@ pub(crate) use row::{code, hunk};
 
 use crate::add_to_chat::{Body, ChatComposer, Quote};
 use crate::desktop::Desktop;
-use crate::desktop::chrome::{Side, doc_bar, empty};
+use crate::desktop::chrome::{doc_bar, empty};
 use crate::explorer::preview::image_format;
 use crate::git_ui::pull_request::PrSide;
 use crate::syntax::{Spans, language_for, line_spans};
@@ -19,7 +19,7 @@ use std::ops::{Range, RangeInclusive};
 use std::sync::Arc;
 use theme::*;
 use ui::{self, Segment};
-use workspace::Doc;
+use workspace::{Doc, Panel};
 use workspace::tree::PaneId;
 
 pub(crate) const NUM: f32 = 44.;
@@ -939,8 +939,7 @@ impl Desktop {
     pub fn open_changes(&mut self, path: Option<String>, pin: bool, cx: &mut Context<Self>) {
         let shown = self.diff.view(self.focused_pane(cx), cx).and_then(|v| v.working_file()).map(str::to_string);
         let path = path.or(shown).or_else(|| self.repo(cx)?.files.first().map(|f| f.path.clone()));
-        self.side = Side::Changes;
-        self.sidebar.update(cx, |s, cx| s.set_panel_open(true, cx));
+        self.show_panel(Panel::Changes, cx);
         match path {
             Some(path) => self.open_doc(Doc::Diff(path), pin, cx),
             None => cx.notify(),

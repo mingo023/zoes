@@ -53,6 +53,25 @@ impl Panels {
             Target::Into { pane, .. } | Target::Split { pane, .. } => {
                 let edge = if let Target::Split { edge, .. } = target { Some(edge) } else { None };
                 let h = drop::highlight(rect_of(pane)?, edge);
+                let label = match edge {
+                    Some(workspace::tree::Edge::Left) => "Split left",
+                    Some(workspace::tree::Edge::Right) => "Split right",
+                    Some(_) => "Split",
+                    None => "Add to this pane",
+                };
+                let chip = div()
+                    .mt(px(48.))
+                    .h(px(30.))
+                    .px(px(12.))
+                    .flex()
+                    .items_center()
+                    .rounded_full()
+                    .bg(SURFACE_SOLID)
+                    .shadow(ui::row_shadow())
+                    .text_size(px(12.5))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(TEXT)
+                    .child(label);
                 div()
                     .absolute()
                     .left(px(h.x - o.x))
@@ -63,6 +82,9 @@ impl Panels {
                     .border_1()
                     .border_color(ACCENT)
                     .bg(Hsla::from(ACCENT).opacity(0.12))
+                    .flex()
+                    .justify_center()
+                    .child(chip)
             }
         })
     }

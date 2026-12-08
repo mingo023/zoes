@@ -20,7 +20,7 @@ use crate::browser::Browsers;
 use crate::chat::ChatState;
 use crate::creating::Creates;
 use crate::desktop::alerts::Alerts;
-use crate::desktop::chrome::{Confirm, Layout, Overlay, RowMenu, Screen, Side};
+use crate::desktop::chrome::{Confirm, Layout, Overlay, RowMenu, Screen};
 use crate::desktop::geometry::Geometry;
 use crate::desktop::jump::Chips;
 use crate::desktop::sounds::Chime;
@@ -86,7 +86,6 @@ pub struct Desktop {
     pub(crate) themes: Themes,
     pub(crate) project: Option<String>,
     pub(crate) screen: Screen,
-    pub(crate) side: Side,
     pub(crate) layout: Layout,
     /// Indexed by `Column`; `None` keeps the design's width.
     pub(crate) widths: [Option<f32>; 2],
@@ -158,7 +157,7 @@ impl Desktop {
         let palette_subs = cx.subscribe_in(&palette, window, Self::on_palette_event);
         let graph = cx.new(|_| Graph::new(store.graph_share, &store.diff));
         let graph_subs = cx.subscribe_in(&graph, window, Self::on_graph_event);
-        let sidebar = cx.new(|cx| Sidebar::new(store.general.panel_open, store.agent_skips.clone(), window, cx));
+        let sidebar = cx.new(|cx| Sidebar::new(store.agent_skips.clone(), window, cx));
         let sidebar_subs = Self::sidebar_subs(&sidebar, window, cx);
         let spaces = Spaces::new(store.sidebar.space.as_deref());
         let settings = cx.new(|cx| Settings::new(&store, window, cx));
@@ -316,7 +315,6 @@ impl Desktop {
             project: store.projects.first().cloned(),
             store,
             screen: Screen::Sessions,
-            side: Side::Sessions,
             layout,
             widths,
             workspaces,
@@ -380,7 +378,6 @@ impl Desktop {
         let Some(term) = self.agents.get(id).map(|a| a.terminal_id.clone()) else { return };
         let Some(tree) = self.terminals.read(cx).sessions.get(&term).and_then(|s| self.place_of(&s.info, cx)) else { return };
         self.show_tree(&tree, cx);
-        self.side = Side::Sessions;
         self.workspace(&tree, cx, |w| {
             if let Some((pane, i)) = w.show_term(&term) {
                 w.tree.select(pane, i);
@@ -463,7 +460,7 @@ impl Desktop {
             }
             Some(Tab::Doc(doc)) => self.show_doc(pane, doc, cx),
             Some(Tab::Web(_)) => window.focus(&self.browsers.focus, cx),
-            None => {}
+            Some(Tab::Panel(_)) | None => {}
         }
         self.save_soon(cx);
         cx.notify();
@@ -478,6 +475,11 @@ impl Desktop {
         self.place(cx).and_then(|t| self.workspaces.read(cx).get(&t)).map_or(vec![MAIN], |w| w.tops().iter().flat_map(|t| t.panes()).map(|p| p.id).collect())
     }
 
+    /// Tab `i` of `pane` in the worktree on screen.
+    pub(crate) fn pane_tab_at(&self, pane: PaneId, i: usize, cx: &App) -> Option<Tab> {
+        self.workspaces.read(cx).get(&self.place(cx)?)?.tree.pane(pane)?.tabs.get(i).cloned()
+    }
+
     /// The tab `pane` shows in the worktree on screen.
     pub(crate) fn pane_tab(&self, pane: PaneId, cx: &App) -> Option<Tab> {
         self.workspaces.read(cx).get(&self.place(cx)?)?.tree.pane(pane)?.active().cloned()
@@ -487,7 +489,7 @@ impl Desktop {
     pub fn active_doc(&self, cx: &App) -> Option<Doc> {
         match self.pane_tab(self.focused_pane(cx), cx)? {
             Tab::Doc(doc) => Some(doc),
-            Tab::Term(_) | Tab::Web(_) => None,
+            Tab::Term(_) | Tab::Web(_) | Tab::Panel(_) => None,
         }
     }
 
@@ -785,7 +787,8 @@ impl Render for Desktop {
         // A capture draws one frame a step, which would catch a glide midway.
         let (now, capturing, reduce_motion) = (Instant::now(), self.capturing, cx.reduce_motion() || self.capturing);
         // Not `||`: each steps every frame.
-        if self.sidebar.update(cx, |s, _| s.tick(self.layout, now, reduce_motion))
+        let layout = if self.panels.read(cx).zoomed(cx) && self.screen == Screen::Sessions { Layout::Focus } else { self.layout };
+        if self.sidebar.update(cx, |s, _| s.tick(layout, now, reduce_motion))
             | self.panels.update(cx, |p, _| p.tick(now, reduce_motion))
             | self.star.update(cx, |s, _| s.tick(now, capturing))
             | self.chats.dock.update(cx, |d, _| d.tick(now, reduce_motion))
@@ -818,15 +821,14 @@ impl Render for Desktop {
                 self.settings.clone().into_any_element()
             } else {
                 let page = self.main_view(window, cx);
-                self.page_corners(page, cx).into_any_element()
+                self.page_corners(page).into_any_element()
             }
         });
-        let workspace = (shown && self.workspace_shown(cx)).then(|| self.workspace_side(cx));
         let lead_width = self.lead_width(cx);
-        let (column, page, workspace, lifted) = match wash {
-            Some(_) if !settings => (None, None, None, Some(crate::spaces::wash::lifted(column, page, workspace, lead_width))),
-            Some(_) => (column, None, None, Some(crate::spaces::wash::lifted(None, page, workspace, nav_width))),
-            None => (column, page, workspace, None),
+        let (column, page, lifted) = match wash {
+            Some(_) if !settings => (None, None, Some(crate::spaces::wash::lifted(column, page, lead_width))),
+            Some(_) => (column, None, Some(crate::spaces::wash::lifted(None, page, nav_width))),
+            None => (column, page, None),
         };
         // The finder opened from the new-session page has no overlay under it.
         let settings_modal = (shown && settings).then(|| self.settings.update(cx, |s, cx| s.modal(nav_width, window, cx))).flatten();
@@ -874,6 +876,7 @@ impl Render for Desktop {
                     || this.escape_composer_menu(cx)
                     || this.inbox(cx).update(cx, |i, cx| i.cancel_reply(cx))
                     || this.close_menus(cx)
+                    || this.panels.update(cx, |p, cx| p.unzoom(cx))
                     || this.chat_escape_dock(cx)
                     || this.chat_close_find(window, cx)
                     || this.session_panel_escape(window, cx)
@@ -923,7 +926,7 @@ impl Render for Desktop {
                 .on_action(cx.listener(Self::next_session))
                 .on_action(cx.listener(Self::prev_session))
                 .on_modifiers_changed(cx.listener(Self::on_modifiers))
-                .on_action(cx.listener(Self::toggle_rail))
+                .on_action(cx.listener(Self::toggle_panel))
                 .on_action(cx.listener(Self::toggle_sidebar))
                 .on_action(cx.listener(Self::toggle_focus))
                 .on_action(cx.listener(Self::zoom_in))
@@ -952,7 +955,6 @@ impl Render for Desktop {
             .children(lead)
             .children(column)
             .children(page)
-            .children(workspace)
             .children(lifted)
             .children(shown.then(|| self.drawer(window, cx)).flatten())
             .children(settings_modal)

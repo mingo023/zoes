@@ -7,7 +7,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use theme::*;
 use ui::{self, dot};
-use workspace::{Doc, Tab};
+use workspace::{Doc, Panel, Tab};
 
 impl Desktop {
     /// What a tab is called: a doc's file name, a page's title, an agent's conversation title else its name, a terminal's running command else its label.
@@ -19,6 +19,7 @@ impl Desktop {
             Tab::Doc(Doc::PrFile { path, .. }) => format!("{} (PR)", basename(path)),
             Tab::Doc(Doc::CompareFile { against, path }) => format!("{} (vs {against})", basename(path)),
             Tab::Doc(Doc::Commit(sha)) => git::short_sha(sha).to_string(),
+            Tab::Panel(panel) => panel_label(*panel).to_string(),
             Tab::Term(term) => match self.summary(term) {
                 Some(a) if !a.title.is_empty() => a.title.clone(),
                 Some(a) => self.agent_name(&a.provider),
@@ -27,9 +28,19 @@ impl Desktop {
         }
     }
 
+    /// The number a panel's tab carries: the sessions that need you, the changed files.
+    fn panel_count(&self, panel: Panel, cx: &App) -> usize {
+        match panel {
+            Panel::Sessions => self.sessions_matching("", cx).iter().filter(|c| c.status == Status::NeedsYou).count(),
+            Panel::Changes => self.repo(cx).map_or(0, |r| r.files.len()),
+            _ => 0,
+        }
+    }
+
     pub(super) fn tab_lead(&self, tab: &Tab, preview: bool, selected: bool, cx: &App) -> Lead {
         let text = || self.tab_text(tab, cx);
         let kind = match tab {
+            Tab::Panel(panel) => Kind::Panel { icon: panel_icon(*panel), text: text(), count: self.panel_count(*panel, cx) },
             Tab::Web(id) => Kind::Web { id: *id, loading: self.browsers.tabs.get(id).is_some_and(|b| b.loading), text: text() },
             Tab::Doc(Doc::Commit(_)) => Kind::Commit { text: text() },
             Tab::Doc(doc @ (Doc::File(path) | Doc::Diff(path) | Doc::CommitFile { path, .. } | Doc::PrFile { path, .. } | Doc::CompareFile { path, .. })) => {
@@ -61,6 +72,28 @@ impl Desktop {
     }
 }
 
+pub(crate) fn panel_label(panel: Panel) -> &'static str {
+    match panel {
+        Panel::Sessions => "Sessions",
+        Panel::Files => "Files",
+        Panel::Changes => "Changes",
+        Panel::PullRequest => "Pull request",
+        Panel::Browser => "Browser",
+        Panel::Terminal => "Terminal",
+    }
+}
+
+pub(crate) fn panel_icon(panel: Panel) -> &'static str {
+    match panel {
+        Panel::Sessions => "sessions",
+        Panel::Files => "explorer",
+        Panel::Changes => "branch",
+        Panel::PullRequest => "github",
+        Panel::Browser => "globe",
+        Panel::Terminal => "prompt",
+    }
+}
+
 pub(crate) struct Lead {
     kind: Kind,
     preview: bool,
@@ -73,6 +106,7 @@ enum Kind {
     File { path: String, text: String, totals: Option<(usize, usize)>, unsaved: bool },
     Agent { agent: String, provider: String, name: String, state: Option<ui::State> },
     Shell { text: String, mark: Mark },
+    Panel { icon: &'static str, text: String, count: usize },
 }
 
 enum Mark {
@@ -104,6 +138,10 @@ impl Lead {
                 let mark = ui::indicator(id(format!("tab-mark:{agent}")), state);
                 row.child(lead(provider_icon(&provider, 13., ink).into_any_element())).child(label(name)).children(mark)
             }
+            Kind::Panel { icon: name, text, count } => row
+                .child(lead(icon(name, 14., ink).into_any_element()))
+                .child(label(text))
+                .children((count > 0).then(|| div().flex_none().text_size(px(11.)).text_color(TEXT_3).child(count.to_string()))),
             Kind::Shell { text, mark } => {
                 let mark = match mark {
                     Mark::Failed => icon("x", 12., FAILED).into_any_element(),

@@ -84,7 +84,7 @@ pub struct Rect {
 pub const UNIT: Rect = Rect { x: 0., y: 0., w: 1., h: 1. };
 
 /// The smallest a pane may be drawn; a split or resize that would go below it doesn't happen.
-pub const MIN_W: f32 = 360.;
+pub const MIN_W: f32 = 240.;
 
 pub const MIN_H: f32 = 150.;
 

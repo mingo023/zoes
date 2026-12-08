@@ -17,7 +17,6 @@ actions!(
         GoToUpNext,
         NextSession,
         PrevSession,
-        ToggleRail,
         ToggleSidebar,
         ToggleFocus,
         NewWorktree,
@@ -69,6 +68,11 @@ pub struct JumpTo(pub usize);
 #[derive(Clone, PartialEq, Debug, Action)]
 #[action(namespace = desktop, no_json)]
 pub struct JumpToTab(pub usize);
+
+/// The nth panel of the + menu, 1-based: focuses it, opening it in the focused pane if it was closed, and closes it when it is already shown there.
+#[derive(Clone, PartialEq, Debug, Action)]
+#[action(namespace = desktop, no_json)]
+pub struct TogglePanel(pub u8);
 
 /// The nth space in the sidebar's switcher, 1-based.
 #[derive(Clone, PartialEq, Debug, Action)]
@@ -134,7 +138,6 @@ pub fn bindings() -> Vec<KeyBinding> {
         bind("ctrl-tab", NextSession, None),
         bind("ctrl-shift-tab", PrevSession, None),
         bind("cmd-b", ToggleSidebar, None),
-        bind("cmd-\\", ToggleRail, None),
         bind("cmd-.", ToggleFocus, None),
         bind("cmd-t", NewTab, None),
         bind("cmd-w", CloseTab, None),
@@ -173,6 +176,7 @@ pub fn bindings() -> Vec<KeyBinding> {
         bind("cmd-{", PrevTab, None),
         bind("cmd-}", NextTab, None),
         bind("cmd-shift-enter", ZoomPane, None),
+        bind("cmd-alt-enter", ZoomPane, None),
         // A text field keeps ⌥↑/⌥↓ for its cursor, being deeper.
         bind("alt-up", PrevPrompt, None),
         bind("alt-down", NextPrompt, None),
@@ -204,6 +208,7 @@ pub fn bindings() -> Vec<KeyBinding> {
         out.push(bind("cmd-m", Minimize, None));
     }
     out.extend((1..=9).map(|n| bind(&format!("cmd-{n}"), JumpToTab(n), None)));
+    out.extend((1..=6).map(|n| bind(&format!("cmd-alt-{n}"), TogglePanel(n), None)));
     // Not ⌘⇧n: macOS takes ⌘⇧3–5 for screenshots before the app sees them.
     out.extend((1..=9).map(|n| bind(&format!("ctrl-{n}"), JumpTo(n), None)));
     // ⌃n is the session jump above, so spaces take ⌃⌘n.
@@ -221,6 +226,7 @@ pub fn action_id(a: &dyn Action) -> String {
         .downcast_ref::<JumpTo>()
         .map(|a| a.0.to_string())
         .or_else(|| any.downcast_ref::<JumpToTab>().map(|a| a.0.to_string()))
+        .or_else(|| any.downcast_ref::<TogglePanel>().map(|a| a.0.to_string()))
         .or_else(|| any.downcast_ref::<SwitchSpace>().map(|a| a.0.to_string()))
         .or_else(|| any.downcast_ref::<FocusPane>().map(|a| format!("{:?}", a.0)));
     match arg {
@@ -369,6 +375,12 @@ mod tests {
     }
 
     #[test]
+    fn cmd_alt_n_toggles_the_nth_panel_and_only_the_six_have_one() {
+        assert_eq!([bound("cmd-alt-1"), bound("cmd-alt-6")], [["desktop::TogglePanel"], ["desktop::TogglePanel"]]);
+        assert!(bound("cmd-alt-7").is_empty());
+    }
+
+    #[test]
     fn cmd_ctrl_n_switches_to_a_space() {
         assert_eq!([bound("cmd-ctrl-1"), bound("cmd-ctrl-9")], [["desktop::SwitchSpace"], ["desktop::SwitchSpace"]]);
     }
@@ -426,7 +438,7 @@ mod tests {
     #[test]
     fn a_binding_of_a_set_is_told_apart_by_its_argument() {
         let ids: Vec<String> = bindings().iter().map(binding_id).collect();
-        for id in ["desktop::JumpTo(3)", "desktop::JumpToTab(9)", "desktop::SwitchSpace(1)", "desktop::FocusPane(Left)", "desktop::FocusPane(Top) in Input"] {
+        for id in ["desktop::JumpTo(3)", "desktop::JumpToTab(9)", "desktop::SwitchSpace(1)", "desktop::TogglePanel(6)", "desktop::FocusPane(Left)", "desktop::FocusPane(Top) in Input"] {
             assert!(ids.iter().any(|i| i == id), "{id}");
         }
         assert!(ids.iter().any(|i| i == "desktop::Reload in Browser") && ids.iter().any(|i| i == "desktop::OpenPalette"));

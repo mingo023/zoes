@@ -6,9 +6,9 @@ use crate::desktop::chrome::{Overlay, observe_banner};
 use crate::explorer::preview::relative;
 use crate::open_in::OpenIn;
 use gpui_kit::*;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use workspace::tree::{Pane, PaneId};
-use workspace::{Doc, Place, Tab};
+use workspace::{Doc, Panel, Place, Tab};
 
 pub(crate) struct Frame {
     pub(super) tree: String,
@@ -23,6 +23,8 @@ pub(crate) struct Drawing {
     /// Whether the seams between panes may be dragged: not under an overlay, which they would steal clicks from.
     pub(super) seams: bool,
     pub(super) menus: Menus,
+    /// The panes holding a chat, whose head has no +: new sessions open from the top bar.
+    pub(super) no_plus: HashSet<PaneId>,
 }
 
 pub(crate) struct BarFrame {
@@ -70,6 +72,13 @@ pub(crate) struct Menus {
 pub(crate) struct NewTab {
     pub(super) branch: String,
     pub(super) agents: Vec<AgentRow>,
+    pub(super) panels: Vec<PanelRow>,
+}
+
+pub(crate) struct PanelRow {
+    pub(super) panel: Panel,
+    pub(super) open: bool,
+    pub(super) key: Option<String>,
 }
 
 pub(crate) struct AgentRow {
@@ -96,6 +105,7 @@ impl Desktop {
             }
         };
         let panes = shown.iter().map(|pane| (pane.id, self.dress(tree, pane, window, cx))).collect();
+        let no_plus = shown.iter().filter(|p| p.tabs.iter().any(|t| matches!(t, Tab::Term(id) if self.chat_shown(id)))).map(|p| p.id).collect();
         let (pad, toggle) = self.bar_start(6., cx);
         let bar = self.bar_frame(tree, pad, toggle, cx);
         let ghost = self.panels.read(cx).ghost_tab(cx).map(|tab| self.tab_lead(&tab, false, true, cx));
@@ -104,10 +114,10 @@ impl Desktop {
             bar,
             banner: self.agents.observe_only().then(observe_banner),
             ghost,
-            draw: Drawing { panes, seams: self.overlay.is_none(), menus: self.panel_menus(cx) },
+            draw: Drawing { panes, seams: self.overlay.is_none(), menus: self.panel_menus(cx), no_plus },
         };
         let panes = self.panels.update(cx, |p, cx| p.view(frame, window, cx));
-        self.page_corners(panes, cx)
+        self.page_corners(panes)
     }
 
     fn dress(&mut self, tree: &str, pane: &Pane<Tab>, window: &mut Window, cx: &mut Context<Self>) -> Dress {
@@ -138,11 +148,11 @@ impl Desktop {
             .map(|(i, tab)| {
                 let doc = match tab {
                     Tab::Doc(d) => Some(d),
-                    Tab::Term(_) | Tab::Web(_) => None,
+                    Tab::Term(_) | Tab::Web(_) | Tab::Panel(_) => None,
                 };
                 let closable = match tab {
                     Tab::Term(id) => self.terminals.read(cx).may_close(id, observe),
-                    Tab::Doc(_) | Tab::Web(_) => true,
+                    Tab::Doc(_) | Tab::Web(_) | Tab::Panel(_) => true,
                 };
                 TabFace { lead: self.tab_lead(tab, doc.is_some() && doc == preview.as_ref(), i == pane.active, cx), closable }
             })
@@ -161,9 +171,22 @@ impl Desktop {
             }
             Some(Tab::Doc(doc @ Doc::Commit(_))) if self.loaded(p, &doc, cx) => self.commit_view(p, cx).into_any_element(),
             Some(Tab::Web(id)) => self.browser_view(p, id, window, cx).into_any_element(),
+            Some(Tab::Panel(panel)) => self.panel_body(panel, cx),
             Some(Tab::Doc(_)) => div().flex_1().into_any_element(),
             None => return Body::Empty(self.empty()),
         })
+    }
+
+    /// What a panel's tab shows: the entity the right-hand panel drew, now in a pane.
+    fn panel_body(&mut self, panel: Panel, cx: &mut Context<Self>) -> AnyElement {
+        let body = match panel {
+            Panel::Sessions => self.sessions_view(cx).into_any_element(),
+            Panel::Files => self.explorer_view(cx).into_any_element(),
+            Panel::Changes => self.changes_list(cx).into_any_element(),
+            Panel::PullRequest => self.pr.clone().into_any_element(),
+            Panel::Browser | Panel::Terminal => div().into_any_element(),
+        };
+        div().size_full().flex().flex_col().child(body).into_any_element()
     }
 
     fn empty(&self) -> Empty {
@@ -187,7 +210,19 @@ impl Desktop {
     }
 
     fn new_tab_rows(&self, cx: &App) -> NewTab {
+        let tree = self.place(cx).and_then(|t| self.workspaces.read(cx).get(&t));
+        let holds = |panel: Panel| {
+            tree.is_some_and(|w| match panel {
+                Panel::Browser => w.tree.find(|t| matches!(t, Tab::Web(_))).is_some(),
+                Panel::Terminal => w.tree.find(|t| matches!(t, Tab::Term(id) if self.summary(id).is_none())).is_some(),
+                panel => w.panel_tab(panel).is_some(),
+            })
+        };
         NewTab {
+            panels: Panel::ALL
+                .into_iter()
+                .map(|panel| PanelRow { panel, open: holds(panel), key: crate::settings::hint(&crate::actions::TogglePanel(panel.key()), cx) })
+                .collect(),
             branch: self.repo(cx).map(|r| r.branch.clone()).unwrap_or_default(),
             agents: self
                 .offered()
@@ -259,6 +294,7 @@ impl Desktop {
                 cx.notify();
             }
             PanelsEvent::NewTabMenu => self.row_menu = None,
+            PanelsEvent::Panel(panel, place) => self.pick_panel(*panel, *place, window, cx),
             PanelsEvent::NewShell(place) => self.new_shell(*place, cx),
             PanelsEvent::NewChat(place) => self.new_chat_tab(*place, cx),
             PanelsEvent::NewAgent(provider, place) => self.new_agent_tab(provider, *place, cx),
@@ -323,7 +359,7 @@ impl Desktop {
         match active {
             Some(Tab::Term(id)) => self.focus_chat_or_terminal(id, window, cx),
             Some(Tab::Web(_)) => window.focus(&self.browsers.focus, cx),
-            Some(Tab::Doc(_)) | None => window.focus(&self.root, cx),
+            Some(Tab::Doc(_) | Tab::Panel(_)) | None => window.focus(&self.root, cx),
         }
         self.save_soon(cx);
         cx.notify();

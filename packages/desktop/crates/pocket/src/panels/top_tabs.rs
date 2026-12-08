@@ -80,6 +80,7 @@ impl Desktop {
             }
             Tab::Doc(_) => "Changes".to_string(),
             Tab::Web(_) => "Browser".to_string(),
+            Tab::Panel(panel) => super::tab_face::panel_label(*panel).to_string(),
         }
     }
 

@@ -40,13 +40,13 @@ pub(crate) fn label(action: &str) -> Option<(&'static str, Topic)> {
         "GoToFile" => ("Go to file", Navigation),
         "SearchInFiles" => ("Search in files", Navigation),
         "ToggleSidebar" => ("Toggle sidebar", Navigation),
-        "ToggleRail" => ("Toggle rail", Navigation),
         "ToggleFocus" => ("Focus mode", Navigation),
         "NewTab" => ("New tab", Panels),
         "CloseTab" => ("Close tab", Panels),
         "PrevTab" => ("Previous tab", Panels),
         "NextTab" => ("Next tab", Panels),
         "JumpToTab" => ("Jump to tab", Panels),
+        "TogglePanel" => ("Toggle panel", Panels),
         "SwitchSpace" => ("Switch host", Navigation),
         "SplitRight" => ("Split right", Panels),
         "SplitDown" => ("Split down", Panels),
@@ -443,7 +443,7 @@ mod tests {
     #[test]
     fn removing_the_built_in_key_leaves_its_spot_empty_and_a_key_added_then_takes_it() {
         let mut c = Custom::default();
-        let rail = row("Toggle rail");
+        let rail = row("Toggle sidebar");
         put(&mut c, rail, Slot::New, &k("cmd-i"));
         remove(&mut c, rail, Slot::Spot);
         assert_eq!(rail.chips(&c), [Chip { key: k("cmd-i"), slot: Slot::Added(0) }]);
