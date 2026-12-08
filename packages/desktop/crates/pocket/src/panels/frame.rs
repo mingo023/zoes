@@ -13,6 +13,8 @@ use workspace::{Doc, Panel, Place, Tab};
 pub(crate) struct Frame {
     pub(super) tree: String,
     pub(super) bar: BarFrame,
+    /// What the framed pane area is filled with.
+    pub(super) fill: Hsla,
     pub(super) banner: Option<Div>,
     pub(super) ghost: Option<Lead>,
     pub(super) draw: Drawing,
@@ -112,12 +114,12 @@ impl Desktop {
         let frame = Frame {
             tree: tree.to_string(),
             bar,
+            fill: if self.wash().is_some() { crate::spaces::wash::card_fill() } else { theme::PAGE.into() },
             banner: self.agents.observe_only().then(observe_banner),
             ghost,
             draw: Drawing { panes, seams: self.overlay.is_none(), menus: self.panel_menus(cx), no_plus },
         };
-        let panes = self.panels.update(cx, |p, cx| p.view(frame, window, cx));
-        self.page_corners(panes)
+        self.panels.update(cx, |p, cx| p.view(frame, window, cx))
     }
 
     fn dress(&mut self, tree: &str, pane: &Pane<Tab>, window: &mut Window, cx: &mut Context<Self>) -> Dress {

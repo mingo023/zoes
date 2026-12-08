@@ -53,9 +53,9 @@ pub fn page<E: Styled>(e: E) -> E {
     e.bg(PAGE)
 }
 
-/// Translucent chrome for the rail and sidebar column, split from the next pane by a hairline.
+/// Translucent chrome for the rail and sidebar column.
 pub fn side<E: Styled>(e: E) -> E {
-    e.bg(SIDE).border_r(px(0.5)).border_color(SEPARATOR)
+    e.bg(SIDE)
 }
 
 /// How opaque a menu is over the user's background image: the faint glass tint would leave the picture under its text.

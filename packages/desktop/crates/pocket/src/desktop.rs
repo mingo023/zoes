@@ -669,12 +669,14 @@ impl Desktop {
             && self.place(cx).is_none_or(|tree| self.shows_session(&tree))
     }
 
-    fn main_view(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
+    /// The page, and whether it is a session's panes, which frame themselves on the window's background.
+    fn main_view(&mut self, window: &mut Window, cx: &mut Context<Self>) -> (Div, bool) {
         let now = Instant::now();
         // The hand-back ends on time even when another page covers it, since it keeps the panes hidden.
         if matches!(self.terminals.read(cx).link.update(now), Some(Update::Back(_))) {
             window.request_animation_frame();
         }
+        let mut panes = false;
         let body = match self.session_tree(cx) {
             _ if self.shown_create(cx).is_some() => self.creating_page(window, cx),
             Some(_) if self.idle_main(cx) => {
@@ -686,7 +688,10 @@ impl Desktop {
                 });
                 div()
             }
-            Some(tree) => self.panels_view(&tree, window, cx),
+            Some(tree) => {
+                panes = true;
+                self.panels_view(&tree, window, cx)
+            }
             None if self.terminals.read(cx).link.is_down() || self.terminals.read(cx).link.update(now).is_some() => self.link_page(cx),
             None if self.screen == Screen::Sessions && self.locked_space().is_some() => self.offline_page(&self.space(), cx),
             None if self.new_form.read(cx).shown() && self.screen == Screen::Sessions => self.new_session_page(cx),
@@ -695,7 +700,8 @@ impl Desktop {
                 None => self.blank_page(cx),
             },
         };
-        ui::page(div()).relative().flex_1().min_w_0().h_full().flex().flex_col().overflow_hidden().child(body).child(self.toasts_view(cx))
+        let page = if panes { div() } else { ui::page(div()) };
+        (page.relative().flex_1().min_w_0().h_full().flex().flex_col().overflow_hidden().child(body).child(self.toasts_view(cx)), panes)
     }
 
     fn link_page(&self, cx: &mut Context<Self>) -> Div {
@@ -816,16 +822,19 @@ impl Render for Desktop {
         let column = (shown && settings).then(|| self.settings.update(cx, |s, cx| s.nav(nav_width, cx)).into_any_element());
         let wash = shown.then(|| self.wash_layer(window)).flatten();
         let fading = shown.then(|| self.fading_wash(window, cx)).flatten();
+        let mut panes = false;
         let page = shown.then(|| {
             if settings {
                 self.settings.clone().into_any_element()
             } else {
-                let page = self.main_view(window, cx);
-                self.page_corners(page).into_any_element()
+                let (page, framed) = self.main_view(window, cx);
+                panes = framed;
+                if framed { page.into_any_element() } else { self.page_corners(page).into_any_element() }
             }
         });
         let lead_width = self.lead_width(cx);
         let (column, page, lifted) = match wash {
+            Some(_) if panes => (None, page, None),
             Some(_) if !settings => (None, None, Some(crate::spaces::wash::lifted(column, page, lead_width))),
             Some(_) => (column, None, Some(crate::spaces::wash::lifted(None, page, nav_width))),
             None => (column, page, None),

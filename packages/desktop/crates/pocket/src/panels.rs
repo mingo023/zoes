@@ -254,7 +254,7 @@ impl Panels {
 
     /// Worktree `tree`'s panes: all of them, or only the zoomed one.
     pub(crate) fn view(&mut self, frame: Frame, window: &mut Window, cx: &mut Context<Self>) -> Div {
-        let Frame { tree, bar, banner, ghost, mut draw } = frame;
+        let Frame { tree, bar, fill, banner, ghost, mut draw } = frame;
         // gpui ends a drag on any mouse up, and one outside the panels never reaches `drop_pane`.
         if !cx.has_active_drag() {
             self.pane_drag = None;
@@ -285,9 +285,8 @@ impl Panels {
             .min_h_0()
             .flex()
             .flex_col()
-            .when(!see_through(), |d| d.bg(SURFACE_SUNKEN))
             .child(bar)
-            .child(div().relative().flex_1().min_h_0().mx(px(8.)).mb(px(8.)).flex().child(measure).child(div().size_full().flex().overflow_hidden().border_1().border_color(SEPARATOR).rounded(px(crate::spaces::wash::CARD_RADIUS)).child(body)).children(marks))
+            .child(div().relative().flex_1().min_h_0().ml(px(8.)).mr(px(8.)).mb(px(8.)).flex().child(measure).child(div().size_full().flex().overflow_hidden().bg(fill).border_1().border_color(SEPARATOR).rounded(px(crate::spaces::wash::CARD_RADIUS)).child(body)).children(marks))
             .when_some(banner, |d, banner| d.child(banner))
             .children(self.pane_marks(&tree, cx))
             .on_drag_move(
