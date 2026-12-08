@@ -228,7 +228,7 @@ pub(crate) struct Inputs {
     pub(crate) scope: Scope,
     pub(crate) tree: bool,
     pub(crate) git: Arc<store::prefs::Git>,
-    /// The preview's diff, in the pane holding the panel.
+    /// The preview's diff, kept under the panel's own preview key.
     pub(crate) detail: Option<Entity<DiffPane>>,
     /// Whether the settings show a diff's sides apart.
     pub(crate) split: bool,
