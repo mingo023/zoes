@@ -6,6 +6,7 @@ import (
 	"context"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -53,6 +54,54 @@ func TestWatchFollowsTheForegroundJob(t *testing.T) {
 	eventually(t, "the pipeline's last member", func() bool { return term.Info().Foreground == "sleep 30" })
 	term.Write([]byte{0x03})
 	eventually(t, "back at the prompt", func() bool { return term.Info().Foreground == "" })
+}
+
+func TestWatchFollowsAForegroundJobWhoseArgvIsBlankByItsName(t *testing.T) {
+	defer func(e time.Duration) { WatchEvery = e }(WatchEvery)
+	WatchEvery = 10 * time.Millisecond
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := newDaemon(t)
+	term := shell(t, d)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go d.Watch(ctx)
+	term.Write([]byte("'" + exe + "' blank\r"))
+	// The kernel's name, as for a command line it can't show: the job never fills its own in.
+	name := filepath.Base(exe)
+	name = name[:min(len(name), 15)]
+	eventually(t, "the job by its name", func() bool { return term.Info().Foreground == name })
+	term.Write([]byte{0x03})
+	eventually(t, "back at the prompt", func() bool { return term.Info().Foreground == "" })
+}
+
+func TestAGroupWaitsForAProcessMidExecOnlyUntilArgvWait(t *testing.T) {
+	var w argvWaits
+	at := time.Now()
+	mid := []proc.Proc{{Pid: 1, Argv: []string{"sh"}}, {Pid: 2, Argv: []string{"claude"}, Partial: true}}
+	if !w.wait("t", mid, at) || !w.wait("t", mid, at.Add(ArgvWait-time.Millisecond)) {
+		t.Fatal("a group mid-exec wasn't left for a later look")
+	}
+	if w.wait("t", mid, at.Add(ArgvWait)) {
+		t.Fatal("a process that never showed its argv held its terminal past ArgvWait")
+	}
+	if w.wait("u", mid, at.Add(ArgvWait)) != true {
+		t.Fatal("another terminal's wait counted for this one")
+	}
+	// Pid 2 gone, pid 3 mid-exec: its own wait starts.
+	next := []proc.Proc{{Pid: 1, Argv: []string{"sh"}}, {Pid: 3, Argv: []string{"codex"}, Partial: true}}
+	if !w.wait("t", next, at.Add(2*ArgvWait)) {
+		t.Fatal("a new process mid-exec wasn't waited for")
+	}
+	if w.wait("t", next[:1], at.Add(2*ArgvWait)) || len(w["t"]) != 0 {
+		t.Fatalf("a group with none mid-exec waited or was remembered: %v", w)
+	}
+	w.keep(func(id string) bool { return id != "u" })
+	if len(w) != 0 {
+		t.Fatalf("a closed terminal's wait was kept: %v", w)
+	}
 }
 
 // held runs d's Terminals under holders, as pocketd does on a Mac.

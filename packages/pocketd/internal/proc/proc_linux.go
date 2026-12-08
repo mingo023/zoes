@@ -102,53 +102,64 @@ func GroupIn(pgid, root int) ([]int, error) {
 	return out, nil
 }
 
-// descendants is root and every process under it, from each thread's children file, which lists the processes that
-// thread started. It fails only when root's own can't be read: root gone, or a kernel built without them.
+// descendants is root and every process under it. It fails only when root's own children can't be read: root gone, or
+// a kernel built without them.
 func descendants(root int) ([]int, error) {
-	out := []int{root}
-	for i := 0; i < len(out); i++ {
-		dir := "/proc/" + strconv.Itoa(out[i]) + "/task/"
-		tasks, err := os.ReadDir(dir)
-		if err != nil {
-			if i == 0 {
-				return nil, err
-			}
-			continue // gone since its parent listed it
-		}
-		for _, task := range tasks {
-			b, err := os.ReadFile(dir + task.Name() + "/children")
-			if err != nil {
-				if i == 0 {
-					return nil, err
-				}
-				continue
-			}
-			for _, f := range strings.Fields(string(b)) {
-				if pid, err := strconv.Atoi(f); err == nil {
-					out = append(out, pid)
-				}
-			}
-		}
+	kids, err := children(root)
+	if err != nil {
+		return nil, err
+	}
+	out := append([]int{root}, kids...)
+	for i := 1; i < len(out); i++ {
+		kids, _ := children(out[i]) // whatever it could read: one gone since its parent listed it has none
+		out = append(out, kids...)
 	}
 	return out, nil
 }
 
-// Read falls back to the kernel's name when argv is unreadable: a zombie, a
-// kernel thread, or a process in the middle of an exec. A live one is Partial.
+// children lists the processes pid started, from each of its threads' children file. err is the first that couldn't
+// be read; the others' children are still listed.
+func children(pid int) (kids []int, err error) {
+	dir := "/proc/" + strconv.Itoa(pid) + "/task/"
+	tasks, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, err
+	}
+	for _, task := range tasks {
+		b, rerr := os.ReadFile(dir + task.Name() + "/children")
+		if rerr != nil {
+			if err == nil {
+				err = rerr
+			}
+			continue
+		}
+		for _, f := range strings.Fields(string(b)) {
+			if pid, err := strconv.Atoi(f); err == nil {
+				kids = append(kids, pid)
+			}
+		}
+	}
+	return kids, err
+}
+
+// Read falls back to the kernel's name when argv is unreadable or blank: a
+// zombie, a kernel thread, a process run with an empty argv[0], or one in the
+// middle of an exec. That last is Partial: while exec sets up the new argv the
+// kernel shows no command line at all, though it shows the new name already.
+// A blank argv still reads as its NULs, so it never is.
 // environ is readable only for the same user.
 func Read(pid int) (Proc, error) {
 	dir := "/proc/" + strconv.Itoa(pid) + "/"
-	if b, err := os.ReadFile(dir + "cmdline"); err == nil && len(b) > 0 {
-		if argv := split(b); len(argv) > 0 && argv[0] != "" {
-			env, _ := os.ReadFile(dir + "environ")
-			return Proc{Pid: pid, Argv: argv, Env: split(env)}, nil
-		}
+	b, err := os.ReadFile(dir + "cmdline")
+	if argv := split(b); err == nil && len(argv) > 0 && argv[0] != "" {
+		env, _ := os.ReadFile(dir + "environ")
+		return Proc{Pid: pid, Argv: argv, Env: split(env)}, nil
 	}
-	s, err := readStat(pid)
-	if err != nil {
-		return Proc{}, err
+	s, serr := readStat(pid)
+	if serr != nil {
+		return Proc{}, serr
 	}
-	return Proc{Pid: pid, Argv: []string{s.comm}, Partial: s.state != 'Z'}, nil
+	return Proc{Pid: pid, Argv: []string{s.comm}, Partial: err == nil && len(b) == 0 && s.state != 'Z'}, nil
 }
 
 func Parent(pid int) (int, error) {

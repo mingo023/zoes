@@ -1,7 +1,9 @@
 package proc
 
 import (
+	"os/exec"
 	"slices"
+	"syscall"
 	"testing"
 )
 
@@ -58,11 +60,34 @@ func TestDescendantsReachTheRootsGrandchildren(t *testing.T) {
 }
 
 func TestReadOfALiveProcessWithoutArgvIsPartial(t *testing.T) {
-	// A kernel thread, like a process mid-exec, has no argv to read: kthreadd is always pid 2.
+	// A kernel thread, like a process mid-exec, shows no command line at all: kthreadd is always pid 2.
 	if s, err := readStat(2); err != nil || s.comm != "kthreadd" {
 		t.Skip("pid 2 isn't kthreadd here")
 	}
 	if p, err := Read(2); err != nil || !p.Partial || !slices.Equal(p.Argv, []string{"kthreadd"}) {
 		t.Fatalf("Read(2) = %+v, %v", p, err)
+	}
+}
+
+func TestAProcessRunWithABlankArgv0IsReadByItsNameAndIsNotPartial(t *testing.T) {
+	// As exec -a "" leaves one: its command line is never filled in, so it isn't waited for.
+	cmd := exec.Command("sleep", "10")
+	cmd.Args[0] = ""
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		cmd.Process.Signal(syscall.SIGKILL)
+		cmd.Wait()
+	})
+	var p Proc
+	eventually(t, "sleep's own name", func() bool {
+		p, _ = Read(cmd.Process.Pid)
+		return slices.Equal(p.Argv, []string{"sleep"}) && !p.Partial
+	})
+	for range 20 {
+		if p, err := Read(cmd.Process.Pid); err != nil || p.Partial || !slices.Equal(p.Argv, []string{"sleep"}) {
+			t.Fatalf("Read = %+v, %v", p, err)
+		}
 	}
 }

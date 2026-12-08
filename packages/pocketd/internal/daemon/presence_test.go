@@ -38,6 +38,16 @@ func TestMain(m *testing.M) {
 		holder.Serve(spec, nil, os.Stdout)
 		os.Exit(0)
 	}
+	// Run as "blank" it execs itself with an empty argv[0], as exec -a "" does, and stays.
+	if len(os.Args) == 2 && os.Args[1] == "blank" {
+		exe, _ := os.Executable()
+		syscall.Exec(exe, []string{"", "blanked"}, os.Environ())
+		os.Exit(1)
+	}
+	if len(os.Args) == 2 && os.Args[1] == "blanked" {
+		time.Sleep(time.Minute)
+		os.Exit(0)
+	}
 	name := filepath.Base(os.Args[0])
 	if name == "pocketd" || name == "python3" || slices.ContainsFunc(providers.All, func(p *providers.Spec) bool { return name == p.Cmd() }) {
 		lines := bufio.NewScanner(os.Stdin)
