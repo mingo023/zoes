@@ -50,7 +50,7 @@ pub(super) fn section_head() -> Div {
 
 /// A section head holding the filter's field, as tall as one holding its label so opening it doesn't push the list down.
 pub(super) fn field_head() -> Div {
-    section_head().pt(px(HEAD_ABOVE + HEAD_ROW - FIELD_H)).pl_0()
+    section_head().pt(px(HEAD_ABOVE + HEAD_ROW - FIELD_H)).pl_0().font_weight(FontWeight::NORMAL).text_color(TEXT)
 }
 
 /// A section head's `+`.
