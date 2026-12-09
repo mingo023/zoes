@@ -385,8 +385,7 @@ impl Explorer {
             .vertical_scrollbar(&self.scroll)
             .on_mouse_down(MouseButton::Right, self.open_tree_menu(None, cx))
             .when(self.menu_on(None), |d| d.shadow(outline(ACCENT)));
-        let tree = div().id("explore-side").flex_1().min_h_0().flex().flex_col().child(tools).child(list).children(self.tree_menu(cx));
-        self.with_preview(tree, cx)
+        div().id("explore-side").flex_1().min_h_0().flex().flex_col().child(tools).child(list).children(self.tree_menu(cx))
     }
 
     fn render_tools(&self, cx: &mut Context<Self>) -> Div {
@@ -468,7 +467,8 @@ impl Explorer {
 
 impl Render for Explorer {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        if self.searching && self.search.is_some() { self.render_search(cx) } else { self.render_tree(cx) }
+        let side = if self.searching && self.search.is_some() { self.render_search(cx) } else { self.render_tree(cx) };
+        self.with_preview(side, cx)
     }
 }
 
