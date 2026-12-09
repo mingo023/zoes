@@ -332,6 +332,47 @@ func TestAHostThatRefusedTheKeyRetriesOnceItsWaitIsOverAndNotBefore(t *testing.T
 	}
 }
 
+func TestAHelloTooSoonRetriesEachHostOnceWhenItsOwnWaitEnds(t *testing.T) {
+	now := time.Now()
+	m := &Manager{
+		links: map[string]Link{"a": {State: StateFailed, Failure: FailAuth}, "b": {State: StateFailed, Failure: FailAuth}},
+		sups:  map[string]*supervisor{"a": {events: make(chan event, 16)}, "b": {events: make(chan event, 16)}},
+		refusals: map[string]*refusal{
+			"a": {at: now.Add(-10*time.Second + 50*time.Millisecond), n: 1},
+			"b": {at: now.Add(-10*time.Second + 100*time.Millisecond), n: 1},
+		},
+	}
+	m.retryRefused(now)
+	time.Sleep(300 * time.Millisecond)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for id, s := range m.sups {
+		if n := len(s.events); n != 1 {
+			t.Errorf("%s retried %d times after one hello, not once", id, n)
+		}
+		if m.refusals[id].later != nil {
+			t.Errorf("%s still waits to retry with no hello since", id)
+		}
+	}
+}
+
+func TestTwoHellosTogetherRetryAHostOnce(t *testing.T) {
+	t0 := time.Now()
+	m := &Manager{
+		links:    map[string]Link{"refused": {State: StateFailed, Failure: FailAuth}},
+		sups:     map[string]*supervisor{"refused": {events: make(chan event, 16)}},
+		refusals: map[string]*refusal{"refused": {at: t0, n: 1}},
+	}
+	m.retryRefused(t0.Add(time.Minute))
+	m.retryRefused(t0.Add(time.Minute + time.Millisecond))
+	if later := m.refusals["refused"].later; later != nil {
+		later.Stop()
+	}
+	if n := len(m.sups["refused"].events); n != 1 {
+		t.Errorf("two hellos together retried %d times, not once", n)
+	}
+}
+
 func TestEachRefusalInARowWaitsLongerSoTenMinutesHoldAtMostFour(t *testing.T) {
 	var at time.Duration
 	var times []time.Duration

@@ -144,16 +144,30 @@ func (m *Manager) retryRefused(now time.Time) {
 		// Round(0) drops the monotonic reading, which stands still while the machine sleeps.
 		switch wait := r.wait() - now.Round(0).Sub(r.at.Round(0)); {
 		case wait <= 0:
-			s.retry()
+			r.retry(s, now)
 		case r.later == nil:
+			at := r.at
 			r.later = time.AfterFunc(wait, func() {
 				m.mu.Lock()
+				defer m.mu.Unlock()
 				r.later = nil
-				m.mu.Unlock()
-				m.RetryRefused()
+				// A refusal since, or a retry, starts a new wait, which only a hello may retry.
+				if m.refusals[id] == r && m.sups[id] == s && r.at.Equal(at) && refused(m.links[id]) {
+					r.retry(s, time.Now())
+				}
 			})
 		}
 	}
+}
+
+// retry moves at to now, so a hello before the refusal comes back doesn't retry again at once.
+func (r *refusal) retry(s *supervisor, now time.Time) {
+	if r.later != nil {
+		r.later.Stop()
+		r.later = nil
+	}
+	r.at = now
+	s.retry()
 }
 
 func refused(l Link) bool { return l.State == StateFailed && l.Failure == FailAuth }
