@@ -76,7 +76,7 @@ pub(crate) struct NewTab {
     pub(super) panels: Vec<PanelRow>,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub(crate) struct PanelRow {
     pub(super) panel: Panel,
     /// A single panel already open in the workspace, which the row shows rather than opens.
@@ -84,6 +84,8 @@ pub(crate) struct PanelRow {
     pub(super) count: usize,
     /// The lines added and removed across the changed files, on the Changes row.
     pub(super) diff: Option<(usize, usize)>,
+    /// The shortcut that toggles it, as the keymap holds it now.
+    pub(super) key: Option<String>,
 }
 
 #[derive(Default)]
@@ -239,6 +241,7 @@ impl Desktop {
                     open: panel.is_tab() && held(panel),
                     count: self.panel_count(panel, cx),
                     diff: self.repo(cx).filter(|r| panel == Panel::Changes && !r.files.is_empty()).map(|r| r.totals),
+                    key: crate::settings::hint(&crate::actions::TogglePanel(panel.key()), cx),
                 })
                 .collect(),
         }

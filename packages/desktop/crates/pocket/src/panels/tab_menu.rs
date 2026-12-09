@@ -77,7 +77,17 @@ fn row_face(r: &PanelRow) -> Div {
         .text_color(TEXT)
         .child(icon(panel_icon(r.panel), 15., TEXT_2))
         .child(div().whitespace_nowrap().child(panel_label(r.panel)))
-        .child(div().ml_auto().flex().items_center().gap(px(10.)).children(count).children(r.diff.map(|(a, d)| ui::meta_diff(a, d, 11.5))).children(check))
+        .child(
+            div()
+                .ml_auto()
+                .flex()
+                .items_center()
+                .gap(px(10.))
+                .children(count)
+                .children(r.diff.map(|(a, d)| ui::meta_diff(a, d, 11.5)))
+                .children(check)
+                .children(r.key.as_deref().map(ui::kbd)),
+        )
 }
 
 fn search_face(field: impl IntoElement) -> Div {
@@ -115,7 +125,7 @@ impl Panels {
     pub(super) fn menu_look(&self, rows: Option<&NewTab>, cx: &App) -> Look {
         let rows = rows.map_or(&[][..], |r| r.panels.as_slice());
         let query = self.query(cx);
-        let rows = menu_panels(&query).into_iter().filter_map(|panel| rows.iter().find(|r| r.panel == panel).copied()).collect();
+        let rows = menu_panels(&query).into_iter().filter_map(|panel| rows.iter().find(|r| r.panel == panel).cloned()).collect();
         Look { rows, query, right: self.menu_right }
     }
 
