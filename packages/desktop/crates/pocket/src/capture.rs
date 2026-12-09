@@ -1749,7 +1749,11 @@ const STEPS: [(&str, Step); 452] = [
     ("pr-conversation", |d, _, cx| d.pr.update(cx, |p, cx| p.show_view(PrView::Conversation, cx))),
     ("pane-tools", |d, _, cx| d.panels.update(cx, |p, cx| p.open_tools(cx))),
     ("pr-suggestion", |d, _, cx| {
+        let head = d.shown_pr(cx).and_then(|(tree, _)| std::process::Command::new("git").args(["-C", &tree, "rev-parse", "HEAD"]).output().ok());
         reshape_shown_pr(d, cx, |pr| {
+            if let Some(out) = head {
+                pr.head = String::from_utf8_lossy(&out.stdout).trim().to_string();
+            }
             // README.md is committed and clean in the fixture's worktree, so the suggestion can land there.
             if let Some(t) = pr.threads.iter_mut().find(|t| t.id == "t1") {
                 (t.path, t.line) = ("README.md".into(), Some(1));
