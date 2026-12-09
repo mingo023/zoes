@@ -415,7 +415,8 @@ impl Panels {
         let focused = self.workspaces.read(cx)[tree].tree.focused == p;
         let arriving = dress.arriving.clone();
         let bar = (!dress.bare).then(|| {
-            let bar = self.tabs_head(draw, tree, pane, dress.tabs, window, cx);
+            let session = dress.session.map(|s| div().mr(px(4.)).child(s));
+            let bar = self.tabs_head(draw, tree, pane, dress.tabs, window, cx).children(session).child(self.expand_button(p, cx));
             match dress.arriving {
                 Some(agent) => creating::arriving(&self.creates, &agent, creating::BAR, bar, window, cx),
                 None => bar,
@@ -446,7 +447,7 @@ impl Panels {
             .child(body)
     }
 
-    /// A pane's tabs, its + menu, and the button that expands it; a double-click on the strip's empty space expands it too.
+    /// A pane's tabs and its + menu, which the session strip and the expand button follow; a double-click on the strip's empty space expands it too.
     fn tabs_head(&mut self, draw: &Drawing, tree: &str, pane: &Pane<Tab>, faces: Vec<frame::TabFace>, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let p = pane.id;
         let width = self.workspaces.read(cx)[tree].tree.drawn_layout(self.bounds).into_iter().find(|(q, _)| *q == p).map_or(f32::MAX, |(_, r)| r.w);
@@ -467,7 +468,6 @@ impl Panels {
             .child(self.strip_tabs(draw, tree, pane, faces, compact(width), window, cx))
             .child(self.new_tab_controls(Place::Pane(Some(p)), draw, cx).ml(px(2.)))
             .child(filler)
-            .child(self.expand_button(p, cx))
     }
 
     fn toggle_zoom(&mut self, p: PaneId, cx: &mut Context<Self>) {

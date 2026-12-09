@@ -100,11 +100,12 @@ impl TopBar {
         }
         let held = self.drag.as_ref().and_then(Slide::held);
         let offsets = self.drag.as_ref().map(|d| d.offsets.clone()).unwrap_or_default();
+        let page = fixed.then(|| tabs.len().saturating_sub(1));
         let tabs: Vec<_> = tabs
             .into_iter()
             .enumerate()
             .map(|(i, face)| {
-                let tab = self.tab(i, i == at, closable, fixed, face, cx).left(px(offsets.get(i).copied().unwrap_or(0.)));
+                let tab = self.tab(i, i == at, closable, fixed, page == Some(i), face, cx).left(px(offsets.get(i).copied().unwrap_or(0.)));
                 // The slot holds the tab's place while it slides, so the bar can measure where tabs sit; deferred, the held tab draws over the rest.
                 div().flex().flex_initial().min_w_0().max_w(px(230.)).child(if held == Some(i) {
                     deferred(tab).into_any_element()
@@ -155,7 +156,9 @@ impl TopBar {
             .child(measure)
     }
 
-    fn tab(&self, i: usize, selected: bool, closable: bool, fixed: bool, face: Face, cx: &mut Context<Self>) -> Stateful<Div> {
+    /// `fixed` holds every tab in place; `page` is the New session page's own tab, which isn't switched to either.
+    #[expect(clippy::too_many_arguments, reason = "a tab's state, each from the bar")]
+    fn tab(&self, i: usize, selected: bool, closable: bool, fixed: bool, page: bool, face: Face, cx: &mut Context<Self>) -> Stateful<Div> {
         let Face { mark, title, meta, italic, menu, provisional, was } = face;
         let held = self.drag.is_some();
         let title = match was.filter(|_| !cx.reduce_motion()) {
@@ -218,7 +221,7 @@ impl TopBar {
             .child(close)
             // Else the bar's drag_area takes the press and moves the window.
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .when(!fixed, |d| d.cursor_pointer().on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(TopEvent::Switch(i)))))
+            .when(!page, |d| d.cursor_pointer().on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(TopEvent::Switch(i)))))
             .when(!fixed, |d| {
                 d.on_drag(DragTop, {
                     let this = cx.weak_entity();

@@ -44,7 +44,7 @@ pub(crate) fn inbox_button(
     open: bool,
     press: impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static,
 ) -> Stateful<Div> {
-    let button = tipped(button(id, "inbox", open, side), "Inbox").when(unseen > 0, |d| d.child(ui::count_badge(unseen).top(px(-3.)).right(px(-3.))));
+    let button = button(id, "inbox", open, side).when(unseen > 0, |d| d.child(ui::count_badge(unseen).top(px(-3.)).right(px(-3.))));
     ui::popover_trigger(button, open, press)
 }
 
@@ -115,7 +115,8 @@ impl Render for Rail {
             }
         });
         let toggle = f.toggle.map(|toggle| {
-            let button = tipped(slot("rail-sidebar-toggle", false, TOGGLE).child(icon(toggle.icon(), 17., TEXT_2)), toggle.tip())
+            let button = slot("rail-sidebar-toggle", false, TOGGLE)
+                .child(icon(toggle.icon(), 17., TEXT_2))
                 .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(RailEvent::ToggleSidebar)));
             div().absolute().top(px((HEADER - TOGGLE) / 2.)).left(px(TOGGLE_AT)).child(button)
         });

@@ -41,7 +41,19 @@ impl Desktop {
         BarFrame { at, closable, tabs, pad, toggle, side_toggle: self.side_toggle(cx), fixed: false }
     }
 
-    /// The New session page's bar: one tab for the session it starts in `project`.
+    /// The worktree on screen whose top tabs the New session page keeps before its own.
+    pub(super) fn behind_new_session(&self, cx: &App) -> Option<String> {
+        let tree = self.place(cx).filter(|t| self.shows_session(t))?;
+        let w = self.workspaces.read(cx).get(&tree)?;
+        w.tops().iter().any(|t| t.panes().iter().any(|p| !p.tabs.is_empty())).then_some(tree)
+    }
+
+    /// How many top tabs stand before the New session page's.
+    pub(super) fn tops_behind_new_session(&self, cx: &App) -> usize {
+        self.behind_new_session(cx).map_or(0, |t| self.workspaces.read(cx)[&t].tops().len())
+    }
+
+    /// The New session page's bar: the worktree's top tabs, then one for the session it starts in `project`.
     pub(super) fn new_session_bar(&self, project: &str, cx: &mut Context<Self>) -> BarFrame {
         let provider = self.new_form_pick(cx).provider;
         let agent = short_name(&provider, || self.agent_name(&provider));
@@ -55,8 +67,17 @@ impl Desktop {
             provisional: false,
             was: None,
         };
+        let mut tabs: Vec<Face> = match self.behind_new_session(cx) {
+            Some(tree) => {
+                let w = &self.workspaces.read(cx)[&tree];
+                w.tops().into_iter().map(|t| self.top_face(w, t, cx)).collect()
+            }
+            None => Vec::new(),
+        };
+        let at = tabs.len();
+        tabs.push(face);
         let (pad, toggle) = self.bar_start(6., cx);
-        BarFrame { at: 0, closable: true, tabs: vec![face], pad, toggle, side_toggle: self.side_toggle(cx), fixed: true }
+        BarFrame { at, closable: true, tabs, pad, toggle, side_toggle: self.side_toggle(cx), fixed: true }
     }
 
     fn top_face(&self, w: &Workspace, t: &Tree<Tab>, cx: &App) -> Face {

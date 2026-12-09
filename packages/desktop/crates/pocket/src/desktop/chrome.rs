@@ -270,13 +270,6 @@ impl RailToggle {
             Self::Show => "sidebar-expand",
         }
     }
-
-    pub(crate) fn tip(self) -> &'static str {
-        match self {
-            Self::Hide => "Hide sidebar",
-            Self::Show => "Show sidebar",
-        }
-    }
 }
 
 /// The rail's sidebar toggle: none where the traffic lights hold the corner and the sidebar's own title bar has it;

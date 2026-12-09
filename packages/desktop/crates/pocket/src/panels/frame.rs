@@ -48,6 +48,8 @@ pub(crate) struct Dress {
     pub(super) arriving: Option<String>,
     /// Holds only a chat with nothing sent yet, so it shows no strip.
     pub(super) bare: bool,
+    /// The shown session's strip, at the tab bar's right end.
+    pub(super) session: Option<AnyElement>,
     /// Focuses the pane before the press reaches what is under it.
     pub(super) press: Press,
 }
@@ -137,7 +139,13 @@ impl Desktop {
         let body = self.pane_body(p, focused, pane.active().cloned(), window, cx);
         // After the body, which makes a new chat's view, so a fresh chat is bare from its first frame.
         let bare = super::bare(&pane.tabs, |t| self.fresh_chat(t, cx));
-        Dress { body, tabs, arriving, bare, press: Box::new(cx.listener(move |this, _: &MouseDownEvent, window, cx| this.focus_panel(p, window, cx))) }
+        let session = match pane.active() {
+            Some(Tab::Term(t)) => {
+                self.summary(t).map(|a| a.id.clone()).and_then(|a| self.delegated_panel(&a, window, cx)).map(|v| v.update(cx, |v, cx| v.trigger(cx)))
+            }
+            _ => None,
+        };
+        Dress { body, tabs, arriving, bare, session, press: Box::new(cx.listener(move |this, _: &MouseDownEvent, window, cx| this.focus_panel(p, window, cx))) }
     }
 
     fn tab_faces(&self, tree: &str, pane: &Pane<Tab>, cx: &App) -> Vec<TabFace> {
@@ -309,8 +317,13 @@ impl Desktop {
                 self.fork_session(agent, Some(Place::Top), cx);
                 cx.notify();
             }
+            PanelsEvent::TopSwitch(i) if self.new_form.read(cx).shown() => {
+                self.leave_new_session(window, cx);
+                self.switch_top(*i, window, cx);
+            }
             PanelsEvent::TopSwitch(i) => self.switch_top(*i, window, cx),
-            // With the form up, the only top tab on screen is the New session page's.
+            // With the form up, the last top tab is the New session page's.
+            PanelsEvent::TopClose(i) if self.new_form.read(cx).shown() && *i < self.tops_behind_new_session(cx) => self.close_top(*i, cx),
             PanelsEvent::TopClose(_) if self.new_form.read(cx).shown() => self.leave_new_session(window, cx),
             PanelsEvent::TopClose(i) => self.close_top(*i, cx),
             PanelsEvent::Moved => {

@@ -8,7 +8,7 @@ use crate::desktop::chrome::{Column, RowMenu, drag_area, id, seam_grip};
 use crate::desktop::chrome::{HEADER, TOGGLE};
 use crate::inbox::{Inbox, hung};
 use crate::sidebar::rail::inbox_button;
-use crate::sidebar::rail::{slot, tipped};
+use crate::sidebar::rail::slot;
 use crate::spaces::{Heading, SLIDE_MS};
 use crate::star::Star;
 use crate::updates::{Update, release_url};
@@ -797,7 +797,8 @@ impl Render for Sidebar {
         // The sidebar's stretch of the title bar: past the traffic lights, which overhang it from the rail, the sidebar
         // toggle, the space's name, and the inbox.
         let collapse = f.collapse.then(|| {
-            tipped(slot("aside-collapse", false, TOGGLE).child(icon("sidebar-collapse", 17., TEXT_2)), "Hide sidebar")
+            slot("aside-collapse", false, TOGGLE)
+                .child(icon("sidebar-collapse", 17., TEXT_2))
                 .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SidebarEvent::Collapse)))
         });
         let reduce_transparency = cx.try_global::<crate::desktop::ReduceTransparency>().is_some_and(|r| r.0);
