@@ -3,7 +3,6 @@ package awake
 import (
 	"bytes"
 	"cmp"
-	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -28,10 +27,22 @@ func System() Sleeper {
 	return &Logind{Path: path, lost: make(chan struct{}, 1)}
 }
 
+// answers says whether systemd-inhibit --list succeeds within answerWithin. Past that it kills
+// the child and returns at once; a goroutine reaps the child whenever it goes.
 func answers(path string) bool {
-	ctx, cancel := context.WithTimeout(context.Background(), answerWithin)
-	defer cancel()
-	return exec.CommandContext(ctx, path, "--list").Run() == nil
+	cmd := exec.Command(path, "--list")
+	if cmd.Start() != nil {
+		return false
+	}
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+	select {
+	case err := <-done:
+		return err == nil
+	case <-time.After(answerWithin):
+		killChild(cmd.Process)
+		return false
+	}
 }
 
 // Logind holds a block inhibitor through systemd-inhibit running cat. cat exits

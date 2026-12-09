@@ -455,3 +455,17 @@ func TestLogindStartsNoHelperBesideARefusedOneItCouldntReap(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestAnswersReturnsByItsDeadlineEvenWhenTheKillMisses(t *testing.T) {
+	quickly(t)
+	pids := filepath.Join(t.TempDir(), "pids")
+	s := fakeInhibit(t, `echo $$ >> `+pids+`; exec sleep 10`)
+	missKills(t, pids)
+	start := time.Now()
+	if answers(s.Path) {
+		t.Fatal("a bus that never answered counts as answering")
+	}
+	if took := time.Since(start); took > time.Second {
+		t.Fatalf("answers took %s, want about %s", took, answerWithin)
+	}
+}
