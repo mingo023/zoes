@@ -131,12 +131,21 @@ func (s *Logind) start(ctx context.Context, what, reason string) error {
 	// systemd-inhibit starts cat only once logind grants the inhibitor, so an echoed byte confirms it.
 	if _, err = in.Write([]byte{'\n'}); err == nil {
 		f := out.(*os.File)
-		f.SetReadDeadline(time.Now().Add(answerWithin))
-		defer context.AfterFunc(ctx, func() { f.SetReadDeadline(time.Now()) })() // a cancel ends the wait at once
+		setDeadline(f, time.Now().Add(answerWithin))
+		fired := make(chan struct{})
+		stop := context.AfterFunc(ctx, func() {
+			defer close(fired)
+			setDeadline(f, time.Now()) // a cancel ends the wait at once
+		})
 		_, err = f.Read(make([]byte, 1))
+		if !stop() {
+			<-fired // so the callback can't touch f once start returns
+		}
+	}
+	if cerr := ctx.Err(); cerr != nil {
+		err = cerr // a cancel wins over a grant that raced it
 	}
 	if err != nil {
-		err = cmp.Or(ctx.Err(), err)
 		// Not granted. A child that won't go stays s's, so Hold starts no other beside it.
 		if kerr := s.let(0); kerr != nil {
 			return fmt.Errorf("systemd-inhibit --what=%s: %v; %v", what, err, kerr)
@@ -191,6 +200,9 @@ func (s *Logind) let(grace time.Duration) error {
 		return err
 	}
 }
+
+// setDeadline is (*os.File).SetReadDeadline; a test holds a cancel's call to race it with a grant.
+var setDeadline = (*os.File).SetReadDeadline
 
 // killChild is (*os.Process).Kill; a test swaps in one that misses, like a kill of a child stuck in the kernel.
 var killChild = (*os.Process).Kill

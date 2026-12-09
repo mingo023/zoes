@@ -633,3 +633,62 @@ func TestStoppingAKeeperSaysSoWhileAChildItGaveUpOnIsntReaped(t *testing.T) {
 		t.Fatalf("stopped with err %v, want one saying the child isn't reaped", err)
 	}
 }
+
+// spy passes Hold to S and keeps what it returned, and whether the cancel's callback was done by then.
+type spy struct {
+	Sleeper
+	done func() bool
+	err  error
+	join bool
+}
+
+func (s *spy) Hold(ctx context.Context, reason string) error {
+	s.err = s.Sleeper.Hold(ctx, reason)
+	s.join = s.done()
+	return s.err
+}
+
+func TestAGrantThatRacesAStopLosesToItAndItsCallbackIsDoneFirst(t *testing.T) {
+	logs(t)
+	pids := filepath.Join(t.TempDir(), "pids")
+	ctx, cancel := context.WithCancel(context.Background())
+	var calls atomic.Int32
+	var finished atomic.Bool
+	setDeadline = func(f *os.File, d time.Time) error {
+		switch calls.Add(1) {
+		case 1:
+			cancel() // past start's check of ctx, before the read: the grant's byte still comes
+		case 2:
+			// The cancel's callback: held until the byte has surely been read, so the grant wins the read.
+			time.Sleep(500 * time.Millisecond)
+			defer finished.Store(true)
+		}
+		return f.SetReadDeadline(d)
+	}
+	t.Cleanup(func() { setDeadline = (*os.File).SetReadDeadline })
+	s := &spy{Sleeper: fakeInhibit(t, `echo $$ >> `+pids+`; `+grant), done: finished.Load}
+	var held []bool
+	k := &Keeper{S: s, Enabled: func() bool { return true }, Linger: func() time.Duration { return time.Hour }, After: time.After,
+		OnHeld: func(on bool) { held = append(held, on) }}
+	kick := make(chan struct{}, 1)
+	kick <- struct{}{}
+	if err := k.Run(ctx, kick, func() bool { return true }); err != nil {
+		t.Fatalf("stopped with err %v", err)
+	}
+	if s.err == nil || !strings.Contains(s.err.Error(), context.Canceled.Error()) {
+		t.Fatalf("Hold returned %v after its stop, want the context's error", s.err)
+	}
+	if !s.join {
+		t.Fatal("Hold returned before the cancel's callback was done")
+	}
+	if len(held) != 0 {
+		t.Fatalf("OnHeld %v, want none", held)
+	}
+	got := helpers(t, pids)
+	if len(got) != 1 {
+		t.Fatalf("helpers %v, want one: no fallback after the stop", got)
+	}
+	if err := syscall.Kill(got[0], 0); err != syscall.ESRCH {
+		t.Fatalf("helper %d is still there after the stop (kill 0: %v)", got[0], err)
+	}
+}
