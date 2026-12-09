@@ -145,6 +145,11 @@ impl Panels {
         let reduce_motion = cx.reduce_motion();
         let strip = self.strips.entry(p).or_default();
         let scroll = strip.scroll.clone();
+        // A tab closed or opened since: the hovered index may name another tab now.
+        if strip.tabs != tabs.len() {
+            strip.hover = None;
+        }
+        strip.tabs = tabs.len();
         let width = strip.hover.filter(|_| self.drag.is_none());
         let shown = Some((tree.to_string(), active));
         if strip.revealed != shown {

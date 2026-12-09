@@ -39,6 +39,8 @@ pub(crate) struct Strip {
     revealed: Option<(String, usize)>,
     /// The tab under the pointer and its width before its close showed.
     hover: Option<(usize, f32)>,
+    /// How many tabs it drew last, so a close or a new tab drops a hover kept by index.
+    tabs: usize,
 }
 
 pub(crate) enum PanelsEvent {
@@ -584,7 +586,7 @@ fn empty_pane() -> Div {
         .text_size(px(13.))
         .text_color(TEXT_3)
         .child(div().text_size(px(14.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child("Nothing open"))
-        .child("Press + to open a session or a panel here.")
+        .child("Press + to open a panel here.")
 }
 
 /// A strip's inset from each side of its pane.

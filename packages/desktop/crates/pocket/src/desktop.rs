@@ -436,6 +436,8 @@ impl Desktop {
         self.new_form.update(cx, |f, cx| f.set_shown(false, cx));
         if moved || self.worktree != tree {
             self.worktree = tree;
+            self.changes.update(cx, |c, cx| c.close_preview(cx));
+            self.explorer.update(cx, |e, _| e.preview.path = None);
             self.git_refresh.cadence.wake();
             self.refresh_git(cx);
             self.load_shown_repo(cx);
@@ -635,6 +637,11 @@ impl Desktop {
             return None;
         }
         self.place(cx).filter(|tree| self.shows_session(tree))
+    }
+
+    /// Esc gives an expanded pane back only on the panes themselves: a dialog, another screen or a terminal keeps it.
+    fn escape_unzooms(&self, window: &Window) -> bool {
+        self.screen == Screen::Sessions && self.overlay.is_none() && !self.terminal.focus.is_focused(window)
     }
 
     /// A git project's main checkout on screen with nothing open in it, once the saved layouts are back: the new session page stands in for its empty panes.
@@ -872,11 +879,11 @@ impl Render for Desktop {
                     || this.escape_composer_menu(cx)
                     || this.inbox(cx).update(cx, |i, cx| i.cancel_reply(cx))
                     || this.close_menus(cx)
-                    || this.panels.update(cx, |p, cx| p.unzoom(cx))
                     || this.chat_escape_dock(cx)
                     || this.chat_close_find(window, cx)
                     || this.session_panel_escape(window, cx)
                     || this.delegated_escape(window, cx)
+                    || this.escape_unzooms(window) && this.panels.update(cx, |p, cx| p.unzoom(cx))
                 {
                     cx.notify();
                 } else if this.overlay.is_some_and(|o| o != Overlay::Palette) {

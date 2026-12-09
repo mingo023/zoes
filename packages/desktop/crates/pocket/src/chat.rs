@@ -252,7 +252,7 @@ impl Desktop {
             let current = self.summary(terminal).map(|s| s.provider.clone()).unwrap_or_default();
             let chips = div().pt(px(12.)).flex().justify_center().gap(px(8.)).children(self.offered().into_iter().map(|provider| {
                 let on = provider == current;
-                let id = terminal.to_string();
+                let (id, term) = (agent_id.clone().unwrap_or_default(), terminal.to_string());
                 div()
                     .id(format!("agent-chip-{provider}"))
                     .h(px(28.))
@@ -268,7 +268,14 @@ impl Desktop {
                     .when(!on, |d| d.cursor_pointer().hover(|s| s.bg(FILL_2)))
                     .child(provider_icon(provider, 13., if on { TEXT } else { TEXT_2 }))
                     .child(self.agent_name(provider))
-                    .when(!on, |d| d.on_click(cx.listener(move |this, _: &ClickEvent, _, cx| _ = this.swap_chat_agent(&id, provider, "", cx))))
+                    .when(!on, |d| {
+                        d.on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                            // A second click before the first swap's chat is there would send a second create.
+                            if !this.terminals.read(cx).swaps.values().any(|old| *old == term) {
+                                this.switch_chat_agent(&id, provider.to_string(), String::new(), cx);
+                            }
+                        }))
+                    })
             }));
             // The stage stays under it, empty, so the find bar and quotes have their place.
             column
@@ -285,7 +292,8 @@ impl Desktop {
 
     /// Whether `agent`'s chat in `terminal` has had no turn yet and none on its way, so it shows the fresh chat page.
     pub(crate) fn chat_fresh(&self, agent: &str, terminal: &str, cx: &App) -> bool {
-        self.chats.views.get(agent).is_some_and(|v| v.read(cx).session.transcript.turns.is_empty())
+        self.agents.get(agent).is_some_and(|a| a.tokens_used == 0)
+            && self.chats.views.get(agent).is_some_and(|v| v.read(cx).session.transcript.turns.is_empty())
             && self.creates.read(cx).unsent(agent, terminal, Instant::now()).is_none()
     }
 

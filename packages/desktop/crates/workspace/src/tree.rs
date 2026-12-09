@@ -479,17 +479,6 @@ impl<T> Tree<T> {
         Ok(())
     }
 
-    /// Moves pane `from` to `edge` of pane `to` and focuses it.
-    pub fn move_pane(&mut self, from: PaneId, to: PaneId, edge: Edge) {
-        if from == to || self.pane(to).is_none() {
-            return;
-        }
-        let Some(p) = self.detach(from) else { return };
-        let id = p.id;
-        // `to` still holds its tabs, so detaching `from` left it in the tree.
-        _ = self.attach(to, edge, Node::Pane(p), id);
-    }
-
     /// Whether `pane`, drawn within `bounds`, has room for two panes along `edge`'s axis.
     pub fn can_split(&self, pane: PaneId, edge: Edge, bounds: Rect) -> bool {
         let axis = edge.axis();
@@ -579,11 +568,11 @@ impl<T> Tree<T> {
         }
     }
 
-    /// Zooms the focused pane over the window, or unzooms.
+    /// Zooms the focused pane, or unzooms; a lone pane has nothing to zoom over.
     pub fn toggle_zoom(&mut self) {
         self.zoomed = match self.zoomed {
-            None => Some(self.focused),
-            Some(_) => None,
+            None if self.panes().len() > 1 => Some(self.focused),
+            _ => None,
         };
     }
 
@@ -596,7 +585,7 @@ impl<T> Tree<T> {
             let rects = self.layout(UNIT);
             self.focused = was.and_then(|c| rects.iter().find(|(_, r)| r.contains(c))).unwrap_or(&rects[0]).0;
         }
-        if self.zoomed.is_some_and(|z| self.pane(z).is_none()) {
+        if self.zoomed.is_some_and(|z| self.pane(z).is_none() || self.panes().len() < 2) {
             self.zoomed = None;
         }
     }
@@ -849,11 +838,10 @@ mod tests {
     }
 
     #[test]
-    fn any_pane_zooms_even_alone_and_closing_it_unzooms() {
+    fn only_a_pane_among_others_zooms_and_closing_it_unzooms() {
         let mut t = with(&["a"]);
         t.toggle_zoom();
-        assert_eq!(t.zoomed, Some(0));
-        t.toggle_zoom();
+        assert_eq!(t.zoomed, None);
         let b = t.split(0, Edge::Right, "b").unwrap();
         t.toggle_zoom();
         assert_eq!(t.zoomed, Some(b));
@@ -1006,35 +994,6 @@ mod tests {
         assert_eq!(t.drawn_layout(WINDOW), t.layout(WINDOW));
         t.toggle_zoom();
         assert_eq!(t.drawn_layout(WINDOW), vec![(b, WINDOW)]);
-    }
-
-    #[test]
-    fn moving_a_pane_puts_it_at_the_edge_of_another_and_focuses_it() {
-        let mut t = with(&["a"]);
-        let b = t.split(0, Edge::Right, "b").unwrap();
-        let c = t.split(b, Edge::Right, "c").unwrap();
-        t.move_pane(c, 0, Edge::Bottom);
-        assert_eq!((tabs(&t), t.focused), (vec![vec!["a"], vec!["c"], vec!["b"]], c));
-        assert_eq!(t.layout(UNIT)[1].1, Rect { x: 0., y: 0.5, w: 2. / 3., h: 0.5 });
-    }
-
-    #[test]
-    fn a_pane_moved_beside_a_sibling_along_its_split_halves_that_sibling() {
-        let mut t = with(&["a"]);
-        let b = t.split(0, Edge::Bottom, "b").unwrap();
-        let c = t.split(0, Edge::Right, "c").unwrap();
-        t.move_pane(c, b, Edge::Right);
-        assert_eq!(tabs(&t), vec![vec!["a"], vec!["b"], vec!["c"]]);
-        assert_eq!(t.layout(UNIT)[2].1, Rect { x: 0.5, y: 0.5, w: 0.5, h: 0.5 });
-    }
-
-    #[test]
-    fn a_pane_cannot_move_beside_itself_or_to_a_missing_pane() {
-        let mut t = with(&["a"]);
-        let b = t.split(0, Edge::Right, "b").unwrap();
-        t.move_pane(b, b, Edge::Left);
-        t.move_pane(b, 9, Edge::Left);
-        assert_eq!(tabs(&t), vec![vec!["a"], vec!["b"]]);
     }
 
     #[test]

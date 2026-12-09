@@ -139,13 +139,16 @@ impl Feed {
     /// Lays the rows out for `files` read for `of`, remeasuring only the rows that changed.
     fn lay_out(&mut self, files: &[FileStat], of: (String, At)) {
         if self.of.as_ref() != Some(&of) {
-            (self.cards, self.reading, self.of, self.stale) = (HashMap::new(), HashSet::new(), Some(of), true);
+            (self.cards, self.reading, self.shut, self.of, self.stale) = (HashMap::new(), HashSet::new(), HashSet::new(), Some(of), true);
         }
         if !self.stale && self.files == files {
             return;
         }
         if self.files != files {
             self.files = files.to_vec();
+            let paths: HashSet<&str> = files.iter().map(|f| f.path.as_str()).collect();
+            self.cards.retain(|p, _| paths.contains(p.as_str()));
+            self.shut.retain(|p| paths.contains(p.as_str()));
         }
         let cards = &self.cards;
         let items = items(&self.files, &self.shut, |p| cards.get(p).map(|c| c.lines.len()));
@@ -158,7 +161,7 @@ impl Feed {
     fn needs_read(&self, i: usize, now: Instant) -> Option<&FileStat> {
         let f = self.files.get(i)?;
         let fresh = self.cards.get(&f.path).is_some_and(|c| c.stat == (f.added, f.removed) && c.paint == self.paint && now.duration_since(c.at) < STALE);
-        (!fresh && !self.reading.contains(&f.path)).then_some(f)
+        (!fresh && !self.reading.contains(&f.path) && !self.shut.contains(&f.path)).then_some(f)
     }
 
     /// The lines of `path`'s card still in today's colours, which a read of the same lines needn't colour again.

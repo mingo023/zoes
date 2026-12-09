@@ -452,6 +452,7 @@ pub struct Store {
     pub collapsed: BTreeSet<String>,
     pub window: Option<WindowGeometry>,
     pub layout: Layout,
+    #[serde(deserialize_with = "lenient")]
     pub side_panel: SidePanel,
     pub widths: ColumnWidths,
     /// The Changes graph's dragged share; `None` splits evenly.

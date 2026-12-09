@@ -36,7 +36,7 @@ impl Changes {
         }
     }
 
-    fn close_preview(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn close_preview(&mut self, cx: &mut Context<Self>) {
         self.preview = None;
         self.detail_menu = false;
         cx.notify();
@@ -44,7 +44,7 @@ impl Changes {
 
     /// The previewed diff under its head, or what to do while nothing is picked.
     pub(super) fn detail(&mut self, repo: &Repo, cx: &mut Context<Self>) -> Div {
-        let picked = self.preview.clone().filter(|(_, at)| *at != At::Working || !repo.files.is_empty());
+        let picked = self.preview.clone().filter(|(path, at)| *at != At::Working || repo.files.iter().any(|f| f.path == *path));
         let (Some((path, at)), Some(diff)) = (picked, self.inputs.detail.clone()) else {
             return blank("branch", "Select a change to see its diff");
         };
