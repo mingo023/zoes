@@ -1,6 +1,7 @@
 use super::CONTEXT;
 use crate::actions::{Back, FocusAddress, Forward, PageEdit, Reload};
 use crate::desktop::Desktop;
+use crate::desktop::chrome::Overlay;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -26,6 +27,8 @@ struct Look {
     page: Option<Weak<web::Page>>,
     shot: Option<Arc<RenderImage>>,
     focus: Option<FocusHandle>,
+    /// An open menu a page under it must make room for.
+    menu: Option<Bounds<Pixels>>,
 }
 
 fn button(id: &'static str, glyph: impl IntoElement) -> Stateful<Div> {
@@ -145,20 +148,20 @@ impl Render for BrowserPane {
                     cx.open_url(&url);
                 }
             })));
-        let (page, focus, focused) = (look.page.clone(), look.focus.clone(), look.focus.is_some());
+        let (page, focus, focused, menu) = (look.page.clone(), look.focus.clone(), look.focus.is_some(), look.menu);
         let shot = look.shot.clone();
         self.look = Some(look);
         let place = canvas(
             |_, _, _| {},
             move |bounds, _, window, _| {
+                let covered = menu.is_some_and(|m| m.intersects(&bounds));
                 let bounds = window.unzoomed(bounds);
                 let rect =
                     web::Rect { x: bounds.origin.x.into(), y: bounds.origin.y.into(), width: bounds.size.width.into(), height: bounds.size.height.into() };
-                if let Some(page) = page.and_then(|p| p.upgrade())
-                    && page.place(rect)
-                    && focused
-                    && focus.as_ref().is_some_and(|f| f.is_focused(window))
-                {
+                let Some(page) = page.and_then(|p| p.upgrade()) else { return };
+                if covered {
+                    page.park();
+                } else if page.place(rect) && focused && focus.as_ref().is_some_and(|f| f.is_focused(window)) {
                     page.take_keys();
                 }
             },
@@ -236,6 +239,7 @@ impl Desktop {
             page: b.page.as_ref().filter(|_| self.browsers.shown.contains(&id)).map(Rc::downgrade),
             shot: b.shot.clone(),
             focus: (pane == self.focused_pane(cx)).then(|| self.browsers.focus.clone()),
+            menu: (self.overlay == Some(Overlay::More)).then(|| self.panels.read(cx).more.read(cx).frame()),
         };
         view.update(cx, |p, _| p.look = Some(look));
         div().flex_1().min_h_0().flex().flex_col().child(view)
