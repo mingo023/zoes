@@ -360,7 +360,7 @@ impl Desktop {
             return None;
         }
         let id = retitle_source(&in_tree(self.cards(project, cx), Some(tree), |cwd| self.tree_of(cwd, cx)))?;
-        Some(row("aside-menu-retitle", "sparkle", "Regenerate title", MenuAction::Retitle(id)))
+        Some(row("aside-menu-retitle", "regenerate", "Regenerate title", MenuAction::Retitle(id)))
     }
 
     /// Moves `p` into a group, out of every group, or into a new one.
