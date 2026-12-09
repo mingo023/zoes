@@ -39,20 +39,9 @@ fn head(glyph: &str, title: &'static str, tone: Token, why: String) -> Div {
 }
 
 impl PrSide {
-    /// The card pinned under the tabs: merge an open PR, mark a draft ready, or decide a merged one's worktree.
+    /// The buttons under the PR's properties: merge an open PR, mark a draft ready, or decide a merged one's worktree.
     pub(crate) fn merge_bar(&self, tree: &str, pr: &Pr, cx: &mut Context<Self>) -> Option<Div> {
-        let bar = div()
-            .flex_none()
-            .m(px(8.))
-            .p(px(10.))
-            .flex()
-            .flex_col()
-            .gap(px(8.))
-            .rounded(px(14.))
-            .bg(CARD_RAISED)
-            .border_1()
-            .border_color(SEPARATOR)
-            .text_size(px(13.));
+        let bar = div().mt(px(12.)).flex().flex_col().gap(px(8.)).text_size(px(13.));
         let busy = card_busy(self.busy.as_ref(), self.composing.as_deref(), tree);
         match pr.state {
             PrState::Merged => {
@@ -104,6 +93,8 @@ impl PrSide {
             PrState::Open => {
                 let ready = pr.gate() == Gate::Ready && busy.is_none();
                 let (glyph, title, tone, why) = merge_head(pr);
+                // The Checks row above already says it.
+                let says_checks = matches!(title, "Checks failed" | "Checks pending");
                 let after = self.frame.deletable.then(|| {
                     div()
                         .id("pr-delete-after")
@@ -121,7 +112,7 @@ impl PrSide {
                             cx.notify();
                         }))
                 });
-                Some(bar.child(head(glyph, title, tone, why)).child(self.split(ready, busy, cx)).children(after))
+                Some(bar.children((!says_checks).then(|| head(glyph, title, tone, why))).child(self.split(ready, busy, cx)).children(after))
             }
             _ => None,
         }

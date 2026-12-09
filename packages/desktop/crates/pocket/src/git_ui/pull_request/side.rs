@@ -71,7 +71,7 @@ impl PrSide {
                 .into_any_element(),
             PrView::Conversation => self.pr_conversation(tree, pr, cx).into_any_element(),
         };
-        panel.child(self.pr_tabs(pr, cx)).children(self.merge_bar(tree, pr, cx)).child(body)
+        panel.child(self.pr_tabs(pr, cx)).child(body)
     }
 
     fn pr_tabs(&self, pr: &Pr, cx: &mut Context<Self>) -> Div {

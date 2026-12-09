@@ -195,7 +195,7 @@ impl Desktop {
             Panel::PullRequest => self.pr.clone().into_any_element(),
             Panel::Browser | Panel::Terminal => div().into_any_element(),
         };
-        div().size_full().flex().flex_col().child(body).into_any_element()
+        div().w_full().flex_1().min_h_0().flex().flex_col().child(body).into_any_element()
     }
 
     /// What hovering a tab says: an agent's name and branch, else the tab's name.

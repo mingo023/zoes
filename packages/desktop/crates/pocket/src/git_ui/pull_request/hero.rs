@@ -124,7 +124,7 @@ pub(super) fn wide_button(id: impl Into<ElementId>, label: impl Into<SharedStrin
 }
 
 impl PrSide {
-    /// The PR: its title and who opened it, its properties, the description, what to fix, and the way into its conversation.
+    /// The PR: its title and who opened it, its properties, the merge buttons, the description, what to fix, and the way into its conversation.
     pub(crate) fn pr_main(&self, tree: &str, pr: &Pr, repo: &Branch, cx: &mut Context<Self>) -> Div {
         let opened = match pr.state {
             PrState::Merged => "merged".to_string(),
@@ -159,6 +159,7 @@ impl PrSide {
             .child(div().mb(px(10.)).text_size(px(15.5)).line_height(px(20.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child(pr.title.clone()))
             .child(div().flex().items_center().gap(px(8.)).child(byline.flex_1()).child(self.pr_actions(cx)))
             .child(self.props(pr, repo, cx))
+            .children(self.merge_bar(tree, pr, cx))
             .child(self.description(pr, cx))
             .children(self.pr_callout(tree, pr, cx))
     }
@@ -320,7 +321,9 @@ impl PrSide {
 
     /// Every run; it fades in as it opens.
     fn checks_list(&self, pr: &Pr, cx: &mut Context<Self>) -> AnyElement {
-        let rows: Vec<AnyElement> = by_outcome(pr)
+        let runs = by_outcome(pr);
+        let last = runs.len().saturating_sub(1);
+        let rows: Vec<AnyElement> = runs
             .into_iter()
             .enumerate()
             .map(|(i, c)| {
@@ -340,6 +343,9 @@ impl PrSide {
                     .hover(|s| s.bg(FILL_1))
                     .active(|s| s.bg(FILL_3))
                     .when(i > 0, |d| d.border_t_1().border_color(SEPARATOR))
+                    // The list's overflow clip is square, so the end rows round their own hover fill, 1px inside the list's border.
+                    .when(i == 0, |d| d.rounded_t(px(11.)))
+                    .when(i == last, |d| d.rounded_b(px(11.)))
                     .child(run_glyph(("pr-check-spin", i), c.outcome))
                     .child(
                         div()
