@@ -320,7 +320,7 @@ pub(crate) fn merge_head(pr: &Pr) -> (&'static str, &'static str, Token, String)
 #[derive(Debug, Default, PartialEq)]
 pub(crate) struct Sent {
     head: String,
-    agent: String,
+    pub(crate) agent: String,
     /// The agent has been seen working since it was sent this.
     started: bool,
     pub(crate) threads: HashSet<String>,

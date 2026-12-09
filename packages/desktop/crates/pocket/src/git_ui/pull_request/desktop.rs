@@ -78,7 +78,8 @@ impl Desktop {
             PrEvent::Apply(thread) => self.apply_suggestion(thread.clone(), cx),
             PrEvent::Rerun(check) => self.rerun_check(check, cx),
             PrEvent::OpenSession => {
-                if let Some(agent) = self.chat_target(&self.chat_choices(cx), cx) {
+                let sent = self.shown_pr(cx).and_then(|(tree, pr)| self.pr.read(cx).track.fixing(&tree, pr)).map(|s| s.agent);
+                if let Some(agent) = sent.or_else(|| self.chat_target(&self.chat_choices(cx), cx)) {
                     self.focus_agent(&agent, window, cx);
                 }
             }
@@ -346,13 +347,13 @@ impl Desktop {
     pub(crate) fn apply_suggestion(&mut self, id: String, cx: &mut Context<Self>) {
         let Some((tree, pr)) = self.shown_pr(cx) else { return };
         let Some(git::Suggested { path, start, end, code, author }) = pr.threads.iter().find(|t| t.id == id).and_then(git::suggested) else { return };
-        let (dir, push_argv) = (tree.clone(), self.push_argv(cx));
+        let (dir, push_argv, head) = (tree.clone(), self.push_argv(cx), pr.head.clone());
         if !self.pr.update(cx, |p, cx| p.begin_gh(&tree, "Applying…", cx)) {
             return;
         }
         let message = format!("Apply suggestion from @{author}");
         let task = cx.background_executor().spawn(async move {
-            git::apply_suggestion(&hosts::runner_for(&dir), &dir, &path, start, end, &code)?;
+            git::apply_suggestion(&hosts::runner_for(&dir), &dir, &head, &path, start, end, &code)?;
             crate::util::run_login(&["git", "commit", "-q", "-F", "-", "--", &path], &dir, &message)?;
             push(&dir, &push_argv)
         });

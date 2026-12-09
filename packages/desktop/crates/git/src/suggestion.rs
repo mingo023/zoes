@@ -43,7 +43,9 @@ pub fn apply_lines(text: &str, start: u32, end: u32, with: &str) -> Option<Strin
     }
     let nl = if text.contains("\r\n") { "\r\n" } else { "\n" };
     let mut out: Vec<&str> = lines[..start - 1].to_vec();
-    out.extend(with.lines());
+    if !with.is_empty() {
+        out.extend(with.split('\n'));
+    }
     out.extend(&lines[end..]);
     let mut joined = out.join(nl);
     if text.ends_with('\n') && !joined.is_empty() {
@@ -52,19 +54,22 @@ pub fn apply_lines(text: &str, start: u32, end: u32, with: &str) -> Option<Strin
     Some(joined)
 }
 
-/// Writes `with` over lines `start` to `end` of `path` in the worktree at `cwd`, and stages only that. Refuses a file with changes of its own,
-/// so what is staged is the suggestion alone; the caller commits `path` and pushes.
-pub fn apply_suggestion(run: &Runner, cwd: &str, path: &str, start: u32, end: u32, with: &str) -> Result<(), String> {
+/// Writes `with` over lines `start` to `end` of `path` in the worktree at `cwd`, and stages only that. Refuses a worktree not at the PR's
+/// `head`, where the lines may sit elsewhere, and a file with changes of its own; the caller commits `path` and pushes.
+pub fn apply_suggestion(run: &Runner, cwd: &str, head: &str, path: &str, start: u32, end: u32, with: &str) -> Result<(), String> {
     let git = |args: &[&str], stdin: Option<&[u8]>| -> Result<Vec<u8>, String> {
         let argv: Vec<&str> = ["git", "-C", cwd].into_iter().chain(args.iter().copied()).collect();
         let out = run.exec("", &argv, stdin, TIMEOUT).map_err(|e| e.to_string())?;
         if out.success() { Ok(out.stdout) } else { Err(String::from_utf8_lossy(&out.stderr).trim().to_string()) }
     };
+    if String::from_utf8_lossy(&git(&["rev-parse", "HEAD"], None)?).trim() != head {
+        return Err("The worktree isn't at the PR's head. Pull or push first.".into());
+    }
     if !git(&["status", "--porcelain", "--", path], None)?.is_empty() {
         return Err(format!("{path} has changes of its own. Commit or stash them first."));
     }
-    let head = git(&["show", &format!("HEAD:{path}")], None)?;
-    let text = String::from_utf8(head).map_err(|_| format!("{path} isn't text."))?;
+    let at_head = git(&["show", &format!("HEAD:{path}")], None)?;
+    let text = String::from_utf8(at_head).map_err(|_| format!("{path} isn't text."))?;
     let changed = apply_lines(&text, start, end, with).ok_or_else(|| format!("{path} no longer has lines {start}–{end}."))?;
     let blob = git(&["hash-object", "-w", "--stdin"], Some(changed.as_bytes()))?;
     let staged = git(&["ls-files", "-s", "--", path], None)?;
@@ -104,6 +109,7 @@ mod tests {
         assert_eq!(apply_lines("a\r\nb\r\n", 2, 2, "B").as_deref(), Some("a\r\nB\r\n"));
         assert_eq!(apply_lines("a\nb\nc\n", 2, 3, "").as_deref(), Some("a\n"));
         assert_eq!(apply_lines("a\n", 1, 1, "").as_deref(), Some(""));
+        assert_eq!(apply_lines("a\nb\n", 1, 1, "x\n").as_deref(), Some("x\n\nb\n"));
     }
 
     #[test]
@@ -150,11 +156,28 @@ mod tests {
         dir
     }
 
+    fn head(dir: &std::path::Path) -> String {
+        let out = Command::new("git").arg("-C").arg(dir).args(["rev-parse", "HEAD"]).output().unwrap();
+        String::from_utf8_lossy(&out.stdout).trim().to_string()
+    }
+
+    #[test]
+    fn a_worktree_away_from_the_pr_head_is_left_alone() {
+        let dir = repo("moved");
+        let pr_head = head(&dir);
+        std::fs::write(dir.join("a.ts"), "zero\none\ntwo\nthree\n").unwrap();
+        assert!(Command::new("git").arg("-C").arg(&dir).args(["commit", "-qam", "local"]).status().unwrap().success());
+        let err = apply_suggestion(&Runner::Local, dir.to_str().unwrap(), &pr_head, "a.ts", 2, 2, "TWO").unwrap_err();
+        assert!(err.contains("PR's head"), "{err}");
+        assert_eq!(std::fs::read_to_string(dir.join("a.ts")).unwrap(), "zero\none\ntwo\nthree\n");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
     #[test]
     fn a_suggestion_is_written_and_staged_alone() {
         let dir = repo("apply");
         std::fs::write(dir.join("b.ts"), "keep, changed\n").unwrap();
-        apply_suggestion(&Runner::Local, dir.to_str().unwrap(), "a.ts", 2, 2, "TWO").unwrap();
+        apply_suggestion(&Runner::Local, dir.to_str().unwrap(), &head(&dir), "a.ts", 2, 2, "TWO").unwrap();
         assert_eq!(std::fs::read_to_string(dir.join("a.ts")).unwrap(), "one\nTWO\nthree\n");
         let staged = Command::new("git").arg("-C").arg(&dir).args(["diff", "--cached", "--name-only"]).output().unwrap();
         assert_eq!(String::from_utf8_lossy(&staged.stdout), "a.ts\n");
@@ -165,10 +188,10 @@ mod tests {
     fn a_file_with_changes_of_its_own_is_left_alone() {
         let dir = repo("dirty");
         std::fs::write(dir.join("a.ts"), "one\nmine\nthree\n").unwrap();
-        let err = apply_suggestion(&Runner::Local, dir.to_str().unwrap(), "a.ts", 2, 2, "TWO").unwrap_err();
+        let err = apply_suggestion(&Runner::Local, dir.to_str().unwrap(), &head(&dir), "a.ts", 2, 2, "TWO").unwrap_err();
         assert!(err.contains("changes of its own"), "{err}");
         assert_eq!(std::fs::read_to_string(dir.join("a.ts")).unwrap(), "one\nmine\nthree\n");
-        assert!(apply_suggestion(&Runner::Local, dir.to_str().unwrap(), "b.ts", 4, 4, "x").unwrap_err().contains("no longer has"));
+        assert!(apply_suggestion(&Runner::Local, dir.to_str().unwrap(), &head(&dir), "b.ts", 4, 4, "x").unwrap_err().contains("no longer has"));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -185,7 +208,7 @@ mod tests {
         assert!(Command::new("git").args(["init", "-q", "--bare"]).arg(&remote).status().unwrap().success());
         git(&["remote", "add", "origin", remote.to_str().unwrap()]);
         std::fs::write(dir.join("b.ts"), "keep, changed\n").unwrap();
-        apply_suggestion(&Runner::Local, dir.to_str().unwrap(), "a.ts", 2, 3, "TWO").unwrap();
+        apply_suggestion(&Runner::Local, dir.to_str().unwrap(), &head(&dir), "a.ts", 2, 3, "TWO").unwrap();
         git(&["commit", "-q", "-m", "Apply suggestion from @hoang", "--", "a.ts"]);
         git(&["push", "-q", "origin", "main"]);
         let pushed = Command::new("git").arg("-C").arg(&remote).args(["show", "--name-only", "--format=%s", "main"]).output().unwrap();
