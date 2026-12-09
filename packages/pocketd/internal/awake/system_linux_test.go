@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -206,10 +207,17 @@ func TestAKeeperOverAHelperThatDiesAtOnceRetriesWithoutAStorm(t *testing.T) {
 	}
 }
 
-// missKills makes kill miss, as a kill does a child stuck in the kernel, and kills the
-// children listed in pids for real at the end.
-func missKills(t *testing.T, pids string) {
-	killChild = func(*os.Process) error { return nil }
+// missKills makes kill miss, as a kill does a child stuck in the kernel, until hit is
+// called, and kills the children listed in pids for real at the end.
+func missKills(t *testing.T, pids string) (hit func()) {
+	var miss atomic.Bool
+	miss.Store(true)
+	killChild = func(p *os.Process) error {
+		if miss.Load() {
+			return nil
+		}
+		return p.Kill()
+	}
 	t.Cleanup(func() {
 		killChild = (*os.Process).Kill
 		raw, _ := os.ReadFile(pids)
@@ -218,6 +226,7 @@ func missKills(t *testing.T, pids string) {
 			syscall.Kill(pid, syscall.SIGKILL)
 		}
 	})
+	return func() { miss.Store(false) }
 }
 
 func TestLogindHoldReturnsWhenTheChildItKilledIsNeverReaped(t *testing.T) {
@@ -254,8 +263,115 @@ func TestLogindReleaseReturnsWhenTheChildItKilledIsNeverReaped(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "after its kill") {
 		t.Fatalf("err %v, want one saying the child wasn't reaped", err)
 	}
-	if err := s.Release(); err != nil {
-		t.Fatalf("a second release: %v", err)
+}
+
+// helpers lists the pids the stand-ins wrote to pids, oldest first.
+func helpers(t *testing.T, pids string) []int {
+	t.Helper()
+	raw, _ := os.ReadFile(pids)
+	var got []int
+	for _, f := range strings.Fields(string(raw)) {
+		pid, _ := strconv.Atoi(f)
+		got = append(got, pid)
+	}
+	return got
+}
+
+// A Release that gave up on its child keeps it: a later Release tries again, the Run that
+// follows (after a failed exec) starts no helper beside it, and once it goes the hold is taken anew.
+func TestLogindKeepsAChildItCouldntReapAndStartsNoOtherUntilItGoes(t *testing.T) {
+	quickly(t)
+	logs(t)
+	pids := filepath.Join(t.TempDir(), "pids")
+	// Granted, then ignores the closed stdin, so Release kills it.
+	s := fakeInhibit(t, `echo $$ >> `+pids+`; head -c 1; exec sleep 10`)
+	if err := s.Hold("pocketd test"); err != nil {
+		t.Fatal(err)
+	}
+	first := helpers(t, pids)[0]
+	hit := missKills(t, pids)
+	if err := s.Release(); err == nil {
+		t.Fatal("the release says the child it couldn't reap is gone")
+	}
+	if err := s.Release(); err == nil {
+		t.Fatalf("a second release says the child is gone; %d still runs", first)
+	}
+
+	held := make(chan bool, 4)
+	k := &Keeper{S: s, Enabled: func() bool { return true }, Linger: func() time.Duration { return time.Hour },
+		After: time.After, OnHeld: func(on bool) { held <- on }}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	kick := make(chan struct{}, 1)
+	kick <- struct{}{}
+	go func() { k.Run(ctx, kick, func() bool { return true }); close(done) }()
+	defer func() { cancel(); <-done }()
+	time.Sleep(time.Second)
+	if got := helpers(t, pids); len(got) != 1 {
+		t.Fatalf("helpers %v while the first still runs, want only %d", got, first)
+	}
+	select {
+	case on := <-held:
+		t.Fatalf("OnHeld %v while the first child still runs", on)
+	default:
+	}
+
+	hit()
+	syscall.Kill(first, syscall.SIGKILL)
+	select {
+	case on := <-held:
+		if !on {
+			t.Fatal("OnHeld false")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("no hold once the first child went")
+	}
+	if err := syscall.Kill(first, 0); err != syscall.ESRCH {
+		t.Fatalf("held again while %d is still there (kill 0: %v)", first, err)
+	}
+	if got := helpers(t, pids); len(got) != 2 {
+		t.Fatalf("helpers %v, want the first and one more", got)
+	}
+}
+
+func TestAKeeperWhoseReleaseGaveUpSaysTheHoldIsGoneOnceTheChildIs(t *testing.T) {
+	quickly(t)
+	logs(t)
+	pids := filepath.Join(t.TempDir(), "pids")
+	s := fakeInhibit(t, `echo $$ >> `+pids+`; head -c 1; exec sleep 10`)
+	var busy atomic.Bool
+	busy.Store(true)
+	held := make(chan bool, 4)
+	k := &Keeper{S: s, Enabled: func() bool { return true }, Linger: func() time.Duration { return 0 },
+		After: time.After, OnHeld: func(on bool) { held <- on }}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	kick := make(chan struct{}, 1)
+	kick <- struct{}{}
+	go func() { k.Run(ctx, kick, busy.Load); close(done) }()
+	defer func() { cancel(); <-done }()
+	if !<-held {
+		t.Fatal("the keeper didn't hold")
+	}
+
+	hit := missKills(t, pids)
+	busy.Store(false)
+	kick <- struct{}{}
+	select {
+	case on := <-held:
+		t.Fatalf("OnHeld %v while the child its release gave up on still runs", on)
+	case <-time.After(time.Second):
+	}
+
+	hit()
+	syscall.Kill(helpers(t, pids)[0], syscall.SIGKILL)
+	select {
+	case on := <-held:
+		if on {
+			t.Fatal("OnHeld true")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the hold still shows as kept after its child went")
 	}
 }
 

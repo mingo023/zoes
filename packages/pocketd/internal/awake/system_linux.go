@@ -37,25 +37,38 @@ func answers(path string) bool {
 // Logind holds a block inhibitor through systemd-inhibit running cat. cat exits
 // when its stdin closes, so logind drops the inhibitor on Release or if pocketd dies.
 type Logind struct {
-	Path     string
-	in       io.WriteCloser
-	proc     *os.Process
-	done     chan struct{} // closed once the child has exited
-	released chan struct{} // closed by Release, so the child's exit isn't reported as lost
-	lost     chan struct{}
-	mu       sync.Mutex // orders the reaper's loss report against Release closing released
-	warned   bool
+	Path   string
+	h      *helper // its one child: held, or let go but not reaped yet
+	lost   chan struct{}
+	mu     sync.Mutex // orders a reaper's loss report against a caller letting its child go
+	warned bool
 }
 
-// Lost receives when the child dies while held, so the Keeper stops reporting a hold.
+// helper is one systemd-inhibit child.
+type helper struct {
+	in       io.WriteCloser
+	proc     *os.Process
+	done     chan struct{} // closed once the child is reaped
+	quiet    bool          // under Logind.mu: a caller is waiting on its exit, so the exit isn't reported on Lost
+	unreaped bool          // let go, but not reaped when last waited on
+}
+
+// Lost receives when the child exits with no caller waiting on it: it died while held,
+// or a Release had given up on it. Either way the Keeper's view is stale.
 func (s *Logind) Lost() <-chan struct{} { return s.lost }
 
 // Hold blocks sleep and idle. polkit lets a process outside an active local session
 // (a lingering user service with nobody at the console) block idle only, so Hold
 // falls back to that and says so once.
 func (s *Logind) Hold(reason string) error {
-	if s.done != nil {
-		return nil
+	if s.h != nil {
+		if !s.h.unreaped {
+			return nil
+		}
+		// One let go before isn't reaped yet: none starts beside it until it is.
+		if err := s.let(0); err != nil {
+			return err
+		}
 	}
 	err := s.start("sleep:idle", reason)
 	if err == nil {
@@ -101,49 +114,63 @@ func (s *Logind) start(what, reason string) error {
 		why := cmp.Or(strings.TrimSpace(stderr.String()), err.Error())
 		return fmt.Errorf("systemd-inhibit --what=%s: %s (%v)", what, why, exit)
 	}
-	done, released := make(chan struct{}), make(chan struct{})
+	h := &helper{in: in, proc: cmd.Process, done: make(chan struct{})}
 	go func() {
 		cmd.Wait() // only reaps: once the child is gone, so is the inhibitor
-		close(done)
+		close(h.done)
 		s.mu.Lock()
 		defer s.mu.Unlock()
-		select {
-		case <-released:
-		default:
+		if !h.quiet {
 			select {
 			case s.lost <- struct{}{}:
 			default:
 			}
 		}
 	}()
-	s.in, s.proc, s.done, s.released = in, cmd.Process, done, released
+	s.h = h
 	return nil
 }
 
 // Release closes cat's stdin, which ends it and so the inhibitor. A child that is
-// stopped or ignores EOF gets answerWithin, then is killed (see kill).
+// stopped or ignores EOF gets answerWithin, then is killed (see let).
 func (s *Logind) Release() error {
-	if s.done == nil {
+	if s.h == nil {
 		return nil
 	}
+	return s.let(answerWithin)
+}
+
+// let ends s's child: it closes cat's stdin, waits up to grace, then kills it (see kill).
+// Once the child is reaped, s owns none. One that isn't stays s's: no other starts, the
+// next Hold or Release tries again, and its reaper reports its exit on Lost.
+func (s *Logind) let(grace time.Duration) error {
+	h := s.h
 	s.mu.Lock()
-	close(s.released)
+	h.quiet = true
 	s.mu.Unlock()
-	s.in.Close()
+	h.in.Close()
 	var err error
 	select {
-	case <-s.done:
-	case <-time.After(answerWithin):
-		err = kill(s.proc, s.done)
+	case <-h.done:
+	case <-time.After(grace):
+		err = kill(h.proc, h.done)
 	}
-	s.in, s.proc, s.done, s.released = nil, nil, nil, nil
-	// A loss of the hold just let go is moot, and the next Run must not drop its new hold
-	// over it. After released is closed under mu, the reaper can't send one any more.
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	select {
-	case <-s.lost:
+	case <-h.done:
+		s.h = nil
+		// A loss of the hold just let go is moot, and the next Run must not drop its new hold
+		// over it. With quiet set under mu, the reaper can't send one any more.
+		select {
+		case <-s.lost:
+		default:
+		}
+		return nil
 	default:
+		h.quiet, h.unreaped = false, true
+		return err
 	}
-	return err
 }
 
 // killChild is (*os.Process).Kill; a test swaps in one that misses, like a kill of a child stuck in the kernel.
