@@ -29,7 +29,10 @@ type IOKit struct {
 	held bool
 }
 
-func (s *IOKit) Hold(_ context.Context, reason string) error {
+func (s *IOKit) Hold(ctx context.Context, reason string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if s.held {
 		return nil
 	}

@@ -7,7 +7,9 @@ import (
 	"time"
 )
 
-// A Sleeper's Hold gives up once ctx is done, and leaves nothing new held.
+// Hold gives up once ctx is done and leaves nothing new held. Release is
+// idempotent and also cleans any partial ownership left by a failed Hold.
+// Runs using one Keeper are serial.
 type Sleeper interface {
 	Hold(ctx context.Context, reason string) error
 	Release() error
