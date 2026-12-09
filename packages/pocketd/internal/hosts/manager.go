@@ -26,10 +26,6 @@ var (
 
 const wakeCheckEvery = 5 * time.Second
 
-// refusedRetryAfter is how long after a host refused the key RetryRefused may try it again: sshd's PerSourcePenalties
-// adds 5s for each refusal and shuts this machine out past 15s, and the penalty wears off in real time.
-const refusedRetryAfter = 10 * time.Second
-
 type Entry struct {
 	Host
 	Socket string
@@ -62,7 +58,7 @@ type Manager struct {
 	remotes   map[string]*remote
 	last      map[string]*remote
 	summaries map[string]proto.AgentSummary
-	refusedAt map[string]time.Time
+	refusals  map[string]*refusal
 }
 
 func Open(db *sql.DB, paths Paths, env func() []string, version, name string) (*Manager, error) {
@@ -72,7 +68,7 @@ func Open(db *sql.DB, paths Paths, env func() []string, version, name string) (*
 	}
 	m := &Manager{db: db, paths: paths, env: env, version: version, name: name, hosts: saved,
 		links: map[string]Link{}, sups: map[string]*supervisor{}, installs: map[string]bool{}, work: map[string]*work{}, changed: make(chan struct{}),
-		remotes: map[string]*remote{}, last: map[string]*remote{}, summaries: map[string]proto.AgentSummary{}, refusedAt: map[string]time.Time{}}
+		remotes: map[string]*remote{}, last: map[string]*remote{}, summaries: map[string]proto.AgentSummary{}, refusals: map[string]*refusal{}}
 	for _, h := range saved {
 		m.links[h.ID] = Link{State: StateConnecting}
 	}
@@ -121,21 +117,54 @@ func (m *Manager) retryWaiting() {
 	}
 }
 
-// RetryRefused retries each host that refused the key: a key with a passphrase reaches ssh-agent only after login,
-// which can be long after pocketd first tried it.
+// refusal is a host's run of refused keys since it was last online.
+type refusal struct {
+	at    time.Time
+	n     int
+	later *time.Timer
+}
+
+// wait is how long after the last refusal RetryRefused may try again. sshd's PerSourcePenalties adds 5s a refusal and
+// shuts this machine out past 15s; fail2ban's sshd jail bans after 5 failures in 10 minutes. 10s, then 4 times longer
+// each time up to 640s, keeps any 10 minutes to 4 refusals.
+func (r *refusal) wait() time.Duration { return 10 * time.Second << (2 * min(r.n-1, 3)) }
+
+// RetryRefused retries each host that refused the key, or once its wait is over: a key with a passphrase reaches
+// ssh-agent only after login, which can be long after pocketd first tried it.
 func (m *Manager) RetryRefused() { m.retryRefused(time.Now()) }
 
 func (m *Manager) retryRefused(now time.Time) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for id, s := range m.sups {
-		if refused(m.links[id]) && now.Sub(m.refusedAt[id]) >= refusedRetryAfter {
+		r := m.refusals[id]
+		if r == nil || !refused(m.links[id]) {
+			continue
+		}
+		// Round(0) drops the monotonic reading, which stands still while the machine sleeps.
+		switch wait := r.wait() - now.Round(0).Sub(r.at.Round(0)); {
+		case wait <= 0:
 			s.retry()
+		case r.later == nil:
+			r.later = time.AfterFunc(wait, func() {
+				m.mu.Lock()
+				r.later = nil
+				m.mu.Unlock()
+				m.RetryRefused()
+			})
 		}
 	}
 }
 
 func refused(l Link) bool { return l.State == StateFailed && l.Failure == FailAuth }
+
+// m.mu is held.
+func (m *Manager) forgetRefusals(id string) {
+	if r := m.refusals[id]; r != nil && r.later != nil {
+		r.later.Stop()
+	}
+	delete(m.refusals, id)
+}
 
 func (m *Manager) List() []Entry {
 	m.mu.Lock()
@@ -247,7 +276,7 @@ func (m *Manager) Remove(id string, uninstall bool) error {
 	m.hosts = list
 	delete(m.sups, id)
 	delete(m.links, id)
-	delete(m.refusedAt, id)
+	m.forgetRefusals(id)
 	_, done := m.begin(id)
 	m.work[id].removed = true
 	m.work[id].cancel()
@@ -367,8 +396,17 @@ func (m *Manager) report(s *supervisor, l Link) {
 		return
 	}
 	m.follow(s.id, l)
-	if refused(l) {
-		m.refusedAt[s.id] = time.Now()
+	switch {
+	case refused(l) && !refused(m.links[s.id]):
+		r := m.refusals[s.id]
+		if r == nil {
+			r = &refusal{}
+			m.refusals[s.id] = r
+		}
+		r.at = time.Now()
+		r.n++
+	case l.State == StateOnline:
+		m.forgetRefusals(s.id)
 	}
 	if m.links[s.id] != l {
 		m.links[s.id] = l

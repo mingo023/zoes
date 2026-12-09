@@ -298,7 +298,7 @@ func TestAHostWaitingOutABackoffRetriesWhenTheClockJumpsPastASleep(t *testing.T)
 	}
 }
 
-func TestAHostThatRefusedTheKeyRetriesOnlyOnceTheRefusalIsOldEnough(t *testing.T) {
+func TestAHostThatRefusedTheKeyRetriesOnceItsWaitIsOverAndNotBefore(t *testing.T) {
 	t0 := time.Now()
 	m := &Manager{
 		links: map[string]Link{
@@ -311,17 +311,43 @@ func TestAHostThatRefusedTheKeyRetriesOnlyOnceTheRefusalIsOldEnough(t *testing.T
 			"unknown": {events: make(chan event, 16)},
 			"down":    {events: make(chan event, 16)},
 		},
-		refusedAt: map[string]time.Time{"refused": t0, "unknown": t0, "down": t0},
+		refusals: map[string]*refusal{"refused": {at: t0, n: 1}, "unknown": {at: t0, n: 1}, "down": {at: t0, n: 1}},
 	}
-	m.retryRefused(t0.Add(refusedRetryAfter - time.Millisecond))
+	m.retryRefused(t0.Add(time.Second))
 	if n := len(m.sups["refused"].events); n != 0 {
 		t.Fatalf("a host retried %d times right after it refused the key", n)
 	}
-	m.retryRefused(t0.Add(refusedRetryAfter))
+	later := m.refusals["refused"].later
+	if later == nil {
+		t.Fatal("a hello too soon after the refusal left nothing to retry it later")
+	}
+	later.Stop()
+	m.refusals["refused"].later = nil
+	m.retryRefused(t0.Add(10 * time.Second))
 	if n := len(m.sups["refused"].events); n != 1 {
-		t.Errorf("a host retried %d times once its refusal was old enough, not once", n)
+		t.Errorf("a host retried %d times once its wait was over, not once", n)
 	}
 	if n := len(m.sups["unknown"].events) + len(m.sups["down"].events); n != 0 {
 		t.Errorf("hosts that didn't refuse the key retried %d times", n)
+	}
+}
+
+func TestEachRefusalInARowWaitsLongerSoTenMinutesHoldAtMostFour(t *testing.T) {
+	var at time.Duration
+	var times []time.Duration
+	for r := (refusal{n: 1}); r.n <= 12; r.n++ {
+		times = append(times, at)
+		at += r.wait()
+	}
+	for i, start := range times {
+		in := 0
+		for _, next := range times[i:] {
+			if next-start < 10*time.Minute {
+				in++
+			}
+		}
+		if in > 4 {
+			t.Fatalf("%d refusals within 10 minutes of %v: %v", in, start, times)
+		}
 	}
 }
