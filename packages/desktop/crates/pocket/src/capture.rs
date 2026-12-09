@@ -45,7 +45,7 @@ const RICH_FILE: &str = "/repo/docs/Parser notes.pdf";
 /// The team `.ui-review/fixture/fixture.ts` runs on app-android with FIXTURE_BOTS.
 const BOTS_TEAM: &str = "team-android";
 
-const STEPS: [(&str, Step); 449] = [
+const STEPS: [(&str, Step); 450] = [
     ("session", session),
     ("chat", chat_session),
     ("delegate", |d, window, cx| {
@@ -500,6 +500,10 @@ const STEPS: [(&str, Step); 449] = [
     ("explore", |d, _, cx| {
         d.show_panel(workspace::Panel::Files, cx);
         d.refresh_git(cx);
+    }),
+    ("explore-search", |d, window, cx| {
+        let explorer = d.explorer.clone();
+        explorer.update(cx, |e, cx| e.open_search(window, cx));
     }),
     ("tree-menu", |d, window, cx| {
         let Some(root) = d.explore_root(cx).map(PathBuf::from) else { return };
