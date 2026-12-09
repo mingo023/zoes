@@ -349,17 +349,7 @@ func serve(sock, handed string) error {
 	d.OnRestore = func(id string, ok bool, ms int64, outcome, reason string) {
 		evs.Emit(events.Event{Kind: "restore", Agent: id, OK: &ok, MS: ms, Outcome: outcome, Reason: reason})
 	}
-	// The keeper lets go before the exec: on Linux its systemd-inhibit child would outlive it as a zombie the
-	// new image never reaps. The new image takes the hold again at its first kick.
-	handover := func() { o.handover(); stopKeeper() }
-	resume := func() {
-		o.engine.Resume()
-		stopKeeper = keep(ctx, keeper, kick, d.Agents.Busy)
-		select {
-		case kick <- struct{}{}:
-		default:
-		}
-	}
+	handover, resume := overExec(ctx, keeper, kick, d.Agents.Busy, stopKeeper, o.handover, o.engine.Resume)
 	up := &upgrader{exe: exe, home: home, d: d, lock: held, starting: l.Starting, evs: evs, mon: mon, handover: handover, resume: resume, mcp: o.ln}
 	// Taken before restoring, so a binary swapped meanwhile still counts as a change.
 	var watch *selfWatch
@@ -716,6 +706,21 @@ func keep(ctx context.Context, k *awake.Keeper, kick <-chan struct{}, busy func(
 	return func() {
 		cancel()
 		<-done
+	}
+}
+
+// overExec adds the keeper, run until stop, to an upgrade's handover and resume. It lets go
+// before the exec: on Linux its systemd-inhibit child would outlive it as a zombie the new
+// image never reaps, and the new image takes the hold again at its first kick. If the exec
+// fails, resume runs it again and kicks it.
+func overExec(ctx context.Context, k *awake.Keeper, kick chan struct{}, busy func() bool, stop, handover, resume func()) (func(), func()) {
+	return func() { handover(); stop() }, func() {
+		resume()
+		stop = keep(ctx, k, kick, busy)
+		select {
+		case kick <- struct{}{}:
+		default:
+		}
 	}
 }
 
