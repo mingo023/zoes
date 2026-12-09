@@ -1,6 +1,7 @@
 pub(super) const PAIR_CAP: &str = "pair.v1";
 pub(super) const OPEN_CAP: &str = "open.v1";
 pub(super) const NAMES_CAP: &str = "names.v1";
+pub(super) const RETITLE_CAP: &str = "retitle.v1";
 pub(super) const AUTOMATIONS_CAP: &str = "automations.v1";
 pub(super) const BOARD_CAP: &str = "board.v1";
 pub(super) const BOARD_RUN_CAP: &str = "board-run.v1";
@@ -32,6 +33,7 @@ pub(super) const CAPS: [&str; 31] = [
     "host.v1",
     OPEN_CAP,
     NAMES_CAP,
+    RETITLE_CAP,
     AUTOMATIONS_CAP,
     BOARD_CAP,
     BOARD_RUN_CAP,
