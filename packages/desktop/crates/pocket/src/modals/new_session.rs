@@ -1123,10 +1123,7 @@ impl Desktop {
         }
         self.close_menus(cx);
         self.screen = Screen::Sessions;
-        self.new_form.update(cx, |f, cx| {
-            f.set_shown(true, cx);
-            f.here = None;
-        });
+        self.new_form.update(cx, |f, cx| f.set_shown(true, cx));
         self.reset_new_form(prompt, worktree, window, cx);
         cx.notify();
     }
