@@ -375,6 +375,65 @@ func TestAKeeperWhoseReleaseGaveUpSaysTheHoldIsGoneOnceTheChildIs(t *testing.T) 
 	}
 }
 
+// A Run stopped (for an exec) while its child can't be reaped leaves the hold with that child.
+// The Run that follows (the exec failed) starts no other beside it, and when it goes, says the
+// hold is gone once before taking it again.
+func TestARunAfterOneThatCouldntLetGoSaysTheHoldIsGoneOnceBeforeTakingItAgain(t *testing.T) {
+	quickly(t)
+	logs(t)
+	pids := filepath.Join(t.TempDir(), "pids")
+	s := fakeInhibit(t, `echo $$ >> `+pids+`; head -c 1; exec sleep 10`)
+	held := make(chan bool, 8)
+	k := &Keeper{S: s, Enabled: func() bool { return true }, Linger: func() time.Duration { return time.Hour },
+		After: time.After, OnHeld: func(on bool) { held <- on }}
+	kick := make(chan struct{}, 1)
+	run := func() (stop func()) {
+		ctx, cancel := context.WithCancel(context.Background())
+		done := make(chan struct{})
+		go func() { k.Run(ctx, kick, func() bool { return true }); close(done) }()
+		return func() { cancel(); <-done }
+	}
+	stop := run()
+	kick <- struct{}{}
+	if !<-held {
+		t.Fatal("the keeper didn't hold")
+	}
+	hit := missKills(t, pids)
+	stop()
+	stop = run()
+	defer func() { stop() }()
+	kick <- struct{}{}
+	time.Sleep(500 * time.Millisecond)
+	first := helpers(t, pids)[0]
+	if got := helpers(t, pids); len(got) != 1 {
+		t.Fatalf("helpers %v while the first still runs, want only %d", got, first)
+	}
+	select {
+	case on := <-held:
+		t.Fatalf("OnHeld %v while the first child still runs", on)
+	default:
+	}
+
+	hit()
+	syscall.Kill(first, syscall.SIGKILL)
+	for _, want := range []bool{false, true} {
+		select {
+		case on := <-held:
+			if on != want {
+				t.Fatalf("OnHeld %v, want %v", on, want)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatalf("no OnHeld %v", want)
+		}
+	}
+	if err := syscall.Kill(first, 0); err != syscall.ESRCH {
+		t.Fatalf("held again while %d is still there (kill 0: %v)", first, err)
+	}
+	if got := helpers(t, pids); len(got) != 2 {
+		t.Fatalf("helpers %v, want the first and one more", got)
+	}
+}
+
 // A Run stopped just as its helper dies takes ctx.Done and releases without reading
 // Lost; the Run that follows (after a failed exec) must keep the hold it takes.
 func TestALossAsTheKeeperStopsDoesntDropTheNextRunsHold(t *testing.T) {

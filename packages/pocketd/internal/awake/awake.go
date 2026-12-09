@@ -18,6 +18,7 @@ type Keeper struct {
 	Linger  func() time.Duration
 	After   func(time.Duration) <-chan time.Time
 	OnHeld  func(bool)
+	held    bool // what OnHeld last said, kept across Runs: one stopped may not have let go
 }
 
 // A lost hold is taken again after retryFirst, doubling up to retryMost while it keeps
@@ -33,7 +34,6 @@ const retryFirst, retryMost = time.Second, time.Minute
 // nothing busy) drops it and starts the backoff over, as does stopping Run. Only a kick whose
 // Hold failed keeps it.
 func (k *Keeper) Run(ctx context.Context, kick <-chan struct{}, busy func() bool) {
-	held := false
 	var linger, retry <-chan time.Time
 	wait := retryFirst
 	var lost <-chan struct{}
@@ -41,7 +41,7 @@ func (k *Keeper) Run(ctx context.Context, kick <-chan struct{}, busy func() bool
 		lost = l.Lost()
 	}
 	set := func(on bool) {
-		if on == held {
+		if on == k.held {
 			return
 		}
 		var err error
@@ -54,7 +54,7 @@ func (k *Keeper) Run(ctx context.Context, kick <-chan struct{}, busy func() bool
 			log.Printf("keep awake: %v", err)
 			return
 		}
-		held = on
+		k.held = on
 		if k.OnHeld != nil {
 			k.OnHeld(on)
 		}
@@ -71,7 +71,7 @@ func (k *Keeper) Run(ctx context.Context, kick <-chan struct{}, busy func() bool
 			set(true)
 			return true
 		}
-		if held && linger == nil {
+		if k.held && linger == nil {
 			linger = k.After(k.Linger())
 		}
 		return false
@@ -82,7 +82,7 @@ func (k *Keeper) Run(ctx context.Context, kick <-chan struct{}, busy func() bool
 		if !wanted {
 			wait = retryFirst
 		}
-		if held || !wanted {
+		if k.held || !wanted {
 			retry = nil
 		}
 	}
