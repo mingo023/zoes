@@ -33,17 +33,18 @@ const retryFirst, retryMost = time.Second, time.Minute
 // the hold gone and checks again after a backoff. A kick still checks at once. One that takes the
 // hold back drops the pending retry; one after which nothing wants a hold (keeping awake off, or
 // nothing busy) drops it and starts the backoff over, as does stopping Run. Only a kick whose
-// Hold failed keeps it. Stopping Run also ends a Hold in progress.
-func (k *Keeper) Run(ctx context.Context, kick <-chan struct{}, busy func() bool) {
+// Hold failed keeps it. Stopping Run also ends a Hold in progress, and returns what Release says:
+// an error means S may still own a child, which an exec would leave unreaped.
+func (k *Keeper) Run(ctx context.Context, kick <-chan struct{}, busy func() bool) error {
 	var linger, retry <-chan time.Time
 	wait := retryFirst
 	var lost <-chan struct{}
 	if l, ok := k.S.(interface{ Lost() <-chan struct{} }); ok {
 		lost = l.Lost()
 	}
-	set := func(on bool) {
+	set := func(on bool) error {
 		if on == k.held {
-			return
+			return nil
 		}
 		var err error
 		if on {
@@ -53,12 +54,13 @@ func (k *Keeper) Run(ctx context.Context, kick <-chan struct{}, busy func() bool
 		}
 		if err != nil {
 			log.Printf("keep awake: %v", err)
-			return
+			return err
 		}
 		k.held = on
 		if k.OnHeld != nil {
 			k.OnHeld(on)
 		}
+		return nil
 	}
 	// check takes or lets go of the hold as the settings and busy() say, and reports whether one is wanted.
 	check := func() bool {
@@ -90,8 +92,10 @@ func (k *Keeper) Run(ctx context.Context, kick <-chan struct{}, busy func() bool
 	for {
 		select {
 		case <-ctx.Done():
-			set(false)
-			return
+			if !k.held {
+				return k.S.Release() // a Hold given up on may still own a child not reaped yet
+			}
+			return set(false)
 		case <-kick:
 			settle(check())
 		case <-lost:

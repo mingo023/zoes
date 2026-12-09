@@ -612,3 +612,24 @@ func TestAHoldCancelledBesideAChildNotReapedYetStartsNone(t *testing.T) {
 		t.Fatalf("helpers %v, want none started once cancelled", got)
 	}
 }
+
+// A Keeper whose Hold gave up on a child it couldn't reap holds nothing, but still owns that
+// child: stopping it says so, so an upgrade doesn't exec over it.
+func TestStoppingAKeeperSaysSoWhileAChildItGaveUpOnIsntReaped(t *testing.T) {
+	quickly(t)
+	logs(t)
+	pids := filepath.Join(t.TempDir(), "pids")
+	s := fakeInhibit(t, `echo $$ >> `+pids+`; exec sleep 10`)
+	missKills(t, pids)
+	k := &Keeper{S: s, Enabled: func() bool { return true }, Linger: func() time.Duration { return time.Hour }, After: time.After}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	kick := make(chan struct{})
+	go func() { done <- k.Run(ctx, kick, func() bool { return true }) }()
+	kick <- struct{}{}
+	kick <- struct{}{} // taken only once the Hold over the first kick has given up
+	cancel()
+	if err := <-done; err == nil || !strings.Contains(err.Error(), "not gone") {
+		t.Fatalf("stopped with err %v, want one saying the child isn't reaped", err)
+	}
+}

@@ -695,26 +695,24 @@ func watchTailnet(ctx context.Context, phones func() *reach.Listener, mon *host.
 	}
 }
 
-// keep runs k until stop, which returns once k has released its hold.
-func keep(ctx context.Context, k *awake.Keeper, kick <-chan struct{}, busy func() bool) (stop func()) {
+// keep runs k until stop, which returns once k has released its hold, with Run's error.
+func keep(ctx context.Context, k *awake.Keeper, kick <-chan struct{}, busy func() bool) (stop func() error) {
 	ctx, cancel := context.WithCancel(ctx)
-	done := make(chan struct{})
-	go func() {
-		k.Run(ctx, kick, busy)
-		close(done)
-	}()
-	return func() {
+	done := make(chan error, 1)
+	go func() { done <- k.Run(ctx, kick, busy) }()
+	return func() error {
 		cancel()
-		<-done
+		return <-done
 	}
 }
 
 // overExec adds the keeper, run until stop, to an upgrade's handover and resume. It lets go
 // before the exec: on Linux its systemd-inhibit child would outlive it as a zombie the new
 // image never reaps, and the new image takes the hold again at its first kick. If the exec
-// fails, resume runs it again and kicks it.
-func overExec(ctx context.Context, k *awake.Keeper, kick chan struct{}, busy func() bool, stop, handover, resume func()) (func(), func()) {
-	return func() { handover(); stop() }, func() {
+// fails, or the keeper couldn't let go and the upgrade stops before the exec, resume runs it
+// again and kicks it; it starts from any hold it couldn't let go.
+func overExec(ctx context.Context, k *awake.Keeper, kick chan struct{}, busy func() bool, stop func() error, handover, resume func()) (func() error, func()) {
+	return func() error { handover(); return stop() }, func() {
 		resume()
 		stop = keep(ctx, k, kick, busy)
 		select {
