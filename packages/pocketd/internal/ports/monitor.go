@@ -63,7 +63,7 @@ func same(a, b proto.Port) bool {
 	return a.Pid == b.Pid && a.Port == b.Port && a.Address == b.Address && a.TerminalID == b.TerminalID && a.StartedAt == b.StartedAt && a.Cwd == b.Cwd
 }
 
-// Run scans until ctx ends.
+// Run scans until ctx ends, while anyone follows the ports; a ports.list scans for itself.
 func (m *Monitor) Run(ctx context.Context) {
 	t := time.NewTicker(every)
 	defer t.Stop()
@@ -72,7 +72,9 @@ func (m *Monitor) Run(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-t.C:
-			m.List()
+			if m.hub.Len() > 0 {
+				m.List()
+			}
 		}
 	}
 }
@@ -93,8 +95,9 @@ func (m *Monitor) Stop(pid int) bool {
 	return true
 }
 
-// reach is the listener pid's process group. A Terminal's own group also holds what the listener never started, such
-// as an agent's other commands, so there it is only pid and its descendants.
+// reach is the listener pid's process group, when the group is only the listener, what it started and what started it.
+// A group that also holds anything else, as a Terminal's own group or an agent running its commands in its own group
+// does, is shared, so there it is only pid and its descendants.
 func reach(pid, pgid int, procs []proc.Entry, roots map[int]string) []int {
 	table := map[int]proc.Entry{}
 	for _, p := range procs {
@@ -103,10 +106,20 @@ func reach(pid, pgid int, procs []proc.Entry, roots map[int]string) []int {
 			table[p.Pid] = p
 		}
 	}
-	if _, shared := roots[pgid]; shared && pid != pgid {
-		return slices.Sorted(maps.Keys(owned(table, map[int]string{pid: ""})))
+	mine := owned(table, map[int]string{pid: ""})
+	above := map[int]bool{}
+	for p, n := table[pid].Ppid, 0; p > 1 && n < len(table); p, n = table[p].Ppid, n+1 {
+		above[p] = true
 	}
 	maps.DeleteFunc(table, func(_ int, p proc.Entry) bool { return p.Pgrp != pgid })
+	_, root := roots[pgid]
+	others := slices.ContainsFunc(slices.Collect(maps.Keys(table)), func(p int) bool {
+		_, in := mine[p]
+		return !in && !above[p]
+	})
+	if root && pid != pgid || others {
+		return slices.Sorted(maps.Keys(mine))
+	}
 	return slices.Sorted(maps.Keys(table))
 }
 

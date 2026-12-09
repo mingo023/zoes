@@ -76,6 +76,15 @@ func TestAStopInTheTerminalsOwnGroupReachesOnlyTheListenerAndItsDescendants(t *t
 	}
 }
 
+func TestAStopInAGroupHoldingWhatTheListenerDidNotStartReachesOnlyItsOwnTree(t *testing.T) {
+	roots := map[int]string{10: "t1"}
+	procs := []proc.Entry{{Pid: 10, Ppid: 1, Pgrp: 10}, {Pid: 30, Ppid: 10, Pgrp: 30}, {Pid: 31, Ppid: 30, Pgrp: 30}, {Pid: 32, Ppid: 31, Pgrp: 30},
+		{Pid: 33, Ppid: 30, Pgrp: 30}}
+	if got := reach(31, 30, procs, roots); !slices.Equal(got, []int{31, 32}) {
+		t.Fatalf("beside the agent that ran it: %v", got)
+	}
+}
+
 func TestAStopLeavesZombiesOutOfReach(t *testing.T) {
 	roots := map[int]string{10: "t1"}
 	procs := []proc.Entry{{Pid: 10, Ppid: 1, Pgrp: 10}, {Pid: 11, Ppid: 10, Pgrp: 10}, {Pid: 12, Ppid: 11, Pgrp: 10, Zombie: true},
