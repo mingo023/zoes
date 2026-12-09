@@ -44,7 +44,7 @@ fn offers_fork(s: &Summary, observe: bool, prefs: &Agents, offered: bool) -> boo
         && !prefs.args(&s.provider, Args::Fork).is_empty()
 }
 
-/// The session a tree's title is named again from: the one the user started that ran last.
+/// The session a tree's title is named again from: the one that ran last, other than those another session delegated to.
 fn retitle_source(cards: &[Card]) -> Option<String> {
     cards.iter().filter(|c| !c.child).max_by_key(|c| c.at).map(|c| c.id.clone())
 }

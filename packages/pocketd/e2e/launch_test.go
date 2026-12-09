@@ -251,3 +251,28 @@ func TestRegeneratingATitleRenamesTheLocalItRunsIn(t *testing.T) {
 		func(m Message) bool { return m.Type == "local.list" && strings.Contains(m.Raw, `"name":"Say hello"`) },
 		func(m Message) bool { return m.Type == "ack" && m.ID == "rt" })
 }
+
+func TestAPhoneThatCantRenameTheWorktreeRegeneratesOnlyTheSessionsTitle(t *testing.T) {
+	h := Start(t, launchReady(""))
+	o := h.Owner("names.v1")
+	o.WaitFor("the names snapshot", func(m Message) bool { return m.Type == "worktree.names" })
+	create(o, "r1", inRepo(h, map[string]any{"checkout": map[string]any{"new": map[string]any{"name": "from-phone"}}, "prompt": "hello"}))
+	c := reply(o, "agent.creating", "error")
+	done := reply(o, "agent.created", "error")
+	if done.Type != "agent.created" {
+		t.Fatalf("got %s", done.Raw)
+	}
+	h.WaitScreen(c.TerminalID, "echo: hello")
+	o.Send(map[string]any{"type": "worktree.rename", "id": "n", "path": c.Cwd, "title": "Mine"})
+	o.WaitFor("the user's name", func(m Message) bool { return m.Type == "worktree.names" && m.Names[c.Cwd] == "Mine" })
+	p := h.Paired("names.v1")
+	p.Send(map[string]any{"type": "agent.retitle", "id": "rt", "agentId": done.AgentID})
+	p.WaitAll("the session's new name and the ack",
+		func(m Message) bool { return m.Type == "agent.update" && m.Agent.Title == "Say hello" },
+		func(m Message) bool { return m.Type == "ack" && m.ID == "rt" })
+	o.Send(map[string]any{"type": "worktree.rename", "id": "n2", "path": h.Repo, "title": "Probe"})
+	later := o.WaitFor("a later names snapshot", func(m Message) bool { return m.Type == "worktree.names" && m.Names[h.Repo] == "Probe" })
+	if got := later.Names[c.Cwd]; got != "Mine" {
+		t.Fatalf("worktree renamed to %q", got)
+	}
+}

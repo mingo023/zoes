@@ -232,12 +232,13 @@ func (l *Launcher) Retitle(a *agent.Agent) (string, error) {
 
 const recentPrompts = 3
 
-// recent is the session's own last few prompts, oldest first and within
+// recent is the user's own last few prompts, oldest first and within
 // naming.MaxPrompt so its clip keeps the newest, and its last reply.
 func recent(items []proto.Item) (prompt, reply string) {
 	var prompts []string
 	size := 0
-	for i := len(items) - 1; i >= 0 && len(prompts) < recentPrompts; i-- {
+	full := false
+	for i := len(items) - 1; i >= 0 && (!full || reply == ""); i-- {
 		it := items[i]
 		if it.ParentToolUseID != "" || it.Text == "" {
 			continue
@@ -245,13 +246,15 @@ func recent(items []proto.Item) (prompt, reply string) {
 		if it.Kind == "assistant" && reply == "" {
 			reply = it.Text
 		}
-		if it.Kind != "user" || it.Origin == "wake" {
+		if it.Kind != "user" || it.Origin != "" || full {
 			continue
 		}
 		if size += utf8.RuneCountInString(it.Text) + 2; size > naming.MaxPrompt && len(prompts) > 0 {
-			break
+			full = true
+			continue
 		}
 		prompts = append(prompts, it.Text)
+		full = len(prompts) == recentPrompts
 	}
 	slices.Reverse(prompts)
 	return strings.Join(prompts, "\n\n"), reply

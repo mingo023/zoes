@@ -45,14 +45,22 @@ func (c *conn) regenerate(a *agent.Agent, id string) error {
 	return nil
 }
 
+// renamePlace leaves the place alone for a peer whose scope can't rename it.
 func (c *conn) renamePlace(s proto.AgentSummary, title string) error {
 	if local := c.localOf(s.TerminalID); local != "" && c.s.Locals != nil {
+		if !c.may("ws:local.rename") {
+			return nil
+		}
 		return c.renameLocal(local, title)
 	}
-	if s.Tree == "" || c.s.Names == nil {
+	if s.Tree == "" || c.s.Names == nil || !c.may("ws:worktree.rename") {
 		return nil
 	}
 	return c.renameWorktree(s.Tree, title)
+}
+
+func (c *conn) may(verb string) bool {
+	return c.who.Check(c.workspaceScope(verb), "", "") == nil
 }
 
 func (c *conn) renameLocal(id, title string) error {

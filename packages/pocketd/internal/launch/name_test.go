@@ -336,6 +336,7 @@ func TestRecentIsTheLatestPromptsOldestFirstAndTheLastReply(t *testing.T) {
 		{Kind: "user", Text: "add login"},
 		{Kind: "user", Text: "sub-agent's prompt", ParentToolUseID: "t1"},
 		{Kind: "user", Text: "woken", Origin: "wake"},
+		{Kind: "user", Text: "pocketd's context", Origin: "context"},
 		{Kind: "user", Text: "now add CSV export"},
 		{Kind: "user", Text: "and a test for it"},
 		{Kind: "assistant", Text: "Added the export and its test"},
@@ -343,6 +344,16 @@ func TestRecentIsTheLatestPromptsOldestFirstAndTheLastReply(t *testing.T) {
 	}
 	prompt, reply := recent(items)
 	if prompt != "add login\n\nnow add CSV export\n\nand a test for it" || reply != "Added the export and its test" {
+		t.Fatalf("%q %q", prompt, reply)
+	}
+}
+
+func TestRecentFindsTheLastReplyBeforePromptsSentWhileTheAgentWorked(t *testing.T) {
+	items := []proto.Item{{Kind: "user", Text: "fix login"}, {Kind: "assistant", Text: "Fixed the login form"}}
+	for _, p := range []string{"one", "two", "three"} {
+		items = append(items, proto.Item{Kind: "user", Text: p})
+	}
+	if prompt, reply := recent(items); prompt != "one\n\ntwo\n\nthree" || reply != "Fixed the login form" {
 		t.Fatalf("%q %q", prompt, reply)
 	}
 }
