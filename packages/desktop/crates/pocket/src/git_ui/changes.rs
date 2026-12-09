@@ -440,7 +440,7 @@ impl Render for Changes {
             .children(notice)
             .children((!scope.compare).then(|| self.commit_box(&repo, cx)))
             .child(with_graph(&graph, changes, self.inputs.cwd.clone(), seamed, viewing, cx));
-        if !detail_beside(self.mode, &scope, &repo.files) {
+        if narrow {
             return panel.flex_col().child(list.flex_1());
         }
         let detail = self.detail(&repo, cx);
@@ -452,11 +452,6 @@ impl Render for Changes {
             .child(layout::list_seam("changes-list-seam", w, set, cx))
             .on_drag_move(layout::on_list_seam("changes-list-seam", set, cx))
     }
-}
-
-/// Whether the list has the previewed diff beside it: not while narrow, nor once a clean tree leaves nothing to pick.
-fn detail_beside(mode: Mode, scope: &Scope, files: &[FileStat]) -> bool {
-    mode != Mode::Narrow && (scope.compare || !files.is_empty())
 }
 
 /// What the list shows once everything is committed: the last commit, above the graph.
@@ -811,13 +806,11 @@ pub(crate) fn push(cwd: &str, argv: &[String]) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::{
-        CommitKind, CommitStep, Item, Row, Section, change_rows, commit_label, commit_ready, commit_step, compare_rows, detail_beside, flip_staged,
-        renamed_from, toggle_fold, tree,
+        CommitKind, CommitStep, Item, Row, Section, change_rows, commit_label, commit_ready, commit_step, compare_rows, flip_staged, renamed_from, toggle_fold,
+        tree,
     };
-    use crate::git_ui::diff::detail::Mode;
     use git::FileStat;
     use std::collections::HashSet;
-    use store::scope::Scope;
 
     fn file(path: &str) -> FileStat {
         FileStat { path: path.into(), added: 0, removed: 0, staged: false, unstaged: true, status: 'M', old_path: None }
@@ -1003,14 +996,5 @@ mod tests {
     fn tree_hides_what_a_folded_folder_holds() {
         let files = [file("src/a.rs"), file("src/b/c.rs"), file("d.rs")];
         assert_eq!(labels(&files, &HashSet::from(["changes:src/".to_string()])), ["src/", "d.rs"]);
-    }
-
-    #[test]
-    fn a_clean_tree_takes_the_whole_panel_with_no_diff_beside_it() {
-        let (uncommitted, compare) = (Scope::default(), Scope { compare: true, ..Scope::default() });
-        assert!(detail_beside(Mode::Wide, &uncommitted, &[file("a.rs")]));
-        assert!(!detail_beside(Mode::Wide, &uncommitted, &[]));
-        assert!(detail_beside(Mode::Columns, &compare, &[]));
-        assert!(!detail_beside(Mode::Narrow, &uncommitted, &[file("a.rs")]));
     }
 }
