@@ -65,8 +65,8 @@ func TestAFailedDryRunLeavesTheTerminalsRunningAndFlagsTheHost(t *testing.T) {
 
 type nopSleeper struct{}
 
-func (nopSleeper) Hold(string) error { return nil }
-func (nopSleeper) Release() error    { return nil }
+func (nopSleeper) Hold(context.Context, string) error { return nil }
+func (nopSleeper) Release() error                     { return nil }
 
 // The binary goes between the check and the exec, so the exec fails and this pocketd
 // goes on: the keeper, stopped for the exec, runs again and takes its hold back.

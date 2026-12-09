@@ -1,10 +1,13 @@
 package awake
 
-import "testing"
+import (
+	"context"
+	"testing"
+)
 
 func TestIOKitHoldsThenReleases(t *testing.T) {
 	s := &IOKit{}
-	if err := s.Hold("pocketd test"); err != nil {
+	if err := s.Hold(context.Background(), "pocketd test"); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Release(); err != nil {

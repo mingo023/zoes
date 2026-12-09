@@ -7,8 +7,9 @@ import (
 	"time"
 )
 
+// A Sleeper's Hold gives up once ctx is done, and leaves nothing new held.
 type Sleeper interface {
-	Hold(reason string) error
+	Hold(ctx context.Context, reason string) error
 	Release() error
 }
 
@@ -32,7 +33,7 @@ const retryFirst, retryMost = time.Second, time.Minute
 // the hold gone and checks again after a backoff. A kick still checks at once. One that takes the
 // hold back drops the pending retry; one after which nothing wants a hold (keeping awake off, or
 // nothing busy) drops it and starts the backoff over, as does stopping Run. Only a kick whose
-// Hold failed keeps it.
+// Hold failed keeps it. Stopping Run also ends a Hold in progress.
 func (k *Keeper) Run(ctx context.Context, kick <-chan struct{}, busy func() bool) {
 	var linger, retry <-chan time.Time
 	wait := retryFirst
@@ -46,7 +47,7 @@ func (k *Keeper) Run(ctx context.Context, kick <-chan struct{}, busy func() bool
 		}
 		var err error
 		if on {
-			err = k.S.Hold("Pocket: an agent is working")
+			err = k.S.Hold(ctx, "Pocket: an agent is working")
 		} else {
 			err = k.S.Release()
 		}

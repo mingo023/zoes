@@ -15,6 +15,7 @@ static IOReturn hold(const char *reason, IOPMAssertionID *id) {
 import "C"
 
 import (
+	"context"
 	"fmt"
 	"unsafe"
 )
@@ -28,7 +29,7 @@ type IOKit struct {
 	held bool
 }
 
-func (s *IOKit) Hold(reason string) error {
+func (s *IOKit) Hold(_ context.Context, reason string) error {
 	if s.held {
 		return nil
 	}

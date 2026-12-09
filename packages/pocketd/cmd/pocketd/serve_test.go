@@ -67,7 +67,7 @@ func TestServeClosesTheLegacySocketsEvenWhenForgettingTheDeviceFailsToSave(t *te
 
 type releaseSleeper struct{ released chan struct{} }
 
-func (s releaseSleeper) Hold(string) error { return nil }
+func (s releaseSleeper) Hold(context.Context, string) error { return nil }
 func (s releaseSleeper) Release() error {
 	close(s.released)
 	return nil

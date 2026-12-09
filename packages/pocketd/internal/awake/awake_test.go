@@ -14,7 +14,7 @@ type fakeSleeper struct {
 	fail  *atomic.Bool // Hold fails while set
 }
 
-func (s fakeSleeper) Hold(string) error {
+func (s fakeSleeper) Hold(context.Context, string) error {
 	s.calls <- "hold"
 	if s.fail.Load() {
 		return errors.New("refused")

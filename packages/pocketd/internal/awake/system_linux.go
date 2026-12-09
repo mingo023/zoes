@@ -3,6 +3,7 @@ package awake
 import (
 	"bytes"
 	"cmp"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -72,28 +73,31 @@ func (s *Logind) Lost() <-chan struct{} { return s.lost }
 // Hold blocks sleep and idle. polkit lets a process outside an active local session
 // (a lingering user service with nobody at the console) block idle only, so Hold
 // falls back to that and says so once.
-func (s *Logind) Hold(reason string) error {
+func (s *Logind) Hold(ctx context.Context, reason string) error {
 	if s.h != nil {
 		if !s.h.unreaped {
 			return nil
 		}
-		// One let go before isn't reaped yet: none starts beside it until it is.
+		// One given up on before isn't reaped yet: none starts beside it until it is.
 		if err := s.let(0); err != nil {
 			return err
 		}
 	}
-	err := s.start("sleep:idle", reason)
-	if err == nil || s.h != nil { // s.h: the refused child isn't reaped yet
+	err := s.start(ctx, "sleep:idle", reason)
+	if err == nil || s.h != nil || ctx.Err() != nil { // s.h: the refused child isn't reaped yet
 		return err
 	}
 	if !s.warned {
 		s.warned = true
 		log.Printf("keep awake: %v; blocking idle only", err)
 	}
-	return s.start("idle", reason)
+	return s.start(ctx, "idle", reason)
 }
 
-func (s *Logind) start(what, reason string) error {
+func (s *Logind) start(ctx context.Context, what, reason string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	var stderr bytes.Buffer
 	cmd := exec.Command(s.Path, "--what="+what, "--who=pocketd", "--why="+reason, "--mode=block", "cat")
 	cmd.Stderr = &stderr
@@ -126,10 +130,13 @@ func (s *Logind) start(what, reason string) error {
 	s.h = h
 	// systemd-inhibit starts cat only once logind grants the inhibitor, so an echoed byte confirms it.
 	if _, err = in.Write([]byte{'\n'}); err == nil {
-		out.(*os.File).SetReadDeadline(time.Now().Add(answerWithin))
-		_, err = out.Read(make([]byte, 1))
+		f := out.(*os.File)
+		f.SetReadDeadline(time.Now().Add(answerWithin))
+		defer context.AfterFunc(ctx, func() { f.SetReadDeadline(time.Now()) })() // a cancel ends the wait at once
+		_, err = f.Read(make([]byte, 1))
 	}
 	if err != nil {
+		err = cmp.Or(ctx.Err(), err)
 		// Not granted. A child that won't go stays s's, so Hold starts no other beside it.
 		if kerr := s.let(0); kerr != nil {
 			return fmt.Errorf("systemd-inhibit --what=%s: %v; %v", what, err, kerr)
@@ -151,24 +158,27 @@ func (s *Logind) Release() error {
 
 // let ends s's child: it closes cat's stdin, waits up to grace, then kills it (see kill).
 // Once the child is reaped, s owns none. One that isn't stays s's: no other starts, the
-// next Hold or Release tries again, and its reaper reports its exit on Lost.
+// next Hold or Release checks on it again, without waiting, and its reaper reports its exit on Lost.
 func (s *Logind) let(grace time.Duration) error {
 	h := s.h
-	s.mu.Lock()
-	h.quiet = true
-	s.mu.Unlock()
-	h.in.Close()
-	var err error
-	select {
-	case <-h.done:
-	case <-time.After(grace):
-		err = kill(h.proc, h.done)
+	err := fmt.Errorf("systemd-inhibit (pid %d) still not gone after its kill", h.proc.Pid)
+	if !h.unreaped {
+		s.mu.Lock()
+		h.quiet = true
+		s.mu.Unlock()
+		h.in.Close()
+		err = nil
+		select {
+		case <-h.done:
+		case <-time.After(grace):
+			err = kill(h.proc, h.done)
+		}
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	select {
 	case <-h.done:
-		s.h = nil
+		s.h, h.quiet = nil, true
 		// A loss of the hold just let go is moot, and the next Run must not drop its new hold
 		// over it. With quiet set under mu, the reaper can't send one any more.
 		select {

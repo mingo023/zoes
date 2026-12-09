@@ -41,7 +41,7 @@ func logs(t *testing.T) *bytes.Buffer {
 
 func TestLogindHoldsThenReleases(t *testing.T) {
 	s := fakeInhibit(t, grant)
-	if err := s.Hold("pocketd test"); err != nil {
+	if err := s.Hold(context.Background(), "pocketd test"); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Release(); err != nil {
@@ -61,7 +61,7 @@ case "$1" in --what=sleep:idle) echo "Failed to inhibit: Interactive authenticat
 `+grant)
 	out := logs(t)
 	for range 2 {
-		if err := s.Hold("pocketd test"); err != nil {
+		if err := s.Hold(context.Background(), "pocketd test"); err != nil {
 			t.Fatal(err)
 		}
 		if err := s.Release(); err != nil {
@@ -80,7 +80,7 @@ case "$1" in --what=sleep:idle) echo "Failed to inhibit: Interactive authenticat
 func TestLogindHoldFailsWhenLogindRefusesEverything(t *testing.T) {
 	s := fakeInhibit(t, `echo "Failed to inhibit: Access denied" >&2; exit 1`)
 	logs(t)
-	err := s.Hold("pocketd test")
+	err := s.Hold(context.Background(), "pocketd test")
 	if err == nil || !strings.Contains(err.Error(), "--what=idle") || !strings.Contains(err.Error(), "Access denied") {
 		t.Fatalf("err %v", err)
 	}
@@ -94,7 +94,7 @@ func TestLogindHoldGivesUpWhenLogindNeverAnswers(t *testing.T) {
 	logs(t)
 	s := fakeInhibit(t, "exec sleep 60")
 	start := time.Now()
-	if err := s.Hold("pocketd test"); err == nil || !strings.Contains(err.Error(), "i/o timeout") {
+	if err := s.Hold(context.Background(), "pocketd test"); err == nil || !strings.Contains(err.Error(), "i/o timeout") {
 		t.Fatalf("err %v, want a timeout", err)
 	}
 	// Two attempts, sleep:idle then idle; each child is killed and reaped before Hold returns.
@@ -106,7 +106,7 @@ func TestLogindHoldGivesUpWhenLogindNeverAnswers(t *testing.T) {
 func TestLogindReportsTheChildDyingWhileHeld(t *testing.T) {
 	pidFile := filepath.Join(t.TempDir(), "pid")
 	s := fakeInhibit(t, `echo $$ > `+pidFile+`; `+grant)
-	if err := s.Hold("pocketd test"); err != nil {
+	if err := s.Hold(context.Background(), "pocketd test"); err != nil {
 		t.Fatal(err)
 	}
 	raw, _ := os.ReadFile(pidFile)
@@ -122,7 +122,7 @@ func TestLogindReportsTheChildDyingWhileHeld(t *testing.T) {
 	if err := s.Release(); err != nil {
 		t.Fatalf("release after the child died: %v", err)
 	}
-	if err := s.Hold("pocketd test"); err != nil {
+	if err := s.Hold(context.Background(), "pocketd test"); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Release(); err != nil {
@@ -154,7 +154,7 @@ func TestLogindReleaseKillsAndReapsAChildThatWontExit(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			pidFile := filepath.Join(t.TempDir(), "pid")
 			s := fakeInhibit(t, `echo $$ > `+pidFile+`; `+tc.script)
-			if err := s.Hold("pocketd test"); err != nil {
+			if err := s.Hold(context.Background(), "pocketd test"); err != nil {
 				t.Fatal(err)
 			}
 			raw, _ := os.ReadFile(pidFile)
@@ -237,7 +237,7 @@ func TestLogindHoldReturnsWhenTheChildItKilledIsNeverReaped(t *testing.T) {
 	s := fakeInhibit(t, `echo $$ >> `+pids+`; exec sleep 10`)
 	missKills(t, pids)
 	start := time.Now()
-	err := s.Hold("pocketd test")
+	err := s.Hold(context.Background(), "pocketd test")
 	if took := time.Since(start); took > 3*time.Second {
 		t.Fatalf("hold took %s", took)
 	}
@@ -251,7 +251,7 @@ func TestLogindReleaseReturnsWhenTheChildItKilledIsNeverReaped(t *testing.T) {
 	pids := filepath.Join(t.TempDir(), "pids")
 	// Granted, then ignores the closed stdin, so Release kills it.
 	s := fakeInhibit(t, `echo $$ >> `+pids+`; head -c 1; exec sleep 10`)
-	if err := s.Hold("pocketd test"); err != nil {
+	if err := s.Hold(context.Background(), "pocketd test"); err != nil {
 		t.Fatal(err)
 	}
 	missKills(t, pids)
@@ -285,7 +285,7 @@ func TestLogindKeepsAChildItCouldntReapAndStartsNoOtherUntilItGoes(t *testing.T)
 	pids := filepath.Join(t.TempDir(), "pids")
 	// Granted, then ignores the closed stdin, so Release kills it.
 	s := fakeInhibit(t, `echo $$ >> `+pids+`; head -c 1; exec sleep 10`)
-	if err := s.Hold("pocketd test"); err != nil {
+	if err := s.Hold(context.Background(), "pocketd test"); err != nil {
 		t.Fatal(err)
 	}
 	first := helpers(t, pids)[0]
@@ -439,7 +439,7 @@ func TestARunAfterOneThatCouldntLetGoSaysTheHoldIsGoneOnceBeforeTakingItAgain(t 
 func TestALossAsTheKeeperStopsDoesntDropTheNextRunsHold(t *testing.T) {
 	pids := filepath.Join(t.TempDir(), "pids")
 	s := fakeInhibit(t, `echo $$ >> `+pids+`; `+grant)
-	if err := s.Hold("pocketd test"); err != nil {
+	if err := s.Hold(context.Background(), "pocketd test"); err != nil {
 		t.Fatal(err)
 	}
 	raw, _ := os.ReadFile(pids)
@@ -487,7 +487,7 @@ func TestLogindStartsNoHelperBesideARefusedOneItCouldntReap(t *testing.T) {
 	s := fakeInhibit(t, `echo $$ >> `+pids+`; [ -e `+ok+` ] || exec sleep 10; `+grant)
 	hit := missKills(t, pids)
 	for range 2 {
-		if err := s.Hold("pocketd test"); err == nil {
+		if err := s.Hold(context.Background(), "pocketd test"); err == nil {
 			t.Fatal("held with no answer")
 		}
 		if got := helpers(t, pids); len(got) != 1 {
@@ -504,7 +504,7 @@ func TestLogindStartsNoHelperBesideARefusedOneItCouldntReap(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("the unreaped child went and nothing said so")
 	}
-	if err := s.Hold("pocketd test"); err != nil {
+	if err := s.Hold(context.Background(), "pocketd test"); err != nil {
 		t.Fatal(err)
 	}
 	if err := syscall.Kill(first, 0); err != syscall.ESRCH {
@@ -526,5 +526,89 @@ func TestAnswersReturnsByItsDeadlineEvenWhenTheKillMisses(t *testing.T) {
 	}
 	if took := time.Since(start); took > time.Second {
 		t.Fatalf("answers took %s, want about %s", took, answerWithin)
+	}
+}
+
+// Stopping a Keeper while logind hasn't answered its Hold ends that wait at once: the child is
+// killed and reaped, and no other starts, neither the idle fallback nor a second try.
+func TestStoppingAKeeperEndsTheHoldItIsWaitingOn(t *testing.T) {
+	was := answerWithin
+	answerWithin = time.Second
+	t.Cleanup(func() { answerWithin = was })
+	logs(t)
+	for name, tc := range map[string]struct {
+		script  string
+		started int // helpers started by the stop: one per --what asked
+	}{
+		"for sleep and idle":                   {`exec sleep 10`, 1},
+		"for idle only, once sleep is refused": {`[ "$1" = --what=sleep:idle ] && exit 1; exec sleep 10`, 2},
+	} {
+		t.Run(name, func(t *testing.T) {
+			pids := filepath.Join(t.TempDir(), "pids")
+			s := fakeInhibit(t, `echo $$ >> `+pids+`; `+tc.script)
+			k := &Keeper{S: s, Enabled: func() bool { return true }, Linger: func() time.Duration { return time.Hour }, After: time.After}
+			ctx, cancel := context.WithCancel(context.Background())
+			done := make(chan struct{})
+			kick := make(chan struct{}, 1)
+			kick <- struct{}{}
+			go func() { k.Run(ctx, kick, func() bool { return true }); close(done) }()
+			for deadline := time.Now().Add(5 * time.Second); len(helpers(t, pids)) < tc.started; time.Sleep(10 * time.Millisecond) {
+				if time.Now().After(deadline) {
+					t.Fatal("no helper started")
+				}
+			}
+			start := time.Now()
+			cancel()
+			<-done
+			if took := time.Since(start); took > answerWithin/2 {
+				t.Fatalf("stopping took %s, want well under the %s wait on logind", took, answerWithin)
+			}
+			got := helpers(t, pids)
+			if len(got) != tc.started {
+				t.Fatalf("helpers %v, want %d", got, tc.started)
+			}
+			for _, pid := range got {
+				if err := syscall.Kill(pid, 0); err != syscall.ESRCH {
+					t.Fatalf("helper %d is still there after the stop (kill 0: %v)", pid, err)
+				}
+			}
+		})
+	}
+}
+
+// A Hold cancelled beside a child given up on before returns at once, and starts none even
+// once that child is gone.
+func TestAHoldCancelledBesideAChildNotReapedYetStartsNone(t *testing.T) {
+	quickly(t)
+	logs(t)
+	pids := filepath.Join(t.TempDir(), "pids")
+	s := fakeInhibit(t, `echo $$ >> `+pids+`; exec sleep 10`)
+	hit := missKills(t, pids)
+	if err := s.Hold(context.Background(), "pocketd test"); err == nil {
+		t.Fatal("held with no answer")
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	start := time.Now()
+	if err := s.Hold(ctx, "pocketd test"); err == nil {
+		t.Fatal("a cancelled Hold says it holds")
+	}
+	if took := time.Since(start); took > answerWithin {
+		t.Fatalf("a cancelled Hold took %s beside the child not reaped yet", took)
+	}
+
+	hit()
+	syscall.Kill(helpers(t, pids)[0], syscall.SIGKILL)
+	select {
+	case <-s.Lost():
+	case <-time.After(5 * time.Second):
+		t.Fatal("the unreaped child went and nothing said so")
+	}
+	// A child killed as soon as it starts may not get to write its pid, but its error names it.
+	if err := s.Hold(ctx, "pocketd test"); err == nil || strings.Contains(err.Error(), "--what") {
+		t.Fatalf("a cancelled Hold asked logind (err %v)", err)
+	}
+	if got := helpers(t, pids); len(got) != 1 {
+		t.Fatalf("helpers %v, want none started once cancelled", got)
 	}
 }
