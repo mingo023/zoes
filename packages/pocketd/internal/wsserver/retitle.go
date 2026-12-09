@@ -1,9 +1,12 @@
 package wsserver
 
 import (
+	"errors"
 	"path/filepath"
 	"strings"
 
+	"pocketd/internal/agent"
+	"pocketd/internal/proto"
 	"pocketd/internal/terminal"
 )
 
@@ -19,4 +22,62 @@ func (c *conn) retitle(match func(terminal.Info) bool, title string) {
 func inside(path, dir string) bool {
 	rel, err := filepath.Rel(dir, path)
 	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+}
+
+// regenerate names a's session again from its latest conversation, then its
+// Local or Worktree as a rename by the user would. The model call runs off
+// the conn's loop.
+func (c *conn) regenerate(a *agent.Agent, id string) error {
+	if c.s.Launch == nil {
+		return errors.New("Naming is off")
+	}
+	go func() {
+		title, err := c.s.Launch.Retitle(a)
+		if err == nil {
+			err = c.renamePlace(a.Summary(), title)
+		}
+		if err != nil {
+			c.send(errorReply(id, err))
+			return
+		}
+		c.send(proto.NewAck(id))
+	}()
+	return nil
+}
+
+func (c *conn) renamePlace(s proto.AgentSummary, title string) error {
+	if local := c.localOf(s.TerminalID); local != "" && c.s.Locals != nil {
+		return c.renameLocal(local, title)
+	}
+	if s.Tree == "" || c.s.Names == nil {
+		return nil
+	}
+	return c.renameWorktree(s.Tree, title)
+}
+
+func (c *conn) renameLocal(id, title string) error {
+	if err := c.s.Locals.Rename(id, title); err != nil {
+		return err
+	}
+	c.retitle(func(t terminal.Info) bool { return t.Local == id }, title)
+	return nil
+}
+
+func (c *conn) renameWorktree(path, title string) error {
+	if err := c.s.Names.Rename(path, title); err != nil {
+		return err
+	}
+	c.retitle(func(t terminal.Info) bool { return t.Local == "" && inside(t.Cwd, path) }, title)
+	return nil
+}
+
+// localOf is the Local the terminal id was opened in; "" in a Worktree's.
+func (c *conn) localOf(id string) string {
+	if c.s.Terminals == nil || id == "" {
+		return ""
+	}
+	if t := c.s.Terminals.Get(id); t != nil {
+		return t.Info().Local
+	}
+	return ""
 }
