@@ -4,7 +4,7 @@ use crate::chat::composer::send_button::send_button;
 use crate::chat::composer::suggest::{Press, launch_list};
 use crate::composer::Frame;
 use crate::composer::rich::rich_keys;
-use crate::field::{self, prompt_page};
+use crate::field::{self, with_field};
 use chat::Action;
 use gpui_kit::component::input::{Enter, Escape, IndentInline, MoveDown, MoveUp, Textarea};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -249,6 +249,6 @@ impl Render for NewForm {
         let prompt = self.prompt.clone();
         // Not a `cx.listener`: the prompt's drop handler updates the composer.
         let drop = drop_zone(move |paths, window, cx| prompt.update(cx, |s, cx| s.drop_paths(paths, window, cx)));
-        prompt_page(background, "new-session-body", content).relative().child(drop)
+        with_field(&mut self.field, |this| &mut this.field, background, "new-session-body", content, cx).relative().child(drop)
     }
 }
