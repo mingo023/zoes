@@ -309,14 +309,6 @@ impl Mark {
         ui::Notice { icon: Some(icon), text: text.into(), warn }
     }
 
-    /// What its tab says under the title, in place of `agent`, its agent's name.
-    pub fn tab(&self, agent: &str, host: &str) -> String {
-        match self {
-            Mark::Moving(_) => format!("{agent} · moving to {host}"),
-            Mark::Stopped => agent.to_string(),
-        }
-    }
-
     /// What its locked composer says. A stopped handoff keeps it locked, as a retry sends the code packed before.
     pub fn composer(&self) -> &'static str {
         match self {
@@ -997,11 +989,6 @@ impl Desktop {
     /// What session `agent`'s card says of a handoff of it.
     pub(crate) fn handoff_notice(&self, agent: &str, cx: &App) -> Option<ui::Notice> {
         self.handoff_mark(agent, cx).map(|m| m.notice(&self.mark_host(&m)))
-    }
-
-    /// What session `agent`'s tab says under its title, `name` being its agent's.
-    pub(crate) fn handoff_tab(&self, agent: &str, name: &str, cx: &App) -> Option<String> {
-        self.handoff_mark(agent, cx).map(|m| m.tab(name, &self.mark_host(&m)))
     }
 
     fn mark_host(&self, m: &Mark) -> String {

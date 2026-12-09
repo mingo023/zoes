@@ -3,10 +3,8 @@ use super::top_bar::Face;
 use crate::desktop::Desktop;
 use crate::desktop::chrome::state;
 use crate::status::Status;
-use crate::util::tilde;
 use agents::Summary;
 use gpui_kit::*;
-use std::path::Path;
 use std::time::Instant;
 use theme::*;
 use workspace::tree::Tree;
@@ -53,15 +51,13 @@ impl Desktop {
         self.behind_new_session(cx).map_or(0, |t| self.workspaces.read(cx)[&t].tops().len())
     }
 
-    /// The New session page's bar: the worktree's top tabs, then one for the session it starts in `project`.
-    pub(super) fn new_session_bar(&self, project: &str, cx: &mut Context<Self>) -> BarFrame {
+    /// The New session page's bar: the worktree's top tabs, then one for the session it starts.
+    pub(super) fn new_session_bar(&self, cx: &mut Context<Self>) -> BarFrame {
         let provider = self.new_form_pick(cx).provider;
-        let agent = short_name(&provider, || self.agent_name(&provider));
-        let branch = self.repo(cx).map(|r| r.branch.clone());
         let face = Face {
+            lead: Some(provider_icon(&provider, 14., TEXT_2).into_any_element()),
             mark: None,
             title: new_session_title(0),
-            meta: new_session_meta(&agent, branch.as_deref(), project),
             italic: false,
             menu: None,
             provisional: false,
@@ -90,14 +86,9 @@ impl Desktop {
         let mark =
             agent.and_then(|a| ui::status_mark(SharedString::from(format!("top-mark-{}", a.id)), Status::of(a).map(|s| state(s, 0, 0)), cx.reduce_motion()));
         let italic = matches!(head, Some(Tab::Doc(d)) if w.preview.as_ref() == Some(d));
-        let panes = t.panes().len();
-        let meta = match (meta, head, self.repo(cx)) {
-            (_, _, Some(r)) if agent.is_none() => r.branch.clone(),
-            (Some(m), _, _) => self.tab_text(m, cx),
-            (None, Some(h @ Tab::Term(_)), Some(r)) => format!("{} · {}", self.tab_kind(h, cx), r.branch),
-            _ if panes > 1 => format!("{panes} panes"),
-            (None, Some(h), _) => self.tab_kind(h, cx),
-            (None, None, _) => String::new(),
+        let lead = match agent {
+            Some(a) => Some(provider_icon(&a.provider, 14., TEXT_2).into_any_element()),
+            None => head.map(kind_icon),
         };
         let named = agent.filter(|a| head == Some(&Tab::Term(a.terminal_id.clone())));
         let title = match named {
@@ -110,7 +101,7 @@ impl Desktop {
         };
         let provisional = named.is_some_and(|a| a.provisional);
         let was = named.and_then(|a| self.renames.title_was(&a.id, &title, Instant::now())).map(|(from, at)| (from.to_string(), at));
-        Face { mark, title, meta, italic, menu, provisional, was }
+        Face { lead, mark, title, italic, menu, provisional, was }
     }
 
     /// The agent a top tab is named after.
@@ -126,30 +117,6 @@ impl Desktop {
         a.title.is_empty() && self.chat_fresh(&a.id, &a.terminal_id, cx)
     }
 
-    /// What kind of tab a lone tab is: its agent, a terminal, the folder of its file, its changes, or a page.
-    fn tab_kind(&self, tab: &Tab, cx: &App) -> String {
-        match tab {
-            Tab::Term(id) => self.summary(id).map_or_else(
-                || "Terminal".to_string(),
-                |a| {
-                    let name = short_name(&a.provider, || self.agent_name(&a.provider));
-                    self.handoff_tab(&a.id, &name, cx).unwrap_or(name)
-                },
-            ),
-            Tab::Doc(Doc::File(p)) => {
-                let dir = Path::new(p).parent().unwrap_or(Path::new(""));
-                match self.explore_root(cx).map(|root| dir.strip_prefix(root).map(Path::to_path_buf)) {
-                    Some(Ok(rel)) if rel.as_os_str().is_empty() => self.project.as_deref().map(|p| self.repo_name(p)).unwrap_or_default(),
-                    Some(Ok(rel)) => rel.to_string_lossy().into_owned(),
-                    _ => tilde(&dir.to_string_lossy()),
-                }
-            }
-            Tab::Doc(_) => "Changes".to_string(),
-            Tab::Web(_) => "Browser".to_string(),
-            Tab::Panel(panel) => super::tab_face::panel_label(*panel).to_string(),
-        }
-    }
-
     /// Shows top tab `i`, and what its focused pane shows.
     pub(super) fn switch_top(&mut self, i: usize, window: &mut Window, cx: &mut Context<Self>) {
         let Some(tree) = self.place(cx) else { return };
@@ -162,9 +129,15 @@ impl Desktop {
     }
 }
 
-/// An agent as a top tab's second line has room for it: "Claude", "Codex".
-fn short_name(provider: &str, full: impl FnOnce() -> String) -> String {
-    brand(provider).map_or_else(full, |b| b.short.to_string())
+/// What a top tab without an agent leads with: the kind of tab it is named after.
+fn kind_icon(tab: &Tab) -> AnyElement {
+    match tab {
+        Tab::Term(_) => icon("terminal", 14., TEXT_2).into_any_element(),
+        Tab::Doc(Doc::File(p)) => file_icon(p, false, false, 14.).into_any_element(),
+        Tab::Doc(_) => icon("diff-multiple", 14., TEXT_2).into_any_element(),
+        Tab::Web(_) => icon("globe", 14., TEXT_2).into_any_element(),
+        Tab::Panel(panel) => icon(super::tab_face::panel_icon(*panel), 14., TEXT_2).into_any_element(),
+    }
 }
 
 /// What a top tab calls a fresh chat, numbered after the `earlier` ones still fresh.
@@ -175,14 +148,9 @@ fn new_session_title(earlier: usize) -> String {
     }
 }
 
-/// A New session tab's second line: its agent, and the branch it starts from, else its project.
-fn new_session_meta(agent: &str, branch: Option<&str>, project: &str) -> String {
-    format!("{agent} · {}", branch.filter(|b| !b.is_empty()).unwrap_or(project))
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{copy, new_session_meta, new_session_title, short_name};
+    use super::{copy, new_session_title};
     use workspace::tree::{Edge, Tree};
     use workspace::{Doc, Tab};
 
@@ -199,19 +167,6 @@ mod tests {
         assert_eq!(new_session_title(0), "New session");
         assert_eq!(new_session_title(1), "New session 2");
         assert_eq!(new_session_title(2), "New session 3");
-    }
-
-    #[test]
-    fn a_new_session_tab_names_its_branch_else_its_project() {
-        assert_eq!(new_session_meta("Claude", Some("main"), "app"), "Claude · main");
-        assert_eq!(new_session_meta("Claude", Some(""), "app"), "Claude · app");
-        assert_eq!(new_session_meta("Codex", None, "No project"), "Codex · No project");
-    }
-
-    #[test]
-    fn a_top_tab_calls_an_agent_by_its_short_name() {
-        assert_eq!(short_name("claude", || "Claude Code".into()), "Claude");
-        assert_eq!(short_name("mine", || "My agent".into()), "My agent");
     }
 
     #[test]

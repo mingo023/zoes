@@ -1186,9 +1186,8 @@ impl Desktop {
 
     pub fn new_session_page(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let side = self.new_session_side(cx);
-        let name = side.project.as_ref().map_or_else(|| NO_PROJECT.to_string(), |p| p.name.clone());
         self.new_form.update(cx, |f, _| f.set(side));
-        self.new_session_frame(&name, window, cx)
+        self.new_session_frame(window, cx)
     }
 }
 

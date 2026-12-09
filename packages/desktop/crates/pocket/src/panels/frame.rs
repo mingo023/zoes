@@ -119,9 +119,9 @@ impl Desktop {
         self.panels.update(cx, |p, cx| p.view(frame, window, cx))
     }
 
-    /// The New session form, framed as a session's panes are, under a tab for the session it starts in `project`.
-    pub(crate) fn new_session_frame(&mut self, project: &str, window: &mut Window, cx: &mut Context<Self>) -> Div {
-        let bar = self.new_session_bar(project, cx);
+    /// The New session form, framed as a session's panes are, under a tab for the session it starts.
+    pub(crate) fn new_session_frame(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        let bar = self.new_session_bar(cx);
         let fill = self.wash().map(|_| crate::spaces::wash::card_fill());
         let side = self.side_panel_view(fill, window, cx);
         let form = self.new_form.clone().into_any_element();

@@ -264,7 +264,8 @@ impl Panels {
             self.entered = Some((pane, now));
         }
         if zoomed != self.zoom_seen {
-            self.flip = expand::Flip::of(self.zoom_seen, zoomed, now).filter(|_| !self.still);
+            // A lone pane already fills the card, so there is nothing to grow into.
+            self.flip = expand::Flip::of(self.zoom_seen, zoomed, now).filter(|_| !self.still && live.len() > 1);
             self.zoom_seen = zoomed;
         }
         if self.flip.as_ref().is_some_and(|f| !live.contains(&f.pane)) {
@@ -416,7 +417,7 @@ impl Panels {
         let arriving = dress.arriving.clone();
         let bar = (!dress.bare).then(|| {
             let session = dress.session.map(|s| div().mr(px(4.)).child(s));
-            let bar = self.tabs_head(draw, tree, pane, dress.tabs, window, cx).children(session).child(self.expand_button(p, cx));
+            let bar = self.tabs_head(draw, tree, pane, dress.tabs, window, cx).children(session).children(self.expand_button(p, cx));
             match dress.arriving {
                 Some(agent) => creating::arriving(&self.creates, &agent, creating::BAR, bar, window, cx),
                 None => bar,
@@ -478,11 +479,15 @@ impl Panels {
         cx.emit(PanelsEvent::Changed);
     }
 
-    /// Fills the pane card with the pane, or gives it back.
-    fn expand_button(&self, p: PaneId, cx: &mut Context<Self>) -> Stateful<Div> {
-        let zoomed = self.tree().and_then(|t| self.workspaces.read(cx).get(t)).is_some_and(|w| w.tree.zoomed == Some(p));
+    /// Fills the pane card with the pane, or gives it back; none for a lone pane, which fills it already.
+    fn expand_button(&self, p: PaneId, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
+        let tree = &self.workspaces.read(cx).get(self.tree()?)?.tree;
+        let zoomed = tree.zoomed == Some(p);
+        if !zoomed && tree.panes().len() < 2 {
+            return None;
+        }
         // gpui keeps a tooltip as built while its element lives, so each state is its own element.
-        ui::control(div().id((if zoomed { "restore-pane" } else { "expand-pane" }, p)))
+        let button = ui::control(div().id((if zoomed { "restore-pane" } else { "expand-pane" }, p)))
             .size(px(24.))
             .flex()
             .flex_none()
@@ -505,7 +510,8 @@ impl Panels {
             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                 cx.stop_propagation();
                 this.toggle_zoom(p, cx);
-            }))
+            }));
+        Some(button)
     }
 
     /// Follows a held tab over the bar and the panes; off its own strip, its siblings slide home and the drop lights up.
