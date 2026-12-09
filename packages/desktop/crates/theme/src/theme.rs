@@ -860,7 +860,6 @@ const ICONS: &[(&str, &[u8])] = embed!(
     "diff-multiple",
     "diff-split",
     "discard",
-    "dotgrid",
     "expand",
     "explorer",
     "external",

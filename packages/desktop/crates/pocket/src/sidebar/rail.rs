@@ -1,5 +1,5 @@
 use crate::desktop::Desktop;
-use crate::desktop::chrome::{HEADER, Layout, RAIL, Screen, drag_area};
+use crate::desktop::chrome::{HAS_LIGHTS, HEADER, Layout, RAIL, RailToggle, Screen, TOGGLE, TOGGLE_AT, drag_area, rail_rule, rail_toggle};
 use crate::desktop::pages;
 use crate::spaces::switcher::Switcher;
 use gpui_kit::component::tooltip::Tooltip;
@@ -37,10 +37,22 @@ pub(crate) fn tipped(button: Stateful<Div>, tip: impl Into<SharedString>) -> Sta
     button.tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
 }
 
+pub(crate) fn inbox_button(
+    id: &'static str,
+    side: f32,
+    unseen: usize,
+    open: bool,
+    press: impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static,
+) -> Stateful<Div> {
+    let button = tipped(button(id, "inbox", open, side), "Inbox").when(unseen > 0, |d| d.child(ui::count_badge(unseen).top(px(-3.)).right(px(-3.))));
+    ui::popover_trigger(button, open, press)
+}
+
 pub(crate) enum RailEvent {
     Page(Screen),
     AddHost,
     Settings,
+    ToggleSidebar,
 }
 
 impl EventEmitter<RailEvent> for Rail {}
@@ -50,13 +62,18 @@ pub(crate) struct RailFrame {
     /// The space's theme washes the window; the rail sits straight on it.
     pub(crate) washed: bool,
     pub(crate) unwashing: Option<u64>,
+    /// The title bar's rule across the rail's stretch, left out of the drawer's top strip where it holds only the
+    /// traffic lights.
+    pub(crate) rule: bool,
     pub(crate) spaces: Entity<Switcher>,
     pub(crate) screen: Screen,
     pub(crate) pages: Vec<(&'static str, &'static str, Screen)>,
+    /// The sidebar toggle in the title bar's stretch above the rail, where no traffic lights hold it.
+    pub(crate) toggle: Option<RailToggle>,
 }
 
-/// The global rail at the window's left on every screen but Settings: what spans all machines, the machines themselves,
-/// and Settings. It starts under the title strip, which runs over it.
+/// The global rail at the window's left in every layout but Focus and on every screen but Settings: what spans all
+/// machines, the machines themselves, and Settings. It starts under the title bar, which runs across the window above it.
 #[derive(Default)]
 pub(crate) struct Rail {
     frame: Option<RailFrame>,
@@ -97,23 +114,36 @@ impl Render for Rail {
                 None => fill.into_any_element(),
             }
         });
+        let toggle = f.toggle.map(|toggle| {
+            let button = tipped(slot("rail-sidebar-toggle", false, TOGGLE).child(icon(toggle.icon(), 17., TEXT_2)), toggle.tip())
+                .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(RailEvent::ToggleSidebar)));
+            div().absolute().top(px((HEADER - TOGGLE) / 2.)).left(px(TOGGLE_AT)).child(button)
+        });
         root.child(
-            div().relative().w(px(RAIL)).flex_none().h_full().children(fill).child(
-                drag_area(div())
-                    .relative()
-                    .size_full()
-                    .pt(px(HEADER + 4.))
-                    .pb(px(12.))
-                    .flex()
-                    .flex_col()
-                    .items_center()
-                    .gap(px(6.))
-                    .children(pages)
-                    .child(separator)
-                    .child(machines)
-                    .child(add)
-                    .child(div().flex_none().mt_auto().pt(px(6.)).child(settings)),
-            ),
+            div()
+                .relative()
+                .w(px(RAIL))
+                .flex_none()
+                .h_full()
+                .children(fill)
+                .child(
+                    drag_area(div())
+                        .relative()
+                        .size_full()
+                        .pt(px(HEADER + 8.))
+                        .pb(px(12.))
+                        .flex()
+                        .flex_col()
+                        .items_center()
+                        .gap(px(6.))
+                        .children(pages)
+                        .child(separator)
+                        .child(machines)
+                        .child(add)
+                        .child(div().flex_none().mt_auto().pt(px(6.)).child(settings)),
+                )
+                // Over the drag area, so a press on it is the toggle's, not the window's.
+                .children(toggle),
         )
     }
 }
@@ -124,14 +154,17 @@ impl Desktop {
         let frame = RailFrame {
             washed: self.wash().is_some(),
             unwashing: self.unwashing(cx),
+            rule: rail_rule(HAS_LIGHTS, self.sidebar.read(cx).drawer.open),
             spaces: self.rail_spaces(&order, &current, cx),
             screen: self.screen,
             pages: pages::offered(&self.agents).map(|p| (p.name, p.icon, p.screen)).collect(),
+            toggle: rail_toggle(HAS_LIGHTS, self.layout),
         };
         self.sidebar.read(cx).rail.clone().update(cx, |r, cx| r.set(frame, cx));
     }
 
-    /// Whether search sits in the sidebar: in Sidebars, while it still collapses on the way to Focus, and in the drawer.
+    /// Whether search and the inbox sit in the sidebar: in Sidebars, while the page still slides over it on the way to
+    /// Focus, and in the drawer.
     pub(crate) fn tools_in_aside(&self, cx: &App) -> bool {
         let s = self.sidebar.read(cx);
         self.layout == Layout::Sidebars || s.lead.at() > 0. || s.drawer.open
@@ -142,6 +175,7 @@ impl Desktop {
             RailEvent::Page(screen) => self.toggle_screen(*screen, window, cx),
             RailEvent::AddHost => self.add_host_from_sidebar(window, cx),
             RailEvent::Settings => self.open_settings(&crate::actions::OpenSettings, window, cx),
+            RailEvent::ToggleSidebar => self.toggle_sidebar(&crate::actions::ToggleSidebar, window, cx),
         }
     }
 }

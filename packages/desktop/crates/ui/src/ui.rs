@@ -587,42 +587,39 @@ pub fn repo_tile(mark: &Mark, size: f32, selected: bool) -> Div {
 }
 
 const ROW_GROUP: &str = "sidebar-row";
-pub const SIDEBAR_ROW_H: f32 = 30.;
+pub const SIDEBAR_ROW_H: f32 = 32.;
 
-pub fn sidebar_row(id: impl Into<ElementId>, selected: bool) -> Stateful<Div> {
+fn sidebar_row(id: impl Into<ElementId>, selected: bool) -> Stateful<Div> {
     control(div().id(id))
         .group(ROW_GROUP)
         .h(px(SIDEBAR_ROW_H))
-        .px(px(8.))
+        .px(px(6.))
         .flex()
         .flex_none()
         .items_center()
-        .gap(px(8.))
+        .gap(px(7.))
         .rounded(px(8.))
         .text_size(px(13.))
         .font_weight(FontWeight::NORMAL)
         .cursor_pointer()
-        .when(selected, |d| d.bg(FILL_3))
-        .when(!selected, |d| d.hover(|s| s.bg(FILL_1)))
+        .when(selected, |d| d.bg(FILL_4))
+        .when(!selected, |d| d.hover(|s| s.bg(FILL_2)))
 }
 
 const ROW_MARK_SIZE: f32 = 20.;
 
-/// The space above a project's row, setting it apart from the rows of the project before.
-pub const REPO_ROW_TOP: f32 = 6.;
-
-/// A project's row: its mark and name, over its trees' rows.
-pub fn repo_row(id: impl Into<ElementId>, name: &str, mark: &Mark) -> Stateful<Div> {
-    let letters = matches!(mark, Mark::Letters(_));
-    let tile = repo_tile(mark, ROW_MARK_SIZE, false)
-        .when(letters, |d| d.bg(FILL_2).shadow(Vec::new()))
-        .when(letters && mark.letter_count() <= 1, |d| d.text_size(px(10.5)));
-    sidebar_row(id, false)
-        .mt(px(REPO_ROW_TOP))
-        .text_size(px(13.5))
-        .font_weight(FontWeight::SEMIBOLD)
-        .child(tile)
-        .child(div().flex_1().min_w_0().truncate().child(name.to_string()))
+/// A `chevron` takes the mark's place while the row is hovered.
+pub fn repo_row(id: impl Into<ElementId>, chevron: Option<Stateful<Div>>, name: &str, mark: &Mark, selected: bool) -> Stateful<Div> {
+    let mark = repo_tile(mark, ROW_MARK_SIZE, false);
+    let lead = match chevron {
+        Some(c) => div()
+            .relative()
+            .flex_none()
+            .child(mark.group_hover(ROW_GROUP, |s| s.opacity(0.)))
+            .child(c.absolute().inset_0().opacity(0.).group_hover(ROW_GROUP, |s| s.opacity(1.))),
+        None => mark,
+    };
+    sidebar_row(id, selected).child(lead).child(div().flex_1().min_w_0().truncate().child(name.to_string()))
 }
 
 pub fn chevron(id: impl Into<ElementId>, open: bool) -> Stateful<Div> {
@@ -1232,7 +1229,7 @@ pub fn meta_diff(added: usize, removed: usize, size: f32) -> Div {
         .font_family(MONO)
         .text_size(px(size))
         .child(div().text_color(SUCCESS_TEXT).child(format!("+{added}")))
-        .child(div().text_color(FAILED_TEXT).child(format!("−{removed}")))
+        .child(div().text_color(FAILED).child(format!("−{removed}")))
 }
 
 pub fn meta_value(text: impl Into<SharedString>) -> Div {
@@ -1441,21 +1438,21 @@ pub fn link(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Statefu
 /// Rounded search-like field that opens something when clicked.
 pub fn trigger_field(id: impl Into<ElementId>, icon_name: &str, label: &str, keys: &str) -> Stateful<Div> {
     control(div().id(id))
-        .h(px(32.))
-        .px(px(10.))
+        .h(px(36.))
+        .px(px(12.))
         .flex()
         .flex_none()
         .items_center()
         .gap(px(8.))
-        .rounded(px(9.))
-        .bg(FILL_1)
-        .hover(|s| s.bg(FILL_2))
+        .rounded(px(12.))
+        .bg(Token::new(0xffffffb3, 0xebebeb0d))
+        .shadow(vec![ring(HAIRLINE, 0.5)])
         .cursor_pointer()
-        .text_size(px(13.))
-        .text_color(TEXT_3)
+        .text_size(px(13.5))
+        .text_color(TEXT_2)
         .child(icon(icon_name, 15., TEXT_3))
         .child(div().flex_1().child(label.to_string()))
-        .child(div().text_size(px(11.)).text_color(TEXT_4).child(os_keys(keys)))
+        .child(div().text_size(px(11.5)).text_color(TEXT_2).child(os_keys(keys)))
 }
 
 /// Holds a row's glyph in the project mark's column.
@@ -1463,13 +1460,12 @@ fn mark_slot(glyph: impl IntoElement) -> Div {
     div().w(px(ROW_MARK_SIZE)).flex().flex_none().justify_center().child(glyph)
 }
 
-/// Nested under its project: the glyph sits right of the project's mark. A `mark` takes the glyph's place.
+/// Nested under its project: the glyph sits right of the project's mark. A status `mark` takes the glyph's place.
 pub fn worktree_row(id: impl Into<ElementId>, icon_name: &str, label: impl IntoElement, selected: bool, mark: Option<AnyElement>) -> Stateful<Div> {
-    let glyph = mark.unwrap_or_else(|| icon(icon_name, 13., TEXT_4).into_any_element());
+    let glyph = mark.unwrap_or_else(|| icon(icon_name, 13., if selected { TEXT_2 } else { TEXT_4 }).into_any_element());
     sidebar_row(id, selected)
-        .pl(px(14.))
+        .pl(px(16.))
         .text_color(if selected { TEXT } else { TEXT_BODY })
-        .when(selected, |d| d.font_weight(FontWeight::MEDIUM))
         .child(mark_slot(glyph))
         .child(div().flex_1().min_w_0().truncate().child(label))
 }

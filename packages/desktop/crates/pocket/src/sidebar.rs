@@ -1,4 +1,5 @@
 pub(crate) mod aside;
+pub(crate) mod column;
 pub(crate) mod drawer;
 mod filter;
 pub(crate) mod fold;
@@ -11,13 +12,14 @@ pub(crate) mod row_menu;
 mod scratch;
 pub(crate) mod sections;
 pub(crate) mod sessions;
+mod tree_card;
 
 use crate::desktop::Desktop;
-use crate::desktop::chrome::{
-    Column, HAS_LIGHTS, HEADER, Layout, Overlay, RAIL, RowMenu, Screen, TOGGLE, drag_area, host_opacity, id, state, strip_pad, strip_width,
-};
+use crate::desktop::chrome::{Column, HAS_LIGHTS, Layout, Overlay, RAIL, RowMenu, Screen, id, lights_drawn_in_lead, state};
 use crate::desktop::project::Placement;
+use crate::git_ui::pull_requests;
 use crate::glide::Glide;
+use crate::inbox::Inbox;
 use crate::modals::host_finder::Opener;
 use crate::region;
 use crate::renames::{self, Renames, Slot};
@@ -28,14 +30,15 @@ use crate::sidebar::rename::Rename;
 use crate::sidebar::reorder::Reorder;
 use crate::sidebar::sections::{Kind, Organize, TreeRow};
 use crate::sidebar::sessions::SessionList;
+use crate::sidebar::tree_card::Hover;
 use crate::spaces::Space;
 use crate::spaces::header::SpaceHeader;
 use crate::spaces::switcher::Switcher;
 use crate::spaces::theme_card::ThemeCard;
 use crate::status::{self, Card};
-use crate::util::basename;
+use crate::util::{ago_long, basename, now_ms};
 use agents::Agents;
-use aside::{AsideFrame, RowMark, SidebarEvent, Tools, TreeFrame};
+use aside::{AsideFrame, CardFrame, RowMark, SidebarEvent, Tools, TreeFrame};
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -68,10 +71,11 @@ pub(crate) fn row_of(tree: Option<String>, listed: Option<&[agents::worktrees::T
     }
 }
 
-/// Seconds the sidebar takes to collapse or come back: slower than the app's usual spring, as it moves the whole page.
+/// Seconds the page takes to slide off the sidebar or back over it: slower than the app's usual spring, as it moves
+/// the whole page.
 const LEAD_RESPONSE: f32 = 0.38;
 
-/// How far out the sidebar rests in `layout`.
+/// How far out the lead column rests in `layout`.
 fn lead_stop(layout: Layout) -> f32 {
     match layout {
         Layout::Focus => 0.,
@@ -79,22 +83,29 @@ fn lead_stop(layout: Layout) -> f32 {
     }
 }
 
-/// How much of a sidebar `full` wide shows `at` a point between collapsed and out.
-fn aside_shown(at: f32, full: f32) -> f32 {
+/// How wide the lead column is `at` a point between shut and out, `full` wide when out.
+fn lead_width(at: f32, full: f32) -> f32 {
     full * at.clamp(0., 1.)
 }
 
-/// What a project's row says of its checkout and worktrees, which always show under it.
+/// How a project's row folds its checkout and worktrees.
 struct ProjectRow {
     git: bool,
+    open: bool,
     setting_up: bool,
 }
 
 impl ProjectRow {
-    fn new(worktrees: Option<&[git::Worktree]>, setups: &HashMap<String, String>) -> Self {
+    fn new(worktrees: Option<&[git::Worktree]>, collapsed: bool, setups: &HashMap<String, String>) -> Self {
         let git = worktrees.is_some_and(|w| !w.is_empty());
-        let setting_up = worktrees.into_iter().flatten().any(|w| setting_up(setups, &w.path));
-        Self { git, setting_up }
+        let open = git && !collapsed;
+        let setting_up = !open && worktrees.into_iter().flatten().any(|w| setting_up(setups, &w.path));
+        Self { git, open, setting_up }
+    }
+
+    /// Folded, the row stands for all its trees; open, their rows do.
+    fn selected(&self, current: Option<&str>) -> bool {
+        current.is_some() && !self.open
     }
 }
 
@@ -108,9 +119,13 @@ pub(crate) fn tree_place(w: &git::Worktree) -> String {
     if w.branch.is_empty() || w.branch == "detached" { basename(&w.path) } else { w.branch.clone() }
 }
 
-/// A worktree row's label: its given name over its `tree_place`.
-fn tree_label(w: &git::Worktree, agents: &Agents) -> String {
-    agents.given_name(&w.path).map_or_else(|| tree_place(w), str::to_string)
+/// A worktree row's label and hover tip: its given name over its `tree_place`.
+fn tree_label(w: &git::Worktree, agents: &Agents) -> (String, String) {
+    let place = tree_place(w);
+    match agents.given_name(&w.path) {
+        Some(title) => (title.to_string(), place),
+        None => (place.clone(), place),
+    }
 }
 
 /// The colour a working tree's label sweeps from; `None` while it isn't working, or motion is reduced.
@@ -160,17 +175,20 @@ pub struct Sidebar {
     pub(crate) rail_spaces: Entity<Switcher>,
     /// Where a right-click opened the row menu; `None` drops it under its `···` button.
     pub(crate) menu_at: Option<Point<Pixels>>,
+    pub(crate) inbox: Entity<Inbox>,
     pub(crate) rail: Entity<Rail>,
     pub(crate) agent_cli: Entity<crate::agent_cli::AgentCli>,
     /// The worktree row being renamed.
     pub(crate) rename: Option<Rename>,
+    /// Which row's hover card shows.
+    pub(crate) hover: Hover,
     pub(crate) header: Entity<ProjectsHeader>,
     pub(crate) organize: Organize,
     pub(crate) closing: Closing,
     /// Set only while the sidebar draws; see `Desktop::placed`.
     pub(crate) placement: RefCell<Option<Placement>>,
     frame: Option<AsideFrame>,
-    /// How far out the sidebar is, between its `lead_stop`s.
+    /// The lead column, between its `lead_stop`s.
     pub(crate) lead: Glide,
     reorder: Reorder,
     pub(crate) drawer: drawer::Drawer,
@@ -180,6 +198,7 @@ impl Sidebar {
     pub fn new(agent_skips: std::collections::BTreeSet<String>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search sessions…"));
         let sessions = cx.new(|_| SessionList::new(search.clone()));
+        let inbox = cx.new(|cx| Inbox::new(window, cx));
         let rail = cx.new(|_| Rail::default());
         let header = cx.new(|cx| ProjectsHeader::new(window, cx));
         let theme_card = cx.new(|_| ThemeCard::new());
@@ -192,9 +211,11 @@ impl Sidebar {
             theme_card,
             rail_spaces,
             menu_at: None,
+            inbox,
             rail,
             agent_cli: cx.new(|_| crate::agent_cli::AgentCli::new(agent_skips)),
             rename: None,
+            hover: Hover::default(),
             header,
             organize: Organize::default(),
             closing: Closing::default(),
@@ -210,7 +231,7 @@ impl Sidebar {
         [self.reorder.threads.clone(), self.reorder.projects.clone()]
     }
 
-    /// Steps the sidebar toward `layout`; true while it still moves.
+    /// Steps the lead column toward `layout`; true while it still moves.
     pub(crate) fn tick(&mut self, layout: Layout, now: Instant, reduce_motion: bool) -> bool {
         self.lead.tick(lead_stop(layout), now, reduce_motion)
     }
@@ -232,7 +253,7 @@ impl Sidebar {
     }
 
     pub(crate) fn menu_open(&self, cx: &App) -> bool {
-        self.header.read(cx).menu_open() || self.space_header.read(cx).menu_open(cx)
+        self.inbox.read(cx).open || self.header.read(cx).menu_open() || self.space_header.read(cx).menu_open(cx)
     }
 
     pub(crate) fn close(&mut self, fold: Fold, cx: &mut Context<Self>) {
@@ -248,6 +269,7 @@ impl Sidebar {
     pub(crate) fn shut_menus(&mut self, cx: &mut Context<Self>) {
         cx.notify();
         self.menu_at = None;
+        self.inbox.update(cx, |i, cx| i.shut(cx));
         self.header.update(cx, |h, cx| h.shut(cx));
         self.space_header.update(cx, |h, cx| h.shut(cx));
     }
@@ -255,9 +277,18 @@ impl Sidebar {
 
 impl Desktop {
     pub(crate) fn sidebar_subs(sidebar: &Entity<Sidebar>, window: &mut Window, cx: &mut Context<Self>) -> Vec<Subscription> {
-        let (search, sessions, space_header, theme_card, rail_spaces, rail, header) = {
+        let (search, sessions, space_header, theme_card, rail_spaces, inbox, rail, header) = {
             let s = sidebar.read(cx);
-            (s.search.clone(), s.sessions.clone(), s.space_header.clone(), s.theme_card.clone(), s.rail_spaces.clone(), s.rail.clone(), s.header.clone())
+            (
+                s.search.clone(),
+                s.sessions.clone(),
+                s.space_header.clone(),
+                s.theme_card.clone(),
+                s.rail_spaces.clone(),
+                s.inbox.clone(),
+                s.rail.clone(),
+                s.header.clone(),
+            )
         };
         vec![
             cx.observe(sidebar, |_, _, cx| cx.notify()),
@@ -266,6 +297,8 @@ impl Desktop {
             cx.subscribe_in(&sessions, window, Self::on_sessions_event),
             cx.subscribe_in(&header, window, Self::on_header_event),
             cx.observe(&header, |_, _, cx| cx.notify()),
+            cx.subscribe_in(&inbox, window, Self::on_inbox_event),
+            cx.observe(&inbox, |_, _, cx| cx.notify()),
             cx.subscribe_in(&space_header, window, Self::on_space_header_event),
             cx.subscribe_in(&theme_card, window, Self::on_theme_card_event),
             cx.subscribe_in(&rail_spaces, window, Self::on_switcher_event),
@@ -275,9 +308,9 @@ impl Desktop {
 
     fn on_header_event(&mut self, header: &Entity<ProjectsHeader>, ev: &HeaderEvent, window: &mut Window, cx: &mut Context<Self>) {
         match ev {
-            HeaderEvent::Menu => {
+            HeaderEvent::Menu(menu) => {
                 self.close_menus(cx);
-                header.update(cx, |h, cx| h.show(cx));
+                header.update(cx, |h, cx| h.show(*menu, cx));
             }
             HeaderEvent::OpenFilter => self.open_filter(window, cx),
             HeaderEvent::FilterKey(key) => self.filter_key(key, window, cx),
@@ -286,6 +319,16 @@ impl Desktop {
             HeaderEvent::NewGroup => self.new_group(None, window, cx),
             HeaderEvent::Sort(sort) => {
                 self.store.sections.sort = *sort;
+                self.store.save();
+            }
+            HeaderEvent::FoldAll(fold) => {
+                let folds: Vec<Fold> = if *fold {
+                    self.store.projects.iter().filter(|p| !self.store.collapsed.contains(*p)).cloned().map(Fold::Project).collect()
+                } else {
+                    vec![]
+                };
+                self.sidebar.update(cx, |s, cx| folds.into_iter().for_each(|f| s.close(f, cx)));
+                self.store.collapsed = if *fold { self.store.projects.iter().cloned().collect() } else { Default::default() };
                 self.store.save();
             }
             HeaderEvent::OpenFolder => self.open_folder(Opener::Sidebar, window, cx),
@@ -302,7 +345,18 @@ impl Desktop {
                 }
                 self.select_tree(project.clone(), tree.clone(), cx);
             }
+            SidebarEvent::NewPlace(project) => self.new_place(project.clone(), window, cx),
             SidebarEvent::Palette => self.open(Overlay::Palette, window, cx),
+            SidebarEvent::Bell => self.toggle_inbox(cx),
+            SidebarEvent::Collapse => self.toggle_sidebar(&crate::actions::ToggleSidebar, window, cx),
+            SidebarEvent::ToggleProject(p) => {
+                self.store.toggle(p);
+                if self.store.collapsed.contains(p) {
+                    self.sidebar.update(cx, |s, cx| s.close(Fold::Project(p.clone()), cx));
+                }
+                self.store.save();
+                cx.notify();
+            }
             SidebarEvent::OpenChanges => self.show_panel(workspace::Panel::Changes, cx),
             SidebarEvent::Rename(tree) => self.start_rename(tree.clone(), window, cx),
             SidebarEvent::Renamed { tree, title } => self.save_rename(tree, title, cx),
@@ -348,6 +402,14 @@ impl Desktop {
                 }
                 cx.notify();
             }
+            SidebarEvent::ToggleScratch => {
+                self.store.scratch_folded = !self.store.scratch_folded;
+                if self.store.scratch_folded {
+                    self.sidebar.update(cx, |s, cx| s.close(Fold::Scratch, cx));
+                }
+                self.store.save();
+                cx.notify();
+            }
             SidebarEvent::NewScratch => self.new_session_without_project(window, cx),
             SidebarEvent::DropScratch { from, to } => {
                 self.store.move_project(from, to);
@@ -373,85 +435,37 @@ impl Desktop {
 
     /// How wide the expanded sidebar is.
     pub(crate) fn aside_width(&self) -> f32 {
-        self.width(Column::Projects, 240.)
+        self.width(Column::Projects, 272.)
     }
 
-    /// How much of the sidebar shows now, as it moves between layouts.
-    pub(crate) fn aside_shown(&self, cx: &App) -> f32 {
-        aside_shown(self.sidebar.read(cx).lead.at(), self.aside_width())
-    }
-
-    /// How wide the lead column is now: the rail and what shows of the sidebar. Settings, a page of its own, has none.
+    /// How wide the lead column is now, as it moves between layouts; Settings, a page of its own, has none.
     pub(crate) fn lead_width(&self, cx: &App) -> f32 {
         if self.screen == Screen::Settings {
             return 0.;
         }
-        RAIL + self.aside_shown(cx)
+        lead_width(self.sidebar.read(cx).lead.at(), RAIL + self.aside_width())
     }
 
-    /// The lead column: the rail, and the sidebar beside it, which keeps its width as it collapses so nothing in it
-    /// reflows. The title strip runs over both.
-    pub(crate) fn lead(&self, _: &Window, cx: &mut Context<Self>) -> Div {
-        let (wide, shown) = (self.aside_width(), self.aside_shown(cx));
-        self.sync_rail(cx);
-        if shown > 0. {
+    /// The lead column: the rail and the sidebar beside it, and nothing in Focus. They keep their width as it narrows,
+    /// so the page slides over them.
+    pub(crate) fn lead(&self, window: &Window, cx: &mut Context<Self>) -> Div {
+        let (at, wide) = (self.sidebar.read(cx).lead.at(), self.aside_width());
+        let out = at > 0.;
+        if out {
+            self.sync_rail(cx);
             self.sync_aside(cx);
-        } else {
-            self.space_header_set(&self.space(), cx);
         }
         let rail = div().flex_none().h_full().child(region::cached(&self.sidebar.read(cx).rail, region::column(RAIL)));
-        let side = div().flex_none().h_full().w(px(shown)).overflow_hidden().when(shown > 0., |d| d.child(region::cached(&self.sidebar, region::column(wide))));
-        let strip = self.title_strip(shown, cx);
-        // Collapsed, the strip overhangs the page, which draws after the lead; deferred, it draws over the page, but
-        // not over a modal overlay's scrim. The palette has none.
-        let strip = match self.overlay {
-            None | Some(Overlay::Palette) => deferred(strip).into_any_element(),
-            Some(_) => strip.into_any_element(),
-        };
-        div().relative().flex().flex_none().h_full().child(rail).child(side).child(strip)
-    }
-
-    /// The title strip over the rail and the `shown` sidebar: past the traffic lights, the space's host, then the
-    /// sidebar toggle, which stays in reach as the sidebar collapses while the host fades out.
-    fn title_strip(&self, shown: f32, cx: &mut Context<Self>) -> Stateful<Div> {
-        let pad = strip_pad(HAS_LIGHTS, self.store.appearance.zoom_factor());
-        let tip = if self.layout == Layout::Sidebars { "Hide sidebar" } else { "Show sidebar" };
-        let toggle = rail::tipped(
-            ui::control(div().id("aside-collapse"))
-                .group("aside-collapse")
-                .size(px(TOGGLE))
-                .flex()
-                .flex_none()
-                .items_center()
-                .justify_center()
-                .rounded(px(7.))
-                .cursor_pointer()
-                .hover(|s| s.bg(FILL_2))
-                .active(|s| s.bg(FILL_3))
-                .child(icon("sidebar", 16., TEXT_2).group_hover("aside-collapse", |s| s.text_color(TEXT))),
-            tip,
-        )
-        .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.toggle_sidebar(&crate::actions::ToggleSidebar, window, cx)));
-        let opacity = host_opacity(shown);
-        // Gone rather than see-through once faded, so it can't be pressed.
-        let host = div().flex_1().min_w_0().when(opacity > 0., |d| d.opacity(opacity).child(self.sidebar.read(cx).space_header.clone()));
-        // Occludes the drag areas under it, the rail's and the page bar's, so a double-click zooms the window once.
-        drag_area(div())
-            .id("title-strip")
-            .on_hover(cx.listener(|this, on: &bool, _, cx| this.point_drawer(drawer::Spot::Strip, *on, cx)))
-            .occlude()
-            .absolute()
-            .top_0()
-            .left_0()
-            .w(px(strip_width(shown, pad)))
-            .h(px(HEADER))
-            .pl(px(pad))
-            .pr(px(10.))
+        let side = div().flex_none().h_full().child(region::cached(&self.sidebar, region::column(wide)));
+        div()
+            .relative()
             .flex()
-            .items_center()
-            .gap(px(6.))
-            .child(host)
-            .child(toggle)
+            .flex_none()
+            .h_full()
+            .w(px(lead_width(at, RAIL + wide)))
+            .overflow_hidden()
+            .when(out, |d| d.child(rail).child(side))
+            .when(lights_drawn_in_lead(HAS_LIGHTS, at), |d| d.child(drawer::drawn_lights(self.store.appearance.zoom_factor(), window)))
     }
 
     /// `state` of a tree in `p`, as a row shows it: a host that can't be reached has nothing working, so its spinners stop.
@@ -478,6 +492,8 @@ impl Desktop {
         let locked = self.locked_space().is_some();
         // A locked header hides the filter field, so its query mustn't keep filtering.
         let query = if locked { String::new() } else { self.sidebar.read(cx).query(cx) };
+        let sidebar = self.sidebar.read(cx);
+        let title = crate::desktop::chrome::aside_title(HAS_LIGHTS, self.layout, sidebar.lead.at(), sidebar.drawer.open);
         AsideFrame {
             width: self.aside_width(),
             seam: self.overlay.is_none(),
@@ -488,11 +504,23 @@ impl Desktop {
             body: self.body_frame(&query, space, cx),
             slide: self.spaces.sliding(Instant::now()).filter(|_| !reduce_motion && !self.capturing),
             unwashing: self.unwashing(cx),
-            tools: self.tools_in_aside(cx).then(|| Tools { search_keys: crate::settings::hint(&crate::actions::OpenPalette, cx).unwrap_or_default() }),
+            collapse: title.toggle,
+            rule: title.rule,
+            head_pad: crate::desktop::chrome::aside_head_pad(HAS_LIGHTS, self.store.appearance.zoom_factor()),
+            tools: self.tools_in_aside(cx).then(|| Tools {
+                search_keys: crate::settings::hint(&crate::actions::OpenPalette, cx).unwrap_or_default(),
+                unseen: crate::inbox::count(&self.agents),
+                inbox: Inbox::hung_from(&self.sidebar.read(cx).inbox, cx),
+            }),
             update: self.updates.update.clone(),
             star: self.star.read(cx).visible().then(|| self.star.clone()),
             menu: self.row_menu.as_ref().filter(|m| !matches!(m, RowMenu::Session(_))).and(self.menu_frame(cx)),
         }
+    }
+
+    /// A tree's pull request icon, if it has one.
+    fn pr_mark(&self, tree: &str) -> Option<(&'static str, Token)> {
+        self.prs.get(tree).map(pull_requests::glyph)
     }
 
     pub(super) fn tree_frame(
@@ -506,18 +534,23 @@ impl Desktop {
     ) -> TreeFrame {
         let key = row.key.as_str();
         let selected = current == Some(key);
+        let hovered = self.sidebar.read(cx).hover.shows(key).is_some();
+        let when = || self.tree_cards(p, key, cx).iter().map(|c| c.at).max().map(|at| ago_long(at, now_ms())).filter(|w| !w.is_empty());
         let lit = self.sidebar.read(cx).lit(cx, p, Some(key));
-        let base = |label: String, state, mark, renames, menus| TreeFrame {
+        let base = |label: String, state, mark, pr, renames, menus, shows_pr: bool| TreeFrame {
             project: p.to_string(),
             key: key.to_string(),
             was: row_was(&self.renames, key, &label),
+            card: hovered.then(|| CardFrame { pr: self.prs.get(key).filter(|_| shows_pr).cloned(), when: when() }),
             label,
+            tip: row.tip.clone(),
             kind: row.kind,
             ix: row.ix,
             sub: None,
             selected,
             state,
             mark,
+            pr,
             diff: None,
             lit,
             renames,
@@ -528,14 +561,14 @@ impl Desktop {
                 let (failed, setting) = (self.creates.read(cx).failed(key), setting_up(setups, key));
                 let state = self.calm(p, rolled_state(&self.tree_cards(p, key, cx)).filter(|_| !failed && !setting));
                 let mark = if failed {
-                    Some(RowMark::Failed)
+                    RowMark::Failed
                 } else if setting {
-                    Some(RowMark::Setting)
+                    RowMark::Setting
                 } else {
-                    None
+                    RowMark::Status
                 };
                 let diff = self.repos.get(key).filter(|r| !r.files.is_empty()).map(|r| r.totals);
-                TreeFrame { diff, sub, ..base(row.label.clone(), state, mark, self.agents.names_offered(), true) }
+                TreeFrame { diff, sub, ..base(row.label.clone(), state, mark, self.pr_mark(key), self.agents.names_offered(), true, true) }
             }
             Kind::Own | Kind::Local => {
                 let own = row.kind == Kind::Own;
@@ -546,7 +579,7 @@ impl Desktop {
                     Some(project) if own => (project, Some(self.local_name(key))),
                     sub => (self.local_name(key), sub),
                 };
-                TreeFrame { sub, ..base(label, state, None, renames, pins || renames) }
+                TreeFrame { sub, ..base(label, state, RowMark::Status, self.pr_mark(key).filter(|_| own), renames, pins || renames, own) }
             }
         }
     }
@@ -569,7 +602,7 @@ fn with_sub(label: AnyElement, sub: Option<String>, editing: bool) -> AnyElement
 
 #[cfg(test)]
 mod tests {
-    use super::{ProjectRow, aside_shown, in_tree, lead_stop, row_of, setting_up, sweep_base, tree_label};
+    use super::{ProjectRow, in_tree, lead_stop, lead_width, row_of, setting_up, sweep_base, tree_label};
     use crate::desktop::chrome::Layout;
     use crate::status::{self, Card};
     use agents::{Agents, Summary};
@@ -592,9 +625,9 @@ mod tests {
     }
 
     #[test]
-    fn the_sidebar_shows_evenly_from_nothing_to_its_width() {
-        assert_eq!([Layout::Focus, Layout::Sidebars].map(|l| aside_shown(lead_stop(l), 240.)), [0., 240.]);
-        assert_eq!([aside_shown(0.25, 240.), aside_shown(0.5, 240.), aside_shown(1.2, 240.)], [60., 120., 240.]);
+    fn the_lead_column_widens_evenly_from_nothing_to_the_rail_and_sidebar() {
+        assert_eq!([Layout::Focus, Layout::Sidebars].map(|l| lead_width(lead_stop(l), 320.)), [0., 320.]);
+        assert_eq!([lead_width(0.25, 320.), lead_width(0.5, 320.), lead_width(1.2, 320.)], [80., 160., 320.]);
     }
 
     #[test]
@@ -632,19 +665,31 @@ mod tests {
     }
 
     #[test]
-    fn a_project_lists_trees_once_git_has_its_checkout() {
+    fn a_git_project_folds_even_with_only_its_checkout() {
         let none = HashMap::new();
-        let git = |trees: Option<&[git::Worktree]>| ProjectRow::new(trees, &none).git;
-        assert_eq!([git(None), git(Some(&[])), git(Some(&[tree("/p", true)]))], [false, false, true]);
+        let fold = |trees: &[git::Worktree], collapsed| {
+            let r = ProjectRow::new(Some(trees), collapsed, &none);
+            (r.git, r.open)
+        };
+        let got = [fold(&[], false), fold(&[tree("/p", true)], false), fold(&[tree("/p", true), tree("/wt", false)], true)];
+        assert_eq!(got, [(false, false), (true, true), (true, false)]);
     }
 
     #[test]
-    fn a_project_shows_any_of_its_worktrees_setting_up() {
+    fn a_folded_project_shows_its_worktrees_setting_up_and_an_open_one_leaves_it_to_their_rows() {
         let setups: HashMap<String, String> = [("term".to_string(), "/wt".to_string())].into();
         let trees = [tree("/p", true), tree("/wt", false)];
-        let row = ProjectRow::new(Some(&trees), &setups).setting_up;
-        let idle = ProjectRow::new(Some(&trees[..1]), &setups).setting_up;
-        assert_eq!((row, idle, setting_up(&setups, "/wt"), setting_up(&setups, "/p")), (true, false, true, false));
+        let folded = ProjectRow::new(Some(&trees), true, &setups).setting_up;
+        let open = ProjectRow::new(Some(&trees), false, &setups).setting_up;
+        assert_eq!((folded, open, setting_up(&setups, "/wt"), setting_up(&setups, "/p")), (true, false, true, false));
+    }
+
+    #[test]
+    fn a_folded_row_is_selected_on_any_of_its_trees_and_an_open_one_leaves_it_to_their_rows() {
+        let trees = [tree("/p", true), tree("/wt", false)];
+        let selected = |collapsed, current| ProjectRow::new(Some(&trees), collapsed, &HashMap::new()).selected(current);
+        let got = [selected(true, Some("/wt")), selected(false, Some("/wt")), selected(false, Some("/p")), selected(true, None)];
+        assert_eq!(got, [true, false, false, false]);
     }
 
     #[test]
@@ -652,11 +697,11 @@ mod tests {
         let named = git::Worktree { path: "/wt/calm-otter".into(), branch: "fix-login".into(), main: false, made: false, created: None };
         let (mut name, none) = (Agents::default(), Agents::default());
         name.set_name("/wt/calm-otter", "Fix the login form");
-        assert_eq!(tree_label(&named, &name), "Fix the login form");
-        assert_eq!(tree_label(&named, &none), "fix-login");
+        assert_eq!(tree_label(&named, &name), ("Fix the login form".into(), "fix-login".into()));
+        assert_eq!(tree_label(&named, &none), ("fix-login".into(), "fix-login".into()));
         let detached = git::Worktree { branch: "detached".into(), ..named };
-        assert_eq!(tree_label(&detached, &none), "calm-otter");
-        assert_eq!(tree_label(&detached, &name), "Fix the login form");
+        assert_eq!(tree_label(&detached, &none), ("calm-otter".into(), "calm-otter".into()));
+        assert_eq!(tree_label(&detached, &name), ("Fix the login form".into(), "calm-otter".into()));
     }
 
     #[test]

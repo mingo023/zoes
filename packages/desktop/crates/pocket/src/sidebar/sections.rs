@@ -4,15 +4,13 @@ use crate::sidebar::aside::{Body, GroupBody, GroupFrame, PinnedFrame, PinnedItem
 use crate::sidebar::filter::FIELD_H;
 use crate::sidebar::fold::Fold;
 use crate::sidebar::header::{HeaderFrame, ProjectsHeader};
-use crate::sidebar::rail::tipped;
 use crate::sidebar::rename::rename_field;
-use crate::sidebar::{ProjectRow, Sidebar, tree_label};
+use crate::sidebar::{ProjectRow, Sidebar, rolled, tree_label, tree_place};
 use crate::spaces::{Space, space_of};
 use gpui_kit::component::input::InputState;
 use gpui_kit::*;
 use std::time::Instant;
 use store::sections::{Pin, Sort};
-use theme::*;
 
 #[derive(Default)]
 pub(crate) struct Organize {
@@ -25,51 +23,9 @@ pub(crate) struct GroupRename {
     _sub: Subscription,
 }
 
-/// The height a section head's label takes, and the space above and below it.
-const HEAD_ROW: f32 = 20.;
-const HEAD_ABOVE: f32 = 16.;
-const HEAD_BELOW: f32 = 4.;
-
-/// A section head: its label, then its buttons at the far end.
+/// A section header's row, as tall as the filter's field so opening that doesn't push the list down.
 pub(super) fn section_head() -> Div {
-    div()
-        .h(px(HEAD_ABOVE + HEAD_ROW + HEAD_BELOW))
-        .pt(px(HEAD_ABOVE))
-        .pb(px(HEAD_BELOW))
-        .pl(px(8.))
-        .pr(px(2.))
-        .flex()
-        .flex_none()
-        .items_center()
-        .justify_between()
-        .gap(px(2.))
-        .text_size(px(11.5))
-        .font_weight(FontWeight::SEMIBOLD)
-        .text_color(TEXT_3)
-}
-
-/// A section head holding the filter's field, as tall as one holding its label so opening it doesn't push the list down.
-pub(super) fn field_head() -> Div {
-    section_head().pt(px(HEAD_ABOVE + HEAD_ROW - FIELD_H)).pl_0().font_weight(FontWeight::NORMAL).text_color(TEXT)
-}
-
-/// A section head's `+`.
-pub(super) fn head_button(id: &'static str, tip: &'static str) -> Stateful<Div> {
-    tipped(
-        ui::control(div().id(id))
-            .group(id)
-            .size(px(HEAD_ROW))
-            .flex()
-            .flex_none()
-            .items_center()
-            .justify_center()
-            .rounded(px(5.))
-            .cursor_pointer()
-            .hover(|s| s.bg(FILL_2))
-            .active(|s| s.bg(FILL_3))
-            .child(icon("plus", 13., TEXT_2).group_hover(id, |s| s.text_color(TEXT))),
-        tip,
-    )
+    div().pt(px(10.)).pb(px(4.)).pr(px(10.)).h(px(10. + FIELD_H + 4.)).flex().flex_none().items_center().gap(px(2.))
 }
 
 /// Where a project row sits, and so what dropping a project on it does.
@@ -110,10 +66,11 @@ pub(crate) enum Kind {
     Worktree,
 }
 
-/// A tree row under a project: its key and label.
+/// A tree row under a project: its key, label and hover tip.
 pub(crate) struct TreeRow {
     pub(crate) key: String,
     pub(crate) label: String,
+    pub(crate) tip: String,
     pub(crate) kind: Kind,
     /// Its place among its project's rows.
     pub(crate) ix: usize,
@@ -155,12 +112,16 @@ impl Desktop {
             return vec![];
         }
         let main = self.tree_of(p, cx).unwrap_or_else(|| p.to_string());
+        let tip = trees.iter().find(|w| w.main).map(tree_place).unwrap_or_default();
         let mut rows = Vec::new();
         if self.in_use(&main, cx) {
-            rows.push(TreeRow { label: self.local_name(&main), key: main, kind: Kind::Own, ix: 0 });
+            rows.push(TreeRow { label: self.local_name(&main), key: main, tip: tip.clone(), kind: Kind::Own, ix: 0 });
         }
-        rows.extend(self.agents.locals_in(p).map(|l| TreeRow { key: l.id.clone(), label: self.local_name(&l.id), kind: Kind::Local, ix: 0 }));
-        rows.extend(trees.iter().filter(|w| !w.main).map(|w| TreeRow { key: w.path.clone(), label: tree_label(w, &self.agents), kind: Kind::Worktree, ix: 0 }));
+        rows.extend(self.agents.locals_in(p).map(|l| TreeRow { key: l.id.clone(), label: self.local_name(&l.id), tip: tip.clone(), kind: Kind::Local, ix: 0 }));
+        rows.extend(trees.iter().filter(|w| !w.main).map(|w| {
+            let (label, tip) = tree_label(w, &self.agents);
+            TreeRow { key: w.path.clone(), label, tip, kind: Kind::Worktree, ix: 0 }
+        }));
         let rows = self.store.sections.order_trees(p, rows, |r| r.key.as_str());
         rows.into_iter().enumerate().map(|(ix, r)| TreeRow { ix, ..r }).collect()
     }
@@ -309,28 +270,37 @@ impl Desktop {
         Some(self.tree_frame(p, &row, current.as_deref(), &self.creates.read(cx).setups(&self.terminals.read(cx).setups), Some(self.repo_name(p)), cx))
     }
 
-    /// A project's row, then its checkout's and worktrees' rows, less those pinned.
-    /// `only` holds the trees the filter lets through; `section` is where it sits, so where a project dropped on it goes.
+    /// A project's row, then while it is open its checkout's and worktrees' rows, less those pinned.
+    /// `only` holds the trees the filter lets through, unfolding it; `section` is where it sits, so where a project dropped on it goes.
     fn project_frame(&self, ix: usize, p: &str, only: Option<&[String]>, section: Section, cx: &App) -> ProjectFrame {
         let current = self.place(cx).filter(|_| self.screen == Screen::Sessions && self.project.as_deref() == Some(p));
         let trees = self.trees_shown(p, cx);
         let setups = self.creates.read(cx).setups(&self.terminals.read(cx).setups);
-        let ProjectRow { git, setting_up } = ProjectRow::new(trees.as_deref(), &setups);
+        let fold = ProjectRow::new(trees.as_deref(), only.is_none() && self.store.collapsed.contains(p), &setups);
+        let selected = fold.selected(current.as_deref());
+        let ProjectRow { git, open, setting_up } = fold;
+        let lead = if open { None } else { rolled(&self.cards(p, cx)).filter(|(s, _)| !setting_up && self.calm(p, Some(*s)).is_some()) };
         let name = self.repo_name(p);
         let offline = hosts::split(p).0.is_some_and(|h| !self.fleet.hosts.links.online(h));
-        let rows = self
-            .tree_rows(p, trees.as_deref().unwrap_or_default(), cx)
-            .iter()
-            .filter(|r| only.is_none_or(|o| o.contains(&r.key)) && !self.tree_pinned(p, &r.key))
-            .map(|row| self.tree_frame(p, row, current.as_deref(), &setups, None, cx))
-            .collect();
+        let rows = if self.sidebar.read(cx).closing.drawn(&Fold::Project(p.to_string()), open) {
+            self.tree_rows(p, trees.as_deref().unwrap_or_default(), cx)
+                .iter()
+                .filter(|r| only.is_none_or(|o| o.contains(&r.key)) && !self.tree_pinned(p, &r.key))
+                .map(|row| self.tree_frame(p, row, current.as_deref(), &setups, None, cx))
+                .collect()
+        } else {
+            vec![]
+        };
         ProjectFrame {
             ix,
             path: p.to_string(),
             mark: self.project_mark(p, ui::mark_letter(&name)),
             name,
             git,
+            open,
             setting_up,
+            selected,
+            rolled: lead,
             offline,
             lit: self.sidebar.read(cx).lit(cx, p, None),
             flashed: self.spaces.flashed(p, Instant::now()),

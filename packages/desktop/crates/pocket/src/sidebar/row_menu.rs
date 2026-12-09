@@ -83,7 +83,6 @@ pub(crate) enum MenuAction {
     Import(String),
     SetGroup { project: String, group: Option<u32> },
     NewGroup(Option<String>),
-    NewWorktree(String),
     RemoveProject(String),
     Rename(String),
     RenameGroup(u32),
@@ -160,11 +159,6 @@ pub(crate) fn menu_button<V: 'static>(
         )
     };
     div().relative().child(button).when_some(frame, |d, f| d.child(menu_pop(f, send, cx))).into_any_element()
-}
-
-/// `menu`'s popover, for a row with no `⋯` to hang it from: where a right-click opened it, else under the row.
-pub(crate) fn context_menu<V: 'static>(menu: &RowMenu, shown: Option<&MenuFrame>, send: Send<V>, cx: &mut Context<V>) -> Option<AnyElement> {
-    shown.filter(|f| &f.menu == menu).map(|f| menu_pop(f, send, cx))
 }
 
 fn menu_pop<V: 'static>(frame: &MenuFrame, send: Send<V>, cx: &mut Context<V>) -> AnyElement {
@@ -274,6 +268,7 @@ impl Desktop {
         match ev {
             MenuEvent::Button(menu) => {
                 self.sidebar.update(cx, |s, cx| {
+                    s.hover.press();
                     s.menu_at = None;
                     cx.notify();
                 });
@@ -321,7 +316,6 @@ impl Desktop {
                 self.store.save();
             }
             MenuAction::NewGroup(project) => return self.new_group(project, window, cx),
-            MenuAction::NewWorktree(project) => return self.new_place(project, window, cx),
             MenuAction::RemoveProject(p) => return self.ask_remove_project(p, cx),
             MenuAction::Rename(tree) => return self.start_rename(tree, window, cx),
             MenuAction::RenameGroup(id) => return self.start_group_rename(id, window, cx),
@@ -389,11 +383,7 @@ impl Desktop {
                 } else {
                     row("aside-menu-keep", "check", "Keep in Zoes", MenuAction::Keep(p.clone()))
                 };
-                let mut rows = vec![];
-                if self.trees_shown(&p, cx).is_some_and(|t| !t.is_empty()) {
-                    rows.extend([row("aside-menu-new-worktree", "plus", "New worktree…", MenuAction::NewWorktree(p.clone())), MenuItem::Divider]);
-                }
-                rows.push(first);
+                let mut rows = vec![first];
                 if kept {
                     rows.push(self.pin_item(Pin::Project(p.clone())));
                 }

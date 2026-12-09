@@ -118,7 +118,7 @@ impl Section {
             Section::Phone => "Phone & Remote",
             Section::Hosts => "Machines",
             Section::Projects => "Projects",
-            Section::Sidebar => "Sidebar",
+            Section::Sidebar => "Sidebar & Inbox",
             Section::Terminal => "Terminal",
             Section::Files => "Files & Editor",
             Section::Browser => "Browser",
@@ -179,7 +179,7 @@ impl Section {
             Section::Phone => "Phones that can follow your sessions and answer for you.",
             Section::Hosts => "Machines your agents run on, signed in or over SSH. Each one is a space in the sidebar.",
             Section::Projects => "Where code lives on disk, per-project setup, and what happens when a worktree is deleted.",
-            Section::Sidebar => "How sessions are listed in the sidebar and the right panel.",
+            Section::Sidebar => "How sessions are listed in the sidebar, the right panel and the Inbox.",
             Section::Terminal => "The terminal that every shell and agent runs in.",
             Section::Files => "Tabs, the built-in editor and what the Explorer shows.",
             Section::Browser => "The in-app browser for docs, pull requests and your dev servers.",
@@ -1793,7 +1793,7 @@ mod tests {
         let groups: Vec<_> = nav_groups().into_iter().map(|(g, s)| (g, s.len())).collect();
         assert_eq!(groups, [("App", 5), ("Agents", 3), ("Machines", 3), ("Projects", 5), ("Git", 2)]);
         let workspace = nav_groups().into_iter().find(|(g, _)| *g == "Projects").map(|(_, s)| s.into_iter().map(Section::label).collect::<Vec<_>>());
-        assert_eq!(workspace.unwrap(), ["Projects", "Terminal", "Files & Editor", "Browser", "Sidebar"]);
+        assert_eq!(workspace.unwrap(), ["Projects", "Terminal", "Files & Editor", "Browser", "Sidebar & Inbox"]);
     }
 
     #[test]

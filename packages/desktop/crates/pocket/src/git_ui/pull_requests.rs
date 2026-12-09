@@ -9,6 +9,7 @@ use theme::*;
 
 const OTHERS_EVERY: Duration = Duration::from_secs(5 * 60);
 const GH_TURN: Duration = Duration::from_secs(60);
+pub(crate) const MERGED_BG: Token = Token::fixed(0x8250df1f);
 
 /// Each worktree's PR as `gh` last reported it, and when it was asked.
 #[derive(Default)]
@@ -199,6 +200,18 @@ pub(crate) fn glyph(pr: &Pr) -> (&'static str, Token) {
         PrState::Closed => ("pull-request-closed", FAILED_TEXT),
         PrState::Open if pr.draft => ("pull-request-draft", TEXT_4),
         PrState::Open => ("pull-request", SUCCESS_TEXT),
+    }
+}
+
+/// The fill and text of a pill holding the PR's `detail`: its `tone`, red once closed.
+pub(crate) fn badge(pr: &Pr) -> (Token, Token) {
+    if pr.state == PrState::Closed {
+        return (FAILED_BG, FAILED_TEXT);
+    }
+    let fg = tone(pr);
+    match [(MERGED, MERGED_BG), (FAILED_TEXT, FAILED_BG), (WAITING_TEXT, WAITING_BG), (SUCCESS_TEXT, SUCCESS_BG)].into_iter().find(|(t, _)| *t == fg) {
+        Some((_, bg)) => (bg, fg),
+        None => (FILL_2, TEXT_2),
     }
 }
 

@@ -1,18 +1,25 @@
 use super::fold;
 use super::reorder::{DragRow, List};
-use super::row_menu::{MenuEvent, MenuFrame, context_menu, menu_button, open_on_right_click};
-use super::sections::{Section, emoji_mark, head_button, section_head};
+use super::row_menu::{MenuEvent, MenuFrame, menu_button, open_on_right_click};
+use super::sections::{Section, emoji_mark, section_head};
+use super::tree_card::{self, WAIT};
 use super::{Kind, Sidebar, done_name, row_name, with_sub};
-use crate::desktop::chrome::HEADER;
-use crate::desktop::chrome::{Column, RowMenu, id, seam_grip};
+use crate::desktop::chrome::{Column, RowMenu, drag_area, id, seam_grip};
+use crate::desktop::chrome::{HEADER, TOGGLE};
+use crate::inbox::{Inbox, hung};
+use crate::sidebar::rail::inbox_button;
+use crate::sidebar::rail::{slot, tipped};
 use crate::spaces::{Heading, SLIDE_MS};
 use crate::star::Star;
 use crate::updates::{Update, release_url};
+use crate::util::{LOCAL_ICON, WORKTREE_ICON};
+use git::github::Pr;
 use gpui_kit::component::input::Input;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use std::time::{Duration, Instant};
 use theme::*;
+use ui::{self, icon_button_sized};
 use workspace::tree::Axis;
 
 #[derive(PartialEq)]
@@ -22,7 +29,11 @@ pub(crate) struct ProjectFrame {
     pub(crate) name: String,
     pub(crate) mark: ui::Mark,
     pub(crate) git: bool,
+    pub(crate) open: bool,
     pub(crate) setting_up: bool,
+    pub(crate) selected: bool,
+    /// While folded, its trees' most urgent state and how many are in it.
+    pub(crate) rolled: Option<(ui::State, usize)>,
     pub(crate) offline: bool,
     pub(crate) lit: bool,
     pub(crate) flashed: bool,
@@ -31,11 +42,17 @@ pub(crate) struct ProjectFrame {
     pub(crate) rows: Vec<TreeFrame>,
 }
 
-/// What takes a worktree row's icon: its creation failed, or it is still setting up.
 #[derive(PartialEq)]
 pub(crate) enum RowMark {
     Failed,
     Setting,
+    Status,
+}
+
+#[derive(PartialEq)]
+pub(crate) struct CardFrame {
+    pub(crate) pr: Option<Pr>,
+    pub(crate) when: Option<String>,
 }
 
 #[derive(PartialEq)]
@@ -43,17 +60,20 @@ pub(crate) struct TreeFrame {
     pub(crate) project: String,
     pub(crate) key: String,
     pub(crate) label: String,
+    pub(crate) tip: String,
     pub(crate) kind: Kind,
     pub(crate) ix: usize,
     pub(crate) sub: Option<String>,
     pub(crate) selected: bool,
     pub(crate) state: Option<ui::State>,
-    pub(crate) mark: Option<RowMark>,
+    pub(crate) mark: RowMark,
+    pub(crate) pr: Option<(&'static str, Token)>,
     pub(crate) diff: Option<(usize, usize)>,
     pub(crate) was: Option<(String, Instant)>,
     pub(crate) lit: bool,
     pub(crate) renames: bool,
     pub(crate) menus: bool,
+    pub(crate) card: Option<CardFrame>,
 }
 
 pub(crate) enum PinnedItem {
@@ -116,12 +136,14 @@ pub(crate) enum Body {
 
 #[derive(PartialEq)]
 pub(crate) enum ScratchRow {
-    Loose { path: String, title: String, selected: bool, state: Option<ui::State>, was: Option<(String, Instant)> },
+    Loose { path: String, title: String, folder: String, selected: bool, state: Option<ui::State>, was: Option<(String, Instant)> },
     Folder { ix: usize, path: String, name: String, selected: bool, state: Option<ui::State>, was: Option<(String, Instant)>, renames: bool },
 }
 
 #[derive(PartialEq)]
 pub(crate) struct ScratchFrame {
+    pub(crate) open: bool,
+    pub(crate) roll: Option<ui::State>,
     pub(crate) count: usize,
     pub(crate) rows: Vec<ScratchRow>,
 }
@@ -129,6 +151,8 @@ pub(crate) struct ScratchFrame {
 #[derive(PartialEq)]
 pub(crate) struct Tools {
     pub(crate) search_keys: String,
+    pub(crate) unseen: usize,
+    pub(crate) inbox: Option<Entity<Inbox>>,
 }
 
 #[derive(PartialEq)]
@@ -137,7 +161,13 @@ pub(crate) struct AsideFrame {
     pub(crate) seam: bool,
     /// The space's theme washes the window; the aside is clear over it.
     pub(crate) washed: bool,
-    /// Search, over the lists.
+    /// The title bar's sidebar toggle, gone from the drawer and from windows without traffic lights.
+    pub(crate) collapse: bool,
+    /// The title bar's rule, gone from the drawer's top strip where the traffic lights hold it.
+    pub(crate) rule: bool,
+    /// The title bar's left padding: past the traffic lights and the toggle, or close to the edge where the rail holds the toggle.
+    pub(crate) head_pad: f32,
+    /// Search, over the lists, and the inbox, in the top row beside the space's name.
     pub(crate) tools: Option<Tools>,
     pub(crate) reduce_motion: bool,
     pub(crate) scratch: Option<ScratchFrame>,
@@ -153,7 +183,11 @@ pub(crate) struct AsideFrame {
 
 pub(crate) enum SidebarEvent {
     Palette,
+    Bell,
+    Collapse,
     SelectTree { project: String, tree: Option<String>, progress: bool },
+    NewPlace(String),
+    ToggleProject(String),
     OpenChanges,
     Rename(String),
     Renamed { tree: String, title: String },
@@ -163,6 +197,7 @@ pub(crate) enum SidebarEvent {
     DropInto { path: String, section: Section },
     TogglePins,
     ToggleGroup { id: u32, clicks: usize },
+    ToggleScratch,
     NewScratch,
     DropScratch { from: String, to: String },
     Menu(MenuEvent),
@@ -177,6 +212,7 @@ pub(crate) enum SidebarEvent {
 
 impl EventEmitter<SidebarEvent> for Sidebar {}
 
+const HEAD: &str = "aside-scratch-head";
 /// Past this the section scrolls, so a long list can't squeeze Projects out.
 const MAX_ROWS: f32 = 8.5;
 
@@ -192,10 +228,80 @@ impl Sidebar {
         cx.emit(SidebarEvent::Menu(ev));
     }
 
-    fn name(&self, f: &TreeFrame, rf: &AsideFrame) -> AnyElement {
+    fn hover_tree(&mut self, tree: &str, over: bool, y: f32, cx: &mut Context<Self>) {
+        let now = Instant::now();
+        // Rows reserve their trail by `Hover::on`, so redraw even when no card shows or hides.
+        cx.notify();
+        if !over {
+            self.hover.leave(tree, now);
+            return;
+        }
+        if self.hover.enter(tree, now, y) {
+            return;
+        }
+        let tree = tree.to_string();
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(WAIT).await;
+            this.update(cx, |s, cx| {
+                if s.hover.waited(&tree, Instant::now()) {
+                    cx.notify();
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// `label`, reading `text`, scrolling through its cut-off end while `tree`'s card shows.
+    fn scrolling(&self, tree: &str, text: String, label: AnyElement, reduce_motion: bool, cx: &mut Context<Self>) -> AnyElement {
+        if reduce_motion || self.hover.shows(tree).is_none() {
+            return label;
+        }
+        let (this, row) = (cx.weak_entity(), tree.to_string());
+        ui::marquee(id(format!("aside-marquee:{tree}")), text.into(), self.hover.label(tree), label, move |width, overflow, cx| {
+            this.update(cx, |this, cx| {
+                if this.hover.measured(&row, width, overflow) {
+                    cx.notify();
+                }
+            })
+            .ok();
+        })
+        .into_any_element()
+    }
+
+    /// Shows `card` off `tree`'s row once the pointer rests there.
+    fn with_card(row: Stateful<Div>, tree: &str, card: Option<Div>, cx: &mut Context<Self>) -> Stateful<Div> {
+        let key = tree.to_string();
+        row.relative()
+            .on_hover(cx.listener(move |this, over: &bool, window, cx| this.hover_tree(&key, *over, window.mouse_position().y.into(), cx)))
+            .on_any_mouse_down(cx.listener(|this, _: &MouseDownEvent, _, cx| {
+                if this.hover.press() {
+                    cx.notify();
+                }
+            }))
+            .children(card)
+    }
+
+    fn card_for(&self, f: &TreeFrame, reduce_motion: bool) -> Option<Div> {
+        self.hover.shows(&f.key).zip(f.card.as_ref()).map(|(fades, card)| {
+            let slide = self.hover.slide().filter(|_| !reduce_motion);
+            tree_card::hung(f.label.clone(), f.tip.clone(), card.pr.as_ref(), card.when.clone(), fades && !reduce_motion, slide)
+        })
+    }
+
+    fn name(&self, f: &TreeFrame, rf: &AsideFrame, cx: &mut Context<Self>) -> AnyElement {
         match self.rename.as_ref().filter(|r| r.tree == f.key) {
             Some(r) => Input::new(&r.input).appearance(false).p_0().text_size(px(13.)).into_any_element(),
-            None => done_name(row_name(f.was.as_ref(), &f.key, f.label.clone(), f.state, f.selected, rf.reduce_motion), f.state),
+            None => done_name(
+                self.scrolling(
+                    &f.key,
+                    f.label.clone(),
+                    row_name(f.was.as_ref(), &f.key, f.label.clone(), f.state, f.selected, rf.reduce_motion),
+                    rf.reduce_motion,
+                    cx,
+                ),
+                f.state,
+            ),
         }
     }
 
@@ -209,26 +315,36 @@ impl Sidebar {
         };
         let key = f.key.as_str();
         let mark = match f.mark {
-            Some(RowMark::Failed) => ui::indicator(id(format!("aside-failed:{key}")), Some(ui::State::Failed)),
-            Some(RowMark::Setting) => Some(dot_spinner(id(format!("aside-setup:{key}")), 11., TEXT_4).into_any_element()),
-            None => None,
+            RowMark::Failed => ui::indicator(id(format!("aside-failed:{key}")), Some(ui::State::Failed)),
+            RowMark::Setting => Some(dot_spinner(id(format!("aside-setup:{key}")), 11., TEXT_4).into_any_element()),
+            RowMark::Status => {
+                ui::indicator(id(format!("aside-spin:{key}")), f.state).or_else(|| f.pr.map(|(name, color)| icon(name, 13., color).into_any_element()))
+            }
         };
-        let label = with_sub(self.name(f, rf), f.sub.clone(), self.renaming(key));
-        let diff = f.diff.filter(|_| worktree).map(|(added, removed)| {
-            ui::meta_diff(added, removed, 11.5)
-                .id(id(format!("aside-diff:{key}")))
-                .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SidebarEvent::OpenChanges)))
-        });
-        let glyph = if hosts::split(&f.project).0.is_some() && !worktree {
-            "globe"
-        } else if worktree && !f.selected {
-            "branch"
+        let label = with_sub(self.name(f, rf, cx), f.sub.clone(), self.renaming(key));
+        let open = rf.menu.as_ref().is_some_and(|m| m.menu == menu) || self.hover.on(key);
+        let button = menu_button(key, menu.clone(), rf.menu.as_ref(), f.renames, Self::send, cx);
+        let trail = if worktree {
+            let diff = f.diff.map(|(added, removed)| {
+                ui::meta_diff(added, removed, 11.)
+                    .id(id(format!("aside-diff:{key}")))
+                    .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SidebarEvent::OpenChanges)))
+                    .into_any_element()
+            });
+            Some(ui::row_trail(diff, vec![button], open))
         } else {
-            "dotgrid"
+            f.menus.then(|| ui::row_trail(None, vec![button], open))
+        };
+        let glyph = if worktree {
+            WORKTREE_ICON
+        } else if hosts::split(&f.project).0.is_some() {
+            "globe"
+        } else {
+            LOCAL_ICON
         };
         let (target, path, renames, kind) = (f.project.clone(), f.key.clone(), f.renames, f.kind);
         let row = ui::worktree_row(id(format!("aside-tree:{key}")), glyph, label, f.selected, mark)
-            .children(diff)
+            .children(trail)
             .on_click(cx.listener(move |this, ev: &ClickEvent, _, cx| {
                 // The rename input sits inside the row; its clicks must not restart or leave it.
                 if this.renaming(&path) {
@@ -240,45 +356,78 @@ impl Sidebar {
                 let tree = (kind != Kind::Own).then(|| path.clone());
                 cx.emit(SidebarEvent::SelectTree { project: target.clone(), tree, progress: kind == Kind::Worktree });
             }))
-            .when(f.sub.is_some(), |row| row.pl(px(8.)))
+            .when(f.sub.is_some(), |row| row.pl(px(6.)))
             .when(f.lit, |row| row.bg(FILL_3))
-            .children(context_menu(&menu, rf.menu.as_ref(), Self::send, cx))
             .when(f.menus, |row| row.on_mouse_down(MouseButton::Right, open_on_right_click(menu, Self::send, cx)));
-        match at.filter(|_| f.sub.is_none() && !self.renaming(key)) {
-            Some(ix) => self.holds(row, List::Trees(f.project.clone()), ix, f.key.clone(), true, cx).into_any_element(),
-            None => row.into_any_element(),
-        }
+        let row = match at.filter(|_| f.sub.is_none() && !self.renaming(key)) {
+            Some(ix) => self.holds(row, List::Trees(f.project.clone()), ix, f.key.clone(), true, cx),
+            None => row,
+        };
+        Self::with_card(row, key, self.card_for(f, rf.reduce_motion), cx).into_any_element()
     }
 
-    /// `p`'s block, item `at` of its section's.
-    fn project_block(&self, p: &ProjectFrame, at: usize, rf: &AsideFrame, cx: &mut Context<Self>) -> (AnyElement, f32) {
+    /// `p`'s block, item `at` of its section's. The last block in a box drops its rows' bottom pad, so the box's own padding is all that sits under them.
+    fn project_block(&self, p: &ProjectFrame, at: usize, ends_box: bool, rf: &AsideFrame, cx: &mut Context<Self>) -> (AnyElement, f32) {
         let (i, path) = (p.ix, p.path.as_str());
+        let chevron = p.git.then(|| ui::chevron(("aside-chevron", i), p.open));
         let menu = RowMenu::Project(path.to_string());
-        let setup = p.setting_up.then(|| ui::busy(id(format!("aside-setup:{path}")), "Setting up…"));
-        let target = path.to_string();
-        let row = ui::repo_row(("aside-repo", i), &p.name, &p.mark)
-            .children(setup)
+        let mut buttons = Vec::new();
+        if p.git {
+            let target = path.to_string();
+            buttons.push(
+                icon_button_sized(id(format!("aside-plus:{path}")), "plus", 22., TEXT_3)
+                    .rounded(px(6.))
+                    .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
+                        cx.stop_propagation();
+                        cx.emit(SidebarEvent::NewPlace(target.clone()));
+                    }))
+                    .into_any_element(),
+            );
+        }
+        buttons.push(menu_button(path, menu.clone(), rf.menu.as_ref(), false, Self::send, cx));
+        let setup = p.setting_up.then(|| ui::busy(id(format!("aside-setup:{path}")), "Setting up…").into_any_element());
+        let mark = setup.or_else(|| p.rolled.and_then(|(s, n)| ui::tally(id(format!("aside-roll:{path}")), s, n)));
+        let trail = ui::row_trail(mark, buttons, rf.menu.as_ref().is_some_and(|m| m.menu == menu) || self.hover.on_project(path));
+        let (target, pointed, git) = (path.to_string(), path.to_string(), p.git);
+        let row = ui::repo_row(("aside-repo", i), chevron, &p.name, &p.mark, p.selected)
+            .child(trail)
             .when(p.offline && !rf.locked, |row| row.opacity(0.5))
             .when(p.lit, |row| row.bg(FILL_3))
             .when(p.flashed, |row| row.bg(ACCENT_BG))
-            .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(SidebarEvent::SelectTree { project: target.clone(), tree: None, progress: false })))
-            .children(context_menu(&menu, rf.menu.as_ref(), Self::send, cx))
+            .on_hover(cx.listener(move |this, over: &bool, _, cx| {
+                this.hover.point_project(&pointed, *over);
+                cx.notify();
+            }))
+            .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
+                if git {
+                    cx.emit(SidebarEvent::ToggleProject(target.clone()));
+                } else {
+                    cx.emit(SidebarEvent::SelectTree { project: target.clone(), tree: None, progress: false });
+                }
+            }))
             .on_mouse_down(MouseButton::Right, open_on_right_click(menu, Self::send, cx));
         let (section, manual) = (p.section, p.manual);
         let row = self.holds(row, List::Projects(section), at, path.to_string(), manual && section != Section::Pinned, cx);
         let trees = List::Trees(path.to_string());
         let out: Vec<AnyElement> =
             p.rows.iter().enumerate().map(|(ix, r)| self.placed(self.tree_row(r, Some(ix), rf, cx), &trees, ix, rf.washed, cx)).collect();
-        // The rows are fixed-height, so the height is known without measuring: top pad, rows, gaps between them.
-        let height = if out.is_empty() { 0. } else { 1. + fold::stacked(vec![ui::SIDEBAR_ROW_H; out.len()], 1.) };
-        let rows = self.tracks(trees, div().id("rows")).flex().flex_col().gap(px(1.)).when(!out.is_empty(), |d| d.pt(px(1.))).children(out);
+        let bottom = if ends_box { 0. } else { 6. };
+        // The rows are fixed-height, so the open height is known without measuring: top pad, rows, gaps between them, bottom pad.
+        let height = if out.is_empty() { 0. } else { 1. + fold::stacked(vec![ui::SIDEBAR_ROW_H; out.len()], 1.) + bottom };
+        let rows = fold::springing(
+            id(format!("aside-fold:{path}")),
+            p.open,
+            height,
+            div()
+                .child(self.tracks(trees, div().id("rows")).flex().flex_col().gap(px(1.)).when(!out.is_empty(), |d| d.pt(px(1.)).pb(px(bottom))).children(out)),
+        );
         let to = path.to_string();
         let block = div().flex().flex_col().child(row).child(rows).on_drop(cx.listener(move |_, d: &DragRow, _, cx| {
             if moves_into(d, section) {
                 cx.emit(SidebarEvent::DropProject { path: d.key.clone(), onto: to.clone(), section });
             }
         }));
-        (self.placed(block.into_any_element(), &List::Projects(section), at, rf.washed, cx), ui::REPO_ROW_TOP + ui::SIDEBAR_ROW_H + height)
+        (self.placed(block.into_any_element(), &List::Projects(section), at, rf.washed, cx), ui::SIDEBAR_ROW_H + if p.open { height } else { 0. })
     }
 
     /// Takes a project from another section dropped anywhere on `el` into `to`.
@@ -292,9 +441,9 @@ impl Sidebar {
 
     /// A section's rows under its head, springing to their height as it opens and shuts; `group_box`'s gap moves inside, so a shut section keeps its height.
     fn section_body(&self, id: impl Into<ElementId>, open: bool, rows: Vec<(AnyElement, f32)>, section: Section) -> impl IntoElement {
-        let height = if rows.is_empty() { 0. } else { 1. + fold::stacked(rows.iter().map(|r| r.1), 1.) };
+        let height = if rows.is_empty() { 0. } else { 2. + fold::stacked(rows.iter().map(|r| r.1), 2.) };
         let body = self.tracks(List::Projects(section), div().id("rows"));
-        let body = body.flex().flex_col().gap(px(1.)).when(!rows.is_empty(), |d| d.pt(px(1.))).children(rows.into_iter().map(|r| r.0));
+        let body = body.flex().flex_col().gap(px(2.)).when(!rows.is_empty(), |d| d.pt(px(2.))).children(rows.into_iter().map(|r| r.0));
         fold::springing(id, open, height, div().child(body))
     }
 
@@ -302,6 +451,7 @@ impl Sidebar {
         let mut out = Vec::new();
         if let Some(pinned) = &s.pinned {
             let open = pinned.open;
+            let last = pinned.items.iter().rposition(|item| !matches!(item, PinnedItem::Tree { row: None, .. }));
             let head = ui::section_head("aside-pinned", icon("pin", 14., TEXT), "Pinned", open, None, false)
                 .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SidebarEvent::TogglePins)));
             let rows: Vec<(AnyElement, f32)> = pinned
@@ -309,16 +459,12 @@ impl Sidebar {
                 .iter()
                 .enumerate()
                 .map(|(at, item)| match item {
-                    PinnedItem::Project(b) => self.project_block(b, at, rf, cx),
+                    PinnedItem::Project(b) => self.project_block(b, at, Some(at) == last, rf, cx),
                     PinnedItem::Tree { key, row } => {
                         let row = row.as_ref().map(|r| self.tree_row(r, None, rf, cx));
                         let open = row.is_some();
-                        // Else a pinned tree reads as one of the project's rows above it.
-                        let apart = at > 0 && matches!(pinned.items[at - 1], PinnedItem::Project(_));
-                        let top = if apart { ui::REPO_ROW_TOP } else { 0. };
-                        let full = top + ui::SIDEBAR_ROW_H;
-                        let body = div().pt(px(top)).children(row);
-                        (fold::springing(id(format!("aside-pin-fold:{key}")), open, full, body).into_any_element(), if open { full } else { 0. })
+                        let height = if open { ui::SIDEBAR_ROW_H } else { 0. };
+                        (fold::springing(id(format!("aside-pin-fold:{key}")), open, ui::SIDEBAR_ROW_H, div().children(row)).into_any_element(), height)
                     }
                 })
                 .collect();
@@ -362,7 +508,7 @@ impl Sidebar {
                         .into_any_element(),
                     ui::SIDEBAR_ROW_H,
                 )],
-                GroupBody::Blocks(blocks) => blocks.iter().enumerate().map(|(at, b)| self.project_block(b, at, rf, cx)).collect(),
+                GroupBody::Blocks(blocks) => blocks.iter().enumerate().map(|(at, b)| self.project_block(b, at, at + 1 == blocks.len(), rf, cx)).collect(),
             };
             let body = self.section_body(("aside-group-fold", gid as usize), open, rows, Section::Group(gid));
             out.push(
@@ -387,7 +533,7 @@ impl Sidebar {
             Tail::Other { blocks, headed } => (blocks, *headed),
         };
         let (blocks, headed) = blocks;
-        let rows: Vec<AnyElement> = blocks.iter().enumerate().map(|(at, b)| self.project_block(b, at, rf, cx).0).collect();
+        let rows: Vec<AnyElement> = blocks.iter().enumerate().map(|(at, b)| self.project_block(b, at, false, rf, cx).0).collect();
         let other = div().id("aside-other").flex().flex_col().gap(px(1.)).when(headed && (!rows.is_empty() || cx.has_active_drag()), |d| {
             d.child(
                 div()
@@ -410,19 +556,47 @@ impl Sidebar {
     }
 
     fn scratch_section(&self, s: &ScratchFrame, rf: &AsideFrame, cx: &mut Context<Self>) -> Div {
+        let open = s.open;
+        let roll = (!open).then(|| ui::indicator(id("aside-scratch-roll".to_string()), s.roll)).flatten();
+        let chevron = div().when(open, |d| d.invisible().group_hover(HEAD, |s| s.visible())).child(icon(
+            if open { "chevron-down" } else { "chevron-right" },
+            11.,
+            TEXT_4,
+        ));
+        let toggle = div()
+            .id(HEAD)
+            .group(HEAD)
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .flex()
+            .items_center()
+            .gap(px(4.))
+            .cursor_pointer()
+            .text_size(px(11.))
+            .font_weight(FontWeight::BOLD)
+            .text_color(TEXT_3)
+            .child("THREADS")
+            .child(chevron)
+            .children(roll)
+            .when(!open && s.count > 0, |d| d.child(ui::group_count(s.count)))
+            .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SidebarEvent::ToggleScratch)));
         let new = if rf.locked {
             lock().into_any_element()
         } else {
-            head_button("aside-scratch-new", "New thread")
+            icon_button_sized("aside-scratch-new", "plus", 22., TEXT_3)
+                .rounded(px(6.))
                 .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SidebarEvent::NewScratch)))
                 .into_any_element()
         };
-        let head = section_head().child("THREADS").child(new);
+        let head = section_head().pl(px(6.)).child(toggle).child(new);
         let height = fold::stacked((0..s.count).map(|_| ui::SIDEBAR_ROW_H), 1.).min(ui::SIDEBAR_ROW_H * MAX_ROWS);
         let (mut folders, mut loose) = (Vec::new(), Vec::new());
         for r in &s.rows {
             match r {
-                ScratchRow::Loose { path, title, selected, state, was } => loose.push(self.loose_row(path, title, *selected, *state, was.as_ref(), rf, cx)),
+                ScratchRow::Loose { path, title, folder, selected, state, was } => {
+                    loose.push(self.loose_row(path, title, folder, *selected, *state, was.as_ref(), rf, cx))
+                }
                 ScratchRow::Folder { ix, path, name, selected, state, was, renames } => {
                     let row = self.scratch_row(*ix, path, name, *selected, *state, was.as_ref(), *renames, rf, cx);
                     folders.push(self.placed(row, &List::Threads, *ix, rf.washed, cx));
@@ -442,7 +616,7 @@ impl Sidebar {
             .children(folders)
             .children(loose);
         let list = if rf.locked { inert(list) } else { div().child(list) };
-        div().flex().flex_col().flex_none().child(head).child(list)
+        div().flex().flex_col().flex_none().child(head).child(fold::springing("aside-scratch-fold", open, height, list))
     }
 
     #[expect(clippy::too_many_arguments, reason = "a view helper takes each part it draws")]
@@ -450,15 +624,18 @@ impl Sidebar {
         &self,
         path: &str,
         title: &str,
+        folder: &str,
         selected: bool,
         state: Option<ui::State>,
         was: Option<&(String, Instant)>,
         rf: &AsideFrame,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let label = done_name(row_name(was, path, title.to_string(), state, selected, rf.reduce_motion), state);
+        let mark = ui::indicator(id(format!("aside-spin:{path}")), state);
+        let label = with_sub(done_name(row_name(was, path, title.to_string(), state, selected, rf.reduce_motion), state), Some(folder.to_string()), false);
         let key = path.to_string();
-        thread_row(id(format!("aside-tree:{path}")), label, selected)
+        ui::worktree_row(id(format!("aside-tree:{path}")), "terminal", label, selected, mark)
+            .pl(px(6.))
             .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(SidebarEvent::SelectTree { project: key.clone(), tree: None, progress: false })))
             .into_any_element()
     }
@@ -476,14 +653,18 @@ impl Sidebar {
         rf: &AsideFrame,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let mark = ui::indicator(id(format!("aside-spin:{path}")), state);
         let label = match self.rename.as_ref().filter(|r| r.tree == path) {
             Some(r) => Input::new(&r.input).appearance(false).p_0().text_size(px(13.)).into_any_element(),
             None => done_name(row_name(was, path, name.to_string(), state, selected, rf.reduce_motion), state),
         };
         let menu = RowMenu::Scratch(path.to_string());
+        let open = rf.menu.as_ref().is_some_and(|m| m.menu == menu) || self.hover.on_project(path);
+        let trail = ui::row_trail(None, vec![menu_button(path, menu.clone(), rf.menu.as_ref(), false, Self::send, cx)], open);
         let key = path.to_string();
-        let row = thread_row(id(format!("aside-tree:{path}")), label, selected)
-            .children(context_menu(&menu, rf.menu.as_ref(), Self::send, cx))
+        let row = ui::worktree_row(id(format!("aside-tree:{path}")), "folder", label, selected, mark)
+            .pl(px(6.))
+            .child(trail)
             .on_click(cx.listener(move |this, ev: &ClickEvent, _, cx| {
                 // The rename input sits inside the row; its clicks must not restart or leave it.
                 if this.renaming(&key) {
@@ -495,7 +676,13 @@ impl Sidebar {
                 cx.emit(SidebarEvent::SelectTree { project: key.clone(), tree: None, progress: false });
             }))
             .on_mouse_down(MouseButton::Right, open_on_right_click(menu, Self::send, cx));
-        self.holds(row, List::Threads, ix, path.to_string(), true, cx).into_any_element()
+        let pointed = path.to_string();
+        self.holds(row, List::Threads, ix, path.to_string(), true, cx)
+            .on_hover(cx.listener(move |this, over: &bool, _, cx| {
+                this.hover.point_project(&pointed, *over);
+                cx.notify();
+            }))
+            .into_any_element()
     }
 
     fn empty_space(&self, name: &str, cx: &mut Context<Self>) -> AnyElement {
@@ -607,12 +794,46 @@ impl Render for Sidebar {
         self.slide_rows(window, cx);
         let root = div().size_full().flex().flex_col();
         let Some(f) = self.frame.as_ref() else { return root };
+        // The sidebar's stretch of the title bar: past the traffic lights, which overhang it from the rail, the sidebar
+        // toggle, the space's name, and the inbox.
+        let collapse = f.collapse.then(|| {
+            tipped(slot("aside-collapse", false, TOGGLE).child(icon("sidebar-collapse", 17., TEXT_2)), "Hide sidebar")
+                .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SidebarEvent::Collapse)))
+        });
         let reduce_transparency = cx.try_global::<crate::desktop::ReduceTransparency>().is_some_and(|r| r.0);
         let search = f.tools.as_ref().map(|t| {
             ui::trigger_field("aside-search", "search", "Search all machines", &t.search_keys)
+                .mt(px(8.))
+                .mx(px(4.))
+                .mb(px(2.))
+                .h(px(32.))
+                .rounded(px(10.))
                 .when(f.washed, |d| crate::spaces::wash::field_glass(d, reduce_transparency))
                 .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SidebarEvent::Palette)))
         });
+        let tools = f.tools.as_ref().map(|t| {
+            let bell = inbox_button("aside-inbox", 28., t.unseen, t.inbox.is_some(), cx.listener(|_, _: &MouseDownEvent, _, cx| cx.emit(SidebarEvent::Bell)));
+            div()
+                .flex_none()
+                .mt(px(6.))
+                .h(px(34.))
+                .flex()
+                .items_center()
+                .child(div().relative().child(bell).children(t.inbox.clone().map(|inbox| hung(32., -8., inbox))))
+        });
+        // The name and the tools each sit 6pt down a 40pt row of their own; lifting them centres them on the title bar.
+        let head = div().flex_1().min_w_0().mt(px(-6.)).flex().gap(px(4.)).child(div().flex_1().min_w_0().child(self.space_header.clone())).children(tools);
+        let top = drag_area(div())
+            .h(px(HEADER))
+            .flex_none()
+            .mx(px(-8.))
+            .pl(px(f.head_pad))
+            .pr(px(8.))
+            .flex()
+            .items_center()
+            .gap(px(4.))
+            .children(collapse)
+            .child(head);
         let sections = match &f.body {
             Body::Empty(name) => name.iter().map(|n| self.empty_space(n, cx)).collect(),
             Body::Sections(s) => self.sections(s, f, cx),
@@ -644,13 +865,11 @@ impl Render for Sidebar {
             .w(px(f.width))
             .flex_none()
             .h_full()
-            // Under the title strip, which the lead column draws over the rail and the sidebar.
-            .pt(px(HEADER + 2.))
-            .pr(px(10.))
+            .px(px(8.))
             .pb(px(10.))
-            .pl(px(6.))
             .flex()
             .flex_col()
+            .child(top)
             .children(search)
             .children(scratch)
             .child(self.header.clone())
@@ -667,14 +886,6 @@ impl Render for Sidebar {
             .on_mouse_up_out(MouseButton::Left, cx.listener(|this, _: &MouseUpEvent, _, cx| this.release_row(cx)));
         root.child(self.resizable(aside, f.seam, cx))
     }
-}
-
-/// A thread's row: its title alone.
-fn thread_row(id: ElementId, label: AnyElement, selected: bool) -> Stateful<Div> {
-    ui::sidebar_row(id, selected)
-        .text_color(if selected { TEXT } else { TEXT_BODY })
-        .when(selected, |d| d.font_weight(FontWeight::MEDIUM))
-        .child(div().flex_1().min_w_0().truncate().child(label))
 }
 
 /// `d` carries a project from another section than `to`.

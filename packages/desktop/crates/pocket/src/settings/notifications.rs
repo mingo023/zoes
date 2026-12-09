@@ -11,7 +11,7 @@ use store::prefs::terminal::Bell;
 use store::{DockBadge, Store};
 use theme::*;
 
-const BADGES: [DockBadge; 3] = [DockBadge::Off, DockBadge::NeedsYou, DockBadge::Alerts];
+const BADGES: [DockBadge; 3] = [DockBadge::Off, DockBadge::NeedsYou, DockBadge::Inbox];
 const SOUND: &str = "Notification sound";
 
 fn show_badge(d: &mut Desktop, _: &mut Context<Desktop>) {
@@ -51,7 +51,7 @@ pub(super) const ROWS: &[Setting] = &[
         "dock-badge",
         "Dock & bell",
         "Dock badge",
-        &["Off", "Needs you count", "All alerts count"],
+        &["Off", "Needs you count", "Inbox count"],
         Look::Dropdown,
         |s| BADGES.iter().position(|b| *b == s.notifications.badge).unwrap_or(2),
         |s, i| s.notifications.badge = BADGES[i],

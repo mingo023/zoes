@@ -778,7 +778,7 @@ impl Render for Desktop {
         // A capture draws one frame a step, which would catch a glide midway.
         let (now, capturing, reduce_motion) = (Instant::now(), self.capturing, cx.reduce_motion() || self.capturing);
         // Not `||`: each steps every frame.
-        let layout = self.layout;
+        let layout = if self.panels.read(cx).zoomed(cx) && self.screen == Screen::Sessions { Layout::Focus } else { self.layout };
         if self.sidebar.update(cx, |s, _| s.tick(layout, now, reduce_motion))
             | self.panels.update(cx, |p, _| p.tick(now, reduce_motion))
             | self.star.update(cx, |s, _| s.tick(now, capturing))
@@ -801,8 +801,9 @@ impl Render for Desktop {
         }
         self.sync_drawer(cx);
         self.sync_lights(window, cx);
+        self.sync_inbox(cx);
         let lead = (shown && !settings).then(|| self.lead(window, cx));
-        let nav_width = self.width(crate::desktop::chrome::Column::Projects, 240.);
+        let nav_width = self.width(crate::desktop::chrome::Column::Projects, 272.);
         let column = (shown && settings).then(|| self.settings.update(cx, |s, cx| s.nav(nav_width, cx)).into_any_element());
         let wash = shown.then(|| self.wash_layer(window)).flatten();
         let fading = shown.then(|| self.fading_wash(window, cx)).flatten();
@@ -867,6 +868,7 @@ impl Render for Desktop {
                     || this.sidebar.update(cx, |s, cx| s.cancel_rename(cx))
                     || this.new_form.update(cx, |f, cx| f.close_picker(cx))
                     || this.escape_composer_menu(cx)
+                    || this.inbox(cx).update(cx, |i, cx| i.cancel_reply(cx))
                     || this.close_menus(cx)
                     || this.panels.update(cx, |p, cx| p.unzoom(cx))
                     || this.chat_escape_dock(cx)

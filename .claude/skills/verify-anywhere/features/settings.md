@@ -1,6 +1,6 @@
 # Settings
 
-Cmd+, opens Settings: a section list (General, Appearance, Notifications & Sounds, Keyboard, Agents, Accounts, Automations, Phone & Remote, Hosts, Projects, Sidebar, Terminal, Files & Editor, Browser, Git & GitHub, Diff & Graph), a search box, and switches and segmented controls that apply at once.
+Cmd+, opens Settings: a section list (General, Appearance, Notifications & Sounds, Keyboard, Agents, Accounts, Automations, Phone & Remote, Hosts, Projects, Sidebar & Inbox, Terminal, Files & Editor, Browser, Git & GitHub, Diff & Graph), a search box, and switches and segmented controls that apply at once.
 
 ## Sub-features
 
