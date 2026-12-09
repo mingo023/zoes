@@ -23,6 +23,8 @@ pub(crate) struct Preview {
     width: f32,
     mode: Mode,
     menu: bool,
+    /// Where the list's seam was dragged to.
+    list: Option<f32>,
 }
 
 impl Preview {
@@ -117,7 +119,13 @@ impl Explorer {
         let detail = self.detail(cx);
         if mode != Mode::Narrow {
             let detail = detail.unwrap_or_else(|| blank("file", "Select a file to preview it"));
-            return panel.child(tree.w(px(layout::list_width(width))).flex_none().border_r(px(1.)).border_color(SEPARATOR)).child(detail);
+            let w = layout::list_width(width, self.preview.list);
+            let set: fn(&mut Self, Option<f32>) = |this, x| this.preview.list = x;
+            return panel
+                .child(tree.w(px(w)).flex_none().border_r(px(1.)).border_color(SEPARATOR))
+                .child(detail)
+                .child(layout::list_seam("files-list-seam", w, set, cx))
+                .on_drag_move(layout::on_list_seam("files-list-seam", set, cx));
         }
         let Some(detail) = detail else { return panel.flex_col().child(tree) };
         let shadow =

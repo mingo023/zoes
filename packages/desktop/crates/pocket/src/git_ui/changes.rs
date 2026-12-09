@@ -307,6 +307,8 @@ pub struct Changes {
     pub(crate) preview: Option<(String, At)>,
     pub(crate) detail_menu: bool,
     width: f32,
+    /// Where the list's seam was dragged to, beside the preview.
+    list_w: Option<f32>,
     pub(crate) mode: Mode,
     feed: feed::Feed,
     view: CompareView,
@@ -355,6 +357,7 @@ impl Changes {
             preview: None,
             detail_menu: false,
             width: 0.,
+            list_w: None,
             mode: Mode::default(),
             feed: feed::Feed::default(),
             view: CompareView::default(),
@@ -441,7 +444,13 @@ impl Render for Changes {
             return panel.flex_col().child(list.flex_1());
         }
         let detail = self.detail(&repo, cx);
-        panel.child(list.w(px(layout::list_width(self.width))).flex_none().border_r(px(1.)).border_color(SEPARATOR)).child(detail)
+        let w = layout::list_width(self.width, self.list_w);
+        let set: fn(&mut Self, Option<f32>) = |this, x| this.list_w = x;
+        panel
+            .child(list.w(px(w)).flex_none().border_r(px(1.)).border_color(SEPARATOR))
+            .child(detail)
+            .child(layout::list_seam("changes-list-seam", w, set, cx))
+            .on_drag_move(layout::on_list_seam("changes-list-seam", set, cx))
     }
 }
 

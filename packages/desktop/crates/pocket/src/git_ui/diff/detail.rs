@@ -1,7 +1,8 @@
+use crate::desktop::chrome::{SEAM, seam_handle};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use theme::*;
-use workspace::tree::PaneId;
+use workspace::tree::{Axis, PaneId};
 
 /// The keys the Changes and Files panels keep their previews under, apart from any pane's tabs so a preview never takes over a tab.
 pub(crate) const CHANGES_PREVIEW: PaneId = PaneId::MAX;
@@ -32,9 +33,41 @@ pub(crate) fn mode(width: f32) -> Mode {
     }
 }
 
-/// The list column's width beside the preview.
-pub(crate) fn list_width(width: f32) -> f32 {
-    (width * 0.32).clamp(260., 340.)
+const MIN_LIST: f32 = 200.;
+const MIN_DETAIL: f32 = 280.;
+
+/// The list column's width beside the preview in a panel `width` wide: where its seam was `dragged` to, else its own share, leaving the preview its floor.
+pub(crate) fn list_width(width: f32, dragged: Option<f32>) -> f32 {
+    dragged.unwrap_or((width * 0.32).clamp(260., 340.)).min(width - MIN_DETAIL).max(MIN_LIST)
+}
+
+/// What a list column's seam carries while dragged: the seam's id, so another panel's drag moves only its own list.
+pub(crate) struct ListSeam(&'static str);
+
+/// The seam on a list column's edge at `x`: drag it to resize the list, double-click it to give the list its own width back.
+pub(crate) fn list_seam<T: 'static>(id: &'static str, x: f32, set: fn(&mut T, Option<f32>), cx: &mut Context<T>) -> Stateful<Div> {
+    let reset = move |this: &mut T, cx: &mut Context<T>| {
+        set(this, None);
+        cx.notify();
+    };
+    seam_handle(id, Axis::Row, reset, cx).left(px(x - SEAM / 2.)).on_drag(ListSeam(id), |_, _, _, cx| {
+        cx.stop_propagation();
+        cx.new(|_| EmptyView)
+    })
+}
+
+/// Moves the list's edge to where seam `id` is dragged, measured from the panel's left.
+pub(crate) fn on_list_seam<T: 'static>(
+    id: &'static str,
+    set: fn(&mut T, Option<f32>),
+    cx: &mut Context<T>,
+) -> impl Fn(&DragMoveEvent<ListSeam>, &mut Window, &mut App) + 'static {
+    cx.listener(move |this, e: &DragMoveEvent<ListSeam>, _, cx| {
+        if e.drag(cx).0 == id {
+            set(this, Some(f32::from(e.event.position.x - e.bounds.left())));
+            cx.notify();
+        }
+    })
 }
 
 /// A diff shows its sides apart only where the settings ask and there is room; the setting itself is kept either way.
@@ -181,7 +214,14 @@ mod tests {
 
     #[test]
     fn the_list_column_takes_a_third_of_the_panel_within_260_and_340() {
-        assert_eq!([560., 900., 1200.].map(list_width), [260., 288., 340.]);
+        assert_eq!([560., 900., 1200.].map(|w| list_width(w, None)), [260., 288., 340.]);
+    }
+
+    #[test]
+    fn a_dragged_list_keeps_the_preview_its_floor() {
+        assert_eq!(list_width(900., Some(500.)), 500.);
+        assert_eq!(list_width(900., Some(800.)), 620.);
+        assert_eq!(list_width(900., Some(50.)), 200.);
     }
 
     #[test]
