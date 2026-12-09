@@ -28,8 +28,10 @@ const retryFirst, retryMost = time.Second, time.Minute
 // Enabled and Linger are read on each kick, so a changed setting applies at the next one.
 // busy is checked on each kick, so Run costs nothing between status changes.
 // A Sleeper that can lose its hold on its own says so on Lost(); Run then reports
-// the hold gone and checks again after a backoff. A kick still checks at once and, if it
-// takes the hold back, drops the pending retry, as do turning keeping awake off and stopping Run.
+// the hold gone and checks again after a backoff. A kick still checks at once. One that takes the
+// hold back drops the pending retry; one after which nothing wants a hold (keeping awake off, or
+// nothing busy) drops it and starts the backoff over, as does stopping Run. Only a kick whose
+// Hold failed keeps it.
 func (k *Keeper) Run(ctx context.Context, kick <-chan struct{}, busy func() bool) {
 	held := false
 	var linger, retry <-chan time.Time
@@ -57,15 +59,31 @@ func (k *Keeper) Run(ctx context.Context, kick <-chan struct{}, busy func() bool
 			k.OnHeld(on)
 		}
 	}
-	check := func() {
+	// check takes or lets go of the hold as the settings and busy() say, and reports whether one is wanted.
+	check := func() bool {
 		if !k.Enabled() {
-			linger, retry, wait = nil, nil, retryFirst
+			linger = nil
 			set(false)
-		} else if busy() {
+			return false
+		}
+		if busy() {
 			linger = nil
 			set(true)
-		} else if held && linger == nil {
+			return true
+		}
+		if held && linger == nil {
 			linger = k.After(k.Linger())
+		}
+		return false
+	}
+	// settle drops a pending retry the check made moot: once held, or once nothing wants a hold, when
+	// the next loss starts the backoff over. A wanted Hold that failed keeps the retry.
+	settle := func(wanted bool) {
+		if !wanted {
+			wait = retryFirst
+		}
+		if held || !wanted {
+			retry = nil
 		}
 	}
 	for {
@@ -74,10 +92,7 @@ func (k *Keeper) Run(ctx context.Context, kick <-chan struct{}, busy func() bool
 			set(false)
 			return
 		case <-kick:
-			check()
-			if held {
-				retry = nil // armed for a loss this kick has already made good
-			}
+			settle(check())
 		case <-lost:
 			linger = nil
 			set(false)
@@ -87,7 +102,7 @@ func (k *Keeper) Run(ctx context.Context, kick <-chan struct{}, busy func() bool
 			}
 		case <-retry:
 			retry = nil
-			check()
+			settle(check())
 		case <-linger:
 			linger, wait = nil, retryFirst
 			set(false)

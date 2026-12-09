@@ -2,6 +2,7 @@ package awake
 
 import (
 	"context"
+	"errors"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -10,9 +11,16 @@ import (
 type fakeSleeper struct {
 	calls chan string
 	lost  chan struct{}
+	fail  *atomic.Bool // Hold fails while set
 }
 
-func (s fakeSleeper) Hold(string) error     { s.calls <- "hold"; return nil }
+func (s fakeSleeper) Hold(string) error {
+	s.calls <- "hold"
+	if s.fail.Load() {
+		return errors.New("refused")
+	}
+	return nil
+}
 func (s fakeSleeper) Release() error        { s.calls <- "release"; return nil }
 func (s fakeSleeper) Lost() <-chan struct{} { return s.lost }
 
@@ -25,12 +33,13 @@ type rig struct {
 	armed  chan armed
 	busy   atomic.Bool
 	off    atomic.Bool
+	fail   atomic.Bool
 }
 
 func start(t *testing.T) *rig {
 	r := &rig{calls: make(chan string, 8), held: make(chan bool, 16), kick: make(chan struct{}), lost: make(chan struct{}), linger: make(chan time.Time, 1),
 		armed: make(chan armed, 16)}
-	k := &Keeper{S: fakeSleeper{r.calls, r.lost}, Enabled: func() bool { return !r.off.Load() }, Linger: func() time.Duration { return 2 * time.Minute },
+	k := &Keeper{S: fakeSleeper{r.calls, r.lost, &r.fail}, Enabled: func() bool { return !r.off.Load() }, Linger: func() time.Duration { return 2 * time.Minute },
 		After: func(d time.Duration) <-chan time.Time {
 			if d == 2*time.Minute {
 				return r.linger
@@ -235,4 +244,42 @@ func TestKeeperDropsThePendingRetryWhenKeepingAwakeIsTurnedOff(t *testing.T) {
 	r.lost <- struct{}{}
 	r.expect(t, "release")
 	r.retried(t, time.Second)
+}
+
+func TestKeeperStartsTheBackoffOverOnceAKickFindsNothingBusy(t *testing.T) {
+	r := start(t)
+	r.set(true)
+	r.expect(t, "hold")
+	r.lost <- struct{}{}
+	r.expect(t, "release")
+	stale := r.retried(t, time.Second)
+	r.set(false)
+	stale <- time.Now()
+	r.set(false)
+	r.none(t)
+	// Later work that loses its hold starts at the first wait, not where the old loss left off.
+	r.set(true)
+	r.expect(t, "hold")
+	r.lost <- struct{}{}
+	r.expect(t, "release")
+	r.retried(t, time.Second)
+}
+
+func TestKeeperKeepsThePendingRetryWhenAKicksHoldFails(t *testing.T) {
+	r := start(t)
+	r.set(true)
+	r.expect(t, "hold")
+	r.lost <- struct{}{}
+	r.expect(t, "release")
+	retry := r.retried(t, time.Second)
+	r.fail.Store(true)
+	r.set(true)
+	r.expect(t, "hold")
+	r.expect(t, "hold")
+	r.fail.Store(false)
+	retry <- time.Now()
+	r.expect(t, "hold")
+	r.lost <- struct{}{}
+	r.expect(t, "release")
+	r.retried(t, 2*time.Second)
 }
