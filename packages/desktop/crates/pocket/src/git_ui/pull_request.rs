@@ -434,6 +434,7 @@ impl Track {
             threads: sent.threads.iter().filter(|id| !resolved(id)).cloned().collect(),
             checks: sent.checks.iter().filter(|name| !passed(name)).cloned().collect(),
             conflict: sent.conflict && pr.mergeable != Mergeable::Clean,
+            agent: sent.agent.clone(),
             ..Sent::default()
         };
         (left.items() > 0 || left.conflict).then_some(left)
@@ -658,7 +659,7 @@ pub(crate) enum PrEvent {
     SetDraft(bool),
     Merge,
     Ready,
-    Fix { checks: Vec<String>, threads: Vec<String> },
+    Fix { checks: Vec<String>, threads: Vec<String>, conflict: bool },
     Conflict,
     Apply(String),
     Rerun(String),
@@ -846,18 +847,13 @@ impl PrSide {
     }
 
     pub(crate) fn send_fix(&self, checks: &[String], threads: &[String], cx: &mut Context<Self>) {
-        cx.emit(PrEvent::Fix { checks: checks.to_vec(), threads: threads.to_vec() });
+        cx.emit(PrEvent::Fix { checks: checks.to_vec(), threads: threads.to_vec(), conflict: false });
     }
 
-    /// Sends whatever the fix button covers: checks and threads, then the conflict.
+    /// Sends whatever the fix button covers in one prompt, as a terminal agent takes a second paste before the first one's Enter.
     pub(crate) fn send_action(&self, action: &FixAction, cx: &mut Context<Self>) {
         let FixAction::Send { checks, threads, conflict, .. } = action else { return };
-        if !checks.is_empty() || !threads.is_empty() {
-            self.send_fix(checks, threads, cx);
-        }
-        if *conflict {
-            self.send_conflict(cx);
-        }
+        cx.emit(PrEvent::Fix { checks: checks.clone(), threads: threads.clone(), conflict: *conflict });
     }
 
     pub(crate) fn apply_suggestion(&self, thread: String, cx: &mut Context<Self>) {
@@ -1231,8 +1227,8 @@ mod tests {
     fn what_was_sent_is_being_fixed_until_the_agent_pushes() {
         let (mut track, t) = (Track::default(), thread("T1"));
         assert!(track.fixing("/a", &pr()).is_none());
-        track.send("/a", "agent", &pr(), &[&t], &[], false);
-        assert_eq!(track.fixing("/a", &pr()).map(|s| s.items()), Some(1));
+        track.send("/a", "codex-1", &pr(), &[&t], &[], false);
+        assert_eq!(track.fixing("/a", &pr()).map(|s| (s.items(), s.agent)), Some((1, "codex-1".to_string())));
         assert!(track.thread_sent("/a", &pr(), "T1"));
         assert!(track.fixing("/b", &pr()).is_none());
         let pushed = Pr { head: "bbb".into(), ..pr() };

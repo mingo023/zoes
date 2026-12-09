@@ -372,7 +372,7 @@ impl Desktop {
             LinkHost(hint) => self.link_host(hint.clone(), window, cx),
             ShowHosts => self.show_hosts(window, cx),
             ShowPr => self.show_pr_side(cx),
-            SendFix(checks, threads) => self.send_fix(checks, threads, cx),
+            SendFix(checks, threads) => self.send_fix(checks, threads, false, cx),
             Scrolled(away) => self.delegated_scrolled(agent, *away, window, cx),
             ReachedTop => self.outbox.older(agent),
         }

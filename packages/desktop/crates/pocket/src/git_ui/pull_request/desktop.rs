@@ -73,7 +73,7 @@ impl Desktop {
             }
             PrEvent::Merge => self.merge_pr(cx),
             PrEvent::Ready => self.mark_ready(cx),
-            PrEvent::Fix { checks, threads } => self.send_fix(checks, threads, cx),
+            PrEvent::Fix { checks, threads, conflict } => self.send_fix(checks, threads, *conflict, cx),
             PrEvent::Conflict => self.send_conflict(cx),
             PrEvent::Apply(thread) => self.apply_suggestion(thread.clone(), cx),
             PrEvent::Rerun(check) => self.rerun_check(check, cx),
@@ -316,17 +316,21 @@ impl Desktop {
     }
 
     /// Hands failed checks and review threads of the PR on screen to its agent.
-    pub(crate) fn send_fix(&mut self, checks: &[String], threads: &[String], cx: &mut Context<Self>) {
+    pub(crate) fn send_fix(&mut self, checks: &[String], threads: &[String], conflict: bool, cx: &mut Context<Self>) {
         let Some((tree, pr)) = self.shown_pr(cx) else { return };
         let pr = pr.clone();
         let checks: Vec<&Check> = pr.runs.iter().filter(|c| checks.contains(&c.name)).collect();
         let threads: Vec<&Thread> = pr.threads.iter().filter(|t| threads.contains(&t.id)).collect();
-        if checks.is_empty() && threads.is_empty() {
-            return;
-        }
-        if let Some(agent) = self.send_to_agent(&fix_prompt(&pr, &checks, &threads), cx) {
+        let fix = (!checks.is_empty() || !threads.is_empty()).then(|| fix_prompt(&pr, &checks, &threads));
+        let prompt = match (fix, conflict) {
+            (Some(fix), true) => format!("{fix}\n\n{}", conflict_prompt(&pr.base)),
+            (Some(fix), false) => fix,
+            (None, true) => conflict_prompt(&pr.base),
+            (None, false) => return,
+        };
+        if let Some(agent) = self.send_to_agent(&prompt, cx) {
             self.pr.update(cx, |p, cx| {
-                p.track.send(&tree, &agent, &pr, &threads, &checks, false);
+                p.track.send(&tree, &agent, &pr, &threads, &checks, conflict);
                 cx.notify();
             });
         }
