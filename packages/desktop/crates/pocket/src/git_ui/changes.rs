@@ -18,7 +18,6 @@ use compare::CompareView;
 use git::{FileStat, Repo};
 use gpui_kit::component::input::{InputEvent, InputState, TextareaState};
 use gpui_kit::component::scroll::ScrollableElement as _;
-use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use std::collections::{BTreeMap, HashSet};
 use std::rc::Rc;
@@ -343,8 +342,6 @@ impl Changes {
                 _ => {}
             }),
         ];
-        let feed = feed::Feed::default();
-        graph.update(cx, |g, _| g.outer = feed.wheeled.clone());
         Self {
             input,
             busy: None,
@@ -359,7 +356,7 @@ impl Changes {
             detail_menu: false,
             width: 0.,
             mode: Mode::default(),
-            feed,
+            feed: feed::Feed::default(),
             view: CompareView::default(),
             compare_menu: false,
             search,
@@ -420,12 +417,12 @@ impl Render for Changes {
         let compared = (scope.compare && narrow)
             .then(|| against.as_deref().and_then(|a| self.view.get(&cwd, a)?.files.clone().filter(|f| !f.is_empty()).map(|f| (a.to_string(), f))))
             .flatten();
-        let (changes, feeding) = match (scope.compare, compared) {
-            (true, Some((against, files))) => (self.feed(&files, At::Compare(against), cx), true),
-            (true, _) => (self.compare_list(&cwd, against.as_deref(), cx), false),
-            _ if repo.files.is_empty() => (clean(&repo), false),
-            _ if narrow => (self.feed(&repo.files, At::Working, cx), true),
-            _ => (self.rows_list(change_rows(&repo.files, self.inputs.tree, &self.folded), cx), false),
+        let changes = match (scope.compare, compared) {
+            (true, Some((against, files))) => self.feed(&files, At::Compare(against), cx),
+            (true, _) => self.compare_list(&cwd, against.as_deref(), cx),
+            _ if repo.files.is_empty() => clean(&repo),
+            _ if narrow => self.feed(&repo.files, At::Working, cx),
+            _ => self.rows_list(change_rows(&repo.files, self.inputs.tree, &self.folded), cx),
         };
         let notice =
             self.view.notice(&cwd).filter(|_| scope.compare).map(|n| div().px(px(16.)).pb(px(6.)).text_size(px(12.)).text_color(TEXT_3).child(n.to_string()));
@@ -439,7 +436,7 @@ impl Render for Changes {
             .child(self.scope_bar(&scope, against.as_deref(), cx))
             .children(notice)
             .children((!scope.compare).then(|| self.commit_box(&repo, cx)))
-            .map(|d| if feeding { d.child(changes) } else { d.child(with_graph(&graph, changes, self.inputs.cwd.clone(), seamed, viewing, cx)) });
+            .child(with_graph(&graph, changes, self.inputs.cwd.clone(), seamed, viewing, cx));
         if !detail_beside(self.mode, &scope, &repo.files) {
             return panel.flex_col().child(list.flex_1());
         }

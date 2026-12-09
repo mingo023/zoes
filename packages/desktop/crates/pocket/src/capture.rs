@@ -45,7 +45,7 @@ const RICH_FILE: &str = "/repo/docs/Parser notes.pdf";
 /// The team `.ui-review/fixture/fixture.ts` runs on app-android with FIXTURE_BOTS.
 const BOTS_TEAM: &str = "team-android";
 
-const STEPS: [(&str, Step); 447] = [
+const STEPS: [(&str, Step); 449] = [
     ("session", session),
     ("chat", chat_session),
     ("delegate", |d, window, cx| {
@@ -537,6 +537,18 @@ const STEPS: [(&str, Step); 447] = [
         if let Some(tree) = d.place(cx) {
             d.workspace(&tree, cx, |w| w.tree.zoomed = w.panel_tab(workspace::Panel::Changes).map(|(p, _)| p));
         }
+    }),
+    // The narrow Changes feed scrolled so the row at `CAPTURE_FEED` (default 3) is at its top, under the pinned head of the card it is in.
+    ("feed-scroll", |d, _, cx| {
+        let at = std::env::var("CAPTURE_FEED").ok().and_then(|n| n.parse().ok()).unwrap_or(3);
+        d.changes.update(cx, |c, cx| c.scroll_feed_to(at, cx));
+    }),
+    // The graph as dragged to a quarter of the Changes height, as a saved share would leave it.
+    ("graph-share", |d, _, cx| {
+        d.graph.update(cx, |g, cx| {
+            g.share = Some(0.25);
+            cx.notify();
+        })
     }),
     ("diff-unified", |d, _, cx| {
         d.store.diff.split = false;

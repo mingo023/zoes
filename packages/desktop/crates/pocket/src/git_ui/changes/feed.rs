@@ -1,5 +1,7 @@
 use super::Changes;
+use crate::chat::selectable::selectable;
 use crate::git_ui::diff::{At, changed, read_diff};
+use crate::spaces::wash::card_fill;
 use crate::syntax::Spans;
 use git::{FileStat, Kind, Line};
 use gpui_kit::component::scroll::ScrollableElement as _;
@@ -8,10 +10,6 @@ use gpui_kit::*;
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 use theme::*;
-use ui::nested_scroll::Wheeled;
-
-/// The graph's height at the end of the feed while it's open: a list inside the feed's scroll needs one of its own.
-const GRAPH: f32 = 280.;
 
 /// How long a card's lines stand before it's read again as it draws, as git's own refresh re-reads an open diff.
 const STALE: Duration = Duration::from_secs(2);
@@ -25,7 +23,7 @@ fn turned(shut: bool, since: Option<Duration>) -> f32 {
     if shut { t } else { 1. - t }
 }
 
-/// A row of the narrow Changes feed: the totals, then each file's card, then the graph.
+/// A row of the narrow Changes feed: the totals, then each file's card.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum Item {
     Summary,
@@ -34,14 +32,13 @@ pub(super) enum Item {
     /// A card whose lines are still being read.
     Pending(usize),
     Foot(usize),
-    Graph,
 }
 
 impl Item {
     fn card(self) -> Option<usize> {
         match self {
             Item::Head(i) | Item::Line(i, _) | Item::Pending(i) | Item::Foot(i) => Some(i),
-            Item::Summary | Item::Graph => None,
+            Item::Summary => None,
         }
     }
 }
@@ -72,17 +69,10 @@ pub(super) struct Feed {
     turns: usize,
     /// Counts the changes of colours, which leave what cards hold painted in the old ones.
     paint: u64,
-    /// When a wheel last moved the feed, so the graph inside it keeps a wheel it took until its end.
-    pub(super) wheeled: Wheeled,
 }
 
 impl Default for Feed {
     fn default() -> Self {
-        let (list, wheeled) = (ListState::new(0, ListAlignment::Top, px(800.)), Wheeled::default());
-        list.set_scroll_handler({
-            let wheeled = wheeled.clone();
-            move |_, _, _| wheeled.set(Some(Instant::now()))
-        });
         Self {
             shut: HashSet::new(),
             cards: HashMap::new(),
@@ -90,12 +80,11 @@ impl Default for Feed {
             of: None,
             files: Vec::new(),
             items: Vec::new(),
-            list,
+            list: ListState::new(0, ListAlignment::Top, px(800.)),
             stale: false,
             turning: None,
             turns: 0,
             paint: 0,
-            wheeled,
         }
     }
 }
@@ -114,7 +103,6 @@ fn items(files: &[FileStat], shut: &HashSet<String>, read: impl Fn(&str) -> Opti
         }
         out.push(Item::Foot(i));
     }
-    out.push(Item::Graph);
     out
 }
 
@@ -122,7 +110,7 @@ fn items(files: &[FileStat], shut: &HashSet<String>, read: impl Fn(&str) -> Opti
 fn sticky(items: &[Item], top: usize) -> Option<usize> {
     match items.get(top)? {
         Item::Line(i, _) | Item::Pending(i) | Item::Foot(i) => Some(*i),
-        Item::Head(_) | Item::Summary | Item::Graph => None,
+        Item::Head(_) | Item::Summary => None,
     }
 }
 
@@ -197,16 +185,19 @@ impl Feed {
 }
 
 impl Changes {
+    pub(crate) fn scroll_feed_to(&mut self, item_ix: usize, cx: &mut Context<Self>) {
+        self.feed.list.scroll_to(ListOffset { item_ix: item_ix.min(self.feed.items.len().saturating_sub(1)), offset_in_item: px(0.) });
+        cx.notify();
+    }
+
     pub(crate) fn recolor(&mut self, cx: &mut Context<Self>) {
         self.feed.paint += 1;
         cx.notify();
     }
 
-    /// Every file in `files` as a card of its diff, in one scroll ending with the graph.
+    /// Every file in `files` as a card of its diff, in one scroll.
     pub(super) fn feed(&mut self, files: &[FileStat], at: At, cx: &mut Context<Self>) -> Div {
         self.feed.lay_out(files, (self.inputs.cwd.clone().unwrap_or_default(), at));
-        let (graph, cwd, seamed, viewing) = (self.graph.clone(), self.inputs.cwd.clone(), self.inputs.seamed, self.inputs.viewing.clone());
-        graph.update(cx, |g, _| g.show(cwd, true, seamed, viewing));
         let pinned = sticky(&self.feed.items, self.feed.list.logical_scroll_top().item_ix).map(|i| self.card_head(i, true, cx));
         let list = list(self.feed.list.clone(), cx.processor(|this, ix, _, cx| this.feed_item(ix, cx))).size_full().pb(px(12.));
         div()
@@ -214,7 +205,7 @@ impl Changes {
             .flex_1()
             .min_h_0()
             .child(list)
-            .children(pinned.map(|head| div().absolute().top_0().left(px(8.)).right(px(8.)).child(head)))
+            .children(pinned.map(|head| div().absolute().top_0().left(px(8.)).right(px(8.)).bg(card_fill()).child(head)))
             .vertical_scrollbar(&self.feed.list)
     }
 
@@ -246,12 +237,8 @@ impl Changes {
                 .child(div().min_w_0().truncate().child("More unchanged context may be available"))
                 .child(div().flex_1().min_w(px(12.)).h(px(1.)).bg(SEPARATOR))
                 .into_any_element(),
-            Item::Graph => {
-                let open = self.graph.read(cx).open;
-                div().mt(px(4.)).flex().flex_col().when(open, |d| d.h(px(GRAPH))).child(self.graph.clone()).into_any_element()
-            }
         };
-        div().w_full().when(item != Item::Graph, |d| d.px(px(8.))).flex().flex_col().child(row).into_any_element()
+        div().w_full().px(px(8.)).flex().flex_col().child(row).into_any_element()
     }
 
     fn summary(&self, cx: &mut Context<Self>) -> Div {
@@ -352,7 +339,13 @@ impl Changes {
         let text = if l.kind == Kind::Hunk {
             div().text_size(px(11.5)).text_color(TEXT_4).child(l.text.clone())
         } else {
-            div().text_color(TEXT_BODY).child(StyledText::new(SharedString::from(l.text.clone())).with_highlights(card.hl.get(j).cloned().unwrap_or_default()))
+            let text = SharedString::from(l.text.clone());
+            let styled = StyledText::new(text.clone()).with_highlights(card.hl.get(j).cloned().unwrap_or_default());
+            let layout = styled.layout().clone();
+            div().text_color(TEXT_BODY).child(
+                selectable(SharedString::from(format!("feed-code:{}:{j}", self.feed.files[i].path)), text, layout, styled)
+                    .ordered(((i as u64) << 32) | j as u64),
+            )
         };
         div()
             .relative()
@@ -413,25 +406,14 @@ mod tests {
         let read = |p: &str| (p == "a.rs").then_some(2);
         assert_eq!(
             items(&files, &shut, read),
-            [
-                Item::Summary,
-                Item::Head(0),
-                Item::Line(0, 0),
-                Item::Line(0, 1),
-                Item::Foot(0),
-                Item::Head(1),
-                Item::Head(2),
-                Item::Pending(2),
-                Item::Foot(2),
-                Item::Graph
-            ]
+            [Item::Summary, Item::Head(0), Item::Line(0, 0), Item::Line(0, 1), Item::Foot(0), Item::Head(1), Item::Head(2), Item::Pending(2), Item::Foot(2)]
         );
     }
 
     #[test]
     fn the_head_of_the_card_scrolled_into_stays_pinned_until_the_next_head() {
-        let rows = [Item::Summary, Item::Head(0), Item::Line(0, 0), Item::Foot(0), Item::Head(1), Item::Graph];
-        assert_eq!(rows.iter().enumerate().map(|(top, _)| sticky(&rows, top)).collect::<Vec<_>>(), [None, None, Some(0), Some(0), None, None]);
+        let rows = [Item::Summary, Item::Head(0), Item::Line(0, 0), Item::Foot(0), Item::Head(1)];
+        assert_eq!(rows.iter().enumerate().map(|(top, _)| sticky(&rows, top)).collect::<Vec<_>>(), [None, None, Some(0), Some(0), None]);
     }
 
     #[test]
