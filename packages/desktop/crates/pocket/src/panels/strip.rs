@@ -14,7 +14,7 @@ use workspace::{Place, Tab};
 
 pub(super) const GAP: f32 = 2.;
 /// The + menu's top: 6px below a 24px + centred in the strip.
-const MENU_TOP: f32 = 30.;
+pub(super) const MENU_TOP: f32 = 30.;
 
 /// Whether a menu opened from `x` hangs leftward from its trigger: when the trigger sits in the window's right 40%.
 pub(super) fn opens_leftward(x: f32, window: f32) -> bool {
@@ -108,6 +108,7 @@ impl Panels {
             cx.listener(move |this, e: &MouseDownEvent, window, cx| {
                 this.open_search(window, cx);
                 this.menu = Some(place);
+                this.tools = None;
                 this.menu_right = opens_leftward(e.position.x.into(), window.viewport_size().width.into());
                 this.actions = None;
                 this.top_actions = None;

@@ -310,6 +310,7 @@ impl Desktop {
             }
             PanelsEvent::NewTabMenu => self.row_menu = None,
             PanelsEvent::Panel(panel, place) => self.pick_panel(*panel, *place, window, cx),
+            PanelsEvent::Tool(panel, pane) => self.pick_tool(*panel, *pane, window, cx),
             PanelsEvent::Place(panel, to) => {
                 self.drop_panel(*panel, *to, window, cx);
                 self.show_placed(window, cx);
@@ -397,7 +398,7 @@ impl Desktop {
         self.load_active(cx);
     }
 
-    fn show_placed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn show_placed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(tree) = self.place(cx) {
             self.show_focused(&tree, window, cx);
         }
