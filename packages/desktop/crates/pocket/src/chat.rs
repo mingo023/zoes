@@ -42,6 +42,7 @@ use crate::explorer::mermaid::Diagrams;
 use crate::region::{self, Region};
 use agents::Summary;
 use gpui_kit::component::input::TextareaState;
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -237,27 +238,44 @@ impl Desktop {
         let fresh = agent_id.as_ref().is_some_and(|a| self.chat_fresh(a, terminal, cx));
         let column = div().relative().flex_1().min_w_0().min_h_0().flex().flex_col().children(backdrop);
         let column = if fresh {
+            let (who, branch) =
+                (self.summary(terminal).map(|s| self.agent_name(&s.provider)).unwrap_or_default(), self.repo(cx).map(|r| r.branch.clone()).unwrap_or_default());
             let heading = div()
-                .mb(px(20.))
-                .text_size(px(21.))
-                .line_height(px(25.))
+                .pb(px(14.))
+                .flex()
+                .justify_center()
+                .gap(px(6.))
+                .text_size(px(17.))
                 .font_weight(FontWeight::SEMIBOLD)
-                .text_color(TEXT)
-                .child("What should we build next?");
-            // The stage stays under it, empty, so the find bar and quotes have their place.
-            column.justify_center().items_center().child(div().absolute().inset_0().child(stage)).child(
+                .child(format!("What should {who} do in"))
+                .child(div().flex().child(div().font_family(MONO).font_weight(FontWeight::MEDIUM).text_color(TEXT_2).child(branch)).child("?"));
+            let current = self.summary(terminal).map(|s| s.provider.clone()).unwrap_or_default();
+            let chips = div().pt(px(12.)).flex().justify_center().gap(px(8.)).children(self.offered().into_iter().map(|provider| {
+                let on = provider == current;
+                let id = terminal.to_string();
                 div()
-                    .w_full()
-                    // The composer's dock insets its card by 32 a side, so the card is 600 wide.
-                    .max_w(px(664.))
-                    .pb(px(60.))
+                    .id(format!("agent-chip-{provider}"))
+                    .h(px(28.))
+                    .px(px(11.))
                     .flex()
-                    .flex_col()
                     .items_center()
-                    .child(heading)
-                    .child(div().w_full().child(composer))
-                    .children(self.summary(terminal).map(|a| self.fresh_footer(a))),
-            )
+                    .gap(px(7.))
+                    .rounded_full()
+                    .border_1()
+                    .border_color(if on { TEXT_3 } else { SEPARATOR })
+                    .text_size(px(12.5))
+                    .text_color(if on { TEXT } else { TEXT_2 })
+                    .when(!on, |d| d.cursor_pointer().hover(|s| s.bg(FILL_2)))
+                    .child(provider_icon(provider, 13., if on { TEXT } else { TEXT_2 }))
+                    .child(self.agent_name(provider))
+                    .when(!on, |d| d.on_click(cx.listener(move |this, _: &ClickEvent, _, cx| _ = this.swap_chat_agent(&id, provider, "", cx))))
+            }));
+            // The stage stays under it, empty, so the find bar and quotes have their place.
+            column
+                .justify_center()
+                .items_center()
+                .child(div().absolute().inset_0().child(stage))
+                .child(div().w_full().max_w(px(600.)).px(px(18.)).pb(px(60.)).flex().flex_col().child(heading).child(composer).child(chips))
         } else {
             column.child(stage).child(composer)
         };
@@ -269,39 +287,6 @@ impl Desktop {
     pub(crate) fn chat_fresh(&self, agent: &str, terminal: &str, cx: &App) -> bool {
         self.chats.views.get(agent).is_some_and(|v| v.read(cx).session.transcript.turns.is_empty())
             && self.creates.read(cx).unsent(agent, terminal, Instant::now()).is_none()
-    }
-
-    /// Where a fresh chat runs: its machine, project, checkout and branch. Read-only, as the chat has started there; the New session page moves it.
-    fn fresh_footer(&self, agent: &Summary) -> Div {
-        let machine = crate::handoff::machine_of(&agent.cwd).0;
-        let tree = self.worktree_of(&agent.cwd);
-        let place = |glyph: &'static str, label: Div| {
-            div().h(px(30.)).px(px(6.)).flex().flex_none().items_center().gap(px(7.)).child(icon(glyph, 14., TEXT_3)).child(label)
-        };
-        let label = |text: String| div().font_weight(FontWeight::MEDIUM).text_color(TEXT).whitespace_nowrap().child(text);
-        let dot = || div().text_color(TEXT_4).child("·");
-        let branch = tree.filter(|t| !t.branch.is_empty()).map(|t| {
-            place(
-                "branch",
-                div().min_w_0().truncate().font_family(MONO).text_size(px(12.5)).font_weight(FontWeight::MEDIUM).text_color(TEXT).child(t.branch.clone()),
-            )
-            .flex_shrink(1.)
-            .min_w_0()
-        });
-        let space = crate::spaces::Space::on(crate::handoff::host_of(machine));
-        div()
-            .w_full()
-            .px(px(32.))
-            .flex()
-            .items_center()
-            .gap(px(2.))
-            .min_w_0()
-            .text_size(px(13.))
-            .child(place(self.space_glyph(&space), label(self.machine_label(machine))))
-            .children(self.project.as_deref().map(|p| [dot(), place("folder", label(self.repo_name(p)))]).into_iter().flatten())
-            .child(dot())
-            .child(place("worktree", label(if tree.is_some_and(|t| !t.main) { "Worktree" } else { "Local" }.to_string())))
-            .children(branch)
     }
 
     fn chat_transcript(&mut self, terminal: &str, window: &mut Window, cx: &mut Context<Self>) -> Option<Entity<transcript::View>> {
