@@ -973,6 +973,7 @@ const ICONS: &[(&str, &[u8])] = embed!(
     "send",
     "send-ring",
     "server",
+    "session",
     "sessions",
     "settings",
     "shield",

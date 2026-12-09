@@ -37,7 +37,7 @@ impl Panels {
             .font_weight(FontWeight::SEMIBOLD)
             .text_color(TEXT)
             .whitespace_nowrap()
-            .child(tab?.view(false));
+            .child(tab?.view(false, true));
         Some(deferred(div().absolute().inset_0().children(mark).child(ghost)))
     }
 

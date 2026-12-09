@@ -37,6 +37,8 @@ pub(crate) struct Strip {
     scroll: ScrollHandle,
     /// The worktree and tab last scrolled into view, so a tab is revealed once when it becomes active rather than every frame.
     revealed: Option<(String, usize)>,
+    /// The tab under the pointer and its width before its close showed.
+    hover: Option<(usize, f32)>,
 }
 
 pub(crate) enum PanelsEvent {

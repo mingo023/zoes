@@ -117,13 +117,14 @@ enum Mark {
 
 impl Lead {
     /// The tab's face; `compact` keeps only its lead, for a strip too narrow for labels.
-    pub(super) fn view(self, compact: bool) -> Div {
+    /// `trail` keeps the marks after the label; a hovered tab drops them for its close.
+    pub(super) fn view(self, compact: bool, trail: bool) -> Div {
         let Self { kind, preview, selected } = self;
         let ink = if selected { TEXT } else { TEXT_2 };
         let row = div().flex().items_center().gap(px(6.));
         let lead = |el: AnyElement| div().flex_none().flex().child(el);
         let label = |text: String| (!compact).then(|| div().flex_1().truncate().child(text));
-        let count = |n: usize| (!compact && n > 0).then(|| div().flex_none().text_size(px(11.)).text_color(TEXT_3).child(n.to_string()));
+        let count = |n: usize| (!compact && trail && n > 0).then(|| div().flex_none().text_size(px(11.)).text_color(TEXT_3).child(n.to_string()));
         match kind {
             Kind::Web { id, loading, text } => {
                 let icon = if loading { spinner(format!("tab-loading:{id}"), 13., ink).into_any_element() } else { icon("globe", 14., ink).into_any_element() };
@@ -135,16 +136,16 @@ impl Lead {
             Kind::File { path, text, totals, unsaved } => row
                 .child(lead(file_icon(&path, false, false, 14.).into_any_element()))
                 .children(label(text).map(|l| l.when(preview, |d| d.italic())))
-                .children(totals.filter(|_| !compact).map(|(added, removed)| ui::meta_diff(added, removed, 11.)))
-                .children((unsaved && !compact).then(|| dot(6., TEXT_2))),
+                .children(totals.filter(|_| !compact && trail).map(|(added, removed)| ui::meta_diff(added, removed, 11.)))
+                .children((unsaved && !compact && trail).then(|| dot(6., TEXT_2))),
             Kind::Agent { agent, provider, name, state, still } => match ui::status_mark(id(format!("tab-mark:{agent}")), state, still) {
-                Some(mark) => row.children(label(name)).child(lead(mark)),
+                Some(mark) if compact => row.child(lead(mark)),
                 None if compact => row.child(lead(provider_icon(&provider, 14., ink).into_any_element())),
-                None => row.children(label(name)),
+                mark => row.child(lead(icon("session", 14., ink).into_any_element())).children(label(name)).children(mark.filter(|_| trail).map(lead)),
             },
             Kind::Panel { icon: name, text, count: n } => row.child(lead(icon(name, 14., ink).into_any_element())).children(label(text)).children(count(n)),
             Kind::Shell { text, mark } => {
-                let mark = mark.filter(|_| !compact).map(|mark| match mark {
+                let mark = mark.filter(|_| !compact && trail).map(|mark| match mark {
                     Mark::Failed => icon("x", 12., FAILED).into_any_element(),
                     Mark::Busy => dot(6., ACCENT).into_any_element(),
                 });
