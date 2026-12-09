@@ -326,7 +326,7 @@ impl Panels {
             let t = &self.workspaces.read(cx)[tree.as_str()].tree;
             (t.root.clone(), t.zoomed.and_then(|z| t.pane(z)).cloned())
         };
-        let card = fill.unwrap_or_else(|| SURFACE_SUNKEN.into());
+        let card = fill.unwrap_or_else(pane_fill);
         draw.seams &= zoomed.is_none() && self.flip.is_none();
         let body = match (self.flip_view(&mut draw, &tree, card, window, cx), zoomed) {
             (Some(flying), _) => flying,
@@ -632,6 +632,16 @@ pub(crate) fn rect(b: Bounds<Pixels>) -> Rect {
     Rect { x: b.origin.x.into(), y: b.origin.y.into(), w: b.size.width.into(), h: b.size.height.into() }
 }
 
+/// A pane card's colour with no wash: none where the window's glass shows through; in dark, the window's own colour, as a wash gives it.
+pub(crate) fn bare_card() -> Option<Hsla> {
+    (!see_through()).then(|| if is_dark() { WINDOW_SOLID.into() } else { SURFACE_SUNKEN.into() })
+}
+
+/// What fills a pane edge to edge: the bare card's colour, or a sunken tint over glass.
+pub(crate) fn pane_fill() -> Hsla {
+    bare_card().unwrap_or_else(|| SURFACE_SUNKEN.into())
+}
+
 /// The main area's frame: the top bar over a bordered card holding `card`, with `beside` to its right. A wash fills the card; else the window's background shows round it.
 fn shell(bar: Div, fill: Option<Hsla>, card: impl IntoIterator<Item = AnyElement>, beside: impl IntoIterator<Item = AnyElement>) -> Div {
     div().relative().flex_1().min_h_0().flex().flex_col().when(fill.is_none(), |d| d.bg(nav_fill())).child(bar).child(
@@ -649,11 +659,7 @@ fn shell(bar: Div, fill: Option<Hsla>, card: impl IntoIterator<Item = AnyElement
                     .size_full()
                     .flex()
                     .overflow_hidden()
-                    .map(|d| match fill {
-                        Some(fill) => d.bg(fill),
-                        None if !see_through() => d.bg(SURFACE_SUNKEN),
-                        None => d,
-                    })
+                    .when_some(fill.or_else(bare_card), |d, fill| d.bg(fill))
                     .border_1()
                     .border_color(SEPARATOR)
                     .rounded(px(crate::spaces::wash::CARD_RADIUS))

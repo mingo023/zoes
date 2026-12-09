@@ -343,11 +343,11 @@ pub(crate) enum PrView {
 }
 
 /// The panel's choices and what agents were sent, apart from the inputs so it tests without a window.
+#[derive(Default)]
 pub(crate) struct Track {
     sent: HashMap<String, Sent>,
     kept: HashSet<String>,
     pub(crate) method: Method,
-    pub(crate) delete_after: bool,
     pub(crate) view: PrView,
     /// The Checks row is unfolded to every run.
     pub(crate) checks_open: bool,
@@ -385,27 +385,6 @@ pub(crate) enum Length {
 /// `pr`'s description among the folds.
 pub(crate) fn about(pr: &Pr) -> String {
     format!("about:{}", pr.url)
-}
-
-impl Default for Track {
-    fn default() -> Self {
-        Self {
-            sent: HashMap::new(),
-            kept: HashSet::new(),
-            method: Method::default(),
-            delete_after: true,
-            view: PrView::default(),
-            checks_open: false,
-            flips: HashMap::new(),
-            seen: HashMap::new(),
-            expanded: HashSet::new(),
-            folded: HashSet::new(),
-            closing: Closing::default(),
-            opening: Closing::default(),
-            whole: HashSet::new(),
-            heights: Rc::default(),
-        }
-    }
 }
 
 impl Track {
@@ -514,10 +493,6 @@ impl Track {
     pub(crate) fn toggle_checks(&mut self) {
         self.checks_open = !self.checks_open;
         self.flip("checks", Instant::now());
-    }
-
-    pub(crate) fn toggle_delete_after(&mut self) {
-        self.delete_after = !self.delete_after;
     }
 
     fn flip(&mut self, key: &'static str, now: Instant) {
@@ -1296,11 +1271,6 @@ mod tests {
         track.send("/a", "agent", &pr, &[], &[&pr.runs[0]], false);
         let rerun = Pr { runs: vec![check("test", Outcome::Passed), check("test", Outcome::Failed)], ..pr.clone() };
         assert!(track.fixing("/a", &rerun).is_some());
-    }
-
-    #[test]
-    fn worktrees_are_deleted_after_merging_unless_unticked() {
-        assert!(Track::default().delete_after);
     }
 
     fn check(name: &str, outcome: Outcome) -> Check {

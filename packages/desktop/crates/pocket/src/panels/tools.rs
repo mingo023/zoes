@@ -90,6 +90,7 @@ impl Panels {
                     .text_size(px(12.5))
                     .text_color(TEXT)
                     .cursor_pointer()
+                    .bg(FILL_1)
                     .hover(|s| s.bg(FILL_2))
                     .active(|s| s.bg(FILL_3))
                     .child(icon(panel_icon(panel), 14., TEXT_2))

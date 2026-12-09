@@ -330,12 +330,22 @@ impl PrSide {
                 let what = if commits.len() == 1 { "a commit".to_string() } else { format!("{} commits", commits.len()) };
                 let text = format!("{} pushed {what} · {}", last.author, ago(last.at as i64, now));
                 let list = commits.iter().map(|c| {
+                    let url = format!("{}/commits/{}", pr.url, c.oid);
+                    let sha = div()
+                        .id(SharedString::from(format!("pr-commit-{}", c.oid)))
+                        .flex_none()
+                        .font_family(MONO)
+                        .text_color(TEXT_3)
+                        .cursor_pointer()
+                        .hover(|s| s.text_color(TEXT).underline())
+                        .on_click(move |_: &ClickEvent, _, cx| cx.open_url(&url))
+                        .child(c.oid.chars().take(7).collect::<String>());
                     div()
                         .flex()
                         .gap(px(10.))
                         .text_size(px(12.))
                         .line_height(px(18.))
-                        .child(div().flex_none().font_family(MONO).text_color(TEXT_3).child(c.oid.chars().take(7).collect::<String>()))
+                        .child(sha)
                         .child(div().min_w_0().truncate().text_color(TEXT_BODY).child(c.subject.clone()))
                 });
                 div()

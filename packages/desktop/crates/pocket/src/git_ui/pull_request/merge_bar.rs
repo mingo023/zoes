@@ -99,24 +99,6 @@ impl PrSide {
                     let (_, title, _, why) = merge_head(pr);
                     if why.is_empty() { title.to_string() } else { format!("{title}: {why}") }
                 });
-                let after = self.frame.deletable.then(|| {
-                    let on = self.track.delete_after;
-                    div()
-                        .id("pr-delete-after")
-                        .flex()
-                        .items_center()
-                        .gap(px(8.))
-                        .cursor_pointer()
-                        .text_size(px(12.5))
-                        .text_color(TEXT_2)
-                        .hover(|s| s.text_color(TEXT))
-                        .child(ui::checkbox(on))
-                        .child(div().whitespace_nowrap().child("Delete the worktree after merging"))
-                        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                            this.track.toggle_delete_after();
-                            cx.notify();
-                        }))
-                });
                 let row = div()
                     .flex()
                     .flex_wrap()
@@ -124,7 +106,7 @@ impl PrSide {
                     .gap(px(8.))
                     .child(self.split(ready, busy, held, action.count() == 0, cx))
                     .children(self.fix_button(action, cx));
-                Some(bar.child(row).children(after))
+                Some(bar.child(row))
             }
             _ => None,
         }
@@ -196,7 +178,7 @@ impl PrSide {
                 .active(move |s| s.bg(tint(0.22)))
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.merge_pr(cx)))
         });
-        let chevron = cell("pr-merge-methods").w(px(36.)).rounded_r(px(9.)).child(glyph("chevron-up", "pr-merge-methods")).when(ready, |d| {
+        let chevron = cell("pr-merge-methods").w(px(36.)).rounded_r(px(9.)).child(glyph("chevron-up", "pr-merge-methods")).when(busy.is_none(), |d| {
             ui::popover_trigger(
                 d.cursor_pointer().hover(move |s| s.bg(tint(0.12))).active(move |s| s.bg(tint(0.22))),
                 self.merge_menu,
@@ -207,7 +189,7 @@ impl PrSide {
                 }),
             )
         });
-        let menu = (ready && self.merge_menu).then(|| {
+        let menu = (busy.is_none() && self.merge_menu).then(|| {
             let rows = [Method::Merge, Method::Squash, Method::Rebase].into_iter().enumerate().map(|(i, m)| {
                 menu_item(("pr-method", i))
                     .child(div().w(px(16.)).flex_none().children((m == method).then(|| icon("check", 13., TEXT))))

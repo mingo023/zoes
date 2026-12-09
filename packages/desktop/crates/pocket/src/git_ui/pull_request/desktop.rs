@@ -219,9 +219,6 @@ impl Desktop {
             d.prs.edit(&tree, |pr| pr.state = PrState::Merged);
             d.prs.expire(&tree, Instant::now());
             d.notify_pr(format!("Merged PR #{number} into {base}"), None, cx);
-            if d.pr.read(cx).track.delete_after {
-                d.delete_merged(&tree, cx);
-            }
         });
     }
 
