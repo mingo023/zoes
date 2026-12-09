@@ -705,7 +705,6 @@ func watchTailnet(ctx context.Context, phones func() *reach.Listener, mon *host.
 	}
 }
 
-// tick marks each minute pocketd is up while keeping the Mac awake; stats reads gaps as unreachable time.
 // keep runs k until stop, which returns once k has released its hold.
 func keep(ctx context.Context, k *awake.Keeper, kick <-chan struct{}, busy func() bool) (stop func()) {
 	ctx, cancel := context.WithCancel(ctx)
@@ -720,6 +719,7 @@ func keep(ctx context.Context, k *awake.Keeper, kick <-chan struct{}, busy func(
 	}
 }
 
+// tick marks each minute pocketd is up while keeping the Mac awake; stats reads gaps as unreachable time.
 func tick(ctx context.Context, mon *host.Monitor, evs *events.Log) {
 	for {
 		select {
