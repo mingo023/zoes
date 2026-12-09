@@ -77,6 +77,19 @@ pub(crate) fn label(action: &str) -> Option<(&'static str, Topic)> {
     })
 }
 
+/// Each ⌥⌘ panel key is a row of its own, named for its panel, so each can be changed apart.
+fn panel_label(a: &dyn gpui_kit::Action) -> Option<&'static str> {
+    let panel = workspace::Panel::from_key(a.as_any().downcast_ref::<actions::TogglePanel>()?.0)?;
+    Some(match panel {
+        workspace::Panel::Sessions => "Sessions panel",
+        workspace::Panel::Files => "Files panel",
+        workspace::Panel::Changes => "Changes panel",
+        workspace::Panel::PullRequest => "Pull request panel",
+        workspace::Panel::Browser => "Browser panel",
+        workspace::Panel::Terminal => "Terminal panel",
+    })
+}
+
 /// Where `b` works: `Some(None)` everywhere, `Some(Some(place))` in a terminal, browser or Settings, `None`
 /// somewhere the list leaves out.
 pub(crate) fn place(b: &KeyBinding) -> Option<Option<&'static str>> {
@@ -246,7 +259,9 @@ pub(crate) fn shortcut_rows(bindings: &[KeyBinding]) -> Vec<Shortcut> {
             continue;
         }
         let key = key_of(b);
-        if actions::action_id(b.action()) == b.action().name() {
+        let panel = panel_label(b.action());
+        let label = panel.unwrap_or(label);
+        if panel.is_some() || actions::action_id(b.action()) == b.action().name() {
             rows.push(Shortcut { id: spot.clone(), label, topic, place, default: Some(key), set: None });
             continue;
         }
@@ -400,6 +415,15 @@ mod tests {
         let activity = row("Go to Activity");
         assert_eq!((activity.id.as_str(), activity.default.as_ref(), activity.topic), ("desktop::OpenActivity", None, Topic::Navigation));
         assert!(activity.chips(&Custom::default()).is_empty());
+    }
+
+    #[test]
+    fn each_panel_key_is_a_row_that_changes_alone() {
+        let files = row("Files panel");
+        assert_eq!((files.id.as_str(), files.default.clone(), files.set.is_none()), ("desktop::TogglePanel(2)", Some(k("cmd-alt-2")), true));
+        let mut c = Custom::default();
+        put(&mut c, files, Slot::Spot, &k("cmd-shift-f"));
+        assert_eq!(row("Changes panel").keys(&c), [k("cmd-alt-3")]);
     }
 
     #[test]
