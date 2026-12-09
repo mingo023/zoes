@@ -10,7 +10,6 @@ use crate::composer::{Composer, ComposerEvent};
 use crate::creating::Create;
 use crate::desktop::Desktop;
 use crate::desktop::chrome::Screen;
-use crate::field::Field;
 use crate::fs::fs_for;
 use crate::modals::form::default_base;
 use crate::modals::host_finder::Opener;
@@ -40,7 +39,6 @@ pub struct NewForm {
     search: Entity<InputState>,
     pr: Entity<InputState>,
     draft: Draft,
-    field: Field,
     side: Option<Side>,
     detached_plan: Option<bool>,
     /// Board tickets the send starts, shown as cards in the composer.
@@ -599,7 +597,6 @@ impl NewForm {
         self.draft.seed = crate::util::now_ms() as usize;
         self.detached_plan = None;
         self.tickets.clear();
-        self.field.hide();
         self.prompt.update(cx, |s, cx| {
             s.set_value(text, window, cx);
             s.focus(window, cx);
@@ -672,7 +669,6 @@ impl NewForm {
             search,
             pr,
             draft: Draft::default(),
-            field: Field::default(),
             side: None,
             detached_plan: None,
             tickets: Vec::new(),
