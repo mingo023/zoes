@@ -108,7 +108,7 @@ pub(crate) fn branch_of<'a>(cwd: &str, trees: &'a [(String, String)]) -> Option<
     trees.iter().filter(|(path, _)| inside(path)).max_by_key(|(path, _)| path.len()).map(|(_, branch)| branch.as_str())
 }
 
-/// `shown` after a toggle; `None` away from the panes, where the dock isn't drawn.
+/// `shown` after a toggle; `None` away from the panes and the New session page, where the dock isn't drawn.
 fn toggled(shown: store::SidePanel, panes: bool) -> Option<store::SidePanel> {
     panes.then_some(store::SidePanel { open: !shown.open, ..shown })
 }

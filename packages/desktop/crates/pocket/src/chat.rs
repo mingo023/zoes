@@ -283,7 +283,7 @@ impl Desktop {
         div().key_context(CONTEXT).relative().flex_1().min_h_0().flex().border_t(px(0.5)).border_color(SEPARATOR).child(column).children(dock)
     }
 
-    /// Whether `agent`'s chat in `terminal` has had no turn yet and none on its way, so it shows the New session page.
+    /// Whether `agent`'s chat in `terminal` has had no turn yet and none on its way, so it shows the fresh chat page.
     pub(crate) fn chat_fresh(&self, agent: &str, terminal: &str, cx: &App) -> bool {
         self.chats.views.get(agent).is_some_and(|v| v.read(cx).session.transcript.turns.is_empty())
             && self.creates.read(cx).unsent(agent, terminal, Instant::now()).is_none()
