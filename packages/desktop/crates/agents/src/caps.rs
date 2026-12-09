@@ -26,7 +26,7 @@ pub(super) const CLOUD_CAP: &str = "cloud.v1";
 pub(super) const PORTS_CAP: &str = "ports.v1";
 
 /// What this client understands beyond protocol 3.
-pub(super) const CAPS: [&str; 31] = [
+pub(super) const CAPS: [&str; 32] = [
     PAIR_CAP,
     "scopes.v1",
     "summary.v2",
