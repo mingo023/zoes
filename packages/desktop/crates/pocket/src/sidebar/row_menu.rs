@@ -1,6 +1,7 @@
 use crate::accounts;
 use crate::desktop::Desktop;
 use crate::desktop::chrome::{Confirm, RowMenu, id};
+use crate::sidebar::in_tree;
 use crate::sidebar::sections::emoji_mark;
 use crate::status::Card;
 use crate::terminals::link;
@@ -353,11 +354,12 @@ impl Desktop {
     }
 
     /// Names `tree` again from its latest session's conversation; none while it has no session or pocketd can't.
+    /// Only sessions in `tree` itself count: pocketd renames a session's own tree, not a row it is folded into.
     fn retitle_item(&self, project: &str, tree: &str, cx: &App) -> Option<MenuItem> {
         if !self.agents.retitle_offered() {
             return None;
         }
-        let id = retitle_source(&self.tree_cards(project, tree, cx))?;
+        let id = retitle_source(&in_tree(self.cards(project, cx), Some(tree), |cwd| self.tree_of(cwd, cx)))?;
         Some(row("aside-menu-retitle", "sparkle", "Regenerate title", MenuAction::Retitle(id)))
     }
 
