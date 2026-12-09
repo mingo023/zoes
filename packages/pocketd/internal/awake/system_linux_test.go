@@ -233,7 +233,7 @@ func TestLogindHoldReturnsWhenTheChildItKilledIsNeverReaped(t *testing.T) {
 	quickly(t)
 	logs(t)
 	pids := filepath.Join(t.TempDir(), "pids")
-	// Never answers, so Hold kills it, twice: sleep:idle, then idle.
+	// Never answers, so Hold kills it.
 	s := fakeInhibit(t, `echo $$ >> `+pids+`; exec sleep 10`)
 	missKills(t, pids)
 	start := time.Now()
@@ -414,5 +414,44 @@ func TestALossAsTheKeeperStopsDoesntDropTheNextRunsHold(t *testing.T) {
 	case on := <-held:
 		t.Fatalf("the next Run's hold was dropped (OnHeld %v)", on)
 	case <-time.After(300 * time.Millisecond):
+	}
+}
+
+// A child Hold couldn't reap after refusing it stays the only one: no idle fallback and no
+// later Hold starts another until it goes.
+func TestLogindStartsNoHelperBesideARefusedOneItCouldntReap(t *testing.T) {
+	quickly(t)
+	logs(t)
+	dir := t.TempDir()
+	pids, ok := filepath.Join(dir, "pids"), filepath.Join(dir, "ok")
+	// Never answers until ok exists.
+	s := fakeInhibit(t, `echo $$ >> `+pids+`; [ -e `+ok+` ] || exec sleep 10; `+grant)
+	hit := missKills(t, pids)
+	for range 2 {
+		if err := s.Hold("pocketd test"); err == nil {
+			t.Fatal("held with no answer")
+		}
+		if got := helpers(t, pids); len(got) != 1 {
+			t.Fatalf("helpers %v, want only the first while it isn't reaped", got)
+		}
+	}
+
+	os.WriteFile(ok, nil, 0o644)
+	hit()
+	first := helpers(t, pids)[0]
+	syscall.Kill(first, syscall.SIGKILL)
+	select {
+	case <-s.Lost():
+	case <-time.After(5 * time.Second):
+		t.Fatal("the unreaped child went and nothing said so")
+	}
+	if err := s.Hold("pocketd test"); err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Kill(first, 0); err != syscall.ESRCH {
+		t.Fatalf("held again while %d is still there (kill 0: %v)", first, err)
+	}
+	if err := s.Release(); err != nil {
+		t.Fatal(err)
 	}
 }

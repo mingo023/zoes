@@ -49,12 +49,13 @@ type helper struct {
 	in       io.WriteCloser
 	proc     *os.Process
 	done     chan struct{} // closed once the child is reaped
+	exit     error         // what Wait said, once done is closed
 	quiet    bool          // under Logind.mu: a caller is waiting on its exit, so the exit isn't reported on Lost
 	unreaped bool          // let go, but not reaped when last waited on
 }
 
 // Lost receives when the child exits with no caller waiting on it: it died while held,
-// or a Release had given up on it. Either way the Keeper's view is stale.
+// or a Hold or Release had given up on it. Either way the Keeper's view is stale.
 func (s *Logind) Lost() <-chan struct{} { return s.lost }
 
 // Hold blocks sleep and idle. polkit lets a process outside an active local session
@@ -71,8 +72,8 @@ func (s *Logind) Hold(reason string) error {
 		}
 	}
 	err := s.start("sleep:idle", reason)
-	if err == nil {
-		return nil
+	if err == nil || s.h != nil { // s.h: the refused child isn't reaped yet
+		return err
 	}
 	if !s.warned {
 		s.warned = true
@@ -98,25 +99,9 @@ func (s *Logind) start(what, reason string) error {
 	if err := cmd.Start(); err != nil {
 		return err
 	}
-	// systemd-inhibit starts cat only once logind grants the inhibitor, so an echoed byte confirms it.
-	if _, err = in.Write([]byte{'\n'}); err == nil {
-		out.(*os.File).SetReadDeadline(time.Now().Add(answerWithin))
-		_, err = out.Read(make([]byte, 1))
-	}
-	if err != nil {
-		in.Close()
-		done := make(chan struct{})
-		var exit error
-		go func() { exit = cmd.Wait(); close(done) }()
-		if kerr := kill(cmd.Process, done); kerr != nil {
-			return fmt.Errorf("systemd-inhibit --what=%s: %v; %v", what, err, kerr)
-		}
-		why := cmp.Or(strings.TrimSpace(stderr.String()), err.Error())
-		return fmt.Errorf("systemd-inhibit --what=%s: %s (%v)", what, why, exit)
-	}
 	h := &helper{in: in, proc: cmd.Process, done: make(chan struct{})}
 	go func() {
-		cmd.Wait() // only reaps: once the child is gone, so is the inhibitor
+		h.exit = cmd.Wait() // only reaps: once the child is gone, so is the inhibitor
 		close(h.done)
 		s.mu.Lock()
 		defer s.mu.Unlock()
@@ -128,6 +113,19 @@ func (s *Logind) start(what, reason string) error {
 		}
 	}()
 	s.h = h
+	// systemd-inhibit starts cat only once logind grants the inhibitor, so an echoed byte confirms it.
+	if _, err = in.Write([]byte{'\n'}); err == nil {
+		out.(*os.File).SetReadDeadline(time.Now().Add(answerWithin))
+		_, err = out.Read(make([]byte, 1))
+	}
+	if err != nil {
+		// Not granted. A child that won't go stays s's, so Hold starts no other beside it.
+		if kerr := s.let(0); kerr != nil {
+			return fmt.Errorf("systemd-inhibit --what=%s: %v; %v", what, err, kerr)
+		}
+		why := cmp.Or(strings.TrimSpace(stderr.String()), err.Error())
+		return fmt.Errorf("systemd-inhibit --what=%s: %s (%v)", what, why, h.exit)
+	}
 	return nil
 }
 
