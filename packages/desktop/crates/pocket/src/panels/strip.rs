@@ -170,16 +170,13 @@ impl Panels {
                 let selected = i == active;
                 let bare = compact && !selected;
                 let TabFace { lead, closable, tip } = face;
-                let close = ui::control(div().id(("close-tab", i)))
-                    .mr(px(6.))
+                let button = ui::control(div().id(("close-tab", i)))
                     .size(px(18.))
                     .flex()
-                    .flex_none()
                     .items_center()
                     .justify_center()
                     .rounded(px(5.))
                     .cursor_pointer()
-                    .when(!selected, |d| d.opacity(0.).group_hover("term-tab", |s| s.opacity(1.)))
                     .hover(|s| s.bg(FILL_3))
                     .group("pane-close")
                     .child(icon("x", 11., TEXT_3).group_hover("pane-close", |s| s.text_color(TEXT)))
@@ -187,6 +184,19 @@ impl Panels {
                         cx.stop_propagation();
                         cx.emit(PanelsEvent::Close(p, i));
                     }));
+                // Fills are translucent, so the strip's own surface goes under the tab's fill to hide the label beneath.
+                let close = div()
+                    .absolute()
+                    .top_0()
+                    .bottom_0()
+                    .right_0()
+                    .rounded_r(px(7.))
+                    .bg(SURFACE_SUNKEN)
+                    .invisible()
+                    .group_hover("term-tab", |s| s.visible())
+                    .child(
+                        div().h_full().flex().items_center().pl(px(4.)).pr(px(5.)).rounded_r(px(7.)).bg(if selected { FILL_3 } else { FILL_1 }).child(button),
+                    );
                 let shows_close = closable && !bare;
                 let doc = match tab {
                     Tab::Doc(d) => Some(d.clone()),
@@ -200,7 +210,7 @@ impl Panels {
                     .flex()
                     .items_center()
                     .pl(px(8.))
-                    .pr(px(if bare { 8. } else { 6. }))
+                    .pr(px(8.))
                     .cursor_pointer()
                     .child(lead.view(bare).flex_1().min_w_0())
                     .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
