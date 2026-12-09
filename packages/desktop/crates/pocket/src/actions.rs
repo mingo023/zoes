@@ -123,6 +123,9 @@ fn off_mac(keys: &str, context: Option<&str>) -> String {
     Keystroke { modifiers, ..k }.unparse(keys::OS)
 }
 
+/// The panel keys' modifiers. Off a Mac ⌥⌘ and ⌃⌘ both become Ctrl-Alt, which Switch host holds, so there they take ⌘⇧.
+pub const PANEL_MODS: &str = if cfg!(target_os = "macos") { "cmd-alt" } else { "cmd-shift" };
+
 fn bind<A: Action>(keys: &str, action: A, context: Option<&str>) -> KeyBinding {
     let predicate = context.map(|c| Rc::new(KeyBindingContextPredicate::parse(c).expect("a fixed context parses")));
     KeyBinding::load_for_os(&native(keys, context), Box::new(action), predicate, keys::OS).expect("keymap keys parse")
@@ -212,7 +215,7 @@ pub fn bindings() -> Vec<KeyBinding> {
         out.push(bind("cmd-m", Minimize, None));
     }
     out.extend((1..=9).map(|n| bind(&format!("cmd-{n}"), JumpToTab(n), None)));
-    out.extend((1..=6).map(|n| bind(&format!("cmd-alt-{n}"), TogglePanel(n), None)));
+    out.extend((1..=6).map(|n| bind(&format!("{PANEL_MODS}-{n}"), TogglePanel(n), None)));
     // Not ⌘⇧n: macOS takes ⌘⇧3–5 for screenshots before the app sees them.
     out.extend((1..=9).map(|n| bind(&format!("ctrl-{n}"), JumpTo(n), None)));
     // ⌃n is the session jump above, so spaces take ⌃⌘n.
@@ -324,7 +327,7 @@ pub fn rebind(keys: &BTreeMap<String, String>, added: &[(String, String)], cx: &
 
 #[cfg(test)]
 mod tests {
-    use super::{CopySelection, NewTab, SplitDown, SplitRight, binding_id, bindings, keymap, native, off_mac, spots, terminal_aliases};
+    use super::{CopySelection, NewTab, PANEL_MODS, SplitDown, SplitRight, binding_id, bindings, keymap, native, off_mac, spots, terminal_aliases};
     use gpui_kit::{KeyBinding, KeyBindingContextPredicate, KeyContext, Keymap, Keystroke, actions};
     use std::collections::BTreeMap;
     use std::collections::HashSet;
@@ -379,9 +382,10 @@ mod tests {
     }
 
     #[test]
-    fn cmd_alt_n_toggles_the_nth_panel_and_only_the_six_have_one() {
-        assert_eq!([bound("cmd-alt-1"), bound("cmd-alt-6")], [["desktop::TogglePanel"], ["desktop::TogglePanel"]]);
-        assert!(bound("cmd-alt-7").is_empty());
+    fn a_panel_key_toggles_the_nth_panel_and_only_the_six_have_one() {
+        let key = |n: u8| bound(&format!("{PANEL_MODS}-{n}"));
+        assert_eq!([key(1), key(6)], [["desktop::TogglePanel"], ["desktop::TogglePanel"]]);
+        assert!(key(7).is_empty());
     }
 
     #[test]

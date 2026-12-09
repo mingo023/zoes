@@ -420,10 +420,13 @@ mod tests {
     #[test]
     fn each_panel_key_is_a_row_that_changes_alone() {
         let files = row("Files panel");
-        assert_eq!((files.id.as_str(), files.default.clone(), files.set.is_none()), ("desktop::TogglePanel(2)", Some(k("cmd-alt-2")), true));
+        assert_eq!(
+            (files.id.as_str(), files.default.clone(), files.set.is_none()),
+            ("desktop::TogglePanel(2)", Some(k(&format!("{}-2", actions::PANEL_MODS))), true)
+        );
         let mut c = Custom::default();
         put(&mut c, files, Slot::Spot, &k("cmd-shift-f"));
-        assert_eq!(row("Changes panel").keys(&c), [k("cmd-alt-3")]);
+        assert_eq!(row("Changes panel").keys(&c), [k(&format!("{}-3", actions::PANEL_MODS))]);
     }
 
     #[test]
