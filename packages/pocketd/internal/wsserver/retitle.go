@@ -31,10 +31,13 @@ func (c *conn) regenerate(a *agent.Agent, id string) error {
 	if c.s.Launch == nil {
 		return errors.New("Naming is off")
 	}
+	// Read before the model call: the terminal may close during it and take its Local with it.
+	s := a.Summary()
+	local := c.localOf(s.TerminalID)
 	go func() {
 		title, err := c.s.Launch.Retitle(a)
 		if err == nil {
-			err = c.renamePlace(a.Summary(), title)
+			err = c.renamePlace(s.Tree, local, title)
 		}
 		if err != nil {
 			c.send(errorReply(id, err))
@@ -46,17 +49,17 @@ func (c *conn) regenerate(a *agent.Agent, id string) error {
 }
 
 // renamePlace leaves the place alone for a peer whose scope can't rename it.
-func (c *conn) renamePlace(s proto.AgentSummary, title string) error {
-	if local := c.localOf(s.TerminalID); local != "" && c.s.Locals != nil {
+func (c *conn) renamePlace(tree, local, title string) error {
+	if local != "" && c.s.Locals != nil {
 		if !c.may("ws:local.rename") {
 			return nil
 		}
 		return c.renameLocal(local, title)
 	}
-	if s.Tree == "" || c.s.Names == nil || !c.may("ws:worktree.rename") {
+	if local != "" || tree == "" || c.s.Names == nil || !c.may("ws:worktree.rename") {
 		return nil
 	}
-	return c.renameWorktree(s.Tree, title)
+	return c.renameWorktree(tree, title)
 }
 
 func (c *conn) may(verb string) bool {

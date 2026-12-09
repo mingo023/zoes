@@ -267,9 +267,10 @@ func TestAPhoneThatCantRenameTheWorktreeRegeneratesOnlyTheSessionsTitle(t *testi
 	o.WaitFor("the user's name", func(m Message) bool { return m.Type == "worktree.names" && m.Names[c.Cwd] == "Mine" })
 	p := h.Paired("names.v1")
 	p.Send(map[string]any{"type": "agent.retitle", "id": "rt", "agentId": done.AgentID})
-	p.WaitAll("the session's new name and the ack",
-		func(m Message) bool { return m.Type == "agent.update" && m.Agent.Title == "Say hello" },
-		func(m Message) bool { return m.Type == "ack" && m.ID == "rt" })
+	if r := p.WaitFor("the reply", func(m Message) bool { return m.ID == "rt" }); r.Type != "ack" {
+		t.Fatalf("got %s", r.Raw)
+	}
+	o.WaitFor("the session's new name", func(m Message) bool { return m.Type == "agent.update" && m.Agent.Title == "Say hello" })
 	o.Send(map[string]any{"type": "worktree.rename", "id": "n2", "path": h.Repo, "title": "Probe"})
 	later := o.WaitFor("a later names snapshot", func(m Message) bool { return m.Type == "worktree.names" && m.Names[h.Repo] == "Probe" })
 	if got := later.Names[c.Cwd]; got != "Mine" {
