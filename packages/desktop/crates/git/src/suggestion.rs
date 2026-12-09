@@ -1,15 +1,16 @@
 use crate::{Runner, TIMEOUT, github::Thread};
 
-/// The code a review comment suggests: what its first ```` ```suggestion ```` block holds, which may be nothing, to delete the lines.
+/// The code a review comment suggests: what its first ```` ```suggestion ```` block holds, each line ended, so one blank line differs from
+/// nothing, which deletes the lines.
 pub fn suggestion(body: &str) -> Option<String> {
     let mut lines = body.lines().map(|l| l.trim_end_matches('\r'));
     lines.by_ref().find(|l| l.trim() == "```suggestion")?;
     let mut code = Vec::new();
     for line in lines {
         if line.trim() == "```" {
-            return Some(code.join("\n"));
+            return Some(code.concat());
         }
-        code.push(line);
+        code.push(format!("{line}\n"));
     }
     None
 }
@@ -43,9 +44,7 @@ pub fn apply_lines(text: &str, start: u32, end: u32, with: &str) -> Option<Strin
     }
     let nl = if text.contains("\r\n") { "\r\n" } else { "\n" };
     let mut out: Vec<&str> = lines[..start - 1].to_vec();
-    if !with.is_empty() {
-        out.extend(with.split('\n'));
-    }
+    out.extend(with.lines());
     out.extend(&lines[end..]);
     let mut joined = out.join(nl);
     if text.ends_with('\n') && !joined.is_empty() {
@@ -90,7 +89,8 @@ mod tests {
     #[test]
     fn a_suggestion_is_what_its_first_block_holds() {
         let body = "Name it for what it waits on.\n```suggestion\n  const redrawn = ready();\n```\n```suggestion\nother\n```";
-        assert_eq!(suggestion(body).as_deref(), Some("  const redrawn = ready();"));
+        assert_eq!(suggestion(body).as_deref(), Some("  const redrawn = ready();\n"));
+        assert_eq!(suggestion("```suggestion\n\n```").as_deref(), Some("\n"));
         assert_eq!(suggestion("Drop these.\r\n```suggestion\r\n```\r\n").as_deref(), Some(""));
     }
 
@@ -109,7 +109,8 @@ mod tests {
         assert_eq!(apply_lines("a\r\nb\r\n", 2, 2, "B").as_deref(), Some("a\r\nB\r\n"));
         assert_eq!(apply_lines("a\nb\nc\n", 2, 3, "").as_deref(), Some("a\n"));
         assert_eq!(apply_lines("a\n", 1, 1, "").as_deref(), Some(""));
-        assert_eq!(apply_lines("a\nb\n", 1, 1, "x\n").as_deref(), Some("x\n\nb\n"));
+        assert_eq!(apply_lines("a\nb\n", 1, 1, "x\n\n").as_deref(), Some("x\n\nb\n"));
+        assert_eq!(apply_lines("a\nb\n", 1, 1, "\n").as_deref(), Some("\nb\n"));
     }
 
     #[test]
@@ -128,7 +129,7 @@ mod tests {
     #[test]
     fn a_thread_suggests_its_newest_block_over_every_line_it_covers() {
         let t = thread(&[("hoang", "```suggestion\nold\n```"), ("linh", "Agreed."), ("linh", "```suggestion\nnew\n```")]);
-        assert_eq!(suggested(&t), Some(Suggested { path: "a.ts".into(), start: 2, end: 3, code: "new".into(), author: "linh".into() }));
+        assert_eq!(suggested(&t), Some(Suggested { path: "a.ts".into(), start: 2, end: 3, code: "new\n".into(), author: "linh".into() }));
         assert_eq!(suggested(&Thread { start: None, ..t }).map(|s| (s.start, s.end)), Some((3, 3)));
     }
 
