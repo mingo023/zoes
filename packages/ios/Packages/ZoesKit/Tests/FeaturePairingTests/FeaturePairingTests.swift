@@ -126,7 +126,7 @@ struct OnboardingPagerTests {
         let moved = [pager.advance(), pager.advance(), pager.advance()]
         #expect(moved == [true, true, true])
         #expect(pager.slide == .privateLink && pager.isLast)
-        #expect(pager.primaryTitle == "Pair with your Mac")
+        #expect(pager.primaryTitle == "Pair with your machine")
         let past = pager.advance()
         #expect(!past)
         #expect(pager.slide == .privateLink)
@@ -153,5 +153,22 @@ struct OnboardingPagerTests {
         pager.skip()
         pager.settle(dragged: -200)
         #expect(pager.slide == .privateLink)
+    }
+}
+
+@Suite("Pairing view")
+@MainActor
+struct PairingViewTests {
+    final class Hit {
+        var count = 0
+    }
+
+    @Test("a trailing closure on PairingView is what a successful pairing calls, not the Zoes Cloud entry")
+    func trailingClosureIsOnPaired() {
+        let hit = Hit()
+        let view = PairingView(app: AppModel(), knownHost: "100.64.0.1:4517") { hit.count += 1 }
+        view.onPaired?()
+        #expect(hit.count == 1)
+        #expect(view.cloud == nil)
     }
 }

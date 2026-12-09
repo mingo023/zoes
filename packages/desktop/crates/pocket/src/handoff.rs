@@ -392,12 +392,12 @@ impl HandoffState {
 
     /// Machine `id`'s name mid-sentence, where this Mac's reads in lower case.
     fn sentence_name(&self, id: &str) -> String {
-        if id == THIS_MAC { "this Mac".into() } else { self.name(id) }
+        if id == THIS_MAC { channel::this_machine!(lower).into() } else { self.name(id) }
     }
 }
 
 pub(crate) fn free_to_close(name: &str, machine: &str) -> String {
-    if machine == THIS_MAC { "You can close this Mac.".into() } else { format!("{name} can be shut down.") }
+    if machine == THIS_MAC { concat!("You can close ", channel::this_machine!(lower), ".").into() } else { format!("{name} can be shut down.") }
 }
 
 /// What `next_step` reads of the handoff before running its step, so the step runs with the sheet's `Entity` free.
@@ -471,17 +471,9 @@ impl Desktop {
     }
 
     pub(crate) fn handoff_view(&mut self, cx: &mut Context<Self>) -> Div {
-        let order = self.space_order();
         let row = |id: &str, address: String, online: bool| {
             let space = Space::on(host_of(id));
-            HostRow {
-                id: id.to_string(),
-                name: self.machine_label(id),
-                address,
-                glyph: self.space_glyph(&space),
-                colour: self.space_colour(&space, &order),
-                online,
-            }
+            HostRow { id: id.to_string(), name: self.machine_label(id), address, glyph: self.space_glyph(&space), colour: self.space_colour(&space), online }
         };
         let mut hosts = vec![row(THIS_MAC, String::new(), true)];
         hosts.extend(self.fleet.hosts.list.iter().map(|h| row(&h.id, h.address(), self.fleet.hosts.links.online(&h.id))));
@@ -1247,7 +1239,7 @@ mod tests {
 
     #[test]
     fn the_done_sheet_says_this_mac_can_close_or_the_host_left_can_shut_down() {
-        assert_eq!(free_to_close("This Mac", THIS_MAC), "You can close this Mac.");
+        assert_eq!(free_to_close(channel::this_machine!(), THIS_MAC), concat!("You can close ", channel::this_machine!(lower), "."));
         assert_eq!(free_to_close("devbox", "devbox"), "devbox can be shut down.");
     }
 
@@ -1260,7 +1252,7 @@ mod tests {
         let outdated = Probe { project: None, problems: vec![Problem::Outdated { id: "winbox".into(), name: "PC".into() }] };
         assert_eq!(tag(Some(&outdated), true), Tag::NotReady);
         assert_eq!(primary(Tag::NotReady, true), Primary::CheckAgain);
-        assert_eq!(outdated.problems[0].title("mini", "Claude Code"), "Anywhere on PC needs an update");
+        assert_eq!(outdated.problems[0].title("mini", "Claude Code"), "Zoes on PC needs an update");
         let mut h = Handoff::new(Source::default(), Some("winbox".into()));
         h.probes.insert("winbox".into(), outdated);
         assert!(h.awaits_update("winbox"));

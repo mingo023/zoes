@@ -19,6 +19,10 @@ impl HostAgents {
         HostAgents { channels: HashMap::new(), homes: HashMap::new(), shared: HashMap::new(), links }
     }
 
+    pub(crate) fn links(&self) -> Option<agents::LinkLog> {
+        self.links.clone()
+    }
+
     /// The home on the machine holding `key`; `~` for a host not yet heard from.
     pub(crate) fn home_of(&self, key: &str) -> String {
         match hosts::split(key) {
@@ -79,12 +83,12 @@ impl Desktop {
     }
 
     /// Drops a host taken off this Mac, and its agents with it.
-    pub(crate) fn close_host_agents(&mut self, id: &str) {
+    pub(crate) fn close_host_agents(&mut self, id: &str, cx: &mut Context<Self>) {
         self.host_agents.channels.remove(id);
         self.host_agents.homes.remove(id);
         self.host_agents.shared.remove(id);
         self.outbox.remove(id);
         self.agents.forget(id);
-        self.removals.forget(Some(id));
+        self.forget_removals(Some(id), cx);
     }
 }

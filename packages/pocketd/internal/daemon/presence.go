@@ -107,12 +107,11 @@ func (d *Daemon) startAgent(t *terminal.Terminal, provider string, p proc.Proc) 
 		pr.launch = *h.saved.Launch
 	}
 	pr.a.SetTerminal(info.ID)
-	if s != nil {
-		pr.a.SetChatOnly()
-	}
+	pr.a.SetChatOnly(s != nil)
 	pr.a.SetEffort(pr.launch.Effort)
 	pr.a.SetAccess(pr.launch.Access)
 	pr.a.SetOptions(pr.launch.Options)
+	pr.a.SetBot(proto.BotOf(pr.launch.Bot))
 	// Claude names its model only in its first reply; until then the one it was started with stands in.
 	if pr.launch.Model != "" && pr.a.Summary().Model == "" {
 		pr.a.SetModel(pr.launch.Model)
@@ -493,8 +492,8 @@ type termDriver struct {
 
 var errNotForeground = errors.New("Agent is no longer in the foreground")
 
-// errAgentsRunOn refuses a stop between turns: Esc would stop no sub-agent.
-var errAgentsRunOn = errors.New("Claude has no turn to stop; its background agents keep running")
+// errAgentsRunOn refuses a stop between turns: Esc would stop no sub-agent or workflow.
+var errAgentsRunOn = errors.New("Claude has no turn to stop; its background agents and workflows keep running")
 
 // Prompt, Interrupt and Compact refuse once pid left the foreground: the
 // poller may not have noticed yet, and whatever they type would reach the shell.

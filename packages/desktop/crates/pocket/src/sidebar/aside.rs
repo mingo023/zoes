@@ -5,7 +5,7 @@ use super::sections::{Section, emoji_mark, section_head};
 use super::tree_card::{self, WAIT};
 use super::{Kind, Sidebar, done_name, row_name, with_sub};
 use crate::desktop::chrome::{Column, RowMenu, drag_area, id, seam_grip};
-use crate::desktop::chrome::{HEADER, RAIL};
+use crate::desktop::chrome::{HEADER, TOGGLE};
 use crate::inbox::{Inbox, hung};
 use crate::sidebar::rail::inbox_button;
 use crate::sidebar::rail::{slot, tipped};
@@ -161,10 +161,12 @@ pub(crate) struct AsideFrame {
     pub(crate) seam: bool,
     /// The space's theme washes the window; the aside is clear over it.
     pub(crate) washed: bool,
-    /// The title bar's sidebar toggle and its rule, both gone from the drawer.
+    /// The title bar's sidebar toggle, gone from the drawer and from windows without traffic lights.
     pub(crate) collapse: bool,
-    /// Where content clears the traffic lights, at the window's zoom.
-    pub(crate) lights: f32,
+    /// The title bar's rule, gone from the drawer's top strip where the traffic lights hold it.
+    pub(crate) rule: bool,
+    /// The title bar's left padding: past the traffic lights and the toggle, or close to the edge where the rail holds the toggle.
+    pub(crate) head_pad: f32,
     /// Search, over the lists, and the inbox, in the top row beside the space's name.
     pub(crate) tools: Option<Tools>,
     pub(crate) reduce_motion: bool,
@@ -321,7 +323,7 @@ impl Sidebar {
         };
         let label = with_sub(self.name(f, rf, cx), f.sub.clone(), self.renaming(key));
         let open = rf.menu.as_ref().is_some_and(|m| m.menu == menu) || self.hover.on(key);
-        let button = menu_button(key, menu.clone(), rf.menu.as_ref(), Self::send, cx);
+        let button = menu_button(key, menu.clone(), rf.menu.as_ref(), f.renames, Self::send, cx);
         let trail = if worktree {
             let diff = f.diff.map(|(added, removed)| {
                 ui::meta_diff(added, removed, 11.)
@@ -382,7 +384,7 @@ impl Sidebar {
                     .into_any_element(),
             );
         }
-        buttons.push(menu_button(path, menu.clone(), rf.menu.as_ref(), Self::send, cx));
+        buttons.push(menu_button(path, menu.clone(), rf.menu.as_ref(), false, Self::send, cx));
         let setup = p.setting_up.then(|| ui::busy(id(format!("aside-setup:{path}")), "Setting up…").into_any_element());
         let mark = setup.or_else(|| p.rolled.and_then(|(s, n)| ui::tally(id(format!("aside-roll:{path}")), s, n)));
         let trail = ui::row_trail(mark, buttons, rf.menu.as_ref().is_some_and(|m| m.menu == menu) || self.hover.on_project(path));
@@ -407,7 +409,8 @@ impl Sidebar {
         let (section, manual) = (p.section, p.manual);
         let row = self.holds(row, List::Projects(section), at, path.to_string(), manual && section != Section::Pinned, cx);
         let trees = List::Trees(path.to_string());
-        let out: Vec<AnyElement> = p.rows.iter().enumerate().map(|(ix, r)| self.placed(self.tree_row(r, Some(ix), rf, cx), &trees, ix)).collect();
+        let out: Vec<AnyElement> =
+            p.rows.iter().enumerate().map(|(ix, r)| self.placed(self.tree_row(r, Some(ix), rf, cx), &trees, ix, rf.washed, cx)).collect();
         let bottom = if ends_box { 0. } else { 6. };
         // The rows are fixed-height, so the open height is known without measuring: top pad, rows, gaps between them, bottom pad.
         let height = if out.is_empty() { 0. } else { 1. + fold::stacked(vec![ui::SIDEBAR_ROW_H; out.len()], 1.) + bottom };
@@ -424,7 +427,7 @@ impl Sidebar {
                 cx.emit(SidebarEvent::DropProject { path: d.key.clone(), onto: to.clone(), section });
             }
         }));
-        (self.placed(block.into_any_element(), &List::Projects(section), at), ui::SIDEBAR_ROW_H + if p.open { height } else { 0. })
+        (self.placed(block.into_any_element(), &List::Projects(section), at, rf.washed, cx), ui::SIDEBAR_ROW_H + if p.open { height } else { 0. })
     }
 
     /// Takes a project from another section dropped anywhere on `el` into `to`.
@@ -475,7 +478,7 @@ impl Sidebar {
                 None => g.name.clone().into_any_element(),
             };
             let menu = RowMenu::Group(gid);
-            let more = menu_button(&format!("group:{gid}"), menu.clone(), rf.menu.as_ref(), Self::send, cx);
+            let more = menu_button(&format!("group:{gid}"), menu.clone(), rf.menu.as_ref(), false, Self::send, cx);
             let head = ui::section_head(
                 ("aside-group", gid as usize),
                 div().children(g.icon.clone().map(emoji_mark)),
@@ -596,7 +599,7 @@ impl Sidebar {
                 }
                 ScratchRow::Folder { ix, path, name, selected, state, was, renames } => {
                     let row = self.scratch_row(*ix, path, name, *selected, *state, was.as_ref(), *renames, rf, cx);
-                    folders.push(self.placed(row, &List::Threads, *ix));
+                    folders.push(self.placed(row, &List::Threads, *ix, rf.washed, cx));
                 }
             }
         }
@@ -657,7 +660,7 @@ impl Sidebar {
         };
         let menu = RowMenu::Scratch(path.to_string());
         let open = rf.menu.as_ref().is_some_and(|m| m.menu == menu) || self.hover.on_project(path);
-        let trail = ui::row_trail(None, vec![menu_button(path, menu.clone(), rf.menu.as_ref(), Self::send, cx)], open);
+        let trail = ui::row_trail(None, vec![menu_button(path, menu.clone(), rf.menu.as_ref(), false, Self::send, cx)], open);
         let key = path.to_string();
         let row = ui::worktree_row(id(format!("aside-tree:{path}")), "folder", label, selected, mark)
             .pl(px(6.))
@@ -794,7 +797,7 @@ impl Render for Sidebar {
         // The sidebar's stretch of the title bar: past the traffic lights, which overhang it from the rail, the sidebar
         // toggle, the space's name, and the inbox.
         let collapse = f.collapse.then(|| {
-            tipped(slot("aside-collapse", false, 28.).child(icon("sidebar-collapse", 17., TEXT_2)), "Hide sidebar")
+            tipped(slot("aside-collapse", false, TOGGLE).child(icon("sidebar-collapse", 17., TEXT_2)), "Hide sidebar")
                 .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SidebarEvent::Collapse)))
         });
         let reduce_transparency = cx.try_global::<crate::desktop::ReduceTransparency>().is_some_and(|r| r.0);
@@ -824,12 +827,12 @@ impl Render for Sidebar {
             .h(px(HEADER))
             .flex_none()
             .mx(px(-8.))
-            .pl(px(f.lights - RAIL - 15.))
+            .pl(px(f.head_pad))
             .pr(px(8.))
             .flex()
             .items_center()
             .gap(px(4.))
-            .when(f.collapse, |d| d.border_b(px(0.5)).border_color(SEPARATOR))
+            .when(f.rule, |d| d.border_b(px(0.5)).border_color(SEPARATOR))
             .children(collapse)
             .child(head);
         let sections = match &f.body {
@@ -872,6 +875,7 @@ impl Render for Sidebar {
             .children(scratch)
             .child(self.header.clone())
             .child(body)
+            .child(self.agent_cli.clone())
             .children(self.update_card(&f.update, cx).or_else(|| f.star.clone().map(|s| s.into_any_element())))
             .on_scroll(cx.listener(|_, e: &ScrollEvent, _, cx| cx.emit(SidebarEvent::Swipe(e.clone()))))
             .on_drag_move(cx.listener(|this, e: &DragMoveEvent<DragRow>, _, cx| this.move_row(e, cx)))

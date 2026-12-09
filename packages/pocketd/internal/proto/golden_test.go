@@ -39,7 +39,11 @@ func providerInfos() []ProviderInfo {
 }
 
 var serverGolden = map[string]any{
-	"hello_ok":            NewHelloOK("h1", "mac", 3, []string{"pair.v1"}),
+	"hello_ok": NewHelloOK("h1", "mac", 3, []string{"pair.v1"}),
+	"hello_ok_remote_control_state": func() HelloOK {
+		version, caps, _ := Negotiate(Range{3, 3}, []string{CapRemoteControlState}, ServerCaps)
+		return NewHelloOK("h1", "mac", version, caps)
+	}(),
 	"agent_list":          NewAgentList("l1", []AgentSummary{summary()}),
 	"agent_list_push":     NewAgentList("", nil),
 	"agent_update":        NewAgentUpdate(summary()),
@@ -51,6 +55,7 @@ var serverGolden = map[string]any{
 	"agent_update_model":           NewAgentUpdate(with(func(s *AgentSummary) { s.Model, s.Effort, s.Access = "claude-opus-5-5", "high", "edits" })),
 	"agent_update_options":         NewAgentUpdate(with(func(s *AgentSummary) { s.Options = map[string]string{"fast": "true"} })),
 	"agent_update_pinned":          NewAgentUpdate(with(func(s *AgentSummary) { s.Pinned = true })),
+	"agent_update_remote_control":  NewAgentUpdate(with(func(s *AgentSummary) { s.RemoteURL = "https://claude.ai/code/session_01La8mPYSeyy7PpSsj7a8Yjq" })),
 	"agent_update_activity":        NewAgentUpdate(with(func(s *AgentSummary) { s.Status, s.Activity = "needsYou", "Approve Bash: rm marker" })),
 	"agent_update_account":         NewAgentUpdate(with(func(s *AgentSummary) { s.Account = "3f9a0c1b2d4e" })),
 	"agent_update_switching":       NewAgentUpdate(with(func(s *AgentSummary) { s.Account = "3f9a0c1b2d4e"; s.Switching = "builtin" })),
@@ -76,6 +81,7 @@ var serverGolden = map[string]any{
 	"agent_mcp": NewAgentMcp("m1", "a1", []McpServer{
 		{Name: "fff", Status: "connected", Scope: "user"},
 		{Name: "claude.ai Linear", Status: "needsAuth", Scope: "claude.ai"},
+		{Name: "figma", Status: "failed", Scope: "user", Error: "spawn npx ENOENT"},
 	}, ""),
 	"agent_mcp_auth": NewAgentMcp("m2", "a1", []McpServer{{Name: "linear", Status: "needsAuth", Scope: "user"}}, "https://mcp.linear.app/authorize?state=s1"),
 	"agent_list_restored": NewAgentList("l1", []AgentSummary{
@@ -163,6 +169,11 @@ var serverGolden = map[string]any{
 		h.Version = "0.1.0"
 		return h
 	}(),
+	"hello_ok_lan": func() HelloOK {
+		h := NewHelloOK("h1", "mac", 3, []string{"pair.v1"})
+		h.LAN, h.Pin = []string{"192.168.1.20:4517"}, "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE"
+		return h
+	}(),
 	"pair_offer":         NewPairOffer("b1", "anywhere://pair?v=1&h=100.64.0.1:4517&c=abcdefghijklmnopqrstuv", "abcdefghijklmnopqrstuv", 1790000000000),
 	"pair_done":          NewPairDone("d1", "iPhone"),
 	"error_scope_denied": NewErrorCode("r1", CodeScopeDenied, "permission.resolve needs approve; run it outside Pocket Terminals, or against a scratch pocketd (POCKETD_SOCK)"),
@@ -174,6 +185,12 @@ var serverGolden = map[string]any{
 	"naming_failed":    NewNamingFailed("a1"),
 	"local_list":       NewLocalList([]Local{{ID: "l1", Project: "/Users/me/dev/pocket", Name: "Local 2"}}),
 	"local_list_empty": NewLocalList(nil),
+	"team_list": NewTeamList([]Team{
+		{ID: "team-a1b2c3", Project: "/Users/me/dev/pocket", Kind: "software-house", PM: "a1", TerminalID: "t1", CreatedAt: 1},
+		{ID: "team-d4e5f6", Project: "/Users/me/.anywhere/sessions/team-d4e5f6", Kind: "software-house", CreatedAt: 2},
+	}),
+	"team_list_empty":  NewTeamList(nil),
+	"agent_update_bot": NewAgentUpdate(with(func(s *AgentSummary) { s.Bot = &Bot{Role: "pm", Name: "PM", Team: "team-a1b2c3"} })),
 	"agent_update_placed": NewAgentUpdate(with(func(s *AgentSummary) {
 		s.ProjectID, s.Tree = "p1a2b3c4d5e6f7a8", "/Users/me/.anywhere/worktrees/pocket/calm-otter"
 	})),
@@ -192,6 +209,7 @@ var serverGolden = map[string]any{
 func helloOKHost() HelloOK {
 	ok := NewHelloOK("h1", "mac", 3, []string{CapHost})
 	ok.Host = &HostState{Tailnet: true, Terminals: true}
+	ok.HostID = "9f86d081884c7d659a2feaa0c55ad015"
 	return ok
 }
 
@@ -205,7 +223,7 @@ func all(goldens ...map[string]any) map[string]any {
 
 // TestServerGolden pins the exact JSON the phone decodes.
 func TestServerGolden(t *testing.T) {
-	for name, msg := range all(serverGolden, phoneServerGolden, hostsServerGolden) {
+	for name, msg := range all(serverGolden, phoneServerGolden, hostsServerGolden, cloudServerGolden) {
 		got, err := json.MarshalIndent(msg, "", "  ")
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
@@ -254,6 +272,7 @@ func TestDecodeClientRejects(t *testing.T) {
 		`{"type":"worktree.track","id":"1","tracked":true}`,
 		`{"type":"settings.shared","id":"1"}`,
 		`{"type":"settings.shared","id":"1","settings":{"git":"fork"}}`,
+		`{"type":"agent.providers","id":"1","fresh":"yes"}`,
 		`not json`,
 		`{"type":"agent.list"}`,
 		`{"type":"agent.create","id":"1","cwd":"/","profileId":"p","prompt":"x"}`,
@@ -331,6 +350,13 @@ func TestDecodeClientRejects(t *testing.T) {
 		`{"type":"agent.create","id":"1","requestId":"r","spec":{"project":"/p","checkout":{"worktree":"/w","local":"l1"},"provider":"claude","access":"ask","plan":false}}`,
 		`{"type":"agent.create","id":"1","requestId":"r","spec":{"project":"/p","checkout":{"local":"/x"},"provider":"claude","access":"ask","plan":false}}`,
 		`{"type":"agent.create","id":"1","requestId":"r","spec":{"project":"/p","checkout":{"local":""},"provider":"claude","access":"ask","plan":false}}`,
+		`{"type":"team.create","id":"1"}`,
+		`{"type":"team.create","id":"1","teamId":"a1"}`,
+		`{"type":"team.create","id":"1","teamId":"team-../x"}`,
+		`{"type":"team.create","id":"1","teamId":"team-a1","access":"root"}`,
+		`{"type":"team.create","id":"1","teamId":"team-a1","project":null}`,
+		`{"type":"team.reset","id":"1"}`,
+		`{"type":"team.delete","id":"1","teamId":""}`,
 		`null`,
 	} {
 		if _, err := DecodeClient([]byte(raw)); err != ErrMalformed {
@@ -381,7 +407,7 @@ func TestTeamVerbsAreUnknown(t *testing.T) {
 }
 
 func TestASpecCannotNameATeamOrParent(t *testing.T) {
-	for _, extra := range []string{`"team":true`, `"parent":"x"`} {
+	for _, extra := range []string{`"team":true`, `"parent":"x"`, `"bot":{"role":"pm","team":"team-a1"}`} {
 		raw := `{"type":"agent.create","id":"1","requestId":"r","spec":{"project":"/p","checkout":{"worktree":"/w"},"provider":"claude","access":"ask","plan":false,` + extra + `}}`
 		if _, err := DecodeClient([]byte(raw)); err != ErrMalformed {
 			t.Errorf("%s: err = %v, want ErrMalformed", extra, err)

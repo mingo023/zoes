@@ -2,6 +2,7 @@ import { Schema } from "effect";
 import { DelegationRef, DeliveryBody } from "./orchestrator.js";
 import { HostLinkBody } from "./hosts.js";
 import { Recap } from "./delivery.js";
+import { Bot } from "./teams.js";
 
 export const AgentStatus = Schema.Literal("needsYou", "done", "working", "idle", "closed");
 export type AgentStatus = typeof AgentStatus.Type;
@@ -133,6 +134,7 @@ export const AgentSummary = Schema.Struct({
   restore: Schema.optional(Schema.String),
   compacting: Schema.optional(Schema.Boolean),
   pinned: Schema.optional(Schema.Boolean),
+  remoteUrl: Schema.optional(Schema.String),
   epoch: Schema.Number,
   maxSeq: Schema.Number,
   resets: Schema.optional(Schema.Number),
@@ -160,6 +162,8 @@ export const AgentSummary = Schema.Struct({
   createdBy: Schema.optional(Schema.String),
   delegation: Schema.optional(DelegationRef),
   recap: Schema.optional(Recap),
+  /** The Software house Bot the session runs as. */
+  bot: Schema.optional(Bot),
 });
 export type AgentSummary = typeof AgentSummary.Type;
 export const RESTORE = ["resumed", "interrupted", "access_lowered", "failed"] as const;

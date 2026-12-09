@@ -4,6 +4,8 @@ import (
 	"encoding/base64"
 	"encoding/binary"
 	"fmt"
+	"io"
+	"pocketd/internal/machine"
 	"strconv"
 	"strings"
 	"time"
@@ -102,11 +104,11 @@ func (f Failure) Message(name string) string {
 	case FailThrottled:
 		return fmt.Sprintf("%s is limiting sign-ins after failed attempts. Trying again shortly.", name)
 	case FailNotRunning:
-		return fmt.Sprintf("Anywhere is stopped on %s.", name)
+		return fmt.Sprintf("Zoes is stopped on %s.", name)
 	case FailUnpaired:
-		return fmt.Sprintf("Anywhere on %s didn't accept this Mac. Reconnect to pair again.", name)
+		return fmt.Sprintf("Zoes on %s didn't accept this "+machine.Word+". Reconnect to pair again.", name)
 	case FailPathTooLong:
-		return fmt.Sprintf("The path to Anywhere on %s is too long to forward.", name)
+		return fmt.Sprintf("The path to Zoes on %s is too long to forward.", name)
 	}
 	return fmt.Sprintf("Couldn't connect to %s.", name)
 }
@@ -322,9 +324,27 @@ func parseWindowsProbe(stdout string, dirs []string) (Probe, bool) {
 	return probed(home, dirs, lines[1:], "installed"), true
 }
 
+const heartbeatEvery = 20 * time.Second
+
 // windowsTunnelCommand is tunnelCommand for Windows, where nothing like cat holds stdin.
-func windowsTunnelCommand() string {
-	return powershell("[Console]::Out.WriteLine('READY'); [Console]::Out.Flush(); $null = [Console]::In.ReadToEnd()")
+func windowsTunnelCommand() string { return powershell(windowsTunnelScript(3 * heartbeatEvery)) }
+
+// windowsTunnelScript ends after quiet without a heartbeat, not only at EOF: Windows' sshd never notices a dead
+// client (ClientAliveInterval 0) nor ends a gone session's processes, so a stdin that never closes is left behind.
+func windowsTunnelScript(quiet time.Duration) string {
+	// Stop makes a failed read end the script instead of the loop retrying it forever.
+	return fmt.Sprintf("$ErrorActionPreference = 'Stop'; [Console]::Out.WriteLine('READY'); [Console]::Out.Flush(); $in = [Console]::OpenStandardInput(); $b = New-Object byte[] 1; "+
+		"while ($true) { $r = $in.ReadAsync($b, 0, 1); if (-not $r.Wait(%d) -or $r.Result -eq 0) { break } }", quiet.Milliseconds())
+}
+
+// heartbeat ends at the first failed write, which closing w causes.
+func heartbeat(w io.Writer, every time.Duration) {
+	for {
+		time.Sleep(every)
+		if _, err := w.Write([]byte{'\n'}); err != nil {
+			return
+		}
+	}
 }
 
 // tcpForward is the options that forward local to pocketd's owner TCP port on the host: Windows' sshd can't forward to a socket.

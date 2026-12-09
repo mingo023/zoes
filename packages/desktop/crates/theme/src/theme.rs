@@ -143,11 +143,18 @@ pub struct Token {
     /// Whether it's an added (`true`) or removed line's colour, and its alpha when the user picked that colour.
     diff: Option<(bool, u8)>,
     accent: Option<Accent>,
+    /// The primary ink's alpha over dark glass; avoids darkening the backdrop with another solid fill.
+    glass: Option<u8>,
 }
 
 impl Token {
     pub const fn new(light: u32, dark: u32) -> Self {
-        Self { light, dark, slot: None, blue_orange: None, diff: None, accent: None }
+        Self { light, dark, slot: None, blue_orange: None, diff: None, accent: None, glass: None }
+    }
+
+    const fn glass(mut self, alpha: u8) -> Self {
+        self.glass = Some(alpha);
+        self
     }
 
     const fn slot(mut self, slot: u8) -> Self {
@@ -207,8 +214,15 @@ impl Token {
 
     /// The colour painted now, as `0xRRGGBBAA`.
     pub fn rgba(self) -> u32 {
-        let look = Look::now();
-        self.paint(look, self.themed(look.dark))
+        self.painted(Look::now(), GLASS_ALPHA.load(Ordering::Relaxed))
+    }
+
+    fn painted(self, look: Look, glass: u32) -> u32 {
+        let painted = self.paint(look, self.themed(look.dark));
+        match self.glass {
+            Some(alpha) if look.dark && glass < 0xff && painted & 0xff == 0xff => scale_alpha(TEXT.resolve(true), alpha as u32),
+            _ => painted,
+        }
     }
 
     /// The theme's colour in this appearance, ignoring the user's accent and diff colours.
@@ -256,10 +270,10 @@ macro_rules! themed {
 
 themed! {
     pub TEXT "text" = Token::new(0x111113ff, 0xebebebff);
-    pub TEXT_BODY "text.body" = Token::new(0x3f3f46ff, 0xbcbcbcff);
-    pub TEXT_2 "text.2" = Token::new(0x6f6f78ff, 0xa1a1a1ff);
-    pub TEXT_3 "text.3" = Token::new(0x8b8b94ff, 0x818181ff);
-    pub TEXT_4 "text.4" = Token::new(0xa1a1aaff, 0x6c6c6cff);
+    pub TEXT_BODY "text.body" = Token::new(0x3f3f46ff, 0xbcbcbcff).glass(0xd9);
+    pub TEXT_2 "text.2" = Token::new(0x6f6f78ff, 0xa1a1a1ff).glass(0xbf);
+    pub TEXT_3 "text.3" = Token::new(0x8b8b94ff, 0x818181ff).glass(0xa6);
+    pub TEXT_4 "text.4" = Token::new(0xa1a1aaff, 0x6c6c6cff).glass(0x8c);
     pub TEXT_5 "text.5" = Token::new(0xb4b4bcff, 0x616161ff);
     pub TEXT_6 "text.6" = Token::new(0xd4d4d8ff, 0x414141ff);
     /// The band of light crossing a working label.
@@ -270,10 +284,15 @@ themed! {
     pub WINDOW "window" = Token::new(0xf4f4f5ff, 0x121212d9);
     /// The window colour where nothing shows through: floated panels and images.
     pub WINDOW_SOLID "window.solid" = Token::new(0xf4f4f5ff, 0x121212ff);
-    pub SURFACE "surface" = Token::new(0xffffffff, 0xebebeb1a);
+    pub SURFACE "surface" = Token::new(0xffffffff, 0x141414ff).glass(0x08);
+    pub COMPOSER_SURFACE "composer.surface" = Token::new(0xffffffff, 0x1f1f1fff).glass(0x08);
+    /// The PR panel's cards and bars: white in light, barely lifted off the glass in dark.
+    pub CARD "card" = Token::new(0xffffffff, 0xebebeb0b);
     /// `SURFACE` with nothing showing through: Activity's cards.
-    pub SURFACE_SOLID "surface.solid" = Token::new(0xffffffff, 0x2a2a2aff);
-    pub SURFACE_SUNKEN "surface.sunken" = Token::new(0xfafafaff, 0x00000000);
+    pub SURFACE_SOLID "surface.solid" = Token::new(0xffffffff, 0x141414ff);
+    /// A card lifted off a column: white in light, a light wash in dark where `SURFACE` is near black.
+    pub SURFACE_RAISED "surface.raised" = Token::new(0xffffffff, 0xebebeb12);
+    pub SURFACE_SUNKEN "surface.sunken" = Token::new(0xfafafaff, 0x141414ff).glass(0x08);
     pub PAGE "page" = Token::new(0xf7f7f7ff, 0x00000000);
     pub CANVAS "canvas" = Token::new(0xffffffff, 0x00000000);
     /// A recessed block inside a page: tables, code blocks.
@@ -341,11 +360,11 @@ themed! {
 
     /// A chat's work rail: the line a reply's phases and steps hang from.
     pub RAIL "chat.rail" = Token::new(0xdcdcdeff, 0x323237ff);
-    pub BUBBLE "chat.bubble" = Token::new(0xf1f1f2ff, 0x2c2c30ff);
+    pub BUBBLE "chat.bubble" = Token::new(0xf1f1f2ff, 0x2c2c30ff).glass(0x1a);
     pub MENTION "chat.mention" = Token::new(0x0284c7ff, 0x5bb8f0ff);
     /// A prompt's opening `/command`.
     pub COMMAND "chat.command" = Token::new(0x5b5bd6ff, 0xb1a9ffff);
-    /// A node of the chat's agent map: `SURFACE` laid on `POPOVER`, opaque, as a translucent card shows its rings, painted beneath it, through.
+    /// A node of the chat's agent map, opaque so its rings, painted beneath it, do not show through.
     pub AGENT_CARD "agent-map.card" = Token::new(0xffffffff, 0x373737ff);
     pub AGENT_CARD_HOVER "agent-map.card.hover" = Token::new(0xfafafaff, 0x3d3d3dff);
     /// The pill of buttons floating over a diagram, opaque enough to read over it.
@@ -378,6 +397,9 @@ themed! {
 
 /// How far `POPOVER_GLASS` blurs what's behind it.
 pub const POPOVER_BLUR: f32 = 24.;
+
+/// The dim over the window behind a modal. Not themed: a theme file's keys are a format, and black dims any palette.
+pub const SCRIM: Token = Token::new(0x0000004d, 0x00000080);
 
 pub const WHITE: Token = Token::fixed(0xffffffff);
 /// Primary buttons: ink in Graphite, else the accent.
@@ -479,7 +501,7 @@ fn highlight_theme_with(dark: bool, palette: &Syntax) -> Arc<HighlightTheme> {
     }
     for (key, c) in [
         ("editor.background", SURFACE_SUNKEN),
-        ("editor.gutter.background", SURFACE_SUNKEN),
+        ("editor.gutter.background", Token::fixed(0)),
         ("editor.foreground", TEXT_BODY),
         ("editor.line_number", TEXT_5),
         ("editor.active_line_number", TEXT_2),
@@ -783,6 +805,7 @@ macro_rules! embed {
 }
 
 const ICONS: &[(&str, &[u8])] = embed!(
+    "activity",
     "agent-arc",
     "agent-done",
     "agent-failed",
@@ -790,12 +813,15 @@ const ICONS: &[(&str, &[u8])] = embed!(
     "agent-ring",
     "agent-starting",
     "antigravity",
+    "apple",
     "appearance",
     "arrow-down-wide-narrow",
+    "arrow-left",
     "arrow-right",
     "arrow-up",
     "back",
     "badge",
+    "battery-medium",
     "bell",
     "blocks",
     "bolt",
@@ -807,16 +833,20 @@ const ICONS: &[(&str, &[u8])] = embed!(
     "chevron-down",
     "chevron-right",
     "chevron-up",
+    "circle-check",
     "circle-x",
     "claude",
     "clock",
     "cloud",
+    "cloud-upload",
     "code",
     "comment",
     "commit",
     "compose",
+    "conversation",
     "copy",
     "corner-down-right",
+    "cpu",
     "cursor",
     "diff-multiple",
     "diff-split",
@@ -837,29 +867,63 @@ const ICONS: &[(&str, &[u8])] = embed!(
     "fullscreen",
     "fx",
     "github",
+    "github-mark",
     "globe",
+    "google-blue",
+    "google-green",
+    "google-red",
+    "google-yellow",
     "grip",
     "grok",
+    "hard-drive",
     "hermes",
+    "image-off",
     "inbox",
     "info",
     "keyboard",
     "laptop",
+    "layers",
+    "layout-grid",
+    "link",
     "list",
     "list-checks",
     "list-flat",
     "list-tree",
     "lock",
+    "log-out",
     "look-auto",
     "look-dark",
     "look-light",
+    "machine-check",
+    "machine-close",
+    "machine-laptop",
+    "machine-mini",
+    "machine-monitor",
+    "machine-more",
+    "machine-plus",
+    "machine-server",
+    "machine-wifi",
     "mascot-body",
     "mascot-eyes",
     "mascot-eyes-happy",
     "mascot-halo",
     "mascot-light",
     "mascot-sheen",
+    "memory-stick",
     "merge",
+    "metric-battery",
+    "metric-bolt",
+    "metric-check",
+    "metric-cpu",
+    "metric-disk",
+    "metric-globe",
+    "metric-grid",
+    "metric-info",
+    "metric-layers",
+    "metric-memory",
+    "metric-radar",
+    "metric-server",
+    "metric-tree",
     "mic",
     "minus",
     "more",
@@ -869,12 +933,14 @@ const ICONS: &[(&str, &[u8])] = embed!(
     "package",
     "palette",
     "pencil",
+    "people",
     "phone",
     "pi",
     "pin",
     "play",
     "plus",
     "pointer",
+    "pr-branch",
     "priority-high",
     "priority-low",
     "priority-medium",
@@ -884,8 +950,10 @@ const ICONS: &[(&str, &[u8])] = embed!(
     "pull-request",
     "pull-request-closed",
     "pull-request-draft",
+    "qr-code",
     "radar",
     "redo",
+    "regenerate",
     "reload",
     "replace",
     "replace-all",
@@ -899,6 +967,7 @@ const ICONS: &[(&str, &[u8])] = embed!(
     "sessions",
     "settings",
     "shield",
+    "shield-check",
     "shield-keyhole",
     "sidebar",
     "sidebar-collapse",
@@ -907,6 +976,7 @@ const ICONS: &[(&str, &[u8])] = embed!(
     "sparkle",
     "spinner",
     "spinner-ring",
+    "split",
     "split-down",
     "split-right",
     "stacked-tickets",
@@ -919,16 +989,19 @@ const ICONS: &[(&str, &[u8])] = embed!(
     "state-needs",
     "state-review",
     "state-working",
+    "status-asked",
     "status-closed",
     "status-full",
     "status-half",
     "status-merged",
     "status-needs",
+    "status-paused",
     "status-queued",
     "status-stopped",
     "status-three-quarters",
     "status-todo",
     "stop",
+    "tag",
     "terminal",
     "text-wrap",
     "tool",
@@ -939,6 +1012,8 @@ const ICONS: &[(&str, &[u8])] = embed!(
     "worktree",
     "x",
     "x-bold",
+    "zoom-in",
+    "zoom-out",
 );
 
 const MATERIAL: &[(&str, &[u8])] = include!(concat!(env!("OUT_DIR"), "/material.rs"));
@@ -1040,6 +1115,10 @@ pub fn image_behind() -> bool {
     IMAGE_BEHIND.load(Ordering::Relaxed)
 }
 
+fn scale_alpha(rgba: u32, opacity: u32) -> u32 {
+    (rgba & !0xff) | (((rgba & 0xff) * opacity + 127) / 255)
+}
+
 fn glass_alpha(percent: u32) -> u32 {
     (percent.min(100) * 0xff + 50) / 100
 }
@@ -1077,12 +1156,12 @@ pub fn window_background() -> WindowBackgroundAppearance {
 mod tests {
     use super::contrast::{over, ratio};
     use super::{
-        ACCENT, ACCENT_BG, ACCENT_LINK, ACCENT_SWATCHES, BRANDS, DIFF_ADD_BG, DIFF_ADD_TEXT, DIFF_DEL_TEXT, DIFF_DEL_WORD, FAILED, FAILED_TEXT, FILL_1, FILL_2,
-        FILL_3, FILL_4, GOAL_TEXT, HAIRLINE, INDIGO, Look, MATERIAL, MATRIX_CROSS, MATRIX_FULL, MODIFIED, NAV, ON_PRIMARY, ON_TEXT, PAGE, PIXEL_PACK, POPOVER,
-        PRIMARY, PROVIDER_NAMES, SELECTION, SEPARATOR, SEPARATOR_STRONG, SIDE, SPRING, SUCCESS, SUCCESS_TEXT, SURFACE, SURFACE_SUNKEN, SYN_COMMENT, SYN_FN,
-        SYN_KEYWORD, SYN_STRING, SYNTAX_THEMES, TEXT, TEXT_2, TEXT_3, TEXT_BODY, Token, WAITING, WAITING_TEXT, WHITE, WINDOW, WINDOW_SOLID, WORKING,
-        accent_rgba, glass_alpha, gradient_delay, gradient_opacity, highlight_theme_with, lit_at, material, material_icon, nav_rgba, pixel_icon,
-        provider_glyph, provider_name, provider_svg, shows_through,
+        ACCENT, ACCENT_BG, ACCENT_LINK, ACCENT_SWATCHES, BRANDS, BUBBLE, COMPOSER_SURFACE, DIFF_ADD_BG, DIFF_ADD_TEXT, DIFF_DEL_TEXT, DIFF_DEL_WORD, FAILED,
+        FAILED_TEXT, FILL_1, FILL_2, FILL_3, FILL_4, GOAL_TEXT, HAIRLINE, INDIGO, Look, MATERIAL, MATRIX_CROSS, MATRIX_FULL, MODIFIED, NAV, ON_PRIMARY,
+        ON_TEXT, PAGE, PIXEL_PACK, POPOVER, PRIMARY, PROVIDER_NAMES, SELECTION, SEPARATOR, SEPARATOR_STRONG, SIDE, SPRING, SUCCESS, SUCCESS_TEXT, SURFACE,
+        SURFACE_SOLID, SURFACE_SUNKEN, SYN_COMMENT, SYN_FN, SYN_KEYWORD, SYN_STRING, SYNTAX_THEMES, TEXT, TEXT_2, TEXT_3, TEXT_BODY, Token, WAITING,
+        WAITING_TEXT, WHITE, WINDOW, WINDOW_SOLID, WORKING, accent_rgba, glass_alpha, gradient_delay, gradient_opacity, highlight_theme_with, lit_at, material,
+        material_icon, nav_rgba, pixel_icon, provider_glyph, provider_name, provider_svg, scale_alpha, shows_through,
     };
     use gpui_kit::component::input::HighlightStyleResolver;
     use gpui_kit::{Hsla, SpringState, rgba};
@@ -1324,6 +1403,26 @@ mod tests {
     }
 
     #[test]
+    fn scaling_alpha_by_the_windows_opacity_thins_a_dark_block() {
+        assert_eq!(scale_alpha(0x141414ff, glass_alpha(100)), 0x141414ff);
+        assert_eq!(scale_alpha(0x141414ff, glass_alpha(40)), 0x14141466);
+        assert_eq!(scale_alpha(0xebebeb1a, glass_alpha(0)), 0xebebeb00);
+    }
+
+    #[test]
+    fn glass_tokens_use_ink_over_the_backdrop_without_dimming_solid_surfaces() {
+        let (dark, light) = (Look { dark: true, ..Look::default() }, Look::default());
+        for token in [SURFACE, SURFACE_SUNKEN, BUBBLE, COMPOSER_SURFACE] {
+            assert_eq!(token.painted(dark, glass_alpha(100)), token.pick(true), "full opacity");
+            assert_eq!(token.painted(dark, glass_alpha(60)), scale_alpha(TEXT.pick(true), if token == BUBBLE { 0x1a } else { 0x08 }), "60%");
+            assert_eq!(token.painted(light, glass_alpha(60)), token.pick(false), "light");
+        }
+        assert_eq!(SURFACE_SOLID.painted(dark, glass_alpha(60)), SURFACE_SOLID.pick(true), "solid stays solid");
+        let themed = Token::new(0xffffffff, 0xebebeb1a).glass(0x08);
+        assert_eq!(themed.painted(dark, glass_alpha(60)), 0xebebeb1a, "a translucent colour is not faded twice");
+    }
+
+    #[test]
     fn glass_percent_maps_onto_the_windows_alpha_and_85_keeps_the_default() {
         assert_eq!([glass_alpha(85), glass_alpha(100), glass_alpha(40), glass_alpha(0)], [WINDOW.pick(true) & 0xff, 0xff, 0x66, 0]);
     }
@@ -1343,7 +1442,7 @@ mod tests {
 
     #[test]
     fn dark_fills_are_ink_over_transparent() {
-        for t in [FILL_1, FILL_2, FILL_3, FILL_4, HAIRLINE, SEPARATOR, SEPARATOR_STRONG, SURFACE] {
+        for t in [FILL_1, FILL_2, FILL_3, FILL_4, HAIRLINE, SEPARATOR, SEPARATOR_STRONG] {
             assert_eq!(t.pick(true) >> 8, 0xebebeb);
         }
     }

@@ -428,7 +428,7 @@ func (c streamDriver) Prompt(text string) error {
 	return nil
 }
 
-// Interrupt stops the turn and the background sub-agents the chat holds it
+// Interrupt stops the turn and the background sub-agents and workflows the chat holds it
 // for. Like Claude's own Stop, it leaves background commands running. It drops
 // the prompts sent mid-turn that claude hadn't taken: the chat puts them back
 // in its queue, as a terminal claude hands them back on Esc.
@@ -477,7 +477,7 @@ func (c streamDriver) interrupt(cancelQueued bool) error {
 			return err
 		}
 	} else if failed != nil {
-		// A held turn ends with its last sub-agent.
+		// A held turn ends with its last sub-agent or workflow.
 		return failed
 	}
 	c.d.cleared(c.pr)
@@ -650,7 +650,7 @@ func (c streamDriver) McpAct(action, server string) (string, error) {
 
 func claudeMcp(body json.RawMessage) []proto.McpServer {
 	var r struct {
-		McpServers []struct{ Name, Status, Scope string } `json:"mcpServers"`
+		McpServers []struct{ Name, Status, Scope, Error string } `json:"mcpServers"`
 	}
 	json.Unmarshal(body, &r)
 	out := make([]proto.McpServer, len(r.McpServers))
@@ -667,7 +667,7 @@ func claudeMcp(body json.RawMessage) []proto.McpServer {
 		if scope == "claudeai" {
 			scope = "claude.ai"
 		}
-		out[i] = proto.McpServer{Name: s.Name, Status: status, Scope: scope}
+		out[i] = proto.McpServer{Name: s.Name, Status: status, Scope: scope, Error: s.Error}
 	}
 	return out
 }

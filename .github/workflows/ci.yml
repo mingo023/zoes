@@ -24,6 +24,7 @@ jobs:
       protocol: ${{ steps.files.outputs.protocol }}
       ios: ${{ steps.files.outputs.ios }}
       desktop: ${{ steps.files.outputs.desktop }}
+      cloud: ${{ steps.files.outputs.cloud }}
     steps:
       - id: files
         env:
@@ -33,12 +34,13 @@ jobs:
           files=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files" --jq '.[] | .filename, .previous_filename // empty')
           touched() { grep -qE "^(scripts/build-ghostty\.sh|\.github/workflows/ci\.yml)$|$1" <<< "$files" && echo true || echo false; }
           echo "go=$(touched '^packages/pocketd/')" >> "$GITHUB_OUTPUT"
-          echo "pushrelay=$(touched '^packages/pushrelay/')" >> "$GITHUB_OUTPUT"
+          echo "pushrelay=$(touched '^(packages/pushrelay/|(tsconfig\.base\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|\.github/workflows/deploy-push\.yml)$)')" >> "$GITHUB_OUTPUT"
           # The protocol and iOS tests decode every golden frame pocketd writes.
           echo "protocol=$(touched '^((packages/protocol|packages/pocketd/internal/proto/testdata)/|(tsconfig\.base\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml)$)')" >> "$GITHUB_OUTPUT"
           echo "ios=$(touched '^(packages/ios/Packages|packages/pocketd/internal/proto/testdata)/')" >> "$GITHUB_OUTPUT"
           # Desktop tests read pocketd's golden frames and the chat fixture.
           echo "desktop=$(touched '^(packages/desktop|packages/pocketd/internal/proto/testdata|\.ui-review/fixture)/')" >> "$GITHUB_OUTPUT"
+          echo "cloud=$(touched '^(packages/cloud/|(tsconfig\.base\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|\.github/workflows/deploy-cloud\.yml)$)')" >> "$GITHUB_OUTPUT"
 
   go:
     needs: changes
@@ -84,33 +86,70 @@ jobs:
         working-directory: packages/pocketd
         run: go test ./...
 
+  # Same runner as the Linux release in release-desktop.yml.
+  go-linux:
+    needs: changes
+    if: needs.changes.outputs.go == 'true'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: packages/pocketd/go.mod
+          cache-dependency-path: packages/pocketd/go.sum
+
+      # Saved by cache-mac.yml, which builds linux-amd64 too.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: third_party/ghostty
+          key: ghostty-${{ hashFiles('scripts/build-ghostty.sh') }}
+
+      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
+        if: hashFiles('third_party/ghostty/zig-out-linux-amd64/lib/libghostty-vt.a') == ''
+        with:
+          version: 0.17.0
+
+      - name: Ghostty
+        run: scripts/build-ghostty.sh linux-amd64
+
+      - name: Vet
+        working-directory: packages/pocketd
+        run: go vet ./...
+
+      - name: Staticcheck
+        working-directory: packages/pocketd
+        run: go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
+
+      - name: Test
+        working-directory: packages/pocketd
+        run: go test ./...
+
   pushrelay:
     needs: changes
     if: needs.changes.outputs.pushrelay == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 10
     defaults:
       run:
         working-directory: packages/pushrelay
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          go-version-file: packages/pushrelay/go.mod
-          cache-dependency-path: packages/pushrelay/go.sum
+          node-version: 24
 
-      - name: Format
-        run: test -z "$(gofmt -l . | tee /dev/stderr)"
+      - name: Install
+        working-directory: .
+        run: npx --yes pnpm@11.9.0 install --frozen-lockfile --filter zoes-push
 
-      - name: Vet
-        run: go vet ./...
-
-      - name: Staticcheck
-        run: go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
+      - name: Typecheck
+        run: node_modules/.bin/tsc --noEmit
 
       - name: Test
-        run: go test ./...
+        run: node_modules/.bin/vitest run
 
   protocol:
     needs: changes
@@ -127,6 +166,31 @@ jobs:
       - name: Test
         working-directory: packages/protocol
         run: node_modules/.bin/tsc -b && node --test test/*.test.mjs
+
+  cloud:
+    needs: changes
+    if: needs.changes.outputs.cloud == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: packages/cloud
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+
+      - name: Install
+        working-directory: .
+        run: npx --yes pnpm@11.9.0 install --frozen-lockfile --filter zoes-api
+
+      - name: Typecheck
+        run: node_modules/.bin/tsc --noEmit
+
+      - name: Test
+        run: node_modules/.bin/vitest run
 
   ios:
     needs: changes
@@ -204,3 +268,69 @@ jobs:
       # A cache this run saves must list the sources it was built from, not those of the cache it restored.
       - name: Sources
         run: git ls-files -s > packages/desktop/target/sources
+
+  desktop-linux:
+    needs: changes
+    if: needs.changes.outputs.desktop == 'true'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # Keep in sync with release-desktop.yml.
+      - name: Libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang libclang-dev cmake pkg-config \
+            libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libx11-dev libx11-xcb-dev libxcb1-dev \
+            libxcb-randr0-dev libxcb-xfixes0-dev libxcb-shape0-dev libxi-dev libxrandr-dev \
+            libfontconfig-dev libfreetype-dev libvulkan-dev libssl-dev libasound2-dev libzstd-dev \
+            libdbus-1-dev libgbm-dev libegl-dev libdrm-dev
+          # draws_emoji_in_colour_rather_than_as_placeholder_boxes needs a colour emoji font.
+          sudo apt-get install -y --no-install-recommends fonts-noto-color-emoji
+
+      - name: Rust version
+        id: rust
+        run: echo "rustc=$(rustc -V | cut -d' ' -f2)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: third_party/ghostty
+          key: ghostty-${{ hashFiles('scripts/build-ghostty.sh') }}
+
+      # Saved by cache-mac.yml's ci-linux. Restore-only: the repo's caches are at GitHub's 10 GB limit.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            packages/desktop/target
+          key: cargo-ci-linux-${{ github.event.repository.name }}-${{ steps.rust.outputs.rustc }}-${{ hashFiles('packages/desktop/Cargo.lock', 'packages/desktop/Cargo.toml') }}
+          restore-keys: cargo-ci-linux-${{ github.event.repository.name }}-${{ steps.rust.outputs.rustc }}-
+
+      - name: Source mtimes
+        run: |
+          sources=packages/desktop/target/sources
+          [ -f "$sources" ] || exit 0
+          git ls-files -s | grep -Fxf "$sources" | cut -f2 | tr '\n' '\0' | xargs -0 touch -h -t 200001010000
+
+      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
+        if: hashFiles('third_party/ghostty/zig-out-linux-amd64/lib/libghostty-vt.a') == ''
+        with:
+          version: 0.17.0
+
+      - name: Ghostty
+        run: scripts/build-ghostty.sh linux-amd64
+
+      - name: Build
+        working-directory: packages/desktop
+        run: cargo build --workspace
+
+      - name: Clippy
+        working-directory: packages/desktop
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Test
+        working-directory: packages/desktop
+        run: cargo test --workspace

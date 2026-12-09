@@ -19,6 +19,7 @@ pub struct Summary {
     pub restore: String,
     pub compacting: bool,
     pub pinned: bool,
+    pub remote_url: Option<String>,
     pub provider_session_id: Option<String>,
     pub tokens_used: u64,
     pub context_window: Option<u64>,
@@ -48,6 +49,17 @@ pub struct Summary {
     /// The first line of the failed turn's error; only with `failed`.
     pub error: String,
     pub recap: Recap,
+    /// The Bot it plays in a Software house; none for a session the user started.
+    pub bot: Option<Bot>,
+}
+
+/// A Software house Bot: its role id (`pm`, `dev`, ...), the role's name, and the team it works for.
+#[derive(Deserialize, Default, Clone, Debug, PartialEq)]
+#[serde(default)]
+pub struct Bot {
+    pub role: String,
+    pub name: String,
+    pub team: String,
 }
 
 /// What a session's last turn did: the prompt the user last sent, how many files it read and edited, and the last
@@ -158,6 +170,8 @@ pub struct ListedModel {
     /// Who serves it, as the agent names them: "amazon-bedrock" or "ChatGPT or Codex Subscription". It tells apart two
     /// models of one name; "" for an agent's own.
     pub upstream: String,
+    /// One the agent keeps under "more models", as Claude Code's older ones.
+    pub overflow: bool,
     pub settings: Vec<ModelSetting>,
 }
 

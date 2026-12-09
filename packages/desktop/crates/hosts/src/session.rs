@@ -123,7 +123,7 @@ fn tag_delegation(host: &str, d: &mut agents::delegations::Delegation) {
     }
 }
 
-/// An agent event from host `host`'s pocketd in the desktop's terms, as `tag_msg`; false for news only this Mac's pocketd gives: pairing, the phone, automations, hosts.
+/// An agent event from host `host`'s pocketd in the desktop's terms, as `tag_msg`; false for news only this Mac's pocketd gives: pairing, the phone, automations, hosts, the cloud account.
 pub fn tag_event(host: &str, ev: &mut Event) -> bool {
     let t = |id: &mut String| *id = tag(host, id);
     match ev {
@@ -190,8 +190,10 @@ pub fn tag_event(host: &str, ev: &mut Event) -> bool {
                 refusal.path = crate::place(host, &refusal.path);
             }
         }
-        Event::Connected { .. } | Event::SettingsFailed(_) | Event::Btw { .. } | Event::RegistryFailed(_) => {}
+        Event::Connected { .. } | Event::SettingsFailed(_) | Event::RetitleFailed(_) | Event::Btw { .. } | Event::RegistryFailed(_) => {}
         Event::Host(_)
+        | Event::Cloud(_)
+        | Event::Reach(_)
         | Event::PairCode { .. }
         | Event::Paired(_)
         | Event::PairFailed(_)
@@ -200,6 +202,12 @@ pub fn tag_event(host: &str, ev: &mut Event) -> bool {
         | Event::AutomationError(_)
         | Event::Board { .. }
         | Event::BoardError(_)
+        | Event::BoardMutation { .. }
+        | Event::BoardComments { .. }
+        | Event::BoardCommentFile { .. }
+        | Event::BoardPrepared { .. }
+        | Event::Teams(_)
+        | Event::TeamError(_)
         | Event::Hosts(_)
         | Event::HostUpdate { .. }
         | Event::HostProgress { .. }
@@ -292,6 +300,10 @@ impl Outboxes {
         self.by_id(agent_id, |o, id| o.pin(id, pinned));
     }
 
+    pub fn retitle(&self, agent_id: &str) {
+        self.by_id(agent_id, |o, id| o.retitle(id));
+    }
+
     /// The request id a refusal names, once sent.
     pub fn prompt(&self, agent_id: &str, text: &str) -> Option<String> {
         let (host, theirs) = untag(agent_id);
@@ -371,8 +383,9 @@ impl Outboxes {
         self.by_id(agent_id, |o, id| o.mcp_act(id, action, server));
     }
 
-    pub fn remote_control(&self, agent_id: &str, on: bool) {
-        self.by_id(agent_id, |o, id| o.remote_control(id, on));
+    pub fn remote_control(&self, agent_id: &str, on: bool) -> bool {
+        let (host, theirs) = untag(agent_id);
+        self.to(host).is_some_and(|out| out.remote_control(theirs, on))
     }
 
     pub fn btw(&self, agent_id: &str, question: &str) -> Option<String> {

@@ -2,8 +2,8 @@ use crate::McpAction;
 use crate::automations::AutomationDraft;
 use crate::hosts;
 use crate::ids::{
-    BTW, COMMANDS, CREATE, DELEGATIONS, INTERRUPT, MCP, MCP_ACT, NEXT, PAIR, QUEUE, REMOTE_CONTROL, SETTINGS, auto_id, board_id, delete_id, host_id,
-    inspect_id, prompt_id, queue_id, registry_id, request_id,
+    BTW, COMMANDS, CREATE, DELEGATIONS, INTERRUPT, MCP, MCP_ACT, NEXT, PAIR, QUEUE, REMOTE_CONTROL, RETITLE, SETTINGS, auto_id, board_id, cloud_id, delete_id,
+    host_id, inspect_id, prompt_id, queue_id, registry_id, request_id, team_request_id,
 };
 use crate::locals::Local;
 use crate::registry::Shared;
@@ -52,6 +52,11 @@ impl Outbox {
 
     pub fn pin(&self, agent_id: &str, pinned: bool) {
         self.send(json!({"type": "agent.pin", "id": "pin", "agentId": agent_id, "pinned": pinned}));
+    }
+
+    /// Names the agent's session, and the Worktree or Local it runs in, again from its latest conversation.
+    pub fn retitle(&self, agent_id: &str) {
+        self.send(json!({"type": "agent.retitle", "id": format!("{RETITLE}{}", NEXT.fetch_add(1, Ordering::Relaxed)), "agentId": agent_id}));
     }
 
     /// Types `text` into the agent's terminal and presses Enter; returns the request id a refusal names.
@@ -136,9 +141,9 @@ impl Outbox {
         id
     }
 
-    /// Turns Remote Control on or off for the agent's session.
-    pub fn remote_control(&self, agent_id: &str, on: bool) {
-        self.send(json!({"type": "agent.remote_control", "id": format!("{REMOTE_CONTROL}{agent_id}"), "agentId": agent_id, "enabled": on}));
+    /// Queues a Remote Control change and returns whether the queue accepted it.
+    pub fn remote_control(&self, agent_id: &str, on: bool) -> bool {
+        self.0.send(json!({"type": "agent.remote_control", "id": format!("{REMOTE_CONTROL}{agent_id}"), "agentId": agent_id, "enabled": on})).is_ok()
     }
 
     /// Switches the agent's model, effort or both; "" keeps one as it is.
@@ -196,6 +201,11 @@ impl Outbox {
 
     pub fn providers(&self) {
         self.send(json!({"type": "agent.providers", "id": "providers"}));
+    }
+
+    /// [`Self::providers`] after pocketd reads its login shell again, so an agent installed since is found.
+    pub fn providers_fresh(&self) {
+        self.send(json!({"type": "agent.providers", "id": "providers", "fresh": true}));
     }
 
     /// Sets the display name of the worktree at `path`; "" clears it.
@@ -267,6 +277,56 @@ impl Outbox {
         self.send(json!({"type": "board.save", "id": board_id(), "ticket": draft, "start": start}));
     }
 
+    pub fn board_edit(&self, draft: TicketDraft, expected: Option<i64>) -> String {
+        self.board_mutation(json!({"type": "board.save", "ticket": draft, "start": false}), expected)
+    }
+
+    pub fn board_place(&self, ticket: &str, state: tickets::State, before: Option<&str>, expected: Option<i64>) -> String {
+        self.board_mutation(json!({"type": "board.move", "ticketId": ticket, "column": state, "before": before.unwrap_or_default()}), expected)
+    }
+
+    pub fn board_comments(&self, ticket: Option<&str>) {
+        self.send(json!({"type": "board.comments", "id": board_id(), "ticketId": ticket.unwrap_or_default()}));
+    }
+
+    pub fn board_comment_request() -> String {
+        format!("{}{}", crate::ids::BOARD_MUTATION, request_id())
+    }
+
+    pub fn board_comment(&self, request: &str, ticket: &str, text: &str, files: Vec<tickets::CommentFileUpload>) {
+        let mut frame = json!({"type": "board.comment", "id": request, "ticketId": ticket, "body": text});
+        if !files.is_empty() {
+            frame["files"] = json!(files);
+        }
+        self.send(frame);
+    }
+
+    pub fn board_comment_file(&self, ticket: &str, file: i64) {
+        self.send(json!({"type": "board.comment.file", "id": board_id(), "ticketId": ticket, "fileId": file}));
+    }
+
+    fn board_mutation(&self, mut frame: Value, expected: Option<i64>) -> String {
+        let request = format!("{}{}", crate::ids::BOARD_MUTATION, request_id());
+        frame["id"] = request.clone().into();
+        if let Some(expected) = expected {
+            frame["expectedChangedAt"] = expected.into();
+        }
+        self.send(frame);
+        request
+    }
+
+    pub fn board_prepare(&self, draft: TicketDraft) -> String {
+        let request = format!("{}{}", crate::ids::BOARD_PREPARE, board_id());
+        self.send(json!({"type": "board.save", "id": request, "ticket": draft, "start": false}));
+        request
+    }
+
+    pub fn board_run(&self, draft: TicketDraft, run: tickets::TicketRun) {
+        let mut ticket = json!(draft);
+        ticket["run"] = json!(run);
+        self.send(json!({"type": "board.save", "id": board_id(), "ticket": ticket, "start": true}));
+    }
+
     pub fn board_delete(&self, ticket_id: &str) {
         self.send(json!({"type": "board.delete", "id": board_id(), "ticketId": ticket_id}));
     }
@@ -288,8 +348,35 @@ impl Outbox {
         self.send(json!({"type": "board.move", "id": board_id(), "ticketId": ticket_id, "column": column, "before": before.unwrap_or_default()}));
     }
 
+    /// Shows the ticket under `column` (a desktop column's key) without starting or stopping anything.
+    pub fn board_pick(&self, ticket_id: &str, column: &str) {
+        self.send(json!({"type": "board.pick", "id": board_id(), "ticketId": ticket_id, "column": column}));
+    }
+
+    pub fn board_label(&self, name: &str) {
+        self.send(json!({"type": "board.label", "id": board_id(), "name": name}));
+    }
+
     pub fn board_limit(&self, limit: usize) {
         self.send(json!({"type": "board.limit", "id": board_id(), "limit": limit}));
+    }
+
+    /// Asks pocketd to make team `team_id` in the project at `project`, or in a new Scratch folder for none, its PM working on auto.
+    pub fn team_create(&self, team_id: &str, project: Option<&str>) {
+        let mut m = json!({"type": "team.create", "id": team_request_id(), "teamId": team_id, "access": "full"});
+        if let Some(project) = project {
+            m["project"] = json!(project);
+        }
+        self.send(m);
+    }
+
+    /// Starts team `team_id`'s PM over on a new conversation.
+    pub fn team_reset(&self, team_id: &str) {
+        self.send(json!({"type": "team.reset", "id": team_request_id(), "teamId": team_id}));
+    }
+
+    pub fn team_delete(&self, team_id: &str) {
+        self.send(json!({"type": "team.delete", "id": team_request_id(), "teamId": team_id}));
     }
 
     /// Creates the automation, or replaces the one with the draft's `id`.
@@ -347,6 +434,32 @@ impl Outbox {
         id
     }
 
+    pub fn cloud(&self, verb: crate::cloud::Verb) -> String {
+        let id = cloud_id(verb);
+        self.send(json!({"type": verb.wire(), "id": id}));
+        id
+    }
+
+    pub fn cloud_revoke(&self, device: &str) -> String {
+        let id = cloud_id(crate::cloud::Verb::Revoke);
+        self.send(json!({"type": "cloud.revoke", "id": id, "deviceId": device}));
+        id
+    }
+
+    pub fn cloud_route(&self, ask: &crate::cloud::relay::RouteAsk) -> String {
+        let id = cloud_id(crate::cloud::Verb::Route);
+        let route = match ask.route {
+            crate::cloud::Route::Network => "network",
+            crate::cloud::Route::Relay => "relay",
+        };
+        let mut m = json!({"type": "cloud.route", "id": id, "hostId": ask.host, "route": route});
+        if let Some(from) = &ask.from {
+            m["from"] = from.as_str().into();
+        }
+        self.send(m);
+        id
+    }
+
     fn send(&self, m: Value) {
         let _ = self.0.send(m);
     }
@@ -397,6 +510,17 @@ mod tests {
     fn without_id(mut v: Value) -> Value {
         v.as_object_mut().unwrap().remove("id");
         v
+    }
+
+    #[test]
+    fn team_verbs_name_the_team_and_a_create_with_no_project_leaves_it_out() {
+        assert_eq!(
+            sent_but_id(|o| o.team_create("team-a1", Some("/w/app"))),
+            json!({"type": "team.create", "teamId": "team-a1", "project": "/w/app", "access": "full"})
+        );
+        assert_eq!(sent_but_id(|o| o.team_create("team-a1", None)), json!({"type": "team.create", "teamId": "team-a1", "access": "full"}));
+        assert_eq!(sent_but_id(|o| o.team_reset("team-a1")), json!({"type": "team.reset", "teamId": "team-a1"}));
+        assert_eq!(sent_but_id(|o| o.team_delete("team-a1")), json!({"type": "team.delete", "teamId": "team-a1"}));
     }
 
     #[test]
@@ -577,6 +701,11 @@ mod tests {
     }
 
     #[test]
+    fn retitle_sends_the_golden_agent_retitle_frame_but_its_id() {
+        assert_eq!(sent_but_id(|o| o.retitle("a1")), without_id(golden!("client/agent_retitle.json")));
+    }
+
+    #[test]
     fn skills_sends_the_golden_skills_list_frame_but_its_id() {
         assert_eq!(sent_but_id(|o| o.skills("codex", "3f9a0c1b2d4e", "/Users/me/dev/pocket")), without_id(golden!("client/skills_list_account.json")));
     }
@@ -593,6 +722,6 @@ mod tests {
 
     #[test]
     fn remote_control_sends_the_golden_frame_but_its_id() {
-        assert_eq!(sent_but_id(|o| o.remote_control("a1", true)), without_id(golden!("client/agent_remote_control.json")));
+        assert_eq!(sent_but_id(|o| assert!(o.remote_control("a1", true))), without_id(golden!("client/agent_remote_control.json")));
     }
 }

@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"pocketd/internal/machine"
 	"slices"
 	"strings"
 	"time"
@@ -61,12 +62,12 @@ func groupB() []Tool {
 				`,"isolation":{"type":"string","enum":["shared","worktree"]},"title":{"type":"string"},"prompt":{"type":"string"},"sourcePoint":{"type":"integer"}}}`,
 			Run: threadTransfer},
 		{Name: "anywhere_thread_update", Group: "B",
-			Description: "Rename a session, or have Anywhere name it again from its first prompt and latest reply.",
+			Description: "Rename a session, or have Zoes name it again from its latest prompts and reply.",
 			Schema:      `{"type":"object","properties":{"threadId":{"type":"string"},"title":{"type":"string"},"regenerateTitle":{"type":"boolean"},"clientRequestId":{"type":"string"}}}`,
 			Run:         threadUpdate},
 		{Name: "schedule_task", Group: "B",
 			Description: "Create or update a schedule: an Automation that runs a prompt on a schedule or a local webhook. Bound to a session, it posts there. enabled false pauses it.",
-			Schema: `{"type":"object","required":["prompt"],"properties":{"id":{"type":"string"},"name":{"type":"string"},"prompt":{"type":"string"},"agent":{"type":"string"},"schedule":{"type":"object","required":["kind"],"properties":{"kind":{"type":"string","enum":["days","interval"]},"days":{"type":"array","items":{"type":"integer","minimum":0,"maximum":6},"description":"days only: 0 is Sunday, 6 is Saturday."},"time":{"type":"string","description":"days only: HH:MM, 24-hour, this Mac's local time."},"everyMin":{"type":"integer","minimum":5,"maximum":10080,"description":"interval only: minutes between runs."}},"description":"days: on the listed days of the week at time. interval: every everyMin minutes. Leave it out only with webhook true."},` +
+			Schema: `{"type":"object","required":["prompt"],"properties":{"id":{"type":"string"},"name":{"type":"string"},"prompt":{"type":"string"},"agent":{"type":"string"},"schedule":{"type":"object","required":["kind"],"properties":{"kind":{"type":"string","enum":["days","interval"]},"days":{"type":"array","items":{"type":"integer","minimum":0,"maximum":6},"description":"days only: 0 is Sunday, 6 is Saturday."},"time":{"type":"string","description":"days only: HH:MM, 24-hour, this ` + machine.Word + `'s local time."},"everyMin":{"type":"integer","minimum":5,"maximum":10080,"description":"interval only: minutes between runs."}},"description":"days: on the listed days of the week at time. interval: every everyMin minutes. Leave it out only with webhook true."},` +
 				`"bindToThisSession":{"type":"boolean"},"webhook":{"type":"boolean"},"webhookSecret":{"type":"string"},"enabled":{"type":"boolean"}}}`,
 			Run: scheduleTask},
 		{Name: "list_scheduled_tasks", Group: "B",
@@ -82,16 +83,16 @@ func groupB() []Tool {
 			Schema:      `{"type":"object","required":["id"],"properties":{"id":{"type":"string"}}}`,
 			Run:         runScheduleNow},
 		{Name: "anywhere_environment_links", Group: "B",
-			Description: "List the linked hosts, machines Anywhere reaches over SSH, and whether each is reachable now. delegate_task and anywhere_thread_launch run on one by its environmentId.",
+			Description: "List the linked hosts, machines Zoes reaches over SSH, and whether each is reachable now. delegate_task and anywhere_thread_launch run on one by its environmentId.",
 			Schema:      `{"type":"object","properties":{}}`,
 			Run:         environmentLinks},
 		{Name: "anywhere_environment_link", Group: "B",
-			Description: "Ask the user to link a host: posts a card in this chat that opens Anywhere's add-host form. Says linked at once when the host named is already reachable.",
+			Description: "Ask the user to link a host: posts a card in this chat that opens Zoes's add-host form. Says linked at once when the host named is already reachable.",
 			Schema: `{"type":"object","properties":{"environmentId":{"type":"string","description":"The host's id or name."},"hint":{"type":"string","description":"The address or ~/.ssh/config name to fill in."},` +
 				`"reason":{"type":"string","description":"Why this session needs it, shown on the card."}}}`,
 			Run: environmentLink},
 		{Name: "anywhere_environment_unlink", Group: "B",
-			Description: "Unlink a host: Anywhere forgets it and closes its tunnel, uninstalling nothing there. Refused while a task runs there.",
+			Description: "Unlink a host: Zoes forgets it and closes its tunnel, uninstalling nothing there. Refused while a task runs there.",
 			Schema:      `{"type":"object","required":["environmentId"],"properties":{"environmentId":{"type":"string"}}}`,
 			Run:         environmentUnlink},
 	}
@@ -189,7 +190,7 @@ func threadTransfer(ctx context.Context, c *Call) (any, error) {
 		return nil, err
 	}
 	if p.Target.Environment != "" {
-		return nil, fail(orch.CodeUnsupported, "A transfer runs on this Mac; it can't go to a linked host")
+		return nil, fail(orch.CodeUnsupported, "A transfer runs on this "+machine.Word+"; it can't go to a linked host")
 	}
 	src, _, err := session(c, p.ThreadID)
 	if err != nil {

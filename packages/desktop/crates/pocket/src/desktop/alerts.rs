@@ -1,5 +1,6 @@
 use crate::desktop::Desktop;
 use crate::desktop::chrome::Screen;
+use crate::desktop::dock::Badge;
 use crate::renames::Feed;
 use crate::status::{self, Alert, Status};
 use crate::terminals::link;
@@ -41,6 +42,8 @@ pub struct Alerts {
     pub(crate) statuses: HashMap<String, Alert>,
     /// The ask each shown banner offers to answer, by agent.
     asks: HashMap<String, String>,
+    /// The count on the Dock icon.
+    pub(crate) badge: Badge,
 }
 
 /// "{place}\n{line}", the line cut to `LINE_MAX` characters.
@@ -68,7 +71,7 @@ fn line(agents: &Agents, a: &Summary, status: Status) -> String {
 
 impl Alerts {
     pub fn new() -> Self {
-        Self { viewing: None, statuses: HashMap::new(), asks: HashMap::new() }
+        Self { viewing: None, statuses: HashMap::new(), asks: HashMap::new(), badge: Badge::default() }
     }
 
     /// Takes the agents' new statuses and asks; returns the notifications to show, for the statuses `wanted` lets through.
@@ -137,7 +140,7 @@ impl Desktop {
     pub(crate) fn on_agents_from(&mut self, host: Option<&str>, ev: Event, window: &mut Window, cx: &mut Context<Self>) {
         let ev = match ev {
             Event::Registry(list) => return self.on_registry(host, list, cx),
-            Event::WorktreeInspected { request, reply } => return self.on_inspected(request, reply, cx),
+            Event::WorktreeInspected { request, reply } => return self.on_inspected(request, reply, window, cx),
             Event::WorktreeDeleted { request, reply } => return self.on_deleted(request, reply, cx),
             ev => ev,
         };
@@ -152,7 +155,11 @@ impl Desktop {
         let automations = matches!(ev, Event::Automations { .. });
         let board = matches!(ev, Event::Board { .. });
         let locals = matches!(ev, Event::Locals(_));
+        if let Event::Asked(ask) = &ev {
+            self.board_needs_toast(ask, cx);
+        }
         if let (Event::Connected { version, .. }, None) = (&ev, host) {
+            self.cloud_connected(cx);
             self.terminals.update(cx, |t, _| t.link.connected(channel::version(), version, channel::is_release(), Instant::now()));
             if self.terminals.read(cx).link.stale().is_some() {
                 self.relaunch_if_replaced(cx);
@@ -173,6 +180,7 @@ impl Desktop {
         let exited =
             exited_terminal(&self.agents.list, &ev).filter(|t| self.store.agents.close_on_exit && !self.capturing && !self.terminals.read(cx).killed(t));
         let listed = matches!(ev, Event::Agents(_) | Event::Agent(_)).then(|| self.agents.list.clone());
+        let providers = host.is_none() && matches!(ev, Event::Providers { .. });
         let named = Feed::of(&ev).map(|feed| (feed, feed.read(&self.agents)));
         let delegating = match &ev {
             Event::Delegations { agent, .. } | Event::Delegated { agent, .. } => Some(agent.clone()),
@@ -180,8 +188,8 @@ impl Desktop {
         };
         if connected {
             self.renames.connected(host);
-            self.delegated_reconnected();
-            self.removals.forget(host);
+            self.delegated_reconnected(host);
+            self.forget_removals(host, cx);
         }
         self.agents.apply_from(host, ev);
         if let (Some(before), Some(project)) = (&listed, &self.project)
@@ -196,8 +204,12 @@ impl Desktop {
         if connected {
             self.registry_connected(host);
         }
-        if listed.is_some() {
+        if providers || (host.is_none() && listed.is_some()) {
+            self.sync_agent_cli(providers, cx);
+        }
+        if let Some(before) = &listed {
             self.delegated_listed();
+            self.delegated_roles_changed(before, cx);
         }
         if let Some(parent) = delegating {
             self.delegated_changed(&parent, window, cx);
@@ -227,6 +239,8 @@ impl Desktop {
         if connected && host.is_none() {
             self.leave_unoffered_automations();
             self.leave_unoffered_board();
+            self.leave_unoffered_bots();
+            self.reconnect_board_activity(window, cx);
         }
         if locals {
             self.leave_gone_local(cx);
@@ -237,12 +251,13 @@ impl Desktop {
             self.automations_changed(cx);
         }
         if board {
-            self.board_changed(cx);
+            self.board_received(cx);
+            self.board_sent_selection(window, cx);
         }
         self.activity_changed(cx);
         self.sync_alerts(cx);
         if !self.capturing {
-            self.badge.show(&self.agents.list, self.store.notifications.badge);
+            self.alerts.badge.show(&self.agents.list, self.store.notifications.badge);
             self.chime(connected, cx);
         }
         cx.notify();
@@ -252,11 +267,24 @@ impl Desktop {
     fn on_agent_reply(&mut self, ev: Event, window: &mut Window, cx: &mut Context<Self>) -> Option<Event> {
         match ev {
             ev @ (Event::PairCode { .. } | Event::Paired(_) | Event::PairFailed(_)) => self.on_pair(ev, cx),
+            Event::Cloud(reply) => self.on_cloud(reply, cx),
             ev @ (Event::Hosts(_) | Event::HostUpdate { .. } | Event::HostProgress { .. } | Event::HostError { .. } | Event::HostDone(_)) => {
                 self.on_hosts(ev, window, cx)
             }
             ev @ (Event::Creating { .. } | Event::Progress { .. } | Event::Created { .. } | Event::CreateFailed { .. }) => self.on_launch(ev, window, cx),
-            Event::SettingsFailed(message) | Event::AutomationError(message) | Event::BoardError(message) | Event::RegistryFailed(message) => {
+            Event::BoardPrepared { request, result } => self.board_prepared(&request, result, window, cx),
+            Event::BoardComments { ticket, comments, events } => self.receive_board_comments(&ticket, comments, events, cx),
+            Event::BoardCommentFile { name, data } => self.save_board_comment_file(name, data, cx),
+            Event::BoardMutation { request, result } => {
+                if !self.settle_board_comment(&request, &result, window, cx) {
+                    self.board_mutation_settled(&request, result, cx);
+                }
+            }
+            Event::SettingsFailed(message)
+            | Event::AutomationError(message)
+            | Event::BoardError(message)
+            | Event::RegistryFailed(message)
+            | Event::TeamError(message) => {
                 self.fail(message, cx);
                 cx.notify();
             }
@@ -317,6 +345,10 @@ impl Desktop {
             Event::RemoteControl { agent, url } => self.chat_remote_controlled(agent, url, cx),
             Event::NamingFailed(_) => {
                 self.fail("Couldn't name the session from its prompt", cx);
+                cx.notify();
+            }
+            Event::RetitleFailed(reason) => {
+                self.fail(format!("Couldn't regenerate the title: {reason}"), cx);
                 cx.notify();
             }
             ev => return Some(ev),

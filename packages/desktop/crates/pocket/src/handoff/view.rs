@@ -14,7 +14,7 @@ const TOP: f32 = 108.;
 
 fn sheet(children: impl IntoIterator<Item = AnyElement>) -> Div {
     div().absolute().top(px(TOP)).left_0().right_0().flex().justify_center().child(
-        ui::pop(div().id("handoff-sheet").w(px(WIDTH)).pt(px(22.)).px(px(24.)).pb(px(20.)).flex().flex_col().gap(px(16.)))
+        ui::sheet(div().id("handoff-sheet").w(px(WIDTH)).pt(px(22.)).px(px(24.)).pb(px(20.)).flex().flex_col().gap(px(16.)))
             .rounded(px(R_DIALOG))
             .occlude()
             .children(children),
@@ -457,14 +457,11 @@ impl HandoffState {
         let host = self.name(h.host.as_deref().unwrap_or_default());
         let cancellable = h.run.as_ref().is_some_and(|r| r.cancellable());
         let hide = |_: &mut Self, _: &ClickEvent, _: &mut Window, cx: &mut Context<Self>| cx.emit(HandoffEvent::Close);
-        let safe = div()
-            .flex()
-            .items_center()
-            .gap(px(8.))
-            .text_size(px(12.5))
-            .text_color(TEXT_2)
-            .child(icon("laptop", 13., TEXT_3))
-            .child("Keep this Mac awake until it’s done.");
+        let safe = div().flex().items_center().gap(px(8.)).text_size(px(12.5)).text_color(TEXT_2).child(icon("laptop", 13., TEXT_3)).child(concat!(
+            "Keep ",
+            channel::this_machine!(lower),
+            " awake until it’s done."
+        ));
         let mut buttons = vec![];
         if cancellable {
             buttons

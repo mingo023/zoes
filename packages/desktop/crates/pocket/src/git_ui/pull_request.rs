@@ -6,12 +6,14 @@ mod composer;
 mod conversation;
 mod desktop;
 mod hero;
-mod lists;
+mod images;
+mod merge_bar;
 mod notice;
 mod side;
 mod timeline;
 
 pub(crate) use card::{glyph_slot, review_icon, row, small};
+pub(crate) use images::Saved;
 
 use crate::git_ui::pull_requests::PrItem;
 use crate::sidebar::fold::Closing;
@@ -25,7 +27,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use theme::{FAILED_TEXT, MERGED, SUCCESS_TEXT, TEXT_3, TEXT_4, Token, WAITING_TEXT};
 
 const NOTICE: Duration = Duration::from_millis(4000);
@@ -131,9 +133,36 @@ pub(crate) fn check_rows(pr: &Pr) -> CheckRows<'_> {
     CheckRows { named, passed: pr.runs.iter().filter(|c| c.outcome == Outcome::Passed).count() }
 }
 
+fn counted(parts: impl IntoIterator<Item = (usize, &'static str)>) -> Vec<String> {
+    parts.into_iter().filter(|(n, _)| *n > 0).map(|(n, w)| format!("{n} {w}")).collect()
+}
+
 /// "5 passed · 1 skipped", leaving out what is none.
 pub(crate) fn tally(parts: impl IntoIterator<Item = (usize, &'static str)>) -> String {
-    parts.into_iter().filter(|(n, _)| *n > 0).map(|(n, w)| format!("{n} {w}")).collect::<Vec<_>>().join(" · ")
+    counted(parts).join(" · ")
+}
+
+/// "1 failed, 2 in progress, 12 passed", as the Checks row says it.
+pub(crate) fn checks_summary(pr: &Pr) -> String {
+    let n = |o: Outcome| pr.runs.iter().filter(|c| c.outcome == o).count();
+    let counts = [(n(Outcome::Failed), "failed"), (n(Outcome::Pending), "in progress"), (n(Outcome::Passed), "passed"), (n(Outcome::Skipped), "skipped")];
+    let parts = counted(counts);
+    if parts.is_empty() { "No checks".into() } else { parts.join(", ") }
+}
+
+/// The Status row: its glyph, what it says and its colour.
+pub(crate) fn status_label(pr: &Pr) -> (&'static str, &'static str, Token) {
+    match pr.state {
+        PrState::Merged => ("merge", "Merged", MERGED),
+        PrState::Closed => ("pull-request-closed", "Closed", FAILED_TEXT),
+        _ if pr.draft => ("pull-request-draft", "Draft", TEXT_3),
+        _ => ("pull-request", "Ready for review", SUCCESS_TEXT),
+    }
+}
+
+/// "app": the repository's name, from the PR's address.
+pub(crate) fn pr_repo(pr: &Pr) -> &str {
+    pr.url.split("/pull/").next().and_then(|r| r.rsplit('/').next()).filter(|r| !r.contains(':')).unwrap_or_default()
 }
 
 pub(crate) fn fixing_text(agent: &str, items: usize) -> String {
@@ -219,6 +248,27 @@ pub(crate) fn gate_text(gate: Gate, base: &str) -> String {
     }
 }
 
+/// The merge card's heading for an open PR: its glyph, what holds the merge back or that nothing does, its colour, and why.
+pub(crate) fn merge_head(pr: &Pr) -> (&'static str, &'static str, Token, String) {
+    // Asked-for changes need a person, so they head the card over checks an agent can fix.
+    let gate = match pr.gate() {
+        Gate::ChecksFailed | Gate::ChecksRunning if pr.review == Review::ChangesRequested => Gate::ChangesRequested,
+        gate => gate,
+    };
+    match gate {
+        Gate::Ready => ("circle-check", "Ready to merge", SUCCESS_TEXT, gate_text(gate, &pr.base)),
+        Gate::Conflicts => ("warning", "Conflicts", FAILED_TEXT, gate_text(gate, &pr.base)),
+        Gate::ChecksFailed => ("circle-x", "Checks failed", FAILED_TEXT, format!("{} failed", plural(pr.checks.failed.into(), "check"))),
+        Gate::ChecksRunning => ("clock", "Checks pending", WAITING_TEXT, format!("{} in progress", plural(pr.checks.pending.into(), "check"))),
+        Gate::ChangesRequested | Gate::ReviewRequired => {
+            let asked = review_lines(pr).into_iter().find(|(r, _)| *r == Review::ChangesRequested).map(|(_, t)| t);
+            ("people", "Review required", WAITING_TEXT, asked.unwrap_or_else(|| gate_text(gate, &pr.base)))
+        }
+        Gate::Checking => ("clock", "Checking", TEXT_3, gate_text(gate, &pr.base)),
+        Gate::Blocked | Gate::Draft | Gate::Done => ("lock", "Can't merge yet", TEXT_3, gate_text(gate, &pr.base)),
+    }
+}
+
 /// What was handed to an agent since the PR's head last moved.
 #[derive(Debug, Default, PartialEq)]
 pub(crate) struct Sent {
@@ -237,27 +287,15 @@ impl Sent {
     }
 }
 
+/// Which of the panel's two views is on screen; Conversation slides in over the PR.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub(crate) enum PrTab {
+pub(crate) enum PrView {
     #[default]
+    Main,
     Conversation,
-    Checks,
-    Commits,
-    Files,
 }
 
-impl PrTab {
-    pub(crate) const ALL: [PrTab; 4] = [PrTab::Conversation, PrTab::Checks, PrTab::Commits, PrTab::Files];
-
-    pub(crate) fn label(self) -> &'static str {
-        match self {
-            PrTab::Conversation => "Conversation",
-            PrTab::Checks => "Checks",
-            PrTab::Commits => "Commits",
-            PrTab::Files => "Files",
-        }
-    }
-}
+pub(crate) const SLIDE: Duration = Duration::from_millis(300);
 
 /// The panel's choices and what agents were sent, apart from the inputs so it tests without a window.
 pub(crate) struct Track {
@@ -265,7 +303,13 @@ pub(crate) struct Track {
     kept: HashSet<String>,
     pub(crate) method: Method,
     pub(crate) delete_after: bool,
-    pub(crate) tab: PrTab,
+    pub(crate) view: PrView,
+    /// When the views last started sliding; both are drawn until they settle.
+    slid: Option<Instant>,
+    /// The Checks row is unfolded to every run.
+    pub(crate) checks_open: bool,
+    /// Each two-way control's last flip, so its transition plays only right after one, never when it first shows.
+    flips: HashMap<&'static str, Flip>,
     /// The Conversation lists resolved threads too.
     pub(crate) all: bool,
     /// Threads shown whole: a resolved one unfolded, or a long one with every reply.
@@ -281,7 +325,7 @@ pub(crate) struct Track {
     pub(crate) heights: Rc<RefCell<HashMap<String, f32>>>,
 }
 
-pub(crate) const CLIP: f32 = 240.;
+pub(crate) const CLIP: f32 = 160.;
 /// A body only a line or two past [`CLIP`] shows whole: hiding so little behind Show more costs more than it saves.
 const CLIP_SLACK: f32 = 40.;
 /// Under this, a height change is layout rounding, not a new height.
@@ -307,7 +351,10 @@ impl Default for Track {
             kept: HashSet::new(),
             method: Method::default(),
             delete_after: true,
-            tab: PrTab::default(),
+            view: PrView::default(),
+            slid: None,
+            checks_open: false,
+            flips: HashMap::new(),
             all: false,
             expanded: HashSet::new(),
             folded: HashSet::new(),
@@ -410,15 +457,73 @@ impl Track {
         flip(&mut self.whole, key);
     }
 
+    /// Slides to `view`; nothing moves when it is already there.
+    pub(crate) fn show(&mut self, view: PrView, now: Instant) {
+        if self.view != view {
+            self.view = view;
+            self.slid = Some(now);
+            self.flip("view", now);
+        }
+    }
+
+    /// Whether the views are still on their way, so the one leaving is drawn too.
+    pub(crate) fn sliding(&self, now: Instant) -> bool {
+        self.slid.is_some_and(|at| now.saturating_duration_since(at) < SLIDE)
+    }
+
+    pub(crate) fn toggle_checks(&mut self) {
+        self.checks_open = !self.checks_open;
+        self.flip("checks", Instant::now());
+    }
+
+    pub(crate) fn toggle_delete_after(&mut self) {
+        self.delete_after = !self.delete_after;
+    }
+
+    fn flip(&mut self, key: &'static str, now: Instant) {
+        let count = self.flips(key).map_or(0, |f| f.count) + 1;
+        self.flips.insert(key, Flip { count, at: now });
+    }
+
+    pub(crate) fn flips(&self, key: &str) -> Option<Flip> {
+        self.flips.get(key).copied()
+    }
+
     pub(crate) fn height(&self, key: &str) -> Option<f32> {
         self.heights.borrow().get(key).copied()
     }
 
-    pub(crate) fn length(&self, key: &str) -> Length {
+    pub(crate) fn length(&self, key: &str, clip: f32) -> Length {
         match self.height(key) {
             None => Length::Unmeasured,
-            Some(h) if h > CLIP + CLIP_SLACK => Length::Long(h),
+            Some(h) if h > clip + CLIP_SLACK => Length::Long(h),
             Some(_) => Length::Short,
+        }
+    }
+}
+
+/// A two-way control's flips so far, and when the last one was.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Flip {
+    pub(crate) count: usize,
+    at: Instant,
+}
+
+impl Flip {
+    /// Whether a transition `over` long, started by this flip, still plays at `now`.
+    pub(crate) fn playing(self, over: Duration, now: Instant) -> bool {
+        now.saturating_duration_since(self.at) < over
+    }
+}
+
+/// Draws `e` through `f` from 0 to 1 over `ms` right after `flip`, else at 1.
+/// GPUI restarts an animation whose element was gone a frame, so one shown again (back from Settings) would replay it.
+pub(crate) fn flipped<E: IntoElement + 'static>(e: E, id: &'static str, flip: Option<Flip>, ms: u64, f: impl Fn(E, f32) -> E + 'static) -> AnyElement {
+    let over = Duration::from_millis(ms);
+    match flip.filter(|flip| flip.playing(over, Instant::now())) {
+        None => f(e, 1.).into_any_element(),
+        Some(flip) => {
+            e.with_animation(ElementId::NamedInteger(id.into(), flip.count as u64), Animation::new(over).with_easing(ui::ease::glide()), f).into_any_element()
         }
     }
 }
@@ -510,7 +615,6 @@ impl PartialEq for PrFrame {
 pub(crate) enum PrEvent {
     Refresh,
     OpenUrl(String),
-    OpenFile(String),
     OpenComposer,
     Write,
     Create,
@@ -539,37 +643,49 @@ pub(crate) struct PrSide {
     /// The worktree the comment box writes for, while it is open.
     pub(crate) commenting: Option<String>,
     pub(crate) comment_error: Option<String>,
+    pub(crate) comment_preview: bool,
     /// What each worktree's comment box held while another's was open, and why its post failed; back in the box when that worktree's opens.
     pub(crate) drafts: HashMap<String, (String, Option<String>)>,
-    pub(crate) commits_scroll: UniformListScrollHandle,
-    pub(crate) files_scroll: UniformListScrollHandle,
+    pub(crate) main_scroll: ScrollHandle,
     pub(crate) conversation_scroll: ScrollHandle,
     /// The worktree whose PR the composer writes.
     pub(crate) composing: Option<String>,
+    composer: composer::Composer,
     pub(crate) writing: bool,
     /// The worktree `gh` works for, and what its composer's or card's button says meanwhile.
     pub(crate) busy: Option<(String, &'static str)>,
     pub(crate) error: Option<String>,
     pub(crate) ship_menu: bool,
     pub(crate) merge_menu: bool,
-    pub(crate) create_menu: bool,
+    pub(crate) reviewers_menu: bool,
+    /// The draft's Status row, offering Ready for review.
+    pub(crate) status_menu: bool,
     /// The thread the reply box is under.
     pub(crate) replying: Option<String>,
     pub(crate) notice: Option<Notice>,
     pub(crate) track: Track,
     pub(crate) avatars: avatars::Avatars,
+    pub(crate) images: images::Images,
+    pub(crate) lightbox: Option<crate::lightbox::Lightbox>,
     _subs: Vec<Subscription>,
 }
 
 impl PrSide {
     pub(crate) fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let title = cx.new(|cx| InputState::new(window, cx).placeholder("Title"));
-        let body = cx.new(|cx| TextareaState::new(window, cx).placeholder("What this changes, and why").rows(8));
+        let body = cx.new(|cx| {
+            let mut body = TextareaState::new(window, cx).placeholder("What this changes, and why").auto_grow(5, 10);
+            body.set_scrollbar_renderer(Some(Rc::new(|_, _, _| div().into_any_element())));
+            body
+        });
         let reply = cx.new(|cx| TextareaState::new(window, cx).placeholder("Reply…").auto_grow(2, 8));
         let comment = cx.new(|cx| TextareaState::new(window, cx).placeholder("Leave a comment").auto_grow(3, 10));
         let subs = vec![
-            cx.subscribe_in(&title, window, |_, _, ev: &InputEvent, _, cx| {
+            cx.subscribe_in(&title, window, |this, input, ev: &InputEvent, _, cx| {
                 if let InputEvent::Change = ev {
+                    if !input.read(cx).value().trim().is_empty() {
+                        this.composer.missing_title = false;
+                    }
                     cx.notify();
                 }
             }),
@@ -598,17 +714,21 @@ impl PrSide {
             commenting: None,
             drafts: HashMap::new(),
             comment_error: None,
-            commits_scroll: UniformListScrollHandle::new(),
-            files_scroll: UniformListScrollHandle::new(),
+            comment_preview: false,
+            main_scroll: ScrollHandle::new(),
             conversation_scroll: ScrollHandle::new(),
             avatars: avatars::Avatars::default(),
+            images: images::Images::default(),
+            lightbox: None,
             composing: None,
+            composer: composer::Composer::default(),
             writing: false,
             busy: None,
             error: None,
             ship_menu: false,
             merge_menu: false,
-            create_menu: false,
+            reviewers_menu: false,
+            status_menu: false,
             replying: None,
             notice: None,
             track: Track::default(),
@@ -629,14 +749,30 @@ impl PrSide {
     }
 
     pub(crate) fn menu_open(&self) -> bool {
-        self.ship_menu || self.merge_menu || self.create_menu
+        self.ship_menu || self.merge_menu || self.reviewers_menu || self.status_menu
     }
 
     pub(crate) fn shut_menus(&mut self, cx: &mut Context<Self>) {
-        if self.ship_menu || self.merge_menu || self.create_menu {
-            (self.ship_menu, self.merge_menu, self.create_menu) = (false, false, false);
+        if self.menu_open() {
+            (self.ship_menu, self.merge_menu, self.reviewers_menu, self.status_menu) = (false, false, false, false);
             cx.notify();
         }
+    }
+
+    /// Slides to `view`, then draws once more after the slide so the view that left stops being drawn.
+    pub(crate) fn show_view(&mut self, view: PrView, cx: &mut Context<Self>) {
+        let now = Instant::now();
+        if self.track.view == view {
+            return;
+        }
+        self.track.show(view, now);
+        self.shut_menus(cx);
+        cx.spawn(async |this, cx| {
+            cx.background_executor().timer(SLIDE).await;
+            this.update(cx, |_, cx| cx.notify()).ok();
+        })
+        .detach();
+        cx.notify();
     }
 
     pub(crate) fn settle(&mut self, status: impl Fn(&str) -> Option<Status>, cx: &mut Context<Self>) {
@@ -701,6 +837,7 @@ impl PrSide {
 
     pub(crate) fn open_composer(&mut self, tree: String, from_commits: Option<(String, String)>, window: &mut Window, cx: &mut Context<Self>) {
         self.composing = Some(tree);
+        self.composer = composer::Composer::default();
         self.error = None;
         if let Some((title, body)) = from_commits {
             self.fill_composer(title, body, window, cx);
@@ -716,6 +853,7 @@ impl PrSide {
 
     pub(crate) fn close_composer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.composing = None;
+        self.composer = composer::Composer::default();
         self.error = None;
         self.fill_composer(String::new(), String::new(), window, cx);
         cx.notify();
@@ -726,6 +864,8 @@ impl PrSide {
             return false;
         }
         self.writing = true;
+        self.composer.preview_height = None;
+        self.composer.missing_title = false;
         self.error = None;
         cx.notify();
         true
@@ -754,6 +894,8 @@ impl PrSide {
         }
         let title = self.title.read(cx).value().trim().to_string();
         if title.is_empty() {
+            self.composer.missing_title = true;
+            self.composer.scroll.set_offset(point(px(0.), px(0.)));
             self.title.update(cx, |s, cx| s.focus(window, cx));
             cx.notify();
             return None;
@@ -770,7 +912,7 @@ impl PrSide {
             return false;
         }
         self.busy = Some((tree.to_string(), busy));
-        (self.merge_menu, self.create_menu) = (false, false);
+        self.merge_menu = false;
         cx.notify();
         true
     }
@@ -810,6 +952,19 @@ impl PrSide {
         cx.notify();
     }
 
+    pub(super) fn quote_thread(&mut self, thread: String, said: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if self.replying.as_ref() != Some(&thread) {
+            self.start_reply(thread, window, cx);
+        }
+        let held = self.reply.read(cx).value().trim_end().to_string();
+        let text = if held.is_empty() { body::quote(said) } else { format!("{held}\n\n{}", body::quote(said)) };
+        self.reply.update(cx, |s, cx| {
+            s.set_value(text, window, cx);
+            s.focus(window, cx);
+        });
+        cx.notify();
+    }
+
     pub(crate) fn cancel_reply(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.replying = None;
         self.reply.update(cx, |s, cx| s.set_value("", window, cx));
@@ -826,7 +981,7 @@ impl PrSide {
 
     pub(crate) fn open_comment(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(tree) = self.frame.tree.clone() else { return };
-        self.track.tab = PrTab::Conversation;
+        self.show_view(PrView::Conversation, cx);
         if self.commenting.as_ref() != Some(&tree) {
             let held = self.comment.read(cx).value().to_string();
             if let Some(left) = self.commenting.take().filter(|_| !held.trim().is_empty()) {
@@ -837,6 +992,7 @@ impl PrSide {
             self.comment.update(cx, |s, cx| s.set_value(text, window, cx));
         }
         self.commenting = Some(tree);
+        self.comment_preview = false;
         // The box sits at the end of the Conversation, which may be scrolled far above it.
         self.conversation_scroll.scroll_to_bottom();
         self.comment.update(cx, |s, cx| s.focus(window, cx));
@@ -845,6 +1001,7 @@ impl PrSide {
 
     pub(crate) fn cancel_comment(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.commenting = None;
+        self.comment_preview = false;
         self.comment_error = None;
         self.comment.update(cx, |s, cx| s.set_value("", window, cx));
         cx.notify();
@@ -920,13 +1077,14 @@ impl PrSide {
 #[cfg(test)]
 mod tests {
     use super::{
-        CLIP, Length, Ship, Status, Track, card_busy, check_rows, conflict_prompt, fix_prompt, fix_summary, from_commits, gate_text, hunk_tail, pr_wants_you,
-        record_height, review_lines, ship, tally, to_fix, verdict,
+        CLIP, Length, PrView, SLIDE, Ship, Status, Track, card_busy, check_rows, checks_summary, conflict_prompt, fix_prompt, fix_summary, from_commits,
+        gate_text, hunk_tail, merge_head, pr_repo, pr_wants_you, record_height, review_lines, ship, status_label, tally, to_fix, verdict,
     };
     use crate::git_ui::pull_requests::PrItem;
     use git::github::{Check, Checks, Comment, Gate, Mergeable, Outcome, Pr, PrState, Review, Thread};
     use git::{Commit, FileStat, Repo};
-    use theme::{FAILED_TEXT, MERGED, SUCCESS_TEXT, TEXT_4, WAITING_TEXT};
+    use std::time::{Duration, Instant};
+    use theme::{FAILED_TEXT, MERGED, SUCCESS_TEXT, TEXT_3, TEXT_4, WAITING_TEXT};
 
     fn repo(files: usize, ahead: usize, unpushed: Option<usize>) -> Repo {
         let file = |i: usize| FileStat { path: format!("{i}.rs"), added: 1, removed: 0, staged: false, unstaged: true, status: 'M', old_path: None };
@@ -1221,6 +1379,22 @@ mod tests {
     }
 
     #[test]
+    fn the_merge_card_heads_with_who_holds_the_merge_back() {
+        let asked = super::Pr { review: Review::ChangesRequested, reviews: vec![("kai".into(), Review::ChangesRequested)], ..super::Pr::default() };
+        assert_eq!(merge_head(&asked), ("people", "Review required", WAITING_TEXT, "kai requested changes".into()));
+        let unasked = super::Pr { review: Review::Required, mergeable: Mergeable::Clean, ..super::Pr::default() };
+        assert_eq!(merge_head(&unasked).3, "Needs an approving review");
+        let failing = super::Pr { checks: Checks { failed: 2, ..Checks::default() }, ..asked.clone() };
+        assert_eq!(merge_head(&failing).1, "Review required");
+        let failed = super::Pr { checks: Checks { failed: 2, ..Checks::default() }, ..super::Pr::default() };
+        assert_eq!(merge_head(&failed), ("circle-x", "Checks failed", FAILED_TEXT, "2 checks failed".into()));
+        let conflicted = super::Pr { mergeable: Mergeable::Conflicting, ..asked };
+        assert_eq!(merge_head(&conflicted).1, "Conflicts");
+        let ready = super::Pr { mergeable: Mergeable::Clean, base: "main".into(), ..super::Pr::default() };
+        assert_eq!(merge_head(&ready), ("circle-check", "Ready to merge", SUCCESS_TEXT, "No conflicts with main".into()));
+    }
+
+    #[test]
     fn a_fold_stays_drawn_while_it_closes_and_others_stay_open() {
         let mut track = Track::default();
         track.toggle_folded("about");
@@ -1240,11 +1414,11 @@ mod tests {
     #[test]
     fn only_a_body_well_past_the_clip_is_long_and_an_unmeasured_one_is_unknown() {
         let track = Track::default();
-        assert_eq!(track.length("about"), Length::Unmeasured);
+        assert_eq!(track.length("about", CLIP), Length::Unmeasured);
         record_height(&track.heights, "about", CLIP + 20.);
-        assert_eq!(track.length("about"), Length::Short);
+        assert_eq!(track.length("about", CLIP), Length::Short);
         record_height(&track.heights, "about", CLIP + 200.);
-        assert_eq!(track.length("about"), Length::Long(CLIP + 200.));
+        assert_eq!(track.length("about", CLIP), Length::Long(CLIP + 200.));
     }
 
     #[test]
@@ -1254,5 +1428,59 @@ mod tests {
         assert!(!record_height(&track.heights, "note", 100.3));
         assert!(record_height(&track.heights, "note", 120.));
         assert_eq!(track.height("note"), Some(120.));
+    }
+
+    #[test]
+    fn the_checks_row_counts_failed_then_in_progress_then_passed_then_skipped_leaving_out_none() {
+        use Outcome::*;
+        let mixed = Pr { runs: [Passed, Failed, Pending, Passed, Skipped].into_iter().map(|o| check("c", o)).collect(), ..pr() };
+        assert_eq!(checks_summary(&mixed), "1 failed, 1 in progress, 2 passed, 1 skipped");
+        assert_eq!(checks_summary(&Pr { runs: vec![check("c", Passed)], ..pr() }), "1 passed");
+        assert_eq!(checks_summary(&Pr::default()), "No checks");
+    }
+
+    #[test]
+    fn the_status_row_says_merged_closed_draft_or_ready_for_review() {
+        assert_eq!(status_label(&Pr { state: PrState::Merged, draft: true, ..pr() }).1, "Merged");
+        assert_eq!(status_label(&Pr { state: PrState::Closed, ..pr() }).1, "Closed");
+        assert_eq!(status_label(&Pr { draft: true, ..pr() }), ("pull-request-draft", "Draft", TEXT_3));
+        assert_eq!(status_label(&pr()), ("pull-request", "Ready for review", SUCCESS_TEXT));
+    }
+
+    #[test]
+    fn a_pr_is_named_by_its_repository() {
+        assert_eq!(pr_repo(&Pr { url: "https://github.com/acme/app/pull/128".into(), ..Pr::default() }), "app");
+        assert_eq!(pr_repo(&Pr::default()), "");
+    }
+
+    #[test]
+    fn the_views_slide_only_on_a_change_and_draw_both_only_while_sliding() {
+        let (mut track, at) = (Track::default(), Instant::now());
+        track.show(PrView::Main, at);
+        assert!(!track.sliding(at));
+        assert_eq!(track.flips("view"), None);
+        track.show(PrView::Conversation, at);
+        assert_eq!((track.view, track.flips("view").map(|f| f.count)), (PrView::Conversation, Some(1)));
+        assert!(track.sliding(at + SLIDE - Duration::from_millis(1)));
+        assert!(!track.sliding(at + SLIDE));
+    }
+
+    #[test]
+    fn a_control_counts_its_flips_so_only_a_flip_animates() {
+        let mut track = Track::default();
+        assert_eq!(track.flips("checks"), None);
+        track.toggle_checks();
+        track.toggle_checks();
+        assert!(!track.checks_open);
+        assert_eq!(track.flips("checks").map(|f| f.count), Some(2));
+    }
+
+    #[test]
+    fn a_flip_plays_only_until_its_transition_ends_so_a_view_shown_again_sits_still() {
+        let (mut track, at) = (Track::default(), Instant::now());
+        track.show(PrView::Conversation, at);
+        let flip = track.flips("view").unwrap();
+        assert!(flip.playing(SLIDE, at + SLIDE - Duration::from_millis(1)));
+        assert!(!flip.playing(SLIDE, at + SLIDE));
     }
 }

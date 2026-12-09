@@ -22,8 +22,8 @@ const ROWS: [Row; 2] = [
         why: "If Zoes crashes, it sends us a short note about what broke, so we can fix it.",
         sends: &[
             "Which part of Zoes broke",
-            "Your Zoes and macOS version",
-            "A random code for this Mac, so we can tell repeat crashes apart. It isn't linked to you.",
+            concat!("Your Zoes and ", channel::os_name!(), " version"),
+            concat!("A random code for ", channel::this_machine!(lower), ", so we can tell repeat crashes apart. It isn't linked to you."),
         ],
     },
     Row {
@@ -32,7 +32,7 @@ const ROWS: [Row; 2] = [
         sends: &[
             "Things like \"opened Zoes\" or \"started a session\"",
             "Which agent a session runs, and how many are open",
-            "Your Zoes and macOS version, and the same random code",
+            concat!("Your Zoes and ", channel::os_name!(), " version, and the same random code"),
         ],
     },
 ];
@@ -156,7 +156,7 @@ impl Render for Consent {
             20.,
             TEXT,
         ));
-        let card = ui::pop(div().w(px(440.)).p(px(24.)).flex().flex_col().gap(px(16.)))
+        let card = ui::sheet(div().w(px(440.)).p(px(24.)).flex().flex_col().gap(px(16.)))
             .rounded(px(R_DIALOG))
             .occlude()
             .child(tile)
@@ -172,7 +172,7 @@ impl Render for Consent {
             .child(div().text_size(px(12.)).text_color(TEXT_3).child("You can change this any time in Settings → Privacy."))
             .child(div().flex().justify_end().child(done));
         // Closing it any other way answers no to both.
-        let backdrop = ui::backdrop("consent-backdrop", 0x2e).on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(ConsentEvent::Done(Choice::default()))));
+        let backdrop = ui::scrim("consent-backdrop").on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(ConsentEvent::Done(Choice::default()))));
         div().absolute().inset_0().child(backdrop).child(div().absolute().inset_0().flex().items_center().justify_center().child(card))
     }
 }

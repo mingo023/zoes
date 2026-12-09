@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"pocketd/internal/machine"
 	"slices"
 	"strings"
 	"sync"
@@ -31,7 +32,7 @@ type Mirror interface {
 	Gone(session, name string)
 }
 
-var errInvalidID = errors.New("The host sent an id this Mac doesn't take")
+var errInvalidID = errors.New("The host sent an id this " + machine.Word + " doesn't take")
 
 // safe refuses an id from a host that could climb out of a folder, were it ever joined to a path.
 func safe(id string) bool { return id != "" && !strings.Contains(id, "..") }
@@ -405,7 +406,7 @@ func (m *Manager) Launch(ctx context.Context, id string, spec proto.LaunchSpec, 
 	}
 	if !slices.Contains(r.client.Caps, proto.CapLaunch) {
 		h, _ := m.host(id)
-		return "", fmt.Errorf("Update Anywhere on %s", h.Name)
+		return "", fmt.Errorf("Update Zoes on %s", h.Name)
 	}
 	if n := spec.Checkout.New; n != nil && !slices.Contains(r.client.Caps, proto.CapWorktrees) {
 		// An older host refuses a spec with forAgent; its worktree stays listed there.
@@ -515,7 +516,7 @@ func (m *Manager) worktrees(ctx context.Context, id string) (*Client, error) {
 	if !slices.Contains(c.Caps, proto.CapWorktrees) {
 		c.Close()
 		h, _ := m.host(id)
-		return nil, Refusal{proto.NewErrorCode("", proto.CodeHostOutdated, "Can't delete worktrees on "+h.Name+": Anywhere there is out of date. Update it on "+h.Name+", then try again.")}
+		return nil, Refusal{proto.NewErrorCode("", proto.CodeHostOutdated, "Can't delete worktrees on "+h.Name+": Zoes there is out of date. Update it on "+h.Name+", then try again.")}
 	}
 	return c, nil
 }

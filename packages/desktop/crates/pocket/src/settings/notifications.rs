@@ -16,14 +16,17 @@ const SOUND: &str = "Notification sound";
 
 fn show_badge(d: &mut Desktop, _: &mut Context<Desktop>) {
     if !d.capturing {
-        d.badge.show(&d.agents.list, d.store.notifications.badge);
+        d.alerts.badge.show(&d.agents.list, d.store.notifications.badge);
     }
 }
 
 /// By urgency, as the subtitle says.
 pub(super) const ROWS: &[Setting] = &[
-    Setting::switch("banners", "Banners", "Show banners", |s| s.notifications.banners, |s, on| s.notifications.banners = on)
-        .hint("A macOS banner when a session needs you, fails or is done"),
+    Setting::switch("banners", "Banners", "Show banners", |s| s.notifications.banners, |s, on| s.notifications.banners = on).hint(concat!(
+        "A ",
+        channel::os_name!(),
+        " banner when a session needs you, fails or is done"
+    )),
     Setting::switch("banner-needs-you", "Banners", "Needs you", |s| s.notifications.needs_you, |s, on| s.notifications.needs_you = on)
         .hint("An agent asks for an approval or an answer")
         .under(|s| s.notifications.banners),

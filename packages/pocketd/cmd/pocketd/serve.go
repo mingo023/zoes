@@ -26,19 +26,23 @@ import (
 	"pocketd/internal/automation"
 	"pocketd/internal/awake"
 	"pocketd/internal/board"
+	"pocketd/internal/bots"
 	"pocketd/internal/broker"
 	"pocketd/internal/cliskill"
+	"pocketd/internal/cloud"
 	"pocketd/internal/config"
 	"pocketd/internal/crashreport"
 	"pocketd/internal/daemon"
 	"pocketd/internal/devices"
 	"pocketd/internal/events"
 	"pocketd/internal/fsview"
+	"pocketd/internal/ghapp"
 	"pocketd/internal/github"
 	"pocketd/internal/gitview"
 	"pocketd/internal/handoff"
 	"pocketd/internal/holder"
 	"pocketd/internal/host"
+	"pocketd/internal/hostop"
 	"pocketd/internal/hub"
 	"pocketd/internal/launch"
 	"pocketd/internal/launchagent"
@@ -49,6 +53,7 @@ import (
 	"pocketd/internal/ops"
 	"pocketd/internal/owners"
 	"pocketd/internal/pairing"
+	"pocketd/internal/peer"
 	"pocketd/internal/proc"
 	"pocketd/internal/proto"
 	"pocketd/internal/providers"
@@ -60,6 +65,7 @@ import (
 	"pocketd/internal/skills"
 	"pocketd/internal/state"
 	"pocketd/internal/statedb"
+	"pocketd/internal/teams"
 	"pocketd/internal/terminal"
 	"pocketd/internal/workspace"
 	"pocketd/internal/worktree"
@@ -260,8 +266,28 @@ func serve(sock, handed string) error {
 	if runtime.GOOS == "darwin" {
 		d.Accounts.Secret = accounts.Keychain
 	}
-	pairs := pairing.New(time.Now)
+	cloudStore := cloud.NewStore(db)
+	cloudName := func() string { return computerName(hostname) }
 	var live atomic.Pointer[reach.Listener]
+	tlsPortOpen := func() bool { return live.Load() != nil && live.Load().Mode() == "auto" }
+	direct := &cloud.Direct{Store: cloudStore, Addrs: systemAddrs, Port: settings.CloudPort, Enabled: tlsPortOpen}
+	phonePort := func() int {
+		if l := live.Load(); l != nil {
+			return l.Port()
+		}
+		return 0
+	}
+	lanPin, _, err := cloudStore.Identity()
+	if err != nil {
+		log.Printf("phones: no LAN port: %v", err)
+	}
+	lanOpen := func() bool { return lanPin != "" && tlsPortOpen() }
+	lan := &cloud.Direct{Store: cloudStore, Addrs: reach.SystemLANAddrs, Port: phonePort, Enabled: lanOpen, WithoutSignIn: true}
+	reporter := &cloud.Reporter{Store: cloudStore, HTTP: push.NewHTTP(), HostID: hostID, Name: cloudName, Addrs: direct.ReportAddrs, OS: cloud.SystemOS}
+	cloudSvc := &cloud.Service{Store: cloudStore, HTTP: push.NewHTTP(), API: cloudAPI(), Name: cloudName, Ctx: ctx, OnSignIn: reporter.Wake}
+	reporter.OnSignedOut = cloudSvc.Poke
+	reporter.OnAccount = cloudSvc.Poke
+	pairs := pairing.New(time.Now)
 	pairHost := func() (string, bool) {
 		if l := live.Load(); l != nil {
 			return l.PairHost()
@@ -293,6 +319,28 @@ func serve(sock, handed string) error {
 		return err
 	}
 	l.Locals = localStore
+	teamsDir := filepath.Join(home, "state", bots.TeamsDir)
+	apps := botsGitHub(home, exe, settings, d)
+	go apps.Run(ctx, func() bool {
+		return slices.ContainsFunc(d.Agents.List(), func(a proto.AgentSummary) bool { return a.Bot != nil })
+	})
+	// The guard's command names this binary, so a pocketd at another path extracts a plugin of its own.
+	if plugin, err := bots.Extract(filepath.Join(home, "state", "bots"), daemon.ShellQuote(exe)+" guard "+daemon.ShellQuote(teamsDir)); err != nil {
+		log.Printf("bots: %v", err)
+	} else {
+		l.Bots = launch.Bots{Plugin: plugin, Teams: teamsDir, GitHub: func(cwd, role string) ghapp.Env {
+			ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+			defer cancel()
+			return apps.Env(ctx, cwd, role)
+		}}
+	}
+	teamStore, err := teams.Open(db, reg.Load, teamsDir, func(path string) error {
+		_, err := hostop.Trash(path, filepath.Join(home, "trash"))
+		return err
+	})
+	if err != nil {
+		return err
+	}
 	d.OnPrompt = l.Prompted
 	if settings.ResumeAgents() {
 		d.Resume = l.ResumeCmd
@@ -341,10 +389,21 @@ func serve(sock, handed string) error {
 	if err != nil {
 		return err
 	}
-	reloadOnRemove(reg, localStore, tickets, autos)
+	if err := tickets.OpenCommentFiles(filepath.Join(home, "attachments", "board")); err != nil {
+		return err
+	}
+	reloadOnRemove(reg, localStore, tickets, autos, teamStore)
 	boardScheduler := &board.Scheduler{Store: tickets, Now: time.Now, Watch: board.AgentWatcher(d.Agents),
 		Start: func(requestID string, t proto.Ticket, created func(string)) launch.Result {
-			return l.Create(launch.Who{Owner: true, Key: "board:" + t.ID}, requestID, board.Spec(t, requestID), func(string, string) {}, func(c launch.Creating) { created(c.Cwd) })
+			spec := board.Spec(t, requestID)
+			if id := spec.Checkout.Local; id != "" {
+				if _, exists := localStore.Get(id); !exists {
+					if err := localStore.Create(id, spec.Project, t.Title); err != nil {
+						return launch.Result{Err: &launch.Failure{Code: "local_create_failed", Message: err.Error()}}
+					}
+				}
+			}
+			return l.Create(launch.Who{Owner: true, Key: "board:" + t.ID}, requestID, spec, func(string, string) {}, func(c launch.Creating) { created(c.Cwd) })
 		}}
 	ownerTokens := &owners.Store{Path: owners.Path(home)}
 	skillStore, err := skills.Open(home)
@@ -353,7 +412,11 @@ func serve(sock, handed string) error {
 	}
 	o.host.Sched = schedules{store: autos, scheduler: scheduler}
 	o.server.Hooks = hooks(schedules{store: autos, scheduler: scheduler})
-	ws := &wsserver.Server{Orch: o.engine, Owners: ownerTokens, Devices: devs, Pairing: pairs, Host: pairHost, MacName: computerName(hostname), Hostname: hostname, Agents: d.Agents, Broker: d.Broker, Hub: h, Monitor: mon, Events: evs, AskOpen: d.AskOpen, Projects: func() []proto.Project { return worktree.Projects(reg.Load()) }, Launch: l, Names: worktreeNames, Version: versionString(), Automations: autos, Scheduler: scheduler, Board: tickets, Locals: localStore, Registry: reg, Terminals: d.Terminals, Retitle: d.Retitle, Settings: settings, TerminalHost: d, Git: gitview.New(d.LoginEnv), Skills: skillStore}
+	ws := &wsserver.Server{Orch: o.engine, Owners: ownerTokens, Devices: devs, Pairing: pairs, Host: pairHost, MacName: computerName(hostname), Hostname: hostname, HostID: hostID, Agents: d.Agents, Broker: d.Broker, Hub: h, Monitor: mon, Events: evs, AskOpen: d.AskOpen, Projects: func() []proto.Project { return worktree.Projects(reg.Load()) }, Launch: l, Names: worktreeNames, Version: versionString(), Automations: autos, Scheduler: scheduler, Board: tickets, Locals: localStore, Teams: teamStore, Scratches: filepath.Join(config.SharedHome(), "sessions"), Registry: reg, Terminals: d.Terminals, Retitle: d.Retitle, Settings: settings, TerminalHost: d, Git: gitview.New(d.LoginEnv), Skills: skillStore, Cloud: cloudSvc, Tokens: &cloud.Verifier{Store: cloudStore, HTTP: push.NewHTTP(), HostID: hostID}}
+	direct.Handler = ws.DirectHandler()
+	lan.Handler = ws
+	ws.LAN = lan.Bound
+	ws.Pin = lanPin
 	if hm := openHosts(ctx, db, home, d.LoginEnv, ws.MacName, mirror{o}); hm != nil {
 		ws.Hosts = &wsserver.Hosts{Manager: hm}
 		o.host.Hosts, o.host.Envs = hm, environments{hm, o.host.Registry}
@@ -456,6 +519,12 @@ func serve(sock, handed string) error {
 		return err
 	}
 	live.Store(phones)
+	startCloud := func() {
+		go direct.Run(ctx.Done())
+		go lan.Run(ctx.Done())
+		go reporter.Run(ctx)
+	}
+	startCloud()
 	go watchTailnet(ctx, live.Load, mon)
 
 	ln, err := ops.Listen(sock)
@@ -508,7 +577,11 @@ func serve(sock, handed string) error {
 			service = launchagent.Service(os.Getuid(), launchagent.Path(user))
 		}
 		h := mon.State()
-		return ops.Status{PID: os.Getpid(), Version: versionString(), Home: home, Sock: sock, Log: logPath,
+		var cloudInfo *ops.Cloud
+		if st, err := cloudSvc.Status(); err == nil {
+			cloudInfo = statusCloud(st)
+		}
+		return ops.Status{Cloud: cloudInfo, PID: os.Getpid(), Version: versionString(), Home: home, Sock: sock, Log: logPath,
 			Uptime: int64(time.Since(started).Seconds()), Listen: addrs(live.Load().Addrs()), Terminals: len(d.Terminals.List()),
 			Agents: agents, KeepingAwake: h.KeepingAwake, Tailnet: h.Tailnet, ShellEnv: d.ShellEnv(), Service: service,
 			Config: settings.Values(), Providers: l.Paths(),
@@ -519,10 +592,17 @@ func serve(sock, handed string) error {
 		Devices: devs, Kick: unpair,
 		Pairing: pairs, Host: pairHost, MacName: ws.MacName,
 		WS: ws, AskOpen: d.AskOpen,
-		Status:     status,
-		LaunchExit: l.Exited,
+		Status:      status,
+		Cloud:       cloudOps(cloudSvc),
+		LaunchExit:  l.Exited,
+		GitHubToken: apps.Token,
+		BotSession: func(terminalID string) peer.BotSession {
+			return botSession(d.Agents.List(), terminalID, originRepo(apps))
+		},
 		ConfigSet: tellCrashes(consent, networkSetter(&live, settings, func() {
 			mon.Set(func(s *proto.HostState) { s.Tailnet = live.Load().Tailnet() })
+			direct.Refresh()
+			lan.Refresh()
 		}, configSetter(l, settings, func() {
 			select {
 			case kick <- struct{}{}:

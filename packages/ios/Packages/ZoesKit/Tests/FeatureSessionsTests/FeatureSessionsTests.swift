@@ -2,6 +2,7 @@ import Client
 import Domain
 import Fixtures
 import Foundation
+import SwiftUI
 @testable import Stores
 import Testing
 import Wire
@@ -253,11 +254,12 @@ struct HomeTests {
         #expect(Workspaces.recent(cards, skipping: ["ask"], limit: 1) == ["new"])
     }
 
-    @Test("a session's meta line names its project and branch, Threads for one in no project, after the pin")
+    @Test("a session's meta line names its project and branch, or the name its worktree was given, Threads for one in no project, after the pin")
     func meta() throws {
         let places = SessionPlaces(host.homeList())
         let failed = try #require(Sample.agents.first { $0.id == "a-failed" })
         #expect(places.meta("a-failed", pinned: false) == [.project("zoes"), .branch(failed.branch ?? "")])
+        #expect(places.meta("a-working", pinned: false) == [.project("zoes"), .branch("Phone terminal")])
         #expect(places.meta("a-failed", pinned: true).first == .icon(.pin))
         var threads = places
         threads.threads = ["t"]
@@ -279,6 +281,17 @@ struct HomeTests {
         let lastTree = items.last { if case .tree = $0 { true } else { false } }
         #expect(lastTree == .tree(own))
         #expect(items.count == section.trees.count + section.trees.reduce(0) { $0 + $1.sessions.count })
+    }
+
+    @Test("a row's id ignores a status change, so the row isn't recreated")
+    func itemIds() throws {
+        let section = try #require(host.homeList().sections.first)
+        var changed = section.trees
+        for i in changed.indices { changed[i].rollUp = HomeList.RollUp(status: .failed, count: 9) }
+        let before = ProjectScope.items(section.trees)
+        let after = ProjectScope.items(changed)
+        #expect(before.map(\.id) == after.map(\.id))
+        #expect(Set(before.map(\.id)).count == before.count)
     }
 
     @Test("a tree's line names it, with its branch where the two differ")
@@ -377,13 +390,13 @@ struct UpNextTextTests {
 struct StartingTests {
     @Test("a start's row says its step, waits for the Mac when the link dropped, and names the agent it starts")
     func steps() {
-        #expect(SessionText.creating(step: nil, waiting: false, provider: "claude") == "Asking your Mac…")
+        #expect(SessionText.creating(step: nil, waiting: false, provider: "claude") == "Asking your machine…")
         #expect(SessionText.creating(step: "worktree", waiting: false, provider: "claude") == "Creating git worktree…")
         #expect(SessionText.creating(step: "agent", waiting: false, provider: "claude") == "Starting Claude…")
         #expect(SessionText.creating(step: "agent", waiting: false, provider: "opencode") == "Starting OpenCode…")
         #expect(SessionText.creating(step: "agent", waiting: false, provider: "omp") == "Starting omp…")
         #expect(SessionText.creating(step: "agent", waiting: false, provider: "gemini") == "Starting Gemini…")
-        #expect(SessionText.creating(step: "agent", waiting: true, provider: "claude") == "Waiting for your Mac…")
+        #expect(SessionText.creating(step: "agent", waiting: true, provider: "claude") == "Waiting for your machine…")
     }
 
     @Test("Start says why it waits on the Mac: offline first, then agents still loading")
@@ -460,24 +473,72 @@ struct PlaceChatsTests {
 struct SwipeRestingTests {
     @Test("a row dragged past half of the band stays open")
     func opens() {
-        #expect(Swipe.resting(rest: 0, translation: 70, leading: 116, trailing: 104) == 116)
-        #expect(Swipe.resting(rest: 0, translation: -60, leading: 116, trailing: 104) == -104)
+        #expect(Swipe.resting(rest: 0, translation: -60, width: 104) == -104)
     }
 
     @Test("a row dragged less than half of the band shuts")
     func shuts() {
-        #expect(Swipe.resting(rest: 0, translation: 40, leading: 116, trailing: 104) == 0)
+        #expect(Swipe.resting(rest: 0, translation: -40, width: 104) == 0)
     }
 
     @Test("dragging an open row back past half shuts it")
     func dragsBack() {
-        #expect(Swipe.resting(rest: 116, translation: -70, leading: 116, trailing: 104) == 0)
-        #expect(Swipe.resting(rest: 116, translation: -20, leading: 116, trailing: 104) == 116)
+        #expect(Swipe.resting(rest: -104, translation: 60, width: 104) == 0)
+        #expect(Swipe.resting(rest: -104, translation: 20, width: 104) == -104)
     }
 
-    @Test("a row with no band on a side doesn't open that way")
+    @Test("a row dragged from the leading edge doesn't open")
     func oneSided() {
-        #expect(Swipe.resting(rest: 0, translation: 200, leading: 0, trailing: 104) == 0)
+        #expect(Swipe.resting(rest: 0, translation: 200, width: 104) == 0)
+        #expect(Swipe.resting(rest: 0, translation: 20, velocity: 3000, width: 104) == 0)
+        #expect(Swipe.stretch(200, width: 104) == 0)
+    }
+
+    @Test("a short flick opens the band")
+    func flicks() {
+        #expect(Swipe.resting(rest: 0, translation: -20, velocity: -800, width: 104) == -104)
+        #expect(Swipe.resting(rest: 0, translation: -20, velocity: 0, width: 104) == 0)
+    }
+
+    @Test("flicking an open row back shuts it")
+    func flickShuts() {
+        #expect(Swipe.resting(rest: -104, translation: 20, velocity: 3000, width: 104) == 0)
+    }
+
+    @Test("a row flicked shut stops at shut, without overshooting")
+    func shutsWithoutOvershoot() {
+        let spring = Spring(duration: Swipe.settleDuration, bounce: Swipe.bounce(to: 0))
+        let pace = Swipe.pace(from: -20, to: 0, velocity: 1500)
+        #expect((0...300).allSatisfy { spring.value(target: 1.0, initialVelocity: pace, time: Double($0) / 1000) <= 1 })
+    }
+
+    @Test("let go past the band, the row springs back at its own speed, not the finger's")
+    func stretchedSpeed() {
+        #expect(Swipe.give(-80, width: 104) == 1)
+        #expect(Swipe.give(-300, width: 104) < 0.2)
+        #expect(Swipe.give(200, width: 104) == 0)
+    }
+
+    @Test("past the band the row follows the finger less and less")
+    func stretches() {
+        #expect(Swipe.stretch(-80, width: 104) == -80)
+        let past = Swipe.stretch(-204, width: 104)
+        #expect(past < -104 && past > -204)
+        #expect(past - Swipe.stretch(-304, width: 104) < -104 - past)
+    }
+}
+
+@MainActor
+@Suite("A session row's More menu")
+struct SessionMoreTests {
+    @Test("copies the path, and offers Stop only while an agent that can stop works")
+    func stopWhileWorking() throws {
+        let host = HomeSample.host()
+        let working = try #require(host.sessions.session("pay"))
+        let idle = try #require(host.sessions.session("backoff"))
+        #expect(SessionActions.more(working, canStop: true, action: .constant(nil)).map(\.title) == ["Copy Path", "Stop Agent"])
+        #expect(SessionActions.more(working, canStop: false, action: .constant(nil)).map(\.title) == ["Copy Path"])
+        #expect(SessionActions.more(idle, canStop: true, action: .constant(nil)).map(\.title) == ["Copy Path"])
     }
 }
 

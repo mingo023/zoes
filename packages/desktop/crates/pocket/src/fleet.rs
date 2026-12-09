@@ -14,6 +14,8 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+pub(crate) mod cloud;
+
 const STATUS_RETRY: Duration = Duration::from_secs(2);
 
 /// Each host's link as last reported; a host is listed only while it's in Settings.
@@ -179,23 +181,14 @@ pub(crate) struct AddForm {
     pub error: Option<String>,
     /// The hosts `~/.ssh/config` names, read when the form opens.
     pub suggestions: Vec<String>,
-    /// The suggestion that filled the form; ssh's config brings what its port and user leave blank.
-    pub picked: Option<String>,
 }
 
 impl AddForm {
-    /// Empties the form, then puts `picked` in the address.
-    fn fill(&mut self, picked: Option<String>, window: &mut Window, cx: &mut App) {
+    fn clear(&mut self, window: &mut Window, cx: &mut App) {
         (self.key_file, self.error) = (None, None);
-        let address = picked.clone().unwrap_or_default();
-        self.address.update(cx, |f, cx| f.set_value(address, window, cx));
-        for field in [&self.port, &self.user, &self.password] {
+        for field in [&self.address, &self.port, &self.user, &self.password] {
             field.update(cx, |f, cx| f.set_value("", window, cx));
         }
-        let [port, user] = placeholders(picked.is_some());
-        self.port.update(cx, |f, cx| f.set_placeholder(port, window, cx));
-        self.user.update(cx, |f, cx| f.set_placeholder(user, window, cx));
-        self.picked = picked;
     }
 }
 
@@ -306,11 +299,14 @@ pub(crate) struct Fleet {
     pub edit: EditForm,
     /// Hosts whose update can't run from here, as one whose pocketd the Anywhere app there owns.
     pub stuck: HashSet<String>,
+    /// The host just added, lit on its row for `ADDED_FLASH`.
+    pub added: Option<(String, Instant)>,
     pending: Pending,
     /// Host messages sent and not yet answered, by request id.
     asked: HashMap<String, Asked>,
     /// Each host's next `status` ask after one failed; a newer one replaces it, so one runs per host.
     status_retries: HashMap<String, Task<()>>,
+    pub cloud: cloud::CloudHosts,
 }
 
 impl Fleet {
@@ -319,7 +315,7 @@ impl Fleet {
         let port = cx.new(|cx| InputState::new(window, cx).placeholder("22"));
         let user = cx.new(|cx| InputState::new(window, cx).placeholder(std::env::var("USER").unwrap_or_default()));
         let add_password = cx.new(|cx| InputState::new(window, cx).masked(true).placeholder("Only if it refuses your keys"));
-        let password = cx.new(|cx| InputState::new(window, cx).masked(true).placeholder("Password"));
+        let password = cx.new(|cx| InputState::new(window, cx).masked(true));
         let mut subs: Vec<_> = [&address, &port, &user, &add_password]
             .into_iter()
             .map(|field| {
@@ -343,7 +339,7 @@ impl Fleet {
             InputEvent::Change if this.fleet.password.error.take().is_some() => cx.notify(),
             _ => {}
         }));
-        let form = AddForm { open: false, address, port, user, password: add_password, key_file: None, error: None, suggestions: Vec::new(), picked: None };
+        let form = AddForm { open: false, address, port, user, password: add_password, key_file: None, error: None, suggestions: Vec::new() };
         let password = PasswordForm { host: None, input: password, error: None, signing_in: false, tries: Tries::default() };
         let fleet = Self {
             hosts: Hosts::default(),
@@ -355,9 +351,11 @@ impl Fleet {
             password,
             edit: EditForm { host: None, address: edit_address, port: edit_port, user: edit_user, error: None },
             stuck: HashSet::new(),
+            added: None,
             pending: Pending::default(),
             asked: HashMap::new(),
             status_retries: HashMap::new(),
+            cloud: cloud::CloudHosts::default(),
         };
         (fleet, subs)
     }
@@ -379,14 +377,14 @@ impl Fleet {
     }
 
     /// Drops what belonged to the machine a host reached before `entries` pointed it elsewhere.
-    fn retarget(&mut self, entries: &[agents::hosts::Entry]) {
-        for e in entries {
-            if self.hosts.list.iter().any(|h| h.id == e.id && h.target != e.target) {
-                self.installs.remove(&e.id);
-                self.stuck.remove(&e.id);
-                self.pending.forget(&e.id);
-            }
+    fn retarget(&mut self, entries: &[agents::hosts::Entry]) -> bool {
+        let moved = retarget(&self.hosts, &mut self.cloud.plan, entries);
+        for id in &moved {
+            self.installs.remove(id);
+            self.stuck.remove(id);
+            self.pending.forget(id);
         }
+        !moved.is_empty()
     }
 
     fn remove(&mut self, id: &str) {
@@ -407,22 +405,47 @@ impl Fleet {
     }
 }
 
+/// The hosts `entries` point at another machine than `hosts` knew them on, each no longer standing for a cloud machine.
+fn retarget(hosts: &Hosts, plan: &mut cloud::Plan, entries: &[Entry]) -> Vec<String> {
+    let moved: Vec<String> = entries.iter().filter(|e| hosts.list.iter().any(|h| h.id == e.id && h.target != e.target)).map(|e| e.id.clone()).collect();
+    moved.iter().for_each(|id| plan.forget_ssh(id));
+    moved
+}
+
+/// How long a host just added stays lit on its row.
+pub(crate) const ADDED_FLASH: Duration = Duration::from_millis(1800);
+
+/// The host to light at `now`: the one just added, until `ADDED_FLASH` runs out.
+pub(crate) fn lit_added(added: Option<&(String, Instant)>, now: Instant) -> Option<&str> {
+    added.filter(|(_, at)| now.duration_since(*at) < ADDED_FLASH).map(|(id, _)| id.as_str())
+}
+
 impl Desktop {
     /// Takes what this Mac's pocketd says of its hosts and of the host messages sent it.
     pub(crate) fn on_hosts(&mut self, ev: agents::Event, window: &mut Window, cx: &mut Context<Self>) {
         use agents::Event;
         let turns = match ev {
             Event::Hosts(entries) => {
-                self.fleet.retarget(&entries);
+                if self.fleet.retarget(&entries) {
+                    self.relink_cloud(cx);
+                }
                 self.fleet.hosts.replace(entries)
             }
             Event::HostUpdate { request, host } => {
                 let id = host.id.clone();
-                self.fleet.retarget(std::slice::from_ref(&host));
+                if self.fleet.retarget(std::slice::from_ref(&host)) {
+                    self.relink_cloud(cx);
+                }
                 let turns = self.fleet.hosts.update(host).into_iter().collect();
                 match self.fleet.asked.remove(&request) {
                     Some(Asked::Add { password }) => {
                         self.close_add_host(window, cx);
+                        self.fleet.added = Some((id.clone(), Instant::now()));
+                        cx.spawn(async move |this, cx| {
+                            cx.background_executor().timer(ADDED_FLASH).await;
+                            this.update(cx, |_, cx| cx.notify()).ok();
+                        })
+                        .detach();
                         // A password signs in first; until then ssh can't reach the host to install.
                         match password.is_empty() {
                             true => self.install_host(&id, false, cx),
@@ -466,7 +489,7 @@ impl Desktop {
                 Turn::Online(id) => self.host_online(&id, window, cx),
                 Turn::Offline(id) => {
                     hosts::remote::forget(&id);
-                    self.removals.forget(Some(&id));
+                    self.forget_removals(Some(&id), cx);
                 }
                 Turn::Gone(id) => self.forget_host(&id, cx),
             }
@@ -522,9 +545,11 @@ impl Desktop {
                 }
                 if status.reopen {
                     d.daemon.remove(&id);
-                    d.close_host_agents(&id);
+                    d.close_host_agents(&id, cx);
                 }
                 d.fleet.tokens.insert(id.clone(), endpoint.token.clone());
+                d.fleet.cloud.plan.ssh_host(&id, info.host_id.clone());
+                d.relink_cloud(cx);
                 hosts::remote::register(client);
                 d.git_refresh.cadence.wake();
                 d.host_finder.update(cx, |f, cx| f.host_back(&id, window, cx));
@@ -558,7 +583,7 @@ impl Desktop {
         self.fleet.sessions.insert(id, task);
     }
 
-    /// Opens Settings › Hosts with the add form filled with `hint`, as an agent's card asks.
+    /// Opens Settings › Machines with the add form filled with `hint`, as an agent's card asks.
     pub(crate) fn link_host(&mut self, hint: String, window: &mut Window, cx: &mut Context<Self>) {
         self.show_hosts(window, cx);
         self.open_add_host(Some(hint), window, cx);
@@ -569,7 +594,7 @@ impl Desktop {
         self.show_section(crate::settings::Section::Hosts, cx);
     }
 
-    /// Opens Settings › Hosts on host `id` and asks to update it, as its row's Update does; only shows the row when the
+    /// Opens Settings › Machines on host `id` and asks to update it, as its row's Update does; only shows the row when the
     /// host is gone or already installing, where an Update would do nothing.
     pub(crate) fn offer_update(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.show_hosts(window, cx);
@@ -579,8 +604,8 @@ impl Desktop {
         });
         let installing = self.fleet.installs.get(id).is_some_and(|l| l.outcome.is_none());
         let Some(host) = self.fleet.hosts.list.iter().find(|h| h.id == id).filter(|_| !installing) else { return };
-        let windows = host.windows;
-        self.ask(crate::desktop::chrome::Confirm::UpdateHost { id: id.into(), name: self.host_name(id), windows }, cx);
+        let (name, windows) = (self.host_name(&host.id), host.windows);
+        self.ask(crate::desktop::chrome::Confirm::UpdateHost { id: id.into(), name, windows }, cx);
     }
 
     /// An older pocketd, without hosts.v1, answered: it links no hosts, so the saved ones only show.
@@ -622,13 +647,7 @@ impl Desktop {
 
     pub(crate) fn close_add_host(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.fleet.form.open = false;
-        self.fleet.form.fill(None, window, cx);
-        cx.notify();
-    }
-
-    /// Fills the form with a host from `~/.ssh/config`, which brings its own user, port and key.
-    pub(crate) fn suggest_host(&mut self, alias: String, window: &mut Window, cx: &mut Context<Self>) {
-        self.fleet.form.fill(Some(alias), window, cx);
+        self.fleet.form.clear(window, cx);
         cx.notify();
     }
 
@@ -644,11 +663,7 @@ impl Desktop {
         let form = &self.fleet.form;
         let [address, port, user] = [&form.address, &form.port, &form.user].map(|f| f.read(cx).value().to_string());
         let password = form.password.read(cx).value().to_string();
-        let target = match &form.picked {
-            Some(alias) if alias == address.trim() => hosts::alias(&address, &port, &user),
-            _ => hosts::target(&address, &port, &user, form.key_file.as_deref(), &form.suggestions),
-        };
-        match target {
+        match hosts::target(&address, &port, &user, form.key_file.as_deref(), &form.suggestions) {
             Ok(target) => {
                 let request = self.outbox.local.host_add(&target);
                 self.fleet.asked.insert(request, Asked::Add { password });
@@ -671,7 +686,7 @@ impl Desktop {
                 f.set_value(value, window, cx);
             });
         }
-        form.user.update(cx, |f, cx| f.focus(window, cx));
+        form.address.update(cx, |f, cx| f.focus(window, cx));
         (self.fleet.edit.host, self.fleet.edit.error) = (Some(id.into()), None);
         if self.fleet.form.open {
             self.close_add_host(window, cx);
@@ -812,8 +827,10 @@ impl Desktop {
 
     fn forget_host(&mut self, id: &str, cx: &mut Context<Self>) {
         self.fleet.remove(id);
+        self.fleet.cloud.plan.forget_ssh(id);
+        self.relink_cloud(cx);
         self.daemon.remove(id);
-        self.close_host_agents(id);
+        self.close_host_agents(id, cx);
         self.registry.forget(id);
         hosts::remote::forget(id);
         self.terminals.update(cx, |t, _| {
@@ -827,10 +844,22 @@ impl Desktop {
 
 #[cfg(test)]
 mod tests {
-    use super::{Failure, Hosts, Leave, Link, Links, Pending, Removing, Status, Tries, Turn, just_installed, needs_update, on_status, removal, sign_in_error};
+    use super::{
+        ADDED_FLASH, Failure, Hosts, Leave, Link, Links, Pending, Removing, Status, Tries, Turn, just_installed, lit_added, needs_update, on_status, removal,
+        sign_in_error,
+    };
     use agents::hosts::{Entry, Target};
     use hosts::remote::HostInfo;
     use std::time::{Duration, Instant};
+
+    #[test]
+    fn a_new_host_stays_lit_until_its_flash_runs_out() {
+        let at = Instant::now();
+        let added = Some(("devbox".to_string(), at));
+        assert_eq!(lit_added(added.as_ref(), at + Duration::from_millis(100)), Some("devbox"));
+        assert_eq!(lit_added(added.as_ref(), at + ADDED_FLASH), None);
+        assert_eq!(lit_added(None, at), None);
+    }
 
     fn entry(id: &str, link: Link) -> Entry {
         Entry { id: id.into(), name: id.into(), target: Target::alias(id), windows: false, socket: format!("/h/{id}.sock"), link }

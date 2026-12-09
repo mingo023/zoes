@@ -4,6 +4,8 @@ mod appearance;
 mod automations;
 mod browser;
 pub(crate) mod catalog;
+mod cloud;
+mod cloud_machines;
 mod deferred;
 mod diff;
 pub(crate) mod dropdown;
@@ -13,13 +15,14 @@ mod general;
 mod git;
 mod host;
 mod keybindings;
+pub(crate) mod machines;
 pub(crate) mod models;
 mod monitor;
 mod nav;
 mod notifications;
 mod phone;
 mod privacy;
-mod projects;
+pub(crate) mod projects;
 pub(crate) mod provider;
 mod related;
 mod search;
@@ -65,6 +68,7 @@ pub enum Section {
     Agents,
     Accounts,
     Automations,
+    Cloud,
     Phone,
     Hosts,
     Projects,
@@ -79,7 +83,7 @@ pub enum Section {
 }
 
 impl Section {
-    pub const ALL: [Section; 17] = [
+    pub const ALL: [Section; 18] = [
         Section::General,
         Section::Appearance,
         Section::Notifications,
@@ -88,6 +92,7 @@ impl Section {
         Section::Agents,
         Section::Accounts,
         Section::Automations,
+        Section::Cloud,
         Section::Hosts,
         Section::Phone,
         Section::Projects,
@@ -109,8 +114,9 @@ impl Section {
             Section::Agents => "Agents",
             Section::Accounts => "Accounts",
             Section::Automations => "Automations",
+            Section::Cloud => "Zoes Cloud",
             Section::Phone => "Phone & Remote",
-            Section::Hosts => "Hosts",
+            Section::Hosts => "Machines",
             Section::Projects => "Projects",
             Section::Sidebar => "Sidebar & Inbox",
             Section::Terminal => "Terminal",
@@ -133,6 +139,7 @@ impl Section {
             Section::Agents => "agents",
             Section::Accounts => "accounts",
             Section::Automations => "automations",
+            Section::Cloud => "cloud",
             Section::Phone => "phone",
             Section::Hosts => "hosts",
             Section::Projects => "projects",
@@ -150,7 +157,7 @@ impl Section {
         match self {
             Section::General | Section::Appearance | Section::Notifications | Section::Keyboard | Section::Privacy => "App",
             Section::Agents | Section::Accounts | Section::Automations | Section::Provider(_) => "Agents",
-            Section::Hosts | Section::Phone => "Machines",
+            Section::Cloud | Section::Hosts | Section::Phone => "Machines",
             Section::Projects | Section::Terminal | Section::Files | Section::Browser | Section::Sidebar => "Projects",
             Section::Git | Section::Diff => "Git",
         }
@@ -166,10 +173,11 @@ impl Section {
                 "Crash reports and usage statistics. Both are off unless you turn them on, and Zoes never sends what you type, your code, or anything from your terminals."
             }
             Section::Agents => "The agent providers you use, and what a new session starts with.",
-            Section::Accounts => "Agent sign-ins on each machine, and the one new agents start on.",
-            Section::Automations => "Defaults for new automations, and what happens to runs the Mac missed.",
-            Section::Phone => "Pair the iPhone app and decide how much it can approve, and from where.",
-            Section::Hosts => "Machines your agents run on: this Mac, and any machine you can sign in to over SSH. Each one is a space in the sidebar.",
+            Section::Accounts => "The selected account is where new agents start, per agent on each machine.",
+            Section::Automations => concat!("Defaults for new automations, and what happens to runs the ", channel::this_machine!(bare), " missed."),
+            Section::Cloud => "An optional account that lets your machines and phones find each other.",
+            Section::Phone => "Phones that can follow your sessions and answer for you.",
+            Section::Hosts => "Machines your agents run on, signed in or over SSH. Each one is a space in the sidebar.",
             Section::Projects => "Where code lives on disk, per-project setup, and what happens when a worktree is deleted.",
             Section::Sidebar => "How sessions are listed in the sidebar, the right panel and the Inbox.",
             Section::Terminal => "The terminal that every shell and agent runs in.",
@@ -191,6 +199,7 @@ impl Section {
             Section::Agents | Section::Provider(_) => "bot",
             Section::Accounts => "shield",
             Section::Automations => "clock",
+            Section::Cloud => "cloud",
             Section::Phone => "phone",
             Section::Hosts => "server",
             Section::Projects => "folder",
@@ -213,6 +222,7 @@ impl Section {
             Section::Agents => agents::ROWS,
             Section::Accounts => accounts::ROWS,
             Section::Automations => automations::ROWS,
+            Section::Cloud => cloud::ROWS,
             Section::Phone => phone::ROWS,
             Section::Hosts => ssh_hosts::ROWS,
             Section::Projects => projects::ROWS,
@@ -308,6 +318,13 @@ pub(crate) enum SettingsEvent {
     ChooseBackground(&'static Setting),
     Hosts(HostsAct),
     Accounts(AccountsAct),
+    Cloud(::agents::cloud::Verb),
+    /// Signs a phone out of the account.
+    CloudRevoke(String),
+    /// Dials an account machine again.
+    ReconnectCloud(String),
+    /// Opens a link in the browser.
+    OpenUrl(String),
     /// Retry after `desktop.json` couldn't be written.
     SaveAgain,
     Undo(Undo),
@@ -321,7 +338,6 @@ pub(crate) enum HostsAct {
     ClosePassword,
     SignInWithPassword,
     OpenAdd,
-    Suggest(String),
     ClearKeyFile,
     PickKeyFile,
     CloseAdd,
@@ -365,9 +381,16 @@ pub struct Settings {
     /// The project whose GitHub account menu is open, while `menu` is `git::ACCOUNT_MENU`.
     pub(crate) account_menu: Option<String>,
     pub(crate) host: host::Host,
+    pub(crate) cloud: ::agents::cloud::Account,
+    pub(crate) sign_in: crate::sign_in::SignIn,
+    /// Redraws the sign-in's countdown each second, for the code that expires at this time.
+    pub(crate) cloud_tick: Option<(i64, Task<()>)>,
     pub(crate) monitor: monitor::Monitor,
     pub(crate) projects: projects::View,
+    pub(crate) accounts_view: accounts::View,
     pub(crate) banners_denied: bool,
+    /// What has the keyboard as of this frame, for the fields that ring while they have it.
+    focused: Option<FocusHandle>,
     /// Each project's dev server field, by project path.
     dev_urls: HashMap<String, (Entity<InputState>, Subscription)>,
     pub(crate) keyboard: keybindings::Keyboard,
@@ -435,6 +458,8 @@ impl Settings {
         subs.extend(monitor_subs);
         let (projects, projects_subs) = projects::View::new(window, cx);
         subs.extend(projects_subs);
+        let (accounts_view, accounts_sub) = accounts::View::new(window, cx);
+        subs.push(accounts_sub);
         let (keyboard, keyboard_subs) = keybindings::Keyboard::new(window, cx);
         subs.extend(keyboard_subs);
         let (launch, launch_subs) = provider::LaunchFields::new(store, window, cx);
@@ -459,9 +484,14 @@ impl Settings {
             menu: None,
             account_menu: None,
             host,
+            cloud: Default::default(),
+            sign_in: crate::sign_in::SignIn::new(),
+            cloud_tick: None,
             monitor,
             projects,
+            accounts_view,
             banners_denied: false,
+            focused: None,
             dev_urls: HashMap::new(),
             keyboard,
             fonts: Vec::new(),
@@ -661,7 +691,13 @@ impl Settings {
 
     /// The menu, then a recording, then the search close before Settings does.
     pub(crate) fn innermost(&self, cx: &App) -> Layer {
-        innermost(self.menu.is_some() || self.swatch.is_some(), self.keyboard.recording.is_some(), !self.search.read(cx).value().is_empty())
+        innermost(
+            self.menu.is_some() || self.swatch.is_some(),
+            self.side.hosts.form.as_ref().is_some_and(|f| f.open) || self.side.hosts.edit.as_ref().is_some_and(|e| e.host.is_some()) || self.signing_in(),
+            self.keyboard.recording.is_some(),
+            !self.search.read(cx).value().is_empty(),
+            self.section == Section::Projects && !self.projects.filter.read(cx).value().is_empty(),
+        )
     }
 
     pub(crate) fn installed(&self, provider: &str) -> bool {
@@ -697,16 +733,22 @@ impl Settings {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Layer {
     Menu,
+    /// The Add a machine or Edit sheet.
+    Sheet,
     Recording,
     Search,
+    /// The Projects page's filter holds a query.
+    Filter,
     Settings,
 }
 
-fn innermost(menu: bool, recording: bool, searching: bool) -> Layer {
+fn innermost(menu: bool, sheet: bool, recording: bool, searching: bool, filtering: bool) -> Layer {
     match () {
         _ if menu => Layer::Menu,
+        _ if sheet => Layer::Sheet,
         _ if recording => Layer::Recording,
         _ if searching => Layer::Search,
+        _ if filtering => Layer::Filter,
         _ => Layer::Settings,
     }
 }
@@ -798,16 +840,61 @@ fn sub_title(label: &'static str) -> Div {
     div().flex().items_center().gap(px(10.)).child(div().w(px(16.)).flex().child(icon("corner-down-right", 14., TEXT_4))).child(label)
 }
 
+/// Pages that head their column with their icon, title and subtitle, rather than putting the subtitle in the bar.
+fn has_hero(section: Section) -> bool {
+    matches!(section, Section::Cloud | Section::Phone)
+}
+
+fn hero(section: Section, subtitle: SharedString) -> Div {
+    let tile = div()
+        .size(px(40.))
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .rounded(px(10.))
+        .bg(SURFACE)
+        .shadow(vec![ui::ring(SEPARATOR_STRONG, 0.5)])
+        .child(icon(section.icon(), 18., TEXT));
+    let text = div()
+        .flex()
+        .flex_col()
+        .gap(px(2.))
+        .child(div().text_size(px(20.)).line_height(px(24.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child(section.label()))
+        .child(div().text_size(px(13.)).line_height(px(18.)).text_color(TEXT_2).child(subtitle));
+    div().mb(px(10.)).flex().items_center().gap(px(14.)).child(tile).child(text)
+}
+
+/// A line of small print under a card.
+fn footnote(text: impl Into<SharedString>) -> Div {
+    div().mt(px(-12.)).ml(px(2.)).text_size(px(12.)).line_height(px(17.)).text_color(TEXT_3).child(text.into())
+}
+
 fn group(title: &str, rows: Vec<Div>) -> Div {
     titled(title, card(rows))
 }
 
 fn titled(title: &str, body: Div) -> Div {
+    titled_with(title, None, body)
+}
+
+/// `titled`, with `aside` at the title's right end.
+fn titled_with(title: &str, aside: Option<Div>, body: Div) -> Div {
     div()
         .flex()
         .flex_col()
         .child(
-            div().mb(px(7.)).ml(px(2.)).text_size(px(13.)).line_height(px(18.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT_2).child(title.to_string()),
+            div()
+                .mb(px(7.))
+                .ml(px(2.))
+                .flex()
+                .items_center()
+                .text_size(px(13.))
+                .line_height(px(18.))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(TEXT_2)
+                .child(div().flex_1().child(title.to_string()))
+                .children(aside),
         )
         .child(body)
 }
@@ -1195,12 +1282,18 @@ impl Settings {
     /// A group's card: its rows the parent allows, Advanced ones only while the page shows them.
     fn setting_group(&mut self, section: Section, title: &'static str, cx: &mut Context<Self>) -> Option<Div> {
         let open = self.advanced_open(section);
-        let shown: Vec<&'static Setting> = section.rows().iter().filter(|r| r.group == title && r.allowed(&self.store) && (open || !r.advanced)).collect();
+        let shown: Vec<&'static Setting> =
+            section.rows().iter().filter(|r| r.group == title && r.allowed(&self.store) && r.shown(&self.cloud) && (open || !r.advanced)).collect();
         let bare = shown.iter().all(|r| r.bare);
+        let headed = shown.iter().all(|r| r.headed);
         let rows: Vec<Div> = shown.into_iter().map(|r| self.setting_row(r, cx)).collect();
         let related = related::of(section, title);
         (!rows.is_empty()).then(|| {
-            let card = if bare { titled(title, div().flex().flex_col().children(rows)) } else { group(title, rows) };
+            let card = match (headed, bare) {
+                (true, _) => div().flex().flex_col().children(rows),
+                (false, true) => titled(title, div().flex().flex_col().children(rows)),
+                (false, false) => titled_with(title, None, card(rows)),
+            };
             match related {
                 Some(r) => card.child(self.related_line(r, cx)),
                 None => card,
@@ -1217,6 +1310,8 @@ impl Settings {
     fn subtitle(&self, section: Section) -> Option<SharedString> {
         match section {
             Section::Provider(i) => Some(self.provider_subtitle(i).into()),
+            Section::Cloud if self.cloud.signed_in() => Some("Your account. Machines and phones live in their own settings.".into()),
+            Section::Hosts => Some(self.machines_summary().into()),
             s => Some(s.subtitle().into()),
         }
     }
@@ -1225,6 +1320,8 @@ impl Settings {
     fn page_actions(&mut self, section: Section, cx: &mut Context<Self>) -> Vec<AnyElement> {
         match section {
             Section::Provider(i) => self.provider_actions(i, cx),
+            Section::Hosts if !self.side.hosts.read_only => vec![self.add_machine_button(cx)],
+            Section::Accounts => self.accounts_actions(cx),
             _ => Vec::new(),
         }
     }
@@ -1273,7 +1370,10 @@ impl Settings {
         });
         let title =
             div().flex().items_center().gap(px(4.)).text_size(px(13.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT).children(up).child(section.label());
-        let subtitle = self.subtitle(section).filter(|s| !s.is_empty()).map(|s| div().mt(px(1.)).truncate().text_size(px(12.)).text_color(TEXT_3).child(s));
+        let subtitle = self.subtitle(section).filter(|s| !s.is_empty() && !has_hero(section)).map(|s| {
+            let hosts = section == Section::Hosts;
+            div().mt(px(if hosts { 2. } else { 1. })).truncate().text_size(px(12.)).text_color(if hosts { TEXT_2 } else { TEXT_3 }).child(s)
+        });
         div().flex_1().min_w_0().flex().flex_col().child(title).children(subtitle)
     }
 
@@ -1289,7 +1389,9 @@ impl Settings {
                 Section::Automations => self.automations_settings(cx),
                 Section::Accounts => self.accounts_settings(cx),
                 Section::Provider(i) => self.provider_page(i, cx),
-                Section::Hosts => div().flex().flex_col().gap(px(22.)).children(self.setting_groups(section, cx)).children(self.monitor_view(cx)),
+                Section::Hosts => self.machines_page(cx),
+                Section::Cloud => self.cloud_page(cx),
+                Section::Phone => self.phone_page(cx),
                 _ => div().flex().flex_col().gap(px(22.)).children(self.setting_groups(section, cx)),
             }
         } else {
@@ -1302,18 +1404,35 @@ impl Settings {
         };
         let actions = if searching { Vec::new() } else { self.page_actions(section, cx) };
         let advanced = (!searching).then(|| self.advanced_toggle(section, cx)).flatten();
-        let bar = drag_area(ui::page_bar())
-            .h(px(56.))
-            .px(px(22.))
-            .gap(px(12.))
-            .border_b(px(0.5))
-            .border_color(SEPARATOR)
-            .child(head)
-            .children(actions)
-            .children(advanced);
-        // The Hosts page's cards and process list need the room a dashboard does.
+        // The Machines table, cards and process list need the room a dashboard does: a 968px column. An account row needs its
+        // usage column, and the Projects table its columns.
         let wide = section == Section::Hosts && !searching;
-        let column = column.w_full().max_w(px(if wide { 960. } else { 704. })).px(px(32.)).pt(px(22.)).pb(px(96.)).flex().flex_col().gap(px(22.));
+        let width = match section {
+            _ if wide => 1032.,
+            Section::Accounts | Section::Projects if !searching => 836.,
+            _ => 704.,
+        };
+        let bar = drag_area(ui::page_bar()).h(px(56.)).border_b(px(0.5)).border_color(SEPARATOR);
+        let bar = if wide {
+            // Its title and Add machine line up with the table, 4px inside its edges, and its height puts the table 70px down.
+            let content = div()
+                .w_full()
+                .max_w(px(1032.))
+                .px(px(36.))
+                .flex()
+                .items_center()
+                .gap(px(12.))
+                .line_height(relative(1.45))
+                .child(head)
+                .children(actions)
+                .children(advanced);
+            bar.h_auto().px_0().pt(px(20.)).pb(px(12.)).justify_center().child(content)
+        } else {
+            bar.px(px(22.)).gap(px(12.)).child(head).children(actions).children(advanced)
+        };
+        let hero = (!searching && has_hero(section)).then(|| hero(section, self.subtitle(section).unwrap_or_default()));
+        let column = div().flex().flex_col().children(hero).child(column.w_full());
+        let column = column.w_full().max_w(px(width)).px(px(32.)).pt(px(if wide { 0. } else { 22. })).pb(px(96.)).flex().flex_col().gap(px(22.));
         ui::page(div())
             .when(self.side.washed, |d| d.rounded(px(crate::spaces::wash::CARD_RADIUS)))
             .relative()
@@ -1345,7 +1464,23 @@ impl Render for Settings {
         if matches!(self.section, Section::Projects | Section::Hosts) {
             self.sync_filter_hints(window, cx);
         }
-        self.settings_page(cx)
+        self.focused = window.focused(cx);
+        if self.section == Section::Accounts {
+            self.sync_accounts_hint(window, cx);
+        }
+        let page = self.settings_page(cx);
+        div().size_full().relative().child(page)
+    }
+}
+
+impl Settings {
+    /// The sheets open over Settings, which the desktop lays over the whole window so their dim covers the nav too.
+    pub(crate) fn modal(&mut self, page_left: f32, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+        // The desktop asks for these before Settings renders this frame.
+        self.focused = window.focused(cx);
+        let machine = self.machine_sheet((window.viewport_size().height.as_f32() * machines::SHEET_DROP, page_left), cx);
+        let sign_in = self.sign_in_sheet(cx).filter(|_| self.signing_in());
+        (machine.is_some() || sign_in.is_some()).then(|| div().absolute().inset_0().children(machine).children(sign_in).into_any_element())
     }
 }
 
@@ -1428,6 +1563,9 @@ impl Desktop {
         if section == Section::Accounts {
             self.refresh_accounts(cx);
         }
+        if matches!(section, Section::Cloud | Section::Phone | Section::Hosts) {
+            self.refresh_cloud_on_open(cx);
+        }
     }
 
     pub(crate) fn close_settings(&mut self, cx: &mut Context<Self>) {
@@ -1435,16 +1573,22 @@ impl Desktop {
         cx.notify();
     }
 
-    /// Esc closes the innermost layer: a menu, then a recording, then the search, then Settings.
+    /// Esc closes the innermost layer: a menu, then a recording, then the search, then the Projects filter, then Settings.
     pub(crate) fn escape_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.fleet.form.open {
-            return self.close_add_host(window, cx);
-        }
         match self.settings.read(cx).innermost(cx) {
             Layer::Menu => self.settings.update(cx, |s, cx| {
                 (s.menu, s.account_menu, s.swatch) = (None, None, None);
                 cx.notify();
             }),
+            Layer::Sheet => {
+                if !self.settings.update(cx, |s, cx| s.cancel_sign_in(cx)) {
+                    if self.fleet.form.open {
+                        self.close_add_host(window, cx);
+                    } else {
+                        self.close_edit_host(cx);
+                    }
+                }
+            }
             Layer::Recording => self.settings.update(cx, |s, cx| {
                 s.keyboard.stop();
                 cx.notify();
@@ -1453,6 +1597,7 @@ impl Desktop {
                 self.settings.update(cx, |s, cx| s.clear_search(window, cx));
                 window.focus(&self.root, cx);
             }
+            Layer::Filter => self.settings.update(cx, |s, cx| s.clear_project_filter(window, cx)),
             Layer::Settings => return self.close_settings(cx),
         }
         cx.notify();
@@ -1529,6 +1674,10 @@ impl Desktop {
             }
             SettingsEvent::Hosts(act) => self.on_hosts_act(act, window, cx),
             SettingsEvent::Accounts(act) => self.on_accounts_act(act, window, cx),
+            SettingsEvent::Cloud(verb) => self.cloud_ask(*verb, cx),
+            SettingsEvent::CloudRevoke(device) => self.cloud_revoke(device, cx),
+            SettingsEvent::ReconnectCloud(host) => self.reconnect_cloud(host, cx),
+            SettingsEvent::OpenUrl(url) => self.open_link(url, cx),
         }
     }
 
@@ -1546,7 +1695,6 @@ impl Desktop {
             HostsAct::ClosePassword => self.close_password(window, cx),
             HostsAct::SignInWithPassword => self.sign_in_with_password(window, cx),
             HostsAct::OpenAdd => self.open_add_host(None, window, cx),
-            HostsAct::Suggest(alias) => self.suggest_host(alias.clone(), window, cx),
             HostsAct::ClearKeyFile => {
                 self.fleet.form.key_file = None;
                 cx.notify();
@@ -1637,13 +1785,13 @@ mod tests {
     #[test]
     fn sections_follow_the_spec_order() {
         assert_eq!(Section::ALL.map(Section::label)[..6], ["General", "Appearance", "Notifications & Sounds", "Keyboard", "Privacy", "Agents"]);
-        assert_eq!(Section::ALL.len(), 17);
+        assert_eq!(Section::ALL.len(), 18);
     }
 
     #[test]
     fn the_nav_groups_sections_by_what_they_set() {
         let groups: Vec<_> = nav_groups().into_iter().map(|(g, s)| (g, s.len())).collect();
-        assert_eq!(groups, [("App", 5), ("Agents", 3), ("Machines", 2), ("Projects", 5), ("Git", 2)]);
+        assert_eq!(groups, [("App", 5), ("Agents", 3), ("Machines", 3), ("Projects", 5), ("Git", 2)]);
         let workspace = nav_groups().into_iter().find(|(g, _)| *g == "Projects").map(|(_, s)| s.into_iter().map(Section::label).collect::<Vec<_>>());
         assert_eq!(workspace.unwrap(), ["Projects", "Terminal", "Files & Editor", "Browser", "Sidebar & Inbox"]);
     }
@@ -1661,11 +1809,13 @@ mod tests {
     }
 
     #[test]
-    fn esc_closes_a_menu_then_a_recording_then_the_search_then_settings() {
-        assert_eq!(innermost(true, true, true), Layer::Menu);
-        assert_eq!(innermost(false, true, true), Layer::Recording);
-        assert_eq!(innermost(false, false, true), Layer::Search);
-        assert_eq!(innermost(false, false, false), Layer::Settings);
+    fn esc_closes_a_menu_then_a_sheet_then_a_recording_then_the_search_then_settings() {
+        assert_eq!(innermost(true, true, true, true, true), Layer::Menu);
+        assert_eq!(innermost(false, true, true, true, true), Layer::Sheet);
+        assert_eq!(innermost(false, false, true, true, true), Layer::Recording);
+        assert_eq!(innermost(false, false, false, true, true), Layer::Search);
+        assert_eq!(innermost(false, false, false, false, true), Layer::Filter);
+        assert_eq!(innermost(false, false, false, false, false), Layer::Settings);
     }
 
     #[test]

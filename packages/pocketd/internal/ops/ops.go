@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"log"
 	"net"
 	"net/http"
 	"os"
@@ -45,6 +46,10 @@ type Msg struct {
 	Devices   []devices.Device `json:"devices,omitempty"`
 	Pair      *pairing.Offer   `json:"pair,omitempty"`
 	Status    *Status          `json:"status,omitempty"`
+	// Cloud answers the cloud.* ops. cloud.login takes API, and Force to sign in over a live sign-in.
+	Cloud *Cloud `json:"cloud,omitempty"`
+	API   string `json:"api,omitempty"`
+	Force bool   `json:"force,omitempty"`
 	// Procs asks stats to list the processes too.
 	Procs bool           `json:"procs,omitempty"`
 	Stats *sysstat.Stats `json:"stats,omitempty"`
@@ -189,6 +194,11 @@ type Server struct {
 	// LaunchExit gets `pocketd hook exit` from a create's wrapper.
 	LaunchExit func(terminalID, phase string, status int)
 	ConfigSet  func(key, value string) error
+	// GitHubToken answers `pocketd git-credential`: the bots' GitHub App's token for a repository ("owner/name").
+	GitHubToken func(ctx context.Context, repo string) (string, error)
+	// BotSession is the session running in a Terminal, which says whether a PTY peer asking for a
+	// github-token is a Bot and which repository is its own; nil leaves every PTY peer refused.
+	BotSession func(terminalID string) peer.BotSession
 	// Upgrade execs pocketd's binary on disk. It returns only on failure;
 	// on success the caller sees the socket close.
 	Upgrade func() error
@@ -200,6 +210,9 @@ type Server struct {
 	Owners *owners.Store
 	// Accounts answers the accounts.* ops; nil refuses them.
 	Accounts func(ctx context.Context, m Msg) Msg
+	// Cloud answers the cloud.* ops; nil refuses them. It is called in the order the ops arrive, so a cancel can't
+	// overtake the login before it, and the func it returns does what may wait on the network.
+	Cloud func(m Msg) func(ctx context.Context) Msg
 	// SubagentWorktrees answers worktree.subagents; nil refuses it.
 	SubagentWorktrees func(path string) ([]Tree, error)
 }
@@ -209,6 +222,34 @@ func (s *Server) asking(id string) string {
 		return id
 	}
 	return ""
+}
+
+// botSession is the session running in the Terminal a PTY peer sits in; an empty one is no Bot.
+func (s *Server) botSession(terminalID string) peer.BotSession {
+	if s.BotSession == nil || terminalID == "" {
+		return peer.BotSession{}
+	}
+	return s.BotSession(terminalID)
+}
+
+// check refuses m unless who may run it, and logs a refused github-token, which is otherwise invisible:
+// git hides a credential helper's failure, so the bot that ran the push sees only "could not read
+// Username". The peer kind and the session id go in the log, never a token.
+func (s *Server) check(who peer.Principal, m Msg) *peer.Refusal {
+	r := s.allow(who, m)
+	if r != nil && m.Op == "github-token" {
+		log.Printf("ops: github-token for %q refused to a %s peer, session %q: %s", m.Text, who.Kind, who.Terminal, r.Message)
+	}
+	return r
+}
+
+// allow is the scope gate. github-token is the one op a PTY peer runs without the owner scope, and only
+// a Software house Bot's own terminal, for its own checkout's repository.
+func (s *Server) allow(who peer.Principal, m Msg) *peer.Refusal {
+	if m.Op == "github-token" && who.Kind == peer.PTY {
+		return peer.BotToken(who, m.Text, s.botSession(who.Terminal))
+	}
+	return who.Check("ops:"+m.Op, s.asking(m.ID), m.Text)
 }
 
 func (s *Server) Serve(ln net.Listener) error {
@@ -306,7 +347,7 @@ func (s *Server) handle(c *Conn, who peer.Principal) {
 			c.Send(Msg{Ev: "ok"})
 			continue
 		}
-		if r := who.Check("ops:"+m.Op, s.asking(m.ID), m.Text); r != nil {
+		if r := s.check(who, m); r != nil {
 			c.Send(refused(m.ID, r))
 			continue
 		}
@@ -383,6 +424,21 @@ func (s *Server) handle(c *Conn, who peer.Principal) {
 			}
 			c.Send(Msg{Ev: "ok"})
 			continue
+		case "github-token":
+			if s.GitHubToken == nil {
+				c.Send(Msg{Ev: "error", Error: "github tokens unsupported"})
+				continue
+			}
+			// Minting a token waits on GitHub.
+			go func() {
+				tok, err := s.GitHubToken(ctx, m.Text)
+				if err != nil {
+					c.Send(Msg{Ev: "error", Error: err.Error()})
+					return
+				}
+				c.Send(Msg{Ev: "github-token", Text: tok})
+			}()
+			continue
 		case "accounts", "accounts.usage", "accounts.signin", "accounts.rename", "accounts.default", "accounts.signout", "accounts.remove", "accounts.switch", "accounts.autoswitch":
 			if s.Accounts == nil {
 				c.Send(Msg{Ev: "error", Error: "accounts unsupported"})
@@ -390,6 +446,15 @@ func (s *Server) handle(c *Conn, who peer.Principal) {
 			}
 			// Usage and signing out wait on the network.
 			go func() { c.Send(s.Accounts(ctx, m)) }()
+			continue
+		case "cloud.status", "cloud.login", "cloud.logout", "cloud.cancel":
+			if s.Cloud == nil {
+				c.Send(Msg{Ev: "error", Error: "cloud unsupported"})
+				continue
+			}
+			// A login asks the api for its code first.
+			run := s.Cloud(m)
+			go func() { c.Send(run(ctx)) }()
 			continue
 		case "devices", "devices.rename", "devices.revoke":
 			c.Send(s.deviceOp(m))

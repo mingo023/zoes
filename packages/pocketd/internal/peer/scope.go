@@ -32,6 +32,21 @@ const (
 	MCP
 )
 
+// String names a Kind for a log line.
+func (k Kind) String() string {
+	switch k {
+	case Owner:
+		return "owner"
+	case Device:
+		return "device"
+	case PTY:
+		return "terminal"
+	case MCP:
+		return "mcp"
+	}
+	return "unidentified"
+}
+
 var (
 	OwnerScopes = []Scope{Observe, Drive, Approve, Spawn, Own}
 	PTYScopes   = []Scope{Observe}
@@ -60,6 +75,10 @@ func OwnerByToken(id string) Principal {
 // Delegated is the principal of an MCP token issued to terminal.
 func Delegated(terminal string) Principal {
 	return Principal{Kind: MCP, Terminal: terminal, Scopes: MCPScopes}
+}
+
+func CloudDesktop(device string) Principal {
+	return Principal{Kind: Owner, Device: device, Scopes: OwnerScopes}
 }
 
 func FromDevice(d devices.Device) Principal {

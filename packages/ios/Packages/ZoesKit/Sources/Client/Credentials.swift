@@ -12,16 +12,27 @@ public struct Credentials: Codable, Hashable, Sendable, Identifiable {
     public var clientId: String
     /// The Mac's `hello.ok` serverId, once it has answered a hello.
     public var serverId: String?
+    /// The machine's id in the cloud, once a hello has named it.
+    public var hostId: String?
+    /// The Mac's local-network addresses and their TLS key, from its last `hello.ok`.
+    public var lan: [String]?
+    public var pin: String?
 
     public var id: String { deviceId }
 
-    public init(host: String, deviceToken: String, deviceId: String, macName: String, clientId: String, serverId: String? = nil) {
+    public init(
+        host: String, deviceToken: String, deviceId: String, macName: String, clientId: String, serverId: String? = nil, hostId: String? = nil,
+        lan: [String]? = nil, pin: String? = nil
+    ) {
         self.host = host
         self.deviceToken = deviceToken
         self.deviceId = deviceId
         self.macName = macName
         self.clientId = clientId
         self.serverId = serverId
+        self.hostId = hostId
+        self.lan = lan
+        self.pin = pin
     }
 
     /// `ios-<ms base36>-<8 random>`.

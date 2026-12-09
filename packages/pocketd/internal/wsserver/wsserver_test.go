@@ -4,10 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"pocketd/internal/machine"
 	"reflect"
 	"strings"
 	"testing"
@@ -232,7 +234,7 @@ func TestASecondHelloCantSwitchDevices(t *testing.T) {
 func TestAVersionMismatchNamesTheOlderSide(t *testing.T) {
 	for _, c := range []struct{ hello, code, message string }{
 		{`{"type":"hello","id":"h","token":"tok","clientId":"c","protocolVersion":2}`, "client_too_old", "Update Pocket on this phone"},
-		{`{"type":"hello","id":"h","token":"tok","clientId":"c","protocolVersion":4,"protocol":{"min":4,"max":5}}`, "server_too_old", "Update Pocket on your Mac"},
+		{`{"type":"hello","id":"h","token":"tok","clientId":"c","protocolVersion":4,"protocol":{"min":4,"max":5}}`, "server_too_old", "Update Pocket on your " + machine.Word},
 	} {
 		_, _, p := setup(t)
 		p.send(c.hello)
@@ -259,6 +261,32 @@ func TestHelloOkNamesThePocketdVersion(t *testing.T) {
 	_, _, p := setup(t, func(s *Server) { s.Version = "0.1.0" })
 	p.send(`{"type":"hello","id":"h","token":"tok","clientId":"c","protocolVersion":3}`)
 	if m := p.recv(); m["type"] != "hello.ok" || m["version"] != "0.1.0" {
+		t.Fatalf("%v", m)
+	}
+}
+
+func TestHelloOkNamesTheHostID(t *testing.T) {
+	_, _, p := setup(t, func(s *Server) { s.HostID = "9f86d081884c7d659a2feaa0c55ad015" })
+	p.send(`{"type":"hello","id":"h","token":"tok","clientId":"c","protocolVersion":3}`)
+	if m := p.recv(); m["type"] != "hello.ok" || m["hostId"] != "9f86d081884c7d659a2feaa0c55ad015" {
+		t.Fatalf("%v", m)
+	}
+}
+
+func TestHelloOkNamesTheLANAddressesAndTheirPin(t *testing.T) {
+	_, _, p := setup(t, func(s *Server) {
+		s.LAN, s.Pin = func() []string { return []string{"192.168.1.20:4517"} }, "pin"
+	})
+	p.send(`{"type":"hello","id":"h","token":"tok","clientId":"c","protocolVersion":3}`)
+	if m := p.recv(); m["type"] != "hello.ok" || fmt.Sprint(m["lan"]) != "[192.168.1.20:4517]" || m["pin"] != "pin" {
+		t.Fatalf("%v", m)
+	}
+}
+
+func TestHelloOkLeavesOutThePinWithNoLANAddress(t *testing.T) {
+	_, _, p := setup(t, func(s *Server) { s.LAN, s.Pin = func() []string { return nil }, "pin" })
+	p.send(`{"type":"hello","id":"h","token":"tok","clientId":"c","protocolVersion":3}`)
+	if m := p.recv(); m["type"] != "hello.ok" || m["lan"] != nil || m["pin"] != nil {
 		t.Fatalf("%v", m)
 	}
 }
@@ -349,6 +377,99 @@ func TestPinningAnAgentTellsEveryPhone(t *testing.T) {
 	}
 	if a, _ := reg.Get("a1"); !a.Summary().Pinned {
 		t.Fatal("the agent is not pinned")
+	}
+}
+
+const remoteTestURL = "https://claude.ai/code/session_fixture"
+
+type remoteTestDriver struct {
+	fakeDriver
+	refuse bool
+}
+
+func (d *remoteTestDriver) RemoteControl(enabled bool) (string, error) {
+	if d.refuse && !enabled {
+		return "", errors.New("Remote Control refused")
+	}
+	if enabled {
+		return remoteTestURL, nil
+	}
+	return "", nil
+}
+
+func TestRemoteControlPublishesTheLinkAndKeepsTheDirectReply(t *testing.T) {
+	for _, tc := range []struct {
+		name                      string
+		enabled, refuse, detached bool
+		before, after, message    string
+	}{
+		{"on", true, false, false, "", remoteTestURL, ""},
+		{"off", false, false, false, remoteTestURL, "", ""},
+		{"refused", false, true, false, remoteTestURL, remoteTestURL, "Remote Control refused"},
+		{"detached", true, false, true, "", "", "This session isn't running"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			reg, _, requester := setup(t)
+			a, _ := reg.Get("a1")
+			a.SetDriver(&remoteTestDriver{refuse: tc.refuse})
+			if tc.before != "" {
+				if _, err := a.RemoteControl(true); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if tc.detached {
+				a.SetAttached(false)
+			}
+			requester.hello()
+
+			connect := func(want string) *phone {
+				t.Helper()
+				ws, _, err := requester.dial(nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				p := &phone{t: t, ws: ws, url: requester.url}
+				p.send(`{"type":"hello","id":"h","token":"tok","clientId":"observer","protocolVersion":3}`)
+				if m := p.recv(); m["type"] != "hello.ok" {
+					t.Fatalf("hello: %v", m)
+				}
+				m := p.recv()
+				if m["type"] != "agent.list" {
+					t.Fatalf("list: %v", m)
+				}
+				summary := m["agents"].([]any)[0].(map[string]any)
+				if got, _ := summary["remoteUrl"].(string); got != want {
+					t.Fatalf("list: got %v, want remoteUrl %q", summary, want)
+				}
+				return p
+			}
+			observer := connect(tc.before)
+			requester.send(fmt.Sprintf(`{"type":"agent.remote_control","id":"r1","agentId":"a1","enabled":%t}`, tc.enabled))
+			reply := requester.recv()
+			if reply["type"] == "agent.update" {
+				reply = requester.recv()
+			}
+			if reply["id"] != "r1" {
+				t.Fatalf("reply: %v", reply)
+			}
+			if tc.message != "" {
+				if reply["type"] != "error" || reply["message"] != tc.message {
+					t.Fatalf("reply: %v", reply)
+				}
+			} else {
+				if got, _ := reply["url"].(string); reply["type"] != "agent.remote_control" || reply["agentId"] != "a1" || got != tc.after {
+					t.Fatalf("reply: %v", reply)
+				}
+				m := observer.recv()
+				if m["type"] != "agent.update" {
+					t.Fatalf("update: %v", m)
+				}
+				if got, _ := m["agent"].(map[string]any)["remoteUrl"].(string); got != tc.after {
+					t.Fatalf("update: got %v, want remoteUrl %q", m, tc.after)
+				}
+			}
+			connect(tc.after)
+		})
 	}
 }
 

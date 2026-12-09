@@ -1,5 +1,5 @@
 use super::{Section, Settings, SettingsEvent, catalog, focus_ring, nav_groups};
-use crate::desktop::chrome::{HEADER, drag_area};
+use crate::desktop::chrome::{HAS_LIGHTS, HEADER, drag_area};
 use gpui_kit::component::input::Input;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -17,7 +17,7 @@ fn next_item(key: &str, at: usize, count: usize) -> Option<usize> {
 impl Settings {
     pub(crate) fn nav(&self, width: f32, cx: &mut Context<Self>) -> Div {
         let words = self.query(cx);
-        let hits = catalog::search(&words, &self.store, &self.live);
+        let hits = catalog::search(&words, &self.store, &self.live, &self.cloud);
         let searching = !words.is_empty();
         let groups = nav_groups().into_iter().map(|(title, sections)| {
             let items = sections.into_iter().map(|s| {
@@ -101,8 +101,14 @@ impl Settings {
             .h_full()
             .flex()
             .flex_col()
-            .child(drag_area(div()).h(px(HEADER)).flex_none())
-            .child(div().flex_none().px(px(10.)).pb(px(8.)).child(back))
+            // The title bar's stretch above it is the traffic lights'; without them, Back sits in it.
+            .map(|d| {
+                if HAS_LIGHTS {
+                    d.child(drag_area(div()).h(px(HEADER)).flex_none()).child(div().flex_none().px(px(10.)).pb(px(8.)).child(back))
+                } else {
+                    d.child(drag_area(div()).h(px(HEADER)).flex_none().px(px(10.)).flex().items_center().child(div().flex_1().child(back)))
+                }
+            })
             .child(div().flex_none().px(px(12.)).pb(px(6.)).child(search))
             .child(div().relative().flex_1().min_h_0().child(list).when(!washed, |d| d.child(fade(true)).child(fade(false))))
     }

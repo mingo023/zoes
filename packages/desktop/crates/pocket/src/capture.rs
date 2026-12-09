@@ -10,7 +10,7 @@ use crate::explorer::menu::{Arrow, TreeMenu};
 use crate::explorer::toast::Notice;
 use crate::git_ui::diff::At;
 use crate::git_ui::graph::Graph;
-use crate::git_ui::pull_request::PrTab;
+use crate::git_ui::pull_request::PrView;
 use crate::modals::new_session::picker::Picker;
 use crate::settings::Section;
 use crate::sidebar::header::HeaderMenu;
@@ -20,7 +20,7 @@ use crate::updates::Update;
 use agents::providers;
 use chat::{Block, Command, Row, ToolKind};
 use git::Kind;
-use git::github::{Check, Checks, Comment, Label, Mergeable, Note, Outcome, Pr, PrCommit, PrFile, PrState, Review, Submitted, Thread};
+use git::github::{Check, Checks, Comment, Label, Mergeable, Note, Outcome, Pr, PrCommit, PrState, Review, Submitted, Thread};
 use gpui_kit::component::Root;
 use gpui_kit::*;
 use serde_json::json;
@@ -42,22 +42,40 @@ const RICH: &str = "Plan for the **parser** fix, see https://docs.rs/nom and [th
 const RICH_SENT: &str = "Fix the **parser**, see [the notes](https://example.com/notes)\n- [x] read `lexer.rs`\n```rust\nfn quiet() {}\n```";
 const RICH_FILE: &str = "/repo/docs/Parser notes.pdf";
 
-const STEPS: [(&str, Step); 357] = [
+/// The team `.ui-review/fixture/fixture.ts` runs on app-android with FIXTURE_BOTS.
+const BOTS_TEAM: &str = "team-android";
+
+const STEPS: [(&str, Step); 430] = [
     ("session", session),
     ("chat", chat_session),
     ("delegate", |d, window, cx| {
         chat_session(d, window, cx);
         fixture(d, "delegate");
     }),
-    ("delegate-panel", |d, _, cx| {
+    ("delegate-panel", |d, window, cx| {
         if let Some(agent) = d.session().map(str::to_string) {
-            d.delegated_set_open(&agent, true, cx);
+            d.delegated_set_open(&agent, true, window, cx);
         }
     }),
-    ("delegate-capsule", |d, _, cx| {
+    ("delegate-capsule", |d, window, cx| {
         if let Some(agent) = d.session().map(str::to_string) {
-            d.delegated_set_open(&agent, false, cx);
+            d.delegated_set_open(&agent, false, window, cx);
         }
+    }),
+    ("conversation-list", |d, window, cx| {
+        if let Some(agent) = d.session().map(str::to_string) {
+            d.capture_delegated_list(&agent, "", window, cx);
+        }
+    }),
+    ("conversation-search", |d, window, cx| {
+        if let Some(agent) = d.session().map(str::to_string) {
+            d.capture_delegated_list(&agent, "failed", window, cx);
+        }
+    }),
+    ("conversation-child", |d, window, cx| {
+        let Some(parent) = d.session() else { return };
+        let Some(child) = d.agents.delegations.of(parent).iter().find(|task| task.phase() == agents::delegations::Phase::Asking) else { return };
+        d.delegated_open(&child.child_id.clone(), window, cx);
     }),
     ("delegate-push-mid", |d, window, cx| {
         let Some(child) = d.agents.list.iter().find(|a| crate::status::is_child(a)).map(|a| a.id.clone()) else { return };
@@ -70,10 +88,10 @@ const STEPS: [(&str, Step); 357] = [
         }
     }),
     ("reduce-motion", |_, _, cx| cx.set_reduce_motion(true)),
-    ("delegate-solid", |d, _, cx| {
+    ("delegate-solid", |d, window, cx| {
         cx.set_global(crate::desktop::ReduceTransparency(true));
         if let Some(agent) = d.session().map(str::to_string) {
-            d.delegated_set_open(&agent, true, cx);
+            d.delegated_set_open(&agent, true, window, cx);
         }
     }),
     ("compose", |d, window, cx| d.new_session(Some("Fix the flaky parser test".into()), true, window, cx)),
@@ -667,6 +685,25 @@ const STEPS: [(&str, Step); 357] = [
         });
     }),
     ("automations-webhook-editor", |d, window, cx| d.edit_automation(Some("au5"), window, cx)),
+    ("bots", |d, window, cx| d.open_bots(window, cx)),
+    // FIXTURE_BOTS's team on app-android: its PM waits on the user and two hired Bots are at work.
+    ("bots-menu", |d, _, cx| {
+        let menu = crate::bots::Menu::Team(BOTS_TEAM.into());
+        d.bots.update(cx, |b, cx| b.set_menu(Some(menu), cx));
+    }),
+    ("bots-delete", |d, _, cx| d.ask(Confirm::DeleteTeam(BOTS_TEAM.into()), cx)),
+    ("bots-create", |d, _, cx| d.bots.update(cx, |b, cx| b.set_menu(Some(crate::bots::Menu::Create), cx))),
+    // The sidebar's Sessions panel, where a Bot's session row names the Bot beside its agent's logo.
+    ("sessions-panel", |d, _, cx| {
+        d.side = Side::Sessions;
+        d.sidebar.update(cx, |s, cx| s.set_panel_open(true, cx));
+    }),
+    // FIXTURE_BOTS's second team: app-ios's PM, on the Local worktree it shares with a plain session waiting on the user.
+    ("bots-pm-b", |d, window, cx| d.focus_agent("ios-pm", window, cx)),
+    // The Dev app-android's PM hired: a delegated session, so it opens inside its PM's chat and has no sidebar row.
+    ("bots-dev", |d, window, cx| d.delegated_open("fix-dev", window, cx)),
+    // A plain session waiting on the user, alone on app-ios's Local worktree: the Sessions panel's rows without a Bot.
+    ("focus-ios", |d, window, cx| d.focus_agent("ios", window, cx)),
     ("settings", |d, window, cx| d.open_settings(&crate::actions::OpenSettings, window, cx)),
     ("settings-appearance", |d, _, cx| d.settings.update(cx, |s, cx| s.set_section(Section::Appearance, cx))),
     ("settings-notifications", |d, _, cx| d.settings.update(cx, |s, cx| s.set_section(Section::Notifications, cx))),
@@ -675,6 +712,31 @@ const STEPS: [(&str, Step); 357] = [
     ("settings-agents", |d, _, cx| d.settings.update(cx, |s, cx| s.set_section(Section::Agents, cx))),
     ("settings-automations", |d, _, cx| d.settings.update(cx, |s, cx| s.set_section(Section::Automations, cx))),
     ("settings-phone", |d, _, cx| d.settings.update(cx, |s, cx| s.set_section(Section::Phone, cx))),
+    ("settings-cloud", |d, _, cx| {
+        d.settings.update(cx, |s, cx| s.set_section(Section::Cloud, cx));
+        d.refresh_cloud_on_open(cx);
+    }),
+    ("cloud-sign-in", |d, _, cx| d.cloud_ask(agents::cloud::Verb::Login, cx)),
+    ("gate-github", |d, _, cx| d.pick_provider(crate::sign_in::Provider::GitHub, cx)),
+    ("gate-failed", |d, _, cx| {
+        d.settings.update(cx, |s, _| s.sign_in.attempt = crate::sign_in::Attempt::Failed { provider: Some(crate::sign_in::Provider::GitHub), reason: None });
+        cx.notify();
+    }),
+    ("cloud-delete-confirm", |d, _, cx| d.ask(crate::desktop::chrome::Confirm::DeleteCloudAccount("lena-okafor".into()), cx)),
+    ("cloud-notice-again", |d, _, cx| {
+        d.store.cloud_notice_at = None;
+        d.refresh_cloud_on_open(cx);
+    }),
+    ("design-phones", |d, _, cx| {
+        let device = daemon::Device {
+            id: "p1".into(),
+            name: "Work iPhone".into(),
+            platform: "iOS 17.6".into(),
+            last_seen_at: crate::util::now_ms() - 48 * 3_600_000,
+            legacy: false,
+        };
+        d.settings.update(cx, |s, _| s.host.devices = Some(vec![device]));
+    }),
     ("settings-hosts", |d, _, cx| d.settings.update(cx, |s, cx| s.set_section(Section::Hosts, cx))),
     ("hosts-pick-devbox", |d, _, cx| d.settings.update(cx, |s, cx| s.capture_pick_host("devbox", cx))),
     ("settings-scroll-end", |d, _, cx| d.settings.update(cx, |s, cx| s.capture_scroll_end(cx))),
@@ -687,6 +749,66 @@ const STEPS: [(&str, Step); 357] = [
         }
     }),
     ("wait", |_, _, _| {}),
+    // The design's account machines as this Mac's links would show them; the fixture's addresses aren't dialled.
+    ("cloud-machines", |d, _, cx| {
+        let plan = &mut d.fleet.cloud.plan;
+        plan.this_mac("fixture".into());
+        let up = |n: u8| agents::direct::Reach::Connected { address: format!("100.64.0.{n}:4518") };
+        for (host, reach, sessions) in [("studio", up(9), 3), ("imac", up(12), 2), ("devbox2", up(20), 1)] {
+            plan.reach(host, reach);
+            plan.sessions(host, (0..sessions).map(|i| format!("{host}-{i}")));
+        }
+        plan.reach("office", agents::direct::Reach::Unreachable("Can't reach 100.64.0.14:4518".into()));
+        cx.notify();
+    }),
+    // The Machines design's a1-free, reached on the network with no sessions open.
+    ("machines-cloud", |d, _, cx| {
+        let plan = &mut d.fleet.cloud.plan;
+        plan.this_mac("fixture".into());
+        plan.reach("a1", agents::direct::Reach::Connected { address: "100.64.0.30:4518".into() });
+        plan.sessions("a1", std::iter::empty());
+        cx.notify();
+    }),
+    ("machines-pick-m1", |d, _, cx| d.settings.update(cx, |s, cx| s.capture_pick_host("m1", cx))),
+    ("machines-pick-linux", |d, _, cx| d.settings.update(cx, |s, cx| s.capture_pick_host("linux", cx))),
+    ("machines-pick-pc", |d, _, cx| d.settings.update(cx, |s, cx| s.capture_pick_host("pc", cx))),
+    ("machines-menu-m1", |d, _, cx| capture_menu(d, "m1", cx)),
+    ("machines-menu-pc", |d, _, cx| capture_menu(d, "pc", cx)),
+    ("machines-menu-a1", |d, _, cx| capture_menu(d, "cloud:a1", cx)),
+    ("machines-pc-timeout", |d, _, cx| capture_link(d, "pc", agents::hosts::Link::Retrying(agents::hosts::Failure::TimedOut), cx)),
+    ("machines-pc-auth", |d, _, cx| capture_link(d, "pc", agents::hosts::Link::Failed(agents::hosts::Failure::Auth), cx)),
+    ("machines-pc-password", |d, window, cx| d.open_password("pc".into(), window, cx)),
+    ("machines-pc-wrong", |d, _, cx| d.sign_in("pc".into(), "wrong".into(), cx)),
+    ("machines-pc-signing", |d, _, _| d.fleet.password.signing_in = true),
+    ("machines-add", |d, _, _| d.fleet.form.open = true),
+    ("machines-add-error", |d, _, _| d.fleet.form.error = Some("Enter the host\u{2019}s address or name".into())),
+    ("machines-add-key", |d, _, _| d.fleet.form.key_file = Some("~/.ssh/id_ed25519".into())),
+    ("machines-edit-m1", |d, window, cx| d.open_edit_host("m1", window, cx)),
+    ("machines-remove-m1", |d, _, cx| d.ask(Confirm::RemoveHost { id: "m1".into(), name: "M1".into(), uninstall: false }, cx)),
+    ("machines-update-m1", |d, _, cx| d.ask(Confirm::UpdateHost { id: "m1".into(), name: "M1".into(), windows: false }, cx)),
+    ("machines-updating-m1", |d, window, cx| capture_progress(d, "m1", true, &[agents::hosts::Progress::Step(agents::hosts::Step::Detect)], window, cx)),
+    ("machines-updated-m1", |d, window, cx| capture_progress(d, "m1", true, &[agents::hosts::Progress::Done], window, cx)),
+    ("machines-update-failed-m1", |d, window, cx| {
+        capture_progress(d, "m1", true, &[agents::hosts::Progress::Error("pocketd didn\u{2019}t answer after starting".into())], window, cx)
+    }),
+    ("machines-add-host", |d, window, cx| {
+        d.fleet.form.address.update(cx, |f, cx| f.set_value("10.0.4.12", window, cx));
+        d.add_host(cx);
+    }),
+    // The capture settles longer than the flash lasts, so this dates it ahead to keep it lit for the shot.
+    ("machines-flash-new", |d, _, _| {
+        if let Some((_, at)) = &mut d.fleet.added {
+            *at = std::time::Instant::now() + Duration::from_secs(10);
+        }
+    }),
+    ("machines-installed-new", |d, window, cx| capture_progress(d, "10-0-4-12", false, &[agents::hosts::Progress::Done], window, cx)),
+    ("machines-installed-pc", |d, window, cx| capture_progress(d, "pc", false, &[agents::hosts::Progress::Done], window, cx)),
+    ("cloud-machine-menu", |d, _, cx| {
+        d.settings.update(cx, |s, cx| {
+            s.projects.host_menu = Some("cloud:office".into());
+            s.set_menu(Some("host-actions"), cx);
+        })
+    }),
     ("vm-install", |d, _, cx| {
         if let Some(id) = d.fleet.hosts.list.first().map(|h| h.id.clone()) {
             d.install_host(&id, false, cx);
@@ -694,12 +816,12 @@ const STEPS: [(&str, Step); 357] = [
     }),
     ("vm-update", |d, _, cx| {
         if let Some(h) = d.fleet.hosts.list.first() {
-            d.ask(Confirm::UpdateHost { id: h.id.clone(), name: h.name.clone(), windows: false }, cx);
+            d.ask(Confirm::UpdateHost { id: h.id.clone(), name: h.name.clone(), windows: h.windows }, cx);
         }
     }),
     ("vm-remove", |d, _, cx| {
         if let Some(h) = d.fleet.hosts.list.first() {
-            d.ask(Confirm::RemoveHost { id: h.id.clone(), name: h.name.clone() }, cx);
+            d.ask(Confirm::RemoveHost { id: h.id.clone(), name: h.name.clone(), uninstall: false }, cx);
         }
     }),
     ("vm-uninstall", |d, _, cx| {
@@ -803,7 +925,7 @@ const STEPS: [(&str, Step); 357] = [
     ("hosts-password", |d, window, cx| d.open_password("10-0-4-12".into(), window, cx)),
     ("hosts-wrong-password", |d, _, cx| d.sign_in("10-0-4-12".into(), "wrong".into(), cx)),
     ("hosts-install", |d, _, cx| d.install_host("10-0-4-12", false, cx)),
-    // The Hosts page with each host's space colour and Open; and an install that has finished.
+    // The Machines page with each host's space colour and Open; and an install that has finished.
     ("hosts-spaces", |d, _, cx| d.settings.update(cx, |s, cx| s.set_section(Section::Hosts, cx))),
     ("hosts-installed", |d, window, cx| {
         d.settings.update(cx, |s, cx| s.set_section(Section::Hosts, cx));
@@ -816,10 +938,9 @@ const STEPS: [(&str, Step); 357] = [
         }
     }),
     ("host-link-add", |d, window, cx| d.link_host("vps".into(), window, cx)),
-    ("hosts-pick", |d, window, cx| d.suggest_host("devbox".into(), window, cx)),
     ("hosts-remove", |d, _, cx| {
         let name = "devbox".to_string();
-        d.ask(Confirm::RemoveHost { id: name.clone(), name }, cx);
+        d.ask(Confirm::RemoveHost { id: name.clone(), name, uninstall: false }, cx);
     }),
     ("settings-sidebar", |d, _, cx| d.settings.update(cx, |s, cx| s.set_section(Section::Sidebar, cx))),
     ("settings-terminal", |d, _, cx| d.settings.update(cx, |s, cx| s.set_section(Section::Terminal, cx))),
@@ -833,6 +954,22 @@ const STEPS: [(&str, Step); 357] = [
     ("settings-diff", |d, _, cx| d.settings.update(cx, |s, cx| s.set_section(Section::Diff, cx))),
     ("settings-accounts", |d, _, cx| d.settings.update(cx, |s, cx| s.set_section(Section::Accounts, cx))),
     ("accounts-sample", |d, _, _| _ = d.accounts.lists.insert(None, accounts_sample())),
+    ("accounts-design", |d, _, _| {
+        let (mac, devbox) = accounts_design();
+        d.accounts.lists.insert(None, mac);
+        d.accounts.lists.insert(Some("devbox".into()), devbox);
+        d.accounts.auto_switch.extend([(None, true), (Some("devbox".into()), true)]);
+        d.accounts.checked_at = crate::util::now_ms();
+    }),
+    ("accounts-all", |d, _, cx| {
+        d.settings.update(cx, |s, cx| {
+            s.accounts_view.scope = crate::settings::accounts::Scope::All;
+            cx.notify();
+        })
+    }),
+    ("accounts-add-menu", |d, _, cx| d.settings.update(cx, |s, cx| s.set_menu(Some(crate::settings::accounts::ADD_MENU), cx))),
+    ("accounts-machine-menu", |d, _, cx| d.settings.update(cx, |s, cx| s.set_menu(Some(crate::settings::accounts::MACHINE_MENU), cx))),
+    ("accounts-search", |d, window, cx| d.settings.update(cx, |s, cx| s.accounts_view.filter.update(cx, |f, cx| f.set_value("ops", window, cx)))),
     ("account-signin", |d, window, cx| {
         let id = "fx-signin".to_string();
         let mut term = term::Term::new(100, 30);
@@ -935,6 +1072,47 @@ const STEPS: [(&str, Step); 357] = [
         if let Some(asked) = d.models.ask("hermes") {
             d.models.answer("hermes", asked, Err("Authentication required".into()));
         }
+    }),
+    // The sidebar's agent cards: none installed, installs running and failed, then updates behind and running.
+    ("agents-none", |d, _, cx| {
+        d.agents.providers = providers::IDS.map(|id| providers::ProviderInfo { id: id.into(), ..Default::default() }).to_vec();
+        d.agents.list.clear();
+        d.sync_agent_cli(true, cx);
+    }),
+    ("agents-installing", |d, _, cx| {
+        d.sidebar.read(cx).agent_cli.clone().update(cx, |a, _| {
+            crate::agent_cli::set(&mut a.installs, "claude", crate::agent_cli::Job::Running);
+            crate::agent_cli::set(
+                &mut a.installs,
+                "codex",
+                crate::agent_cli::Job::Failed("$ curl -fsSL https://chatgpt.com/codex/install.sh | sh\ncurl: (6) Could not resolve host: chatgpt.com".into()),
+            );
+        });
+    }),
+    ("agents-set", |d, _, cx| {
+        d.sidebar.read(cx).agent_cli.clone().update(cx, |a, _| crate::agent_cli::set(&mut a.installs, "claude", crate::agent_cli::Job::Finding(String::new())));
+        for p in d.agents.providers.iter_mut() {
+            p.available = p.id == "claude";
+        }
+        d.sync_agent_cli(true, cx);
+    }),
+    ("agents-behind", |d, _, cx| {
+        let behind = |id, have, latest, command: &str| crate::agent_cli::Behind { id, have, latest, command: command.into() };
+        d.sidebar.read(cx).agent_cli.clone().update(cx, |a, _| {
+            a.behind = vec![
+                behind("claude", (2, 0, 14), (2, 0, 22), "claude update"),
+                behind("codex", (0, 46, 0), (0, 47, 1), "npm install -g @openai/codex@latest"),
+                behind("opencode", (1, 2, 0), (1, 3, 4), "opencode upgrade"),
+            ];
+        });
+    }),
+    ("agents-updates-open", |d, _, cx| d.sidebar.read(cx).agent_cli.clone().update(cx, |a, _| a.open = true)),
+    ("agents-updating", |d, _, cx| {
+        d.sidebar.read(cx).agent_cli.clone().update(cx, |a, _| {
+            crate::agent_cli::set(&mut a.updates, "claude", crate::agent_cli::Job::Done);
+            crate::agent_cli::set(&mut a.updates, "codex", crate::agent_cli::Job::Running);
+            crate::agent_cli::set(&mut a.updates, "opencode", crate::agent_cli::Job::Failed("$ opencode upgrade\nerror: permission denied".into()));
+        });
     }),
     ("agents-here", |d, _, _| {
         for p in d.agents.providers.iter_mut() {
@@ -1127,14 +1305,14 @@ const STEPS: [(&str, Step); 357] = [
     }),
     ("code-font-menu", |d, _, cx| d.settings.update(cx, |s, cx| s.set_menu(Some("code-font"), cx))),
     ("settings-menu", |d, _, cx| d.settings.update(cx, |s, cx| s.set_menu(Some("close-window"), cx))),
-    ("settings-projects-fold", |d, _, cx| {
-        d.settings.update(cx, |s, cx| {
-            s.projects.toggle(None);
-            cx.notify();
-        })
-    }),
+    ("settings-projects-all", |d, _, cx| d.settings.update(cx, |s, cx| s.set_scope(crate::settings::projects::Scope::All, cx))),
+    ("settings-projects-offline", |d, _, cx| d.settings.update(cx, |s, cx| s.set_scope(crate::settings::projects::Scope::On(Some("10-0-4-12".into())), cx))),
+    ("settings-projects-scope-menu", |d, _, cx| d.settings.update(cx, |s, cx| s.set_menu(Some("projects-scope"), cx))),
     ("settings-projects-filter", |d, window, cx| {
         d.settings.update(cx, |s, cx| s.projects.filter.update(cx, |f, cx| f.set_value("ios", window, cx)));
+    }),
+    ("settings-projects-filter-none", |d, window, cx| {
+        d.settings.update(cx, |s, cx| s.projects.filter.update(cx, |f, cx| f.set_value("zzz", window, cx)));
     }),
     ("settings-projects-add-menu", |d, _, cx| d.settings.update(cx, |s, cx| s.set_menu(Some("add-project"), cx))),
     ("settings-hosts-menu", |d, _, cx| {
@@ -1260,7 +1438,6 @@ const STEPS: [(&str, Step); 357] = [
             at: ago(mins),
         };
         let commit = |oid: &str, subject: &str, mins: u64| PrCommit { oid: oid.into(), subject: subject.into(), author: "minhngo".into(), at: ago(mins) };
-        let file = |path: &str, additions: u32, deletions: u32| PrFile { path: path.into(), additions, deletions };
         let run = |name: &str, outcome: Outcome| Check { name: name.into(), outcome, url: "https://github.com/acme/app/actions/runs/1".into() };
         let pr = Pr {
             number: 128,
@@ -1286,7 +1463,6 @@ const STEPS: [(&str, Step); 357] = [
             additions: 42,
             deletions: 17,
             commits: vec![commit("a1b2c3d4e5", "Reveal the terminal once the session restores", 170), commit("b2c3d4e5f6", "Drop the fixed reveal timeout", 12)],
-            files: vec![file("hooks/use-restore-preview.ts", 30, 12), file("components/terminal-pane.tsx", 12, 5)],
             notes: vec![Note { id: "c1".into(), author: "linh".into(), body: "Does this also cover a session restored from another machine?".into(), at: ago(60), url: "https://github.com/acme/app/pull/128#issuecomment-1".into() }],
             submitted: vec![review("r1", "linh", Review::None, "", 90), review("r2", "hoang", Review::ChangesRequested, "Close, but the first frame is still stale on a cold start.", 40)],
             ..Pr::default()
@@ -1316,6 +1492,37 @@ const STEPS: [(&str, Step); 357] = [
             });
             t.comments.splice(1..1, said);
         }
+        let now = Instant::now();
+        d.prs.start(&tree, now);
+        d.prs.apply(tree, now, Ok(Some(pr)), now);
+    }),
+    ("pr-images", |d, _, cx| {
+        let Some((tree, pr)) = d.shown_pr(cx) else { return };
+        let mut pr = pr.clone();
+        let dir = d.store.home().join("pr-images");
+        let shots = [("restored-session", 1600, 1000, [64u8, 110, 190]), ("cold-start", 900, 1400, [190, 96, 70])];
+        let mut saved = Vec::new();
+        for (name, w, h, [r, g, b]) in shots {
+            let path = dir.join(format!("{name}.png"));
+            let picture = image::RgbImage::from_fn(w, h, |x, y| {
+                let line = x % 100 < 3 || y % 100 < 3;
+                let shade = |c: u8| if line { 245 } else { (c as u32 * (w + h - x - y) / (w + h)) as u8 + 30 };
+                image::Rgb([shade(r), shade(g), shade(b)])
+            });
+            if std::fs::create_dir_all(&dir).is_err() || picture.save(&path).is_err() {
+                return;
+            }
+            let url = format!("https://github.com/user-attachments/assets/{name}.png");
+            saved.push((url, crate::git_ui::pull_request::Saved { path: path.clone(), still: path, size: (w as f32, h as f32), gif: false }));
+        }
+        let links: Vec<String> = saved.iter().map(|(url, _)| format!("![{}]({url})", url.rsplit('/').next().unwrap_or_default())).collect();
+        pr.body = format!("## Screenshots\n{}\n<img alt=\"CI badge\" src=\"https://img.shields.io/badge/ci-green.svg\">\n\n{}", links.join("\n"), pr.body);
+        d.pr.update(cx, |p, cx| {
+            for (url, s) in saved {
+                p.images.insert(url, s);
+            }
+            p.fetch_images(&pr, dir, cx);
+        });
         let now = Instant::now();
         d.prs.start(&tree, now);
         d.prs.apply(tree, now, Ok(Some(pr)), now);
@@ -1353,6 +1560,13 @@ const STEPS: [(&str, Step); 357] = [
     }),
     ("pr-merged", |d, _, cx| reshape_shown_pr(d, cx, |pr| pr.state = PrState::Merged)),
     ("pr-draft", |d, _, cx| reshape_shown_pr(d, cx, |pr| pr.draft = true)),
+    ("pr-long-names", |d, _, cx| {
+        reshape_shown_pr(d, cx, |pr| {
+            pr.author = "maplewood-dev-01".into();
+            pr.url = "https://github.com/acme/payments-service/pull/34".into();
+        })
+    }),
+    ("panel-narrowest", |d, _, _| d.widths[crate::desktop::chrome::Column::Sessions as usize] = Some(crate::sidebar::panel::MIN)),
     ("pr-conflict", |d, _, cx| reshape_shown_pr(d, cx, |pr| pr.mergeable = Mergeable::Conflicting)),
     ("pr-none", |d, _, cx| {
         let Some(tree) = d.cwd(cx) else { return };
@@ -1360,22 +1574,61 @@ const STEPS: [(&str, Step); 357] = [
         d.prs.start(&tree, now);
         d.prs.apply(tree, now, Ok(None), now);
     }),
+    ("pr-unavailable", |d, _, cx| {
+        let tree = d.cwd(cx).expect("PR fallback requires a worktree");
+        let now = Instant::now();
+        d.prs.forget(&tree);
+        d.prs.start(&tree, now);
+        d.prs.apply(tree, now, Err(git::github::GhProblem::Failed), now);
+        d.store.git.ai = false;
+    }),
+    ("pr-assert-composer", |d, _, cx| {
+        let pr = d.pr.read(cx);
+        assert_eq!(pr.composing, d.cwd(cx));
+        assert!(pr.frame.branch.as_ref().is_some_and(|branch| branch.base.is_some()));
+    }),
     ("pr-side", |d, _, cx| d.show_pr_side(cx)),
+    ("pr-assert-main", |d, _, cx| assert_eq!(d.pr.read(cx).track.view, PrView::Main)),
+    ("selection-chat-only", |_, window, cx| {
+        let selected = gpui_kit::base::TextSelection::selected_text(window, cx);
+        assert!(!selected.is_empty(), "the drag must select chat text");
+        assert!(!selected.contains("first frame") && !selected.contains("Testing"), "chat selection includes PR text: {selected}");
+    }),
+    ("pr-menu-overlap", |d, _, cx| {
+        reshape_shown_pr(d, cx, |pr| pr.body = "A longer description to place the conversation behind the merge menu.\n\n".repeat(12));
+        d.pr.update(cx, |p, cx| {
+            p.main_scroll.scroll_to_bottom();
+            cx.notify();
+        });
+    }),
+    ("pr-scroll-end", |d, _, cx| {
+        d.pr.update(cx, |p, cx| {
+            p.main_scroll.scroll_to_bottom();
+            cx.notify();
+        })
+    }),
     ("pr-checks", |d, _, cx| {
         d.pr.update(cx, |p, cx| {
-            p.track.tab = PrTab::Checks;
+            p.track.toggle_checks();
             cx.notify();
         })
     }),
-    ("pr-commits", |d, _, cx| {
+    ("pr-conversation", |d, _, cx| d.pr.update(cx, |p, cx| p.show_view(PrView::Conversation, cx))),
+    ("pr-reviewers", |d, _, cx| {
         d.pr.update(cx, |p, cx| {
-            p.track.tab = PrTab::Commits;
+            p.reviewers_menu = true;
             cx.notify();
         })
     }),
-    ("pr-files", |d, _, cx| {
+    ("pr-methods", |d, _, cx| {
         d.pr.update(cx, |p, cx| {
-            p.track.tab = PrTab::Files;
+            p.merge_menu = true;
+            cx.notify();
+        })
+    }),
+    ("pr-status-menu", |d, _, cx| {
+        d.pr.update(cx, |p, cx| {
+            p.status_menu = true;
             cx.notify();
         })
     }),
@@ -1388,6 +1641,24 @@ const STEPS: [(&str, Step); 357] = [
     ("pr-comment", |d, window, cx| {
         d.sync_pr_side(cx);
         d.pr.update(cx, |p, cx| p.open_comment(window, cx));
+    }),
+    ("pr-comment-draft", |d, window, cx| {
+        d.pr.update(cx, |p, cx| p.comment.update(cx, |s, cx| s.set_value("**Preview** with `code` and a [link](https://example.com)", window, cx)));
+    }),
+    ("pr-assert-preview", |d, _, cx| {
+        let p = d.pr.read(cx);
+        assert!(p.comment_preview);
+        assert_eq!(p.comment.read(cx).value().as_str(), "**Preview** with `code` and a [link](https://example.com)");
+    }),
+    ("pr-assert-write", |d, _, cx| {
+        let p = d.pr.read(cx);
+        assert!(!p.comment_preview);
+        assert_eq!(p.comment.read(cx).value().as_str(), "**Preview** with `code` and a [link](https://example.com)");
+    }),
+    ("pr-loading", |d, _, cx| {
+        let tree = d.cwd(cx).expect("PR loading requires a worktree");
+        d.prs.forget(&tree);
+        d.prs.start(&tree, Instant::now());
     }),
     // Downloads from GitHub, so only the captures that show the pictures ask for it.
     ("pr-avatars", |d, _, cx| {
@@ -1895,6 +2166,8 @@ fn chat_session(d: &mut Desktop, window: &mut Window, cx: &mut Context<Desktop>)
     if let Some(Tab::Term(t)) = d.pane_tab(d.focused_pane(cx), cx) {
         d.store.chats.insert(t.clone());
         d.focus_chat_or_terminal(t, window, cx);
+        // The hidden window only paints at the end of the step. Request the timeline before that settle.
+        d.sync_view(window, cx);
     }
 }
 
@@ -1999,6 +2272,40 @@ fn accounts_sample() -> Vec<daemon::Account> {
         Account { label: "Work".into(), email: "work@example.com".into(), plan: "Team".into(), running: 2, usage: usage(100., 64.), ..claude("work") },
         Account { id: "builtin".into(), provider: "codex".into(), default: true, ..Default::default() },
     ]
+}
+
+/// The Accounts redesign's sample: seven logins on this Mac and three on devbox.
+fn accounts_design() -> (Vec<daemon::Account>, Vec<daemon::Account>) {
+    use daemon::{Account, Usage, Window};
+    let now = crate::util::now_ms();
+    let hour = 3_600_000;
+    let usage = |session: Option<(f64, i64)>, week: (f64, i64)| {
+        let window = |(percent, hours): (f64, i64)| Window { percent, resets_at: now + hours * hour };
+        Some(Usage { session: session.map(window), week: Some(window(week)), at: now, stale: false })
+    };
+    let login = |provider: &str, id: &str, email: &str, plan: &str| Account {
+        id: id.into(),
+        provider: provider.into(),
+        email: email.into(),
+        plan: plan.into(),
+        signed_in: true,
+        ..Default::default()
+    };
+    let mac = vec![
+        Account { running: 6, usage: usage(Some((89., 3)), (51., 60)), ..login("claude", "builtin", "dev.team@example.com", "Team") },
+        Account { running: 48, same: "builtin".into(), usage: usage(Some((89., 3)), (51., 60)), ..login("claude", "team", "dev.team@example.com", "Team") },
+        Account { default: true, usage: usage(None, (15., 48)), ..login("claude", "max", "dev.max@example.com", "Max") },
+        Account { running: 11, usage: usage(None, (100., 70)), ..login("claude", "ops", "ops.pro@example.org", "Max") },
+        Account { usage: usage(Some((4., 5)), (13., 50)), ..login("codex", "builtin", "dev.plus@example.org", "Plus") },
+        Account { running: 5, default: true, usage: usage(Some((14., 48)), (14., 48)), ..login("codex", "ops", "ops.pro@example.org", "Pro") },
+        Account { id: "builtin".into(), provider: "antigravity".into(), signed_in: true, default: true, usage: usage(None, (0., 20)), ..Default::default() },
+    ];
+    let devbox = vec![
+        Account { running: 45, usage: usage(None, (15., 48)), ..login("claude", "builtin", "dev.max@example.com", "Max") },
+        Account { running: 7, default: true, usage: usage(Some((89., 3)), (51., 60)), ..login("claude", "team", "dev.team@example.com", "Team") },
+        Account { running: 4, default: true, usage: usage(Some((14., 48)), (14., 48)), ..login("codex", "builtin", "ops.pro@example.org", "Pro") },
+    ];
+    (mac, devbox)
 }
 
 fn fail(msg: &str) -> ! {
@@ -2114,6 +2421,7 @@ fn reset(d: &mut Desktop, window: &mut Window, cx: &mut Context<Desktop>) {
     d.set_chat_text("", window, cx);
     d.close_overlay(window, cx);
     d.automations.update(cx, |a, _| a.reset());
+    d.bots.update(cx, |b, _| b.reset());
     (d.screen, d.side) = (Screen::Sessions, Side::Sessions);
     d.settings.update(cx, |s, cx| {
         s.reset(window, cx);
@@ -2135,8 +2443,8 @@ fn reset(d: &mut Desktop, window: &mut Window, cx: &mut Context<Desktop>) {
     d.creates.update(cx, |c, _| c.list.clear());
     d.graph.update(cx, |g, _| *g = Graph::default());
     d.pr.update(cx, |p, cx| {
-        p.track.tab = PrTab::default();
-        p.track.all = false;
+        (p.track.view, p.track.all, p.track.checks_open) = (PrView::Main, false, false);
+        p.lightbox = None;
         cx.notify();
     });
     d.agents.names.clear();
@@ -2315,5 +2623,23 @@ fn seed_inbox(d: &mut Desktop) {
         if a.id == "haptics" {
             a.parent = "split".into();
         }
+    }
+}
+
+fn capture_menu(d: &mut Desktop, owner: &str, cx: &mut Context<Desktop>) {
+    d.settings.update(cx, |s, cx| {
+        s.projects.host_menu = Some(owner.into());
+        s.set_menu(Some("host-actions"), cx);
+    });
+}
+
+fn capture_link(d: &mut Desktop, id: &str, link: agents::hosts::Link, cx: &mut Context<Desktop>) {
+    d.fleet.hosts.links.0.insert(id.into(), link);
+    cx.notify();
+}
+
+fn capture_progress(d: &mut Desktop, host: &str, update: bool, steps: &[agents::hosts::Progress], window: &mut Window, cx: &mut Context<Desktop>) {
+    for progress in steps {
+        d.on_hosts(agents::Event::HostProgress { host: host.into(), update, progress: progress.clone() }, window, cx);
     }
 }

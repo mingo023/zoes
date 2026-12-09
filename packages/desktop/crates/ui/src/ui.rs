@@ -1,12 +1,14 @@
-use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use std::path::PathBuf;
 use theme::*;
 
+pub mod ease;
 pub mod nested_scroll;
 mod scramble;
+mod status_pill;
 pub use scramble::{scramble, scramble_duration};
+pub use status_pill::{StatusMark, status_pill};
 
 pub fn shadow(color: impl Into<Hsla>, y: f32, blur: f32) -> BoxShadow {
     BoxShadow { color: color.into(), offset: point(px(0.), px(y)), blur_radius: px(blur), spread_radius: px(0.), inset: false }
@@ -59,7 +61,7 @@ pub fn side<E: Styled>(e: E) -> E {
 /// How opaque a menu is over the user's background image: the faint glass tint would leave the picture under its text.
 const POPOVER_OVER_IMAGE: f32 = 0.65;
 
-/// Floating menus and sheets.
+/// Floating menus and popovers.
 pub fn pop<E: Styled>(e: E) -> E {
     // Only the Metal renderer blurs; elsewhere the faint glass tint would leave the menu see-through.
     let e = match (cfg!(target_os = "macos"), image_behind(), is_dark()) {
@@ -67,6 +69,24 @@ pub fn pop<E: Styled>(e: E) -> E {
         (true, false, true) => e.bg(POPOVER_GLASS).backdrop_blur(px(POPOVER_BLUR)),
         _ => e.bg(POPOVER),
     };
+    float(e)
+}
+
+/// How opaque a sheet stays where it blurs, so its text never fights what's behind.
+const SHEET_OPACITY: f32 = 0.92;
+
+/// Modals and sheets: `pop`'s shape with a stronger tint over the blur.
+pub fn sheet<E: Styled>(e: E) -> E {
+    let e = if cfg!(target_os = "macos") && (image_behind() || is_dark()) {
+        let tint = if is_dark() { Hsla::from(WINDOW_SOLID).opacity(0.55) } else { Hsla::from(POPOVER).opacity(SHEET_OPACITY) };
+        e.bg(tint).backdrop_blur(px(POPOVER_BLUR))
+    } else {
+        e.bg(POPOVER)
+    };
+    float(e)
+}
+
+fn float<E: Styled>(e: E) -> E {
     e.rounded(px(R_POPOVER)).shadow(vec![ring(SEPARATOR, 0.5), highlight(HIGHLIGHT), shadow(SHADOW, 18., 50.), shadow(rgba(0x0000000f), 2., 6.)])
 }
 
@@ -316,25 +336,24 @@ pub enum Glyph {
     Cross,
 }
 
-/// How a status looks: its glyph, the glyph's colour, its label's colour and its fill.
+/// The colours and glyph of a session status.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Tone {
     pub glyph: Glyph,
     pub mark: Token,
     pub text: Token,
-    pub bg: Token,
 }
 
 /// The one map from a status to its look. States that are not an agent's status have none.
 pub fn tone(state: State) -> Option<Tone> {
-    let (glyph, mark, text, bg) = match state {
-        State::NeedsYou => (Glyph::Matrix, WAITING, WAITING_TEXT, WAITING_BG),
-        State::Working | State::Moving => (Glyph::Spinner, WORKING, ACCENT, ACCENT_TINT),
-        State::Done(..) => (Glyph::Matrix, SUCCESS, SUCCESS_TEXT, SUCCESS_BG),
-        State::Failed => (Glyph::Cross, FAILED, FAILED_TEXT, FAILED_BG),
+    let (glyph, mark, text) = match state {
+        State::NeedsYou => (Glyph::Matrix, WAITING, WAITING_TEXT),
+        State::Working | State::Moving => (Glyph::Spinner, WORKING, ACCENT),
+        State::Done(..) => (Glyph::Matrix, SUCCESS, SUCCESS_TEXT),
+        State::Failed => (Glyph::Cross, FAILED, FAILED_TEXT),
         _ => return None,
     };
-    Some(Tone { glyph, mark, text, bg })
+    Some(Tone { glyph, mark, text })
 }
 
 pub fn glyph(id: impl Into<ElementId>, t: Tone) -> AnyElement {
@@ -360,28 +379,13 @@ fn word(state: State) -> &'static str {
 }
 
 pub fn status(id: impl Into<ElementId>, state: State) -> Div {
-    let pill = |bg: Token, fg: Token| {
-        div()
-            .h(px(20.))
-            .pl(px(7.))
-            .pr(px(8.))
-            .flex()
-            .flex_none()
-            .items_center()
-            .gap(px(5.))
-            .rounded(px(10.))
-            .bg(bg)
-            .text_size(px(11.5))
-            .font_weight(FontWeight::SEMIBOLD)
-            .text_color(fg)
-    };
     match (state, tone(state)) {
         (State::Done(added, removed), Some(t)) => div().flex().flex_none().items_center().gap(px(6.)).child(glyph(id, t)).child(diffstat(added, removed)),
-        (_, Some(t)) => pill(t.bg, t.text).child(glyph(id, t)).child(word(state)),
-        (State::Sent, _) => pill(FILL_3, TEXT_2).child(icon("check", 11., TEXT_2)).child("Sent"),
-        (State::Draft, _) => pill(ACCENT_BG, ACCENT).child(dot(6., ACCENT)).child("Draft"),
+        (_, Some(t)) => status_pill(word(state), StatusMark::Dot(t.mark)),
+        (State::Sent, _) => status_pill(word(state), StatusMark::Dot(SUCCESS)),
+        (State::Draft, _) => status_pill(word(state), StatusMark::Ring(ACCENT)),
         (State::Idle(added, removed), _) => diffstat(added, removed),
-        _ => pill(FILL_3, TEXT_2).child("Not attached"),
+        _ => status_pill(word(state), StatusMark::None),
     }
 }
 
@@ -399,6 +403,35 @@ pub fn tag(label: impl Into<SharedString>) -> Div {
         .text_color(TEXT_2)
         .whitespace_nowrap()
         .child(label.into())
+}
+
+/// A sign-in code in a box per letter, its groups split by a dash: W D J – M J H.
+pub fn code_boxes(code: &str) -> Div {
+    let letter = |c: char| {
+        div()
+            .size(px(56.))
+            .flex()
+            .flex_none()
+            .items_center()
+            .justify_center()
+            .rounded(px(10.))
+            .bg(FILL_2)
+            .shadow(vec![ring(SEPARATOR_STRONG, 0.5)])
+            .font_family(MONO)
+            .text_size(px(24.))
+            .font_weight(FontWeight::MEDIUM)
+            .text_color(TEXT)
+            .child(c.to_string())
+    };
+    let dash = || div().w(px(12.)).flex().justify_center().text_size(px(18.)).text_color(TEXT_4).child("\u{2013}");
+    let mut row = div().flex().items_center().gap(px(12.));
+    for (i, group) in code.split('-').enumerate() {
+        if i > 0 {
+            row = row.child(dash());
+        }
+        row = row.children(group.chars().map(letter));
+    }
+    row
 }
 
 /// One chip per space-separated key, so "⌘ K" renders as ⌘ and K.
@@ -485,13 +518,16 @@ pub fn repo_tile(mark: &Mark, size: f32, selected: bool) -> Div {
         .rounded(px(radius))
         .text_size(px((size * scale).round()))
         .font_weight(FontWeight::SEMIBOLD)
-        .when(selected, |d| d.bg(TEXT).text_color(ON_TEXT))
-        .when(!selected, |d| d.bg(SURFACE).text_color(TEXT_2).shadow(vec![BoxShadow { inset: true, ..ring(SEPARATOR_STRONG, 0.5) }]))
+        .text_color(TEXT_2)
+        .when(matches!(mark, Mark::Letters(_)), |d| {
+            d.when(selected, |d| d.bg(TEXT).text_color(ON_TEXT))
+                .when(!selected, |d| d.bg(FILL_3).shadow(vec![BoxShadow { inset: true, ..ring(SEPARATOR_STRONG, 0.5) }]))
+        })
         .child(mark.fill(radius))
 }
 
 const ROW_GROUP: &str = "sidebar-row";
-pub const SIDEBAR_ROW_H: f32 = 28.;
+pub const SIDEBAR_ROW_H: f32 = 32.;
 
 fn sidebar_row(id: impl Into<ElementId>, selected: bool) -> Stateful<Div> {
     control(div().id(id))
@@ -595,19 +631,27 @@ fn lit(x: f32, t: f32) -> f32 {
     (1. - (x - centre).abs() / 0.3).max(0.)
 }
 
+/// `base` lit `f` of the way to `peak`, alpha included: dark glass dims text by alpha alone, which `Hsla::blend` keeps.
+pub fn toward(base: Hsla, peak: Hsla, f: f32) -> Hsla {
+    let (b, p, f) = (Rgba::from(base), Rgba::from(peak), f.clamp(0., 1.));
+    let mix = |x: f32, y: f32| x + (y - x) * f;
+    Rgba { r: mix(b.r, p.r), g: mix(b.g, p.g), b: mix(b.b, p.b), a: mix(b.a, p.a) }.into()
+}
+
+/// A run painted in `color`, alpha included. A highlight's colour is blended over the inherited one, keeping that one's
+/// alpha, so a translucent colour (dark glass's dim text) goes in opaque and its alpha as a fade.
+pub fn painted(color: Hsla) -> HighlightStyle {
+    HighlightStyle { color: Some(Hsla { a: 1., ..color }), fade_out: Some(1. - color.a), ..Default::default() }
+}
+
 /// `text` in `base` with a band of light sweeping across it, as a working label.
 pub fn sweep(id: impl Into<ElementId>, text: SharedString, base: Token) -> AnimationElement<Div> {
     let (base, peak): (Hsla, Hsla) = (base.into(), SHIMMER.into());
     // Uncapped, a repeating animation redraws the whole window every vsync.
     div().with_animation(id, Animation::new(SWEEP).repeat_synced().with_max_fps(20.), move |d, t| {
         let n = text.chars().count().max(1) as f32;
-        let runs: Vec<_> = text
-            .char_indices()
-            .enumerate()
-            .map(|(i, (at, c))| {
-                (at..at + c.len_utf8(), HighlightStyle { color: Some(base.blend(Hsla { a: lit((i as f32 + 0.5) / n, t), ..peak })), ..Default::default() })
-            })
-            .collect();
+        let runs: Vec<_> =
+            text.char_indices().enumerate().map(|(i, (at, c))| (at..at + c.len_utf8(), painted(toward(base, peak, lit((i as f32 + 0.5) / n, t))))).collect();
         d.child(StyledText::new(text.clone()).with_highlights(runs))
     })
 }
@@ -1112,7 +1156,7 @@ pub fn meta_value(text: impl Into<SharedString>) -> Div {
     div().text_color(TEXT).font_weight(FontWeight::MEDIUM).child(text.into())
 }
 
-/// A project's mark in white on its colour.
+/// A project's mark, with white initials on its colour when no icon is chosen.
 pub fn colour_tile(mark: &Mark, color: u32, size: f32, radius: f32) -> Div {
     div()
         .size(px(size))
@@ -1121,7 +1165,7 @@ pub fn colour_tile(mark: &Mark, color: u32, size: f32, radius: f32) -> Div {
         .items_center()
         .justify_center()
         .rounded(px(radius))
-        .bg(rgba(color))
+        .when(matches!(mark, Mark::Letters(_)), |d| d.bg(rgba(color)))
         .text_size(px(size * mark.scale(5. / 12.)))
         .font_weight(FontWeight::BOLD)
         .text_color(WHITE)
@@ -1140,15 +1184,15 @@ pub fn field_box() -> Div {
     div().h(px(38.)).px(px(12.)).flex().items_center().gap(px(8.)).rounded(px(11.)).bg(Token::new(0xffffffd9, 0xebebeb14)).shadow(vec![ring(SEPARATOR, 0.5)])
 }
 
-/// A dim full-window layer behind a sheet; clicking it dismisses.
-pub fn backdrop(id: impl Into<ElementId>, alpha: u8) -> Stateful<Div> {
-    div().id(id).absolute().inset_0().bg(rgba(0x28241e00 | alpha as u32)).occlude()
+/// The full-window dim behind a modal, which takes the clicks that miss it.
+pub fn scrim(id: impl Into<ElementId>) -> Stateful<Div> {
+    div().id(id).absolute().inset_0().bg(SCRIM).occlude()
 }
 
 /// Sheet with a title and close button, horizontally centred `top` pixels from the window's top.
 pub fn modal(title: &str, width: f32, top: f32, close: Stateful<Div>, body: impl IntoIterator<Item = AnyElement>) -> Div {
     div().absolute().top(px(top)).left_0().right_0().flex().justify_center().child(
-        pop(div().w(px(width)).pt(px(22.)).px(px(24.)).pb(px(20.)).flex().flex_col().gap(px(16.)))
+        sheet(div().w(px(width)).pt(px(22.)).px(px(24.)).pb(px(20.)).flex().flex_col().gap(px(16.)))
             .rounded(px(R_DIALOG))
             .occlude()
             .child(div().flex().items_center().child(div().flex_1().text_size(px(20.)).font_weight(FontWeight::BOLD).child(title.to_string())).child(close))
@@ -1160,7 +1204,7 @@ pub fn modal(title: &str, width: f32, top: f32, close: Stateful<Div>, body: impl
 pub fn alert(title: &str, body: impl IntoIterator<Item = AnyElement>, buttons: impl IntoIterator<Item = Stateful<Div>>) -> Div {
     let buttons = div().w_full().pt(px(8.)).flex().flex_col().gap(px(6.)).children(buttons.into_iter().map(|b| b.w_full().justify_center()));
     div().absolute().inset_0().flex().items_center().justify_center().child(
-        pop(div().w(px(300.)).pt(px(22.)).px(px(18.)).pb(px(16.)).flex().flex_col().items_center().gap(px(8.)).text_center())
+        sheet(div().w(px(300.)).pt(px(22.)).px(px(18.)).pb(px(16.)).flex().flex_col().items_center().gap(px(8.)).text_center())
             .rounded(px(R_DIALOG))
             .occlude()
             .child(div().text_size(px(15.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child(title.to_string()))
@@ -1169,10 +1213,30 @@ pub fn alert(title: &str, body: impl IntoIterator<Item = AnyElement>, buttons: i
     )
 }
 
+/// A left-aligned dialog whose buttons sit under a rule, with an optional tile above its title.
+pub fn ruled_dialog(lead: Option<Div>, title: &str, body: impl IntoIterator<Item = AnyElement>, buttons: impl IntoIterator<Item = Stateful<Div>>) -> Div {
+    let top = div()
+        .p(px(20.))
+        .flex()
+        .flex_col()
+        .gap(px(10.))
+        .children(lead)
+        .child(div().text_size(px(14.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child(title.to_string()))
+        .children(body);
+    let foot = div().px(px(16.)).py(px(12.)).flex().justify_end().gap(px(8.)).border_t(px(0.5)).border_color(SEPARATOR).children(buttons);
+    div()
+        .absolute()
+        .inset_0()
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(pop(div().w(px(410.)).flex().flex_col()).rounded(px(R_DIALOG)).occlude().child(top).child(foot))
+}
+
 /// A left-aligned alert for longer content: title, body, then the buttons in a row at the bottom right, Cancel first and the action last.
 pub fn dialog(title: &str, body: impl IntoIterator<Item = AnyElement>, buttons: impl IntoIterator<Item = Stateful<Div>>) -> Div {
     div().absolute().inset_0().flex().items_center().justify_center().child(
-        pop(div().w(px(400.)).p(px(20.)).flex().flex_col().gap(px(10.)))
+        sheet(div().w(px(400.)).p(px(20.)).flex().flex_col().gap(px(10.)))
             .rounded(px(R_DIALOG))
             .occlude()
             .child(div().text_size(px(15.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child(title.to_string()))
@@ -1386,14 +1450,6 @@ pub fn failure(message: String, detail: String) -> Div {
         .when(!detail.is_empty(), |d| d.child(div().font_family(MONO).text_size(px(12.)).text_color(TEXT_2).child(detail)))
 }
 
-/// How round a Board or Activity card is.
-pub const CARD_RADIUS: f32 = 9.;
-
-/// A Board or Activity card's surface, before what it shows.
-pub fn card(id: impl Into<ElementId>) -> Stateful<Div> {
-    div().id(id).px(px(10.)).py(px(9.)).rounded(px(CARD_RADIUS)).bg(SURFACE).shadow(row_shadow())
-}
-
 /// A small outlined tag on a card: its PR, its diff.
 pub fn card_pill() -> Div {
     div()
@@ -1408,19 +1464,6 @@ pub fn card_pill() -> Div {
         .border_color(SEPARATOR)
         .text_size(px(11.5))
         .text_color(TEXT_2)
-}
-
-/// A column's mark, name and count.
-pub fn column_heading(glyph: impl IntoElement, name: &'static str, count: String) -> Div {
-    div()
-        .flex()
-        .items_center()
-        .gap(px(8.))
-        .text_size(px(12.5))
-        .font_weight(FontWeight::MEDIUM)
-        .child(glyph)
-        .child(name)
-        .child(div().font_weight(FontWeight::NORMAL).text_color(TEXT_3).child(count))
 }
 
 /// What an empty column says in place of its cards.
@@ -1443,22 +1486,6 @@ pub fn empty_hint(hint: &'static str) -> Div {
         .line_height(px(18.))
         .text_color(TEXT_4)
         .child(hint)
-}
-
-/// The agent on a card, where a person's avatar would go.
-pub fn agent_avatar(id: impl Into<ElementId>, provider: &str, name: String) -> Stateful<Div> {
-    let name = SharedString::from(name);
-    div()
-        .id(id)
-        .size(px(18.))
-        .flex()
-        .flex_none()
-        .items_center()
-        .justify_center()
-        .rounded(px(9.))
-        .bg(FILL_2)
-        .child(theme::provider_icon(provider, 11., TEXT_2))
-        .tooltip(move |window, cx| Tooltip::new(name.clone()).build(window, cx))
 }
 
 /// A card's small action button.
@@ -1514,8 +1541,28 @@ pub fn value_row(id: impl Into<ElementId>, on: bool, lead: impl IntoElement, nam
 
 #[cfg(test)]
 mod tests {
-    use super::{Glyph, MARQUEE_REST, MARQUEE_SPEED, Mark, State, Tone, count_text, lit, marquee_cycle, marquee_offset, named_keys, tone, word};
-    use theme::{ACCENT, ACCENT_TINT, SUCCESS, SUCCESS_BG, SUCCESS_TEXT, WORKING};
+    use super::{
+        Glyph, MARQUEE_REST, MARQUEE_SPEED, Mark, State, Tone, count_text, lit, marquee_cycle, marquee_offset, named_keys, painted, tone, toward, word,
+    };
+    use theme::{ACCENT, SUCCESS, SUCCESS_TEXT, WORKING};
+
+    #[test]
+    fn a_sweep_lights_glass_text_that_differs_from_its_peak_only_in_alpha() {
+        let (base, peak) = (gpui_kit::hsla(0., 0., 1., 0.65), gpui_kit::hsla(0., 0., 1., 1.));
+        assert_eq!(toward(base, peak, 1.).a, 1.);
+        assert!((toward(base, peak, 0.5).a - 0.825).abs() < 1e-4);
+        assert_eq!(toward(base, peak, 0.), base);
+    }
+
+    #[test]
+    fn a_painted_run_keeps_its_own_alpha_over_the_text_it_inherits() {
+        let (inherited, glass) = (gpui_kit::TextStyle { color: gpui_kit::hsla(0., 0., 1., 1.), ..Default::default() }, gpui_kit::hsla(0., 0., 1., 0.65));
+        assert_eq!(inherited.clone().highlight(painted(glass)).color, glass);
+        let grey = gpui_kit::hsla(0., 0., 0.5, 1.);
+        assert_eq!(inherited.clone().highlight(painted(grey)).color, grey);
+        let dim = gpui_kit::TextStyle { color: gpui_kit::hsla(0., 0., 1., 0.4), ..Default::default() };
+        assert_eq!(dim.highlight(painted(glass)).color, glass, "a translucent parent doesn't dim it twice");
+    }
 
     #[test]
     fn an_emoji_fills_more_of_its_tile_than_letters_or_a_picture_s_fallback() {
@@ -1570,14 +1617,14 @@ mod tests {
 
     #[test]
     fn working_spins_orange_and_reads_working_in_accent() {
-        assert_eq!(tone(State::Working), Some(Tone { glyph: Glyph::Spinner, mark: WORKING, text: ACCENT, bg: ACCENT_TINT }));
+        assert_eq!(tone(State::Working), Some(Tone { glyph: Glyph::Spinner, mark: WORKING, text: ACCENT }));
         assert_eq!(word(State::Working), "Working");
         assert_eq!((tone(State::Moving), word(State::Moving)), (tone(State::Working), "Moving"));
     }
 
     #[test]
     fn finished_states_rest_as_the_working_grid() {
-        assert_eq!(tone(State::Done(0, 0)), Some(Tone { glyph: Glyph::Matrix, mark: SUCCESS, text: SUCCESS_TEXT, bg: SUCCESS_BG }));
+        assert_eq!(tone(State::Done(0, 0)), Some(Tone { glyph: Glyph::Matrix, mark: SUCCESS, text: SUCCESS_TEXT }));
         assert_eq!(tone(State::NeedsYou).map(|t| t.glyph), Some(Glyph::Matrix));
         assert_eq!(tone(State::Failed).map(|t| t.glyph), Some(Glyph::Cross));
     }

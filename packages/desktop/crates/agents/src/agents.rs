@@ -4,13 +4,17 @@ mod golden;
 
 pub mod automations;
 pub mod catalogs;
+pub mod cloud;
 pub mod delegations;
+pub mod direct;
 pub mod hosts;
 pub mod locals;
 pub mod providers;
 pub mod queue;
 pub mod registry;
+pub mod teams;
 pub mod tickets;
+pub mod updates;
 pub mod worktrees;
 
 mod ask;
@@ -35,12 +39,12 @@ pub use linklog::LinkLog;
 pub use offered::{Command, McpAction, McpServer, McpStatus};
 pub use outbox::{CreateReply, Decision, Outbox};
 pub use resend::PromptState;
-pub use summary::{Goal, GoalStatus, ListedModel, ModelSetting, Recap, Summary, model_label, model_name};
+pub use summary::{Bot, Goal, GoalStatus, ListedModel, ModelSetting, Recap, Summary, model_label, model_name};
 
 use automations::Automations;
 use caps::{
-    ACCESS_CAP, AUTOMATIONS_CAP, BOARD_CAP, FORK_CAP, HOSTS_CAP, LOCALS_CAP, NAMES_CAP, OPEN_CAP, ORCHESTRATOR_CAP, PAIR_CAP, REGISTRY_CAP, SETTINGS_CAP,
-    WORKTREES_CAP,
+    ACCESS_CAP, AUTOMATIONS_CAP, BOARD_CAP, BOTS_CAP, CLOUD_CAP, FORK_CAP, HOSTS_CAP, LOCALS_CAP, NAMES_CAP, OPEN_CAP, ORCHESTRATOR_CAP, PAIR_CAP,
+    REGISTRY_CAP, REMOTE_CONTROL_STATE_CAP, RETITLE_CAP, SETTINGS_CAP, WORKTREES_CAP,
 };
 use delegations::Delegations;
 #[cfg(test)]
@@ -78,10 +82,14 @@ pub struct Agents {
     pub version: String,
     pub automations: Arc<Automations>,
     pub board: Arc<Board>,
+    /// This Mac's Software house teams, from its pocketd's `team.list`.
+    pub teams: Arc<Vec<teams::Team>>,
     pub delegations: Delegations,
     pub queues: Queues,
     /// The pocketds that hold sessions' queues: this Mac's as "", a host's by its id.
     pub holders: HashSet<String>,
+    /// The pocketds that publish Remote Control state, keyed like `holders`.
+    pub remote_control_reporters: HashSet<String>,
     /// Whether each pocketd that said hello, this Mac's as "" and a host's by its id, takes registry changes.
     pub registries: HashMap<String, bool>,
     /// Whether each pocketd that said hello, keyed as `registries`, deletes its worktrees for this client.
@@ -145,6 +153,14 @@ impl Agents {
     pub fn apply_from(&mut self, source: Option<&str>, ev: Event) {
         let mine = |id: &str| id.split_once('/').map(|(h, _)| h) == source;
         let my_name = |path: &str| host_of_path(path) == source;
+        if let Event::Connected { caps, .. } = &ev {
+            let host = source.unwrap_or_default();
+            if caps.iter().any(|c| c == REMOTE_CONTROL_STATE_CAP) {
+                self.remote_control_reporters.insert(host.into());
+            } else {
+                self.remote_control_reporters.remove(host);
+            }
+        }
         let lineage = matches!(ev, Event::Agents(_) | Event::Agent(_) | Event::Delegations { .. } | Event::Delegated { .. });
         match ev {
             Event::Agents(list) => {
@@ -205,7 +221,8 @@ impl Agents {
             | Event::Created { .. }
             | Event::CreateFailed { .. }
             | Event::SettingsFailed(_)
-            | Event::NamingFailed(_) => {}
+            | Event::NamingFailed(_)
+            | Event::RetitleFailed(_) => {}
             Event::Names(names) => {
                 self.names.retain(|path, _| !my_name(path));
                 self.names.extend(names);
@@ -224,12 +241,19 @@ impl Agents {
                 snapshot.apply(automations, runs);
                 self.automations = Arc::new(snapshot);
             }
-            Event::Board { tickets, limit } => self.board = Arc::new(Board { tickets, limit }),
+            Event::Board { tickets, limit, labels } => self.board = Arc::new(Board { tickets, limit, labels }),
+            Event::Teams(teams) if source.is_none() => self.teams = Arc::new(teams),
             Event::Delegations { agent, items } => self.delegations.replace(&agent, items),
             Event::Delegated { agent, delegation } => self.delegations.update(&agent, delegation),
             Event::Queue { agent, entries } => self.queues.replace(&agent, entries),
             Event::AutomationError(_)
             | Event::BoardError(_)
+            | Event::BoardMutation { .. }
+            | Event::BoardPrepared { .. }
+            | Event::BoardComments { .. }
+            | Event::BoardCommentFile { .. }
+            | Event::Teams(_)
+            | Event::TeamError(_)
             | Event::PromptFailed { .. }
             | Event::PromptState { .. }
             | Event::InterruptFailed { .. }
@@ -241,6 +265,7 @@ impl Agents {
             | Event::Mcp { .. }
             | Event::McpActFailed { .. } => {}
             Event::Hosts(_) | Event::HostUpdate { .. } | Event::HostProgress { .. } | Event::HostError { .. } | Event::HostDone(_) => {}
+            Event::Cloud(_) | Event::Reach(_) => {}
         }
         if lineage {
             self.adopt_children();
@@ -310,6 +335,11 @@ impl Agents {
         self.caps.iter().any(|c| c == NAMES_CAP) && !self.observe_only()
     }
 
+    /// pocketd names a session and its Worktree or Local again from its latest conversation.
+    pub fn retitle_offered(&self) -> bool {
+        self.caps.iter().any(|c| c == RETITLE_CAP) && !self.observe_only()
+    }
+
     /// pocketd keeps Locals and takes this client's changes to them.
     pub fn locals_offered(&self) -> bool {
         self.caps.iter().any(|c| c == LOCALS_CAP) && !self.observe_only()
@@ -369,6 +399,30 @@ impl Agents {
         self.caps.iter().any(|c| c == BOARD_CAP)
     }
 
+    pub fn board_run_offered(&self) -> bool {
+        self.caps.iter().any(|c| c == crate::caps::BOARD_RUN_CAP)
+    }
+
+    pub fn board_comments_offered(&self) -> bool {
+        self.caps.iter().any(|c| c == crate::caps::BOARD_COMMENTS_CAP)
+    }
+
+    pub fn board_comment_files_offered(&self) -> bool {
+        self.caps.iter().any(|c| c == crate::caps::BOARD_COMMENT_FILES_CAP)
+    }
+
+    pub fn board_labels_offered(&self) -> bool {
+        self.caps.iter().any(|c| c == crate::caps::BOARD_LABELS_CAP)
+    }
+
+    pub fn board_pick_offered(&self) -> bool {
+        self.caps.iter().any(|c| c == crate::caps::BOARD_PICK_CAP)
+    }
+
+    pub fn board_comment_storage_offered(&self) -> bool {
+        self.caps.iter().any(|c| c == crate::caps::BOARD_COMMENT_STORAGE_CAP)
+    }
+
     /// Notes whether the pocketd that connected as `source` (this Mac's for `None`) keeps its sessions' queues; its queues are asked for again.
     fn holds_queues(&mut self, source: Option<&str>, caps: &[String]) {
         let key = source.unwrap_or_default();
@@ -418,9 +472,28 @@ impl Agents {
         self.holders.contains(host) && !self.observe_only()
     }
 
+    /// The pocketd for `agent_id` publishes state even when its summaries omit the off URL.
+    pub fn reports_remote_control(&self, agent_id: &str) -> bool {
+        let host = agent_id.split_once('/').map_or("", |(h, _)| h);
+        self.remote_control_reporters.contains(host)
+    }
+
     /// pocketd links the SSH hosts and takes their messages.
     pub fn hosts_offered(&self) -> bool {
         self.caps.iter().any(|c| c == HOSTS_CAP)
+    }
+
+    pub fn said_hello(&self) -> bool {
+        !self.caps.is_empty()
+    }
+
+    /// pocketd keeps Software house teams and takes their messages.
+    pub fn bots_offered(&self) -> bool {
+        self.caps.iter().any(|c| c == BOTS_CAP)
+    }
+
+    pub fn cloud_offered(&self) -> bool {
+        self.caps.iter().any(|c| c == CLOUD_CAP)
     }
 
     /// pocketd runs automations and takes their messages.
@@ -700,6 +773,18 @@ mod tests {
     }
 
     #[test]
+    fn regenerating_a_title_is_offered_only_by_a_pocketd_with_retitle_to_an_owner() {
+        let mut a = Agents::default();
+        a.apply(Event::Connected { scopes: vec!["owner".into()], caps: vec![NAMES_CAP.to_string()], version: String::new() });
+        assert!(a.names_offered() && !a.retitle_offered());
+        let caps = vec![NAMES_CAP.to_string(), RETITLE_CAP.to_string()];
+        a.apply(Event::Connected { scopes: vec!["owner".into()], caps: caps.clone(), version: String::new() });
+        assert!(a.retitle_offered());
+        a.apply(Event::Connected { scopes: vec!["observe".into()], caps, version: String::new() });
+        assert!(!a.retitle_offered());
+    }
+
+    #[test]
     fn a_tree_is_given_its_locals_name_else_its_rename() {
         let mut a = Agents::default();
         a.add_local(Local { id: "l1".into(), project: "/p".into(), name: "Review".into() });
@@ -792,6 +877,18 @@ mod tests {
         a.forget("devbox");
         assert_eq!(ids(&a), ["l2"]);
         assert!(!a.locals_offered_on(Some("devbox")));
+    }
+
+    #[test]
+    fn bots_wait_for_pocketd_to_offer_them_and_only_this_macs_teams_count() {
+        let team = |id: &str| teams::Team { id: id.into(), ..Default::default() };
+        let mut a = Agents::default();
+        assert!(!a.bots_offered());
+        a.apply(Event::Connected { scopes: vec![], caps: vec!["bots.v1".into()], version: String::new() });
+        assert!(a.bots_offered());
+        a.apply(Event::Teams(vec![team("team-a")]));
+        a.apply_from(Some("devbox"), Event::Teams(vec![team("team-b")]));
+        assert_eq!(a.teams.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(), ["team-a"]);
     }
 
     #[test]

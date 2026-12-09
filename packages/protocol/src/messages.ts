@@ -3,7 +3,7 @@ import { AgentSummary, Decision, PermissionRequest, TimelineItem } from "./timel
 import { Delegation, QueueEntry } from "./orchestrator.js";
 import { AgentDelivery } from "./delivery.js";
 import { Automation, AutomationDraft, Run } from "./automation.js";
-import { BoardClient, Ticket } from "./board.js";
+import { BoardClient, Ticket, TicketComment } from "./board.js";
 import { LaunchSpec, PhoneAccess, ProviderInfo } from "./launch.js";
 import { Local, LocalId } from "./locals.js";
 import { TerminalClient, TerminalServer } from "./terminal.js";
@@ -13,7 +13,9 @@ import { GhClient, GhServer } from "./gh.js";
 import { FsClient, FsServer } from "./fs.js";
 import { PushClient } from "./push.js";
 import { HostsClient, HostsServer } from "./hosts.js";
+import { CloudClient, CloudServer } from "./cloud.js";
 import { RegistryClient, RegistryServer } from "./registry.js";
+import { TeamClient, TeamServer } from "./teams.js";
 
 export const ProjectListRequest = Schema.Struct({ type: Schema.Literal("project.list"), id: Schema.String });
 export const Worktree = Schema.Struct({ name: Schema.String, path: Schema.String, branch: Schema.String, isMain: Schema.Boolean, createdAt: Schema.optional(Schema.Number) });
@@ -37,6 +39,7 @@ export const McpServer = Schema.Struct({
   name: Schema.String,
   status: Schema.Literal("connected", "pending", "needsAuth", "failed", "disabled"),
   scope: Schema.optional(Schema.String),
+  error: Schema.optional(Schema.String),
 });
 export type McpServer = typeof McpServer.Type;
 
@@ -53,6 +56,8 @@ export const ClientMessage = Schema.Union(
     caps: Schema.optional(Schema.Array(Schema.String)),
     protocol: Schema.optional(Range),
   }),
+  // A cloud device's fresh access token on pocketd's TLS port.
+  Schema.Struct({ type: Schema.Literal("cloud.token"), id: Schema.String, token: Schema.String }),
   Schema.Struct({
     type: Schema.Literal("pair"),
     id: Schema.String,
@@ -114,6 +119,7 @@ export const ClientMessage = Schema.Union(
     options: Schema.optional(Schema.Record({ key: Schema.String, value: Schema.String })),
   }),
   Schema.Struct({ type: Schema.Literal("agent.pin"), id: Schema.String, agentId: Schema.String, pinned: Schema.Boolean }),
+  Schema.Struct({ type: Schema.Literal("agent.retitle"), id: Schema.String, agentId: Schema.String }),
   Schema.Struct({
     type: Schema.Literal("agent.view"),
     id: Schema.String,
@@ -140,7 +146,7 @@ export const ClientMessage = Schema.Union(
   }),
   ProjectListRequest,
   Schema.Struct({ type: Schema.Literal("agent.create"), id: Schema.String, requestId: Schema.String, spec: LaunchSpec }),
-  Schema.Struct({ type: Schema.Literal("agent.providers"), id: Schema.String }),
+  Schema.Struct({ type: Schema.Literal("agent.providers"), id: Schema.String, fresh: Schema.optional(Schema.Boolean) }),
   Schema.Struct({
     type: Schema.Literal("config.set"),
     id: Schema.String,
@@ -182,6 +188,8 @@ export const ClientMessage = Schema.Union(
   ...FsClient,
   ...PushClient,
   ...HostsClient,
+  ...TeamClient,
+  ...CloudClient,
 );
 export type ClientMessage = typeof ClientMessage.Type;
 
@@ -202,6 +210,9 @@ export const ServerMessage = Schema.Union(
     scopes: Schema.optional(Schema.Array(Scope)),
     host: Schema.optional(HostState),
     version: Schema.optional(Schema.String),
+    hostId: Schema.optional(Schema.String),
+    lan: Schema.optional(Schema.Array(Schema.String)),
+    pin: Schema.optional(Schema.String),
   }),
   Schema.Struct({ type: Schema.Literal("pair.ok"), id: Schema.String, deviceId: Schema.String, token: Schema.String }),
   Schema.Struct({
@@ -305,6 +316,8 @@ export const ServerMessage = Schema.Union(
   Schema.Struct({ type: Schema.Literal("local.list"), locals: Schema.Array(Local) }),
   Schema.Struct({ type: Schema.Literal("automations"), automations: Schema.Array(Automation), runs: Schema.Array(Run) }),
   Schema.Struct({ type: Schema.Literal("board"), tickets: Schema.Array(Ticket), limit: Schema.Int }),
+  Schema.Struct({ type: Schema.Literal("board.comments"), ticketId: Schema.NonEmptyString, comments: Schema.Array(TicketComment) }),
+  Schema.Struct({ type: Schema.Literal("board.comment.file"), id: Schema.String, name: Schema.NonEmptyString, fileData: Schema.String }),
   ProjectList,
   ...TerminalServer,
   ...WorkspaceServer,
@@ -313,6 +326,8 @@ export const ServerMessage = Schema.Union(
   ...GhServer,
   ...FsServer,
   ...HostsServer,
+  ...TeamServer,
+  ...CloudServer,
 );
 export type ServerMessage = typeof ServerMessage.Type;
 

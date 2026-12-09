@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"pocketd/internal/machine"
 	"runtime"
 	"slices"
 	"strings"
@@ -15,6 +16,7 @@ import (
 	"pocketd/internal/broker"
 	"pocketd/internal/config/configtest"
 	"pocketd/internal/daemon"
+	"pocketd/internal/github/ghtest"
 	"pocketd/internal/hub"
 	"pocketd/internal/locals"
 	"pocketd/internal/proto"
@@ -93,7 +95,7 @@ func onPath(t *testing.T, names ...string) {
 	for _, n := range names {
 		program(t, filepath.Join(dir, n), "echo 'Usage: acp, --mode rpc'", "@echo Usage: acp, --mode rpc")
 	}
-	path := dir + ":/usr/bin:/bin"
+	path := dir + ":" + ghtest.SystemPath(t)
 	if runtime.GOOS == "windows" {
 		// git for the repos tests make, and nothing that may hold a real agent.
 		git, _ := exec.LookPath("git")
@@ -194,6 +196,24 @@ func TestProvidersShowWhatIsInstalled(t *testing.T) {
 	}
 }
 
+func TestRefreshFindsACLIInstalledSinceTheLastLookup(t *testing.T) {
+	onPath(t, "claude")
+	l := launcher(t, `[]`)
+	codex := func() bool { return l.Providers()[1].Available }
+	if codex() {
+		t.Fatal("codex found before it was installed")
+	}
+	dir := filepath.SplitList(os.Getenv("PATH"))[0]
+	program(t, filepath.Join(dir, "codex"), "echo 'Usage: acp, --mode rpc'", "@echo Usage: acp, --mode rpc")
+	if codex() {
+		t.Fatal("a lookup within probeTTL looked again")
+	}
+	l.Refresh()
+	if !codex() {
+		t.Fatal("Refresh didn't find the codex installed since")
+	}
+}
+
 func TestAProviderStartsFromTheCommandConfigSetNamed(t *testing.T) {
 	onPath(t, "claude")
 	l := launcher(t, `[]`)
@@ -239,7 +259,7 @@ func TestAnUntrustedClaudeFolderIsRefusedForThePhone(t *testing.T) {
 	s := spec("claude", "ask", false)
 	s.Project, s.Checkout.Worktree = project, project
 	r := l.Create(Who{Key: "device:d1"}, "r1", s, quiet, func(Creating) { t.Fatal("creating") })
-	if r.Err == nil || r.Err.Code != "folder_not_trusted" || r.Err.Message != "Trust this folder in Claude on your Mac first" {
+	if r.Err == nil || r.Err.Code != "folder_not_trusted" || r.Err.Message != "Trust this folder in Claude on your "+machine.Word+" first" {
 		t.Fatalf("got %+v", r.Err)
 	}
 	s.Checkout = proto.Checkout{New: &proto.NewWorktree{Name: "calm-otter"}}

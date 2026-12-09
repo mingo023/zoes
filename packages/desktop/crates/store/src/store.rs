@@ -353,6 +353,8 @@ pub struct BoardView {
     pub project: Vec<String>,
     pub priority: Vec<u8>,
     pub label: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub base: Vec<String>,
     /// The fields, by name, that rule their values out.
     pub not: Vec<String>,
 }
@@ -425,6 +427,9 @@ macro_rules! settings_fields {
 #[serde(default)]
 pub struct Store {
     pub projects: Vec<String>,
+    /// The hosts' ids in the order the rail shows them; a host missing here follows the ones in it.
+    #[serde(deserialize_with = "lenient")]
+    pub host_order: Vec<String>,
     /// Keyed by the repository's path in `projects`.
     pub repos: BTreeMap<String, RepoConfig>,
     /// Project paths whose worktrees are hidden on the sidebar.
@@ -461,6 +466,11 @@ pub struct Store {
     pub first_launch: Option<u64>,
     /// The sidebar asked for a star and was answered, by starring or closing it.
     pub star_asked: bool,
+    /// Agent releases the sidebar was told to skip, as "codex@0.47.1".
+    #[serde(deserialize_with = "lenient")]
+    pub agent_skips: BTreeSet<String>,
+    /// When another device last signed this Mac out of Zoes Cloud, as already told, so it's told once.
+    pub cloud_notice_at: Option<i64>,
     /// Settings sections showing their advanced rows, by id.
     #[serde(deserialize_with = "lenient")]
     pub advanced: BTreeSet<String>,
@@ -675,6 +685,15 @@ impl Store {
         if self.worktree.clone_root.is_empty() { format!("{home}/code") } else { self.worktree.clone_root.trim_end_matches('/').to_string() }
     }
 
+    /// Puts host `from` where host `to` is in the rail's order, which `shown` lists as it stands.
+    pub fn move_host(&mut self, shown: &[String], from: &str, to: &str) {
+        let (Some(i), Some(j)) = (shown.iter().position(|h| h == from), shown.iter().position(|h| h == to)) else { return };
+        let mut order = shown.to_vec();
+        let h = order.remove(i);
+        order.insert(j, h);
+        self.host_order = order;
+    }
+
     /// Puts project `from` where `to` is, shifting the ones between.
     pub fn move_project(&mut self, from: &str, to: &str) {
         let (Some(i), Some(j)) = (self.projects.iter().position(|p| p == from), self.projects.iter().position(|p| p == to)) else { return };
@@ -760,6 +779,16 @@ fn write_private(path: &Path, raw: &[u8]) -> std::io::Result<()> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_host_dropped_on_another_takes_its_place_in_the_rail_order() {
+        let shown: Vec<String> = ["a", "b", "c"].map(String::from).to_vec();
+        let mut s = Store::default();
+        s.move_host(&shown, "a", "c");
+        assert_eq!(s.host_order, ["b", "c", "a"]);
+        s.move_host(&shown, "gone", "c");
+        assert_eq!(s.host_order, ["b", "c", "a"]);
+    }
+
     use super::*;
 
     #[test]

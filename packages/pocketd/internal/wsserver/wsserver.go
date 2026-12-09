@@ -8,6 +8,7 @@ import (
 	"errors"
 	"net/http"
 	"net/netip"
+	"pocketd/internal/machine"
 	"slices"
 	"strconv"
 	"sync"
@@ -20,6 +21,7 @@ import (
 	"pocketd/internal/automation"
 	"pocketd/internal/board"
 	"pocketd/internal/broker"
+	"pocketd/internal/cloud"
 	"pocketd/internal/config"
 	"pocketd/internal/devices"
 	"pocketd/internal/events"
@@ -35,6 +37,7 @@ import (
 	"pocketd/internal/proto"
 	"pocketd/internal/registry"
 	"pocketd/internal/skills"
+	"pocketd/internal/teams"
 	"pocketd/internal/terminal"
 	"pocketd/internal/timeline"
 )
@@ -44,6 +47,11 @@ const (
 	defaultHelloTimeout = 10 * time.Second
 	defaultPingInterval = 20 * time.Second
 	defaultPingTimeout  = 10 * time.Second
+	// A pong queues behind what went out before the ping, so on a weak link a large page holds it past the timeout.
+	// Pings missed after drainBytes went out are forgiven for drainLimit after the last pong; small messages to a
+	// dead peer don't add up to that before the first miss.
+	drainBytes        = 128 << 10
+	defaultDrainLimit = 2 * time.Minute
 
 	statusVersionMismatch websocket.StatusCode = 4426
 	statusUnpaired        websocket.StatusCode = 4401
@@ -55,13 +63,14 @@ const (
 
 var updateCopy = map[string]string{
 	proto.CodeClientTooOld: "Update Pocket on this phone",
-	proto.CodeServerTooOld: "Update Pocket on your Mac",
+	proto.CodeServerTooOld: "Update Pocket on your " + machine.Word,
 }
 
 type Server struct {
 	Devices  *devices.Store
 	Pairing  *pairing.Manager
 	Hostname string
+	HostID   string
 	Agents   *agent.Registry
 	Broker   *broker.Broker
 	Hub      *hub.Hub
@@ -79,6 +88,10 @@ type Server struct {
 	Names   *names.Names
 	// Version is the pocketd build, sent in hello.ok.
 	Version string
+	// LAN lists the ip:port this machine serves phones over TLS on its local network, and Pin that TLS key, both
+	// sent in hello.ok; a nil LAN sends neither.
+	LAN func() []string
+	Pin string
 	// Automations and Scheduler serve the owner's automation verbs and feed; nil serves none.
 	Automations *automation.Store
 	Scheduler   *automation.Scheduler
@@ -89,6 +102,10 @@ type Server struct {
 	Locals    *locals.Locals
 	Registry  *registry.Registry
 	Terminals *terminal.Manager
+	// Teams serve the bots.v1 verbs and feed; nil serves none. A Team made with no project gets a Scratch
+	// folder in Scratches.
+	Teams     *teams.Store
+	Scratches string
 	// Retitle names the Claude conversations in the Terminals that match after
 	// a rename; nil names none.
 	Retitle func(match func(terminal.Info) bool, title string)
@@ -111,11 +128,16 @@ type Server struct {
 	Orch *orch.Engine
 	// Hosts serves the owner's host verbs and feed; nil serves none.
 	Hosts *Hosts
+	// Cloud serves the owner's cloud verbs and feed; nil serves none.
+	Cloud  *cloud.Service
+	Tokens *cloud.Verifier
+	Clock  cloud.Clock
 	// OpenSessions is what the store keeps of every open session, up to the
 	// last summary the registry gave; nil lists the registry alone.
 	OpenSessions func() ([]orch.Session, error)
 
 	pingInterval, pingTimeout time.Duration
+	drainLimit                time.Duration
 	slowHandler               time.Duration
 	conns                     atomic.Int64
 	preauth                   atomic.Int64
@@ -136,8 +158,10 @@ type conn struct {
 	cancel func()
 	authed bool
 	// ready is authed for the reader goroutine; authed itself is the handler goroutine's.
-	ready     atomic.Bool
-	closing   atomic.Pointer[string]
+	ready   atomic.Bool
+	closing atomic.Pointer[string]
+	// sent counts the bytes of the messages handed to the socket.
+	sent      atomic.Int64
 	clientID  string
 	onAuth    func()
 	device    string
@@ -150,11 +174,15 @@ type conn struct {
 
 	stopLocals   func()
 	stopRegistry func()
+	stopTeams    func()
 
 	stopAutomations func()
 	stopBoard       func()
 	// boardMu keeps a verb's ack ahead of the snapshot it causes.
-	boardMu sync.Mutex
+	boardMu         sync.Mutex
+	boardCommentsID string
+	boardComments   []proto.TicketComment
+	boardEvents     []proto.TicketEvent
 	// automationMu keeps a verb's ack ahead of the snapshot its change triggers.
 	automationMu sync.Mutex
 
@@ -165,6 +193,8 @@ type conn struct {
 	files     filesConn
 	push      pushConn
 	hosts     hostsConn
+	cloud     cloudConn
+	direct    *directConn
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -196,6 +226,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	c := &conn{s: s, key: strconv.FormatInt(s.conns.Add(1), 10), ws: ws, ip: ip, ctx: ctx, cancel: cancel, onAuth: authed}
 	defer s.Agents.DropView(c.key)
 	defer s.forget(c)
+	if d, ok := r.Context().Value(directKey{}).(*directConn); ok {
+		c.direct = d
+		go c.watchDirect()
+	}
 	defer func() {
 		if c.stop != nil {
 			c.stop()
@@ -218,6 +252,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if c.stopLocals != nil {
 			c.stopLocals()
 		}
+		if c.stopTeams != nil {
+			c.stopTeams()
+		}
 		c.closeAreas()
 	}()
 	if !overSocket(r) {
@@ -230,27 +267,39 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 // keepalive closes a connection whose peer stopped answering, so a sleeping phone's view doesn't mark turns seen.
 func (c *conn) keepalive() {
+	heard, drained := time.Now(), int64(0)
 	for {
 		select {
 		case <-c.ctx.Done():
 			return
 		case <-time.After(cmp.Or(c.s.pingInterval, defaultPingInterval)):
 		}
+		before := c.sent.Load()
 		ctx, cancel := context.WithTimeout(c.ctx, cmp.Or(c.s.pingTimeout, defaultPingTimeout))
 		err := c.ws.Ping(ctx)
 		cancel()
-		if err != nil {
-			why := "ping timeout: " + err.Error()
-			c.closing.Store(&why)
-			c.ws.CloseNow()
-			return
+		if err == nil {
+			heard, drained = time.Now(), before
+			continue
 		}
+		if c.sent.Load()-drained >= drainBytes && time.Since(heard) < cmp.Or(c.s.drainLimit, defaultDrainLimit) {
+			continue
+		}
+		why := "ping timeout: " + err.Error()
+		c.closing.Store(&why)
+		c.ws.CloseNow()
+		return
 	}
+}
+
+func (c *conn) write(typ websocket.MessageType, raw []byte) error {
+	c.sent.Add(int64(len(raw)))
+	return c.ws.Write(c.ctx, typ, raw)
 }
 
 func (c *conn) forward(msgs <-chan []byte) {
 	for raw := range msgs {
-		if c.ws.Write(c.ctx, websocket.MessageText, raw) != nil {
+		if c.write(websocket.MessageText, raw) != nil {
 			break
 		}
 	}
@@ -259,7 +308,7 @@ func (c *conn) forward(msgs <-chan []byte) {
 
 func (c *conn) send(msg any) {
 	raw, _ := json.Marshal(msg)
-	c.ws.Write(c.ctx, websocket.MessageText, raw)
+	c.write(websocket.MessageText, raw)
 }
 
 func (c *conn) handle(raw []byte) {
@@ -268,11 +317,15 @@ func (c *conn) handle(raw []byte) {
 		c.send(proto.NewError(m.ID, err.Error()))
 		return
 	}
+	if len(raw) > authedReadLimit && m.Type != "board.comment" {
+		c.send(proto.NewError(m.ID, proto.ErrMalformed.Error()))
+		return
+	}
 	if m.Type == "hello" {
 		version, caps, code := proto.Negotiate(m.Versions(), m.Caps, proto.ServerCaps)
-		c.caps, c.clientID = caps, m.ClientID
+		c.clientID = m.ClientID
 		if code == "" && m.ClientID == proto.ClientDesktop && !slices.Contains(caps, proto.CapRegistryV2) {
-			c.send(proto.NewErrorCode(m.ID, proto.CodeClientTooOld, "Update Anywhere on this computer"))
+			c.send(proto.NewErrorCode(m.ID, proto.CodeClientTooOld, "Update Zoes on this computer"))
 			c.ws.Close(statusVersionMismatch, proto.CodeClientTooOld)
 			return
 		}
@@ -297,7 +350,9 @@ func (c *conn) handle(raw []byte) {
 			}
 			who = peer.OwnerByToken(o.ID)
 		}
-		if !local {
+		if c.direct != nil {
+			who = c.direct.who
+		} else if !local {
 			d, ok := c.s.Devices.Lookup(m.Token)
 			if !ok {
 				c.reject(proto.NewErrorCode(m.ID, proto.CodeNotPaired, "Not paired"), statusUnpaired, proto.CodeNotPaired)
@@ -320,6 +375,12 @@ func (c *conn) handle(raw []byte) {
 			who = peer.FromDevice(d)
 		}
 		c.who = who
+		if !local || who.Kind != peer.Owner || who.Pid <= 0 {
+			caps = slices.DeleteFunc(caps, func(cap string) bool {
+				return cap == proto.CapBoardCommentFiles || cap == proto.CapBoardCommentStorage
+			})
+		}
+		c.caps = caps
 		// Subscribing before the snapshot means no update falls in the gap;
 		// the channel buffers them until hello.ok and agent.list are out.
 		var msgs <-chan []byte
@@ -331,22 +392,34 @@ func (c *conn) handle(raw []byte) {
 			}
 			c.authed = true
 			c.onAuth()
-			c.ws.SetReadLimit(authedReadLimit)
 		}
+		readLimit := int64(authedReadLimit)
+		if slices.Contains(caps, proto.CapBoardCommentFiles) {
+			readLimit = 12 << 20
+		}
+		c.ws.SetReadLimit(readLimit)
 		ok := proto.NewHelloOK(m.ID, c.s.Hostname, version, caps)
 		ok.Version = c.s.Version
+		ok.HostID = c.s.HostID
+		if c.s.LAN != nil {
+			if lan := c.s.LAN(); len(lan) > 0 {
+				ok.LAN, ok.Pin = lan, c.s.Pin
+			}
+		}
 		if slices.Contains(caps, proto.CapScopes) {
 			ok.Scopes = c.who.Names()
 		}
 		hostMsgs := c.withHost(&ok)
 		nameMsgs := c.withNames(caps)
 		localMsgs := c.withLocals(caps)
+		teamMsgs := c.withTeams(caps)
 		registryMsgs := c.withRegistry(caps)
 		c.send(ok)
 		c.send(proto.NewAgentList("", c.s.agents()))
 		c.automations(caps)
 		c.boardFeed(caps)
 		c.hostsFeed(caps)
+		c.cloudFeed(caps)
 		for _, req := range c.s.Broker.Open() {
 			c.send(proto.NewPermissionRequest(req))
 		}
@@ -355,6 +428,9 @@ func (c *conn) handle(raw []byte) {
 		}
 		if c.stopLocals != nil && slices.Contains(caps, proto.CapLocals) {
 			c.send(proto.NewLocalList(c.s.Locals.List()))
+		}
+		if c.stopTeams != nil && slices.Contains(caps, proto.CapBots) {
+			c.send(proto.NewTeamList(c.s.Teams.List()))
 		}
 		if c.stopRegistry != nil && slices.Contains(caps, proto.CapRegistryV2) {
 			c.send(c.s.Registry.List())
@@ -371,6 +447,9 @@ func (c *conn) handle(raw []byte) {
 		}
 		if localMsgs != nil {
 			go c.forward(localMsgs)
+		}
+		if teamMsgs != nil {
+			go c.forward(teamMsgs)
 		}
 		if registryMsgs != nil {
 			go c.forward(registryMsgs)
@@ -434,6 +513,7 @@ func (c *conn) closeAreas() {
 	c.closeFiles()
 	c.closePush()
 	c.closeHosts()
+	c.closeCloud()
 }
 
 // notImplemented answers a phone verb whose handler hasn't landed.
@@ -574,6 +654,9 @@ func (c *conn) dispatch(m proto.ClientMessage) error {
 		// Signing in to or enabling a server drives the agent; listing them only observes it.
 		verb += ".act"
 	}
+	if m.Type == "cloud.token" && m.Token != "" {
+		verb += ".refresh"
+	}
 	verb = c.workspaceScope(verb)
 	if r := c.who.Check(verb, c.asking(m.AgentID), m.Text); r != nil {
 		return r
@@ -631,12 +714,16 @@ func (c *conn) dispatch(m proto.ClientMessage) error {
 		return nil
 	case "host.list", "host.add", "host.edit", "host.remove", "host.retry", "host.install", "host.sign_in":
 		return c.host(m)
+	case "cloud.status", "cloud.login", "cloud.cancel", "cloud.logout", "cloud.machines", "cloud.route", "cloud.deleteAccount", "cloud.devices", "cloud.revoke", "cloud.token":
+		return c.cloudVerb(m)
 	case "automation.save", "automation.enable", "automation.delete", "automation.run":
 		return c.automation(m)
-	case "board.save", "board.delete", "board.start", "board.move", "board.close", "board.reopen", "board.limit":
+	case "board.save", "board.delete", "board.start", "board.move", "board.pick", "board.label", "board.close", "board.reopen", "board.limit", "board.comments", "board.comment", "board.comment.file":
 		return c.boardVerb(m)
 	case "local.create", "local.rename", "local.delete":
 		return c.local(m)
+	case "team.create", "team.reset", "team.delete":
+		return c.teamVerb(m)
 	case "project.add", "project.remove", "project.set", "worktree.track", "settings.shared":
 		return c.registryVerb(m)
 	case "terminal.list", "terminal.attach", "terminal.detach", "terminal.input", "terminal.resize", "terminal.create", "terminal.close":
@@ -657,13 +744,12 @@ func (c *conn) dispatch(m proto.ClientMessage) error {
 		}
 		if _, ok := c.workspaceTree(m.Path); !ok && !c.who.Has(peer.Own) {
 			// Its retitle reaches every terminal under the path.
-			c.send(proto.NewErrorCode(m.ID, proto.CodeNotATree, "This folder isn't in a project on your Mac"))
+			c.send(proto.NewErrorCode(m.ID, proto.CodeNotATree, "This folder isn't in a project on your "+machine.Word))
 			return nil
 		}
-		if err := c.s.Names.Rename(m.Path, m.Title); err != nil {
+		if err := c.renameWorktree(m.Path, m.Title); err != nil {
 			return err
 		}
-		c.retitle(func(t terminal.Info) bool { return t.Local == "" && inside(t.Cwd, m.Path) }, m.Title)
 		c.send(proto.NewAck(m.ID))
 		return nil
 	}
@@ -748,13 +834,9 @@ func (c *conn) dispatch(m proto.ClientMessage) error {
 		}()
 		return nil
 	case "agent.remote_control":
-		rc, ok := a.Driver().(agent.RemoteController)
-		if !ok {
-			return errors.New("This agent has no Remote Control")
-		}
 		// Turning it on registers the session with claude.ai; the conn's other messages don't wait.
 		go func() {
-			url, err := rc.RemoteControl(m.Enabled)
+			url, err := a.RemoteControl(m.Enabled)
 			if err != nil {
 				c.send(errorReply(m.ID, err))
 				return
@@ -762,6 +844,8 @@ func (c *conn) dispatch(m proto.ClientMessage) error {
 			c.send(proto.NewAgentRemoteControl(m.ID, a.ID(), url))
 		}()
 		return nil
+	case "agent.retitle":
+		return c.regenerate(a, m.ID)
 	case "agent.close":
 		a.Driver().Close()
 	case "agent.pin":

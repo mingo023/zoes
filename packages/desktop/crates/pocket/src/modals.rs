@@ -8,7 +8,7 @@ pub(crate) mod new_session;
 pub(crate) mod pair_phone;
 
 use crate::desktop::Desktop;
-use crate::desktop::chrome::Overlay;
+use crate::desktop::chrome::{Overlay, Screen};
 use agents::Agents;
 use gpui_kit::*;
 use std::time::Duration;
@@ -18,6 +18,25 @@ pub(crate) fn may_open(o: Overlay, agents: &Agents) -> bool {
         Overlay::PairPhone => agents.owner() && agents.pairing(),
         Overlay::Palette | Overlay::AddRepo | Overlay::Clone | Overlay::More | Overlay::Confirm | Overlay::Handoff => true,
     }
+}
+
+/// Whether `o` dims the window behind it. The palette and menus are passing pickers and leave it as it is.
+pub(crate) fn dims(o: Overlay) -> bool {
+    match o {
+        Overlay::Palette | Overlay::More => false,
+        Overlay::AddRepo | Overlay::Clone | Overlay::Confirm | Overlay::PairPhone | Overlay::Handoff => true,
+    }
+}
+
+/// How `o` comes in, as (ms, rise); Reduce Motion keeps the fade but not the rise.
+pub(crate) fn entrance(o: Overlay, reduce_motion: bool) -> Option<(u64, f32)> {
+    let (ms, rise) = match o {
+        // Opened from a shortcut many times a day; motion would only slow it.
+        Overlay::Palette => return None,
+        Overlay::More => (150, -4.),
+        Overlay::AddRepo | Overlay::Clone | Overlay::Confirm | Overlay::PairPhone | Overlay::Handoff => (200, 8.),
+    };
+    Some((ms, if reduce_motion { 0. } else { rise }))
 }
 
 impl Desktop {
@@ -49,6 +68,7 @@ impl Desktop {
         if closed == Some(Overlay::Confirm) {
             self.reopen_handoff(window, cx);
         }
+        self.tell_cloud_signed_out(cx);
     }
 
     pub(crate) fn refocus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -62,17 +82,21 @@ impl Desktop {
 
     pub fn overlay_view(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let o = self.overlay?;
-        // Entrance as (ms, rise). The palette opens from a shortcut many times a day; motion would only slow it.
-        let (body, alpha, entrance) = match o {
-            Overlay::Palette => (self.palette_view(cx), 0x1f, None),
-            Overlay::AddRepo => (self.repo_view(cx), 0x40, Some((200, 8.))),
-            Overlay::Clone => (self.clone_view(cx), 0x40, Some((200, 8.))),
-            Overlay::More => (self.more_view(cx), 0, Some((150, -4.))),
-            Overlay::Confirm => (self.confirm_view(cx), 0x2e, Some((200, 8.))),
-            Overlay::PairPhone => (self.pair_view(), 0x2e, Some((200, 8.))),
-            Overlay::Handoff => (self.handoff_view(cx), 0x2e, Some((200, 8.))),
+        if o == Overlay::Palette && self.screen == Screen::Board {
+            return None;
+        }
+        let body = match o {
+            Overlay::Palette => self.palette_view(cx),
+            Overlay::AddRepo => self.repo_view(cx),
+            Overlay::Clone => self.clone_view(cx),
+            Overlay::More => self.more_view(cx),
+            Overlay::Confirm => self.confirm_view(cx),
+            Overlay::PairPhone => self.pair_view(),
+            Overlay::Handoff => self.handoff_view(cx),
         };
-        let backdrop = ui::backdrop("backdrop", alpha).on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.close_overlay(window, cx)));
+        let entrance = entrance(o, cx.reduce_motion() || self.capturing);
+        let backdrop = if dims(o) { ui::scrim("backdrop") } else { div().id("backdrop").absolute().inset_0().occlude() }
+            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.close_overlay(window, cx)));
         let finder = self.host_finder_view(cx);
         let layer = div().absolute().inset_0();
         let Some((ms, rise)) = entrance else {
@@ -91,8 +115,8 @@ impl Desktop {
 
 #[cfg(test)]
 mod tests {
-    use super::may_open;
     use super::new_session::may_start;
+    use super::{dims, entrance, may_open};
     use crate::desktop::chrome::Overlay;
     use agents::{Agents, Event};
 
@@ -118,5 +142,22 @@ mod tests {
         assert!(!may_open(Overlay::PairPhone, &connected(&OWNER, &["scopes.v1"])));
         assert!(!may_open(Overlay::PairPhone, &connected(&["observe"], &["pair.v1"])));
         assert!(!may_open(Overlay::PairPhone, &Agents::default()));
+    }
+
+    #[test]
+    fn sheets_and_alerts_dim_the_window_but_the_palette_and_menus_do_not() {
+        for o in [Overlay::AddRepo, Overlay::Clone, Overlay::Confirm, Overlay::PairPhone, Overlay::Handoff] {
+            assert!(dims(o));
+        }
+        assert!(!dims(Overlay::Palette));
+        assert!(!dims(Overlay::More));
+    }
+
+    #[test]
+    fn reduce_motion_keeps_the_fade_but_not_the_rise() {
+        assert_eq!(entrance(Overlay::Confirm, false), Some((200, 8.)));
+        assert_eq!(entrance(Overlay::Confirm, true), Some((200, 0.)));
+        assert_eq!(entrance(Overlay::More, true), Some((150, 0.)));
+        assert_eq!(entrance(Overlay::Palette, false), None);
     }
 }

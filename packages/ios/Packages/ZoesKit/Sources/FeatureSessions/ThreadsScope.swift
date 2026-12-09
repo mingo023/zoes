@@ -9,7 +9,7 @@ struct ThreadsScope: View {
     let mac: String
     let ids: [String]
     @Binding var action: RowAction?
-    var swiped: [String: HorizontalEdge] = [:]
+    var swiped: Set<String> = []
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -22,7 +22,7 @@ struct ThreadsScope: View {
                 GroupCard(ids, id: \.self) { id in
                     if let session = host.sessions.session(id) {
                         PushRow(value: Route.chat(mac: mac, agentId: id)) { ThreadRow(session: session) }
-                            .swipe(trailing: .close { action = .close(sessionId: id, title: SessionText.title(session.summary)) }, open: swiped[id])
+                            .swipe([.close { action = .close(sessionId: id, title: SessionText.title(session.summary)) }], open: swiped.contains(id))
                     }
                 }
             }
@@ -44,7 +44,7 @@ struct ThreadRow: View {
                 Text(SessionText.title(s)).textStyle(.rowTitle).foregroundStyle(Palette.text.color).lineLimit(1)
                     .shimmer(session.status == .working && stale == nil)
                 if loose {
-                    Text(FileText.home(s.cwd)).font(.system(size: 12, design: .monospaced)).foregroundStyle(Palette.text2.color).lineLimit(1)
+                    Text(FileText.home(s.cwd)).font(.system(size: 13, design: .monospaced)).foregroundStyle(Palette.text2.color).lineLimit(1)
                         .truncationMode(.head)
                 }
             }
@@ -56,7 +56,7 @@ struct ThreadRow: View {
             }
         }
         .padding(.horizontal, Space.m)
-        .frame(minHeight: loose ? RowHeight.double : RowHeight.single)
+        .frame(minHeight: (loose ? RowHeight.double : RowHeight.single) + 10)
         .opacity(stale == nil ? 1 : 0.55)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)

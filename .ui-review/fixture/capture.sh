@@ -11,15 +11,28 @@ trap 'defaults delete pocket-desktop AppleFontSmoothing' EXIT
 out=$1; shift
 mkdir -p "$out"
 for spec in "$@"; do
-  # Settings' Projects and Hosts pages need projects on devbox (online) and 10.0.4.12 (offline), next to this Mac's.
+  # Settings' Projects and Machines pages need projects on devbox (online) and 10.0.4.12 (offline), next to this Mac's.
   extra=
   case ${spec%%=*} in
-    settings-projects*|settings-hosts*) scenario=sessions extra=FIXTURE_HOST_FILES=1 ;;
+    settings-machines*) scenario=sessions extra="FIXTURE_HOST_FILES=1 FIXTURE_CLOUD=in" ;;
+    machines*) scenario=sessions extra="FIXTURE_CLOUD=in FIXTURE_MACHINES=1" ;;
+    settings-projects*|settings-hosts*|settings-accounts*) scenario=sessions extra=FIXTURE_HOST_FILES=1 ;;
     automations-empty*) scenario=sessions extra=FIXTURE_NO_AUTOMATIONS=1 ;;
+    bots-empty*) scenario=sessions extra=FIXTURE_NO_TEAMS=1 ;;
+    bots*) scenario=sessions extra=FIXTURE_BOTS=1 ;;
+    settings-cloud-signed-in*) scenario=sessions extra=FIXTURE_CLOUD=in ;;
+    sign-in*) scenario=sessions extra=FIXTURE_CLOUD=out ;;
+    settings-cloud-failed*) scenario=sessions extra=FIXTURE_CLOUD=failed ;;
+    settings-cloud-kicked*) scenario=sessions extra=FIXTURE_CLOUD=kicked ;;
+    settings-phone-signed-in*) scenario=sessions extra=FIXTURE_CLOUD=in ;;
     compact-sidebar-open|repositories-worktrees) scenario=worktrees ;;
     restore-*) scenario=restored ;;
     agents-chat*) scenario=agents-chat ;;
     agents*) scenario=agents ;;
+    conversation-context*) scenario=chat extra="FIXTURE_CONVERSATION=high FIXTURE_CHAT=workflow-long" ;;
+    conversation-popover*) scenario=chat extra="FIXTURE_CONVERSATION=popover FIXTURE_CHAT=workflow-long" ;;
+    conversation-list*|conversation-search*) scenario=chat extra="FIXTURE_CONVERSATION=many FIXTURE_CHAT=workflow-long" ;;
+    conversation-*) scenario=chat extra="FIXTURE_CONVERSATION=few FIXTURE_CHAT=workflow-long" ;;
     chat*|delegate*) scenario=chat ;;
     card|drawer) scenario=activity ;;
     *) scenario=sessions ;;

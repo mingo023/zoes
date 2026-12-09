@@ -21,7 +21,6 @@ use crate::chat::ChatState;
 use crate::creating::Creates;
 use crate::desktop::alerts::Alerts;
 use crate::desktop::chrome::{Confirm, Layout, Overlay, RowMenu, Screen, Side};
-use crate::desktop::dock::Badge;
 use crate::desktop::geometry::Geometry;
 use crate::desktop::jump::Chips;
 use crate::desktop::sounds::Chime;
@@ -77,7 +76,6 @@ pub struct Desktop {
     pub(crate) alerts: Alerts,
     pub(crate) notch: Notch,
     pub(crate) chime: Chime,
-    pub(crate) badge: Badge,
     pub(crate) terminals: Entity<Terminals>,
     pub(crate) creates: Entity<Creates>,
     pub(crate) removals: Removals,
@@ -112,6 +110,7 @@ pub struct Desktop {
     pub(crate) activity: Entity<Activity>,
     pub(crate) handoff: Entity<crate::handoff::HandoffState>,
     pub(crate) automations: Entity<Automations>,
+    pub(crate) bots: Entity<crate::bots::Bots>,
     pub(crate) board: Entity<Board>,
     pub(crate) toasts: Entity<Toasts>,
     pub(crate) root: FocusHandle,
@@ -159,7 +158,7 @@ impl Desktop {
         let palette_subs = cx.subscribe_in(&palette, window, Self::on_palette_event);
         let graph = cx.new(|_| Graph::new(store.graph_share, &store.diff));
         let graph_subs = cx.subscribe_in(&graph, window, Self::on_graph_event);
-        let sidebar = cx.new(|cx| Sidebar::new(store.general.panel_open, window, cx));
+        let sidebar = cx.new(|cx| Sidebar::new(store.general.panel_open, store.agent_skips.clone(), window, cx));
         let sidebar_subs = Self::sidebar_subs(&sidebar, window, cx);
         let spaces = Spaces::new(store.sidebar.space.as_deref());
         let settings = cx.new(|cx| Settings::new(&store, window, cx));
@@ -201,6 +200,8 @@ impl Desktop {
         let (geometry, geometry_subs) = Geometry::new(window, cx);
         let automations = cx.new(|cx| Automations::new(window, cx));
         let automations_subs = Self::watch_automations(&automations, window, cx);
+        let bots = cx.new(|_| crate::bots::Bots::default());
+        let bots_subs = Self::watch_bots(&bots, window, cx);
         let board_start = Self::board_start_hook(cx);
         let shortcut_record = Self::shortcut_record_hook(cx);
         let board = cx.new(|cx| Board::new(window, cx));
@@ -225,6 +226,7 @@ impl Desktop {
         let updates = Updates::new(&mut store, cx);
         let star = cx.new(|_| Star::new(&mut store, &updates.update, crate::star::unix_now()));
         let star_subs = cx.subscribe_in(&star, window, Self::on_star_event);
+        let agent_cli_subs = cx.subscribe_in(&sidebar.read(cx).agent_cli.clone(), window, Self::on_agent_cli_event);
         let home = store.home().to_path_buf();
         let open_in = cx.new(|cx| OpenIn::new(&home, cx));
         let open_in_subs = cx.subscribe_in(&open_in, window, Self::on_open_in_event);
@@ -265,6 +267,7 @@ impl Desktop {
         _subs.push(palette_subs);
         _subs.push(graph_subs);
         _subs.push(star_subs);
+        _subs.push(agent_cli_subs);
         _subs.push(open_in_subs);
         _subs.push(creates_subs);
         _subs.extend(sidebar_subs);
@@ -287,6 +290,7 @@ impl Desktop {
         _subs.push(clone_subs);
         _subs.extend(geometry_subs);
         _subs.extend(automations_subs);
+        _subs.extend(bots_subs);
         _subs.push(board_start);
         _subs.push(shortcut_record);
         _subs.push(board_subs);
@@ -302,7 +306,6 @@ impl Desktop {
             alerts: Alerts::new(),
             notch,
             chime: Chime::new(),
-            badge: Badge::default(),
             terminals,
             themes,
             creates,
@@ -338,6 +341,7 @@ impl Desktop {
             activity,
             handoff,
             automations,
+            bots,
             board,
             palette,
             sidebar,
@@ -583,6 +587,7 @@ impl Desktop {
             || self.pr.read(cx).menu_open()
             || self.sidebar.read(cx).menu_open(cx)
             || self.automations.read(cx).menu_open()
+            || self.bots.read(cx).menu_open()
             || self.explorer.read(cx).menu_open()
             || self.terminal.menu.is_some()
             || self.accounts.menu.is_some()
@@ -602,6 +607,7 @@ impl Desktop {
         self.pr.update(cx, |p, cx| p.shut_menus(cx));
         self.sidebar.update(cx, |s, cx| s.shut_menus(cx));
         self.automations.update(cx, |a, cx| a.shut_menu(cx));
+        self.bots.update(cx, |b, cx| b.shut_menu(cx));
         self.board.update(cx, |b, _| b.close_menu());
         self.activity.update(cx, |a, _| a.menu = None);
         self.accounts.menu = None;
@@ -682,7 +688,7 @@ impl Desktop {
             None if self.terminals.read(cx).link.is_down() || self.terminals.read(cx).link.update(now).is_some() => self.link_page(cx),
             None if self.screen == Screen::Sessions && self.locked_space().is_some() => self.offline_page(&self.space(), cx),
             None if self.new_form.read(cx).shown() && self.screen == Screen::Sessions => self.new_session_page(cx),
-            None => match self.screen_view(cx) {
+            None => match self.screen_view(window, cx) {
                 Some(page) => page,
                 None => self.blank_page(cx),
             },
@@ -786,12 +792,15 @@ impl Render for Desktop {
         {
             window.request_animation_frame();
         }
+        let gate = self.sync_sign_in(window, cx);
         self.sync_view(window, cx);
         self.sync_browser(window, cx);
         self.sync_videos(cx);
         let welcome = self.welcome_view(now, reduce_motion, window, cx);
-        // The welcome hides the app until it fades, so the app isn't built, and what animates in it asks for no frames.
-        let shown = !self.first_run.welcome.as_ref().is_some_and(|w| w.read(cx).covers());
+        // The app isn't built while the welcome or the sign-in covers it, so what animates in it asks for no frames.
+        let shown = gate == crate::sign_in::Gate::Open && !self.first_run.welcome.as_ref().is_some_and(|w| w.read(cx).covers());
+        let sign_in = self.sign_in_view(gate, cx);
+        let gated = gate != crate::sign_in::Gate::Open;
         let settings = self.screen == Screen::Settings;
         if settings {
             self.sync_settings(cx);
@@ -820,6 +829,7 @@ impl Render for Desktop {
             None => (column, page, workspace, None),
         };
         // The finder opened from the new-session page has no overlay under it.
+        let settings_modal = (shown && settings).then(|| self.settings.update(cx, |s, cx| s.modal(nav_width, window, cx))).flatten();
         let overlay = if shown { self.overlay_view(cx).or_else(|| self.host_finder_view(cx)) } else { None };
         let consent = shown.then(|| self.consent_view()).flatten();
         div()
@@ -833,7 +843,10 @@ impl Render for Desktop {
             .when(self.screen == Screen::Settings, |d| d.key_context(crate::settings::CONTEXT))
             .when(self.explorer.read(cx).menu_open(), |d| d.key_context(crate::explorer::menu::CONTEXT))
             .track_focus(&self.root)
-            .capture_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
+            .capture_key_down(cx.listener(move |this, ev: &KeyDownEvent, window, cx| {
+                if gated {
+                    return;
+                }
                 this.log_focus_miss(&ev.keystroke, window, cx); // [DEBUG-focus]
                 this.hide_chips(cx);
                 if crate::explorer::toast::is_undo(&ev.keystroke, || window.context_stack()) && this.undo_trash(cx) {
@@ -842,7 +855,8 @@ impl Render for Desktop {
                 if this.type_tree_menu(&ev.keystroke, cx) {
                     return cx.stop_propagation();
                 }
-                if ev.keystroke.key != "escape" {
+                // The open image preview takes its own Esc.
+                if ev.keystroke.key != "escape" || this.screen == Screen::Board && this.board.read(cx).previewing_image() {
                     return;
                 }
                 if this.dismiss_consent(cx)
@@ -862,6 +876,7 @@ impl Render for Desktop {
                     || this.close_menus(cx)
                     || this.chat_escape_dock(cx)
                     || this.chat_close_find(window, cx)
+                    || this.session_panel_escape(window, cx)
                     || this.delegated_escape(window, cx)
                 {
                     cx.notify();
@@ -875,6 +890,7 @@ impl Render for Desktop {
                 cx.stop_propagation();
             }))
             .on_action(cx.listener(Self::quit))
+            .on_action(|_: &crate::actions::Minimize, window, _| window.minimize_window())
             // Bound shortcuts run before `capture_key_down`, so under the welcome the app's own have no handler.
             .when(shown, |root| {
                 root.on_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
@@ -939,10 +955,12 @@ impl Render for Desktop {
             .children(workspace)
             .children(lifted)
             .children(shown.then(|| self.drawer(window, cx)).flatten())
+            .children(settings_modal)
             .children(overlay)
             .children(consent)
             .children(shown.then(|| self.chat_offers(cx)))
             .children(shown.then(|| self.chat_select_offer(cx)).flatten())
+            .children(sign_in)
             .children(welcome)
     }
 }

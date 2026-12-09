@@ -1,4 +1,5 @@
 use super::catalog::{Control, Setting};
+use super::projects::Scope;
 use super::{DECOR, Decor, Section, Settings, SettingsEvent, action, card, keybindings, row};
 use crate::palette::{merged, runs};
 use gpui_kit::*;
@@ -247,6 +248,7 @@ pub(super) struct Group {
 pub(super) struct Inputs<'a> {
     pub store: &'a Store,
     pub live: &'a agents::Agents,
+    pub cloud: &'a agents::cloud::Account,
     pub entries: &'a [Entry],
     pub shortcuts: &'a [&'static str],
 }
@@ -257,14 +259,14 @@ pub(super) fn results(words: &[String], inputs: &Inputs) -> Vec<Group> {
     if words.is_empty() {
         return Vec::new();
     }
-    let Inputs { store, live, entries, shortcuts } = inputs;
+    let Inputs { store, live, cloud, entries, shortcuts } = inputs;
     let mut groups: Vec<Group> = pages()
         .filter_map(|section| {
             let page = page_fields(section);
             let mut rows: Vec<(usize, &'static Setting)> = section
                 .rows()
                 .iter()
-                .filter(|r| !PREVIEWS.contains(&r.id))
+                .filter(|r| !PREVIEWS.contains(&r.id) && r.shown(cloud))
                 .filter_map(|r| {
                     let own = own_fields(r, store, live);
                     let own: Vec<&str> = own.iter().map(String::as_str).collect();
@@ -387,10 +389,12 @@ fn heading(section: Section) -> Div {
 }
 
 /// Where a click on a result goes.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 enum Target {
     Row(Section, &'static Setting),
     Page(Section),
+    /// The Projects page, scoped to the project's machine with no filter, so its row shows.
+    Project(Option<String>),
 }
 
 impl Settings {
@@ -451,8 +455,8 @@ impl Settings {
             lead: Lead::Icon("server"),
             title: r.shown.clone(),
             detail: r.host.name.clone(),
-            tag: "Host".into(),
-            fields: vec![r.host.name.clone(), "ssh".into()],
+            tag: "Machine".into(),
+            fields: vec![r.host.name.clone(), "ssh".into(), "host".into()],
         }));
         let themes = ::theme::presets().iter().map(|p| (&p.theme, "Theme")).chain(self.side.themes.iter().map(|c| (&c.theme, "Imported theme")));
         out.extend(themes.map(|(t, tag)| Entry {
@@ -469,14 +473,14 @@ impl Settings {
 
     pub(super) fn search_results(&mut self, words: &[String], cx: &mut Context<Self>) -> Div {
         let query = self.search.read(cx).value().trim().to_string();
-        let (store, live, entries) = (self.store.clone(), self.live.clone(), self.entries());
+        let (store, live, cloud, entries) = (self.store.clone(), self.live.clone(), self.cloud.clone(), self.entries());
         let mut keys = keybindings::search(words, &store.keys, &store.added);
         let shortcuts: Vec<&'static str> = keys.iter().map(|(label, _)| *label).collect();
-        let groups = results(words, &Inputs { store: &store, live: &live, entries: &entries, shortcuts: &shortcuts });
+        let groups = results(words, &Inputs { store: &store, live: &live, cloud: &cloud, entries: &entries, shortcuts: &shortcuts });
         let n: usize = groups.iter().map(|g| g.hits.len()).sum();
         if n == 0 {
             let empty = format!("Nothing matches \u{201c}{query}\u{201d}.");
-            let scope = "Search covers settings, agents, accounts, projects, hosts, themes and shortcuts.";
+            let scope = "Search covers settings, agents, accounts, projects, machines, themes and shortcuts.";
             return div()
                 .flex()
                 .flex_col()
@@ -544,7 +548,8 @@ impl Settings {
         };
         let detail = (!e.detail.is_empty()).then(|| marked(e.detail.clone(), words).into_any_element());
         let tag = ui::tag(e.tag.clone());
-        self.link_row(format!("entry-{at}"), Some(lead), marked(e.title.clone(), words), Some(tag), detail, None, Target::Page(e.link), cx)
+        let target = self.entry_target(e);
+        self.link_row(format!("entry-{at}"), Some(lead), marked(e.title.clone(), words), Some(tag), detail, None, target, cx)
     }
 
     /// A result that opens its page, for what has no control of its own to draw here.
@@ -595,7 +600,7 @@ impl Settings {
                 .child(text)
                 .children(trailing)
                 .child(icon("chevron-right", 13., TEXT_4))
-                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.open(target, window, cx))),
+                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.open(target.clone(), window, cx))),
         )
     }
 
@@ -680,6 +685,18 @@ impl Settings {
         match target {
             Target::Row(section, setting) => self.open_row(section, setting, window, cx),
             Target::Page(section) => self.open_page(section, window, cx),
+            Target::Project(host) => {
+                self.open_page(Section::Projects, window, cx);
+                self.set_scope(Scope::On(host), cx);
+                self.clear_project_filter(window, cx);
+            }
+        }
+    }
+
+    fn entry_target(&self, e: &Entry) -> Target {
+        match e.lead {
+            Lead::Project(i) => Target::Project(self.side.projects.get(i).and_then(|card| crate::accounts::host_of(Some(&card.path)))),
+            _ => Target::Page(e.link),
         }
     }
 
@@ -725,9 +742,9 @@ impl Settings {
     /// Opens the top result. A row its page hides can't be shown there, so its button takes focus here instead.
     pub(crate) fn open_first_result(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let words = self.query(cx);
-        let (store, live, entries) = (self.store.clone(), self.live.clone(), self.entries());
+        let (store, live, cloud, entries) = (self.store.clone(), self.live.clone(), self.cloud.clone(), self.entries());
         let shortcuts: Vec<&'static str> = keybindings::search(&words, &store.keys, &store.added).into_iter().map(|(label, _)| label).collect();
-        let groups = results(&words, &Inputs { store: &store, live: &live, entries: &entries, shortcuts: &shortcuts });
+        let groups = results(&words, &Inputs { store: &store, live: &live, cloud: &cloud, entries: &entries, shortcuts: &shortcuts });
         let Some(Group { section, hits }) = groups.into_iter().next() else { return };
         match hits.into_iter().next() {
             Some(Hit::Row { setting, blocked: Some(Blocked::By(_)) }) => {
@@ -735,7 +752,7 @@ impl Settings {
                 window.focus(&focus, cx);
             }
             Some(Hit::Row { setting, .. }) => self.open_row(section, setting, window, cx),
-            Some(Hit::Entry(e)) => self.open_page(e.link, window, cx),
+            Some(Hit::Entry(e)) => self.open(self.entry_target(&e), window, cx),
             Some(Hit::Shortcut(_)) => self.open_page(Section::Keyboard, window, cx),
             None => {}
         }
@@ -753,7 +770,11 @@ mod tests {
     }
 
     fn found(q: &str, store: &Store, entries: &[Entry]) -> Vec<Group> {
-        results(&words(q), &Inputs { store, live: &agents::Agents::default(), entries, shortcuts: &[] })
+        found_by(q, store, entries, &agents::cloud::Account::default())
+    }
+
+    fn found_by(q: &str, store: &Store, entries: &[Entry], cloud: &agents::cloud::Account) -> Vec<Group> {
+        results(&words(q), &Inputs { store, live: &agents::Agents::default(), cloud, entries, shortcuts: &[] })
     }
 
     fn row_ids(groups: &[Group]) -> Vec<(Section, &'static str)> {
@@ -765,6 +786,14 @@ mod tests {
 
     fn entry(group: Section, title: &str, tag: &str) -> Entry {
         Entry { group, link: group, lead: Lead::Icon("folder"), title: title.into(), detail: String::new(), tag: tag.into(), fields: Vec::new() }
+    }
+
+    #[test]
+    fn results_skip_rows_their_page_hides() {
+        let ids = |cloud: &agents::cloud::Account| row_ids(&found_by("delete account", &Store::default(), &[], cloud));
+        let (signed_out, signed_in) = (agents::cloud::Account::default(), catalog::tests::signed_in());
+        assert!(!ids(&signed_out).contains(&(Section::Cloud, "cloud-delete")), "signed out, there is no account to delete");
+        assert!(ids(&signed_in).contains(&(Section::Cloud, "cloud-delete")));
     }
 
     #[test]

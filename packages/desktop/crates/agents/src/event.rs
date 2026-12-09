@@ -1,12 +1,13 @@
 use crate::automations::{self, Automation, Run};
 use crate::delegations::Delegation;
 use crate::hosts;
-use crate::ids::{AUTO, BOARD, BTW, COMMANDS, CREATE, MCP, MCP_ACT, REGISTRY, REMOTE_CONTROL, SETTINGS};
+use crate::ids::{AUTO, BOARD, BTW, COMMANDS, CREATE, MCP, MCP_ACT, REGISTRY, REMOTE_CONTROL, RETITLE, SETTINGS, TEAM};
 use crate::locals::Local;
 use crate::providers::ProviderInfo;
 use crate::queue::Entry;
 use crate::registry;
 use crate::resend::PromptState;
+use crate::teams::Team;
 use crate::tickets::{self, Ticket};
 use crate::{Command, Item, McpServer, Permission, Summary};
 use serde::Deserialize;
@@ -47,6 +48,8 @@ pub(super) struct Frame {
     pub(super) commands: Vec<Command>,
     pub(super) provider: String,
     pub(super) project: String,
+    /// An agent's account id; `cloud.status` carries an object here, which is the cloud's to read.
+    #[serde(deserialize_with = "text_or_empty")]
     pub(super) account: String,
     pub(super) servers: Vec<McpServer>,
     pub(super) auth_url: String,
@@ -57,9 +60,22 @@ pub(super) struct Frame {
     pub(super) runs: Vec<Run>,
     #[serde(deserialize_with = "automations::readable_items")]
     pub(super) tickets: Vec<Ticket>,
+    pub(super) comments: Vec<tickets::Comment>,
+    pub(super) ticket_events: Vec<tickets::TicketEvent>,
+    pub(super) board_labels: Vec<tickets::Label>,
+    pub(super) file_data: String,
+    pub(super) ticket_id: String,
     pub(super) limit: Option<usize>,
+    pub(super) teams: Vec<Team>,
     pub(super) state: String,
     pub(super) error: String,
+}
+
+fn text_or_empty<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    Ok(match serde::Deserialize::deserialize(d)? {
+        serde_json::Value::String(s) => s,
+        _ => String::new(),
+    })
 }
 
 /// What pocketd reports about the Mac it runs on.
@@ -96,6 +112,8 @@ pub enum Event {
         version: String,
     },
     Host(Host),
+    /// How a cloud machine's direct link is doing; only its link sends it.
+    Reach(crate::direct::Reach),
     /// A pairing code from `Outbox::pair_begin`; `expires_at` is Unix ms.
     PairCode {
         url: String,
@@ -137,6 +155,8 @@ pub enum Event {
     Names(HashMap<String, String>),
     /// pocketd couldn't name the session from its prompt.
     NamingFailed(String),
+    /// pocketd couldn't name a session again, for the reason given.
+    RetitleFailed(String),
     /// Every Local the user added, sent whole.
     Locals(Vec<Local>),
     /// The projects, tracked worktrees and shared settings the pocketd owns, sent whole.
@@ -165,9 +185,31 @@ pub enum Event {
     Board {
         tickets: Vec<Ticket>,
         limit: usize,
+        labels: Vec<tickets::Label>,
     },
     /// pocketd refused a board message.
     BoardError(String),
+    BoardComments {
+        ticket: String,
+        comments: Vec<tickets::Comment>,
+        events: Vec<tickets::TicketEvent>,
+    },
+    BoardCommentFile {
+        name: String,
+        data: String,
+    },
+    BoardMutation {
+        request: String,
+        result: Result<(), String>,
+    },
+    BoardPrepared {
+        request: String,
+        result: Result<String, String>,
+    },
+    /// This Mac's Software house teams, sent whole.
+    Teams(Vec<Team>),
+    /// pocketd refused a team message.
+    TeamError(String),
     /// pocketd refused the prompt sent under `request`, the agent didn't take it, or the link stayed down; `reason` says
     /// why. It isn't sent again, so it can't be typed twice.
     PromptFailed {
@@ -258,6 +300,7 @@ pub enum Event {
         message: String,
     },
     HostDone(String),
+    Cloud(crate::cloud::Reply),
 }
 
 pub(super) fn launch_event(f: &Frame) -> Option<Event> {
@@ -278,7 +321,7 @@ pub(super) fn launch_event(f: &Frame) -> Option<Event> {
 }
 
 /// A pocketd older than this app rejects a create it can't parse as malformed.
-pub const OUTDATED: &str = "Anywhere's background service is out of date. Restart it to update.";
+pub const OUTDATED: &str = "Zoes's background service is out of date. Restart it to update.";
 
 fn readable(message: &str) -> String {
     if message == "Malformed message" { OUTDATED.into() } else { message.into() }
@@ -294,6 +337,7 @@ pub(super) fn names_event(f: &Frame) -> Option<Event> {
             Some(Event::Skills { provider: f.provider.clone(), account: f.account.clone(), project: f.project.clone(), commands: f.commands.clone() })
         }
         "agent.btw" => Some(Event::Btw { request: f.id.clone(), answer: Ok(f.answer.clone()) }),
+        "error" if f.id.starts_with(RETITLE) => Some(Event::RetitleFailed(readable(&f.message))),
         "error" if f.id.starts_with(BTW) => Some(Event::Btw { request: f.id.clone(), answer: Err(readable(&f.message)) }),
         "agent.remote_control" => Some(Event::RemoteControl { agent: f.agent_id.clone(), url: Ok(f.url.clone()) }),
         "error" if f.id.starts_with(REMOTE_CONTROL) => {
@@ -348,9 +392,28 @@ pub(super) fn delegation_event(kind: &str, raw: &str) -> Option<Event> {
 }
 
 pub(super) fn board_event(f: &Frame) -> Option<Event> {
+    let preparing = f.id.starts_with(crate::ids::BOARD_PREPARE);
+    let mutation = f.id.starts_with(crate::ids::BOARD_MUTATION);
     match f.kind.as_str() {
-        "board" => Some(Event::Board { tickets: f.tickets.clone(), limit: f.limit.unwrap_or(tickets::DEFAULT_LIMIT) }),
+        "board" => Some(Event::Board { tickets: f.tickets.clone(), limit: f.limit.unwrap_or(tickets::DEFAULT_LIMIT), labels: f.board_labels.clone() }),
+        "board.comments" => Some(Event::BoardComments { ticket: f.ticket_id.clone(), comments: f.comments.clone(), events: f.ticket_events.clone() }),
+        "board.comment.file" if f.id.starts_with(BOARD) => Some(Event::BoardCommentFile { name: f.name.clone(), data: f.file_data.clone() }),
+        "ack" if preparing => Some(Event::BoardPrepared {
+            request: f.id.clone(),
+            result: (!f.ticket_id.is_empty()).then(|| f.ticket_id.clone()).ok_or_else(|| "The daemon did not return the new ticket".into()),
+        }),
+        "error" if preparing => Some(Event::BoardPrepared { request: f.id.clone(), result: Err(readable(&f.message)) }),
+        "ack" if mutation => Some(Event::BoardMutation { request: f.id.clone(), result: Ok(()) }),
+        "error" if mutation => Some(Event::BoardMutation { request: f.id.clone(), result: Err(readable(&f.message)) }),
         "error" if f.id.starts_with(BOARD) => Some(Event::BoardError(readable(&f.message))),
+        _ => None,
+    }
+}
+
+pub(super) fn team_event(f: &Frame) -> Option<Event> {
+    match f.kind.as_str() {
+        "team.list" => Some(Event::Teams(f.teams.clone())),
+        "error" if f.id.starts_with(TEAM) => Some(Event::TeamError(readable(&f.message))),
         _ => None,
     }
 }
@@ -491,13 +554,13 @@ mod tests {
         let ev = |raw: &str| board_event(&serde_json::from_str::<Frame>(raw).unwrap());
         let snapshot = include_str!("../../../../pocketd/internal/proto/testdata/golden/server/board.json");
         assert!(
-            matches!(ev(snapshot), Some(Event::Board { ref tickets, limit: 4 }) if (tickets[0].number, tickets[0].priority, tickets[0].labels.as_slice()) == (7, 2, ["Bug".to_string()].as_slice()) && (tickets[1].number, tickets[1].priority) == (0, 0))
+            matches!(ev(snapshot), Some(Event::Board { ref tickets, limit: 4, .. }) if (tickets[0].number, tickets[0].priority, tickets[0].labels.as_slice()) == (7, 2, ["Bug".to_string()].as_slice()) && (tickets[1].number, tickets[1].priority) == (0, 0))
         );
         assert!(
-            matches!(ev(snapshot), Some(Event::Board { tickets, limit: 4 }) if tickets.len() == 2 && tickets[0].status == tickets::Status::NeedsYou && tickets[1].closed_why == tickets::ClosedWhy::Merged)
+            matches!(ev(snapshot), Some(Event::Board { tickets, limit: 4, .. }) if tickets.len() == 2 && tickets[0].status == tickets::Status::NeedsYou && tickets[1].closed_why == tickets::ClosedWhy::Merged)
         );
         let newer = r#"{"type":"board","limit":2,"tickets":[{"id":"t2","state":"nonsense"}]}"#;
-        assert!(matches!(ev(newer), Some(Event::Board { tickets, limit: 2 }) if tickets.is_empty()));
+        assert!(matches!(ev(newer), Some(Event::Board { tickets, limit: 2, .. }) if tickets.is_empty()));
         assert!(matches!(ev(r#"{"type":"error","id":"board-3","message":"Nope"}"#), Some(Event::BoardError(m)) if m == "Nope"));
         assert!(ev(r#"{"type":"error","id":"auto-3","message":"Nope"}"#).is_none());
     }
@@ -560,7 +623,8 @@ mod tests {
         let f: Frame = serde_json::from_value(golden!("server/agent_mcp.json")).unwrap();
         let Some(Event::Mcp { agent, servers: Ok(servers), auth_url, acted: false }) = names_event(&f) else { panic!("no servers") };
         assert_eq!((agent.as_str(), auth_url.as_str()), ("a1", ""));
-        assert_eq!(servers[1], McpServer { name: "claude.ai Linear".into(), status: McpStatus::NeedsAuth, scope: "claude.ai".into() });
+        assert_eq!(servers[1], McpServer { name: "claude.ai Linear".into(), status: McpStatus::NeedsAuth, scope: "claude.ai".into(), ..Default::default() });
+        assert_eq!(servers[2].error, "spawn npx ENOENT");
         let f: Frame = serde_json::from_str(r#"{"type":"error","id":"mcp-a1","message":"Malformed message"}"#).unwrap();
         assert!(matches!(names_event(&f), Some(Event::Mcp { agent, servers: Err(e), .. }) if agent == "a1" && e == OUTDATED));
     }
@@ -573,6 +637,12 @@ mod tests {
         assert!(matches!(names_event(&f), Some(Event::Mcp { acted: true, .. })), "an action's reply says it is one");
         let f: Frame = serde_json::from_str(r#"{"type":"error","id":"mcpact-a1","message":"Server not found: x"}"#).unwrap();
         assert!(matches!(names_event(&f), Some(Event::McpActFailed { agent, reason }) if agent == "a1" && reason == "Server not found: x"));
+    }
+
+    #[test]
+    fn a_refused_retitle_brings_its_reason() {
+        let f: Frame = serde_json::from_str(r#"{"type":"error","id":"retitle-3","message":"This session has no prompt to name it from"}"#).unwrap();
+        assert!(matches!(names_event(&f), Some(Event::RetitleFailed(e)) if e == "This session has no prompt to name it from"));
     }
 
     #[test]

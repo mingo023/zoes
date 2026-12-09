@@ -3,6 +3,7 @@ use super::projects::{MachineState, machine_state};
 use crate::accounts::Key;
 use crate::desktop::Desktop;
 use crate::desktop::chrome::Overlay;
+use crate::fleet::cloud::CloudRow;
 use crate::models::Models;
 use crate::themes::Custom;
 use crate::updates::Update;
@@ -13,7 +14,6 @@ use gpui_kit::Div;
 use gpui_kit::SharedString;
 use gpui_kit::{Entity, component::input::InputState};
 use hosts::checklist::Checklist;
-use std::collections::HashMap;
 use std::sync::Arc;
 
 pub(crate) struct Side {
@@ -33,6 +33,8 @@ pub(crate) struct Side {
     pub(crate) automations: Arc<agents::automations::Automations>,
     pub(crate) can_open_automations: bool,
     pub(crate) can_pair: bool,
+    pub(crate) cloud_offered: bool,
+    pub(crate) cloud_hosts: Vec<CloudRow>,
     pub(crate) tailnet: Option<bool>,
     pub(crate) gh: GhSide,
     pub(crate) washed: bool,
@@ -57,6 +59,8 @@ impl Default for Side {
             automations: Arc::default(),
             can_open_automations: false,
             can_pair: false,
+            cloud_offered: false,
+            cloud_hosts: Vec::new(),
             tailnet: None,
             gh: GhSide::default(),
             washed: false,
@@ -111,7 +115,6 @@ pub(crate) struct HostRow {
     pub(crate) link: Option<agents::hosts::Link>,
     pub(crate) shown: String,
     pub(crate) glyph: &'static str,
-    pub(crate) colour: Option<u32>,
     pub(crate) install: Option<Checklist>,
     pub(crate) notice: Option<String>,
     /// Its update can't run from here.
@@ -126,8 +129,6 @@ pub(crate) struct AddFormSide {
     pub(crate) password: Entity<InputState>,
     pub(crate) key_file: Option<String>,
     pub(crate) error: Option<String>,
-    pub(crate) suggestions: Vec<String>,
-    pub(crate) picked: Option<String>,
 }
 
 pub(crate) struct EditSide {
@@ -148,8 +149,8 @@ pub(crate) struct PasswordSide {
 #[derive(Default)]
 pub(crate) struct HostsSide {
     pub(crate) read_only: bool,
-    /// Each machine's agents at work, by host id.
-    pub(crate) agents: HashMap<String, usize>,
+    /// The host just added, lit on its row.
+    pub(crate) flash: Option<String>,
     pub(crate) saved: Vec<String>,
     pub(crate) rows: Vec<HostRow>,
     pub(crate) form: Option<AddFormSide>,
@@ -179,6 +180,8 @@ pub(crate) struct MachineSide {
 
 pub(crate) struct SignInSide {
     pub(crate) provider: String,
+    /// The account it signs in again; empty while it adds one.
+    pub(crate) account: String,
     pub(crate) code: Entity<InputState>,
     pub(crate) output_open: bool,
     pub(crate) lines: Vec<String>,
@@ -206,13 +209,15 @@ impl Desktop {
             theme_edits: self.themes.edits,
             theme_error: self.themes.error.clone(),
             projects: projects.iter().map(|p| self.project_card(p, cx)).collect(),
-            machines: if on(Section::Projects) || on(Section::Git) { self.machines(&projects) } else { Vec::new() },
+            machines: if on(Section::Projects) || on(Section::Git) || on(Section::Accounts) { self.machines(&projects) } else { Vec::new() },
             models: self.models.clone(),
             hosts: if on(Section::Hosts) { self.hosts_side() } else { HostsSide::default() },
+            cloud_hosts: if on(Section::Hosts) { self.fleet.cloud.plan.rows() } else { Vec::new() },
             accounts: if on(Section::Accounts) { self.accounts_side(cx) } else { AccountsSide::default() },
             automations: self.agents.automations.clone(),
             can_open_automations: self.agents.automations_offered(),
             can_pair: crate::modals::may_open(Overlay::PairPhone, &self.agents),
+            cloud_offered: self.agents.cloud_offered(),
             tailnet: self.agents.host.as_ref().map(|h| h.tailnet),
             gh: if on(Section::Git) { self.gh_side(&projects, cx) } else { GhSide::default() },
             washed: self.wash().is_some(),
@@ -240,15 +245,14 @@ impl Desktop {
 
     /// This Mac, then each host pocketd links, then any host a project names that pocketd no longer lists.
     fn machines(&self, projects: &[String]) -> Vec<Machine> {
-        let order = self.space_order();
-        let here = Machine { host: None, name: "This Mac".into(), glyph: crate::util::LOCAL_ICON, colour: None, state: MachineState::Local };
+        let here = Machine { host: None, name: channel::this_machine!().into(), glyph: crate::util::LOCAL_ICON, colour: None, state: MachineState::Local };
         let linked = self.fleet.hosts.list.iter().map(|h| {
             let space = crate::spaces::Space::Host(h.id.clone());
             Machine {
                 host: Some(h.id.clone()),
                 name: self.host_name(&h.id),
                 glyph: self.space_glyph(&space),
-                colour: self.space_colour(&space, &order),
+                colour: self.space_colour(&space),
                 state: machine_state(self.fleet.hosts.links.get(&h.id)),
             }
         });
@@ -285,7 +289,6 @@ impl Desktop {
     }
 
     fn hosts_side(&self) -> HostsSide {
-        let order = self.space_order();
         let rows = self
             .fleet
             .hosts
@@ -297,7 +300,6 @@ impl Desktop {
                     link: self.fleet.hosts.links.get(&h.id).cloned(),
                     shown: self.host_name(&h.id),
                     glyph: self.space_glyph(&space),
-                    colour: self.space_colour(&space, &order),
                     install: self.fleet.installs.get(&h.id).cloned(),
                     notice: self.fleet.notices.get(&h.id).cloned(),
                     stuck: self.fleet.stuck.contains(&h.id),
@@ -308,13 +310,9 @@ impl Desktop {
         let form = &self.fleet.form;
         let password = &self.fleet.password;
         let edit = &self.fleet.edit;
-        let mut agents: HashMap<String, usize> = HashMap::new();
-        for a in self.agents.list.iter().filter(|a| a.status == "working") {
-            *agents.entry(hosts::host_of(&a.cwd).unwrap_or(crate::handoff::THIS_MAC).to_string()).or_default() += 1;
-        }
         HostsSide {
             read_only: self.hosts_read_only(),
-            agents,
+            flash: crate::fleet::lit_added(self.fleet.added.as_ref(), std::time::Instant::now()).map(str::to_string),
             saved: self.store.hosts.iter().map(|h| h["name"].as_str().unwrap_or_default().to_string()).collect(),
             rows,
             form: Some(AddFormSide {
@@ -325,8 +323,6 @@ impl Desktop {
                 password: form.password.clone(),
                 key_file: form.key_file.clone(),
                 error: form.error.clone(),
-                suggestions: form.suggestions.clone(),
-                picked: form.picked.clone(),
             }),
             password: Some(PasswordSide {
                 host: password.host.clone(),
@@ -350,7 +346,7 @@ impl Desktop {
             .chain(self.fleet.hosts.list.iter().map(|h| Some(h.id.clone())))
             .filter(|h| accounts.lists.contains_key(h))
             .map(|host| MachineSide {
-                title: host.as_deref().map_or_else(|| "This Mac".into(), |id| self.host_name(id)),
+                title: host.as_deref().map_or_else(|| channel::this_machine!().into(), |id| self.host_name(id)),
                 name: self.machine_name(&host),
                 auto_switch: accounts.auto_switch.get(&host).copied(),
                 list: accounts.list(&host).to_vec(),
@@ -379,6 +375,6 @@ impl Desktop {
                 })
             })
             .unwrap_or_default();
-        SignInSide { provider: s.key.provider.clone(), code: s.code.clone(), output_open: s.output_open, lines }
+        SignInSide { provider: s.key.provider.clone(), account: s.key.id.clone(), code: s.code.clone(), output_open: s.output_open, lines }
     }
 }

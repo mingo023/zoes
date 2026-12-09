@@ -4,6 +4,7 @@ import (
 	"errors"
 	"log"
 	"os"
+	"pocketd/internal/machine"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -30,7 +31,7 @@ func launchWho(p peer.Principal) launch.Who {
 func (c *conn) create(m proto.ClientMessage) {
 	w := launchWho(c.who)
 	if !w.Owner && !slices.Contains(c.caps, proto.CapLaunch) {
-		c.send(proto.NewCodedError(m.ID, "access_not_allowed", "Update Pocket on your Mac.", ""))
+		c.send(proto.NewCodedError(m.ID, "access_not_allowed", "Update Pocket on your "+machine.Word+".", ""))
 		return
 	}
 	if m.Spec.Checkout.Local != "" && !slices.Contains(c.caps, proto.CapLocals) {
@@ -67,7 +68,15 @@ func (c *conn) create(m proto.ClientMessage) {
 }
 
 func (c *conn) providers(m proto.ClientMessage) {
-	c.send(c.s.providers(m.ID))
+	if !m.Fresh {
+		c.send(c.s.providers(m.ID))
+		return
+	}
+	// Reading the login shell takes seconds; the connection's other messages go on meanwhile.
+	go func() {
+		c.s.Launch.Refresh()
+		c.send(c.s.providers(m.ID))
+	}()
 }
 
 // PublishProviders tells every client which agents are installed now.

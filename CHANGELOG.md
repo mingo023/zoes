@@ -1,5 +1,132 @@
 # Changelog
 
+## 0.1.88
+
+- fix(pocketd): read a terminal's group from its own tree on Linux (#694): (a0a2fabc)
+- fix(desktop): sweep working labels again in dark glass (#697): (8bfbd26c)
+- Desktop icons use the Keyline icon set (#696): (c5e5735a)
+
+## 0.1.87
+
+- fix(desktop): name the machine, the OS and the file manager for the OS off macOS (#680): (3a5b42cc)
+- fix(pocketd): name the machine for its OS in messages, not always a Mac (#693): (01562a7e)
+- fix(desktop): widen the Explorer menu off macOS so its labels fit beside the spelt-out shortcuts (#692): (5cadc85f)
+- fix(desktop): give the window corner to the sidebar toggle off macOS (#676): (175d0795)
+- docs: call Settings' Hosts page Machines, as it's titled (#681): (7c7251cd)
+- fix(desktop): name the app to the OS's notifications (#679): (0b0d8248)
+- fix(desktop): play sounds on Linux with pw-play, else paplay (#672): (e1f22175)
+- fix(desktop): keep the PR byline clear of its buttons when narrow (#669): (7c42d265)
+- feat(desktop): suggest installing and updating agent CLIs from the sidebar (#663): (2c6447f7)
+- fix(desktop): register pocketd again when launchd refuses to spawn it (#668): (f7d6a60f)
+- fix(desktop): keep delegated outcomes in the transcript, not above the composer (#667): (fe471c99)
+
+## 0.1.86
+
+- fix(cloud): sign and check access tokens with one issuer (#656): (6dddf164)
+- feat(desktop): restyle the Board to the new design (#635): (f55edcf4)
+- fix(desktop): name the local machine for its OS instead of always "This Mac" (#654): (11e8fc2f)
+
+## 0.1.85
+
+- iOS slides a sent prompt to the top while its reply streams under it (#649): (d6ae8798c)
+- feat(pocketd): phones on the Mac's network connect over LAN before Tailscale (#651): (fd29e6879)
+- Board tickets get labels you can create, a ticket page, and activity (#648): (c8643c776)
+
+## 0.1.84
+
+- Composer turns to glass when the window is see-through (#645): (4412d626)
+- The Bots page leaves the sidebar, rail and palette (#644): (1fc3fe7b)
+- fix(chat): sent bubbles keep their skill pills at any zoom (#642): (8151e913)
+- feat(desktop): ⌘M minimizes the window (#639): (01987b37)
+- Wallpapers render with ordered dithering (#637): (5b07638c)
+
+## 0.1.83
+
+- perf(ios): open chats on a small first page, keep recent chats, survive slow links (#622): (98d506d1)
+- Remote Control state comes from pocketd, so every client shows the real switch (#633): (96aedaac)
+- feat(desktop): compact the pull request composer (#630): (740fa0b8)
+- The right sidebar stays at least 304 px wide when resized (#629): (4f0e5a0c)
+- fix(codex): tag a prompt Codex takes into the turn under way as a steer (#627): (b0ef1db5)
+- Desktop status pills use one consistent style (#628): (7d2f3b97)
+
+## 0.1.82
+
+- fix: sign-in shows its code, and the web pages move to app.zoes.app (#624): (471c7ce4)
+- Composer stays opaque and clone errors no longer overlap fields (#623): (78efa487)
+- Activity PR chips sit beside session titles (#621): (7698305b)
+- feat(desktop): float the PR merge bar as a rounded glass card (#620): (a51c6819)
+- fix(desktop): open the delete worktree sheet at the click (#619): (130da2c6)
+- A signed-out Zoes shows the sign-in screen instead of the app (#577): (b0362941)
+- fix(pocketd): reconcile running Codex calls on a shown resume (#612): (90326687)
+- fix(pocketd): a chat stays Working while its background Workflow runs (#611): (8a5856a2)
+- Glass backgrounds stay readable and settings rows stop jumping (#613): (664e2c54)
+- feat(desktop): rebuild Settings › Machines to the redesign and drop the relay UI (#594): (91fceebb)
+- feat(desktop): Settings › Projects as a filterable table with a machine picker (#588): (02f629d2)
+- fix(desktop): match Accounts to the design: neutral switch, state chips, confirm copy (#596): (36d9e369)
+- fix(desktop): blocks follow window opacity (#595): (7f92853f)
+- feat(desktop): redesign Settings › Accounts as a filterable list (#587): (387b38d2)
+- feat(desktop): dim the window behind modals and make sheets opaque (#583): (9934ac62)
+
+## 0.1.81
+
+- iOS: ship iPhone-only for 1.0 (#579): (aa3db701)
+- feat(desktop): open the delete worktree sheet once pocketd has inspected it (#576): (c9bf7c9c)
+
+## 0.1.80
+
+- feat(cloud): add the zoes-api Worker for accounts, devices and machines (#525): (15d2b4f4)
+- feat(cloud): sign in with Google and Apple (#534): (46e4a11c)
+- feat(cloud): relay slots and how each machine is reached (#549): (5437fc4e)
+- feat(pocketd): sign in to Zoes Cloud and report this machine (#530): (73943cd6)
+- feat(pocketd): serve the account's devices on a TLS port (#533): (248aaf98)
+- feat(desktop): sign this Mac in to Zoes Cloud from Settings (#532): (b5cf599b)
+- feat(desktop): reach cloud machines directly over pinned TLS (#535): (73cae48c)
+- feat(ios): sign in to Zoes Cloud and reach the account's machines (#536): (72db028b)
+- Push notifications go through a new relay at push.zoes.app: (4dbacc17)
+- Messages and errors say Zoes instead of Anywhere: (fc2b8533)
+
+## 0.1.79
+
+- fix(chat): clear follow-ups echoed with task reports (#572): (67937286)
+- The site has terms of service, and the privacy policy covers Zoes Cloud (#573): (c16f5802)
+- fix(chat): manage MCP servers from /mcp (#569): (0db6d074)
+- fix(desktop): timeline card clears after a drag crosses the rail (#571): (fe59ec15)
+- Delete worktree sheet opens at once and fills in what it takes (#567): (b3db00ef)
+- fix(desktop): lifted sidebar rows take no fill on a washed sidebar (#559): (32936a70)
+
+## 0.1.78
+
+- feat(desktop): add sidebar delete buttons (#558): (07a117f7)
+- fix(desktop): align PR checks and use tick badges (#557): (03f9ca27)
+- fix(desktop): ask Claude for its models again when its answer lacks the older ones (#555): (bd98158f)
+- fix(pocketd): end Codex commands left running in an ended turn at resume (#553): (63ce49ba)
+- feat(desktop): rebuild the PR panel after the new design (#548): (0271a2b8)
+- Activity panel's close button centres its x (#550): (559194c2)
+
+## 0.1.77
+
+- fix(pocketd): end a Windows tunnel's powershell once pocketd stops beating (#547): (274288e9)
+- fix(desktop): round the Hosts card's top row to the card's corners (#546): (bf4b8064)
+- docs: add Windows download, move links to zoes.dev (#545): (2dce304b)
+- Reorder hosts on the rail by dragging, with sliding (#541): (c2e766d0)
+- feat(ios): swipe home rows one way to show every action (#543): (e69e0bf9)
+
+## 0.1.76
+
+- feat(desktop): host metric cards with GPU, battery, and memory and power by app (#539): (413f91b9)
+- fix(pocketd): trash files on another filesystem, and keep a worktree that can't be trashed (#540): (2715ba78)
+- iOS session rows swipe with springs; a chat's composer no longer clips (#537): (98cdad3c)
+
+## 0.1.75
+
+- feat(ios): chat and pull request design polish (#531): (982b6f9c)
+- feat(desktop): search and replace across files from the Explorer (#522): (08951dac)
+- perf(desktop): read git on remote hosts less often while nothing changes (#524): (8b31634f)
+- feat(desktop): drop the "Sent from this Mac" list from Privacy settings (#520): (5da2058f)
+- fix(pocketd): keep a live session's MCP token past a day idle (#521): (fe1bb838)
+- fix(desktop): list an agent's models on the PATH pocketd found it on (#523): (3217829c)
+- feat(desktop): dim a chat's background under the text, clear at the sides (#518): (dc3af385)
+
 ## 0.1.74
 
 - feat(desktop): show Activity as status groups with a docked preview (#515): (7d522870)

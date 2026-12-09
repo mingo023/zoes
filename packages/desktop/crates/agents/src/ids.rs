@@ -1,3 +1,4 @@
+use crate::cloud::{CLOUD, Verb};
 use crate::hosts;
 use std::collections::hash_map::RandomState;
 use std::hash::{BuildHasher, Hasher};
@@ -10,9 +11,14 @@ pub(super) const CREATE: &str = "create-";
 pub(super) const SETTINGS: &str = "settings";
 pub(super) const AUTO: &str = "auto-";
 pub(super) const BOARD: &str = "board-";
+pub(super) const BOARD_PREPARE: &str = "board-prepare-";
+pub(super) const BOARD_MUTATION: &str = "board-mutation-";
+/// Not `team-`, which starts a team's own id.
+pub(super) const TEAM: &str = "teamreq-";
 pub(super) const PROMPT: &str = "prompt-";
 pub(super) const COMMANDS: &str = "commands-";
 pub(super) const BTW: &str = "btw-";
+pub(super) const RETITLE: &str = "retitle-";
 pub(super) const REMOTE_CONTROL: &str = "remotecontrol-";
 pub(super) const MCP: &str = "mcp-";
 pub(super) const MCP_ACT: &str = "mcpact-";
@@ -40,6 +46,14 @@ pub(super) fn prompt_id() -> String {
     prompt_id_in(&PROMPT_PREFIX, NEXT.fetch_add(1, Ordering::Relaxed))
 }
 
+pub(super) fn cloud_id(verb: Verb) -> String {
+    format!("{CLOUD}{}-{}", verb.tag(), NEXT.fetch_add(1, Ordering::Relaxed))
+}
+
+pub(super) fn token_id() -> String {
+    format!("{CLOUD}token-{}", NEXT.fetch_add(1, Ordering::Relaxed))
+}
+
 pub(super) fn auto_id() -> String {
     format!("{AUTO}{}", NEXT.fetch_add(1, Ordering::Relaxed))
 }
@@ -50,6 +64,10 @@ pub(super) fn host_id() -> String {
 
 pub(super) fn queue_id() -> String {
     format!("{QUEUE}{}", NEXT.fetch_add(1, Ordering::Relaxed))
+}
+
+pub(super) fn team_request_id() -> String {
+    format!("{TEAM}{}", NEXT.fetch_add(1, Ordering::Relaxed))
 }
 
 pub(super) fn board_id() -> String {

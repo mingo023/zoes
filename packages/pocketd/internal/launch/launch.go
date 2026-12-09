@@ -9,6 +9,7 @@ import (
 	"log"
 	"os/exec"
 	"path/filepath"
+	"pocketd/internal/machine"
 	"runtime"
 	"slices"
 	"strings"
@@ -49,6 +50,8 @@ type Who struct {
 }
 
 type Failure struct{ Code, Message, Detail string }
+
+func (f *Failure) Error() string { return f.Message }
 
 func fail(code, message string) *Failure { return &Failure{Code: code, Message: message} }
 
@@ -94,6 +97,8 @@ type Launcher struct {
 	// MCPFlags gives the flags that hand a chat agent in a terminal Anywhere's
 	// MCP server; nil gives none.
 	MCPFlags func(terminalID, provider string) []string
+	// Bots is where a Bot's claude finds the Software house; without it no Bot runs.
+	Bots     Bots
 	generate func(provider, exe, prompt string, env []string) (naming.Result, error)
 	trees    *receipts[built]
 	running  atomic.Int32
@@ -183,7 +188,7 @@ func (l *Launcher) create(w Who, s proto.LaunchSpec, progress func(step, note st
 	s.Access, s.Chat = Access(s), Chats(s)
 	f := l.reg.Load()
 	if !slices.Contains(f.Projects, s.Project) {
-		return Result{Err: fail("unknown_project", "This project isn't on your Mac anymore")}
+		return Result{Err: fail("unknown_project", "This project isn't on your "+machine.Word+" anymore")}
 	}
 	env := l.d.LoginEnv()
 	account, fl := l.account(s.Provider, l.pick(s.Provider, s.Account, f.Repos[s.Project].Accounts[s.Provider]))
@@ -194,13 +199,13 @@ func (l *Launcher) create(w Who, s proto.LaunchSpec, progress func(step, note st
 	env = slices.Concat(env, account)
 	exe, ok := l.find(s.Provider, env)
 	if !ok {
-		return Result{Err: fail("provider_unavailable", command(s.Provider)+" isn't installed on your Mac")}
+		return Result{Err: fail("provider_unavailable", command(s.Provider)+" isn't installed on your "+machine.Word)}
 	}
 	name := ""
 	if s.Checkout.New != nil {
 		name = s.Checkout.New.Name
 	}
-	argv, fl := Argv(s, name, l.set.AgentArgs(s.Provider))
+	argv, fl := Argv(s, name, l.set.AgentArgs(s.Provider), l.Bots)
 	if fl != nil {
 		return Result{Err: fl}
 	}
@@ -240,7 +245,7 @@ func (l *Launcher) create(w Who, s proto.LaunchSpec, progress func(step, note st
 		progress(proto.StepAgent, "")
 	}
 	local := s.Checkout.Local
-	t, err := l.d.Terminals.Spawn(terminal.Spec{ID: id, Cmd: shell, Args: Wrap(shell, l.d.Exe, setup, argv, account), Cwd: cwd,
+	t, err := l.d.Terminals.Spawn(terminal.Spec{ID: id, Cmd: shell, Args: wrap(shell, l.d.Exe, setup, argv, account, l.Bots.github(s.Bot, cwd)), Cwd: cwd,
 		Env: worktree.ScriptEnv(l.d.Env(l.d.GhEnv(env, cwd), id, local), s.Project, cwd), Cols: 100, Rows: 30, Origin: origin, Local: local})
 	if err != nil {
 		return Result{Err: &Failure{Code: "spawn_failed", Message: "Couldn't start a terminal", Detail: err.Error()}}
@@ -589,7 +594,7 @@ func (l *Launcher) ResumeCmd(saved state.Terminal) (string, []string, string) {
 	if saved.Chat && l.MCPFlags != nil {
 		mcp = l.MCPFlags(saved.TerminalID, saved.Provider)
 	}
-	return resumeCmd(saved, l.set.AgentArgs(saved.Provider), shellenv.LoginShell(), l.d.Exe, account, mcp, func(p string) (string, bool) { return l.find(p, env) })
+	return resumeCmd(saved, l.set.AgentArgs(saved.Provider), l.Bots, shellenv.LoginShell(), l.d.Exe, account, mcp, func(p string) (string, bool) { return l.find(p, env) })
 }
 
 // AgentTab is Daemon.AgentTab: argv wrapped as a launch wraps its agent,
@@ -632,6 +637,17 @@ func (l *Launcher) account(provider, id string) ([]string, *Failure) {
 		log.Printf("accounts: sharing %s config with %s: %v", provider, id, err)
 	}
 	return l.d.Accounts.Env(provider, id), nil
+}
+
+// Refresh re-reads the login env and forgets every lookup, so a CLI installed
+// since is found.
+func (l *Launcher) Refresh() {
+	if l.d.Capture != nil {
+		l.d.Recapture()
+	}
+	l.mu.Lock()
+	l.found = map[string]found{}
+	l.mu.Unlock()
 }
 
 // Find is where provider's CLI is, as a launch in env would run it.
@@ -679,7 +695,7 @@ func (l *Launcher) CheckCommand(cmd string) error {
 		return err
 	}
 	if _, err := resolve(cmd, l.d.LoginEnv()); err != nil {
-		return fmt.Errorf("%s isn't an executable on your Mac", cmd)
+		return fmt.Errorf("%s isn't an executable on your "+machine.Word, cmd)
 	}
 	return nil
 }

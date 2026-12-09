@@ -66,6 +66,7 @@ assemble() {
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>$VERSION</string>
   <key>CFBundleVersion</key><string>$VERSION</string>
+  <key>CFBundleURLTypes</key><array><dict><key>CFBundleURLName</key><string>dev.mingo.anywhere</string><key>CFBundleURLSchemes</key><array><string>zoes</string></array></dict></array>
   <key>NSHighResolutionCapable</key><true/>
   <key>LSMinimumSystemVersion</key><string>13.0</string>
 </dict>
@@ -196,7 +197,7 @@ publish() {
   case "$VERSION" in
     *-*)
       # shellcheck disable=SC2086
-      gh release create "$tag" "$DMG" "$DMG.sha256" $hosts --repo "$REPO" --verify-tag --prerelease --title "Anywhere $VERSION" --notes-file "$OUT/Zoes.md"
+      gh release create "$tag" "$DMG" "$DMG.sha256" $hosts --repo "$REPO" --verify-tag --prerelease --title "Zoes $VERSION" --notes-file "$OUT/Zoes.md"
       return
       ;;
   esac
@@ -217,7 +218,7 @@ publish() {
     "$ROOT/third_party/sparkle/bin/generate_appcast" "$@" "$feed"
   fi
   # shellcheck disable=SC2086
-  gh release create "$tag" "$DMG" "$DMG.sha256" "$feed/appcast.xml" $hosts --repo "$REPO" --verify-tag --latest --title "Anywhere $VERSION" --notes-file "$OUT/Zoes.md"
+  gh release create "$tag" "$DMG" "$DMG.sha256" "$feed/appcast.xml" $hosts --repo "$REPO" --verify-tag --latest --title "Zoes $VERSION" --notes-file "$OUT/Zoes.md"
   "$ROOT/scripts/upload-r2.sh" latest "$DMG" "$DMG.sha256"
 }
 

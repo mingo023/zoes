@@ -1,8 +1,15 @@
 pub(super) const PAIR_CAP: &str = "pair.v1";
 pub(super) const OPEN_CAP: &str = "open.v1";
 pub(super) const NAMES_CAP: &str = "names.v1";
+pub(super) const RETITLE_CAP: &str = "retitle.v1";
 pub(super) const AUTOMATIONS_CAP: &str = "automations.v1";
 pub(super) const BOARD_CAP: &str = "board.v1";
+pub(super) const BOARD_RUN_CAP: &str = "board-run.v1";
+pub(super) const BOARD_COMMENTS_CAP: &str = "board-comments.v1";
+pub(super) const BOARD_COMMENT_FILES_CAP: &str = "board-comment-files.v1";
+pub(super) const BOARD_COMMENT_STORAGE_CAP: &str = "board-comment-files.v2";
+pub(super) const BOARD_PICK_CAP: &str = "board-pick.v1";
+pub(super) const BOARD_LABELS_CAP: &str = "board-labels.v1";
 pub(super) const LOCALS_CAP: &str = "locals.v1";
 pub(super) const FORK_CAP: &str = "fork.v1";
 pub(super) const ACCOUNTS_CAP: &str = "accounts.v1";
@@ -13,17 +20,27 @@ pub(super) const HOSTS_CAP: &str = "hosts.v1";
 pub(super) const REGISTRY_CAP: &str = "registry.v2";
 pub(super) const WORKTREES_CAP: &str = "worktrees.v1";
 pub(super) const DELIVERY_CAP: &str = "delivery.v1";
+pub(super) const BOTS_CAP: &str = "bots.v1";
+pub(super) const REMOTE_CONTROL_STATE_CAP: &str = "remote-control-state.v1";
+pub(super) const CLOUD_CAP: &str = "cloud.v1";
 
 /// What this client understands beyond protocol 3.
-pub(super) const CAPS: [&str; 22] = [
+pub(super) const CAPS: [&str; 31] = [
     PAIR_CAP,
     "scopes.v1",
     "summary.v2",
     "host.v1",
     OPEN_CAP,
     NAMES_CAP,
+    RETITLE_CAP,
     AUTOMATIONS_CAP,
     BOARD_CAP,
+    BOARD_RUN_CAP,
+    BOARD_COMMENTS_CAP,
+    BOARD_COMMENT_FILES_CAP,
+    BOARD_COMMENT_STORAGE_CAP,
+    BOARD_PICK_CAP,
+    BOARD_LABELS_CAP,
     LOCALS_CAP,
     FORK_CAP,
     ACCOUNTS_CAP,
@@ -38,4 +55,6 @@ pub(super) const CAPS: [&str; 22] = [
     "workspace.v1",
     WORKTREES_CAP,
     DELIVERY_CAP,
+    BOTS_CAP,
+    REMOTE_CONTROL_STATE_CAP,
 ];

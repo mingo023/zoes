@@ -1,5 +1,6 @@
 import DesignSystem
 import Domain
+import FeatureChat
 import FeaturePairing
 import FeatureSettings
 import FileIcons
@@ -35,10 +36,8 @@ public struct RootView: View {
 
     public var body: some View {
         Group {
-            if app.hosts.isEmpty {
-                // Clearing the request on success stops the sheet below from showing it again once a Mac exists.
-                PairingView(app: app, link: navigator.pairing?.link, intro: true) { navigator.pairing = nil }
-                    .id(navigator.pairing?.id)
+            if app.needsPairing {
+                firstPairing
             } else if resolvedLayout == .pad {
                 PadRoot(app: app, navigator: navigator)
             } else {
@@ -48,8 +47,15 @@ public struct RootView: View {
         .preferredColorScheme(appearance.colorScheme)
         .tint(Palette.accent.color)
         .task { await Task.detached(priority: .utility) { MaterialIcons.preload() }.value }
+        #if os(iOS)
+            // A second after the sessions show, unless a chat is already open: the first push then costs ~40% less.
+            .task(id: app.needsPairing) {
+                guard !app.needsPairing, (try? await Task.sleep(for: .seconds(1))) != nil, navigator.chats.isEmpty else { return }
+                ChatPrewarm.run()
+            }
+        #endif
         .sheet(item: pairingSheet) { request in
-            PairingView(app: app, link: request.link, knownHost: request.knownHost) { navigator.pairing = nil }
+            PairingView(app: app, link: request.link, knownHost: request.knownHost, onPaired: { navigator.pairing = nil })
         }
         .sheet(isPresented: Binding(get: { navigator.sheet != nil }, set: { if !$0 { navigator.sheet = nil } })) {
             // New Session brings its own stack.
@@ -61,15 +67,8 @@ public struct RootView: View {
             guard let link = DeepLink.parse(url) else { return }
             navigator.open(link, macs: macs)
         }
-        .onChange(of: macs, initial: true) { _, macs in
-            if !restored {
-                restored = true
-                if let savedNavigation { navigator.restore(savedNavigation, macs: macs) }
-                dropClosedChats()
-            }
-            navigator.keepSelection(macs)
-            navigator.release(macs)
-        }
+        .onChange(of: macs, initial: true) { _, macs in settle(macs) }
+        .onChange(of: app.awaitsCloud) { _, _ in settle(macs) }
         .onChange(of: selected?.agentsListed) { _, _ in dropClosedChats() }
         .onChange(of: navigator.chats) { _, chats in
             for host in app.hosts { host.keepChats(host.id == navigator.macId ? chats : []) }
@@ -77,9 +76,12 @@ public struct RootView: View {
         .onChange(of: app.lastPaired) { _, id in
             if let id { navigator.select(mac: id) }
         }
-        .onChange(of: navigator.saved) { _, _ in savedNavigation = navigator.encoded() }
+        .onChange(of: navigator.saved) { _, _ in
+            if restored { savedNavigation = navigator.encoded() }
+        }
         .onChange(of: scenePhase) { _, phase in
             for host in app.hosts { host.scene(active: phase == .active) }
+            if phase == .active, let cloud = app.cloud { Task { await cloud.refresh() } }
         }
         // Links a feature opens, such as a new session's chat, push over the current screen; links from outside replace it.
         .environment(\.openURL, OpenURLAction { url in
@@ -87,6 +89,26 @@ public struct RootView: View {
             navigator.show(link, macs: macs)
             return .handled
         })
+    }
+
+    private var firstPairing: some View {
+        // Clearing the request on success stops the sheet below from showing it again once a Mac exists.
+        PairingView(
+            app: app, link: navigator.pairing?.link, intro: true, onPaired: { navigator.pairing = nil }, cloud: app.cloud
+        )
+        .id(navigator.pairing?.id)
+    }
+
+    /// A saved cloud Mac is in `macs` only once the account first lists it, so restoring waits for that.
+    private func settle(_ macs: [MacRef]) {
+        if !restored {
+            guard !app.awaitsCloud else { return }
+            restored = true
+            if let savedNavigation { navigator.restore(savedNavigation, macs: macs) }
+            dropClosedChats()
+        }
+        navigator.keepSelection(macs)
+        navigator.release(macs)
     }
 
     private var selected: HostModel? {
@@ -113,6 +135,6 @@ public struct RootView: View {
 
     /// With no Mac yet, the root itself is the pairing flow, so no sheet.
     private var pairingSheet: Binding<PairingRequest?> {
-        Binding(get: { app.hosts.isEmpty ? nil : navigator.pairing }, set: { navigator.pairing = $0 })
+        Binding(get: { app.needsPairing ? nil : navigator.pairing }, set: { navigator.pairing = $0 })
     }
 }
