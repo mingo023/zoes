@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"pocketd/internal/config"
 	"pocketd/internal/hosts"
@@ -305,4 +306,30 @@ func savedHosts(home string) ([]hosts.Host, error) {
 	}
 	defer db.Close()
 	return hosts.Load(db)
+}
+
+func TestAHostThatRefusedTheKeyRetriesWhenAClientSaysHello(t *testing.T) {
+	host := Start(t, asHost)
+	mac := Start(t, fakeSSH)
+	reach(t, mac, host)
+	keys := filepath.Join(host.UserHome(), ".fakessh-no-keys")
+	if err := os.WriteFile(keys, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	owner := mac.Owner(proto.CapHosts)
+	addDevbox(owner)
+	waitLink(owner, "devbox", proto.LinkFailed, "auth")
+	os.Remove(keys)
+	mac.Owner(proto.CapHosts)
+	// pocketd's refusedRetryAfter: the hello above came too soon after the refusal to retry.
+	time.Sleep(10 * time.Second)
+	// As agents and the anywhere CLI say hello: without hosts.v1, and from no phone.
+	mac.Owner(proto.CapBoard)
+	time.Sleep(time.Second)
+	owner.Send(map[string]any{"type": "host.list", "id": "list"})
+	if f := answer(owner, "list", nil); len(f.Hosts) != 1 || f.Hosts[0].Link.State != proto.LinkFailed {
+		t.Fatalf("a hello too soon after the refusal, or from an agent, retried: %+v", f.Hosts)
+	}
+	mac.Owner(proto.CapHosts)
+	waitLink(owner, "devbox", proto.LinkOnline, "")
 }
