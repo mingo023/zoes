@@ -77,7 +77,7 @@ fn row_face(r: &PanelRow) -> Div {
         .text_color(TEXT)
         .child(icon(panel_icon(r.panel), 15., TEXT_2))
         .child(div().whitespace_nowrap().child(panel_label(r.panel)))
-        .child(div().ml_auto().flex().items_center().gap(px(10.)).children(count).children(check))
+        .child(div().ml_auto().flex().items_center().gap(px(10.)).children(count).children(r.diff.map(|(a, d)| ui::meta_diff(a, d, 11.5))).children(check))
 }
 
 fn search_face(field: impl IntoElement) -> Div {

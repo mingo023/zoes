@@ -80,6 +80,8 @@ pub(crate) struct PanelRow {
     /// A single panel already open in the workspace, which the row shows rather than opens.
     pub(super) open: bool,
     pub(super) count: usize,
+    /// The lines added and removed across the changed files, on the Changes row.
+    pub(super) diff: Option<(usize, usize)>,
 }
 
 #[derive(Default)]
@@ -224,7 +226,12 @@ impl Desktop {
         NewTab {
             panels: super::tab_menu::menu_panels("")
                 .into_iter()
-                .map(|panel| PanelRow { panel, open: panel.is_tab() && held(panel), count: self.panel_count(panel, cx) })
+                .map(|panel| PanelRow {
+                    panel,
+                    open: panel.is_tab() && held(panel),
+                    count: self.panel_count(panel, cx),
+                    diff: self.repo(cx).filter(|r| panel == Panel::Changes && !r.files.is_empty()).map(|r| r.totals),
+                })
                 .collect(),
         }
     }

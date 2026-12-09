@@ -635,13 +635,12 @@ pub fn indicator(id: impl Into<ElementId>, state: Option<State>) -> Option<AnyEl
     tone(state?).map(|t| glyph(id, t))
 }
 
-/// A tab's status mark, which unlike `indicator` shows idle too, as the grid with no dot lit; `still` holds the working pulse.
-pub fn status_mark(id: impl Into<ElementId>, state: Option<State>, still: bool) -> AnyElement {
-    match state.and_then(tone) {
-        Some(Tone { glyph: Glyph::Spinner, .. }) if still => gradient_still(11.).into_any_element(),
-        Some(t) => glyph(id, t),
-        None => dot_matrix(11., TEXT_3, MATRIX_NONE).into_any_element(),
-    }
+/// A tab's status mark, none while nothing runs; `still` holds the working pulse.
+pub fn status_mark(id: impl Into<ElementId>, state: Option<State>, still: bool) -> Option<AnyElement> {
+    Some(match state.and_then(tone)? {
+        Tone { glyph: Glyph::Spinner, .. } if still => gradient_still(11.).into_any_element(),
+        t => glyph(id, t),
+    })
 }
 
 /// A folded row's status glyph, preceded by how many share that status when more than one.

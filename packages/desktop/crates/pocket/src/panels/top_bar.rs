@@ -37,7 +37,7 @@ pub(crate) enum TopEvent {
 impl EventEmitter<TopEvent> for TopBar {}
 
 pub(super) struct Face {
-    pub(super) lead: AnyElement,
+    pub(super) mark: Option<AnyElement>,
     pub(super) title: String,
     pub(super) meta: String,
     pub(super) italic: bool,
@@ -156,7 +156,7 @@ impl TopBar {
     }
 
     fn tab(&self, i: usize, selected: bool, closable: bool, fixed: bool, face: Face, cx: &mut Context<Self>) -> Stateful<Div> {
-        let Face { lead, title, meta, italic, menu, provisional, was } = face;
+        let Face { mark, title, meta, italic, menu, provisional, was } = face;
         let held = self.drag.is_some();
         let title = match was.filter(|_| !cx.reduce_motion()) {
             Some((from, at)) => ui::morph(SharedString::from(format!("top-title-{title}")), from.into(), title.clone().into(), at).into_any_element(),
@@ -186,7 +186,18 @@ impl TopBar {
             .flex_col()
             .justify_center()
             .line_height(relative(1.15))
-            .child(div().min_w_0().text_size(px(12.5)).font_weight(FontWeight::MEDIUM).when(italic, |d| d.italic()).child(title))
+            .child(
+                div()
+                    .min_w_0()
+                    .flex()
+                    .items_center()
+                    .gap(px(6.))
+                    .text_size(px(12.5))
+                    .font_weight(FontWeight::MEDIUM)
+                    .when(italic, |d| d.italic())
+                    .child(div().min_w_0().child(title))
+                    .children(mark.map(|m| div().flex_none().flex().child(m))),
+            )
             .child(div().text_size(px(11.)).text_color(TEXT_3).truncate().child(meta));
         div()
             .id(("top-tab", i))
@@ -203,7 +214,6 @@ impl TopBar {
             .text_color(if selected { TEXT } else { TEXT_2 })
             .when(selected, |d| d.bg(FILL_3))
             .when(!selected, |d| d.hover(|s| s.bg(FILL_1)))
-            .child(div().w(px(16.)).flex_none().flex().justify_center().child(lead))
             .child(text)
             .child(close)
             // Else the bar's drag_area takes the press and moves the window.

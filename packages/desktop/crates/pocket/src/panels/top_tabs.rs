@@ -37,7 +37,7 @@ impl Desktop {
     pub(super) fn bar_frame(&self, tree: &str, pad: f32, toggle: Option<Stateful<Div>>, cx: &mut Context<Self>) -> BarFrame {
         let w = &self.workspaces.read(cx)[tree];
         let (at, closable) = (w.at, !w.others.is_empty());
-        let tabs = w.tops().into_iter().enumerate().map(|(i, t)| self.top_face(w, i, t, cx)).collect();
+        let tabs = w.tops().into_iter().map(|t| self.top_face(w, t, cx)).collect();
         BarFrame { at, closable, tabs, pad, toggle, side_toggle: self.side_toggle(cx), fixed: false }
     }
 
@@ -47,7 +47,7 @@ impl Desktop {
         let agent = short_name(&provider, || self.agent_name(&provider));
         let branch = self.repo(cx).map(|r| r.branch.clone());
         let face = Face {
-            lead: ui::status_mark("top-mark-new-session", None, true),
+            mark: None,
             title: new_session_title(0),
             meta: new_session_meta(&agent, branch.as_deref(), project),
             italic: false,
@@ -59,20 +59,15 @@ impl Desktop {
         BarFrame { at: 0, closable: true, tabs: vec![face], pad, toggle, side_toggle: self.side_toggle(cx), fixed: true }
     }
 
-    fn top_face(&self, w: &Workspace, i: usize, t: &Tree<Tab>, cx: &App) -> Face {
+    fn top_face(&self, w: &Workspace, t: &Tree<Tab>, cx: &App) -> Face {
         let (head, meta) = copy(t, |id| self.summary(id).is_some());
         let agent = [head, meta].into_iter().flatten().find_map(|tab| match tab {
             Tab::Term(id) => self.summary(id),
             _ => None,
         });
         let menu = agent.filter(|a| (self.chat_shown(&a.terminal_id) && self.can_fork(a)) || self.can_hand_off()).map(|a| a.id.clone());
-        let lead = match agent {
-            Some(a) => match Status::of(a) {
-                Some(s) => ui::status_mark(SharedString::from(format!("top-mark-{}", a.id)), Some(state(s, 0, 0)), cx.reduce_motion()),
-                None => provider_icon(&a.provider, 14., if i == w.at { TEXT } else { TEXT_3 }).into_any_element(),
-            },
-            None => icon("layout-grid", 12., TEXT_3).into_any_element(),
-        };
+        let mark =
+            agent.and_then(|a| ui::status_mark(SharedString::from(format!("top-mark-{}", a.id)), Status::of(a).map(|s| state(s, 0, 0)), cx.reduce_motion()));
         let italic = matches!(head, Some(Tab::Doc(d)) if w.preview.as_ref() == Some(d));
         let panes = t.panes().len();
         let meta = match (meta, head, self.repo(cx)) {
@@ -94,7 +89,7 @@ impl Desktop {
         };
         let provisional = named.is_some_and(|a| a.provisional);
         let was = named.and_then(|a| self.renames.title_was(&a.id, &title, Instant::now())).map(|(from, at)| (from.to_string(), at));
-        Face { lead, title, meta, italic, menu, provisional, was }
+        Face { mark, title, meta, italic, menu, provisional, was }
     }
 
     /// The agent a top tab is named after.

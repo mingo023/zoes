@@ -52,7 +52,13 @@ impl Desktop {
                 Kind::File { path: path.clone(), text: text(), totals, unsaved }
             }
             Tab::Term(term) => match self.summary(term) {
-                Some(a) => Kind::Agent { agent: a.id.clone(), name: text(), state: Status::of(a).map(|s| state(s, 0, 0)), still: cx.reduce_motion() },
+                Some(a) => Kind::Agent {
+                    agent: a.id.clone(),
+                    provider: a.provider.clone(),
+                    name: text(),
+                    state: Status::of(a).map(|s| state(s, 0, 0)),
+                    still: cx.reduce_motion(),
+                },
                 None => {
                     let mark = match self.terminals.read(cx).sessions.get(term) {
                         Some(s) if s.failed() => Some(Mark::Failed),
@@ -84,7 +90,7 @@ pub(crate) fn panel_icon(panel: Panel) -> &'static str {
         Panel::Files => "copy",
         Panel::Changes => "branch",
         Panel::PullRequest => "github",
-        Panel::Browser => "machine-monitor",
+        Panel::Browser => "globe",
         Panel::Terminal => "terminal",
     }
 }
@@ -99,7 +105,7 @@ enum Kind {
     Web { id: u64, loading: bool, text: String },
     Commit { text: String },
     File { path: String, text: String, totals: Option<(usize, usize)>, unsaved: bool },
-    Agent { agent: String, name: String, state: Option<ui::State>, still: bool },
+    Agent { agent: String, provider: String, name: String, state: Option<ui::State>, still: bool },
     Shell { text: String, mark: Option<Mark> },
     Panel { icon: &'static str, text: String, count: usize },
 }
@@ -131,10 +137,11 @@ impl Lead {
                 .children(label(text).map(|l| l.when(preview, |d| d.italic())))
                 .children(totals.filter(|_| !compact).map(|(added, removed)| ui::meta_diff(added, removed, 11.)))
                 .children((unsaved && !compact).then(|| dot(6., TEXT_2))),
-            Kind::Agent { agent, name, state, still } => {
-                let mark = ui::status_mark(id(format!("tab-mark:{agent}")), state, still);
-                row.child(div().size(px(16.)).flex_none().flex().items_center().justify_center().child(mark)).children(label(name))
-            }
+            Kind::Agent { agent, provider, name, state, still } => match ui::status_mark(id(format!("tab-mark:{agent}")), state, still) {
+                Some(mark) => row.children(label(name)).child(lead(mark)),
+                None if compact => row.child(lead(provider_icon(&provider, 14., ink).into_any_element())),
+                None => row.children(label(name)),
+            },
             Kind::Panel { icon: name, text, count: n } => row.child(lead(icon(name, 14., ink).into_any_element())).children(label(text)).children(count(n)),
             Kind::Shell { text, mark } => {
                 let mark = mark.filter(|_| !compact).map(|mark| match mark {

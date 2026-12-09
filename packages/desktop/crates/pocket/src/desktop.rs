@@ -781,8 +781,7 @@ impl Render for Desktop {
         // A capture draws one frame a step, which would catch a glide midway.
         let (now, capturing, reduce_motion) = (Instant::now(), self.capturing, cx.reduce_motion() || self.capturing);
         // Not `||`: each steps every frame.
-        let layout = if self.panels.read(cx).zoomed(cx) && self.screen == Screen::Sessions { Layout::Focus } else { self.layout };
-        if self.sidebar.update(cx, |s, _| s.tick(layout, now, reduce_motion))
+        if self.sidebar.update(cx, |s, _| s.tick(self.layout, now, reduce_motion))
             | self.panels.update(cx, |p, _| p.tick(now, reduce_motion))
             | self.star.update(cx, |s, _| s.tick(now, capturing))
             | self.chats.dock.update(cx, |d, _| d.tick(now, reduce_motion))
