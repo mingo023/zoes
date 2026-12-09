@@ -343,7 +343,13 @@ func TestAHelloTooSoonRetriesEachHostOnceWhenItsOwnWaitEnds(t *testing.T) {
 		},
 	}
 	m.retryRefused(now)
-	time.Sleep(300 * time.Millisecond)
+	for deadline := time.Now().Add(5 * time.Second); len(m.sups["a"].events) == 0 || len(m.sups["b"].events) == 0; {
+		if time.Now().After(deadline) {
+			t.Fatal("a hello too soon never retried")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	time.Sleep(200 * time.Millisecond)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for id, s := range m.sups {

@@ -255,6 +255,7 @@ func (m *Manager) Edit(id string, t Target) (Entry, error) {
 	m.hosts = list
 	// A Windows host's pairing belongs to the old machine.
 	os.Remove(m.paths.Token(id))
+	m.forgetRefusals(id)
 	// The supervisor reads the target on each connect, so a retry drops the old tunnel for one to t.
 	if s := m.sups[id]; s != nil {
 		s.retry()
@@ -416,6 +417,10 @@ func (m *Manager) report(s *supervisor, l Link) {
 		if r == nil {
 			r = &refusal{}
 			m.refusals[s.id] = r
+		}
+		if r.later != nil {
+			r.later.Stop()
+			r.later = nil
 		}
 		r.at = time.Now()
 		r.n++
