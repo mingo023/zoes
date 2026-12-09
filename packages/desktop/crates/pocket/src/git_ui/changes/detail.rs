@@ -44,7 +44,8 @@ impl Changes {
 
     /// The previewed diff under its head, or what to do while nothing is picked.
     pub(super) fn detail(&mut self, repo: &Repo, cx: &mut Context<Self>) -> Div {
-        let (Some((path, at)), Some(diff)) = (self.preview.clone(), self.inputs.detail.clone()) else {
+        let picked = self.preview.clone().filter(|(_, at)| *at != At::Working || !repo.files.is_empty());
+        let (Some((path, at)), Some(diff)) = (picked, self.inputs.detail.clone()) else {
             return blank("branch", "Select a change to see its diff");
         };
         let files = match &at {
