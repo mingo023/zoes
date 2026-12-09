@@ -124,7 +124,7 @@ pub(super) fn wide_button(id: impl Into<ElementId>, label: impl Into<SharedStrin
 }
 
 impl PrSide {
-    /// The PR: its title and who opened it, its properties, the merge buttons, the description, what to fix, and the way into its conversation.
+    /// The PR: its title and who opened it, its properties, what to fix, the merge buttons, and the description.
     pub(crate) fn pr_main(&self, tree: &str, pr: &Pr, repo: &Branch, cx: &mut Context<Self>) -> Div {
         let opened = match pr.state {
             PrState::Merged => "merged".to_string(),
@@ -159,9 +159,9 @@ impl PrSide {
             .child(div().mb(px(10.)).text_size(px(15.5)).line_height(px(20.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child(pr.title.clone()))
             .child(div().flex().items_center().gap(px(8.)).child(byline.flex_1()).child(self.pr_actions(cx)))
             .child(self.props(pr, repo, cx))
+            .children(self.pr_callout(tree, pr, cx))
             .children(self.merge_bar(tree, pr, cx))
             .child(self.description(pr, cx))
-            .children(self.pr_callout(tree, pr, cx))
     }
 
     fn props(&self, pr: &Pr, repo: &Branch, cx: &mut Context<Self>) -> Div {
@@ -437,9 +437,24 @@ impl PrSide {
         let names: Vec<String> = checks.iter().map(|c| c.name.clone()).collect();
         let ids: Vec<String> = threads.iter().map(|t| t.id.clone()).collect();
         let (title, sub) = fix_summary(checks.len(), threads.len());
-        Some(panel_card().child(card_title(title)).child(card_meta(sub)).child(
-            wide_button("pr-fix-all", format!("Send all to {agent}")).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.send_fix(&names, &ids, cx))),
-        ))
+        // The button sits right of the text and drops under it when the pane is too narrow for both.
+        Some(
+            panel_card().child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .justify_between()
+                    .gap(px(8.))
+                    .child(div().flex_1().min_w(px(150.)).child(card_title(title)).child(card_meta(sub).mb_0()))
+                    .child(
+                        wide_button("pr-fix-all", format!("Send all to {agent}"))
+                            .w_auto()
+                            .flex_none()
+                            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.send_fix(&names, &ids, cx))),
+                    ),
+            ),
+        )
     }
 }
 
