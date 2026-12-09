@@ -26,6 +26,10 @@ var (
 
 const wakeCheckEvery = 5 * time.Second
 
+// refusedRetryAfter is how long after a host refused the key RetryRefused may try it again: sshd's PerSourcePenalties
+// adds 5s for each refusal and shuts this machine out past 15s, and the penalty wears off in real time.
+const refusedRetryAfter = 10 * time.Second
+
 type Entry struct {
 	Host
 	Socket string
@@ -58,6 +62,7 @@ type Manager struct {
 	remotes   map[string]*remote
 	last      map[string]*remote
 	summaries map[string]proto.AgentSummary
+	refusedAt map[string]time.Time
 }
 
 func Open(db *sql.DB, paths Paths, env func() []string, version, name string) (*Manager, error) {
@@ -67,7 +72,7 @@ func Open(db *sql.DB, paths Paths, env func() []string, version, name string) (*
 	}
 	m := &Manager{db: db, paths: paths, env: env, version: version, name: name, hosts: saved,
 		links: map[string]Link{}, sups: map[string]*supervisor{}, installs: map[string]bool{}, work: map[string]*work{}, changed: make(chan struct{}),
-		remotes: map[string]*remote{}, last: map[string]*remote{}, summaries: map[string]proto.AgentSummary{}}
+		remotes: map[string]*remote{}, last: map[string]*remote{}, summaries: map[string]proto.AgentSummary{}, refusedAt: map[string]time.Time{}}
 	for _, h := range saved {
 		m.links[h.ID] = Link{State: StateConnecting}
 	}
@@ -89,7 +94,7 @@ func (m *Manager) Start(ctx context.Context) {
 }
 
 // retryAfterWake retries every host waiting out a backoff when a tick comes in much later than it was due, as after the
-// machine slept: its network is back, but the links still wait. A failed host waits for the user, as a refused key does.
+// machine slept: its network is back, but the links still wait. A failed host waits for the user, or for RetryRefused.
 func (m *Manager) retryAfterWake(ctx context.Context, tick <-chan time.Time, every time.Duration) {
 	var last time.Time
 	for {
@@ -115,6 +120,22 @@ func (m *Manager) retryWaiting() {
 		}
 	}
 }
+
+// RetryRefused retries each host that refused the key: a key with a passphrase reaches ssh-agent only after login,
+// which can be long after pocketd first tried it.
+func (m *Manager) RetryRefused() { m.retryRefused(time.Now()) }
+
+func (m *Manager) retryRefused(now time.Time) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for id, s := range m.sups {
+		if refused(m.links[id]) && now.Sub(m.refusedAt[id]) >= refusedRetryAfter {
+			s.retry()
+		}
+	}
+}
+
+func refused(l Link) bool { return l.State == StateFailed && l.Failure == FailAuth }
 
 func (m *Manager) List() []Entry {
 	m.mu.Lock()
@@ -226,6 +247,7 @@ func (m *Manager) Remove(id string, uninstall bool) error {
 	m.hosts = list
 	delete(m.sups, id)
 	delete(m.links, id)
+	delete(m.refusedAt, id)
 	_, done := m.begin(id)
 	m.work[id].removed = true
 	m.work[id].cancel()
@@ -345,6 +367,9 @@ func (m *Manager) report(s *supervisor, l Link) {
 		return
 	}
 	m.follow(s.id, l)
+	if refused(l) {
+		m.refusedAt[s.id] = time.Now()
+	}
 	if m.links[s.id] != l {
 		m.links[s.id] = l
 		m.notify()

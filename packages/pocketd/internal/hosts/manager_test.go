@@ -297,3 +297,31 @@ func TestAHostWaitingOutABackoffRetriesWhenTheClockJumpsPastASleep(t *testing.T)
 		t.Fatalf("a failed host retried %d times", n)
 	}
 }
+
+func TestAHostThatRefusedTheKeyRetriesOnlyOnceTheRefusalIsOldEnough(t *testing.T) {
+	t0 := time.Now()
+	m := &Manager{
+		links: map[string]Link{
+			"refused": {State: StateFailed, Failure: FailAuth},
+			"unknown": {State: StateFailed, Failure: FailUnknownKey},
+			"down":    {State: StateRetrying, Failure: FailAuth},
+		},
+		sups: map[string]*supervisor{
+			"refused": {events: make(chan event, 16)},
+			"unknown": {events: make(chan event, 16)},
+			"down":    {events: make(chan event, 16)},
+		},
+		refusedAt: map[string]time.Time{"refused": t0, "unknown": t0, "down": t0},
+	}
+	m.retryRefused(t0.Add(refusedRetryAfter - time.Millisecond))
+	if n := len(m.sups["refused"].events); n != 0 {
+		t.Fatalf("a host retried %d times right after it refused the key", n)
+	}
+	m.retryRefused(t0.Add(refusedRetryAfter))
+	if n := len(m.sups["refused"].events); n != 1 {
+		t.Errorf("a host retried %d times once its refusal was old enough, not once", n)
+	}
+	if n := len(m.sups["unknown"].events) + len(m.sups["down"].events); n != 0 {
+		t.Errorf("hosts that didn't refuse the key retried %d times", n)
+	}
+}
