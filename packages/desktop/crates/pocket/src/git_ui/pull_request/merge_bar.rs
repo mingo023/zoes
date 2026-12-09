@@ -9,8 +9,9 @@ use theme::*;
 fn row_button(id: &'static str, label: &'static str, bg: Token, fg: Token) -> Stateful<Div> {
     div()
         .id(id)
-        .flex_1()
+        .flex_none()
         .h(px(34.))
+        .px(px(14.))
         .flex()
         .items_center()
         .justify_center()
@@ -69,8 +70,8 @@ impl PrSide {
                 };
                 let button = div()
                     .id("pr-ready")
-                    .w_full()
                     .h(px(34.))
+                    .px(px(14.))
                     .flex()
                     .items_center()
                     .justify_center()
@@ -88,7 +89,7 @@ impl PrSide {
                             .active(|s| s.opacity(0.76))
                             .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.mark_ready(cx)))
                     });
-                Some(bar.child(button))
+                Some(bar.child(div().flex().child(button)))
             }
             PrState::Open => {
                 let ready = pr.gate() == Gate::Ready && busy.is_none();
@@ -98,6 +99,7 @@ impl PrSide {
                 let after = self.frame.deletable.then(|| {
                     div()
                         .id("pr-delete-after")
+                        .flex_none()
                         .flex()
                         .items_center()
                         .gap(px(7.))
@@ -105,14 +107,16 @@ impl PrSide {
                         .text_size(px(12.5))
                         .text_color(TEXT_2)
                         .child(icon("trash", 13., TEXT_2))
-                        .child(div().flex_1().min_w_0().truncate().child("Delete the worktree after merging"))
+                        .child(div().whitespace_nowrap().child("Delete the worktree after merging"))
                         .child(ui::toggle("pr-delete-after-switch", self.track.delete_after))
                         .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                             this.track.toggle_delete_after();
                             cx.notify();
                         }))
                 });
-                Some(bar.children((!says_checks).then(|| head(glyph, title, tone, why))).child(self.split(ready, busy, cx)).children(after))
+                // The toggle sits right of the button and drops under it when the pane is too narrow for both.
+                let actions = div().flex().flex_wrap().items_center().justify_between().gap(px(8.)).child(self.split(ready, busy, cx)).children(after);
+                Some(bar.children((!says_checks).then(|| head(glyph, title, tone, why))).child(actions))
             }
             _ => None,
         }
@@ -130,7 +134,7 @@ impl PrSide {
             Some(_) => spinner("pr-merging", 14., ink).into_any_element(),
             None => glyph("merge", "pr-merge").into_any_element(),
         };
-        let main = cell("pr-merge").flex_1().gap(px(7.)).rounded_l(px(9.)).child(lead).child(busy.unwrap_or(method.label())).when(ready, |d| {
+        let main = cell("pr-merge").flex_1().px(px(14.)).gap(px(7.)).rounded_l(px(9.)).child(lead).child(busy.unwrap_or(method.label())).when(ready, |d| {
             d.cursor_pointer()
                 .hover(move |s| s.bg(tint(0.12)))
                 .active(move |s| s.bg(tint(0.22)))
@@ -166,11 +170,12 @@ impl PrSide {
                 .occlude()
                 .on_mouse_down_out(cx.listener(|this, _: &MouseDownEvent, _, cx| this.shut_menus(cx)))
                 .children(rows);
-            div().absolute().right_0().top(px(38.)).child(deferred(ui::menu_in("pr-methods-in", menu)).with_priority(1))
+            div().absolute().left_0().top(px(38.)).child(deferred(ui::menu_in("pr-methods-in", menu)).with_priority(1))
         });
         let divider = if filled { Hsla::from(ink).opacity(0.26) } else { SEPARATOR.into() };
         div()
             .relative()
+            .flex_none()
             .child(
                 div()
                     .h(px(34.))
