@@ -1,4 +1,4 @@
-use super::frame::{BarFrame, Drawing};
+use super::frame::{BarFrame, TopActions};
 use super::strip::{DragTop, slots};
 use super::{Panels, PanelsEvent, rect};
 use crate::desktop::chrome::drag_area;
@@ -8,7 +8,6 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use std::time::Instant;
 use theme::*;
-use workspace::Place;
 use workspace::tree::Rect;
 
 /// The space between two top tabs.
@@ -56,6 +55,7 @@ pub(super) struct Bar {
     pub(super) tabs: Vec<Face>,
     pub(super) pad: f32,
     pub(super) toggle: Option<Stateful<Div>>,
+    pub(super) fixed: bool,
     pub(super) plus: Div,
     pub(super) trailing: Vec<AnyElement>,
 }
@@ -78,7 +78,7 @@ impl TopBar {
     }
 
     pub(super) fn view(&mut self, bar: Bar, window: &mut Window, cx: &mut Context<Self>) -> Div {
-        let Bar { tree, at, closable, tabs, pad, toggle, plus, trailing } = bar;
+        let Bar { tree, at, closable, tabs, pad, toggle, fixed, plus, trailing } = bar;
         let shown = Some((tree, at));
         if self.revealed != shown {
             self.scroll.scroll_to_item(at);
@@ -104,7 +104,7 @@ impl TopBar {
             .into_iter()
             .enumerate()
             .map(|(i, face)| {
-                let tab = self.tab(i, i == at, closable, face, cx).left(px(offsets.get(i).copied().unwrap_or(0.)));
+                let tab = self.tab(i, i == at, closable, fixed, face, cx).left(px(offsets.get(i).copied().unwrap_or(0.)));
                 // The slot holds the tab's place while it slides, so the bar can measure where tabs sit; deferred, the held tab draws over the rest.
                 div().flex().flex_initial().min_w_0().max_w(px(230.)).child(if held == Some(i) {
                     deferred(tab).into_any_element()
@@ -155,7 +155,7 @@ impl TopBar {
             .child(measure)
     }
 
-    fn tab(&self, i: usize, selected: bool, closable: bool, face: Face, cx: &mut Context<Self>) -> Stateful<Div> {
+    fn tab(&self, i: usize, selected: bool, closable: bool, fixed: bool, face: Face, cx: &mut Context<Self>) -> Stateful<Div> {
         let Face { lead, title, meta, italic, menu, provisional, was } = face;
         let held = self.drag.is_some();
         let title = match was.filter(|_| !cx.reduce_motion()) {
@@ -200,7 +200,6 @@ impl TopBar {
             .pl(px(10.))
             .pr(px(6.))
             .rounded(px(9.))
-            .cursor_pointer()
             .text_color(if selected { TEXT } else { TEXT_2 })
             .when(selected, |d| d.bg(FILL_3))
             .when(!selected, |d| d.hover(|s| s.bg(FILL_1)))
@@ -209,18 +208,20 @@ impl TopBar {
             .child(close)
             // Else the bar's drag_area takes the press and moves the window.
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(TopEvent::Switch(i))))
-            .on_drag(DragTop, {
-                let this = cx.weak_entity();
-                move |_, grab, window, cx| {
-                    let pointer = f32::from(window.mouse_position().x);
-                    this.update(cx, |this, cx| {
-                        this.drag = Some(Slide::new(i, grab.x.into(), pointer, TAB_GAP));
-                        cx.emit(TopEvent::Grabbed);
-                    })
-                    .ok();
-                    cx.new(|_| EmptyView)
-                }
+            .when(!fixed, |d| d.cursor_pointer().on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(TopEvent::Switch(i)))))
+            .when(!fixed, |d| {
+                d.on_drag(DragTop, {
+                    let this = cx.weak_entity();
+                    move |_, grab, window, cx| {
+                        let pointer = f32::from(window.mouse_position().x);
+                        this.update(cx, |this, cx| {
+                            this.drag = Some(Slide::new(i, grab.x.into(), pointer, TAB_GAP));
+                            cx.emit(TopEvent::Grabbed);
+                        })
+                        .ok();
+                        cx.new(|_| EmptyView)
+                    }
+                })
             })
             .when(closable, |d| d.on_mouse_up(MouseButton::Middle, cx.listener(move |_, _: &MouseUpEvent, _, cx| cx.emit(TopEvent::Close(i)))))
             .when_some(menu, |d, agent| {
@@ -247,7 +248,7 @@ impl TopBar {
 }
 
 impl Panels {
-    /// The + that opens a workspace holding a fresh chat, with no menu.
+    /// The + that opens the New session page, with no menu.
     fn new_workspace_button(&self, cx: &mut Context<Self>) -> Div {
         let plus = ui::control(div().id("new-workspace"))
             .group("new-workspace")
@@ -274,14 +275,14 @@ impl Panels {
             })
             .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                 this.menu = None;
-                cx.emit(PanelsEvent::NewChat(Place::Top));
+                cx.emit(PanelsEvent::NewSession);
             }));
         div().relative().flex().flex_none().items_center().child(plus)
     }
 
     /// The bar over worktree `tree`'s panes: its top tabs and a + that opens a new one. It moves the window.
-    pub(super) fn top_bar(&mut self, tree: &str, bar: BarFrame, draw: &Drawing, window: &mut Window, cx: &mut Context<Self>) -> Div {
-        let BarFrame { at, closable, tabs, pad, toggle, side_toggle } = bar;
+    pub(super) fn top_bar(&mut self, tree: &str, bar: BarFrame, top: Option<&TopActions>, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        let BarFrame { at, closable, tabs, pad, toggle, side_toggle, fixed } = bar;
         let bar = Bar {
             tree: tree.to_string(),
             at,
@@ -289,9 +290,10 @@ impl Panels {
             tabs,
             pad,
             toggle,
+            fixed,
             plus: self.new_workspace_button(cx),
             trailing: self
-                .top_actions(draw.menus.top.as_ref(), cx)
+                .top_actions(top, cx)
                 .map(IntoElement::into_any_element)
                 .into_iter()
                 // With the bar's gap and end padding, the toggle sits 8 after the tabs and 10 before the edge.

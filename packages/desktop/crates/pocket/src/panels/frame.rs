@@ -36,6 +36,8 @@ pub(crate) struct BarFrame {
     pub(super) toggle: Option<Stateful<Div>>,
     /// The side panel's toggle, at the bar's right end.
     pub(super) side_toggle: AnyElement,
+    /// The tabs can be neither switched nor dragged: the New session page's lone tab stands for no workspace.
+    pub(super) fixed: bool,
 }
 
 pub(crate) type Press = Box<dyn Fn(&MouseDownEvent, &mut Window, &mut App)>;
@@ -111,6 +113,15 @@ impl Desktop {
             draw: Drawing { panes, seams: self.overlay.is_none(), menus: self.panel_menus(cx) },
         };
         self.panels.update(cx, |p, cx| p.view(frame, window, cx))
+    }
+
+    /// The New session form, framed as a session's panes are, under a tab for the session it starts in `project`.
+    pub(crate) fn new_session_frame(&mut self, project: &str, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        let bar = self.new_session_bar(project, cx);
+        let fill = self.wash().map(|_| crate::spaces::wash::card_fill());
+        let side = self.side_panel_view(fill, window, cx);
+        let form = self.new_form.clone().into_any_element();
+        self.panels.update(cx, |p, cx| p.page(bar, fill, side, form, window, cx))
     }
 
     fn dress(&mut self, tree: &str, pane: &Pane<Tab>, window: &mut Window, cx: &mut Context<Self>) -> Dress {
@@ -285,13 +296,15 @@ impl Desktop {
                 self.drop_panel(*panel, *to, window, cx);
                 self.show_placed(window, cx);
             }
-            PanelsEvent::NewChat(place) => self.new_chat_tab(*place, cx),
+            PanelsEvent::NewSession => self.start_session_action(window, cx),
             PanelsEvent::Ask(prompt) => self.new_session(Some(prompt.clone()), false, window, cx),
             PanelsEvent::Fork(agent) => {
                 self.fork_session(agent, Some(Place::Top), cx);
                 cx.notify();
             }
             PanelsEvent::TopSwitch(i) => self.switch_top(*i, window, cx),
+            // With the form up, the only top tab on screen is the New session page's.
+            PanelsEvent::TopClose(_) if self.new_form.read(cx).shown() => self.leave_new_session(window, cx),
             PanelsEvent::TopClose(i) => self.close_top(*i, cx),
             PanelsEvent::Moved => {
                 self.show_placed(window, cx);

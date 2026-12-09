@@ -21,7 +21,7 @@ use crate::glide::Glide;
 use crate::modals::more::MoreMenu;
 use crate::slide::Slide;
 use drop::Aim;
-use frame::{Drawing, Frame};
+use frame::{BarFrame, Drawing, Frame};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -55,7 +55,7 @@ pub(crate) enum PanelsEvent {
     Panel(workspace::Panel, Place),
     /// A + menu row dropped on a strip or a pane's edge.
     Place(workspace::Panel, workspace::tree::Target),
-    NewChat(Place),
+    NewSession,
     Ask(String),
     Fork(String),
     TopSwitch(usize),
@@ -334,46 +334,10 @@ impl Panels {
         )
         .absolute()
         .size_full();
-        let bar = self.top_bar(&tree, bar, &draw, window, cx);
+        let bar = self.top_bar(&tree, bar, draw.menus.top.as_ref(), window, cx);
         let marks = self.drop_marks(&tree, ghost, cx);
-        div()
-            .relative()
-            .flex_1()
-            .min_h_0()
-            .flex()
-            .flex_col()
-            .when(fill.is_none(), |d| d.bg(nav_fill()))
-            .child(bar)
-            .child(
-                div()
-                    .relative()
-                    .flex_1()
-                    .min_h_0()
-                    .ml(px(8.))
-                    .mr(px(8.))
-                    .mb(px(8.))
-                    .flex()
-                    .child(
-                        div()
-                            .relative()
-                            .size_full()
-                            .flex()
-                            .overflow_hidden()
-                            .map(|d| match fill {
-                                Some(fill) => d.bg(fill),
-                                None if !see_through() => d.bg(SURFACE_SUNKEN),
-                                None => d,
-                            })
-                            .border_1()
-                            .border_color(SEPARATOR)
-                            .rounded(px(crate::spaces::wash::CARD_RADIUS))
-                            // In the card, so the panes' bounds leave out the side panel beside it.
-                            .child(measure)
-                            .child(body),
-                    )
-                    .children(side)
-                    .children(marks),
-            )
+        // The measure goes in the card, so the panes' bounds leave out the side panel beside it.
+        shell(bar, fill, [measure.into_any_element(), body], side.into_iter().chain(marks.map(IntoElement::into_any_element)))
             .when_some(banner, |d, banner| d.child(banner))
             .children(self.pane_marks(&tree, cx))
             .on_drag_move(
@@ -383,6 +347,20 @@ impl Panels {
                 cx.listener(|this, e: &DragMoveEvent<tab_menu::DragRow>, _, cx| this.aim_row((e.event.position.x.into(), e.event.position.y.into()), cx)),
             )
             .on_drop(cx.listener(|this, _: &tab_menu::DragRow, _, cx| this.drop_row(cx)))
+    }
+
+    /// The New session form, framed as the panes are, under a bar holding its one tab.
+    pub(crate) fn page(
+        &mut self,
+        bar: BarFrame,
+        fill: Option<Hsla>,
+        side: Option<AnyElement>,
+        body: AnyElement,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let bar = self.top_bar("", bar, None, window, cx);
+        shell(bar, fill, [body], side)
     }
 
     fn node_view(&mut self, draw: &mut Drawing, tree: &str, node: &Node<Tab>, path: Vec<usize>, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
@@ -635,6 +613,37 @@ fn growing(sizes: &[f32], born: usize, t: f32) -> Vec<f32> {
 
 pub(crate) fn rect(b: Bounds<Pixels>) -> Rect {
     Rect { x: b.origin.x.into(), y: b.origin.y.into(), w: b.size.width.into(), h: b.size.height.into() }
+}
+
+/// The main area's frame: the top bar over a bordered card holding `card`, with `beside` to its right. A wash fills the card; else the window's background shows round it.
+fn shell(bar: Div, fill: Option<Hsla>, card: impl IntoIterator<Item = AnyElement>, beside: impl IntoIterator<Item = AnyElement>) -> Div {
+    div().relative().flex_1().min_h_0().flex().flex_col().when(fill.is_none(), |d| d.bg(nav_fill())).child(bar).child(
+        div()
+            .relative()
+            .flex_1()
+            .min_h_0()
+            .ml(px(8.))
+            .mr(px(8.))
+            .mb(px(8.))
+            .flex()
+            .child(
+                div()
+                    .relative()
+                    .size_full()
+                    .flex()
+                    .overflow_hidden()
+                    .map(|d| match fill {
+                        Some(fill) => d.bg(fill),
+                        None if !see_through() => d.bg(SURFACE_SUNKEN),
+                        None => d,
+                    })
+                    .border_1()
+                    .border_color(SEPARATOR)
+                    .rounded(px(crate::spaces::wash::CARD_RADIUS))
+                    .children(card),
+            )
+            .children(beside),
+    )
 }
 
 #[cfg(test)]

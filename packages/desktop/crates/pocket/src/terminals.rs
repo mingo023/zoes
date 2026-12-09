@@ -464,14 +464,11 @@ impl Desktop {
         self.run_in_tree(place, &argv, Some(provider), |cwd| daemon::agent_op(&argv, cwd), cx);
     }
 
-    /// ⌘N: a new workspace with a fresh chat in the worktree on screen, else the New session page.
+    /// ⌘N and the titlebar's +: the New session page, for the project on screen.
     pub(crate) fn start_session_action(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let here =
-            self.screen == crate::desktop::chrome::Screen::Sessions && self.overlay.is_none() && self.place(cx).is_some() && self.shown_create(cx).is_none();
-        if here {
-            self.new_chat_tab(Place::Top, cx);
-        } else {
-            self.new_session(None, false, window, cx);
+        self.new_session(None, false, window, cx);
+        if let Some(p) = self.project.clone().filter(|p| self.new_form.read(cx).shown() && self.new_form.read(cx).project() != Some(p.as_str())) {
+            self.pick_repo(p, window, cx);
         }
     }
 

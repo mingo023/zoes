@@ -38,7 +38,25 @@ impl Desktop {
         let w = &self.workspaces.read(cx)[tree];
         let (at, closable) = (w.at, !w.others.is_empty());
         let tabs = w.tops().into_iter().enumerate().map(|(i, t)| self.top_face(w, i, t, cx)).collect();
-        BarFrame { at, closable, tabs, pad, toggle, side_toggle: self.side_toggle(cx) }
+        BarFrame { at, closable, tabs, pad, toggle, side_toggle: self.side_toggle(cx), fixed: false }
+    }
+
+    /// The New session page's bar: one tab for the session it starts in `project`.
+    pub(super) fn new_session_bar(&self, project: &str, cx: &mut Context<Self>) -> BarFrame {
+        let provider = self.new_form_pick(cx).provider;
+        let agent = short_name(&provider, || self.agent_name(&provider));
+        let branch = self.repo(cx).map(|r| r.branch.clone());
+        let face = Face {
+            lead: ui::status_mark("top-mark-new-session", None, true),
+            title: new_session_title(0),
+            meta: new_session_meta(&agent, branch.as_deref(), project),
+            italic: false,
+            menu: None,
+            provisional: false,
+            was: None,
+        };
+        let (pad, toggle) = self.bar_start(6., cx);
+        BarFrame { at: 0, closable: true, tabs: vec![face], pad, toggle, side_toggle: self.side_toggle(cx), fixed: true }
     }
 
     fn top_face(&self, w: &Workspace, i: usize, t: &Tree<Tab>, cx: &App) -> Face {
@@ -141,9 +159,14 @@ fn new_session_title(earlier: usize) -> String {
     }
 }
 
+/// A New session tab's second line: its agent, and the branch it starts from, else its project.
+fn new_session_meta(agent: &str, branch: Option<&str>, project: &str) -> String {
+    format!("{agent} · {}", branch.filter(|b| !b.is_empty()).unwrap_or(project))
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{copy, new_session_title, short_name};
+    use super::{copy, new_session_meta, new_session_title, short_name};
     use workspace::tree::{Edge, Tree};
     use workspace::{Doc, Tab};
 
@@ -160,6 +183,13 @@ mod tests {
         assert_eq!(new_session_title(0), "New session");
         assert_eq!(new_session_title(1), "New session 2");
         assert_eq!(new_session_title(2), "New session 3");
+    }
+
+    #[test]
+    fn a_new_session_tab_names_its_branch_else_its_project() {
+        assert_eq!(new_session_meta("Claude", Some("main"), "app"), "Claude · main");
+        assert_eq!(new_session_meta("Claude", Some(""), "app"), "Claude · app");
+        assert_eq!(new_session_meta("Codex", None, "No project"), "Codex · No project");
     }
 
     #[test]

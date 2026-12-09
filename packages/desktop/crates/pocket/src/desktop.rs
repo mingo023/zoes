@@ -654,7 +654,7 @@ impl Desktop {
         self.store.agents.label(provider).unwrap_or_else(|| theme::provider_name(provider).into())
     }
 
-    /// The page, and whether it is a session's panes, which frame themselves on the window's background.
+    /// The page, and whether it is a session's panes or the New session page, which frame themselves on the window's background.
     fn main_view(&mut self, window: &mut Window, cx: &mut Context<Self>) -> (Div, bool) {
         let now = Instant::now();
         // The hand-back ends on time even when another page covers it, since it keeps the panes hidden.
@@ -679,7 +679,10 @@ impl Desktop {
             }
             None if self.terminals.read(cx).link.is_down() || self.terminals.read(cx).link.update(now).is_some() => self.link_page(cx),
             None if self.screen == Screen::Sessions && self.locked_space().is_some() => self.offline_page(&self.space(), cx),
-            None if self.new_form.read(cx).shown() && self.screen == Screen::Sessions => self.new_session_page(cx),
+            None if self.new_form.read(cx).shown() && self.screen == Screen::Sessions => {
+                panes = true;
+                self.new_session_page(window, cx)
+            }
             None => match self.screen_view(window, cx) {
                 Some(page) => page,
                 None => self.blank_page(cx),

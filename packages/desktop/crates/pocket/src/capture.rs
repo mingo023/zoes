@@ -88,7 +88,7 @@ const STEPS: [(&str, Step); 447] = [
         }
     }),
     ("reduce-motion", |_, _, cx| cx.set_reduce_motion(true)),
-    ("top-new-session", |d, _, cx| d.new_chat_tab(workspace::Place::Top, cx)),
+    ("top-new-session", |d, window, cx| d.start_session_action(window, cx)),
     ("top-provisional", |d, _, _| {
         let id = d.session().map(str::to_string);
         if let Some(a) = d.agents.list.iter_mut().find(|a| Some(&a.id) == id.as_ref()) {
