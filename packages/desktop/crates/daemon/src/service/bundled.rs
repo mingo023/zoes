@@ -179,11 +179,13 @@ pub fn open_login_items() {}
 
 #[cfg(not(windows))]
 fn exec_line(exe: &str) -> String {
-    // The Exec key quotes with "…", escapes ", `, $ and \ inside them, and doubles % so it isn't a field code.
+    // The Exec key quotes with "…", escapes ", `, $ and \ inside them, and doubles % so it isn't a field code. The
+    // key's string unescaping runs first, so each of those backslashes is itself written doubled.
     let exe: String = exe
         .chars()
         .flat_map(|c| match c {
-            '"' | '`' | '$' | '\\' => vec!['\\', c],
+            '"' | '`' | '$' => vec!['\\', '\\', c],
+            '\\' => vec!['\\'; 4],
             '%' => vec!['%', '%'],
             _ => vec![c],
         })
@@ -208,7 +210,7 @@ mod tests {
     #[test]
     fn the_autostart_entry_quotes_the_app_path() {
         assert!(autostart_entry("/opt/Any where/anywhere", "id").contains("Exec=\"/opt/Any where/anywhere\"\n"));
-        assert!(autostart_entry("/home/a$b/x", "id").contains("Exec=\"/home/a\\$b/x\"\n"));
+        assert!(autostart_entry("/home/a$b/x", "id").contains("Exec=\"/home/a\\\\$b/x\"\n"));
         assert!(autostart_entry("/home/100%/x", "id").contains("Exec=\"/home/100%%/x\"\n"));
     }
 
