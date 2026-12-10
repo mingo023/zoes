@@ -121,7 +121,7 @@ pub fn trash(path: &Path) -> Option<PathBuf> {
 
 /// Has the pocketd `client` reaches move `path` to its Trash: where it landed, `None` when that pocketd isn't there,
 /// refused or didn't answer in time.
-#[cfg(any(target_os = "linux", test))]
+#[cfg(any(target_os = "linux", all(test, unix)))]
 fn trash_by(client: &hosts::remote::Client, path: &Path) -> Option<PathBuf> {
     client.trash(&path.to_string_lossy()).ok().map(|key| PathBuf::from(hosts::split(&key).1))
 }
@@ -296,8 +296,10 @@ mod tests {
         let sock = std::env::temp_dir().join(format!("pocket-trash-{name}-{}.sock", std::process::id()));
         let _ = std::fs::remove_file(&sock);
         let listener = std::os::unix::net::UnixListener::bind(&sock).unwrap();
+        let cleanup = sock.clone();
         std::thread::spawn(move || {
             let (mut stream, _) = listener.accept().unwrap();
+            let _ = std::fs::remove_file(cleanup);
             let mut line = String::new();
             BufReader::new(stream.try_clone().unwrap()).read_line(&mut line).unwrap();
             if let Some(reply) = answer(&serde_json::from_str(&line).unwrap()) {
