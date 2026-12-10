@@ -477,8 +477,9 @@ const SIM = {
     if (this.uiSending.has(k)) return;
     this.uiSending.add(k);
     let sent = null;
-    while (this.uiWant[k] && this.uiWant[k].v !== sent?.v) {
-      const want = this.uiWant[k], udid = this.udid;
+    const udid = this.udid;
+    while (this.udid === udid && this.uiWant[k] && this.uiWant[k].v !== sent?.v) {
+      const want = this.uiWant[k];
       try { await post('api/ui', { udid, option: k, value: want.v }); sent = want; this.log('ui', want.label); }
       catch {
         delete this.uiWant[k];

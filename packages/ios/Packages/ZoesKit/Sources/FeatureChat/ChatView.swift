@@ -111,7 +111,7 @@ private struct HostedChat: View {
         case .shot(let path, let thumbnail):
             store.draft.images.append(.init(id: UUID().uuidString, name: (path as NSString).lastPathComponent, path: path, thumbnail: thumbnail))
         case .ask(let text):
-            if !store.send(text: text) { store.draft.text = text }
+            if !store.send(text: text) { store.draft.text = store.draft.text.isEmpty ? text : store.draft.text + "\n\n" + text }
             simulator = nil
         case .close:
             simulator = nil
