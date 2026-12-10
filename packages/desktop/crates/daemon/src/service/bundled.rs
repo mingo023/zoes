@@ -120,7 +120,13 @@ fn app_menu_entry(exe: &std::path::Path) -> Result<(), String> {
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     }
     std::fs::write(icons.join(format!("{id}.png")), include_bytes!("../../../../assets/AppIcon.png")).map_err(|e| e.to_string())?;
-    std::fs::write(apps.join(format!("{id}.desktop")), desktop_entry(&exe.to_string_lossy(), id)).map_err(|e| e.to_string())
+    let path = apps.join(format!("{id}.desktop"));
+    let exe = exe.to_string_lossy();
+    // A menu editor saves the user's changes (hidden, renamed) into this file; replace it only once the app has moved.
+    if std::fs::read_to_string(&path).is_ok_and(|old| old.lines().any(|l| l == exec_line(&exe))) {
+        return Ok(());
+    }
+    std::fs::write(path, desktop_entry(&exe, id)).map_err(|e| e.to_string())
 }
 
 /// Start menu shortcut with the process's AppUserModelID, so the taskbar groups the window and pins under it.
@@ -172,10 +178,22 @@ fn xdg_dir(var: &str, default: &str) -> Result<PathBuf, String> {
 pub fn open_login_items() {}
 
 #[cfg(not(windows))]
+fn exec_line(exe: &str) -> String {
+    // The Exec key quotes with "…", escapes ", `, $ and \ inside them, and doubles % so it isn't a field code.
+    let exe: String = exe
+        .chars()
+        .flat_map(|c| match c {
+            '"' | '`' | '$' | '\\' => vec!['\\', c],
+            '%' => vec!['%', '%'],
+            _ => vec![c],
+        })
+        .collect();
+    format!("Exec=\"{exe}\"")
+}
+
+#[cfg(not(windows))]
 fn desktop_entry(exe: &str, id: &str) -> String {
-    // The Exec key quotes with "…" and escapes ", `, $ and \ inside them.
-    let exe: String = exe.chars().flat_map(|c| if matches!(c, '"' | '`' | '$' | '\\') { vec!['\\', c] } else { vec![c] }).collect();
-    format!("[Desktop Entry]\nType=Application\nName=Zoes\nExec=\"{exe}\"\nIcon={id}\nStartupWMClass={id}\nCategories=Development;\n")
+    format!("[Desktop Entry]\nType=Application\nName=Zoes\n{}\nIcon={id}\nStartupWMClass={id}\nCategories=Development;\n", exec_line(exe))
 }
 
 #[cfg(not(windows))]
@@ -191,6 +209,7 @@ mod tests {
     fn the_autostart_entry_quotes_the_app_path() {
         assert!(autostart_entry("/opt/Any where/anywhere", "id").contains("Exec=\"/opt/Any where/anywhere\"\n"));
         assert!(autostart_entry("/home/a$b/x", "id").contains("Exec=\"/home/a\\$b/x\"\n"));
+        assert!(autostart_entry("/home/100%/x", "id").contains("Exec=\"/home/100%%/x\"\n"));
     }
 
     #[test]
