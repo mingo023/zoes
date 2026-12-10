@@ -114,7 +114,11 @@ impl Desktop {
             (Route::Paste, Ask::Attach(path)) => self.send_input(&terminal, &term::paste_bytes(&path.to_string_lossy(), true), cx),
             (Route::Paste, Ask::Prompt(text)) => {
                 self.send_input(&terminal, &term::paste_bytes(&text, true), cx);
-                self.send_input(&terminal, b"\r", cx);
+                cx.spawn(async move |this, cx| {
+                    cx.background_executor().timer(crate::add_to_chat::SEND_AFTER).await;
+                    this.update(cx, |d, cx| d.send_input(&terminal, b"\r", cx))
+                })
+                .detach();
             }
             (Route::Blocked, _) => {
                 self.fail("This agent can't take pasted text right now.", cx);

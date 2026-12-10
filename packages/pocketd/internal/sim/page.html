@@ -422,9 +422,11 @@ const SIM = {
   },
   openMjpeg(img, canvas, shown) {
     canvas.hidden = true; img.hidden = false;
+    const ctl = { abort: () => { img.onerror = null; img.removeAttribute('src'); } };
     img.onload = shown;
+    img.onerror = () => setTimeout(() => this.stream === ctl && this.live && this.openMjpeg(img, canvas, shown), 1000);
     img.src = this.helper('stream.mjpeg');
-    this.stream = { abort: () => img.removeAttribute('src') };
+    this.stream = ctl;
   },
 
   openAppState() {
