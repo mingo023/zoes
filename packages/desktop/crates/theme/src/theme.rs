@@ -35,7 +35,7 @@ static THEME_ACCENT: AtomicU32 = AtomicU32::new(0);
 static THEMED: [AtomicU64; KEYS.len()] = [const { AtomicU64::new(0) }; KEYS.len()];
 /// The dark window's alpha, out of 0xff.
 static GLASS_ALPHA: AtomicU32 = AtomicU32::new(WINDOW.pick(true) & 0xff);
-/// Whether the user's background image is set, which prompt boxes and menus veil themselves against.
+/// Whether the user's background image is behind the page on screen, which menus veil themselves against.
 static IMAGE_BEHIND: AtomicBool = AtomicBool::new(false);
 /// The interface and code fonts the user picked; `None` is `SANS` and `MONO`.
 static CHOSEN_FONTS: RwLock<(Option<SharedString>, Option<SharedString>)> = RwLock::new((None, None));

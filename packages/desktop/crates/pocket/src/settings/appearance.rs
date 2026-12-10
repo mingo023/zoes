@@ -246,7 +246,6 @@ fn apply_background(d: &mut Desktop, cx: &mut Context<Desktop>) {
 static SHOWN: Mutex<Option<String>> = Mutex::new(None);
 
 pub(crate) fn show_background(path: Option<&str>, cx: &mut App) {
-    theme::set_image_behind(path.is_some());
     let mut shown = SHOWN.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(old) = shown.take().filter(|old| Some(old.as_str()) != path) {
         ImageSource::from(PathBuf::from(old)).remove_asset(cx);
