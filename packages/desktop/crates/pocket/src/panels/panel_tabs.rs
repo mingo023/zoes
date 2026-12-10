@@ -66,9 +66,9 @@ impl Desktop {
             shell.then_some((pane, i))
         });
         match (existing, panel) {
+            (_, Panel::Simulator) => self.open_simulator(place, window, cx),
             (Some((pane, i)), _) => self.select_tab(pane, i, window, cx),
             (None, Panel::Browser) => self.open_browser_at(place, None, window, cx),
-            (None, Panel::Simulator) => self.open_simulator(place, window, cx),
             (None, _) => self.new_shell(place, cx),
         }
     }

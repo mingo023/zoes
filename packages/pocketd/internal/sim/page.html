@@ -309,7 +309,7 @@ const SIM = {
   },
 
   async connect(udid) {
-    this.ws?.close(); this.es?.close(); this.stream?.abort();
+    this.ws?.close(); this.ws = null; this.es?.close(); this.stream?.abort();
     const booted = this.devices.find(d => d.udid === udid)?.booted;
     Object.assign(this, { udid, status: booted ? 'connecting' : 'booting', error: '', app: null, appInfo: null, cpu: [], mem: [], ui: null });
     localStorage.setItem('zoes-sim-udid', udid);
@@ -338,6 +338,7 @@ const SIM = {
       const b = new Uint8Array(e.data);
       if (b[0] === 0x82) { this.screen = JSON.parse(new TextDecoder().decode(b.subarray(1))); this.emit('screen'); }
     };
+    ws.onclose = () => { if (this.ws === ws) setTimeout(() => { if (this.ws === ws) this.openSocket(); }, 1000); };
     this.ws = ws;
   },
   send(tag, obj) {
@@ -618,6 +619,7 @@ function setupHTML() {
     ${done ? '' : `<div class="setup-actions">
       ${fixable.length ? `<button class="btn${SETUP.asked ? '' : ' primary'}" data-ask-claude>${claude(13)}${SETUP.asked ? 'Ask Claude again' : `Ask Claude to install ${fixable.length > 1 ? 'them' : 'it'}`}</button>` : ''}
       <button class="btn${SETUP.asked || !fixable.length ? ' primary' : ''}" data-recheck ${SETUP.checking ? 'disabled' : ''}>${SETUP.checking ? 'Checking…' : 'Check again'}</button>
+      ${QS.has('close') ? '<button class="btn" data-close-setup>Close</button>' : ''}
     </div>
     ${SETUP.asked ? `<div class="note">Sent to Claude in this session. Check again once it's done.</div>` : ''}
     ${xcodeMissing ? `<div class="note">Xcode needs your Apple ID, so Claude can't install it for you.</div>` : ''}`}
@@ -633,6 +635,7 @@ $('[data-setup]').addEventListener('click', e => {
   if (e.target.closest('[data-ask-claude]')) SIM.askClaude();
   else if (e.target.closest('[data-recheck]')) SIM.recheck();
   else if (e.target.closest('[data-appstore]')) tell({ kind: 'sim.appstore' });
+  else if (e.target.closest('[data-close-setup]')) tell({ kind: 'sim.close' });
   else { const c = e.target.closest('[data-copy-cmd]'); if (c) { navigator.clipboard?.writeText(c.dataset.copyCmd).then(() => toast(`${ic('check', 14)}Copied`), () => {}); } }
 });
 
