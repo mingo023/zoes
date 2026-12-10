@@ -119,7 +119,11 @@ fn app_menu_entry(exe: &std::path::Path) -> Result<(), String> {
     for dir in [&icons, &apps] {
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     }
-    std::fs::write(icons.join(format!("{id}.png")), include_bytes!("../../../../assets/AppIcon.png")).map_err(|e| e.to_string())?;
+    let icon: &[u8] = include_bytes!("../../../../assets/AppIcon.png");
+    let icon_path = icons.join(format!("{id}.png"));
+    if std::fs::read(&icon_path).ok().as_deref() != Some(icon) {
+        std::fs::write(icon_path, icon).map_err(|e| e.to_string())?;
+    }
     let path = apps.join(format!("{id}.desktop"));
     let exe = exe.to_string_lossy();
     // A menu editor saves the user's changes (hidden, renamed) into this file; replace it only once the app has moved.
