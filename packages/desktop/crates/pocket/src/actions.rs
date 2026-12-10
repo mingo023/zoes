@@ -127,7 +127,8 @@ fn off_mac(keys: &str, context: Option<&str>) -> String {
 pub const PANEL_MODS: &str = if cfg!(target_os = "macos") { "cmd-alt" } else { "cmd-shift" };
 
 /// Focus pane's modifiers, written for macOS. Off a Mac ⌥⌘ becomes Ctrl-Alt, which GNOME takes for switching
-/// workspaces, so Linux takes ⌃⇧, pressed as Alt-Shift.
+/// workspaces, so Linux takes ⌃⇧, pressed as Alt-Shift. Text fields there lose Alt-Shift-←/→ but still select by word
+/// with Ctrl-Shift-←/→.
 pub const PANE_MODS: &str = if cfg!(target_os = "linux") { "ctrl-shift" } else { "cmd-alt" };
 
 fn bind<A: Action>(keys: &str, action: A, context: Option<&str>) -> KeyBinding {
