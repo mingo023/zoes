@@ -104,7 +104,7 @@ const SYSTEM: &[(&str, &str)] = &[
     ("cmd-alt-escape", "Force Quit"),
 ];
 
-/// Keys GNOME takes out of the box (`org.gnome.desktop.wm.keybindings`, `org.gnome.shell.keybindings`). Other desktops
+/// Keys GNOME takes out of the box (`org.gnome.desktop.wm.keybindings`, `org.gnome.mutter.keybindings`, `org.gnome.shell.keybindings`). Other desktops
 /// differ, and users rebind them, so these warn instead of refusing.
 const GNOME: &[(&str, &str)] = &[
     ("ctrl-alt-left", "switching workspaces"),
@@ -126,11 +126,15 @@ const GNOME: &[(&str, &str)] = &[
     ("alt-f4", "closing windows"),
     ("alt-space", "the window menu"),
     ("super-space", "switching input sources"),
+    ("super-pageup", "switching workspaces"),
+    ("super-pagedown", "switching workspaces"),
+    ("super-left", "tiling windows"),
+    ("super-right", "tiling windows"),
     ("super-up", "maximizing windows"),
     ("super-down", "restoring windows"),
     ("super-h", "hiding windows"),
     ("super-a", "showing apps"),
-    ("super-s", "the overview"),
+    ("super-s", "Quick Settings"),
     ("super-v", "notifications"),
     ("super-l", "locking the screen"),
     ("ctrl-alt-delete", "logging out"),
