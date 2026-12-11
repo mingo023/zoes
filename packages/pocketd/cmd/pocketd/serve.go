@@ -253,7 +253,7 @@ func serve(sock, handed string) error {
 	notifier.Relay = &push.Client{URL: settings.PushRelay, HTTP: push.NewHTTP()}
 	keeper := &awake.Keeper{S: awake.System(), Enabled: settings.KeepAwake, Linger: settings.AwakeLinger, After: time.After,
 		OnHeld: func(on bool) { mon.Set(func(s *proto.HostState) { s.KeepingAwake = on }) }}
-	go keeper.Run(ctx, kick, d.Agents.Busy)
+	stopKeeper := keep(ctx, keeper, kick, d.Agents.Busy)
 	go tick(ctx, mon, evs)
 	if err := d.WritePlugin(); err != nil {
 		return err
@@ -357,7 +357,8 @@ func serve(sock, handed string) error {
 	d.OnRestore = func(id string, ok bool, ms int64, outcome, reason string) {
 		evs.Emit(events.Event{Kind: "restore", Agent: id, OK: &ok, MS: ms, Outcome: outcome, Reason: reason})
 	}
-	up := &upgrader{exe: exe, home: home, d: d, lock: held, starting: l.Starting, evs: evs, mon: mon, handover: o.handover, resume: o.engine.Resume, mcp: o.ln}
+	handover, resume := overExec(ctx, keeper, kick, d.Agents.Busy, stopKeeper, o.handover, o.engine.Resume)
+	up := &upgrader{exe: exe, home: home, d: d, lock: held, starting: l.Starting, evs: evs, mon: mon, handover: handover, resume: resume, mcp: o.ln}
 	// Taken before restoring, so a binary swapped meanwhile still counts as a change.
 	var watch *selfWatch
 	if st, err := os.Stat(exe); err == nil {
@@ -704,6 +705,33 @@ func watchTailnet(ctx context.Context, phones func() *reach.Listener, mon *host.
 		case <-ctx.Done():
 			return
 		case <-time.After(30 * time.Second):
+		}
+	}
+}
+
+// keep runs k until stop, which returns once k has released its hold, with Run's error.
+func keep(ctx context.Context, k *awake.Keeper, kick <-chan struct{}, busy func() bool) (stop func() error) {
+	ctx, cancel := context.WithCancel(ctx)
+	done := make(chan error, 1)
+	go func() { done <- k.Run(ctx, kick, busy) }()
+	return func() error {
+		cancel()
+		return <-done
+	}
+}
+
+// overExec adds the keeper, run until stop, to an upgrade's handover and resume. It lets go
+// before the exec: on Linux its systemd-inhibit child would outlive it as a zombie the new
+// image never reaps, and the new image takes the hold again at its first kick. If the exec
+// fails, or the keeper couldn't let go and the upgrade stops before the exec, resume runs it
+// again and kicks it; it starts from any hold it couldn't let go.
+func overExec(ctx context.Context, k *awake.Keeper, kick chan struct{}, busy func() bool, stop func() error, handover, resume func()) (func() error, func()) {
+	return func() error { handover(); return stop() }, func() {
+		resume()
+		stop = keep(ctx, k, kick, busy)
+		select {
+		case kick <- struct{}{}:
+		default:
 		}
 	}
 }

@@ -41,9 +41,11 @@ type upgrader struct {
 	starting  func() bool
 	evs       *events.Log
 	mon       *host.Monitor
-	// handover runs just before the exec: the orchestrator drains its effects and flushes the store.
-	// resume runs when the exec failed and this pocketd goes on.
-	handover, resume func()
+	// handover runs just before the exec: the orchestrator drains its effects and flushes the store, and
+	// the keeper lets go of its hold. Its error stops the upgrade there. resume runs when the upgrade
+	// stopped after handover, and this pocketd goes on.
+	handover func() error
+	resume   func()
 	// mcp is the MCP listener, handed down to the new pocketd so it never stops listening; nil when tools are off.
 	mcp net.Listener
 	mu  sync.Mutex
@@ -84,17 +86,20 @@ func (u *upgrader) run() error {
 	}
 	ok := true
 	u.evs.Emit(events.Event{Kind: "upgrade", Version: to, OK: &ok})
+	reason := "handover"
 	if u.handover != nil {
-		u.handover()
+		err = u.handover()
 	}
-	// The exec ends every goroutine of this pocketd at once, so the next one, in this pid, opens and imports
-	// the state with nothing of this one left writing. --version and handoff --check, the only runs of the
-	// new binary beside this one, touch no state.
-	err = syscall.Exec(u.exe, []string{u.exe, "serve", "--handoff", path}, os.Environ())
+	if err == nil {
+		// The exec ends every goroutine of this pocketd at once, so the next one, in this pid, opens and imports
+		// the state with nothing of this one left writing. --version and handoff --check, the only runs of the
+		// new binary beside this one, touch no state.
+		reason, err = "exec", syscall.Exec(u.exe, []string{u.exe, "serve", "--handoff", path}, os.Environ())
+	}
 	if u.resume != nil {
 		u.resume()
 	}
-	return u.abort(path, to, "exec", err)
+	return u.abort(path, to, reason, err)
 }
 
 func (u *upgrader) abort(path, to, reason string, err error) error {
