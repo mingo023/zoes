@@ -55,6 +55,7 @@ pub enum Overlay {
     Confirm,
     PairPhone,
     Handoff,
+    Boat,
 }
 
 #[derive(Clone)]

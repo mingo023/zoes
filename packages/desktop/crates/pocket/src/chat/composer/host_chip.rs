@@ -1,6 +1,7 @@
 use super::{ChatBoxEvent, ComposerState};
 use crate::composer::Menu;
 use crate::desktop::Desktop;
+use crate::desktop::chrome::Overlay;
 use crate::spaces::Space;
 use crate::spaces::header::tile;
 use agents::Summary;
@@ -75,7 +76,7 @@ impl Desktop {
             Move::To(host) => self.open_handoff(agent, Some(host.clone()), window, cx),
             Move::Show => self.open_handoff(agent, None, window, cx),
             Move::AddHost => self.show_hosts(window, cx),
-            Move::AddBoat => self.show_boat(window, cx),
+            Move::AddBoat => self.open(Overlay::Boat, window, cx),
         }
     }
 }

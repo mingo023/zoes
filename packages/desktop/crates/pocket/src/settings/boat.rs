@@ -4,32 +4,12 @@ use super::catalog::Setting;
 use super::dropdown::{dropdown, picks};
 use super::machines::{self, small};
 use super::{HostsAct, Settings, SettingsEvent, action, row};
-use crate::boat::Ask;
+use crate::boat::{Ask, account_line, size_label};
 use gpui_kit::*;
 use theme::*;
 
 /// Where a Boat API key is made.
 const KEYS_URL: &str = "https://boat.dev/settings/api-keys";
-
-/// What the size menu calls each of Boat's sizes; the bigger two need a bigger plan.
-fn size_label(size: &str) -> &'static str {
-    match size {
-        "small" => "Small",
-        "large" => "Large",
-        "xlarge" => "X-Large",
-        _ => "Standard",
-    }
-}
-
-/// "plan_20 · $14.80 left", or what of it Boat said.
-pub(super) fn account_line(plan: Option<&str>, balance: Option<f64>) -> String {
-    match (plan, balance) {
-        (Some(plan), Some(b)) => format!("Connected \u{b7} {plan} \u{b7} ${b:.2} left"),
-        (Some(plan), None) => format!("Connected \u{b7} {plan}"),
-        (None, Some(b)) => format!("Connected \u{b7} ${b:.2} left"),
-        (None, None) => "Connected".into(),
-    }
-}
 
 impl Settings {
     /// The Boat row on its own card, as the Machines page shows it under the table.
@@ -78,17 +58,5 @@ impl Settings {
         let line = account_line(account.plan.as_deref(), account.balance);
         let field = div().flex().items_center().gap(px(8.)).child(field).child(pick);
         row(setting.label, Some(line.as_str()), fields(field, vec![disconnect, create]))
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::account_line;
-
-    #[test]
-    fn the_account_line_says_what_boat_told() {
-        assert_eq!(account_line(Some("plan_20"), Some(14.8)), "Connected \u{b7} plan_20 \u{b7} $14.80 left");
-        assert_eq!(account_line(Some("plan_20"), None), "Connected \u{b7} plan_20");
-        assert_eq!(account_line(None, None), "Connected");
     }
 }

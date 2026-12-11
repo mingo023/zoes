@@ -2,6 +2,7 @@
 //! pocketd then links as hosts.
 
 use crate::desktop::Desktop;
+use crate::desktop::chrome::Overlay;
 use agents::boat::{Account, Reply};
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::*;
@@ -75,6 +76,26 @@ impl State {
     }
 }
 
+/// "plan_20 · $14.80 left", or what of it Boat said.
+pub(crate) fn account_line(plan: Option<&str>, balance: Option<f64>) -> String {
+    match (plan, balance) {
+        (Some(plan), Some(b)) => format!("Connected \u{b7} {plan} \u{b7} ${b:.2} left"),
+        (Some(plan), None) => format!("Connected \u{b7} {plan}"),
+        (None, Some(b)) => format!("Connected \u{b7} ${b:.2} left"),
+        (None, None) => "Connected".into(),
+    }
+}
+
+/// What the size menu calls each of Boat's sizes; the bigger two need a bigger plan.
+pub(crate) fn size_label(size: &str) -> &'static str {
+    match size {
+        "small" => "Small",
+        "large" => "Large",
+        "xlarge" => "X-Large",
+        _ => "Standard",
+    }
+}
+
 pub(crate) struct Boat {
     pub key: Entity<InputState>,
     pub name: Entity<InputState>,
@@ -111,10 +132,8 @@ impl Desktop {
         }
     }
 
-    /// Settings › Machines with the Boat row's field in focus: the key until an account is connected, then the new
-    /// machine's name.
-    pub(crate) fn show_boat(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.show_hosts(window, cx);
+    /// Focuses the Boat field that comes next: the key until an account is connected, then the new machine's name.
+    pub(crate) fn focus_boat(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let b = &self.fleet.boat;
         let field = if b.state.account.as_ref().is_some_and(|a| a.connected) { &b.name } else { &b.key };
         field.update(cx, |f, cx| f.focus(window, cx));
@@ -177,7 +196,12 @@ impl Desktop {
 
     pub(crate) fn on_boat(&mut self, reply: Reply, window: &mut Window, cx: &mut Context<Self>) {
         match self.fleet.boat.state.apply(reply) {
-            Applied::Answered(Ask::Connect) => self.fleet.boat.key.update(cx, |s, cx| s.set_value("", window, cx)),
+            Applied::Answered(Ask::Connect) => {
+                self.fleet.boat.key.update(cx, |s, cx| s.set_value("", window, cx));
+                if self.overlay == Some(Overlay::Boat) {
+                    self.focus_boat(window, cx);
+                }
+            }
             Applied::Failed(message) => self.fail(message, cx),
             _ => {}
         }
@@ -188,13 +212,16 @@ impl Desktop {
     pub(crate) fn boat_created(&mut self, request: &str, window: &mut Window, cx: &mut Context<Self>) {
         if self.fleet.boat.state.created(request) {
             self.fleet.boat.name.update(cx, |s, cx| s.set_value("", window, cx));
+            if self.overlay == Some(Overlay::Boat) {
+                self.close_overlay(window, cx);
+            }
         }
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Applied, Ask, State};
+    use super::{Applied, Ask, State, account_line};
     use agents::boat::{Account, Reply};
 
     fn connected() -> Account {
@@ -237,5 +264,12 @@ mod tests {
         let mut s = State { error: Some("nope".into()), ..State::default() };
         s.ask("boat-3".into(), Ask::Create);
         assert_eq!(s.error, None);
+    }
+
+    #[test]
+    fn the_account_line_says_what_boat_told() {
+        assert_eq!(account_line(Some("plan_20"), Some(14.8)), "Connected \u{b7} plan_20 \u{b7} $14.80 left");
+        assert_eq!(account_line(Some("plan_20"), None), "Connected \u{b7} plan_20");
+        assert_eq!(account_line(None, None), "Connected");
     }
 }
