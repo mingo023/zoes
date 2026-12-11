@@ -88,21 +88,11 @@ impl ComposerState {
             )
         });
         let strip = draft.and_then(|d| attachments::strip(d, cx));
-        let quotes = draft.map(|d| d.quotes.clone()).unwrap_or_default();
-        let quotes: Vec<Div> = quotes
-            .iter()
-            .enumerate()
-            .map(|(i, q)| {
-                let (a, quote) = (agent.id.clone(), q.clone());
-                let remove = cx.listener(move |this, _: &ClickEvent, _, cx| this.edit_draft(&a, cx, |d| d.quotes.retain(|held| *held != quote)));
-                crate::composer::quote_strip::quote_strip(i, q, remove)
-            })
-            .collect();
         let input = if let Some(why) = locked {
             div().px(px(10.)).py(px(8.)).text_color(TEXT_3).child(why).into_any_element()
         } else if !held {
             // Another chat's draft is in the input; this one's shows until a press here takes the input.
-            let shown = if typed.is_empty() { (self.placeholder.get().to_string(), TEXT_3) } else { (typed, TEXT) };
+            let shown = if typed.is_empty() { (self.placeholder.get().to_string(), TEXT_3) } else { (readable(&typed, draft), TEXT) };
             div()
                 .px(px(10.))
                 .py(px(8.))
@@ -113,7 +103,7 @@ impl ComposerState {
                 .into_any_element()
         } else {
             let (this, input) = (cx.weak_entity(), self.input.clone());
-            let textarea = crate::composer::pills::with_pills(Textarea::new(&self.input), &self.input)
+            let textarea = crate::composer::pills::with_pills(Textarea::new(&self.input))
                 .appearance(false)
                 .text_size(px(INPUT_TEXT_SIZE))
                 .line_height(px(INPUT_LINE_HEIGHT))
@@ -162,17 +152,14 @@ impl ComposerState {
                 d.capture_action(cx.listener(move |this, _: &IndentInline, window, cx| accept(this, window, cx)))
                     .capture_action(cx.listener(move |this, _: &MoveRight, window, cx| accept_right(this, window, cx)))
             })
-            .capture_key_down(cx.listener(move |this, e: &KeyDownEvent, _, cx| {
-                if held && e.keystroke.key == "backspace" && !this.draft.quotes.is_empty() && this.input.read(cx).value().is_empty() {
-                    this.draft.quotes.pop();
-                    cx.stop_propagation();
-                    cx.notify();
-                }
-            }))
             .children(suggestions)
-            .children(quotes)
             .children(strip)
             .child(text)
             .child(bar)
     }
+}
+
+/// A parked draft's words as they read outside the textarea, its quotes by their labels.
+fn readable(typed: &str, draft: Option<&crate::composer::Draft>) -> String {
+    draft.map_or_else(|| typed.to_string(), |d| crate::composer::quotes::readable(typed, &d.quotes))
 }

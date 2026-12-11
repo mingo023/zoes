@@ -836,6 +836,7 @@ const ICONS: &[(&str, &[u8])] = embed!(
     "blocks",
     "boat",
     "bolt",
+    "book",
     "bot",
     "branch",
     "bulb",
