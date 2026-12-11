@@ -1211,7 +1211,7 @@ impl Desktop {
             project: repo.as_deref().map(project),
             projects,
             opens: self.agents.opens(),
-            idle: self.idle_main(cx),
+            idle: self.idle_page(cx),
             background: self.store.appearance.background.clone(),
             chips: self.composer_chips(&f.composer, &pick, repo, cx),
             attachments: self.store.home().join("attachments"),

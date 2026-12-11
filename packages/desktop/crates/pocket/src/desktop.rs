@@ -648,12 +648,29 @@ impl Desktop {
     pub(crate) fn idle_main(&self, cx: &App) -> bool {
         let Some(p) = self.project.as_deref() else { return false };
         let Some(main) = self.tree_of(p, cx) else { return false };
+        self.worktrees.get(p).is_some_and(|w| !w.is_empty()) && self.idle(&main, cx)
+    }
+
+    /// Any other tree on screen with nothing open in it: the new session page, starting a session there, stands in for its empty panes.
+    /// Waits for the project's worktrees, which tell a git project's main checkout apart.
+    pub(crate) fn idle_here(&self, cx: &App) -> Option<String> {
+        let p = self.project.as_deref()?;
+        let tree = self.place(cx)?;
+        (self.worktrees.contains_key(p) && !self.idle_main(cx) && self.idle(&tree, cx)).then_some(tree)
+    }
+
+    /// Whether the new session page stands in for the empty panes on screen.
+    pub(crate) fn idle_page(&self, cx: &App) -> bool {
+        self.idle_main(cx) || self.idle_here(cx).is_some()
+    }
+
+    /// Worktree `tree` on screen with nothing open in it, once the saved layouts are back.
+    fn idle(&self, tree: &str, cx: &App) -> bool {
         self.workspaces.read(cx).is_restored()
             && new_session::may_start(&self.agents)
-            && self.worktrees.get(p).is_some_and(|w| !w.is_empty())
-            && self.place(cx).as_ref() == Some(&main)
-            && !self.in_use(&main, cx)
-            && !self.terminals.read(cx).starting_in(&main, Instant::now())
+            && self.place(cx).as_deref() == Some(tree)
+            && !self.in_use(tree, cx)
+            && !self.terminals.read(cx).starting_in(tree, Instant::now())
     }
 
     /// The provider's Label from Settings, else its own name.
@@ -676,6 +693,14 @@ impl Desktop {
                 cx.defer_in(window, |this, window, cx| {
                     if let Some(p) = this.project.clone().filter(|_| this.idle_main(cx) && !this.new_form.read(cx).shown() && this.overlay.is_none()) {
                         this.new_place(p, window, cx);
+                    }
+                });
+                div()
+            }
+            Some(_) if self.idle_here(cx).is_some() => {
+                cx.defer_in(window, |this, window, cx| {
+                    if let Some(tree) = this.idle_here(cx).filter(|_| !this.new_form.read(cx).shown() && this.overlay.is_none()) {
+                        this.start_here_action(tree, window, cx);
                     }
                 });
                 div()
@@ -897,7 +922,7 @@ impl Render for Desktop {
                     cx.notify();
                 } else if this.overlay.is_some_and(|o| o != Overlay::Palette) {
                     this.close_overlay(window, cx);
-                } else if this.overlay.is_none() && this.new_form.read(cx).shown() && this.screen == Screen::Sessions && !this.idle_main(cx) {
+                } else if this.overlay.is_none() && this.new_form.read(cx).shown() && this.screen == Screen::Sessions && !this.idle_page(cx) {
                     this.leave_new_session(window, cx);
                 } else if this.overlay.is_some() || !this.escape_screen(window, cx) {
                     return;
