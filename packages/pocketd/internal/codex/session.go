@@ -90,6 +90,9 @@ type item struct {
 	Result        *struct {
 		Content []struct{ Text string } `json:"content"`
 	} `json:"result"`
+	Error *struct {
+		Message string `json:"message"`
+	} `json:"error"`
 }
 
 type turn struct {
@@ -493,6 +496,9 @@ func (s *Session) completed(it item, parent string) {
 
 // output is what a tool printed, or the text an MCP tool replied with.
 func output(it item) *string {
+	if it.Error != nil {
+		return &it.Error.Message
+	}
 	if it.Result == nil {
 		return it.AggregatedOutput
 	}

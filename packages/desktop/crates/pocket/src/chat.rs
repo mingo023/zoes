@@ -39,6 +39,7 @@ pub(crate) mod workflow;
 mod working;
 
 use crate::desktop::Desktop;
+use crate::desktop::chrome::Screen;
 use crate::explorer::mermaid::Diagrams;
 use crate::region::{self, Region};
 use agents::Summary;
@@ -165,8 +166,14 @@ impl Desktop {
         self.chats.input.update(cx, |s, cx| s.focus(window, cx));
     }
 
+    /// Whether a chat on screen previews an image; one left open in a chat no longer drawn can't take its Esc.
     pub(crate) fn chat_previewing_image(&self, cx: &App) -> bool {
-        self.chats.views.values().any(|v| v.read(cx).images.lightbox.is_some())
+        let Some(w) = self.session_tree(cx).and_then(|t| self.workspaces.read(cx).get(&t)) else { return false };
+        self.screen == Screen::Sessions
+            && w.shown().into_iter().any(|(_, tab)| match tab {
+                Tab::Term(t) => self.summary(t).and_then(|a| self.chats.views.get(&a.id)).is_some_and(|v| v.read(cx).images.lightbox.is_some()),
+                _ => false,
+            })
     }
 
     /// A session's agent can be listed after its terminal took focus; keys then belong to the chat's input.
