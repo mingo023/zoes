@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"unicode/utf8"
 
 	"pocketd/internal/orch"
 )
@@ -28,7 +29,7 @@ func htmlRender(_ context.Context, c *Call) (any, error) {
 	}
 	p.Title = strings.TrimSpace(p.Title)
 	switch {
-	case p.Title == "" || len(p.Title) > maxPageTitle:
+	case p.Title == "" || utf8.RuneCountInString(p.Title) > maxPageTitle:
 		return nil, fail(orch.CodeInvalid, "Give the page a title of 1 to 200 characters")
 	case (p.HTML == "") == (p.Path == ""):
 		return nil, fail(orch.CodeInvalid, "Give either html or path")

@@ -165,6 +165,10 @@ impl Desktop {
         self.chats.input.update(cx, |s, cx| s.focus(window, cx));
     }
 
+    pub(crate) fn chat_previewing_image(&self, cx: &App) -> bool {
+        self.chats.views.values().any(|v| v.read(cx).images.lightbox.is_some())
+    }
+
     /// A session's agent can be listed after its terminal took focus; keys then belong to the chat's input.
     pub(crate) fn focus_arrived_chat(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.terminal.focus.is_focused(window) && self.terminal.focused.as_ref().is_some_and(|t| self.chat_shown(t)) {

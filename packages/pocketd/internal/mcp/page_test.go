@@ -71,7 +71,7 @@ func TestHtmlRenderRefusesAPageItCantShow(t *testing.T) {
 	if _, failed := renderPage(t, "", `{"title":"No room","html":"<p>"}`); !failed {
 		t.Error("a page was written with nowhere to keep it")
 	}
-	if _, failed := renderPage(t, dir, `{"title":"`+strings.Repeat("x", 200)+`","html":"<p>"}`); failed {
+	if _, failed := renderPage(t, dir, `{"title":"`+strings.Repeat("ồ", 200)+`","html":"<p>"}`); failed {
 		t.Error("a 200-character title was refused")
 	}
 }

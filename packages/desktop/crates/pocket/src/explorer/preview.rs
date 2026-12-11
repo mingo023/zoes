@@ -461,7 +461,9 @@ impl Previews {
     }
 
     fn show_videos(&mut self, shown: &[(PaneId, String)], covered: bool) {
-        self.videos.show(shown, covered);
+        // A pane flipped to source drops its page, which would otherwise stay drawn over the editor.
+        let shown: Vec<_> = shown.iter().filter(|(pane, _)| matches!(self.body(*pane), Body::Video | Body::Page)).cloned().collect();
+        self.videos.show(&shown, covered);
         if covered {
             for page in self.videos.pages() {
                 page.park();
@@ -629,6 +631,7 @@ impl Render for FileView {
         let Some(file @ FilePane { views: Some(views), marks, .. }) = m.pane(pane) else { return div() };
         let (code, md, diagrams, marks) = (views.code.clone(), views.md.clone(), views.diagrams.clone(), marks.clone());
         let (renders, md_source, body, code_size, editable) = (file.markdown() || file.html(), file.md_source, m.body(pane), m.code_size, file.editable());
+        let page = matches!(body, Body::Page);
         let switch = renders.then(|| {
             div().absolute().top(px(8.)).right(px(16.)).child(div().id("md-mode").child(ui::segmented(
                 vec![
@@ -668,7 +671,12 @@ impl Render for FileView {
             Body::Note(note) => empty(note).into_any_element(),
             Body::Blank => div().flex_1().into_any_element(),
         };
-        div().relative().flex_1().min_h_0().flex().flex_col().child(body).children(switch)
+        let root = div().relative().flex_1().min_h_0().flex().flex_col();
+        match page {
+            // A web page draws over GPUI, so its switch sits in a bar above it rather than over it.
+            true => root.child(div().flex_none().h(px(44.)).relative().bg(crate::panels::pane_fill()).children(switch)).child(body),
+            false => root.child(body).children(switch),
+        }
     }
 }
 
