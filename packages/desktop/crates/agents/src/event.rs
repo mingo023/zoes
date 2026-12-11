@@ -310,6 +310,7 @@ pub enum Event {
     },
     HostDone(String),
     Cloud(crate::cloud::Reply),
+    Boat(crate::boat::Reply),
 }
 
 pub(super) fn launch_event(f: &Frame) -> Option<Event> {

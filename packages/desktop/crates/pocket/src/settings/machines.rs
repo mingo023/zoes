@@ -31,13 +31,16 @@ pub(super) enum Glyph {
     Working,
     Needs,
     Failed,
+    /// A Boat machine asleep.
+    Idle,
 }
 
 /// A host's link as its row's glyph: a failure that tries again needs a look, one that stopped has failed.
 pub(super) fn link_glyph(link: Option<&Link>) -> Glyph {
     match link {
         Some(Link::Online { .. }) => Glyph::Done,
-        Some(Link::Connecting) => Glyph::Working,
+        Some(Link::Connecting | Link::Waking) => Glyph::Working,
+        Some(Link::Asleep) => Glyph::Idle,
         Some(Link::Failed(_)) => Glyph::Failed,
         Some(Link::Retrying(_) | Link::Unknown) | None => Glyph::Needs,
     }
@@ -49,6 +52,7 @@ pub(super) struct Counts {
     pub ready: usize,
     pub connecting: usize,
     pub failed: usize,
+    pub asleep: usize,
 }
 
 impl Counts {
@@ -56,7 +60,8 @@ impl Counts {
     pub fn host(&mut self, link: Option<&Link>) {
         match link {
             Some(Link::Online { .. }) => self.ready += 1,
-            Some(Link::Connecting | Link::Retrying(_)) => self.connecting += 1,
+            Some(Link::Connecting | Link::Waking | Link::Retrying(_)) => self.connecting += 1,
+            Some(Link::Asleep) => self.asleep += 1,
             Some(Link::Failed(_)) => self.failed += 1,
             Some(Link::Unknown) | None => {}
         }
@@ -73,11 +78,14 @@ impl Counts {
         }
     }
 
-    /// "4 ready · 1 connecting · 1 can't connect", leaving out what's none.
+    /// "4 ready · 1 connecting · 1 asleep · 1 can't connect", leaving out what's none.
     pub fn line(self) -> String {
         let mut line = format!("{} ready", self.ready);
         if self.connecting > 0 {
             line += &format!(" \u{b7} {} connecting", self.connecting);
+        }
+        if self.asleep > 0 {
+            line += &format!(" \u{b7} {} asleep", self.asleep);
         }
         if self.failed > 0 {
             line += &format!(" \u{b7} {} can\u{2019}t connect", self.failed);
@@ -106,6 +114,7 @@ pub(super) fn glyph(id: impl Into<ElementId>, g: Glyph, size: f32) -> AnyElement
         Glyph::Working => ("state-working", WORKING),
         Glyph::Needs => ("state-needs", WAITING),
         Glyph::Failed => ("state-failed", FAILED),
+        Glyph::Idle => ("state-idle", TEXT_3),
     };
     let glyph = icon(name, size, color);
     if g != Glyph::Working {
@@ -466,10 +475,12 @@ impl Settings {
             .into_any_element()
     }
 
-    /// The Machines page: the table, then the picked machine's readings.
+    /// The Machines page: the table, the Boat account while pocketd makes Boat machines, then the picked machine's
+    /// readings.
     pub(super) fn machines_page(&mut self, cx: &mut Context<Self>) -> Div {
         let table = self.machines_table(cx).mt(px(16.));
-        div().flex().flex_col().line_height(relative(1.45)).child(table).children(self.monitor_view(cx).map(|m| m.mt(px(24.))))
+        let boat = self.side.boat.is_some().then(|| self.boat_panel(cx).mt(px(16.)));
+        div().flex().flex_col().line_height(relative(1.45)).child(table).children(boat).children(self.monitor_view(cx).map(|m| m.mt(px(24.))))
     }
 
     /// The sheet open over the page, `at` (top, left) in the window: adding a machine or changing how one is reached.
@@ -489,8 +500,9 @@ mod tests {
 
     #[test]
     fn the_count_names_what_is_ready_and_leaves_out_what_is_none() {
-        assert_eq!(Counts { ready: 4, connecting: 1, failed: 0 }.line(), "4 ready \u{b7} 1 connecting");
-        assert_eq!(Counts { ready: 1, connecting: 0, failed: 2 }.line(), "1 ready \u{b7} 2 can\u{2019}t connect");
+        assert_eq!(Counts { ready: 4, connecting: 1, ..Counts::default() }.line(), "4 ready \u{b7} 1 connecting");
+        assert_eq!(Counts { ready: 1, failed: 2, ..Counts::default() }.line(), "1 ready \u{b7} 2 can\u{2019}t connect");
+        assert_eq!(Counts { ready: 1, asleep: 1, failed: 1, ..Counts::default() }.line(), "1 ready \u{b7} 1 asleep \u{b7} 1 can\u{2019}t connect");
         assert_eq!(Counts::default().line(), "0 ready");
     }
 
@@ -502,11 +514,13 @@ mod tests {
             Some(Link::Connecting),
             Some(Link::Retrying(Failure::TimedOut)),
             Some(Link::Failed(Failure::Auth)),
+            Some(Link::Waking),
+            Some(Link::Asleep),
             None,
         ] {
             c.host(link.as_ref());
         }
-        assert_eq!(c, Counts { ready: 1, connecting: 2, failed: 1 });
+        assert_eq!(c, Counts { ready: 1, connecting: 3, failed: 1, asleep: 1 });
     }
 
     #[test]
@@ -516,7 +530,7 @@ mod tests {
         for reach in [Some(Reach::Connected { address: "10.0.0.1:4518".into() }), Some(Reach::Connecting), Some(Reach::Unreachable("x".into())), None] {
             c.machine(reach.as_ref());
         }
-        assert_eq!(c, Counts { ready: 1, connecting: 1, failed: 1 });
+        assert_eq!(c, Counts { ready: 1, connecting: 1, failed: 1, asleep: 0 });
     }
 
     #[test]
@@ -525,6 +539,8 @@ mod tests {
         assert_eq!(link_glyph(Some(&Link::Connecting)), Glyph::Working);
         assert_eq!(link_glyph(Some(&Link::Retrying(Failure::TimedOut))), Glyph::Needs);
         assert_eq!(link_glyph(Some(&Link::Failed(Failure::Auth))), Glyph::Failed);
+        assert_eq!(link_glyph(Some(&Link::Waking)), Glyph::Working);
+        assert_eq!(link_glyph(Some(&Link::Asleep)), Glyph::Idle);
     }
 
     #[test]

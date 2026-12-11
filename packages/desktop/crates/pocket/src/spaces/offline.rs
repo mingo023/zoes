@@ -4,6 +4,7 @@ use super::{Reach, Space, Tracked, offline_note, offline_title, shows_session, s
 use crate::desktop::Desktop;
 use crate::desktop::chrome::Screen;
 use crate::mascot::{BEAT, DOWN, Look, STILL, mascot, waiting};
+use agents::hosts::Link;
 use agents::locals::is_local;
 use gpui_kit::*;
 use std::time::Instant;
@@ -77,10 +78,17 @@ impl Desktop {
             .opacity(0.6)
             .cursor_default()
         } else {
-            ui::button("offline-reconnect", Variant::Primary, None, "Reconnect").on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                this.retry_host(&id);
-                cx.notify();
-            }))
+            let asleep = self.fleet.hosts.links.get(&id) == Some(&Link::Asleep);
+            ui::button("offline-reconnect", Variant::Primary, None, if asleep { "Wake" } else { "Reconnect" }).on_click(cx.listener(
+                move |this, _: &ClickEvent, _, cx| {
+                    if asleep {
+                        this.wake_host(&id)
+                    } else {
+                        this.retry_host(&id)
+                    }
+                    cx.notify();
+                },
+            ))
         };
         let edit = ui::button("offline-edit-host", Variant::Ghost, None, "Edit host\u{2026}").on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
             this.show_hosts(window, cx);

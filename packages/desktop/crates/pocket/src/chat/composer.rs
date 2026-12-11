@@ -632,7 +632,10 @@ impl Desktop {
 
     pub(super) fn on_chat_box_event(&mut self, ev: &ChatBoxEvent, window: &mut Window, cx: &mut Context<Self>) {
         match ev {
-            ChatBoxEvent::Prompt { agent, text } => _ = self.outbox.prompt(agent, text),
+            ChatBoxEvent::Prompt { agent, text } => {
+                self.wake_for(agent);
+                _ = self.outbox.prompt(agent, text);
+            }
             ChatBoxEvent::Access { agent, access } => self.outbox.access(agent, access),
             ChatBoxEvent::Interrupt(agent) => self.chat_command(agent, Command::Interrupt, cx),
             ChatBoxEvent::ShowBlock { agent, turn, block } => self.chat_show_block(agent, *turn, *block, cx),
@@ -663,6 +666,7 @@ impl Desktop {
     pub(crate) fn chat_command(&mut self, agent: &str, c: Command, cx: &mut Context<Self>) {
         match c {
             Command::Send(text) => {
+                self.wake_for(agent);
                 self.git_refresh.cadence.wake();
                 let working = self.agents.get(agent).is_some_and(|a| self.chat_busy(a, cx));
                 if working && self.agents.holds_queue(agent) {

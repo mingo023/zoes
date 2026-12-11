@@ -164,7 +164,7 @@ pub(crate) fn reach(space: &Space, link: Option<&Link>) -> Reach {
     }
     match link {
         Some(Link::Online { .. }) => Reach::Online,
-        Some(Link::Connecting) => Reach::Connecting,
+        Some(Link::Connecting | Link::Waking) => Reach::Connecting,
         _ => Reach::Offline,
     }
 }
@@ -178,6 +178,8 @@ pub(crate) fn offline_title(reach: Reach, name: &str) -> String {
 pub(crate) fn offline_note(link: Option<&Link>, name: &str) -> String {
     match link {
         Some(Link::Connecting) => "Signing in over SSH.".into(),
+        Some(Link::Asleep) => "It sleeps when idle. Wake it to carry on.".into(),
+        Some(Link::Waking) => "Waking the cloud machine.".into(),
         Some(Link::Failed(f)) => format!("{} Agents there keep going.", hosts::failure_message(*f, name)),
         _ => "Lost the connection. Agents there keep going.".into(),
     }
@@ -461,6 +463,9 @@ impl Desktop {
             return cx.notify();
         }
         self.remember_space(&to, cx);
+        if let Space::Host(id) = &to {
+            self.wake_if_asleep(id);
+        }
         if self.space_reach(&to) == Reach::Online {
             self.land(&to, back_to_session, window, cx);
         }
@@ -699,11 +704,13 @@ mod tests {
         let got = [
             reach(&host("a"), Some(&online)),
             reach(&host("a"), Some(&Link::Connecting)),
+            reach(&host("a"), Some(&Link::Asleep)),
+            reach(&host("a"), Some(&Link::Waking)),
             reach(&host("a"), Some(&Link::Retrying(Failure::Dropped))),
             reach(&host("a"), None),
             reach(&Space::Local, None),
         ];
-        assert_eq!(got, [Reach::Online, Reach::Connecting, Reach::Offline, Reach::Offline, Reach::Online]);
+        assert_eq!(got, [Reach::Online, Reach::Connecting, Reach::Offline, Reach::Connecting, Reach::Offline, Reach::Offline, Reach::Online]);
     }
 
     #[test]
@@ -713,6 +720,7 @@ mod tests {
             ["devbox is offline", "devbox is connecting\u{2026}"]
         );
         assert_eq!(offline_note(Some(&Link::Connecting), "devbox"), "Signing in over SSH.");
+        assert_eq!(offline_note(Some(&Link::Waking), "cloud-1"), "Waking the cloud machine.");
         assert!(offline_note(Some(&Link::Retrying(Failure::TimedOut)), "devbox").starts_with("Lost the connection."));
         assert!(offline_note(Some(&Link::Failed(Failure::Auth)), "devbox").ends_with("Agents there keep going."));
     }

@@ -2,6 +2,7 @@ pub(crate) mod accounts;
 mod agents;
 mod appearance;
 mod automations;
+mod boat;
 mod browser;
 pub(crate) mod catalog;
 mod cloud;
@@ -346,6 +347,12 @@ pub(crate) enum HostsAct {
     OpenEdit(String),
     CloseEdit,
     SaveEdit,
+    Wake(String),
+    Sleep(String),
+    BoatConnect,
+    BoatDisconnect,
+    BoatCreate,
+    BoatSize(String),
 }
 
 pub(crate) enum AccountsAct {
@@ -1706,6 +1713,12 @@ impl Desktop {
             HostsAct::OpenEdit(id) => self.open_edit_host(id, window, cx),
             HostsAct::CloseEdit => self.close_edit_host(cx),
             HostsAct::SaveEdit => self.save_edit_host(window, cx),
+            HostsAct::Wake(id) => self.wake_host(id),
+            HostsAct::Sleep(id) => self.sleep_host(id),
+            HostsAct::BoatConnect => self.boat_connect(cx),
+            HostsAct::BoatDisconnect => self.boat_disconnect(cx),
+            HostsAct::BoatCreate => self.boat_create(cx),
+            HostsAct::BoatSize(size) => self.set_boat_size(size, cx),
         }
     }
 

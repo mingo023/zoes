@@ -29,6 +29,7 @@ pub(crate) struct Side {
     pub(crate) machines: Vec<Machine>,
     pub(crate) models: Models,
     pub(crate) hosts: HostsSide,
+    pub(crate) boat: Option<BoatSide>,
     pub(crate) accounts: AccountsSide,
     pub(crate) automations: Arc<agents::automations::Automations>,
     pub(crate) can_open_automations: bool,
@@ -55,6 +56,7 @@ impl Default for Side {
             machines: Vec::new(),
             models: Models::default(),
             hosts: HostsSide::default(),
+            boat: None,
             accounts: AccountsSide::default(),
             automations: Arc::default(),
             can_open_automations: false,
@@ -146,6 +148,16 @@ pub(crate) struct PasswordSide {
     pub(crate) signing_in: bool,
 }
 
+/// The Boat account row: offered only by a pocketd that makes Boat machines.
+pub(crate) struct BoatSide {
+    pub(crate) account: Option<agents::boat::Account>,
+    pub(crate) busy: Option<crate::boat::Ask>,
+    pub(crate) error: Option<String>,
+    pub(crate) key: Entity<InputState>,
+    pub(crate) name: Entity<InputState>,
+    pub(crate) size: &'static str,
+}
+
 #[derive(Default)]
 pub(crate) struct HostsSide {
     pub(crate) read_only: bool,
@@ -212,6 +224,7 @@ impl Desktop {
             machines: if on(Section::Projects) || on(Section::Git) || on(Section::Accounts) { self.machines(&projects) } else { Vec::new() },
             models: self.models.clone(),
             hosts: if on(Section::Hosts) { self.hosts_side() } else { HostsSide::default() },
+            boat: (on(Section::Hosts) && self.agents.boat_offered()).then(|| self.boat_side()),
             cloud_hosts: if on(Section::Hosts) { self.fleet.cloud.plan.rows() } else { Vec::new() },
             accounts: if on(Section::Accounts) { self.accounts_side(cx) } else { AccountsSide::default() },
             automations: self.agents.automations.clone(),
@@ -286,6 +299,18 @@ impl Desktop {
             Vec::new()
         };
         GhSide { status: self.prs.gh.clone(), terminal: self.cwd(cx).is_some(), rows, remotes: self.repo(cx).map(|r| r.remotes.clone()).unwrap_or_default() }
+    }
+
+    fn boat_side(&self) -> BoatSide {
+        let b = &self.fleet.boat;
+        BoatSide {
+            account: b.state.account.clone(),
+            busy: b.state.busy(),
+            error: b.state.error.clone(),
+            key: b.key.clone(),
+            name: b.name.clone(),
+            size: b.size,
+        }
     }
 
     fn hosts_side(&self) -> HostsSide {

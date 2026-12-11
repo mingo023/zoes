@@ -16,6 +16,8 @@ pub(crate) struct HostChip {
     mode: &'static str,
     status: Option<ui::Notice>,
     hosts: Vec<Dest>,
+    /// This Mac's pocketd makes Boat machines.
+    boat: bool,
 }
 
 struct Dest {
@@ -31,6 +33,7 @@ pub(crate) enum Move {
     To(String),
     Show,
     AddHost,
+    AddBoat,
 }
 
 fn mode(tree: Option<&git::Worktree>) -> &'static str {
@@ -63,6 +66,7 @@ impl Desktop {
             mode: mode(self.worktree_of(&agent.cwd)),
             status: self.handoff_notice(&agent.id, cx),
             hosts,
+            boat: self.agents.boat_offered(),
         })
     }
 
@@ -71,6 +75,7 @@ impl Desktop {
             Move::To(host) => self.open_handoff(agent, Some(host.clone()), window, cx),
             Move::Show => self.open_handoff(agent, None, window, cx),
             Move::AddHost => self.show_hosts(window, cx),
+            Move::AddBoat => self.show_boat(window, cx),
         }
     }
 }
@@ -158,6 +163,9 @@ impl ComposerState {
                 rows.push(ui::menu_divider().into_any_element());
             }
             rows.push(act(ui::menu_row("chat-host-add", "plus", "Add a host…", None), Move::AddHost, cx).into_any_element());
+            if chip.boat {
+                rows.push(act(ui::menu_row("chat-host-boat", "cloud", "Cloud machine (Boat)…", None), Move::AddBoat, cx).into_any_element());
+            }
         }
         let pop = ui::pop(div().id("chat-host-menu")).w(px(WIDTH)).p(px(6.)).flex().flex_col().occlude().children(rows).on_mouse_down_out(cx.listener(
             |this, _: &MouseDownEvent, _, cx| {

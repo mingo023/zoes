@@ -21,6 +21,8 @@ use theme::*;
 pub(super) const ROWS: &[Setting] = &[
     Setting::custom("hosts", "Machines", "Machines", |d, _, cx| d.machines_table(cx)),
     Setting::custom("add-host", "Machines", "Add a machine", |d, s, cx| d.add_host_row(s, cx)).hint("Add a machine you reach over SSH"),
+    Setting::custom("boat", "Machines", "Boat cloud machines", |d, s, cx| d.boat_row(s, cx))
+        .hint("Agents run on a cloud machine that sleeps when idle. You pay Boat directly."),
 ];
 
 /// What a host's row can do, most relevant first: the first is the row's button, all of them are in its menu.
@@ -89,6 +91,8 @@ fn link_line(link: Option<&Link>, name: &str) -> String {
     match link {
         None => "Not connected".into(),
         Some(Link::Connecting) => "Connecting\u{2026}".into(),
+        Some(Link::Asleep) => "Asleep \u{b7} wakes when you open it".into(),
+        Some(Link::Waking) => "Waking\u{2026}".into(),
         // What the machine is and how long it's been up come from its readings.
         Some(Link::Online { .. }) => "Connected".into(),
         // Its message already says it tries again.
@@ -121,8 +125,8 @@ pub(crate) fn link_color(link: Option<&Link>) -> Token {
     match link {
         Some(Link::Online { .. }) => SUCCESS,
         Some(Link::Failed(_)) => FAILED,
-        Some(Link::Connecting | Link::Retrying(_)) => WAITING_DOT,
-        Some(Link::Unknown) | None => TEXT_4,
+        Some(Link::Connecting | Link::Waking | Link::Retrying(_)) => WAITING_DOT,
+        Some(Link::Asleep | Link::Unknown) | None => TEXT_4,
     }
 }
 
@@ -233,7 +237,41 @@ impl Settings {
             signing_in: typing && password_form.is_some_and(|p| p.signing_in),
         };
         let target = Target { id: h.id.clone(), name: shown.clone(), windows: h.windows };
-        let available = actions(&facts);
+        let boat = h.boat.is_some();
+        let items = if boat { boat_items(&target, link) } else { self.host_items(&h, &target, &facts) };
+        let online = matches!(link, Some(Link::Online { .. }));
+        // Connecting and retrying say what happens next, which beats when it was last seen.
+        let trying = matches!(link, Some(Link::Connecting | Link::Waking | Link::Retrying(_)));
+        let reading = (!trying).then(|| self.reading_line(&h.id, online)).flatten();
+        let os = self.monitor.watch.reach.get(&h.id).map(|r| r.os.as_str());
+        let who = Who {
+            id: SharedString::from(format!("machine-{}", h.id)),
+            icon: kind_icon(space_glyph, h.windows, os),
+            name: shown.clone(),
+            glyph: if notice.is_some() { Glyph::Working } else { link_glyph(link) },
+            line: notice.clone().or(reading).unwrap_or_else(|| host_line(&h, &shown, link)),
+        };
+        let line = Line {
+            who,
+            meters: self.row_meters(&h.id, online),
+            access: vec![chip(if boat { "Boat" } else { "SSH" })],
+            actions: Some(more(i + 1, h.id.clone(), &shown, items, self, cx)),
+        };
+        let flash = self.side.hosts.flash.as_ref() == Some(&h.id);
+        let row = self.pickable(&h.id, grid_row(line), typing, cx).when(flash, |d| d.bg(SELECTION));
+        let mut under = Vec::new();
+        if typing {
+            under.push(self.password_form(&h.name, cx).into_any_element());
+        }
+        if let Some(list) = install {
+            under.push(self.install_panel(i, &h.id, &shown, &list, cx).into_any_element());
+        }
+        (row, under, typing)
+    }
+
+    /// An SSH host's ⋯: its actions, Edit, Copy address and Remove.
+    fn host_items(&self, h: &Host, target: &Target, facts: &Facts) -> Vec<Item> {
+        let available = actions(facts);
         let primary = available.iter().copied().find(|a| *a != HostAction::Reconnect).unwrap_or(HostAction::Install);
         let mut items: Vec<Item> = [primary, HostAction::Reconnect]
             .into_iter()
@@ -250,35 +288,12 @@ impl Settings {
             cx.write_to_clipboard(ClipboardItem::new_string(address.clone()));
             this.toast(super::toasts::Toast::tell(format!("Copied {address}")), cx);
         }));
-        let (id, name) = (h.id.clone(), shown.clone());
+        let (id, name) = (target.id.clone(), target.name.clone());
         items.push(
             Item::new("Remove\u{2026}", move |_, cx| cx.emit(SettingsEvent::Ask(Confirm::RemoveHost { id: id.clone(), name: name.clone(), uninstall: false })))
                 .danger(),
         );
-        let online = matches!(link, Some(Link::Online { .. }));
-        // Connecting and retrying say what happens next, which beats when it was last seen.
-        let trying = matches!(link, Some(Link::Connecting | Link::Retrying(_)));
-        let reading = (!trying).then(|| self.reading_line(&h.id, online)).flatten();
-        let os = self.monitor.watch.reach.get(&h.id).map(|r| r.os.as_str());
-        let who = Who {
-            id: SharedString::from(format!("machine-{}", h.id)),
-            icon: kind_icon(space_glyph, h.windows, os),
-            name: shown.clone(),
-            glyph: if notice.is_some() { Glyph::Working } else { link_glyph(link) },
-            line: notice.clone().or(reading).unwrap_or_else(|| host_line(&h, &shown, link)),
-        };
-        let line =
-            Line { who, meters: self.row_meters(&h.id, online), access: vec![chip("SSH")], actions: Some(more(i + 1, h.id.clone(), &shown, items, self, cx)) };
-        let flash = self.side.hosts.flash.as_ref() == Some(&h.id);
-        let row = self.pickable(&h.id, grid_row(line), typing, cx).when(flash, |d| d.bg(SELECTION));
-        let mut under = Vec::new();
-        if typing {
-            under.push(self.password_form(&h.name, cx).into_any_element());
-        }
-        if let Some(list) = install {
-            under.push(self.install_panel(i, &h.id, &shown, &list, cx).into_any_element());
-        }
-        (row, under, typing)
+        items
     }
 
     fn run_host_action(&mut self, action: HostAction, t: &Target, cx: &mut Context<Self>) {
@@ -406,6 +421,27 @@ impl Settings {
     }
 }
 
+/// A Boat machine's ⋯: Open while online, Wake while asleep, Sleep while online, and Delete.
+fn boat_items(t: &Target, link: Option<&Link>) -> Vec<Item> {
+    let online = matches!(link, Some(Link::Online { .. }));
+    let id = t.id.clone();
+    let open = {
+        let id = id.clone();
+        Item::new("Open", move |_, cx| cx.emit(SettingsEvent::Hosts(HostsAct::Open(Space::Host(id.clone()))))).enabled(online)
+    };
+    let wake = {
+        let id = id.clone();
+        Item::new("Wake", move |_, cx| cx.emit(SettingsEvent::Hosts(HostsAct::Wake(id.clone())))).enabled(link == Some(&Link::Asleep))
+    };
+    let sleep = {
+        let id = id.clone();
+        Item::new("Sleep", move |_, cx| cx.emit(SettingsEvent::Hosts(HostsAct::Sleep(id.clone())))).enabled(online)
+    };
+    let name = t.name.clone();
+    let delete = Item::new("Delete\u{2026}", move |_, cx| cx.emit(SettingsEvent::Ask(Confirm::DeleteBoatHost { id: id.clone(), name: name.clone() }))).danger();
+    vec![open, wake, sleep, delete]
+}
+
 /// The list's rows as blocks, the last one following the panel's corners.
 fn blocks(others: Vec<Other>) -> Vec<Div> {
     let last = others.len().saturating_sub(1);
@@ -445,7 +481,7 @@ mod tests {
 
     #[test]
     fn a_host_row_names_the_address_only_when_its_name_doesnt() {
-        let host = |name: &str, target| Host { id: "h".into(), name: name.into(), target, windows: false, socket: Default::default() };
+        let host = |name: &str, target| Host { id: "h".into(), name: name.into(), target, windows: false, boat: None, socket: Default::default() };
         let alias = host("devbox", Target::alias("devbox"));
         assert_eq!(host_line(&alias, "devbox", None), "Not connected");
         assert_eq!(host_line(&alias, "GPU box", None), "devbox \u{b7} Not connected");

@@ -2,8 +2,8 @@ use crate::McpAction;
 use crate::automations::AutomationDraft;
 use crate::hosts;
 use crate::ids::{
-    BTW, COMMANDS, CREATE, DELEGATIONS, INTERRUPT, MCP, MCP_ACT, NEXT, PAIR, QUEUE, REMOTE_CONTROL, RETITLE, SETTINGS, auto_id, board_id, cloud_id, delete_id,
-    host_id, inspect_id, prompt_id, queue_id, registry_id, request_id, team_request_id,
+    BTW, COMMANDS, CREATE, DELEGATIONS, INTERRUPT, MCP, MCP_ACT, NEXT, PAIR, QUEUE, REMOTE_CONTROL, RETITLE, SETTINGS, auto_id, board_id, boat_id, cloud_id,
+    delete_id, host_id, inspect_id, prompt_id, queue_id, registry_id, request_id, team_request_id,
 };
 use crate::locals::Local;
 use crate::registry::Shared;
@@ -431,6 +431,38 @@ impl Outbox {
     pub fn host_sign_in(&self, host_id: &str, password: &str) -> String {
         let id = self::host_id();
         self.send(json!({"type": "host.sign_in", "id": id, "hostId": host_id, "password": password}));
+        id
+    }
+
+    pub fn boat_status(&self) -> String {
+        self.boat(json!({"type": "boat.status"}))
+    }
+
+    pub fn boat_connect(&self, key: &str) -> String {
+        self.boat(json!({"type": "boat.connect", "key": key}))
+    }
+
+    pub fn boat_disconnect(&self) -> String {
+        self.boat(json!({"type": "boat.disconnect"}))
+    }
+
+    /// Answered with the new host's `host.update`; it installs and connects by itself.
+    pub fn boat_create(&self, name: &str, size: &str) -> String {
+        self.boat(json!({"type": "boat.create", "name": name, "size": size}))
+    }
+
+    pub fn host_wake(&self, host_id: &str) -> String {
+        self.boat(json!({"type": "host.wake", "hostId": host_id}))
+    }
+
+    pub fn host_sleep(&self, host_id: &str) -> String {
+        self.boat(json!({"type": "host.sleep", "hostId": host_id}))
+    }
+
+    fn boat(&self, mut m: Value) -> String {
+        let id = boat_id();
+        m["id"] = id.clone().into();
+        self.send(m);
         id
     }
 
