@@ -32,8 +32,9 @@ func (l *Launcher) Suggest(a *agent.Agent) (string, error) {
 		return "", nil
 	}
 	if a.Provider() == providers.Claude.ID {
-		// The session is untrusted text: a model with tools could be talked into reading files.
-		argv = append(argv, "--tools", "")
+		// Runs after every turn: the user's hooks mustn't take it for a session, nor --resume list it. The session is
+		// untrusted text, so claude gets no tools to be talked into using; codex keeps its read-only sandbox.
+		argv = append(argv, "--no-session-persistence", "--settings", `{"disableAllHooks":true}`, "--tools", "")
 	}
 	if !filepath.IsAbs(exe) {
 		argv = InShell(shellOf(env), argv)

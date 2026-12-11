@@ -58,8 +58,8 @@ impl Guesses {
     }
 }
 
-/// The turn a guess may follow, named by the result that ended it: the last turn, which the user prompted and the agent
-/// finished with a reply.
+/// The turn a guess may follow, named by the result that ended it: the last turn, once it and any the agent began itself
+/// after the user's last prompt (reports of background work) ended with a reply.
 pub(super) fn settled_turn(items: &[Item]) -> Option<&str> {
     let mut top = items.iter().rev().filter(|it| it.parent_tool_use_id.is_none());
     let end = top.next().filter(|it| it.kind == "result" && it.ok)?;
@@ -68,7 +68,6 @@ pub(super) fn settled_turn(items: &[Item]) -> Option<&str> {
         match it.kind.as_str() {
             "assistant" => replied |= !it.text.trim().is_empty(),
             "user" => return (replied && it.origin.is_empty()).then_some(end.id.as_str()),
-            "result" => return None,
             _ => {}
         }
     }
@@ -89,11 +88,14 @@ impl Desktop {
     /// Asks pocketd what the focused chat's user would likely send next, once its last turn settled and its composer is
     /// empty and free to show it.
     pub(crate) fn chat_guess(&mut self, cx: &mut Context<Self>) {
-        if !self.store.agents.suggest_next || self.agents.observe_only() {
+        if !self.store.agents.suggest_next {
             return;
         }
         let Some(terminal) = self.focused_chat() else { return };
         let Some(agent) = self.summary(&terminal).cloned() else { return };
+        if !self.agents.suggest_offered(hosts::session::untag(&agent.id).0) {
+            return;
+        }
         if self.chat_mode(&terminal, cx) != super::Mode::Prompt || self.chat_busy(&agent, cx) {
             return;
         }
@@ -156,6 +158,7 @@ mod tests {
         assert_eq!(settled_turn(&[reply("a0"), end("r0"), item("x", "compact", ""), end("r1")]), None, "no prompt");
         assert_eq!(settled_turn(&[user("u1"), item("a1", "assistant", "  "), end("r1")]), None, "no reply");
         assert_eq!(settled_turn(&[Item { origin: "wake".into(), ..user("u1") }, reply("a1"), end("r1")]), None, "pocketd's wake");
+        assert_eq!(settled_turn(&[user("u1"), item("t", "tool", ""), end("r1"), reply("a2"), end("r2")]), Some("r2"), "background report");
         assert_eq!(settled_turn(&[]), None);
     }
 
