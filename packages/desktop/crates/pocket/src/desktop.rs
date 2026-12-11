@@ -656,7 +656,8 @@ impl Desktop {
     pub(crate) fn idle_here(&self, cx: &App) -> Option<String> {
         let p = self.project.as_deref()?;
         let tree = self.place(cx)?;
-        (self.worktrees.contains_key(p) && !self.idle_main(cx) && self.idle(&tree, cx)).then_some(tree)
+        let git_main = !self.worktrees.get(p)?.is_empty() && self.tree_of(p, cx).as_ref() == Some(&tree);
+        (!git_main && self.idle(&tree, cx)).then_some(tree)
     }
 
     /// Whether the new session page stands in for the empty panes on screen.
