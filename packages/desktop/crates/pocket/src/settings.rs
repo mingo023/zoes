@@ -349,10 +349,8 @@ pub(crate) enum HostsAct {
     SaveEdit,
     Wake(String),
     Sleep(String),
-    BoatConnect,
+    OpenBoat,
     BoatDisconnect,
-    BoatCreate,
-    BoatSize(String),
 }
 
 pub(crate) enum AccountsAct {
@@ -1715,10 +1713,8 @@ impl Desktop {
             HostsAct::SaveEdit => self.save_edit_host(window, cx),
             HostsAct::Wake(id) => self.wake_host(id),
             HostsAct::Sleep(id) => self.sleep_host(id),
-            HostsAct::BoatConnect => self.boat_connect(cx),
+            HostsAct::OpenBoat => self.open_boat(None, window, cx),
             HostsAct::BoatDisconnect => self.boat_disconnect(cx),
-            HostsAct::BoatCreate => self.boat_create(cx),
-            HostsAct::BoatSize(size) => self.set_boat_size(size, cx),
         }
     }
 

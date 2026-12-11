@@ -438,8 +438,8 @@ impl Desktop {
                 self.fleet.hosts.replace(entries)
             }
             Event::HostUpdate { request, host } => {
-                self.boat_created(&request, window, cx);
                 let id = host.id.clone();
+                self.boat_created(&request, &id, window, cx);
                 if self.fleet.retarget(std::slice::from_ref(&host)) {
                     self.relink_cloud(cx);
                 }
@@ -497,7 +497,10 @@ impl Desktop {
         };
         for turn in turns {
             match turn {
-                Turn::Online(id) => self.host_online(&id, window, cx),
+                Turn::Online(id) => {
+                    self.host_online(&id, window, cx);
+                    self.boat_online(&id, window, cx);
+                }
                 Turn::Offline(id) => {
                     hosts::remote::forget(&id);
                     self.forget_removals(Some(&id), cx);

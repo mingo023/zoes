@@ -275,6 +275,7 @@ impl Desktop {
             ev @ (Event::PairCode { .. } | Event::Paired(_) | Event::PairFailed(_)) => self.on_pair(ev, cx),
             Event::Cloud(reply) => self.on_cloud(reply, cx),
             Event::Boat(reply) => self.on_boat(reply, window, cx),
+            Event::AgentLogin(reply) => self.on_agent_login(reply, cx),
             ev @ (Event::Hosts(_) | Event::HostUpdate { .. } | Event::HostProgress { .. } | Event::HostError { .. } | Event::HostDone(_)) => {
                 self.on_hosts(ev, window, cx)
             }

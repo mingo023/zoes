@@ -21,7 +21,7 @@ const ACCESS_W: f32 = 208.;
 const ACTIONS_W: f32 = 32.;
 const GAP: f32 = 16.;
 /// The panel's corner, which its last row's fill follows.
-const PANEL_RADIUS: f32 = 16.;
+pub(super) const PANEL_RADIUS: f32 = 16.;
 
 /// How a row's status line starts: the shape says the state, the colour repeats it.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -291,22 +291,26 @@ fn group_head(label: &'static str) -> Div {
         .child(div().text_size(px(12.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT_2).child(label))
 }
 
-/// The rounded panel the table sits on.
+/// The rounded panel a table sits on, its columns named on top.
+fn surface() -> Div {
+    div().pt(px(8.)).flex().flex_col().rounded(px(PANEL_RADIUS)).bg(SURFACE).shadow(vec![ui::ring(HAIRLINE, 1.).inset()]).child(columns())
+}
+
+/// A table's line when it has no rows.
+pub(super) fn empty_note(text: &'static str) -> Div {
+    div().px(px(12.)).py(px(32.)).flex().justify_center().text_size(px(13.)).text_color(TEXT_2).child(text)
+}
+
+/// The machines table: This Mac, then Other machines.
 pub(super) fn panel(here: Vec<Div>, others: Vec<Div>) -> Div {
-    let empty =
-        others.is_empty().then(|| div().px(px(12.)).py(px(32.)).flex().justify_center().text_size(px(13.)).text_color(TEXT_2).child("No other machines yet."));
-    div()
-        .pt(px(8.))
-        .flex()
-        .flex_col()
-        .rounded(px(PANEL_RADIUS))
-        .bg(SURFACE)
-        .shadow(vec![ui::ring(HAIRLINE, 1.).inset()])
-        .child(columns())
-        .children(here)
-        .child(group_head("Other machines"))
-        .children(empty)
-        .children(others)
+    let empty = others.is_empty().then(|| empty_note("No other machines yet."));
+    surface().children(here).child(group_head("Other machines")).children(empty).children(others)
+}
+
+/// A table of its own under the machines table, for one provider's machines.
+pub(super) fn provider_panel(rows: Vec<Div>, empty: &'static str) -> Div {
+    let empty = rows.is_empty().then(|| empty_note(empty));
+    surface().children(empty).children(rows)
 }
 
 type Pick = Box<dyn Fn(&mut Settings, &mut Context<Settings>)>;
@@ -475,12 +479,11 @@ impl Settings {
             .into_any_element()
     }
 
-    /// The Machines page: the table, the Boat account while pocketd makes Boat machines, then the picked machine's
+    /// The Machines page: the table, Boat's group in it while pocketd makes Boat machines, then the picked machine's
     /// readings.
     pub(super) fn machines_page(&mut self, cx: &mut Context<Self>) -> Div {
         let table = self.machines_table(cx).mt(px(16.));
-        let boat = self.side.boat.is_some().then(|| self.boat_panel(cx).mt(px(16.)));
-        div().flex().flex_col().line_height(relative(1.45)).child(table).children(boat).children(self.monitor_view(cx).map(|m| m.mt(px(24.))))
+        div().flex().flex_col().line_height(relative(1.45)).child(table).children(self.monitor_view(cx).map(|m| m.mt(px(24.))))
     }
 
     /// The sheet open over the page, `at` (top, left) in the window: adding a machine or changing how one is reached.

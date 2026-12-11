@@ -1,6 +1,6 @@
 //! The page a host's space shows while it can't be reached: the mascot, what the link is doing, Reconnect and Edit host.
 
-use super::{Reach, Space, Tracked, offline_note, offline_title, shows_session, space_of};
+use super::{Reach, Space, Tracked, offline_note, offline_title, shows_session};
 use crate::desktop::Desktop;
 use crate::desktop::chrome::Screen;
 use crate::mascot::{BEAT, DOWN, Look, STILL, mascot, waiting};
@@ -48,7 +48,7 @@ impl Desktop {
 
     /// Whether the session in `tree` may show: only the space on screen's machine's, and not while it's locked.
     pub(crate) fn shows_session(&self, tree: &str) -> bool {
-        let machine = if is_local(tree) { self.agents.local(tree).map(|l| space_of(&l.project)) } else { Some(space_of(tree)) };
+        let machine = if is_local(tree) { self.agents.local(tree).map(|l| self.project_space(&l.project)) } else { Some(self.project_space(tree)) };
         shows_session(machine.as_ref(), &self.space(), self.locked_space().is_some())
     }
 

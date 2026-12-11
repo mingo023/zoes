@@ -121,6 +121,9 @@ pub(crate) struct HostRow {
     pub(crate) notice: Option<String>,
     /// Its update can't run from here.
     pub(crate) stuck: bool,
+    /// The sessions on it, and whether one works; only a Boat machine's row says so.
+    pub(crate) sessions: usize,
+    pub(crate) working: bool,
 }
 
 pub(crate) struct AddFormSide {
@@ -151,11 +154,6 @@ pub(crate) struct PasswordSide {
 /// The Boat account row: offered only by a pocketd that makes Boat machines.
 pub(crate) struct BoatSide {
     pub(crate) account: Option<agents::boat::Account>,
-    pub(crate) busy: Option<crate::boat::Ask>,
-    pub(crate) error: Option<String>,
-    pub(crate) key: Entity<InputState>,
-    pub(crate) name: Entity<InputState>,
-    pub(crate) size: &'static str,
 }
 
 #[derive(Default)]
@@ -302,15 +300,7 @@ impl Desktop {
     }
 
     fn boat_side(&self) -> BoatSide {
-        let b = &self.fleet.boat;
-        BoatSide {
-            account: b.state.account.clone(),
-            busy: b.state.busy(),
-            error: b.state.error.clone(),
-            key: b.key.clone(),
-            name: b.name.clone(),
-            size: b.size,
-        }
+        BoatSide { account: self.fleet.boat.state.account.clone() }
     }
 
     fn hosts_side(&self) -> HostsSide {
@@ -321,7 +311,10 @@ impl Desktop {
             .iter()
             .map(|h| {
                 let space = crate::spaces::Space::Host(h.id.clone());
+                let (sessions, working) = crate::boat::activity(&self.agents.list, &h.id);
                 HostRow {
+                    sessions,
+                    working,
                     link: self.fleet.hosts.links.get(&h.id).cloned(),
                     shown: self.host_name(&h.id),
                     glyph: self.space_glyph(&space),

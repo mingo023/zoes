@@ -42,7 +42,7 @@
 // FIXTURE_HANDOFF_WINDOWS=1 has devbox report Windows; FIXTURE_HANDOFF_OUTDATED=1 leaves fs.append and the portable ops out of its caps.
 // FIXTURE_EXTRA_HOSTS=n adds n more hosts, box-1…box-n, all retrying.
 // FIXTURE_BOAT=off|on speaks boat.v1 with the Boat account disconnected or connected, and lists cloud-1, a Boat machine asleep.
-// boat.connect takes the key boat_live_ok; boat.create and host.wake come online after a moment through waking.
+// boat.signin answers a URL and signs in a moment later; boat.create and host.wake come online after a moment through waking.
 // FIXTURE_BOAT_DELETE=fail refuses host.remove of a Boat machine, as Boat does while it can't delete the sandbox.
 // FIXTURE_HOST_STATUS_FAILS=n refuses devbox's first n status asks, as a pocketd still starting does.
 // This Mac and devbox answer `stats` with readings a second apart however fast they're asked: devbox runs hot (CPU near 90%, memory
@@ -506,16 +506,19 @@ function boatEntry(id: string, link: Host["link"]): Host {
 }
 const boatAccount = { connected: process.env.FIXTURE_BOAT === "on" };
 const accountFrame = (id: string) =>
-  JSON.stringify({ type: "boat.account", id, connected: boatAccount.connected, ...(boatAccount.connected && { plan: "plan_20", balance: 14.8 }) });
-const boatVerb = (ws: Ws, f: { type: string; id: string; hostId: string; key: string; name: string }) => {
+  JSON.stringify({ type: "boat.account", ...(id && { id }), connected: boatAccount.connected, ...(boatAccount.connected && { account: "mingo", plan: "trial", trial: true, balance: 14.8 }) });
+const boatVerb = (ws: Ws, f: { type: string; id: string; hostId: string; name: string }) => {
   const ack = () => ws.send(JSON.stringify({ type: "ack", id: f.id }));
   const later = (hostId: string) => setTimeout(() => setLink(ws, hostId, ONLINE), 400);
   if (f.type === "boat.status") ws.send(accountFrame(f.id));
-  if (f.type === "boat.connect" && f.key !== "boat_live_ok") ws.send(JSON.stringify({ type: "error", id: f.id, code: "boat_key", message: "Boat didn't accept that key" }));
-  else if (f.type === "boat.connect") {
-    boatAccount.connected = true;
-    ws.send(accountFrame(f.id));
+  if (f.type === "boat.signin") {
+    ws.send(JSON.stringify({ type: "boat.signin", id: f.id, url: "https://boat.dev/api/boat/oauth2/authorize?fixture=1" }));
+    setTimeout(() => {
+      boatAccount.connected = true;
+      ws.send(accountFrame(""));
+    }, 1500);
   }
+  if (f.type === "boat.signin.cancel") ack();
   if (f.type === "boat.disconnect") {
     boatAccount.connected = false;
     ws.send(accountFrame(f.id));

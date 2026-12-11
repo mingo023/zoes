@@ -1035,7 +1035,7 @@ impl Desktop {
         let open = matches!(composer.read(cx).draft.menu, Some(Menu::Usage { .. } | Menu::Switch));
         let chip = (mode != Mode::ViewOnly).then(|| self.chat_account_chip(agent, open)).flatten();
         let notice = self.explorer.read(cx).notice.as_ref().map(|(n, _)| n.clone());
-        let said = said_in_chat(notice.as_ref(), &agent.id).map(|(glyph, said)| (glyph, said.to_string()));
+        let said = said_in_chat(notice.as_ref(), &agent.id).map(|(glyph, said)| (glyph, said.to_string())).or_else(|| self.asleep_said(&agent.id));
         let reduce_motion = cx.reduce_motion();
         let branch = self.worktree_of(&agent.cwd).filter(|t| !t.branch.is_empty()).map(|t| {
             div().min_w_0().flex().items_center().gap(px(6.)).child(icon("worktree", 13., TEXT_3)).child(

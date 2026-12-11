@@ -1,3 +1,4 @@
+use super::boat::machine_line;
 use super::catalog::Setting;
 use super::fields::{filter_field, filter_matches};
 use super::host::service_line;
@@ -195,17 +196,19 @@ impl Settings {
                     (grid_row(Line { who, meters: None, access: vec![chip("SSH")], actions: None }).id(("machine-saved", i)), Vec::new(), false)
                 })
                 .collect();
-            return panel(vec![block(here, Vec::new(), false, false)], blocks(saved));
+            return panel(vec![block(here, Vec::new(), false, false)], blocks(saved, true));
         }
         let query = self.projects.hosts_filter.read(cx).value().to_string();
         let filtering = self.side.hosts.rows.len() + 1 > FILTER_ABOVE;
         let query = if filtering { query } else { String::new() };
         let show_here = filter_matches(&query, &[channel::this_machine!()]);
-        let mut others: Vec<Other> = Vec::new();
+        let (mut others, mut boats): (Vec<Other>, Vec<Other>) = (Vec::new(), Vec::new());
         for i in 0..self.side.hosts.rows.len() {
             let r = &self.side.hosts.rows[i];
             if filter_matches(&query, &[r.shown.as_str(), r.host.address().as_str()]) {
-                others.push(self.host_line_row(i, cx));
+                let boat = r.host.boat.is_some() && self.side.boat.is_some();
+                let row = self.host_line_row(i, cx);
+                if boat { boats.push(row) } else { others.push(row) }
             }
         }
         let cloud: Vec<usize> = (0..self.side.cloud_hosts.len())
@@ -218,14 +221,15 @@ impl Settings {
         let error = self.cloud.machines_error().map(|e| div().px(px(12.)).py(px(8.)).text_size(px(12.)).text_color(FAILED_TEXT).child(e.to_string()));
         let filter = filtering.then(|| div().mb(px(12.)).child(filter_field(&self.projects.hosts_filter)));
         let here = show_here.then(|| block(here, Vec::new(), false, false));
-        div().flex().flex_col().children(filter).child(panel(here.into_iter().collect(), blocks(others))).children(error)
+        let boat = self.boat_section(blocks(boats, true), cx).map(|b| b.mt(px(24.)));
+        div().flex().flex_col().children(filter).child(panel(here.into_iter().collect(), blocks(others, true))).children(error).children(boat)
     }
 
     /// An SSH host's row and what opens under it: its password form, or its install's progress.
     fn host_line_row(&mut self, i: usize, cx: &mut Context<Self>) -> Other {
-        let HostRow { host: h, link, shown, glyph: space_glyph, install, notice, stuck, .. } = &self.side.hosts.rows[i];
+        let HostRow { host: h, link, shown, glyph: space_glyph, install, notice, stuck, sessions, working } = &self.side.hosts.rows[i];
         let (h, link, shown, install, notice) = (h.clone(), link.clone(), shown.clone(), install.clone(), notice.clone());
-        let (space_glyph, stuck) = (*space_glyph, *stuck);
+        let (space_glyph, stuck, sessions, working) = (*space_glyph, *stuck, *sessions, *working);
         let link = link.as_ref();
         let password_form = self.side.hosts.password.as_ref();
         let typing = password_form.is_some_and(|p| p.host.as_ref() == Some(&h.id));
@@ -248,12 +252,13 @@ impl Settings {
         let trying = matches!(link, Some(Link::Connecting | Link::Waking | Link::Retrying(_)));
         let reading = (!trying).then(|| self.reading_line(&h.id, online)).flatten();
         let os = self.monitor.watch.reach.get(&h.id).map(|r| r.os.as_str());
+        let boat_line = boat.then(|| machine_line(link, sessions, working)).flatten();
         let who = Who {
             id: SharedString::from(format!("machine-{}", h.id)),
-            icon: kind_icon(space_glyph, h.windows, os),
+            icon: if boat { "boat" } else { kind_icon(space_glyph, h.windows, os) },
             name: shown.clone(),
             glyph: if notice.is_some() { Glyph::Working } else { link_glyph(link) },
-            line: notice.clone().or(reading).unwrap_or_else(|| host_line(&h, &shown, link)),
+            line: notice.clone().or(boat_line).or(reading).unwrap_or_else(|| host_line(&h, &shown, link)),
         };
         let line = Line {
             who,
@@ -430,32 +435,27 @@ fn boat_fixes(f: &Facts) -> Vec<HostAction> {
     actions(f).into_iter().filter(|a| matches!(a, HostAction::Install | HostAction::Update) || (*a == HostAction::Reconnect && failing)).collect()
 }
 
-/// A Boat machine's ⋯: Open while online, Wake while asleep, Sleep unless asleep or waking, and Delete.
+/// A Boat machine's ⋯: Wake while asleep, Sleep now unless asleep or waking, and Delete.
 fn boat_items(t: &Target, link: Option<&Link>) -> Vec<Item> {
-    let online = matches!(link, Some(Link::Online { .. }));
     let id = t.id.clone();
-    let open = {
-        let id = id.clone();
-        Item::new("Open", move |_, cx| cx.emit(SettingsEvent::Hosts(HostsAct::Open(Space::Host(id.clone()))))).enabled(online)
-    };
     let wake = {
         let id = id.clone();
         Item::new("Wake", move |_, cx| cx.emit(SettingsEvent::Hosts(HostsAct::Wake(id.clone())))).enabled(link == Some(&Link::Asleep))
     };
     let sleep = {
         let id = id.clone();
-        Item::new("Sleep", move |_, cx| cx.emit(SettingsEvent::Hosts(HostsAct::Sleep(id.clone()))))
+        Item::new("Sleep now", move |_, cx| cx.emit(SettingsEvent::Hosts(HostsAct::Sleep(id.clone()))))
             .enabled(!matches!(link, None | Some(Link::Asleep | Link::Waking)))
     };
     let name = t.name.clone();
     let delete = Item::new("Delete\u{2026}", move |_, cx| cx.emit(SettingsEvent::Ask(Confirm::DeleteBoatHost { id: id.clone(), name: name.clone() }))).danger();
-    vec![open, wake, sleep, delete]
+    vec![wake, sleep, delete]
 }
 
-/// The list's rows as blocks, the last one following the panel's corners.
-fn blocks(others: Vec<Other>) -> Vec<Div> {
+/// The list's rows as blocks; the last one follows the panel's corners when `ends` the panel.
+fn blocks(others: Vec<Other>, ends: bool) -> Vec<Div> {
     let last = others.len().saturating_sub(1);
-    others.into_iter().enumerate().map(|(n, (row, under, form))| block(row, under, form, n == last)).collect()
+    others.into_iter().enumerate().map(|(n, (row, under, form))| block(row, under, form, ends && n == last)).collect()
 }
 
 #[cfg(test)]

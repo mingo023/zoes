@@ -2,6 +2,7 @@
 #[macro_use]
 mod golden;
 
+pub mod agent_login;
 pub mod automations;
 pub mod boat;
 pub mod catalogs;
@@ -274,7 +275,7 @@ impl Agents {
             | Event::PortStopped { .. }
             | Event::SimOpened(_) => {}
             Event::Hosts(_) | Event::HostUpdate { .. } | Event::HostProgress { .. } | Event::HostError { .. } | Event::HostDone(_) => {}
-            Event::Cloud(_) | Event::Reach(_) | Event::Boat(_) => {}
+            Event::Cloud(_) | Event::Reach(_) | Event::Boat(_) | Event::AgentLogin(_) => {}
         }
         if lineage {
             self.adopt_children();
