@@ -101,7 +101,9 @@ impl Desktop {
         if !self.agents.suggest_offered(hosts::session::untag(&agent.id).0) {
             return;
         }
-        if self.chat_mode(&terminal, cx) != super::Mode::Prompt || self.chat_busy(&agent, cx) {
+        // pocketd refuses until its own status settles, which can trail the transcript's result.
+        let settled = matches!(agent.status.as_str(), "idle" | "done");
+        if !settled || self.chat_mode(&terminal, cx) != super::Mode::Prompt || self.chat_busy(&agent, cx) {
             return;
         }
         let Some(turn) = self.agents.timelines.get(&agent.id).and_then(|items| settled_turn(items)) else { return };

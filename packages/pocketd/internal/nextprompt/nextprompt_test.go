@@ -52,6 +52,7 @@ func TestParseCleansTheGuess(t *testing.T) {
 		`{"message": "null"}`:                             "",
 		`{"message": "   "}`:                              "",
 		`{"message": "/compact"}`:                         "",
+		`{"message": "! rm -rf build"}`:                   "",
 		`no json here`:                                    "",
 		`{"title": "x"}`:                                  "",
 		`{"message": "old"} then {"message": "newest"}`:   "newest",

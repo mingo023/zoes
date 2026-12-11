@@ -20,7 +20,7 @@ func (l *Launcher) Suggest(a *agent.Agent) (string, error) {
 	if t := a.Turn(); t != "idle" && t != "done" {
 		return "", errors.New("The agent is still working")
 	}
-	items, _ := a.Timeline.Page(0, 500)
+	items, _ := a.Timeline.Page(0, 1<<20)
 	transcript := nextprompt.Context(items)
 	if transcript == "" {
 		return "", nil
@@ -36,10 +36,10 @@ func (l *Launcher) Suggest(a *agent.Agent) (string, error) {
 	}
 	if a.Provider() == providers.Claude.ID {
 		// Runs after every turn: the user's hooks mustn't take it for a session, nor --resume list it. The session is
-		// untrusted text, so neither gets tools it could be talked into using.
+		// untrusted text, so neither CLI gets tools it could be talked into using.
 		argv = append(argv, "--no-session-persistence", "--settings", `{"disableAllHooks":true}`, "--tools", "")
 	} else {
-		argv = slices.Insert(argv, 2, "-s", "read-only")
+		argv = slices.Insert(argv, 2, "--ephemeral", "-s", "read-only")
 	}
 	if !filepath.IsAbs(exe) {
 		argv = InShell(shellOf(env), argv)

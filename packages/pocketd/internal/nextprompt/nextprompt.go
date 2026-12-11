@@ -88,8 +88,8 @@ func clean(s string) string {
 	case "null", "none", "n/a":
 		return ""
 	}
-	// Enter would run it as a command, not send it.
-	if strings.HasPrefix(s, "/") {
+	// Enter would run it as a slash or shell command, not send it.
+	if strings.HasPrefix(s, "/") || strings.HasPrefix(s, "!") {
 		return ""
 	}
 	return clip(s)
