@@ -100,13 +100,14 @@ func TestANewBoatMachineGetsBoatJsonWithItsSandboxThenAnInstall(t *testing.T) {
 	if e.Boat == "" || e.Name != "cloud-1" {
 		t.Fatalf("entry = %+v", e)
 	}
-	eventually(t, "boat.json on the machine", func() bool {
-		_, err := os.Stat(filepath.Join(r.remote, "boat.json"))
-		return err == nil
-	})
 	var cfg idlestop.Config
-	raw, _ := os.ReadFile(filepath.Join(r.remote, "boat.json"))
-	if json.Unmarshal(raw, &cfg) != nil || cfg.Sandbox != e.Boat || cfg.IdleMinutes != IdleMinutes {
+	var raw []byte
+	// The stand-in ssh creates the file before it writes it.
+	eventually(t, "boat.json on the machine", func() bool {
+		raw, _ = os.ReadFile(filepath.Join(r.remote, "boat.json"))
+		return json.Unmarshal(raw, &cfg) == nil
+	})
+	if cfg.Sandbox != e.Boat || cfg.IdleMinutes != IdleMinutes {
 		t.Fatalf("boat.json = %s", raw)
 	}
 	sb, _ := r.srv.Get(e.Boat)
