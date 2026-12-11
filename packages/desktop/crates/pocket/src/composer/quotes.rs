@@ -38,7 +38,7 @@ fn label(quote: &Quote) -> String {
     match &quote.body {
         Body::Chat { text } => {
             let words = text.split_whitespace().collect::<Vec<_>>().join(" ");
-            let cut: String = words.chars().take(40).collect();
+            let cut: String = words.chars().take(26).collect();
             if cut.len() < words.len() { format!("“{}…", cut.trim_end()) } else { format!("“{cut}") }
         }
         _ => quote.label(),
@@ -180,7 +180,7 @@ pub(crate) fn retoken(input: &Entity<TextareaState>, held: &[HeldQuote], cx: &mu
 
 /// A quote in the prompt: its icon and first words, on the line it opens.
 pub(crate) fn quote_token(t: &InlineTokenContext) -> Div {
-    let icon_name = t.token().id().strip_prefix(ID_HEAD).and_then(|rest| rest.split(':').next()).unwrap_or("comment").to_string();
+    let icon_name = t.token().id().strip_prefix(ID_HEAD).and_then(|rest| rest.split(':').next()).unwrap_or("quote").to_string();
     div()
         .h(t.line_height())
         .max_w(px(260.).min(t.available_width()))
@@ -225,7 +225,7 @@ mod tests {
         let a = held(3, "Xong bro, video đã nằm ở ~/ trên máy bro rồi nhé, mở là xem được");
         let typed = format!("{} testing", marker(3));
         assert_eq!(stripped(&typed), " testing");
-        assert_eq!(readable(&typed, std::slice::from_ref(&a)), "“Xong bro, video đã nằm ở ~/ trên máy bro… testing");
+        assert_eq!(readable(&typed, std::slice::from_ref(&a)), "“Xong bro, video đã nằm ở ~… testing");
         assert_eq!(named(&typed, std::slice::from_ref(&a)), [&a.quote]);
         assert_eq!(only_markers(&format!("/model {}x{}", marker(1), marker(2))), format!("{}\n{}", marker(1), marker(2)));
     }

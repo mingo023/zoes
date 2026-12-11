@@ -113,7 +113,7 @@ impl Quote {
         match &self.body {
             Body::Diff { .. } => "diff-multiple",
             Body::Code { .. } | Body::Prose { .. } => "file",
-            Body::Chat { .. } => "comment",
+            Body::Chat { .. } => "quote",
         }
     }
 

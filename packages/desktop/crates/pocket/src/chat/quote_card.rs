@@ -6,7 +6,8 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use theme::*;
 
-const SHOWN_LINES: usize = 2;
+const TEXT_LINES: usize = 3;
+const CODE_LINES: usize = 2;
 const LINE: f32 = 22.;
 /// The bar's rule and the room after it.
 const INSET: f32 = 12.;
@@ -19,11 +20,11 @@ pub(super) fn colour_source(quote: &Quote) -> Option<(&'static str, String)> {
     }
 }
 
-/// The lines a quote's bar takes in a bubble `width` wide: a file's name, then up to two lines of what it quotes.
+/// The lines a quote's bar takes in a bubble `width` wide: a file's name, then up to three lines of its text or two of its code.
 pub(super) fn rows(quote: &Quote, width: f32, window: &Window) -> usize {
     match &quote.body {
-        Body::Chat { text } => super::user_bubble::text_lines(text, super::user_bubble::TEXT_SIZE, width - INSET, window).clamp(1, SHOWN_LINES),
-        Body::Prose { text, .. } => 1 + super::user_bubble::text_lines(text, super::user_bubble::TEXT_SIZE, width - INSET, window).clamp(1, SHOWN_LINES),
+        Body::Chat { text } => super::user_bubble::text_lines(text, super::user_bubble::TEXT_SIZE, width - INSET, window).clamp(1, TEXT_LINES),
+        Body::Prose { text, .. } => 1 + super::user_bubble::text_lines(text, super::user_bubble::TEXT_SIZE, width - INSET, window).clamp(1, TEXT_LINES),
         Body::Code { text, .. } | Body::Diff { text, .. } => 1 + shown_lines(text).len(),
     }
 }
@@ -56,7 +57,7 @@ pub(super) fn quote_bar(
             .child(div().min_w_0().truncate().font_family(code_font()).text_size(px(12.)).text_color(TEXT_3).child(place))
     });
     let body = match &quote.body {
-        Body::Prose { .. } | Body::Chat { .. } => div().line_height(px(LINE)).line_clamp(SHOWN_LINES).child(text.clone()).into_any_element(),
+        Body::Prose { .. } | Body::Chat { .. } => div().line_height(px(LINE)).line_clamp(TEXT_LINES).child(text.clone()).into_any_element(),
         Body::Diff { .. } | Body::Code { .. } => {
             let diff = matches!(quote.body, Body::Diff { .. });
             div()
@@ -107,7 +108,7 @@ fn in_line(styles: &[(std::ops::Range<usize>, HighlightStyle)], start: usize, le
 }
 
 fn shown_lines(text: &str) -> Vec<String> {
-    let lines: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).take(SHOWN_LINES).collect();
+    let lines: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).take(CODE_LINES).collect();
     let indent = lines.iter().map(|l| l.len() - l.trim_start_matches([' ', '\t']).len()).min().unwrap_or(0);
     lines.iter().map(|l| l[indent..].to_string()).collect()
 }

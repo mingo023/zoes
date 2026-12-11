@@ -1,5 +1,12 @@
 # UI Review Changelog
 
+## 2026-12-12 · add-to-chat-composer (working tree) · Line variant, re-review after aligning with the prototype
+- passed: composer (quoted state). The quote token now uses the prototype's dotted speech-bubble icon (`icons/quote.svg`) and cuts its label at 26 characters with "…", like the prototype's `excerpt(text, 26)` (`.audit/composer-after.png` against `.ui-review/shots/design-composer.png`)
+- passed: bubble (sent state, expanded). It reads skill, quote, words, quote, words in the typed order, each quote with a 2px left rule in grey text (`.audit/bubble-sent.png` against `design-bubble.png`)
+- passed: long quote. It wraps and clamps at 3 lines, like the prototype's `.bq` `-webkit-line-clamp:3` (`.audit/long-crop.png`)
+- closed: finding 1 of the 2026-12-11 entry was disproved. The test quote was only a short selection, and a long one wraps
+- deliberate deviation: a sent message over 5 lines folds under "Show more", the app's existing rule, which the prototype does not model. A code quote stays clamped at 2 mono lines, since the prototype has no code quote
+
 ## 2026-12-11 · 162f7196f (working tree) · add-to-chat-composer, Line variant, composer + bubble crops
 - passed: composer (quoted state) — skill pill, quote-token truncation/ellipsis and same-line continuation text all match
 - passed: bubble (sent state) — finding 1 below was disproved: the quoted text was a short selection, and a two-line selection wraps and clamps at 2 lines (`.audit/verify/long-crop.png`)

@@ -965,6 +965,7 @@ const ICONS: &[(&str, &[u8])] = embed!(
     "pull-request-closed",
     "pull-request-draft",
     "qr-code",
+    "quote",
     "radar",
     "redo",
     "regenerate",
