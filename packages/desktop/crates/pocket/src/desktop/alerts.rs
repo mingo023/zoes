@@ -174,6 +174,9 @@ impl Desktop {
             self.pair.update(cx, |p, _| p.lost());
             self.outbox.local.providers();
         }
+        if connected {
+            self.chat_reconnected(cx);
+        }
         if let (Event::Connected { .. }, Some(ids)) = (&ev, &self.alerts.viewing) {
             self.outbox.view(ids);
             self.outbox.timelines(ids);

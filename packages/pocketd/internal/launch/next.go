@@ -4,7 +4,10 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"slices"
+	"strings"
 
+	"pocketd/internal/accounts"
 	"pocketd/internal/agent"
 	"pocketd/internal/naming"
 	"pocketd/internal/nextprompt"
@@ -17,12 +20,12 @@ func (l *Launcher) Suggest(a *agent.Agent) (string, error) {
 	if t := a.Turn(); t != "idle" && t != "done" {
 		return "", errors.New("The agent is still working")
 	}
-	items, _ := a.Timeline.Page(0, 1<<20)
+	items, _ := a.Timeline.Page(0, 500)
 	transcript := nextprompt.Context(items)
 	if transcript == "" {
 		return "", nil
 	}
-	env := l.d.LoginEnv()
+	env := l.env(a)
 	exe, ok := l.find(a.Provider(), env)
 	if !ok {
 		return "", nil
@@ -33,8 +36,10 @@ func (l *Launcher) Suggest(a *agent.Agent) (string, error) {
 	}
 	if a.Provider() == providers.Claude.ID {
 		// Runs after every turn: the user's hooks mustn't take it for a session, nor --resume list it. The session is
-		// untrusted text, so claude gets no tools to be talked into using; codex keeps its read-only sandbox.
+		// untrusted text, so neither gets tools it could be talked into using.
 		argv = append(argv, "--no-session-persistence", "--settings", `{"disableAllHooks":true}`, "--tools", "")
+	} else {
+		argv = slices.Insert(argv, 2, "-s", "read-only")
 	}
 	if !filepath.IsAbs(exe) {
 		argv = InShell(shellOf(env), argv)
@@ -44,4 +49,21 @@ func (l *Launcher) Suggest(a *agent.Agent) (string, error) {
 		return "", err
 	}
 	return nextprompt.Parse(out), nil
+}
+
+// env runs a's provider on a's own account, as its shell would.
+func (l *Launcher) env(a *agent.Agent) []string {
+	env := l.d.LoginEnv()
+	id := a.Summary().Account
+	if l.d.Accounts == nil || id == "" {
+		return env
+	}
+	account := l.d.Accounts.Env(a.Provider(), id)
+	if account == nil {
+		return env
+	}
+	return slices.Concat(slices.DeleteFunc(slices.Clone(env), func(kv string) bool {
+		k, _, _ := strings.Cut(kv, "=")
+		return slices.Contains(accounts.Unset, k)
+	}), account)
 }

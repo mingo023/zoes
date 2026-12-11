@@ -38,6 +38,11 @@ impl Guesses {
         true
     }
 
+    /// Drops the asks a dropped connection will never answer, so their turns ask again.
+    pub(super) fn reconnected(&mut self) {
+        self.0.retain(|_, g| !matches!(g.state, State::Asked(_)));
+    }
+
     pub(super) fn ready(&self, agent: &str, turn: &str) -> Option<&str> {
         match self.0.get(agent)? {
             Guess { turn: t, state: State::Ready(text) } if t == turn => Some(text),
@@ -114,6 +119,10 @@ impl Desktop {
             cx.notify();
         }
     }
+
+    pub(crate) fn chat_reconnected(&mut self, cx: &mut Context<Self>) {
+        self.chats.composer.update(cx, |c, _| c.guesses.reconnected());
+    }
 }
 
 impl ComposerState {
@@ -188,5 +197,16 @@ mod tests {
         assert!(g.answered("suggest-2", None));
         assert_eq!(g.ready("a", "t2"), None);
         assert!(!g.wants("a", "t2"));
+    }
+
+    #[test]
+    fn a_reconnect_asks_again_for_an_unanswered_turn_but_keeps_a_ready_guess() {
+        let mut g = Guesses::default();
+        g.asked("a", "t1", "suggest-1".into());
+        g.asked("b", "t1", "suggest-2".into());
+        g.answered("suggest-2", Some("Ship it".into()));
+        g.reconnected();
+        assert!(g.wants("a", "t1"));
+        assert_eq!(g.ready("b", "t1"), Some("Ship it"));
     }
 }

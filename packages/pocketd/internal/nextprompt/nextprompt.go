@@ -79,7 +79,7 @@ func Parse(out string) string {
 
 func clean(s string) string {
 	s = strings.Join(strings.Fields(s), " ")
-	s = strings.Trim(s, "\"'`“”‘’")
+	s = unquote(s)
 	if label, rest, ok := strings.Cut(s, ":"); ok && strings.EqualFold(label, "user") {
 		s = rest
 	}
@@ -93,6 +93,16 @@ func clean(s string) string {
 		return ""
 	}
 	return clip(s)
+}
+
+// unquote drops one pair of quotes wrapping all of s, and none that only open or close it.
+func unquote(s string) string {
+	for _, q := range [][2]string{{`"`, `"`}, {"'", "'"}, {"`", "`"}, {"“", "”"}, {"‘", "’"}} {
+		if len(s) >= len(q[0])+len(q[1]) && strings.HasPrefix(s, q[0]) && strings.HasSuffix(s, q[1]) {
+			return strings.TrimSpace(s[len(q[0]) : len(s)-len(q[1])])
+		}
+	}
+	return s
 }
 
 func clip(s string) string {

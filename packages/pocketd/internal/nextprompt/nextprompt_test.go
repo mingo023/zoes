@@ -57,6 +57,9 @@ func TestParseCleansTheGuess(t *testing.T) {
 		`{"message": "old"} then {"message": "newest"}`:   "newest",
 		`{"message": "Add {id} to the route"}`:            "Add {id} to the route",
 		`ok {"message": "Return {} when empty"} done`:     "Return {} when empty",
+		`{"message": "Rename it to \"draft\""}`:           `Rename it to "draft"`,
+		`{"message": "'tis fine, ship it"}`:               "'tis fine, ship it",
+		`{"message": "“Ship it”"}`:                        "Ship it",
 	}
 	for out, want := range cases {
 		if got := Parse(out); got != want {
