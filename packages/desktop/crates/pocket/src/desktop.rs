@@ -666,13 +666,12 @@ impl Desktop {
     }
 
     /// Worktree `tree` on screen with nothing open in it, once the saved layouts are back.
-    /// A session starts in a folder, which for a Local is its project's main checkout, and is only sent while the form waits on pocketd.
+    /// A session starts in a folder, which for a Local is its project's main checkout.
     fn idle(&self, tree: &str, cx: &App) -> bool {
         self.workspaces.read(cx).is_restored()
             && new_session::may_start(&self.agents)
             && self.place(cx).as_deref() == Some(tree)
             && !self.in_use(tree, cx)
-            && !self.new_form.read(cx).waiting()
             && !self.folder_of(tree, cx).is_some_and(|f| self.terminals.read(cx).starting_in(&f, Instant::now()))
     }
 
@@ -702,7 +701,9 @@ impl Desktop {
             }
             Some(_) if self.idle_here(cx).is_some() => {
                 cx.defer_in(window, |this, window, cx| {
-                    if let Some(tree) = this.idle_here(cx).filter(|_| !this.new_form.read(cx).shown() && this.overlay.is_none()) {
+                    // A new Local is on screen before pocketd answers its create.
+                    let form = this.new_form.read(cx);
+                    if let Some(tree) = this.idle_here(cx).filter(|_| !form.shown() && !form.waiting() && this.overlay.is_none()) {
                         this.start_here_action(tree, window, cx);
                     }
                 });
