@@ -9,6 +9,7 @@ mod find;
 mod find_bar;
 mod fold;
 mod host_link;
+pub(crate) mod images;
 mod jump;
 mod locate;
 pub(crate) mod markdown;
