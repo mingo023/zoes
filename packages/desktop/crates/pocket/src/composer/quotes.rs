@@ -2,6 +2,7 @@ use crate::add_to_chat::{Body, Quote};
 use gpui_kit::component::input::{InlineToken, InlineTokenContext, InputContent, RopeExt as _, TextareaState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use std::sync::atomic::{AtomicU32, Ordering};
 use theme::*;
 
 const OPEN: char = '\u{E000}';
@@ -13,6 +14,14 @@ const ID_HEAD: &str = "quote:";
 pub(crate) struct HeldQuote {
     pub(crate) id: u32,
     pub(crate) quote: Quote,
+}
+
+/// An id no draft holds, as a marker pasted into another draft must name no quote there.
+pub(crate) fn next_id(held: &[HeldQuote]) -> u32 {
+    static NEXT: AtomicU32 = AtomicU32::new(1);
+    let own = held.iter().map(|h| h.id + 1).max().unwrap_or(1);
+    NEXT.fetch_max(own, Ordering::Relaxed);
+    NEXT.fetch_add(1, Ordering::Relaxed)
 }
 
 /// The text that stands for quote `id` in what's typed: private-use marks the textarea shows as the quote's token.
@@ -154,14 +163,20 @@ pub(crate) fn type_quote(input: &Entity<TextareaState>, token: InlineToken, then
 /// Puts back the tokens of the held quotes whose markers lost theirs.
 pub(crate) fn retoken(input: &Entity<TextareaState>, held: &[HeldQuote], window: &mut Window, cx: &mut App) {
     let content = input.read(cx).content();
-    let covered = content.tokens().iter().filter(|t| is_quote(t.token())).count();
-    let wanted = markers(content.text()).iter().filter(|(_, id)| held.iter().any(|h| h.id == *id)).count();
-    if covered == wanted {
+    let bare: Vec<_> = markers(content.text())
+        .into_iter()
+        .filter(|(range, _)| !content.tokens().iter().any(|t| t.range() == *range))
+        .filter_map(|(range, id)| Some((range, token(held.iter().find(|h| h.id == id)?))))
+        .collect();
+    if bare.is_empty() {
         return;
     }
+    // An edit, not `set_value`, which would clear the undo history.
     input.update(cx, |s, cx| {
         let cursor = s.cursor();
-        s.set_value(tokened(content, held), window, cx);
+        for (range, token) in bare {
+            let _ = s.replace_range_with_token(range, token, window, cx);
+        }
         let at = s.text().offset_to_position(cursor);
         s.set_cursor_position(at, window, cx);
     });

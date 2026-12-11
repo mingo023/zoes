@@ -165,7 +165,7 @@ pub(crate) fn parts(prompt: &str) -> Vec<Part<'_>> {
     let mut parts = Vec::new();
     let (mut at, mut words) = (0, 0);
     while at < prompt.len() {
-        if let Some((quote, rest)) = split_quote(&prompt[at..]) {
+        if let Some((quote, rest)) = split_quote(&prompt[at..]).filter(|_| !in_fence(&prompt[words..at])) {
             push_words(&mut parts, &prompt[words..at]);
             parts.push(Part::Quote(quote));
             (at, words) = (prompt.len() - rest.len(), prompt.len() - rest.len());
@@ -177,6 +177,11 @@ pub(crate) fn parts(prompt: &str) -> Vec<Part<'_>> {
     }
     push_words(&mut parts, &prompt[words..]);
     parts
+}
+
+/// Whether `words` end inside a code fence they open, where a `> ` line is code, not a quote.
+fn in_fence(words: &str) -> bool {
+    words.lines().filter(|l| l.trim_start().starts_with("```")).count() % 2 == 1
 }
 
 fn push_words<'a>(parts: &mut Vec<Part<'a>>, words: &'a str) {
@@ -844,5 +849,12 @@ mod tests {
     fn a_blockquote_inside_the_words_is_a_quote_but_a_marked_line_mid_paragraph_is_not() {
         assert_eq!(parts("Note:\n> keep this"), [Part::Words("Note:\n> keep this")]);
         assert_eq!(parts("why\n\n> this"), [Part::Words("why"), Part::Quote(Quote::chat("this").unwrap())]);
+    }
+
+    #[test]
+    fn a_blockquote_inside_a_code_fence_stays_in_the_words() {
+        let typed = "see\n```md\nintro\n\n> not a quote\n\nmore\n```";
+        assert_eq!(parts(typed), [Part::Words(typed)]);
+        assert_eq!(parts("```\nx\n```\n\n> this"), [Part::Words("```\nx\n```"), Part::Quote(Quote::chat("this").unwrap())]);
     }
 }

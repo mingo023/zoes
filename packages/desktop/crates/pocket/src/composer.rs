@@ -377,7 +377,7 @@ impl Draft {
         if let Some(held) = self.quotes.iter().find(|h| h.quote == *quote) {
             return quotes::token(held);
         }
-        let held = quotes::HeldQuote { id: self.quotes.iter().map(|h| h.id + 1).max().unwrap_or(1), quote: quote.clone() };
+        let held = quotes::HeldQuote { id: quotes::next_id(&self.quotes), quote: quote.clone() };
         let token = quotes::token(&held);
         self.quotes.push(held);
         token
