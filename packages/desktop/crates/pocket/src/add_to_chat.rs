@@ -181,7 +181,20 @@ pub(crate) fn parts(prompt: &str) -> Vec<Part<'_>> {
 
 /// Whether `words` end inside a code fence they open, where a `> ` line is code, not a quote.
 fn in_fence(words: &str) -> bool {
-    words.lines().filter(|l| l.trim_start().starts_with("```")).count() % 2 == 1
+    let mut open: Option<(char, usize)> = None;
+    for line in words.lines().map(str::trim_start) {
+        let Some(mark) = line.chars().next().filter(|c| matches!(c, '`' | '~')) else { continue };
+        let run = line.len() - line.trim_start_matches(mark).len();
+        if run < 3 {
+            continue;
+        }
+        open = match open {
+            None => Some((mark, run)),
+            Some((c, n)) if c == mark && run >= n && line[run..].trim().is_empty() => None,
+            fence => fence,
+        };
+    }
+    open.is_some()
 }
 
 fn push_words<'a>(parts: &mut Vec<Part<'a>>, words: &'a str) {
@@ -855,6 +868,10 @@ mod tests {
     fn a_blockquote_inside_a_code_fence_stays_in_the_words() {
         let typed = "see\n```md\nintro\n\n> not a quote\n\nmore\n```";
         assert_eq!(parts(typed), [Part::Words(typed)]);
+        let tilde = "~~~\nintro\n\n> code\n\nmore\n~~~";
+        assert_eq!(parts(tilde), [Part::Words(tilde)]);
+        let nested = "````md\n```\n\n> code\n\nmore\n````";
+        assert_eq!(parts(nested), [Part::Words(nested)]);
         assert_eq!(parts("```\nx\n```\n\n> this"), [Part::Words("```\nx\n```"), Part::Quote(Quote::chat("this").unwrap())]);
     }
 }
