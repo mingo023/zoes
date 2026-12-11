@@ -666,12 +666,14 @@ impl Desktop {
     }
 
     /// Worktree `tree` on screen with nothing open in it, once the saved layouts are back.
+    /// A session starts in a folder, which for a Local is its project's main checkout, and is only sent while the form waits on pocketd.
     fn idle(&self, tree: &str, cx: &App) -> bool {
         self.workspaces.read(cx).is_restored()
             && new_session::may_start(&self.agents)
             && self.place(cx).as_deref() == Some(tree)
             && !self.in_use(tree, cx)
-            && !self.terminals.read(cx).starting_in(tree, Instant::now())
+            && !self.new_form.read(cx).waiting()
+            && !self.folder_of(tree, cx).is_some_and(|f| self.terminals.read(cx).starting_in(&f, Instant::now()))
     }
 
     /// The provider's Label from Settings, else its own name.

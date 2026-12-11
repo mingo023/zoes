@@ -532,6 +532,11 @@ impl NewForm {
         self.shown
     }
 
+    /// Whether a create it sent waits on pocketd's answer.
+    pub(crate) fn waiting(&self) -> bool {
+        self.draft.reply.waiting()
+    }
+
     pub(crate) fn set_shown(&mut self, shown: bool, cx: &mut Context<Self>) {
         if self.shown != shown {
             self.shown = shown;
