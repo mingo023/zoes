@@ -504,7 +504,9 @@ func output(it item) *string {
 	}
 	var parts []string
 	for _, c := range it.Result.Content {
-		parts = append(parts, c.Text)
+		if c.Text != "" {
+			parts = append(parts, c.Text)
+		}
 	}
 	text := strings.Join(parts, "\n")
 	return &text

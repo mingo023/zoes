@@ -8,6 +8,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use theme::*;
+use url::Url;
 
 /// Where each picture of a group was last drawn, for the preview to grow out of it.
 pub(crate) type Drawn = Rc<RefCell<HashMap<(SharedString, usize), Bounds<Pixels>>>>;
@@ -62,11 +63,9 @@ pub(crate) fn pictures(paths: &[PathBuf]) -> Vec<Picture> {
 
 /// The file an image in a reply points at: an absolute path, a `file:` URL, or a path under `cwd`; a web address is none.
 pub(crate) fn local_image(url: &str, cwd: &Path) -> Option<PathBuf> {
-    if url.contains("://") && !url.starts_with("file://") {
-        return None;
-    }
-    let path = Path::new(url.trim_start_matches("file://"));
-    crate::composer::is_image(path).then(|| if path.is_absolute() { path.to_path_buf() } else { cwd.join(path) })
+    let url = Url::from_directory_path(cwd).ok()?.join(url).ok()?;
+    let path = if url.scheme() == "file" { url.to_file_path().ok()? } else { return None };
+    crate::composer::is_image(&path).then_some(path)
 }
 
 /// A reply's paragraph holding only images of files, drawn by [`ReplyImages`] so each opens the preview; any other image draws as TextView draws it.
@@ -112,7 +111,7 @@ impl MarkdownPlugin for ReplyImages {
         let images = pictures.iter().enumerate().map(|(at, p)| {
             let (view, group, all) = (self.view.clone(), self.group.clone(), pictures.clone());
             let image = img(PathBuf::from(&p.url)).max_w(relative(1.)).max_h(px(REPLY_IMAGE_MAX_H)).rounded(px(8.)).object_fit(ObjectFit::Contain);
-            opens(SharedString::from(format!("reply-image:{}:{at}", self.group)), image, move |window, cx| {
+            opens(SharedString::from(format!("reply-image:{}:{}", self.group, p.url)), image, move |window, cx| {
                 _ = view.update(cx, |v, cx| v.open_pictures(group.clone(), all.clone(), at, window, cx));
             })
         });
@@ -179,6 +178,8 @@ mod tests {
         assert_eq!(local_image("file:///tmp/c.webp", cwd), Some(PathBuf::from("/tmp/c.webp")));
         assert_eq!(local_image("https://x.dev/a.png", cwd), None);
         assert_eq!(local_image("data:image/png;base64,AAAA", cwd), None);
+        assert_eq!(local_image("my%20shot.png", cwd), Some(PathBuf::from("/r/my shot.png")));
+        assert_eq!(local_image("file:///tmp/a%20b.png", cwd), Some(PathBuf::from("/tmp/a b.png")));
         assert_eq!(local_image("notes.md", cwd), None, "only images open in the preview");
     }
 
