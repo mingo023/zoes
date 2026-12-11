@@ -127,6 +127,13 @@ public final class FilesStore: HostStore {
         return read.data
     }
 
+    /// The whole text of a file in the tree, up to `max` bytes; nil for anything else, or text cut short.
+    public func text(tree: String, path: String, max: Int) async -> String? {
+        guard case .fsRead(let read)? = try? await request(.fsRead(.init(tree: tree, path: path, max: max))), read.kind == .text, read.truncated != true
+        else { return nil }
+        return read.text
+    }
+
     // MARK: Search
 
     /// Go-to-file over a tree, best first, as the composer's @ mentions and the Files search ask.

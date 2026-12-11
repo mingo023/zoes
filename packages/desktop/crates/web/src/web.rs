@@ -1,11 +1,13 @@
 //! The in-app browser's page, a WKWebView laid over the window's own view, and what turns typed or printed text into a URL.
 
 mod address;
+mod embed;
 mod link;
 mod page;
 mod pick;
 
 pub use address::{file_url, host, resolve};
+pub use embed::{EMBEDS, Embed};
 pub use link::link_at;
 pub use page::{Edit, Event, Page, Parent, Rect};
 pub use pick::Element;

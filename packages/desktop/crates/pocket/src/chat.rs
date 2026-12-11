@@ -15,6 +15,7 @@ mod locate;
 pub(crate) mod markdown;
 pub(crate) mod mention;
 mod meta;
+pub(crate) mod pages;
 mod permission;
 mod phase;
 mod pin;
@@ -45,8 +46,10 @@ use crate::region::{self, Region};
 use agents::Summary;
 use gpui_kit::component::input::TextareaState;
 use gpui_kit::*;
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
+use std::rc::Rc;
 use std::time::Instant;
 use theme::*;
 use workspace::Tab;
@@ -98,6 +101,8 @@ pub(crate) struct ChatState {
     /// The queued entry each agent's composer text was taken from, which its next send replaces.
     pub(crate) editing: HashMap<String, String>,
     pub(crate) find: find_bar::FindBar,
+    /// The terminals whose panes drew their chat in this draw, so pages of a chat no longer drawn are dropped.
+    drawn_terms: Rc<RefCell<HashSet<String>>>,
 }
 
 impl ChatState {
@@ -134,6 +139,7 @@ impl ChatState {
                 diagrams,
                 editing: HashMap::new(),
                 find,
+                drawn_terms: Rc::default(),
             },
             subs,
         )
@@ -190,6 +196,62 @@ impl Desktop {
         self.chats.composer.update(cx, |c, cx| c.take_input(agent, window, cx));
     }
 
+    /// `view`'s chat is drawn in `terminal`'s pane, so the chat drawn there before drops its pages.
+    fn chat_pages_drawn_in(&self, terminal: &str, view: &Entity<transcript::View>, cx: &App) {
+        if view.read(cx).embeds.pages.borrow_mut().region.replace(terminal.to_string()).as_deref() == Some(terminal) {
+            return;
+        }
+        for other in self.chats.views.values().filter(|o| o.entity_id() != view.entity_id()) {
+            let mut pages = other.read(cx).embeds.pages.borrow_mut();
+            if pages.region.as_deref() == Some(terminal) {
+                pages.region = None;
+                pages.close_all();
+            }
+        }
+    }
+
+    /// Hides the chats' pages under a menu, sheet or preview, and has a chat uncovered place them again. Starts a draw
+    /// of the panes, which note the chats they draw.
+    pub(crate) fn sync_chat_pages(&mut self, cx: &mut Context<Self>) {
+        self.chats.drawn_terms.borrow_mut().clear();
+        let covered = self.covers_pages(cx);
+        let mut uncovered = Vec::new();
+        for view in self.chats.views.values() {
+            let mut pages = view.read(cx).embeds.pages.borrow_mut();
+            if std::mem::replace(&mut pages.covered, covered) == covered {
+                continue;
+            }
+            if covered {
+                pages.pages().for_each(|(_, page)| page.hide());
+            } else {
+                uncovered.push(view.entity_id());
+            }
+        }
+        if !uncovered.is_empty() {
+            cx.defer(move |cx| uncovered.into_iter().for_each(|id| cx.notify(id)));
+        }
+    }
+
+    /// Drawn last, once the panes have drawn: drops the pages of each chat no pane drew.
+    pub(crate) fn chat_pages_sweep(&self, cx: &App) -> impl IntoElement {
+        let drawn = self.chats.drawn_terms.clone();
+        let chats: Vec<_> = self.chats.views.values().map(|v| v.read(cx).embeds.pages.clone()).filter(|p| !p.borrow().is_empty()).collect();
+        canvas(
+            |_, _, _| {},
+            move |_, _, _, _| {
+                let drawn = drawn.borrow();
+                for pages in &chats {
+                    let mut pages = pages.borrow_mut();
+                    if !pages.region.as_ref().is_some_and(|r| drawn.contains(r)) {
+                        pages.close_all();
+                    }
+                }
+            },
+        )
+        .absolute()
+        .size_0()
+    }
+
     /// Drops a closed agent's chat, with its draft and what it never sent.
     pub(crate) fn chat_closed(&mut self, agent: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.chats.composer.update(cx, |c, cx| c.close_draft(agent, window, cx));
@@ -206,6 +268,7 @@ impl Desktop {
         if let Some(agent) = agent.as_ref().filter(|_| self.terminal.focused.as_deref() == Some(terminal)) {
             self.chat_take_input(agent, window, cx);
         }
+        self.chats.drawn_terms.borrow_mut().insert(terminal.to_string());
         let transcript = match &agent {
             Some(agent) => {
                 if self.chats.transcripts.get(agent).is_none_or(|(t, _)| t != terminal) {
@@ -215,7 +278,10 @@ impl Desktop {
                     }
                     let t = terminal.to_string();
                     let region = Region::new(cx, move |d, window, cx| match d.chat_transcript(&t, window, cx) {
-                        Some(view) => view.into_any_element(),
+                        Some(view) => {
+                            d.chat_pages_drawn_in(&t, &view, cx);
+                            view.into_any_element()
+                        }
                         None => div().flex_1().into_any_element(),
                     });
                     self.chats.transcripts.insert(agent.clone(), (terminal.to_string(), region));

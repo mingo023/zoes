@@ -55,6 +55,16 @@ func aQuestionEndsThePhaseAndStandsAlone() {
     #expect(Array(rows(t, pending: 0, sending: false)[2..<5]) == [.phase(turn: 0, blocks: 0..<1), .question(turn: 0, block: 1), .phase(turn: 0, blocks: 2..<3)])
 }
 
+@Test("a page shown stands apart from the work while one rendering or failed stays a step")
+func aPageShownStandsApartFromTheWorkWhileOneRenderingOrFailedStaysAStep() {
+    let page = { (status: CallStatus) in call(.page(title: "Q3", html: "", path: "/r/q3.html"), status) }
+    let t = one([shell(), page(.ok), shell()])
+    #expect(Array(rows(t, pending: 0, sending: false)[2..<5]) == [.phase(turn: 0, blocks: 0..<1), .page(turn: 0, block: 1), .phase(turn: 0, blocks: 2..<3)])
+    #expect(rows(one([shell(), page(.running)]), pending: 0, sending: false)[2] == .phase(turn: 0, blocks: 0..<2))
+    #expect(rows(one([shell(), page(.failed)]), pending: 0, sending: false)[2] == .phase(turn: 0, blocks: 0..<2))
+    #expect(rows(one([call(.page(title: "Q3", html: "", path: ""), .ok)]), pending: 0, sending: false)[2] == .phase(turn: 0, blocks: 0..<1), "nothing to show")
+}
+
 @Test("a turn the agent begins itself heads its own reply")
 func aTurnTheAgentBeginsItselfHeadsItsOwnReply() {
     let t = Transcript(turns: [

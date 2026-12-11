@@ -831,6 +831,7 @@ impl Render for Desktop {
         self.sync_view(window, cx);
         self.sync_browser(window, cx);
         self.sync_videos(cx);
+        self.sync_chat_pages(cx);
         let welcome = self.welcome_view(now, reduce_motion, window, cx);
         // The app isn't built while the welcome or the sign-in covers it, so what animates in it asks for no frames.
         let shown = gate == crate::sign_in::Gate::Open && !self.first_run.welcome.as_ref().is_some_and(|w| w.read(cx).covers());
@@ -1007,6 +1008,7 @@ impl Render for Desktop {
             .children(shown.then(|| self.chat_select_offer(cx)).flatten())
             .children(sign_in)
             .children(welcome)
+            .child(self.chat_pages_sweep(cx))
     }
 }
 
