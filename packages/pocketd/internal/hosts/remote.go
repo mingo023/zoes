@@ -385,6 +385,11 @@ func (m *Manager) connected(ctx context.Context, id string) (*remote, error) {
 		return nil, ErrUnknown
 	}
 	offline := Offline{h.Name}
+	if r == nil && h.Boat != "" {
+		if r = m.woken(ctx, id); r == nil && ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+	}
 	if r == nil {
 		return nil, offline
 	}

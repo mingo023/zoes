@@ -68,6 +68,10 @@ public struct HostLinkState: Codable, Hashable, Sendable {
         public static let online: Self = "online"
         public static let retrying: Self = "retrying"
         public static let failed: Self = "failed"
+        /// A Boat machine that is stopped.
+        public static let asleep: Self = "asleep"
+        /// A Boat machine that is starting.
+        public static let waking: Self = "waking"
     }
 
     public var state: State
@@ -91,15 +95,18 @@ public struct Host: Codable, Hashable, Sendable, Identifiable {
     public var name: String
     public var target: HostTarget
     public var windows: Bool?
+    /// The Boat sandbox id, for a Boat machine.
+    public var boat: String?
     /// The local end of the tunnel to the host's pocketd.
     public var socket: String
     public var link: HostLinkState
 
-    public init(id: String, name: String, target: HostTarget, windows: Bool? = nil, socket: String, link: HostLinkState) {
+    public init(id: String, name: String, target: HostTarget, windows: Bool? = nil, boat: String? = nil, socket: String, link: HostLinkState) {
         self.id = id
         self.name = name
         self.target = target
         self.windows = windows
+        self.boat = boat
         self.socket = socket
         self.link = link
     }
@@ -202,6 +209,21 @@ extension ClientMessage {
         public init(hostId: String) { self.hostId = hostId }
     }
 
+    public struct BoatConnect: Codable, Hashable, Sendable {
+        public var key: String
+        public init(key: String) { self.key = key }
+    }
+
+    /// `size` is small, default, large or xlarge; the bigger two need a bigger Boat plan.
+    public struct BoatCreate: Codable, Hashable, Sendable {
+        public var name: String
+        public var size: String?
+        public init(name: String, size: String? = nil) {
+            self.name = name
+            self.size = size
+        }
+    }
+
     public struct HostRemove: Codable, Hashable, Sendable {
         public var hostId: String
         public var uninstall: Bool?
@@ -229,5 +251,17 @@ extension ClientMessage {
             self.hostId = hostId
             self.password = password
         }
+    }
+}
+
+/// `boat.account`: the Boat account; `plan` and `balance` (dollars) are set while connected.
+public struct BoatAccount: Codable, Hashable, Sendable {
+    public var connected: Bool
+    public var plan: String?
+    public var balance: Double?
+    public init(connected: Bool, plan: String? = nil, balance: Double? = nil) {
+        self.connected = connected
+        self.plan = plan
+        self.balance = balance
     }
 }

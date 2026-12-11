@@ -103,6 +103,12 @@ public enum ClientMessage: Codable, Hashable, Sendable {
     case hostRetry(ClientMessage.HostRef)
     case hostInstall(ClientMessage.HostInstall)
     case hostSignIn(ClientMessage.HostSignIn)
+    case hostWake(ClientMessage.HostRef)
+    case hostSleep(ClientMessage.HostRef)
+    case boatStatus
+    case boatConnect(ClientMessage.BoatConnect)
+    case boatDisconnect
+    case boatCreate(ClientMessage.BoatCreate)
     case teamCreate(ClientMessage.TeamCreate)
     case teamReset(ClientMessage.TeamReset)
     case teamDelete(ClientMessage.TeamRef)
@@ -221,6 +227,12 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case "host.retry": self = .hostRetry(try ClientMessage.HostRef(from: decoder))
         case "host.install": self = .hostInstall(try ClientMessage.HostInstall(from: decoder))
         case "host.sign_in": self = .hostSignIn(try ClientMessage.HostSignIn(from: decoder))
+        case "host.wake": self = .hostWake(try ClientMessage.HostRef(from: decoder))
+        case "host.sleep": self = .hostSleep(try ClientMessage.HostRef(from: decoder))
+        case "boat.status": self = .boatStatus
+        case "boat.connect": self = .boatConnect(try ClientMessage.BoatConnect(from: decoder))
+        case "boat.disconnect": self = .boatDisconnect
+        case "boat.create": self = .boatCreate(try ClientMessage.BoatCreate(from: decoder))
         case "team.create": self = .teamCreate(try ClientMessage.TeamCreate(from: decoder))
         case "team.reset": self = .teamReset(try ClientMessage.TeamReset(from: decoder))
         case "team.delete": self = .teamDelete(try ClientMessage.TeamRef(from: decoder))
@@ -341,6 +353,10 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case .hostRetry(let m): try m.encode(to: encoder)
         case .hostInstall(let m): try m.encode(to: encoder)
         case .hostSignIn(let m): try m.encode(to: encoder)
+        case .hostWake(let m), .hostSleep(let m): try m.encode(to: encoder)
+        case .boatStatus, .boatDisconnect: break
+        case .boatConnect(let m): try m.encode(to: encoder)
+        case .boatCreate(let m): try m.encode(to: encoder)
         case .teamCreate(let m): try m.encode(to: encoder)
         case .teamReset(let m): try m.encode(to: encoder)
         case .teamDelete(let m): try m.encode(to: encoder)
@@ -456,6 +472,12 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case .hostRetry: "host.retry"
         case .hostInstall: "host.install"
         case .hostSignIn: "host.sign_in"
+        case .hostWake: "host.wake"
+        case .hostSleep: "host.sleep"
+        case .boatStatus: "boat.status"
+        case .boatConnect: "boat.connect"
+        case .boatDisconnect: "boat.disconnect"
+        case .boatCreate: "boat.create"
         case .teamCreate: "team.create"
         case .teamReset: "team.reset"
         case .teamDelete: "team.delete"

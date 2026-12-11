@@ -1,0 +1,6 @@
+{
+  "type": "error",
+  "id": "b3",
+  "message": "Boat didn't accept that key",
+  "code": "boat_key"
+}

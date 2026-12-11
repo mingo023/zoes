@@ -1,0 +1,7 @@
+{
+  "type": "boat.account",
+  "id": "b1",
+  "connected": true,
+  "plan": "plan_20",
+  "balance": 14.8
+}

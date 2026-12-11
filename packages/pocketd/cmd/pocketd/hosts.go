@@ -5,8 +5,10 @@ import (
 	"database/sql"
 	"errors"
 	"log"
+	"os"
 
 	"pocketd/internal/agent"
+	"pocketd/internal/boat"
 	"pocketd/internal/config"
 	"pocketd/internal/hosts"
 	"pocketd/internal/mcp"
@@ -15,16 +17,25 @@ import (
 	"pocketd/internal/timeline"
 )
 
-// openHosts links the hosts saved in db until ctx ends, keeping what runs on them in mirror; nil serves none.
-func openHosts(ctx context.Context, db *sql.DB, home string, env func() []string, name string, mirror hosts.Mirror) *hosts.Manager {
+// openHosts links the hosts saved in db until ctx ends, keeping what runs on them in mirror and reaching Boat
+// machines with boat's client; nil serves none.
+func openHosts(ctx context.Context, db *sql.DB, home string, env func() []string, name string, mirror hosts.Mirror, boat func() *boat.Client) *hosts.Manager {
 	m, err := hosts.Open(db, hosts.Paths{Home: home, RemoteDir: config.HomeName(), LegacyDirs: config.LegacyHomeNames()}, env, versionString(), name)
 	if err != nil {
 		log.Printf("hosts: %v; serving none", err)
 		return nil
 	}
-	m.Mirror = mirror
+	m.Mirror, m.Boat = mirror, boat
 	m.Start(ctx)
 	return m
+}
+
+// boatAPI is Boat's API, or ZOES_BOAT_API's, which tests point at a fake.
+func boatAPI() string {
+	if api := os.Getenv("ZOES_BOAT_API"); api != "" {
+		return api
+	}
+	return boat.DefaultBase
 }
 
 // mirror keeps the sessions this Mac started on its hosts in the orchestrator's store, as its sink keeps local ones.
