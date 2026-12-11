@@ -379,13 +379,13 @@ func (m *Manager) follow(id string, l Link) {
 func (m *Manager) connected(ctx context.Context, id string) (*remote, error) {
 	m.mu.Lock()
 	h, ok := m.hostLocked(id)
-	r := m.remotes[id]
+	r, state := m.remotes[id], m.links[id].State
 	m.mu.Unlock()
 	if !ok {
 		return nil, ErrUnknown
 	}
 	offline := Offline{h.Name}
-	if r == nil && h.Boat != "" {
+	if r == nil && (state == StateAsleep || state == StateWaking) {
 		if r = m.woken(ctx, id); r == nil && ctx.Err() != nil {
 			return nil, ctx.Err()
 		}

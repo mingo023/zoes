@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log"
 	"os"
+	"slices"
 
 	"pocketd/internal/agent"
 	"pocketd/internal/boat"
@@ -124,6 +125,9 @@ func (e environments) AddProject(ctx context.Context, id, path string) error {
 }
 
 func (e environments) Remove(id string) error {
+	if slices.ContainsFunc(e.m.List(), func(h hosts.Entry) bool { return h.ID == id && h.Boat != "" }) {
+		return &orch.Failure{Code: orch.CodeUnsupported, Message: "Unlinking a Boat machine deletes it; the user does that in Settings › Machines"}
+	}
 	err := e.m.Remove(id, false)
 	if errors.Is(err, hosts.ErrUnknown) {
 		return &orch.Failure{Code: orch.CodeNotFound, Message: "No linked host " + id}

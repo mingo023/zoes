@@ -45,7 +45,9 @@ impl Settings {
         let (key, name, size, busy, error) = (side.key.clone(), side.name.clone(), side.size, side.busy, side.error.clone());
         let error = error.map(|e| machines::form_error("boat-error", e));
         let account = side.account.clone();
-        let Some(account) = account else { return row(setting.label, setting.hint, div().text_size(px(12.)).text_color(TEXT_3).child("Checking\u{2026}")) };
+        let Some(account) = account else {
+            return row(setting.label, setting.hint, error.unwrap_or_else(|| div().text_size(px(12.)).text_color(TEXT_3).child("Checking\u{2026}")));
+        };
         let fields = |field: Div, buttons: Vec<Stateful<Div>>| {
             div().flex().flex_col().items_end().gap(px(6.)).child(div().flex().items_center().gap(px(8.)).child(field).children(buttons)).children(error)
         };

@@ -47,7 +47,8 @@ func (m *Manager) CreateBoat(ctx context.Context, name, size string, progress fu
 	if c == nil {
 		return Entry{}, ErrNoBoat
 	}
-	sb, err := c.Create(ctx, name, size)
+	// Boat may make the sandbox after the request gave up; it then runs untracked, so the create isn't cut short.
+	sb, err := c.Create(context.WithoutCancel(ctx), name, size)
 	if err != nil {
 		return Entry{}, err
 	}
@@ -89,12 +90,6 @@ func (m *Manager) installWhenReachable(id string, on func(Progress)) {
 		case !ok || link.State == StateOnline:
 			return
 		case link.Failure == FailNotRunning:
-			cfg, _ := json.Marshal(idlestop.Config{Sandbox: h.Boat, IdleMinutes: IdleMinutes})
-			dir := `"$HOME"/` + m.paths.RemoteDir
-			if _, _, code, err := m.run(context.Background(), h, "mkdir -p "+dir+" && cat > "+dir+"/boat.json", cfg); err != nil || code != 0 {
-				on(Progress{Kind: ProgressError, Text: message(cmp.Or(err, fmt.Errorf("Couldn't write boat.json (exit %d)", code)), h.Name)})
-				return
-			}
 			if err := m.Install(id, false, "", on); err != nil {
 				on(Progress{Kind: ProgressError, Text: message(err, h.Name)})
 			}
@@ -107,6 +102,17 @@ func (m *Manager) installWhenReachable(id string, on func(Progress)) {
 			return
 		}
 	}
+}
+
+// writeBoatJSON leaves the idle config on a Boat machine, without which its pocketd never stops it.
+func (m *Manager) writeBoatJSON(ctx context.Context, h Host) error {
+	cfg, _ := json.Marshal(idlestop.Config{Sandbox: h.Boat, IdleMinutes: IdleMinutes})
+	dir := `"$HOME"/` + m.paths.RemoteDir
+	_, _, code, err := m.run(ctx, h, "mkdir -p "+dir+" && cat > "+dir+"/boat.json", cfg)
+	if err == nil && code != 0 {
+		err = fmt.Errorf("Couldn't write boat.json (exit %d)", code)
+	}
+	return err
 }
 
 // Wake starts the host's sandbox if it is stopped and connects to it.
@@ -129,7 +135,10 @@ func (m *Manager) Wake(id string) error {
 
 // woken wakes the host and waits, wakeWithin at most, for its link; nil when it doesn't come up or can't.
 func (m *Manager) woken(ctx context.Context, id string) *remote {
-	if m.boatClient() == nil || m.Wake(id) != nil {
+	m.mu.Lock()
+	asleep := m.links[id].State == StateAsleep
+	m.mu.Unlock()
+	if m.boatClient() == nil || asleep && m.Wake(id) != nil {
 		return nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, wakeWithin)

@@ -269,3 +269,19 @@ func TestAHostKeyWithANewlineIsNeverPinned(t *testing.T) {
 		t.Fatalf("known_hosts = %q", known)
 	}
 }
+
+func TestAnInstallFromTheMenuLeavesBoatJsonSoTheMachineCanSleep(t *testing.T) {
+	r := newBoatRig(t)
+	e := r.create(t)
+	eventually(t, "boat.json", func() bool { _, err := os.Stat(filepath.Join(r.remote, "boat.json")); return err == nil })
+	os.Remove(filepath.Join(r.remote, "boat.json"))
+	eventually(t, "the first install to end", func() bool {
+		r.m.mu.Lock()
+		defer r.m.mu.Unlock()
+		return !r.m.installs[e.ID]
+	})
+	if err := r.m.Install(e.ID, false, "", func(Progress) {}); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "boat.json again", func() bool { _, err := os.Stat(filepath.Join(r.remote, "boat.json")); return err == nil })
+}
