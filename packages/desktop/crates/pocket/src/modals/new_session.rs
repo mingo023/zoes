@@ -613,8 +613,9 @@ impl NewForm {
         self.detached_plan = None;
         self.tickets.clear();
         self.field.hide();
+        let held = self.composer.read(cx).draft.quotes.clone();
         self.prompt.update(cx, |s, cx| {
-            s.set_value(text, window, cx);
+            s.set_value(crate::composer::quotes::tokened(text.into(), &held), window, cx);
             s.focus(window, cx);
         });
         if !keep {
@@ -711,7 +712,7 @@ impl Desktop {
             NewFormEvent::Start => self.start_session(window, cx),
             NewFormEvent::Typed => {
                 let (prompt, held) = self.new_form.read_with(cx, |f, cx| (f.prompt.clone(), f.composer.read(cx).draft.quotes.clone()));
-                crate::composer::quotes::retoken(&prompt, &held, window, cx);
+                crate::composer::quotes::retoken(&prompt, &held, cx);
                 self.pill_typed_command(Prompt::Launch, window, cx);
                 self.draft_changed(Prompt::Launch, cx);
             }

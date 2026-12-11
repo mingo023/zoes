@@ -1,5 +1,5 @@
 use crate::add_to_chat::{Body, Quote};
-use gpui_kit::component::input::{InlineToken, InlineTokenContext, InputContent, RopeExt as _, TextareaState};
+use gpui_kit::component::input::{InlineToken, InlineTokenContext, InputContent, TextareaState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -161,7 +161,7 @@ pub(crate) fn type_quote(input: &Entity<TextareaState>, token: InlineToken, then
 }
 
 /// Puts back the tokens of the held quotes whose markers lost theirs.
-pub(crate) fn retoken(input: &Entity<TextareaState>, held: &[HeldQuote], window: &mut Window, cx: &mut App) {
+pub(crate) fn retoken(input: &Entity<TextareaState>, held: &[HeldQuote], cx: &mut App) {
     let content = input.read(cx).content();
     let bare: Vec<_> = markers(content.text())
         .into_iter()
@@ -171,14 +171,10 @@ pub(crate) fn retoken(input: &Entity<TextareaState>, held: &[HeldQuote], window:
     if bare.is_empty() {
         return;
     }
-    // An edit, not `set_value`, which would clear the undo history.
     input.update(cx, |s, cx| {
-        let cursor = s.cursor();
         for (range, token) in bare {
-            let _ = s.replace_range_with_token(range, token, window, cx);
+            let _ = s.mark_token(range, token, cx);
         }
-        let at = s.text().offset_to_position(cursor);
-        s.set_cursor_position(at, window, cx);
     });
 }
 

@@ -305,7 +305,7 @@ impl ComposerState {
                 InputEvent::PressEnter { shift: false, secondary } => this.chat_enter(*secondary, window, cx),
                 InputEvent::Change => {
                     let held = this.chats.composer.read(cx).draft.quotes.clone();
-                    crate::composer::quotes::retoken(&this.chats.input, &held, window, cx);
+                    crate::composer::quotes::retoken(&this.chats.input, &held, cx);
                     this.pill_typed_command(Prompt::Chat, window, cx);
                     this.draft_changed(Prompt::Chat, cx);
                     this.chat_guess(cx);
