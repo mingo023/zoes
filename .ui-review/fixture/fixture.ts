@@ -8,6 +8,7 @@
 // FIXTURE_DELEGATE_WAKE=1: each delivery wakes the agent into a short reply, as pocketd does, and the session that asked finishes last, waking it to sum all three up.
 // FIXTURE_REMOTE_ON=1 starts the chat agent with Remote Control already on in its summary.
 // A prompt sent with the queue mode while the agent works waits in pocketd's queue (queue.list, queue.update, edit, cancel, reorder, send_now) and runs once the turn ends; a Stop holds it.
+// agent.suggest answers "Commit it and open a PR.", or $FIXTURE_SUGGEST when set ("" for no guess), after $FIXTURE_SUGGEST_MS (default 0).
 // FIXTURE_RETITLE=1 offers names.v1 and retitle.v1: agent.retitle names the agent's worktree "Regenerated title", or answers $FIXTURE_RETITLE_ERROR as its refusal.
 // FIXTURE_NO_ORCHESTRATOR=1 leaves out the orchestrator capability, as an older pocketd does: the desktop then holds sends to a busy agent itself.
 // pocketd links two SSH hosts: devbox (online, 1.4.2) and 10.0.4.12 (pocketd stopped there). Reconnecting 10.0.4.12 finds it refusing the
@@ -1863,6 +1864,10 @@ Bun.serve({
           }
           ws.send(JSON.stringify({ type: "agent.mcp", id: f.id, agentId: f.agentId, servers }));
         }
+      }
+      if (f.type === "agent.suggest") {
+        const text = process.env.FIXTURE_SUGGEST ?? "Commit it and open a PR.";
+        setTimeout(() => ws.send(JSON.stringify({ type: "agent.suggestion", id: f.id, agentId: f.agentId, text })), Number(process.env.FIXTURE_SUGGEST_MS ?? 0));
       }
       if (f.type === "agent.remote_control") {
         const s = summaries.find((s) => s.id === f.agentId);

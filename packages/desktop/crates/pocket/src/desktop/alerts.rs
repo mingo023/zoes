@@ -235,6 +235,7 @@ impl Desktop {
         self.hand_off_creates(cx);
         self.focus_arrived_chat(window, cx);
         self.refresh_chats(cx);
+        self.chat_guess(cx);
         if let Some(term) = exited.filter(|t| self.workspaces.read(cx).values().any(|w| w.holds_term(t))) {
             self.close_pane(&term, cx);
         }
@@ -350,6 +351,7 @@ impl Desktop {
                 cx.notify();
             }
             Event::Btw { request, answer } => self.chat_btw_answered(&request, answer, cx),
+            Event::Suggestion { request, text } => self.chat_guessed(&request, text, cx),
             Event::RemoteControl { agent, url } => self.chat_remote_controlled(agent, url, cx),
             Event::NamingFailed(_) => {
                 self.fail("Couldn't name the session from its prompt", cx);

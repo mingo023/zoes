@@ -269,6 +269,7 @@ impl Agents {
             | Event::Commands { .. }
             | Event::Skills { .. }
             | Event::Btw { .. }
+            | Event::Suggestion { .. }
             | Event::RemoteControl { .. }
             | Event::Mcp { .. }
             | Event::McpActFailed { .. }
