@@ -351,6 +351,7 @@ func serve(sock, handed string) error {
 	d.OnPrompt = l.Prompted
 	if settings.ResumeAgents() {
 		d.Resume = l.ResumeCmd
+		d.AgentEnv = func(provider string, env []string) []string { return launch.BoatEnv(env, provider) }
 	}
 	d.AgentTab = l.AgentTab
 	d.OnRestore = func(id string, ok bool, ms int64, outcome, reason string) {
@@ -418,7 +419,7 @@ func serve(sock, handed string) error {
 	lan.Handler = ws
 	ws.LAN = lan.Bound
 	ws.Pin = lanPin
-	ws.Boat = &wsserver.Boat{Store: boat.NewStore(db), API: boatAPI()}
+	ws.Boat = wsserver.NewBoat(boat.NewStore(db), boatAPI(), boatOAuth())
 	if hm := openHosts(ctx, db, home, d.LoginEnv, ws.MacName, mirror{o}, ws.Boat.Client); hm != nil {
 		ws.Hosts = &wsserver.Hosts{Manager: hm}
 		o.host.Hosts, o.host.Envs = hm, environments{hm, o.host.Registry}

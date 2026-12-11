@@ -209,9 +209,14 @@ extension ClientMessage {
         public init(hostId: String) { self.hostId = hostId }
     }
 
-    public struct BoatConnect: Codable, Hashable, Sendable {
-        public var key: String
-        public init(key: String) { self.key = key }
+    /// `provider` is claude or codex.
+    public struct HostAgentLogin: Codable, Hashable, Sendable {
+        public var hostId: String
+        public var provider: String
+        public init(hostId: String, provider: String) {
+            self.hostId = hostId
+            self.provider = provider
+        }
     }
 
     /// `size` is small, default, large or xlarge; the bigger two need a bigger Boat plan.
@@ -254,14 +259,51 @@ extension ClientMessage {
     }
 }
 
-/// `boat.account`: the Boat account; `plan` and `balance` (dollars) are set while connected.
+/// `boat.account`: the Boat account; `plan`, `balance` (dollars) and `account` (its name) are set while connected,
+/// and `trial` is Boat's free trial.
 public struct BoatAccount: Codable, Hashable, Sendable {
     public var connected: Bool
     public var plan: String?
     public var balance: Double?
-    public init(connected: Bool, plan: String? = nil, balance: Double? = nil) {
+    public var account: String?
+    public var trial: Bool?
+    public init(connected: Bool, plan: String? = nil, balance: Double? = nil, account: String? = nil, trial: Bool? = nil) {
         self.connected = connected
         self.plan = plan
         self.balance = balance
+        self.account = account
+        self.trial = trial
+    }
+}
+
+/// `boat.signin`: the address to open in a browser to sign in with Boat.
+public struct BoatSignin: Codable, Hashable, Sendable {
+    public var url: String
+    public init(url: String) { self.url = url }
+}
+
+/// `host.agent_login`: the address that signs the provider in on the host.
+public struct HostAgentLoginLink: Codable, Hashable, Sendable {
+    public var hostId: String
+    public var provider: String
+    public var url: String
+    public init(hostId: String, provider: String, url: String) {
+        self.hostId = hostId
+        self.provider = provider
+        self.url = url
+    }
+}
+
+/// `host.agent_login.done`: the login on a host ended; `message` says why when it didn't work.
+public struct HostAgentLoginDone: Codable, Hashable, Sendable {
+    public var hostId: String
+    public var provider: String
+    public var ok: Bool
+    public var message: String?
+    public init(hostId: String, provider: String, ok: Bool, message: String? = nil) {
+        self.hostId = hostId
+        self.provider = provider
+        self.ok = ok
+        self.message = message
     }
 }

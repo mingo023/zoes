@@ -18,7 +18,7 @@ import (
 )
 
 var (
-	ErrNoBoat  = errors.New("Connect your Boat account first")
+	ErrNoBoat  = errors.New("Sign in with Boat first")
 	ErrNotBoat = errors.New("That host isn't a Boat machine")
 )
 
@@ -65,6 +65,7 @@ func (m *Manager) CreateBoat(ctx context.Context, name, size string, progress fu
 	m.hosts = list
 	m.links[h.ID] = Link{State: StateWaking}
 	m.awake[h.ID] = true
+	m.creating[h.ID] = true
 	m.notify()
 	m.mu.Unlock()
 	m.boatKey(ctx, h.ID)
@@ -79,6 +80,11 @@ func (m *Manager) CreateBoat(ctx context.Context, name, size string, progress fu
 // installWhenReachable waits for ssh to reach the new machine and find no pocketd, then leaves boat.json there and
 // installs pocketd.
 func (m *Manager) installWhenReachable(id string, on func(Progress)) {
+	defer func() {
+		m.mu.Lock()
+		delete(m.creating, id)
+		m.mu.Unlock()
+	}()
 	deadline := time.After(installWithin)
 	for {
 		changed := m.Changed()
@@ -90,7 +96,10 @@ func (m *Manager) installWhenReachable(id string, on func(Progress)) {
 		case !ok || link.State == StateOnline:
 			return
 		case link.Failure == FailNotRunning:
-			if err := m.Install(id, false, "", on); err != nil {
+			m.mu.Lock()
+			dist := m.dist
+			m.mu.Unlock()
+			if err := m.Install(id, false, dist, on); err != nil {
 				on(Progress{Kind: ProgressError, Text: message(err, h.Name)})
 			}
 			return
@@ -101,6 +110,26 @@ func (m *Manager) installWhenReachable(id string, on func(Progress)) {
 			on(Progress{Kind: ProgressError, Text: h.Name + " didn't start in time. Try again from its menu."})
 			return
 		}
+	}
+}
+
+// UseDist says where a dev build's pocketd archives are, for the installs on Boat machines pocketd starts itself.
+func (m *Manager) UseDist(dir string) {
+	if dir == "" {
+		return
+	}
+	m.mu.Lock()
+	m.dist = dir
+	m.mu.Unlock()
+}
+
+// reinstallBoat puts pocketd back on a Boat machine found without it, unless its create or another install will.
+func (m *Manager) reinstallBoat(id string) {
+	m.mu.Lock()
+	skip, dist := m.creating[id] || m.installs[id], m.dist
+	m.mu.Unlock()
+	if !skip {
+		m.Install(id, false, dist, func(Progress) {})
 	}
 }
 

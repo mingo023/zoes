@@ -250,6 +250,9 @@ func (s *supervisor) connect(ctx context.Context, tunnel int, backoff *Backoff) 
 		windows = true
 	}
 	if !found.Running {
+		if h.Boat != "" {
+			m.reinstallBoat(s.id)
+		}
 		return endFailed, FailNotRunning
 	}
 	local := m.paths.Socket(s.id)

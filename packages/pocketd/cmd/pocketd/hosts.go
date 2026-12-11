@@ -39,6 +39,9 @@ func boatAPI() string {
 	return boat.DefaultBase
 }
 
+// boatOAuth is Boat's OAuth endpoints, or ZOES_BOAT_OAUTH's, which tests point at a fake.
+func boatOAuth() boat.OAuth { return boat.NewOAuth(os.Getenv("ZOES_BOAT_OAUTH")) }
+
 // mirror keeps the sessions this Mac started on its hosts in the orchestrator's store, as its sink keeps local ones.
 type mirror struct{ o *orchestrator }
 

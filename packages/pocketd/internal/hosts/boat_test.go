@@ -59,7 +59,7 @@ echo 'ssh-ed25519 AAAATEST anywhere' > "$2.pub"
 	}
 	srv := boattest.New("boat_k")
 	t.Cleanup(srv.Close)
-	c := boat.New(srv.URL+"/api/v1", "boat_k")
+	c := boat.New(srv.URL+"/api/v1", boat.Static("boat_k"))
 	signedOut := new(atomic.Bool)
 	m.Boat = func() *boat.Client {
 		if signedOut.Load() {

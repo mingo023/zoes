@@ -1,4 +1,4 @@
-// Package boat is a client for Boat's sandbox API (https://docs.boat.dev), with the user's own API key.
+// Package boat is a client for Boat's sandbox API (https://docs.boat.dev), signed in with Boat's OAuth.
 package boat
 
 import (
@@ -14,7 +14,6 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-	"time"
 )
 
 const DefaultBase = "https://boat.dev/api/v1"
@@ -45,7 +44,7 @@ func fold(s string) State {
 	return Starting
 }
 
-// codePattern is the shape of a Boat error code; anything else is dropped, so a body echoing the key never reaches a log.
+// codePattern is the shape of a Boat error code; anything else is dropped, so a body echoing a token never reaches a log.
 var codePattern = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9_]{0,63}$`)
 
 // Error is an answer the client doesn't act on, holding Boat's error code and never its body.
@@ -75,22 +74,27 @@ func NotReady(err error) bool {
 	return false
 }
 
-// Unauthorized is a key Boat refused.
+// Unauthorized is a login Boat refused, or no login.
 func Unauthorized(err error) bool {
 	var e *Error
-	return errors.As(err, &e) && (e.Status == http.StatusUnauthorized || e.Status == http.StatusForbidden && e.Code == "invalid_api_key")
+	return errors.Is(err, ErrSignedOut) || errors.As(err, &e) && e.Status == http.StatusUnauthorized
+}
+
+// Forbidden is a call Boat refused for the login's scope.
+func Forbidden(err error) bool {
+	var e *Error
+	return errors.As(err, &e) && e.Status == http.StatusForbidden
 }
 
 type Client struct {
-	Base string
-	Key  string
-	HTTP *http.Client
+	Base   string
+	Tokens TokenSource
+	HTTP   *http.Client
 }
 
-// New refuses redirects, which would replay the key at another host.
-func New(base, key string) *Client {
-	hc := &http.Client{Timeout: 30 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	return &Client{Base: strings.TrimRight(base, "/"), Key: key, HTTP: hc}
+// New refuses redirects, which would replay the token at another host.
+func New(base string, tokens TokenSource) *Client {
+	return &Client{Base: strings.TrimRight(base, "/"), Tokens: tokens, HTTP: noRedirects()}
 }
 
 type Sandbox struct {
@@ -127,22 +131,51 @@ func (a Access) Address() (host string, port int, err error) {
 	return h, n, nil
 }
 
-// Account is what the key's account has left, for the settings line.
+// Account is what the signed-in account has left, for the settings line.
 type Account struct {
-	Plan   string `json:"sandboxPlanKey"`
-	Wallet struct {
+	Plan string `json:"sandboxPlanKey"`
+	// Wallet is null on an account with no wallet to run out of.
+	Wallet *struct {
 		Balance float64 `json:"balanceDollars"`
 	} `json:"wallet"`
+	BillingStatus string `json:"billingStatus"`
+	AccessTier    string `json:"accessTier"`
 }
 
-// Account checks the key, and reads its plan and wallet.
+// Balance is the wallet's dollars, or nil when there is no wallet.
+func (a Account) Balance() *float64 {
+	if a.Wallet == nil {
+		return nil
+	}
+	return &a.Wallet.Balance
+}
+
+// Trial is Boat's free trial: the plan is still "trial", or billing says it is under way.
+func (a Account) Trial() bool {
+	return strings.Contains(strings.ToLower(a.Plan), "trial") || a.AccessTier == "trial" || a.BillingStatus == "trialing"
+}
+
+// Account reads the plan and wallet.
 func (c *Client) Account(ctx context.Context) (Account, error) {
 	var out Account
 	err := c.do(ctx, "GET", "/limits", nil, nil, &out)
 	return out, err
 }
 
-// Create starts a sandbox named name that never stops on its own: its pocketd stops it when idle.
+// Name is how the account is called: its login, else its display name, else its email. Needs the account.read scope.
+func (c *Client) Name(ctx context.Context) (string, error) {
+	var raw json.RawMessage
+	if err := c.do(ctx, "GET", "/me", nil, nil, &raw); err != nil {
+		return "", err
+	}
+	return parseAccount(raw), nil
+}
+
+// TrialTTL is the longest auto-stop Boat allows during its free trial, in seconds.
+const TrialTTL = 7200
+
+// Create starts a sandbox named name that never stops on its own: its pocketd stops it when idle. A trial account
+// can't turn auto-stop off, so there the sandbox stops TrialTTL after each start, busy or not.
 func (c *Client) Create(ctx context.Context, name, size string) (Sandbox, error) {
 	body := map[string]any{"name": name, "ttlSeconds": nil, "labels": map[string]string{Label: "1"}}
 	if size != "" {
@@ -152,13 +185,20 @@ func (c *Client) Create(ctx context.Context, name, size string) (Sandbox, error)
 		Sandbox Sandbox `json:"sandbox"`
 	}
 	err := c.do(ctx, "POST", "/sandboxes", body, nil, &out)
+	var e *Error
+	if errors.As(err, &e) && e.Code == "trial_auto_stop_required" {
+		body["ttlSeconds"] = TrialTTL
+		err = c.do(ctx, "POST", "/sandboxes", body, nil, &out)
+	}
 	return out.Sandbox, err
 }
 
 func (c *Client) Get(ctx context.Context, id string) (Sandbox, error) {
-	var out Sandbox
+	var out struct {
+		Sandbox Sandbox `json:"sandbox"`
+	}
 	err := c.do(ctx, "GET", "/sandboxes/"+url.PathEscape(id), nil, nil, &out)
-	return out, err
+	return out.Sandbox, err
 }
 
 // Authorize lets key, an OpenSSH public key, sign in to the sandbox, and says how to reach it. The host key changes on
@@ -203,7 +243,11 @@ func (c *Client) do(ctx context.Context, method, path string, in any, headers ma
 	if in != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	req.Header.Set("Authorization", "Bearer "+c.Key)
+	token, err := c.Tokens.Token(ctx)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
 	for k, v := range headers {
 		req.Header.Set(k, v)
 	}

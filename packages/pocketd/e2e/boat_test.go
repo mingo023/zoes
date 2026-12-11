@@ -3,6 +3,7 @@
 package e2e
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -10,8 +11,22 @@ import (
 	"pocketd/internal/proto"
 )
 
-func boatAPI(url string) func(*Harness) {
-	return func(h *Harness) { h.Env = append(h.Env, "ZOES_BOAT_API="+url+"/api/v1") }
+func boatAPI(srv *boattest.Server) func(*Harness) {
+	return func(h *Harness) {
+		h.Env = append(h.Env, "ZOES_BOAT_API="+srv.APIBase(), "ZOES_BOAT_OAUTH="+srv.OAuthBase(), "ZOES_BOAT_CLIENT_ID="+boattest.ClientID)
+	}
+}
+
+// secrets are the shapes of what Boat hands out in sign-in: its code and tokens, which no frame or log may hold.
+var secrets = []string{"code_1", "boat_at_", "boatrt_", "code_verifier"}
+
+func leaks(text string) string {
+	for _, s := range secrets {
+		if strings.Contains(text, s) {
+			return s
+		}
+	}
+	return ""
 }
 
 // raw is the answer to request id as sent, kept in seen.
@@ -23,31 +38,40 @@ func raw(p *Phone, id string, seen *[]string) string {
 	}).Raw
 }
 
-func TestABoatMachineIsMadeLinkedSleptWokenAndDeletedWithoutItsKeyLeaking(t *testing.T) {
-	const key, wrong = "boat_live_7f3a9c1e", "boat_live_wrong_51d0"
-	srv := boattest.New(key)
+func TestABoatMachineIsMadeLinkedSleptWokenAndDeletedAfterSigningInWithoutATokenLeaking(t *testing.T) {
+	srv := boattest.New("boat_unused")
 	t.Cleanup(srv.Close)
 	host := Start(t, asHost)
-	mac := Start(t, fakeSSH, boatAPI(srv.URL))
+	mac := Start(t, fakeSSH, boatAPI(srv))
 	reach(t, mac, host)
 	owner := mac.Owner(proto.CapHosts, proto.CapBoat)
 	var seen []string
 
 	owner.Send(map[string]any{"type": "boat.status", "id": "status"})
 	if f := raw(owner, "status", &seen); !strings.Contains(f, `"connected":false`) {
-		t.Fatalf("before a key: %s", f)
+		t.Fatalf("before signing in: %s", f)
 	}
 	owner.Send(map[string]any{"type": "boat.create", "id": "early", "name": "cloud-1"})
 	if f := answer(owner, "early", &seen); f.Code != proto.CodeNoBoat {
 		t.Fatalf("a machine before an account: %+v", f)
 	}
-	owner.Send(map[string]any{"type": "boat.connect", "id": "wrong", "key": wrong})
-	if f := answer(owner, "wrong", &seen); f.Code != proto.CodeBoatKey {
-		t.Fatalf("a wrong key: %+v", f)
+
+	owner.Send(map[string]any{"type": "boat.signin", "id": "signin"})
+	var link struct{ URL string }
+	if err := json.Unmarshal([]byte(raw(owner, "signin", &seen)), &link); err != nil || link.URL == "" {
+		t.Fatalf("the sign-in link: %q %v", link.URL, err)
 	}
-	owner.Send(map[string]any{"type": "boat.connect", "id": "right", "key": key})
-	if f := raw(owner, "right", &seen); !strings.Contains(f, `"connected":true`) {
-		t.Fatalf("the right key: %s", f)
+	if status, body, err := srv.Browse(link.URL); err != nil || status != 200 || !strings.Contains(body, "go back to Zoes") {
+		t.Fatalf("the browser's page: %d %q %v", status, body, err)
+	}
+	pushed := owner.WaitFor("the signed-in account", func(m Message) bool {
+		seen = append(seen, m.Raw)
+		return m.Type == "boat.account" && m.ID == ""
+	}).Raw
+	for _, want := range []string{`"connected":true`, `"plan":"plan_20"`, `"account":"zoes-tester"`} {
+		if !strings.Contains(pushed, want) {
+			t.Fatalf("the account push lacks %s: %s", want, pushed)
+		}
 	}
 
 	owner.Send(map[string]any{"type": "boat.create", "id": "make", "name": "cloud-1"})
@@ -78,14 +102,40 @@ func TestABoatMachineIsMadeLinkedSleptWokenAndDeletedWithoutItsKeyLeaking(t *tes
 		t.Fatal("the sandbox outlives its host")
 	}
 
+	owner.Send(map[string]any{"type": "boat.disconnect", "id": "out"})
+	if f := raw(owner, "out", &seen); !strings.Contains(f, `"connected":false`) {
+		t.Fatalf("after disconnecting: %s", f)
+	}
+	if !srv.Revoked() {
+		t.Fatal("disconnecting leaves the login alive at Boat")
+	}
+
 	for _, raw := range seen {
-		if strings.Contains(raw, key) || strings.Contains(raw, wrong) {
-			t.Errorf("a frame holds a key: %s", raw)
+		if s := leaks(raw); s != "" {
+			t.Errorf("a frame holds %s: %s", s, raw)
 		}
 	}
 	// Stopped first, so the log is read once pocketd has written its last line.
 	mac.Shutdown()
-	if out := mac.log.String(); strings.Contains(out, key) || strings.Contains(out, wrong) {
-		t.Errorf("pocketd's output holds a key: %s", out)
+	if s := leaks(mac.log.String()); s != "" {
+		t.Errorf("pocketd's output holds %s: %s", s, mac.log.String())
+	}
+}
+
+func TestSigningInWithBoatFailsPlainlyWhenTheUserSaysNo(t *testing.T) {
+	srv := boattest.New("boat_unused")
+	t.Cleanup(srv.Close)
+	srv.Deny = true
+	mac := Start(t, boatAPI(srv))
+	owner := mac.Owner(proto.CapHosts, proto.CapBoat)
+	owner.Send(map[string]any{"type": "boat.signin", "id": "signin"})
+	var link struct{ URL string }
+	json.Unmarshal([]byte(raw(owner, "signin", new([]string))), &link)
+	if _, _, err := srv.Browse(link.URL); err != nil {
+		t.Fatal(err)
+	}
+	refusal := owner.WaitFor("the refusal", func(m Message) bool { return m.Type == "error" && m.ID == "signin" }).Raw
+	if !strings.Contains(refusal, proto.CodeBoatSignin) || strings.Contains(refusal, "access_denied") {
+		t.Fatalf("refused in the browser: %s", refusal)
 	}
 }

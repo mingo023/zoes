@@ -53,6 +53,10 @@ type Manager struct {
 	links    map[string]Link
 	sups     map[string]*supervisor
 	installs map[string]bool
+	// dist is where a dev build's pocketd archives are, as the desktop last said; installs pocketd starts by itself use it.
+	dist string
+	// creating holds Boat hosts whose create still waits to install, which then owns that install.
+	creating map[string]bool
 	// work is what runs ssh to each host: its installs and sign-ins, and its removal until the tunnel is down.
 	work    map[string]*work
 	changed chan struct{}
@@ -65,6 +69,8 @@ type Manager struct {
 	// awake is the Boat hosts asked to wake, until their sandbox runs.
 	awake    map[string]bool
 	boatPoll time.Duration
+	// logins is each host's vendor sign-in under way.
+	logins map[string]*login
 }
 
 func Open(db *sql.DB, paths Paths, env func() []string, version, name string) (*Manager, error) {
@@ -73,8 +79,8 @@ func Open(db *sql.DB, paths Paths, env func() []string, version, name string) (*
 		return nil, err
 	}
 	m := &Manager{db: db, paths: paths, env: env, version: version, name: name, hosts: saved,
-		links: map[string]Link{}, sups: map[string]*supervisor{}, installs: map[string]bool{}, work: map[string]*work{}, changed: make(chan struct{}),
-		remotes: map[string]*remote{}, last: map[string]*remote{}, summaries: map[string]proto.AgentSummary{}, refusals: map[string]*refusal{}, awake: map[string]bool{}, boatPoll: 3 * time.Second}
+		links: map[string]Link{}, sups: map[string]*supervisor{}, installs: map[string]bool{}, creating: map[string]bool{}, work: map[string]*work{}, changed: make(chan struct{}),
+		remotes: map[string]*remote{}, last: map[string]*remote{}, summaries: map[string]proto.AgentSummary{}, refusals: map[string]*refusal{}, awake: map[string]bool{}, boatPoll: 3 * time.Second, logins: map[string]*login{}}
 	for _, h := range saved {
 		m.links[h.ID] = Link{State: StateConnecting}
 	}
@@ -365,6 +371,9 @@ func (m *Manager) Install(id string, update bool, archiveDir string, on func(Pro
 	m.mu.Lock()
 	h, ok := m.hostLocked(id)
 	busy := m.installs[id]
+	if archiveDir != "" {
+		m.dist = archiveDir
+	}
 	var ctx context.Context
 	var done func()
 	if ok && !busy {

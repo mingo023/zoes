@@ -738,7 +738,7 @@ func (c *conn) dispatch(m proto.ClientMessage) error {
 		return nil
 	case "host.list", "host.add", "host.edit", "host.remove", "host.retry", "host.install", "host.sign_in":
 		return c.host(m)
-	case "boat.status", "boat.connect", "boat.disconnect", "boat.create", "host.wake", "host.sleep":
+	case "boat.status", "boat.signin", "boat.signin.cancel", "boat.disconnect", "boat.create", "host.wake", "host.sleep", "host.agent_login", "host.agent_login.cancel":
 		return c.boatVerb(m)
 	case "cloud.status", "cloud.login", "cloud.cancel", "cloud.logout", "cloud.machines", "cloud.route", "cloud.deleteAccount", "cloud.devices", "cloud.revoke", "cloud.token":
 		return c.cloudVerb(m)

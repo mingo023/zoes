@@ -16,7 +16,7 @@ func client(t *testing.T) (*boat.Client, *boattest.Server) {
 	t.Helper()
 	srv := boattest.New("boat_good")
 	t.Cleanup(srv.Close)
-	return boat.New(srv.URL+"/api/v1", "boat_good"), srv
+	return boat.New(srv.URL+"/api/v1", boat.Static("boat_good")), srv
 }
 
 func TestASandboxGoesFromCreatedToStoppedToRunningToGone(t *testing.T) {
@@ -49,6 +49,18 @@ func TestASandboxGoesFromCreatedToStoppedToRunningToGone(t *testing.T) {
 	}
 }
 
+func TestATrialAccountGetsASandboxThatStopsWithinTwoHours(t *testing.T) {
+	c, srv := client(t)
+	srv.Trial = true
+	sb, err := c.Create(context.Background(), "a", "")
+	if err != nil || sb.ID == "" {
+		t.Fatalf("create = %+v, %v", sb, err)
+	}
+	if len(srv.TTLs) != 1 || srv.TTLs[0] != float64(boat.TrialTTL) {
+		t.Fatalf("ttls = %v", srv.TTLs)
+	}
+}
+
 func TestAStoppedSandboxRefusesAKeyAsNotReady(t *testing.T) {
 	c, srv := client(t)
 	ctx := context.Background()
@@ -70,7 +82,7 @@ func TestAStoppedSandboxRefusesAKeyAsNotReady(t *testing.T) {
 
 func TestAWrongKeyIsUnauthorized(t *testing.T) {
 	_, srv := client(t)
-	_, err := boat.New(srv.URL+"/api/v1", "boat_bad").Account(context.Background())
+	_, err := boat.New(srv.URL+"/api/v1", boat.Static("boat_bad")).Account(context.Background())
 	if !boat.Unauthorized(err) {
 		t.Fatalf("err = %v", err)
 	}
@@ -90,7 +102,7 @@ func TestAnErrorKeepsTheCodeButNeverTheBody(t *testing.T) {
 		w.Write([]byte(`{"code":"Bearer boat_secret leaked","message":"boat_secret"}`))
 	}))
 	defer srv.Close()
-	_, err := boat.New(srv.URL, "boat_secret").Get(context.Background(), "bx_1")
+	_, err := boat.New(srv.URL, boat.Static("boat_secret")).Get(context.Background(), "bx_1")
 	var e *boat.Error
 	if !errors.As(err, &e) || e.Code != "" || strings.Contains(err.Error(), "secret") {
 		t.Fatalf("err = %v", err)
