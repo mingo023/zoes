@@ -2,6 +2,7 @@
 package boattest
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -21,11 +22,13 @@ type Server struct {
 	Key string
 	// Access is what sshkey answers, with the sandbox's id put into HostKey.
 	IP, Endpoint, User string
-	mu                 sync.Mutex
-	sandboxes          map[string]*Sandbox
-	order              []string
-	Calls              []string
-	pending            bool
+	// HostKey replaces the host key Authorize reports when set.
+	HostKey   string
+	mu        sync.Mutex
+	sandboxes map[string]*Sandbox
+	order     []string
+	Calls     []string
+	pending   bool
 }
 
 func New(key string) *Server {
@@ -151,7 +154,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 			}
 			key, _ := in["key"].(string)
 			b.Keys = append(b.Keys, key)
-			reply(w, 200, map[string]any{"success": true, "machineIp": s.IP, "sshUser": s.User, "sshEndpoint": nilIfEmpty(s.Endpoint), "hostKey": "ssh-ed25519 HOSTKEY" + b.ID})
+			reply(w, 200, map[string]any{"success": true, "machineIp": s.IP, "sshUser": s.User, "sshEndpoint": nilIfEmpty(s.Endpoint), "hostKey": cmp.Or(s.HostKey, "ssh-ed25519 HOSTKEY"+b.ID)})
 		case r.Method == "POST" && parts[2] == "stop":
 			b.State = "archived"
 			reply(w, 202, map[string]any{"id": b.ID, "status": "archiving"})

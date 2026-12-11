@@ -97,8 +97,9 @@ func (c *conn) host(m proto.ClientMessage) error {
 	case m.Type == "host.sign_in":
 		go func() { c.hostReply(m, hs.SignIn(m.HostID, m.Password)) }()
 		return nil
-	case m.Type == "host.remove" && m.Uninstall:
-		go func() { c.hostReply(m, hs.Remove(m.HostID, true)) }()
+	case m.Type == "host.remove":
+		// Removing a Boat host deletes its sandbox, a call to Boat the conn's reader mustn't wait on.
+		go func() { c.hostReply(m, hs.Remove(m.HostID, m.Uninstall)) }()
 		return nil
 	case m.Type == "host.add":
 		c.hosts.mu.Lock()
@@ -125,8 +126,6 @@ func (c *conn) host(m proto.ClientMessage) error {
 	defer c.hosts.mu.Unlock()
 	var err error
 	switch m.Type {
-	case "host.remove":
-		err = hs.Remove(m.HostID, false)
 	case "host.retry":
 		err = hs.Retry(m.HostID)
 	case "host.install":

@@ -238,7 +238,11 @@ impl Settings {
         };
         let target = Target { id: h.id.clone(), name: shown.clone(), windows: h.windows };
         let boat = h.boat.is_some();
-        let items = if boat { boat_items(&target, link) } else { self.host_items(&h, &target, &facts) };
+        let items = if boat {
+            boat_fixes(&facts).into_iter().map(|a| self.action_item(a, &target)).chain(boat_items(&target, link)).collect()
+        } else {
+            self.host_items(&h, &target, &facts)
+        };
         let online = matches!(link, Some(Link::Online { .. }));
         // Connecting and retrying say what happens next, which beats when it was last seen.
         let trying = matches!(link, Some(Link::Connecting | Link::Waking | Link::Retrying(_)));
@@ -273,13 +277,7 @@ impl Settings {
     fn host_items(&self, h: &Host, target: &Target, facts: &Facts) -> Vec<Item> {
         let available = actions(facts);
         let primary = available.iter().copied().find(|a| *a != HostAction::Reconnect).unwrap_or(HostAction::Install);
-        let mut items: Vec<Item> = [primary, HostAction::Reconnect]
-            .into_iter()
-            .map(|a| {
-                let t = target.clone();
-                Item::new(a.label(), move |this, cx| this.run_host_action(a, &t, cx)).enabled(available.contains(&a))
-            })
-            .collect();
+        let mut items: Vec<Item> = [primary, HostAction::Reconnect].into_iter().map(|a| self.action_item(a, target).enabled(available.contains(&a))).collect();
         // A change reconnects the host, which would cut an install under way.
         let id = h.id.clone();
         items.push(Item::new("Edit", move |_, cx| cx.emit(SettingsEvent::Hosts(HostsAct::OpenEdit(id.clone())))).enabled(!facts.installing));
@@ -294,6 +292,11 @@ impl Settings {
                 .danger(),
         );
         items
+    }
+
+    fn action_item(&self, a: HostAction, target: &Target) -> Item {
+        let t = target.clone();
+        Item::new(a.label(), move |this, cx| this.run_host_action(a, &t, cx))
     }
 
     fn run_host_action(&mut self, action: HostAction, t: &Target, cx: &mut Context<Self>) {
@@ -421,7 +424,13 @@ impl Settings {
     }
 }
 
-/// A Boat machine's ⋯: Open while online, Wake while asleep, Sleep while online, and Delete.
+/// What a Boat machine whose pocketd won't come up offers before its own items, so a stuck one isn't left running.
+fn boat_fixes(f: &Facts) -> Vec<HostAction> {
+    let failing = matches!(f.link, Some(Link::Retrying(_) | Link::Failed(_)));
+    actions(f).into_iter().filter(|a| matches!(a, HostAction::Install | HostAction::Update) || (*a == HostAction::Reconnect && failing)).collect()
+}
+
+/// A Boat machine's ⋯: Open while online, Wake while asleep, Sleep unless asleep or waking, and Delete.
 fn boat_items(t: &Target, link: Option<&Link>) -> Vec<Item> {
     let online = matches!(link, Some(Link::Online { .. }));
     let id = t.id.clone();
@@ -435,7 +444,8 @@ fn boat_items(t: &Target, link: Option<&Link>) -> Vec<Item> {
     };
     let sleep = {
         let id = id.clone();
-        Item::new("Sleep", move |_, cx| cx.emit(SettingsEvent::Hosts(HostsAct::Sleep(id.clone())))).enabled(online)
+        Item::new("Sleep", move |_, cx| cx.emit(SettingsEvent::Hosts(HostsAct::Sleep(id.clone()))))
+            .enabled(!matches!(link, None | Some(Link::Asleep | Link::Waking)))
     };
     let name = t.name.clone();
     let delete = Item::new("Delete\u{2026}", move |_, cx| cx.emit(SettingsEvent::Ask(Confirm::DeleteBoatHost { id: id.clone(), name: name.clone() }))).danger();
@@ -450,7 +460,7 @@ fn blocks(others: Vec<Other>) -> Vec<Div> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Facts, Failure, Host, HostAction, Link, actions, checklist_title, failure_message, host_line, link_line};
+    use super::{Facts, Failure, Host, HostAction, Link, actions, boat_fixes, checklist_title, failure_message, host_line, link_line};
     use agents::hosts::Progress;
     use hosts::Target;
     use hosts::checklist::Checklist;
@@ -531,5 +541,13 @@ mod tests {
     #[test]
     fn an_update_in_progress_hides_the_update() {
         assert_eq!(actions(&Facts { needs_update: true, installing: true, ..facts(Some(&online())) }), [HostAction::Open, HostAction::Reconnect]);
+    }
+
+    #[test]
+    fn a_boat_machine_without_pocketd_offers_an_install_and_a_retry_but_one_asleep_offers_neither() {
+        let stopped = Link::Retrying(Failure::NotRunning);
+        assert_eq!(boat_fixes(&facts(Some(&stopped))), [HostAction::Install, HostAction::Reconnect]);
+        assert_eq!(boat_fixes(&facts(Some(&Link::Asleep))), []);
+        assert_eq!(boat_fixes(&facts(Some(&online()))), []);
     }
 }

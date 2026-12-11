@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"pocketd/internal/boat"
@@ -135,10 +136,10 @@ func (m *Manager) woken(ctx context.Context, id string) *remote {
 	defer cancel()
 	for {
 		m.mu.Lock()
-		r, l := m.remotes[id], m.links[id]
+		r := m.remotes[id]
 		_, ok := m.hostLocked(id)
 		m.mu.Unlock()
-		if r != nil || !ok || l.State == StateFailed {
+		if r != nil || !ok {
 			return r
 		}
 		select {
@@ -256,6 +257,9 @@ func (s *supervisor) authorize(ctx context.Context, c *boat.Client, h Host) (Hos
 	addr, port, err := a.Address()
 	if err != nil {
 		return h, err
+	}
+	if a.HostKey == "" || strings.ContainsAny(a.HostKey, "\r\n") {
+		return h, errors.New("boat: bad host key")
 	}
 	known := addr
 	if port != 22 {

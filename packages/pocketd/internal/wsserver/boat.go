@@ -53,6 +53,12 @@ func (c *conn) boatAnswer(ctx context.Context, m proto.ClientMessage) any {
 		if err := b.Store.SetKey(m.Key); err != nil {
 			return proto.NewError(m.ID, err.Error())
 		}
+		// Boat hosts that failed for want of an account try again with this one.
+		for _, e := range hs.List() {
+			if e.Boat != "" {
+				hs.Retry(e.ID)
+			}
+		}
 		return b.account(ctx, m.ID)
 	case "boat.disconnect":
 		if err := b.Store.SetKey(""); err != nil {

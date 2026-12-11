@@ -11,7 +11,7 @@ import (
 )
 
 // watchIdle stops this machine through Boat's CLI once it sits idle, when it is a Boat machine; it returns what to
-// call on each keystroke, which counts as use.
+// call on each keystroke, which counts as use, as busy does.
 func watchIdle(ctx context.Context, home string, busy func() bool, env func() []string) func() {
 	cfg, ok := idlestop.Load(home)
 	if !ok {

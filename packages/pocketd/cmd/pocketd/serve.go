@@ -258,7 +258,7 @@ func serve(sock, handed string) error {
 	if err := d.WritePlugin(); err != nil {
 		return err
 	}
-	used := watchIdle(ctx, home, d.Agents.Busy, d.LoginEnv)
+	used := watchIdle(ctx, home, func() bool { return d.Agents.Busy() || d.Commanding() }, d.LoginEnv)
 	d.Terminals.OnInput = func(id string, b []byte) {
 		used()
 		d.Input(id, b)

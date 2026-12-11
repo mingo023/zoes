@@ -6,6 +6,7 @@ use crate::desktop::chrome::Screen;
 use crate::mascot::{BEAT, DOWN, Look, STILL, mascot, waiting};
 use agents::hosts::Link;
 use agents::locals::is_local;
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use std::time::Instant;
 use theme::*;
@@ -57,6 +58,8 @@ impl Desktop {
         let (reach, name) = (self.space_reach(space), self.space_name(space));
         let connecting = reach == Reach::Connecting;
         let added = self.added_name(&id);
+        // Boat picks a Boat machine's address afresh each time it wakes.
+        let boat = self.fleet.hosts.list.iter().any(|h| h.id == id && h.boat.is_some());
         let note = offline_note(self.fleet.hosts.links.get(&id), &added);
         let command = format!("ssh {added}");
         let code = HighlightStyle { color: Some(TEXT_2.into()), background_color: Some(FILL_2.into()), ..Default::default() };
@@ -116,7 +119,7 @@ impl Desktop {
                     .text_color(TEXT_3)
                     .child(StyledText::new(note).with_highlights(code)),
             )
-            .child(div().mt(px(14.)).flex().gap(px(6.)).child(reconnect).child(edit));
+            .child(div().mt(px(14.)).flex().gap(px(6.)).child(reconnect).when(!boat, |d| d.child(edit)));
         div().flex_1().flex().flex_col().child(self.page_bar(vec![name], Vec::new(), div(), cx)).child(body)
     }
 }

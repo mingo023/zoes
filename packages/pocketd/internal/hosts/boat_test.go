@@ -258,3 +258,14 @@ func TestAMessageToAnAsleepBoatMachineFailsAtOnceWithoutAnAccount(t *testing.T) 
 		t.Fatal("want Offline at once")
 	}
 }
+
+func TestAHostKeyWithANewlineIsNeverPinned(t *testing.T) {
+	r := newBoatRig(t)
+	r.srv.HostKey = "ssh-ed25519 OK\n@cert-authority * ssh-ed25519 EVIL"
+	e := r.create(t)
+	eventually(t, "the wake to fail", func() bool { s := r.link(e.ID).State; return s == StateFailed || s == StateRetrying })
+	known, _ := os.ReadFile(r.m.paths.KnownHosts(e.ID))
+	if strings.Contains(string(known), "cert-authority") {
+		t.Fatalf("known_hosts = %q", known)
+	}
+}
