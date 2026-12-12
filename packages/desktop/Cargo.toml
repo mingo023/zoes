@@ -166,8 +166,9 @@ gpui-base = { path = "vendor/gpui-base" }
 gpui-fast-wgpu = { path = "vendor/gpui-fast-wgpu" }
 
 # macOS's default "unpacked" leaves every build's .o files in target/debug/deps, which Cargo never removes.
+# No debug info: with it, "packed" runs dsymutil after every link, 73s for pocket-desktop alone.
 [profile.dev]
-debug = "line-tables-only"
+debug = false
 split-debuginfo = "packed"
 
 [profile.dev.package."*"]
