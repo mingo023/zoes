@@ -245,9 +245,14 @@ impl Terminals {
     }
 
     /// A pane's first size goes out at once so it starts at the right width; later ones wait, so a window drag reflows the program once.
+    /// The size `id` took, or is about to.
+    pub(crate) fn size(&self, id: &str) -> Option<(u16, u16)> {
+        self.pending.get(id).or(self.sized.get(id)).copied()
+    }
+
     pub(crate) fn fit(&mut self, id: &str, cols: u16, rows: u16) -> Fit {
         let size = (cols, rows);
-        if self.pending.get(id).or(self.sized.get(id)) == Some(&size) {
+        if self.size(id) == Some(size) {
             return Fit::Same;
         }
         if !self.sized.contains_key(id) {
@@ -909,6 +914,21 @@ mod tests {
         assert_eq!((t.fit("a", 90, 24), t.fit("a", 100, 24), t.fit("a", 100, 24)), (Fit::Later, Fit::Later, Fit::Same));
         assert_eq!(t.settled(), vec![("a".to_string(), 100, 24)]);
         assert_eq!(t.settled(), vec![]);
+    }
+
+    #[test]
+    fn a_terminal_size_is_the_one_waiting_to_go_out_else_the_one_sent() {
+        let mut t = Terminals::new(Default::default());
+        t.listed(vec![info("a")]);
+        assert_eq!(t.size("a"), None);
+        t.fit("a", 80, 24);
+        assert_eq!(t.size("a"), Some((80, 24)));
+        t.fit("a", 90, 24);
+        assert_eq!(t.size("a"), Some((90, 24)));
+        t.settled();
+        assert_eq!(t.size("a"), Some((90, 24)));
+        t.close("a");
+        assert_eq!(t.size("a"), None);
     }
 
     #[test]

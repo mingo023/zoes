@@ -133,7 +133,9 @@ pub(crate) struct View {
     pub(super) lit: Option<timeline::Lit>,
     /// Whether the chat has shown what it opened with; text after that streams in.
     primed: bool,
-    at_top: bool,
+    at_top: Rc<Cell<bool>>,
+    /// Whether the delegated popover over the chat is open; it closes on any scroll away, so each is told then.
+    pub(crate) popover_open: Rc<Cell<bool>>,
     /// Which deliveries arrived after it did.
     arrivals: crate::delegated::Arrivals,
     links_pr: bool,
@@ -150,18 +152,34 @@ impl View {
         list.set_follow_mode(FollowMode::Tail);
         let scrolled = Rc::new(Cell::new(None));
         let wheeled = Rc::new(Cell::new(None));
+        let at_top = Rc::new(Cell::new(false));
+        let popover_open = Rc::new(Cell::new(false));
+        // Updating the view on every wheel event would make its next notify mark it, and `Desktop` that reads it, changed.
         list.set_scroll_handler({
             let scrolled = scrolled.clone();
             let wheeled = wheeled.clone();
+            let at_top = at_top.clone();
+            let popover_open = popover_open.clone();
+            let told = Cell::new(None);
             let this = cx.weak_entity();
             move |e, _, cx| {
                 scrolled.set(Some(!e.is_scrolled));
                 wheeled.set(Some(Instant::now()));
-                let (this, away, top) = (this.clone(), e.is_scrolled, e.visible_range.start == 0);
+                let away = e.is_scrolled;
+                let (mut last, mut was) = (told.get(), at_top.get());
+                let (tell, reached) = (tells_scroll(&mut last, away, popover_open.get()), reaches_top(&mut was, e.visible_range.start == 0));
+                told.set(last);
+                at_top.set(was);
+                if !tell && !reached {
+                    return;
+                }
+                let this = this.clone();
                 cx.defer(move |cx| {
-                    _ = this.update(cx, |v, cx| {
-                        cx.emit(ViewEvent::Scrolled(away));
-                        if reaches_top(&mut v.at_top, top) {
+                    _ = this.update(cx, |_, cx| {
+                        if tell {
+                            cx.emit(ViewEvent::Scrolled(away));
+                        }
+                        if reached {
                             cx.emit(ViewEvent::ReachedTop);
                         }
                     })
@@ -220,7 +238,8 @@ impl View {
             pointer,
             lit: None,
             primed: false,
-            at_top: false,
+            at_top,
+            popover_open,
             arrivals: Default::default(),
             links_pr: false,
             has_host_link: false,
@@ -443,7 +462,7 @@ impl View {
                 self.has_host_link || self.session.rows.get(changed.clone()).is_some_and(|rows| rows.iter().any(|r| matches!(r, Row::HostLink { .. })));
             self.pace(&before, Instant::now());
             // Rows added above leave the list short of its top again.
-            self.at_top = false;
+            self.at_top.set(false);
             self.list.remeasure_items(changed.clone());
             self.list.splice(range, count);
             // Rows kept above the change can show or hide as their reply settles; the list measured them as they were.
@@ -472,6 +491,11 @@ impl View {
 
 fn reaches_top(was: &mut bool, now: bool) -> bool {
     !std::mem::replace(was, now) && now
+}
+
+/// Whether a scroll leaving the list `away` from its end is news: it left or regained the end, or an open popover closes on it.
+fn tells_scroll(last: &mut Option<bool>, away: bool, popover_open: bool) -> bool {
+    last.replace(away) != Some(away) || (away && popover_open)
 }
 
 /// Starts or extends a reveal for each latest message longer than it was `before`, and forgets finished ones.
@@ -1384,7 +1408,9 @@ impl View {
 
 #[cfg(test)]
 mod tests {
-    use super::{Live, answer, code_span, content_width, easing, in_fold, live_state, notice_label, phase_live, reaches_top, shown, stream_in, took};
+    use super::{
+        Live, answer, code_span, content_width, easing, in_fold, live_state, notice_label, phase_live, reaches_top, shown, stream_in, tells_scroll, took,
+    };
     use chat::{Block, End, Message, Row, SubAgent, ToolCall, ToolKind, ToolStatus, Transcript, Turn};
     use std::collections::HashMap;
     use std::time::{Duration, Instant};
@@ -1394,6 +1420,21 @@ mod tests {
         let mut was = false;
         let got: Vec<bool> = [false, true, true, false, true].into_iter().map(|top| reaches_top(&mut was, top)).collect();
         assert_eq!(got, [false, true, false, false, true]);
+    }
+
+    #[test]
+    fn a_scroll_is_told_when_it_leaves_or_regains_the_end() {
+        let mut last = None;
+        let got: Vec<bool> = [true, true, false, false, true].into_iter().map(|away| tells_scroll(&mut last, away, false)).collect();
+        assert_eq!(got, [true, false, true, false, true]);
+    }
+
+    #[test]
+    fn a_popover_opened_while_scrolled_away_hears_the_next_scroll() {
+        let mut last = None;
+        tells_scroll(&mut last, true, false);
+        assert!(tells_scroll(&mut last, true, true));
+        assert!(tells_scroll(&mut last, true, true));
     }
 
     fn msg(text: &str, at: i64) -> Message {

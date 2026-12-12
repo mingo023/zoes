@@ -183,7 +183,7 @@ pub fn bindings() -> Vec<KeyBinding> {
         bind("cmd-i", FormatItalic, Some("Input")),
         bind("cmd-e", FormatCode, Some("Input")),
         bind("cmd-k", FormatLink, Some("Input")),
-        // macOS reports ⌘⇧[ as `{` with shift already applied (gpui-pre-macos parse_keystroke), so `cmd-shift-[` would never match.
+        // macOS reports ⌘⇧[ as `{` with shift already applied (gpui-fast-macos parse_keystroke), so `cmd-shift-[` would never match.
         bind("cmd-{", PrevTab, None),
         bind("cmd-}", NextTab, None),
         bind("cmd-shift-enter", ZoomPane, None),

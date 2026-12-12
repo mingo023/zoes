@@ -112,37 +112,63 @@ impl Message {
 
 pub(crate) enum BoardEvent {
     Changed,
+    /// A ticket was drawn before `Desktop` gathered its extras.
+    WantsExtras,
     OpenMenu(Menu),
     ToggleMenu(Menu),
     CloseMenus,
     OpenFilter(Option<FilterCat>),
-    Pick { id: String, col: Col },
+    Pick {
+        id: String,
+        col: Col,
+    },
     FocusRoot,
     Send(Message),
     Layout(Layout),
     Peek(String),
     Open(String),
-    Action { action: Action, id: String },
+    Action {
+        action: Action,
+        id: String,
+    },
     Close(Vec<String>),
     Undo(toast::Undo),
-    SetProps { ids: Vec<String>, change: PropChange },
-    Answer { request: String, decision: Decision },
+    SetProps {
+        ids: Vec<String>,
+        change: PropChange,
+    },
+    Answer {
+        request: String,
+        decision: Decision,
+    },
     Create(composer::Submit),
     Review(Vec<String>),
     LaunchModels(String),
     DetachReviewTicket(usize),
     FinishReview(bool),
-    LoadBranches { surface: Surface, folder: String },
+    LoadBranches {
+        surface: Surface,
+        folder: String,
+    },
     MovePageBack,
     SavePage,
     Comment,
     AttachCommentFiles,
-    DownloadCommentFile { ticket: String, file: i64 },
+    DownloadCommentFile {
+        ticket: String,
+        file: i64,
+    },
     PreviewCommentAttachment(std::path::PathBuf),
     SaveCommentAttachment(std::path::PathBuf),
     Detail(preview::DetailEvent),
-    OpenViewEditor { edit: views::ViewEdit, at: Point<Pixels> },
-    SaveView { edit: views::ViewEdit, update: bool },
+    OpenViewEditor {
+        edit: views::ViewEdit,
+        at: Point<Pixels>,
+    },
+    SaveView {
+        edit: views::ViewEdit,
+        update: bool,
+    },
     Filtered,
     ApplyView(usize),
     RemoveView(usize),
@@ -388,11 +414,11 @@ impl Board {
         self.side.extras.get(&t.id).unwrap_or(&side::NO_EXTRA)
     }
 
-    /// Whether the ticket was asked for last frame; scrolled past what was, it asks for another.
-    fn has_extra(&self, t: &Ticket, window: &mut Window) -> bool {
+    /// Whether the ticket was asked for last frame; scrolled past what was, it asks `Desktop`, which gathers them, for another.
+    fn has_extra(&self, t: &Ticket, cx: &mut Context<Self>) -> bool {
         let found = self.side.extras.contains_key(&t.id);
         if !found {
-            window.request_animation_frame();
+            cx.emit(BoardEvent::WantsExtras);
         }
         found
     }
@@ -818,6 +844,7 @@ impl Desktop {
     pub(crate) fn on_board_event(&mut self, _: &Entity<Board>, ev: &BoardEvent, window: &mut Window, cx: &mut Context<Self>) {
         match ev {
             BoardEvent::Changed => self.board_changed(cx),
+            BoardEvent::WantsExtras => {}
             BoardEvent::Filtered => {
                 self.board_changed(cx);
                 self.aim_board_composer(cx);

@@ -17,9 +17,9 @@ impl Render for Activity {
         self.fit = row_fit(width);
         let rows = list(
             self.list.clone(),
-            cx.processor(|this, ix, window, cx| match this.entries.get(ix).copied() {
+            cx.processor(|this, ix, _, cx| match this.entries.get(ix).copied() {
                 Some(Entry::Head(col)) => this.activity_head(col, cx),
-                Some(Entry::Row(i)) => this.activity_row(i, window, cx),
+                Some(Entry::Row(i)) => this.activity_row(i, cx),
                 None => div().into_any_element(),
             }),
         )

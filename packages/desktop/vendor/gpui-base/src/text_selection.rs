@@ -2819,9 +2819,12 @@ struct PendingTextSelectionScopes(HashMap<gpui::WindowId, TextSelectionScopeId>)
 
 impl Global for PendingTextSelectionScopes {}
 
+/// Mutated through the `RefCell`, never `global_mut`: markers push and pop in
+/// every layout, prepaint and paint, and a global write would mark every view
+/// that reads it as changed.
 #[derive(Default)]
 struct TextSelectionScopeStacks(
-    HashMap<gpui::WindowId, Vec<(Option<TextSelectionScopeId>, Option<EntityId>)>>,
+    RefCell<HashMap<gpui::WindowId, Vec<(Option<TextSelectionScopeId>, Option<EntityId>)>>>,
 );
 
 #[derive(Clone, Copy)]
@@ -2836,11 +2839,8 @@ fn push_text_selection_scope(window_id: gpui::WindowId, subtree: SelectionSubtre
     if !cx.has_global::<TextSelectionScopeStacks>() {
         cx.set_global(TextSelectionScopeStacks::default());
     }
-    let stack = cx
-        .global_mut::<TextSelectionScopeStacks>()
-        .0
-        .entry(window_id)
-        .or_default();
+    let mut stacks = cx.global::<TextSelectionScopeStacks>().0.borrow_mut();
+    let stack = stacks.entry(window_id).or_default();
     let (mut scope, mut group) = stack.last().copied().unwrap_or_default();
     match subtree {
         SelectionSubtree::Scope(value) => scope = Some(value),
@@ -2850,7 +2850,7 @@ fn push_text_selection_scope(window_id: gpui::WindowId, subtree: SelectionSubtre
 }
 
 fn pop_text_selection_scope(window_id: gpui::WindowId, cx: &mut App) {
-    let stacks = &mut cx.global_mut::<TextSelectionScopeStacks>().0;
+    let mut stacks = cx.global::<TextSelectionScopeStacks>().0.borrow_mut();
     let remove_stack = stacks.get_mut(&window_id).is_some_and(|stack| {
         stack.pop();
         stack.is_empty()
@@ -2868,6 +2868,7 @@ fn current_text_selection_scope(
         .then(|| {
             cx.global::<TextSelectionScopeStacks>()
                 .0
+                .borrow()
                 .get(&window_id)
                 .and_then(|stack| stack.last().and_then(|(scope, _)| *scope))
         })
@@ -2879,6 +2880,7 @@ fn current_text_selection_group(window_id: gpui::WindowId, cx: &App) -> Option<E
         .then(|| {
             cx.global::<TextSelectionScopeStacks>()
                 .0
+                .borrow()
                 .get(&window_id)
                 .and_then(|stack| stack.last().and_then(|(_, group)| *group))
         })

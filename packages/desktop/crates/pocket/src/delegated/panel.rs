@@ -994,6 +994,9 @@ impl Desktop {
                 v.capturing = capturing;
             });
         }
+        if let Some(chat) = self.chats.views.get(agent) {
+            chat.read(cx).popover_open.set(view.read(cx).popover.open);
+        }
         Some(view)
     }
 }

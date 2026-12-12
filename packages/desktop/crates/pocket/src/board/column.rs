@@ -104,10 +104,10 @@ impl Board {
         let empty = self.columns[col as usize].is_empty().then(|| empty_hint(col.hint()));
         let cards = list(
             self.lists[col as usize].clone(),
-            cx.processor(move |this, ix, window, cx| {
+            cx.processor(move |this, ix, _, cx| {
                 let index = this.columns[col as usize].get(ix).copied();
                 if let Some(index) = index {
-                    return this.ticket_card(Slot { col, pos: ix, index }, window, cx);
+                    return this.ticket_card(Slot { col, pos: ix, index }, cx);
                 }
                 div()
                     .px(px(14.))
