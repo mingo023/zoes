@@ -3,12 +3,16 @@ use crate::metal_atlas::MetalAtlas;
 use anyhow::{Context as _, Result};
 use block2::RcBlock;
 use gpui::{
-    AtlasTextureId, Background, Bounds, ContentMask, DevicePixels, PaintSurface, Path, Point,
-    PrimitiveBatch, ScaledPixels, Scene, Size, point, size,
+    AtlasTextureId, Backdrop, Background, Bounds, ContentMask, DevicePixels, DrawOrder,
+    PaintSurface, Path, Point, PrimitiveBatch, ScaledPixels, Scene, Size, point, size,
 };
 #[cfg(any(test, feature = "bench-support", feature = "test-support"))]
 use image::RgbaImage;
-use objc2::{Message, rc::Retained, runtime::ProtocolObject};
+use objc2::{
+    Message, msg_send,
+    rc::Retained,
+    runtime::{AnyClass, AnyObject, ProtocolObject},
+};
 use objc2_core_foundation::{CFRetained, CGSize};
 use objc2_core_graphics::{CGColorSpace, kCGColorSpaceDisplayP3};
 use objc2_core_video::{
@@ -20,7 +24,8 @@ use objc2_foundation::{NSRange, NSString};
 #[cfg(target_os = "macos")]
 use objc2_metal::MTLCopyAllDevices;
 use objc2_metal::{
-    MTLBlendFactor, MTLBlendOperation, MTLBuffer, MTLClearColor, MTLCommandBuffer,
+    MTLBlendFactor, MTLBlendOperation, MTLBlitCommandEncoder, MTLBuffer, MTLClearColor,
+    MTLCommandBuffer, MTLOrigin, MTLScissorRect, MTLSize,
     MTLCommandEncoder, MTLCommandQueue, MTLCreateSystemDefaultDevice, MTLDevice, MTLDrawable,
     MTLGPUFamily, MTLLibrary, MTLLoadAction, MTLPixelFormat, MTLPrimitiveType,
     MTLRenderCommandEncoder, MTLRenderPassDescriptor, MTLRenderPipelineDescriptor,
@@ -28,7 +33,7 @@ use objc2_metal::{
     MTLTextureDescriptor, MTLTextureType, MTLTextureUsage, MTLViewport,
 };
 #[cfg(any(test, feature = "bench-support", feature = "test-support"))]
-use objc2_metal::{MTLBlitCommandEncoder, MTLOrigin, MTLRegion, MTLSize};
+use objc2_metal::MTLRegion;
 use objc2_quartz_core::{CAMetalDrawable, CAMetalLayer};
 use parking_lot::Mutex;
 
@@ -47,6 +52,10 @@ const PATH_SAMPLE_COUNT: u32 = 4;
 /// Metal requires the offset a buffer is bound at to be 256-byte aligned.
 const INSTANCE_BUFFER_ALIGNMENT: usize = 256;
 const MAX_INSTANCE_BUFFER_SIZE: usize = 256 * 1024 * 1024;
+
+// MPSImageGaussianBlur, for frosted popovers.
+#[link(name = "MetalPerformanceShaders", kind = "framework")]
+unsafe extern "C" {}
 
 pub type Context = Arc<Mutex<InstanceBufferPool>>;
 pub type Renderer = MetalRenderer;
@@ -148,6 +157,13 @@ pub struct MetalRenderer {
     monochrome_sprites_pipeline_state: Retained<ProtocolObject<dyn MTLRenderPipelineState>>,
     pub(crate) polychrome_sprites_pipeline_state: Retained<ProtocolObject<dyn MTLRenderPipelineState>>,
     surfaces_pipeline_state: Retained<ProtocolObject<dyn MTLRenderPipelineState>>,
+    backdrop_composite_pipeline_state: Retained<ProtocolObject<dyn MTLRenderPipelineState>>,
+    backdrop_kernel: Option<(f32, Retained<AnyObject>)>,
+    /// Per backdrop in the last frame, the copy of its region and its blur, reused while the size holds.
+    backdrop_scratch: Vec<(Retained<ProtocolObject<dyn MTLTexture>>, Retained<ProtocolObject<dyn MTLTexture>>)>,
+    /// The next backdrop's index into `backdrop_scratch`. Frame-wide, since clip groups draw
+    /// their child scenes' backdrops in the same frame.
+    backdrop_slot: usize,
     pub(crate) unit_vertices: Retained<ProtocolObject<dyn MTLBuffer>>,
     pub(crate) instance_buffer_pool: Arc<Mutex<InstanceBufferPool>>,
     pub(crate) sprite_atlas: Arc<MetalAtlas>,
@@ -218,10 +234,8 @@ impl MetalRenderer {
         // https://developer.apple.com/documentation/metal/managing-your-game-window-for-metal-in-macos
         layer.setOpaque(!transparent);
         layer.setMaximumDrawableCount(3);
-        // Allow texture reading for visual tests and UI automation screenshots
-        // (captures without ScreenCaptureKit). Only debug builds pay the
-        // presentation cost, even when `test-support` is compiled in.
-        #[cfg(all(feature = "test-support", debug_assertions))]
+        // Backdrop blur copies what a frame drew so far out of the drawable, which a
+        // framebuffer-only drawable can't be read for.
         layer.setFramebufferOnly(false);
         layer.setAllowsNextDrawableTimeout(false);
         layer.setNeedsDisplayOnBoundsChange(true);
@@ -400,6 +414,8 @@ impl MetalRenderer {
             MTLPixelFormat::BGRA8Unorm,
         )?;
 
+        let backdrop_composite_pipeline_state = build_backdrop_composite_pipeline_state(&device, &library)?;
+
         let command_queue = device.newCommandQueue().context("creating command queue")?;
         let supports_shared_storage = cfg!(target_os = "ios") || is_apple_gpu;
         #[expect(
@@ -437,6 +453,10 @@ impl MetalRenderer {
             monochrome_sprites_pipeline_state,
             polychrome_sprites_pipeline_state,
             surfaces_pipeline_state,
+            backdrop_composite_pipeline_state,
+            backdrop_kernel: None,
+            backdrop_scratch: Vec::new(),
+            backdrop_slot: 0,
             unit_vertices,
             instance_buffer_pool,
             sprite_atlas,
@@ -664,6 +684,7 @@ impl MetalRenderer {
             self.update_path_intermediate_textures(viewport_size)?;
         }
         crate::fast::layers::raster::rasterize_tiles(self, scene);
+        self.backdrop_slot = 0;
         let mut writer = InstanceBufferWriter::new(
             &self.device,
             &self.instance_buffer_pool,
@@ -690,6 +711,7 @@ impl MetalRenderer {
             viewport_size,
             &mut surface_textures,
         )?;
+        self.backdrop_scratch.truncate(self.backdrop_slot);
 
         let instance_buffer_pool = self.instance_buffer_pool.clone();
         let frame_resources = Cell::new(Some((writer.finish(), surface_textures)));
@@ -966,6 +988,154 @@ impl MetalRenderer {
 
         Ok(command_buffer)
     }
+
+    /// Blurs what the frame drew behind `backdrop` so far, like CSS `backdrop-filter: blur()`,
+    /// within the rounded `clips` it is drawn in. Needs no open render encoder on `texture`.
+    ///
+    /// The blur runs at full resolution: a shrunk or sparse-tap blur ghosts text under the glass.
+    /// After Monocode's `blur_backdrop` (MIT, github.com/hardbeat920/monocode).
+    pub(crate) fn draw_backdrop(
+        &mut self,
+        backdrop: &Backdrop,
+        command_buffer: &ProtocolObject<dyn MTLCommandBuffer>,
+        texture: &ProtocolObject<dyn MTLTexture>,
+        viewport_size: Size<DevicePixels>,
+        clips: &[crate::fast::rounded_clip::Clip],
+    ) -> Result<()> {
+        let viewport = [i32::from(viewport_size.width) as f32, i32::from(viewport_size.height) as f32];
+        // Blur stops where the element is clipped, as the element does.
+        let clip = backdrop.bounds.intersect(&backdrop.content_mask.bounds);
+        let (clip_left, clip_top) = (clip.origin.x.0.max(0.), clip.origin.y.0.max(0.));
+        let clip_right = (clip.origin.x.0 + clip.size.width.0).min(viewport[0]);
+        let clip_bottom = (clip.origin.y.0 + clip.size.height.0).min(viewport[1]);
+        let sigma = backdrop.blur_radius.0;
+        if clip_right <= clip_left || clip_bottom <= clip_top || sigma <= 0. || backdrop.opacity <= 0. {
+            return Ok(());
+        }
+        let slot = self.backdrop_slot;
+        self.backdrop_slot += 1;
+        // The Gaussian reaches about three sigmas, so the copy takes in that much around the bounds.
+        let bleed = (sigma * 3.).ceil() + 2.;
+        let left = (clip_left - bleed).floor().max(0.);
+        let top = (clip_top - bleed).floor().max(0.);
+        let right = (clip_right + bleed).ceil().min(viewport[0]);
+        let bottom = (clip_bottom + bleed).ceil().min(viewport[1]);
+        let region = ((right - left) as usize, (bottom - top) as usize);
+        let fits = |(original, _): &(Retained<ProtocolObject<dyn MTLTexture>>, _)| (original.width(), original.height()) == region;
+        if !self.backdrop_scratch.get(slot).is_some_and(fits) {
+            let pair = (self.backdrop_texture(region)?, self.backdrop_texture(region)?);
+            if slot < self.backdrop_scratch.len() {
+                self.backdrop_scratch[slot] = pair;
+            } else {
+                self.backdrop_scratch.push(pair);
+            }
+        }
+        let kernel = self.gaussian_kernel(sigma)?;
+        let (original, blurred) = &self.backdrop_scratch[slot];
+
+        let blit = command_buffer.blitCommandEncoder().context("creating backdrop blit encoder")?;
+        // SAFETY: The source region lies inside `texture`, and `original` is exactly its size.
+        unsafe {
+            blit.copyFromTexture_sourceSlice_sourceLevel_sourceOrigin_sourceSize_toTexture_destinationSlice_destinationLevel_destinationOrigin(
+                texture,
+                0,
+                0,
+                MTLOrigin { x: left as usize, y: top as usize, z: 0 },
+                MTLSize { width: region.0, height: region.1, depth: 1 },
+                original,
+                0,
+                0,
+                MTLOrigin { x: 0, y: 0, z: 0 },
+            );
+        }
+        blit.endEncoding();
+        // SAFETY: The kernel, command buffer and both textures are live Metal objects, and the
+        // selector is MPSUnaryImageKernel's encoding method.
+        unsafe {
+            let _: () = msg_send![
+                &*kernel,
+                encodeToCommandBuffer: (command_buffer as *const ProtocolObject<dyn MTLCommandBuffer>).cast::<AnyObject>(),
+                sourceTexture: Retained::as_ptr(original).cast::<AnyObject>(),
+                destinationTexture: Retained::as_ptr(blurred).cast::<AnyObject>()
+            ];
+        }
+
+        let radii = backdrop.corner_radii;
+        let bounds = backdrop.bounds;
+        let params = BackdropParams {
+            corner_radii: [radii.top_left.0, radii.top_right.0, radii.bottom_right.0, radii.bottom_left.0],
+            origin: [bounds.origin.x.0, bounds.origin.y.0],
+            size: [bounds.size.width.0, bounds.size.height.0],
+            viewport_size: viewport,
+            region_origin: [left, top],
+            region_size: [region.0 as f32, region.1 as f32],
+            opacity: backdrop.opacity,
+            padding: 0.,
+        };
+        let scissor = MTLScissorRect {
+            x: clip_left as usize,
+            y: clip_top as usize,
+            width: (clip_right.ceil() as usize).saturating_sub(clip_left as usize),
+            height: (clip_bottom.ceil() as usize).saturating_sub(clip_top as usize),
+        };
+        let encoder = new_command_encoder_for_texture(command_buffer, texture, viewport_size, None)?;
+        crate::fast::rounded_clip::bind(&encoder, clips, &self.device);
+        encoder.setRenderPipelineState(&self.backdrop_composite_pipeline_state);
+        encoder.setScissorRect(scissor);
+        // SAFETY: The params bytes are copied from a live value into the slot the backdrop shaders
+        // read, each texture is bound at the index the fragment function declares, and the six
+        // vertices come from `vertex_id`, needing no vertex buffer.
+        unsafe {
+            let bytes = ptr::NonNull::from(&params).cast();
+            encoder.setVertexBytes_length_atIndex(bytes, mem::size_of::<BackdropParams>(), 0);
+            encoder.setFragmentBytes_length_atIndex(bytes, mem::size_of::<BackdropParams>(), 0);
+            encoder.setFragmentTexture_atIndex(Some(blurred), 0);
+            encoder.setFragmentTexture_atIndex(Some(original), 1);
+            encoder.drawPrimitives_vertexStart_vertexCount(MTLPrimitiveType::Triangle, 0, 6);
+        }
+        encoder.endEncoding();
+        Ok(())
+    }
+
+    fn backdrop_texture(&self, (width, height): (usize, usize)) -> Result<Retained<ProtocolObject<dyn MTLTexture>>> {
+        let descriptor = MTLTextureDescriptor::new();
+        // SAFETY: Callers pass a non-empty region for a 2D texture.
+        unsafe {
+            descriptor.setWidth(width);
+            descriptor.setHeight(height);
+        }
+        descriptor.setPixelFormat(MTLPixelFormat::BGRA8Unorm);
+        descriptor.setStorageMode(MTLStorageMode::Private);
+        descriptor.setUsage(MTLTextureUsage::ShaderRead | MTLTextureUsage::ShaderWrite);
+        self.device.newTextureWithDescriptor(&descriptor).context("allocating backdrop texture")
+    }
+
+    /// The `MPSImageGaussianBlur` for `sigma` device pixels, kept while the sigma holds.
+    fn gaussian_kernel(&mut self, sigma: f32) -> Result<Retained<AnyObject>> {
+        if let Some((cached, kernel)) = &self.backdrop_kernel
+            && *cached == sigma
+        {
+            return Ok(kernel.clone());
+        }
+        let class = AnyClass::get(c"MPSImageGaussianBlur").context("finding MPSImageGaussianBlur")?;
+        // SAFETY: alloc/init returns a +1 reference that `Retained` takes over, the device is this
+        // renderer's live MTLDevice, and 1 is MPSImageEdgeModeClamp.
+        let kernel = unsafe {
+            let allocated: *mut AnyObject = msg_send![class, alloc];
+            let kernel: *mut AnyObject = msg_send![
+                allocated,
+                initWithDevice: Retained::as_ptr(&self.device).cast::<AnyObject>(),
+                sigma: sigma
+            ];
+            let kernel = Retained::from_raw(kernel).context("creating MPSImageGaussianBlur")?;
+            // The default zero edge bleeds transparent black in near the window border.
+            let _: () = msg_send![&*kernel, setEdgeMode: 1usize];
+            kernel
+        };
+        self.backdrop_kernel = Some((sigma, kernel.clone()));
+        Ok(kernel)
+    }
+
 
     pub(crate) fn draw_paths_to_intermediate(
         &self,
@@ -1579,6 +1749,72 @@ fn read_texture_to_image(texture: &ProtocolObject<dyn MTLTexture>) -> Result<Rgb
     }
 
     RgbaImage::from_raw(width, height, pixels).context("creating RGBA image from pixel data")
+}
+
+/// Mirrors `BackdropParams` in shaders.metal.
+#[repr(C)]
+struct BackdropParams {
+    corner_radii: [f32; 4],
+    origin: [f32; 2],
+    size: [f32; 2],
+    viewport_size: [f32; 2],
+    region_origin: [f32; 2],
+    region_size: [f32; 2],
+    opacity: f32,
+    padding: f32,
+}
+
+/// Splits `batch` into what draws before a backdrop at `order` and what draws after it.
+pub(crate) fn split_batch(scene: &Scene, batch: PrimitiveBatch, order: DrawOrder) -> (Option<PrimitiveBatch>, Option<PrimitiveBatch>) {
+    fn below<T>(items: &[T], order: DrawOrder, of: impl Fn(&T) -> DrawOrder) -> usize {
+        items.partition_point(|item| of(item) < order)
+    }
+    let (range, count) = match &batch {
+        PrimitiveBatch::Shadows(r) => (r.clone(), below(&scene.shadows[r.clone()], order, |p| p.order)),
+        PrimitiveBatch::Quads(r) => (r.clone(), below(&scene.quads[r.clone()], order, |p| p.order)),
+        PrimitiveBatch::Paths(r) => (r.clone(), below(&scene.paths[r.clone()], order, |p| p.order)),
+        PrimitiveBatch::Underlines(r) => (r.clone(), below(&scene.underlines[r.clone()], order, |p| p.order)),
+        PrimitiveBatch::MonochromeSprites { range, .. } => (range.clone(), below(&scene.monochrome_sprites[range.clone()], order, |p| p.order)),
+        PrimitiveBatch::SubpixelSprites { range, .. } => (range.clone(), below(&scene.subpixel_sprites[range.clone()], order, |p| p.order)),
+        PrimitiveBatch::PolychromeSprites { range, .. } => (range.clone(), below(&scene.polychrome_sprites[range.clone()], order, |p| p.order)),
+        PrimitiveBatch::Surfaces(r) => (r.clone(), below(&scene.surfaces[r.clone()], order, |p| p.order)),
+    };
+    let with_range = |range: Range<usize>| {
+        (!range.is_empty()).then(|| match &batch {
+            PrimitiveBatch::Shadows(_) => PrimitiveBatch::Shadows(range),
+            PrimitiveBatch::Quads(_) => PrimitiveBatch::Quads(range),
+            PrimitiveBatch::Paths(_) => PrimitiveBatch::Paths(range),
+            PrimitiveBatch::Underlines(_) => PrimitiveBatch::Underlines(range),
+            PrimitiveBatch::MonochromeSprites { texture_id, .. } => PrimitiveBatch::MonochromeSprites { texture_id: *texture_id, range },
+            PrimitiveBatch::SubpixelSprites { texture_id, .. } => PrimitiveBatch::SubpixelSprites { texture_id: *texture_id, range },
+            PrimitiveBatch::PolychromeSprites { texture_id, .. } => PrimitiveBatch::PolychromeSprites { texture_id: *texture_id, range },
+            PrimitiveBatch::Surfaces(_) => PrimitiveBatch::Surfaces(range),
+        })
+    };
+    let mid = range.start + count;
+    (with_range(range.start..mid), with_range(mid..range.end))
+}
+
+/// Overwrites its target rather than blending, since the composite already mixes in what was there.
+fn build_backdrop_composite_pipeline_state(
+    device: &ProtocolObject<dyn MTLDevice>,
+    library: &ProtocolObject<dyn MTLLibrary>,
+) -> Result<Retained<ProtocolObject<dyn MTLRenderPipelineState>>> {
+    let function = |name: &str| {
+        library
+            .newFunctionWithName(&NSString::from_str(name))
+            .with_context(|| format!("locating function {name}"))
+    };
+    let descriptor = MTLRenderPipelineDescriptor::new();
+    descriptor.setLabel(Some(&NSString::from_str("backdrop_composite")));
+    descriptor.setVertexFunction(Some(function("backdrop_vertex")?.as_ref()));
+    descriptor.setFragmentFunction(Some(function("backdrop_composite_fragment")?.as_ref()));
+    // SAFETY: Index zero is within the pipeline's color attachment array.
+    let color_attachment = unsafe { descriptor.colorAttachments().objectAtIndexedSubscript(0) };
+    color_attachment.setPixelFormat(MTLPixelFormat::BGRA8Unorm);
+    device
+        .newRenderPipelineStateWithDescriptor_error(&descriptor)
+        .context("creating backdrop_composite render pipeline")
 }
 
 fn build_pipeline_state(

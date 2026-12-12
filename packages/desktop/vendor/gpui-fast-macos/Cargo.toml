@@ -325,3 +325,7 @@ features = ["serde"]
 [lints.rust.unexpected_cfgs]
 level = "allow"
 priority = 0
+
+[lints.rust.deprecated]
+level = "allow"
+priority = -1

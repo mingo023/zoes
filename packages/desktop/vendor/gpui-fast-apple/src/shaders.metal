@@ -709,6 +709,15 @@ vertex PolychromeSpriteVertexOutput polychrome_sprite_vertex(
       {clip_distance.x, clip_distance.y, clip_distance.z, clip_distance.w}};
 }
 
+uint bayer2(uint2 cell) {
+  return ((cell.x ^ cell.y) & 1u) * 2u + (cell.y & 1u);
+}
+
+float bayer_threshold(uint2 cell) {
+  uint rank = 16u * bayer2(cell) + 4u * bayer2(cell >> 1u) + bayer2(cell >> 2u);
+  return (float(rank) + 0.5) / 64.0;
+}
+
 fragment float4 polychrome_sprite_fragment(
     PolychromeSpriteFragmentInput input [[stage_in]],
     constant PolychromeSprite *sprites [[buffer(SpriteInputIndex_Sprites)]],
@@ -716,17 +725,31 @@ fragment float4 polychrome_sprite_fragment(
   PolychromeSprite sprite = sprites[input.sprite_id];
   constexpr sampler atlas_texture_sampler(mag_filter::linear,
                                           min_filter::linear);
-  float4 sample =
-      atlas_texture.sample(atlas_texture_sampler, input.tile_position);
+  float2 tile_position = input.tile_position;
+  float threshold = 0.0;
+  if (sprite.pad) {
+    constexpr float cell_size = 4.0;
+    float2 origin = float2(sprite.bounds.origin.x, sprite.bounds.origin.y);
+    float2 extent = float2(sprite.bounds.size.width, sprite.bounds.size.height);
+    float2 position = input.position.xy - origin;
+    float2 cell = floor(position / cell_size);
+    float2 center = min((cell + 0.5) * cell_size, extent - 0.5);
+    float2 offset = center - position;
+    tile_position += dfdx(input.tile_position) * offset.x + dfdy(input.tile_position) * offset.y;
+    threshold = bayer_threshold(uint2(cell));
+  }
+  float4 color = atlas_texture.sample(atlas_texture_sampler, tile_position);
   float distance =
       quad_sdf(input.position.xy, sprite.bounds, sprite.corner_radii);
 
-  float4 color = sample;
   if (sprite.grayscale) {
     float grayscale = 0.2126 * color.r + 0.7152 * color.g + 0.0722 * color.b;
     color.r = grayscale;
     color.g = grayscale;
     color.b = grayscale;
+  } else if (sprite.pad) {
+    constexpr float intervals = 6.0;
+    color.rgb = floor(color.rgb * intervals + threshold) / intervals;
   }
   color.a *= sprite.opacity * saturate(0.5 - distance);
   return color;
@@ -1276,5 +1299,61 @@ float4 fill_color(Background background,
     }
   }
 
+  return color;
+}
+
+/* Frosted popovers, after Monocode (MIT, github.com/hardbeat920/monocode). */
+
+/* Mirrors `BackdropParams` in metal_renderer.rs; the float4 leads so neither side pads. */
+struct BackdropParams {
+  float4 corner_radii;
+  float2 origin;
+  float2 size;
+  float2 viewport_size;
+  float2 region_origin;
+  float2 region_size;
+  float opacity;
+  float padding;
+};
+
+struct BackdropVertexOutput {
+  float4 position [[position]];
+};
+
+vertex BackdropVertexOutput backdrop_vertex(uint vertex_id [[vertex_id]],
+                                            constant BackdropParams *params [[buffer(0)]]) {
+  float2 unit = float2(float(vertex_id == 1 || vertex_id == 4 || vertex_id == 5),
+                       float(vertex_id == 2 || vertex_id == 3 || vertex_id == 5));
+  float2 position = params->origin + unit * params->size;
+  BackdropVertexOutput output;
+  output.position = float4(position / params->viewport_size * float2(2., -2.) + float2(-1., 1.), 0., 1.);
+  return output;
+}
+
+/* The original pixels outside the rounded bounds let the antialiased corner blend into what was there. */
+fragment float4 backdrop_composite_fragment(BackdropVertexOutput input [[stage_in]],
+                                            texture2d<float> blurred [[texture(0)]],
+                                            texture2d<float> original [[texture(1)]],
+                                            constant BackdropParams *params [[buffer(0)]],
+                                            constant FastRoundedClip *fast_clip_shapes [[buffer(28)]],
+                                            constant uint &fast_clip_enabled [[buffer(29)]]) {
+  float2 position = input.position.xy;
+  uint2 pixel = uint2(clamp(position - params->region_origin, float2(0.), params->region_size - 1.));
+  float4 soft = blurred.read(pixel);
+  float4 sharp = original.read(pixel);
+  float2 half_size = params->size * 0.5;
+  float2 from_center = position - (params->origin + half_size);
+  float radius = from_center.x < 0.
+      ? (from_center.y < 0. ? params->corner_radii.x : params->corner_radii.w)
+      : (from_center.y < 0. ? params->corner_radii.y : params->corner_radii.z);
+  float2 corner = abs(from_center) - half_size + radius;
+  float distance = length(max(corner, float2(0.))) + min(max(corner.x, corner.y), 0.) - radius;
+  /* Clipped here, not by the injector: its alpha scaling would punch holes in this overwriting pass. */
+  float clip_coverage = fast_rounded_clip_color(float4(1.), position, fast_clip_shapes, fast_clip_enabled, false).a;
+  float coverage = saturate(0.5 - distance) * params->opacity * clip_coverage;
+  float4 color = mix(sharp, soft, coverage);
+  /* The blur's shallow ramps band in 8 bits; the tint laid over it keeps about a quarter of this, half a step of noise. */
+  float noise = fract(52.9829189 * fract(dot(position, float2(0.06711056, 0.00583715)))) - 0.5;
+  color.rgb += noise * 4. / 255. * color.a * coverage;
   return color;
 }

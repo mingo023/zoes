@@ -70,7 +70,8 @@ pub(crate) fn draw_primitives_to_texture(
     viewport_size: Size<DevicePixels>,
     surface_textures: &mut Vec<CFRetained<CVMetalTexture>>,
 ) -> Result<Option<Retained<ProtocolObject<dyn MTLCommandBuffer>>>> {
-    if crate::fast::rounded_clip::has_groups(scene) {
+    // `rounded_clip::encode` is the only loop that splits batches at backdrops.
+    if crate::fast::rounded_clip::has_groups(scene) || !scene.backdrops.is_empty() {
         return crate::fast::rounded_clip::draw(
             renderer,
             scene,

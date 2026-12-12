@@ -7,7 +7,7 @@
 use std::{mem, ptr::NonNull};
 
 use anyhow::{Context as _, Result};
-use gpui::{AtlasTextureId, DevicePixels, LayerFrame, PrimitiveBatch, Scene, Size};
+use gpui::{AtlasTextureId, Backdrop, DevicePixels, LayerFrame, PrimitiveBatch, Scene, Size};
 use objc2::{rc::Retained, runtime::ProtocolObject};
 use objc2_core_foundation::CFRetained;
 use objc2_core_video::CVMetalTexture;
@@ -18,7 +18,7 @@ use objc2_metal::{
 
 use crate::metal_renderer::{
     InstanceBindings, InstanceBufferWriter, MetalRenderer, new_command_encoder_for_texture,
-    write_instances,
+    split_batch, write_instances,
 };
 
 const CLIP_TEXTURE_BASE: u32 = 0xF100_0000;
@@ -27,7 +27,7 @@ const CLIP_TEXTURE_BASE: u32 = 0xF100_0000;
 /// mutable texture. A stack remains valid when sibling scopes overlap.
 #[repr(C)]
 #[derive(Clone, Copy)]
-struct Clip {
+pub(crate) struct Clip {
     bounds: [f32; 4],
     horizontal: [f32; 4],
     vertical: [f32; 4],
@@ -63,7 +63,7 @@ pub(crate) fn default_mask(encoder: &ProtocolObject<dyn MTLRenderCommandEncoder>
     }
 }
 
-fn bind(
+pub(crate) fn bind(
     encoder: &ProtocolObject<dyn MTLRenderCommandEncoder>,
     clips: &[Clip],
     device: &ProtocolObject<dyn MTLDevice>,
@@ -203,87 +203,128 @@ fn encode(
     mut encoder: Retained<ProtocolObject<dyn MTLRenderCommandEncoder>>,
 ) -> Result<Retained<ProtocolObject<dyn MTLRenderCommandEncoder>>> {
     renderer.fast_layers.note_composited(scene);
+    let mut backdrops = scene.backdrops.iter().peekable();
     for batch in scene.batches() {
-        bind(&encoder, clips, &renderer.device);
-        match batch {
-            PrimitiveBatch::Shadows(range) => {
-                renderer.draw_shadows(range, bindings, viewport, &encoder)
-            }
-            PrimitiveBatch::Quads(range) => {
-                renderer.draw_quads(range, bindings, viewport, &encoder)
-            }
-            PrimitiveBatch::Underlines(range) => {
-                renderer.draw_underlines(range, bindings, viewport, &encoder)
-            }
-            PrimitiveBatch::MonochromeSprites { texture_id, range } => {
-                renderer.draw_monochrome_sprites(texture_id, range, bindings, viewport, &encoder)
-            }
-            PrimitiveBatch::PolychromeSprites { texture_id, range } => {
-                if let Some(frame) = group(scene, texture_id) {
-                    let child = frame.content.scene().context("rounded clip content")?;
-                    let radii = child
-                        .layers
-                        .frames
-                        .iter()
-                        .find(|frame| frame.key.0 == u32::MAX)
-                        .context("rounded clip geometry")?
-                        .background;
-                    for index in range {
-                        let sprite = &scene.polychrome_sprites[index];
-                        let b = sprite.bounds;
-                        let r = sprite.corner_radii;
-                        clips.push(Clip {
-                            bounds: [b.origin.x.0, b.origin.y.0, b.right().0, b.bottom().0],
-                            horizontal: [
-                                r.top_left.0,
-                                r.top_right.0,
-                                r.bottom_right.0,
-                                r.bottom_left.0,
-                            ],
-                            vertical: [radii.r, radii.g, radii.b, radii.a],
-                        });
-                        let child_bindings = write_instances(child, writer)?;
-                        encoder = encode(
-                            renderer,
-                            child,
-                            &child_bindings,
-                            writer,
-                            texture,
-                            viewport,
-                            commands,
-                            clips,
-                            surface_textures,
-                            encoder,
-                        )?;
-                        clips.pop();
-                        renderer.fast_layers.note_composited(scene);
-                    }
-                } else {
-                    renderer
-                        .draw_polychrome_sprites(texture_id, range, bindings, viewport, &encoder);
-                }
-            }
-            PrimitiveBatch::Paths(range) => {
-                encoder.endEncoding();
-                let paths = &scene.paths[range];
-                let drawn =
-                    renderer.draw_paths_to_intermediate(paths, writer, viewport, commands)?;
-                encoder = new_command_encoder_for_texture(commands, texture, viewport, None)?;
+        let mut rest = Some(batch);
+        while let Some(batch) = rest.take() {
+            let (now, later) = match backdrops.peek() {
+                Some(backdrop) => split_batch(scene, batch, backdrop.order),
+                None => (Some(batch), None),
+            };
+            if let Some(batch) = now {
                 bind(&encoder, clips, &renderer.device);
-                if drawn {
-                    renderer.draw_paths_from_intermediate(paths, writer, viewport, &encoder)?;
+                match batch {
+                    PrimitiveBatch::Shadows(range) => {
+                        renderer.draw_shadows(range, bindings, viewport, &encoder)
+                    }
+                    PrimitiveBatch::Quads(range) => {
+                        renderer.draw_quads(range, bindings, viewport, &encoder)
+                    }
+                    PrimitiveBatch::Underlines(range) => {
+                        renderer.draw_underlines(range, bindings, viewport, &encoder)
+                    }
+                    PrimitiveBatch::MonochromeSprites { texture_id, range } => renderer
+                        .draw_monochrome_sprites(texture_id, range, bindings, viewport, &encoder),
+                    PrimitiveBatch::PolychromeSprites { texture_id, range } => {
+                        if let Some(frame) = group(scene, texture_id) {
+                            let child = frame.content.scene().context("rounded clip content")?;
+                            let radii = child
+                                .layers
+                                .frames
+                                .iter()
+                                .find(|frame| frame.key.0 == u32::MAX)
+                                .context("rounded clip geometry")?
+                                .background;
+                            for index in range {
+                                let sprite = &scene.polychrome_sprites[index];
+                                let b = sprite.bounds;
+                                let r = sprite.corner_radii;
+                                clips.push(Clip {
+                                    bounds: [b.origin.x.0, b.origin.y.0, b.right().0, b.bottom().0],
+                                    horizontal: [
+                                        r.top_left.0,
+                                        r.top_right.0,
+                                        r.bottom_right.0,
+                                        r.bottom_left.0,
+                                    ],
+                                    vertical: [radii.r, radii.g, radii.b, radii.a],
+                                });
+                                let child_bindings = write_instances(child, writer)?;
+                                encoder = encode(
+                                    renderer,
+                                    child,
+                                    &child_bindings,
+                                    writer,
+                                    texture,
+                                    viewport,
+                                    commands,
+                                    clips,
+                                    surface_textures,
+                                    encoder,
+                                )?;
+                                clips.pop();
+                                renderer.fast_layers.note_composited(scene);
+                            }
+                        } else {
+                            renderer.draw_polychrome_sprites(
+                                texture_id, range, bindings, viewport, &encoder,
+                            );
+                        }
+                    }
+                    PrimitiveBatch::Paths(range) => {
+                        encoder.endEncoding();
+                        let paths = &scene.paths[range];
+                        let drawn = renderer
+                            .draw_paths_to_intermediate(paths, writer, viewport, commands)?;
+                        encoder =
+                            new_command_encoder_for_texture(commands, texture, viewport, None)?;
+                        bind(&encoder, clips, &renderer.device);
+                        if drawn {
+                            renderer
+                                .draw_paths_from_intermediate(paths, writer, viewport, &encoder)?;
+                        }
+                    }
+                    PrimitiveBatch::Surfaces(range) => renderer.draw_surfaces(
+                        &scene.surfaces[range.clone()],
+                        range.start,
+                        bindings,
+                        viewport,
+                        &encoder,
+                        surface_textures,
+                    )?,
+                    PrimitiveBatch::SubpixelSprites { .. } => {
+                        unreachable!("Metal uses grayscale glyphs")
+                    }
                 }
             }
-            PrimitiveBatch::Surfaces(range) => renderer.draw_surfaces(
-                &scene.surfaces[range.clone()],
-                range.start,
-                bindings,
-                viewport,
-                &encoder,
-                surface_textures,
-            )?,
-            PrimitiveBatch::SubpixelSprites { .. } => unreachable!("Metal uses grayscale glyphs"),
+            if let Some(later) = later {
+                let backdrop = backdrops.next().context("missing backdrop")?;
+                encoder = blur(
+                    renderer, backdrop, commands, texture, viewport, clips, encoder,
+                )?;
+                rest = Some(later);
+            }
         }
     }
+    for backdrop in backdrops {
+        encoder = blur(
+            renderer, backdrop, commands, texture, viewport, clips, encoder,
+        )?;
+    }
     Ok(encoder)
+}
+
+/// Ends `encoder` for the backdrop's own passes, then reopens one on `texture`.
+fn blur(
+    renderer: &mut MetalRenderer,
+    backdrop: &Backdrop,
+    commands: &ProtocolObject<dyn MTLCommandBuffer>,
+    texture: &ProtocolObject<dyn MTLTexture>,
+    viewport: Size<DevicePixels>,
+    clips: &[Clip],
+    encoder: Retained<ProtocolObject<dyn MTLRenderCommandEncoder>>,
+) -> Result<Retained<ProtocolObject<dyn MTLRenderCommandEncoder>>> {
+    encoder.endEncoding();
+    renderer.draw_backdrop(backdrop, commands, texture, viewport, clips)?;
+    new_command_encoder_for_texture(commands, texture, viewport, None)
 }

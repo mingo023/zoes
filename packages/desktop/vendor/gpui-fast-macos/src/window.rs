@@ -872,6 +872,13 @@ impl MacWindowState {
         }
     }
 
+    /// Invalidating a `CAMetalDisplayLink` races QuartzCore, which can still
+    /// walk the link's item and crash in `CA::Display::MetalLinkItem::get_link`
+    /// (zed-industries/zed#66980), so activation keeps an attached link.
+    fn metal_link_attached(&self) -> bool {
+        matches!(&self.frame_source, FrameSource::Metal(frames) if frames.is_attached())
+    }
+
     fn stop_display_link(&mut self) {
         match &mut self.frame_source {
             FrameSource::Metal(metal_frames) => {
@@ -1673,6 +1680,30 @@ impl PlatformWindow for MacWindow {
         state.move_traffic_light();
     }
 
+    fn set_traffic_lights_hidden(&self, hidden: bool) {
+        let mut state = self.0.lock();
+        if let Some(buttons) = state.traffic_light_buttons() {
+            for button in [&buttons.close, &buttons.minimize, &buttons.zoom] {
+                button.setHidden(hidden);
+            }
+        }
+        // Showing them again lets AppKit lay the title bar out afresh, back at its own spot.
+        state.move_traffic_light();
+    }
+
+    fn traffic_light_frames(&self) -> Option<[Bounds<Pixels>; 3]> {
+        let state = self.0.lock();
+        let buttons = state.traffic_light_buttons()?;
+        let height = state.native_window().frame().size.height;
+        Some([&buttons.close, &buttons.minimize, &buttons.zoom].map(|button| {
+            let frame = button.convertRect_toView(button.bounds(), None);
+            Bounds::new(
+                point(px(frame.origin.x as f32), px((height - frame.origin.y - frame.size.height) as f32)),
+                size(px(frame.size.width as f32), px(frame.size.height as f32)),
+            )
+        }))
+    }
+
     fn scale_factor(&self) -> f32 {
         self.0.as_ref().lock().scale_factor()
     }
@@ -1758,6 +1789,10 @@ impl PlatformWindow for MacWindow {
             .filter(|&ix| ix > 0);
 
         let alert = NSAlert::new(self.1);
+        // macOS 26 drops the default app icon from sheet alerts; an explicit one stays.
+        let icon = objc2_app_kit::NSApplication::sharedApplication(self.1).applicationIconImage();
+        // SAFETY: the alert retains the image it is given.
+        unsafe { alert.setIcon(icon.as_deref()) };
         alert.setAlertStyle(match level {
             PromptLevel::Critical => NSAlertStyle::Critical,
             PromptLevel::Warning => NSAlertStyle::Warning,
@@ -3091,7 +3126,11 @@ extern "C" fn window_did_change_occlusion_state(this: &AnyObject, _: Sel, _: *mu
         .contains(NSWindowOcclusionState::Visible)
     {
         lock.move_traffic_light();
-        lock.start_display_link(&window_state);
+        // Going hidden stops the link, so one attached now was just made for
+        // this activation; restarting would invalidate it.
+        if !lock.metal_link_attached() {
+            lock.start_display_link(&window_state);
+        }
     } else {
         lock.stop_display_link();
     }
@@ -3295,8 +3334,12 @@ extern "C" fn window_did_change_key_status(this: &AnyObject, selector: Sel, _: *
         let window_state = unsafe { get_window_state(this) };
         let mut lock = window_state.lock();
 
+        // A synchronous draw would invalidate the Metal link (see
+        // `metal_link_attached`). Activation refreshes the window, so the link
+        // draws the frame instead.
+        let link_attached = lock.metal_link_attached();
         if lock.activated_least_once {
-            if let Some(mut callback) = lock.request_frame_callback.take() {
+            if !link_attached && let Some(mut callback) = lock.request_frame_callback.take() {
                 crate::fast::composition::set_presents_with_transaction(&mut lock, true);
                 lock.stop_display_link();
                 drop(lock);
