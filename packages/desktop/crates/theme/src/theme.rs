@@ -304,8 +304,8 @@ themed! {
     NAV "sidebar" = Token::new(0xfafafbb3, 0x0e0e0eff);
     /// Opaque, for floating surfaces with no blur behind them.
     pub POPOVER "popover" = Token::new(0xffffffff, 0x232323ff);
-    /// Dark menus and popovers where the renderer blurs: a faint tint over the blur.
-    pub POPOVER_GLASS "popover.glass" = Token::fixed(0xebebeb05);
+    /// Dark menus, popovers and sheets where the renderer blurs: a dark tint that holds the blur near the page's own shade, as Raycast's does.
+    pub POPOVER_GLASS "popover.glass" = Token::fixed(0x141414c2);
     pub GLASS "glass" = Token::new(0xffffff9e, 0x2a2a2acc);
     pub HIGHLIGHT "highlight" = Token::new(0xfffffff2, 0xffffff0f);
     /// Near-clear in dark: a wide black blur on a dark window reads as a smudge, so the ring alone lifts the surface.
