@@ -34,6 +34,7 @@ type Entry struct {
 }
 
 type Manager struct {
+	DirectLinks func(string, proto.DirectLinkList)
 	TaskRequest func(context.Context, string, proto.TaskRequest)
 	TaskLinked  func(context.Context, string)
 	db          *sql.DB

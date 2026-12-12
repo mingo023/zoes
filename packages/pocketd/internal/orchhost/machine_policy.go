@@ -37,6 +37,9 @@ func (h *Host) AuthorizeAgent(ctx context.Context, caller string, cmd orch.Comma
 	target := cmd.Session
 	switch cmd.Kind {
 	case orch.CmdDelegate:
+		if h.hasDirectTarget(p.Environment) {
+			return "", nil
+		}
 		if h.Tasks != nil && (p.Environment == "" || p.Environment == "auto" || p.Environment == "this-mac" || h.Tasks.HasBridge() || h.Policy != nil && h.Policy.HasClient()) {
 			return "", nil
 		}
@@ -53,6 +56,9 @@ func (h *Host) AuthorizeAgent(ctx context.Context, caller string, cmd orch.Comma
 			return "", err
 		}
 		for _, task := range tree {
+			if h.hasDirectTarget(task.Environment) && task.ChildID == "" {
+				continue
+			}
 			if task.Terminal() || task.Environment == "" || task.ChildID == "" && (task.Environment == "auto" || h.Tasks != nil && h.Tasks.HasBridge()) {
 				continue
 			}

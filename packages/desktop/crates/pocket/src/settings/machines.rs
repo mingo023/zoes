@@ -574,11 +574,31 @@ impl Settings {
                     settings.through_mac = !on;
                     cx.emit(SettingsEvent::Hosts(super::HostsAct::Tasks(settings)));
                 }));
-            div().rounded(px(PANEL_RADIUS)).bg(SURFACE).px(px(16.)).child(super::row(
+            let mut card = div().rounded(px(PANEL_RADIUS)).bg(SURFACE).px(px(16.)).child(super::row(
                 format!("Agents on {name} can use other machines"),
                 Some(&format!("Through this Mac, while it's awake. {name} gets no key to it.")),
                 control,
-            ))
+            ));
+            if let Some(links) = &self.side.host_links {
+                for host in self.side.hosts.rows.iter().filter(|h| h.host.id != machine) {
+                    let source = machine.to_string();
+                    let target = host.host.id.clone();
+                    let on = links.iter().any(|link| link.source_id == source && link.target_id == target && link.enabled);
+                    let label = format!("{name} can run tasks on {}", host.host.name);
+                    let control = div()
+                        .id(SharedString::from(format!("machine-link-{target}")))
+                        .role(Role::Switch)
+                        .aria_label(label.clone())
+                        .aria_toggled(if on { Toggled::True } else { Toggled::False })
+                        .cursor_pointer()
+                        .child(ui::toggle(SharedString::from(format!("machine-link-toggle-{target}")), on))
+                        .on_click(cx.listener(move |_, _, _, cx| {
+                            cx.emit(SettingsEvent::Hosts(super::HostsAct::Link { source: source.clone(), target: target.clone(), enabled: !on }));
+                        }));
+                    card = card.child(super::row(label, Some("A direct link. Works while this Mac sleeps. Ends after 30 days unused."), control));
+                }
+            }
+            card
         });
         Some(
             div()

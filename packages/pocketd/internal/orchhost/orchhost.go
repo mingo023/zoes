@@ -22,6 +22,7 @@ import (
 	"pocketd/internal/broker"
 	"pocketd/internal/catalog"
 	"pocketd/internal/gitcmd"
+	"pocketd/internal/hostlink"
 	"pocketd/internal/hosts"
 	"pocketd/internal/launch"
 	"pocketd/internal/machinepolicy"
@@ -40,6 +41,7 @@ import (
 
 // Host is the orchestrator's view of pocketd.
 type Host struct {
+	Links       *hostlink.Service
 	Tasks       *sharework.Service
 	TaskRuntime TaskRuntime
 	Moves       *sessionmove.Manager
@@ -72,6 +74,7 @@ type Host struct {
 	engine      *orch.Engine
 	models      sync.Map // kind -> func() listing
 	taskCancels sync.Map
+	linkLocks   sync.Map
 }
 
 func (h *Host) SetEngine(e *orch.Engine) { h.engine = e }

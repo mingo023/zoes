@@ -32,6 +32,9 @@ public enum ClientMessage: Codable, Hashable, Sendable {
     case machinePolicySet(MachinePolicySet)
     case taskBridge(TaskBridge)
     case taskResult(TaskReply)
+    case hostLinksList
+    case hostLinksSet(DirectLinkSet)
+    case hostLinksConfigure(DirectLinkConfigure)
     case machineTasksList
     case machineTasksSet(MachineTasksSet)
     case projectList
@@ -173,6 +176,9 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case "session.move.delete": self = .sessionMoveDelete(try SessionMoveDelete(from: decoder))
         case "task.bridge": self = .taskBridge(try TaskBridge(from: decoder))
         case "task.result": self = .taskResult(try TaskReply(from: decoder))
+        case "host.links.list": self = .hostLinksList
+        case "host.links.set": self = .hostLinksSet(try DirectLinkSet(from: decoder))
+        case "host.links.configure": self = .hostLinksConfigure(try DirectLinkConfigure(from: decoder))
         case "machine.tasks.list": self = .machineTasksList
     case "machine.tasks.set": self = .machineTasksSet(try MachineTasksSet(from: decoder))
         case "machine.policy.list": self = .machinePolicyList
@@ -319,6 +325,9 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case .sessionMoveCancel(let m): try m.encode(to: encoder)
         case .sessionMoveRetry(let m): try m.encode(to: encoder)
         case .sessionMoveDelete(let m): try m.encode(to: encoder)
+        case .hostLinksList: break
+        case .hostLinksSet(let m): try m.encode(to: encoder)
+        case .hostLinksConfigure(let m): try m.encode(to: encoder)
         case .machineTasksList, .machinePolicyList: break
         case .taskBridge(let m): try m.encode(to: encoder)
         case .taskResult(let m): try m.encode(to: encoder)
@@ -452,6 +461,9 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case .sessionMoveDelete: "session.move.delete"
         case .taskBridge: "task.bridge"
         case .taskResult: "task.result"
+        case .hostLinksList: "host.links.list"
+        case .hostLinksSet: "host.links.set"
+        case .hostLinksConfigure: "host.links.configure"
         case .machineTasksList: "machine.tasks.list"
     case .machineTasksSet: "machine.tasks.set"
         case .machinePolicyList: "machine.policy.list"

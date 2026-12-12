@@ -176,6 +176,7 @@ func Listen(path string) (net.Listener, error) {
 }
 
 type Server struct {
+	LinkTask       func(context.Context, string, []byte) ([]byte, error)
 	MoveCheckpoint func(context.Context) error
 	MoveMetadata   func(string, string, bool) error
 	MoveBusy       func(context.Context, string) (bool, error)
@@ -362,6 +363,20 @@ func (s *Server) handle(c *Conn, who peer.Principal) {
 			continue
 		}
 		switch m.Op {
+		case "link.task":
+			if s.LinkTask == nil {
+				c.Send(Msg{Ev: "error", ID: m.ID, Error: "direct links unavailable"})
+				continue
+			}
+			go func() {
+				data, err := s.LinkTask(ctx, m.Key, m.Data)
+				if err != nil {
+					c.Send(refused(m.ID, err))
+					return
+				}
+				c.Send(Msg{Ev: "link.task", ID: m.ID, Data: data})
+			}()
+			continue
 		case "list":
 			c.Reply(m, Msg{Ev: "terminals", Items: s.Terminals.List()})
 			continue

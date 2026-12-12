@@ -49,6 +49,10 @@ impl Outbox {
         self.send(json!({"type":"machine.tasks.set","id":"machine-tasks","settings":settings}));
     }
 
+    pub fn host_link(&self, source: &str, target: &str, enabled: bool) {
+        self.send(json!({"type":"host.links.set","id":"host-links","sourceId":source,"targetId":target,"enabled":enabled}));
+    }
+
     pub fn machine_policy(&self, policy: &crate::machine_policy::Policy) {
         self.send(json!({"type":"machine.policy.set", "id":"machine-policy", "policy":policy}));
     }

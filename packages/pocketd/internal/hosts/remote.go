@@ -90,7 +90,7 @@ func (r *remote) open(ctx context.Context) {
 	socket, token, _ := r.m.Endpoint(r.host)
 	dial, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	c, err := Dial(dial, socket, token, func(kind string, raw []byte) { r.push(func() { r.frame(kind, raw) }) }, proto.CapLaunch, proto.CapWorktrees, proto.CapFork, proto.CapDelivery, proto.CapRegistryV2, proto.CapShareWork)
+	c, err := Dial(dial, socket, token, func(kind string, raw []byte) { r.push(func() { r.frame(kind, raw) }) }, proto.CapLaunch, proto.CapWorktrees, proto.CapFork, proto.CapDelivery, proto.CapRegistryV2, proto.CapShareWork, proto.CapHostLinks)
 	if err != nil {
 		r.inherit()
 		r.m.drop(r)
@@ -174,6 +174,13 @@ func (r *remote) run() {
 }
 
 func (r *remote) frame(kind string, raw []byte) {
+	if kind == "host.links.list" && r.m.DirectLinks != nil {
+		var list proto.DirectLinkList
+		if json.Unmarshal(raw, &list) == nil {
+			r.m.DirectLinks(r.host, list)
+		}
+		return
+	}
 	switch kind {
 	case "agent.list":
 		// The one hello sends: what was mirrored before this link picks up from here.

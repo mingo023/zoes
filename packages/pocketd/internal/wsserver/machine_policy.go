@@ -16,6 +16,14 @@ func (c *conn) machineIDs() []string {
 			ids = append(ids, h.ID)
 		}
 	}
+	if c.s.HostLinks != nil {
+		links, _ := c.s.HostLinks.Records("in")
+		for _, link := range links {
+			if !slices.Contains(ids, link.SourceID) {
+				ids = append(ids, link.SourceID)
+			}
+		}
+	}
 	return ids
 }
 func (c *conn) machinePolicyHello() {
@@ -41,6 +49,20 @@ func (c *conn) machinePolicyVerb(m proto.ClientMessage) error {
 	if m.Type == "machine.policy.set" {
 		if !slices.Contains(c.machineIDs(), m.MachinePolicy.MachineID) {
 			return errors.New("That machine isn't linked")
+		}
+		if c.s.HostLinks != nil && c.s.Hosts != nil {
+			links, err := c.s.HostLinks.Records("pair")
+			if err != nil {
+				return err
+			}
+			for _, link := range links {
+				if link.Enabled && link.TargetID == m.MachinePolicy.MachineID {
+					_, err := c.linkConfigure(c.ctx, link.TargetID, proto.DirectLinkConfig{Action: "policy", ID: link.ID, SourceID: link.SourceID, TargetID: link.TargetID, Policy: m.MachinePolicy})
+					if err != nil {
+						return err
+					}
+				}
+			}
 		}
 		if err := c.s.MachinePolicy.Set(*m.MachinePolicy, c.ownerID()); err != nil {
 			return err

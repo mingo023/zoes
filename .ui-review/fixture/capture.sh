@@ -14,6 +14,8 @@ for spec in "$@"; do
   # Settings' Projects and Machines pages need projects on devbox (online) and 10.0.4.12 (offline), next to this Mac's.
   extra=
   case ${spec%%=*} in
+    host-links-on*) scenario=sessions extra="FIXTURE_HOST_FILES=1 FIXTURE_ONE_SIDEBAR=1 FIXTURE_MACHINE_POLICY=run FIXTURE_HOST_LINKS=on" ;;
+    host-links-off*) scenario=sessions extra="FIXTURE_HOST_FILES=1 FIXTURE_ONE_SIDEBAR=1 FIXTURE_MACHINE_POLICY=run FIXTURE_HOST_LINKS=off" ;;
     share-settings*) scenario=sessions extra="FIXTURE_HOST_FILES=1 FIXTURE_ONE_SIDEBAR=1 FIXTURE_MACHINE_POLICY=ask" ;;
     share-large*) scenario=chat extra="FIXTURE_ONE_SIDEBAR=1 FIXTURE_SHARE_LARGE=1" ;;
     share-*) scenario=chat extra="FIXTURE_ONE_SIDEBAR=1 FIXTURE_SHARE_WORK=1" ;;

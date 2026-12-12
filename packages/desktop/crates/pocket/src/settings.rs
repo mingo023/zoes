@@ -332,6 +332,7 @@ pub(crate) enum SettingsEvent {
 }
 
 pub(crate) enum HostsAct {
+    Link { source: String, target: String, enabled: bool },
     Tasks(::agents::machine_policy::Tasks),
     Policy(::agents::machine_policy::Policy),
     Open(crate::spaces::Space),
@@ -1696,6 +1697,7 @@ impl Desktop {
             self.close_edit_host(cx);
         }
         match act {
+            HostsAct::Link { source, target, enabled } => self.outbox.local.host_link(source, target, *enabled),
             HostsAct::Tasks(settings) => self.outbox.local.machine_tasks(settings),
             HostsAct::Policy(policy) => self.outbox.local.machine_policy(policy),
             HostsAct::Open(space) => self.show_machine(space.clone(), cx),

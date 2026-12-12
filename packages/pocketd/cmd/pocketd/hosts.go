@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
@@ -11,6 +12,7 @@ import (
 	"pocketd/internal/agent"
 	"pocketd/internal/boat"
 	"pocketd/internal/config"
+	"pocketd/internal/hostlink"
 	"pocketd/internal/hosts"
 	"pocketd/internal/machinepolicy"
 	"pocketd/internal/mcp"
@@ -102,6 +104,7 @@ type environments struct {
 	m      *hosts.Manager
 	reg    *agent.Registry
 	policy *machinepolicy.Service
+	links  *hostlink.Service
 }
 
 func (e environments) List() []mcp.Environment {
@@ -118,6 +121,14 @@ func (e environments) List() []mcp.Environment {
 			env.Error = h.Link.Failure.Message(h.Name)
 		}
 		out = append(out, env)
+	}
+	if e.links != nil {
+		links, _ := e.links.Records("out")
+		for _, link := range links {
+			if _, err := e.links.Check(link.ID); err == nil && !slices.ContainsFunc(out, func(env mcp.Environment) bool { return env.ID == link.TargetID }) {
+				out = append(out, mcp.Environment{ID: link.TargetID, Label: cmp.Or(link.TargetName, link.TargetID), State: "online"})
+			}
+		}
 	}
 	return out
 }

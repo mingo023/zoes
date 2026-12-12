@@ -121,6 +121,9 @@ func (h *Host) taskMachines(ctx context.Context, p orch.LaunchPayload, source se
 }
 
 func (h *Host) launchTask(ctx context.Context, e orch.Effect, p orch.LaunchPayload) (map[string]any, error) {
+	if h.hasDirectTarget(p.Env) {
+		return h.launchLinkedTask(ctx, p)
+	}
 	if p.Env != "" && h.Tasks.HasBridge() {
 		ctx, cancel := context.WithCancel(ctx)
 		h.taskCancels.Store(p.TaskID, cancel)
@@ -375,6 +378,9 @@ func (h *Host) waitHostTask(ctx context.Context, id, child string, result *proto
 }
 
 func (h *Host) CheckTaskTarget(id string) error {
+	if h.hasDirectTarget(id) {
+		return nil
+	}
 	if h.Tasks == nil {
 		return nil
 	}

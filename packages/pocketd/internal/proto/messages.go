@@ -9,6 +9,7 @@ import (
 )
 
 type ClientMessage struct {
+	DirectLink      *DirectLinkConfig
 	MachinePolicy   *MachinePolicy
 	MachineTasks    *MachineTasks
 	TaskResult      *TaskResult
@@ -309,6 +310,10 @@ func DecodeClient(raw []byte) (ClientMessage, error) {
 	case m.Type == "board.limit":
 		ok = f.integer("limit", &m.BoardLimit, MinBoardLimit, MaxBoardLimit)
 	default:
+		if decode := hostLinksVerbs[m.Type]; decode != nil {
+			ok = decode(f, &m)
+			break
+		}
 		if decode := shareWorkVerbs[m.Type]; decode != nil {
 			ok = decode(f, &m)
 			break

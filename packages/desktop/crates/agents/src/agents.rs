@@ -10,6 +10,7 @@ pub mod checkpoints;
 pub mod cloud;
 pub mod delegations;
 pub mod direct;
+pub mod host_links;
 pub mod hosts;
 pub mod locals;
 pub mod machine_policy;
@@ -67,6 +68,7 @@ use tickets::Board;
 
 #[derive(Default)]
 pub struct Agents {
+    pub host_links: Option<Vec<host_links::Link>>,
     pub moves: HashMap<String, moves::Move>,
     pub machine_tasks: HashMap<String, machine_policy::Tasks>,
     pub machine_policies: HashMap<String, machine_policy::Policy>,
@@ -209,6 +211,11 @@ impl Agents {
                     self.moves.insert(m.request_id.clone(), m);
                 }
             }
+            Event::HostLinks(links) => {
+                if source.is_none() {
+                    self.host_links = Some(links);
+                }
+            }
             Event::MachineTasks(items) => {
                 if source.is_none() {
                     self.machine_tasks.extend(items.into_iter().map(|p| (p.machine_id.clone(), p)));
@@ -259,6 +266,7 @@ impl Agents {
             }
             Event::Resolved(id) => self.pending.retain(|p| p.request_id != id),
             Event::Connected { scopes, caps, version } => {
+                self.host_links = None;
                 self.pending.retain(|p| !mine(&p.request_id));
                 self.host = None;
                 self.scopes = scopes;

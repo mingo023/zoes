@@ -1717,6 +1717,16 @@ const machineAsks = new Map<string, any>();
 const taskClients = new WeakSet<Ws>();
 const taskSettings = new Map(["",...hosts.map(h=>h.id)].map(machineId=>[machineId,{machineId,limit:machineId ? 8 : 4,throughMac:false}]));
 const taskSettingsList = () => JSON.stringify({type:"machine.tasks.list",items:[...taskSettings.values()]});
+const hostLinkClients = new WeakSet<Ws>();
+const hostLinks = new Map<string, {id:string;sourceId:string;targetId:string;enabled:boolean;lastUsed:number}>();
+if (process.env.FIXTURE_HOST_LINKS) {
+  const source = hosts.find(h => h.id === "devbox");
+  const target = hosts.find(h => h.id === "10-0-4-12");
+  if (source) source.name = "vps";
+  if (target) target.name = "build-box";
+  hostLinks.set("devbox/10-0-4-12", {id:"link-one",sourceId:"devbox",targetId:"10-0-4-12",enabled:process.env.FIXTURE_HOST_LINKS === "on",lastUsed:Date.now()});
+}
+const hostLinksList = () => JSON.stringify({type:"host.links.list",links:[...hostLinks.values()]});
 const machineClients = new WeakSet<Ws>();
 const moveClients = new WeakSet<Ws>();
 const MOVE = process.env.FIXTURE_MOVE;
@@ -1845,6 +1855,7 @@ Bun.serve({
           machineClients.add(ws);
         }
         if(f.caps?.includes("share-work.v1") && SCOPES.includes("owner")) {taskClients.add(ws);remoteState.push("share-work.v1");}
+        if (f.caps?.includes("host-links.v1") && SCOPES.includes("owner")) {hostLinkClients.add(ws);remoteState.push("host-links.v1");}
         if (moveClients.has(ws)) remoteState.push("session-move.v1");
         if (f.caps?.includes("board-run.v1")) remoteState.push("board-run.v1");
         if (f.caps?.includes("board-comments.v1")) remoteState.push("board-comments.v1");
@@ -1861,6 +1872,7 @@ Bun.serve({
         if (!process.env.FIXTURE_NO_HOSTS) ws.send(JSON.stringify({ type: "host.list", hosts }));
         if (machineClients.has(ws)) ws.send(machinePolicyList());
         if (taskClients.has(ws)) ws.send(taskSettingsList());
+        if (hostLinkClients.has(ws)) ws.send(hostLinksList());
         if (moveClients.has(ws)) ws.send(moveList());
         hostsWs = ws;
         // FIXTURE_SUBAGENT_CLOSE_MS=<ms>: the FIXTURE_SUBAGENT session and its subagent close after that long.
@@ -2128,6 +2140,20 @@ Bun.serve({
           streams.delete(f.agentId);
           takeSteers(ws, f.agentId);
         }
+      }
+      if (f.type.startsWith("host.links.")) {
+        if (!hostLinkClients.has(ws) || !["host.links.list","host.links.set"].includes(f.type) || f.type === "host.links.set" &&
+            (typeof f.enabled !== "boolean" || f.sourceId === f.targetId || !hosts.some(h => h.id === f.sourceId) || !hosts.some(h => h.id === f.targetId))) {
+          ws.send(JSON.stringify({type:"error",id:f.id,message:"Invalid host link or missing owner capability"}));
+        } else {
+          if (f.type === "host.links.set") {
+            const pair = `${f.sourceId}/${f.targetId}`;
+            hostLinks.set(pair,{id:`link-${f.sourceId}-${f.targetId}`,sourceId:f.sourceId,targetId:f.targetId,enabled:f.enabled,lastUsed:Date.now()});
+            ws.send(JSON.stringify({type:"ack",id:f.id}));
+          }
+          ws.send(hostLinksList());
+        }
+        return;
       }
       if(f.type.startsWith("machine.tasks.")) {
         const p=f.settings;

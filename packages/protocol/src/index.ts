@@ -27,3 +27,4 @@ export * from "./machine-policy.js";
 export * from "./move.js";
 
 export * from "./share-work.js";
+export * from "./host-links.js";

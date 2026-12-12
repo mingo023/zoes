@@ -3,6 +3,7 @@ package main
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -43,6 +44,7 @@ import (
 	"pocketd/internal/handoff"
 	"pocketd/internal/holder"
 	"pocketd/internal/host"
+	"pocketd/internal/hostlink"
 	"pocketd/internal/hostop"
 	"pocketd/internal/hub"
 	"pocketd/internal/launch"
@@ -439,12 +441,16 @@ func serve(sock, handed string) error {
 		return err
 	}
 	o.host.Tasks = ws.Tasks
+	ws.HostLinks = hostlink.New(db, home, filepath.Join(userHome, ".ssh"))
+	ws.HostLinks.Task, ws.HostLinks.SetPolicy = o.host.LinkTask, policy.Set
+	o.host.Links = ws.HostLinks
 	o.host.TaskRuntime = taskRuntime{moveRuntime: moveRuntime{ws: ws, o: o, env: d.LoginEnv, checkpoint: writer.Checkpoint}, accounts: d.Accounts}
 	o.engine.FinishTask = o.host.FinishTask
 	o.engine.RecoverLaunch = ws.Tasks.Waiting
 	if hm := openHosts(db, home, d.LoginEnv, ws.MacName, mirror{o}, ws.Boat.Client); hm != nil {
 		ws.Hosts = &wsserver.Hosts{Manager: hm}
-		o.host.Hosts, o.host.Envs = hm, environments{hm, o.host.Registry, policy}
+		hm.DirectLinks = ws.HostLinks.Merge
+		o.host.Hosts, o.host.Envs = hm, environments{hm, o.host.Registry, policy, ws.HostLinks}
 		hm.TaskRequest = o.host.HostTask
 		hm.TaskLinked = func(ctx context.Context, id string) {
 			if settings, err := ws.Tasks.Get(id, 0); err == nil {
@@ -646,6 +652,20 @@ func serve(sock, handed string) error {
 			HostID: hostID, OS: runtime.GOOS, Arch: runtime.GOARCH, UserHome: userHome, Shell: shellenv.LoginShell(), Name: ws.MacName, Caps: ops.HostCaps}
 	}
 	srv := &ops.Server{
+		LinkTask: func(ctx context.Context, id string, data []byte) ([]byte, error) {
+			if len(data) > hostlink.MaxFrame {
+				return nil, errors.New("link request is too large")
+			}
+			var request hostlink.Request
+			if err := json.Unmarshal(data, &request); err != nil {
+				return nil, err
+			}
+			reply, err := ws.HostLinks.Handle(ctx, id, request)
+			if err != nil {
+				return nil, err
+			}
+			return json.Marshal(reply)
+		},
 		MoveGuard: sessionMoves.Guard,
 		MoveMetadata: func(id, title string, pinned bool) error {
 			a, err := d.Agents.Get(id)

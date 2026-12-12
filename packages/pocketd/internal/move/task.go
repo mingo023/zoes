@@ -43,6 +43,67 @@ func PackFor(src *Host, cwd string, dst *Host, project, id string) (Pack, error)
 	return packTree(src, cwd, id, have)
 }
 
+func TaskHeads(h *Host, project string) ([]string, error) {
+	refs, err := h.git(project, nil, "for-each-ref", "--format=%(objectname)")
+	if err != nil {
+		return nil, err
+	}
+	return strings.Fields(refs), nil
+}
+
+func PackTask(h *Host, cwd, id string, heads []string) (Pack, error) {
+	have := []string{}
+	for _, oid := range heads {
+		if !validOID(oid) {
+			return Pack{}, errors.New("invalid task commit")
+		}
+		if _, err := h.git(cwd, nil, "cat-file", "-e", oid+"^{commit}"); err == nil {
+			have = append(have, oid)
+		}
+	}
+	return packTree(h, cwd, id, have)
+}
+
+func TaskResult(h *Host, placed Placed, initial Pack, heads []string, id string) (Pack, bool, error) {
+	result, err := PackTask(h, placed.Path, id+"-result", heads)
+	if err != nil {
+		return result, false, err
+	}
+	before, err := h.git(placed.Path, nil, "rev-parse", cmp.Or(initial.Wip, initial.Tip)+"^{tree}")
+	if err != nil {
+		return result, false, err
+	}
+	after, err := h.git(placed.Path, nil, "rev-parse", cmp.Or(result.Wip, result.Tip)+"^{tree}")
+	return result, before != after, err
+}
+
+func FetchTask(h *Host, cwd string, result Pack, name, id string) (string, error) {
+	branch, err := TaskBranch(name)
+	if err != nil {
+		return "", err
+	}
+	if !validOID(result.Tip) || result.Wip != "" && !validOID(result.Wip) || !strings.HasPrefix(result.Carry, "refs/anywhere/handoff/") || !safeID(strings.TrimPrefix(result.Carry, "refs/anywhere/handoff/")) {
+		return "", errors.New("invalid task result")
+	}
+	if _, err := h.git(cwd, nil, "show-ref", "--verify", "--quiet", "refs/heads/"+branch); err == nil {
+		branch += "-" + id
+	}
+	if !validBranch(branch) {
+		return "", errors.New("invalid result branch")
+	}
+	if len(result.Bundle) == 0 {
+		_, err = h.git(cwd, nil, "update-ref", "refs/heads/"+branch, cmp.Or(result.Wip, result.Tip), strings.Repeat("0", len(result.Tip)))
+	} else {
+		file, sendErr := Send(h, result, id+"-result")
+		if sendErr != nil {
+			return "", sendErr
+		}
+		defer h.remove(file)
+		_, err = h.git(cwd, nil, "fetch", "-q", file, result.Carry+":refs/heads/"+branch)
+	}
+	return branch, err
+}
+
 func TaskBranch(name string) (string, error) {
 	if !safeID(name) || strings.HasPrefix(name, "-") || strings.HasSuffix(name, ".lock") {
 		return "", errors.New("invalid task name")

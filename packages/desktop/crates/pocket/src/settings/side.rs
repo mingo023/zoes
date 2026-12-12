@@ -18,6 +18,7 @@ use hosts::checklist::Checklist;
 use std::sync::Arc;
 
 pub(crate) struct Side {
+    pub(crate) host_links: Option<Vec<agents::host_links::Link>>,
     pub(crate) machine_tasks: std::collections::HashMap<String, agents::machine_policy::Tasks>,
     pub(crate) machine_policies: std::collections::HashMap<String, agents::machine_policy::Policy>,
     pub(crate) update: Update,
@@ -46,6 +47,7 @@ pub(crate) struct Side {
 impl Default for Side {
     fn default() -> Self {
         Self {
+            host_links: None,
             machine_tasks: Default::default(),
             machine_policies: Default::default(),
             update: Update::Idle,
@@ -226,6 +228,7 @@ impl Desktop {
             Vec::new()
         };
         Side {
+            host_links: self.agents.host_links.clone(),
             machine_tasks: self.agents.machine_tasks.clone(),
             machine_policies: self.agents.machine_policies.clone(),
             update: self.updates.update.clone(),

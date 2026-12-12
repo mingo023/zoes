@@ -27,6 +27,7 @@ import (
 	"pocketd/internal/devices"
 	"pocketd/internal/events"
 	"pocketd/internal/host"
+	"pocketd/internal/hostlink"
 	"pocketd/internal/hub"
 	"pocketd/internal/launch"
 	"pocketd/internal/locals"
@@ -75,6 +76,7 @@ var updateCopy = map[string]string{
 }
 
 type Server struct {
+	HostLinks     *hostlink.Service
 	Tasks         *sharework.Service
 	MachinePolicy *machinepolicy.Service
 	Devices       *devices.Store
@@ -197,6 +199,7 @@ type conn struct {
 	caps      []string
 
 	stopTasks         func()
+	stopHostLinks     func()
 	stopMachinePolicy func()
 	stopMoves         func()
 	stopLocals        func()
@@ -264,6 +267,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		go c.watchDirect()
 	}
 	defer func() {
+		if c.stopHostLinks != nil {
+			c.stopHostLinks()
+		}
 		if c.stopTasks != nil {
 			c.stopTasks()
 		}
@@ -481,6 +487,7 @@ func (c *conn) handle(raw []byte) {
 		}
 		c.machinePolicyHello()
 		c.tasksHello()
+		c.hostLinksHello()
 		c.moveHello()
 		c.helloAreas()
 		if msgs != nil {
@@ -738,6 +745,8 @@ func (c *conn) dispatch(m proto.ClientMessage) error {
 		return nil
 	}
 	switch m.Type {
+	case "host.links.list", "host.links.set", "host.links.configure":
+		return c.hostLinksVerb(m)
 	case "task.bridge", "task.result", "machine.tasks.list", "machine.tasks.set":
 		return c.tasksVerb(m)
 	case "machine.policy.list", "machine.policy.set":
