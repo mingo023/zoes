@@ -807,6 +807,20 @@ func threadSearch(ctx context.Context, c *Call) (any, error) {
 	if !p.AllProjects {
 		where, args = where+" AND project = ?", append(args, c.Caller.Project)
 	}
+	sessions, err := c.Host.Engine().Store().Sessions(where, args...)
+	if err != nil {
+		return nil, err
+	}
+	var hidden []string
+	for _, s := range sessions {
+		if !visibleSession(c, s.ID) {
+			hidden = append(hidden, "?")
+			args = append(args, s.ID)
+		}
+	}
+	if len(hidden) > 0 {
+		where += " AND id NOT IN (" + strings.Join(hidden, ",") + ")"
+	}
 	hits, err := c.Host.Engine().Store().Search(p.Query, limit, where, args...)
 	if err != nil {
 		return nil, err
