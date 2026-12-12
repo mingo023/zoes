@@ -98,6 +98,7 @@ pub(crate) fn compile(scene: &mut Scene) {
                 .last_mut()
                 .unwrap()
                 .insert_primitive(primitive.clone()),
+            PaintOperation::Backdrop(backdrop) => stack.last_mut().unwrap().insert_backdrop(*backdrop),
             PaintOperation::StartLayer(bounds) => stack.last_mut().unwrap().push_layer(*bounds),
             PaintOperation::EndLayer => stack.last_mut().unwrap().pop_layer(),
         }

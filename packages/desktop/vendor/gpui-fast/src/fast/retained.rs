@@ -1504,8 +1504,10 @@ impl<V: View> ViewElement<V> {
                         }
                         let start = note_rendering(window, cx, entity_id);
                         let mut recording = window.begin_retained_layout(cx);
+                        let hitch_start = crate::hitch::render_started();
                         let mut element =
                             crate::view::render_view(self.view.take().unwrap(), window, cx);
+                        note_slow_render::<V>(hitch_start, Some(entity_id));
                         note_rendered(window, cx, entity_id, start);
                         recording.rendered(cx);
                         let layout_id = element.request_layout(window, cx);
@@ -1675,8 +1677,10 @@ impl<V: View> ViewElement<V> {
                     }
                     let start = note_rendering(window, cx, entity_id);
                     let recording = window.begin_retained(global_id, cx);
+                    let hitch_start = crate::hitch::render_started();
                     let mut element =
                         crate::view::render_view(self.view.take().unwrap(), window, cx);
+                    note_slow_render::<V>(hitch_start, Some(entity_id));
                     note_rendered(window, cx, entity_id, start);
                     let render = recording.rendered(cx);
                     element.layout_as_root(bounds.size.into(), window, cx);
@@ -1752,7 +1756,9 @@ impl<V: View> ViewElement<V> {
         let start = entity_id.map(|entity_id| note_rendering(window, cx, entity_id));
         let view = self.view.take().unwrap();
         let (mut element, layout_id) = window.with_layout_key_of_prepainting_element(|window| {
+            let hitch_start = crate::hitch::render_started();
             let mut element = crate::view::render_view(view, window, cx);
+            note_slow_render::<V>(hitch_start, entity_id);
             if let (Some(entity_id), Some(start)) = (entity_id, start) {
                 note_rendered(window, cx, entity_id, start);
             }
@@ -1805,6 +1811,12 @@ fn note_rendering(window: &mut Window, cx: &App, entity_id: EntityId) -> u64 {
         .entry(entity_id)
         .or_insert(since);
     since
+}
+
+fn note_slow_render<V>(start: Option<std::time::Instant>, entity_id: Option<EntityId>) {
+    crate::hitch::rendered(start, || {
+        format!("view {} {entity_id:?}", std::any::type_name::<V>())
+    });
 }
 
 /// Notes that the `render` of the view `entity_id`, begun at `start` in the

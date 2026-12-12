@@ -725,6 +725,31 @@ impl ListState {
         state.set_scroll_anchor(Some(scroll_top));
     }
 
+    /// The height of the items from `ix` on, or `None` while any of them is unmeasured.
+    pub fn height_from(&self, ix: usize) -> Option<Pixels> {
+        let state = &*self.0.borrow();
+        let mut cursor = state.items.cursor::<Count>(());
+        cursor.seek(&Count(ix), Bias::Right);
+        cursor.try_fold(px(0.), |height, item| Some(height + item.size()?.height))
+    }
+
+    /// The height of the items from `ix` on as last laid out: an item being remeasured keeps its last height, and
+    /// one never measured counts as nothing.
+    pub fn laid_out_height_from(&self, ix: usize) -> Pixels {
+        let state = &*self.0.borrow();
+        let mut cursor = state.items.cursor::<Count>(());
+        cursor.seek(&Count(ix), Bias::Right);
+        cursor.fold(px(0.), |height, item| height + item.size_hint().map_or(px(0.), |size| size.height))
+    }
+
+    /// Whether the item at `ix` was ever laid out, though it may be being remeasured now.
+    pub fn laid_out(&self, ix: usize) -> bool {
+        let state = &*self.0.borrow();
+        let mut cursor = state.items.cursor::<Count>(());
+        cursor.seek(&Count(ix), Bias::Right);
+        cursor.item().is_some_and(|item| item.size_hint().is_some())
+    }
+
     /// Get the bounds for the given item in window coordinates, if it's
     /// been rendered.
     pub fn bounds_for_item(&self, ix: usize) -> Option<Bounds<Pixels>> {
@@ -1708,6 +1733,7 @@ impl Element for List {
         let mut accumulated_scroll_delta = ScrollDelta::default();
         window.on_mouse_event(move |event: &ScrollEvent, phase, window, cx| {
             if phase == DispatchPhase::Bubble && hitbox_id.should_handle_scroll(window) {
+                crate::hitch::wheel();
                 accumulated_scroll_delta = accumulated_scroll_delta.coalesce(event.delta);
                 let pixel_delta = accumulated_scroll_delta.pixel_delta(px(20.));
                 list_state.0.borrow_mut().scroll(

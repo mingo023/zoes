@@ -13,8 +13,8 @@ use crate::{
     Capslock, Context, Corners, CursorHideMode, CursorStyle, Decorations, DevicePixels,
     DispatchActionListener, DispatchNodeId, DispatchTree, DisplayId, Edges, Effect, Entity,
     EntityId, EventEmitter, FileDropEvent, FontId, Global, GlobalElementId, GlyphId, GpuSpecs,
-    Hsla, InputHandler, InputPreference, IsZero, KeyBinding, KeyContext, KeyDownEvent, KeyEvent,
-    Keystroke, KeystrokeEvent, LayoutId, LineLayoutIndex, Modifiers, ModifiersChangedEvent,
+    Hsla, ImageEffect, InputHandler, InputPreference, IsZero, KeyBinding, KeyContext, KeyDownEvent,
+    KeyEvent, Keystroke, KeystrokeEvent, LayoutId, LineLayoutIndex, Modifiers, ModifiersChangedEvent,
     MonochromeSprite, MouseButton, MouseEvent, MouseMoveEvent, MouseUpEvent, Path, Pixels,
     PlatformAtlas, PlatformDisplay, PlatformInput, PlatformInputHandler, PlatformWindow, Point,
     PolychromeSprite, Priority, PromptButton, PromptLevel, Quad, Render, RenderGlyphParams,
@@ -1291,6 +1291,7 @@ pub struct Window {
     modifiers: Modifiers,
     capslock: Capslock,
     scale_factor: f32,
+    zoom: f32,
     pub(crate) bounds_observers: SingleSubscriberSet<AnyObserver>,
     appearance: WindowAppearance,
     pub(crate) appearance_observers: SingleSubscriberSet<AnyObserver>,
@@ -1591,6 +1592,43 @@ pub(crate) struct ElementStateBox {
     pub(crate) inner: Box<dyn Any>,
     #[cfg(debug_assertions)]
     pub(crate) type_name: &'static str,
+}
+
+/// Moves an event's platform pixels into the zoomed window's. Only for platform input: GPUI's own events are already zoomed.
+fn unzoom(mut event: PlatformInput, zoom: f32) -> PlatformInput {
+    if zoom == 1. {
+        return event;
+    }
+    let at = |p: &mut Point<Pixels>| *p = p.map(|v| v / zoom);
+    match &mut event {
+        PlatformInput::MouseDown(e) => at(&mut e.position),
+        PlatformInput::MouseUp(e) => at(&mut e.position),
+        PlatformInput::MousePressure(e) => at(&mut e.position),
+        PlatformInput::MouseMove(e) => at(&mut e.position),
+        PlatformInput::MouseExited(e) => at(&mut e.position),
+        PlatformInput::Scroll(e) => {
+            at(&mut e.position);
+            // So content keeps pace with the fingers on the trackpad.
+            if let crate::ScrollDelta::Pixels(d) = &mut e.delta {
+                at(d);
+            }
+        }
+        PlatformInput::Pinch(e) => at(&mut e.position),
+        PlatformInput::LongPress(e) => (at(&mut e.start_position), at(&mut e.position)).1,
+        PlatformInput::TouchDrag(e) => (at(&mut e.start_position), at(&mut e.position)).1,
+        PlatformInput::Touch(e) => at(&mut e.position),
+        PlatformInput::BackGesture(e) => at(&mut e.start_position),
+        PlatformInput::FileDrop(
+            FileDropEvent::Entered { position, .. }
+            | FileDropEvent::Pending { position }
+            | FileDropEvent::Submit { position },
+        ) => at(position),
+        PlatformInput::FileDrop(FileDropEvent::Exited | FileDropEvent::Ended)
+        | PlatformInput::KeyDown(_)
+        | PlatformInput::KeyUp(_)
+        | PlatformInput::ModifiersChanged(_) => {}
+    }
+    event
 }
 
 fn default_bounds(display_id: Option<DisplayId>, cx: &mut App) -> WindowBounds {
@@ -1995,6 +2033,9 @@ impl Window {
                 if has_frame_demand && frame_pacer.should_defer(now, min_frame_interval) {
                     // Don't lose a pending forced render to throttling.
                     deferred_force_render |= force_render;
+                    crate::hitch::note(|| {
+                        format!("frame held back {min_frame_interval:?} (active={} thermal={thermal_state:?})", active.get())
+                    });
                     // Deferred by throttling: ask demand-driven platforms to retry.
                     handle
                         .update(&mut cx, |_, window, _| {
@@ -2063,9 +2104,19 @@ impl Window {
                                     // atlas tile references after a GPU device recovery.
                                     window.refresh();
                                 }
+                                let start = Instant::now();
                                 let arena_clear_needed = window.draw(cx);
+                                let drawn = Instant::now();
                                 window.present();
                                 arena_clear_needed.clear(cx);
+                                crate::hitch::frame_drawn(drawn - start, drawn.elapsed(), || {
+                                    format!(
+                                        "size={:?} scale={} active={} thermal={thermal_state:?}",
+                                        window.viewport_size,
+                                        window.scale_factor,
+                                        window.active.get(),
+                                    )
+                                });
                             })
                             .with_context(|| {
                                 format!(
@@ -2266,7 +2317,7 @@ impl Window {
             let mut cx = cx.to_async();
             Box::new(move |event| {
                 handle
-                    .update(&mut cx, |_, window, cx| window.dispatch_event(event, cx))
+                    .update(&mut cx, |_, window, cx| window.dispatch_event(unzoom(event, window.zoom), cx))
                     .with_context(|| {
                         format!("dispatching input for window {:?}", handle.window_id())
                     })
@@ -2420,6 +2471,7 @@ impl Window {
             modifiers,
             capslock,
             scale_factor,
+            zoom: 1.,
             bounds_observers: SingleSubscriberSet::new(),
             appearance,
             appearance_observers: SingleSubscriberSet::new(),
@@ -2618,7 +2670,9 @@ impl Window {
     }
 
     /// Mark the window as dirty, scheduling it to be redrawn on the next frame.
+    #[track_caller]
     pub fn refresh(&mut self) {
+        crate::hitch::notified(std::panic::Location::caller());
         if self.invalidator.not_drawing() {
             self.refreshing = true;
             self.invalidator.set_dirty(true);
@@ -2965,7 +3019,9 @@ impl Window {
     /// which automatically respects [`App::reduce_motion`]. When using this
     /// method directly for decorative motion, check [`App::reduce_motion`]
     /// and skip the frame request when it is set.
+    #[track_caller]
     pub fn request_animation_frame(&self) {
+        crate::hitch::notified(std::panic::Location::caller());
         let entity = self.current_view();
         crate::fast::layers::invalidate::note_animation_frame(self, entity);
         self.on_next_frame(move |_, cx| cx.notify(entity));
@@ -3029,8 +3085,8 @@ impl Window {
     /// by the platform's resize callback, but exposed publicly for test infrastructure.
     pub fn bounds_changed(&mut self, cx: &mut App) {
         self.scale_factor = self.platform_window.scale_factor();
-        self.viewport_size = self.platform_window.content_size();
-        self.mouse_position = self.platform_window.mouse_position();
+        self.viewport_size = self.platform_window.content_size().map(|v| v / self.zoom);
+        self.mouse_position = self.platform_window.mouse_position().map(|v| v / self.zoom);
 
         self.refresh();
 
@@ -3313,6 +3369,17 @@ impl Window {
         self.platform_window.set_traffic_light_position(position);
     }
 
+    /// Hides or shows the macOS traffic light buttons.
+    #[cfg(target_os = "macos")]
+    pub fn set_traffic_lights_hidden(&self, hidden: bool) {
+        self.platform_window.set_traffic_lights_hidden(hidden);
+    }
+
+    /// The macOS traffic light buttons' frames (close, minimize, zoom), in points from the window's top left corner.
+    pub fn traffic_light_frames(&self) -> Option<[Bounds<Pixels>; 3]> {
+        self.platform_window.traffic_light_frames()
+    }
+
     /// Sets the application identifier.
     pub fn set_app_id(&mut self, app_id: &str) {
         self.platform_window.set_app_id(app_id);
@@ -3352,7 +3419,29 @@ impl Window {
     /// return 2.0 for a "retina" display, indicating that each logical pixel should actually
     /// be rendered as two pixels on screen.
     pub fn scale_factor(&self) -> f32 {
-        self.scale_factor
+        self.scale_factor * self.zoom
+    }
+
+    /// How much larger than the platform's size everything is drawn, like zooming a web page.
+    pub fn zoom(&self) -> f32 {
+        self.zoom
+    }
+
+    /// `bounds` in the platform's pixels, for handing to native views.
+    pub fn unzoomed(&self, mut bounds: Bounds<Pixels>) -> Bounds<Pixels> {
+        bounds *= self.zoom;
+        bounds
+    }
+
+    /// Zooms the whole window, rescaling its viewport and pointer to match.
+    /// Leaves bounds observers alone: the platform window didn't move, and they may be mid-update.
+    pub fn set_zoom(&mut self, zoom: f32) {
+        if zoom != self.zoom {
+            self.zoom = zoom;
+            self.viewport_size = self.platform_window.content_size().map(|v| v / zoom);
+            self.mouse_position = self.platform_window.mouse_position().map(|v| v / zoom);
+            self.refresh();
+        }
     }
 
     /// Overrides the display scale factor for tests.
@@ -3972,6 +4061,7 @@ impl Window {
         #[cfg(feature = "profiler")]
         let request_layout_start = Instant::now();
         let mut root_element = self.root.as_ref().unwrap().clone().into_any_element();
+        let start = Instant::now();
         let root_layout_id = root_element.request_layout(self, cx);
         crate::fast::stats::FramePhaseTimes::end_build(&mut self.fast_layout.phase_times);
         #[cfg(feature = "profiler")]
@@ -3980,6 +4070,7 @@ impl Window {
             .as_mut()
             .unwrap()
             .stretch_auto_size_to_fill(root_layout_id, root_size, scale_factor);
+        let laid_out = Instant::now();
         crate::fast::composition::begin_base_prepaint(self);
         root_element.prepaint_as_root(Point::default(), root_size.into(), self, cx);
 
@@ -4020,8 +4111,19 @@ impl Window {
         #[cfg(feature = "profiler")]
         let paint_start = Instant::now();
         self.invalidator.set_phase(DrawPhase::Paint);
+        let prepainted = Instant::now();
         crate::fast::composition::begin_base(self);
         root_element.paint(self, cx);
+        crate::hitch::note(|| {
+            format!(
+                "draw layout={} prepaint={} paint={} dirty-views={} notified={}",
+                crate::hitch::ms(laid_out - start),
+                crate::hitch::ms(prepainted - laid_out),
+                crate::hitch::ms(prepainted.elapsed()),
+                self.dirty_views.len(),
+                self.retained_state.notified_entities.len(),
+            )
+        });
 
         #[cfg(any(feature = "inspector", debug_assertions))]
         self.paint_inspector(inspector_element, cx);
@@ -4980,6 +5082,24 @@ impl Window {
         }
     }
 
+    /// Blurs what the scene has drawn behind `bounds` so far, clipped to its rounded corners.
+    /// Paint it before the element's background, which then tints the blur.
+    ///
+    /// This method should only be called as part of the paint phase of element drawing.
+    pub fn paint_backdrop(&mut self, bounds: Bounds<Pixels>, corner_radii: Corners<Pixels>, blur_radius: Pixels) {
+        self.invalidator.debug_assert_paint();
+        let scale = self.scale_factor();
+        let backdrop = crate::Backdrop {
+            order: 0,
+            bounds: self.snap_bounds(bounds),
+            content_mask: self.snapped_content_mask(),
+            corner_radii: corner_radii.scale(scale),
+            blur_radius: blur_radius.scale(scale),
+            opacity: self.element_opacity(),
+        };
+        self.next_frame.scene.insert_backdrop(backdrop);
+    }
+
     /// Paint one or more quads into the scene for the next frame at the current stacking context.
     /// Quads are colored rectangular regions with an optional background, border, and corner radius.
     /// see [`fill`], [`outline`], and [`quad`] to construct this type.
@@ -5359,6 +5479,19 @@ impl Window {
         frame_index: usize,
         grayscale: bool,
     ) -> Result<()> {
+        let effect = if grayscale { ImageEffect::Grayscale } else { ImageEffect::None };
+        self.paint_image_with_effect(bounds, image_bounds, corner_radii, data, frame_index, effect)
+    }
+
+    pub(crate) fn paint_image_with_effect(
+        &mut self,
+        bounds: Bounds<Pixels>,
+        image_bounds: Bounds<Pixels>,
+        corner_radii: Corners<Pixels>,
+        data: Arc<RenderImage>,
+        frame_index: usize,
+        effect: ImageEffect,
+    ) -> Result<()> {
         self.invalidator.debug_assert_paint();
 
         let visible_bounds = bounds.intersect(&image_bounds);
@@ -5437,8 +5570,8 @@ impl Window {
 
         self.next_frame.scene.insert_primitive(PolychromeSprite {
             order: 0,
-            pad: 0,
-            grayscale: grayscale.into(),
+            pad: u32::from(effect == ImageEffect::Dither),
+            grayscale: (effect == ImageEffect::Grayscale).into(),
             bounds: visible_bounds_snapped,
             content_mask,
             corner_radii,
@@ -7009,7 +7142,7 @@ impl Window {
         self.on_next_frame(|window, cx| {
             if let Some(mut input_handler) = window.platform_window.take_input_handler() {
                 if let Some(bounds) = input_handler.selected_bounds(window, cx) {
-                    window.platform_window.update_ime_position(bounds);
+                    window.platform_window.update_ime_position(window.unzoomed(bounds));
                 }
                 window.platform_window.set_input_handler(input_handler);
             }

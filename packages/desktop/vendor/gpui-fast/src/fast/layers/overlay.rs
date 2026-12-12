@@ -117,6 +117,7 @@ pub(crate) fn split(
         .filter(|(_, in_overlay)| !**in_overlay)
         .map(|(operation, _)| match operation {
             PaintOperation::Primitive(primitive) => PaintOperation::Primitive(primitive.clone()),
+            PaintOperation::Backdrop(backdrop) => PaintOperation::Backdrop(*backdrop),
             PaintOperation::StartLayer(bounds) => PaintOperation::StartLayer(*bounds),
             PaintOperation::EndLayer => PaintOperation::EndLayer,
             PaintOperation::FastRoundedClip(clip) => PaintOperation::FastRoundedClip(*clip),
@@ -135,6 +136,7 @@ pub(crate) fn lift(content: Scene) -> (Scene, Rc<[Primitive]>) {
     for operation in tiles {
         match operation {
             PaintOperation::Primitive(primitive) => rest.insert_primitive(primitive),
+            PaintOperation::Backdrop(backdrop) => rest.insert_backdrop(backdrop),
             PaintOperation::StartLayer(bounds) => rest.push_layer(bounds),
             PaintOperation::EndLayer => rest.pop_layer(),
             PaintOperation::FastRoundedClip(clip) => {

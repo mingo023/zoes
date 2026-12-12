@@ -224,6 +224,7 @@ fn content_in_parts_draws_each_tile_as_one_scene_does() {
     for operation in rows.iter().flatten() {
         match operation {
             PaintOperation::Primitive(primitive) => whole.insert_primitive(primitive.clone()),
+            PaintOperation::Backdrop(backdrop) => whole.insert_backdrop(*backdrop),
             PaintOperation::StartLayer(bounds) => whole.push_layer(*bounds),
             PaintOperation::EndLayer => whole.pop_layer(),
             PaintOperation::FastRoundedClip(clip) => {
@@ -241,6 +242,7 @@ fn content_in_parts_draws_each_tile_as_one_scene_does() {
                 PaintOperation::Primitive(primitive) => {
                     PaintOperation::Primitive(primitive.clone())
                 }
+                PaintOperation::Backdrop(backdrop) => PaintOperation::Backdrop(*backdrop),
                 PaintOperation::StartLayer(bounds) => PaintOperation::StartLayer(*bounds),
                 PaintOperation::EndLayer => PaintOperation::EndLayer,
                 PaintOperation::FastRoundedClip(clip) => PaintOperation::FastRoundedClip(*clip),

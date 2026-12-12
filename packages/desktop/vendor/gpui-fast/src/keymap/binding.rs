@@ -2,7 +2,7 @@ use std::rc::Rc;
 
 use crate::{
     Action, AsKeystroke, DummyKeyboardMapper, InvalidKeystrokeError, KeyBindingContextPredicate,
-    KeybindingKeystroke, Keystroke, PlatformKeyboardMapper, SharedString,
+    KeybindingKeystroke, Keystroke, OperatingSystem, PlatformKeyboardMapper, SharedString,
 };
 use smallvec::SmallVec;
 
@@ -64,6 +64,24 @@ impl KeyBinding {
             action_input,
             cx.keyboard_mapper().as_ref(),
             |source| Keystroke::parse_with_os(source, cx.platform_info().os),
+        )
+    }
+
+    /// Load a keybinding from the given raw data as `os` presses it, without an `App`.
+    pub fn load_for_os(
+        keystrokes: &str,
+        action: Box<dyn Action>,
+        context_predicate: Option<Rc<KeyBindingContextPredicate>>,
+        os: OperatingSystem,
+    ) -> std::result::Result<Self, InvalidKeystrokeError> {
+        Self::load_internal(
+            keystrokes,
+            action,
+            context_predicate,
+            false,
+            None,
+            &DummyKeyboardMapper,
+            |source| Keystroke::parse_with_os(source, os),
         )
     }
 

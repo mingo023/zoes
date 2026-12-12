@@ -13,7 +13,7 @@
 //! hashed whole, it would dirty every tile of a repaint at a new offset.
 
 use crate::{
-    AtlasTile, Background, Bounds, ContentMask, Corners, Edges, Hsla, Point, ScaledPixels, Scene,
+    AtlasTile, Backdrop, Background, Bounds, ContentMask, Corners, Edges, Hsla, Point, ScaledPixels, Scene,
     TileCoord, TransformationMatrix,
     fast::layers::scene::{drawn_bounds, translate_primitive, visible_bounds},
     point,
@@ -44,6 +44,13 @@ pub(crate) fn tile_hashes(
                 for_tiles(&mut hashers, visible, tile_size, |hasher, origin| {
                     hasher.write_u8(0);
                     hash_primitive(&translate_primitive(primitive, origin), &tile, hasher);
+                });
+            }
+            PaintOperation::Backdrop(backdrop) => {
+                let visible = backdrop.bounds.intersect(&backdrop.content_mask.bounds);
+                for_tiles(&mut hashers, visible, tile_size, |hasher, origin| {
+                    hasher.write_u8(3);
+                    hash_backdrop(&backdrop.moved(origin), &tile, hasher);
                 });
             }
             PaintOperation::StartLayer(bounds) => {
@@ -112,6 +119,15 @@ pub(crate) fn part_tile_hashes(
                 reach = Some(reach.map_or(visible, |reach| reach.union(&visible)));
                 hasher.write_u8(0);
                 hash_primitive(primitive, &drawn, &mut hasher);
+            }
+            PaintOperation::Backdrop(backdrop) => {
+                let visible = backdrop.bounds.intersect(&backdrop.content_mask.bounds);
+                if visible.size.width.0 <= 0. || visible.size.height.0 <= 0. {
+                    continue;
+                }
+                reach = Some(reach.map_or(visible, |reach| reach.union(&visible)));
+                hasher.write_u8(3);
+                hash_backdrop(backdrop, &backdrop.bounds, &mut hasher);
             }
             PaintOperation::StartLayer(_) => hasher.write_u8(1),
             PaintOperation::EndLayer => hasher.write_u8(2),
@@ -314,6 +330,14 @@ fn hash_bounds(bounds: &Bounds<ScaledPixels>, hasher: &mut FxHasher) {
 
 fn hash_mask(mask: &ContentMask<ScaledPixels>, tile: &Bounds<ScaledPixels>, hasher: &mut FxHasher) {
     hash_clipped(&mask.bounds, tile, hasher);
+}
+
+fn hash_backdrop(backdrop: &Backdrop, tile: &Bounds<ScaledPixels>, hasher: &mut FxHasher) {
+    hash_bounds(&backdrop.bounds, hasher);
+    hash_mask(&backdrop.content_mask, tile, hasher);
+    hash_corners(&backdrop.corner_radii, hasher);
+    hash_f32(backdrop.blur_radius.0, hasher);
+    hash_f32(backdrop.opacity, hasher);
 }
 
 /// Hashes the part of `bounds` inside `tile`, all empty parts alike.

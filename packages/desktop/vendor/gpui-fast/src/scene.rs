@@ -54,6 +54,8 @@ pub struct Scene {
     pub(crate) sort_scratch: crate::fast::scene::SortScratch,
     pub(crate) fast_rounded_clip: crate::fast::rounded_clip::SceneClips,
     pub layers: crate::fast::layers::scene::SceneLayers,
+    /// Kept apart from the primitives, so renderers without backdrop blur draw the scene as before.
+    pub backdrops: Vec<Backdrop>,
 }
 
 #[expect(missing_docs)]
@@ -72,6 +74,7 @@ impl Scene {
         self.polychrome_sprites.clear();
         self.surfaces.clear();
         crate::fast::layers::scene::SceneLayers::clear(&mut self.layers);
+        self.backdrops.clear();
     }
 
     pub fn len(&self) -> usize {
@@ -144,11 +147,27 @@ impl Scene {
             .push(PaintOperation::Primitive(primitive));
     }
 
+    /// Takes an order like a primitive, so what overlaps it later draws over the blur.
+    pub fn insert_backdrop(&mut self, mut backdrop: Backdrop) {
+        let clipped_bounds = backdrop.bounds.intersect(&backdrop.content_mask.bounds);
+        if clipped_bounds.is_empty() {
+            return;
+        }
+        backdrop.order = self
+            .layer_stack
+            .last()
+            .copied()
+            .unwrap_or_else(|| self.primitive_bounds.insert(clipped_bounds));
+        self.backdrops.push(backdrop);
+        self.paint_operations.push(PaintOperation::Backdrop(backdrop));
+    }
+
     pub fn replay(&mut self, range: Range<usize>, prev_scene: &Scene) {
         crate::fast::layers::paint::replay_layers(self, range.clone(), prev_scene);
         for operation in &prev_scene.paint_operations[range] {
             match operation {
                 PaintOperation::Primitive(primitive) => self.insert_primitive(primitive.clone()),
+                PaintOperation::Backdrop(backdrop) => self.insert_backdrop(*backdrop),
                 PaintOperation::StartLayer(bounds) => self.push_layer(*bounds),
                 PaintOperation::EndLayer => self.pop_layer(),
                 PaintOperation::FastRoundedClip(fast_clip) => {
@@ -213,6 +232,7 @@ pub(crate) enum PrimitiveKind {
 
 pub(crate) enum PaintOperation {
     Primitive(Primitive),
+    Backdrop(Backdrop),
     StartLayer(Bounds<ScaledPixels>),
     EndLayer,
     FastRoundedClip(crate::fast::rounded_clip::ClipOperation),
@@ -550,6 +570,27 @@ impl From<Quad> for Primitive {
     }
 }
 
+/// Blurs what is drawn behind `bounds` before anything later in the scene draws over it.
+#[derive(Debug, Copy, Clone)]
+#[expect(missing_docs)]
+pub struct Backdrop {
+    pub order: DrawOrder,
+    pub bounds: Bounds<ScaledPixels>,
+    pub content_mask: ContentMask<ScaledPixels>,
+    pub corner_radii: Corners<ScaledPixels>,
+    pub blur_radius: ScaledPixels,
+    pub opacity: f32,
+}
+
+impl Backdrop {
+    /// The backdrop `delta` away, its clip with it.
+    pub(crate) fn moved(mut self, delta: Point<ScaledPixels>) -> Self {
+        self.bounds.origin = self.bounds.origin + delta;
+        self.content_mask.bounds.origin = self.content_mask.bounds.origin + delta;
+        self
+    }
+}
+
 #[derive(Debug, Copy, Clone)]
 #[repr(C)]
 #[expect(missing_docs)]
@@ -749,6 +790,7 @@ impl From<SubpixelSprite> for Primitive {
 #[expect(missing_docs)]
 pub struct PolychromeSprite {
     pub order: DrawOrder,
+    /// 1 for a `StyledImage::dithered` sprite. A flag in the padding keeps the layout every renderer reads.
     pub pad: u32,
     pub tile: AtlasTile,
     pub grayscale: PaddedBool32,

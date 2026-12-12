@@ -657,6 +657,11 @@ pub(crate) fn draw_into_frame<'a>(
                 clip_primitive(&mut primitive, viewports);
                 scene.insert_primitive(primitive);
             }
+            PaintOperation::Backdrop(backdrop) => {
+                let mut backdrop = backdrop.moved(delta);
+                backdrop.content_mask.bounds = backdrop.content_mask.bounds.intersect(&viewport);
+                scene.insert_backdrop(backdrop);
+            }
             PaintOperation::StartLayer(bounds) => {
                 let bounds = Bounds {
                     origin: bounds.origin + delta,
@@ -917,6 +922,7 @@ fn translated_scene(scene: &Scene, delta: Point<ScaledPixels>) -> Scene {
             PaintOperation::Primitive(primitive) => {
                 translated.insert_primitive(translate_primitive(primitive, delta))
             }
+            PaintOperation::Backdrop(backdrop) => translated.insert_backdrop(backdrop.moved(delta)),
             PaintOperation::StartLayer(bounds) => translated.push_layer(Bounds {
                 origin: bounds.origin + delta,
                 size: bounds.size,

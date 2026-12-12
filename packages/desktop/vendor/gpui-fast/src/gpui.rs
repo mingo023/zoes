@@ -48,6 +48,8 @@ mod key_dispatch;
 mod keymap;
 mod path_builder;
 mod platform;
+/// A log of scroll hitches.
+pub mod hitch;
 mod platform_scheduler;
 mod scene;
 mod shared_uri;

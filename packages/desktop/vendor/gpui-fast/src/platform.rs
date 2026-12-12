@@ -1367,6 +1367,11 @@ pub trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
     }
     #[cfg(target_os = "macos")]
     fn set_traffic_light_position(&self, _position: Point<Pixels>) {}
+    #[cfg(target_os = "macos")]
+    fn set_traffic_lights_hidden(&self, _hidden: bool) {}
+    fn traffic_light_frames(&self) -> Option<[Bounds<Pixels>; 3]> {
+        None
+    }
     fn show_character_palette(&self) {}
     fn titlebar_double_click(&self, _is_resizable: bool, _is_minimizable: bool) {}
     fn on_move_tab_to_new_window(&self, _callback: Box<dyn FnMut()>) {}
@@ -2167,7 +2172,7 @@ impl PlatformInputHandler {
 
     pub fn bounds_for_range(&mut self, range_utf16: Range<usize>) -> Option<Bounds<Pixels>> {
         self.cx
-            .update(|window, cx| self.handler.bounds_for_range(range_utf16, window, cx))
+            .update(|window, cx| self.handler.bounds_for_range(range_utf16, window, cx).map(|b| window.unzoomed(b)))
             .ok()
             .flatten()
     }
@@ -2244,7 +2249,7 @@ impl PlatformInputHandler {
     #[allow(unused)]
     pub fn character_index_for_point(&mut self, point: Point<Pixels>) -> Option<usize> {
         self.cx
-            .update(|window, cx| self.handler.character_index_for_point(point, window, cx))
+            .update(|window, cx| self.handler.character_index_for_point(point.map(|v| v / window.zoom()), window, cx))
             .ok()
             .flatten()
     }
@@ -2262,7 +2267,7 @@ impl PlatformInputHandler {
     /// See [`InputHandler::element_bounds`].
     pub fn element_bounds(&mut self) -> Option<Bounds<Pixels>> {
         self.cx
-            .update(|window, cx| self.handler.element_bounds(window, cx))
+            .update(|window, cx| self.handler.element_bounds(window, cx).map(|b| window.unzoomed(b)))
             .ok()
             .flatten()
     }

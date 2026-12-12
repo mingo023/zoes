@@ -1632,6 +1632,9 @@ fn drawn_alike(a: &Row, b: &Row) -> bool {
                     move_primitive(&mut primitive, to_row);
                     PaintOperation::Primitive(primitive)
                 }
+                PaintOperation::Backdrop(backdrop) => {
+                    PaintOperation::Backdrop(backdrop.moved(to_row))
+                }
                 PaintOperation::StartLayer(bounds) => PaintOperation::StartLayer(Bounds {
                     origin: bounds.origin + to_row,
                     size: bounds.size,
@@ -2842,6 +2845,7 @@ pub(crate) fn end_paint_rows(window: &mut Window, cx: &mut App, id: Option<&Glob
         for operation in &mut row_operations {
             match operation {
                 PaintOperation::Primitive(primitive) => move_primitive(primitive, to_content),
+                PaintOperation::Backdrop(backdrop) => *backdrop = backdrop.moved(to_content),
                 PaintOperation::StartLayer(bounds) => bounds.origin = bounds.origin + to_content,
                 PaintOperation::EndLayer => {}
                 PaintOperation::FastRoundedClip(clip) => *clip = clip.translated(to_content),

@@ -188,6 +188,7 @@ impl Scene {
                     lines.push(format!("rounded clip {clip:?}"))
                 }
                 crate::PaintOperation::Primitive(..) => {}
+                crate::PaintOperation::Backdrop(backdrop) => lines.push(format!("{backdrop:?}")),
             }
         }
         lines.extend(self.shadows.iter().map(|shadow| format!("{shadow:?}")));
@@ -266,6 +267,7 @@ pub(crate) fn sort_in_drawing_order(scene: &mut Scene) {
     sort_sprites!(subpixel_sprites);
     sort_sprites!(polychrome_sprites);
     sort!(surfaces, |surface: &PaintSurface| surface.order);
+    scene.backdrops.sort_by_key(|backdrop| backdrop.order);
 }
 
 #[cfg(test)]

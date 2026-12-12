@@ -122,6 +122,15 @@ impl LayerFrame {
                         scene.insert_primitive(translate_primitive(primitive, delta));
                     }
                 }
+                PaintOperation::Backdrop(backdrop) => {
+                    if backdrop
+                        .bounds
+                        .intersect(&backdrop.content_mask.bounds)
+                        .intersects(&bounds)
+                    {
+                        scene.insert_backdrop(backdrop.moved(delta));
+                    }
+                }
                 PaintOperation::StartLayer(layer_bounds) => {
                     scene.push_layer(translate_bounds(*layer_bounds, delta))
                 }
