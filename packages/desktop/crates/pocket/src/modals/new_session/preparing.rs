@@ -233,7 +233,7 @@ impl Desktop {
                     }
                     d.daemon.send(json!({"op": "list"}));
                     d.new_form.update(cx, |f, cx| f.set_shown(false, cx));
-                    d.adopt(id, p.project, workspace::Place::Pane(None), window, cx);
+                    d.adopt_terminal(id, p.project, workspace::Place::Pane(None), crate::terminals::Activation::Select, window, cx);
                 }
                 Ok(m) => d.setup_copy_failed(&p.request, m.error, cx),
                 Err(e) => d.setup_copy_failed(&p.request, e, cx),

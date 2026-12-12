@@ -1264,6 +1264,7 @@ if (process.env.FIXTURE_HOST_AGENTS) {
           ws.send(JSON.stringify({ type: "project.list", projects: listed.map((path) => ({ path, worktrees: [{ path, branch: "main", isMain: true }, ...login(path)] })) }));
         }
         if (ONE_SIDEBAR && (f.type === "project.setup" || f.type === "project.unbundle")) {
+          if (typeof f.id !== "string") return ws.send(JSON.stringify({ type: "error", id: "", message: "Malformed message" }));
           const send = (type: string, fields: object) => ws.send(JSON.stringify({ type, requestId: f.requestId, ...fields }));
           ["connect", "clone", "checkout"].forEach(step => send("project.setup.progress", { step, state: "waiting" }));
           send("project.setup.progress", { step: "connect", state: "now" });

@@ -731,6 +731,14 @@ pub(crate) fn reopen_project(keep_project: bool, none: bool, repo: Option<String
     }
 }
 
+pub(crate) fn project_selection(repo: &str, checkouts: &[String], machine: &str, in_place: bool) -> (String, String) {
+    if in_place {
+        return (repo.to_string(), hosts::split(repo).0.unwrap_or_default().to_string());
+    }
+    let chosen = project::start::checkout(checkouts, Some(machine).filter(|m| !m.is_empty())).unwrap_or(repo);
+    (chosen.to_string(), machine.to_string())
+}
+
 impl Desktop {
     pub(crate) fn watch_new_form(form: &Entity<NewForm>, window: &mut Window, cx: &mut Context<Self>) -> Vec<Subscription> {
         let composer = form.read(cx).composer.clone();
@@ -796,10 +804,13 @@ impl Desktop {
     }
 
     pub(crate) fn pick_repo(&mut self, repo: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.pick_repo_in(repo, false, window, cx);
+    }
+
+    pub(crate) fn pick_repo_in(&mut self, repo: String, in_place: bool, window: &mut Window, cx: &mut Context<Self>) {
         let id = self.aside.merges.id_of(&repo).to_string();
         let machine = self.store.project_machines.get(&id).cloned().unwrap_or_default();
-        let chosen =
-            project::start::checkout(self.aside.merges.checkouts(&repo), Some(machine.as_str()).filter(|m| !m.is_empty())).unwrap_or(&repo).to_string();
+        let (chosen, machine) = project_selection(&repo, self.aside.merges.checkouts(&repo), &machine, in_place);
         self.new_form.update(cx, |f, _| f.machine = machine);
         self.read_draft_repo(chosen, window, cx);
     }
@@ -1288,7 +1299,7 @@ impl Desktop {
 mod tests {
     use super::{
         Draft, Local, ReopenProject, RepoBranches, Source, Target, appended, checkout_choice, default_first, is_taken, listed_branches, name_problem,
-        names_folder, parse_pr, reopen_project, taken_names,
+        names_folder, parse_pr, project_selection, reopen_project, taken_names,
     };
     use agents::CreateReply;
     use serde_json::json;
@@ -1731,5 +1742,13 @@ mod tests {
         assert!(!names_folder(true, Some("Checking disk space"), "check the disk"));
         assert!(!names_folder(true, None, ""));
         assert!(!names_folder(false, None, "check the disk"));
+    }
+
+    #[test]
+    fn an_in_place_session_keeps_its_checkout_despite_the_projects_last_machine() {
+        let checkouts = ["/me/app", "//vps/app", "//gpu/app"].map(String::from);
+        assert_eq!(project_selection("/me/app", &checkouts, "vps", true), ("/me/app".into(), "".into()));
+        assert_eq!(project_selection("//gpu/app", &checkouts, "vps", true), ("//gpu/app".into(), "gpu".into()));
+        assert_eq!(project_selection("/me/app", &checkouts, "vps", false), ("//vps/app".into(), "vps".into()));
     }
 }

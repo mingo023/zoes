@@ -265,7 +265,7 @@ impl Outbox {
     }
 
     pub fn project_setup(&self, request: &str, origin: &str, path: &str, branch: &str, bundle: Option<&str>) {
-        let mut message = json!({"type": "project.setup", "requestId": request, "origin": origin, "path": path, "branch": branch});
+        let mut message = json!({"type": "project.setup", "id": request, "requestId": request, "origin": origin, "path": path, "branch": branch});
         if let Some(bundle) = bundle {
             message["type"] = "project.unbundle".into();
             message["bundle"] = bundle.into();
@@ -708,6 +708,23 @@ mod tests {
         assert_eq!((&sent[2]["column"], &sent[2]["before"]), (&json!("todo"), &json!("")));
         assert_eq!((&sent[3]["type"], &sent[3]["limit"]), (&json!("board.limit"), &json!(3)));
         assert!(sent.iter().all(|m| m["id"].as_str().unwrap().starts_with(BOARD)));
+    }
+
+    #[test]
+    fn setup_and_unbundle_carry_a_wire_id_and_preserve_the_progress_request() {
+        let (tx, rx) = channel();
+        let out = Outbox::from(tx);
+        for bundle in [None, Some("/tmp/app.bundle")] {
+            out.project_setup("r1", "git@github.com:me/app.git", "~/code/app", "main", bundle);
+            let frame = rx.recv().unwrap();
+            assert!(frame["id"].as_str().is_some_and(|id| !id.is_empty()));
+            assert_eq!(frame["requestId"], "r1");
+            assert_eq!(frame["type"], if bundle.is_some() { "project.unbundle" } else { "project.setup" });
+            assert_eq!(frame["origin"], "git@github.com:me/app.git");
+            assert_eq!(frame["path"], "~/code/app");
+            assert_eq!(frame["branch"], "main");
+            assert_eq!(frame["bundle"].as_str(), bundle);
+        }
     }
 
     #[test]
