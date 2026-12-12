@@ -1,7 +1,6 @@
 package wsserver
 
 import (
-	"errors"
 	"slices"
 	"strings"
 
@@ -48,10 +47,21 @@ func (c *conn) movePrompt(m proto.ClientMessage) (bool, error) {
 	if c.s.Moves == nil || m.Type != "agent.prompt" {
 		return false, nil
 	}
+	cmd := c.promptCommand(m)
 	if m.ID == "" {
-		return true, errors.New("A message needs an id")
+		cmd.ID = ""
+	} else if e := c.s.Orch; e != nil && slices.Contains(c.caps, proto.CapDelivery) {
+		r, err := e.Replay(cmd)
+		if err != nil {
+			return true, failureReply(err)
+		}
+		if r.Replay {
+			c.send(proto.NewAck(m.ID))
+			go c.delivery(e, m, r)
+			return true, nil
+		}
 	}
-	held, err := c.s.Moves.Hold(m.AgentID, c.clientID+":"+m.ID, m.Text)
+	held, err := c.s.Moves.Hold(m.AgentID, cmd.ID, m.Text)
 	if held && err == nil {
 		c.send(proto.NewAck(m.ID))
 		if slices.Contains(c.caps, proto.CapDelivery) {

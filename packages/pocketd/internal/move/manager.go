@@ -2,6 +2,7 @@ package move
 
 import (
 	"context"
+	"crypto/rand"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -292,6 +293,9 @@ func (m *Manager) Hold(agent, id, text string) (bool, error) {
 		}
 		if j.View.State != "waiting" {
 			return true, errors.New("Prompts wait until the move finishes")
+		}
+		if id == "" {
+			id = rand.Text()
 		}
 		j.Messages = append(j.Messages, held{ID: id, Text: text})
 		return true, m.saveLocked(j)

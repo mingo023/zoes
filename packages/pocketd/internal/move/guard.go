@@ -2,6 +2,7 @@ package move
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 
@@ -80,6 +81,9 @@ func (m *Manager) holdGuard(agent, id, text string) (bool, error) {
 			}
 			return true, nil
 		}
+	}
+	if id == "" {
+		id = rand.Text()
 	}
 	g.Held = append(g.Held, proto.MoveHeld{ID: id, Text: text})
 	return true, m.saveGuard(g)

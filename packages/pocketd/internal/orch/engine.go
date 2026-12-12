@@ -89,6 +89,32 @@ func randomID() string {
 	return hex.EncodeToString(b)
 }
 
+// Replay returns a command's stored receipt, with Replay false if none exists.
+func (e *Engine) Replay(cmd Command) (r Receipt, err error) {
+	err = e.store.Tx(func(tx *Tx) error {
+		r, err = replay(tx, cmd)
+		return err
+	})
+	return r, err
+}
+
+func replay(tx *Tx, cmd Command) (Receipt, error) {
+	var hash, result string
+	err := tx.QueryRow(`SELECT spec_hash, result FROM receipts WHERE command_id = ?`, cmd.ID).Scan(&hash, &result)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Receipt{}, nil
+	}
+	if err != nil {
+		return Receipt{}, err
+	}
+	if hash != specHash(cmd) {
+		return Receipt{}, refuse(CodeInvalid, "This request id was already used with a different request")
+	}
+	r := Receipt{Result: json.RawMessage(result), Replay: true}
+	r.Effects, err = effectsOf(tx, cmd.ID)
+	return r, err
+}
+
 // Dispatch commits cmd once. The same ID again returns the first receipt; the
 // same ID with another spec is refused.
 func (e *Engine) Dispatch(cmd Command) (Receipt, error) {
@@ -111,17 +137,9 @@ func (e *Engine) Dispatch(cmd Command) (Receipt, error) {
 	var effects, follows []Effect
 	err := e.store.Tx(func(tx *Tx) error {
 		if keep {
-			var hash, result string
-			err := tx.QueryRow(`SELECT spec_hash, result FROM receipts WHERE command_id = ?`, cmd.ID).Scan(&hash, &result)
-			if err == nil {
-				if hash != specHash(cmd) {
-					return refuse(CodeInvalid, "This request id was already used with a different request")
-				}
-				r = Receipt{Result: json.RawMessage(result), Replay: true}
-				r.Effects, err = effectsOf(tx, cmd.ID)
-				return err
-			}
-			if !errors.Is(err, sql.ErrNoRows) {
+			var err error
+			r, err = replay(tx, cmd)
+			if err != nil || r.Replay {
 				return err
 			}
 		}
