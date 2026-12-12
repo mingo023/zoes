@@ -157,10 +157,10 @@ func (s *Service) Authorize(ctx context.Context, r proto.MachineRequest, caller 
 		}
 	}()
 	answer := s.broker.Ask(cardCtx, proto.PermissionRequest{AgentID: caller, ToolName: "Machine", Machine: &r, Detail: proto.ToolDetail{Kind: "other", Name: "Machine"}, Options: options}, "machine:"+caller)
-	if answer.Who == "" || (answer.Decision != "allow" && answer.Decision != "always") {
+	if answer.Who == "" || answer.Decision != "allow" {
 		return "", &orch.Failure{Code: orch.CodeForbidden, Message: "Machine request denied"}
 	}
-	if answer.Decision == "always" {
+	if answer.Option == "always" {
 		if forced || r.ProjectID == "" {
 			return "", &orch.Failure{Code: orch.CodeForbidden, Message: "This request needs a one-time approval"}
 		}
@@ -177,7 +177,7 @@ func (s *Service) Authorize(ctx context.Context, r proto.MachineRequest, caller 
 	if !forced && p.AgentsFromOthers == "nothing" {
 		return "", &orch.Failure{Code: orch.CodeForbidden, Message: "That machine isn't available to agents"}
 	}
-	if answer.Decision == "always" && s.OnAlways != nil {
+	if answer.Option == "always" && s.OnAlways != nil {
 		s.OnAlways(caller, r)
 	}
 	allowedBy = answer.Who

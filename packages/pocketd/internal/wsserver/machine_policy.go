@@ -66,18 +66,14 @@ func (c *conn) resolveMachine(m proto.ClientMessage) (bool, error) {
 			if m.Option != "" && m.Option != "always" {
 				return true, proto.ErrMalformed
 			}
-			decision := m.Decision
-			if m.Option == "always" && decision == "allow" {
-				decision = "always"
-			}
-			if decision != "allow" && decision != "deny" && decision != "always" {
+			if m.Decision != "allow" && m.Decision != "deny" || m.Option == "always" && m.Decision != "allow" {
 				return true, proto.ErrMalformed
 			}
-			if decision == "always" && (r.Machine.ProjectID == "" || r.Machine.Action == "link" || r.Machine.Action == "unlink") {
+			if m.Option == "always" && (r.Machine.ProjectID == "" || r.Machine.Action == "link" || r.Machine.Action == "unlink") {
 				return true, proto.ErrMalformed
 			}
 			who := c.ownerID()
-			if !c.s.Broker.Resolve(m.RequestID, broker.Answer{Decision: decision, Who: who}) {
+			if !c.s.Broker.Resolve(m.RequestID, broker.Answer{Decision: m.Decision, Option: m.Option, Who: who}) {
 				return true, errors.New("Machine request is no longer open")
 			}
 			c.send(proto.NewAck(m.ID))

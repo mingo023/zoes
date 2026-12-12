@@ -70,7 +70,11 @@ func TestDenyAndAllowOnceDoNotGrantTheProjectAndAlwaysDoes(t *testing.T) {
 				runtime.Gosched()
 			}
 			r := s.broker.Open()[0]
-			s.broker.Resolve(r.RequestID, broker.Answer{Decision: decision, Who: "owner"})
+			answer := broker.Answer{Decision: decision, Who: "owner"}
+			if decision == "always" {
+				answer = broker.Answer{Decision: "allow", Option: "always", Who: "owner"}
+			}
+			s.broker.Resolve(r.RequestID, answer)
 			err := <-done
 			if (err != nil) != (decision == "deny") {
 				t.Fatalf("%s: %v", decision, err)
@@ -113,7 +117,7 @@ func TestPolicyChangesRevokeTheProjectsAlwaysGrant(t *testing.T) {
 	stop := s.Client()
 	defer stop()
 	s.broker.OnAsk = func(r proto.PermissionRequest) {
-		s.broker.Resolve(r.RequestID, broker.Answer{Decision: "always", Who: "user-1"})
+		s.broker.Resolve(r.RequestID, broker.Answer{Decision: "allow", Option: "always", Who: "user-1"})
 	}
 	_, err := s.Authorize(context.Background(), proto.MachineRequest{MachineID: "vps", Action: "run", ProjectID: "p", Access: "full"}, "caller")
 	if err != nil {
@@ -210,7 +214,7 @@ func TestAlwaysAllowsOnlyItsProjectWithoutAnotherClient(t *testing.T) {
 	s := fixture(t)
 	stop := s.Client()
 	s.broker.OnAsk = func(r proto.PermissionRequest) {
-		s.broker.Resolve(r.RequestID, broker.Answer{Decision: "always", Who: "user-1"})
+		s.broker.Resolve(r.RequestID, broker.Answer{Decision: "allow", Option: "always", Who: "user-1"})
 	}
 	request := proto.MachineRequest{MachineID: "vps", ProjectID: "p", Action: "run", Access: "full"}
 	if _, err := s.Authorize(t.Context(), request, "caller"); err != nil {
@@ -243,7 +247,7 @@ func TestAHostRemovedWhileItsCardIsOpenCannotLeaveAnAlwaysGrant(t *testing.T) {
 		if _, err := s.db.Exec(`DELETE FROM hosts WHERE id='vps'`); err != nil {
 			t.Error(err)
 		}
-		s.broker.Resolve(r.RequestID, broker.Answer{Decision: "always", Who: "user-1"})
+		s.broker.Resolve(r.RequestID, broker.Answer{Decision: "allow", Option: "always", Who: "user-1"})
 	}
 	_, err := s.Authorize(t.Context(), proto.MachineRequest{MachineID: "vps", ProjectID: "p", Action: "run", Access: "ask"}, "caller")
 	granted, grantErr := s.granted("vps", "p")
