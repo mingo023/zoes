@@ -22,6 +22,8 @@ public enum ClientMessage: Codable, Hashable, Sendable {
     case agentSeen(ClientMessage.AgentIds)
     case agentTimeline(ClientMessage.AgentTimeline)
     case permissionResolve(ClientMessage.PermissionResolve)
+    case machinePolicyList
+    case machinePolicySet(MachinePolicySet)
     case projectList
     case agentCreate(ClientMessage.AgentCreate)
     case agentProviders(ClientMessage.AgentProviders = .init())
@@ -153,6 +155,8 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case "agent.seen": self = .agentSeen(try ClientMessage.AgentIds(from: decoder))
         case "agent.timeline": self = .agentTimeline(try ClientMessage.AgentTimeline(from: decoder))
         case "permission.resolve": self = .permissionResolve(try ClientMessage.PermissionResolve(from: decoder))
+        case "machine.policy.list": self = .machinePolicyList
+        case "machine.policy.set": self = .machinePolicySet(try MachinePolicySet(from: decoder))
         case "project.list": self = .projectList
         case "agent.create": self = .agentCreate(try ClientMessage.AgentCreate(from: decoder))
         case "agent.providers": self = .agentProviders(try ClientMessage.AgentProviders(from: decoder))
@@ -289,6 +293,8 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case .agentSeen(let m): try m.encode(to: encoder)
         case .agentTimeline(let m): try m.encode(to: encoder)
         case .permissionResolve(let m): try m.encode(to: encoder)
+        case .machinePolicyList: break
+        case .machinePolicySet(let m): try m.encode(to: encoder)
         case .projectList: break
         case .agentCreate(let m): try m.encode(to: encoder)
         case .agentProviders(let m): try m.encode(to: encoder)
@@ -409,6 +415,8 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case .agentSeen: "agent.seen"
         case .agentTimeline: "agent.timeline"
         case .permissionResolve: "permission.resolve"
+        case .machinePolicyList: "machine.policy.list"
+        case .machinePolicySet: "machine.policy.set"
         case .projectList: "project.list"
         case .agentCreate: "agent.create"
         case .agentProviders: "agent.providers"

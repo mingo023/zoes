@@ -1689,6 +1689,15 @@ const delegate = (ws: Ws, parentId: string) => {
     });
 };
 
+const machinePolicies = new Map(["", ...hosts.map(h => h.id)].map(machineId => [machineId, {
+  machineId,
+  agentsFromOthers: machineId ? (process.env.FIXTURE_MACHINE_POLICY ?? "ask") : "nothing",
+  highestAccess: machineId ? "edits" : "ask",
+}]));
+const machinePolicyList = () => JSON.stringify({ type: "machine.policy.list", policies: [...machinePolicies.values()] });
+const machineAsks = new Map<string, any>();
+const machineClients = new WeakSet<Ws>();
+
 const QUESTIONS = JSON.parse(readFileSync(join(import.meta.dir, "chat", "every-tool-kind.json"), "utf8")).find((i: Item) => i.id === "t9").call.detail;
 const ask = (ws: Ws, agentId: string, kind: "permission" | "question") => {
   const detail = kind === "permission" ? { kind: "shell", command: "pnpm test --filter parser", description: "Run the parser tests" } : QUESTIONS;
@@ -1699,7 +1708,16 @@ const ask = (ws: Ws, agentId: string, kind: "permission" | "question") => {
 const prompted = (ws: Ws, f: any) => {
   release(ws, f.agentId);
   const name = f.text.match(/^\/fixture (\S+)$/)?.[1];
-  if (name === "permission" || name === "question") ask(ws, f.agentId, name);
+  if (name === "machine-permission") {
+    const host = hosts.find(h => h.id === "devbox");
+    if (!host) throw new Error("machine permission fixture needs devbox");
+    const request = { requestId: `machine-${f.agentId}`, agentId: f.agentId, toolName: "Machine", detail: {kind:"other",name:"Machine",input:null},
+      machine: { machineId:host.id,machineName:host.name,action:"run",title:"Run the Linux tests",projectId:"p-zoes",projectName:"zoes",access:"edits",worktree:true },
+      options:[{id:"always",label:"Always for zoes"}] };
+    machineAsks.set(request.requestId,request);
+    ws.send(JSON.stringify({type:"permission.request",request}));
+  }
+  else if (name === "permission" || name === "question") ask(ws, f.agentId, name);
   else if (name === "exit") exit(ws, f.agentId);
   else if (name === "clear") clear(ws, f.agentId);
   else if (name === "restart") restart(ws, f.agentId);
@@ -1767,6 +1785,10 @@ Bun.serve({
       if (process.env.FIXTURE_LOG) appendFileSync(process.env.FIXTURE_LOG, raw + "\n");
       if (f.type === "hello") {
         const remoteState = f.caps?.includes("remote-control-state.v1") ? ["remote-control-state.v1"] : [];
+        if (f.caps?.includes("machine-policy.v1") && SCOPES.includes("owner")) {
+          remoteState.push("machine-policy.v1");
+          machineClients.add(ws);
+        }
         if (f.caps?.includes("board-run.v1")) remoteState.push("board-run.v1");
         if (f.caps?.includes("board-comments.v1")) remoteState.push("board-comments.v1");
         ws.send(JSON.stringify({ type: "hello.ok", id: f.id, serverId: "fixture", hostname: "fixture", protocolVersion: 3, caps: ["pair.v1", "scopes.v1", "summary.v2", "host.v1", "suggest.v1", "automations.v1", "board.v1", "locals.v1", "settings.v1", "access.v1", "workspace.v1", "worktrees.v1", ...(process.env.FIXTURE_RETITLE ? ["names.v1", "retitle.v1"] : []), ...(process.env.FIXTURE_REGISTRY ? ["registry.v2"] : []), ...(process.env.FIXTURE_NO_ORCHESTRATOR ? [] : ["orchestrator.v1"]), ...(process.env.FIXTURE_NO_HOSTS ? [] : ["hosts.v1"]), ...(process.env.FIXTURE_DELIVERY ? ["delivery.v1"] : []), ...(CHECKPOINTS && f.caps?.includes("checkpoint.v1") ? ["checkpoint.v1"] : []), ...(BOTS ? ["bots.v1"] : []), ...(f.caps?.includes("cloud.v1") ? ["cloud.v1"] : []), ...(process.env.FIXTURE_BOAT && f.caps?.includes("boat.v1") ? ["boat.v1"] : []), ...remoteState], protocol: { min: 3, max: 3 }, scopes: SCOPES, host: { tailnet: false, keepingAwake: true } }));
@@ -1780,6 +1802,7 @@ Bun.serve({
         if (boardMode === "loading") setTimeout(() => ws.send(boardSnapshot()), 8000);
         else ws.send(boardSnapshot());
         if (!process.env.FIXTURE_NO_HOSTS) ws.send(JSON.stringify({ type: "host.list", hosts }));
+        if (machineClients.has(ws)) ws.send(machinePolicyList());
         hostsWs = ws;
         // FIXTURE_SUBAGENT_CLOSE_MS=<ms>: the FIXTURE_SUBAGENT session and its subagent close after that long.
         if (process.env.FIXTURE_SUBAGENT && process.env.FIXTURE_SUBAGENT_CLOSE_MS) {
@@ -2040,7 +2063,33 @@ Bun.serve({
           takeSteers(ws, f.agentId);
         }
       }
-      if (f.type === "permission.resolve") ws.send(JSON.stringify({ type: "permission.resolved", requestId: f.requestId, decision: f.decision }));
+      if (f.type.startsWith("machine.policy.") && !machineClients.has(ws)) {
+        ws.send(JSON.stringify({type:"error",id:f.id,message:"Machine policies need a capable owner client"}));
+        return;
+      }
+      if (f.type === "machine.policy.list") ws.send(machinePolicyList());
+      if (f.type === "machine.policy.set") {
+        const p = f.policy;
+        if (!p || !machinePolicies.has(p.machineId) || !["ask","run","nothing"].includes(p.agentsFromOthers) || !["ask","edits","auto","full"].includes(p.highestAccess)) {
+          ws.send(JSON.stringify({type:"error",id:f.id,message:"Invalid machine policy"}));
+        } else {
+          machinePolicies.set(p.machineId,p);
+          ws.send(JSON.stringify({type:"ack",id:f.id}));
+        }
+        ws.send(machinePolicyList());
+      }
+      if (f.type === "permission.resolve") {
+        const request = machineAsks.get(f.requestId);
+        if (request && (!machineClients.has(ws) || !["allow","deny"].includes(f.decision) || (f.option && f.option !== "always"))) {
+          ws.send(JSON.stringify({type:"error",id:f.id,message:"Invalid machine approval"}));
+          return;
+        }
+        ws.send(JSON.stringify({ type: "permission.resolved", requestId: f.requestId, decision: f.decision }));
+        if (request && f.decision === "allow" && f.option === "always") {
+          item(ws,request.agentId,{id:`grant-${Date.now()}`,kind:"notice",origin:`machine-grant:${request.machine.machineId}`,text:`Claude can use ${request.machine.machineName} for zoes`});
+        }
+        machineAsks.delete(f.requestId);
+      }
     },
   },
 });

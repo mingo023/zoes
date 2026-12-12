@@ -30,6 +30,7 @@ import (
 	"pocketd/internal/hub"
 	"pocketd/internal/launch"
 	"pocketd/internal/locals"
+	"pocketd/internal/machinepolicy"
 	"pocketd/internal/names"
 	"pocketd/internal/orch"
 	"pocketd/internal/owners"
@@ -72,16 +73,17 @@ var updateCopy = map[string]string{
 }
 
 type Server struct {
-	Devices  *devices.Store
-	Pairing  *pairing.Manager
-	Hostname string
-	HostID   string
-	Agents   *agent.Registry
-	Broker   *broker.Broker
-	Hub      *hub.Hub
-	Projects func() []proto.Project
-	Monitor  *host.Monitor
-	Events   *events.Log
+	MachinePolicy *machinepolicy.Service
+	Devices       *devices.Store
+	Pairing       *pairing.Manager
+	Hostname      string
+	HostID        string
+	Agents        *agent.Registry
+	Broker        *broker.Broker
+	Hub           *hub.Hub
+	Projects      func() []proto.Project
+	Monitor       *host.Monitor
+	Events        *events.Log
 	// HelloTimeout closes connections still unauthenticated after it; zero means defaultHelloTimeout.
 	HelloTimeout time.Duration
 	// Host is the tailnet ip:port a phone pairs with; false when Tailscale is off.
@@ -190,10 +192,11 @@ type conn struct {
 	stopNames func()
 	caps      []string
 
-	stopLocals   func()
-	stopRegistry func()
-	stopTeams    func()
-	stopPorts    func()
+	stopMachinePolicy func()
+	stopLocals        func()
+	stopRegistry      func()
+	stopTeams         func()
+	stopPorts         func()
 
 	stopAutomations func()
 	stopBoard       func()
@@ -255,6 +258,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		go c.watchDirect()
 	}
 	defer func() {
+		if c.stopMachinePolicy != nil {
+			c.stopMachinePolicy()
+		}
 		if c.stop != nil {
 			c.stop()
 		}
@@ -464,6 +470,7 @@ func (c *conn) handle(raw []byte) {
 		if c.stopRegistry != nil && slices.Contains(caps, proto.CapRegistryV2) {
 			c.send(c.s.Registry.List())
 		}
+		c.machinePolicyHello()
 		c.helloAreas()
 		if msgs != nil {
 			go c.forward(msgs)
@@ -692,6 +699,9 @@ func (c *conn) dispatch(m proto.ClientMessage) error {
 	if r := c.who.Check(verb, c.asking(m.AgentID), m.Text); r != nil {
 		return r
 	}
+	if done, err := c.resolveMachine(m); done {
+		return err
+	}
 	if done, err := c.prompted(m); done {
 		return err
 	}
@@ -708,6 +718,8 @@ func (c *conn) dispatch(m proto.ClientMessage) error {
 		return nil
 	}
 	switch m.Type {
+	case "machine.policy.list", "machine.policy.set":
+		return c.machinePolicyVerb(m)
 	case "pair.begin":
 		return c.pairBegin(m.ID)
 	case "permission.resolve":

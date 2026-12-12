@@ -26,9 +26,10 @@ func linkedHost(t *testing.T, hostOpts ...func(*Harness)) (mac, host *Harness) {
 	host = Start(t, append([]func(*Harness){launchReady(""), asHost}, hostOpts...)...)
 	mac = Start(t, fakeSSH)
 	reach(t, mac, host)
-	owner := mac.Owner(proto.CapHosts)
+	owner := mac.Owner(proto.CapHosts, proto.CapMachinePolicy)
 	addDevbox(owner)
 	waitLink(owner, "devbox", proto.LinkOnline, "")
+	setMachinePolicy(owner, "run", "full")
 	owner.ws.CloseNow()
 	return mac, host
 }

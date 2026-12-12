@@ -12,6 +12,7 @@ pub mod delegations;
 pub mod direct;
 pub mod hosts;
 pub mod locals;
+pub mod machine_policy;
 pub mod ports;
 pub mod providers;
 pub mod queue;
@@ -65,6 +66,7 @@ use tickets::Board;
 
 #[derive(Default)]
 pub struct Agents {
+    pub machine_policies: HashMap<String, machine_policy::Policy>,
     pub list: Vec<Summary>,
     pub timelines: HashMap<String, Vec<Item>>,
     /// The agents whose newest page came: a timeline held with no page behind it holds only what streamed in.
@@ -194,6 +196,11 @@ impl Agents {
         }
         let lineage = matches!(ev, Event::Agents(_) | Event::Agent(_) | Event::Delegations { .. } | Event::Delegated { .. });
         match ev {
+            Event::MachinePolicies(policies) => {
+                if source.is_none() {
+                    self.machine_policies = policies.into_iter().map(|p| (p.machine_id.clone(), p)).collect();
+                }
+            }
             Event::Agents(list) => {
                 list.iter().for_each(|a| self.drop_if_reset(a));
                 self.list.retain(|a| !mine(&a.id));

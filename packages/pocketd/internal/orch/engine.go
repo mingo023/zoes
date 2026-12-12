@@ -27,8 +27,9 @@ type Change struct {
 // Engine runs commands: one transaction per command, then its effects in
 // each lane's order, at most one at a time per lane.
 type Engine struct {
-	store    *Store
-	effector Effector
+	AuthorizeAgent func(context.Context, string, Command) (string, error)
+	store          *Store
+	effector       Effector
 	// Limits and Agent are read on each command; nil uses the defaults and knows no agent.
 	Limits func() Limits
 	Agent  func(kind string) AgentInfo
@@ -781,4 +782,12 @@ func (s *Store) Search(query string, limit int, where string, args ...any) ([]Hi
 		out = out[:limit]
 	}
 	return out, nil
+}
+
+func (s *Store) TaskTree(id string) ([]Delegation, error) {
+	tasks, err := s.Delegations(`task_id=?`, id)
+	if err != nil || len(tasks) == 0 {
+		return nil, err
+	}
+	return subtree(s.db, tasks[0])
 }
