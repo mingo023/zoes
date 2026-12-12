@@ -975,10 +975,9 @@ impl Desktop {
             let prompt = f.prompt.read(cx).value().to_string();
             f.composer.read(cx).draft.prompt_with(&prompt, f.draft.copied_for(&project))
         };
-        let chat = self.store.agents.starts_as_chat(&pick.provider);
         let mut spec = pick.spec(&project, agents::locals::checkout(&tree), sent.trim());
-        spec["chat"] = chat.into();
         self.fill_launch(&mut spec, pick, &project, cx);
+        let chat = spec["chat"] == true;
         self.store.save();
         let Some(request) = self.send_create(spec, cx) else { return cx.notify() };
         self.creates.update(cx, |c, _| c.sent_in_place(request.clone(), sent.trim()));
@@ -999,7 +998,7 @@ impl Desktop {
             Ok(Some(copies)) if copies.files != self.new_form.read(cx).draft.copied_for(project) => copies,
             Ok(_) => return false,
             Err(host) => {
-                self.fail(format!("{} isn't connected", self.host_name(&host)), cx);
+                self.fail(self.attachment_error(&host), cx);
                 return true;
             }
         };
@@ -1083,6 +1082,7 @@ impl Desktop {
     fn fill_launch(&mut self, spec: &mut serde_json::Value, pick: LaunchPick, project: &str, cx: &mut Context<Self>) {
         let efforts = self.launch_efforts(&pick.provider, &pick.model);
         self.store.agents.launch(spec, &self.agents, &efforts);
+        spec["chat"] = self.starts_as_chat(project, &pick.provider).into();
         self.store.repos.entry(project.to_string()).or_default().launch = pick;
         let id = self.aside.merges.id_of(project).to_string();
         self.store.project_machines.insert(id, hosts::split(project).0.unwrap_or_default().to_string());
@@ -1134,7 +1134,7 @@ impl Desktop {
                     }
                     self.refresh_git(cx);
                 } else if self.new_form.update(cx, |f, _| f.draft.reply.answer(&request, None)) {
-                    if self.store.agents.starts_as_chat(&self.new_form_pick(cx).provider) {
+                    if self.starts_as_chat(&cwd, &self.new_form_pick(cx).provider) {
                         self.store.chats.insert(terminal);
                         self.save_soon(cx);
                     }

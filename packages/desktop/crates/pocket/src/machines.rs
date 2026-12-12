@@ -192,6 +192,14 @@ impl Desktop {
 }
 
 impl Desktop {
+    pub(crate) fn starts_as_chat(&self, project: &str, provider: &str) -> bool {
+        session_chat(self.store.agents.starts_as_chat(provider), hosts::split(project).0.is_some_and(|id| self.fleet.cloud.plan.direct(id).is_some()))
+    }
+
+    pub(crate) fn attachment_error(&self, host: &str) -> String {
+        attachment_error(&self.host_name(host), self.fleet.cloud.plan.direct(host).is_some())
+    }
+
     pub(crate) fn composer_machines(&self, repo: Option<&str>) -> Vec<Machine> {
         self.machine_order().iter().map(|s| self.composer_machine(s.host(), repo)).collect()
     }
@@ -228,15 +236,37 @@ impl Desktop {
     }
 }
 
+fn session_chat(preferred: bool, direct: bool) -> bool {
+    preferred || direct
+}
+
+fn attachment_error(name: &str, direct: bool) -> String {
+    if direct { "Attachments can't be sent to Zoes Cloud machines yet".into() } else { format!("{name} isn't connected") }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{HOST_ICONS, MachineFilter, colour, glyph};
+    use super::{HOST_ICONS, MachineFilter, attachment_error, colour, glyph, session_chat};
     use crate::spaces::{Space, order};
     use std::collections::HashMap;
     use theme::*;
 
     fn host(id: &str) -> Space {
         Space::Host(id.into())
+    }
+
+    #[test]
+    fn a_direct_machine_always_starts_as_chat_and_other_machines_keep_the_preference() {
+        assert!(!session_chat(false, false));
+        assert!(session_chat(true, false));
+        assert!(session_chat(true, true));
+        assert!(session_chat(false, true));
+    }
+
+    #[test]
+    fn a_direct_machine_names_the_attachment_limit_instead_of_a_connection_failure() {
+        assert_eq!(attachment_error("Devbox", false), "Devbox isn't connected");
+        assert_eq!(attachment_error("Cloudbox", true), "Attachments can't be sent to Zoes Cloud machines yet");
     }
 
     #[test]

@@ -912,7 +912,7 @@ impl Desktop {
             Ok(Some(copies)) if copies.files != copied => return self.chat_copy_first(terminal, agent, &cwd, queue, copies, window, cx),
             Ok(_) => {}
             Err(host) => {
-                self.fail(format!("{} isn't connected", self.host_name(&host)), cx);
+                self.fail(self.attachment_error(&host), cx);
                 return cx.notify();
             }
         }
