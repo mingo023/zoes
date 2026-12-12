@@ -166,7 +166,11 @@ impl Desktop {
                 self.relaunch_if_replaced(cx);
                 cx.spawn(async |this, cx| {
                     cx.background_executor().timer(link::STALE_AFTER).await;
-                    this.update(cx, |_, cx| cx.notify())
+                    // The page is drawn by `Terminals`, which gpui-fast reuses unless it is notified itself.
+                    this.update(cx, |d, cx| {
+                        d.terminals.update(cx, |_, cx| cx.notify());
+                        cx.notify()
+                    })
                 })
                 .detach();
             }
