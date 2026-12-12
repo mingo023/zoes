@@ -1,4 +1,4 @@
-//! What a new key would clash with, read from the keymap in the order the app builds it (`vendor/gpui-pre/src/keymap.rs`):
+//! What a new key would clash with, read from the keymap in the order the app builds it (`vendor/gpui-fast/src/keymap.rs`):
 //! the deepest context wins, and a binding with no context counts as the deepest, so where a place has focus its own
 //! bindings tie with the global ones and the later binding wins. The keymap is gpui-base's bindings, then ours
 //! (`actions::keymap`: built-in spots, then added keys), then the terminal's. An action the focused view doesn't handle

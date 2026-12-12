@@ -159,7 +159,8 @@ impl Toasts {
     }
 
     fn pr_notice(&self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
-        if self.error.is_some() {
+        // Updating PrSide from here counts as a write and rebuilds its readers, so skip it when nothing shows.
+        if self.error.is_some() || self.pr.read(cx).notice.is_none() {
             return None;
         }
         let raised = self.frame.deleting.is_some() || self.frame.added.is_some();

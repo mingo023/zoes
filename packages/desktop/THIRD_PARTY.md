@@ -39,7 +39,7 @@ SOFTWARE.
 
 ## Monocode frosted popovers
 
-The backdrop blur behind popovers (`vendor/gpui-pre-apple/src/metal_renderer.rs`, `vendor/gpui-pre-apple/src/shaders.metal`) and its look (`crates/ui/src/ui.rs`, `crates/theme/src/theme.rs`) follow Monocode's `crates/monocode-gpui/src/popover.rs` and vendored renderer from [hardbeat920/monocode](https://github.com/hardbeat920/monocode).
+The backdrop blur behind popovers (`vendor/gpui-fast-apple/src/metal_renderer.rs`, `vendor/gpui-fast-apple/src/shaders.metal`) and its look (`crates/ui/src/ui.rs`, `crates/theme/src/theme.rs`) follow Monocode's `crates/monocode-gpui/src/popover.rs` and vendored renderer from [hardbeat920/monocode](https://github.com/hardbeat920/monocode).
 
 MIT License
 

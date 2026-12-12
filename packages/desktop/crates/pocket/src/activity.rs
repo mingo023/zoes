@@ -34,18 +34,33 @@ const HEAD_HEIGHT: f32 = 36.;
 #[derive(Clone)]
 pub(crate) enum ActivityEvent {
     Changed,
+    /// A row was drawn before `Desktop` gathered its extras.
+    WantsExtras,
     OpenMenu(Menu),
     CloseMenus,
     Preview(String),
     Open(String),
-    Reply { id: String, text: String },
-    Answer { request: String, decision: Decision },
-    AnswerQuestion { request: String, question: String, label: String },
+    Reply {
+        id: String,
+        text: String,
+    },
+    Answer {
+        request: String,
+        decision: Decision,
+    },
+    AnswerQuestion {
+        request: String,
+        question: String,
+        label: String,
+    },
     Retry(String),
     Seen(String),
     SeenAll(Vec<String>),
     CreatePr(String),
-    OpenPr { id: String, url: String },
+    OpenPr {
+        id: String,
+        url: String,
+    },
 }
 
 pub struct Activity {
@@ -252,6 +267,7 @@ impl Desktop {
                 self.close_menus(cx);
                 self.activity.update(cx, |a, cx| a.show(*menu, cx));
             }
+            ActivityEvent::WantsExtras => cx.notify(),
             ActivityEvent::CloseMenus => {
                 self.close_menus(cx);
                 cx.notify();
