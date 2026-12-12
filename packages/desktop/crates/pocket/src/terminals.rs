@@ -917,6 +917,21 @@ mod tests {
     }
 
     #[test]
+    fn a_terminal_size_is_the_one_waiting_to_go_out_else_the_one_sent() {
+        let mut t = Terminals::new(Default::default());
+        t.listed(vec![info("a")]);
+        assert_eq!(t.size("a"), None);
+        t.fit("a", 80, 24);
+        assert_eq!(t.size("a"), Some((80, 24)));
+        t.fit("a", 90, 24);
+        assert_eq!(t.size("a"), Some((90, 24)));
+        t.settled();
+        assert_eq!(t.size("a"), Some((90, 24)));
+        t.close("a");
+        assert_eq!(t.size("a"), None);
+    }
+
+    #[test]
     fn a_resize_that_returns_to_the_sent_size_sends_nothing() {
         let mut t = Terminals::new(Default::default());
         t.listed(vec![info("a")]);
