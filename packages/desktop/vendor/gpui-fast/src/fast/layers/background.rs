@@ -38,9 +38,25 @@ pub(crate) fn bake_operations(
     // draw order, whose drawing order among themselves is by kind.
     let mut top: Option<(DrawOrder, &Primitive)> = None;
     let mut sharing_top = 0;
+    // A blur shows what lies under the viewport through it, so a tile
+    // cleared with the colour under it would show through instead.
+    let mut top_backdrop: Option<DrawOrder> = None;
     for operation in operations {
-        let PaintOperation::Primitive(primitive) = operation else {
-            continue;
+        let primitive = match operation {
+            PaintOperation::Primitive(primitive) => primitive,
+            PaintOperation::Backdrop(backdrop) => {
+                if backdrop
+                    .bounds
+                    .intersect(&backdrop.content_mask.bounds)
+                    .intersects(&viewport)
+                {
+                    top_backdrop = top_backdrop.max(Some(backdrop.order));
+                }
+                continue;
+            }
+            PaintOperation::StartLayer(_)
+            | PaintOperation::EndLayer
+            | PaintOperation::FastRoundedClip(_) => continue,
         };
         let visible = visible_bounds(primitive);
         if !visible.intersects(&viewport) {
@@ -56,9 +72,12 @@ pub(crate) fn bake_operations(
             }
         }
     }
-    let (_, Primitive::Quad(quad)) = top? else {
+    let (top_order, Primitive::Quad(quad)) = top? else {
         return None;
     };
+    if top_backdrop.is_some_and(|order| order >= top_order) {
+        return None;
+    }
     if sharing_top != 1 || !covers(quad, viewport) {
         return None;
     }

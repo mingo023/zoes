@@ -2982,6 +2982,60 @@ mod policies {
         assert_eq!(layers_demoted(cx, window), 0);
     }
 
+    /// Content painting a backdrop, over a path when `path` is set.
+    fn with_backdrop(cx: &mut TestAppContext, handle: WindowHandle<LayerPage>, path: bool) {
+        with_extra(cx, handle, move || {
+            canvas(
+                |_, _, _| {},
+                move |bounds, _, window, _| {
+                    let origin = bounds.origin + point(px(0.), px(60.));
+                    if path {
+                        let mut path = Path::new(origin);
+                        path.line_to(origin + point(px(10.), px(0.)));
+                        path.line_to(origin + point(px(10.), px(10.)));
+                        path.line_to(origin);
+                        window.paint_path(path, crate::red());
+                    }
+                    window.paint_backdrop(
+                        crate::Bounds::new(origin, size(px(10.), px(10.))),
+                        Default::default(),
+                        px(8.),
+                    );
+                },
+            )
+            .w(px(10.))
+            .h(px(100.))
+            .into_any_element()
+        });
+    }
+
+    #[crate::test]
+    fn content_blurring_what_lies_under_it_is_drawn_into_the_frame_paths_and_all(
+        cx: &mut TestAppContext,
+    ) {
+        if !crate::fast::layers::COMPILED {
+            return;
+        }
+        for path in [false, true] {
+            let handle = page(cx, false);
+            let window = handle.into();
+            with_backdrop(cx, handle, path);
+            promote(cx, window);
+            crate::AppContext::update_window(cx, window, |_, window, _| {
+                let layer = window.fast_layers.layers.values().next().expect("a layer");
+                let record = layer.record.as_ref().expect("painted");
+                assert!(record.has_paths, "path: {path}");
+                assert!(record.overlay.is_empty(), "nothing is lifted off the tiles");
+                let scene = &window.rendered_frame.scene;
+                assert_eq!(scene.paths.len(), usize::from(path));
+                assert_eq!(scene.backdrops.len(), 1);
+            })
+            .unwrap();
+            assert_eq!(scroll(cx, window, -20.), Some(Decision::Bypass));
+            assert_eq!(layers_demoted(cx, window), 1);
+        }
+    }
+
     #[crate::test]
     fn churning_content_is_demoted_and_repromoted_after_60_stable_frames(cx: &mut TestAppContext) {
         if !crate::fast::layers::COMPILED {
