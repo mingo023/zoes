@@ -255,3 +255,28 @@ func TestAHostRemovedWhileItsCardIsOpenCannotLeaveAnAlwaysGrant(t *testing.T) {
 		t.Fatalf("authorized=%v granted=%v error=%v", err, granted, grantErr)
 	}
 }
+
+func TestALargeBundleAsksEvenWhenTheMachineAllowsTasks(t *testing.T) {
+	s := fixture(t)
+	if err := s.Set(proto.MachinePolicy{MachineID: "vps", AgentsFromOthers: "run", HighestAccess: "full"}, "owner"); err != nil {
+		t.Fatal(err)
+	}
+	stop := s.Client()
+	defer stop()
+	done := make(chan error, 1)
+	go func() {
+		_, err := s.Authorize(context.Background(), proto.MachineRequest{MachineID: "vps", MachineName: "vps", Action: "send", Access: "full", Bytes: 60 * 1024 * 1024}, "a")
+		done <- err
+	}()
+	for len(s.broker.Open()) == 0 {
+		runtime.Gosched()
+	}
+	r := s.broker.Open()[0]
+	if r.Machine.Bytes != 60*1024*1024 || len(r.Options) != 0 {
+		t.Fatal(r)
+	}
+	s.broker.Resolve(r.RequestID, broker.Answer{Decision: "deny", Who: "owner"})
+	if err := <-done; err == nil {
+		t.Fatal("sent without approval")
+	}
+}

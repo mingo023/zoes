@@ -89,7 +89,7 @@ func (r *remote) open(ctx context.Context) {
 	socket, token, _ := r.m.Endpoint(r.host)
 	dial, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	c, err := Dial(dial, socket, token, func(kind string, raw []byte) { r.push(func() { r.frame(kind, raw) }) }, proto.CapLaunch, proto.CapWorktrees, proto.CapFork, proto.CapDelivery, proto.CapRegistryV2)
+	c, err := Dial(dial, socket, token, func(kind string, raw []byte) { r.push(func() { r.frame(kind, raw) }) }, proto.CapLaunch, proto.CapWorktrees, proto.CapFork, proto.CapDelivery, proto.CapRegistryV2, proto.CapShareWork)
 	if err != nil {
 		r.inherit()
 		r.m.drop(r)
@@ -104,6 +104,9 @@ func (r *remote) open(ctx context.Context) {
 	if _, err := c.Call(dial, "agent.list", map[string]any{"type": "agent.list"}); err == nil {
 		r.push(r.answeredMeanwhile)
 		r.m.Mirror.Linked(r.host)
+		if r.m.TaskLinked != nil {
+			r.m.TaskLinked(ctx, r.host)
+		}
 	}
 }
 
@@ -193,6 +196,15 @@ func (r *remote) frame(kind string, raw []byte) {
 				r.started[theirs] = true
 			}
 			r.sync(a)
+		}
+	case "task.request":
+		var request proto.TaskRequest
+		if json.Unmarshal(raw, &request) != nil || !proto.ValidLocalID(request.RequestID) || len(request.RequestID) > 96 || !safe(request.Caller) || r.m.TaskRequest == nil {
+			return
+		}
+		if caller, ok := r.latest[request.Caller]; ok {
+			r.track(request.Caller, caller)
+			go r.m.TaskRequest(r.m.ctx, r.host, request)
 		}
 	case "agent.update":
 		var u proto.AgentUpdate

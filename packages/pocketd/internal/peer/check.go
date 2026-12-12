@@ -13,6 +13,10 @@ import (
 // is refused for everyone. ops principals are only ever owner or PTY, so ops
 // verbs that need spawn need owner too.
 var Needs = map[string]Scope{
+	"ws:task.bridge":             Own,
+	"ws:task.result":             Own,
+	"ws:machine.tasks.list":      Own,
+	"ws:machine.tasks.set":       Own,
 	"ws:agent.list":              Observe,
 	"ws:agent.timeline":          Observe,
 	"ws:agent.view":              Observe,

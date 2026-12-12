@@ -194,14 +194,19 @@ impl ComposerState {
             .shadow(vec![ui::shadow(SHADOW, 8., 24.)])
             .child(header)
             .child(body)
-            .children(machine.filter(|m| matches!(m.action.as_str(), "run" | "remove")).map(|m| {
+            .children(machine.filter(|m| matches!(m.action.as_str(), "run" | "remove" | "send")).map(|m| {
                 let access = match m.access.as_str() {
                     "edits" => "Edits only",
                     "auto" => "Auto access",
                     "full" => "Full access",
                     _ => "Ask access",
                 };
-                let text = if m.worktree { format!("{access}, in its own worktree.") } else { format!("{access}.") };
+                let mut text = if m.worktree { format!("{access}, in its own worktree.") } else { format!("{access}.") };
+                if m.bytes > 0 {
+                    text.push_str(&format!(" Sends {:.1} MB. Allow before sending.", m.bytes as f64 / 1_048_576.));
+                } else if m.files > 0 {
+                    text.push_str(&format!(" Sends your {} uncommitted files with it.", m.files));
+                }
                 div().text_size(px(12.5)).text_color(TEXT_3).child(text)
             }))
             .children(reply)

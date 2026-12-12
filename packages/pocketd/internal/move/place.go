@@ -73,7 +73,10 @@ func PlaceAt(h *Host, project, file, bundle string, p Pack) (Placed, error) {
 }
 func PlaceBranchAt(h *Host, project, file, bundle string, p Pack, branch string) (Placed, error) {
 	placed := Placed{Project: project, Branch: branch}
-	for _, s := range []string{project, file, bundle} {
+	if !validBranch(branch) || !validBranch(p.Branch) || !validOID(p.Tip) || p.Wip != "" && !validOID(p.Wip) || !strings.HasPrefix(p.Carry, "refs/anywhere/handoff/") || !safeID(strings.TrimPrefix(p.Carry, "refs/anywhere/handoff/")) {
+		return placed, errors.New("invalid bundle references")
+	}
+	for _, s := range []string{project, file} {
 		if !ValidPath(s) {
 			return placed, errors.New("invalid worktree path")
 		}
@@ -81,10 +84,15 @@ func PlaceBranchAt(h *Host, project, file, bundle string, p Pack, branch string)
 	if _, err := h.git(project, nil, "check-ref-format", "refs/heads/"+branch); err != nil {
 		return placed, err
 	}
-	if _, err := h.git(project, nil, "bundle", "verify", "-q", bundle); err != nil {
-		_, _ = h.git(project, []string{"GIT_TERMINAL_PROMPT=0"}, "fetch", "-q", "origin")
-		if _, err = h.git(project, nil, "bundle", "verify", "-q", bundle); err != nil {
-			return placed, fmt.Errorf("The host is missing commits this code builds on: %w", err)
+	if bundle != "" {
+		if !ValidPath(bundle) {
+			return placed, errors.New("invalid bundle path")
+		}
+		if _, err := h.git(project, nil, "bundle", "verify", "-q", bundle); err != nil {
+			_, _ = h.git(project, []string{"GIT_TERMINAL_PROMPT=0"}, "fetch", "-q", "origin")
+			if _, err = h.git(project, nil, "bundle", "verify", "-q", bundle); err != nil {
+				return placed, fmt.Errorf("The host is missing commits this code builds on: %w", err)
+			}
 		}
 	}
 	head := "refs/heads/" + branch
@@ -107,8 +115,10 @@ func PlaceBranchAt(h *Host, project, file, bundle string, p Pack, branch string)
 				return placed, err
 			}
 		}
-		if _, err = h.git(project, nil, "fetch", "-q", bundle, "+"+p.Carry+":"+p.Carry); err != nil {
-			return placed, err
+		if bundle != "" {
+			if _, err = h.git(project, nil, "fetch", "-q", bundle, "+"+p.Carry+":"+p.Carry); err != nil {
+				return placed, err
+			}
 		}
 		placed.Path = file
 	} else {
@@ -118,7 +128,12 @@ func PlaceBranchAt(h *Host, project, file, bundle string, p Pack, branch string)
 		if err = h.write(file+".zoes-move", []byte(p.Carry)); err != nil {
 			return placed, err
 		}
-		if _, err = h.git(project, nil, "fetch", "-q", bundle, "refs/heads/"+p.Branch+":"+head, "+"+p.Carry+":"+p.Carry); err != nil {
+		if bundle == "" {
+			_, err = h.git(project, nil, "update-ref", head, p.Tip, strings.Repeat("0", len(p.Tip)))
+		} else {
+			_, err = h.git(project, nil, "fetch", "-q", bundle, p.Carry+":"+head, "+"+p.Carry+":"+p.Carry)
+		}
+		if err != nil {
 			return placed, err
 		}
 		if _, err = h.git(project, nil, "worktree", "add", "-q", file, branch); err != nil {
@@ -161,7 +176,9 @@ func PlaceBranchAt(h *Host, project, file, bundle string, p Pack, branch string)
 	placed.Path, err = h.realpath(file)
 	if err == nil {
 		_, _ = h.git(project, nil, "update-ref", "-d", p.Carry)
-		_ = h.remove(bundle)
+		if bundle != "" {
+			_ = h.remove(bundle)
+		}
 		_ = h.remove(file + ".zoes-move")
 	}
 	return placed, err

@@ -1493,7 +1493,7 @@ const reply = (ws: Ws, agentId: string, text = REPLY, chunks = Number(process.en
   streams.set(agentId, timer);
 };
 // As pocketd's orchestrator: the agent delegates three tasks, each a session of its own, and what they report comes back as deliveries in its timeline.
-type Task = { taskId: string; parentId: string; childId: string; title: string; agent: string; model?: string; status: string; summary?: string; error?: string; question?: string; createdAt: number; settledAt?: number };
+type Task = { environmentId?: string; machineName?: string; placedAuto?: boolean; resultBranch?: string; taskId: string; parentId: string; childId: string; title: string; agent: string; model?: string; status: string; summary?: string; error?: string; question?: string; createdAt: number; settledAt?: number };
 const tasks = new Map<string, Task[]>();
 const taskOf = (childId: string) => [...tasks.values()].flat().find((t) => t.childId === childId);
 const childTimelines = new Map<string, Item[]>();
@@ -1508,7 +1508,13 @@ const ALL_TASKS: [string, Provider, string, string][] = [
 const MANY = Number(process.env.FIXTURE_DELEGATE_MANY ?? 0);
 const MORE = ["Profile the diff highlighter", "Virtualize the Explorer tree", "Port the board verbs", "Fix the sidebar hover flicker", "Bump the tree-sitter grammars", "Audit reduce-transparency fallbacks", "Trace the git refresh on Linux"];
 const many = (i: number): (typeof ALL_TASKS)[number] => (i < 3 ? ALL_TASKS[i] : [`${MORE[i % MORE.length]} ${i}`, ALL_TASKS[i % 3][1], ALL_TASKS[i % 3][2], "Take this one in your own worktree."]);
-const TASKS = process.env.FIXTURE_DELEGATE_ONE ? [["Review the diff on this branch and list what could break", ALL_TASKS[1][1], ALL_TASKS[1][2], ALL_TASKS[1][3]] as (typeof ALL_TASKS)[number]] : MANY ? Array.from({ length: Math.max(MANY, 3) }, (_, i) => many(i)) : ALL_TASKS;
+const SHARE = !!process.env.FIXTURE_SHARE_WORK;
+const TASKS = SHARE ? [
+ ["Run the Linux tests", "claude", "claude-sonnet-5-5", "Run the Linux tests"],
+ ["Check the UI", "claude", "claude-sonnet-5-5", "Check the UI"],
+ ["Desktop tests", "claude", "claude-sonnet-5-5", "Desktop tests"],
+ ["Review the diff", "codex", "gpt-5.5", "Review the diff"],
+] as typeof ALL_TASKS : process.env.FIXTURE_DELEGATE_ONE ? [["Review the diff on this branch and list what could break", ALL_TASKS[1][1], ALL_TASKS[1][2], ALL_TASKS[1][3]] as (typeof ALL_TASKS)[number]] : MANY ? Array.from({ length: Math.max(MANY, 3) }, (_, i) => many(i)) : ALL_TASKS;
 if (conversation) {
   const parent = summaries.find((s) => s.id === CHAT_AGENT)!;
   const total = conversation === "many" || conversation === "popover" ? 48 : 3;
@@ -1641,7 +1647,8 @@ const delegate = (ws: Ws, parentId: string) => {
     const taskId = `${parentId}-task${i + 1}`;
     const childId = `${parentId}-c${i + 1}`;
     setTimeout(() => {
-      const t: Task = { taskId, parentId, childId, title, agent, model, status: "starting", createdAt: Date.now() };
+      const t: Task = { taskId, parentId, childId, title, agent, model, status: "starting", createdAt: Date.now() - (SHARE ? 108000 : 0),
+ ...(SHARE ? {environmentId: i===1 ? undefined : "devbox",machineName:i===1 ? undefined : "vps",placedAuto:true,resultBranch:i===2 ? "zoes/task-desktop-tests" : undefined} : {}) };
       list.push(t);
       const { cwd, local } = childCheckout(parentId, parent.cwd, title);
       sessions.push({ id: childId, cmd: agent, args: [], cwd, local });
@@ -1654,6 +1661,13 @@ const delegate = (ws: Ws, parentId: string) => {
     }, 250 + i * 150);
   });
   const at = (ms: number, f: () => void) => setTimeout(f, ms);
+  if (SHARE) {
+    at(900, () => list.forEach((t,i)=>{
+      setTask(ws,t,i<2 ? {status:"working"} : {status:"completed",summary:"Done",settledAt:Date.now()});
+      if(i>=2) deliver(ws,t,"done");
+    }));
+    return;
+  }
   at(900, () => list.forEach((t) => setTask(ws, t, { status: "working" })));
   if (process.env.FIXTURE_DELEGATE_ONE) {
     at(1700, () => {
@@ -1700,6 +1714,9 @@ const machinePolicies = new Map(["", ...hosts.map(h => h.id)].map(machineId => [
 }]));
 const machinePolicyList = () => JSON.stringify({ type: "machine.policy.list", policies: [...machinePolicies.values()] });
 const machineAsks = new Map<string, any>();
+const taskClients = new WeakSet<Ws>();
+const taskSettings = new Map(["",...hosts.map(h=>h.id)].map(machineId=>[machineId,{machineId,limit:machineId ? 8 : 4,throughMac:false}]));
+const taskSettingsList = () => JSON.stringify({type:"machine.tasks.list",items:[...taskSettings.values()]});
 const machineClients = new WeakSet<Ws>();
 const moveClients = new WeakSet<Ws>();
 const MOVE = process.env.FIXTURE_MOVE;
@@ -1749,8 +1766,8 @@ const prompted = (ws: Ws, f: any) => {
     const host = hosts.find(h => h.id === "devbox");
     if (!host) throw new Error("machine permission fixture needs devbox");
     const request = { requestId: `machine-${f.agentId}`, agentId: f.agentId, toolName: "Machine", detail: {kind:"other",name:"Machine",input:null},
-      machine: { machineId:host.id,machineName:host.name,action:"run",title:"Run the Linux tests",projectId:"p-zoes",projectName:"zoes",access:"edits",worktree:true },
-      options:[{id:"always",label:"Always for zoes"}] };
+      machine: { machineId:host.id,machineName:host.name,action:process.env.FIXTURE_SHARE_LARGE ? "send" : "run",...(process.env.FIXTURE_SHARE_LARGE ? {bytes:60*1024*1024,files:4}:{}),title:"Run the Linux tests",projectId:"p-zoes",projectName:"zoes",access:"edits",worktree:true },
+      options:process.env.FIXTURE_SHARE_LARGE ? [] : [{id:"always",label:"Always for zoes"}] };
     machineAsks.set(request.requestId,request);
     ws.send(JSON.stringify({type:"permission.request",request}));
   }
@@ -1827,6 +1844,7 @@ Bun.serve({
           remoteState.push("machine-policy.v1");
           machineClients.add(ws);
         }
+        if(f.caps?.includes("share-work.v1") && SCOPES.includes("owner")) {taskClients.add(ws);remoteState.push("share-work.v1");}
         if (moveClients.has(ws)) remoteState.push("session-move.v1");
         if (f.caps?.includes("board-run.v1")) remoteState.push("board-run.v1");
         if (f.caps?.includes("board-comments.v1")) remoteState.push("board-comments.v1");
@@ -1842,6 +1860,7 @@ Bun.serve({
         else ws.send(boardSnapshot());
         if (!process.env.FIXTURE_NO_HOSTS) ws.send(JSON.stringify({ type: "host.list", hosts }));
         if (machineClients.has(ws)) ws.send(machinePolicyList());
+        if (taskClients.has(ws)) ws.send(taskSettingsList());
         if (moveClients.has(ws)) ws.send(moveList());
         hostsWs = ws;
         // FIXTURE_SUBAGENT_CLOSE_MS=<ms>: the FIXTURE_SUBAGENT session and its subagent close after that long.
@@ -2108,6 +2127,15 @@ Bun.serve({
           clearInterval(streams.get(f.agentId));
           streams.delete(f.agentId);
           takeSteers(ws, f.agentId);
+        }
+      }
+      if(f.type.startsWith("machine.tasks.")) {
+        const p=f.settings;
+        if(!taskClients.has(ws) || f.type==="machine.tasks.set" && (!p || !taskSettings.has(p.machineId) || !Number.isInteger(p.limit) || p.limit<1 || p.limit>32 || typeof p.throughMac!=="boolean" || !p.machineId && p.throughMac)) {
+          ws.send(JSON.stringify({type:"error",id:f.id,message:"Invalid task settings or missing owner capability"}));
+        } else {
+          if(f.type==="machine.tasks.set") {taskSettings.set(p.machineId,p);ws.send(JSON.stringify({type:"ack",id:f.id}));}
+          ws.send(taskSettingsList());
         }
       }
       if (f.type.startsWith("machine.policy.") && !machineClients.has(ws)) {

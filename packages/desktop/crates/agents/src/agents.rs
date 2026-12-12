@@ -68,6 +68,7 @@ use tickets::Board;
 #[derive(Default)]
 pub struct Agents {
     pub moves: HashMap<String, moves::Move>,
+    pub machine_tasks: HashMap<String, machine_policy::Tasks>,
     pub machine_policies: HashMap<String, machine_policy::Policy>,
     pub list: Vec<Summary>,
     pub timelines: HashMap<String, Vec<Item>>,
@@ -206,6 +207,11 @@ impl Agents {
             Event::Moved(m) => {
                 if source.is_none() {
                     self.moves.insert(m.request_id.clone(), m);
+                }
+            }
+            Event::MachineTasks(items) => {
+                if source.is_none() {
+                    self.machine_tasks.extend(items.into_iter().map(|p| (p.machine_id.clone(), p)));
                 }
             }
             Event::MachinePolicies(policies) => {

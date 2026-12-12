@@ -34,8 +34,10 @@ type Entry struct {
 }
 
 type Manager struct {
-	db    *sql.DB
-	paths Paths
+	TaskRequest func(context.Context, string, proto.TaskRequest)
+	TaskLinked  func(context.Context, string)
+	db          *sql.DB
+	paths       Paths
 	// env is what ssh runs with: the login shell's, so the user's agent, config and PATH apply.
 	env     func() []string
 	version string

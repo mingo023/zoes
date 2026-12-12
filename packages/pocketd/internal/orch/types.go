@@ -172,6 +172,9 @@ const (
 )
 
 type Delegation struct {
+	MachineName     string `json:"machineName,omitempty"`
+	PlacedAuto      bool   `json:"placedAuto,omitempty"`
+	ResultBranch    string `json:"resultBranch,omitempty"`
 	TaskID          string `json:"taskId"`
 	ParentID        string `json:"parentId"`
 	ParentTurn      int64  `json:"parentTurn,omitempty"`

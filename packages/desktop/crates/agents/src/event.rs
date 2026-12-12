@@ -96,6 +96,7 @@ pub(super) fn host_event(f: &Frame) -> Option<Event> {
 }
 
 pub enum Event {
+    MachineTasks(Vec<crate::machine_policy::Tasks>),
     MachinePolicies(Vec<crate::machine_policy::Policy>),
     Moves(Vec<crate::moves::Move>),
     Moved(crate::moves::Move),
@@ -415,6 +416,13 @@ pub(super) fn registry_event(f: &Frame, raw: &str) -> Option<Event> {
                 r#move: crate::moves::Move,
             }
             serde_json::from_str::<Update>(raw).ok().map(|u| Event::Moved(u.r#move))
+        }
+        "machine.tasks.list" => {
+            #[derive(Deserialize)]
+            struct List {
+                items: Vec<crate::machine_policy::Tasks>,
+            }
+            serde_json::from_str::<List>(raw).ok().map(|list| Event::MachineTasks(list.items))
         }
         "machine.policy.list" => {
             #[derive(Deserialize)]

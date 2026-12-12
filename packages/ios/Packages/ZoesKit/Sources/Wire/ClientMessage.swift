@@ -30,6 +30,10 @@ public enum ClientMessage: Codable, Hashable, Sendable {
     case sessionMoveDelete(SessionMoveDelete)
     case machinePolicyList
     case machinePolicySet(MachinePolicySet)
+    case taskBridge(TaskBridge)
+    case taskResult(TaskReply)
+    case machineTasksList
+    case machineTasksSet(MachineTasksSet)
     case projectList
     case agentCreate(ClientMessage.AgentCreate)
     case agentProviders(ClientMessage.AgentProviders = .init())
@@ -167,6 +171,10 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case "session.move.cancel": self = .sessionMoveCancel(try SessionMoveID(from: decoder))
         case "session.move.retry": self = .sessionMoveRetry(try SessionMoveID(from: decoder))
         case "session.move.delete": self = .sessionMoveDelete(try SessionMoveDelete(from: decoder))
+        case "task.bridge": self = .taskBridge(try TaskBridge(from: decoder))
+        case "task.result": self = .taskResult(try TaskReply(from: decoder))
+        case "machine.tasks.list": self = .machineTasksList
+    case "machine.tasks.set": self = .machineTasksSet(try MachineTasksSet(from: decoder))
         case "machine.policy.list": self = .machinePolicyList
         case "machine.policy.set": self = .machinePolicySet(try MachinePolicySet(from: decoder))
         case "project.list": self = .projectList
@@ -311,7 +319,10 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case .sessionMoveCancel(let m): try m.encode(to: encoder)
         case .sessionMoveRetry(let m): try m.encode(to: encoder)
         case .sessionMoveDelete(let m): try m.encode(to: encoder)
-        case .machinePolicyList: break
+        case .machineTasksList, .machinePolicyList: break
+        case .taskBridge(let m): try m.encode(to: encoder)
+        case .taskResult(let m): try m.encode(to: encoder)
+        case .machineTasksSet(let m): try m.encode(to: encoder)
         case .machinePolicySet(let m): try m.encode(to: encoder)
         case .projectList: break
         case .agentCreate(let m): try m.encode(to: encoder)
@@ -439,6 +450,10 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case .sessionMoveCancel: "session.move.cancel"
         case .sessionMoveRetry: "session.move.retry"
         case .sessionMoveDelete: "session.move.delete"
+        case .taskBridge: "task.bridge"
+        case .taskResult: "task.result"
+        case .machineTasksList: "machine.tasks.list"
+    case .machineTasksSet: "machine.tasks.set"
         case .machinePolicyList: "machine.policy.list"
         case .machinePolicySet: "machine.policy.set"
         case .projectList: "project.list"

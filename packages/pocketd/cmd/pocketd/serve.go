@@ -67,6 +67,7 @@ import (
 	"pocketd/internal/reach"
 	"pocketd/internal/registry"
 	"pocketd/internal/service"
+	"pocketd/internal/sharework"
 	"pocketd/internal/shellenv"
 	"pocketd/internal/sim"
 	"pocketd/internal/skills"
@@ -433,9 +434,32 @@ func serve(sock, handed string) error {
 	ws.LAN = lan.Bound
 	ws.Pin = lanPin
 	ws.Boat = wsserver.NewBoat(boat.NewStore(db), boatAPI(), boatOAuth())
-	if hm := openHosts(ctx, db, home, d.LoginEnv, ws.MacName, mirror{o}, ws.Boat.Client); hm != nil {
+	ws.Tasks = sharework.New(db)
+	o.host.Tasks = ws.Tasks
+	o.host.TaskRuntime = taskRuntime{moveRuntime: moveRuntime{ws: ws, o: o, env: d.LoginEnv, checkpoint: writer.Checkpoint}, accounts: d.Accounts}
+	o.engine.FinishTask = o.host.FinishTask
+	o.engine.RecoverLaunch = ws.Tasks.Waiting
+	if hm := openHosts(db, home, d.LoginEnv, ws.MacName, mirror{o}, ws.Boat.Client); hm != nil {
 		ws.Hosts = &wsserver.Hosts{Manager: hm}
 		o.host.Hosts, o.host.Envs = hm, environments{hm, o.host.Registry, policy}
+		hm.TaskRequest = o.host.HostTask
+		hm.TaskLinked = func(ctx context.Context, id string) {
+			if settings, err := ws.Tasks.Get(id, 0); err == nil {
+				_ = hm.Send(ctx, id, map[string]any{"type": "task.bridge", "enabled": settings.ThroughMac})
+				if ws.Tasks.Configured(id) {
+					_ = hm.Send(ctx, id, map[string]any{"type": "machine.tasks.set", "settings": proto.MachineTasks{MachineID: "", Limit: settings.Limit}})
+				}
+			}
+		}
+		ws.Tasks.OnSet = func(p proto.MachineTasks) {
+			if p.MachineID == "" {
+				return
+			}
+			call, cancel := context.WithTimeout(ctx, 3*time.Second)
+			defer cancel()
+			hm.TaskLinked(call, p.MachineID)
+		}
+		hm.Start(ctx)
 	}
 	sessionMoves, err := sessionmove.Open(db, moveRuntime{ws: ws, o: o, env: d.LoginEnv, checkpoint: writer.Checkpoint})
 	if err != nil {

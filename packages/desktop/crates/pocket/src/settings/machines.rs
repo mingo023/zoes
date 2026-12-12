@@ -535,6 +535,51 @@ impl Settings {
             },
             cx,
         );
+        let tasks = self.side.machine_tasks.get(machine).cloned();
+        let limit = tasks.clone().map(|settings| {
+            let mut stepper = div().flex().items_center().gap(px(12.));
+            for (label, delta) in [("−", -1_i16), ("+", 1)] {
+                if delta == 1 {
+                    stepper = stepper.child(div().min_w(px(20.)).text_center().font_family(code_font()).child(settings.limit.to_string()));
+                }
+                let current = settings.clone();
+                let next = i16::from(settings.limit) + delta;
+                let enabled = (1..=32).contains(&next);
+                stepper = stepper.child(
+                    ui::button(if delta < 0 { "machine-tasks-less" } else { "machine-tasks-more" }, ui::Variant::Ghost, None, label)
+                        .aria_label(if delta < 0 { "Fewer agents at once" } else { "More agents at once" })
+                        .when(!enabled, |d| d.opacity(0.42))
+                        .on_click(cx.listener(move |_, _, _, cx| {
+                            if enabled {
+                                let mut settings = current.clone();
+                                settings.limit = next as u8;
+                                cx.emit(SettingsEvent::Hosts(super::HostsAct::Tasks(settings)));
+                            }
+                        })),
+                );
+            }
+            super::row("Agents at once", Some("More than this wait in a queue."), stepper)
+        });
+        let bridge = tasks.filter(|_| !machine.is_empty()).map(|settings| {
+            let on = settings.through_mac;
+            let control = div()
+                .id("machine-tasks-through-mac")
+                .role(Role::Switch)
+                .aria_label(format!("Agents on {name} can use other machines"))
+                .aria_toggled(if on { Toggled::True } else { Toggled::False })
+                .cursor_pointer()
+                .child(ui::toggle("machine-tasks-through-mac-toggle", on))
+                .on_click(cx.listener(move |_, _, _, cx| {
+                    let mut settings = settings.clone();
+                    settings.through_mac = !on;
+                    cx.emit(SettingsEvent::Hosts(super::HostsAct::Tasks(settings)));
+                }));
+            div().rounded(px(PANEL_RADIUS)).bg(SURFACE).px(px(16.)).child(super::row(
+                format!("Agents on {name} can use other machines"),
+                Some(&format!("Through this Mac, while it's awake. {name} gets no key to it.")),
+                control,
+            ))
+        });
         Some(
             div()
                 .mt(px(24.))
@@ -552,13 +597,20 @@ impl Settings {
                         .child(icon(if machine.is_empty() { "laptop" } else { "server" }, 16., TEXT_2))
                         .child(name.to_string()),
                 )
-                .child(div().rounded(px(PANEL_RADIUS)).bg(SURFACE).px(px(16.)).child(super::row("Agents on other machines can", Some(hint), agents)).child(
-                    div().when(disabled, |d| d.opacity(0.42)).child(super::row(
-                        "Highest access for their tasks",
-                        Some("A task never gets more than this, or more than the agent that sent it."),
-                        access,
-                    )),
-                )),
+                .child(
+                    div()
+                        .rounded(px(PANEL_RADIUS))
+                        .bg(SURFACE)
+                        .px(px(16.))
+                        .child(super::row("Agents on other machines can", Some(hint), agents))
+                        .child(div().when(disabled, |d| d.opacity(0.42)).child(super::row(
+                            "Highest access for their tasks",
+                            Some("A task never gets more than this, or more than the agent that sent it."),
+                            access,
+                        )))
+                        .children(limit),
+                )
+                .children(bridge),
         )
     }
 

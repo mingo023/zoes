@@ -11,6 +11,10 @@ pub struct Policy {
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Request {
+    #[serde(default)]
+    pub bytes: u64,
+    #[serde(default)]
+    pub files: usize,
     pub machine_id: String,
     pub machine_name: String,
     pub action: String,
@@ -42,5 +46,27 @@ mod tests {
         agents.apply(event);
         assert_eq!(agents.machine_policies[""].agents_from_others, "nothing");
         assert_eq!(agents.machine_policies["vps"].highest_access, "edits");
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Tasks {
+    pub machine_id: String,
+    pub limit: u8,
+    pub through_mac: bool,
+}
+
+#[cfg(test)]
+mod sharing_tests {
+    #[test]
+    fn task_settings_use_the_daemons_limits_and_forwarding_choice() {
+        let raw = include_str!("../../../../pocketd/internal/proto/testdata/golden/server/machine_tasks_list.json");
+        let frame: crate::event::Frame = serde_json::from_str(raw).unwrap();
+        let mut agents = crate::Agents::default();
+        agents.apply(crate::event::registry_event(&frame, raw).unwrap());
+        assert_eq!(agents.machine_tasks["vps"].limit, 8);
+        assert!(agents.machine_tasks["vps"].through_mac);
+        assert!(!agents.machine_tasks[""].through_mac);
     }
 }

@@ -32,6 +32,7 @@ import (
 	"pocketd/internal/providers"
 	"pocketd/internal/registry"
 	"pocketd/internal/rewind"
+	"pocketd/internal/sharework"
 	"pocketd/internal/shellenv"
 	"pocketd/internal/timeline"
 	"pocketd/internal/worktree"
@@ -39,11 +40,13 @@ import (
 
 // Host is the orchestrator's view of pocketd.
 type Host struct {
-	Moves    *sessionmove.Manager
-	Policy   *machinepolicy.Service
-	Registry *agent.Registry
-	Broker   *broker.Broker
-	Launcher *launch.Launcher
+	Tasks       *sharework.Service
+	TaskRuntime TaskRuntime
+	Moves       *sessionmove.Manager
+	Policy      *machinepolicy.Service
+	Registry    *agent.Registry
+	Broker      *broker.Broker
+	Launcher    *launch.Launcher
 	// Projects is desktop.json, where a session's cwd finds its Project's path.
 	Projects *registry.Registry
 	Tokens   *mcp.Tokens
@@ -106,6 +109,9 @@ func (h *Host) Run(ctx context.Context, e orch.Effect) (map[string]any, error) {
 		bot, err := h.bot(p)
 		if err != nil {
 			return nil, err
+		}
+		if p.TaskID != "" && h.Tasks != nil {
+			return h.launchTask(ctx, e, p)
 		}
 		if p.Env != "" {
 			return h.launchOn(ctx, e, p)
@@ -674,6 +680,9 @@ func (h *Host) ACPServers(terminal string) []any {
 
 // Closed revokes the tokens of a session that closed and removes its Claude config.
 func (h *Host) Closed(session string) {
+	if h.Tasks != nil {
+		go h.CancelledTaskClosed(session)
+	}
 	a, err := h.Registry.Get(session)
 	terminal := ""
 	if err == nil {

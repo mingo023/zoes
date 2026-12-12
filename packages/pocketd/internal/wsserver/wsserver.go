@@ -42,6 +42,7 @@ import (
 	"pocketd/internal/proto"
 	"pocketd/internal/registry"
 	"pocketd/internal/rewind"
+	"pocketd/internal/sharework"
 	"pocketd/internal/sim"
 	"pocketd/internal/skills"
 	"pocketd/internal/teams"
@@ -74,6 +75,7 @@ var updateCopy = map[string]string{
 }
 
 type Server struct {
+	Tasks         *sharework.Service
 	MachinePolicy *machinepolicy.Service
 	Devices       *devices.Store
 	Pairing       *pairing.Manager
@@ -194,6 +196,7 @@ type conn struct {
 	stopNames func()
 	caps      []string
 
+	stopTasks         func()
 	stopMachinePolicy func()
 	stopMoves         func()
 	stopLocals        func()
@@ -261,6 +264,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		go c.watchDirect()
 	}
 	defer func() {
+		if c.stopTasks != nil {
+			c.stopTasks()
+		}
 		if c.stopMachinePolicy != nil {
 			c.stopMachinePolicy()
 		}
@@ -474,6 +480,7 @@ func (c *conn) handle(raw []byte) {
 			c.send(c.s.Registry.List())
 		}
 		c.machinePolicyHello()
+		c.tasksHello()
 		c.moveHello()
 		c.helloAreas()
 		if msgs != nil {
@@ -731,6 +738,8 @@ func (c *conn) dispatch(m proto.ClientMessage) error {
 		return nil
 	}
 	switch m.Type {
+	case "task.bridge", "task.result", "machine.tasks.list", "machine.tasks.set":
+		return c.tasksVerb(m)
 	case "machine.policy.list", "machine.policy.set":
 		return c.machinePolicyVerb(m)
 	case "pair.begin":

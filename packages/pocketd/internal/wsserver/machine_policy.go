@@ -69,7 +69,7 @@ func (c *conn) resolveMachine(m proto.ClientMessage) (bool, error) {
 			if m.Decision != "allow" && m.Decision != "deny" || m.Option == "always" && m.Decision != "allow" {
 				return true, proto.ErrMalformed
 			}
-			if m.Option == "always" && (r.Machine.ProjectID == "" || r.Machine.Action == "link" || r.Machine.Action == "unlink") {
+			if m.Option == "always" && (r.Machine.ProjectID == "" || r.Machine.Action == "link" || r.Machine.Action == "unlink" || r.Machine.Action == "send") {
 				return true, proto.ErrMalformed
 			}
 			who := c.ownerID()

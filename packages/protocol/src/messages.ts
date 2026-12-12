@@ -1,3 +1,4 @@
+import { ShareWorkClient, ShareWorkServer } from "./share-work.js";
 import { SessionMoveClient, SessionMoveServer } from "./move.js";
 import { MachinePolicyClient, MachinePolicyServer } from "./machine-policy.js";
 import { Schema } from "effect";
@@ -54,6 +55,7 @@ export const Scope = Schema.Literal("observe", "drive", "approve", "spawn", "own
 
 export const ClientMessage = Schema.Union(
  ...MachinePolicyClient,
+ ...ShareWorkClient,
  ...SessionMoveClient,
   Schema.Struct({
     type: Schema.Literal("hello"),
@@ -213,6 +215,7 @@ export type HostState = typeof HostState.Type;
 
 export const ServerMessage = Schema.Union(
  ...MachinePolicyServer,
+ ...ShareWorkServer,
  ...SessionMoveServer,
   Schema.Struct({
     type: Schema.Literal("hello.ok"),

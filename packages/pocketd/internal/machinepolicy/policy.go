@@ -134,18 +134,20 @@ func (s *Service) authorize(ctx context.Context, r proto.MachineRequest, caller 
 		if p.AgentsFromOthers == "nothing" {
 			return "", &orch.Failure{Code: orch.CodeForbidden, Message: "That machine isn't available to agents"}
 		}
-		if p.AgentsFromOthers == "run" {
+		if p.AgentsFromOthers == "run" && r.Action != "send" {
 			err = s.db.QueryRow(`SELECT allowed_by FROM machine_policy WHERE machine_id=?`, r.MachineID).Scan(&allowedBy)
 			return access, err
 		}
-		var who string
-		err = s.db.QueryRow(`SELECT allowed_by FROM machine_grants WHERE machine_id=? AND project_id=?`, r.MachineID, r.ProjectID).Scan(&who)
-		if err == nil {
-			allowedBy = who
-			return access, nil
-		}
-		if !errors.Is(err, sql.ErrNoRows) {
-			return "", err
+		if r.Action != "send" {
+			var who string
+			err = s.db.QueryRow(`SELECT allowed_by FROM machine_grants WHERE machine_id=? AND project_id=?`, r.MachineID, r.ProjectID).Scan(&who)
+			if err == nil {
+				allowedBy = who
+				return access, nil
+			}
+			if !errors.Is(err, sql.ErrNoRows) {
+				return "", err
+			}
 		}
 	}
 	s.mu.Lock()
@@ -155,7 +157,7 @@ func (s *Service) authorize(ctx context.Context, r proto.MachineRequest, caller 
 		return "", &orch.Failure{Code: orch.CodeForbidden, Message: "Open this chat in a Zoes client that supports machine permission cards"}
 	}
 	options := []proto.PermissionOption(nil)
-	if !forced && r.ProjectID != "" {
+	if !forced && r.Action != "send" && r.ProjectID != "" {
 		options = []proto.PermissionOption{{ID: "always", Label: "Always for " + r.ProjectName}}
 	}
 	cardCtx, cancel := context.WithCancel(ctx)
@@ -172,7 +174,7 @@ func (s *Service) authorize(ctx context.Context, r proto.MachineRequest, caller 
 		return "", &orch.Failure{Code: orch.CodeForbidden, Message: "Machine request denied"}
 	}
 	if answer.Option == "always" {
-		if forced || r.ProjectID == "" {
+		if forced || r.Action == "send" || r.ProjectID == "" {
 			return "", &orch.Failure{Code: orch.CodeForbidden, Message: "This request needs a one-time approval"}
 		}
 		_, err = s.db.Exec(`INSERT INTO machine_grants(machine_id,project_id,allowed_by) VALUES(?,?,?) ON CONFLICT(machine_id,project_id) DO UPDATE SET allowed_by=excluded.allowed_by`, r.MachineID, r.ProjectID, answer.Who)
@@ -193,4 +195,10 @@ func (s *Service) authorize(ctx context.Context, r proto.MachineRequest, caller 
 	}
 	allowedBy = answer.Who
 	return Ceiling(p.HighestAccess, access), nil
+}
+
+func (s *Service) HasClient() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.clients > 0
 }

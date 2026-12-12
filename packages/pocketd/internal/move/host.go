@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"path"
+	"slices"
 	"strings"
 	"time"
 
@@ -36,7 +37,7 @@ func Local(home, shared string, env func() []string) *Host {
 		var err error
 		switch m.Op {
 		case "exec":
-			r.Code, r.Stdout, r.Stderr, err = hostop.Run(context.Background(), append(env(), m.Env...), m.Cwd, m.Argv, nil, time.Duration(m.TimeoutMs)*time.Millisecond)
+			r.Code, r.Stdout, r.Stderr, err = hostop.Run(context.Background(), slices.Concat(env(), m.Env), m.Cwd, m.Argv, nil, time.Duration(m.TimeoutMs)*time.Millisecond)
 		case "fs.read":
 			r.Data, r.Size, r.Truncated, err = hostop.Read(m.Path, m.Offset, m.Max)
 		case "fs.write":

@@ -9,12 +9,14 @@ export const MachinePolicy = Schema.Struct({
 export const MachineRequest = Schema.Struct({
   machineId: Schema.String,
   machineName: Schema.String,
-  action: Schema.Literal("run", "remove", "link", "unlink", "move"),
+  action: Schema.Literal("run", "remove", "link", "unlink", "move", "send"),
   title: Schema.String,
   projectId: Schema.String,
   projectName: Schema.String,
   access: Schema.Literal("ask", "edits", "auto", "full"),
   worktree: Schema.Boolean,
+ bytes: Schema.optional(Schema.Number),
+ files: Schema.optional(Schema.Number),
 });
 export const MachinePolicyClient = [
   Schema.Struct({ type: Schema.Literal("machine.policy.list"), id: Schema.String }),

@@ -402,6 +402,7 @@ impl Desktop {
             here: self.store.home().join("attachments"),
             pick_open: self.chats.dock.read(cx).pick.open_in(id).map(str::to_string),
             delegations: self.agents.delegations.of(id).to_vec(),
+            machine_faces: self.task_machine_faces(),
             hosts: has_host_link.then(|| (self.fleet.hosts.list.clone(), self.fleet.hosts.links.clone())),
             capturing: self.capturing,
             // `fix_agent` walks every agent, so only a chat that links a PR asks.

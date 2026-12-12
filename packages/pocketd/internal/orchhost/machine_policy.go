@@ -33,7 +33,11 @@ func (h *Host) AuthorizeAgent(ctx context.Context, caller string, cmd orch.Comma
 	action := "run"
 	target := cmd.Session
 	switch cmd.Kind {
-	case orch.CmdDelegate, orch.CmdSessionCreate:
+	case orch.CmdDelegate:
+		if h.Tasks != nil && (p.Environment == "" || p.Environment == "auto" || p.Environment == "this-mac" || h.Tasks.HasBridge() || h.Policy != nil && h.Policy.HasClient()) {
+			return "", nil
+		}
+	case orch.CmdSessionCreate:
 	case orch.CmdTransferMerge:
 		if !hosts.Tagged(p.TargetID) {
 			return "", nil

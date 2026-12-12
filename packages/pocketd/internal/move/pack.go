@@ -14,6 +14,10 @@ type Pack struct {
 }
 
 func PackTree(h *Host, cwd, id string) (Pack, error) {
+	return packTree(h, cwd, id, nil)
+}
+
+func packTree(h *Host, cwd, id string, have []string) (Pack, error) {
 	var p Pack
 	if !safeID(id) {
 		return p, errors.New("invalid move id")
@@ -36,9 +40,15 @@ func PackTree(h *Host, cwd, id string) (Pack, error) {
 	if err != nil {
 		return p, errors.New("This worktree isn’t on a branch")
 	}
+	if !validBranch(branch) {
+		return p, errors.New("invalid source branch")
+	}
 	p.Branch = branch
 	if p.Tip, err = h.git(cwd, nil, "rev-parse", "HEAD"); err != nil {
 		return p, err
+	}
+	if !validOID(p.Tip) {
+		return p, errors.New("invalid source commit")
 	}
 	env := []string{"GIT_INDEX_FILE=" + index}
 	if _, err = h.git(cwd, env, "read-tree", "HEAD"); err != nil {
@@ -55,11 +65,17 @@ func PackTree(h *Host, cwd, id string) (Pack, error) {
 	if err != nil {
 		return p, err
 	}
+	if !validOID(tree) || !validOID(base) {
+		return p, errors.New("invalid source tree")
+	}
 	if tree != base {
 		p.Wip, err = h.git(cwd, nil, "commit-tree", tree, "-p", p.Tip, "-m", "Zoes move: uncommitted changes")
 		if err != nil {
 			return p, err
 		}
+	}
+	if p.Wip != "" && !validOID(p.Wip) {
+		return p, errors.New("invalid snapshot commit")
 	}
 	p.Carry = "refs/anywhere/handoff/" + id
 	tip := p.Tip
@@ -70,16 +86,27 @@ func PackTree(h *Host, cwd, id string) (Pack, error) {
 		return p, err
 	}
 	defer h.git(cwd, nil, "update-ref", "-d", p.Carry)
-	leave := "--remotes=origin"
-	if n, _ := h.git(cwd, nil, "rev-list", "--count", p.Tip, "--not", "--remotes=origin"); n == "0" {
-		leave = p.Tip + "^@"
+	args := []string{"bundle", "create", "-q", file, "refs/heads/" + branch, p.Carry, "--not"}
+	if have == nil {
+		leave := "--remotes=origin"
+		if n, _ := h.git(cwd, nil, "rev-list", "--count", p.Tip, "--not", "--remotes=origin"); n == "0" {
+			leave = p.Tip + "^@"
+		}
+		args = append(args, leave)
+	} else {
+		args = append(args, have...)
 	}
-	if _, err = h.git(cwd, nil, "bundle", "create", "-q", file, "refs/heads/"+branch, p.Carry, "--not", leave); err != nil {
-		return p, err
-	}
-	p.Bundle, err = h.read(file)
+	missing, err := h.git(cwd, nil, append([]string{"rev-list", tip, "--not"}, args[7:]...)...)
 	if err != nil {
 		return p, err
+	}
+	if missing != "" {
+		if _, err = h.git(cwd, nil, args...); err != nil {
+			return p, err
+		}
+		if p.Bundle, err = h.read(file); err != nil {
+			return p, err
+		}
 	}
 	n, _ := h.git(cwd, nil, "rev-list", "--count", "HEAD", "--not", "--remotes")
 	_, _ = fmt.Sscan(n, &p.Commits)

@@ -40,7 +40,7 @@ const RICH_FILE: &str = "/repo/docs/Parser notes.pdf";
 /// The team `.ui-review/fixture/fixture.ts` runs on app-android with FIXTURE_BOTS.
 const BOTS_TEAM: &str = "team-android";
 
-const STEPS: [(&str, Step); 473] = [
+const STEPS: [(&str, Step); 474] = [
     ("session", session),
     ("chat", chat_session),
     ("move-chat", |d, window, cx| {
@@ -124,6 +124,20 @@ const STEPS: [(&str, Step); 473] = [
     ("compose-local", |d, window, cx| {
         d.store.agents.start_as_chat = true;
         d.new_session(Some("Fix the flaky parser test".into()), false, window, cx);
+    }),
+    ("share-reports", |d, _, cx| {
+        let Some(agent) = d.session().map(str::to_string) else { return };
+        let Some(view) = d.chats.views.get(&agent).cloned() else { return };
+        view.update(cx, |v, cx| {
+            let s = v.session();
+            let Some(ix) = s.rows.iter().position(|r| matches!(r, Row::Reports { .. })) else { return };
+            let id = s.ids[ix].clone();
+            let open = s.open(&id, false);
+            v.list().scroll_to(ListOffset { item_ix: ix, offset_in_item: px(0.) });
+            if !open {
+                v.toggle_row(&id, false, cx);
+            }
+        });
     }),
     ("chat-fold-open", |d, _, cx| {
         let Some(agent) = d.session().map(str::to_string) else { return };

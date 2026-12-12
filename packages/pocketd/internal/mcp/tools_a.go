@@ -108,6 +108,7 @@ func descends(c *Call, id string) bool {
 }
 
 type taskView struct {
+	ResultBranch       string   `json:"resultBranch,omitempty"`
 	TaskID             string   `json:"taskId"`
 	ChildThreadID      string   `json:"childThreadId"`
 	Link               string   `json:"link,omitempty"`
@@ -138,7 +139,7 @@ func viewTask(t orch.Delegation) taskView {
 	if t.Terminal() {
 		work = "result_available"
 	}
-	v := taskView{TaskID: t.TaskID, ChildThreadID: t.ChildID, Title: t.Title, Agent: t.Agent, Model: t.Model, Status: status, WorkState: work, Error: t.Error,
+	v := taskView{ResultBranch: t.ResultBranch, TaskID: t.TaskID, ChildThreadID: t.ChildID, Title: t.Title, Agent: t.Agent, Model: t.Model, Status: status, WorkState: work, Error: t.Error,
 		Access: t.Access, SteppedDown: t.SteppedDown, Isolation: t.Isolation, EnvironmentID: t.Environment, HasPendingQuestion: t.PendingQuestion != ""}
 	if t.ChildID != "" {
 		v.Link = Link(t.ChildID)
@@ -172,7 +173,7 @@ type target struct {
 }
 
 const targetSchema = `{"type":"object","properties":{"agent":{"type":"string","description":"Agent id from orchestrator_capabilities. Default: your own agent."},"model":{"type":"string"},"effort":{"type":"string"},` +
-	`"environmentId":{"type":"string","description":"A linked host's id, to run there. delegate_task and anywhere_thread_launch only."},"projectId":{"type":"string","description":"With environmentId: the host's project, by path there or by name. Default: the one named like yours. An absolute path to a folder there that isn't listed yet is added to its projects."}}}`
+	`"environmentId":{"type":"string","description":"A linked host id, or auto to place a task by free memory. Without it, runs where the caller runs."},"projectId":{"type":"string","description":"With environmentId: the host project, by path there or by name. Default: the one named like yours."}}}`
 
 // onHost is the path of the project on t's host a session runs in: t.Project, else the one named like the caller's.
 func onHost(ctx context.Context, c *Call, t target, title string, worktree bool) (string, error) {
@@ -251,7 +252,7 @@ func groupA() []Tool {
 			Description: "Start a child session on any agent with a brief, in a new worktree by default. mode 'async' (default) wakes you with its report when it finishes; 'wait' returns the result if it lands within 45 s. The child runs with your access.",
 			Schema: `{"type":"object","required":["task"],"properties":{"task":{"type":"string","description":"The brief: the child's only prompt."},"target":` + targetSchema + `,"title":{"type":"string"},"role":{"type":"string","enum":["implementation","research","review","design","test","general"]},` +
 				`"bot":{"type":"string","enum":` + hireable() + `,"description":"Hire a Software house bot (orchestrator_capabilities lists them): the child runs on claude as that bot, in your team when you are in one. A bot always hires with bot."},` +
-				`"isolation":{"type":"string","enum":["worktree","shared"],"description":"'worktree' (default): a new worktree from your HEAD commit; uncommitted edits stay out. 'shared': your checkout."},` +
+				`"isolation":{"type":"string","enum":["worktree","shared"],"description":"On this machine: 'worktree' (default) starts from HEAD; 'shared' uses your checkout. Remote and auto tasks receive your uncommitted code in their own worktree."},` +
 				`"mode":{"type":"string","enum":["async","wait"]},"completionWake":{"type":"string","enum":["settled_only","always"],"description":"'always' also wakes you when the task is cancelled."},"timeoutMs":{"type":"number","description":"wait only; at most 45000."},"clientRequestId":{"type":"string"}}}`,
 			Run: delegateTask},
 		{Name: "task_status", Group: "A",
@@ -399,10 +400,16 @@ func delegateTask(ctx context.Context, c *Call) (any, error) {
 	if agent == "" {
 		agent = c.Caller.Provider
 	}
-	var hostProject string
-	if p.Target.Environment != "" {
+	if sharing, ok := c.Host.(interface{ CheckTaskTarget(string) error }); ok {
+		if err := sharing.CheckTaskTarget(p.Target.Environment); err != nil {
+			return nil, err
+		}
+	}
+	hostProject := p.Target.Project
+	if sharing, ok := c.Host.(interface{ SharesTasks() bool }); (!ok || !sharing.SharesTasks()) && p.Target.Environment != "" {
 		var err error
-		if hostProject, err = onHost(ctx, c, p.Target, cmp.Or(p.Title, p.Task), p.Isolation != "shared"); err != nil {
+		hostProject, err = onHost(ctx, c, p.Target, cmp.Or(p.Title, p.Task), true)
+		if err != nil {
 			return nil, err
 		}
 	}
@@ -416,9 +423,7 @@ func delegateTask(ctx context.Context, c *Call) (any, error) {
 	json.Unmarshal(r.Result, &t)
 	var warnings []string
 	switch {
-	case t.Isolation == "worktree" && t.Environment != "":
-		warnings = append(warnings, t.Environment+"'s worktree starts from its own default branch; your local commits aren't there.")
-	case t.Isolation == "worktree" && c.Host.Dirty(c.Caller.Cwd):
+	case t.Isolation == "worktree" && t.Environment == "" && c.Host.Dirty(c.Caller.Cwd):
 		warnings = append(warnings, "Your checkout has uncommitted changes; the child's worktree starts from your HEAD commit without them.")
 	}
 	if t.SteppedDown != "" {

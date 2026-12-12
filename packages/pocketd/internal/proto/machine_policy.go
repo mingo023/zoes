@@ -23,6 +23,8 @@ func NewMachinePolicyList(p []MachinePolicy) MachinePolicyList {
 }
 
 type MachineRequest struct {
+	Bytes       int64  `json:"bytes,omitempty"`
+	Files       int    `json:"files,omitempty"`
 	MachineID   string `json:"machineId"`
 	MachineName string `json:"machineName"`
 	Action      string `json:"action"`
