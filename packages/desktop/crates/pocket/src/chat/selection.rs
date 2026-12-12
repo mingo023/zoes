@@ -275,7 +275,7 @@ impl Desktop {
         let Some(quote) = Quote::chat(text).filter(|_| !self.agents.observe_only()) else { return cx.notify() };
         TextSelection::clear(window, cx);
         self.chat_focus_input(agent, window, cx);
-        self.chat_draft_edit(agent, cx, |d| d.add_quote(&quote, ""));
+        self.chats.composer.update(cx, |c, cx| c.add_quote(agent, &quote, "", window, cx));
         cx.notify();
     }
 

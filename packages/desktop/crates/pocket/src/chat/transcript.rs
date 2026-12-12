@@ -650,7 +650,7 @@ fn prompt_bubble(
 
 /// The colours of the code each quote in a prompt holds, once worked out; the first ask for them is left in `highlight`.
 fn quote_colours(code: &mut Highlights, id: &str, prompt: &str, highlight: &mut Vec<(String, String, String)>) -> Vec<Option<markdown::Styles>> {
-    let (quotes, _) = crate::add_to_chat::split_quotes(prompt);
+    let quotes = crate::add_to_chat::quotes_in(prompt);
     let colour = |(i, quote): (usize, &crate::add_to_chat::Quote)| {
         let (lang, text) = super::quote_card::colour_source(quote)?;
         // Kept under the row's id, as the row's code highlights are.
