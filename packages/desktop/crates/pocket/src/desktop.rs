@@ -830,7 +830,7 @@ impl Render for Desktop {
         let gate = self.sync_sign_in(window, cx);
         self.sync_view(window, cx);
         self.sync_browser(window, cx);
-        self.sync_videos(cx);
+        self.sync_videos(window, cx);
         self.sync_chat_pages(cx);
         let welcome = self.welcome_view(now, reduce_motion, window, cx);
         // The app isn't built while the welcome or the sign-in covers it, so what animates in it asks for no frames.

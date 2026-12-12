@@ -64,6 +64,8 @@ pub struct Browsers {
     shots: UnboundedSender<(u64, Option<Vec<u8>>)>,
     /// The Simulator's page, once pocketd has given it.
     sim_url: Option<String>,
+    /// Whether GPUI content covered the panes at the last sync, so a new cover is seen as it begins.
+    covered: bool,
 }
 
 impl Browsers {
@@ -82,8 +84,8 @@ impl Browsers {
             while let Some((id, tiff)) = shots_rx.next().await {
                 let image = cx.background_spawn(async move { tiff.and_then(|t| shot(&t)) }).await;
                 let applied = this.update_in(cx, |d: &mut Desktop, window, cx| {
-                    // A shot that lands after the drop would cover the live page.
-                    if d.panels.read(cx).holding(cx)
+                    // Kept only while a tab is held or a cover is up: one landing later would cover the live page.
+                    if (d.panels.read(cx).holding(cx) || d.browsers.covered)
                         && let Some(b) = d.browsers.tabs.get_mut(&id)
                     {
                         if let Some(old) = std::mem::replace(&mut b.shot, image) {
@@ -98,7 +100,17 @@ impl Browsers {
             }
         })
         .detach();
-        Self { tabs: HashMap::new(), next: 0, panes: HashMap::new(), focus: cx.focus_handle(), shown: HashSet::new(), events, shots, sim_url: None }
+        Self {
+            tabs: HashMap::new(),
+            next: 0,
+            panes: HashMap::new(),
+            focus: cx.focus_handle(),
+            shown: HashSet::new(),
+            events,
+            shots,
+            sim_url: None,
+            covered: false,
+        }
     }
 
     fn open(&mut self) -> u64 {
@@ -164,8 +176,15 @@ impl Desktop {
     }
 
     pub(crate) fn sync_browser(&mut self, window: &mut Window, cx: &App) {
+        let cover = self.covers_pages(cx);
+        let began = cover && !self.browsers.covered;
+        self.browsers.covered = cover;
         if self.browsers.tabs.is_empty() {
             return;
+        }
+        // Before the pages park: a parked page has nothing on screen to picture. A held tab took its pictures as it was picked up.
+        if began && !self.panels.read(cx).holding(cx) {
+            self.freeze_pages(window, cx);
         }
         let covered = self.covers_pages_but_more(cx);
         let shown: Vec<u64> = match self.session_tree(cx).and_then(|t| self.workspaces.read(cx).get(&t)) {
@@ -174,7 +193,7 @@ impl Desktop {
         };
         let live: HashSet<u64> =
             self.workspaces.read(cx).values().flat_map(|w| w.tops()).flat_map(|t| t.panes()).flat_map(|p| &p.tabs).filter_map(web).collect();
-        let ended = !self.panels.read(cx).holding(cx);
+        let ended = !self.panels.read(cx).holding(cx) && !self.browsers.covered;
         for shot in self.browsers.tabs.iter_mut().filter(|(id, _)| ended || !live.contains(*id)).filter_map(|(_, b)| b.shot.take()) {
             window.drop_image(shot).ok();
         }
@@ -188,7 +207,7 @@ impl Desktop {
         }
     }
 
-    /// Asks each shown page for a picture of itself, to draw while a held tab parks the pages.
+    /// Asks each shown page for a picture of itself, to draw while a held tab or a cover parks the pages.
     pub(crate) fn freeze_pages(&mut self, window: &mut Window, cx: &App) {
         if web::OFFSCREEN {
             return;
@@ -364,7 +383,7 @@ fn web(t: &Tab) -> Option<u64> {
 }
 
 /// Decodes a page snapshot into the BGRA image GPUI draws.
-fn shot(tiff: &[u8]) -> Option<Arc<RenderImage>> {
+pub(crate) fn shot(tiff: &[u8]) -> Option<Arc<RenderImage>> {
     let rgba = image::load_from_memory_with_format(tiff, image::ImageFormat::Tiff).ok()?.into_rgba8();
     let (w, h) = rgba.dimensions();
     let mut bgra = rgba.into_raw();

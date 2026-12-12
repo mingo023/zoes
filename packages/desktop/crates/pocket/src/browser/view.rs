@@ -30,7 +30,8 @@ struct Look {
     can_pick: bool,
     /// Weak: the pane keeps its last look after the tab closes, and a page kept alive stays drawn over GPUI.
     page: Option<Weak<Surface>>,
-    shot: Option<Arc<RenderImage>>,
+    /// The page's picture, drawn in its place while it is parked, and its opacity.
+    shot: Option<(Arc<RenderImage>, f32)>,
     focus: Option<FocusHandle>,
     /// An open menu a page under it must make room for.
     menu: Option<Bounds<Pixels>>,
@@ -378,7 +379,7 @@ impl Render for BrowserPane {
                     .min_h_0()
                     .relative()
                     .child(place)
-                    .when_some(shot, |d, shot| d.child(img(shot).absolute().inset_0().size_full().opacity(0.6)))
+                    .when_some(shot, |d, (shot, opacity)| d.child(img(shot).absolute().inset_0().size_full().opacity(opacity)))
                     .when_some(page_menu.filter(|_| ask.is_none()), |d, (at, rows)| d.child(self.page_menu(at, &rows, cx)))
                     .when_some(ask, |d, (_, sheet)| d.child(self.sheet(&sheet, cx))),
             )
@@ -492,7 +493,8 @@ impl Desktop {
             picking: b.picking,
             can_pick: b.page.is_some(),
             page: b.page.as_ref().filter(|_| self.browsers.shown.contains(&id)).map(Rc::downgrade),
-            shot: b.shot.clone(),
+            // Faded under a held tab, to show the page is in motion; whole under a menu or sheet.
+            shot: b.shot.clone().map(|s| (s, if self.panels.read(cx).holding(cx) { 0.6 } else { 1. })),
             focus: (pane == self.focused_pane(cx)).then(|| self.browsers.focus.clone()),
             menu: (!web::OFFSCREEN && self.overlay == Some(Overlay::More)).then(|| self.panels.read(cx).more.read(cx).frame()),
             ask: b.asking.as_ref().map(|a| (b.asked, a.sheet(&b.url))),
