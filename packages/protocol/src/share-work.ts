@@ -10,6 +10,7 @@ export const TaskRequest = Schema.Struct({
   type: Schema.Literal("task.request"),
   requestId: Schema.String,
   caller: Schema.String,
+  projectId: Schema.optional(Schema.String),
   machineId: Schema.String,
   agent: Schema.String,
   model: Schema.optional(Schema.String),

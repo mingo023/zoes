@@ -201,3 +201,17 @@ func (s *Service) Configured(id string) bool {
 	var n int
 	return s.db.QueryRow(`SELECT COUNT(*) FROM machine_tasks WHERE machine_id=?`, id).Scan(&n) == nil && n > 0
 }
+
+// ReconcileRelays runs before host links start; no relayed request survives a restart.
+func (s *Service) ReconcileRelays() error {
+	_, err := s.db.Exec(`UPDATE task_placements SET state='done' WHERE id GLOB 'through-*' AND state IN ('queued','placed')`)
+	return err
+}
+
+func (s *Service) LoadChild(child string, value any) error {
+	var b string
+	if err := s.db.QueryRow(`SELECT transfer FROM task_placements WHERE json_extract(transfer,'$.ChildID')=? ORDER BY ord DESC LIMIT 1`, child).Scan(&b); err != nil {
+		return err
+	}
+	return json.Unmarshal([]byte(b), value)
+}

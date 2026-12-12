@@ -104,3 +104,28 @@ func TestACancelledTaskCannotTakeAQueueSlotLater(t *testing.T) {
 		t.Fatal("cancelled task launched")
 	}
 }
+
+func TestRestartingReleasesRelayPlacementsWithoutLiveRequests(t *testing.T) {
+	s := service(t)
+	m := ready("a", AgentMemory)
+	m.Limit = 1
+	if _, ok, err := s.Reserve("through-host-running", "auto", "caller", []Machine{m}); err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+	if _, ok, err := s.Reserve("through-host-queued", "auto", "caller", []Machine{m}); err != nil || ok {
+		t.Fatal(ok, err)
+	}
+	if _, ok, err := s.Reserve("local-queued", "auto", "caller", []Machine{m}); err != nil || ok {
+		t.Fatal(ok, err)
+	}
+	s = New(s.db)
+	if err := s.ReconcileRelays(); err != nil {
+		t.Fatal(err)
+	}
+	if !s.Waiting("local-queued") {
+		t.Fatal("lost the recoverable local task")
+	}
+	if _, ok, err := s.Reserve("local-queued", "auto", "caller", []Machine{m}); err != nil || !ok {
+		t.Fatalf("abandoned relay placements block the FIFO: placed=%v, err=%v", ok, err)
+	}
+}

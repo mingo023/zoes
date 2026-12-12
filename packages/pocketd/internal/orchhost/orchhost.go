@@ -121,6 +121,11 @@ func (h *Host) Run(ctx context.Context, e orch.Effect) (map[string]any, error) {
 	case orch.EffCreate:
 		return h.create(e)
 	}
+	if e.Kind == orch.EffTurnStart {
+		if err := h.CheckTaskFollowUp(orch.Command{Kind: orch.CmdMessageSend, Session: e.Lane}); err != nil {
+			return nil, err
+		}
+	}
 	// Naming has a lane of its own so it doesn't wait behind the session's turns.
 	e.Lane = strings.TrimPrefix(e.Lane, "naming:")
 	if e.Kind == orch.EffTurnStart && h.Moves != nil {

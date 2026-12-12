@@ -23,6 +23,7 @@ type TaskRequest struct {
 	RequestID string `json:"requestId"`
 	Caller    string `json:"caller"`
 	MachineID string `json:"machineId"`
+	ProjectID string `json:"projectId,omitempty"`
 	Agent     string `json:"agent"`
 	Model     string `json:"model,omitempty"`
 	Effort    string `json:"effort,omitempty"`

@@ -315,3 +315,25 @@ func TestAutoPlacementSkipsAnOfflineHostWithoutWaitingForIt(t *testing.T) {
 		t.Fatal("placed on an offline machine", task)
 	}
 }
+
+func TestARelayedTaskRejectsAMissingExplicitProjectInsteadOfUsingTheCallersProject(t *testing.T) {
+	_, phone, parent := hostRelay(t, true, true)
+	phone.Prompt(parent, `mcp delegate_task {"task":"check the project","target":{"environmentId":"this-mac","projectId":"missing-project"}}`)
+	phone.WaitFor("the explicit project was checked on the destination", func(m Message) bool {
+		if m.Type != "delegation.update" || m.AgentID != parent {
+			return false
+		}
+		var update proto.DelegationUpdate
+		if err := json.Unmarshal([]byte(m.Raw), &update); err != nil {
+			t.Fatal(err)
+		}
+		task := update.Delegation
+		if task.Status != "completed" && task.Status != "failed" {
+			return false
+		}
+		if task.Status != "failed" || !strings.Contains(task.Error, `has no project "missing-project"`) {
+			t.Fatalf("the relay ignored the explicit project: %+v", task)
+		}
+		return true
+	})
+}

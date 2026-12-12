@@ -40,6 +40,7 @@ public struct MachineTasksSet: Codable, Hashable, Sendable {
 public struct TaskRequest: Codable, Hashable, Sendable {
     public var requestId: String
     public var caller: String
+    public var projectId: String?
     public var machineId: String
     public var agent: String
     public var model: String?

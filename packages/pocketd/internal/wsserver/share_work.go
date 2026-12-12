@@ -26,7 +26,7 @@ func (c *conn) tasksHello() {
 		}
 		go c.forward(feed)
 	}
-	_ = c.tasksVerb(proto.ClientMessage{Type: "machine.tasks.list"})
+	c.tasksSnapshot()
 }
 
 func (c *conn) tasksVerb(m proto.ClientMessage) error {
@@ -78,4 +78,11 @@ func (c *conn) tasksVerb(m proto.ClientMessage) error {
 	}
 	c.send(list)
 	return nil
+}
+
+func (c *conn) tasksSnapshot() {
+	if c.s.Tasks == nil || !c.who.Has(peer.Own) || !slices.Contains(c.caps, proto.CapShareWork) {
+		return
+	}
+	_ = c.tasksVerb(proto.ClientMessage{Type: "machine.tasks.list"})
 }

@@ -435,6 +435,9 @@ func serve(sock, handed string) error {
 	ws.Pin = lanPin
 	ws.Boat = wsserver.NewBoat(boat.NewStore(db), boatAPI(), boatOAuth())
 	ws.Tasks = sharework.New(db)
+	if err := ws.Tasks.ReconcileRelays(); err != nil {
+		return err
+	}
 	o.host.Tasks = ws.Tasks
 	o.host.TaskRuntime = taskRuntime{moveRuntime: moveRuntime{ws: ws, o: o, env: d.LoginEnv, checkpoint: writer.Checkpoint}, accounts: d.Accounts}
 	o.engine.FinishTask = o.host.FinishTask
@@ -467,7 +470,12 @@ func serve(sock, handed string) error {
 	}
 	ws.Moves = sessionMoves
 	o.host.Moves = sessionMoves
-	o.engine.Route = func(cmd orch.Command) (*orch.Receipt, error) { return moveCommand(sessionMoves, cmd) }
+	o.engine.Route = func(cmd orch.Command) (*orch.Receipt, error) {
+		if err := o.host.CheckTaskFollowUp(cmd); err != nil {
+			return nil, err
+		}
+		return moveCommand(sessionMoves, cmd)
+	}
 	ws.OpenSessions = o.openSessions
 	closed := o.engine.OnClosed
 	o.engine.OnClosed = func(id string) {

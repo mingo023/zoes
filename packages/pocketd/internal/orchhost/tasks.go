@@ -132,7 +132,7 @@ func (h *Host) launchTask(ctx context.Context, e orch.Effect, p orch.LaunchPaylo
 		if len(tasks) > 0 && tasks[0].Terminal() {
 			return nil, context.Canceled
 		}
-		result, err := h.Tasks.Relay(ctx, proto.TaskRequest{Type: "task.request", RequestID: p.TaskID, Caller: p.Parent, MachineID: p.Env, Agent: p.Agent, Model: p.Model, Effort: p.Effort, Title: p.Title, Brief: p.Prompt})
+		result, err := h.Tasks.Relay(ctx, proto.TaskRequest{Type: "task.request", RequestID: p.TaskID, Caller: p.Parent, MachineID: p.Env, ProjectID: p.HostProject, Agent: p.Agent, Model: p.Model, Effort: p.Effort, Title: p.Title, Brief: p.Prompt})
 		if err != nil {
 			return nil, err
 		}
@@ -234,6 +234,10 @@ func (h *Host) launchTask(ctx context.Context, e orch.Effect, p orch.LaunchPaylo
 		return nil, err
 	}
 	result["environmentId"], result["machineName"], result["access"] = machine, name, access
+	transfer.ChildID, _ = result["childId"].(string)
+	if err := h.Tasks.Save(p.TaskID, transfer); err != nil {
+		return nil, err
+	}
 	launched = true
 	return result, nil
 }
@@ -307,7 +311,7 @@ func (h *Host) HostTask(ctx context.Context, host string, r proto.TaskRequest) {
 		return
 	}
 	id := "through-" + host + "-" + r.RequestID
-	p := orch.LaunchPayload{TaskID: id, Parent: caller, Agent: r.Agent, Model: r.Model, Effort: r.Effort, Access: source.Access, Prompt: r.Brief, Title: r.Title, Env: r.MachineID, Chat: true, Checkout: "worktree", Project: source.Project, Cwd: source.Cwd}
+	p := orch.LaunchPayload{TaskID: id, Parent: caller, Agent: r.Agent, Model: r.Model, Effort: r.Effort, Access: source.Access, Prompt: r.Brief, Title: r.Title, Env: r.MachineID, HostProject: r.ProjectID, Chat: true, Checkout: "worktree", Project: source.Project, Cwd: source.Cwd}
 	h.runHostTask(ctx, p, &result)
 }
 
@@ -410,4 +414,53 @@ func (h *Host) CancelledTaskClosed(session string) {
 			log.Printf("share-work: return cancelled task %q: %v", task.TaskID, err)
 		}
 	}
+}
+
+func (h *Host) CheckTaskFollowUp(cmd orch.Command) error {
+	if h.Tasks == nil {
+		return nil
+	}
+	child := cmd.Session
+	var tasks []orch.Delegation
+	var err error
+	switch cmd.Kind {
+	case orch.CmdMessageSend:
+		if h.engine != nil {
+			tasks, err = h.engine.Store().Delegations(`child_id=? ORDER BY created_at DESC, rowid DESC LIMIT 1`, child)
+		}
+	case orch.CmdDelegateFollow:
+		var p orch.TaskPayload
+		if err := json.Unmarshal(cmd.Payload, &p); err != nil {
+			return err
+		}
+		tasks, err = h.engine.Store().Delegations(`task_id=?`, p.TaskID)
+	default:
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var saved taskTransfer
+	if len(tasks) > 0 {
+		err = h.Tasks.Load(tasks[0].TaskID, &saved)
+	} else {
+		err = h.Tasks.LoadChild(child, &saved)
+	}
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
+		return err
+	}
+	if saved.SourceProject != "" && saved.Placed.Path == "" {
+		name := ""
+		if len(tasks) > 0 {
+			name = tasks[0].MachineName
+		}
+		if name == "" && h.TaskRuntime != nil {
+			name, _ = h.TaskRuntime.Name(saved.Machine)
+		}
+		return &orch.Failure{Code: orch.CodeConflict, Message: fmt.Sprintf("Its worktree on %s was removed when its result came back. Send a new task.", cmp.Or(name, saved.Machine, "this Mac"))}
+	}
+	return nil
 }

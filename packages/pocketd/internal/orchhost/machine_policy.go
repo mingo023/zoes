@@ -15,6 +15,9 @@ import (
 )
 
 func (h *Host) AuthorizeAgent(ctx context.Context, caller string, cmd orch.Command) (string, error) {
+	if err := h.CheckTaskFollowUp(cmd); err != nil {
+		return "", err
+	}
 	var p struct {
 		Environment string `json:"environmentId"`
 		Title       string `json:"title"`
