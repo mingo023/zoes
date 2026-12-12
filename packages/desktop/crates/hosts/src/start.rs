@@ -33,7 +33,8 @@ impl Client {
                 let Reply::Branches { current, local, remote, .. } = direct.read("branch.list", crate::split(key).1)? else {
                     return Err("Unexpected branch reply".into());
                 };
-                (current, local.into_iter().map(|b| (b.name, b.at)).collect(), remote.into_iter().map(|b| b.name).collect())
+                let remote = git::remote_branch_names(local.iter().map(|b| b.name.as_str()), remote.into_iter().map(|b| b.name));
+                (current, local.into_iter().map(|b| (b.name, b.at)).collect(), remote)
             }
             Self::Socket(_) => {
                 let runner = crate::runner_for(key);
@@ -128,6 +129,31 @@ mod tests {
         );
         assert_eq!(read.join().unwrap().unwrap().current, "main");
     }
+    #[test]
+    fn cloud_remote_branches_use_origin_names_without_local_twins() {
+        let (tx, rx) = channel();
+        let direct = Direct::new(tx.into());
+        direct.connected(&["workspace.v1".into(), agents::workspace::TERMINAL_CAP.into()], &["owner".into()]);
+        let client = Client::Cloud(direct.clone());
+        let read = std::thread::spawn(move || client.branches("//cloud/home/dev/app", "unused"));
+        let sent = rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        direct.answer(
+            serde_json::from_value(json!({
+                "type":"branch.list", "id":sent["id"], "current":"main",
+                "local":[{"name":"main","at":123}],
+                "remote":[
+                    {"name":"origin/HEAD"}, {"name":"origin/main"}, {"name":"origin/calm-lynx"},
+                    {"name":"upstream/other"}, {"name":"origin/feat/nested"}
+                ]
+            }))
+            .unwrap(),
+        );
+        let branches = read.join().unwrap().unwrap();
+        assert_eq!(branches.remote, ["calm-lynx", "feat/nested"]);
+        assert_eq!(branches.branches, [("main".into(), Some(123))]);
+        assert_eq!(branches.taken, ["main", "calm-lynx", "feat/nested"].map(String::from).into());
+    }
+
     #[test]
     fn cloud_launch_and_setup_never_reach_this_mac_or_an_ssh_machine() {
         let (local, here) = channel();

@@ -52,7 +52,13 @@ pub enum Reply {
         terminals: Vec<Terminal>,
     },
     #[serde(rename = "branch.list")]
-    Branches { id: String, current: String, local: Vec<Branch>, remote: Vec<Branch> },
+    Branches {
+        id: String,
+        #[serde(default)]
+        current: String,
+        local: Vec<Branch>,
+        remote: Vec<Branch>,
+    },
     #[serde(rename = "account.list")]
     Accounts { id: String, accounts: Vec<Account> },
     #[serde(rename = "error")]
@@ -177,6 +183,17 @@ mod tests {
             matches!(decode("account.list", &accounts), Some(Event::Workspace(Reply::Accounts { accounts, .. })) if accounts[0].signed_in && !accounts[1].signed_in)
         );
     }
+    #[test]
+    fn a_detached_checkout_decodes_with_an_empty_current_branch() {
+        let raw = include_str!("../../../../pocketd/internal/proto/testdata/golden/server/branch_list_detached.json").replace("\"bl\"", "\"machine-read:bl\"");
+        let Some(Event::Workspace(Reply::Branches { current, local, remote, .. })) = decode("branch.list", &raw) else {
+            panic!("detached branch list was not decoded");
+        };
+        assert!(current.is_empty());
+        assert!(local.is_empty());
+        assert!(remote.is_empty());
+    }
+
     #[test]
     fn losing_the_cloud_link_settles_its_pending_reads_and_clears_its_capabilities() {
         let (tx, rx) = mpsc::channel();
