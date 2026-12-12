@@ -307,12 +307,13 @@ func (h *Host) HostTask(ctx context.Context, host string, r proto.TaskRequest) {
 		return
 	}
 	id := "through-" + host + "-" + r.RequestID
-	defer func() {
-		if ctx.Err() != nil {
-			_ = h.Tasks.Release(id)
-		}
-	}()
 	p := orch.LaunchPayload{TaskID: id, Parent: caller, Agent: r.Agent, Model: r.Model, Effort: r.Effort, Access: source.Access, Prompt: r.Brief, Title: r.Title, Env: r.MachineID, Chat: true, Checkout: "worktree", Project: source.Project, Cwd: source.Cwd}
+	h.runHostTask(ctx, p, &result)
+}
+
+func (h *Host) runHostTask(ctx context.Context, p orch.LaunchPayload, result *proto.TaskResult) {
+	id := p.TaskID
+	defer h.Tasks.Release(id)
 	launched, err := h.launchTask(ctx, orch.Effect{}, p)
 	if err != nil {
 		result.Error = err.Error()
@@ -331,6 +332,10 @@ func (h *Host) HostTask(ctx context.Context, host string, r proto.TaskRequest) {
 	if a, err := h.Registry.Get(child); err == nil {
 		began(ctx, a, 0)
 	}
+	h.waitHostTask(ctx, id, child, result)
+}
+
+func (h *Host) waitHostTask(ctx context.Context, id, child string, result *proto.TaskResult) {
 	ticker := time.NewTicker(100 * time.Millisecond)
 	defer ticker.Stop()
 	for {
@@ -346,9 +351,13 @@ func (h *Host) HostTask(ctx context.Context, host string, r proto.TaskRequest) {
 					result.Summary = item.Text
 				}
 			}
-			result.Branch, err = h.FinishTask(ctx, orch.Delegation{TaskID: id})
+			branch, err := h.FinishTask(ctx, orch.Delegation{TaskID: id})
+			result.Branch = branch
 			if err != nil {
 				result.Error = err.Error()
+			}
+			if s.Failed {
+				result.Error = cmp.Or(s.Error, result.Error, "The destination task failed")
 			}
 			return
 		}
