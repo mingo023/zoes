@@ -106,11 +106,6 @@ wry = { version = "0.57", default-features = false, features = ["devtools"] }
 zstd = "0.13"
 
 [patch.crates-io]
-# gpui-kit still depends on gpui-pre and its platform crates, but under `gpui-fast` nothing names them, so they aren't linked.
-gpui-pre = { path = "vendor/gpui-pre" }
-gpui-pre-macos = { path = "vendor/gpui-pre-macos" }
-gpui-pre-apple = { path = "vendor/gpui-pre-apple" }
-gpui-pre-windows = { path = "vendor/gpui-pre-windows" }
 # gpui-fast 0.1.13 with `List` keeping item heights as hints on a width change instead of re-measuring every item; drop once upstream does.
 # It also gives `img` its picture's ratio only when a side is auto, so a portrait picture stays inside a sized box; drop once upstream does.
 # It also adds `Window::set_zoom`, drawing the whole window larger as a browser zooms; upstream has no equivalent.
