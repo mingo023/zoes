@@ -1,5 +1,7 @@
+pub(crate) mod ask;
 mod pick;
 mod simulator;
+pub(crate) mod surface;
 pub(crate) mod view;
 
 use crate::actions::NewBrowser;
@@ -11,6 +13,8 @@ use gpui_kit::*;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
+use std::time::Duration;
+pub(crate) use surface::Surface;
 use workspace::tree::PaneId;
 use workspace::{Place, Tab};
 
@@ -19,7 +23,7 @@ pub(crate) const CONTEXT: &str = "Browser";
 #[derive(Default)]
 pub(crate) struct Browser {
     /// Built on the first load, so an empty tab costs no WebKit process.
-    pub(crate) page: Option<Rc<web::Page>>,
+    pub(crate) page: Option<Rc<Surface>>,
     pub(crate) url: String,
     pub(crate) title: String,
     pub(crate) loading: bool,
@@ -31,6 +35,12 @@ pub(crate) struct Browser {
     pub(crate) picked_into: Option<String>,
     /// Whether this is the Simulator's tab, showing pocketd's page without the address bar.
     pub(crate) sim: bool,
+    /// What the page waits on the user for, shown over it in the tab.
+    pub(crate) asking: Option<ask::Asking>,
+    /// Counts the questions, so the sheet knows a new one.
+    pub(crate) asked: u64,
+    /// The right-click menu open over the page.
+    pub(crate) menu: Option<web::Menu>,
 }
 
 impl Browser {
@@ -109,7 +119,7 @@ impl Browsers {
         self.shown = shown.iter().copied().collect();
     }
 
-    fn page(&self, id: u64) -> Option<&web::Page> {
+    fn page(&self, id: u64) -> Option<&Surface> {
         self.tabs.get(&id).filter(|_| self.shown.contains(&id))?.page.as_deref()
     }
 
@@ -127,18 +137,22 @@ impl Desktop {
         }
     }
 
-    fn focused_page(&mut self, cx: &App) -> Option<&web::Page> {
+    fn focused_page(&mut self, cx: &App) -> Option<&Surface> {
         let id = self.web_tab(self.focused_pane(cx), cx)?;
         self.browsers.page(id)
     }
 
-    /// Whether GPUI content covers the panes, which a native page would otherwise hide.
+    /// Whether GPUI content covers the panes, which a native page would otherwise hide. A page the app draws itself
+    /// ([`web::OFFSCREEN`]) sits under it like any other view.
     pub(crate) fn covers_pages(&self, cx: &App) -> bool {
-        self.overlay == Some(Overlay::More) || self.covers_pages_but_more(cx)
+        !web::OFFSCREEN && (self.overlay == Some(Overlay::More) || self.covers_pages_but_more(cx))
     }
 
     /// `covers_pages` without the "…" menu, which hides only the pages it overlaps.
     fn covers_pages_but_more(&self, cx: &App) -> bool {
+        if web::OFFSCREEN {
+            return false;
+        }
         self.overlay.is_some_and(|o| o != Overlay::More)
             || self.host_finder.read(cx).is_open()
             || self.menu_open(cx)
@@ -176,6 +190,9 @@ impl Desktop {
 
     /// Asks each shown page for a picture of itself, to draw while a held tab parks the pages.
     pub(crate) fn freeze_pages(&mut self, window: &mut Window, cx: &App) {
+        if web::OFFSCREEN {
+            return;
+        }
         let Some(w) = self.session_tree(cx).and_then(|t| self.workspaces.read(cx).get(&t)) else { return };
         let shown: Vec<u64> = w.shown().into_iter().filter_map(|(_, t)| web(t)).collect();
         for id in shown {
@@ -233,7 +250,7 @@ impl Desktop {
             None => match web::Page::new(&url, &*window, move |ev| {
                 let _ = events.unbounded_send((id, ev));
             }) {
-                Ok(page) => b.page = Some(Rc::new(page)),
+                Ok(page) => b.page = Some(Rc::new(Surface::new(page))),
                 Err(e) => self.fail(format!("Couldn't open the page: {e}"), cx),
             },
         }
@@ -278,6 +295,15 @@ impl Desktop {
                     page.set_picking(false);
                 }
             }
+            // The view draws the newest frame.
+            web::Event::Painted => {}
+            web::Event::Dialog { kind, message, reply } => self.ask_in_tab(id, ask::Asking::Dialog { kind, message, reply }, cx),
+            web::Event::DialogGone => self.dialog_gone(id, cx),
+            web::Event::Media { origin, camera, microphone, reply } => self.ask_in_tab(id, ask::Asking::Media { origin, camera, microphone, reply }, cx),
+            web::Event::Files { pick, reply } => self.pick_page_files(pick, reply, cx),
+            web::Event::Menu(menu) => b.menu = Some(menu),
+            web::Event::Download(d) => self.downloaded(d, cx),
+            web::Event::Copied(text) => cx.write_to_clipboard(ClipboardItem::new_string(text)),
             web::Event::Pressed => {
                 let focused = self.place(cx).is_some_and(|tree| {
                     self.workspaces.update(cx, |all, _| {
@@ -314,6 +340,23 @@ impl Desktop {
         let url = b.url.clone();
         self.browser_entity(pane, window, cx).update(cx, |p, cx| p.focus_address(url, window, cx));
     }
+}
+
+/// Runs the page engine's loop on the app's, as often as it asks: Chromium, where the app draws pages itself.
+pub(crate) fn pump(cx: &mut App) {
+    let (wake, mut woken) = unbounded::<()>();
+    web::set_waker(move || {
+        let _ = wake.unbounded_send(());
+    });
+    cx.spawn(async move |cx| {
+        loop {
+            let wait: Duration = web::pump();
+            let timer = cx.background_executor().timer(wait);
+            futures::future::select(std::pin::pin!(timer), woken.next()).await;
+            while woken.try_recv().is_ok() {}
+        }
+    })
+    .detach();
 }
 
 fn web(t: &Tab) -> Option<u64> {
