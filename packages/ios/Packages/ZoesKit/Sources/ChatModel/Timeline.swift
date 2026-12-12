@@ -1,3 +1,4 @@
+import Foundation
 import Wire
 
 /// Folds pocketd timeline items, in seq order, into turns:
@@ -234,7 +235,20 @@ func call(_ id: String, _ item: TimelineItem, _ c: Wire.ToolCall) -> Call {
         case .error: .failed
         default: .running
         }
-    return Call(id: id, name: name, kind: kind(name, c.detail), status: status, output: c.output, durationMs: c.durationMs, at: item.ts)
+    var kind = kind(name, c.detail)
+    if case .page(let title, let html, _) = kind { kind = .page(title: title, html: html, path: pagePath(c.output)) }
+    return Call(id: id, name: name, kind: kind, status: status, output: c.output, durationMs: c.durationMs, at: item.ts)
+}
+
+/// Whether `name` is Zoes's `html_render`, as Claude and Codex name a tool of its MCP server.
+func rendersHTML(_ name: String) -> Bool {
+    name == "mcp__anywhere__html_render" || name == "anywhere.html_render"
+}
+
+/// The file `html_render` kept its page in, from its output.
+func pagePath(_ output: String?) -> String {
+    guard let data = output?.data(using: .utf8), let json = try? JSONDecoder().decode(JSONValue.self, from: data) else { return "" }
+    return json["path"]?.string ?? ""
 }
 
 func kind(_ name: String, _ d: ToolDetail) -> ToolKind {
@@ -254,6 +268,7 @@ func kind(_ name: String, _ d: ToolDetail) -> ToolKind {
     if name == "AskUserQuestion" { return .question(questions(input)) }
     if name == "WebFetch" { return .fetch(url: input["url"]?.string ?? "") }
     if name == "WebSearch" { return .search(query: input["query"]?.string ?? "") }
+    if rendersHTML(name) { return .page(title: input["title"]?.string ?? "", html: input["html"]?.string ?? "", path: "") }
     if input == .null { return .other(input: "", description: description) }
     return .other(input: pretty(input), description: description)
 }

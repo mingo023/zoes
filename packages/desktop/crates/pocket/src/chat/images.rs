@@ -1,4 +1,5 @@
 use super::markdown::Press;
+use super::pages::Embeds;
 use super::transcript::{View, ViewEvent};
 use crate::lightbox::{Gallery, Lightbox, Loaded, Picture, sizes_of};
 use gpui_kit::base::text::{MarkdownNode, MarkdownParseContext, MarkdownPlugin, markdown_ast};
@@ -27,12 +28,17 @@ pub(crate) struct Images {
 pub(crate) struct Opener {
     view: WeakEntity<View>,
     drawn: Drawn,
+    pub(crate) embeds: Embeds,
     pub(crate) local: bool,
 }
 
 impl Opener {
-    pub(crate) fn new(cx: &Context<View>, drawn: Drawn, local: bool) -> Self {
-        Self { view: cx.weak_entity(), drawn, local }
+    pub(crate) fn new(cx: &Context<View>, drawn: Drawn, embeds: Embeds, local: bool) -> Self {
+        Self { view: cx.weak_entity(), drawn, embeds, local }
+    }
+
+    pub(crate) fn view(&self) -> WeakEntity<View> {
+        self.view.clone()
     }
 
     pub(crate) fn open_link(&self, at: &str, cx: &mut App) {
@@ -108,12 +114,30 @@ impl MarkdownPlugin for ReplyImages {
 
     fn render(&self, node: &MarkdownNode, _: &mut Window, _: &mut App) -> impl IntoElement {
         let pictures = node.data::<Vec<Picture>>().cloned().unwrap_or_default();
+        // Keyed by the paragraph's first image, so two paragraphs of one reply don't share where their pictures were drawn.
+        let group = SharedString::from(format!("{}:{}", self.group, pictures.first().map_or("", |p| p.url.as_str())));
         let images = pictures.iter().enumerate().map(|(at, p)| {
-            let (view, group, all) = (self.view.clone(), self.group.clone(), pictures.clone());
+            let (view, all, key) = (self.view.clone(), pictures.clone(), (group.clone(), at));
             let image = img(PathBuf::from(&p.url)).max_w(relative(1.)).max_h(px(REPLY_IMAGE_MAX_H)).rounded(px(8.)).object_fit(ObjectFit::Contain);
-            opens(SharedString::from(format!("reply-image:{}:{}", self.group, p.url)), image, move |window, cx| {
+            // Where the image was drawn, for the preview to grow out of it and shrink back into it.
+            let probe = {
+                let view = view.clone();
+                canvas(
+                    |_, _, _| {},
+                    move |b, _, _, cx| {
+                        if let Some(v) = view.upgrade() {
+                            v.read(cx).images.drawn.borrow_mut().insert(key.clone(), b);
+                        }
+                    },
+                )
+                .absolute()
+                .inset_0()
+            };
+            let group = group.clone();
+            opens(SharedString::from(format!("reply-image:{group}:{at}")), image, move |window, cx| {
                 _ = view.update(cx, |v, cx| v.open_pictures(group.clone(), all.clone(), at, window, cx));
             })
+            .child(probe)
         });
         div().my(px(4.)).flex().flex_wrap().gap(px(8.)).text_color(TEXT_3).children(images)
     }

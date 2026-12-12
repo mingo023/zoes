@@ -2,6 +2,7 @@ use super::fold::{self, Live};
 use super::images::{self, Images, Opener};
 use super::jump::{self, Glide, Seek};
 use super::markdown::{self, Docs, Highlights};
+use super::pages::Embeds;
 use super::pin::{self, Pin};
 use super::reveal::{self, Reveal};
 use super::tool_row::Tools;
@@ -13,12 +14,14 @@ use crate::lightbox::Gallery as _;
 use crate::util::now_ms;
 use agents::delegations::Delegation;
 use chat::{Block, Command, Delivered, Delivery, End, Message, Row, Session, ToolKind, ToolStatus, Transcript, Turn};
+use futures::StreamExt as _;
 use gpui_kit::base::ElementExt as _;
 use gpui_kit::base::text::TextView;
 use gpui_kit::*;
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
+use std::path::Path;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -138,6 +141,7 @@ pub(crate) struct View {
     /// The find bar's search, while it's open.
     finding: Option<finding::Finding>,
     pub(super) images: Images,
+    pub(crate) embeds: Embeds,
 }
 
 impl View {
@@ -164,6 +168,16 @@ impl View {
                 });
             }
         });
+        let (heights, mut reported) = futures::channel::mpsc::unbounded::<(String, f32)>();
+        let embeds = Embeds { pages: Rc::default(), heights };
+        cx.spawn(async move |this, cx| {
+            while let Some((call, height)) = reported.next().await {
+                if this.update(cx, |v, cx| v.page_resized(&call, height, cx)).is_err() {
+                    break;
+                }
+            }
+        })
+        .detach();
         let tools = cx.new(|_| Tools::default());
         let pointer = cx.new(|_| timeline::Pointer::default());
         let subs = vec![
@@ -212,6 +226,7 @@ impl View {
             has_host_link: false,
             finding: None,
             images: Images::default(),
+            embeds,
         }
     }
 
@@ -346,6 +361,27 @@ impl View {
     }
 
     /// A row changed height where the list wouldn't know: the held prompt's room can't come from what was measured.
+    /// A page in a row reported its height: the list measures that row again.
+    fn page_resized(&mut self, call: &str, height: f32, cx: &mut Context<Self>) {
+        if !self.embeds.pages.borrow_mut().resize(call, height) {
+            return;
+        }
+        let t = &self.session.transcript;
+        let holds = |turn: usize, blocks: Range<usize>| {
+            t.turns.get(turn).and_then(|t| t.blocks.get(blocks)).is_some_and(|b| b.iter().any(|b| matches!(b, Block::Tool(c) if c.id == call)))
+        };
+        let row = self.session.rows.iter().position(|r| match r {
+            Row::Page { turn, block } => holds(*turn, *block..*block + 1),
+            Row::Phase { turn, blocks } => holds(*turn, blocks.clone()),
+            _ => false,
+        });
+        match row {
+            Some(ix) => self.list.remeasure_items(ix..ix + 1),
+            None => self.list.remeasure_items(0..self.list.item_count()),
+        }
+        cx.notify();
+    }
+
     pub(super) fn remeasure_under_pin(&self) {
         if let Some(ix) = self.pin.as_ref().and_then(|p| p.row(&self.session.rows)) {
             self.list.remeasure_items(ix..self.list.item_count());
@@ -715,6 +751,14 @@ impl View {
             .pt(px(pin::TOP + inset))
             .pb(px(pin::BOTTOM + spacer));
         let pill = self.jump.then(|| jump::pill(cx.listener(|this, _, window, cx| this.jump_to_bottom(window, cx))));
+        // Rows place their pages as they paint; once they all have, the pages no row placed are dropped.
+        let pages = self.embeds.pages.clone();
+        {
+            let mut pages = pages.borrow_mut();
+            pages.begin();
+            pages.bottom = if self.jump { jump::PILL_BAND } else { 0. };
+        }
+        let sweep = canvas(|_, _, _| {}, move |_, _, _, _| pages.borrow_mut().sweep()).absolute().size_0();
         let sticky = self.sticky(window, cx);
         let cover = sticky.as_ref().map_or(0., |(_, cover)| *cover);
         let timeline = self.timeline(window, cx);
@@ -729,6 +773,7 @@ impl View {
             .children(timeline)
             .children(finding::rail(self.find_ticks()))
             .children(pill)
+            .child(sweep)
     }
 
     /// Opens or closes a fold, phase or sub-agent, and has the list measure again what that shows or hides.
@@ -940,7 +985,7 @@ impl View {
         let this = cx.weak_entity();
         let diagrams = self.diagrams.clone();
         let local = hosts::split(&side.agent.cwd).0.is_none();
-        let pictures = Opener::new(cx, self.images.drawn.clone(), local);
+        let pictures = Opener::new(cx, self.images.drawn.clone(), self.embeds.clone(), local);
         let view = &mut *self;
         // Field by field, so the code highlights stay free to borrow mutably.
         let s = &view.session;
@@ -1138,7 +1183,8 @@ impl View {
                         let reply =
                             markdown::block(TextView::new(&doc), open.clone()).plugin(pr_link::PrLinks { peeks, open: open.clone(), view: this.clone() });
                         div().child(match local {
-                            true => reply.plugin(images::ReplyImages {
+                            // An image amid text draws as TextView draws it, which reads a file only under an `image_base`.
+                            true => reply.image_base(Path::new(&side.agent.cwd)).plugin(images::ReplyImages {
                                 cwd: side.agent.cwd.clone().into(),
                                 group: SharedString::from(format!("{id}-reply")),
                                 view: this.clone(),
@@ -1152,6 +1198,10 @@ impl View {
                     && matches!(t.turns.get(*turn).and_then(|t| t.blocks.get(*block)), Some(Block::Plan(_)));
                 div().flex().flex_col().gap(px(8.)).children(plan.then(todos::plan_header)).child(body)
             }
+            Row::Page { turn, block } => match t.turns.get(*turn).and_then(|t| t.blocks.get(*block)) {
+                Some(Block::Tool(call)) => super::tool_row::row(call, true, Some(&pictures), &view.tools, cx),
+                _ => div(),
+            },
             Row::Question { turn, block } => match t.turns.get(*turn).and_then(|t| t.blocks.get(*block)) {
                 Some(Block::Tool(call)) => {
                     let toggled = view.toggled.as_ref().filter(|(row, _)| *row == id).map(|(_, at)| *at);
