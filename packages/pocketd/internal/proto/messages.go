@@ -147,6 +147,11 @@ type ClientMessage struct {
 	Teardown     *bool
 	// Pid is the listener port.stop ends.
 	Pid int
+
+	// project.setup and project.unbundle: the remote to clone and set as origin, and the bundle on this machine to
+	// unpack. Path and Branch are theirs too.
+	Origin string
+	Bundle string
 }
 
 // McpActions are what agent.mcp may do to a server before it lists them.
@@ -326,6 +331,10 @@ func DecodeClient(raw []byte) (ClientMessage, error) {
 			break
 		}
 		if decode := boatVerbs[m.Type]; decode != nil {
+			ok = decode(f, &m)
+			break
+		}
+		if decode := setupVerbs[m.Type]; decode != nil {
 			ok = decode(f, &m)
 			break
 		}

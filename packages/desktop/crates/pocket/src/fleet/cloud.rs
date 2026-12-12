@@ -33,6 +33,24 @@ pub(crate) struct Relink {
 }
 
 impl Plan {
+    fn event(&mut self, host: &str, mut ev: agents::Event) -> Option<agents::Event> {
+        match &ev {
+            agents::Event::Reach(reach) => self.reach(host, reach.clone()),
+            agents::Event::Agents(list) => {
+                self.sessions(host, list.iter().map(|a| a.id.clone()));
+            }
+            agents::Event::Agent(a) => {
+                self.session(host, a.id.clone(), a.status == "closed");
+            }
+            _ => {}
+        }
+        hosts::session::tag_event(host, &mut ev).then_some(ev)
+    }
+
+    pub(crate) fn direct(&self, host_id: &str) -> Option<(&Machine, Option<&Reach>)> {
+        self.linked.get(host_id).map(|machine| (machine, self.reach.get(host_id)))
+    }
+
     pub(crate) fn this_mac(&mut self, host_id: String) {
         if !host_id.is_empty() {
             self.this_mac = Some(host_id);
@@ -132,11 +150,17 @@ impl Plan {
     }
 }
 
-#[derive(Default)]
 pub(crate) struct CloudHosts {
     pub plan: Plan,
     links: HashMap<String, (Outbox, Task<()>)>,
     asked_this_mac: bool,
+    window: AnyWindowHandle,
+}
+
+impl CloudHosts {
+    pub(crate) fn new(window: AnyWindowHandle) -> Self {
+        Self { plan: Plan::default(), links: HashMap::new(), asked_this_mac: false, window }
+    }
 }
 
 impl Desktop {
@@ -179,32 +203,30 @@ impl Desktop {
         let Relink { drop, link } = self.fleet.cloud.plan.relink();
         for id in drop {
             self.fleet.cloud.links.remove(&id);
+            self.outbox.remove(&id);
+            self.agents.forget(&id);
+            self.registry.forget(&id);
         }
         for machine in link {
             let own = daemon::Endpoint::own();
             let pocketd = agents::direct::LocalPocketd { sock: own.path, owner_token: own.token };
             let host = machine.host_id.clone();
             let (outbox, mut rx) = agents::direct::connect(machine, pocketd, self.host_agents.links());
+            self.outbox.add(&host, outbox.clone());
+            let window = self.fleet.cloud.window;
             let task = cx.spawn({
                 let host = host.clone();
                 async move |this, cx| {
                     while let Some(ev) = rx.next().await {
-                        let shown = this.update(cx, |d, cx| {
-                            let plan = &mut d.fleet.cloud.plan;
-                            let changed = match ev {
-                                agents::Event::Reach(reach) => {
-                                    plan.reach(&host, reach);
-                                    true
+                        let shown = window.update(cx, |_, window, cx| {
+                            this.update(cx, |d, cx| {
+                                if let Some(ev) = d.fleet.cloud.plan.event(&host, ev) {
+                                    d.on_agents_from(Some(&host), ev, window, cx);
                                 }
-                                agents::Event::Agents(list) => plan.sessions(&host, list.into_iter().map(|a| a.id)),
-                                agents::Event::Agent(a) => plan.session(&host, a.id, a.status == "closed"),
-                                _ => false,
-                            };
-                            if changed {
                                 cx.notify();
-                            }
+                            })
                         });
-                        if shown.is_err() {
+                        if !matches!(shown, Ok(Ok(()))) {
                             break;
                         }
                     }
@@ -247,6 +269,42 @@ mod tests {
 
     fn drop(ids: &[&str]) -> Relink {
         Relink { drop: ids.iter().map(|i| i.to_string()).collect(), link: vec![] }
+    }
+
+    #[test]
+    fn a_direct_machine_keeps_its_name_and_connection_state_outside_the_ssh_hosts() {
+        let mut p = plan(&[machine("cloud", "key"), machine("ssh", "other")]);
+        p.this_mac("mac".into());
+        p.ssh_host("ssh-id", "ssh".into());
+        p.relink();
+        assert_eq!(p.direct("cloud").map(|(m, reach)| (m.name.as_str(), reach)), Some(("CLOUD", None)));
+        assert!(p.direct("ssh").is_none());
+        p.reach("cloud", Reach::Connected { address: "10.0.0.1:4518".into() });
+        assert!(matches!(p.direct("cloud"), Some((_, Some(Reach::Connected { .. })))));
+        p.unlink("cloud");
+        assert!(p.direct("cloud").is_none());
+    }
+
+    #[test]
+    fn direct_registry_and_chat_events_reach_the_desktop_with_their_machine_keys() {
+        let mut p = plan(&[machine("cloud", "key")]);
+        p.this_mac("mac".into());
+        p.relink();
+        let registry = agents::Event::Registry(agents::registry::List {
+            projects: vec![agents::registry::Project { path: "/home/me/app".into(), origin: Some("git@github.com:me/app.git".into()), ..Default::default() }],
+            ..Default::default()
+        });
+        let Some(agents::Event::Registry(registry)) = p.event("cloud", registry) else { panic!("registry event dropped") };
+        assert_eq!(registry.projects[0].path, "//cloud/home/me/app");
+        let agents = agents::Event::Agents(vec![agents::Summary { id: "chat".into(), cwd: "/home/me/app".into(), ..Default::default() }]);
+        let Some(agents::Event::Agents(agents)) = p.event("cloud", agents) else { panic!("agent list dropped") };
+        assert_eq!((&*agents[0].id, &*agents[0].cwd), ("cloud/chat", "//cloud/home/me/app"));
+        assert_eq!(p.rows()[0].sessions, Some(1));
+        assert!(
+            p.event("cloud", agents::Event::Items("chat".into(), Vec::new())).is_some_and(|ev| matches!(ev, agents::Event::Items(id, _) if id == "cloud/chat"))
+        );
+        assert!(p.event("cloud", agents::Event::Reach(Reach::Connecting)).is_none());
+        assert_eq!(p.direct("cloud").unwrap().1, Some(&Reach::Connecting));
     }
 
     fn signed_in(listed: &[Machine]) -> Account {

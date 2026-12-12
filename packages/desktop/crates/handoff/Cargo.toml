@@ -11,6 +11,7 @@ path = "src/handoff.rs"
 daemon.workspace = true
 git.workspace = true
 hosts.workspace = true
+project.workspace = true
 serde_json.workspace = true
 zstd.workspace = true
 

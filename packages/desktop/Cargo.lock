@@ -3653,6 +3653,7 @@ dependencies = [
  "daemon",
  "git",
  "hosts",
+ "project",
  "serde_json",
  "zstd",
 ]
@@ -6220,7 +6221,10 @@ name = "project"
 version = "0.0.0"
 dependencies = [
  "git",
+ "hosts",
  "petname",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

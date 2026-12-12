@@ -16,6 +16,7 @@ pub mod ports;
 pub mod providers;
 pub mod queue;
 pub mod registry;
+pub mod setup;
 mod sim;
 pub mod teams;
 pub mod tickets;
@@ -76,7 +77,10 @@ pub struct Agents {
     pub scopes: Vec<String>,
     /// What each provider takes, from `agent.providers`.
     pub providers: Vec<ProviderInfo>,
+    /// What each host's pocketd says of its agents, by the host's id, read while the Add a machine sheet lists them.
+    pub host_providers: HashMap<String, Vec<ProviderInfo>>,
     pub caps: Vec<String>,
+    pub setup_hosts: HashSet<String>,
     /// Worktree display names by path, from `worktree.names`.
     pub names: HashMap<String, String>,
     /// The Locals the user added, in the order they were made, from each pocketd's `local.list`; a host's carry its tagged ids.
@@ -147,6 +151,11 @@ impl Agents {
         self.providers.iter().find(|p| p.id == id).unwrap_or_else(|| providers::builtin_info(id))
     }
 
+    /// Whether host `id`'s pocketd finds agent `provider`; none until the host has said.
+    pub fn host_has(&self, id: &str, provider: &str) -> Option<bool> {
+        self.host_providers.get(id).map(|list| list.iter().any(|p| p.id == provider && p.available))
+    }
+
     pub fn apply(&mut self, ev: Event) {
         self.apply_from(None, ev);
     }
@@ -156,6 +165,7 @@ impl Agents {
         self.apply_from(Some(source), Event::Agents(Vec::new()));
         self.apply_from(Some(source), Event::Connected { scopes: Vec::new(), caps: Vec::new(), version: String::new() });
         self.apply_from(Some(source), Event::Projects(Vec::new()));
+        self.host_providers.remove(source);
         self.timelines.retain(|id, _| id.split_once('/').map(|(h, _)| h) != Some(source));
         self.loaded.retain(|id| id.split_once('/').map(|(h, _)| h) != Some(source));
         self.delegations.forget(source);
@@ -171,6 +181,11 @@ impl Agents {
         let my_name = |path: &str| host_of_path(path) == source;
         if let Event::Connected { caps, .. } = &ev {
             let host = source.unwrap_or_default();
+            if caps.iter().any(|c| c == setup::SETUP_CAP) {
+                self.setup_hosts.insert(host.into());
+            } else {
+                self.setup_hosts.remove(host);
+            }
             if caps.iter().any(|c| c == REMOTE_CONTROL_STATE_CAP) {
                 self.remote_control_reporters.insert(host.into());
             } else {
@@ -234,7 +249,10 @@ impl Agents {
             }
             Event::Host(h) => self.host = Some(h),
             Event::PairCode { .. } | Event::Paired(_) | Event::PairFailed(_) => {}
-            Event::Providers { providers } => self.providers = providers,
+            Event::Providers { providers } => match source {
+                None => self.providers = providers,
+                Some(host) => _ = self.host_providers.insert(host.into(), providers),
+            },
             Event::Creating { .. }
             | Event::Progress { .. }
             | Event::Created { .. }
@@ -294,7 +312,8 @@ impl Agents {
             | Event::Mcp { .. }
             | Event::McpActFailed { .. }
             | Event::PortStopped { .. }
-            | Event::SimOpened(_) => {}
+            | Event::SimOpened(_)
+            | Event::Setup(_) => {}
             Event::Hosts(_) | Event::HostUpdate { .. } | Event::HostProgress { .. } | Event::HostError { .. } | Event::HostDone(_) => {}
             Event::Cloud(_) | Event::Reach(_) | Event::Boat(_) | Event::AgentLogin(_) => {}
         }
@@ -657,6 +676,21 @@ mod tests {
     use super::*;
     use crate::delegations::Delegation;
     use crate::event::{delegation_event, names_event};
+
+    #[test]
+    fn a_hosts_agents_are_kept_apart_from_this_macs_and_go_when_the_host_does() {
+        let found = |ids: &[&str]| Event::Providers {
+            providers: ["claude", "pi"].map(|id| ProviderInfo { id: id.into(), available: ids.contains(&id), ..Default::default() }).to_vec(),
+        };
+        let mut a = Agents::default();
+        a.apply(found(&["claude", "pi"]));
+        assert_eq!(a.host_has("gpu", "claude"), None, "the host hasn't said");
+        a.apply_from(Some("gpu"), found(&["pi"]));
+        assert_eq!([a.host_has("gpu", "claude"), a.host_has("gpu", "pi")], [Some(false), Some(true)]);
+        assert!(a.provider_info("claude").available, "this Mac's own list is untouched");
+        a.forget("gpu");
+        assert_eq!(a.host_has("gpu", "pi"), None);
+    }
 
     #[test]
     fn only_a_pocketd_with_the_orchestrator_holds_its_sessions_queues() {

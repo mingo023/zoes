@@ -2,6 +2,7 @@
 //! the machines it reaches, each on its own network or over SSH.
 
 pub(crate) mod dialog;
+mod onboard;
 mod sheet;
 
 pub(crate) use sheet::SHEET_DROP;
@@ -492,7 +493,8 @@ impl Settings {
         if let Some(edit) = hosts.edit.as_ref().filter(|e| e.host.is_some()) {
             return self.edit_sheet(edit, at, cx);
         }
-        hosts.form.as_ref().filter(|f| f.open).map(|form| self.add_sheet(form, at, cx))
+        let form = hosts.form.as_ref().filter(|f| f.open)?;
+        hosts.onboard.as_ref().and_then(|o| self.onboard_sheet(o, at, cx)).or_else(|| Some(self.add_sheet(form, at, cx)))
     }
 }
 

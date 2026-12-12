@@ -167,6 +167,11 @@ SCENARIOS.activity = { ...SCENARIOS.sessions, agents: SCENARIOS.sessions.agents.
 SCENARIOS.restored = { ...SCENARIOS.sessions, agents: SCENARIOS.sessions.agents.map((a) => ({ ...a, restore: RESTORED[a.id] })) };
 
 const [name, arg] = process.argv.slice(2);
+const ONE_SIDEBAR = !!process.env.FIXTURE_ONE_SIDEBAR;
+if (ONE_SIDEBAR) {
+  process.env.FIXTURE_HOST_FILES = "1";
+  process.env.FIXTURE_HOST_AGENTS = "1";
+}
 if (process.env.FIXTURE_HANDOFF) (process.env.FIXTURE_HOST_FILES = "1"), (process.env.FIXTURE_HOST_AGENTS = "1");
 const scenario = SCENARIOS[name];
 if (!scenario || !arg) throw new Error(`usage: bun fixture.ts <${Object.keys(SCENARIOS).join("|")}> <dir>`);
@@ -397,6 +402,7 @@ for (const [i, a] of scenario.agents.entries()) {
 
 const children = scenario.agents.flatMap((a) => (a.children ?? []).map((argv, i) => ({ id: `${a.id}-tab${i}`, parent: a.id, argv, cwd: cwd(a) })));
 const sessions = [
+  ...(ONE_SIDEBAR ? [{ id: "10-0-4-12/holder", cmd: "claude", args: [], cwd: "//10-0-4-12/home/dev/code/app-android-holder" }] : []),
   ...scenario.agents.map((a) => ({ id: a.id, cmd: a.term ?? a.provider, args: [], cwd: cwd(a) })),
   ...children.map((c) => ({ id: c.id, cmd: c.argv[0], args: c.argv.slice(1), cwd: c.cwd })),
   ...(process.env.FIXTURE_LOOSE ? [{ id: "loose-shell", cmd: "/bin/zsh", args: ["-l"], cwd: join(home, "notes") }] : []),
@@ -435,9 +441,10 @@ const port = 45000 + Math.floor(Math.random() * 5000);
 write(join(pocket, "config.json"), JSON.stringify({ token: "fixture", port }));
 const tracked = [...trees.keys()].map((key) => treePath(...(key.split("\t") as [string, string])));
 const legacyHosts = process.env.FIXTURE_NO_HOSTS ? [{ id: "devbox", name: "devbox", target: { kind: "alias", name: "devbox" } }] : [];
-const hostProjects = process.env.FIXTURE_HANDOFF_UNLISTED ? [] : process.env.FIXTURE_HANDOFF ? handoffHosts.filter((h) => h.clone).map((h) => `//${h.id}${h.home}/code/app-android`) : process.env.FIXTURE_HOST_FILES ? ["//devbox/home/dev/code/app-ios", "//10-0-4-12/home/dev/api"] : [];
+const hostProjects = ONE_SIDEBAR ? ["//devbox/home/dev/code/app-android", "//devbox/home/dev/code/app-ios", "//10-0-4-12/home/dev/code/app-android"] : process.env.FIXTURE_HANDOFF_UNLISTED ? [] : process.env.FIXTURE_HANDOFF ? handoffHosts.filter((h) => h.clone).map((h) => `//${h.id}${h.home}/code/app-android`) : process.env.FIXTURE_HOST_FILES ? ["//devbox/home/dev/code/app-ios", "//10-0-4-12/home/dev/api"] : [];
+if (ONE_SIDEBAR) tracked.push("//devbox/home/dev/code/app-android-search", "//10-0-4-12/home/dev/code/app-android-holder");
 if (process.env.FIXTURE_HOST_GH) tracked.push("//devbox/home/dev/code/app-ios-login");
-write(join(pocket, "desktop.json"), JSON.stringify({ agents: process.env.FIXTURE_PROVIDER ? { default: process.env.FIXTURE_PROVIDER } : undefined, projects: [...scenario.repos.map(repoPath), ...hostProjects], children: children.map((c) => [c.id, c.parent]), repos: process.env.FIXTURE_HOST_GH ? { "//devbox/home/dev/code/app-ios": { gh_account: "work" } } : {}, tracked, hosts: legacyHosts, first_launch: process.env.FIXTURE_FIRST_LAUNCH ? Number(process.env.FIXTURE_FIRST_LAUNCH) : undefined, appearance: process.env.FIXTURE_BACKGROUND ? { background: process.env.FIXTURE_BACKGROUND } : undefined }));
+write(join(pocket, "desktop.json"), JSON.stringify({ agents: process.env.FIXTURE_PROVIDER ? { default: process.env.FIXTURE_PROVIDER } : undefined, projects: [...scenario.repos.map(repoPath), ...hostProjects], origins: ONE_SIDEBAR ? Object.fromEntries([...scenario.repos.map(repoPath), ...hostProjects].map(p => [p, `git@github.com:mingo023/${p.split("/").at(-1)}.git`])) : undefined, children: children.map((c) => [c.id, c.parent]), repos: process.env.FIXTURE_HOST_GH ? { "//devbox/home/dev/code/app-ios": { gh_account: "work" } } : {}, tracked, hosts: legacyHosts, first_launch: process.env.FIXTURE_FIRST_LAUNCH ? Number(process.env.FIXTURE_FIRST_LAUNCH) : undefined, appearance: process.env.FIXTURE_BACKGROUND ? { background: process.env.FIXTURE_BACKGROUND } : undefined }));
 
 // As pocketd's registry: the projects it holds, by path, each with the id it minted.
 const registered = new Map<string, { id: string; repo: Record<string, unknown> }>(
@@ -470,10 +477,10 @@ const projectList = () => {
   const projects = process.env.FIXTURE_REGISTRY ? [...registered.keys()] : scenario.repos.map(repoPath);
   return JSON.stringify({
     type: "project.list",
-    projects: projects.map((path) => ({
+    projects: [...projects.map((path) => ({
       path,
       worktrees: worktreesOf(path).filter((w) => w.isMain || tracked.includes(w.path)).map((w) => ({ ...w, createdAt: born(w.path) })).sort((a, b) => +b.isMain - +a.isMain || (a.createdAt ?? 0) - (b.createdAt ?? 0)),
-    })),
+    })), ...(ONE_SIDEBAR ? [{ path: "//10-0-4-12/home/dev/code/app-android", worktrees: [{ path: "//10-0-4-12/home/dev/code/app-android", branch: "main", isMain: true }, { path: "//10-0-4-12/home/dev/code/app-android-holder", branch: "holder-crash", isMain: false }] }] : [])],
   });
 };
 // worktree.inspect and worktree.delete for this Mac's worktrees, by git; subagents' trees aren't followed.
@@ -502,8 +509,8 @@ const hosts: Host[] = process.env.FIXTURE_MACHINES ? [
   { ...hostEntry("pc", "PC", { kind: "address", addr: "100.122.31.113", port: 22, user: "mingogl" }, { state: "connecting" }), windows: true },
   hostEntry("linux", "Linux", { kind: "address", addr: "linux.local", port: 22, user: "mingo" }, ONLINE),
 ] : [
-  hostEntry("devbox", "devbox", { kind: "alias", name: "devbox" }, ONLINE),
-  hostEntry("10-0-4-12", "10.0.4.12", { kind: "address", addr: "10.0.4.12", port: 2222, user: "dev" }, { state: "retrying", failure: "not_running" }),
+  hostEntry("devbox", ONE_SIDEBAR ? "vps" : "devbox", { kind: "alias", name: "devbox" }, ONLINE),
+  hostEntry("10-0-4-12", ONE_SIDEBAR ? "build-box" : "10.0.4.12", { kind: "address", addr: "10.0.4.12", port: 2222, user: "dev" }, { state: "retrying", failure: "not_running" }),
   ...handoffHosts.slice(1).map((h) => hostEntry(h.id, h.id, { kind: "address", addr: h.id === "mac-mini" ? "100.67.254.9" : "gpu.local", port: 22, user: "mingo" }, ONLINE)),
   ...Array.from({ length: Number(process.env.FIXTURE_EXTRA_HOSTS ?? 0) }, (_, i) => hostEntry(`box-${i + 1}`, `box-${i + 1}`, { kind: "alias", name: `box-${i + 1}` }, { state: "retrying", failure: "not_running" })),
   ...(process.env.FIXTURE_BOAT ? [boatEntry("cloud-1", { state: "asleep" })] : []),
@@ -568,7 +575,7 @@ const hostVerb = (ws: Ws, f: { type: string; id: string; hostId: string; target:
   }
   if (f.type === "host.retry") {
     ack();
-    if (f.hostId === "10-0-4-12") setLink(ws, f.hostId, { state: "failed", failure: "auth" });
+    if (f.hostId === "10-0-4-12") setLink(ws, f.hostId, { state: "failed", failure: process.env.FIXTURE_RECONNECT ?? "auth" });
   }
   if (f.type === "host.sign_in" && f.password === "hunter2") {
     ack();
@@ -1008,6 +1015,12 @@ const HOST_FILES: Record<string, string[] | string> = {
 };
 const HOST_LOGIN = "/home/dev/code/app-ios-login";
 if (process.env.FIXTURE_HOST_GH) Object.assign(HOST_FILES, { [HOST_LOGIN]: [".git", "Sources/"], [`${HOST_LOGIN}/.git`]: [], [`${HOST_LOGIN}/Sources`]: [] });
+if (ONE_SIDEBAR) {
+  HOST_FILES["/home/dev/code/app-android"] = [".git/", "README.md"];
+  HOST_FILES["/home/dev/code/app-android/.git"] = [];
+  HOST_FILES["/home/dev/code/app-android-search"] = [".git/", "README.md"];
+  HOST_FILES["/home/dev/code/app-android-search/.git"] = [];
+}
 const hostEntryOf = (dir: string, name: string) => {
   const folder = name.endsWith("/");
   const path = `${dir === "/" ? "" : dir}/${name.replace(/\/$/, "")}`;
@@ -1020,6 +1033,7 @@ const hostGit = ([, , dir, ...args]: string[]) => {
   const run = args.join(" ");
   const at = Math.floor(now / 1000);
   const login = process.env.FIXTURE_HOST_GH && dir.startsWith("/home/dev/code/app-ios") ? `worktree ${HOST_LOGIN}\nHEAD ${"1".repeat(40)}\nbranch refs/heads/fix/login\n\n` : "";
+  if (ONE_SIDEBAR && run.startsWith("worktree list") && dir.startsWith("/home/dev/code/app-android")) return `worktree /home/dev/code/app-android\nHEAD ${"0".repeat(40)}\nbranch refs/heads/main\n\nworktree /home/dev/code/app-android-search\nHEAD ${"1".repeat(40)}\nbranch refs/heads/search-all\n\n`;
   if (run.startsWith("worktree list")) return `worktree ${dir === HOST_LOGIN ? "/home/dev/code/app-ios" : dir}\nHEAD ${"0".repeat(40)}\nbranch refs/heads/main\n\n${login}`;
   if (run === "rev-parse --abbrev-ref HEAD") return dir === HOST_LOGIN ? "fix/login\n" : "main\n";
   if (run.startsWith("for-each-ref") && run.endsWith(" refs/heads")) return run.includes("committerdate:unix") ? `${at} main\n${at - 86_400} develop\n` : "main\ndevelop\n";
@@ -1195,8 +1209,10 @@ if (process.env.FIXTURE_HOST_FILES) {
         } else if (op.op === "exec") {
           const out = hostGit(op.argv);
           reply(out === null ? { ev: "exec", code: 128, stderr: Buffer.from("fatal: not a git repository\n").toString("base64") } : { ev: "exec", stdout: Buffer.from(out).toString("base64") });
-        } else if (op.op === "list") hostConns.add(c), reply({ ev: "terminals", items: hostTerms });
-        else if (op.op === "accounts" || op.op === "accounts.usage") reply({ ev: "accounts", accounts: [] });
+        } else if (ONE_SIDEBAR && op.op === "attach") reply({ ev: "snapshot", cols: 140, rows: ROWS, data: "" });
+        else if (ONE_SIDEBAR && ["detach", "resize"].includes(op.op)) reply({});
+        else if (op.op === "list") hostConns.add(c), reply({ ev: "terminals", items: hostTerms });
+        else if (op.op === "accounts" || op.op === "accounts.usage") reply({ ev: "accounts", accounts: ONE_SIDEBAR ? ACCOUNTS : [] });
         else reply({ ev: "error", error: `${op.op} isn't in the fixture` });
       }
     });
@@ -1223,11 +1239,11 @@ if (process.env.FIXTURE_HOST_FILES) {
 }
 
 // devbox's terminals: one per agent it starts, announced to each connection that listed them.
-const hostTerms: { id: string; cmd: string; args: string[]; cwd: string; local: string }[] = [];
+const hostTerms: { id: string; cmd: string; args: string[]; cwd: string; local: string }[] = ONE_SIDEBAR ? [{ id: "search", cmd: "claude", args: [], cwd: "/home/dev/code/app-android-search", local: "" }] : [];
 const hostConns = new Set<{ write(s: string): unknown }>();
 if (process.env.FIXTURE_HOST_AGENTS) {
   const log = process.env.FIXTURE_LOG?.replace(/\.jsonl$/, "-devbox-ws.jsonl");
-  const agents: typeof summaries = [];
+  const agents: typeof summaries = ONE_SIDEBAR ? [{ ...summaries[0], id: "search", terminalId: "search", cwd: "/home/dev/code/app-android-search", title: "Search sessions on every machine", status: "idle", chatOnly: true }] : [];
   let locals: { id: string; project: string; name: string }[] = [];
   Bun.serve({
     port: port + 1,
@@ -1237,14 +1253,37 @@ if (process.env.FIXTURE_HOST_AGENTS) {
         const f = JSON.parse(raw.toString());
         if (log) appendFileSync(log, raw + "\n");
         if (f.type === "hello") {
-          ws.send(JSON.stringify({ type: "hello.ok", id: f.id, serverId: "devbox", hostname: "devbox", protocolVersion: 3, caps: ["scopes.v1", "summary.v2", "access.v1", "workspace.v1", ...(process.env.FIXTURE_REGISTRY ? ["registry.v2"] : []), ...(process.env.FIXTURE_HOST_LOCALS ? ["locals.v1"] : [])], protocol: { min: 3, max: 3 }, scopes: SCOPES, host: { tailnet: false, keepingAwake: true } }));
+          ws.send(JSON.stringify({ type: "hello.ok", id: f.id, serverId: "devbox", hostname: "devbox", protocolVersion: 3, caps: ["scopes.v1", "summary.v2", "access.v1", "workspace.v1", ...(ONE_SIDEBAR ? ["project-setup.v1"] : []), ...(process.env.FIXTURE_REGISTRY ? ["registry.v2"] : []), ...(process.env.FIXTURE_HOST_LOCALS ? ["locals.v1"] : [])], protocol: { min: 3, max: 3 }, scopes: SCOPES, host: { tailnet: false, keepingAwake: true } }));
           ws.send(JSON.stringify({ type: "agent.list", agents }));
+          if (ONE_SIDEBAR) ws.send(JSON.stringify({ type: "agent.providers", providers: ["claude", "codex", "pi"].map(id => ({ id, available: true })) }));
           if (process.env.FIXTURE_HOST_LOCALS) ws.send(JSON.stringify({ type: "local.list", locals }));
           if (process.env.FIXTURE_REGISTRY) ws.send(JSON.stringify({ type: "registry.list", projects: [], tracked: [], settings: registrySettings }));
           // Without worktrees.v1: devbox lists its worktrees but can't delete them.
           const listed = hostProjects.filter((p) => p.startsWith("//devbox/")).map((p) => p.slice("//devbox".length));
-          const login = (path: string) => (process.env.FIXTURE_HOST_GH && path === "/home/dev/code/app-ios" ? [{ path: HOST_LOGIN, branch: "fix/login", isMain: false }] : []);
+          const login = (path: string) => ONE_SIDEBAR && path === "/home/dev/code/app-android" ? [{ path: "/home/dev/code/app-android-search", branch: "search-all", isMain: false }] : (process.env.FIXTURE_HOST_GH && path === "/home/dev/code/app-ios" ? [{ path: HOST_LOGIN, branch: "fix/login", isMain: false }] : []);
           ws.send(JSON.stringify({ type: "project.list", projects: listed.map((path) => ({ path, worktrees: [{ path, branch: "main", isMain: true }, ...login(path)] })) }));
+        }
+        if (ONE_SIDEBAR && (f.type === "project.setup" || f.type === "project.unbundle")) {
+          if (typeof f.id !== "string") return ws.send(JSON.stringify({ type: "error", id: "", message: "Malformed message" }));
+          const send = (type: string, fields: object) => ws.send(JSON.stringify({ type, requestId: f.requestId, ...fields }));
+          ["connect", "clone", "checkout"].forEach(step => send("project.setup.progress", { step, state: "waiting" }));
+          send("project.setup.progress", { step: "connect", state: "now" });
+          setTimeout(() => {
+            if (process.env.FIXTURE_SETUP === "deny") return send("project.setup.failed", { step: "connect", kind: "no-access", reason: "Repository not found." });
+            send("project.setup.progress", { step: "connect", state: "done" });
+            send("project.setup.progress", { step: "clone", state: "now" });
+            if (process.env.FIXTURE_SETUP === "steps") return;
+            setTimeout(() => {
+              send("project.setup.progress", { step: "clone", state: "done", bytes: 14680064 });
+              send("project.setup.progress", { step: "checkout", state: "done" });
+              const path = (f.path || "~/code/marketing").replace(/^~\//, "/home/dev/");
+              HOST_FILES[path] = [".git/"];
+              HOST_FILES[`${path}/.git`] = [];
+              if (!hostProjects.includes(`//devbox${path}`)) hostProjects.push(`//devbox${path}`);
+              send("project.setup.done", { projectId: "setup-project", path });
+              ws.send(JSON.stringify({ type: "project.list", projects: hostProjects.filter(p => p.startsWith("//devbox/")).map(p => ({ path: p.slice("//devbox".length), worktrees: [{ path: p.slice("//devbox".length), branch: "main", isMain: true }] })) }));
+            }, 700);
+          }, 150);
         }
         if (f.type.startsWith("project.")) ws.send(JSON.stringify({ type: "ack", id: f.id }));
         if (process.env.FIXTURE_HOST_LOCALS && f.type.startsWith("local.")) {
@@ -1732,7 +1771,7 @@ Bun.serve({
         if (f.caps?.includes("board-comments.v1")) remoteState.push("board-comments.v1");
         ws.send(JSON.stringify({ type: "hello.ok", id: f.id, serverId: "fixture", hostname: "fixture", protocolVersion: 3, caps: ["pair.v1", "scopes.v1", "summary.v2", "host.v1", "suggest.v1", "automations.v1", "board.v1", "locals.v1", "settings.v1", "access.v1", "workspace.v1", "worktrees.v1", ...(process.env.FIXTURE_RETITLE ? ["names.v1", "retitle.v1"] : []), ...(process.env.FIXTURE_REGISTRY ? ["registry.v2"] : []), ...(process.env.FIXTURE_NO_ORCHESTRATOR ? [] : ["orchestrator.v1"]), ...(process.env.FIXTURE_NO_HOSTS ? [] : ["hosts.v1"]), ...(process.env.FIXTURE_DELIVERY ? ["delivery.v1"] : []), ...(CHECKPOINTS && f.caps?.includes("checkpoint.v1") ? ["checkpoint.v1"] : []), ...(BOTS ? ["bots.v1"] : []), ...(f.caps?.includes("cloud.v1") ? ["cloud.v1"] : []), ...(process.env.FIXTURE_BOAT && f.caps?.includes("boat.v1") ? ["boat.v1"] : []), ...remoteState], protocol: { min: 3, max: 3 }, scopes: SCOPES, host: { tailnet: false, keepingAwake: true } }));
         if (f.caps?.includes("cloud.v1")) ws.send(JSON.stringify({ type: "cloud.status", ...cloud }));
-        ws.send(JSON.stringify({ type: "agent.list", agents: summaries.map(withRemote) }));
+        ws.send(JSON.stringify({ type: "agent.list", agents: [...summaries.map(withRemote), ...(ONE_SIDEBAR ? [{ ...summaries[0], id: "10-0-4-12/holder", terminalId: "10-0-4-12/holder", title: "Holder survives a pocketd crash", cwd: "//10-0-4-12/home/dev/code/app-android-holder", status: "idle", chatOnly: true, attached: true }] : [])] }));
         if (process.env.FIXTURE_REGISTRY) ws.send(registryList());
         ws.send(projectList());
         const none = process.env.FIXTURE_NO_AUTOMATIONS === "1";

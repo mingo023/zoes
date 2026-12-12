@@ -187,6 +187,7 @@ pub(crate) enum ChatBoxEvent {
     Link { agent: String, link: String, cwd: String, press: super::markdown::Press },
     Drop { agent: String, paths: ExternalPaths },
     Move { agent: String, to: host_chip::Move },
+    Machine { host: String, action: crate::machine_notice::Action },
 }
 
 impl EventEmitter<ChatBoxEvent> for ComposerState {}
@@ -432,11 +433,13 @@ pub(crate) struct Frame {
     branch: Option<Div>,
     host: Option<host_chip::HostChip>,
     settled: Option<String>,
+    offline: Option<crate::machine_notice::Note>,
 }
 
 impl ComposerState {
     pub(crate) fn view(&mut self, frame: Frame, window: &mut Window, cx: &mut Context<Self>) -> Div {
-        let Frame { terminal, agent, name, mode, ask, focused, caps, busy, stopping, face, tray, transcript, map, chip, said, branch, host, settled } = frame;
+        let Frame { terminal, agent, name, mode, ask, focused, caps, busy, stopping, face, tray, transcript, map, chip, said, branch, host, settled, offline } =
+            frame;
         let agent = &agent;
         let dock = div().flex_none().flex().justify_center().px(px(32.)).pb(px(16.));
         let input = self.input.read(cx).focus_handle(cx);
@@ -487,6 +490,7 @@ impl ComposerState {
         let btw = matches!(mode, Mode::Prompt).then(|| self.btw_card(&agent.id, cx)).flatten();
         let asking = matches!(mode, Mode::Permission { .. } | Mode::Question { .. });
         let account = chip.map(|chip| self.account_chip(&chip, cx));
+        let machine_note = offline.as_ref().map(|n| self.offline_machine(hosts::split(&agent.cwd).0.unwrap_or_default(), n, cx));
         let host = host.map(|h| self.host_chip(&h, cx));
         let footer = footer(host, branch, account, hint(mode, busy, stopping, empty, can_queue).or(ghost.is_some().then_some(GHOST_HINT)), said, asking);
         let column = div()
@@ -500,6 +504,7 @@ impl ComposerState {
             .children(tray)
             .child(body)
             .child(footer)
+            .children(machine_note)
             .children(handoff);
         dock.child(column)
     }
@@ -669,6 +674,7 @@ impl Desktop {
             ChatBoxEvent::Queue { agent, what } => self.on_queue(agent, what, window, cx),
             ChatBoxEvent::Account(ask) => self.on_account_ask(ask, window, cx),
             ChatBoxEvent::Move { agent, to } => self.on_move(agent, to, window, cx),
+            ChatBoxEvent::Machine { host, action } => self.machine_action(host, *action, window, cx),
             ChatBoxEvent::Model(ev) => self.on_model(ev, cx),
             ChatBoxEvent::Press { terminal, action } => self.chat_press(terminal, *action, window, cx),
             ChatBoxEvent::Escape(terminal) => self.chat_escape(terminal, cx),
@@ -831,7 +837,7 @@ impl Desktop {
     /// While the agent works a send goes into the running turn, as the CLI's does; behind a stop, or to `queue`, it waits for the turn to end.
     fn chat_send(&mut self, terminal: &str, queue: bool, window: &mut Window, cx: &mut Context<Self>) {
         let Some(a) = self.summary(terminal) else { return };
-        if self.chat_mode(terminal, cx) != Mode::Prompt {
+        if self.chat_mode(terminal, cx) != Mode::Prompt || self.offline_note(hosts::split(&a.cwd).0).is_some() {
             return;
         }
         let (busy, caps) = (self.chat_busy(a, cx), self.chat_caps(&a.provider));
@@ -1068,7 +1074,7 @@ impl Desktop {
         let said = said_in_chat(notice.as_ref(), &agent.id).map(|(glyph, said)| (glyph, said.to_string())).or_else(|| self.asleep_said(&agent.id));
         let reduce_motion = cx.reduce_motion();
         let branch = self.worktree_of(&agent.cwd).filter(|t| !t.branch.is_empty()).map(|t| {
-            div().min_w_0().flex().items_center().gap(px(6.)).child(icon("worktree", 13., TEXT_3)).child(
+            div().min_w_0().flex().items_center().gap(px(6.)).child(icon("worktree", 13., TEXT_3)).child(host_chip::mode(self.worktree_of(&agent.cwd))).child(
                 div().min_w_0().truncate().font_family(code_font()).text_size(px(11.5)).text_color(TEXT_2).child(renames::branch_label(
                     &self.renames,
                     "composer-branch",
@@ -1097,6 +1103,7 @@ impl Desktop {
             said,
             branch,
             host: (mode != Mode::ViewOnly || mark.is_some()).then(|| self.chat_host_chip(agent, cx)).flatten(),
+            offline: self.offline_note(hosts::split(&agent.cwd).0),
             settled: self
                 .store
                 .agents

@@ -11,6 +11,7 @@ use crate::explorer::toast::Notice;
 use crate::git_ui::diff::At;
 use crate::git_ui::graph::Graph;
 use crate::git_ui::pull_request::PrView;
+use crate::machines::MachineFilter;
 use crate::modals::new_session::picker::Picker;
 use crate::settings::Section;
 use crate::sidebar::header::HeaderMenu;
@@ -31,12 +32,6 @@ use workspace::{Doc, Tab};
 
 type Step = fn(&mut Desktop, &mut Window, &mut Context<Desktop>);
 
-/// The first brand pair, with grain.
-fn brand_pair() -> store::prefs::sidebar::SpaceLook {
-    let colours = theme::wash::page(1)[0].iter().map(|c| crate::spaces::wash::colour(theme::wash::Dot::from_hls(*c))).collect();
-    store::prefs::sidebar::SpaceLook { colours, intensity: 0.55, grain: 0.3, ..Default::default() }
-}
-
 const RICH: &str = "Plan for the **parser** fix, see https://docs.rs/nom and [the notes](https://example.com/notes):\n- [x] read `lexer.rs`\n- [ ] rewrite _tokenize_\n  1. keep ~~the old path~~\n  2. add tests\n> ship behind a flag\n```rust\nfn quiet() {}\n```";
 /// Short enough for its bubble to show whole.
 const RICH_SENT: &str = "Fix the **parser**, see [the notes](https://example.com/notes)\n- [x] read `lexer.rs`\n```rust\nfn quiet() {}\n```";
@@ -45,7 +40,7 @@ const RICH_FILE: &str = "/repo/docs/Parser notes.pdf";
 /// The team `.ui-review/fixture/fixture.ts` runs on app-android with FIXTURE_BOTS.
 const BOTS_TEAM: &str = "team-android";
 
-const STEPS: [(&str, Step); 458] = [
+const STEPS: [(&str, Step); 468] = [
     ("session", session),
     ("chat", chat_session),
     ("delegate", |d, window, cx| {
@@ -480,8 +475,8 @@ const STEPS: [(&str, Step); 458] = [
     ("sections", |d, _, cx| {
         let projects = d.projects(cx);
         let sections = &mut d.store.sections;
-        let work = sections.add_group("Work", None);
-        sections.add_group("Side", None);
+        let work = sections.add_group("Work");
+        sections.add_group("Side");
         for p in projects.iter().skip(1).step_by(2) {
             sections.set_group(p, Some(work));
         }
@@ -945,7 +940,42 @@ const STEPS: [(&str, Step); 458] = [
     ("machines-pc-wrong", |d, _, cx| d.sign_in("pc".into(), "wrong".into(), cx)),
     ("machines-pc-signing", |d, _, _| d.fleet.password.signing_in = true),
     ("machines-add", |d, _, _| d.fleet.form.open = true),
-    ("machines-add-error", |d, _, _| d.fleet.form.error = Some("Enter the host\u{2019}s address or name".into())),
+    ("machines-add-error", |d, _, _| d.fleet.form.error = Some("Enter the address you\u{2019}d give ssh.".into())),
+    ("add-install", |d, window, cx| {
+        use agents::hosts::{Progress, Step};
+        capture_add_install(
+            d,
+            &[Progress::Step(Step::Detect), Progress::Step(Step::Download), Progress::Step(Step::Verify), Progress::Step(Step::Unpack)],
+            window,
+            cx,
+        )
+    }),
+    ("add-installed", |d, window, cx| capture_add_install(d, &[agents::hosts::Progress::Done], window, cx)),
+    ("add-agents", |d, _, _| {
+        capture_add_agents(d, &["claude"]);
+        d.accounts.lists.insert(Some("devbox".into()), Vec::new());
+    }),
+    ("add-agents-ready", |d, _, _| {
+        capture_add_agents(d, &["claude", "pi"]);
+        d.accounts.lists.insert(
+            Some("devbox".into()),
+            vec![daemon::Account {
+                id: "builtin".into(),
+                provider: "claude".into(),
+                email: "mingo@claude.ai".into(),
+                plan: "Max".into(),
+                signed_in: true,
+                ..Default::default()
+            }],
+        );
+        d.fleet.onboard.start_install("codex");
+    }),
+    ("add-signin", |d, window, cx| {
+        capture_add_sign_in(d, "claude", b"Opening browser to sign in\xe2\x80\xa6\r\nIf the browser didn't open, visit: https://claude.com/cai/oauth/authorize?code=true&client_id=9d1c250a-e61b-44d9-88ed-5944d1962f5e&response_type=code&state=Nwd_oVnDKfPnpygUrKjXPJ00\r\nPaste code here if prompted > ", window, cx)
+    }),
+    ("add-signin-codex", |d, window, cx| {
+        capture_add_sign_in(d, "codex", b"Follow these steps to sign in with ChatGPT using device code authorization:\r\n1. Open this link in your browser and sign in to your account\r\n   https://auth.openai.com/codex/device\r\n2. Enter this one-time code (expires in 15 minutes)\r\n   KX4F-92QD\r\n", window, cx)
+    }),
     ("machines-add-key", |d, _, _| d.fleet.form.key_file = Some("~/.ssh/id_ed25519".into())),
     ("machines-edit-m1", |d, window, cx| d.open_edit_host("m1", window, cx)),
     ("machines-remove-m1", |d, _, cx| d.ask(Confirm::RemoveHost { id: "m1".into(), name: "M1".into(), uninstall: false }, cx)),
@@ -1011,46 +1041,39 @@ const STEPS: [(&str, Step); 458] = [
     ("finder-down", |d, _, cx| d.host_finder.update(cx, |f, cx| f.step("down", cx))),
     ("finder-left", |d, _, cx| d.host_finder.update(cx, |f, cx| f.step("left", cx))),
     ("finder-hidden", |d, _, cx| d.host_finder.update(cx, |f, cx| f.toggle_hidden(cx))),
-    // The sidebar's spaces, with devbox online and 10.0.4.12 retrying (FIXTURE_HOST_FILES=1).
-    ("space-mac", |d, window, cx| d.switch_space(Space::Local, window, cx)),
-    ("space-devbox", |d, window, cx| d.switch_space(Space::Host("devbox".into()), window, cx)),
-    ("space-menu", |d, window, cx| {
-        d.switch_space(Space::Host("devbox".into()), window, cx);
-        d.sidebar.read(cx).space_header.clone().update(cx, |h, cx| h.open(cx));
-    }),
-    ("space-offline", |d, window, cx| d.switch_space(Space::Host("10-0-4-12".into()), window, cx)),
-    // `wash-dark` goes before `theme-card`: the card copies the look as it opens.
-    ("wash-devbox", |d, window, cx| {
-        d.store.sidebar.space_looks.insert("devbox".into(), brand_pair());
-        d.switch_space(Space::Host("devbox".into()), window, cx);
-    }),
-    ("wash-mac", |d, _, cx| {
-        d.store.sidebar.space_looks.insert(String::new(), brand_pair());
-        cx.notify();
-    }),
-    ("theme-card", |d, _, cx| d.open_theme_card(cx)),
-    ("wash-dark", |d, _, cx| {
-        if let Some(look) = d.store.sidebar.space_looks.get_mut("devbox") {
-            look.mode = store::prefs::sidebar::LookMode::Dark;
-        }
-        cx.notify();
-    }),
-    ("space-empty", |d, window, cx| {
+    ("machines-all", |d, _, cx| d.set_machine_filter(MachineFilter::All, cx)),
+    ("machines-devbox", |d, _, cx| d.set_machine_filter(MachineFilter::Only(Space::Host("devbox".into())), cx)),
+    ("machines-mac", |d, _, cx| d.set_machine_filter(MachineFilter::Only(Space::Local), cx)),
+    ("machines-menu", |d, _, cx| d.sidebar.read(cx).machine_menu.clone().update(cx, |m, cx| m.open(cx))),
+    ("machines-offline", |d, _, cx| d.set_machine_filter(MachineFilter::Only(Space::Host("10-0-4-12".into())), cx)),
+    ("machines-empty", |d, _, cx| {
         d.store.projects.retain(|p| space_of(p) != Space::Host("devbox".into()));
-        d.switch_space(Space::Host("devbox".into()), window, cx);
+        d.set_machine_filter(MachineFilter::Only(Space::Host("devbox".into())), cx);
     }),
     // The new-session page's machine pill, with devbox's app-ios the twin of this Mac's (FIXTURE_HOST_FILES=1).
+    ("one-new", |d, window, cx| capture_one_form(d, "app-android", "", window, cx)),
+    ("one-missing", |d, window, cx| capture_one_form(d, "marketing", "devbox", window, cx)),
+    ("one-set-up", |d, window, cx| d.setup_project(false, window, cx)),
+    ("one-offline", |d, window, cx| capture_one_form(d, "app-android", "10-0-4-12", window, cx)),
+    ("one-retry", |d, _, _| d.retry_host("10-0-4-12")),
+    ("one-move-menu", |d, window, cx| {
+        session(d, window, cx);
+        d.chats.composer.update(cx, |c, cx| c.open_menu(Menu::Host, cx));
+    }),
+    ("one-agent-note", |d, _, _| {
+        d.accounts.lists.insert(Some("devbox".into()), Vec::new());
+    }),
     ("form-machine", |d, _, cx| d.new_form.update(cx, |f, cx| f.toggle_picker(Picker::Machine, cx))),
     ("form-app-ios", |d, window, cx| {
         if let Some(p) = d.projects(cx).into_iter().find(|p| p.ends_with("/code/app-ios") && !p.starts_with("//")) {
             d.new_place(p, window, cx);
         }
     }),
-    ("form-space-devbox", |d, window, cx| d.pick_machine(Space::Host("devbox".into()), window, cx)),
-    ("form-mac", |d, window, cx| d.pick_machine(Space::Local, window, cx)),
+    ("form-space-devbox", |d, window, cx| d.pick_machine("devbox".into(), window, cx)),
+    ("form-mac", |d, window, cx| d.pick_machine(String::new(), window, cx)),
     // 10.0.4.12 is retrying, so the page holds its project and says why nothing starts.
     ("form-offline", |d, window, cx| {
-        d.switch_space(Space::Host("10-0-4-12".into()), window, cx);
+        d.set_machine_filter(MachineFilter::Only(Space::Host("10-0-4-12".into())), cx);
         d.new_session(None, true, window, cx);
     }),
     ("form-host-folder", |d, window, cx| {
@@ -1083,7 +1106,7 @@ const STEPS: [(&str, Step); 458] = [
     }),
     ("hosts-add", |d, _, _| {
         (d.fleet.form.open, d.fleet.form.suggestions) = (true, vec!["devbox".into(), "gpu-box".into(), "nas".into()]);
-        d.fleet.form.error = Some("Enter the host's address or name".into());
+        d.fleet.form.error = Some("Enter the address you'd give ssh.".into());
     }),
     ("hosts-retry", |d, _, _| d.retry_host("10-0-4-12")),
     ("hosts-password", |d, window, cx| d.open_password("10-0-4-12".into(), window, cx)),
@@ -2638,9 +2661,8 @@ fn reset(d: &mut Desktop, window: &mut Window, cx: &mut Context<Desktop>) {
         s.rename = None;
         cx.notify();
     });
-    d.spaces.reset();
-    d.sidebar.read(cx).space_header.clone().update(cx, |h, cx| h.reset(cx));
-    d.store.sidebar.space_looks.clear();
+    d.set_machine_filter(MachineFilter::All, cx);
+    d.sidebar.read(cx).machine_menu.clone().update(cx, |m, cx| m.shut(cx));
     d.updates.update = Update::Idle;
     d.terminals.update(cx, |t, _| {
         t.link.up();
@@ -2823,8 +2845,46 @@ fn capture_link(d: &mut Desktop, id: &str, link: agents::hosts::Link, cx: &mut C
     cx.notify();
 }
 
+fn capture_add_install(d: &mut Desktop, steps: &[agents::hosts::Progress], window: &mut Window, cx: &mut Context<Desktop>) {
+    d.fleet.form.open = true;
+    d.fleet.onboard.step = crate::fleet::onboard::Step::Installing("devbox".into());
+    capture_progress(d, "devbox", false, steps, window, cx);
+}
+
+fn capture_add_agents(d: &mut Desktop, found: &[&str]) {
+    d.fleet.form.open = true;
+    d.fleet.onboard.step = crate::fleet::onboard::Step::Agents("devbox".into());
+    let providers =
+        ["claude", "codex", "pi"].map(|id| providers::ProviderInfo { id: id.into(), available: found.contains(&id), ..Default::default() }).to_vec();
+    d.agents.host_providers.insert("devbox".into(), providers);
+}
+
+fn capture_add_sign_in(d: &mut Desktop, provider: &str, output: &[u8], window: &mut Window, cx: &mut Context<Desktop>) {
+    capture_add_agents(d, &["claude", "codex", "pi"]);
+    let id = "fx-signin".to_string();
+    let mut term = term::Term::new(100, 30);
+    term.write(output);
+    d.terminals.update(cx, |t, _| {
+        t.sessions.items.push(crate::terminals::sessions::Session {
+            info: daemon::Info { id: id.clone(), ..Default::default() },
+            term: Some(crate::terminals::sessions::Grid::new(term)),
+            exit: Some(0),
+        })
+    });
+    let mut signin = d.new_sign_in(crate::accounts::Key { host: Some("devbox".into()), provider: provider.into(), id: String::new() }, window, cx);
+    (signin.terminal, signin.output_open) = (Some(id), true);
+    d.accounts.signins.push(signin);
+}
+
 fn capture_progress(d: &mut Desktop, host: &str, update: bool, steps: &[agents::hosts::Progress], window: &mut Window, cx: &mut Context<Desktop>) {
     for progress in steps {
         d.on_hosts(agents::Event::HostProgress { host: host.into(), update, progress: progress.clone() }, window, cx);
     }
+}
+
+fn capture_one_form(d: &mut Desktop, name: &str, machine: &str, window: &mut Window, cx: &mut Context<Desktop>) {
+    let Some(project) = d.store.projects.iter().find(|p| !p.starts_with("//") && p.ends_with(&format!("/{name}"))).cloned() else { return };
+    d.new_place(project, window, cx);
+    d.pick_machine(machine.into(), window, cx);
+    d.new_form.read(cx).prompt.clone().update(cx, |p, cx| p.set_value("Search sessions on every machine", window, cx));
 }

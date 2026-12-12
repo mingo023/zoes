@@ -2,8 +2,9 @@
 //! session runs in, the files git ignores written and the repo's own setup run. A new Boat machine has none of these,
 //! and a host's user does them by hand.
 
-use crate::checks::{Probe, Problem, same_origin};
+use crate::checks::{Probe, Problem};
 use crate::{Host, Step, quoted, run_for, run_with};
+use project::origin::{https_url, same_origin};
 use std::time::Duration;
 
 /// What a Boat machine does once the worktree is made, whether or not it had the project: the session runs there, and
@@ -20,16 +21,6 @@ pub fn plan(probe: &Probe) -> Vec<Step> {
         steps.push(Step::SignIn);
     }
     steps
-}
-
-/// `origin` as git clones it with the GitHub login Boat gives each sandbox: GitHub's SSH forms become HTTPS, any other
-/// URL stays as it is.
-pub fn https_url(origin: &str) -> String {
-    let origin = origin.trim();
-    match origin.strip_prefix("git@github.com:").or_else(|| origin.strip_prefix("ssh://git@github.com/")) {
-        Some(path) => format!("https://github.com/{}.git", path.trim_end_matches('/').trim_end_matches(".git")),
-        None => origin.to_string(),
-    }
 }
 
 /// A clone is slow on a large repo.
@@ -123,7 +114,7 @@ fn seed(source: &dyn Host, from: &str, dest: &dyn Host, p: &Project, url: Option
 const PIECE: usize = 4 << 20;
 
 /// Writes `data` to `path` on `host` as zstd frames of `piece` bytes, and checks every byte landed.
-fn write_in_pieces(host: &dyn Host, path: &str, data: &[u8], piece: usize) -> Result<(), String> {
+pub fn write_in_pieces(host: &dyn Host, path: &str, data: &[u8], piece: usize) -> Result<(), String> {
     host.write(path, &[]).map_err(|e| e.to_string())?;
     for part in data.chunks(piece) {
         crate::transcript::frame(part).and_then(|f| host.append_frame(path, &f)).map_err(|e| e.to_string())?;
@@ -299,23 +290,13 @@ fn tail(output: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{Project, clone_project, copy_files, https_url, local, plan, setup, tail, write_in_pieces};
+    use super::{Project, clone_project, copy_files, local, plan, setup, tail, write_in_pieces};
     use crate::Step;
     use crate::checks::{Probe, Problem, Wanted, probe};
     use crate::pack::{holds, pack};
     use crate::place;
     use crate::testing::{folder, git, mac_of, repos, scratch};
     use std::path::Path;
-
-    #[test]
-    fn github_ssh_origins_become_https_and_others_stay() {
-        assert_eq!(https_url("git@github.com:me/app.git"), "https://github.com/me/app.git");
-        assert_eq!(https_url("git@github.com:me/app"), "https://github.com/me/app.git");
-        assert_eq!(https_url("ssh://git@github.com/me/app"), "https://github.com/me/app.git");
-        assert_eq!(https_url("ssh://git@github.com/me/app.git/"), "https://github.com/me/app.git");
-        assert_eq!(https_url("https://github.com/me/app"), "https://github.com/me/app");
-        assert_eq!(https_url("/srv/origin.git"), "/srv/origin.git");
-    }
 
     fn missing(origin: &str) -> Probe {
         Probe { project: None, problems: vec![Problem::NoProject { repo: "app".into(), origin: Some(origin.into()), into: "/home/boat/code/app".into() }] }

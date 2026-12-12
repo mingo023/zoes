@@ -4,6 +4,7 @@ use crate::accounts::Key;
 use crate::desktop::Desktop;
 use crate::desktop::chrome::Overlay;
 use crate::fleet::cloud::CloudRow;
+use crate::fleet::onboard;
 use crate::models::Models;
 use crate::themes::Custom;
 use crate::updates::Update;
@@ -38,7 +39,6 @@ pub(crate) struct Side {
     pub(crate) cloud_hosts: Vec<CloudRow>,
     pub(crate) tailnet: Option<bool>,
     pub(crate) gh: GhSide,
-    pub(crate) washed: bool,
 }
 
 impl Default for Side {
@@ -65,7 +65,6 @@ impl Default for Side {
             cloud_hosts: Vec::new(),
             tailnet: None,
             gh: GhSide::default(),
-            washed: false,
         }
     }
 }
@@ -136,6 +135,18 @@ pub(crate) struct AddFormSide {
     pub(crate) error: Option<String>,
 }
 
+pub(crate) struct OnboardSide {
+    pub(crate) view: onboard::View,
+    pub(crate) host: String,
+    pub(crate) name: String,
+    pub(crate) address: String,
+    /// pocketd's install as it goes; none before it starts.
+    pub(crate) checklist: Option<Checklist>,
+    pub(crate) installed: bool,
+    pub(crate) agents: Vec<(&'static str, onboard::AgentState)>,
+    pub(crate) sign_in: Option<SignInSide>,
+}
+
 pub(crate) struct EditSide {
     pub(crate) host: Option<String>,
     pub(crate) address: Entity<InputState>,
@@ -164,6 +175,7 @@ pub(crate) struct HostsSide {
     pub(crate) saved: Vec<String>,
     pub(crate) rows: Vec<HostRow>,
     pub(crate) form: Option<AddFormSide>,
+    pub(crate) onboard: Option<OnboardSide>,
     pub(crate) password: Option<PasswordSide>,
     pub(crate) edit: Option<EditSide>,
 }
@@ -221,7 +233,7 @@ impl Desktop {
             projects: projects.iter().map(|p| self.project_card(p, cx)).collect(),
             machines: if on(Section::Projects) || on(Section::Git) || on(Section::Accounts) { self.machines(&projects) } else { Vec::new() },
             models: self.models.clone(),
-            hosts: if on(Section::Hosts) { self.hosts_side() } else { HostsSide::default() },
+            hosts: if on(Section::Hosts) { self.hosts_side(cx) } else { HostsSide::default() },
             boat: (on(Section::Hosts) && self.agents.boat_offered()).then(|| self.boat_side()),
             cloud_hosts: if on(Section::Hosts) { self.fleet.cloud.plan.rows() } else { Vec::new() },
             accounts: if on(Section::Accounts) { self.accounts_side(cx) } else { AccountsSide::default() },
@@ -231,7 +243,6 @@ impl Desktop {
             cloud_offered: self.agents.cloud_offered(),
             tailnet: self.agents.host.as_ref().map(|h| h.tailnet),
             gh: if on(Section::Git) { self.gh_side(&projects, cx) } else { GhSide::default() },
-            washed: self.wash().is_some(),
         }
     }
 
@@ -303,7 +314,7 @@ impl Desktop {
         BoatSide { account: self.fleet.boat.state.account.clone() }
     }
 
-    fn hosts_side(&self) -> HostsSide {
+    fn hosts_side(&self, cx: &App) -> HostsSide {
         let rows = self
             .fleet
             .hosts
@@ -342,6 +353,7 @@ impl Desktop {
                 key_file: form.key_file.clone(),
                 error: form.error.clone(),
             }),
+            onboard: self.onboard_side(cx),
             password: Some(PasswordSide {
                 host: password.host.clone(),
                 input: password.input.clone(),
@@ -356,6 +368,31 @@ impl Desktop {
                 error: edit.error.clone(),
             }),
         }
+    }
+
+    fn onboard_side(&self, cx: &App) -> Option<OnboardSide> {
+        let flow = &self.fleet.onboard;
+        let host = flow.host()?.to_string();
+        let on = Some(host.clone());
+        let running = self.onboard_signing_in().map(|(_, provider)| provider);
+        let sign_in = running.and_then(|p| self.accounts.signins.iter().find(|s| s.on(&on, p))).map(|s| self.sign_in_side(s, cx));
+        let checklist = self.fleet.installs.get(&host).cloned();
+        let installed = match &checklist {
+            Some(list) => list.succeeded(),
+            // A pocketd that already ran there leaves no checklist.
+            None => self.fleet.hosts.links.online(&host),
+        };
+        let list = self.accounts.list(&on);
+        Some(OnboardSide {
+            view: flow.view(running),
+            name: self.host_name(&host),
+            address: self.fleet.hosts.list.iter().find(|h| h.id == host).map(|h| h.address()).unwrap_or_default(),
+            agents: onboard::OFFERED.into_iter().map(|p| (p, flow.agent_state(p, self.agents.host_has(&host, p), list))).collect(),
+            host,
+            checklist,
+            installed,
+            sign_in,
+        })
     }
 
     fn accounts_side(&self, cx: &App) -> AccountsSide {
@@ -382,7 +419,7 @@ impl Desktop {
         }
     }
 
-    fn sign_in_side(&self, s: &crate::accounts::SignIn, cx: &App) -> SignInSide {
+    pub(crate) fn sign_in_side(&self, s: &crate::accounts::SignIn, cx: &App) -> SignInSide {
         let lines = s
             .terminal
             .as_deref()
