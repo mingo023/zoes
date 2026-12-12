@@ -69,8 +69,9 @@ type Host struct {
 	// Checkpoints captures the work tree around each chat turn; nil captures nothing.
 	Checkpoints *rewind.Tracker
 
-	engine *orch.Engine
-	models sync.Map // kind -> func() listing
+	engine      *orch.Engine
+	models      sync.Map // kind -> func() listing
+	taskCancels sync.Map
 }
 
 func (h *Host) SetEngine(e *orch.Engine) { h.engine = e }

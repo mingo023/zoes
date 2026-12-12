@@ -32,6 +32,7 @@ type TaskRuntime interface {
 
 type taskTransfer struct {
 	SourceMachine, SourceProject, Machine, Name string
+	ChildID                                     string
 	Pack                                        sessionmove.Pack
 	Placed                                      sessionmove.Placed
 }
@@ -121,6 +122,16 @@ func (h *Host) taskMachines(ctx context.Context, p orch.LaunchPayload, source se
 
 func (h *Host) launchTask(ctx context.Context, e orch.Effect, p orch.LaunchPayload) (map[string]any, error) {
 	if p.Env != "" && h.Tasks.HasBridge() {
+		ctx, cancel := context.WithCancel(ctx)
+		h.taskCancels.Store(p.TaskID, cancel)
+		defer func() { h.taskCancels.Delete(p.TaskID); cancel() }()
+		tasks, err := h.engine.Store().Delegations(`task_id=?`, p.TaskID)
+		if err != nil {
+			return nil, err
+		}
+		if len(tasks) > 0 && tasks[0].Terminal() {
+			return nil, context.Canceled
+		}
 		result, err := h.Tasks.Relay(ctx, proto.TaskRequest{Type: "task.request", RequestID: p.TaskID, Caller: p.Parent, MachineID: p.Env, Agent: p.Agent, Model: p.Model, Effort: p.Effort, Title: p.Title, Brief: p.Prompt})
 		if err != nil {
 			return nil, err
@@ -149,6 +160,8 @@ func (h *Host) launchTask(ctx context.Context, e orch.Effect, p orch.LaunchPaylo
 		result, err := h.launch(e, p, bot)
 		if err == nil {
 			launched = true
+			child, _ := result["childId"].(string)
+			err = h.Tasks.Save(p.TaskID, taskTransfer{ChildID: child})
 		}
 		return result, err
 	}
@@ -263,6 +276,13 @@ func (h *Host) FinishTask(ctx context.Context, t orch.Delegation) (string, error
 
 func (h *Host) SharesTasks() bool { return h.Tasks != nil }
 
+func (h *Host) EndTask(id string) {
+	if cancel, ok := h.taskCancels.Load(id); ok {
+		cancel.(context.CancelFunc)()
+	}
+	_ = h.Tasks.Release(id)
+}
+
 func (h *Host) HostTask(ctx context.Context, host string, r proto.TaskRequest) {
 	log.Printf("share-work: host=%q asked_by=%q request=%q", host, r.Caller, r.RequestID)
 	result := proto.TaskResult{Type: "task.result", RequestID: r.RequestID}
@@ -287,6 +307,11 @@ func (h *Host) HostTask(ctx context.Context, host string, r proto.TaskRequest) {
 		return
 	}
 	id := "through-" + host + "-" + r.RequestID
+	defer func() {
+		if ctx.Err() != nil {
+			_ = h.Tasks.Release(id)
+		}
+	}()
 	p := orch.LaunchPayload{TaskID: id, Parent: caller, Agent: r.Agent, Model: r.Model, Effort: r.Effort, Access: source.Access, Prompt: r.Brief, Title: r.Title, Env: r.MachineID, Chat: true, Checkout: "worktree", Project: source.Project, Cwd: source.Cwd}
 	launched, err := h.launchTask(ctx, orch.Effect{}, p)
 	if err != nil {
@@ -296,9 +321,23 @@ func (h *Host) HostTask(ctx context.Context, host string, r proto.TaskRequest) {
 	result.MachineID, _ = launched["environmentId"].(string)
 	result.MachineName, _ = launched["machineName"].(string)
 	child, _ := launched["childId"].(string)
+	defer func() {
+		if ctx.Err() != nil {
+			if _, err := h.Run(context.WithoutCancel(ctx), orch.Effect{Kind: orch.EffInterrupt, Lane: child}); err != nil {
+				log.Printf("share-work: interrupt cancelled task %q: %v", id, err)
+			}
+		}
+	}()
+	if a, err := h.Registry.Get(child); err == nil {
+		began(ctx, a, 0)
+	}
 	ticker := time.NewTicker(100 * time.Millisecond)
 	defer ticker.Stop()
 	for {
+		if ctx.Err() != nil {
+			result.Error = ctx.Err().Error()
+			return
+		}
 		s, ok := h.Summary(child)
 		if ok && s.Status != "working" && s.Status != "needsYou" {
 			result.Access = s.Access

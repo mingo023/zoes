@@ -1,8 +1,11 @@
 package sharework
 
 import (
+	"context"
+	"encoding/json"
 	"pocketd/internal/proto"
 	"testing"
+	"time"
 )
 
 func TestHostRelayingIsOffUntilTheMacTurnsItOn(t *testing.T) {
@@ -18,6 +21,39 @@ func TestHostRelayingIsOffUntilTheMacTurnsItOn(t *testing.T) {
 	s.Enable(true)
 	if !s.HasBridge() {
 		t.Fatal("not enabled")
+	}
+}
+
+func TestCancellingARelaySendsOnlyItsTaskIDOnTheExistingConnection(t *testing.T) {
+	s := service(t)
+	sent := make(chan map[string]any, 2)
+	detach := s.Attach(func(v any) {
+		b, _ := json.Marshal(v)
+		var frame map[string]any
+		json.Unmarshal(b, &frame)
+		sent <- frame
+	})
+	defer detach()
+	s.Enable(true)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		_, err := s.Relay(ctx, proto.TaskRequest{Type: "task.request", RequestID: "task-1", Caller: "parent", MachineID: "this-mac", Brief: "hang"})
+		done <- err
+	}()
+	<-sent
+	cancel()
+	if err := <-done; err != context.Canceled {
+		t.Fatal(err)
+	}
+	select {
+	case frame := <-sent:
+		if len(frame) != 2 || frame["type"] != "task.cancel" || frame["requestId"] != "task-1" {
+			t.Fatal(frame)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("cancellation never reached the existing connection")
 	}
 }
 func TestAHostUsesOnlyTheConnectionTheMacAlreadyHolds(t *testing.T) {

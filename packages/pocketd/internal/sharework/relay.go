@@ -77,6 +77,7 @@ func (s *Service) Relay(ctx context.Context, r proto.TaskRequest) (proto.TaskRes
 		}
 		return result, nil
 	case <-ctx.Done():
+		send(map[string]any{"type": "task.cancel", "requestId": r.RequestID})
 		return proto.TaskResult{}, ctx.Err()
 	}
 }

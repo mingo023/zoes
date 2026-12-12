@@ -50,7 +50,7 @@ func (h *Host) AuthorizeAgent(ctx context.Context, caller string, cmd orch.Comma
 			return "", err
 		}
 		for _, task := range tree {
-			if task.Terminal() || task.Environment == "" {
+			if task.Terminal() || task.Environment == "" || task.ChildID == "" && (task.Environment == "auto" || h.Tasks != nil && h.Tasks.HasBridge()) {
 				continue
 			}
 			if _, err := h.AuthorizeMachine(ctx, caller, task.Environment, "remove", task.Title, false); err != nil {

@@ -12,7 +12,108 @@ import (
 	"testing"
 
 	"pocketd/internal/proto"
+	"pocketd/internal/sharework"
+	"pocketd/internal/statedb"
 )
+
+func TestALocalDelegatedChildUsesOnlyItsReservedSlot(t *testing.T) {
+	for _, isolation := range []string{"worktree", "shared"} {
+		t.Run(isolation, func(t *testing.T) {
+			h, phone, _, parent := chatClaude(t)
+			phone.Prompt(parent, `mcp delegate_task {"task":"hang","isolation":"`+isolation+`"}`)
+			message := phone.WaitFor("the local child working", func(m Message) bool {
+				return m.Type == "agent.update" && m.Agent.Parent == parent && m.Agent.Status == "working"
+			})
+			var update proto.AgentUpdate
+			if err := json.Unmarshal([]byte(message.Raw), &update); err != nil {
+				t.Fatal(err)
+			}
+			h.eventually("the local task launched", func() bool {
+				tasks := delegationsOf(phone, parent)
+				return len(tasks) == 1 && tasks[0].Status == "working"
+			})
+			db, err := statedb.OpenReadOnly(h.Home)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer db.Close()
+			unreserved, err := sharework.New(db).Unreserved("", []proto.AgentSummary{update.Agent})
+			if err != nil || unreserved != 0 {
+				t.Fatalf("local child counted beyond its reservation: %d, %v", unreserved, err)
+			}
+		})
+	}
+}
+
+func TestCancellingARelayedTaskInterruptsItsDestinationChild(t *testing.T) {
+	for _, action := range []string{"cancel", "close parent", "cancel queued"} {
+		t.Run(action, func(t *testing.T) {
+			mac, host := linkedHost(t)
+			owner := mac.Owner(proto.CapShareWork, proto.CapMachinePolicy)
+			owner.Send(map[string]any{"type": "machine.policy.set", "id": "allow-mac", "policy": proto.MachinePolicy{MachineID: "", AgentsFromOthers: "run", HighestAccess: "edits"}})
+			owner.WaitFor("Mac policy saved", func(m Message) bool { return m.Type == "ack" && m.ID == "allow-mac" })
+			owner.Send(map[string]any{"type": "machine.tasks.set", "id": "host-bridge", "settings": proto.MachineTasks{MachineID: "devbox", Limit: 8, ThroughMac: true}})
+			owner.WaitFor("host toggle saved", func(m Message) bool { return m.Type == "ack" && m.ID == "host-bridge" })
+			if action == "cancel queued" {
+				setTaskLimit(owner, "", 1)
+				busy, id := phoneChat(t, mac)
+				busy.Prompt(id, "hang")
+				busy.WaitStatus(id, "working")
+			}
+			phone, parent := phoneChat(t, host)
+			phone.Prompt(parent, `mcp delegate_task {"task":"hang","target":{"environmentId":"this-mac"}}`)
+			var terminal string
+			if action != "cancel queued" {
+				terminal = owner.WaitFor("the relayed child working", func(m Message) bool {
+					return m.Type == "agent.update" && m.Agent.Parent == "devbox/"+parent && m.Agent.Status == "working"
+				}).Agent.TerminalID
+			}
+			var task proto.Delegation
+			host.eventually("the originating relay", func() bool {
+				tasks := delegationsOf(phone, parent)
+				if len(tasks) != 1 {
+					return false
+				}
+				task = tasks[0]
+				return true
+			})
+			db, err := statedb.OpenReadOnly(mac.Home)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer db.Close()
+			placements := sharework.New(db)
+			placement := "through-devbox-" + task.TaskID
+			if action == "cancel queued" {
+				mac.eventually("the queued relay", func() bool { return placements.Waiting(placement) })
+			}
+			if action != "close parent" {
+				phone.Prompt(parent, `mcp task_cancel {"taskId":"`+task.TaskID+`"}`)
+			} else {
+				phone.Send(map[string]any{"type": "agent.close", "id": "close-parent", "agentId": parent})
+			}
+			t.Cleanup(func() {
+				if t.Failed() {
+					t.Logf("parent timeline: %q", timelineOf(phone, parent))
+					for _, h := range []*Harness{host, mac} {
+						b, _ := os.ReadFile(filepath.Join(h.Home, "logs", "pocketd.log"))
+						t.Log(string(b))
+					}
+				}
+			})
+			host.eventually("the originating task cancelled", func() bool {
+				return delegationsOf(phone, parent)[0].Status == "cancelled"
+			})
+			if terminal != "" {
+				mac.WaitScreen(terminal, "interrupt")
+			}
+			mac.eventually("the destination reservation released", func() bool {
+				var state string
+				return db.QueryRow(`SELECT state FROM task_placements WHERE id=?`, placement).Scan(&state) == nil && state == "done"
+			})
+		})
+	}
+}
 
 func TestAHostTaskReadsAnUncommittedEditAndReturnsItsChangeAsABranch(t *testing.T) {
 	mac, host := linkedHost(t)

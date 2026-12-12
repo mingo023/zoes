@@ -78,11 +78,12 @@ type remote struct {
 	// started is a turn the host showed busy; ended is its result stored.
 	started map[string]bool
 	ended   map[string]bool
+	tasks   map[string]context.CancelFunc
 }
 
 func newRemote(m *Manager, host string, prev *remote) *remote {
 	return &remote{m: m, host: host, ready: make(chan struct{}), prev: prev, finished: make(chan struct{}), wake: make(chan struct{}, 1), latest: map[string]proto.AgentSummary{},
-		tracked: map[string]bool{}, asks: map[string]string{}, early: map[string]proto.PermissionRequest{}, kept: map[string]bool{}, seq: map[string]int64{}, started: map[string]bool{}, ended: map[string]bool{}}
+		tracked: map[string]bool{}, asks: map[string]string{}, early: map[string]proto.PermissionRequest{}, kept: map[string]bool{}, seq: map[string]int64{}, started: map[string]bool{}, ended: map[string]bool{}, tasks: map[string]context.CancelFunc{}}
 }
 
 func (r *remote) open(ctx context.Context) {
@@ -150,6 +151,11 @@ func (r *remote) push(f func()) {
 func (r *remote) run() {
 	defer close(r.finished)
 	defer r.m.drop(r)
+	defer func() {
+		for _, cancel := range r.tasks {
+			cancel()
+		}
+	}()
 	r.inherit()
 	for {
 		r.mu.Lock()
@@ -202,9 +208,24 @@ func (r *remote) frame(kind string, raw []byte) {
 		if json.Unmarshal(raw, &request) != nil || !proto.ValidLocalID(request.RequestID) || len(request.RequestID) > 96 || !safe(request.Caller) || r.m.TaskRequest == nil {
 			return
 		}
-		if caller, ok := r.latest[request.Caller]; ok {
+		if caller, ok := r.latest[request.Caller]; ok && r.tasks[request.RequestID] == nil {
 			r.track(request.Caller, caller)
-			go r.m.TaskRequest(r.m.ctx, r.host, request)
+			ctx, cancel := context.WithCancel(r.m.ctx)
+			r.tasks[request.RequestID] = cancel
+			go func() {
+				defer cancel()
+				defer r.push(func() { delete(r.tasks, request.RequestID) })
+				r.m.TaskRequest(ctx, r.host, request)
+			}()
+		}
+	case "task.cancel":
+		var request struct {
+			RequestID string `json:"requestId"`
+		}
+		if json.Unmarshal(raw, &request) == nil {
+			if cancel := r.tasks[request.RequestID]; cancel != nil {
+				cancel()
+			}
 		}
 	case "agent.update":
 		var u proto.AgentUpdate

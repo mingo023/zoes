@@ -158,18 +158,22 @@ func (s *Service) Load(id string, value any) error {
 }
 
 func (s *Service) Unreserved(machine string, agents []proto.AgentSummary) (int, error) {
-	rows, err := s.db.Query(`SELECT json_extract(transfer,'$.Placed.Path') FROM task_placements WHERE machine_id=? AND state='placed'`, machine)
+	rows, err := s.db.Query(`SELECT json_extract(transfer,'$.Placed.Path'),json_extract(transfer,'$.ChildID') FROM task_placements WHERE machine_id=? AND state='placed'`, machine)
 	if err != nil {
 		return 0, err
 	}
 	paths := map[string]bool{}
+	children := map[string]bool{}
 	for rows.Next() {
-		var p sql.NullString
-		if err = rows.Scan(&p); err != nil {
+		var p, child sql.NullString
+		if err = rows.Scan(&p, &child); err != nil {
 			break
 		}
 		if p.Valid {
 			paths[p.String] = true
+		}
+		if child.Valid && child.String != "" {
+			children[child.String] = true
 		}
 	}
 	if rowErr := rows.Err(); err == nil {
@@ -181,7 +185,7 @@ func (s *Service) Unreserved(machine string, agents []proto.AgentSummary) (int, 
 	}
 	running := 0
 	for _, a := range agents {
-		if (a.Status == "working" || a.Status == "needsYou") && !paths[a.Cwd] {
+		if (a.Status == "working" || a.Status == "needsYou") && !paths[a.Cwd] && !children[a.ID] {
 			running++
 		}
 	}
