@@ -26,6 +26,7 @@ import (
 	"pocketd/internal/launch"
 	"pocketd/internal/machinepolicy"
 	"pocketd/internal/mcp"
+	sessionmove "pocketd/internal/move"
 	"pocketd/internal/orch"
 	"pocketd/internal/proto"
 	"pocketd/internal/providers"
@@ -38,6 +39,7 @@ import (
 
 // Host is the orchestrator's view of pocketd.
 type Host struct {
+	Moves    *sessionmove.Manager
 	Policy   *machinepolicy.Service
 	Registry *agent.Registry
 	Broker   *broker.Broker
@@ -114,6 +116,15 @@ func (h *Host) Run(ctx context.Context, e orch.Effect) (map[string]any, error) {
 	}
 	// Naming has a lane of its own so it doesn't wait behind the session's turns.
 	e.Lane = strings.TrimPrefix(e.Lane, "naming:")
+	if e.Kind == orch.EffTurnStart && h.Moves != nil {
+		var p orch.TurnPayload
+		if err := json.Unmarshal(e.Payload, &p); err != nil {
+			return nil, err
+		}
+		if held, err := h.Moves.Hold(e.Lane, p.Key, p.Text); held || err != nil {
+			return map[string]any{"turnless": true}, err
+		}
+	}
 	if hosts.Tagged(e.Lane) {
 		return nil, h.forward(ctx, e)
 	}

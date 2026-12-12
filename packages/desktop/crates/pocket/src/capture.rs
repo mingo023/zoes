@@ -40,9 +40,24 @@ const RICH_FILE: &str = "/repo/docs/Parser notes.pdf";
 /// The team `.ui-review/fixture/fixture.ts` runs on app-android with FIXTURE_BOTS.
 const BOTS_TEAM: &str = "team-android";
 
-const STEPS: [(&str, Step); 470] = [
+const STEPS: [(&str, Step); 473] = [
     ("session", session),
     ("chat", chat_session),
+    ("move-chat", |d, window, cx| {
+        let id = d.agents.moves.values().find(|m| m.state == "moved").map(|m| m.new_agent_id.clone()).unwrap_or_else(|| "parser".into());
+        if let Some(term) = d.agents.get(&id).map(|a| a.terminal_id.clone()) {
+            d.store.chats.insert(term.clone());
+            d.focus_agent(&id, window, cx);
+            d.focus_chat_or_terminal(term, window, cx);
+        }
+    }),
+    ("move-picker", |d, _, cx| d.chats.composer.update(cx, |c, cx| c.open_menu(crate::composer::Menu::Host, cx))),
+    ("move-choice", |d, _, cx| {
+        d.chats.composer.update(cx, |c, cx| {
+            c.move_target = Some("devbox".into());
+            c.open_menu(crate::composer::Menu::Host, cx)
+        })
+    }),
     ("delegate", |d, window, cx| {
         chat_session(d, window, cx);
         fixture(d, "delegate");

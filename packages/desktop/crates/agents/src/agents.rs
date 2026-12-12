@@ -13,6 +13,7 @@ pub mod direct;
 pub mod hosts;
 pub mod locals;
 pub mod machine_policy;
+pub mod moves;
 pub mod ports;
 pub mod providers;
 pub mod queue;
@@ -66,6 +67,7 @@ use tickets::Board;
 
 #[derive(Default)]
 pub struct Agents {
+    pub moves: HashMap<String, moves::Move>,
     pub machine_policies: HashMap<String, machine_policy::Policy>,
     pub list: Vec<Summary>,
     pub timelines: HashMap<String, Vec<Item>>,
@@ -196,6 +198,16 @@ impl Agents {
         }
         let lineage = matches!(ev, Event::Agents(_) | Event::Agent(_) | Event::Delegations { .. } | Event::Delegated { .. });
         match ev {
+            Event::Moves(moves) => {
+                if source.is_none() {
+                    self.moves = moves.into_iter().map(|m| (m.request_id.clone(), m)).collect();
+                }
+            }
+            Event::Moved(m) => {
+                if source.is_none() {
+                    self.moves.insert(m.request_id.clone(), m);
+                }
+            }
             Event::MachinePolicies(policies) => {
                 if source.is_none() {
                     self.machine_policies = policies.into_iter().map(|p| (p.machine_id.clone(), p)).collect();

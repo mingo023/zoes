@@ -31,6 +31,7 @@ import (
 	"pocketd/internal/launch"
 	"pocketd/internal/locals"
 	"pocketd/internal/machinepolicy"
+	"pocketd/internal/move"
 	"pocketd/internal/names"
 	"pocketd/internal/orch"
 	"pocketd/internal/owners"
@@ -134,6 +135,7 @@ type Server struct {
 
 	// Setup serves the project-setup.v1 verbs; nil serves none.
 	Setup *projectsetup.Manager
+	Moves *move.Manager
 
 	// Sim serves sim.v1 and its page under sim.Prefix, on SimPort's loopback listener; nil serves neither.
 	Sim     *sim.Service
@@ -193,6 +195,7 @@ type conn struct {
 	caps      []string
 
 	stopMachinePolicy func()
+	stopMoves         func()
 	stopLocals        func()
 	stopRegistry      func()
 	stopTeams         func()
@@ -471,6 +474,7 @@ func (c *conn) handle(raw []byte) {
 			c.send(c.s.Registry.List())
 		}
 		c.machinePolicyHello()
+		c.moveHello()
 		c.helloAreas()
 		if msgs != nil {
 			go c.forward(msgs)
@@ -550,6 +554,9 @@ func (c *conn) closeAreas() {
 	c.closeFiles()
 	c.closePush()
 	c.closeHosts()
+	if c.stopMoves != nil {
+		c.stopMoves()
+	}
 	c.closeCloud()
 	c.closePorts()
 }
@@ -701,6 +708,12 @@ func (c *conn) dispatch(m proto.ClientMessage) error {
 	}
 	if done, err := c.resolveMachine(m); done {
 		return err
+	}
+	if done, err := c.movePrompt(m); done {
+		return err
+	}
+	if strings.HasPrefix(m.Type, "session.move") {
+		return c.moveVerb(m)
 	}
 	if done, err := c.prompted(m); done {
 		return err

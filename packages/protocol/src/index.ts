@@ -23,3 +23,5 @@ export * from "./teams.js";
 export * from "./checkpoint.js";
 
 export * from "./machine-policy.js";
+
+export * from "./move.js";

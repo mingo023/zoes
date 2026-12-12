@@ -51,8 +51,10 @@ import (
 	"pocketd/internal/lock"
 	"pocketd/internal/logfile"
 	"pocketd/internal/machinepolicy"
+	sessionmove "pocketd/internal/move"
 	"pocketd/internal/names"
 	"pocketd/internal/ops"
+	"pocketd/internal/orch"
 	"pocketd/internal/owners"
 	"pocketd/internal/pairing"
 	"pocketd/internal/peer"
@@ -412,6 +414,9 @@ func serve(sock, handed string) error {
 	}
 	o.host.Sched = schedules{store: autos, scheduler: scheduler}
 	o.server.Hooks = hooks(schedules{store: autos, scheduler: scheduler})
+	statePath := state.Path(d.Home)
+	writer := state.NewWriter(statePath, d.Snapshot)
+	writer.Saved = o.saved
 	ws := &wsserver.Server{Orch: o.engine, Checkpoints: o.checkpoints, Owners: ownerTokens, Devices: devs, Pairing: pairs, Host: pairHost, MacName: computerName(hostname), Hostname: hostname, HostID: hostID, Agents: d.Agents, Broker: d.Broker, Hub: h, Monitor: mon, Events: evs, AskOpen: d.AskOpen, Projects: func() []proto.Project { return worktree.Projects(reg.Load()) }, Launch: l, Names: worktreeNames, Version: versionString(), Automations: autos, Scheduler: scheduler, Board: tickets, Locals: localStore, Teams: teamStore, Scratches: filepath.Join(config.SharedHome(), "sessions"), Registry: reg, Terminals: d.Terminals, Retitle: d.Retitle, Settings: settings, TerminalHost: d, Git: gitview.New(d.LoginEnv), Skills: skillStore, Cloud: cloudSvc, Tokens: &cloud.Verifier{Store: cloudStore, HTTP: push.NewHTTP(), HostID: hostID}}
 	policy := machinepolicy.New(db, d.Broker)
 	ws.MachinePolicy, o.host.Policy = policy, policy
@@ -432,6 +437,13 @@ func serve(sock, handed string) error {
 		ws.Hosts = &wsserver.Hosts{Manager: hm}
 		o.host.Hosts, o.host.Envs = hm, environments{hm, o.host.Registry, policy}
 	}
+	sessionMoves, err := sessionmove.Open(db, moveRuntime{ws: ws, o: o, env: d.LoginEnv, checkpoint: writer.Checkpoint})
+	if err != nil {
+		return err
+	}
+	ws.Moves = sessionMoves
+	o.host.Moves = sessionMoves
+	o.engine.Route = func(cmd orch.Command) (*orch.Receipt, error) { return moveCommand(sessionMoves, cmd) }
 	ws.OpenSessions = o.openSessions
 	closed := o.engine.OnClosed
 	o.engine.OnClosed = func(id string) {
@@ -467,7 +479,7 @@ func serve(sock, handed string) error {
 	if err := endGrace(devs, unpair); err != nil {
 		return err
 	}
-	statePath := state.Path(d.Home)
+
 	// Found before Adopt starts holders of its own.
 	var clients []*holder.Client
 	if d.Terminals.Holder != nil {
@@ -499,6 +511,11 @@ func serve(sock, handed string) error {
 	})
 	saved.Terminals = d.Reattach(clients, inherited.Terminals, saved.Terminals)
 	d.Restore(saved, cmp.Or(os.Getenv("POCKETD_RESTORE_SHELL"), shellenv.LoginShell()))
+	go func() {
+		if d.WaitRestored(ctx) == nil {
+			sessionMoves.Run(ctx)
+		}
+	}()
 	o.host.Rehold(len(ptys)+len(clients) > 0)
 	// The awake assertion died with the pocketd before.
 	select {
@@ -563,8 +580,6 @@ func serve(sock, handed string) error {
 			ownerLn.Close()
 		}
 	}()
-	writer := state.NewWriter(statePath, d.Snapshot)
-	writer.Saved = o.saved
 	go writer.Run(ctx)
 	fmt.Println("pocketd listening on", sock)
 	if ownerLn != nil {
@@ -592,13 +607,38 @@ func serve(sock, handed string) error {
 		if st, err := cloudSvc.Status(); err == nil {
 			cloudInfo = statusCloud(st)
 		}
-		return ops.Status{Cloud: cloudInfo, PID: os.Getpid(), Version: versionString(), Home: home, Sock: sock, Log: logPath,
+		return ops.Status{Cloud: cloudInfo, PID: os.Getpid(), Version: versionString(), Home: home, SharedHome: config.SharedHome(), Sock: sock, Log: logPath,
 			Uptime: int64(time.Since(started).Seconds()), Listen: addrs(live.Load().Addrs()), Terminals: len(d.Terminals.List()),
 			Agents: agents, KeepingAwake: h.KeepingAwake, Tailnet: h.Tailnet, ShellEnv: d.ShellEnv(), Service: service,
 			Config: settings.Values(), Providers: l.Paths(),
 			HostID: hostID, OS: runtime.GOOS, Arch: runtime.GOARCH, UserHome: userHome, Shell: shellenv.LoginShell(), Name: ws.MacName, Caps: ops.HostCaps}
 	}
 	srv := &ops.Server{
+		MoveGuard: sessionMoves.Guard,
+		MoveMetadata: func(id, title string, pinned bool) error {
+			a, err := d.Agents.Get(id)
+			if err != nil {
+				return err
+			}
+			a.Rename(title)
+			a.SetPinned(pinned)
+			return nil
+		},
+		MoveCheckpoint: func(ctx context.Context) error {
+			if err := d.WaitRestored(ctx); err != nil {
+				return err
+			}
+			o.sink.Flush()
+			return writer.Checkpoint()
+		},
+		MoveBusy: func(ctx context.Context, id string) (bool, error) {
+			if err := d.WaitRestored(ctx); err != nil {
+				return false, err
+			}
+			return sessionMoves.Busy(ctx, id)
+		},
+		MoveStop:  sessionMoves.Interrupt,
+		MoveClose: (moveRuntime{ws: ws, o: o, env: d.LoginEnv, checkpoint: writer.Checkpoint}).Close,
 		Terminals: d.Terminals, Spawn: d.Spawn, Hook: d.Hook, Pipe: d.Pipe,
 		Devices: devs, Kick: unpair,
 		Pairing: pairs, Host: pairHost, MacName: ws.MacName,

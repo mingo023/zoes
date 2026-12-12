@@ -171,3 +171,36 @@ func (h *Host) VisibleSession(id string) bool {
 	p, err := h.Policy.Get(machine)
 	return err == nil && p.AgentsFromOthers != "nothing"
 }
+
+func (h *Host) MoveSession(ctx context.Context, caller, session, machine, request string, now bool) error {
+	if h.Policy == nil || h.Moves == nil {
+		return &orch.Failure{Code: orch.CodeForbidden, Message: "Session moves aren't available"}
+	}
+	source, ok := h.Summary(session)
+	if !ok {
+		return &orch.Failure{Code: orch.CodeNotFound, Message: "That session isn't running"}
+	}
+	parent, ok := h.Summary(caller)
+	if !ok {
+		return &orch.Failure{Code: orch.CodeNotFound, Message: "The caller isn't running"}
+	}
+	name := "this Mac"
+	if machine != "" {
+		name = ""
+		if h.Hosts != nil {
+			for _, host := range h.Hosts.List() {
+				if host.ID == machine {
+					name = host.Name
+				}
+			}
+		}
+		if name == "" {
+			return &orch.Failure{Code: orch.CodeNotFound, Message: "That machine isn't linked"}
+		}
+	}
+	access, who, err := h.Policy.AuthorizeBy(ctx, proto.MachineRequest{MachineID: machine, MachineName: name, Action: "move", Title: source.Title, ProjectID: source.ProjectID, ProjectName: source.Project, Access: parent.Access, Worktree: true}, caller)
+	if err != nil {
+		return err
+	}
+	return h.Moves.Start(ctx, request, session, machine, "agent:"+caller, who, now, access)
+}

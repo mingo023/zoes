@@ -12,12 +12,15 @@ pub(crate) struct HostChip {
     current: String,
     machine: Machine,
     machines: Vec<(Machine, bool)>,
+    working: bool,
+    name: String,
 }
 
 #[derive(Clone)]
 pub(crate) enum Move {
     To(String),
     ToBoat(String),
+    Start(String, bool),
     AddHost,
 }
 
@@ -44,12 +47,20 @@ impl Desktop {
                 (m, boat)
             })
             .collect();
-        Some(HostChip { agent: agent.id.clone(), current, machine: self.composer_machine(host, project), machines })
+        Some(HostChip {
+            agent: agent.id.clone(),
+            current,
+            machine: self.composer_machine(host, project),
+            machines,
+            working: agent.status == "working" || agent.status == "needsYou",
+            name: self.agent_name(&agent.provider),
+        })
     }
 
     pub(super) fn on_move(&mut self, agent: &str, m: &Move, window: &mut Window, cx: &mut Context<Self>) {
         let current = self.agents.get(agent).map(|a| crate::handoff::machine_of(&a.cwd).0).unwrap_or_default();
         match m {
+            Move::Start(host, now) => self.begin_move(agent, host, *now, cx),
             Move::To(host) if host != current => self.open_handoff(agent, Some(host.clone()), window, cx),
             Move::ToBoat(host) if host != current => self.move_to_boat(agent, host, window, cx),
             Move::AddHost => self.show_hosts(window, cx),
@@ -100,6 +111,40 @@ impl ComposerState {
     }
 
     fn host_menu(&self, chip: &HostChip, cx: &mut Context<Self>) -> Div {
+        if let Some(target) = self.move_target.as_ref().and_then(|id| chip.machines.iter().find(|(m, _)| &m.id == id).map(|(m, _)| m)) {
+            let mut rows = vec![
+                ui::menu_label(&format!("Move to {}", target.name)).into_any_element(),
+                div()
+                    .px(px(10.))
+                    .py(px(7.))
+                    .text_size(px(13.))
+                    .text_color(TEXT_2)
+                    .child(format!("{} is still working.", chip.name.trim_end_matches(" Code")))
+                    .into_any_element(),
+            ];
+            for (i, (label, glyph, now)) in [("Move when it finishes ⏎", "clock", false), ("Stop it and move now", "bolt", true)].into_iter().enumerate() {
+                let agent = chip.agent.clone();
+                let machine = target.id.clone();
+                rows.push(
+                    ui::menu_row(("move-choice", i), glyph, label, None)
+                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                            this.close_menu(cx);
+                            cx.emit(ChatBoxEvent::Move { agent: agent.clone(), to: Move::Start(machine.clone(), now) });
+                        }))
+                        .into_any_element(),
+                );
+            }
+            rows.push(ui::menu_divider().into_any_element());
+            rows.push(
+                ui::menu_row("move-other", "arrow-left", "Other machines", None)
+                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                        this.move_target = None;
+                        cx.notify();
+                    }))
+                    .into_any_element(),
+            );
+            return self.move_popover(rows, cx);
+        }
         let mut rows = vec![ui::menu_label("Move to").into_any_element()];
         for (i, (m, boat)) in chip.machines.iter().enumerate() {
             let current = m.id == chip.current;
@@ -108,7 +153,7 @@ impl ComposerState {
             } else if current {
                 "Runs here now".into()
             } else {
-                m.detail.clone()
+                if m.detail == "No zoes yet" { "No zoes yet".into() } else { "Has zoes".into() }
             };
             let row = div()
                 .id(("chat-machine", i))
@@ -130,11 +175,18 @@ impl ComposerState {
                 )
                 .when(current, |d| d.child(icon("check", 14., TEXT_2)));
             let row = if m.enabled {
+                let working = chip.working;
+                let machine = m.id.clone();
                 let agent = chip.agent.clone();
                 let to = if *boat { Move::ToBoat(m.id.clone()) } else { Move::To(m.id.clone()) };
                 row.cursor_pointer().hover(|d| d.bg(FILL_2)).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                    this.close_menu(cx);
-                    cx.emit(ChatBoxEvent::Move { agent: agent.clone(), to: to.clone() });
+                    if working {
+                        this.move_target = Some(machine.clone());
+                        cx.notify();
+                    } else {
+                        this.close_menu(cx);
+                        cx.emit(ChatBoxEvent::Move { agent: agent.clone(), to: to.clone() });
+                    }
                 }))
             } else {
                 row.when(!current, |d| d.opacity(0.42)).cursor_default()
@@ -151,6 +203,10 @@ impl ComposerState {
                 }))
                 .into_any_element(),
         );
+        self.move_popover(rows, cx)
+    }
+
+    fn move_popover(&self, rows: Vec<AnyElement>, cx: &mut Context<Self>) -> Div {
         let pop = ui::pop(div().id("chat-host-menu"))
             .w(px(290.))
             .p(px(5.))

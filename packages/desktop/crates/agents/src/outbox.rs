@@ -34,6 +34,17 @@ impl From<Sender<Value>> for Outbox {
 }
 
 impl Outbox {
+    pub fn move_session(&self, request: &str, agent: &str, machine: &str, now: bool) {
+        self.send(json!({"type":"session.move","id":format!("move:{request}"),"requestId":request,"agentId":agent,"machineId":machine,"now":now}));
+    }
+    pub fn move_action(&self, request: &str, action: &str, force: bool) {
+        let mut msg = json!({"type":format!("session.move.{action}"),"id":format!("move:{request}:{action}"),"requestId":request});
+        if action == "delete" {
+            msg["force"] = force.into();
+        }
+        self.send(msg);
+    }
+
     pub fn machine_policy(&self, policy: &crate::machine_policy::Policy) {
         self.send(json!({"type":"machine.policy.set", "id":"machine-policy", "policy":policy}));
     }

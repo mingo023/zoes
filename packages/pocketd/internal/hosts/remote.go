@@ -89,7 +89,7 @@ func (r *remote) open(ctx context.Context) {
 	socket, token, _ := r.m.Endpoint(r.host)
 	dial, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	c, err := Dial(dial, socket, token, func(kind string, raw []byte) { r.push(func() { r.frame(kind, raw) }) }, proto.CapLaunch, proto.CapWorktrees)
+	c, err := Dial(dial, socket, token, func(kind string, raw []byte) { r.push(func() { r.frame(kind, raw) }) }, proto.CapLaunch, proto.CapWorktrees, proto.CapFork, proto.CapDelivery, proto.CapRegistryV2)
 	if err != nil {
 		r.inherit()
 		r.m.drop(r)
@@ -405,6 +405,12 @@ func (m *Manager) connected(ctx context.Context, id string) (*remote, error) {
 }
 
 func (m *Manager) Launch(ctx context.Context, id string, spec proto.LaunchSpec, key string) (string, error) {
+	return m.launch(ctx, id, spec, key, time.Minute)
+}
+func (m *Manager) LaunchMove(ctx context.Context, id string, spec proto.LaunchSpec, key string) (string, error) {
+	return m.launch(ctx, id, spec, key, 11*time.Minute)
+}
+func (m *Manager) launch(ctx context.Context, id string, spec proto.LaunchSpec, key string, within time.Duration) (string, error) {
 	r, err := m.connected(ctx, id)
 	if err != nil {
 		return "", err
@@ -419,7 +425,7 @@ func (m *Manager) Launch(ctx context.Context, id string, spec proto.LaunchSpec, 
 		n.ForAgent = false
 		spec.Checkout.New = &n
 	}
-	ctx, cancel := context.WithTimeout(ctx, time.Minute)
+	ctx, cancel := context.WithTimeout(ctx, within)
 	defer cancel()
 	raw, err := r.client.Call(ctx, "agent.created", map[string]any{"type": "agent.create", "requestId": "orch-" + key, "spec": spec})
 	if err != nil {

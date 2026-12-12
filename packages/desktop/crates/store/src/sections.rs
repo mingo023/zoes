@@ -209,7 +209,11 @@ impl Sections {
     /// Notes the session in tree `from` moved to tree `to`, which takes row `at` of its project, `from`'s place.
     pub fn move_session(&mut self, from: &str, to: &str, at: usize) {
         self.moved.remove(from);
-        self.moved.insert(to.to_string(), at);
+        if at == usize::MAX {
+            self.moved.entry(to.to_string()).or_insert(at);
+        } else {
+            self.moved.insert(to.to_string(), at);
+        }
     }
 
     /// `own` then `away`, a project's rows here and on Boat machines, each tree a moved session went to in the place
@@ -547,6 +551,17 @@ mod tests {
         assert_eq!(shown(&s, &["/p/a", "/p/b"], &["//boat/p/b"]), ["/p/a", "/p/b", "//boat/p/b"]);
         s.move_session("/p/a", "//boat/p/a", 0);
         assert_eq!(shown(&s, &["/p/b"], &["//boat/p/a"]), ["//boat/p/a", "/p/b"]);
+    }
+
+    #[test]
+    fn replaying_a_completed_move_after_restart_preserves_its_saved_sidebar_position() {
+        let mut s = Sections::default();
+        s.move_session("/p/a", "//host/p/a", 1);
+        let mut restored: Sections = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
+        restored.move_session("/p/a", "//host/p/a", usize::MAX);
+        assert_eq!(shown(&restored, &["/p/b", "/p/c"], &["//host/p/a"]), ["/p/b", "//host/p/a", "/p/c"]);
+        restored.move_session("/p/a", "//host/p/a", 0);
+        assert_eq!(shown(&restored, &["/p/b", "/p/c"], &["//host/p/a"]), ["//host/p/a", "/p/b", "/p/c"]);
     }
 
     #[test]

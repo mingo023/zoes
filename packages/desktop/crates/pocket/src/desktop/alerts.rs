@@ -153,7 +153,6 @@ impl Desktop {
             self.fail(message, cx);
         }
         let connected = matches!(ev, Event::Connected { .. });
-        let paged = if let Event::Page { agent, .. } = &ev { Some(agent.clone()) } else { None };
         let automations = matches!(ev, Event::Automations { .. });
         let board = matches!(ev, Event::Board { .. });
         let locals = matches!(ev, Event::Locals(_));
@@ -202,6 +201,7 @@ impl Desktop {
             self.forget_removals(host, cx);
         }
         self.agents.apply_from(host, ev);
+        self.sync_moves(window, cx);
         if let Some(host) = host_providers {
             self.host_agents_found(host);
         }
@@ -215,9 +215,6 @@ impl Desktop {
             self.git_refresh.cadence.wake();
         }
         self.chat_entries_steered(cx);
-        if let Some(agent) = paged {
-            self.handoff_paged(&agent, window, cx);
-        }
         if connected {
             self.registry_connected(host);
         }
@@ -288,7 +285,6 @@ impl Desktop {
             ev @ (Event::PairCode { .. } | Event::Paired(_) | Event::PairFailed(_)) => self.on_pair(ev, cx),
             Event::Cloud(reply) => self.on_cloud(reply, cx),
             Event::Boat(reply) => self.on_boat(reply, window, cx),
-            Event::AgentLogin(reply) => self.on_agent_login(reply, cx),
             ev @ (Event::Hosts(_) | Event::HostUpdate { .. } | Event::HostProgress { .. } | Event::HostError { .. } | Event::HostDone(_)) => {
                 self.on_hosts(ev, window, cx)
             }

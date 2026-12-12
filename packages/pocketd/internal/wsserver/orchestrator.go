@@ -167,7 +167,7 @@ func (c *conn) prompted(m proto.ClientMessage) (bool, error) {
 	if _, err := c.s.Agents.Get(m.AgentID); err != nil {
 		return false, nil
 	}
-	r, err := e.Dispatch(orch.NewCommand("prompt:"+c.clientID+":"+m.ID, orch.CmdMessageSend, m.AgentID, promptPayload(m)))
+	r, err := e.Dispatch(c.promptCommand(m))
 	if err != nil {
 		logRefused(m.AgentID, err)
 		return true, failureReply(err)
@@ -175,6 +175,10 @@ func (c *conn) prompted(m proto.ClientMessage) (bool, error) {
 	c.send(proto.NewAck(m.ID))
 	go c.delivery(e, m, r)
 	return true, nil
+}
+
+func (c *conn) promptCommand(m proto.ClientMessage) orch.Command {
+	return orch.NewCommand("prompt:"+c.clientID+":"+m.ID, orch.CmdMessageSend, m.AgentID, promptPayload(m))
 }
 
 func promptPayload(m proto.ClientMessage) orch.SendPayload {
