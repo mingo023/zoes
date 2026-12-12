@@ -1,0 +1,276 @@
+import DesignSystem
+import Domain
+import SwiftUI
+#if os(iOS)
+    import WebKit
+#endif
+
+/// Reads the text of a page `html_render` kept in a file, by its absolute path; nil when it can't be read.
+private struct PageTextKey: EnvironmentKey {
+    static let defaultValue: (@MainActor @Sendable (String) async -> String?)? = nil
+}
+
+extension EnvironmentValues {
+    var pageText: (@MainActor @Sendable (String) async -> String?)? {
+        get { self[PageTextKey.self] }
+        set { self[PageTextKey.self] = newValue }
+    }
+}
+
+/// The heights pages last reported, by call, so a row the list made again comes back at its size.
+@MainActor
+enum PageHeights {
+    static var known: [String: CGFloat] = [:]
+    static let start: CGFloat = 320
+    static let min: CGFloat = 80
+    static let max: CGFloat = 600
+
+    /// A reported height, kept within bounds and to whole points.
+    static func clamp(_ reported: CGFloat) -> CGFloat {
+        Swift.min(Swift.max(reported, min), max).rounded()
+    }
+}
+
+/// A page `html_render` showed, live in the reply: its title over it, and the page drawn at its own height. It takes no
+/// touches, so the chat scrolls over it; a tap opens it full screen.
+@MainActor
+struct PageRow: View {
+    let page: PageContent
+    @Environment(\.pageText) private var pageText
+    @Namespace private var zoom
+    @State private var loaded: String?
+    @State private var failed = false
+    @State private var open = false
+
+    private var html: String? { page.html.isEmpty ? loaded : page.html }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            header
+            frame
+        }
+        .contentShape(Rectangle())
+        .onTapGesture { if html != nil { open = true } }
+        // Read again once the chat can: its folder comes after the rows when it opens.
+        .task(id: "\(page.path)|\(pageText != nil)") {
+            guard page.html.isEmpty, loaded == nil, !page.path.isEmpty, let pageText else { return }
+            loaded = await pageText(page.path)
+            failed = loaded == nil
+        }
+        #if os(iOS)
+            .fullScreenCover(isPresented: $open) {
+                PageScreen(title: page.title, html: html ?? "") { open = false }
+                    .navigationTransition(.zoom(sourceID: page.id, in: zoom))
+            }
+        #endif
+    }
+
+    private var header: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "globe").font(.system(size: 12)).foregroundStyle(Palette.text3.color)
+            Text(page.title).foregroundStyle(Palette.text2.color).lineLimit(1)
+            if !page.path.isEmpty {
+                Text(FileText.baseName(page.path)).font(ChatFont.monoSmall).foregroundStyle(Palette.text3.color).lineLimit(1).truncationMode(.middle)
+            }
+        }
+        .font(ChatFont.small)
+    }
+
+    @ViewBuilder
+    private var frame: some View {
+        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+        if failed {
+            Label("This page can't be read from here", systemImage: "exclamationmark.triangle")
+                .font(ChatFont.caption)
+                .foregroundStyle(Palette.text3.color)
+                .padding(.horizontal, 10)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .background(Palette.fill.color, in: shape)
+        } else {
+            InlinePage(id: page.id, html: html)
+                .background(Color.white, in: shape)
+                .clipShape(shape)
+                #if os(iOS)
+                    .matchedTransitionSource(id: page.id, in: zoom)
+                #endif
+        }
+    }
+}
+
+/// The page at the height it last reported, white until it loads.
+@MainActor
+private struct InlinePage: View {
+    let id: String
+    let html: String?
+    @State private var height: CGFloat
+
+    init(id: String, html: String?) {
+        self.id = id
+        self.html = html
+        _height = State(initialValue: PageHeights.known[id] ?? PageHeights.start)
+    }
+
+    var body: some View {
+        Group {
+            #if os(iOS)
+                if let html {
+                    PageWeb(html: html, interactive: false) { reported in
+                        let h = PageHeights.clamp(reported)
+                        PageHeights.known[id] = h
+                        if h != height { height = h }
+                    }
+                } else {
+                    Color.clear
+                }
+            #else
+                Color.clear
+            #endif
+        }
+        .frame(maxWidth: .infinity)
+        .frame(height: height)
+    }
+}
+
+#if os(iOS)
+    /// The page full screen, scrolling and taking touches; links open in Safari.
+    @MainActor
+    private struct PageScreen: View {
+        let title: String
+        let html: String
+        let close: () -> Void
+
+        var body: some View {
+            VStack(spacing: 0) {
+                HStack {
+                    Text(title).font(.headline).lineLimit(1)
+                    Spacer()
+                    Button("Done", action: close).fontWeight(.semibold)
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
+                PageWeb(html: html, interactive: true) { _ in }
+            }
+            .background(Color.white.ignoresSafeArea())
+            // The page is drawn on white whatever the app's appearance, so its bar is too.
+            .environment(\.colorScheme, .light)
+        }
+    }
+
+    /// A WKWebView showing `html` and reporting its body's height. Off the network's cookies: each page gets a store of
+    /// its own that goes with it.
+    private struct PageWeb: UIViewRepresentable {
+        let html: String
+        let interactive: Bool
+        let resized: (CGFloat) -> Void
+
+        func makeCoordinator() -> Coordinator { Coordinator() }
+
+        func makeUIView(context: Context) -> WKWebView {
+            let config = WKWebViewConfiguration()
+            config.websiteDataStore = .nonPersistent()
+            let scripts = config.userContentController
+            scripts.addUserScript(WKUserScript(source: PageScript.viewport, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+            scripts.addUserScript(WKUserScript(source: PageScript.height, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+            if !interactive {
+                scripts.addUserScript(WKUserScript(source: PageScript.still, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+            }
+            scripts.add(WeakHandler(context.coordinator), name: "height")
+            let view = WKWebView(frame: .zero, configuration: config)
+            view.navigationDelegate = context.coordinator
+            view.isOpaque = false
+            view.backgroundColor = .clear
+            view.scrollView.isScrollEnabled = interactive
+            view.isUserInteractionEnabled = interactive
+            context.coordinator.resized = resized
+            context.coordinator.shown = html
+            view.loadHTMLString(html, baseURL: nil)
+            return view
+        }
+
+        func updateUIView(_ view: WKWebView, context: Context) {
+            context.coordinator.resized = resized
+            guard context.coordinator.shown != html else { return }
+            context.coordinator.shown = html
+            view.loadHTMLString(html, baseURL: nil)
+        }
+
+        static func dismantleUIView(_ view: WKWebView, coordinator: Coordinator) {
+            view.configuration.userContentController.removeScriptMessageHandler(forName: "height")
+        }
+
+        @MainActor
+        final class Coordinator: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
+            var resized: (CGFloat) -> Void = { _ in }
+            var shown = ""
+
+            func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+                if let h = message.body as? Double, h.isFinite, h >= 0 { resized(CGFloat(h)) }
+            }
+
+            /// Only the page itself loads in its frame: a link opens in Safari, and a script sending it elsewhere is stopped.
+            func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
+                guard action.targetFrame?.isMainFrame ?? true, let url = action.request.url, url.absoluteString != "about:blank" else { return .allow }
+                if action.navigationType == .linkActivated { await UIApplication.shared.open(url) }
+                return .cancel
+            }
+        }
+
+        /// Holds the coordinator weakly: the content controller keeps its handlers, which would keep the view alive.
+        @MainActor
+        final class WeakHandler: NSObject, WKScriptMessageHandler {
+            weak var target: Coordinator?
+            init(_ target: Coordinator) { self.target = target }
+
+            func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+                target?.userContentController(controller, didReceive: message)
+            }
+        }
+    }
+#endif
+
+/// The scripts a page runs in the chat.
+enum PageScript {
+    /// Reports the body's height, margins included, each time it changes. Not `scrollHeight`, which never drops below
+    /// the viewport's height. A body that grew just as much as the viewport did is sized by it (`100vh`), and reporting
+    /// that would grow its frame, the viewport and the body again without end.
+    static let height = """
+        (() => {
+            let last = -1, viewport = innerHeight;
+            const post = () => {
+                const body = document.body;
+                if (!body) return;
+                const style = getComputedStyle(body);
+                const height = Math.ceil(body.getBoundingClientRect().height + parseFloat(style.marginTop) + parseFloat(style.marginBottom));
+                const tracks = last >= 0 && height - last === innerHeight - viewport && height >= innerHeight;
+                if (height !== last && !tracks) {
+                    last = height;
+                    viewport = innerHeight;
+                    webkit.messageHandlers.height.postMessage(height);
+                }
+            };
+            addEventListener('DOMContentLoaded', () => {
+                post();
+                new ResizeObserver(post).observe(document.body);
+            });
+            addEventListener('load', post);
+        })();
+        """
+
+    /// Lays a page out at the phone's width, not a desktop's 980 points scaled down, from before its first layout: one
+    /// measured at 980 first reports a height its frame then can't drop back from. A page's own viewport comes later
+    /// and wins.
+    static let viewport = """
+        const meta = document.createElement('meta');
+        meta.name = 'viewport';
+        meta.content = 'width=device-width, initial-scale=1';
+        document.documentElement.appendChild(meta);
+        """
+
+    /// Hides the scrollbar of a page taller than its frame in the reply, which can't be scrolled there.
+    static let still = "document.documentElement.style.overflow = 'hidden';"
+}
+
+/// The most of a page's file the phone reads.
+enum PageText {
+    static let max = 2 << 20
+}

@@ -399,7 +399,8 @@ pub(crate) trait Gallery: Sized + 'static {
                 .with_animation(
                     ElementId::NamedInteger("pr-lb-image".into(), turns as u64),
                     Animation::new(FADE).with_easing(ui::ease::css_ease()),
-                    move |d, t| d.opacity(if turns == 0 { 1. } else { t }),
+                    // With no thumbnail to grow from or shrink into, the image fades with the backdrop instead of popping.
+                    move |d, t| d.opacity(if turns == 0 { 1. } else { t } * if thumb.is_none() { fade } else { 1. }),
                 )
                 .into_any_element(),
             _ => div()

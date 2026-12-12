@@ -22,11 +22,20 @@ enum RowContent: Hashable, Sendable {
     case tasks([Todo])
     case text(TextContent)
     case question(String)
+    case page(PageContent)
     case compacted(auto: Bool)
     case end(EndContent)
     case live(LiveContent)
     case working
     case pending(PendingContent)
+}
+
+/// A page `html_render` showed: its document when the agent passed one, else the file it names.
+struct PageContent: Hashable, Sendable {
+    var id: String
+    var title: String
+    var html: String
+    var path: String
 }
 
 struct PromptContent: Hashable, Sendable {
@@ -203,6 +212,9 @@ struct RowBuilder {
         case .question(let turn, let block):
             guard let call = t.turns[turn].blocks[block].call else { return .hidden }
             return .question(questionValue(call))
+        case .page(let turn, let block):
+            guard let call = t.turns[turn].blocks[block].call, case .page(let title, let html, let path) = call.kind else { return .hidden }
+            return .page(PageContent(id: call.id, title: title, html: html, path: path))
         case .compacted(let turn, let block):
             guard case .compacted(_, let auto) = t.turns[turn].blocks[block] else { return .hidden }
             return .compacted(auto: auto)

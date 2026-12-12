@@ -1,13 +1,24 @@
-import DesignSystem
 import Foundation
 import ImageIO
 import SwiftUI
 
 /// An image decoded off the main actor, fit to the screen; pinch or double-tap to zoom, drag to pan while zoomed.
 @MainActor
-struct ZoomableImage: View {
-    let data: Data
+public struct ZoomableImage: View {
+    let data: Data?
     let name: String
+
+    public init(data: Data, name: String) {
+        self.data = data
+        self.name = name
+    }
+
+    /// An image already decoded.
+    public init(image: CGImage, name: String) {
+        self.data = nil
+        self.name = name
+        _image = State(initialValue: image)
+    }
 
     @State private var image: CGImage?
     @State private var failed = false
@@ -16,11 +27,11 @@ struct ZoomableImage: View {
     @State private var offset: CGSize = .zero
     @State private var dragged: CGSize = .zero
 
-    nonisolated static let maxScale: CGFloat = 6
+    nonisolated public static let maxScale: CGFloat = 6
     /// The longest side decoded; bigger images are downsampled so a 20 MB photo doesn't take 300 MB.
-    nonisolated static let maxPixels = 4096
+    nonisolated public static let maxPixels = 4096
 
-    var body: some View {
+    public var body: some View {
         GeometryReader { geo in
             Group {
                 if let image {
@@ -43,7 +54,7 @@ struct ZoomableImage: View {
         }
         .clipped()
         .task(id: data) {
-            let data = data
+            guard let data else { return }
             let decoded = await Task.detached(priority: .userInitiated) { Self.decode(data, maxPixels: Self.maxPixels) }.value
             image = decoded
             failed = decoded == nil
@@ -89,10 +100,10 @@ struct ZoomableImage: View {
         }
     }
 
-    nonisolated static func clamp(_ scale: CGFloat) -> CGFloat { min(max(scale, 0.8), maxScale) }
+    nonisolated public static func clamp(_ scale: CGFloat) -> CGFloat { min(max(scale, 0.8), maxScale) }
 
     /// The image, at most `maxPixels` on its longest side, decoded now rather than on first draw.
-    nonisolated static func decode(_ data: Data, maxPixels: Int) -> CGImage? {
+    nonisolated public static func decode(_ data: Data, maxPixels: Int) -> CGImage? {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
         let options: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
