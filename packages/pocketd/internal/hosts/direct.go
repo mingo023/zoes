@@ -3,7 +3,6 @@ package hosts
 import (
 	"context"
 	"errors"
-	"os"
 	"os/exec"
 	"strconv"
 	"strings"
@@ -22,6 +21,8 @@ func (m *Manager) DirectDestination(ctx context.Context, id string) (*proto.Dire
 		return nil, errors.New("Direct links need an SSH host")
 	}
 	args := []string{"-G"}
+	known := m.paths.KnownHosts(id)
+	args = append(args, knownHostsOption(known)...)
 	args = append(args, destination(host, "")...)
 	cmd := exec.CommandContext(ctx, "ssh", args...)
 	cmd.Env = m.env()
@@ -30,6 +31,8 @@ func (m *Manager) DirectDestination(ctx context.Context, id string) (*proto.Dire
 		return nil, err
 	}
 	d := &proto.DirectDestination{}
+	files := []string{known}
+	alias := ""
 	for _, line := range strings.Split(string(out), "\n") {
 		key, value, ok := strings.Cut(line, " ")
 		if !ok {
@@ -45,21 +48,46 @@ func (m *Manager) DirectDestination(ctx context.Context, id string) (*proto.Dire
 			}
 		case "user":
 			d.User = value
+		case "hostkeyalias":
+			alias = value
+		case "userknownhostsfile":
+			files = append(files, strings.TrimPrefix(value, known+" "))
+		case "globalknownhostsfile":
+			files = append(files, strings.Fields(value)...)
 		case "proxycommand", "proxyjump":
 			if value != "none" {
 				return nil, errors.New("A direct link needs an address reachable without this Mac's SSH proxy")
 			}
 		}
 	}
-	data, err := os.ReadFile(m.paths.KnownHosts(id))
-	if err != nil {
-		return nil, err
+	lookup := alias
+	if lookup == "" {
+		lookup = d.Address
+		if d.Port != 22 {
+			lookup = "[" + lookup + "]:" + strconv.Itoa(d.Port)
+		}
 	}
-	// This file belongs to one host and was pinned by its existing owner connection.
-	for _, line := range strings.Split(string(data), "\n") {
-		f := strings.Fields(line)
-		if len(f) >= 3 && !strings.HasPrefix(f[0], "#") && !strings.HasPrefix(f[0], "@") {
-			d.HostKey = f[1] + " " + f[2]
+	var keys []string
+	revoked := map[string]bool{}
+	for _, file := range files {
+		cmd := exec.CommandContext(ctx, "ssh-keygen", "-F", lookup, "-f", file)
+		cmd.Env = m.env()
+		data, err := cmd.Output()
+		if err != nil {
+			continue
+		}
+		for _, line := range strings.Split(string(data), "\n") {
+			f := strings.Fields(line)
+			if len(f) >= 4 && f[0] == "@revoked" {
+				revoked[f[2]+" "+f[3]] = true
+			} else if len(f) >= 3 && !strings.HasPrefix(f[0], "#") && !strings.HasPrefix(f[0], "@") {
+				keys = append(keys, f[1]+" "+f[2])
+			}
+		}
+	}
+	for _, key := range keys {
+		if !revoked[key] {
+			d.HostKey = key
 			break
 		}
 	}

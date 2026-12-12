@@ -38,7 +38,8 @@ func (h *Host) linkAccess(ctx context.Context, link hostlink.Record, caller, pro
 	if h.Policy == nil {
 		return "", errors.New("Machine policy isn't available")
 	}
-	return h.Policy.Authorize(ctx, proto.MachineRequest{MachineID: link.SourceID, MachineName: cmp.Or(link.TargetName, link.TargetID), Action: "run", Title: title, ProjectID: "link:" + link.ID + ":" + project, ProjectName: path.Base(project), Access: access, Worktree: true}, "link:"+link.ID+":"+caller)
+	projects := h.Projects.Load()
+	return h.Policy.Authorize(ctx, proto.MachineRequest{MachineID: link.SourceID, MachineName: cmp.Or(link.TargetName, link.TargetID), Action: "run", Title: title, ProjectID: projects.Repos[project].ID, ProjectName: projects.Name(project), Access: access, Worktree: true}, "link:"+link.ID+":"+caller)
 }
 
 func (h *Host) LinkTask(ctx context.Context, link hostlink.Record, r hostlink.Request) (hostlink.Reply, error) {
@@ -89,7 +90,8 @@ func (h *Host) LinkTask(ctx context.Context, link hostlink.Record, r hostlink.Re
 			return hostlink.Reply{}, err
 		}
 		if len(pack.Bundle) > sessionmove.LargeTaskBundle {
-			access, err = h.Policy.Authorize(ctx, proto.MachineRequest{MachineID: link.SourceID, MachineName: cmp.Or(link.TargetName, link.TargetID), Action: "send", Title: r.Task.Title, ProjectID: "link:" + link.ID + ":" + project, ProjectName: path.Base(project), Access: access, Worktree: true, Bytes: int64(len(pack.Bundle)), Files: pack.Files}, "link:"+link.ID+":"+r.Task.Caller)
+			projects := h.Projects.Load()
+			access, err = h.Policy.Authorize(ctx, proto.MachineRequest{MachineID: link.SourceID, MachineName: cmp.Or(link.TargetName, link.TargetID), Action: "send", Title: r.Task.Title, ProjectID: projects.Repos[project].ID, ProjectName: projects.Name(project), Access: access, Worktree: true, Bytes: int64(len(pack.Bundle)), Files: pack.Files}, "link:"+link.ID+":"+r.Task.Caller)
 			if err != nil {
 				return hostlink.Reply{}, err
 			}
@@ -270,6 +272,13 @@ func (h *Host) launchLinkedTask(ctx context.Context, p orch.LaunchPayload) (map[
 		return nil, err
 	}
 	request := hostlink.Request{Verb: "start", TaskID: p.TaskID, Access: source.Summary.Access, Task: &proto.TaskRequest{Caller: p.Parent, ProjectID: cmp.Or(p.HostProject, source.Summary.Project, path.Base(source.Project)), Agent: p.Agent, Model: p.Model, Effort: p.Effort, Title: p.Title, Brief: p.Prompt}}
+	defer func() {
+		if ctx.Err() != nil {
+			stop, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+			defer cancel()
+			_, _ = h.Links.Call(stop, link, hostlink.Request{Verb: "cancel", TaskID: p.TaskID})
+		}
+	}()
 	ready, err := h.Links.Call(ctx, link, request)
 	if err != nil {
 		return nil, err
@@ -295,13 +304,7 @@ func (h *Host) launchLinkedTask(ctx context.Context, p orch.LaunchPayload) (map[
 			return nil, err
 		}
 	}
-	defer func() {
-		if ctx.Err() != nil {
-			stop, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-			defer cancel()
-			_, _ = h.Links.Call(stop, link, hostlink.Request{Verb: "cancel", TaskID: p.TaskID})
-		}
-	}()
+
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
 	for !ready.Done {
