@@ -131,7 +131,7 @@ impl Desktop {
 
     /// `covers_pages` without the "…" menu, which hides only the pages it overlaps.
     fn covers_pages_but_more(&self, cx: &App) -> bool {
-        self.overlay.is_some_and(|o| o != Overlay::More)
+        self.overlay.as_ref().is_some_and(|o| *o != Overlay::More)
             || self.host_finder.read(cx).is_open()
             || self.menu_open(cx)
             || self.sidebar.read(cx).menu_at.is_some()

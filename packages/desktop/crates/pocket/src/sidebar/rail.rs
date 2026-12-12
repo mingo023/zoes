@@ -67,7 +67,8 @@ pub(crate) struct RailFrame {
     pub(crate) rule: bool,
     pub(crate) spaces: Entity<Switcher>,
     pub(crate) screen: Screen,
-    pub(crate) pages: Vec<(&'static str, &'static str, Screen)>,
+    /// Each page's name, icon and screen, and whether its button carries the amber dot (Bots: a bot needs you).
+    pub(crate) pages: Vec<(&'static str, &'static str, Screen, bool)>,
     /// The sidebar toggle in the title bar's stretch above the rail, where no traffic lights hold it.
     pub(crate) toggle: Option<RailToggle>,
 }
@@ -95,8 +96,9 @@ impl Render for Rail {
         let pages: Vec<_> = f
             .pages
             .iter()
-            .map(|&(name, icon, screen)| {
+            .map(|&(name, icon, screen, needs_you)| {
                 tipped(nav_button(SharedString::from(format!("nav-{}", name.to_lowercase())), icon, f.screen == screen), name)
+                    .when(needs_you, |d| d.relative().child(ui::dot(7., WAITING).absolute().top(px(4.)).right(px(4.))))
                     .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(RailEvent::Page(screen))))
             })
             .collect();
@@ -152,13 +154,14 @@ impl Render for Rail {
 impl Desktop {
     pub(crate) fn sync_rail(&self, cx: &mut Context<Self>) {
         let (order, current) = (self.space_order(), self.space());
+        let needs_you = self.bots_waiting() > 0;
         let frame = RailFrame {
             washed: self.wash().is_some(),
             unwashing: self.unwashing(cx),
             rule: rail_rule(HAS_LIGHTS, self.sidebar.read(cx).drawer.open),
             spaces: self.rail_spaces(&order, &current, cx),
             screen: self.screen,
-            pages: pages::offered(&self.agents).map(|p| (p.name, p.icon, p.screen)).collect(),
+            pages: pages::offered(&self.agents).map(|p| (p.name, p.icon, p.screen, p.screen == Screen::Bots && needs_you)).collect(),
             toggle: rail_toggle(HAS_LIGHTS, self.layout),
         };
         self.sidebar.read(cx).rail.clone().update(cx, |r, cx| r.set(frame, cx));

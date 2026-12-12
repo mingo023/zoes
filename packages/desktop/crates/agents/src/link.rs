@@ -1,5 +1,5 @@
 use crate::caps::{CAPS, CLOUD_CAP, DELIVERY_CAP, PORTS_CAP};
-use crate::event::{Frame, automation_event, board_event, delegation_event, host_event, launch_event, names_event, registry_event, team_event};
+use crate::event::{Frame, automation_event, board_event, delegation_event, host_event, launch_event, names_event, registry_event};
 use crate::ids::PAIR;
 use crate::linklog::LinkLog;
 use crate::resend::{Resend, is_prompt};
@@ -247,7 +247,7 @@ pub(crate) fn serve<S: Socket>(
             .or_else(|| names_event(&f))
             .or_else(|| automation_event(&f))
             .or_else(|| board_event(&f))
-            .or_else(|| team_event(&f))
+            .or_else(|| crate::bots::decode(&f.kind, &raw))
             .or_else(|| registry_event(&f, &raw))
             .or_else(|| crate::worktrees::decode(&f.kind, &raw))
             .or_else(|| crate::ports::decode(&f.kind, &raw))
@@ -462,7 +462,7 @@ mod tests {
 
         assert_eq!(
             read(&mut ws),
-            json!({"type": "hello", "id": "h", "clientId": "desktop", "protocolVersion": 3, "caps": ["pair.v1", "scopes.v1", "summary.v2", "host.v1", "open.v1", "names.v1", "retitle.v1", "automations.v1", "board.v1", "board-run.v1", "board-comments.v1", "board-comment-files.v1", "board-comment-files.v2", "board-pick.v1", "board-labels.v1", "locals.v1", "fork.v1", "accounts.v1", "subagents.v1", "settings.v1", "commands.v1", "access.v1", "skills.v1", "orchestrator.v1", "hosts.v1", "registry.v2", "workspace.v1", "worktrees.v1", "delivery.v1", "bots.v1", "remote-control-state.v1", "ports.v1", "cloud.v1"]})
+            json!({"type": "hello", "id": "h", "clientId": "desktop", "protocolVersion": 3, "caps": ["pair.v1", "scopes.v1", "summary.v2", "host.v1", "open.v1", "names.v1", "retitle.v1", "automations.v1", "board.v1", "board-run.v1", "board-comments.v1", "board-comment-files.v1", "board-comment-files.v2", "board-pick.v1", "board-labels.v1", "locals.v1", "fork.v1", "accounts.v1", "subagents.v1", "settings.v1", "commands.v1", "access.v1", "skills.v1", "orchestrator.v1", "hosts.v1", "registry.v2", "workspace.v1", "worktrees.v1", "delivery.v1", "bots.v2", "remote-control-state.v1", "ports.v1", "cloud.v1"]})
         );
         out.view(&["a1".into()]);
         assert_eq!(read(&mut ws), json!({"type": "agent.view", "id": "view", "agentIds": ["a1"]}));

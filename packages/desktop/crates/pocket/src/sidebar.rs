@@ -15,7 +15,7 @@ pub(crate) mod sessions;
 mod tree_card;
 
 use crate::desktop::Desktop;
-use crate::desktop::chrome::{Column, HAS_LIGHTS, Layout, Overlay, RAIL, RowMenu, Screen, id, lights_drawn_in_lead, state};
+use crate::desktop::chrome::{Column, HAS_LIGHTS, HEADER, Layout, Overlay, RAIL, RowMenu, Screen, id, lights_drawn_in_lead, state};
 use crate::desktop::project::Placement;
 use crate::git_ui::pull_requests;
 use crate::glide::Glide;
@@ -38,7 +38,7 @@ use crate::spaces::theme_card::ThemeCard;
 use crate::status::{self, Card};
 use crate::util::{ago_long, basename, now_ms};
 use agents::Agents;
-use aside::{AsideFrame, CardFrame, RowMark, SidebarEvent, Tools, TreeFrame};
+use aside::{AsideFrame, Body, CardFrame, RowMark, SidebarEvent, Tools, TreeFrame};
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -47,6 +47,11 @@ use std::collections::HashMap;
 use std::time::{Duration, Instant};
 use store::sections::Sort;
 use theme::*;
+
+/// Whether `cards` hold a Bot's session, which marks its checkout's row with the bot icon.
+fn holds_bot(cards: &[Card]) -> bool {
+    cards.iter().any(|c| !c.bot.is_empty())
+}
 
 fn rolled_state(cards: &[Card]) -> Option<ui::State> {
     rolled(cards).map(|(s, _)| s)
@@ -451,12 +456,27 @@ impl Desktop {
     pub(crate) fn lead(&self, window: &Window, cx: &mut Context<Self>) -> Div {
         let (at, wide) = (self.sidebar.read(cx).lead.at(), self.aside_width());
         let out = at > 0.;
+        // Bots on a bots.v2 pocketd swaps the Projects sidebar for the bot list; the rail and the sidebar's stretch of the
+        // title bar stay.
+        let listed = self.bots_listed();
         if out {
             self.sync_rail(cx);
-            self.sync_aside(cx);
+            if listed {
+                self.sync_aside_head(cx);
+                self.sync_bot_list(cx);
+            } else {
+                self.sync_aside(cx);
+            }
         }
         let rail = div().flex_none().h_full().child(region::cached(&self.sidebar.read(cx).rail, region::column(RAIL)));
-        let side = div().flex_none().h_full().child(region::cached(&self.sidebar, region::column(wide)));
+        let column = if listed {
+            let head = region::cached(&self.sidebar, StyleRefinement::default().w(px(wide)).flex_none().h(px(HEADER)));
+            let list = region::cached(&self.bot_screens.list, StyleRefinement::default().w(px(wide)).flex_1().min_h_0());
+            div().w(px(wide)).h_full().flex().flex_col().child(head).child(list).into_any_element()
+        } else {
+            region::cached(&self.sidebar, region::column(wide))
+        };
+        let side = div().flex_none().h_full().child(column);
         div()
             .relative()
             .flex()
@@ -483,11 +503,20 @@ impl Desktop {
         let space = self.space();
         self.space_header_set(&space, cx);
         self.projects_header(cx);
-        let frame = self.placed(cx, |cx| self.aside_frame(&space, cx));
+        let frame = self.placed(cx, |cx| self.aside_frame(&space, false, cx));
         self.sidebar.update(cx, |s, cx| s.set_frame(frame, cx));
     }
 
-    fn aside_frame(&self, space: &Space, cx: &mut Context<Self>) -> AsideFrame {
+    /// Hands the sidebar only what its stretch of the title bar shows, drawn over the bot list.
+    fn sync_aside_head(&self, cx: &mut Context<Self>) {
+        let space = self.space();
+        self.space_header_set(&space, cx);
+        let frame = self.placed(cx, |cx| self.aside_frame(&space, true, cx));
+        self.sidebar.update(cx, |s, cx| s.set_frame(frame, cx));
+    }
+
+    /// `head_only` leaves out the lists, which the title bar's stretch doesn't show.
+    fn aside_frame(&self, space: &Space, head_only: bool, cx: &mut Context<Self>) -> AsideFrame {
         let reduce_motion = cx.reduce_motion();
         let locked = self.locked_space().is_some();
         // A locked header hides the filter field, so its query mustn't keep filtering.
@@ -499,9 +528,9 @@ impl Desktop {
             seam: self.overlay.is_none(),
             washed: self.wash().is_some(),
             reduce_motion,
-            scratch: self.scratch_frame(&query, space, cx),
+            scratch: if head_only { None } else { self.scratch_frame(&query, space, cx) },
             locked,
-            body: self.body_frame(&query, space, cx),
+            body: if head_only { Body::Empty(None) } else { self.body_frame(&query, space, cx) },
             slide: self.spaces.sliding(Instant::now()).filter(|_| !reduce_motion && !self.capturing),
             unwashing: self.unwashing(cx),
             collapse: title.toggle,
@@ -515,6 +544,7 @@ impl Desktop {
             update: self.updates.update.clone(),
             star: self.star.read(cx).visible().then(|| self.star.clone()),
             menu: self.row_menu.as_ref().filter(|m| !matches!(m, RowMenu::Session(_))).and(self.menu_frame(cx)),
+            head_only,
         }
     }
 
@@ -541,7 +571,11 @@ impl Desktop {
             project: p.to_string(),
             key: key.to_string(),
             was: row_was(&self.renames, key, &label),
-            card: hovered.then(|| CardFrame { pr: self.prs.get(key).filter(|_| shows_pr).cloned(), when: when() }),
+            card: hovered.then(|| CardFrame {
+                pr: self.prs.get(key).filter(|_| shows_pr).cloned(),
+                when: when(),
+                ticket: crate::bots::origin::tree_ticket_line(&self.agents, key),
+            }),
             label,
             tip: row.tip.clone(),
             kind: row.kind,
@@ -552,6 +586,7 @@ impl Desktop {
             mark,
             pr,
             diff: None,
+            bot: false,
             lit,
             renames,
             menus,
@@ -559,7 +594,8 @@ impl Desktop {
         match row.kind {
             Kind::Worktree => {
                 let (failed, setting) = (self.creates.read(cx).failed(key), setting_up(setups, key));
-                let state = self.calm(p, rolled_state(&self.tree_cards(p, key, cx)).filter(|_| !failed && !setting));
+                let cards = self.tree_cards(p, key, cx);
+                let state = self.calm(p, rolled_state(&cards).filter(|_| !failed && !setting));
                 let mark = if failed {
                     RowMark::Failed
                 } else if setting {
@@ -568,18 +604,21 @@ impl Desktop {
                     RowMark::Status
                 };
                 let diff = self.repos.get(key).filter(|r| !r.files.is_empty()).map(|r| r.totals);
-                TreeFrame { diff, sub, ..base(row.label.clone(), state, mark, self.pr_mark(key), self.agents.names_offered(), true, true) }
+                let bot = holds_bot(&cards);
+                TreeFrame { diff, sub, bot, ..base(row.label.clone(), state, mark, self.pr_mark(key), self.agents.names_offered(), true, true) }
             }
             Kind::Own | Kind::Local => {
                 let own = row.kind == Kind::Own;
                 let renames = self.agents.renames_offered(key);
                 let pins = self.store.projects.iter().any(|k| k == p);
-                let state = self.calm(p, rolled_state(&self.tree_cards(p, key, cx)));
+                let cards = self.tree_cards(p, key, cx);
+                let state = self.calm(p, rolled_state(&cards));
                 let (label, sub) = match sub {
                     Some(project) if own => (project, Some(self.local_name(key))),
                     sub => (self.local_name(key), sub),
                 };
-                TreeFrame { sub, ..base(label, state, RowMark::Status, self.pr_mark(key).filter(|_| own), renames, pins || renames, own) }
+                let bot = holds_bot(&cards);
+                TreeFrame { sub, bot, ..base(label, state, RowMark::Status, self.pr_mark(key).filter(|_| own), renames, pins || renames, own) }
             }
         }
     }
@@ -714,5 +753,16 @@ mod tests {
             sweep_base(Some(ui::State::Working), false, true),
         ];
         assert_eq!(got, [Some(theme::TEXT_BODY), Some(theme::TEXT), None, None, None]);
+    }
+
+    #[test]
+    fn a_checkout_is_marked_when_a_bot_session_runs_in_it() {
+        let card = |bot: serde_json::Value| {
+            let s: agents::Summary = serde_json::from_value(serde_json::json!({"id": "a1", "bot": bot})).unwrap();
+            crate::status::card(&s, "/repo")
+        };
+        assert!(super::holds_bot(&[card(serde_json::json!({"role": "dev", "name": "Dev"}))]));
+        assert!(!super::holds_bot(&[card(serde_json::Value::Null)]));
+        assert!(!super::holds_bot(&[]));
     }
 }

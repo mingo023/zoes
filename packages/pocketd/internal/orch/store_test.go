@@ -144,6 +144,12 @@ func TestAStoreFromBeforeFindsARewrittenItemOnce(t *testing.T) {
 		`DELETE FROM schema_version WHERE version > 5`,
 		`ALTER TABLE sessions DROP COLUMN recap`,
 		`ALTER TABLE delegations DROP COLUMN bot`,
+		`ALTER TABLE delegations DROP COLUMN bot_id`,
+		`ALTER TABLE delegations DROP COLUMN depth`,
+		`ALTER TABLE delegations DROP COLUMN pr_repo`,
+		`ALTER TABLE delegations DROP COLUMN pr_number`,
+		`DROP INDEX sessions_bot`,
+		`ALTER TABLE sessions DROP COLUMN bot_id`,
 		`INSERT INTO items (session_id, item_id, seq, epoch, kind, text, body, ts) VALUES ('a', 'i1', 1, 1, 'user', 'first draft', '{}', 1), ('a', 'i2', 2, 1, 'user', 'other words', '{}', 2)`,
 		`INSERT INTO items_fts (rowid, session_id, item_id, text) VALUES (2, 'a', 'i1', 'first draft'), (1, 'a', 'i2', 'other words')`,
 	)
@@ -203,6 +209,12 @@ func TestAStoreFromBeforeKeepsTheNewestSearchRowOfAnItemWrittenTwice(t *testing.
 		`DELETE FROM schema_version WHERE version > 5`,
 		`ALTER TABLE sessions DROP COLUMN recap`,
 		`ALTER TABLE delegations DROP COLUMN bot`,
+		`ALTER TABLE delegations DROP COLUMN bot_id`,
+		`ALTER TABLE delegations DROP COLUMN depth`,
+		`ALTER TABLE delegations DROP COLUMN pr_repo`,
+		`ALTER TABLE delegations DROP COLUMN pr_number`,
+		`DROP INDEX sessions_bot`,
+		`ALTER TABLE sessions DROP COLUMN bot_id`,
 		`INSERT INTO items (session_id, item_id, seq, epoch, kind, text, body, ts) VALUES ('a', 'i1', 1, 1, 'user', 'newer', '{}', 1)`,
 		`INSERT INTO items_fts (rowid, session_id, item_id, text) VALUES (1, 'a', 'i1', 'older'), (2, 'a', 'i1', 'newer')`,
 	)
@@ -211,5 +223,34 @@ func TestAStoreFromBeforeKeepsTheNewestSearchRowOfAnItemWrittenTwice(t *testing.
 	}
 	if n := countRows(s, `SELECT COUNT(*) FROM items_fts WHERE items_fts MATCH 'newer'`); n != 1 {
 		t.Fatalf("newer finds %d", n)
+	}
+}
+
+func TestPruneKeepsABotsHomeChatUntilTheBotIsDeleted(t *testing.T) {
+	s := openTest(t)
+	now := time.Now()
+	old := now.Add(-ClosedKept - time.Hour).UnixMilli()
+	execAll(t, s,
+		`INSERT INTO sessions (id, created_at, closed_at) VALUES ('home', 1, `+itoa(old)+`)`,
+		`INSERT INTO items (session_id, item_id, seq, epoch, kind, body, ts) VALUES ('home', 'i1', 1, 1, 'user', '{}', 1)`,
+	)
+	if err := s.MarkHome("home", "bot_a", 1); err != nil {
+		t.Fatal(err)
+	}
+	kept := func() int { return countRows(s, `SELECT COUNT(*) FROM items WHERE session_id = 'home'`) }
+	if err := s.Prune(now); err != nil {
+		t.Fatal(err)
+	}
+	if kept() != 1 {
+		t.Fatal("a bot's Home chat was dropped")
+	}
+	if err := s.ForgetBot("bot_a"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Prune(now); err != nil {
+		t.Fatal(err)
+	}
+	if kept() != 0 {
+		t.Fatal("a deleted bot's chat was kept past retention")
 	}
 }

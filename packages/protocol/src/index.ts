@@ -17,4 +17,4 @@ export * from "./gh.js";
 export * from "./fs.js";
 export * from "./push.js";
 export * from "./registry.js";
-export * from "./teams.js";
+export * from "./bots.js";

@@ -101,6 +101,11 @@ impl PullRequests {
     }
 
     /// Every worktree's PR, with its worktree.
+    /// Every PR held, shared.
+    pub(crate) fn handles(&self) -> impl Iterator<Item = Arc<Pr>> + '_ {
+        self.by_tree.values().filter_map(|(_, pr)| pr.clone())
+    }
+
     pub(crate) fn all(&self) -> impl Iterator<Item = (&str, &Pr)> {
         self.by_tree.iter().filter_map(|(tree, (_, pr))| Some((tree.as_str(), pr.as_deref()?)))
     }

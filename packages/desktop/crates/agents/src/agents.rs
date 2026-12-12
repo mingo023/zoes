@@ -3,6 +3,7 @@
 mod golden;
 
 pub mod automations;
+pub mod bots;
 pub mod catalogs;
 pub mod cloud;
 pub mod delegations;
@@ -13,7 +14,6 @@ pub mod ports;
 pub mod providers;
 pub mod queue;
 pub mod registry;
-pub mod teams;
 pub mod tickets;
 pub mod updates;
 pub mod worktrees;
@@ -34,7 +34,7 @@ mod timelines;
 pub use ask::{Choice, Permission, Question};
 pub use event::{Event, Host, OUTDATED, coalesce};
 pub use ids::request_id;
-pub use items::{Call, Detail, DiffLine, FileDiff, Item};
+pub use items::{Call, DeliveredPr, Detail, DiffLine, FileDiff, Item};
 pub use link::{Peer, connect, connect_with};
 pub use linklog::LinkLog;
 pub use offered::{Command, McpAction, McpServer, McpStatus};
@@ -44,7 +44,7 @@ pub use summary::{Bot, Goal, GoalStatus, ListedModel, ModelSetting, Recap, Summa
 
 use automations::Automations;
 use caps::{
-    ACCESS_CAP, AUTOMATIONS_CAP, BOARD_CAP, BOTS_CAP, CLOUD_CAP, FORK_CAP, HOSTS_CAP, LOCALS_CAP, NAMES_CAP, OPEN_CAP, ORCHESTRATOR_CAP, PAIR_CAP,
+    ACCESS_CAP, AUTOMATIONS_CAP, BOARD_CAP, BOTS_V2_CAP, CLOUD_CAP, FORK_CAP, HOSTS_CAP, LOCALS_CAP, NAMES_CAP, OPEN_CAP, ORCHESTRATOR_CAP, PAIR_CAP,
     REGISTRY_CAP, REMOTE_CONTROL_STATE_CAP, RETITLE_CAP, SETTINGS_CAP, WORKTREES_CAP,
 };
 use delegations::Delegations;
@@ -83,8 +83,8 @@ pub struct Agents {
     pub version: String,
     pub automations: Arc<Automations>,
     pub board: Arc<Board>,
-    /// This Mac's Software house teams, from its pocketd's `team.list`.
-    pub teams: Arc<Vec<teams::Team>>,
+    /// This Mac's generic bots, groups, drafts and templates, from its pocketd's bots.v2 lists.
+    pub bots: Arc<bots::Roster>,
     pub delegations: Delegations,
     pub queues: Queues,
     /// The pocketds that hold sessions' queues: this Mac's as "", a host's by its id.
@@ -99,11 +99,19 @@ pub struct Agents {
     pub projects: HashMap<String, Vec<worktrees::Tree>>,
     /// What listens under each pocketd's terminals, this Mac's as "" and a host's by its id, from its `ports.list`.
     pub ports: HashMap<String, Vec<ports::Port>>,
+    /// Stand-ins for the home chats on hosts that can't be reached or haven't listed them, so they still open and
+    /// take prompts. Kept out of `list`: they are no sessions.
+    pub away_homes: Vec<Summary>,
 }
 
 impl Agents {
     pub fn get(&self, id: &str) -> Option<&Summary> {
-        self.list.iter().find(|a| a.id == id)
+        self.away_homes.iter().chain(&self.list).find(|a| a.id == id)
+    }
+
+    /// Whether `id` is a bot's home chat standing in for one its host doesn't show now.
+    pub fn away(&self, id: &str) -> bool {
+        self.away_homes.iter().any(|a| a.id == id)
     }
 
     pub fn revision(&self, id: &str) -> u64 {
@@ -111,7 +119,7 @@ impl Agents {
     }
 
     pub fn in_terminal(&self, terminal: &str) -> Option<&Summary> {
-        self.list.iter().find(|a| a.terminal_id == terminal)
+        self.away_homes.iter().chain(&self.list).find(|a| a.terminal_id == terminal)
     }
 
     /// The sessions `roots` delegated to, and theirs in turn, all the way down; forks are the user's own and stay out.
@@ -165,6 +173,7 @@ impl Agents {
             }
         }
         let lineage = matches!(ev, Event::Agents(_) | Event::Agent(_) | Event::Delegations { .. } | Event::Delegated { .. });
+        let homes = matches!(ev, Event::Agents(_) | Event::Agent(_) | Event::BotList(_));
         match ev {
             Event::Agents(list) => {
                 list.iter().for_each(|a| self.drop_if_reset(a));
@@ -246,7 +255,20 @@ impl Agents {
                 self.automations = Arc::new(snapshot);
             }
             Event::Board { tickets, limit, labels } => self.board = Arc::new(Board { tickets, limit, labels }),
-            Event::Teams(teams) if source.is_none() => self.teams = Arc::new(teams),
+            Event::BotList(list) if source.is_none() => {
+                let roster = Arc::make_mut(&mut self.bots);
+                roster.bots = list;
+                roster.listed = true;
+            }
+            Event::DraftList(list) if source.is_none() => Arc::make_mut(&mut self.bots).drafts = list,
+            Event::GroupList(list) if source.is_none() => Arc::make_mut(&mut self.bots).groups = list,
+            Event::BotSkills { bot, skills } if source.is_none() => _ = Arc::make_mut(&mut self.bots).skills.insert(bot, skills),
+            Event::BotMemory { bot, memory } if source.is_none() => _ = Arc::make_mut(&mut self.bots).memory.insert(bot, memory),
+            Event::BotActivity { bot, entries } if source.is_none() => _ = Arc::make_mut(&mut self.bots).activity.insert(bot, entries.into()),
+            Event::BotFile { file, .. } if source.is_none() => {
+                _ = Arc::make_mut(&mut self.bots).files.insert((file.bot_id.clone(), file.path.clone()), file);
+            }
+            Event::BotTimeline { bot, chats, has_older } if source.is_none() => self.bot_page(bot, chats, has_older),
             Event::Delegations { agent, items } => self.delegations.replace(&agent, items),
             Event::Delegated { agent, delegation } => self.delegations.update(&agent, delegation),
             Event::Queue { agent, entries } => self.queues.replace(&agent, entries),
@@ -257,8 +279,17 @@ impl Agents {
             | Event::BoardPrepared { .. }
             | Event::BoardComments { .. }
             | Event::BoardCommentFile { .. }
-            | Event::Teams(_)
-            | Event::TeamError(_)
+            | Event::BotList(_)
+            | Event::GroupList(_)
+            | Event::DraftList(_)
+            | Event::BotSkills { .. }
+            | Event::BotMemory { .. }
+            | Event::BotActivity { .. }
+            | Event::BotFile { .. }
+            | Event::BotTimeline { .. }
+            | Event::BotAttachment { .. }
+            | Event::BotDone(_)
+            | Event::BotError(_)
             | Event::PromptFailed { .. }
             | Event::PromptState { .. }
             | Event::InterruptFailed { .. }
@@ -276,6 +307,75 @@ impl Agents {
         if lineage {
             self.adopt_children();
         }
+        if homes {
+            self.place_homes();
+        }
+    }
+
+    /// Gives each bot on a host the terminal of its home chat there, or of a stand-in for it.
+    fn place_homes(&mut self) {
+        let mut away = Vec::new();
+        let mut moved = Vec::new();
+        for (i, bot) in self.bots.bots.iter().enumerate().filter(|(_, b)| !b.host.is_empty()) {
+            let listed = self.list.iter().find(|a| a.id == bot.home_agent_id && !a.terminal_id.is_empty());
+            let terminal = match listed {
+                _ if bot.home_agent_id.is_empty() => String::new(),
+                Some(home) if bot.host_error.is_empty() => home.terminal_id.clone(),
+                _ => {
+                    let stand_in = Summary {
+                        status: "idle".into(),
+                        attached: true,
+                        chat_only: true,
+                        ..listed.cloned().unwrap_or_else(|| Summary {
+                            id: bot.home_agent_id.clone(),
+                            terminal_id: format!("{}/home-{}", bot.host, bot.id),
+                            title: bot.name.clone(),
+                            cwd: format!("//{}/", bot.host),
+                            provider: bot.harness().to_string(),
+                            ..Default::default()
+                        })
+                    };
+                    let terminal = stand_in.terminal_id.clone();
+                    away.push(stand_in);
+                    terminal
+                }
+            };
+            if terminal != bot.terminal_id {
+                moved.push((i, terminal));
+            }
+        }
+        self.away_homes = away;
+        if !moved.is_empty() {
+            let roster = Arc::make_mut(&mut self.bots);
+            for (i, terminal) in moved {
+                roster.bots[i].terminal_id = terminal;
+            }
+        }
+    }
+
+    /// A page of bot `bot`'s chat: what of its live home chat came joins that chat's timeline, the earlier chats its history.
+    fn bot_page(&mut self, bot: String, mut chats: Vec<bots::BotChat>, has_older: bool) {
+        let live = self.bots.bot(&bot).and_then(|b| self.in_terminal(&b.terminal_id).filter(|_| !b.terminal_id.is_empty())).map(|a| a.id.clone());
+        // This Mac mirrors a host's chats as the host wrote them, with that host's own child ids.
+        for chat in &mut chats {
+            if let Some((host, _)) = chat.agent_id.split_once('/') {
+                for child in chat.items.iter_mut().flat_map(|i| i.child_ids.iter_mut()).filter(|c| !c.contains('/')) {
+                    *child = format!("{host}/{child}");
+                }
+            }
+        }
+        if let Some(live) = live
+            && let Some(at) = chats.iter().position(|c| c.agent_id == live)
+        {
+            let mut items = chats.remove(at).items;
+            // The mirror can trail what the host itself sent.
+            if live.contains('/') {
+                let held: HashSet<&str> = self.timelines.get(&live).into_iter().flatten().map(|i| i.id.as_str()).collect();
+                items.retain(|i| !held.contains(i.id.as_str()));
+            }
+            self.upsert(live, items);
+        }
+        Arc::make_mut(&mut self.bots).history.entry(bot).or_default().prepend(chats, has_older);
     }
 
     /// A host launches a delegated session with no lineage, so only the delegation, by the child's tagged id, says whose child it is.
@@ -315,7 +415,7 @@ impl Agents {
 
     /// Drops the items held for `a` once pocketd started its timeline over, so the old conversation doesn't stay above the new one.
     fn drop_if_reset(&mut self, a: &Summary) {
-        if self.get(&a.id).is_some_and(|x| x.resets != a.resets) {
+        if self.list.iter().any(|x| x.id == a.id && x.resets != a.resets) {
             self.loaded.remove(&a.id);
             if self.timelines.remove(&a.id).is_some() {
                 *self.revisions.entry(a.id.clone()).or_default() += 1;
@@ -493,9 +593,9 @@ impl Agents {
         !self.caps.is_empty()
     }
 
-    /// pocketd keeps Software house teams and takes their messages.
-    pub fn bots_offered(&self) -> bool {
-        self.caps.iter().any(|c| c == BOTS_CAP)
+    /// pocketd keeps generic bots and groups (bots.v2) and takes their messages.
+    pub fn bots_v2_offered(&self) -> bool {
+        self.caps.iter().any(|c| c == BOTS_V2_CAP)
     }
 
     pub fn cloud_offered(&self) -> bool {
@@ -823,6 +923,45 @@ mod tests {
     }
 
     #[test]
+    fn a_home_chat_on_a_host_opens_whether_or_not_its_host_shows_it() {
+        let bot = |error: &str| bots::BotInfo {
+            id: "bot_ci".into(),
+            host: "devbox".into(),
+            home_agent_id: "devbox/a9".into(),
+            host_error: error.into(),
+            ..Default::default()
+        };
+        let mut a = Agents::default();
+        a.apply(Event::BotList(vec![bot("Couldn't reach devbox")]));
+        let terminal = a.bots.bots[0].terminal_id.clone();
+        assert_eq!(a.in_terminal(&terminal).map(|s| s.id.as_str()), Some("devbox/a9"));
+        assert!(a.away("devbox/a9") && a.list.is_empty(), "the stand-in is no session");
+
+        let home = Summary { id: "devbox/a9".into(), terminal_id: "devbox/t1".into(), status: "working".into(), ..Default::default() };
+        a.apply(Event::BotList(vec![bot("")]));
+        a.apply_from(Some("devbox"), Event::Agents(vec![home]));
+        assert_eq!((a.bots.bots[0].terminal_id.as_str(), a.away("devbox/a9")), ("devbox/t1", false));
+
+        a.apply(Event::BotList(vec![bot("Couldn't reach devbox")]));
+        assert_eq!(a.get("devbox/a9").map(|s| (s.terminal_id.as_str(), s.status.as_str())), Some(("devbox/t1", "idle")), "a turn it was on isn't waited for");
+    }
+
+    #[test]
+    fn this_macs_copy_of_a_hosts_home_chat_adds_only_what_the_host_hasnt_sent() {
+        let bot = bots::BotInfo { id: "bot_ci".into(), host: "devbox".into(), home_agent_id: "devbox/a9".into(), ..Default::default() };
+        let item = |id: &str, seq: i64, text: &str| Item { id: id.into(), seq, text: text.into(), ..Default::default() };
+        let mut a = Agents::default();
+        a.apply(Event::BotList(vec![bot]));
+        a.apply_from(Some("devbox"), Event::Items("devbox/a9".into(), vec![item("i2", 2, "done")]));
+        let mirror = vec![Item { child_ids: vec!["c1".into()], ..item("i1", 1, "asked") }, item("i2", 2, "running")];
+        let chat = bots::BotChat { agent_id: "devbox/a9".into(), started_at: 0, items: mirror };
+        a.apply(Event::BotTimeline { bot: "bot_ci".into(), chats: vec![chat], has_older: false });
+        let held = &a.timelines["devbox/a9"];
+        assert_eq!(held.iter().map(|i| i.text.as_str()).collect::<Vec<_>>(), ["asked", "done"]);
+        assert_eq!(held[0].child_ids, ["devbox/c1"]);
+    }
+
+    #[test]
     fn connecting_clears_the_host() {
         let mut a = Agents { host: Some(Host::default()), ..Default::default() };
         a.apply(Event::Connected { scopes: vec![], caps: vec![], version: String::new() });
@@ -886,15 +1025,19 @@ mod tests {
     }
 
     #[test]
-    fn bots_wait_for_pocketd_to_offer_them_and_only_this_macs_teams_count() {
-        let team = |id: &str| teams::Team { id: id.into(), ..Default::default() };
+    fn bots_v2_lists_wait_for_the_cap_and_only_this_macs_count() {
+        let bot = |id: &str| bots::BotInfo { id: id.into(), ..Default::default() };
         let mut a = Agents::default();
-        assert!(!a.bots_offered());
-        a.apply(Event::Connected { scopes: vec![], caps: vec!["bots.v1".into()], version: String::new() });
-        assert!(a.bots_offered());
-        a.apply(Event::Teams(vec![team("team-a")]));
-        a.apply_from(Some("devbox"), Event::Teams(vec![team("team-b")]));
-        assert_eq!(a.teams.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(), ["team-a"]);
+        assert!(!a.bots_v2_offered());
+        a.apply(Event::Connected { scopes: vec![], caps: vec!["bots.v2".into()], version: String::new() });
+        assert!(a.bots_v2_offered());
+        a.apply(Event::BotList(vec![bot("bot-a")]));
+        a.apply_from(Some("devbox"), Event::BotList(vec![bot("bot-b")]));
+        a.apply(Event::BotSkills { bot: "bot-a".into(), skills: vec![bots::Skill { name: "deploy".into(), ..Default::default() }] });
+        a.apply(Event::BotFile { request: "botreq-1".into(), file: bots::BotFile { bot_id: "bot-a".into(), path: "SOUL.md".into(), ..Default::default() } });
+        assert_eq!(a.bots.bots.iter().map(|b| b.id.as_str()).collect::<Vec<_>>(), ["bot-a"]);
+        assert_eq!(a.bots.skills["bot-a"][0].name, "deploy");
+        assert!(a.bots.files.contains_key(&("bot-a".to_string(), "SOUL.md".to_string())));
     }
 
     #[test]

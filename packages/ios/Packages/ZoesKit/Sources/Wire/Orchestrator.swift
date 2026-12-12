@@ -40,12 +40,15 @@ public struct Delegation: Codable, Hashable, Sendable, Identifiable {
     public var settledAt: Int?
     /// The host a task runs on; `childId` then carries that host's tag, `<hostId>/<theirId>`.
     public var environmentId: String?
+    /// The pull request a worker had opened when its task completed.
+    public var pr: PRRef?
 
     public var id: String { taskId }
 
     public init(
         taskId: String, parentId: String, childId: String? = nil, title: String, agent: String, model: String? = nil, status: Status,
-        summary: String? = nil, error: String? = nil, question: String? = nil, createdAt: Int, settledAt: Int? = nil, environmentId: String? = nil
+        summary: String? = nil, error: String? = nil, question: String? = nil, createdAt: Int, settledAt: Int? = nil, environmentId: String? = nil,
+        pr: PRRef? = nil
     ) {
         self.taskId = taskId
         self.parentId = parentId
@@ -60,6 +63,17 @@ public struct Delegation: Codable, Hashable, Sendable, Identifiable {
         self.createdAt = createdAt
         self.settledAt = settledAt
         self.environmentId = environmentId
+        self.pr = pr
+    }
+}
+
+public struct PRRef: Codable, Hashable, Sendable {
+    /// owner/name
+    public var repo: String
+    public var number: Int
+    public init(repo: String, number: Int) {
+        self.repo = repo
+        self.number = number
     }
 }
 
@@ -98,14 +112,52 @@ public struct ChildDelivery: Codable, Hashable, Sendable {
     public var agents: [String]
     public var outcome: Outcome
     public var question: String?
+    /// The tasks above that opened a pull request.
+    public var prs: [TaskPR]?
 
-    public init(taskIds: [String], childIds: [String], titles: [String], agents: [String], outcome: Outcome, question: String? = nil) {
+    public struct TaskPR: Codable, Hashable, Sendable {
+        public var taskId: String
+        public var repo: String
+        public var number: Int
+        public init(taskId: String, repo: String, number: Int) {
+            self.taskId = taskId
+            self.repo = repo
+            self.number = number
+        }
+    }
+
+    public init(taskIds: [String], childIds: [String], titles: [String], agents: [String], outcome: Outcome, question: String? = nil, prs: [TaskPR]? = nil) {
         self.taskIds = taskIds
         self.childIds = childIds
         self.titles = titles
         self.agents = agents
         self.outcome = outcome
         self.question = question
+        self.prs = prs
+    }
+}
+
+/// A timeline item: a card where a bot asks its owner for a connector, added with `bot.connector.set`.
+public struct ConnectorRequest: Codable, Hashable, Sendable {
+    public var name: String
+    public var reason: String
+    public init(name: String, reason: String) {
+        self.name = name
+        self.reason = reason
+    }
+}
+
+/// A timeline item: a file a bot sent its owner, read with `bot.attachment`.
+public struct SentFile: Codable, Hashable, Sendable {
+    public var botId: String
+    public var fileId: String
+    public var name: String
+    public var size: Int
+    public init(botId: String, fileId: String, name: String, size: Int) {
+        self.botId = botId
+        self.fileId = fileId
+        self.name = name
+        self.size = size
     }
 }
 
