@@ -613,8 +613,9 @@ impl NewForm {
         self.detached_plan = None;
         self.tickets.clear();
         self.field.hide();
+        let held = self.composer.read(cx).draft.quotes.clone();
         self.prompt.update(cx, |s, cx| {
-            s.set_value(text, window, cx);
+            s.set_value(crate::composer::quotes::tokened(text.into(), &held), window, cx);
             s.focus(window, cx);
         });
         if !keep {
@@ -710,6 +711,8 @@ impl Desktop {
         match ev {
             NewFormEvent::Start => self.start_session(window, cx),
             NewFormEvent::Typed => {
+                let (prompt, held) = self.new_form.read_with(cx, |f, cx| (f.prompt.clone(), f.composer.read(cx).draft.quotes.clone()));
+                crate::composer::quotes::retoken(&prompt, &held, cx);
                 self.pill_typed_command(Prompt::Launch, window, cx);
                 self.draft_changed(Prompt::Launch, cx);
             }
@@ -889,7 +892,7 @@ impl Desktop {
             let draft = &f.composer.read(cx).draft;
             let sent = draft.prompt_with(&prompt, f.draft.copied_for(&project));
             // A quote names the session as the words typed do; attached files alone don't.
-            let named = if draft.quotes.is_empty() { &prompt } else { &sent };
+            let named = if crate::composer::quotes::named(&prompt, &draft.quotes).is_empty() { &prompt } else { &sent };
             let d = &f.draft;
             (d.spec(&pick, &project, local.as_deref(), &name, &sent), d.in_worktree(), d.folder(&name), d.auto_names(named, self.agents.names_offered()))
         };

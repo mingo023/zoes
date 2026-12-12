@@ -460,15 +460,22 @@ impl Previews {
         Self { state: PreviewState::default(), look: look(&Files::default()), code_size: 0, views: HashMap::new(), videos: Videos::default() }
     }
 
-    fn show_videos(&mut self, shown: &[(PaneId, String)], covered: bool) {
+    /// Parks the pages under a cover, `picture`-ing each as the cover begins. Returns the pictures to free.
+    fn show_videos(&mut self, shown: &[(PaneId, String)], covered: bool, mut picture: impl FnMut(PaneId, &crate::browser::Surface)) -> Vec<Arc<RenderImage>> {
         // A pane flipped to source drops its page, which would otherwise stay drawn over the editor.
         let shown: Vec<_> = shown.iter().filter(|(pane, _)| matches!(self.body(*pane), Body::Video | Body::Page)).cloned().collect();
-        self.videos.show(&shown, covered);
+        let began = covered && !self.videos.parked;
+        let freed = self.videos.show(&shown, covered);
         if covered {
-            for page in self.videos.pages() {
+            for (pane, page) in self.videos.paned() {
+                // Before it parks: a parked page has nothing on screen to picture.
+                if began {
+                    picture(pane, page);
+                }
                 page.park();
             }
         }
+        freed
     }
 
     pub(crate) fn style(&mut self, files: &Files, code_size: u32) {
@@ -580,18 +587,39 @@ impl FileView {
 
     /// The pane's web page, playing its video or drawing its HTML, parked under menus and sheets.
     fn page(model: &Entity<Previews>, pane: PaneId, path: &str, failed: &str, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let (wants, parked) = model.update(cx, |m, _| (m.videos.wants(pane, path), m.videos.parked));
+        let (wants, parked, shot) = model.update(cx, |m, _| (m.videos.wants(pane, path), m.videos.parked, m.videos.shot(pane).cloned()));
         if wants {
             let (weak, path, parent) = (model.downgrade(), path.to_string(), web::Parent::of(&*window));
             // Opening a page runs the platform's message loop, which polls the app's queued tasks, so it must not happen while render holds the app.
-            cx.spawn(async move |_, cx| {
+            cx.spawn(async move |this, cx| {
                 if !weak.read_with(cx, |m, _| m.videos.opening(pane, &path)).unwrap_or(false) {
                     return;
                 }
+                // A page the app draws needs a redraw for each new frame.
+                let (painted, mut frames) = futures::channel::mpsc::unbounded::<()>();
+                let sink = move |ev| {
+                    if matches!(ev, web::Event::Painted) {
+                        let _ = painted.unbounded_send(());
+                    }
+                };
                 let page = match parent {
-                    Some(parent) => web::Page::new(&web::file_url(&path), &parent, |_| {}).map(Rc::new).map_err(|e| e.to_string()),
+                    Some(parent) => {
+                        web::Page::new(&web::file_url(&path), &parent, sink).map(|p| Rc::new(crate::browser::Surface::new(p))).map_err(|e| e.to_string())
+                    }
                     None => Err("the window has no handle".into()),
                 };
+                if web::OFFSCREEN {
+                    let this = this.clone();
+                    cx.spawn(async move |cx| {
+                        while futures::StreamExt::next(&mut frames).await.is_some() {
+                            while frames.try_recv().is_ok() {}
+                            if this.update(cx, |_, cx| cx.notify()).is_err() {
+                                break;
+                            }
+                        }
+                    })
+                    .detach();
+                }
                 _ = weak.update(cx, |m, cx| {
                     m.videos.opened(pane, &path, page);
                     cx.notify();
@@ -604,6 +632,10 @@ impl FileView {
             Some(Err(e)) => return empty(format!("{failed}: {e}")).into_any_element(),
             Some(Ok(page)) => Rc::downgrade(page),
         };
+        if web::OFFSCREEN {
+            let place = crate::browser::surface::canvas(page, None, |_, _, _| {});
+            return frame().relative().bg(crate::panels::pane_fill()).child(place).into_any_element();
+        }
         let place = canvas(
             |_, _, _| {},
             move |bounds, _, window, _| {
@@ -617,7 +649,7 @@ impl FileView {
         )
         .absolute()
         .size_full();
-        frame().relative().bg(crate::panels::pane_fill()).child(place).into_any_element()
+        frame().relative().bg(crate::panels::pane_fill()).child(place).children(shot.map(|shot| img(shot).absolute().inset_0().size_full())).into_any_element()
     }
 }
 
@@ -767,7 +799,7 @@ impl Desktop {
     }
 
     /// Parks video pages under overlays, and drops those no longer shown.
-    pub(crate) fn sync_videos(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn sync_videos(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let covered = self.covers_pages(cx);
         let shown: Vec<(PaneId, String)> = match self.session_tree(cx).and_then(|t| self.workspaces.read(cx).get(&t)) {
             Some(w) if !self.preview.read(cx).videos.is_empty() => w
@@ -780,7 +812,30 @@ impl Desktop {
                 .collect(),
             _ => Vec::new(),
         };
-        self.preview.update(cx, |p, _| p.show_videos(&shown, covered));
+        let mut asked = Vec::new();
+        let freed = self.preview.update(cx, |p, _| {
+            p.show_videos(&shown, covered, |pane, page| {
+                let (tx, rx) = futures::channel::oneshot::channel();
+                page.snapshot(move |tiff| _ = tx.send(tiff));
+                asked.push((pane, rx));
+            })
+        });
+        for old in freed {
+            window.drop_image(old).ok();
+        }
+        for (pane, rx) in asked {
+            cx.spawn_in(window, async move |this, cx| {
+                let Ok(Some(tiff)) = rx.await else { return };
+                let Some(image) = cx.background_spawn(async move { crate::browser::shot(&tiff) }).await else { return };
+                _ = this.update_in(cx, |d, window, cx| {
+                    if let Some(old) = d.preview.update(cx, |p, _| p.videos.pictured(pane, image)) {
+                        window.drop_image(old).ok();
+                    }
+                    cx.notify();
+                });
+            })
+            .detach();
+        }
     }
 
     pub fn file_view(&mut self, pane: PaneId, cx: &mut Context<Self>) -> Div {

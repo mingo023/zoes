@@ -286,7 +286,7 @@ pub(crate) fn row(call: &ToolCall, settled: bool, pictures: Option<&Opener>, too
     if let (ToolKind::Page { title, path }, ToolStatus::Ok, Some(opener)) = (&call.kind, call.status, pictures.filter(|o| o.local))
         && !path.is_empty()
     {
-        return page_card(&call.id, title, path, opener);
+        return super::pages::embed(&call.id, title, path, opener).unwrap_or_else(|| page_card(&call.id, title, path, opener));
     }
     let state = tools.read(cx);
     let background = settled && call.status == ToolStatus::Running;

@@ -35,6 +35,9 @@ type Daemon struct {
 	// Resume gives the command that resumes saved's Agent in its Terminal, or
 	// the reason it can't. Nil means restore.resumeAgents is off.
 	Resume func(saved state.Terminal) (cmd string, args []string, reason string)
+	// Relaunch is Resume whatever restore.resumeAgents says: a rewind restarts a running agent on its own
+	// conversation, which that setting doesn't cover.
+	Relaunch func(saved state.Terminal) (cmd string, args []string, reason string)
 	// AgentEnv, when set, gives the env a resumed provider's Agent starts with, from the login env it would start in.
 	AgentEnv func(provider string, env []string) []string
 	// OnRestore hears how each saved Agent came back.
@@ -67,10 +70,11 @@ type Daemon struct {
 	argv     argvWaits                     // under watch
 	binding  sync.Mutex                    // one claude binds a transcript it found at a time
 
-	restoring map[string]*hint // by terminal id; under mu
-	polled    bool             // the poller has looked once, so a resume's wait runs; under mu
-	capturing chan struct{}    // closed once the capture under way is read; under mu
-	held      []*presence      // the presences whose tails Carry holds until Release
+	restoring map[string]*hint   // by terminal id; under mu
+	rewound   map[string]resumed // claude chats a rewind restarted, by agent id; under mu
+	polled    bool               // the poller has looked once, so a resume's wait runs; under mu
+	capturing chan struct{}      // closed once the capture under way is read; under mu
+	held      []*presence        // the presences whose tails Carry holds until Release
 }
 
 // Spawn starts m in a terminal. Without m.Env it gets the login-shell

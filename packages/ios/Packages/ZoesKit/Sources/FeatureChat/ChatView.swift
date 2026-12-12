@@ -38,6 +38,8 @@ private struct HostedChat: View {
     @Environment(\.colorScheme) private var colorScheme
     @State private var simulator: SimulatorPage?
     @State private var toast: Toast?
+    @State private var viewed: ViewedImage?
+    @Namespace private var images
 
     init(host: HostModel, agentId: String, open: @escaping (Route) -> Void) {
         self.host = host
@@ -52,9 +54,14 @@ private struct HostedChat: View {
         let cwd = store.summary?.cwd
         ChatScreen(
             store: store, machine: host.name, host: host, openAgent: { open(.subAgent(mac: mac, agentId: agentId, callId: $0)) },
-            openLink: { follow($0, in: store) }, git: changes ?? cwd.flatMap(host.git.existingChanges), more: cwd.map(more) ?? [])
+            openLink: { follow($0, in: store) },
+            openTurn: { open(.turn(mac: mac, tree: $0.tree, range: $0.range, title: $0.title, chat: agentId)) }, git: changes ?? cwd.flatMap(host.git.existingChanges), more: cwd.map(more) ?? [])
         .toast($toast)
         .simulator($simulator, toast: $toast) { simulated($0) }
+        .environment(\.repoImages, cwd.map(replyImages))
+        .environment(\.pageText, cwd.map(pageText))
+        .environment(\.imageViewing, ImageViewing(namespace: images) { viewed = $0 })
+        .viewing($viewed, in: images)
         .task(id: cwd) {
             guard let cwd else {
                 changes = nil
@@ -75,6 +82,24 @@ private struct HostedChat: View {
             store.openedNewSession()
             let at = ask.cwd.flatMap(host.workspace.place(of:))
             open(.newSession(mac: mac, project: at?.project, place: at?.tree, prompt: ask.prompt))
+        }
+    }
+
+    /// A reply's images of files in the session's folder; any other stays a chip.
+    private func replyImages(_ cwd: String) -> RepoImages {
+        let files = host.files
+        return RepoImages(scope: cwd) { source in
+            guard let path = FileText.linked(source.removingPercentEncoding ?? source, from: "", tree: cwd) else { return nil }
+            return await files.image(tree: cwd, path: path)
+        }
+    }
+
+    /// The page `html_render` kept in a file in the session's folder; a page kept elsewhere can't be read from here.
+    private func pageText(_ cwd: String) -> @MainActor @Sendable (String) async -> String? {
+        let files = host.files
+        return { path in
+            guard let rel = FileText.linked(path, from: "", tree: cwd) else { return nil }
+            return await files.text(tree: cwd, path: rel, max: PageText.max)
         }
     }
 

@@ -57,6 +57,11 @@ pub enum Row {
         turn: usize,
         block: usize,
     },
+    /// A page the agent rendered for the user, which stays in sight when its reply's work folds.
+    Page {
+        turn: usize,
+        block: usize,
+    },
     Compacted {
         turn: usize,
         block: usize,
@@ -87,6 +92,7 @@ impl Row {
             Row::Text { turn: ix, block, range } => format!("{}#{block}.{}", turn(*ix), range.start),
             Row::Tasks { turn: ix, block }
             | Row::Question { turn: ix, block }
+            | Row::Page { turn: ix, block }
             | Row::Compacted { turn: ix, block }
             | Row::Note { turn: ix, block }
             | Row::Delivery { turn: ix, block }
@@ -112,6 +118,7 @@ impl Row {
             | Row::Tasks { turn, .. }
             | Row::Text { turn, .. }
             | Row::Question { turn, .. }
+            | Row::Page { turn, .. }
             | Row::Compacted { turn, .. }
             | Row::End { turn } => Some(*turn),
             Row::Reports { turns, .. } => Some(turns.start),
@@ -257,6 +264,7 @@ fn plain(rows: &mut Vec<Row>, turn: usize, b: usize, block: &Block) {
     match block {
         Block::Text(m) | Block::Plan(m) => rows.extend(markdown_blocks(&m.text).into_iter().map(|range| Row::Text { turn, block: b, range })),
         Block::Tool(c) if matches!(c.kind, ToolKind::Question(_)) => rows.push(Row::Question { turn, block: b }),
+        Block::Tool(c) if shown_page(c) => rows.push(Row::Page { turn, block: b }),
         Block::Compacted { .. } => rows.push(Row::Compacted { turn, block: b }),
         Block::Notice { .. } => rows.push(Row::Note { turn, block: b }),
         Block::Delivered(_) => rows.push(Row::Delivery { turn, block: b }),
@@ -271,13 +279,18 @@ fn flush(rows: &mut Vec<Row>, turn: usize, phase: &mut Option<usize>, end: usize
     }
 }
 
-/// A step of a phase: thinking, a tool call or a sub-agent, but not a question, which stands apart.
+/// A step of a phase: thinking, a tool call or a sub-agent, but not a question or a rendered page, which stand apart.
 pub fn is_work(b: &Block) -> bool {
     match b {
         Block::Thinking(_) => true,
-        Block::Tool(c) => !matches!(c.kind, ToolKind::Question(_)),
+        Block::Tool(c) => !matches!(c.kind, ToolKind::Question(_)) && !shown_page(c),
         _ => false,
     }
+}
+
+/// A page the agent rendered; one still rendering, or that failed, is a step like any other.
+fn shown_page(c: &ToolCall) -> bool {
+    matches!(&c.kind, ToolKind::Page { path, .. } if !path.is_empty()) && c.status == ToolStatus::Ok
 }
 
 fn work_end(turn: &Turn) -> usize {
@@ -462,6 +475,7 @@ pub fn top_gap(prev: Option<&Row>, row: &Row) -> f32 {
         (
             _,
             Row::Question { .. }
+            | Row::Page { .. }
             | Row::Compacted { .. }
             | Row::Notice { .. }
             | Row::Note { .. }
@@ -709,6 +723,17 @@ mod tests {
         let q = call(ToolKind::Question(vec![]), ToolStatus::Ok);
         let t = one(vec![shell(), q, shell()]);
         assert_eq!(rows(&t, 0, false)[2..5], [Row::Phase { turn: 0, blocks: 0..1 }, Row::Question { turn: 0, block: 1 }, Row::Phase { turn: 0, blocks: 2..3 }]);
+    }
+
+    #[test]
+    fn a_rendered_page_stands_apart_from_the_work_while_one_rendering_or_failed_stays_a_step() {
+        let page = |status| call(ToolKind::Page { title: "Q3".into(), path: "/s/pages/a.html".into() }, status);
+        let t = one(vec![shell(), page(ToolStatus::Ok), shell()]);
+        assert_eq!(rows(&t, 0, false)[2..5], [Row::Phase { turn: 0, blocks: 0..1 }, Row::Page { turn: 0, block: 1 }, Row::Phase { turn: 0, blocks: 2..3 }]);
+        for status in [ToolStatus::Running, ToolStatus::Failed] {
+            let t = one(vec![shell(), page(status), shell()]);
+            assert_eq!(rows(&t, 0, false)[2], Row::Phase { turn: 0, blocks: 0..3 });
+        }
     }
 
     fn todos(text: &str) -> Block {

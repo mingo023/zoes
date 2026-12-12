@@ -39,6 +39,11 @@ workspace = { path = "crates/workspace" }
 base64 = "0.22"
 block2 = "0.6"
 cc = "1"
+# Chromium for the in-app browser where the platform has no webview of its own (Linux); the version pins the CEF build it downloads.
+cef = { version = "=158.1.0", default-features = false }
+# GPUI's renderer's, for textures the app hands it.
+wgpu = { version = "30.0.1", default-features = false }
+gpui-pre-wgpu = "0.3.11"
 chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
 futures = "0.3"
 gpui-kit = { version = "=0.9.0", features = [
@@ -125,6 +130,7 @@ zstd = "0.13"
 # It also adds `StyledImage::dithered`, using the polychrome sprite's padding word as a flag so other renderers keep the same layout, and hashes it so a toggle redraws its tile.
 # It also always embeds its Windows manifest: the `windows-manifest-provided-by-host` host is gpui-pre, which is no longer linked.
 # It pins gpui-fast-macros to =0.1.13, which nothing else holds.
+# It also paints a texture the app made for the renderer (`Window::paint_texture`, a `PaintSurface` off Apple), for the in-app browser's frames; upstream has no equivalent.
 gpui-fast = { path = "vendor/gpui-fast" }
 # gpui-fast-macos 0.1.13 giving prompts the app icon explicitly, since macOS 26 sheet alerts drop the default one; drop once upstream does.
 # It also asks for the Badge permission, without which macOS hides the Dock badge; upstream has no equivalent.
@@ -153,6 +159,10 @@ gpui-fast-windows = { path = "vendor/gpui-fast-windows" }
 # It also gives assistive technology no value for an input over 512 KB, since copying it out every render froze a 50 MB file; upstream has no equivalent.
 # It also keeps the text-selection scope stacks in a `RefCell` inside their global, since writing the global in every draw marks each view that reads it changed; upstream has no equivalent.
 gpui-base = { path = "vendor/gpui-base" }
+# gpui-pre-wgpu 0.3.11 drawing a texture the app hands over (`Window::paint_texture`, a surface on Linux) and sharing its
+# device, which asks for Vulkan's DMA-BUF import where the GPU has it, so the in-app browser's Chromium frames stay on the
+# GPU; upstream has no equivalent.
+gpui-pre-wgpu = { path = "vendor/gpui-pre-wgpu" }
 
 # macOS's default "unpacked" leaves every build's .o files in target/debug/deps, which Cargo never removes.
 [profile.dev]

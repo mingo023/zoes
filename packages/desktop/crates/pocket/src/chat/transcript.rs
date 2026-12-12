@@ -2,6 +2,7 @@ use super::fold::{self, Live};
 use super::images::{self, Images, Opener};
 use super::jump::{self, Glide, Seek};
 use super::markdown::{self, Docs, Highlights};
+use super::pages::Embeds;
 use super::pin::{self, Pin};
 use super::reveal::{self, Reveal};
 use super::tool_row::Tools;
@@ -13,17 +14,20 @@ use crate::lightbox::Gallery as _;
 use crate::util::now_ms;
 use agents::delegations::Delegation;
 use chat::{Block, Command, Delivered, Delivery, End, Message, Row, Session, ToolKind, ToolStatus, Transcript, Turn};
+use futures::StreamExt as _;
 use gpui_kit::base::ElementExt as _;
 use gpui_kit::base::text::TextView;
 use gpui_kit::*;
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
+use std::path::Path;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use theme::*;
 
+mod edit;
 mod finding;
 mod sends;
 
@@ -53,6 +57,10 @@ pub(crate) struct Side {
     pub(crate) hosts: Option<(Vec<hosts::Host>, crate::fleet::Links)>,
     pub(crate) capturing: bool,
     pub(crate) prs: Option<Arc<[pr_link::Peek]>>,
+    /// The chat's turns pocketd checkpointed, oldest first.
+    pub(crate) turns: Vec<agents::checkpoints::Turn>,
+    /// Whether its pocketd can take the chat back to before a prompt, and this client may ask it to.
+    pub(crate) rewinds: bool,
 }
 
 pub(crate) enum ViewEvent {
@@ -64,6 +72,12 @@ pub(crate) enum ViewEvent {
     LinkHost(String),
     ShowHosts,
     ShowPr,
+    /// Shows in Changes what the turn started by the prompt at this item seq changed.
+    ShowTurn(i64),
+    /// Asks to take the chat back to before the prompt at this item seq.
+    EditFrom(i64),
+    /// Takes the chat back to before the prompt at this item seq and sends this edit of it.
+    EditAndSend(i64, String),
     SendFix(Vec<String>, Vec<String>),
     Scrolled(bool),
     ReachedTop,
@@ -111,6 +125,8 @@ pub(crate) struct View {
     reveals: HashMap<String, Reveal>,
     /// The prompt row whose card over the top is opened in full.
     pub(crate) sticky_open: Option<String>,
+    /// The sent prompt open to edit in place.
+    editing: Option<edit::Editing>,
     /// Where the pointer is on the prompt timeline; its moves redraw only the transcript.
     pub(super) pointer: Entity<timeline::Pointer>,
     /// Where the prompt timeline's long tick is sliding.
@@ -127,6 +143,7 @@ pub(crate) struct View {
     /// The find bar's search, while it's open.
     finding: Option<finding::Finding>,
     pub(super) images: Images,
+    pub(crate) embeds: Embeds,
 }
 
 impl View {
@@ -169,6 +186,16 @@ impl View {
                 });
             }
         });
+        let (heights, mut reported) = futures::channel::mpsc::unbounded::<(String, f32)>();
+        let embeds = Embeds { pages: Rc::default(), heights };
+        cx.spawn(async move |this, cx| {
+            while let Some((call, height)) = reported.next().await {
+                if this.update(cx, |v, cx| v.page_resized(&call, height, cx)).is_err() {
+                    break;
+                }
+            }
+        })
+        .detach();
         let tools = cx.new(|_| Tools::default());
         let pointer = cx.new(|_| timeline::Pointer::default());
         let subs = vec![
@@ -207,6 +234,7 @@ impl View {
             docs: Docs::default(),
             reveals: HashMap::new(),
             sticky_open: None,
+            editing: None,
             pointer,
             lit: None,
             primed: false,
@@ -217,6 +245,7 @@ impl View {
             has_host_link: false,
             finding: None,
             images: Images::default(),
+            embeds,
         }
     }
 
@@ -351,6 +380,27 @@ impl View {
     }
 
     /// A row changed height where the list wouldn't know: the held prompt's room can't come from what was measured.
+    /// A page in a row reported its height: the list measures that row again.
+    fn page_resized(&mut self, call: &str, height: f32, cx: &mut Context<Self>) {
+        if !self.embeds.pages.borrow_mut().resize(call, height) {
+            return;
+        }
+        let t = &self.session.transcript;
+        let holds = |turn: usize, blocks: Range<usize>| {
+            t.turns.get(turn).and_then(|t| t.blocks.get(blocks)).is_some_and(|b| b.iter().any(|b| matches!(b, Block::Tool(c) if c.id == call)))
+        };
+        let row = self.session.rows.iter().position(|r| match r {
+            Row::Page { turn, block } => holds(*turn, *block..*block + 1),
+            Row::Phase { turn, blocks } => holds(*turn, blocks.clone()),
+            _ => false,
+        });
+        match row {
+            Some(ix) => self.list.remeasure_items(ix..ix + 1),
+            None => self.list.remeasure_items(0..self.list.item_count()),
+        }
+        cx.notify();
+    }
+
     pub(super) fn remeasure_under_pin(&self) {
         if let Some(ix) = self.pin.as_ref().and_then(|p| p.row(&self.session.rows)) {
             self.list.remeasure_items(ix..self.list.item_count());
@@ -667,14 +717,14 @@ fn prompt_bubble(
     );
     let under = under.unwrap_or_else(|| {
         let key = format!("prompt:{id}");
-        user_bubble::actions(id, view.copied(&key), copy(key, text.to_string(), cx), Some(at))
+        user_bubble::actions(id, view.copied(&key), copy(key, text.to_string(), cx), None, Some(at))
     });
     div().flex().flex_col().items_end().gap(px(4.)).child(bubble).child(under)
 }
 
 /// The colours of the code each quote in a prompt holds, once worked out; the first ask for them is left in `highlight`.
 fn quote_colours(code: &mut Highlights, id: &str, prompt: &str, highlight: &mut Vec<(String, String, String)>) -> Vec<Option<markdown::Styles>> {
-    let (quotes, _) = crate::add_to_chat::split_quotes(prompt);
+    let quotes = crate::add_to_chat::quotes_in(prompt);
     let colour = |(i, quote): (usize, &crate::add_to_chat::Quote)| {
         let (lang, text) = super::quote_card::colour_source(quote)?;
         // Kept under the row's id, as the row's code highlights are.
@@ -725,6 +775,14 @@ impl View {
             .pt(px(pin::TOP + inset))
             .pb(px(pin::BOTTOM + spacer));
         let pill = self.jump.then(|| jump::pill(cx.listener(|this, _, window, cx| this.jump_to_bottom(window, cx))));
+        // Rows place their pages as they paint; once they all have, the pages no row placed are dropped.
+        let pages = self.embeds.pages.clone();
+        {
+            let mut pages = pages.borrow_mut();
+            pages.begin();
+            pages.bottom = if self.jump { jump::PILL_BAND } else { 0. };
+        }
+        let sweep = canvas(|_, _, _| {}, move |_, _, _, _| pages.borrow_mut().sweep()).absolute().size_0();
         let sticky = self.sticky(window, cx);
         let cover = sticky.as_ref().map_or(0., |(_, cover)| *cover);
         let timeline = self.timeline(window, cx);
@@ -739,6 +797,7 @@ impl View {
             .children(timeline)
             .children(finding::rail(self.find_ticks()))
             .children(pill)
+            .child(sweep)
     }
 
     /// Opens or closes a fold, phase or sub-agent, and has the list measure again what that shows or hides.
@@ -950,7 +1009,7 @@ impl View {
         let this = cx.weak_entity();
         let diagrams = self.diagrams.clone();
         let local = hosts::split(&side.agent.cwd).0.is_none();
-        let pictures = Opener::new(cx, self.images.drawn.clone(), local);
+        let pictures = Opener::new(cx, self.images.drawn.clone(), self.embeds.clone(), local);
         let view = &mut *self;
         // Field by field, so the code highlights stay free to borrow mutably.
         let s = &view.session;
@@ -984,7 +1043,26 @@ impl View {
                 Some(p) => {
                     let found = finding::found_in(&mut view.finding, ix, window);
                     let colours = quote_colours(&mut view.code, &id, &p.text, &mut highlight);
-                    let bubble = prompt_bubble(view, &id, &p.text, p.at, false, None, found, width, &here, colours, &pictures, window, cx);
+                    let seq = agents::checkpoints::item_seq(&p.id).filter(|seq| side.rewinds && side.turns.iter().any(|t| t.item_seq == *seq));
+                    let edits = seq.map(|seq| {
+                        let (row, text) = (id.clone(), p.text.clone());
+                        let open = cx.listener(move |this, _: &ClickEvent, window, cx| this.edit_prompt(&row, seq, &text, window, cx));
+                        let rewind = cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(ViewEvent::EditFrom(seq)));
+                        div()
+                            .flex()
+                            .child(meta::action(format!("edit-{id}"), "pencil", 28., 15., "Edit and send again", open))
+                            .child(meta::action(format!("rewind-{id}"), "undo", 28., 15., "Go back to before this message", rewind))
+                            .id(SharedString::from(format!("edits-{id}")))
+                    });
+                    let key = format!("prompt:{id}");
+                    let editing = view.editing_row(&id).then(|| view.edit_box(width * user_bubble::WIDTH, cx)).flatten();
+                    let bubble = match editing {
+                        Some(edit) => edit,
+                        None => {
+                            let under = user_bubble::actions(&id, view.copied(&key), copy(key, p.text.clone(), cx), edits, Some(p.at));
+                            prompt_bubble(view, &id, &p.text, p.at, false, Some(under), found, width, &here, colours, &pictures, window, cx)
+                        }
+                    };
                     match delegated_by.filter(|_| *turn == 0) {
                         Some((by, label)) => div()
                             .flex()
@@ -1129,7 +1207,8 @@ impl View {
                         let reply =
                             markdown::block(TextView::new(&doc), open.clone()).plugin(pr_link::PrLinks { peeks, open: open.clone(), view: this.clone() });
                         div().child(match local {
-                            true => reply.plugin(images::ReplyImages {
+                            // An image amid text draws as TextView draws it, which reads a file only under an `image_base`.
+                            true => reply.image_base(Path::new(&side.agent.cwd)).plugin(images::ReplyImages {
                                 cwd: side.agent.cwd.clone().into(),
                                 group: SharedString::from(format!("{id}-reply")),
                                 view: this.clone(),
@@ -1143,6 +1222,10 @@ impl View {
                     && matches!(t.turns.get(*turn).and_then(|t| t.blocks.get(*block)), Some(Block::Plan(_)));
                 div().flex().flex_col().gap(px(8.)).children(plan.then(todos::plan_header)).child(body)
             }
+            Row::Page { turn, block } => match t.turns.get(*turn).and_then(|t| t.blocks.get(*block)) {
+                Some(Block::Tool(call)) => super::tool_row::row(call, true, Some(&pictures), &view.tools, cx),
+                _ => div(),
+            },
             Row::Question { turn, block } => match t.turns.get(*turn).and_then(|t| t.blocks.get(*block)) {
                 Some(Block::Tool(call)) => {
                     let toggled = view.toggled.as_ref().filter(|(row, _)| *row == id).map(|(_, at)| *at);
@@ -1209,7 +1292,17 @@ impl View {
                             let text = p.text.clone();
                             cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(ViewEvent::Command(Command::Send(text.clone()))))
                         });
-                        meta::meta(&id, view.copied(&key), copy(key.clone(), answer(t, turns), cx), retry, worked, at)
+                        let changed = t.turns[turns.clone()]
+                            .iter()
+                            .find_map(|turn| turn.prompt.as_ref())
+                            .and_then(|p| agents::checkpoints::item_seq(&p.id))
+                            .and_then(|seq| side.turns.iter().find(|c| c.item_seq == seq && c.files > 0 && c.range().is_some()))
+                            .map(|c| {
+                                let seq = c.item_seq;
+                                let emit = cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(ViewEvent::ShowTurn(seq)));
+                                meta::changed(&id, c.files, c.added, c.removed, emit)
+                            });
+                        meta::meta(&id, view.copied(&key), copy(key.clone(), answer(t, turns), cx), retry, changed, worked, at)
                     }
                     None => return div().id(SharedString::from(id)).into_any_element(),
                 },
