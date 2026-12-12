@@ -51,6 +51,12 @@ impl Plan {
         self.linked.get(host_id).map(|machine| (machine, self.reach.get(host_id)))
     }
 
+    pub(crate) fn close_target<'a>(&self, id: &'a str) -> Option<(&'a str, &'a str)> {
+        let (host, terminal) = hosts::session::untag(id);
+        let host = host.filter(|host| self.linked.contains_key(*host))?;
+        Some((host, terminal))
+    }
+
     pub(crate) fn this_mac(&mut self, host_id: String) {
         if !host_id.is_empty() {
             self.this_mac = Some(host_id);
@@ -316,6 +322,21 @@ mod tests {
 
     fn drop(ids: &[&str]) -> Relink {
         Relink { drop: ids.iter().map(|i| i.to_string()).collect(), link: vec![] }
+    }
+
+    #[test]
+    fn closing_a_direct_terminal_uses_its_link_while_local_and_ssh_closes_keep_their_daemons() {
+        let mut p = plan(&[machine("cloud", "key"), machine("ssh", "other"), machine("mac", "own")]);
+        p.this_mac("mac".into());
+        p.ssh_host("ssh-id", "ssh".into());
+        p.relink();
+        assert_eq!(p.close_target("cloud/terminal"), Some(("cloud", "terminal")));
+        assert_eq!(p.close_target("terminal"), None);
+        assert_eq!(p.close_target("ssh-id/terminal"), None);
+        assert_eq!(p.close_target("ssh/terminal"), None);
+        assert_eq!(p.close_target("mac/terminal"), None);
+        p.reach("cloud", Reach::Unreachable("offline".into()));
+        assert_eq!(p.close_target("cloud/terminal"), Some(("cloud", "terminal")));
     }
 
     #[test]

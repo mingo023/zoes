@@ -111,6 +111,10 @@ impl Direct {
         }
     }
 
+    pub fn close_terminal(&self, terminal: &str) {
+        _ = self.outbox.0.send(json!({"type":"terminal.close","id":crate::request_id(),"terminalId":terminal}));
+    }
+
     pub fn note(&self, has_project: bool) -> Option<&'static str> {
         let state = self.state.lock().expect("poisoned");
         if !state.scopes.iter().any(|s| s == "owner") {
@@ -160,6 +164,18 @@ impl Direct {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn closing_a_terminal_sends_the_existing_wire_request_over_the_direct_link() {
+        let (tx, rx) = mpsc::channel();
+        let direct = Direct::new(tx.into());
+        direct.close_terminal("t1");
+        let mut sent = rx.try_recv().unwrap();
+        assert!(!sent["id"].as_str().unwrap().is_empty());
+        sent["id"] = "tx".into();
+        let golden = include_str!("../../../../pocketd/internal/proto/testdata/golden/client/terminal_close.json");
+        assert_eq!(sent, serde_json::from_str::<serde_json::Value>(golden).unwrap());
+    }
 
     #[test]
     fn a_cloud_machine_without_workspace_or_setup_support_shows_an_update_note() {

@@ -573,12 +573,22 @@ impl Desktop {
         self.send_spawn(op, Intent(tree, place), cx);
     }
 
+    fn send_close(&self, id: &str) {
+        if let Some((host, terminal)) = self.fleet.cloud.plan.close_target(id) {
+            if let Some(direct) = self.fleet.cloud.reads.get(host) {
+                direct.close_terminal(terminal);
+            }
+        } else {
+            self.daemon.send(json!({"op": "close", "id": id}));
+        }
+    }
+
     pub fn close_pane(&mut self, id: &str, cx: &mut Context<Self>) {
         if !self.terminals.read(cx).may_close(id, self.agents.observe_only()) {
             return;
         }
         if self.terminals.update(cx, |t, _| t.close(id)) {
-            self.daemon.send(json!({"op": "close", "id": id}));
+            self.send_close(id);
         }
         self.store.chats.remove(id);
         if self.terminal.menu.as_ref().is_some_and(|(p, _)| p == id) {
@@ -594,7 +604,7 @@ impl Desktop {
     /// Ends a terminal's processes but leaves its pane on the last screen.
     pub fn kill_pane(&mut self, id: &str, cx: &mut App) {
         if self.terminals.read(cx).may_send(id, self.agents.observe_only()) && self.terminals.update(cx, |t, _| t.kill(id)) {
-            self.daemon.send(json!({"op": "close", "id": id}));
+            self.send_close(id);
         }
     }
 
