@@ -165,7 +165,7 @@ impl Desktop {
             self.aside.merges.projects().iter().filter(|m| m.checkouts.iter().any(|c| filter.admits_key(c))).map(|m| m.id.clone()).collect();
         let sections = &self.store.sections;
         sort_projects(&mut projects, sections.sort, |p| self.repo_name(p), |p| self.project_cards(p, cx).iter().map(|c| c.at).max().unwrap_or(0));
-        let arranged = sections.arrange(&projects, |p| self.store.projects.iter().any(|k| k == p));
+        let arranged = self.aside.merges.arrange(sections, &projects, |p| self.store.projects.iter().any(|k| k == p));
         let block = |ix: usize| {
             let p = &projects[ix];
             let only = if query.is_empty() {

@@ -134,8 +134,8 @@ impl Store {
             }
         }
         self.shared_projects.groups = memberships;
-        self.shared_projects.values.retain(|p, _| self.projects.contains(p));
-        self.shared_projects.pending.retain(|p, _| self.projects.contains(p));
+        self.shared_projects.values.retain(|p, _| self.shared_projects.groups.values().any(|checkouts| checkouts.contains(p)));
+        self.shared_projects.pending.retain(|p, _| self.shared_projects.values.contains_key(p));
         changed
     }
 
@@ -176,6 +176,23 @@ mod tests {
             );
         }
         s
+    }
+
+    #[test]
+    fn separating_an_offline_checkout_keeps_its_independent_edits_on_reconnect() {
+        let mut s = store();
+        s.share_projects();
+        s.repos.get_mut("/me/app").unwrap().name = "Queued shared name".into();
+        s.share_projects();
+        s.project_merges.separate.push("//vps/app".into());
+        s.share_projects();
+        s.repos.get_mut("//vps/app").unwrap().name = "Independent name".into();
+        s.share_projects();
+        s.restore_shared(Some("vps"));
+        assert_eq!(s.repos["//vps/app"].name, "Independent name");
+        s.repos.get_mut("//gpu/app").unwrap().name = "Stale name".into();
+        s.restore_shared(Some("gpu"));
+        assert_eq!(s.repos["//gpu/app"].name, "Queued shared name");
     }
 
     #[test]

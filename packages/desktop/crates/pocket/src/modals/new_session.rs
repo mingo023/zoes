@@ -710,6 +710,27 @@ impl NewForm {
     }
 }
 
+#[derive(Debug, PartialEq)]
+pub(crate) enum ReopenProject {
+    Keep,
+    Refresh(String),
+    Pick(String),
+    Clear,
+}
+
+pub(crate) fn reopen_project(keep_project: bool, none: bool, repo: Option<String>, current: Option<String>) -> ReopenProject {
+    if keep_project && none {
+        return ReopenProject::Keep;
+    }
+    if keep_project && let Some(repo) = repo {
+        return ReopenProject::Refresh(repo);
+    }
+    match current {
+        Some(repo) => ReopenProject::Pick(repo),
+        None => ReopenProject::Clear,
+    }
+}
+
 impl Desktop {
     pub(crate) fn watch_new_form(form: &Entity<NewForm>, window: &mut Window, cx: &mut Context<Self>) -> Vec<Subscription> {
         let composer = form.read(cx).composer.clone();
@@ -766,13 +787,11 @@ impl Desktop {
         let worktree = worktree || self.store.agents.new_worktree;
         let locals = self.agents.locals_offered_by();
         let (keep_project, none, repo) = self.new_form.update(cx, |f, cx| f.reopen(prompt, worktree, locals, window, cx));
-        if keep_project && none {
-            return;
-        }
-        let repo = if keep_project { repo } else { None };
-        match repo.or_else(|| self.project.clone()) {
-            Some(repo) => self.pick_repo(repo, window, cx),
-            None => self.new_form.update(cx, |f, cx| f.edit(cx, |d| d.pick_no_project())),
+        match reopen_project(keep_project, none, repo, self.project.clone()) {
+            ReopenProject::Keep => {}
+            ReopenProject::Refresh(repo) => self.read_draft_repo(repo, window, cx),
+            ReopenProject::Pick(repo) => self.pick_repo(repo, window, cx),
+            ReopenProject::Clear => self.new_form.update(cx, |f, cx| f.edit(cx, |d| d.pick_no_project())),
         }
     }
 
@@ -1268,8 +1287,8 @@ impl Desktop {
 #[cfg(test)]
 mod tests {
     use super::{
-        Draft, Local, RepoBranches, Source, Target, appended, checkout_choice, default_first, is_taken, listed_branches, name_problem, names_folder, parse_pr,
-        taken_names,
+        Draft, Local, ReopenProject, RepoBranches, Source, Target, appended, checkout_choice, default_first, is_taken, listed_branches, name_problem,
+        names_folder, parse_pr, reopen_project, taken_names,
     };
     use agents::CreateReply;
     use serde_json::json;
@@ -1296,6 +1315,14 @@ mod tests {
             local: Some("local-1".into()),
             ..Draft::default()
         }
+    }
+
+    #[test]
+    fn reopening_an_unsent_draft_refreshes_its_checkout_without_applying_the_saved_machine() {
+        assert_eq!(reopen_project(true, false, Some("//vps/app".into()), Some("/me/other".into())), ReopenProject::Refresh("//vps/app".into()));
+        assert_eq!(reopen_project(true, true, None, Some("/me/other".into())), ReopenProject::Keep);
+        assert_eq!(reopen_project(false, false, Some("//vps/app".into()), Some("/me/other".into())), ReopenProject::Pick("/me/other".into()));
+        assert_eq!(reopen_project(false, false, None, None), ReopenProject::Clear);
     }
 
     #[test]

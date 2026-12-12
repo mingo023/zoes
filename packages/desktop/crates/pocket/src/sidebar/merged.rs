@@ -36,6 +36,13 @@ impl Merges {
         true
     }
 
+    pub(crate) fn arrange(&self, sections: &store::sections::Sections, projects: &[String], grouped: impl Fn(&str) -> bool) -> store::sections::Arrangement {
+        let mut arranged = sections.arrange(projects, &grouped);
+        arranged.pinned =
+            sections.pinned.iter().filter(|pin| projects.iter().any(|p| p == self.id_of(pin.project())) && grouped(pin.project())).cloned().collect();
+        arranged
+    }
+
     pub(crate) fn projects(&self) -> &[Merged] {
         &self.list
     }
@@ -59,6 +66,19 @@ mod tests {
         s.projects = ["/me/app", "//devbox/app", "//devbox/api"].map(String::from).to_vec();
         s.origins = [("/me/app", "o"), ("//devbox/app", "o")].map(|(k, v)| (k.to_string(), v.to_string())).into();
         s
+    }
+
+    #[test]
+    fn a_pinned_tree_on_a_non_leading_checkout_stays_accessible_after_merging() {
+        let (mut m, mut s) = (Merges::default(), store());
+        let pin = store::sections::Pin::Tree { project: "//devbox/app".into(), tree: "//devbox/app-wt".into() };
+        s.sections.pin(pin.clone());
+        m.refresh(&mut s);
+        let projects = m.projects().iter().map(|p| p.id.clone()).collect::<Vec<_>>();
+        let arranged = m.arrange(&s.sections, &projects, |p| s.projects.iter().any(|c| c == p));
+        assert_eq!(arranged.pinned, vec![pin]);
+        assert_eq!(arranged.other, vec![0, 1]);
+        assert!(m.arrange(&s.sections, &["//devbox/api".into()], |_| true).pinned.is_empty());
     }
 
     #[test]
