@@ -178,6 +178,7 @@ pub(crate) fn apply_fonts(d: &mut Desktop, cx: &mut Context<Desktop>) {
     theme::set_fonts(installed(a.ui_font.as_deref(), &fonts), installed(a.code_font.as_deref(), &fonts), cx);
     d.diff.relayout(true, cx);
     d.recolor_commit(cx);
+    cx.refresh_windows();
 }
 
 /// Why the opacity slider does nothing while the window is painted `dark` or not, and the theme that gives it a window to act on.
@@ -204,6 +205,7 @@ fn apply_glass(d: &mut Desktop, cx: &mut Context<Desktop>) {
     if repaints(crate::themes::forced(&d.store.appearance, &d.themes.custom), theme::is_dark()) {
         d.apply_theme(cx);
     }
+    cx.refresh_windows();
 }
 
 /// The opacity slider, saving and repainting as it's dragged.
@@ -436,6 +438,7 @@ fn apply_diff_colors(d: &mut Desktop, cx: &mut Context<Desktop>) {
     theme::set_diff_colors(a.added, a.removed);
     d.recolor_diff(cx);
     d.recolor_commit(cx);
+    cx.refresh_windows();
 }
 
 // Diff and commit rows hold the colours they were highlighted with.
@@ -443,6 +446,7 @@ fn apply_syntax(d: &mut Desktop, cx: &mut Context<Desktop>) {
     theme::set_syntax(d.store.appearance.syntax as usize, cx);
     d.recolor_diff(cx);
     d.recolor_commit(cx);
+    cx.refresh_windows();
 }
 
 fn custom_colors(s: &Store) -> String {

@@ -41,7 +41,7 @@ block2 = "0.6"
 cc = "1"
 chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
 futures = "0.3"
-gpui-kit = { version = "0.9.0", features = [
+gpui-kit = { version = "=0.9.0", features = [
     "tree-sitter-astro",
     "tree-sitter-bash",
     "tree-sitter-c",
@@ -148,6 +148,7 @@ gpui-pre-windows = { path = "vendor/gpui-pre-windows" }
 # It also highlights code blocks in the background parser, with `TextViewState::shared_code_block_highlighter` and a public `set_markdown_extensions` to give it what the view will; upstream has no equivalent.
 # It also passes a right-click on a link to `on_link_click` while text is selected, so a link menu can open over a selection; upstream has no equivalent.
 # It also gives assistive technology no value for an input over 512 KB, since copying it out every render froze a 50 MB file; upstream has no equivalent.
+# It also keeps the text-selection scope stacks in a `RefCell` inside their global, since writing the global in every draw marks each view that reads it changed; upstream has no equivalent.
 gpui-base = { path = "vendor/gpui-base" }
 
 # macOS's default "unpacked" leaves every build's .o files in target/debug/deps, which Cargo never removes.
