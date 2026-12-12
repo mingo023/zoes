@@ -10,6 +10,7 @@ pub enum Blocker {
     Unreachable(Reach),
     Elsewhere,
     Agent,
+    Capability(String),
 }
 
 pub fn checkout<'a>(checkouts: &'a [String], machine: Option<&str>) -> Option<&'a str> {

@@ -24,6 +24,7 @@ mod sim;
 pub mod teams;
 pub mod tickets;
 pub mod updates;
+pub mod workspace;
 pub mod worktrees;
 
 mod ask;
@@ -348,7 +349,7 @@ impl Agents {
             | Event::SimOpened(_)
             | Event::Setup(_) => {}
             Event::Hosts(_) | Event::HostUpdate { .. } | Event::HostProgress { .. } | Event::HostError { .. } | Event::HostDone(_) => {}
-            Event::Cloud(_) | Event::Reach(_) | Event::Boat(_) | Event::AgentLogin(_) => {}
+            Event::Workspace(_) | Event::Cloud(_) | Event::Reach(_) | Event::Boat(_) | Event::AgentLogin(_) => {}
         }
         if lineage {
             self.adopt_children();

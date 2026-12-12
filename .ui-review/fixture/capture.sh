@@ -30,6 +30,10 @@ for spec in "$@"; do
     machine-policy-ask*) scenario=sessions extra="FIXTURE_HOST_FILES=1 FIXTURE_ONE_SIDEBAR=1 FIXTURE_MACHINE_POLICY=ask" ;;
     machine-policy-run*) scenario=sessions extra="FIXTURE_HOST_FILES=1 FIXTURE_ONE_SIDEBAR=1 FIXTURE_MACHINE_POLICY=run" ;;
     machine-policy-nothing*) scenario=sessions extra="FIXTURE_HOST_FILES=1 FIXTURE_ONE_SIDEBAR=1 FIXTURE_MACHINE_POLICY=nothing" ;;
+    cloud-session-signin*) scenario=sessions extra="FIXTURE_ONE_SIDEBAR=1 FIXTURE_CLOUD_SESSIONS=1 FIXTURE_REGISTRY=1 FIXTURE_CLOUD_SIGNED_OUT=1" ;;
+    cloud-session-access*) scenario=sessions extra="FIXTURE_ONE_SIDEBAR=1 FIXTURE_CLOUD_SESSIONS=1 FIXTURE_REGISTRY=1 FIXTURE_SETUP=deny" ;;
+    cloud-session-old*) scenario=sessions extra="FIXTURE_ONE_SIDEBAR=1 FIXTURE_CLOUD_SESSIONS=1 FIXTURE_REGISTRY=1 FIXTURE_CLOUD_OLD=1" ;;
+    cloud-session*) scenario=sessions extra="FIXTURE_ONE_SIDEBAR=1 FIXTURE_CLOUD_SESSIONS=1 FIXTURE_REGISTRY=1" ;;
     one-no-access*) scenario=sessions extra="FIXTURE_ONE_SIDEBAR=1 FIXTURE_SETUP=deny" ;;
     one-setup*) scenario=sessions extra="FIXTURE_ONE_SIDEBAR=1 FIXTURE_SETUP=steps" ;;
     one-reconnect*) scenario=sessions extra="FIXTURE_ONE_SIDEBAR=1 FIXTURE_RECONNECT=timed_out" ;;

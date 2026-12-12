@@ -40,7 +40,7 @@ const RICH_FILE: &str = "/repo/docs/Parser notes.pdf";
 /// The team `.ui-review/fixture/fixture.ts` runs on app-android with FIXTURE_BOTS.
 const BOTS_TEAM: &str = "team-android";
 
-const STEPS: [(&str, Step); 474] = [
+const STEPS: [(&str, Step); 476] = [
     ("session", session),
     ("chat", chat_session),
     ("move-chat", |d, window, cx| {
@@ -1086,6 +1086,8 @@ const STEPS: [(&str, Step); 474] = [
         d.set_machine_filter(MachineFilter::Only(Space::Host("devbox".into())), cx);
     }),
     // The new-session page's machine pill, with devbox's app-ios the twin of this Mac's (FIXTURE_HOST_FILES=1).
+    ("cloud-new", |d, window, cx| capture_one_form(d, "app-android", "cloud-runner", window, cx)),
+    ("cloud-missing", |d, window, cx| capture_one_form(d, "marketing", "cloud-runner", window, cx)),
     ("one-new", |d, window, cx| capture_one_form(d, "app-android", "", window, cx)),
     ("one-missing", |d, window, cx| capture_one_form(d, "marketing", "devbox", window, cx)),
     ("one-set-up", |d, window, cx| d.setup_project(false, window, cx)),

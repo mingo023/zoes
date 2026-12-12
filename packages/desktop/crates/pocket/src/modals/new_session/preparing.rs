@@ -36,7 +36,8 @@ impl Desktop {
         let request = agents::request_id();
         let tagged = if machine.is_empty() { request.clone() } else { hosts::session::tag(&machine, &request) };
         let branch = f.draft.base_branch();
-        let copy = copy || self.store.project_copies.get(&project).is_some_and(|m| m.contains(&machine));
+        let direct = self.fleet.cloud.reads.contains_key(&machine);
+        let copy = !direct && (copy || self.store.project_copies.get(&project).is_some_and(|m| m.contains(&machine)));
         let preparation = Preparation {
             project: project.clone(),
             machine: machine.clone(),
@@ -205,6 +206,9 @@ impl Desktop {
     pub(crate) fn setup_github(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(p) = self.draft_preparation(cx).cloned() else { return };
         let host = self.fleet.hosts.list.iter().find(|h| h.id == p.machine).cloned();
+        if !p.machine.is_empty() && host.is_none() {
+            return;
+        }
         let home = if p.machine.is_empty() { crate::modals::form::home() } else { self.host_agents.home_of(&format!("//{}/", p.machine)) };
         let task = cx.background_executor().spawn(async move {
             let endpoint = host.map_or_else(daemon::Endpoint::own, |h| h.endpoint());
@@ -294,6 +298,9 @@ impl Desktop {
     pub(crate) fn sign_in_copied(&mut self, project: String, window: &mut Window, cx: &mut Context<Self>) {
         let host = hosts::split(&project).0.map(str::to_string);
         let reach = host.as_ref().and_then(|id| self.fleet.hosts.list.iter().find(|h| &h.id == id)).cloned();
+        if host.is_some() && reach.is_none() {
+            return;
+        }
         let cwd = hosts::split(&project).1.to_string();
         let task = cx.background_executor().spawn(async move {
             let endpoint = reach.map_or_else(daemon::Endpoint::own, |h| h.endpoint());
@@ -328,6 +335,9 @@ impl Desktop {
 
     pub(crate) fn sign_in_draft_agent(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let machine = self.new_form.read(cx).machine.clone();
+        if self.fleet.cloud.reads.contains_key(&machine) {
+            return;
+        }
         let host = (!machine.is_empty()).then_some(machine);
         let provider = self.new_form_pick(cx).provider;
         let key = crate::fleet::onboard::sign_in_key(host.clone(), &provider, self.accounts.list(&host));

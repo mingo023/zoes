@@ -153,13 +153,14 @@ impl Plan {
 pub(crate) struct CloudHosts {
     pub plan: Plan,
     links: HashMap<String, (Outbox, Task<()>)>,
+    pub reads: HashMap<String, agents::workspace::Direct>,
     asked_this_mac: bool,
     window: AnyWindowHandle,
 }
 
 impl CloudHosts {
     pub(crate) fn new(window: AnyWindowHandle) -> Self {
-        Self { plan: Plan::default(), links: HashMap::new(), asked_this_mac: false, window }
+        Self { plan: Plan::default(), links: HashMap::new(), reads: HashMap::new(), asked_this_mac: false, window }
     }
 }
 
@@ -191,28 +192,36 @@ impl Desktop {
 
     pub(crate) fn reconnect_cloud(&mut self, host_id: &str, cx: &mut Context<Self>) {
         self.fleet.cloud.links.remove(host_id);
+        if let Some(reads) = self.fleet.cloud.reads.remove(host_id) {
+            reads.disconnected();
+        }
         self.fleet.cloud.plan.unlink(host_id);
         self.relink_cloud(cx);
     }
 
     pub(crate) fn relink_cloud(&mut self, cx: &mut Context<Self>) {
-        // A capture's fixture machines carry made-up keys and addresses.
-        if self.capturing {
-            return;
-        }
         let Relink { drop, link } = self.fleet.cloud.plan.relink();
         for id in drop {
             self.fleet.cloud.links.remove(&id);
+            if let Some(reads) = self.fleet.cloud.reads.remove(&id) {
+                reads.disconnected();
+            }
+            self.accounts.lists.remove(&Some(id.clone()));
             self.outbox.remove(&id);
             self.agents.forget(&id);
             self.registry.forget(&id);
         }
         for machine in link {
+            // Captures may dial only loopback fixture machines.
+            if self.capturing && !machine.addresses.iter().all(|a| a.starts_with("127.0.0.1:")) {
+                continue;
+            }
             let own = daemon::Endpoint::own();
             let pocketd = agents::direct::LocalPocketd { sock: own.path, owner_token: own.token };
             let host = machine.host_id.clone();
             let (outbox, mut rx) = agents::direct::connect(machine, pocketd, self.host_agents.links());
             self.outbox.add(&host, outbox.clone());
+            self.fleet.cloud.reads.insert(host.clone(), agents::workspace::Direct::new(outbox.clone()));
             let window = self.fleet.cloud.window;
             let task = cx.spawn({
                 let host = host.clone();
@@ -220,6 +229,37 @@ impl Desktop {
                     while let Some(ev) = rx.next().await {
                         let shown = window.update(cx, |_, window, cx| {
                             this.update(cx, |d, cx| {
+                                match &ev {
+                                    agents::Event::Connected { caps, scopes, .. } => {
+                                        if let Some(reads) = d.fleet.cloud.reads.get(&host) {
+                                            reads.connected(caps, scopes);
+                                            reads.terminals();
+                                        }
+                                        d.check_accounts(Some(host.clone()), false, cx);
+                                    }
+                                    agents::Event::Reach(Reach::Connecting | Reach::Unreachable(_)) => {
+                                        if let Some(reads) = d.fleet.cloud.reads.get(&host) {
+                                            reads.disconnected();
+                                        }
+                                        d.accounts.lists.remove(&Some(host.clone()));
+                                    }
+                                    _ => {}
+                                }
+                                let ev = match ev {
+                                    agents::Event::Workspace(agents::workspace::Reply::Terminals { terminals, .. }) => {
+                                        let mut message = hosts::start::terminal_list(terminals, &d.agents.list, &host);
+                                        hosts::session::tag_msg(&host, &mut message);
+                                        d.on_msg_from(Some(&host), message, window, cx);
+                                        return;
+                                    }
+                                    agents::Event::Workspace(reply) => {
+                                        if let Some(reads) = d.fleet.cloud.reads.get(&host) {
+                                            reads.answer(reply);
+                                        }
+                                        return;
+                                    }
+                                    ev => ev,
+                                };
                                 if let Some(ev) = d.fleet.cloud.plan.event(&host, ev) {
                                     d.on_agents_from(Some(&host), ev, window, cx);
                                 }
@@ -235,6 +275,13 @@ impl Desktop {
             self.fleet.cloud.links.insert(host, (outbox, task));
         }
         cx.notify();
+    }
+}
+
+impl Desktop {
+    pub(crate) fn start_client(&self, machine: Option<&str>) -> Result<hosts::start::Client, String> {
+        let direct = machine.and_then(|id| self.fleet.cloud.reads.get(id)).cloned();
+        hosts::start::Client::for_machine(machine, direct, &self.fleet.hosts.list)
     }
 }
 

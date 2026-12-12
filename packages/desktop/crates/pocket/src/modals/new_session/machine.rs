@@ -17,6 +17,7 @@ pub(crate) struct Machine {
     pub reach: Reach,
     pub detail: String,
     pub enabled: bool,
+    pub direct: bool,
 }
 
 fn button(id: &'static str, glyph: Option<&str>, label: String, primary: bool) -> Stateful<Div> {
@@ -52,6 +53,9 @@ impl NewForm {
             });
             return Some(note(lead, n.text.clone(), n.failed).children(buttons).when(n.connecting, |d| d.child(div().text_color(TEXT_3).child("Connecting…"))));
         }
+        if let Some(Blocker::Capability(reason)) = &side.blocker {
+            return Some(note(icon("info", 15., TEXT_3).into_any_element(), reason.clone(), false));
+        }
         if let Some(p) = &side.preparation {
             match &p.phase {
                 Phase::Github(_) => {
@@ -70,10 +74,14 @@ impl NewForm {
                 Phase::NoAccess => {
                     let repo = project::origin::https_url(&p.origin).trim_start_matches("https://github.com/").trim_end_matches(".git").to_string();
                     let title = format!("{} can't read {} on GitHub", m.name, repo);
-                    let body = format!(
-                        "Sign in on {}, or copy the repository from this Mac over SSH. A copy works right away, but {} can't push until it signs in.",
-                        m.name, m.name
-                    );
+                    let body = if m.direct {
+                        format!("Sign in to GitHub on {} and try again. This machine uses its own GitHub access.", m.name)
+                    } else {
+                        format!(
+                            "Sign in on {}, or copy the repository from this Mac over SSH. A copy works right away, but {} can't push until it signs in.",
+                            m.name, m.name
+                        )
+                    };
                     return Some(
                         div()
                             .w_full()
@@ -103,14 +111,24 @@ impl NewForm {
                                     .flex()
                                     .justify_end()
                                     .gap(px(6.))
-                                    .child(
-                                        button("form-copy", Some("laptop"), "Copy from this Mac".into(), false)
-                                            .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(NewFormEvent::Setup(true)))),
-                                    )
-                                    .child(
-                                        button("form-github", Some("github"), format!("Sign in to GitHub on {}", m.name), true)
-                                            .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(NewFormEvent::Github))),
-                                    ),
+                                    .when(!m.direct, |d| {
+                                        d.child(
+                                            button("form-copy", Some("laptop"), "Copy from this Mac".into(), false)
+                                                .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(NewFormEvent::Setup(true)))),
+                                        )
+                                    })
+                                    .when(!m.direct, |d| {
+                                        d.child(
+                                            button("form-github", Some("github"), format!("Sign in to GitHub on {}", m.name), true)
+                                                .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(NewFormEvent::Github))),
+                                        )
+                                    })
+                                    .when(m.direct, |d| {
+                                        d.child(
+                                            button("form-cloud-setup-retry", None, "Try again".into(), true)
+                                                .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(NewFormEvent::Setup(false)))),
+                                        )
+                                    }),
                             ),
                     );
                 }
@@ -152,6 +170,17 @@ impl NewForm {
                         ),
                 )
             }
+            Some(Blocker::Agent) if m.direct => Some(
+                note(
+                    provider_icon(&side.agent, 15., TEXT).into_any_element(),
+                    format!("{} isn't signed in on {}. Sign in on that machine, then check again.", provider_name(&side.agent), m.name),
+                    false,
+                )
+                .child(
+                    button("form-cloud-agent-check", None, "Check again".into(), true)
+                        .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(NewFormEvent::CheckAccounts))),
+                ),
+            ),
             Some(Blocker::Agent) => Some(
                 note(provider_icon(&side.agent, 15., TEXT).into_any_element(), format!("{} isn't signed in on {}.", provider_name(&side.agent), m.name), false)
                     .child(

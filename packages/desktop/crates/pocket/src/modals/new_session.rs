@@ -12,7 +12,6 @@ use crate::creating::Create;
 use crate::desktop::Desktop;
 use crate::desktop::chrome::Screen;
 use crate::field::Field;
-use crate::fs::fs_for;
 use crate::modals::form::default_base;
 use crate::modals::host_finder::Opener;
 use crate::terminals::link;
@@ -22,6 +21,7 @@ use agents::{Agents, CreateReply, Event};
 use git::github;
 use gpui_kit::component::input::{InputEvent, InputState, TextareaState};
 use gpui_kit::*;
+use hosts::start::Branches as RepoBranches;
 use machine::{Blocker, blocker};
 use picker::Picker;
 use serde_json::{Value, json};
@@ -93,6 +93,7 @@ pub(crate) enum NewFormEvent {
     Github,
     CancelGithub,
     SignInAgent,
+    CheckAccounts,
     CancelAgent,
     HostAction(crate::machine_notice::Action),
 }
@@ -154,15 +155,6 @@ struct Draft {
     picker: Option<Picker>,
     /// Each project's branches as last read, shown at once when it's picked again while a fresh read runs.
     read: HashMap<String, RepoBranches>,
-}
-
-/// A project's branches as read from git.
-#[derive(Clone)]
-struct RepoBranches {
-    current: String,
-    branches: Vec<(String, Option<i64>)>,
-    remote: Vec<String>,
-    taken: HashSet<String>,
 }
 
 impl Default for Draft {
@@ -436,11 +428,6 @@ fn parse_pr(s: &str) -> Option<u32> {
         None => s.strip_prefix('#').unwrap_or(s),
     };
     n.bytes().all(|b| b.is_ascii_digit()).then(|| n.parse().ok()).flatten().filter(|&n| n > 0)
-}
-
-/// Origin's branches count: closing a worktree deletes its folder and local branch, but its pushed branch and pull request live on.
-fn taken_names(branches: &[(String, Option<i64>)], remote: &[String], folders: impl Iterator<Item = String>) -> HashSet<String> {
-    branches.iter().map(|(b, _)| b.clone()).chain(remote.iter().cloned()).chain(folders).collect()
 }
 
 /// Case-insensitive because APFS is; a branch `a/b` owns the name `a`.
@@ -771,6 +758,7 @@ impl Desktop {
             NewFormEvent::Setup(copy) => self.setup_project(*copy, window, cx),
             NewFormEvent::Github => self.setup_github(window, cx),
             NewFormEvent::CancelGithub => self.cancel_setup_github(cx),
+            NewFormEvent::CheckAccounts => self.check_accounts(self.draft_machine(cx).map(str::to_string), false, cx),
             NewFormEvent::SignInAgent => self.sign_in_draft_agent(window, cx),
             NewFormEvent::HostAction(action) => {
                 let host = self.new_form.read(cx).machine.clone();
@@ -819,21 +807,21 @@ impl Desktop {
         let folders = self.store.worktrees_dir(&repo, &self.host_agents.shared_of(&repo));
         let scratch = self.store.is_scratch(&repo);
         self.new_form.update(cx, |f, cx| f.edit(cx, |d| d.pick_repo(Some(repo.clone()), scratch)));
+        let client = self.start_client(hosts::split(&repo).0);
         let dir = repo.clone();
-        let (runner, fs) = (hosts::runner_for(&dir), fs_for(&dir));
-        let task = cx.background_executor().spawn(async move {
-            let current = git::read(&runner, &dir, true).map(|r| r.branch).unwrap_or_default();
-            let branches = git::dated_branches(&runner, &dir);
-            let entries = fs.local().and_then(|()| std::fs::read_dir(&folders)).into_iter().flatten().flatten();
-            let remote = git::remote_branches(&runner, &dir);
-            let taken = taken_names(&branches, &remote, entries.filter_map(|e| e.file_name().into_string().ok()));
-            RepoBranches { current, branches, remote, taken }
-        });
+        let task = cx.background_executor().spawn(async move { client?.branches(&dir, &folders) });
         cx.spawn_in(window, async move |this, cx| {
             let read = task.await;
             this.update_in(cx, |d, _, cx| {
+                let capability_note = matches!(d.draft_blocker(cx), Some(Blocker::Capability(_)));
                 d.new_form.update(cx, |f, cx| {
-                    f.draft.branches_read(repo, read);
+                    match read {
+                        Ok(read) => f.draft.branches_read(repo, read),
+                        Err(reason) if !capability_note && f.project() == Some(repo.as_str()) => {
+                            f.draft.reply.error = Some((reason, String::new()));
+                        }
+                        Err(_) => {}
+                    }
                     cx.notify();
                 });
                 cx.notify();
@@ -851,10 +839,18 @@ impl Desktop {
         let f = self.new_form.read(cx);
         let host = Some(f.machine.as_str()).filter(|m| !m.is_empty());
         let has_project = f.draft.repo.as_deref().is_none_or(|r| hosts::split(r).0 == host);
+        if host.is_some_and(|id| self.fleet.cloud.reads.contains_key(id)) && f.draft.no_project() {
+            return Some(Blocker::Capability("Choose a project on this machine before starting a session".into()));
+        }
         let pick = self.new_form_pick(cx);
         let account = self.accounts.list(&host.map(str::to_string));
         let signed_in = !agents::providers::known(&pick.provider).adds_accounts
             || account.iter().any(|a| a.provider == pick.provider && a.signed_in && (pick.account.is_empty() || a.id == pick.account));
+        if self.machine_reach(host) == project::start::Reach::Online
+            && let Some(note) = host.and_then(|id| self.fleet.cloud.reads.get(id)).and_then(|r| r.note(has_project))
+        {
+            return Some(Blocker::Capability(note.into()));
+        }
         blocker(has_project, self.machine_reach(host), signed_in)
     }
 
@@ -1120,7 +1116,11 @@ impl Desktop {
                 }
                 self.terminals.update(cx, |t, _| t.created(&request, terminal.clone(), cwd.clone(), setup));
                 self.creates.update(cx, |c, _| c.made_terminal(&request, terminal.clone(), Instant::now()));
-                self.daemon.send(json!({"op": "list"}));
+                if let Some(reads) = hosts::session::untag(&request).0.and_then(|id| self.fleet.cloud.reads.get(id)) {
+                    reads.terminals();
+                } else {
+                    self.daemon.send(json!({"op": "list"}));
+                }
                 if let Some(chat) = self.creates.update(cx, |c, _| c.get(&request).map(|c| c.chat())) {
                     self.store.track(&cwd);
                     if chat {
@@ -1299,9 +1299,10 @@ impl Desktop {
 mod tests {
     use super::{
         Draft, Local, ReopenProject, RepoBranches, Source, Target, appended, checkout_choice, default_first, is_taken, listed_branches, name_problem,
-        names_folder, parse_pr, project_selection, reopen_project, taken_names,
+        names_folder, parse_pr, project_selection, reopen_project,
     };
     use agents::CreateReply;
+    use hosts::start::taken_names;
     use serde_json::json;
     use std::collections::HashSet;
     use store::LaunchPick;

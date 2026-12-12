@@ -212,7 +212,8 @@ pub fn tag_event(host: &str, ev: &mut Event) -> bool {
         | Event::Btw { .. }
         | Event::Suggestion { .. }
         | Event::RegistryFailed(_) => {}
-        Event::Host(_)
+        Event::Workspace(_)
+        | Event::Host(_)
         | Event::Cloud(_)
         | Event::Boat(_)
         | Event::AgentLogin(_)

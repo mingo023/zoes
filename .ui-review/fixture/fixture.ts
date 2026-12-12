@@ -417,6 +417,15 @@ let cloud: Record<string, unknown> = (process.env.FIXTURE_CLOUD ?? "in") === "in
   : process.env.FIXTURE_CLOUD === "kicked"
     ? { ...CLOUD_OUT, signedOut: { by: "Lena's iPhone", at: nineTwelve } }
     : { ...CLOUD_OUT, ...(process.env.FIXTURE_CLOUD === "failed" && { error: "the api answered 500" }) };
+const CLOUD_SESSIONS = !!process.env.FIXTURE_CLOUD_SESSIONS;
+const cloudPort = 50000 + Math.floor(Math.random() * 10000);
+const cloudToken = "fixture-cloud-token";
+const cloudKey = join(pocket, "cloud.key");
+const cloudCert = join(pocket, "cloud.pem");
+if (CLOUD_SESSIONS) {
+  const made = Bun.spawnSync(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", cloudKey, "-out", cloudCert, "-days", "1", "-subj", "/CN=fixture", "-addext", "subjectAltName=IP:127.0.0.1"]);
+  if (made.exitCode !== 0) throw new Error(made.stderr.toString());
+}
 const CLOUD_CODE = { userCode: "WDJ-MJH", verificationUri: "https://api.zoes.app/device", verificationUriComplete: "https://api.zoes.app/device?code=WDJ-MJH", expiresAt: Date.now() + 581_000 };
 // The design's account; with FIXTURE_MACHINES, the Machines design's a1-free beside this Mac.
 const cloudMachines: Record<string, unknown>[] = [
@@ -429,6 +438,10 @@ const cloudMachines: Record<string, unknown>[] = [
         { hostId: "office", name: "office-mini", publicKey: "MFky", addresses: ["100.64.0.14:4518"], updatedAt: Date.now() - 86_400_000, os: "macOS 14.7", lastSeenAt: Date.now() - 3 * 3_600_000, route: "network" },
       ]),
 ];
+if (CLOUD_SESSIONS) cloudMachines.push({
+  hostId: "cloud-runner", name: "cloud-runner", publicKey: Bun.spawnSync(["openssl", "pkey", "-in", cloudKey, "-pubout", "-outform", "DER"]).stdout.toString("base64"),
+  addresses: [`127.0.0.1:${cloudPort}`], updatedAt: Date.now(), route: "network",
+});
 const machinesFrame = (id: string) => JSON.stringify({ type: "cloud.machines", id, machines: cloudMachines, relay: { used: 0, limit: 2 } });
 let cloudDevices = [
   { id: "d1", kind: "desktop", name: CLOUD_NAME, lastSeenAt: Date.now(), current: true },
@@ -451,7 +464,7 @@ const registered = new Map<string, { id: string; repo: Record<string, unknown> }
   [...scenario.repos.map(repoPath), join(home, "code", "app-extra"), ...(process.env.FIXTURE_THREAD ? [threadPath] : [])].map((path, i) => [path, { id: `p${i + 1}`, repo: {} }]),
 );
 const registrySettings = { git: { remote: "", commit_all: null, force_with_lease: false }, access: "", worktree_root: "" };
-const registryList = () => JSON.stringify({ type: "registry.list", projects: [...registered].map(([path, p]) => ({ id: p.id, path, repo: p.repo })), tracked, settings: registrySettings });
+const registryList = () => JSON.stringify({ type: "registry.list", projects: [...registered].map(([path, p]) => ({ id: p.id, path, repo: p.repo, ...(ONE_SIDEBAR ? { origin: `git@github.com:mingo023/${path.split("/").at(-1)}.git` } : {}) })), tracked, settings: registrySettings });
 const registryVerb = (f: { type: string; path?: string; repo?: Record<string, unknown>; settings?: typeof registrySettings; tracked?: boolean }) => {
   if (f.type === "project.add" && f.path && !registered.has(f.path)) registered.set(f.path, { id: `p${registered.size + 1}`, repo: f.repo ?? {} });
   else if (f.type === "project.remove" && f.path) registered.delete(f.path);
@@ -927,7 +940,7 @@ const ops = (c: Socket, first: Buffer) => {
       const op = JSON.parse(line);
       const reply = (msg: object) => c.write(JSON.stringify(msg) + "\n");
       if (op.op === "list") reply({ ev: "terminals", items: sessions });
-      if (op.op === "status") reply({ ev: "status", status: { os: "darwin", caps: ["stats.v1"] } });
+      if (op.op === "status") reply({ ev: "status", status: { hostId: CLOUD_SESSIONS ? "fixture" : undefined, os: "darwin", caps: ["stats.v1"] } });
       if (op.op === "stats") reply({ ev: "stats", id: op.id, stats: statsReading("here", !!op.procs) });
       if (op.op === "accounts" || op.op === "accounts.usage") reply({ ev: "accounts", accounts: ACCOUNTS, autoSwitch: true });
       if (op.op === "attach") reply({ ev: "snapshot", id: op.id, cols: 140, rows: ROWS, data: Buffer.from(screen(op.id)).toString("base64") });
@@ -1314,6 +1327,79 @@ if (process.env.FIXTURE_HOST_AGENTS) {
           if (prompt) item(ws, id, { id: `u-${Date.now()}`, kind: "user", text: prompt });
           if (process.env.FIXTURE_HANDOFF && fork && conversation.providerSessionId) handoffTurns.forEach((t, i) => item(ws, id, { id: `h-${i}`, kind: t.kind, text: t.text }));
         }
+      },
+    },
+  });
+}
+
+if (CLOUD_SESSIONS) {
+  const projects = new Map([["/home/dev/code/app-android", "git@github.com:mingo023/app-android.git"]]);
+  const agents: typeof summaries = [];
+  const cloudCaps = ["scopes.v1", "summary.v2", "terminal.v1", ...(process.env.FIXTURE_CLOUD_OLD ? [] : ["workspace.v1"]), "registry.v2", "project-setup.v1", "access.v1"];
+  Bun.serve({
+    hostname: "127.0.0.1", port: cloudPort,
+    tls: { key: Bun.file(cloudKey), cert: Bun.file(cloudCert) },
+    fetch(req, server) {
+      if (req.headers.get("Authorization") !== `Bearer ${cloudToken}`) return new Response("Unauthorized", { status: 401 });
+      return server.upgrade(req) ? undefined : new Response("WebSocket required", { status: 400 });
+    },
+    websocket: {
+      message(ws, raw) {
+        const f = JSON.parse(raw.toString());
+        appendFileSync(join(pocket, "cloud-frames.jsonl"), raw + "\n");
+        const send = (type: string, fields: object) => {
+          const reply = JSON.stringify({ type, ...fields });
+          appendFileSync(join(pocket, "cloud-replies.jsonl"), reply + "\n");
+          ws.send(reply);
+        };
+        const terminals = () => send("terminal.list", { terminals: agents.map(a => ({ id: a.terminalId, cwd: a.cwd, title: a.provider, agentId: a.id, cols: 120, rows: 36 })) });
+        const listed = () => send("project.list", { projects: [...projects.keys()].map(path => ({ path, worktrees: [{ path, branch: "main", isMain: true }, ...agents.filter(a => a.cwd.startsWith(path + "-")).map(a => ({ path: a.cwd, branch: a.cwd.slice(path.length + 1), isMain: false }))] })) });
+        const malformed = () => send("error", { id: typeof f.id === "string" ? f.id : "", message: "Malformed message" });
+        if (typeof f.id !== "string" || !f.id) return malformed();
+        const registry = () => send("registry.list", { projects: [...projects].map(([path, origin]) => ({ id: path, path, origin, repo: {} })), tracked: [], settings: registrySettings });
+        if (f.type === "hello") {
+          send("hello.ok", { id: f.id, protocolVersion: 3, caps: cloudCaps.filter(c => f.caps?.includes(c)), scopes: SCOPES, version: "fixture" });
+          registry();
+          send("project.list", { projects: [...projects.keys()].map(path => ({ path, worktrees: [{ path, branch: "main", isMain: true }] })) });
+          send("agent.providers", { providers: ["claude", "codex", "pi"].map(id => ({ id, available: true })) });
+          return send("agent.list", { agents });
+        }
+        if (!SCOPES.includes("owner")) return send("error", { id: f.id, code: "access_not_allowed", message: "Owner required" });
+        if (["branch.list", "account.list"].includes(f.type) && !cloudCaps.includes("workspace.v1")) return malformed();
+        if (f.type === "terminal.list") return terminals();
+        if (f.type === "branch.list") {
+          if (!projects.has(f.tree)) return send("error", { id: f.id, code: "not_a_tree", message: "Unknown project" });
+          return send("branch.list", { id: f.id, current: "main", local: [{ name: "main", at: 1790000000 }], remote: [{ name: "origin/main", at: 1790000000 }] });
+        }
+        if (f.type === "account.list") return send("account.list", { id: f.id, accounts: ["claude", "codex"].map(provider => ({ id: "builtin", provider, name: provider, signedIn: !process.env.FIXTURE_CLOUD_SIGNED_OUT, isDefault: true })) });
+        if (f.type === "project.setup") {
+          if (typeof f.requestId !== "string" || !f.requestId || typeof f.origin !== "string" || typeof f.path !== "string") return malformed();
+          if (process.env.FIXTURE_SETUP === "deny") return send("project.setup.failed", { requestId: f.requestId, step: "connect", kind: "no-access", reason: "Repository not found." });
+          for (const step of ["connect", "clone", "checkout"]) send("project.setup.progress", { requestId: f.requestId, step, state: "done" });
+          const path = f.path.replace(/^~\//, "/home/dev/");
+          projects.set(path, f.origin);
+          registry();
+          return send("project.setup.done", { requestId: f.requestId, projectId: path, path });
+        }
+        if (f.type === "agent.create") {
+          if (typeof f.requestId !== "string" || !projects.has(f.spec?.project) || !f.spec?.provider || !f.spec?.checkout) return malformed();
+          const id = `cloud-${f.requestId}`;
+          const cwd = f.spec.checkout.new ? `${f.spec.project}-${f.spec.checkout.new.name}` : f.spec.project;
+          agents.push({ ...summaries[0], id, terminalId: id, title: f.spec.prompt || "New session", provider: f.spec.provider, cwd, status: "idle", chatOnly: true, createdAt: Date.now(), updatedAt: Date.now() });
+          send("agent.creating", { id: f.id, requestId: f.requestId, terminalId: id, cwd, setup: false });
+          send("agent.list", { agents });
+          listed();
+          terminals();
+          return send("agent.created", { id: f.id, requestId: f.requestId, agentId: id, terminalId: id });
+        }
+        if (f.type === "agent.timeline") return send("agent.timeline", { id: f.id, agentId: f.agentId, items: [{ id: "cloud-user", agentId: f.agentId, seq: 1, ts: Date.now(), kind: "user", text: "Search sessions on every machine" }], maxSeq: 1, hasOlder: false });
+        if (f.type === "skills.list") return send("skills.list", { id: f.id, provider: f.provider, account: f.account, project: f.project, commands: [] });
+        if (f.type === "agent.commands") return send("agent.commands", { id: f.id, agentId: f.agentId, commands: [] });
+        if (f.type === "agent.mcp") return send("agent.mcp", { id: f.id, agentId: f.agentId, servers: [] });
+        if (f.type === "agent.delegations") return send("agent.delegations", { id: f.id, agentId: f.agentId, items: [] });
+        if (f.type === "registry.list") return registry();
+        if (["agent.providers", "agent.view", "agent.seen", "project.set", "worktree.track"].includes(f.type)) return send("ack", { id: f.id });
+        return send("error", { id: f.id, message: "Unknown fixture verb" });
       },
     },
   });
@@ -1930,6 +2016,11 @@ Bun.serve({
       if (f.type === "cloud.cancel" || f.type === "cloud.logout" || f.type === "cloud.deleteAccount") {
         cloud = CLOUD_OUT;
         ws.send(JSON.stringify({ type: "cloud.status", id: f.id, ...cloud }));
+      }
+      if (CLOUD_SESSIONS && f.type === "cloud.token") {
+        ws.send(JSON.stringify(f.hostId === "cloud-runner"
+          ? { type: "cloud.token", id: f.id, token: cloudToken, expiresAt: Date.now() + 3_600_000 }
+          : { type: "error", id: f.id, message: "Unknown fixture machine" }));
       }
       if (f.type === "cloud.machines") ws.send(machinesFrame(f.id));
       if (f.type === "cloud.devices") ws.send(JSON.stringify({ type: "cloud.devices", id: f.id, devices: cloudDevices }));

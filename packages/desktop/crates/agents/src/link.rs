@@ -78,6 +78,9 @@ pub(crate) fn hello(token: Option<&str>, peer: Peer) -> Value {
     if peer == Peer::ThisMac {
         caps.push(BOAT_CAP);
     }
+    if peer == Peer::Cloud {
+        caps.push(crate::workspace::TERMINAL_CAP);
+    }
     let mut hello = json!({"type": "hello", "id": "h", "clientId": "desktop", "protocolVersion": 3, "caps": caps});
     if let Some(token) = token {
         hello["ownerToken"] = token.into();
@@ -252,6 +255,7 @@ pub(crate) fn serve<S: Socket>(
             .or_else(|| board_event(&f))
             .or_else(|| team_event(&f))
             .or_else(|| registry_event(&f, &raw))
+            .or_else(|| crate::workspace::decode(&f.kind, &raw))
             .or_else(|| crate::worktrees::decode(&f.kind, &raw))
             .or_else(|| crate::ports::decode(&f.kind, &raw))
             .or_else(|| crate::sim::decode(&f.kind, &raw))
