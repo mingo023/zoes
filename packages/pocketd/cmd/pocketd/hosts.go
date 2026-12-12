@@ -12,6 +12,7 @@ import (
 	"pocketd/internal/boat"
 	"pocketd/internal/config"
 	"pocketd/internal/hosts"
+	"pocketd/internal/machinepolicy"
 	"pocketd/internal/mcp"
 	"pocketd/internal/orch"
 	"pocketd/internal/proto"
@@ -99,13 +100,20 @@ func (x mirror) Open(session string) []string {
 
 // environments is the linked hosts as the MCP tools see them.
 type environments struct {
-	m   *hosts.Manager
-	reg *agent.Registry
+	m      *hosts.Manager
+	reg    *agent.Registry
+	policy *machinepolicy.Service
 }
 
 func (e environments) List() []mcp.Environment {
 	var out []mcp.Environment
 	for _, h := range e.m.List() {
+		if e.policy != nil {
+			p, err := e.policy.Get(h.ID)
+			if err != nil || p.AgentsFromOthers == "nothing" {
+				continue
+			}
+		}
 		env := mcp.Environment{ID: h.ID, Label: h.Name, State: string(h.Link.State)}
 		if h.Link.Failure != "" {
 			env.Error = h.Link.Failure.Message(h.Name)

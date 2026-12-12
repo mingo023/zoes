@@ -426,6 +426,10 @@ impl Desktop {
             OpenSession(id) => self.delegated_open(id, window, cx),
             LinkHost(hint) => self.link_host(hint.clone(), window, cx),
             ShowHosts => self.show_hosts(window, cx),
+            MachineSettings(machine) => {
+                self.show_hosts(window, cx);
+                self.settings.update(cx, |s, cx| s.select_machine(machine, cx));
+            }
             ShowPr => self.show_pr_side(cx),
             ShowTurn(seq) => self.show_turn(agent, *seq, cx),
             EditFrom(seq) => {

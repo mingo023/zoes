@@ -128,6 +128,7 @@ type (
 	}
 	// LaunchPayload is an agent.launch effect: what the launcher needs.
 	LaunchPayload struct {
+		Caller      string `json:"caller,omitempty"`
 		TaskID      string `json:"taskId,omitempty"`
 		TransferID  string `json:"transferId,omitempty"`
 		Parent      string `json:"parent,omitempty"`
@@ -209,6 +210,11 @@ type (
 
 // decide is pure: it reads st and cmd and returns what the command does.
 func decide(st State, cmd Command) (Decision, error) {
+	if cmd.AccessCeiling != "" && st.Session != nil && Broader(st.Session.Access, cmd.AccessCeiling) {
+		parent := *st.Session
+		parent.Access = cmd.AccessCeiling
+		st.Session = &parent
+	}
 	ids := idSeq{base: cmd.ID}
 	switch cmd.Kind {
 	case CmdMessageSend:

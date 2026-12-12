@@ -20,6 +20,7 @@ use std::sync::mpsc::Sender;
 pub enum Decision {
     Allow,
     Deny,
+    Always,
 }
 
 /// Client messages for pocketd. They wait in a queue while it is unreachable.
@@ -33,6 +34,10 @@ impl From<Sender<Value>> for Outbox {
 }
 
 impl Outbox {
+    pub fn machine_policy(&self, policy: &crate::machine_policy::Policy) {
+        self.send(json!({"type":"machine.policy.set", "id":"machine-policy", "policy":policy}));
+    }
+
     pub fn view(&self, ids: &[String]) {
         self.send(json!({"type": "agent.view", "id": "view", "agentIds": ids}));
     }
@@ -191,9 +196,14 @@ impl Outbox {
     }
 
     pub fn resolve(&self, request_id: &str, decision: Decision) {
+        if decision == Decision::Always {
+            self.send(json!({"type":"permission.resolve","id":"resolve","requestId":request_id,"decision":"allow","option":"always"}));
+            return;
+        }
         let decision = match decision {
             Decision::Allow => "allow",
             Decision::Deny => "deny",
+            Decision::Always => "allow",
         };
         self.send(json!({"type": "permission.resolve", "id": "resolve", "requestId": request_id, "decision": decision}));
     }

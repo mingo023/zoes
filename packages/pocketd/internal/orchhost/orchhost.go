@@ -24,6 +24,7 @@ import (
 	"pocketd/internal/gitcmd"
 	"pocketd/internal/hosts"
 	"pocketd/internal/launch"
+	"pocketd/internal/machinepolicy"
 	"pocketd/internal/mcp"
 	"pocketd/internal/orch"
 	"pocketd/internal/proto"
@@ -37,6 +38,7 @@ import (
 
 // Host is the orchestrator's view of pocketd.
 type Host struct {
+	Policy   *machinepolicy.Service
 	Registry *agent.Registry
 	Broker   *broker.Broker
 	Launcher *launch.Launcher
@@ -302,7 +304,15 @@ func (h *Host) launchOn(ctx context.Context, e orch.Effect, p orch.LaunchPayload
 	if h.Hosts == nil {
 		return nil, &orch.Failure{Code: orch.CodeUnavailable, Message: "Linked hosts are off"}
 	}
-	spec := proto.LaunchSpec{Provider: p.Agent, Model: p.Model, Effort: p.Effort, Access: p.Access, Plan: h.planning(p.Parent), Prompt: firstPrompt(p.Context, p.Prompt), Project: p.HostProject, Chat: p.Chat}
+	access, err := h.remoteAccess(p.Env, cmp.Or(p.Caller, p.Parent), p.Access)
+	if err != nil {
+		return nil, err
+	}
+	access, _, err = orch.Access(access, AgentInfo(p.Agent))
+	if err != nil {
+		return nil, err
+	}
+	spec := proto.LaunchSpec{Provider: p.Agent, Model: p.Model, Effort: p.Effort, Access: access, Plan: h.planning(p.Parent), Prompt: firstPrompt(p.Context, p.Prompt), Project: p.HostProject, Chat: p.Chat}
 	switch p.Checkout {
 	case "worktree":
 		// The host's default branch: the parent's HEAD may not exist there.

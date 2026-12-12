@@ -82,17 +82,17 @@ func groupB() []Tool {
 			Description: "Run a schedule now; returns once its run has started.",
 			Schema:      `{"type":"object","required":["id"],"properties":{"id":{"type":"string"}}}`,
 			Run:         runScheduleNow},
-		{Name: "anywhere_environment_links", Group: "B",
-			Description: "List the linked hosts, machines Zoes reaches over SSH, and whether each is reachable now. delegate_task and anywhere_thread_launch run on one by its environmentId.",
+		{Name: "zoes_environment_links", Group: "B",
+			Description: "List machines available to agents. Machines set to Nothing are hidden. Ask me first pauses remote actions for a user card; tasks cannot exceed machine or caller access.",
 			Schema:      `{"type":"object","properties":{}}`,
 			Run:         environmentLinks},
-		{Name: "anywhere_environment_link", Group: "B",
-			Description: "Ask the user to link a host: posts a card in this chat that opens Zoes's add-host form. Says linked at once when the host named is already reachable.",
+		{Name: "zoes_environment_link", Group: "B",
+			Description: "Ask the user to add a machine. Adding a machine always requires a user card.",
 			Schema: `{"type":"object","properties":{"environmentId":{"type":"string","description":"The host's id or name."},"hint":{"type":"string","description":"The address or ~/.ssh/config name to fill in."},` +
 				`"reason":{"type":"string","description":"Why this session needs it, shown on the card."}}}`,
 			Run: environmentLink},
-		{Name: "anywhere_environment_unlink", Group: "B",
-			Description: "Unlink a host: Zoes forgets it and closes its tunnel, uninstalling nothing there. Refused while a task runs there.",
+		{Name: "zoes_environment_unlink", Group: "B",
+			Description: "Ask the user to unlink a machine. Unlinking always requires a user card and is refused while tasks run there.",
 			Schema:      `{"type":"object","required":["environmentId"],"properties":{"environmentId":{"type":"string"}}}`,
 			Run:         environmentUnlink},
 	}
@@ -122,7 +122,7 @@ func environmentLinks(ctx context.Context, c *Call) (any, error) {
 		}
 		links = append(links, link)
 	}
-	return map[string]any{"links": links, "notListed": "A machine not listed isn't linked; anywhere_environment_link asks the user to link it."}, nil
+	return map[string]any{"links": links, "notListed": "Only machines available to agents are listed. zoes_environment_link asks the user to link a machine."}, nil
 }
 
 func environmentLink(ctx context.Context, c *Call) (any, error) {
@@ -134,12 +134,14 @@ func environmentLink(ctx context.Context, c *Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if name := cmp.Or(p.EnvironmentID, p.Hint); name != "" {
-		for _, e := range envs.List() {
-			if e.State == "online" && (e.ID == name || e.Label == name) {
-				return map[string]any{"status": "linked", "environmentId": e.ID, "label": e.Label}, nil
-			}
-		}
+	gate, ok := c.Host.(interface {
+		AuthorizeMachine(context.Context, string, string, string, string, bool) (string, error)
+	})
+	if !ok {
+		return nil, fail(orch.CodeForbidden, "Machine permission cards aren't available")
+	}
+	if _, err := gate.AuthorizeMachine(ctx, c.Caller.ID, cmp.Or(p.EnvironmentID, p.Hint), "link", p.Reason, false); err != nil {
+		return nil, err
 	}
 	if err := envs.Card(c.Caller.ID, p); err != nil {
 		return nil, err
@@ -154,10 +156,6 @@ func environmentUnlink(ctx context.Context, c *Call) (any, error) {
 	if err := c.args(&p); err != nil {
 		return nil, err
 	}
-	// The user linked the host; only a session they trust as fully forgets it, keys and all.
-	if c.Caller.Access != "full" {
-		return nil, fail(orch.CodeForbidden, "Unlinking a host needs full access")
-	}
 	envs, err := environments(c)
 	if err != nil {
 		return nil, err
@@ -168,6 +166,22 @@ func environmentUnlink(ctx context.Context, c *Call) (any, error) {
 	}
 	if len(running) > 0 {
 		return nil, fail(orch.CodeConflict, fmt.Sprintf("%d task(s) run on %s; cancel them before unlinking it", len(running), p.EnvironmentID))
+	}
+	gate, ok := c.Host.(interface {
+		AuthorizeMachine(context.Context, string, string, string, string, bool) (string, error)
+	})
+	if !ok {
+		return nil, fail(orch.CodeForbidden, "Machine permission cards aren't available")
+	}
+	if _, err := gate.AuthorizeMachine(ctx, c.Caller.ID, p.EnvironmentID, "unlink", "", false); err != nil {
+		return nil, err
+	}
+	running, err = c.Host.Engine().Store().Delegations(`environment_id = ? AND status IN ('queued', 'starting', 'working')`, p.EnvironmentID)
+	if err != nil {
+		return nil, err
+	}
+	if len(running) > 0 {
+		return nil, fail(orch.CodeConflict, "Tasks are running on that machine")
 	}
 	if err := envs.Remove(p.EnvironmentID); err != nil {
 		return nil, err
@@ -217,7 +231,7 @@ func threadTransfer(ctx context.Context, c *Call) (any, error) {
 		}
 		agent := cmp.Or(p.Target.Agent, src.Provider)
 		native := agent == src.Provider && p.SourcePoint == 0 && (agent == "claude" || agent == "codex")
-		r, err := e.Dispatch(orch.NewCommand("", orch.CmdTransferFork, src.ID, orch.TransferPayload{Agent: agent, Model: p.Target.Model, Isolation: p.Isolation, Title: p.Title,
+		r, err := c.dispatch(orch.NewCommand("", orch.CmdTransferFork, src.ID, orch.TransferPayload{Agent: agent, Model: p.Target.Model, Isolation: p.Isolation, Title: p.Title,
 			Prompt: p.Prompt, SourcePoint: p.SourcePoint, Context: ContextBlock(src.Title, items, 0), Native: native}))
 		if err != nil {
 			return nil, err
@@ -243,7 +257,7 @@ func threadTransfer(ctx context.Context, c *Call) (any, error) {
 		items := sinceSplit(c.Host.Items(src.ID), forks, src.ID, dst.ID, row)
 		block := ContextBlock(src.Title, items, 0)
 		text := "Context merged back from session " + src.ID + " (" + src.Title + "), since it split from this one:\n\n" + block
-		r, err := e.Dispatch(orch.NewCommand("", orch.CmdTransferMerge, src.ID, orch.TransferPayload{TargetID: dst.ID, Context: text}))
+		r, err := c.dispatch(orch.NewCommand("", orch.CmdTransferMerge, src.ID, orch.TransferPayload{TargetID: dst.ID, Context: text}))
 		if err != nil {
 			return nil, err
 		}
@@ -288,13 +302,13 @@ func threadUpdate(ctx context.Context, c *Call) (any, error) {
 	e := c.Host.Engine()
 	switch {
 	case p.Regenerate:
-		r, err := e.Dispatch(orch.NewCommand(commandID(c, "anywhere_thread_update", p.ClientRequestID), orch.CmdSessionRetitle, sum.ID, nil))
+		r, err := c.dispatch(orch.NewCommand(commandID(c, "anywhere_thread_update", p.ClientRequestID), orch.CmdSessionRetitle, sum.ID, nil))
 		if err != nil {
 			return nil, err
 		}
 		e.Wait(r.Effects, 30*time.Second)
 	case strings.TrimSpace(p.Title) != "":
-		if _, err := e.DispatchWait(orch.NewCommand(commandID(c, "anywhere_thread_update", p.ClientRequestID), orch.CmdSessionRename, sum.ID, orch.TitlePayload{Title: p.Title}), 10*time.Second); err != nil {
+		if _, err := c.dispatchWait(orch.NewCommand(commandID(c, "anywhere_thread_update", p.ClientRequestID), orch.CmdSessionRename, sum.ID, orch.TitlePayload{Title: p.Title}), 10*time.Second); err != nil {
 			return nil, err
 		}
 	default:

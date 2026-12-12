@@ -71,6 +71,7 @@ pub(crate) enum ViewEvent {
     OpenSession(String),
     LinkHost(String),
     ShowHosts,
+    MachineSettings(String),
     ShowPr,
     /// Shows in Changes what the turn started by the prompt at this item seq changed.
     ShowTurn(i64),
@@ -528,7 +529,7 @@ fn live(t: &Transcript, turn: usize) -> bool {
 
 pub(super) fn block_at(b: &Block) -> Option<i64> {
     match b {
-        Block::Text(m) | Block::Thinking(m) | Block::Plan(m) | Block::Notice { message: m, .. } => Some(m.at),
+        Block::Text(m) | Block::Thinking(m) | Block::Plan(m) | Block::Notice { message: m, .. } | Block::MachineGrant { message: m, .. } => Some(m.at),
         Block::Tool(t) => Some(t.at),
         _ => None,
     }
@@ -1148,6 +1149,17 @@ impl View {
             }
             Row::Note { turn, block } => match t.turns.get(*turn).and_then(|t| t.blocks.get(*block)) {
                 Some(Block::Notice { message, error }) => end_row::note(&message.text, *error),
+                Some(Block::MachineGrant { message, machine }) => {
+                    let machine = machine.clone();
+                    div().flex().items_center().gap(px(8.)).text_size(px(12.5)).text_color(TEXT_3).child(message.text.clone()).child(
+                        div()
+                            .id(SharedString::from(format!("machine-grant-change:{id}")))
+                            .cursor_pointer()
+                            .underline()
+                            .child("Change")
+                            .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(ViewEvent::MachineSettings(machine.clone())))),
+                    )
+                }
                 _ => div(),
             },
             Row::Tasks { turn, block } => match t.turns.get(*turn).and_then(|t| t.blocks.get(*block)) {

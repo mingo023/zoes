@@ -732,6 +732,7 @@ impl Desktop {
                 }
             }
             Command::Allow(r) => self.outbox.resolve(&r, Decision::Allow),
+            Command::Always(r) => self.outbox.resolve(&r, Decision::Always),
             Command::Deny(r) => self.outbox.resolve(&r, Decision::Deny),
             Command::Reply { request, text } => self.outbox.reply(&request, &text),
             Command::Answer { request, answers } => self.outbox.answer(&request, &answers),
@@ -1149,7 +1150,13 @@ mod tests {
     }
 
     fn ask(questions: Vec<Question>) -> Ask {
-        Ask { request_id: "r".into(), tool: ToolKind::Shell { command: "ls".into(), description: String::new() }, tool_name: "Bash".into(), questions }
+        Ask {
+            machine: None,
+            request_id: "r".into(),
+            tool: ToolKind::Shell { command: "ls".into(), description: String::new() },
+            tool_name: "Bash".into(),
+            questions,
+        }
     }
 
     fn session(turns: Vec<Turn>) -> Session {

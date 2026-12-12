@@ -96,6 +96,7 @@ pub(super) fn host_event(f: &Frame) -> Option<Event> {
 }
 
 pub enum Event {
+    MachinePolicies(Vec<crate::machine_policy::Policy>),
     Agents(Vec<Summary>),
     Agent(Box<Summary>),
     Items(String, Vec<Item>),
@@ -399,6 +400,13 @@ pub(super) fn names_event(f: &Frame) -> Option<Event> {
 pub(super) fn registry_event(f: &Frame, raw: &str) -> Option<Event> {
     match f.kind.as_str() {
         "error" if f.id.starts_with(REGISTRY) => Some(Event::RegistryFailed(readable(&f.message))),
+        "machine.policy.list" => {
+            #[derive(Deserialize)]
+            struct List {
+                policies: Vec<crate::machine_policy::Policy>,
+            }
+            serde_json::from_str::<List>(raw).ok().map(|list| Event::MachinePolicies(list.policies))
+        }
         kind => registry::decode(kind, raw).map(Event::Registry),
     }
 }

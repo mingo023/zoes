@@ -332,6 +332,7 @@ pub(crate) enum SettingsEvent {
 }
 
 pub(crate) enum HostsAct {
+    Policy(::agents::machine_policy::Policy),
     Open(crate::spaces::Space),
     Install { id: String, update: bool },
     Retry(String),
@@ -1694,6 +1695,7 @@ impl Desktop {
             self.close_edit_host(cx);
         }
         match act {
+            HostsAct::Policy(policy) => self.outbox.local.machine_policy(policy),
             HostsAct::Open(space) => self.show_machine(space.clone(), cx),
             HostsAct::Install { id, update } => self.install_host(id, *update, cx),
             HostsAct::Retry(id) => self.retry_host(id),

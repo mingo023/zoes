@@ -67,6 +67,7 @@ func (c *conn) closeHosts() {
 }
 
 func (c *conn) pushHosts(full bool) {
+	defer c.machinePolicySnapshot()
 	c.hosts.mu.Lock()
 	defer c.hosts.mu.Unlock()
 	now := wireHosts(c.s.Hosts.List())

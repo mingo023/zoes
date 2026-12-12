@@ -267,3 +267,16 @@ func TestAnOrdinarySessionsTerminalIsRefusedAToken(t *testing.T) {
 		}
 	}
 }
+
+func TestMachinePoliciesAreOnlyReadableAndWritableByTheOwner(t *testing.T) {
+	for _, verb := range []string{"ws:machine.policy.list", "ws:machine.policy.set"} {
+		for _, p := range []Principal{{Kind: PTY, Scopes: []Scope{Observe, Drive, Approve, Spawn}}, {Kind: Device, Scopes: []Scope{Observe, Drive, Approve, Spawn}}} {
+			if p.Check(verb, "", "") == nil {
+				t.Fatalf("%s accepted %+v", verb, p)
+			}
+		}
+		if r := OwnerOf(1).Check(verb, "", ""); r != nil {
+			t.Fatal(r)
+		}
+	}
+}

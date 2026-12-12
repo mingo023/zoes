@@ -40,7 +40,7 @@ const RICH_FILE: &str = "/repo/docs/Parser notes.pdf";
 /// The team `.ui-review/fixture/fixture.ts` runs on app-android with FIXTURE_BOTS.
 const BOTS_TEAM: &str = "team-android";
 
-const STEPS: [(&str, Step); 468] = [
+const STEPS: [(&str, Step); 470] = [
     ("session", session),
     ("chat", chat_session),
     ("delegate", |d, window, cx| {
@@ -458,6 +458,12 @@ const STEPS: [(&str, Step); 468] = [
     ("chat-clear", |d, _, _| fixture(d, "clear")),
     ("chat-restart", |d, _, _| fixture(d, "restart")),
     ("chat-permission", |d, _, _| fixture(d, "permission")),
+    ("chat-machine-permission", |d, _, _| fixture(d, "machine-permission")),
+    ("chat-machine-always", |d, _, _| {
+        if let Some(ask) = d.agents.pending.iter().find(|ask| ask.machine.is_some()) {
+            d.outbox.resolve(&ask.request_id, agents::Decision::Always);
+        }
+    }),
     ("chat-question", |d, _, _| fixture(d, "question")),
     ("chat-sub-agent", |d, _, _| fixture(d, "sub-agent")),
     ("chat-perf", |d, _, _| fixture(d, "perf-1200")),
@@ -866,7 +872,7 @@ const STEPS: [(&str, Step); 468] = [
         d.settings.update(cx, |s, _| s.host.devices = Some(vec![device]));
     }),
     ("settings-hosts", |d, _, cx| d.settings.update(cx, |s, cx| s.set_section(Section::Hosts, cx))),
-    ("hosts-pick-devbox", |d, _, cx| d.settings.update(cx, |s, cx| s.capture_pick_host("devbox", cx))),
+    ("hosts-pick-devbox", |d, _, cx| d.settings.update(cx, |s, cx| s.select_machine("devbox", cx))),
     ("settings-scroll-end", |d, _, cx| d.settings.update(cx, |s, cx| s.capture_scroll_end(cx))),
     // The real host the remote hosts e2e runs against; see `.ui-review/remote-hosts/`.
     ("vm", |d, _, _| {
@@ -928,9 +934,9 @@ const STEPS: [(&str, Step); 468] = [
         plan.sessions("a1", std::iter::empty());
         cx.notify();
     }),
-    ("machines-pick-m1", |d, _, cx| d.settings.update(cx, |s, cx| s.capture_pick_host("m1", cx))),
-    ("machines-pick-linux", |d, _, cx| d.settings.update(cx, |s, cx| s.capture_pick_host("linux", cx))),
-    ("machines-pick-pc", |d, _, cx| d.settings.update(cx, |s, cx| s.capture_pick_host("pc", cx))),
+    ("machines-pick-m1", |d, _, cx| d.settings.update(cx, |s, cx| s.select_machine("m1", cx))),
+    ("machines-pick-linux", |d, _, cx| d.settings.update(cx, |s, cx| s.select_machine("linux", cx))),
+    ("machines-pick-pc", |d, _, cx| d.settings.update(cx, |s, cx| s.select_machine("pc", cx))),
     ("machines-menu-m1", |d, _, cx| capture_menu(d, "m1", cx)),
     ("machines-menu-pc", |d, _, cx| capture_menu(d, "pc", cx)),
     ("machines-menu-a1", |d, _, cx| capture_menu(d, "cloud:a1", cx)),
@@ -2766,6 +2772,7 @@ fn syntax(d: &mut Desktop, palette: store::SyntaxTheme, cx: &mut Context<Desktop
 fn seed_inbox(d: &mut Desktop) {
     use agents::{Detail, DiffLine, FileDiff, Permission};
     let ask = |agent: &str, n: usize, tool: &str, detail: Detail, feedback: bool| Permission {
+        machine: None,
         request_id: format!("inbox-{agent}-{n}"),
         agent_id: agent.into(),
         tool_name: tool.into(),

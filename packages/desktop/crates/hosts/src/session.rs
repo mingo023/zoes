@@ -237,7 +237,8 @@ pub fn tag_event(host: &str, ev: &mut Event) -> bool {
         | Event::HostUpdate { .. }
         | Event::HostProgress { .. }
         | Event::HostError { .. }
-        | Event::HostDone(_) => return false,
+        | Event::HostDone(_)
+        | Event::MachinePolicies(_) => return false,
     }
     true
 }

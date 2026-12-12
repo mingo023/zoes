@@ -50,6 +50,7 @@ import (
 	"pocketd/internal/locals"
 	"pocketd/internal/lock"
 	"pocketd/internal/logfile"
+	"pocketd/internal/machinepolicy"
 	"pocketd/internal/names"
 	"pocketd/internal/ops"
 	"pocketd/internal/owners"
@@ -412,6 +413,10 @@ func serve(sock, handed string) error {
 	o.host.Sched = schedules{store: autos, scheduler: scheduler}
 	o.server.Hooks = hooks(schedules{store: autos, scheduler: scheduler})
 	ws := &wsserver.Server{Orch: o.engine, Checkpoints: o.checkpoints, Owners: ownerTokens, Devices: devs, Pairing: pairs, Host: pairHost, MacName: computerName(hostname), Hostname: hostname, HostID: hostID, Agents: d.Agents, Broker: d.Broker, Hub: h, Monitor: mon, Events: evs, AskOpen: d.AskOpen, Projects: func() []proto.Project { return worktree.Projects(reg.Load()) }, Launch: l, Names: worktreeNames, Version: versionString(), Automations: autos, Scheduler: scheduler, Board: tickets, Locals: localStore, Teams: teamStore, Scratches: filepath.Join(config.SharedHome(), "sessions"), Registry: reg, Terminals: d.Terminals, Retitle: d.Retitle, Settings: settings, TerminalHost: d, Git: gitview.New(d.LoginEnv), Skills: skillStore, Cloud: cloudSvc, Tokens: &cloud.Verifier{Store: cloudStore, HTTP: push.NewHTTP(), HostID: hostID}}
+	policy := machinepolicy.New(db, d.Broker)
+	ws.MachinePolicy, o.host.Policy = policy, policy
+	policy.OnAlways = o.host.MachineGranted
+	o.engine.AuthorizeAgent = o.host.AuthorizeAgent
 	ws.Ports = ports.NewMonitor(d.Terminals.Roots)
 	ws.Setup = projectsetup.New(reg, d.LoginEnv)
 	if runtime.GOOS == "darwin" {
@@ -425,7 +430,7 @@ func serve(sock, handed string) error {
 	ws.Boat = wsserver.NewBoat(boat.NewStore(db), boatAPI(), boatOAuth())
 	if hm := openHosts(ctx, db, home, d.LoginEnv, ws.MacName, mirror{o}, ws.Boat.Client); hm != nil {
 		ws.Hosts = &wsserver.Hosts{Manager: hm}
-		o.host.Hosts, o.host.Envs = hm, environments{hm, o.host.Registry}
+		o.host.Hosts, o.host.Envs = hm, environments{hm, o.host.Registry, policy}
 	}
 	ws.OpenSessions = o.openSessions
 	closed := o.engine.OnClosed

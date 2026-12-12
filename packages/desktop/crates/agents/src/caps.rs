@@ -29,7 +29,7 @@ pub(super) const BOAT_CAP: &str = "boat.v1";
 pub(super) const SUGGEST_CAP: &str = "suggest.v1";
 
 /// What this client understands beyond protocol 3.
-pub(super) const CAPS: [&str; 35] = [
+pub(super) const CAPS: [&str; 36] = [
     PAIR_CAP,
     "scopes.v1",
     "summary.v2",
@@ -56,6 +56,7 @@ pub(super) const CAPS: [&str; 35] = [
     ORCHESTRATOR_CAP,
     HOSTS_CAP,
     REGISTRY_CAP,
+    "machine-policy.v1",
     "workspace.v1",
     WORKTREES_CAP,
     DELIVERY_CAP,

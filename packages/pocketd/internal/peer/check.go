@@ -63,6 +63,8 @@ var Needs = map[string]Scope{
 	"ws:automation.enable":       Own,
 	"ws:automation.delete":       Own,
 	"ws:automation.run":          Own,
+	"ws:machine.policy.list":     Own,
+	"ws:machine.policy.set":      Own,
 	"ws:host.list":               Own,
 	"ws:host.add":                Own,
 	"ws:host.edit":               Own,
