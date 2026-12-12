@@ -357,6 +357,9 @@ impl Requests {
             return None;
         }
         let i = self.0.iter().position(|m| m["id"] == f.id.as_str())?;
+        if f.kind == "ack" && matches!(self.0[i]["type"].as_str(), Some("project.setup" | "project.unbundle")) {
+            return None;
+        }
         let m = self.0.remove(i)?;
         if f.kind == "error" { refused(&m, &f.message) } else { None }
     }
@@ -406,6 +409,40 @@ mod tests {
     use uds_windows::UnixListener;
 
     type Ws = tungstenite::WebSocket<UnixStream>;
+
+    #[test]
+    fn an_acknowledged_setup_reports_failure_when_its_connection_drops() {
+        for bundle in [None, Some("/tmp/history.bundle")] {
+            let (server, sock) = pocketd(if bundle.is_some() { "acked-unbundle" } else { "acked-setup" });
+            let (out, events) = connect(&sock);
+            let (sent, received) = channel();
+            std::thread::spawn(move || {
+                for setup in futures::executor::block_on_stream(events)
+                    .filter_map(|event| match event {
+                        Event::Setup(setup) => Some(setup),
+                        _ => None,
+                    })
+                    .take(2)
+                {
+                    if sent.send(setup).is_err() {
+                        break;
+                    }
+                }
+            });
+            let mut ws = accept(&server);
+            welcome(&mut ws, false);
+            out.project_setup("setup-1", "https://github.com/me/app.git", "~/code/app", "main", bundle);
+            assert_eq!(read(&mut ws)["id"], "setup-1");
+            ws.send(Message::text(json!({"type": "ack", "id": "setup-1"}).to_string())).unwrap();
+            ws.send(Message::text(json!({"type": "project.setup.progress", "requestId": "setup-1", "step": "clone", "state": "now"}).to_string())).unwrap();
+            assert!(matches!(received.recv_timeout(Duration::from_secs(5)).unwrap(), crate::setup::Setup::Step { .. }));
+            drop(ws);
+            assert!(
+                matches!(received.recv_timeout(Duration::from_secs(5)).unwrap(), crate::setup::Setup::Failed { request, reason, .. } if request == "setup-1" && reason == UNSENT)
+            );
+            std::fs::remove_file(&sock).unwrap();
+        }
+    }
 
     #[test]
     fn a_dropped_board_prepare_is_reported_without_resending_the_create() {

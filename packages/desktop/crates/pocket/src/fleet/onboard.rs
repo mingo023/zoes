@@ -4,6 +4,7 @@ use crate::accounts;
 use crate::agent_cli::{Job, set};
 use ::agents::providers;
 use daemon::Account;
+use std::collections::HashMap;
 
 pub(crate) const OFFERED: [&str; 3] = ["claude", "codex", "pi"];
 
@@ -38,6 +39,7 @@ pub(crate) enum View {
 pub(crate) struct Onboard {
     pub step: Step,
     jobs: Vec<(&'static str, Job)>,
+    attempts: HashMap<&'static str, String>,
 }
 
 fn job<'a>(jobs: &'a [(&'static str, Job)], id: &str) -> Option<&'a Job> {
@@ -76,19 +78,22 @@ impl Onboard {
         }
     }
 
-    pub fn start_install(&mut self, provider: &'static str) -> Option<&'static str> {
+    pub fn start_install(&mut self, provider: &'static str) -> Option<(&'static str, String)> {
         if matches!(job(&self.jobs, provider), Some(Job::Running | Job::Finding(_))) {
             return None;
         }
         let command = Some(providers::known(provider).install.command).filter(|c| !c.is_empty())?;
+        let attempt = ::agents::request_id();
+        self.attempts.insert(provider, attempt.clone());
         set(&mut self.jobs, provider, Job::Running);
-        Some(command)
+        Some((command, attempt))
     }
 
-    pub fn install_ran(&mut self, provider: &'static str, ran: Result<String, String>) -> bool {
-        if job(&self.jobs, provider) != Some(&Job::Running) {
+    pub fn install_ran(&mut self, provider: &'static str, attempt: &str, ran: Result<String, String>) -> bool {
+        if self.attempts.get(provider).map(String::as_str) != Some(attempt) || job(&self.jobs, provider) != Some(&Job::Running) {
             return false;
         }
+        self.attempts.remove(provider);
         let command = providers::known(provider).install.command;
         match ran {
             Ok(output) => set(&mut self.jobs, provider, Job::Finding(output)),
@@ -101,6 +106,7 @@ impl Onboard {
     pub fn cancel_install(&mut self, provider: &str) {
         if matches!(job(&self.jobs, provider), Some(Job::Running | Job::Finding(_))) {
             self.jobs.retain(|(id, _)| *id != provider);
+            self.attempts.remove(provider);
         }
     }
 
@@ -262,10 +268,11 @@ mod tests {
     #[test]
     fn an_install_runs_until_the_host_finds_the_agent_then_the_row_follows_the_host() {
         let mut flow = Onboard::default();
-        assert_eq!(flow.start_install("claude"), Some("curl -fsSL https://claude.ai/install.sh | bash"));
+        let (command, attempt) = flow.start_install("claude").unwrap();
+        assert_eq!(command, "curl -fsSL https://claude.ai/install.sh | bash");
         assert_eq!(flow.start_install("claude"), None, "one at a time");
         assert_eq!(flow.agent_state("claude", Some(false), &[]), AgentState::Installing);
-        assert!(flow.install_ran("claude", Ok("done".into())), "pocketd is asked what it finds");
+        assert!(flow.install_ran("claude", &attempt, Ok("done".into())), "pocketd is asked what it finds");
         flow.found(|_| None);
         assert_eq!(flow.agent_state("claude", Some(false), &[]), AgentState::Installing, "still waiting on pocketd");
         flow.found(|id| Some(id == "claude"));
@@ -275,8 +282,8 @@ mod tests {
     #[test]
     fn an_install_pocketd_does_not_find_fails_with_what_it_printed() {
         let mut flow = Onboard::default();
-        flow.start_install("codex");
-        flow.install_ran("codex", Ok("ok".into()));
+        let (_, attempt) = flow.start_install("codex").unwrap();
+        flow.install_ran("codex", &attempt, Ok("ok".into()));
         flow.found(|_| Some(false));
         let AgentState::Failed(e) = flow.agent_state("codex", Some(false), &[]) else { panic!("not failed") };
         assert!(e.starts_with("$ curl -fsSL https://chatgpt.com/codex/install.sh | sh\nok\n"));
@@ -286,8 +293,8 @@ mod tests {
     #[test]
     fn an_install_that_cannot_run_fails_and_says_why() {
         let mut flow = Onboard::default();
-        flow.start_install("pi");
-        assert!(!flow.install_ran("pi", Err("npm: command not found".into())));
+        let (_, attempt) = flow.start_install("pi").unwrap();
+        assert!(!flow.install_ran("pi", &attempt, Err("npm: command not found".into())));
         let state = flow.agent_state("pi", Some(false), &[]);
         assert_eq!(flat(&row_line("pi", &state, "gpu")), "Couldn\u{2019}t install on gpu \u{b7} npm: command not found");
     }
@@ -295,11 +302,26 @@ mod tests {
     #[test]
     fn a_cancelled_install_ignores_its_result() {
         let mut flow = Onboard::default();
-        flow.start_install("claude");
+        let (_, attempt) = flow.start_install("claude").unwrap();
         flow.cancel_install("claude");
         assert_eq!(flow.agent_state("claude", Some(false), &[]), AgentState::Missing);
-        assert!(!flow.install_ran("claude", Ok("late".into())));
+        assert!(!flow.install_ran("claude", &attempt, Ok("late".into())));
         assert_eq!(flow.agent_state("claude", Some(false), &[]), AgentState::Missing);
+    }
+
+    #[test]
+    fn a_cancelled_install_cannot_settle_the_replacement_attempt() {
+        for result in [Ok("old output".into()), Err("old failure".into())] {
+            let mut flow = Onboard::default();
+            let (_, cancelled) = flow.start_install("claude").unwrap();
+            flow.cancel_install("claude");
+            let (_, attempt) = flow.start_install("claude").unwrap();
+            assert!(!flow.install_ran("claude", &cancelled, result));
+            assert_eq!(flow.agent_state("claude", Some(false), &[]), AgentState::Installing);
+            assert!(flow.install_ran("claude", &attempt, Ok("new output".into())));
+            flow.found(|_| Some(true));
+            assert_eq!(flow.agent_state("claude", Some(true), &[]), AgentState::SignedOut);
+        }
     }
 
     #[test]

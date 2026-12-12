@@ -928,7 +928,7 @@ impl Desktop {
 
     pub(crate) fn install_agent_on_host(&mut self, provider: &'static str, cx: &mut Context<Self>) {
         let Some(host) = self.fleet.onboard.host().map(str::to_string) else { return };
-        let Some(command) = self.fleet.onboard.start_install(provider) else { return };
+        let Some((command, attempt)) = self.fleet.onboard.start_install(provider) else { return };
         let client = hosts::remote::connected(&host);
         let ran_on = host.clone();
         let ran = cx.background_executor().spawn(async move {
@@ -943,7 +943,7 @@ impl Desktop {
         cx.spawn(async move |this, cx| {
             let ran = ran.await;
             _ = this.update(cx, |d, cx| {
-                if d.fleet.onboard.host() == Some(host.as_str()) && d.fleet.onboard.install_ran(provider, ran) {
+                if d.fleet.onboard.host() == Some(host.as_str()) && d.fleet.onboard.install_ran(provider, &attempt, ran) {
                     d.read_host_agents(&host, cx);
                 }
                 cx.notify();
