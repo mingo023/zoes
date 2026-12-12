@@ -166,3 +166,46 @@ func TestPlacementResumesAfterGitAddedTheWorktreeBeforeTheMarkerWasWritten(t *te
 		t.Fatal(resumed, err)
 	}
 }
+
+func TestRetryingPlacementRemovesFilesDeletedAtTheSourceAndKeepsDestinationFiles(t *testing.T) {
+	h, src, dst, project := repos(t)
+	write(t, src+"/old/file.txt", "old\n")
+	p, err := PackTree(h, src, "retry")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bundle, err := Send(dst, p, "retry")
+	if err != nil {
+		t.Fatal(err)
+	}
+	placed, err := Place(dst, project, "", "retry", bundle, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, placed.Path+"/old/user.txt", "user\n")
+	write(t, placed.Path+"/.gitignore", "ignored.txt\n")
+	write(t, placed.Path+"/ignored.txt", "ignored\n")
+	if err = os.Remove(src + "/old/file.txt"); err != nil {
+		t.Fatal(err)
+	}
+	p, err = PackTree(h, src, "retry")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bundle, err = Send(dst, p, "retry")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = PlaceAt(dst, project, placed.Path, bundle, p); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = os.Stat(placed.Path + "/old/file.txt"); !os.IsNotExist(err) {
+		t.Error("retry retained a file deleted at the source", err)
+	}
+	for file, want := range map[string]string{"old/user.txt": "user\n", ".gitignore": "ignored.txt\n", "ignored.txt": "ignored\n"} {
+		got, err := os.ReadFile(placed.Path + "/" + file)
+		if err != nil || string(got) != want {
+			t.Errorf("destination file %s changed: %q, %v", file, got, err)
+		}
+	}
+}

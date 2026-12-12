@@ -274,11 +274,8 @@ func (m *Manager) Hold(agent, id, text string) (bool, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for _, j := range m.jobs {
-		if j.View.AgentID != agent || j.View.State == "failed" || j.View.State == "cancelled" || j.View.State == "moved" {
+		if j.View.AgentID != agent {
 			continue
-		}
-		if j.View.State != "waiting" {
-			return true, errors.New("Prompts wait until the move finishes")
 		}
 		for _, h := range j.Messages {
 			if h.ID == id {
@@ -287,6 +284,14 @@ func (m *Manager) Hold(agent, id, text string) (bool, error) {
 				}
 				return true, nil
 			}
+		}
+	}
+	for _, j := range m.jobs {
+		if j.View.AgentID != agent || j.View.State == "failed" || j.View.State == "cancelled" || j.View.State == "moved" {
+			continue
+		}
+		if j.View.State != "waiting" {
+			return true, errors.New("Prompts wait until the move finishes")
 		}
 		j.Messages = append(j.Messages, held{ID: id, Text: text})
 		return true, m.saveLocked(j)

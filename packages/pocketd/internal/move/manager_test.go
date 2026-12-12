@@ -58,6 +58,58 @@ func TestCancellationUnlocksTheSourceAndKeepsHeldMessagesForDelivery(t *testing.
 		t.Fatal("cancelled message lost")
 	}
 }
+
+type deliveryRuntime struct {
+	Runtime
+	delivered []string
+}
+
+func (r *deliveryRuntime) Guard(context.Context, string, string, string) ([]proto.MoveHeld, error) {
+	return nil, nil
+}
+func (r *deliveryRuntime) Deliver(_ context.Context, _, id, _ string) error {
+	r.delivered = append(r.delivered, id)
+	return nil
+}
+
+func TestHeldPromptResendsStayAcknowledgedAfterCancellationOrFailure(t *testing.T) {
+	for _, state := range []string{"cancelled", "failed"} {
+		t.Run(state, func(t *testing.T) {
+			m, _ := savedManager(t)
+			if held, err := m.Hold("a1", "prompt:client:p1", "go"); !held || err != nil {
+				t.Fatal(held, err)
+			}
+			if err := m.update("m1", func(j *job) { j.View.State = state }); err != nil {
+				t.Fatal(err)
+			}
+			r := &deliveryRuntime{}
+			m.runtime = r
+			for _, delivered := range []bool{false, true} {
+				if delivered {
+					if err := m.deliver(t.Context(), m.snapshot("m1")); err != nil {
+						t.Fatal(err)
+					}
+				}
+				resumed, err := Open(m.db, r)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if held, err := resumed.Hold("a1", "prompt:client:p1", "go"); !held || err != nil {
+					t.Errorf("resend escaped to normal prompt delivery (delivered=%v): held=%v, %v", delivered, held, err)
+				}
+				if held, err := resumed.Hold("a1", "prompt:client:p1", "changed"); !held || err == nil {
+					t.Errorf("changed duplicate accepted: held=%v, %v", held, err)
+				}
+				if held, err := resumed.Hold("a1", "prompt:client:p2", "new"); held || err != nil {
+					t.Errorf("new prompt blocked: held=%v, %v", held, err)
+				}
+			}
+			if len(r.delivered) != 1 || r.delivered[0] != "move-message:m1:prompt:client:p1" {
+				t.Fatal(r.delivered)
+			}
+		})
+	}
+}
 func TestAMovingComposerIsLockedAndAFailureUnlocksIt(t *testing.T) {
 	m, j := savedManager(t)
 	j.View.State = "packing"

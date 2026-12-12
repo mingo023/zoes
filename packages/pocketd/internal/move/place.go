@@ -142,6 +142,15 @@ func PlaceBranchAt(h *Host, project, file, bundle string, p Pack, branch string)
 		tip = p.Wip
 	}
 	{
+		// Retrack the previous snapshot's additions so the next reset removes deleted files.
+		if previous, err := h.git(file, nil, "rev-parse", "-q", "--verify", "refs/worktree/zoes-move"); err == nil {
+			if _, err = h.git(file, nil, "reset", "-q", "--hard", previous); err != nil {
+				return placed, err
+			}
+		}
+		if _, err = h.git(file, nil, "update-ref", "refs/worktree/zoes-move", tip); err != nil {
+			return placed, err
+		}
 		if _, err = h.git(file, nil, "reset", "-q", "--hard", tip); err != nil {
 			return placed, err
 		}
