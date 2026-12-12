@@ -39,7 +39,15 @@ pub fn grid_top(bounds: Bounds<Pixels>, rows: u16, line: f32) -> Pixels {
 
 /// Sizes the pane's session to its bounds, selects its text with the mouse over the `grid` on screen
 /// or hands the mouse to a program tracking it, and, for the focused pane, takes the IME input.
-pub fn surface(view: Entity<TerminalPane>, m: &Metrics, grid: Option<(u16, u16)>, focus: Option<FocusHandle>) -> impl IntoElement {
+/// `fit` is the size the session took, when it takes one; a new size goes out only when it differs,
+/// since updating the pane while the window draws would redraw it and the views around it on the next frame.
+pub fn surface(
+    view: Entity<TerminalPane>,
+    m: &Metrics,
+    grid: Option<(u16, u16)>,
+    focus: Option<FocusHandle>,
+    fit: Option<Option<(u16, u16)>>,
+) -> impl IntoElement {
     let fit_view = view.clone();
     let (fnt, size, line) = (m.font.clone(), m.size, m.line);
     canvas(
@@ -48,7 +56,9 @@ pub fn surface(view: Entity<TerminalPane>, m: &Metrics, grid: Option<(u16, u16)>
             let cell = cell_width(window, &fnt, size)?;
             let cols = (f32::from(bounds.size.width) / cell).max(1.) as u16;
             let rows = (f32::from(bounds.size.height) / line).max(1.) as u16;
-            fit_view.update(cx, |_, cx| cx.emit(PaneEvent::Fit(cols, rows)));
+            if fit.is_some_and(|took| took != Some((cols, rows))) {
+                fit_view.update(cx, |_, cx| cx.emit(PaneEvent::Fit(cols, rows)));
+            }
             Some((hitbox, cell))
         },
         move |bounds, prepaint, window, cx| {

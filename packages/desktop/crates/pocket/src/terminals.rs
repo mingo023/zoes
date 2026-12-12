@@ -245,9 +245,14 @@ impl Terminals {
     }
 
     /// A pane's first size goes out at once so it starts at the right width; later ones wait, so a window drag reflows the program once.
+    /// The size `id` took, or is about to.
+    pub(crate) fn size(&self, id: &str) -> Option<(u16, u16)> {
+        self.pending.get(id).or(self.sized.get(id)).copied()
+    }
+
     pub(crate) fn fit(&mut self, id: &str, cols: u16, rows: u16) -> Fit {
         let size = (cols, rows);
-        if self.pending.get(id).or(self.sized.get(id)) == Some(&size) {
+        if self.size(id) == Some(size) {
             return Fit::Same;
         }
         if !self.sized.contains_key(id) {
