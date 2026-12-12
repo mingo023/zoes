@@ -261,6 +261,13 @@ impl WindowInvalidator {
         mem::take(&mut self.inner.borrow_mut().frame_dirty)
     }
 
+    /// Marks `view` for a redraw without notifying it: nothing observing it runs, and a cached view that read it
+    /// keeps its drawing.
+    pub fn redraw_view(&self, view: EntityId) {
+        self.inner.borrow_mut().dirty_views.insert(view);
+        self.set_dirty(true);
+    }
+
     pub fn take_views(&self) -> FxHashSet<EntityId> {
         mem::take(&mut self.inner.borrow_mut().dirty_views)
     }
@@ -3024,7 +3031,18 @@ impl Window {
         crate::hitch::notified(std::panic::Location::caller());
         let entity = self.current_view();
         crate::fast::layers::invalidate::note_animation_frame(self, entity);
-        self.on_next_frame(move |_, cx| cx.notify(entity));
+        self.on_next_frame(move |_, cx| {
+            crate::fast::dependencies::note_frame_requested(&mut cx.entities, entity);
+            cx.notify(entity)
+        });
+    }
+
+    /// Redraws `view` for a change only its own elements show, such as an animation's next step: a cached view that
+    /// read it keeps its drawing, where [`App::notify`] would redraw it too.
+    pub fn redraw_view(&self, view: EntityId) {
+        // Counted as a notify, or a layer the view holds takes the frame for a scroll and keeps the old drawing.
+        crate::fast::layers::invalidate::note_notify(view);
+        self.invalidator.redraw_view(view);
     }
 
     /// Runs all callbacks scheduled via [`Self::on_next_frame`], returning how many ran.

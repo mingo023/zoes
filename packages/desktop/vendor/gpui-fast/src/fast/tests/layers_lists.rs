@@ -215,7 +215,7 @@ fn compare_with_layers_off(
 }
 
 /// Sets the scale factor of `window`, not yet drawn, to `scale_factor`, and
-/// draws it twice.
+/// draws it twice, then until its lists have measured every row.
 fn open_at(cx: &mut TestAppContext, window: AnyWindowHandle, scale_factor: f32) {
     if scale_factor != 1. {
         cx.test_window(window)
@@ -223,6 +223,15 @@ fn open_at(cx: &mut TestAppContext, window: AnyWindowHandle, scale_factor: f32) 
     }
     draw(cx, window);
     draw(cx, window);
+    measure_all_rows(cx, window);
+}
+
+/// Draws `window` for as long as it asks for frames: `measure_all` measures a
+/// few milliseconds' worth of rows a frame, asking for the next until done.
+fn measure_all_rows(cx: &mut TestAppContext, window: AnyWindowHandle) {
+    while with_window(cx, window, |window, cx| window.simulate_next_frame(cx)) > 0 {
+        draw(cx, window);
+    }
 }
 
 mod uniform {
@@ -845,8 +854,8 @@ mod uniform {
 mod list {
     use super::{
         Decision, VIEWPORT_HEIGHT, VIEWPORT_WIDTH, compare_with_layers_off, composites, decision,
-        draw, expanded_quads, extended_frames, fractional_deltas, held_rows, open_at, row_color,
-        wheel, wheel_deltas, with_window,
+        draw, expanded_quads, extended_frames, fractional_deltas, held_rows, measure_all_rows,
+        open_at, row_color, wheel, wheel_deltas, with_window,
     };
     use crate::{
         AnyWindowHandle, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
@@ -909,6 +918,13 @@ mod list {
     }
 
     fn promote(cx: &mut TestAppContext, window: AnyWindowHandle) {
+        measure_all_rows(cx, window);
+        promote_measured(cx, window);
+    }
+
+    /// [`promote`] without waiting for frames asked for, which a page that
+    /// animates asks for without end.
+    fn promote_measured(cx: &mut TestAppContext, window: AnyWindowHandle) {
         wheel(cx, window, -20.);
         assert_eq!(decision(cx, window), Some(Decision::Bypass));
         wheel(cx, window, -20.);
@@ -2012,7 +2028,7 @@ mod list {
         draw(cx, window);
         draw(cx, window);
         let ticker = handle.update(cx, |page, _, _| page.ticker.clone()).unwrap();
-        promote(cx, window);
+        promote_measured(cx, window);
         (window, ticker)
     }
 
@@ -2731,6 +2747,88 @@ mod list {
             extended_frames() - extended > 20,
             "frames kept the rows the layer held"
         );
+    }
+
+    /// A white panel holding a list of rows as tall as `heights` says, which
+    /// can change unseen by the list, as a row whose content grew off screen.
+    struct StalePage {
+        state: ListState,
+        heights: Rc<RefCell<Vec<f32>>>,
+    }
+
+    impl Render for StalePage {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let heights = self.heights.clone();
+            div().size_full().bg(rgb(0xffffff)).child(
+                crate::list(self.state.clone(), move |row, _, _| {
+                    div()
+                        .w(px(VIEWPORT_WIDTH))
+                        .h(px(heights.borrow()[row]))
+                        .bg(row_color(row))
+                        .into_any_element()
+                })
+                .w(px(VIEWPORT_WIDTH))
+                .h(px(VIEWPORT_HEIGHT)),
+            )
+        }
+    }
+
+    fn stale_page(cx: &mut TestAppContext) -> (AnyWindowHandle, Rc<RefCell<Vec<f32>>>) {
+        let heights = Rc::new(RefCell::new(vec![20.; 300]));
+        let window = cx.add_window({
+            let heights = heights.clone();
+            move |_, _| StalePage {
+                state: ListState::new(300, ListAlignment::Top, px(0.)).measure_all(),
+                heights,
+            }
+        });
+        open_at(cx, window.into(), 1.);
+        (window.into(), heights)
+    }
+
+    /// A list on its layer, scrolled up into a row that grew since it was
+    /// measured, grows that row upward: the rows shown under it stay where
+    /// they were, as without layers, though the frames before kept the rows
+    /// the layer held without laying them out.
+    #[crate::test]
+    fn a_list_on_its_layer_scrolled_up_into_a_row_grown_unseen_keeps_the_rows_under_it_still(
+        cx: &mut TestAppContext,
+    ) {
+        if !crate::fast::layers::COMPILED {
+            return;
+        }
+        let (with_layers, with_heights) = stale_page(cx);
+        let (without_layers, without_heights) = stale_page(cx);
+        let down = [-20.; 20];
+        compare_with_layers_off(cx, with_layers, without_layers, &down, "down");
+        assert_eq!(decision(cx, with_layers), Some(Decision::Composite));
+        let top = held_rows(cx, with_layers).into_iter().min().unwrap();
+        assert!(top > 1, "the layer holds rows from {top}");
+        for heights in [&with_heights, &without_heights] {
+            heights.borrow_mut()[top - 1] = 60.;
+        }
+        let up = vec![20.; 20 - top];
+        compare_with_layers_off(cx, with_layers, without_layers, &up, "up to the held rows");
+        let composited = compare_with_layers_off(
+            cx,
+            with_layers,
+            without_layers,
+            &[5., 5.],
+            "into the grown row",
+        );
+        assert!(composited > 0);
+        // Row `top` moved down by the 10 px scrolled, and no more.
+        let (row_top, scrolled) = with_window(cx, without_layers, |window, _| {
+            let row_top = window
+                .rendered_frame
+                .scene
+                .quads
+                .iter()
+                .find(|quad| quad.background == row_color(top).into())
+                .map(|quad| quad.bounds.origin.y);
+            (row_top, px(10.).scale(window.scale_factor()))
+        });
+        assert_eq!(row_top, Some(scrolled));
     }
 }
 
@@ -3536,14 +3634,18 @@ mod rows {
 mod animation {
     use super::{
         Decision, VIEWPORT_HEIGHT, VIEWPORT_WIDTH, decision, draw, expanded_quads, row_color,
-        with_window,
+        wheel, with_window,
     };
     use crate::{
         Animation, AnimationExt as _, AnyWindowHandle, AppContext as _, Entity, IntoElement,
         ListAlignment, ListState, ParentElement as _, Render, Styled, TestAppContext, Window,
         canvas, div, hsla, prelude::FluentBuilder as _, px, rgb,
     };
-    use std::{cell::Cell, rc::Rc, time::Duration};
+    use std::{
+        cell::{Cell, RefCell},
+        rc::Rc,
+        time::Duration,
+    };
 
     /// Where a page's animation is.
     #[derive(Clone, Copy, PartialEq)]
@@ -3829,6 +3931,84 @@ mod animation {
         // every frame draws its new colour, which `run` checks.
         let decisions = run(cx, Animated::Row, -1., 12, 12);
         assert_eq!(composited(&decisions), 0, "{decisions:?}");
+    }
+
+    /// A white panel holding a list of 20 px rows, 100 px tall, whose row 1
+    /// steps an animation at 10 frames a second, logging each step drawn.
+    struct SteppingRowPage {
+        state: ListState,
+        steps: Rc<RefCell<Vec<f32>>>,
+    }
+
+    impl Render for SteppingRowPage {
+        fn render(&mut self, _: &mut Window, _: &mut crate::Context<Self>) -> impl IntoElement {
+            let steps = self.steps.clone();
+            let list = crate::list(self.state.clone(), move |row, _, _| {
+                let steps = steps.clone();
+                div()
+                    .w(px(VIEWPORT_WIDTH))
+                    .h(px(20.))
+                    .bg(row_color(row))
+                    .when(row == 1, |this| {
+                        this.child(div().size(px(10.)).with_animation(
+                            "step",
+                            Animation::new(Duration::from_secs(1))
+                                .repeat()
+                                .with_max_fps(10.),
+                            move |this, delta| {
+                                steps.borrow_mut().push(delta);
+                                this.bg(hsla(delta, 0.5, 0.5, 1.))
+                            },
+                        ))
+                    })
+                    .into_any_element()
+            })
+            .w(px(VIEWPORT_WIDTH))
+            .h(px(VIEWPORT_HEIGHT));
+            div().size_full().bg(rgb(0xffffff)).child(list)
+        }
+    }
+
+    /// A throttled animation in a row steps on its timer, which redraws the
+    /// view holding the list without a notify: the frame it asks for is not
+    /// taken for a scroll, so the row is drawn again, and its next step
+    /// armed, while wheel scrolls between steps composite the layer.
+    #[crate::test]
+    fn a_throttled_animation_in_a_row_keeps_stepping_while_wheel_scrolls_composite_the_layer(
+        cx: &mut TestAppContext,
+    ) {
+        if !crate::fast::layers::COMPILED {
+            return;
+        }
+        let steps = Rc::new(RefCell::new(Vec::new()));
+        let window: AnyWindowHandle = cx
+            .add_window({
+                let steps = steps.clone();
+                move |_, _| SteppingRowPage {
+                    state: ListState::new(300, ListAlignment::Top, px(0.)),
+                    steps,
+                }
+            })
+            .into();
+        draw(cx, window);
+        draw(cx, window);
+        // Arms the timer of the first step.
+        cx.run_until_parked();
+        let mut decisions = Vec::new();
+        for step in 0..8 {
+            let drawn = steps.borrow().len();
+            cx.executor().advance_clock(Duration::from_millis(110));
+            cx.run_until_parked();
+            assert!(steps.borrow().len() > drawn, "step {step}: {decisions:?}");
+            for _ in 0..2 {
+                wheel(cx, window, -1.);
+                decisions.push(decision(cx, window));
+            }
+        }
+        assert!(
+            decisions.contains(&Some(Decision::Composite)),
+            "{decisions:?}"
+        );
     }
 }
 

@@ -76,3 +76,72 @@ fn a_subtree_built_again_reading_the_same_takes_the_list_it_had() {
         );
     }
 }
+
+/// A cached view that read a view asking only for animation frames is drawn
+/// again on each of them: the frame notifies the view without updating it,
+/// which alone would leave the cached view as it was.
+#[test]
+fn a_cached_view_reading_a_view_that_asks_for_frames_is_drawn_again_on_each() {
+    use crate::{
+        AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render,
+        StyleRefinement, Styled as _, TestAppContext, WeakEntity, Window, div, px,
+    };
+    use std::cell::Cell;
+
+    struct Ticking {
+        ticks: Rc<Cell<u32>>,
+        reader: Entity<Reader>,
+    }
+    impl Render for Ticking {
+        fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            window.request_animation_frame();
+            div().child(
+                self.reader
+                    .clone()
+                    .cached(StyleRefinement::default().w(px(100.)).h(px(20.))),
+            )
+        }
+    }
+    struct Reader {
+        ticking: WeakEntity<Ticking>,
+        builds: Rc<Cell<usize>>,
+    }
+    impl Render for Reader {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            self.builds.set(self.builds.get() + 1);
+            let ticks = self
+                .ticking
+                .upgrade()
+                .map_or(0, |ticking| ticking.read(cx).ticks.get());
+            div().child(format!("{ticks}"))
+        }
+    }
+
+    let mut cx = TestAppContext::single();
+    let ticks = Rc::new(Cell::new(0));
+    let builds = Rc::new(Cell::new(0));
+    let window = cx.add_window({
+        let (ticks, builds) = (ticks.clone(), builds.clone());
+        move |_, cx| {
+            let ticking = cx.weak_entity();
+            Ticking {
+                ticks,
+                reader: cx.new(|_| Reader { ticking, builds }),
+            }
+        }
+    });
+    let next_frame = |cx: &mut TestAppContext| {
+        cx.update_window(window.into(), |_, window, cx| {
+            window.simulate_next_frame(cx);
+            window.draw(cx).clear(cx);
+        })
+        .unwrap();
+    };
+    next_frame(&mut cx);
+    for tick in 1..=3 {
+        let built = builds.get();
+        ticks.set(tick);
+        next_frame(&mut cx);
+        assert_eq!(builds.get(), built + 1, "tick {tick}");
+    }
+}

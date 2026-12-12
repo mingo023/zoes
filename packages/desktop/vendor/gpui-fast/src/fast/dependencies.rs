@@ -761,6 +761,12 @@ pub(crate) fn note_notify(entities: &mut EntityMap, entity_id: EntityId) {
     }
 }
 
+/// Stamps `entity_id` changed for a frame it asked for: a cached view that read it is drawn again, as on gpui-pre,
+/// though a bare notify alone would leave it be.
+pub(crate) fn note_frame_requested(entities: &mut EntityMap, entity_id: EntityId) {
+    entities.access_log.stamp_changed(entity_id);
+}
+
 /// Records that `entity_id` is being updated, as [`note_access`]
 /// does for an access.
 ///

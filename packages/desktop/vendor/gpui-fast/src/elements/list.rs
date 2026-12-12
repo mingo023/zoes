@@ -11,7 +11,7 @@
 use crate::{
     AnyElement, App, AvailableSpace, Bounds, ContentMask, DispatchPhase, Edges, Element, EntityId,
     FocusHandle, GlobalElementId, Hitbox, HitboxBehavior, InspectorElementId, IntoElement,
-    Overflow, Pixels, Point, ScrollDelta, ScrollEvent, Size, Style, StyleRefinement, Styled,
+    Overflow, Pixels, Point, ScrollEvent, Size, Style, StyleRefinement, Styled,
     Window, point, px, size,
 };
 use collections::VecDeque;
@@ -76,6 +76,8 @@ pub(crate) struct StateInner {
     item_measurement_ready: Option<Box<dyn Fn(usize, &App) -> bool>>,
     pub(crate) follow_state: FollowState,
     pub(crate) version: crate::fast::dependencies::StateVersion,
+    /// The first item on screen at the last layout.
+    shown_top: Option<usize>,
 }
 
 #[derive(Clone, Copy)]
@@ -182,11 +184,13 @@ pub enum ListSizingBehavior {
     Auto,
 }
 
+/// How long one frame spends measuring items [`ListState::measure_all`] hasn't reached yet; the rest wait for the next.
+const MEASURE_ALL_BUDGET: std::time::Duration = std::time::Duration::from_millis(4);
+
 /// The measuring behavior to apply during layout.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum ListMeasuringBehavior {
-    /// Measure all items in the list.
-    /// Note: This can be expensive for the first frame in a large list.
+    /// Measure all items in the list, [`MEASURE_ALL_BUDGET`]'s worth a frame.
     Measure(bool),
     /// Only measure visible items
     #[default]
@@ -329,12 +333,13 @@ impl ListState {
             item_measurement_ready: None,
             follow_state: FollowState::default(),
             version: crate::fast::dependencies::StateVersion::default(),
+            shown_top: None,
         })));
         state.splice(0..0, item_count);
         state
     }
 
-    /// Set the list to measure all items in the list in the first layout phase.
+    /// Set the list to measure all items, spending at most a few milliseconds a frame on it until done.
     ///
     /// This is useful for ensuring that the scrollbar size is correct instead of based on only rendered elements.
     pub fn measure_all(self) -> Self {
@@ -545,6 +550,10 @@ impl ListState {
                 anchor.position.item_ix = anchor.position.item_ix - old_range.len() + spliced_count;
             }
         }
+        state.shown_top = state
+            .shown_top
+            .filter(|ix| !old_range.contains(ix))
+            .map(|ix| if old_range.end <= ix { ix - old_range.len() + spliced_count } else { ix });
     }
 
     /// Set a handler that will be called when the list is scrolled.
@@ -986,6 +995,10 @@ impl StateInner {
             })
     }
 
+    fn describe_top(&self, top: &ListOffset) -> String {
+        format!("#{}+{:.1}={:.1}", top.item_ix, top.offset_in_item.0, self.scroll_top(top).0)
+    }
+
     pub(crate) fn scroll_top(&self, logical_scroll_top: &ListOffset) -> Pixels {
         let (start, ..) = self.items.find::<ListItemSummary, _>(
             (),
@@ -1066,18 +1079,28 @@ impl StateInner {
         );
 
         let mut measured_items = Vec::default();
+        let start = std::time::Instant::now();
+        let mut out_of_time = false;
 
         for (ix, item) in cursor.enumerate() {
-            let size = item.size().unwrap_or_else(|| {
-                let mut element = render_item(ix, window, cx);
-                crate::fast::layout_key::layout_as_list_item(
-                    &mut element,
-                    ix,
-                    available_item_space,
-                    window,
-                    cx,
-                )
-            });
+            let size = match item.size() {
+                Some(size) => size,
+                None if out_of_time || start.elapsed() >= MEASURE_ALL_BUDGET => {
+                    out_of_time = true;
+                    measured_items.push(item.clone());
+                    continue;
+                }
+                None => {
+                    let mut element = render_item(ix, window, cx);
+                    crate::fast::layout_key::layout_as_list_item(
+                        &mut element,
+                        ix,
+                        available_item_space,
+                        window,
+                        cx,
+                    )
+                }
+            };
 
             measured_items.push(item.with_measurement(size, self.is_item_ready(ix, cx)));
         }
@@ -1085,6 +1108,9 @@ impl StateInner {
         self.items = SumTree::from_iter(measured_items, ());
         self.measuring_behavior =
             ListMeasuringBehavior::Measure(self.items.summary().unrendered_count == 0);
+        if out_of_time {
+            window.request_animation_frame();
+        }
     }
 
     fn layout_items(
@@ -1096,6 +1122,12 @@ impl StateInner {
         window: &mut Window,
         cx: &mut App,
     ) -> LayoutItemsResponse {
+        let start = std::time::Instant::now();
+        let top_before = self.logical_scroll_top();
+        let mut drawn = 0;
+        let mut unmeasured = 0;
+        let mut slowest = (0, std::time::Duration::ZERO);
+        let mut corrections = String::new();
         let old_items = self.items.clone();
         let mut measured_items = VecDeque::new();
         let mut item_layouts = VecDeque::new();
@@ -1129,6 +1161,19 @@ impl StateInner {
 
         let mut cursor = old_items.cursor::<Count>(());
 
+        // Items scrolled into above the first one shown last time can be a stale height, their content having grown
+        // off screen (a diagram drawn late): they grow upward, so that item and the ones under it stay put.
+        let mut shown_top = self.shown_top.filter(|&shown| {
+            if shown <= scroll_top.item_ix {
+                return false;
+            }
+            let mut heights = self.items.cursor::<ListItemSummary>(());
+            heights.seek(&Count(scroll_top.item_ix), Bias::Right);
+            let top = heights.start().height;
+            heights.seek_forward(&Count(shown), Bias::Right);
+            padding.top + heights.start().height - top - scroll_top.offset_in_item < available_height
+        });
+
         // Render items after the scroll top, including those in the trailing overdraw
         cursor.seek(&Count(scroll_top.item_ix), Bias::Right);
         for (ix, item) in cursor.by_ref().enumerate() {
@@ -1149,6 +1194,7 @@ impl StateInner {
             {
                 (size, self.is_item_ready(item_index, cx))
             } else {
+                let item_start = std::time::Instant::now();
                 let mut element = render_item(item_index, window, cx);
                 let element_size = crate::fast::layout_key::layout_as_list_item(
                     &mut element,
@@ -1157,6 +1203,11 @@ impl StateInner {
                     window,
                     cx,
                 );
+                drawn += 1;
+                unmeasured += item.size().is_none() as usize;
+                if item_start.elapsed() > slowest.1 {
+                    slowest = (item_index, item_start.elapsed());
+                }
                 let ready = self.is_item_ready(item_index, cx);
                 if ix == 0
                     && ready
@@ -1164,10 +1215,31 @@ impl StateInner {
                     && let Some(pending) = anchor.pending.take()
                 {
                     scroll_top.offset_in_item = match pending {
-                        PendingScroll::Absolute(offset) => offset.min(element_size.height),
-                        PendingScroll::Proportional(fraction) => element_size.height * fraction,
+                        PendingScroll::Absolute(offset) => {
+                            corrections += " pending-absolute";
+                            offset.min(element_size.height)
+                        }
+                        PendingScroll::Proportional(fraction) => {
+                            shown_top = None;
+                            corrections += " pending-proportional";
+                            element_size.height * fraction
+                        }
                     };
                     anchor.position = scroll_top;
+                }
+
+                if shown_top.is_some_and(|shown| item_index < shown)
+                    && let Some(cached) = item.size_hint()
+                {
+                    if element_size.height != cached.height {
+                        corrections += &format!(" anchor#{item_index}{:+.1}", (element_size.height - cached.height).0);
+                    }
+                    scroll_top.offset_in_item =
+                        (scroll_top.offset_in_item + element_size.height - cached.height).max(px(0.));
+                    match self.scroll_anchor.as_mut() {
+                        Some(anchor) => anchor.position = scroll_top,
+                        None => self.set_scroll_anchor(Some(scroll_top)),
+                    }
                 }
 
                 if visible_height < available_height {
@@ -1199,6 +1271,7 @@ impl StateInner {
         // If the rendered items do not fill the visible region, then adjust
         // the scroll top upward.
         if !provisional && rendered_height - scroll_top.offset_in_item < available_height {
+            corrections += " filled-from-bottom";
             let forward_layout_count = item_layouts.len();
             let forward_focused = rendered_focused_item;
             while rendered_height < available_height {
@@ -1314,6 +1387,9 @@ impl StateInner {
             }
         }
 
+        // Not `item_layouts.front()`: on a layer's extend frame, rows it holds are never laid out.
+        self.shown_top = (self.items.summary().count > 0).then_some(scroll_top.item_ix);
+
         // If none of the visible items are focused, check if an off-screen item is focused
         // and include it to be rendered after the visible items so keyboard interaction continues
         // to work for it.
@@ -1343,6 +1419,19 @@ impl StateInner {
                 cursor.next();
             }
         }
+
+        crate::hitch::note(|| {
+            format!(
+                "list of {} laid out {drawn} rows ({unmeasured} unmeasured, slowest #{} {}) in {} top {} -> {} of {:.1}{corrections}",
+                self.items.summary().count,
+                slowest.0,
+                crate::hitch::ms(slowest.1),
+                crate::hitch::ms(start.elapsed()),
+                self.describe_top(&top_before),
+                self.describe_top(&scroll_top),
+                self.items.summary().height.0,
+            )
+        });
 
         LayoutItemsResponse {
             max_item_width,
@@ -1664,21 +1753,22 @@ impl Element for List {
 
         let hitbox = window.insert_hitbox(bounds, HitboxBehavior::Normal);
 
-        // If the width of the list has changed, invalidate all cached item heights
+        // If the width of the list has changed, invalidate all cached item heights, keeping
+        // them as hints. Only visible items get remeasured: re-arming `measure_all` here would
+        // lay out every item on each frame of a resize drag.
         if state
             .last_layout_bounds
             .is_none_or(|last_bounds| last_bounds.size.width != bounds.size.width)
         {
             let new_items = SumTree::from_iter(
                 state.items.iter().map(|item| ListItem::Unmeasured {
-                    size_hint: None,
+                    size_hint: item.size_hint(),
                     focus_handle: item.focus_handle(),
                 }),
                 (),
             );
 
             state.items = new_items;
-            state.measuring_behavior.reset();
         }
 
         let padding = style
@@ -1704,6 +1794,14 @@ impl Element for List {
         };
         crate::fast::layers::lists::end_list(window, cx, state, &mut self.render_item, bounds);
 
+        // The view rendered against the height `viewport_bounds` gave it; show it the new one at the next frame rather
+        // than at whatever next redraws the window.
+        if state
+            .last_layout_bounds
+            .is_some_and(|last_bounds| last_bounds.size.height != bounds.size.height)
+        {
+            window.request_animation_frame();
+        }
         state.last_layout_bounds = Some(bounds);
         state.last_padding = Some(padding);
         ListPrepaintState { hitbox, layout }
@@ -1730,20 +1828,33 @@ impl Element for List {
         let height = bounds.size.height;
         let scroll_top = prepaint.layout.scroll_top;
         let hitbox_id = prepaint.hitbox.id;
-        let mut accumulated_scroll_delta = ScrollDelta::default();
+        let mut accumulated_scroll_delta = Point::<Pixels>::default();
         window.on_mouse_event(move |event: &ScrollEvent, phase, window, cx| {
             if phase == DispatchPhase::Bubble && hitbox_id.should_handle_scroll(window) {
                 crate::hitch::wheel();
-                accumulated_scroll_delta = accumulated_scroll_delta.coalesce(event.delta);
-                let pixel_delta = accumulated_scroll_delta.pixel_delta(px(20.));
+                let start = std::time::Instant::now();
+                // Each event scrolls from the painted top, so it must carry every delta since that paint: a zero
+                // one (a finger lifting) or an opposite one (a reversal) dropping the rest snaps the list back.
+                accumulated_scroll_delta += event.delta.pixel_delta(px(20.));
                 list_state.0.borrow_mut().scroll(
                     &scroll_top,
                     height,
-                    pixel_delta,
+                    accumulated_scroll_delta,
                     current_view,
                     window,
                     cx,
-                )
+                );
+                let state = list_state.0.borrow();
+                crate::hitch::note(|| {
+                    format!(
+                        "wheel {:?} {:?} since-paint={:.1} top={} handled={}",
+                        event.delta,
+                        event.touch_phase,
+                        accumulated_scroll_delta.y.0,
+                        state.describe_top(&state.logical_scroll_top()),
+                        crate::hitch::ms(start.elapsed()),
+                    )
+                });
             }
         });
 
@@ -2226,6 +2337,77 @@ mod test {
             view.into_any_element()
         });
         assert_eq!(state.max_offset_for_scrollbar().y, px(300.));
+    }
+
+    #[gpui::test]
+    fn measuring_every_item_carries_over_to_later_frames_once_a_frames_budget_runs_out(
+        cx: &mut TestAppContext,
+    ) {
+        let cx = cx.add_empty_window();
+
+        let state = ListState::new(4, crate::ListAlignment::Top, px(0.)).measure_all();
+
+        struct TestView(ListState);
+        impl Render for TestView {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                list(self.0.clone(), |_, _, _| {
+                    std::thread::sleep(super::MEASURE_ALL_BUDGET);
+                    div().h(px(50.)).w_full().into_any()
+                })
+                .w_full()
+                .h_full()
+            }
+        }
+
+        let view = cx.update(|_, cx| cx.new(|_| TestView(state.clone())));
+        let draw = |cx: &mut VisualTestContext| {
+            cx.draw(point(px(0.), px(0.)), size(px(100.), px(50.)), |_, _| {
+                view.clone().into_any_element()
+            });
+        };
+
+        draw(cx);
+        assert!(state.max_offset_for_scrollbar().y < px(150.));
+
+        for _ in 0..4 {
+            draw(cx);
+        }
+        assert_eq!(state.max_offset_for_scrollbar().y, px(150.));
+    }
+
+    #[gpui::test]
+    fn test_width_change_lays_out_only_visible_items(cx: &mut TestAppContext) {
+        let cx = cx.add_empty_window();
+
+        let state = ListState::new(100, crate::ListAlignment::Top, px(0.)).measure_all();
+        let rendered = Rc::new(Cell::new(0usize));
+
+        struct TestView(ListState, Rc<Cell<usize>>);
+        impl Render for TestView {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                let rendered = self.1.clone();
+                list(self.0.clone(), move |_, _, _| {
+                    rendered.set(rendered.get() + 1);
+                    div().h(px(50.)).w_full().into_any()
+                })
+                .w_full()
+                .h_full()
+            }
+        }
+
+        let view = cx.update(|_, cx| cx.new(|_| TestView(state.clone(), rendered.clone())));
+
+        cx.draw(point(px(0.), px(0.)), size(px(100.), px(200.)), |_, _| {
+            view.clone().into_any_element()
+        });
+        assert!(rendered.get() >= 100);
+
+        rendered.set(0);
+        cx.draw(point(px(0.), px(0.)), size(px(120.), px(200.)), |_, _| {
+            view.into_any_element()
+        });
+        assert!(rendered.get() < 20, "rendered {} items", rendered.get());
+        assert_eq!(state.max_offset_for_scrollbar().y, px(4800.));
     }
 
     #[gpui::test]
