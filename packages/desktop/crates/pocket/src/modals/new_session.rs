@@ -1,6 +1,7 @@
 pub(crate) mod machine;
 mod page;
 pub(crate) mod picker;
+mod preparing;
 pub(crate) mod side;
 
 use crate::chat::composer::suggest::{Prompt, Suggest};
@@ -14,7 +15,6 @@ use crate::field::Field;
 use crate::fs::fs_for;
 use crate::modals::form::default_base;
 use crate::modals::host_finder::Opener;
-use crate::spaces::{self, Reach, Space, in_space};
 use crate::terminals::link;
 use crate::util::{LOCAL_ICON, WORKTREE_ICON};
 use agents::locals::Local;
@@ -22,7 +22,7 @@ use agents::{Agents, CreateReply, Event};
 use git::github;
 use gpui_kit::component::input::{InputEvent, InputState, TextareaState};
 use gpui_kit::*;
-use machine::{Blocker, Landing, blocker, landing};
+use machine::{Blocker, blocker};
 use picker::Picker;
 use serde_json::{Value, json};
 use side::{Project, Side};
@@ -39,7 +39,11 @@ pub struct NewForm {
     pub(crate) suggest: Suggest,
     search: Entity<InputState>,
     pr: Entity<InputState>,
+    setup_path: Entity<InputState>,
     draft: Draft,
+    pub(crate) machine: String,
+    pub(crate) preparations: Vec<agents::setup::Preparation>,
+    github: HashMap<String, String>,
     field: Field,
     side: Option<Side>,
     detached_plan: Option<bool>,
@@ -84,8 +88,13 @@ pub(crate) enum NewFormEvent {
     OpenFolder,
     CloneProject,
     AddHost,
-    Machine(Space),
-    Reconnect(String),
+    Machine(String),
+    Setup(bool),
+    Github,
+    CancelGithub,
+    SignInAgent,
+    CancelAgent,
+    HostAction(crate::machine_notice::Action),
 }
 
 impl EventEmitter<NewFormEvent> for NewForm {}
@@ -647,6 +656,7 @@ impl NewForm {
         };
         let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search branches…"));
         let pr = cx.new(|cx| InputState::new(window, cx).placeholder("123, #123 or a PR URL"));
+        let setup_path = cx.new(|cx| InputState::new(window, cx).placeholder("~/code/repository"));
         let _subs = vec![
             cx.subscribe(&composer, |this, _, ev: &ComposerEvent, cx| match ev {
                 ComposerEvent::Opened => {
@@ -685,7 +695,11 @@ impl NewForm {
             suggest: Suggest::default(),
             search,
             pr,
+            setup_path,
             draft: Draft::default(),
+            machine: String::new(),
+            preparations: Vec::new(),
+            github: HashMap::new(),
             field: Field::default(),
             side: None,
             detached_plan: None,
@@ -724,10 +738,19 @@ impl Desktop {
             NewFormEvent::OpenFolder => self.open_folder(Opener::NewSession, window, cx),
             NewFormEvent::CloneProject => self.clone_project(window, cx),
             NewFormEvent::AddHost => self.add_host_from_sidebar(window, cx),
-            NewFormEvent::Machine(space) => self.pick_machine(space.clone(), window, cx),
-            NewFormEvent::Reconnect(id) => {
-                self.retry_host(id);
-                cx.notify();
+            NewFormEvent::Machine(machine) => self.pick_machine(machine.clone(), window, cx),
+            NewFormEvent::Setup(copy) => self.setup_project(*copy, window, cx),
+            NewFormEvent::Github => self.setup_github(window, cx),
+            NewFormEvent::CancelGithub => self.cancel_setup_github(cx),
+            NewFormEvent::SignInAgent => self.sign_in_draft_agent(window, cx),
+            NewFormEvent::HostAction(action) => {
+                let host = self.new_form.read(cx).machine.clone();
+                self.machine_action(&host, *action, window, cx);
+            }
+            NewFormEvent::CancelAgent => {
+                let host = Some(self.new_form.read(cx).machine.clone()).filter(|m| !m.is_empty());
+                let provider = self.new_form_pick(cx).provider;
+                self.cancel_sign_in(&host, &provider, cx);
             }
         }
     }
@@ -751,12 +774,18 @@ impl Desktop {
             Some(repo) => self.pick_repo(repo, window, cx),
             None => self.new_form.update(cx, |f, cx| f.edit(cx, |d| d.pick_no_project())),
         }
-        if !keep_project {
-            self.land_draft(window, cx);
-        }
     }
 
     pub(crate) fn pick_repo(&mut self, repo: String, window: &mut Window, cx: &mut Context<Self>) {
+        let id = self.aside.merges.id_of(&repo).to_string();
+        let machine = self.store.project_machines.get(&id).cloned().unwrap_or_default();
+        let chosen =
+            project::start::checkout(self.aside.merges.checkouts(&repo), Some(machine.as_str()).filter(|m| !m.is_empty())).unwrap_or(&repo).to_string();
+        self.new_form.update(cx, |f, _| f.machine = machine);
+        self.read_draft_repo(chosen, window, cx);
+    }
+
+    fn read_draft_repo(&mut self, repo: String, window: &mut Window, cx: &mut Context<Self>) {
         let folders = self.store.worktrees_dir(&repo, &self.host_agents.shared_of(&repo));
         let scratch = self.store.is_scratch(&repo);
         self.new_form.update(cx, |f, cx| f.edit(cx, |d| d.pick_repo(Some(repo.clone()), scratch)));
@@ -784,52 +813,42 @@ impl Desktop {
         .detach();
     }
 
-    /// The projects a session can start in: those with a git checkout. A Scratch folder counts only while it's the one picked.
-    pub(crate) fn form_projects(&self, cx: &App) -> Vec<String> {
-        let repo = self.new_form.read(cx).draft.repo.as_deref();
-        self.store
-            .projects
-            .iter()
-            .filter(|p| (repo == Some(p.as_str()) || !self.store.is_scratch(p)) && self.listed_trees(p).is_some_and(|t| !t.is_empty()))
-            .cloned()
-            .collect()
+    pub(crate) fn draft_machine<'a>(&self, cx: &'a App) -> Option<&'a str> {
+        Some(self.new_form.read(cx).machine.as_str()).filter(|m| !m.is_empty())
     }
 
-    /// Moves the draft into the space on screen: its project's twin there, else the space's first.
-    pub(crate) fn land_draft(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let to = self.space();
-        let pool = if self.space_reach(&to) == Reach::Online { self.form_projects(cx) } else { self.space_projects(&to) };
-        match landing(self.new_form.read(cx).draft.repo.as_deref(), &to, &pool) {
-            Landing::Project(p) => self.pick_repo(p, window, cx),
-            Landing::NoProject => self.new_form.update(cx, |f, cx| f.edit(cx, |d| d.pick_no_project())),
-            Landing::Stay => {}
-        }
-    }
-
-    /// The project the new-session page has drafted, while it shows.
-    pub(crate) fn drafted_project(&self, cx: &App) -> Option<String> {
-        let f = self.new_form.read(cx);
-        f.draft.repo.clone().filter(|_| f.shown)
-    }
-
-    /// What stops the draft starting in the space on screen.
     fn draft_blocker(&self, cx: &App) -> Option<Blocker> {
-        let space = self.space();
-        blocker(self.new_form.read(cx).draft.repo.as_deref(), &space, self.space_reach(&space))
+        let f = self.new_form.read(cx);
+        let host = Some(f.machine.as_str()).filter(|m| !m.is_empty());
+        let has_project = f.draft.repo.as_deref().is_none_or(|r| hosts::split(r).0 == host);
+        let pick = self.new_form_pick(cx);
+        let account = self.accounts.list(&host.map(str::to_string));
+        let signed_in = !agents::providers::known(&pick.provider).adds_accounts
+            || account.iter().any(|a| a.provider == pick.provider && a.signed_in && (pick.account.is_empty() || a.id == pick.account));
+        blocker(has_project, self.machine_reach(host), signed_in)
     }
 
-    /// The machine pill's pick: the machine is the space, so this switches it.
-    pub(crate) fn pick_machine(&mut self, space: Space, window: &mut Window, cx: &mut Context<Self>) {
-        self.new_form.update(cx, |f, cx| f.shut_picker(cx));
-        self.switch_space_with_draft(space, window, cx);
+    pub(crate) fn pick_machine(&mut self, machine: String, window: &mut Window, cx: &mut Context<Self>) {
+        let repo = self.new_form.read(cx).draft.repo.clone();
+        if let Some(repo) = repo {
+            let host = Some(machine.as_str()).filter(|m| !m.is_empty());
+            if let Some(checkout) = project::start::checkout(self.aside.merges.checkouts(&repo), host).map(str::to_string) {
+                self.read_draft_repo(checkout, window, cx);
+            }
+        }
+        self.new_form.update(cx, |f, cx| {
+            f.machine = machine;
+            f.shut_picker(cx);
+        });
         self.focus_prompt(window, cx);
     }
 
     /// Takes `key`, a folder just chosen as a project on This Mac or a host, as the project the page starts in.
     pub(crate) fn pick_new_project(&mut self, key: String, window: &mut Window, cx: &mut Context<Self>) {
         self.save_folder(&key, cx);
-        self.switch_space_with_draft(spaces::space_of(&key), window, cx);
-        self.pick_repo(key, window, cx);
+        self.follow_filter(&key, cx);
+        self.new_form.update(cx, |f, _| f.machine = hosts::split(&key).0.unwrap_or_default().to_string());
+        self.read_draft_repo(key, window, cx);
         self.focus_prompt(window, cx);
     }
 
@@ -841,7 +860,9 @@ impl Desktop {
     }
 
     fn session_ready(&self, cx: &App) -> bool {
-        self.new_form.read(cx).ready() && self.draft_blocker(cx).is_none()
+        self.new_form.read(cx).ready()
+            && self.draft_blocker(cx).is_none()
+            && self.draft_preparation(cx).is_none_or(|p| matches!(p.phase, agents::setup::Phase::Ready(_)))
     }
 
     pub(crate) fn focus_prompt(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -1004,7 +1025,7 @@ impl Desktop {
             return self.send_in_scratch(folder, pick, sent, cx);
         }
         self.new_form.update(cx, |f, cx| f.edit(cx, |d| d.making_scratch = true));
-        let task = self.make_scratch(cx);
+        let task = self.make_scratch_on(Some(self.new_form.read(cx).machine.clone()).filter(|m| !m.is_empty()), cx);
         cx.spawn_in(window, async move |this, cx| {
             let made = task.await;
             this.update_in(cx, |d, window, cx| {
@@ -1037,6 +1058,8 @@ impl Desktop {
         let efforts = self.launch_efforts(&pick.provider, &pick.model);
         self.store.agents.launch(spec, &self.agents, &efforts);
         self.store.repos.entry(project.to_string()).or_default().launch = pick;
+        let id = self.aside.merges.id_of(project).to_string();
+        self.store.project_machines.insert(id, hosts::split(project).0.unwrap_or_default().to_string());
         // Ahead of the create, so pocketd starts it as the project's settings now say.
         self.publish_registry(cx);
     }
@@ -1204,21 +1227,24 @@ impl Desktop {
     }
 
     fn new_session_side(&self, cx: &App) -> Side {
-        let space = self.space();
+        let host = self.draft_machine(cx);
         let f = self.new_form.read(cx);
         let repo = f.draft.repo.clone();
         let project = |p: &str| {
             let name = self.repo_name(p);
             Project { key: p.to_string(), mark: self.project_mark(p, crate::util::initials(&name)), name }
         };
-        let machines = if f.picker() == Some(Picker::Machine) { self.space_order().iter().map(|s| self.machine_of(s)).collect() } else { Vec::new() };
-        let projects =
-            if f.picker() == Some(Picker::Project) { in_space(&self.form_projects(cx), &space).iter().map(|p| project(p)).collect() } else { Vec::new() };
+        let machines = if f.picker() == Some(Picker::Machine) { self.composer_machines(repo.as_deref()) } else { Vec::new() };
+        let projects = if f.picker() == Some(Picker::Project) { self.aside.merges.projects().iter().map(|p| project(&p.id)).collect() } else { Vec::new() };
         let pick = self.new_form_pick(cx);
         Side {
-            machine: self.machine_of(&space),
+            machine: self.composer_machine(host, repo.as_deref()),
+            preparation: self.draft_preparation(cx).cloned(),
+            offline: self.offline_note(host),
+            agent: pick.provider.clone(),
+            signing_in: self.accounts.signins.iter().any(|s| s.on(&host.map(str::to_string), &pick.provider)),
             machines,
-            host: self.space_host_name(&space),
+            host: host.map(|h| self.host_name(h)),
             blocker: self.draft_blocker(cx),
             project: repo.as_deref().map(project),
             projects,
@@ -1234,7 +1260,8 @@ impl Desktop {
     pub fn new_session_page(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let side = self.new_session_side(cx);
         self.new_form.update(cx, |f, _| f.set(side));
-        self.new_session_frame(window, cx)
+        let sheet = self.draft_sign_in_sheet(cx);
+        self.new_session_frame(window, cx).relative().children(sheet)
     }
 }
 

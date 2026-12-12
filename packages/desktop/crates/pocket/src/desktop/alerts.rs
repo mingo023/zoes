@@ -139,6 +139,7 @@ impl Desktop {
     /// An agent event from this Mac's pocketd, or from `host`'s already tagged; a host's hello says nothing of this Mac's pocketd.
     pub(crate) fn on_agents_from(&mut self, host: Option<&str>, ev: Event, window: &mut Window, cx: &mut Context<Self>) {
         let ev = match ev {
+            Event::Setup(setup) => return self.on_project_setup(setup, window, cx),
             Event::Registry(list) => return self.on_registry(host, list, cx),
             Event::WorktreeInspected { request, reply } => return self.on_inspected(request, reply, window, cx),
             Event::WorktreeDeleted { request, reply } => return self.on_deleted(request, reply, cx),
@@ -189,6 +190,7 @@ impl Desktop {
             exited_terminal(&self.agents.list, &ev).filter(|t| self.store.agents.close_on_exit && !self.capturing && !self.terminals.read(cx).killed(t));
         let listed = matches!(ev, Event::Agents(_) | Event::Agent(_)).then(|| self.agents.list.clone());
         let providers = host.is_none() && matches!(ev, Event::Providers { .. });
+        let host_providers = host.filter(|_| matches!(ev, Event::Providers { .. }));
         let named = Feed::of(&ev).map(|feed| (feed, feed.read(&self.agents)));
         let delegating = match &ev {
             Event::Delegations { agent, .. } | Event::Delegated { agent, .. } => Some(agent.clone()),
@@ -200,6 +202,9 @@ impl Desktop {
             self.forget_removals(host, cx);
         }
         self.agents.apply_from(host, ev);
+        if let Some(host) = host_providers {
+            self.host_agents_found(host);
+        }
         // The hello's caps say whether pocketd makes Boat machines, so this waits for them.
         if connected && host.is_none() {
             self.boat_status();

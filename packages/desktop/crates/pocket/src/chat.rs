@@ -307,7 +307,32 @@ impl Desktop {
         let find = agent.as_ref().and_then(|agent| self.chat_find_bar(agent, cx));
         let files = agent.and_then(|agent| self.chat_files_menu(&agent, cx));
         let drop = self.chat_drop_zone(terminal, cx);
-        let shown = div().relative().size_full().flex().flex_col().child(transcript).children(crumb).children(panel);
+        let copied = self
+            .summary(terminal)
+            .and_then(|a| self.project_of(&a.cwd, &self.store.projects))
+            .filter(|p| {
+                let machine = hosts::split(p).0.unwrap_or_default();
+                self.store.project_copies.get(self.aside.merges.id_of(p)).is_some_and(|m| m.contains(machine))
+            })
+            .cloned()
+            .map(|project| {
+                let name = self.project_host_name(&project).unwrap_or_else(|| channel::this_machine!(lower).into());
+                div()
+                    .px(px(32.))
+                    .py(px(10.))
+                    .flex()
+                    .justify_center()
+                    .items_center()
+                    .gap(px(10.))
+                    .text_size(px(12.5))
+                    .text_color(TEXT_3)
+                    .child(format!("Copied from this Mac · {name} can't push yet"))
+                    .child(
+                        ui::link("copied-github", "Sign in to GitHub")
+                            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.sign_in_copied(project.clone(), window, cx))),
+                    )
+            });
+        let shown = div().relative().size_full().flex().flex_col().children(copied).child(transcript).children(crumb).children(panel);
         let (shown, left) = match pushed {
             Some((from, frame)) => (shown.left(px(frame.arriving.0)).opacity(frame.arriving.1), self.chat_left(&from, frame.leaving, window, cx)),
             None => (shown, None),

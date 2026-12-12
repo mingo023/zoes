@@ -36,6 +36,7 @@ import (
 	"pocketd/internal/pairing"
 	"pocketd/internal/peer"
 	"pocketd/internal/ports"
+	"pocketd/internal/projectsetup"
 	"pocketd/internal/proto"
 	"pocketd/internal/registry"
 	"pocketd/internal/rewind"
@@ -128,6 +129,9 @@ type Server struct {
 
 	// Ports serves the ports.v1 verbs and feed; nil serves none.
 	Ports *ports.Monitor
+
+	// Setup serves the project-setup.v1 verbs; nil serves none.
+	Setup *projectsetup.Manager
 
 	// Sim serves sim.v1 and its page under sim.Prefix, on SimPort's loopback listener; nil serves neither.
 	Sim     *sim.Service
@@ -758,6 +762,8 @@ func (c *conn) dispatch(m proto.ClientMessage) error {
 		return c.teamVerb(m)
 	case "project.add", "project.remove", "project.set", "worktree.track", "settings.shared":
 		return c.registryVerb(m)
+	case "project.setup", "project.unbundle", "project.setup.cancel":
+		return c.setupVerb(m)
 	case "terminal.list", "terminal.attach", "terminal.detach", "terminal.input", "terminal.resize", "terminal.create", "terminal.close":
 		return c.terminalVerb(m)
 	case "ports.list", "port.stop":

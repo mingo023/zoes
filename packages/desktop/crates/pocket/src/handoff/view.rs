@@ -1,5 +1,5 @@
 use super::{HandoffEvent, HandoffState, HostRow, Login, Primary, Run, Stage, Tag, primary, tag};
-use crate::spaces::header::tile;
+use crate::machines::tile;
 use crate::util::plural;
 use gpui_kit::component::input::Textarea;
 use gpui_kit::prelude::FluentBuilder as _;

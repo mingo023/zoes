@@ -264,6 +264,15 @@ impl Outbox {
         self.send(json!({"type": "project.remove", "id": registry_id(), "path": path}));
     }
 
+    pub fn project_setup(&self, request: &str, origin: &str, path: &str, branch: &str, bundle: Option<&str>) {
+        let mut message = json!({"type": "project.setup", "requestId": request, "origin": origin, "path": path, "branch": branch});
+        if let Some(bundle) = bundle {
+            message["type"] = "project.unbundle".into();
+            message["bundle"] = bundle.into();
+        }
+        self.send(message);
+    }
+
     pub fn project_set(&self, path: &str, repo: &Value) {
         self.send(json!({"type": "project.set", "id": registry_id(), "path": path, "repo": repo}));
     }

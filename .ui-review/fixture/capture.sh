@@ -2,7 +2,7 @@
 # Usage: capture.sh <dir> <name>=<steps> … — builds, then captures each screen against the design scenario it depicts.
 set -e
 # Run from a Pocket terminal, this points at the live pocketd and would win over the fixture's POCKET_HOME.
-unset POCKETD_SOCK
+unset POCKETD_SOCK POCKETD_PTY POCKETD_PARENT
 root=$(cd "$(dirname "$0")/../.." && pwd)
 ~/.cargo/bin/cargo build -q --release -p pocket --features capture --manifest-path "$root/packages/desktop/Cargo.toml"
 # The design renders with -webkit-font-smoothing: antialiased; CoreGraphics' stroke dilation would thicken every glyph.
@@ -14,6 +14,10 @@ for spec in "$@"; do
   # Settings' Projects and Machines pages need projects on devbox (online) and 10.0.4.12 (offline), next to this Mac's.
   extra=
   case ${spec%%=*} in
+    one-no-access*) scenario=sessions extra="FIXTURE_ONE_SIDEBAR=1 FIXTURE_SETUP=deny" ;;
+    one-setup*) scenario=sessions extra="FIXTURE_ONE_SIDEBAR=1 FIXTURE_SETUP=steps" ;;
+    one-reconnect*) scenario=sessions extra="FIXTURE_ONE_SIDEBAR=1 FIXTURE_RECONNECT=timed_out" ;;
+    one-*) scenario=sessions extra="FIXTURE_ONE_SIDEBAR=1" ;;
     settings-machines*) scenario=sessions extra="FIXTURE_HOST_FILES=1 FIXTURE_CLOUD=in" ;;
     machines*) scenario=sessions extra="FIXTURE_CLOUD=in FIXTURE_MACHINES=1" ;;
     settings-projects*|settings-hosts*|settings-accounts*) scenario=sessions extra=FIXTURE_HOST_FILES=1 ;;

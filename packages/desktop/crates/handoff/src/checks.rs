@@ -1,8 +1,8 @@
 //! What a host must already have before anything is sent to it. Anything missing is fixed by hand on the host.
 
-use crate::prepare::https_url;
 use crate::transcript::drive_path;
 use crate::{Host, quoted, run};
+use project::origin::same_origin;
 
 /// What the handoff needs the host to have.
 pub struct Wanted<'a> {
@@ -104,13 +104,6 @@ impl Probe {
     }
 }
 
-/// The origin URL without what differs between two clones of one repository: a trailing `.git` or `/`, and GitHub's
-/// SSH form against its HTTPS one, which is how a Boat machine clones what this Mac cloned over SSH.
-pub(crate) fn same_origin(a: &str, b: &str) -> bool {
-    let norm = |u: &str| https_url(u).trim_end_matches('/').trim_end_matches(".git").to_lowercase();
-    norm(a) == norm(b)
-}
-
 pub(crate) fn basename(path: &str) -> &str {
     path.trim_end_matches('/').rsplit('/').next().unwrap_or(path)
 }
@@ -182,20 +175,13 @@ pub fn probe(host: &dyn Host, projects: &[String], w: &Wanted, holds: &dyn Fn(&s
 
 #[cfg(test)]
 mod tests {
-    use super::{Problem, Wanted, probe, same_origin};
+    use super::{Problem, Wanted, probe};
     use crate::pack::holds;
     use crate::testing::{folder, git, mac_of, repos};
     use std::path::Path;
 
     fn wanted<'a>(origin: &'a str) -> Wanted<'a> {
         Wanted { origin: Some(origin), repo: "app", branch: "feat", agent: None }
-    }
-
-    #[test]
-    fn origins_match_without_a_trailing_git_or_slash() {
-        assert!(same_origin("git@github.com:me/app.git", "git@github.com:me/app"));
-        assert!(same_origin("https://github.com/Me/App/", "https://github.com/me/app.git"));
-        assert!(!same_origin("git@github.com:me/app", "git@github.com:me/api"));
     }
 
     #[test]

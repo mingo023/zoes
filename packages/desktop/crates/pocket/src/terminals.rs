@@ -375,6 +375,7 @@ impl Desktop {
             }
             ("exit", _) => {
                 self.sign_in_ended(&m.id, cx);
+                self.setup_github_ended(&m.id, m.code, window, cx);
                 if self.terminals.update(cx, |t, _| t.exited(&m)) {
                     self.close_pane(&m.id, cx);
                 }
@@ -405,7 +406,7 @@ impl Desktop {
     }
 
     /// Opens a terminal in its worktree, focusing it only if that worktree is still on screen: it arrives after the user may have moved on.
-    fn adopt(&mut self, id: String, tree: String, place: Place, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn adopt(&mut self, id: String, tree: String, place: Place, window: &mut Window, cx: &mut Context<Self>) {
         self.workspace(&tree, cx, |w| w.open_term(id.clone(), place));
         if self.place(cx).as_deref() == Some(tree.as_str()) {
             self.show_tree(&tree, cx);
@@ -538,7 +539,7 @@ impl Desktop {
         op: impl FnOnce(&str) -> serde_json::Value,
         cx: &mut Context<Self>,
     ) {
-        let Some(tree) = self.place(cx).filter(|tree| self.shows_session(tree)) else { return };
+        let Some(tree) = self.place(cx) else { return };
         let Some(cwd) = self.folder_of(&tree, cx) else { return };
         let mut op = match hosts::split(&cwd) {
             (Some(_), path) => hosts::session::spawn_op(path, argv),
