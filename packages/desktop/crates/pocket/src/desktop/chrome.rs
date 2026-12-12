@@ -142,6 +142,15 @@ pub enum Confirm {
         provider: String,
         model: String,
     },
+    /// Takes the chat `agent` back to before its prompt `seq`: OK with its files, the other button the chat alone.
+    /// `preview` is what going back with files does, until pocketd has answered none. With `resend`, an edit of the
+    /// prompt is sent once it has.
+    Rewind {
+        agent: String,
+        seq: i64,
+        preview: Option<agents::checkpoints::Preview>,
+        resend: bool,
+    },
 }
 
 /// The sidebar row whose `⋯` menu is open.

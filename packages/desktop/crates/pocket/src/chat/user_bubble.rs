@@ -21,7 +21,7 @@ const COLLAPSED_LINES: usize = 5;
 const LINE_HEIGHT: f32 = 22.;
 pub(super) const TEXT_SIZE: f32 = 14.5;
 /// A bubble's widest, of the reading width.
-const WIDTH: f32 = 0.78;
+pub(super) const WIDTH: f32 = 0.78;
 /// A sent image's box; the image keeps its shape inside it.
 const IMAGE_MAX_W: f32 = 320.;
 
@@ -227,7 +227,13 @@ pub(super) struct Fold {
 }
 
 /// Under a prompt: copy it, and when it was sent.
-pub(super) fn actions(id: &str, copied: bool, copy: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static, at: Option<i64>) -> Div {
+pub(super) fn actions(
+    id: &str,
+    copied: bool,
+    copy: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    edit: Option<Stateful<Div>>,
+    at: Option<i64>,
+) -> Div {
     div()
         .flex()
         .items_center()
@@ -235,6 +241,7 @@ pub(super) fn actions(id: &str, copied: bool, copy: impl Fn(&ClickEvent, &mut Wi
         .pr(px(4.))
         .text_color(TEXT_4)
         .child(super::meta::action(format!("copy-{id}"), if copied { "check" } else { "copy" }, 28., 15., "Copy message", copy))
+        .children(edit)
         .children(at.map(|at| div().pl(px(6.)).text_size(px(12.)).child(super::meta::format_timestamp(at, &chrono::Local))))
 }
 

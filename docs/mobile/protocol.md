@@ -214,6 +214,8 @@ Usage = {pct, resetsAt?}                 // pct 0..100, resetsAt unix seconds
    // against...HEAD: from where HEAD left against (merge-base), or against itself with no shared history, to HEAD.
    //   Nothing uncommitted. Files sorted by path. A page past the first comes from the read that served cursor 0, for up to 30 s.
    // a ref that names no commit is error{code:"unknown_ref"}; the phone opens a row with git.diff at {kind:"base", rev:against}
+   // against = from..to (two commits, as a chat turn's checkpoints) compares them straight, no merge-base; so does git.diff's
+   //   base rev. Served by a pocketd that agrees to checkpoint.v1.
 ```
 
 ## gh.v1
@@ -304,6 +306,26 @@ PR = {number, title, url, state:"OPEN"|"CLOSED"|"MERGED", draft, base, head,
    //   mode 0600 in a 0700 folder. A socket that closes mid-upload leaves nothing, nor does an upload
    //   that gets no chunk for 60 s (a later chunk is attach_invalid); ≤4 uploads open per socket.
 ```
+
+## checkpoint.v1
+
+A chat's turn checkpoints and Edit from here (`packages/protocol/src/checkpoint.ts`, `docs/plans/2026-12-08-turn-checkpoints.md`). `checkpoint.list` and `checkpoint.preview` are observe, `checkpoint.rewind` is drive. The phone asks for a chat's turns once a connection while the chat is on screen, and offers Edit from here only on a prompt that started a listed turn.
+
+```
+→ {type:"checkpoint.list", id, agentId}
+← {type:"checkpoint.list", id, agentId, turns:[{itemSeq, top, start, end, files, added, removed, status:"captured"|"partial", at}]}
+← {type:"checkpoint.update", agentId, turn}                     // push: a turn's start or end went in
+   // itemSeq = the seq of the user item that started the turn; end "" while it runs or when it couldn't be captured
+
+→ {type:"checkpoint.preview", id, agentId, itemSeq}
+← {type:"checkpoint.preview", id, agentId, itemSeq, paths, edited, others, skipped, commits, files:bool, reason?}
+
+→ {type:"checkpoint.rewind", id, agentId, itemSeq, files?:bool}  // files: put back the files its turns changed too
+← {type:"checkpoint.rewind", id, agentId, prompt, restored, removed}   // prompt goes back to the composer
+   // failures: error{id, message}. The timeline's epoch moves, so the chat reloads from the cut.
+```
+
+The phone shows what a turn changed under its answer, and the chip opens it: `git.compare` with `against` = the turn's `start..end`, and `git.diff` at `{kind:"base", rev:"start..end"}` for a file.
 
 ## push.v1
 
