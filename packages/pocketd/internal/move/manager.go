@@ -249,6 +249,11 @@ func (m *Manager) Change(id, action string) error {
 		if j.View.State != "failed" {
 			return errors.New("This move hasn't failed")
 		}
+		for _, other := range m.jobs {
+			if other.View.AgentID == j.View.AgentID && other.View.State != "moved" && other.View.State != "cancelled" && other.View.State != "failed" {
+				return errors.New("This session is already moving")
+			}
+		}
 		j.View.State, j.View.Reason = "waiting", ""
 		j.Attempt++
 		j.Guarded = false

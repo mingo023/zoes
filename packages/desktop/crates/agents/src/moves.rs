@@ -44,8 +44,39 @@ impl Move {
     }
 }
 
+impl crate::Agents {
+    pub fn move_of(&self, agent: &str) -> Option<&Move> {
+        self.moves
+            .values()
+            .filter(|m| m.state != "cancelled" && (m.agent_id == agent || m.new_agent_id == agent))
+            .max_by_key(|m| (m.waiting() || m.moving(), m.agent_id == agent, m.request_id.as_str()))
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn an_active_move_takes_precedence_over_a_failed_move_regardless_of_request_id() {
+        for state in ["waiting", "packing", "sending", "opening"] {
+            let mut agents = crate::Agents::default();
+            for (request, state) in [("z", "failed"), ("a", state)] {
+                agents.moves.insert(
+                    request.into(),
+                    super::Move {
+                        request_id: request.into(),
+                        agent_id: "source".into(),
+                        state: state.into(),
+                        held: vec![super::Held { id: request.into(), text: request.into() }],
+                        ..Default::default()
+                    },
+                );
+            }
+            let selected = agents.move_of("source").unwrap();
+            assert_eq!(selected.request_id, "a");
+            assert_eq!(selected.held[0].text, "a");
+        }
+    }
+
     #[test]
     fn the_daemons_saved_move_restores_the_waiting_note_and_held_messages() {
         let raw = include_str!("../../../../pocketd/internal/proto/testdata/golden/server/session_move_waiting.json");

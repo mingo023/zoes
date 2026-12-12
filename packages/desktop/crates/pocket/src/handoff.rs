@@ -185,11 +185,7 @@ impl Desktop {
         self.handoff_mark(agent, cx).map(|Mark::Moving(host)| ui::Notice { icon: Some("server"), text: format!("Moving to {host}").into(), warn: false })
     }
     pub(crate) fn move_of(&self, agent: &str) -> Option<&Move> {
-        self.agents
-            .moves
-            .values()
-            .filter(|m| m.state != "cancelled" && (m.agent_id == agent || m.new_agent_id == agent))
-            .max_by_key(|m| (m.agent_id == agent, m.request_id.as_str()))
+        self.agents.move_of(agent)
     }
     pub(crate) fn sync_moves(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let moves = self.agents.moves.clone();

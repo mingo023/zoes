@@ -1,6 +1,7 @@
 package move
 
 import (
+	"context"
 	"path/filepath"
 	"testing"
 
@@ -94,5 +95,39 @@ func TestARemoteSourceGuardSurvivesRestartAndFreezesNewTurns(t *testing.T) {
 	}
 	if held, err := resumed.Hold("remote-agent", "p2", "late"); !held || err == nil {
 		t.Fatal(held, err)
+	}
+}
+
+type retryRuntime struct{ Runtime }
+
+func (retryRuntime) Name(string) (string, bool)               { return "destination", true }
+func (retryRuntime) Checkpoint(context.Context, string) error { return nil }
+func (retryRuntime) Source(context.Context, string) (Source, error) {
+	return Source{Summary: proto.AgentSummary{Cwd: "/project", Provider: "claude"}, Project: "/project"}, nil
+}
+
+func TestAFailedMoveCannotRetryWhileAnotherMoveOwnsItsSource(t *testing.T) {
+	m, j := savedManager(t)
+	m.runtime = retryRuntime{}
+	j.View.State, j.View.Reason = "failed", "offline"
+	if err := m.saveLocked(j); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Start(t.Context(), "m2", "a1", "destination", "", "", false); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Change("m1", "retry"); err == nil {
+		t.Error("retry accepted while another move owns the source")
+	}
+	for _, v := range m.List().Moves {
+		if v.RequestID == "m1" && (v.State != "failed" || v.Reason != "offline") {
+			t.Errorf("rejected retry changed the failed move: %+v", v)
+		}
+	}
+	if err := m.Change("m2", "cancel"); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Change("m1", "retry"); err != nil {
+		t.Fatalf("retry after the competing move cancelled: %v", err)
 	}
 }

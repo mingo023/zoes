@@ -165,6 +165,9 @@ func (e *Engine) Dispatch(cmd Command) (Receipt, error) {
 	if cmd.Kind == CmdQueueUnsent || cmd.Kind == CmdQueueSent && startedNoTurn(cmd) {
 		e.catchUp(cmd.Session)
 	}
+	if cmd.Kind == CmdQueueSent && startedNoTurn(cmd) {
+		e.dispatch(Command{Kind: CmdQueueDrain, Session: cmd.Session})
+	}
 	for _, ev := range d.Events {
 		if ev.Kind == "delegation.settled" || ev.Kind == "delegation.cancelled" {
 			e.pumpOthers(ev.Session)

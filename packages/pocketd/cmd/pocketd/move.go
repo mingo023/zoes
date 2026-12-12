@@ -195,6 +195,13 @@ func (r moveRuntime) Busy(ctx context.Context, id string) (bool, error) {
 		}
 	}
 
+	var starting bool
+	err := r.o.store.DB().QueryRowContext(ctx, `SELECT
+        EXISTS (SELECT 1 FROM queue WHERE session_id = ?1 AND state IN ('pending','sending')) OR
+        EXISTS (SELECT 1 FROM outbox WHERE session_id = ?1 AND kind = ?2 AND state IN ('pending','running'))`, id, orch.EffTurnStart).Scan(&starting)
+	if err != nil || starting {
+		return starting, err
+	}
 	s, err := r.Source(ctx, id)
 	if err != nil {
 		return false, err
