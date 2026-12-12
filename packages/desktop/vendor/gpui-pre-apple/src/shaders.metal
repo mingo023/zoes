@@ -1345,5 +1345,10 @@ fragment float4 backdrop_composite_fragment(BackdropVertexOutput input [[stage_i
       : (from_center.y < 0. ? params->corner_radii.y : params->corner_radii.z);
   float2 corner = abs(from_center) - half_size + radius;
   float distance = length(max(corner, float2(0.))) + min(max(corner.x, corner.y), 0.) - radius;
-  return mix(sharp, soft, saturate(0.5 - distance) * params->opacity);
+  float coverage = saturate(0.5 - distance) * params->opacity;
+  float4 color = mix(sharp, soft, coverage);
+  /* The blur's shallow ramps band in 8 bits; the tint laid over it keeps about a quarter of this, half a step of noise. */
+  float noise = fract(52.9829189 * fract(dot(position, float2(0.06711056, 0.00583715)))) - 0.5;
+  color.rgb += noise * 4. / 255. * color.a * coverage;
+  return color;
 }
