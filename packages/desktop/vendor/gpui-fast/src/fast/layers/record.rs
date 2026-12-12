@@ -56,8 +56,8 @@ pub(crate) struct LayerRecord {
     pub(crate) views: Rc<[EntityId]>,
     /// Whether the content's overlay cannot be drawn over its tiles: a
     /// list row drew over the overlay of a row before it, or the content
-    /// blurs what lies under it (a backdrop). Such content is drawn into
-    /// the frame instead.
+    /// blurs what lies under it (a backdrop), or holds a surface. Such
+    /// content is drawn into the frame instead.
     pub(crate) has_paths: bool,
     /// The paths the content painted, and what it drew over them, in
     /// content space, in drawing order: left out of `content`, and drawn

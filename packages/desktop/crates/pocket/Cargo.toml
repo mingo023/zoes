@@ -11,7 +11,7 @@ path = "src/main.rs"
 [features]
 capture = ["gpui-kit/test-support"]
 # The in-app browser on Linux, in Chromium (CEF); see crates/web.
-cef = ["web/cef", "dep:gpui-pre-wgpu"]
+cef = ["web/cef", "dep:gpui-fast-wgpu"]
 
 [dependencies]
 agents.workspace = true
@@ -52,7 +52,7 @@ web.workspace = true
 workspace.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
-gpui-pre-wgpu = { workspace = true, optional = true }
+gpui-fast-wgpu = { workspace = true, optional = true }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2.workspace = true

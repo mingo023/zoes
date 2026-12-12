@@ -757,8 +757,10 @@ fn repaint(
         size: region.size,
     };
     let (content, overlay) = crate::fast::layers::overlay::lift(content);
-    // A tile cannot blur what lies under the layer.
+    // A tile cannot blur what lies under the layer, nor hold a surface, whose pixels change
+    // while its bounds don't.
     let has_paths = !content.backdrops.is_empty()
+        || !content.surfaces.is_empty()
         || content
             .paint_operations
             .iter()
