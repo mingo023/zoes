@@ -13,6 +13,19 @@ pub struct Link {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn remote_reconnects_keep_the_macs_link_snapshot_until_the_mac_reconnects() {
+        let mut agents = crate::Agents::default();
+        agents.apply(crate::Event::HostLinks(Vec::new()));
+        let connected = || crate::Event::Connected { scopes: vec![], caps: vec![], version: String::new() };
+        agents.apply_from(Some("host"), connected());
+        assert_eq!(agents.host_links, Some(Vec::new()));
+        agents.forget("host");
+        assert_eq!(agents.host_links, Some(Vec::new()));
+        agents.apply(connected());
+        assert_eq!(agents.host_links, None);
+    }
+
+    #[test]
     fn link_toggles_use_the_daemons_snapshot_and_ignore_host_snapshots() {
         let raw = include_str!("../../../../pocketd/internal/proto/testdata/golden/server/host_links_list.json");
         let frame: crate::event::Frame = serde_json::from_str(raw).unwrap();

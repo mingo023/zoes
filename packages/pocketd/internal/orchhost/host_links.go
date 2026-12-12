@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"log"
 	"path"
 	"strings"
 	"sync"
@@ -191,18 +192,14 @@ func (h *Host) LinkTask(ctx context.Context, link hostlink.Record, r hostlink.Re
 	}
 	if r.Verb == "cancel" {
 		_, err := h.Run(ctx, orch.Effect{Kind: orch.EffInterrupt, Lane: saved.Child})
+		if err == nil {
+			go h.finishCancelledLinkedTask(link.ID, r.TaskID, saved.Child)
+		}
 		return hostlink.Reply{}, err
 	}
 	if saved.Result != nil {
 		if r.Received && saved.Placed.Path != "" {
-			local, err := h.TaskRuntime.Host(ctx, "")
-			if err != nil {
-				return hostlink.Reply{}, err
-			}
-			sessionmove.Undo(local, saved.Placed)
-			saved.Placed = sessionmove.Placed{}
-			saved.Result.Pack = nil
-			if err := h.Links.SaveTask(link.ID, r.TaskID, saved); err != nil {
+			if err := h.finishLinkedTask(ctx, link.ID, r.TaskID, &saved); err != nil {
 				return hostlink.Reply{}, err
 			}
 		}
@@ -247,6 +244,40 @@ func (h *Host) LinkTask(ctx context.Context, link hostlink.Record, r hostlink.Re
 	return reply, nil
 }
 
+func (h *Host) finishLinkedTask(ctx context.Context, link, task string, saved *linkedTask) error {
+	local, err := h.TaskRuntime.Host(ctx, "")
+	if err != nil {
+		return err
+	}
+	sessionmove.Undo(local, saved.Placed)
+	saved.Placed = sessionmove.Placed{}
+	if saved.Result != nil {
+		saved.Result.Pack = nil
+	}
+	return h.Links.SaveTask(link, task, saved)
+}
+
+func (h *Host) finishCancelledLinkedTask(link, task, child string) {
+	ctx := context.Background()
+	id := linkTaskID(link, task)
+	h.waitHostTask(ctx, id, child, new(proto.TaskResult))
+	lock, _ := h.linkLocks.LoadOrStore(id, &sync.Mutex{})
+	lock.(*sync.Mutex).Lock()
+	defer lock.(*sync.Mutex).Unlock()
+	var saved linkedTask
+	if err := h.Links.LoadTask(link, task, &saved); err != nil {
+		log.Printf("host-link: load cancelled task %q: %v", task, err)
+		return
+	}
+	if saved.Placed.Path == "" {
+		return
+	}
+	saved.Result = &hostlink.Reply{Done: true, Result: proto.TaskResult{Error: "The linked task was cancelled"}}
+	if err := h.finishLinkedTask(ctx, link, task, &saved); err != nil {
+		log.Printf("host-link: finish cancelled task %q: %v", task, err)
+	}
+}
+
 func (h *Host) hasDirectTarget(target string) bool {
 	if h.Links == nil {
 		return false
@@ -279,8 +310,9 @@ func (h *Host) launchLinkedTask(ctx context.Context, p orch.LaunchPayload) (map[
 		return nil, err
 	}
 	request := hostlink.Request{Verb: "start", TaskID: p.TaskID, Access: source.Summary.Access, Task: &proto.TaskRequest{Caller: p.Parent, ProjectID: cmp.Or(p.HostProject, source.Summary.Project, path.Base(source.Project)), Agent: p.Agent, Model: p.Model, Effort: p.Effort, Title: p.Title, Brief: p.Prompt}}
+	followFailed, fetchFailed := false, false
 	defer func() {
-		if ctx.Err() != nil {
+		if followFailed || ctx.Err() != nil && !fetchFailed {
 			stop, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 			defer cancel()
 			_, _ = h.Links.Call(stop, link, hostlink.Request{Verb: "cancel", TaskID: p.TaskID})
@@ -312,27 +344,38 @@ func (h *Host) launchLinkedTask(ctx context.Context, p orch.LaunchPayload) (map[
 		}
 	}
 
-	ticker := time.NewTicker(time.Second)
-	defer ticker.Stop()
+	timer := time.NewTimer(time.Second)
+	defer timer.Stop()
+	failures := 0
 	for !ready.Done {
 		select {
 		case <-ctx.Done():
 			return nil, ctx.Err()
-		case <-ticker.C:
+		case <-timer.C:
 		}
-		ready, err = h.Links.Call(ctx, link, hostlink.Request{Verb: "follow", TaskID: p.TaskID})
+		reply, err := h.Links.Call(ctx, link, hostlink.Request{Verb: "follow", TaskID: p.TaskID})
 		if err != nil {
-			return nil, err
+			failures++
+			if failures == 3 {
+				followFailed = true
+				return nil, err
+			}
+		} else {
+			ready = reply
+			failures = 0
 		}
+		timer.Reset(time.Second << failures)
 	}
 	branch := ""
 	if len(ready.Pack) > 0 {
 		var pack sessionmove.Pack
 		if err := json.Unmarshal(ready.Pack, &pack); err != nil {
+			fetchFailed = true
 			return nil, err
 		}
 		branch, err = sessionmove.FetchTask(local, source.Project, pack, cmp.Or(taskName(p.Title), p.TaskID), p.TaskID)
 		if err != nil {
+			fetchFailed = true
 			return nil, err
 		}
 	}

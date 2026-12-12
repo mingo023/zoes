@@ -2,6 +2,7 @@ package orchhost
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -22,6 +23,7 @@ import (
 	"pocketd/internal/sharework"
 	"pocketd/internal/statedb/dbtest"
 	"pocketd/internal/sysstat"
+	"pocketd/internal/timeline"
 )
 
 func TestLinkedTasksCheckTheDestinationsOwnPolicyForTheSourceHost(t *testing.T) {
@@ -272,6 +274,162 @@ func TestCancellingDuringALinkedLaunchStillCancelsTheRemoteTask(t *testing.T) {
 	}
 }
 
+func TestALinkedTaskResumesFollowingAfterATransientConnectionFailure(t *testing.T) {
+	h, home := linkedLaunchHost(t)
+	t.Setenv("LINK_TEST_FOLLOW", "transient")
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	result, err := h.launchLinkedTask(ctx, orch.LaunchPayload{TaskID: "task-one", Parent: "caller", Env: "vps2"})
+	if err != nil || result["summary"] != "finished" {
+		t.Fatalf("transient follow failure abandoned the task: result=%v err=%v", result, err)
+	}
+	if _, err := os.Stat(filepath.Join(home, "cancelled")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("recovered task was cancelled: %v", err)
+	}
+}
+
+func TestALinkedTaskCancelsRemotelyAfterBoundedFollowRetries(t *testing.T) {
+	h, home := linkedLaunchHost(t)
+	t.Setenv("LINK_TEST_FOLLOW", "persistent")
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	_, err := h.launchLinkedTask(ctx, orch.LaunchPayload{TaskID: "task-one", Parent: "caller", Env: "vps2"})
+	if err == nil || ctx.Err() != nil {
+		t.Fatalf("follow retries did not fail within their bound: %v", err)
+	}
+	attempts, readErr := os.ReadFile(filepath.Join(home, "followed"))
+	if readErr != nil || len(attempts) != 3 {
+		t.Errorf("follow attempts=%q err=%v, want three", attempts, readErr)
+	}
+	if task, err := os.ReadFile(filepath.Join(home, "cancelled")); err != nil || string(task) != "task-one" {
+		t.Fatalf("failed follow left the remote task running: task=%q err=%v", task, err)
+	}
+}
+
+type failedLinkedFetchRuntime struct {
+	linkedTaskRuntime
+	cancel context.CancelFunc
+}
+
+func (r failedLinkedFetchRuntime) Host(ctx context.Context, machine string) (*sessionmove.Host, error) {
+	h, err := r.linkedTaskRuntime.Host(ctx, machine)
+	if err != nil {
+		return nil, err
+	}
+	call := h.Call
+	h.Call = func(m ops.Msg) (ops.Msg, error) {
+		if m.Op == "exec" && m.Argv[5] == "update-ref" && strings.HasPrefix(m.Argv[6], "refs/heads/") {
+			r.cancel()
+			return ops.Msg{}, errors.New("fetch failed")
+		}
+		return call(m)
+	}
+	return h, nil
+}
+
+func TestAFailedLinkedResultFetchKeepsTheDestinationEvenWhenTheCallerIsCancelled(t *testing.T) {
+	h, home := linkedLaunchHost(t)
+	t.Setenv("LINK_TEST_FOLLOW", "fetch")
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	h.TaskRuntime = failedLinkedFetchRuntime{cancel: cancel}
+	_, err := h.launchLinkedTask(ctx, orch.LaunchPayload{TaskID: "task-one", Parent: "caller", Env: "vps2"})
+	if err == nil || !strings.Contains(err.Error(), "fetch failed") {
+		t.Fatalf("result fetch did not fail: %v", err)
+	}
+	for _, file := range []string{"cancelled", "received"} {
+		if _, err := os.Stat(filepath.Join(home, file)); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("failed fetch allowed destination cleanup through %s: %v", file, err)
+		}
+	}
+}
+
+type cancelledLinkedRuntime struct {
+	TaskRuntime
+	calls chan []string
+}
+
+func (r cancelledLinkedRuntime) Host(context.Context, string) (*sessionmove.Host, error) {
+	return &sessionmove.Host{Call: func(m ops.Msg) (ops.Msg, error) {
+		r.calls <- m.Argv
+		return ops.Msg{}, nil
+	}}, nil
+}
+
+type linkedInterruptDriver struct {
+	agent.Driver
+	interrupted chan struct{}
+}
+
+func (d linkedInterruptDriver) Interrupt() error { close(d.interrupted); return nil }
+
+func TestCancellingALinkedTaskRemovesItsWorktreeAndBranchOnlyAfterTheChildStops(t *testing.T) {
+	db := dbtest.Open(t, filepath.Join(t.TempDir(), "pocketd.db"))
+	link := hostlink.Record{ID: "link-one", SourceID: "vps1", TargetID: "vps2", Role: "in"}
+	calls := make(chan []string, 10)
+	interrupted := make(chan struct{})
+	agents := agent.NewRegistry(hub.New())
+	a := agents.Add("child", "/repo", "claude", nil)
+	a.SetDriver(linkedInterruptDriver{interrupted: interrupted})
+	a.Working()
+	h := &Host{Links: hostlink.New(db, t.TempDir(), t.TempDir()), Tasks: sharework.New(db), Registry: agents, Policy: machinepolicy.New(db, nil), TaskRuntime: cancelledLinkedRuntime{calls: calls}}
+	if err := h.Policy.Set(proto.MachinePolicy{MachineID: link.SourceID, AgentsFromOthers: "run", HighestAccess: "edits"}, "owner"); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.Links.Save(link, "owner"); err != nil {
+		t.Fatal(err)
+	}
+	placed := sessionmove.Placed{Project: "/repo", Path: "/task", Branch: "zoes/task-one", MadeBranch: true}
+	if err := h.Links.SaveTask(link.ID, "task-one", linkedTask{Child: "child", Placed: placed}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := h.Tasks.Reserve(linkTaskID(link.ID, "task-one"), "", "", []sharework.Machine{{Online: true, Allowed: true, SignedIn: true, Project: true, Limit: 1}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.Tasks.Save(linkTaskID(link.ID, "task-one"), taskTransfer{ChildID: "child"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.LinkTask(t.Context(), link, hostlink.Request{Verb: "cancel", TaskID: "task-one"}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-interrupted:
+	default:
+		t.Fatal("child was not interrupted")
+	}
+	select {
+	case call := <-calls:
+		t.Fatalf("cleaned up while child was working: %v", call)
+	case <-time.After(150 * time.Millisecond):
+	}
+	a.Record(timeline.Event{Kind: "result"})
+	a.TurnEnded(false)
+	for _, want := range []string{"worktree remove --force /task", "branch -D zoes/task-one"} {
+		select {
+		case call := <-calls:
+			if !strings.HasSuffix(strings.Join(call, " "), want) {
+				t.Fatalf("cleanup=%v, want %s", call, want)
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatalf("cancelled task did not clean up %s", want)
+		}
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		var saved linkedTask
+		if err := h.Links.LoadTask(link.ID, "task-one", &saved); err != nil {
+			t.Fatal(err)
+		}
+		if saved.Placed.Path == "" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("cleanup did not clear saved placement")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
 func TestLinkedTaskSSHProcess(t *testing.T) {
 	dir := os.Getenv("LINK_TEST_DIR")
 	if dir == "" {
@@ -281,12 +439,36 @@ func TestLinkedTaskSSHProcess(t *testing.T) {
 	if err := hostlink.ReadFrame(os.Stdin, &r); err != nil {
 		os.Exit(1)
 	}
-	if r.Verb == "start" && len(r.Pack) > 0 {
+	mode := os.Getenv("LINK_TEST_FOLLOW")
+	if r.Verb == "follow" && !r.Received && mode != "" {
+		file := filepath.Join(dir, "followed")
+		attempts, _ := os.ReadFile(file)
+		if err := os.WriteFile(file, append(attempts, 'x'), 0600); err != nil {
+			os.Exit(1)
+		}
+		if mode == "persistent" || mode == "transient" && len(attempts) == 0 {
+			os.Exit(1)
+		}
+		reply := hostlink.Reply{Done: true, Result: proto.TaskResult{Summary: "finished"}}
+		if mode == "fetch" {
+			reply.Pack, _ = json.Marshal(sessionmove.Pack{Tip: strings.Repeat("a", 40), Carry: "refs/anywhere/handoff/result"})
+		}
+		if err := hostlink.WriteFrame(os.Stdout, reply); err != nil {
+			os.Exit(1)
+		}
+		os.Exit(0)
+	}
+	if r.Verb == "start" && len(r.Pack) > 0 && mode == "" {
 		if err := os.WriteFile(filepath.Join(dir, "launched"), []byte(r.TaskID), 0600); err != nil {
 			os.Exit(1)
 		}
 		_, _ = os.Stdin.Read(make([]byte, 1))
 		os.Exit(1)
+	}
+	if r.Received {
+		if err := os.WriteFile(filepath.Join(dir, "received"), []byte(r.TaskID), 0600); err != nil {
+			os.Exit(1)
+		}
 	}
 	if r.Verb == "cancel" {
 		if err := os.WriteFile(filepath.Join(dir, "cancelled"), []byte(r.TaskID), 0600); err != nil {
