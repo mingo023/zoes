@@ -21,6 +21,7 @@ import (
 
 	"pocketd/internal/agent"
 	"pocketd/internal/automation"
+	"pocketd/internal/checkpoint"
 	"pocketd/internal/config"
 	"pocketd/internal/handoff"
 	"pocketd/internal/hosts"
@@ -30,6 +31,7 @@ import (
 	"pocketd/internal/orch"
 	"pocketd/internal/orchhost"
 	"pocketd/internal/proto"
+	"pocketd/internal/rewind"
 	"pocketd/internal/state"
 	"pocketd/internal/worktree"
 	"pocketd/internal/wsserver"
@@ -43,7 +45,11 @@ type orchestrator struct {
 	tools  *mcp.Toolkit
 	server *mcp.Server
 	ln     net.Listener
+	// checkpoints keeps each chat turn's work tree.
+	checkpoints *rewind.Tracker
 }
+
+func busy(status string) bool { return status == "working" || status == "needsYou" }
 
 // openOrchestrator sets the registry's sink, so it runs before any agent is added.
 // inherited is the MCP listener's fd an upgrading pocketd handed down, or 0.
@@ -121,7 +127,30 @@ func openOrchestrator(home string, settings *config.Settings, reg *agent.Registr
 			h.Publish(proto.NewQueueUpdate(s, wsserver.QueueEntries(e, s)))
 		}
 	}
-	o.sink.OnTurn = e.OnTurn
+	o.checkpoints = &rewind.Tracker{Store: store, Registry: reg, Publish: h.Publish, Git: checkpoint.Git{Env: func() []string {
+		if o.host.LoginEnv != nil {
+			return o.host.LoginEnv()
+		}
+		return nil
+	}}}
+	o.host.Checkpoints = o.checkpoints
+	o.checkpoints.Stop = func(session string) error {
+		_, err := e.DispatchWait(orch.Command{Kind: orch.CmdSessionStop, Session: session}, 30*time.Second)
+		return err
+	}
+	// The sink hands turn changes to their own goroutine: capturing a turn's end takes git a while, and the sink's
+	// writes, the turn's items among them, mustn't wait on it.
+	turns := make(chan orch.TurnChange, 1024)
+	go func() {
+		for c := range turns {
+			// The turn's end is captured before the engine sends what waits for the session, whose turn would change it.
+			if busy(c.From) && !busy(c.To) {
+				o.checkpoints.End(context.Background(), c.Session)
+			}
+			e.OnTurn(c)
+		}
+	}()
+	o.sink.OnTurn = func(c orch.TurnChange) { turns <- c }
 	o.tools = mcp.NewToolkit(o.host)
 	o.tools.Pages = filepath.Join(home, "state", "pages")
 	e.OnClosed = func(session string) {
@@ -169,6 +198,8 @@ func (o *orchestrator) run(ctx context.Context) {
 			log.Printf("orch: archive: %v", err)
 		} else if err := o.store.Prune(now); err != nil {
 			log.Printf("orch: prune: %v", err)
+		} else if err := o.checkpoints.Prune(ctx); err != nil {
+			log.Printf("checkpoint: prune: %v", err)
 		}
 		select {
 		case <-ctx.Done():

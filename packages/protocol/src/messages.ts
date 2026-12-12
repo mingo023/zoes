@@ -19,6 +19,7 @@ import { BoatClient, BoatServer } from "./boat.js";
 import { CloudClient, CloudServer } from "./cloud.js";
 import { RegistryClient, RegistryServer } from "./registry.js";
 import { TeamClient, TeamServer } from "./teams.js";
+import { CheckpointClient, CheckpointServer } from "./checkpoint.js";
 
 export const ProjectListRequest = Schema.Struct({ type: Schema.Literal("project.list"), id: Schema.String });
 export const Worktree = Schema.Struct({ name: Schema.String, path: Schema.String, branch: Schema.String, isMain: Schema.Boolean, createdAt: Schema.optional(Schema.Number) });
@@ -111,6 +112,7 @@ export const ClientMessage = Schema.Union(
     server: Schema.optional(Schema.String),
   }),
   Schema.Struct({ type: Schema.Literal("agent.btw"), id: Schema.String, agentId: Schema.String, text: Schema.String }),
+  Schema.Struct({ type: Schema.Literal("agent.suggest"), id: Schema.String, agentId: Schema.String }),
   Schema.Struct({ type: Schema.Literal("agent.remote_control"), id: Schema.String, agentId: Schema.String, enabled: Schema.Boolean }),
   Schema.Struct({
     type: Schema.Literal("agent.settings"),
@@ -196,6 +198,7 @@ export const ClientMessage = Schema.Union(
   ...BoatClient,
   ...TeamClient,
   ...CloudClient,
+  ...CheckpointClient,
 );
 export type ClientMessage = typeof ClientMessage.Type;
 
@@ -262,6 +265,7 @@ export const ServerMessage = Schema.Union(
     authUrl: Schema.optional(Schema.String),
   }),
   Schema.Struct({ type: Schema.Literal("agent.btw"), id: Schema.String, agentId: Schema.String, answer: Schema.String }),
+  Schema.Struct({ type: Schema.Literal("agent.suggestion"), id: Schema.String, agentId: Schema.String, text: Schema.String }),
   Schema.Struct({ type: Schema.Literal("agent.remote_control"), id: Schema.String, agentId: Schema.String, url: Schema.optional(Schema.String) }),
   Schema.Struct({ type: Schema.Literal("agent.stream"), agentId: Schema.String, epoch: Schema.Number, item: TimelineItem }),
   Schema.Struct({
@@ -337,6 +341,7 @@ export const ServerMessage = Schema.Union(
   ...BoatServer,
   ...TeamServer,
   ...CloudServer,
+  ...CheckpointServer,
 );
 export type ServerMessage = typeof ServerMessage.Type;
 

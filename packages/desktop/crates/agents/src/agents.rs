@@ -6,6 +6,7 @@ pub mod agent_login;
 pub mod automations;
 pub mod boat;
 pub mod catalogs;
+pub mod checkpoints;
 pub mod cloud;
 pub mod delegations;
 pub mod direct;
@@ -48,7 +49,7 @@ pub use summary::{Bot, Goal, GoalStatus, ListedModel, ModelSetting, Recap, Summa
 use automations::Automations;
 use caps::{
     ACCESS_CAP, AUTOMATIONS_CAP, BOARD_CAP, BOAT_CAP, BOTS_CAP, CLOUD_CAP, FORK_CAP, HOSTS_CAP, LOCALS_CAP, NAMES_CAP, OPEN_CAP, ORCHESTRATOR_CAP, PAIR_CAP,
-    REGISTRY_CAP, REMOTE_CONTROL_STATE_CAP, RETITLE_CAP, SETTINGS_CAP, SIM_CAP, WORKTREES_CAP,
+    REGISTRY_CAP, REMOTE_CONTROL_STATE_CAP, RETITLE_CAP, SETTINGS_CAP, SIM_CAP, SUGGEST_CAP, WORKTREES_CAP,
 };
 use delegations::Delegations;
 #[cfg(test)]
@@ -90,6 +91,13 @@ pub struct Agents {
     pub teams: Arc<Vec<teams::Team>>,
     pub delegations: Delegations,
     pub queues: Queues,
+    /// Each chat's turns, from its pocketd's `checkpoint.list` and `checkpoint.update`.
+    pub checkpoints: checkpoints::Checkpoints,
+    /// Chats asked to go back to before the prompt at this item seq: the reset the rewind brings cuts their items there
+    /// rather than dropping them all, so the transcript doesn't blank and refill.
+    pub rewinding: HashMap<String, i64>,
+    /// The pocketds that keep checkpoints and rewind their chats: this Mac's as "", a host's by its id.
+    pub rewinders: HashSet<String>,
     /// The pocketds that hold sessions' queues: this Mac's as "", a host's by its id.
     pub holders: HashSet<String>,
     /// The pocketds that publish Remote Control state, keyed like `holders`.
@@ -98,6 +106,8 @@ pub struct Agents {
     pub registries: HashMap<String, bool>,
     /// Whether each pocketd that said hello, keyed as `registries`, deletes its worktrees for this client.
     pub deletes: HashMap<String, bool>,
+    /// Whether each pocketd that said hello, keyed as `registries`, guesses a session's next message.
+    pub suggests: HashMap<String, bool>,
     /// The worktrees each project lists on the sidebar, by the project's key, from its pocketd's `project.list`.
     pub projects: HashMap<String, Vec<worktrees::Tree>>,
     /// What listens under each pocketd's terminals, this Mac's as "" and a host's by its id, from its `ports.list`.
@@ -180,6 +190,7 @@ impl Agents {
                 self.holds_queues(source, &caps);
                 self.says_registry(source, &caps);
                 self.says_deletes(source, &caps);
+                self.says_suggest(source, &caps);
                 self.locals.retain(|l| !mine(&l.id));
                 self.says_locals(source, &caps);
             }
@@ -214,6 +225,7 @@ impl Agents {
                 self.holds_queues(source, &caps);
                 self.says_registry(source, &caps);
                 self.says_deletes(source, &caps);
+                self.says_suggest(source, &caps);
                 self.caps = caps;
                 self.version = version;
                 self.names.retain(|path, _| !my_name(path));
@@ -254,6 +266,14 @@ impl Agents {
             Event::Delegated { agent, delegation } => self.delegations.update(&agent, delegation),
             Event::Queue { agent, entries } => self.queues.replace(&agent, entries),
             Event::Ports(ports) => _ = self.ports.insert(source.unwrap_or_default().to_string(), ports),
+            Event::Checkpoints { agent, turns } => self.checkpoints.replace(&agent, turns),
+            Event::Checkpoint { agent, turn } => self.checkpoints.update(&agent, turn),
+            Event::Rewound { agent, rewound: Ok(r) } => {
+                self.checkpoints.cut(&agent, r.item_seq);
+                self.cut_items(&agent, r.item_seq);
+            }
+            Event::Rewound { agent, rewound: Err(_) } => _ = self.rewinding.remove(&agent),
+            Event::RewindPreview { .. } => {}
             Event::AutomationError(_)
             | Event::BoardError(_)
             | Event::BoardMutation { .. }
@@ -269,6 +289,7 @@ impl Agents {
             | Event::Commands { .. }
             | Event::Skills { .. }
             | Event::Btw { .. }
+            | Event::Suggestion { .. }
             | Event::RemoteControl { .. }
             | Event::Mcp { .. }
             | Event::McpActFailed { .. }
@@ -320,10 +341,25 @@ impl Agents {
     /// Drops the items held for `a` once pocketd started its timeline over, so the old conversation doesn't stay above the new one.
     fn drop_if_reset(&mut self, a: &Summary) {
         if self.get(&a.id).is_some_and(|x| x.resets != a.resets) {
+            if let Some(seq) = self.rewinding.remove(&a.id) {
+                return self.cut_items(&a.id, seq);
+            }
             self.loaded.remove(&a.id);
             if self.timelines.remove(&a.id).is_some() {
                 *self.revisions.entry(a.id.clone()).or_default() += 1;
             }
+        }
+    }
+
+    /// Notes that `agent` was asked to go back to before the prompt at `item_seq`.
+    pub fn rewinding(&mut self, agent: &str, item_seq: i64) {
+        self.rewinding.insert(agent.to_string(), item_seq);
+    }
+
+    fn cut_items(&mut self, agent: &str, item_seq: i64) {
+        if let Some(t) = self.timelines.get_mut(agent) {
+            t.retain(|x| x.seq < item_seq);
+            *self.revisions.entry(agent.to_string()).or_default() += 1;
         }
     }
 
@@ -439,8 +475,19 @@ impl Agents {
     }
 
     /// Notes whether the pocketd that connected as `source` (this Mac's for `None`) keeps its sessions' queues; its queues are asked for again.
+    /// Whether the pocketd that runs `agent` keeps checkpoints and rewinds its chats.
+    pub fn rewinds(&self, agent: &str) -> bool {
+        self.rewinders.contains(agent.split_once('/').map_or("", |(host, _)| host))
+    }
+
     fn holds_queues(&mut self, source: Option<&str>, caps: &[String]) {
         let key = source.unwrap_or_default();
+        if caps.iter().any(|c| c == checkpoints::CHECKPOINT_CAP) {
+            self.rewinders.insert(key.to_string());
+        } else {
+            self.rewinders.remove(key);
+        }
+        self.checkpoints.reconnected(source);
         if caps.iter().any(|c| c == ORCHESTRATOR_CAP) {
             self.holders.insert(key.to_string());
         } else {
@@ -469,6 +516,15 @@ impl Agents {
 
     fn says_deletes(&mut self, source: Option<&str>, caps: &[String]) {
         self.deletes.insert(source.unwrap_or_default().to_string(), caps.iter().any(|c| c == WORKTREES_CAP));
+    }
+
+    fn says_suggest(&mut self, source: Option<&str>, caps: &[String]) {
+        self.suggests.insert(source.unwrap_or_default().to_string(), caps.iter().any(|c| c == SUGGEST_CAP));
+    }
+
+    /// Whether `host`'s pocketd (this Mac's for `None`) guesses a session's next message for this client.
+    pub fn suggest_offered(&self, host: Option<&str>) -> bool {
+        self.suggests.get(host.unwrap_or_default()) == Some(&true) && !self.observe_only()
     }
 
     /// Whether `host`'s pocketd (this Mac's for `None`) said hello without deleting worktrees for this client: it needs updating.
@@ -618,6 +674,19 @@ mod tests {
     }
 
     #[test]
+    fn only_a_pocketd_that_agreed_to_checkpoints_rewinds_its_chats_and_this_client_asks_for_them() {
+        assert!(crate::caps::CAPS.contains(&checkpoints::CHECKPOINT_CAP), "pocketd answers only the caps the hello lists");
+        let connected =
+            |caps: &[&str]| Event::Connected { scopes: vec!["owner".into()], caps: caps.iter().map(|c| c.to_string()).collect(), version: String::new() };
+        let mut a = Agents::default();
+        a.apply_from(Some("new"), connected(&[checkpoints::CHECKPOINT_CAP]));
+        a.apply_from(Some("old"), connected(&["pair.v1"]));
+        assert_eq!([a.rewinds("a1"), a.rewinds("new/a1"), a.rewinds("old/a1")], [false, true, false]);
+        a.apply(connected(&[checkpoints::CHECKPOINT_CAP]));
+        assert!(a.rewinds("a1"));
+    }
+
+    #[test]
     fn delegation_events_fill_the_model_and_a_forgotten_host_takes_its_own() {
         let mut a = Agents::default();
         let Some(Event::Delegations { agent, items }) = delegation_event("agent.delegations", golden_text!("server/agent_delegations.json")) else { panic!() };
@@ -761,6 +830,23 @@ mod tests {
         let texts = |id: &str| a.timelines.get(id).map(|t| t.iter().map(|i| i.text.clone()).collect::<Vec<_>>()).unwrap_or_default();
         assert_eq!(texts("a"), ["new"]);
         assert!(texts("b").is_empty(), "a reset seen in a whole list drops too");
+    }
+
+    #[test]
+    fn a_rewind_cuts_the_chat_at_its_prompt_rather_than_dropping_it() {
+        let mut a = Agents::default();
+        let agent = |resets| Summary { id: "a".into(), resets, ..Default::default() };
+        let item = |seq: i64| Item { id: seq.to_string(), seq, kind: "assistant".into(), ..Default::default() };
+        let seqs = |a: &Agents| a.timelines["a"].iter().map(|i| i.seq).collect::<Vec<_>>();
+        a.apply(Event::Agents(vec![agent(0)]));
+        a.apply(Event::Page { agent: "a".into(), items: (1..=6).map(item).collect(), max_seq: 6 });
+        a.rewinding("a", 4);
+        let before = a.revision("a");
+        a.apply(Event::Agent(Box::new(agent(1))));
+        assert_eq!(seqs(&a), [1, 2, 3], "the items before the prompt stay on screen");
+        assert!(a.revision("a") > before && a.loaded.contains("a"));
+        a.apply(Event::Agent(Box::new(agent(2))));
+        assert!(!a.timelines.contains_key("a"), "a later reset starts the chat over");
     }
 
     #[test]

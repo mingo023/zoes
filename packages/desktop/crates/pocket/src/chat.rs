@@ -23,6 +23,7 @@ mod pr_link;
 pub(crate) mod question;
 mod question_marker;
 mod quote_card;
+pub(crate) mod resend;
 mod reveal;
 pub(crate) mod selectable;
 mod selection;
@@ -103,6 +104,8 @@ pub(crate) struct ChatState {
     pub(crate) find: find_bar::FindBar,
     /// The terminals whose panes drew their chat in this draw, so pages of a chat no longer drawn are dropped.
     drawn_terms: Rc<RefCell<HashSet<String>>>,
+    /// A sent prompt's edit, waiting for its chat to go back to before the prompt.
+    pub(crate) resend: Option<resend::Resend>,
 }
 
 impl ChatState {
@@ -138,6 +141,7 @@ impl ChatState {
                 dock,
                 diagrams,
                 editing: HashMap::new(),
+                resend: None,
                 find,
                 drawn_terms: Rc::default(),
             },
@@ -379,6 +383,8 @@ impl Desktop {
                 let to = pr_link::FixTo { tree: self.cwd(cx), agent: self.fix_agent(cx), can_send: !self.agents.observe_only() };
                 pr_link::peeks(&self.prs, self.pr.read(cx), &to)
             }),
+            turns: self.agents.checkpoints.of(id).to_vec(),
+            rewinds: self.agents.rewinds(id) && !self.agents.observe_only(),
         }
     }
 
@@ -396,6 +402,13 @@ impl Desktop {
             LinkHost(hint) => self.link_host(hint.clone(), window, cx),
             ShowHosts => self.show_hosts(window, cx),
             ShowPr => self.show_pr_side(cx),
+            ShowTurn(seq) => self.show_turn(agent, *seq, cx),
+            EditFrom(seq) => {
+                self.chats.resend = None;
+                self.outbox.rewind_preview(agent, *seq);
+                self.arrive(crate::desktop::chrome::Confirm::Rewind { agent: agent.to_string(), seq: *seq, preview: None, resend: false }, cx);
+            }
+            EditAndSend(seq, text) => self.chat_edit_and_send(agent, *seq, text.clone()),
             SendFix(checks, threads) => self.send_fix(checks, threads, false, cx),
             Scrolled(away) => self.delegated_scrolled(agent, *away, window, cx),
             ReachedTop => self.outbox.older(agent),
@@ -415,6 +428,11 @@ impl Desktop {
         for id in self.chats.views.keys().filter(|id| self.agents.holds_queue(id)).cloned().collect::<Vec<_>>() {
             if self.agents.queues.ask(&id) {
                 self.outbox.queue_list(&id);
+            }
+        }
+        for id in self.chats.views.keys().filter(|id| self.agents.rewinds(id)).cloned().collect::<Vec<_>>() {
+            if self.agents.checkpoints.ask(&id) {
+                self.outbox.checkpoints(&id);
             }
         }
         self.chat_prune_dock(cx);

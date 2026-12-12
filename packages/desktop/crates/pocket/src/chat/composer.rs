@@ -4,6 +4,7 @@ pub(crate) mod attachments;
 pub(crate) mod background;
 pub(crate) mod btw;
 mod goal;
+mod guess;
 pub(crate) mod host_chip;
 pub(crate) mod model_pill;
 pub(crate) mod prompt_box;
@@ -39,6 +40,7 @@ pub(crate) static FOCUS_LOG: std::sync::OnceLock<std::path::PathBuf> = std::sync
 pub(crate) const PLACEHOLDER: &str = "Ask, build, / for commands, @ for files";
 const BUSY_PLACEHOLDER: &str = "Send a follow-up into this turn…";
 const STOPPING_PLACEHOLDER: &str = "Queue a follow-up…";
+const GHOST_HINT: &str = "Tab to use the suggestion";
 pub(super) const MAX_WIDTH: f32 = 904.;
 pub(crate) const RADIUS: f32 = 16.;
 pub(crate) const INPUT_TEXT_SIZE: f32 = 14.5;
@@ -161,6 +163,7 @@ pub(crate) struct ComposerState {
     pub(crate) background_folded: bool,
     /// Each chat's side question, by agent.
     pub(crate) btw: HashMap<String, btw::Btw>,
+    guesses: guess::Guesses,
     /// The agent and time of the last send clicked on the box's button, until the pointer leaves it.
     clicked_send: Option<(String, i64)>,
     /// Whether the box's button is held down.
@@ -228,14 +231,16 @@ impl ComposerState {
         let Some((text, parked)) = self.drafts.switch(agent, || (input.read(cx).value().to_string(), std::mem::take(draft))) else { return };
         self.suggest.forget_list();
         self.draft = parked;
-        self.input.update(cx, |s, cx| s.set_value(text, window, cx));
+        let content = crate::composer::quotes::tokened(text.into(), &self.draft.quotes);
+        self.input.update(cx, |s, cx| s.set_value(content, window, cx));
     }
 
     /// Gives `from`'s draft to `to`, whose chat takes its place.
     pub(crate) fn hand_draft(&mut self, from: &str, to: &str, window: &mut Window, cx: &mut Context<Self>) {
         if let Some((text, draft)) = self.drafts.hand(from, to) {
             self.draft = draft;
-            self.input.update(cx, |s, cx| s.set_value(text, window, cx));
+            let content = crate::composer::quotes::tokened(text.into(), &self.draft.quotes);
+            self.input.update(cx, |s, cx| s.set_value(content, window, cx));
         }
     }
 
@@ -269,6 +274,20 @@ impl ComposerState {
         cx.notify();
     }
 
+    /// Holds `quote` in `agent`'s draft and types it, then `then`: at the cursor, or after a parked draft's words.
+    pub(crate) fn add_quote(&mut self, agent: &str, quote: &crate::add_to_chat::Quote, then: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let then = then.trim();
+        if !self.holds(agent) {
+            let (text, draft) = self.drafts.parked_mut(agent);
+            let token = draft.add_quote(quote);
+            *text = crate::composer::quotes::appended(text, token.text(), then);
+            return;
+        }
+        let token = self.draft.add_quote(quote);
+        crate::composer::quotes::type_quote(&self.input, token, then, window, cx);
+        cx.notify();
+    }
+
     pub(crate) fn edit_draft<R>(&mut self, agent: &str, cx: &mut Context<Self>, f: impl FnOnce(&mut Draft) -> R) -> R {
         if self.holds(agent) {
             cx.notify();
@@ -285,8 +304,11 @@ impl ComposerState {
             cx.subscribe_in(input, window, |this, _, ev: &InputEvent, window, cx| match ev {
                 InputEvent::PressEnter { shift: false, secondary } => this.chat_enter(*secondary, window, cx),
                 InputEvent::Change => {
+                    let held = this.chats.composer.read(cx).draft.quotes.clone();
+                    crate::composer::quotes::retoken(&this.chats.input, &held, cx);
                     this.pill_typed_command(Prompt::Chat, window, cx);
                     this.draft_changed(Prompt::Chat, cx);
+                    this.chat_guess(cx);
                 }
                 _ => {}
             }),
@@ -311,6 +333,7 @@ impl ComposerState {
             suggest: Default::default(),
             background_folded: true,
             btw: HashMap::new(),
+            guesses: Default::default(),
             clicked_send: None,
             pressing_send: false,
         };
@@ -408,11 +431,12 @@ pub(crate) struct Frame {
     said: Option<(&'static str, String)>,
     branch: Option<Div>,
     host: Option<host_chip::HostChip>,
+    settled: Option<String>,
 }
 
 impl ComposerState {
     pub(crate) fn view(&mut self, frame: Frame, window: &mut Window, cx: &mut Context<Self>) -> Div {
-        let Frame { terminal, agent, name, mode, ask, focused, caps, busy, stopping, face, tray, transcript, map, chip, said, branch, host } = frame;
+        let Frame { terminal, agent, name, mode, ask, focused, caps, busy, stopping, face, tray, transcript, map, chip, said, branch, host, settled } = frame;
         let agent = &agent;
         let dock = div().flex_none().flex().justify_center().px(px(32.)).pb(px(16.));
         let input = self.input.read(cx).focus_handle(cx);
@@ -431,7 +455,12 @@ impl ComposerState {
             _ => None,
         };
         let can_queue = caps.send_while_working;
-        let placeholder = placeholder(busy, stopping, can_queue);
+        let empty = self.empty_for(&agent.id, cx);
+        let ghost = (mode == Mode::Prompt && !busy && empty && self.draft.menu.is_none() && self.holds(&agent.id))
+            .then(|| settled.as_deref().and_then(|turn| self.guesses.ready(&agent.id, turn)))
+            .flatten()
+            .map(str::to_string);
+        let placeholder = if ghost.is_some() { "" } else { placeholder(busy, stopping, can_queue) };
         if self.placeholder.replace(placeholder) != placeholder {
             self.input.update(cx, |s, cx| s.set_placeholder(placeholder, window, cx));
         }
@@ -446,7 +475,7 @@ impl ComposerState {
                 let panel = self.question_panel(&asked, answerable, cx);
                 fade_in(id(format!("chat-ask:{request}")), panel).into_any_element()
             }
-            (_, _, Some(face)) => self.prompt_box(agent, face, window, cx).into_any_element(),
+            (_, _, Some(face)) => self.prompt_box(agent, face, ghost.as_deref(), window, cx).into_any_element(),
             (_, _, None) => div().into_any_element(),
         };
         let tray = tray.and_then(|t| self.queue_tray(&t, cx));
@@ -456,12 +485,10 @@ impl ComposerState {
             matches!(mode, Mode::Prompt | Mode::ViewOnly).then(|| transcript.as_ref().and_then(|t| self.background_tray(&agent.id, t, stop, cx))).flatten();
         let background = background.map(|t| fade_in(id(format!("chat-background-in:{terminal}")), t));
         let btw = matches!(mode, Mode::Prompt).then(|| self.btw_card(&agent.id, cx)).flatten();
-        let (typed, draft) = self.draft_of(&agent.id, cx);
-        let empty = typed.trim().is_empty() && !draft.is_some_and(Draft::sends_without_text);
         let asking = matches!(mode, Mode::Permission { .. } | Mode::Question { .. });
         let account = chip.map(|chip| self.account_chip(&chip, cx));
         let host = host.map(|h| self.host_chip(&h, cx));
-        let footer = footer(host, branch, account, hint(mode, busy, stopping, empty, can_queue), said, asking);
+        let footer = footer(host, branch, account, hint(mode, busy, stopping, empty, can_queue).or(ghost.is_some().then_some(GHOST_HINT)), said, asking);
         let column = div()
             .w_full()
             .max_w(px(MAX_WIDTH))
@@ -824,7 +851,8 @@ impl Desktop {
             return;
         }
         // From what was typed: the prompt adds the attached images, which no command's argument holds.
-        let slash = chat::slash(&typed).map(|(name, arg)| (caps.runs(chat::for_provider(&provider).command(name, arg)), name, arg.to_string()));
+        let words = crate::composer::quotes::stripped(&typed);
+        let slash = chat::slash(&words).map(|(name, arg)| (caps.runs(chat::for_provider(&provider).command(name, arg)), name, arg.to_string()));
         if let Some((Kind::Unsupported, name, _)) = slash {
             return self.show_notice(Notice::InChat { agent, icon: "terminal", text: terminal_only_said(&format!("/{name}"), &provider, chat_only) }, cx);
         }
@@ -839,7 +867,9 @@ impl Desktop {
         self.chats.copied.remove(&agent);
         let local = matches!(slash, Some((Kind::Local(_), ..)));
         self.chats.composer.update(cx, |c, _| c.draft.sent(local));
-        self.chats.input.update(cx, |s, cx| s.set_value("", window, cx));
+        let kept = if local { crate::composer::quotes::only_markers(&typed) } else { String::new() };
+        let kept = crate::composer::quotes::tokened(kept.into(), &self.chats.composer.read(cx).draft.quotes);
+        self.chats.input.update(cx, |s, cx| s.set_value(kept, window, cx));
         if let Some((Kind::Local(local), _, arg)) = slash {
             return self.chat_local(&agent, local, &arg, window, cx);
         }
@@ -849,7 +879,7 @@ impl Desktop {
         }
         // A command's name must lead what it sends.
         let text = if slash.is_some() { text } else { self.chats.composer.read(cx).suggest.with_mcp_context(&agent, &provider, &text) };
-        if chat::skips_queue(&typed) {
+        if chat::skips_queue(&words) {
             self.outbox.prompt(&agent, &text);
             return cx.notify();
         }
@@ -1067,6 +1097,13 @@ impl Desktop {
             said,
             branch,
             host: (mode != Mode::ViewOnly || mark.is_some()).then(|| self.chat_host_chip(agent, cx)).flatten(),
+            settled: self
+                .store
+                .agents
+                .suggest_next
+                .then(|| self.agents.timelines.get(&agent.id).and_then(|items| guess::settled_turn(items)))
+                .flatten()
+                .map(str::to_string),
         };
         composer.update(cx, |c, cx| c.view(frame, window, cx))
     }

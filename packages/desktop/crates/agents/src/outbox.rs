@@ -1,9 +1,10 @@
 use crate::McpAction;
 use crate::automations::AutomationDraft;
+use crate::checkpoints;
 use crate::hosts;
 use crate::ids::{
-    BTW, COMMANDS, CREATE, DELEGATIONS, INTERRUPT, MCP, MCP_ACT, NEXT, PAIR, QUEUE, REMOTE_CONTROL, RETITLE, SETTINGS, auto_id, board_id, boat_id, cloud_id,
-    delete_id, host_id, inspect_id, login_id, prompt_id, queue_id, registry_id, request_id, team_request_id,
+    BTW, COMMANDS, CREATE, DELEGATIONS, INTERRUPT, MCP, MCP_ACT, NEXT, PAIR, QUEUE, REMOTE_CONTROL, RETITLE, SETTINGS, SUGGEST, auto_id, board_id, boat_id,
+    cloud_id, delete_id, host_id, inspect_id, login_id, prompt_id, queue_id, registry_id, request_id, team_request_id,
 };
 use crate::locals::Local;
 use crate::registry::Shared;
@@ -94,6 +95,23 @@ impl Outbox {
         self.send(json!({"type": "queue.send_now", "id": queue_id(), "agentId": agent_id, "entryId": entry}));
     }
 
+    /// Asks for the chat's turns and their checkpoints.
+    pub fn checkpoints(&self, agent_id: &str) {
+        self.send(json!({"type": "checkpoint.list", "id": format!("{}{agent_id}", checkpoints::LIST), "agentId": agent_id}));
+    }
+
+    /// Asks what taking the chat back to before the prompt at `item_seq` would do to its files.
+    pub fn rewind_preview(&self, agent_id: &str, item_seq: i64) {
+        self.send(
+            json!({"type": "checkpoint.preview", "id": format!("{}{item_seq}:{agent_id}", checkpoints::PREVIEW), "agentId": agent_id, "itemSeq": item_seq}),
+        );
+    }
+
+    /// Takes the chat back to before the prompt at `item_seq`, and with `files` the files its turns changed since.
+    pub fn rewind(&self, agent_id: &str, item_seq: i64, files: bool) {
+        self.send(json!({"type": "checkpoint.rewind", "id": format!("{}{item_seq}:{agent_id}", checkpoints::REWIND), "agentId": agent_id, "itemSeq": item_seq, "files": files}));
+    }
+
     pub fn interrupt(&self, agent_id: &str) {
         let id = format!("{INTERRUPT}{}", NEXT.fetch_add(1, Ordering::Relaxed));
         self.send(json!({"type": "agent.interrupt", "id": id, "agentId": agent_id}));
@@ -138,6 +156,13 @@ impl Outbox {
     pub fn btw(&self, agent_id: &str, question: &str) -> String {
         let id = format!("{BTW}{}", NEXT.fetch_add(1, Ordering::Relaxed));
         self.send(json!({"type": "agent.btw", "id": id, "agentId": agent_id, "text": question}));
+        id
+    }
+
+    /// Asks for the message the user would likely send next; returns the request id its `Suggestion` event names.
+    pub fn suggest(&self, agent_id: &str) -> String {
+        let id = format!("{SUGGEST}{}", NEXT.fetch_add(1, Ordering::Relaxed));
+        self.send(json!({"type": "agent.suggest", "id": id, "agentId": agent_id}));
         id
     }
 
@@ -758,6 +783,11 @@ mod tests {
     #[test]
     fn retitle_sends_the_golden_agent_retitle_frame_but_its_id() {
         assert_eq!(sent_but_id(|o| o.retitle("a1")), without_id(golden!("client/agent_retitle.json")));
+    }
+
+    #[test]
+    fn suggest_sends_the_golden_agent_suggest_frame_but_its_id() {
+        assert_eq!(sent_but_id(|o| _ = o.suggest("a1")), without_id(golden!("client/agent_suggest.json")));
     }
 
     #[test]

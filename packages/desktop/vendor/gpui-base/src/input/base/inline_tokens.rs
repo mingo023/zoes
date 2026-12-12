@@ -409,6 +409,27 @@ macro_rules! token_api {
             ) -> Result<(), InlineTokenError> {
                 self.replace_token(range, token, window, cx)
             }
+            /// Mark `range`, whose text is already `token`'s, as that token. Not an edit, so undo history is left alone.
+            pub fn mark_token(
+                &mut self,
+                range: Range<usize>,
+                token: InlineToken,
+                cx: &mut Context<Self>,
+            ) -> Result<(), InlineTokenError> {
+                self.check_token_mode()?;
+                token.validate()?;
+                let text = self.text.to_string();
+                validate_range(&text, &range)?;
+                if text[range.clone()] != *token.text {
+                    return Err(InlineTokenError::TextMismatch);
+                }
+                let span = InlineTokenSpan { range: 0..range.len(), token };
+                self.inline_tokens
+                    .get_or_insert_with(Box::default)
+                    .replace(&range, range.len(), &[span]);
+                cx.notify();
+                Ok(())
+            }
             pub fn tokens(&self) -> &[InlineTokenSpan] {
                 self.token_spans()
             }

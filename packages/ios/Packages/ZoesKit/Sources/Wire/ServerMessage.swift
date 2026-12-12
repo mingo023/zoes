@@ -12,6 +12,7 @@ public enum ServerMessage: Codable, Hashable, Sendable {
     case skillsList(SkillsList)
     case agentMcp(AgentMcp)
     case agentBtw(AgentBtwAnswer)
+    case agentSuggestion(AgentSuggestion)
     case agentRemoteControl(AgentRemoteLink)
     case agentStream(AgentStream)
     case agentTimeline(AgentTimeline)
@@ -65,6 +66,10 @@ public enum ServerMessage: Codable, Hashable, Sendable {
     case delegationUpdate(DelegationUpdate)
     case queueList(QueueList)
     case queueUpdate(QueueList)
+    case checkpointList(CheckpointList)
+    case checkpointUpdate(CheckpointUpdate)
+    case checkpointPreview(RewindPreview)
+    case checkpointRewind(CheckpointRewound)
     case hostList(HostList)
     case hostUpdate(HostUpdate)
     case hostProgress(HostProgress)
@@ -92,6 +97,7 @@ public enum ServerMessage: Codable, Hashable, Sendable {
         case "skills.list": self = .skillsList(try SkillsList(from: decoder))
         case "agent.mcp": self = .agentMcp(try AgentMcp(from: decoder))
         case "agent.btw": self = .agentBtw(try AgentBtwAnswer(from: decoder))
+        case "agent.suggestion": self = .agentSuggestion(try AgentSuggestion(from: decoder))
         case "agent.remote_control": self = .agentRemoteControl(try AgentRemoteLink(from: decoder))
         case "agent.stream": self = .agentStream(try AgentStream(from: decoder))
         case "agent.timeline": self = .agentTimeline(try AgentTimeline(from: decoder))
@@ -145,6 +151,10 @@ public enum ServerMessage: Codable, Hashable, Sendable {
         case "delegation.update": self = .delegationUpdate(try DelegationUpdate(from: decoder))
         case "queue.list": self = .queueList(try QueueList(from: decoder))
         case "queue.update": self = .queueUpdate(try QueueList(from: decoder))
+        case "checkpoint.list": self = .checkpointList(try CheckpointList(from: decoder))
+        case "checkpoint.update": self = .checkpointUpdate(try CheckpointUpdate(from: decoder))
+        case "checkpoint.preview": self = .checkpointPreview(try RewindPreview(from: decoder))
+        case "checkpoint.rewind": self = .checkpointRewind(try CheckpointRewound(from: decoder))
         case "host.list": self = .hostList(try HostList(from: decoder))
         case "host.update": self = .hostUpdate(try HostUpdate(from: decoder))
         case "host.progress": self = .hostProgress(try HostProgress(from: decoder))
@@ -175,6 +185,7 @@ public enum ServerMessage: Codable, Hashable, Sendable {
         case .skillsList(let m): try m.encode(to: encoder)
         case .agentMcp(let m): try m.encode(to: encoder)
         case .agentBtw(let m): try m.encode(to: encoder)
+        case .agentSuggestion(let m): try m.encode(to: encoder)
         case .agentRemoteControl(let m): try m.encode(to: encoder)
         case .agentStream(let m): try m.encode(to: encoder)
         case .agentTimeline(let m): try m.encode(to: encoder)
@@ -227,6 +238,10 @@ public enum ServerMessage: Codable, Hashable, Sendable {
         case .agentDelegations(let m): try m.encode(to: encoder)
         case .delegationUpdate(let m): try m.encode(to: encoder)
         case .queueList(let m), .queueUpdate(let m): try m.encode(to: encoder)
+        case .checkpointList(let m): try m.encode(to: encoder)
+        case .checkpointUpdate(let m): try m.encode(to: encoder)
+        case .checkpointPreview(let m): try m.encode(to: encoder)
+        case .checkpointRewind(let m): try m.encode(to: encoder)
         case .hostList(let m): try m.encode(to: encoder)
         case .hostUpdate(let m): try m.encode(to: encoder)
         case .hostProgress(let m): try m.encode(to: encoder)
@@ -255,6 +270,7 @@ public enum ServerMessage: Codable, Hashable, Sendable {
         case .skillsList: "skills.list"
         case .agentMcp: "agent.mcp"
         case .agentBtw: "agent.btw"
+        case .agentSuggestion: "agent.suggestion"
         case .agentRemoteControl: "agent.remote_control"
         case .agentStream: "agent.stream"
         case .agentTimeline: "agent.timeline"
@@ -308,6 +324,10 @@ public enum ServerMessage: Codable, Hashable, Sendable {
         case .delegationUpdate: "delegation.update"
         case .queueList: "queue.list"
         case .queueUpdate: "queue.update"
+        case .checkpointList: "checkpoint.list"
+        case .checkpointUpdate: "checkpoint.update"
+        case .checkpointPreview: "checkpoint.preview"
+        case .checkpointRewind: "checkpoint.rewind"
         case .hostList: "host.list"
         case .hostUpdate: "host.update"
         case .hostProgress: "host.progress"

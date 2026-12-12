@@ -304,8 +304,8 @@ themed! {
     NAV "sidebar" = Token::new(0xfafafbb3, 0x0e0e0eff);
     /// Opaque, for floating surfaces with no blur behind them.
     pub POPOVER "popover" = Token::new(0xffffffff, 0x232323ff);
-    /// Dark menus and popovers where the renderer blurs: a faint tint over the blur.
-    pub POPOVER_GLASS "popover.glass" = Token::fixed(0xebebeb05);
+    /// Dark menus, popovers and sheets where the renderer blurs: a dark tint that holds the blur near the page's own shade, as Raycast's does.
+    pub POPOVER_GLASS "popover.glass" = Token::fixed(0x141414c2);
     pub GLASS "glass" = Token::new(0xffffff9e, 0x2a2a2acc);
     pub HIGHLIGHT "highlight" = Token::new(0xfffffff2, 0xffffff0f);
     /// Near-clear in dark: a wide black blur on a dark window reads as a smudge, so the ring alone lifts the surface.
@@ -623,7 +623,7 @@ pub const BRANDS: [Brand; 10] = [
     Brand { id: "claude", name: "Claude Code", short: "Claude", color: AGENT_CLAUDE, glyph: "claude", tinted: true },
     Brand { id: "codex", name: "Codex", short: "Codex", color: AGENT_CODEX, glyph: "openai", tinted: false },
     // Their makers draw these marks in the ink around them, so they have no colour of their own.
-    Brand { id: "cursor", name: "Cursor CLI", short: "Cursor", color: TEXT_2, glyph: "cursor", tinted: false },
+    Brand { id: "cursor", name: "Cursor CLI (Grok Build)", short: "Cursor", color: TEXT_2, glyph: "cursor", tinted: false },
     Brand { id: "grok", name: "Grok Build", short: "Grok", color: TEXT_2, glyph: "grok", tinted: false },
     Brand { id: "opencode", name: "OpenCode", short: "OpenCode", color: TEXT_2, glyph: "opencode", tinted: false },
     Brand { id: "pi", name: "Pi", short: "Pi", color: TEXT_2, glyph: "pi", tinted: false },
@@ -836,6 +836,7 @@ const ICONS: &[(&str, &[u8])] = embed!(
     "blocks",
     "boat",
     "bolt",
+    "book",
     "bot",
     "branch",
     "bulb",
@@ -964,6 +965,7 @@ const ICONS: &[(&str, &[u8])] = embed!(
     "pull-request-closed",
     "pull-request-draft",
     "qr-code",
+    "quote",
     "radar",
     "redo",
     "regenerate",
@@ -1022,6 +1024,7 @@ const ICONS: &[(&str, &[u8])] = embed!(
     "text-wrap",
     "tool",
     "trash",
+    "undo",
     "unfold",
     "volume",
     "warning",
@@ -1445,7 +1448,7 @@ mod tests {
     #[test]
     fn every_agent_has_a_brand_whose_mark_is_one_filled_shape_the_caller_or_its_colour_inks() {
         assert_eq!(BRANDS.each_ref().map(|b| b.id), ["claude", "codex", "cursor", "grok", "opencode", "pi", "omp", "fx", "hermes", "antigravity"]);
-        assert_eq!(PROVIDER_NAMES[2..], ["Cursor CLI", "Grok Build", "OpenCode", "Pi", "omp", "fx", "Hermes Agent", "Antigravity"]);
+        assert_eq!(PROVIDER_NAMES[2..], ["Cursor CLI (Grok Build)", "Grok Build", "OpenCode", "Pi", "omp", "fx", "Hermes Agent", "Antigravity"]);
         for b in &BRANDS {
             let svg = String::from_utf8_lossy(provider_svg(b.id));
             assert!(svg.contains("<path") && !["gradient", "mask", "fill=\"", "stroke"].iter().any(|paint| svg.contains(paint)), "{}", b.id);

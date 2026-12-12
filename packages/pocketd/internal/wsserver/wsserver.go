@@ -38,6 +38,7 @@ import (
 	"pocketd/internal/ports"
 	"pocketd/internal/proto"
 	"pocketd/internal/registry"
+	"pocketd/internal/rewind"
 	"pocketd/internal/sim"
 	"pocketd/internal/skills"
 	"pocketd/internal/teams"
@@ -136,6 +137,8 @@ type Server struct {
 	Skills *skills.Store
 	// Orch runs prompts, stops and the queue as commands; nil drives agents directly.
 	Orch *orch.Engine
+	// Checkpoints keeps each chat turn's work tree; nil keeps none.
+	Checkpoints *rewind.Tracker
 	// Hosts serves the owner's host verbs and feed; nil serves none.
 	Hosts *Hosts
 	Boat  *Boat
@@ -688,6 +691,9 @@ func (c *conn) dispatch(m proto.ClientMessage) error {
 	if done, err := c.prompted(m); done {
 		return err
 	}
+	if done, err := c.checkpointed(m); done {
+		return err
+	}
 	if done, err := c.orchestrated(m); done {
 		if err != nil {
 			return err
@@ -861,6 +867,19 @@ func (c *conn) dispatch(m proto.ClientMessage) error {
 				return
 			}
 			c.send(proto.NewAgentBtw(m.ID, a.ID(), answer))
+		}()
+		return nil
+	case "agent.suggest":
+		if c.s.Launch == nil {
+			return errors.New("Suggestions are off")
+		}
+		go func() {
+			text, err := c.s.Launch.Suggest(a)
+			if err != nil {
+				c.send(errorReply(m.ID, err))
+				return
+			}
+			c.send(proto.NewAgentSuggestion(m.ID, a.ID(), text))
 		}()
 		return nil
 	case "agent.remote_control":

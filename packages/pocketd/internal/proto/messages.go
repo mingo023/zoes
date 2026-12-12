@@ -88,31 +88,35 @@ type ClientMessage struct {
 	IgnoreWhitespace bool
 	MaxLines         int
 	All              bool
-	Skip             int
-	Sha              string
-	Against          string // git.compare's ref
-	Paths            []string
-	Staged           bool
-	Amend            bool
-	Lease            bool
-	Body             string
-	Draft            bool
-	Method           string
-	Thread           string
-	Resolved         bool
-	Dir              string
-	Query            string
-	Max              int
-	UploadID         string
-	Index            int
-	Last             bool
-	Env              string
-	Alert, Start     *PushHandle
-	Handle           *PushHandle
-	Prefs            *PushPrefs
-	Frequent         bool
-	ActivityID       string
-	Ended            bool
+	// ItemSeq is a checkpoint verb's user item: the prompt a rewind goes back to before.
+	ItemSeq int64
+	// Files is checkpoint.rewind's: put the files back too.
+	Files        bool
+	Skip         int
+	Sha          string
+	Against      string // git.compare's ref
+	Paths        []string
+	Staged       bool
+	Amend        bool
+	Lease        bool
+	Body         string
+	Draft        bool
+	Method       string
+	Thread       string
+	Resolved     bool
+	Dir          string
+	Query        string
+	Max          int
+	UploadID     string
+	Index        int
+	Last         bool
+	Env          string
+	Alert, Start *PushHandle
+	Handle       *PushHandle
+	Prefs        *PushPrefs
+	Frequent     bool
+	ActivityID   string
+	Ended        bool
 	// EntryID names a queue entry; Queue on agent.prompt queues it behind the turn.
 	EntryID string
 	Queue   bool
@@ -232,7 +236,7 @@ func DecodeClient(raw []byte) (ClientMessage, error) {
 		ok = get("agentId", &m.AgentID) && get("text", &m.Text) && f.optionalBool("queue", &m.Queue)
 	case m.Type == "agent.btw":
 		ok = get("agentId", &m.AgentID) && get("text", &m.Text) && strings.TrimSpace(m.Text) != ""
-	case m.Type == "agent.interrupt", m.Type == "agent.send_now", m.Type == "agent.compact", m.Type == "agent.close", m.Type == "agent.commands", m.Type == "agent.retitle":
+	case m.Type == "agent.interrupt", m.Type == "agent.send_now", m.Type == "agent.compact", m.Type == "agent.close", m.Type == "agent.commands", m.Type == "agent.retitle", m.Type == "agent.suggest":
 		ok = get("agentId", &m.AgentID)
 	case m.Type == "agent.remote_control":
 		ok = get("agentId", &m.AgentID) && get("enabled", &m.Enabled)
@@ -302,6 +306,10 @@ func DecodeClient(raw []byte) (ClientMessage, error) {
 			break
 		}
 		if handled, good := orchestratorVerb(f, &m); handled {
+			ok = good
+			break
+		}
+		if handled, good := checkpointVerb(f, &m); handled {
 			ok = good
 			break
 		}
@@ -457,6 +465,21 @@ type AgentBtw struct {
 
 func NewAgentBtw(id, agentID, answer string) AgentBtw {
 	return AgentBtw{"agent.btw", id, agentID, answer}
+}
+
+// CapSuggest gates agent.suggest.
+const CapSuggest = "suggest.v1"
+
+// AgentSuggestion answers agent.suggest: the message the user would likely send next, or "" for none.
+type AgentSuggestion struct {
+	Type    string `json:"type"`
+	ID      string `json:"id"`
+	AgentID string `json:"agentId"`
+	Text    string `json:"text"`
+}
+
+func NewAgentSuggestion(id, agentID, text string) AgentSuggestion {
+	return AgentSuggestion{"agent.suggestion", id, agentID, text}
 }
 
 // AgentRemoteControl answers agent.remote_control: the link the session continues at in

@@ -60,12 +60,12 @@ pub fn side<E: Styled>(e: E) -> E {
     e.bg(SIDE)
 }
 
-/// How opaque a menu is over the user's background image: the faint glass tint would leave the picture under its text.
+/// How opaque a menu is over the user's background image.
 const POPOVER_OVER_IMAGE: f32 = 0.65;
 
 /// Floating menus and popovers.
 pub fn pop<E: Styled>(e: E) -> E {
-    // Only the Metal renderer blurs; elsewhere the faint glass tint would leave the menu see-through.
+    // Only the Metal renderer blurs; elsewhere the glass tint would leave the menu see-through.
     let e = match (cfg!(target_os = "macos"), image_behind(), is_dark()) {
         (true, true, _) => e.bg(Hsla::from(POPOVER).opacity(POPOVER_OVER_IMAGE)).backdrop_blur(px(POPOVER_BLUR)),
         (true, false, true) => e.bg(POPOVER_GLASS).backdrop_blur(px(POPOVER_BLUR)),
@@ -77,10 +77,10 @@ pub fn pop<E: Styled>(e: E) -> E {
 /// How opaque a sheet stays where it blurs, so its text never fights what's behind.
 const SHEET_OPACITY: f32 = 0.92;
 
-/// Modals and sheets: `pop`'s shape with a stronger tint over the blur.
+/// Modals and sheets: `pop`'s shape and dark glass, with a stronger tint in light.
 pub fn sheet<E: Styled>(e: E) -> E {
     let e = if cfg!(target_os = "macos") && (image_behind() || is_dark()) {
-        let tint = if is_dark() { Hsla::from(WINDOW_SOLID).opacity(0.55) } else { Hsla::from(POPOVER).opacity(SHEET_OPACITY) };
+        let tint = if is_dark() { POPOVER_GLASS.into() } else { Hsla::from(POPOVER).opacity(SHEET_OPACITY) };
         e.bg(tint).backdrop_blur(px(POPOVER_BLUR))
     } else {
         e.bg(POPOVER)
