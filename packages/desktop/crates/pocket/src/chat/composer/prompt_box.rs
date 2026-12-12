@@ -94,7 +94,7 @@ impl ComposerState {
             div().px(px(10.)).py(px(8.)).text_color(TEXT_3).child(why).into_any_element()
         } else if !held {
             // Another chat's draft is in the input; this one's shows until a press here takes the input.
-            let shown = if typed.is_empty() { (self.placeholder.get().to_string(), TEXT_3) } else { (readable(&typed, draft), TEXT) };
+            let shown = if typed.is_empty() { (self.placeholder.borrow().clone(), TEXT_3) } else { (readable(&typed, draft), TEXT) };
             div()
                 .px(px(10.))
                 .py(px(8.))

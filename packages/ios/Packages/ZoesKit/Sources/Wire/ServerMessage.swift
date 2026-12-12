@@ -33,6 +33,8 @@ public enum ServerMessage: Codable, Hashable, Sendable {
     case board(Board)
     case projectList(ProjectList)
     case registryList(RegistryList)
+    case sessionMoveList(SessionMoveList)
+    case sessionMoveUpdate(SessionMoveUpdate)
     case machinePolicyList(MachinePolicyList)
     case terminalList(TerminalList)
     case terminalAttached(TerminalAttached)
@@ -118,6 +120,8 @@ public enum ServerMessage: Codable, Hashable, Sendable {
         case "automations": self = .automations(try Automations(from: decoder))
         case "board": self = .board(try Board(from: decoder))
         case "project.list": self = .projectList(try ProjectList(from: decoder))
+        case "session.move.list": self = .sessionMoveList(try SessionMoveList(from: decoder))
+        case "session.move.update": self = .sessionMoveUpdate(try SessionMoveUpdate(from: decoder))
         case "machine.policy.list": self = .machinePolicyList(try MachinePolicyList(from: decoder))
         case "registry.list": self = .registryList(try RegistryList(from: decoder))
         case "terminal.list": self = .terminalList(try TerminalList(from: decoder))
@@ -207,6 +211,8 @@ public enum ServerMessage: Codable, Hashable, Sendable {
         case .automations(let m): try m.encode(to: encoder)
         case .board(let m): try m.encode(to: encoder)
         case .projectList(let m): try m.encode(to: encoder)
+        case .sessionMoveList(let m): try m.encode(to: encoder)
+        case .sessionMoveUpdate(let m): try m.encode(to: encoder)
         case .machinePolicyList(let m): try m.encode(to: encoder)
         case .registryList(let m): try m.encode(to: encoder)
         case .terminalList(let m): try m.encode(to: encoder)
@@ -293,6 +299,8 @@ public enum ServerMessage: Codable, Hashable, Sendable {
         case .automations: "automations"
         case .board: "board"
         case .projectList: "project.list"
+        case .sessionMoveList: "session.move.list"
+        case .sessionMoveUpdate: "session.move.update"
         case .machinePolicyList: "machine.policy.list"
         case .registryList: "registry.list"
         case .terminalList: "terminal.list"

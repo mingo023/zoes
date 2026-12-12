@@ -3653,8 +3653,6 @@ dependencies = [
  "daemon",
  "git",
  "hosts",
- "project",
- "serde_json",
  "zstd",
 ]
 

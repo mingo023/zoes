@@ -27,6 +27,7 @@ type Change struct {
 // Engine runs commands: one transaction per command, then its effects in
 // each lane's order, at most one at a time per lane.
 type Engine struct {
+	Route          func(Command) (*Receipt, error)
 	AuthorizeAgent func(context.Context, string, Command) (string, error)
 	store          *Store
 	effector       Effector
@@ -94,6 +95,15 @@ func (e *Engine) Dispatch(cmd Command) (Receipt, error) {
 	keep := cmd.ID != ""
 	if !keep {
 		cmd.ID = randomID()
+	}
+	if e.Route != nil {
+		r, err := e.Route(cmd)
+		if r != nil || err != nil {
+			if r == nil {
+				return Receipt{}, err
+			}
+			return *r, err
+		}
 	}
 	unlock := e.lock(cmd.Session)
 	var r Receipt

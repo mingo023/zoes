@@ -9,7 +9,7 @@ export const MachinePolicy = Schema.Struct({
 export const MachineRequest = Schema.Struct({
   machineId: Schema.String,
   machineName: Schema.String,
-  action: Schema.Literal("run", "remove", "link", "unlink"),
+  action: Schema.Literal("run", "remove", "link", "unlink", "move"),
   title: Schema.String,
   projectId: Schema.String,
   projectName: Schema.String,

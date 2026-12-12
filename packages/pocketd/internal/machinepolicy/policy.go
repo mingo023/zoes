@@ -108,6 +108,14 @@ func Ceiling(highest, caller string) string {
 }
 
 func (s *Service) Authorize(ctx context.Context, r proto.MachineRequest, caller string) (string, error) {
+	return s.authorize(ctx, r, caller, nil)
+}
+func (s *Service) AuthorizeBy(ctx context.Context, r proto.MachineRequest, caller string) (string, string, error) {
+	var who string
+	access, err := s.authorize(ctx, r, caller, &who)
+	return access, who, err
+}
+func (s *Service) authorize(ctx context.Context, r proto.MachineRequest, caller string, who *string) (string, error) {
 	p, err := s.Get(r.MachineID)
 	if err != nil {
 		return "", err
@@ -116,6 +124,9 @@ func (s *Service) Authorize(ctx context.Context, r proto.MachineRequest, caller 
 	r.Access = access
 	allowedBy := ""
 	defer func() {
+		if who != nil {
+			*who = allowedBy
+		}
 		log.Printf("machine-policy: action=%q machine=%q asked_by=%q allowed_by=%q", r.Action, r.MachineID, caller, allowedBy)
 	}()
 	forced := r.Action == "link" || r.Action == "unlink"

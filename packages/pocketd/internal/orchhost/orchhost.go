@@ -26,6 +26,7 @@ import (
 	"pocketd/internal/launch"
 	"pocketd/internal/machinepolicy"
 	"pocketd/internal/mcp"
+	sessionmove "pocketd/internal/move"
 	"pocketd/internal/orch"
 	"pocketd/internal/proto"
 	"pocketd/internal/providers"
@@ -38,6 +39,7 @@ import (
 
 // Host is the orchestrator's view of pocketd.
 type Host struct {
+	Moves    *sessionmove.Manager
 	Policy   *machinepolicy.Service
 	Registry *agent.Registry
 	Broker   *broker.Broker

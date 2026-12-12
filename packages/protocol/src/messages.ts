@@ -1,3 +1,4 @@
+import { SessionMoveClient, SessionMoveServer } from "./move.js";
 import { MachinePolicyClient, MachinePolicyServer } from "./machine-policy.js";
 import { Schema } from "effect";
 import { AgentSummary, Decision, PermissionRequest, TimelineItem } from "./timeline.js";
@@ -53,6 +54,7 @@ export const Scope = Schema.Literal("observe", "drive", "approve", "spawn", "own
 
 export const ClientMessage = Schema.Union(
  ...MachinePolicyClient,
+ ...SessionMoveClient,
   Schema.Struct({
     type: Schema.Literal("hello"),
     id: Schema.String,
@@ -211,6 +213,7 @@ export type HostState = typeof HostState.Type;
 
 export const ServerMessage = Schema.Union(
  ...MachinePolicyServer,
+ ...SessionMoveServer,
   Schema.Struct({
     type: Schema.Literal("hello.ok"),
     id: Schema.String,

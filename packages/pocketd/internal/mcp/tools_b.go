@@ -56,6 +56,7 @@ func ContextBlock(title string, items []proto.Item, after int64) string {
 
 func groupB() []Tool {
 	return []Tool{
+		{Name: "anywhere_thread_move", Group: "B", Description: "Move a session and its code to a linked machine. Waits for its turn and tasks by default. Machine policy applies.", Schema: `{"type":"object","required":["machineId","requestId"],"properties":{"threadId":{"type":"string"},"machineId":{"type":"string"},"requestId":{"type":"string"},"now":{"type":"boolean"}}}`, Run: threadMove},
 		{Name: "anywhere_thread_transfer", Group: "B",
 			Description: "Move conversation context between sessions. 'fork' copies a session into a new one, on any agent; 'merge_back' sends a summary of this session since the split into a related session; 'status' lists transfers. Never touches git.",
 			Schema: `{"type":"object","required":["action"],"properties":{"action":{"type":"string","enum":["fork","merge_back","status"]},"threadId":{"type":"string"},"targetThreadId":{"type":"string"},"target":` + targetSchema +
@@ -484,4 +485,33 @@ func runScheduleNow(ctx context.Context, c *Call) (any, error) {
 		return nil, fail(orch.CodeConflict, err.Error())
 	}
 	return run, nil
+}
+
+func threadMove(ctx context.Context, c *Call) (any, error) {
+	var p struct {
+		ThreadID  string `json:"threadId"`
+		MachineID string `json:"machineId"`
+		RequestID string `json:"requestId"`
+		Now       bool   `json:"now"`
+	}
+	if err := c.args(&p); err != nil {
+		return nil, err
+	}
+	sum, _, err := session(c, p.ThreadID)
+	if err != nil {
+		return nil, err
+	}
+	if err = ceiling(c, sum); err != nil {
+		return nil, err
+	}
+	mover, ok := c.Host.(interface {
+		MoveSession(context.Context, string, string, string, string, bool) error
+	})
+	if !ok {
+		return nil, fail(orch.CodeUnsupported, "Session moves aren't available")
+	}
+	if err = mover.MoveSession(ctx, c.Caller.ID, sum.ID, p.MachineID, p.RequestID, p.Now); err != nil {
+		return nil, err
+	}
+	return map[string]any{"requestId": p.RequestID, "moving": true}, nil
 }

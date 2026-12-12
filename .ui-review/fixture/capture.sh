@@ -14,6 +14,13 @@ for spec in "$@"; do
   # Settings' Projects and Machines pages need projects on devbox (online) and 10.0.4.12 (offline), next to this Mac's.
   extra=
   case ${spec%%=*} in
+    move-from-host*) scenario=chat extra="FIXTURE_ONE_SIDEBAR=1 FIXTURE_MOVE=from-host" ;;
+    move-picker*) scenario=chat extra="FIXTURE_ONE_SIDEBAR=1 FIXTURE_MOVE=picker" ;;
+    move-choice*) scenario=chat extra="FIXTURE_ONE_SIDEBAR=1 FIXTURE_MOVE=choice" ;;
+    move-waiting*) scenario=chat extra="FIXTURE_ONE_SIDEBAR=1 FIXTURE_MOVE=waiting" ;;
+    move-moving*) scenario=chat extra="FIXTURE_ONE_SIDEBAR=1 FIXTURE_MOVE=sending" ;;
+    move-moved*) scenario=chat extra="FIXTURE_ONE_SIDEBAR=1 FIXTURE_MOVE=moved" ;;
+    move-failed*) scenario=chat extra="FIXTURE_ONE_SIDEBAR=1 FIXTURE_MOVE=failed" ;;
     chat-machine-*) scenario=chat extra="FIXTURE_ONE_SIDEBAR=1" ;;
     machine-policy-ask*) scenario=sessions extra="FIXTURE_HOST_FILES=1 FIXTURE_ONE_SIDEBAR=1 FIXTURE_MACHINE_POLICY=ask" ;;
     machine-policy-run*) scenario=sessions extra="FIXTURE_HOST_FILES=1 FIXTURE_ONE_SIDEBAR=1 FIXTURE_MACHINE_POLICY=run" ;;

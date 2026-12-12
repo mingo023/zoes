@@ -339,6 +339,10 @@ func DecodeClient(raw []byte) (ClientMessage, error) {
 			ok = decode(f, &m)
 			break
 		}
+		if decode := moveVerbs[m.Type]; decode != nil {
+			ok = decode(f, &m)
+			break
+		}
 		if decode := setupVerbs[m.Type]; decode != nil {
 			ok = decode(f, &m)
 			break
