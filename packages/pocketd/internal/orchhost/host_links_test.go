@@ -2,12 +2,14 @@ package orchhost
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"pocketd/internal/agent"
 	"pocketd/internal/broker"
 	"pocketd/internal/hostlink"
 	"pocketd/internal/hub"
@@ -17,7 +19,9 @@ import (
 	"pocketd/internal/orch"
 	"pocketd/internal/proto"
 	"pocketd/internal/registry"
+	"pocketd/internal/sharework"
 	"pocketd/internal/statedb/dbtest"
+	"pocketd/internal/sysstat"
 )
 
 func TestLinkedTasksCheckTheDestinationsOwnPolicyForTheSourceHost(t *testing.T) {
@@ -132,7 +136,54 @@ func (linkedTaskRuntime) Host(context.Context, string) (*sessionmove.Host, error
 	}}, nil
 }
 
-func TestCancellingDuringALinkedLaunchStillCancelsTheRemoteTask(t *testing.T) {
+type queuedLinkedTaskRuntime struct {
+	linkedTaskRuntime
+	tasks  *sharework.Service
+	id     string
+	cancel context.CancelFunc
+}
+
+func (r queuedLinkedTaskRuntime) Reading(context.Context, string, string) (sysstat.Stats, bool, error) {
+	if r.tasks.Waiting(r.id) {
+		r.cancel()
+	}
+	return sysstat.Stats{}, true, nil
+}
+
+func TestCancellingAQueuedLinkedTaskReleasesTheNextTask(t *testing.T) {
+	db := dbtest.Open(t, filepath.Join(t.TempDir(), "pocketd.db"))
+	if _, err := db.Exec(`INSERT INTO projects(id,path,position) VALUES('project-id','/repo',0)`); err != nil {
+		t.Fatal(err)
+	}
+	projects, err := registry.Open(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tasks := sharework.New(db)
+	if err := tasks.Set(proto.MachineTasks{Limit: 1}, "owner"); err != nil {
+		t.Fatal(err)
+	}
+	agents := agent.NewRegistry(hub.New())
+	agents.Add("busy", "/repo", "claude", nil).Working()
+	link := hostlink.Record{ID: "link-one", SourceID: "vps1", TargetID: "vps2"}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	h := &Host{Links: hostlink.New(db, t.TempDir(), t.TempDir()), Tasks: tasks, Projects: projects, Registry: agents, Policy: machinepolicy.New(db, nil), TaskRuntime: queuedLinkedTaskRuntime{tasks: tasks, id: linkTaskID(link.ID, "task-one"), cancel: cancel}}
+	if err := h.Policy.Set(proto.MachinePolicy{MachineID: link.SourceID, AgentsFromOthers: "run", HighestAccess: "edits"}, "owner"); err != nil {
+		t.Fatal(err)
+	}
+	_, err = h.LinkTask(ctx, link, hostlink.Request{Verb: "start", TaskID: "task-one", Access: "edits", Pack: []byte("{}"), Task: &proto.TaskRequest{Caller: "caller", ProjectID: "/repo", Agent: "claude", Brief: "work"}})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("queued task did not return cancellation: %v", err)
+	}
+	machine := sharework.Machine{Online: true, Allowed: true, SignedIn: true, Project: true, Limit: 1}
+	if _, ok, err := tasks.Reserve("next", "", "", []sharework.Machine{machine}); err != nil || !ok {
+		t.Fatalf("next task remains blocked after cancellation: placed=%v, err=%v", ok, err)
+	}
+}
+
+func linkedLaunchHost(t *testing.T) (*Host, string) {
+	t.Helper()
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	links := hostlink.New(dbtest.Open(t, filepath.Join(home, "pocketd.db")), home, filepath.Join(home, ".ssh"))
@@ -154,7 +205,37 @@ func TestCancellingDuringALinkedLaunchStillCancelsTheRemoteTask(t *testing.T) {
 	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
 	t.Setenv("LINK_TEST_BINARY", binary)
 	t.Setenv("LINK_TEST_DIR", home)
-	h := &Host{Links: links, TaskRuntime: linkedTaskRuntime{}}
+	store, err := orch.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	h := &Host{Links: links, Tasks: sharework.New(dbtest.Open(t, filepath.Join(t.TempDir(), "pocketd.db"))), TaskRuntime: linkedTaskRuntime{}}
+	e := orch.NewEngine(store, h)
+	t.Cleanup(e.Close)
+	h.SetEngine(e)
+	return h, home
+}
+
+func TestALinkedTaskCancelledBeforeLaunchNeverStartsRemotely(t *testing.T) {
+	h, home := linkedLaunchHost(t)
+	if _, err := h.engine.Store().DB().Exec(`INSERT INTO delegations(task_id,parent_id,status,environment_id,created_at) VALUES('task-one','caller','cancelled','vps2',1)`); err != nil {
+		t.Fatal(err)
+	}
+	h.EndTask("task-one")
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	_, err := h.launchLinkedTask(ctx, orch.LaunchPayload{TaskID: "task-one", Parent: "caller", Env: "vps2"})
+	if !errors.Is(err, context.Canceled) {
+		t.Errorf("cancelled delegation was allowed to launch: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(home, "launched")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("cancelled delegation started remotely: %v", err)
+	}
+}
+
+func TestCancellingDuringALinkedLaunchStillCancelsTheRemoteTask(t *testing.T) {
+	h, home := linkedLaunchHost(t)
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	done := make(chan error, 1)

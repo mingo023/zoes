@@ -100,6 +100,12 @@ func (h *Host) LinkTask(ctx context.Context, link hostlink.Record, r hostlink.Re
 		if err != nil {
 			return hostlink.Reply{}, err
 		}
+		started := false
+		defer func() {
+			if !started {
+				_ = h.Tasks.Release(id)
+			}
+		}()
 		if _, err := h.Tasks.Acquire(ctx, id, "", "", func(ctx context.Context) ([]sharework.Machine, error) {
 			reading, _, err := h.TaskRuntime.Reading(ctx, "", r.Task.Agent)
 			if err != nil {
@@ -114,12 +120,6 @@ func (h *Host) LinkTask(ctx context.Context, link hostlink.Record, r hostlink.Re
 		}); err != nil {
 			return hostlink.Reply{}, err
 		}
-		started := false
-		defer func() {
-			if !started {
-				_ = h.Tasks.Release(id)
-			}
-		}()
 		if _, err := h.Links.Check(link.ID); err != nil {
 			return hostlink.Reply{}, err
 		}
@@ -259,6 +259,13 @@ func (h *Host) launchLinkedTask(ctx context.Context, p orch.LaunchPayload) (map[
 	ctx, cancel := context.WithCancel(ctx)
 	h.taskCancels.Store(p.TaskID, cancel)
 	defer func() { h.taskCancels.Delete(p.TaskID); cancel() }()
+	tasks, err := h.engine.Store().Delegations(`task_id=?`, p.TaskID)
+	if err != nil {
+		return nil, err
+	}
+	if len(tasks) > 0 && tasks[0].Terminal() {
+		return nil, context.Canceled
+	}
 	link, err := h.Links.Outbound(p.Env)
 	if err != nil {
 		return nil, err
