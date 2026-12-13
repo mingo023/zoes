@@ -413,7 +413,8 @@ impl Desktop {
                 if output.rang {
                     self.ring(&m.id, cx);
                 }
-                if let Some(text) = output.copied {
+                // Every terminal on every host is attached; only the one the user is in may take the clipboard.
+                if let Some(text) = output.copied.filter(|_| self.terminal.focused.as_deref() == Some(m.id.as_str())) {
                     cx.write_to_clipboard(ClipboardItem::new_string(text));
                 }
             }

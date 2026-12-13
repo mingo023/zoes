@@ -65,7 +65,7 @@ static void on_clipboard_write(GhosttyTerminal t, void* userdata, const GhosttyC
   GhosttyClipboardWriteReply reply = {.size = sizeof reply, .result = GHOSTTY_CLIPBOARD_WRITE_RESULT_UNSUPPORTED};
   for (size_t i = 0; w->location == GHOSTTY_CLIPBOARD_LOCATION_STANDARD && i < w->contents_len; i++) {
     GhosttyString mime = w->contents[i].mime, data = w->contents[i].data;
-    if (mime.len < 10 || memcmp(mime.ptr, "text/plain", 10)) continue;
+    if (mime.len < 10 || memcmp(mime.ptr, "text/plain", 10) || (mime.len > 10 && mime.ptr[10] != ';')) continue;
     uint8_t* copy = malloc(data.len ? data.len : 1);
     if (!copy) {
       reply.result = GHOSTTY_CLIPBOARD_WRITE_RESULT_IO_ERROR;
