@@ -116,9 +116,27 @@ pub fn tree_of(cwd: &str, worktrees: &Worktrees, tracked: impl Fn(&str) -> bool,
     worktree_of(cwd, worktrees, tracked).map(|w| w.path.clone()).or_else(|| project_of(cwd, &projects(), worktrees).cloned())
 }
 
-/// What a refresh reads of `all`, and what it leaves for a later run: everything when `remote_due`, else only what is on this Mac.
-pub fn reads<T>(all: impl IntoIterator<Item = T>, remote_due: bool, remote: impl Fn(&T) -> bool) -> Reads<T> {
-    let (read, left) = all.into_iter().partition(|item| remote_due || !remote(item));
+/// Which side a refresh is due to read: this Mac's trees, the hosts', or both.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Due {
+    pub here: bool,
+    pub hosts: bool,
+}
+
+impl Due {
+    pub const ALL: Due = Due { here: true, hosts: true };
+    pub const HERE: Due = Due { here: true, hosts: false };
+    pub const HOSTS: Due = Due { here: false, hosts: true };
+
+    /// Whether a key on a host (`remote`) or on this Mac is read.
+    pub fn reads(self, remote: bool) -> bool {
+        if remote { self.hosts } else { self.here }
+    }
+}
+
+/// What a refresh reads of `all`, and what it leaves for a later run: what is on the side, or sides, it is `due` for.
+pub fn reads<T>(all: impl IntoIterator<Item = T>, due: Due, remote: impl Fn(&T) -> bool) -> Reads<T> {
+    let (read, left) = all.into_iter().partition(|item| due.reads(remote(item)));
     Reads { read, left }
 }
 
@@ -419,14 +437,20 @@ mod tests {
     #[test]
     fn a_run_not_due_for_hosts_reads_only_this_mac_and_leaves_the_rest() {
         let all = list(&["/a/foo", "//devbox/app", "/a/bar", "//box2/x"]);
-        assert_eq!(reads(all.clone(), false, |k| on_host(k)), Reads { read: list(&["/a/foo", "/a/bar"]), left: list(&["//devbox/app", "//box2/x"]) });
-        assert_eq!(reads(all.clone(), true, |k| on_host(k)), Reads { read: all, left: Vec::new() });
+        assert_eq!(reads(all.clone(), Due::HERE, |k| on_host(k)), Reads { read: list(&["/a/foo", "/a/bar"]), left: list(&["//devbox/app", "//box2/x"]) });
+        assert_eq!(reads(all.clone(), Due::ALL, |k| on_host(k)), Reads { read: all, left: Vec::new() });
+    }
+
+    #[test]
+    fn a_run_due_only_for_hosts_leaves_this_macs_trees_to_the_watch() {
+        let all = list(&["/a/foo", "//devbox/app", "/a/bar"]);
+        assert_eq!(reads(all, Due::HOSTS, |k| on_host(k)), Reads { read: list(&["//devbox/app"]), left: list(&["/a/foo", "/a/bar"]) });
     }
 
     #[test]
     fn with_nothing_on_a_host_every_run_reads_all_in_order_and_leaves_nothing() {
         let all = list(&["/b", "/a", "/c"]);
-        for due in [true, false] {
+        for due in [Due::ALL, Due::HERE] {
             assert_eq!(reads(all.clone(), due, |k| on_host(k)), Reads { read: all.clone(), left: Vec::new() });
         }
     }
@@ -435,9 +459,9 @@ mod tests {
     fn worktrees_of_a_host_left_unread_stay_listed_and_their_trees_are_not_gone() {
         let mut old = trees("/a/foo", &["/a/foo", "/a/wt"]);
         old.extend(trees("//devbox/app", &["//devbox/app", "//devbox/wt"]));
-        let projects = reads(list(&["/a/foo", "//devbox/app"]), false, |k| on_host(k));
+        let projects = reads(list(&["/a/foo", "//devbox/app"]), Due::HERE, |k| on_host(k));
         let listed: Worktrees = projects.read.iter().map(|p| (p.clone(), old[p].clone())).collect();
-        let known = reads(list(&["/a/wt", "//devbox/wt"]), false, |k| on_host(k)).read;
+        let known = reads(list(&["/a/wt", "//devbox/wt"]), Due::HERE, |k| on_host(k)).read;
         let unvisited = |t: &str| {
             assert!(!on_host(t), "{t} is on a host this run didn't read");
             false
