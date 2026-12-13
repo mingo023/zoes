@@ -409,8 +409,12 @@ impl Desktop {
                 self.terminals.update(cx, |t, cx| t.watch_link(cx));
             }
             _ => {
-                if self.terminals.update(cx, |t, _| t.sessions.apply(&m)) {
+                let output = self.terminals.update(cx, |t, _| t.sessions.apply(&m));
+                if output.rang {
                     self.ring(&m.id, cx);
+                }
+                if let Some(text) = output.copied {
+                    cx.write_to_clipboard(ClipboardItem::new_string(text));
                 }
             }
         }
