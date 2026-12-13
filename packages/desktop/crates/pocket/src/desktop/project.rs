@@ -403,6 +403,7 @@ impl Desktop {
             .collect();
         let dirs = project::reads(self.explorer.read(cx).listed_dirs(self.explore_root(cx).as_deref()), due, |d| on_host(&d.to_string_lossy())).read;
         self.git_refresh.run += 1;
+        self.git_refresh.reading = due;
         let run = self.git_refresh.run;
         let task = cx.background_executor().spawn(async move {
             let repos: Vec<(String, Option<Repo>)> = cwds
@@ -433,6 +434,7 @@ impl Desktop {
             let (repos, diffs, tree, worktrees, unread, files, gone) = task.await;
             this.update(cx, |d, cx| {
                 if run != d.git_refresh.run {
+                    d.git_refresh.dropped(due);
                     return;
                 }
                 d.git_refresh.done = run;

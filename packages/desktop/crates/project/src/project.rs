@@ -117,7 +117,7 @@ pub fn tree_of(cwd: &str, worktrees: &Worktrees, tracked: impl Fn(&str) -> bool,
 }
 
 /// Which side a refresh is due to read: this Mac's trees, the hosts', or both.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Due {
     pub here: bool,
     pub hosts: bool,
@@ -171,14 +171,26 @@ pub fn trees_changed(old: &Worktrees, new: &Worktrees, of: impl Fn(&str) -> bool
 pub struct GitRefresh {
     pub run: u64,
     pub done: u64,
+    /// What run `run` reads: a newer run discards an older one's result, and may not read what it did.
+    pub reading: Due,
     pub cadence: GitCadence,
     pub local: LocalReads,
     pub watch: watch::Watch,
 }
 
+impl GitRefresh {
+    /// A run that read `due` was discarded for a newer one. What it read on this Mac and the newer one doesn't is
+    /// asked for again: the watch's changes were cleared when it started, so nothing else would read them.
+    pub fn dropped(&mut self, due: Due) {
+        if due.here && !self.reading.here {
+            self.watch.mark();
+        }
+    }
+}
+
 /// When this Mac's part of `refresh_git` is due. A tree under a watch is read when a change there counts, at most every
-/// `base` ticks; one the watch doesn't cover yet, or can't, every `base` ticks as before. `GitCadence` reads it with the
-/// hosts too, backing off to every thirty ticks, which catches what no watch reports.
+/// `base` ticks; one the watch doesn't cover yet, or can't, every `base` ticks as before. The hosts' poll reads this
+/// Mac only when it is due here too.
 #[derive(Debug, Default)]
 pub struct LocalReads {
     last: Option<u64>,
@@ -244,6 +256,21 @@ impl GitCadence {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_read_of_this_mac_discarded_for_a_hosts_only_read_is_asked_for_again() {
+        let mut r = GitRefresh { reading: Due::HOSTS, ..GitRefresh::default() };
+        r.dropped(Due::HERE);
+        assert!(r.watch.changed());
+
+        let mut r = GitRefresh { reading: Due::ALL, ..GitRefresh::default() };
+        r.dropped(Due::HERE);
+        assert!(!r.watch.changed(), "the newer read covers this Mac");
+
+        let mut r = GitRefresh { reading: Due::HERE, ..GitRefresh::default() };
+        r.dropped(Due::HOSTS);
+        assert!(!r.watch.changed(), "the hosts' poll keeps its own cadence");
+    }
 
     fn local_reads(base: u64, watched: bool, changes: &[u64], until: u64) -> Vec<u64> {
         let mut local = LocalReads::default();
