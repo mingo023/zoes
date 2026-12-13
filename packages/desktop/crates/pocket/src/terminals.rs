@@ -8,7 +8,7 @@ use crate::desktop::Desktop;
 use crate::desktop::chrome::Confirm;
 use crate::terminals::bell::Bell;
 use crate::terminals::link::Link;
-use crate::terminals::sessions::Sessions;
+use crate::terminals::sessions::{Sessions, clipboard_copy};
 use agents::locals::is_local;
 use daemon::{Info, Msg};
 use gpui_kit::*;
@@ -413,8 +413,7 @@ impl Desktop {
                 if output.rang {
                     self.ring(&m.id, cx);
                 }
-                // Every terminal on every host is attached; only the one the user is in may take the clipboard.
-                if let Some(text) = output.copied.filter(|_| self.terminal.focused.as_deref() == Some(m.id.as_str())) {
+                if let Some(text) = clipboard_copy(output.copied, &m.id, self.terminal.focused.as_deref()) {
                     cx.write_to_clipboard(ClipboardItem::new_string(text));
                 }
             }

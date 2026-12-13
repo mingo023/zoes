@@ -118,6 +118,11 @@ impl Sessions {
     }
 }
 
+/// Every terminal on every host is attached, so only the one the user is in may take the clipboard.
+pub fn clipboard_copy(copied: Option<String>, from: &str, focused: Option<&str>) -> Option<String> {
+    copied.filter(|_| focused == Some(from))
+}
+
 /// What every terminal takes from the user's settings.
 pub fn config(t: &prefs::Terminal) -> Config {
     let palette = t.colors().map(|c| [(c >> 16) as u8, (c >> 8) as u8, c as u8]);
@@ -173,6 +178,14 @@ mod tests {
         assert_eq!(s.apply(&msg("snapshot", "a", "\x1b]52;c;b2xk\x07")), Output::default());
         assert_eq!(s.apply(&msg("output", "a", "x")), Output::default());
         assert_eq!(s.apply(&msg("output", "a", "\x1b]52;c;bmV3\x07")).copied.as_deref(), Some("new"));
+    }
+
+    #[test]
+    fn only_the_focused_terminals_copy_reaches_the_clipboard() {
+        let copy = || Some("hi".to_string());
+        assert_eq!(clipboard_copy(copy(), "a", Some("a")).as_deref(), Some("hi"));
+        assert_eq!(clipboard_copy(copy(), "b", Some("a")), None);
+        assert_eq!(clipboard_copy(copy(), "a", None), None);
     }
 
     #[test]
