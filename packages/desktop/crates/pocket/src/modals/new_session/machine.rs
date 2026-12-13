@@ -16,7 +16,6 @@ pub(crate) struct Machine {
     pub tint: Option<u32>,
     pub name: String,
     pub reach: Reach,
-    pub detail: String,
     pub enabled: bool,
     pub direct: bool,
 }

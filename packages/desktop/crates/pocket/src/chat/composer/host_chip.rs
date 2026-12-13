@@ -144,38 +144,14 @@ impl ComposerState {
         let mut rows = vec![ui::menu_label("Move to").into_any_element()];
         for (i, (m, boat)) in chip.machines.iter().enumerate() {
             let current = m.id == chip.current;
-            let detail = if m.reach != project::start::Reach::Online {
-                "offline".to_string()
-            } else if current {
-                "Runs here now".into()
-            } else {
-                if m.detail == "No zoes yet" { "No zoes yet".into() } else { "Has zoes".into() }
-            };
-            let row = div()
-                .id(("chat-machine", i))
-                .px(px(10.))
-                .py(px(7.))
-                .rounded(px(7.))
-                .flex()
-                .items_center()
-                .gap(px(10.))
-                .child(icon(m.glyph, 15., m.tint.map_or(TEXT_2.into(), |c| Hsla::from(rgb(c)))))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .flex()
-                        .flex_col()
-                        .child(div().text_size(px(13.5)).text_color(TEXT).child(m.name.clone()))
-                        .child(div().text_size(px(12.)).text_color(TEXT_3).child(detail)),
-                )
-                .when(current, |d| d.child(icon("check", 14., TEXT_2)));
+            let row =
+                ui::menu_pick(("chat-machine", i), icon(m.glyph, 15., m.tint.map_or(TEXT_2.into(), |c| Hsla::from(rgb(c)))), &m.name, current).text_color(TEXT);
             let row = if m.enabled {
                 let working = chip.working;
                 let machine = m.id.clone();
                 let agent = chip.agent.clone();
                 let to = if *boat { Move::ToBoat(m.id.clone()) } else { Move::To(m.id.clone()) };
-                row.cursor_pointer().hover(|d| d.bg(FILL_2)).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                row.on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                     if working {
                         this.move_target = Some(machine.clone());
                         cx.notify();
@@ -185,7 +161,7 @@ impl ComposerState {
                     }
                 }))
             } else {
-                row.when(!current, |d| d.opacity(0.42)).cursor_default()
+                row.when(!current, |d| d.opacity(0.42)).cursor_default().hover(|d| d)
             };
             rows.push(row.into_any_element());
         }

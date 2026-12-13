@@ -208,34 +208,15 @@ impl NewForm {
     fn machine_menu(&self, side: &Side, cx: &mut Context<Self>) -> Stateful<Div> {
         let rows = side.machines.iter().enumerate().map(|(i, m)| {
             let id = m.id.clone();
-            let row = div()
-                .id(("machine", i))
-                .px(px(10.))
-                .py(px(7.))
-                .flex()
-                .items_center()
-                .gap(px(10.))
-                .rounded(px(7.))
-                .child(icon(m.glyph, 15., m.tint.map_or(TEXT_2.into(), |c| Hsla::from(rgb(c)))))
-                .child(
-                    div()
-                        .flex_1()
-                        .flex()
-                        .flex_col()
-                        .child(div().text_size(px(13.5)).text_color(TEXT).child(m.name.clone()))
-                        .child(div().text_size(px(12.)).text_color(TEXT_3).child(m.detail.clone())),
-                )
-                .when(m.id == side.machine.id, |d| d.child(icon("check", 14., TEXT_2)));
+            let row = ui::menu_pick(("machine", i), icon(m.glyph, 15., m.tint.map_or(TEXT_2.into(), |c| Hsla::from(rgb(c)))), &m.name, m.id == side.machine.id);
             if m.enabled {
-                row.cursor_pointer()
-                    .hover(|d| d.bg(FILL_2))
-                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                        this.draft.picker = None;
-                        cx.emit(NewFormEvent::Machine(id.clone()));
-                    }))
-                    .into_any_element()
+                row.on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                    this.draft.picker = None;
+                    cx.emit(NewFormEvent::Machine(id.clone()));
+                }))
+                .into_any_element()
             } else {
-                row.opacity(0.42).into_any_element()
+                row.opacity(0.42).cursor_default().hover(|d| d).into_any_element()
             }
         });
         let add =
