@@ -208,15 +208,15 @@ impl NewForm {
     fn machine_menu(&self, side: &Side, cx: &mut Context<Self>) -> Stateful<Div> {
         let rows = side.machines.iter().enumerate().map(|(i, m)| {
             let id = m.id.clone();
-            let row = ui::menu_pick(("machine", i), icon(m.glyph, 15., m.tint.map_or(TEXT_2.into(), |c| Hsla::from(rgb(c)))), &m.name, m.id == side.machine.id);
             if m.enabled {
-                row.on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                    this.draft.picker = None;
-                    cx.emit(NewFormEvent::Machine(id.clone()));
-                }))
-                .into_any_element()
+                ui::menu_pick(("machine", i), m.lead(14.), &m.name, m.id == side.machine.id)
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                        this.draft.picker = None;
+                        cx.emit(NewFormEvent::Machine(id.clone()));
+                    }))
+                    .into_any_element()
             } else {
-                row.opacity(0.42).cursor_default().hover(|d| d).into_any_element()
+                ui::menu_pick_inert(("machine", i), m.lead(14.), &m.name, m.id == side.machine.id).opacity(0.42).into_any_element()
             }
         });
         let add =
@@ -234,7 +234,7 @@ impl NewForm {
     pub(super) fn machine_select(&self, side: &Side, cx: &mut Context<Self>) -> Div {
         let (m, f) = (&side.machine, &self.draft);
         let chip = ui::menu_chip("form-machine", f.picker == Some(Picker::Machine))
-            .child(icon(m.glyph, 14., m.tint.map_or(TEXT_2.into(), |c| Hsla::from(rgb(c)))))
+            .child(m.lead(14.))
             .child(div().font_weight(FontWeight::MEDIUM).child(m.name.clone()))
             .child(icon("chevron-down", 12., TEXT_4));
         let chip = ui::popover_trigger(

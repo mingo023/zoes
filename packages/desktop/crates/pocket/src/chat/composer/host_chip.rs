@@ -91,11 +91,7 @@ impl ComposerState {
         let open = self.draft.menu == Some(Menu::Host);
         let m = &chip.machine;
         let trigger = ui::popover_trigger(
-            ui::menu_chip("chat-host", open)
-                .pr(px(10.))
-                .when(!open, |d| d.bg(transparent_black()))
-                .child(icon(m.glyph, 14., m.tint.map_or(TEXT_2.into(), |c| Hsla::from(rgb(c)))))
-                .child(m.name.clone()),
+            ui::menu_chip("chat-host", open).pr(px(10.)).when(!open, |d| d.bg(transparent_black())).child(m.lead(14.)).child(m.name.clone()),
             open,
             cx.listener(|this, _: &MouseDownEvent, _, cx| {
                 this.draft.toggle(Menu::Host);
@@ -144,14 +140,12 @@ impl ComposerState {
         let mut rows = vec![ui::menu_label("Move to").into_any_element()];
         for (i, (m, boat)) in chip.machines.iter().enumerate() {
             let current = m.id == chip.current;
-            let row =
-                ui::menu_pick(("chat-machine", i), icon(m.glyph, 15., m.tint.map_or(TEXT_2.into(), |c| Hsla::from(rgb(c)))), &m.name, current).text_color(TEXT);
             let row = if m.enabled {
                 let working = chip.working;
                 let machine = m.id.clone();
                 let agent = chip.agent.clone();
                 let to = if *boat { Move::ToBoat(m.id.clone()) } else { Move::To(m.id.clone()) };
-                row.on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                ui::menu_pick(("chat-machine", i), m.lead(14.), &m.name, current).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                     if working {
                         this.move_target = Some(machine.clone());
                         cx.notify();
@@ -161,7 +155,8 @@ impl ComposerState {
                     }
                 }))
             } else {
-                row.when(!current, |d| d.opacity(0.42)).cursor_default().hover(|d| d)
+                ui::menu_pick_inert(("chat-machine", i), m.lead(14.), &m.name, current)
+                    .when(!current || m.reach != project::start::Reach::Online, |d| d.opacity(0.42))
             };
             rows.push(row.into_any_element());
         }
@@ -181,6 +176,7 @@ impl ComposerState {
     fn move_popover(&self, rows: Vec<AnyElement>, cx: &mut Context<Self>) -> Div {
         let pop = ui::pop(div().id("chat-host-menu"))
             .w(px(290.))
+            .text_color(TEXT)
             .p(px(5.))
             .flex()
             .flex_col()

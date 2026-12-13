@@ -20,6 +20,12 @@ pub(crate) struct Machine {
     pub direct: bool,
 }
 
+impl Machine {
+    pub fn lead(&self, size: f32) -> Svg {
+        icon(self.glyph, size, self.tint.map_or(TEXT_2.into(), |c| Hsla::from(rgb(c))))
+    }
+}
+
 fn button(id: &'static str, glyph: Option<&str>, label: String, primary: bool) -> Stateful<Div> {
     ui::button(id, if primary { ui::Variant::Primary } else { ui::Variant::Secondary }, glyph, label).h(px(26.)).px(px(11.)).text_size(px(12.5))
 }
