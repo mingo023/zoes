@@ -836,7 +836,8 @@ impl Window {
         let source = record.paint_range.clone();
         let hovers = record.hover_dependencies.clone();
         let id = record.id.clone();
-        let opacity_changed = record.context.opacity.to_bits() != self.element_opacity.to_bits();
+        let opacity_changed =
+            record.context.opacity.to_bits() != self.element_opacity.to_bits() || record.context.fade != self.element_fade;
 
         let start = self.paint_index();
         self.reuse_paint(source.clone());
@@ -1072,10 +1073,11 @@ impl Window {
         // Prepaint can only predict the opacity paint applies (an ancestor's
         // hover style depends on this frame's hit test): keep what was painted,
         // so a reuse under another opacity is noticed by `reuse_retained_paint`.
-        let opacity = self.element_opacity;
+        let (opacity, fade) = (self.element_opacity, self.element_fade);
         let record = &mut self.next_frame.retained.records[index];
-        if record.context.opacity.to_bits() != opacity.to_bits() {
-            Rc::make_mut(&mut record.context).opacity = opacity;
+        if record.context.opacity.to_bits() != opacity.to_bits() || record.context.fade != fade {
+            let context = Rc::make_mut(&mut record.context);
+            (context.opacity, context.fade) = (opacity, fade);
         }
         record.hover_dependencies = hovers;
         record.own_hovers = own.into();

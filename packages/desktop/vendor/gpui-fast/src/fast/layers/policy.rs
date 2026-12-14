@@ -244,6 +244,8 @@ pub(crate) fn decide(
     let decision = match &layer.record {
         _ if demoted_until.is_some() => Decision::Bypass,
         _ if jumped => Decision::Bypass,
+        // A fade from outside stays put while the content scrolls under it, so a composited layer would keep stale alpha.
+        _ if window.element_fade.is_some() => Decision::Bypass,
         _ if invalidate::owner_animating(window, id) => {
             owner_animating = true;
             Decision::Bypass

@@ -749,7 +749,7 @@ pub trait Styled: Sized {
     }
 
     /// Fades this element's content out over a band `height` tall at its bottom, painted alpha falling to nothing.
-    /// Steps per primitive (a glyph, a quad), so text fades line by line.
+    /// Steps per primitive (a glyph, a quad), so text fades line by line. A nested `fade_bottom` replaces this one.
     fn fade_bottom(mut self, height: impl Into<crate::Pixels>) -> Self {
         self.style().fade_bottom = Some(height.into());
         self
