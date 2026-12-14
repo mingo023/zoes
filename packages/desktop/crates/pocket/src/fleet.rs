@@ -382,7 +382,7 @@ impl Fleet {
     fn install_progress(&mut self, id: &str, update: bool, progress: Progress) -> bool {
         let list = self.installs.entry(id.into()).or_insert_with(|| Checklist::new(update));
         let was_open = list.outcome.is_none();
-        list.apply(progress);
+        list.follow(update, progress);
         let installed = just_installed(was_open, list);
         if list.update && list.stuck {
             self.stuck.insert(id.into());
