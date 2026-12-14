@@ -37,6 +37,8 @@ impl Files {
         match &self.host {
             Some(host) => hosts::place(host, path),
             // A path here written `//devbox/a.png` is `/devbox/a.png`, not the host's `/a.png`.
+            // On Windows it is a share, which `\\` names as well.
+            None if hosts::split(path).0.is_some() && cfg!(windows) => path.replace('/', "\\"),
             None if hosts::split(path).0.is_some() => format!("/{}", path.trim_start_matches('/')),
             None => path.to_string(),
         }
@@ -74,20 +76,28 @@ impl Asset for HostImage {
     fn load((key, copies): Self::Source, cx: &mut App) -> impl Future<Output = Self::Output> + Send + 'static {
         let executor = cx.background_executor().clone();
         async move {
-            // The result is kept for good, so with no earlier copy a lost link is waited out rather than returned.
             loop {
-                match save(&key, &copies) {
-                    Err(e) if unreachable(e.kind()) => {
-                        let earlier = copy_path(&key, &copies);
-                        if earlier.is_file() {
-                            return Some(earlier);
-                        }
-                        executor.timer(RETRY).await
-                    }
-                    saved => return saved.ok(),
+                match latest(&key, &copies) {
+                    Err(Unreachable) => executor.timer(RETRY).await,
+                    Ok(copy) => return copy,
                 }
             }
         }
+    }
+}
+
+#[derive(Debug, PartialEq)]
+struct Unreachable;
+
+/// A fresh copy, or while the host is out of reach the one made earlier. GPUI keeps the answer for good, so with neither
+/// it is an error to try again.
+fn latest(key: &str, copies: &Path) -> Result<Option<PathBuf>, Unreachable> {
+    match save(key, copies) {
+        Err(e) if unreachable(e.kind()) => {
+            let earlier = copy_path(key, copies);
+            if size_of(&earlier).is_some() { Ok(Some(earlier)) } else { Err(Unreachable) }
+        }
+        saved => Ok(saved.ok()),
     }
 }
 
@@ -122,8 +132,14 @@ fn keep(key: &str, bytes: &[u8], copies: &Path) -> io::Result<PathBuf> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Files, copy_path, keep, save, unreachable};
+    use super::{Files, Unreachable, copy_path, keep, latest};
     use std::path::Path;
+
+    fn png() -> Vec<u8> {
+        let mut png = std::io::Cursor::new(Vec::new());
+        image::RgbaImage::new(2, 1).write_to(&mut png, image::ImageFormat::Png).unwrap();
+        png.into_inner()
+    }
 
     #[test]
     fn a_hosts_image_is_never_taken_for_the_file_at_the_same_path_here() {
@@ -149,9 +165,7 @@ mod tests {
         let files = Files::of("//devbox/r", dir.clone());
         keep(key, b"cut off", &dir).unwrap();
         assert_eq!(files.open(key), None, "a copy that isn't an image is asked for again");
-        let mut png = std::io::Cursor::new(Vec::new());
-        image::RgbaImage::new(2, 1).write_to(&mut png, image::ImageFormat::Png).unwrap();
-        let copy = keep(key, png.get_ref(), &dir).unwrap();
+        let copy = keep(key, &png(), &dir).unwrap();
         assert_eq!(files.open(key), Some(copy));
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1, "no part is left behind");
         #[cfg(unix)]
@@ -163,11 +177,15 @@ mod tests {
     }
 
     #[test]
-    fn an_image_on_a_host_out_of_reach_waits_and_leaves_no_copy() {
+    fn an_image_on_a_host_out_of_reach_waits_unless_it_was_copied_earlier() {
         let dir = std::env::temp_dir().join(format!("host-images-{}", std::process::id()));
-        let lost = save("//nowhere/tmp/a.png", &dir).unwrap_err();
-        assert!(unreachable(lost.kind()));
-        assert!(!unreachable(std::io::ErrorKind::NotFound), "a file that isn't there is given up on");
+        let key = "//nowhere/tmp/a.png";
+        assert_eq!(latest(key, &dir), Err(Unreachable));
         assert!(!dir.exists());
+        keep(key, b"cut off", &dir).unwrap();
+        assert_eq!(latest(key, &dir), Err(Unreachable), "a copy that isn't an image is no answer");
+        let copy = keep(key, &png(), &dir).unwrap();
+        assert_eq!(latest(key, &dir), Ok(Some(copy)));
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }

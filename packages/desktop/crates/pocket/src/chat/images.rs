@@ -70,10 +70,7 @@ pub(crate) fn pictures(keys: &[String]) -> Vec<Picture> {
 
 /// The file an image in a reply points at: an absolute path, a `file:` URL, or a path under `cwd`; a web address is none.
 pub(crate) fn local_image(url: &str, cwd: &Path) -> Option<PathBuf> {
-    if hosts::on_windows(url) {
-        return crate::composer::is_image(Path::new(url)).then(|| url.into());
-    }
-    let url = Url::from_directory_path(cwd).ok()?.join(url).ok()?;
+    let url = if hosts::on_windows(url) { Url::parse(&format!("file:///{url}")) } else { Url::from_directory_path(cwd).ok()?.join(url) }.ok()?;
     let path = if url.scheme() == "file" { url.to_file_path().ok()? } else { return None };
     crate::composer::is_image(&path).then_some(path)
 }
@@ -183,7 +180,14 @@ impl View {
                 let opened = opening.await;
                 this.update(cx, |v, cx| {
                     match opened {
-                        Some((path, size)) => _ = v.images.opened.insert(key, Loaded::Ready(path, size)),
+                        Some((path, size)) => {
+                            // GPUI keeps the failure of an earlier copy that was cut off.
+                            let drawn = Resource::from(path.clone());
+                            if matches!(cx.fetch_asset::<ImgResourceLoader>(&drawn), Some(Err(_))) {
+                                cx.remove_asset::<ImgResourceLoader>(&drawn);
+                            }
+                            v.images.opened.insert(key, Loaded::Ready(path, size));
+                        }
                         // An earlier try that fails late doesn't undo a later one that worked.
                         None => _ = v.images.opened.entry(key).or_insert(Loaded::Failed),
                     }
@@ -246,6 +250,9 @@ mod tests {
             reply_pictures(&reply, Path::new(files.folder(cwd)), &files).unwrap().into_iter().map(|p| p.url).collect::<Vec<_>>()
         };
         assert_eq!(shown("//devbox/r", &["shots/a.png", "/tmp/b.png"]), ["//devbox/r/shots/a.png", "//devbox/tmp/b.png"]);
-        assert_eq!(shown("//pc/C:/r", &["shots/a.png", "file:///D:/b.png", r"C:\tmp\c.png"]), ["//pc/C:/r/shots/a.png", "//pc/D:/b.png", "//pc/C:/tmp/c.png"]);
+        assert_eq!(
+            shown("//pc/C:/r", &["shots/a.png", "file:///D:/b.png", r"C:\tmp\my%20c.png"]),
+            ["//pc/C:/r/shots/a.png", "//pc/D:/b.png", "//pc/C:/tmp/my c.png"]
+        );
     }
 }
