@@ -4,7 +4,7 @@ use crate::{Button, Mods};
 
 /// Chromium's virtual key code for a GPUI key name: letters and digits are their uppercase ASCII, as on Windows.
 pub(super) fn vkey(key: &str) -> i32 {
-    match key {
+    match unshifted(key) {
         "backspace" => 0x08,
         "tab" => 0x09,
         "enter" => 0x0D,
@@ -42,15 +42,53 @@ pub(super) fn vkey(key: &str) -> i32 {
     }
 }
 
-/// The OS's own code (`kVK_*`) and character for a GPUI key name, which Chromium on macOS builds its key events from:
-/// a key with no character reads as a modifier change there. Elsewhere it reads the virtual key code alone.
-pub(super) fn native(key: &str) -> (i32, u16) {
-    if cfg!(target_os = "macos") { (mac_key(key).unwrap_or_default(), mac_char(key).unwrap_or_default()) } else { (0, 0) }
+/// The key a US layout types a shifted symbol on, since GPUI on macOS names the key by the symbol (`"!"` for Shift+1).
+fn unshifted(key: &str) -> &str {
+    const PAIRS: [(&str, &str); 21] = [
+        ("!", "1"),
+        ("@", "2"),
+        ("#", "3"),
+        ("$", "4"),
+        ("%", "5"),
+        ("^", "6"),
+        ("&", "7"),
+        ("*", "8"),
+        ("(", "9"),
+        (")", "0"),
+        ("_", "-"),
+        ("+", "="),
+        ("{", "["),
+        ("}", "]"),
+        ("|", "\\"),
+        (":", ";"),
+        ("\"", "'"),
+        ("<", ","),
+        (">", "."),
+        ("?", "/"),
+        ("~", "`"),
+    ];
+    PAIRS.iter().find(|(s, _)| *s == key).map_or(key, |(_, k)| k)
 }
 
-/// The character AppKit gives a key, function keys in its private-use range (`NSUpArrowFunctionKey`, …).
+/// The OS's own code (`kVK_*`), character and unmodified character for a GPUI key name, which Chromium on macOS builds
+/// its key events from: a key with no character reads as a modifier change there. Elsewhere it reads the virtual key
+/// code alone.
+pub(super) fn native(key: &str, shift: bool) -> (i32, u16, u16) {
+    if !cfg!(target_os = "macos") {
+        return (0, 0, 0);
+    }
+    let unmodified = mac_char(key).unwrap_or_default();
+    let character = match key.as_bytes() {
+        [c] if c.is_ascii_alphabetic() && shift => c.to_ascii_uppercase().into(),
+        [c] if c.is_ascii_graphic() && !c.is_ascii_alphabetic() => (*c).into(),
+        _ => unmodified,
+    };
+    (mac_key(key).unwrap_or_default(), character, unmodified)
+}
+
+/// The character AppKit gives a key with no modifiers, function keys in its private-use range (`NSUpArrowFunctionKey`, …).
 fn mac_char(key: &str) -> Option<u16> {
-    if let [c] = key.as_bytes()
+    if let [c] = unshifted(key).as_bytes()
         && c.is_ascii_graphic()
     {
         return Some(c.to_ascii_lowercase().into());
@@ -79,6 +117,7 @@ fn mac_char(key: &str) -> Option<u16> {
 }
 
 fn mac_key(key: &str) -> Option<i32> {
+    let key = unshifted(key);
     const LETTERS: [i32; 26] = [
         0x00, 0x0B, 0x08, 0x02, 0x0E, 0x03, 0x05, 0x04, 0x22, 0x26, 0x28, 0x25, 0x2E, 0x2D, 0x1F, 0x23, 0x0C, 0x0F, 0x01, 0x11, 0x20, 0x09, 0x0D, 0x07, 0x10,
         0x06,
@@ -218,6 +257,24 @@ mod tests {
         assert_eq!(mac_char("f21"), None);
         assert_eq!(mac_char("shift"), None);
         assert_eq!(mac_char("é"), None);
+        assert_eq!(mac_char("?"), Some(u16::from(b'/')));
+    }
+
+    #[test]
+    fn shifted_symbols_read_as_the_key_they_are_typed_on() {
+        assert_eq!(vkey("!"), vkey("1"));
+        assert_eq!(vkey("?"), vkey("/"));
+        assert_eq!(mac_key("{"), mac_key("["));
+        assert_eq!(mac_key("\""), Some(0x27));
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_key_event_carries_the_typed_and_the_unmodified_character() {
+        use super::native;
+        assert_eq!(native("a", true), (0x00, u16::from(b'A'), u16::from(b'a')));
+        assert_eq!(native("!", true), (0x12, u16::from(b'!'), u16::from(b'1')));
+        assert_eq!(native("up", false), (0x7E, 0xF700, 0xF700));
     }
 
     #[test]

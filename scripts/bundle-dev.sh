@@ -67,6 +67,8 @@ if [ "$CEF" = 1 ]; then
   ditto "$fw" "$APP/Contents/Frameworks/Chromium Embedded Framework.framework"
   for kind in "" " (GPU)" " (Renderer)" " (Plugin)" " (Alerts)"; do
     name="Zoes Helper$kind"
+    suffix=$(printf %s "$kind" | tr -d ' ()' | tr '[:upper:]' '[:lower:]')
+    suffix=${suffix:+.$suffix}
     helper="$APP/Contents/Frameworks/$name.app"
     mkdir -p "$helper/Contents/MacOS"
     cp "$TARGET/release/zoes-helper" "$helper/Contents/MacOS/$name"
@@ -75,7 +77,7 @@ if [ "$CEF" = 1 ]; then
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <key>CFBundleIdentifier</key><string>$ID.helper</string>
+  <key>CFBundleIdentifier</key><string>$ID.helper$suffix</string>
   <key>CFBundleName</key><string>$name</string>
   <key>CFBundleExecutable</key><string>$name</string>
   <key>CFBundlePackageType</key><string>APPL</string>

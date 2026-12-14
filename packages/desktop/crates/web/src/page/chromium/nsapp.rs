@@ -11,6 +11,14 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 static HANDLING: AtomicBool = AtomicBool::new(false);
 static SEND_EVENT: OnceLock<Imp> = OnceLock::new();
+#[cfg(target_arch = "aarch64")]
+const BOOL_GETTER: &std::ffi::CStr = c"B@:";
+#[cfg(target_arch = "aarch64")]
+const BOOL_SETTER: &std::ffi::CStr = c"v@:B";
+#[cfg(not(target_arch = "aarch64"))]
+const BOOL_GETTER: &std::ffi::CStr = c"c@:";
+#[cfg(not(target_arch = "aarch64"))]
+const BOOL_SETTER: &std::ffi::CStr = c"v@:c";
 
 /// Call on the main thread once the framework is loaded (it defines the protocols), before CEF starts.
 pub(super) fn adopt() {
@@ -22,13 +30,13 @@ pub(super) fn adopt() {
             class,
             sel!(isHandlingSendEvent),
             std::mem::transmute::<extern "C-unwind" fn(&AnyObject, Sel) -> Bool, Imp>(is_handling),
-            c"c@:".as_ptr(),
+            BOOL_GETTER.as_ptr(),
         );
         class_addMethod(
             class,
             sel!(setHandlingSendEvent:),
             std::mem::transmute::<extern "C-unwind" fn(&AnyObject, Sel, Bool), Imp>(set_handling),
-            c"v@:c".as_ptr(),
+            BOOL_SETTER.as_ptr(),
         );
         let method = class_getInstanceMethod(class, sel!(sendEvent:));
         if let Some(original) = method_getImplementation(method) {
