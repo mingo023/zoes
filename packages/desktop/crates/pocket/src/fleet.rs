@@ -462,22 +462,35 @@ pub(crate) fn host_link<'a>(url: &'a str, scheme: &str) -> Option<&'a str> {
     (!id.is_empty() && !id.contains('/')).then_some(id)
 }
 
-/// How long a host link waits for its host to be listed.
+/// How long a host link waits for a host pocketd didn't list.
 const LINK_HELD: Duration = Duration::from_secs(30);
 
 /// Host links whose host isn't listed yet.
 #[derive(Default)]
-struct HeldLinks(Vec<(String, Instant)>);
+struct HeldLinks {
+    waiting: Vec<(String, Instant)>,
+    /// Whether pocketd has sent its hosts yet; until it has, links wait however long it takes.
+    listed: bool,
+}
 
 impl HeldLinks {
     fn hold(&mut self, id: &str, now: Instant) {
-        self.0.push((id.into(), now));
+        self.drop_old(now);
+        self.waiting.retain(|(held, _)| held != id);
+        self.waiting.push((id.into(), now));
     }
 
-    /// Takes the links whose host is now `listed`, and drops those held past `LINK_HELD`.
+    /// Takes the links whose host is `listed` now.
     fn take(&mut self, listed: impl Fn(&str) -> bool, now: Instant) -> Vec<String> {
-        self.0.retain(|(_, at)| now.duration_since(*at) < LINK_HELD);
-        self.0.extract_if(.., |(id, _)| listed(id)).map(|(id, _)| id).collect()
+        self.drop_old(now);
+        self.listed = true;
+        self.waiting.extract_if(.., |(id, _)| listed(id)).map(|(id, _)| id).collect()
+    }
+
+    fn drop_old(&mut self, now: Instant) {
+        if self.listed {
+            self.waiting.retain(|(_, at)| now.duration_since(*at) < LINK_HELD);
+        }
     }
 }
 
@@ -1100,11 +1113,19 @@ mod tests {
         let t0 = Instant::now();
         let mut links = HeldLinks::default();
         links.hold("h1", t0);
+        links.hold("h1", t0);
         assert!(links.take(|id| id == "h2", t0).is_empty());
-        assert_eq!(links.take(|id| id == "h1", t0), ["h1"]);
-        assert!(links.take(|_| true, t0).is_empty(), "a link opens once");
+        assert_eq!(links.take(|id| id == "h1", t0), ["h1"], "a link asked twice opens once");
         links.hold("h1", t0);
         assert!(links.take(|_| true, t0 + LINK_HELD).is_empty());
+    }
+
+    #[test]
+    fn a_host_link_waits_for_the_first_list_however_long_it_takes() {
+        let t0 = Instant::now();
+        let mut links = HeldLinks::default();
+        links.hold("h1", t0);
+        assert_eq!(links.take(|id| id == "h1", t0 + LINK_HELD * 2), ["h1"]);
     }
 
     #[test]
