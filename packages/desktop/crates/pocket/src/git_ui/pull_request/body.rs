@@ -107,9 +107,59 @@ fn html_image(s: &str, at: usize) -> (usize, usize, Option<Picture>, bool) {
 
 /// Tags GitHub renders that the panel shows as their text alone.
 const TAGS: &[&str] = &[
-    "a", "abbr", "b", "br", "code", "dd", "del", "details", "div", "dl", "dt", "em", "h1", "h2", "h3", "h4", "h5", "h6", "hr", "i", "ins", "kbd", "li", "mark",
-    "ol", "p", "picture", "pre", "s", "samp", "small", "source", "span", "strong", "sub", "summary", "sup", "u", "ul",
+    "a",
+    "abbr",
+    "b",
+    "br",
+    "code",
+    "dd",
+    "del",
+    "details",
+    "div",
+    "dl",
+    "dt",
+    "em",
+    "h1",
+    "h2",
+    "h3",
+    "h4",
+    "h5",
+    "h6",
+    "hr",
+    "i",
+    "ins",
+    "kbd",
+    "li",
+    "mark",
+    "ol",
+    "p",
+    "picture",
+    "pre",
+    "s",
+    "samp",
+    "small",
+    "source",
+    "span",
+    "strong",
+    "sub",
+    "summary",
+    "sup",
+    "u",
+    "ul",
+    "blockquote",
+    "caption",
+    "center",
+    "table",
+    "tbody",
+    "td",
+    "tfoot",
+    "th",
+    "thead",
+    "tr",
 ];
+
+/// How deep folds nest before deeper ones read as text, so a comment of thousands of nested folds can't stall a frame.
+const FOLDS: usize = 8;
 
 /// The length of the tag `s` starts with when it is one of [`TAGS`], and whether it breaks the line.
 fn tag(s: &str) -> Option<(usize, bool)> {
@@ -177,9 +227,11 @@ fn table_rule(line: &str) -> bool {
     line.contains('|') && cells(line).iter().all(|c| !c.is_empty() && c.contains('-') && c.chars().all(|ch| matches!(ch, '-' | ':' | ' ')))
 }
 
-/// A cell's text: images and tags gone, `<br>` as a new line.
-fn cell(s: &str) -> String {
-    let lines: Vec<String> = strip_html(&take_pictures(s).0).lines().map(plain).filter(|l| !l.is_empty()).collect();
+/// A cell's text, tags gone and `<br>` as a new line; its images go to `shots`, to show under the table.
+fn cell(s: &str, shots: &mut Vec<Picture>) -> String {
+    let (text, pictures) = take_pictures(s);
+    shots.extend(pictures);
+    let lines: Vec<String> = strip_html(&text).lines().map(plain).filter(|l| !l.is_empty()).collect();
     lines.join("\n").replace("\\|", "|")
 }
 
@@ -220,10 +272,10 @@ fn details_end(lines: &[&str], from: usize) -> usize {
 }
 
 /// The `<details>` fold written across `lines`.
-fn details(lines: &[&str]) -> Block {
+fn details(lines: &[&str], depth: usize) -> Block {
     let s = lines.join("\n");
     let opened = s.find('>').map_or(s.len(), |i| i + 1);
-    let open = s[..opened].to_ascii_lowercase().split_whitespace().any(|w| w.trim_end_matches('>') == "open");
+    let open = s[..opened].to_ascii_lowercase().split_whitespace().any(|w| w.trim_end_matches('>').split('=').next() == Some("open"));
     let mut inner = s[opened..].to_string();
     if let Some(close) = inner.to_ascii_lowercase().rfind("</details>") {
         inner.truncate(close);
@@ -239,7 +291,7 @@ fn details(lines: &[&str]) -> Block {
         inner.replace_range(at..close + "</summary>".len(), "");
     }
     let summary = if summary.is_empty() { "Details".to_string() } else { summary };
-    Block::Details { summary, open, blocks: blocks(&inner) }
+    Block::Details { summary, open, blocks: parse(&inner, depth + 1) }
 }
 
 /// Every image `blocks` show, folds included.
@@ -283,6 +335,11 @@ fn push_pictures(out: &mut Vec<Block>, pictures: Vec<Picture>) {
 
 /// The blocks of `md`, leaving out HTML comments and lines that are only a tag, as templates and bots leave.
 pub(crate) fn blocks(md: &str) -> Vec<Block> {
+    parse(md, 0)
+}
+
+/// The blocks of `md`, inside `depth` folds.
+fn parse(md: &str, depth: usize) -> Vec<Block> {
     let mut out: Vec<Block> = Vec::new();
     let (mut comment, mut code): (bool, Option<Vec<&str>>) = (false, None);
     // A paragraph runs on until a blank line.
@@ -317,23 +374,25 @@ pub(crate) fn blocks(md: &str) -> Vec<Block> {
             code = Some(Vec::new());
             continue;
         }
-        if t.get(..8).is_some_and(|o| o.eq_ignore_ascii_case("<details")) {
+        if depth < FOLDS && t.get(..8).is_some_and(|o| o.eq_ignore_ascii_case("<details")) {
             let end = details_end(&lines, at - 1);
-            out.push(details(&lines[at - 1..=end]));
+            out.push(details(&lines[at - 1..=end], depth));
             at = end + 1;
             continue;
         }
         if t.starts_with('|') && lines.get(at).is_some_and(|l| table_rule(l)) {
-            let head: Vec<String> = cells(t).into_iter().map(cell).collect();
+            let mut shots = Vec::new();
+            let head: Vec<String> = cells(t).into_iter().map(|c| cell(c, &mut shots)).collect();
             let rows = lines[at + 1..].iter().take_while(|l| l.trim().starts_with('|'));
             let rows: Vec<Vec<String>> = rows
                 .map(|l| {
                     let row = cells(l);
-                    (0..head.len()).map(|k| row.get(k).map_or_else(String::new, |c| cell(c))).collect()
+                    (0..head.len()).map(|k| row.get(k).map_or_else(String::new, |c| cell(c, &mut shots))).collect()
                 })
                 .collect();
             at += 1 + rows.len();
             out.push(Block::Table(head, rows));
+            push_pictures(&mut out, shots);
             continue;
         }
         if t.len() >= 3 && ['-', '*', '_', '='].iter().any(|&c| t.chars().all(|ch| ch == c)) {
@@ -794,5 +853,39 @@ mod tests {
     #[test]
     fn a_pipe_line_over_a_plain_rule_is_not_a_table() {
         assert_eq!(blocks("| quoted\n---"), [Block::Para("| quoted".into())]);
+    }
+
+    #[test]
+    fn images_in_table_cells_show_under_the_table() {
+        let md = "|Before|After|\n|-|-|\n|![a](https://x/a.png)|![b](https://x/b.png)|";
+        assert_eq!(
+            blocks(md),
+            [
+                Block::Table(vec!["Before".into(), "After".into()], vec![vec![String::new(), String::new()]]),
+                Block::Pictures(vec![pic("a", "https://x/a.png"), pic("b", "https://x/b.png")]),
+            ]
+        );
+    }
+
+    #[test]
+    fn html_table_and_quote_tags_leave_their_text() {
+        assert_eq!(blocks("<td><a href=\"x\">Preview</a></td>"), [Block::Para("Preview".into())]);
+        assert_eq!(blocks("<blockquote><p>Release notes</p></blockquote>"), [Block::Para("Release notes".into())]);
+    }
+
+    #[test]
+    fn an_open_attribute_with_a_value_still_opens_the_fold() {
+        assert!(matches!(&blocks("<details open=\"\"><summary>S</summary>\nIn.\n</details>")[..], [Block::Details { open: true, .. }]));
+    }
+
+    #[test]
+    fn folds_nested_past_the_limit_read_as_text() {
+        let md = format!("{}In.\n{}", "<details>\n".repeat(3000), "</details>\n".repeat(3000));
+        fn depth(b: &[Block]) -> usize {
+            b.iter().map(|b| if let Block::Details { blocks, .. } = b { 1 + depth(blocks) } else { 0 }).max().unwrap_or(0)
+        }
+        let started = std::time::Instant::now();
+        assert_eq!(depth(&blocks(&md)), super::FOLDS);
+        assert!(started.elapsed() < std::time::Duration::from_millis(500));
     }
 }
