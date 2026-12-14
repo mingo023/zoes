@@ -37,12 +37,15 @@ func serve(ctx context.Context, dial func() (net.Conn, error), allowed func(net.
 	stop := context.AfterFunc(ctx, func() { ln.Close() })
 	go func() {
 		defer stop()
-		// Closed rather than left bound, so pages fail at once instead of waiting in a backlog nobody accepts.
-		defer ln.Close()
 		for {
 			c, err := ln.Accept()
-			if err != nil {
+			if errors.Is(err, net.ErrClosed) {
 				return
+			}
+			if err != nil {
+				// Out of file descriptors and the like pass; the port stays advertised, so it must keep answering.
+				time.Sleep(50 * time.Millisecond)
+				continue
 			}
 			go handle(ctx, c, dial, allowed)
 		}
