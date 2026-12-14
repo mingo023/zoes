@@ -28,12 +28,16 @@ hardened-runtime entitlements, Chromium's sandbox (pages run with `no_sandbox` t
 
 From the repo root, with Xcode command-line tools, `cmake` and `ninja` installed:
 
-1. `cd packages/desktop && cargo clippy -p web --features cef --all-targets -- -D warnings && cargo test -p web --features cef`
-2. `scripts/bundle-dev.sh --cef`. The first build downloads CEF (~300 MB).
+1. `cd packages/desktop && cargo clippy -p web -p pocket --features pocket/cef --all-targets -- -D warnings && cargo test -p web --features cef`
+   (`a_key_event_carries_its_macos_code_and_character` runs only here)
+2. From the repo root, `scripts/bundle-dev.sh --cef`. It builds `packages/desktop/target/release/Zoes Dev.app`
+   (`<app>` below); the first build downloads CEF (~300 MB).
 3. Check the bundle: `ls "<app>/Contents/Frameworks"` lists `Chromium Embedded Framework.framework` and five
    `Zoes Helper*.app`; `codesign --verify --deep "<app>"` passes.
-4. Launch the bundled app. Open any web tab (`https://example.com`): it draws, scrolls, takes clicks and typing
-   (letters, Enter, Backspace, arrows, Cmd+C/V), and the cursor changes over links.
+4. Launch the bundled app from a terminal (`"<app>/Contents/MacOS/pocket-desktop"`) so its log shows; no
+   `chromium: no … to adopt` line. Open any web tab (`https://example.com`): it draws, scrolls, takes clicks and
+   typing, and the cursor changes over links. In a text field: Shift+letter types a capital, `?` types once,
+   Backspace and arrows act once, Cmd+C/V copy and paste.
 5. Pair a host, start a server on the host (`python3 -m http.server 8123`), open its port from the side panel: the page
    loads in a tab.
 6. Quit the app: no crash report, and no `Zoes Helper` process left (`pgrep -fl "Zoes Helper"`).

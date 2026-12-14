@@ -267,7 +267,7 @@ mod tests {
 
     #[cfg(target_os = "macos")]
     #[test]
-    fn a_key_event_carries_the_typed_and_the_unmodified_character() {
+    fn a_key_event_carries_its_macos_code_and_character() {
         use super::native;
         assert_eq!(native("a", true), (0x00, u16::from(b'A')));
         assert_eq!(native("!", true), (0x12, u16::from(b'!')));
