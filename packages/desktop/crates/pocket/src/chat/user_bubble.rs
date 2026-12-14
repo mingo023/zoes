@@ -291,7 +291,7 @@ pub(super) fn send_now(id: &str, tip: &'static str) -> Stateful<Div> {
 /// image would sit in its fixed-height box.
 fn image_key(path: &str, files: &Files, here: &Path, window: &mut Window, cx: &mut App) -> String {
     let copy = here.join(Path::new(path).file_name().unwrap_or_default()).to_string_lossy().into_owned();
-    let (first, other) = if files.local() { (path.to_string(), copy) } else { (copy, files.key(path)) };
+    let (first, other) = if files.local() { (files.key(path), copy) } else { (copy, files.key(path)) };
     match window.use_asset::<ImgResourceLoader>(&Resource::from(PathBuf::from(&first)), cx) {
         Some(Err(_)) => other,
         _ => first,

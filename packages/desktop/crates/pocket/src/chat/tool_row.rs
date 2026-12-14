@@ -99,7 +99,7 @@ const VIEWED_H: f32 = 140.;
 fn viewed_image(call: &ToolCall) -> Option<&str> {
     match &call.kind {
         ToolKind::Read { path }
-            if call.status == ToolStatus::Ok && (Path::new(path).is_absolute() || hosts::on_windows(path)) && crate::composer::is_image(Path::new(path)) =>
+            if call.status == ToolStatus::Ok && (Path::new(path).has_root() || hosts::on_windows(path)) && crate::composer::is_image(Path::new(path)) =>
         {
             Some(path)
         }

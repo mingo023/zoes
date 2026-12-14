@@ -70,6 +70,9 @@ pub(crate) fn pictures(keys: &[String]) -> Vec<Picture> {
 
 /// The file an image in a reply points at: an absolute path, a `file:` URL, or a path under `cwd`; a web address is none.
 pub(crate) fn local_image(url: &str, cwd: &Path) -> Option<PathBuf> {
+    if hosts::on_windows(url) {
+        return crate::composer::is_image(Path::new(url)).then(|| url.into());
+    }
     let url = Url::from_directory_path(cwd).ok()?.join(url).ok()?;
     let path = if url.scheme() == "file" { url.to_file_path().ok()? } else { return None };
     crate::composer::is_image(&path).then_some(path)
@@ -172,23 +175,24 @@ impl View {
         let unread: Vec<String> =
             pictures.iter().map(|p| p.url.clone()).filter(|key| !matches!(self.images.opened.get(key), Some(Loaded::Ready(..)))).collect();
         self.open_lightbox(group, pictures, at, window, cx);
-        if unread.is_empty() {
-            return;
-        }
-        let files = self.files();
-        cx.spawn(async move |this, cx| {
-            let open = move |key: String| {
-                let opened = files.open(&key).and_then(|path| size_of(&path).map(|size| Loaded::Ready(path, size)));
-                (key, opened.unwrap_or(Loaded::Failed))
-            };
-            let opened: Vec<_> = cx.background_spawn(async move { unread.into_iter().map(open).collect() }).await;
-            this.update(cx, |v, cx| {
-                v.images.opened.extend(opened);
-                cx.notify();
+        // Each on its own, so one its host is slow to send holds up no other.
+        for key in unread {
+            let (files, path) = (self.files(), key.clone());
+            let opening = cx.background_spawn(async move { files.open(&path).and_then(|path| size_of(&path).map(|size| (path, size))) });
+            cx.spawn(async move |this, cx| {
+                let opened = opening.await;
+                this.update(cx, |v, cx| {
+                    match opened {
+                        Some((path, size)) => _ = v.images.opened.insert(key, Loaded::Ready(path, size)),
+                        // An earlier try that fails late doesn't undo a later one that worked.
+                        None => _ = v.images.opened.entry(key).or_insert(Loaded::Failed),
+                    }
+                    cx.notify();
+                })
+                .ok();
             })
-            .ok();
-        })
-        .detach();
+            .detach();
+        }
     }
 }
 
@@ -236,8 +240,12 @@ mod tests {
 
     #[test]
     fn a_reply_from_a_host_shows_the_hosts_images() {
-        let files = Files::of("//devbox/r", PathBuf::new());
-        let shown = reply_pictures(&paragraph(vec![image("shots/a.png"), image("/tmp/b.png")]), Path::new("/r"), &files).unwrap();
-        assert_eq!(shown.into_iter().map(|p| p.url).collect::<Vec<_>>(), ["//devbox/r/shots/a.png", "//devbox/tmp/b.png"]);
+        let shown = |cwd: &str, urls: &[&str]| {
+            let files = Files::of(cwd, PathBuf::new());
+            let reply = paragraph(urls.iter().map(|url| image(url)).collect());
+            reply_pictures(&reply, Path::new(files.folder(cwd)), &files).unwrap().into_iter().map(|p| p.url).collect::<Vec<_>>()
+        };
+        assert_eq!(shown("//devbox/r", &["shots/a.png", "/tmp/b.png"]), ["//devbox/r/shots/a.png", "//devbox/tmp/b.png"]);
+        assert_eq!(shown("//pc/C:/r", &["shots/a.png", "file:///D:/b.png", r"C:\tmp\c.png"]), ["//pc/C:/r/shots/a.png", "//pc/D:/b.png", "//pc/C:/tmp/c.png"]);
     }
 }

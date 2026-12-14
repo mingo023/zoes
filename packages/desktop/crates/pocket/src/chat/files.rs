@@ -1,5 +1,6 @@
 use crate::composer::save_private;
 use crate::fs::fs_for;
+use crate::lightbox::size_of;
 use gpui_kit::*;
 use std::future::Future;
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -26,10 +27,17 @@ impl Files {
         self.host.is_none()
     }
 
+    /// The chat's folder `cwd` as an absolute path on its machine; a Windows host's is `/C:/…`, which a `file:` URL resolves.
+    pub(crate) fn folder<'a>(&self, cwd: &'a str) -> &'a str {
+        self.host.as_ref().and_then(|host| cwd.strip_prefix("//")?.strip_prefix(host.as_str())).unwrap_or(cwd)
+    }
+
     /// The desktop's key for `path` as the chat's agent names it.
     pub(crate) fn key(&self, path: &str) -> String {
         match &self.host {
             Some(host) => hosts::place(host, path),
+            // A path here written `//devbox/a.png` is `/devbox/a.png`, not the host's `/a.png`.
+            None if hosts::split(path).0.is_some() => format!("/{}", path.trim_start_matches('/')),
             None => path.to_string(),
         }
     }
@@ -46,13 +54,13 @@ impl Files {
         })
     }
 
-    /// The file here that holds the image at `key`, copied from its host if it isn't yet. Call it off the UI thread.
+    /// The file here that holds the image at `key`, copied from its host unless a copy that reads as an image is. Call it off the UI thread.
     pub(crate) fn open(&self, key: &str) -> Option<PathBuf> {
         if hosts::split(key).0.is_none() {
             return Some(key.into());
         }
         let copy = copy_path(key, &self.copies);
-        if copy.is_file() { Some(copy) } else { save(key, &self.copies).ok() }
+        if size_of(&copy).is_some() { Some(copy) } else { save(key, &self.copies).ok() }
     }
 }
 
@@ -66,10 +74,16 @@ impl Asset for HostImage {
     fn load((key, copies): Self::Source, cx: &mut App) -> impl Future<Output = Self::Output> + Send + 'static {
         let executor = cx.background_executor().clone();
         async move {
-            // The result is kept for good, so a lost link is waited out rather than returned.
+            // The result is kept for good, so with no earlier copy a lost link is waited out rather than returned.
             loop {
                 match save(&key, &copies) {
-                    Err(e) if unreachable(e.kind()) => executor.timer(RETRY).await,
+                    Err(e) if unreachable(e.kind()) => {
+                        let earlier = copy_path(&key, &copies);
+                        if earlier.is_file() {
+                            return Some(earlier);
+                        }
+                        executor.timer(RETRY).await
+                    }
                     saved => return saved.ok(),
                 }
             }
@@ -115,6 +129,7 @@ mod tests {
     fn a_hosts_image_is_never_taken_for_the_file_at_the_same_path_here() {
         let (here, there) = (Files::of("/r", "/copies".into()), Files::of("//devbox/r", "/copies".into()));
         assert_eq!((here.key("/tmp/a.png"), here.local()), ("/tmp/a.png".into(), true));
+        assert_eq!(here.key("//devbox/tmp/a.png"), "/devbox/tmp/a.png", "a chat here never reaches a host");
         assert_eq!((there.key("/tmp/a.png"), there.local()), ("//devbox/tmp/a.png".into(), false));
         assert_eq!(Files::of("//pc/C:/r", "/copies".into()).key(r"C:\shots\a.png"), "//pc/C:/shots/a.png");
     }
@@ -131,10 +146,13 @@ mod tests {
     fn a_copy_is_kept_where_only_its_owner_reads_and_a_new_one_replaces_it() {
         let dir = std::env::temp_dir().join(format!("host-image-kept-{}", std::process::id()));
         let key = "//devbox/tmp/a.png";
-        keep(key, b"old", &dir).unwrap();
-        let copy = keep(key, b"new", &dir).unwrap();
-        assert_eq!(Files::of("//devbox/r", dir.clone()).open(key), Some(copy.clone()));
-        assert_eq!(std::fs::read(copy).unwrap(), b"new");
+        let files = Files::of("//devbox/r", dir.clone());
+        keep(key, b"cut off", &dir).unwrap();
+        assert_eq!(files.open(key), None, "a copy that isn't an image is asked for again");
+        let mut png = std::io::Cursor::new(Vec::new());
+        image::RgbaImage::new(2, 1).write_to(&mut png, image::ImageFormat::Png).unwrap();
+        let copy = keep(key, png.get_ref(), &dir).unwrap();
+        assert_eq!(files.open(key), Some(copy));
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1, "no part is left behind");
         #[cfg(unix)]
         {
