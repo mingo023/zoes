@@ -93,6 +93,7 @@ func TestAlwaysSavesTheCommandForTheBotThatAskedAndSaysSo(t *testing.T) {
 // An ask of a bot's chat on a linked host has no request in this broker: its answer goes there, and the rule is kept here.
 func TestAnAskOfALinkedHostIsFoundByWhatItsMirrorKept(t *testing.T) {
 	_, s, b := chatting(t)
+	s.AskingBot = func(string) string { return "bot_member" }
 	if err := s.Orch.Store().Tx(func(tx *orch.Tx) error {
 		_, err := tx.Exec(`INSERT INTO sessions (id, created_at) VALUES ('devbox/h', 1)`)
 		return err
@@ -105,7 +106,7 @@ func TestAnAskOfALinkedHostIsFoundByWhatItsMirrorKept(t *testing.T) {
 	payload, _ := json.Marshal(orch.PermissionOf(proto.PermissionRequest{ToolName: "Bash", Detail: proto.ToolDetail{Kind: "shell", Command: "make"}}))
 	s.Orch.AskOpened("devbox/h", "devbox/r1", "permission", payload)
 	c := &conn{s: s}
-	if a, ok := c.ask("devbox/r1"); !ok || a != (openAsk{"devbox/h", b.ID, "make"}) {
+	if a, ok := c.ask("devbox/r1"); !ok || a != (openAsk{"devbox/h", "bot_member", "make"}) {
 		t.Fatalf("%+v, %v", a, ok)
 	}
 	s.Orch.AskClosed("devbox/h", "devbox/r1")

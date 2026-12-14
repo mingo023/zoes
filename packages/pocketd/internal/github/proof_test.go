@@ -10,14 +10,17 @@ import (
 	"pocketd/internal/proto"
 )
 
-const cliHead = "5f85ec828f6d2fe28d81ba71a61b8a2181edfb6a"
+const (
+	cliHead = "5f85ec828f6d2fe28d81ba71a61b8a2181edfb6a"
+	cliEnds = cliHead + " bagtoad/artifact-skill-docs"
+)
 
 func TestAPRIsProvedFromWhatGitHubSaysOfItNow(t *testing.T) {
 	f := newFake(t)
 	f.put("view.json", fixture(t, "cli.json"))
 	f.put("threads.json", fixture(t, "threads.json"))
 	f.put("behind", "3\n")
-	f.put("head", cliHead+"\n")
+	f.put("ends", cliEnds+"\n")
 	f.put("files.json", `[{"filename":"a.test.ts","patch":"@@ -1 +1 @@\n+it.skip('a', () => {"}][{"filename":"new.go","previous_filename":"old.go"}]`)
 	_, tree, reg := repo(t, false)
 	p, problem := New(f.env(true), reg).Proof(ctx(t), tree)
@@ -36,19 +39,20 @@ func TestAPRThatCantBeReadWholeIsAProblemNotACleanProof(t *testing.T) {
 	_, tree, reg := repo(t, false)
 	s := New(f.env(true), reg)
 	for _, c := range []struct {
-		name, behind, files, head, fail string
+		name, behind, files, ends, fail string
 		want                            Problem
 	}{
-		{"GitHub down", "0\n", "[]", cliHead, "HTTP 502\n", Failed},
-		{"signed out", "0\n", "[]", cliHead, "please run: gh auth login\n", SignedOut},
-		{"no count", "", "[]", cliHead, "", Failed},
-		{"half a file list", "0\n", `[{"filename":"a"`, cliHead, "", Failed},
-		{"a push while it was read", "0\n", "[]", "0000", "", Failed},
-		{"more files than GitHub lists", "0\n", "[" + strings.Repeat("{},", maxFiles-1) + "{}]", cliHead, "", Failed},
+		{"GitHub down", "0\n", "[]", cliEnds, "HTTP 502\n", Failed},
+		{"signed out", "0\n", "[]", cliEnds, "please run: gh auth login\n", SignedOut},
+		{"no count", "", "[]", cliEnds, "", Failed},
+		{"half a file list", "0\n", `[{"filename":"a"`, cliEnds, "", Failed},
+		{"a push while it was read", "0\n", "[]", "0000 bagtoad/artifact-skill-docs", "", Failed},
+		{"another base while it was read", "0\n", "[]", cliHead + " release", "", Failed},
+		{"more files than GitHub lists", "0\n", "[" + strings.Repeat("{},", maxFiles-1) + "{}]", cliEnds, "", Failed},
 	} {
 		f.put("behind", c.behind)
 		f.put("files.json", c.files)
-		f.put("head", c.head)
+		f.put("ends", c.ends)
 		f.drop("fail")
 		if c.fail != "" {
 			f.put("fail", c.fail)

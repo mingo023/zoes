@@ -564,7 +564,7 @@ func serve(sock, handed string) error {
 			defer cancel()
 			hm.TaskLinked(call, p.MachineID)
 		}
-		ws.BotWork, hm.BotsWork = hm.BotWork, botStore.Touch
+		ws.BotWork, ws.AskingBot, hm.BotsWork = hm.BotWork, hm.AskingBot, botStore.Touch
 		hm.Start(ctx)
 		go remote.watch(ctx)
 	}

@@ -58,7 +58,7 @@ func (c *conn) ask(id string) (openAsk, bool) {
 		}
 		return a, true
 	}
-	if !hosts.Tagged(id) {
+	if !hosts.Tagged(id) || c.s.AskingBot == nil {
 		return openAsk{}, false
 	}
 	r, err := c.s.Orch.Store().OpenRequest(id)
@@ -67,7 +67,7 @@ func (c *conn) ask(id string) (openAsk, bool) {
 	}
 	var p orch.Permission
 	json.Unmarshal(r.Payload, &p)
-	return openAsk{r.Session, c.s.Orch.Store().HomeOf(r.Session), p.Rule}, true
+	return openAsk{r.Session, c.s.AskingBot(id), p.Rule}, true
 }
 
 var (

@@ -53,11 +53,11 @@ func (s *Service) Proof(ctx context.Context, tree string) (Proof, Problem) {
 	if err != nil || len(files) >= maxFiles {
 		return p, Failed
 	}
-	// The files are the PR's as it is now; its checks are of the head read first.
-	if out, _, err = s.gh(ctx, false, tree, headArgv(pr.Number), "", actTimeout); err != nil {
+	// The files are the PR's as it is now; its checks and count are of the head and base read first.
+	if out, _, err = s.gh(ctx, false, tree, endsArgv(pr.Number), "", actTimeout); err != nil {
 		return p, proofProblem(err)
 	}
-	if strings.TrimSpace(out) != pr.Head {
+	if strings.TrimSpace(out) != pr.Head+" "+pr.Base {
 		return p, Failed
 	}
 	p.Changed = len(files)
@@ -82,8 +82,8 @@ func behindArgv(base, head string) []string {
 	return []string{"gh", "api", "repos/{owner}/{repo}/compare/" + url.PathEscape(base) + "..." + head, "--jq", ".behind_by"}
 }
 
-func headArgv(number int) []string {
-	return []string{"gh", "api", "repos/{owner}/{repo}/pulls/" + strconv.Itoa(number), "--jq", ".head.sha"}
+func endsArgv(number int) []string {
+	return []string{"gh", "api", "repos/{owner}/{repo}/pulls/" + strconv.Itoa(number), "--jq", `.head.sha + " " + .base.ref`}
 }
 
 // maxFiles is the most files GitHub lists of a pull request, whatever it changes.

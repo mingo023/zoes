@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"pocketd/internal/botstore"
+	"pocketd/internal/broker"
 	"pocketd/internal/proto"
 )
 
@@ -719,6 +720,28 @@ func (m *Manager) BotWork(id, botID string) ([]proto.AgentSummary, []proto.Permi
 		}
 	}
 	return own, slices.Clone(r.asking)
+}
+
+// AskingBot is the bot whose session asked tagged request id, "" for none: a member's ask shows in its chain root's chat.
+func (m *Manager) AskingBot(id string) string {
+	host, request := Untag(id)
+	m.mu.Lock()
+	r := m.remotes[host]
+	m.mu.Unlock()
+	if r == nil {
+		return ""
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, req := range r.asking {
+		if req.RequestID != request {
+			continue
+		}
+		if b := r.sessions[broker.Asker(req)].Bot; b != nil {
+			return b.ID
+		}
+	}
+	return ""
 }
 
 func (m *Manager) Send(ctx context.Context, id string, msg map[string]any) error {
