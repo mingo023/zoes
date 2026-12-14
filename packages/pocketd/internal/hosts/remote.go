@@ -328,6 +328,8 @@ func (r *remote) sync(a proto.AgentSummary) {
 		r.catchUp(a.ID, false)
 	case r.started[a.ID]:
 		r.catchUp(a.ID, true)
+		// The result found may be the turn before's, landing late: this turn's items can still be on their way.
+		time.AfterFunc(lateItems, func() { r.push(func() { r.catchUp(a.ID, false) }) })
 	default:
 		// A session is idle before its first turn shows, unless that turn came and went before this Mac heard:
 		// it left a result, or nobody saw it end.
@@ -368,6 +370,9 @@ func (r *remote) catchUp(theirs string, wait bool) {
 }
 
 const pageSize = 500
+
+// lateItems is how long after a turn's end what landed in its timeline since is read.
+const lateItems = time.Second
 
 // page stores one page of theirs' items past the stored ones, and says whether it held any.
 func (r *remote) page(theirs string) bool {

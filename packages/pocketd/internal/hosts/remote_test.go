@@ -201,6 +201,47 @@ func TestASessionMoreThanAPageAheadIsMirroredFromItsFirstUnseenItem(t *testing.T
 	}
 }
 
+// A quick second turn can end while the first one's result is only just landing, which must not pass for its own.
+func TestATurnThatEndsAsTheOneBeforeItLandsStillHasItsReplyMirrored(t *testing.T) {
+	var landed atomic.Int64
+	landed.Store(1)
+	socket := fakePocketd(t, func(read func() map[string]any, send func(any)) {
+		for m := read(); m != nil; m = read() {
+			since, _ := m["sinceSeq"].(float64)
+			var items []proto.Item
+			for seq := int64(since) + 1; seq <= landed.Load(); seq++ {
+				items = append(items, proto.Item{ID: fmt.Sprint("i", seq), Seq: seq, Kind: "result"})
+			}
+			send(proto.NewAgentTimeline(m["id"].(string), "a1", 1, items, false, landed.Load()))
+		}
+	})
+	c, err := Dial(t.Context(), socket, "", func(string, []byte) {})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	m := &turns{}
+	r := newRemote(&Manager{Mirror: m, summaries: map[string]proto.AgentSummary{}}, "devbox", nil)
+	r.client = c
+	r.sync(proto.AgentSummary{ID: "a1", Status: "working"})
+	r.sync(proto.AgentSummary{ID: "a1", Status: "done"})
+	landed.Store(2)
+	go r.run()
+	for deadline := time.Now().Add(5 * time.Second); m.items.Load() != 2; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("mirrored %d items, want both turns' results", m.items.Load())
+		}
+	}
+}
+
+type turns struct {
+	Mirror
+	items atomic.Int64
+}
+
+func (m *turns) Summary(proto.AgentSummary)     {}
+func (m *turns) Item(string, int64, proto.Item) { m.items.Add(1) }
+
 type statuses struct {
 	Mirror
 	live []proto.AgentSummary
