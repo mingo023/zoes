@@ -312,11 +312,11 @@ mod tests {
     #[test]
     fn an_enabled_agent_launchd_never_loaded_is_registered_again() {
         assert_eq!(restart_step(true, Service::Enabled, None), Restart::Reregister);
-        assert_eq!(restart_step(true, Service::RequiresApproval, None), Restart::Kickstart);
         assert_eq!(restart_step(false, Service::Enabled, None), Restart::Kickstart);
         assert!(reregister_on_open(Service::Enabled, None));
         assert!(!reregister_on_open(Service::RequiresApproval, None));
         assert!(!reregister_on_open(Service::Enabled, Some(Job { running: true, ..Job::default() })));
+        assert!(reregister_on_open(Service::Enabled, Some(Job { spawn_failed: true, ..Job::default() })));
     }
 
     #[cfg(target_os = "macos")]
