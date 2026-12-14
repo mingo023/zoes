@@ -158,6 +158,11 @@ const TAGS: &[&str] = &[
     "tr",
 ];
 
+/// The widest and longest table drawn as one; a wider one reads as text and rows past the last start a new paragraph,
+/// so a small comment can't ask for millions of cells.
+const COLUMNS: usize = 16;
+const ROWS: usize = 200;
+
 /// How deep folds nest before deeper ones read as text, so a comment of thousands of nested folds can't stall a frame.
 const FOLDS: usize = 8;
 
@@ -205,7 +210,8 @@ const ENTITIES: [(&str, &str); 7] = [("&lt;", "<"), ("&gt;", ">"), ("&quot;", "\
 
 /// A table row's cells, split at pipes that aren't escaped or in inline code.
 fn cells(line: &str) -> Vec<&str> {
-    let t = line.trim().trim_start_matches('|');
+    let t = line.trim();
+    let t = t.strip_prefix('|').unwrap_or(t);
     let t = t.strip_suffix('|').filter(|r| !r.ends_with('\\')).unwrap_or(t);
     let (mut out, mut start, mut code) = (Vec::new(), 0, false);
     for (i, c) in t.char_indices() {
@@ -240,10 +246,8 @@ fn details_end(lines: &[&str], from: usize) -> usize {
     let (mut depth, mut fence, mut comment) = (0, false, false);
     for (k, l) in lines.iter().enumerate().skip(from) {
         let t = l.trim();
-        if t.starts_with("```") {
-            fence = !fence;
-        }
         if fence {
+            fence = !t.starts_with("```");
             continue;
         }
         let mut said = String::new();
@@ -261,6 +265,10 @@ fn details_end(lines: &[&str], from: usize) -> usize {
             }
             rest = &rest[at + mark.len()..];
             comment = !comment;
+        }
+        if said.trim_start().starts_with("```") {
+            fence = true;
+            continue;
         }
         let lower: String = said.to_ascii_lowercase().split('`').step_by(2).collect();
         depth += lower.matches("<details").count() as i32 - lower.matches("</details>").count() as i32;
@@ -380,10 +388,10 @@ fn parse(md: &str, depth: usize) -> Vec<Block> {
             at = end + 1;
             continue;
         }
-        if t.starts_with('|') && lines.get(at).is_some_and(|l| table_rule(l)) {
+        if t.starts_with('|') && cells(t).len() <= COLUMNS && lines.get(at).is_some_and(|l| table_rule(l)) {
             let mut shots = Vec::new();
             let head: Vec<String> = cells(t).into_iter().map(|c| cell(c, &mut shots)).collect();
-            let rows = lines[at + 1..].iter().take_while(|l| l.trim().starts_with('|'));
+            let rows = lines[at + 1..].iter().take_while(|l| l.trim().starts_with('|')).take(ROWS);
             let rows: Vec<Vec<String>> = rows
                 .map(|l| {
                     let row = cells(l);
@@ -887,5 +895,25 @@ mod tests {
         let started = std::time::Instant::now();
         assert_eq!(depth(&blocks(&md)), super::FOLDS);
         assert!(started.elapsed() < std::time::Duration::from_millis(500));
+    }
+
+    #[test]
+    fn a_row_opening_with_an_empty_cell_keeps_its_columns() {
+        assert_eq!(blocks("|Before|After|\n|-|-|\n||new|"), [Block::Table(vec!["Before".into(), "After".into()], vec![vec![String::new(), "new".into()]])]);
+    }
+
+    #[test]
+    fn a_fence_inside_a_comment_does_not_swallow_the_fold() {
+        let md = "<details><summary>S</summary>\n<!--\n```text\n-->\nIn.\n</details>\nAfter.";
+        assert_eq!(blocks(md), [Block::Details { summary: "S".into(), open: false, blocks: vec![Block::Para("In.".into())] }, Block::Para("After.".into())]);
+    }
+
+    #[test]
+    fn a_huge_table_is_bounded() {
+        let wide = format!("{}|\n{}|\n| |", "|h".repeat(4000), "|-".repeat(4000));
+        assert!(!blocks(&wide).iter().any(|b| matches!(b, Block::Table(..))));
+        let long = format!("|a|b|\n|-|-|\n{}", "|x|y|\n".repeat(1000));
+        let rows: usize = blocks(&long).iter().map(|b| if let Block::Table(_, r) = b { r.len() } else { 0 }).sum();
+        assert_eq!(rows, super::ROWS);
     }
 }
