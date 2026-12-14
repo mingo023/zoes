@@ -3,23 +3,19 @@ use gpui_kit::*;
 use std::collections::HashSet;
 use theme::*;
 
-/// A file git ignores that can go along with a project to another machine.
-#[derive(Clone, Debug, PartialEq)]
-pub(crate) struct Ignored {
-    pub path: String,
-    pub size: u64,
-}
+use agents::setup::IgnoredFile;
 
-/// The ignored files on offer and which of them go along; only env files start ticked, so build output stays behind.
+/// The ignored files on offer and which of them go along. Only the ones pocketd marks default and env files start
+/// ticked, so build output stays behind.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct Picks {
-    pub files: Vec<Ignored>,
+    pub files: Vec<IgnoredFile>,
     on: HashSet<String>,
 }
 
 impl Picks {
-    pub fn new(files: Vec<Ignored>) -> Self {
-        let on = files.iter().filter(|f| copied_by_default(&f.path)).map(|f| f.path.clone()).collect();
+    pub fn new(files: Vec<IgnoredFile>) -> Self {
+        let on = files.iter().filter(|f| f.default || env_file(&f.path)).map(|f| f.path.clone()).collect();
         Self { files, on }
     }
 
@@ -47,7 +43,7 @@ impl Picks {
     }
 }
 
-fn copied_by_default(path: &str) -> bool {
+fn env_file(path: &str) -> bool {
     let name = path.rsplit('/').next().unwrap_or(path);
     name == ".env" || name.starts_with(".env.") || name == ".envrc" || name == ".dev.vars"
 }
@@ -120,16 +116,25 @@ pub(crate) fn field<V: 'static>(picks: &Picks, on: impl Fn(&mut V, Option<String
 
 #[cfg(test)]
 mod tests {
-    use super::{Ignored, Picks};
+    use super::{IgnoredFile, Picks};
 
     fn picks(paths: &[&str]) -> Picks {
-        Picks::new(paths.iter().map(|p| Ignored { path: p.to_string(), size: 1 }).collect())
+        Picks::new(paths.iter().map(|p| IgnoredFile { path: p.to_string(), size: 1, default: false }).collect())
     }
 
     #[test]
     fn only_env_files_start_ticked() {
         let p = picks(&[".env", ".env.local", "api/.envrc", "worker/.dev.vars", ".environment", "output/run.log", "node_modules.txt"]);
         assert_eq!(p.chosen(), [".env", ".env.local", "api/.envrc", "worker/.dev.vars"]);
+    }
+
+    #[test]
+    fn files_pocketd_marks_default_start_ticked() {
+        let p = Picks::new(vec![
+            IgnoredFile { path: "config/dev.json".into(), size: 2, default: true },
+            IgnoredFile { path: "notes.local".into(), size: 3, default: false },
+        ]);
+        assert_eq!(p.chosen(), ["config/dev.json"]);
     }
 
     #[test]

@@ -1269,10 +1269,11 @@ pub fn scrim(id: impl Into<ElementId>) -> Stateful<Div> {
 }
 
 /// Sheet with a title and close button, horizontally centred `top` pixels from the window's top. It stops short of the
-/// window's bottom; a body part with `min_h_0` gives up its height to keep it there.
+/// window's bottom; a body part with `min_h_0` gives up its height to keep it there. What still doesn't fit is clipped,
+/// so no control sits outside the sheet where a click would also reach the scrim and close it.
 pub fn modal(title: &str, width: f32, top: f32, close: Stateful<Div>, body: impl IntoIterator<Item = AnyElement>) -> Div {
     div().absolute().top(px(top)).bottom(px(24.)).left_0().right_0().flex().justify_center().items_start().child(
-        sheet(div().w(px(width)).max_h_full().pt(px(22.)).px(px(24.)).pb(px(20.)).flex().flex_col().gap(px(16.)))
+        sheet(div().w(px(width)).max_h_full().overflow_hidden().pt(px(22.)).px(px(24.)).pb(px(20.)).flex().flex_col().gap(px(16.)))
             .rounded(px(R_DIALOG))
             .occlude()
             .child(div().flex().items_center().child(div().flex_1().text_size(px(20.)).font_weight(FontWeight::BOLD).child(title.to_string())).child(close))
