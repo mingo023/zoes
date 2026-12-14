@@ -48,8 +48,8 @@ func TestAsksWaitingTogetherSayTheirPlaceInTheChat(t *testing.T) {
 	f.h.Broker.OnAsk = func(r proto.PermissionRequest) { f.h.RecordAsk(r, "") }
 	f.h.Broker.OnClose = f.h.RecordAsk
 	ask := func(agent, tool string) {
-		go f.h.Broker.AskFor(t.Context(), proto.PermissionRequest{AgentID: agent, ToolName: tool, Detail: proto.ToolDetail{Kind: "shell", Command: "ls"}}, "", time.Minute)
 		n := len(f.h.Broker.Open())
+		go f.h.Broker.AskFor(t.Context(), proto.PermissionRequest{AgentID: agent, ToolName: tool, Detail: proto.ToolDetail{Kind: "shell", Command: "ls"}}, "", time.Minute)
 		until(t, "ask", func() bool { return len(f.h.Broker.Open()) > n })
 	}
 	asks := func() []proto.Ask {

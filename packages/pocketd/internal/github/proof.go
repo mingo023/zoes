@@ -50,7 +50,7 @@ func (s *Service) Proof(ctx context.Context, tree string) (Proof, Problem) {
 		return p, proofProblem(err)
 	}
 	files, err := changedFiles(out)
-	if err != nil {
+	if err != nil || len(files) >= maxFiles {
 		return p, Failed
 	}
 	p.Changed = len(files)
@@ -74,6 +74,9 @@ func proofProblem(err error) Problem {
 func behindArgv(base, head string) []string {
 	return []string{"gh", "api", "repos/{owner}/{repo}/compare/" + url.PathEscape(base) + "..." + head, "--jq", ".behind_by"}
 }
+
+// maxFiles is the most files GitHub lists of a pull request, whatever it changes.
+const maxFiles = 3000
 
 func filesArgv(number int) []string {
 	return []string{"gh", "api", "--paginate", "repos/{owner}/{repo}/pulls/" + strconv.Itoa(number) + "/files?per_page=100"}
@@ -132,8 +135,8 @@ var (
 	}
 )
 
-// skippedTests are the tests files' added lines skip, by name, else by the line that skips them. A line only moved
-// within its file skips nothing new.
+// skippedTests are the tests files' added lines skip, by name, else by the line that skips them. A test whose skip only
+// moved within its file isn't one.
 func skippedTests(files []changedFile) []string {
 	var found []string
 	for _, f := range files {
@@ -143,42 +146,50 @@ func skippedTests(files []changedFile) []string {
 		}
 		lines := strings.Split(f.Patch, "\n")
 		removed := map[string]int{}
-		for _, l := range lines {
-			if text, ok := strings.CutPrefix(l, "-"); ok {
-				removed[strings.TrimSpace(text)]++
+		for i := range lines {
+			for _, name := range lang.tests(lines, i, "-") {
+				removed[name]++
 			}
 		}
-		for i, l := range lines {
-			text, added := strings.CutPrefix(l, "+")
-			text = strings.TrimSpace(text)
-			if !added || !lang.call.MatchString(text) {
-				continue
-			}
-			if removed[text] > 0 {
-				removed[text]--
-				continue
-			}
-			if name := lang.test(lines, i); !slices.Contains(found, name) {
-				found = append(found, name)
+		for i := range lines {
+			for _, name := range lang.tests(lines, i, "+") {
+				if removed[name] > 0 {
+					removed[name]--
+				} else if !slices.Contains(found, name) {
+					found = append(found, name)
+				}
 			}
 		}
 	}
 	return found
 }
 
-func (s skips) test(lines []string, i int) string {
-	text := strings.TrimSpace(lines[i][1:])
-	for _, group := range s.call.FindStringSubmatch(text)[1:] {
-		if group != "" {
-			return group
-		}
+// tests are the ones lines[i] skips, when it is one side ("+" or "-") of the change.
+func (s skips) tests(lines []string, i int, side string) []string {
+	text, ok := strings.CutPrefix(lines[i], side)
+	if !ok {
+		return nil
 	}
+	var names []string
+	for _, m := range s.call.FindAllStringSubmatch(text, -1) {
+		name := strings.Join(m[1:], "")
+		if name == "" {
+			name = s.nearest(lines, i, side)
+		}
+		names = append(names, name)
+	}
+	return names
+}
+
+// nearest is the test around lines[i] as side has the file, else the line itself.
+func (s skips) nearest(lines []string, i int, side string) string {
+	other := map[string]string{"+": "-", "-": "+"}[side]
 	step := 1
 	if s.above {
 		step = -1
 	}
 	for j := i; s.name != nil && j >= 0 && j < len(lines); j += step {
-		if strings.HasPrefix(lines[j], "-") {
+		if strings.HasPrefix(lines[j], other) {
 			continue
 		}
 		if m := s.name.FindStringSubmatch(lines[j]); m != nil {
@@ -189,5 +200,5 @@ func (s skips) test(lines []string, i int) string {
 			break
 		}
 	}
-	return text
+	return strings.TrimSpace(lines[i][1:])
 }

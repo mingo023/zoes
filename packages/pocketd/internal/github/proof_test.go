@@ -94,6 +94,9 @@ func TestATestAPRSkipsIsFoundInEachLanguage(t *testing.T) {
 		{"a skip taken away", "a.test.ts", "@@ -1 +1 @@\n-it.skip('a', () => {\n+it('a', () => {", nil},
 		{"a skip already there", "a.test.ts", "@@ -1 +1 @@\n it.skip('a', () => {", nil},
 		{"a skip only moved", "a.test.ts", "@@ -1 +1 @@\n-it.skip('a', () => {\n@@ -9 +9 @@\n+  it.skip('a', () => {", nil},
+		{"a skip moved to another test", "a_test.go", "@@ -1,6 +1,6 @@\n func TestA(t *testing.T) {\n-\tt.Skip(\"flaky\")\n }\n func TestB(t *testing.T) {\n+\tt.Skip(\"flaky\")\n }", []string{"TestB"}},
+		{"a skipped test moved whole", "a_test.go", "@@ -1,3 +1 @@\n-func TestA(t *testing.T) {\n-\tt.Skip()\n-}\n@@ -9 +7,4 @@\n+func TestA(t *testing.T) {\n+\tt.Skip()\n+}", nil},
+		{"two on one line", "a.test.ts", "@@ -1 +1 @@\n+it.skip('a', f); it.skip('b', f);", []string{"a", "b"}},
 		{"another language's skip", "a_test.go", "@@ -1 +1 @@\n+\tpatch := \"it.skip('a')\"", nil},
 		{"prose", "README.md", "@@ -1 +1 @@\n+Use it.skip('a') to skip.", nil},
 	} {

@@ -34,6 +34,9 @@ func AllowRule(command string) (rule string, ok bool) {
 	return command, true
 }
 
+// shellDirs are where a login shell lives: a file named bash anywhere else may run anything.
+var shellDirs = []string{"", "/bin/", "/usr/bin/", "/usr/local/bin/", "/opt/homebrew/bin/"}
+
 // plainCommand is command without the login shell a harness wraps it in: Codex asks about /bin/zsh -lc 'go test',
 // where Claude asks about go test.
 func plainCommand(command string) string {
@@ -47,8 +50,9 @@ func plainCommand(command string) string {
 	if !ok || s.Negated || s.Background || len(s.Redirs) > 0 || len(call.Assigns) > 0 || len(call.Args) != 3 {
 		return command
 	}
-	shell, flag := call.Args[0].Lit(), call.Args[1].Lit()
-	if !slices.Contains([]string{"sh", "bash", "zsh"}, path.Base(shell)) || flag != "-lc" && flag != "-c" {
+	flag := call.Args[1].Lit()
+	dir, shell := path.Split(call.Args[0].Lit())
+	if !slices.Contains(shellDirs, dir) || !slices.Contains([]string{"sh", "bash", "zsh"}, shell) || flag != "-lc" && flag != "-c" {
 		return command
 	}
 	script, ok := literal(call.Args[2])

@@ -117,6 +117,7 @@ func openOrchestrator(home string, settings *config.Settings, reg *agent.Registr
 		}
 		return o, true
 	}
+	news := taskNews{store: store}
 	publish := func(t orch.Delegation) {
 		h.Publish(proto.NewDelegationUpdate(t.ParentID, wsserver.WireDelegation(e, t)))
 	}
@@ -125,8 +126,10 @@ func openOrchestrator(home string, settings *config.Settings, reg *agent.Registr
 			if t.Terminal() && o.host.Tasks != nil {
 				o.host.EndTask(t.TaskID)
 			}
-			publish(t)
-			o.host.Changed(t)
+			news.tell(t.TaskID, func(t orch.Delegation) {
+				publish(t)
+				o.host.Changed(t)
+			})
 			if t.ChildID != "" {
 				// A change to an older task of the child, as its read result, leaves the child showing its newest.
 				if a, err := reg.Get(t.ChildID); err == nil {
@@ -170,7 +173,7 @@ func openOrchestrator(home string, settings *config.Settings, reg *agent.Registr
 			log.Printf("orch: work of %s: %v", session, err)
 		}
 		for _, t := range ts {
-			publish(t)
+			news.tell(t.TaskID, publish)
 		}
 	})
 	o.tools = mcp.NewToolkit(o.host)
@@ -186,6 +189,25 @@ func openOrchestrator(home string, settings *config.Settings, reg *agent.Registr
 }
 
 const workEvery = time.Second
+
+// taskNews tells of a task as it is stored by then, one at a time: changes are heard after they commit, in any order, and
+// an older one told last would stay on show.
+type taskNews struct {
+	mu    sync.Mutex
+	store *orch.Store
+}
+
+func (n *taskNews) tell(id string, show func(orch.Delegation)) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	ts, err := n.store.Delegations(`task_id = ?`, id)
+	if err != nil {
+		log.Printf("orch: task %s: %v", id, err)
+	}
+	for _, t := range ts {
+		show(t)
+	}
+}
 
 // workShown has show called with each session it hears, at most once per workEvery, off the caller's goroutine.
 func workShown(show func(session string)) func(session string) {

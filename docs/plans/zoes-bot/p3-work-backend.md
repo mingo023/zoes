@@ -99,11 +99,12 @@ Where the code differs from the tasks above, or a desktop phase needs to know:
 - **`ask` items** hold permissions only, not questions, and only the Home chat's own; a worker's ask is on its delegation.
 - **Stopping a worker still held for Start** counts as Not now: the bot is told. One whose chat doesn't come back from a restart is cancelled, as nothing could start it.
 - **Closing or replacing a bot's chat** cancels what it had under way, as before, so its hand-offs there read `stopped`.
-- **`skipped-test`** reads the changes GitHub sends. It sends none for a very large file, so a skip in one isn't flagged.
+- **`skipped-test`** reads the changes GitHub sends. It sends none for a very large file, so a skip in one isn't flagged. It lists at most 3000 files, so a bigger PR answers `problem: failed`.
 - **A bot on a linked host:**
   - its `ask` and `handoff` items show here as they first were, and aren't updated in place;
   - Always is saved only when answered on its owner's computer; the host refuses it;
-  - a hand-off to it has no `via` on the message in its chat.
+  - a hand-off to it has no `via` on the message in its chat;
+  - the `tree` in its `bot.proof` is on the host, so `gh.pr.merge` can't merge from here.
 
 ## Checks
 

@@ -80,6 +80,9 @@ func toolSteps(calls []proto.Item, status string) []proto.WorkStep {
 			continue
 		}
 		state := "done"
+		if it.Call.Status == "error" {
+			state = "fail"
+		}
 		if it.Call.Status == "running" || status == TaskFailed && i == len(calls)-1 {
 			state = underWay(status)
 		}

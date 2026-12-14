@@ -141,3 +141,14 @@ func TestOnlyTheOwnerSavesACommandForABot(t *testing.T) {
 		t.Fatal("the refused answer closed the ask")
 	}
 }
+
+func TestAlwaysThatCantBeSavedSaysSoThoughTheCommandRan(t *testing.T) {
+	h, s, b := chatting(t)
+	if _, err := h.db.Exec(`CREATE TRIGGER no_rules BEFORE INSERT ON bot_allow BEGIN SELECT RAISE(ABORT, 'disk full'); END`); err != nil {
+		t.Fatal(err)
+	}
+	request, decided := asking(t, s, b, "make")
+	if r := h.ask("a", map[string]any{"type": "permission.resolve", "requestId": request, "decision": "allow", "option": proto.OptionBotAlways}); r["type"] != "error" || <-decided != "allow" {
+		t.Fatalf("%v", r)
+	}
+}

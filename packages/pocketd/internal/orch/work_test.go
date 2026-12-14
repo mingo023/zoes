@@ -141,6 +141,16 @@ func TestAWorkerWithNoTaskListShowsTheToolsItRanForThisTask(t *testing.T) {
 	}
 }
 
+func TestACommandThatFailedIsAFailedStepThoughTheWorkerWentOn(t *testing.T) {
+	call := func(ts int64, status string) proto.Item {
+		return proto.Item{Kind: "tool", Ts: ts, Call: &proto.ToolCall{Name: "Bash", Status: status, Detail: proto.ToolDetail{Kind: "shell", Command: "go test"}}}
+	}
+	s, task := worked(t, TaskWorking, call(11, "error"), call(12, "ok"), call(13, "running"))
+	if steps, _, _ := s.Work(task); texts(steps) != "go test fail, go test done, go test cur" {
+		t.Fatal(texts(steps))
+	}
+}
+
 func TestAnAskOfAWorkerTellsItsTasksClients(t *testing.T) {
 	st := parentState("working", 0)
 	task := Delegation{TaskID: "t", ParentID: "p", ChildID: "kid", Status: TaskWorking}

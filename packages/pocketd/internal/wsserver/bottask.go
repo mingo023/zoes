@@ -91,15 +91,16 @@ func (c *conn) maySave(a openAsk) error {
 }
 
 // saveAlways has the bot that asked a run its command without asking from now on, and tells the client.
-func (c *conn) saveAlways(a openAsk) {
+func (c *conn) saveAlways(a openAsk) error {
 	if a.bot == "" || a.rule == "" {
-		return
+		return nil
 	}
 	if err := c.s.Bots.AllowCommand(a.bot, a.rule); err != nil {
 		log.Printf("bots: letting %s run a command: %v", a.bot, err)
-		return
+		return errors.New("Allowed once; it couldn't be saved to the bot's settings")
 	}
 	if b, err := c.s.Bots.Bot(a.bot); err == nil {
 		c.send(proto.NewBotNotice(b.ID, "Saved to "+b.Name+"'s settings"))
 	}
+	return nil
 }

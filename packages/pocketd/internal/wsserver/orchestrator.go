@@ -182,7 +182,7 @@ func (c *conn) resolve(e *orch.Engine, m proto.ClientMessage) error {
 	}
 	c.s.Events.Emit(events.Event{Kind: "answer", Agent: agentID, Principal: c.principal(), Decision: m.Decision})
 	if always {
-		c.saveAlways(ask)
+		return c.saveAlways(ask)
 	}
 	return nil
 }
