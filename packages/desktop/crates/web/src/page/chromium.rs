@@ -4,13 +4,21 @@
 //! comes as BGRA pixels ([`Page::take_frame`]). Everything runs on the main thread: CEF's loop is pumped by the app's
 //! ([`pump`]).
 //!
-//! The runtime (`libcef.so`, its `.pak`s, `icudtl.dat`, `v8_context_snapshot.bin`, `locales/`) sits beside the binary
-//! or in `cef/` beside it, where the binary's rpath finds it.
+//! On Linux the runtime (`libcef.so`, its `.pak`s, `icudtl.dat`, `v8_context_snapshot.bin`, `locales/`) sits beside
+//! the binary or in `cef/` beside it, where the binary's rpath finds it. On macOS it is the app bundle's
+//! `Chromium Embedded Framework.framework`, with CEF's subprocesses in its helper apps.
 
 mod engine;
+#[cfg(target_os = "macos")]
+mod framework;
 mod handlers;
 mod input;
+#[cfg(target_os = "linux")]
 mod library;
+#[cfg(target_os = "macos")]
+mod nsapp;
+#[cfg(target_os = "macos")]
+use framework as library;
 
 use super::{Edit, Rect, marks_json};
 use crate::{Button, Cursor, Event, Input};
@@ -37,8 +45,10 @@ pub struct Texture {
 
 /// Pages draw offscreen, so they need no parent window.
 #[derive(Clone, Copy)]
+#[cfg(target_os = "linux")]
 pub struct Parent;
 
+#[cfg(target_os = "linux")]
 impl Parent {
     pub fn of<W: ?Sized>(_: &W) -> Option<Self> {
         Some(Self)
@@ -372,22 +382,37 @@ impl Page {
             Input::Wheel { x, y, dx, dy, mods } => host.send_mouse_wheel_event(Some(&mouse(x, y, input::flags(mods, None))), dx.round() as _, dy.round() as _),
             Input::KeyDown { key, mods } => {
                 self.shared.touched.set(Some(Instant::now()));
+                let mods = input::held(&key, mods);
                 let code = input::vkey(&key);
                 let flags = input::flags(mods, None);
+                let (native_key_code, character) = input::native(&key, mods.shift);
                 if code != 0 {
-                    host.send_key_event(Some(&KeyEvent { type_: KeyEventType::RAWKEYDOWN, modifiers: flags, windows_key_code: code, ..Default::default() }));
+                    host.send_key_event(Some(&KeyEvent {
+                        type_: KeyEventType::RAWKEYDOWN,
+                        modifiers: flags,
+                        windows_key_code: code,
+                        native_key_code,
+                        character,
+                        unmodified_character: character,
+                        ..Default::default()
+                    }));
                 }
                 if let Some(c) = input::char_of(&key) {
                     self.char(c, flags);
                 }
             }
             Input::KeyUp { key, mods } => {
+                let mods = input::held(&key, mods);
                 let code = input::vkey(&key);
+                let (native_key_code, character) = input::native(&key, mods.shift);
                 if code != 0 {
                     host.send_key_event(Some(&KeyEvent {
                         type_: KeyEventType::KEYUP,
                         modifiers: input::flags(mods, None),
                         windows_key_code: code,
+                        native_key_code,
+                        character,
+                        unmodified_character: character,
                         ..Default::default()
                     }));
                 }

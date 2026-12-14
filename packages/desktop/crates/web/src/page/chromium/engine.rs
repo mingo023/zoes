@@ -151,7 +151,7 @@ pub fn subprocess() -> Option<i32> {
         return None;
     }
     if let Err(e) = super::library::load() {
-        eprintln!("chromium: couldn't load libcef.so: {e}");
+        eprintln!("chromium: couldn't load CEF: {e}");
         return Some(1);
     }
     let _ = api_hash(sys::CEF_API_VERSION_LAST, 0);
@@ -172,6 +172,8 @@ pub(super) fn start() -> Result<(), String> {
         STARTED.set(Some(false));
         return Err(missing(e));
     }
+    #[cfg(target_os = "macos")]
+    super::nsapp::adopt();
     let ok = initialize_here();
     STARTED.set(Some(ok));
     if !ok {
@@ -183,7 +185,7 @@ pub(super) fn start() -> Result<(), String> {
 
 fn initialize_here() -> bool {
     let _ = api_hash(sys::CEF_API_VERSION_LAST, 0);
-    let Some(runtime) = std::fs::read_to_string("/proc/self/maps").ok().and_then(|maps| library_dir(&maps)) else { return false };
+    let Some(runtime) = runtime() else { return false };
     // Another copy of the app open on the same profile holds Chromium's lock on it, and Chromium wouldn't start here:
     // this one's pages then keep nothing past the session.
     let profile = PROFILE
@@ -198,14 +200,12 @@ fn initialize_here() -> bool {
         no_sandbox: 1,
         windowless_rendering_enabled: 1,
         external_message_pump: 1,
-        resources_dir_path: path(&runtime),
-        locales_dir_path: path(&runtime.join("locales")),
         root_cache_path: path(&profile),
         cache_path: path(&profile),
         persist_session_cookies: 1,
         log_file: path(&profile.join("chromium.log")),
         log_severity: LogSeverity::ERROR,
-        ..Default::default()
+        ..runtime
     };
     let args = args::Args::new();
     let mut app = ZoesApp::new();
@@ -276,11 +276,50 @@ fn proxy(context: &RequestContext, socks: Option<u16>) -> Result<(), String> {
     Ok(())
 }
 
+#[cfg(target_os = "linux")]
+fn runtime() -> Option<Settings> {
+    let dir = std::fs::read_to_string("/proc/self/maps").ok().and_then(|maps| library_dir(&maps))?;
+    let path = |p: &Path| CefString::from(p.to_string_lossy().as_ref());
+    Some(Settings { resources_dir_path: path(&dir), locales_dir_path: path(&dir.join("locales")), ..Default::default() })
+}
+
+#[cfg(target_os = "macos")]
+fn runtime() -> Option<Settings> {
+    let (framework, bundle, helper) = super::framework::bundle(&std::env::current_exe().ok()?)?;
+    let path = |p: &Path| CefString::from(p.to_string_lossy().as_ref());
+    Some(Settings { framework_dir_path: path(&framework), main_bundle_path: path(&bundle), browser_subprocess_path: path(&helper), ..Default::default() })
+}
+
 /// Whether another process on this machine, still running, holds Chromium's lock on the profile in `dir`.
 fn locked_elsewhere(dir: &Path) -> bool {
     let Ok(link) = std::fs::read_link(dir.join("SingletonLock")) else { return false };
-    let host = std::fs::read_to_string("/proc/sys/kernel/hostname").unwrap_or_default();
-    held_by_other(&link.to_string_lossy(), host.trim(), std::process::id(), |pid| Path::new(&format!("/proc/{pid}")).exists())
+    held_by_other(&link.to_string_lossy(), &hostname(), std::process::id(), running)
+}
+
+#[cfg(target_os = "linux")]
+fn hostname() -> String {
+    std::fs::read_to_string("/proc/sys/kernel/hostname").unwrap_or_default().trim().to_string()
+}
+
+#[cfg(target_os = "linux")]
+fn running(pid: u32) -> bool {
+    Path::new(&format!("/proc/{pid}")).exists()
+}
+
+#[cfg(target_os = "macos")]
+fn hostname() -> String {
+    let mut name = [0u8; 256];
+    // SAFETY: the buffer's own length; gethostname leaves it NUL-terminated within it.
+    if unsafe { libc::gethostname(name.as_mut_ptr().cast(), name.len()) } != 0 {
+        return String::new();
+    }
+    std::ffi::CStr::from_bytes_until_nul(&name).map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
+}
+
+#[cfg(target_os = "macos")]
+fn running(pid: u32) -> bool {
+    // SAFETY: signal 0 only asks whether the process exists; another user's answers EPERM.
+    unsafe { libc::kill(pid as libc::pid_t, 0) == 0 || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM) }
 }
 
 /// Whether Chromium's profile lock, a link to `<host>-<pid>`, is held by a running process other than `me` on `host`.
@@ -291,6 +330,7 @@ fn held_by_other(lock: &str, host: &str, me: u32, running: impl Fn(u32) -> bool)
 }
 
 /// The folder of the `libcef.so` this process loaded, read from `/proc/self/maps`: its `.pak`s and `locales/` sit beside it.
+#[cfg(target_os = "linux")]
 fn library_dir(maps: &str) -> Option<PathBuf> {
     maps.lines()
         .filter_map(|line| line.split_whitespace().nth(5))
@@ -308,8 +348,14 @@ wrap_app! {
             // Pages draw offscreen, so Chromium needs a platform only for the clipboard: X11's where there is an X
             // server, none otherwise. Never Wayland's, which it picks in a Wayland session (XDG_SESSION_TYPE): there
             // its GPU process can't allocate the frames it shares, and pages stay blank.
-            let platform = if std::env::var_os("DISPLAY").is_some() { "x11" } else { "headless" };
-            command_line.append_switch_with_value(Some(&"ozone-platform".into()), Some(&platform.into()));
+            #[cfg(target_os = "linux")]
+            {
+                let platform = if std::env::var_os("DISPLAY").is_some() { "x11" } else { "headless" };
+                command_line.append_switch_with_value(Some(&"ozone-platform".into()), Some(&platform.into()));
+            }
+            // The login keychain prompts on every launch of an app whose ad-hoc signature changes with each build.
+            #[cfg(target_os = "macos")]
+            command_line.append_switch(Some(&"use-mock-keychain".into()));
         }
 
         fn browser_process_handler(&self) -> Option<BrowserProcessHandler> {
@@ -356,9 +402,9 @@ wrap_render_process_handler! {
 
 #[cfg(test)]
 mod tests {
-    use super::{held_by_other, library_dir};
-    use std::path::PathBuf;
+    use super::held_by_other;
 
+    #[cfg(target_os = "linux")]
     #[test]
     fn the_runtime_is_found_beside_the_loaded_libcef() {
         let maps = "\
@@ -366,8 +412,8 @@ mod tests {
 7f1000000000-7f1000001000 r-xp 00001000 00:1f 456 /opt/Zoes/cef/libcef.so
 7f2000000000-7f2000001000 rw-p 00000000 00:00 0
 ";
-        assert_eq!(library_dir(maps), Some(PathBuf::from("/opt/Zoes/cef")));
-        assert_eq!(library_dir("7f0-7f1 r--p 0 00:1f 1 /usr/lib/libcef.so.bak\n"), None);
+        assert_eq!(super::library_dir(maps), Some(std::path::PathBuf::from("/opt/Zoes/cef")));
+        assert_eq!(super::library_dir("7f0-7f1 r--p 0 00:1f 1 /usr/lib/libcef.so.bak\n"), None);
     }
 
     #[test]
