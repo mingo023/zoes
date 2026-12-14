@@ -25,7 +25,7 @@ A named place over a project's own checkout, listed under the project with its w
 _Avoid_: workspace, branch workspace
 
 **Scratch**:
-A place with no project: a folder Zoes makes under `~/.zoes/sessions`, an empty git repository of its own, with its own terminals, tabs and session list. The sidebar lists them above Projects, under Sessions. pocketd knows each as a Project; only the sidebar and the new session page tell them apart. One is made when a session is sent with No project picked, which is what the Sessions `+` starts on. Deleting one closes its terminals and removes its folder.
+A place with no project: a folder Zoes makes under `~/.zoes/sessions` (`~/.anywhere/sessions` on installs whose home hasn't moved), an empty git repository of its own, with its own terminals, tabs and session list. The sidebar lists them above Projects, under Sessions. pocketd knows each as a Project; only the sidebar and the new session page tell them apart. One is made when a session is sent with No project picked, which is what the Sessions `+` starts on. Deleting one closes its terminals and removes its folder.
 _Avoid_: project-less workspace
 
 **Group**:

@@ -44,7 +44,7 @@ run the app locally, and their PM asks you to install the App. They never act as
 
 ## 4. Tell Zoes about the App
 
-On the Mac that runs Zoes:
+On the Mac that runs Zoes (a Mac that linked the command before the rename has only `anywhere`, which works the same):
 
 ```sh
 zoes bots github-app --app-id 123456 --key ~/Downloads/acme-bots.2026-12-03.private-key.pem
