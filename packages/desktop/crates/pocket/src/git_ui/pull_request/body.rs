@@ -247,7 +247,7 @@ fn details_end(lines: &[&str], from: usize) -> usize {
     for (k, l) in lines.iter().enumerate().skip(from) {
         let t = l.trim();
         if fence {
-            fence = !t.starts_with("```");
+            fence = !closes_fence(t);
             continue;
         }
         let mut said = String::new();
@@ -279,19 +279,31 @@ fn details_end(lines: &[&str], from: usize) -> usize {
     lines.len() - 1
 }
 
-/// The `<details>` fold written across `lines`.
-fn details(lines: &[&str], depth: usize) -> Block {
+/// Whether `t` closes a code fence: backticks alone, with no info string after them.
+fn closes_fence(t: &str) -> bool {
+    t.starts_with("```") && t.trim_start_matches('`').trim().is_empty()
+}
+
+/// Where `name` first shows in `lower` outside an HTML comment.
+fn outside_comment(lower: &str, name: &str) -> Option<usize> {
+    lower.match_indices(name).map(|(at, _)| at).find(|&at| lower[..at].rfind("<!--").is_none_or(|open| lower[open..at].contains("-->")))
+}
+
+/// The `<details>` fold written across `lines`, and what its last line holds after `</details>`.
+fn details(lines: &[&str], depth: usize) -> (Block, String) {
     let s = lines.join("\n");
     let opened = s.find('>').map_or(s.len(), |i| i + 1);
     let open = s[..opened].to_ascii_lowercase().split_whitespace().any(|w| w.trim_end_matches('>').split('=').next() == Some("open"));
     let mut inner = s[opened..].to_string();
+    let mut after = String::new();
     if let Some(close) = inner.to_ascii_lowercase().rfind("</details>") {
+        after = inner[close + "</details>".len()..].trim().to_string();
         inner.truncate(close);
     }
     let lower = inner.to_ascii_lowercase();
     let mut summary = String::new();
-    let nested = lower.find("<details").unwrap_or(lower.len());
-    if let Some(at) = lower[..nested].find("<summary")
+    let nested = outside_comment(&lower, "<details").unwrap_or(lower.len());
+    if let Some(at) = outside_comment(&lower[..nested], "<summary")
         && let Some(gt) = lower[at..].find('>').map(|i| at + i + 1)
         && let Some(close) = lower[gt..].find("</summary>").map(|i| gt + i)
     {
@@ -299,7 +311,7 @@ fn details(lines: &[&str], depth: usize) -> Block {
         inner.replace_range(at..close + "</summary>".len(), "");
     }
     let summary = if summary.is_empty() { "Details".to_string() } else { summary };
-    Block::Details { summary, open, blocks: parse(&inner, depth + 1) }
+    (Block::Details { summary, open, blocks: parse(&inner, depth + 1) }, after)
 }
 
 /// Every image `blocks` show, folds included.
@@ -362,7 +374,7 @@ fn parse(md: &str, depth: usize) -> Vec<Block> {
         let t = line.trim();
         let joined = std::mem::replace(&mut joins, false);
         if let Some(lines) = code.as_mut() {
-            if t.starts_with("```") {
+            if closes_fence(t) {
                 out.push(Block::Code(lines.join("\n")));
                 code = None;
             } else {
@@ -384,7 +396,9 @@ fn parse(md: &str, depth: usize) -> Vec<Block> {
         }
         if depth < FOLDS && t.get(..8).is_some_and(|o| o.eq_ignore_ascii_case("<details")) {
             let end = details_end(&lines, at - 1);
-            out.push(details(&lines[at - 1..=end], depth));
+            let (fold, after) = details(&lines[at - 1..=end], depth);
+            out.push(fold);
+            out.extend(parse(&after, depth));
             at = end + 1;
             continue;
         }
@@ -915,5 +929,26 @@ mod tests {
         let long = format!("|a|b|\n|-|-|\n{}", "|x|y|\n".repeat(1000));
         let rows: usize = blocks(&long).iter().map(|b| if let Block::Table(_, r) = b { r.len() } else { 0 }).sum();
         assert_eq!(rows, super::ROWS);
+    }
+
+    #[test]
+    fn a_fence_with_text_after_its_backticks_does_not_close_code() {
+        let md = "<details><summary>S</summary>\n```\n```not-a-closer\n</details>\n```\n</details>\nAfter.";
+        let [Block::Details { blocks: inside, .. }, Block::Para(after)] = &blocks(md)[..] else { panic!("{:?}", blocks(md)) };
+        assert_eq!((inside.as_slice(), after.as_str()), (&[Block::Code("```not-a-closer\n</details>".into())][..], "After."));
+    }
+
+    #[test]
+    fn text_after_a_closing_fold_tag_shows_after_the_fold() {
+        assert_eq!(
+            blocks("<details><summary>S</summary>\nIn.\n</details> After."),
+            [Block::Details { summary: "S".into(), open: false, blocks: vec![Block::Para("In.".into())] }, Block::Para("After.".into())]
+        );
+    }
+
+    #[test]
+    fn a_commented_out_summary_is_not_the_fold_heading() {
+        let md = "<details>\n<!-- <summary>Old</summary> -->\n<summary>New</summary>\nIn.\n</details>";
+        assert!(matches!(&blocks(md)[..], [Block::Details { summary, .. }] if summary == "New"));
     }
 }
