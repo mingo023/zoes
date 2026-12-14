@@ -268,12 +268,15 @@ func TestAnUpstreamThatClosesClosesTheConn(t *testing.T) {
 
 func TestAnUpstreamThatResetsClosesTheConn(t *testing.T) {
 	port := tcpPort(t, upstream(t, "127.0.0.1:0", func(c net.Conn) {
+		// A reset before the dial returns fails the dial on macOS, so it waits for a byte through the tunnel.
+		c.Read(make([]byte, 1))
 		c.(*net.TCPConn).SetLinger(0)
 		c.Close()
 	}))
 	c := start(t, portServer(fakePorts(listing("127.0.0.1", port))))
 	dialPort(t, c, port)
 	wantOK(t, c)
+	c.conn.Write([]byte("x"))
 	done := make(chan struct{})
 	go func() {
 		io.Copy(io.Discard, after(c))
