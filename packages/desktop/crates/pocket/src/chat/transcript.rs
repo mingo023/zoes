@@ -1273,7 +1273,7 @@ impl View {
                         // An image amid text draws as TextView draws it, which reads a file only under an `image_base`.
                         let reply = if files.local() { reply.image_base(Path::new(&side.agent.cwd)) } else { reply };
                         div().child(reply.plugin(images::ReplyImages {
-                            cwd: files.folder(&side.agent.cwd).into(),
+                            cwd: side.agent.cwd.clone(),
                             files: files.clone(),
                             group: SharedString::from(format!("{id}-reply")),
                             view: this.clone(),

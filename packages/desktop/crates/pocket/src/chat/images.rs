@@ -5,6 +5,7 @@ use super::transcript::{View, ViewEvent};
 use crate::lightbox::{Gallery, Lightbox, Loaded, Picture, size_of};
 use gpui_kit::base::text::{MarkdownNode, MarkdownParseContext, MarkdownPlugin, markdown_ast};
 use gpui_kit::*;
+use percent_encoding::percent_decode_str;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -70,27 +71,42 @@ pub(crate) fn pictures(keys: &[String]) -> Vec<Picture> {
 
 /// The file an image in a reply points at: an absolute path, a `file:` URL, or a path under `cwd`; a web address is none.
 pub(crate) fn local_image(url: &str, cwd: &Path) -> Option<PathBuf> {
-    let url = if hosts::on_windows(url) { Url::parse(&format!("file:///{url}")) } else { Url::from_directory_path(cwd).ok()?.join(url) }.ok()?;
+    let url = Url::from_directory_path(cwd).ok()?.join(url).ok()?;
     let path = if url.scheme() == "file" { url.to_file_path().ok()? } else { return None };
     crate::composer::is_image(&path).then_some(path)
 }
 
+/// The same for a chat on a host, whose `folder` this machine's path rules may not take.
+fn host_image(url: &str, folder: &str) -> Option<String> {
+    let url = if hosts::on_windows(url) {
+        Url::parse(&format!("file:///{url}"))
+    } else {
+        let mut base = Url::parse("file:///").ok()?;
+        base.set_path(&format!("{}/", folder.replace('%', "%25")));
+        base.join(url)
+    }
+    .ok()?;
+    let path = percent_decode_str(url.path()).decode_utf8().ok()?.into_owned();
+    (url.scheme() == "file" && crate::composer::is_image(Path::new(&path))).then_some(path)
+}
+
 /// A reply's paragraph holding only images of files, drawn by [`ReplyImages`] so each opens the preview; any other image draws as TextView draws it.
 pub(crate) struct ReplyImages {
-    /// The chat's folder, as a path on the machine holding it.
-    pub(crate) cwd: PathBuf,
+    pub(crate) cwd: String,
     pub(crate) files: Files,
     pub(crate) group: SharedString,
     pub(crate) view: WeakEntity<View>,
 }
 
 /// The pictures of a paragraph holding only images of files, or none.
-fn reply_pictures(node: &markdown_ast::Node, cwd: &Path, files: &Files) -> Option<Vec<Picture>> {
+fn reply_pictures(node: &markdown_ast::Node, cwd: &str, files: &Files) -> Option<Vec<Picture>> {
+    let path =
+        |url: &str| if files.local() { Some(local_image(url, Path::new(cwd))?.to_string_lossy().into_owned()) } else { host_image(url, files.folder(cwd)) };
     let markdown_ast::Node::Paragraph(p) = node else { return None };
     let mut pictures = Vec::new();
     for child in &p.children {
         match child {
-            markdown_ast::Node::Image(i) => pictures.push(Picture { alt: i.alt.clone(), url: files.key(&local_image(&i.url, cwd)?.to_string_lossy()) }),
+            markdown_ast::Node::Image(i) => pictures.push(Picture { alt: i.alt.clone(), url: files.key(&path(&i.url)?) }),
             markdown_ast::Node::Text(t) if t.value.trim().is_empty() => {}
             markdown_ast::Node::Break(_) => {}
             _ => return None,
@@ -233,8 +249,8 @@ mod tests {
 
     #[test]
     fn a_paragraph_of_only_file_images_becomes_pictures_and_any_words_or_web_image_keep_it_text() {
-        let cwd = Path::new("/r");
-        let files = Files::of("/r", PathBuf::new());
+        let cwd = "/r";
+        let files = Files::of(cwd, PathBuf::new());
         let urls = |n: &Node| reply_pictures(n, cwd, &files).map(|ps| ps.into_iter().map(|p| p.url).collect::<Vec<_>>());
         assert_eq!(urls(&paragraph(vec![image("a.png"), text(" "), image("/b.jpg")])), Some(vec!["/r/a.png".into(), "/b.jpg".into()]));
         assert_eq!(urls(&paragraph(vec![text("see "), image("a.png")])), None);
@@ -247,9 +263,10 @@ mod tests {
         let shown = |cwd: &str, urls: &[&str]| {
             let files = Files::of(cwd, PathBuf::new());
             let reply = paragraph(urls.iter().map(|url| image(url)).collect());
-            reply_pictures(&reply, Path::new(files.folder(cwd)), &files).unwrap().into_iter().map(|p| p.url).collect::<Vec<_>>()
+            reply_pictures(&reply, cwd, &files).unwrap().into_iter().map(|p| p.url).collect::<Vec<_>>()
         };
         assert_eq!(shown("//devbox/r", &["shots/a.png", "/tmp/b.png"]), ["//devbox/r/shots/a.png", "//devbox/tmp/b.png"]);
+        assert_eq!(shown("//devbox/100%25 #1", &["my%20shot.png"]), ["//devbox/100%25 #1/my shot.png"]);
         assert_eq!(
             shown("//pc/C:/r", &["shots/a.png", "file:///D:/b.png", r"C:\tmp\my%20c.png"]),
             ["//pc/C:/r/shots/a.png", "//pc/D:/b.png", "//pc/C:/tmp/my c.png"]

@@ -27,7 +27,7 @@ impl Files {
         self.host.is_none()
     }
 
-    /// The chat's folder `cwd` as an absolute path on its machine; a Windows host's is `/C:/…`, which a `file:` URL resolves.
+    /// The chat's folder `cwd` as an absolute path on its machine; a Windows host's is `/C:/…`.
     pub(crate) fn folder<'a>(&self, cwd: &'a str) -> &'a str {
         self.host.as_ref().and_then(|host| cwd.strip_prefix("//")?.strip_prefix(host.as_str())).unwrap_or(cwd)
     }
@@ -145,7 +145,8 @@ mod tests {
     fn a_hosts_image_is_never_taken_for_the_file_at_the_same_path_here() {
         let (here, there) = (Files::of("/r", "/copies".into()), Files::of("//devbox/r", "/copies".into()));
         assert_eq!((here.key("/tmp/a.png"), here.local()), ("/tmp/a.png".into(), true));
-        assert_eq!(here.key("//devbox/tmp/a.png"), "/devbox/tmp/a.png", "a chat here never reaches a host");
+        let share = if cfg!(windows) { r"\\devbox\tmp\a.png" } else { "/devbox/tmp/a.png" };
+        assert_eq!(here.key("//devbox/tmp/a.png"), share, "a chat here never reaches a host");
         assert_eq!((there.key("/tmp/a.png"), there.local()), ("//devbox/tmp/a.png".into(), false));
         assert_eq!(Files::of("//pc/C:/r", "/copies".into()).key(r"C:\shots\a.png"), "//pc/C:/shots/a.png");
     }
