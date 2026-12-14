@@ -37,6 +37,8 @@ func serve(ctx context.Context, dial func() (net.Conn, error), allowed func(net.
 	stop := context.AfterFunc(ctx, func() { ln.Close() })
 	go func() {
 		defer stop()
+		// Closed rather than left bound, so pages fail at once instead of waiting in a backlog nobody accepts.
+		defer ln.Close()
 		for {
 			c, err := ln.Accept()
 			if err != nil {
@@ -93,6 +95,7 @@ func handle(ctx context.Context, c net.Conn, dial func() (net.Conn, error), allo
 	if code != replyOK {
 		return
 	}
+	c.SetDeadline(time.Time{})
 	up, err := dial()
 	if err != nil {
 		reply(c, replyFailure)
@@ -108,7 +111,6 @@ func handle(ctx context.Context, c net.Conn, dial func() (net.Conn, error), allo
 	if reply(c, replyOK) != nil {
 		return
 	}
-	c.SetDeadline(time.Time{})
 	pipe(c, r, up, upr)
 }
 

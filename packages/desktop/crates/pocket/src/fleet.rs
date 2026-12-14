@@ -139,6 +139,13 @@ impl Hosts {
         }
     }
 
+    /// Without this machine's pocketd its SOCKS ports are gone, and another program may take them.
+    pub(crate) fn unreachable(&mut self) {
+        for (id, _) in self.previews.drain() {
+            web::set_reach(&id, None);
+        }
+    }
+
     fn forget(&mut self, id: &str) {
         self.list.retain(|h| h.id != id);
         if self.previews.remove(id).is_some() {
@@ -1057,6 +1064,9 @@ mod tests {
         assert_eq!(hosts.previews.get("devbox"), Some(&41234));
         hosts.update(entry("devbox", Link::Retrying(Failure::NotRunning)));
         assert_eq!(hosts.previews.get("devbox"), None);
+        hosts.update(Entry { preview: Some(41235), ..entry("devbox", online()) });
+        hosts.unreachable();
+        assert!(hosts.previews.is_empty());
         hosts.update(Entry { preview: Some(41235), ..entry("devbox", online()) });
         hosts.replace(Vec::new());
         assert!(hosts.previews.is_empty());

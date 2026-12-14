@@ -243,7 +243,7 @@ pub fn set_reach(host: &str, socks: Option<u16>) {
         None => all.remove(host),
     });
     if let Some(context) = CONTEXTS.with_borrow(|all| all.get(host).cloned())
-        && let Err(e) = proxy(&context, socks)
+        && let Err(e) = proxy(&context, socks).or_else(|_| proxy(&context, None))
     {
         eprintln!("chromium: {e}");
     }
