@@ -175,6 +175,10 @@ impl Desktop {
         if self.removals.running(&asked.tree) {
             return;
         }
+        if !self.reachable(&asked.tree) {
+            self.ask(Confirm::Forget(asked.tree), cx);
+            return cx.notify();
+        }
         let host = hosts::split(&asked.tree).0;
         if self.agents.deletes_outdated(host) {
             return self.fail_with(outdated(self.named(host)), cx);
@@ -191,7 +195,10 @@ impl Desktop {
                 }
                 self.removals.asked.insert(request, asked);
             }
-            None => self.fail(format!("{} isn't connected", self.host_name(host.unwrap_or_default())), cx),
+            None => {
+                self.ask(Confirm::Forget(asked.tree), cx);
+                cx.notify();
+            }
         }
     }
 
@@ -281,6 +288,20 @@ impl Desktop {
             Err(r) => self.fail_with(refused(r, self.named(hosts::split(&removal.tree).0)), cx),
         }
         self.refresh_git(cx);
+        cx.notify();
+    }
+
+    /// Takes a thread or worktree off this app and leaves its folder on the machine holding it.
+    pub(crate) fn forget_place(&mut self, key: &str, cx: &mut Context<Self>) {
+        if self.store.is_scratch(key) {
+            return self.forget_scratch(key, cx);
+        }
+        if self.worktree.as_deref() == Some(key)
+            && let Some(project) = self.project.clone()
+        {
+            self.select_tree(project, None, cx);
+        }
+        self.forget_tree(key, cx);
         cx.notify();
     }
 
