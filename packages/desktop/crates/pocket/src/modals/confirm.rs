@@ -244,7 +244,7 @@ fn enter_confirms(key: &Keystroke, confirm: &Confirm) -> bool {
             Confirm::DeleteWorktree { .. }
                 | Confirm::DeleteLocal(_)
                 | Confirm::DeleteScratch { .. }
-                | Confirm::Forget(_)
+                | Confirm::Forget { .. }
                 | Confirm::DeleteAutomation(_)
                 | Confirm::DeleteTicket(_)
                 | Confirm::DeleteTeam(_)
@@ -568,7 +568,7 @@ impl Desktop {
             Confirm::DeleteScratch { path, dirty, lost } => {
                 ConfirmText::delete_scratch(&self.place_name(path), path, *dirty, *lost, self.tree_terminals(path, cx).len())
             }
-            Confirm::Forget(key) => {
+            Confirm::Forget { key, .. } => {
                 let terminals = if self.reachable(key) { self.tree_terminals(key, cx).len() } else { 0 };
                 ConfirmText::forget(&self.place_name(key), terminals)
             }
@@ -659,7 +659,7 @@ impl Desktop {
             Confirm::DeleteWorktree { removal, .. } => self.delete_worktree(removal, cx),
             Confirm::DeleteLocal(id) => self.delete_local(&id, cx),
             Confirm::DeleteScratch { path, .. } => self.delete_scratch(&path, cx),
-            Confirm::Forget(key) => self.forget_place(&key, cx),
+            Confirm::Forget { project, key } => self.forget_place(project, &key, cx),
             Confirm::TeardownFailed { removal, .. } => self.delete_worktree(Removal { teardown: false, ..removal }, cx),
             Confirm::Discard(paths) => self.discard(paths, cx),
             Confirm::SwitchAgent { agent, provider, model } => _ = self.open_switched_chat(&agent, &provider, &model, true, cx),
@@ -711,7 +711,7 @@ mod tests {
         assert!(enter_confirms(&enter, &delete));
         assert!(enter_confirms(&enter, &Confirm::DeleteAutomation("a".into())));
         assert!(enter_confirms(&enter, &Confirm::DeleteTeam("team-a".into())));
-        assert!(enter_confirms(&enter, &Confirm::Forget("//devbox/w".into())));
+        assert!(enter_confirms(&enter, &Confirm::Forget { project: "//devbox/p".into(), key: "//devbox/w".into() }));
         assert!(!enter_confirms(&Keystroke::parse("cmd-enter").unwrap(), &delete));
         assert!(!enter_confirms(&Keystroke::parse("space").unwrap(), &delete));
         let removal = Removal { project: "/p".into(), tree: "/t".into(), branch: None, delete_branch: false, teardown: true };

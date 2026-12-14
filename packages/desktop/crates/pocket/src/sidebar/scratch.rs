@@ -103,7 +103,7 @@ impl Desktop {
     /// Deletes a folder with nothing to lose straight away, and asks about any other.
     pub(super) fn ask_delete_scratch(&mut self, path: String, cx: &mut Context<Self>) {
         if hosts::split(&path).0.is_some_and(|h| hosts::remote::connected(h).is_none()) {
-            self.ask(Confirm::Forget(path), cx);
+            self.ask(Confirm::Forget { project: path.clone(), key: path }, cx);
             return cx.notify();
         }
         let job = path.clone();
