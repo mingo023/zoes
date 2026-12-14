@@ -38,6 +38,14 @@ func TestAServersForksAndSecondAddressShowAsOnePort(t *testing.T) {
 	}
 }
 
+func TestAPortOnSeveralAddressesShowsTheOneLocalhostReaches(t *testing.T) {
+	lan, loopback := netip.MustParseAddr("192.168.1.5"), netip.MustParseAddr("::1")
+	got := list([]listener{{11, 8000, lan}, {11, 8000, loopback}}, map[int]proc.Entry{11: {Pid: 11}}, nil)
+	if len(got) != 1 || got[0].Address != "::1" {
+		t.Fatalf("list = %+v", got)
+	}
+}
+
 func TestSubscribersHearOfPortsOnlyWhenTheyChange(t *testing.T) {
 	var found []proto.Port
 	m := NewMonitor(func() map[int]string { return nil })
