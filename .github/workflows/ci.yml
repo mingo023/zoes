@@ -82,9 +82,9 @@ jobs:
         working-directory: packages/pocketd
         run: go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
 
-      # Each job takes a macOS runner, which PRs and releases share, so the parts run at once on one.
       - name: Test
-        run: scripts/go-test-shard.sh all 3
+        working-directory: packages/pocketd
+        run: go test -timeout 20m ./...
 
   # Same runner as the Linux release in release-desktop.yml. Linux runners are plenty, so the test parts get a job each.
   go-linux:
