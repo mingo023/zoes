@@ -163,7 +163,8 @@ impl Changes {
                         d.children(folder_of(&f.path).map(|dir| div().min_w_0().truncate().text_size(px(12.)).text_color(TEXT_4).child(dir.to_string())))
                     }),
             )
-            .child(div().flex().flex_none().gap(px(2.)).opacity(0.).group_hover(ROW_GROUP, |st| st.opacity(1.)).children(actions))
+            // Collapsed to no width until hovered. The id is what lets a group hover change layout, not just paint.
+            .child(div().id(id("actions")).flex().flex_none().gap(px(2.)).w_0().overflow_hidden().group_hover(ROW_GROUP, |st| st.w_auto()).children(actions))
             .children(counts)
             .child(
                 div()
