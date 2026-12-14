@@ -2,7 +2,9 @@ package preview
 
 import (
 	"encoding/binary"
+	"net"
 	"net/netip"
+	"os"
 	"testing"
 )
 
@@ -67,3 +69,38 @@ func TestMalformedProcNetRowsAreSkipped(t *testing.T) {
 		t.Errorf("found uid %d", uid)
 	}
 }
+
+func TestOnlyAConnListedUnderThisUsersUIDPasses(t *testing.T) {
+	needLittleEndian(t)
+	tables := map[string][]byte{"/proc/net/tcp": []byte(tcp), "/proc/net/tcp6": []byte(tcp6)}
+	read := func(f string) ([]byte, error) {
+		if b, ok := tables[f]; ok {
+			return b, nil
+		}
+		return nil, os.ErrNotExist
+	}
+	conn := func(client string) net.Conn {
+		return addrConn{remote: net.TCPAddrFromAddrPort(netip.MustParseAddrPort(client)), local: net.TCPAddrFromAddrPort(netip.MustParseAddrPort("127.0.0.1:5173"))}
+	}
+	for client, want := range map[string]bool{
+		"127.0.0.1:41666":          true,
+		"127.0.0.1:41667":          false,
+		"[::ffff:127.0.0.1]:41668": false,
+		"127.0.0.1:41999":          false,
+	} {
+		if got := ownedBy(conn(client), 1000, read); got != want {
+			t.Errorf("%s as uid 1000: got %v, want %v", client, got, want)
+		}
+	}
+	if ownedBy(conn("127.0.0.1:41666"), 1000, func(string) ([]byte, error) { return nil, os.ErrNotExist }) {
+		t.Error("a conn was allowed with no /proc/net/tcp to read")
+	}
+}
+
+type addrConn struct {
+	net.Conn
+	remote, local net.Addr
+}
+
+func (c addrConn) RemoteAddr() net.Addr { return c.remote }
+func (c addrConn) LocalAddr() net.Addr  { return c.local }

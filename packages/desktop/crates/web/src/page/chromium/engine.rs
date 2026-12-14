@@ -194,6 +194,8 @@ fn initialize_here() -> bool {
         .cloned()
         .unwrap_or_else(|| std::env::temp_dir().join(format!("zoes-browser-{}", std::process::id())));
     let _ = std::fs::create_dir_all(&profile);
+    // Chromium resolves the root's links but not a host's folder inside it, and keeps nothing for one it finds outside.
+    let profile = profile.canonicalize().unwrap_or(profile);
     let _ = ROOT.set(profile.clone());
     let path = |p: &Path| CefString::from(p.to_string_lossy().as_ref());
     let settings = Settings {

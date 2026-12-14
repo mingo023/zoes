@@ -38,8 +38,10 @@ From the repo root, with Xcode command-line tools, `cmake` and `ninja` installed
    `chromium: no … to adopt` line. Open any web tab (`https://example.com`): it draws, scrolls, takes clicks and
    typing, and the cursor changes over links. In a text field: Shift+letter types a capital, `?` types once,
    Backspace and arrows act once, Cmd+C/V copy and paste.
-5. Pair a host, start a server on the host (`python3 -m http.server 8123`), open its port from the side panel: the page
-   loads in a tab.
+5. Run this branch's pocketd on both ends: here (`cd packages/pocketd && go build -o /tmp/pocketd ./cmd/pocketd`, then
+   `/tmp/pocketd serve` from a terminal outside Zoes), and on the host (`scripts/package-pocketd.sh dev linux-amd64`, then
+   update the host from the Dev app). Start a server in one of the host's Terminals (`python3 -m http.server 8123`) and
+   open its port from the side panel: the page loads in a tab.
 6. Quit the app: no crash report, and no `Zoes Helper` process left (`pgrep -fl "Zoes Helper"`).
 
 If it crashes at start, look in `~/Library/Logs/DiagnosticReports` for `Zoes`. A crash in `-[NSApplication

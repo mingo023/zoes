@@ -1,12 +1,36 @@
 package preview
 
 import (
+	"net"
 	"net/netip"
+	"os"
 	"strconv"
 	"strings"
 
 	"pocketd/internal/ports"
 )
+
+// sameUser is whether the process at the other end of c runs as this user.
+func sameUser(c net.Conn) bool { return ownedBy(c, os.Getuid(), os.ReadFile) }
+
+// ownedBy is whether the /proc/net/tcp and tcp6 that read returns list c's socket under uid.
+func ownedBy(c net.Conn, uid int, read func(string) ([]byte, error)) bool {
+	remote, ok := c.RemoteAddr().(*net.TCPAddr)
+	local, lok := c.LocalAddr().(*net.TCPAddr)
+	if !ok || !lok {
+		return false
+	}
+	for _, f := range []string{"/proc/net/tcp", "/proc/net/tcp6"} {
+		b, err := read(f)
+		if err != nil {
+			continue
+		}
+		if found, ok := socketUID(b, unmapped(remote.AddrPort()), unmapped(local.AddrPort())); ok {
+			return found == uid
+		}
+	}
+	return false
+}
 
 // socketUID is the uid of the socket at local that is connected to remote, read from the text of /proc/net/tcp or tcp6.
 func socketUID(table []byte, local, remote netip.AddrPort) (int, bool) {

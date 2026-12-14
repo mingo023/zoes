@@ -47,7 +47,7 @@ pub(super) fn adopt() {
                 method_setImplementation(method, ours);
             }
         }
-        for name in [c"CrAppProtocol", c"CrAppControlProtocol", c"CefAppProtocol"] {
+        for name in [c"CrAppProtocol", c"CrAppControlProtocol"] {
             let protocol = objc_getProtocol(name.as_ptr());
             if protocol.is_null() {
                 eprintln!("chromium: no {} to adopt", name.to_string_lossy());

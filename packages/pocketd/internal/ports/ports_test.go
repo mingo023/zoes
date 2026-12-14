@@ -1,6 +1,7 @@
 package ports
 
 import (
+	"errors"
 	"net/netip"
 	"os"
 	"slices"
@@ -58,6 +59,20 @@ func TestSubscribersHearOfPortsOnlyWhenTheyChange(t *testing.T) {
 	}
 	if !slices.Equal(got, want) {
 		t.Fatalf("pushed %q", got)
+	}
+}
+
+func TestAFailedScanKeepsTheListButIsNotFresh(t *testing.T) {
+	var fails error
+	m := NewMonitor(func() map[int]string { return nil })
+	m.scan = func(map[int]string) ([]proto.Port, error) { return []proto.Port{{Pid: 11, Port: 8000}}, fails }
+	m.List()
+	fails = errors.New("no process table")
+	if got := m.List(); len(got) != 1 {
+		t.Errorf("list = %+v", got)
+	}
+	if got, err := m.Fresh(); err == nil {
+		t.Errorf("fresh = %+v", got)
 	}
 }
 

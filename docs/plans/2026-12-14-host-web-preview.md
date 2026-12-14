@@ -40,10 +40,10 @@ Who can open a tunnel, and to what:
 |---|---|---|
 | Op scope | host pocketd, `peer.Needs` | `"ops:port.dial": Own`. Processes in the host's Terminals (`PTY`) and MCP tokens are refused. |
 | Target host | host pocketd | The message carries a port only. pocketd dials `127.0.0.1`, then `::1`, never a name or another address. |
-| Target port | host pocketd | **Only ports the host's `ports` Monitor currently lists** (servers under its Terminals). It rescans once on a miss. Everything else gets `port_unknown`. Redis, Postgres, other users' services and anything outside Terminals are unreachable. |
+| Target port | host pocketd | **Only ports the host's `ports` Monitor currently lists** (servers under its Terminals). Each dial scans again, and is refused when the scan fails. Everything else gets `port_unknown`. Redis, Postgres, other users' services and anything outside Terminals are unreachable. |
 | pocketd's own ports | host pocketd | Always refused, even if listed: the phones port (`reach`), `ownerListen`, and the owner TCP port. These are taken from the live listeners, not from config defaults. |
 | SOCKS listener | pocketd here | Binds `127.0.0.1:0` only. One listener per online host whose pocketd has `port.tunnel.v1`. |
-| Local user | pocketd here | Each accepted conn's peer is looked up in `/proc/net/tcp{,6}`. Its uid must be ours, or the conn is closed before any SOCKS byte is read. |
+| Local user | pocketd here | Each accepted conn's peer is looked up in `/proc/net/tcp{,6}`, or on macOS among the sockets this user's processes hold. It must be ours, or the conn is closed before any SOCKS byte is read. |
 | SOCKS request | pocketd here | CONNECT only. The target must be `localhost`, `*.localhost`, `127.0.0.0/8` or `::1`. BIND, UDP and other hosts are refused. Only the port goes into `port.dial`. |
 | Lifetime | pocketd here | When H's link drops, the listener and all of its tunnels close. A new listener gets a new port, and the desktop gets the new port or none. |
 | Limits | host pocketd | 5s dial timeout. At most 64 concurrent tunnels per connection source; new ones are refused past that. |
@@ -82,7 +82,7 @@ Each wire change gets Go goldens, `packages/protocol` schemas and ZoesKit decodi
   - Half-close each direction on EOF. Close both when either side errors.
 - [ ] 2. **Port gate.**
   - `ops.Server` gets the `ports.Monitor` (wired in `serve.go` next to `ws.Ports`) and a `Own func() []int` that returns the ports of pocketd's live listeners.
-  - A port is allowed when it is in `Monitor.Last()`, or in `Monitor.List()` after one rescan, and is not in `Own()`.
+  - A port is allowed when it is in `Monitor.Fresh()`, a new scan, and is not in `Own()`.
 - [ ] 3. **Cap** `port.tunnel.v1` in `ops.HostCaps`.
 - [ ] 4. **Tests:**
   - an owner dials a listed port and bytes round-trip, including bytes sent right after `ok`;
@@ -95,10 +95,10 @@ Each wire change gets Go goldens, `packages/protocol` schemas and ZoesKit decodi
 
 ### pocketd, viewer side
 
-- [ ] 5. **`internal/preview` package, Linux only** (`preview_linux.go`; other OSes start nothing).
+- [ ] 5. **`internal/preview` package, Linux and macOS** (`preview.go`, with the owner check per OS in `owner_*.go`; Windows starts nothing).
   - `Serve(ctx, dial func() (net.Conn, error)) (port int, err error)` runs one SOCKS5 listener for one host.
   - It does no-auth negotiation, CONNECT only, with the loopback target check from the table.
-  - It does the uid check through a new `/proc/net/tcp{,6}` reader. `ports/procfs.go` parses listeners without uids, so this is new code with its own tests over fixture files.
+  - On Linux it does the uid check through a new `/proc/net/tcp{,6}` reader, on macOS through libproc. `ports/procfs.go` parses listeners without uids, so this is new code with its own tests over fixture files.
 - [ ] 6. **Hook into the link supervisor.**
   - On `StateOnline`, if the host's status lists `port.tunnel.v1`, start `preview.Serve`. Its `dial` opens `Paths.Socket(id)` and, on Windows hosts, sends `auth` with the owner token first.
   - Stop it when the link leaves `online`.
@@ -120,7 +120,7 @@ Each wire change gets Go goldens, `packages/protocol` schemas and ZoesKit decodi
   - The proxy preference is set and confirmed before `browser_host_create_browser_sync`, with an error instead of a tab on failure.
   - `web::set_reach(host, socks)` re-points a live context: a dead endpoint when the port is `None`.
   - New browsers opened from a host page (`on_before_popup`) get the same context.
-  - On macOS and Windows, `reach` is unsupported: `Page::new` returns an error for `Some(reach)`.
+  - On Windows, and on macOS without the `cef` feature, `reach` is unsupported: `Page::new` returns an error for `Some(reach)`.
   - Test that one context belongs to each host and that a `None` port maps to the dead endpoint (plain functions, no CEF).
 - [ ] 11. **`pocket`, Ports panel:**
   - `side_ports_shown` reads `agents.ports[host]`, with `host = handoff::machine_of(project)`.
@@ -141,7 +141,7 @@ Each wire change gets Go goldens, `packages/protocol` schemas and ZoesKit decodi
 
 ## Not in this plan
 
-- **macOS or Windows as the viewer.** wry has `with_proxy_config` (macOS 14+), but WebKit likely sends no loopback hosts to a proxy. That needs its own spike.
+- **macOS builds without Chromium, and Windows, as the viewer.** A macOS build with the `cef` feature opens a host's ports (`2026-12-14-chromium-on-macos.md`).
 - **Opening a host's port in the system browser** (a same-port local forward).
 - **Servers started outside a Terminal**, such as an agent's own background process. They aren't in the Monitor's list, so they're refused by design. Widening the list needs its own security review.
 - **Tightening who may open `~/.zoes/hosts/<id>.sock`** locally (see Security model).

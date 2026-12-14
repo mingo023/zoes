@@ -18,8 +18,8 @@ import (
 
 func previewOnly(t *testing.T) {
 	t.Helper()
-	if runtime.GOOS != "linux" {
-		t.Skip("a host's pages open only on Linux")
+	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
+		t.Skip("a host's pages open only on Linux and macOS")
 	}
 }
 

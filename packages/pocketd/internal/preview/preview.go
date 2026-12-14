@@ -1,3 +1,5 @@
+//go:build linux || darwin
+
 // Package preview serves one host's Terminal ports to this machine's browser as a loopback SOCKS5 proxy, each CONNECT
 // riding a port.dial tunnel to the host's pocketd.
 package preview
@@ -12,7 +14,6 @@ import (
 	"io"
 	"net"
 	"net/netip"
-	"os"
 	"slices"
 	"strings"
 	"time"
@@ -51,28 +52,6 @@ func serve(ctx context.Context, dial func() (net.Conn, error), allowed func(net.
 		}
 	}()
 	return ln.Addr().(*net.TCPAddr).Port, nil
-}
-
-// sameUser is whether the process at the other end of c runs as this user.
-func sameUser(c net.Conn) bool { return ownedBy(c, os.Getuid(), os.ReadFile) }
-
-// ownedBy is whether the /proc/net/tcp and tcp6 that read returns list c's socket under uid.
-func ownedBy(c net.Conn, uid int, read func(string) ([]byte, error)) bool {
-	remote, ok := c.RemoteAddr().(*net.TCPAddr)
-	local, lok := c.LocalAddr().(*net.TCPAddr)
-	if !ok || !lok {
-		return false
-	}
-	for _, f := range []string{"/proc/net/tcp", "/proc/net/tcp6"} {
-		b, err := read(f)
-		if err != nil {
-			continue
-		}
-		if found, ok := socketUID(b, unmapped(remote.AddrPort()), unmapped(local.AddrPort())); ok {
-			return found == uid
-		}
-	}
-	return false
 }
 
 const (

@@ -2,6 +2,7 @@ package ops
 
 import (
 	"bufio"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -15,7 +16,7 @@ import (
 
 type fakePorts []proto.Port
 
-func (f fakePorts) List() []proto.Port { return f }
+func (f fakePorts) Fresh() ([]proto.Port, error) { return f, nil }
 
 func listing(addr string, ports ...int) []proto.Port {
 	var out []proto.Port
@@ -162,6 +163,19 @@ func TestAPortNoTerminalListensOnIsUnknownEvenWhenSomethingListensThere(t *testi
 	wantError(t, c, proto.CodePortUnknown)
 	dialPort(t, c, 70000)
 	wantError(t, c, proto.CodePortUnknown)
+}
+
+type failedScan struct{}
+
+func (failedScan) Fresh() ([]proto.Port, error) { return nil, errors.New("no process table") }
+
+func TestAPortIsRefusedWhenTheScanFails(t *testing.T) {
+	port := tcpPort(t, upstream(t, "127.0.0.1:0", echo))
+	s := portServer(nil)
+	s.Ports = failedScan{}
+	c := start(t, s)
+	dialPort(t, c, port)
+	wantError(t, c, "")
 }
 
 func TestAPortHeldOnAnotherAddressIsUnknown(t *testing.T) {
