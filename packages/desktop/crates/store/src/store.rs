@@ -532,9 +532,10 @@ pub struct Store {
     /// Hosts sent their cached projects once, when their pocketd first listed its own.
     #[serde(deserialize_with = "lenient")]
     pub registry_pushed: BTreeSet<String>,
-    /// Threads and worktrees deleted here while their machine was out of reach, hidden until it stops listing them.
-    #[serde(deserialize_with = "lenient", skip_serializing_if = "BTreeSet::is_empty")]
-    pub forgotten: BTreeSet<String>,
+    /// Threads and worktrees deleted here while their machine was out of reach, each with its project, hidden until that
+    /// machine stops listing them.
+    #[serde(deserialize_with = "lenient", skip_serializing_if = "BTreeMap::is_empty")]
+    pub forgotten: BTreeMap<String, String>,
     /// Each project's git origin, by its path, as its pocketd last listed it. Kept so a machine that is off at launch still merges.
     #[serde(deserialize_with = "lenient", skip_serializing_if = "BTreeMap::is_empty")]
     pub origins: BTreeMap<String, String>,

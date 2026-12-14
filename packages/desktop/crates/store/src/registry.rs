@@ -155,20 +155,22 @@ impl Store {
 
     /// What tells `host`'s pocketd of the deletions made here while it was out of reach; telling it twice changes nothing.
     pub fn unsent_removals(&self, host: &str) -> Vec<Change> {
-        let theirs = self.forgotten.iter().filter(|key| on(Some(host), key));
+        let theirs = self.forgotten.keys().filter(|key| on(Some(host), key));
         theirs.map(|key| if project::scratch::made(key) { Change::Remove(key.clone()) } else { Change::Track(key.clone(), false) }).collect()
     }
 
-    /// Takes what was deleted here out of `list`, so the machine listing it doesn't bring it back.
-    pub fn hide_forgotten(&self, list: &mut List) {
-        list.projects.retain(|p| !self.forgotten.contains(&p.path));
-        list.tracked.retain(|t| !self.forgotten.contains(t));
+    /// Takes what was deleted here out of `list`, from `host`, so it doesn't come back; a thread `host` dropped is hidden no more.
+    pub fn hide_forgotten(&mut self, host: Option<&str>, list: &mut List) {
+        self.forgotten.retain(|key, _| !on(host, key) || !project::scratch::made(key) || list.projects.iter().any(|p| p.path == *key));
+        list.projects.retain(|p| !self.forgotten.contains_key(&p.path));
+        list.tracked.retain(|t| !self.forgotten.contains_key(t));
     }
 
-    /// Stops hiding what `host` no longer lists, so a new folder at the same path shows.
-    pub fn settle_forgotten(&mut self, host: &str, listed: &BTreeSet<&str>) -> bool {
+    /// Stops hiding the worktrees `host` no longer has, so a new one at the same path shows. `lists` says whether a project
+    /// holds a worktree: `None` when `host` couldn't read that project, which says nothing of its worktrees.
+    pub fn settle_forgotten(&mut self, host: &str, lists: impl Fn(&str, &str) -> Option<bool>) -> bool {
         let before = self.forgotten.len();
-        self.forgotten.retain(|key| !on(Some(host), key) || listed.contains(key.as_str()));
+        self.forgotten.retain(|key, project| !on(Some(host), key) || lists(project, key) != Some(false));
         self.forgotten.len() != before
     }
 
@@ -203,25 +205,32 @@ mod tests {
     #[test]
     fn what_was_deleted_while_its_machine_was_away_stays_gone_after_a_restart_until_the_machine_drops_it() {
         let (thread, tree) = ("//devbox/home/me/.zoes/sessions/calm-river", "//devbox/home/me/w/app-fox");
-        let s = Store { forgotten: [thread, tree, "//laptop/w/x"].map(String::from).into(), ..Store::default() };
+        let app = "//devbox/home/me/app";
+        let forgotten = [(thread, thread), (tree, app), ("//laptop/w/x", "//laptop/x")].map(|(k, p)| (k.to_string(), p.to_string()));
+        let s = Store { forgotten: forgotten.into(), ..Store::default() };
         let mut s: Store = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
         assert_eq!(s.unsent_removals("devbox"), [Change::Remove(thread.into()), Change::Track(tree.into(), false)]);
 
-        let mut back = list(&[("h1", thread), ("h2", "//devbox/home/me/app")]);
+        let mut back = list(&[("h1", thread), ("h2", app)]);
         back.tracked = vec![tree.into(), "//devbox/home/me/w/app-owl".into()];
-        s.hide_forgotten(&mut back);
+        s.hide_forgotten(Some("devbox"), &mut back);
         s.apply_registry(Some("devbox"), &back);
-        assert_eq!((s.projects.as_slice(), s.is_tracked(tree)), (&["//devbox/home/me/app".to_string()][..], false));
+        assert_eq!((s.projects.as_slice(), s.is_tracked(tree)), (&[app.to_string()][..], false));
         assert!(s.is_tracked("//devbox/home/me/w/app-owl"));
 
-        assert!(!s.settle_forgotten("devbox", &[thread, tree].into()), "still listed there");
-        assert!(s.settle_forgotten("devbox", &[tree].into()));
-        assert_eq!(s.forgotten, [tree, "//laptop/w/x"].map(String::from).into(), "another machine's stay");
+        assert!(s.forgotten.contains_key(thread), "still listed there");
+        s.hide_forgotten(Some("devbox"), &mut list(&[("h2", app)]));
+        assert!(!s.forgotten.contains_key(thread));
+
+        assert!(!s.settle_forgotten("devbox", |_, _| Some(true)));
+        assert!(!s.settle_forgotten("devbox", |_, _| None), "its project couldn't be read");
+        assert!(s.settle_forgotten("devbox", |project, _| Some(project != app)));
+        assert_eq!(s.forgotten.keys().collect::<Vec<_>>(), ["//laptop/w/x"], "another machine's stay");
     }
 
     #[test]
     fn adding_or_importing_what_was_deleted_shows_it_again() {
-        let mut s = Store { forgotten: ["//devbox/app", "//devbox/w/fox"].map(String::from).into(), ..Store::default() };
+        let mut s = Store { forgotten: ["//devbox/app", "//devbox/w/fox"].map(|k| (k.to_string(), "//devbox/app".to_string())).into(), ..Store::default() };
         s.add("//devbox/app");
         s.track("//devbox/w/fox");
         assert!(s.forgotten.is_empty());

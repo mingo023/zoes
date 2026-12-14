@@ -70,7 +70,7 @@ impl Desktop {
         // Sent before the list replaces the store, which would otherwise undo a change not yet sent.
         self.publish_registry(cx);
         self.rehome_for(host);
-        self.store.hide_forgotten(&mut list);
+        self.store.hide_forgotten(host, &mut list);
         let pushed = host.map(|h| self.store.adopt_cached(h, &mut list)).unwrap_or_default();
         pushed.iter().for_each(|c| _ = self.send_change(c));
         let before = self.store.projects.clone();
@@ -118,8 +118,8 @@ impl Desktop {
 
     /// Stops hiding what was deleted here once `host`'s project list, just applied, lacks it.
     pub(crate) fn projects_listed(&mut self, host: &str, cx: &mut Context<Self>) {
-        let listed = self.agents.projects.iter().flat_map(|(p, trees)| std::iter::once(p.as_str()).chain(trees.iter().map(|t| t.path.as_str()))).collect();
-        if self.store.settle_forgotten(host, &listed) {
+        let lists = |project: &str, tree: &str| Some(self.agents.projects.get(project)?.iter().any(|t| t.path == tree));
+        if self.store.settle_forgotten(host, lists) {
             self.save_soon(cx);
         }
     }
