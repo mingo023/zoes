@@ -33,7 +33,7 @@ jobs:
         run: |
           files=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files" --jq '.[] | .filename, .previous_filename // empty')
           touched() { grep -qE "^(scripts/build-ghostty\.sh|\.github/workflows/ci\.yml)$|$1" <<< "$files" && echo true || echo false; }
-          echo "go=$(touched '^packages/pocketd/')" >> "$GITHUB_OUTPUT"
+          echo "go=$(touched '^(packages/pocketd/|scripts/go-test-shard\.sh$)')" >> "$GITHUB_OUTPUT"
           echo "pushrelay=$(touched '^(packages/pushrelay/|(tsconfig\.base\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|\.github/workflows/deploy-push\.yml)$)')" >> "$GITHUB_OUTPUT"
           # The protocol and iOS tests decode every golden frame pocketd writes.
           echo "protocol=$(touched '^((packages/protocol|packages/pocketd/internal/proto/testdata)/|(tsconfig\.base\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml)$)')" >> "$GITHUB_OUTPUT"
@@ -42,27 +42,11 @@ jobs:
           echo "desktop=$(touched '^(packages/desktop|packages/pocketd/internal/proto/testdata|\.ui-review/fixture)/')" >> "$GITHUB_OUTPUT"
           echo "cloud=$(touched '^(packages/cloud/|(tsconfig\.base\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|\.github/workflows/deploy-cloud\.yml)$)')" >> "$GITHUB_OUTPUT"
 
-  # The required check: go-mac's parts all passed, or none ran.
   go:
-    needs: go-mac
-    if: always()
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - run: test "$RESULT" = success -o "$RESULT" = skipped
-        env:
-          RESULT: ${{ needs.go-mac.result }}
-
-  # e2e alone takes most of the time, so its tests are split over jobs.
-  go-mac:
     needs: changes
     if: needs.changes.outputs.go == 'true'
     runs-on: macos-15
     timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [unit, 0, 1, 2]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -87,24 +71,22 @@ jobs:
         run: scripts/build-ghostty.sh
 
       - name: Format
-        if: matrix.shard == 'unit'
         working-directory: packages/pocketd
         run: test -z "$(gofmt -l . | tee /dev/stderr)"
 
       - name: Vet
-        if: matrix.shard == 'unit'
         working-directory: packages/pocketd
         run: go vet ./...
 
       - name: Staticcheck
-        if: matrix.shard == 'unit'
         working-directory: packages/pocketd
         run: go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
 
+      # Each job takes a macOS runner, which PRs and releases share, so the parts run at once on one.
       - name: Test
-        run: scripts/go-test-shard.sh ${{ matrix.shard }} 3
+        run: scripts/go-test-shard.sh all 3
 
-  # Same runner as the Linux release in release-desktop.yml.
+  # Same runner as the Linux release in release-desktop.yml. Linux runners are plenty, so the test parts get a job each.
   go-linux:
     needs: changes
     if: needs.changes.outputs.go == 'true'
