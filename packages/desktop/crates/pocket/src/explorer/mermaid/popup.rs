@@ -55,11 +55,11 @@ pub(super) fn open(source: SharedString, canvas: Token, heading: Option<SharedSt
         app_id: Some(channel::bundle_id().into()),
         ..Default::default()
     };
-    let open = cx.open_window(options, move |window, cx| cx.new(|cx| Popup::new(source, canvas, window, cx)));
-    cx.spawn(async move |cx| {
-        if let Ok(handle) = open.await {
-            cx.update(|cx| cx.set_global(Open(handle)));
+    cx.open_window(options, move |window, cx| {
+        if let Some(handle) = window.window_handle().downcast() {
+            cx.set_global(Open(handle));
         }
+        cx.new(|cx| Popup::new(source, canvas, window, cx))
     })
     .detach();
 }
