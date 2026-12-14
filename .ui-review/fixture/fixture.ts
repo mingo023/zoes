@@ -57,7 +57,7 @@
 // reads as the design's M3 Pro and the account holds a1-free.
 // FIXTURE_FIRST_LAUNCH=<unix seconds> saves that first launch in desktop.json; three days back makes the sidebar ask for a star.
 // FIXTURE_BACKGROUND=<image path> saves it as the background image in desktop.json.
-// FIXTURE_IGNORED=n speaks project-ignored.v1: project.ignored.list answers n ignored files, for the ignored-files list of Add to and Move.
+// FIXTURE_IGNORED=n speaks project-ignored.v1: project.ignored.list answers .env and n ignored logs, for the ignored-files list of Add to and Move.
 // FIXTURE_REGISTRY=1 speaks registry.v2: pocketd sends registry.list with the scenario's repos plus app-extra, a clone desktop.json doesn't
 // list, and answers project.*, worktree.track and settings.shared; devbox (with FIXTURE_HOST_AGENTS) sends an empty list.
 // FIXTURE_THREAD=1 (with FIXTURE_REGISTRY) lists ~/.anywhere/sessions/dainty-skink, a thread's folder another desktop made, so
@@ -2034,7 +2034,7 @@ Bun.serve({
         ws.send(projectList());
       }
       if (process.env.FIXTURE_IGNORED && f.type === "project.ignored.list") {
-        const files = Array.from({ length: Number(process.env.FIXTURE_IGNORED) }, (_, i) => ({ path: `output/run/file-${String(i + 1).padStart(2, "0")}.log`, size: 1024 * (i + 1) }));
+        const files = [{ path: ".env", size: 120 }, ...Array.from({ length: Number(process.env.FIXTURE_IGNORED) }, (_, i) => ({ path: `output/run/file-${String(i + 1).padStart(2, "0")}.log`, size: 1024 * (i + 1) }))];
         ws.send(JSON.stringify({ type: "project.ignored", id: f.id, files }));
         return;
       }
