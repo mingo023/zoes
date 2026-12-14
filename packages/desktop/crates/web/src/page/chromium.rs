@@ -384,12 +384,15 @@ impl Page {
                 self.shared.touched.set(Some(Instant::now()));
                 let code = input::vkey(&key);
                 let flags = input::flags(mods, None);
+                let (native_key_code, character) = input::native(&key);
                 if code != 0 {
                     host.send_key_event(Some(&KeyEvent {
                         type_: KeyEventType::RAWKEYDOWN,
                         modifiers: flags,
                         windows_key_code: code,
-                        native_key_code: input::native(&key),
+                        native_key_code,
+                        character,
+                        unmodified_character: character,
                         ..Default::default()
                     }));
                 }
@@ -399,12 +402,15 @@ impl Page {
             }
             Input::KeyUp { key, mods } => {
                 let code = input::vkey(&key);
+                let (native_key_code, character) = input::native(&key);
                 if code != 0 {
                     host.send_key_event(Some(&KeyEvent {
                         type_: KeyEventType::KEYUP,
                         modifiers: input::flags(mods, None),
                         windows_key_code: code,
-                        native_key_code: input::native(&key),
+                        native_key_code,
+                        character,
+                        unmodified_character: character,
                         ..Default::default()
                     }));
                 }

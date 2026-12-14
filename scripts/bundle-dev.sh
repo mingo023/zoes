@@ -61,11 +61,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 PLIST
 if [ "$CEF" = 1 ]; then
   # Chromium finds each helper beside `Zoes Helper` by name, so these names must match web's framework.rs.
-  if [ -n "${CEF_PATH:-}" ]; then
-    fw="$CEF_PATH/Chromium Embedded Framework.framework"
-  else
-    fw=$(find "$TARGET/release/build" -maxdepth 5 -type d -name "Chromium Embedded Framework.framework" -path "*cef-dll-sys*" -exec stat -f '%m %N' {} + | sort -rn | head -n 1 | cut -d' ' -f2-)
-  fi
+  fw=$(find "${CEF_PATH:-$TARGET/release/build}" -maxdepth 5 -type d -name "Chromium Embedded Framework.framework" -exec stat -f '%m %N' {} + | sort -rn | head -n 1 | cut -d' ' -f2-)
   [ -d "$fw" ] || { echo "bundle-dev: no Chromium Embedded Framework.framework (set CEF_PATH or build with --cef)" >&2; exit 1; }
   mkdir -p "$APP/Contents/Frameworks"
   ditto "$fw" "$APP/Contents/Frameworks/Chromium Embedded Framework.framework"

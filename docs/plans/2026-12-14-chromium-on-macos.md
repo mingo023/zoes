@@ -20,8 +20,9 @@ offscreen and hands BGRA frames to the app, which paints them as images.
 - Chat's inline HTML cards keep WKWebView on every macOS build; they never reach a host.
 - No GPU textures: GPUI on macOS draws with Metal, so frames arrive as pixels. IOSurface sharing is a later step.
 
-Release builds stay on WKWebView. Packaging CEF for release (universal binary, notarization, hardened-runtime
-entitlements) is a separate change.
+Release builds stay on WKWebView. Packaging CEF for release is a separate change: universal binary, notarization,
+hardened-runtime entitlements, Chromium's sandbox (pages run with `no_sandbox` today), and the real keychain in place of
+`use-mock-keychain`, whose fixed key leaves saved cookies readable to any local process.
 
 ## Run-book on a Mac
 

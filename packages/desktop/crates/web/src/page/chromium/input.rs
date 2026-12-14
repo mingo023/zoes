@@ -42,10 +42,40 @@ pub(super) fn vkey(key: &str) -> i32 {
     }
 }
 
-/// The OS's own code for a GPUI key name, which Chromium on macOS builds its key events from (`kVK_*`); elsewhere it
-/// reads the virtual key code alone.
-pub(super) fn native(key: &str) -> i32 {
-    if cfg!(target_os = "macos") { mac_key(key).unwrap_or_default() } else { 0 }
+/// The OS's own code (`kVK_*`) and character for a GPUI key name, which Chromium on macOS builds its key events from:
+/// a key with no character reads as a modifier change there. Elsewhere it reads the virtual key code alone.
+pub(super) fn native(key: &str) -> (i32, u16) {
+    if cfg!(target_os = "macos") { (mac_key(key).unwrap_or_default(), mac_char(key).unwrap_or_default()) } else { (0, 0) }
+}
+
+/// The character AppKit gives a key, function keys in its private-use range (`NSUpArrowFunctionKey`, …).
+fn mac_char(key: &str) -> Option<u16> {
+    if let [c] = key.as_bytes()
+        && c.is_ascii_graphic()
+    {
+        return Some(c.to_ascii_lowercase().into());
+    }
+    if let Some(n) = key.strip_prefix('f').and_then(|n| n.parse::<u16>().ok()).filter(|n| (1..=20).contains(n)) {
+        return Some(0xF703 + n);
+    }
+    Some(match key {
+        "backspace" => 0x7F,
+        "enter" => 0x0D,
+        "tab" => 0x09,
+        "escape" => 0x1B,
+        "space" => 0x20,
+        "up" => 0xF700,
+        "down" => 0xF701,
+        "left" => 0xF702,
+        "right" => 0xF703,
+        "insert" => 0xF727,
+        "delete" => 0xF728,
+        "home" => 0xF729,
+        "end" => 0xF72B,
+        "pageup" => 0xF72C,
+        "pagedown" => 0xF72D,
+        _ => return None,
+    })
 }
 
 fn mac_key(key: &str) -> Option<i32> {
@@ -143,7 +173,7 @@ pub(super) fn composite(view: &mut [u8], vw: usize, popup: &[u8], pw: usize, x: 
 
 #[cfg(test)]
 mod tests {
-    use super::{composite, flags, mac_key, vkey};
+    use super::{composite, flags, mac_char, mac_key, vkey};
     use crate::{Button, Mods};
 
     #[test]
@@ -175,6 +205,19 @@ mod tests {
         assert_eq!(mac_key("f0"), None);
         assert_eq!(mac_key("é"), None);
         assert_eq!(mac_key("fn"), None);
+    }
+
+    #[test]
+    fn keys_carry_the_characters_appkit_gives_them() {
+        assert_eq!(mac_char("Q"), Some(u16::from(b'q')));
+        assert_eq!(mac_char("/"), Some(u16::from(b'/')));
+        assert_eq!(mac_char("backspace"), Some(0x7F));
+        assert_eq!(mac_char("up"), Some(0xF700));
+        assert_eq!(mac_char("f1"), Some(0xF704));
+        assert_eq!(mac_char("f20"), Some(0xF717));
+        assert_eq!(mac_char("f21"), None);
+        assert_eq!(mac_char("shift"), None);
+        assert_eq!(mac_char("é"), None);
     }
 
     #[test]
