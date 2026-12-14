@@ -151,7 +151,7 @@ pub fn subprocess() -> Option<i32> {
         return None;
     }
     if let Err(e) = super::library::load() {
-        eprintln!("chromium: couldn't load libcef.so: {e}");
+        eprintln!("chromium: couldn't load CEF: {e}");
         return Some(1);
     }
     let _ = api_hash(sys::CEF_API_VERSION_LAST, 0);

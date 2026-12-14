@@ -270,7 +270,7 @@ jobs:
         working-directory: packages/desktop
         run: |
           command -v ninja >/dev/null || brew install ninja
-          cargo clippy -p web --features cef --all-targets -- -D warnings
+          cargo clippy -p web -p pocket --features pocket/cef --all-targets -- -D warnings
           cargo test -p web --features cef
 
       # A cache this run saves must list the sources it was built from, not those of the cache it restored.

@@ -70,28 +70,23 @@ fn unshifted(key: &str) -> &str {
     PAIRS.iter().find(|(s, _)| *s == key).map_or(key, |(_, k)| k)
 }
 
-/// The OS's own code (`kVK_*`), character and unmodified character for a GPUI key name, which Chromium on macOS builds
-/// its key events from: a key with no character reads as a modifier change there. Elsewhere it reads the virtual key
-/// code alone.
-pub(super) fn native(key: &str, shift: bool) -> (i32, u16, u16) {
-    if !cfg!(target_os = "macos") {
-        return (0, 0, 0);
-    }
-    let unmodified = mac_char(key).unwrap_or_default();
-    let character = match key.as_bytes() {
-        [c] if c.is_ascii_alphabetic() && shift => c.to_ascii_uppercase().into(),
-        [c] if c.is_ascii_graphic() && !c.is_ascii_alphabetic() => (*c).into(),
-        _ => unmodified,
-    };
-    (mac_key(key).unwrap_or_default(), character, unmodified)
+/// The modifiers a key was typed with: GPUI drops Shift from a shifted symbol, which the page still needs to see.
+pub(super) fn held(key: &str, mods: Mods) -> Mods {
+    Mods { shift: mods.shift || unshifted(key) != key, ..mods }
 }
 
-/// The character AppKit gives a key with no modifiers, function keys in its private-use range (`NSUpArrowFunctionKey`, …).
-fn mac_char(key: &str) -> Option<u16> {
-    if let [c] = unshifted(key).as_bytes()
+/// The OS's own code (`kVK_*`) and character for a GPUI key name, which Chromium on macOS builds its key events from: a
+/// key with no character reads as a modifier change there. Elsewhere it reads the virtual key code alone.
+pub(super) fn native(key: &str, shift: bool) -> (i32, u16) {
+    if cfg!(target_os = "macos") { (mac_key(key).unwrap_or_default(), mac_char(key, shift).unwrap_or_default()) } else { (0, 0) }
+}
+
+/// The character AppKit gives a key, Shift applied, with function keys in its private-use range (`NSUpArrowFunctionKey`, …).
+fn mac_char(key: &str, shift: bool) -> Option<u16> {
+    if let [c] = key.as_bytes()
         && c.is_ascii_graphic()
     {
-        return Some(c.to_ascii_lowercase().into());
+        return Some(if shift { c.to_ascii_uppercase() } else { *c }.into());
     }
     if let Some(n) = key.strip_prefix('f').and_then(|n| n.parse::<u16>().ok()).filter(|n| (1..=20).contains(n)) {
         return Some(0xF703 + n);
@@ -212,7 +207,7 @@ pub(super) fn composite(view: &mut [u8], vw: usize, popup: &[u8], pw: usize, x: 
 
 #[cfg(test)]
 mod tests {
-    use super::{composite, flags, mac_char, mac_key, vkey};
+    use super::{composite, flags, held, mac_char, mac_key, vkey};
     use crate::{Button, Mods};
 
     #[test]
@@ -248,16 +243,16 @@ mod tests {
 
     #[test]
     fn keys_carry_the_characters_appkit_gives_them() {
-        assert_eq!(mac_char("Q"), Some(u16::from(b'q')));
-        assert_eq!(mac_char("/"), Some(u16::from(b'/')));
-        assert_eq!(mac_char("backspace"), Some(0x7F));
-        assert_eq!(mac_char("up"), Some(0xF700));
-        assert_eq!(mac_char("f1"), Some(0xF704));
-        assert_eq!(mac_char("f20"), Some(0xF717));
-        assert_eq!(mac_char("f21"), None);
-        assert_eq!(mac_char("shift"), None);
-        assert_eq!(mac_char("é"), None);
-        assert_eq!(mac_char("?"), Some(u16::from(b'/')));
+        assert_eq!(mac_char("q", true), Some(u16::from(b'Q')));
+        assert_eq!(mac_char("/", false), Some(u16::from(b'/')));
+        assert_eq!(mac_char("backspace", false), Some(0x7F));
+        assert_eq!(mac_char("up", false), Some(0xF700));
+        assert_eq!(mac_char("f1", false), Some(0xF704));
+        assert_eq!(mac_char("f20", false), Some(0xF717));
+        assert_eq!(mac_char("f21", false), None);
+        assert_eq!(mac_char("shift", false), None);
+        assert_eq!(mac_char("é", false), None);
+        assert_eq!(mac_char("?", true), Some(u16::from(b'?')));
     }
 
     #[test]
@@ -266,15 +261,17 @@ mod tests {
         assert_eq!(vkey("?"), vkey("/"));
         assert_eq!(mac_key("{"), mac_key("["));
         assert_eq!(mac_key("\""), Some(0x27));
+        assert!(held("?", Mods::default()).shift);
+        assert!(!held("/", Mods::default()).shift);
     }
 
     #[cfg(target_os = "macos")]
     #[test]
     fn a_key_event_carries_the_typed_and_the_unmodified_character() {
         use super::native;
-        assert_eq!(native("a", true), (0x00, u16::from(b'A'), u16::from(b'a')));
-        assert_eq!(native("!", true), (0x12, u16::from(b'!'), u16::from(b'1')));
-        assert_eq!(native("up", false), (0x7E, 0xF700, 0xF700));
+        assert_eq!(native("a", true), (0x00, u16::from(b'A')));
+        assert_eq!(native("!", true), (0x12, u16::from(b'!')));
+        assert_eq!(native("up", false), (0x7E, 0xF700));
     }
 
     #[test]
