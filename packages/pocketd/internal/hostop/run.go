@@ -55,13 +55,13 @@ func Run(ctx context.Context, env []string, cwd string, argv []string, stdin []b
 		err = nil
 	}
 	// Wait stops cancelling once argv[0] exits, though a child holding its output can outlive the deadline.
-	if err == nil && ctx.Err() != nil {
-		cmd.Cancel()
+	if ctx.Err() != nil {
+		if cmd.Process != nil {
+			cmd.Cancel()
+		}
 		return -1, out.b, errOut.b, nil
 	}
 	switch exit, ok := errors.AsType[*exec.ExitError](err); {
-	case err != nil && ctx.Err() != nil:
-		return -1, out.b, errOut.b, nil
 	case ok:
 		return exit.ExitCode(), out.b, errOut.b, nil
 	case err != nil:

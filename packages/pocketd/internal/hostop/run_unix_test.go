@@ -40,9 +40,11 @@ func waitGone(t *testing.T, out []byte) {
 }
 
 func TestRunsTimeoutEndsAChildThatHoldsTheOutputAfterTheCommandExits(t *testing.T) {
-	code, out, _, err := Run(context.Background(), os.Environ(), t.TempDir(), []string{"sh", "-c", "sleep 60 & echo $!; exit 0"}, nil, 300*time.Millisecond)
-	if err != nil || code != -1 {
-		t.Errorf("%d %v", code, err)
+	for _, exit := range []string{"0", "1"} {
+		code, out, _, err := Run(context.Background(), os.Environ(), t.TempDir(), []string{"sh", "-c", "sleep 60 & echo $!; exit " + exit}, nil, 300*time.Millisecond)
+		if err != nil || code != -1 {
+			t.Errorf("exit %s: %d %v", exit, code, err)
+		}
+		waitGone(t, out)
 	}
-	waitGone(t, out)
 }
