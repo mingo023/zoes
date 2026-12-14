@@ -1,4 +1,4 @@
-mod view;
+pub(crate) mod view;
 
 use crate::desktop::Desktop;
 use crate::desktop::chrome::Overlay;
@@ -516,12 +516,33 @@ impl Desktop {
         cx.notify();
     }
     pub(crate) fn move_panel(&self, agent: &str, cx: &mut Context<Self>) -> Option<Div> {
-        let m = self.move_of(agent)?;
-        let h = self.handoff.read(cx);
-        let retrying = h.marks.panel(m)?;
-        let opened = h.opened.get(&m.request_id).is_some_and(|t| t.elapsed() < Duration::from_millis(1600));
+        let m = self.move_of(agent).filter(|m| m.state != "moved")?;
+        let retrying = self.handoff.read(cx).marks.panel(m)?;
+        Some(view::panel(m, retrying, cx))
+    }
+
+    /// The line a moved chat's timeline shows where it moved, with what can still be done with the old folder.
+    pub(crate) fn moved_mark(&self, agent: &str, cx: &App) -> Option<crate::chat::transcript::Moved> {
+        let m = self.move_of(agent).filter(|m| m.state == "moved")?;
+        let opened = self.handoff.read(cx).opened.get(&m.request_id).is_some_and(|t| t.elapsed() < Duration::from_millis(1600));
+        let time = chrono::DateTime::from_timestamp_millis(m.moved_at).map(|t| t.with_timezone(&chrono::Local).format("%H:%M").to_string()).unwrap_or_default();
+        let mut label = format!("Moved from {} · {time}", m.source_name);
+        let mut actions = Vec::new();
+        if m.source_machine.is_empty() {
+            if m.old_deleted {
+                label.push_str(" · Old folder deleted");
+            } else {
+                actions.push(("reveal", if opened { "Opened in Finder" } else { "Open old folder" }.to_string()));
+                if m.can_delete {
+                    actions.push(("delete", "Delete it".to_string()));
+                }
+            }
+        }
+        if m.summary_only {
+            actions.push(("old", "View old conversation".to_string()));
+        }
         let glyph = self.space_glyph(&Space::on((!m.machine_id.is_empty()).then_some(m.machine_id.as_str())));
-        Some(view::panel(m, opened, retrying, glyph, cx))
+        Some(crate::chat::transcript::Moved { request: m.request_id.clone(), at: m.moved_at, glyph, label, actions })
     }
 }
 

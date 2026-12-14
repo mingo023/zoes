@@ -161,15 +161,25 @@ fn move_button(m: &Move, name: &'static str, label: &str, variant: ui::Variant, 
         .text_size(px(12.5))
         .on_click(cx.listener(move |d, _: &ClickEvent, window, cx| d.move_action(&request, name, window, cx)))
 }
-fn action(m: &Move, name: &'static str, label: &str, cx: &mut Context<Desktop>) -> Stateful<Div> {
-    let request = m.request_id.clone();
-    ui::link(crate::desktop::chrome::id(format!("move-action:{name}")), label.to_string())
-        .font_weight(FontWeight::NORMAL)
-        .text_color(TEXT_2)
-        .hover(|s| s.text_color(TEXT))
-        .on_click(cx.listener(move |d, _: &ClickEvent, window, cx| d.move_action(&request, name, window, cx)))
+pub(crate) fn action_link(id: String, label: String) -> Stateful<Div> {
+    ui::link(crate::desktop::chrome::id(id), label).font_weight(FontWeight::NORMAL).text_color(TEXT_2).hover(|s| s.text_color(TEXT))
 }
-pub(super) fn panel(m: &Move, opened: bool, retrying: bool, glyph: &'static str, cx: &mut Context<Desktop>) -> Div {
+
+/// A rule across the chat with what happened in its middle.
+pub(crate) fn moved_line(glyph: &'static str, label: String, actions: impl IntoIterator<Item = Stateful<Div>>) -> Div {
+    div()
+        .flex()
+        .items_center()
+        .gap(px(9.))
+        .text_size(px(12.5))
+        .text_color(TEXT_3)
+        .child(div().flex_1().h(px(0.5)).bg(SEPARATOR))
+        .child(icon(glyph, 13., TEXT_3))
+        .child(label)
+        .children(actions)
+        .child(div().flex_1().h(px(0.5)).bg(SEPARATOR))
+}
+pub(super) fn panel(m: &Move, retrying: bool, cx: &mut Context<Desktop>) -> Div {
     let frame = div().px(px(32.)).pb(px(12.)).flex().justify_center();
     let body = div().w_full().max_w(px(816.)).text_size(px(12.5)).text_color(TEXT_3);
     if m.waiting() && !retrying {
@@ -201,28 +211,6 @@ pub(super) fn panel(m: &Move, opened: bool, retrying: bool, glyph: &'static str,
                 .child(div().text_color(TEXT).child(h.text.clone()))
         });
         return frame.child(body.children(bubbles).child(note));
-    }
-    if m.state == "moved" {
-        let time = chrono::DateTime::from_timestamp_millis(m.moved_at).map(|t| t.with_timezone(&chrono::Local).format("%H:%M").to_string()).unwrap_or_default();
-        let line = div()
-            .flex()
-            .items_center()
-            .gap(px(9.))
-            .child(div().flex_1().h(px(0.5)).bg(SEPARATOR))
-            .child(icon(glyph, 13., TEXT_3))
-            .child(format!("Moved from {} · {time}", m.source_name));
-        let line = if m.source_machine.is_empty() {
-            if m.old_deleted {
-                line.child("Old folder deleted")
-            } else {
-                line.child(action(m, "reveal", if opened { "Opened in Finder" } else { "Open old folder" }, cx))
-                    .when(m.can_delete, |d| d.child(action(m, "delete", "Delete it", cx)))
-            }
-        } else {
-            line
-        };
-        let line = line.when(m.summary_only, |d| d.child(action(m, "old", "View old conversation", cx))).child(div().flex_1().h(px(0.5)).bg(SEPARATOR));
-        return frame.child(body.child(line));
     }
     if !m.moving() && !m.waiting() && !m.failed() {
         return frame;
