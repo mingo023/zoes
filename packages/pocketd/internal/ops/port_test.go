@@ -13,10 +13,9 @@ import (
 	"pocketd/internal/terminal"
 )
 
-type fakePorts struct{ last, list []proto.Port }
+type fakePorts []proto.Port
 
-func (f fakePorts) Last() []proto.Port { return f.last }
-func (f fakePorts) List() []proto.Port { return f.list }
+func (f fakePorts) List() []proto.Port { return f }
 
 func listing(addr string, ports ...int) []proto.Port {
 	var out []proto.Port
@@ -100,7 +99,7 @@ func readN(t *testing.T, r io.Reader, n int) string {
 
 func TestAnOwnerDialsAListedPortAndBytesRoundTripIncludingThoseSentWithTheRequest(t *testing.T) {
 	port := tcpPort(t, upstream(t, "127.0.0.1:0", echo))
-	c := start(t, portServer(fakePorts{last: listing("127.0.0.1", port)}))
+	c := start(t, portServer(fakePorts(listing("127.0.0.1", port))))
 	req := fmt.Sprintf(`{"op":"port.dial","id":"1","port":%d}`, port)
 	if _, err := c.conn.Write([]byte(req + "\nhello")); err != nil {
 		t.Fatal(err)
@@ -122,7 +121,7 @@ func TestAHalfClosedTunnelStillDeliversTheReply(t *testing.T) {
 		c.Write([]byte("got:" + string(b)))
 		c.Close()
 	}))
-	c := start(t, portServer(fakePorts{last: listing("127.0.0.1", port)}))
+	c := start(t, portServer(fakePorts(listing("127.0.0.1", port))))
 	dialPort(t, c, port)
 	wantOK(t, c)
 	c.conn.Write([]byte("ping"))
@@ -133,9 +132,9 @@ func TestAHalfClosedTunnelStillDeliversTheReply(t *testing.T) {
 	}
 }
 
-func TestAPortThatOnlyARescanFindsIsDialled(t *testing.T) {
+func TestAPortListedOnEveryIPv4AddressIsDialledOnLoopback(t *testing.T) {
 	port := tcpPort(t, upstream(t, "127.0.0.1:0", echo))
-	c := start(t, portServer(fakePorts{list: listing("0.0.0.0", port)}))
+	c := start(t, portServer(fakePorts(listing("0.0.0.0", port))))
 	dialPort(t, c, port)
 	wantOK(t, c)
 }
@@ -156,7 +155,7 @@ func TestATerminalPeerCannotDialAPort(t *testing.T) {
 
 func TestAPortNoTerminalListensOnIsUnknownEvenWhenSomethingListensThere(t *testing.T) {
 	port := tcpPort(t, upstream(t, "127.0.0.1:0", echo))
-	c := start(t, portServer(fakePorts{last: listing("127.0.0.1", port+1)}))
+	c := start(t, portServer(fakePorts(listing("127.0.0.1", port+1))))
 	dialPort(t, c, port)
 	wantError(t, c, proto.CodePortUnknown)
 	dialPort(t, c, 0)
@@ -167,7 +166,7 @@ func TestAPortNoTerminalListensOnIsUnknownEvenWhenSomethingListensThere(t *testi
 
 func TestAPortHeldOnAnotherAddressIsUnknown(t *testing.T) {
 	port := tcpPort(t, upstream(t, "127.0.0.1:0", echo))
-	c := start(t, portServer(fakePorts{last: listing("192.168.1.5", port)}))
+	c := start(t, portServer(fakePorts(listing("192.168.1.5", port))))
 	dialPort(t, c, port)
 	wantError(t, c, proto.CodePortUnknown)
 }
@@ -179,14 +178,14 @@ func TestAListedPortWithNothingListeningIsUnknown(t *testing.T) {
 	}
 	port := tcpPort(t, ln)
 	ln.Close()
-	c := start(t, portServer(fakePorts{last: listing("127.0.0.1", port)}))
+	c := start(t, portServer(fakePorts(listing("127.0.0.1", port))))
 	dialPort(t, c, port)
 	wantError(t, c, proto.CodePortUnknown)
 }
 
 func TestPocketdsOwnPortIsRefusedEvenWhenListed(t *testing.T) {
 	port := tcpPort(t, upstream(t, "127.0.0.1:0", echo))
-	listed := fakePorts{last: listing("127.0.0.1", port), list: listing("127.0.0.1", port)}
+	listed := fakePorts(listing("127.0.0.1", port))
 	c := start(t, portServer(listed, port))
 	dialPort(t, c, port)
 	wantError(t, c, proto.CodePortRefused)
@@ -194,7 +193,7 @@ func TestPocketdsOwnPortIsRefusedEvenWhenListed(t *testing.T) {
 
 func TestAServerWithoutPortsOrOwnRefusesEveryDial(t *testing.T) {
 	port := tcpPort(t, upstream(t, "127.0.0.1:0", echo))
-	listed := fakePorts{last: listing("127.0.0.1", port)}
+	listed := fakePorts(listing("127.0.0.1", port))
 	for name, s := range map[string]*Server{
 		"no ports": {Terminals: terminal.NewManager(), Own: func() []int { return nil }},
 		"no own":   {Terminals: terminal.NewManager(), Ports: listed},
@@ -209,7 +208,7 @@ func TestAServerWithoutPortsOrOwnRefusesEveryDial(t *testing.T) {
 
 func TestAPortOnlyIPv6ListensOnIsDialledOverIPv6(t *testing.T) {
 	port := tcpPort(t, upstream(t, "[::1]:0", echo))
-	c := start(t, portServer(fakePorts{last: listing("::1", port)}))
+	c := start(t, portServer(fakePorts(listing("::1", port))))
 	dialPort(t, c, port)
 	wantOK(t, c)
 	c.conn.Write([]byte("v6"))
@@ -222,7 +221,7 @@ func TestAPortListedOnIPv6IsNeverDialledOnIPv4(t *testing.T) {
 	v4 := upstream(t, "127.0.0.1:0", func(c net.Conn) { c.Write([]byte("v4")); c.Close() })
 	port := tcpPort(t, v4)
 	upstream(t, fmt.Sprintf("[::1]:%d", port), func(c net.Conn) { c.Write([]byte("v6")); c.Close() })
-	c := start(t, portServer(fakePorts{last: listing("::1", port)}))
+	c := start(t, portServer(fakePorts(listing("::1", port))))
 	dialPort(t, c, port)
 	wantOK(t, c)
 	if got := readN(t, after(c), 2); got != "v6" {
@@ -232,7 +231,7 @@ func TestAPortListedOnIPv6IsNeverDialledOnIPv4(t *testing.T) {
 
 func TestTunnelsPastTheCapAreBusyUntilOneCloses(t *testing.T) {
 	port := tcpPort(t, upstream(t, "127.0.0.1:0", echo))
-	srv := portServer(fakePorts{last: listing("127.0.0.1", port)})
+	srv := portServer(fakePorts(listing("127.0.0.1", port)))
 	path := serve(t, srv)
 	token := ownerToken(t, srv)
 	var open []*Conn
@@ -256,7 +255,7 @@ func TestAnUpstreamThatClosesClosesTheConn(t *testing.T) {
 		c.Write([]byte("bye"))
 		c.Close()
 	}))
-	c := start(t, portServer(fakePorts{last: listing("127.0.0.1", port)}))
+	c := start(t, portServer(fakePorts(listing("127.0.0.1", port))))
 	dialPort(t, c, port)
 	wantOK(t, c)
 	b, err := io.ReadAll(after(c))
@@ -272,7 +271,7 @@ func TestAnUpstreamThatResetsClosesTheConn(t *testing.T) {
 		c.(*net.TCPConn).SetLinger(0)
 		c.Close()
 	}))
-	c := start(t, portServer(fakePorts{last: listing("127.0.0.1", port)}))
+	c := start(t, portServer(fakePorts(listing("127.0.0.1", port))))
 	dialPort(t, c, port)
 	wantOK(t, c)
 	done := make(chan struct{})

@@ -36,10 +36,8 @@ func (s *Server) portDial(c *Conn, m Msg) bool {
 	if slices.Contains(s.Own(), m.Port) {
 		return fail(proto.CodePortRefused, "That port is pocketd's own")
 	}
-	at := targets(s.Ports.Last(), m.Port)
-	if len(at) == 0 {
-		at = targets(s.Ports.List(), m.Port)
-	}
+	// A fresh scan: the Monitor's last one may predate another program taking the port a Terminal let go.
+	at := targets(s.Ports.List(), m.Port)
 	if len(at) == 0 {
 		return fail(proto.CodePortUnknown, "Nothing a Terminal started listens on that port")
 	}
