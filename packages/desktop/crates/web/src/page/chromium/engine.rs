@@ -2,12 +2,17 @@
 //! `external_message_pump`), and the subprocesses it runs this same binary as.
 
 use cef::*;
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 static PROFILE: OnceLock<PathBuf> = OnceLock::new();
+/// The profile Chromium started on; a host's pages keep theirs inside it, as Chromium requires.
+static ROOT: OnceLock<PathBuf> = OnceLock::new();
+/// How long a host's new profile may take to set up before its page fails.
+const PROFILE_SETUP: Duration = Duration::from_secs(5);
 static GPU: OnceLock<fn() -> Option<Gpu>> = OnceLock::new();
 
 /// The app's GPU device and queue, which pages hand their frames to as textures.
@@ -23,6 +28,10 @@ thread_local! {
     pub(super) static PAGES: Cell<usize> = const { Cell::new(0) };
     /// Set once a frame failed to import, so pages since draw through memory.
     pub(super) static NO_TEXTURES: Cell<bool> = const { Cell::new(false) };
+    /// Each host's profile, made by its first page.
+    static CONTEXTS: RefCell<HashMap<String, RequestContext>> = RefCell::default();
+    /// Each host's SOCKS port here, as last given to `set_reach`.
+    static PORTS: RefCell<HashMap<String, u16>> = RefCell::default();
 }
 
 /// The prefix of a console message that is a post to `window.ipc`, which [`SCRIPT`] defines.
@@ -183,6 +192,7 @@ fn initialize_here() -> bool {
         .cloned()
         .unwrap_or_else(|| std::env::temp_dir().join(format!("zoes-browser-{}", std::process::id())));
     let _ = std::fs::create_dir_all(&profile);
+    let _ = ROOT.set(profile.clone());
     let path = |p: &Path| CefString::from(p.to_string_lossy().as_ref());
     let settings = Settings {
         no_sandbox: 1,
@@ -200,6 +210,70 @@ fn initialize_here() -> bool {
     let args = args::Args::new();
     let mut app = ZoesApp::new();
     initialize(Some(args.as_main_args()), Some(&settings), Some(&mut app), std::ptr::null_mut()) == 1
+}
+
+/// The profile of `reach`'s host, sending its loopback through the host's SOCKS port. An error, never this machine's
+/// profile, if Chromium won't take the proxy: the page would load this machine's `localhost` with the host's cookies.
+pub(super) fn context(reach: &crate::Reach) -> Result<RequestContext, String> {
+    if let Some(context) = CONTEXTS.with_borrow(|all| all.get(&reach.host).cloned()) {
+        return Ok(context);
+    }
+    let socks = PORTS.with_borrow(|all| all.get(&reach.host).copied());
+    let root = ROOT.get().ok_or("Chromium didn't start")?;
+    let dir = root.join(crate::reach::profile_dir(&reach.host));
+    let settings = RequestContextSettings { cache_path: dir.to_string_lossy().as_ref().into(), persist_session_cookies: 1, ..Default::default() };
+    let context = request_context_create_context(Some(&settings), None).ok_or("Chromium didn't make the host's profile")?;
+    // A new profile takes its preferences only once Chromium has set it up, which runs on this loop.
+    let deadline = Instant::now() + PROFILE_SETUP;
+    while let Err(e) = proxy(&context, socks) {
+        if Instant::now() > deadline {
+            return Err(e);
+        }
+        do_message_loop_work();
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    CONTEXTS.with_borrow_mut(|all| all.insert(reach.host.clone(), context.clone()));
+    Ok(context)
+}
+
+/// Points the open pages of `host` at its new SOCKS port, or at none.
+pub fn set_reach(host: &str, socks: Option<u16>) {
+    PORTS.with_borrow_mut(|all| match socks {
+        Some(port) => all.insert(host.to_string(), port),
+        None => all.remove(host),
+    });
+    if let Some(context) = CONTEXTS.with_borrow(|all| all.get(host).cloned())
+        && let Err(e) = proxy(&context, socks)
+    {
+        eprintln!("chromium: {e}");
+    }
+}
+
+fn proxy(context: &RequestContext, socks: Option<u16>) -> Result<(), String> {
+    let failed = || "Chromium didn't take the host's proxy".to_string();
+    let rules = dictionary_value_create().ok_or_else(failed)?;
+    rules.set_string(Some(&"mode".into()), Some(&"fixed_servers".into()));
+    rules.set_string(Some(&"server".into()), Some(&crate::reach::proxy_server(socks).as_str().into()));
+    rules.set_string(Some(&"bypass_list".into()), Some(&crate::reach::BYPASS.into()));
+    let value = value_create().ok_or_else(failed)?;
+    value.set_dictionary(Some(&mut rules.clone()));
+    let name = CefString::from("proxy");
+    // cef's `set_preference` passes a null error for an empty `CefString`, which CEF refuses without trying.
+    // SAFETY: on the UI thread, as CEF requires; the call takes the reference added to `value`, and fills `error`,
+    // which is freed below.
+    unsafe {
+        let manager = ImplRequestContext::get_raw(context).cast::<sys::_cef_preference_manager_t>();
+        let set = (*manager).set_preference.ok_or_else(failed)?;
+        value.add_ref();
+        let mut error: sys::cef_string_t = std::mem::zeroed();
+        let ok = set(manager, cef::rc::ConvertParam::into_raw(&name), ImplValue::get_raw(&value), &mut error) == 1;
+        let said = if error.str_.is_null() { String::new() } else { String::from_utf16_lossy(std::slice::from_raw_parts(error.str_, error.length)) };
+        sys::cef_string_utf16_clear(&mut error);
+        if !ok {
+            return Err(if said.is_empty() { failed() } else { format!("Chromium didn't take the host's proxy ({said})") });
+        }
+    }
+    Ok(())
 }
 
 /// Whether another process on this machine, still running, holds Chromium's lock on the profile in `dir`.

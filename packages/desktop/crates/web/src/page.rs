@@ -17,7 +17,7 @@ mod linux;
 mod macos;
 
 #[cfg(all(target_os = "linux", feature = "cef"))]
-pub use chromium::{Gpu, Page, Parent, Texture, pump, set_gpu, set_profile, set_waker, subprocess};
+pub use chromium::{Gpu, Page, Parent, Texture, pump, set_gpu, set_profile, set_reach, set_waker, subprocess};
 #[cfg(all(target_os = "linux", not(feature = "cef")))]
 pub use linux::{Page, Parent};
 
@@ -145,8 +145,12 @@ impl HasWindowHandle for Parent {
 
 #[cfg(not(target_os = "linux"))]
 impl Page {
-    /// `sink` runs on the main thread, from inside WebKit's callbacks.
-    pub fn new(url: &str, parent: &impl HasWindowHandle, sink: impl Fn(Event) + 'static) -> wry::Result<Self> {
+    /// `sink` runs on the main thread, from inside WebKit's callbacks. A host's `reach` fails: WebKit sends no
+    /// loopback through a proxy (see [`crate::REACHES_HOSTS`]).
+    pub fn new(url: &str, parent: &impl HasWindowHandle, reach: Option<&crate::Reach>, sink: impl Fn(Event) + 'static) -> wry::Result<Self> {
+        if reach.is_some() {
+            return Err(wry::Error::Io(std::io::Error::new(std::io::ErrorKind::Unsupported, "pages here can't reach another machine's localhost")));
+        }
         let sink = Rc::new(sink);
         let [ipc, loads, titles, opens, links] = [(); 5].map(|_| sink.clone());
         let parked = Rect { x: PARKED, y: PARKED, width: 800., height: 600. };

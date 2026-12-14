@@ -93,6 +93,8 @@ pub(crate) fn on_status(info: &HostInfo, online: bool, opened_with: Option<&Opti
 pub(crate) struct Hosts {
     pub list: Vec<Host>,
     pub links: Links,
+    /// Each host's SOCKS port here, which its pages' `localhost` goes through.
+    pub previews: HashMap<String, u16>,
 }
 
 #[derive(Debug, PartialEq)]
@@ -114,6 +116,13 @@ impl Hosts {
     /// Takes one host added or changed.
     fn update(&mut self, entry: Entry) -> Option<Turn> {
         let host = Host::from(&entry);
+        let was = match entry.preview {
+            Some(port) => self.previews.insert(entry.id.clone(), port),
+            None => self.previews.remove(&entry.id),
+        };
+        if was != entry.preview {
+            web::set_reach(&entry.id, entry.preview);
+        }
         match self.list.iter_mut().find(|h| h.id == host.id) {
             Some(shown) => *shown = host,
             None => {
@@ -132,6 +141,9 @@ impl Hosts {
 
     fn forget(&mut self, id: &str) {
         self.list.retain(|h| h.id != id);
+        if self.previews.remove(id).is_some() {
+            web::set_reach(id, None);
+        }
         self.links.remove(id);
     }
 }
@@ -1016,7 +1028,7 @@ mod tests {
     }
 
     fn entry(id: &str, link: Link) -> Entry {
-        Entry { id: id.into(), name: id.into(), target: Target::alias(id), windows: false, boat: None, socket: format!("/h/{id}.sock"), link }
+        Entry { id: id.into(), name: id.into(), target: Target::alias(id), windows: false, boat: None, socket: format!("/h/{id}.sock"), link, preview: None }
     }
 
     fn online() -> Link {
@@ -1036,6 +1048,18 @@ mod tests {
         assert!(!just_installed(true, &list(true, &[agents::hosts::Progress::Done])), "an update");
         assert!(!just_installed(true, &list(false, &[agents::hosts::Progress::Running])), "pocketd already ran");
         assert!(!just_installed(true, &list(false, &[agents::hosts::Progress::Error("no sshd".into())])));
+    }
+
+    #[test]
+    fn a_hosts_preview_port_is_kept_only_while_pocketd_reports_it() {
+        let mut hosts = Hosts::default();
+        hosts.update(Entry { preview: Some(41234), ..entry("devbox", online()) });
+        assert_eq!(hosts.previews.get("devbox"), Some(&41234));
+        hosts.update(entry("devbox", Link::Retrying(Failure::NotRunning)));
+        assert_eq!(hosts.previews.get("devbox"), None);
+        hosts.update(Entry { preview: Some(41235), ..entry("devbox", online()) });
+        hosts.replace(Vec::new());
+        assert!(hosts.previews.is_empty());
     }
 
     #[test]

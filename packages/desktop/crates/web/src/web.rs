@@ -8,6 +8,7 @@ mod link;
 mod offscreen;
 mod page;
 mod pick;
+mod reach;
 
 pub use address::{file_url, host, resolve};
 pub use ask::{Dialog, Download, Files, Menu, Reply, download_name, free_path};
@@ -16,8 +17,9 @@ pub use link::link_at;
 pub use offscreen::{Button, Cursor, Frame, Input, Mods};
 pub use page::{Edit, Event, Page, Parent, Rect};
 #[cfg(all(target_os = "linux", feature = "cef"))]
-pub use page::{Gpu, Texture, pump, set_gpu, set_profile, set_waker, subprocess};
+pub use page::{Gpu, Texture, pump, set_gpu, set_profile, set_reach, set_waker, subprocess};
 pub use pick::Element;
+pub use reach::{REACHES_HOSTS, Reach};
 
 /// Whether pages open inside the app here. Linux has them only in Chromium (the `cef` feature); without it, its links
 /// go to the system browser.
@@ -38,9 +40,11 @@ mod no_engine {
 
     pub fn set_waker(_: impl Fn() + Send + Sync + 'static) {}
 
+    pub fn set_reach(_: &str, _: Option<u16>) {}
+
     pub fn pump() -> std::time::Duration {
         std::time::Duration::from_secs(3600)
     }
 }
 #[cfg(not(all(target_os = "linux", feature = "cef")))]
-pub use no_engine::{pump, set_profile, set_waker, subprocess};
+pub use no_engine::{pump, set_profile, set_reach, set_waker, subprocess};

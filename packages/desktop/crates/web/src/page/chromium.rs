@@ -22,7 +22,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Instant;
 
-pub use engine::{Gpu, pump, set_gpu, set_profile, set_waker, subprocess};
+pub use engine::{Gpu, pump, set_gpu, set_profile, set_reach, set_waker, subprocess};
 
 /// No range: an input method's text goes where the caret is. CEF reads a null range as the empty one at 0.
 const NO_RANGE: cef::Range = cef::Range { from: u32::MAX, to: u32::MAX };
@@ -125,23 +125,26 @@ pub struct Page {
     /// Replaced, at the same address, if its frames fail to reach the GPU.
     browser: RefCell<Browser>,
     shared: Rc<Shared>,
+    /// A host's profile, for a page whose `localhost` is that host's; none for this machine's.
+    context: Option<cef::RequestContext>,
 }
 
 /// Opens `url` in a browser whose frames go to `shared`, as textures if the app's GPU takes them.
-fn open(url: &str, shared: &Rc<Shared>) -> Result<Browser, Error> {
+fn open(url: &str, shared: &Rc<Shared>, context: Option<&cef::RequestContext>) -> Result<Browser, Error> {
     let gpu = engine::gpu();
     let window = WindowInfo { windowless_rendering_enabled: 1, shared_texture_enabled: gpu.is_some() as _, ..Default::default() };
     *shared.gpu.borrow_mut() = gpu;
     let settings = BrowserSettings { windowless_frame_rate: 60, ..Default::default() };
     let mut client = handlers::client(shared.clone());
-    cef::browser_host_create_browser_sync(Some(&window), Some(&mut client), Some(&url.into()), Some(&settings), None, None)
+    cef::browser_host_create_browser_sync(Some(&window), Some(&mut client), Some(&url.into()), Some(&settings), None, context.cloned().as_mut())
         .ok_or_else(|| Error("Chromium didn't open the page".into()))
 }
 
 impl Page {
-    /// `sink` runs on the main thread, from inside [`pump`].
-    pub fn new<P: ?Sized>(url: &str, _parent: &P, sink: impl Fn(Event) + 'static) -> Result<Self, Error> {
+    /// `sink` runs on the main thread, from inside [`pump`]. Given `reach`, the page's `localhost` is that host's.
+    pub fn new<P: ?Sized>(url: &str, _parent: &P, reach: Option<&crate::Reach>, sink: impl Fn(Event) + 'static) -> Result<Self, Error> {
         engine::start().map_err(Error)?;
+        let context = reach.map(engine::context).transpose().map_err(Error)?;
         let shared = Rc::new(Shared {
             sink: Box::new(sink),
             size: Cell::new((800., 600.)),
@@ -164,9 +167,9 @@ impl Page {
             saving: RefCell::default(),
             touched: Cell::new(None),
         });
-        let browser = open(url, &shared)?;
+        let browser = open(url, &shared, context.as_ref())?;
         engine::PAGES.set(engine::PAGES.get() + 1);
-        Ok(Self { browser: RefCell::new(browser), shared })
+        Ok(Self { browser: RefCell::new(browser), shared, context })
     }
 
     fn browser(&self) -> Browser {
@@ -202,7 +205,7 @@ impl Page {
         }
         self.shared.texture.take();
         self.shared.popup_texture.take();
-        match open(&url, &self.shared) {
+        match open(&url, &self.shared, self.context.as_ref()) {
             Ok(browser) => *self.browser.borrow_mut() = browser,
             Err(e) => eprintln!("chromium: {e}"),
         }
