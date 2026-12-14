@@ -1,7 +1,8 @@
+use super::files::Files;
 use super::markdown::Press;
 use super::pages::Embeds;
 use super::transcript::{View, ViewEvent};
-use crate::lightbox::{Gallery, Lightbox, Loaded, Picture, sizes_of};
+use crate::lightbox::{Gallery, Lightbox, Loaded, Picture, size_of};
 use gpui_kit::base::text::{MarkdownNode, MarkdownParseContext, MarkdownPlugin, markdown_ast};
 use gpui_kit::*;
 use std::cell::RefCell;
@@ -18,23 +19,23 @@ pub(crate) type Drawn = Rc<RefCell<HashMap<(SharedString, usize), Bounds<Pixels>
 #[derive(Default)]
 pub(crate) struct Images {
     pub(crate) lightbox: Option<Lightbox>,
-    /// Each previewed file's size in pixels, `None` once it can't be read.
-    sizes: HashMap<PathBuf, Option<(f32, f32)>>,
+    /// Each previewed picture, by its key.
+    opened: HashMap<String, Loaded>,
     pub(crate) drawn: Drawn,
 }
 
-/// Opens a chat's images and pages; `local` says whether its files are on this machine.
+/// Opens a chat's images and pages.
 #[derive(Clone)]
 pub(crate) struct Opener {
     view: WeakEntity<View>,
     drawn: Drawn,
     pub(crate) embeds: Embeds,
-    pub(crate) local: bool,
+    pub(crate) files: Files,
 }
 
 impl Opener {
-    pub(crate) fn new(cx: &Context<View>, drawn: Drawn, embeds: Embeds, local: bool) -> Self {
-        Self { view: cx.weak_entity(), drawn, embeds, local }
+    pub(crate) fn new(cx: &Context<View>, drawn: Drawn, embeds: Embeds, files: Files) -> Self {
+        Self { view: cx.weak_entity(), drawn, embeds, files }
     }
 
     pub(crate) fn view(&self) -> WeakEntity<View> {
@@ -63,8 +64,8 @@ fn opens(id: SharedString, child: impl IntoElement, open: impl Fn(&mut Window, &
     })
 }
 
-pub(crate) fn pictures(paths: &[PathBuf]) -> Vec<Picture> {
-    paths.iter().map(|p| Picture { alt: String::new(), url: p.to_string_lossy().into_owned() }).collect()
+pub(crate) fn pictures(keys: &[String]) -> Vec<Picture> {
+    keys.iter().map(|key| Picture { alt: String::new(), url: key.clone() }).collect()
 }
 
 /// The file an image in a reply points at: an absolute path, a `file:` URL, or a path under `cwd`; a web address is none.
@@ -76,18 +77,20 @@ pub(crate) fn local_image(url: &str, cwd: &Path) -> Option<PathBuf> {
 
 /// A reply's paragraph holding only images of files, drawn by [`ReplyImages`] so each opens the preview; any other image draws as TextView draws it.
 pub(crate) struct ReplyImages {
+    /// The chat's folder, as a path on the machine holding it.
     pub(crate) cwd: PathBuf,
+    pub(crate) files: Files,
     pub(crate) group: SharedString,
     pub(crate) view: WeakEntity<View>,
 }
 
 /// The pictures of a paragraph holding only images of files, or none.
-fn reply_pictures(node: &markdown_ast::Node, cwd: &Path) -> Option<Vec<Picture>> {
+fn reply_pictures(node: &markdown_ast::Node, cwd: &Path, files: &Files) -> Option<Vec<Picture>> {
     let markdown_ast::Node::Paragraph(p) = node else { return None };
     let mut pictures = Vec::new();
     for child in &p.children {
         match child {
-            markdown_ast::Node::Image(i) => pictures.push(Picture { alt: i.alt.clone(), url: local_image(&i.url, cwd)?.to_string_lossy().into_owned() }),
+            markdown_ast::Node::Image(i) => pictures.push(Picture { alt: i.alt.clone(), url: files.key(&local_image(&i.url, cwd)?.to_string_lossy()) }),
             markdown_ast::Node::Text(t) if t.value.trim().is_empty() => {}
             markdown_ast::Node::Break(_) => {}
             _ => return None,
@@ -108,7 +111,7 @@ impl MarkdownPlugin for ReplyImages {
     }
 
     fn parse(&self, node: &markdown_ast::Node, cx: &MarkdownParseContext<'_>) -> Option<MarkdownNode> {
-        let pictures = reply_pictures(node, &self.cwd)?;
+        let pictures = reply_pictures(node, &self.cwd, &self.files)?;
         Some(MarkdownNode::new("reply-images", pictures).markdown(cx.node_source(node).unwrap_or_default().to_string()))
     }
 
@@ -118,7 +121,7 @@ impl MarkdownPlugin for ReplyImages {
         let group = SharedString::from(format!("{}:{}", self.group, pictures.first().map_or("", |p| p.url.as_str())));
         let images = pictures.iter().enumerate().map(|(at, p)| {
             let (view, all, key) = (self.view.clone(), pictures.clone(), (group.clone(), at));
-            let image = img(PathBuf::from(&p.url)).max_w(relative(1.)).max_h(px(REPLY_IMAGE_MAX_H)).rounded(px(8.)).object_fit(ObjectFit::Contain);
+            let image = img(self.files.source(&p.url)).max_w(relative(1.)).max_h(px(REPLY_IMAGE_MAX_H)).rounded(px(8.)).object_fit(ObjectFit::Contain);
             // Where the image was drawn, for the preview to grow out of it and shrink back into it.
             let probe = {
                 let view = view.clone();
@@ -149,12 +152,7 @@ impl Gallery for View {
     }
 
     fn image(&self, picture: &Picture, _: &App) -> Loaded {
-        let path = PathBuf::from(&picture.url);
-        match self.images.sizes.get(&path) {
-            Some(Some(size)) => Loaded::Ready(path, *size),
-            Some(None) => Loaded::Failed,
-            None => Loaded::Waiting,
-        }
+        self.images.opened.get(&picture.url).cloned().unwrap_or(Loaded::Waiting)
     }
 
     fn thumb(&self, group: &SharedString, at: usize) -> Option<Bounds<Pixels>> {
@@ -169,17 +167,23 @@ impl Gallery for View {
 }
 
 impl View {
-    /// Previews `pictures` from picture `at`, reading the sizes of those not read yet off the UI thread.
+    /// Previews `pictures` from picture `at`, opening those not read yet off the UI thread.
     pub(crate) fn open_pictures(&mut self, group: SharedString, pictures: Vec<Picture>, at: usize, window: &mut Window, cx: &mut Context<Self>) {
-        let unread: Vec<PathBuf> = pictures.iter().map(|p| PathBuf::from(&p.url)).filter(|p| !self.images.sizes.contains_key(p)).collect();
+        let unread: Vec<String> =
+            pictures.iter().map(|p| p.url.clone()).filter(|key| !matches!(self.images.opened.get(key), Some(Loaded::Ready(..)))).collect();
         self.open_lightbox(group, pictures, at, window, cx);
         if unread.is_empty() {
             return;
         }
+        let files = self.files();
         cx.spawn(async move |this, cx| {
-            let sizes = cx.background_spawn(async move { sizes_of(unread) }).await;
+            let open = move |key: String| {
+                let opened = files.open(&key).and_then(|path| size_of(&path).map(|size| Loaded::Ready(path, size)));
+                (key, opened.unwrap_or(Loaded::Failed))
+            };
+            let opened: Vec<_> = cx.background_spawn(async move { unread.into_iter().map(open).collect() }).await;
             this.update(cx, |v, cx| {
-                v.images.sizes.extend(sizes);
+                v.images.opened.extend(opened);
                 cx.notify();
             })
             .ok();
@@ -190,7 +194,7 @@ impl View {
 
 #[cfg(test)]
 mod tests {
-    use super::{local_image, reply_pictures};
+    use super::{Files, local_image, reply_pictures};
     use gpui_kit::base::text::markdown_ast::{Image, Node, Paragraph, Text};
     use std::path::{Path, PathBuf};
 
@@ -222,10 +226,18 @@ mod tests {
     #[test]
     fn a_paragraph_of_only_file_images_becomes_pictures_and_any_words_or_web_image_keep_it_text() {
         let cwd = Path::new("/r");
-        let urls = |n: &Node| reply_pictures(n, cwd).map(|ps| ps.into_iter().map(|p| p.url).collect::<Vec<_>>());
+        let files = Files::of("/r", PathBuf::new());
+        let urls = |n: &Node| reply_pictures(n, cwd, &files).map(|ps| ps.into_iter().map(|p| p.url).collect::<Vec<_>>());
         assert_eq!(urls(&paragraph(vec![image("a.png"), text(" "), image("/b.jpg")])), Some(vec!["/r/a.png".into(), "/b.jpg".into()]));
         assert_eq!(urls(&paragraph(vec![text("see "), image("a.png")])), None);
         assert_eq!(urls(&paragraph(vec![image("a.png"), image("https://x.dev/b.png")])), None);
         assert_eq!(urls(&paragraph(vec![text(" ")])), None);
+    }
+
+    #[test]
+    fn a_reply_from_a_host_shows_the_hosts_images() {
+        let files = Files::of("//devbox/r", PathBuf::new());
+        let shown = reply_pictures(&paragraph(vec![image("shots/a.png"), image("/tmp/b.png")]), Path::new("/r"), &files).unwrap();
+        assert_eq!(shown.into_iter().map(|p| p.url).collect::<Vec<_>>(), ["//devbox/r/shots/a.png", "//devbox/tmp/b.png"]);
     }
 }

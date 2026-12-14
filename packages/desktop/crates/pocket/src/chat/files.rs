@@ -1,0 +1,155 @@
+use crate::composer::save_private;
+use crate::fs::fs_for;
+use gpui_kit::*;
+use std::future::Future;
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::io::{self, ErrorKind};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
+
+const RETRY: Duration = Duration::from_secs(5);
+
+/// Where a chat's files are: on this machine, or on `host`, whose images are copied into `copies` to draw.
+#[derive(Clone)]
+pub(crate) struct Files {
+    host: Option<String>,
+    copies: PathBuf,
+}
+
+impl Files {
+    pub(crate) fn of(cwd: &str, copies: PathBuf) -> Self {
+        Self { host: hosts::split(cwd).0.map(str::to_string), copies }
+    }
+
+    pub(crate) fn local(&self) -> bool {
+        self.host.is_none()
+    }
+
+    /// The desktop's key for `path` as the chat's agent names it.
+    pub(crate) fn key(&self, path: &str) -> String {
+        match &self.host {
+            Some(host) => hosts::place(host, path),
+            None => path.to_string(),
+        }
+    }
+
+    /// What draws the image at `key`; a host's draws once it is copied here.
+    pub(crate) fn source(&self, key: &str) -> ImageSource {
+        if hosts::split(key).0.is_none() {
+            return PathBuf::from(key).into();
+        }
+        let from = (key.to_string(), self.copies.clone());
+        ImageSource::from(move |window: &mut Window, cx: &mut App| match window.use_asset::<HostImage>(&from, cx)? {
+            Some(copy) => window.use_asset::<ImgResourceLoader>(&Resource::from(copy), cx),
+            None => Some(Err(ImageCacheError::Asset("the host's image can't be read".into()))),
+        })
+    }
+
+    /// The file here that holds the image at `key`, copied from its host if it isn't yet. Call it off the UI thread.
+    pub(crate) fn open(&self, key: &str) -> Option<PathBuf> {
+        if hosts::split(key).0.is_none() {
+            return Some(key.into());
+        }
+        let copy = copy_path(key, &self.copies);
+        if copy.is_file() { Some(copy) } else { save(key, &self.copies).ok() }
+    }
+}
+
+/// A host's image as its copy here; `None` when the host has no such image or it is too big to send.
+enum HostImage {}
+
+impl Asset for HostImage {
+    type Source = (String, PathBuf);
+    type Output = Option<PathBuf>;
+
+    fn load((key, copies): Self::Source, cx: &mut App) -> impl Future<Output = Self::Output> + Send + 'static {
+        let executor = cx.background_executor().clone();
+        async move {
+            // The result is kept for good, so a lost link is waited out rather than returned.
+            loop {
+                match save(&key, &copies) {
+                    Err(e) if unreachable(e.kind()) => executor.timer(RETRY).await,
+                    saved => return saved.ok(),
+                }
+            }
+        }
+    }
+}
+
+fn unreachable(kind: ErrorKind) -> bool {
+    use ErrorKind::*;
+    matches!(kind, NotConnected | TimedOut | ConnectionAborted | ConnectionRefused | ConnectionReset | BrokenPipe)
+}
+
+/// Named by a hash of `key`, keeping the extension its format is read from.
+fn copy_path(key: &str, copies: &Path) -> PathBuf {
+    let mut hash = DefaultHasher::new();
+    key.hash(&mut hash);
+    let ext = Path::new(key).extension().unwrap_or_default();
+    copies.join(format!("{:016x}", hash.finish())).with_extension(ext)
+}
+
+fn save(key: &str, copies: &Path) -> io::Result<PathBuf> {
+    // A host answers with at most `MAX_READ` bytes, so a bigger image would be saved cut off.
+    let bytes = fs_for(key).read(Path::new(key), |len| len <= git::MAX_READ as u64)?.ok_or(ErrorKind::FileTooLarge)?;
+    keep(key, &bytes, copies)
+}
+
+fn keep(key: &str, bytes: &[u8], copies: &Path) -> io::Result<PathBuf> {
+    let copy = copy_path(key, copies);
+    // The chat and the preview may copy the same image at once, each into its own part.
+    static PARTS: AtomicUsize = AtomicUsize::new(0);
+    let part = copy.with_extension(format!("{}.part", PARTS.fetch_add(1, Ordering::Relaxed)));
+    save_private(bytes, &part)?;
+    std::fs::rename(&part, &copy)?;
+    Ok(copy)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Files, copy_path, keep, save, unreachable};
+    use std::path::Path;
+
+    #[test]
+    fn a_hosts_image_is_never_taken_for_the_file_at_the_same_path_here() {
+        let (here, there) = (Files::of("/r", "/copies".into()), Files::of("//devbox/r", "/copies".into()));
+        assert_eq!((here.key("/tmp/a.png"), here.local()), ("/tmp/a.png".into(), true));
+        assert_eq!((there.key("/tmp/a.png"), there.local()), ("//devbox/tmp/a.png".into(), false));
+        assert_eq!(Files::of("//pc/C:/r", "/copies".into()).key(r"C:\shots\a.png"), "//pc/C:/shots/a.png");
+    }
+
+    #[test]
+    fn a_copy_keeps_its_extension_and_two_hosts_same_path_get_two_copies() {
+        let dir = Path::new("/copies");
+        let copy = copy_path("//devbox/tmp/a.png", dir);
+        assert!(copy.starts_with(dir) && copy.extension().unwrap() == "png");
+        assert_ne!(copy, copy_path("//studio/tmp/a.png", dir));
+    }
+
+    #[test]
+    fn a_copy_is_kept_where_only_its_owner_reads_and_a_new_one_replaces_it() {
+        let dir = std::env::temp_dir().join(format!("host-image-kept-{}", std::process::id()));
+        let key = "//devbox/tmp/a.png";
+        keep(key, b"old", &dir).unwrap();
+        let copy = keep(key, b"new", &dir).unwrap();
+        assert_eq!(Files::of("//devbox/r", dir.clone()).open(key), Some(copy.clone()));
+        assert_eq!(std::fs::read(copy).unwrap(), b"new");
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1, "no part is left behind");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(std::fs::metadata(&dir).unwrap().permissions().mode() & 0o777, 0o700);
+        }
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn an_image_on_a_host_out_of_reach_waits_and_leaves_no_copy() {
+        let dir = std::env::temp_dir().join(format!("host-images-{}", std::process::id()));
+        let lost = save("//nowhere/tmp/a.png", &dir).unwrap_err();
+        assert!(unreachable(lost.kind()));
+        assert!(!unreachable(std::io::ErrorKind::NotFound), "a file that isn't there is given up on");
+        assert!(!dir.exists());
+    }
+}
