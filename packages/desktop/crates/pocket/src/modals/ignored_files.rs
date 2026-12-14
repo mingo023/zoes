@@ -88,6 +88,7 @@ pub(crate) fn field<V: 'static>(picks: &Picks, on: impl Fn(&mut V, Option<String
             .on_click(cx.listener(move |v, _: &ClickEvent, _, cx| on(v, Some(path.clone()), cx)))
     });
     div()
+        .min_h_0()
         .flex()
         .flex_col()
         .gap(px(7.))
@@ -100,7 +101,7 @@ pub(crate) fn field<V: 'static>(picks: &Picks, on: impl Fn(&mut V, Option<String
                 .child(div().text_size(px(12.)).text_color(TEXT_4).child(format!("{ticked} of {}", picks.files.len())))
                 .child(div().text_size(px(12.)).child(all)),
         )
-        .child(div().rounded(px(10.)).border_1().border_color(SEPARATOR).overflow_hidden().children(rows))
+        .child(div().id("ignored-files").min_h_0().rounded(px(10.)).border_1().border_color(SEPARATOR).overflow_y_scroll().children(rows))
         .child(
             div()
                 .text_size(px(12.))
