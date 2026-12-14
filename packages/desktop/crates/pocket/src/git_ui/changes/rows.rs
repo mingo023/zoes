@@ -163,15 +163,16 @@ impl Changes {
                         d.children(folder_of(&f.path).map(|dir| div().min_w_0().truncate().text_size(px(12.)).text_color(TEXT_4).child(dir.to_string())))
                     }),
             )
-            // Collapsed to no width until hovered; the id lets a group hover change layout. Layout learns of hover only on mouse moves, so opacity, read at paint, decides visibility.
+            // No width until hovered; the id lets a group hover change layout. Layout learns of hover only on mouse moves, so after a scroll
+            // or a click that moves rows it can be stale: the buttons overflow left over the name rather than clip, staying clickable, and opacity, read at paint, decides whether they show.
             .child(
                 div()
                     .id(id("actions"))
                     .flex()
                     .flex_none()
+                    .justify_end()
                     .gap(px(2.))
                     .w_0()
-                    .overflow_hidden()
                     .opacity(0.)
                     .group_hover(ROW_GROUP, |st| st.w_auto().opacity(1.))
                     .children(actions),
