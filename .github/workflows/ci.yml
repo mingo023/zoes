@@ -42,11 +42,27 @@ jobs:
           echo "desktop=$(touched '^(packages/desktop|packages/pocketd/internal/proto/testdata|\.ui-review/fixture)/')" >> "$GITHUB_OUTPUT"
           echo "cloud=$(touched '^(packages/cloud/|(tsconfig\.base\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|\.github/workflows/deploy-cloud\.yml)$)')" >> "$GITHUB_OUTPUT"
 
+  # The required check: go-mac's parts all passed, or none ran.
   go:
+    needs: go-mac
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: test "$RESULT" = success -o "$RESULT" = skipped
+        env:
+          RESULT: ${{ needs.go-mac.result }}
+
+  # e2e alone takes most of the time, so its tests are split over jobs.
+  go-mac:
     needs: changes
     if: needs.changes.outputs.go == 'true'
     runs-on: macos-15
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [unit, 0, 1, 2]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -71,20 +87,22 @@ jobs:
         run: scripts/build-ghostty.sh
 
       - name: Format
+        if: matrix.shard == 'unit'
         working-directory: packages/pocketd
         run: test -z "$(gofmt -l . | tee /dev/stderr)"
 
       - name: Vet
+        if: matrix.shard == 'unit'
         working-directory: packages/pocketd
         run: go vet ./...
 
       - name: Staticcheck
+        if: matrix.shard == 'unit'
         working-directory: packages/pocketd
         run: go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
 
       - name: Test
-        working-directory: packages/pocketd
-        run: go test -timeout 20m ./...
+        run: scripts/go-test-shard.sh ${{ matrix.shard }} 3
 
   # Same runner as the Linux release in release-desktop.yml.
   go-linux:
@@ -92,6 +110,10 @@ jobs:
     if: needs.changes.outputs.go == 'true'
     runs-on: ubuntu-22.04
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [unit, 0, 1, 2]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -115,16 +137,17 @@ jobs:
         run: scripts/build-ghostty.sh linux-amd64
 
       - name: Vet
+        if: matrix.shard == 'unit'
         working-directory: packages/pocketd
         run: go vet ./...
 
       - name: Staticcheck
+        if: matrix.shard == 'unit'
         working-directory: packages/pocketd
         run: go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
 
       - name: Test
-        working-directory: packages/pocketd
-        run: go test -timeout 20m ./...
+        run: scripts/go-test-shard.sh ${{ matrix.shard }} 3
 
   pushrelay:
     needs: changes
