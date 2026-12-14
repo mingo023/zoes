@@ -118,7 +118,11 @@ fn tag(s: &str) -> Option<(usize, bool)> {
     let name = &inner[..inner.find(|c: char| !c.is_ascii_alphanumeric()).unwrap_or(inner.len())];
     let rest = &inner[name.len()..];
     let name = name.to_ascii_lowercase();
-    (TAGS.contains(&name.as_str()) && (rest.is_empty() || rest.starts_with([' ', '/', '\n']))).then_some((end, name == "br"))
+    let attributes = rest.trim().trim_end_matches('/');
+    let shaped = rest.is_empty()
+        || rest.starts_with('/')
+        || (rest.starts_with([' ', '\n']) && (attributes.is_empty() || attributes.contains('=') || attributes == "open"));
+    (TAGS.contains(&name.as_str()) && shaped).then_some((end, name == "br"))
 }
 
 /// `s` without HTML comments and the tags in [`TAGS`], `<br>` as a new line and entities decoded; inline code keeps what it holds.
@@ -170,7 +174,7 @@ fn cells(line: &str) -> Vec<&str> {
 
 /// Whether `line` is the `|---|:--:|` row under a table's header.
 fn table_rule(line: &str) -> bool {
-    line.contains('-') && cells(line).iter().all(|c| !c.is_empty() && c.contains('-') && c.chars().all(|ch| matches!(ch, '-' | ':' | ' ')))
+    line.contains('|') && cells(line).iter().all(|c| !c.is_empty() && c.contains('-') && c.chars().all(|ch| matches!(ch, '-' | ':' | ' ')))
 }
 
 /// A cell's text: images and tags gone, `<br>` as a new line.
@@ -179,9 +183,9 @@ fn cell(s: &str) -> String {
     lines.join("\n").replace("\\|", "|")
 }
 
-/// The line holding the `</details>` that closes the one opened on `lines[from]`, minding nested folds and code fences.
+/// The line holding the `</details>` that closes the one opened on `lines[from]`, minding nested folds, code fences and HTML comments.
 fn details_end(lines: &[&str], from: usize) -> usize {
-    let (mut depth, mut fence) = (0, false);
+    let (mut depth, mut fence, mut comment) = (0, false, false);
     for (k, l) in lines.iter().enumerate().skip(from) {
         let t = l.trim();
         if t.starts_with("```") {
@@ -190,7 +194,23 @@ fn details_end(lines: &[&str], from: usize) -> usize {
         if fence {
             continue;
         }
-        let lower: String = t.to_ascii_lowercase().split('`').step_by(2).collect();
+        let mut said = String::new();
+        let mut rest = t;
+        while !rest.is_empty() {
+            let (mark, inside) = if comment { ("-->", true) } else { ("<!--", false) };
+            let Some(at) = rest.find(mark) else {
+                if !inside {
+                    said.push_str(rest);
+                }
+                break;
+            };
+            if !inside {
+                said.push_str(&rest[..at]);
+            }
+            rest = &rest[at + mark.len()..];
+            comment = !comment;
+        }
+        let lower: String = said.to_ascii_lowercase().split('`').step_by(2).collect();
         depth += lower.matches("<details").count() as i32 - lower.matches("</details>").count() as i32;
         if depth <= 0 {
             return k;
@@ -210,7 +230,8 @@ fn details(lines: &[&str]) -> Block {
     }
     let lower = inner.to_ascii_lowercase();
     let mut summary = String::new();
-    if let Some(at) = lower.find("<summary")
+    let nested = lower.find("<details").unwrap_or(lower.len());
+    if let Some(at) = lower[..nested].find("<summary")
         && let Some(gt) = lower[at..].find('>').map(|i| at + i + 1)
         && let Some(close) = lower[gt..].find("</summary>").map(|i| gt + i)
     {
@@ -318,16 +339,17 @@ pub(crate) fn blocks(md: &str) -> Vec<Block> {
         if t.len() >= 3 && ['-', '*', '_', '='].iter().any(|&c| t.chars().all(|ch| ch == c)) {
             continue;
         }
-        let (rest, pictures) = take_pictures(t);
-        let rest = strip_html(&rest).split(' ').filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" ");
+        let (raw, pictures) = take_pictures(t);
+        let rest = strip_html(&raw).split(' ').filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" ");
         let t = rest.trim();
+        let bare = raw.starts_with('<') && raw.ends_with('>') && t == raw;
         pending = pictures;
         if t.is_empty() && !pending.is_empty() {
             push_pictures(&mut out, std::mem::take(&mut pending));
             continue;
         }
         let block = match () {
-            _ if t.is_empty() || (t.starts_with('<') && t.ends_with('>')) => None,
+            _ if t.is_empty() || bare => None,
             _ if t.starts_with('#') => Some(Block::Heading(t.bytes().take_while(|b| *b == b'#').count().min(6) as u8, plain(t.trim_start_matches('#').trim()))),
             _ => match t.get(..6).map(str::to_ascii_lowercase).as_deref() {
                 Some("- [x] " | "* [x] ") => Some(Block::Task(true, plain(&t[6..]))),
@@ -370,14 +392,18 @@ pub(crate) fn blocks(md: &str) -> Vec<Block> {
 
 /// `s` without the inline marks a panel can't style: code ticks, bold, a word's `_emphasis_`, and links reduced to their text.
 fn plain(s: &str) -> String {
-    let emphasis = |w: &str| {
+    let mut code = false;
+    let mut emphasis = |w: &str| {
+        let was = code;
+        code ^= w.matches('`').count() % 2 == 1;
         let core = w.trim_end_matches([',', '.', ':', ';']);
-        match core.strip_prefix('_').and_then(|c| c.strip_suffix('_')).filter(|c| !c.is_empty()) {
+        let inner = core.strip_prefix('_').and_then(|c| c.strip_suffix('_')).filter(|c| !c.is_empty() && !c.starts_with('_') && !c.ends_with('_'));
+        match inner.filter(|_| !was && !w.contains('`')) {
             Some(inner) => format!("{inner}{}", &w[core.len()..]),
             None => w.to_string(),
         }
     };
-    let mut out = s.split(' ').map(emphasis).collect::<Vec<_>>().join(" ").replace("**", "").replace('`', "");
+    let mut out = s.split(' ').map(&mut emphasis).collect::<Vec<_>>().join(" ").replace("**", "").replace('`', "");
     let mut from = 0;
     while let Some(open) = out[from..].find('[').map(|i| from + i) {
         let Some(mid) = out[open..].find(']').map(|i| open + i) else { break };
@@ -732,5 +758,41 @@ mod tests {
     #[test]
     fn images_inside_a_fold_are_still_found() {
         assert_eq!(all_pictures(blocks("<details><summary>Shots</summary>\n![a](https://x/a.png)\n</details>")), [pic("a", "https://x/a.png")]);
+    }
+
+    #[test]
+    fn escaped_angle_brackets_and_prose_in_brackets_stay_text() {
+        assert_eq!(blocks("&lt;branch-name&gt;"), [Block::Para("<branch-name>".into())]);
+        assert_eq!(blocks("Use <a or b> here."), [Block::Para("Use <a or b> here.".into())]);
+        assert_eq!(blocks("<table>"), []);
+    }
+
+    #[test]
+    fn underscores_in_code_and_dunder_names_are_kept() {
+        assert_eq!(blocks("Call `a _b_ c` now; __init__ runs."), [Block::Para("Call a _b_ c now; __init__ runs.".into())]);
+    }
+
+    #[test]
+    fn a_fold_without_its_own_summary_does_not_take_a_nested_one() {
+        let md = "<details>\n<details><summary>Inner</summary>\nIn.\n</details>\n</details>";
+        assert_eq!(
+            blocks(md),
+            [Block::Details {
+                summary: "Details".into(),
+                open: false,
+                blocks: vec![Block::Details { summary: "Inner".into(), open: false, blocks: vec![Block::Para("In.".into())] }]
+            }]
+        );
+    }
+
+    #[test]
+    fn a_fold_tag_inside_a_comment_does_not_keep_the_fold_open() {
+        let md = "<details><summary>S</summary>\n<!-- old <details> -->\n<!--\n<details>\n-->\nIn.\n</details>\nAfter.";
+        assert_eq!(blocks(md), [Block::Details { summary: "S".into(), open: false, blocks: vec![Block::Para("In.".into())] }, Block::Para("After.".into())]);
+    }
+
+    #[test]
+    fn a_pipe_line_over_a_plain_rule_is_not_a_table() {
+        assert_eq!(blocks("| quoted\n---"), [Block::Para("| quoted".into())]);
     }
 }
