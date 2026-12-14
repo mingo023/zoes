@@ -42,6 +42,55 @@ pub(super) fn vkey(key: &str) -> i32 {
     }
 }
 
+/// The OS's own code for a GPUI key name, which Chromium on macOS builds its key events from (`kVK_*`); elsewhere it
+/// reads the virtual key code alone.
+pub(super) fn native(key: &str) -> i32 {
+    if cfg!(target_os = "macos") { mac_key(key).unwrap_or_default() } else { 0 }
+}
+
+fn mac_key(key: &str) -> Option<i32> {
+    const LETTERS: [i32; 26] = [
+        0x00, 0x0B, 0x08, 0x02, 0x0E, 0x03, 0x05, 0x04, 0x22, 0x26, 0x28, 0x25, 0x2E, 0x2D, 0x1F, 0x23, 0x0C, 0x0F, 0x01, 0x11, 0x20, 0x09, 0x0D, 0x07, 0x10,
+        0x06,
+    ];
+    const DIGITS: [i32; 10] = [0x1D, 0x12, 0x13, 0x14, 0x15, 0x17, 0x16, 0x1A, 0x1C, 0x19];
+    const F: [i32; 20] = [0x7A, 0x78, 0x63, 0x76, 0x60, 0x61, 0x62, 0x64, 0x65, 0x6D, 0x67, 0x6F, 0x69, 0x6B, 0x71, 0x6A, 0x40, 0x4F, 0x50, 0x5A];
+    Some(match key {
+        "backspace" => 0x33,
+        "tab" => 0x30,
+        "enter" => 0x24,
+        "shift" => 0x38,
+        "control" => 0x3B,
+        "alt" => 0x3A,
+        "escape" => 0x35,
+        "space" => 0x31,
+        "pageup" => 0x74,
+        "pagedown" => 0x79,
+        "end" => 0x77,
+        "home" => 0x73,
+        "left" => 0x7B,
+        "up" => 0x7E,
+        "right" => 0x7C,
+        "down" => 0x7D,
+        "insert" => 0x72,
+        "delete" => 0x75,
+        ";" => 0x29,
+        "=" => 0x18,
+        "," => 0x2B,
+        "-" => 0x1B,
+        "." => 0x2F,
+        "/" => 0x2C,
+        "`" => 0x32,
+        "[" => 0x21,
+        "\\" => 0x2A,
+        "]" => 0x1E,
+        "'" => 0x27,
+        k if k.len() == 1 && k.as_bytes()[0].is_ascii_alphabetic() => LETTERS[(k.as_bytes()[0].to_ascii_lowercase() - b'a') as usize],
+        k if k.len() == 1 && k.as_bytes()[0].is_ascii_digit() => DIGITS[(k.as_bytes()[0] - b'0') as usize],
+        k => *F.get(k.strip_prefix('f')?.parse::<usize>().ok()?.checked_sub(1)?)?,
+    })
+}
+
 /// The character a key types on its own, which Chromium wants as a char event besides the key: GPUI hands these to no
 /// input handler.
 pub(super) fn char_of(key: &str) -> Option<u16> {
@@ -94,7 +143,7 @@ pub(super) fn composite(view: &mut [u8], vw: usize, popup: &[u8], pw: usize, x: 
 
 #[cfg(test)]
 mod tests {
-    use super::{composite, flags, vkey};
+    use super::{composite, flags, mac_key, vkey};
     use crate::{Button, Mods};
 
     #[test]
@@ -108,6 +157,24 @@ mod tests {
         assert_eq!(vkey("f99"), 0);
         assert_eq!(vkey("é"), 0);
         assert_eq!(vkey("fn"), 0);
+    }
+
+    #[test]
+    fn keys_read_as_the_codes_macos_gives_them() {
+        assert_eq!(mac_key("a"), Some(0x00));
+        assert_eq!(mac_key("Q"), Some(0x0C));
+        assert_eq!(mac_key("z"), Some(0x06));
+        assert_eq!(mac_key("0"), Some(0x1D));
+        assert_eq!(mac_key("5"), Some(0x17));
+        assert_eq!(mac_key("enter"), Some(0x24));
+        assert_eq!(mac_key("backspace"), Some(0x33));
+        assert_eq!(mac_key("\\"), Some(0x2A));
+        assert_eq!(mac_key("f1"), Some(0x7A));
+        assert_eq!(mac_key("f20"), Some(0x5A));
+        assert_eq!(mac_key("f21"), None);
+        assert_eq!(mac_key("f0"), None);
+        assert_eq!(mac_key("é"), None);
+        assert_eq!(mac_key("fn"), None);
     }
 
     #[test]

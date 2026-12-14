@@ -1,5 +1,5 @@
 //! The in-app browser's page, a WKWebView laid over the window's own view (WebView2 on Windows, Chromium drawn by the
-//! app on Linux), and what turns typed or printed text into a URL.
+//! app on Linux, and on macOS when built with `cef`), and what turns typed or printed text into a URL.
 
 mod address;
 mod ask;
@@ -16,7 +16,7 @@ pub use embed::{EMBEDS, Embed};
 pub use link::link_at;
 pub use offscreen::{Button, Cursor, Frame, Input, Mods};
 pub use page::{Edit, Event, Page, Parent, Rect};
-#[cfg(all(target_os = "linux", feature = "cef"))]
+#[cfg(chromium)]
 pub use page::{Gpu, Texture, pump, set_gpu, set_profile, set_reach, set_waker, subprocess};
 pub use pick::Element;
 pub use reach::{REACHES_HOSTS, Reach};
@@ -27,10 +27,10 @@ pub const IN_APP: bool = cfg!(any(not(target_os = "linux"), feature = "cef"));
 
 /// Whether the app draws pages itself, from [`Page::take_frame`], and sends them their input ([`Page::send`]), rather
 /// than the OS drawing a native view over the window. Such a page needs no parking under menus: GPUI draws over it.
-pub const OFFSCREEN: bool = cfg!(all(target_os = "linux", feature = "cef"));
+pub const OFFSCREEN: bool = cfg!(chromium);
 
 /// Without Chromium there is no engine of the app's own: no subprocess to run, profile to keep, or loop to pump.
-#[cfg(not(all(target_os = "linux", feature = "cef")))]
+#[cfg(not(chromium))]
 mod no_engine {
     pub fn subprocess() -> Option<i32> {
         None
@@ -46,5 +46,5 @@ mod no_engine {
         std::time::Duration::from_secs(3600)
     }
 }
-#[cfg(not(all(target_os = "linux", feature = "cef")))]
+#[cfg(not(chromium))]
 pub use no_engine::{pump, set_profile, set_reach, set_waker, subprocess};

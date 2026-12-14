@@ -9,25 +9,25 @@ pub struct Reach {
 }
 
 /// Whether pages here can reach a host's loopback. Only Chromium takes a proxy per page's profile.
-pub const REACHES_HOSTS: bool = cfg!(all(target_os = "linux", feature = "cef"));
+pub const REACHES_HOSTS: bool = cfg!(chromium);
 
 /// Everything goes direct except loopback, which Chromium otherwise never proxies.
-#[cfg(all(target_os = "linux", feature = "cef"))]
+#[cfg(chromium)]
 pub(crate) const BYPASS: &str = "*,<-loopback>";
 
 /// Nothing listens on port 1, so a host's page fails rather than reaching this machine's loopback.
-#[cfg(any(test, all(target_os = "linux", feature = "cef")))]
+#[cfg(any(test, chromium))]
 const UNREACHABLE: u16 = 1;
 
 /// The SOCKS server a host's pages go through.
-#[cfg(any(test, all(target_os = "linux", feature = "cef")))]
+#[cfg(any(test, chromium))]
 pub(crate) fn proxy_server(socks: Option<u16>) -> String {
     format!("socks5://127.0.0.1:{}", socks.unwrap_or(UNREACHABLE))
 }
 
 /// The folder, right inside the browser's profile as Chromium requires, of a host's cookies and storage. A host id is
 /// pocketd's, but it names a path here, so anything but a plain name is spelled out.
-#[cfg(any(test, all(target_os = "linux", feature = "cef")))]
+#[cfg(any(test, chromium))]
 pub(crate) fn profile_dir(host: &str) -> String {
     let name: String =
         host.bytes().map(|b| if b.is_ascii_alphanumeric() || b == b'-' || b == b'_' { (b as char).to_string() } else { format!("%{b:02x}") }).collect();
