@@ -69,6 +69,9 @@ func TestStoppingABotAlsoStopsAPromptWhoseTurnHasntShownAndLeavesAnIdleChatAlone
 	e := orch.NewEngine(store, f.h)
 	t.Cleanup(e.Close)
 	f.h.SetEngine(e)
+	if err := store.MarkHome("home", f.pm.ID, 1); err != nil {
+		t.Fatal(err)
+	}
 	e.Live = func(id string) (orch.Session, bool) {
 		return orch.Session{ID: id, Agent: "claude", Status: "idle"}, true
 	}
@@ -87,5 +90,12 @@ func TestStoppingABotAlsoStopsAPromptWhoseTurnHasntShownAndLeavesAnIdleChatAlone
 	}
 	if d.stops.Load() != 1 {
 		t.Fatalf("%d interrupts", d.stops.Load())
+	}
+	for i, want := range []string{"owner", ""} {
+		a.Timeline.Apply(timeline.Event{Kind: "user", Text: "go"}, 1)
+		it, _ := a.Timeline.Apply(timeline.Event{Kind: "result", Error: "Interrupted"}, 2)
+		if got := it.Stopped; (got != nil) != (want != "") || got != nil && got.By != want {
+			t.Fatalf("turn %d: stopped %+v, want by %q", i, got, want)
+		}
 	}
 }

@@ -84,8 +84,9 @@ type Timeline struct {
 	tasks map[string]int
 	// expected maps a message pocketd is sending the agent to the origins of its copies in flight, oldest first, until their user items show.
 	expected map[string][]mark
-	// stopper is who asked the turn under way to stop, until its result shows.
+	// stopper is who asked the turn under way to stop, until its result shows; early when its user item hadn't shown.
 	stopper string
+	early   bool
 	// drafts holds, per kind, the items Claude's stream opened that its transcript hasn't written yet, oldest first.
 	drafts map[string][]int
 	// draft names the streamed block each open draft item grows from.
@@ -393,11 +394,12 @@ func (t *Timeline) ExpectNote(text string, n Note) {
 	t.expect(text, mark{note: &n})
 }
 
-// StoppedBy notes who asked the turn under way to stop (proto.StoppedByOwner, or a bot's id): its result says so.
-func (t *Timeline) StoppedBy(by string) {
+// StoppedBy notes who asked the turn under way to stop (proto.StoppedByOwner, or a bot's id), so its result says so;
+// early is a turn whose user item may still show.
+func (t *Timeline) StoppedBy(by string, early bool) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	t.stopper = by
+	t.stopper, t.early = by, early
 }
 
 func (t *Timeline) takeStopper() *proto.Stopped {
@@ -471,7 +473,10 @@ func (t *Timeline) Apply(e Event, ts int64) (proto.Item, bool) {
 			return t.append(proto.Item{Kind: "notice", Text: "Bot created", Created: true}, e.ParentToolUseID, ts), true
 		}
 		if e.ParentToolUseID == "" && !e.Steer {
-			t.stopper = ""
+			if !t.early {
+				t.stopper = ""
+			}
+			t.early = false
 		}
 		it := proto.Item{Kind: "user", Text: e.Text, Origin: m.origin, From: m.from}
 		if m.note != nil {

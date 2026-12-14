@@ -34,3 +34,21 @@ func NoteOf(refs []string) (n Note, ok bool) {
 	}
 	return n, false
 }
+
+// unquoted is cmd's payload without its note's snippet, which is another one when the message is sent again while what it
+// replies to still streams.
+func unquoted(cmd Command) []byte {
+	if cmd.Kind != CmdMessageSend {
+		return cmd.Payload
+	}
+	var p SendPayload
+	json.Unmarshal(cmd.Payload, &p)
+	n, ok := NoteOf(p.Refs)
+	if !ok || n.ReplyTo == nil {
+		return cmd.Payload
+	}
+	n.ReplyTo.Snippet = ""
+	p.Refs = n.Refs()
+	raw, _ := json.Marshal(p)
+	return raw
+}

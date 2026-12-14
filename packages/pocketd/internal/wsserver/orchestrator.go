@@ -12,6 +12,7 @@ import (
 	"pocketd/internal/hosts"
 	"pocketd/internal/launch"
 	"pocketd/internal/orch"
+	"pocketd/internal/peer"
 	"pocketd/internal/proto"
 )
 
@@ -240,7 +241,11 @@ func (c *conn) orchestrated(m proto.ClientMessage) (bool, error) {
 		}
 		return true, failureReply(err)
 	case "agent.interrupt":
-		_, err := e.DispatchWait(orch.NewCommand("", orch.CmdSessionStop, m.AgentID, orch.StopPayload{By: cmp.Or(m.StoppedBy, proto.StoppedByOwner)}), promptWait)
+		by := proto.StoppedByOwner
+		if m.StoppedBy != "" && c.who.Has(peer.Own) {
+			by = m.StoppedBy
+		}
+		_, err := e.DispatchWait(orch.NewCommand("", orch.CmdSessionStop, m.AgentID, orch.StopPayload{By: by}), promptWait)
 		return true, failureReply(err)
 	case "agent.send_now":
 		_, err := e.DispatchWait(orch.Command{Kind: orch.CmdTurnSendNow, Session: m.AgentID}, promptWait)

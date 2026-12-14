@@ -13,6 +13,7 @@ import (
 	"pocketd/internal/botstore"
 	"pocketd/internal/orch"
 	"pocketd/internal/orchhost"
+	"pocketd/internal/peer"
 	"pocketd/internal/proto"
 )
 
@@ -68,6 +69,20 @@ func TestTheChatVerbsRefuseABotOrItemThatIsntThere(t *testing.T) {
 	}
 	if marks, _ := h.store.Marks(b.ID); len(marks) != 0 {
 		t.Fatalf("marks = %+v", marks)
+	}
+}
+
+func TestADeviceWithoutTheOwnersScopeSendsNoReplyOrFile(t *testing.T) {
+	_, _, p := local(t, peer.Principal{Kind: peer.Device, Scopes: []peer.Scope{peer.Observe, peer.Drive}}, withEngine(t))
+	p.hello()
+	p.send(`{"type":"agent.prompt","id":"p1","agentId":"a2","text":"hi","files":["f1"]}`)
+	for {
+		if m := p.recv(); m["id"] == "p1" {
+			if m["message"] != "Only the owner replies and sends files in a bot's chat" {
+				t.Fatalf("%v", m)
+			}
+			return
+		}
 	}
 }
 

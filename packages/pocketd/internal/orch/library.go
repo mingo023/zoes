@@ -8,13 +8,14 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode"
 
 	"pocketd/internal/proto"
 )
 
 const libraryPin = "pin"
 
-var link = regexp.MustCompile("https?://[^\\s<>\"`|]+")
+var link = regexp.MustCompile("https?://")
 
 // linksIn is each link text holds, once, without the brackets around it and the punctuation that follows it in prose or
 // Markdown.
@@ -25,9 +26,9 @@ func linksIn(text string) []string {
 		if at == nil {
 			return out
 		}
-		l := text[at[0]:at[1]]
-		l = l[:closes(l)]
-		text = text[at[0]+len(l):]
+		text = text[at[0]:]
+		l := text[:linkEnd(text)]
+		text = text[len(l):]
 		l = strings.TrimRight(l, ".,;:!?'*_")
 		if _, rest, _ := strings.Cut(l, "://"); rest != "" && !slices.Contains(out, l) {
 			out = append(out, l)
@@ -35,10 +36,10 @@ func linksIn(text string) []string {
 	}
 }
 
-// closes is where l meets a bracket that closes one opened before it, its length for none.
-func closes(l string) int {
+// linkEnd is where the link text starts with ends: at what no link holds, or at a bracket closing one opened before it.
+func linkEnd(text string) int {
 	round, square := 0, 0
-	for i, r := range l {
+	for i, r := range text {
 		switch r {
 		case '(':
 			round++
@@ -49,11 +50,11 @@ func closes(l string) int {
 		case ']':
 			square--
 		}
-		if round < 0 || square < 0 {
+		if round < 0 || square < 0 || unicode.IsSpace(r) || strings.ContainsRune("<>\"`|", r) {
 			return i
 		}
 	}
-	return len(l)
+	return len(text)
 }
 
 // FileKind is how a file named name shows: an image, or any other file.

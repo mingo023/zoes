@@ -760,6 +760,9 @@ func (c *conn) dispatch(m proto.ClientMessage) error {
 		return err
 	}
 	if m.Type == "agent.prompt" && (m.ReplyTo != nil || len(m.FileIDs) > 0) {
+		if !c.who.Has(peer.Own) {
+			return errors.New("Only the owner replies and sends files in a bot's chat")
+		}
 		note, err := c.s.promptNote(m)
 		if err != nil {
 			return err

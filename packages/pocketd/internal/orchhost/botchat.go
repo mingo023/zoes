@@ -69,7 +69,7 @@ func (h *Host) sendFiles(ctx context.Context, host, home string, files []proto.I
 func (h *Host) stopping(a *agent.Agent, payload json.RawMessage) {
 	var p orch.StopPayload
 	json.Unmarshal(payload, &p)
-	if p.By == "" || h.Bots == nil || a.Turn() != "working" && a.Turn() != "needsYou" {
+	if p.By == "" || h.Bots == nil || !inTurn(a) {
 		return
 	}
 	home := h.engine.Store().HomeBot(a.ID())
@@ -84,7 +84,12 @@ func (h *Host) stopping(a *agent.Agent, payload json.RawMessage) {
 		// Before the turn's result: Claude may report the end twice, and the second is known by following the first.
 		a.Record(timeline.Event{Kind: "notice", Text: name + " stopped this"})
 	}
-	a.Timeline.StoppedBy(p.By)
+	a.Timeline.StoppedBy(p.By, a.Turn() == "idle" || a.Turn() == "done")
+}
+
+// inTurn says whether a works on a turn, or was sent one that hasn't shown yet.
+func inTurn(a *agent.Agent) bool {
+	return a.Turn() == "working" || a.Turn() == "needsYou" || a.Starting()
 }
 
 type Stopped struct{ Turns, Workers, Queued int }
@@ -147,7 +152,7 @@ func (h *Host) StopBot(ctx context.Context, id string) (Stopped, error) {
 	}
 	for _, s := range own {
 		a, err := h.Registry.Get(s.ID)
-		if err != nil || children[s.ID] || a.Turn() != "working" && a.Turn() != "needsYou" && !a.Starting() {
+		if err != nil || children[s.ID] || !inTurn(a) {
 			continue
 		}
 		if _, err := h.engine.DispatchWait(orch.NewCommand("", orch.CmdSessionStop, s.ID, orch.StopPayload{By: proto.StoppedByOwner}), stopWait); err != nil {

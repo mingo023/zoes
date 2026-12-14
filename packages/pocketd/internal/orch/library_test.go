@@ -3,6 +3,7 @@ package orch
 import (
 	"fmt"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -20,6 +21,18 @@ func TestLinksBesideEachOtherInMarkdownStaySeparate(t *testing.T) {
 	got := linksIn("[a](https://x.dev)[b](https://y.dev) [https://z.dev](https://w.dev/a_(b)).")
 	if want := []string{"https://x.dev", "https://y.dev", "https://z.dev", "https://w.dev/a_(b)"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("links = %q", got)
+	}
+}
+
+func TestFindingLinksTakesTimeInStepWithTheText(t *testing.T) {
+	start := time.Now()
+	for _, text := range []string{strings.Repeat("[a](https://x.dev)", 20000), "https://x.dev" + strings.Repeat(")", 400000), "https://x.dev/" + strings.Repeat("(", 400000)} {
+		if got := linksIn(text); len(got) != 1 {
+			t.Fatalf("%d links", len(got))
+		}
+	}
+	if took := time.Since(start); took > time.Second {
+		t.Fatalf("took %v", took)
 	}
 }
 
@@ -161,5 +174,18 @@ func TestANoteTravelsInAMessagesRefs(t *testing.T) {
 	}
 	if _, ok := NoteOf([]string{"task-1"}); ok || (Note{}).Refs() != nil {
 		t.Fatal("a message without a note has one")
+	}
+}
+
+func TestAReplySentAgainIsTheSameCommandWhileWhatItAnswersStreams(t *testing.T) {
+	send := func(item, snippet string) string {
+		n := Note{ReplyTo: &proto.ReplyTo{AgentID: "a1", ItemID: item, Snippet: snippet}}
+		return specHash(NewCommand("p1", CmdMessageSend, "a2", SendPayload{Text: "why", Refs: n.Refs()}))
+	}
+	if send("i1", "I'd") != send("i1", "I'd drop it") {
+		t.Fatal("a longer snippet made it another command")
+	}
+	if send("i1", "I'd") == send("i2", "I'd") {
+		t.Fatal("a reply to another item is the same command")
 	}
 }
