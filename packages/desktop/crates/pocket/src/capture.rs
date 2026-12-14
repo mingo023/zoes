@@ -835,6 +835,28 @@ const STEPS: &[(&str, Step)] = &[
         d.side_panel.show(store::SideTab::Ports, true);
         cx.notify();
     }),
+    // devbox's app-ios with a dev server under it, and devbox's preview proxy at CAPTURE_PREVIEW (FIXTURE_HOST_FILES=1).
+    ("side-panel-ports-host", |d, _, cx| {
+        let project = "//devbox/home/dev/code/app-ios".to_string();
+        d.select_project(project, cx);
+        let port = std::env::var("CAPTURE_HOST_PORT").ok().and_then(|p| p.parse().ok()).unwrap_or(5173);
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |t| t.as_secs() as i64);
+        let dev = agents::ports::Port {
+            pid: 7001,
+            port,
+            cwd: "/home/dev/code/app-ios".into(),
+            argv: vec!["pnpm".into(), "dev".into()],
+            started_at: now - 90,
+            ..Default::default()
+        };
+        d.agents.ports.insert("devbox".into(), vec![dev]);
+        if let Some(socks) = std::env::var("CAPTURE_PREVIEW").ok().and_then(|p| p.parse().ok()) {
+            d.fleet.hosts.previews.insert("devbox".into(), socks);
+            web::set_reach("devbox", Some(socks));
+        }
+        d.side_panel.show(store::SideTab::Ports, true);
+        cx.notify();
+    }),
     ("side-panel-ports-empty", |d, window, cx| {
         session(d, window, cx);
         d.agents.ports.clear();

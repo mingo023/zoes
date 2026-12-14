@@ -32,6 +32,8 @@ type Link struct {
 	Version string
 	Uptime  uint64
 	Failure Failure
+	// Preview is the local port of the proxy to the host's Terminal ports, 0 for none.
+	Preview int
 }
 
 // Backoff counts failures in a row; a link that reached pocketd starts over, so a flapping host retries quickly.
@@ -341,6 +343,8 @@ func (s *supervisor) watch(ctx context.Context, socket, token string, tunnel int
 		return ended(e), ""
 	}
 	answered, misses := false, 0
+	var pv previewing
+	defer pv.stop()
 	for {
 		st, err := status(socket, token, s.within)
 		switch {
@@ -350,7 +354,7 @@ func (s *supervisor) watch(ctx context.Context, socket, token string, tunnel int
 			if st.OS == "windows" {
 				s.m.setWindows(s.id, true)
 			}
-			s.m.report(s, Link{State: StateOnline, Version: st.Version, Uptime: uint64(max(st.Uptime, 0))})
+			s.m.report(s, Link{State: StateOnline, Version: st.Version, Uptime: uint64(max(st.Uptime, 0)), Preview: pv.sync(ctx, st, socket, token)})
 		case errors.Is(err, errClosed):
 			// The forward closes at once when nothing listens on the host, but also while ssh exits on a lost link.
 			e, ok := next(ctx, s.events, tunnel, exitWithin)
