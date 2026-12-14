@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"pocketd/internal/proto"
 )
 
 func TestToolSearchForQueueListsZoesQueueAndItStaysListed(t *testing.T) {
@@ -65,6 +67,16 @@ func TestEnvironmentToolsAreListedUnderTheirNewNames(t *testing.T) {
 		if !names[name] {
 			t.Fatal("missing " + name)
 		}
+	}
+}
+
+func TestARetryAcrossTheRenameKeysItsCommandAsTheOlderPocketdDid(t *testing.T) {
+	c := &Call{Caller: proto.AgentSummary{ID: "s1"}}
+	if got := commandID(c, "zoes_thread_send", "r1"); got != "mcp:s1:anywhere_thread_send:r1" {
+		t.Fatalf("got %q", got)
+	}
+	if got := commandID(c, "delegate_task", "r1"); got != "mcp:s1:delegate_task:r1" {
+		t.Fatalf("got %q", got)
 	}
 }
 

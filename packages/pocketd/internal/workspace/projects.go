@@ -117,7 +117,7 @@ func (p *Projects) Scan() {
 
 // stamp is what changes when git adds, removes or switches a worktree of the
 // project at path, or Zoes marks one: the times of its git folder's HEAD,
-// its worktrees folder and each linked worktree's HEAD and worktree.Markers. ""
+// its worktrees folder and each linked worktree's HEAD and worktree.Marker. ""
 // when the folder is gone. A folder that isn't a repository stamps as itself,
 // so it's listed once.
 func stamp(path string) string {
@@ -161,9 +161,7 @@ func stamp(path string) string {
 	for _, n := range names {
 		b.WriteString(n)
 		at(filepath.Join(linked, n, "HEAD"))
-		for _, m := range worktree.Markers {
-			at(filepath.Join(linked, n, m))
-		}
+		at(filepath.Join(linked, n, worktree.Marker))
 	}
 	return b.String()
 }

@@ -252,7 +252,7 @@ pub fn worktrees(run: &Runner, cwd: &str) -> Vec<Worktree> {
     out
 }
 
-/// Whether pocketd left its marker in `tree`'s git folder, as it does for each worktree it makes (`worktree.Markers`). Worktrees made before the rename, and those a host on an older pocketd makes, hold `anywhere` instead of `zoes`.
+/// Whether pocketd left its marker in `tree`'s git folder, as it does for each worktree it makes (`worktree.Marker`).
 fn marked(run: &Runner, tree: &str) -> bool {
     marker(run, tree).is_some()
 }
@@ -262,7 +262,7 @@ fn marker(run: &Runner, tree: &str) -> Option<Stat> {
     let pointer = String::from_utf8_lossy(&pointer);
     let dir = pointer.trim().strip_prefix("gitdir: ")?;
     let dir = if dir.starts_with('.') { format!("{tree}/{dir}") } else { run.place(dir) };
-    ["zoes", "anywhere"].iter().find_map(|name| run.stat(&format!("{dir}/{name}")).ok().flatten())
+    run.stat(&format!("{dir}/anywhere")).ok().flatten()
 }
 
 /// Local branches, most recently committed first.
@@ -563,18 +563,16 @@ mod tests {
     }
 
     #[test]
-    fn a_worktree_pocketd_marked_is_one_zoes_made_under_either_marker_name() {
+    fn a_worktree_pocketd_marked_is_one_zoes_made() {
         let dir = scratch_repo("made");
         let repo = dir.join("repo");
         let r = repo.to_str().unwrap();
-        for name in ["ours", "older", "theirs"] {
+        for name in ["ours", "theirs"] {
             add_worktree(r, dir.join(name).to_str().unwrap(), name, "HEAD").unwrap();
         }
-        std::fs::write(repo.join(".git/worktrees/ours/zoes"), "").unwrap();
-        std::fs::write(repo.join(".git/worktrees/older/anywhere"), "").unwrap();
-        let made: Vec<(String, bool)> = worktrees(&Runner::Local, r).iter().map(|w| (w.branch.clone(), w.made)).collect();
-        let made = |branch: &str| made.iter().find(|(b, _)| b == branch).map(|(_, m)| *m);
-        assert_eq!([made("ours"), made("older"), made("theirs")], [Some(true), Some(true), Some(false)]);
+        std::fs::write(repo.join(".git/worktrees/ours/anywhere"), "").unwrap();
+        let made: Vec<bool> = worktrees(&Runner::Local, r).iter().map(|w| w.made).collect();
+        assert_eq!(made, [false, true, false]);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -634,22 +632,16 @@ mod tests {
         let host = Files(std::collections::HashMap::from([
             (
                 "worktree list",
-                "worktree /r\nbranch refs/heads/main\n\nworktree /w/ours\nbranch refs/heads/ours\n\nworktree /w/near\nbranch refs/heads/near\n\nworktree /w/older\nbranch refs/heads/older\n\nworktree /w/theirs\nbranch refs/heads/theirs\n",
+                "worktree /r\nbranch refs/heads/main\n\nworktree /w/ours\nbranch refs/heads/ours\n\nworktree /w/near\nbranch refs/heads/near\n\nworktree /w/theirs\nbranch refs/heads/theirs\n",
             ),
             ("//box/w/ours/.git", "gitdir: /r/.git/worktrees/ours\n"),
-            ("//box/r/.git/worktrees/ours/zoes", ""),
+            ("//box/r/.git/worktrees/ours/anywhere", ""),
             ("//box/w/near/.git", "gitdir: ../../r/.git/worktrees/near\n"),
-            ("//box/w/near/../../r/.git/worktrees/near/zoes", ""),
-            ("//box/w/older/.git", "gitdir: /r/.git/worktrees/older\n"),
-            ("//box/r/.git/worktrees/older/anywhere", ""),
+            ("//box/w/near/../../r/.git/worktrees/near/anywhere", ""),
             ("//box/w/theirs/.git", "gitdir: /r/.git/worktrees/theirs\n"),
         ]));
         let made: Vec<(String, bool)> = worktrees(&Runner::Remote(std::sync::Arc::new(host)), "//box/r").into_iter().map(|w| (w.path, w.made)).collect();
-        assert_eq!(
-            made,
-            [("//box/r", false), ("//box/w/ours", true), ("//box/w/near", true), ("//box/w/older", true), ("//box/w/theirs", false)]
-                .map(|(p, m)| (p.to_string(), m))
-        );
+        assert_eq!(made, [("//box/r", false), ("//box/w/ours", true), ("//box/w/near", true), ("//box/w/theirs", false)].map(|(p, m)| (p.to_string(), m)));
     }
 
     #[test]

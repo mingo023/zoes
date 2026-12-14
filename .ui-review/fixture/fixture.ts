@@ -1065,7 +1065,7 @@ let movedTo: (path: string) => void = () => {};
 const markMade = (tree: string) => {
   const dir = `/home/dev/code/app-android/.git/worktrees/${tree.split("/").pop()}`;
   HOST_FILES[`${tree}/.git`] = `gitdir: ${dir}\n`;
-  HOST_FILES[`${dir}/zoes`] = "";
+  HOST_FILES[`${dir}/anywhere`] = "";
 };
 const stageTree = () => (moveStage ? `worktree ${moveStage}\nHEAD ${"2".repeat(40)}\nbranch refs/heads/refactor/fold\n\n` : "");
 const stageEntry = () => (moveStage ? [{ path: moveStage, branch: "refactor/fold", isMain: false }] : []);
@@ -1096,7 +1096,7 @@ const handoffState = (tree: string) => {
   const sh = (argv: string[], cwd = tree) => new TextDecoder().decode(Bun.spawnSync(argv, { cwd, env: { ...process.env, HOME: devHome } }).stdout).trim();
   const gitdir = sh(["git", "rev-parse", "--absolute-git-dir"]);
   const conv = sh(["sh", "-c", "find .codex -name '*.jsonl' | head -1"], devHome);
-  return [`## ${tree.replace(devHome, "~devbox")}`, `branch: ${sh(["git", "symbolic-ref", "--short", "HEAD"])}`, sh(["git", "log", "--oneline", "-3"]), "status:", sh(["git", "status", "--short"]), `marker: ${["zoes", "anywhere"].some((m) => statSync(join(gitdir, m), { throwIfNoEntry: false })) ? "yes" : "no"}`, `conversation: ${conv}`, (conv ? readFileSync(join(devHome, conv), "utf8").replaceAll(dir, "<scratch>") : ""), `worktrees:\n${sh(["git", "worktree", "list"]).replaceAll(dir, "<scratch>")}`].join("\n") + "\n";
+  return [`## ${tree.replace(devHome, "~devbox")}`, `branch: ${sh(["git", "symbolic-ref", "--short", "HEAD"])}`, sh(["git", "log", "--oneline", "-3"]), "status:", sh(["git", "status", "--short"]), `marker: ${statSync(join(gitdir, "anywhere"), { throwIfNoEntry: false }) ? "yes" : "no"}`, `conversation: ${conv}`, (conv ? readFileSync(join(devHome, conv), "utf8").replaceAll(dir, "<scratch>") : ""), `worktrees:\n${sh(["git", "worktree", "list"]).replaceAll(dir, "<scratch>")}`].join("\n") + "\n";
 };
 // devbox as a real folder: what pocketd's exec and fs ops do there, with its agents' sign-in faked. False for an op it leaves to the rest.
 let dropped = false;
@@ -1698,7 +1698,7 @@ const childCheckout = (parentId: string, parentCwd: string, title: string) => {
   const slug = title.toLowerCase().replace(/[^a-z0-9]+/g, "-");
   const tree = join(`${repo}.worktrees`, `delegate-${slug}`);
   git(repo, "worktree", "add", "-q", "-b", `delegate/${slug}`, tree, "HEAD");
-  writeFileSync(join(common, "worktrees", `delegate-${slug}`, "zoes"), "");
+  writeFileSync(join(common, "worktrees", `delegate-${slug}`, "anywhere"), "");
   return { cwd: tree, local: "" };
 };
 // FIXTURE_SUBAGENT=<agent id>: that session already delegated "Write the migration tests"; its child sits in a worktree made for it, with one untracked file.
@@ -1720,7 +1720,7 @@ if (process.env.FIXTURE_SUBAGENT && process.env.FIXTURE_SUBAGENT_HOST) {
   const clone = join(devHome, "code", "app-android");
   const tree = `${clone}.worktrees/delegate-host-notes`;
   git(clone, "worktree", "add", "-q", "-b", "delegate/host-notes", tree, "HEAD");
-  writeFileSync(join(clone, ".git", "worktrees", "delegate-host-notes", "zoes"), "");
+  writeFileSync(join(clone, ".git", "worktrees", "delegate-host-notes", "anywhere"), "");
   // FIXTURE_DEVBOX_DIRTY=1: devbox's child left a file behind, so deleting its worktree asks first.
   if (process.env.FIXTURE_DEVBOX_DIRTY) writeFileSync(join(tree, "notes.md"), "draft\n");
   // FIXTURE_DEVBOX_TEARDOWN_FAILS=1: its project's teardown script fails there, ignored by git so the worktree stays clean.

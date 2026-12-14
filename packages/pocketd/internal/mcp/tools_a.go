@@ -35,10 +35,15 @@ func allTools() []Tool {
 
 func fail(code, message string) error { return &orch.Failure{Code: code, Message: message} }
 
-// commandID scopes a client's request id to the calling session.
+// commandID scopes a client's request id to the calling session. A zoes_ tool
+// keys under its name from before the rename, so a call retried across the
+// upgrade finds the receipt the older pocketd kept.
 func commandID(c *Call, tool, clientID string) string {
 	if clientID == "" {
 		return ""
+	}
+	if rest, renamed := strings.CutPrefix(tool, "zoes_"); renamed {
+		tool = "anywhere_" + rest
 	}
 	return "mcp:" + c.Caller.ID + ":" + tool + ":" + clientID
 }

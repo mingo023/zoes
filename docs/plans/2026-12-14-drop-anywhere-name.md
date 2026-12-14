@@ -11,7 +11,7 @@ One PR, one release. Hard rule: nothing an existing user has breaks — no lost 
 3. **Tools `anywhere_*` become `zoes_*`** (thread, queue, pending_request, background_wait, workflow_stop). The old names still run but are not listed, the way `toolkit.go` already maps `anywhere_environment_*`; generalise that to the `anywhere_` prefix. Update `DirectOnly`, `orch/decide.go` texts, and the bots plugin (`bots/plugin/agents/pm.md`, `skills/agency-process/SKILL.md`).
 4. **`html_render` is recognised under both names** on desktop (`chat/src/timeline.rs`) and iOS (`ChatModel/Timeline.swift`), so old transcripts keep their pages. An iOS build older than this release shows new pages as a plain tool row; accepted, iOS is beta.
 5. **Rename names that live only in code:** `cmd/pocketd/anywhere.go`, `anywhere_client.go` and their identifiers, `clientId`, User-Agent, ACP `clientInfo` (pocketd `acp/session.go`, desktop `providers.rs`), `__anywhere_ipc__`, `__anywhere_copied__`, `__anywherePick`, the ssh-keygen comment, web demo `AnywhereDesktop`/`AnywhereTour`, `package.json` name, and test names such as `…_one_anywhere_made`. Test fixtures that use "anywhere" as a sample project name become another name.
-6. **Worktree marker:** pocketd writes `zoes` and still writes `anywhere` beside it, since a desktop or a host's pocketd from before the rename reads only that one; pocketd (`worktree/list.go`) and desktop (`git.rs` `marker`) accept either, so worktrees made before, and those a host on an older pocketd makes, stay Zoes-made with their made time.
+6. **Worktree marker** keeps its name, `anywhere` (see *Stays*).
 7. **Claude plugin** `anywhere` (`daemon/plugin.go`) is named `zoes`. It is loaded per session with `--plugin-dir`, so nothing in the user's Claude settings needs migrating.
 
 ## Stays
@@ -24,7 +24,7 @@ Identity with the OS, Apple or users' machines, and deliberate compatibility:
 - CI and release env vars `ANYWHERE_*` and their GitHub secrets, the `anywhere` Cloudflare worker name (`packages/web/wrangler.jsonc`), the test VM `anywhere-linux` and `/tmp/anywhere-e2e` in `scripts/test-bootstrap.sh`.
 - Web docs anchors containing `anywhere`, so old links keep landing.
 - History docs listed in step 1, `CHANGELOG.md`, `TRADEMARKS.md`, and `.ui-review/prototypes` (dated HTML mockups).
-- Names that cross a version boundary or sit in users' data: git refs `refs/anywhere/checkpoints/` and `refs/anywhere/handoff/`, headers `X-Anywhere-Signature` / `X-Anywhere-Timestamp` (pushrelay, automation webhooks), the `ANYWHERE ` line protocol and `ANYWHERE_*` env of `hosts/bootstrap.sh`, the dual `ANYWHERE_ROOT_PATH`-style script vars, `ANYWHERE_BOTS_GITHUB*`, keychain service `anywhere-bots-github-app`, the bots' git email.
+- Names that cross a version boundary or sit in users' data: the worktree marker file `anywhere` (a desktop or a host's pocketd from before the rename reads only that name, so a second `zoes` marker would only add a write and, on hosts, a round trip per worktree), git refs `refs/anywhere/checkpoints/` and `refs/anywhere/handoff/`, headers `X-Anywhere-Signature` / `X-Anywhere-Timestamp` (pushrelay, automation webhooks), the `ANYWHERE ` line protocol and `ANYWHERE_*` env of `hosts/bootstrap.sh`, the dual `ANYWHERE_ROOT_PATH`-style script vars, `ANYWHERE_BOTS_GITHUB*`, keychain service `anywhere-bots-github-app`, the bots' git email.
 - The notch helper `anywhere-notch` (SwiftPM `AnywhereNotch`): its path inside the app is set by the release and bundle scripts, which can only be proven on a Mac release build. Rename it with those scripts in a separate change.
 - Test data that exercises these legacy names (home migration, `.anywhere` config folder, legacy marker, old tool names).
 
@@ -34,6 +34,5 @@ No CI check guards against the old name; the `CLAUDE.md` section is the guard.
 
 - `git grep -i anywhere` outside history docs hits only *Stays* items, compatibility shims and English prose ("from anywhere").
 - A session started after upgrading lists only `mcp__zoes__*` tools, and a call by an old `anywhere_*` tool name still runs. A Claude chat resumed from before sees only `mcp__zoes__*` and calls those.
-- Worktrees made before the upgrade still show as Zoes-made, with the same order.
 - Pages from old and new transcripts render inline on desktop.
 - Full checks from `CLAUDE.md` pass, plus `swift test` on ZoesKit and pocketd's Go checks.

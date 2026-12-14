@@ -24,17 +24,11 @@ type Worktree struct {
 
 // Marker is the file Zoes leaves in the git folder of a Worktree it makes,
 // which git deletes with the Worktree. The desktop reads it too (git::worktrees in crates/git).
-const Marker = "zoes"
+// It keeps the old name: desktops and hosts' pocketds from before the rename read only this file.
+const Marker = "anywhere"
 
-// legacyMarker is what Worktrees made before the rename, and those a host
-// still on an older pocketd makes, hold in place of Marker.
-const legacyMarker = "anywhere"
-
-// Markers are every file that marks a Worktree as made by Zoes.
-var Markers = []string{Marker, legacyMarker}
-
-// gitDir is the git folder of the linked worktree at tree; "" when tree isn't one.
-func gitDir(tree string) string {
+// markerPath is where tree's Marker goes; "" when tree isn't a linked worktree.
+func markerPath(tree string) string {
 	raw, _ := os.ReadFile(filepath.Join(tree, ".git"))
 	dir, linked := strings.CutPrefix(strings.TrimSpace(string(raw)), "gitdir: ")
 	if !linked {
@@ -43,29 +37,13 @@ func gitDir(tree string) string {
 	if !filepath.IsAbs(dir) {
 		dir = filepath.Join(tree, dir)
 	}
-	return dir
-}
-
-// markerInfo is the file that marks tree, whichever of Markers it holds.
-func markerInfo(tree string) (os.FileInfo, error) {
-	dir := gitDir(tree)
-	if dir == "" {
-		return nil, os.ErrNotExist
-	}
-	var err error
-	for _, name := range Markers {
-		var info os.FileInfo
-		if info, err = os.Stat(filepath.Join(dir, name)); err == nil {
-			return info, nil
-		}
-	}
-	return nil, err
+	return filepath.Join(dir, Marker)
 }
 
 // MadeAt is when Zoes made the Worktree at tree, in Unix milliseconds; 0
 // when it didn't.
 func MadeAt(tree string) int64 {
-	info, err := markerInfo(tree)
+	info, err := os.Stat(markerPath(tree))
 	if err != nil {
 		return 0
 	}
@@ -84,23 +62,14 @@ func InMade(path string) bool {
 	}
 }
 
-// mark writes every one of Markers: a desktop or a host's pocketd from before
-// the rename reads only the legacy one.
 func mark(tree string) {
-	dir := gitDir(tree)
-	if dir == "" {
-		log.Printf("worktree: marking %s: not a linked worktree", tree)
-		return
-	}
-	for _, name := range Markers {
-		if err := os.WriteFile(filepath.Join(dir, name), nil, 0o644); err != nil {
-			log.Printf("worktree: marking %s: %v", tree, err)
-		}
+	if err := os.WriteFile(markerPath(tree), nil, 0o644); err != nil {
+		log.Printf("worktree: marking %s: %v", tree, err)
 	}
 }
 
 func marked(tree string) bool {
-	_, err := markerInfo(tree)
+	_, err := os.Stat(markerPath(tree))
 	return err == nil
 }
 
@@ -124,18 +93,12 @@ func Claim(f registry.File, used []string) {
 // Worktree made at its folder since.
 func claim(tree string) {
 	mark(tree)
-	dir := gitDir(tree)
-	if dir == "" {
-		return
-	}
-	made, err := os.Stat(filepath.Join(dir, "commondir"))
+	made, err := os.Stat(filepath.Join(filepath.Dir(markerPath(tree)), "commondir"))
 	if err != nil {
 		return
 	}
-	for _, name := range Markers {
-		if err := os.Chtimes(filepath.Join(dir, name), made.ModTime(), made.ModTime()); err != nil {
-			log.Printf("worktree: dating %s: %v", tree, err)
-		}
+	if err := os.Chtimes(markerPath(tree), made.ModTime(), made.ModTime()); err != nil {
+		log.Printf("worktree: dating %s: %v", tree, err)
 	}
 }
 

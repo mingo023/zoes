@@ -142,18 +142,12 @@ func TestAClaimedWorktreeIsAsOldAsItsCheckout(t *testing.T) {
 	tree := filepath.Join(root, "pocket", "old")
 	git(t, p, "worktree", "add", "-q", "-b", "old", tree)
 	made := time.UnixMilli(1_700_000_000_000)
-	if err := os.Chtimes(filepath.Join(gitDir(tree), "commondir"), made, made); err != nil {
+	if err := os.Chtimes(filepath.Join(filepath.Dir(markerPath(tree)), "commondir"), made, made); err != nil {
 		t.Fatal(err)
 	}
 	Claim(f, []string{tree})
 	if got := MadeAt(tree); got != made.UnixMilli() {
 		t.Fatalf("MadeAt = %d, want %d", got, made.UnixMilli())
-	}
-	for _, name := range Markers {
-		info, err := os.Stat(filepath.Join(gitDir(tree), name))
-		if err != nil || !info.ModTime().Equal(made) {
-			t.Fatalf("%s marker: %v, %v", name, info, err)
-		}
 	}
 }
 
@@ -206,7 +200,7 @@ func TestAnAgentMadeTheWorktreesMadeForItsSessionButNotAPersonsItWasSentInto(t *
 	child, persons, tracked, later := made[0], made[1], made[2], made[3]
 	start := time.Now().Add(-time.Hour)
 	date := func(tree string, at time.Time) {
-		if err := os.Chtimes(filepath.Join(gitDir(tree), Marker), at, at); err != nil {
+		if err := os.Chtimes(markerPath(tree), at, at); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -218,46 +212,5 @@ func TestAnAgentMadeTheWorktreesMadeForItsSessionButNotAPersonsItWasSentInto(t *
 	uses := []Use{{Cwd: filepath.Join(child, "src"), Started: ms}, {Cwd: persons, Started: ms}, {Cwd: tracked, Started: ms}, {Cwd: later, Started: ms}, {Cwd: p, Started: ms}}
 	if got := AgentMade(f, uses); !reflect.DeepEqual(got, []string{child}) {
 		t.Fatalf("got %v, want %v", got, []string{child})
-	}
-}
-
-func TestAWorktreeMadeNowIsMarkedUnderBothNamesForReadersFromBeforeTheRename(t *testing.T) {
-	p := repo(t)
-	f := registry.File{Projects: []string{p}, Worktree: registry.Worktree{Root: filepath.Join(p, "..", "trees")}}
-	c, err := Add(f, p, "made", "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	dir := gitDir(c.Path)
-	if _, err := os.Stat(filepath.Join(dir, "zoes")); err != nil {
-		t.Fatalf("no zoes marker: %v", err)
-	}
-	if _, err := os.Stat(filepath.Join(dir, "anywhere")); err != nil {
-		t.Fatalf("no legacy marker: %v", err)
-	}
-}
-
-func TestAWorktreeMarkedAnywhereBeforeTheRenameIsStillMadeWithItsMadeTime(t *testing.T) {
-	p := repo(t)
-	f := registry.File{Projects: []string{p}, Worktree: registry.Worktree{Root: filepath.Join(p, "..", "trees")}}
-	tree := filepath.Join(p, "..", "trees", "pocket", "old")
-	git(t, p, "worktree", "add", "-q", "-b", "old", tree)
-	legacy := filepath.Join(gitDir(tree), "anywhere")
-	if err := os.WriteFile(legacy, nil, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	made := time.UnixMilli(1_700_000_000_000)
-	if err := os.Chtimes(legacy, made, made); err != nil {
-		t.Fatal(err)
-	}
-	if got := MadeAt(tree); got != made.UnixMilli() {
-		t.Fatalf("MadeAt = %d, want %d", got, made.UnixMilli())
-	}
-	if !InMade(filepath.Join(tree, "src")) {
-		t.Fatal("InMade is false for a legacy-marked worktree")
-	}
-	ws := Projects(f)[0].Worktrees
-	if len(ws) != 2 || ws[1].Path != tree {
-		t.Fatalf("got %+v", ws)
 	}
 }

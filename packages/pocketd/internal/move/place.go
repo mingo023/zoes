@@ -8,7 +8,6 @@ import (
 
 	"github.com/klauspost/compress/zstd"
 	"pocketd/internal/ops"
-	"pocketd/internal/worktree"
 )
 
 type Placed struct {
@@ -149,11 +148,8 @@ func PlaceBranchAt(h *Host, project, file, bundle string, p Pack, branch string)
 		if err = h.write(dir+"/zoes-move", []byte(p.Carry)); err != nil {
 			return placed, err
 		}
-		// The host may run an older pocketd, which reads only the legacy marker.
-		for _, marker := range worktree.Markers {
-			if err = h.write(dir+"/"+marker, nil); err != nil {
-				return placed, err
-			}
+		if err = h.write(dir+"/anywhere", nil); err != nil {
+			return placed, err
 		}
 	}
 	tip := p.Tip
