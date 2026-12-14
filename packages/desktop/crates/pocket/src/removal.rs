@@ -293,6 +293,7 @@ impl Desktop {
 
     /// Takes a thread or worktree off this app and leaves its folder on the machine holding it.
     pub(crate) fn forget_place(&mut self, key: &str, cx: &mut Context<Self>) {
+        self.store.forgotten.insert(key.to_string());
         if self.store.is_scratch(key) {
             return self.forget_scratch(key, cx);
         }
