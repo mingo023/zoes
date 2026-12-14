@@ -312,7 +312,7 @@ func (m *Manager) holds(ctx context.Context, path, origin string) bool {
 	if f != nil || strings.TrimSpace(top) != "true" {
 		return false
 	}
-	if _, f := m.git(ctx, checkoutWithin, path, "rev-parse", "--verify", "--quiet", "HEAD"); f != nil {
+	if _, f := m.git(ctx, checkoutWithin, path, "rev-parse", "--verify", "--quiet", "HEAD^{commit}"); f != nil {
 		return false
 	}
 	has, f := m.git(ctx, checkoutWithin, path, "config", "--get", "remote.origin.url")

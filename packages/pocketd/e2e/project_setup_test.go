@@ -17,7 +17,7 @@ func TestAProjectRemovedFromAMachineIsSetUpAgainInTheFolderItLeft(t *testing.T) 
 	dir := filepath.Join(h.Home, "code", "app")
 	for _, args := range [][]string{
 		{"init", "-q", "-b", "main", dir},
-		{"-C", dir, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "one"},
+		{"-C", dir, "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty", "-m", "one"},
 		{"-C", dir, "remote", "add", "origin", "https://github.com/me/app.git"},
 	} {
 		if out, err := exec.Command("git", args...).CombinedOutput(); err != nil {

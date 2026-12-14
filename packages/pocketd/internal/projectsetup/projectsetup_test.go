@@ -271,6 +271,11 @@ func TestAFolderThatHoldsAnythingElseIsRefusedAndLeftAlone(t *testing.T) {
 			write(t, filepath.Join(root, "a.txt"), "edited\n")
 			return root
 		},
+		"a clone whose commit never arrived": func(t *testing.T, root string) string {
+			checkoutAt(t, root, origin)
+			write(t, filepath.Join(root, ".git", "HEAD"), strings.Repeat("1", 40)+"\n")
+			return root
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := newRig(t, "")
