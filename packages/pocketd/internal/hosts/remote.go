@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"maps"
 	"pocketd/internal/machine"
 	"slices"
 	"strings"
@@ -69,7 +68,7 @@ type remote struct {
 	wake  chan struct{}
 	// sessions and asking are what hear keeps, mirrored here or not; read outside run's goroutine.
 	sessions map[string]proto.AgentSummary
-	asking   map[string]proto.PermissionRequest
+	asking   []proto.PermissionRequest
 
 	// The rest belongs to run's goroutine. latest is every session on the host as last heard.
 	latest  map[string]proto.AgentSummary
@@ -87,7 +86,7 @@ type remote struct {
 }
 
 func newRemote(m *Manager, host string, prev *remote) *remote {
-	return &remote{m: m, host: host, ready: make(chan struct{}), prev: prev, finished: make(chan struct{}), wake: make(chan struct{}, 1), sessions: map[string]proto.AgentSummary{}, asking: map[string]proto.PermissionRequest{}, latest: map[string]proto.AgentSummary{},
+	return &remote{m: m, host: host, ready: make(chan struct{}), prev: prev, finished: make(chan struct{}), wake: make(chan struct{}, 1), sessions: map[string]proto.AgentSummary{}, latest: map[string]proto.AgentSummary{},
 		tracked: map[string]bool{}, asks: map[string]string{}, early: map[string]proto.PermissionRequest{}, kept: map[string]bool{}, seq: map[string]int64{}, started: map[string]bool{}, ended: map[string]bool{}, tasks: map[string]context.CancelFunc{}}
 }
 
@@ -592,13 +591,13 @@ func (m *Manager) PullBot(ctx context.Context, id, botID string) (botstore.Shipm
 
 // PutBotFile gives host id's copy of bot botID a file its owner sent, under the id it has here.
 func (m *Manager) PutBotFile(ctx context.Context, id, botID, fileID, name string, data []byte) error {
+	ctx, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
 	_, c, err := m.botConn(ctx, id)
 	if err != nil {
 		return err
 	}
 	defer c.Close()
-	ctx, cancel := context.WithTimeout(ctx, time.Minute)
-	defer cancel()
 	for i := 0; ; i++ {
 		chunk := data[:min(len(data), proto.AttachChunk)]
 		data = data[len(chunk):]
@@ -614,13 +613,13 @@ func (m *Manager) PutBotFile(ctx context.Context, id, botID, fileID, name string
 
 // StopBot stops what host id runs of bot botID.
 func (m *Manager) StopBot(ctx context.Context, id, botID string) (proto.BotsStopped, error) {
+	ctx, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
 	_, c, err := m.botConn(ctx, id)
 	if err != nil {
 		return proto.BotsStopped{}, err
 	}
 	defer c.Close()
-	ctx, cancel := context.WithTimeout(ctx, time.Minute)
-	defer cancel()
 	raw, err := c.Call(ctx, "bots.stopped", map[string]any{"type": "bot.stop", "botId": botID})
 	if err != nil {
 		return proto.BotsStopped{}, err
@@ -654,12 +653,15 @@ func (r *remote) hear(kind string, raw []byte) {
 	case "permission.request":
 		var p proto.PermissionRequested
 		json.Unmarshal(raw, &p)
-		r.asking[p.Request.RequestID], changed = p.Request, true
+		if changed = !slices.ContainsFunc(r.asking, func(q proto.PermissionRequest) bool { return q.RequestID == p.Request.RequestID }); changed {
+			r.asking = append(r.asking, p.Request)
+		}
 	case "permission.resolved":
 		var p proto.PermissionResolved
 		json.Unmarshal(raw, &p)
-		_, changed = r.asking[p.RequestID]
-		delete(r.asking, p.RequestID)
+		n := len(r.asking)
+		r.asking = slices.DeleteFunc(r.asking, func(q proto.PermissionRequest) bool { return q.RequestID == p.RequestID })
+		changed = len(r.asking) != n
 	}
 	r.mu.Unlock()
 	if changed && r.m.BotsWork != nil {
@@ -667,7 +669,7 @@ func (r *remote) hear(kind string, raw []byte) {
 	}
 }
 
-// BotWork is the sessions host id runs as bot botID, and the open asks of all its sessions; none while its link is down.
+// BotWork is the sessions host id runs as bot botID, and the open asks of all its sessions, oldest first; none while its link is down.
 func (m *Manager) BotWork(id, botID string) ([]proto.AgentSummary, []proto.PermissionRequest) {
 	m.mu.Lock()
 	r := m.remotes[id]
@@ -683,7 +685,7 @@ func (m *Manager) BotWork(id, botID string) ([]proto.AgentSummary, []proto.Permi
 			own = append(own, s)
 		}
 	}
-	return own, slices.Collect(maps.Values(r.asking))
+	return own, slices.Clone(r.asking)
 }
 
 func (m *Manager) Send(ctx context.Context, id string, msg map[string]any) error {

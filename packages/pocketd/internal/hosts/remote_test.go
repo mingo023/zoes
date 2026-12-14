@@ -76,6 +76,16 @@ func TestAHostsOpenAsksOutliveTheListThatFollowsThem(t *testing.T) {
 	if len(sessions) != 1 || sessions[0].ID != "home" || len(asks) != 1 || heard != 2 {
 		t.Fatalf("sessions %+v, asks %+v, heard %d times", sessions, asks, heard)
 	}
+	for _, id := range []string{"r2", "r3", "r4"} {
+		r.hear("permission.request", []byte(`{"request":{"requestId":"`+id+`","agentId":"home"}}`))
+	}
+	if _, asks := m.BotWork("devbox", "bot_a"); len(asks) != 4 || asks[0].RequestID != "r1" || asks[3].RequestID != "r4" {
+		t.Fatalf("asks = %+v, want the oldest first", asks)
+	}
+	for _, id := range []string{"r2", "r3", "r4"} {
+		r.hear("permission.resolved", []byte(`{"requestId":"`+id+`"}`))
+	}
+	heard = 2
 	r.hear("agent.update", []byte(`{"agent":{"id":"home","status":"needsYou","bot":{"botId":"bot_a"}}}`))
 	if heard != 2 {
 		t.Fatal("an update that changes no status was passed on")

@@ -76,8 +76,6 @@ func (s *Store) Marked(id string, m Mark) (bool, error) {
 
 // ToggleReaction puts the owner's reaction m on bot id's chat, or takes it off when it is there.
 func (s *Store) ToggleReaction(id string, m Mark) error {
-	s.toggling.Lock()
-	defer s.toggling.Unlock()
 	on, err := s.Marked(id, m)
 	if err != nil {
 		return err

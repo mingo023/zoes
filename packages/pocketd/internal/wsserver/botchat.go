@@ -48,6 +48,8 @@ func (c *conn) botMark(m proto.ClientMessage) error {
 }
 
 func (s *Server) mark(m proto.ClientMessage) error {
+	s.marking.Lock()
+	defer s.marking.Unlock()
 	mark := botstore.Mark{AgentID: m.AgentID, ItemID: m.ItemID, Kind: botstore.MarkPin, At: time.Now().UnixMilli()}
 	if m.Type == "bot.react" {
 		mark.Kind, mark.Value = botstore.MarkReact, m.Emoji

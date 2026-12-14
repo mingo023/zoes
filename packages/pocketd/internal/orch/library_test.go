@@ -16,6 +16,13 @@ func TestLinksInProseAndMarkdownLoseThePunctuationAroundThem(t *testing.T) {
 	}
 }
 
+func TestLinksBesideEachOtherInMarkdownStaySeparate(t *testing.T) {
+	got := linksIn("[a](https://x.dev)[b](https://y.dev) [https://z.dev](https://w.dev/a_(b)).")
+	if want := []string{"https://x.dev", "https://y.dev", "https://z.dev", "https://w.dev/a_(b)"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("links = %q", got)
+	}
+}
+
 func library(t *testing.T, s *Store, q LibraryQuery) ([]string, []proto.LibraryEntry, bool) {
 	t.Helper()
 	q.Bot = "bot_a"

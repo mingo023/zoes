@@ -146,7 +146,8 @@ func (h *Host) StopBot(ctx context.Context, id string) (Stopped, error) {
 		}
 	}
 	for _, s := range own {
-		if children[s.ID] || s.Status != "working" && s.Status != "needsYou" {
+		a, err := h.Registry.Get(s.ID)
+		if err != nil || children[s.ID] || a.Turn() != "working" && a.Turn() != "needsYou" && !a.Starting() {
 			continue
 		}
 		if _, err := h.engine.DispatchWait(orch.NewCommand("", orch.CmdSessionStop, s.ID, orch.StopPayload{By: proto.StoppedByOwner}), stopWait); err != nil {

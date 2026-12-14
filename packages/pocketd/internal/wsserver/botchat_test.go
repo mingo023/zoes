@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"sync"
 	"testing"
 
 	"pocketd/internal/botstore"
@@ -130,6 +131,24 @@ func TestAMarkOnAMessageARewindDroppedComesOffAndNoNewOneGoesOn(t *testing.T) {
 	}
 	if marks, _ := h.store.Marks(b.ID); len(marks) != 0 {
 		t.Fatalf("marks = %+v", marks)
+	}
+}
+
+func TestPinsChangedAtOnceLeaveTheLibraryAndTheMarksAgreeing(t *testing.T) {
+	_, s, b := chatting(t)
+	for range 40 {
+		var wg sync.WaitGroup
+		for i := range 6 {
+			wg.Go(func() {
+				s.mark(proto.ClientMessage{Type: "bot.pin", BotID: b.ID, AgentID: "h1", ItemID: "i2", Pinned: i%2 == 0})
+			})
+		}
+		wg.Wait()
+		marks, _ := s.Bots.Marks(b.ID)
+		entries, _, _ := s.Orch.Store().Library(orch.LibraryQuery{Bot: b.ID, Filter: proto.LibraryAll, Limit: 9})
+		if listed := len(entries) == 2; listed != (len(marks) == 1) {
+			t.Fatalf("marks %+v, library %+v", marks, entries)
+		}
 	}
 }
 

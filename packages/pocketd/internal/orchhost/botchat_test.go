@@ -1,7 +1,9 @@
 package orchhost
 
 import (
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"pocketd/internal/orch"
 	"pocketd/internal/proto"
@@ -47,5 +49,43 @@ func TestAStoppedTurnOfAHomeChatSaysWhoStoppedIt(t *testing.T) {
 	}
 	if notices, s := ends("worker", f.qa.ID); len(notices) != 0 || s != nil {
 		t.Fatalf("a session that is no Home chat: %v, %+v", notices, s)
+	}
+}
+
+type interrupted struct {
+	promptRecorder
+	stops atomic.Int32
+}
+
+func (d *interrupted) Interrupt() error { d.stops.Add(1); return nil }
+
+func TestStoppingABotAlsoStopsAPromptWhoseTurnHasntShownAndLeavesAnIdleChatAlone(t *testing.T) {
+	f := newBotsFixture(t)
+	store, err := orch.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { store.Close() })
+	e := orch.NewEngine(store, f.h)
+	t.Cleanup(e.Close)
+	f.h.SetEngine(e)
+	e.Live = func(id string) (orch.Session, bool) {
+		return orch.Session{ID: id, Agent: "claude", Status: "idle"}, true
+	}
+	d := &interrupted{}
+	a := f.h.Registry.Add("home", "/r", "claude", d)
+	a.SetBot(&proto.Bot{ID: f.pm.ID, Name: "PM"})
+	if n, err := f.h.StopBot(t.Context(), f.pm.ID); err != nil || n.Turns != 0 || d.stops.Load() != 0 {
+		t.Fatalf("idle: %+v, %v, %d interrupts", n, err, d.stops.Load())
+	}
+	a.Prompted()
+	if n, err := f.h.StopBot(t.Context(), f.pm.ID); err != nil || n.Turns != 1 {
+		t.Fatalf("starting: %+v, %v", n, err)
+	}
+	for deadline := time.Now().Add(3 * time.Second); d.stops.Load() == 0 && time.Now().Before(deadline); {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if d.stops.Load() != 1 {
+		t.Fatalf("%d interrupts", d.stops.Load())
 	}
 }

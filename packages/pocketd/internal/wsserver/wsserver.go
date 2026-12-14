@@ -196,6 +196,8 @@ type Server struct {
 	// open asks. nil in a pocketd without them.
 	StopBot func(ctx context.Context, bot string) (orchhost.Stopped, error)
 	BotWork func(host, bot string) ([]proto.AgentSummary, []proto.PermissionRequest)
+	// marking keeps two clients' marks apart: a reaction is read then written, and a pin is kept in two stores.
+	marking sync.Mutex
 	// botFeeds are the conns the bots feed serves.
 	botFeeds sync.Map
 }

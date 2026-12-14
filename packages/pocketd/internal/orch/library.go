@@ -16,25 +16,44 @@ const libraryPin = "pin"
 
 var link = regexp.MustCompile("https?://[^\\s<>\"`|]+")
 
-// linksIn is each link text holds, once, without the punctuation that follows it in prose or Markdown.
+// linksIn is each link text holds, once, without the brackets around it and the punctuation that follows it in prose or
+// Markdown.
 func linksIn(text string) []string {
 	var out []string
-	for _, l := range link.FindAllString(text, -1) {
-		for l != "" {
-			last := l[len(l)-1]
-			closes := last == ')' && strings.Count(l, ")") > strings.Count(l, "(") || last == ']' && strings.Count(l, "]") > strings.Count(l, "[")
-			if !closes && !strings.ContainsRune(".,;:!?'*_", rune(last)) {
-				break
-			}
-			l = l[:len(l)-1]
+	for {
+		at := link.FindStringIndex(text)
+		if at == nil {
+			return out
 		}
-		// [https://a](https://b): the first ends at the bracket.
-		l, _, _ = strings.Cut(l, "](")
+		l := text[at[0]:at[1]]
+		l = l[:closes(l)]
+		text = text[at[0]+len(l):]
+		l = strings.TrimRight(l, ".,;:!?'*_")
 		if _, rest, _ := strings.Cut(l, "://"); rest != "" && !slices.Contains(out, l) {
 			out = append(out, l)
 		}
 	}
-	return out
+}
+
+// closes is where l meets a bracket that closes one opened before it, its length for none.
+func closes(l string) int {
+	round, square := 0, 0
+	for i, r := range l {
+		switch r {
+		case '(':
+			round++
+		case ')':
+			round--
+		case '[':
+			square++
+		case ']':
+			square--
+		}
+		if round < 0 || square < 0 {
+			return i
+		}
+	}
+	return len(l)
 }
 
 // FileKind is how a file named name shows: an image, or any other file.

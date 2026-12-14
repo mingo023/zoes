@@ -166,7 +166,7 @@ func TestStopAllEndsABotsTurnAndItsWorkers(t *testing.T) {
 
 	phone.Send(map[string]any{"type": "bots.stop", "id": "all"})
 	stoppedIs(phone, "all", 1, 1, 0)
-	waitBot(phone, "nothing running", bot, func(b proto.BotInfo) bool { return b.Running == 0 })
+	h.eventually("nothing running", func() bool { return botNow(h, bot).Running == 0 })
 	if ds := delegationsOf(phone, home); len(ds) != 1 || ds[0].Status != "cancelled" {
 		t.Fatalf("delegations = %+v", ds)
 	}
