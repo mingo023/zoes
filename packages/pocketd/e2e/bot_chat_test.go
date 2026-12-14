@@ -284,6 +284,7 @@ case "$*" in
 "pr view"*) echo '{"number":7,"title":"Fix","url":"https://github.com/acme/site/pull/7","state":"OPEN","baseRefName":"main","headRefOid":"abc","mergeable":"MERGEABLE","additions":3,"deletions":1}' ;;
 */compare/*) echo 2 ;;
 */pulls/7/files*) printf '%s\n' '[{"filename":"api/a_test.go","patch":"@@ -1 +1,2 @@ func TestA(t *testing.T) {\n+\tt.Skip()"},{"filename":"web/b.ts"}]' ;;
+*/pulls/7*) echo abc ;;
 "pr merge"*) echo "$*" >> "`+h.Home+`/merged" ;;
 *) echo '{}' ;;
 esac

@@ -68,6 +68,9 @@ func literal(w *syntax.Word) (string, bool) {
 	for _, part := range w.Parts {
 		switch p := part.(type) {
 		case *syntax.Lit:
+			if strings.ContainsAny(p.Value, "*?[{~") {
+				return "", false
+			}
 			b.WriteString(unescape(p.Value, false))
 		case *syntax.SglQuoted:
 			if p.Dollar {

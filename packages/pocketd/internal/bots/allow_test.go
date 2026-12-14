@@ -25,6 +25,8 @@ func TestARuleAllowsItsCommandAndNothingThatCouldRunAnother(t *testing.T) {
 		{"Codex's login shell, double quoted", `grep "a b" f`, `bash -lc "grep \"a b\" f"`, true},
 		{"a login shell that expands", "go test $X", `bash -lc "go test $X"`, false},
 		{"a star against a login shell hiding a second command", "go test *", "bash -lc 'go test; rm -rf /'", false},
+		{"a glob the outer shell fills in", "cat *.go", `bash -lc cat\ *.go`, false},
+		{"a quoted glob", "cat *.go", "bash -lc 'cat *.go'", true},
 		{"a file of the project named as a shell", "go test", "./bash -lc 'go test'", false},
 		{"a file elsewhere named as a shell", "go test", "/tmp/x/bash -lc 'go test'", false},
 		{"a login shell with something after it", "go test", "bash -lc 'go test' && rm -rf /", false},

@@ -53,6 +53,13 @@ func (s *Service) Proof(ctx context.Context, tree string) (Proof, Problem) {
 	if err != nil || len(files) >= maxFiles {
 		return p, Failed
 	}
+	// The files are the PR's as it is now; its checks are of the head read first.
+	if out, _, err = s.gh(ctx, false, tree, headArgv(pr.Number), "", actTimeout); err != nil {
+		return p, proofProblem(err)
+	}
+	if strings.TrimSpace(out) != pr.Head {
+		return p, Failed
+	}
 	p.Changed = len(files)
 	for _, f := range files {
 		p.Files = append(p.Files, f.Name)
@@ -73,6 +80,10 @@ func proofProblem(err error) Problem {
 
 func behindArgv(base, head string) []string {
 	return []string{"gh", "api", "repos/{owner}/{repo}/compare/" + url.PathEscape(base) + "..." + head, "--jq", ".behind_by"}
+}
+
+func headArgv(number int) []string {
+	return []string{"gh", "api", "repos/{owner}/{repo}/pulls/" + strconv.Itoa(number), "--jq", ".head.sha"}
 }
 
 // maxFiles is the most files GitHub lists of a pull request, whatever it changes.
@@ -145,16 +156,17 @@ func skippedTests(files []changedFile) []string {
 			continue
 		}
 		lines := strings.Split(f.Patch, "\n")
-		removed := map[string]int{}
-		for i := range lines {
+		type skip struct{ test, line string }
+		removed := map[skip]int{}
+		for i, l := range lines {
 			for _, name := range lang.tests(lines, i, "-") {
-				removed[name]++
+				removed[skip{name, strings.TrimSpace(l[1:])}]++
 			}
 		}
-		for i := range lines {
+		for i, l := range lines {
 			for _, name := range lang.tests(lines, i, "+") {
-				if removed[name] > 0 {
-					removed[name]--
+				if same := (skip{name, strings.TrimSpace(l[1:])}); removed[same] > 0 {
+					removed[same]--
 				} else if !slices.Contains(found, name) {
 					found = append(found, name)
 				}

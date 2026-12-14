@@ -37,8 +37,9 @@ func (s *Store) Work(t Delegation) (steps []proto.WorkStep, earlier, total int) 
 		return nil, 0, 0
 	}
 	calls, err := s.queryItems(`SELECT body`+during+` ORDER BY seq DESC LIMIT ?`, t.ChildID, "tool", t.CreatedAt, until, proto.MaxSteps)
-	if err == nil {
-		err = s.db.QueryRow(`SELECT count(*)`+during, t.ChildID, "tool", t.CreatedAt, until).Scan(&total)
+	if err == nil && len(calls) > 0 {
+		// Up to the newest one read: the worker may have written another since.
+		err = s.db.QueryRow(`SELECT count(*)`+during+` AND seq <= ?`, t.ChildID, "tool", t.CreatedAt, until, calls[0].Seq).Scan(&total)
 	}
 	if err != nil {
 		log.Printf("orch: steps of %s: %v", t.TaskID, err)

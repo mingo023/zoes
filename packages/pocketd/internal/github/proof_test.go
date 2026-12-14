@@ -4,23 +4,27 @@ package github
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"pocketd/internal/proto"
 )
+
+const cliHead = "5f85ec828f6d2fe28d81ba71a61b8a2181edfb6a"
 
 func TestAPRIsProvedFromWhatGitHubSaysOfItNow(t *testing.T) {
 	f := newFake(t)
 	f.put("view.json", fixture(t, "cli.json"))
 	f.put("threads.json", fixture(t, "threads.json"))
 	f.put("behind", "3\n")
+	f.put("head", cliHead+"\n")
 	f.put("files.json", `[{"filename":"a.test.ts","patch":"@@ -1 +1 @@\n+it.skip('a', () => {"}][{"filename":"new.go","previous_filename":"old.go"}]`)
 	_, tree, reg := repo(t, false)
 	p, problem := New(f.env(true), reg).Proof(ctx(t), tree)
 	if problem != "" || p.PR == nil || p.PR.Number != 14580 || p.Behind != 3 || !slices.Equal(p.Files, []string{"a.test.ts", "new.go", "old.go"}) || !slices.Equal(p.Skipped, []string{"a"}) {
 		t.Fatalf("%q %+v", problem, p)
 	}
-	if !f.called("api repos/{owner}/{repo}/compare/bagtoad%2Fartifact-skill-docs...5f85ec828f6d2fe28d81ba71a61b8a2181edfb6a") {
+	if !f.called("api repos/{owner}/{repo}/compare/bagtoad%2Fartifact-skill-docs..." + cliHead) {
 		t.Fatal(f.calls())
 	}
 }
@@ -32,16 +36,19 @@ func TestAPRThatCantBeReadWholeIsAProblemNotACleanProof(t *testing.T) {
 	_, tree, reg := repo(t, false)
 	s := New(f.env(true), reg)
 	for _, c := range []struct {
-		name, behind, files, fail string
-		want                      Problem
+		name, behind, files, head, fail string
+		want                            Problem
 	}{
-		{"GitHub down", "0\n", "[]", "HTTP 502\n", Failed},
-		{"signed out", "0\n", "[]", "please run: gh auth login\n", SignedOut},
-		{"no count", "", "[]", "", Failed},
-		{"half a file list", "0\n", `[{"filename":"a"`, "", Failed},
+		{"GitHub down", "0\n", "[]", cliHead, "HTTP 502\n", Failed},
+		{"signed out", "0\n", "[]", cliHead, "please run: gh auth login\n", SignedOut},
+		{"no count", "", "[]", cliHead, "", Failed},
+		{"half a file list", "0\n", `[{"filename":"a"`, cliHead, "", Failed},
+		{"a push while it was read", "0\n", "[]", "0000", "", Failed},
+		{"more files than GitHub lists", "0\n", "[" + strings.Repeat("{},", maxFiles-1) + "{}]", cliHead, "", Failed},
 	} {
 		f.put("behind", c.behind)
 		f.put("files.json", c.files)
+		f.put("head", c.head)
 		f.drop("fail")
 		if c.fail != "" {
 			f.put("fail", c.fail)
@@ -97,6 +104,7 @@ func TestATestAPRSkipsIsFoundInEachLanguage(t *testing.T) {
 		{"a skip moved to another test", "a_test.go", "@@ -1,6 +1,6 @@\n func TestA(t *testing.T) {\n-\tt.Skip(\"flaky\")\n }\n func TestB(t *testing.T) {\n+\tt.Skip(\"flaky\")\n }", []string{"TestB"}},
 		{"a skipped test moved whole", "a_test.go", "@@ -1,3 +1 @@\n-func TestA(t *testing.T) {\n-\tt.Skip()\n-}\n@@ -9 +7,4 @@\n+func TestA(t *testing.T) {\n+\tt.Skip()\n+}", nil},
 		{"two on one line", "a.test.ts", "@@ -1 +1 @@\n+it.skip('a', f); it.skip('b', f);", []string{"a", "b"}},
+		{"a skip whose condition changed", "test_a.py", "@@ -1,2 +1,2 @@\n-@pytest.mark.skipif(False)\n+@pytest.mark.skipif(True)\n def test_login():", []string{"test_login"}},
 		{"another language's skip", "a_test.go", "@@ -1 +1 @@\n+\tpatch := \"it.skip('a')\"", nil},
 		{"prose", "README.md", "@@ -1 +1 @@\n+Use it.skip('a') to skip.", nil},
 	} {

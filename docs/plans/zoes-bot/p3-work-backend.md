@@ -98,6 +98,7 @@ Where the code differs from the tasks above, or a desktop phase needs to know:
 - **`diff`** on a delegation is set once the worker ends on its own, not when it is stopped, and leaves out files git doesn't track.
 - **`ask` items** hold permissions only, not questions, and only the Home chat's own; a worker's ask is on its delegation.
 - **Stopping a worker still held for Start** counts as Not now: the bot is told. One whose chat doesn't come back from a restart is cancelled, as nothing could start it.
+- **Stopping a hand-off** withdraws it, but a turn the other bot already started for it goes on.
 - **Closing or replacing a bot's chat** cancels what it had under way, as before, so its hand-offs there read `stopped`.
 - **`skipped-test`** reads the changes GitHub sends. It sends none for a very large file, so a skip in one isn't flagged. It lists at most 3000 files, so a bigger PR answers `problem: failed`.
 - **A bot on a linked host:**
