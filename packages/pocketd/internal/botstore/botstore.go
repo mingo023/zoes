@@ -133,6 +133,8 @@ type Store struct {
 	Dropped func(bot string)
 
 	mu sync.Mutex
+	// toggling keeps two clients' reactions from reading the same marks.
+	toggling sync.Mutex
 
 	subMu sync.Mutex
 	subs  map[int]func()

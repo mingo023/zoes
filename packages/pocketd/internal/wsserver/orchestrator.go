@@ -187,7 +187,7 @@ func promptPayload(m proto.ClientMessage) orch.SendPayload {
 	if m.Queue {
 		mode = "auto"
 	}
-	return orch.SendPayload{Text: m.Text, Mode: mode, Origin: orch.OriginUser}
+	return orch.SendPayload{Text: m.Text, Mode: mode, Origin: orch.OriginUser, Refs: m.Refs}
 }
 
 // delivery tells what became of prompt m, whose command committed as r: queued, or its turn start's end, however long that takes.
@@ -240,7 +240,7 @@ func (c *conn) orchestrated(m proto.ClientMessage) (bool, error) {
 		}
 		return true, failureReply(err)
 	case "agent.interrupt":
-		_, err := e.DispatchWait(orch.Command{Kind: orch.CmdSessionStop, Session: m.AgentID}, promptWait)
+		_, err := e.DispatchWait(orch.NewCommand("", orch.CmdSessionStop, m.AgentID, orch.StopPayload{By: cmp.Or(m.StoppedBy, proto.StoppedByOwner)}), promptWait)
 		return true, failureReply(err)
 	case "agent.send_now":
 		_, err := e.DispatchWait(orch.Command{Kind: orch.CmdTurnSendNow, Session: m.AgentID}, promptWait)

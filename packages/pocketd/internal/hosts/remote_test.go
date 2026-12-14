@@ -65,6 +65,28 @@ func TestAHostCanCancelOnlyItsOwnRelayedTask(t *testing.T) {
 	}
 }
 
+func TestAHostsOpenAsksOutliveTheListThatFollowsThem(t *testing.T) {
+	heard := 0
+	m := &Manager{BotsWork: func() { heard++ }}
+	r := newRemote(m, "devbox", nil)
+	m.remotes = map[string]*remote{"devbox": r}
+	r.hear("permission.request", []byte(`{"request":{"requestId":"r1","agentId":"home"}}`))
+	r.hear("agent.list", []byte(`{"agents":[{"id":"home","status":"needsYou","bot":{"botId":"bot_a"}},{"id":"mine","status":"working"}]}`))
+	sessions, asks := m.BotWork("devbox", "bot_a")
+	if len(sessions) != 1 || sessions[0].ID != "home" || len(asks) != 1 || heard != 2 {
+		t.Fatalf("sessions %+v, asks %+v, heard %d times", sessions, asks, heard)
+	}
+	r.hear("agent.update", []byte(`{"agent":{"id":"home","status":"needsYou","bot":{"botId":"bot_a"}}}`))
+	if heard != 2 {
+		t.Fatal("an update that changes no status was passed on")
+	}
+	r.hear("permission.resolved", []byte(`{"requestId":"r1"}`))
+	r.hear("agent.update", []byte(`{"agent":{"id":"home","status":"closed","bot":{"botId":"bot_a"}}}`))
+	if sessions, asks := m.BotWork("devbox", "bot_a"); len(sessions)+len(asks) != 0 || heard != 4 {
+		t.Fatalf("sessions %+v, asks %+v, heard %d times", sessions, asks, heard)
+	}
+}
+
 type asks struct {
 	Mirror
 	asked, answered []string
