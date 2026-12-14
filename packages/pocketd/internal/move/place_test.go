@@ -209,3 +209,25 @@ func TestRetryingPlacementRemovesFilesDeletedAtTheSourceAndKeepsDestinationFiles
 		}
 	}
 }
+
+func TestAPlacedWorktreeCarriesTheMarkerAnOlderPocketdReads(t *testing.T) {
+	src, from, dst, project := repos(t)
+	p, err := PackTree(src, from, "marked")
+	if err != nil {
+		t.Fatal(err)
+	}
+	file, err := Send(dst, p, "marked")
+	if err != nil {
+		t.Fatal(err)
+	}
+	placed, err := Place(dst, project, "", "marked", file, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := git(t, placed.Path, "rev-parse", "--absolute-git-dir")
+	for _, name := range []string{"zoes", "anywhere"} {
+		if _, err := os.Stat(dir + "/" + name); err != nil {
+			t.Errorf("no %s marker: %v", name, err)
+		}
+	}
+}

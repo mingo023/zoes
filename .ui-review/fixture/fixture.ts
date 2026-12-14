@@ -479,7 +479,7 @@ const registryVerb = (f: { type: string; path?: string; repo?: Record<string, un
 };
 
 // As pocketd's project.list, read from git when sent: each project's main worktree, then the tracked ones, oldest folder first.
-// The worktrees made for subagents (delegate-*) carry Anywhere's marker but stay out, as pocketd leaves out an agent's.
+// The worktrees made for subagents (delegate-*) carry Zoes's marker but stay out, as pocketd leaves out an agent's.
 const gitOut = (cwd: string, ...args: string[]) => Bun.spawnSync(["git", "-C", cwd, ...args], { env: { ...process.env, HOME: home } }).stdout.toString();
 // A folder that isn't a repository lists as its own main worktree.
 const worktreesOf = (project: string) =>
@@ -602,7 +602,7 @@ const hostVerb = (ws: Ws, f: { type: string; id: string; hostId: string; target:
     const fail = process.env.FIXTURE_HOST_INSTALL;
     const end =
       fail === "final"
-        ? [{ kind: "error", text: "pocketd here runs from /Applications/Anywhere.app, which an update can't replace; update the Anywhere app on this Mac instead", final: true }]
+        ? [{ kind: "error", text: "pocketd here runs from /Applications/Anywhere.app, which an update can't replace; update the Zoes app on this Mac instead", final: true }]
         : fail === "failed"
           ? [{ kind: "error", text: "pocketd didn't answer after starting" }]
           : [];
@@ -1065,7 +1065,7 @@ let movedTo: (path: string) => void = () => {};
 const markMade = (tree: string) => {
   const dir = `/home/dev/code/app-android/.git/worktrees/${tree.split("/").pop()}`;
   HOST_FILES[`${tree}/.git`] = `gitdir: ${dir}\n`;
-  HOST_FILES[`${dir}/anywhere`] = "";
+  HOST_FILES[`${dir}/zoes`] = "";
 };
 const stageTree = () => (moveStage ? `worktree ${moveStage}\nHEAD ${"2".repeat(40)}\nbranch refs/heads/refactor/fold\n\n` : "");
 const stageEntry = () => (moveStage ? [{ path: moveStage, branch: "refactor/fold", isMain: false }] : []);
@@ -1091,12 +1091,12 @@ const hostGh = (cwd: string, argv: string[]) => {
   if (argv[0] === "sh" && argv[2]?.includes("gh auth token") && argv[4] === "gh") return hostGhAs(["me", "work"].includes(argv[3]) ? argv[3] : "me", cwd, argv.slice(5));
   return null;
 };
-// What a handoff left on devbox, for evidence: the worktree's branch, commits and changes, Anywhere's marker, and the conversation moved there.
+// What a handoff left on devbox, for evidence: the worktree's branch, commits and changes, Zoes's marker, and the conversation moved there.
 const handoffState = (tree: string) => {
   const sh = (argv: string[], cwd = tree) => new TextDecoder().decode(Bun.spawnSync(argv, { cwd, env: { ...process.env, HOME: devHome } }).stdout).trim();
   const gitdir = sh(["git", "rev-parse", "--absolute-git-dir"]);
   const conv = sh(["sh", "-c", "find .codex -name '*.jsonl' | head -1"], devHome);
-  return [`## ${tree.replace(devHome, "~devbox")}`, `branch: ${sh(["git", "symbolic-ref", "--short", "HEAD"])}`, sh(["git", "log", "--oneline", "-3"]), "status:", sh(["git", "status", "--short"]), `marker: ${statSync(join(gitdir, "anywhere"), { throwIfNoEntry: false }) ? "yes" : "no"}`, `conversation: ${conv}`, (conv ? readFileSync(join(devHome, conv), "utf8").replaceAll(dir, "<scratch>") : ""), `worktrees:\n${sh(["git", "worktree", "list"]).replaceAll(dir, "<scratch>")}`].join("\n") + "\n";
+  return [`## ${tree.replace(devHome, "~devbox")}`, `branch: ${sh(["git", "symbolic-ref", "--short", "HEAD"])}`, sh(["git", "log", "--oneline", "-3"]), "status:", sh(["git", "status", "--short"]), `marker: ${["zoes", "anywhere"].some((m) => statSync(join(gitdir, m), { throwIfNoEntry: false })) ? "yes" : "no"}`, `conversation: ${conv}`, (conv ? readFileSync(join(devHome, conv), "utf8").replaceAll(dir, "<scratch>") : ""), `worktrees:\n${sh(["git", "worktree", "list"]).replaceAll(dir, "<scratch>")}`].join("\n") + "\n";
 };
 // devbox as a real folder: what pocketd's exec and fs ops do there, with its agents' sign-in faked. False for an op it leaves to the rest.
 let dropped = false;
@@ -1140,8 +1140,8 @@ const handoffOp = (op: HandoffOp, reply: (msg: object) => void, h = handoffHosts
     }
   } else if (op.op === "fs.mkdir") {
     try { mkdirSync(op.path, { recursive: op.parents }); reply({}); } catch (e) { fail(e); }
-  } else if (op.op === "fs.write" && process.env.FIXTURE_HANDOFF_SEND_FAILS && op.path.includes("/.anywhere/handoff/")) reply({ ev: "error", error: "no space left on device" });
-  else if (op.op === "fs.write" && process.env.FIXTURE_HANDOFF_OFFLINE && !dropped && op.path.includes("/.anywhere/handoff/")) {
+  } else if (op.op === "fs.write" && process.env.FIXTURE_HANDOFF_SEND_FAILS && /\/\.(zoes|anywhere)\/handoff\//.test(op.path)) reply({ ev: "error", error: "no space left on device" });
+  else if (op.op === "fs.write" && process.env.FIXTURE_HANDOFF_OFFLINE && !dropped && /\/\.(zoes|anywhere)\/handoff\//.test(op.path)) {
     dropped = true;
     if (hostsWs) setLink(hostsWs, h.id, { state: "retrying", failure: "dropped" });
     setTimeout(() => reply({ ev: "error", error: "connection closed" }), 300);
@@ -1698,7 +1698,7 @@ const childCheckout = (parentId: string, parentCwd: string, title: string) => {
   const slug = title.toLowerCase().replace(/[^a-z0-9]+/g, "-");
   const tree = join(`${repo}.worktrees`, `delegate-${slug}`);
   git(repo, "worktree", "add", "-q", "-b", `delegate/${slug}`, tree, "HEAD");
-  writeFileSync(join(common, "worktrees", `delegate-${slug}`, "anywhere"), "");
+  writeFileSync(join(common, "worktrees", `delegate-${slug}`, "zoes"), "");
   return { cwd: tree, local: "" };
 };
 // FIXTURE_SUBAGENT=<agent id>: that session already delegated "Write the migration tests"; its child sits in a worktree made for it, with one untracked file.
@@ -1720,7 +1720,7 @@ if (process.env.FIXTURE_SUBAGENT && process.env.FIXTURE_SUBAGENT_HOST) {
   const clone = join(devHome, "code", "app-android");
   const tree = `${clone}.worktrees/delegate-host-notes`;
   git(clone, "worktree", "add", "-q", "-b", "delegate/host-notes", tree, "HEAD");
-  writeFileSync(join(clone, ".git", "worktrees", "delegate-host-notes", "anywhere"), "");
+  writeFileSync(join(clone, ".git", "worktrees", "delegate-host-notes", "zoes"), "");
   // FIXTURE_DEVBOX_DIRTY=1: devbox's child left a file behind, so deleting its worktree asks first.
   if (process.env.FIXTURE_DEVBOX_DIRTY) writeFileSync(join(tree, "notes.md"), "draft\n");
   // FIXTURE_DEVBOX_TEARDOWN_FAILS=1: its project's teardown script fails there, ignored by git so the worktree stays clean.

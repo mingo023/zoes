@@ -18,16 +18,23 @@ import (
 type Worktree struct {
 	Name, Path, Branch string
 	Main               bool
-	// Made: Anywhere made it, whatever folder it is in.
+	// Made: Zoes made it, whatever folder it is in.
 	Made bool
 }
 
-// Marker is the file Anywhere leaves in the git folder of a Worktree it makes,
+// Marker is the file Zoes leaves in the git folder of a Worktree it makes,
 // which git deletes with the Worktree. The desktop reads it too (git::worktrees in crates/git).
-const Marker = "anywhere"
+const Marker = "zoes"
 
-// markerPath is where tree's Marker goes; "" when tree isn't a linked worktree.
-func markerPath(tree string) string {
+// legacyMarker is what Worktrees made before the rename, and those a host
+// still on an older pocketd makes, hold in place of Marker.
+const legacyMarker = "anywhere"
+
+// Markers are every file that marks a Worktree as made by Zoes.
+var Markers = []string{Marker, legacyMarker}
+
+// gitDir is the git folder of the linked worktree at tree; "" when tree isn't one.
+func gitDir(tree string) string {
 	raw, _ := os.ReadFile(filepath.Join(tree, ".git"))
 	dir, linked := strings.CutPrefix(strings.TrimSpace(string(raw)), "gitdir: ")
 	if !linked {
@@ -36,20 +43,36 @@ func markerPath(tree string) string {
 	if !filepath.IsAbs(dir) {
 		dir = filepath.Join(tree, dir)
 	}
-	return filepath.Join(dir, Marker)
+	return dir
 }
 
-// MadeAt is when Anywhere made the Worktree at tree, in Unix milliseconds; 0
+// markerInfo is the file that marks tree, whichever of Markers it holds.
+func markerInfo(tree string) (os.FileInfo, error) {
+	dir := gitDir(tree)
+	if dir == "" {
+		return nil, os.ErrNotExist
+	}
+	var err error
+	for _, name := range Markers {
+		var info os.FileInfo
+		if info, err = os.Stat(filepath.Join(dir, name)); err == nil {
+			return info, nil
+		}
+	}
+	return nil, err
+}
+
+// MadeAt is when Zoes made the Worktree at tree, in Unix milliseconds; 0
 // when it didn't.
 func MadeAt(tree string) int64 {
-	info, err := os.Stat(markerPath(tree))
+	info, err := markerInfo(tree)
 	if err != nil {
 		return 0
 	}
 	return info.ModTime().UnixMilli()
 }
 
-// InMade is whether path is in a Worktree Anywhere made that's still there.
+// InMade is whether path is in a Worktree Zoes made that's still there.
 func InMade(path string) bool {
 	for d := filepath.Clean(path); ; d = filepath.Dir(d) {
 		if MadeAt(d) > 0 {
@@ -61,19 +84,28 @@ func InMade(path string) bool {
 	}
 }
 
+// mark writes every one of Markers: a desktop or a host's pocketd from before
+// the rename reads only the legacy one.
 func mark(tree string) {
-	if err := os.WriteFile(markerPath(tree), nil, 0o644); err != nil {
-		log.Printf("worktree: marking %s: %v", tree, err)
+	dir := gitDir(tree)
+	if dir == "" {
+		log.Printf("worktree: marking %s: not a linked worktree", tree)
+		return
+	}
+	for _, name := range Markers {
+		if err := os.WriteFile(filepath.Join(dir, name), nil, 0o644); err != nil {
+			log.Printf("worktree: marking %s: %v", tree, err)
+		}
 	}
 }
 
 func marked(tree string) bool {
-	_, err := os.Stat(markerPath(tree))
+	_, err := markerInfo(tree)
 	return err == nil
 }
 
 // Claim marks the Worktrees in a project's worktrees folder that hold one of
-// used, the folders Anywhere has on record: the ones it made before it marked
+// used, the folders Zoes has on record: the ones it made before it marked
 // them, which only their folder told from the ones made there by hand.
 func Claim(f registry.File, used []string) {
 	for _, p := range f.Projects {
@@ -92,12 +124,18 @@ func Claim(f registry.File, used []string) {
 // Worktree made at its folder since.
 func claim(tree string) {
 	mark(tree)
-	made, err := os.Stat(filepath.Join(filepath.Dir(markerPath(tree)), "commondir"))
+	dir := gitDir(tree)
+	if dir == "" {
+		return
+	}
+	made, err := os.Stat(filepath.Join(dir, "commondir"))
 	if err != nil {
 		return
 	}
-	if err := os.Chtimes(markerPath(tree), made.ModTime(), made.ModTime()); err != nil {
-		log.Printf("worktree: dating %s: %v", tree, err)
+	for _, name := range Markers {
+		if err := os.Chtimes(filepath.Join(dir, name), made.ModTime(), made.ModTime()); err != nil {
+			log.Printf("worktree: dating %s: %v", tree, err)
+		}
 	}
 }
 
@@ -157,7 +195,7 @@ func Projects(f registry.File) []proto.Project {
 	return ps
 }
 
-// Listed is the worktrees of a project the sidebar lists: the main one, those a person made in Anywhere, and those
+// Listed is the worktrees of a project the sidebar lists: the main one, those a person made in Zoes, and those
 // tracked. One pocketd made for an agent's session shows only once tracked.
 func Listed(f registry.File, ws []Worktree) []proto.Worktree {
 	out := []proto.Worktree{}
@@ -179,8 +217,8 @@ type Use struct {
 // madeFor bounds how long before a session started its worktree was made: the setup runs in between.
 const madeFor = 15 * time.Minute
 
-// AgentMade is the worktrees of f's projects that Anywhere made for the sessions that used them: each a linked one
-// Anywhere marked, not tracked, whose folder a use is in and that was made in the madeFor before that session
+// AgentMade is the worktrees of f's projects that Zoes made for the sessions that used them: each a linked one
+// Zoes marked, not tracked, whose folder a use is in and that was made in the madeFor before that session
 // started. One made long before, as a person's worktree a session was sent into, or since, isn't theirs.
 func AgentMade(f registry.File, uses []Use) []string {
 	var out []string

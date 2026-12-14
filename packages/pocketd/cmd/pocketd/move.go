@@ -17,6 +17,7 @@ import (
 	"pocketd/internal/orch"
 	"pocketd/internal/proto"
 	"pocketd/internal/timeline"
+	"pocketd/internal/worktree"
 	"pocketd/internal/wsserver"
 )
 
@@ -387,11 +388,13 @@ func (r moveRuntime) Untrack(ctx context.Context, id, tree string) error {
 	if dir.Code != 0 {
 		return errors.New("Cannot find the old worktree")
 	}
-	marker := strings.TrimSpace(string(dir.Stdout)) + "/anywhere"
-	if _, err = h.Call(ops.Msg{Op: "fs.remove", Path: marker}); err != nil && !os.IsNotExist(err) {
-		check, e := h.Call(ops.Msg{Op: "fs.stat", Path: marker})
-		if e != nil || check.Exists {
-			return err
+	for _, name := range worktree.Markers {
+		marker := strings.TrimSpace(string(dir.Stdout)) + "/" + name
+		if _, err = h.Call(ops.Msg{Op: "fs.remove", Path: marker}); err != nil && !os.IsNotExist(err) {
+			check, e := h.Call(ops.Msg{Op: "fs.stat", Path: marker})
+			if e != nil || check.Exists {
+				return err
+			}
 		}
 	}
 	if id != "" {
