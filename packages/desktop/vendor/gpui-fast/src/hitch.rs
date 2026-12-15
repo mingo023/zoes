@@ -1,8 +1,9 @@
 //! A log of scroll hitches, for lag that shows only now and then on someone else's machine.
 //!
 //! What a frame does (its phases, the views it redrew and who notified them, the list rows it laid out, the tasks run
-//! before it) is kept in memory for [`KEPT`]. A frame that comes late or draws slowly while a wheel scroll is under
-//! way writes what's kept to the log file, so a smooth scroll writes nothing. Only the main thread records; elsewhere every call is a
+//! before it, how long the renderer waited for a drawable) is kept in memory for [`KEPT`]. A frame that comes late,
+//! draws or presents slowly, or a main-thread task that runs long while a wheel scroll is under way writes what's kept
+//! to the log file, so a smooth scroll writes nothing. Only the main thread records; elsewhere every call is a
 //! no-op.
 
 use std::cell::RefCell;
@@ -40,6 +41,8 @@ struct State {
     last_frame: Option<Instant>,
     /// Where the notifies and refreshes since the last frame came from, with how many each.
     notifies: Vec<(&'static Location<'static>, u32)>,
+    /// How long the renderer waited for drawables since the last frame.
+    drawable_waited: Option<Duration>,
 }
 
 thread_local! {
@@ -63,6 +66,7 @@ pub fn enable(path: PathBuf, header: String) {
             task: None,
             last_frame: None,
             notifies: Vec::new(),
+            drawable_waited: None,
         })
     });
 }
@@ -155,6 +159,23 @@ pub(crate) fn task_ended() {
     if took >= LONG_TASK {
         note(|| format!("task {}:{} {}", location.file(), location.line(), ms(took)));
     }
+    if took > SLOW_FRAME && scrolling() {
+        write_kept(&format!("task {}:{} ran {} while scrolling", location.file(), location.line(), ms(took)));
+    }
+}
+
+/// Records that the renderer waited `took` for a drawable to draw the frame into: a wait means the compositor still
+/// held every drawable, and the main thread was blocked meanwhile.
+pub fn drawable_waited(took: Duration) {
+    STATE.with_borrow_mut(|state| {
+        if let Some(state) = state {
+            *state.drawable_waited.get_or_insert_default() += took;
+        }
+    });
+}
+
+fn scrolling() -> bool {
+    STATE.with_borrow(|state| state.as_ref().and_then(|s| s.last_wheel).is_some_and(|at| at.elapsed() < SCROLLING))
 }
 
 /// Records a frame that took `drew` to draw and `presented` to present, and writes what's kept if it came late or
@@ -166,25 +187,34 @@ pub(crate) fn frame_drawn(drew: Duration, presented: Duration, context: impl FnO
         let waited = state.unshown_wheel.take().map(|at| now - at);
         let scrolling = state.last_wheel.is_some_and(|at| now - at < SCROLLING);
         let gap = state.last_frame.replace(now).map(|at| now - at);
-        Some((waited, scrolling, gap, mem::take(&mut state.notifies)))
+        Some((waited, scrolling, gap, mem::take(&mut state.notifies), state.drawable_waited.take()))
     });
-    let Some((waited, scrolling, gap, notifies)) = late else { return };
+    let Some((waited, scrolling, gap, notifies, drawable)) = late else { return };
     note(|| {
         let waited = waited.map(|w| format!(" wheel-waited={}", ms(w))).unwrap_or_default();
         let gap = gap.map(|g| format!(" gap={}", ms(g))).unwrap_or_default();
+        let drawable = drawable.map(|d| format!(" drawable-waited={}", ms(d))).unwrap_or_default();
         let mut by = String::new();
         for (at, count) in &notifies {
             write!(by, " {}:{}x{count}", at.file().rsplit('/').next().unwrap_or_default(), at.line()).ok();
         }
         let by = if by.is_empty() { by } else { format!(" notified-by{by}") };
-        format!("frame drew={} present={}{gap}{waited} {}{by}", ms(drew), ms(presented), context())
+        format!("frame drew={} present={}{drawable}{gap}{waited} {}{by}", ms(drew), ms(presented), context())
     });
-    let reason = match waited {
-        Some(waited) if waited > LATE_FRAME => format!("wheel event waited {} for a frame", ms(waited)),
-        _ if scrolling && drew > SLOW_FRAME => format!("frame drew for {} while scrolling", ms(drew)),
-        _ => return,
-    };
-    write_kept(&reason);
+    if let Some(reason) = hitch(waited, scrolling, drew, presented) {
+        write_kept(&reason);
+    }
+}
+
+/// Why a frame is a hitch, if it is: the wheel event it shows waited too long, or it drew or presented for longer
+/// than a 120Hz frame while scrolling.
+fn hitch(waited: Option<Duration>, scrolling: bool, drew: Duration, presented: Duration) -> Option<String> {
+    match waited {
+        Some(waited) if waited > LATE_FRAME => Some(format!("wheel event waited {} for a frame", ms(waited))),
+        _ if scrolling && drew > SLOW_FRAME => Some(format!("frame drew for {} while scrolling", ms(drew))),
+        _ if scrolling && presented > SLOW_FRAME => Some(format!("frame presented for {} while scrolling", ms(presented))),
+        _ => None,
+    }
 }
 
 fn write_kept(reason: &str) {
@@ -201,4 +231,35 @@ fn write_kept(reason: &str) {
 
 pub(crate) fn ms(d: Duration) -> String {
     format!("{:.1}ms", d.as_secs_f64() * 1000.)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const FAST: Duration = Duration::from_millis(2);
+    const SLOW: Duration = Duration::from_millis(12);
+
+    #[test]
+    fn a_smooth_scrolling_frame_is_no_hitch() {
+        assert_eq!(hitch(Some(FAST), true, FAST, FAST), None);
+    }
+
+    #[test]
+    fn a_frame_slow_to_present_while_scrolling_is_a_hitch() {
+        assert_eq!(hitch(None, true, FAST, SLOW), Some("frame presented for 12.0ms while scrolling".into()));
+    }
+
+    #[test]
+    fn a_slow_frame_without_a_scroll_is_no_hitch() {
+        assert_eq!(hitch(None, false, SLOW, SLOW), None);
+    }
+
+    #[test]
+    fn a_wheel_event_left_waiting_is_a_hitch_before_anything_slow() {
+        assert_eq!(
+            hitch(Some(Duration::from_millis(30)), true, SLOW, SLOW),
+            Some("wheel event waited 30.0ms for a frame".into())
+        );
+    }
 }
