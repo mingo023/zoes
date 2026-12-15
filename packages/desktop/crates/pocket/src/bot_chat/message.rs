@@ -31,7 +31,7 @@ fn luma(h: u32) -> f32 {
 pub(super) fn bubble(look: Look) -> (Hsla, Hsla) {
     let h = look.body.hex();
     let fill = if (60. ..=200.).contains(&luma(h)) { h } else { look.acc.light() };
-    let ink = [0xf5f5f5, 0x18181b].into_iter().max_by(|a, b| contrast(fill, *a).total_cmp(&contrast(fill, *b))).unwrap_or(0xf5f5f5);
+    let ink = [0xffffff, 0x000000].into_iter().max_by(|a, b| contrast(fill, *a).total_cmp(&contrast(fill, *b))).unwrap_or(0xffffff);
     (Hsla::from(rgb(fill)), Hsla::from(rgb(ink)))
 }
 
@@ -485,10 +485,10 @@ mod tests {
 
     #[test]
     fn the_owner_bubble_takes_the_bot_colour() {
-        assert_eq!(bubble(Look { acc: Acc::None, body: Body::Pink }), (Hsla::from(rgb(0xdf3f8c)), Hsla::from(rgb(0x18181b))));
+        assert_eq!(bubble(Look { acc: Acc::None, body: Body::Pink }), (Hsla::from(rgb(0xdf3f8c)), Hsla::from(rgb(0x000000))));
         assert_eq!(
             bubble(Look { acc: Acc::Glasses, body: Body::Ink }),
-            (Hsla::from(rgb(0xb9a2ff)), Hsla::from(rgb(0x18181b))),
+            (Hsla::from(rgb(0xb9a2ff)), Hsla::from(rgb(0x000000))),
             "a near-black body gives way to its accessory's light colour, under dark text"
         );
     }

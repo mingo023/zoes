@@ -270,7 +270,7 @@ impl Desktop {
             .child(ui::mascot(ui::Look::decode(&bot.avatar), 84., ui::Mood::Idle))
             .child(div().mt(px(2.)).text_size(px(15.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child(bot.name.clone()))
             .child(div().max_w(px(420.)).text_center().text_size(px(13.)).line_height(px(19.)).text_color(TEXT_2).child(line))
-            .child(self.bot_chips(bot, cx))
+            .children(self.bot_chips(bot, cx))
     }
 
     /// Pages in what came before once the list's first row shows.

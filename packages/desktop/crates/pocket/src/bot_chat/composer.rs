@@ -41,10 +41,13 @@ pub(super) const TUCK: f32 = 22.;
 
 impl Desktop {
     /// Things to ask the bot, for its empty chat; one sent goes from the list.
-    pub(super) fn bot_chips(&self, bot: &BotInfo, cx: &mut Context<Self>) -> Div {
+    pub(super) fn bot_chips(&self, bot: &BotInfo, cx: &mut Context<Self>) -> Option<Div> {
         let chat = &self.bot_screens.chat;
+        if !chat.input.read(cx).value().is_empty() {
+            return None;
+        }
         let chips = logic::suggestions(&bot.template, &format!("{} {}", bot.name, bot.job)).into_iter().filter(|s| !chat.hidden_suggestions.contains(*s));
-        div().mt(px(8.)).flex().flex_wrap().justify_center().gap(px(6.)).children(chips.map(|s| {
+        Some(div().mt(px(8.)).flex().flex_wrap().justify_center().gap(px(6.)).children(chips.map(|s| {
             div()
                 .id(SharedString::from(format!("bot-chip-{s}")))
                 .h(px(30.))
@@ -62,7 +65,7 @@ impl Desktop {
                     this.bot_screens.chat.hidden_suggestions.insert(s.to_string());
                     this.bot_send(Some(s.to_string()), window, cx);
                 }))
-        }))
+        })))
     }
 
     pub(super) fn bot_composer(&mut self, bot: &BotInfo, agent: Option<&str>, window: &mut Window, cx: &mut Context<Self>) -> Div {
