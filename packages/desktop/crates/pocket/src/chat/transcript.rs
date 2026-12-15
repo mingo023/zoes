@@ -421,7 +421,7 @@ impl View {
             t.turns.get(turn).and_then(|t| t.blocks.get(blocks)).is_some_and(|b| b.iter().any(|b| matches!(b, Block::Tool(c) if c.id == call)))
         };
         let row = self.session.rows.iter().position(|r| match r {
-            Row::Shown { turn, block } => holds(*turn, *block..*block + 1),
+            Row::Page { turn, block } => holds(*turn, *block..*block + 1),
             Row::Phase { turn, blocks } => holds(*turn, blocks.clone()),
             _ => false,
         });
@@ -1285,7 +1285,7 @@ impl View {
                     && matches!(t.turns.get(*turn).and_then(|t| t.blocks.get(*block)), Some(Block::Plan(_)));
                 div().flex().flex_col().gap(px(8.)).children(plan.then(todos::plan_header)).child(body)
             }
-            Row::Shown { turn, block } => match t.turns.get(*turn).and_then(|t| t.blocks.get(*block)) {
+            Row::Page { turn, block } => match t.turns.get(*turn).and_then(|t| t.blocks.get(*block)) {
                 Some(Block::Tool(call)) => super::tool_row::row(call, true, Some(&pictures), &view.tools, cx),
                 _ => div(),
             },

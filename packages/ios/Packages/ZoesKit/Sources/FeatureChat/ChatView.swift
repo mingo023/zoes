@@ -85,7 +85,7 @@ private struct HostedChat: View {
         }
     }
 
-    /// A reply's images of files in the session's folder, or that its calls showed; any other stays a chip.
+    /// A reply's images: of files in the session's folder, or anywhere else pocketd lets the reply show.
     private func replyImages(_ cwd: String) -> RepoImages {
         let (files, agentId) = (host.files, self.agentId)
         return RepoImages(scope: cwd) { source in

@@ -49,20 +49,6 @@ struct ImageRow: View {
     }
 }
 
-public struct PathImages: View {
-    let paths: [String]
-
-    public init(paths: [String]) {
-        self.paths = paths
-    }
-
-    public var body: some View {
-        ImageRow(images: paths.map { path in
-            LinkedImage(image: MDImage(source: path, alt: String(path.split(whereSeparator: { $0 == "/" || $0 == "\\" }).last ?? "")), link: nil)
-        }, height: 0)
-    }
-}
-
 /// One image: fetched for http(s), decoded for `data:`, read from the repo where the preview can, else its alt text in
 /// a chip.
 @MainActor

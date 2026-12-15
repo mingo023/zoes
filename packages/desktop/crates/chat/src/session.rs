@@ -141,7 +141,7 @@ fn same_content(old: &[Turn], from: usize, new: &Transcript, row: &Row) -> bool 
         Row::Phase { blocks, .. } => a.blocks.get(blocks.clone()) == b.blocks.get(blocks.clone()),
         Row::Tasks { block, .. }
         | Row::Question { block, .. }
-        | Row::Shown { block, .. }
+        | Row::Page { block, .. }
         | Row::Compacted { block, .. }
         | Row::Note { block, .. }
         | Row::Delivery { block, .. }

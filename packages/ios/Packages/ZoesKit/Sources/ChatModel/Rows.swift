@@ -1,5 +1,3 @@
-import Foundation
-
 /// One list row; ids are stable across refreshes so the list keeps measured heights.
 public enum Row: Hashable, Sendable {
     case prompt(turn: Int)
@@ -19,8 +17,6 @@ public enum Row: Hashable, Sendable {
     case question(turn: Int, block: Int)
     /// A page `html_render` showed, drawn in the reply rather than folded into the work.
     case page(turn: Int, block: Int)
-    /// A call that showed images, which stay in sight when the reply's work folds.
-    case images(turn: Int, block: Int)
     case compacted(turn: Int, block: Int)
     case end(turn: Int)
     /// What the agent is doing, under the reply it's at work on (`turn` holds its fold). Rebuilt with the trailer.
@@ -38,7 +34,7 @@ public enum Row: Hashable, Sendable {
         case .fold(let ix): "\(t.turns[ix].id)#fold"
         case .phase(let ix, let blocks): "\(t.turns[ix].id)#p\(blocks.lowerBound)"
         case .text(let ix, let block, let range): "\(t.turns[ix].id)#\(block).\(range.lowerBound)"
-        case .tasks(let ix, let block), .question(let ix, let block), .page(let ix, let block), .images(let ix, let block), .compacted(let ix, let block), .note(let ix, let block):
+        case .tasks(let ix, let block), .question(let ix, let block), .page(let ix, let block), .compacted(let ix, let block), .note(let ix, let block):
             "\(t.turns[ix].id)#\(block)"
         case .end(let ix): "\(t.turns[ix].id)#end"
         case .live(let ix): "\(t.turns[ix].id)#live"
@@ -50,7 +46,7 @@ public enum Row: Hashable, Sendable {
     public var turn: Int? {
         switch self {
         case .prompt(let t), .notice(let t), .note(let t, _), .fold(let t), .phase(let t, _), .tasks(let t, _), .text(let t, _, _),
-            .question(let t, _), .page(let t, _), .images(let t, _), .compacted(let t, _), .end(let t):
+            .question(let t, _), .page(let t, _), .compacted(let t, _), .end(let t):
             t
         case .live, .working, .pending: nil
         }
@@ -114,7 +110,6 @@ private func plain(_ rows: inout [Row], _ turn: Int, _ b: Int, _ block: Block) {
     case .tool(let c):
         if case .question = c.kind { rows.append(.question(turn: turn, block: b)) }
         if shownPage(c) { rows.append(.page(turn: turn, block: b)) }
-        if showsImages(c) { rows.append(.images(turn: turn, block: b)) }
     case .compacted: rows.append(.compacted(turn: turn, block: b))
     case .notice: rows.append(.note(turn: turn, block: b))
     default: break
@@ -128,13 +123,13 @@ private func flush(_ rows: inout [Row], _ turn: Int, _ phase: inout Int?, _ end:
     }
 }
 
-/// A step of a phase: thinking, a tool call or a sub-agent, but not a question, a page or images shown, which stand apart.
+/// A step of a phase: thinking, a tool call or a sub-agent, but not a question or a page shown, which stand apart.
 public func isWork(_ b: Block) -> Bool {
     switch b {
     case .thinking: return true
     case .tool(let c):
         if case .question = c.kind { return false }
-        return !shownPage(c) && !showsImages(c)
+        return !shownPage(c)
     default: return false
     }
 }
@@ -143,35 +138,6 @@ public func isWork(_ b: Block) -> Bool {
 public func shownPage(_ c: Call) -> Bool {
     guard c.status == .ok, case .page(_, let html, let path) = c.kind else { return false }
     return !html.isEmpty || !path.isEmpty
-}
-
-/// The images `c` showed: the file a Read opened, and each an MCP tool returned, which Claude saves and names in its
-/// output as `[Image: source: <path>]`. Only absolute paths, as a relative one has no folder to read from.
-public func shownImages(_ c: Call) -> [String] {
-    guard c.status == .ok else { return [] }
-    var paths: [String] = []
-    if case .read(let path) = c.kind { paths.append(path) }
-    for line in (c.output ?? "").split(whereSeparator: \.isNewline) {
-        let l = line.trimmingCharacters(in: .whitespaces)
-        if l.hasPrefix("[Image: source: "), l.hasSuffix("]") { paths.append(String(l.dropFirst(16).dropLast())) }
-    }
-    return paths.filter { absolute($0) && isImage($0) }
-}
-
-/// Whether `c` showed an image other than one the user attached, which Zoes keeps in an `attachments` folder.
-func showsImages(_ c: Call) -> Bool {
-    shownImages(c).contains { path in path.split(whereSeparator: { $0 == "/" || $0 == "\\" }).dropLast().last != "attachments" }
-}
-
-/// Absolute on the agent's machine; a Windows host's `C:\…` is too.
-private func absolute(_ path: String) -> Bool {
-    let drive = path.first.map { $0.isASCII && $0.isLetter } == true && path.dropFirst().first == ":"
-    return path.hasPrefix("/") || path.hasPrefix("\\\\") || drive
-}
-
-private func isImage(_ path: String) -> Bool {
-    guard let dot = path.lastIndex(of: ".") else { return false }
-    return ["png", "jpg", "jpeg", "gif", "webp"].contains(path[path.index(after: dot)...].lowercased())
 }
 
 func workEnd(_ turn: Turn) -> Int {
@@ -346,7 +312,7 @@ public func topGap(_ prev: Row?, _ row: Row) -> Double {
     case (_, .phase), (_, .working): return 0
     case (.text(let a, let x, _), .text(let b, let y, _)) where a == b && x == y: return 10
     case (_, .tasks): return 12
-    case (_, .question), (_, .page), (_, .images), (_, .compacted), (_, .notice), (_, .note): return 8
+    case (_, .question), (_, .page), (_, .compacted), (_, .notice), (_, .note): return 8
     default: return 6
     }
 }

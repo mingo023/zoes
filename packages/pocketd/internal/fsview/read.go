@@ -69,8 +69,8 @@ func Read(full, rel string, max int) proto.FsRead {
 	return r
 }
 
-// ReadImage is the preview of the image at the absolute path full, wherever it is; the caller has checked a session
-// showed it. Any other file is outside_tree.
+// ReadImage is the preview of the image at the absolute path full, wherever it is; the caller has checked a session's
+// reply embeds it. Any other file is outside_tree.
 func ReadImage(full string) (proto.FsRead, error) {
 	if _, image := imageMime(full); !image || !filepath.IsAbs(full) {
 		return proto.FsRead{}, errOutsideTree

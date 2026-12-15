@@ -142,7 +142,7 @@ func (c *conn) fsRead(m proto.ClientMessage) error {
 	return c.background(m, func() (any, error) {
 		read := c.s.Files.Read
 		if m.AgentID != "" {
-			read = func(tree, path string, _ int) (proto.FsRead, error) { return c.shownImage(m.AgentID, tree, path) }
+			read = func(tree, path string, _ int) (proto.FsRead, error) { return c.embeddedImage(m.AgentID, tree, path) }
 		}
 		r, err := read(m.Tree, m.Path, m.Max)
 		r.ID = m.ID
@@ -150,16 +150,16 @@ func (c *conn) fsRead(m proto.ClientMessage) error {
 	})
 }
 
-// shownImage reads an image one of the agent's calls showed, which may lie outside every tree.
-func (c *conn) shownImage(agentID, tree, path string) (proto.FsRead, error) {
-	showed := false
+// embeddedImage reads an image the agent's reply embeds, which may lie outside every tree, like a screenshot in /tmp.
+func (c *conn) embeddedImage(agentID, tree, path string) (proto.FsRead, error) {
+	embeds := false
 	if a, err := c.s.Agents.Get(agentID); err == nil {
-		showed = a.Timeline.ShowedImage(path)
+		embeds = a.Timeline.EmbedsImage(path)
 	} else if c.s.Orch != nil {
 		items, _ := c.s.Orch.Store().Items(agentID)
-		showed = timeline.ShowedImage(items, path)
+		embeds = timeline.EmbedsImage(items, path)
 	}
-	if !showed {
+	if !embeds {
 		return proto.FsRead{}, fsview.ErrNotShown
 	}
 	r, err := fsview.ReadImage(path)

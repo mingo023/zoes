@@ -167,7 +167,7 @@ func (s *Server) call(ctx context.Context, g Grant, direct bool, req rpcRequest)
 			"protocolVersion": version,
 			"capabilities":    map[string]any{"tools": map[string]any{"listChanged": true}},
 			"serverInfo":      map[string]any{"name": "zoes", "version": s.Version},
-			"instructions":    "Zoes's orchestrator: delegate work to other agent sessions, then read their results. Call orchestrator_capabilities first; tool_search loads the other tools.",
+			"instructions":    "Zoes's orchestrator: delegate work to other agent sessions, then read their results. Call orchestrator_capabilities first; tool_search loads the other tools. The chat shows images: to show the user one, such as a screenshot or an image you made, embed it in your reply with Markdown image syntax and its absolute path, ![alt](/abs/path.png).",
 		}
 	case "ping":
 		res.Result = map[string]any{}

@@ -573,7 +573,11 @@ pub(crate) fn pasted_image(item: &ClipboardItem) -> Option<Image> {
     })
 }
 
-pub(crate) use chat::is_image;
+/// What both GPUI shows and the agents read.
+pub(crate) fn is_image(path: &Path) -> bool {
+    let ext = path.extension().and_then(|e| e.to_str()).unwrap_or_default().to_ascii_lowercase();
+    matches!(ext.as_str(), "png" | "jpg" | "jpeg" | "gif" | "webp")
+}
 
 fn attachment_path(image: &Image, dir: &Path) -> PathBuf {
     dir.join(format!("{}.{}", image.id, image.format.extension()))

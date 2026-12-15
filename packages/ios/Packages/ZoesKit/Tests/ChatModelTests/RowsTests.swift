@@ -65,35 +65,6 @@ func aPageShownStandsApartFromTheWorkWhileOneRenderingOrFailedStaysAStep() {
     #expect(rows(one([call(.page(title: "Q3", html: "", path: ""), .ok)]), pending: 0, sending: false)[2] == .phase(turn: 0, blocks: 0..<1), "nothing to show")
 }
 
-private func read(_ path: String, _ status: CallStatus = .ok) -> Block { call(.read(path: path), status) }
-private func mcp(_ output: String) -> Block {
-    .tool(Call(id: "t", name: "mcp__playwright__browser_take_screenshot", kind: .other(input: "{}", description: ""), status: .ok, output: output))
-}
-
-@Test("an image a call showed stays in sight apart from the work")
-func anImageACallShowedStaysInSightApartFromTheWork() {
-    let shot = "### Result\n- [Screenshot of viewport](a.png)\n\n[Image: source: /h/.claude/projects/s/tool-results/blob-1.png]"
-    for shown in [read("/r/shots/home.PNG"), read(#"C:\shots\home.png"#), mcp(shot)] {
-        let t = one([shell(), shown, shell()])
-        #expect(Array(rows(t, pending: 0, sending: false)[2..<5]) == [.phase(turn: 0, blocks: 0..<1), .images(turn: 0, block: 1), .phase(turn: 0, blocks: 2..<3)])
-    }
-}
-
-@Test("a read that showed no image, or only an attached one, stays a step")
-func aReadThatShowedNoImageOrOnlyAnAttachedOneStaysAStep() {
-    for step in [read("shots/a.png"), read("/r/a.rs"), read("/h/.zoes/attachments/1.png"), read("/r/a.png", .failed), mcp("[Image: source: blob.png]"), mcp("no image")] {
-        #expect(rows(one([shell(), step, shell()]), pending: 0, sending: false)[2] == .phase(turn: 0, blocks: 0..<3))
-    }
-}
-
-@Test("a call shows the image it read, then those it returned")
-func aCallShowsTheImageItReadThenThoseItReturned() {
-    guard case .tool(let c) = mcp("[Image: source: /t/1.png]\n\n[Image: source: /t/2.jpg]\n[Image: source: /t/3.txt]"),
-          case .tool(let r) = read("/r/a.webp") else { return }
-    #expect(shownImages(c) == ["/t/1.png", "/t/2.jpg"])
-    #expect(shownImages(r) == ["/r/a.webp"])
-}
-
 @Test("a turn the agent begins itself heads its own reply")
 func aTurnTheAgentBeginsItselfHeadsItsOwnReply() {
     let t = Transcript(turns: [
