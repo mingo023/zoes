@@ -236,7 +236,12 @@ impl Desktop {
 
     /// `open_browser`, its tab at `place`.
     pub(crate) fn open_browser_at(&mut self, place: Place, url: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
-        let reach = self.project.as_deref().and_then(hosts::host_of).filter(|_| web::REACHES_HOSTS).map(|host| web::Reach { host: host.into() });
+        // WebKit only forwards explicit preview navigations. Chromium proxies all
+        // loopback traffic, so only the Ports action can opt it into a host.
+        #[cfg(all(target_os = "macos", not(feature = "cef")))]
+        let reach = self.project.as_deref().and_then(hosts::host_of).map(|host| web::Reach { host: host.into() });
+        #[cfg(not(all(target_os = "macos", not(feature = "cef"))))]
+        let reach = None;
         self.open_browser_reaching(place, url, reach, window, cx);
     }
 
