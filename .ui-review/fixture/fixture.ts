@@ -2240,7 +2240,7 @@ const p5Prompt = (ws: Ws, f: any): boolean => {
     return { fileId: id, name, kind: /\.(png|jpe?g|gif|webp)$/i.test(name) ? "image" : "file" };
   });
   item(ws, f.agentId, { id: `u-${Date.now()}-${++userSeq}`, kind: "user", text: f.text, ...(replyTo ? { replyTo } : {}), ...(files.length ? { files } : {}) } as unknown as Item);
-  reply(ws, f.agentId, "Got it.", 4);
+  setTimeout(() => reply(ws, f.agentId, "Got it.", 4), 1500);
   return true;
 };
 // U3: the gallery's templates ("Crew" and "SEO watcher", saved by the owner), and the first-run bots of FIXTURE_FIRST_RUN.

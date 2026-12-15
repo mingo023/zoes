@@ -237,7 +237,8 @@ impl Desktop {
         if status::wants_open(&bot, &self.bot_screens.opened) {
             self.bot_screens.opened.insert(bot.id.clone());
             self.outbox.local.bot_open(&bot.id);
-        } else if self.live_chat(&bot).is_some() && self.bot_screens.marked.insert(bot.id.clone()) {
+        } else if !bot.paused && !bot.first_run && bot.host_error.is_empty() && self.live_chat(&bot).is_some() && self.bot_screens.marked.insert(bot.id.clone())
+        {
             self.outbox.local.bot_open(&bot.id);
         }
         if bot.terminal_id.is_empty() || self.bot_screens.focused.as_deref() == Some(bot.terminal_id.as_str()) {

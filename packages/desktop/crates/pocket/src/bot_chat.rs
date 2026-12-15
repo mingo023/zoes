@@ -75,8 +75,6 @@ pub(crate) struct BotChat {
     unfold: bool,
     /// When the bot side's newest message was sent the last time the chat was at its end, for the "N new messages" pill.
     seen: i64,
-    /// Whether the chat was at its end when last laid out.
-    at_end: bool,
     /// A message to jump to once the rows that hold it are made.
     jump: Option<String>,
     /// The long messages shown whole, and the hand-off lines opened to their brief, by id.
@@ -130,7 +128,6 @@ impl BotChat {
             joined_into: HashMap::new(),
             unfold: false,
             seen: 0,
-            at_end: true,
             jump: None,
             open: HashSet::new(),
             attached: Vec::new(),
@@ -229,16 +226,16 @@ impl BotChat {
     /// A newly shown bot starts with no reply, menu, highlight or unfolded days from the last one.
     pub(crate) fn leave(&mut self) {
         (self.reply, self.menu, self.lit, self.paged_at, self.jump) = (None, None, None, None, None);
-        (self.unfold, self.seen, self.at_end) = (false, 0, true);
+        (self.unfold, self.seen) = (false, 0);
         self.sent.clear();
         self.attached.clear();
     }
 
     /// The "N new messages" pill's count: what the bot said since the chat was last at its end, which it is again now.
     fn unseen(&mut self) -> usize {
-        // Rows not laid out yet say nothing of where the chat is, so the last place known stands.
-        self.at_end = self.list.is_scrolled_to_end().unwrap_or(self.at_end);
-        if self.at_end {
+        // `is_scrolled_to_end` knows nothing while any row is unmeasured, which a long chat always has; the offset does.
+        let at_end = self.list.max_offset_for_scrollbar().y + self.list.scroll_px_offset_for_scrollbar().y < px(2.);
+        if at_end {
             self.seen = logic::newest(&self.rows);
         }
         logic::news(&self.rows, self.seen)
