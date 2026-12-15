@@ -85,11 +85,12 @@ private struct HostedChat: View {
         }
     }
 
-    /// A reply's images of files in the session's folder; any other stays a chip.
+    /// A reply's images of files in the session's folder, or that its calls showed; any other stays a chip.
     private func replyImages(_ cwd: String) -> RepoImages {
-        let files = host.files
+        let (files, agentId) = (host.files, self.agentId)
         return RepoImages(scope: cwd) { source in
-            guard let path = FileText.linked(source.removingPercentEncoding ?? source, from: "", tree: cwd) else { return nil }
+            let source = source.removingPercentEncoding ?? source
+            guard let path = FileText.linked(source, from: "", tree: cwd) else { return await files.image(tree: cwd, path: source, agentId: agentId) }
             return await files.image(tree: cwd, path: path)
         }
     }

@@ -61,6 +61,7 @@ struct RowView: View, Equatable {
         case .text(let t): TextRow(text: t, reveal: actions.reveal, onLink: actions.openLink)
         case .question(let value): QuestionMarker(value: value)
         case .page(let page): PageRow(page: page)
+        case .images(let paths): PathImages(paths: paths)
         case .compacted(let auto): CompactedRow(auto: auto)
         case .end(let end): EndRow(end: end, actions: actions)
         case .live(let live): LiveRow(live: live, provider: provider)

@@ -23,6 +23,7 @@ enum RowContent: Hashable, Sendable {
     case text(TextContent)
     case question(String)
     case page(PageContent)
+    case images([String])
     case compacted(auto: Bool)
     case end(EndContent)
     case live(LiveContent)
@@ -215,6 +216,9 @@ struct RowBuilder {
         case .page(let turn, let block):
             guard let call = t.turns[turn].blocks[block].call, case .page(let title, let html, let path) = call.kind else { return .hidden }
             return .page(PageContent(id: call.id, title: title, html: html, path: path))
+        case .images(let turn, let block):
+            guard let call = t.turns[turn].blocks[block].call else { return .hidden }
+            return .images(shownImages(call))
         case .compacted(let turn, let block):
             guard case .compacted(_, let auto) = t.turns[turn].blocks[block] else { return .hidden }
             return .compacted(auto: auto)
