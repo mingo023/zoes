@@ -591,6 +591,10 @@ impl Desktop {
             form.update(cx, |f, cx| {
                 f.sending = Sending::Idle;
                 f.error = error.map(crate::bots::reply_message);
+                // The error shows under the name, on the first step.
+                if f.error.is_some() {
+                    f.step = 0;
+                }
                 cx.notify();
             });
         }
