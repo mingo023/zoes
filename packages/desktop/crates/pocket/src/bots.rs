@@ -524,8 +524,8 @@ impl Desktop {
         if let Some(folder) = made.folder {
             self.outbox.local.group_move(&id, Some(&folder));
         }
-        if let Some(new_work) = made.new_work {
-            self.outbox.local.bot_update(&id, &BotPatch { new_work: Some(new_work), ..Default::default() });
+        if made.new_work.is_some() || made.host.is_some() {
+            self.outbox.local.bot_update(&id, &BotPatch { new_work: made.new_work, host: made.host, ..Default::default() });
         }
         if let Some(text) = made.instructions {
             let request = self.outbox.local.bot_file_read(&id, "SOUL.md");

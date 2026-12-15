@@ -76,7 +76,6 @@ pub(crate) fn request(draft: &Draft, name: &str, bots: &[BotInfo]) -> Result<New
             name: name.into(),
             avatar: Some(draft.look.encode()),
             job: Some(draft.job.trim().to_string()).filter(|j| !j.is_empty()),
-            host_id: Some(draft.computer.clone()).filter(|c| !c.is_empty()),
             projects: draft.projects.clone(),
             agent: draft.harness.clone(),
             ..Default::default()
@@ -127,6 +126,8 @@ pub(crate) struct Submitted {
     pub(crate) new_work: Option<String>,
     /// What to put under its job in SOUL.md once listed; `bot.create` takes only the job.
     pub(crate) instructions: Option<String>,
+    /// The linked host it runs on, set once listed: `bot.create` makes every bot on this computer.
+    pub(crate) host: Option<String>,
 }
 
 impl Submitted {
@@ -136,6 +137,7 @@ impl Submitted {
             folder: draft.folder.clone(),
             new_work: Some(draft.new_work.clone()).filter(|w| w == "now"),
             instructions: Some(draft.instructions.trim().to_string()).filter(|i| !i.is_empty()),
+            host: Some(draft.computer.clone()).filter(|c| !c.is_empty()),
         }
     }
 }
@@ -202,7 +204,7 @@ mod tests {
     }
 
     #[test]
-    fn a_new_bot_sends_its_job_computer_projects_and_harness_and_holds_new_work_and_instructions_for_later() {
+    fn a_new_bot_sends_its_job_projects_and_harness_and_holds_its_computer_new_work_and_instructions_for_later() {
         let draft = Draft {
             job: " Finds bugs ".into(),
             computer: "devbox".into(),
@@ -213,14 +215,11 @@ mod tests {
             ..Default::default()
         };
         let sent = request(&draft, "Scout", &[]).unwrap();
-        assert_eq!(
-            (sent.job.as_deref(), sent.host_id.as_deref(), sent.projects.len(), sent.agent.as_deref()),
-            (Some("Finds bugs"), Some("devbox"), 2, Some("codex"))
-        );
+        assert_eq!((sent.job.as_deref(), sent.host_id.as_deref(), sent.projects.len(), sent.agent.as_deref()), (Some("Finds bugs"), None, 2, Some("codex")));
         let held = Submitted::of(&draft, "Scout");
-        assert_eq!((held.new_work.as_deref(), held.instructions.as_deref()), (Some("now"), Some("Use pnpm.")));
+        assert_eq!((held.new_work.as_deref(), held.instructions.as_deref(), held.host.as_deref()), (Some("now"), Some("Use pnpm."), Some("devbox")));
         let plain = Submitted::of(&Draft { new_work: "ask".into(), ..Default::default() }, "Scout");
-        assert_eq!((plain.new_work, plain.instructions), (None, None));
+        assert_eq!((plain.new_work, plain.instructions, plain.host), (None, None, None));
     }
 
     #[test]

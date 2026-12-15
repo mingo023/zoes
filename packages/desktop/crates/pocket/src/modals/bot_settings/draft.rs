@@ -49,12 +49,6 @@ impl Fields {
         self
     }
 
-    /// Moves it to `computer`, keeping only the projects that computer has (`on`).
-    pub(crate) fn move_to(&mut self, computer: String, on: &[String]) {
-        self.projects.retain(|p| on.contains(p));
-        self.computer = computer;
-    }
-
     /// Whether its workers may run on `harness`.
     pub(crate) fn may_start(&self, harness: &str) -> bool {
         if self.workers.is_empty() { self.harness == harness } else { self.workers.iter().any(|w| w == harness) }
@@ -125,13 +119,6 @@ mod tests {
             allow: vec!["pnpm vitest run apps/web".into(), "git status*".into()],
             ..Default::default()
         }
-    }
-
-    #[test]
-    fn moving_to_another_computer_keeps_only_the_projects_it_has() {
-        let mut f = Fields::of(&BotInfo { projects: vec!["/a/zoes".into(), "/a/site".into()], ..scout() });
-        f.move_to("mini".into(), &["/a/site".into(), "/b/app".into()]);
-        assert_eq!((f.computer.as_str(), f.projects), ("mini", vec!["/a/site".to_string()]));
     }
 
     #[test]

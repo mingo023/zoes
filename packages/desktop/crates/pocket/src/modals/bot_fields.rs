@@ -13,20 +13,16 @@ pub(crate) fn new_work_label(wire: &str) -> &'static str {
     NEW_WORK.iter().find(|(w, ..)| *w == wire).map_or(NEW_WORK[1].1, |(_, l, _)| l)
 }
 
-/// What a bot may be set to: the computers, the projects on each by computer id (empty is this one), and the harnesses.
+/// What a bot may be set to: the computers, this computer's projects (pocketd takes no other, wherever the bot runs), and
+/// the harnesses.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct Choices {
     pub(crate) computers: Vec<Choice>,
-    pub(crate) projects: Vec<(String, String)>,
+    pub(crate) projects: Vec<String>,
     pub(crate) harnesses: Vec<Harness>,
 }
 
 impl Choices {
-    /// The project paths on `computer`, as that computer names them.
-    pub(crate) fn projects_on(&self, computer: &str) -> Vec<String> {
-        self.projects.iter().filter(|(c, _)| c == computer).map(|(_, p)| p.clone()).collect()
-    }
-
     pub(crate) fn pickable_harnesses(&self) -> usize {
         self.harnesses.iter().filter(|h| h.pickable()).count()
     }
@@ -56,6 +52,9 @@ pub(crate) fn folders(text: &str) -> Vec<String> {
     text.split([',', '\n']).map(str::trim).filter(|f| !f.is_empty()).map(String::from).collect()
 }
 
+/// pocketd's `noJob`: the first paragraph of a soul with no job, which pocketd reads back as none.
+const NO_JOB: &str = "What I do isn't written yet: I ask my owner in our first chat and write it here.";
+
 /// SOUL.md's first paragraph joined onto one line, and what follows it, as pocketd's `splitJob` reads them: a soul that
 /// opens with a heading has no job.
 pub(crate) fn split_job(soul: &str) -> (String, String) {
@@ -83,11 +82,10 @@ pub(crate) fn split_job(soul: &str) -> (String, String) {
 /// SOUL.md with `job` as its first paragraph and `instructions` as all that follows.
 pub(crate) fn soul_of(job: &str, instructions: &str) -> String {
     let job = job.split_whitespace().collect::<Vec<_>>().join(" ");
-    let instructions = instructions.trim();
-    match (job.is_empty(), instructions.is_empty()) {
-        (_, true) => format!("{job}\n"),
-        (true, false) => format!("{instructions}\n"),
-        (false, false) => format!("{job}\n\n{instructions}\n"),
+    let job = if job.is_empty() { NO_JOB } else { &job };
+    match instructions.trim() {
+        "" => format!("{job}\n"),
+        instructions => format!("{job}\n\n{instructions}\n"),
     }
 }
 
@@ -115,6 +113,7 @@ mod tests {
         assert_eq!(soul, "Keeps main green\n\nNever force-push.\n\n- Ask first.\n");
         assert_eq!(split_job(&soul), ("Keeps main green".into(), "Never force-push.\n\n- Ask first.\n".into()));
         assert_eq!(soul_of("Job", "  "), "Job\n");
+        assert_eq!(split_job(&soul_of(" ", "Use pnpm.")), (NO_JOB.into(), "Use pnpm.\n".into()));
     }
 
     #[test]

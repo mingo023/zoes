@@ -136,7 +136,7 @@ impl NewBotForm {
             return vec![Step::Who];
         }
         let c = &self.choices;
-        steps(c.computers.len(), c.projects_on(&self.draft.computer).len(), c.pickable_harnesses())
+        steps(c.computers.len(), c.projects.len(), c.pickable_harnesses())
     }
 
     fn take_fields(&mut self, cx: &App) {
@@ -239,15 +239,7 @@ impl NewBotForm {
                 .children(on.then(|| icon("check", 14., TEXT)))
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                     let id = id.clone();
-                    this.set(
-                        |d| {
-                            if d.computer != id {
-                                d.projects.clear();
-                            }
-                            d.computer = id
-                        },
-                        cx,
-                    )
+                    this.set(|d| d.computer = id, cx)
                 }))
         });
         div().flex().flex_col().gap(px(8.)).children(rows)
@@ -279,7 +271,8 @@ impl NewBotForm {
         match pick {
             Pick::Projects => self
                 .choices
-                .projects_on(&d.computer)
+                .projects
+                .clone()
                 .into_iter()
                 .enumerate()
                 .map(|(i, p)| {

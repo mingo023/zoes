@@ -215,7 +215,7 @@ impl BotSettingsForm {
         let pick = |id: (&'static str, usize), lead: AnyElement, label: String, on: bool| ui::menu_pick(id, lead, &label, on);
         match row {
             Row::Projects => {
-                let mut paths = self.choices.projects_on(&now.computer);
+                let mut paths = self.choices.projects.clone();
                 paths.extend(now.projects.iter().filter(|p| !paths.contains(p)).cloned().collect::<Vec<_>>());
                 paths
                     .into_iter()
@@ -271,8 +271,8 @@ impl BotSettingsForm {
                         .children(c.state.map(|s| div().flex_none().text_size(px(11.5)).text_color(TEXT_3).child(s)))
                         .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                             this.open = None;
-                            let (id, on) = (id.clone(), this.choices.projects_on(&id));
-                            this.set(|f| f.move_to(id, &on), cx)
+                            let id = id.clone();
+                            this.set(|f| f.computer = id, cx)
                         }))
                         .into_any_element()
                 })
@@ -490,15 +490,7 @@ impl Desktop {
 
     /// What a bot may be set to here: the computers, their projects and the harnesses.
     pub(crate) fn bot_choices(&self) -> Choices {
-        let projects = self
-            .store
-            .projects
-            .iter()
-            .map(|key| {
-                let (host, path) = hosts::split(key);
-                (host.unwrap_or_default().to_string(), path.to_string())
-            })
-            .collect();
+        let projects = self.store.projects.iter().filter(|key| hosts::split(key).0.is_none()).cloned().collect();
         Choices {
             computers: self.bot_computers(),
             projects,
