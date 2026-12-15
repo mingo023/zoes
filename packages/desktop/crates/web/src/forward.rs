@@ -5,6 +5,17 @@ use std::net::{Ipv4Addr, TcpStream};
 use std::time::Duration;
 use url::{Host, Url};
 
+// Wry reports subframes and top-level links alike. Only a main-frame click should
+// turn a blocked absolute loopback link into a new address-bar navigation.
+pub(crate) const LINKS: &str = r"if (window === top) addEventListener('click', event => {
+    const a = event.target.closest?.('a[href]');
+    if (!a || event.defaultPrevented || event.button || event.metaKey || event.shiftKey || event.altKey || event.ctrlKey ||
+        a.hasAttribute('download') || (a.target && a.target !== '_self') || a.origin === location.origin) return;
+    if (!/^https?:$/.test(a.protocol) || !/(^|\.)localhost\.?$|^127\.|^0\.0\.0\.0$|^\[::1?\]$/.test(a.hostname)) return;
+    event.preventDefault();
+    window.ipc.postMessage('zoes-preview:' + a.href);
+});";
+
 #[derive(Debug)]
 pub struct Request {
     url: Url,
@@ -86,7 +97,12 @@ impl Routes {
     }
 
     pub(crate) fn commit(&mut self, url: String) -> String {
+        self.navigation += 1;
         self.pending = None;
+        self.moved(url)
+    }
+
+    pub(crate) fn moved(&mut self, url: String) -> String {
         self.committed = Some(url.clone());
         self.display(url)
     }
@@ -104,6 +120,19 @@ impl Routes {
         self.forwards.retain(|old| old.local != forward.local && old.live());
         self.forwards.push(forward);
         url
+    }
+
+    pub(crate) fn rules(&self) -> String {
+        use serde_json::json;
+        let mut rules: Vec<_> = [r"([^/]*\.)?localhost\.*", r"127\.[0-9.]+", r"0\.0\.0\.0", r"\[::1?\]", r"\[::ffff:7f[0-9a-f]+:[0-9a-f]+\]"]
+            .into_iter()
+            .map(|host| json!({"trigger":{"url-filter":format!("^[a-z]+://([^/]*@)?{host}[:/]")},"action":{"type":"block"}}))
+            .collect();
+        for f in self.forwards.iter().filter(|f| f.live()) {
+            let filter = format!(r"^[a-z]+://127\.0\.0\.1:{}/", f.local);
+            rules.push(json!({"trigger":{"url-filter":filter},"action":{"type":"ignore-previous-rules"}}));
+        }
+        serde_json::Value::Array(rules).to_string()
     }
 
     pub(crate) fn allows(&self, url: &str) -> bool {
@@ -166,11 +195,15 @@ mod tests {
         let forward = Request::parse(original).unwrap().open(preview).unwrap();
         assert_eq!(routes.install(forward).as_str(), local);
         assert!(routes.allows(local));
+        routes.commit(local.to_owned());
+        routes.moved(local.replace("page", "next"));
+        assert!(routes.retry().is_none());
         assert!(!routes.allows(original));
         assert!(routes.allows("https://example.org"));
         assert_eq!(routes.display(local.replace("page", "next")), original.replace("page", "next"));
         tx.send(()).unwrap();
         server.join().unwrap();
         assert!(!routes.allows(local));
+        assert_eq!(routes.retry(), Some(original.replace("page", "next")));
     }
 }

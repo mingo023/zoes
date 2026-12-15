@@ -1,4 +1,5 @@
 mod cursor;
+pub(super) mod filter;
 mod press;
 mod snapshot;
 
