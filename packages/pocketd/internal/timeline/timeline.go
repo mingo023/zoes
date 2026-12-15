@@ -802,7 +802,7 @@ func (t *Timeline) Before(beforeSeq int64, limit int, subagents bool) (items []p
 }
 
 // imageDest is the destination of a Markdown image, ![alt](dest) or ![alt](<dest>).
-var imageDest = regexp.MustCompile(`!\[[^\]]*\]\((?:<([^>]+)>|([^)\s]+))`)
+var imageDest = regexp.MustCompile(`!\[[^\]]*\]\((?:<([^>]+)>|((?:[^()\s]|\([^()\s]*\))+))`)
 
 // EmbedsImage says whether the agent's reply embeds the image at path, as ![alt](path) or ![alt](<path>).
 func (t *Timeline) EmbedsImage(path string) bool {
