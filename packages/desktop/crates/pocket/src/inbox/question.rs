@@ -38,6 +38,11 @@ impl Wizard {
         !self.picked[self.page].is_empty()
     }
 
+    /// Whether the page has a pick or typed words, either of which lets it move on.
+    pub(crate) fn has_answer(&self) -> bool {
+        self.has_pick() || !self.typed[self.page].trim().is_empty()
+    }
+
     /// Picks `option` on the page, or lets a multi-select pick go; true when the pick moves on by itself.
     pub(crate) fn pick(&mut self, questions: &[Question], option: usize) -> bool {
         let Some(q) = questions.get(self.page).filter(|q| option < q.options.len()) else { return false };
@@ -256,5 +261,15 @@ mod tests {
         w.back();
         assert_eq!(w.page(), 0);
         assert!(!w.pick(&qs, 5));
+    }
+
+    #[test]
+    fn a_page_answered_in_words_still_has_its_answer_after_going_back() {
+        let qs = [question("Which suites?", &["Web", "Go"], true), question("Where?", &["main"], false)];
+        let mut w = Wizard::new(2);
+        w.type_answer("Web and iOS".into());
+        assert!(w.next(&qs).is_none());
+        w.back();
+        assert!(w.has_answer() && !w.has_pick());
     }
 }

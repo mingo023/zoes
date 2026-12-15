@@ -144,7 +144,7 @@ impl Desktop {
         } else {
             let w = self.bot_wizard(&request, all.len());
             let picked: Vec<bool> = (0..q.options.len()).map(|i| w.is_picked(i)).collect();
-            let has_pick = w.has_pick();
+            let has_pick = w.has_answer();
             let rows = q.options.iter().enumerate().map(|(i, o)| {
                 let (request, all) = (request.clone(), all.clone());
                 let lead = if q.multi_select { check(picked[i]) } else { ui::kbd(&(i + 1).to_string()) };
