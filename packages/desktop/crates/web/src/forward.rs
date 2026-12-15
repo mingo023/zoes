@@ -114,6 +114,8 @@ impl Forward {
 #[derive(Default)]
 pub(crate) struct Routes {
     forwards: Vec<Forward>,
+    // The cookie store outlives individual leases. Keep its original origin even after revocation.
+    store_origin: Option<url::Origin>,
     pub(crate) navigation: u64,
     pending: Option<String>,
     provisional: Option<u16>,
@@ -151,6 +153,16 @@ impl Routes {
         self.display(url)
     }
 
+    // A replacement gets a fresh private cookie store and cannot be
+    // invalidated by lease notifications from the previous document.
+    pub(crate) fn replace_for(&self, url: &str) -> bool {
+        if self.expired() {
+            return true;
+        }
+        let Some(next) = Request::parse(url) else { return false };
+        self.store_origin.as_ref().is_some_and(|origin| *origin != next.url.origin())
+    }
+
     pub(crate) fn retry(&self) -> Option<String> {
         self.pending.clone().or_else(|| self.committed.as_ref().filter(|u| !self.allows(u)).map(|u| self.display(u.clone())))
     }
@@ -161,6 +173,7 @@ impl Routes {
 
     pub(crate) fn install(&mut self, forward: Forward) -> Url {
         let url = forward.request.at("127.0.0.1", forward.local);
+        self.store_origin.get_or_insert_with(|| forward.request.url.origin());
         self.provisional = Some(forward.local);
         self.forwards.retain(|old| old.local != forward.local);
         self.forwards.push(forward);
@@ -331,6 +344,9 @@ mod tests {
         routes.commit(local.to_owned());
         assert_eq!(routes.popup(local.into()).as_deref(), Some(original));
         assert!(routes.popup("http://localhost:8888/".into()).is_none());
+        assert!(!routes.replace_for("http://localhost:4321/next"));
+        assert!(routes.replace_for("http://127.0.0.1:4321/next"));
+        assert!(routes.replace_for("http://localhost:4322/"));
         assert!(routes.link_script().unwrap().contains("!== 4321"));
         routes.moved(local.replace("page", "next"));
         assert!(routes.retry().is_none());
@@ -347,8 +363,16 @@ mod tests {
         assert!(routes.expired());
         assert!(!routes.allows(local));
         assert_eq!(routes.retry(), Some(original.replace("page", "next")));
+        let retry = routes.retry().unwrap();
+        assert!(routes.replace_for(&retry));
+        let mut replacement = Routes::default();
+        replacement.begin(&retry);
+        assert!(!replacement.expired());
+        assert_eq!(replacement.retry(), Some(retry));
         routes.commit("https://example.org/".into());
         assert!(routes.link_script().is_none());
         assert!(!routes.expired());
+        routes.release(&revoked);
+        assert!(routes.replace_for("http://localhost:4322/"));
     }
 }

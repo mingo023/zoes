@@ -327,17 +327,16 @@ impl Page {
     }
 
     #[cfg(wkwebview)]
-    pub fn retry_preview(&self) -> bool {
-        let Some(url) = self.routes.as_ref().and_then(|r| r.borrow().retry()) else { return false };
-        self.load(&url);
-        true
+    pub fn replace_for(&self, url: &str) -> bool {
+        self.routes.as_ref().is_some_and(|r| r.borrow().replace_for(url))
+    }
+
+    #[cfg(wkwebview)]
+    pub fn preview_retry_url(&self) -> Option<String> {
+        self.routes.as_ref().and_then(|r| r.borrow().retry())
     }
 
     pub fn reload(&self) {
-        #[cfg(wkwebview)]
-        if self.retry_preview() {
-            return;
-        }
         let _ = self.view.reload();
     }
 

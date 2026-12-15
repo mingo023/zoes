@@ -277,6 +277,10 @@ impl Desktop {
         let events = self.browsers.events.clone();
         let Some(b) = self.browsers.tabs.get_mut(&id) else { return };
         b.url = url.clone();
+        #[cfg(all(target_os = "macos", not(feature = "cef")))]
+        if b.page.as_ref().is_some_and(|page| page.replace_for(&url)) {
+            b.page = None;
+        }
         match &b.page {
             Some(page) => {
                 page.load(&url);

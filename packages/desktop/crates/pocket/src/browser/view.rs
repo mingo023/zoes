@@ -401,6 +401,10 @@ impl BrowserPane {
 
     fn reload(&mut self, _: &Reload, _: &mut Window, cx: &mut Context<Self>) {
         if let Some(page) = self.page() {
+            #[cfg(all(target_os = "macos", not(feature = "cef")))]
+            if let Some(url) = page.preview_retry_url() {
+                return cx.emit(BrowserEvent::Browse(url));
+            }
             page.reload();
         } else if let Some(look) = &self.look
             && !look.url.is_empty()

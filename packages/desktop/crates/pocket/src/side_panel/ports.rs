@@ -326,9 +326,8 @@ impl Desktop {
                 if reach.is_some()
                     && let Some(id) = self.web_tab(pane, cx)
                 {
-                    if let Some(page) = self.browsers.tabs.get(&id).and_then(|b| b.page.as_ref()) {
-                        page.retry_preview();
-                    } else {
+                    let page = self.browsers.tabs.get(&id).and_then(|b| b.page.as_ref());
+                    if page.is_none_or(|page| page.preview_retry_url().is_some()) {
                         self.browse(id, url, window, cx);
                     }
                 }
