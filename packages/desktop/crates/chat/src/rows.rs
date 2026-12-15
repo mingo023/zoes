@@ -1,5 +1,6 @@
 use crate::{Block, End, ToolCall, ToolKind, ToolStatus, Transcript, Turn, Usage};
 use std::ops::Range;
+use std::path::Path;
 
 /// One list row; ids are stable across refreshes so the list keeps measured heights.
 #[derive(Clone, Debug, PartialEq)]
@@ -57,8 +58,8 @@ pub enum Row {
         turn: usize,
         block: usize,
     },
-    /// A page the agent rendered for the user, which stays in sight when its reply's work folds.
-    Page {
+    /// A page the agent rendered, or a call that showed images, which stays in sight when its reply's work folds.
+    Shown {
         turn: usize,
         block: usize,
     },
@@ -92,7 +93,7 @@ impl Row {
             Row::Text { turn: ix, block, range } => format!("{}#{block}.{}", turn(*ix), range.start),
             Row::Tasks { turn: ix, block }
             | Row::Question { turn: ix, block }
-            | Row::Page { turn: ix, block }
+            | Row::Shown { turn: ix, block }
             | Row::Compacted { turn: ix, block }
             | Row::Note { turn: ix, block }
             | Row::Delivery { turn: ix, block }
@@ -118,7 +119,7 @@ impl Row {
             | Row::Tasks { turn, .. }
             | Row::Text { turn, .. }
             | Row::Question { turn, .. }
-            | Row::Page { turn, .. }
+            | Row::Shown { turn, .. }
             | Row::Compacted { turn, .. }
             | Row::End { turn } => Some(*turn),
             Row::Reports { turns, .. } => Some(turns.start),
@@ -264,7 +265,7 @@ fn plain(rows: &mut Vec<Row>, turn: usize, b: usize, block: &Block) {
     match block {
         Block::Text(m) | Block::Plan(m) => rows.extend(markdown_blocks(&m.text).into_iter().map(|range| Row::Text { turn, block: b, range })),
         Block::Tool(c) if matches!(c.kind, ToolKind::Question(_)) => rows.push(Row::Question { turn, block: b }),
-        Block::Tool(c) if shown_page(c) => rows.push(Row::Page { turn, block: b }),
+        Block::Tool(c) if shown(c) => rows.push(Row::Shown { turn, block: b }),
         Block::Compacted { .. } => rows.push(Row::Compacted { turn, block: b }),
         Block::Notice { .. } | Block::MachineGrant { .. } => rows.push(Row::Note { turn, block: b }),
         Block::Delivered(_) => rows.push(Row::Delivery { turn, block: b }),
@@ -279,11 +280,11 @@ fn flush(rows: &mut Vec<Row>, turn: usize, phase: &mut Option<usize>, end: usize
     }
 }
 
-/// A step of a phase: thinking, a tool call or a sub-agent, but not a question or a rendered page, which stand apart.
+/// A step of a phase: thinking, a tool call or a sub-agent, but not a question, a rendered page or images shown, which stand apart.
 pub fn is_work(b: &Block) -> bool {
     match b {
         Block::Thinking(_) => true,
-        Block::Tool(c) => !matches!(c.kind, ToolKind::Question(_)) && !shown_page(c),
+        Block::Tool(c) => !matches!(c.kind, ToolKind::Question(_)) && !shown(c),
         _ => false,
     }
 }
@@ -291,6 +292,40 @@ pub fn is_work(b: &Block) -> bool {
 /// A page the agent rendered; one still rendering, or that failed, is a step like any other.
 fn shown_page(c: &ToolCall) -> bool {
     matches!(&c.kind, ToolKind::Page { path, .. } if !path.is_empty()) && c.status == ToolStatus::Ok
+}
+
+fn shown(c: &ToolCall) -> bool {
+    shown_page(c) || shows_images(c)
+}
+
+/// Whether `c` showed an image other than one the user attached, which Zoes keeps in an `attachments` folder.
+fn shows_images(c: &ToolCall) -> bool {
+    shown_images(c).iter().any(|p| p.rsplit(['/', '\\']).nth(1) != Some("attachments"))
+}
+
+/// The images a call showed: the file a Read opened, and each an MCP tool returned, which Claude saves and names in its
+/// output as `[Image: source: <path>]`. Only absolute paths, as a relative one has no folder to read from.
+pub fn shown_images(c: &ToolCall) -> Vec<&str> {
+    if c.status != ToolStatus::Ok {
+        return Vec::new();
+    }
+    let read = match &c.kind {
+        ToolKind::Read { path } => Some(path.as_str()),
+        _ => None,
+    };
+    let returned = c.output.iter().flat_map(|o| o.lines()).filter_map(|l| l.trim().strip_prefix("[Image: source: ")?.strip_suffix(']'));
+    read.into_iter().chain(returned).filter(|p| absolute(p) && is_image(Path::new(p))).collect()
+}
+
+/// Absolute on the agent's machine; a Windows host's `C:\…` is too.
+fn absolute(path: &str) -> bool {
+    path.starts_with('/') || path.starts_with(r"\\") || matches!(path.as_bytes(), [d, b':', ..] if d.is_ascii_alphabetic())
+}
+
+/// What both GPUI shows and the agents read.
+pub fn is_image(path: &Path) -> bool {
+    let ext = path.extension().and_then(|e| e.to_str()).unwrap_or_default().to_ascii_lowercase();
+    matches!(ext.as_str(), "png" | "jpg" | "jpeg" | "gif" | "webp")
 }
 
 fn work_end(turn: &Turn) -> usize {
@@ -475,7 +510,7 @@ pub fn top_gap(prev: Option<&Row>, row: &Row) -> f32 {
         (
             _,
             Row::Question { .. }
-            | Row::Page { .. }
+            | Row::Shown { .. }
             | Row::Compacted { .. }
             | Row::Notice { .. }
             | Row::Note { .. }
@@ -729,11 +764,62 @@ mod tests {
     fn a_rendered_page_stands_apart_from_the_work_while_one_rendering_or_failed_stays_a_step() {
         let page = |status| call(ToolKind::Page { title: "Q3".into(), path: "/s/pages/a.html".into() }, status);
         let t = one(vec![shell(), page(ToolStatus::Ok), shell()]);
-        assert_eq!(rows(&t, 0, false)[2..5], [Row::Phase { turn: 0, blocks: 0..1 }, Row::Page { turn: 0, block: 1 }, Row::Phase { turn: 0, blocks: 2..3 }]);
+        assert_eq!(rows(&t, 0, false)[2..5], [Row::Phase { turn: 0, blocks: 0..1 }, Row::Shown { turn: 0, block: 1 }, Row::Phase { turn: 0, blocks: 2..3 }]);
         for status in [ToolStatus::Running, ToolStatus::Failed] {
             let t = one(vec![shell(), page(status), shell()]);
             assert_eq!(rows(&t, 0, false)[2], Row::Phase { turn: 0, blocks: 0..3 });
         }
+    }
+
+    fn read(path: &str) -> Block {
+        call(ToolKind::Read { path: path.into() }, ToolStatus::Ok)
+    }
+
+    fn mcp(output: &str) -> Block {
+        let mut c = call(ToolKind::Other { input: String::new(), description: String::new() }, ToolStatus::Ok);
+        if let Block::Tool(t) = &mut c {
+            t.output = Some(output.into());
+        }
+        c
+    }
+
+    #[test]
+    fn an_image_a_call_showed_stays_in_sight_apart_from_the_work() {
+        let shot = "### Result\n- [Screenshot of viewport](a.png)\n\n[Image: source: /h/.claude/projects/s/tool-results/blob-1.png]";
+        for shown in [read("/r/shots/home.PNG"), read(r"C:\shots\home.png"), mcp(shot)] {
+            let t = one(vec![shell(), shown, shell()]);
+            assert_eq!(
+                rows(&t, 0, false)[2..5],
+                [Row::Phase { turn: 0, blocks: 0..1 }, Row::Shown { turn: 0, block: 1 }, Row::Phase { turn: 0, blocks: 2..3 }]
+            );
+        }
+    }
+
+    #[test]
+    fn a_read_that_showed_no_image_or_only_an_attached_one_stays_a_step() {
+        let failed = call(ToolKind::Read { path: "/r/a.png".into() }, ToolStatus::Failed);
+        for step in [read("shots/a.png"), read("/r/a.rs"), read("/h/.zoes/attachments/1.png"), failed, mcp("[Image: source: blob.png]"), mcp("no image")] {
+            let t = one(vec![shell(), step, shell()]);
+            assert_eq!(rows(&t, 0, false)[2], Row::Phase { turn: 0, blocks: 0..3 });
+        }
+    }
+
+    #[test]
+    fn a_call_shows_the_image_it_read_then_those_it_returned() {
+        let Block::Tool(c) = mcp("[Image: source: /t/1.png]\n\n[Image: source: /t/2.jpg]\n[Image: source: /t/3.txt]") else { unreachable!() };
+        assert_eq!(shown_images(&c), ["/t/1.png", "/t/2.jpg"]);
+        let read = |path: &str, status| call(ToolKind::Read { path: path.into() }, status);
+        let shown = |b: Block| match b {
+            Block::Tool(c) => shown_images(&c).into_iter().map(str::to_string).collect::<Vec<_>>(),
+            _ => unreachable!(),
+        };
+        assert_eq!(shown(read("/r/shots/a.PNG", ToolStatus::Ok)), ["/r/shots/a.PNG"]);
+        assert!(shown(read("shots/a.png", ToolStatus::Ok)).is_empty(), "a relative path has no folder to read from");
+        assert_eq!(shown(read(r"C:\shots\a.png", ToolStatus::Ok)), [r"C:\shots\a.png"], "a Windows host's path is absolute here too");
+        assert!(shown(read("/r/a.png", ToolStatus::Running)).is_empty());
+        assert!(shown(read("/r/a.png", ToolStatus::Failed)).is_empty());
+        assert!(shown(read("/r/a.rs", ToolStatus::Ok)).is_empty());
+        assert!(shown(call(ToolKind::Edit { path: "/r/a.png".into(), diff: None }, ToolStatus::Ok)).is_empty());
     }
 
     fn todos(text: &str) -> Block {
