@@ -619,7 +619,7 @@ pub struct Brand {
     pub tinted: bool,
 }
 
-pub const BRANDS: [Brand; 10] = [
+pub const BRANDS: [Brand; 14] = [
     Brand { id: "claude", name: "Claude Code", short: "Claude", color: AGENT_CLAUDE, glyph: "claude", tinted: true },
     Brand { id: "codex", name: "Codex", short: "Codex", color: AGENT_CODEX, glyph: "openai", tinted: false },
     // Their makers draw these marks in the ink around them, so they have no colour of their own.
@@ -631,6 +631,10 @@ pub const BRANDS: [Brand; 10] = [
     Brand { id: "fx", name: "fx", short: "fx", color: TEXT_2, glyph: "fx", tinted: false },
     Brand { id: "hermes", name: "Hermes Agent", short: "Hermes", color: TEXT_2, glyph: "hermes", tinted: false },
     Brand { id: "antigravity", name: "Antigravity", short: "Antigravity", color: AGENT_ANTIGRAVITY, glyph: "antigravity", tinted: true },
+    Brand { id: "copilot", name: "GitHub Copilot CLI", short: "Copilot", color: TEXT_2, glyph: "copilot", tinted: false },
+    Brand { id: "kimi", name: "Kimi Code CLI", short: "Kimi", color: TEXT_2, glyph: "kimi", tinted: false },
+    Brand { id: "cline", name: "Cline", short: "Cline", color: TEXT_2, glyph: "cline", tinted: false },
+    Brand { id: "vibe", name: "Mistral Vibe", short: "Vibe", color: TEXT_2, glyph: "vibe", tinted: false },
 ];
 
 pub const PROVIDER_NAMES: [&str; BRANDS.len()] = {
@@ -848,6 +852,7 @@ const ICONS: &[(&str, &[u8])] = embed!(
     "circle-check",
     "circle-x",
     "claude",
+    "cline",
     "clock",
     "cloud",
     "cloud-upload",
@@ -856,6 +861,7 @@ const ICONS: &[(&str, &[u8])] = embed!(
     "commit",
     "compose",
     "conversation",
+    "copilot",
     "copy",
     "corner-down-right",
     "cpu",
@@ -894,6 +900,7 @@ const ICONS: &[(&str, &[u8])] = embed!(
     "inbox",
     "info",
     "keyboard",
+    "kimi",
     "laptop",
     "layers",
     "layout-grid",
@@ -1027,6 +1034,7 @@ const ICONS: &[(&str, &[u8])] = embed!(
     "trash",
     "undo",
     "unfold",
+    "vibe",
     "volume",
     "warning",
     "worktree",
@@ -1448,8 +1456,27 @@ mod tests {
 
     #[test]
     fn every_agent_has_a_brand_whose_mark_is_one_filled_shape_the_caller_or_its_colour_inks() {
-        assert_eq!(BRANDS.each_ref().map(|b| b.id), ["claude", "codex", "cursor", "grok", "opencode", "pi", "omp", "fx", "hermes", "antigravity"]);
-        assert_eq!(PROVIDER_NAMES[2..], ["Cursor CLI (Grok Build)", "Grok Build", "OpenCode", "Pi", "omp", "fx", "Hermes Agent", "Antigravity"]);
+        assert_eq!(
+            BRANDS.each_ref().map(|b| b.id),
+            ["claude", "codex", "cursor", "grok", "opencode", "pi", "omp", "fx", "hermes", "antigravity", "copilot", "kimi", "cline", "vibe"]
+        );
+        assert_eq!(
+            PROVIDER_NAMES[2..],
+            [
+                "Cursor CLI (Grok Build)",
+                "Grok Build",
+                "OpenCode",
+                "Pi",
+                "omp",
+                "fx",
+                "Hermes Agent",
+                "Antigravity",
+                "GitHub Copilot CLI",
+                "Kimi Code CLI",
+                "Cline",
+                "Mistral Vibe"
+            ]
+        );
         for b in &BRANDS {
             let svg = String::from_utf8_lossy(provider_svg(b.id));
             assert!(svg.contains("<path") && !["gradient", "mask", "fill=\"", "stroke"].iter().any(|paint| svg.contains(paint)), "{}", b.id);
