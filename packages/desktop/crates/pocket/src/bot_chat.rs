@@ -69,10 +69,14 @@ pub(crate) struct BotChat {
     /// The owner's reactions and pins by message id, made from the bot's `bot.marks` and the live chat they were for.
     marks: Rc<HashMap<String, Mark>>,
     marks_from: Option<(Arc<[Mark]>, Option<String>)>,
+    /// Each joined item's entry, so a mark on it shows on the message it was joined into.
+    joined_into: HashMap<String, String>,
     /// The older days show, not folded behind one row.
     unfold: bool,
     /// How many of the bot's messages there were when the chat was last at its end, for the "N new messages" pill.
     seen: usize,
+    /// Whether the chat was at its end when last laid out.
+    at_end: bool,
     /// A message to jump to once the rows that hold it are made.
     jump: Option<String>,
     /// The long messages shown whole, and the hand-off lines opened to their brief, by id.
@@ -123,8 +127,10 @@ impl BotChat {
             reply: None,
             marks: Rc::default(),
             marks_from: None,
+            joined_into: HashMap::new(),
             unfold: false,
             seen: 0,
+            at_end: true,
             jump: None,
             open: HashSet::new(),
             attached: Vec::new(),
@@ -202,14 +208,28 @@ impl BotChat {
         if self.marks_from.as_ref() == Some(&from) {
             return;
         }
-        self.marks = Rc::new(from.0.iter().map(|m| (crate::bots::history::unread_item(live, &m.agent_id, &m.item_id), m.clone())).collect());
+        let mut marks: HashMap<String, Mark> = HashMap::new();
+        for m in from.0.iter() {
+            let id = crate::bots::history::unread_item(live, &m.agent_id, &m.item_id);
+            let id = self.joined_into.get(&id).cloned().unwrap_or(id);
+            match marks.get_mut(&id) {
+                Some(had) => {
+                    had.reactions.extend(m.reactions.iter().cloned());
+                    had.pinned |= m.pinned;
+                }
+                None => {
+                    marks.insert(id, m.clone());
+                }
+            }
+        }
+        self.marks = Rc::new(marks);
         self.marks_from = Some(from);
     }
 
     /// A newly shown bot starts with no reply, menu, highlight or unfolded days from the last one.
     pub(crate) fn leave(&mut self) {
         (self.reply, self.menu, self.lit, self.paged_at, self.jump) = (None, None, None, None, None);
-        (self.unfold, self.seen) = (false, 0);
+        (self.unfold, self.seen, self.at_end) = (false, 0, true);
         self.sent.clear();
         self.attached.clear();
     }
@@ -217,12 +237,12 @@ impl BotChat {
     /// The "N new messages" pill's count: what the bot said since the chat was last at its end, which it is again now.
     fn unseen(&mut self) -> usize {
         let news = logic::news(&self.rows);
-        let end = self.list.is_scrolled_to_end();
-        if end == Some(true) || news < self.seen {
+        // Rows not laid out yet say nothing of where the chat is, so the last place known stands.
+        self.at_end = self.list.is_scrolled_to_end().unwrap_or(self.at_end);
+        if self.at_end || news < self.seen {
             self.seen = news;
         }
-        // Rows not laid out yet say nothing of where the chat is, so they neither count as seen nor show the pill.
-        if end.is_none() { 0 } else { news - self.seen }
+        news - self.seen
     }
 
     fn light(&mut self, id: &str, cx: &mut Context<Desktop>) -> bool {
@@ -269,7 +289,13 @@ impl Desktop {
                 }
             }
         }
+        let joined_into: HashMap<String, String> = entries.iter().flat_map(|e| e.joined.iter().map(|j| (j.clone(), e.id.clone()))).collect();
         let chat = &mut self.bot_screens.chat;
+        if chat.joined_into != joined_into {
+            chat.joined_into = joined_into;
+            chat.marks_from = None;
+            chat.set_marks(self.agents.bots.marks.get(&bot.id), live.as_deref());
+        }
         chat.sent.retain(|(t, from)| !entries.iter().skip(*from).any(|e| matches!(&e.kind, Kind::Owner { text, .. } if text.trim() == t.trim())));
         let key = (key.0, key.1, key.2, key.3, chat.sent.len(), key.5);
         let sending = logic::unsent(&chat.sent, &entries);
@@ -385,15 +411,14 @@ impl Desktop {
     }
 
     /// Sends a message again as it was first sent, its files already with pocketd, leaving the composer as it is.
-    pub(crate) fn bot_resend(&mut self, text: &str, reply: Option<&str>, files: &[String], cx: &mut Context<Self>) {
+    pub(crate) fn bot_resend(&mut self, text: &str, to: Option<&(String, String)>, files: &[String], cx: &mut Context<Self>) {
         let Some(agent) = self.shown_bot().and_then(|b| self.live_chat(&b)) else { return };
-        let to = reply.and_then(|id| crate::bots::history::item_of(Some(&agent), id));
         let chat = &mut self.bot_screens.chat;
         chat.sent.push((text.to_string(), chat.entries.len()));
         chat.made = None;
         chat.list.scroll_to_end();
         let queue = self.agents.get(&agent).is_some_and(|a| a.status == "working") && self.agents.holds_queue(&agent);
-        self.outbox.prompt_bot(&agent, text, queue, to.as_ref().map(|(a, i)| (a.as_str(), i.as_str())), files);
+        self.outbox.prompt_bot(&agent, text, queue, to.map(|(a, i)| (a.as_str(), i.as_str())), files);
         cx.notify();
     }
 

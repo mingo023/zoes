@@ -373,11 +373,11 @@ mod tests {
     }
 
     fn owner(id: &str, at: i64) -> Entry {
-        Entry { id: id.into(), seq: at, at, kind: Kind::Owner { text: id.into(), reply: None, files: vec![] } }
+        Entry { id: id.into(), seq: at, at, kind: Kind::Owner { text: id.into(), reply: None, files: vec![] }, joined: vec![] }
     }
 
     fn bot(id: &str, at: i64) -> Entry {
-        Entry { id: id.into(), seq: at, at, kind: Kind::Bot { text: id.into(), via: None, live: false, stopped: false } }
+        Entry { id: id.into(), seq: at, at, kind: Kind::Bot { text: id.into(), via: None, live: false, stopped: false }, joined: vec![] }
     }
 
     fn runs(rows: &[Row]) -> Vec<(String, bool, bool)> {
@@ -387,7 +387,7 @@ mod tests {
     #[test]
     fn back_to_back_messages_from_one_side_hug_and_a_card_or_the_other_side_breaks_the_run() {
         let t = at(15, 9, 0);
-        let workers = Entry { id: "w".into(), seq: t + 3 * MIN, at: t + 3 * MIN, kind: Kind::Workers { tasks: vec![] } };
+        let workers = Entry { id: "w".into(), seq: t + 3 * MIN, at: t + 3 * MIN, kind: Kind::Workers { tasks: vec![] }, joined: vec![] };
         let report = Entry { kind: Kind::Bot { text: "r".into(), via: Some(Via::Report("b2".into())), live: false, stopped: false }, ..bot("r", t + 5 * MIN) };
         let e = [
             bot("b1", t),

@@ -16,6 +16,8 @@ pub struct Entry {
     /// Unix ms.
     pub at: i64,
     pub kind: Kind,
+    /// The items joined into it after its own, whose marks show on it.
+    pub joined: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -108,6 +110,8 @@ pub enum Kind {
 pub struct Quote {
     pub id: String,
     pub snippet: String,
+    /// The chat and item it replies to as pocketd names them, which `id` may have been joined away from.
+    pub to: (String, String),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -163,7 +167,7 @@ pub fn fold(items: &[Item], delegations: &[Delegation]) -> Vec<Entry> {
     let mut shown_in: HashMap<String, String> = HashMap::new();
     let mut turn = 0;
     for item in items.iter().filter(|i| i.parent_tool_use_id.as_deref().is_none_or(str::is_empty)) {
-        let entry = |kind: Kind| Entry { id: item.id.clone(), seq: item.seq, at: item.ts, kind };
+        let entry = |kind: Kind| Entry { id: item.id.clone(), seq: item.seq, at: item.ts, kind, joined: Vec::new() };
         let before = out.len();
         match item.kind.as_str() {
             "chat_break" => {
@@ -192,7 +196,7 @@ pub fn fold(items: &[Item], delegations: &[Delegation]) -> Vec<Entry> {
                     let reply = item.reply_to.as_ref().map(|r| {
                         let earlier = format!("{}:{}", r.agent_id, r.item_id);
                         let id = shown_in.get(&earlier).or_else(|| shown_in.get(&r.item_id)).cloned().unwrap_or(earlier);
-                        Quote { id, snippet: r.snippet.clone() }
+                        Quote { id, snippet: r.snippet.clone(), to: (r.agent_id.clone(), r.item_id.clone()) }
                     });
                     out.push(entry(Kind::Owner { text: item.text.clone(), reply, files: item.files.clone() }));
                 }
@@ -211,11 +215,12 @@ pub fn fold(items: &[Item], delegations: &[Delegation]) -> Vec<Entry> {
             "assistant" if item.text.trim().is_empty() || quiet(&prompt, &item.text) => {}
             "assistant" => {
                 if joinable
-                    && let Some(Entry { kind: Kind::Bot { text, .. }, at, .. }) = out.last_mut()
+                    && let Some(Entry { kind: Kind::Bot { text, .. }, at, joined, .. }) = out.last_mut()
                     && item.ts - *at <= JOIN_WITHIN_MS
                 {
                     text.push_str("\n\n");
                     text.push_str(item.text.trim());
+                    joined.push(item.id.clone());
                 } else {
                     out.push(entry(Kind::Bot { text: item.text.trim().to_string(), via: via.take(), live: false, stopped: false }));
                 }
@@ -271,6 +276,7 @@ pub fn fold(items: &[Item], delegations: &[Delegation]) -> Vec<Entry> {
                             child_id: item.child_ids[i].clone(),
                             pr,
                         },
+                        joined: Vec::new(),
                     });
                 }
             }
@@ -336,6 +342,7 @@ fn place_workers(out: &mut Vec<Entry>, delegations: &[Delegation]) {
             seq,
             at: group[0].created_at,
             kind: Kind::Workers { tasks: group.iter().map(|d| d.task_id.clone()).collect() },
+            joined: Vec::new(),
         };
         out.insert(ix, entry);
     }
@@ -399,8 +406,13 @@ mod tests {
             &[],
         );
         let replies: Vec<Option<Quote>> = t.iter().filter_map(|e| if let Kind::Owner { reply, .. } = &e.kind { Some(reply.clone()) } else { None }).collect();
-        assert_eq!(replies[0], Some(Quote { id: "b1".into(), snippet: "Opened #809.".into() }));
-        assert_eq!(replies[1], Some(Quote { id: "a0:x9".into(), snippet: "Gone".into() }), "one not loaded is named as the merged chat would name it");
+        assert_eq!(t[0].joined, ["b2"], "a mark on the joined item still finds the message");
+        assert_eq!(replies[0], Some(Quote { id: "b1".into(), snippet: "Opened #809.".into(), to: ("a1".into(), "b2".into()) }));
+        assert_eq!(
+            replies[1],
+            Some(Quote { id: "a0:x9".into(), snippet: "Gone".into(), to: ("a0".into(), "x9".into()) }),
+            "one not loaded is named as the merged chat would name it"
+        );
     }
 
     #[test]

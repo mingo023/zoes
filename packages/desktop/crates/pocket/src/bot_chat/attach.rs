@@ -205,6 +205,7 @@ impl Desktop {
         let files = std::mem::take(&mut self.bot_screens.chat.attached);
         let Some(bot) = self.shown_bot() else { return };
         let kept = files.clone();
+        let from = bot.id.clone();
         let read = cx.background_spawn(async move {
             files
                 .into_iter()
@@ -224,7 +225,7 @@ impl Desktop {
                 };
                 let files = match why {
                     Ok(f) => f,
-                    Err(why) => return this.unsend(&text, kept, why, window, cx),
+                    Err(why) => return this.unsend(&from, &text, kept, why, window, cx),
                 };
                 let ids: Vec<String> = files
                     .iter()
@@ -243,7 +244,10 @@ impl Desktop {
     }
 
     /// A message whose files couldn't be read: its row goes, and its text and files come back to an empty composer.
-    fn unsend(&mut self, text: &str, files: Vec<DraftFile>, why: String, window: &mut Window, cx: &mut Context<Self>) {
+    fn unsend(&mut self, bot: &str, text: &str, files: Vec<DraftFile>, why: String, window: &mut Window, cx: &mut Context<Self>) {
+        if self.shown_bot().is_none_or(|b| b.id != bot) {
+            return self.fail(why, cx);
+        }
         let chat = &mut self.bot_screens.chat;
         if let Some(i) = chat.sent.iter().rposition(|(t, _)| t == text) {
             chat.sent.remove(i);

@@ -150,13 +150,13 @@ impl Desktop {
         let at = entries.iter().position(|e| e.id == id).unwrap_or(entries.len());
         let last = entries[..at].iter().rev().find_map(|e| match &e.kind {
             Kind::Owner { text, reply, files } => {
-                Some((text.clone(), reply.as_ref().map(|q| q.id.clone()), files.iter().map(|f| f.file_id.clone()).collect::<Vec<_>>()))
+                Some((text.clone(), reply.as_ref().map(|q| q.to.clone()), files.iter().map(|f| f.file_id.clone()).collect::<Vec<_>>()))
             }
             _ => None,
         });
         let again = last.map(|(text, reply, files)| {
             small(format!("{id}-again"), Variant::Secondary, None, "Try again").on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                this.bot_resend(&text, reply.as_deref(), &files, cx);
+                this.bot_resend(&text, reply.as_ref(), &files, cx);
             }))
         });
         let switch = small(format!("{id}-switch"), Variant::Ghost, None, "Switch harness").on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
