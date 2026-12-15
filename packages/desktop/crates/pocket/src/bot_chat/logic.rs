@@ -75,9 +75,23 @@ fn clock_12(ms: i64) -> String {
     local(ms).map(|t| t.format("%-I:%M %p").to_string()).unwrap_or_default()
 }
 
-/// How many messages from the bot's side the rows hold: what the "N new messages" pill counts.
-pub(crate) fn news(rows: &[Row]) -> usize {
-    rows.iter().filter(|r| matches!(r, Row::Entry(e, _) if !matches!(e.kind, Kind::Owner { .. }) && shows(e))).count()
+/// The bot side's messages the rows hold, newest first.
+fn said(rows: &[Row]) -> impl Iterator<Item = &Entry> {
+    rows.iter().rev().filter_map(|r| match r {
+        Row::Entry(e, _) if !matches!(e.kind, Kind::Owner { .. }) && shows(e) => Some(e),
+        _ => None,
+    })
+}
+
+/// How many messages the bot side sent after `after` (Unix ms): what the "N new messages" pill counts. Older history
+/// paged or unfolded in never counts.
+pub(crate) fn news(rows: &[Row], after: i64) -> usize {
+    said(rows).filter(|e| e.at > after).count()
+}
+
+/// When the bot side's newest message was sent, 0 if it said nothing.
+pub(crate) fn newest(rows: &[Row]) -> i64 {
+    said(rows).map(|e| e.at).max().unwrap_or(0)
 }
 
 fn local(ms: i64) -> Option<chrono::DateTime<Local>> {
@@ -362,7 +376,7 @@ pub(crate) fn picked(text: &str, pick: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{Part, Row, Run, badges_left, column_width, empty_line, linked, news, parts, picked, rows, trigger};
+    use super::{Part, Row, Run, badges_left, column_width, empty_line, linked, newest, news, parts, picked, rows, trigger};
     use agents::bots::thread::{Entry, Kind, Via};
     use chrono::{Local, TimeZone};
 
@@ -459,7 +473,10 @@ mod tests {
     #[test]
     fn the_new_messages_pill_counts_only_what_the_bot_side_said() {
         let t = at(15, 9, 0);
-        assert_eq!(news(&rows(&[bot("a", t), owner("o", t), bot("b", t)], &["x".into()], None, t, false)), 2);
+        let shown = rows(&[bot("a", t), owner("o", t + 1), bot("b", t + 2)], &["x".into()], None, t + 2, false);
+        assert_eq!(news(&shown, 0), 2);
+        assert_eq!(news(&shown, t), 1, "what was already seen, or older history revealed, doesn't count");
+        assert_eq!(newest(&shown), t + 2);
     }
 
     #[test]

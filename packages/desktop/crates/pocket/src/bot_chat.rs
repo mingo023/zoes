@@ -73,8 +73,8 @@ pub(crate) struct BotChat {
     joined_into: HashMap<String, String>,
     /// The older days show, not folded behind one row.
     unfold: bool,
-    /// How many of the bot's messages there were when the chat was last at its end, for the "N new messages" pill.
-    seen: usize,
+    /// When the bot side's newest message was sent the last time the chat was at its end, for the "N new messages" pill.
+    seen: i64,
     /// Whether the chat was at its end when last laid out.
     at_end: bool,
     /// A message to jump to once the rows that hold it are made.
@@ -236,13 +236,12 @@ impl BotChat {
 
     /// The "N new messages" pill's count: what the bot said since the chat was last at its end, which it is again now.
     fn unseen(&mut self) -> usize {
-        let news = logic::news(&self.rows);
         // Rows not laid out yet say nothing of where the chat is, so the last place known stands.
         self.at_end = self.list.is_scrolled_to_end().unwrap_or(self.at_end);
-        if self.at_end || news < self.seen {
-            self.seen = news;
+        if self.at_end {
+            self.seen = logic::newest(&self.rows);
         }
-        news - self.seen
+        logic::news(&self.rows, self.seen)
     }
 
     fn light(&mut self, id: &str, cx: &mut Context<Desktop>) -> bool {

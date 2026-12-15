@@ -148,7 +148,8 @@ impl Desktop {
     fn bot_failed(&mut self, id: &str, text: &str, cx: &mut Context<Self>) -> Div {
         let entries = self.bot_screens.chat.entries.clone();
         let at = entries.iter().position(|e| e.id == id).unwrap_or(entries.len());
-        let last = entries[..at].iter().rev().find_map(|e| match &e.kind {
+        // Only the owner's own turn can be tried again: a reply after it means this failure was a later turn's.
+        let last = entries[..at].iter().rev().find(|e| matches!(e.kind, Kind::Owner { .. } | Kind::Bot { .. })).and_then(|e| match &e.kind {
             Kind::Owner { text, reply, files } => {
                 Some((text.clone(), reply.as_ref().map(|q| q.to.clone()), files.iter().map(|f| f.file_id.clone()).collect::<Vec<_>>()))
             }

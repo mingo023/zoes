@@ -245,7 +245,7 @@ impl Desktop {
 
     /// A message whose files couldn't be read: its row goes, and its text and files come back to an empty composer.
     fn unsend(&mut self, bot: &str, text: &str, files: Vec<DraftFile>, why: String, window: &mut Window, cx: &mut Context<Self>) {
-        if self.shown_bot().is_none_or(|b| b.id != bot) {
+        if self.shown_bot().is_some_and(|b| b.id != bot) {
             return self.fail(why, cx);
         }
         let chat = &mut self.bot_screens.chat;
