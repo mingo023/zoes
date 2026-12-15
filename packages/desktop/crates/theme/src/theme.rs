@@ -425,6 +425,7 @@ pub const AGENT_CODEX: Token = Token::fixed(0x0f9d8aff);
 /// The middle of omp's gradient.
 pub const AGENT_OMP: Token = Token::fixed(0x9362f4ff);
 pub const AGENT_ANTIGRAVITY: Token = Token::fixed(0x3186ffff);
+pub const AGENT_KIMI: Token = Token::fixed(0x2389ffff);
 
 /// What Custom diff colors offers for added and removed lines.
 pub const DIFF_SWATCHES: [u32; 8] = [0x30a46c, 0x0090ff, 0x12a594, 0x8e4ec6, 0xe5484d, 0xf76b15, 0xd6409f, 0xffb224];
@@ -617,24 +618,26 @@ pub struct Brand {
     pub glyph: &'static str,
     /// Its icon takes `color` rather than the caller's ink.
     pub tinted: bool,
+    /// A glyph drawn over `glyph` in a colour of its own, as Kimi's blue dot.
+    pub accent: Option<(&'static str, Token)>,
 }
 
 pub const BRANDS: [Brand; 14] = [
-    Brand { id: "claude", name: "Claude Code", short: "Claude", color: AGENT_CLAUDE, glyph: "claude", tinted: true },
-    Brand { id: "codex", name: "Codex", short: "Codex", color: AGENT_CODEX, glyph: "openai", tinted: false },
+    Brand { id: "claude", name: "Claude Code", short: "Claude", color: AGENT_CLAUDE, glyph: "claude", tinted: true, accent: None },
+    Brand { id: "codex", name: "Codex", short: "Codex", color: AGENT_CODEX, glyph: "openai", tinted: false, accent: None },
     // Their makers draw these marks in the ink around them, so they have no colour of their own.
-    Brand { id: "cursor", name: "Cursor CLI (Grok Build)", short: "Cursor", color: TEXT_2, glyph: "cursor", tinted: false },
-    Brand { id: "grok", name: "Grok Build", short: "Grok", color: TEXT_2, glyph: "grok", tinted: false },
-    Brand { id: "opencode", name: "OpenCode", short: "OpenCode", color: TEXT_2, glyph: "opencode", tinted: false },
-    Brand { id: "pi", name: "Pi", short: "Pi", color: TEXT_2, glyph: "pi", tinted: false },
-    Brand { id: "omp", name: "omp", short: "omp", color: AGENT_OMP, glyph: "omp", tinted: true },
-    Brand { id: "fx", name: "fx", short: "fx", color: TEXT_2, glyph: "fx", tinted: false },
-    Brand { id: "hermes", name: "Hermes Agent", short: "Hermes", color: TEXT_2, glyph: "hermes", tinted: false },
-    Brand { id: "antigravity", name: "Antigravity", short: "Antigravity", color: AGENT_ANTIGRAVITY, glyph: "antigravity", tinted: true },
-    Brand { id: "copilot", name: "GitHub Copilot CLI", short: "Copilot", color: TEXT_2, glyph: "copilot", tinted: false },
-    Brand { id: "kimi", name: "Kimi Code CLI", short: "Kimi", color: TEXT_2, glyph: "kimi", tinted: false },
-    Brand { id: "cline", name: "Cline", short: "Cline", color: TEXT_2, glyph: "cline", tinted: false },
-    Brand { id: "vibe", name: "Mistral Vibe", short: "Vibe", color: TEXT_2, glyph: "vibe", tinted: false },
+    Brand { id: "cursor", name: "Cursor CLI (Grok Build)", short: "Cursor", color: TEXT_2, glyph: "cursor", tinted: false, accent: None },
+    Brand { id: "grok", name: "Grok Build", short: "Grok", color: TEXT_2, glyph: "grok", tinted: false, accent: None },
+    Brand { id: "opencode", name: "OpenCode", short: "OpenCode", color: TEXT_2, glyph: "opencode", tinted: false, accent: None },
+    Brand { id: "pi", name: "Pi", short: "Pi", color: TEXT_2, glyph: "pi", tinted: false, accent: None },
+    Brand { id: "omp", name: "omp", short: "omp", color: AGENT_OMP, glyph: "omp", tinted: true, accent: None },
+    Brand { id: "fx", name: "fx", short: "fx", color: TEXT_2, glyph: "fx", tinted: false, accent: None },
+    Brand { id: "hermes", name: "Hermes Agent", short: "Hermes", color: TEXT_2, glyph: "hermes", tinted: false, accent: None },
+    Brand { id: "antigravity", name: "Antigravity", short: "Antigravity", color: AGENT_ANTIGRAVITY, glyph: "antigravity", tinted: true, accent: None },
+    Brand { id: "copilot", name: "GitHub Copilot CLI", short: "Copilot", color: TEXT_2, glyph: "copilot", tinted: false, accent: None },
+    Brand { id: "kimi", name: "Kimi Code CLI", short: "Kimi", color: TEXT_2, glyph: "kimi", tinted: false, accent: Some(("kimi-dot", AGENT_KIMI)) },
+    Brand { id: "cline", name: "Cline", short: "Cline", color: TEXT_2, glyph: "cline", tinted: false, accent: None },
+    Brand { id: "vibe", name: "Mistral Vibe", short: "Vibe", color: TEXT_2, glyph: "vibe", tinted: false, accent: None },
 ];
 
 pub const PROVIDER_NAMES: [&str; BRANDS.len()] = {
@@ -657,12 +660,17 @@ pub fn provider_color(provider: &str) -> Token {
 
 /// A tinted brand's mark in its own colour, as Claude's spark in its orange; any other, or a terminal for a provider
 /// with no brand, in `ink`.
-pub fn provider_icon(provider: &str, size: f32, ink: impl Into<Hsla>) -> Svg {
-    let ink = match brand(provider) {
+pub fn provider_icon(provider: &str, size: f32, ink: impl Into<Hsla>) -> AnyElement {
+    let b = brand(provider);
+    let ink = match b {
         Some(b) if b.tinted => b.color.into(),
         _ => ink.into(),
     };
-    icon(provider_glyph(provider), size, ink)
+    let mark = icon(provider_glyph(provider), size, ink);
+    match b.and_then(|b| b.accent) {
+        Some((glyph, color)) => div().relative().flex_none().child(mark).child(icon(glyph, size, color).absolute().top_0().left_0()).into_any_element(),
+        None => mark.into_any_element(),
+    }
 }
 
 /// The SVG `provider_icon` draws, for drawing it outside GPUI.
@@ -901,6 +909,7 @@ const ICONS: &[(&str, &[u8])] = embed!(
     "info",
     "keyboard",
     "kimi",
+    "kimi-dot",
     "laptop",
     "layers",
     "layout-grid",
@@ -1481,6 +1490,8 @@ mod tests {
             let svg = String::from_utf8_lossy(provider_svg(b.id));
             assert!(svg.contains("<path") && !["gradient", "mask", "fill=\"", "stroke"].iter().any(|paint| svg.contains(paint)), "{}", b.id);
         }
+        let accented: Vec<&str> = BRANDS.iter().filter(|b| b.accent.is_some()).map(|b| b.id).collect();
+        assert_eq!(accented, ["kimi"]);
         let tinted: Vec<&str> = BRANDS.iter().filter(|b| b.tinted).map(|b| b.id).collect();
         assert_eq!(tinted, ["claude", "omp", "antigravity"]);
         assert_eq!((provider_glyph("gemini"), provider_name("gemini")), ("terminal", "Shell"));

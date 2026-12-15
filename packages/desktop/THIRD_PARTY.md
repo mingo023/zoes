@@ -67,9 +67,16 @@ SOFTWARE.
 
 The Cursor, Grok, OpenCode, Pi, omp, fx, Hermes and Antigravity icons (`crates/theme/assets/icons/{cursor,grok,opencode,pi,omp,fx,hermes,antigravity}.svg`) are the marks in Monocode's `src/features/sessions/ui/HarnessIcon.tsx` and `src/assets/providers/`, under the MIT License above; omp's and Antigravity's are redrawn in one colour. Each mark is a trademark of its owner, used only to identify that product.
 
-## Simple Icons agent marks
+## Agent marks
 
-The GitHub Copilot, Kimi, Cline and Mistral AI icons (`crates/theme/assets/icons/{copilot,kimi,cline,vibe}.svg`) are the `githubcopilot`, `kimi`, `cline` and `mistralai` marks from Simple Icons (https://simpleicons.org), released under CC0 1.0. Each mark is a trademark of its owner, used only to identify that product.
+The GitHub Copilot, Kimi, Cline and Mistral Vibe icons (`crates/theme/assets/icons/{copilot,kimi,kimi-dot,cline,vibe}.svg`) are each project's logo, redrawn as one path:
+
+- `copilot`: `icons/copilot-24.svg` from [primer/octicons](https://github.com/primer/octicons), MIT
+- `kimi`, `kimi-dot`: the `kimi` mark from [Simple Icons](https://simpleicons.org), CC0 1.0, split so its dot takes Kimi's blue
+- `cline`: `assets/branding/logos/cline-icon-dark.svg` from [cline/cline](https://github.com/cline/cline), Apache-2.0
+- `vibe`: `distribution/zed/icons/mistral_vibe.svg` from [mistralai/mistral-vibe](https://github.com/mistralai/mistral-vibe), Apache-2.0
+
+Each mark is a trademark of its owner, used only to identify that product.
 
 ## Zed extensions' syntax queries
 
