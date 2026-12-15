@@ -22,24 +22,24 @@ pub(crate) struct Wizard {
 }
 
 impl Wizard {
-    pub(super) fn new(questions: usize) -> Self {
+    pub(crate) fn new(questions: usize) -> Self {
         Self { page: 0, picked: vec![Vec::new(); questions], typed: vec![String::new(); questions] }
     }
 
-    pub(super) fn page(&self) -> usize {
+    pub(crate) fn page(&self) -> usize {
         self.page
     }
 
-    fn is_picked(&self, option: usize) -> bool {
+    pub(crate) fn is_picked(&self, option: usize) -> bool {
         self.picked[self.page].contains(&option)
     }
 
-    fn has_pick(&self) -> bool {
+    pub(crate) fn has_pick(&self) -> bool {
         !self.picked[self.page].is_empty()
     }
 
     /// Picks `option` on the page, or lets a multi-select pick go; true when the pick moves on by itself.
-    pub(super) fn pick(&mut self, questions: &[Question], option: usize) -> bool {
+    pub(crate) fn pick(&mut self, questions: &[Question], option: usize) -> bool {
         let Some(q) = questions.get(self.page).filter(|q| option < q.options.len()) else { return false };
         self.typed[self.page].clear();
         let picked = &mut self.picked[self.page];
@@ -62,7 +62,7 @@ impl Wizard {
         self.typed[self.page] = text;
     }
 
-    pub(super) fn next(&mut self, questions: &[Question]) -> Option<(HashMap<String, String>, String)> {
+    pub(crate) fn next(&mut self, questions: &[Question]) -> Option<(HashMap<String, String>, String)> {
         if self.page + 1 < questions.len() {
             self.page += 1;
             return None;
@@ -75,7 +75,7 @@ impl Wizard {
         Some((answers, line))
     }
 
-    pub(super) fn back(&mut self) {
+    pub(crate) fn back(&mut self) {
         self.page = self.page.saturating_sub(1);
     }
 

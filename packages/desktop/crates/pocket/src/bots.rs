@@ -449,6 +449,13 @@ impl Desktop {
         if self.new_bot_reply(request, error, window, cx) {
             return;
         }
+        if self.bot_proof_reply(request, error.is_some(), cx) {
+            if let Some(e) = error {
+                self.fail(reply_message(e), cx);
+            }
+            cx.notify();
+            return;
+        }
         if let Some(name) = self.bot_screens.saving.remove(request)
             && error.is_none()
         {
