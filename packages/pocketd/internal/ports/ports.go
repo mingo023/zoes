@@ -67,9 +67,8 @@ func withOrphans(table map[int]proc.Entry, roots map[int]string) map[int]string 
 			out[p.Pid] = id
 			continue
 		}
-		if leader, alive := table[p.OrphanSid]; alive && leader.Pid != p.Pid {
-			continue
-		}
+		// A detached session's leader can outlive the shell that launched
+		// this listener. Check both inherited markers even in that case.
 		read, err := proc.Read(p.Pid)
 		if err != nil {
 			continue

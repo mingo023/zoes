@@ -146,3 +146,24 @@ func TestFreshFindsAnAgentsAdoptedServerOnlyForItsLiveTerminal(t *testing.T) {
 		t.Fatalf("after terminal closed: %v, %v", got, err)
 	}
 }
+
+// The shell created by orphan is a live session leader, but isn't itself a
+// Terminal root. The adopted listener can still prove which Terminal started it.
+func TestAdoptedServerInAnotherLiveSessionNeedsBothInheritedMarkers(t *testing.T) {
+	root, _ := orphan(t)
+	holder := fmt.Sprint("POCKETD_PARENT=", os.Getpid())
+	_, valid := orphan(t, "POCKETD_PTY=t1", holder)
+	_, wrongHolder := orphan(t, "POCKETD_PTY=t1", "POCKETD_PARENT=1")
+	_, wrongTerminal := orphan(t, "POCKETD_PTY=other", holder)
+	got, err := Scan(map[int]string{root: "t1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := map[int]string{}
+	for _, p := range got {
+		seen[p.Port] = p.TerminalID
+	}
+	if seen[valid] != "t1" || seen[wrongHolder] != "" || seen[wrongTerminal] != "" {
+		t.Fatalf("got %v, want %d without %d or %d", seen, valid, wrongHolder, wrongTerminal)
+	}
+}
