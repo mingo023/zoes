@@ -281,16 +281,5 @@ func TestTheListenerAndItsConnsCloseWhenTheContextEnds(t *testing.T) {
 	if _, err := io.ReadAll(r); err != nil {
 		t.Fatalf("the open tunnel didn't close: %v", err)
 	}
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		l, err := net.Dial("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(p)))
-		if err != nil {
-			return
-		}
-		l.Close()
-		if time.Now().After(deadline) {
-			t.Fatal("the listener is still open")
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+	waitClosed(t, p)
 }

@@ -17,11 +17,16 @@ import (
 
 func TestMain(m *testing.M) {
 	if os.Getenv("PORTS_TEST_SERVE") != "" {
+		if os.Getenv("PORTS_TEST_DETACH") != "" {
+			if _, err := syscall.Setsid(); err != nil {
+				os.Exit(1)
+			}
+		}
 		l, err := net.Listen("tcp", "127.0.0.1:0")
 		if err != nil {
 			os.Exit(1)
 		}
-		fmt.Println(l.Addr().(*net.TCPAddr).Port)
+		fmt.Println(l.Addr().(*net.TCPAddr).Port, os.Getpid())
 		time.Sleep(time.Minute)
 		os.Exit(0)
 	}
@@ -89,4 +94,55 @@ func sameDir(t *testing.T, path string, want os.FileInfo) bool {
 	t.Helper()
 	got, err := os.Stat(path)
 	return err == nil && os.SameFile(got, want)
+}
+
+// orphan starts a listener through a short-lived shell. The outer shell stays
+// alive as a Terminal would after its agent's command returned.
+func orphan(t *testing.T, env ...string) (root, port int) {
+	t.Helper()
+	cmd := exec.Command("sh", "-c", `sh -c '"$0" &' "$0"; read hold`, os.Args[0])
+	cmd.Env = append([]string{"PATH=/bin:/usr/bin", "PORTS_TEST_SERVE=1"}, env...)
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	in, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { in.Close(); cmd.Wait() })
+	var pid int
+	if _, err := fmt.Fscan(out, &port, &pid); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { syscall.Kill(pid, syscall.SIGKILL) })
+	return cmd.Process.Pid, port
+}
+
+func TestFreshFindsAnAgentsAdoptedServerOnlyForItsLiveTerminal(t *testing.T) {
+	root, port := orphan(t)
+	detachedRoot, detached := orphan(t, "PORTS_TEST_DETACH=1", "POCKETD_PTY=t2", fmt.Sprint("POCKETD_PARENT=", os.Getpid()))
+	_, unrelated := orphan(t, "PORTS_TEST_DETACH=1", "POCKETD_PTY=t1", "POCKETD_PARENT=1")
+	_, stale := orphan(t, "PORTS_TEST_DETACH=1", "POCKETD_PTY=closed", fmt.Sprint("POCKETD_PARENT=", os.Getpid()))
+	roots := map[int]string{root: "t1", detachedRoot: "t2"}
+	m := NewMonitor(func() map[int]string { return roots })
+	got, err := m.Fresh()
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := map[int]string{}
+	for _, p := range got {
+		seen[p.Port] = p.TerminalID
+	}
+	if seen[port] != "t1" || seen[detached] != "t2" || seen[unrelated] != "" || seen[stale] != "" {
+		t.Fatalf("got %v, want session %d and detached %d, excluding unrelated %d and stale %d", seen, port, detached, unrelated, stale)
+	}
+	delete(roots, detachedRoot)
+	if got, err = m.Fresh(); err != nil || len(got) != 1 || got[0].Port != port {
+		t.Fatalf("after terminal closed: %v, %v", got, err)
+	}
 }
