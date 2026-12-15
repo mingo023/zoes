@@ -39,6 +39,11 @@ pub(crate) fn cell(f: &ItemFile, alone: bool) -> (f32, f32) {
     (w, (w * if alone { ratio } else { 10. / 16. }).clamp(80., 400.))
 }
 
+/// File ids are each bot's own, so an image is known by both.
+fn image_key(bot: &str, file_id: &str) -> String {
+    format!("{bot}-{file_id}")
+}
+
 /// Where an image read back is kept to show: under Zoes' own home, by its file id with only safe characters.
 fn cached(home: &Path, file_id: &str, name: &str) -> PathBuf {
     let id: String = file_id.chars().filter(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_')).collect();
@@ -67,29 +72,30 @@ impl Gallery for Desktop {
 }
 
 impl Desktop {
-    /// Image `file_id`'s state, asking pocketd for its bytes the first time it is drawn.
+    /// Bot `bot`'s image `file_id`'s state, asking pocketd for its bytes the first time it is drawn.
     fn bot_image(&mut self, bot: &str, file_id: &str) -> Loaded {
         let loaded = &mut self.bot_screens.chat.images.loaded;
-        if let Some(l) = loaded.get(file_id) {
+        if let Some(l) = loaded.get(&image_key(bot, file_id)) {
             return l.clone();
         }
-        loaded.insert(file_id.to_string(), Loaded::Waiting);
+        loaded.insert(image_key(bot, file_id), Loaded::Waiting);
         self.outbox.local.bot_attachment(bot, file_id);
         Loaded::Waiting
     }
 
     /// A file pocketd sent back: kept to show when the chat asked for it as an image, else saved to Downloads.
-    pub(crate) fn on_bot_attachment(&mut self, file_id: String, name: String, data: Vec<u8>, cx: &mut Context<Self>) {
-        if !matches!(self.bot_screens.chat.images.loaded.get(&file_id), Some(Loaded::Waiting)) {
+    pub(crate) fn on_bot_attachment(&mut self, bot: &str, file_id: &str, name: String, data: Vec<u8>, cx: &mut Context<Self>) {
+        let key = image_key(bot, file_id);
+        if !matches!(self.bot_screens.chat.images.loaded.get(&key), Some(Loaded::Waiting)) {
             return self.save_bot_file(name, data, cx);
         }
-        let path = cached(self.store.home(), &file_id, &name);
+        let path = cached(self.store.home(), &key, &name);
         let task = cx.background_spawn(async move { save_private(&data, &path).ok().and_then(|()| size_of(&path).map(|size| (path, size))) });
         cx.spawn(async move |this, cx| {
             let kept = task.await;
             this.update(cx, |this, cx| {
                 let loaded = kept.map_or(Loaded::Failed, |(path, size)| Loaded::Ready(path, size));
-                this.bot_screens.chat.images.loaded.insert(file_id, loaded);
+                this.bot_screens.chat.images.loaded.insert(key, loaded);
                 cx.notify();
             })
             .ok();
@@ -101,7 +107,7 @@ impl Desktop {
     pub(super) fn bot_files(&mut self, bot: &str, id: &str, files: &[ItemFile], mine: bool, cx: &mut Context<Self>) -> Div {
         let images: Vec<&ItemFile> = files.iter().filter(|f| f.kind == "image").collect();
         let group = SharedString::from(format!("bot-images-{id}"));
-        let pictures: Vec<Picture> = images.iter().map(|f| Picture { alt: f.name.clone(), url: f.file_id.clone() }).collect();
+        let pictures: Vec<Picture> = images.iter().map(|f| Picture { alt: f.name.clone(), url: image_key(bot, &f.file_id) }).collect();
         let alone = images.len() == 1;
         let drawn = self.bot_screens.chat.images.drawn.clone();
         let cells: Vec<Stateful<Div>> = images

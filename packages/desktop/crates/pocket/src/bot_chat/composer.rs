@@ -114,10 +114,10 @@ impl Desktop {
             chat.menu = if matches!(chat.menu, Some(Menu::Plus { .. })) { None } else { Some(Menu::Plus { at: e.position() }) };
             cx.notify();
         }));
-        let send = if busy && typed.trim().is_empty() {
+        let empty = typed.trim().is_empty() && chat.attached.is_empty();
+        let send = if busy && empty {
             round("bot-stop", "stop", PRIMARY, ON_PRIMARY).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.bot_stop(cx)))
         } else {
-            let empty = typed.trim().is_empty();
             round("bot-send", "arrow-up", if empty { FILL_3 } else { PRIMARY }, if empty { TEXT_4 } else { ON_PRIMARY })
                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.bot_send(None, window, cx)))
         };
