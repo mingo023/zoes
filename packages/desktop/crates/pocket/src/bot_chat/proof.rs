@@ -193,7 +193,10 @@ impl Desktop {
                     ),
                 )
                 .child(div().text_size(px(12.5)).text_color(TEXT_2).child(problem_line(&p.problem)))
-                .child(div().flex().child(refresh));
+                .child(div().flex().gap(px(6.)).child(refresh).child({
+                    let url = format!("https://github.com/{}/pull/{}", pr.repo, pr.number);
+                    small(format!("{id}-pr"), Variant::Ghost, Some("external"), "Open PR").on_click(move |_, _, cx| cx.open_url(&url))
+                }));
         }
         let (number, repo, title, url) = match &p.pr {
             Some(x) => (x.number, x.repo.clone(), x.title.clone(), x.url.clone()),

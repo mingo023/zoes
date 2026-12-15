@@ -106,6 +106,8 @@ impl Desktop {
 
     pub(super) fn bot_question(&mut self, bot: &BotInfo, id: &str, questions: &[Question], output: &str, open: bool, cx: &mut Context<Self>) -> AnyElement {
         let home = self.live_chat(bot);
+        // pocketd's pending ask doesn't name its timeline item, so only the newest open question binds to it.
+        let open = open && self.bot_screens.chat.entries.iter().rev().find(|e| matches!(e.kind, Kind::Question { open: true, .. })).is_some_and(|e| e.id == id);
         let request = self
             .agents
             .pending
