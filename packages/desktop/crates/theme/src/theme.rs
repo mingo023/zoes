@@ -618,7 +618,7 @@ pub struct Brand {
     pub glyph: &'static str,
     /// Its icon takes `color` rather than the caller's ink.
     pub tinted: bool,
-    /// A glyph drawn over `glyph` in a colour of its own, as Kimi's blue dot.
+    /// A part of `glyph` drawn again over it in a colour of its own, as Kimi's blue dot.
     pub accent: Option<(&'static str, Token)>,
 }
 
