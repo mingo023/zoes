@@ -403,6 +403,11 @@ impl Desktop {
         if typed.trim().is_empty() && !files {
             return;
         }
+        if !chip && !files && self.bot_screens.chat.reply.is_none() && self.bot_type_answer(&agent, typed.trim(), cx) {
+            self.bot_screens.chat.input.update(cx, |s, cx| s.set_value("", window, cx));
+            cx.notify();
+            return;
+        }
         let reply = self.bot_screens.chat.reply.take();
         let (text, to) = match &reply {
             Some(r) if r.quote => (logic::with_quote(typed.trim(), Some(&r.text)), None),

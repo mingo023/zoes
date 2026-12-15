@@ -7,6 +7,7 @@ use crate::desktop::Desktop;
 use crate::inbox::question::Wizard;
 use agents::Question;
 use agents::bots::BotInfo;
+use agents::bots::thread::Kind;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use std::collections::HashMap;
@@ -67,6 +68,33 @@ impl Desktop {
             self.outbox.answer(request, answers);
         }
         cx.notify();
+    }
+
+    /// Takes words typed into the composer as the answer to the open page of the bot's pending question; true when
+    /// there was one to answer.
+    pub(super) fn bot_type_answer(&mut self, agent: &str, text: &str, cx: &mut Context<Self>) -> bool {
+        let answered = &self.bot_screens.chat.answered;
+        let Some(request) = self
+            .agents
+            .pending
+            .iter()
+            .find(|p| p.agent_id == agent && p.tool_name == "AskUserQuestion" && !answered.contains(&p.request_id))
+            .map(|p| p.request_id.clone())
+        else {
+            return false;
+        };
+        let Some(questions) = self.bot_screens.chat.entries.iter().rev().find_map(|e| match &e.kind {
+            Kind::Question { questions, open: true, .. } => Some(questions.clone()),
+            _ => None,
+        }) else {
+            return false;
+        };
+        let wizard = self.bot_wizard(&request, questions.len());
+        wizard.type_answer(text.to_string());
+        if let Some((answers, _)) = wizard.next(&questions) {
+            self.bot_answer(&request, &answers, cx);
+        }
+        true
     }
 
     fn bot_skip(&mut self, request: &str, cx: &mut Context<Self>) {

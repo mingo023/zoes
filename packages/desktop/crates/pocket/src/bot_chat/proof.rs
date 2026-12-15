@@ -64,6 +64,12 @@ impl Proofs {
         self.merges.insert(request, merge);
     }
 
+    /// Forgets the checks and merges still in flight when the link to pocketd dropped, so each card asks again.
+    pub(crate) fn forget_unanswered(&mut self) {
+        self.checks.retain(|_, p| matches!(p, Proofing::Came(_)));
+        self.merges.clear();
+    }
+
     /// Settles the merge or check sent as `request`; a check pocketd refused reads as one GitHub didn't answer.
     pub(crate) fn settle(&mut self, request: &str, failed: bool) -> Settled {
         if let Some(merge) = self.merges.remove(request) {
@@ -312,5 +318,17 @@ mod tests {
         assert_eq!(checklist(&Proof { checks: None, ..proof() }, "S")[0], line(StepMark::Next, "No checks ran"));
         let many: Vec<String> = ["a", "b", "c", "d"].iter().map(|s| s.to_string()).collect();
         assert_eq!(places(&many), "a, b and 2 more");
+    }
+
+    #[test]
+    fn a_dropped_link_forgets_what_was_in_flight_and_keeps_what_came() {
+        let mut proofs = Proofs::default();
+        proofs.asked("waiting", "r1".into());
+        proofs.came(proof());
+        proofs.merging("r2".into(), Merge { bot: "b".into(), task: "t".into(), number: 9 });
+        proofs.forget_unanswered();
+        assert!(proofs.get("waiting").is_none());
+        assert!(matches!(proofs.get("t"), Some(Proofing::Came(_))));
+        assert!(matches!(proofs.settle("r2", false), Settled::Other));
     }
 }

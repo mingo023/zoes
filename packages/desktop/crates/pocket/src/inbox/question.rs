@@ -58,7 +58,7 @@ impl Wizard {
         self.page == page && self.picked[page] == [option]
     }
 
-    pub(super) fn type_answer(&mut self, text: String) {
+    pub(crate) fn type_answer(&mut self, text: String) {
         self.typed[self.page] = text;
     }
 
