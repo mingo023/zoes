@@ -108,25 +108,22 @@ pub(crate) struct Routes {
     forwards: Vec<Forward>,
     pub(crate) navigation: u64,
     pending: Option<String>,
-    dispatched: bool,
     committed: Option<String>,
 }
 
 impl Routes {
     pub(crate) fn begin(&mut self, url: &str) -> Option<Request> {
         self.navigation += 1;
-        self.dispatched = false;
         let request = Request::parse(url);
         self.pending = request.as_ref().map(|_| url.to_owned());
         request
     }
 
     pub(crate) fn commit(&mut self, url: String) -> String {
-        if self.pending.is_none() || self.dispatched {
-            self.pending = None;
-            self.dispatched = false;
-            self.navigation += 1;
-        }
+        // Page::load stops the previous provisional load before beginning a
+        // request. Any subsequent main-frame commit supersedes that request.
+        self.pending = None;
+        self.navigation += 1;
         self.moved(url)
     }
 
@@ -137,10 +134,6 @@ impl Routes {
 
     pub(crate) fn retry(&self) -> Option<String> {
         self.pending.clone().or_else(|| self.committed.as_ref().filter(|u| !self.allows(u)).map(|u| self.display(u.clone())))
-    }
-
-    pub(crate) fn dispatched(&mut self) {
-        self.dispatched = true;
     }
 
     pub(crate) fn has_document(&self) -> bool {
@@ -166,12 +159,13 @@ impl Routes {
 
     pub(crate) fn rules(&self) -> String {
         use serde_json::json;
+        let authority = r"^[a-z]+://([^/]*@)?";
         let mut rules: Vec<_> = [r"([^/]*\.)?localhost\.*", r"127\.[0-9.]+", r"0\.0\.0\.0", r"\[::1?\]", r"\[::ffff:7f[0-9a-f]+:[0-9a-f]+\]"]
             .into_iter()
-            .map(|host| json!({"trigger":{"url-filter":format!("^[a-z]+://([^/]*@)?{host}[:/]")},"action":{"type":"block"}}))
+            .map(|host| json!({"trigger":{"url-filter":format!("{authority}{host}[:/]")},"action":{"type":"block"}}))
             .collect();
         for f in self.forwards.iter().filter(|f| f.live()) {
-            let filter = format!(r"^[a-z]+://127\.0\.0\.1:{}/", f.local);
+            let filter = format!(r"{authority}127\.0\.0\.1:{}/", f.local);
             // A previous preview's exception must never apply to a different top-level document.
             rules.push(json!({"trigger":{"url-filter":filter,"if-top-url":[filter]},"action":{"type":"ignore-previous-rules"}}));
         }
@@ -202,11 +196,19 @@ mod tests {
         assert!(!routes.has_document());
         assert_eq!(routes.retry().as_deref(), Some(url));
         let first = routes.navigation;
-        routes.commit("https://previous.example/".into());
-        assert_eq!(routes.navigation, first);
-        assert_eq!(routes.retry().as_deref(), Some(url));
         assert!(routes.begin("https://example.com").is_none());
         assert_ne!(routes.navigation, first);
+        assert!(routes.retry().is_none());
+    }
+
+    #[test]
+    fn following_a_link_supersedes_an_outstanding_preview() {
+        let mut routes = Routes::default();
+        routes.commit("https://example.org/x".into());
+        routes.begin("http://localhost:4321/a");
+        let pending = routes.navigation;
+        routes.commit("https://example.org/y".into());
+        assert_ne!(routes.navigation, pending);
         assert!(routes.retry().is_none());
     }
 
@@ -243,7 +245,15 @@ mod tests {
         assert_eq!(routes.install(forward).as_str(), local);
         assert!(!routes.expired());
         assert!(routes.allows(local));
-        routes.dispatched();
+        let rules: Vec<serde_json::Value> = serde_json::from_str(&routes.rules()).unwrap();
+        let trigger = &rules.last().unwrap()["trigger"];
+        for pattern in [&trigger["url-filter"], &trigger["if-top-url"][0]] {
+            let re = regex::Regex::new(pattern.as_str().unwrap()).unwrap();
+            assert!(re.is_match(local));
+            assert!(re.is_match("http://user:pass@127.0.0.1:51234/page"));
+            assert!(!re.is_match("http://user:pass@127.0.0.1:51235/page"));
+            assert!(!re.is_match("http://example.org/@127.0.0.1:51234/page"));
+        }
         assert_eq!(routes.retry().as_deref(), Some(original));
         routes.commit(local.to_owned());
         assert!(routes.link_script().unwrap().contains("!== 4321"));

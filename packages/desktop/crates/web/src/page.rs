@@ -287,6 +287,11 @@ impl Page {
     pub fn load(&self, url: &str) {
         #[cfg(wkwebview)]
         if let Some(routes) = &self.routes {
+            use wry::WebViewExtMacOS;
+            // Cancel any provisional navigation before waiting for the forward
+            // or rules. A late commit from it would invalidate this new request.
+            // SAFETY: the page and its WKWebView are confined to the main thread.
+            unsafe { self.view.webview().stopLoading() };
             let request = routes.borrow_mut().begin(url);
             if let Some(request) = request {
                 (self.sink)(Event::Forward { request, navigation: self.navigation() });

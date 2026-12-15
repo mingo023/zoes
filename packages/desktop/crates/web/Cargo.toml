@@ -46,5 +46,8 @@ objc2-app-kit = { workspace = true, features = ["block2", "NSEvent", "NSImage", 
 objc2-foundation = { workspace = true, features = ["NSBundle", "NSData", "NSError", "NSGeometry", "NSString", "NSValue"] }
 objc2-web-kit = { workspace = true, features = ["block2", "objc2-app-kit", "WKWebView", "WKSnapshotConfiguration", "WKUserContentController", "WKContentRuleListStore", "WKContentRuleList"] }
 
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+regex.workspace = true
+
 [lints]
 workspace = true
