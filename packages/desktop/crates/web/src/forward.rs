@@ -7,15 +7,17 @@ use std::sync::Arc;
 use std::time::Duration;
 use url::{Host, Url};
 
-// Wry reports subframes and top-level links alike. Only a main-frame click should
-// turn a blocked absolute loopback link into a new address-bar navigation.
-pub(crate) const LINKS: &str = r"if (window === top) addEventListener('click', event => {
+// Translate links within the current preview in the document. A script never
+// needs native permission to open another host port.
+const LINKS: &str = r"if (location.origin === 'PREVIEW_ORIGIN') addEventListener('click', event => {
     const a = event.target.closest?.('a[href]');
     if (!a || event.defaultPrevented || event.button || event.metaKey || event.shiftKey || event.altKey || event.ctrlKey ||
         a.hasAttribute('download') || (a.target && a.target !== '_self') || a.origin === location.origin) return;
-    if (!/^https?:$/.test(a.protocol) || !/(^|\.)localhost\.?$|^127\.\d+\.\d+\.\d+$|^0\.0\.0\.0$|^\[::1?\]$/.test(a.hostname)) return;
+    if (a.protocol !== 'http:' || !['localhost', '127.0.0.1', '[::1]'].includes(a.hostname) || Number(a.port || 80) !== HOST_PORT) return;
     event.preventDefault();
-    window.ipc.postMessage('zoes-preview:' + a.href);
+    const dest = new URL(a.href);
+    dest.host = location.host;
+    location.assign(dest.href);
 });";
 
 #[derive(Debug)]
@@ -106,19 +108,23 @@ pub(crate) struct Routes {
     forwards: Vec<Forward>,
     pub(crate) navigation: u64,
     pending: Option<String>,
+    dispatched: bool,
     committed: Option<String>,
 }
 
 impl Routes {
     pub(crate) fn begin(&mut self, url: &str) -> Option<Request> {
         self.navigation += 1;
+        self.dispatched = false;
         let request = Request::parse(url);
         self.pending = request.as_ref().map(|_| url.to_owned());
         request
     }
 
     pub(crate) fn commit(&mut self, url: String) -> String {
-        if self.pending.is_none() {
+        if self.pending.is_none() || self.dispatched {
+            self.pending = None;
+            self.dispatched = false;
             self.navigation += 1;
         }
         self.moved(url)
@@ -134,7 +140,7 @@ impl Routes {
     }
 
     pub(crate) fn dispatched(&mut self) {
-        self.pending = None;
+        self.dispatched = true;
     }
 
     pub(crate) fn has_document(&self) -> bool {
@@ -149,7 +155,13 @@ impl Routes {
     }
 
     pub(crate) fn expired(&self) -> bool {
-        self.forwards.iter().any(|f| !f.live())
+        self.committed.as_deref().is_some_and(|url| !self.allows(url))
+    }
+
+    pub(crate) fn link_script(&self) -> Option<String> {
+        let request = Request::parse(self.committed.as_deref()?)?;
+        let f = self.forwards.iter().find(|f| f.matches(&request) && f.live())?;
+        Some(LINKS.replace("PREVIEW_ORIGIN", &request.url.origin().ascii_serialization()).replace("HOST_PORT", &f.request.port.to_string()))
     }
 
     pub(crate) fn rules(&self) -> String {
@@ -160,7 +172,8 @@ impl Routes {
             .collect();
         for f in self.forwards.iter().filter(|f| f.live()) {
             let filter = format!(r"^[a-z]+://127\.0\.0\.1:{}/", f.local);
-            rules.push(json!({"trigger":{"url-filter":filter},"action":{"type":"ignore-previous-rules"}}));
+            // A previous preview's exception must never apply to a different top-level document.
+            rules.push(json!({"trigger":{"url-filter":filter,"if-top-url":[filter]},"action":{"type":"ignore-previous-rules"}}));
         }
         serde_json::Value::Array(rules).to_string()
     }
@@ -225,12 +238,15 @@ mod tests {
         let original = "http://localhost:4321/page?q=a%20b#item";
         let local = "http://127.0.0.1:51234/page?q=a%20b#item";
         assert!(!routes.allows(local));
-        let forward = Request::parse(original).unwrap().open(preview).unwrap();
+        let forward = routes.begin(original).unwrap().open(preview).unwrap();
         let closed = forward.closed();
         assert_eq!(routes.install(forward).as_str(), local);
         assert!(!routes.expired());
         assert!(routes.allows(local));
+        routes.dispatched();
+        assert_eq!(routes.retry().as_deref(), Some(original));
         routes.commit(local.to_owned());
+        assert!(routes.link_script().unwrap().contains("!== 4321"));
         routes.moved(local.replace("page", "next"));
         assert!(routes.retry().is_none());
         assert!(!routes.allows(original));
@@ -242,5 +258,8 @@ mod tests {
         assert!(routes.expired());
         assert!(!routes.allows(local));
         assert_eq!(routes.retry(), Some(original.replace("page", "next")));
+        routes.commit("https://example.org/".into());
+        assert!(routes.link_script().is_none());
+        assert!(!routes.expired());
     }
 }

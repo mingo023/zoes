@@ -44,8 +44,6 @@ pub enum Event {
     #[cfg(wkwebview)]
     FilterFailed,
     #[cfg(wkwebview)]
-    Navigate(String),
-    #[cfg(wkwebview)]
     Forward {
         request: crate::Request,
         navigation: u64,
@@ -173,20 +171,11 @@ impl Page {
         let routes = reach.map(|_| Rc::new(RefCell::new(crate::forward::Routes::default())));
         #[cfg(wkwebview)]
         let [loaded, opened, navigation] = [(); 3].map(|_| routes.clone());
-        #[cfg(wkwebview)]
-        let remote = reach.is_some();
         let builder = WebViewBuilder::new()
             .with_initialization_script(MOVED)
             .with_initialization_script(crate::pick::SCRIPT)
             .with_ipc_handler(move |request| match request.body().as_str() {
                 "moved" => ipc(Event::Moved),
-                #[cfg(wkwebview)]
-                body if remote && body.starts_with("zoes-preview:") => {
-                    let url = &body["zoes-preview:".len()..];
-                    if crate::Request::parse(url).is_some() {
-                        ipc(Event::Navigate(url.into()));
-                    }
-                }
                 body => ipc(crate::pick::event(body).unwrap_or_else(|| Event::Posted(body.to_string()))),
             })
             .with_on_page_load_handler(move |event, url| {
@@ -225,7 +214,7 @@ impl Page {
         #[cfg(target_os = "macos")]
         {
             let frame = macos::Frame::new(parent, parked)?;
-            let builder = if reach.is_some() { builder.with_incognito(true).with_initialization_script(crate::forward::LINKS) } else { builder.with_url(url) };
+            let builder = if reach.is_some() { builder.with_incognito(true) } else { builder.with_url(url) };
             let view = builder.with_user_agent(macos::user_agent()).build_as_child(&frame)?;
             frame.fill(&view);
             let page = Self {
@@ -422,6 +411,10 @@ impl Page {
 
     /// A new document starts with the picker off and no badges; call once it loads.
     pub fn reapply(&self) {
+        #[cfg(wkwebview)]
+        if let Some(script) = self.routes.as_ref().and_then(|r| r.borrow().link_script()) {
+            self.run(&script);
+        }
         let marks = marks_json(&self.marks.borrow());
         self.run(&format!("window.__zoesPick?.set({});window.__zoesPick?.marks({marks})", self.picking.get()));
     }

@@ -292,12 +292,6 @@ impl Desktop {
         let Some(b) = self.browsers.tabs.get_mut(&id) else { return };
         match ev {
             #[cfg(all(target_os = "macos", not(feature = "cef")))]
-            web::Event::Navigate(url) => {
-                if let Some(page) = &b.page {
-                    page.load(&url);
-                }
-            }
-            #[cfg(all(target_os = "macos", not(feature = "cef")))]
             web::Event::FilterFailed => self.fail("WebKit couldn't isolate this host's preview.", cx),
             #[cfg(all(target_os = "macos", not(feature = "cef")))]
             web::Event::Forward { request, navigation } => {

@@ -100,7 +100,7 @@ func sameDir(t *testing.T, path string, want os.FileInfo) bool {
 // alive as a Terminal would after its agent's command returned.
 func orphan(t *testing.T, env ...string) (root, port int) {
 	t.Helper()
-	cmd := exec.Command("sh", "-c", `sh -c '"$0" &' "$0"; read hold`, os.Args[0])
+	cmd := exec.Command("sh", "-c", `sh -c '"$0" &' "$0"; exec 1>&-; read hold`, os.Args[0])
 	cmd.Env = append([]string{"PATH=/bin:/usr/bin", "PORTS_TEST_SERVE=1"}, env...)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	in, err := cmd.StdinPipe()
