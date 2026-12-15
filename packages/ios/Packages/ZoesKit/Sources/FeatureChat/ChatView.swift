@@ -88,7 +88,8 @@ private struct HostedChat: View {
     /// A reply's images: of files in the session's folder, or anywhere else pocketd lets the reply show.
     private func replyImages(_ cwd: String) -> RepoImages {
         let (files, agentId) = (host.files, self.agentId)
-        return RepoImages(scope: cwd) { source in
+        // Two hosts may hold the same path.
+        return RepoImages(scope: mac + "\u{0}" + cwd) { source in
             let source = source.removingPercentEncoding ?? source
             guard let path = FileText.linked(source, from: "", tree: cwd) else { return await files.image(tree: cwd, path: source, agentId: agentId) }
             return await files.image(tree: cwd, path: path)
