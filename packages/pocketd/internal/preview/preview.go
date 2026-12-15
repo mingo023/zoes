@@ -34,7 +34,7 @@ func Serve(ctx context.Context, dial func() (net.Conn, error)) (int, error) {
 
 func serve(ctx context.Context, dial func() (net.Conn, error), allowed func(net.Conn) bool) (int, error) {
 	s := &server{dial: dial, allowed: allowed, forwards: make(map[int]*forward)}
-	return s.listen(ctx, controlPort)
+	return s.listen(ctx, ctx, controlPort)
 }
 
 type server struct {
@@ -45,12 +45,12 @@ type server struct {
 	forwards map[int]*forward
 }
 
-func (s *server) listen(ctx context.Context, target int) (int, error) {
+func (s *server) listen(lifetime, ctx context.Context, target int) (int, error) {
 	ln, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
 		return 0, err
 	}
-	stop := context.AfterFunc(ctx, func() { ln.Close() })
+	stop := context.AfterFunc(lifetime, func() { ln.Close() })
 	go func() {
 		defer stop()
 		for {
@@ -82,10 +82,11 @@ const (
 // handle runs one proxy conn. The uid check comes before any read, so another user's bytes are never parsed.
 func (s *server) handle(ctx context.Context, c net.Conn, target int) {
 	defer c.Close()
-	if !s.allowed(c) {
+	if ctx.Err() != nil || !s.allowed(c) {
 		return
 	}
-	defer context.AfterFunc(ctx, func() { c.Close() })()
+	stop := context.AfterFunc(ctx, func() { c.Close() })
+	defer stop()
 	if target != controlPort {
 		s.tunnel(ctx, c, c, target, false)
 		return
@@ -93,7 +94,9 @@ func (s *server) handle(ctx context.Context, c net.Conn, target int) {
 	c.SetDeadline(time.Now().Add(handshakeWithin))
 	r := bufio.NewReader(c)
 	if b, err := r.Peek(1); err == nil && b[0] == 'Z' {
-		s.lease(ctx, c, r)
+		if stop() {
+			s.lease(ctx, c, r)
+		}
 		return
 	}
 	port, code := negotiate(r, c)

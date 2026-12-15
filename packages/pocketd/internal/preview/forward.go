@@ -36,6 +36,9 @@ func (s *server) lease(ctx context.Context, c net.Conn, r io.Reader) {
 	if _, err := c.Write([]byte{byte(f.local >> 8), byte(f.local)}); err != nil {
 		return
 	}
+	// Send EOF to revoke the preview, but keep the listener reserved until
+	// WebKit drops its rules and closes the other half of this lease.
+	defer context.AfterFunc(ctx, func() { c.(*net.TCPConn).CloseWrite() })()
 	c.SetDeadline(time.Time{})
 	io.ReadFull(r, request[:1])
 }
@@ -50,8 +53,10 @@ func (s *server) acquire(ctx context.Context, target int) *forward {
 	if len(s.forwards) >= maxForwards {
 		return nil
 	}
-	ctx, cancel := context.WithCancel(ctx)
-	local, err := s.listen(ctx, target)
+	lifetime, release := context.WithCancel(context.WithoutCancel(ctx))
+	streams, stop := context.WithCancel(ctx)
+	cancel := func() { stop(); release() }
+	local, err := s.listen(lifetime, streams, target)
 	if err != nil {
 		cancel()
 		return nil

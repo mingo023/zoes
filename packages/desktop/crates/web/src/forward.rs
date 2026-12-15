@@ -108,12 +108,22 @@ pub(crate) struct Routes {
     forwards: Vec<Forward>,
     pub(crate) navigation: u64,
     pending: Option<String>,
+    provisional: Option<u16>,
     committed: Option<String>,
+}
+
+// A replacement page in the same tab must not reuse the token of an
+// outstanding request from its predecessor.
+fn next_navigation() -> u64 {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    NEXT.fetch_add(1, Ordering::Relaxed)
 }
 
 impl Routes {
     pub(crate) fn begin(&mut self, url: &str) -> Option<Request> {
-        self.navigation += 1;
+        self.navigation = next_navigation();
+        self.provisional = None;
         let request = Request::parse(url);
         self.pending = request.as_ref().map(|_| url.to_owned());
         request
@@ -123,7 +133,8 @@ impl Routes {
         // Page::load stops the previous provisional load before beginning a
         // request. Any subsequent main-frame commit supersedes that request.
         self.pending = None;
-        self.navigation += 1;
+        self.navigation = next_navigation();
+        self.provisional = None;
         self.moved(url)
     }
 
@@ -142,13 +153,14 @@ impl Routes {
 
     pub(crate) fn install(&mut self, forward: Forward) -> Url {
         let url = forward.request.at("127.0.0.1", forward.local);
-        self.forwards.retain(|old| old.local != forward.local && old.live());
+        self.provisional = Some(forward.local);
+        self.forwards.retain(|old| old.local != forward.local);
         self.forwards.push(forward);
         url
     }
 
     pub(crate) fn expired(&self) -> bool {
-        self.committed.as_deref().is_some_and(|url| !self.allows(url))
+        self.committed.as_deref().is_some_and(|url| !self.allows(url)) || self.forwards.iter().any(|f| Some(f.local) == self.provisional && !f.live())
     }
 
     pub(crate) fn link_script(&self) -> Option<String> {
@@ -157,19 +169,29 @@ impl Routes {
         Some(LINKS.replace("PREVIEW_ORIGIN", &request.url.origin().ascii_serialization()).replace("HOST_PORT", &f.request.port.to_string()))
     }
 
-    pub(crate) fn rules(&self) -> String {
+    pub(crate) fn rules(&self) -> (String, Vec<u16>) {
+        let mut revoked = Vec::new();
         use serde_json::json;
         let authority = r"^[a-z]+://([^/]*@)?";
         let mut rules: Vec<_> = [r"([^/]*\.)?localhost\.*", r"127\.[0-9.]+", r"0\.0\.0\.0", r"\[::1?\]", r"\[::ffff:7f[0-9a-f]+:[0-9a-f]+\]"]
             .into_iter()
             .map(|host| json!({"trigger":{"url-filter":format!("{authority}{host}[:/]")},"action":{"type":"block"}}))
             .collect();
-        for f in self.forwards.iter().filter(|f| f.live()) {
+        for f in &self.forwards {
+            if !f.live() {
+                revoked.push(f.local);
+                continue;
+            }
             let filter = format!(r"{authority}127\.0\.0\.1:{}/", f.local);
             // A previous preview's exception must never apply to a different top-level document.
             rules.push(json!({"trigger":{"url-filter":filter,"if-top-url":[filter]},"action":{"type":"ignore-previous-rules"}}));
         }
-        serde_json::Value::Array(rules).to_string()
+        (serde_json::Value::Array(rules).to_string(), revoked)
+    }
+
+    // Keep each revoked port reserved until the installed rules no longer allow it.
+    pub(crate) fn release(&mut self, revoked: &[u16]) {
+        self.forwards.retain(|f| !revoked.contains(&f.local));
     }
 
     pub(crate) fn allows(&self, url: &str) -> bool {
@@ -213,6 +235,15 @@ mod tests {
     }
 
     #[test]
+    fn replacement_pages_cannot_accept_the_previous_pages_forward() {
+        let mut previous = Routes::default();
+        let mut next = Routes::default();
+        previous.begin("http://localhost:4321/a");
+        next.begin("http://localhost:4321/b");
+        assert_ne!(previous.navigation, next.navigation);
+    }
+
+    #[test]
     fn only_loopback_web_addresses_need_a_forward() {
         for (input, port) in [("http://localhost:4321", 4321), ("https://[::1]/", 443), ("http://127.1", 80), ("http://app.localhost.:65535", 65535)] {
             assert_eq!(Request::parse(input).unwrap().port, port);
@@ -245,7 +276,7 @@ mod tests {
         assert_eq!(routes.install(forward).as_str(), local);
         assert!(!routes.expired());
         assert!(routes.allows(local));
-        let rules: Vec<serde_json::Value> = serde_json::from_str(&routes.rules()).unwrap();
+        let rules: Vec<serde_json::Value> = serde_json::from_str(&routes.rules().0).unwrap();
         let trigger = &rules.last().unwrap()["trigger"];
         for pattern in [&trigger["url-filter"], &trigger["if-top-url"][0]] {
             let re = regex::Regex::new(pattern.as_str().unwrap()).unwrap();
@@ -255,6 +286,10 @@ mod tests {
             assert!(!re.is_match("http://example.org/@127.0.0.1:51234/page"));
         }
         assert_eq!(routes.retry().as_deref(), Some(original));
+        let mut pending = Routes::default();
+        pending.begin(original);
+        let f = &routes.forwards[0];
+        pending.install(Forward { request: Request::parse(original).unwrap(), local: f.local, lease: f.lease.clone() });
         routes.commit(local.to_owned());
         assert!(routes.link_script().unwrap().contains("!== 4321"));
         routes.moved(local.replace("page", "next"));
@@ -265,6 +300,7 @@ mod tests {
         tx.send(()).unwrap();
         server.join().unwrap();
         async_io::block_on(closed).unwrap();
+        assert!(pending.expired(), "a buffered response could still commit after revocation");
         assert!(routes.expired());
         assert!(!routes.allows(local));
         assert_eq!(routes.retry(), Some(original.replace("page", "next")));

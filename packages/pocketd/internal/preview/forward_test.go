@@ -100,5 +100,15 @@ func TestAForwardCannotBypassPortDialOrOutliveTheHost(t *testing.T) {
 	if _, err := io.ReadAll(control); err != nil {
 		t.Fatalf("lease didn't close: %v", err)
 	}
+	// EOF tells WebKit to revoke its exception. Until the tab acknowledges
+	// by closing its half, the port must stay reserved and reject requests.
+	_, revoked := connect(t, local)
+	if _, err := revoked.ReadByte(); err != io.EOF {
+		t.Fatalf("revoked forward: %v", err)
+	}
+	if asked := h.askedPorts(); len(asked) != 1 {
+		t.Fatalf("revoked forward dialed the host: %v", asked)
+	}
+	control.Close()
 	waitClosed(t, local)
 }

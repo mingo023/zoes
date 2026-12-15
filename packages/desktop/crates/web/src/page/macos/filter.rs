@@ -17,7 +17,8 @@ pub(crate) fn load(view: &Rc<WebView>, routes: &Rc<RefCell<Routes>>, url: String
     // SAFETY: all WebKit calls, including the completion handlers, run on the main thread.
     let Some(store) = (unsafe { WKContentRuleListStore::defaultStore(mtm) }) else { return sink(Event::FilterFailed) };
     let id = NSString::from_str(&format!("zoes-preview-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
-    let rules = NSString::from_str(&routes.borrow().rules());
+    let (rules, revoked) = routes.borrow().rules();
+    let rules = NSString::from_str(&rules);
     let navigation = routes.borrow().navigation;
     let (view, routes) = (Rc::downgrade(view), Rc::downgrade(routes));
     let (compiled, key) = (store.clone(), id.clone());
@@ -34,7 +35,10 @@ pub(crate) fn load(view: &Rc<WebView>, routes: &Rc<RefCell<Routes>>, url: String
             let Some(list) = list.as_ref() else { return sink(Event::FilterFailed) };
             view.manager().removeAllContentRuleLists();
             view.manager().addContentRuleList(list);
-            let _ = view.load_url(&url);
+            routes.borrow_mut().release(&revoked);
+            if routes.borrow().allows(&url) {
+                let _ = view.load_url(&url);
+            }
         }
     });
     // SAFETY: non-null strings and block. WebKit copies the block for asynchronous completion.
