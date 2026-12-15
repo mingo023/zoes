@@ -799,6 +799,24 @@ func (t *Timeline) Before(beforeSeq int64, limit int, subagents bool) (items []p
 	return append([]proto.Item(nil), items...), len(items) < len(earlier)
 }
 
+// ShowedImage says whether a call that went well showed the image at path: a Read of it, or a tool whose output names
+// it as Claude names each image an MCP tool returned, `[Image: source: <path>]`.
+func (t *Timeline) ShowedImage(path string) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return ShowedImage(t.items, path)
+}
+
+func ShowedImage(items []proto.Item, path string) bool {
+	return slices.ContainsFunc(items, func(it proto.Item) bool {
+		c := it.Call
+		if c == nil || c.Status != "ok" {
+			return false
+		}
+		return c.Detail.Kind == "read" && c.Detail.Path == path || c.Output != nil && strings.Contains(*c.Output, "[Image: source: "+path+"]")
+	})
+}
+
 func clamp(out string) string {
 	if len(out) <= proto.ToolOutputLimit {
 		return out
@@ -807,7 +825,15 @@ func clamp(out string) string {
 	for cut > 0 && out[cut]&0xC0 == 0x80 {
 		cut--
 	}
-	return out[:cut] + "\n… truncated"
+	kept := out[:cut] + "\n… truncated"
+	// The images a call showed are named at its output's end, and the chat shows them.
+	for _, line := range strings.Split(out[cut:], "\n") {
+		line = strings.TrimSpace(line)
+		if strings.HasPrefix(line, "[Image: source: ") && strings.HasSuffix(line, "]") {
+			kept += "\n\n" + line
+		}
+	}
+	return kept
 }
 
 func taskItems(raw json.RawMessage) ([]proto.TaskItem, bool) {

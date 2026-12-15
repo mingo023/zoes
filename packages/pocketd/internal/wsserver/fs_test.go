@@ -15,6 +15,7 @@ import (
 	"pocketd/internal/peer"
 	"pocketd/internal/proto"
 	"pocketd/internal/registry"
+	"pocketd/internal/timeline"
 )
 
 // withFiles serves fs.v1 over a registered git project holding a.rs; it
@@ -175,6 +176,41 @@ func TestSlowFileRequestsDontHoldUpTheConnsOtherMessages(t *testing.T) {
 	for range fsReads + 2 {
 		if m := p.recv(); m["type"] != "fs.list" {
 			t.Fatalf("%v", m)
+		}
+	}
+}
+
+func TestAPhoneReadsAnImageOutsideItsTreesOnlyWhenTheSessionShowedIt(t *testing.T) {
+	files, root, _ := withFiles(t)
+	dir := t.TempDir()
+	png := []byte("\x89PNG\r\n\x1a\nshot")
+	for _, name := range []string{"read.png", "returned.png", "other.png"} {
+		os.WriteFile(filepath.Join(dir, name), png, 0o644)
+	}
+	os.WriteFile(filepath.Join(dir, "notes.txt"), []byte("secret"), 0o644)
+	reg, _, p := local(t, peer.FromDevice(devices.Device{ID: "d1", Scopes: devices.PhoneScopes}), files)
+	helloWith(p, proto.CapFiles)
+	a, _ := reg.Get("a1")
+	call := func(id, name, input, output string) {
+		a.Timeline.Apply(timeline.Event{Kind: "tool_start", ToolUseID: id, Name: name, Input: json.RawMessage(input)}, 1)
+		a.Timeline.Apply(timeline.Event{Kind: "tool_end", ToolUseID: id, OK: true, Output: &output}, 2)
+	}
+	call("t1", "Read", `{"file_path":`+q(filepath.Join(dir, "read.png"))+`}`, "")
+	call("t2", "mcp__playwright__browser_take_screenshot", `{}`, "### Result\n\n[Image: source: "+filepath.Join(dir, "returned.png")+"]")
+	call("t3", "Read", `{"file_path":`+q(filepath.Join(dir, "notes.txt"))+`}`, "secret")
+
+	read := func(path, agent string) map[string]any {
+		p.send(`{"type":"fs.read","id":"r","tree":` + q(root) + `,"path":` + q(path) + `,"agentId":` + q(agent) + `}`)
+		return p.recv()
+	}
+	for _, name := range []string{"read.png", "returned.png"} {
+		if m := read(filepath.Join(dir, name), "a1"); m["type"] != "fs.read" || m["kind"] != "image" || m["mime"] != "image/png" || m["tree"] != root {
+			t.Errorf("%s: %v", name, m)
+		}
+	}
+	for _, refused := range [][2]string{{"other.png", "a1"}, {"notes.txt", "a1"}, {"read.png", "nobody"}} {
+		if m := read(filepath.Join(dir, refused[0]), refused[1]); m["type"] != "error" || m["code"] != proto.CodeOutsideTree {
+			t.Errorf("%v: %v", refused, m)
 		}
 	}
 }

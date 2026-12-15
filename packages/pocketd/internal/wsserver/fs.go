@@ -11,6 +11,7 @@ import (
 
 	"pocketd/internal/fsview"
 	"pocketd/internal/proto"
+	"pocketd/internal/timeline"
 )
 
 // FileService serves the fs.v1 verbs; fsview.Service is the real one.
@@ -139,10 +140,31 @@ func (c *conn) fsList(m proto.ClientMessage) error {
 
 func (c *conn) fsRead(m proto.ClientMessage) error {
 	return c.background(m, func() (any, error) {
-		r, err := c.s.Files.Read(m.Tree, m.Path, m.Max)
+		read := c.s.Files.Read
+		if m.AgentID != "" {
+			read = func(tree, path string, _ int) (proto.FsRead, error) { return c.shownImage(m.AgentID, tree, path) }
+		}
+		r, err := read(m.Tree, m.Path, m.Max)
 		r.ID = m.ID
 		return proto.NewFsRead(r), err
 	})
+}
+
+// shownImage reads an image one of the agent's calls showed, which may lie outside every tree.
+func (c *conn) shownImage(agentID, tree, path string) (proto.FsRead, error) {
+	showed := false
+	if a, err := c.s.Agents.Get(agentID); err == nil {
+		showed = a.Timeline.ShowedImage(path)
+	} else if c.s.Orch != nil {
+		items, _ := c.s.Orch.Store().Items(agentID)
+		showed = timeline.ShowedImage(items, path)
+	}
+	if !showed {
+		return proto.FsRead{}, fsview.ErrNotShown
+	}
+	r, err := fsview.ReadImage(path)
+	r.Tree = tree
+	return r, err
 }
 
 func (c *conn) fsSearch(m proto.ClientMessage) error {

@@ -788,3 +788,10 @@ func TestACutDropsTheItemsFromItsSeqOnAndKeepsCounting(t *testing.T) {
 		t.Fatalf("a new item took seq %d", it.Seq)
 	}
 }
+
+func TestAClampedOutputKeepsTheImagesItNamed(t *testing.T) {
+	out := strings.Repeat("x", proto.ToolOutputLimit+10) + "\n\n[Image: source: /t/shot.png]"
+	if got := clamp(out); !strings.HasSuffix(got, "… truncated\n\n[Image: source: /t/shot.png]") || len(got) > proto.ToolOutputLimit+100 {
+		t.Fatalf("%q", got[len(got)-80:])
+	}
+}
