@@ -51,6 +51,8 @@ pub enum Event {
     /// A link to a scheme another app handles.
     External(String),
     Pressed,
+    /// Esc in a native page holding the keys, which the app's own views never see. The page gets it too.
+    Escape,
     /// The picker's click on an element; see [`Page::set_picking`].
     Picked(crate::Element),
     /// Esc in the page turned the picker off.
@@ -128,6 +130,8 @@ pub struct Page {
     /// What the picker script was last told, sent again to each new document.
     picking: Cell<bool>,
     marks: RefCell<Vec<(usize, String)>>,
+    /// Whether the page may save downloads; see [`Page::set_downloads`].
+    downloads: Rc<Cell<bool>>,
     #[cfg(target_os = "macos")]
     glue: macos::Glue,
     #[cfg(wkwebview)]
@@ -159,7 +163,7 @@ impl HasWindowHandle for Parent {
 #[cfg(webview)]
 impl Page {
     /// `sink` runs on the main thread, including from inside WebKit's callbacks.
-    pub fn new(url: &str, parent: &impl HasWindowHandle, reach: Option<&crate::Reach>, sink: impl Fn(Event) + 'static) -> wry::Result<Self> {
+    pub fn new(url: &str, parent: &impl HasWindowHandle, reach: Option<&crate::Reach>, private: bool, sink: impl Fn(Event) + 'static) -> wry::Result<Self> {
         #[cfg(not(wkwebview))]
         if reach.is_some() {
             return Err(wry::Error::Io(std::io::Error::new(std::io::ErrorKind::Unsupported, "pages here can't reach another machine's localhost")));
@@ -171,6 +175,8 @@ impl Page {
         let routes = reach.map(|_| Rc::new(RefCell::new(crate::forward::Routes::default())));
         #[cfg(wkwebview)]
         let [loaded, opened, navigation] = [(); 3].map(|_| routes.clone());
+        let downloads = Rc::new(Cell::new(true));
+        let saves = downloads.clone();
         let builder = WebViewBuilder::new()
             .with_initialization_script(MOVED)
             .with_initialization_script(crate::pick::SCRIPT)
@@ -213,13 +219,14 @@ impl Page {
                 }
                 here
             })
-            .with_download_started_handler(|_, _| true)
+            .with_download_started_handler(move |_, _| saves.get())
+            .with_incognito(private || reach.is_some())
             .with_back_forward_navigation_gestures(true)
             .with_devtools(true);
         #[cfg(target_os = "macos")]
         {
             let frame = macos::Frame::new(parent, parked)?;
-            let builder = if reach.is_some() { builder.with_incognito(true) } else { builder.with_url(url) };
+            let builder = if reach.is_some() { builder } else { builder.with_url(url) };
             let view = builder.with_user_agent(macos::user_agent()).build_as_child(&frame)?;
             frame.fill(&view);
             let page = Self {
@@ -229,7 +236,15 @@ impl Page {
                 placed: Cell::new(None),
                 picking: Cell::new(false),
                 marks: RefCell::default(),
-                glue: macos::Glue::new(frame, move || sink(Event::Pressed)),
+                downloads,
+                glue: macos::Glue::new(
+                    frame,
+                    {
+                        let sink = sink.clone();
+                        move || sink(Event::Pressed)
+                    },
+                    move || sink(Event::Escape),
+                ),
             };
             if reach.is_some() {
                 page.load(url);
@@ -239,7 +254,7 @@ impl Page {
         #[cfg(not(target_os = "macos"))]
         {
             let view = builder.with_url(url).with_bounds(bounds(parked)).with_visible(false).build_as_child(parent)?;
-            Ok(Self { view: Rc::new(view), placed: Cell::new(None), picking: Cell::new(false), marks: RefCell::default() })
+            Ok(Self { view: Rc::new(view), placed: Cell::new(None), picking: Cell::new(false), marks: RefCell::default(), downloads })
         }
     }
 
@@ -400,6 +415,11 @@ impl Page {
         }
         #[cfg(not(target_os = "macos"))]
         let _ = edit;
+    }
+
+    /// While off, a download the page starts is refused rather than saved.
+    pub fn set_downloads(&self, on: bool) {
+        self.downloads.set(on);
     }
 
     /// While on, a click on the page picks the element under it, posted as [`Event::Picked`], instead of pressing it.
