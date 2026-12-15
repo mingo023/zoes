@@ -31,7 +31,21 @@ fn luma(h: u32) -> f32 {
 pub(super) fn bubble(look: Look) -> (Hsla, Hsla) {
     let h = look.body.hex();
     let fill = if (60. ..=200.).contains(&luma(h)) { h } else { look.acc.light() };
-    (Hsla::from(rgb(fill)), Hsla::from(rgb(if luma(fill) > 160. { 0x18181b } else { 0xf5f5f5 })))
+    let ink = [0xf5f5f5, 0x18181b].into_iter().max_by(|a, b| contrast(fill, *a).total_cmp(&contrast(fill, *b))).unwrap_or(0xf5f5f5);
+    (Hsla::from(rgb(fill)), Hsla::from(rgb(ink)))
+}
+
+/// WCAG contrast ratio between two colours.
+fn contrast(a: u32, b: u32) -> f32 {
+    let lum = |h: u32| {
+        let c = |v: u32| {
+            let v = v as f32 / 255.;
+            if v <= 0.03928 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
+        };
+        0.2126 * c((h >> 16) & 0xff) + 0.7152 * c((h >> 8) & 0xff) + 0.0722 * c(h & 0xff)
+    };
+    let (x, y) = (lum(a), lum(b));
+    (x.max(y) + 0.05) / (x.min(y) + 0.05)
 }
 
 /// A line of `text` with `**bold**` parts in `TEXT`.
@@ -118,7 +132,7 @@ impl Desktop {
 
     /// The chat column's width, from the list's last layout; the whole pane until it has one.
     pub(super) fn bot_column(&self) -> Length {
-        let pane = self.bot_screens.chat.pane;
+        let pane = self.bot_screens.chat.pane.get();
         if pane > 0. { px(logic::column_width(pane)).into() } else { relative(1.).into() }
     }
 
@@ -471,7 +485,7 @@ mod tests {
 
     #[test]
     fn the_owner_bubble_takes_the_bot_colour() {
-        assert_eq!(bubble(Look { acc: Acc::None, body: Body::Pink }), (Hsla::from(rgb(0xdf3f8c)), Hsla::from(rgb(0xf5f5f5))));
+        assert_eq!(bubble(Look { acc: Acc::None, body: Body::Pink }), (Hsla::from(rgb(0xdf3f8c)), Hsla::from(rgb(0x18181b))));
         assert_eq!(
             bubble(Look { acc: Acc::Glasses, body: Body::Ink }),
             (Hsla::from(rgb(0xb9a2ff)), Hsla::from(rgb(0x18181b))),

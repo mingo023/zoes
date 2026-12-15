@@ -115,7 +115,7 @@ impl Desktop {
             .on_children_prepainted(move |bounds, window, _| {
                 let h = bounds.first().map_or(0., |b| f32::from(b.size.height));
                 if measured.replace(h) != h {
-                    window.refresh();
+                    window.request_animation_frame();
                 }
             })
             .child(div().relative().w_full().max_w(self.bot_column()).px(px(32.)).flex().flex_col().children(reply).child(pill).children(popover))

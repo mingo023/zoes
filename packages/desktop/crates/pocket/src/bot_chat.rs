@@ -53,7 +53,7 @@ pub(crate) struct BotChat {
     pub(crate) input: Entity<TextareaState>,
     list: ListState,
     /// The list's width at its last layout, read before the list renders: its rows can't ask it while it lays them out.
-    pane: f32,
+    pane: Rc<Cell<f32>>,
     /// The composer's height at its last paint: the list runs under it, so its last row leaves this much room.
     pub(crate) composer_h: Rc<Cell<f32>>,
     rows: Rc<Vec<Row>>,
@@ -101,7 +101,7 @@ impl BotChat {
         let chat = Self {
             input,
             list: ListState::new(0, ListAlignment::Bottom, px(600.)),
-            pane: 0.,
+            pane: Rc::new(Cell::new(0.)),
             composer_h: Rc::new(Cell::new(44.)),
             rows: Rc::new(Vec::new()),
             made: None,
@@ -230,9 +230,8 @@ impl Desktop {
         self.mark_bot_read();
         self.bot_chat_rows(bot, agent.as_deref());
         self.page_older_at_top(agent.as_deref());
-        let chat = &mut self.bot_screens.chat;
-        chat.pane = f32::from(chat.list.viewport_bounds().size.width);
         let chat = &self.bot_screens.chat;
+        let pane = chat.pane.clone();
         let rows = list(chat.list.clone(), cx.processor(|this: &mut Desktop, ix: usize, window, cx| this.bot_chat_row(ix, window, cx)))
             .with_sizing_behavior(ListSizingBehavior::Auto)
             .flex_grow(1.)
@@ -247,6 +246,12 @@ impl Desktop {
             .min_h_0()
             .flex()
             .flex_col()
+            .on_children_prepainted(move |bounds, window, _| {
+                let w = bounds.first().map_or(0., |b| f32::from(b.size.width));
+                if pane.replace(w) != w {
+                    window.request_animation_frame();
+                }
+            })
             .child(div().flex_1().min_h_0().mb(px(composer::BOTTOM + composer::TUCK)).overflow_hidden().flex().flex_col().child(body))
             .child(div().absolute().bottom_0().left_0().right_0().child(composer))
             .children(menu)

@@ -296,11 +296,11 @@ impl BotList {
     }
 
     /// The pinned bots under the main one, a compact tile each; more than fit scroll sideways.
-    fn strip(&self, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
-        if self.frame.pinned.is_empty() {
+    fn strip(&self, pinned: &[Row], cx: &mut Context<Self>) -> Option<Stateful<Div>> {
+        if pinned.is_empty() {
             return None;
         }
-        let tiles = self.frame.pinned.iter().map(|r| {
+        let tiles = pinned.iter().map(|r| {
             let selected = self.frame.selected.as_deref() == Some(r.id.as_str());
             let (id, menu_id) = (r.id.clone(), r.id.clone());
             let dot = if r.said.needs_you {
@@ -337,15 +337,16 @@ impl BotList {
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.emit(BotListEvent::Select(id.clone()), cx)))
                 .on_mouse_down(MouseButton::Right, cx.listener(move |this, e: &MouseDownEvent, _, cx| this.open_menu(&menu_id, e.position, cx)))
         });
-        Some(div().id("bot-pinned").mb(px(6.)).flex().justify_center().gap(px(4.)).overflow_x_scroll().children(tiles))
+        // Auto margins centre the tiles while they fit and fall back to the start when they overflow, so the first stays reachable.
+        Some(div().id("bot-pinned").mb(px(6.)).flex().overflow_x_scroll().child(div().mx_auto().flex().flex_none().gap(px(4.)).children(tiles)))
     }
 
-    fn needs_group(&self, cx: &mut Context<Self>) -> Option<Div> {
-        if self.frame.needs.is_empty() {
+    fn needs_group(&self, needs: &[Row], cx: &mut Context<Self>) -> Option<Div> {
+        if needs.is_empty() {
             return None;
         }
         let head = div().h(px(32.)).mt(px(6.)).pl(px(10.)).flex().items_center().text_size(px(13.)).text_color(WAITING_TEXT).child("Needs you");
-        Some(div().flex().flex_col().gap(px(2.)).child(head).children(self.frame.needs.iter().map(|r| self.row(r, cx))))
+        Some(div().flex().flex_col().gap(px(2.)).child(head).children(needs.iter().map(|r| self.row(r, cx))))
     }
 
     fn folder(&self, i: usize, f: &Folder, cx: &mut Context<Self>) -> Stateful<Div> {
@@ -557,12 +558,12 @@ impl Render for BotList {
             sections.push((div().flex().flex_col().children((0..3).map(|_| skeleton())).into_any_element(), false));
         } else {
             let any_unread = |rows: &[Row]| rows.iter().any(|r| r.unread);
-            let top = div().flex().flex_col().children(f.main.as_ref().map(|m| self.main_row(m, cx))).children(self.strip(cx));
+            let top = div().flex().flex_col().children(f.main.as_ref().map(|m| self.main_row(m, cx))).children(self.strip(&f.pinned, cx));
             sections.push((top.into_any_element(), f.main.as_ref().is_some_and(|m| m.unread) || any_unread(&f.pinned)));
             if f.alone() && !self.searching {
                 sections.push((self.empty_block(f.main.as_ref(), cx).into_any_element(), false));
             }
-            if let Some(needs) = self.needs_group(cx) {
+            if let Some(needs) = self.needs_group(&f.needs, cx) {
                 sections.push((needs.into_any_element(), any_unread(&f.needs)));
             }
             let loose: Vec<Stateful<Div>> = f.loose.iter().map(|r| self.row(r, cx)).collect();

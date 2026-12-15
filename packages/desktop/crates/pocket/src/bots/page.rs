@@ -232,7 +232,7 @@ impl Desktop {
                 this.bot_screens.menu = false;
                 cx.notify();
             }));
-        div().absolute().top(px(38.)).right_0().child(ui::menu_in("bot-harness-menu", list))
+        ui::dropdown_right(38., ui::menu_in("bot-harness-menu", list))
     }
 
     /// One of the bot's pages: the tabs to the others and back to the chat, its title, and the page in a centred column.
@@ -332,8 +332,10 @@ impl Desktop {
         }
         let place = if bot.host.is_empty() { "this Mac".to_string() } else { self.host_name(&bot.host) };
         let text = format!("{} is signed out on {place}.", theme::provider_name(bot.harness()));
-        let sign_in = super::soul::small("bot-sign-in", Variant::Secondary, "Sign in").on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+        let scope = if bot.host.is_empty() { crate::settings::accounts::Scope::ThisMac } else { crate::settings::accounts::Scope::Machine(bot.host.clone()) };
+        let sign_in = super::soul::small("bot-sign-in", Variant::Secondary, "Sign in").on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
             this.open_settings(&crate::actions::OpenSettings, window, cx);
+            this.settings.update(cx, |s, _| s.accounts_view.scope = scope.clone());
             this.show_section(crate::settings::Section::Accounts, cx);
         }));
         self.problem_banner(bot, text, [sign_in], cx)
