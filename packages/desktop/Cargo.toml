@@ -132,7 +132,7 @@ zstd = "0.13"
 # It also has an animation's next step redraw only its view, where notifying the view redrew every cached view that read it; upstream has no equivalent.
 # It also scrolls a `List` by every wheel delta since its last paint, where a zero or reversed one dropped the rest and snapped it back; drop once upstream does.
 # It also keeps the rows a `List` showed still when ones scrolled into above them turn out a different height than cached; drop once upstream does.
-# It also logs what the frames around a scroll hitch did (`hitch.rs`), as pocket writes to `logs/chat-scroll.log`: a late, slow-drawing or slow-presenting frame, or a long main-thread task, while a wheel scroll is under way; upstream has no equivalent.
+# It also logs what the frames around a scroll hitch did (`hitch.rs`), as pocket writes to `logs/chat-scroll.log`: a late, slow-drawing or slow-presenting frame, or a long main-thread task, while a wheel scroll is under way, a wheel event counting as late only if it moved its list, and slow views named by the type they render; upstream has no equivalent.
 # It also adds `KeyBinding::load_for_os`, so a keymap built from strings needn't have an `App`; upstream has no equivalent.
 # It also adds `backdrop_blur`, kept in `Scene::backdrops` apart from the primitives so other renderers ignore it, and draws a layer holding one into the frame, since a tile can't blur what lies under it; upstream has no equivalent.
 # Composition overlays (`enable_window_composition`) would blur only their own layer; nothing here turns them on.

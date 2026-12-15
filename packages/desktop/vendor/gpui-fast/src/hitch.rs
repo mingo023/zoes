@@ -35,7 +35,7 @@ struct State {
     kept: VecDeque<(Instant, String)>,
     out: Sender<String>,
     last_wheel: Option<Instant>,
-    /// The first wheel event no frame has shown yet.
+    /// The first wheel event that moved what it scrolls and that no frame has shown yet.
     unshown_wheel: Option<Instant>,
     task: Option<(Instant, &'static Location<'static>)>,
     last_frame: Option<Instant>,
@@ -122,12 +122,16 @@ pub(crate) fn rendered(start: Option<Instant>, what: impl FnOnce() -> String) {
     }
 }
 
-pub(crate) fn wheel() {
+/// Records a wheel event. Only one that `moved` what it scrolls waits for a frame: one at a list's end, or only
+/// sideways over a list that scrolls down, leaves nothing to draw.
+pub(crate) fn wheel(moved: bool) {
     STATE.with_borrow_mut(|state| {
         let Some(state) = state else { return };
         let now = Instant::now();
         state.last_wheel = Some(now);
-        state.unshown_wheel.get_or_insert(now);
+        if moved {
+            state.unshown_wheel.get_or_insert(now);
+        }
     });
 }
 
@@ -253,6 +257,17 @@ mod tests {
     #[test]
     fn a_slow_frame_without_a_scroll_is_no_hitch() {
         assert_eq!(hitch(None, false, SLOW, SLOW), None);
+    }
+
+    #[test]
+    fn only_a_wheel_event_that_moved_its_list_waits_for_a_frame() {
+        enable(std::env::temp_dir().join(format!("hitch-test-{}.log", std::process::id())), String::new());
+        let waiting = || STATE.with_borrow(|state| state.as_ref().unwrap().unshown_wheel.is_some());
+
+        wheel(false);
+        assert!(!waiting(), "a wheel at the list's end leaves nothing to draw");
+        wheel(true);
+        assert!(waiting());
     }
 
     #[test]
