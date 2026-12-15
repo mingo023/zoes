@@ -22,6 +22,12 @@ type listener struct {
 // Scan lists the ports the processes of the Terminals in roots listen on, roots mapping each Terminal's root pid to
 // its ID.
 func Scan(roots map[int]string) ([]proto.Port, error) {
+	return scan(roots, true)
+}
+
+// Listing may use inherited hints. Dial and Stop require kernel ancestry or
+// membership in a session whose leader belongs to a live Terminal.
+func scan(roots map[int]string, hints bool) ([]proto.Port, error) {
 	if len(roots) == 0 {
 		return nil, nil
 	}
@@ -33,7 +39,7 @@ func Scan(roots map[int]string) ([]proto.Port, error) {
 	for _, p := range procs {
 		table[p.Pid] = p
 	}
-	terms := owned(table, withOrphans(table, roots))
+	terms := owned(table, withOrphans(table, roots, hints))
 	found := list(listeners(slices.Collect(maps.Keys(terms))), table, terms)
 	// One that can't be described has exited since it was listed.
 	out := found[:0]
@@ -51,7 +57,7 @@ func Scan(roots map[int]string) ([]proto.Port, error) {
 // An agent's shell may exit before its server. An adopted process of this
 // user still belongs to its Terminal's session, or, after setsid, carries
 // both the Terminal ID and the pid of the holder that started its root.
-func withOrphans(table map[int]proc.Entry, roots map[int]string) map[int]string {
+func withOrphans(table map[int]proc.Entry, roots map[int]string, hints bool) map[int]string {
 	holders := map[string]int{}
 	for pid, id := range roots {
 		if root := table[pid]; root.Ppid > 1 && !root.Zombie {
@@ -59,12 +65,16 @@ func withOrphans(table map[int]proc.Entry, roots map[int]string) map[int]string 
 		}
 	}
 	out := maps.Clone(roots)
+	leaders := owned(table, roots)
 	for _, p := range table {
 		if p.OrphanSid == 0 {
 			continue
 		}
-		if id, ok := roots[p.OrphanSid]; ok && holders[id] != 0 {
+		if id, ok := leaders[p.OrphanSid]; ok && holders[id] != 0 {
 			out[p.Pid] = id
+			continue
+		}
+		if !hints {
 			continue
 		}
 		// A detached session's leader can outlive the shell that launched

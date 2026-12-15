@@ -123,17 +123,14 @@ func orphan(t *testing.T, env ...string) (root, port int) {
 	return cmd.Process.Pid, port
 }
 
-func TestFreshFindsAnAgentsAdoptedServerOnlyForItsLiveTerminal(t *testing.T) {
+func TestListFindsAnAgentsAdoptedServerOnlyForItsLiveTerminal(t *testing.T) {
 	root, port := orphan(t)
 	detachedRoot, detached := orphan(t, "PORTS_TEST_DETACH=1", "POCKETD_PTY=t2", fmt.Sprint("POCKETD_PARENT=", os.Getpid()))
 	_, unrelated := orphan(t, "PORTS_TEST_DETACH=1", "POCKETD_PTY=t1", "POCKETD_PARENT=1")
 	_, stale := orphan(t, "PORTS_TEST_DETACH=1", "POCKETD_PTY=closed", fmt.Sprint("POCKETD_PARENT=", os.Getpid()))
 	roots := map[int]string{root: "t1", detachedRoot: "t2"}
 	m := NewMonitor(func() map[int]string { return roots })
-	got, err := m.Fresh()
-	if err != nil {
-		t.Fatal(err)
-	}
+	got := m.List()
 	seen := map[int]string{}
 	for _, p := range got {
 		seen[p.Port] = p.TerminalID
@@ -142,8 +139,8 @@ func TestFreshFindsAnAgentsAdoptedServerOnlyForItsLiveTerminal(t *testing.T) {
 		t.Fatalf("got %v, want session %d and detached %d, excluding unrelated %d and stale %d", seen, port, detached, unrelated, stale)
 	}
 	delete(roots, detachedRoot)
-	if got, err = m.Fresh(); err != nil || len(got) != 1 || got[0].Port != port {
-		t.Fatalf("after terminal closed: %v, %v", got, err)
+	if got = m.List(); len(got) != 1 || got[0].Port != port {
+		t.Fatalf("after terminal closed: %v", got)
 	}
 }
 
@@ -155,7 +152,8 @@ func TestAdoptedServerInAnotherLiveSessionNeedsBothInheritedMarkers(t *testing.T
 	_, valid := orphan(t, "POCKETD_PTY=t1", holder)
 	_, wrongHolder := orphan(t, "POCKETD_PTY=t1", "POCKETD_PARENT=1")
 	_, wrongTerminal := orphan(t, "POCKETD_PTY=other", holder)
-	got, err := Scan(map[int]string{root: "t1"})
+	m := NewMonitor(func() map[int]string { return map[int]string{root: "t1"} })
+	got, err := Scan(m.roots())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -165,5 +163,15 @@ func TestAdoptedServerInAnotherLiveSessionNeedsBothInheritedMarkers(t *testing.T
 	}
 	if seen[valid] != "t1" || seen[wrongHolder] != "" || seen[wrongTerminal] != "" {
 		t.Fatalf("got %v, want %d without %d or %d", seen, valid, wrongHolder, wrongTerminal)
+	}
+
+	trusted, err := m.Fresh()
+	if err != nil || slices.ContainsFunc(trusted, func(p proto.Port) bool { return p.Port == valid }) {
+		t.Fatalf("environment alone authorized a tunnel: %v, %v", trusted, err)
+	}
+	for _, p := range got {
+		if p.Port == valid && m.Stop(p.Pid) {
+			t.Fatal("environment alone authorized Stop")
+		}
 	}
 }
