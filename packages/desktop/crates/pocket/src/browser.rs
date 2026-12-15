@@ -268,7 +268,7 @@ impl Desktop {
         cx.notify();
     }
 
-    fn browse(&mut self, id: u64, url: String, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn browse(&mut self, id: u64, url: String, window: &mut Window, cx: &mut Context<Self>) {
         let events = self.browsers.events.clone();
         let Some(b) = self.browsers.tabs.get_mut(&id) else { return };
         b.url = url.clone();
@@ -292,7 +292,11 @@ impl Desktop {
         let Some(b) = self.browsers.tabs.get_mut(&id) else { return };
         match ev {
             #[cfg(all(target_os = "macos", not(feature = "cef")))]
-            web::Event::Navigate(url) => self.browse(id, url, window, cx),
+            web::Event::Navigate(url) => {
+                if let Some(page) = &b.page {
+                    page.load(&url);
+                }
+            }
             #[cfg(all(target_os = "macos", not(feature = "cef")))]
             web::Event::FilterFailed => self.fail("WebKit couldn't isolate this host's preview.", cx),
             #[cfg(all(target_os = "macos", not(feature = "cef")))]
@@ -303,14 +307,28 @@ impl Desktop {
                 };
                 cx.spawn(async move |this, cx| {
                     let result = cx.background_spawn(async move { request.open(preview) }).await;
-                    let _ = this.update(cx, |d, cx| {
-                        let Some(page) = d.browsers.tabs.get(&id).and_then(|b| b.page.as_ref()) else { return };
+                    let Ok(Some(closed)) = this.update(cx, |d, cx| {
+                        let page = d.browsers.tabs.get(&id)?.page.as_ref()?;
                         if page.navigation() != navigation || d.fleet.hosts.previews.get(&host) != Some(&preview) {
-                            return;
+                            return None;
                         }
-                        match result {
-                            Ok(forward) => page.load_forward(forward),
-                            Err(e) => d.fail(format!("Couldn't open the host preview: {e}"), cx),
+                        let forward = result.map_err(|e| d.fail(format!("Couldn't open the host preview: {e}"), cx)).ok()?;
+                        let closed = forward.closed();
+                        page.load_forward(forward);
+                        Some(closed)
+                    }) else {
+                        return;
+                    };
+
+                    // Discard the document and its WebKit rules before another service can reuse the port.
+                    let _ = closed.await;
+                    let _ = this.update(cx, |d, cx| {
+                        if let Some(b) = d.browsers.tabs.get_mut(&id)
+                            && b.page.as_ref().is_some_and(|p| p.preview_expired())
+                        {
+                            b.page = None;
+                            b.loading = false;
+                            cx.notify();
                         }
                     });
                 })

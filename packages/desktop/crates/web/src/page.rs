@@ -323,6 +323,11 @@ impl Page {
     }
 
     #[cfg(wkwebview)]
+    pub fn preview_expired(&self) -> bool {
+        self.routes.as_ref().is_some_and(|r| r.borrow().expired())
+    }
+
+    #[cfg(wkwebview)]
     pub fn retry_preview(&self) -> bool {
         let Some(url) = self.routes.as_ref().and_then(|r| r.borrow().retry()) else { return false };
         self.load(&url);

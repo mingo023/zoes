@@ -1,7 +1,9 @@
 //! WebKit sends loopback directly even with a SOCKS proxy. Hold one forward per loopback port
 //! for the page's lifetime and show the original address in the browser.
+use async_io::Async;
 use std::io::{self, Read, Write};
-use std::net::{Ipv4Addr, TcpStream};
+use std::net::{Ipv4Addr, Shutdown, TcpStream};
+use std::sync::Arc;
 use std::time::Duration;
 use url::{Host, Url};
 
@@ -11,7 +13,7 @@ pub(crate) const LINKS: &str = r"if (window === top) addEventListener('click', e
     const a = event.target.closest?.('a[href]');
     if (!a || event.defaultPrevented || event.button || event.metaKey || event.shiftKey || event.altKey || event.ctrlKey ||
         a.hasAttribute('download') || (a.target && a.target !== '_self') || a.origin === location.origin) return;
-    if (!/^https?:$/.test(a.protocol) || !/(^|\.)localhost\.?$|^127\.|^0\.0\.0\.0$|^\[::1?\]$/.test(a.hostname)) return;
+    if (!/^https?:$/.test(a.protocol) || !/(^|\.)localhost\.?$|^127\.\d+\.\d+\.\d+$|^0\.0\.0\.0$|^\[::1?\]$/.test(a.hostname)) return;
     event.preventDefault();
     window.ipc.postMessage('zoes-preview:' + a.href);
 });";
@@ -47,6 +49,14 @@ impl Request {
     }
 
     pub fn open(self, preview: u16) -> io::Result<Forward> {
+        if self.url.scheme() == "https" && self.url.host_str() != Some("127.0.0.1") {
+            return Err(io::Error::other("WebKit can't verify this HTTPS hostname through a local forward"));
+        }
+        if let Some(Host::Domain(name)) = self.url.host()
+            && name.trim_end_matches('.') != "localhost"
+        {
+            return Err(io::Error::other("WebKit host previews require localhost or a loopback IP address"));
+        }
         let wait = Duration::from_secs(5);
         let mut lease = TcpStream::connect_timeout(&(Ipv4Addr::LOCALHOST, preview).into(), wait)?;
         lease.set_read_timeout(Some(wait))?;
@@ -59,7 +69,7 @@ impl Request {
         if local == 0 {
             return Err(io::Error::other("The host refused the preview"));
         }
-        lease.set_nonblocking(true)?;
+        let lease = Arc::new(Async::new(lease)?);
         Ok(Forward { request: self, local, lease })
     }
 }
@@ -67,12 +77,23 @@ impl Request {
 pub struct Forward {
     request: Request,
     local: u16,
-    lease: TcpStream,
+    lease: Arc<Async<TcpStream>>,
+}
+
+impl Drop for Forward {
+    fn drop(&mut self) {
+        // Wake the waiter even when the tab closes before pocketd does.
+        let _ = self.lease.get_ref().shutdown(Shutdown::Both);
+    }
 }
 
 impl Forward {
+    pub fn closed(&self) -> impl Future<Output = io::Result<()>> + use<> {
+        self.lease.clone().readable_owned()
+    }
+
     fn live(&self) -> bool {
-        matches!(self.lease.peek(&mut [0]), Err(e) if e.kind() == io::ErrorKind::WouldBlock)
+        matches!(self.lease.get_ref().peek(&mut [0]), Err(e) if e.kind() == io::ErrorKind::WouldBlock)
     }
 
     fn matches(&self, request: &Request) -> bool {
@@ -97,8 +118,9 @@ impl Routes {
     }
 
     pub(crate) fn commit(&mut self, url: String) -> String {
-        self.navigation += 1;
-        self.pending = None;
+        if self.pending.is_none() {
+            self.navigation += 1;
+        }
         self.moved(url)
     }
 
@@ -111,6 +133,10 @@ impl Routes {
         self.pending.clone().or_else(|| self.committed.as_ref().filter(|u| !self.allows(u)).map(|u| self.display(u.clone())))
     }
 
+    pub(crate) fn dispatched(&mut self) {
+        self.pending = None;
+    }
+
     pub(crate) fn has_document(&self) -> bool {
         self.committed.is_some()
     }
@@ -120,6 +146,10 @@ impl Routes {
         self.forwards.retain(|old| old.local != forward.local && old.live());
         self.forwards.push(forward);
         url
+    }
+
+    pub(crate) fn expired(&self) -> bool {
+        self.forwards.iter().any(|f| !f.live())
     }
 
     pub(crate) fn rules(&self) -> String {
@@ -159,6 +189,9 @@ mod tests {
         assert!(!routes.has_document());
         assert_eq!(routes.retry().as_deref(), Some(url));
         let first = routes.navigation;
+        routes.commit("https://previous.example/".into());
+        assert_eq!(routes.navigation, first);
+        assert_eq!(routes.retry().as_deref(), Some(url));
         assert!(routes.begin("https://example.com").is_none());
         assert_ne!(routes.navigation, first);
         assert!(routes.retry().is_none());
@@ -193,7 +226,9 @@ mod tests {
         let local = "http://127.0.0.1:51234/page?q=a%20b#item";
         assert!(!routes.allows(local));
         let forward = Request::parse(original).unwrap().open(preview).unwrap();
+        let closed = forward.closed();
         assert_eq!(routes.install(forward).as_str(), local);
+        assert!(!routes.expired());
         assert!(routes.allows(local));
         routes.commit(local.to_owned());
         routes.moved(local.replace("page", "next"));
@@ -203,6 +238,8 @@ mod tests {
         assert_eq!(routes.display(local.replace("page", "next")), original.replace("page", "next"));
         tx.send(()).unwrap();
         server.join().unwrap();
+        async_io::block_on(closed).unwrap();
+        assert!(routes.expired());
         assert!(!routes.allows(local));
         assert_eq!(routes.retry(), Some(original.replace("page", "next")));
     }

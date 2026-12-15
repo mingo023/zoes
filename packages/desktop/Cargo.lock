@@ -9441,6 +9441,7 @@ name = "web"
 version = "0.0.0"
 dependencies = [
  "ash",
+ "async-io",
  "block2 0.6.2",
  "cef",
  "libc",

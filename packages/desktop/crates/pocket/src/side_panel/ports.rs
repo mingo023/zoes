@@ -323,8 +323,14 @@ impl Desktop {
                 self.screen = Screen::Sessions;
                 self.select_tab(pane, i, window, cx);
                 #[cfg(all(target_os = "macos", not(feature = "cef")))]
-                if let Some(page) = self.web_tab(pane, cx).and_then(|id| self.browsers.tabs.get(&id)?.page.as_ref()) {
-                    page.retry_preview();
+                if reach.is_some()
+                    && let Some(id) = self.web_tab(pane, cx)
+                {
+                    if let Some(page) = self.browsers.tabs.get(&id).and_then(|b| b.page.as_ref()) {
+                        page.retry_preview();
+                    } else {
+                        self.browse(id, url, window, cx);
+                    }
                 }
                 cx.notify();
             }

@@ -38,6 +38,7 @@ cef = { workspace = true, optional = true }
 wgpu = { workspace = true, optional = true }
 # Who holds Chromium's profile lock (page/chromium/engine.rs).
 libc = { workspace = true, optional = true }
+async-io.workspace = true
 url.workspace = true
 block2.workspace = true
 objc2.workspace = true

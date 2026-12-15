@@ -34,6 +34,7 @@ pub(crate) fn load(view: &Rc<WebView>, routes: &Rc<RefCell<Routes>>, url: String
             let Some(list) = list.as_ref() else { return sink(Event::FilterFailed) };
             view.manager().removeAllContentRuleLists();
             view.manager().addContentRuleList(list);
+            routes.borrow_mut().dispatched();
             let _ = view.load_url(&url);
         }
     });

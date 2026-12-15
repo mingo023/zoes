@@ -36,6 +36,7 @@ ui = { path = "crates/ui" }
 web = { path = "crates/web" }
 workspace = { path = "crates/workspace" }
 
+async-io = "2.6"
 base64 = "0.22"
 block2 = "0.6"
 cc = "1"
