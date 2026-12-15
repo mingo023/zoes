@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"pocketd/internal/proc"
 	"pocketd/internal/proto"
 )
 
@@ -120,7 +121,20 @@ func orphan(t *testing.T, env ...string) (root, port int) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { syscall.Kill(pid, syscall.SIGKILL) })
-	return cmd.Process.Pid, port
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		table, err := proc.Table()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if slices.ContainsFunc(table, func(p proc.Entry) bool { return p.Pid == pid && p.OrphanSid != 0 }) {
+			return cmd.Process.Pid, port
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("listener %d was not adopted", pid)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
 }
 
 func TestListFindsAnAgentsAdoptedServerOnlyForItsLiveTerminal(t *testing.T) {
