@@ -1,7 +1,7 @@
 //go:build linux || darwin
 
-// Package preview serves one host's Terminal ports to this machine's browser as a loopback SOCKS5 proxy, each CONNECT
-// riding a port.dial tunnel to the host's pocketd.
+// Package preview serves one host's Terminal ports to this machine's browser through SOCKS5 or a fixed loopback
+// forward. Each connection rides a port.dial tunnel to the host's pocketd.
 package preview
 
 import (
@@ -16,21 +16,36 @@ import (
 	"net/netip"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 )
 
 const (
+	controlPort     = 0
 	handshakeWithin = 10 * time.Second
 	replyWithin     = 15 * time.Second
 )
 
-// Serve listens on 127.0.0.1 for SOCKS5 connections from this user and tunnels each one through a conn dial opens to
-// the host, until ctx ends. It returns the port.
+// Serve listens on 127.0.0.1 for this user's SOCKS5 and forward requests until ctx ends. It returns the local
+// port. Each browser connection uses a fresh connection dial opens to the host.
 func Serve(ctx context.Context, dial func() (net.Conn, error)) (int, error) {
 	return serve(ctx, dial, sameUser)
 }
 
 func serve(ctx context.Context, dial func() (net.Conn, error), allowed func(net.Conn) bool) (int, error) {
+	s := &server{dial: dial, allowed: allowed, forwards: make(map[int]*forward)}
+	return s.listen(ctx, controlPort)
+}
+
+type server struct {
+	dial    func() (net.Conn, error)
+	allowed func(net.Conn) bool
+
+	mu       sync.Mutex
+	forwards map[int]*forward
+}
+
+func (s *server) listen(ctx context.Context, target int) (int, error) {
 	ln, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
 		return 0, err
@@ -48,7 +63,7 @@ func serve(ctx context.Context, dial func() (net.Conn, error), allowed func(net.
 				time.Sleep(50 * time.Millisecond)
 				continue
 			}
-			go handle(ctx, c, dial, allowed)
+			go s.handle(ctx, c, target)
 		}
 	}()
 	return ln.Addr().(*net.TCPAddr).Port, nil
@@ -65,32 +80,48 @@ const (
 )
 
 // handle runs one proxy conn. The uid check comes before any read, so another user's bytes are never parsed.
-func handle(ctx context.Context, c net.Conn, dial func() (net.Conn, error), allowed func(net.Conn) bool) {
+func (s *server) handle(ctx context.Context, c net.Conn, target int) {
 	defer c.Close()
-	if !allowed(c) {
+	if !s.allowed(c) {
 		return
 	}
 	defer context.AfterFunc(ctx, func() { c.Close() })()
+	if target != controlPort {
+		s.tunnel(ctx, c, c, target, false)
+		return
+	}
 	c.SetDeadline(time.Now().Add(handshakeWithin))
 	r := bufio.NewReader(c)
+	if b, err := r.Peek(1); err == nil && b[0] == 'Z' {
+		s.lease(ctx, c, r)
+		return
+	}
 	port, code := negotiate(r, c)
 	if code != replyOK {
 		return
 	}
 	c.SetDeadline(time.Time{})
-	up, err := dial()
+	s.tunnel(ctx, c, r, port, true)
+}
+
+func (s *server) tunnel(ctx context.Context, c net.Conn, r io.Reader, port int, socks bool) {
+	up, err := s.dial()
 	if err != nil {
-		reply(c, replyFailure)
+		if socks {
+			reply(c, replyFailure)
+		}
 		return
 	}
 	defer up.Close()
 	defer context.AfterFunc(ctx, func() { up.Close() })()
 	upr, err := open(up, port)
 	if err != nil {
-		reply(c, replyRefused)
+		if socks {
+			reply(c, replyRefused)
+		}
 		return
 	}
-	if reply(c, replyOK) != nil {
+	if socks && reply(c, replyOK) != nil {
 		return
 	}
 	pipe(c, r, up, upr)

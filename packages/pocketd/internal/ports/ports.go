@@ -6,7 +6,9 @@ import (
 	"maps"
 	"net/netip"
 	"slices"
+	"strconv"
 
+	"pocketd/internal/envdir"
 	"pocketd/internal/proc"
 	"pocketd/internal/proto"
 )
@@ -31,7 +33,7 @@ func Scan(roots map[int]string) ([]proto.Port, error) {
 	for _, p := range procs {
 		table[p.Pid] = p
 	}
-	terms := owned(table, roots)
+	terms := owned(table, withOrphans(table, roots))
 	found := list(listeners(slices.Collect(maps.Keys(terms))), table, terms)
 	// One that can't be described has exited since it was listed.
 	out := found[:0]
@@ -44,6 +46,40 @@ func Scan(roots map[int]string) ([]proto.Port, error) {
 		}
 	}
 	return out, nil
+}
+
+// An agent's shell may exit before its server. An adopted process of this
+// user still belongs to its Terminal's session, or, after setsid, carries
+// both the Terminal ID and the pid of the holder that started its root.
+func withOrphans(table map[int]proc.Entry, roots map[int]string) map[int]string {
+	holders := map[string]int{}
+	for pid, id := range roots {
+		if root := table[pid]; root.Ppid > 1 && !root.Zombie {
+			holders[id] = root.Ppid
+		}
+	}
+	out := maps.Clone(roots)
+	for _, p := range table {
+		if p.OrphanSid == 0 {
+			continue
+		}
+		if id, ok := roots[p.OrphanSid]; ok && holders[id] != 0 {
+			out[p.Pid] = id
+			continue
+		}
+		if leader, alive := table[p.OrphanSid]; alive && leader.Pid != p.Pid {
+			continue
+		}
+		read, err := proc.Read(p.Pid)
+		if err != nil {
+			continue
+		}
+		id := envdir.Value(read.Env, "POCKETD_PTY")
+		if parent, ok := holders[id]; ok && envdir.Value(read.Env, proc.Marker) == strconv.Itoa(parent) {
+			out[p.Pid] = id
+		}
+	}
+	return out
 }
 
 // owned maps every process under a Terminal's root, the root included, to that Terminal.
