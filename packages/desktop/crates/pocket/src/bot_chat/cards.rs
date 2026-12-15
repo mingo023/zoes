@@ -148,10 +148,15 @@ impl Desktop {
     fn bot_failed(&mut self, id: &str, text: &str, cx: &mut Context<Self>) -> Div {
         let entries = self.bot_screens.chat.entries.clone();
         let at = entries.iter().position(|e| e.id == id).unwrap_or(entries.len());
-        let last = entries[..at].iter().rev().find_map(|e| if let Kind::Owner { text, .. } = &e.kind { Some(text.clone()) } else { None });
-        let again = last.map(|t| {
-            small(format!("{id}-again"), Variant::Secondary, None, "Try again").on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                this.bot_send(Some(t.clone()), window, cx);
+        let last = entries[..at].iter().rev().find_map(|e| match &e.kind {
+            Kind::Owner { text, reply, files } => {
+                Some((text.clone(), reply.as_ref().map(|q| q.id.clone()), files.iter().map(|f| f.file_id.clone()).collect::<Vec<_>>()))
+            }
+            _ => None,
+        });
+        let again = last.map(|(text, reply, files)| {
+            small(format!("{id}-again"), Variant::Secondary, None, "Try again").on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                this.bot_resend(&text, reply.as_deref(), &files, cx);
             }))
         });
         let switch = small(format!("{id}-switch"), Variant::Ghost, None, "Switch harness").on_click(cx.listener(|this, _: &ClickEvent, _, cx| {

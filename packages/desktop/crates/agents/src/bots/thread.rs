@@ -283,7 +283,10 @@ pub fn fold(items: &[Item], delegations: &[Delegation]) -> Vec<Entry> {
             "result" => {
                 if let Some(stopped) = &item.stopped {
                     let from = turn.min(out.len());
-                    match out[from..].iter_mut().rev().find_map(|e| if let Kind::Bot { stopped, .. } = &mut e.kind { Some(stopped) } else { None }) {
+                    match out[from..].iter_mut().rev().find_map(|e| match &mut e.kind {
+                        Kind::Bot { stopped, via, .. } if !matches!(via, Some(Via::Report(_))) => Some(stopped),
+                        _ => None,
+                    }) {
                         Some(said) => *said = true,
                         None => out.push(entry(Kind::Act { icon: "stop", text: "Stopped".into() })),
                     }
@@ -304,7 +307,7 @@ pub fn fold(items: &[Item], delegations: &[Delegation]) -> Vec<Entry> {
         }
         // Replies run together into one message until something else shows between them.
         joinable = match out.get(before..).and_then(<[Entry]>::last) {
-            Some(Entry { kind: Kind::Bot { .. }, .. }) => true,
+            Some(Entry { kind: Kind::Bot { via, .. }, .. }) => !matches!(via, Some(Via::Report(_))),
             Some(_) => false,
             None => joinable && item.kind != "user",
         };
@@ -438,5 +441,25 @@ mod tests {
         assert_eq!(kinds[1], &Kind::Bot { text: "Looks good.".into(), via: Some(Via::Report("bot-2".into())), live: false, stopped: false });
         assert_eq!(kinds[2], &Kind::Brief { from: "Reviewer".into(), bot: Some("bot-3".into()), brief: "Check the sitemap".into() });
         assert!(matches!(kinds[3], Kind::Act { text, .. } if text.starts_with("**Far** handed this over")), "a linked host's hand-off has no via");
+    }
+
+    #[test]
+    fn another_bots_report_neither_takes_in_the_next_reply_nor_takes_the_stop() {
+        let t = fold(
+            &items(json!([
+                {"kind": "user", "text": "Go"},
+                {"kind": "report", "ts": 1000, "text": "Looks good.", "via": {"kind": "report", "from": "bot-2"}},
+                {"kind": "assistant", "ts": 1500, "text": "Thanks, merging."},
+                {"kind": "user", "text": "Again"},
+                {"kind": "report", "ts": 3000, "text": "Done.", "via": {"kind": "report", "from": "bot-2"}},
+                {"kind": "result", "ok": false, "stopped": {"by": "owner"}},
+            ])),
+            &[],
+        );
+        let kinds: Vec<&Kind> = t.iter().map(|e| &e.kind).collect();
+        assert!(matches!(kinds[1], Kind::Bot { text, .. } if text == "Looks good."));
+        assert!(matches!(kinds[2], Kind::Bot { text, via: None, .. } if text == "Thanks, merging."));
+        assert!(matches!(kinds[4], Kind::Bot { stopped: false, .. }));
+        assert_eq!(kinds[5], &Kind::Act { icon: "stop", text: "Stopped".into() });
     }
 }

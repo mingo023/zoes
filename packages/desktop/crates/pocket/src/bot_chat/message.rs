@@ -440,7 +440,7 @@ impl Desktop {
             Some(q) => Some(replied(id, &q.snippet, Some(q.id.clone()), cx)),
             None => quote.map(|q| replied(id, &q, None, cx)),
         };
-        let badges = self.bot_badges(id, true, cx);
+        let mut badges = self.bot_badges(id, true, cx);
         let (folded, more) = self.bot_fold(id, body, body.to_string(), cx);
         let bubble = (!body.is_empty()).then(|| {
             corners(div().relative().max_w(relative(0.78)), 20., run, false)
@@ -452,7 +452,7 @@ impl Desktop {
                 .line_height(px(LINE))
                 .text_color(ink)
                 .child(folded)
-                .children(badges)
+                .children(badges.take())
         });
         let state = sending.then(|| {
             div().mt(px(4.)).flex().items_center().gap(px(4.)).text_size(px(11.5)).text_color(TEXT_3).child(icon("clock", 11., TEXT_3)).child(if bot.paused {
@@ -468,7 +468,14 @@ impl Desktop {
             .children(pill)
             .children(bubble)
             .children(more)
-            .children((!files.is_empty()).then(|| self.bot_files(&bot.id, id, files, true, cx).mt(px(8.))))
+            .children((!files.is_empty()).then(|| {
+                let grid = self.bot_files(&bot.id, id, files, true, cx).relative();
+                // With no text there is no bubble, so the badges hang off the files instead.
+                match badges.take() {
+                    Some(b) => grid.mt(px(18.)).child(b),
+                    None => grid.mt(px(8.)),
+                }
+            }))
             .children(state);
         let tools = self.bot_tools(bot, id, body, at, true, cx);
         self.bot_frame(id, tools, col, run, cx)

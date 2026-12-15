@@ -2153,6 +2153,7 @@ if (BOT_P5) {
   const t = (daysAgo: number, h: number, m: number) => Date.now() - ((9 * 60 + 42 - h * 60 - m) * 60_000 + daysAgo * 86_400_000);
   const long = Array.from({ length: 20 }, (_, i) => `- ${i < 3 ? "FAIL" : "PASS"} step ${i + 1}`).join("\n");
   P5_FILES.set("f_chart", { name: "chart.png", data: P5_PNG });
+  P5_FILES.set("f_csv", { name: "export.csv", data: Buffer.from("plan,discount\nyearly,0.2\nmonthly,0.1\n").toString("base64") });
   DRAFT_LIST = [{ id: "drf_quill", kind: "bot", proposerBotId: "bot_zoe", status: "accepted", why: "Changelogs keep slipping.", bot: { name: "Quill", soul: "Drafts the changelog.", skills: [], connectors: [] }, result: { botIds: ["bot_quill"] }, createdAt: t(0, 9, 0) }];
   PROTO_TIMELINES.set("zoe-home", (([
     { id: "d1", ts: t(3, 9, 0), kind: "assistant", text: "Monday: 2 new Sentry issues, both duplicates." },
@@ -2193,6 +2194,7 @@ if (BOT_P5) {
     { id: "f5", ts: t(0, 9, 38), kind: "user", text: "And the weekly summary?" },
     { id: "f6", ts: t(0, 9, 38), kind: "result", ok: false, durationMs: 1_000, error: "Claude hit its usage limit. It resets at 3:00 PM." },
   ] as Record<string, unknown>[]).map((it, i) => ({ seq: i + 1, ...it })) as unknown as Item[]));
+  seqs.set("zoe-home", PROTO_TIMELINES.get("zoe-home")!.length);
   P5_MARKS.set("zoe-home/r3", { agentId: "zoe-home", itemId: "r3", reactions: ["🎉"], pinned: false });
 }
 const p5Marks = () => JSON.stringify({ type: "bot.marks", botId: "bot_zoe", marks: [...P5_MARKS.values()] });

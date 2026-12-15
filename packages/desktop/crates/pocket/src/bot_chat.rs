@@ -180,7 +180,10 @@ impl BotChat {
     }
 
     /// The shown bot's pinned messages, oldest first, as the Library lists them.
-    pub(crate) fn pins(&self, bot: &str) -> Vec<Pin> {
+    pub(crate) fn pins(&self, bot: &str, live: Option<&str>) -> Vec<Pin> {
+        if self.marks_from.as_ref().map(|(_, l)| l.as_deref()) != Some(live) {
+            return Vec::new();
+        }
         self.entries
             .iter()
             .filter(|e| self.pinned(&e.id))
@@ -214,10 +217,12 @@ impl BotChat {
     /// The "N new messages" pill's count: what the bot said since the chat was last at its end, which it is again now.
     fn unseen(&mut self) -> usize {
         let news = logic::news(&self.rows);
-        if self.list.is_scrolled_to_end().unwrap_or(true) || news < self.seen {
+        let end = self.list.is_scrolled_to_end();
+        if end == Some(true) || news < self.seen {
             self.seen = news;
         }
-        news - self.seen
+        // Rows not laid out yet say nothing of where the chat is, so they neither count as seen nor show the pill.
+        if end.is_none() { 0 } else { news - self.seen }
     }
 
     fn light(&mut self, id: &str, cx: &mut Context<Desktop>) -> bool {
@@ -372,10 +377,23 @@ impl Desktop {
         chat.list.scroll_to_end();
         let queue = self.agents.get(&agent).is_some_and(|a| a.status == "working") && self.agents.holds_queue(&agent);
         if files {
-            self.bot_send_files(agent, text, queue, to, cx);
+            self.bot_send_files(agent, text, queue, to, window, cx);
         } else {
             self.outbox.prompt_bot(&agent, &text, queue, to.as_ref().map(|(a, i)| (a.as_str(), i.as_str())), &[]);
         }
+        cx.notify();
+    }
+
+    /// Sends a message again as it was first sent, its files already with pocketd, leaving the composer as it is.
+    pub(crate) fn bot_resend(&mut self, text: &str, reply: Option<&str>, files: &[String], cx: &mut Context<Self>) {
+        let Some(agent) = self.shown_bot().and_then(|b| self.live_chat(&b)) else { return };
+        let to = reply.and_then(|id| crate::bots::history::item_of(Some(&agent), id));
+        let chat = &mut self.bot_screens.chat;
+        chat.sent.push((text.to_string(), chat.entries.len()));
+        chat.made = None;
+        chat.list.scroll_to_end();
+        let queue = self.agents.get(&agent).is_some_and(|a| a.status == "working") && self.agents.holds_queue(&agent);
+        self.outbox.prompt_bot(&agent, text, queue, to.as_ref().map(|(a, i)| (a.as_str(), i.as_str())), files);
         cx.notify();
     }
 

@@ -295,6 +295,7 @@ impl Desktop {
     pub(crate) fn bots_reconnected(&mut self) {
         self.bot_screens.memory_for = None;
         self.bot_screens.activity_for = None;
+        self.bot_screens.chat.images.loaded.retain(|_, l| !matches!(l, crate::lightbox::Loaded::Waiting));
         self.reset_bot_history();
         self.ask_memory();
         self.ask_activity();

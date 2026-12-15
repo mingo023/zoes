@@ -15,6 +15,14 @@ use theme::*;
 /// The most one file may hold, as pocketd's `MaxOwnerFile`.
 const MAX_BYTES: usize = 20 << 20;
 
+/// A file's bytes, read no further than one byte past the cap so a huge one is never held whole.
+fn read_capped(path: &Path) -> std::io::Result<Vec<u8>> {
+    use std::io::Read as _;
+    let mut bytes = Vec::new();
+    std::fs::File::open(path)?.take(MAX_BYTES as u64 + 1).read_to_end(&mut bytes)?;
+    Ok(bytes)
+}
+
 /// The chat's images: those read back so far by file id, where each was last drawn, and the preview open over them.
 #[derive(Default)]
 pub(crate) struct Images {
@@ -31,11 +39,11 @@ pub(crate) fn cell(f: &ItemFile, alone: bool) -> (f32, f32) {
     (w, (w * if alone { ratio } else { 10. / 16. }).clamp(80., 400.))
 }
 
-/// Where an image read back is kept to show: a private folder, under its file id with only safe characters.
-fn cached(file_id: &str, name: &str) -> PathBuf {
+/// Where an image read back is kept to show: under Zoes' own home, by its file id with only safe characters.
+fn cached(home: &Path, file_id: &str, name: &str) -> PathBuf {
     let id: String = file_id.chars().filter(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_')).collect();
     let ext = Path::new(name).extension().and_then(|e| e.to_str()).unwrap_or("png");
-    std::env::temp_dir().join("zoes-bot-images").join(format!("{id}.{ext}"))
+    home.join("bot-images").join(format!("{id}.{ext}"))
 }
 
 impl Gallery for Desktop {
@@ -75,7 +83,7 @@ impl Desktop {
         if !matches!(self.bot_screens.chat.images.loaded.get(&file_id), Some(Loaded::Waiting)) {
             return self.save_bot_file(name, data, cx);
         }
-        let path = cached(&file_id, &name);
+        let path = cached(self.store.home(), &file_id, &name);
         let task = cx.background_spawn(async move { save_private(&data, &path).ok().and_then(|()| size_of(&path).map(|size| (path, size))) });
         cx.spawn(async move |this, cx| {
             let kept = task.await;
@@ -179,25 +187,38 @@ impl Desktop {
     }
 
     /// Reads the attached files off the UI thread, puts each to pocketd, then sends the message naming them.
-    pub(super) fn bot_send_files(&mut self, agent: String, text: String, queue: bool, reply: Option<(String, String)>, cx: &mut Context<Self>) {
+    pub(super) fn bot_send_files(
+        &mut self,
+        agent: String,
+        text: String,
+        queue: bool,
+        reply: Option<(String, String)>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let files = std::mem::take(&mut self.bot_screens.chat.attached);
         let Some(bot) = self.shown_bot() else { return };
+        let kept = files.clone();
         let read = cx.background_spawn(async move {
             files
                 .into_iter()
                 .map(|f| match &f {
-                    DraftFile::Path(path) => std::fs::read(path).map(|bytes| (f.name(), bytes)),
+                    DraftFile::Path(path) => read_capped(path).map(|bytes| (f.name(), bytes)),
                     DraftFile::Image(image) => Ok((f.name(), image.bytes.clone())),
                 })
                 .collect::<std::io::Result<Vec<(String, Vec<u8>)>>>()
         });
-        cx.spawn(async move |this, cx| {
+        cx.spawn_in(window, async move |this, cx| {
             let read = read.await;
-            this.update(cx, |this, cx| {
-                let files = match read {
-                    Ok(f) if f.iter().all(|(_, b)| b.len() <= MAX_BYTES) => f,
-                    Ok(_) => return this.unsend(&text, "Files over 20 MB can't be attached.".into(), cx),
-                    Err(e) => return this.unsend(&text, format!("Couldn't read the file: {e}"), cx),
+            this.update_in(cx, |this, window, cx| {
+                let why = match read {
+                    Ok(f) if f.iter().all(|(_, b)| b.len() <= MAX_BYTES) => Ok(f),
+                    Ok(_) => Err("Files over 20 MB can't be attached.".to_string()),
+                    Err(e) => Err(format!("Couldn't read the file: {e}")),
+                };
+                let files = match why {
+                    Ok(f) => f,
+                    Err(why) => return this.unsend(&text, kept, why, window, cx),
                 };
                 let ids: Vec<String> = files
                     .iter()
@@ -215,10 +236,17 @@ impl Desktop {
         .detach();
     }
 
-    fn unsend(&mut self, text: &str, why: String, cx: &mut Context<Self>) {
-        let sent = &mut self.bot_screens.chat.sent;
-        if let Some(i) = sent.iter().rposition(|(t, _)| t == text) {
-            sent.remove(i);
+    /// A message whose files couldn't be read: its row goes, and its text and files come back to an empty composer.
+    fn unsend(&mut self, text: &str, files: Vec<DraftFile>, why: String, window: &mut Window, cx: &mut Context<Self>) {
+        let chat = &mut self.bot_screens.chat;
+        if let Some(i) = chat.sent.iter().rposition(|(t, _)| t == text) {
+            chat.sent.remove(i);
+        }
+        if chat.attached.is_empty() {
+            chat.attached = files;
+        }
+        if chat.input.read(cx).value().is_empty() {
+            chat.input.update(cx, |s, cx| s.set_value(text.to_string(), window, cx));
         }
         self.fail(why, cx);
     }
@@ -273,7 +301,8 @@ mod tests {
 
     #[test]
     fn a_kept_image_is_named_by_its_file_id_with_nothing_that_climbs_out() {
-        let p = cached("../f1/..", "x.jpg");
+        let p = cached(std::path::Path::new("/home"), "../f1/..", "x.jpg");
+        assert_eq!(p.parent().unwrap(), std::path::Path::new("/home/bot-images"));
         assert_eq!(p.file_name().unwrap(), "f1.jpg");
     }
 }
