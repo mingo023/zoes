@@ -41,6 +41,11 @@ pub enum Event {
     Moved,
     /// A link or script asked for a window of its own.
     Open(String),
+    #[cfg(wkwebview)]
+    Forward {
+        request: crate::Request,
+        navigation: u64,
+    },
     /// A link to a scheme another app handles.
     External(String),
     Pressed,
@@ -123,6 +128,10 @@ pub struct Page {
     marks: RefCell<Vec<(usize, String)>>,
     #[cfg(target_os = "macos")]
     glue: macos::Glue,
+    #[cfg(wkwebview)]
+    routes: Option<Rc<RefCell<crate::forward::Routes>>>,
+    #[cfg(wkwebview)]
+    sink: Rc<dyn Fn(Event)>,
 }
 
 /// A window handle that outlives the borrow, since building a page polls the app's queued tasks and nothing may hold the app then.
@@ -147,17 +156,20 @@ impl HasWindowHandle for Parent {
 
 #[cfg(webview)]
 impl Page {
-    /// `sink` runs on the main thread, from inside WebKit's callbacks. A host's `reach` fails: WebKit sends no
-    /// loopback through a proxy (see [`crate::REACHES_HOSTS`]).
+    /// `sink` runs on the main thread, including from inside WebKit's callbacks.
     pub fn new(url: &str, parent: &impl HasWindowHandle, reach: Option<&crate::Reach>, sink: impl Fn(Event) + 'static) -> wry::Result<Self> {
+        #[cfg(not(wkwebview))]
         if reach.is_some() {
             return Err(wry::Error::Io(std::io::Error::new(std::io::ErrorKind::Unsupported, "pages here can't reach another machine's localhost")));
         }
         let sink = Rc::new(sink);
         let [ipc, loads, titles, opens, links] = [(); 5].map(|_| sink.clone());
         let parked = Rect { x: PARKED, y: PARKED, width: 800., height: 600. };
+        #[cfg(wkwebview)]
+        let routes = reach.map(|_| Rc::new(RefCell::new(crate::forward::Routes::default())));
+        #[cfg(wkwebview)]
+        let [loaded, opened, navigation] = [(); 3].map(|_| routes.clone());
         let builder = WebViewBuilder::new()
-            .with_url(url)
             .with_initialization_script(MOVED)
             .with_initialization_script(crate::pick::SCRIPT)
             .with_ipc_handler(move |request| match request.body().as_str() {
@@ -165,6 +177,8 @@ impl Page {
                 body => ipc(crate::pick::event(body).unwrap_or_else(|| Event::Posted(body.to_string()))),
             })
             .with_on_page_load_handler(move |event, url| {
+                #[cfg(wkwebview)]
+                let url = if let Some(r) = &loaded { r.borrow_mut().commit(url) } else { url };
                 loads(match event {
                     PageLoadEvent::Started => Event::Started(url),
                     PageLoadEvent::Finished => Event::Finished(url),
@@ -172,10 +186,20 @@ impl Page {
             })
             .with_document_title_changed_handler(move |title| titles(Event::Title(title)))
             .with_new_window_req_handler(move |url, _| {
+                #[cfg(wkwebview)]
+                let url = if let Some(r) = &opened { r.borrow().display(url) } else { url };
                 opens(if opens_here(&url) { Event::Open(url) } else { Event::External(url) });
                 NewWindowResponse::Deny
             })
             .with_navigation_handler(move |url| {
+                #[cfg(wkwebview)]
+                if let Some(routes) = &navigation {
+                    let mut routes = routes.borrow_mut();
+                    if !routes.allows(&url) {
+                        return false;
+                    }
+                    routes.navigation += 1;
+                }
                 let here = opens_here(&url);
                 if !here {
                     links(Event::External(url));
@@ -188,19 +212,26 @@ impl Page {
         #[cfg(target_os = "macos")]
         {
             let frame = macos::Frame::new(parent, parked)?;
+            let builder = if reach.is_some() { builder.with_incognito(true) } else { builder.with_url(url) };
             let view = builder.with_user_agent(macos::user_agent()).build_as_child(&frame)?;
             frame.fill(&view);
-            Ok(Self {
+            let page = Self {
                 view,
+                routes,
+                sink: sink.clone(),
                 placed: Cell::new(None),
                 picking: Cell::new(false),
                 marks: RefCell::default(),
                 glue: macos::Glue::new(frame, move || sink(Event::Pressed)),
-            })
+            };
+            if reach.is_some() {
+                page.load(url);
+            }
+            Ok(page)
         }
         #[cfg(not(target_os = "macos"))]
         {
-            let view = builder.with_bounds(bounds(parked)).with_visible(false).build_as_child(parent)?;
+            let view = builder.with_url(url).with_bounds(bounds(parked)).with_visible(false).build_as_child(parent)?;
             Ok(Self { view, placed: Cell::new(None), picking: Cell::new(false), marks: RefCell::default() })
         }
     }
@@ -252,10 +283,42 @@ impl Page {
     }
 
     pub fn load(&self, url: &str) {
+        #[cfg(wkwebview)]
+        if let Some(routes) = &self.routes {
+            let mut routes = routes.borrow_mut();
+            if let Some(request) = routes.begin(url) {
+                (self.sink)(Event::Forward { request, navigation: routes.navigation });
+                return;
+            }
+        }
         let _ = self.view.load_url(url);
     }
 
+    #[cfg(wkwebview)]
+    pub fn navigation(&self) -> u64 {
+        self.routes.as_ref().map_or(0, |r| r.borrow().navigation)
+    }
+
+    #[cfg(wkwebview)]
+    pub fn load_forward(&self, forward: crate::Forward) {
+        if let Some(routes) = &self.routes {
+            let url = routes.borrow_mut().install(forward);
+            let _ = self.view.load_url(url.as_str());
+        }
+    }
+
+    #[cfg(wkwebview)]
+    pub fn retry_preview(&self) -> bool {
+        let Some(url) = self.routes.as_ref().and_then(|r| r.borrow().retry()) else { return false };
+        self.load(&url);
+        true
+    }
+
     pub fn reload(&self) {
+        #[cfg(wkwebview)]
+        if self.retry_preview() {
+            return;
+        }
         let _ = self.view.reload();
     }
 
@@ -276,7 +339,17 @@ impl Page {
     }
 
     pub fn url(&self) -> Option<String> {
-        self.view.url().ok()
+        // Wry unwraps WKWebView.URL, which is nil until the first navigation commits.
+        #[cfg(wkwebview)]
+        if self.routes.as_ref().is_some_and(|r| !r.borrow().has_document()) {
+            return None;
+        }
+        let url = self.view.url().ok()?;
+        #[cfg(wkwebview)]
+        if let Some(routes) = &self.routes {
+            return Some(routes.borrow().display(url));
+        }
+        Some(url)
     }
 
     pub fn take_keys(&self) {

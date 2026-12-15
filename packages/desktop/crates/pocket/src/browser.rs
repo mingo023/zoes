@@ -236,7 +236,8 @@ impl Desktop {
 
     /// `open_browser`, its tab at `place`.
     pub(crate) fn open_browser_at(&mut self, place: Place, url: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
-        self.open_browser_reaching(place, url, None, window, cx);
+        let reach = self.project.as_deref().and_then(hosts::host_of).filter(|_| web::REACHES_HOSTS).map(|host| web::Reach { host: host.into() });
+        self.open_browser_reaching(place, url, reach, window, cx);
     }
 
     /// `open_browser_at`, the page's `localhost` being `reach`'s host's.
@@ -290,6 +291,27 @@ impl Desktop {
     fn on_page(&mut self, id: u64, ev: web::Event, window: &mut Window, cx: &mut Context<Self>) {
         let Some(b) = self.browsers.tabs.get_mut(&id) else { return };
         match ev {
+            #[cfg(all(target_os = "macos", not(feature = "cef")))]
+            web::Event::Forward { request, navigation } => {
+                let Some(host) = b.reach.as_ref().map(|r| r.host.clone()) else { return };
+                let Some(&preview) = self.fleet.hosts.previews.get(&host) else {
+                    return self.fail("Host preview unavailable. Check the connection and update Zoes on the host.", cx);
+                };
+                cx.spawn(async move |this, cx| {
+                    let result = cx.background_spawn(async move { request.open(preview) }).await;
+                    let _ = this.update(cx, |d, cx| {
+                        let Some(page) = d.browsers.tabs.get(&id).and_then(|b| b.page.as_ref()) else { return };
+                        if page.navigation() != navigation || d.fleet.hosts.previews.get(&host) != Some(&preview) {
+                            return;
+                        }
+                        match result {
+                            Ok(forward) => page.load_forward(forward),
+                            Err(e) => d.fail(format!("Couldn't open the host preview: {e}"), cx),
+                        }
+                    });
+                })
+                .detach();
+            }
             web::Event::Started(url) => (b.loading, b.url) = (true, url),
             web::Event::Finished(url) => {
                 (b.loading, b.url) = (false, url);

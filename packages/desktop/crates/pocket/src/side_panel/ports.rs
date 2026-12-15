@@ -114,7 +114,7 @@ pub(crate) enum Opens {
 pub(crate) fn opens(host: Option<(&str, &str)>, online: bool, previews: &HashMap<String, u16>, reaches: bool) -> Opens {
     let Some((id, name)) = host else { return Opens::Here };
     if !reaches {
-        return Opens::Not(format!("{name}'s pages open only in Zoes on Linux for now"));
+        return Opens::Not(format!("{name}'s pages open only in Zoes on Mac or Linux"));
     }
     if !online {
         return Opens::Not(format!("{name} is offline"));
@@ -322,6 +322,10 @@ impl Desktop {
             Some((pane, i)) => {
                 self.screen = Screen::Sessions;
                 self.select_tab(pane, i, window, cx);
+                #[cfg(all(target_os = "macos", not(feature = "cef")))]
+                if let Some(page) = self.web_tab(pane, cx).and_then(|id| self.browsers.tabs.get(&id)?.page.as_ref()) {
+                    page.retry_preview();
+                }
                 cx.notify();
             }
             None => self.open_browser_reaching(Place::Pane(None), Some(url), reach, window, cx),
@@ -354,10 +358,12 @@ mod tests {
     fn this_machines_ports_open_here_and_a_hosts_only_through_its_port() {
         let previews = HashMap::from([("h1".to_string(), 40123)]);
         assert_eq!(opens(None, false, &previews, false), Opens::Here);
+        #[cfg(target_os = "macos")]
+        assert_eq!(opens(Some(("h1", "Linux")), true, &previews, web::REACHES_HOSTS), Opens::Host(web::Reach { host: "h1".into() }));
         assert_eq!(opens(Some(("h1", "Mac")), true, &previews, true), Opens::Host(web::Reach { host: "h1".into() }));
         assert_eq!(opens(Some(("h2", "Mini")), true, &previews, true), Opens::Not("Update Zoes on Mini to open its pages here".into()));
         assert_eq!(opens(Some(("h1", "Mac")), false, &previews, true), Opens::Not("Mac is offline".into()));
-        assert_eq!(opens(Some(("h1", "Mac")), true, &previews, false), Opens::Not("Mac's pages open only in Zoes on Linux for now".into()));
+        assert_eq!(opens(Some(("h1", "Mac")), true, &previews, false), Opens::Not("Mac's pages open only in Zoes on Mac or Linux".into()));
     }
 
     #[test]
