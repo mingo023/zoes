@@ -100,7 +100,8 @@ impl NewBotForm {
 
     /// Opens on a new bot with a fresh look, landing in `folder` if a folder's + opened it.
     pub(crate) fn reset(&mut self, folder: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
-        self.start(Draft { look: shuffled(seed()), folder, new_work: "ask".into(), ..Draft::default() }, "", window, cx);
+        let harness = self.choices.sole_harness();
+        self.start(Draft { look: shuffled(seed()), folder, new_work: "ask".into(), harness, ..Draft::default() }, "", window, cx);
         self.from = None;
     }
 

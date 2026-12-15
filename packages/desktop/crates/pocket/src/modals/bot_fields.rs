@@ -26,6 +26,15 @@ impl Choices {
     pub(crate) fn pickable_harnesses(&self) -> usize {
         self.harnesses.iter().filter(|h| h.pickable()).count()
     }
+
+    /// The harness a new bot gets when only one can run it; pocketd's default, Claude, may not be installed.
+    pub(crate) fn sole_harness(&self) -> Option<String> {
+        let mut pickable = self.harnesses.iter().filter(|h| h.pickable());
+        match (pickable.next(), pickable.next()) {
+            (Some(h), None) => Some(h.id.to_string()),
+            _ => None,
+        }
+    }
 }
 
 /// The last part of a project's path, as the sidebar names it.
@@ -98,6 +107,14 @@ pub(crate) fn soul_with_instructions(soul: &str, instructions: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_lone_installed_harness_is_picked_and_two_leave_the_pick_open() {
+        let h = |id, installed| Harness { id, runs_bots: true, installed, ..Default::default() };
+        let of = |harnesses| Choices { harnesses, ..Default::default() };
+        assert_eq!(of(vec![h("claude", false), h("codex", true)]).sole_harness().as_deref(), Some("codex"));
+        assert_eq!(of(vec![h("claude", true), h("codex", true)]).sole_harness(), None);
+    }
 
     #[test]
     fn the_job_is_the_first_paragraph_on_one_line_and_a_heading_first_has_none() {
