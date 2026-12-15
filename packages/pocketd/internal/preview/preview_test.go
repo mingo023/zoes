@@ -5,6 +5,7 @@ package preview
 import (
 	"bufio"
 	"context"
+	"crypto/ed25519"
 	"encoding/json"
 	"io"
 	"net"
@@ -93,7 +94,7 @@ func proxy(t *testing.T, h *fakeHost, allowed func(net.Conn) bool) (int, context
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
-	port, err := serve(ctx, h.dial, allowed)
+	port, err := serve(ctx, h.dial, allowed, ed25519.NewKeyFromSeed(make([]byte, 32)))
 	if err != nil {
 		t.Fatal(err)
 	}

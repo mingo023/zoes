@@ -4,6 +4,7 @@ package preview
 
 import (
 	"context"
+	"crypto/ed25519"
 	"encoding/binary"
 	"io"
 	"net"
@@ -17,15 +18,28 @@ type forward struct {
 	cancel        context.CancelFunc
 }
 
-// WebKit bypasses SOCKS for localhost. It leases a fixed forward with "ZPF1" and a big-endian port,
-// gets the local port in the same byte order, and keeps this connection open while using it.
+// ZPF2 signs the request (magic, big-endian target, 16 random bytes) and
+// the assigned port. A new listener at a stale proxy address cannot impersonate this link.
 func (s *server) lease(ctx context.Context, c net.Conn, r io.Reader) {
-	var request [6]byte
-	if _, err := io.ReadFull(r, request[:]); err != nil || string(request[:4]) != "ZPF1" {
+	var request [22]byte
+	if _, err := io.ReadFull(r, request[:]); err != nil || string(request[:4]) != "ZPF2" {
 		return
 	}
 	target := int(binary.BigEndian.Uint16(request[4:]))
 	if target == 0 {
+		return
+	}
+	// Check host eligibility before reserving a slot. Every actual request
+	// still gets a fresh port.dial, even if ownership changes after this probe.
+	up, err := s.dial()
+	if err != nil {
+		return
+	}
+	stop := context.AfterFunc(ctx, func() { up.Close() })
+	_, err = open(up, target)
+	stop()
+	up.Close()
+	if err != nil {
 		return
 	}
 	f := s.acquire(ctx, target)
@@ -33,7 +47,8 @@ func (s *server) lease(ctx context.Context, c net.Conn, r io.Reader) {
 		return
 	}
 	defer s.release(target)
-	if _, err := c.Write([]byte{byte(f.local >> 8), byte(f.local)}); err != nil {
+	signed := binary.BigEndian.AppendUint16(request[:], uint16(f.local))
+	if _, err := c.Write(append(signed[len(request):], ed25519.Sign(s.key, signed)...)); err != nil {
 		return
 	}
 	// Send EOF to revoke the preview, but keep the listener reserved until

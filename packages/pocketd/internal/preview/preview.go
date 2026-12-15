@@ -7,6 +7,7 @@ package preview
 import (
 	"bufio"
 	"context"
+	"crypto/ed25519"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
@@ -26,18 +27,27 @@ const (
 	replyWithin     = 15 * time.Second
 )
 
-// Serve listens on 127.0.0.1 for this user's SOCKS5 and forward requests until ctx ends. It returns the local
-// port. Each browser connection uses a fresh connection dial opens to the host.
-func Serve(ctx context.Context, dial func() (net.Conn, error)) (int, error) {
-	return serve(ctx, dial, sameUser)
+// Serve listens on 127.0.0.1 for this user's SOCKS5 and forward requests until ctx ends. It returns the port
+// and a verification key for leases on this link. Each browser connection uses a fresh connection dial opens to the host.
+func Serve(ctx context.Context, dial func() (net.Conn, error)) (int, *[32]byte, error) {
+	pub, key, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		return 0, nil, err
+	}
+	port, err := serve(ctx, dial, sameUser, key)
+	if err != nil {
+		return 0, nil, err
+	}
+	return port, (*[32]byte)(pub), nil
 }
 
-func serve(ctx context.Context, dial func() (net.Conn, error), allowed func(net.Conn) bool) (int, error) {
-	s := &server{dial: dial, allowed: allowed, forwards: make(map[int]*forward)}
+func serve(ctx context.Context, dial func() (net.Conn, error), allowed func(net.Conn) bool, key ed25519.PrivateKey) (int, error) {
+	s := &server{key: key, dial: dial, allowed: allowed, forwards: make(map[int]*forward)}
 	return s.listen(ctx, ctx, controlPort)
 }
 
 type server struct {
+	key     ed25519.PrivateKey
 	dial    func() (net.Conn, error)
 	allowed func(net.Conn) bool
 

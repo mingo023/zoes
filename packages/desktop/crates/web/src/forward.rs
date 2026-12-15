@@ -50,7 +50,7 @@ impl Request {
         url
     }
 
-    pub fn open(self, preview: u16) -> io::Result<Forward> {
+    pub fn open(self, preview: u16, key: [u8; 32]) -> io::Result<Forward> {
         if self.url.scheme() == "https" && self.url.host_str() != Some("127.0.0.1") {
             return Err(io::Error::other("WebKit can't verify this HTTPS hostname through a local forward"));
         }
@@ -63,11 +63,19 @@ impl Request {
         let mut lease = TcpStream::connect_timeout(&(Ipv4Addr::LOCALHOST, preview).into(), wait)?;
         lease.set_read_timeout(Some(wait))?;
         lease.set_write_timeout(Some(wait))?;
-        let [hi, lo] = self.port.to_be_bytes();
-        lease.write_all(&[b'Z', b'P', b'F', b'1', hi, lo])?;
-        let mut reply = [0; 2];
-        lease.read_exact(&mut reply)?;
-        let local = u16::from_be_bytes(reply);
+        // Only the proxy advertised over the daemon connection can sign
+        // this challenge, even if another listener inherits the control port.
+        use ring::{rand::SecureRandom, signature};
+        let mut signed = [0; 24];
+        signed[..4].copy_from_slice(b"ZPF2");
+        signed[4..6].copy_from_slice(&self.port.to_be_bytes());
+        ring::rand::SystemRandom::new().fill(&mut signed[6..22]).map_err(|_| io::Error::other("No preview challenge available"))?;
+        lease.write_all(&signed[..22])?;
+        lease.read_exact(&mut signed[22..])?;
+        let mut proof = [0; 64];
+        lease.read_exact(&mut proof)?;
+        signature::UnparsedPublicKey::new(&signature::ED25519, key).verify(&signed, &proof).map_err(|_| io::Error::other("Unverified host preview"))?;
+        let local = u16::from_be_bytes([signed[22], signed[23]]);
         if local == 0 {
             return Err(io::Error::other("The host refused the preview"));
         }
@@ -160,7 +168,8 @@ impl Routes {
     }
 
     pub(crate) fn expired(&self) -> bool {
-        self.committed.as_deref().is_some_and(|url| !self.allows(url)) || self.forwards.iter().any(|f| Some(f.local) == self.provisional && !f.live())
+        self.committed.as_deref().is_some_and(|url| !self.allows(url))
+            || self.provisional.is_some_and(|port| !self.forwards.iter().any(|f| f.local == port && f.live()))
     }
 
     pub(crate) fn link_script(&self) -> Option<String> {
@@ -196,6 +205,14 @@ impl Routes {
 
     pub(crate) fn allows(&self, url: &str) -> bool {
         Request::parse(url).is_none_or(|r| self.forwards.iter().any(|f| f.matches(&r) && f.live()))
+    }
+
+    // A popup may reuse the current preview, never select a new host port.
+    pub(crate) fn popup(&self, url: String) -> Option<String> {
+        let Some(target) = Request::parse(&url) else { return Some(url) };
+        let current = Request::parse(self.committed.as_deref()?)?;
+        let f = self.forwards.iter().find(|f| f.matches(&current) && f.live())?;
+        (f.matches(&target) || target.url.origin() == f.request.url.origin()).then(|| self.display(url))
     }
 
     pub(crate) fn display(&self, url: String) -> String {
@@ -254,24 +271,44 @@ mod tests {
     }
 
     #[test]
+    fn a_replacement_proxy_cannot_supply_a_forward() {
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = std::thread::spawn(move || {
+            let (mut c, _) = listener.accept().unwrap();
+            let mut request = [0; 22];
+            c.read_exact(&mut request).unwrap();
+            c.write_all(&[1; 66]).unwrap();
+        });
+        let result = Request::parse("http://localhost:4321/").unwrap().open(port, [1; 32]);
+        server.join().unwrap();
+        assert_eq!(result.err().unwrap().to_string(), "Unverified host preview");
+    }
+
+    #[test]
     fn a_page_only_navigates_to_its_live_forward_and_shows_the_original_address() {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
         let preview = listener.local_addr().unwrap().port();
         let (tx, rx) = std::sync::mpsc::channel();
+        use ring::signature::{Ed25519KeyPair, KeyPair};
+        let signer = Ed25519KeyPair::from_seed_unchecked(&[1; 32]).unwrap();
+        let key = signer.public_key().as_ref().try_into().unwrap();
         let server = std::thread::spawn(move || {
             let (mut c, _) = listener.accept().unwrap();
             c.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
-            let mut bytes = [0; 6];
-            c.read_exact(&mut bytes).unwrap();
-            assert_eq!(&bytes, b"ZPF1\x10\xe1");
-            c.write_all(&51234u16.to_be_bytes()).unwrap();
+            let mut bytes = [0; 24];
+            c.read_exact(&mut bytes[..22]).unwrap();
+            assert_eq!(&bytes[..6], b"ZPF2\x10\xe1");
+            bytes[22..].copy_from_slice(&51234u16.to_be_bytes());
+            c.write_all(&bytes[22..]).unwrap();
+            c.write_all(signer.sign(&bytes).as_ref()).unwrap();
             rx.recv_timeout(Duration::from_secs(5)).unwrap();
         });
         let mut routes = Routes::default();
         let original = "http://localhost:4321/page?q=a%20b#item";
         let local = "http://127.0.0.1:51234/page?q=a%20b#item";
         assert!(!routes.allows(local));
-        let forward = routes.begin(original).unwrap().open(preview).unwrap();
+        let forward = routes.begin(original).unwrap().open(preview, key).unwrap();
         let closed = forward.closed();
         assert_eq!(routes.install(forward).as_str(), local);
         assert!(!routes.expired());
@@ -290,7 +327,10 @@ mod tests {
         pending.begin(original);
         let f = &routes.forwards[0];
         pending.install(Forward { request: Request::parse(original).unwrap(), local: f.local, lease: f.lease.clone() });
+        assert!(routes.popup(original.into()).is_none());
         routes.commit(local.to_owned());
+        assert_eq!(routes.popup(local.into()).as_deref(), Some(original));
+        assert!(routes.popup("http://localhost:8888/".into()).is_none());
         assert!(routes.link_script().unwrap().contains("!== 4321"));
         routes.moved(local.replace("page", "next"));
         assert!(routes.retry().is_none());
@@ -301,6 +341,9 @@ mod tests {
         server.join().unwrap();
         async_io::block_on(closed).unwrap();
         assert!(pending.expired(), "a buffered response could still commit after revocation");
+        let (_, revoked) = pending.rules();
+        pending.release(&revoked);
+        assert!(pending.expired(), "rule installation must not erase a provisional disconnect");
         assert!(routes.expired());
         assert!(!routes.allows(local));
         assert_eq!(routes.retry(), Some(original.replace("page", "next")));

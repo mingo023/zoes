@@ -296,14 +296,17 @@ impl Desktop {
             #[cfg(all(target_os = "macos", not(feature = "cef")))]
             web::Event::Forward { request, navigation } => {
                 let Some(host) = b.reach.as_ref().map(|r| r.host.clone()) else { return };
-                let Some(&preview) = self.fleet.hosts.previews.get(&host) else {
+                let (Some(&preview), Some(&key)) = (self.fleet.hosts.previews.get(&host), self.fleet.hosts.preview_keys.get(&host)) else {
                     return self.fail("Host preview unavailable. Check the connection and update Zoes on the host.", cx);
                 };
                 cx.spawn(async move |this, cx| {
-                    let result = cx.background_spawn(async move { request.open(preview) }).await;
+                    let result = cx.background_spawn(async move { request.open(preview, key) }).await;
                     let Ok(Some(closed)) = this.update(cx, |d, cx| {
                         let page = d.browsers.tabs.get(&id)?.page.as_ref()?;
-                        if page.navigation() != navigation || d.fleet.hosts.previews.get(&host) != Some(&preview) {
+                        if page.navigation() != navigation
+                            || d.fleet.hosts.previews.get(&host) != Some(&preview)
+                            || d.fleet.hosts.preview_keys.get(&host) != Some(&key)
+                        {
                             return None;
                         }
                         let forward = result.map_err(|e| d.fail(format!("Couldn't open the host preview: {e}"), cx)).ok()?;

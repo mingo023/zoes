@@ -193,7 +193,12 @@ impl Page {
             .with_document_title_changed_handler(move |title| titles(Event::Title(title)))
             .with_new_window_req_handler(move |url, _| {
                 #[cfg(wkwebview)]
-                let url = if let Some(r) = &opened { r.borrow().display(url) } else { url };
+                let url = if let Some(r) = &opened {
+                    let Some(allowed) = r.borrow().popup(url) else { return NewWindowResponse::Deny };
+                    allowed
+                } else {
+                    url
+                };
                 opens(if opens_here(&url) { Event::Open(url) } else { Event::External(url) });
                 NewWindowResponse::Deny
             })

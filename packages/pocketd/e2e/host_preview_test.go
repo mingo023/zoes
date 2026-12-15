@@ -4,6 +4,7 @@ package e2e
 
 import (
 	"bufio"
+	"crypto/ed25519"
 	"encoding/binary"
 	"fmt"
 	"io"
@@ -67,9 +68,10 @@ func TestAHostsTerminalServerOpensThroughItsPreviewProxyAndNothingElseDoes(t *te
 	owner := mac.Owner(proto.CapHosts)
 	addDevbox(owner)
 	var preview int
+	var key *[32]byte
 	owner.WaitFor("devbox online with a preview port", func(m Message) bool {
 		h, ok := shown(m, "devbox")
-		preview = h.Preview
+		preview, key = h.Preview, h.PreviewKey
 		return ok && h.Link.State == proto.LinkOnline && h.Preview != 0
 	})
 
@@ -93,13 +95,19 @@ func TestAHostsTerminalServerOpensThroughItsPreviewProxyAndNothingElseDoes(t *te
 	}
 	defer lease.Close()
 	lease.SetDeadline(time.Now().Add(10 * time.Second))
-	if _, err := lease.Write(binary.BigEndian.AppendUint16([]byte("ZPF1"), uint16(adopted))); err != nil {
+	req := append(binary.BigEndian.AppendUint16([]byte("ZPF2"), uint16(adopted)), make([]byte, 16)...)
+	if _, err := lease.Write(req); err != nil {
 		t.Fatal(err)
 	}
 	var local uint16
 	if err := binary.Read(lease, binary.BigEndian, &local); err != nil {
 		t.Fatal(err)
 	}
+	var sig [64]byte
+	if _, err := io.ReadFull(lease, sig[:]); err != nil || key == nil || !ed25519.Verify(key[:], binary.BigEndian.AppendUint16(req, local), sig[:]) {
+		t.Fatalf("unverified preview lease: %v", err)
+	}
+
 	client := http.Client{Timeout: 10 * time.Second}
 	resp, err := client.Get(fmt.Sprintf("http://127.0.0.1:%d/", local))
 	if err != nil {

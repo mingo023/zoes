@@ -13,15 +13,22 @@ import (
 	"time"
 )
 
+func leaseRequest(target uint16) []byte {
+	return append(binary.BigEndian.AppendUint16([]byte("ZPF2"), target), make([]byte, 16)...)
+}
+
 func lease(t *testing.T, proxy int, target uint16) (net.Conn, int) {
 	t.Helper()
 	c, r := connect(t, proxy)
-	if _, err := c.Write(binary.BigEndian.AppendUint16([]byte("ZPF1"), target)); err != nil {
+	if _, err := c.Write(leaseRequest(target)); err != nil {
 		t.Fatal(err)
 	}
 	var local uint16
 	if err := binary.Read(r, binary.BigEndian, &local); err != nil || local == 0 {
 		t.Fatalf("forward to %d: port %d, err %v", target, local, err)
+	}
+	if _, err := io.ReadFull(r, make([]byte, 64)); err != nil {
+		t.Fatal(err)
 	}
 	return c, int(local)
 }
@@ -45,7 +52,7 @@ func TestTabsShareAForwardUntilTheLastLeaseEnds(t *testing.T) {
 		}
 		stream = c
 	}
-	if asked := h.askedPorts(); !slices.Equal(asked, []int{4321, 4321}) {
+	if asked := h.askedPorts(); !slices.Equal(asked, []int{4321, 4321, 4321, 4321}) {
 		t.Fatalf("host asked for %v", asked)
 	}
 	second.Close()
@@ -80,22 +87,24 @@ func TestTheForwardChecksEachConnectionsOwner(t *testing.T) {
 	if _, err := r.ReadByte(); err != io.EOF {
 		t.Fatalf("expected a closed conn, got %v", err)
 	}
-	if asked := h.askedPorts(); len(asked) != 0 {
+	if asked := h.askedPorts(); !slices.Equal(asked, []int{4321}) {
 		t.Fatalf("host was asked for %v", asked)
 	}
 }
 
 func TestAForwardCannotBypassPortDialOrOutliveTheHost(t *testing.T) {
-	h := newFakeHost(t)
+	h := newFakeHost(t, 4321)
 	p, cancel := proxy(t, h, anyone)
-	control, local := lease(t, p, 65535)
-	_, r := connect(t, local)
-	if _, err := r.ReadByte(); err != io.EOF {
-		t.Fatalf("expected a closed conn, got %v", err)
+	// Rejections cannot consume the budget for valid previews.
+	for target := 1; target <= maxForwards; target++ {
+		c, r := connect(t, p)
+		c.Write(leaseRequest(uint16(target)))
+		if _, err := r.ReadByte(); err != io.EOF {
+			t.Fatalf("unauthorized lease: %v", err)
+		}
+		c.Close()
 	}
-	if asked := h.askedPorts(); !slices.Equal(asked, []int{65535}) {
-		t.Fatalf("host asked for %v", asked)
-	}
+	control, local := lease(t, p, 4321)
 	cancel()
 	if _, err := io.ReadAll(control); err != nil {
 		t.Fatalf("lease didn't close: %v", err)
@@ -106,7 +115,7 @@ func TestAForwardCannotBypassPortDialOrOutliveTheHost(t *testing.T) {
 	if _, err := revoked.ReadByte(); err != io.EOF {
 		t.Fatalf("revoked forward: %v", err)
 	}
-	if asked := h.askedPorts(); len(asked) != 1 {
+	if asked := h.askedPorts(); len(asked) != maxForwards+1 {
 		t.Fatalf("revoked forward dialed the host: %v", asked)
 	}
 	control.Close()
