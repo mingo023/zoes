@@ -91,6 +91,7 @@ struct ActivityModelTests {
         #expect(MacActivity.ContentState.build([.init(id: "w1", status: "working", updatedAt: 3000), .init(id: "w2", status: "working", updatedAt: 2000), f], asks: [], details: false).top?.slot == "w2")
         #expect(MacActivity.ContentState.build([.init(id: "d", status: "done", updatedAt: 500), f], asks: [], details: false).top?.slot == "f")
         #expect(MacActivity.ContentState.build([f, .init(id: "f2", status: "failed", updatedAt: 2000)], asks: [], details: false).top?.slot == "f2")
+        #expect(MacActivity.ContentState.build([.init(id: "d1", status: "done", updatedAt: .min), .init(id: "d2", status: "done", updatedAt: 0)], asks: [], details: false).top?.slot == "d2")
         #expect(MacActivity.ContentState.build([.init(id: "d2", status: "done", updatedAt: 900), .init(id: "d1", status: "done", updatedAt: 500)], asks: [], details: false).top?.slot == "d2")
         let long = ActivityAsk(requestId: "r", agentId: "n", verb: "Run", subject: String(repeating: "x", count: 80), answerable: false)
         let top = MacActivity.ContentState.build([.init(id: "n", status: "needsYou", updatedAt: 1)], asks: [long], details: true).top

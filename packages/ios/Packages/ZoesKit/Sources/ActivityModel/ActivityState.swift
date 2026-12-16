@@ -51,8 +51,9 @@ extension MacActivity.ContentState {
             default: state.unseen += 1
             }
             // The one waiting longest, but the one that ended last: an old ending only lingers until it is seen.
+            // `~` reverses the order like negation but can't overflow on Int.min.
             let ended = s.status == MacActivity.Top.failed || s.status == MacActivity.Top.done
-            let age = { (x: ActivitySession) in ended ? -x.updatedAt : x.updatedAt }
+            let age = { (x: ActivitySession) in ended ? ~x.updatedAt : x.updatedAt }
             if let t = top, let tr = rank[t.status], (tr, age(t), t.id) <= (r, age(s), s.id) { continue }
             top = s
         }
