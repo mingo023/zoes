@@ -246,7 +246,10 @@ pub(crate) fn rows_from(rows: &mut Vec<Row>, t: &Transcript, from: usize, pendin
         for (b, block) in turn.blocks.iter().enumerate().skip(work.max(lead)) {
             plain(rows, ix, b, block);
         }
-        if turn.end.is_some() {
+        let only_compacted = turn.prompt.is_none() && matches!(turn.blocks.as_slice(), [Block::Compacted { .. }]);
+        if let Some(end) = &turn.end
+            && (!only_compacted || matches!(end, End::Failed { .. }))
+        {
             rows.push(Row::End { turn: ix });
         }
     }
