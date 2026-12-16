@@ -459,8 +459,8 @@ func TestBotUpdateSwitchesTheHarnessOnlyToOneThatRunsBots(t *testing.T) {
 	})
 	h.ask("c1", map[string]any{"type": "bot.create", "name": "Scout"})
 	id := h.bot("Scout").ID
-	if m := h.ask("u1", map[string]any{"type": "bot.update", "botId": id, "patch": map[string]any{"agent": "cursor"}}); m["type"] == "ack" {
-		t.Fatalf("a move to cursor = %v", m)
+	if m := h.ask("u1", map[string]any{"type": "bot.update", "botId": id, "patch": map[string]any{"agent": "pi"}}); m["type"] == "ack" {
+		t.Fatalf("a move to pi = %v", m)
 	}
 	if m := h.ask("u2", map[string]any{"type": "bot.update", "botId": id, "patch": map[string]any{"workers": []string{"codex", "pi"}}}); m["type"] == "ack" {
 		t.Fatalf("workers on pi = %v", m)

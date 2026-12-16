@@ -9,6 +9,24 @@ Part of `2026-12-10-zoes-bot-module.md`. Needs phase 2. Carries out ADR 0009 (`d
 - `internal/orch/decide.go:907`: "A bot and its workers run on claude".
 - `internal/orchhost/orchhost.go:754`: `--strict-mcp-config` keeps bot runs off this Mac's MCP servers.
 
+## Harness support
+
+| Harness | ACP | Bot instructions | Extra folders | MCP isolation | Skills | Guard | Resume |
+|---|---|---|---|---|---|---|---|
+| Claude Code | No | `--append-system-prompt-file` | `--add-dir` | `--strict-mcp-config` | Plugin | Hook | `--resume` |
+| Codex | No | Developer instructions | Writable roots | Disable other servers | Skills root | Ask | `thread/resume` |
+| Cursor | Yes | `AGENTS.md` | By capability | Private home | None | Ask | ACP load |
+| Grok | Yes | `AGENTS.md` | By capability | Private home | None | Ask | ACP load |
+| OpenCode | Yes | `AGENTS.md` | By capability | Private home | None | Ask | ACP load |
+| fx | Yes | `AGENTS.md` | By capability | Private home | None | Ask | ACP load |
+| Hermes Agent | Yes | `AGENTS.md` | By capability | Private home | None | Ask | ACP load |
+| Antigravity | Yes | `_meta.antigravity.systemPrompt.append` when advertised | By capability | Private home | None | Ask | ACP load |
+| Pi and Omp | No | No bot adapter for Pi RPC | | | | | |
+
+On ACP, pocketd sends the bot and group folders when the agent advertises `additionalDirectories`. It prefers the [ACP session capabilities](https://agentclientprotocol.github.io/typescript-sdk/types/SessionCapabilities.html) for `systemPrompt`, then Antigravity's append extension. Otherwise it writes `AGENTS.md` in the private home of the run and opens the session there. OpenCode reads [global instructions](https://opencode.ai/docs/instructions) from that home with project config disabled, so its session can start in the bot folder or the worktree. The agent must read that file to receive the preamble.
+
+The process uses a private home for the run, so a login stored in the owner's home may need an API key instead. Each new or loaded session gets the bot's stdio connectors. HTTP and SSE require the corresponding MCP capability. The `zoes` server uses HTTP. A failed `session/load` falls back to `session/resume`.
+
 ## Steps
 
 1. **Spike, one day, no code kept.** For each of Claude Code, Codex, Cursor, OpenCode, Hermes Agent, Antigravity and Pi (`internal/providers/`), write down: how to add a system prompt, extra folders, an MCP config that replaces the user's, a skills folder, a pre-tool hook, and resume. Result: a table in this file.

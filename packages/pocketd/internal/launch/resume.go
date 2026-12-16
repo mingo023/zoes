@@ -9,6 +9,7 @@ import (
 	"pocketd/internal/bots"
 	"pocketd/internal/botstore"
 	"pocketd/internal/config"
+	"pocketd/internal/providers"
 	"pocketd/internal/state"
 )
 
@@ -44,7 +45,7 @@ func Resume(t state.Terminal, args config.AgentArgs, b Bots) ([]string, *Failure
 		return nil, invalidResume("provider " + t.Provider)
 	}
 	if argv, ok := c.chatResume(t, l); ok {
-		if l.Bot != nil {
+		if l.Bot != nil && t.Provider == providers.Codex.ID {
 			argv = append(argv, l.Carried()...)
 		}
 		return argv, ValidResume(argv)
@@ -114,5 +115,5 @@ func resumeCmd(saved state.Terminal, args config.AgentArgs, b Bots, shell, exe s
 	if saved.Launch != nil {
 		bot = saved.Launch.Bot
 	}
-	return shell, wrap(shell, exe, "", argv, account, b.env(bot, saved.LaunchDir)), ""
+	return shell, wrap(shell, exe, "", argv, account, b.launchEnv(saved.Provider, bot, saved.LaunchDir)), ""
 }

@@ -17,17 +17,25 @@ func (bs Bots) Servers(b *bots.Bot) map[string]any {
 	if b == nil {
 		return nil
 	}
+	out := map[string]any{}
+	for name, c := range bs.connectors(b) {
+		out[name] = c
+	}
+	return out
+}
+
+func (bs Bots) connectors(b *bots.Bot) map[string]botstore.ConnectorConfig {
 	if bs.Store == nil {
-		return map[string]any{}
+		return nil
 	}
 	run, err := bs.Store.Run(b.Run)
 	if err != nil {
-		return map[string]any{}
+		return nil
 	}
 	cs, err := bs.Store.Connectors(run.BotID)
 	if err != nil {
 		log.Printf("connectors: %s: %v", run.BotID, err)
-		return map[string]any{}
+		return nil
 	}
 	get := func(item string) (string, error) {
 		if bs.Secrets == nil {

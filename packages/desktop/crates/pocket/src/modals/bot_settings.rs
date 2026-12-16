@@ -3,7 +3,7 @@
 
 pub(crate) mod draft;
 
-use crate::bots::soul::settings::Harness;
+use crate::bots::soul::settings::{Harness, acp_hint};
 use crate::desktop::Desktop;
 use crate::desktop::chrome::Overlay;
 use crate::modals::bot_fields::{Choices, NEW_WORK, folders, new_work_label, project_name, projects_value, toggled};
@@ -237,6 +237,7 @@ impl BotSettingsForm {
                 .map(|(i, h)| {
                     let id = h.id;
                     pick(("bot-set-harness", i), theme::provider_icon(id, 13., TEXT).into_any_element(), theme::provider_name(id).into(), now.harness == id)
+                        .children(h.note().map(|s| div().flex_none().text_size(px(11.5)).text_color(TEXT_3).child(s)))
                         .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                             this.open = None;
                             this.set(|f| f.harness = id.into(), cx)
@@ -438,6 +439,7 @@ impl Render for BotSettingsForm {
             .child(self.looks(cx))
             .child(names)
             .child(self.rows(cx))
+            .children(acp_hint(&self.now.harness).map(|s| div().text_size(px(12.)).text_color(TEXT_3).child(s)))
             .child(folders)
             .child(instructions)
             .child(pin)

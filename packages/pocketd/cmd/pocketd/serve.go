@@ -390,6 +390,7 @@ func serve(sock, handed string) error {
 		d.TurnPrefix = l.Bots.TurnPrefixFor
 		d.OnTurnEnded = l.TurnEnded
 		d.BotCodex = l.BotCodex
+		d.BotACP = l.Bots.ACP
 		state.RunBot = l.Bots.RunBot
 	}
 	d.OnPrompt = l.Prompted

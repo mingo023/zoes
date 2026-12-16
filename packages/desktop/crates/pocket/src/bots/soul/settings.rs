@@ -70,10 +70,23 @@ impl Harness {
         match self {
             Harness { runs_bots: false, .. } => Some("Not yet"),
             Harness { installed: false, .. } => Some("Not installed"),
+            Harness { ask_only: true, .. } if providers::known(self.id).transport == providers::Transport::Acp => Some("Ask · no skills"),
             Harness { ask_only: true, .. } => Some("Runs at Ask"),
             _ => None,
         }
     }
+}
+
+pub(crate) fn acp_hint(id: &str) -> Option<String> {
+    let detail = match id {
+        "opencode" => "Home chats use the bot’s folder and a private AGENTS.md. Group folders require extra folder support.",
+        "antigravity" => "Antigravity gets extra folders when it reports support for them.",
+        _ if providers::known(id).transport == providers::Transport::Acp => {
+            "Without a system prompt, the harness must read AGENTS.md in a private folder. The bot and group folders require extra folder support."
+        }
+        _ => return None,
+    };
+    Some(format!("This bot runs at Ask without skills and may need its own API key. {detail}"))
 }
 
 /// The models the bot may reply with, as (wire, label). Claude's are its aliases, which outlast its CLI's list.
@@ -342,6 +355,18 @@ mod tests {
         assert_eq!(said(Harness::of("codex", &info("ask", true))), (true, Some("Runs at Ask")));
         assert_eq!(said(Harness::of("codex", &info("ask", false))), (false, Some("Not installed")));
         assert_eq!(said(Harness::of("cursor", &info("", true))), (false, Some("Not yet")));
+        assert_eq!(said(Harness::of("opencode", &info("ask", true))), (true, Some("Ask · no skills")));
+        assert_eq!(said(Harness::of("cursor", &info("ask", false))), (false, Some("Not installed")));
+    }
+
+    #[test]
+    fn acp_hints_explain_where_instructions_and_group_folders_go() {
+        assert_eq!(acp_hint("codex"), None);
+        let open = acp_hint("opencode").expect("OpenCode hint");
+        assert!(open.contains("Home chats use the bot’s folder") && open.contains("private AGENTS.md") && open.contains("Group folders require"));
+        assert!(acp_hint("antigravity").is_some_and(|s| s.contains("when it reports support")));
+        let hermes = acp_hint("hermes").expect("Hermes hint");
+        assert!(hermes.contains("AGENTS.md in a private folder") && hermes.contains("bot and group folders require extra folder support"));
     }
 
     #[test]
