@@ -154,8 +154,8 @@ const native: Figure = {
 };
 
 const handoff: Figure = {
-	html: `<img class="b-shot" src="/assets/handoff/provider-switch.png" width="1200" height="630" decoding="async" alt="A Zoes chat switching from Claude Code to Codex. A card above the composer shows the context handoff pending, with an editable summary of the conversation to review before the next message is sent.">`,
-	caption: "Illustration drawn in HTML from the app's own styles, not a screenshot. The chat stays on Claude Code until you send.",
+	html: `<img class="b-shot" src="/assets/handoff/provider-switch.webp" width="1734" height="907" decoding="async" alt="Zoes carries a chat by cable car between peaks flying the Claude and OpenAI flags at sunset.">`,
+	caption: "The chat stays on Claude Code until you send your next message to Codex.",
 };
 
 export const FIGURES: Record<string, Figure> = {

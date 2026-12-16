@@ -181,9 +181,23 @@ const statusFig = figure({
 					<li>Click <strong>View &amp; edit</strong> to read the suggested context. Edit it as you like.</li>
 					<li>Type your next message and send it. The switch happens on send, and your message goes to the new provider along with the context in the editor.</li>
 				</ol>
-				<figure class="d-fig d-shot">
-					<img src="/assets/handoff/context-review.png" width="1040" height="580" loading="lazy" decoding="async" alt="The context handoff card above a chat's composer: Claude Code to Codex, an editable summary of the conversation, and the Clear, Reset, Details and Undo controls.">
-					<figcaption>Illustration drawn in HTML from the app's own styles, not a screenshot.</figcaption>
+				<figure class="d-fig z-example" role="img" aria-label="Example of a pending Claude Code to Codex handoff. The edited context above the composer keeps the parser path and API constraint. The next message asks for a regression test.">
+					<div class="z-ui d-stage d-handoff">
+						<div class="d-context">
+							<div class="d-context-row">
+								<span>Context handoff pending</span>
+								<span><Fragment set:html={ui.providerIcon("claude")} /> Opus 5.5 → <Fragment set:html={ui.providerIcon("codex")} /> GPT-5.5</span>
+								<span>Hide Undo</span>
+							</div>
+							<div class="d-context-row">
+								<span>Edited · New session · ~18 tokens · Built-in account</span>
+								<span>Details Clear Reset</span>
+							</div>
+							<div class="d-context-editor">src/import/parser.ts rejects empty rows.<br /><span>Keep its public API unchanged.</span></div>
+							Only this edited context will accompany your message. The original chat stays intact.
+						</div>
+						<Fragment set:html={ui.composer({ provider: "codex", model: "GPT-5.5", effort: "", access: "Edits", text: "Add a regression test for empty rows." })} />
+					</div>
 				</figure>
 
 				<h3>Review the context</h3>
