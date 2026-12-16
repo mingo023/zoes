@@ -153,7 +153,13 @@ const native: Figure = {
 	caption: "The window, drawn here from the app's own source: Rust on GPUI, with a Go daemon behind it.",
 };
 
+const handoff: Figure = {
+	html: `<img class="b-shot" src="/assets/handoff/provider-switch.png" width="1200" height="630" decoding="async" alt="A Zoes chat switching from Claude Code to Codex. A card above the composer shows the context handoff pending, with an editable summary of the conversation to review before the next message is sent.">`,
+	caption: "Illustration drawn in HTML from the app's own styles, not a screenshot. The chat stays on Claude Code until you send.",
+};
+
 export const FIGURES: Record<string, Figure> = {
+	"switch-claude-code-to-codex-same-chat": handoff,
 	"run-multiple-claude-code-agents-in-parallel": parallel,
 	"run-multiple-codex-agents-git-worktrees": codex,
 	"clean-up-coding-agent-worktrees": cleanup,
