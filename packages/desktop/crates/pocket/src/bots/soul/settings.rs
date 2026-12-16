@@ -79,10 +79,10 @@ impl Harness {
 
 pub(crate) fn acp_hint(id: &str) -> Option<String> {
     let detail = match id {
-        "opencode" => "OpenCode works in the bot’s folder and reads a private AGENTS.md. This version adds no extra group folders.",
+        "opencode" => "Home chats use the bot’s folder and a private AGENTS.md. Group folders require extra folder support.",
         "antigravity" => "Antigravity gets extra folders when it reports support for them.",
         _ if providers::known(id).transport == providers::Transport::Acp => {
-            "This harness must read AGENTS.md to get the bot’s instructions. Extra folders may be unavailable."
+            "Without a system prompt, the harness must read AGENTS.md in a private folder. The bot and group folders require extra folder support."
         }
         _ => return None,
     };
@@ -363,9 +363,10 @@ mod tests {
     fn acp_hints_explain_where_instructions_and_group_folders_go() {
         assert_eq!(acp_hint("codex"), None);
         let open = acp_hint("opencode").expect("OpenCode hint");
-        assert!(open.contains("private AGENTS.md") && open.contains("no extra group folders"));
+        assert!(open.contains("Home chats use the bot’s folder") && open.contains("private AGENTS.md") && open.contains("Group folders require"));
         assert!(acp_hint("antigravity").is_some_and(|s| s.contains("when it reports support")));
-        assert!(acp_hint("hermes").is_some_and(|s| s.contains("must read AGENTS.md") && s.contains("may be unavailable")));
+        let hermes = acp_hint("hermes").expect("Hermes hint");
+        assert!(hermes.contains("AGENTS.md in a private folder") && hermes.contains("bot and group folders require extra folder support"));
     }
 
     #[test]
