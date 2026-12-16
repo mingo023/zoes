@@ -530,7 +530,9 @@ impl SoulView {
         block()
             .child(section("Where it works", None))
             .child(key_value("Harness", self.harness_button(cx)))
-            .child(note("Changing the harness starts its next chat there. Memory, skills and connectors come along; the chat so far stays readable."))
+            .child(note(settings::acp_hint(b.harness()).unwrap_or_else(|| {
+                "Changing the harness starts its next chat there. Memory, skills and connectors come along. The chat so far stays readable.".into()
+            })))
             .child(key_value("Computer", self.computer_button(cx)))
             .child(note("Where the bot and its workers run."))
             .child(key_value("Model", self.menu_button(Menu::Model, self.frame.models.clone(), &b.model, cx)))

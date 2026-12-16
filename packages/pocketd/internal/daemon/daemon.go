@@ -12,7 +12,9 @@ import (
 	"sync"
 	"time"
 
+	"pocketd/internal/acp"
 	"pocketd/internal/agent"
+	"pocketd/internal/bots"
 	"pocketd/internal/broker"
 	"pocketd/internal/ops"
 	"pocketd/internal/peer"
@@ -67,6 +69,7 @@ type Daemon struct {
 	MCPServers func(terminalID string) []any
 	// BotCodex is what the bot run in a terminal hands its Codex chat; nil, or a nil result, for a chat that is no bot.
 	BotCodex func(terminalID string) *CodexBot
+	BotACP   func(*bots.Bot) (*acp.Bot, error)
 	// Route says where a bot run's permission request shows and who may answer it. Nil, or ok false, shows it on
 	// the session that asked, as for any session.
 	Route func(agentID string) (r Route, ok bool)

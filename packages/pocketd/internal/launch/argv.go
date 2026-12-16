@@ -131,8 +131,8 @@ func Argv(s proto.LaunchSpec, name string, args config.AgentArgs, b Bots) ([]str
 			return nil, f
 		}
 		if done {
-			// The bot of a harness driven over RPC is read back from what the chat argv carries.
-			if s.Bot != nil {
+			// ACP already carries the run in chatArgv.
+			if s.Bot != nil && s.Provider == providers.Codex.ID {
 				out = append(out, state.Launch{Access: s.Access, Plan: s.Plan, Model: s.Model, Effort: s.Effort, Bot: s.Bot}.Carried()...)
 			}
 			return out, nil

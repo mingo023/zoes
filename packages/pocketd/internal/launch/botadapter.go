@@ -10,9 +10,11 @@ import (
 	"slices"
 	"strings"
 
+	"pocketd/internal/acp"
 	"pocketd/internal/bots"
 	"pocketd/internal/botstore"
 	"pocketd/internal/daemon"
+	"pocketd/internal/ghapp"
 	"pocketd/internal/proto"
 	"pocketd/internal/providers"
 )
@@ -28,10 +30,10 @@ type botRun struct {
 }
 
 // folders are the bot's own folder and its groups', in that order.
-func (r botRun) folders() []string {
-	dirs := []string{botstore.BotDir(r.state, r.bot.ID)}
-	for _, g := range r.groups {
-		dirs = append(dirs, botstore.GroupDir(r.state, g))
+func folders(state, id string, groups []botstore.Group) []string {
+	dirs := []string{botstore.BotDir(state, id)}
+	for _, g := range groups {
+		dirs = append(dirs, botstore.GroupDir(state, g))
 	}
 	return dirs
 }
@@ -40,8 +42,6 @@ func (r botRun) folders() []string {
 type botAdapter interface {
 	// argv is what a launch (resume false) or resume of r adds to the harness's argv.
 	argv(r botRun, resume bool) []string
-	// thread is what a harness driven over RPC takes as its thread starts or resumes; nil for none.
-	thread(r botRun, preamble string) *daemon.CodexBot
 	// guard is how pocketd's guard reaches the harness's runs: proto.GuardHook or proto.GuardAsk.
 	guard() string
 	// chatOnly says only its chat carries a bot.
@@ -50,7 +50,15 @@ type botAdapter interface {
 	presetSession() bool
 }
 
-var botAdapters = map[string]botAdapter{providers.Claude.ID: claudeBot{}, providers.Codex.ID: codexBot{}}
+var botAdapters = func() map[string]botAdapter {
+	adapters := map[string]botAdapter{providers.Claude.ID: claudeBot{}, providers.Codex.ID: rpcBot{}}
+	for _, p := range providers.All {
+		if p.Transport == providers.ACP {
+			adapters[p.ID] = rpcBot{}
+		}
+	}
+	return adapters
+}()
 
 // botGuard is how the guard reaches provider's bot runs (ProviderInfo.Bots): "" when it runs no bots yet.
 func botGuard(provider string) string {
@@ -93,8 +101,6 @@ func (claudeBot) argv(r botRun, resume bool) []string {
 	return argv
 }
 
-func (claudeBot) thread(botRun, string) *daemon.CodexBot { return nil }
-
 func (claudeBot) guard() string { return proto.GuardHook }
 
 func (claudeBot) presetSession() bool { return true }
@@ -116,18 +122,16 @@ func runFlags(plugin, st string, run botstore.Run, bot botstore.Bot, groups []bo
 	return argv
 }
 
-// codexBot carries a bot in the thread config of codex's app-server: argv can't hold a preamble (ValidResume), and
-// codex reads the config again on thread/resume. Its hooks run only once trusted in the user's own config, so the
-// guard can't reach it and a bot on it runs at ask.
-type codexBot struct{}
+// Codex and ACP take the bot when the chat opens. Neither exposes a pre-tool hook to pocketd.
+type rpcBot struct{}
 
-func (codexBot) argv(botRun, bool) []string { return nil }
+func (rpcBot) argv(botRun, bool) []string { return nil }
 
-// thread: the preamble as developer instructions, the bot's and its groups' folders as writable roots, and its
+// codexThread: the preamble as developer instructions, the bot's and its groups' folders as writable roots, and its
 // approved skills as an extra skills root.
-func (codexBot) thread(r botRun, preamble string) *daemon.CodexBot {
+func codexThread(r botRun, preamble string) *daemon.CodexBot {
 	b := &daemon.CodexBot{Instructions: preamble, Config: map[string]any{
-		"sandbox_workspace_write.writable_roots": r.folders(),
+		"sandbox_workspace_write.writable_roots": folders(r.state, r.bot.ID, r.groups),
 	}}
 	if r.skills != "" {
 		b.Skills = []string{filepath.Join(r.skills, "skills")}
@@ -135,11 +139,11 @@ func (codexBot) thread(r botRun, preamble string) *daemon.CodexBot {
 	return b
 }
 
-func (codexBot) guard() string { return proto.GuardAsk }
+func (rpcBot) guard() string { return proto.GuardAsk }
 
-func (codexBot) presetSession() bool { return false }
+func (rpcBot) presetSession() bool { return false }
 
-func (codexBot) chatOnly() bool { return true }
+func (rpcBot) chatOnly() bool { return true }
 
 // CodexServers are a bot's connectors as codex's thread config names them: mcp_servers.<name>, with HTTP headers as
 // http_headers.
@@ -201,7 +205,46 @@ func (l *Launcher) BotCodex(terminal string) *daemon.CodexBot {
 	if err != nil {
 		log.Printf("bots: run %s: reading its preamble: %v", runID, err)
 	}
-	cb := botAdapters[providers.Codex.ID].thread(r, string(text))
+	cb := codexThread(r, string(text))
 	maps.Copy(cb.Config, CodexServers(l.Bots.Servers(&b)))
 	return cb
+}
+
+// ACPBotDir tells pipe to start in the run's private home. Agents can read
+// MCP config before session/new supplies a working directory.
+const ACPBotDir = "ZOES_ACP_BOT_DIR"
+
+func (bs Bots) acpDir(run string) string {
+	return filepath.Join(bs.State, "bot-runs", run, "acp")
+}
+
+func (bs Bots) launchEnv(provider string, b *bots.Bot, cwd string) ghapp.Env {
+	e := bs.env(b, cwd)
+	if b != nil && providers.Get(provider).Transport == providers.ACP {
+		dir := bs.acpDir(b.Run)
+		e.Unset = append(e.Unset, "OPENCODE_CONFIG", "OPENCODE_CONFIG_CONTENT", "OPENCODE_CONFIG_DIR",
+			"HERMES_HOME", "CURSOR_CONFIG_DIR", "GROK_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME")
+		if provider == providers.OpenCode.ID {
+			e.Set = append(e.Set, "OPENCODE_DISABLE_PROJECT_CONFIG=1", "OPENCODE_DISABLE_CLAUDE_CODE=1", `OPENCODE_PERMISSION={"*":"ask"}`)
+		}
+		e.Set = append(e.Set, ACPBotDir+"="+dir, "HOME="+dir, "USERPROFILE="+dir, "XDG_CONFIG_HOME="+filepath.Join(dir, ".config"))
+	}
+	return e
+}
+
+func (bs Bots) ACP(b *bots.Bot) (*acp.Bot, error) {
+	run, err := bs.Store.Run(b.Run)
+	if err != nil {
+		return nil, err
+	}
+	groups, err := bs.Store.GroupsOf(run.BotID)
+	if err != nil {
+		return nil, err
+	}
+	path := preamblePath(bs.State, run.ID)
+	text, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	return &acp.Bot{Dir: bs.acpDir(run.ID), Instructions: string(text), Folders: folders(bs.State, run.BotID, groups), Connectors: bs.connectors(b)}, nil
 }

@@ -70,10 +70,23 @@ impl Harness {
         match self {
             Harness { runs_bots: false, .. } => Some("Not yet"),
             Harness { installed: false, .. } => Some("Not installed"),
+            Harness { ask_only: true, .. } if providers::known(self.id).transport == providers::Transport::Acp => Some("Ask · no skills"),
             Harness { ask_only: true, .. } => Some("Runs at Ask"),
             _ => None,
         }
     }
+}
+
+pub(crate) fn acp_hint(id: &str) -> Option<String> {
+    let detail = match id {
+        "opencode" => "OpenCode works in the bot’s folder and reads a private AGENTS.md. This version adds no extra group folders.",
+        "antigravity" => "Antigravity gets extra folders when it reports support for them.",
+        _ if providers::known(id).transport == providers::Transport::Acp => {
+            "This harness must read AGENTS.md to get the bot’s instructions. Extra folders may be unavailable."
+        }
+        _ => return None,
+    };
+    Some(format!("This bot runs at Ask without skills and may need its own API key. {detail}"))
 }
 
 /// The models the bot may reply with, as (wire, label). Claude's are its aliases, which outlast its CLI's list.
@@ -342,6 +355,17 @@ mod tests {
         assert_eq!(said(Harness::of("codex", &info("ask", true))), (true, Some("Runs at Ask")));
         assert_eq!(said(Harness::of("codex", &info("ask", false))), (false, Some("Not installed")));
         assert_eq!(said(Harness::of("cursor", &info("", true))), (false, Some("Not yet")));
+        assert_eq!(said(Harness::of("opencode", &info("ask", true))), (true, Some("Ask · no skills")));
+        assert_eq!(said(Harness::of("cursor", &info("ask", false))), (false, Some("Not installed")));
+    }
+
+    #[test]
+    fn acp_hints_explain_where_instructions_and_group_folders_go() {
+        assert_eq!(acp_hint("codex"), None);
+        let open = acp_hint("opencode").expect("OpenCode hint");
+        assert!(open.contains("private AGENTS.md") && open.contains("no extra group folders"));
+        assert!(acp_hint("antigravity").is_some_and(|s| s.contains("when it reports support")));
+        assert!(acp_hint("hermes").is_some_and(|s| s.contains("must read AGENTS.md") && s.contains("may be unavailable")));
     }
 
     #[test]

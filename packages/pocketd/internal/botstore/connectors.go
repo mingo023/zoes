@@ -41,7 +41,7 @@ func SecretItem(botID, connector, key string) string {
 // SecretKeys are the secret keys config names, sorted, each once.
 func SecretKeys(config json.RawMessage) []string {
 	var keys []string
-	var e entry
+	var e ConnectorConfig
 	if json.Unmarshal(config, &e) != nil {
 		return nil
 	}
@@ -58,8 +58,8 @@ func SecretKeys(config json.RawMessage) []string {
 	return keys
 }
 
-// entry is a connector's config as the launch writes it.
-type entry struct {
+// ConnectorConfig is a connector's config as the launch writes it.
+type ConnectorConfig struct {
 	Type    string            `json:"type,omitempty"`
 	Command string            `json:"command,omitempty"`
 	Args    []string          `json:"args,omitempty"`
@@ -83,7 +83,7 @@ func CheckConnector(c Connector) error {
 			return fmt.Errorf("%s: a connector's config can't set %q", c.Name, k)
 		}
 	}
-	var e entry
+	var e ConnectorConfig
 	if err := json.Unmarshal(c.Config, &e); err != nil {
 		return fmt.Errorf("%s: %w", c.Name, err)
 	}
@@ -220,10 +220,10 @@ func (s *Store) DeleteConnector(botID, name string) error {
 // RenderConnectors are botID's connectors as mcpServers entries with every secret filled from secret (called with
 // SecretItem's name). A connector whose secret secret can't give is left out and named in skipped: a server that
 // starts without its sign-in only fails later, in the bot's chat.
-func RenderConnectors(botID string, cs []Connector, secret func(item string) (string, error)) (servers map[string]any, skipped []string) {
-	servers = map[string]any{}
+func RenderConnectors(botID string, cs []Connector, secret func(item string) (string, error)) (servers map[string]ConnectorConfig, skipped []string) {
+	servers = map[string]ConnectorConfig{}
 	for _, c := range cs {
-		var e entry
+		var e ConnectorConfig
 		if CheckConnector(c) != nil || json.Unmarshal(c.Config, &e) != nil {
 			skipped = append(skipped, c.Name)
 			continue

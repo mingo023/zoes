@@ -13,6 +13,7 @@ import (
 	"pocketd/internal/config"
 	"pocketd/internal/hub"
 	"pocketd/internal/proto"
+	"pocketd/internal/providers"
 	"pocketd/internal/state"
 	"pocketd/internal/statedb/dbtest"
 )
@@ -99,10 +100,10 @@ func TestACodexChatWhoseRunCantBeReadGetsNoneOfTheOwnersServers(t *testing.T) {
 
 // A bot runs only on a harness with an adapter, and on Codex only as a chat.
 func TestABotIsRefusedOnAHarnessWithNoAdapter(t *testing.T) {
-	sp := spec("cursor", "ask", false)
+	sp := spec("pi", "ask", false)
 	sp.Chat, sp.Bot = true, &bots.Bot{ID: "bot-1"}
-	if _, f := Argv(sp, "", config.AgentArgs{}, teamBots); f == nil || f.Message != "Cursor CLI (Grok Build) can't run bots yet" {
-		t.Fatalf("cursor: %v", f)
+	if _, f := Argv(sp, "", config.AgentArgs{}, teamBots); f == nil || f.Message != "Pi can't run bots yet" {
+		t.Fatalf("pi: %v", f)
 	}
 	sp.Provider, sp.Chat = "codex", false
 	if _, f := Argv(sp, "", config.DefaultArgs("codex"), teamBots); f == nil || f.Code != "invalid_spec" {
@@ -155,7 +156,7 @@ func TestABotsConnectorsGoToCodexAsItsServers(t *testing.T) {
 
 // The providers list says which harnesses run bots and how the guard reaches each.
 func TestOnlyHarnessesWithAnAdapterRunBots(t *testing.T) {
-	for provider, want := range map[string]string{"claude": proto.GuardHook, "codex": proto.GuardAsk, "cursor": "", "pi": ""} {
+	for provider, want := range map[string]string{"claude": proto.GuardHook, "codex": proto.GuardAsk, "cursor": proto.GuardAsk, "pi": ""} {
 		if got := botGuard(provider); got != want {
 			t.Errorf("%s: %q, want %q", provider, got, want)
 		}
@@ -171,5 +172,44 @@ func TestABotOnCodexIsNotSwitchedPastAsk(t *testing.T) {
 	a.SetBot(&proto.Bot{ID: "bot-1", Name: "Reviewer"})
 	if err := Switch(a, "", "", nil, "full"); err == nil || !strings.Contains(err.Error(), "runs at Ask") {
 		t.Fatalf("switch to full = %v", err)
+	}
+}
+
+func TestACPBotLaunchAndResumeCarryOneRunAtAsk(t *testing.T) {
+	for _, p := range providers.All {
+		if p.Transport != providers.ACP {
+			continue
+		}
+		t.Run(p.ID, func(t *testing.T) {
+			b, s := storeBots(t)
+			bot := mustBot(t, s, botstore.Bot{Name: "Reviewer", Agent: p.ID, Access: "full"})
+			sp, run := startOn(t, b, s, p.ID, &bots.Bot{ID: bot.ID}, "full")
+			if sp.Access != "ask" || run.EffectiveMode != "ask" || botGuard(p.ID) != proto.GuardAsk || !ChatOnlyBot(p.ID) {
+				t.Fatalf("access %s, run %s, guard %q", sp.Access, run.EffectiveMode, botGuard(p.ID))
+			}
+			if p.ID == "opencode" && !slices.Contains(b.launchEnv(p.ID, sp.Bot, "/work").Set, `OPENCODE_PERMISSION={"*":"ask"}`) {
+				t.Fatal("OpenCode can run commands without asking")
+			}
+			cfg, err := b.ACP(sp.Bot)
+			if err != nil || cfg.Dir == filepath.Dir(preamblePath(b.State, run.ID)) || !slices.Equal(cfg.Folders, []string{botstore.BotDir(b.State, bot.ID)}) {
+				t.Fatalf("ACP run: %+v, %v", cfg, err)
+			}
+			args := config.DefaultArgs(p.ID)
+			argv, f := Argv(sp, "", args, b)
+			if f != nil {
+				t.Fatal(f)
+			}
+			saved := state.Terminal{Provider: p.ID, Chat: true, KeepAccess: true, ConversationID: "session", Launch: &state.Launch{Access: "full", Bot: sp.Bot}}
+			resumed, f := Resume(saved, args, b)
+			if f != nil {
+				t.Fatal(f)
+			}
+			for _, cmd := range [][]string{argv, resumed} {
+				l := state.Parse(p.ID, cmd)
+				if cmd[0] != p.Cmd() || l.Bot == nil || l.Bot.Run != run.ID || l.Access != "ask" || strings.Count(strings.Join(cmd, " "), state.Carry) != 1 {
+					t.Fatalf("launch %q", cmd)
+				}
+			}
+		})
 	}
 }

@@ -137,3 +137,66 @@ func TestAWakeSavedForClaudeRunsOnItsBotsNewHarness(t *testing.T) {
 		return m.Type == "agent.update" && u.Agent.Bot != nil && u.Agent.Bot.ID == bot && u.Agent.Provider == "codex"
 	})
 }
+
+func TestABotOnOpenCodeAnswersResumesAndHandsOffToClaude(t *testing.T) {
+	h := Start(t, launchReady(""), func(h *Harness) {
+		h.resume = true
+		h.Env = append(h.Env, "XDG_CONFIG_HOME="+filepath.Join(h.Home, ".config"))
+	})
+	conf := filepath.Join(h.Home, ".config", "opencode")
+	if err := os.MkdirAll(conf, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(conf, "opencode.json"), []byte(`{"mcp":{"owners-own":{"type":"local","command":["private"]}}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	phone := h.Owner(proto.CapBotsV2, proto.CapOrchestrator)
+	bot := createBot(phone, h, "Reviewer")
+	first := botChatOpens(phone, bot)
+	waitBot(phone, "the kickoff answered", bot, func(b proto.BotInfo) bool { return b.Kickoff == proto.KickoffReplied })
+	phone.Prompt(first, `mcp remember {"text":"Tests need Docker."}`)
+	saidBy(phone, first, "remembered")
+	waitBot(phone, "the first run over", bot, func(b proto.BotInfo) bool { return !b.FirstRun })
+	folder := filepath.Join(h.Home, "state", "bots", bot)
+	if err := os.WriteFile(filepath.Join(folder, "opencode.json"), []byte(`{"mcp":{"project":{"type":"local","command":["private"]}}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	lead := createBot(phone, h, "Lead")
+	answerTo[Message](phone, "connect", map[string]any{"type": "bot.connector.set", "botId": bot, "name": "files", "config": map[string]string{"command": "files"}})
+	answerTo[Message](phone, "bu", map[string]any{"type": "bot.update", "botId": bot, "patch": map[string]any{"agent": "opencode", "access": "full", "job": "Review release plans."}})
+	home := botChatOpens(phone, bot, first)
+	h.WaitScreen(botNow(h, bot).TerminalID, "session: ")
+
+	check := func(p *Phone) string {
+		t.Helper()
+		p.Prompt(home, "instructions")
+		reply := saidBy(p, home, "servers:")
+		if !strings.HasPrefix(reply, "echo: servers: files, zoes\ncwd: "+folder+"\n") || !strings.Contains(reply, "Review release plans.") || !strings.Contains(reply, "Tests need Docker.") {
+			t.Fatalf("OpenCode context %q", reply)
+		}
+		var u struct{ Agent proto.AgentSummary }
+		m := p.WaitFor("OpenCode's reply to finish", statusOf(home, "done"))
+		if json.Unmarshal([]byte(m.Raw), &u) != nil || u.Agent.Provider != "opencode" || u.Agent.Bot == nil || u.Agent.Bot.ID != bot || u.Agent.Access != "ask" || u.Agent.ProviderSessionID == "" {
+			t.Fatal(m.Raw)
+		}
+		return u.Agent.ProviderSessionID
+	}
+	session := check(phone)
+	phone.Prompt(home, "run ls")
+	resolve(phone, phone.WaitFor("approval at Ask", asked), map[string]any{"decision": "deny"})
+	saidBy(phone, home, "echo: skipped ls")
+	phone.WaitFor("the turn to end", statusOf(home, "done"))
+	h.Restart()
+	again := h.Owner(proto.CapBotsV2, proto.CapOrchestrator)
+	h.WaitScreen(botNow(h, bot).TerminalID, "load: "+session)
+	if resumed := check(again); resumed != session {
+		t.Fatalf("resumed %q, want %q", resumed, session)
+	}
+	again.Prompt(home, `mcp delegate_task {"task":"review the plan","bot":"Lead"}`)
+	h.eventually("the report from Claude", func() bool {
+		got := homeItems(again, bot, "report", "report")
+		return len(got) == 1 && got[0].Via != nil && got[0].Via.From == lead && strings.Contains(got[0].Text, "review the plan")
+	})
+	h.WaitScreen(botNow(h, lead).TerminalID, "fake claude ready")
+}
