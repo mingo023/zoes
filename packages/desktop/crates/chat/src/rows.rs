@@ -754,6 +754,16 @@ mod tests {
     }
 
     #[test]
+    fn a_standalone_compaction_has_no_reply_footer_but_still_shows_errors() {
+        let compact = Turn { prompt: None, ..turn("c", vec![Block::Compacted { id: "c".into(), auto: false }], done()) };
+        let mut t = Transcript { turns: vec![compact] };
+        assert_eq!(ids_of(&t), ["c#0"]);
+
+        t.turns[0].end = Some(End::Failed { error: "failed".into(), duration_ms: 1 });
+        assert_eq!(ids_of(&t), ["c#0", "c#end"]);
+    }
+
+    #[test]
     fn a_turn_the_agent_begins_itself_heads_its_own_reply() {
         let own = Turn { prompt: None, ..turn("n1", vec![shell(), text("reported")], done()) };
         let compact = Turn { prompt: None, ..turn("c", vec![Block::Compacted { id: "c".into(), auto: true }], done()) };
