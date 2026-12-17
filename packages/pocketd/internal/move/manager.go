@@ -511,6 +511,9 @@ func (m *Manager) advance(ctx context.Context, j *job) error {
 			j.Fingerprint = fingerprint
 			j.View.Commits, j.View.Files, j.View.Bytes = p.Commits, p.Files, int64(len(p.Bundle))
 			j.View.State, j.View.Step = "sending", "sending"
+			if j.Placed != nil && j.Placed.Project != project {
+				j.Prepared = false
+			}
 			j.Placed = &Placed{Project: project}
 			j.Thread = thread
 		})

@@ -203,7 +203,10 @@ func PlaceHere(h *Host, folder, bundle string, p Pack) (Placed, error) {
 	held := ours(h, folder, p.Carry)
 	if !held {
 		if err := h.create(folder+".zoes-move", []byte(p.Carry)); err != nil {
-			return placed, errors.New("folder is already in use")
+			if exists(h, folder+".zoes-move") {
+				return placed, errors.New("folder is already in use")
+			}
+			return placed, err
 		}
 	}
 	entries, err := h.list(folder)
@@ -218,7 +221,15 @@ func PlaceHere(h *Host, folder, bundle string, p Pack) (Placed, error) {
 			return placed, errors.New("folder is already in use")
 		}
 	}
-	if err := h.mkdir(folder); err != nil {
+	mkdir := h.mkdir
+	if !held {
+		// Making the folder fails if anyone made it since, such as the desktop's own new Scratch folder.
+		mkdir = h.mkdirNew
+	}
+	if err := mkdir(folder); err != nil {
+		if !held {
+			_ = h.remove(folder + ".zoes-move")
+		}
 		return placed, err
 	}
 	if _, err := h.git(folder, nil, "init", "-q"); err != nil {
