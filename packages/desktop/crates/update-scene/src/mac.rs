@@ -17,7 +17,9 @@ impl Overlay {
         let surface = unsafe { instance.create_surface_unsafe(wgpu::SurfaceTargetUnsafe::CoreAnimationLayer(layer)) }.ok()?;
         let adapter =
             pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions { compatible_surface: Some(&surface), ..Default::default() })).ok()?;
-        let (device, queue) = pollster::block_on(adapter.request_device(&Default::default())).ok()?;
+        // The default limits cap textures at 8192 px, smaller than a wide window on a Retina display.
+        let limits = wgpu::DeviceDescriptor { required_limits: adapter.limits(), ..Default::default() };
+        let (device, queue) = pollster::block_on(adapter.request_device(&limits)).ok()?;
         let mut config = surface.get_default_config(&adapter, (width * scale).round() as u32, (height * scale).round() as u32)?;
         config.format = TextureFormat::Bgra8Unorm;
         config.alpha_mode = wgpu::CompositeAlphaMode::PreMultiplied;
