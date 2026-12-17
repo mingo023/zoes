@@ -6,11 +6,10 @@ let package = Package(
     platforms: [.macOS(.v13)],
     products: [
         .executable(name: "anywhere-notch", targets: ["AnywhereNotch"]),
-        .executable(name: "zoes-update", targets: ["ZoesUpdate"]),
     ],
     targets: [
         .executableTarget(name: "AnywhereNotch"),
-        .executableTarget(name: "ZoesUpdate"),
+        .target(name: "ZoesUpdate", exclude: ["UpdateOverlay.swift"]),
         .testTarget(name: "ZoesUpdateTests", dependencies: ["ZoesUpdate"]),
         .testTarget(name: "AnywhereNotchTests", dependencies: ["AnywhereNotch"]),
     ]

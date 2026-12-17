@@ -30,7 +30,14 @@ fail() {
 build() {
   "$ROOT/scripts/build-ghostty.sh"
   for triple in aarch64-apple-darwin x86_64-apple-darwin; do
-    (cd "$DESKTOP" && ANYWHERE_CHANNEL=release ANYWHERE_VERSION="$VERSION" cargo build --profile dist -p pocket --target "$triple")
+    (cd "$DESKTOP" && ANYWHERE_CHANNEL=release ANYWHERE_VERSION="$VERSION" cargo build --profile dist -p pocket -p update-scene --target "$triple")
+    case "$triple" in
+      aarch64-*) arch=arm64 ;;
+      x86_64-*) arch=x86_64 ;;
+    esac
+    swiftc -O -parse-as-library -target "$arch-apple-macosx13.0" -framework Metal -framework QuartzCore \
+      -import-objc-header "$DESKTOP/crates/update-scene/scene.h" "$DESKTOP/notch/Sources/ZoesUpdate/"*.swift \
+      "$TARGET/$triple/dist/libupdate_scene.a" -o "$OUT/zoes-update-$arch"
   done
   lipo -create -output "$OUT/pocket-desktop" \
     "$TARGET/aarch64-apple-darwin/dist/pocket-desktop" "$TARGET/x86_64-apple-darwin/dist/pocket-desktop"
@@ -38,8 +45,8 @@ build() {
   swift build "$@"
   swift_out="$(swift build "$@" --show-bin-path)"
   cp "$swift_out/anywhere-notch" "$OUT/anywhere-notch"
-  cp "$swift_out/zoes-update" "$OUT/zoes-update"
-  # SwiftPM leaves local symbols and a debug map pointing at this machine's .o files.
+  lipo -create -output "$OUT/zoes-update" "$OUT/zoes-update-arm64" "$OUT/zoes-update-x86_64"
+  # Strip local symbols and debug maps that contain build paths.
   strip -Sx "$OUT/anywhere-notch" "$OUT/zoes-update"
   for arch in arm64 amd64; do
     (cd "$ROOT/packages/pocketd" && CGO_ENABLED=1 GOARCH="$arch" go build -trimpath \
@@ -52,9 +59,8 @@ build() {
 # The overlay needs its own bundle ID or Sparkle quits it along with the desktop.
 assemble_update() {
   update="$APP/Contents/Library/Helpers/ZoesUpdate.app/Contents"
-  mkdir -p "$update/MacOS" "$update/Resources"
+  mkdir -p "$update/MacOS"
   cp "$OUT/zoes-update" "$update/MacOS/"
-  cp "$DESKTOP/assets/update/"* "$update/Resources/"
   cat > "$update/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0">
