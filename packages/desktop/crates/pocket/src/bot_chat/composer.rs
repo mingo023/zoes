@@ -1,16 +1,17 @@
-//! The bot chat's composer: the reply or quote it carries, the files attached, and one pill holding +, the text and
-//! send (Stop while the bot works). Typing `@` or `/` opens a list of bots or commands to pick from; a pill over it
+//! The bot chat's composer: the files attached, and one pill holding +, the text (a reply's message as a quote token) and
+//! send, which stays while the bot works. Typing `@` or `/` opens a list of bots or commands to pick from; a pill over it
 //! jumps down to what came in while the owner was scrolled up.
 
+use super::Menu;
 use super::logic;
-use super::{Menu, Reply};
+use crate::bots::colors::*;
 use crate::desktop::Desktop;
 use agents::bots::BotInfo;
 use gpui_kit::component::Sizable as _;
 use gpui_kit::component::input::Textarea;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use theme::*;
+use theme::{R_POPOVER, Token, WHITE, icon};
 use ui::{Look, Mood};
 
 const COMMANDS: [(&str, &str); 4] = [
@@ -20,7 +21,7 @@ const COMMANDS: [(&str, &str); 4] = [
     ("/changelog", "Draft the changelog"),
 ];
 
-fn round(id: &str, glyph: &str, bg: Token, fg: Token) -> Stateful<Div> {
+pub(super) fn round(id: &str, glyph: &str, bg: Token, fg: Token) -> Stateful<Div> {
     div()
         .id(SharedString::from(id.to_string()))
         .size(px(32.))
@@ -34,33 +35,40 @@ fn round(id: &str, glyph: &str, bg: Token, fg: Token) -> Stateful<Div> {
         .child(icon(glyph, 16., fg))
 }
 
-/// "N new messages" over the composer while the owner is scrolled up; a click jumps to the end.
-fn new_pill(n: usize, cx: &mut Context<Desktop>) -> Div {
-    let label = if n == 1 { "1 new message".to_string() } else { format!("{n} new messages") };
-    div().absolute().top(px(-38.)).left_0().right_0().flex().justify_center().child(
-        div()
-            .id("bot-new-pill")
+/// What jumps to the end while the owner is scrolled up: "N new messages" when the bot said more, else a round arrow.
+fn jump_down(n: usize, cx: &mut Context<Desktop>) -> Stateful<Div> {
+    let button = div().id("bot-jump-down").flex().items_center().justify_center().cursor_pointer();
+    let button = if n == 0 {
+        button
+            .size(px(36.))
+            .rounded_full()
+            .bg(COMPOSER_SURFACE)
+            .shadow(vec![ui::ring(SEPARATOR_STRONG, 0.5), ui::shadow(SHADOW, 4., 14.)])
+            .hover(|d| d.bg(FILL_3))
+            .child(icon("arrow-down", 16., TEXT))
+    } else {
+        let label = if n == 1 { "1 new message".to_string() } else { format!("{n} new messages") };
+        button
             .h(px(30.))
             .pl(px(10.))
             .pr(px(12.))
-            .flex()
-            .items_center()
             .gap(px(6.))
             .rounded(px(15.))
-            .bg(rgb(0x0d9488))
-            .shadow(vec![ui::shadow(rgba(0x00000040), 6., 18.)])
+            .bg(JUMP)
+            .shadow(vec![ui::shadow(SHADOW, 6., 18.)])
             .text_size(px(12.5))
             .font_weight(FontWeight::MEDIUM)
-            .text_color(rgb(0xffffff))
-            .cursor_pointer()
-            .child(icon("arrow-down", 13., rgb(0xffffff)))
+            .text_color(WHITE)
+            .child(icon("arrow-down", 13., WHITE))
             .child(label)
-            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                this.bot_screens.chat.list.scroll_to_end();
-                cx.notify();
-            })),
-    )
+    };
+    button.on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+        this.bot_screens.chat.list.set_follow_mode(FollowMode::Tail);
+        cx.notify();
+    }))
 }
+
+const LINE: f32 = 22.;
 
 /// The room under the composer.
 pub(super) const BOTTOM: f32 = 18.;
@@ -96,19 +104,43 @@ impl Desktop {
         })))
     }
 
-    pub(super) fn bot_composer(&mut self, bot: &BotInfo, agent: Option<&str>, unseen: usize, window: &mut Window, cx: &mut Context<Self>) -> Div {
+    pub(super) fn bot_composer(&mut self, bot: &BotInfo, unseen: usize, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let placeholder = if self.bot_screens.chat.reply.is_some() { "Reply…".to_string() } else { format!("Message {}", bot.name) };
         // Setting the placeholder notifies, so only when it changes, or every frame would redraw.
         if self.bot_screens.chat.placeholder_for.as_deref() != Some(placeholder.as_str()) {
             self.bot_screens.chat.placeholder_for = Some(placeholder.clone());
             self.bot_screens.chat.input.update(cx, |s, cx| s.set_placeholder(placeholder, window, cx));
         }
+        let down = self.bot_jump_down(unseen, window, cx);
+        let typed = self.bot_screens.chat.input.read(cx).value().to_string();
+        let chat = &mut self.bot_screens.chat;
+        // Always measure the compact layout. Measuring the expanded field would make a borderline line flip layouts.
+        let compact = logic::column_width(chat.pane.get()) - 64. - 2. * (6. + 32. + 6. + 4.);
+        let stacked = chat.reply.is_some()
+            || !chat.attached.is_empty()
+            || typed.contains('\n')
+            || (compact > 0. && !typed.is_empty() && {
+                let run = window.text_style().to_run(typed.len());
+                window.text_system().shape_line(typed.clone().into(), px(15.), &[run], None).width > px(compact)
+            });
+        let natural = chat.pill_h.get();
+        // Unmeasured, the pill takes its own height; the first measure starts the glide there, not at 0.
+        let shown_h = if natural > 0. {
+            let glide = chat.pill_glide.get_or_insert_with(|| crate::glide::Glide::from(natural).response(0.24));
+            if glide.tick(natural, std::time::Instant::now(), cx.reduce_motion()) {
+                window.request_animation_frame();
+            }
+            glide.at()
+        } else {
+            0.
+        };
+        if typed.is_empty() && !stacked && natural > 0. && (chat.rest_pill_h == 0. || natural < chat.rest_pill_h) {
+            chat.rest_pill_h = natural;
+        }
+        let pill_h = chat.pill_h.clone();
+        let content_h = chat.pill_h.clone();
         let chat = &self.bot_screens.chat;
-        let typed = chat.input.read(cx).value().to_string();
-        let busy = agent.and_then(|a| self.agents.get(a)).is_some_and(|a| a.status == "working");
-        let reply = chat.reply.clone().map(|r| self.bot_reply_line(&r, cx));
         let attached = self.bot_attached(cx);
-        let pill_news = (unseen > 0).then(|| new_pill(unseen, cx));
         let tray = self.bot_waiting_tray(bot, cx);
         let plus = ui::popover_trigger(
             round("bot-plus", "plus", FILL_2, TEXT_2).hover(|d| d.bg(FILL_3)),
@@ -118,31 +150,54 @@ impl Desktop {
                 cx.notify();
             }),
         );
-        let empty = typed.trim().is_empty() && chat.attached.is_empty();
-        let send = if busy && empty {
-            round("bot-stop", "stop", PRIMARY, ON_PRIMARY).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.bot_stop(cx)))
-        } else {
-            round("bot-send", "arrow-up", if empty { FILL_3 } else { PRIMARY }, if empty { TEXT_4 } else { ON_PRIMARY })
-                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.bot_send(None, window, cx)))
-        };
-        let pill = div()
-            .p(px(6.))
-            .rounded(px(24.))
-            .bg(COMPOSER_SURFACE)
-            .shadow(vec![ui::ring(SEPARATOR_STRONG, 0.5), ui::shadow(rgba(0x0000001f), 2., 12.)])
-            .flex()
-            .items_end()
-            .gap(px(6.))
-            .child(plus)
-            .child(div().flex_1().min_w_0().my(px(5.)).child(
-                Textarea::new(&self.bot_screens.chat.input).appearance(false).xsmall().text_size(px(15.)).line_height(px(22.)).on_paste({
+        let empty = crate::composer::quotes::stripped(&typed).trim().is_empty() && chat.attached.is_empty();
+        // Send stays while the bot works, as in a chat: what's sent then waits for its turn.
+        let send = round("bot-send", "arrow-up", if empty { FILL_3 } else { PRIMARY }, if empty { TEXT_3 } else { ON_PRIMARY })
+            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.bot_send(None, window, cx)));
+        let field = div().min_w_0().child(
+            crate::composer::pills::with_pills(Textarea::new(&chat.input))
+                .appearance(false)
+                .text_color(TEXT)
+                .xsmall()
+                .text_size(px(15.))
+                .line_height(px(LINE))
+                .on_paste({
                     let this = cx.weak_entity();
                     move |item, _, cx| this.update(cx, |d, cx| d.bot_pasted(item, cx)).unwrap_or(false)
                 }),
-            ))
-            .child(send);
+        );
+        let inner = div().flex_none().w_full().flex().gap(px(6.));
+        let inner = if stacked {
+            inner
+                .p(px(8.))
+                .flex_col()
+                .children(attached)
+                .child(field.w_full().px(px(4.)).pt(px(4.)))
+                .child(div().flex().items_center().justify_between().child(plus).child(send))
+        } else {
+            inner.p(px(6.)).items_center().child(plus).child(field.flex_1()).child(send)
+        };
+        // The pill eases to the height its content takes, which it measures at its natural size under the clip.
+        let ring = ui::ring(if chat.input.focus_handle(cx).is_focused(window) { ACCENT_RING } else { SEPARATOR_STRONG }, 0.5);
+        let pill = div()
+            .when(shown_h > 0., |d| d.h(px(shown_h)))
+            .overflow_hidden()
+            .flex()
+            .flex_col()
+            .justify_end()
+            .rounded(px(24.))
+            .bg(COMPOSER_SURFACE)
+            .shadow(vec![ring, ui::shadow(SHADOW, 4., 24.)])
+            .on_children_prepainted(move |bounds, window, _| {
+                let h = bounds.first().map_or(0., |b| f32::from(b.size.height));
+                if pill_h.replace(h) != h {
+                    window.request_animation_frame();
+                }
+            })
+            .child(inner);
         let measured = self.bot_screens.chat.composer_h.clone();
-        let popover = logic::trigger(&typed).and_then(|(c, word)| self.bot_pick_list(bot, c, &word, &typed, cx));
+        let above = if stacked { 86. } else { 54. };
+        let popover = logic::trigger(&typed).and_then(|(c, word)| self.bot_pick_list(bot, c, &word, &typed, above, cx));
         div()
             .w_full()
             .flex()
@@ -150,76 +205,31 @@ impl Desktop {
             .pb(px(BOTTOM))
             .on_children_prepainted(move |bounds, window, _| {
                 let h = bounds.first().map_or(0., |b| f32::from(b.size.height));
+                // The room the list leaves is the composer as it will be, not as its glide shows it mid-way, or the
+                // chat would move with every frame of the glide. The pill has measured its content by now.
+                let h = if shown_h > 0. { h - shown_h + content_h.get() } else { h };
                 if measured.replace(h) != h {
                     window.request_animation_frame();
                 }
             })
-            .child(
-                div()
-                    .relative()
-                    .w_full()
-                    .max_w(self.bot_column())
-                    .px(px(32.))
-                    .flex()
-                    .flex_col()
-                    .children(pill_news)
-                    .children(tray)
-                    .children(reply)
-                    .children(attached)
-                    .child(pill)
-                    .children(popover),
-            )
+            .child(div().relative().w_full().max_w(self.bot_column()).px(px(32.)).flex().flex_col().children(down).children(tray).child(pill).children(popover))
     }
 
-    /// The light line over the composer: a speech bubble, the message in quotes on one line, and ✕.
-    fn bot_reply_line(&self, r: &Reply, cx: &mut Context<Self>) -> Div {
-        let id = r.id.clone();
-        div()
-            .self_start()
-            .max_w_full()
-            .mb(px(6.))
-            .pl(px(10.))
-            .pr(px(4.))
-            .py(px(4.))
-            .rounded(px(16.))
-            .bg(COMPOSER_SURFACE)
-            .shadow(vec![ui::ring(SEPARATOR_STRONG, 0.5)])
-            .flex()
-            .items_center()
-            .gap(px(8.))
-            .text_size(px(13.5))
-            .text_color(TEXT_2)
-            .child(icon(if r.quote { "quote" } else { "comment" }, 15., TEXT_3))
-            .child(
-                div()
-                    .id("bot-reply-jump")
-                    .min_w_0()
-                    .max_w(px(280.))
-                    .truncate()
-                    .cursor_pointer()
-                    .child(format!("“{}”", r.text))
-                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.bot_jump(&id, cx))),
-            )
-            .child(
-                div()
-                    .id("bot-reply-close")
-                    .size(px(22.))
-                    .flex_none()
-                    .rounded_full()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .hover(|d| d.bg(FILL_3))
-                    .child(icon("x", 13., TEXT_3))
-                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                        this.bot_screens.chat.reply = None;
-                        cx.notify();
-                    })),
-            )
+    /// The jump-down button over the composer, sliding up and fading in once the chat isn't at its end.
+    fn bot_jump_down(&mut self, unseen: usize, window: &mut Window, cx: &mut Context<Self>) -> Option<Div> {
+        let chat = &mut self.bot_screens.chat;
+        let to = if chat.at_end || chat.rows.is_empty() { 0. } else { 1. };
+        let glide = chat.down.get_or_insert_with(|| crate::glide::Glide::from(to).response(0.28));
+        if glide.tick(to, std::time::Instant::now(), cx.reduce_motion()) {
+            window.request_animation_frame();
+        }
+        let t = glide.at().clamp(0., 1.);
+        (t > 0.01)
+            .then(|| div().absolute().top(px(-46.)).left_0().right_0().flex().justify_center().opacity(t).child(jump_down(unseen, cx).mt(px(10. * (1. - t)))))
     }
 
     /// The `@` list of bots (and the project) or the `/` list of commands, matching what follows the trigger.
-    fn bot_pick_list(&self, bot: &BotInfo, c: char, word: &str, typed: &str, cx: &mut Context<Self>) -> Option<Div> {
+    fn bot_pick_list(&self, bot: &BotInfo, c: char, word: &str, typed: &str, above: f32, cx: &mut Context<Self>) -> Option<Div> {
         let w = word.to_lowercase();
         let rows: Vec<(String, AnyElement, String)> = if c == '@' {
             let bots = self.agents.bots.bots.iter().filter(|b| b.id != bot.id && b.name.to_lowercase().contains(&w));
@@ -269,12 +279,12 @@ impl Desktop {
         Some(
             ui::pop(div())
                 .absolute()
-                .bottom(px(58.))
+                .bottom(px(above))
                 .left(px(32.))
                 .w(px(300.))
                 .p(px(4.))
                 .rounded(px(R_POPOVER))
-                .shadow(vec![ui::ring(SEPARATOR_STRONG, 0.5), ui::shadow(rgba(0x00000047), 10., 30.)])
+                .shadow(vec![ui::ring(SEPARATOR_STRONG, 0.5), ui::shadow(SHADOW, 10., 30.)])
                 .flex()
                 .flex_col()
                 .children(list.collect::<Vec<_>>()),

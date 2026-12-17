@@ -61,6 +61,10 @@ impl Outbox {
         self.bot_verb("bot.open", json!({"botId": bot_id}))
     }
 
+    pub fn bot_thread(&self, bot: &str, home: &str, task: &str, title: &str, text: &str, project: &str) -> String {
+        self.bot_verb("bot.thread", json!({"botId":bot, "agentId":home,"taskId":task,"title":title,"text":text,"project":project}))
+    }
+
     /// Runs the bot's failed kickoff again, in a new Home chat.
     pub fn bot_kickoff_retry(&self, bot_id: &str) -> String {
         self.bot_verb("bot.kickoff.retry", json!({"botId": bot_id}))
@@ -100,6 +104,14 @@ impl Outbox {
     /// Asks for the bot's memory; pocketd sends it again on each change.
     pub fn bot_memory(&self, bot_id: &str) -> String {
         self.bot_verb("bot.memory", json!({"botId": bot_id}))
+    }
+
+    pub fn bot_notes(&self, bot: &str, previous: &[String], notes: &[&str]) -> String {
+        self.bot_verb("bot.memory.set", json!({"botId":bot,"previousNotes":previous,"notes":notes}))
+    }
+
+    pub fn bot_schedule(&self, draft: crate::automations::AutomationDraft) -> String {
+        self.bot_verb("automation.save", json!({"automation":draft}))
     }
 
     pub fn bot_memory_set(&self, bot_id: &str, fact_id: &str, change: &FactChange) -> String {
@@ -173,11 +185,6 @@ impl Outbox {
         self.bot_verb("bot.react", json!({"botId": bot_id, "agentId": agent, "itemId": item, "emoji": emoji}))
     }
 
-    /// Pins item `item` of home chat `agent` to the bot's Library, or takes the pin off.
-    pub fn bot_pin(&self, bot_id: &str, agent: &str, item: &str, pinned: bool) -> String {
-        self.bot_verb("bot.pin", json!({"botId": bot_id, "agentId": agent, "itemId": item, "pinned": pinned}))
-    }
-
     /// Sends file `name` for the owner's next message to the bot, under `file_id`, in chunks pocketd puts back together;
     /// returns the last chunk's request id, which `bot.attachment.done` answers.
     pub fn bot_attachment_put(&self, bot_id: &str, file_id: &str, name: &str, data: &[u8]) -> String {
@@ -227,6 +234,10 @@ impl Outbox {
     /// Squash-merges PR `number` from worktree `tree`, as a bot's merge check found it; pocketd acks or refuses it.
     pub fn bot_merge(&self, tree: &str, number: u32) -> String {
         self.bot_verb("gh.pr.merge", json!({"tree": tree, "number": number, "method": "squash"}))
+    }
+
+    pub fn merge_review(&self, p: &crate::bots::Proof, number: u32) -> String {
+        self.bot_verb("gh.pr.merge", json!({"botId":p.bot_id,"taskId":p.task_id,"tree":p.tree,"number":number,"method":"squash","revision":p.revision}))
     }
 
     /// Hands a To do or Queued ticket to the bot: it reads the ticket in its home chat, adds what it knows and starts it.
@@ -316,7 +327,6 @@ mod tests {
             "bot_timeline_before" => include_str!("../../../../../pocketd/internal/proto/testdata/golden/client/bot_timeline_before.json"),
             "bot_read" => include_str!("../../../../../pocketd/internal/proto/testdata/golden/client/bot_read.json"),
             "bot_react" => include_str!("../../../../../pocketd/internal/proto/testdata/golden/client/bot_react.json"),
-            "bot_pin" => include_str!("../../../../../pocketd/internal/proto/testdata/golden/client/bot_pin.json"),
             "bot_attachment_put" => include_str!("../../../../../pocketd/internal/proto/testdata/golden/client/bot_attachment_put.json"),
             "bot_worker_stop" => include_str!("../../../../../pocketd/internal/proto/testdata/golden/client/bot_worker_stop.json"),
             "bot_proof" => include_str!("../../../../../pocketd/internal/proto/testdata/golden/client/bot_proof.json"),
@@ -373,7 +383,6 @@ mod tests {
     #[test]
     fn reactions_pins_files_and_worker_stops_send_what_the_goldens_do() {
         assert_eq!(sent(|o| o.bot_react("bot-1", "a1", "i3", "🎉")), client("bot_react"));
-        assert_eq!(sent(|o| o.bot_pin("bot-1", "a1", "i3", true)), client("bot_pin"));
         assert_eq!(sent(|o| o.bot_worker_stop("bot-1", "task1")), client("bot_worker_stop"));
         assert_eq!(sent(|o| o.bot_proof("bot-1", "task1")), client("bot_proof"));
         assert_eq!(sent(|o| o.bot_merge("/Users/me/dev/pocket", 118)), client("gh_pr_merge"));

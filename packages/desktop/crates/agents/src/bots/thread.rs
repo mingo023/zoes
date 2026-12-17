@@ -59,10 +59,6 @@ pub enum Kind {
         icon: &'static str,
         text: String,
     },
-    /// The bot worked this long on a turn with tool calls.
-    Worked {
-        ms: i64,
-    },
     /// Where one of its earlier home chats ends and the next starts.
     NewChat,
     /// The workers the bot started together, by task id.
@@ -141,8 +137,6 @@ pub enum Outcome {
 
 /// What pocketd's wake prompt says to open a reply with when it found nothing (automation.QuietAsk).
 const QUIET_ASK: &str = "starts with “Quiet:”";
-/// Shorter turns don't say how long the bot worked.
-const WORKED_FROM_MS: i64 = 10_000;
 
 /// The draft a proposal call made: its result's `draftId`, else the first `drf_` token in it.
 pub fn draft_id(output: &str) -> Option<String> {
@@ -166,7 +160,7 @@ fn first_line(text: &str) -> String {
 }
 
 /// What an ask would do, as its card shows it: the command, else the path, query or name it acts on.
-fn asked(item: &Item) -> String {
+pub fn asked(item: &Item) -> String {
     let d = &item.detail;
     [&d.command, &d.path, &d.query, &d.name].into_iter().find(|t| !t.trim().is_empty()).cloned().unwrap_or_else(|| item.tool_name.clone())
 }
@@ -174,8 +168,9 @@ fn asked(item: &Item) -> String {
 /// `items` (seq order) folded into the bot chat's entries; `delegations` place the workers where they started.
 pub fn fold(items: &[Item], delegations: &[Delegation]) -> Vec<Entry> {
     let mut out: Vec<Entry> = Vec::new();
+    let mut delivered = std::collections::HashSet::new();
     let mut tools: HashMap<String, usize> = HashMap::new();
-    let (mut via, mut prompt, mut busy, mut open) = (None::<Via>, String::new(), false, false);
+    let (mut via, mut prompt, mut open) = (None::<Via>, String::new(), false);
     let mut joinable = false;
     // Which entry each item shows in, so a reply finds the message it answers even when joined into one before it.
     let mut shown_in: HashMap<String, String> = HashMap::new();
@@ -186,10 +181,10 @@ pub fn fold(items: &[Item], delegations: &[Delegation]) -> Vec<Entry> {
         match item.kind.as_str() {
             "chat_break" => {
                 out.push(entry(Kind::NewChat));
-                (via, busy, open) = (None, false, false);
+                (via, open) = (None, false);
             }
             "user" => {
-                (busy, open) = (false, true);
+                open = true;
                 prompt = item.text.clone();
                 via = None;
                 turn = out.len();
@@ -205,7 +200,7 @@ pub fn fold(items: &[Item], delegations: &[Delegation]) -> Vec<Entry> {
                         }
                     }
                 } else if item.origin == "wake" {
-                    via = Some(Via::Wake(first_line(&item.text)));
+                    via = (!item.text.starts_with("Delegated task ") && !item.text.starts_with("Delegated tasks ")).then(|| Via::Wake(first_line(&item.text)));
                 } else if item.origin.is_empty() {
                     let reply = item.reply_to.as_ref().map(|r| {
                         let earlier = format!("{}:{}", r.agent_id, r.item_id);
@@ -240,7 +235,6 @@ pub fn fold(items: &[Item], delegations: &[Delegation]) -> Vec<Entry> {
                 }
             }
             "tool" => {
-                busy = true;
                 let Some(call) = &item.call else { continue };
                 let key = if call.tool_use_id.is_empty() { item.id.clone() } else { call.tool_use_id.clone() };
                 let kind = if call.name == "AskUserQuestion" {
@@ -277,6 +271,9 @@ pub fn fold(items: &[Item], delegations: &[Delegation]) -> Vec<Entry> {
                 let at = |list: &[String], i: usize| list.get(i).cloned().unwrap_or_default();
                 for i in 0..item.child_ids.len() {
                     let task_id = at(&item.task_ids, i);
+                    if outcome != Outcome::Asks && !task_id.is_empty() && !delivered.insert(task_id.clone()) {
+                        continue;
+                    }
                     let pr = item.prs.iter().find(|p| p.task_id == task_id).map(|p| PrRef { repo: p.repo.clone(), number: p.number });
                     out.push(Entry {
                         id: format!("{}-{i}", item.id),
@@ -321,10 +318,8 @@ pub fn fold(items: &[Item], delegations: &[Delegation]) -> Vec<Entry> {
                     }
                 } else if !item.ok && !item.error.is_empty() {
                     out.push(entry(Kind::Failed { text: item.error.clone() }));
-                } else if busy && item.duration_ms >= WORKED_FROM_MS {
-                    out.push(entry(Kind::Worked { ms: item.duration_ms }));
                 }
-                (busy, open, via) = (false, false, None);
+                (open, via) = (false, None);
             }
             _ => {}
         }
@@ -348,8 +343,8 @@ pub fn fold(items: &[Item], delegations: &[Delegation]) -> Vec<Entry> {
 /// Each run of delegations that starts between the same two entries, as one Workers entry there.
 fn place_workers(out: &mut Vec<Entry>, delegations: &[Delegation]) {
     let mut at: Vec<(usize, Vec<&Delegation>)> = Vec::new();
-    for d in delegations {
-        let ix = out.iter().position(|e| e.at > d.created_at && !matches!(e.kind, Kind::Delivered { .. })).unwrap_or(out.len());
+    for d in crate::delegations::threads(delegations) {
+        let ix = out.iter().position(|e| e.at > d.created_at || matches!(&e.kind,Kind::Delivered{task_id,..} if *task_id==d.task_id)).unwrap_or(out.len());
         match at.last_mut() {
             Some((i, group)) if *i == ix => group.push(d),
             _ => at.push((ix, vec![d])),
@@ -386,6 +381,30 @@ mod tests {
     }
 
     #[test]
+    fn repeated_delivery_keeps_the_request_and_one_result_per_task() {
+        let events = items(json!([
+            {"kind":"delivery","outcome":"asks","taskIds":["t"],"childIds":["w"]},
+            {"kind":"delivery","outcome":"done","taskIds":["t"],"childIds":["w"]},
+            {"kind":"delivery","outcome":"done","taskIds":["t"],"childIds":["w"]},
+            {"kind":"delivery","outcome":"done","taskIds":["follow"],"childIds":["w"]}
+        ]));
+        let entries = fold(&events, &[]);
+        assert_eq!(entries.len(), 3);
+        assert!(matches!(entries[0].kind, Kind::Delivered { outcome: super::Outcome::Asks, .. }));
+        assert!(matches!(&entries[2].kind,Kind::Delivered{task_id,..} if task_id=="follow"));
+    }
+
+    #[test]
+    fn worker_reports_do_not_repeat_the_internal_wake_prompt() {
+        let events = items(json!([
+            {"kind":"user","origin":"wake","text":"Delegated task t reached a terminal state."},
+            {"kind":"assistant","text":"Finished."},
+            {"kind":"result","ok":true}
+        ]));
+        assert!(matches!(&fold(&events, &[])[0].kind, Kind::Bot { via: None, text, .. } if text == "Finished."));
+    }
+
+    #[test]
     fn a_wake_heads_the_reply_and_tool_calls_stay_out_of_sight() {
         let t = fold(
             &items(json!([
@@ -398,12 +417,11 @@ mod tests {
             &[],
         );
         let kinds: Vec<&Kind> = t.iter().map(|e| &e.kind).collect();
-        assert_eq!(kinds.len(), 2);
+        assert_eq!(kinds.len(), 1);
         assert_eq!(
             kinds[0],
             &Kind::Bot { text: "Reading.\n\n3 new issues.".into(), via: Some(Via::Wake("Morning bug digest".into())), live: false, stopped: false }
         );
-        assert_eq!(kinds[1], &Kind::Worked { ms: 20000 });
     }
 
     #[test]
