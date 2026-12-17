@@ -105,6 +105,7 @@ impl ComposerState {
             composer::picker(chip, "chat-model", open),
             open,
             cx.listener(move |this, _: &MouseDownEvent, window, cx| {
+                this.take_input(&id, window, cx);
                 if this.draft.toggle(Menu::Model) {
                     focus_search(&this.search, window, cx);
                     cx.emit(ChatBoxEvent::Model(Model::Opened(id.clone())));
