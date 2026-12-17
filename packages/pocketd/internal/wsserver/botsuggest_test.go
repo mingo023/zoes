@@ -49,13 +49,16 @@ func TestAPausedBotOrOneNotReviewingSuggestsNothing(t *testing.T) {
 	}
 }
 
-// A later worker in the same thread takes the failure over, and a later run of a wake that passed clears its
-// failure; a thread whose last worker failed still suggests.
+// A later worker on the same work (thread and title) takes the failure over, and a later run of a wake that passed
+// clears its failure; other work in the thread, or a thread whose last worker failed, still suggests.
 func TestATakenOverOrPassingFailureSuggestsNothing(t *testing.T) {
 	in := activityInput{Bot: reviewer,
 		Workers: []orch.Delegation{
-			{TaskID: "w1", ParentID: "thread1", Status: orch.TaskFailed, CreatedAt: 10, SettledAt: 15},
-			{TaskID: "w3", ParentID: "thread1", Status: orch.TaskWorking, CreatedAt: 30},
+			{TaskID: "w1", ParentID: "thread1", Title: "Fix login", Status: orch.TaskFailed, CreatedAt: 10, SettledAt: 15},
+			{TaskID: "w3", ParentID: "thread1", Title: "Fix login", Status: orch.TaskWorking, CreatedAt: 30},
+			{TaskID: "w4", ParentID: "thread1", Title: "Update docs", Status: orch.TaskFailed, CreatedAt: 5, SettledAt: 8},
+			{TaskID: "w5", ParentID: "thread1", Title: "Update docs", Status: orch.TaskCompleted, CreatedAt: 40, SettledAt: 41},
+			{TaskID: "w6", ParentID: "thread1", Title: "Bump SDK", Status: orch.TaskFailed, CreatedAt: 2, SettledAt: 3},
 			{TaskID: "w2", ParentID: "thread2", Status: orch.TaskFailed, CreatedAt: 20, SettledAt: 25},
 		},
 		Autos: []proto.Automation{{ID: "auto1", BotID: "bot_a", Name: "Nightly", Folder: "/w/app"}},
@@ -65,11 +68,11 @@ func TestATakenOverOrPassingFailureSuggestsNothing(t *testing.T) {
 			{ID: "r3", AutomationID: "auto1", Status: "skipped", StartedAt: 5},
 		},
 	}
-	if got := suggestionIDs(suggestions(in, []string{"/w/app"}, anyWorker, nil)); !slices.Equal(got, []string{"worker:w2"}) {
-		t.Fatalf("suggestions = %v, want only worker:w2", got)
+	if got := suggestionIDs(suggestions(in, []string{"/w/app"}, anyWorker, nil)); !slices.Equal(got, []string{"worker:w2", "worker:w6"}) {
+		t.Fatalf("suggestions = %v, want worker:w2 and worker:w6", got)
 	}
 	in.Runs = append(in.Runs, proto.Run{ID: "r4", AutomationID: "auto1", Status: "failed", StartedAt: 6, FinishedAt: 7, Why: "gh isn't signed in"})
-	if got := suggestionIDs(suggestions(in, []string{"/w/app"}, anyWorker, nil)); !slices.Equal(got, []string{"worker:w2", "run:r4"}) {
+	if got := suggestionIDs(suggestions(in, []string{"/w/app"}, anyWorker, nil)); !slices.Equal(got, []string{"worker:w2", "run:r4", "worker:w6"}) {
 		t.Fatalf("after a failed run = %v", got)
 	}
 }

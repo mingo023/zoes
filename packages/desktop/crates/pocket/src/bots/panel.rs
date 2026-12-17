@@ -455,8 +455,10 @@ impl Desktop {
         } else {
             self.bot_screens.chat.input.update(cx, |i, cx| {
                 let draft = i.value();
-                let value = if draft.trim().is_empty() { text } else { format!("{}\n\n{text}", draft.trim_end()) };
-                i.set_value(value, window, cx);
+                if !draft.contains(&text) {
+                    let value = if draft.trim().is_empty() { text } else { format!("{}\n\n{text}", draft.trim_end()) };
+                    i.set_value(value, window, cx);
+                }
             });
         }
         self.change_tab(Tab::Chat, cx);

@@ -10,8 +10,8 @@ import (
 	"pocketd/internal/proto"
 )
 
-// suggestions is what a review of the bot's work finds worth a next step, newest first: the last worker of each of its
-// threads, the last run of each of its wakes and each open ticket it filed, when that failed. Only failures in projects
+// suggestions is what a review of the bot's work finds worth a next step, newest first: the last worker of each piece
+// of work (a thread and title, so a retry takes over), the last run of each of its wakes and each open ticket it filed, when that failed. Only failures in projects
 // (paths of the bot's Projects) count, a worker's by workerIn of its session; one that failed before its session
 // started has none and touched nothing, so it counts. A paused bot, or one the owner hasn't
 // let review, finds nothing.
@@ -21,12 +21,13 @@ func suggestions(in activityInput, projects []string, workerIn func(agent string
 	}
 	var out []proto.Suggestion
 	workers := slices.SortedStableFunc(slices.Values(in.Workers), func(a, b orch.Delegation) int { return cmp.Compare(b.CreatedAt, a.CreatedAt) })
-	threads := map[string]bool{}
+	seen := map[[2]string]bool{}
 	for _, t := range workers {
-		if threads[t.ParentID] {
+		work := [2]string{t.ParentID, t.Title}
+		if seen[work] {
 			continue
 		}
-		threads[t.ParentID] = true
+		seen[work] = true
 		if t.Status == orch.TaskFailed && (t.ChildID == "" || workerIn(t.ChildID)) {
 			out = append(out, proto.Suggestion{ID: "worker:" + t.TaskID, At: cmp.Or(t.SettledAt, t.CreatedAt), Title: "Worker failed: " + automation.Plain(t.Title, 120),
 				Why: automation.Plain(t.Error, 200), AgentID: t.ChildID, TaskID: t.TaskID})
@@ -46,7 +47,7 @@ func suggestions(in activityInput, projects []string, workerIn func(agent string
 	}
 	for id, r := range last {
 		if r.Status == "failed" {
-			out = append(out, proto.Suggestion{ID: "run:" + r.ID, At: cmp.Or(r.FinishedAt, r.StartedAt), Title: "Run failed: " + autos[id].Name,
+			out = append(out, proto.Suggestion{ID: "run:" + r.ID, At: cmp.Or(r.FinishedAt, r.StartedAt), Title: "Run failed: " + automation.Plain(autos[id].Name, 120),
 				Why: automation.Plain(r.Why, 200), AgentID: r.AgentID})
 		}
 	}
