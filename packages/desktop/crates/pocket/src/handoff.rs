@@ -259,7 +259,7 @@ impl Desktop {
             })
             .collect();
         let name = project.as_deref().map(|p| self.repo_name(p)).unwrap_or_default();
-        let thread = project.as_deref().is_some_and(|p| self.store.is_scratch(p));
+        let thread = project.as_deref().is_some_and(|p| self.store.is_scratch(p) && *p == agent.cwd);
         let provider = agent.provider.clone();
         let origin = checkouts.iter().find_map(|c| self.store.origins.get(c)).cloned().unwrap_or_default();
         let from = self.machine_label(&source);

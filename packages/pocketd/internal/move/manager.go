@@ -482,7 +482,9 @@ func (m *Manager) advance(ctx context.Context, j *job) error {
 		if thread {
 			// A thread's folder is new on dst, so the pack carries its whole history.
 			have = []string{}
-			if project, err = freeFolder(dst, dst.Shared+"/sessions/"+baseName(j.Source.Project), "refs/anywhere/handoff/"+id); err != nil {
+			if carry := "refs/anywhere/handoff/" + id; j.Thread && j.Placed != nil && ours(dst, j.Placed.Project, carry) {
+				project = j.Placed.Project
+			} else if project, err = freeFolder(dst, dst.Shared+"/sessions/"+baseName(j.Source.Project), carry); err != nil {
 				return err
 			}
 			targetBranch = branch

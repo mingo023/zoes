@@ -247,6 +247,10 @@ func TestAThreadIsPlacedAtItsFolderAgainOnARerunAndNeverOverAnotherFolder(t *tes
 	if err != nil {
 		t.Fatal(err)
 	}
+	if _, err = PlaceHere(dst, unmarked, file, p); err == nil {
+		t.Fatal("took an empty repository this move never claimed")
+	}
+	write(t, unmarked+".zoes-move", p.Carry)
 	if _, err = PlaceHere(dst, unmarked, file, p); err != nil {
 		t.Fatal("a crash before the mark blocks the rerun:", err)
 	}

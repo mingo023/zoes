@@ -200,7 +200,8 @@ func PlaceHere(h *Host, folder, bundle string, p Pack) (Placed, error) {
 	if err := h.mkdir(path.Dir(folder)); err != nil {
 		return placed, err
 	}
-	if !ours(h, folder, p.Carry) {
+	held := ours(h, folder, p.Carry)
+	if !held {
 		if err := h.create(folder+".zoes-move", []byte(p.Carry)); err != nil {
 			return placed, errors.New("folder is already in use")
 		}
@@ -211,8 +212,8 @@ func PlaceHere(h *Host, folder, bundle string, p Pack) (Placed, error) {
 	}
 	if b, err := h.read(folder + "/.git/zoes-move"); err != nil || string(b) != p.Carry {
 		refs, err := h.git(folder, nil, "for-each-ref")
-		// A crash between init and the mark leaves only an empty repository.
-		if len(entries) > 1 || len(entries) == 1 && (entries[0].Name != ".git" || err != nil || refs != "") {
+		// A crash between init and the mark leaves only an empty repository, under this move's claim.
+		if !held && exists(h, folder) || len(entries) > 1 || len(entries) == 1 && (entries[0].Name != ".git" || err != nil || refs != "") {
 			_ = h.remove(folder + ".zoes-move")
 			return placed, errors.New("folder is already in use")
 		}
