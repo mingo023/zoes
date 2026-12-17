@@ -147,20 +147,21 @@ type HarnessSwitch struct {
 // Item is a TimelineItem, a union keyed by Kind; MarshalJSON writes only
 // that kind's fields next to id, seq and ts.
 type Item struct {
-	ID         string
-	Seq        int64
-	Ts         int64
-	Kind       string
-	Text       string
-	Call       *ToolCall
-	Tasks      []TaskItem
-	Trigger    string
-	OK         bool
-	DurationMs int64
-	Error      string
-	Usage      *TurnUsage
-	Delivery   *Delivery
-	HostLink   *HostLink
+	ContextChange *ContextChange
+	ID            string
+	Seq           int64
+	Ts            int64
+	Kind          string
+	Text          string
+	Call          *ToolCall
+	Tasks         []TaskItem
+	Trigger       string
+	OK            bool
+	DurationMs    int64
+	Error         string
+	Usage         *TurnUsage
+	Delivery      *Delivery
+	HostLink      *HostLink
 	// Switch is a notice's: the harness switch it tells of.
 	Switch *HarnessSwitch
 	// Created marks the notice that stands for a new bot's kickoff turn, BotKickoff.
@@ -235,8 +236,9 @@ func (it Item) MarshalJSON() ([]byte, error) {
 	case "user", "assistant", "thinking", "plan", "report":
 		return json.Marshal(struct {
 			head
-			Text string `json:"text"`
-		}{h, it.Text})
+			Text    string         `json:"text"`
+			Handoff *ContextChange `json:"handoff,omitempty"`
+		}{h, it.Text, it.ContextChange})
 	case "tool":
 		return json.Marshal(struct {
 			head
@@ -332,6 +334,8 @@ func (it Item) MarshalJSON() ([]byte, error) {
 
 func (it *Item) UnmarshalJSON(b []byte) error {
 	var w struct {
+		Handoff *ContextChange `json:"handoff"`
+
 		Kind            string     `json:"kind"`
 		ID              string     `json:"id"`
 		Seq             int64      `json:"seq"`
@@ -358,7 +362,7 @@ func (it *Item) UnmarshalJSON(b []byte) error {
 	if err := json.Unmarshal(b, &w); err != nil {
 		return err
 	}
-	*it = Item{ID: w.ID, Seq: w.Seq, Ts: w.Ts, Kind: w.Kind, Text: w.Text, Call: w.Call, Tasks: w.Items, Trigger: w.Trigger,
+	*it = Item{ContextChange: w.Handoff, ID: w.ID, Seq: w.Seq, Ts: w.Ts, Kind: w.Kind, Text: w.Text, Call: w.Call, Tasks: w.Items, Trigger: w.Trigger,
 		OK: w.OK, DurationMs: w.DurationMs, Error: w.Error, Usage: w.Usage, ParentToolUseID: w.ParentToolUseID, Origin: w.Origin, From: w.From, ReplyTo: w.ReplyTo, Files: w.Files, Stopped: w.Stopped, Via: w.Via, Switch: w.Switch, Created: w.Created}
 	switch w.Kind {
 	case "delivery":

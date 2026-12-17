@@ -32,7 +32,7 @@ impl AssetSource for () {
 #[derive(Copy, Clone, Debug, Eq, PartialEq, Ord, PartialOrd, Hash)]
 pub struct ImageId(pub usize);
 
-#[derive(PartialEq, Eq, Hash, Clone)]
+#[derive(PartialEq, Eq, Hash, Clone, Copy)]
 #[expect(missing_docs)]
 pub struct RenderImageParams {
     pub image_id: ImageId,
@@ -50,7 +50,12 @@ pub struct RenderImage {
 
 impl PartialEq for RenderImage {
     fn eq(&self, other: &Self) -> bool {
-        self.id == other.id
+        let Self {
+            id,
+            scale_factor: _,
+            data: _,
+        } = self;
+        *id == other.id
     }
 }
 
@@ -87,7 +92,7 @@ impl RenderImage {
     }
 
     /// Get the size of this image, in pixels for display, adjusted for the scale factor.
-    pub(crate) fn render_size(&self, frame_index: usize) -> Size<Pixels> {
+    pub fn render_size(&self, frame_index: usize) -> Size<Pixels> {
         self.size(frame_index)
             .map(|v| (v.0 as f32 / self.scale_factor).into())
     }

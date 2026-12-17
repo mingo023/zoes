@@ -91,6 +91,8 @@ pub enum Overlay {
     WakeEditor,
     Boat,
     AddTo,
+    /// The preview of an HTML page the agent left.
+    Preview,
 }
 
 #[derive(Clone)]

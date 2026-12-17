@@ -349,8 +349,10 @@ impl Desktop {
                 self.fail(message, cx);
                 cx.notify();
             }
+            Event::ContextPreview { request, preview } => self.context_prepared(&request, preview, window, cx),
             Event::PromptFailed { agent, request, reason } => {
                 self.feedback_reply(&request, Some(&reason), window, cx);
+                self.settle_context(&agent, &request, Some(&reason), window, cx);
                 // A chat not yet opened has no send to fail.
                 if let Some(v) = self.chats.views.get(&agent) {
                     v.update(cx, |v, _| v.send_failed(&request, &reason));
@@ -360,6 +362,7 @@ impl Desktop {
             Event::PromptState { agent, request, state } => {
                 if state == agents::PromptState::Taken {
                     self.feedback_reply(&request, None, window, cx);
+                    self.settle_context(&agent, &request, None, window, cx);
                 }
                 if let Some(v) = self.chats.views.get(&agent) {
                     v.update(cx, |v, _| v.prompt_state(&request, state));
@@ -491,7 +494,7 @@ impl Desktop {
         if let Some(ask) = self.alerts.answerable(agent, &self.agents.pending) {
             self.outbox.resolve(ask, decision);
         }
-        cx.dismiss_system_notification(agent);
+        cx.dismiss_system_notification(agent).detach();
     }
 
     /// The agent's pending permission a card can answer: a question needs its dialog, and observing answers nothing.

@@ -38,7 +38,7 @@ pub(crate) fn may_open(o: Overlay, agents: &Agents) -> bool {
         | Overlay::BotWelcome
         | Overlay::WakeEditor => agents.bots_v2_offered(),
         Overlay::Boat => agents.boat_offered(),
-        Overlay::Palette | Overlay::AddRepo | Overlay::Clone | Overlay::More | Overlay::Confirm | Overlay::Handoff | Overlay::AddTo => true,
+        Overlay::Palette | Overlay::AddRepo | Overlay::Clone | Overlay::More | Overlay::Confirm | Overlay::Handoff | Overlay::AddTo | Overlay::Preview => true,
     }
 }
 
@@ -67,6 +67,8 @@ pub(crate) fn dims(o: Overlay) -> bool {
         | Overlay::Handoff
         | Overlay::Boat
         | Overlay::AddTo => true,
+        // It covers the chat alone: the rest stays as it was, and a press there closes it.
+        Overlay::Preview => false,
     }
 }
 
@@ -97,6 +99,8 @@ pub(crate) fn entrance(o: Overlay, reduce_motion: bool) -> Option<(u64, f32)> {
         | Overlay::Handoff
         | Overlay::Boat
         | Overlay::AddTo => (200, 8.),
+        // It covers the window, so it fades in where it stands.
+        Overlay::Preview => (150, 0.),
     };
     Some((ms, if reduce_motion { 0. } else { rise }))
 }
@@ -121,6 +125,7 @@ impl Desktop {
             | Overlay::Confirm
             | Overlay::Handoff
             | Overlay::AddTo
+            | Overlay::Preview
             | Overlay::BotSettings(_)
             | Overlay::DeleteBot(_)
             | Overlay::WorkerLog(_)
@@ -184,6 +189,7 @@ impl Desktop {
             Overlay::WakeEditor => self.wake_editor_view(),
             Overlay::Boat => self.boat_view(cx),
             Overlay::AddTo => self.add_to_view(cx),
+            Overlay::Preview => self.page_preview_view(cx),
         };
         let entrance = entrance(o.clone(), cx.reduce_motion() || self.capturing);
         let backdrop = if dims(o) { ui::scrim("backdrop") } else { div().id("backdrop").absolute().inset_0().occlude() }

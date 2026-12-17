@@ -13,6 +13,40 @@ import (
 
 func str(s string) *string { return &s }
 
+func TestStreamingPreservesEarlierSnapshotsAndInterleavedDrafts(t *testing.T) {
+	tl := New()
+	send := func(kind, draft, text string) proto.Item {
+		t.Helper()
+		got, ok := tl.Apply(Event{Kind: kind, Draft: draft, Text: text}, 1)
+		if !ok {
+			t.Fatal(kind)
+		}
+		return got
+	}
+	send("assistant_draft", "a", "a")
+	earlier := send("assistant_draft", "a", "b")
+	send("thinking_draft", "b", "c")
+	send("thinking_draft", "b", "d")
+	if got := send("assistant_draft", "a", "🥳"); got.Text != "ab🥳" {
+		t.Fatal(got.Text)
+	}
+	if got := send("thinking_draft", "b", "e"); got.Text != "cde" {
+		t.Fatal(got.Text)
+	}
+	final := send("assistant_text", "", "revised")
+	if final.ID != earlier.ID || final.Text != "revised" {
+		t.Fatal(final.Text)
+	}
+	tl.Clear()
+	send("assistant_text", "", "z")
+	if got := send("assistant_text", "", "y"); got.Text != "zy" {
+		t.Fatal(got.Text)
+	}
+	if earlier.Text != "ab" || final.Text != "revised" {
+		t.Fatal("an earlier snapshot changed")
+	}
+}
+
 func TestTextMergesUntilSomethingElseArrives(t *testing.T) {
 	tl := New()
 	tl.Apply(Event{Kind: "assistant_text", Text: "a"}, 1)
@@ -882,5 +916,25 @@ func TestAHandOffEndsOnceAndReportsOnce(t *testing.T) {
 	}
 	if items, _ := tl.Page(0, 9); len(items) != 2 || items[0].Handoff.State != proto.HandoffDone || items[1].Text != "Works" {
 		t.Fatalf("%+v", items)
+	}
+}
+
+func TestRenderedPageUsesOnlyTheResultEvenInOlderTranscripts(t *testing.T) {
+	call := &proto.ToolCall{
+		Status: "ok",
+		Detail: proto.ToolDetail{Kind: "other", Name: "mcp__anywhere__html_render", Input: json.RawMessage(`{"path":"/tmp/input.html"}`)},
+		Output: str(`{"path":"/tmp/shown.html"}`),
+	}
+	items := []proto.Item{{Kind: "tool", Call: call}}
+	if !RenderedPage(items, "/tmp/shown.html") || RenderedPage(items, "/tmp/input.html") {
+		t.Fatal("expected only the returned path to be readable")
+	}
+	call.Name = "other.html_render"
+	if RenderedPage(items, "/tmp/shown.html") {
+		t.Fatal("detail must not override the actual tool name")
+	}
+	call.Name, call.Output = "anywhere.html_render", str(`{"path":"/tmp/shown.html"`)
+	if RenderedPage(items, "/tmp/shown.html") {
+		t.Fatal("accepted a malformed result")
 	}
 }

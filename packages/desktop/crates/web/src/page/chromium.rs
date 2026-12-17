@@ -8,6 +8,8 @@
 //! the binary or in `cef/` beside it, where the binary's rpath finds it. On macOS it is the app bundle's
 //! `Chromium Embedded Framework.framework`, with CEF's subprocesses in its helper apps.
 
+#[cfg(target_os = "linux")]
+mod dmabuf;
 mod engine;
 #[cfg(target_os = "macos")]
 mod framework;
@@ -96,6 +98,8 @@ struct Shared {
     failed: Cell<bool>,
     /// Downloads under way, by CEF's id, and the path each saves to.
     saving: RefCell<HashMap<u32, PathBuf>>,
+    /// Whether the page may save downloads; see [`Page::set_downloads`].
+    downloads: Cell<bool>,
     /// When the user last pressed, typed or edited in the page.
     touched: Cell<Option<Instant>>,
 }
@@ -151,14 +155,32 @@ fn open(url: &str, shared: &Rc<Shared>, context: Option<&cef::RequestContext>) -
 }
 
 impl Page {
-    /// `sink` runs on the main thread, from inside [`pump`]. Given `reach`, the page's `localhost` is that host's.
-    pub fn new<P: ?Sized>(url: &str, _parent: &P, reach: Option<&crate::Reach>, sink: impl Fn(Event) + 'static) -> Result<Self, Error> {
+    /// `sink` runs on the main thread, from inside [`pump`]. Given `reach`, the page's `localhost` is that host's; a
+    /// `private` page keeps a profile of its own in memory.
+    pub fn new<P: ?Sized>(url: &str, _parent: &P, reach: Option<&crate::Reach>, private: bool, sink: impl Fn(Event) + 'static) -> Result<Self, Error> {
+        Self::new_sized(url, reach, private, (800., 600.), 1., sink)
+    }
+
+    /// CEF may lay out the document before the first place call. Start with the view's logical size and scale when known.
+    pub fn new_sized(
+        url: &str,
+        reach: Option<&crate::Reach>,
+        private: bool,
+        size: (f32, f32),
+        scale: f32,
+        sink: impl Fn(Event) + 'static,
+    ) -> Result<Self, Error> {
         engine::start().map_err(Error)?;
-        let context = reach.map(engine::context).transpose().map_err(Error)?;
+        let context = match reach {
+            Some(reach) => Some(engine::context(reach)),
+            None => private.then(engine::private_context),
+        }
+        .transpose()
+        .map_err(Error)?;
         let shared = Rc::new(Shared {
             sink: Box::new(sink),
-            size: Cell::new((800., 600.)),
-            scale: Cell::new(1.),
+            size: Cell::new(size),
+            scale: Cell::new(scale),
             placed: Cell::new(true),
             focused: Cell::new(false),
             cursor: Cell::new(Cursor::Arrow),
@@ -175,6 +197,7 @@ impl Page {
             fresh: Cell::new(false),
             failed: Cell::new(false),
             saving: RefCell::default(),
+            downloads: Cell::new(true),
             touched: Cell::new(None),
         });
         let browser = open(url, &shared, context.as_ref())?;
@@ -312,6 +335,11 @@ impl Page {
             Edit::Undo => frame.undo(),
             Edit::Redo => frame.redo(),
         }
+    }
+
+    /// While off, a download the page starts is refused rather than saved.
+    pub fn set_downloads(&self, on: bool) {
+        self.shared.downloads.set(on);
     }
 
     /// While on, a click on the page picks the element under it, posted as [`Event::Picked`], instead of pressing it.

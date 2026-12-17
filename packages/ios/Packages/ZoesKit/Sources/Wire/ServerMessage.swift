@@ -13,6 +13,7 @@ public enum ServerMessage: Codable, Hashable, Sendable {
     case agentMcp(AgentMcp)
     case agentBtw(AgentBtwAnswer)
     case agentSuggestion(AgentSuggestion)
+    case agentHandoffPreview(AgentHandoffPreview)
     case agentRemoteControl(AgentRemoteLink)
     case agentStream(AgentStream)
     case agentTimeline(AgentTimeline)
@@ -120,6 +121,7 @@ public enum ServerMessage: Codable, Hashable, Sendable {
         case "agent.mcp": self = .agentMcp(try AgentMcp(from: decoder))
         case "agent.btw": self = .agentBtw(try AgentBtwAnswer(from: decoder))
         case "agent.suggestion": self = .agentSuggestion(try AgentSuggestion(from: decoder))
+        case "agent.handoff.preview": self = .agentHandoffPreview(try AgentHandoffPreview(from: decoder))
         case "agent.remote_control": self = .agentRemoteControl(try AgentRemoteLink(from: decoder))
         case "agent.stream": self = .agentStream(try AgentStream(from: decoder))
         case "agent.timeline": self = .agentTimeline(try AgentTimeline(from: decoder))
@@ -230,6 +232,7 @@ public enum ServerMessage: Codable, Hashable, Sendable {
         case .agentMcp(let m): try m.encode(to: encoder)
         case .agentBtw(let m): try m.encode(to: encoder)
         case .agentSuggestion(let m): try m.encode(to: encoder)
+        case .agentHandoffPreview(let m): try m.encode(to: encoder)
         case .agentRemoteControl(let m): try m.encode(to: encoder)
         case .agentStream(let m): try m.encode(to: encoder)
         case .agentTimeline(let m): try m.encode(to: encoder)
@@ -337,6 +340,7 @@ public enum ServerMessage: Codable, Hashable, Sendable {
         case .agentMcp: "agent.mcp"
         case .agentBtw: "agent.btw"
         case .agentSuggestion: "agent.suggestion"
+        case .agentHandoffPreview: "agent.handoff.preview"
         case .agentRemoteControl: "agent.remote_control"
         case .agentStream: "agent.stream"
         case .agentTimeline: "agent.timeline"

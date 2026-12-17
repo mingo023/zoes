@@ -1,5 +1,38 @@
 # Changelog
 
+## 0.1.98
+
+- Show progress while the first prompt transfers chat context (#832): (9cd209a0)
+- Chat hides the empty reply footer after context compaction (#831): (b2043ba3)
+- fix(desktop): keep long slash commands inside the suggestion menu (#830): (7276c8ce)
+- The landing page gains a filterable Board and an animated headline (#829): (ef3e7b6b)
+- Keep the borders of stacked chat composer cards continuous (#828): (43ec40c8)
+- Long chats update faster while replies stream and Find is open (#822): (5f20d6e7)
+- Document how to switch chat providers with editable context (#827): (b4981122)
+- docs(web): clarify Conductor comparison for Mac users (#825): (7c9e441c)
+- Chats can switch providers with an editable context handoff (#817): (22e66f79)
+- Let users dismiss Agent updates before and during updates (#823): (b1decb3b)
+- iOS can preview HTML pages rendered outside the project (#816): (f59ae2d5)
+- HTML previews open at the right size and keep the controls clear (#815): (4f042022)
+- The iPhone composer keeps its text above the pills with an image attached (#818): (9174676b)
+- The landing page scrolls cleanly on phones and shows its demos as desktop miniatures (#819): (dd63d2be)
+
+## 0.1.97
+
+- Mac browser tabs open dev servers on linked hosts (#805): (d0c8306e3)
+- The website shows a live Zoes window and a feature tour drawn from source (#810): (0df868e87)
+- HTML pages an agent writes open in a preview with Preview and Source (#783): (62f67b655)
+- Zoes runs GitHub Copilot CLI, Kimi Code CLI, Cline and Mistral Vibe (#807): (6f414d736)
+- SSH machines can update pocketd even when /tmp is full (#808): (1fa302532)
+- Agents show the images they make or take in their reply (#800): (2bf9d4d45)
+
+## 0.1.96
+
+- The Windows release builds its setup .exe again (#799): (6977d2e0)
+- A turn that pulls or switches branch counts only its own changes (#796): (59cc50e3)
+- Hovering a quote in a sent prompt shows no tooltip (#798): (b8107671)
+- Open in Zoes links wait out a slow start (#793): (df5a8c75)
+
 ## 0.1.95
 
 - New session page fills its card, with no empty bar on top (#790): (9011fb059)

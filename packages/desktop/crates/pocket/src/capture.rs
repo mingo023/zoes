@@ -852,6 +852,9 @@ const STEPS: &[(&str, Step)] = &[
         d.agents.ports.insert("devbox".into(), vec![dev]);
         if let Some(socks) = std::env::var("CAPTURE_PREVIEW").ok().and_then(|p| p.parse().ok()) {
             d.fleet.hosts.previews.insert("devbox".into(), socks);
+            if let Some(key) = std::env::var("CAPTURE_PREVIEW_KEY").ok().and_then(|s| serde_json::from_str(&s).ok()) {
+                d.fleet.hosts.preview_keys.insert("devbox".into(), key);
+            }
             web::set_reach("devbox", Some(socks));
         }
         d.side_panel.show(store::SideTab::Ports, true);
@@ -2313,7 +2316,22 @@ fn default_agent<const P: usize>(d: &mut Desktop, _: &mut Window, _: &mut Contex
 
 macro_rules! per_provider {
     ($step:ident) => {
-        [$step::<0>, $step::<1>, $step::<2>, $step::<3>, $step::<4>, $step::<5>, $step::<6>, $step::<7>, $step::<8>, $step::<9>]
+        [
+            $step::<0>,
+            $step::<1>,
+            $step::<2>,
+            $step::<3>,
+            $step::<4>,
+            $step::<5>,
+            $step::<6>,
+            $step::<7>,
+            $step::<8>,
+            $step::<9>,
+            $step::<10>,
+            $step::<11>,
+            $step::<12>,
+            $step::<13>,
+        ]
     };
 }
 const PROVIDER_PAGES: [Step; providers::COUNT] = per_provider!(provider_page);

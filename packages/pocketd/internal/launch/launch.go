@@ -236,6 +236,7 @@ func (l *Launcher) create(w Who, s proto.LaunchSpec, progress func(step, note st
 		defer l.botTerms.Delete(id)
 	}
 	if Chat(s) {
+		argv[0] = serverExe(s.Provider, exe)
 		if l.MCPFlags != nil {
 			argv = append(argv, l.MCPFlags(id, s.Provider, l.Bots.Servers(s.Bot))...)
 		}

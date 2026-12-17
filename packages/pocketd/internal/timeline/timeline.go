@@ -3,7 +3,9 @@ package timeline
 
 import (
 	"encoding/json"
+	"net/url"
 	"reflect"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -14,19 +16,20 @@ import (
 )
 
 type Event struct {
-	Origin     string
-	Kind       string // delivery, user, user_images, assistant_text, thinking, assistant_draft, thinking_draft, tool_start, tool_model, tool_tokens, tool_background, tool_resumed, tool_end, result, retried, notice, compacted, error
-	Text       string
-	ToolUseID  string
-	Name       string
-	Input      json.RawMessage
-	Detail     *proto.ToolDetail // set by providers that build it themselves (Codex)
-	OK         bool
-	Output     *string
-	DurationMs int64
-	Error      string
-	Trigger    string
-	Usage      *proto.TurnUsage
+	ContextChange *proto.ContextChange
+	Origin        string
+	Kind          string // delivery, user, user_images, assistant_text, thinking, assistant_draft, thinking_draft, tool_start, tool_model, tool_tokens, tool_background, tool_resumed, tool_end, result, retried, notice, compacted, error
+	Text          string
+	ToolUseID     string
+	Name          string
+	Input         json.RawMessage
+	Detail        *proto.ToolDetail // set by providers that build it themselves (Codex)
+	OK            bool
+	Output        *string
+	DurationMs    int64
+	Error         string
+	Trigger       string
+	Usage         *proto.TurnUsage
 	// Tokens is the context a sub-agent last answered from, on a tool_tokens.
 	Tokens int64
 	// ParentToolUseID tags a sub-agent's event with the tool call that spawned it.
@@ -72,11 +75,15 @@ func SwitchNotice(from, to string) Event {
 }
 
 type Timeline struct {
+	// Only Apply writes to the builder, under mu. Published strings keep
+	// their original length and bytes, even as the current draft grows.
+	growing  strings.Builder
 	mu       sync.Mutex
 	items    []proto.Item
+	preview  *contextCache
 	epoch    int64
 	seq      int64
-	resets   int64 // Clears so far, so a client knows to drop what it holds
+	resets   int64 // Clears and cuts so far, so a client knows to drop what it holds
 	cut      bool  // the last reset was a Cut, not a Clear
 	tools    map[string]int
 	openText int
@@ -100,6 +107,8 @@ type Timeline struct {
 	claudeTasks []proto.TaskItem
 	// taskCalls holds the TaskCreate and TaskUpdate calls waiting on their result, which names a new task's id.
 	taskCalls map[string]Event
+	// A clear or a cut through a handoff invalidates previous provider sessions.
+	handoffEpoch int64
 }
 
 func New() *Timeline {
@@ -126,9 +135,11 @@ func (t *Timeline) closeDrafts() {
 }
 
 func (t *Timeline) reset() {
+	t.growing.Reset()
 	t.tools = map[string]int{}
 	t.folded = map[string]bool{}
 	t.openText = -1
+	t.preview = nil
 }
 
 // StartEpoch keeps a new run from merging into text or tools left open by the last one.
@@ -154,6 +165,7 @@ func (t *Timeline) Clear() {
 	t.items = nil
 	t.epoch++
 	t.resets++
+	t.handoffEpoch++
 	t.cut = false
 	t.reset()
 	t.forget()
@@ -164,6 +176,9 @@ func (t *Timeline) Clear() {
 func (t *Timeline) Cut(seq int64) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	if t.crossesHandoff(seq) {
+		t.handoffEpoch++
+	}
 	t.items = slices.DeleteFunc(t.items, func(it proto.Item) bool { return it.Seq >= seq })
 	t.epoch++
 	t.resets++
@@ -214,7 +229,9 @@ func (t *Timeline) Continue(epoch, seq int64) {
 func (t *Timeline) Load(items []proto.Item) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	t.growing.Reset()
 	t.items = slices.Clone(items)
+	t.preview = nil
 	for i, it := range items {
 		t.seq = max(t.seq, it.Seq)
 		if it.Kind == "tool" && it.Call != nil && it.Call.Status == "running" {
@@ -345,6 +362,7 @@ func (t *Timeline) State() (epoch, maxSeq int64) {
 func (t *Timeline) append(it proto.Item, parent string, ts int64) proto.Item {
 	t.seq++
 	it.ID, it.Seq, it.Ts, it.ParentToolUseID = "i"+strconv.FormatInt(t.seq, 10), t.seq, ts, parent
+	t.growing.Reset()
 	t.items = append(t.items, it)
 	t.openText = -1
 	return it
@@ -474,10 +492,27 @@ func (t *Timeline) unexpect(text string, i int) {
 	}
 }
 
+// extendText appends without copying the entire prefix on every delta.
+// Switching between draft blocks, including those of a subagent, may
+// require reseeding the builder. Reset never overwrites a published string.
+func (t *Timeline) extendText(index int, delta string) proto.Item {
+	it := &t.items[index]
+	if t.growing.String() != it.Text {
+		t.growing.Reset()
+		t.growing.Grow(len(it.Text) + len(delta))
+		t.growing.WriteString(it.Text)
+	}
+	t.growing.WriteString(delta)
+	it.Text = t.growing.String()
+	return *it
+}
+
 // Apply returns the new or changed item, or false when nothing visible changed.
 func (t *Timeline) Apply(e Event, ts int64) (proto.Item, bool) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	// Streaming text and tool updates can change a block without changing seq.
+	t.preview = nil
 	switch e.Kind {
 	case "user":
 		said := strings.TrimSpace(e.Text)
@@ -495,7 +530,7 @@ func (t *Timeline) Apply(e Event, ts int64) (proto.Item, bool) {
 			}
 			t.early = false
 		}
-		it := proto.Item{Kind: "user", Text: e.Text, Origin: m.origin, From: m.from, Via: m.via}
+		it := proto.Item{Kind: "user", Text: e.Text, Origin: m.origin, ContextChange: e.ContextChange, From: m.from, Via: m.via}
 		if m.note != nil {
 			it.Text, it.ReplyTo, it.Files = m.note.Text, m.note.ReplyTo, m.note.Files
 		}
@@ -515,8 +550,7 @@ func (t *Timeline) Apply(e Event, ts int64) (proto.Item, bool) {
 		kind := textKind(strings.TrimSuffix(e.Kind, "_draft"))
 		open := t.drafts[kind]
 		if n := len(open); n > 0 && t.draft[open[n-1]] == e.Draft {
-			t.items[open[n-1]].Text += e.Text
-			return t.items[open[n-1]], true
+			return t.extendText(open[n-1], e.Text), true
 		}
 		it := t.append(proto.Item{Kind: kind, Text: e.Text}, "", ts)
 		t.drafts[kind] = append(open, len(t.items)-1)
@@ -530,13 +564,13 @@ func (t *Timeline) Apply(e Event, ts int64) (proto.Item, bool) {
 			n := open[0]
 			t.drafts[kind] = open[1:]
 			delete(t.draft, n)
+			t.growing.Reset()
 			t.items[n].Text = e.Text
 			t.openText = -1
 			return t.items[n], true
 		}
 		if t.openText >= 0 && t.items[t.openText].Kind == kind && t.items[t.openText].ParentToolUseID == e.ParentToolUseID {
-			t.items[t.openText].Text += e.Text
-			return t.items[t.openText], true
+			return t.extendText(t.openText, e.Text), true
 		}
 		it := t.append(proto.Item{Kind: kind, Text: e.Text}, e.ParentToolUseID, ts)
 		t.openText = len(t.items) - 1
@@ -946,6 +980,57 @@ func (t *Timeline) Before(beforeSeq int64, limit int, subagents bool) (items []p
 	}
 	items = earlier[len(earlier)-min(len(earlier), max(0, limit)):]
 	return append([]proto.Item(nil), items...), len(items) < len(earlier)
+}
+
+// RenderedPage checks the result of a successful Zoes html_render call, never a
+// path mentioned in a message, proposed in the input or returned by another tool.
+func (t *Timeline) RenderedPage(path string) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return RenderedPage(t.items, path)
+}
+
+func RenderedPage(items []proto.Item, path string) bool {
+	return slices.ContainsFunc(items, func(it proto.Item) bool {
+		c := it.Call
+		if it.Kind != "tool" || c == nil || c.Status != "ok" || c.Output == nil {
+			return false
+		}
+		name := c.Name
+		if name == "" && c.Detail.Kind == "other" {
+			name = c.Detail.Name
+		}
+		switch name {
+		case "mcp__zoes__html_render", "zoes.html_render", "mcp__anywhere__html_render", "anywhere.html_render":
+			var result struct {
+				Path string `json:"path"`
+			}
+			return json.Unmarshal([]byte(*c.Output), &result) == nil && result.Path == path
+		}
+		return false
+	})
+}
+
+// imageDest is the destination of a Markdown image, ![alt](dest) or ![alt](<dest>).
+var imageDest = regexp.MustCompile(`!\[[^\]]*\]\((?:<([^>]+)>|((?:[^()\s]|\([^()\s]*\))+))`)
+
+// EmbedsImage says whether the agent's reply embeds the image at path, as ![alt](path) or ![alt](<path>).
+func (t *Timeline) EmbedsImage(path string) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return EmbedsImage(t.items, path)
+}
+
+func EmbedsImage(items []proto.Item, path string) bool {
+	return slices.ContainsFunc(items, func(it proto.Item) bool {
+		return it.Kind == "assistant" && slices.ContainsFunc(imageDest.FindAllStringSubmatch(it.Text, -1), func(m []string) bool {
+			dest := m[1] + m[2]
+			if decoded, err := url.PathUnescape(dest); err == nil {
+				dest = decoded
+			}
+			return dest == path
+		})
+	})
 }
 
 func clamp(out string) string {

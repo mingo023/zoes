@@ -284,7 +284,10 @@ PR = {number, title, url, state:"OPEN"|"CLOSED"|"MERGED", draft, base, head,
    //   folder's changes share, else M (explorer.rs folder_status); everything in an untracked folder is ?
    // mtime = unix ms here and in fs.read, as hostop.List
 
-→ {type:"fs.read", id, tree, path, max?:int}                    // max default 524288 for text
+→ {type:"fs.read", id, tree, path, max?:int, agentId?}          // max default 524288 for text
+   // With agentId, path must be absolute and match an image embedded as ![alt](path) in that session
+   //   or the exact .html/.htm path returned by a successful Zoes html_render call in that session.
+   //   This grants no access to sibling files. Other paths return outside_tree.
 ← {type:"fs.read", id, tree, path, kind:"text"|"image"|"binary"|"tooLarge"|"unreadable", size, mtime,
    text?, truncated?:bool, language?, mime?, data?}             // data = base64 image bytes (≤20 MB)
    // decided from stat first (preview.rs classify). text: the first max bytes, cut back to a whole character,
