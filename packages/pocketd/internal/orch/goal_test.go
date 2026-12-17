@@ -350,7 +350,7 @@ func TestAFailedHandOffGivesTheGoalBack(t *testing.T) {
 	}
 }
 
-func TestARunThatLeavesTheBranchAsItWasStalesNothing(t *testing.T) {
+func TestARunWithTheSameLineCountsStillStalesChecks(t *testing.T) {
 	g := openGoal(0, CriterionSpec{Text: "Works", Verify: true})
 	g, _ = onGoal(t, goalState(g), CmdGoalCheck, GoalPayload{Criterion: "c1", Check: Check{Status: CheckPassed, How: "t", Evidence: "ok", Revision: "a"}})
 	first := worker("t1", "w1", TaskCompleted, 1)
@@ -359,7 +359,40 @@ func TestARunThatLeavesTheBranchAsItWasStalesNothing(t *testing.T) {
 	st := goalState(g, first, again)
 	st.Now, st.Task = 9, &again
 	d, _ := decide(st, NewCommand("s", CmdDelegateSettle, "p", TaskPayload{TaskID: "t2", Status: TaskCompleted, Diff: proto.WorkDiff{Files: 2}}))
-	if len(d.Goals) != 0 {
-		t.Fatalf("an unchanged branch staled the goal: %+v", d.Goals)
+	if len(d.Goals) != 1 || d.Goals[0].EditedAt != 9 {
+		t.Fatalf("a run that may have rewritten lines left checks fresh: %+v", d.Goals)
+	}
+}
+
+func TestOnlyTheSessionThatStartedAWorkerSendsItBack(t *testing.T) {
+	g := openGoal(1, CriterionSpec{Text: "Works", Verify: true})
+	g, _ = onGoal(t, goalState(g), CmdGoalCheck, GoalPayload{Criterion: "c1", Check: Check{Status: CheckFailed, How: "t", Evidence: "no", Revision: "a"}})
+	other := worker("t1", "w1", TaskCompleted, 1)
+	other.ParentID = "someone_else"
+	st := goalState(g, other)
+	st.Task = &other
+	_, err := decide(st, NewCommand("r", CmdGoalRetry, "p", GoalPayload{GoalID: g.ID, TaskID: "t1", Criterion: "c1"}))
+	refusedWith(t, err, CodeForbidden)
+}
+
+func TestFailedHandOffsGiveTheGoalBackOneBotAtATime(t *testing.T) {
+	g := openGoal(0)
+	g.Owner = "bot_c"
+	g.History = []GoalEvent{{Text: "a→b", From: "bot_pm", To: "bot_b"}, {Text: "b→c", From: "bot_b", To: "bot_c"}}
+	settle := func(g Goal, bot string) Goal {
+		h := Delegation{TaskID: "h_" + bot, ChildID: "s_" + bot, ParentID: "p", BotID: bot, Status: TaskWorking, Isolation: IsolationHome, Goal: g.ID}
+		st := goalState(g, h)
+		st.Task = &h
+		d, err := decide(st, NewCommand("f"+bot, CmdDelegateFailed, "p", TaskPayload{TaskID: h.TaskID}))
+		if err != nil || len(d.Goals) != 1 {
+			t.Fatalf("failing %s: %+v, %v", bot, d.Goals, err)
+		}
+		return d.Goals[0]
+	}
+	if g = settle(g, "bot_c"); g.Owner != "bot_b" {
+		t.Fatalf("after c: owner %s", g.Owner)
+	}
+	if g = settle(g, "bot_b"); g.Owner != "bot_pm" {
+		t.Fatalf("after b: owner %s", g.Owner)
 	}
 }

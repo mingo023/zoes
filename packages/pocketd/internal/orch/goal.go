@@ -164,7 +164,7 @@ func goalCommand(st State, cmd Command, p GoalPayload, ids *idSeq) (Decision, er
 	case CmdGoalCheck:
 		err = goalCheck(&g, st, p)
 	case CmdGoalRetry:
-		d, err = goalRetry(&g, st, p)
+		d, err = goalRetry(&g, st, cmd, p)
 	case CmdGoalUpdate:
 		err = goalUpdate(&g, st, cmd, p)
 	default:
@@ -228,7 +228,7 @@ func goalCheck(g *Goal, st State, p GoalPayload) error {
 	return nil
 }
 
-func goalRetry(g *Goal, st State, p GoalPayload) (Decision, error) {
+func goalRetry(g *Goal, st State, cmd Command, p GoalPayload) (Decision, error) {
 	i := g.criterion(p.Criterion)
 	if i < 0 {
 		return Decision{}, refuse(CodeNotFound, "Unknown criterion "+p.Criterion)
@@ -251,6 +251,8 @@ func goalRetry(g *Goal, st State, p GoalPayload) (Decision, error) {
 		return Decision{}, refuse(CodeNotFound, "Task "+p.TaskID+" is no task of this goal")
 	case t.Home() || t.ChildID == "":
 		return Decision{}, refuse(CodeInvalid, "Only a worker's own result goes back to it")
+	case t.ParentID != cmd.Session:
+		return Decision{}, refuse(CodeForbidden, "Only the session that started this worker sends it back to work")
 	case t.Status != TaskCompleted:
 		return Decision{}, refuse(CodeConflict, "Task "+t.TaskID+" is "+t.Status+": only a completed worker's result goes back to it")
 	case slices.ContainsFunc(st.GoalTasks, func(x Delegation) bool { return x.ChildID == t.ChildID && x.CreatedAt > t.CreatedAt }):
@@ -375,33 +377,35 @@ func goalSettled(st State, t Delegation, status string, d *Decision) {
 
 func returned(st State, t Delegation, d *Decision) {
 	g := *st.Goal
-	if g.Owner != t.BotID || len(g.History) == 0 || g.History[len(g.History)-1].To != t.BotID {
+	if g.Owner != t.BotID {
 		return
 	}
-	from := g.History[len(g.History)-1].From
-	g.History = append(slices.Clone(g.History), GoalEvent{At: st.Now, Text: fmt.Sprintf("The hand-off to %s ended without it; back with %s", t.BotID, from)})
-	g.Owner, g.UpdatedAt = from, st.Now
-	d.Goals = append(d.Goals, g)
+	// The latest hand-off to this bot; a give-back carries no From/To, so a chain unwinds one bot at a time.
+	for _, e := range slices.Backward(g.History) {
+		if e.To == t.BotID {
+			g.History = append(slices.Clone(g.History), GoalEvent{At: st.Now, Text: fmt.Sprintf("The hand-off to %s ended without it; back with %s", t.BotID, e.From)})
+			g.Owner, g.UpdatedAt = e.From, st.Now
+			d.Goals = append(d.Goals, g)
+			resend(st, t, d)
+			return
+		}
+	}
 }
 
-// edited marks a goal's checks stale once a worker of it settles having changed its branch, and sends every task of
-// the goal again so each shows it.
+// edited marks a goal's checks stale once a worker of it settles with changes on its branch. Diff only counts lines,
+// so a run that rewrites already-changed lines looks the same; any such run counts as an edit.
 func edited(st State, t Delegation, d *Decision) {
 	if st.Goal.State != GoalOpen || t.Diff.Files == 0 {
 		return
 	}
-	// Diff is the branch's whole change, so a run of the same worker that leaves it as it was edited nothing.
-	for _, x := range slices.Backward(st.GoalTasks) {
-		if x.ChildID == t.ChildID && x.TaskID != t.TaskID && x.CreatedAt <= t.CreatedAt {
-			if x.Diff == t.Diff {
-				return
-			}
-			break
-		}
-	}
 	g := *st.Goal
 	g.EditedAt, g.UpdatedAt = st.Now, st.Now
 	d.Goals = append(d.Goals, g)
+	resend(st, t, d)
+}
+
+// resend sends the goal's other tasks again so each shows the goal as it now stands.
+func resend(st State, t Delegation, d *Decision) {
 	for _, x := range st.GoalTasks {
 		if x.TaskID != t.TaskID {
 			d.Delegations = append(d.Delegations, x)
