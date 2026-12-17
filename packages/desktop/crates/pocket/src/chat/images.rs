@@ -124,8 +124,8 @@ fn capped_width(source: &ImageSource, window: &mut Window, cx: &mut App) -> Opti
         _ => None,
     }?
     .ok()?;
-    let size = data.size(0);
-    Some(px(width_within(size.width.0 as f32, size.height.0 as f32, REPLY_IMAGE_MAX_H)))
+    let size = data.render_size(0);
+    Some(px(width_within(size.width.as_f32(), size.height.as_f32(), REPLY_IMAGE_MAX_H)))
 }
 
 /// How wide a `width`×`height` picture draws when it may be at most `max_h` tall.
