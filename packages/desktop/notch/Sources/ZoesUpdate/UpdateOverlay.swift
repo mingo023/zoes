@@ -18,6 +18,8 @@ final class UpdateOverlay: NSObject {
     private var armed: Handoff.Phase?
     private let renderer = DispatchQueue(label: "render", qos: .userInteractive)
     private var rendering = false
+    private var faded = false
+    private var drawn = false
 
     static func main() {
         let args = Array(CommandLine.arguments.dropFirst())
@@ -133,7 +135,11 @@ final class UpdateOverlay: NSObject {
             let drawn = scene_draw(scene, time, sinceReady, sweep)
             DispatchQueue.main.async {
                 self.rendering = false
-                if !drawn { self.apply(self.handoff.end()) }
+                guard drawn else { return self.apply(self.handoff.end()) }
+                if !self.drawn {
+                    self.drawn = true
+                    self.confirmCover()
+                }
             }
         }
     }
@@ -183,8 +189,8 @@ final class UpdateOverlay: NSObject {
                 panel.animator().alphaValue = 1
             } completionHandler: {
                 DispatchQueue.main.async {
-                    guard self.handoff.phase == .covering else { return }
-                    try? FileHandle.standardOutput.write(contentsOf: Data([1]))
+                    self.faded = true
+                    self.confirmCover()
                 }
             }
         case .finish:
@@ -203,8 +209,17 @@ final class UpdateOverlay: NSObject {
                 exit(0)
             }
         case .settleSwitch:
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { self.apply(self.handoff.otherAppActivated(settled: true)) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                guard !self.isZoes(NSWorkspace.shared.frontmostApplication) else { return }
+                self.apply(self.handoff.otherAppActivated(settled: true))
+            }
         }
+    }
+
+    /// Tells Zoes the cover is up, once it has faded in and drawn a frame.
+    private func confirmCover() {
+        guard faded, drawn, handoff.phase == .covering else { return }
+        try? FileHandle.standardOutput.write(contentsOf: Data([1]))
     }
 
     @objc private func presented(_ notification: Notification) {
@@ -213,8 +228,13 @@ final class UpdateOverlay: NSObject {
 
     @objc private func activated(_ notification: Notification) {
         let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
-        guard let app, app.processIdentifier != getpid() else { return }
-        if let id = app.bundleIdentifier, "\(id).update" == Bundle.main.bundleIdentifier { return }
+        guard let app, !isZoes(app) else { return }
         apply(handoff.otherAppActivated())
+    }
+
+    private func isZoes(_ app: NSRunningApplication?) -> Bool {
+        guard let app else { return false }
+        if app.processIdentifier == getpid() { return true }
+        return app.bundleIdentifier.map { "\($0).update" == Bundle.main.bundleIdentifier } ?? false
     }
 }
