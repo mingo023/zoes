@@ -242,3 +242,43 @@ func TestOneOffIsAboutWordsAskingForAnException(t *testing.T) {
 		}
 	}
 }
+
+// A worker's Project is the registered project at its path, none for an unregistered path; a Home run's is its bot's.
+func TestARunsProjectIsTheRegisteredProjectAtItsPathOrItsBotsForAHomeRun(t *testing.T) {
+	f := newStore(t)
+	b := f.bot(t, Bot{Name: "UI", Projects: []string{"p2", "p1"}})
+	for _, c := range []struct {
+		run  Run
+		want string
+	}{
+		{Run{BotID: b.ID, Kind: KindWorker, Project: "/p"}, "p1"},
+		{Run{BotID: b.ID, Kind: KindWorker, Project: "p1"}, "p1"},
+		{Run{BotID: b.ID, Kind: KindWorker, Project: "/elsewhere"}, ""},
+		{Run{BotID: b.ID, Kind: KindChat, Project: f.s.Dir(b.ID)}, "p2"},
+	} {
+		if got := f.s.ProjectOf(c.run); got != c.want {
+			t.Errorf("ProjectOf(%s %s) = %q, want %q", c.run.Kind, c.run.Project, got, c.want)
+		}
+	}
+}
+
+// A lesson that replaces a fact keeps that fact's Project when it names none, and is refused once the fact changed.
+func TestAReplacingLessonKeepsTheFactsProjectAndIsRefusedOnceTheFactChanged(t *testing.T) {
+	f := newStore(t)
+	b := f.bot(t, Bot{Name: "Dev", Projects: []string{"p1"}})
+	old := f.rememberIn(t, b.ID, "p1", "Indent with tabs", 1)
+	d := f.suggest(t, b.ID, MemoryDraft{Text: "Indent with two spaces", Quote: "always indent with two spaces", Replaces: old.ID}, 2)
+	if _, err := f.s.AcceptDraft(d.ID, nil, 3); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.recall(t, b.ID, "p1"); !slices.Equal(got, []string{"Indent with two spaces"}) {
+		t.Fatalf("p1 recalls %q", got)
+	}
+	stale := f.suggest(t, b.ID, MemoryDraft{Text: "Indent with four spaces", Quote: "always indent with four spaces", Replaces: old.ID}, 4)
+	if err := f.s.SetFact(b.ID, old.ID, FactSet{Text: "Indent with three spaces"}, 5); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.s.AcceptDraft(stale.ID, nil, 6); !errors.Is(err, ErrFactChanged) {
+		t.Fatalf("accept a stale lesson = %v", err)
+	}
+}

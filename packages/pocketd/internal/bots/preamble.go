@@ -180,7 +180,7 @@ func WritePreamble(state string, s *botstore.Store, run botstore.Run) (string, e
 	}
 	in := PreambleInput{Bot: bot, Run: run, Folder: folder, Soul: soul, Memory: memory, Groups: groups, Takers: taken}
 	if run.Kind == botstore.KindWorker {
-		if in.Recalled, err = s.Recall(bot.ID, run.Project); err != nil {
+		if in.Recalled, err = s.Recall(bot.ID, s.ProjectOf(run)); err != nil {
 			return "", err
 		}
 		if err := s.SetRecalled(run.ID, in.Recalled); err != nil {

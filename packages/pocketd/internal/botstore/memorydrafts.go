@@ -32,6 +32,8 @@ var (
 	ErrOneOff = errors.New("These words ask for an exception this once: there is no lesson to keep")
 	// ErrBadQuote refuses a lesson with no words of the owner's, or too many.
 	ErrBadQuote = fmt.Errorf("A lesson quotes the owner's words, at most %d characters", MaxQuote)
+	// ErrFactChanged refuses a lesson whose fact was edited since it was suggested.
+	ErrFactChanged = errors.New("The fact this lesson replaces changed since: dismiss it and ask again")
 	// ErrRemembered refuses a lesson the bot already keeps.
 	ErrRemembered = errors.New("This is already in memory")
 )
@@ -129,8 +131,14 @@ func acceptMemory(s *Store, tx *sql.Tx, bot string, body json.RawMessage, now in
 		} else if err != nil {
 			return DraftResult{}, nil, err
 		}
+		if before.Text != d.Previous {
+			return DraftResult{}, nil, ErrFactChanged
+		}
 		after := before
-		after.Text, after.Project, after.State, after.ChangedAt = text, d.Project, FactKept, now
+		after.Text, after.State, after.ChangedAt = text, FactKept, now
+		if d.Project != "" {
+			after.Project = d.Project
+		}
 		if err := record(tx, bot, before.ID, ChangeEdited, ActorOwner, &before, &after, now); err != nil {
 			return DraftResult{}, nil, err
 		}

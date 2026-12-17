@@ -164,6 +164,24 @@ func (s *Store) RecordRepo(runID, repo string) error {
 	})
 }
 
+// ProjectOf is the id of the Project run works in, as memory scopes it: run's Project names a registered project by
+// path (a worker) or id, and a Home run, whose Project is the bot's folder, is in the bot's first Project. A worker
+// in no registered project is in none.
+func (s *Store) ProjectOf(run Run) string {
+	var id string
+	if err := s.db.QueryRow(`SELECT id FROM projects WHERE id = ?1 OR path = ?1`, run.Project).Scan(&id); err == nil {
+		return id
+	}
+	if run.Kind == KindWorker {
+		return ""
+	}
+	bot, err := s.Bot(run.BotID)
+	if err != nil {
+		return ""
+	}
+	return bot.Project
+}
+
 // SetRecalled records the facts run runID's preamble quoted, in place of those it quoted before.
 func (s *Store) SetRecalled(runID string, facts []Fact) error {
 	raw, err := json.Marshal(facts)

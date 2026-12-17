@@ -46,7 +46,7 @@ func remember(_ context.Context, c *Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	project, err := runProject(run, a.Project)
+	project, err := runProject(s, run, a.Project)
 	if err != nil {
 		return nil, err
 	}
@@ -62,14 +62,14 @@ func remember(_ context.Context, c *Call) (any, error) {
 }
 
 // runProject is the Project a fact of run holds in: run's when scoped, "" for every Project.
-func runProject(run botstore.Run, scoped bool) (string, error) {
+func runProject(s *botstore.Store, run botstore.Run, scoped bool) (string, error) {
 	if !scoped {
 		return "", nil
 	}
-	if run.Project == "" {
-		return "", fail(orch.CodeInvalid, "This run has no Project: leave project out")
+	if p := s.ProjectOf(run); p != "" {
+		return p, nil
 	}
-	return run.Project, nil
+	return "", fail(orch.CodeInvalid, "This run has no Project: leave project out")
 }
 
 // ownerAsks is how many of the owner's latest messages a lesson's quote may come from.
@@ -93,14 +93,18 @@ func suggestMemory(_ context.Context, c *Call) (any, error) {
 	if timeline.HasCredential(a.Text) || timeline.HasCredential(a.Quote) {
 		return nil, fail(orch.CodeInvalid, "A lesson can't hold a password, token or key")
 	}
-	if !ownerSaid(c, a.Quote) {
+	said, ok := ownerSaid(c, a.Quote)
+	if !ok {
 		return nil, fail(orch.CodeInvalid, "The quote must be copied from one of your owner's latest messages")
 	}
-	project, err := runProject(run, a.Project)
+	if botstore.OneOff(said) {
+		return nil, fail(orch.CodeInvalid, botstore.ErrOneOff.Error())
+	}
+	s, err := botStore(c)
 	if err != nil {
 		return nil, err
 	}
-	s, err := botStore(c)
+	project, err := runProject(s, run, a.Project)
 	if err != nil {
 		return nil, err
 	}
@@ -121,14 +125,14 @@ func suggestMemory(_ context.Context, c *Call) (any, error) {
 var quoteWait = 2 * time.Second
 
 // ownerSaid is saidByOwner on the caller's chat, read again until quoteWait passes or the call ends.
-func ownerSaid(c *Call, quote string) bool {
+func ownerSaid(c *Call, quote string) (string, bool) {
 	deadline := time.Now().Add(quoteWait)
 	for {
-		if saidByOwner(c.Host.Items(c.Caller.ID), quote) {
-			return true
+		if said, ok := saidByOwner(c.Host.Items(c.Caller.ID), quote); ok {
+			return said, true
 		}
 		if time.Now().After(deadline) {
-			return false
+			return "", false
 		}
 		var done <-chan struct{}
 		if c.Context != nil {
@@ -136,19 +140,19 @@ func ownerSaid(c *Call, quote string) bool {
 		}
 		select {
 		case <-done:
-			return false
+			return "", false
 		case <-time.After(200 * time.Millisecond):
 		}
 	}
 }
 
-// saidByOwner says whether quote, spaces and case aside, is in one of the owner's latest messages in items: their own
+// saidByOwner is the owner's message that holds quote, spaces and case aside, among their latest in items: their own
 // turns, not a tool's output, a wake or another bot's hand-off.
-func saidByOwner(items []proto.Item, quote string) bool {
+func saidByOwner(items []proto.Item, quote string) (string, bool) {
 	norm := func(s string) string { return strings.ToLower(strings.Join(strings.Fields(s), " ")) }
 	q := norm(quote)
 	if q == "" {
-		return false
+		return "", false
 	}
 	seen := 0
 	for i := len(items) - 1; i >= 0 && seen < ownerAsks; i-- {
@@ -158,10 +162,10 @@ func saidByOwner(items []proto.Item, quote string) bool {
 		}
 		seen++
 		if strings.Contains(norm(it.Text), q) {
-			return true
+			return it.Text, true
 		}
 	}
-	return false
+	return "", false
 }
 
 // factSource is where a fact the bot saves in run comes from: its Home chat, a run of one of its wakes or a worker of
