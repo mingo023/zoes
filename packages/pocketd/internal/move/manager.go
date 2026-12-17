@@ -482,10 +482,7 @@ func (m *Manager) advance(ctx context.Context, j *job) error {
 		if thread {
 			// A thread's folder is new on dst, so the pack carries its whole history.
 			have = []string{}
-			if j.Thread && j.Placed != nil {
-				// A retried move finishes the folder it began.
-				project = j.Placed.Project
-			} else if project, err = freeFolder(dst, dst.Shared+"/sessions/"+baseName(j.Source.Project)); err != nil {
+			if project, err = freeFolder(dst, dst.Shared+"/sessions/"+baseName(j.Source.Project), "refs/anywhere/handoff/"+id); err != nil {
 				return err
 			}
 			targetBranch = branch
@@ -598,13 +595,14 @@ func isThread(src *Host, s Source) bool {
 	return err == nil && s.Project == sessions+"/"+baseName(s.Project)
 }
 
-func freeFolder(h *Host, base string) (string, error) {
+// freeFolder is the first of base, base-2, … that no folder or other move holds, so a retried move finishes the folder it began.
+func freeFolder(h *Host, base, carry string) (string, error) {
 	for n := 1; n < 100; n++ {
 		file := base
 		if n > 1 {
 			file = fmt.Sprintf("%s-%d", base, n)
 		}
-		if !exists(h, file) {
+		if ours(h, file, carry) || !exists(h, file) && !exists(h, file+".zoes-move") {
 			return file, nil
 		}
 	}

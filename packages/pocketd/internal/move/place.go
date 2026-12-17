@@ -197,12 +197,23 @@ func PlaceHere(h *Host, folder, bundle string, p Pack) (Placed, error) {
 	if !ValidPath(folder) || !ValidPath(bundle) {
 		return placed, errors.New("invalid folder path")
 	}
-	mark := folder + "/.git/zoes-move"
-	if b, err := h.read(mark); err != nil || string(b) != p.Carry {
-		entries, _ := h.list(folder)
+	if err := h.mkdir(path.Dir(folder)); err != nil {
+		return placed, err
+	}
+	if !ours(h, folder, p.Carry) {
+		if err := h.create(folder+".zoes-move", []byte(p.Carry)); err != nil {
+			return placed, errors.New("folder is already in use")
+		}
+	}
+	entries, err := h.list(folder)
+	if err != nil && exists(h, folder) {
+		return placed, err
+	}
+	if b, err := h.read(folder + "/.git/zoes-move"); err != nil || string(b) != p.Carry {
 		refs, err := h.git(folder, nil, "for-each-ref")
 		// A crash between init and the mark leaves only an empty repository.
 		if len(entries) > 1 || len(entries) == 1 && (entries[0].Name != ".git" || err != nil || refs != "") {
+			_ = h.remove(folder + ".zoes-move")
 			return placed, errors.New("folder is already in use")
 		}
 	}
@@ -212,16 +223,23 @@ func PlaceHere(h *Host, folder, bundle string, p Pack) (Placed, error) {
 	if _, err := h.git(folder, nil, "init", "-q"); err != nil {
 		return placed, err
 	}
-	if err := h.write(mark, []byte(p.Carry)); err != nil {
+	if err := h.write(folder+"/.git/zoes-move", []byte(p.Carry)); err != nil {
 		return placed, err
 	}
 	tip := p.Tip
 	if p.Wip != "" {
 		tip = p.Wip
 	}
+	// Tracking the previous snapshot's additions again lets the checkout remove the ones deleted at the source since.
+	if previous, err := h.git(folder, nil, "rev-parse", "-q", "--verify", "refs/worktree/zoes-move"); err == nil {
+		if _, err = h.git(folder, nil, "reset", "-q", "--hard", previous); err != nil {
+			return placed, err
+		}
+	}
 	for _, args := range [][]string{
 		{"fetch", "-q", bundle, "+" + p.Carry + ":" + p.Carry},
 		{"checkout", "-q", "-f", "-B", p.Branch, p.Tip},
+		{"update-ref", "refs/worktree/zoes-move", tip},
 		{"reset", "-q", "--hard", tip},
 		{"reset", "-q", p.Tip},
 		{"update-ref", "-d", p.Carry},
@@ -234,8 +252,19 @@ func PlaceHere(h *Host, folder, bundle string, p Pack) (Placed, error) {
 	if err == nil {
 		placed.Path, placed.Project = resolved, resolved
 		_ = h.remove(bundle)
+		_ = h.remove(folder + ".zoes-move")
 	}
 	return placed, err
+}
+
+// ours says whether the move whose pack is carry already claimed or marked folder.
+func ours(h *Host, folder, carry string) bool {
+	for _, f := range []string{folder + ".zoes-move", folder + "/.git/zoes-move"} {
+		if b, err := h.read(f); err == nil && string(b) == carry {
+			return true
+		}
+	}
+	return false
 }
 func Undo(h *Host, p Placed) {
 	if p.Path != "" {
