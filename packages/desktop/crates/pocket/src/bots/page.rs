@@ -365,8 +365,9 @@ impl Desktop {
                 *slider = Default::default();
             }
         }
+        // Until its Home renews after a harness switch, the live chat still runs the old harness.
         if self.agents.settings_offered()
-            && let Some(chat) = self.live_chat(bot)
+            && let Some(chat) = self.live_chat(bot).filter(|c| self.agents.get(c).is_some_and(|a| a.provider == agent))
         {
             let model = patch.model.as_deref().unwrap_or_default();
             let target = patch.model.as_deref().unwrap_or(&current);

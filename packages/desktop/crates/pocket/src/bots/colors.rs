@@ -6,13 +6,26 @@ pub(crate) const CARD: Token = Token::new(0xffffffff, 0x1b1b1bff);
 pub(crate) const BOT_BUBBLE: Token = CARD;
 pub(crate) const BOT_INK: Token = Token::new(0x111113ff, 0xf5f5f5ff);
 
+/// An owner bubble's fill and ink in the colour of the bot's look, legible at 4.5:1, or 7:1 when macOS is set to
+/// increase contrast.
 pub(crate) fn owner_colors(avatar: &str) -> (Token, Token) {
+    #[cfg(target_os = "macos")]
+    let high = objc2_app_kit::NSWorkspace::sharedWorkspace().accessibilityDisplayShouldIncreaseContrast();
+    #[cfg(not(target_os = "macos"))]
+    let high = false;
+    owner_colors_at(avatar, if high { 7. } else { 4.5 })
+}
+
+pub(crate) fn owner_colors_at(avatar: &str, min: f32) -> (Token, Token) {
     let fill = (ui::Look::decode(avatar).body.hex() << 8) | 0xff;
     let (black, white) = (0x000000ff, 0xffffffff);
     let ink = if theme::contrast::ratio(black, fill) >= theme::contrast::ratio(white, fill) { black } else { white };
     let mut dark = fill;
-    while theme::contrast::ratio(white, dark) < 4.5 {
+    while theme::contrast::ratio(white, dark) < min {
         dark = theme::contrast::over(0x00000008, dark);
+    }
+    if theme::contrast::ratio(ink, fill) < min {
+        return (Token::fixed(dark), Token::fixed(white));
     }
     (Token::new(fill, dark), Token::new(ink, white))
 }

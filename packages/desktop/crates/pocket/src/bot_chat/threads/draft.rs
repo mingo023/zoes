@@ -54,8 +54,7 @@ impl Desktop {
         let held = HeldQuote { id: quotes::next_id(&[]), quote };
         let d = self.thread_draft(task, window, cx);
         if let Some((_, old)) = &d.reply {
-            let words = d.input.read(cx).value().replace(&quotes::marker(old.id), "").trim_end().to_owned();
-            d.input.update(cx, |s, cx| s.set_value(words, window, cx));
+            quotes::drop_quote(&d.input, old, window, cx);
         }
         quotes::type_quote(&d.input, quotes::token(&held), "", window, cx);
         d.input.update(cx, |s, cx| {

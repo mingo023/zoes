@@ -17,6 +17,14 @@ const CapBotsV2 = "bots.v2"
 // {kind: notice, text: "Bot created", created: true}, never as the owner's message.
 const BotKickoff = "Zoes: you were just created. Start your first-run setup."
 
+// briefSays ends the first line of a brief, after the name of the bot that wrote it.
+const briefSays = " made you and says:"
+
+// BotBrief is what bot maker tells a bot it made to do on its first turn, as its kickoff carries it.
+func BotBrief(maker, message string) string {
+	return maker + briefSays + "\n" + message
+}
+
 // KickoffPrompt is a bot's kickoff turn: BotKickoff, then the brief of the bot that made it, when one did.
 func KickoffPrompt(brief string) string {
 	if strings.TrimSpace(brief) == "" {
@@ -25,9 +33,15 @@ func KickoffPrompt(brief string) string {
 	return BotKickoff + "\n\n" + brief
 }
 
-// IsBotKickoff says whether a user message is a kickoff turn, with or without a brief.
+// IsBotKickoff says whether a user message is a kickoff turn: BotKickoff alone, or followed by a BotBrief.
 func IsBotKickoff(text string) bool {
-	return strings.HasPrefix(strings.TrimSpace(text), BotKickoff)
+	text = strings.TrimSpace(text)
+	if text == BotKickoff {
+		return true
+	}
+	brief, ok := strings.CutPrefix(text, BotKickoff+"\n\n")
+	head, _, ok2 := strings.Cut(brief, "\n")
+	return ok && ok2 && strings.HasSuffix(head, briefSays)
 }
 
 // Where a bot's kickoff stands, BotInfo.Kickoff.

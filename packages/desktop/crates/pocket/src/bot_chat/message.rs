@@ -211,7 +211,6 @@ impl Desktop {
         Ctx { bots, repo, follow, copied: self.bot_screens.chat.copied_key() }
     }
 
-    /// A bot of the roster, by id: its name and look.
     /// "Messaged <bot> 10:43 AM": a bot this one made, folded; open, the first message it sent it.
     fn bot_messaged(&mut self, id: &str, at: i64, bot_id: &str, name: &str, text: &str, cx: &mut Context<Self>) -> Div {
         let (name, look) = self.bot_face(bot_id).unwrap_or_else(|| (name.to_string(), Look::decode("")));
@@ -264,6 +263,7 @@ impl Desktop {
         column(div().flex().flex_col().child(line).children(message))
     }
 
+    /// A bot of the roster, by id: its name and look.
     pub(super) fn bot_face(&self, id: &str) -> Option<(String, Look)> {
         self.agents.bots.bot(id).map(|b| (b.name.clone(), Look::decode(&b.avatar)))
     }
@@ -541,7 +541,7 @@ impl Desktop {
 
 #[cfg(test)]
 mod tests {
-    use super::{owner_colors, send_shift};
+    use super::{owner_colors_at, send_shift};
 
     #[test]
     fn sending_moves_only_the_room_not_freed_by_the_composer() {
@@ -554,12 +554,15 @@ mod tests {
     #[test]
     fn owner_messages_match_the_bot_and_keep_text_legible() {
         for body in ui::Body::ALL.into_iter().chain([ui::Body::Ink, ui::Body::Sky, ui::Body::Moss]) {
-            let (fill, ink) = owner_colors(&ui::Look { body, ..Default::default() }.encode());
+            let avatar = ui::Look { body, ..Default::default() }.encode();
+            let (fill, ink) = owner_colors_at(&avatar, 4.5);
             assert_eq!(fill.pick(false), (body.hex() << 8) | 0xff);
             assert_eq!(ink.pick(true), 0xffffffff);
-            for dark in [false, true] {
-                assert!(matches!(ink.pick(dark), 0x000000ff | 0xffffffff));
-                assert!(theme::contrast::ratio(ink.pick(dark), fill.pick(dark)) >= 4.5);
+            for (min, (fill, ink)) in [(4.5, (fill, ink)), (7., owner_colors_at(&avatar, 7.))] {
+                for dark in [false, true] {
+                    assert!(matches!(ink.pick(dark), 0x000000ff | 0xffffffff));
+                    assert!(theme::contrast::ratio(ink.pick(dark), fill.pick(dark)) >= min);
+                }
             }
         }
     }

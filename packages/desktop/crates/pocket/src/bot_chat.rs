@@ -702,8 +702,7 @@ impl Desktop {
         let chat = &mut self.bot_screens.chat;
         // One reply at a time: a new one takes the old one's token out, and goes where the cursor is, as a quote does.
         if let Some(old) = &chat.held {
-            let words = chat.input.read(cx).value().replace(&quotes::marker(old.id), "").trim_end().to_string();
-            chat.input.update(cx, |s, cx| s.set_value(words, window, cx));
+            quotes::drop_quote(&chat.input, old, window, cx);
         }
         quotes::type_quote(&chat.input, quotes::token(&held), "", window, cx);
         chat.input.update(cx, |s, cx| s.replace_text_in_range(None, " ", window, cx));

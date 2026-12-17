@@ -156,6 +156,13 @@ pub struct Call {
     pub detail: Detail,
 }
 
+impl Call {
+    /// Whether the call has yet to return.
+    pub fn is_running(&self) -> bool {
+        self.status == "running"
+    }
+}
+
 #[derive(Deserialize, Default, Clone, Debug, PartialEq)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Usage {

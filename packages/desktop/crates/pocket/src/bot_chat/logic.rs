@@ -35,7 +35,7 @@ impl Activity {
             self.started = Some(std::time::Instant::now());
             let mut choices = LABELS.iter().copied().filter(|s| *s != self.fallback);
             let index = RandomState::new().hash_one(()) as usize % choices.clone().count();
-            self.fallback = choices.nth(index).unwrap();
+            self.fallback = choices.nth(index).unwrap_or(LABELS[0]);
         }
         let turn = items
             .iter()
@@ -43,14 +43,14 @@ impl Activity {
             .filter(|i| i.parent_tool_use_id.as_deref().is_none_or(str::is_empty))
             .take_while(|i| !matches!(i.kind.as_str(), "result" | "chat_break"));
         let task = turn.clone().find(|i| i.kind == "tasks").and_then(|i| i.items.iter().find(|t| t.status == "in_progress"));
-        let tool = turn.filter_map(|i| i.call.as_ref()).find(|c| c.status == "running");
+        let tool = turn.filter_map(|i| i.call.as_ref()).find(|c| c.is_running());
         self.progress = if let Some(task) = task {
             task.text.clone()
         } else if let Some(call) = tool {
             match call.detail.kind.as_str() {
                 "read" => "Reading a file…",
                 "edit" | "write" => "Updating files…",
-                "shell" => "Running a command…",
+                "shell" => "Using the terminal…",
                 "search" | "glob" | "grep" => "Searching…",
                 "task" => "Working with a subagent…",
                 _ => "Using a tool…",

@@ -5,7 +5,7 @@ use gpui_kit::*;
 use html5ever::tendril::TendrilSink;
 use markup5ever_rcdom::{NodeData, RcDom};
 use std::io::Read;
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 use ureq::config::{Config, IpFamily};
 use ureq::unversioned::resolver::{DefaultResolver, ResolvedSocketAddrs, Resolver};
@@ -128,7 +128,7 @@ impl Asset for PageTitle {
     type Output = Option<String>;
 
     fn load(url: String, _: &mut App) -> impl Future<Output = Self::Output> + Send + 'static {
-        async move { page_title(&url) }
+        futures::future::lazy(move |_| page_title(&url))
     }
 }
 
@@ -163,7 +163,7 @@ impl Asset for Favicon {
     type Output = Option<Arc<RenderImage>>;
 
     fn load(domain: String, _: &mut App) -> impl Future<Output = Self::Output> + Send + 'static {
-        async move { favicon(&domain) }
+        futures::future::lazy(move |_| favicon(&domain))
     }
 }
 
@@ -173,6 +173,9 @@ struct PublicSites;
 
 impl Resolver for PublicSites {
     fn resolve(&self, uri: &ureq::http::Uri, config: &Config, timeout: NextTimeout) -> Result<ResolvedSocketAddrs, ureq::Error> {
+        if uri.port_u16().is_some_and(|port| port != 443) {
+            return Err(ureq::Error::HostNotFound);
+        }
         let addresses = DefaultResolver::default().resolve(uri, config, timeout)?;
         for address in addresses.iter() {
             let std::net::IpAddr::V4(ip) = address.ip() else { return Err(ureq::Error::HostNotFound) };
@@ -189,9 +192,14 @@ impl Resolver for PublicSites {
     }
 }
 
-fn client() -> ureq::Agent {
-    let config = Config::builder().proxy(None).ip_family(IpFamily::Ipv4Only).max_redirects(0).timeout_global(Some(Duration::from_secs(4))).build();
-    ureq::Agent::with_parts(config, DefaultConnector::default(), PublicSites)
+// Every redirect hop connects through PublicSites too, and https_only keeps them all on https.
+fn client() -> &'static ureq::Agent {
+    static AGENT: LazyLock<ureq::Agent> = LazyLock::new(|| {
+        let config =
+            Config::builder().proxy(None).ip_family(IpFamily::Ipv4Only).https_only(true).max_redirects(3).timeout_global(Some(Duration::from_secs(4))).build();
+        ureq::Agent::with_parts(config, DefaultConnector::default(), PublicSites)
+    });
+    &AGENT
 }
 
 fn favicon(domain: &str) -> Option<Arc<RenderImage>> {

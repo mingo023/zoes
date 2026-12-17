@@ -1,4 +1,4 @@
-//! The bot settings sheet: look, name, job, projects, harness, workers, computer, how new work starts, the folders it
+//! The bot settings sheet: look, name, job, harness, workers, computer, how new work starts, the folders it
 //! keeps to, its instructions, Pin to top and the commands it runs without asking, saved together by Save.
 
 pub(crate) mod draft;
@@ -569,9 +569,8 @@ impl Desktop {
         self.bot_screens.settings.update(cx, |f, cx| f.reset(&bot, bots, choices, window, cx));
     }
 
-    /// What a bot may be set to here: the computers, their projects and the harnesses.
+    /// What a bot may be set to here: the computers and the harnesses.
     pub(crate) fn bot_choices(&self) -> Choices {
-        let projects = self.store.projects.iter().filter(|key| hosts::split(key).0.is_none()).cloned().collect();
         Choices {
             computers: self.bot_computers(),
             remote: self
@@ -582,7 +581,6 @@ impl Desktop {
                     (host.clone(), agents::providers::IDS.into_iter().filter_map(|id| list.iter().find(|p| p.id == id).map(|p| Harness::of(id, p))).collect())
                 })
                 .collect(),
-            projects,
             harnesses: agents::providers::IDS.into_iter().map(|id| Harness::of(id, self.agents.provider_info(id))).collect(),
         }
     }

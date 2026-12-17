@@ -10,12 +10,10 @@ pub(crate) fn new_work_label(wire: &str) -> &'static str {
     NEW_WORK.iter().find(|(w, ..)| *w == wire).map_or(NEW_WORK[1].1, |(_, l, _)| l)
 }
 
-/// What a bot may be set to: the computers, this computer's projects (pocketd takes no other, wherever the bot runs), and
-/// the harnesses.
+/// What a bot may be set to: the computers and the harnesses.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct Choices {
     pub(crate) computers: Vec<Choice>,
-    pub(crate) projects: Vec<String>,
     pub(crate) harnesses: Vec<Harness>,
     pub(crate) remote: std::collections::HashMap<String, Vec<Harness>>,
 }
@@ -106,7 +104,6 @@ mod tests {
             computers: vec![Choice { computer: Computer { id: "remote".into(), name: "Build".into() }, state: Some("Asleep") }],
             remote: [("remote".into(), vec![remote])].into(),
             harnesses: vec![local],
-            ..Default::default()
         };
         assert!(choices.available("remote").is_empty());
         choices.computers[0].state = Some("Online");

@@ -48,3 +48,19 @@ func TestTheHandOffCodesAreTheWireStrings(t *testing.T) {
 		t.Fatalf("codes = %q %q %q", CodeNotAMember, CodeChainTooDeep, CodeChainLoop)
 	}
 }
+
+// A kickoff is BotKickoff alone or with a brief; an owner's message that only starts with it is the owner's.
+func TestOnlyAKickoffOrAKickoffWithABriefIsAKickoff(t *testing.T) {
+	for text, want := range map[string]bool{
+		KickoffPrompt(""):                           true,
+		KickoffPrompt(BotBrief("PM", "Say hi.")):    true,
+		BotKickoff + " Also, what's up?":            false,
+		BotKickoff + "\n\nWhat did you just do?":    false,
+		BotKickoff + "\n\nPM made you and says:":    false,
+		"Hi. " + KickoffPrompt(BotBrief("PM", "x")): false,
+	} {
+		if got := IsBotKickoff(text); got != want {
+			t.Errorf("IsBotKickoff(%q) = %v, want %v", text, got, want)
+		}
+	}
+}

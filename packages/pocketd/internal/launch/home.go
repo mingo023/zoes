@@ -65,7 +65,7 @@ func (l *Launcher) openHome(b botstore.Bot, group string, start func(proto.Launc
 		return HomeChat{AgentID: a.ID, TerminalID: b.Terminal}, nil
 	}
 	spec := HomeSpec(b, l.BotFolder(b), group)
-	kicks := proto.IsBotKickoff(spec.Prompt)
+	kicks := spec.Prompt == proto.KickoffPrompt(b.Brief)
 	if kicks {
 		if err := l.Bots.Store.SetKickoff(b.ID, botstore.KickoffStarting, ""); err != nil {
 			return HomeChat{}, err

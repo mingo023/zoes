@@ -84,7 +84,7 @@ impl Desktop {
         let mut wrap = div().relative().child(button);
         if active {
             let choices: Vec<_> = if project {
-                self.bot_choices().projects.into_iter().map(|path| (path.clone(), path, String::new())).collect()
+                self.store.projects.iter().filter(|key| hosts::split(key).0.is_none()).map(|path| (path.clone(), path.clone(), String::new())).collect()
             } else {
                 self.agents.bots.bots.iter().map(|b| (b.id.clone(), b.name.clone(), b.project.clone())).collect()
             };

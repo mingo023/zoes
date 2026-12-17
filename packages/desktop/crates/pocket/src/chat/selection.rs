@@ -11,6 +11,10 @@ use theme::*;
 pub(crate) struct Select {
     offer: Option<Offer>,
     drag_from: Point<Pixels>,
+    /// The chat a selection was last made in, for Add to chat with no pill showing.
+    selected_in: Option<String>,
+    /// The link whose menu the current press shut, so pressing that link again leaves it shut.
+    shut: Option<String>,
 }
 
 pub(crate) enum SelectEvent {
@@ -52,6 +56,7 @@ impl Select {
         if self.menu_open() {
             return;
         }
+        self.selected_in = Some(agent.clone());
         let text = TextSelection::selected_text(window, cx).trim().to_string();
         let shown = self.offer.is_some();
         self.offer = (!text.is_empty() && writable).then(|| Offer { agent, at: pill_at(self.drag_from, up), text, kind: Kind::Pill });
@@ -97,6 +102,7 @@ impl Select {
             .flex()
             .flex_col()
             .capture_any_mouse_down(cx.listener(|this, ev: &MouseDownEvent, _, _| {
+                this.shut = None;
                 if ev.button == MouseButton::Left {
                     this.pressed(ev.position);
                 }
@@ -112,11 +118,7 @@ impl Select {
             // On release, so a link under the pointer, whose handler stops the event, opens its own menu instead.
             .on_mouse_up(
                 MouseButton::Right,
-                cx.listener(move |_, ev: &MouseUpEvent, window, cx| {
-                    if !TextSelection::selected_text(window, cx).trim().is_empty() {
-                        cx.emit(SelectEvent::Menu { agent: right.clone(), at: ev.position });
-                    }
-                }),
+                cx.listener(move |_, ev: &MouseUpEvent, _, cx| cx.emit(SelectEvent::Menu { agent: right.clone(), at: ev.position })),
             )
             .on_scroll(cx.listener(|this, _: &ScrollEvent, _, cx| this.scrolled(cx)))
             .child(transcript)
@@ -125,7 +127,10 @@ impl Select {
     pub(crate) fn view(&self, shown: &str, writable: bool, sidechat: bool, cx: &mut Context<Self>) -> Option<AnyElement> {
         let offer = self.offer.as_ref().filter(|o| o.agent == shown)?;
         let close = cx.listener(|this, _: &MouseDownEvent, _, cx| {
-            this.offer = None;
+            this.shut = this.offer.take().and_then(|o| match o.kind {
+                Kind::Menu { link } => link.map(|l| l.url),
+                Kind::Pill => None,
+            });
             cx.notify();
         });
         let el = match &offer.kind {
@@ -278,6 +283,9 @@ impl Desktop {
     }
 
     pub(crate) fn bot_link_menu(&mut self, target: &str, url: &str, label: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if self.chats.select.update(cx, |s, _| s.shut.take()).as_deref() == Some(url) {
+            return;
+        }
         self.close_menus(cx);
         self.bot_screens.chat.menu = None;
         let link = Link { url: url.into(), other_browser: None };
@@ -288,7 +296,8 @@ impl Desktop {
     }
 
     pub(crate) fn add_bot_selection(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(target) = self.chats.select.read(cx).offer.as_ref().map(|o| o.agent.clone()) else { return };
+        let select = self.chats.select.read(cx);
+        let Some(target) = select.offer.as_ref().map(|o| o.agent.clone()).or_else(|| select.selected_in.clone()) else { return };
         let text = TextSelection::selected_text(window, cx);
         self.quote_in_bot(&target, &text, window, cx);
     }
@@ -322,6 +331,8 @@ impl Desktop {
             SelectEvent::Quote { agent, text } if self.screen == Screen::Bots => self.quote_in_bot(agent, text, window, cx),
             SelectEvent::Quote { agent, text } => self.quote_in_chat(agent, text, window, cx),
             SelectEvent::Side { agent, text } => self.ask_in_sidechat(agent, text, window, cx),
+            // A bot chat's links and messages open their own menus on the same release.
+            SelectEvent::Menu { .. } if self.screen == Screen::Bots && TextSelection::selected_text(window, cx).trim().is_empty() => {}
             SelectEvent::Menu { agent, at } => self.offer_menu(agent.clone(), *at, None, window, cx),
         }
     }

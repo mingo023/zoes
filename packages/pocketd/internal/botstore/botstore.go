@@ -421,6 +421,23 @@ func nameTaken(q querier, host, name, except string) (bool, error) {
 // CreateBot makes bot b with its folder: SOUL.md holding soul, an empty MEMORY.md, memory/ and skills/
 // holding skills. It gets its id, position and creation time; a new bot asks before acting unless b says.
 func (s *Store) CreateBot(b Bot, soul []byte, skills map[string][]byte, now int64) (Bot, error) {
+	return s.createBot(b, soul, skills, true, now)
+}
+
+// CreateBotFromBot is CreateBot for a bot another bot made: soul and skills are checked as a bot draft's, each skill
+// goes to skills/<name>/SKILL.md, and none is approved until the owner approves it.
+func (s *Store) CreateBotFromBot(b Bot, soul string, skills []SkillDraft, now int64) (Bot, error) {
+	if err := (BotDraft{Name: b.Name, Soul: soul, Skills: skills}).check(); err != nil {
+		return Bot{}, err
+	}
+	files := make(map[string][]byte, len(skills))
+	for _, sk := range skills {
+		files[sk.Name+"/SKILL.md"] = []byte(sk.Body)
+	}
+	return s.createBot(b, []byte(soul), files, false, now)
+}
+
+func (s *Store) createBot(b Bot, soul []byte, skills map[string][]byte, approveSkills bool, now int64) (Bot, error) {
 	err := s.change(func() error {
 		var err error
 		if b, err = prepareBot(b, now); err != nil {
@@ -437,6 +454,9 @@ func (s *Store) CreateBot(b Bot, soul []byte, skills map[string][]byte, now int6
 		if err := s.inTx(func(tx *sql.Tx) error {
 			if err := insertBot(tx, &b); err != nil {
 				return err
+			}
+			if !approveSkills {
+				return nil
 			}
 			return approveSeeded(tx, b.ID, skills, now)
 		}); err != nil {
