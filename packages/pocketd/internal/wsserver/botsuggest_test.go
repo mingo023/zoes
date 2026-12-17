@@ -22,13 +22,18 @@ var reviewer = botstore.Bot{ID: "bot_a", Reviews: true}
 func anyWorker(string) bool { return true }
 
 // A worker that failed, with nothing but the local orchestrator to go on, is a suggestion that names the failure and
-// links to the worker's log and session; one whose run is in no project of the bot's is none.
+// links to the worker's log and session; one whose run is in no project of the bot's is none, and one that never
+// started a session still is.
 func TestAFailedWorkerInTheBotsProjectsIsASuggestionThatLinksToItsLog(t *testing.T) {
 	got := suggestions(activityInput{Bot: reviewer, Workers: []orch.Delegation{
 		{TaskID: "w1", ParentID: "home", ChildID: "s1", Title: "Fix the login", Status: orch.TaskFailed, Error: "go test ./... exited 1", CreatedAt: 1, SettledAt: 5},
 		{TaskID: "w2", ParentID: "other", ChildID: "s2", Title: "Elsewhere", Status: orch.TaskFailed, CreatedAt: 2, SettledAt: 6},
+		{TaskID: "w3", ParentID: "third", Title: "Never started", Status: orch.TaskFailed, Error: "The session couldn't start", CreatedAt: 3, SettledAt: 4},
 	}}, nil, func(agent string) bool { return agent == "s1" }, nil)
-	want := []proto.Suggestion{{ID: "worker:w1", At: 5, Title: "Worker failed: Fix the login", Why: "go test ./... exited 1", AgentID: "s1", TaskID: "w1"}}
+	want := []proto.Suggestion{
+		{ID: "worker:w1", At: 5, Title: "Worker failed: Fix the login", Why: "go test ./... exited 1", AgentID: "s1", TaskID: "w1"},
+		{ID: "worker:w3", At: 4, Title: "Worker failed: Never started", Why: "The session couldn't start", TaskID: "w3"},
+	}
 	if !slices.Equal(got, want) {
 		t.Fatalf("suggestions = %+v, want %+v", got, want)
 	}

@@ -12,7 +12,8 @@ import (
 
 // suggestions is what a review of the bot's work finds worth a next step, newest first: the last worker of each of its
 // threads, the last run of each of its wakes and each open ticket it filed, when that failed. Only failures in projects
-// (paths of the bot's Projects) count, a worker's by workerIn of its session. A paused bot, or one the owner hasn't
+// (paths of the bot's Projects) count, a worker's by workerIn of its session; one that failed before its session
+// started has none and touched nothing, so it counts. A paused bot, or one the owner hasn't
 // let review, finds nothing.
 func suggestions(in activityInput, projects []string, workerIn func(agent string) bool, dismissed map[string]bool) []proto.Suggestion {
 	if !in.Bot.Reviews || in.Bot.Paused {
@@ -26,7 +27,7 @@ func suggestions(in activityInput, projects []string, workerIn func(agent string
 			continue
 		}
 		threads[t.ParentID] = true
-		if t.Status == orch.TaskFailed && workerIn(t.ChildID) {
+		if t.Status == orch.TaskFailed && (t.ChildID == "" || workerIn(t.ChildID)) {
 			out = append(out, proto.Suggestion{ID: "worker:" + t.TaskID, At: cmp.Or(t.SettledAt, t.CreatedAt), Title: "Worker failed: " + automation.Plain(t.Title, 120),
 				Why: automation.Plain(t.Error, 200), AgentID: t.ChildID, TaskID: t.TaskID})
 		}

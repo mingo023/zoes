@@ -160,6 +160,9 @@ func (c *conn) readActivity(id string) ([]proto.ActivityEntry, []proto.Suggestio
 
 // review is suggestions for in's bot, less those the owner dismissed. A worker's project is its run's.
 func (c *conn) review(in activityInput) []proto.Suggestion {
+	if !in.Bot.Reviews || in.Bot.Paused {
+		return nil
+	}
 	dismissed, err := c.s.Bots.DismissedSuggestions(in.Bot.ID)
 	if err != nil {
 		log.Printf("bots: reading the dismissed suggestions of %s: %v", in.Bot.ID, err)
