@@ -56,7 +56,7 @@ impl Status {
         match self {
             Self::Needs => "Needs you",
             Self::Waiting => "Queued",
-            Self::Running => "Running",
+            Self::Running => "Working",
             Self::Review => "Review",
             Self::Done => "Done",
             Self::Stopped => "Stopped",
@@ -539,7 +539,7 @@ impl Desktop {
             messages.push(div().text_size(px(13.)).text_color(TEXT_2).child(super::workers::tag(d).0));
         }
         let waiting = match (d.status.as_str(), d.queued_for.as_str()) {
-            ("queued", "start") => Some("Waiting for Start"),
+            ("queued", "start") => Some("Starts when you press Start"),
             ("queued", "slot") => Some("Work starts when a worker is free."),
             ("queued" | "starting", _) => Some("The worker hasn't started yet."),
             _ => None,

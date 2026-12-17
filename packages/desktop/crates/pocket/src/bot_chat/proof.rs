@@ -309,7 +309,7 @@ pub(super) fn proof_status(p: &Proof) -> Div {
         "checksRunning" => format!("{} pending · {passed}", checks.pending),
         "changesRequested" => "Changes requested".into(),
         "reviewRequired" => "Review required".into(),
-        "blocked" => "Blocked by branch protection".into(),
+        "blocked" => "Branch protection prevents merging".into(),
         "done" => "Pull request closed".into(),
         _ => "Merge status unavailable · Refresh".into(),
     };

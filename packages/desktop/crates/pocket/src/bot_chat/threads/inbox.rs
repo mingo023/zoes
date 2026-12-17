@@ -66,7 +66,7 @@ impl Desktop {
             let mut card = div().w_full().bg(CARD).rounded(px(14.)).border_1().border_color(HAIRLINE).overflow_hidden();
             for (j, (status, bot, d)) in group.iter().enumerate() {
                 let detail = if d.queued_for == "start" {
-                    "Waiting for Start"
+                    "Starts when you press Start"
                 } else if d.ask.is_some() {
                     "Permission requested"
                 } else {

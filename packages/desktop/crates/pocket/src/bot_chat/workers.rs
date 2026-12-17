@@ -26,7 +26,7 @@ pub(crate) fn tag(d: &Delegation) -> (&'static str, Token, Token) {
     match d.phase() {
         Phase::Starting if d.status == "queued" => ("Queued", TEXT_2, FILL_3),
         Phase::Starting => ("Starting", TEXT_2, FILL_3),
-        Phase::Working => ("Running", WORKING, WORKING_BG),
+        Phase::Working => ("Working", WORKING, WORKING_BG),
         Phase::Asking => ("Needs you", WAITING_TEXT, WAITING_BG),
         Phase::Done => ("Done", SUCCESS_TEXT, SUCCESS_BG),
         Phase::Failed => ("Failed", FAILED_TEXT, FAILED_BG),
@@ -127,7 +127,7 @@ impl Desktop {
                 Some(Under::Ask) => "Permission requested".into(),
                 Some(Under::Question) => d.question.clone(),
                 Some(Under::Steps) if !d.summary.trim().is_empty() => d.summary.replace("**", "").replace('`', ""),
-                _ if d.queued_for == "start" => "Waiting for Start".into(),
+                _ if d.queued_for == "start" => "Starts when you press Start".into(),
                 _ => line(d, activity, crate::util::now_ms()),
             };
             div()

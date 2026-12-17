@@ -35,6 +35,9 @@
 // answered at once, and the turn says "echo: <text>" after its step and
 // answers the steer as it ends.
 //
+// A prompt that carries the previous chat history after a harness switch is
+// read as its "Current user message:" alone.
+//
 // With $HOME/.acp-fake/start it never opens a session: "exit <message>" has
 // it say message and exit 1, "refuse <message>" refuse session/new with it.
 //
@@ -433,6 +436,9 @@ func (a *agent) turn(id json.RawMessage, text string, stop chan struct{}, t *ste
 		a.mu.Lock()
 		a.session.Carried = append(a.session.Carried, carried...)
 		a.mu.Unlock()
+		text = rest
+	}
+	if _, rest, ok := strings.Cut(text, "\n\nCurrent user message:\n"); ok && strings.HasPrefix(text, "Previous chat history follows.") {
 		text = rest
 	}
 	note("prompt: %s", text)
