@@ -42,7 +42,7 @@ impl ComposerState {
             Shown::Plain(access) => return access_pill(&access),
             Shown::Pick(access) => access,
         };
-        let open = self.draft.menu == Some(Menu::Access);
+        let open = self.menu_open(agent, Menu::Access);
         let chip = ui::popover_trigger(
             composer::picker(access_pill(&access), "chat-access", open),
             open,

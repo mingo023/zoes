@@ -103,7 +103,7 @@ impl ComposerState {
             let pct = div().text_color(ink(accounts::tone(p))).font_weight(FontWeight::MEDIUM).child(format!("{p}%"));
             div().flex().items_center().gap(px(5.)).child(bar(p, 22., 4.)).child(pct)
         });
-        let open = matches!(self.draft.menu, Some(Menu::Usage { .. } | Menu::Switch));
+        let open = self.account_open(&agent.id);
         let trigger = ui::popover_trigger(
             div()
                 .id("chat-account")
