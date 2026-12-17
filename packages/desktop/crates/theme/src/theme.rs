@@ -899,6 +899,7 @@ const ICONS: &[(&str, &[u8])] = embed!(
     "file-plus",
     "filter",
     "fit",
+    "flask",
     "flow",
     "fold",
     "folder",

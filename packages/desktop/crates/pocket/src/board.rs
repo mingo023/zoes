@@ -976,6 +976,7 @@ impl Desktop {
             })
             .collect();
         let views = &self.store.board_views;
+        let bots = if self.agents.bots_v2_offered() { self.agents.bots.bots.as_slice() } else { &[] };
         Side {
             extras,
             pickable,
@@ -983,13 +984,7 @@ impl Desktop {
             labels: self.store.agents.providers.keys().filter_map(|p| Some((p.clone(), self.store.agents.label(p)?))).collect(),
             installed: agents::providers::IDS.into_iter().filter(|p| self.installed(p)).collect(),
             offered: self.offered(),
-            bots: self
-                .agents
-                .bots
-                .bots
-                .iter()
-                .map(|b| BotChoice { id: b.id.clone(), name: b.name.clone(), face: Face::decode(&b.avatar), paused: b.paused })
-                .collect(),
+            bots: bots.iter().map(|b| BotChoice { id: b.id.clone(), name: b.name.clone(), face: Face::decode(&b.avatar), paused: b.paused }).collect(),
             views: views.iter().map(|v| v.name.clone()).collect(),
             view_on: b.active_view().or_else(|| views.iter().position(|v| views::view_is_on(v, &b.filters, b.tab))),
             can_save_view: views::can_save_view(views, &b.filters),

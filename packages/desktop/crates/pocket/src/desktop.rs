@@ -308,7 +308,7 @@ impl Desktop {
             creates,
             removals: Removals::default(),
             renames: Renames::default(),
-            agents: Agents::default(),
+            agents: Agents { bots_enabled: store.bots.enabled, ..Default::default() },
             models: Models::default(),
             project: store.projects.first().cloned(),
             store,

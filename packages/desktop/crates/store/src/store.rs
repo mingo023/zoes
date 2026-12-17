@@ -421,6 +421,7 @@ macro_rules! settings_fields {
             phone,
             privacy,
             sidebar,
+            bots,
             terminal,
             files,
             browser,

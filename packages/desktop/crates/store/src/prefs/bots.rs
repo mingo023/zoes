@@ -5,6 +5,7 @@ use std::collections::BTreeSet;
 #[derive(Serialize, Deserialize, Default, Debug, PartialEq, Clone)]
 #[serde(default)]
 pub struct Bots {
+    pub enabled: bool,
     /// The bot pinned on top; `None` pins the oldest.
     pub main: Option<String>,
     /// Bot ids in the order the sidebar lists them; a bot missing here follows, oldest first.

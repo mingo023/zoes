@@ -105,6 +105,7 @@ pub struct Agents {
     pub version: String,
     pub automations: Arc<Automations>,
     pub board: Arc<Board>,
+    pub bots_enabled: bool,
     /// This Mac's generic bots, groups, drafts and templates, from its pocketd's bots.v2 lists.
     pub bots: Arc<bots::Roster>,
     pub delegations: Delegations,
@@ -765,9 +766,9 @@ impl Agents {
         !self.caps.is_empty()
     }
 
-    /// pocketd keeps generic bots and groups (bots.v2) and takes their messages.
+    /// This desktop opted in to Bots and pocketd supports them.
     pub fn bots_v2_offered(&self) -> bool {
-        self.caps.iter().any(|c| c == BOTS_V2_CAP)
+        self.bots_enabled && self.caps.iter().any(|c| c == BOTS_V2_CAP)
     }
 
     /// pocketd makes Boat cloud machines and links them as hosts.
@@ -1252,6 +1253,8 @@ mod tests {
         let mut a = Agents::default();
         assert!(!a.bots_v2_offered());
         a.apply(Event::Connected { scopes: vec![], caps: vec!["bots.v2".into()], version: String::new() });
+        assert!(!a.bots_v2_offered());
+        a.bots_enabled = true;
         assert!(a.bots_v2_offered());
         a.apply(Event::BotList(vec![bot("bot-a")]));
         a.apply_from(Some("devbox"), Event::BotList(vec![bot("bot-b")]));

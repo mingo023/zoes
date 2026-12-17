@@ -327,7 +327,7 @@ impl Desktop {
             Event::BotsStopped { turns, workers, queued, .. } => self.tell(crate::bots::stopped(turns, workers, queued), cx),
             Event::BotProof(p) => self.bot_proof_came(p, cx),
             Event::BotLibrary(p) => self.library_page_came(&p, cx),
-            Event::BotNotice { text, .. } => self.tell(text, cx),
+            Event::BotNotice { text, .. } if self.agents.bots_v2_offered() => self.tell(text, cx),
             Event::BotAttachment { bot, file_id, name, data } => self.on_bot_attachment(&bot, &file_id, name, data, cx),
             Event::BotError(e) => {
                 let request = e.request.clone();

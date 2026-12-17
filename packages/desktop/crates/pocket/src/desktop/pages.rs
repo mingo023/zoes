@@ -133,6 +133,8 @@ mod tests {
         a.apply(Event::Connected { scopes: vec![], caps: vec!["board.v1".into(), "automations.v1".into()], version: String::new() });
         assert_eq!(screens(&a), [Screen::Activity, Screen::Board, Screen::Automations]);
         a.apply(Event::Connected { scopes: vec![], caps: vec!["board.v1".into(), "automations.v1".into(), "bots.v2".into()], version: String::new() });
+        assert_eq!(screens(&a), [Screen::Activity, Screen::Board, Screen::Automations]);
+        a.bots_enabled = true;
         assert_eq!(screens(&a), [Screen::Activity, Screen::Board, Screen::Automations, Screen::Bots]);
     }
 

@@ -253,7 +253,9 @@ mod tests {
     #[test]
     fn the_new_bot_dialog_opens_only_where_pocketd_offers_bots_v2() {
         let without = connected(&["owner"], &[]);
-        let with = connected(&["owner"], &["bots.v2"]);
+        let mut with = connected(&["owner"], &["bots.v2"]);
+        assert!(!may_open(Overlay::NewBot, &with));
+        with.bots_enabled = true;
         assert!(!may_open(Overlay::NewBot, &without));
         assert!(may_open(Overlay::NewBot, &with));
         assert!(super::dims(Overlay::NewBot));

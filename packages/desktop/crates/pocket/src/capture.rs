@@ -2647,7 +2647,10 @@ impl Capture {
     pub fn run(self, window: WindowHandle<Root>, cx: &mut App) {
         let desktop = window.read(cx).ok().and_then(|r| r.view().clone().downcast::<Desktop>().ok()).expect("desktop root");
         let window = AnyWindowHandle::from(window);
-        desktop.update(cx, |d, _| d.capturing = true);
+        desktop.update(cx, |d, _| {
+            d.capturing = true;
+            d.agents.bots_enabled = true;
+        });
         cx.spawn(async move |cx| {
             settle(cx, window, &desktop, 1500).await;
             // CAPTURE_KEEP=1 resets only before the first screen, so later ones photograph one journey as it goes on.
