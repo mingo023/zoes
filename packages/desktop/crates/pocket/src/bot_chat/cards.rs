@@ -97,7 +97,7 @@ impl Desktop {
     /// A card's text as markdown, at the card's size.
     pub(super) fn bot_card_text(&self, key: &str, text: &str, cx: &mut Context<Self>) -> Div {
         let Some(bot) = self.shown_bot() else { return body(text.to_string()) };
-        let ctx = self.bot_text_ctx(&bot, cx);
+        let ctx = self.bot_text_ctx(&bot, &bot.id, cx);
         div().child(super::text::prose(key, text.to_string(), &ctx.bots, &ctx.follow, TEXT).text_size(px(13.5)).line_height(px(21.)))
     }
 
@@ -189,7 +189,7 @@ impl Desktop {
             }))
         });
         let switch = small(format!("{id}-switch"), Variant::Ghost, None, "Switch harness").on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-            this.bot_screens.menu = true;
+            this.bot_screens.menu = Some(crate::bots::RunMenu::Agents);
             cx.notify();
         }));
         shell()

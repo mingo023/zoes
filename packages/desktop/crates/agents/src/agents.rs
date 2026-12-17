@@ -465,6 +465,23 @@ impl Agents {
         }
     }
 
+    /// Workers stay with the conversation across harness switches, up to the last explicit new chat.
+    pub fn bot_delegations(&self, bot: &str, live: &str) -> Vec<&[delegations::Delegation]> {
+        let mut groups = vec![self.delegations.of(live)];
+        if let Some(history) = self.bots.history.get(bot) {
+            let mut items = self.timelines.get(live).map_or(&[][..], Vec::as_slice);
+            for chat in history.chats.iter().rev() {
+                if !items.iter().any(Item::is_harness_switch) {
+                    break;
+                }
+                groups.push(self.delegations.of(&chat.agent_id));
+                items = &chat.items;
+            }
+            groups.reverse();
+        }
+        groups
+    }
+
     /// A page of bot `bot`'s chat: what of its live home chat came joins that chat's timeline, the earlier chats its history.
     fn bot_page(&mut self, bot: String, mut chats: Vec<bots::BotChat>, has_older: bool) {
         let live = self.bots.bot(&bot).and_then(|b| self.in_terminal(&b.terminal_id).filter(|_| !b.terminal_id.is_empty())).map(|a| a.id.clone());

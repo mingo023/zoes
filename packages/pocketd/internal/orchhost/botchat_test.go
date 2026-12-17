@@ -1,6 +1,7 @@
 package orchhost
 
 import (
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -98,5 +99,41 @@ func TestStoppingABotAlsoStopsAPromptWhoseTurnHasntShownAndLeavesAnIdleChatAlone
 		if got := it.Stopped; (got != nil) != (want != "") || got != nil && got.By != want {
 			t.Fatalf("turn %d: stopped %+v, want by %q", i, got, want)
 		}
+	}
+}
+
+func TestSwitchKeepsTheConversationOnTheFirstOwnerTurnOnly(t *testing.T) {
+	d := &promptRecorder{}
+	a, e := promptRig(t, d)
+	h := &Host{}
+	h.SetEngine(e)
+	for i, id := range []string{"unrelated", "previous", "s1"} {
+		if err := e.Store().MarkHome(id, "bot_scout", int64(i+1)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := e.Store().Tx(func(tx *orch.Tx) error {
+		_, err := tx.Exec(`INSERT INTO items (session_id, item_id, seq, epoch, kind, body, ts) VALUES
+			('unrelated', 'i1', 1, 1, 'user', '{"kind":"user","seq":1,"text":"older chat"}', 1),
+			('previous', 'i1', 1, 1, 'user', '{"kind":"user","seq":1,"text":"remember project cedar"}', 2)`)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	a.Record(timeline.SwitchNotice("codex", "claude"))
+	a.Working()
+	for _, text := range []string{"which project?", "thanks"} {
+		if _, err := h.prompt(t.Context(), a, orch.TurnPayload{Text: text, Origin: orch.OriginUser}); err != nil {
+			t.Fatal(err)
+		}
+		a.Record(timeline.Event{Kind: "user", Text: d.prompts()[len(d.prompts())-1]})
+	}
+	got := d.prompts()
+	if !strings.Contains(got[0], "remember project cedar") || strings.Contains(got[0], "older chat") || got[1] != "thanks" {
+		t.Fatalf("sent %q", got)
+	}
+	items, _ := a.Timeline.Page(0, 10)
+	if len(items) != 3 || items[1].Text != "which project?" {
+		t.Fatalf("visible items %+v", items)
 	}
 }

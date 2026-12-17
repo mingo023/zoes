@@ -41,20 +41,6 @@ pub(crate) fn project_name(path: &str) -> String {
     path.trim_end_matches('/').rsplit('/').next().unwrap_or(path).to_string()
 }
 
-/// "zoes", "zoes +2", or "None".
-pub(crate) fn projects_value(chosen: &[String]) -> String {
-    match chosen {
-        [] => "None".into(),
-        [one] => project_name(one),
-        [first, rest @ ..] => format!("{} +{}", project_name(first), rest.len()),
-    }
-}
-
-/// `list` with `item` taken out if it was in, else added at the end.
-pub(crate) fn toggled(list: &[String], item: &str) -> Vec<String> {
-    if list.iter().any(|i| i == item) { list.iter().filter(|i| *i != item).cloned().collect() } else { [list, &[item.to_string()]].concat() }
-}
-
 /// The folders typed as "apps/web/**, packages/ui/**": split on commas and line breaks, blanks dropped.
 pub(crate) fn folders(text: &str) -> Vec<String> {
     text.split([',', '\n']).map(str::trim).filter(|f| !f.is_empty()).map(String::from).collect()
@@ -149,15 +135,6 @@ mod tests {
     fn folders_split_on_commas_and_lines_and_drop_blanks() {
         assert_eq!(folders("apps/web/**, packages/ui/**,\n docs/** ,"), ["apps/web/**", "packages/ui/**", "docs/**"]);
         assert!(folders("  ").is_empty());
-    }
-
-    #[test]
-    fn projects_read_as_the_first_and_how_many_more() {
-        assert_eq!(projects_value(&[]), "None");
-        assert_eq!(projects_value(&["/a/zoes".into()]), "zoes");
-        assert_eq!(projects_value(&["/a/zoes/".into(), "/a/site".into(), "/b".into()]), "zoes +2");
-        assert_eq!(toggled(&["a".into(), "b".into()], "a"), ["b"]);
-        assert_eq!(toggled(&["a".into()], "b"), ["a", "b"]);
     }
 
     #[test]

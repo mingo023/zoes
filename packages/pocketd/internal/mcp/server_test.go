@@ -130,6 +130,8 @@ func (h *host) Board() Board {
 func (h *host) BotProject(botstore.Run) string      { return h.project }
 func (h *host) Record(string, timeline.Event) error { return nil }
 
+func (h *host) KickoffBot(string) error { return nil }
+
 func (h *host) EndHome(_ context.Context, botID string) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()

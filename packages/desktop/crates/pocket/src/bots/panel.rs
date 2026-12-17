@@ -184,7 +184,7 @@ impl Desktop {
         let look = Look::decode(&bot.avatar);
         let (line, ink) = self.panel_status(bot);
         let hero = div()
-            .mt(px(6.))
+            .mt(px(24.))
             .pb(px(14.))
             .flex()
             .flex_col()
@@ -341,16 +341,11 @@ impl Desktop {
             Some(h) if h.ask_only => "Ask",
             _ => super::soul::settings::ACCESSES.iter().find(|(v, _)| *v == bot.access).map_or("Ask", |(_, v)| *v),
         };
-        let project = if bot.projects.is_empty() {
-            if bot.project.is_empty() { "No project".into() } else { crate::modals::bot_fields::project_name(&bot.project) }
-        } else {
-            crate::modals::bot_fields::projects_value(&bot.projects)
-        };
         let comp = arow(
             "bot-computer".into(),
             icon("machine-laptop", 19., TEXT_2).into_any_element(),
             name,
-            format!("{project} · {access}"),
+            access.to_string(),
             Some(icon("chevron-right", 13., TEXT_2).into_any_element()),
         )
         .cursor_pointer()

@@ -7,7 +7,7 @@ use crate::bots::colors::*;
 use crate::bots::soul::settings::{ACCESSES, Harness, acp_hint};
 use crate::desktop::Desktop;
 use crate::desktop::chrome::Overlay;
-use crate::modals::bot_fields::{Choices, NEW_WORK, folders, new_work_label, project_name, projects_value, toggled};
+use crate::modals::bot_fields::{Choices, NEW_WORK, folders, new_work_label};
 use agents::bots::{BotError, BotFile, BotInfo, BotPatch};
 use draft::{Fields, Save};
 use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
@@ -22,7 +22,6 @@ const SOUL: &str = "SOUL.md";
 /// The row whose choices show under it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Row {
-    Projects,
     Harness,
     Workers,
     Computer,
@@ -249,20 +248,6 @@ impl BotSettingsForm {
         let now = &self.now;
         let pick = |id: (&'static str, usize), lead: AnyElement, label: String, on: bool| ui::menu_pick(id, lead, &label, on);
         match row {
-            Row::Projects => {
-                let mut paths = self.choices.projects.clone();
-                paths.extend(now.projects.iter().filter(|p| !paths.contains(p)).cloned().collect::<Vec<_>>());
-                paths
-                    .into_iter()
-                    .enumerate()
-                    .map(|(i, p)| {
-                        let on = now.projects.contains(&p);
-                        pick(("bot-set-project", i), icon("folder", 13., TEXT_2).into_any_element(), project_name(&p), on)
-                            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.set(|f| f.projects = toggled(&f.projects, &p), cx)))
-                            .into_any_element()
-                    })
-                    .collect()
-            }
             Row::Access => ACCESSES
                 .into_iter()
                 .enumerate()
@@ -372,12 +357,7 @@ impl BotSettingsForm {
             div().flex().items_center().gap(px(10.)).children(
                 workers.iter().map(|w| div().flex().items_center().gap(px(5.)).child(theme::provider_icon(w, 13., TEXT)).child(theme::provider_name(w))),
             );
-        let entries: [(Row, &str, AnyElement); 3] = [
-            (
-                Row::Projects,
-                "Projects",
-                div().flex().items_center().gap(px(6.)).child(icon("folder", 14., TEXT_2)).child(projects_value(&now.projects)).into_any_element(),
-            ),
+        let entries: [(Row, &str, AnyElement); 2] = [
             (Row::Workers, "Workers", workers_value.into_any_element()),
             (Row::NewWork, "New work", div().child(new_work_label(&now.new_work)).into_any_element()),
         ];

@@ -962,7 +962,7 @@ func (a *Agent) Record(e timeline.Event) {
 		a.contextEcho(&e)
 		a.Timeline.StartEpoch()
 		a.update(false, func() {
-			if a.title == "" && strings.TrimSpace(e.Text) != proto.BotKickoff {
+			if a.title == "" && !proto.IsBotKickoff(e.Text) {
 				a.title = firstLine(e.Text)
 			}
 		})

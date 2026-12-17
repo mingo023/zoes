@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"log"
+	"slices"
 	"strings"
 	"time"
 
@@ -174,4 +175,38 @@ func (h *Host) StopBot(ctx context.Context, id string) (Stopped, error) {
 		}
 	}
 	return out, nil
+}
+
+// switchContext follows only consecutive harness switches. An explicit new chat ends the chain.
+func (h *Host) switchContext(id string) string {
+	store := h.engine.Store()
+	bot := store.HomeBot(id)
+	if bot == "" {
+		return ""
+	}
+	chats, err := store.HomeChats(bot)
+	if err != nil {
+		return ""
+	}
+	var blocks [][]proto.Item
+	for i := slices.IndexFunc(chats, func(c orch.HomeChat) bool { return c.ID == id }) - 1; i >= 0; i-- {
+		items, err := store.Items(chats[i].ID)
+		if err != nil {
+			break
+		}
+		blocks = append(blocks, items)
+		if !slices.ContainsFunc(items, func(it proto.Item) bool { return it.Switch != nil }) {
+			break
+		}
+	}
+	slices.Reverse(blocks)
+	items := slices.Concat(blocks...)
+	// A kickoff greeting alone isn't a conversation.
+	if !slices.ContainsFunc(items, func(it proto.Item) bool { return it.Kind == "user" && it.Origin == "" && it.ParentToolUseID == "" }) {
+		return ""
+	}
+	t := timeline.New()
+	t.Load(items)
+	preview, _ := t.Context(0, 64000)
+	return preview.Context
 }

@@ -4,7 +4,72 @@
 use agents::bots::thread::{Entry, Kind, Via};
 use chrono::{Local, TimeZone};
 
-pub(super) const CONTENT_WIDTH: f32 = 768.;
+pub(super) const CONTENT_WIDTH: f32 = 960.;
+
+pub(super) const ACTIVITY_DELAY: std::time::Duration = std::time::Duration::from_millis(750);
+
+#[derive(Default)]
+pub(super) struct Activity {
+    pub started: Option<std::time::Instant>,
+    fallback: &'static str,
+    progress: String,
+}
+
+impl Activity {
+    pub fn update(&mut self, items: &[agents::Item]) -> bool {
+        use std::hash::{BuildHasher, RandomState};
+        const LABELS: [&str; 10] = [
+            "Working on it…",
+            "Thinking it through…",
+            "Checking the details…",
+            "Putting things together…",
+            "Taking a closer look…",
+            "Making sense of it…",
+            "Looking into it…",
+            "Mulling it over…",
+            "Connecting the dots…",
+            "Tiny gears turning…",
+        ];
+        let new = self.started.is_none();
+        if new {
+            self.started = Some(std::time::Instant::now());
+            let mut choices = LABELS.iter().copied().filter(|s| *s != self.fallback);
+            let index = RandomState::new().hash_one(()) as usize % choices.clone().count();
+            self.fallback = choices.nth(index).unwrap();
+        }
+        let turn = items
+            .iter()
+            .rev()
+            .filter(|i| i.parent_tool_use_id.as_deref().is_none_or(str::is_empty))
+            .take_while(|i| !matches!(i.kind.as_str(), "result" | "chat_break"));
+        let task = turn.clone().find(|i| i.kind == "tasks").and_then(|i| i.items.iter().find(|t| t.status == "in_progress"));
+        let tool = turn.filter_map(|i| i.call.as_ref()).find(|c| c.status == "running");
+        self.progress = if let Some(task) = task {
+            task.text.clone()
+        } else if let Some(call) = tool {
+            match call.detail.kind.as_str() {
+                "read" => "Reading a file…",
+                "edit" | "write" => "Updating files…",
+                "shell" => "Running a command…",
+                "search" | "glob" | "grep" => "Searching…",
+                "task" => "Working with a subagent…",
+                _ => "Using a tool…",
+            }
+            .into()
+        } else {
+            String::new()
+        };
+        new
+    }
+
+    pub fn label(&self, report: &str) -> Option<String> {
+        if self.started?.elapsed() < ACTIVITY_DELAY {
+            return None;
+        }
+        let text = [report, &self.progress, self.fallback].into_iter().map(str::trim).find(|t| !t.is_empty())?;
+        Some(text.lines().next()?.chars().take(80).collect())
+    }
+}
 
 /// Main chat has two 16px insets on each side, while a thread has one.
 pub(crate) fn column_width(pane: f32) -> f32 {
@@ -76,7 +141,7 @@ fn side(kind: &Kind) -> Option<Side> {
 }
 
 /// "6:40 PM".
-fn clock_12(ms: i64) -> String {
+pub(super) fn clock_12(ms: i64) -> String {
     local(ms).map(|t| t.format("%-I:%M %p").to_string()).unwrap_or_default()
 }
 
@@ -577,8 +642,9 @@ mod tests {
     }
 
     #[test]
-    fn the_chat_column_caps_content_at_768_and_fits_narrow_panes() {
-        assert_eq!(column_width(1500.) - 64., 768.);
+    fn the_chat_column_caps_content_at_960_and_fits_narrow_panes() {
+        assert_eq!(column_width(1500.) - 64., 960.);
+        assert_eq!(column_width(960.), 960.);
         assert_eq!(column_width(832.), 832.);
         assert_eq!(column_width(700.), 700.);
         assert_eq!(column_width(500.), 500.);

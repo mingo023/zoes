@@ -274,11 +274,17 @@ impl BotList {
             } else {
                 None
             };
+            let mascot = if r.said.working && !r.said.needs_you && !r.paused && !cx.reduce_motion() {
+                ui::mascot::working("bot-working", r.look, 52.).into_any_element()
+            } else {
+                ui::mascot(r.look, 52., r.said.mood).into_any_element()
+            };
             div()
                 .id(SharedString::from(format!("bot-pin-{}", r.id)))
                 .w(px(80.))
                 .flex_none()
-                .py(px(9.))
+                .pt(px(14.))
+                .pb(px(9.))
                 .flex()
                 .flex_col()
                 .items_center()
@@ -286,7 +292,7 @@ impl BotList {
                 .rounded(px(12.))
                 .cursor_pointer()
                 .hover(|s| s.bg(FILL_2))
-                .child(div().when(r.paused, |d| d.opacity(0.6)).child(ui::mascot(r.look, 40., r.said.mood)))
+                .child(div().when(r.paused, |d| d.opacity(0.6)).child(mascot))
                 .child(
                     div()
                         .max_w_full()

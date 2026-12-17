@@ -13,6 +13,7 @@ pub(super) struct Draft {
     _changes: Subscription,
     files: Vec<DraftFile>,
     reply: Option<(String, HeldQuote)>,
+    quotes: Vec<HeldQuote>,
     pub(super) waiting: bool,
     pub(super) scroll: ScrollHandle,
 }
@@ -25,26 +26,35 @@ impl Desktop {
             let changes = cx.subscribe_in(&input, window, move |this: &mut Desktop, _, ev: &InputEvent, window, cx| match ev {
                 InputEvent::PressEnter { secondary: false, .. } => this.send_thread(&id, window, cx),
                 InputEvent::Change => {
-                    if let Some(d) = this.bot_screens.threads.drafts.get_mut(&id)
-                        && let Some((_, held)) = &d.reply
-                        && quotes::named(&d.input.read(cx).value(), std::slice::from_ref(held)).is_empty()
-                    {
-                        d.reply = None;
+                    if let Some(d) = this.bot_screens.threads.drafts.get_mut(&id) {
+                        quotes::retoken(&d.input, &d.quotes, cx);
+                        if let Some((_, held)) = &d.reply
+                            && quotes::named(&d.input.read(cx).value(), std::slice::from_ref(held)).is_empty()
+                        {
+                            d.reply = None;
+                        }
                     }
                     cx.notify()
                 }
                 _ => {}
             });
-            Draft { waiting: false, input, _changes: changes, files: vec![], reply: None, scroll: ScrollHandle::new() }
+            Draft { waiting: false, input, _changes: changes, files: vec![], reply: None, quotes: vec![], scroll: ScrollHandle::new() }
         })
+    }
+
+    pub(in crate::bot_chat) fn add_thread_selection(&mut self, task: &str, quote: crate::add_to_chat::Quote, window: &mut Window, cx: &mut Context<Self>) {
+        if self.selected_thread().is_some_and(|d| self.thread_origin(d).task_id == task) {
+            let d = self.thread_draft(task, window, cx);
+            crate::bot_chat::insert_quote(&d.input, &mut d.quotes, quote, window, cx);
+        }
     }
 
     pub(super) fn quote_thread(&mut self, task: &str, item: &str, text: &str, window: &mut Window, cx: &mut Context<Self>) {
         let Some(quote) = crate::add_to_chat::Quote::chat(text) else { return };
         let held = HeldQuote { id: quotes::next_id(&[]), quote };
         let d = self.thread_draft(task, window, cx);
-        if d.reply.is_some() {
-            let words = quotes::stripped(&d.input.read(cx).value()).trim_end().to_owned();
+        if let Some((_, old)) = &d.reply {
+            let words = d.input.read(cx).value().replace(&quotes::marker(old.id), "").trim_end().to_owned();
             d.input.update(cx, |s, cx| s.set_value(words, window, cx));
         }
         quotes::type_quote(&d.input, quotes::token(&held), "", window, cx);
@@ -82,10 +92,11 @@ impl Desktop {
         let Some(child) = self.thread_target(task) else { return };
         let Some(bot) = self.shown_bot() else { return };
         let d = self.thread_draft(task, window, cx);
-        let text = quotes::stripped(&d.input.read(cx).value()).trim().to_owned();
+        let text = quotes::expanded(&d.input.read(cx).value(), &d.quotes).trim().to_owned();
         if text.is_empty() && d.files.is_empty() {
             return;
         }
+        d.quotes.clear();
         if d.files.is_empty() && d.reply.is_none() && self.bot_type_answer(&child, &text, cx) {
             self.thread_draft(task, window, cx).input.update(cx, |s, cx| s.set_value("", window, cx));
             return;
@@ -135,7 +146,7 @@ impl Desktop {
     pub(super) fn thread_composer(&self, task: &str, window: &Window, cx: &mut Context<Self>) -> Div {
         let d = &self.bot_screens.threads.drafts[task];
         let typed = d.input.read(cx).value();
-        let disabled = self.thread_target(task).is_none() || (quotes::stripped(&typed).trim().is_empty() && d.files.is_empty());
+        let disabled = self.thread_target(task).is_none() || (quotes::expanded(&typed, &d.quotes).trim().is_empty() && d.files.is_empty());
         let id = task.to_owned();
         let send = round("thread-send", "arrow-up", if disabled { FILL_3 } else { PRIMARY }, if disabled { TEXT_3 } else { ON_PRIMARY })
             .when(!disabled, |s| s.on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.send_thread(&id, window, cx))));

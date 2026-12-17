@@ -302,11 +302,19 @@ func turnless(a *agent.Agent, text string) bool {
 // own prompt is refused at once, as before.
 func (h *Host) prompt(ctx context.Context, a *agent.Agent, p orch.TurnPayload) (started bool, err error) {
 	text, marked := p.Text, true
-	// A quote before a command as /goal pause would make it a message.
-	if note, ok := orch.NoteOf(p.Refs); ok && !turnless(a, p.Text) {
-		text = h.spoken(a.ID(), p.Text, note)
+	note, quoted := orch.NoteOf(p.Refs)
+	owner := p.Origin == "" || p.Origin == orch.OriginUser
+	carry := owner && a.Timeline.AwaitingSwitchContext()
+	// A quote or history before a command such as /goal pause would make it a message.
+	if (quoted || carry) && !turnless(a, p.Text) {
+		if quoted {
+			text = h.spoken(a.ID(), p.Text, note)
+		}
+		if carry {
+			text = timeline.ContextPrompt(h.switchContext(a.ID()), text)
+		}
 		a.Timeline.ExpectNote(text, timeline.Note{Text: p.Text, ReplyTo: note.ReplyTo, Files: note.Files})
-	} else if p.Origin != "" && p.Origin != orch.OriginUser {
+	} else if !owner {
 		from, via := h.handoffFrom(p)
 		a.Timeline.ExpectFrom(text, p.Origin, from, via)
 	} else {

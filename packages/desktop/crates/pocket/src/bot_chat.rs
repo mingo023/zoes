@@ -18,6 +18,7 @@ mod workers;
 pub(crate) use workers::{earlier as worker_earlier, tag as worker_tag, tag_pill as worker_tag_pill};
 
 use crate::bots::colors::*;
+use crate::composer::quotes::{self, HeldQuote};
 use crate::desktop::Desktop;
 use crate::lightbox::Gallery as _;
 use agents::bots::BotInfo;
@@ -52,7 +53,8 @@ type RowsKey = (String, u64, usize, Option<String>, usize, bool, bool, bool);
 struct Draft {
     text: String,
     reply: Option<Reply>,
-    held: Option<crate::composer::quotes::HeldQuote>,
+    held: Option<HeldQuote>,
+    quotes: Vec<HeldQuote>,
     files: Vec<crate::board::DraftFile>,
     sent: Vec<Entry>,
     after: Option<String>,
@@ -75,6 +77,7 @@ impl Rise {
 
 pub(crate) struct BotChat {
     drafts: HashMap<String, Draft>,
+    activity: HashMap<String, logic::Activity>,
     rising: HashMap<String, Rise>,
     pub(crate) input: Entity<TextareaState>,
     list: ListState,
@@ -101,7 +104,8 @@ pub(crate) struct BotChat {
     saving_roles: HashMap<String, (String, String)>,
     pub(crate) reply: Option<Reply>,
     /// The reply's message, typed as a quote token at the head of the composer, as the session composer quotes.
-    held: Option<crate::composer::quotes::HeldQuote>,
+    held: Option<HeldQuote>,
+    quotes: Vec<HeldQuote>,
     /// The older days show, not folded behind one row.
     unfold: bool,
     /// When the bot side's newest message was sent the last time the chat was at its end, for the "N new messages" pill.
@@ -153,6 +157,7 @@ impl BotChat {
             InputEvent::Change => {
                 let chat = &mut this.bot_screens.chat;
                 chat.pick = 0;
+                quotes::retoken(&chat.input, &chat.quotes, cx);
                 if let Some(held) = chat.held.clone() {
                     let typed = chat.input.read(cx).value().to_string();
                     if crate::composer::quotes::named(&typed, std::slice::from_ref(&held)).is_empty() {
@@ -167,6 +172,7 @@ impl BotChat {
         })];
         let chat = Self {
             drafts: HashMap::new(),
+            activity: HashMap::new(),
             rising: HashMap::new(),
             input,
             list: ListState::new(0, ListAlignment::Top, px(600.)),
@@ -187,6 +193,7 @@ impl BotChat {
             saving_roles: HashMap::new(),
             reply: None,
             held: None,
+            quotes: Vec::new(),
             unfold: false,
             seen: 0,
             at_end: true,
@@ -225,6 +232,7 @@ impl BotChat {
                     text,
                     reply: self.reply.take(),
                     held: self.held.take(),
+                    quotes: std::mem::take(&mut self.quotes),
                     files: std::mem::take(&mut self.attached),
                     sent: std::mem::take(&mut self.sent),
                     after: self.after.take(),
@@ -234,9 +242,11 @@ impl BotChat {
         let draft = self.drafts.remove(bot).unwrap_or_default();
         self.reply = draft.reply;
         self.held = draft.held;
+        self.quotes = draft.quotes;
         self.attached = draft.files;
         self.input.update(cx, |s, cx| s.set_value(draft.text, window, cx));
-        crate::composer::quotes::retoken(&self.input, self.held.as_slice(), cx);
+        quotes::retoken(&self.input, self.held.as_slice(), cx);
+        quotes::retoken(&self.input, &self.quotes, cx);
         self.sent = draft.sent;
         self.after = draft.after;
         self.inset_jump = false;
@@ -350,14 +360,17 @@ impl BotChat {
 impl Desktop {
     /// The entries of `bot`'s chat, refolded when its timeline, history or workers moved.
     fn bot_chat_rows(&mut self, bot: &BotInfo, agent: Option<&str>, cx: &mut Context<Self>) {
+        if agent.is_none() && self.bot_screens.chat.made.is_some() {
+            return;
+        }
         let merged = agent.and_then(|a| self.bot_chat_items(a));
         let revision = match (&merged, agent) {
             (Some((r, _)), _) => *r,
             (None, Some(a)) => self.agents.revision(a),
             (None, None) => 0,
         };
-        let delegations = agent.map_or(&[][..], |a| self.agents.delegations.of(a));
-        let shape = delegations.iter().map(|d| d.created_at as usize).sum::<usize>() + delegations.len();
+        let groups = agent.map(|a| self.agents.bot_delegations(&bot.id, a)).unwrap_or_default();
+        let shape = groups.iter().flat_map(|g| g.iter()).map(|d| d.created_at as usize + 1).sum();
         let divider = self.bot_divider(&bot.id);
         let working = agent.and_then(|a| self.agents.get(a)).is_some_and(|a| a.status == "working");
         let chat = &self.bot_screens.chat;
@@ -371,10 +384,19 @@ impl Desktop {
             Some((_, items)) => &items[..],
             None => agent.and_then(|a| self.agents.timelines.get(a)).map_or(&[][..], Vec::as_slice),
         };
+        let combined;
+        let delegations = match groups.as_slice() {
+            [] => &[][..],
+            [only] => *only,
+            _ => {
+                combined = groups.concat();
+                &combined
+            }
+        };
         let mut entries = thread::fold(items, delegations);
         if working {
             // The reply still being written shows whole once the turn ends, as one step of the chat, not one per chunk;
-            // the typing bubble says the bot is at it meanwhile.
+            // the activity line says the bot is at it meanwhile.
             entries.retain(|e| !matches!(e.kind, Kind::Bot { live: true, .. }));
         } else {
             for e in &mut entries {
@@ -399,8 +421,38 @@ impl Desktop {
             || (bot.first_run
                 && matches!(bot.kickoff(), agents::bots::Kickoff::Starting | agents::bots::Kickoff::Running)
                 && !entries.iter().any(|e| matches!(e.kind, Kind::Bot { .. })));
+        let activity = chat.activity.entry(bot.id.clone()).or_default();
+        if active {
+            if activity.update(items) {
+                cx.spawn(async |this, cx| {
+                    cx.background_executor().timer(logic::ACTIVITY_DELAY).await;
+                    this.update(cx, |_, cx| cx.notify()).ok();
+                })
+                .detach();
+            }
+        } else {
+            activity.started = None;
+        }
         if active || !rows.is_empty() {
             rows.push(Row::Typing { active });
+        }
+        if let Some((old, ..)) = &chat.made
+            && !old.is_empty()
+            && Some(old.as_str()) != agent
+        {
+            if let Some(reply) = &mut chat.reply
+                && !reply.id.contains(':')
+            {
+                reply.id = format!("{old}:{}", reply.id);
+            }
+            let top = chat.list.logical_scroll_top();
+            if !chat.list.is_following_tail()
+                && let Some(row) = chat.rows.get(top.item_ix)
+            {
+                let key = row.key();
+                let key = if matches!(row, Row::Entry(..)) && !key.contains(':') { format!("{old}:{key}") } else { key };
+                chat.positions.insert(bot.id.clone(), (key, top.offset_in_item, chat.unfold));
+            }
         }
         chat.entries = Rc::new(entries);
         chat.set_rows(rows);
@@ -456,6 +508,7 @@ impl Desktop {
         } else {
             rows.into_any_element()
         };
+        let body = self.bot_selection(&bot.id, body, cx);
         let menu = self.bot_chat_menu(cx);
         let unseen = self.bot_screens.chat.unseen();
         let composer = self.bot_composer(bot, unseen, window, cx);
@@ -526,11 +579,13 @@ impl Desktop {
         let Some(bot) = self.shown_bot() else { return };
         let Some(agent) = self.live_chat(&bot) else { return };
         let chip = said.is_some();
-        let typed = said.unwrap_or_else(|| crate::composer::quotes::stripped(&self.bot_screens.chat.input.read(cx).value()));
+        let chat = &self.bot_screens.chat;
+        let typed = said.unwrap_or_else(|| quotes::expanded(&chat.input.read(cx).value(), &chat.quotes));
         let files = !chip && !self.bot_screens.chat.attached.is_empty();
         if typed.trim().is_empty() && !files {
             return;
         }
+        self.bot_screens.chat.quotes.clear();
         if !chip && !files && self.bot_screens.chat.reply.is_none() && self.bot_type_answer(&agent, typed.trim(), cx) {
             self.bot_screens.chat.input.update(cx, |s, cx| s.set_value("", window, cx));
             cx.notify();
@@ -624,14 +679,30 @@ impl Desktop {
         cx.notify();
     }
 
+    pub(crate) fn quote_in_bot(&mut self, target: &str, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if self.agents.observe_only() || self.overlay.is_some() || self.bot_screens.tab != crate::bots::tab::Tab::Chat {
+            return;
+        }
+        let Some(quote) = crate::add_to_chat::Quote::chat(text) else { return };
+        self.chats.select.update(cx, |s, _| s.dismiss());
+        gpui_kit::base::TextSelection::clear(window, cx);
+        if self.shown_bot().is_some_and(|b| b.id == target) {
+            let chat = &mut self.bot_screens.chat;
+            chat.menu = None;
+            insert_quote(&chat.input, &mut chat.quotes, quote, window, cx);
+        } else {
+            self.add_thread_selection(target, quote, window, cx);
+        }
+        cx.notify();
+    }
+
     pub(crate) fn bot_set_reply(&mut self, reply: Reply, window: &mut Window, cx: &mut Context<Self>) {
-        use crate::composer::quotes;
         let Some(quote) = crate::add_to_chat::Quote::chat(&reply.text) else { return };
         let held = quotes::HeldQuote { id: quotes::next_id(&[]), quote };
         let chat = &mut self.bot_screens.chat;
         // One reply at a time: a new one takes the old one's token out, and goes where the cursor is, as a quote does.
-        if chat.held.is_some() {
-            let words = quotes::stripped(&chat.input.read(cx).value()).trim_end().to_string();
+        if let Some(old) = &chat.held {
+            let words = chat.input.read(cx).value().replace(&quotes::marker(old.id), "").trim_end().to_string();
             chat.input.update(cx, |s, cx| s.set_value(words, window, cx));
         }
         quotes::type_quote(&chat.input, quotes::token(&held), "", window, cx);
@@ -640,4 +711,12 @@ impl Desktop {
         chat.input.update(cx, |s, cx| s.focus(window, cx));
         cx.notify();
     }
+}
+
+fn insert_quote(input: &Entity<TextareaState>, held: &mut Vec<HeldQuote>, quote: crate::add_to_chat::Quote, window: &mut Window, cx: &mut App) {
+    let item = HeldQuote { id: quotes::next_id(held), quote };
+    let token = quotes::token(&item);
+    held.push(item);
+    input.update(cx, |s, cx| s.focus(window, cx));
+    quotes::type_quote(input, token, "", window, cx);
 }

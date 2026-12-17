@@ -24,11 +24,24 @@ pub(crate) use list::logic::stopped;
 use list::{BotList, BotListEvent};
 use memory::{MemoryEvent, MemoryView};
 use soul::{SoulEvent, SoulView};
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 use tab::Tab;
 
 actions!(desktop, [NewBot, ToggleBotPanel]);
+
+pub(crate) enum RunMenu {
+    Agents,
+    Models { slider: Rc<RefCell<crate::composer::effort_slider::EffortSlider>>, scroll: UniformListScrollHandle },
+}
+
+impl RunMenu {
+    fn models() -> Self {
+        Self::Models { slider: Default::default(), scroll: Default::default() }
+    }
+}
 
 pub(crate) struct BotScreens {
     pub(crate) list: Entity<BotList>,
@@ -46,7 +59,8 @@ pub(crate) struct BotScreens {
     /// on arrival.
     pub(crate) panel_glide: Option<crate::glide::Glide>,
     pub(crate) pane: panel::Panel,
-    pub(crate) menu: bool,
+    pub(crate) menu: Option<RunMenu>,
+    efforts: HashMap<(String, String, String), String>,
     pub(crate) wake_editor: Entity<crate::modals::wake_editor::WakeEditor>,
     pub(crate) wake_menu: Option<wakes::Wake>,
     opened: HashSet<String>,
@@ -130,7 +144,8 @@ impl BotScreens {
             panel: None,
             panel_glide: None,
             pane,
-            menu: false,
+            menu: None,
+            efforts: HashMap::new(),
             wake_editor,
             wake_menu: None,
             opened: HashSet::new(),
@@ -287,13 +302,13 @@ impl Desktop {
     }
 
     pub(crate) fn set_bot_paused(&mut self, bot: &str, paused: bool, cx: &mut Context<Self>) {
-        self.bot_screens.menu = false;
+        self.bot_screens.menu = None;
         self.outbox.local.bot_update(bot, &BotPatch { paused: Some(paused), ..Default::default() });
         cx.notify();
     }
 
     pub(crate) fn ask_delete_bot(&mut self, bot: &str, window: &mut Window, cx: &mut Context<Self>) {
-        self.bot_screens.menu = false;
+        self.bot_screens.menu = None;
         self.open(Overlay::DeleteBot(bot.to_string()), window, cx);
     }
 
@@ -309,7 +324,7 @@ impl Desktop {
     pub(crate) fn change_tab(&mut self, tab: Tab, cx: &mut Context<Self>) {
         let showed = self.bot_screens.tab.shows_soul();
         self.bot_screens.tab = tab;
-        self.bot_screens.menu = false;
+        self.bot_screens.menu = None;
         let reread = !showed && tab.shows_soul();
         self.bot_screens.soul.update(cx, |s, cx| if reread { s.reread(cx) } else { s.save(cx) });
         self.ask_memory();
@@ -374,7 +389,7 @@ impl Desktop {
     }
 
     pub(crate) fn bots_menu_open(&self, cx: &App) -> bool {
-        self.bot_screens.menu
+        self.bot_screens.menu.is_some()
             || self.bot_screens.threads.menu
             || self.bot_screens.wake_menu.is_some()
             || self.bot_screens.list.read(cx).menu_open()
@@ -383,7 +398,7 @@ impl Desktop {
     }
 
     pub(crate) fn shut_bots_menus(&mut self, cx: &mut App) {
-        self.bot_screens.menu = false;
+        self.bot_screens.menu = None;
         self.bot_screens.threads.menu = false;
         self.bot_screens.wake_menu = None;
         self.bot_screens.list.update(cx, |l, cx| l.shut_menu(cx));

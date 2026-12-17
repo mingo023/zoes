@@ -129,6 +129,10 @@ pub struct DeliveredPr {
 }
 
 impl Item {
+    pub fn is_harness_switch(&self) -> bool {
+        self.kind == "notice" && self.text.starts_with("Switched from ")
+    }
+
     /// Whether this is a prompt to show: a wake is told by the delivery before it instead.
     pub fn is_prompt(&self) -> bool {
         self.kind == "user" && self.origin != "wake"

@@ -104,6 +104,12 @@ pub enum Kind {
     Proposal {
         draft: String,
     },
+    /// A bot this one made with `create_bot`, and the first message it sent it.
+    Messaged {
+        bot_id: String,
+        name: String,
+        text: String,
+    },
     Automation {
         id: String,
     },
@@ -246,6 +252,14 @@ pub fn fold(items: &[Item], delegations: &[Delegation]) -> Vec<Entry> {
                     })
                 } else if call.name.ends_with("propose_bot") && call.status != "error" {
                     call.output.as_deref().and_then(draft_id).map(|draft| Kind::Proposal { draft })
+                } else if call.name.ends_with("__create_bot") && call.status == "ok" {
+                    let made = call.output.as_deref().and_then(|o| serde_json::from_str::<Value>(o.trim()).ok());
+                    let input = &call.detail.input;
+                    made.and_then(|v| v.get("botId").and_then(Value::as_str).map(str::to_string)).map(|bot_id| Kind::Messaged {
+                        bot_id,
+                        name: input.get("name").and_then(Value::as_str).unwrap_or_default().to_string(),
+                        text: input.get("firstMessage").and_then(Value::as_str).unwrap_or_default().to_string(),
+                    })
                 } else if call.name.ends_with("__schedule_task") && call.status == "ok" {
                     let saved = call.output.as_deref().and_then(|o| serde_json::from_str::<Value>(o.trim()).ok());
                     saved.and_then(|v| v.get("id").and_then(Value::as_str).filter(|id| !id.is_empty()).map(|id| Kind::Automation { id: id.to_string() }))
@@ -300,7 +314,7 @@ pub fn fold(items: &[Item], delegations: &[Delegation]) -> Vec<Entry> {
             "connector_request" => out.push(entry(Kind::Connector { name: item.name.clone(), reason: item.reason.clone() })),
             "file" => out.push(entry(Kind::File { bot_id: item.bot_id.clone(), file_id: item.file_id.clone(), name: item.name.clone(), size: item.size })),
             "notice" if item.created => out.push(entry(Kind::Act { icon: "sparkle", text: item.text.clone() })),
-            "notice" if item.text.starts_with("Switched from ") => out.push(entry(Kind::Act { icon: "replace", text: item.text.clone() })),
+            "notice" if item.is_harness_switch() => (via, open, joinable) = (None, false, false),
             "notice" if !item.error.is_empty() => out.push(entry(Kind::Failed { text: item.error.clone() })),
             "notice" if !item.text.trim().is_empty() => out.push(entry(Kind::Act { icon: "info", text: item.text.clone() })),
             "result" => {

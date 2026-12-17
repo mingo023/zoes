@@ -1,5 +1,7 @@
-//! A bot message's text as the prototype's `.md`: paragraphs, lists, tables and quotes in a markdown view, blue links
+//! A bot message's text as the prototype's `.md`: paragraphs, lists, tables and quotes in a markdown view, links with favicons
 //! and `#123` refs, `@Bot` mentions as pills, and each fenced block as a card with its language and Copy.
+
+mod links;
 
 use super::logic::{self, Part};
 use crate::bots::colors::*;
@@ -13,8 +15,8 @@ use ui::{Look, Mood};
 pub(super) const SIZE: f32 = 15.;
 pub(super) const LINE: f32 = crate::chat::markdown::BODY_LINE;
 
-/// Where a link in a message goes.
-pub(super) type Follow = Arc<dyn Fn(&str, &mut Window, &mut App) + Send + Sync>;
+/// A label asks for the link menu; without one, follow the link.
+pub(super) type Follow = Arc<dyn Fn(&str, Option<&str>, &mut Window, &mut App) + Send + Sync>;
 
 /// `@Bot` links (`bot:<id>`) as pills with the bot's mascot.
 struct Mentions {
@@ -56,9 +58,15 @@ impl MarkdownPlugin for Mentions {
             .text_color(TEXT)
             .child(ui::mascot(look, 14., Mood::Idle))
             .child(name)
-            .on_click(move |_, window, cx| follow(&url, window, cx));
+            .on_click(move |_, window, cx| follow(&url, None, window, cx));
         Some(InlineElement::new(pill).with_baseline(size * 0.95))
     }
+}
+
+pub(super) fn selectable(id: &str, text: String) -> impl IntoElement {
+    let text = SharedString::from(text);
+    let styled = StyledText::new(text.clone());
+    crate::chat::selectable::selectable(SharedString::from(format!("bot-select-{id}")), text, styled.layout().clone(), styled)
 }
 
 /// One prose part laid out as markdown.
@@ -76,8 +84,9 @@ pub(super) fn prose(key: &str, text: String, bots: &[(String, String, Look)], fo
                 .with_code_border(CODE.into())
                 .with_inline_code(HighlightStyle { color: Some(TEXT.into()), background_color: Some(CODE.into()), ..Default::default() }),
         )
+        .plugin(links::Links(follow.clone()))
         .plugin(Mentions { bots: bots.to_vec(), follow: follow.clone() })
-        .on_link_click(move |url, _, window, cx| on_link(url, window, cx))
+        .on_link_click(move |url, _, window, cx| on_link(url, Some(url), window, cx))
         .selectable(true)
         .scrollable(false)
         .w_full()
@@ -142,7 +151,9 @@ impl Desktop {
             .text_size(px(12.5))
             .line_height(px(20.))
             .text_color(TEXT_BODY)
-            .children(code.split('\n').map(|l| div().whitespace_nowrap().child(if l.is_empty() { " ".to_string() } else { l.replace('\t', "    ") })));
+            .children(code.split('\n').enumerate().map(|(i, l)| {
+                div().whitespace_nowrap().child(selectable(&format!("{key}-{i}"), if l.is_empty() { " ".to_string() } else { l.replace('\t', "    ") }))
+            }));
         div().w_full().rounded(px(12.)).bg(WELL).shadow(vec![ui::ring(HAIRLINE, 1.)]).overflow_hidden().child(head).child(body)
     }
 

@@ -1,6 +1,7 @@
 //! The Bots page's main pane: the floating title pill with the bot's menu, its chat or one of its pages, the Activity
 //! panel beside them, the empty and loading states, and the Delete dialog.
 
+use super::RunMenu;
 use super::list::logic;
 use super::panel;
 use super::soul::Part;
@@ -8,7 +9,11 @@ use super::soul::settings::{Change, Choice, Computer, Harness, computers, model_
 use super::tab::Tab;
 use crate::bot_chat::threads::View as ThreadView;
 use crate::bots::colors::*;
+use crate::composer::effort_slider::effort_slider;
+use crate::composer::model_menu::listed_name;
 use crate::desktop::Desktop;
+use crate::models::{effort_label, model_options};
+use crate::pick_menu::pick_list;
 use agents::bots::{BotInfo, BotPatch};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -217,45 +222,165 @@ impl Desktop {
             )
     }
 
-    /// The harness pill, with its menu, and Pause or Wake, for the bot's panel.
-    pub(crate) fn bot_run_controls(&mut self, bot: &BotInfo, cx: &mut Context<Self>) -> Div {
-        let glass = |id: &'static str| {
-            div()
-                .id(id)
-                .h(px(32.))
-                .px(px(10.))
-                .flex()
-                .items_center()
-                .gap(px(7.))
-                .rounded(px(16.))
-                .bg(CARD)
-                .shadow(vec![ui::ring(SEPARATOR, 1.)])
-                .hover(|s| s.bg(FILL_4))
-                .cursor_pointer()
-                .text_size(px(12.))
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(TEXT)
+    fn bot_run_model<'a>(&'a self, bot: &'a BotInfo) -> &'a str {
+        let agent = bot.harness();
+        let model = if bot.model.is_empty() && !bot.terminal_id.is_empty() {
+            self.agents.in_terminal(&bot.terminal_id).filter(|a| a.provider == agent).and_then(|a| a.model.as_deref()).unwrap_or_default()
+        } else {
+            &bot.model
         };
-        let agent = bot.harness().to_string();
-        let harness = ui::popover_trigger(
-            glass("bot-harness").child(theme::provider_icon(&agent, 13., TEXT_2)).child(theme::provider_name(&agent)),
-            self.bot_screens.menu,
-            cx.listener(move |this, _: &MouseDownEvent, _, cx| {
+        self.listed_model(agent, model).map_or(model, |m| m.value.as_str())
+    }
+
+    pub(crate) fn bot_run_controls(&mut self, bot: &BotInfo, cx: &mut Context<Self>) -> Div {
+        let agent = bot.harness();
+        self.load_models_of(agent, cx);
+        let model = self.bot_run_model(bot);
+        let name = listed_name(model, self.offered_models(agent));
+        let levels = self.efforts_on(agent, model);
+        let effort = if bot.effort.is_empty() { "Default".to_string() } else { effort_label(&bot.effort) };
+        let pill = div()
+            .id("bot-harness")
+            .max_w_full()
+            .h(px(32.))
+            .px(px(10.))
+            .flex()
+            .items_center()
+            .gap(px(7.))
+            .rounded(px(16.))
+            .bg(CARD)
+            .shadow(vec![ui::ring(SEPARATOR, 1.)])
+            .hover(|s| s.bg(FILL_4))
+            .cursor_pointer()
+            .text_size(px(12.))
+            .font_weight(FontWeight::MEDIUM)
+            .text_color(TEXT)
+            .child(theme::provider_icon(agent, 13., TEXT_2))
+            .child(div().min_w_0().truncate().child(name))
+            .when(!levels.is_empty(), |d| d.child(div().flex_none().border_l_1().border_color(SEPARATOR).pl(px(7.)).text_color(TEXT_2).child(effort)))
+            .child(icon("chevron-down", 11., TEXT_2));
+        let pill = ui::popover_trigger(
+            pill,
+            self.bot_screens.menu.is_some(),
+            cx.listener(|this, _: &MouseDownEvent, _, cx| {
                 this.close_menus(cx);
-                this.bot_screens.menu = true;
+                this.models.retry();
+                this.bot_screens.menu = Some(RunMenu::models());
                 cx.notify();
             }),
         );
-        let menu = if self.bot_screens.menu { Some(self.harness_menu(bot, cx).into_any_element()) } else { None };
-        let (id, paused) = (bot.id.clone(), bot.paused);
-        let pause = glass("bot-pause")
-            .child(icon(if paused { "play" } else { "status-paused" }, 12., TEXT))
-            .child(if paused { "Wake" } else { "Pause" })
-            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.set_bot_paused(&id, !paused, cx)));
-        div().flex().items_center().justify_center().gap(px(8.)).child(div().relative().child(harness).children(menu)).child(pause)
+        let menu = self.bot_screens.menu.as_ref().map(|menu| {
+            let list = ui::pop(div().occlude().w(px(256.)).p(px(4.)).rounded(px(R_POPOVER)).flex().flex_col()).bg(SEARCH_SURFACE);
+            let list = match menu {
+                RunMenu::Agents => list.child(self.harness_menu(bot, cx)),
+                RunMenu::Models { slider, scroll } => {
+                    let id = bot.id.clone();
+                    let mut list = list
+                        .child(ui::menu_label("Agent"))
+                        .child(
+                            ui::menu_pick("bot-agent", theme::provider_icon(agent, 13., TEXT), theme::provider_name(agent), false)
+                                .child(icon("chevron-right", 12., TEXT_2))
+                                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                                    this.bot_screens.menu = Some(RunMenu::Agents);
+                                    cx.notify();
+                                })),
+                        )
+                        .child(ui::menu_divider())
+                        .child(ui::menu_label("Model"))
+                        .child(self.bot_models(bot, model, scroll, cx));
+                    if !levels.is_empty() {
+                        let mut levels = levels;
+                        levels.retain(|l| l != "default");
+                        levels.insert(0, "default".into());
+                        let on = if bot.effort.is_empty() { &levels[0] } else { &bot.effort };
+                        let pick: crate::composer::launch::Pick = std::rc::Rc::new(move |this, value, cx| {
+                            let effort = if value == "default" { String::new() } else { value };
+                            this.change_bot_run(&id, Change::Effort(effort), cx);
+                        });
+                        list = list.child(effort_slider("bot-effort", "Effort", (&levels, Some(on)), slider, pick, cx));
+                    }
+                    list
+                }
+            };
+            let list = list.on_mouse_down_out(cx.listener(|this, _: &MouseDownEvent, _, cx| {
+                this.bot_screens.menu = None;
+                cx.notify();
+            }));
+            ui::dropdown_right(38., ui::menu_in("bot-harness-menu", list))
+        });
+        div().relative().w_full().flex().justify_center().child(pill).children(menu)
     }
 
-    fn harness_menu(&self, bot: &BotInfo, cx: &mut Context<Self>) -> impl IntoElement {
+    fn bot_models(&self, bot: &BotInfo, current: &str, scroll: &UniformListScrollHandle, cx: &mut Context<Self>) -> Div {
+        let offered = self.offered_models(bot.harness());
+        let rows: Vec<_> = model_options(offered, current).map(|(value, name, _)| (value.to_string(), name.to_string(), value == current)).collect();
+        if rows.is_empty() {
+            return ui::menu_label(if self.models.loading(bot.harness()) { "Loading models…" } else { "Agent default" });
+        }
+        let id = bot.id.clone();
+        let frame = div().h(px(32. * rows.len().min(4) as f32));
+        pick_list(
+            "bot-models",
+            rows.len(),
+            scroll,
+            frame,
+            |list| list.size_full(),
+            move |_, i, cx| {
+                let (value, label, checked) = &rows[i];
+                let (id, value) = (id.clone(), value.clone());
+                div()
+                    .id(("bot-model", i))
+                    .w_full()
+                    .h(px(32.))
+                    .px(px(10.))
+                    .flex()
+                    .items_center()
+                    .rounded(px(8.))
+                    .text_size(px(13.))
+                    .cursor_pointer()
+                    .hover(|s| s.bg(FILL_2))
+                    .child(div().flex_1().min_w_0().truncate().child(label.clone()))
+                    .when(*checked, |d| d.child(icon("check", 13., TEXT_2)))
+                    .on_click(cx.listener(move |this: &mut Self, _: &ClickEvent, _, cx| this.change_bot_run(&id, Change::Model(value.clone()), cx)))
+            },
+            cx,
+        )
+    }
+
+    fn change_bot_run(&mut self, id: &str, change: Change, cx: &mut Context<Self>) {
+        let Some(bot) = self.agents.bots.bot(id) else { return };
+        let Some(mut patch) = patch(bot, change) else { return };
+        let agent = bot.harness();
+        let current = self.bot_run_model(bot).to_owned();
+        if let Some(model) = &patch.model {
+            let key = |m: String| (id.to_string(), agent.to_string(), m);
+            let levels = self.efforts_on(agent, model);
+            let saved = &mut self.bot_screens.efforts;
+            saved.insert(key(current.clone()), bot.effort.clone());
+            let effort = saved.get(&key(model.clone())).filter(|e| levels.contains(e)).cloned().unwrap_or_default();
+            if effort != bot.effort {
+                patch.effort = Some(effort);
+            }
+            if let Some(RunMenu::Models { slider, .. }) = &mut self.bot_screens.menu {
+                *slider = Default::default();
+            }
+        }
+        if self.agents.settings_offered()
+            && let Some(chat) = self.live_chat(bot)
+        {
+            let model = patch.model.as_deref().unwrap_or_default();
+            let target = patch.model.as_deref().unwrap_or(&current);
+            let effort = patch.effort.as_deref().unwrap_or(&bot.effort);
+            let effort = if effort.is_empty() { self.listed_model(agent, target).map_or("", |m| &m.default_effort) } else { effort };
+            if !model.is_empty() || !effort.is_empty() {
+                self.outbox.settings(&chat, model, effort);
+            }
+        }
+        self.save_bot_settings(id, &patch);
+        cx.notify();
+    }
+
+    fn harness_menu(&self, bot: &BotInfo, cx: &mut Context<Self>) -> Div {
         let agent = bot.harness();
         let choices = self.bot_choices();
         let available = choices.available(&bot.host);
@@ -264,23 +389,19 @@ impl Desktop {
             let b = bot.clone();
             ui::menu_pick(("bot-harness-pick", i), theme::provider_icon(h.id, 13., TEXT), theme::provider_name(h.id), h.id == agent).on_click(cx.listener(
                 move |this, _: &ClickEvent, _, cx| {
-                    this.bot_screens.menu = false;
+                    this.bot_screens.menu = Some(RunMenu::models());
                     if let Some(patch) = patch(&b, change.clone()) {
-                        this.save_bot_settings(&bot_id, &patch);
+                        this.outbox.local.bot_update(&bot_id, &patch);
                     }
                     cx.notify();
                 },
             ))
         });
-        let list = ui::pop(div().occlude().w(px(240.)).p(px(4.)).rounded(px(R_POPOVER)).flex().flex_col())
-            .bg(SEARCH_SURFACE)
+        div()
+            .flex()
+            .flex_col()
             .children((!bot.host_error.is_empty() || !available.iter().any(Harness::pickable)).then(|| ui::menu_label("No available harnesses")))
             .children(harnesses)
-            .on_mouse_down_out(cx.listener(|this, _: &MouseDownEvent, _, cx| {
-                this.bot_screens.menu = false;
-                cx.notify();
-            }));
-        ui::dropdown_right(38., ui::menu_in("bot-harness-menu", list))
     }
 
     /// One of the bot's pages: the tabs to the others and back to the chat, its title, and the page in a centred column.

@@ -50,6 +50,14 @@ func (h *Host) homeStarter(key string) func(proto.LaunchSpec) launch.Result {
 	}
 }
 
+// KickoffBot starts the kickoff turn of bot botID, just made, in a new Home chat.
+func (h *Host) KickoffBot(botID string) error {
+	if h.Launcher == nil {
+		return errors.New("this host runs no bots")
+	}
+	return h.Launcher.Kickoff(botID, "", h.homeStarter("kickoff:"+botID))
+}
+
 // EndHome ends bot botID's Home chat once its current turn is over and opens the next one at once, so the bot
 // always has one. It returns at once: the bot asks for it from that very turn. What the old chat still has queued,
 // hand-offs included, moves to the new one.

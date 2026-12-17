@@ -35,20 +35,6 @@ pub(super) fn column(inner: impl IntoElement) -> Div {
     div().w_full().px(px(16.)).child(inner)
 }
 
-#[cfg(test)]
-/// WCAG contrast ratio between two colours.
-fn contrast(a: u32, b: u32) -> f32 {
-    let lum = |h: u32| {
-        let c = |v: u32| {
-            let v = v as f32 / 255.;
-            if v <= 0.03928 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
-        };
-        0.2126 * c((h >> 16) & 0xff) + 0.7152 * c((h >> 8) & 0xff) + 0.0722 * c(h & 0xff)
-    };
-    let (x, y) = (lum(a), lum(b));
-    (x.max(y) + 0.05) / (x.min(y) + 0.05)
-}
-
 /// A line of `text` with `**bold**` parts in `TEXT`.
 pub(super) fn bolded(text: &str, size: f32, colour: Token) -> Div {
     let parts = text.split("**").enumerate().filter(|(_, p)| !p.is_empty()).map(|(i, p)| {
@@ -100,7 +86,7 @@ fn quoted(text: &str) -> (Option<String>, &str) {
     if quote.is_empty() { (None, text) } else { (Some(quote.join(" ")), text[end..].trim_start()) }
 }
 
-fn replied(id: &str, text: &str, to: Option<String>, cx: &mut Context<Desktop>) -> Stateful<Div> {
+fn replied(id: &str, text: &str, to: Option<String>, ink: Token, cx: &mut Context<Desktop>) -> Stateful<Div> {
     div()
         .id(SharedString::from(format!("{id}-replied")))
         .max_w_full()
@@ -108,11 +94,10 @@ fn replied(id: &str, text: &str, to: Option<String>, cx: &mut Context<Desktop>) 
         .px(px(8.))
         .py(px(2.))
         .border_l(px(2.))
-        .border_color(owner_ink())
+        .border_color(ink)
         .text_size(px(12.))
         .line_height(px(16.))
-        .opacity(0.7)
-        .when(to.is_some(), |d| d.cursor_pointer().hover(|s| s.opacity(1.)))
+        .when(to.is_some(), |d| d.cursor_pointer())
         .child(div().min_w_0().truncate().child(text.to_string()))
         .when_some(to, |d, to| d.on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.bot_jump(&to, cx))))
 }
@@ -127,35 +112,28 @@ fn corners(d: Div, r: f32, run: Run, left: bool) -> Div {
     }
 }
 
-/// The bot's typing bubble while it works, as OpenBot's agent chat draws it: three 6px dots in a bot bubble, each
-/// rising 3px and dimming at the middle of a one-second beat, 0.15s after the one before.
-pub(super) fn typing() -> Div {
+fn typing(bot: &BotInfo, label: String, still: bool) -> Div {
+    let tint = Look::decode(&bot.avatar).body.tint();
     let dot = |i: usize| {
-        div().size(px(6.)).rounded_full().bg(TEXT_3).with_animation(
-            ("bot-typing-dot", i),
-            Animation::new(Duration::from_millis(1000)).repeat_synced().with_max_fps(60.),
-            move |d, t| {
-                let phase = (t - i as f32 * 0.15).rem_euclid(1.);
-                let x = 1. - (phase * 2. - 1.).abs();
-                let k = x * x * (3. - 2. * x);
-                d.relative().top(px(-3. * k)).opacity(1. - 0.7 * k)
-            },
-        )
+        let dot = div().size(px(6.)).rounded_full().bg(tint);
+        if still {
+            return dot.into_any_element();
+        }
+        dot.with_animation(("bot-typing-dot", i), Animation::new(Duration::from_millis(1000)).repeat_synced().with_max_fps(20.), move |d, t| {
+            let phase = (t - i as f32 * 0.15).rem_euclid(1.);
+            let x = 1. - (phase * 2. - 1.).abs();
+            let k = x * x * (3. - 2. * x);
+            d.relative().top(px(-2. * k)).opacity(0.5 + 0.5 * k)
+        })
+        .into_any_element()
     };
-    div().flex().child(
-        div()
-            .px(px(14.))
-            .py(px(14.))
-            .rounded(px(18.))
-            .bg(TYPING)
-            .shadow(vec![ui::ring(SEPARATOR, 0.5)])
-            .flex()
-            .items_center()
-            .gap(px(4.))
-            .child(dot(0))
-            .child(dot(1))
-            .child(dot(2)),
-    )
+    div()
+        .flex()
+        .items_center()
+        .gap(px(8.))
+        .text_size(px(14.))
+        .child(div().flex_none().flex().gap(px(4.)).children((0..3).map(dot)))
+        .child(div().flex_1().min_w_0().child(crate::chat::shimmer::live_shimmer("bot-activity", label, still)))
 }
 
 /// The "Stopped" chip under a turn that was stopped.
@@ -186,7 +164,16 @@ impl Desktop {
                     .child(icon("check", 16., SUCCESS_TEXT))
                     .child(div().flex_1().truncate().child(answer.clone())),
             ),
-            Row::Typing { active } => column(div().px(px(16.)).h(px(40.)).pt(px(6.)).when(*active, |d| d.child(typing()))),
+            Row::Typing { active } => {
+                let mut line = div().px(px(16.)).h(px(40.)).flex().flex_col().justify_center();
+                if *active && let Some(activity) = self.bot_screens.chat.activity.get(&bot.id) {
+                    let report = self.live_chat(&bot).and_then(|id| self.agents.get(&id)).map_or("", |a| a.activity.as_str());
+                    if let Some(label) = activity.label(report) {
+                        line = line.child(typing(&bot, label, cx.reduce_motion()));
+                    }
+                }
+                column(line)
+            }
             Row::Entry(e, run) => self.bot_entry(&bot, e, *run, cx),
         };
         let last = ix + 1 == rows.len();
@@ -203,23 +190,80 @@ impl Desktop {
         if pane > 0. { px(logic::column_width(pane)).into() } else { relative(1.).into() }
     }
 
-    pub(super) fn bot_text_ctx(&self, bot: &BotInfo, cx: &mut Context<Self>) -> Ctx {
+    pub(super) fn bot_text_ctx(&self, bot: &BotInfo, target: &str, cx: &mut Context<Self>) -> Ctx {
         let bots = self.agents.bots.bots.iter().map(|b| (b.id.clone(), b.name.clone(), Look::decode(&b.avatar))).collect();
         let home = self.live_chat(bot);
         let repo = home.and_then(|a| self.agents.delegations.of(&a).iter().find_map(|d| d.pr.as_ref().map(|p| p.repo.clone())));
         let this = cx.entity().downgrade();
-        let follow: Follow = Arc::new(move |url, window, cx| {
+        let target = target.to_owned();
+        let follow: Follow = Arc::new(move |url, label, window, cx| {
             if let Some(id) = url.strip_prefix("bot:") {
                 let id = id.to_string();
                 this.update(cx, |d, cx| d.open_bot(&id, window, cx)).ok();
             } else if url.starts_with("http") {
-                cx.open_url(url);
+                if let Some(label) = label {
+                    this.update(cx, |d, cx| d.bot_link_menu(&target, url, label, window, cx)).ok();
+                } else {
+                    cx.open_url(url);
+                }
             }
         });
         Ctx { bots, repo, follow, copied: self.bot_screens.chat.copied_key() }
     }
 
     /// A bot of the roster, by id: its name and look.
+    /// "Messaged <bot> 10:43 AM": a bot this one made, folded; open, the first message it sent it.
+    fn bot_messaged(&mut self, id: &str, at: i64, bot_id: &str, name: &str, text: &str, cx: &mut Context<Self>) -> Div {
+        let (name, look) = self.bot_face(bot_id).unwrap_or_else(|| (name.to_string(), Look::decode("")));
+        let open = self.bot_screens.chat.open.contains(id);
+        let key = id.to_string();
+        let toggle = div()
+            .id(SharedString::from(format!("{id}-messaged")))
+            .size(px(22.))
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded_full()
+            .cursor_pointer()
+            .hover(|s| s.bg(FILL_3))
+            .child(icon(if open { "chevron-up" } else { "chevron-down" }, 12., TEXT_3))
+            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                let open = &mut this.bot_screens.chat.open;
+                if !open.remove(&key) {
+                    open.insert(key.clone());
+                }
+                cx.notify();
+            }));
+        let line = div()
+            .px(px(16.))
+            .py(px(3.))
+            .flex()
+            .justify_center()
+            .items_center()
+            .gap(px(6.))
+            .text_size(px(12.5))
+            .child(div().text_color(TEXT_3).child("Messaged"))
+            .child(ui::mascot(look, 14., ui::Mood::Idle))
+            .child(div().font_weight(FontWeight::MEDIUM).text_color(TEXT_2).child(name))
+            .child(div().text_color(TEXT_4).child(logic::clock_12(at)))
+            .child(toggle);
+        let message = open.then(|| {
+            div().px(px(16.)).pt(px(4.)).pb(px(6.)).flex().flex_col().gap(px(6.)).child(div().text_size(px(12.)).text_color(TEXT_3).child("New bot")).child(
+                div()
+                    .px(px(13.))
+                    .py(px(10.))
+                    .rounded(px(16.))
+                    .bg(BOT_BUBBLE)
+                    .shadow(vec![ui::ring(SEPARATOR, 0.5)])
+                    .text_size(px(13.5))
+                    .line_height(px(21.))
+                    .text_color(TEXT_BODY)
+                    .child(text.to_string()),
+            )
+        });
+        column(div().flex().flex_col().child(line).children(message))
+    }
+
     pub(super) fn bot_face(&self, id: &str) -> Option<(String, Look)> {
         self.agents.bots.bot(id).map(|b| (b.name.clone(), Look::decode(&b.avatar)))
     }
@@ -266,6 +310,7 @@ impl Desktop {
                     )),
                 )
             }
+            Kind::Messaged { bot_id, name, text } => self.bot_messaged(&e.id, e.at, bot_id, name, text, cx),
             Kind::HandOff { task_id, to, brief, state, started_at } => self.bot_handoff(bot, &e.id, task_id, to, brief, state, *started_at, cx),
             _ => column(div().px(px(16.)).py(px(6.)).child(self.bot_card(bot, e, cx))),
         }
@@ -323,7 +368,10 @@ impl Desktop {
                 .when(lit, |d| d.bg(ACCENT_TINT))
                 .on_mouse_down(
                     MouseButton::Right,
-                    cx.listener(move |this, e: &MouseDownEvent, _, cx| {
+                    cx.listener(move |this, e: &MouseDownEvent, window, cx| {
+                        if !gpui_kit::base::TextSelection::selected_text(window, cx).trim().is_empty() {
+                            return;
+                        }
                         this.bot_screens.chat.menu = Some(Menu::Message { id: mid.clone(), at: e.position });
                         cx.notify();
                     }),
@@ -334,24 +382,25 @@ impl Desktop {
 
     #[expect(clippy::too_many_arguments, reason = "a message's parts, each drawn once")]
     fn bot_owner_message(&mut self, bot: &BotInfo, id: &str, text: &str, reply: Option<&Quote>, files: &[ItemFile], run: Run, cx: &mut Context<Self>) -> Div {
-        let (quote, body) = quoted(text);
+        let (fill, ink) = owner_colors(&bot.avatar);
+        let (quote, body) = if reply.is_some() { (None, text) } else { quoted(text) };
         let pill = match reply {
-            Some(q) => Some(replied(id, &q.snippet, Some(q.id.clone()), cx)),
-            None => quote.map(|q| replied(id, &q, None, cx)),
+            Some(q) => Some(replied(id, &q.snippet, Some(q.id.clone()), ink, cx)),
+            None => quote.map(|q| replied(id, &q, None, ink, cx)),
         };
         let sending = id.starts_with("sending-");
         let mut tools = (!sending).then(|| self.bot_tools(bot, id, body, true, cx));
         let beside = |el: Div, tools: Option<Div>| div().w_full().flex().justify_end().items_center().gap(px(4.)).children(tools).child(el);
         let bubble = (!body.is_empty() || pill.is_some()).then(|| {
             let b = corners(div().min_w_0().max_w(relative(0.78)), 18., run, false)
-                .bg(OWNER_FILL)
+                .bg(fill)
                 .px(px(14.))
                 .py(px(OWNER_PAD))
                 .text_size(px(SIZE))
                 .line_height(px(LINE))
-                .text_color(owner_ink())
+                .text_color(ink)
                 .children(pill)
-                .children((!body.is_empty()).then(|| body.to_string()));
+                .children((!body.is_empty()).then(|| super::text::selectable(id, body.to_string())));
             beside(b, tools.take())
         });
         // No "Sending" line: pocketd echoes the message within a moment, and the line going would drop the chat a step.
@@ -408,7 +457,7 @@ impl Desktop {
             None => None,
         };
         let head = head.map(|h| div().min_h(px(18.)).flex().items_center().gap(px(7.)).text_size(px(12.)).child(h));
-        let ctx = self.bot_text_ctx(bot, cx);
+        let ctx = self.bot_text_ctx(bot, &bot.id, cx);
         let body = self.bot_text(&id, text, &ctx, cx);
         let bubble = corners(div().min_w_0().max_w(relative(BOT_W)), 16., run, true)
             .px(px(13.))
@@ -492,7 +541,7 @@ impl Desktop {
 
 #[cfg(test)]
 mod tests {
-    use super::{OWNER_FILL, OWNER_INK, OWNER_INK_HIGH_CONTRAST, contrast, send_shift};
+    use super::{owner_colors, send_shift};
 
     #[test]
     fn sending_moves_only_the_room_not_freed_by_the_composer() {
@@ -503,12 +552,15 @@ mod tests {
     }
 
     #[test]
-    fn owner_messages_use_the_playground_palette_and_keep_mint_legible_in_high_contrast() {
-        for dark in [false, true] {
-            assert_eq!(OWNER_INK.pick(dark), 0xf5f5f5ff);
-            let (fill, ink) = (OWNER_FILL.pick(dark) >> 8, OWNER_INK_HIGH_CONTRAST.pick(dark) >> 8);
-            assert_eq!((fill, ink), (0x84dfc5, 0x121212));
-            assert!(contrast(fill, ink) >= 4.5);
+    fn owner_messages_match_the_bot_and_keep_text_legible() {
+        for body in ui::Body::ALL.into_iter().chain([ui::Body::Ink, ui::Body::Sky, ui::Body::Moss]) {
+            let (fill, ink) = owner_colors(&ui::Look { body, ..Default::default() }.encode());
+            assert_eq!(fill.pick(false), (body.hex() << 8) | 0xff);
+            assert_eq!(ink.pick(true), 0xffffffff);
+            for dark in [false, true] {
+                assert!(matches!(ink.pick(dark), 0x000000ff | 0xffffffff));
+                assert!(theme::contrast::ratio(ink.pick(dark), fill.pick(dark)) >= 4.5);
+            }
         }
     }
 }

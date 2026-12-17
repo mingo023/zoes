@@ -302,6 +302,15 @@ pub fn mascot(look: Look, size: f32, mood: Mood) -> Div {
     draw(look, size, mood, 0., Motion::sample(None, None))
 }
 
+pub fn working(id: impl Into<ElementId>, look: Look, size: f32) -> impl IntoElement {
+    let cycle = Animation::new(std::time::Duration::from_millis(1800)).repeat_synced().with_max_fps(24.);
+    div().size(px(size)).with_animation(id, cycle, move |d, t| {
+        let (sin, cos) = (std::f32::consts::TAU * t).sin_cos();
+        let motion = Motion { angle: 7_f32.to_radians() * sin, lift: 5. * cos, ..Motion::sample(None, None) };
+        d.child(draw(look, size, Mood::Thinking, t, motion))
+    })
+}
+
 pub fn preview(id: impl Into<ElementId>, look: Look, size: f32, mood: Mood, still: bool) -> AnyElement {
     if still {
         return mascot(look, size, mood).into_any_element();
@@ -405,11 +414,12 @@ fn draw(look: Look, size: f32, mood: Mood, t: f32, motion: Motion) -> Div {
         .child(
             div()
                 .absolute()
-                .top(px(top + (bulb_y - 10.) * k))
-                .left(px(left + (bulb_x - 10.) * k))
-                .size(px(20. * k))
+                .top(px(top + (bulb_y - 18.) * k))
+                .left(px(left + (bulb_x - 18.) * k))
+                .size(px(36. * k))
                 .rounded_full()
-                .shadow(vec![BoxShadow { spread_radius: px(8. * k), ..crate::shadow(light.opacity(p.halo * (1. + wave * 0.2)), 0., 16. * k) }]),
+                // gpui grows a spread shadow without growing its corner radius, which squares the glow off.
+                .shadow(vec![crate::shadow(light.opacity(p.halo * (1. + wave * 0.2)), 0., 16. * k)]),
         )
         .child(layer("mascot-antenna", body, still))
         .child(layer("mascot-light", light.opacity(p.light_op), still))

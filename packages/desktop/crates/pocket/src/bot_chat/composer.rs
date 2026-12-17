@@ -117,6 +117,7 @@ impl Desktop {
         // Always measure the compact layout. Measuring the expanded field would make a borderline line flip layouts.
         let compact = logic::column_width(chat.pane.get()) - 64. - 2. * (6. + 32. + 6. + 4.);
         let stacked = chat.reply.is_some()
+            || !crate::composer::quotes::named(&typed, &chat.quotes).is_empty()
             || !chat.attached.is_empty()
             || typed.contains('\n')
             || (compact > 0. && !typed.is_empty() && {
@@ -150,7 +151,7 @@ impl Desktop {
                 cx.notify();
             }),
         );
-        let empty = crate::composer::quotes::stripped(&typed).trim().is_empty() && chat.attached.is_empty();
+        let empty = crate::composer::quotes::expanded(&typed, &chat.quotes).trim().is_empty() && chat.attached.is_empty();
         // Send stays while the bot works, as in a chat: what's sent then waits for its turn.
         let send = round("bot-send", "arrow-up", if empty { FILL_3 } else { PRIMARY }, if empty { TEXT_3 } else { ON_PRIMARY })
             .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.bot_send(None, window, cx)));

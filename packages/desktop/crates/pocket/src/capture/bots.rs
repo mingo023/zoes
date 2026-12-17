@@ -74,7 +74,7 @@ pub(super) const STEPS: &[(&str, Step)] = &[
         cx.notify();
     }),
     ("botlist-menu", |d, _, cx| {
-        d.bot_screens.menu = true;
+        d.bot_screens.menu = Some(crate::bots::RunMenu::Agents);
         cx.notify();
     }),
     ("botlist-panel-off", |d, _, cx| {

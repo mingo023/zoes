@@ -61,6 +61,8 @@ type Host interface {
 	BotStore() *botstore.Store
 	// EndHome ends botID's Home chat once its current turn is over, and a new one starts in its place.
 	EndHome(ctx context.Context, botID string) error
+	// KickoffBot starts the first turn of botID, a bot just made.
+	KickoffBot(botID string) error
 	// Board is where bots file tickets; nil on a host with no Board.
 	Board() Board
 	// BotProject is the main checkout of the project run works in, else of its bot's project; "" when this Mac lists

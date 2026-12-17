@@ -104,7 +104,11 @@ fn action(id: impl Into<ElementId>, glyph: &'static str, label: &str) -> Statefu
 
 impl Desktop {
     pub(crate) fn thread_list(&self, bot: &BotInfo) -> Vec<&Delegation> {
-        self.live_chat(bot).map_or_else(Vec::new, |id| threads(self.agents.delegations.of(&id)))
+        Self::threads_for(&self.agents, bot, self.live_chat(bot))
+    }
+
+    fn threads_for<'a>(agents: &'a agents::Agents, bot: &BotInfo, live: Option<String>) -> Vec<&'a Delegation> {
+        live.into_iter().flat_map(|id| agents.bot_delegations(&bot.id, &id)).flat_map(threads).collect()
     }
 
     fn thread_origin<'a>(&'a self, d: &'a Delegation) -> &'a Delegation {
@@ -116,13 +120,13 @@ impl Desktop {
 
     pub(crate) fn selected_thread(&self) -> Option<&Delegation> {
         let View::Thread { task, .. } = &self.bot_screens.threads.view else { return None };
-        let home = self.live_chat(&self.shown_bot()?)?;
-        let items = self.agents.delegations.of(&home);
-        let d = items.iter().find(|d| &d.task_id == task)?;
+        let bot = self.shown_bot()?;
+        let home = self.live_chat(&bot)?;
+        let d = self.agents.bot_delegations(&bot.id, &home).into_iter().flatten().find(|d| &d.task_id == task)?;
         if d.child_id.is_empty() {
             return Some(d);
         }
-        items.iter().rev().find(|t| t.child_id == d.child_id)
+        self.agents.delegations.of(&d.parent_id).iter().rev().find(|t| t.child_id == d.child_id)
     }
 
     pub(crate) fn show_threads(&mut self, view: View, cx: &mut Context<Self>) {
@@ -186,7 +190,7 @@ impl Desktop {
             return false;
         }
         let Some(bot) = self.shown_bot() else { return false };
-        let list = self.live_chat(&bot).map_or_else(Vec::new, |id| threads(self.agents.delegations.of(&id)));
+        let list = Self::threads_for(&self.agents, &bot, self.live_chat(&bot));
         let state = &mut self.bot_screens.threads;
         let end = list.len() + 2;
         state.cursor = state.cursor.min(end);
@@ -349,8 +353,8 @@ impl Desktop {
             }))
     }
 
-    fn thread_owner_bubble() -> Div {
-        div().max_w(relative(0.78)).rounded(px(18.)).px(px(14.)).py(px(9.)).text_size(px(15.)).line_height(px(24.)).bg(OWNER_FILL).text_color(owner_ink())
+    fn thread_owner_bubble((fill, ink): (theme::Token, theme::Token)) -> Div {
+        div().max_w(relative(0.78)).rounded(px(18.)).px(px(14.)).py(px(9.)).text_size(px(15.)).line_height(px(24.)).bg(fill).text_color(ink)
     }
 
     pub(crate) fn start_request(&self, d: &Delegation) -> Option<(&agents::Permission, String)> {
@@ -360,7 +364,7 @@ impl Desktop {
         Some((ask, q.options.first()?.description.clone()))
     }
 
-    fn start_card(&self, d: &Delegation, cx: &mut Context<Self>) -> Option<Div> {
+    fn start_card(&self, bot: &BotInfo, d: &Delegation, cx: &mut Context<Self>) -> Option<Div> {
         let (ask, brief) = self.start_request(d)?;
         let q = ask.questions().into_iter().next()?;
         let answered = self.bot_screens.chat.answered.contains(&ask.request_id);
@@ -388,9 +392,17 @@ impl Desktop {
             .child(div().text_size(px(15.)).line_height(px(21.)).font_weight(FontWeight::SEMIBOLD).child("Start this worker?"))
             .child(div().mt(px(-6.)).text_size(px(13.)).text_color(TEXT_2).line_height(px(18.)).child(brief.clone()))
             .child(div().flex().gap(px(7.)).children(choices));
-        Some(div().flex().flex_col().gap(px(12.)).child(div().flex().justify_end().child(Self::thread_owner_bubble().child(brief))).child(card))
+        Some(
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(12.))
+                .child(div().flex().justify_end().child(Self::thread_owner_bubble(owner_colors(&bot.avatar)).child(brief)))
+                .child(card),
+        )
     }
     pub(crate) fn worker_thread(&mut self, bot: &BotInfo, d: &Delegation, beside: bool, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        let colors = owner_colors(&bot.avatar);
         let key = &d.child_id;
         let task = d.task_id.clone();
         let toggle = action("thread-place", if beside { "sidebar-collapse" } else { "split-right" }, "")
@@ -428,7 +440,7 @@ impl Desktop {
             state.input.update(cx, |s, cx| s.set_placeholder(if waiting { "Draft a reply" } else { "Reply in thread" }, window, cx));
         }
         let scroll = state.scroll.clone();
-        let context = self.bot_text_ctx(bot, cx);
+        let context = self.bot_text_ctx(bot, &draft, cx);
         let child = (!key.is_empty()).then_some(key);
         let entries = thread::fold(child.and_then(|id| self.agents.timelines.get(id)).map_or(&[], Vec::as_slice), &[]);
         let busy = child.and_then(|id| self.agents.get(id)).is_some_and(|a| a.status == "working");
@@ -470,9 +482,9 @@ impl Desktop {
             let files = (!files.is_empty()).then(|| self.bot_files(&bot.id, &group, &files, mine, cx));
             let empty = text.is_empty() && reply.is_none();
             let bubble = if mine {
-                Self::thread_owner_bubble()
-                    .children(reply.map(|r| div().pl(px(8.)).border_l_2().border_color(OWNER_INK).truncate().text_size(px(13.)).child(r.snippet)))
-                    .child(text)
+                Self::thread_owner_bubble(colors)
+                    .children(reply.map(|r| div().pl(px(8.)).border_l_2().border_color(colors.1).truncate().text_size(px(13.)).child(r.snippet)))
+                    .child(super::text::selectable(&group, text))
             } else {
                 div()
                     .max_w(relative(0.65))
@@ -532,7 +544,7 @@ impl Desktop {
             ("queued" | "starting", _) => Some("The worker hasn't started yet."),
             _ => None,
         };
-        let start = (d.queued_for == "start").then(|| self.start_card(d, cx)).flatten();
+        let start = (d.queued_for == "start").then(|| self.start_card(bot, d, cx)).flatten();
         let body = div()
             .id(SharedString::from(format!("thread-body-{}", d.task_id)))
             .track_scroll(&scroll)
@@ -587,6 +599,7 @@ impl Desktop {
             pane = pane.child(deferred(self.thread_menu(bot, cx)));
         }
         let target = draft.clone();
+        let body = self.bot_selection(&draft, body.into_any_element(), cx);
         pane = pane.child(title).child(body).child(crate::chat::composer::drop_zone(cx.listener(move |this, paths: &ExternalPaths, _, cx| {
             this.attach_thread(&target, paths.paths().iter().cloned().map(crate::board::DraftFile::Path), cx)
         })));

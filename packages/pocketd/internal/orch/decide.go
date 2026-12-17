@@ -30,7 +30,7 @@ type State struct {
 	Queue       []QueueEntry // the session's entries not sent or cancelled, by order
 	Children    []Delegation // delegations the session started
 	Turn        int64        // the session's latest turn, for a delegate or a stop
-	HomeChat    bool         // the session is a bot's Home chat, for a stop
+	HomeChat    bool         // the session is a bot's Home chat
 	Task        *Delegation  // the delegation the payload names
 	Subtree     []Delegation // Task and every delegation under it, deepest first
 	Parent      *Session     // Task's parent, for a settle
@@ -473,6 +473,8 @@ func live(st State) error {
 	return nil
 }
 
+const refSteer = "steer"
+
 func send(st State, cmd Command, p SendPayload, ids *idSeq) (Decision, error) {
 	if err := live(st); err != nil {
 		return Decision{}, err
@@ -518,9 +520,13 @@ func send(st State, cmd Command, p SendPayload, ids *idSeq) (Decision, error) {
 	}
 	if queueIt {
 		e := QueueEntry{ID: ids.next("q"), Session: st.Session.ID, Text: p.Text, Origin: origin, Ord: nextOrd(st.Queue), State: EntryPending, Refs: p.Refs, CreatedAt: st.Now}
+		steer := mode == "auto" && origin == OriginUser && st.HomeChat && st.Self.CanSteer
+		if steer {
+			e.Refs = append(slices.Clone(e.Refs), refSteer)
+		}
 		d.Queue = append(d.Queue, e)
 		d.Events = append(d.Events, Event{st.Session.ID, "queue.added", e})
-		if !st.Session.Busy() {
+		if steer || !st.Session.Busy() {
 			d.Follow = append(d.Follow, Command{Kind: CmdQueueDrain, Session: st.Session.ID})
 		}
 		d.Result = map[string]any{"queued": true, "entryId": e.ID}
@@ -551,9 +557,9 @@ func nextOrd(q []QueueEntry) float64 {
 	return top + 1
 }
 
-// drain sends the next pending entry once the session is idle.
+// A steer waits for the previous send to finish, but not for the turn to end.
 func drain(st State, cmd Command) (Decision, error) {
-	if st.Session == nil || st.Session.Busy() || st.Starting || st.Asleep || st.Session.ClosedAt > 0 {
+	if st.Session == nil || st.Starting || st.Asleep || st.Session.ClosedAt > 0 {
 		return Decision{}, nil
 	}
 	if slices.ContainsFunc(st.Queue, func(e QueueEntry) bool { return e.State == EntrySending }) {
@@ -562,6 +568,9 @@ func drain(st State, cmd Command) (Decision, error) {
 	for _, e := range st.Queue {
 		if e.State != EntryPending {
 			continue
+		}
+		if st.Session.Busy() && !(st.Session.Status == "working" && st.Self.CanSteer && slices.Contains(e.Refs, refSteer)) {
+			return Decision{}, nil
 		}
 		return sendEntry(st, e), nil
 	}
@@ -583,12 +592,23 @@ func delivered(st State, cmd Command, id string) (Decision, error) {
 		return Decision{}, nil
 	}
 	e := st.Queue[i]
+	var d Decision
 	if cmd.Kind == CmdQueueUnsent {
 		e.State = EntryPending
-		return Decision{Queue: []QueueEntry{e}}, nil
+		// A refused steer gets one ordinary delivery at idle.
+		if slices.Contains(e.Refs, refSteer) {
+			e.Refs = slices.DeleteFunc(slices.Clone(e.Refs), func(r string) bool { return r == refSteer })
+			d.Follow = []Command{{Kind: CmdQueueDrain, Session: e.Session}}
+		}
+	} else {
+		e.State = EntrySent
+		d.Events = []Event{{e.Session, "queue.sent", e.ID}}
+		if slices.ContainsFunc(st.Queue, func(q QueueEntry) bool { return q.State == EntryPending && slices.Contains(q.Refs, refSteer) }) {
+			d.Follow = []Command{{Kind: CmdQueueDrain, Session: e.Session}}
+		}
 	}
-	e.State = EntrySent
-	return Decision{Queue: []QueueEntry{e}, Events: []Event{{e.Session, "queue.sent", e.ID}}}, nil
+	d.Queue = []QueueEntry{e}
+	return d, nil
 }
 
 func queueEdit(st State, cmd Command, p EntryPayload) (Decision, error) {

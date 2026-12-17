@@ -9,12 +9,13 @@ use agents::bots::{BotChat, BotInfo, History};
 use gpui_kit::*;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
+use std::sync::Arc;
 
 /// The bot chat's history state: what was asked, what was read, and the merged items each home chat last showed.
 #[derive(Default)]
 pub(crate) struct ChatHistory {
-    /// The bots whose first page was asked on this connection.
-    asked: HashSet<String>,
+    /// The live chat already joined to each bot's earlier pages.
+    asked: HashMap<String, String>,
     /// The bots with a page on its way.
     paging: HashSet<String>,
     /// The read mark last sent for each bot: its home chat and seq.
@@ -78,7 +79,7 @@ pub(crate) fn merged(earlier: &[BotChat], live_started: i64, live: &[Item]) -> V
         out.push(Item { id: format!("break:{agent}"), kind: "chat_break".into(), seq, ts: at, ..Default::default() })
     };
     for (n, chat) in earlier.iter().enumerate() {
-        if n > 0 {
+        if n > 0 && !chat.items.iter().any(Item::is_harness_switch) {
             chat_break(&mut out, &chat.agent_id, chat.started_at, seq);
         }
         seq += 1;
@@ -96,7 +97,7 @@ pub(crate) fn merged(earlier: &[BotChat], live_started: i64, live: &[Item]) -> V
             out.push(item);
         }
     }
-    if !earlier.is_empty() {
+    if !earlier.is_empty() && !live.is_empty() && !live.iter().any(Item::is_harness_switch) {
         chat_break(&mut out, "live", live_started, seq);
     }
     out.extend_from_slice(live);
@@ -150,7 +151,23 @@ impl Desktop {
     pub(crate) fn ask_bot_history(&mut self) {
         let Some(bot) = self.shown_bot() else { return };
         let live = self.live_chat(&bot);
-        if (live.is_none() && !bot.terminal_id.is_empty()) || self.bot_screens.history.asked.contains(&bot.id) {
+        let history = &mut self.bot_screens.history;
+        if let Some(old) = history.asked.get_mut(&bot.id) {
+            if let Some(agent) = live
+                && old != &agent
+            {
+                let old = std::mem::replace(old, agent);
+                history.merged.remove(&old);
+                if let Some(items) = self.agents.timelines.get(&old).filter(|items| !items.is_empty()) {
+                    let started_at = self.agents.get(&old).map_or(items[0].ts, |a| a.created_at);
+                    let held = Arc::make_mut(&mut self.agents.bots).history.entry(bot.id).or_default();
+                    held.chats.push(BotChat { agent_id: old, started_at, items: items.clone() });
+                    held.generation += 1;
+                }
+            }
+            return;
+        }
+        if live.is_none() && !bot.terminal_id.is_empty() {
             return;
         }
         if let Some(agent) = &live
@@ -159,7 +176,7 @@ impl Desktop {
         {
             return;
         }
-        self.bot_screens.history.asked.insert(bot.id.clone());
+        history.asked.insert(bot.id.clone(), live.clone().unwrap_or_default());
         self.page_bot_history(&bot.id, live.as_deref());
     }
 
@@ -298,6 +315,15 @@ mod tests {
         assert!(all.is_sorted_by_key(|i| i.seq), "the fold keeps them in this order");
         assert_eq!((all[3].kind.as_str(), all[3].ts), ("chat_break", 9));
         assert_eq!(&all[4..], &live[..], "the live chat's items stay as streamed");
+    }
+
+    #[test]
+    fn switching_engines_keeps_one_conversation_even_after_another_switch() {
+        let notice = Item { kind: "notice".into(), text: "Switched from Claude Code to Codex".into(), ..Default::default() };
+        let chats = [chat("one", vec![item("a", 1)]), chat("two", vec![notice.clone(), item("b", 2)])];
+        let all = merged(&chats, 9, &[notice, item("c", 2)]);
+        let entries = agents::bots::thread::fold(&all, &[]);
+        assert_eq!(entries.iter().map(|e| e.id.as_str()).collect::<Vec<_>>(), ["one:a", "two:b", "c"]);
     }
 
     #[test]

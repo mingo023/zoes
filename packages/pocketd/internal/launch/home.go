@@ -52,6 +52,11 @@ func (l *Launcher) home(id, group string, start func(proto.LaunchSpec) Result) (
 	if err != nil {
 		return HomeChat{}, err
 	}
+	return l.openHome(b, group, start)
+}
+
+func (l *Launcher) openHome(b botstore.Bot, group string, start func(proto.LaunchSpec) Result) (HomeChat, error) {
+	id := b.ID
 	if b.RunsOn != "" {
 		return l.remoteHome(b, group, start)
 	}
@@ -60,7 +65,7 @@ func (l *Launcher) home(id, group string, start func(proto.LaunchSpec) Result) (
 		return HomeChat{AgentID: a.ID, TerminalID: b.Terminal}, nil
 	}
 	spec := HomeSpec(b, l.BotFolder(b), group)
-	kicks := spec.Prompt == proto.BotKickoff
+	kicks := proto.IsBotKickoff(spec.Prompt)
 	if kicks {
 		if err := l.Bots.Store.SetKickoff(b.ID, botstore.KickoffStarting, ""); err != nil {
 			return HomeChat{}, err
@@ -143,16 +148,9 @@ func (l *Launcher) Renew(was botstore.Bot, group string, start func(proto.Launch
 	if b.RunsOn != was.RunsOn || b.Terminal != was.Terminal || b.RemoteHome != was.RemoteHome {
 		return l.home(b.ID, group, start)
 	}
-	if err := l.Bots.Store.SetHome(b.ID, b.RunsOn, "", ""); err != nil {
-		return HomeChat{}, err
-	}
-	home, err := l.home(b.ID, group, start)
-	if err != nil {
-		if err := l.Bots.Store.SetHome(b.ID, b.RunsOn, b.Terminal, b.RemoteHome); err != nil && !errors.Is(err, botstore.ErrUnknown) {
-			log.Printf("bots: keeping %s's Home chat: %v", b.ID, err)
-		}
-	}
-	return home, err
+	// Keep the old Home visible until the replacement has a terminal to publish.
+	b.Terminal, b.RemoteHome = "", ""
+	return l.openHome(b, group, start)
 }
 
 // BotFolder is where bot b's home chat runs: always its own folder state/bots/<id>, with no checkout of a repo, so a
@@ -167,7 +165,7 @@ func (l *Launcher) BotFolder(b botstore.Bot) string {
 func HomeSpec(b botstore.Bot, folder, group string) proto.LaunchSpec {
 	prompt := ""
 	if b.FirstRun && b.Kickoff != botstore.KickoffReplied {
-		prompt = proto.BotKickoff
+		prompt = proto.KickoffPrompt(b.Brief)
 	}
 	return proto.LaunchSpec{Project: folder, Checkout: proto.Checkout{Worktree: folder}, Provider: b.Harness(),
 		Access: b.Access, Prompt: prompt, Chat: true,

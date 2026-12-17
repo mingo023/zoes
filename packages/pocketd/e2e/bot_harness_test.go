@@ -200,3 +200,35 @@ func TestABotOnOpenCodeAnswersResumesAndHandsOffToClaude(t *testing.T) {
 	})
 	h.WaitScreen(botNow(h, lead).TerminalID, "fake claude ready")
 }
+
+func TestSwitchingABotPassesHistoryWithoutChangingTheOwnersMessage(t *testing.T) {
+	h := Start(t, launchReady(""))
+	phone := h.Owner(proto.CapBotsV2, proto.CapOrchestrator)
+	bot, first := startBot(phone, h, "Reviewer")
+	phone.Prompt(first, "Remember project cedar")
+	saidBy(phone, first, "echo: Remember project cedar")
+	phone.WaitFor("the first turn to end", turnEnd(first))
+	phone.Send(map[string]any{"type": "bot.update", "id": "bu", "botId": bot, "patch": map[string]any{"agent": "codex"}})
+	next := botChatOpens(phone, bot, first)
+	waitClosed(phone, first)
+	phone.Prompt(next, "Which project?")
+	reply := saidBy(phone, next, "Which project?")
+	if !strings.Contains(reply, "Remember project cedar") {
+		t.Fatalf("missing context in %q", reply)
+	}
+	chats := botTimeline(phone, "tl", map[string]any{"botId": bot}).Chats
+	if len(chats) != 2 {
+		t.Fatalf("got %d sessions", len(chats))
+	}
+	var prompts []string
+	for _, chat := range chats {
+		for _, item := range chat.Items {
+			if item.Kind == "user" {
+				prompts = append(prompts, item.Text)
+			}
+		}
+	}
+	if !slices.Equal(prompts, []string{"Remember project cedar", "Which project?"}) {
+		t.Fatalf("visible prompts %q", prompts)
+	}
+}

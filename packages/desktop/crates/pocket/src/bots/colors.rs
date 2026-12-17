@@ -5,22 +5,21 @@ pub(crate) const CANVAS: Token = Token::new(0xf7f7f7ff, 0x121212ff);
 pub(crate) const CARD: Token = Token::new(0xffffffff, 0x1b1b1bff);
 pub(crate) const BOT_BUBBLE: Token = CARD;
 pub(crate) const BOT_INK: Token = Token::new(0x111113ff, 0xf5f5f5ff);
-pub(crate) const OWNER_FILL: Token = Token::fixed(0x84dfc5ff);
-pub(crate) const OWNER_INK: Token = Token::fixed(0xf5f5f5ff);
-#[cfg(any(target_os = "macos", test))]
-pub(crate) const OWNER_INK_HIGH_CONTRAST: Token = Token::fixed(0x121212ff);
 
-pub(crate) fn owner_ink() -> Token {
-    #[cfg(target_os = "macos")]
-    if objc2_app_kit::NSWorkspace::sharedWorkspace().accessibilityDisplayShouldIncreaseContrast() {
-        return OWNER_INK_HIGH_CONTRAST;
+pub(crate) fn owner_colors(avatar: &str) -> (Token, Token) {
+    let fill = (ui::Look::decode(avatar).body.hex() << 8) | 0xff;
+    let (black, white) = (0x000000ff, 0xffffffff);
+    let ink = if theme::contrast::ratio(black, fill) >= theme::contrast::ratio(white, fill) { black } else { white };
+    let mut dark = fill;
+    while theme::contrast::ratio(white, dark) < 4.5 {
+        dark = theme::contrast::over(0x00000008, dark);
     }
-    OWNER_INK
+    (Token::new(fill, dark), Token::new(ink, white))
 }
+
 pub(crate) const SEARCH_FIELD: Token = Token::new(0xffffffff, 0x333333ff);
 pub(crate) const SEARCH_SURFACE: Token = Token::new(0xfffffff0, 0x232323f0);
 pub(crate) const COMPOSER_SURFACE: Token = Token::new(0xffffffff, 0x1e1e1eff);
-pub(crate) const TYPING: Token = Token::new(0xedededff, 0x232323ff);
 pub(crate) const SURFACE_SOLID: Token = Token::new(0xffffffff, 0x141414ff);
 pub(crate) const WINDOW_SOLID: Token = Token::new(0xf4f4f5ff, 0x121212ff);
 pub(crate) const WELL: Token = Token::new(0xf4f4f5ff, 0x262626ff);

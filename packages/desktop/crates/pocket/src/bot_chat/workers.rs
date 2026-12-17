@@ -120,8 +120,8 @@ impl Desktop {
 
     pub(super) fn bot_workers(&self, bot: &BotInfo, tasks: &[String], cx: &mut Context<Self>) -> Div {
         let Some(home) = self.live_chat(bot) else { return div() };
-        let list = self.agents.delegations.of(&home);
-        let rows = list.iter().filter(|d| tasks.contains(&d.task_id)).enumerate().map(|(i, d)| {
+        let list = self.agents.bot_delegations(&bot.id, &home);
+        let rows = list.into_iter().flatten().filter(|d| tasks.contains(&d.task_id)).enumerate().map(|(i, d)| {
             let activity = self.agents.get(&d.child_id).map_or("", |a| &a.activity);
             let detail = match under(d) {
                 Some(Under::Ask) => "Permission requested".into(),

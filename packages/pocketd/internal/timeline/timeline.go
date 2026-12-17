@@ -521,7 +521,7 @@ func (t *Timeline) Apply(e Event, ts int64) (proto.Item, bool) {
 			m = marks[0]
 		}
 		t.unexpect(said, 0)
-		if said == proto.BotKickoff {
+		if proto.IsBotKickoff(said) {
 			return t.append(proto.Item{Kind: "notice", Text: "Bot created", Created: true}, e.ParentToolUseID, ts), true
 		}
 		if e.ParentToolUseID == "" && !e.Steer {

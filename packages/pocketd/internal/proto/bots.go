@@ -17,6 +17,19 @@ const CapBotsV2 = "bots.v2"
 // {kind: notice, text: "Bot created", created: true}, never as the owner's message.
 const BotKickoff = "Zoes: you were just created. Start your first-run setup."
 
+// KickoffPrompt is a bot's kickoff turn: BotKickoff, then the brief of the bot that made it, when one did.
+func KickoffPrompt(brief string) string {
+	if strings.TrimSpace(brief) == "" {
+		return BotKickoff
+	}
+	return BotKickoff + "\n\n" + brief
+}
+
+// IsBotKickoff says whether a user message is a kickoff turn, with or without a brief.
+func IsBotKickoff(text string) bool {
+	return strings.HasPrefix(strings.TrimSpace(text), BotKickoff)
+}
+
 // Where a bot's kickoff stands, BotInfo.Kickoff.
 const (
 	KickoffStarting    = botstore.KickoffStarting

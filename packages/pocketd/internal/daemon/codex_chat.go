@@ -116,7 +116,12 @@ func (x *codexChat) Notify(method string, params json.RawMessage) {
 	var p struct {
 		ThreadID string       `json:"threadId"`
 		Status   threadStatus `json:"status"`
-		Turn     struct {
+		Item     struct {
+			Type  string `json:"type"`
+			Phase string `json:"phase"`
+			Text  string `json:"text"`
+		} `json:"item"`
+		Turn struct {
 			ID string `json:"id"`
 		} `json:"turn"`
 		Goal    codexGoal `json:"goal"`
@@ -124,6 +129,10 @@ func (x *codexChat) Notify(method string, params json.RawMessage) {
 	}
 	json.Unmarshal(params, &p)
 	switch method {
+	case "item/completed":
+		if p.Item.Type == "agentMessage" && p.Item.Phase == "commentary" && x.wait() && p.ThreadID == x.threadID() && x.pr.a.Summary().Bot != nil {
+			x.pr.a.SetActivity(headline(p.Item.Text))
+		}
 	case "thread/goal/updated", "thread/goal/cleared":
 		if x.wait() && p.ThreadID == x.threadID() {
 			x.pr.a.SetGoal(p.Goal.proto())

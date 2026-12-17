@@ -495,7 +495,7 @@ func (e *Engine) load(tx *Tx, cmd Command) (State, error) {
 			return st, err
 		}
 	}
-	if cmd.Kind == CmdSessionStop {
+	if cmd.Kind == CmdSessionStop || cmd.Kind == CmdMessageSend && st.Self.CanSteer {
 		if err := tx.QueryRow(`SELECT EXISTS (SELECT 1 FROM sessions WHERE id = ? AND bot_id != '')`, cmd.Session).Scan(&st.HomeChat); err != nil {
 			return st, err
 		}
