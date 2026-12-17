@@ -164,6 +164,36 @@ func (s *Store) RecordRepo(runID, repo string) error {
 	})
 }
 
+// SetRecalled records the facts run runID's preamble quoted, in place of those it quoted before.
+func (s *Store) SetRecalled(runID string, facts []Fact) error {
+	raw, err := json.Marshal(facts)
+	if err != nil {
+		return err
+	}
+	if facts == nil {
+		raw = []byte("[]")
+	}
+	return s.change(func() error {
+		return updateOne(s.db, `UPDATE bot_runs SET recalled = ? WHERE id = ?`, string(raw), runID)
+	})
+}
+
+// Recalled is what the run shown in agent was last told it remembers, by agent id: none for an agent no run shows.
+func (s *Store) Recalled(agent string) ([]Fact, error) {
+	if agent == "" {
+		return nil, nil
+	}
+	var raw string
+	err := s.db.QueryRow(`SELECT recalled FROM bot_runs WHERE agent = ? ORDER BY created_at DESC LIMIT 1`, agent).Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	} else if err != nil {
+		return nil, err
+	}
+	var out []Fact
+	return out, json.Unmarshal([]byte(raw), &out)
+}
+
 // Bind records the terminal and agent run runID shows in, after its spawn and on each restore.
 func (s *Store) Bind(runID, terminal, agent string) error {
 	err := s.change(func() error {
