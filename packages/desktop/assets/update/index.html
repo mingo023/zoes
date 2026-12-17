@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; script-src 'self'">
+<style>
+  body { margin: 0; overflow: hidden; user-select: none; }
+  canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+  #veil { background: radial-gradient(ellipse at 50% 105%, #524074, #211c32 55%, #11101b); image-rendering: pixelated; }
+  #status {
+    position: absolute;
+    top: calc(33% - 21px);
+    left: calc(50% - 83px);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 166px;
+    height: 42px;
+    gap: 9px;
+    border-radius: 24px;
+    color: #f6f5ff;
+    background: linear-gradient(#363344, #201f2a);
+    box-shadow: inset 0 1px 1px #ffffff2b, inset 0 0 0 1px #ffffff12, 0 5px 12px #0004, 0 12px 38px #0d092a40;
+    font: 560 14px -apple-system, system-ui, sans-serif;
+  }
+  #status::before {
+    content: "";
+    width: 15px;
+    height: 15px;
+    background: conic-gradient(from 45deg, transparent, #a99cf1, #8cead0);
+    border-radius: 50%;
+    -webkit-mask: radial-gradient(transparent 46%, black 51%);
+  }
+  #status.done::before {
+    -webkit-mask: none;
+    background: #8ee6cc;
+    clip-path: polygon(0 50%, 12% 38%, 38% 63%, 88% 12%, 100% 24%, 38% 88%);
+  }
+  .animate #status:not(.done)::before { animation: spin .78s linear infinite; }
+  @keyframes spin { to { transform: rotate(1turn); } }
+</style>
+<canvas id="veil"></canvas>
+<canvas id="stars"></canvas>
+<canvas id="rain"></canvas>
+<div id="status" role="status">Updating Zoes</div>
+<img hidden id="sprites" alt="" src="mascots.webp">
+<script src="stars.js"></script>
+<script src="scene.js"></script>
+</html>
