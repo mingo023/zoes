@@ -209,3 +209,42 @@ func TestRetryingPlacementRemovesFilesDeletedAtTheSourceAndKeepsDestinationFiles
 		}
 	}
 }
+func TestAThreadIsPlacedAtItsFolderAgainOnARerunAndNeverOverAnotherFolder(t *testing.T) {
+	h, src, dst, _ := repos(t)
+	write(t, src+"/new.txt", "new\n")
+	p, err := packTree(h, src, "r1", []string{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	folder := dst.Shared + "/sessions/calm-river"
+	for range 2 {
+		file, err := Send(dst, p, "r1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		placed, err := PlaceHere(dst, folder, file, p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if placed.Path != folder || git(t, folder, "rev-parse", "HEAD") != p.Tip || git(t, folder, "symbolic-ref", "--short", "HEAD") != p.Branch || !strings.Contains(git(t, folder, "status", "--porcelain"), "?? new.txt") {
+			t.Fatalf("%+v", placed)
+		}
+	}
+	unmarked := dst.Shared + "/sessions/unmarked"
+	git(t, dst.Shared, "init", "-q", unmarked)
+	file, err := Send(dst, p, "r1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = PlaceHere(dst, unmarked, file, p); err != nil {
+		t.Fatal("a crash before the mark blocks the rerun:", err)
+	}
+	other := dst.Shared + "/sessions/other"
+	write(t, other+"/theirs.md", "theirs\n")
+	if file, err = Send(dst, p, "r1"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = PlaceHere(dst, other, file, p); err == nil {
+		t.Fatal("placed over another folder")
+	}
+}

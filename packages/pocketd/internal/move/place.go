@@ -73,7 +73,7 @@ func PlaceAt(h *Host, project, file, bundle string, p Pack) (Placed, error) {
 }
 func PlaceBranchAt(h *Host, project, file, bundle string, p Pack, branch string) (Placed, error) {
 	placed := Placed{Project: project, Branch: branch}
-	if !validBranch(branch) || !validBranch(p.Branch) || !validOID(p.Tip) || p.Wip != "" && !validOID(p.Wip) || !strings.HasPrefix(p.Carry, "refs/anywhere/handoff/") || !safeID(strings.TrimPrefix(p.Carry, "refs/anywhere/handoff/")) {
+	if !validBranch(branch) || !validPack(p) {
 		return placed, errors.New("invalid bundle references")
 	}
 	for _, s := range []string{project, file} {
@@ -180,6 +180,60 @@ func PlaceBranchAt(h *Host, project, file, bundle string, p Pack, branch string)
 			_ = h.remove(bundle)
 		}
 		_ = h.remove(file + ".zoes-move")
+	}
+	return placed, err
+}
+func validPack(p Pack) bool {
+	return validBranch(p.Branch) && validOID(p.Tip) && (p.Wip == "" || validOID(p.Wip)) && strings.HasPrefix(p.Carry, "refs/anywhere/handoff/") && safeID(strings.TrimPrefix(p.Carry, "refs/anywhere/handoff/"))
+}
+
+// PlaceHere makes folder a new repository holding the pack, which must carry its whole history, on the pack's branch
+// with its changes left uncommitted. A rerun finishes the folder it began; any other folder already there is refused.
+func PlaceHere(h *Host, folder, bundle string, p Pack) (Placed, error) {
+	placed := Placed{Project: folder, Branch: p.Branch}
+	if !validPack(p) {
+		return placed, errors.New("invalid bundle references")
+	}
+	if !ValidPath(folder) || !ValidPath(bundle) {
+		return placed, errors.New("invalid folder path")
+	}
+	mark := folder + "/.git/zoes-move"
+	if b, err := h.read(mark); err != nil || string(b) != p.Carry {
+		entries, _ := h.list(folder)
+		refs, err := h.git(folder, nil, "for-each-ref")
+		// A crash between init and the mark leaves only an empty repository.
+		if len(entries) > 1 || len(entries) == 1 && (entries[0].Name != ".git" || err != nil || refs != "") {
+			return placed, errors.New("folder is already in use")
+		}
+	}
+	if err := h.mkdir(folder); err != nil {
+		return placed, err
+	}
+	if _, err := h.git(folder, nil, "init", "-q"); err != nil {
+		return placed, err
+	}
+	if err := h.write(mark, []byte(p.Carry)); err != nil {
+		return placed, err
+	}
+	tip := p.Tip
+	if p.Wip != "" {
+		tip = p.Wip
+	}
+	for _, args := range [][]string{
+		{"fetch", "-q", bundle, "+" + p.Carry + ":" + p.Carry},
+		{"checkout", "-q", "-f", "-B", p.Branch, p.Tip},
+		{"reset", "-q", "--hard", tip},
+		{"reset", "-q", p.Tip},
+		{"update-ref", "-d", p.Carry},
+	} {
+		if _, err := h.git(folder, nil, args...); err != nil {
+			return placed, err
+		}
+	}
+	resolved, err := h.realpath(folder)
+	if err == nil {
+		placed.Path, placed.Project = resolved, resolved
+		_ = h.remove(bundle)
 	}
 	return placed, err
 }
