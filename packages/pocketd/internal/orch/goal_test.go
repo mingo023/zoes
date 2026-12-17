@@ -323,3 +323,43 @@ func TestEachFailedCriterionOfOneResultGoesBackOnItsOwn(t *testing.T) {
 		t.Fatalf("ids %v attempts %+v", ids, g.Attempts)
 	}
 }
+
+func TestTheBotAGoalWasHandedToCanCallItDoneInsideTheHandOff(t *testing.T) {
+	g := openGoal(0)
+	g.Owner = "bot_pm"
+	handoff := Delegation{TaskID: "h1", ChildID: "p", Isolation: IsolationHome, Status: TaskWorking, Goal: g.ID}
+	if done, err := onGoal(t, goalState(g, handoff), CmdGoalUpdate, GoalPayload{State: GoalDone}); err != nil || done.State != GoalDone {
+		t.Fatalf("done = %+v, %v", done, err)
+	}
+}
+
+func TestAFailedHandOffGivesTheGoalBack(t *testing.T) {
+	g := openGoal(0)
+	st := goalState(g)
+	st.Hop.Target = "bot_qa"
+	d, err := decide(st, NewCommand("h", CmdDelegate, "p", DelegatePayload{Agent: "claude", Brief: "Take it", Bot: "QA", Goal: g.ID}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	moved, task := d.Goals[0], d.Delegations[0]
+	back := goalState(moved)
+	back.Task = &task
+	d, err = decide(back, NewCommand("f", CmdDelegateFailed, "p", TaskPayload{TaskID: task.TaskID}))
+	if err != nil || len(d.Goals) != 1 || d.Goals[0].Owner != "bot_pm" {
+		t.Fatalf("after the failed hand-off: %+v, %v", d.Goals, err)
+	}
+}
+
+func TestARunThatLeavesTheBranchAsItWasStalesNothing(t *testing.T) {
+	g := openGoal(0, CriterionSpec{Text: "Works", Verify: true})
+	g, _ = onGoal(t, goalState(g), CmdGoalCheck, GoalPayload{Criterion: "c1", Check: Check{Status: CheckPassed, How: "t", Evidence: "ok", Revision: "a"}})
+	first := worker("t1", "w1", TaskCompleted, 1)
+	first.Diff = proto.WorkDiff{Files: 2}
+	again := worker("t2", "w1", TaskWorking, 2)
+	st := goalState(g, first, again)
+	st.Now, st.Task = 9, &again
+	d, _ := decide(st, NewCommand("s", CmdDelegateSettle, "p", TaskPayload{TaskID: "t2", Status: TaskCompleted, Diff: proto.WorkDiff{Files: 2}}))
+	if len(d.Goals) != 0 {
+		t.Fatalf("an unchanged branch staled the goal: %+v", d.Goals)
+	}
+}

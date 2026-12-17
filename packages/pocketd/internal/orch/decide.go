@@ -1107,7 +1107,11 @@ func task(st State, cmd Command, p TaskPayload, ids *idSeq) (Decision, error) {
 			return Decision{}, nil
 		}
 		if cmd.Kind == CmdDelegateFailed {
-			return settle(st, t, TaskFailed, "", cmp.Or(p.Error, "The session couldn't start"), false)
+			d, err := settle(st, t, TaskFailed, "", cmp.Or(p.Error, "The session couldn't start"), false)
+			if err == nil {
+				goalSettled(st, t, TaskFailed, &d)
+			}
+			return d, err
 		}
 		if p.PR != (proto.PRRef{}) {
 			t.PR = p.PR
@@ -1121,7 +1125,7 @@ func task(st State, cmd Command, p TaskPayload, ids *idSeq) (Decision, error) {
 		t.ResultBranch, t.Diff = p.ResultBranch, p.Diff
 		d, err := settle(st, t, p.Status, p.Summary, p.Error, p.Stopped)
 		if err == nil {
-			edited(st, t, &d)
+			goalSettled(st, t, p.Status, &d)
 		}
 		return d, err
 	case CmdDelegateFollow:
@@ -1184,6 +1188,9 @@ func task(st State, cmd Command, p TaskPayload, ids *idSeq) (Decision, error) {
 				d.Effects = append(d.Effects, effect(x.ChildID, EffInterrupt, nil))
 			}
 			d.Events = append(d.Events, Event{x.ParentID, "delegation.cancelled", x.TaskID})
+		}
+		if !t.Terminal() {
+			goalSettled(st, t, TaskCancelled, &d)
 		}
 		d.Follow = append(d.Follow, Command{Kind: CmdDelegatePump, Session: t.ParentID})
 		d.Result = map[string]any{"cancelled": len(d.Delegations)}

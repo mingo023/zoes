@@ -75,6 +75,9 @@ type Attempt struct {
 type GoalEvent struct {
 	At   int64  `json:"at"`
 	Text string `json:"text"`
+	// From and To are the bots of a hand-off, so one that fails gives the goal back.
+	From string `json:"from,omitempty"`
+	To   string `json:"to,omitempty"`
 }
 
 // GoalPayload is every goal command's. Owner marks the owner's own command from a client, which alone closes a goal.
@@ -163,7 +166,7 @@ func goalCommand(st State, cmd Command, p GoalPayload, ids *idSeq) (Decision, er
 	case CmdGoalRetry:
 		d, err = goalRetry(&g, st, p)
 	case CmdGoalUpdate:
-		err = goalUpdate(&g, st, p)
+		err = goalUpdate(&g, st, cmd, p)
 	default:
 		err = refuse(CodeInvalid, "Unknown command "+cmd.Kind)
 	}
@@ -276,7 +279,7 @@ func RetryBrief(g Goal, c Criterion, k Check, expected string, n int) string {
 	return b.String()
 }
 
-func goalUpdate(g *Goal, st State, p GoalPayload) error {
+func goalUpdate(g *Goal, st State, cmd Command, p GoalPayload) error {
 	if p.Blocker != nil {
 		g.Blocker = strings.TrimSpace(*p.Blocker)
 	}
@@ -289,7 +292,8 @@ func goalUpdate(g *Goal, st State, p GoalPayload) error {
 	switch p.State {
 	case "":
 	case GoalDone:
-		if open := slices.IndexFunc(st.GoalTasks, func(t Delegation) bool { return !t.Terminal() }); open >= 0 {
+		// The hand-off the caller works in settles only when its turn ends.
+		if open := slices.IndexFunc(st.GoalTasks, func(t Delegation) bool { return !t.Terminal() && !(t.Home() && t.ChildID == cmd.Session) }); open >= 0 {
 			return refuse(CodeConflict, fmt.Sprintf("%q hasn't settled: the goal stays open until its work does", st.GoalTasks[open].Title))
 		}
 		if unmet := g.Unmet(); len(unmet) > 0 {
@@ -322,7 +326,7 @@ func linkGoal(st State, cmd Command, t *Delegation, d *Decision) error {
 		return refuse(CodeConflict, "This goal is "+g.State)
 	}
 	if t.BotID != "" {
-		g.History = append(slices.Clone(g.History), GoalEvent{At: st.Now, Text: fmt.Sprintf("Handed from %s to %s", g.Owner, t.BotID)})
+		g.History = append(slices.Clone(g.History), GoalEvent{At: st.Now, Text: fmt.Sprintf("Handed from %s to %s", g.Owner, t.BotID), From: g.Owner, To: t.BotID})
 		g.Owner, g.Blocker, g.NeedsYou = t.BotID, "", ""
 		t.Brief += "\n\n" + GoalText(g)
 	}
@@ -356,11 +360,44 @@ func GoalText(g Goal) string {
 	return b.String()
 }
 
+// goalSettled follows a task of the goal settling: a failed or cancelled hand-off gives the goal back to the bot that
+// handed it, and a worker that changed its branch makes earlier checks stale.
+func goalSettled(st State, t Delegation, status string, d *Decision) {
+	if st.Goal == nil || t.Goal != st.Goal.ID {
+		return
+	}
+	if t.Home() && status != TaskCompleted {
+		returned(st, t, d)
+		return
+	}
+	edited(st, t, d)
+}
+
+func returned(st State, t Delegation, d *Decision) {
+	g := *st.Goal
+	if g.Owner != t.BotID || len(g.History) == 0 || g.History[len(g.History)-1].To != t.BotID {
+		return
+	}
+	from := g.History[len(g.History)-1].From
+	g.History = append(slices.Clone(g.History), GoalEvent{At: st.Now, Text: fmt.Sprintf("The hand-off to %s ended without it; back with %s", t.BotID, from)})
+	g.Owner, g.UpdatedAt = from, st.Now
+	d.Goals = append(d.Goals, g)
+}
+
 // edited marks a goal's checks stale once a worker of it settles having changed its branch, and sends every task of
 // the goal again so each shows it.
 func edited(st State, t Delegation, d *Decision) {
-	if st.Goal == nil || t.Goal != st.Goal.ID || t.Diff.Files == 0 {
+	if st.Goal.State != GoalOpen || t.Diff.Files == 0 {
 		return
+	}
+	// Diff is the branch's whole change, so a run of the same worker that leaves it as it was edited nothing.
+	for _, x := range slices.Backward(st.GoalTasks) {
+		if x.ChildID == t.ChildID && x.TaskID != t.TaskID && x.CreatedAt <= t.CreatedAt {
+			if x.Diff == t.Diff {
+				return
+			}
+			break
+		}
 	}
 	g := *st.Goal
 	g.EditedAt, g.UpdatedAt = st.Now, st.Now
