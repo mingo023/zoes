@@ -283,3 +283,43 @@ func decodeJSON(t *testing.T, raw json.RawMessage, v any) {
 		t.Fatal(err)
 	}
 }
+
+func TestAWorkerOfTheBotCannotCheckOrCloseItsGoal(t *testing.T) {
+	g := openGoal(0, CriterionSpec{Text: "Sign-in works", Verify: true})
+	st := goalState(g)
+	st.Hop.Caller.Kind = botstore.KindWorker
+	_, err := onGoal(t, st, CmdGoalCheck, GoalPayload{Criterion: "c1", Check: Check{Status: CheckPassed, How: "t", Evidence: "ok", Revision: "a"}})
+	refusedWith(t, err, CodeForbidden)
+}
+
+func TestAQueuedWorkerKeepsItsGoalOpen(t *testing.T) {
+	_, err := onGoal(t, goalState(openGoal(0), worker("t1", "", TaskQueued, 1)), CmdGoalUpdate, GoalPayload{State: GoalDone})
+	refusedWith(t, err, CodeConflict)
+}
+
+func TestEachFailedCriterionOfOneResultGoesBackOnItsOwn(t *testing.T) {
+	failed := Check{Status: CheckFailed, How: "ran it", Evidence: "broke", Revision: "abc"}
+	g := openGoal(2, CriterionSpec{Text: "One"}, CriterionSpec{Text: "Two"})
+	g, _ = onGoal(t, goalState(g), CmdGoalCheck, GoalPayload{Criterion: "c1", Check: failed})
+	g, _ = onGoal(t, goalState(g), CmdGoalCheck, GoalPayload{Criterion: "c2", Check: failed})
+	var ids []string
+	for _, c := range []string{"c1", "c2"} {
+		task := worker("t1", "w1", TaskCompleted, 1)
+		st := goalState(g, task)
+		st.Task = &task
+		d, err := decide(st, NewCommand("r"+c, CmdGoalRetry, "p", GoalPayload{GoalID: g.ID, TaskID: "t1", Criterion: c}))
+		if err != nil || len(d.Follow) != 1 {
+			t.Fatalf("%s: %+v, %v", c, d, err)
+		}
+		var sent SendPayload
+		decode(d.Follow[0], &sent)
+		if sent.Origin != OriginContext {
+			t.Fatalf("%s: origin %q", c, sent.Origin)
+		}
+		ids = append(ids, d.Follow[0].ID)
+		g = d.Goals[0]
+	}
+	if ids[0] == ids[1] || len(g.Attempts) != 2 {
+		t.Fatalf("ids %v attempts %+v", ids, g.Attempts)
+	}
+}

@@ -588,7 +588,7 @@ func (e *Engine) load(tx *Tx, cmd Command) (State, error) {
 		if st.Goal, err = loadGoal(tx, goal); err != nil {
 			return st, err
 		}
-		if st.Goal != nil && goalCmd {
+		if st.Goal != nil && (goalCmd || cmd.Kind == CmdDelegateSettle) {
 			if st.GoalTasks, err = loadDelegations(tx, `goal_id = ? ORDER BY created_at, task_id`, goal); err != nil {
 				return st, err
 			}

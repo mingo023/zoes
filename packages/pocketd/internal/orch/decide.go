@@ -1120,7 +1120,7 @@ func task(st State, cmd Command, p TaskPayload, ids *idSeq) (Decision, error) {
 		}
 		t.ResultBranch, t.Diff = p.ResultBranch, p.Diff
 		d, err := settle(st, t, p.Status, p.Summary, p.Error, p.Stopped)
-		if err == nil && p.Status == TaskCompleted {
+		if err == nil {
 			edited(st, t, &d)
 		}
 		return d, err

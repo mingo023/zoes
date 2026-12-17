@@ -77,7 +77,9 @@ impl Desktop {
             *i += 1;
         }
         if goal.open() {
-            let (bot_id, goal_id) = (bot.id.clone(), goal.id.clone());
+            // After a hand-off another bot answers for the goal, and pocketd closes it under that bot.
+            let bot_id = if goal.owner.is_empty() { bot.id.clone() } else { goal.owner.clone() };
+            let goal_id = goal.id.clone();
             card = card.child(div().flex().justify_end().border_t_1().border_color(SEPARATOR).p(px(10.)).child(
                 ui::button(SharedString::from(format!("goal-close-{}", goal.id)), ui::Variant::Secondary, None, "Close goal").rounded_full().on_click(
                     cx.listener(move |this, _: &ClickEvent, _, cx| {

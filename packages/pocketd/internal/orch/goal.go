@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"pocketd/internal/botstore"
 	"pocketd/internal/proto"
 )
 
@@ -137,6 +138,9 @@ func (g Goal) mayAct(st State, cmd Command) bool {
 }
 
 func goalCommand(st State, cmd Command, p GoalPayload, ids *idSeq) (Decision, error) {
+	if st.Hop.Caller != nil && st.Hop.Caller.Kind == botstore.KindWorker {
+		return Decision{}, refuse(CodeForbidden, "A worker reports to its bot; only the bot records checks and changes its goal")
+	}
 	if cmd.Kind == CmdGoalOpen {
 		return goalOpen(st, cmd, p, ids)
 	}
@@ -227,7 +231,7 @@ func goalRetry(g *Goal, st State, p GoalPayload) (Decision, error) {
 		return Decision{}, refuse(CodeNotFound, "Unknown criterion "+p.Criterion)
 	}
 	c := g.Criteria[i]
-	if slices.ContainsFunc(g.Attempts, func(a Attempt) bool { return a.Task == p.TaskID }) {
+	if slices.ContainsFunc(g.Attempts, func(a Attempt) bool { return a.Task == p.TaskID && a.Criterion == c.ID }) {
 		// The same failed result again: its attempt is already on its way.
 		return Decision{}, nil
 	}
@@ -253,7 +257,7 @@ func goalRetry(g *Goal, st State, p GoalPayload) (Decision, error) {
 	}
 	g.Attempts = append(slices.Clone(g.Attempts), Attempt{Task: t.TaskID, Criterion: c.ID, At: st.Now})
 	text := RetryBrief(*g, c, k, p.Expected, len(g.Attempts))
-	send := NewCommand("retry_"+t.TaskID, CmdMessageSend, t.ChildID, SendPayload{Text: text, Refs: []string{RefFollowUp}})
+	send := NewCommand("retry_"+t.TaskID+"_"+c.ID, CmdMessageSend, t.ChildID, SendPayload{Text: text, Origin: OriginContext, Refs: []string{RefFollowUp}})
 	return Decision{Follow: []Command{send}}, nil
 }
 
@@ -285,8 +289,8 @@ func goalUpdate(g *Goal, st State, p GoalPayload) error {
 	switch p.State {
 	case "":
 	case GoalDone:
-		if running := slices.IndexFunc(st.GoalTasks, Delegation.Running); running >= 0 {
-			return refuse(CodeConflict, fmt.Sprintf("%q still runs: the goal stays open until its work settles", st.GoalTasks[running].Title))
+		if open := slices.IndexFunc(st.GoalTasks, func(t Delegation) bool { return !t.Terminal() }); open >= 0 {
+			return refuse(CodeConflict, fmt.Sprintf("%q hasn't settled: the goal stays open until its work does", st.GoalTasks[open].Title))
 		}
 		if unmet := g.Unmet(); len(unmet) > 0 {
 			return refuse(CodeConflict, "These criteria don't hold yet: "+strings.Join(unmet, "; ")+". Check them (goal_check), or tell the owner what stays open; only the owner closes a goal that falls short")
@@ -352,7 +356,8 @@ func GoalText(g Goal) string {
 	return b.String()
 }
 
-// edited marks a goal's checks stale once a worker of it settles having changed its branch.
+// edited marks a goal's checks stale once a worker of it settles having changed its branch, and sends every task of
+// the goal again so each shows it.
 func edited(st State, t Delegation, d *Decision) {
 	if st.Goal == nil || t.Goal != st.Goal.ID || t.Diff.Files == 0 {
 		return
@@ -360,6 +365,11 @@ func edited(st State, t Delegation, d *Decision) {
 	g := *st.Goal
 	g.EditedAt, g.UpdatedAt = st.Now, st.Now
 	d.Goals = append(d.Goals, g)
+	for _, x := range st.GoalTasks {
+		if x.TaskID != t.TaskID {
+			d.Delegations = append(d.Delegations, x)
+		}
+	}
 }
 
 const goalCols = `id, session_id, owner, text, criteria, retries, attempts, blocker, needs_you, next, state, edited_at, history, created_at, updated_at`
