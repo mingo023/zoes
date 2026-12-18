@@ -12,6 +12,7 @@ const LESSON_MAX: usize = 300;
 /// pocketd refuses a lesson quoting more of the owner than this.
 const QUOTE_MAX: usize = 1000;
 const OUTPUT_MAX: usize = 160;
+const EVIDENCE_MAX: usize = 600;
 const NO_LOG: &str = "No log for this session: nothing to review";
 const APPROVAL_WORDS: [&str; 25] = [
     "yes", "y", "yep", "ok", "okay", "sure", "go", "ahead", "approved", "approve", "proceed", "continue", "lgtm", "please", "thanks", "thank", "you", "do",
@@ -59,6 +60,8 @@ pub struct Finding {
     pub at: i64,
     pub kind: Kind,
     pub text: String,
+    /// Each of its items as the log has it, redacted, one line per item.
+    pub evidence: Vec<String>,
     /// Read from the log, as against inferred. Every finding is.
     pub observed: bool,
 }
@@ -112,8 +115,21 @@ fn shown(tool: &str, target: &str) -> String {
     if target.is_empty() { tool.to_string() } else { format!("{tool} {}", one_line(target, 80)) }
 }
 
+/// `item` as the log has it, in one redacted line.
+fn cited(item: &Item) -> String {
+    match (item.kind.as_str(), &item.call) {
+        ("tool", Some(c)) => {
+            let output = c.output.as_deref().map(|o| one_line(o, EVIDENCE_MAX)).filter(|o| !o.is_empty());
+            format!("{} → {}{}", shown(&c.name, &acted_on(&c.detail)), c.status, output.map(|o| format!(": {o}")).unwrap_or_default())
+        }
+        ("ask", _) => format!("Asked to run {} → {}", one_line(&asked(item), EVIDENCE_MAX), item.answer),
+        ("user", _) => format!("Owner: {}", one_line(&item.text, EVIDENCE_MAX)),
+        _ => one_line(&item.text, EVIDENCE_MAX),
+    }
+}
+
 fn found(item: &Item, kind: Kind, text: String) -> Finding {
-    Finding { item_ids: vec![item.id.clone()], at: item.ts, kind, text, observed: true }
+    Finding { item_ids: vec![item.id.clone()], at: item.ts, kind, text, evidence: vec![cited(item)], observed: true }
 }
 
 /// `d`'s session read from `items` (seq order): those between when it was created and when it settled.
@@ -125,7 +141,7 @@ pub fn review(d: &Delegation, items: &[Item]) -> Review {
         if d.summary.is_empty() { items.iter().rev().find(|i| !i.error.is_empty()).map(|i| i.error.clone()).unwrap_or_default() } else { d.summary.clone() };
     let mut review = Review { goal, status: d.status.clone(), summary: one_line(&summary, LESSON_MAX), findings: Vec::new(), recommendations: Vec::new() };
     if items.is_empty() {
-        review.findings.push(Finding { item_ids: Vec::new(), at: 0, kind: Kind::NoLog, text: NO_LOG.into(), observed: true });
+        review.findings.push(Finding { item_ids: Vec::new(), at: 0, kind: Kind::NoLog, text: NO_LOG.into(), evidence: Vec::new(), observed: true });
         return review;
     }
 
@@ -172,7 +188,8 @@ pub fn review(d: &Delegation, items: &[Item]) -> Review {
             text = format!("{text} ({output})");
         }
         let item_ids = at.iter().map(|&i| items[i].id.clone()).collect();
-        found_at.push((at[0], Finding { item_ids, at: first.ts, kind, text, observed: true }));
+        let evidence = at.iter().map(|&i| cited(items[i])).collect();
+        found_at.push((at[0], Finding { item_ids, at: first.ts, kind, text, evidence, observed: true }));
         let last = at[at.len() - 1];
         let worked = items
             .iter()
@@ -239,6 +256,8 @@ mod tests {
         assert_eq!(r.findings[1].item_ids, ["t2"]);
         assert_eq!(r.findings[2].item_ids, ["t3"]);
         assert_eq!(r.findings[0].text, "Failed: Bash cargo test (assertion failed)");
+        assert_eq!(r.findings[0].evidence, ["Bash cargo test → error: assertion failed"]);
+        assert_eq!(r.findings[2].evidence, ["Bash cargo test → ok: ok"]);
         assert_eq!(r.findings[0].at, 200);
         assert!(r.findings.iter().all(|f| f.observed));
         assert!(r.recommendations.is_empty(), "a failure seen once backs no recommendation");
@@ -257,6 +276,7 @@ mod tests {
         );
         assert_eq!(kinds(&r), [Kind::Repeated]);
         assert_eq!(r.findings[0].item_ids, ["t1", "t2", "t3"]);
+        assert_eq!(r.findings[0].evidence.len(), 3, "each attempt shows its own line");
         assert!(r.findings[0].text.starts_with("Repeated failure ×3: Bash cargo test"));
         assert_eq!(r.recommendations.len(), 1);
         assert_eq!(r.recommendations[0].lesson, None, "a repeated failure is advice, not a lesson to remember");
@@ -278,6 +298,8 @@ mod tests {
         assert_eq!(kinds(&r), [Kind::Approval, Kind::Denied, Kind::Correction]);
         assert_eq!(r.findings[0].text, "Allowed once: rm build");
         assert_eq!(r.findings[2].item_ids, ["u3"]);
+        assert_eq!(r.findings[1].evidence, ["Asked to run git push → denied"]);
+        assert_eq!(r.findings[2].evidence, ["Owner: Always add a regression test for bug fixes"]);
         let lesson = r.recommendations[0].lesson.as_ref().unwrap();
         assert_eq!(
             (lesson.text.as_str(), lesson.quote.as_str(), lesson.from.as_str()),

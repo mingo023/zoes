@@ -7,13 +7,15 @@ use agents::bots::review::{Finding, Kind, Review, review};
 use agents::delegations::Delegation;
 use gpui_kit::*;
 use std::collections::{HashMap, HashSet};
-use theme::Token;
+use theme::{MONO, Token};
 use ui::Variant;
 
-/// The reviews the owner opened, by task, and the lessons already suggested from them.
+/// The reviews the owner opened, by task, the findings whose log lines they show (task, finding index), and the
+/// lessons already suggested from them.
 #[derive(Default)]
 pub(crate) struct Reviews {
     open: HashMap<String, Review>,
+    shown: HashSet<(String, usize)>,
     suggested: HashSet<String>,
 }
 
@@ -22,11 +24,22 @@ impl Reviews {
     pub(crate) fn toggle(&mut self, task: &str, read: impl FnOnce() -> Review) {
         if self.open.remove(task).is_none() {
             self.open.insert(task.to_string(), read());
+        } else {
+            self.shown.retain(|(t, _)| t != task);
+        }
+    }
+
+    /// Shows the log lines of `task`'s finding `i`, or hides them when shown.
+    pub(crate) fn toggle_evidence(&mut self, task: &str, i: usize) {
+        let key = (task.to_string(), i);
+        if !self.shown.remove(&key) {
+            self.shown.insert(key);
         }
     }
 
     pub(crate) fn clear(&mut self) {
         self.open.clear();
+        self.shown.clear();
         self.suggested.clear();
     }
 }
@@ -108,10 +121,36 @@ impl Desktop {
         if f.observed {
             head = head.child(div().text_color(TEXT_4).child("Observed"));
         }
-        if !f.item_ids.is_empty() {
-            head = head.child(div().flex_1()).child(ui::link(("log-finding", i), "Open thread").on_click(self.open_thread_action(bot, d, cx)));
+        let shown = self.bot_screens.pane.reviews.shown.contains(&(d.task_id.clone(), i));
+        if !f.evidence.is_empty() {
+            let task = d.task_id.clone();
+            head = head.child(div().flex_1()).child(ui::link(("log-evidence", i), if shown { "Hide log" } else { "Show log" }).on_click(cx.listener(
+                move |this, _: &ClickEvent, _, cx| {
+                    this.bot_screens.pane.reviews.toggle_evidence(&task, i);
+                    cx.notify();
+                },
+            )));
         }
-        div().flex().flex_col().gap(px(2.)).child(head).child(div().text_color(TEXT_2).child(f.text.clone()))
+        if !f.item_ids.is_empty() {
+            head = head.child(ui::link(("log-finding", i), "Open thread").on_click(self.open_thread_action(bot, d, cx)));
+        }
+        let row = div().flex().flex_col().gap(px(2.)).child(head).child(div().text_color(TEXT_2).child(f.text.clone()));
+        if !shown {
+            return row;
+        }
+        row.child(
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(4.))
+                .p(px(8.))
+                .rounded(px(8.))
+                .bg(FILL_2)
+                .font_family(MONO)
+                .text_size(px(12.))
+                .text_color(TEXT_2)
+                .children(f.evidence.iter().map(|line| div().child(line.clone()))),
+        )
     }
 }
 
@@ -147,8 +186,23 @@ mod tests {
     fn clearing_forgets_every_review_and_suggestion() {
         let mut reviews = Reviews::default();
         reviews.toggle("t1", || read("a"));
+        reviews.toggle_evidence("t1", 0);
         reviews.suggested.insert("u1".into());
         reviews.clear();
-        assert!(reviews.open.is_empty() && reviews.suggested.is_empty());
+        assert!(reviews.open.is_empty() && reviews.shown.is_empty() && reviews.suggested.is_empty());
+    }
+
+    #[test]
+    fn a_findings_log_lines_show_until_toggled_again_or_its_review_closes() {
+        let mut reviews = Reviews::default();
+        reviews.toggle("t1", || read("a"));
+        reviews.toggle_evidence("t1", 1);
+        reviews.toggle_evidence("t2", 0);
+        assert!(reviews.shown.contains(&("t1".into(), 1)));
+        reviews.toggle_evidence("t1", 1);
+        assert!(!reviews.shown.contains(&("t1".into(), 1)));
+        reviews.toggle_evidence("t1", 1);
+        reviews.toggle("t1", || unreachable!());
+        assert_eq!(reviews.shown.len(), 1, "closing t1's review hides only its lines");
     }
 }
