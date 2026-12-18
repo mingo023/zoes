@@ -31,6 +31,8 @@ pub(super) struct Steer {
     step: Cell<Option<Instant>>,
     moves: Cell<u64>,
     blocked: RefCell<Option<String>>,
+    /// Whether the app asked for reduced motion at the agent's last step.
+    reduced: Cell<bool>,
 }
 
 impl Steer {
@@ -134,6 +136,19 @@ impl Steer {
     /// Whether the user did something to the page the agent hasn't looked at.
     pub(super) fn unseen(&self) -> bool {
         self.acts.get() != self.seen.get()
+    }
+
+    /// Whether the agent's glow shows: it goes out once the user steps in, until the agent looks again.
+    pub(super) fn glows(&self) -> bool {
+        self.active() && !self.unseen()
+    }
+
+    pub(super) fn reduce_motion(&self, on: bool) {
+        self.reduced.set(on);
+    }
+
+    pub(super) fn reduced(&self) -> bool {
+        self.reduced.get()
     }
 
     pub(super) fn user_busy(&self) -> bool {
@@ -258,6 +273,18 @@ mod tests {
         s.heard();
         assert!(s.unseen() && s.user_busy());
         assert!(!s.allows("http://localhost:3000"));
+    }
+
+    #[test]
+    fn the_glow_goes_out_when_the_user_steps_in_and_back_once_the_agent_looks() {
+        let s = at("https://example.org");
+        assert!(s.glows());
+        s.heard();
+        assert!(!s.glows());
+        s.see(s.acts());
+        assert!(s.glows());
+        s.stop();
+        assert!(!s.glows());
     }
 
     #[test]

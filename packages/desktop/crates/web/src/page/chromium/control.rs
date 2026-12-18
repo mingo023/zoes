@@ -1,7 +1,7 @@
 //! Only the session's private page attaches an in-process DevTools observer.
 //! There is no debugging listener and no agent-supplied script or method name.
 use super::super::{
-    control::{InFlight, Navigation, jumps_within, origin},
+    control::{Glow, InFlight, Navigation, jumps_within, origin},
     steer::Steer,
 };
 use super::Page;
@@ -106,6 +106,7 @@ impl Page {
 
     pub fn stop_control(&self) {
         self.remove_pointer();
+        self.glow(Glow::Off, false);
         let c = &self.shared.control;
         c.steer.stop();
         c.reset_observer();

@@ -488,6 +488,7 @@ impl Page {
         }
         let marks = marks_json(&self.marks.borrow());
         self.run(&format!("window.__zoesPick?.set({});window.__zoesPick?.marks({marks})", self.picking.get()));
+        self.sync_glow(false);
     }
 
     fn run(&self, js: &str) {

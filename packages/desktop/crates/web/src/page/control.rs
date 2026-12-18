@@ -115,6 +115,24 @@ pub(super) fn origin(url: &str) -> Option<String> {
     (matches!(u.scheme(), "http" | "https") && u.username().is_empty() && u.password().is_none()).then(|| u.origin().ascii_serialization())
 }
 
+#[derive(Clone, Copy)]
+pub(super) enum Glow {
+    On,
+    Off,
+    /// Gone at once, for a screenshot.
+    Hold,
+}
+
+fn glow_script(glow: Glow, acting: bool, reduced: bool) -> String {
+    let mode = match glow {
+        Glow::On => "on",
+        Glow::Off => "off",
+        Glow::Hold => "hold",
+    };
+    // Offscreen Chromium sends the app a frame for each step of an animation, so the glow holds still there.
+    format!("({})({mode:?},{acting},{})", include_str!("glow.js"), reduced || cfg!(chromium))
+}
+
 /// How often to check whether the page has opened. The system web views don't report a jump within the page, so there
 /// the pause also gives the jump time to land.
 const OPEN_CHECK: Duration = Duration::from_millis(if cfg!(chromium) { 10 } else { 60 });
@@ -181,15 +199,36 @@ impl Page {
         Err("Page not ready. Check the tab or try browser_snapshot.".into())
     }
 
-    /// A base64-encoded image of the viewport, for a PNG or an MP4 frame.
     #[cfg(not(wkwebview))]
-    pub async fn capture_viewport(&self, video: bool) -> Result<String, String> {
+    pub(in crate::page) async fn viewport_image(&self, video: bool) -> Result<String, String> {
         let params = if video { json!({"format":"jpeg","quality":78}) } else { json!({"format":"png","optimizeForSpeed":true}) };
         let mut result = self.command("Page.captureScreenshot", params).await?;
         match result["data"].take() {
             Value::String(data) => Ok(data),
             _ => Err("No image returned".into()),
         }
+    }
+
+    /// A base64-encoded image of the viewport, for a PNG or an MP4 frame. A still leaves out the glow, so an agent's
+    /// screenshot shows only the page; a recording keeps it, as it keeps the pointer.
+    pub async fn capture_viewport(&self, video: bool) -> Result<String, String> {
+        if video {
+            return self.viewport_image(true).await;
+        }
+        self.eval_control(&glow_script(Glow::Hold, false, true)).await?;
+        let image = self.viewport_image(false).await;
+        self.sync_glow(false);
+        image
+    }
+
+    pub(in crate::page) fn sync_glow(&self, acting: bool) {
+        if self.control_active() {
+            self.glow(if self.steer().glows() { Glow::On } else { Glow::Off }, acting);
+        }
+    }
+
+    pub(in crate::page) fn glow(&self, glow: Glow, acting: bool) {
+        self.run(&glow_script(glow, acting, self.steer().reduced()));
     }
 
     pub(in crate::page) fn remove_pointer(&self) {
@@ -245,6 +284,14 @@ impl Page {
     }
 
     pub async fn browser_command_with_motion(&self, tool: &str, args: &Value, reduced: bool) -> Response {
+        self.steer().reduce_motion(reduced);
+        self.sync_glow(true);
+        let result = self.run_command(tool, args, reduced).await;
+        self.sync_glow(false);
+        result
+    }
+
+    async fn run_command(&self, tool: &str, args: &Value, reduced: bool) -> Response {
         if tool == "browser_open" {
             if !self.control_visible() {
                 return Err("Show the agent's browser tab first".into());

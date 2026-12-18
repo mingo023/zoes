@@ -2,7 +2,7 @@
 //! CEF. WKWebView uses its public script, page zoom and snapshot interfaces.
 use super::{
     Page,
-    control::{InFlight, Navigation, jumps_within, origin},
+    control::{Glow, InFlight, Navigation, jumps_within, origin},
     steer::Steer,
 };
 use futures::{FutureExt, channel::oneshot, select};
@@ -165,6 +165,7 @@ impl Page {
 
     pub fn stop_control(&self) {
         self.remove_pointer();
+        self.glow(Glow::Off, false);
         self.control.steer.stop();
         #[cfg(wkwebview)]
         if self.control.viewport.take().is_some() {
@@ -271,7 +272,7 @@ impl Page {
     }
 
     #[cfg(wkwebview)]
-    pub async fn capture_viewport(&self, video: bool) -> Result<String, String> {
+    pub(in crate::page) async fn viewport_image(&self, video: bool) -> Result<String, String> {
         use base64::{Engine, engine::general_purpose::STANDARD};
         use image::{ImageFormat, imageops::FilterType};
         self.check_control()?;

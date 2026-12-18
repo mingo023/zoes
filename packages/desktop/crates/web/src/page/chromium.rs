@@ -385,6 +385,7 @@ impl Page {
     pub fn reapply(&self) {
         let marks = marks_json(&self.shared.marks.borrow());
         self.run(&format!("window.__zoesPick?.set({});window.__zoesPick?.marks({marks})", self.shared.picking.get()));
+        self.sync_glow(false);
     }
 
     pub(super) fn run(&self, js: &str) {
