@@ -196,7 +196,7 @@ func TestAServerOutsideEveryTerminalCanBeDialledButNotStopped(t *testing.T) {
 	held := func(ports []proto.Port) bool {
 		return slices.ContainsFunc(ports, func(p proto.Port) bool { return p.Port == port && p.Pid == cmd.Process.Pid })
 	}
-	dialable, err := m.Dialable()
+	dialable, err := m.Dialable(port)
 	if err != nil || !held(dialable) {
 		t.Fatalf("port %d not dialable: %v, %v", port, dialable, err)
 	}
@@ -214,7 +214,7 @@ func TestPocketdsOwnListenersAreNotDialable(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer own.Close()
-	dialable, err := NewMonitor(nil).Dialable()
+	dialable, err := NewMonitor(func() map[int]string { return nil }).Dialable(own.Addr().(*net.TCPAddr).Port)
 	if err != nil {
 		t.Fatal(err)
 	}

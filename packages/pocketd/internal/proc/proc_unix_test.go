@@ -119,7 +119,8 @@ func TestMineIsOnlyThisUsersProcesses(t *testing.T) {
 	if !Mine(os.Getpid()) {
 		t.Fatal("this process isn't this user's")
 	}
-	if os.Getuid() != 0 && Mine(1) {
+	// In a container init may run as this user; elsewhere it is root's.
+	if init, err := os.Stat("/proc/1"); os.Getuid() != 0 && (err != nil || init.Sys().(*syscall.Stat_t).Uid != uint32(os.Getuid())) && Mine(1) {
 		t.Fatal("init counted as this user's")
 	}
 	if Mine(1 << 30) {

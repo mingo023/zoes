@@ -36,7 +36,7 @@ func (s *Server) portDial(c *Conn, m Msg) bool {
 	if slices.Contains(s.Own(), m.Port) {
 		return fail(proto.CodePortRefused, "That port is pocketd's own")
 	}
-	ports, err := s.Ports.Dialable()
+	ports, err := s.Ports.Dialable(m.Port)
 	if err != nil {
 		return fail("", "Couldn't read what listens here: "+err.Error())
 	}
