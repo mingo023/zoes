@@ -59,13 +59,16 @@ func (m *Monitor) List() []proto.Port {
 	return found
 }
 
-// Fresh only returns verified listeners for port.dial and Stop. Discovery
-// hints and cached results cannot authorize either operation.
+// Fresh only returns verified listeners for Stop. Discovery hints and
+// cached results cannot authorize it.
 func (m *Monitor) Fresh() ([]proto.Port, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.scan(m.roots(), false)
 }
+
+// Dialable is what port.dial may reach: every listener of this user but pocketd itself, scanned now.
+func (m *Monitor) Dialable() ([]proto.Port, error) { return mine() }
 
 func same(a, b proto.Port) bool {
 	return a.Pid == b.Pid && a.Port == b.Port && a.Address == b.Address && a.TerminalID == b.TerminalID && a.StartedAt == b.StartedAt && a.Cwd == b.Cwd

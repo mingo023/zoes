@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"maps"
 	"net/netip"
+	"os"
 	"slices"
 	"strconv"
 
@@ -52,6 +53,24 @@ func scan(roots map[int]string, hints bool) ([]proto.Port, error) {
 		}
 	}
 	return out, nil
+}
+
+func mine() ([]proto.Port, error) {
+	procs, err := proc.Table()
+	if err != nil {
+		return nil, err
+	}
+	table := map[int]proc.Entry{}
+	var pids []int
+	for _, p := range procs {
+		table[p.Pid] = p
+		// pocketd's own listeners (MCP, previews, sign-in callbacks) stay out of reach.
+		if !p.Zombie && p.Pid != os.Getpid() {
+			pids = append(pids, p.Pid)
+		}
+	}
+	ls := slices.DeleteFunc(listeners(pids), func(l listener) bool { return !proc.Mine(l.pid) })
+	return list(ls, table, nil), nil
 }
 
 // An agent's shell may exit before its server. An adopted process of this

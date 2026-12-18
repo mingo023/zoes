@@ -114,3 +114,15 @@ func TestReadOfAGoneProcessFails(t *testing.T) {
 		t.Fatal("Parent of a gone process")
 	}
 }
+
+func TestMineIsOnlyThisUsersProcesses(t *testing.T) {
+	if !Mine(os.Getpid()) {
+		t.Fatal("this process isn't this user's")
+	}
+	if os.Getuid() != 0 && Mine(1) {
+		t.Fatal("init counted as this user's")
+	}
+	if Mine(1 << 30) {
+		t.Fatal("a pid that doesn't exist counted as this user's")
+	}
+}

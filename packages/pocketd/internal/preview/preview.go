@@ -237,10 +237,14 @@ func open(up net.Conn, port int) (*bufio.Reader, error) {
 		return nil, err
 	}
 	if m.Ev != "ok" {
-		return nil, errors.New(m.Error)
+		return nil, hostError(m.Error)
 	}
 	return r, nil
 }
+
+type hostError string
+
+func (e hostError) Error() string { return string(e) }
 
 func reply(c net.Conn, code byte) error {
 	_, err := c.Write([]byte{5, code, 0, 1, 0, 0, 0, 0, 0, 0})
