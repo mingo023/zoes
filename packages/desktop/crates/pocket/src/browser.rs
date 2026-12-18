@@ -120,10 +120,8 @@ impl Browsers {
                     // Kept only while a tab is held or a cover is up: one landing later would cover the live page.
                     if (d.panels.read(cx).holding() || d.browsers.covered || d.browsers.toasted)
                         && let Some(b) = d.browsers.tabs.get_mut(&id)
-                        // A page parked under a toast has nothing new to picture, so it keeps the one it has.
-                        && let Some(image) = image
                     {
-                        if let Some(old) = b.shot.replace(image) {
+                        if let Some(old) = std::mem::replace(&mut b.shot, image) {
                             window.drop_image(old).ok();
                         }
                         cx.notify();
@@ -236,7 +234,7 @@ impl Desktop {
         }
         // Before the pages park: a parked page has nothing on screen to picture. A held tab took its pictures as it was picked up.
         if began && !self.panels.read(cx).holding() {
-            self.freeze_pages(cx);
+            self.freeze_pages(window, cx);
         }
         let covered = self.covers_pages_but_more(cx);
         let previewing = self.overlay == Some(Overlay::Preview);
@@ -268,14 +266,22 @@ impl Desktop {
     }
 
     /// Asks each shown page for a picture of itself, to draw while a held tab or a cover parks the pages.
-    pub(crate) fn freeze_pages(&mut self, cx: &App) {
+    pub(crate) fn freeze_pages(&mut self, window: &mut Window, cx: &App) {
         if web::OFFSCREEN {
             return;
         }
         let Some(w) = self.session_tree(cx).and_then(|t| self.workspaces.read(cx).get(&t)) else { return };
         let shown: Vec<u64> = w.shown().into_iter().filter_map(|(_, t)| web(t)).collect();
         for id in shown {
-            let Some(page) = self.browsers.tabs.get(&id).and_then(|b| b.page.as_ref()) else { continue };
+            let Some(b) = self.browsers.tabs.get_mut(&id) else { continue };
+            // Already parked, as under a toast: it has nothing new to picture, so it keeps the one it has.
+            if b.page.as_ref().is_some_and(|p| p.parked()) {
+                continue;
+            }
+            if let Some(old) = b.shot.take() {
+                window.drop_image(old).ok();
+            }
+            let Some(page) = &b.page else { continue };
             let shots = self.browsers.shots.clone();
             page.snapshot(move |tiff| {
                 let _ = shots.unbounded_send((id, tiff));
@@ -342,6 +348,8 @@ impl Desktop {
     }
 
     pub(crate) fn browse(&mut self, id: u64, url: String, window: &mut Window, cx: &mut Context<Self>) {
+        // An error toast left up would keep the page under it parked through the retry.
+        self.toasts.update(cx, |t, cx| t.clear_error(cx));
         let events = self.browsers.events.clone();
         #[cfg(all(feature = "cef", any(target_os = "linux", target_os = "macos")))]
         let preview = (self.browsers.preview.tab == Some(id)).then(|| self.preview_size(window, cx));
