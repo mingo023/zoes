@@ -407,29 +407,51 @@ func returned(st State, t Delegation, d *Decision) {
 		if e.Task != t.TaskID || e.To != g.Owner {
 			return
 		}
-		g.History = append(slices.Clone(g.History), GoalEvent{At: st.Now, Text: fmt.Sprintf("The hand-off to %s ended without it; back with %s", t.BotID, e.From), Undid: t.TaskID})
-		g.Owner, g.UpdatedAt = e.From, st.Now
+		back := handedBack(st, g.History, undone, e)
+		g.History = append(slices.Clone(g.History), GoalEvent{At: st.Now, Text: fmt.Sprintf("The hand-off to %s ended without it; back with %s", t.BotID, back), Undid: t.TaskID})
+		g.Owner, g.UpdatedAt = back, st.Now
 		d.Goals = append(d.Goals, g)
 		resend(st, t, d)
 		return
 	}
 }
 
-// handoffQueued says hand-off task's prompt still waits in the queue, behind another turn.
+// handedBack is who gets the goal when hand-off e fails: the bot that handed it, unless that bot's own hand-off has
+// since failed or been cancelled while a later one held the goal, and so on up the chain.
+func handedBack(st State, history []GoalEvent, undone map[string]bool, e GoalEvent) string {
+	back := e.From
+	for i := slices.Index(history, e) - 1; i >= 0; i-- {
+		x := history[i]
+		if x.Task == "" || undone[x.Task] || x.To != back {
+			continue
+		}
+		k := slices.IndexFunc(st.GoalTasks, func(d Delegation) bool { return d.TaskID == x.Task })
+		if k < 0 || !st.GoalTasks[k].Terminal() || st.GoalTasks[k].Status == TaskCompleted {
+			break
+		}
+		back = x.From
+	}
+	return back
+}
+
+// handoffQueued says hand-off task's prompt hasn't started its turn: still queued behind another, or being sent.
 func handoffQueued(queue []QueueEntry, task string) bool {
 	return slices.ContainsFunc(queue, func(e QueueEntry) bool {
-		return e.State == EntryPending && e.Origin == OriginHandoff && slices.Contains(e.Refs, task)
+		return (e.State == EntryPending || e.State == EntrySending) && e.Origin == OriginHandoff && slices.Contains(e.Refs, task)
 	})
 }
 
-// pendingAttempt says a corrective attempt was sent to a worker whose next run hasn't started.
+// pendingAttempt says a corrective attempt was sent to a worker that has started no run since.
 func pendingAttempt(g Goal, tasks []Delegation) bool {
 	for _, a := range g.Attempts {
 		i := slices.IndexFunc(tasks, func(x Delegation) bool { return x.TaskID == a.Task })
 		if i < 0 {
 			continue
 		}
-		if !slices.ContainsFunc(tasks, func(x Delegation) bool { return x.ChildID == tasks[i].ChildID && x.CreatedAt > tasks[i].CreatedAt }) {
+		// A run the worker started before the attempt is not the correction.
+		if !slices.ContainsFunc(tasks, func(x Delegation) bool {
+			return x.ChildID == tasks[i].ChildID && x.CreatedAt >= a.At && x.TaskID != a.Task
+		}) {
 			return true
 		}
 	}

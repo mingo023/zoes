@@ -528,3 +528,25 @@ func TestAHandOffResendsTheGoalsOtherTasks(t *testing.T) {
 		t.Fatalf("t1 not resent: %+v, %v", d.Delegations, err)
 	}
 }
+
+func TestAGoalSkipsAHandOffCancelledWhileALaterOneHeldIt(t *testing.T) {
+	g := openGoal(0)
+	g.Owner = "bot_c"
+	g.History = []GoalEvent{{From: "bot_pm", To: "bot_b", Task: "h1"}, {From: "bot_b", To: "bot_c", Task: "h2"}}
+	cancelled := Delegation{TaskID: "h1", ChildID: "s_b", ParentID: "p", BotID: "bot_b", Status: TaskCancelled, Isolation: IsolationHome, Goal: g.ID}
+	failing := Delegation{TaskID: "h2", ChildID: "s_c", ParentID: "s_b", BotID: "bot_c", Status: TaskWorking, Isolation: IsolationHome, Goal: g.ID}
+	st := goalState(g, cancelled, failing)
+	st.Task = &failing
+	d, err := decide(st, NewCommand("f", CmdDelegateFailed, "s_b", TaskPayload{TaskID: "h2"}))
+	if err != nil || len(d.Goals) != 1 || d.Goals[0].Owner != "bot_pm" {
+		t.Fatalf("after the later hand-off failed: %+v, %v", d.Goals, err)
+	}
+}
+
+func TestARunStartedBeforeACorrectionIsNotTheCorrection(t *testing.T) {
+	g := openGoal(1, CriterionSpec{Text: "Works"})
+	g.Attempts = []Attempt{{Task: "t1", Criterion: "c1", At: 5}}
+	g.Criteria[0].Checks = []Check{{Status: CheckPassed, How: "t", Evidence: "ok", Revision: "a"}}
+	_, err := onGoal(t, goalState(g, worker("t1", "w1", TaskCompleted, 1), worker("t2", "w1", TaskCompleted, 3)), CmdGoalUpdate, GoalPayload{State: GoalDone})
+	refusedWith(t, err, CodeConflict)
+}

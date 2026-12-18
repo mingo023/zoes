@@ -53,7 +53,8 @@ func goalCommand(kind string) func(context.Context, *Call) (any, error) {
 		if err := c.args(&p); err != nil {
 			return nil, err
 		}
-		if _, err := callerBot(c); err != nil {
+		bot, err := callerBot(c)
+		if err != nil {
 			return nil, err
 		}
 		p.Owner = false
@@ -69,7 +70,7 @@ func goalCommand(kind string) func(context.Context, *Call) (any, error) {
 			}
 			id = g.ID
 		}
-		return goalView(c, id)
+		return goalView(c, id, bot)
 	}
 }
 
@@ -84,10 +85,7 @@ func goalStatus(_ context.Context, c *Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if g, err := c.Host.Engine().Store().Goal(p.GoalID); err != nil || g == nil || g.Owner != bot {
-		return nil, fail(orch.CodeNotFound, "Unknown goal "+p.GoalID)
-	}
-	return goalView(c, p.GoalID)
+	return goalView(c, p.GoalID, bot)
 }
 
 type goalTask struct {
@@ -98,16 +96,17 @@ type goalTask struct {
 }
 
 // goalView is the goal as the bot reads it, with its tasks.
-func goalView(c *Call, id string) (any, error) {
+func goalView(c *Call, id, bot string) (any, error) {
 	store := c.Host.Engine().Store()
 	g, err := store.Goal(id)
 	if err != nil {
 		return nil, err
 	}
-	if g == nil {
+	// Read from the same row the owner check uses: a bot that handed the goal on no longer reads it, even on a replay.
+	if g == nil || g.Owner != bot {
 		return nil, fail(orch.CodeNotFound, "Unknown goal "+id)
 	}
-	ts, err := store.Delegations(`goal_id = ? ORDER BY created_at, task_id`, id)
+	ts, err := store.Delegations(`goal_id = ? AND goal_id != '' ORDER BY created_at, task_id`, id)
 	if err != nil {
 		return nil, err
 	}
