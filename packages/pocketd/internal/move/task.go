@@ -123,7 +123,7 @@ func PlaceTask(dst *Host, project, id string, p Pack) (Placed, error) {
 		}
 	}
 	p.Bundle = nil
-	return PlaceBranchAt(dst, project, dst.Shared+"/worktrees/tasks/"+id, file, p, branch)
+	return PlaceBranchAt(dst, project, dst.Shared+"/worktrees/tasks/"+id, file, p, branch, true)
 }
 
 func ReturnTask(src *Host, cwd string, dst *Host, placed Placed, initial Pack, name, id string) (string, error) {
