@@ -2,6 +2,7 @@ package orch
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 
@@ -19,7 +20,7 @@ func openGoal(retries int, criteria ...CriterionSpec) Goal {
 
 func goalState(g Goal, tasks ...Delegation) State {
 	st := botState(0, "bot_pm")
-	st.Goal, st.GoalTasks = &g, tasks
+	st.Goal, st.GoalTasks, st.Worker = &g, tasks, &Session{ID: "w1", Status: "idle"}
 	return st
 }
 
@@ -152,7 +153,7 @@ func TestAFailureGoesBackToItsWorkerOnlyWithinTheRetriesTheOwnerAllows(t *testin
 		return decide(st, NewCommand("r", CmdGoalRetry, "p", GoalPayload{GoalID: g.ID, TaskID: task.TaskID, Criterion: "c1", Expected: "focus reaches every row"}))
 	}
 	off := openGoal(0, CriterionSpec{Text: "Keyboard reaches every row", Verify: true})
-	off, _ = onGoal(t, goalState(off), CmdGoalCheck, GoalPayload{Criterion: "c1", Check: failed})
+	off, _ = onGoal(t, goalState(off), CmdGoalCheck, GoalPayload{Criterion: "c1", TaskID: "t1", Check: failed})
 	_, err := retry(off, worker("t1", "w1", TaskCompleted, 1))
 	refusedWith(t, err, CodeForbidden)
 
@@ -163,7 +164,7 @@ func TestAFailureGoesBackToItsWorkerOnlyWithinTheRetriesTheOwnerAllows(t *testin
 	_, err = retry(unverified, worker("t1", "w1", TaskCompleted, 1))
 	refusedWith(t, err, CodeConflict)
 
-	g, _ = onGoal(t, goalState(g), CmdGoalCheck, GoalPayload{Criterion: "c1", Check: failed})
+	g, _ = onGoal(t, goalState(g), CmdGoalCheck, GoalPayload{Criterion: "c1", TaskID: "t1", Check: failed})
 	_, err = retry(g, worker("t1", "w1", TaskCancelled, 1))
 	refusedWith(t, err, CodeConflict)
 	paused := goalState(g)
@@ -239,7 +240,7 @@ func TestAGoalAndItsRetriesOutliveARestart(t *testing.T) {
 	for _, c := range []Command{
 		NewCommand("started", CmdDelegateStarted, "p", TaskPayload{TaskID: task.TaskID, ChildID: "w1"}),
 		NewCommand("settled", CmdDelegateSettle, "p", TaskPayload{TaskID: task.TaskID, Status: TaskCompleted, Summary: "done"}),
-		NewCommand("check", CmdGoalCheck, "p", GoalPayload{GoalID: goal.ID, Criterion: "c1", Check: Check{Status: CheckFailed, How: "Tab", Evidence: "skips the last row", Revision: "abc123"}}),
+		NewCommand("check", CmdGoalCheck, "p", GoalPayload{GoalID: goal.ID, Criterion: "c1", TaskID: task.TaskID, Check: Check{Status: CheckFailed, How: "Tab", Evidence: "skips the last row", Revision: "abc123"}}),
 		NewCommand("retry", CmdGoalRetry, "p", GoalPayload{GoalID: goal.ID, TaskID: task.TaskID, Criterion: "c1"}),
 	} {
 		if _, err := e.Dispatch(c); err != nil {
@@ -300,8 +301,8 @@ func TestAQueuedWorkerKeepsItsGoalOpen(t *testing.T) {
 func TestEachFailedCriterionOfOneResultGoesBackOnItsOwn(t *testing.T) {
 	failed := Check{Status: CheckFailed, How: "ran it", Evidence: "broke", Revision: "abc"}
 	g := openGoal(2, CriterionSpec{Text: "One"}, CriterionSpec{Text: "Two"})
-	g, _ = onGoal(t, goalState(g), CmdGoalCheck, GoalPayload{Criterion: "c1", Check: failed})
-	g, _ = onGoal(t, goalState(g), CmdGoalCheck, GoalPayload{Criterion: "c2", Check: failed})
+	g, _ = onGoal(t, goalState(g), CmdGoalCheck, GoalPayload{Criterion: "c1", TaskID: "t1", Check: failed})
+	g, _ = onGoal(t, goalState(g), CmdGoalCheck, GoalPayload{Criterion: "c2", TaskID: "t1", Check: failed})
 	var ids []string
 	for _, c := range []string{"c1", "c2"} {
 		task := worker("t1", "w1", TaskCompleted, 1)
@@ -359,14 +360,14 @@ func TestARunWithTheSameLineCountsStillStalesChecks(t *testing.T) {
 	st := goalState(g, first, again)
 	st.Now, st.Task = 9, &again
 	d, _ := decide(st, NewCommand("s", CmdDelegateSettle, "p", TaskPayload{TaskID: "t2", Status: TaskCompleted, Diff: proto.WorkDiff{Files: 2}}))
-	if len(d.Goals) != 1 || d.Goals[0].EditedAt != 9 {
+	if len(d.Goals) != 1 || d.Goals[0].Edits != 1 {
 		t.Fatalf("a run that may have rewritten lines left checks fresh: %+v", d.Goals)
 	}
 }
 
 func TestOnlyTheSessionThatStartedAWorkerSendsItBack(t *testing.T) {
 	g := openGoal(1, CriterionSpec{Text: "Works", Verify: true})
-	g, _ = onGoal(t, goalState(g), CmdGoalCheck, GoalPayload{Criterion: "c1", Check: Check{Status: CheckFailed, How: "t", Evidence: "no", Revision: "a"}})
+	g, _ = onGoal(t, goalState(g), CmdGoalCheck, GoalPayload{Criterion: "c1", TaskID: "t1", Check: Check{Status: CheckFailed, How: "t", Evidence: "no", Revision: "a"}})
 	other := worker("t1", "w1", TaskCompleted, 1)
 	other.ParentID = "someone_else"
 	st := goalState(g, other)
@@ -378,7 +379,7 @@ func TestOnlyTheSessionThatStartedAWorkerSendsItBack(t *testing.T) {
 func TestFailedHandOffsGiveTheGoalBackOneBotAtATime(t *testing.T) {
 	g := openGoal(0)
 	g.Owner = "bot_c"
-	g.History = []GoalEvent{{Text: "a→b", From: "bot_pm", To: "bot_b"}, {Text: "b→c", From: "bot_b", To: "bot_c"}}
+	g.History = []GoalEvent{{Text: "a→b", From: "bot_pm", To: "bot_b", Task: "h_bot_b"}, {Text: "b→c", From: "bot_b", To: "bot_c", Task: "h_bot_c"}}
 	settle := func(g Goal, bot string) Goal {
 		h := Delegation{TaskID: "h_" + bot, ChildID: "s_" + bot, ParentID: "p", BotID: bot, Status: TaskWorking, Isolation: IsolationHome, Goal: g.ID}
 		st := goalState(g, h)
@@ -394,5 +395,136 @@ func TestFailedHandOffsGiveTheGoalBackOneBotAtATime(t *testing.T) {
 	}
 	if g = settle(g, "bot_b"); g.Owner != "bot_pm" {
 		t.Fatalf("after b: owner %s", g.Owner)
+	}
+}
+
+func failedOn(t *testing.T, g Goal, task string) Goal {
+	t.Helper()
+	g, err := onGoal(t, goalState(g), CmdGoalCheck, GoalPayload{Criterion: "c1", TaskID: task, Check: Check{Status: CheckFailed, How: "t", Evidence: "no", Revision: "a"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return g
+}
+
+func retryOn(g Goal, task Delegation, tasks ...Delegation) (Decision, error) {
+	st := goalState(g, append([]Delegation{task}, tasks...)...)
+	st.Task = &task
+	return decide(st, NewCommand("r", CmdGoalRetry, "p", GoalPayload{GoalID: g.ID, TaskID: task.TaskID, Criterion: "c1"}))
+}
+
+func TestAFailureOfOneWorkersResultDoesNotSendAnotherWorkerBack(t *testing.T) {
+	g := failedOn(t, openGoal(1, CriterionSpec{Text: "Works", Verify: true}), "t1")
+	_, err := retryOn(g, worker("t2", "w2", TaskCompleted, 2), worker("t1", "w1", TaskCompleted, 1))
+	refusedWith(t, err, CodeConflict)
+}
+
+func TestARetryToAClosedWorkerIsRefusedAndSpendsNothing(t *testing.T) {
+	g := failedOn(t, openGoal(1, CriterionSpec{Text: "Works", Verify: true}), "t1")
+	task := worker("t1", "w1", TaskCompleted, 1)
+	st := goalState(g, task)
+	st.Task, st.Worker = &task, &Session{ID: "w1", Status: "closed", ClosedAt: 5}
+	d, err := decide(st, NewCommand("r", CmdGoalRetry, "p", GoalPayload{GoalID: g.ID, TaskID: "t1", Criterion: "c1"}))
+	refusedWith(t, err, CodeConflict)
+	if len(d.Goals) != 0 {
+		t.Fatalf("a refused retry wrote %+v", d.Goals)
+	}
+}
+
+func TestACorrectionStillRunningIsNoNewerResult(t *testing.T) {
+	g := failedOn(t, openGoal(2, CriterionSpec{Text: "Works", Verify: true}), "t1")
+	if _, err := retryOn(g, worker("t1", "w1", TaskCompleted, 1), worker("t2", "w1", TaskWorking, 2)); err != nil {
+		t.Fatalf("refused behind a running correction: %v", err)
+	}
+	_, err := retryOn(g, worker("t1", "w1", TaskCompleted, 1), worker("t2", "w1", TaskCompleted, 2))
+	refusedWith(t, err, CodeConflict)
+}
+
+func TestAGoalIsNotDoneWhileACorrectionWaitsToStart(t *testing.T) {
+	g := openGoal(1, CriterionSpec{Text: "Works"})
+	g.Attempts = []Attempt{{Task: "t1", Criterion: "c1", At: 3}}
+	g.Criteria[0].Checks = []Check{{Status: CheckPassed, How: "t", Evidence: "ok", Revision: "a"}}
+	_, err := onGoal(t, goalState(g, worker("t1", "w1", TaskCompleted, 1)), CmdGoalUpdate, GoalPayload{State: GoalDone})
+	refusedWith(t, err, CodeConflict)
+	if _, err := onGoal(t, goalState(g, worker("t1", "w1", TaskCompleted, 1), worker("t2", "w1", TaskCompleted, 4)), CmdGoalUpdate, GoalPayload{State: GoalDone}); err != nil {
+		t.Fatalf("done after the correction reported: %v", err)
+	}
+}
+
+func TestAHandOffQueuedBehindTheCallersTurnKeepsTheGoalOpen(t *testing.T) {
+	g := openGoal(0)
+	h := Delegation{TaskID: "h1", ChildID: "p", BotID: "bot_pm", Status: TaskWorking, Isolation: IsolationHome, Goal: g.ID}
+	st := goalState(g, h)
+	st.Queue = []QueueEntry{{ID: "q", State: EntryPending, Origin: OriginHandoff, Refs: []string{"h1"}}}
+	_, err := onGoal(t, st, CmdGoalUpdate, GoalPayload{State: GoalDone})
+	refusedWith(t, err, CodeConflict)
+}
+
+func TestOnlyTheHandOffThatGaveTheGoalGivesItBack(t *testing.T) {
+	g := openGoal(0)
+	g.Owner = "bot_b"
+	g.History = []GoalEvent{{From: "bot_pm", To: "bot_b", Task: "h1"}, {From: "bot_b", To: "bot_c", Task: "h2"}, {From: "bot_c", To: "bot_b", Task: "h3"}}
+	cancel := func(id string) []Goal {
+		h := Delegation{TaskID: id, ChildID: "s_b", ParentID: "p", BotID: "bot_b", Status: TaskWorking, Isolation: IsolationHome, Goal: g.ID}
+		st := goalState(g, h)
+		st.Task, st.Subtree = &h, []Delegation{h}
+		d, err := decide(st, NewCommand("c"+id, CmdDelegateCancel, "p", TaskPayload{TaskID: id}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return d.Goals
+	}
+	if got := cancel("h1"); len(got) != 0 {
+		t.Fatalf("cancelling an earlier hand-off moved the goal: %+v", got)
+	}
+	if got := cancel("h3"); len(got) != 1 || got[0].Owner != "bot_c" {
+		t.Fatalf("cancelling the hand-off that gave it: %+v", got)
+	}
+}
+
+func TestARunThatRevertsTheBranchStalesChecks(t *testing.T) {
+	g := openGoal(0, CriterionSpec{Text: "Works", Verify: true})
+	first := worker("t1", "w1", TaskCompleted, 1)
+	first.Diff = proto.WorkDiff{Files: 2}
+	again := worker("t2", "w1", TaskWorking, 2)
+	st := goalState(g, first, again)
+	st.Task = &again
+	d, _ := decide(st, NewCommand("s", CmdDelegateSettle, "p", TaskPayload{TaskID: "t2", Status: TaskCompleted}))
+	if len(d.Goals) != 1 || d.Goals[0].Edits != 1 {
+		t.Fatalf("a revert left checks fresh: %+v", d.Goals)
+	}
+}
+
+func TestACheckRecordedBeforeAnEditInTheSameMillisecondIsStale(t *testing.T) {
+	g := openGoal(0, CriterionSpec{Text: "Works", Verify: true})
+	g, _ = onGoal(t, goalState(g), CmdGoalCheck, GoalPayload{Criterion: "c1", Check: Check{Status: CheckPassed, How: "t", Evidence: "ok", Revision: "a"}})
+	done := worker("t1", "w1", TaskWorking, 1)
+	st := goalState(g, done)
+	st.Task = &done
+	d, _ := decide(st, NewCommand("s", CmdDelegateSettle, "p", TaskPayload{TaskID: "t1", Status: TaskCompleted, Diff: proto.WorkDiff{Files: 1}}))
+	if len(d.Goals) != 1 || d.Goals[0].Met(d.Goals[0].Criteria[0]) {
+		t.Fatalf("a check from before the edit still holds: %+v", d.Goals)
+	}
+}
+
+func TestStoppingABotWithdrawsAQueuedHandOffAndSettlesIt(t *testing.T) {
+	st := parentState("working", 0)
+	st.Queue = []QueueEntry{{ID: "q", State: EntryPending, Origin: OriginHandoff, Refs: []string{"h1"}}}
+	d, err := decide(st, NewCommand("stop", CmdSessionStop, "p", nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(d.Follow, func(c Command) bool { return c.Kind == CmdDelegateCancel && strings.Contains(string(c.Payload), "h1") }) {
+		t.Fatalf("the hand-off was withdrawn without settling: %+v", d.Follow)
+	}
+}
+
+func TestAHandOffResendsTheGoalsOtherTasks(t *testing.T) {
+	g := openGoal(0)
+	st := goalState(g, worker("t1", "w1", TaskWorking, 1))
+	st.Hop.Target = "bot_qa"
+	d, err := decide(st, NewCommand("h", CmdDelegate, "p", DelegatePayload{Agent: "claude", Brief: "Take it", Bot: "QA", Goal: g.ID}))
+	if err != nil || !slices.ContainsFunc(d.Delegations, func(x Delegation) bool { return x.TaskID == "t1" }) {
+		t.Fatalf("t1 not resent: %+v, %v", d.Delegations, err)
 	}
 }

@@ -115,10 +115,11 @@ impl Delegation {
     }
 }
 
-/// A follow-up is a new delegation in the same conversation. Queued tasks have no child yet.
+/// A follow-up is a new delegation in the same conversation. Queued tasks have no child yet. Hand-offs of two goals
+/// to one Home chat share its child, so each goal keeps its own row.
 pub fn threads(items: &[Delegation]) -> Vec<&Delegation> {
     let mut seen = std::collections::HashSet::new();
-    let mut rows: Vec<_> = items.iter().rev().filter(|d| d.child_id.is_empty() || seen.insert(&d.child_id)).collect();
+    let mut rows: Vec<_> = items.iter().rev().filter(|d| d.child_id.is_empty() || seen.insert((&d.child_id, d.goal.as_ref().map(|g| &g.id)))).collect();
     rows.reverse();
     rows
 }
@@ -239,6 +240,15 @@ mod tests {
         next.child_id = first.child_id.clone();
         let items = [first, task("a", "queued", 2), task("b", "queued", 3), next];
         assert_eq!(threads(&items).iter().map(|d| d.task_id.as_str()).collect::<Vec<_>>(), ["a", "b", "two"]);
+    }
+
+    #[test]
+    fn two_goals_handed_to_one_home_chat_keep_a_row_each() {
+        let goal = |id: &str| Some(Box::new(crate::goals::Goal { id: id.into(), ..Default::default() }));
+        let a = Delegation { child_id: "home".into(), goal: goal("ga"), ..task("a", "working", 1) };
+        let b = Delegation { child_id: "home".into(), goal: goal("gb"), ..task("b", "working", 2) };
+        let again = Delegation { child_id: "home".into(), goal: goal("gb"), ..task("b2", "working", 3) };
+        assert_eq!(threads(&[a, b, again]).iter().map(|d| d.task_id.as_str()).collect::<Vec<_>>(), ["a", "b2"]);
     }
 
     fn task(id: &str, status: &str, at: i64) -> Delegation {

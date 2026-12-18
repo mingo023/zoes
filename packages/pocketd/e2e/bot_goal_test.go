@@ -38,8 +38,18 @@ func TestABotFollowsOneGoalThroughAWorkerARetryAndARestart(t *testing.T) {
 	}
 	commitFile(t, h.Repo, "api/a.go", "package api\n")
 	phone.Prompt(home, `mcp delegate_task {"task":"put-file api/a.go x","title":"Fix","project":"`+h.Repo+`","goal":"`+goal+`"}`)
-	h.eventually("the worker done", func() bool { return workOf(phone, home, "Fix").Status == "completed" })
-	phone.WaitFor("the turn's end", turnEnd(home))
+	store := storeOf(h)
+	// Polling the phone would drop turn ends, so the store says when the bot has heard and gone idle; then the phone reads
+	// past both turns, the delegating one and the wake.
+	h.eventually("the worker done and the bot idle again", func() bool {
+		ts, _ := store.Delegations(`goal_id = ?`, goal)
+		s, _ := store.Session(home)
+		q, _ := store.Queue(home, true)
+		return len(ts) == 1 && ts[0].Status == "completed" && ts[0].Delivery == "delivered" &&
+			s != nil && !s.Busy() && len(q) == 0
+	})
+	phone.WaitFor("the delegating turn's end", turnEnd(home))
+	phone.WaitFor("the wake turn's end", turnEnd(home))
 	fix := workOf(phone, home, "Fix")
 	if fix.Goal == nil || fix.Goal.ID != goal || fix.Goal.Criteria[0].Status != "unchecked" {
 		t.Fatalf("the worker's goal: %+v", fix.Goal)
@@ -47,13 +57,12 @@ func TestABotFollowsOneGoalThroughAWorkerARetryAndARestart(t *testing.T) {
 	if got := toolReply(phone, home, `goal_update {"goalId":"`+goal+`","state":"done"}`); !strings.Contains(got, "don't hold yet") {
 		t.Fatalf("done with its criterion unchecked: %s", got)
 	}
-	toolReply(phone, home, `goal_check {"goalId":"`+goal+`","criterion":"c1","check":{"status":"failed","how":"Tab through the table","evidence":"focus skips the last row","revision":"abc123"}}`)
+	toolReply(phone, home, `goal_check {"goalId":"`+goal+`","criterion":"c1","taskId":"`+fix.TaskID+`","check":{"status":"failed","how":"Tab through the table","evidence":"focus skips the last row","revision":"abc123"}}`)
 	h.eventually("the failed check on the card", func() bool {
 		g := workOf(phone, home, "Fix").Goal
 		return g != nil && g.Criteria[0].Status == "failed"
 	})
 	toolReply(phone, home, `goal_retry {"goalId":"`+goal+`","taskId":"`+fix.TaskID+`","criterion":"c1"}`)
-	store := storeOf(h)
 	attempt := func() []string {
 		ts, _ := store.Delegations(`goal_id = ? ORDER BY created_at`, goal)
 		var briefs []string

@@ -26,8 +26,8 @@ type Goal struct {
 	NeedsYou string      `json:"needsYou,omitempty"` // the decision only the owner can make
 	Next     string      `json:"next,omitempty"`
 	State    string      `json:"state"`
-	// EditedAt is when a worker of the goal last settled having changed its branch: a check from before it is stale.
-	EditedAt  int64       `json:"editedAt,omitempty"`
+	// Edits counts the worker runs of the goal that changed a branch: a check recorded before the last is stale.
+	Edits     int         `json:"edits,omitempty"`
 	History   []GoalEvent `json:"history"`
 	CreatedAt int64       `json:"createdAt"`
 	UpdatedAt int64       `json:"updatedAt"`
@@ -56,6 +56,8 @@ type Check struct {
 	Reason   string `json:"reason,omitempty"`   // why it could not be checked
 	Next     string `json:"next,omitempty"`     // what would check it
 	Claim    bool   `json:"claim,omitempty"`    // a worker said so; nobody ran it
+	Task     string `json:"task,omitempty"`     // the worker's result it checked, which a retry goes back to
+	Edits    int    `json:"edits,omitempty"`    // the goal's Edits when it was recorded
 	At       int64  `json:"at"`
 }
 
@@ -75,9 +77,12 @@ type Attempt struct {
 type GoalEvent struct {
 	At   int64  `json:"at"`
 	Text string `json:"text"`
-	// From and To are the bots of a hand-off, so one that fails gives the goal back.
-	From string `json:"from,omitempty"`
-	To   string `json:"to,omitempty"`
+	// From, To and Task are a hand-off's bots and task, so one that fails gives the goal back; Undid is the task of the
+	// hand-off a give-back undid.
+	From  string `json:"from,omitempty"`
+	To    string `json:"to,omitempty"`
+	Task  string `json:"task,omitempty"`
+	Undid string `json:"undid,omitempty"`
 }
 
 // GoalPayload is every goal command's. Owner marks the owner's own command from a client, which alone closes a goal.
@@ -108,7 +113,7 @@ func (g Goal) Fresh(c Criterion) (Check, bool) {
 		return Check{}, false
 	}
 	k := c.Checks[len(c.Checks)-1]
-	return k, k.At >= g.EditedAt
+	return k, k.Edits >= g.Edits
 }
 
 // Met says c holds: its fresh check passed, and was run, not claimed, when c needs verifying.
@@ -221,7 +226,7 @@ func goalCheck(g *Goal, st State, p GoalPayload) error {
 	case k.Status != CheckUnverified && !k.Claim && (strings.TrimSpace(k.How) == "" || strings.TrimSpace(k.Evidence) == "" || strings.TrimSpace(k.Revision) == ""):
 		return refuse(CodeInvalid, "A result you recorded says what you checked (how), what you saw (evidence) and the commit you checked (revision)")
 	}
-	k.At = st.Now
+	k.At, k.Edits, k.Task = st.Now, g.Edits, p.TaskID
 	c := g.Criteria[i]
 	c.Checks = append(slices.Clone(c.Checks), k)
 	g.Criteria[i] = c
@@ -253,12 +258,16 @@ func goalRetry(g *Goal, st State, cmd Command, p GoalPayload) (Decision, error) 
 		return Decision{}, refuse(CodeInvalid, "Only a worker's own result goes back to it")
 	case t.ParentID != cmd.Session:
 		return Decision{}, refuse(CodeForbidden, "Only the session that started this worker sends it back to work")
+	case st.Worker == nil || st.Worker.ClosedAt > 0 || st.Worker.Status == "closed":
+		return Decision{}, refuse(CodeConflict, "That worker's chat is closed: start a new worker for this criterion")
 	case t.Status != TaskCompleted:
 		return Decision{}, refuse(CodeConflict, "Task "+t.TaskID+" is "+t.Status+": only a completed worker's result goes back to it")
-	case slices.ContainsFunc(st.GoalTasks, func(x Delegation) bool { return x.ChildID == t.ChildID && x.CreatedAt > t.CreatedAt }):
+	case slices.ContainsFunc(st.GoalTasks, func(x Delegation) bool { return x.ChildID == t.ChildID && x.CreatedAt > t.CreatedAt && x.Terminal() }):
 		return Decision{}, refuse(CodeConflict, "That worker has a newer result; retry against it")
 	case !fresh || k.Status != CheckFailed || k.Claim:
 		return Decision{}, refuse(CodeConflict, "Record the failed check first (goal_check): only a result you saw fail goes back to the worker; one you couldn't check goes to the owner")
+	case k.Task != t.TaskID:
+		return Decision{}, refuse(CodeConflict, "That failure was recorded against another result: record this worker's check with its taskId first")
 	}
 	g.Attempts = append(slices.Clone(g.Attempts), Attempt{Task: t.TaskID, Criterion: c.ID, At: st.Now})
 	text := RetryBrief(*g, c, k, p.Expected, len(g.Attempts))
@@ -294,9 +303,15 @@ func goalUpdate(g *Goal, st State, cmd Command, p GoalPayload) error {
 	switch p.State {
 	case "":
 	case GoalDone:
-		// The hand-off the caller works in settles only when its turn ends.
-		if open := slices.IndexFunc(st.GoalTasks, func(t Delegation) bool { return !t.Terminal() && !(t.Home() && t.ChildID == cmd.Session) }); open >= 0 {
+		// The hand-off the caller works in settles only when its turn ends; one still queued behind it doesn't count.
+		inside := func(t Delegation) bool {
+			return t.Home() && t.ChildID == cmd.Session && !handoffQueued(st.Queue, t.TaskID)
+		}
+		if open := slices.IndexFunc(st.GoalTasks, func(t Delegation) bool { return !t.Terminal() && !inside(t) }); open >= 0 {
 			return refuse(CodeConflict, fmt.Sprintf("%q hasn't settled: the goal stays open until its work does", st.GoalTasks[open].Title))
+		}
+		if pendingAttempt(*g, st.GoalTasks) {
+			return refuse(CodeConflict, "A corrective attempt hasn't started yet: the goal stays open until it reports")
 		}
 		if unmet := g.Unmet(); len(unmet) > 0 {
 			return refuse(CodeConflict, "These criteria don't hold yet: "+strings.Join(unmet, "; ")+". Check them (goal_check), or tell the owner what stays open; only the owner closes a goal that falls short")
@@ -328,9 +343,10 @@ func linkGoal(st State, cmd Command, t *Delegation, d *Decision) error {
 		return refuse(CodeConflict, "This goal is "+g.State)
 	}
 	if t.BotID != "" {
-		g.History = append(slices.Clone(g.History), GoalEvent{At: st.Now, Text: fmt.Sprintf("Handed from %s to %s", g.Owner, t.BotID), From: g.Owner, To: t.BotID})
+		g.History = append(slices.Clone(g.History), GoalEvent{At: st.Now, Text: fmt.Sprintf("Handed from %s to %s", g.Owner, t.BotID), From: g.Owner, To: t.BotID, Task: t.TaskID})
 		g.Owner, g.Blocker, g.NeedsYou = t.BotID, "", ""
 		t.Brief += "\n\n" + GoalText(g)
+		resend(st, *t, d)
 	}
 	g.UpdatedAt = st.Now
 	d.Goals = append(d.Goals, g)
@@ -377,31 +393,70 @@ func goalSettled(st State, t Delegation, status string, d *Decision) {
 
 func returned(st State, t Delegation, d *Decision) {
 	g := *st.Goal
-	if g.Owner != t.BotID {
-		return
+	// Only the hand-off that gives the owner the goal now gives it back: the latest one no give-back undid.
+	undone := map[string]bool{}
+	for _, e := range g.History {
+		if e.Undid != "" {
+			undone[e.Undid] = true
+		}
 	}
-	// The latest hand-off to this bot; a give-back carries no From/To, so a chain unwinds one bot at a time.
 	for _, e := range slices.Backward(g.History) {
-		if e.To == t.BotID {
-			g.History = append(slices.Clone(g.History), GoalEvent{At: st.Now, Text: fmt.Sprintf("The hand-off to %s ended without it; back with %s", t.BotID, e.From)})
-			g.Owner, g.UpdatedAt = e.From, st.Now
-			d.Goals = append(d.Goals, g)
-			resend(st, t, d)
+		if e.Task == "" || undone[e.Task] {
+			continue
+		}
+		if e.Task != t.TaskID || e.To != g.Owner {
 			return
 		}
+		g.History = append(slices.Clone(g.History), GoalEvent{At: st.Now, Text: fmt.Sprintf("The hand-off to %s ended without it; back with %s", t.BotID, e.From), Undid: t.TaskID})
+		g.Owner, g.UpdatedAt = e.From, st.Now
+		d.Goals = append(d.Goals, g)
+		resend(st, t, d)
+		return
 	}
 }
 
-// edited marks a goal's checks stale once a worker of it settles with changes on its branch. Diff only counts lines,
-// so a run that rewrites already-changed lines looks the same; any such run counts as an edit.
+// handoffQueued says hand-off task's prompt still waits in the queue, behind another turn.
+func handoffQueued(queue []QueueEntry, task string) bool {
+	return slices.ContainsFunc(queue, func(e QueueEntry) bool {
+		return e.State == EntryPending && e.Origin == OriginHandoff && slices.Contains(e.Refs, task)
+	})
+}
+
+// pendingAttempt says a corrective attempt was sent to a worker whose next run hasn't started.
+func pendingAttempt(g Goal, tasks []Delegation) bool {
+	for _, a := range g.Attempts {
+		i := slices.IndexFunc(tasks, func(x Delegation) bool { return x.TaskID == a.Task })
+		if i < 0 {
+			continue
+		}
+		if !slices.ContainsFunc(tasks, func(x Delegation) bool { return x.ChildID == tasks[i].ChildID && x.CreatedAt > tasks[i].CreatedAt }) {
+			return true
+		}
+	}
+	return false
+}
+
+// edited marks a goal's checks stale once a worker of it settles with changes on its branch, or with changes its
+// previous run had gone. Diff is the branch's whole change and counts only lines, so any such run counts as an edit.
 func edited(st State, t Delegation, d *Decision) {
-	if st.Goal.State != GoalOpen || t.Diff.Files == 0 {
+	if st.Goal.State != GoalOpen || t.Diff.Files == 0 && !hadChanges(st.GoalTasks, t) {
 		return
 	}
 	g := *st.Goal
-	g.EditedAt, g.UpdatedAt = st.Now, st.Now
+	g.Edits++
+	g.UpdatedAt = st.Now
 	d.Goals = append(d.Goals, g)
 	resend(st, t, d)
+}
+
+// hadChanges says the run of t's worker before t left changes on its branch.
+func hadChanges(tasks []Delegation, t Delegation) bool {
+	for _, x := range slices.Backward(tasks) {
+		if x.ChildID == t.ChildID && x.TaskID != t.TaskID && x.CreatedAt <= t.CreatedAt {
+			return x.Diff.Files > 0
+		}
+	}
+	return false
 }
 
 // resend sends the goal's other tasks again so each shows the goal as it now stands.
@@ -413,7 +468,7 @@ func resend(st State, t Delegation, d *Decision) {
 	}
 }
 
-const goalCols = `id, session_id, owner, text, criteria, retries, attempts, blocker, needs_you, next, state, edited_at, history, created_at, updated_at`
+const goalCols = `id, session_id, owner, text, criteria, retries, attempts, blocker, needs_you, next, state, edits, history, created_at, updated_at`
 
 func putGoal(tx *Tx, g Goal) error {
 	criteria, _ := json.Marshal(nonNilList(g.Criteria))
@@ -421,8 +476,8 @@ func putGoal(tx *Tx, g Goal) error {
 	history, _ := json.Marshal(nonNilList(g.History))
 	_, err := tx.Exec(`INSERT INTO goals (`+goalCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (id) DO UPDATE SET owner = excluded.owner, criteria = excluded.criteria, attempts = excluded.attempts, blocker = excluded.blocker,
-			needs_you = excluded.needs_you, next = excluded.next, state = excluded.state, edited_at = excluded.edited_at, history = excluded.history, updated_at = excluded.updated_at`,
-		g.ID, g.Session, g.Owner, g.Text, string(criteria), g.Retries, string(attempts), g.Blocker, g.NeedsYou, g.Next, g.State, g.EditedAt, string(history), g.CreatedAt, g.UpdatedAt)
+			needs_you = excluded.needs_you, next = excluded.next, state = excluded.state, edits = excluded.edits, history = excluded.history, updated_at = excluded.updated_at`,
+		g.ID, g.Session, g.Owner, g.Text, string(criteria), g.Retries, string(attempts), g.Blocker, g.NeedsYou, g.Next, g.State, g.Edits, string(history), g.CreatedAt, g.UpdatedAt)
 	return err
 }
 
@@ -437,7 +492,7 @@ func loadGoal(q querier, id string) (*Goal, error) {
 	var g Goal
 	var criteria, attempts, history string
 	err := q.QueryRow(`SELECT `+goalCols+` FROM goals WHERE id = ?`, id).Scan(&g.ID, &g.Session, &g.Owner, &g.Text, &criteria, &g.Retries, &attempts,
-		&g.Blocker, &g.NeedsYou, &g.Next, &g.State, &g.EditedAt, &history, &g.CreatedAt, &g.UpdatedAt)
+		&g.Blocker, &g.NeedsYou, &g.Next, &g.State, &g.Edits, &history, &g.CreatedAt, &g.UpdatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}

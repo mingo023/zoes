@@ -12,7 +12,7 @@ CREATE TABLE goals (
 	needs_you  TEXT NOT NULL DEFAULT '',
 	next       TEXT NOT NULL DEFAULT '',
 	state      TEXT NOT NULL DEFAULT 'open',
-	edited_at  INTEGER NOT NULL DEFAULT 0,
+	edits      INTEGER NOT NULL DEFAULT 0,
 	history    TEXT NOT NULL DEFAULT '[]',
 	created_at INTEGER NOT NULL,
 	updated_at INTEGER NOT NULL

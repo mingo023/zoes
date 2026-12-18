@@ -61,6 +61,8 @@ type State struct {
 	// Goal is the goal the payload or Task names, and GoalTasks every task of it.
 	Goal      *Goal
 	GoalTasks []Delegation
+	// Worker is Task's child session, for a goal retry.
+	Worker *Session
 }
 
 // Decision is what a command does: facts, row writes, effects and the
@@ -736,6 +738,12 @@ func stop(st State, cmd Command) (Decision, error) {
 		default:
 			e.State = EntryCancelled
 			d.Queue = append(d.Queue, e)
+			// A hand-off withdrawn before its turn settles, so the bot that handed it hears and gets its goal back.
+			if e.Origin == OriginHandoff {
+				for _, task := range e.Refs {
+					d.Follow = append(d.Follow, NewCommand("", CmdDelegateCancel, cmd.Session, TaskPayload{TaskID: task}))
+				}
+			}
 		}
 	}
 	for _, t := range st.Children {

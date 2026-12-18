@@ -123,19 +123,12 @@ func (c *conn) saveAlways(a openAsk) error {
 	return nil
 }
 
-// closeGoal serves bot.goal.close: the owner ends a goal of their bot here, whether or not its criteria hold.
+// closeGoal serves bot.goal.close: the owner ends a goal of their bot, whether or not its criteria hold, from a client
+// or from the owner's pocketd on another computer for a bot of its that runs here.
 func (c *conn) closeGoal(m proto.ClientMessage) error {
-	if c.s.Orch == nil || !slices.Contains(c.caps, proto.CapBotsV2) {
+	if c.s.CloseGoal == nil || (!slices.Contains(c.caps, proto.CapBotsHost) && !slices.Contains(c.caps, proto.CapBotsV2)) {
 		return proto.ErrMalformed
 	}
-	g, err := c.s.Orch.Store().Goal(m.GoalID)
-	switch {
-	case err != nil:
-	case g == nil || g.Owner != m.BotID:
-		err = &orch.Failure{Code: orch.CodeNotFound, Message: "This bot has no such goal"}
-	default:
-		_, err = c.s.Orch.Dispatch(orch.NewCommand("", orch.CmdGoalUpdate, g.Session, orch.GoalPayload{GoalID: g.ID, State: orch.GoalClosed, Owner: true}))
-	}
-	c.botDone(m.ID, err)
+	go func() { c.botDone(m.ID, c.s.CloseGoal(context.WithoutCancel(c.ctx), m.BotID, m.GoalID)) }()
 	return nil
 }

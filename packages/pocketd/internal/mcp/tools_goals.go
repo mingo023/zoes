@@ -27,10 +27,10 @@ func goalTools() []Tool {
 			Run: goalCommand(orch.CmdGoalOpen)},
 		{Name: "goal_check", Group: "bots",
 			Description: "Bots only. Record a result against one criterion of your goal: passed or failed with what you checked and what you saw, or unverified with why and what would check it. A worker's word is a claim. A worker's later edit makes the result stale until you check again.",
-			Schema:      `{"type":"object","required":["goalId","criterion","check"],"properties":{"goalId":{"type":"string"},"criterion":{"type":"string","description":"Its id, as c1."},"check":` + checkSchema + `}}`,
+			Schema:      `{"type":"object","required":["goalId","criterion","check"],"properties":{"goalId":{"type":"string"},"criterion":{"type":"string","description":"Its id, as c1."},"taskId":{"type":"string","description":"The worker's result you checked; goal_retry sends only that worker back."},"check":` + checkSchema + `}}`,
 			Run:         goalCommand(orch.CmdGoalCheck)},
 		{Name: "goal_retry", Group: "bots",
-			Description: "Bots only. Send a failed criterion back to the worker whose result failed it, in the same worktree, within the retries the owner allowed. Record the failure with goal_check first. The same failed result sent twice starts one attempt. Something unverified, missing access or an unclear requirement goes to the owner instead.",
+			Description: "Bots only. Send a failed criterion back to the worker whose result failed it, in the same worktree, within the retries the owner allowed. Record the failure with goal_check and this taskId first. The same failed result sent twice starts one attempt. Something unverified, missing access or an unclear requirement goes to the owner instead.",
 			Schema:      `{"type":"object","required":["goalId","taskId","criterion"],"properties":{"goalId":{"type":"string"},"taskId":{"type":"string"},"criterion":{"type":"string"},"expected":{"type":"string","description":"The behaviour the criterion wants."}}}`,
 			Run:         goalCommand(orch.CmdGoalRetry)},
 		{Name: "goal_update", Group: "bots",
@@ -119,5 +119,5 @@ func goalView(c *Call, id string) (any, error) {
 		}
 		tasks = append(tasks, x)
 	}
-	return map[string]any{"goalId": g.ID, "state": g.State, "summary": orch.GoalText(*g), "unmet": g.Unmet(), "blocker": g.Blocker, "needsYou": g.NeedsYou, "next": g.Next, "tasks": tasks}, nil
+	return map[string]any{"goalId": g.ID, "state": g.State, "summary": orch.GoalText(*g), "criteria": orch.WireGoal(*g).Criteria, "unmet": g.Unmet(), "blocker": g.Blocker, "needsYou": g.NeedsYou, "next": g.Next, "tasks": tasks}, nil
 }

@@ -579,6 +579,11 @@ func (e *Engine) load(tx *Tx, cmd Command) (State, error) {
 				return st, err
 			}
 		}
+		if cmd.Kind == CmdGoalRetry && st.Task.ChildID != "" {
+			if st.Worker, err = e.session(tx, st.Task.ChildID); err != nil {
+				return st, err
+			}
+		}
 	}
 	goal := cmp.Or(p.GoalID, p.Goal)
 	if goal == "" && st.Task != nil {
@@ -588,7 +593,7 @@ func (e *Engine) load(tx *Tx, cmd Command) (State, error) {
 		if st.Goal, err = loadGoal(tx, goal); err != nil {
 			return st, err
 		}
-		if st.Goal != nil && (goalCmd || cmd.Kind == CmdDelegateSettle || cmd.Kind == CmdDelegateFailed || cmd.Kind == CmdDelegateCancel) {
+		if st.Goal != nil && (goalCmd || cmd.Kind == CmdDelegate || cmd.Kind == CmdDelegateSettle || cmd.Kind == CmdDelegateFailed || cmd.Kind == CmdDelegateCancel) {
 			if st.GoalTasks, err = loadDelegations(tx, `goal_id = ? ORDER BY created_at, task_id`, goal); err != nil {
 				return st, err
 			}
