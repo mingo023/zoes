@@ -243,7 +243,7 @@ impl Render for Toasts {
             .children(self.added_toast())
             .children(self.tree_toast(cx))
             .children(self.pr_notice(cx));
-        div().absolute().inset_0().child(parking).children(self.deleting_toast())
+        div().absolute().inset_0().children(self.deleting_toast()).child(parking)
     }
 }
 

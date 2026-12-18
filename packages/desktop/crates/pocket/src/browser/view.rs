@@ -629,7 +629,8 @@ mod tests {
         let toast = Bounds::new(point(px(1880.), px(56.)), size(px(300.), px(80.)));
         let menu = Bounds::new(point(px(100.), px(40.)), size(px(230.), px(76.)));
         assert!(covered(&[menu, toast], page), "a toast over the page's corner");
-        assert!(!covered(&[menu], page), "a menu over another pane");
+        let beside = Bounds::new(point(px(500.), px(56.)), size(px(300.), px(80.)));
+        assert!(!covered(&[menu, beside], page), "a menu and a toast over another pane");
         assert!(!covered(&[], page));
     }
 }
