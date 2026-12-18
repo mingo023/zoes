@@ -122,11 +122,12 @@ fn controls() -> [Stateful<Div>; 3] {
     buttons(f.maximized).map(|b| button(b, ink, false, f.zoom))
 }
 
-/// The buttons for the end of the lightbox's dark top bar, as it covers the page's own.
-pub(crate) fn on_dark() -> Option<Div> {
+/// The buttons for the end of an overlay's top bar, as it covers the bar holding them; light on a `dark` one.
+pub(crate) fn over(dark: bool) -> Option<Div> {
     (HAS_CAPTION && !strip_shown()).then(|| {
         let f = FRAME.get();
-        div().h_full().flex().flex_none().ml(px(6.)).children(buttons(f.maximized).map(|b| button(b, WHITE, true, f.zoom)))
+        let ink = if dark { WHITE } else { TEXT };
+        div().h_full().flex().flex_none().ml(px(6.)).children(buttons(f.maximized).map(|b| button(b, ink, dark, f.zoom)))
     })
 }
 
