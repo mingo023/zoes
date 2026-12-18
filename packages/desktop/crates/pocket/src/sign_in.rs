@@ -36,8 +36,9 @@ impl Gate {
     /// the last answer. No sign-in is possible when pocketd is outdated or unreachable: the app opens, as it did before.
     pub(crate) fn next(self, f: Facts) -> Gate {
         match f.account {
+            _ if f.skipped => Gate::Open,
             Known::SignedIn => Gate::Open,
-            Known::SignedOut if f.offered && !f.skipped => Gate::SignIn,
+            Known::SignedOut if f.offered => Gate::SignIn,
             Known::SignedOut => Gate::Open,
             Known::Unknown if self != Gate::Hold => self,
             Known::Unknown if f.waited || (f.said_hello && !f.offered) => Gate::Open,
@@ -203,6 +204,13 @@ mod tests {
         assert_eq!(Gate::Hold.next(skipped), Gate::Open);
         assert_eq!(Gate::SignIn.next(skipped), Gate::Open);
         assert_eq!(Gate::Open.next(skipped), Gate::Open);
+    }
+
+    #[test]
+    fn going_without_an_account_opens_the_app_while_pocketd_reconnects() {
+        let reconnecting = Facts { skipped: true, ..facts(Known::Unknown) };
+        assert_eq!(Gate::SignIn.next(reconnecting), Gate::Open);
+        assert_eq!(Gate::Hold.next(reconnecting), Gate::Open);
     }
 
     fn said(status: Status) -> Account {
