@@ -316,9 +316,9 @@ impl Desktop {
             }
             PanelsEvent::Grab(pane, i) => {
                 self.select_tab(*pane, *i, window, cx);
-                self.freeze_pages(window, cx);
+                self.freeze_pages(cx);
             }
-            PanelsEvent::Freeze => self.freeze_pages(window, cx),
+            PanelsEvent::Freeze => self.freeze_pages(cx),
             PanelsEvent::TabMenu(pane, tab, at) => {
                 self.close_menus(cx);
                 self.panels.update(cx, |p, _| p.actions = Some((*pane, tab.clone(), *at)));

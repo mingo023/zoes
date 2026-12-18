@@ -95,6 +95,8 @@ pub struct Browsers {
     sim_url: Option<String>,
     /// Whether GPUI content covered the panes at the last sync, so a new cover is seen as it begins.
     covered: bool,
+    /// Whether a toast parked the pages under it at the last sync, seen apart from `covered` so a cover over a toast still begins.
+    toasted: bool,
     /// The page preview, whose page a tab no workspace holds draws.
     pub(crate) preview: crate::page_preview::PagePreview,
 }
@@ -116,10 +118,12 @@ impl Browsers {
                 let image = cx.background_spawn(async move { tiff.and_then(|t| shot(&t)) }).await;
                 let applied = this.update_in(cx, |d: &mut Desktop, window, cx| {
                     // Kept only while a tab is held or a cover is up: one landing later would cover the live page.
-                    if (d.panels.read(cx).holding() || d.browsers.covered)
+                    if (d.panels.read(cx).holding() || d.browsers.covered || d.browsers.toasted)
                         && let Some(b) = d.browsers.tabs.get_mut(&id)
+                        // A page parked under a toast has nothing new to picture, so it keeps the one it has.
+                        && let Some(image) = image
                     {
-                        if let Some(old) = std::mem::replace(&mut b.shot, image) {
+                        if let Some(old) = b.shot.replace(image) {
                             window.drop_image(old).ok();
                         }
                         cx.notify();
@@ -141,6 +145,7 @@ impl Browsers {
             shots,
             sim_url: None,
             covered: false,
+            toasted: false,
             preview: Default::default(),
         }
     }
@@ -220,16 +225,18 @@ impl Desktop {
                 self.browsers.tabs.remove(&id);
             }
         }
+        let cover = self.covers_pages(cx);
         // A toast parks only the pages under it, but they too show their picture meanwhile.
-        let cover = self.covers_pages(cx) || (!web::OFFSCREEN && !self.toasts.read(cx).covering().is_empty());
-        let began = cover && !self.browsers.covered;
+        let toasted = !web::OFFSCREEN && !self.toasts.read(cx).covering().is_empty();
+        let began = (cover && !self.browsers.covered) || (toasted && !self.browsers.toasted);
         self.browsers.covered = cover;
+        self.browsers.toasted = toasted;
         if self.browsers.tabs.is_empty() {
             return;
         }
         // Before the pages park: a parked page has nothing on screen to picture. A held tab took its pictures as it was picked up.
         if began && !self.panels.read(cx).holding() {
-            self.freeze_pages(window, cx);
+            self.freeze_pages(cx);
         }
         let covered = self.covers_pages_but_more(cx);
         let previewing = self.overlay == Some(Overlay::Preview);
@@ -246,7 +253,7 @@ impl Desktop {
         };
         let live: HashSet<u64> =
             self.workspaces.read(cx).values().flat_map(|w| w.tops()).flat_map(|t| t.panes()).flat_map(|p| &p.tabs).filter_map(web).collect();
-        let ended = !self.panels.read(cx).holding() && !self.browsers.covered;
+        let ended = !self.panels.read(cx).holding() && !self.browsers.covered && !self.browsers.toasted;
         for shot in self.browsers.tabs.iter_mut().filter(|(id, _)| ended || !live.contains(*id)).filter_map(|(_, b)| b.shot.take()) {
             window.drop_image(shot).ok();
         }
@@ -261,18 +268,14 @@ impl Desktop {
     }
 
     /// Asks each shown page for a picture of itself, to draw while a held tab or a cover parks the pages.
-    pub(crate) fn freeze_pages(&mut self, window: &mut Window, cx: &App) {
+    pub(crate) fn freeze_pages(&mut self, cx: &App) {
         if web::OFFSCREEN {
             return;
         }
         let Some(w) = self.session_tree(cx).and_then(|t| self.workspaces.read(cx).get(&t)) else { return };
         let shown: Vec<u64> = w.shown().into_iter().filter_map(|(_, t)| web(t)).collect();
         for id in shown {
-            let Some(b) = self.browsers.tabs.get_mut(&id) else { continue };
-            if let Some(old) = b.shot.take() {
-                window.drop_image(old).ok();
-            }
-            let Some(page) = &b.page else { continue };
+            let Some(page) = self.browsers.tabs.get(&id).and_then(|b| b.page.as_ref()) else { continue };
             let shots = self.browsers.shots.clone();
             page.snapshot(move |tiff| {
                 let _ = shots.unbounded_send((id, tiff));
