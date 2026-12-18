@@ -35,6 +35,8 @@ pub(super) struct Steer {
     reduced: Cell<bool>,
     /// Whether an agent command is under way, whose input the page may read as the user's.
     acting: Cell<bool>,
+    /// Whether a screenshot keeps the glow hidden until its image is taken.
+    holding: Cell<bool>,
 }
 
 impl Steer {
@@ -159,6 +161,14 @@ impl Steer {
 
     pub(super) fn acting(&self) -> bool {
         self.acting.get()
+    }
+
+    pub(super) fn hold(&self, on: bool) {
+        self.holding.set(on);
+    }
+
+    pub(super) fn holding(&self) -> bool {
+        self.holding.get()
     }
 
     pub(super) fn user_busy(&self) -> bool {

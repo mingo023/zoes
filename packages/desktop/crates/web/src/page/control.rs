@@ -139,6 +139,7 @@ struct Resync<'a>(&'a Page);
 impl Drop for Resync<'_> {
     fn drop(&mut self) {
         self.0.steer().act(false);
+        self.0.steer().hold(false);
         self.0.sync_glow();
     }
 }
@@ -226,14 +227,27 @@ impl Page {
             return self.viewport_image(true).await;
         }
         let _restore = Resync(self);
+        self.steer().hold(true);
         // A page that broke the glow still gets its screenshot.
         let _ = self.eval_control(&self.glow_script(Glow::Hold)).await;
         self.viewport_image(false).await
     }
 
+    /// The app's own reduced-motion setting, which the page's media query doesn't see.
+    pub fn reduce_motion(&self, on: bool) {
+        self.steer().reduce_motion(on);
+    }
+
     pub(in crate::page) fn sync_glow(&self) {
         if self.control_active() {
-            self.glow(if self.steer().glows() { Glow::On } else { Glow::Off });
+            let steer = self.steer();
+            self.glow(if steer.holding() {
+                Glow::Hold
+            } else if steer.glows() {
+                Glow::On
+            } else {
+                Glow::Off
+            });
         }
     }
 

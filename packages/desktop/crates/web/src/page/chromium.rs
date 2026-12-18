@@ -482,6 +482,8 @@ impl Page {
             Input::Compose(text) => host.ime_set_composition(Some(&text.as_str().into()), None, Some(&NO_RANGE), None),
             Input::Paste(text) => {
                 self.shared.touch();
+                // The paste below fires no trusted event for the glow to fade on.
+                self.sync_glow();
                 // As the page's own paste would: one undoable edit, newlines kept where the field takes them.
                 let text = serde_json::to_string(&text).unwrap_or_default();
                 if let Some(frame) = self.browser().focused_frame().or_else(|| self.browser().main_frame()) {

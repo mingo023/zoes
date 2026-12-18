@@ -161,6 +161,7 @@ impl Desktop {
                 self.browsers.tabs.remove(&id);
                 return reply.refuse("The in-app browser isn't available");
             };
+            page.reduce_motion(cx.reduce_motion());
             if let Err(e) = page.start_control(url.as_str()) {
                 self.browsers.tabs.remove(&id);
                 return reply.refuse(&e);
