@@ -2722,6 +2722,7 @@ fn reset(d: &mut Desktop, window: &mut Window, cx: &mut Context<Desktop>) {
     d.first_run = crate::welcome::FirstRun::default();
     d.cancel_chat(window, cx);
     d.store.chats.clear();
+    d.store.account_skipped = false;
     d.set_chat_text("", window, cx);
     d.close_overlay(window, cx);
     d.automations.update(cx, |a, _| a.reset());
