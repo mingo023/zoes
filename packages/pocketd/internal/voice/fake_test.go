@@ -14,7 +14,7 @@ import (
 // The tests run this binary as claude: Find points at it and the env says how to behave. It draws what the
 // CLI draws, with \r\n between lines, and runs $VISUAL the way Claude Code does.
 //
-//	ZOES_FAKE_CLAUDE      boot, nospeech, nomic or login (a screen that is never ready)
+//	ZOES_FAKE_CLAUDE      boot, nospeech, nomic, crash (exits on Space) or login (a screen that is never ready)
 //	ZOES_FAKE_TRANSCRIPT  what each dictation hears, one per "|"
 //	ZOES_FAKE_AUTH        what `auth status` prints
 //	ZOES_FAKE_BEAT        a file the fake rewrites every 20 ms for as long as it lives
@@ -75,6 +75,9 @@ func fakeClaude() {
 			case ' ':
 				lastSpace = time.Now()
 				if !listening {
+					if mode == "crash" {
+						os.Exit(1)
+					}
 					listening = true
 					if mode == "nomic" {
 						show("❯ ", status+"      No audio detected from microphone. Check your input device.")

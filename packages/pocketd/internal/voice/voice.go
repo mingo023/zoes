@@ -201,8 +201,9 @@ func (v *Voice) Start(ctx context.Context) error {
 	}
 
 	if err := v.waitScreen(ctx, sess, v.t.ready, isReady); err != nil {
+		err = v.explain(ctx, sess, err, notReady)
 		v.abandon(gen, sess)
-		return v.explain(ctx, sess, err, notReady)
+		return err
 	}
 
 	h := v.startHold(sess)
@@ -217,8 +218,9 @@ func (v *Voice) Start(ctx context.Context) error {
 	v.mu.Unlock()
 	if err := v.waitScreen(ctx, sess, v.t.listen, func(s string) bool { return strings.Contains(s, "listening…") }); err != nil {
 		h.stop()
+		err = v.explain(ctx, sess, err, func(string) error { return errors.New("Claude Code didn't start listening") })
 		v.abandon(gen, sess)
-		return v.explain(ctx, sess, err, func(string) error { return errors.New("Claude Code didn't start listening") })
+		return err
 	}
 	v.mu.Lock()
 	defer v.mu.Unlock()
@@ -248,17 +250,19 @@ func (v *Voice) Stop(ctx context.Context) (string, error) {
 	h.release()
 	text, err := v.finish(ctx, sess)
 	if err != nil {
-		v.abandon(gen, sess)
-		return "", v.explain(ctx, sess, err, func(screen string) error {
+		err = v.explain(ctx, sess, err, func(screen string) error {
 			return fmt.Errorf("Claude Code didn't return the dictated text%s", quoteFirst(screen))
 		})
+		v.abandon(gen, sess)
+		return "", err
 	}
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	if v.current(gen, sess) {
-		v.enter(ready)
-		v.expire(v.t.warm)
+	if !v.current(gen, sess) {
+		return "", errCancelled
 	}
+	v.enter(ready)
+	v.expire(v.t.warm)
 	return text, nil
 }
 
@@ -287,10 +291,11 @@ func (v *Voice) Close() {
 func (v *Voice) watch(sess *session) {
 	<-sess.done
 	v.mu.Lock()
-	defer v.mu.Unlock()
 	if v.sess == sess && v.state == ready {
 		v.dropLocked()
 	}
+	v.mu.Unlock()
+	sess.end()
 }
 
 func (v *Voice) finish(ctx context.Context, sess *session) (string, error) {
@@ -387,9 +392,13 @@ func quoteFirst(screen string) string {
 	return ""
 }
 
-// cliError is the CLI's message, without the hint line it shares a row with.
+// cliError is the CLI's message, without the hint line it shares a row with. The prompt row holds what was said,
+// which may read like one.
 func cliError(screen string) string {
 	for line := range strings.Lines(screen) {
+		if strings.HasPrefix(strings.TrimSpace(line), "❯") {
+			continue
+		}
 		for _, p := range cliErrors {
 			if i := strings.Index(line, p); i >= 0 {
 				return strings.TrimSpace(line[i:])

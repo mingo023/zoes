@@ -191,11 +191,12 @@ impl<T: Clone + PartialEq> Voice<T> {
 
 impl Pill {
     /// Names the view that draws it, which keeps the first content it was given.
-    fn key(self) -> usize {
-        match self.clock {
+    fn key(self, still: bool) -> usize {
+        let clock = match self.clock {
             Clock::Running(_) => 0,
             Clock::Stopped(at) => 1 + at.as_millis() as usize,
-        }
+        };
+        clock * 2 + usize::from(still)
     }
 }
 
@@ -300,7 +301,7 @@ fn pill(id: ElementId, pill: Pill, still: bool, press: impl Fn(&ClickEvent, &mut
         .hover(move |s| s.bg(rgb(hover)))
         .tooltip(|window, cx| Tooltip::new("Stop and edit · ⏎").build(window, cx))
         .on_click(press)
-        .child(ui::own_view(("voice-pill", pill.key()), move || content(pill, still)))
+        .child(ui::own_view(("voice-pill", pill.key(still)), move || content(pill, still)))
 }
 
 /// `voice` is `host`'s own, passed in because the chat box draws this while `host` is being updated.

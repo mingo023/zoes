@@ -169,6 +169,7 @@ function begin(){
  listening=input.readOnly=true
  began=performance.now()
  redraw()
+ input.focus()
  timer=setInterval(tick,100)
 }
 function stop(keep){

@@ -265,3 +265,17 @@ func TestStartWhoseCallerLeftWhileClaudeSpawnedDoesNotBlockTheNext(t *testing.T)
 		t.Fatalf("next dictation = %q", got)
 	}
 }
+
+func TestClaudeExitingWhileStartWaitsSaysItStopped(t *testing.T) {
+	v := newVoice(t, fakeVar+"=crash")
+	if err := v.Start(context.Background()); !errors.Is(err, errExited) {
+		t.Fatalf("Start = %v, want errExited", err)
+	}
+}
+
+func TestWordsThatReadLikeACliErrorAreStillTheTranscript(t *testing.T) {
+	v := newVoice(t, "ZOES_FAKE_TRANSCRIPT=No speech detected")
+	if got := dictate(t, v); got != "No speech detected" {
+		t.Fatalf("transcript = %q", got)
+	}
+}

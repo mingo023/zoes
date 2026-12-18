@@ -972,7 +972,7 @@ const ops = (c: Socket, first: Buffer) => {
         reply({ ev: "spawned", id, text: op.id || "added" });
         announce();
       }
-      if (op.op.startsWith("voice.")) {
+      if (typeof op.op === "string" && op.op.startsWith("voice.")) {
         if (process.env.FIXTURE_LOG) appendFileSync(process.env.FIXTURE_LOG.replace(/\.jsonl$/, "-voice.jsonl"), JSON.stringify(op) + "\n");
         const voice = process.env.FIXTURE_VOICE;
         if (op.op === "voice.check")

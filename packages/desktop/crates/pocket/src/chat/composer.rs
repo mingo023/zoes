@@ -266,6 +266,7 @@ impl ComposerState {
     }
 
     pub(crate) fn close_draft(&mut self, agent: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.cancel_dictation(&voice::Target::Chat(agent.to_string()), window, cx);
         self.transfers.remove(agent);
         if self.drafts.close(agent) {
             self.draft.clear();
