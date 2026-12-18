@@ -37,6 +37,8 @@ pub(super) struct Steer {
     acting: Cell<bool>,
     /// Whether a screenshot keeps the glow hidden until its image is taken.
     holding: Cell<bool>,
+    /// Whether the user took the page over, holding the agent off until they hand it back.
+    taken: Cell<bool>,
 }
 
 impl Steer {
@@ -47,6 +49,7 @@ impl Steer {
 
     pub(super) fn stop(&self) {
         self.active.set(false);
+        self.taken.set(false);
         self.opened.take();
         self.blocked.take();
         for flag in [&self.here, &self.bound] {
@@ -144,7 +147,19 @@ impl Steer {
 
     /// Whether the agent's glow shows: it goes out once the user steps in, until the agent looks again.
     pub(super) fn glows(&self) -> bool {
-        self.active() && !self.unseen()
+        self.active() && !self.unseen() && !self.taken()
+    }
+
+    /// The user takes the page over, or hands it back. The agent then looks again: the page may have moved on.
+    pub(super) fn take(&self, on: bool) {
+        if self.taken.get() && !on {
+            self.acts.set(self.acts.get() + 1);
+        }
+        self.taken.set(on && self.active());
+    }
+
+    pub(super) fn taken(&self) -> bool {
+        self.taken.get()
     }
 
     pub(super) fn reduce_motion(&self, on: bool) {
@@ -305,6 +320,22 @@ mod tests {
         assert!(s.glows());
         s.stop();
         assert!(!s.glows());
+    }
+
+    #[test]
+    fn the_user_takes_the_page_over_until_they_hand_it_back() {
+        let s = at("https://example.org");
+        s.take(true);
+        assert!(s.taken() && !s.glows());
+        s.take(false);
+        assert!(s.unseen() && !s.glows(), "handed back, the agent looks again first");
+        s.see(s.acts());
+        assert!(s.glows());
+        s.take(true);
+        s.stop();
+        assert!(!s.taken());
+        s.take(true);
+        assert!(!s.taken(), "a page no agent drives can't be taken over");
     }
 
     #[test]

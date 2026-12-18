@@ -58,12 +58,22 @@ pub(crate) struct Browser {
 }
 
 impl Browser {
-    fn control_label(&self) -> Option<&'static str> {
+    /// The agent driving the page, who holds it now, and whether the user took it over.
+    fn control(&self) -> Option<(&str, &'static str, bool)> {
         #[cfg(any(feature = "cef", target_os = "windows", target_os = "macos"))]
         if let Some(driver) = &self.driver {
-            return Some(driver.label());
+            let taken = self.page.as_ref().is_some_and(|p| p.taken_over());
+            return Some((driver.agent(), driver.state(taken), taken));
         }
         None
+    }
+
+    /// The user takes the page from its agent, or hands it back.
+    fn toggle_take_over(&mut self) {
+        #[cfg(any(feature = "cef", target_os = "windows", target_os = "macos"))]
+        if let Some(page) = self.page.as_ref().filter(|_| self.driver.is_some()) {
+            page.take_over(!page.taken_over());
+        }
     }
     /// The user typed `url` in the address bar. The agent goes along to any page it could open itself.
     fn user_goes(&mut self, _url: &str) {
@@ -462,7 +472,7 @@ impl Desktop {
                 }
             }
             // The preview keeps to its one page: a new window's page takes its place.
-            web::Event::Open(_) | web::Event::External(_) if b.control_label().is_some() => {}
+            web::Event::Open(_) | web::Event::External(_) if b.control().is_some() => {}
             web::Event::Open(url) if previewed => {
                 if let Some(page) = &b.page {
                     page.load(&url);

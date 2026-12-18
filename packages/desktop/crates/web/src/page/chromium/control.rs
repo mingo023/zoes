@@ -125,10 +125,13 @@ impl Page {
     }
 
     pub fn control_visible(&self) -> bool {
-        self.control_active() && self.shared.placed.get()
+        self.control_active() && self.shared.placed.get() && !self.steer().taken()
     }
 
     pub(in crate::page) fn check_control(&self) -> Result<(), String> {
+        if self.steer().taken() {
+            return Err(crate::page::control::TAKEN.into());
+        }
         if !self.control_visible() {
             return Err("Show the agent's browser tab first".into());
         }

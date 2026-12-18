@@ -187,10 +187,13 @@ impl Page {
         self.control.loading.get()
     }
     pub fn control_visible(&self) -> bool {
-        self.control_active() && self.placed.get().is_some() && !self.closed()
+        self.control_active() && self.placed.get().is_some() && !self.closed() && !self.steer().taken()
     }
 
     pub(super) fn check_control(&self) -> Result<(), String> {
+        if self.steer().taken() {
+            return Err(super::control::TAKEN.into());
+        }
         if !self.control_visible() {
             return Err("Show the agent's browser tab first".into());
         }

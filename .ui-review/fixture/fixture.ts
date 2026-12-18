@@ -2773,14 +2773,14 @@ Bun.serve({
   websocket: {
     message(ws, raw) {
       const f = JSON.parse(raw.toString());
-      if (f.type === "browser.result") {
-        browserWaits.get(f.id)?.(f.result);
-        return;
-      }
       // What the desktop sent, for checks that a click or key reached pocketd. A connector's secrets are logged by
       // name only: their values never land in a capture file (task 64).
       const logged = f.secrets ? JSON.stringify({ ...f, secrets: Object.fromEntries(Object.keys(f.secrets).map((k) => [k, "[redacted]"])) }) : raw;
       if (process.env.FIXTURE_LOG) appendFileSync(process.env.FIXTURE_LOG, logged + "\n");
+      if (f.type === "browser.result") {
+        browserWaits.get(f.id)?.(f.result);
+        return;
+      }
       if (f.type === "hello") {
         if (f.caps?.includes("browser.v1")) browserWs = ws;
         if (f.caps?.includes("session-move.v1") && SCOPES.includes("owner")) moveClients.add(ws);

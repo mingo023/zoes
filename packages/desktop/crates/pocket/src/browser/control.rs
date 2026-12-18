@@ -38,8 +38,17 @@ struct Running {
 }
 
 impl Driver {
-    pub(super) fn label(&self) -> &'static str {
-        if self.capturing() { "● Recording · Stop agent" } else { "Agent · Stop" }
+    pub(super) fn agent(&self) -> &str {
+        &self.agent
+    }
+
+    /// Who has the page, as the bar under it says.
+    pub(super) fn state(&self, taken: bool) -> &'static str {
+        match (taken, self.capturing()) {
+            (true, _) => "You're in control",
+            (false, true) => "● Recording · Agent is in control",
+            (false, false) => "Agent is in control",
+        }
     }
 
     pub(super) fn follows(&self, url: &str) -> bool {
@@ -105,7 +114,13 @@ impl Desktop {
     pub(crate) fn credential_page(&self, agent: &str) -> Option<(u64, Rc<Surface>)> {
         self.browsers.tabs.iter().find_map(|(&id, b)| {
             let driver = b.driver.as_ref()?;
-            if driver.agent != agent || driver.capturing() || driver.filling || !self.browsers.shown.contains(&id) || b.asking.is_some() {
+            if driver.agent != agent
+                || driver.capturing()
+                || driver.filling
+                || !self.browsers.shown.contains(&id)
+                || b.asking.is_some()
+                || b.page.as_ref().is_some_and(|p| p.taken_over())
+            {
                 return None;
             }
             Some((id, b.page.clone()?))

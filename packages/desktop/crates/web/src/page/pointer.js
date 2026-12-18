@@ -25,7 +25,10 @@
         path.setAttribute('stroke-width','1.8');
         path.setAttribute('stroke-linejoin','round');
         svg.append(path);
-        cursor.append(ring, svg);
+        const label = document.createElement('div');
+        label.textContent = 'Browsing the web';
+        label.style.cssText = 'position:absolute;left:20px;top:22px;white-space:nowrap;padding:5px 11px;border-radius:999px;font:500 12px/1.3 -apple-system,system-ui,sans-serif;color:#f2f2f3;background:rgba(36,36,40,.86);box-shadow:0 0 0 1px rgba(255,255,255,.12),0 2px 8px rgba(0,0,0,.25)';
+        cursor.append(ring, svg, label);
         root.append(cursor);
         state = window[key] = {host, cursor, ring, svg, x:innerWidth/2, y:innerHeight/2};
     }

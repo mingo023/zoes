@@ -13,6 +13,7 @@ use url::Url;
 
 type Response = Result<Value, String>;
 
+pub(super) const TAKEN: &str = "The user took over the browser. Wait until they hand it back, then take a browser_snapshot.";
 const STEPPED_IN: &str = "The user stepped in and used the page, so this didn't run. Take a browser_snapshot and go on from what it shows.";
 
 /// How far the page the agent last asked for has got. Until it commits, the one it replaces is still on screen, and
@@ -233,6 +234,16 @@ impl Page {
         self.viewport_image(false).await
     }
 
+    /// The user takes the page from the agent (true) or hands it back.
+    pub fn take_over(&self, on: bool) {
+        self.steer().take(on);
+        self.sync_glow();
+    }
+
+    pub fn taken_over(&self) -> bool {
+        self.steer().taken()
+    }
+
     /// The app's own reduced-motion setting, which the page's media query doesn't see.
     pub fn reduce_motion(&self, on: bool) {
         self.steer().reduce_motion(on);
@@ -320,6 +331,9 @@ impl Page {
     }
 
     async fn run_command(&self, tool: &str, args: &Value, reduced: bool) -> Response {
+        if self.steer().taken() {
+            return Err(TAKEN.into());
+        }
         if tool == "browser_open" {
             if !self.control_visible() {
                 return Err("Show the agent's browser tab first".into());

@@ -19,8 +19,16 @@ pub(crate) struct Slot {
     _sub: Subscription,
 }
 
+/// The bar under a page an agent drives.
+#[derive(Clone)]
+struct Pill {
+    title: SharedString,
+    state: &'static str,
+    taken: bool,
+}
+
 struct Look {
-    control: Option<&'static str>,
+    control: Option<Pill>,
     url: String,
     /// Whether the system browser would load the same page: not a host's, whose `localhost` it can't reach.
     external: bool,
@@ -71,6 +79,7 @@ fn reload_glyph(loading: bool, reduce_motion: bool) -> AnyElement {
 
 pub(crate) enum BrowserEvent {
     StopControl,
+    TakeOver,
     Browse(String),
     Pick,
     /// The sheet's OK (true) or Cancel, with what its field holds.
@@ -263,23 +272,6 @@ impl Render for BrowserPane {
                 if look.picking { button("browser-pick", icon("pointer", 15., TEXT)).bg(FILL_3) } else { nav("browser-pick", "pointer", look.can_pick) }
                     .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(BrowserEvent::Pick))),
             )
-            .when_some(look.control, |d, label| {
-                d.child(
-                    div()
-                        .id("browser-stop-control")
-                        .flex_none()
-                        .rounded(px(6.))
-                        .px(px(7.))
-                        .py(px(4.))
-                        .text_size(px(11.))
-                        .text_color(TEXT)
-                        .bg(FILL_2)
-                        .hover(|s| s.bg(FILL_3))
-                        .cursor_pointer()
-                        .child(label)
-                        .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(BrowserEvent::StopControl))),
-                )
-            })
             .when(look.external, |d| {
                 d.child(button("browser-external", lit("browser-external", "external")).on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
                     if !url.is_empty() {
@@ -290,6 +282,7 @@ impl Render for BrowserPane {
         let (page, focus, covers) = (look.page.clone(), look.focus.clone(), look.covers.clone());
         let (shot, sim) = (look.shot.clone(), look.sim);
         let (ask, page_menu) = (look.ask.clone(), look.page_menu.clone());
+        let pill = look.control.clone();
         // While the page asks, the sheet holds the keys; a page holding them would take its Enter.
         let focused = look.focus.is_some() && ask.is_none();
         if let Some((n, sheet)) = &ask
@@ -406,7 +399,63 @@ impl Render for BrowserPane {
                     .when_some(page_menu.filter(|_| ask.is_none()), |d, (at, rows)| d.child(self.page_menu(at, &rows, cx)))
                     .when_some(ask, |d, (_, sheet)| d.child(self.sheet(&sheet, cx))),
             )
+            .when_some(pill, |d, pill| d.child(control_bar(&pill, cx)))
     }
+}
+
+/// Who has the page, with Take over (or Hand back) and Stop. Drawn by the app under the page, where the page can't
+/// reach it.
+fn control_bar(pill: &Pill, cx: &mut Context<BrowserPane>) -> Div {
+    let tint = if pill.taken { TEXT_2 } else { ACCENT_LINK };
+    let action = |id: &'static str, label: &'static str, color: Hsla, event: fn() -> BrowserEvent| {
+        div()
+            .id(id)
+            .flex_none()
+            .px(px(12.))
+            .py(px(6.))
+            .rounded(px(9.))
+            .text_size(px(12.5))
+            .text_color(color)
+            .bg(FILL_2)
+            .hover(|s| s.bg(FILL_3))
+            .cursor_pointer()
+            .child(label)
+            .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(event())))
+    };
+    div().flex_none().py(px(10.)).flex().justify_center().border_t_1().border_color(SEPARATOR).child(
+        div()
+            .flex()
+            .items_center()
+            .gap(px(10.))
+            .max_w_full()
+            .pl(px(12.))
+            .pr(px(6.))
+            .py(px(6.))
+            .rounded(px(14.))
+            .bg(FILL_1)
+            .border_1()
+            .border_color(SEPARATOR)
+            .child(icon("pointer", 16., tint))
+            .child(
+                div()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .child(
+                        div()
+                            .max_w(px(220.))
+                            .overflow_hidden()
+                            .whitespace_nowrap()
+                            .text_ellipsis()
+                            .text_size(px(13.))
+                            .text_color(TEXT)
+                            .child(pill.title.clone()),
+                    )
+                    .child(div().text_size(px(12.)).text_color(tint).child(pill.state)),
+            )
+            .child(action("browser-take-over", if pill.taken { "Hand back" } else { "Take over" }, TEXT.into(), || BrowserEvent::TakeOver))
+            .child(action("browser-stop-control", "Stop", FAILED_TEXT.into(), || BrowserEvent::StopControl)),
+    )
 }
 
 impl BrowserPane {
@@ -554,7 +603,11 @@ impl Desktop {
             page.set_downloads(!bare && !b.private);
         }
         Some(Look {
-            control: b.control_label(),
+            control: b.control().map(|(agent, state, taken)| Pill {
+                title: self.agents.get(agent).map_or("Agent", |a| a.title.as_str()).to_string().into(),
+                state,
+                taken,
+            }),
             url: b.url.clone(),
             external: b.reach.is_none(),
             sim: b.sim || bare,
@@ -594,6 +647,12 @@ impl Desktop {
 
     fn on_browser_event(&mut self, id: u64, ev: &BrowserEvent, window: &mut Window, cx: &mut Context<Self>) {
         match ev {
+            BrowserEvent::TakeOver => {
+                if let Some(b) = self.browsers.tabs.get_mut(&id) {
+                    b.toggle_take_over();
+                    cx.notify();
+                }
+            }
             BrowserEvent::StopControl => {
                 if let Some(b) = self.browsers.tabs.get_mut(&id) {
                     b.stop_driver();
