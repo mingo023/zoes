@@ -266,13 +266,16 @@ const unknownPath = await call("GET", "/wp-login.php");
 check("an unknown path answers 404 with the security headers", unknownPath.status === 404 && unknownPath.headers.get("X-Content-Type-Options") === "nosniff" && unknownPath.headers.has("Strict-Transport-Security"));
 const postToken = (init: object) => fetch(new URL("/token", api), { method: "POST", headers: { "Content-Type": "application/json" }, ...init });
 check("a body over 64 KB is refused", (await postToken({ body: " ".repeat(65 * 1024) })).status === 413);
-const streamed = new ReadableStream({
-	start(c) {
-		c.enqueue(new TextEncoder().encode(" ".repeat(65 * 1024)));
-		c.close();
-	},
-});
-check("so is one sent in chunks, with no length", (await postToken({ body: streamed, duplex: "half" })).status === 413);
+const streamed = (text: string) =>
+	new ReadableStream({
+		start(c) {
+			c.enqueue(new TextEncoder().encode(text));
+			c.close();
+		},
+	});
+check("so is one sent in chunks, with no length", (await postToken({ body: streamed(" ".repeat(65 * 1024)), duplex: "half" })).status === 413);
+const chunkedToken = await postToken({ body: streamed(JSON.stringify({ refresh_token: app.refresh_token, audience: "api" })), duplex: "half" });
+check("a small body sent in chunks still works", chunkedToken.status === 200, chunkedToken.status);
 const CODES_PER_MINUTE = 30;
 const overTwoWindows = 2 * CODES_PER_MINUTE + 10;
 const flood = await Promise.all(Array.from({ length: overTwoWindows }, () => call("POST", "/device/code", { body: { kind: "desktop", name: "flood" } })));
