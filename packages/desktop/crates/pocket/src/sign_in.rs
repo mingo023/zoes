@@ -19,6 +19,7 @@ pub(crate) struct Facts {
     pub(crate) offered: bool,
     pub(crate) said_hello: bool,
     pub(crate) waited: bool,
+    pub(crate) skipped: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -36,7 +37,7 @@ impl Gate {
     pub(crate) fn next(self, f: Facts) -> Gate {
         match f.account {
             Known::SignedIn => Gate::Open,
-            Known::SignedOut if f.offered => Gate::SignIn,
+            Known::SignedOut if f.offered && !f.skipped => Gate::SignIn,
             Known::SignedOut => Gate::Open,
             Known::Unknown if self != Gate::Hold => self,
             Known::Unknown if f.waited || (f.said_hello && !f.offered) => Gate::Open,
@@ -149,14 +150,14 @@ impl SignIn {
         Self { gate: Gate::default(), attempt: Attempt::default(), texture: None, drive: None, cut_for: (0, 0, 0), since: std::time::Instant::now() }
     }
 
-    pub(crate) fn sync(&mut self, account: &Account, offered: bool, said_hello: bool) -> Gate {
+    pub(crate) fn sync(&mut self, account: &Account, offered: bool, said_hello: bool, skipped: bool) -> Gate {
         let known = match account.stage() {
             Stage::Unknown => Known::Unknown,
             Stage::SignedIn { .. } => Known::SignedIn,
             Stage::SignedOut | Stage::Pending(_) => Known::SignedOut,
         };
         let waited = self.since.elapsed() > HOLD_FOR;
-        self.gate = self.gate.next(Facts { account: known, offered, said_hello, waited });
+        self.gate = self.gate.next(Facts { account: known, offered, said_hello, waited, skipped });
         let seen = Seen {
             account: known,
             pending: matches!(account.stage(), Stage::Pending(_)),
@@ -173,7 +174,7 @@ mod tests {
     use super::*;
 
     fn facts(account: Known) -> Facts {
-        Facts { account, offered: true, said_hello: true, waited: false }
+        Facts { account, offered: true, said_hello: true, waited: false, skipped: false }
     }
 
     #[test]
@@ -188,6 +189,14 @@ mod tests {
         assert_eq!(Gate::Hold.next(facts(Known::SignedOut)), Gate::SignIn);
         assert_eq!(Gate::SignIn.next(facts(Known::SignedIn)), Gate::Open);
         assert_eq!(Gate::Open.next(facts(Known::SignedOut)), Gate::SignIn);
+    }
+
+    #[test]
+    fn a_signed_out_mac_that_chose_to_go_without_an_account_opens() {
+        let skipped = Facts { skipped: true, ..facts(Known::SignedOut) };
+        assert_eq!(Gate::Hold.next(skipped), Gate::Open);
+        assert_eq!(Gate::SignIn.next(skipped), Gate::Open);
+        assert_eq!(Gate::Open.next(skipped), Gate::Open);
     }
 
     #[test]
