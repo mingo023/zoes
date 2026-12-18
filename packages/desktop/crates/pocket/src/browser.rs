@@ -220,7 +220,8 @@ impl Desktop {
                 self.browsers.tabs.remove(&id);
             }
         }
-        let cover = self.covers_pages(cx);
+        // A toast parks only the pages under it, but they too show their picture meanwhile.
+        let cover = self.covers_pages(cx) || (!web::OFFSCREEN && !self.toasts.read(cx).covering().is_empty());
         let began = cover && !self.browsers.covered;
         self.browsers.covered = cover;
         if self.browsers.tabs.is_empty() {
