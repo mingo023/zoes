@@ -1,4 +1,4 @@
-// Package ports finds the TCP ports the processes under pocketd's Terminals listen on.
+// Package ports finds the TCP ports the processes under pocketd's Terminals, or of its user, listen on.
 package ports
 
 import (
@@ -26,7 +26,7 @@ func Scan(roots map[int]string) ([]proto.Port, error) {
 	return scan(roots, true)
 }
 
-// Listing may use inherited hints. Dial and Stop require kernel ancestry or
+// Listing may use inherited hints. Stop requires kernel ancestry or
 // membership in a session whose leader belongs to a live Terminal.
 func scan(roots map[int]string, hints bool) ([]proto.Port, error) {
 	if len(roots) == 0 {

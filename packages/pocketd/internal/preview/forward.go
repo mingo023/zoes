@@ -54,7 +54,7 @@ func (s *server) lease(ctx context.Context, c net.Conn, r io.Reader) {
 	}
 	f := s.acquire(ctx, target)
 	if f == nil {
-		answer(0, "Too many previews are open")
+		answer(0, "Couldn't open a local port for the preview")
 		return
 	}
 	defer s.release(target)
