@@ -89,9 +89,15 @@ pack() {
 # v<version>/ URL, signed with the release key.
 manifest() {
   file=${SETUP:-$ARCHIVE}
+  url="https://dl.zoes.dev/v$VERSION/$(basename "$file")"
   MANIFEST="$OUT/Zoes-$PLATFORM.json"
-  (cd "$ROOT/scripts/sign-update" && go run . "$PLATFORM" "$VERSION" "https://dl.zoes.dev/v$VERSION/$(basename "$file")" "$UPDATE_PUBLIC_KEY") \
-    <"$file" >"$MANIFEST"
+  # A rerun of the tag publishes the file already at that URL, which caches keep for a year, so the digest stays its own.
+  if curl -fsSL -o "$file.published" "$url"; then mv "$file.published" "$file"; else rm -f "$file.published"; fi
+  (cd "$ROOT/scripts/sign-update" && go run . "$PLATFORM" "$VERSION" "$url" "$UPDATE_PUBLIC_KEY") <"$file" >"$MANIFEST"
+}
+
+latest() {
+  [ "$(gh release view --repo "$REPO" --json tagName -q .tagName)" = "v$VERSION" ]
 }
 
 publish() {
@@ -107,9 +113,10 @@ publish() {
   gh release upload "v$VERSION" "$ARCHIVE" ${SETUP:+"$SETUP"} --repo "$REPO" --clobber
   # An older tag's run that ends last mustn't replace a newer archive. A prerelease is never the latest release, so its
   # manifest never goes up; it goes last, once the file it names is there.
-  if [ "$(gh release view --repo "$REPO" --json tagName -q .tagName)" = "v$VERSION" ]; then
+  if latest; then
     "$ROOT/scripts/upload-r2.sh" latest "$ARCHIVE" ${SETUP:+"$SETUP"}
-    "$ROOT/scripts/upload-r2.sh" latest "$MANIFEST"
+    # Asked again: a newer tag may have become the latest while the archive went up.
+    if latest; then "$ROOT/scripts/upload-r2.sh" latest "$MANIFEST"; fi
   fi
 }
 

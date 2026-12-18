@@ -78,24 +78,35 @@ fn parse(version: &str) -> Option<[u64; 3]> {
     parts.next().is_none().then_some(parsed)
 }
 
-fn agent() -> ureq::Agent {
-    ureq::Agent::config_builder().timeout_connect(Some(Duration::from_secs(30))).timeout_recv_response(Some(Duration::from_secs(60))).build().into()
+/// `whole` bounds the request, body included, so a stalled server can't hold the worker past it.
+fn agent(whole: Duration) -> ureq::Agent {
+    ureq::Agent::config_builder().timeout_connect(Some(Duration::from_secs(30))).timeout_global(Some(whole)).build().into()
 }
 
 /// The newest release for `target`, once its signature checks out.
 pub fn latest(target: &str) -> Result<Manifest, String> {
     let url = format!("{FEED}/Zoes-{target}.json");
-    let body = agent().get(&url).call().and_then(|mut r| r.body_mut().read_to_string()).map_err(|e| e.to_string())?;
+    let body = agent(Duration::from_secs(60)).get(&url).call().and_then(|mut r| r.body_mut().read_to_string()).map_err(|e| e.to_string())?;
     let manifest: Manifest = serde_json::from_str(&body).map_err(|e| format!("{url}: {e}"))?;
     let key = BASE64.decode(PUBLIC_KEY).map_err(|_| "this build's update key isn't base64".to_string())?;
     manifest.verify(target, &key)?;
+    if !beside(&manifest.url, FEED) {
+        return Err(format!("the release's file isn't where the feed is: {}", manifest.url));
+    }
     Ok(manifest)
+}
+
+/// Whether `url` is on the server the feed folder `feed` is, under its parent. The signature doesn't cover the URL, so
+/// without this a changed feed could send the download anywhere.
+fn beside(url: &str, feed: &str) -> bool {
+    let root = feed.rsplit_once('/').map_or(feed, |(root, _)| root);
+    url.strip_prefix(root).is_some_and(|rest| rest.starts_with('/'))
 }
 
 /// Downloads the release's file into `dir`, returning its path once its digest matches the signed one.
 pub fn download(manifest: &Manifest, dir: &Path) -> Result<PathBuf, String> {
     let to = dir.join(manifest.file_name());
-    let response = agent().get(&manifest.url).call().map_err(|e| e.to_string())?;
+    let response = agent(Duration::from_secs(3600)).get(&manifest.url).call().map_err(|e| e.to_string())?;
     save_checked(response.into_body().into_reader(), &to, &manifest.sha256)?;
     Ok(to)
 }
@@ -129,13 +140,23 @@ pub fn work_dir(install: &Path) -> Option<PathBuf> {
 
 /// Makes `work` and checks the app's folder `install` can be swapped out: on Linux the swap renames it into `work`.
 pub fn prepare(install: &Path, work: &Path) -> Result<(), String> {
-    std::fs::create_dir_all(work).map_err(|e| e.to_string())?;
     if cfg!(windows) {
-        return Ok(());
+        return setup_installed(install, work);
     }
+    std::fs::create_dir_all(work).map_err(|e| e.to_string())?;
     let probe = install.join(".zoes-update-probe");
     std::fs::File::create(&probe).map_err(|e| e.to_string())?;
     std::fs::remove_file(probe).map_err(|e| e.to_string())
+}
+
+/// Windows installs from the setup, which puts the app in its own folder (`scripts/zoes-setup.iss`); a copy run from the
+/// zip elsewhere would have the setup update that folder instead of this one.
+fn setup_installed(install: &Path, work: &Path) -> Result<(), String> {
+    let setup = std::env::var_os("LOCALAPPDATA").map(|d| Path::new(&d).join("Programs").join("Zoes"));
+    if !setup.is_some_and(|s| s.to_string_lossy().eq_ignore_ascii_case(&install.to_string_lossy())) {
+        return Err("only the copy the setup installed updates itself".into());
+    }
+    std::fs::create_dir_all(work).map_err(|e| e.to_string())
 }
 
 /// Unpacks a Linux release, a tar.gz holding `Zoes/`, into `work/<version>`, returning the new `Zoes` folder.
@@ -233,6 +254,15 @@ mod tests {
         .unwrap();
         let public = BASE64.decode("ebVWLo/mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ=").unwrap();
         assert_eq!(m.verify("linux-amd64", &public), Ok(()));
+    }
+
+    #[test]
+    fn a_release_file_must_sit_on_the_feed_s_server() {
+        let feed = "https://dl.zoes.dev/latest";
+        assert!(beside("https://dl.zoes.dev/v0.2.0/Zoes-linux-amd64.tar.gz", feed));
+        assert!(!beside("https://dl.zoes.dev.example.com/v0.2.0/Zoes-linux-amd64.tar.gz", feed));
+        assert!(!beside("http://dl.zoes.dev/v0.2.0/Zoes-linux-amd64.tar.gz", feed));
+        assert!(!beside("https://example.com/https://dl.zoes.dev/v0.2.0/x", feed));
     }
 
     #[test]
