@@ -79,10 +79,10 @@ type GoalEvent struct {
 	Text string `json:"text"`
 	// From, To and Task are a hand-off's bots and task, so one that fails gives the goal back; Undid is the task of the
 	// hand-off a give-back undid.
-	From  string `json:"from,omitempty"`
-	To    string `json:"to,omitempty"`
-	Task  string `json:"task,omitempty"`
-	Undid string `json:"undid,omitempty"`
+	From  string   `json:"from,omitempty"`
+	To    string   `json:"to,omitempty"`
+	Task  string   `json:"task,omitempty"`
+	Undid []string `json:"undid,omitempty"`
 }
 
 // GoalPayload is every goal command's. Owner marks the owner's own command from a client, which alone closes a goal.
@@ -342,6 +342,9 @@ func linkGoal(st State, cmd Command, t *Delegation, d *Decision) error {
 	if g.State != GoalOpen {
 		return refuse(CodeConflict, "This goal is "+g.State)
 	}
+	if t.BotID != "" && st.Hop.Away {
+		return refuse(CodeConflict, "A goal stays on this computer: hand the work to a bot here, or hand it on without the goal")
+	}
 	if t.BotID != "" {
 		g.History = append(slices.Clone(g.History), GoalEvent{At: st.Now, Text: fmt.Sprintf("Handed from %s to %s", g.Owner, t.BotID), From: g.Owner, To: t.BotID, Task: t.TaskID})
 		g.Owner, g.Blocker, g.NeedsYou = t.BotID, "", ""
@@ -388,7 +391,7 @@ func goalSettled(st State, t Delegation, status string, d *Decision) {
 		returned(st, t, d)
 		return
 	}
-	edited(st, t, d)
+	edited(st, t, status, d)
 }
 
 func returned(st State, t Delegation, d *Decision) {
@@ -396,20 +399,24 @@ func returned(st State, t Delegation, d *Decision) {
 	// Only the hand-off that gives the owner the goal now gives it back: the latest one no give-back undid.
 	undone := map[string]bool{}
 	for _, e := range g.History {
-		if e.Undid != "" {
-			undone[e.Undid] = true
+		for _, id := range e.Undid {
+			undone[id] = true
 		}
 	}
-	for _, e := range slices.Backward(g.History) {
+	for i, e := range slices.Backward(g.History) {
 		if e.Task == "" || undone[e.Task] {
 			continue
 		}
 		if e.Task != t.TaskID || e.To != g.Owner {
 			return
 		}
-		back := handedBack(st, g.History, undone, e)
-		g.History = append(slices.Clone(g.History), GoalEvent{At: st.Now, Text: fmt.Sprintf("The hand-off to %s ended without it; back with %s", t.BotID, back), Undid: t.TaskID})
+		back, skipped := handedBack(st, g.History[:i], undone, e)
+		g.History = append(slices.Clone(g.History), GoalEvent{At: st.Now, Text: fmt.Sprintf("The hand-off to %s ended without it; back with %s", t.BotID, back), Undid: append(skipped, t.TaskID)})
 		g.Owner, g.UpdatedAt = back, st.Now
+		// Done inside a hand-off that then failed is not done: the bot it goes back to carries on.
+		if g.State == GoalDone {
+			g.State = GoalOpen
+		}
 		d.Goals = append(d.Goals, g)
 		resend(st, t, d)
 		return
@@ -417,11 +424,10 @@ func returned(st State, t Delegation, d *Decision) {
 }
 
 // handedBack is who gets the goal when hand-off e fails: the bot that handed it, unless that bot's own hand-off has
-// since failed or been cancelled while a later one held the goal, and so on up the chain.
-func handedBack(st State, history []GoalEvent, undone map[string]bool, e GoalEvent) string {
-	back := e.From
-	for i := slices.Index(history, e) - 1; i >= 0; i-- {
-		x := history[i]
+// since failed or been cancelled while a later one held the goal, and so on up the chain. skipped are those hand-offs.
+func handedBack(st State, before []GoalEvent, undone map[string]bool, e GoalEvent) (back string, skipped []string) {
+	back = e.From
+	for _, x := range slices.Backward(before) {
 		if x.Task == "" || undone[x.Task] || x.To != back {
 			continue
 		}
@@ -429,9 +435,9 @@ func handedBack(st State, history []GoalEvent, undone map[string]bool, e GoalEve
 		if k < 0 || !st.GoalTasks[k].Terminal() || st.GoalTasks[k].Status == TaskCompleted {
 			break
 		}
-		back = x.From
+		back, skipped = x.From, append(skipped, x.Task)
 	}
-	return back
+	return back, skipped
 }
 
 // handoffQueued says hand-off task's prompt hasn't started its turn: still queued behind another, or being sent.
@@ -458,10 +464,12 @@ func pendingAttempt(g Goal, tasks []Delegation) bool {
 	return false
 }
 
-// edited marks a goal's checks stale once a worker of it settles with changes on its branch, or with changes its
-// previous run had gone. Diff is the branch's whole change and counts only lines, so any such run counts as an edit.
-func edited(st State, t Delegation, d *Decision) {
-	if st.Goal.State != GoalOpen || t.Diff.Files == 0 && !hadChanges(st.GoalTasks, t) {
+// edited marks a goal's checks stale once a worker of it settles with changes on its branch, with changes its previous
+// run had gone, or cut short. Diff is the branch's whole change and counts only lines, so any such run counts as an edit.
+func edited(st State, t Delegation, status string, d *Decision) {
+	// A worker stopped or cancelled mid-run reports no diff, though it may have pushed: count it as an edit.
+	cut := status != TaskCompleted && t.ChildID != "" && !t.Home()
+	if st.Goal.State != GoalOpen || t.Diff.Files == 0 && !hadChanges(st.GoalTasks, t) && !cut {
 		return
 	}
 	g := *st.Goal

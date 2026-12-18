@@ -326,6 +326,8 @@ type Hop struct {
 	AskStart bool
 	// Workers are the harnesses the calling bot's workers may run on; none for a session that is no bot.
 	Workers []string
+	// Away says the target bot runs on another computer, whose store a goal can't reach.
+	Away bool
 }
 
 // accessRank orders access from narrowest to broadest; settings is ask.

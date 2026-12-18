@@ -58,6 +58,9 @@ func goalCommand(kind string) func(context.Context, *Call) (any, error) {
 			return nil, err
 		}
 		p.Owner = false
+		if kind != orch.CmdGoalOpen && p.GoalID == "" {
+			return nil, fail(orch.CodeInvalid, "goalId is required")
+		}
 		r, err := c.dispatch(orch.NewCommand(commandID(c, kind, p.ClientRequestID), kind, c.Caller.ID, p.GoalPayload))
 		if err != nil {
 			return nil, err
@@ -98,17 +101,18 @@ type goalTask struct {
 // goalView is the goal as the bot reads it, with its tasks.
 func goalView(c *Call, id, bot string) (any, error) {
 	store := c.Host.Engine().Store()
+	// Tasks first, then the row the owner check uses: a task the next owner added exists only after the hand-off, so a
+	// bot that handed the goal on reads nothing, even on a replay.
+	ts, err := store.Delegations(`goal_id = ? AND goal_id != '' ORDER BY created_at, task_id`, id)
+	if err != nil {
+		return nil, err
+	}
 	g, err := store.Goal(id)
 	if err != nil {
 		return nil, err
 	}
-	// Read from the same row the owner check uses: a bot that handed the goal on no longer reads it, even on a replay.
 	if g == nil || g.Owner != bot {
 		return nil, fail(orch.CodeNotFound, "Unknown goal "+id)
-	}
-	ts, err := store.Delegations(`goal_id = ? AND goal_id != '' ORDER BY created_at, task_id`, id)
-	if err != nil {
-		return nil, err
 	}
 	tasks := make([]goalTask, 0, len(ts))
 	for _, t := range ts {

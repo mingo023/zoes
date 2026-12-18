@@ -550,3 +550,73 @@ func TestARunStartedBeforeACorrectionIsNotTheCorrection(t *testing.T) {
 	_, err := onGoal(t, goalState(g, worker("t1", "w1", TaskCompleted, 1), worker("t2", "w1", TaskCompleted, 3)), CmdGoalUpdate, GoalPayload{State: GoalDone})
 	refusedWith(t, err, CodeConflict)
 }
+
+func TestAGoalGoesBackPastEveryHandOffAFailureSkipped(t *testing.T) {
+	g := openGoal(0)
+	g.Owner = "bot_d"
+	g.History = []GoalEvent{{From: "bot_pm", To: "bot_b", Task: "h1"}, {From: "bot_b", To: "bot_c", Task: "h2"}, {From: "bot_c", To: "bot_d", Task: "h3"}}
+	h := func(id, from, to, status string) Delegation {
+		return Delegation{TaskID: id, ChildID: "s_" + to, ParentID: "s_" + from, BotID: to, Status: status, Isolation: IsolationHome, Goal: g.ID}
+	}
+	h1, h2, h3 := h("h1", "pm", "bot_b", TaskWorking), h("h2", "b", "bot_c", TaskCancelled), h("h3", "c", "bot_d", TaskWorking)
+	st := goalState(g, h1, h2, h3)
+	st.Task = &h3
+	d, err := decide(st, NewCommand("f3", CmdDelegateFailed, "s_c", TaskPayload{TaskID: "h3"}))
+	if err != nil || len(d.Goals) != 1 || d.Goals[0].Owner != "bot_b" {
+		t.Fatalf("after h3 failed: %+v, %v", d.Goals, err)
+	}
+	st = goalState(d.Goals[0], h1, h2, h3)
+	st.Task, st.Subtree = &h1, []Delegation{h1}
+	d, err = decide(st, NewCommand("c1", CmdDelegateCancel, "p", TaskPayload{TaskID: "h1"}))
+	if err != nil || len(d.Goals) != 1 || d.Goals[0].Owner != "bot_pm" {
+		t.Fatalf("after h1 was cancelled: %+v, %v", d.Goals, err)
+	}
+}
+
+func TestDoneInsideAHandOffThatFailsIsOpenAgain(t *testing.T) {
+	g := openGoal(0)
+	g.Owner, g.State = "bot_qa", GoalDone
+	g.History = []GoalEvent{{From: "bot_pm", To: "bot_qa", Task: "h1"}}
+	h := Delegation{TaskID: "h1", ChildID: "s_qa", ParentID: "p", BotID: "bot_qa", Status: TaskWorking, Isolation: IsolationHome, Goal: g.ID}
+	st := goalState(g, h)
+	st.Task, st.Subtree = &h, []Delegation{h}
+	d, err := decide(st, NewCommand("c", CmdDelegateCancel, "p", TaskPayload{TaskID: "h1"}))
+	if err != nil || len(d.Goals) != 1 || d.Goals[0].Owner != "bot_pm" || d.Goals[0].State != GoalOpen {
+		t.Fatalf("after the hand-off was stopped: %+v, %v", d.Goals, err)
+	}
+}
+
+func TestAGoalIsNotHandedToABotOnAnotherComputer(t *testing.T) {
+	g := openGoal(0)
+	st := goalState(g)
+	st.Hop.Target, st.Hop.Away = "bot_qa", true
+	d, err := decide(st, NewCommand("h", CmdDelegate, "p", DelegatePayload{Agent: "claude", Brief: "Take it", Bot: "QA", Goal: g.ID}))
+	refusedWith(t, err, CodeConflict)
+	if len(d.Goals) != 0 {
+		t.Fatalf("the goal moved: %+v", d.Goals)
+	}
+}
+
+func TestCancellingARunningWorkerStalesChecks(t *testing.T) {
+	g := openGoal(0, CriterionSpec{Text: "Works", Verify: true})
+	running := worker("t1", "w1", TaskWorking, 1)
+	queued := worker("t2", "", TaskQueued, 2)
+	for _, c := range []struct {
+		task Delegation
+		want int
+	}{{running, 1}, {queued, 0}} {
+		st := goalState(g, c.task)
+		st.Task, st.Subtree = &c.task, []Delegation{c.task}
+		d, err := decide(st, NewCommand("c", CmdDelegateCancel, "p", TaskPayload{TaskID: c.task.TaskID}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		edits := 0
+		if len(d.Goals) > 0 {
+			edits = d.Goals[0].Edits
+		}
+		if edits != c.want {
+			t.Fatalf("%s: edits %d, want %d", c.task.TaskID, edits, c.want)
+		}
+	}
+}
