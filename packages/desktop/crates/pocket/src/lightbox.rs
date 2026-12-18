@@ -88,7 +88,7 @@ pub(crate) struct Picture {
 }
 
 /// The size in pixels of the image at `path`. Reads the file, so call it off the UI thread.
-/// The format comes from the bytes: agents save JPEGs as `.png`, and `image_dimensions` trusts the extension.
+/// The format comes from the bytes, not the extension: agents save JPEGs as `.png`.
 pub(crate) fn size_of(path: &std::path::Path) -> Option<(f32, f32)> {
     let (w, h) = image::ImageReader::open(path).ok()?.with_guessed_format().ok()?.into_dimensions().ok()?;
     Some((w as f32, h as f32))
