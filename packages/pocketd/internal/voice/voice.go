@@ -192,7 +192,7 @@ func (v *Voice) Start(ctx context.Context) error {
 		v.mu.Lock()
 		if ctx.Err() != nil || v.gen != gen {
 			v.mu.Unlock()
-			sess.end()
+			v.abandon(gen, sess)
 			return errCancelled
 		}
 		v.sess = sess

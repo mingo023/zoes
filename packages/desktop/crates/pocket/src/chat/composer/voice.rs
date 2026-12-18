@@ -169,7 +169,11 @@ impl<T: Clone + PartialEq> Voice<T> {
                 self.phase = Phase::Finishing { target: target.clone(), elapsed: now.duration_since(*since), insert };
                 if insert { Order::Stop } else { Order::Cancel }
             }
-            _ => Order::Nothing,
+            Phase::Finishing { insert: kept, .. } => {
+                *kept &= insert;
+                Order::Nothing
+            }
+            Phase::Unavailable | Phase::Idle => Order::Nothing,
         }
     }
 
@@ -525,6 +529,15 @@ mod tests {
         assert_eq!(voice.cancel(t0 + Duration::from_secs(2)), Order::Cancel);
         assert_eq!(voice.finished(Ok("said before escape".into())), Done::Nothing);
         assert_eq!(voice.show(&"a"), Show::Mic);
+    }
+
+    #[test]
+    fn escape_while_transcribing_drops_the_transcript() {
+        let t0 = Instant::now();
+        let mut voice = listening(t0);
+        assert_eq!(voice.stop(t0 + Duration::from_secs(2)), Order::Stop);
+        assert_eq!(voice.cancel(t0 + Duration::from_secs(3)), Order::Nothing);
+        assert_eq!(voice.finished(Ok("said before escape".into())), Done::Nothing);
     }
 
     #[test]

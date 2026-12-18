@@ -253,3 +253,15 @@ func TestHiddenClaudeReachesTheSoundServerTheLoginEnvLeftOut(t *testing.T) {
 		t.Errorf("got %q", got)
 	}
 }
+
+func TestStartWhoseCallerLeftWhileClaudeSpawnedDoesNotBlockTheNext(t *testing.T) {
+	v := newVoice(t, "ZOES_FAKE_TRANSCRIPT=next")
+	gone, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := v.Start(gone); !errors.Is(err, errCancelled) {
+		t.Fatalf("Start with its caller gone = %v, want errCancelled", err)
+	}
+	if got := dictate(t, v); got != "next" {
+		t.Fatalf("next dictation = %q", got)
+	}
+}
