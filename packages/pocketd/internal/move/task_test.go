@@ -7,6 +7,9 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"pocketd/internal/registry"
+	"pocketd/internal/worktree"
 )
 
 func TestATaskReceivesOnlyMissingCommitsAndTheCallersUncommittedCode(t *testing.T) {
@@ -31,6 +34,36 @@ func TestATaskReceivesOnlyMissingCommitsAndTheCallersUncommittedCode(t *testing.
 	}
 	if git(t, cwd, "status", "--porcelain") != before {
 		t.Fatal("caller index changed")
+	}
+}
+
+func TestATasksWorktreeStaysOffTheSidebarUntilTracked(t *testing.T) {
+	src, cwd, dst, project := repos(t)
+	p, err := PackFor(src, cwd, dst, project, "hidden1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	placed, err := PlaceTask(dst, project, "hidden1", p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	listed := func(f registry.File) bool {
+		ws, err := worktree.List(project)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, w := range worktree.Listed(f, ws) {
+			if w.Path == placed.Path {
+				return true
+			}
+		}
+		return false
+	}
+	if listed(registry.File{}) {
+		t.Fatal("task worktree listed")
+	}
+	if !listed(registry.File{Tracked: []string{placed.Path}}) {
+		t.Fatal("tracked task worktree not listed")
 	}
 }
 
