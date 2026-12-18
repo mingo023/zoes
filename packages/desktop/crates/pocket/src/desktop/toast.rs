@@ -47,7 +47,7 @@ pub(crate) struct Toasts {
     told: Option<(String, u64)>,
     pr: Entity<PrSide>,
     frame: Frame,
-    /// Where the toasts drew last, in the window, for a native page under one to park.
+    /// Where the toasts that park a native page under them drew last, in the window.
     covering: Vec<Bounds<Pixels>>,
     _subs: Vec<Subscription>,
 }
@@ -222,7 +222,8 @@ impl Toasts {
 impl Render for Toasts {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let this = cx.weak_entity();
-        div()
+        // Only toasts that go on their own or can be closed park the page under them; deleting stays until git is done.
+        let parking = div()
             .absolute()
             .inset_0()
             .on_children_prepainted(move |drawn, _, cx| {
@@ -239,10 +240,10 @@ impl Render for Toasts {
             })
             .children(self.error_toast(cx))
             .children(self.told_toast())
-            .children(self.deleting_toast())
             .children(self.added_toast())
             .children(self.tree_toast(cx))
-            .children(self.pr_notice(cx))
+            .children(self.pr_notice(cx));
+        div().absolute().inset_0().child(parking).children(self.deleting_toast())
     }
 }
 
