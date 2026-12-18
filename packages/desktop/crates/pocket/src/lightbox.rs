@@ -363,7 +363,9 @@ pub(crate) trait Gallery: Sized + 'static {
                     bar_button("pr-lb-open", "external").on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.open_link(url.clone(), window, cx))),
                 )
             })
-            .child(bar_button("pr-lb-close", "x").on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.close_lightbox(cx))));
+            .child(bar_button("pr-lb-close", "x").on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.close_lightbox(cx))))
+            // Occluding, so a press on them doesn't reach the picture below, whose click shuts the preview.
+            .children(caption::on_dark().map(|c| c.self_stretch().mr(px(-10.)).occlude()));
         let nav = |id: &'static str, glyph: &'static str, by: isize, enabled: bool| {
             swallow(
                 div()

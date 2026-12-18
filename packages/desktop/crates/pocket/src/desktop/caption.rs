@@ -119,14 +119,26 @@ pub(crate) fn drag_space(d: Div) -> Div {
 fn controls() -> [Stateful<Div>; 3] {
     let f = FRAME.get();
     let ink = if f.active { TEXT } else { TEXT_3 };
-    buttons(f.maximized).map(|b| button(b, ink, f.zoom))
+    buttons(f.maximized).map(|b| button(b, ink, false, f.zoom))
 }
 
-fn button(b: Button, ink: Token, zoom: f32) -> Stateful<Div> {
+/// The buttons for the end of the lightbox's dark top bar, as it covers the page's own.
+pub(crate) fn on_dark() -> Option<Div> {
+    (HAS_CAPTION && !strip_shown()).then(|| {
+        let f = FRAME.get();
+        div().h_full().flex().flex_none().ml(px(6.)).children(buttons(f.maximized).map(|b| button(b, WHITE, true, f.zoom)))
+    })
+}
+
+fn button(b: Button, ink: Token, dark: bool, zoom: f32) -> Stateful<Div> {
     let (id, glyph, name) = b.face();
     let close = b == Button::Close;
-    let (hover, pressed): (Hsla, Hsla) = if close { (rgba(CLOSE_HOVER).into(), rgba(CLOSE_PRESSED).into()) } else { (FILL_3.into(), FILL_2.into()) };
-    let lit: Hsla = if close { gpui_kit::white() } else { TEXT.into() };
+    let (hover, pressed): (Hsla, Hsla) = match (close, dark) {
+        (true, _) => (rgba(CLOSE_HOVER).into(), rgba(CLOSE_PRESSED).into()),
+        (false, true) => (hsla(0., 0., 1., 0.14), hsla(0., 0., 1., 0.08)),
+        (false, false) => (FILL_3.into(), FILL_2.into()),
+    };
+    let lit: Hsla = if close || dark { gpui_kit::white() } else { TEXT.into() };
     div()
         .id(id)
         .group(id)
