@@ -897,6 +897,7 @@ const STEPS: &[(&str, Step)] = &[
     }),
     ("cloud-sign-in", |d, _, cx| d.cloud_ask(agents::cloud::Verb::Login, cx)),
     ("gate-github", |d, _, cx| d.pick_provider(crate::sign_in::Provider::GitHub, cx)),
+    ("gate-skip", |d, _, cx| d.continue_without_account(cx)),
     ("gate-failed", |d, _, cx| {
         d.settings.update(cx, |s, _| s.sign_in.attempt = crate::sign_in::Attempt::Failed { provider: Some(crate::sign_in::Provider::GitHub), reason: None });
         cx.notify();

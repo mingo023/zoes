@@ -136,6 +136,11 @@ impl Attempt {
     }
 }
 
+/// Signing in ends the choice to go without an account, so a Mac signed out later is asked again.
+pub(crate) fn still_skipped(skipped: bool, account: &Account) -> bool {
+    skipped && !account.signed_in()
+}
+
 pub(crate) struct SignIn {
     pub(crate) gate: Gate,
     pub(crate) attempt: Attempt,
@@ -172,6 +177,7 @@ impl SignIn {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use agents::cloud::{Reply, Status};
 
     fn facts(account: Known) -> Facts {
         Facts { account, offered: true, said_hello: true, waited: false, skipped: false }
@@ -197,6 +203,22 @@ mod tests {
         assert_eq!(Gate::Hold.next(skipped), Gate::Open);
         assert_eq!(Gate::SignIn.next(skipped), Gate::Open);
         assert_eq!(Gate::Open.next(skipped), Gate::Open);
+    }
+
+    fn said(status: Status) -> Account {
+        let mut account = Account::default();
+        account.apply(Reply::Status { status, answers: None });
+        account
+    }
+
+    #[test]
+    fn going_without_an_account_lasts_until_this_mac_signs_in() {
+        let signed_out = said(Status::default());
+        let signed_in = said(Status { signed_in: true, ..Status::default() });
+        assert!(still_skipped(true, &signed_out));
+        assert!(still_skipped(true, &Account::default()), "a reconnect says nothing yet");
+        assert!(!still_skipped(true, &signed_in));
+        assert!(!still_skipped(false, &signed_out));
     }
 
     #[test]
