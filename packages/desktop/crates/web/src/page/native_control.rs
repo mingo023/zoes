@@ -165,7 +165,7 @@ impl Page {
 
     pub fn stop_control(&self) {
         self.remove_pointer();
-        self.glow(Glow::Off, false);
+        self.glow(Glow::Off);
         self.control.steer.stop();
         #[cfg(wkwebview)]
         if self.control.viewport.take().is_some() {

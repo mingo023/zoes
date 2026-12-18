@@ -33,6 +33,8 @@ pub(super) struct Steer {
     blocked: RefCell<Option<String>>,
     /// Whether the app asked for reduced motion at the agent's last step.
     reduced: Cell<bool>,
+    /// Whether an agent command is under way, whose input the page may read as the user's.
+    acting: Cell<bool>,
 }
 
 impl Steer {
@@ -149,6 +151,14 @@ impl Steer {
 
     pub(super) fn reduced(&self) -> bool {
         self.reduced.get()
+    }
+
+    pub(super) fn act(&self, on: bool) {
+        self.acting.set(on);
+    }
+
+    pub(super) fn acting(&self) -> bool {
+        self.acting.get()
     }
 
     pub(super) fn user_busy(&self) -> bool {

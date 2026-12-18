@@ -106,7 +106,7 @@ impl Page {
 
     pub fn stop_control(&self) {
         self.remove_pointer();
-        self.glow(Glow::Off, false);
+        self.glow(Glow::Off);
         let c = &self.shared.control;
         c.steer.stop();
         c.reset_observer();

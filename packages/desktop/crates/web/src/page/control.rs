@@ -133,6 +133,16 @@ fn glow_script(glow: Glow, acting: bool, reduced: bool) -> String {
     format!("({})({mode:?},{acting},{})", include_str!("glow.js"), reduced || cfg!(chromium))
 }
 
+/// Ends the agent's command, and shows the glow as it now stands, even when the command is dropped partway.
+struct Resync<'a>(&'a Page);
+
+impl Drop for Resync<'_> {
+    fn drop(&mut self) {
+        self.0.steer().act(false);
+        self.0.sync_glow();
+    }
+}
+
 /// How often to check whether the page has opened. The system web views don't report a jump within the page, so there
 /// the pause also gives the jump time to land.
 const OPEN_CHECK: Duration = Duration::from_millis(if cfg!(chromium) { 10 } else { 60 });
@@ -215,20 +225,24 @@ impl Page {
         if video {
             return self.viewport_image(true).await;
         }
-        self.eval_control(&glow_script(Glow::Hold, false, true)).await?;
-        let image = self.viewport_image(false).await;
-        self.sync_glow(false);
-        image
+        let _restore = Resync(self);
+        // A page that broke the glow still gets its screenshot.
+        let _ = self.eval_control(&self.glow_script(Glow::Hold)).await;
+        self.viewport_image(false).await
     }
 
-    pub(in crate::page) fn sync_glow(&self, acting: bool) {
+    pub(in crate::page) fn sync_glow(&self) {
         if self.control_active() {
-            self.glow(if self.steer().glows() { Glow::On } else { Glow::Off }, acting);
+            self.glow(if self.steer().glows() { Glow::On } else { Glow::Off });
         }
     }
 
-    pub(in crate::page) fn glow(&self, glow: Glow, acting: bool) {
-        self.run(&glow_script(glow, acting, self.steer().reduced()));
+    pub(in crate::page) fn glow(&self, glow: Glow) {
+        self.run(&self.glow_script(glow));
+    }
+
+    fn glow_script(&self, glow: Glow) -> String {
+        glow_script(glow, self.steer().acting(), self.steer().reduced())
     }
 
     pub(in crate::page) fn remove_pointer(&self) {
@@ -285,10 +299,10 @@ impl Page {
 
     pub async fn browser_command_with_motion(&self, tool: &str, args: &Value, reduced: bool) -> Response {
         self.steer().reduce_motion(reduced);
-        self.sync_glow(true);
-        let result = self.run_command(tool, args, reduced).await;
-        self.sync_glow(false);
-        result
+        self.steer().act(true);
+        let _done = Resync(self);
+        self.sync_glow();
+        self.run_command(tool, args, reduced).await
     }
 
     async fn run_command(&self, tool: &str, args: &Value, reduced: bool) -> Response {

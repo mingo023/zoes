@@ -2723,9 +2723,15 @@ let downUntil = 0;
 let browserWs: Ws | undefined;
 const browserWaits = new Map<string, (result: any) => void>();
 const browse = (agentId: string, tool: string, args: object = {}) => new Promise<any>((done) => {
+  if (!browserWs) return done({ error: "Use browser_open first" });
   const id = `browser-${browserWaits.size}-${Date.now()}`;
-  browserWaits.set(id, done);
-  browserWs?.send(JSON.stringify({ type: "browser.request", id, agentId, tool, args, deadline: Date.now() + 30_000 }));
+  const timer = setTimeout(() => browserWaits.get(id)?.({ error: "Use browser_open first" }), 30_000);
+  browserWaits.set(id, (result) => {
+    clearTimeout(timer);
+    browserWaits.delete(id);
+    done(result);
+  });
+  browserWs.send(JSON.stringify({ type: "browser.request", id, agentId, tool, args, deadline: Date.now() + 30_000 }));
 });
 const BROWSER_DEMO = `<!doctype html><title>Release checklist</title><style>
 body{font:16px -apple-system,system-ui;margin:0;background:#f6f7f9;color:#1d2330}main{max-width:560px;margin:48px auto;padding:0 24px}
@@ -2769,7 +2775,6 @@ Bun.serve({
       const f = JSON.parse(raw.toString());
       if (f.type === "browser.result") {
         browserWaits.get(f.id)?.(f.result);
-        browserWaits.delete(f.id);
         return;
       }
       // What the desktop sent, for checks that a click or key reached pocketd. A connector's secrets are logged by
