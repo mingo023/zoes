@@ -44,12 +44,19 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 ; Points the scheduled task at this folder and starts it, also after an update ended it.
 Filename: "{app}\pocketd.exe"; Parameters: "service install --label {#Label}"; Flags: runhidden; StatusMsg: "Starting Zoes's background service..."
 Filename: "{app}\pocket-desktop.exe"; Description: "Open Zoes"; Flags: nowait postinstall skipifsilent
+; An update the app started runs silent, so the entry above skips it; the app asks with /relaunch=1 (crates/updater).
+Filename: "{app}\pocket-desktop.exe"; Flags: nowait; Check: Relaunch
 
 [UninstallRun]
 ; Ends pocketd and the agents and terminals it runs, then deletes the task. pocketd's home stays.
 Filename: "{app}\pocketd.exe"; Parameters: "service uninstall --label {#Label}"; Flags: runhidden; RunOnceId: "service"
 
 [Code]
+function Relaunch: Boolean;
+begin
+  Result := WizardSilent and (ExpandConstant('{param:relaunch|0}') = '1');
+end;
+
 // The running pocketd holds pocketd.exe open. /End ends only the process the task started, so like bootstrap.ps1 this
 // also stops a pocketd running from this folder and waits for it, closing its terminals as a host update does.
 function PrepareToInstall(var NeedsRestart: Boolean): String;
