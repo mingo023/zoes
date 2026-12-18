@@ -51,13 +51,15 @@ Filename: "{app}\pocketd.exe"; Parameters: "service uninstall --label {#Label}";
 
 [Code]
 // An update the app started (/relaunch=1, crates/updater) runs silent, so "Open Zoes" above skips it. The app has quit by
-// then, so it opens again here, on the new version or, when PrepareToInstall gave up, the old one.
+// then, so it opens again here, on the new version or, when PrepareToInstall gave up, the old one. A failed install
+// skipped [Run], so the task that PrepareToInstall ended is started again first.
 procedure DeinitializeSetup();
 var
   Code: Integer;
 begin
   if WizardSilent and (ExpandConstant('{param:relaunch|0}') = '1') then
   try
+    Exec('schtasks.exe', '/Run /TN {#Label}', '', SW_HIDE, ewWaitUntilTerminated, Code);
     Exec(ExpandConstant('{app}\pocket-desktop.exe'), '', '', SW_SHOWNORMAL, ewNoWait, Code);
   except
   end;
