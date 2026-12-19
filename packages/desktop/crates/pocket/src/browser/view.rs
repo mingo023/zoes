@@ -430,7 +430,7 @@ fn control_bar(pill: &Pill, cx: &mut Context<BrowserPane>) -> Div {
     } else {
         ui::own_view("browser-control-spinner", move || {
             ring()
-                .with_animation("browser-control-spin", Animation::new(Duration::from_millis(900)).repeat_synced().with_max_fps(30.), |i, t| {
+                .with_animation("browser-control-spin", Animation::new(Duration::from_millis(900)).repeat_synced().with_max_fps(20.), |i, t| {
                     i.with_transformation(Transformation::rotate(percentage(t)))
                 })
                 .into_any_element()
