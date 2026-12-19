@@ -101,12 +101,10 @@ impl Browser {
         }
     }
 
+    #[cfg(any(feature = "cef", target_os = "windows", target_os = "macos"))]
     fn stop_driver(&mut self) {
-        #[cfg(any(feature = "cef", target_os = "windows", target_os = "macos"))]
-        {
-            self.controlled.set(false);
-            self.driver = None;
-        }
+        self.controlled.set(false);
+        self.driver = None;
     }
 
     pub(crate) fn label(&self) -> &str {
