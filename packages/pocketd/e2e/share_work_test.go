@@ -339,3 +339,73 @@ func TestARelayedTaskRejectsAMissingExplicitProjectInsteadOfUsingTheCallersProje
 		return true
 	})
 }
+
+func TestAnAutoTaskNeedingAnOSLandsOnlyOnAMachineRunningIt(t *testing.T) {
+	mac, _ := linkedHost(t, signedForTasks)
+	signedForTasks(mac)
+	phone, parent := phoneChat(t, mac)
+	phone.Prompt(parent, `mcp delegate_task {"task":"hang","target":{"environmentId":"auto"},"requires":{"os":"macos"}}`)
+	mac.eventually("the macos task refused", func() bool {
+		tasks := delegationsOf(phone, parent)
+		if len(tasks) == 1 && tasks[0].Status != "queued" && tasks[0].Status != "starting" && tasks[0].Status != "failed" {
+			t.Fatalf("%+v", tasks[0])
+		}
+		return len(tasks) == 1 && tasks[0].Status == "failed" && strings.Contains(tasks[0].Error, "No macOS machine can take this task")
+	})
+	phone.Prompt(parent, `mcp delegate_task {"task":"hang","target":{"environmentId":"auto"},"requires":{"os":"linux"}}`)
+	mac.eventually("the linux task working", func() bool {
+		tasks := delegationsOf(phone, parent)
+		return len(tasks) == 2 && tasks[1].Status == "working"
+	})
+}
+
+func TestCapabilitiesListEveryMachineAnAutoTaskCanGoToAndMarkTheCallers(t *testing.T) {
+	mac, _ := linkedHost(t, signedForTasks)
+	signedForTasks(mac)
+	phone, parent := phoneChat(t, mac)
+	phone.Prompt(parent, "mcp orchestrator_capabilities {}")
+	phone.WaitFor("both machines listed", func(m Message) bool {
+		at := strings.Index(m.Item.Text, "{")
+		if m.Type != "agent.stream" || m.AgentID != parent || m.Item.Kind != "assistant" || at < 0 {
+			return false
+		}
+		var caps struct {
+			Notes    []string                `json:"notes"`
+			Machines []sharework.MachineInfo `json:"machines"`
+		}
+		if json.Unmarshal([]byte(m.Item.Text[at:]), &caps) != nil {
+			return false
+		}
+		if !strings.Contains(strings.Join(caps.Notes, " "), "resultBranch") {
+			t.Fatalf("no guidance: %q", caps.Notes)
+		}
+		ids := map[string]sharework.MachineInfo{}
+		for _, info := range caps.Machines {
+			ids[info.EnvironmentID] = info
+		}
+		local, devbox := ids[""], ids["devbox"]
+		if len(caps.Machines) != 2 || !local.Yours || devbox.Yours || !devbox.Eligible || devbox.OS != "linux" || devbox.Arch == "" || devbox.Cores == 0 || devbox.Limit == 0 || devbox.FreeMemoryGB <= 0 {
+			t.Fatalf("%+v", caps.Machines)
+		}
+		return true
+	})
+}
+
+func TestAnOSRequirementTravelsWithATaskRelayedThroughTheMac(t *testing.T) {
+	_, phone, parent := hostRelay(t, true, true)
+	phone.Prompt(parent, `mcp delegate_task {"task":"hang","target":{"environmentId":"auto"},"requires":{"os":"macos"}}`)
+	phone.WaitFor("the relayed task refused", func(m Message) bool {
+		if m.Type != "delegation.update" || m.AgentID != parent {
+			return false
+		}
+		var update proto.DelegationUpdate
+		if err := json.Unmarshal([]byte(m.Raw), &update); err != nil {
+			t.Fatal(err)
+		}
+		task := update.Delegation
+		if task.Status == "working" || task.Status == "completed" {
+			t.Fatalf("placed despite the requirement: %+v", task)
+		}
+		return task.Status == "failed" && strings.Contains(task.Error, "No macOS machine can take this task")
+	})
+}

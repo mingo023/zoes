@@ -1,6 +1,28 @@
 package sharework
 
-import "pocketd/internal/sysstat"
+import (
+	"strings"
+
+	"pocketd/internal/sysstat"
+)
+
+const (
+	MacOS = "macos"
+	Linux = "linux"
+)
+
+func KnownOS(os string) bool { return os == "" || os == MacOS || os == Linux }
+
+func OS(st sysstat.Stats) string {
+	switch {
+	case st.System == "":
+		return ""
+	case strings.HasPrefix(st.System, "macOS"):
+		return MacOS
+	default:
+		return Linux
+	}
+}
 
 func MinuteCPU(readings []sysstat.Stats) float64 {
 	if len(readings) < 2 {
@@ -29,5 +51,10 @@ func (s *Service) Observe(id string, reading sysstat.Stats) float64 {
 		list = list[1:]
 	}
 	s.readings[id] = list
+	// A Machine seen once has no minute to measure yet; its load average stands in, so the first fan-out of a
+	// session still sees which Machine is busy.
+	if len(list) < 2 && reading.Cores > 0 {
+		return min(1, reading.Load[0]/float64(reading.Cores))
+	}
 	return MinuteCPU(list)
 }

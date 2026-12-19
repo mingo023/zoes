@@ -48,6 +48,9 @@ func (s *Service) Set(p proto.MachineTasks, who string) error {
 	return err
 }
 
+// ErrNoMachine is a task no Machine can take, now or after the ones busy finish.
+var ErrNoMachine = errors.New("No machine can take this task")
+
 func (s *Service) Reserve(id, requested, caller string, machines []Machine) (string, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -110,7 +113,7 @@ func (s *Service) Reserve(id, requested, caller string, machines []Machine) (str
 		}
 		if !possible {
 			_, err = s.db.Exec(`DELETE FROM task_placements WHERE id=?`, id)
-			return "", false, errors.Join(errors.New("No machine can take this task"), err)
+			return "", false, errors.Join(ErrNoMachine, err)
 		}
 		return "", false, nil
 	}
