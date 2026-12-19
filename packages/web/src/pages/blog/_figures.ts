@@ -72,8 +72,8 @@ const cleanup: Figure = {
 };
 
 const remote: Figure = {
-	html: `<div class="b-duo b-duo-move">${panel(ui.sidebar({ machine: f.MACHINES[0]!, projects: [{ name: "app-android", rows: [{ title: "Split restore hook into two files", provider: "claude", state: "moving", added: 42, removed: 17, selected: true }] }] }), "b-short")}<span class="b-arrow" aria-hidden="true">${ui.icon("arrow-right", 20, "text-3")}</span>${panel(ui.sidebar({ machine: f.MACHINES[1]!, projects: [{ name: "app-android", rows: [{ title: "Split restore hook into two files", provider: "claude", state: "working", added: 42, removed: 17, selected: true }] }] }), "b-short")}</div>`,
-	caption: "A session started on This Mac, moved to devbox. Other machines sit behind the pill at the top of the sidebar.",
+	html: `<img class="b-shot" src="/assets/handoff/remote-transfer.png" width="1200" height="630" decoding="async" alt="A Claude Code conversation and its working changes travel from a Mac to an SSH host.">`,
+	caption: "Illustration: the conversation and the working changes move from your Mac to the host.",
 };
 
 const cli: Figure = {
