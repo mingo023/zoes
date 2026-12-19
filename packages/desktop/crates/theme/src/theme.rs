@@ -1003,6 +1003,7 @@ const ICONS: &[(&str, &[u8])] = embed!(
     "opencode",
     "package",
     "palette",
+    "paperclip",
     "pencil",
     "people",
     "phone",
