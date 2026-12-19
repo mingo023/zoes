@@ -7014,7 +7014,11 @@ impl Window {
 
     /// Dispatches an event whose positions are in the platform's pixels, not yet the zoomed window's.
     pub(crate) fn dispatch_platform_input(&mut self, event: PlatformInput, cx: &mut App) -> DispatchEventResult {
-        self.dispatch_event(unzoom(event, self.zoom), cx)
+        let event = match crate::fast::beyond_window::outside_press::find(&event) {
+            Some(_) => event,
+            None => unzoom(event, self.zoom),
+        };
+        self.dispatch_event(event, cx)
     }
 
     /// Dispatch a mouse, keyboard, or touch event on the window.
