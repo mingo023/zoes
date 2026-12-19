@@ -39,7 +39,7 @@ pub(crate) struct Browser {
     pub(crate) picking: bool,
     /// The agent whose chat took this page's last pick; its elements of this page show as badges while picking.
     pub(crate) picked_into: Option<String>,
-    /// Whether this is the Simulator's tab, showing pocketd's page without the address bar.
+    /// Whether this is the Devices tab, showing pocketd's page without the address bar.
     pub(crate) sim: bool,
     /// What the page waits on the user for, shown over it in the tab.
     pub(crate) asking: Option<ask::Asking>,
@@ -109,7 +109,7 @@ impl Browser {
 
     pub(crate) fn label(&self) -> &str {
         if self.sim {
-            return "Simulator";
+            return "Devices";
         }
         [self.title.as_str(), web::host(&self.url)].into_iter().find(|t| !t.is_empty()).unwrap_or("New tab")
     }
@@ -125,8 +125,10 @@ pub struct Browsers {
     pub(crate) shown: HashSet<u64>,
     events: UnboundedSender<(u64, web::Event, bool)>,
     shots: UnboundedSender<(u64, Option<Vec<u8>>)>,
-    /// The Simulator's page, once pocketd has given it.
+    /// The devices' page, once pocketd has given it.
     sim_url: Option<String>,
+    /// The tab to show a device in, and which, once pocketd answers with the page.
+    sim_next: Option<(u64, agents::sim::Shown)>,
     /// Whether GPUI content covered the panes at the last sync, so a new cover is seen as it begins.
     covered: bool,
     /// Whether a toast parked the pages under it at the last sync, seen apart from `covered` so a cover over a toast still begins.
@@ -176,6 +178,7 @@ impl Browsers {
             events,
             shots,
             sim_url: None,
+            sim_next: None,
             covered: false,
             toasted: false,
             preview: Default::default(),
@@ -384,6 +387,11 @@ impl Desktop {
     }
 
     pub(crate) fn browse(&mut self, id: u64, url: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.load_tab(id, url, true, window, cx);
+    }
+
+    /// `browse`, the page taking the keys only when `keys`: one loading unasked leaves them where the user has them.
+    fn load_tab(&mut self, id: u64, url: String, keys: bool, window: &mut Window, cx: &mut Context<Self>) {
         // An error toast left up would keep the page under it parked through the retry.
         self.toasts.update(cx, |t, cx| t.clear_error(cx));
         let events = self.browsers.events.clone();
@@ -413,7 +421,9 @@ impl Desktop {
         match &b.page {
             Some(page) => {
                 page.load(&url);
-                page.take_keys();
+                if keys {
+                    page.take_keys();
+                }
             }
             None => match create() {
                 Ok(page) => {
@@ -424,7 +434,9 @@ impl Desktop {
                 Err(e) => self.fail(format!("Couldn't open the page: {e}"), cx),
             },
         }
-        window.focus(&self.browsers.focus, cx);
+        if keys {
+            window.focus(&self.browsers.focus, cx);
+        }
         cx.notify();
     }
 
