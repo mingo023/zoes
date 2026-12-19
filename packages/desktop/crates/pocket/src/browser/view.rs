@@ -404,41 +404,57 @@ impl Render for BrowserPane {
 }
 
 /// Who has the page, with Take over (or Hand back) and Stop. Drawn by the app under the page, where the page can't
-/// reach it.
+/// reach it. Dark in either theme, as ego's pill is.
 fn control_bar(pill: &Pill, cx: &mut Context<BrowserPane>) -> Div {
-    let tint = if pill.taken { TEXT_2 } else { ACCENT_LINK };
+    let white = |alpha: f32| Hsla::white().opacity(alpha);
     let action = |id: &'static str, label: &'static str, color: Hsla, event: fn() -> BrowserEvent| {
         div()
             .id(id)
             .flex_none()
+            .h(px(30.))
             .px(px(12.))
-            .py(px(6.))
+            .flex()
+            .items_center()
             .rounded(px(9.))
-            .text_size(px(12.5))
+            .text_size(px(13.))
             .text_color(color)
-            .bg(FILL_2)
-            .hover(|s| s.bg(FILL_3))
+            .bg(white(0.1))
+            .hover(|s| s.bg(white(0.16)))
             .cursor_pointer()
             .child(label)
             .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(event())))
     };
-    div().flex_none().py(px(10.)).flex().justify_center().border_t_1().border_color(SEPARATOR).child(
+    let ring = || icon("spinner-ring", 16., Hsla::white());
+    let spinner = if pill.taken || cx.reduce_motion() {
+        ring().opacity(if pill.taken { 0.5 } else { 1. }).into_any_element()
+    } else {
+        ui::own_view("browser-control-spinner", move || {
+            ring()
+                .with_animation("browser-control-spin", Animation::new(Duration::from_millis(900)).repeat_synced().with_max_fps(30.), |i, t| {
+                    i.with_transformation(Transformation::rotate(percentage(t)))
+                })
+                .into_any_element()
+        })
+        .into_any_element()
+    };
+    div().flex_none().py(px(10.)).flex().justify_center().child(
         div()
             .flex()
             .items_center()
             .gap(px(10.))
             .max_w_full()
-            .pl(px(12.))
-            .pr(px(6.))
-            .py(px(6.))
+            .pl(px(14.))
+            .pr(px(8.))
+            .py(px(7.))
             .rounded(px(14.))
-            .bg(FILL_1)
-            .border_1()
-            .border_color(SEPARATOR)
-            .child(icon("pointer", 16., tint))
+            .bg(rgba(0x16171af0))
+            .shadow(vec![ui::ring(white(0.12), 0.5), ui::shadow(black().opacity(0.35), 10., 30.)])
+            .text_color(white(1.))
+            .child(spinner)
             .child(
                 div()
                     .min_w_0()
+                    .mr(px(6.))
                     .flex()
                     .flex_col()
                     .child(
@@ -448,13 +464,13 @@ fn control_bar(pill: &Pill, cx: &mut Context<BrowserPane>) -> Div {
                             .whitespace_nowrap()
                             .text_ellipsis()
                             .text_size(px(13.))
-                            .text_color(TEXT)
+                            .font_weight(FontWeight::SEMIBOLD)
                             .child(pill.title.clone()),
                     )
-                    .child(div().text_size(px(12.)).text_color(tint).child(pill.state)),
+                    .child(div().text_size(px(12.)).text_color(if pill.taken { Hsla::from(rgb(0xa1a1a1)) } else { rgb(0x70b8ff).into() }).child(pill.state)),
             )
-            .child(action("browser-take-over", if pill.taken { "Hand back" } else { "Take over" }, TEXT.into(), || BrowserEvent::TakeOver))
-            .child(action("browser-stop-control", "Stop", FAILED_TEXT.into(), || BrowserEvent::StopControl)),
+            .child(action("browser-take-over", if pill.taken { "Hand back" } else { "Take over" }, white(1.), || BrowserEvent::TakeOver))
+            .child(action("browser-stop-control", "Stop", rgb(0xff9592).into(), || BrowserEvent::StopControl)),
     )
 }
 
