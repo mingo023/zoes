@@ -82,6 +82,6 @@ type MachineInfo struct {
 
 func Info(m Machine, st sysstat.Stats, name string, yours bool) MachineInfo {
 	return MachineInfo{EnvironmentID: m.ID, Name: name, System: st.System, OS: OS(st), Arch: st.Arch, Cores: st.Cores,
-		FreeMemoryGB: math.Round(float64(m.Free)/(1<<30)*10) / 10, CPUPercent: int(math.Round(m.CPU * 100)), Running: m.Running, Limit: m.Limit,
+		FreeMemoryGB: math.Round(float64(m.available())/(1<<30)*10) / 10, CPUPercent: int(math.Round(m.CPU * 100)), Running: m.Running, Limit: m.Limit,
 		Eligible: m.eligible(), Yours: yours}
 }

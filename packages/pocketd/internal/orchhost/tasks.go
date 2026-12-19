@@ -505,33 +505,36 @@ func (h *Host) Machines(ctx context.Context, caller, agent string) []sharework.M
 	}
 	source, err := h.TaskRuntime.Source(ctx, caller)
 	if err != nil {
-		source = sessionmove.Source{}
+		return nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	p := orch.LaunchPayload{Env: "auto", Agent: agent}
 	ids := h.taskMachineIDs(p)
-	infos := make([]*sharework.MachineInfo, len(ids))
+	machines := make([]sharework.Machine, len(ids))
+	readings := make([]sysstat.Stats, len(ids))
+	read := make([]bool, len(ids))
 	var wg sync.WaitGroup
 	for i, id := range ids {
 		wg.Go(func() {
-			m, reading, ok, err := h.taskMachine(ctx, p, source, id)
+			var err error
+			machines[i], readings[i], read[i], err = h.taskMachine(ctx, p, source, id)
 			if err != nil {
 				log.Printf("share-work: read machine %q for the list: %v", id, err)
 			}
-			if !ok {
-				return
-			}
-			name, _ := h.TaskRuntime.Name(id)
-			info := sharework.Info(m, reading, name, id == source.Machine)
-			infos[i] = &info
 		})
 	}
 	wg.Wait()
+	machines, err = h.Tasks.WithPlaced(machines)
+	if err != nil {
+		log.Printf("share-work: count placed tasks for the list: %v", err)
+		return nil
+	}
 	var out []sharework.MachineInfo
-	for _, info := range infos {
-		if info != nil {
-			out = append(out, *info)
+	for i, m := range machines {
+		if read[i] {
+			name, _ := h.TaskRuntime.Name(m.ID)
+			out = append(out, sharework.Info(m, readings[i], name, m.ID == source.Machine))
 		}
 	}
 	return out
