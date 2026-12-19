@@ -131,7 +131,7 @@ fn glow_script(glow: Glow, acting: bool, reduced: bool) -> String {
         Glow::Hold => "hold",
     };
     // Offscreen Chromium sends the app a frame for each step of an animation, so the glow holds still there.
-    format!("({})({mode:?},{acting},{})", include_str!("glow.js"), reduced || cfg!(chromium))
+    format!("({})({mode:?},{acting},{reduced},{})", include_str!("glow.js"), cfg!(chromium))
 }
 
 /// Ends the agent's command, and shows the glow as it now stands, even when the command is dropped partway.
