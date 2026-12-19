@@ -1941,7 +1941,7 @@ const prompted = (ws: Ws, f: any) => {
   else if (name === "clear") clear(ws, f.agentId);
   else if (name === "restart") restart(ws, f.agentId);
   else if (name === "stream-code") reply(ws, f.agentId, CODE_REPLY, 150);
-  else if (name === "browser" || name === "browser-dark") browserDemo(f.agentId, name === "browser-dark");
+  else if (name === "browser" || name === "browser-dark") browserDemo(ws, f.agentId, name === "browser-dark");
   else if (name === "delegate") {
     item(ws, f.agentId, { id: `u-${Date.now()}`, kind: "user", text: f.text });
     reply(ws, f.agentId, "I'll split this three ways: tests on Codex, a review of the diff on Claude, and the docs on OpenCode. Each runs as a session of its own, and what it reports comes back here.", 6);
@@ -2747,7 +2747,17 @@ const demoPage = (path: string) => {
   const page = { "/browser-demo": BROWSER_DEMO, "/browser-demo-dark": BROWSER_DEMO_DARK }[path];
   return page ? new Response(page, { headers: { "content-type": "text/html" } }) : new Response("fixture");
 };
-const browserDemo = async (agentId: string, dark = false) => {
+// The agent works through the demo, then its turn ends: its page keeps the tab but shows no glow or pill.
+const browserDemo = async (ws: Ws, agentId: string, dark = false) => {
+  update(ws, agentId, "working");
+  try {
+    await drive(agentId, dark);
+  } finally {
+    update(ws, agentId, "idle");
+  }
+};
+
+const drive = async (agentId: string, dark: boolean) => {
   const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
   const log = (step: string, result: any) => console.log(`[fixture] browser ${step}: ${JSON.stringify(result).slice(0, 160)}`);
   await pause(3000);

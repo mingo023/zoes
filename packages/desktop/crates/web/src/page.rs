@@ -57,6 +57,8 @@ pub enum Event {
     /// A link to a scheme another app handles.
     External(String),
     Pressed,
+    /// The agent's glow came on or went out; [`Page::glowing`] says which.
+    Glowing,
     /// Esc in a native page holding the keys, which the app's own views never see. The page gets it too.
     Escape,
     /// The picker's click on an element; see [`Page::set_picking`].
@@ -195,7 +197,13 @@ impl Page {
                     move_control.moved();
                     ipc(Event::Moved)
                 }
-                "heard" => move_control.steer.heard(),
+                "heard" => {
+                    let was = move_control.steer.glows();
+                    move_control.steer.heard();
+                    if move_control.steer.glows() != was {
+                        ipc(Event::Glowing);
+                    }
+                }
                 body => ipc(crate::pick::event(body).unwrap_or_else(|| Event::Posted(body.to_string()))),
             })
             .with_on_page_load_handler(move |event, url| {

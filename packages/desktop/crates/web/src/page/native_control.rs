@@ -183,6 +183,10 @@ impl Page {
     pub(super) fn control_active(&self) -> bool {
         self.control.steer.active()
     }
+
+    pub(super) fn emit(&self, event: crate::Event) {
+        (self.sink)(event)
+    }
     pub(super) fn page_loading(&self) -> bool {
         self.control.loading.get()
     }

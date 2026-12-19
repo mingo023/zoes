@@ -116,6 +116,10 @@ impl Page {
     pub(in crate::page) fn control_active(&self) -> bool {
         self.steer().active()
     }
+
+    pub(in crate::page) fn emit(&self, event: crate::Event) {
+        (self.shared.sink)(event)
+    }
     pub(in crate::page) fn page_loading(&self) -> bool {
         self.browser().is_loading() != 0
     }

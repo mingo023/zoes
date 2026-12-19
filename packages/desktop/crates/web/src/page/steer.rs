@@ -39,6 +39,14 @@ pub(super) struct Steer {
     holding: Cell<bool>,
     /// Whether the user took the page over, holding the agent off until they hand it back.
     taken: Cell<bool>,
+    /// Whether the agent's turn is over: it keeps the tab for its next one, but neither glow nor pill shows.
+    resting: Cell<bool>,
+    /// Whether the agent records the page, which the pill says even between turns.
+    recording: Cell<bool>,
+    /// The user's last press on the page as the app saw it, which no page can fake.
+    pressed: Cell<Option<Instant>>,
+    /// The app's accent as `0xRRGGBB`, which the glow takes; 0 until the app says.
+    accent: Cell<u32>,
 }
 
 impl Steer {
@@ -49,13 +57,15 @@ impl Steer {
 
     pub(super) fn stop(&self) {
         self.active.set(false);
-        self.taken.set(false);
+        for flag in [&self.taken, &self.resting, &self.recording] {
+            flag.set(false);
+        }
         self.opened.take();
         self.blocked.take();
         for flag in [&self.here, &self.bound] {
             flag.set(false);
         }
-        for at in [&self.last_act, &self.hand, &self.step] {
+        for at in [&self.last_act, &self.hand, &self.step, &self.pressed] {
             at.set(None);
         }
         self.seen.set(self.acts.get());
@@ -145,9 +155,57 @@ impl Steer {
         self.acts.get() != self.seen.get()
     }
 
+    pub(super) fn accent(&self) -> u32 {
+        match self.accent.get() {
+            0 => crate::GLOW,
+            rgb => rgb,
+        }
+    }
+
+    /// True if it changed.
+    pub(super) fn set_accent(&self, rgb: u32) -> bool {
+        self.accent.replace(rgb) != rgb
+    }
+
     /// Whether the agent's glow shows: it goes out once the user steps in, until the agent looks again.
     pub(super) fn glows(&self) -> bool {
-        self.active() && !self.unseen() && !self.taken()
+        self.shows() && !self.resting() && !self.unseen() && !self.taken()
+    }
+
+    /// Whether the pill saying who has the page shows.
+    pub(super) fn shows(&self) -> bool {
+        self.active() && (!self.resting() || self.recording.get())
+    }
+
+    pub(super) fn rest(&self, on: bool) {
+        self.resting.set(on);
+    }
+
+    pub(super) fn resting(&self) -> bool {
+        self.resting.get()
+    }
+
+    pub(super) fn record(&self, on: bool) {
+        self.recording.set(on);
+    }
+
+    pub(super) fn recording(&self) -> bool {
+        self.recording.get()
+    }
+
+    pub(super) fn press(&self) {
+        self.pressed.set(Some(Instant::now()));
+    }
+
+    /// The pill's Hand back, which any page could post: it counts only just after the user pressed the page. WebView2
+    /// tells the app of no press, so there it always counts.
+    pub(super) fn hand_back(&self) -> bool {
+        let pressed = cfg!(target_os = "windows") || self.pressed.get().is_some_and(|at| at.elapsed() < FOLLOWS);
+        let handed = self.taken() && pressed;
+        if handed {
+            self.take(false);
+        }
+        handed
     }
 
     /// The user takes the page over, or hands it back. The agent then looks again: the page may have moved on.
@@ -336,6 +394,33 @@ mod tests {
         assert!(!s.taken());
         s.take(true);
         assert!(!s.taken(), "a page no agent drives can't be taken over");
+    }
+
+    #[test]
+    fn glow_and_pill_rest_between_the_agents_turns() {
+        let s = at("https://example.org");
+        s.rest(true);
+        assert!(!s.shows() && !s.glows());
+        s.record(true);
+        assert!(s.shows() && !s.glows(), "a recording still says so");
+        s.record(false);
+        s.rest(false);
+        assert!(s.shows() && s.glows());
+        s.rest(true);
+        s.stop();
+        s.start();
+        assert!(s.glows(), "a new control starts awake");
+    }
+
+    #[test]
+    #[cfg_attr(target_os = "windows", ignore = "WebView2 reports no press")]
+    fn only_the_users_press_hands_the_page_back() {
+        let s = at("https://example.org");
+        s.take(true);
+        assert!(!s.hand_back() && s.taken(), "a page posting Hand back on its own");
+        s.press();
+        assert!(s.hand_back() && !s.taken());
+        assert!(!s.hand_back(), "nothing left to hand back");
     }
 
     #[test]

@@ -38,19 +38,6 @@ struct Running {
 }
 
 impl Driver {
-    pub(super) fn agent(&self) -> &str {
-        &self.agent
-    }
-
-    /// Who has the page, as the bar under it says.
-    pub(super) fn state(&self, taken: bool) -> &'static str {
-        match (taken, self.capturing()) {
-            (true, _) => "You're in control",
-            (false, true) => "● Recording · Agent is in control",
-            (false, false) => "Agent is in control",
-        }
-    }
-
     pub(super) fn follows(&self, url: &str) -> bool {
         !self.filling && web_page(url).is_some()
     }
@@ -80,6 +67,14 @@ impl Desktop {
             b.stop_driver()
         }
         cx.notify();
+    }
+
+    /// An agent's page shows its glow and pill only while the agent works: between turns it keeps the tab, idle.
+    pub(crate) fn rest_browsers(&self) {
+        for b in self.browsers.tabs.values() {
+            let (Some(driver), Some(page)) = (&b.driver, &b.page) else { continue };
+            page.rest(self.agents.get(&driver.agent).is_none_or(|a| a.status != "working"));
+        }
     }
 
     pub(crate) fn release_closed_browsers(&mut self, cx: &mut Context<Self>) {
@@ -236,6 +231,8 @@ impl Desktop {
             return reply.refuse("Show the browser tab and dismiss any dialogs first");
         }
         let Some(page) = b.page.clone() else { return reply.refuse("Page closed") };
+        // A request is the agent at work, whatever its status says yet.
+        page.rest(false);
         if req.tool == "browser_record" {
             if driver.recording.is_some() {
                 return reply.refuse("Recording already started");
@@ -262,6 +259,7 @@ impl Desktop {
                         }
                         let (stop, mut stopped) = oneshot::channel();
                         let weak = driver.page.clone();
+                        page.set_recording(true);
                         let task = cx.spawn(async move |this, cx| {
                             let start = Instant::now();
                             let mut cut = None;
@@ -289,6 +287,9 @@ impl Desktop {
                                 tick.await;
                             }
                             clip.seal();
+                            if let Some(page) = weak.upgrade() {
+                                page.set_recording(false);
+                            }
                             drop(stopped);
                             let _ = this.update(cx, |_, cx| cx.notify());
                             (clip, cut)

@@ -19,16 +19,9 @@ pub(crate) struct Slot {
     _sub: Subscription,
 }
 
-/// The bar under a page an agent drives.
-#[derive(Clone)]
-struct Pill {
-    title: SharedString,
-    state: &'static str,
-    taken: bool,
-}
-
 struct Look {
-    control: Option<Pill>,
+    /// Whether an agent's glow lights the frame around the page.
+    glow: bool,
     url: String,
     /// Whether the system browser would load the same page: not a host's, whose `localhost` it can't reach.
     external: bool,
@@ -78,8 +71,6 @@ fn reload_glyph(loading: bool, reduce_motion: bool) -> AnyElement {
 }
 
 pub(crate) enum BrowserEvent {
-    StopControl,
-    TakeOver,
     Browse(String),
     Pick,
     /// The sheet's OK (true) or Cancel, with what its field holds.
@@ -280,9 +271,28 @@ impl Render for BrowserPane {
                 })))
             });
         let (page, focus, covers) = (look.page.clone(), look.focus.clone(), look.covers.clone());
-        let (shot, sim) = (look.shot.clone(), look.sim);
+        let (shot, sim, glow) = (look.shot.clone(), look.sim, look.glow);
+        let margin = if glow && !sim && !web::NATIVE_GLOW { super::halo::MARGIN } else { 0. };
+        let tint = theme::accent().unwrap_or(web::GLOW);
+        let halo = page.is_some().then(|| {
+            let (page, covers) = (page.clone(), covers.clone());
+            canvas(
+                |_, _, _| {},
+                move |bounds, _, window, _| {
+                    let Some(page) = page.and_then(|p| p.upgrade()) else { return };
+                    // The halo is drawn over GPUI, so it goes out under a menu or toast anywhere on the pane.
+                    let pane = (glow && !covered(&covers, bounds)).then(|| {
+                        let b = window.unzoomed(bounds);
+                        web::Rect { x: b.origin.x.into(), y: b.origin.y.into(), width: b.size.width.into(), height: b.size.height.into() }
+                    });
+                    page.set_accent(tint);
+                    page.halo(pane);
+                },
+            )
+            .absolute()
+            .size_full()
+        });
         let (ask, page_menu) = (look.ask.clone(), look.page_menu.clone());
-        let pill = look.control.clone();
         // While the page asks, the sheet holds the keys; a page holding them would take its Enter.
         let focused = look.focus.is_some() && ask.is_none();
         if let Some((n, sheet)) = &ask
@@ -342,6 +352,7 @@ impl Render for BrowserPane {
         div()
             .flex_1()
             .min_h_0()
+            .relative()
             .flex()
             .flex_col()
             .key_context(CONTEXT)
@@ -390,88 +401,23 @@ impl Render for BrowserPane {
             })
             .when(!sim, |d| d.child(bar))
             .child(
-                div()
-                    .flex_1()
-                    .min_h_0()
-                    .relative()
-                    .child(place)
-                    .when_some(shot, |d, (shot, opacity)| d.child(img(shot).absolute().inset_0().size_full().opacity(opacity)))
-                    .when_some(page_menu.filter(|_| ask.is_none()), |d, (at, rows)| d.child(self.page_menu(at, &rows, cx)))
-                    .when_some(ask, |d, (_, sheet)| d.child(self.sheet(&sheet, cx))),
+                div().flex_1().min_h_0().relative().when(glow && !web::NATIVE_GLOW, |d| d.child(super::halo::halo(tint))).child(
+                    div()
+                        .absolute()
+                        .top(px(margin))
+                        .left(px(margin))
+                        .right(px(margin))
+                        .bottom(px(margin))
+                        .child(place)
+                        .when_some(shot, |d, (shot, opacity)| {
+                            d.child(img(shot).absolute().inset_0().size_full().rounded(px(web::PAGE_RADIUS)).opacity(opacity))
+                        })
+                        .when_some(page_menu.filter(|_| ask.is_none()), |d, (at, rows)| d.child(self.page_menu(at, &rows, cx)))
+                        .when_some(ask, |d, (_, sheet)| d.child(self.sheet(&sheet, cx))),
+                ),
             )
-            .when_some(pill, |d, pill| d.child(control_bar(&pill, cx)))
+            .children(halo)
     }
-}
-
-/// Who has the page, with Take over (or Hand back) and Stop. Drawn by the app under the page, where the page can't
-/// reach it. Dark in either theme, as ego's pill is.
-fn control_bar(pill: &Pill, cx: &mut Context<BrowserPane>) -> Div {
-    let white = |alpha: f32| Hsla::white().opacity(alpha);
-    let action = |id: &'static str, label: &'static str, color: Hsla, event: fn() -> BrowserEvent| {
-        div()
-            .id(id)
-            .flex_none()
-            .h(px(30.))
-            .px(px(12.))
-            .flex()
-            .items_center()
-            .rounded(px(9.))
-            .text_size(px(13.))
-            .text_color(color)
-            .bg(white(0.1))
-            .hover(|s| s.bg(white(0.16)))
-            .cursor_pointer()
-            .child(label)
-            .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(event())))
-    };
-    let ring = || icon("spinner-ring", 16., Hsla::white());
-    let spinner = if pill.taken || cx.reduce_motion() {
-        ring().opacity(if pill.taken { 0.5 } else { 1. }).into_any_element()
-    } else {
-        ui::own_view("browser-control-spinner", move || {
-            ring()
-                .with_animation("browser-control-spin", Animation::new(Duration::from_millis(900)).repeat_synced().with_max_fps(20.), |i, t| {
-                    i.with_transformation(Transformation::rotate(percentage(t)))
-                })
-                .into_any_element()
-        })
-        .into_any_element()
-    };
-    div().flex_none().py(px(10.)).flex().justify_center().child(
-        div()
-            .flex()
-            .items_center()
-            .gap(px(10.))
-            .max_w_full()
-            .pl(px(14.))
-            .pr(px(8.))
-            .py(px(7.))
-            .rounded(px(14.))
-            .bg(rgba(0x16171af0))
-            .shadow(vec![ui::ring(white(0.12), 0.5), ui::shadow(black().opacity(0.35), 10., 30.)])
-            .text_color(white(1.))
-            .child(spinner)
-            .child(
-                div()
-                    .min_w_0()
-                    .mr(px(6.))
-                    .flex()
-                    .flex_col()
-                    .child(
-                        div()
-                            .max_w(px(220.))
-                            .overflow_hidden()
-                            .whitespace_nowrap()
-                            .text_ellipsis()
-                            .text_size(px(13.))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(pill.title.clone()),
-                    )
-                    .child(div().text_size(px(12.)).text_color(if pill.taken { Hsla::from(rgb(0xa1a1a1)) } else { rgb(0x70b8ff).into() }).child(pill.state)),
-            )
-            .child(action("browser-take-over", if pill.taken { "Hand back" } else { "Take over" }, white(1.), || BrowserEvent::TakeOver))
-            .child(action("browser-stop-control", "Stop", rgb(0xff9592).into(), || BrowserEvent::StopControl)),
-    )
 }
 
 impl BrowserPane {
@@ -619,11 +565,7 @@ impl Desktop {
             page.set_downloads(!bare && !b.private);
         }
         Some(Look {
-            control: b.control().map(|(agent, state, taken)| Pill {
-                title: self.agents.get(agent).map_or("Agent", |a| a.title.as_str()).to_string().into(),
-                state,
-                taken,
-            }),
+            glow: !bare && b.glowing(),
             url: b.url.clone(),
             external: b.reach.is_none(),
             sim: b.sim || bare,
@@ -663,18 +605,6 @@ impl Desktop {
 
     fn on_browser_event(&mut self, id: u64, ev: &BrowserEvent, window: &mut Window, cx: &mut Context<Self>) {
         match ev {
-            BrowserEvent::TakeOver => {
-                if let Some(b) = self.browsers.tabs.get_mut(&id) {
-                    b.toggle_take_over();
-                    cx.notify();
-                }
-            }
-            BrowserEvent::StopControl => {
-                if let Some(b) = self.browsers.tabs.get_mut(&id) {
-                    b.stop_driver();
-                    cx.notify();
-                }
-            }
             BrowserEvent::Browse(text) => {
                 let url = web::resolve(text, self.store.browser.search_url());
                 if let Some(b) = self.browsers.tabs.get_mut(&id) {

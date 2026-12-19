@@ -1,31 +1,79 @@
-// The user's own press or key fades the glow. Input the agent sends reads as trusted on some engines, so it is sent
-// while `acting`, which the fade ignores.
-(mode, acting, reduced, offscreen) => {
+// The overlay over a page an agent drives: a glow around it and a pill saying who has the page, with Take over (Hand
+// back) and Stop. The user's own press or key dims the glow. Input the agent sends reads as trusted on some engines,
+// so it is sent while `acting`, which the dimming ignores and the pill lets through.
+(mode, st) => {
     const key = Symbol.for('zoes.browser.glow');
-    const BLUE = '56,128,246', PITCH = 14, SINE = 'cubic-bezier(0.37,0,0.63,1)', DARK_BELOW = 115;
+    const BLUE = st.accent, PITCH = 14, SINE = 'cubic-bezier(0.37,0,0.63,1)', DARK_BELOW = 115;
     const rnd = (a, b) => a + Math.random() * (b - a);
 
     function create() {
         const host = document.createElement('div');
+        // Out of the page's accessibility tree, where an agent's snapshot would find the pill.
         host.setAttribute('aria-hidden', 'true');
-        host.inert = true;
         host.style.cssText = 'position:fixed!important;inset:0!important;margin:0!important;pointer-events:none!important;z-index:2147483646!important;opacity:0';
         const root = host.attachShadow({mode:'closed'});
         // Inline styles only: a page's CSP can refuse a <style>, but not the CSSOM.
-        const layer = (css) => {
-            const el = document.createElement('div');
-            el.style.cssText = 'position:absolute;inset:0;pointer-events:none;' + css;
-            root.append(el);
-            return el;
+        const el = (tag, css, parent) => {
+            const e = document.createElement(tag);
+            e.style.cssText = css;
+            parent.append(e);
+            return e;
         };
+        const glow = el('div', `position:absolute;inset:0;pointer-events:none;border-radius:${st.radius}px;overflow:hidden;transition:opacity 200ms ease-out`, root);
+        const layer = (css) => el('div', 'position:absolute;inset:0;pointer-events:none;border-radius:inherit;' + css, glow);
         const grid = layer('background-size:14px 14px');
         grid.style.maskImage = grid.style.webkitMaskImage = 'radial-gradient(ellipse at center,rgba(0,0,0,.35) 30%,#000 100%)';
-        const s = {host, grid, flow: layer('overflow:hidden'), sparks: layer('overflow:hidden'), rim: layer(''), acting: false, moving: false};
-        const stepIn = event => { if (event.isTrusted && !s.acting) fadeOut(s); };
+        const s = {host, glow, grid, flow: layer('overflow:hidden'), sparks: layer('overflow:hidden'), rim: layer(''), acting: false, moving: false};
+        s.pill = pill(el, root);
+        // Thin scroll bars while the agent drives, so the page's own don't cover the glow's edge. A constructed sheet,
+        // which a page's CSP doesn't refuse.
+        s.sheet = new CSSStyleSheet();
+        s.sheet.replaceSync('::-webkit-scrollbar{width:6px;height:6px;background:transparent}::-webkit-scrollbar-thumb{background:rgba(128,128,128,.45);border-radius:3px}::-webkit-scrollbar-track,::-webkit-scrollbar-corner{background:transparent}');
+        const stepIn = event => { if (event.isTrusted && !s.acting) dim(s); };
         for (const name of ['pointerdown', 'keydown', 'paste']) addEventListener(name, stepIn, {capture: true, passive: true});
         // The blobs are laid out for the viewport they started in.
         addEventListener('resize', () => { if (s.moving) { stop(s); start(s); } }, {passive: true});
         return s;
+    }
+
+    function pill(el, root) {
+        const post = window.ipc && window.ipc.postMessage.bind(window.ipc);
+        const font = 'font:500 13px/1.25 system-ui,-apple-system,"Segoe UI",sans-serif;letter-spacing:0;text-transform:none';
+        const box = el('div', `position:absolute;left:50%;bottom:16px;transform:translateX(-50%);width:max-content;display:flex;align-items:center;gap:10px;
+            max-width:calc(100% - 32px);box-sizing:border-box;padding:7px 8px 7px 14px;border-radius:14px;background:rgba(22,23,26,.94);color:#fff;
+            box-shadow:0 0 0 .5px rgba(255,255,255,.12),0 10px 30px rgba(0,0,0,.35);pointer-events:auto;cursor:default;user-select:none;${font}`, root);
+        const ring = el('div', 'flex:none;width:16px;height:16px;box-sizing:border-box;border-radius:50%;border:2px solid rgba(255,255,255,.25);border-top-color:#fff', box);
+        const text = el('div', 'flex:0 1 auto;min-width:0;margin-right:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:600', box);
+        const button = (label, color, message) => {
+            const b = el('button', `flex:none;height:30px;padding:0 12px;margin:0;border:0;border-radius:9px;background:rgba(255,255,255,.1);color:${color};cursor:pointer;${font}`, box);
+            b.type = 'button';
+            b.tabIndex = -1;
+            b.textContent = label;
+            b.addEventListener('pointerenter', () => { b.style.background = 'rgba(255,255,255,.16)'; });
+            b.addEventListener('pointerleave', () => { b.style.background = 'rgba(255,255,255,.1)'; });
+            b.addEventListener('click', e => { if (e.isTrusted && post) post(typeof message === 'function' ? message() : message); });
+            return b;
+        };
+        const p = {box, ring, text, taken: false};
+        p.take = button('Take over', '#fff', () => p.taken ? 'zoes:handback' : 'zoes:take');
+        button('Stop', '#ff9592', 'zoes:stop');
+        // The page under the pill never hears its clicks.
+        for (const name of ['pointerdown', 'pointerup', 'click', 'mousedown', 'mouseup']) box.addEventListener(name, e => e.stopPropagation());
+        return p;
+    }
+
+    function label(s, still) {
+        const p = s.pill;
+        p.taken = st.taken;
+        p.text.textContent = st.taken ? "You're in control" : (st.recording ? '\u25cf Recording \u00b7 ' : '') + 'Agent is in control';
+        p.text.style.color = st.taken ? '#a1a1a1' : '#fff';
+        p.take.textContent = st.taken ? 'Hand back' : 'Take over';
+        // The agent's own clicks, trusted on some engines, pass through the pill to the page.
+        p.box.style.pointerEvents = st.acting ? 'none' : 'auto';
+        const spin = !st.taken && !still;
+        p.ring.style.opacity = st.taken ? '.5' : '1';
+        if (spin && !p.spin) p.spin = p.ring.animate([{transform: 'rotate(0)'}, {transform: 'rotate(1turn)'}], {duration: 900, iterations: Infinity});
+        if (!spin && p.spin) { p.spin.cancel(); p.spin = null; }
     }
 
     function pageIsDark() {
@@ -51,9 +99,9 @@
 
     function paint(s, still, calm) {
         s.dark = pageIsDark();
-        s.spark = s.dark ? '255,255,255' : '40,104,222';
+        s.spark = s.dark ? '255,255,255' : BLUE;
         s.grid.style.display = calm ? 'none' : '';
-        s.grid.style.backgroundImage = `radial-gradient(${s.dark ? 'rgba(255,255,255,.07)' : 'rgba(56,128,246,.16)'} 1px,transparent 1.5px)`;
+        s.grid.style.backgroundImage = `radial-gradient(${s.dark ? 'rgba(255,255,255,.07)' : `rgba(${BLUE},.16)`} 1px,transparent 1.5px)`;
         s.rim.style.boxShadow = still
             ? `inset 0 0 0 1.5px rgba(${BLUE},.9),inset 0 0 18px 3px rgba(${BLUE},.6),inset 0 0 80px 14px rgba(${BLUE},.28)`
             : `inset 0 0 0 1.5px rgba(${BLUE},.9),inset 0 0 14px 2px rgba(${BLUE},.55)`;
@@ -131,20 +179,33 @@
         if (pointer) pointer.spot.style.display = 'none';
     }
 
+    // The glow goes out; the pill stays.
+    function dim(s) {
+        unlight(s);
+        s.glow.style.opacity = '0';
+        stop(s);
+    }
+
     function fadeOut(s) {
         unlight(s);
         clearTimeout(s.hide);
         s.host.style.transition = 'opacity 200ms ease-out';
         s.host.style.opacity = '0';
-        s.hide = setTimeout(() => { stop(s); s.host.remove(); }, 200);
+        s.hide = setTimeout(() => {
+            stop(s);
+            s.pill.spin?.cancel();
+            s.pill.spin = null;
+            s.host.remove();
+            document.adoptedStyleSheets = document.adoptedStyleSheets.filter(sheet => sheet !== s.sheet);
+        }, 200);
     }
 
     let state = window[key];
     if (!state) {
-        if (mode !== 'on') return {};
+        if (mode !== 'show') return {};
         state = window[key] = create();
     }
-    state.acting = acting;
+    state.acting = st.acting;
     const {host} = state;
     if (mode === 'hold') {
         host.style.display = 'none';
@@ -160,14 +221,21 @@
     if (!host.isConnected) {
         if (!document.documentElement) return {};
         document.documentElement.append(host);
+        if (!document.adoptedStyleSheets.includes(state.sheet)) document.adoptedStyleSheets = [...document.adoptedStyleSheets, state.sheet];
         host.getBoundingClientRect(); // Force a reflow so the fade-in transition runs.
     }
     host.style.transition = 'opacity 400ms cubic-bezier(0.23,1,0.32,1)';
     host.style.opacity = '1';
     // Reduced motion leaves only the rim and its band. Offscreen, each animated step is a frame the app redraws, so the
     // glow holds still there but keeps its grid and the pointer's light.
-    const calm = reduced || matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const still = calm || offscreen;
+    const calm = st.reduced || matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const still = calm || st.offscreen;
+    label(state, still);
+    if (!st.lit || st.native) {
+        dim(state);
+        return {};
+    }
+    state.glow.style.opacity = '1';
     state.lit = !calm;
     paint(state, still, calm);
     if (still) stop(state);

@@ -116,22 +116,35 @@ pub(super) fn origin(url: &str) -> Option<String> {
     (matches!(u.scheme(), "http" | "https") && u.username().is_empty() && u.password().is_none()).then(|| u.origin().ascii_serialization())
 }
 
+/// The overlay over a page an agent drives: its glow and the pill saying who has the page.
 #[derive(Clone, Copy)]
 pub(super) enum Glow {
-    On,
+    /// The pill, and the glow as `Steer::glows` says.
+    Show,
     Off,
     /// Gone at once, for a screenshot.
     Hold,
 }
 
-fn glow_script(glow: Glow, acting: bool, reduced: bool) -> String {
+fn glow_script(glow: Glow, steer: &Steer) -> String {
     let mode = match glow {
-        Glow::On => "on",
+        Glow::Show => "show",
         Glow::Off => "off",
         Glow::Hold => "hold",
     };
-    // Offscreen Chromium sends the app a frame for each step of an animation, so the glow holds still there.
-    format!("({})({mode:?},{acting},{reduced},{})", include_str!("glow.js"), cfg!(chromium))
+    let state = serde_json::json!({
+        "lit": steer.glows(),
+        "taken": steer.taken(),
+        "acting": steer.acting(),
+        "recording": steer.recording(),
+        "reduced": steer.reduced(),
+        // Offscreen Chromium sends the app a frame for each step of an animation, so the glow holds still there.
+        "offscreen": cfg!(chromium),
+        "radius": crate::PAGE_RADIUS,
+        "native": crate::NATIVE_GLOW,
+        "accent": format!("{},{},{}", steer.accent() >> 16, steer.accent() >> 8 & 0xff, steer.accent() & 0xff),
+    });
+    format!("({})({mode:?},{state})", include_str!("glow.js"))
 }
 
 /// Ends the agent's command, and shows the glow as it now stands, even when the command is dropped partway.
@@ -234,9 +247,34 @@ impl Page {
         self.viewport_image(false).await
     }
 
-    /// The user takes the page from the agent (true) or hands it back.
-    pub fn take_over(&self, on: bool) {
-        self.steer().take(on);
+    /// The user takes the page from the agent.
+    pub fn take_over(&self) {
+        self.steer().take(true);
+        self.sync_glow();
+    }
+
+    /// The pill's Hand back, if the user's own press sent it; see `Steer::hand_back`.
+    pub fn hand_back(&self) -> bool {
+        let handed = self.steer().hand_back();
+        self.sync_glow();
+        handed
+    }
+
+    /// The user pressed the page, as the app saw it.
+    pub fn press(&self) {
+        self.steer().press();
+    }
+
+    /// The agent's turn ended (true), or another began. Between turns the page shows no glow or pill.
+    pub fn rest(&self, on: bool) {
+        if self.steer().resting() != on {
+            self.steer().rest(on);
+            self.sync_glow();
+        }
+    }
+
+    pub fn set_recording(&self, on: bool) {
+        self.steer().record(on);
         self.sync_glow();
     }
 
@@ -249,13 +287,35 @@ impl Page {
         self.steer().reduce_motion(on);
     }
 
+    /// Whether the glow around the page shows, which the app draws outside it.
+    pub fn glowing(&self) -> bool {
+        self.control_active() && self.steer().glows()
+    }
+
+    /// Paints the glow in the app's accent, `0xRRGGBB`.
+    pub fn set_accent(&self, rgb: u32) {
+        if self.steer().set_accent(rgb) {
+            self.sync_glow();
+        }
+    }
+
+    /// Lights the app's own glow over `pane`, the page with its bar, while the agent's glow is on; `None` puts it out.
+    /// Only where [`crate::NATIVE_GLOW`] holds.
+    pub fn halo(&self, pane: Option<crate::Rect>) {
+        #[cfg(wkwebview)]
+        self.glue.halo(pane.filter(|_| !self.parked() && self.glowing()), !self.steer().reduced(), self.steer().accent());
+        #[cfg(not(wkwebview))]
+        let _ = pane;
+    }
+
     pub(in crate::page) fn sync_glow(&self) {
+        self.emit(crate::Event::Glowing);
         if self.control_active() {
             let steer = self.steer();
             self.glow(if steer.holding() {
                 Glow::Hold
-            } else if steer.glows() {
-                Glow::On
+            } else if steer.shows() {
+                Glow::Show
             } else {
                 Glow::Off
             });
@@ -267,7 +327,7 @@ impl Page {
     }
 
     fn glow_script(&self, glow: Glow) -> String {
-        glow_script(glow, self.steer().acting(), self.steer().reduced())
+        glow_script(glow, self.steer())
     }
 
     pub(in crate::page) fn remove_pointer(&self) {
