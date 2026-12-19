@@ -8,7 +8,8 @@ pub(super) use snapshot::snapshot;
 
 use super::{Edit, Rect};
 use objc2::rc::Retained;
-use objc2::{MainThreadMarker, MainThreadOnly, sel};
+use objc2::runtime::AnyObject;
+use objc2::{MainThreadMarker, MainThreadOnly, msg_send, sel};
 use objc2_app_kit::{NSApplication, NSAutoresizingMaskOptions, NSView};
 use objc2_foundation::{NSBundle, NSPoint, NSRect, NSSize, NSString};
 use std::ptr::NonNull;
@@ -51,6 +52,21 @@ impl Frame {
 
     pub(super) fn set_visible(&self, visible: bool) {
         self.0.setHidden(!visible);
+    }
+
+    pub(super) fn round_bottom(&self, radius: f64) {
+        if radius == 0. && !self.0.wantsLayer() {
+            return;
+        }
+        self.0.setWantsLayer(true);
+        // SAFETY: a layer-backed view's layer is a CALayer, messaged on the main thread.
+        unsafe {
+            let Some(layer): Option<Retained<AnyObject>> = msg_send![&*self.0, layer] else { return };
+            let _: () = msg_send![&*layer, setCornerRadius: radius];
+            // kCALayerMinXMinYCorner | kCALayerMaxXMinYCorner: the bottom ones, as the view isn't flipped.
+            let _: () = msg_send![&*layer, setMaskedCorners: 3usize];
+            let _: () = msg_send![&*layer, setMasksToBounds: radius > 0.];
+        }
     }
 }
 

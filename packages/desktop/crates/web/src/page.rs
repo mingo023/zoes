@@ -390,6 +390,12 @@ impl Page {
         self.routes.as_ref().and_then(|r| r.borrow().retry())
     }
 
+    /// Rounds the page's bottom corners by `radius` points, so it sits inside a rounded card; 0 squares them again.
+    #[cfg(wkwebview)]
+    pub fn round_bottom(&self, radius: f32) {
+        self.glue.frame.round_bottom(radius.into());
+    }
+
     pub fn reload(&self) {
         self.control.steer.touch();
         let _ = self.view.reload();
