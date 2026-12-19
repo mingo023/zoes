@@ -2749,11 +2749,17 @@ const demoPage = (path: string) => {
 };
 // The agent works through the demo, then its turn ends: its page keeps the tab but shows no glow or pill.
 const browserDemo = async (ws: Ws, agentId: string, dark = false) => {
-  update(ws, agentId, "working");
+  // Kept in the summary too, so a full list sent meanwhile carries it.
+  const status = (to: string) => {
+    const s = summaries.find((s) => s.id === agentId);
+    if (s) s.status = to;
+    update(ws, agentId, to);
+  };
+  status("working");
   try {
     await drive(agentId, dark);
   } finally {
-    update(ws, agentId, "idle");
+    status("idle");
   }
 };
 

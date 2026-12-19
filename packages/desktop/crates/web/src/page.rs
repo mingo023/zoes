@@ -145,7 +145,6 @@ pub struct Page {
     glue: macos::Glue,
     #[cfg(wkwebview)]
     routes: Option<Rc<RefCell<crate::forward::Routes>>>,
-    #[cfg(wkwebview)]
     sink: Rc<dyn Fn(Event)>,
 }
 
@@ -289,7 +288,7 @@ impl Page {
             let view = builder.with_url(url).with_bounds(bounds(parked)).with_visible(false).build_as_child(parent)?;
             let view = Rc::new(view);
             control.attach(&view);
-            Ok(Self { control, view, placed: Cell::new(None), picking: Cell::new(false), marks: RefCell::default(), downloads })
+            Ok(Self { control, view, sink, placed: Cell::new(None), picking: Cell::new(false), marks: RefCell::default(), downloads })
         }
     }
 

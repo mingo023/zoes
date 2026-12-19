@@ -29,6 +29,17 @@ struct Recording {
     task: Task<(Clip, Option<String>)>,
 }
 
+/// Tells the page its recording ended when dropped.
+struct RecordingFlag(std::rc::Weak<Surface>);
+
+impl Drop for RecordingFlag {
+    fn drop(&mut self) {
+        if let Some(page) = self.0.upgrade() {
+            page.set_recording(false);
+        }
+    }
+}
+
 /// The request under way. Dropping it ends the work and answers the request.
 struct Running {
     request: String,
@@ -73,7 +84,8 @@ impl Desktop {
     pub(crate) fn rest_browsers(&self) {
         for b in self.browsers.tabs.values() {
             let (Some(driver), Some(page)) = (&b.driver, &b.page) else { continue };
-            page.rest(self.agents.get(&driver.agent).is_none_or(|a| a.status != "working"));
+            // Waiting on the user's permission is still the agent's turn.
+            page.rest(self.agents.get(&driver.agent).is_none_or(|a| !matches!(a.status.as_str(), "working" | "needsYou")));
         }
     }
 
@@ -261,6 +273,8 @@ impl Desktop {
                         let weak = driver.page.clone();
                         page.set_recording(true);
                         let task = cx.spawn(async move |this, cx| {
+                            // Cleared however the capture ends, a dropped task included.
+                            let _recording = RecordingFlag(weak.clone());
                             let start = Instant::now();
                             let mut cut = None;
                             while start.elapsed() < Duration::from_secs(60) && matches!(stopped.try_recv(), Ok(None)) {
@@ -287,9 +301,6 @@ impl Desktop {
                                 tick.await;
                             }
                             clip.seal();
-                            if let Some(page) = weak.upgrade() {
-                                page.set_recording(false);
-                            }
                             drop(stopped);
                             let _ = this.update(cx, |_, cx| cx.notify());
                             (clip, cut)
