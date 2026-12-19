@@ -1,10 +1,13 @@
 package main
 
 import (
+	"context"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"pocketd/internal/awake"
 	"pocketd/internal/botstore"
 	"pocketd/internal/devices"
 	"pocketd/internal/statedb/dbtest"
@@ -61,6 +64,111 @@ func TestServeClosesTheLegacySocketsEvenWhenForgettingTheDeviceFailsToSave(t *te
 	}
 	if _, ok := s.Lookup("old-token"); ok {
 		t.Fatal("the old token works after its grace")
+	}
+}
+
+type releaseSleeper struct{ released chan struct{} }
+
+func (s releaseSleeper) Hold(context.Context, string) error { return nil }
+func (s releaseSleeper) Release() error {
+	close(s.released)
+	return nil
+}
+
+func TestStoppingTheKeeperReleasesItsHoldBeforeReturning(t *testing.T) {
+	s := releaseSleeper{released: make(chan struct{})}
+	held := make(chan bool, 1)
+	k := &awake.Keeper{S: s, Enabled: func() bool { return true }, Linger: func() time.Duration { return time.Hour },
+		After: time.After, OnHeld: func(on bool) { held <- on }}
+	kick := make(chan struct{}, 1)
+	stop := keep(context.Background(), k, kick, func() bool { return true })
+	kick <- struct{}{}
+	if !<-held {
+		t.Fatal("the keeper didn't hold")
+	}
+
+	stop()
+
+	select {
+	case <-s.released:
+	default:
+		t.Fatal("stop returned before the hold was released")
+	}
+}
+
+type countSleeper struct{ holds, released atomic.Int32 }
+
+func (s *countSleeper) Hold(context.Context, string) error { s.holds.Add(1); return nil }
+func (s *countSleeper) Release() error                     { s.released.Add(1); return nil }
+
+func TestAShutdownJoinsTheKeeperAFailedUpgradeResumed(t *testing.T) {
+	s := &countSleeper{}
+	held := make(chan bool, 4)
+	k := &awake.Keeper{S: s, Enabled: func() bool { return true }, Linger: func() time.Duration { return time.Hour },
+		After: time.After, OnHeld: func(on bool) { held <- on }}
+	kick := make(chan struct{}, 1)
+	busy := func() bool { return true }
+	ctx := context.Background()
+	handover, resume, join := overExec(ctx, k, kick, busy, keep(ctx, k, kick, busy), func() {}, func() {})
+	next := func(want bool) {
+		t.Helper()
+		select {
+		case on := <-held:
+			if on != want {
+				t.Fatalf("OnHeld %v, want %v", on, want)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatalf("no OnHeld %v", want)
+		}
+	}
+	kick <- struct{}{}
+	next(true)
+	if err := handover(); err != nil {
+		t.Fatal(err)
+	}
+	next(false)
+	resume() // as after an exec that failed
+	next(true)
+
+	if err := join(); err != nil {
+		t.Fatal(err)
+	}
+
+	select {
+	case on := <-held:
+		if on {
+			t.Fatal("OnHeld true, want the resumed keeper's hold let go")
+		}
+	default:
+		t.Fatal("join returned before the resumed keeper let go")
+	}
+	if got := s.released.Load(); got != 2 {
+		t.Fatalf("%d releases, want one per keeper", got)
+	}
+	if err := join(); err != nil { // a second join, as a deferred one after an explicit stop, returns at once
+		t.Fatal(err)
+	}
+}
+
+func TestAnUpgradeThatFailsAfterAShutdownJoinedStartsNoKeeper(t *testing.T) {
+	s := &countSleeper{}
+	k := &awake.Keeper{S: s, Enabled: func() bool { return true }, Linger: func() time.Duration { return time.Hour }, After: time.After}
+	kick := make(chan struct{}, 1)
+	busy := func() bool { return true }
+	ctx := context.Background()
+	handover, resume, join := overExec(ctx, k, kick, busy, keep(ctx, k, kick, busy), func() {}, func() {})
+	if err := handover(); err != nil {
+		t.Fatal(err)
+	}
+	if err := join(); err != nil {
+		t.Fatal(err)
+	}
+
+	resume() // the exec failed while pocketd was already shutting down
+
+	time.Sleep(300 * time.Millisecond)
+	if got := s.holds.Load(); got != 0 {
+		t.Fatalf("%d holds, want none: nothing would join the keeper that took them", got)
 	}
 }
 

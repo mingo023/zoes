@@ -338,6 +338,7 @@ Each FR is testable; the test named is the acceptance check. Idea IDs are in bra
 **Known limits**
 
 - **Lid closed.** The IOPM assertion blocks idle sleep only. A closed MacBook lid sleeps the Mac, unless it runs in clamshell mode on power with an external display. Phone reach and push then stop, and the phone's offline copy names the lid (FR 17-2).
+- **Linux.** pocketd asks logind to block sleep and idle. Unlike the IOPM assertion, a sleep block also refuses a suspend the user asks for (the GNOME menu, `systemctl suspend`) while an agent works. polkit allows that block only while the user has a local session at the console. With nobody logged in, or over SSH only, pocketd blocks idle only, which stops logind's `IdleAction` but not GNOME's automatic suspend.
 - **Reparent escape.** See S-10.
 
 ## 8. UX summary

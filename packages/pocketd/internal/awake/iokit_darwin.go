@@ -15,6 +15,7 @@ static IOReturn hold(const char *reason, IOPMAssertionID *id) {
 import "C"
 
 import (
+	"context"
 	"fmt"
 	"unsafe"
 )
@@ -28,7 +29,10 @@ type IOKit struct {
 	held bool
 }
 
-func (s *IOKit) Hold(reason string) error {
+func (s *IOKit) Hold(ctx context.Context, reason string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if s.held {
 		return nil
 	}
@@ -38,6 +42,11 @@ func (s *IOKit) Hold(reason string) error {
 		return fmt.Errorf("IOPMAssertionCreateWithName: %#x", uint32(r))
 	}
 	s.held = true
+	if err := ctx.Err(); err != nil {
+		// A cancel wins over a grant that raced it. One Release can't drop stays held for the next Release.
+		s.Release()
+		return err
+	}
 	return nil
 }
 
