@@ -79,7 +79,7 @@ impl ComposerState {
             None
         } else if transfer.is_some_and(|h| h.sending()) {
             Some(send_button::transferring(id(format!("chat-handoff:{terminal}")), cx.reduce_motion()))
-        } else if shows_button(action, empty || dictating) {
+        } else if shows_button(action, empty) && !(dictating && matches!(action, chat::Action::Send | chat::Action::Steer | chat::Action::Queue)) {
             Some(
                 send_button::send_button(id(format!("chat-send:{terminal}:{action:?}")), action, empty, blocked)
                     .on_hover(left)

@@ -51,6 +51,8 @@ impl<T> Default for Voice<T> {
 struct Shown {
     at: usize,
     text: String,
+    /// What the words were written over, which a dictation that ends without any puts back.
+    under: String,
 }
 
 impl Shown {
@@ -65,15 +67,20 @@ impl Shown {
 }
 
 /// The edit that writes `said` into `value` over the words `shown` before, or at `selection` when there are none, and
-/// what it then shows. An empty `said` takes them out. None when `value` already shows it, or there is nothing to take out.
+/// what it then shows. An empty `said` puts back what they were written over. None when `value` already shows it, or
+/// there is nothing to take out.
 fn written(value: &str, selection: Range<usize>, shown: Option<&Shown>, said: &str) -> Option<(Range<usize>, Shown)> {
     let found = shown.and_then(|s| s.find(value));
     if found.is_none() && said.trim().is_empty() {
         return None;
     }
     let range = found.clone().unwrap_or(selection);
-    let text = if said.trim().is_empty() { String::new() } else { spaced(&value[..range.start], &value[range.end..], said) };
-    let now = Shown { at: range.start, text };
+    let under = match (shown, &found) {
+        (Some(s), Some(_)) => s.under.clone(),
+        _ => value[range.clone()].to_string(),
+    };
+    let text = if said.trim().is_empty() { under.clone() } else { spaced(&value[..range.start], &value[range.end..], said) };
+    let now = Shown { at: range.start, text, under };
     (shown != Some(&now) || found.is_none()).then_some((range, now))
 }
 
@@ -503,13 +510,27 @@ impl ComposerState {
             shown,
             edit.map(|(range, now)| {
                 input.update(cx, |s, cx| {
+                    let kept = outside(s.selected_range(), &range, now.text.len());
                     s.set_selected_range(range, cx);
                     s.replace_text_in_range(None, &now.text, window, cx);
+                    if let Some(selection) = kept {
+                        s.set_selected_range(selection, cx);
+                    }
                 });
                 now
             }),
         );
     }
+}
+
+/// The user's selection once `range` is rewritten `len` bytes long, when it lies apart from `range`; None when it
+/// touches it, where the cursor follows the words.
+fn outside(selection: Range<usize>, range: &Range<usize>, len: usize) -> Option<Range<usize>> {
+    if selection.end < range.start {
+        return Some(selection);
+    }
+    let moved = |i: usize| i - range.len() + len;
+    (selection.start > range.end).then(|| moved(selection.start)..moved(selection.end))
 }
 
 /// What a dictation shows after a write: the words just written, else what it showed before.
@@ -535,7 +556,7 @@ pub(super) fn watch(window: &mut Window, cx: &mut Context<Desktop>) -> Subscript
 
 #[cfg(test)]
 mod tests {
-    use super::{BARS, Clock, Done, Order, Pill, Show, Shown, Started, Voice, bar_scale, clock_label, spaced, written};
+    use super::{BARS, Clock, Done, Order, Pill, Show, Shown, Started, Voice, bar_scale, clock_label, outside, spaced, written};
     use std::time::{Duration, Instant};
 
     fn ready() -> Voice<&'static str> {
@@ -772,6 +793,26 @@ mod tests {
     }
 
     #[test]
+    fn words_said_over_a_selection_give_it_back_when_nothing_is_kept() {
+        let (range, shown) = written("keep this", 5..9, None, "that").expect("an edit");
+        let mut value = "keep this".to_string();
+        value.replace_range(range, &shown.text);
+        assert_eq!(value, "keep that");
+        let (value, shown) = write(&value, 0, Some(&shown), "that one");
+        assert_eq!(value, "keep that one");
+        let (value, _) = write(&value, 0, Some(&shown), "");
+        assert_eq!(value, "keep this");
+    }
+
+    #[test]
+    fn a_selection_apart_from_the_heard_words_stays_put() {
+        assert_eq!(outside(0..4, &(6..9), 12), Some(0..4), "before the words");
+        assert_eq!(outside(12..14, &(6..9), 5), Some(14..16), "after them, moved by how much they grew");
+        assert_eq!(outside(9..9, &(6..9), 12), None, "a cursor at their end follows them");
+        assert_eq!(outside(6..9, &(6..9), 12), None, "the words themselves");
+    }
+
+    #[test]
     fn a_hearing_that_changes_nothing_leaves_the_input_alone() {
         let (value, shown) = write("please", 6, None, "fix");
         assert_eq!(written(&value, 0..0, Some(&shown), "fix"), None);
@@ -803,7 +844,7 @@ mod tests {
         let (value, shown) = write("please", 6, None, "fix it");
         let (value, now) = write(&value, 6, Some(&shown), "");
         assert_eq!(value, "please");
-        assert_eq!(now, Shown { at: 6, text: String::new() });
+        assert_eq!(now, Shown { at: 6, text: String::new(), under: String::new() });
     }
 
     #[test]

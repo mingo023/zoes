@@ -79,6 +79,7 @@ func fakeClaude() {
 		word = time.Duration(ms) * time.Millisecond
 	}
 	beat := time.NewTicker(word)
+	check := time.NewTicker(20 * time.Millisecond)
 	for {
 		select {
 		case <-beat.C:
@@ -105,7 +106,7 @@ func fakeClaude() {
 				input = grab(input)
 				home()
 			}
-		case <-time.After(20 * time.Millisecond):
+		case <-check.C:
 			if listening && mode != "nomic" && time.Since(lastSpace) > release {
 				listening = false
 				show("Transcribing…")
