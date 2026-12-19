@@ -2,7 +2,6 @@ use crate::LaunchPick;
 use agents::providers;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::Path;
 
 /// The permission modes a new session can ask for; "settings" leaves it to the agent's own settings.
 pub const ACCESSES: [&str; 5] = ["settings", "ask", "edits", "auto", "full"];
@@ -215,15 +214,10 @@ impl Agents {
         Some(self.provider(provider).command).filter(|c| !c.is_empty()).unwrap_or_else(|| providers::get(provider).map_or(provider, |b| b.command).into())
     }
 
-    /// What lists `provider`'s models: its command, or the catalog's server beside it, and the catalog's args.
+    /// What lists `provider`'s models: its command and the catalog's args.
     pub fn catalog_argv(&self, provider: &str) -> Vec<String> {
         let models = &providers::known(provider).models;
-        let command = self.command(provider);
-        let program = match models.server {
-            Some(server) => Path::new(&command).with_file_name(server).to_string_lossy().into_owned(),
-            None => command,
-        };
-        std::iter::once(program).chain(models.args.iter().map(|a| a.to_string())).collect()
+        std::iter::once(self.command(provider)).chain(models.args.iter().map(|a| a.to_string())).collect()
     }
 
     /// What the project last started, else the default agent; a provider no longer offered falls back too.
@@ -443,14 +437,6 @@ mod tests {
         assert_eq!(a.catalog_argv("pi"), ["/opt/pi", "--mode", "rpc", "--no-session"]);
         assert_eq!(a.catalog_argv("cursor"), ["cursor-agent", "acp"]);
         assert_eq!(a.catalog_argv("antigravity"), ["/opt/agy", "acp"]);
-    }
-
-    #[test]
-    fn models_are_listed_by_the_server_beside_the_agent_s_command_when_it_has_one() {
-        let mut a = Agents::default();
-        assert_eq!(a.catalog_argv("vibe"), ["vibe-acp"]);
-        a.provider_mut("vibe").command = "/opt/vibe/bin/vibe".into();
-        assert_eq!(a.catalog_argv("vibe"), ["/opt/vibe/bin/vibe-acp"]);
     }
 
     #[test]
