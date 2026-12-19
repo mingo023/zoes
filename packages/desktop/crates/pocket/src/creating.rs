@@ -289,10 +289,12 @@ fn flip(since: Duration, reduce_motion: bool) -> Option<(Rise, Rise)> {
 /// A sky's cells across and down, each cell's side in device pixels, and whether it's day.
 type SkyKey = (usize, usize, usize, bool);
 
-/// The sky for a card `size` points at `scale`: a cell per two points, drawn at device pixels so it stays crisp.
+/// The sky for a card `size` points at `scale`: a cell per about two points, a whole number of device pixels so it stays crisp,
+/// and enough of them to cover the card at a fractional scale too.
 fn sky_key(size: Size<Pixels>, scale: f32, day: bool) -> SkyKey {
-    let cells = |side: Pixels| (f32::from(side) / 2.).ceil().max(0.) as usize;
-    (cells(size.width), cells(size.height), (2. * scale).round().max(1.) as usize, day)
+    let cell = (2. * scale).round().max(1.);
+    let cells = |side: Pixels| (f32::from(side) * scale / cell).ceil().max(0.) as usize;
+    (cells(size.width), cells(size.height), cell as usize, day)
 }
 
 const DOCK_IN: Duration = Duration::from_millis(340);
@@ -755,6 +757,8 @@ impl Desktop {
         let (request, tree) = (c.request.clone(), c.path.clone());
         let has_terminal = self.workspaces.read(cx).get(&tree).is_some_and(|w| w.tree.panes().iter().any(|p| !p.tabs.is_empty()));
         self.creates.update(cx, |c, _| c.show(request, has_terminal));
+        // No bar at the window's corner holds the caption buttons, so the strip does, as on the Bots page.
+        crate::desktop::caption::set_strip(crate::desktop::caption::HAS_CAPTION);
         let (pad, toggle) = self.bar_start(12., cx);
         let bar = crate::desktop::chrome::drag_area(ui::page_bar()).absolute().top_0().left_0().right_0().pl(px(pad)).children(toggle);
         crate::panels::shell(None, [self.creates.clone().into_any_element(), bar.into_any_element()], [])
@@ -763,7 +767,7 @@ impl Desktop {
 
 #[cfg(test)]
 mod tests {
-    use super::{BUBBLE, Create, Creates, Mark, Rise, Step, clock, dock_in, flip, rise};
+    use super::{BUBBLE, Create, Creates, Mark, Rise, Step, clock, dock_in, flip, rise, sky_key};
     use serde_json::json;
     use std::collections::HashMap;
     use std::time::{Duration, Instant};
@@ -1009,6 +1013,15 @@ mod tests {
         assert_eq!(c.note(), Some("Couldn't fetch, using local main"));
         c.reach("worktree", "Reusing branch fix", t0);
         assert_eq!(c.note(), Some("Reusing branch fix"));
+    }
+
+    #[test]
+    fn the_sky_covers_its_card_in_whole_device_pixels_at_any_scale() {
+        for scale in [1., 1.1, 1.5, 2., 2.25] {
+            let (cols, rows, cell, _) = sky_key(gpui_kit::size(gpui_kit::px(600.), gpui_kit::px(481.)), scale, true);
+            assert!((cols * cell) as f32 >= 600. * scale && (rows * cell) as f32 >= 481. * scale, "{scale}");
+        }
+        assert_eq!(sky_key(gpui_kit::size(gpui_kit::px(600.), gpui_kit::px(480.)), 2., false), (300, 240, 4, false));
     }
 
     #[test]
