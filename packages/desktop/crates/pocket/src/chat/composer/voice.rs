@@ -510,11 +510,11 @@ impl ComposerState {
             shown,
             edit.map(|(range, now)| {
                 input.update(cx, |s, cx| {
-                    let kept = outside(s.selected_range(), &range, now.text.len());
+                    let (kept, reversed) = (outside(s.selected_range(), &range, now.text.len()), s.is_selection_reversed());
                     s.set_selected_range(range, cx);
                     s.replace_text_in_range(None, &now.text, window, cx);
                     if let Some(selection) = kept {
-                        s.set_selected_range(selection, cx);
+                        s.set_selected_range_with_direction(selection, reversed, cx);
                     }
                 });
                 now
