@@ -37,11 +37,26 @@ fn page_size(frame: Option<Rect>, window: Size<Pixels>) -> (f32, f32) {
     (w.max(1.), (h - HEADER).max(1.))
 }
 
-/// Whether the bar has room for the title beside its controls.
-fn titled(width: f32, left: f32) -> bool {
-    // Back, forward, reload, Preview/Source, the three buttons and their spacing.
-    const CONTROLS: f32 = 340.;
-    width - left >= CONTROLS + 80.
+/// What the bar has room for. A narrow card gives up the title, then back/forward/reload, then Preview/Source.
+#[derive(Clone, Copy, Debug, PartialEq, PartialOrd)]
+enum Bar {
+    Buttons,
+    Switch,
+    Nav,
+    Titled,
+}
+
+fn bar(width: f32, left: f32) -> Bar {
+    // Each group's width with its spacing: open in a tab, split and close; Preview/Source; back, forward and reload.
+    const BUTTONS: f32 = 100.;
+    const SWITCH: f32 = 150.;
+    const NAV: f32 = 90.;
+    match width - left {
+        room if room >= BUTTONS + SWITCH + NAV + 80. => Bar::Titled,
+        room if room >= BUTTONS + SWITCH + NAV => Bar::Nav,
+        room if room >= BUTTONS + SWITCH => Bar::Switch,
+        _ => Bar::Buttons,
+    }
 }
 
 /// The page preview: what it shows, the tab drawing its page, and the editor its source reads in.
@@ -253,7 +268,7 @@ impl Desktop {
         let frame = self.preview_frame(cx);
         let caption = (covers_corner(frame, self.panels.read(cx).bounds) && !self.side_panel.holds_caption()).then(|| caption::over(false)).flatten();
         let left_pad = past_lights(HAS_LIGHTS, self.store.appearance.zoom_factor(), frame.map_or(0., |r| r.x), 10.);
-        let titled = titled(frame.map_or(0., |r| r.w), left_pad);
+        let bar = bar(frame.map_or(0., |r| r.w), left_pad);
         let (title, path, source) = (shown.page.title.clone(), shown.page.path.clone(), shown.source);
         let unread = shown.unread.clone();
         // Once the page has gone elsewhere, the bar says where, and the file's source no longer describes it.
@@ -269,7 +284,7 @@ impl Desktop {
                 (title, note)
             }
         };
-        let switch = (web::IN_APP && !left).then(|| {
+        let switch = (web::IN_APP && !left && bar >= Bar::Switch).then(|| {
             ui::control(ui::segmented(
                 vec![
                     Segment { icon: None, value: false, label: "Preview".into(), badge: None },
@@ -293,7 +308,7 @@ impl Desktop {
             ui::icon_button_sized(id, name, 28., if on { TEXT_2 } else { TEXT_5 })
                 .when(on, |b| b.on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.preview_nav(nav, window, cx))))
         };
-        let navs = web::IN_APP.then(|| {
+        let navs = (web::IN_APP && bar >= Bar::Nav).then(|| {
             div()
                 .flex()
                 .flex_none()
@@ -316,7 +331,7 @@ impl Desktop {
         let close = ui::icon_button("page-preview-close", "x")
             .tooltip(tip("Close"))
             .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.close_overlay(window, cx)));
-        let name = div().flex_1().min_w_0().flex().items_center().gap(px(8.)).pl(px(6.)).overflow_hidden().when(titled, |d| {
+        let name = div().flex_1().min_w_0().flex().items_center().gap(px(8.)).pl(px(6.)).overflow_hidden().when(bar == Bar::Titled, |d| {
             d.child(div().min_w_0().flex_shrink_0().max_w(relative(0.7)).text_size(px(13.)).text_color(TEXT_BODY).truncate().child(title))
                 .when_some(note, |d, note| d.child(div().min_w_0().font_family(code_font()).text_size(px(11.5)).text_color(TEXT_3).truncate().child(note)))
         });
@@ -381,7 +396,7 @@ impl Desktop {
 
 #[cfg(test)]
 mod tests {
-    use super::{PagePreview, Shown, away, capped, covers_corner, frame, page_size, placed, read_source, resolved, titled};
+    use super::{Bar, PagePreview, Shown, away, bar, capped, covers_corner, frame, page_size, placed, read_source, resolved};
     use gpui_kit::{px, size};
     use std::time::{Duration, Instant};
     use workspace::tree::Rect;
@@ -407,10 +422,11 @@ mod tests {
 
     #[test]
     fn the_title_yields_to_the_preview_controls_in_narrow_frames() {
-        assert!(titled(1200., 10.));
-        assert!(titled(440., 10.));
-        assert!(!titled(440., 91.), "leave the traffic lights clear");
-        assert!(!titled(340., 10.));
+        assert_eq!(bar(1200., 10.), Bar::Titled);
+        assert_eq!(bar(440., 10.), Bar::Titled);
+        assert_eq!(bar(440., 91.), Bar::Nav, "leave the traffic lights clear");
+        assert_eq!(bar(340., 10.), Bar::Switch);
+        assert_eq!(bar(204., 10.), Bar::Buttons, "both sidebars open at the smallest window");
     }
 
     #[test]
