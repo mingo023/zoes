@@ -119,11 +119,7 @@ impl Desktop {
         let Some(tree) = self.place(cx) else { return };
         let (bounds, chats) = self.panels.read(cx).room();
         let (open, drawn, room) = self.workspace(&tree, cx, |w| {
-            (
-                w.panel_tab(panel).is_some(),
-                w.tree.drawn().len(),
-                w.tree.can_split(corner, Edge::Right, bounds, |p| min_w(&chats, p.id, panel == Panel::Sidechat)),
-            )
+            (w.panel_tab(panel).is_some(), w.tree.drawn().len(), w.tree.can_split(corner, Edge::Right, bounds, |p| min_w(&chats, p.id, false)))
         });
         match tool_target(drawn, corner, room) {
             _ if panel.is_tab() && open => self.pick_panel(panel, Place::Pane(None), window, cx),
