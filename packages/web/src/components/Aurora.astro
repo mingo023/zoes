@@ -6,16 +6,17 @@ import ObservatorySky from "./ObservatorySky.astro";
   <ObservatorySky />
   <div class="intro" id="download">
     <h1>Your agents. <em>One workspace.</em></h1>
-    <p>Run Claude Code and Codex in parallel. Review changes on your Mac and approve requests from your iPhone.</p>
+    <p>Run Claude Code and Codex in parallel. Review changes on your computer and approve requests from your iPhone.</p>
     <div id="actions">
-      <div class="mac">
-        <a href="https://zoes.dev/download/mac"><i class="apple"></i>Download for Mac</a>
-        <button popovertarget="platforms" aria-label="Other platforms">
+      <div class="installer">
+        <button popovertarget="platforms">
+          <span>Download Zoes</span>
           <svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
         </button>
         <div popover id="platforms">
-          <a href="https://zoes.dev/download/windows">Windows</a>
-          <a href="/docs/install">Linux</a>
+          <a href="/download/mac" data-os="mac"><i class="apple"></i>Mac</a>
+          <a href="/download/windows" data-os="windows"><i class="windows"></i>Windows</a>
+          <a href="/download/linux" data-os="linux"><i class="linux"></i>Linux</a>
         </div>
       </div>
       <a class="iphone" href="https://testflight.apple.com/join/tDtJcTJJ">
@@ -47,6 +48,22 @@ import ObservatorySky from "./ObservatorySky.astro";
   </div>
   <slot />
   <script is:inline>
+    {
+      const { userAgentData, userAgent, platform, maxTouchPoints } = navigator
+      const system = userAgentData?.platform || platform || userAgent
+      const usePicker = userAgentData?.mobile || /Android|iPhone|iPad|iPod|CrOS/i.test(userAgent)
+        || (/Mac/i.test(system) && maxTouchPoints > 1)
+      const os = /Mac/i.test(system) ? 'mac' : /Windows|^Win/i.test(system) ? 'windows' : /Linux/i.test(system) ? 'linux' : ''
+      const installer = document.querySelector(`#platforms [data-os="${os}"]`)
+      if (installer && !usePicker) {
+        const toggle = document.querySelector('.installer button')
+        installer.querySelector('i').after('Download for ')
+        toggle.before(installer)
+        toggle.querySelector('span').remove()
+        toggle.setAttribute('aria-label', 'Other platforms')
+      }
+    }
+
     for (const button of document.querySelectorAll('.device-stars button')) {
       let hovering = false
       function reveal(active = hovering || button.matches(':focus-visible, [aria-pressed="true"]')) {
@@ -123,6 +140,8 @@ i {
   background: currentColor;
 }
 .apple { --icon: url(../../../desktop/crates/theme/assets/icons/apple.svg); }
+.windows { --icon: url(../../../desktop/crates/theme/assets/icons/layout-grid.svg); }
+.linux { --icon: url(../../../desktop/crates/theme/assets/icons/terminal.svg); }
 .phone { --icon: url(../../../desktop/crates/theme/assets/icons/phone.svg); }
 .intro { position: relative; width: fit-content; margin: auto var(--edge); padding-bottom: clamp(32px, min(4.5vw, 7svh), 80px); }
 h1 {
@@ -150,19 +169,20 @@ p {
   max-width: 21em;
   text-wrap: balance;
 }
-#actions, .mac { display: flex; }
+#actions, .installer { display: flex; }
 #actions { gap: 16px; font-size: clamp(16px, min(1.2vw, 2svh), 19px); font-weight: 560; }
-#actions > a, .mac > a, .mac button { height: 3.15em; padding: 0 1.18em; }
+#actions > a, .installer > a, .installer button { height: 3.15em; padding: 0 1.18em; }
 #actions i { margin-right: .5em; }
-.mac, .iphone { border-radius: 15px; box-shadow: 0 4px 20px #05091e22; }
-.mac { background: #000; color: white; font-weight: 600; }
-.mac > a { border-radius: 15px 0 0 15px; }
-.mac button { padding: 0 .8em; border-left: 1px solid #fff3; border-radius: 0 15px 15px 0; }
-.mac > a:hover, .mac button:hover, .mac button:has(+ :popover-open) { background: #262626; }
+.installer, .iphone { border-radius: 15px; box-shadow: 0 4px 20px #05091e22; }
+.installer { background: #000; color: white; font-weight: 600; }
+.installer > a { border-radius: 15px 0 0 15px; }
+.installer button { gap: .65em; border-radius: 15px; }
+.installer a + button { padding: 0 .8em; border-left: 1px solid #fff3; border-radius: 0 15px 15px 0; }
+.installer > a:hover, .installer button:hover, .installer button:has(+ :popover-open) { background: #262626; }
 .iphone { background: #fffef4db; border: 1px solid #12272429; backdrop-filter: blur(16px); }
 .iphone span { white-space: pre; }
 .iphone:hover { background: white; }
-.iphone:active, .download:active, .mac:active { transform: scale(.98); }
+.iphone:active, .download:active, .installer:active { transform: scale(.98); }
 .device-stars {
   position: absolute;
   left: min(100% + 1.4vw, 43vw);
@@ -242,11 +262,14 @@ p {
 @media (max-width: 570px) {
   .intro { --scene: clamp(196px, 30svh, 246px); }
   p { font-size: 17px; }
+}
+@media (max-width: 610px) {
   #actions { gap: 10px; font-size: clamp(13px, 3.6vw, 16px); }
-  #actions a, .mac button { min-height: 44px; }
+  #actions:has(.installer > [data-os="windows"]) { gap: 6px; font-size: clamp(12px, 3.2vw, 16px); }
+  #actions a, .installer button { min-height: 44px; }
   #actions a { padding: 0 .65em; white-space: nowrap; }
   #actions i { width: 1.24em; }
-  .mac button { padding: 0 .65em; }
+  .installer button, .installer a + button { padding: 0 .65em; }
   .iphone span { display: none; }
 }
 @media (max-width: 374px) {
