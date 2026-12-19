@@ -88,7 +88,16 @@ impl ComposerState {
             .font_weight(FontWeight::SEMIBOLD)
             .child(icon("sparkle", 14., if active { GOAL_TEXT } else { TEXT_3 }))
             .child(pill_label(goal.status).unwrap_or("Goal"));
-        let objective = div().px(px(16.)).pt(px(12.)).text_size(px(13.)).line_height(px(19.)).text_color(TEXT).child(goal.objective.clone());
+        let objective = div()
+            .id("chat-goal-objective")
+            .max_h(px(200.))
+            .overflow_y_scroll()
+            .px(px(16.))
+            .pt(px(12.))
+            .text_size(px(13.))
+            .line_height(px(19.))
+            .text_color(TEXT)
+            .child(goal.objective.clone());
         let budget = spent(goal).map(|spent| {
             let label = div()
                 .flex()

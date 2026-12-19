@@ -180,8 +180,11 @@ pub(crate) fn moved_line(glyph: &'static str, label: String, actions: impl IntoI
 fn progress(m: &Move) -> String {
     let plural = |n: usize, one: &str| format!("{n} {one}{}", if n == 1 { "" } else { "s" });
     match m.step.as_str() {
-        "packing" => format!("Packing {} and {}", plural(m.commits, "commit"), plural(m.files, "file")),
-        "sending" => format!("Sending {}", crate::settings::monitor::size(m.bytes.max(0) as u64)),
+        // pocketd counts the commits and files only once packing is done.
+        "packing" => "Packing changes".into(),
+        "sending" => {
+            format!("Sending {} and {}, {}", plural(m.commits, "commit"), plural(m.files, "file"), crate::settings::monitor::size(m.bytes.max(0) as u64))
+        }
         _ => format!("Opening on {}", m.machine_name),
     }
 }
@@ -239,8 +242,8 @@ mod tests {
     #[test]
     fn a_move_under_way_says_what_it_packs_sends_or_opens() {
         let m = |step: &str| Move { step: step.into(), commits: 1, files: 4, bytes: 217_088, machine_name: "vps".into(), ..Default::default() };
-        assert_eq!(progress(&m("packing")), "Packing 1 commit and 4 files");
-        assert_eq!(progress(&m("sending")), "Sending 217 KB");
+        assert_eq!(progress(&m("packing")), "Packing changes");
+        assert_eq!(progress(&m("sending")), "Sending 1 commit and 4 files, 217 KB");
         assert_eq!(progress(&m("opening")), "Opening on vps");
     }
 }
