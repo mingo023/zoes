@@ -205,7 +205,11 @@ pub(super) fn tray(m: &Move, retrying: bool, cx: &mut Context<Desktop>) -> Optio
     } else if waiting {
         (icon("clock", 14., TEXT_3).into_any_element(), format!("Moves to {}", m.machine_name), format!("when {} finishes", agent_name(&m.provider)))
     } else if m.moving() || m.waiting() {
-        let mark = if cx.reduce_motion() { icon("spinner", 13., TEXT_3).into_any_element() } else { spinner("move-wait", 13., TEXT_3).into_any_element() };
+        let mark = if cx.reduce_motion() {
+            icon("spinner", 13., TEXT_3).into_any_element()
+        } else {
+            ui::own_view("move-wait", || spinner("move-wait", 13., TEXT_3).into_any_element()).into_any_element()
+        };
         (mark, format!("Moving to {}", m.machine_name), progress(m))
     } else {
         return None;

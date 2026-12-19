@@ -109,7 +109,7 @@ impl ComposerState {
             div()
                 .px(px(10.))
                 .py(px(8.))
-                .min_h(px(MIN_ROWS as f32 * INPUT_LINE_HEIGHT + 18.))
+                .min_h(px(MIN_ROWS as f32 * INPUT_LINE_HEIGHT + 16.))
                 .line_height(px(INPUT_LINE_HEIGHT))
                 .text_color(TEXT_3)
                 .child(why)
@@ -148,8 +148,9 @@ impl ComposerState {
         let accept_right = accept.clone();
         let text = crate::composer::prompt_text().child(input);
         let divider = attach.is_some().then(crate::composer::well::divider);
+        // The bar's padding around a send button's height, so it stands as tall with no button as with one.
         let bar = crate::composer::prompt_bar()
-            .min_h(px(send_button::SIZE))
+            .min_h(px(4. + send_button::SIZE + 11.))
             .children(attach)
             .children(divider)
             .children(self.goal_pill(agent, view_only, cx))

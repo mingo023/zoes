@@ -239,7 +239,8 @@ impl ComposerState {
             if cx.reduce_motion() {
                 gradient_still(13.).into_any_element()
             } else {
-                gradient_spinner(SharedString::from(format!("handoff-progress-{agent}")), 13.).into_any_element()
+                let id = SharedString::from(format!("handoff-progress-{agent}"));
+                ui::own_view(id.clone(), move || gradient_spinner(id.clone(), 13.).into_any_element()).into_any_element()
             }
         });
         let mut head = div()

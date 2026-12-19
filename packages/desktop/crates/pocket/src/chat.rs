@@ -319,7 +319,13 @@ impl Desktop {
             None => div().flex_1().into_any_element(),
         };
         #[cfg(any(feature = "cef", target_os = "windows", target_os = "macos"))]
-        let composer = agent.as_deref().and_then(|id| self.private_card(id, window, cx)).unwrap_or_else(|| self.chat_composer(terminal, window, cx));
+        let composer = agent
+            .as_deref()
+            .and_then(|id| {
+                let card = self.private_card(id, window, cx)?;
+                Some(div().flex().flex_col().children(self.move_panel(id, cx)).child(card))
+            })
+            .unwrap_or_else(|| self.chat_composer(terminal, window, cx));
         #[cfg(not(any(feature = "cef", target_os = "windows", target_os = "macos")))]
         let composer = self.chat_composer(terminal, window, cx);
         let composer = match &agent {
