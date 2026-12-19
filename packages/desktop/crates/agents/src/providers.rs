@@ -513,7 +513,7 @@ pub const ALL: [Builtin; 14] = [
         id: "vibe",
         command: "vibe",
         plan: true,
-        models: Catalog { server: Some("vibe-acp"), ..ACP_MODELS },
+        models: Catalog { server: Some("vibe-acp"), parse: catalogs::vibe, ..ACP_MODELS },
         resume_args: "--resume",
         install: Install { command: "uv tool install mistral-vibe", then: "run vibe once to sign in" },
         ..CHAT_ONLY_DEFAULTS
