@@ -385,13 +385,18 @@ func capabilities(ctx context.Context, c *Call) (any, error) {
 		"agents": agents, "limits": limits,
 		"notes": []string{"A child runs with your access; an agent without it steps down to a narrower one.", "Waits return within 45 s.", "tool_search loads the other tools.",
 			"A bot hands work to any other bot by name with bot (list_bots names them), or leaves bot out for a worker that runs as itself.",
-			"To spread work across Machines, cut it into independent tasks and delegate each with target.environmentId auto: Zoes picks the Machine. machines says how many can take work; don't probe them through the shell. Pin an environmentId only when the task needs that Machine; for an OS, add requires.os instead. Each remote task's code comes back as its resultBranch on your Machine: merge those branches yourself."},
+		},
 	}
-	if lister, ok := c.Host.(interface {
-		Machines(context.Context, string, string) []sharework.MachineInfo
-	}); ok {
-		if machines := lister.Machines(ctx, c.Caller.ID, c.Caller.Provider); len(machines) > 0 {
-			out["machines"] = machines
+	// A bot's tasks run beside it, whatever environment it names.
+	if c.Caller.Bot == nil {
+		out["notes"] = append(out["notes"].([]string),
+			"To spread work across Machines, cut it into independent tasks and delegate each with target.environmentId auto: Zoes picks the Machine. machines says how many can take work; don't probe them through the shell. Pin an environmentId only when the task needs that Machine; for an OS, add requires.os instead. Each remote task's code comes back as its resultBranch on your Machine: merge those branches yourself.")
+		if lister, ok := c.Host.(interface {
+			Machines(context.Context, string, string) []sharework.MachineInfo
+		}); ok {
+			if machines := lister.Machines(ctx, c.Caller.ID, c.Caller.Provider); len(machines) > 0 {
+				out["machines"] = machines
+			}
 		}
 	}
 	return out, nil

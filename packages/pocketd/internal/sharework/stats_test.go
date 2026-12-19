@@ -42,3 +42,21 @@ func TestOnlyMacOSLinuxOrNoOSIsARequirementZoesKnows(t *testing.T) {
 		}
 	}
 }
+func TestTicksFarFromAMinuteApartGiveWayToTheLoadAverage(t *testing.T) {
+	var s Service
+	busy := func(ms int64, ticks uint64) sysstat.Stats {
+		return sysstat.Stats{T: ms, Cores: 4, Load: [3]float64{4}, CPU: sysstat.CPU{Busy: ticks, Total: ticks}}
+	}
+	s.Observe("a", busy(0, 0))
+	if got := s.Observe("a", sysstat.Stats{T: 5, Cores: 4, Load: [3]float64{4}, CPU: sysstat.CPU{Total: 1}}); got != 1 {
+		t.Fatal("milliseconds apart", got)
+	}
+	s.Observe("b", busy(0, 0))
+	if got := s.Observe("b", sysstat.Stats{T: 3600000, Cores: 4, Load: [3]float64{4}, CPU: sysstat.CPU{Busy: 10, Total: 100}}); got != 1 {
+		t.Fatal("an hour apart", got)
+	}
+	s.Observe("c", sysstat.Stats{T: 0, Cores: 4, Load: [3]float64{4}})
+	if got := s.Observe("c", sysstat.Stats{T: 60000, Cores: 4, Load: [3]float64{4}, CPU: sysstat.CPU{Busy: 20, Total: 100}}); got != 0.2 {
+		t.Fatal("a minute apart", got)
+	}
+}

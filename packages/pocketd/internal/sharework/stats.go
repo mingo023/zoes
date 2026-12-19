@@ -51,9 +51,9 @@ func (s *Service) Observe(id string, reading sysstat.Stats) float64 {
 		list = list[1:]
 	}
 	s.readings[id] = list
-	// A Machine seen once has no minute to measure yet; its load average stands in, so the first fan-out of a
-	// session still sees which Machine is busy.
-	if len(list) < 2 && reading.Cores > 0 {
+	// Readings come only when a task is placed or the Machines are listed, so the ticks may span milliseconds or
+	// hours; the one-minute load average stands in for any span far from a minute.
+	if span := reading.T - list[0].T; (span < 30000 || span > 120000) && reading.Cores > 0 {
 		return min(1, reading.Load[0]/float64(reading.Cores))
 	}
 	return MinuteCPU(list)
