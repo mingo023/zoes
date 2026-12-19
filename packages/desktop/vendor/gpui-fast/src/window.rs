@@ -2709,7 +2709,7 @@ impl Window {
             let mut cx = cx.to_async();
             Box::new(move |event| {
                 handle
-                    .update(&mut cx, |_, window, cx| window.dispatch_event(unzoom(event, window.zoom), cx))
+                    .update(&mut cx, |_, window, cx| window.dispatch_platform_input(event, cx))
                     .with_context(|| {
                         format!("dispatching input for window {:?}", handle.window_id())
                     })
@@ -7010,6 +7010,11 @@ impl Window {
                     .join(" ")
             })
             .unwrap_or_else(|| action.name().to_string())
+    }
+
+    /// Dispatches an event whose positions are in the platform's pixels, not yet the zoomed window's.
+    pub(crate) fn dispatch_platform_input(&mut self, event: PlatformInput, cx: &mut App) -> DispatchEventResult {
+        self.dispatch_event(unzoom(event, self.zoom), cx)
     }
 
     /// Dispatch a mouse, keyboard, or touch event on the window.
