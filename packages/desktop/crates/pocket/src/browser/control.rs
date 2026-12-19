@@ -240,6 +240,9 @@ impl Desktop {
             if driver.recording.is_some() {
                 return reply.refuse("Recording already started");
             }
+            if page.taken_over() {
+                return reply.refuse("The user took over the browser. Wait until they hand it back, then take a browser_snapshot.");
+            }
             let request = req.id.clone();
             let (stop, stopped) = oneshot::channel();
             let task = cx.spawn(async move |this, cx| {
@@ -253,6 +256,7 @@ impl Desktop {
                             || driver.agent != req.agent_id
                             || !driver.page.ptr_eq(&Rc::downgrade(&page))
                             || driver.recording.is_some()
+                            || page.taken_over()
                         {
                             return Err("Recording request expired or superseded".into());
                         }
