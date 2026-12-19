@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -340,20 +341,36 @@ func TestARelayedTaskRejectsAMissingExplicitProjectInsteadOfUsingTheCallersProje
 	})
 }
 
+// otherOS is the requirement no Machine in a test meets, as every pocketd here runs on this one's OS, and its name.
+func otherOS() (string, string) {
+	if runtime.GOOS == "darwin" {
+		return "linux", "Linux"
+	}
+	return "macos", "macOS"
+}
+
+func thisOS() string {
+	if runtime.GOOS == "darwin" {
+		return "macos"
+	}
+	return "linux"
+}
+
 func TestAnAutoTaskNeedingAnOSLandsOnlyOnAMachineRunningIt(t *testing.T) {
+	other, name := otherOS()
 	mac, _ := linkedHost(t, signedForTasks)
 	signedForTasks(mac)
 	phone, parent := phoneChat(t, mac)
-	phone.Prompt(parent, `mcp delegate_task {"task":"hang","target":{"environmentId":"auto"},"requires":{"os":"macos"}}`)
-	mac.eventually("the macos task refused", func() bool {
+	phone.Prompt(parent, `mcp delegate_task {"task":"hang","target":{"environmentId":"auto"},"requires":{"os":"`+other+`"}}`)
+	mac.eventually("the task for the other OS refused", func() bool {
 		tasks := delegationsOf(phone, parent)
 		if len(tasks) == 1 && tasks[0].Status != "queued" && tasks[0].Status != "starting" && tasks[0].Status != "failed" {
 			t.Fatalf("%+v", tasks[0])
 		}
-		return len(tasks) == 1 && tasks[0].Status == "failed" && strings.Contains(tasks[0].Error, "No macOS machine can take this task")
+		return len(tasks) == 1 && tasks[0].Status == "failed" && strings.Contains(tasks[0].Error, "No "+name+" machine can take this task")
 	})
-	phone.Prompt(parent, `mcp delegate_task {"task":"hang","target":{"environmentId":"auto"},"requires":{"os":"linux"}}`)
-	mac.eventually("the linux task working", func() bool {
+	phone.Prompt(parent, `mcp delegate_task {"task":"hang","target":{"environmentId":"auto"},"requires":{"os":"`+thisOS()+`"}}`)
+	mac.eventually("the task for this OS working", func() bool {
 		tasks := delegationsOf(phone, parent)
 		return len(tasks) == 2 && tasks[1].Status == "working"
 	})
@@ -384,7 +401,7 @@ func TestCapabilitiesListEveryMachineAnAutoTaskCanGoToAndMarkTheCallers(t *testi
 			ids[info.EnvironmentID] = info
 		}
 		local, devbox := ids[""], ids["devbox"]
-		if len(caps.Machines) != 2 || !local.Yours || devbox.Yours || !devbox.Eligible || devbox.OS != "linux" || devbox.Arch == "" || devbox.Cores == 0 || devbox.Limit == 0 || devbox.FreeMemoryGB <= 0 {
+		if len(caps.Machines) != 2 || !local.Yours || devbox.Yours || !devbox.Eligible || devbox.OS != thisOS() || devbox.Arch == "" || devbox.Cores == 0 || devbox.Limit == 0 || devbox.FreeMemoryGB <= 0 {
 			t.Fatalf("%+v", caps.Machines)
 		}
 		return true
@@ -392,8 +409,9 @@ func TestCapabilitiesListEveryMachineAnAutoTaskCanGoToAndMarkTheCallers(t *testi
 }
 
 func TestAnOSRequirementTravelsWithATaskRelayedThroughTheMac(t *testing.T) {
+	other, name := otherOS()
 	_, phone, parent := hostRelay(t, true, true)
-	phone.Prompt(parent, `mcp delegate_task {"task":"hang","target":{"environmentId":"auto"},"requires":{"os":"macos"}}`)
+	phone.Prompt(parent, `mcp delegate_task {"task":"hang","target":{"environmentId":"auto"},"requires":{"os":"`+other+`"}}`)
 	phone.WaitFor("the relayed task refused", func(m Message) bool {
 		if m.Type != "delegation.update" || m.AgentID != parent {
 			return false
@@ -406,6 +424,6 @@ func TestAnOSRequirementTravelsWithATaskRelayedThroughTheMac(t *testing.T) {
 		if task.Status == "working" || task.Status == "completed" {
 			t.Fatalf("placed despite the requirement: %+v", task)
 		}
-		return task.Status == "failed" && strings.Contains(task.Error, "No macOS machine can take this task")
+		return task.Status == "failed" && strings.Contains(task.Error, "No "+name+" machine can take this task")
 	})
 }
