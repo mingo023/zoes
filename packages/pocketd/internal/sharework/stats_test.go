@@ -60,3 +60,10 @@ func TestTicksFarFromAMinuteApartGiveWayToTheLoadAverage(t *testing.T) {
 		t.Fatal("a minute apart", got)
 	}
 }
+func TestARebootBetweenReadingsGivesWayToTheLoadAverage(t *testing.T) {
+	var s Service
+	s.Observe("a", sysstat.Stats{T: 0, Boot: 1, Cores: 4, CPU: sysstat.CPU{Busy: 900, Total: 1000}})
+	if got := s.Observe("a", sysstat.Stats{T: 60000, Boot: 2, Cores: 4, Load: [3]float64{4}, CPU: sysstat.CPU{Busy: 10, Total: 100}}); got != 1 {
+		t.Fatal(got)
+	}
+}

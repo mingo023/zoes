@@ -388,7 +388,7 @@ func capabilities(ctx context.Context, c *Call) (any, error) {
 		},
 	}
 	// A bot's tasks run beside it, whatever environment it names.
-	if c.Caller.Bot == nil {
+	if !isBot(c) {
 		out["notes"] = append(out["notes"].([]string),
 			"To spread work across Machines, cut it into independent tasks and delegate each with target.environmentId auto: Zoes picks the Machine. machines, when listed, says how many can take work; don't probe them through the shell. Pin an environmentId only when the task needs that Machine; for an OS, add requires.os instead. Each remote task's code comes back as its resultBranch on your Machine: merge those branches yourself.")
 		if lister, ok := c.Host.(interface {

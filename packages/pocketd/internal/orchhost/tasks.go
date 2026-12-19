@@ -503,12 +503,12 @@ func (h *Host) Machines(ctx context.Context, caller, agent string) []sharework.M
 	if h.Tasks == nil || h.Tasks.HasBridge() {
 		return nil
 	}
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
 	source, err := h.TaskRuntime.Source(ctx, caller)
 	if err != nil {
 		return nil
 	}
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
 	p := orch.LaunchPayload{Env: "auto", Agent: agent}
 	ids := h.taskMachineIDs(p)
 	machines := make([]sharework.Machine, len(ids))
@@ -524,7 +524,14 @@ func (h *Host) Machines(ctx context.Context, caller, agent string) []sharework.M
 			}
 		})
 	}
-	wg.Wait()
+	done := make(chan struct{})
+	go func() { wg.Wait(); close(done) }()
+	// Reading this Mac's own stats takes no context, so the deadline holds only by not waiting for it.
+	select {
+	case <-done:
+	case <-ctx.Done():
+		return nil
+	}
 	machines, err = h.Tasks.WithPlaced(machines)
 	if err != nil {
 		log.Printf("share-work: count placed tasks for the list: %v", err)
