@@ -44,7 +44,8 @@ pub const CWD: &str = "{cwd}";
 
 /// How a provider's CLI lists its models.
 pub struct Catalog {
-    /// The program beside the provider's command that lists them, when the command itself doesn't.
+    /// The program beside the provider's command that lists them, when the command itself doesn't. pocketd's providers
+    /// package holds the same as `ACPCommand`, which runs the chats.
     pub server: Option<&'static str>,
     /// Run after the provider's command, or after `server`.
     pub args: &'static [&'static str],
