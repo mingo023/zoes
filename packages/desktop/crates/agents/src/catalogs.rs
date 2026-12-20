@@ -338,8 +338,8 @@ pub fn vibe(output: &str) -> Vec<ListedModel> {
     let model = items(&reply["result"]["configOptions"]).iter().find(|o| o["id"] == "model");
     let choices = model.map_or(&[][..], |o| items(&o["options"]));
     let levels = |m: &ListedModel| {
-        let levels = choices.iter().find(|c| c["value"] == m.value)?["_meta"]["thinking_levels"].as_array()?;
-        let levels: Vec<String> = levels.iter().filter_map(Value::as_str).map(str::to_string).collect();
+        let thinking_levels = choices.iter().find(|c| c["value"] == m.value)?["_meta"]["thinking_levels"].as_array()?;
+        let levels: Vec<String> = thinking_levels.iter().filter_map(Value::as_str).map(str::to_string).collect();
         Some(if levels.len() > 1 { levels } else { Vec::new() })
     };
     acp(output).into_iter().map(|m| ListedModel { efforts: levels(&m).unwrap_or_else(|| m.efforts.clone()), ..m }).collect()
