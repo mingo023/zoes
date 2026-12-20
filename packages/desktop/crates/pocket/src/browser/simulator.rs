@@ -8,6 +8,7 @@ pub(crate) mod device_view;
 pub(crate) mod inspector;
 
 use crate::add_to_chat::default_target;
+use crate::browser::Browser;
 use crate::chat::Route;
 use crate::desktop::Desktop;
 use crate::desktop::chrome::Screen;
@@ -45,7 +46,20 @@ fn trusted(at: Option<&str>, home: Option<&str>) -> bool {
     matches!((at, home), (Some(at), Some(home)) if at.starts_with(home))
 }
 
+/// Whether pocketd, connected again, must give the Simulator's page again: a restart changes its token, which leaves a
+/// tab still showing the Simulator on a dead page.
+fn asks_again<'a>(tabs: impl IntoIterator<Item = &'a Browser>) -> bool {
+    tabs.into_iter().any(|b| b.sim)
+}
+
 impl Desktop {
+    /// Asks pocketd for the Simulator's page again once it is back, so an open Simulator tab loads the new one.
+    pub(crate) fn sim_reconnected(&mut self) {
+        if self.agents.sim_offered() && asks_again(self.browsers.tabs.values()) {
+            self.outbox.local.sim_open();
+        }
+    }
+
     /// The Simulator's tab: shown where it is, else opened at `place`.
     pub(crate) fn open_simulator(&mut self, place: Place, window: &mut Window, cx: &mut Context<Self>) {
         if !self.agents.sim_offered() {
@@ -224,7 +238,17 @@ enum Ask {
 
 #[cfg(test)]
 mod tests {
-    use super::{Post, page_url, post, trusted};
+    use super::{Post, asks_again, page_url, post, trusted};
+    use crate::browser::Browser;
+
+    #[test]
+    fn a_pocketd_back_gives_the_page_again_only_while_a_simulator_tab_is_open() {
+        let page = Browser::default();
+        let sim = Browser { sim: true, ..Browser::default() };
+        assert!(asks_again([&page, &sim]));
+        assert!(!asks_again([&page]));
+        assert!(!asks_again([]));
+    }
 
     #[test]
     fn the_page_follows_the_apps_appearance() {

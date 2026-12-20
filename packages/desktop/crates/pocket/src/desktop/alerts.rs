@@ -204,6 +204,7 @@ impl Desktop {
             cx.notify();
             self.pair.update(cx, |p, _| p.lost());
             self.outbox.local.providers();
+            self.sim_reconnected();
         }
         if connected {
             self.chat_reconnected(cx);
