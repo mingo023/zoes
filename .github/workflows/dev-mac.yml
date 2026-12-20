@@ -86,15 +86,23 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           # A rerun of an older run must not roll dev-main back; a rerun of the same commit repairs its assets.
-          published=$(gh release download dev-main -p dev.json -O - 2>/dev/null | jq -r .commit) || published=
-          if [ -n "$published" ] && [ "$published" != "$GITHUB_SHA" ] &&
-            [ "$(gh api "repos/$GITHUB_REPOSITORY/compare/$published...$GITHUB_SHA" -q .status)" = behind ]; then
-            echo "dev-main already has $published, which is newer"
-            exit 0
-          fi
-          gh release view dev-main >/dev/null 2>&1 ||
+          # Any failed lookup fails the step (-eo pipefail) rather than publish over a build it couldn't compare with.
+          if gh release view dev-main >/dev/null 2>&1; then
+            assets=$(gh release view dev-main --json assets -q '.assets[].name')
+            if printf '%s\n' "$assets" | grep -qx dev.json; then
+              published=$(gh release download dev-main -p dev.json -O - | jq -er .commit)
+              if [ "$published" != "$GITHUB_SHA" ]; then
+                status=$(gh api "repos/$GITHUB_REPOSITORY/compare/$published...$GITHUB_SHA" -q .status)
+                if [ "$status" = behind ]; then
+                  echo "dev-main already has $published, which is newer"
+                  exit 0
+                fi
+              fi
+            fi
+          else
             gh release create dev-main --prerelease --latest=false --target "$GITHUB_SHA" --title "Zoes Dev" \
               --notes "Main's newest Zoes Dev build, which installed Dev apps update to. Install it with scripts/install-dev.sh."
+          fi
           git push -f origin "$GITHUB_SHA:refs/tags/dev-main"
           mkdir -p "$RUNNER_TEMP/publish"
           cp Zoes-Dev-*.zip "$RUNNER_TEMP/publish/Zoes-Dev.zip"

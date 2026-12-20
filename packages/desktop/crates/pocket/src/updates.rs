@@ -49,6 +49,13 @@ impl Update {
         *self = Update::Ready { version };
     }
 
+    #[cfg(target_os = "macos")]
+    pub fn withdraw(&mut self) {
+        if matches!(self, Update::Ready { .. }) {
+            *self = Update::Idle;
+        }
+    }
+
     pub fn dismiss(&mut self) {
         if matches!(self, Update::WhatsNew { .. }) {
             *self = Update::Idle;
@@ -69,6 +76,9 @@ pub enum Event {
     Ready(String),
     #[cfg(target_os = "macos")]
     Aborted,
+    /// The ready update is no longer the one to install.
+    #[cfg(target_os = "macos")]
+    Withdrawn,
     /// What "Check now" found, when it isn't an update to install. Sparkle shows its own dialogs instead.
     Told(String),
     Failed(String),
@@ -265,6 +275,8 @@ impl Desktop {
             Event::Ready(version) => self.updates.update.ready(version),
             #[cfg(target_os = "macos")]
             Event::Aborted => self.updates.abandon_install(),
+            #[cfg(target_os = "macos")]
+            Event::Withdrawn => self.updates.update.withdraw(),
             Event::Told(text) => self.tell(text, cx),
             Event::Failed(text) => self.fail(text, cx),
         }

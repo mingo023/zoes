@@ -20,6 +20,8 @@ struct Staged {
 /// What one look at main's newest build came to.
 enum Found {
     Newest,
+    /// Main went back to the running commit, so the build staged before is gone.
+    Withdrawn,
     Staged(String),
     AlreadyStaged(String),
 }
@@ -99,8 +101,7 @@ impl Worker {
         let build = updater::dev_latest()?;
         let commit = short(&build.commit).to_string();
         if build.commit == self.commit {
-            self.unstage(None)?;
-            return Ok(Found::Newest);
+            return Ok(if self.unstage(None)? { Found::Withdrawn } else { Found::Newest });
         }
         if self.staged.lock().map_err(|e| e.to_string())?.as_ref().is_some_and(|s| s.commit == build.commit) {
             return Ok(Found::AlreadyStaged(commit));
@@ -113,13 +114,10 @@ impl Worker {
         Ok(Found::Staged(commit))
     }
 
-    /// Stages `next` in place of the build staged before, whose folder goes.
-    fn unstage(&self, next: Option<Staged>) -> Result<(), String> {
+    /// Stages `next` in place of the build staged before, whose folder goes; says whether there was one.
+    fn unstage(&self, next: Option<Staged>) -> Result<bool, String> {
         let old = std::mem::replace(&mut *self.staged.lock().map_err(|e| e.to_string())?, next);
-        if let Some(old) = old {
-            let _ = std::fs::remove_dir_all(old.dir);
-        }
-        Ok(())
+        Ok(old.map(|old| std::fs::remove_dir_all(old.dir)).is_some())
     }
 }
 
@@ -128,6 +126,7 @@ fn report(found: Result<Found, String>, asked: bool) -> Option<Event> {
     match found {
         Ok(Found::Staged(commit)) => Some(Event::Ready(commit)),
         Ok(Found::Newest) => asked.then(|| Event::Told("Zoes Dev is up to date with main".into())),
+        Ok(Found::Withdrawn) => Some(Event::Withdrawn),
         Ok(Found::AlreadyStaged(commit)) => asked.then(|| Event::Told(format!("Zoes Dev {commit} is ready to install"))),
         Err(e) if asked => Some(Event::Failed(format!("Couldn't check for updates: {e}"))),
         Err(e) => {
@@ -179,6 +178,7 @@ mod tests {
             Event::Told(t) => format!("told {t}"),
             Event::Failed(t) => format!("failed {t}"),
             Event::Aborted => "aborted".into(),
+            Event::Withdrawn => "withdrawn".into(),
         })
     }
 
@@ -188,6 +188,7 @@ mod tests {
         assert_eq!(said(report(Ok(Found::AlreadyStaged("a1b2c3d".into())), false)), None);
         assert_eq!(said(report(Err("offline".into()), false)), None);
         assert_eq!(said(report(Ok(Found::Staged("a1b2c3d".into())), false)), Some("ready a1b2c3d".into()));
+        assert_eq!(said(report(Ok(Found::Withdrawn), false)), Some("withdrawn".into()));
     }
 
     #[test]
