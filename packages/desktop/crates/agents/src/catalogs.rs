@@ -339,7 +339,8 @@ pub fn vibe(output: &str) -> Vec<ListedModel> {
     let choices = model.map_or(&[][..], |o| items(&o["options"]));
     let levels = |m: &ListedModel| {
         let levels = choices.iter().find(|c| c["value"] == m.value)?["_meta"]["thinking_levels"].as_array()?;
-        Some(levels.iter().filter_map(Value::as_str).map(str::to_string).collect())
+        let levels: Vec<String> = levels.iter().filter_map(Value::as_str).map(str::to_string).collect();
+        Some(if levels.len() > 1 { levels } else { Vec::new() })
     };
     acp(output).into_iter().map(|m| ListedModel { efforts: levels(&m).unwrap_or_else(|| m.efforts.clone()), ..m }).collect()
 }
@@ -496,6 +497,12 @@ mod tests {
     fn a_vibe_that_lists_no_levels_for_a_model_offers_its_session_s() {
         let older = VIBE_SESSION.replace("_meta", "_unknown");
         assert!(vibe(&older).iter().all(|m| m.efforts == ["low", "high", "max"]));
+    }
+
+    #[test]
+    fn a_vibe_model_with_a_single_thinking_level_offers_no_choice_not_its_session_s() {
+        let single = VIBE_SESSION.replace(r#"["off","high"]"#, r#"["off"]"#);
+        assert_eq!(shown(&vibe(&single))[2], ("mistral-medium-3.5", "mistral-medium-3.5", vec![]));
     }
 
     /// OpenCode 2.2's reply to `session/new`, cut to three models.
