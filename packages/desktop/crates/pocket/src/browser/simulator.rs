@@ -56,13 +56,13 @@ impl Desktop {
         let sims: Vec<u64> = self.browsers.tabs.iter().filter(|(_, b)| b.sim).map(|(id, _)| *id).collect();
         // Asked again each time: pocketd's token changes when it restarts, which leaves an open tab on a dead page.
         self.outbox.local.sim_open();
-        if let Some((pane, i)) = self.workspace(&tree, cx, |w| w.tree.find(|t| matches!(t, Tab::Web(id) if sims.contains(id)))) {
+        let found =
+            self.workspace(&tree, cx, |w| sims.iter().find_map(|id| w.tree.find(|t| matches!(t, Tab::Web(x) if x == id)).map(|(pane, i)| (pane, i, *id))));
+        if let Some((pane, i, _id)) = found {
             // Asked for again from the inspector, the tab goes back to the screen.
             #[cfg(target_os = "macos")]
-            for id in &sims {
-                if let Some(b) = self.browsers.tabs.get_mut(id).filter(|b| b.inspect) {
-                    (b.inspect, b.page) = (false, None);
-                }
+            if let Some(b) = self.browsers.tabs.get_mut(&_id).filter(|b| b.inspect) {
+                (b.inspect, b.page) = (false, None);
             }
             self.select_tab(pane, i, window, cx);
             return;

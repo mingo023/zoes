@@ -88,6 +88,9 @@ func TestABootedDeviceStreamsThroughTheServersOwnHandler(t *testing.T) {
 		case kind == websocket.MessageText && strings.Contains(string(data), `"config"`):
 			config = true
 		case kind == websocket.MessageBinary && len(data) > 5:
+			if !config {
+				t.Fatal("a frame came before the decoder's config")
+			}
 			frames++
 			// The stream holds back frames the client hasn't acked.
 			seq := uint32(data[1])<<24 | uint32(data[2])<<16 | uint32(data[3])<<8 | uint32(data[4])
@@ -96,10 +99,9 @@ func TestABootedDeviceStreamsThroughTheServersOwnHandler(t *testing.T) {
 			}
 		}
 	}
-	if !config {
-		t.Fatal("frames came before the decoder's config")
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, srv.URL+s.Sim.Path()+"api/devices/"+id+"/screenshot", nil)
+	shotCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(shotCtx, http.MethodPost, srv.URL+s.Sim.Path()+"api/devices/"+id+"/screenshot", nil)
 	if err != nil {
 		t.Fatal(err)
 	}

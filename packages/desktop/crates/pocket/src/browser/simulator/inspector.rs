@@ -66,8 +66,8 @@ impl Edits {
         self.0.entry(key.to_string()).or_insert(Edit { confirmed: shown, pending: 0 }).pending += 1;
     }
 
-    /// Notes zoes-device's answer to the edit that set `value`. When it was the last one out and it was refused, what
-    /// the row goes back to: the value zoes-device last confirmed, or none.
+    /// Notes zoes-device's answer to the edit that set `value`. When it was the last one out, what the row settles on:
+    /// the value zoes-device last confirmed, or none.
     fn answered(&mut self, key: &str, value: &str, accepted: bool) -> Option<Option<String>> {
         let edit = self.0.get_mut(key)?;
         edit.pending -= 1;
@@ -77,8 +77,7 @@ impl Edits {
         if edit.pending > 0 {
             return None;
         }
-        let edit = self.0.remove(key)?;
-        (!accepted).then_some(edit.confirmed)
+        self.0.remove(key).map(|edit| edit.confirmed)
     }
 }
 
@@ -256,15 +255,16 @@ impl Inspector {
                     return;
                 }
                 let back = i.edits.answered(&key, &value, done.is_ok());
-                if let (Err(why), Load::Ready(s)) = (done, &mut i.settings) {
+                if let (Some(back), Load::Ready(s)) = (back, &mut i.settings) {
                     match back {
-                        Some(Some(confirmed)) => s.values.insert(key.clone(), confirmed),
-                        Some(None) => s.values.remove(&key),
-                        None => None,
+                        Some(confirmed) => s.values.insert(key.clone(), confirmed),
+                        None => s.values.remove(&key),
                     };
-                    i.refused = Some((key, why));
-                    cx.notify();
                 }
+                if let Err(why) = done {
+                    i.refused = Some((key, why));
+                }
+                cx.notify();
             })
         })
         .detach();
@@ -735,6 +735,15 @@ mod tests {
         edits.begin("dark", Some("on".into()));
         assert_eq!(edits.answered("dark", "on", true), None);
         assert_eq!(edits.answered("dark", "off", false), Some(Some("on".into())));
+    }
+
+    #[test]
+    fn an_earlier_edit_confirmed_last_is_what_the_row_settles_on() {
+        let mut edits = Edits::default();
+        edits.begin("dark", Some("off".into()));
+        edits.begin("dark", Some("on".into()));
+        assert_eq!(edits.answered("dark", "off", false), None);
+        assert_eq!(edits.answered("dark", "on", true), Some(Some("on".into())));
     }
 
     #[test]
