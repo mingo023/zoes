@@ -102,11 +102,11 @@ unsafe extern "C-unwind" fn output(
 }
 
 fn format(params: &ParameterSets) -> Option<CFRetained<CMFormatDescription>> {
-    let pointers: Vec<NonNull<u8>> = params.sets.iter().map(|s| NonNull::from(&s[0])).collect();
-    let sizes: Vec<usize> = params.sets.iter().map(Vec::len).collect();
-    if pointers.is_empty() || params.sets.iter().any(Vec::is_empty) {
+    if params.sets.is_empty() || params.sets.iter().any(Vec::is_empty) {
         return None;
     }
+    let pointers: Vec<NonNull<u8>> = params.sets.iter().map(|s| NonNull::from(&s[0])).collect();
+    let sizes: Vec<usize> = params.sets.iter().map(Vec::len).collect();
     let mut out = ptr::null();
     // SAFETY: The arrays hold one pointer and one size per parameter set, all live for the call.
     let status = unsafe {
@@ -162,4 +162,15 @@ fn destination() -> CFRetained<CFDictionary<CFString, CFType>> {
     // SAFETY: These are CoreVideo's constant keys.
     let keys = unsafe { [kCVPixelBufferPixelFormatTypeKey, kCVPixelBufferIOSurfacePropertiesKey, kCVPixelBufferMetalCompatibilityKey] };
     CFDictionary::from_slices(&keys, &[format.as_ref(), surface.as_ref(), CFBoolean::new(true).as_ref()])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_empty_parameter_set_gives_no_format_instead_of_panicking() {
+        assert!(format(&ParameterSets { sets: vec![vec![]], length_size: 4 }).is_none());
+        assert!(format(&ParameterSets { sets: vec![], length_size: 4 }).is_none());
+    }
 }

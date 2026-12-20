@@ -256,7 +256,7 @@ impl Desktop {
             || self.chat_previewing_image(cx)
     }
 
-    pub(crate) fn sync_browser(&mut self, window: &mut Window, cx: &App) {
+    pub(crate) fn sync_browser(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         // However the preview went, its page goes with it.
         if self.overlay != Some(Overlay::Preview) {
             self.browsers.preview.shown = None;
@@ -274,6 +274,18 @@ impl Desktop {
         {
             let tabs = &self.browsers.tabs;
             self.browsers.screens.retain(|id, _| tabs.get(id).is_some_and(|b| b.sim && !b.inspect));
+        }
+        #[cfg(target_os = "macos")]
+        {
+            // Unlike a page, the canvas isn't parked by a cover; only leaving its tab stops its streams.
+            let onscreen: HashSet<u64> = match self.session_tree(cx).and_then(|t| self.workspaces.read(cx).get(&t)) {
+                Some(w) => w.shown().into_iter().filter_map(|(_, t)| web(t)).collect(),
+                None => HashSet::new(),
+            };
+            for (id, (screen, _, _)) in &self.browsers.screens {
+                let hidden = !onscreen.contains(id);
+                screen.update(cx, |s, cx| s.set_hidden(hidden, cx));
+            }
         }
         if self.browsers.tabs.is_empty() {
             return;

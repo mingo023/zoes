@@ -13,6 +13,8 @@ const MARGIN: f32 = 32.;
 const DOCK: f32 = 72.;
 pub(crate) const ZOOM: (f32, f32) = (0.15, 2.);
 pub(crate) const SCALE: (f32, f32) = (0.4, 1.5);
+/// A device's name pill is this tall, in view points.
+pub(crate) const PILL: f32 = 26.;
 /// How near the resize handle a press takes it, in view points.
 const GRIP: f32 = 22.;
 
@@ -20,6 +22,12 @@ const GRIP: f32 = 22.;
 pub(crate) struct Pt {
     pub x: f32,
     pub y: f32,
+}
+
+/// How far above a device's frame the middle of its name sits, in view points at `zoom`: clear of the frame even when
+/// zoomed out.
+pub(crate) fn label_mid(zoom: f32) -> f32 {
+    (LABEL * zoom / 2.).max(17.)
 }
 
 pub(crate) fn pt(x: f32, y: f32) -> Pt {
@@ -205,7 +213,7 @@ impl Canvas {
         }
         self.devices.iter().rev().find_map(|d| {
             let (at, size) = (self.to_view(d.at), self.size_in_view(d));
-            let label = LABEL * self.zoom;
+            let label = (LABEL * self.zoom).max(label_mid(self.zoom) + PILL / 2.);
             let inside = |a: Pt, s: Pt| view.x >= a.x && view.x <= a.x + s.x && view.y >= a.y && view.y <= a.y + s.y;
             if inside(pt(at.x, at.y - label), pt(size.x, size.y + label)) {
                 let (s_at, s_size) = d.screen(self.frame);
@@ -356,6 +364,18 @@ mod tests {
         assert_eq!(c.hit(c.to_view(pt(d.at.x + 4., d.at.y + 300.))), Some(("a".into(), Hit::Frame)));
         assert_eq!(c.hit(c.to_view(pt(d.at.x + 20., -20.))), Some(("a".into(), Hit::Frame)), "the name");
         assert_eq!(c.hit(c.to_view(pt(-50., 300.))), None);
+    }
+
+    #[test]
+    fn the_whole_name_pill_selects_even_zoomed_out() {
+        let mut c = Canvas { zoom: 0.25, ..Canvas::default() };
+        c.sync(&phones(&["a"]));
+        let d = c.get("a").unwrap().clone();
+        let (at, size) = (c.to_view(d.at), c.size_in_view(&d));
+        let (mid, half) = (label_mid(c.zoom), PILL / 2.);
+        for y in [mid + half - 1., mid, mid - half + 1.] {
+            assert_eq!(c.hit(pt(at.x + size.x / 2., at.y - y)), Some(("a".into(), Hit::Frame)), "{y} above the frame");
+        }
     }
 
     #[test]

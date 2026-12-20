@@ -110,7 +110,12 @@ pub struct Rect {
 }
 
 pub fn ui(page: &str, device: &str) -> Result<Vec<Element>, String> {
-    serde_json::from_slice(&call(page, "GET", &format!("api/devices/{device}/ui"), b"")?).map_err(|e| e.to_string())
+    elements(&call(page, "GET", &format!("api/devices/{device}/ui"), b"")?)
+}
+
+/// zoes-device answers `null` for a screen with nothing to read.
+fn elements(body: &[u8]) -> Result<Vec<Element>, String> {
+    serde_json::from_slice::<Option<Vec<Element>>>(body).map(Option::unwrap_or_default).map_err(|e| e.to_string())
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
@@ -218,6 +223,13 @@ mod tests {
     fn a_failed_call_says_why() {
         assert_eq!(body(b"HTTP/1.1 200 OK\r\nX: y\r\n\r\n{}"), Ok(b"{}".to_vec()));
         assert_eq!(body(b"HTTP/1.1 404 Not Found\r\n\r\n{\"error\":\"no such device\"}"), Err("no such device".into()));
+    }
+
+    #[test]
+    fn a_screen_with_nothing_to_read_is_an_empty_tree() {
+        assert_eq!(elements(b"null"), Ok(vec![]));
+        assert_eq!(elements(b"[]"), Ok(vec![]));
+        assert_eq!(elements(br#"[{"label":"OK"}]"#).map(|e| e.len()), Ok(1));
     }
 
     #[test]

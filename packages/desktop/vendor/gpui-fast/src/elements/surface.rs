@@ -112,7 +112,7 @@ impl Element for Surface {
                 let new_bounds = self.object_fit.get_bounds(bounds, size);
                 let mut style = Style::default();
                 style.refine(&self.style);
-                let corner_radii = style.corner_radii.to_pixels(window.rem_size());
+                let corner_radii = style.corner_radii.to_pixels(window.rem_size()).clamp_radii_for_quad_size(new_bounds.size);
                 window.paint_surface(new_bounds, corner_radii, surface.clone());
             }
             #[allow(unreachable_patterns)]

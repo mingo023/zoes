@@ -2,7 +2,7 @@
 
 use crate::decoder::{Decoder, Picture};
 use crate::wire::{self, Input, Message, Screen, Stats};
-use std::net::TcpStream;
+use std::net::{TcpStream, ToSocketAddrs};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
@@ -14,6 +14,7 @@ use tungstenite::{Message as Ws, WebSocket};
 pub const BITRATE: u32 = 12_000_000;
 const ACK_EVERY: Duration = Duration::from_millis(100);
 const RETRY_AFTER: Duration = Duration::from_secs(1);
+const CONNECT_WITHIN: Duration = Duration::from_secs(5);
 
 #[derive(Default)]
 struct Shared {
@@ -94,9 +95,9 @@ struct Run {
 impl Run {
     fn run(self) {
         while !self.stop.load(Ordering::Relaxed) {
-            let err = match tungstenite::connect(&self.url) {
-                Ok((socket, _)) => self.stream(socket),
-                Err(e) => e.to_string(),
+            let err = match connect(&self.url, CONNECT_WITHIN) {
+                Ok(socket) => self.stream(socket),
+                Err(e) => e,
             };
             self.set(|s| s.error = Some(err));
             std::thread::sleep(RETRY_AFTER);
@@ -124,6 +125,7 @@ impl Run {
         let mut newest: Option<u32> = None;
         let mut acked = Instant::now();
         let mut needs_key = false;
+        let mut playing = false;
         while !self.stop.load(Ordering::Relaxed) {
             match socket.read() {
                 Ok(Ws::Binary(b)) => {
@@ -134,6 +136,7 @@ impl Run {
                     }
                     let ok = decoder.as_mut().is_some_and(|d| d.decode(f.avcc));
                     needs_key = !ok;
+                    playing |= ok;
                     if !ok && !send(&mut socket, wire::keyframe()) {
                         return "The stream closed".into();
                     }
@@ -152,7 +155,9 @@ impl Run {
                         });
                     }
                     Message::Stats(stats) => self.set(|s| s.stats = Some(stats)),
-                    Message::Error(e) => self.set(|s| s.error = Some(e)),
+                    // Once pictures flow, an error is a refused input; a stream that really failed closes and says so below.
+                    Message::Error(e) if !playing => self.set(|s| s.error = Some(e)),
+                    Message::Error(_) => {}
                     Message::Other => {}
                 },
                 Ok(Ws::Close(_)) => return "The stream closed".into(),
@@ -177,6 +182,17 @@ impl Run {
     }
 }
 
+/// Opens the socket with every wait bounded, so a daemon that takes the connection and then says nothing can't keep
+/// the worker from seeing the feed dropped.
+fn connect(url: &str, within: Duration) -> Result<WebSocket<MaybeTlsStream<TcpStream>>, String> {
+    let host = url.strip_prefix("ws://").and_then(|rest| rest.split('/').next()).ok_or("Not a loopback stream")?;
+    let addr = host.to_socket_addrs().map_err(|e| e.to_string())?.next().ok_or("No address for the stream")?;
+    let tcp = TcpStream::connect_timeout(&addr, within).map_err(|e| e.to_string())?;
+    let _ = tcp.set_read_timeout(Some(within));
+    let _ = tcp.set_write_timeout(Some(within));
+    tungstenite::client(url, MaybeTlsStream::Plain(tcp)).map(|(socket, _)| socket).map_err(|e| e.to_string())
+}
+
 /// False once the socket can't take more.
 fn send(socket: &mut WebSocket<MaybeTlsStream<TcpStream>>, v: serde_json::Value) -> bool {
     socket.send(Ws::Text(v.to_string().into())).is_ok()
@@ -186,6 +202,15 @@ fn send(socket: &mut WebSocket<MaybeTlsStream<TcpStream>>, v: serde_json::Value)
 mod tests {
     use super::*;
     use std::sync::atomic::AtomicUsize;
+
+    #[test]
+    fn a_daemon_that_never_answers_the_handshake_fails_the_connect() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("ws://{}/stream", listener.local_addr().unwrap());
+        let began = Instant::now();
+        assert!(connect(&url, Duration::from_millis(200)).is_err());
+        assert!(began.elapsed() < Duration::from_secs(3));
+    }
 
     /// Against a running stream: `ZOES_DEVICE_STREAM=ws://…/api/devices/<id>/stream cargo test -p device`.
     #[test]

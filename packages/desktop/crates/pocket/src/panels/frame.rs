@@ -393,10 +393,7 @@ impl Desktop {
         });
         match active {
             Some(Tab::Term(id)) => self.focus_chat_or_terminal(id, window, cx),
-            Some(Tab::Web(id)) => match self.sim_screen_focus(id) {
-                Some(focus) => window.focus(&focus, cx),
-                None => window.focus(&self.browsers.focus, cx),
-            },
+            Some(Tab::Web(id)) => self.focus_web_tab(id, window, cx),
             Some(Tab::Doc(_) | Tab::Panel(_)) | None => window.focus(&self.root, cx),
         }
         self.save_soon(cx);

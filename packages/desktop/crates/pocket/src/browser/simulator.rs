@@ -127,6 +127,14 @@ impl Desktop {
         }
     }
 
+    /// Gives the keys to web tab `id`: its native screen when it has one, else the browser's.
+    pub(crate) fn focus_web_tab(&self, id: u64, window: &mut Window, cx: &mut App) {
+        match self.sim_screen_focus(id) {
+            Some(focus) => window.focus(&focus, cx),
+            None => window.focus(&self.browsers.focus, cx),
+        }
+    }
+
     #[cfg(target_os = "macos")]
     fn sim_screen(&mut self, id: u64, url: String, window: &mut Window, cx: &mut Context<Self>) {
         if let Some((screen, _, _)) = self.browsers.screens.get(&id) {
@@ -155,7 +163,11 @@ impl Desktop {
             }
         });
         let focus = screen.read(cx).focus_handle();
-        self.browsers.screens.insert(id, (screen, focus, sub));
+        let takes_keys = self.web_tab(self.focused_pane(cx), cx) == Some(id) && self.browsers.focus.is_focused(window);
+        self.browsers.screens.insert(id, (screen, focus.clone(), sub));
+        if takes_keys {
+            window.focus(&focus, cx);
+        }
     }
 
     pub(super) fn on_sim_post(&mut self, id: u64, body: &str, cx: &mut Context<Self>) {

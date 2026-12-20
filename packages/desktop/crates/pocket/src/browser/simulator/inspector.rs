@@ -7,6 +7,7 @@ use device::wire::Input;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use std::collections::HashMap;
 use std::time::Duration;
 use theme::*;
 
@@ -50,6 +51,37 @@ impl Tab {
     }
 }
 
+/// Settings changed on screen that zoes-device hasn't answered yet, each with the value it last confirmed.
+#[derive(Default)]
+struct Edits(HashMap<String, Edit>);
+
+struct Edit {
+    confirmed: Option<String>,
+    pending: u32,
+}
+
+impl Edits {
+    /// Notes an edit of `key`; `shown` is what the row showed before it.
+    fn begin(&mut self, key: &str, shown: Option<String>) {
+        self.0.entry(key.to_string()).or_insert(Edit { confirmed: shown, pending: 0 }).pending += 1;
+    }
+
+    /// Notes zoes-device's answer to the edit that set `value`. When it was the last one out and it was refused, what
+    /// the row goes back to: the value zoes-device last confirmed, or none.
+    fn answered(&mut self, key: &str, value: &str, accepted: bool) -> Option<Option<String>> {
+        let edit = self.0.get_mut(key)?;
+        edit.pending -= 1;
+        if accepted {
+            edit.confirmed = Some(value.to_string());
+        }
+        if edit.pending > 0 {
+            return None;
+        }
+        let edit = self.0.remove(key)?;
+        (!accepted).then_some(edit.confirmed)
+    }
+}
+
 enum Load<T> {
     Waiting,
     Ready(T),
@@ -70,6 +102,9 @@ pub(crate) struct Inspector {
     app: Load<(api::App, Option<api::Usage>)>,
     /// The open dropdown: the picker or a setting's key.
     open: Option<String>,
+    /// Changes with the device shown, so an answer for a device since left is ignored.
+    generation: u64,
+    edits: Edits,
     _poll: Task<()>,
 }
 
@@ -98,6 +133,8 @@ impl Inspector {
             tree: Load::Waiting,
             app: Load::Waiting,
             open: None,
+            generation: 0,
+            edits: Edits::default(),
             _poll,
         }
     }
@@ -116,6 +153,8 @@ impl Inspector {
         }
         (self.info, self.device) = device.map_or((None, None), |(i, v)| (Some(i), Some(v)));
         (self.settings, self.tree, self.app, self.refused, self.open) = (Load::Waiting, Load::Waiting, Load::Waiting, None, None);
+        self.generation += 1;
+        self.edits = Edits::default();
         self.load(cx);
         cx.notify();
     }
@@ -136,12 +175,12 @@ impl Inspector {
         cx.notify();
     }
 
-    fn target(&self) -> Option<(String, String)> {
-        Some((self.page.clone(), self.info.as_ref()?.id.clone()))
+    fn target(&self) -> Option<(String, String, u64)> {
+        Some((self.page.clone(), self.info.as_ref()?.id.clone(), self.generation))
     }
 
     fn load_settings(&mut self, cx: &mut Context<Self>) {
-        let Some((page, id)) = self.target() else { return };
+        let Some((page, id, generation)) = self.target() else { return };
         cx.spawn(async move |this, cx| {
             let got = cx.background_executor().spawn({
                 let id = id.clone();
@@ -149,7 +188,7 @@ impl Inspector {
             });
             let got = got.await;
             this.update(cx, |i, cx| {
-                if i.info.as_ref().is_some_and(|d| d.id == id) {
+                if i.generation == generation {
                     i.settings = got.map_or_else(Load::Failed, Load::Ready);
                     cx.notify();
                 }
@@ -159,7 +198,7 @@ impl Inspector {
     }
 
     fn load_tree(&mut self, cx: &mut Context<Self>) {
-        let Some((page, id)) = self.target() else { return };
+        let Some((page, id, generation)) = self.target() else { return };
         cx.spawn(async move |this, cx| {
             let got = cx.background_executor().spawn({
                 let id = id.clone();
@@ -167,7 +206,7 @@ impl Inspector {
             });
             let got = got.await;
             this.update(cx, |i, cx| {
-                if i.info.as_ref().is_some_and(|d| d.id == id) {
+                if i.generation == generation {
                     i.tree = got.map_or_else(Load::Failed, Load::Ready);
                     cx.notify();
                 }
@@ -177,7 +216,7 @@ impl Inspector {
     }
 
     fn load_app(&mut self, cx: &mut Context<Self>) {
-        let Some((page, id)) = self.target() else { return };
+        let Some((page, id, generation)) = self.target() else { return };
         cx.spawn(async move |this, cx| {
             let got = cx.background_executor().spawn({
                 let id = id.clone();
@@ -189,7 +228,7 @@ impl Inspector {
             });
             let got = got.await;
             this.update(cx, |i, cx| {
-                if i.info.as_ref().is_some_and(|d| d.id == id) {
+                if i.generation == generation {
                     i.app = got.map_or_else(Load::Failed, Load::Ready);
                     cx.notify();
                 }
@@ -200,24 +239,28 @@ impl Inspector {
 
     /// Changes a setting at once and asks zoes-device in the background; a refusal puts it back.
     fn set(&mut self, key: String, value: String, cx: &mut Context<Self>) {
-        let Some((page, id)) = self.target() else { return };
+        let Some((page, id, generation)) = self.target() else { return };
         let Load::Ready(s) = &mut self.settings else { return };
-        let was = s.values.insert(key.clone(), value.clone());
+        let shown = s.values.insert(key.clone(), value.clone());
+        self.edits.begin(&key, shown);
         (self.open, self.refused) = (None, None);
         cx.notify();
         cx.spawn(async move |this, cx| {
             let done = cx.background_executor().spawn({
-                let (id, key, value) = (id.clone(), key.clone(), value.clone());
+                let (key, value) = (key.clone(), value.clone());
                 async move { api::set_setting(&page, &id, &key, &value) }
             });
             let done = done.await;
             this.update(cx, |i, cx| {
-                if let (Err(why), Load::Ready(s)) = (done, &mut i.settings)
-                    && i.info.as_ref().is_some_and(|d| d.id == id)
-                {
-                    match was {
-                        Some(was) => s.values.insert(key.clone(), was),
-                        None => s.values.remove(&key),
+                if i.generation != generation {
+                    return;
+                }
+                let back = i.edits.answered(&key, &value, done.is_ok());
+                if let (Err(why), Load::Ready(s)) = (done, &mut i.settings) {
+                    match back {
+                        Some(Some(confirmed)) => s.values.insert(key.clone(), confirmed),
+                        Some(None) => s.values.remove(&key),
+                        None => None,
                     };
                     i.refused = Some((key, why));
                     cx.notify();
@@ -236,6 +279,13 @@ impl Inspector {
     fn rotate(&self, orientation: &'static str, cx: &App) {
         if let Some(view) = &self.device {
             view.read(cx).send(Input::Rotate(orientation));
+        }
+    }
+
+    fn shut(&mut self, what: &str, cx: &mut Context<Self>) {
+        if self.open.as_deref() == Some(what) {
+            self.open = None;
+            cx.notify();
         }
     }
 
@@ -346,41 +396,37 @@ impl Inspector {
                 menu_item(SharedString::from(format!("opt-{key}-{v}")), &o.label, o.value == value)
                     .on_click(cx.listener(move |i, _: &ClickEvent, _, cx| i.set(key.clone(), v.clone(), cx)))
             });
-            ui::dropdown_right(26., ui::pop(div().w(px(180.)).p(px(5.)).flex().flex_col()).children(items))
+            let shut = {
+                let key = key.to_string();
+                cx.listener(move |i, _: &MouseDownEvent, _, cx| i.shut(&key, cx))
+            };
+            ui::dropdown_right(26., ui::pop(div().occlude().w(px(180.)).p(px(5.)).flex().flex_col()).children(items).on_mouse_down_out(shut))
         });
         let key = key.to_string();
         div()
             .relative()
-            .child(
-                ui::popover_trigger(
-                    div()
-                        .id(SharedString::from(format!("choice-{key}")))
-                        .h(px(24.))
-                        .pl(px(6.))
-                        .pr(px(2.))
-                        .flex()
-                        .items_center()
-                        .gap(px(4.))
-                        .rounded(px(6.))
-                        .cursor_pointer()
-                        .text_size(px(12.))
-                        .text_color(TEXT_2)
-                        .hover(|s| s.bg(FILL_2))
-                        .child(current)
-                        .child(icon("chevron-down", 13., TEXT_2)),
-                    open,
-                    {
-                        let (this, key) = (cx.entity().downgrade(), key.clone());
-                        move |_, _, cx| _ = this.update(cx, |i, cx| i.toggle_open(&key, cx))
-                    },
-                )
-                .on_mouse_down_out(cx.listener(move |i, _, _, cx| {
-                    if i.open.as_deref() == Some(key.as_str()) {
-                        i.open = None;
-                        cx.notify();
-                    }
-                })),
-            )
+            .child(ui::popover_trigger(
+                div()
+                    .id(SharedString::from(format!("choice-{key}")))
+                    .h(px(24.))
+                    .pl(px(6.))
+                    .pr(px(2.))
+                    .flex()
+                    .items_center()
+                    .gap(px(4.))
+                    .rounded(px(6.))
+                    .cursor_pointer()
+                    .text_size(px(12.))
+                    .text_color(TEXT_2)
+                    .hover(|s| s.bg(FILL_2))
+                    .child(current)
+                    .child(icon("chevron-down", 13., TEXT_2)),
+                open,
+                {
+                    let (this, key) = (cx.entity().downgrade(), key.clone());
+                    move |_, _, cx| _ = this.update(cx, |i, cx| i.toggle_open(&key, cx))
+                },
+            ))
             .children(menu)
             .into_any_element()
     }
@@ -596,7 +642,8 @@ impl Render for Inspector {
                     },
                 ))
             });
-            ui::dropdown(24., ui::pop(div().w(px(200.)).p(px(5.)).flex().flex_col()).children(items))
+            let shut = cx.listener(|i, _: &MouseDownEvent, _, cx| i.shut("picker", cx));
+            ui::dropdown(24., ui::pop(div().occlude().w(px(200.)).p(px(5.)).flex().flex_col()).children(items).on_mouse_down_out(shut))
         });
         let bar = div()
             .px(px(14.))
@@ -613,36 +660,28 @@ impl Render for Inspector {
             .child(
                 div()
                     .relative()
-                    .child(
-                        ui::popover_trigger(
-                            div()
-                                .id("inspect-device")
-                                .flex()
-                                .items_center()
-                                .gap(px(4.))
-                                .px(px(4.))
-                                .h(px(22.))
-                                .rounded(px(6.))
-                                .cursor_pointer()
-                                .font_weight(FontWeight(450.))
-                                .text_size(px(12.5))
-                                .text_color(TEXT_2)
-                                .hover(|s| s.bg(FILL_2))
-                                .child(name)
-                                .child(icon("chevron-down", 13., TEXT_2)),
-                            picker_open,
-                            {
-                                let this = cx.entity().downgrade();
-                                move |_, _, cx| _ = this.update(cx, |i, cx| i.toggle_open("picker", cx))
-                            },
-                        )
-                        .on_mouse_down_out(cx.listener(|i, _, _, cx| {
-                            if i.open.as_deref() == Some("picker") {
-                                i.open = None;
-                                cx.notify();
-                            }
-                        })),
-                    )
+                    .child(ui::popover_trigger(
+                        div()
+                            .id("inspect-device")
+                            .flex()
+                            .items_center()
+                            .gap(px(4.))
+                            .px(px(4.))
+                            .h(px(22.))
+                            .rounded(px(6.))
+                            .cursor_pointer()
+                            .font_weight(FontWeight(450.))
+                            .text_size(px(12.5))
+                            .text_color(TEXT_2)
+                            .hover(|s| s.bg(FILL_2))
+                            .child(name)
+                            .child(icon("chevron-down", 13., TEXT_2)),
+                        picker_open,
+                        {
+                            let this = cx.entity().downgrade();
+                            move |_, _, cx| _ = this.update(cx, |i, cx| i.toggle_open("picker", cx))
+                        },
+                    ))
                     .children(picker),
             )
             .child(div().flex_1())
@@ -673,5 +712,36 @@ impl Render for Inspector {
             .child(tabs)
             .child(bar)
             .child(div().id("inspector-content").flex_1().min_h_0().overflow_y_scroll().px(px(12.)).pb(px(10.)).child(content))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Edits;
+
+    #[test]
+    fn a_refused_edit_goes_back_to_what_zoes_device_confirmed_not_to_an_unanswered_edit() {
+        let mut edits = Edits::default();
+        edits.begin("dark", Some("off".into()));
+        edits.begin("dark", Some("on".into()));
+        assert_eq!(edits.answered("dark", "on", false), None, "the later edit is still out");
+        assert_eq!(edits.answered("dark", "off", false), Some(Some("off".into())));
+    }
+
+    #[test]
+    fn a_confirmed_edit_is_what_a_later_refusal_goes_back_to() {
+        let mut edits = Edits::default();
+        edits.begin("dark", Some("off".into()));
+        edits.begin("dark", Some("on".into()));
+        assert_eq!(edits.answered("dark", "on", true), None);
+        assert_eq!(edits.answered("dark", "off", false), Some(Some("on".into())));
+    }
+
+    #[test]
+    fn a_setting_that_was_never_set_is_taken_away_when_refused() {
+        let mut edits = Edits::default();
+        edits.begin("size", None);
+        assert_eq!(edits.answered("size", "large", false), Some(None));
+        assert_eq!(edits.answered("size", "large", false), None, "nothing left to answer");
     }
 }

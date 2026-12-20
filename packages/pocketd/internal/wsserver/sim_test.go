@@ -99,7 +99,11 @@ func TestABootedDeviceStreamsThroughTheServersOwnHandler(t *testing.T) {
 	if !config {
 		t.Fatal("frames came before the decoder's config")
 	}
-	res, err := http.Post(srv.URL+s.Sim.Path()+"api/devices/"+id+"/screenshot", "", nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, srv.URL+s.Sim.Path()+"api/devices/"+id+"/screenshot", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatal(err)
 	}

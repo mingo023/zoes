@@ -4,7 +4,7 @@
 
 mod device_list;
 
-use super::canvas::{Canvas, Hit, LABEL, Pt, pt};
+use super::canvas::{Canvas, Hit, PILL, Pt, label_mid, pt};
 use super::device_view::{DeviceEvent, DeviceView, screen_radius};
 use super::inspector::{Inspector, InspectorEvent};
 use crate::glide::Glide;
@@ -68,6 +68,11 @@ pub(crate) struct SimCanvas {
     canvas: Canvas,
     aspects: HashMap<String, f32>,
     shown: HashMap<String, Shown>,
+    /// Whether the tab is out of sight, which stops every stream.
+    hidden: bool,
+    /// How many device lists were asked for, and the newest one kept: a slow answer never replaces a newer.
+    asked: u64,
+    listed: u64,
     /// Devices asked for while off, by id and name, which boot as their stream opens.
     starting: HashMap<String, String>,
     /// Android devices turned to landscape.
@@ -123,6 +128,9 @@ impl SimCanvas {
             canvas: Canvas::default(),
             aspects: HashMap::new(),
             shown: HashMap::new(),
+            hidden: false,
+            asked: 0,
+            listed: 0,
             starting: HashMap::new(),
             turned: HashSet::new(),
             stage: Rc::default(),
@@ -163,10 +171,16 @@ impl SimCanvas {
     }
 
     fn refresh(&mut self, cx: &mut Context<Self>) {
-        let page = self.page.clone();
+        self.asked += 1;
+        let (page, asked) = (self.page.clone(), self.asked);
         cx.spawn(async move |this, cx| {
-            let found = cx.background_executor().spawn(async move { api::devices(&page) }).await;
+            let from = page.clone();
+            let found = cx.background_executor().spawn(async move { api::devices(&from) }).await;
             this.update(cx, |s, cx| {
+                if s.page != page || asked <= s.listed {
+                    return;
+                }
+                s.listed = asked;
                 match found {
                     Ok(api::Devices { devices, problems }) => {
                         let changed = devices != s.list || problems != s.problems;
@@ -196,7 +210,8 @@ impl SimCanvas {
         self.starting.retain(|id, _| list.iter().any(|d| d.id == *id && !d.booted));
         let on: Vec<(String, f32)> = self.running().iter().map(|d| (d.id.clone(), self.aspects.get(&d.id).copied().unwrap_or(aspect(d)))).collect();
         self.canvas.sync(&on);
-        self.shown.retain(|id, _| on.iter().any(|(on, _)| on == id));
+        let canvas = &self.canvas;
+        self.shown.retain(|id, _| canvas.get(id).is_some());
         let new: Vec<api::Info> = self.running().into_iter().filter(|d| self.canvas.get(&d.id).is_some() && !self.shown.contains_key(&d.id)).cloned().collect();
         for info in new {
             let (key, id) = (info.id.clone(), info.id.clone());
@@ -243,11 +258,18 @@ impl SimCanvas {
         }
     }
 
+    pub(crate) fn set_hidden(&mut self, hidden: bool, cx: &mut Context<Self>) {
+        if self.hidden != hidden {
+            self.hidden = hidden;
+            self.settle(cx);
+        }
+    }
+
     /// Pauses the streams of devices out of view and resumes the rest.
     fn settle(&mut self, cx: &mut Context<Self>) {
         let area = self.area();
         for (id, shown) in &mut self.shown {
-            let paused = area.x > 0. && !self.canvas.visible(id, area);
+            let paused = self.hidden || (area.x > 0. && !self.canvas.visible(id, area));
             if paused != shown.paused {
                 shown.paused = paused;
                 shown.view.update(cx, |v, _| v.set_paused(paused));
@@ -471,7 +493,12 @@ impl SimCanvas {
             }
             return cx.notify();
         }
-        let Some(code) = dom_code(&ev.keystroke.key) else { return };
+        let Some(code) = dom_code(&ev.keystroke.key) else {
+            if let Some(text) = typed(&ev.keystroke.key, ev.keystroke.key_char.as_deref(), m.control || m.platform) {
+                self.send(Input::Text(text), cx);
+            }
+            return;
+        };
         let mods: Vec<&str> = [(m.shift, "ShiftLeft"), (m.control, "ControlLeft"), (m.alt, "AltLeft"), (m.platform, "MetaLeft")]
             .into_iter()
             .filter(|(on, _)| *on)
@@ -711,14 +738,14 @@ impl SimCanvas {
             let unit = z * d.scale;
             let bezel = if self.canvas.frame { super::canvas::BEZEL * unit } else { 0. };
             let r = screen_radius(info.platform == "android", unit) + bezel;
-            let label_mid = at.y - (LABEL * z / 2.).max(17.);
+            let pill_mid = at.y - label_mid(z);
             out.push(
                 div()
                     .absolute()
                     .left(px(at.x))
                     .w(px(size.x))
-                    .top(px(label_mid - 13.))
-                    .h(px(26.))
+                    .top(px(pill_mid - PILL / 2.))
+                    .h(px(PILL))
                     .flex()
                     .justify_center()
                     .child(
@@ -1006,19 +1033,25 @@ fn dom_code(key: &str) -> Option<&'static str> {
     })
 }
 
+/// The text a key with no DOM code of its own types. GPUI reports a shifted symbol as the symbol with Shift spent, so
+/// its code can't be rebuilt from the key.
+fn typed(key: &str, key_char: Option<&str>, chorded: bool) -> Option<String> {
+    key_char.filter(|t| !chorded && dom_code(key).is_none() && !t.chars().any(char::is_control)).filter(|t| !t.is_empty()).map(str::to_string)
+}
+
 /// The emulators started from an AVD that have since booted, which leaves the list and comes back under its adb
 /// serial: each as the id it was started under and its serial.
 fn booted_as(starting: &HashMap<String, String>, list: &[api::Info]) -> Vec<(String, String)> {
     starting
         .iter()
         .filter(|(id, _)| !list.iter().any(|d| d.id == **id))
-        .filter_map(|(id, name)| list.iter().find(|d| d.booted && d.name == *name).map(|d| (id.clone(), d.id.clone())))
+        .filter_map(|(id, name)| list.iter().find(|d| d.booted && d.kind == "emulator" && d.name == *name).map(|d| (id.clone(), d.id.clone())))
         .collect()
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{booted_as, dom_code};
+    use super::{booted_as, dom_code, typed};
     use device::api::Info;
     use std::collections::HashMap;
 
@@ -1035,6 +1068,32 @@ mod tests {
         let starting = HashMap::from([("avd:Pixel_8".to_string(), "Pixel 8".to_string()), ("avd:Tab".to_string(), "Tab".to_string())]);
         let list = [info("emulator-5554", "Pixel 8", true), info("avd:Tab", "Tab", false)];
         assert_eq!(booted_as(&starting, &list), vec![("avd:Pixel_8".to_string(), "emulator-5554".to_string())]);
+    }
+
+    #[test]
+    fn a_phone_named_like_a_starting_emulator_is_not_it() {
+        let info = |id: &str, kind: &str| Info {
+            id: id.into(),
+            name: "Pixel 8".into(),
+            platform: "android".into(),
+            os: String::new(),
+            booted: true,
+            kind: kind.into(),
+        };
+        let starting = HashMap::from([("avd:Pixel_8".to_string(), "Pixel 8".to_string())]);
+        let list = [info("R5CT1234", "device"), info("emulator-5554", "emulator")];
+        assert_eq!(booted_as(&starting, &list), vec![("avd:Pixel_8".to_string(), "emulator-5554".to_string())]);
+        assert!(booted_as(&starting, &list[..1]).is_empty());
+    }
+
+    #[test]
+    fn shifted_symbols_are_typed_as_text_and_chords_are_not() {
+        assert_eq!(typed("@", Some("@"), false), Some("@".to_string()));
+        assert_eq!(typed("_", Some("_"), false), Some("_".to_string()));
+        assert_eq!(typed("a", Some("a"), false), None, "a key with a code goes by its code");
+        assert_eq!(typed("left", None, false), None);
+        assert_eq!(typed("@", Some("@"), true), None, "a shortcut isn't text");
+        assert_eq!(typed("escape", Some("\u{1b}"), false), None);
     }
 
     #[test]
