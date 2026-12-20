@@ -113,7 +113,16 @@ fn fetch_json<T: serde::de::DeserializeOwned>(url: &str) -> Result<T, String> {
 }
 
 pub fn dev_latest() -> Result<DevBuild, String> {
-    fetch_json(&format!("{DEV_FEED}/dev.json"))
+    let build: DevBuild = fetch_json(&format!("{DEV_FEED}/dev.json"))?;
+    if !full_commit(&build.commit) {
+        return Err(format!("dev.json names no commit: {:?}", build.commit));
+    }
+    Ok(build)
+}
+
+/// A full git commit id; the updater names a folder after it.
+fn full_commit(commit: &str) -> bool {
+    commit.len() == 40 && commit.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
 /// Downloads `build`'s zip into `dir`, returning its path once its digest matches.
@@ -282,6 +291,14 @@ mod tests {
         .unwrap();
         let public = BASE64.decode("ebVWLo/mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ=").unwrap();
         assert_eq!(m.verify("linux-amd64", &public), Ok(()));
+    }
+
+    #[test]
+    fn a_dev_build_names_a_full_commit_and_nothing_else() {
+        assert!(full_commit("8ea4751348d309a7b3584a888f7e7d04ec14b9cf"));
+        assert!(!full_commit("8ea4751"));
+        assert!(!full_commit("../../../../Library/Application Support/x"));
+        assert!(!full_commit("8ea4751348d309a7b3584a888f7e7d04ec14b9c/"));
     }
 
     #[test]

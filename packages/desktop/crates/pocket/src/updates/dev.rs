@@ -68,7 +68,8 @@ impl Dev {
         }
         let Some(staged) = self.staged.lock().ok().and_then(|mut s| s.take()) else { return };
         let Some(work) = updater::work_dir(&self.app) else { return };
-        if let Err(e) = updater::swap(&staged.dir.join(APP), &self.app, &work).and_then(|()| replace_daemon(&staged.dir.join("pocketd"))) {
+        // pocketd first: if the app's swap then fails, the old app finds the build again on its next look and retries both.
+        if let Err(e) = replace_daemon(&staged.dir.join("pocketd")).and_then(|()| updater::swap(&staged.dir.join(APP), &self.app, &work)) {
             eprintln!("updates: installing {}: {e}", staged.commit);
         }
     }
@@ -98,6 +99,7 @@ impl Worker {
         let build = updater::dev_latest()?;
         let commit = short(&build.commit).to_string();
         if build.commit == self.commit {
+            self.unstage(None)?;
             return Ok(Found::Newest);
         }
         if self.staged.lock().map_err(|e| e.to_string())?.as_ref().is_some_and(|s| s.commit == build.commit) {
@@ -107,9 +109,17 @@ impl Worker {
         let zip = updater::dev_download(&build, &self.work)?;
         let dir = unpack(&zip, &self.work.join(&build.commit));
         let _ = std::fs::remove_file(&zip);
-        let dir = dir?;
-        *self.staged.lock().map_err(|e| e.to_string())? = Some(Staged { commit: build.commit, dir });
+        self.unstage(Some(Staged { commit: build.commit, dir: dir? }))?;
         Ok(Found::Staged(commit))
+    }
+
+    /// Stages `next` in place of the build staged before, whose folder goes.
+    fn unstage(&self, next: Option<Staged>) -> Result<(), String> {
+        let old = std::mem::replace(&mut *self.staged.lock().map_err(|e| e.to_string())?, next);
+        if let Some(old) = old {
+            let _ = std::fs::remove_dir_all(old.dir);
+        }
+        Ok(())
     }
 }
 
