@@ -41,6 +41,8 @@ pub(crate) struct Browser {
     pub(crate) picked_into: Option<String>,
     /// Whether this is the Simulator's tab, showing pocketd's page without the address bar.
     pub(crate) sim: bool,
+    /// Whether the Simulator's tab shows the page, with its inspector and setup, rather than the native screen.
+    pub(crate) inspect: bool,
     /// What the page waits on the user for, shown over it in the tab.
     pub(crate) asking: Option<ask::Asking>,
     /// Counts the questions, so the sheet knows a new one.
@@ -127,6 +129,9 @@ pub struct Browsers {
     shots: UnboundedSender<(u64, Option<Vec<u8>>)>,
     /// The Simulator's page, once pocketd has given it.
     sim_url: Option<String>,
+    /// The Simulator's tabs drawn natively, by tab.
+    #[cfg(target_os = "macos")]
+    screens: HashMap<u64, (Entity<simulator::canvas_view::SimCanvas>, FocusHandle, Subscription)>,
     /// Whether GPUI content covered the panes at the last sync, so a new cover is seen as it begins.
     covered: bool,
     /// Whether a toast parked the pages under it at the last sync, seen apart from `covered` so a cover over a toast still begins.
@@ -176,6 +181,8 @@ impl Browsers {
             events,
             shots,
             sim_url: None,
+            #[cfg(target_os = "macos")]
+            screens: HashMap::new(),
             covered: false,
             toasted: false,
             preview: Default::default(),
@@ -263,6 +270,11 @@ impl Desktop {
         let began = (cover && !self.browsers.covered) || (toasted && !self.browsers.toasted);
         self.browsers.covered = cover;
         self.browsers.toasted = toasted;
+        #[cfg(target_os = "macos")]
+        {
+            let tabs = &self.browsers.tabs;
+            self.browsers.screens.retain(|id, _| tabs.get(id).is_some_and(|b| b.sim && !b.inspect));
+        }
         if self.browsers.tabs.is_empty() {
             return;
         }
