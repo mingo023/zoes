@@ -299,7 +299,8 @@ impl Desktop {
         sort_listed(
             &mut rows,
             self.store.sections.sort,
-            |(_, r)| r.label.clone(),
+            // A checkout's own row shows its repository's name, so it sorts by that.
+            |(c, r)| if r.kind == Kind::Own { self.repo_name(c) } else { r.label.clone() },
             |(c, r)| self.tree_cards(c, &r.key, cx).iter().map(|c| c.at).max().unwrap_or(0),
         );
         rows
