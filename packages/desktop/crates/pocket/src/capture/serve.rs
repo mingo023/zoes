@@ -42,6 +42,7 @@ pub(super) async fn serve(cx: &mut AsyncApp, window: AnyWindowHandle, desktop: &
     let known = |name: &str| step(name).is_some();
     while let Some((line, answer)) = lines.next().await {
         let reply = match script::parse(&line, known) {
+            Ok(None) if matches!(line.split_whitespace().next(), Some("fixture" | "env")) => Err("fixture and env lines only apply when the run starts".into()),
             Ok(None) => Ok(Done::Ran),
             Ok(Some(command)) => exec(cx, window, desktop, dir, &command).await,
             Err(e) => Err(e),

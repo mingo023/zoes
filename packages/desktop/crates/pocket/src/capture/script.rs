@@ -173,10 +173,10 @@ fn target(s: &str) -> Option<(Target, &str)> {
         }
         return Some((Target::Id(ids), rest.trim()));
     }
-    let mut words = s.splitn(3, char::is_whitespace);
-    let x = words.next()?.parse().ok()?;
-    let y = words.next()?.parse().ok()?;
-    Some((Target::At(x, y), words.next().unwrap_or("").trim()))
+    let (x, rest) = s.trim_start().split_once(char::is_whitespace)?;
+    let rest = rest.trim_start();
+    let (y, rest) = rest.split_once(char::is_whitespace).unwrap_or((rest, ""));
+    Some((Target::At(x.parse().ok()?, y.parse().ok()?), rest.trim()))
 }
 
 fn pair(s: &str) -> Option<(f32, f32)> {
@@ -223,6 +223,7 @@ mod tests {
         assert_eq!(one("pinch 400 300 -0.25"), Action::Pinch(Target::At(400., 300.), -0.25));
         assert_eq!(one("right-click #row"), Action::Press(Press::Right, Target::Id(vec!["row".into()])));
         assert_eq!(one("wait 1500"), Action::Wait(1500));
+        assert_eq!(one("drop  10   20  /tmp/x"), Action::File { at: Target::At(10., 20.), file: "/tmp/x".into(), drop: true });
     }
 
     #[test]

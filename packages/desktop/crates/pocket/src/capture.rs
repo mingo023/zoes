@@ -2244,7 +2244,10 @@ fn bench_scroll(window: &mut Window, cx: &mut App, at: Point<Pixels>, by: Point<
 fn locate(window: &Window, target: &Target) -> Result<Point<Pixels>, String> {
     match target {
         Target::At(x, y) => Ok(point(px(*x), px(*y))),
-        Target::Id(ids) => find(&element_ids(window), ids).map(|b| b.center()).ok_or_else(|| format!("no element #{} on screen", ids.join(" #"))),
+        Target::Id(ids) => find(&element_ids(window), ids).map(|b| b.center()).ok_or_else(|| {
+            let hint = if cfg!(feature = "capture") { "" } else { " (ids need --features capture)" };
+            format!("no element #{} on screen{hint}", ids.join(" #"))
+        }),
     }
 }
 
