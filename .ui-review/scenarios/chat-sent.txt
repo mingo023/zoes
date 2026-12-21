@@ -9,4 +9,4 @@ click #pane:0 #input-state
 type Now add a test
 key enter
 wait 900
-shot sent
+shot chat-sent

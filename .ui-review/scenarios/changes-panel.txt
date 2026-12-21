@@ -4,4 +4,4 @@ key cmd-k
 type fix stale terminal
 key enter
 click 1417 96
-shot panel
+shot changes-panel

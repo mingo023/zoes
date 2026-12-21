@@ -2,4 +2,4 @@
 fixture sessions
 key cmd-k
 type crash on resume
-shot query
+shot palette-query

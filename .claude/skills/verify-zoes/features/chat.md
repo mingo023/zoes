@@ -22,12 +22,12 @@ Preconditions:
 - Scenario `sessions`. The chat comes from the `new-session` journey, because existing fixture sessions open as terminals (see Gotchas).
 - `S=.claude/skills/verify-zoes/scripts; OUT=.ui-review/shots/verify/chat-$(date +%Y%m%d-%H%M%S)`.
 
-- **Follow-up typed (before).** Create the session, then click the chat composer and type. Run `$S/drive.sh sessions $OUT/before .ui-review/scenarios/chat-typed.txt`. `impl-typed.png` shows the first exchange and "Now add a test" in the bottom composer.
-- **Follow-up sent (after).** The same, plus Enter. Run `$S/drive.sh sessions $OUT/after .ui-review/scenarios/chat-sent.txt`. `impl-sent.png` shows a second bubble "Now add a test" followed by a second reply.
+- **Follow-up typed (before).** Create the session, then click the chat composer and type. Run `$S/drive.sh sessions $OUT/before .ui-review/scenarios/chat-typed.txt`. `impl-chat-typed.png` shows the first exchange and "Now add a test" in the bottom composer.
+- **Follow-up sent (after).** The same, plus Enter. Run `$S/drive.sh sessions $OUT/after .ui-review/scenarios/chat-sent.txt`. `impl-chat-sent.png` shows a second bubble "Now add a test" followed by a second reply.
 - **Side effect.** Run `rg '"agent.prompt"' $OUT/after/pocketd-frames.jsonl`. One frame with `"text":"Now add a test"` and the `agentId` of the new session (`new-<requestId>`).
 - **Permission ask.** Send `/fixture permission` as the follow-up, then answer the ask. The fake agent asks to run `pnpm test --filter parser`. Approving must produce a `permission.resolve` frame for request `permission-<agentId>`.
 - **Proof.** Cite both screenshots and the `agent.prompt` line.
-- **Account chip.** The fixture serves two Claude logins (unlabelled `me@example.com`, `Work`). After the chat starts, the chip sits at (479,872); click it, then the masked email at (562,633). Run `$S/drive.sh sessions $OUT/account .ui-review/scenarios/chat-account-reveal.txt`. `impl-reveal.png` shows "In use: Max · me@example.com" with an eye-off icon; without the last click it shows ten dots.
+- **Account chip.** The fixture serves two Claude logins (unlabelled `me@example.com`, `Work`). After the chat starts, the chip sits at (479,872); click it, then the masked email at (562,633). Run `$S/drive.sh sessions $OUT/account .ui-review/scenarios/chat-account-reveal.txt`. `impl-chat-account-reveal.png` shows "In use: Max · me@example.com" with an eye-off icon; without the last click it shows ten dots.
 
 ## Gotchas
 

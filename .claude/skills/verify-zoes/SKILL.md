@@ -43,7 +43,7 @@ $S/ctl.sh "$OUT" "shot typed"                  # {"ok":true,"png":…,"layout":�
 $S/ctl.sh "$OUT" quit
 ```
 
-Served lines start from the same reset a spec does. Each answer is `{"ok":true}`, a shot's paths, or `{"ok":false,"error":…}`; `ctl.sh` exits 1 at the first that isn't ok.
+Served lines go on from where the specs left the window, or from a reset when there are none. Each answer is `{"ok":true}`, a shot's paths (`png_error` in place of `png` on Linux), or `{"ok":false,"error":…}`; `ctl.sh` exits 1 at the first that isn't ok.
 
 What it does, in order:
 

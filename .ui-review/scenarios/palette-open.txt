@@ -3,4 +3,4 @@ fixture sessions
 key cmd-k
 type fix stale terminal
 key enter
-shot open
+shot palette-open

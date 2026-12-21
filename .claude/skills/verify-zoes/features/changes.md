@@ -21,9 +21,9 @@ Preconditions:
 - Scenario `sessions`. "Fix stale terminal reveal" on `fix/restore-handoff` has 3 uncommitted files (`components/terminal-view.tsx`, `hooks/index.ts`, `hooks/use-restore-preview.ts`).
 - `S=.claude/skills/verify-zoes/scripts; OUT=.ui-review/shots/verify/changes-$(date +%Y%m%d-%H%M%S)`.
 
-- **Open the panel.** Open the session, then click the rail's branch icon. Run `$S/drive.sh sessions $OUT/open .ui-review/scenarios/changes-panel.txt`. `impl-panel.png` shows "fix-restore-handoff", "Changes · fix/restore-handoff", Uncommitted, a Message (⌘↩ to commit) box, Commit All, Changes 3 with the three files marked M, and a Graph with "Start fix/restore-handoff" and "Initial commit".
-- **Commit.** Click the message box, type a message, press Cmd+Enter (not yet run; measure the box from `impl-panel.png`, around (1225,129)). `git-state.txt` for `code/app-android.worktrees/fix-restore-handoff` must show the new commit first and no status lines.
-- **Proof.** Cite `impl-panel.png`, plus the before and after `git-state.txt` for any commit.
+- **Open the panel.** Open the session, then click the rail's branch icon. Run `$S/drive.sh sessions $OUT/open .ui-review/scenarios/changes-panel.txt`. `impl-changes-panel.png` shows "fix-restore-handoff", "Changes · fix/restore-handoff", Uncommitted, a Message (⌘↩ to commit) box, Commit All, Changes 3 with the three files marked M, and a Graph with "Start fix/restore-handoff" and "Initial commit".
+- **Commit.** Click the message box, type a message, press Cmd+Enter (not yet run; measure the box from `impl-changes-panel.png`, around (1225,129)). `git-state.txt` for `code/app-android.worktrees/fix-restore-handoff` must show the new commit first and no status lines.
+- **Proof.** Cite `impl-changes-panel.png`, plus the before and after `git-state.txt` for any commit.
 
 ## Gotchas
 

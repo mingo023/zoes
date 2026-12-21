@@ -8,7 +8,11 @@ fixture_of() {
       while read -r word rest; do
         case $word in
           fixture) scenario=$rest ;;
-          env) env="$env $rest" ;;
+          env)
+            for w in $rest; do
+              case $w in [A-Za-z_]*=*) ;; *) echo "$1: env takes VAR=value words, not $w" >&2; return 1 ;; esac
+            done
+            env="$env $rest" ;;
         esac
       done < "$1"
       [ -n "$scenario" ] || scenario=$(fixture_of "$(basename "$1" .txt)")

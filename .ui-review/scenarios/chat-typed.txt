@@ -7,4 +7,4 @@ key enter
 wait 900
 click #pane:0 #input-state
 type Now add a test
-shot typed
+shot chat-typed

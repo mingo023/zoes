@@ -2617,10 +2617,9 @@ impl Capture {
         }
         let Some((dir, mut specs)) = rest.split_first() else { fail("usage: --capture <dir> [--serve <socket>] <spec> …") };
         let mut serve = None;
-        if let [flag, socket, rest @ ..] = specs
-            && flag == "--serve"
-        {
-            (serve, specs) = (Some(PathBuf::from(socket)), rest);
+        if specs.first().is_some_and(|flag| flag == "--serve") {
+            let Some(socket) = specs.get(1) else { fail("--serve takes a socket path") };
+            (serve, specs) = (Some(PathBuf::from(socket)), &specs[2..]);
         }
         let known = |name: &str| step(name).is_some();
         let specs = specs
@@ -2728,9 +2727,9 @@ async fn exec(cx: &mut AsyncApp, window: AnyWindowHandle, desktop: &Entity<Deskt
                 .update_window(window, |_, window, cx| {
                     draw(window, cx);
                     std::fs::write(&layout, layout_json(&element_ids(window))).map_err(|e| format!("{}: {e}", layout.display()))?;
-                    save(window, &png).map(|()| png.clone())
+                    Ok::<_, String>(save(window, &png).map(|()| png.clone()))
                 })
-                .map_err(|e| e.to_string())?;
+                .map_err(|e| e.to_string())??;
             Ok(Done::Shot(Shot { name: name.clone(), png, layout }))
         }
         command => {
@@ -3177,8 +3176,8 @@ mod tests {
         let config = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../.ui-review/config.json");
         let config: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(config).unwrap()).unwrap();
         let named = config["screens"].as_object().unwrap().values().filter_map(|s| s["capture"].as_array()).flatten().filter_map(|s| s.as_str());
-        for name in named.filter(|n| super::step(n).is_some()) {
-            assert_eq!(super::script::parse(name, |n| super::step(n).is_some()), Ok(Some(super::Action::Step(name.into()))));
-        }
+        let gone: std::collections::BTreeSet<&str> = named.filter(|n| super::step(n).is_none()).collect();
+        // config.json named these before scripts existed; no step has had them since.
+        assert_eq!(gone, ["comment", "rail"].into());
     }
 }

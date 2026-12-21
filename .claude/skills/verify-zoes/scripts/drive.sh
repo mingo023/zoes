@@ -17,6 +17,9 @@ for spec; do
     extra="$extra $(sed -n 's/^env[[:space:]]\{1,\}//p' "$spec" | tr '\n' ' ')" ;;
   esac
 done
+for w in $extra; do
+  case $w in [A-Za-z_]*=*) ;; *) echo "env takes VAR=value words, not $w" >&2; exit 2 ;; esac
+done
 # Inside a Zoes terminal this points at the user's live pocketd and would win over POCKET_HOME.
 unset POCKETD_SOCK
 root=$(cd "$(dirname "$0")/../../../.." && pwd)

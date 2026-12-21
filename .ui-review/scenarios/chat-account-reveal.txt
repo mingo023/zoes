@@ -9,4 +9,4 @@ click 479 872
 pause
 click 562 633
 pause
-shot reveal
+shot chat-account-reveal

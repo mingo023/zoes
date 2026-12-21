@@ -3,4 +3,4 @@ fixture sessions
 key cmd-n
 click #new-session-body #input-state
 type Fix the parser test
-shot typed
+shot new-session-typed

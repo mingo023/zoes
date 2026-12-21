@@ -23,8 +23,8 @@ Preconditions:
 - `S=.claude/skills/verify-zoes/scripts; OUT=.ui-review/shots/verify/settings-$(date +%Y%m%d-%H%M%S)`.
 
 - **Open.** Run `$S/drive.sh sessions $OUT .ui-review/scenarios/settings-open.txt`.
-- **Open result.** `impl-open.png` shows the "General" header, "Updates, startup, quitting…", and "Restore tabs and splits" switched on (green).
-- **Toggle result.** `impl-toggled.png` shows the same page with "Restore tabs and splits" off (grey). Nothing else changed.
+- **Open result.** `impl-settings-open.png` shows the "General" header, "Updates, startup, quitting…", and "Restore tabs and splits" switched on (green).
+- **Toggle result.** `impl-settings-toggled.png` shows the same page with "Restore tabs and splits" off (grey). Nothing else changed.
 - **Search.** `cmd-,`, `cmd-f`, type `worktree`. Only matching settings remain (not yet run).
 - **Proof.** Cite both screenshots side by side.
 

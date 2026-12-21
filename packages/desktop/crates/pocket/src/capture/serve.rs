@@ -14,7 +14,10 @@ pub(super) async fn serve(cx: &mut AsyncApp, window: AnyWindowHandle, desktop: &
     use std::io::{BufRead as _, BufReader, Write as _};
     use std::os::unix::net::UnixListener;
 
-    std::fs::remove_file(socket).ok();
+    use std::os::unix::fs::FileTypeExt as _;
+    if std::fs::symlink_metadata(socket).is_ok_and(|m| m.file_type().is_socket()) {
+        std::fs::remove_file(socket).ok();
+    }
     let listener = UnixListener::bind(socket).unwrap_or_else(|e| fail(&format!("--serve {}: {e}", socket.display())));
     let (tx, mut lines) = mpsc::unbounded::<(String, oneshot::Sender<String>)>();
     std::thread::spawn(move || {
@@ -59,7 +62,7 @@ pub(super) async fn serve(_: &mut AsyncApp, _: AnyWindowHandle, _: &Entity<Deskt
 fn served(reply: Result<Done, String>) -> serde_json::Value {
     match reply {
         Ok(Done::Shot(Shot { png: Ok(png), layout, .. })) => json!({ "ok": true, "png": png, "layout": layout }),
-        Ok(Done::Shot(Shot { png: Err(e), layout, .. })) => json!({ "ok": false, "error": e, "layout": layout }),
+        Ok(Done::Shot(Shot { png: Err(e), layout, .. })) => json!({ "ok": true, "png_error": e, "layout": layout }),
         Ok(_) => json!({ "ok": true }),
         Err(e) => json!({ "ok": false, "error": e }),
     }
