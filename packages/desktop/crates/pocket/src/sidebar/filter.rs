@@ -1,8 +1,10 @@
+use super::aside::{AsideFrame, Body};
 use super::fold::Fold;
 use super::sections::{Block, Item, Listed};
 use crate::desktop::Desktop;
 use gpui_kit::component::input::InputState;
 use gpui_kit::*;
+use store::sections::{GroupBy, Lane};
 
 pub(super) const FIELD_H: f32 = 28.;
 
@@ -61,7 +63,14 @@ impl Desktop {
     /// Empty while the query is.
     pub(super) fn filter_hits(&self, cx: &App) -> Vec<Hit> {
         let query = self.sidebar.read(cx).query(cx);
-        if query.is_empty() { vec![] } else { hits(&self.listed(&query, cx)) }
+        if query.is_empty() {
+            return vec![];
+        }
+        let listed = self.listed(&query, cx);
+        if self.store.sections.group_by == GroupBy::Project {
+            return hits(&listed);
+        }
+        self.session_rows(&listed, cx).into_iter().map(|(c, r)| (self.aside.merges.id_of(&c).to_string(), Some(r.key))).collect()
     }
 
     /// Starts shutting the folded folds a query held open.
@@ -69,8 +78,14 @@ impl Desktop {
         let sections = &self.store.sections;
         let groups = sections.groups.iter().filter(|g| g.folded).map(|g| Fold::Group(g.id));
         let projects = self.store.collapsed.iter().map(|p| Fold::Project(p.clone()));
-        let folds: Vec<Fold> =
-            groups.chain(sections.pins_folded.then_some(Fold::Pinned)).chain(self.store.scratch_folded.then_some(Fold::Scratch)).chain(projects).collect();
+        let lanes = sections.lanes_folded.iter().map(|l| Fold::Lane(*l));
+        let folds: Vec<Fold> = groups
+            .chain(sections.pins_folded.then_some(Fold::Pinned))
+            .chain(sections.other_folded.then_some(Fold::Other))
+            .chain(self.store.scratch_folded.then_some(Fold::Scratch))
+            .chain(lanes)
+            .chain(projects)
+            .collect();
         self.sidebar.update(cx, |s, cx| {
             folds.into_iter().for_each(|fold| s.closing.start(fold));
             cx.notify();
@@ -109,7 +124,12 @@ impl Desktop {
 
     /// Shows `hit`'s row, unfolded, and closes the filter.
     fn pick_hit(&mut self, (p, tree): Hit, window: &mut Window, cx: &mut Context<Self>) {
+        // Read while the filter holds every lane open, so the row is still listed.
+        let lane = self.sidebar.read(cx).frame.as_ref().and_then(|f| lane_holding(f, &p, tree.as_deref()));
         self.shut_filtered_folds(cx);
+        if let Some(lane) = lane {
+            self.store.sections.unfold_lane(lane);
+        }
         self.sidebar.read(cx).header.clone().update(cx, |h, cx| h.close_filter(window, cx));
         self.store.sections.reveal(&p, tree.as_deref());
         self.store.collapsed.remove(&p);
@@ -122,6 +142,12 @@ impl Desktop {
             None => self.select_project(p, cx),
         }
     }
+}
+
+/// The status lane listing `project`'s row `tree`, or its first row, in `f`.
+fn lane_holding(f: &AsideFrame, project: &str, tree: Option<&str>) -> Option<Lane> {
+    let Body::Sessions { buckets, .. } = &f.body else { return None };
+    buckets.iter().find(|b| b.rows.iter().any(|r| r.project == project && tree.is_none_or(|t| r.key == t)))?.lane
 }
 
 #[cfg(test)]
