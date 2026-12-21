@@ -31,7 +31,8 @@ impl Filter {
     }
 
     pub(crate) fn lit(&self, project: &str, tree: Option<&str>) -> bool {
-        self.lit.as_ref().is_some_and(|(p, t)| p == project && t.as_deref() == tree)
+        // A tree's key names it alone; its project may be a merged project's id or one of its checkouts.
+        self.lit.as_ref().is_some_and(|(p, t)| t.as_deref() == tree && (tree.is_some() || p == project))
     }
 }
 
@@ -76,7 +77,8 @@ impl Desktop {
             GroupBy::Status => by_lane(frames, |f| lane_of(f.state, &f.mark)).into_iter().flat_map(|(_, rows)| rows).collect(),
             _ => frames,
         };
-        frames.into_iter().map(|f| (self.aside.merges.id_of(&f.project).to_string(), Some(f.key))).collect()
+        // The row's own checkout, so Enter selects what a click on the row would.
+        frames.into_iter().map(|f| (f.project, Some(f.key))).collect()
     }
 
     /// Starts shutting the folded folds a query held open.
