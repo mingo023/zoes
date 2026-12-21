@@ -473,7 +473,7 @@ func miseWrapped(h *Harness) {
 		}
 	}
 	bin := filepath.Join(home, "mise-bin")
-	wrapper := fmt.Sprintf("#!/bin/sh\nif [ -f mise.toml ]; then\n  echo \"mise ERROR Config files in $PWD/mise.toml are not trusted.\" >&2\n  exit 1\nfi\nexec '%s' \"$@\"\n", filepath.Join(binDir, "fake", "claude"))
+	wrapper := fmt.Sprintf("#!/bin/sh\nif [ -f mise.toml ]; then\n  echo \"mise ERROR Config files in mise.toml are not trusted.\" >&2\n  exit 1\nfi\nexec '%s' \"$@\"\n", filepath.Join(binDir, "fake", "claude"))
 	if err := os.MkdirAll(bin, 0o755); err != nil {
 		h.t.Fatal(err)
 	}
@@ -513,7 +513,7 @@ func TestAMoveWhoseAgentCantStartOnTheHostShowsWhatTheAgentPrinted(t *testing.T)
 	})
 	var f proto.SessionMoveUpdate
 	_ = json.Unmarshal([]byte(msg.Raw), &f)
-	if f.Move.Reason != "The agent exited 1" || !strings.Contains(f.Move.Detail, "mise.toml are not trusted.") {
+	if f.Move.Reason != "The agent exited 1" || !strings.Contains(f.Move.Detail, "mise ERROR Config files in mise.toml are not trusted.") {
 		t.Fatalf("%+v", f.Move)
 	}
 }
