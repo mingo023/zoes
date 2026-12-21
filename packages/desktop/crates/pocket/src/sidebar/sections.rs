@@ -99,7 +99,7 @@ fn sort_listed<T>(items: &mut [T], sort: Sort, name: impl Fn(&T) -> String, rece
 }
 
 /// The status a session row is listed under when the sidebar groups by status.
-fn lane_of(state: Option<ui::State>, mark: &RowMark) -> Lane {
+pub(super) fn lane_of(state: Option<ui::State>, mark: &RowMark) -> Lane {
     match (mark, state) {
         (RowMark::Failed, _) | (_, Some(ui::State::Failed)) => Lane::Failed,
         (RowMark::Setting, _) | (_, Some(ui::State::Working | ui::State::Sent | ui::State::Moving)) => Lane::Working,
@@ -118,7 +118,7 @@ pub(crate) fn lane_name(lane: Lane) -> &'static str {
 }
 
 /// `rows` split by lane, in lane order, keeping their order within each; empty lanes are left out.
-fn by_lane<T>(rows: Vec<T>, lane: impl Fn(&T) -> Lane) -> Vec<(Lane, Vec<T>)> {
+pub(super) fn by_lane<T>(rows: Vec<T>, lane: impl Fn(&T) -> Lane) -> Vec<(Lane, Vec<T>)> {
     let mut lanes: Vec<(Lane, Vec<T>)> = Vec::new();
     for row in rows {
         let l = lane(&row);
@@ -305,17 +305,21 @@ impl Desktop {
         rows
     }
 
-    /// The sidebar's sessions, flat or by status, each naming its project.
-    fn sessions_frame(&self, listed: &Listed, query: &str, cx: &App) -> Body {
+    /// A row for each of the sidebar's sessions, each naming its project.
+    pub(super) fn session_frames(&self, listed: &Listed, cx: &App) -> Vec<TreeFrame> {
         let setups = self.creates.read(cx).setups(&self.terminals.read(cx).setups);
-        let frames: Vec<TreeFrame> = self
-            .session_rows(listed, cx)
+        self.session_rows(listed, cx)
             .iter()
             .map(|(c, row)| {
                 let current = self.place(cx).filter(|_| self.screen == Screen::Sessions && self.project.as_deref() == Some(c.as_str()));
                 self.tree_frame(c, row, current.as_deref(), &setups, Some(self.repo_name(c)), cx)
             })
-            .collect();
+            .collect()
+    }
+
+    /// The sidebar's sessions, flat or by status.
+    fn sessions_frame(&self, listed: &Listed, query: &str, cx: &App) -> Body {
+        let frames = self.session_frames(listed, cx);
         let empty = frames.is_empty().then(|| match query.is_empty() {
             true => "No sessions yet.".to_string(),
             false => format!("No sessions match “{}”.", self.sidebar.read(cx).header.read(cx).filter.input.read(cx).value().trim()),

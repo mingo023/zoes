@@ -1,6 +1,6 @@
 use super::aside::{AsideFrame, Body};
 use super::fold::Fold;
-use super::sections::{Block, Item, Listed};
+use super::sections::{Block, Item, Listed, by_lane, lane_of};
 use crate::desktop::Desktop;
 use gpui_kit::component::input::InputState;
 use gpui_kit::*;
@@ -70,7 +70,13 @@ impl Desktop {
         if self.store.sections.group_by == GroupBy::Project {
             return hits(&listed);
         }
-        self.session_rows(&listed, cx).into_iter().map(|(c, r)| (self.aside.merges.id_of(&c).to_string(), Some(r.key))).collect()
+        let frames = self.session_frames(&listed, cx);
+        // In the order the lanes show them, so up and down step through rows as listed.
+        let frames = match self.store.sections.group_by {
+            GroupBy::Status => by_lane(frames, |f| lane_of(f.state, &f.mark)).into_iter().flat_map(|(_, rows)| rows).collect(),
+            _ => frames,
+        };
+        frames.into_iter().map(|f| (self.aside.merges.id_of(&f.project).to_string(), Some(f.key))).collect()
     }
 
     /// Starts shutting the folded folds a query held open.
@@ -144,10 +150,11 @@ impl Desktop {
     }
 }
 
-/// The status lane listing `project`'s row `tree`, or its first row, in `f`.
+/// The status lane listing row `tree`, or `project`'s first row, in `f`.
+// A row names its checkout, which for a merged project isn't the project a hit names, so a tree is found by its key alone.
 fn lane_holding(f: &AsideFrame, project: &str, tree: Option<&str>) -> Option<Lane> {
     let Body::Sessions { buckets, .. } = &f.body else { return None };
-    buckets.iter().find(|b| b.rows.iter().any(|r| r.project == project && tree.is_none_or(|t| r.key == t)))?.lane
+    buckets.iter().find(|b| b.rows.iter().any(|r| tree.map_or(r.project == project, |t| r.key == t)))?.lane
 }
 
 #[cfg(test)]
