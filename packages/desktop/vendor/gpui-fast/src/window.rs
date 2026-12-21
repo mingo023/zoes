@@ -1093,8 +1093,10 @@ pub(crate) struct Frame {
     pub(crate) debug_bounds: FxHashMap<String, Bounds<Pixels>>,
     #[cfg(any(test, feature = "test-support"))]
     pub(crate) debug_bounds_records: Vec<(String, Bounds<Pixels>)>,
+    /// Each id's bounds within its content mask, which in a scroll layer takes in the
+    /// overscan, then the part of those that shows.
     #[cfg(any(test, feature = "test-support"))]
-    pub(crate) element_ids: Vec<(GlobalElementId, Bounds<Pixels>)>,
+    pub(crate) element_ids: Vec<(GlobalElementId, Bounds<Pixels>, Bounds<Pixels>)>,
     #[cfg(any(feature = "inspector", debug_assertions))]
     pub(crate) next_inspector_instance_ids: FxHashMap<Rc<crate::InspectorElementPath>, usize>,
     #[cfg(any(feature = "inspector", debug_assertions))]
@@ -3746,7 +3748,8 @@ impl Window {
         self.rendered_frame
             .element_ids
             .iter()
-            .map(|(id, bounds)| (id.ids.iter().map(ToString::to_string).collect(), *bounds))
+            .filter(|(_, _, shown)| !shown.is_empty())
+            .map(|(id, _, shown)| (id.ids.iter().map(ToString::to_string).collect(), *shown))
             .collect()
     }
 

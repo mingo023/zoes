@@ -86,7 +86,10 @@ fn send(args: &[String]) -> i32 {
         for line in lines {
             writeln!(stream, "{line}")?;
             let mut answer = String::new();
-            answers.read_line(&mut answer)?;
+            // The app may exit on `quit` before its answer is written.
+            if answers.read_line(&mut answer)? == 0 && line.trim() == "quit" {
+                return Ok(0);
+            }
             #[expect(clippy::print_stdout, reason = "the answer is the command's output")]
             {
                 print!("{answer}");
