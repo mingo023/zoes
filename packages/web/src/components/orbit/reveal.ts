@@ -1,11 +1,10 @@
 const motion = matchMedia("(prefers-reduced-motion: no-preference)");
 const styles = getComputedStyle(document.documentElement);
-const ease = styles.getPropertyValue("--ease-out");
-const move = styles.getPropertyValue("--move");
 
 function enter(node: Element, transform = "translateY(20px)", delay = 0, duration = 600) {
+	const easing = styles.getPropertyValue("--ease-out") || "ease-out";
 	node.animate([{ opacity: 0, transform }, { opacity: 1, transform: "none" }],
-		{ duration, delay, easing: ease, fill: "backwards" });
+		{ duration, delay, easing, fill: "backwards" });
 }
 
 function stagger(root: Element, selector: string, transform: string, delay = 0) {
@@ -28,8 +27,9 @@ function reveal(node: Element) {
 		stagger(node, ".z-strip-bars i", "translateY(6px)", 350);
 		node.querySelectorAll(".usage").forEach((row, i) => {
 			const delay = 160 + i * 400;
+			const easing = styles.getPropertyValue("--move") || "ease-in-out";
 			row.querySelector(".meter div")!.animate([{ clipPath: "inset(0 100% 0 0)" }, { clipPath: "inset(0)" }],
-				{ duration: 600, delay, easing: move, fill: "backwards" });
+				{ duration: 600, delay, easing, fill: "backwards" });
 			enter(row.querySelector("b + span")!, "translateY(4px)", delay + 380);
 		});
 	} else if (node.matches(".mobile-art")) {
