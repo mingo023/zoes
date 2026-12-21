@@ -500,7 +500,7 @@ func TestAMoveWhoseAgentCantStartOnTheHostShowsWhatTheAgentPrinted(t *testing.T)
 		t.Fatal(err)
 	}
 	moveGit(t, mac.Repo, "add", "mise.toml")
-	moveGit(t, mac.Repo, "commit", "-qm", "mise")
+	moveGit(t, mac.Repo, "-c", "user.name=e2e", "-c", "user.email=e2e@x", "-c", "commit.gpgsign=false", "commit", "-qm", "mise")
 	phone, session := phoneChat(t, mac)
 	phone.Prompt(session, "hello")
 	phone.WaitFor("reply", streamOf(session, "assistant", "echo: hello"))
