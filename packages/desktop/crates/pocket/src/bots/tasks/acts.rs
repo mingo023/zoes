@@ -378,7 +378,7 @@ impl Desktop {
             match row.state.as_str() {
                 // Another question is left, or this answer is still on its way.
                 "needs" if matches!(row.reason.as_str(), "question" | "permission") => self.bot_screens.tasks.answered.push(a),
-                "working" | "review" => self.go_on(&a.key, &a.after, a.visit, cx),
+                state if logic::goes_on(state, &a.after, &self.bot_screens.tasks.rows, &a.key) => self.go_on(&a.key, &a.after, a.visit, cx),
                 _ => {}
             }
         }

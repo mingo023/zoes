@@ -398,6 +398,12 @@ pub(crate) fn advance(saved: &[TaskKey], rows: &[WorkRow], done: &TaskKey) -> Op
     saved.iter().find(|k| open(k)).cloned().or_else(|| rows.iter().map(WorkRow::key).find(open))
 }
 
+/// Whether the page goes on once an answer left the task `done` in `state`. One back to review still waits on the
+/// owner, so the page leaves it only for another.
+pub(crate) fn goes_on(state: &str, saved: &[TaskKey], rows: &[WorkRow], done: &TaskKey) -> bool {
+    state == "working" || state == "review" && advance(saved, rows, done).is_some()
+}
+
 /// The row before or after `open`, with no wrap; the first when none is open.
 pub(crate) fn beside(rows: &[WorkRow], open: Option<&TaskKey>, forward: bool) -> Option<TaskKey> {
     let at = open.and_then(|k| rows.iter().position(|r| r.key() == *k));
@@ -546,6 +552,16 @@ mod tests {
         let rows = [row("a", "needs"), row("b", "review"), WorkRow { copy: true, ..row("c", "review") }, row("d", "working")];
         assert_eq!(queue_after(&rows, &key("b")), [key("a")]);
         assert_eq!(advance(&[key("c")], &rows[2..], &key("b")), None);
+    }
+
+    #[test]
+    fn an_answer_that_leaves_its_task_to_review_stays_on_it_when_nothing_else_waits() {
+        let row = |task: &str, state: &str| WorkRow { bot_id: "b".into(), task_id: task.into(), state: state.into(), ..Default::default() };
+        let done = TaskKey::new("b", "a");
+        assert!(!goes_on("review", &[], &[row("a", "review"), row("w", "working")], &done));
+        assert!(goes_on("review", &[], &[row("a", "review"), row("c", "needs")], &done), "another one waits");
+        assert!(goes_on("working", &[], &[row("a", "working")], &done));
+        assert!(!goes_on("needs", &[], &[row("a", "needs"), row("c", "needs")], &done));
     }
 
     #[test]
