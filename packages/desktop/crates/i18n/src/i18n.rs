@@ -57,7 +57,11 @@ impl Locale {
         let mut parts = tag.split('-');
         match parts.next()? {
             "en" => Some(Locale::English),
-            "zh" if !parts.any(|p| matches!(p, "hant" | "tw" | "hk" | "mo")) => Some(Locale::ChineseSimplified),
+            "zh" => {
+                let rest: Vec<&str> = parts.collect();
+                let traditional = !rest.contains(&"hans") && rest.iter().any(|p| matches!(*p, "hant" | "tw" | "hk" | "mo"));
+                (!traditional).then_some(Locale::ChineseSimplified)
+            }
             _ => None,
         }
     }
@@ -150,6 +154,7 @@ mod tests {
         assert_eq!(pick(&["fr-FR", "zh-CN"]), Locale::ChineseSimplified);
         assert_eq!(pick(&["zh-Hant-TW", "en-GB"]), Locale::English);
         assert_eq!(pick(&["zh-HK"]), Locale::English);
+        assert_eq!(pick(&["zh-Hans-HK", "en-US"]), Locale::ChineseSimplified);
         assert_eq!(pick(&["fr"]), Locale::English);
         assert_eq!(pick(&[]), Locale::English);
     }

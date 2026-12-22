@@ -268,7 +268,9 @@ impl Board {
                 }
             }
             Menu::Access => {
-                for (i, (value, title, hint)) in access_choices(launch.side.default_access).into_iter().filter(|(_, title, _)| matches(title)).enumerate() {
+                for (i, (value, title, hint)) in
+                    access_choices(launch.side.default_access).into_iter().filter(|(_, title, _)| matches(title) || matches(i18n::t(title))).enumerate()
+                {
                     let row = crate::composer::launch::access_row(
                         ("board-launch-access-row", i),
                         value == launch.choices.pick.access,

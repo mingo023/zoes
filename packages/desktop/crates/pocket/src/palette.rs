@@ -59,16 +59,22 @@ pub struct Entry {
     pub pick: Pick,
     lead: Lead,
     title: String,
+    /// The title in English, which a search matches too.
+    english: String,
     detail: String,
 }
 
 impl Entry {
     pub(crate) fn board(command: BoardCommand, title: impl Into<String>, icon: &'static str, detail: impl Into<String>) -> Self {
-        Self { pick: Pick::Board(command), lead: Lead::Icon(icon), title: title.into(), detail: detail.into() }
+        Self { pick: Pick::Board(command), lead: Lead::Icon(icon), title: title.into(), english: String::new(), detail: detail.into() }
+    }
+
+    pub(crate) fn also(self, english: impl Into<String>) -> Self {
+        Self { english: english.into(), ..self }
     }
 
     pub(crate) fn matches(&self, words: &[String]) -> bool {
-        matches(words, &[&self.title, &self.detail])
+        matches(words, &[&self.title, &self.english, &self.detail])
     }
 }
 
@@ -207,6 +213,7 @@ fn session_entry((project, branch, c): SessionCard) -> Entry {
             .collect::<Vec<_>>()
             .join(" · "),
         title: c.title,
+        english: String::new(),
         pick: Pick::Session(c.id),
     }
 }
@@ -244,6 +251,7 @@ fn tree_entries(words: &[String], trees: Vec<(String, String, git::Worktree)>, a
                 pick: Pick::Tree { project, tree: (!w.main).then_some(w.path) },
                 lead: Lead::Icon(WORKTREE_ICON),
                 title,
+                english: String::new(),
             })
         })
         .take(5)
@@ -262,6 +270,7 @@ fn local_entries(words: &[String], locals: Vec<(String, Local)>) -> Vec<Entry> {
             pick: Pick::Tree { project: l.project, tree: Some(l.id) },
             lead: Lead::Icon(LOCAL_ICON),
             title: l.name,
+            english: String::new(),
             detail: project_name,
         })
         .take(5)
@@ -284,7 +293,7 @@ fn file_entries(words: &[String], root: &str, changed: &[String], files: &[Strin
                 (false, true) => i18n::tf("{} · modified", &[&dir]),
                 _ => dir,
             };
-            Entry { pick: Pick::File(format!("{root}/{p}")), lead: Lead::File, title: basename(p), detail }
+            Entry { pick: Pick::File(format!("{root}/{p}")), lead: Lead::File, title: basename(p), english: String::new(), detail }
         })
         .collect()
 }
@@ -294,22 +303,60 @@ fn action_entries(words: &[String], project: &str, sounds: &Sounds, agents: &Age
         pick: Pick::Sound(cue),
         lead: Lead::Icon("bell"),
         title: i18n::tf("{} sound: {}", &[i18n::t(cue.name()), i18n::t(if cue.on(sounds) { "On" } else { "Off" })]),
+        english: format!("{} sound: {}", cue.name(), if cue.on(sounds) { "On" } else { "Off" }),
         detail: String::new(),
     };
-    let pages =
-        pages::offered(agents).map(|p| Entry { pick: Pick::Go(p.screen), lead: Lead::Icon(p.icon), title: i18n::t(p.title).into(), detail: String::new() });
+    let pages = pages::offered(agents).map(|p| Entry {
+        pick: Pick::Go(p.screen),
+        lead: Lead::Icon(p.icon),
+        title: i18n::t(p.title).into(),
+        english: p.title.into(),
+        detail: String::new(),
+    });
     [
-        Entry { pick: Pick::New, lead: Lead::Icon("sparkle"), title: i18n::tf("New session in {}", &[project]), detail: String::new() },
-        Entry { pick: Pick::Split, lead: Lead::Icon("split-right"), title: i18n::t("Open selected in a split").into(), detail: String::new() },
-        Entry { pick: Pick::Next, lead: Lead::Waiting, title: i18n::t("Go to next Needs you").into(), detail: String::new() },
-        Entry { pick: Pick::UpNext, lead: Lead::Icon("forward"), title: i18n::t("Go to Up next").into(), detail: String::new() },
-        Entry { pick: Pick::Browser, lead: Lead::Icon("globe"), title: i18n::t("Open browser").into(), detail: String::new() },
+        Entry {
+            pick: Pick::New,
+            lead: Lead::Icon("sparkle"),
+            title: i18n::tf("New session in {}", &[project]),
+            english: format!("New session in {project}"),
+            detail: String::new(),
+        },
+        Entry {
+            pick: Pick::Split,
+            lead: Lead::Icon("split-right"),
+            title: i18n::t("Open selected in a split").into(),
+            english: "Open selected in a split".into(),
+            detail: String::new(),
+        },
+        Entry {
+            pick: Pick::Next,
+            lead: Lead::Waiting,
+            title: i18n::t("Go to next Needs you").into(),
+            english: "Go to next Needs you".into(),
+            detail: String::new(),
+        },
+        Entry {
+            pick: Pick::UpNext,
+            lead: Lead::Icon("forward"),
+            title: i18n::t("Go to Up next").into(),
+            english: "Go to Up next".into(),
+            detail: String::new(),
+        },
+        Entry { pick: Pick::Browser, lead: Lead::Icon("globe"), title: i18n::t("Open browser").into(), english: "Open browser".into(), detail: String::new() },
     ]
     .into_iter()
     .chain(pages)
     .chain([
-        Entry { pick: Pick::PairPhone, lead: Lead::Icon("shield"), title: i18n::t("Pair phone…").into(), detail: String::new() },
-        Entry { pick: Pick::HostFolder, lead: Lead::Icon("globe"), title: i18n::t("Open folder on a host…").into(), detail: String::new() },
+        Entry {
+            pick: Pick::PairPhone, lead: Lead::Icon("shield"), title: i18n::t("Pair phone…").into(), english: "Pair phone…".into(), detail: String::new()
+        },
+        Entry {
+            pick: Pick::HostFolder,
+            lead: Lead::Icon("globe"),
+            title: i18n::t("Open folder on a host…").into(),
+            english: "Open folder on a host…".into(),
+            detail: String::new(),
+        },
     ])
     .chain(Cue::ALL.map(sound))
     .filter(|e| match e.pick {
@@ -317,7 +364,7 @@ fn action_entries(words: &[String], project: &str, sounds: &Sounds, agents: &Age
         Pick::PairPhone => may_open(Overlay::PairPhone, agents),
         _ => true,
     })
-    .filter(|e| matches(words, &[&e.title]))
+    .filter(|e| matches(words, &[&e.title, &e.english]))
     .collect()
 }
 
@@ -581,12 +628,12 @@ impl Desktop {
         }
         let project = self.project.as_deref().map(|p| self.repo_name(p)).unwrap_or_default();
         let mut actions = action_entries(words, &project, &self.store.sounds, &self.agents);
-        if let Some(entry) = self.handoff_entry(cx).filter(|e| matches(words, &[&e.title])) {
+        if let Some(entry) = self.handoff_entry(cx).filter(|e| matches(words, &[&e.title, &e.english])) {
             actions.push(entry);
         }
         let open_in = i18n::t("Open worktree in…");
-        if self.opens_in(cx).is_some() && matches(words, &[open_in]) {
-            actions.push(Entry { pick: Pick::OpenIn, lead: Lead::Icon("folder"), title: open_in.into(), detail: String::new() });
+        if self.opens_in(cx).is_some() && matches(words, &[open_in, "Open worktree in…"]) {
+            actions.push(Entry { pick: Pick::OpenIn, lead: Lead::Icon("folder"), title: open_in.into(), english: String::new(), detail: String::new() });
         }
         let groups = match q {
             Query::Actions(_) => vec![("Actions", actions)],
@@ -631,7 +678,7 @@ impl Desktop {
         };
         let projects = self.projects(cx);
         let detail = format!("{} · {}", self.agent_name(&s.provider), self.repo_name(self.agent_project(s, &s.cwd, &projects).unwrap_or(&s.cwd)));
-        Some(Entry { pick: Pick::Handoff(s.id.clone()), lead: Lead::Icon("server"), title, detail })
+        Some(Entry { pick: Pick::Handoff(s.id.clone()), lead: Lead::Icon("server"), title, english: format!("Move “{}” to a host…", s.title), detail })
     }
 
     fn activate(&mut self, pick: Pick, window: &mut Window, cx: &mut Context<Self>) {
@@ -912,6 +959,17 @@ mod tests {
         assert_eq!(all, want.map(|(p, t)| (p, t.to_string())));
         let session: Vec<_> = action_entries(&strings(&["session"]), "app", &Sounds::default(), &offering_automations()).into_iter().map(|e| e.pick).collect();
         assert_eq!(session, vec![Pick::New]);
+    }
+
+    #[test]
+    fn a_chinese_palette_finds_an_action_by_its_english_or_chinese_name() {
+        i18n::set(i18n::Locale::ChineseSimplified);
+        let found =
+            |q: &[&str]| action_entries(&strings(q), "app", &Sounds::default(), &offering_automations()).into_iter().map(|e| e.pick).collect::<Vec<_>>();
+        let (english, chinese) = (found(&["browser"]), found(&["浏览器"]));
+        i18n::set(i18n::Locale::English);
+        assert_eq!(english, vec![Pick::Browser]);
+        assert_eq!(chinese, vec![Pick::Browser]);
     }
 
     #[test]

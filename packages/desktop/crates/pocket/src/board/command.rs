@@ -145,33 +145,28 @@ impl Desktop {
         let board = self.board.read(cx);
         let layout = if board.layout == Layout::Board { Layout::List } else { Layout::Board };
         let (layout_label, layout_icon) = if layout == Layout::Board { ("Switch to Board", "blocks") } else { ("Switch to List", "list") };
-        let layout_label = i18n::t(layout_label);
-        let closed = i18n::t(if board.show_closed { "Hide closed tickets" } else { "Show closed tickets" });
+        let closed = if board.show_closed { "Hide closed tickets" } else { "Show closed tickets" };
         let dark = theme::dark(cx.window_appearance());
+        let named = |command: Command, english: &str, icon: &'static str| Entry::board(command, i18n::t(english), icon, "").also(english);
         let mut choices = vec![
-            Entry::board(Command::New, i18n::t("New ticket"), "plus", ""),
-            Entry::board(Command::Layout(layout), layout_label, layout_icon, ""),
-            Entry::board(Command::Status(Col::NeedsYou), i18n::t("Filter by Needs you"), "status-needs", ""),
-            Entry::board(Command::Help, i18n::t("Keyboard shortcuts"), "keyboard", ""),
-            Entry::board(Command::Closed, closed, "status-closed", ""),
+            named(Command::New, "New ticket", "plus"),
+            named(Command::Layout(layout), layout_label, layout_icon),
+            named(Command::Status(Col::NeedsYou), "Filter by Needs you", "status-needs"),
+            named(Command::Help, "Keyboard shortcuts", "keyboard"),
+            named(Command::Closed, closed, "status-closed"),
         ];
         let mut found = Vec::new();
         if !words.is_empty() {
-            choices.extend(
-                COLS.into_iter()
-                    .filter(|col| *col != Col::NeedsYou)
-                    .map(|col| Entry::board(Command::Status(col), i18n::tf("Filter by {}", &[i18n::t(col.name())]), "filter", "")),
-            );
-            choices.extend(
-                board.side.labels.iter().map(|(id, label)| Entry::board(Command::Agent(id.clone()), i18n::tf("Filter by agent: {}", &[label]), "bot", "")),
-            );
-            choices.extend(
-                board
-                    .side
-                    .projects
-                    .iter()
-                    .map(|(id, project)| Entry::board(Command::Project(id.clone()), i18n::tf("Filter by project: {}", &[&project.name]), "folder", "")),
-            );
+            choices.extend(COLS.into_iter().filter(|col| *col != Col::NeedsYou).map(|col| {
+                Entry::board(Command::Status(col), i18n::tf("Filter by {}", &[i18n::t(col.name())]), "filter", "").also(format!("Filter by {}", col.name()))
+            }));
+            choices.extend(board.side.labels.iter().map(|(id, label)| {
+                Entry::board(Command::Agent(id.clone()), i18n::tf("Filter by agent: {}", &[label]), "bot", "").also(format!("Filter by agent: {label}"))
+            }));
+            choices.extend(board.side.projects.iter().map(|(id, project)| {
+                Entry::board(Command::Project(id.clone()), i18n::tf("Filter by project: {}", &[&project.name]), "folder", "")
+                    .also(format!("Filter by project: {}", project.name))
+            }));
             choices.extend(
                 [
                     (Grouping::Status, "Group by status"),
@@ -181,7 +176,7 @@ impl Desktop {
                     (Grouping::None, "Remove grouping"),
                 ]
                 .into_iter()
-                .map(|(group, label)| Entry::board(Command::Group(group), i18n::t(label), "blocks", "")),
+                .map(|(group, label)| named(Command::Group(group), label, "blocks")),
             );
             choices.extend(
                 [
@@ -191,20 +186,23 @@ impl Desktop {
                     (Order::Name, "Order by name"),
                 ]
                 .into_iter()
-                .map(|(order, label)| Entry::board(Command::Order(order), i18n::t(label), "sliders", "")),
+                .map(|(order, label)| named(Command::Order(order), label, "sliders")),
             );
             if board.filters.any() {
-                choices.push(Entry::board(Command::Clear, i18n::t("Clear filters"), "x", ""));
+                choices.push(named(Command::Clear, "Clear filters", "x"));
             }
             if board.tickets.limit < 12 {
-                choices.push(Entry::board(
-                    Command::IncreaseLimit,
-                    i18n::t("Work on more at once"),
-                    "bolt",
-                    format!("{} → {}", board.tickets.limit, board.tickets.limit + 1),
-                ));
+                choices.push(
+                    Entry::board(
+                        Command::IncreaseLimit,
+                        i18n::t("Work on more at once"),
+                        "bolt",
+                        format!("{} → {}", board.tickets.limit, board.tickets.limit + 1),
+                    )
+                    .also("Work on more at once"),
+                );
             }
-            choices.push(Entry::board(Command::Theme, i18n::t(if dark { "Switch to light theme" } else { "Switch to dark theme" }), "appearance", ""));
+            choices.push(named(Command::Theme, if dark { "Switch to light theme" } else { "Switch to dark theme" }, "appearance"));
             choices.retain(|entry| entry.matches(words));
         }
         let current = if words.is_empty() {
@@ -219,7 +217,12 @@ impl Desktop {
         } else {
             board.tickets.tickets.iter().collect()
         };
-        let (start_now, answer) = (i18n::t("Start now").to_lowercase(), i18n::t("Answer").to_lowercase());
+        let said = |english: &str, fields: &[&str]| {
+            [english, i18n::t(english)].into_iter().any(|name| {
+                let lower = name.to_lowercase();
+                words.iter().any(|word| lower.contains(word)) && matches(words, &[&[name][..], fields].concat())
+            })
+        };
         for ticket in current {
             let id = &ticket.id;
             let key = ticket_key(&self.repo_name(&ticket.folder), ticket.number).unwrap_or_default();
@@ -244,22 +247,17 @@ impl Desktop {
                 (Action::Close, "Close", "status-closed"),
                 (Action::Restore, "Restore", "reload"),
             ] {
-                let verb = i18n::t(verb);
-                if available.contains(&action)
-                    && words.iter().any(|word| verb.to_lowercase().contains(word))
-                    && matches(words, &[verb, &key, &ticket.title, &ticket.number.to_string()])
-                {
+                if available.contains(&action) && said(verb, &[&key, &ticket.title, &ticket.number.to_string()]) {
+                    let verb = i18n::t(verb);
                     choices.push(Entry::board(Command::Action(action, id.clone()), format!("{verb} {key}"), icon, &ticket.title));
                 }
             }
             if (matches!(ticket.state, State::Todo | State::Queued) || available.contains(&Action::StartAgain))
-                && words.iter().any(|word| start_now.contains(word))
-                && matches(words, &[&start_now, &key, &ticket.title, &ticket.number.to_string()])
+                && said("Start now", &[&key, &ticket.title, &ticket.number.to_string()])
             {
                 choices.push(Entry::board(Command::StartNow(id.clone()), i18n::tf("Start now: {}", &[&key]), "bolt", &ticket.title));
             }
-            if words.iter().any(|word| answer.contains(word))
-                && matches(words, &[&answer, &key, &ticket.title])
+            if said("Answer", &[&key, &ticket.title])
                 && self.agents.pending.iter().any(|ask| ask.agent_id == ticket.agent_id && ask.tool_name == "AskUserQuestion")
             {
                 choices.push(Entry::board(Command::Peek(id.clone()), i18n::tf("Answer {}", &[&key]), "reply", &ticket.title));
