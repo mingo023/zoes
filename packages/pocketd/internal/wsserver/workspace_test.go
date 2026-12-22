@@ -501,19 +501,28 @@ func TestAFolderProjectAboveARepoProjectDoesNotTakeItsWorktrees(t *testing.T) {
 	}
 }
 
-func TestAFolderAndABranchThatBothStayAreBothReported(t *testing.T) {
+func TestASubagentsFolderAndBranchThatBothStayAreReportedAndKeepTheParentsWorktree(t *testing.T) {
 	var b bench
-	local(t, aPhone, withWorkspace(t, &b))
-	wt := filepath.Join(b.root, "pocket", "calm-otter")
-	if _, err := worktree.Add(b.s.Registry.Load(), b.project, "calm-otter", ""); err != nil {
-		t.Fatal(err)
+	tree := func(name string) string { return filepath.Join(b.root, "pocket", name) }
+	local(t, aPhone, withWorkspace(t, &b), func(s *Server) {
+		s.Workspace.SubagentTrees = func(string, func(string, int64) string) (orch.Subtrees, error) {
+			return orch.Subtrees{Local: []string{tree("child")}}, nil
+		}
+	})
+	for _, name := range []string{"parent", "child"} {
+		if _, err := worktree.Add(b.s.Registry.Load(), b.project, name, ""); err != nil {
+			t.Fatal(err)
+		}
 	}
-	hold(t, wt)
-	os.WriteFile(filepath.Join(b.project, ".git", "refs", "heads", "calm-otter.lock"), nil, 0o644)
+	hold(t, tree("child"))
+	os.WriteFile(filepath.Join(b.project, ".git", "refs", "heads", "child.lock"), nil, 0o644)
 	c := &conn{s: b.s, who: peer.Principal{Kind: peer.Owner}}
-	err := c.removeWorktree(wt, nil, hosts.Deletion{DeleteBranch: true})
-	if m := workspaceError("wd", err).Message; !strings.Contains(m, "calm-otter.lock") || !strings.Contains(m, "its folder couldn't be deleted: "+wt) {
-		t.Fatalf("got %q", m)
+	err := c.removeWorktree(tree("parent"), nil, hosts.Deletion{DeleteBranch: true})
+	if m := workspaceError("wd", err).Message; !strings.Contains(m, "child.lock") || !strings.Contains(m, "its folder couldn't be deleted: "+tree("child")) {
+		t.Errorf("got %q", m)
+	}
+	if _, err := os.Stat(filepath.Join(tree("parent"), ".git")); err != nil {
+		t.Errorf("the parent's worktree went, as it doesn't when only a branch stays: %v", err)
 	}
 }
 

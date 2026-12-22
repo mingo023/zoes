@@ -368,7 +368,7 @@ func (c *conn) removeWorktree(path string, subagents []string, d hosts.Deletion)
 				err = dropBranch(t.project, t.Branch, force)
 			}
 		}
-		if errors.Is(err, worktree.ErrFolderStays) {
+		if _, branch := errors.AsType[branchFailed](err); !branch && errors.Is(err, worktree.ErrFolderStays) {
 			stays = errors.Join(stays, err)
 			continue
 		}
