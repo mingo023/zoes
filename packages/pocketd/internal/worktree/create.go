@@ -355,6 +355,7 @@ func Remove(f registry.File, project, path string) error {
 	case ws[i].Main:
 		return ErrMain
 	}
+	folder, _ := os.Lstat(abs)
 	out, err := gitcmd.Command("-C", project, "worktree", "remove", "--force", abs).CombinedOutput()
 	if err == nil {
 		return nil
@@ -364,10 +365,11 @@ func Remove(f registry.File, project, path string) error {
 	if listErr != nil || slices.ContainsFunc(parse(string(list)), is) {
 		return errors.New(strings.TrimSpace(string(out)))
 	}
-	return removeFolder(abs)
+	return removeFolder(abs, folder)
 }
 
-func removeFolder(path string) error {
+// removeFolder deletes the folder at path while it's still the one was describes.
+func removeFolder(path string, was fs.FileInfo) error {
 	// Held open, so what a process puts at path, or links to from it, meanwhile stays out of reach.
 	root, err := os.OpenRoot(path)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -377,6 +379,9 @@ func removeFolder(path string) error {
 		return fmt.Errorf("%w: %w", ErrFolderStays, err)
 	}
 	defer root.Close()
+	if is, err := root.Stat("."); err != nil || !os.SameFile(is, was) {
+		return fmt.Errorf("%w: something else is at %s now", ErrFolderStays, path)
+	}
 	for deadline := time.Now().Add(folderWait); ; time.Sleep(100 * time.Millisecond) {
 		err := empty(root)
 		if err == nil {

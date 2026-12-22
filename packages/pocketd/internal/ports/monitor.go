@@ -138,14 +138,15 @@ func (m *Monitor) StopIn(dir string) {
 		cwd, _, ok := describe(pid)
 		return ok && (cwd == dir || strings.HasPrefix(cwd, dir+string(filepath.Separator)))
 	}
-	live := owned(entries(procs), m.roots())
+	roots := m.roots()
+	live := owned(entries(procs), roots)
 	var pids []int
 	for _, p := range found {
 		if _, ok := live[p.Pid]; ok || !in(p.Pid) {
 			continue
 		}
 		if read, err := proc.Read(p.Pid); err == nil && envdir.Value(read.Env, proc.Marker) != "" {
-			pids = append(pids, launched(p.Pid, procs, in)...)
+			pids = append(pids, targets(p.Pid, launched(p.Pid, procs, in), roots)...)
 		}
 	}
 	if len(pids) == 0 {

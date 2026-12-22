@@ -163,16 +163,17 @@ func init() {
 	if err != nil {
 		os.Exit(1)
 	}
-	defer l.Close()
 	dir, _ := os.Getwd()
 	cache := filepath.Join(dir, "node_modules", ".vite")
-	for i := 0; ; i++ {
+	for i, end := 0, time.Now().Add(time.Minute); time.Now().Before(end); i++ {
 		os.MkdirAll(cache, 0o755)
 		os.WriteFile(filepath.Join(cache, strconv.Itoa(i%500)), nil, 0o644)
 		if i == 500 {
 			os.WriteFile(filepath.Join(cache, "pid"), []byte(strconv.Itoa(os.Getpid())), 0o644)
 		}
 	}
+	l.Close()
+	os.Exit(0)
 }
 
 func TestDeletingAWorktreeStopsTheServerItsTerminalLeft(t *testing.T) {
@@ -180,6 +181,9 @@ func TestDeletingAWorktreeStopsTheServerItsTerminalLeft(t *testing.T) {
 	desktop := h.Owner(proto.CapWorkspace)
 	desktop.Send(map[string]any{"type": "worktree.create", "id": "w", "requestId": "r1", "project": h.Repo, "name": "calm-otter"})
 	made := desktop.WaitFor("the worktree", func(m Message) bool { return m.Type == "worktree.created" || m.Type == "error" })
+	if made.Type != "worktree.created" {
+		t.Fatalf("got %s", made.Raw)
+	}
 	var tree proto.WorktreeCreated
 	json.Unmarshal([]byte(made.Raw), &tree)
 	c := h.Ops()

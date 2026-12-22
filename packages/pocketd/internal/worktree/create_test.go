@@ -307,6 +307,28 @@ func TestRemoveSaysWhichFolderItCouldNotDelete(t *testing.T) {
 	}
 }
 
+func TestAFolderSwappedForALinkIsNotFollowed(t *testing.T) {
+	dir := t.TempDir()
+	path, other := filepath.Join(dir, "calm-otter"), filepath.Join(dir, "other")
+	os.Mkdir(path, 0o755)
+	os.Mkdir(other, 0o755)
+	os.WriteFile(filepath.Join(other, "work.txt"), nil, 0o644)
+	was, err := os.Lstat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.Remove(path)
+	if err := os.Symlink(other, path); err != nil {
+		t.Skip(err)
+	}
+	if err := removeFolder(path, was); !errors.Is(err, ErrFolderStays) {
+		t.Errorf("got %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(other, "work.txt")); err != nil {
+		t.Fatalf("the link's target lost its file: %v", err)
+	}
+}
+
 func TestRemoveLeavesAWorktreeGitKeeps(t *testing.T) {
 	p := repo(t)
 	f := worktreesIn(p, filepath.Join(t.TempDir(), "wt"))
