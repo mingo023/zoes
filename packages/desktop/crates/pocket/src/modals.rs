@@ -2,9 +2,9 @@ pub(crate) mod add_project;
 pub(crate) mod add_to_machine;
 pub(crate) mod boat;
 pub(crate) mod bot_fields;
-pub(crate) mod bot_settings;
 pub(crate) mod clone_project;
 pub(crate) mod confirm;
+pub(crate) mod focus;
 pub(crate) mod form;
 pub(crate) mod host_finder;
 pub(crate) mod ignored_files;
@@ -24,17 +24,12 @@ pub(crate) fn may_open(o: Overlay, agents: &Agents) -> bool {
     match o {
         Overlay::PairPhone => agents.owner() && agents.pairing(),
         Overlay::NewBot
-        | Overlay::BotSettings(_)
         | Overlay::DeleteBot(_)
         | Overlay::WorkerLog(_)
-        | Overlay::BotActivity
-        | Overlay::BotNotes
-        | Overlay::BotSchedules
+        | Overlay::BotTask
+        | Overlay::NewThread
         | Overlay::BotFeedback
         | Overlay::MergeBotPr(_)
-        | Overlay::BotSearch
-        | Overlay::AllThreads
-        | Overlay::NewThread
         | Overlay::BotWelcome
         | Overlay::WakeEditor => agents.bots_v2_offered(),
         Overlay::Boat => agents.boat_offered(),
@@ -50,17 +45,12 @@ pub(crate) fn dims(o: Overlay) -> bool {
         | Overlay::Clone
         | Overlay::Confirm
         | Overlay::NewBot
-        | Overlay::BotSettings(_)
         | Overlay::DeleteBot(_)
         | Overlay::WorkerLog(_)
-        | Overlay::BotActivity
-        | Overlay::BotNotes
-        | Overlay::BotSchedules
+        | Overlay::BotTask
+        | Overlay::NewThread
         | Overlay::BotFeedback
         | Overlay::MergeBotPr(_)
-        | Overlay::BotSearch
-        | Overlay::AllThreads
-        | Overlay::NewThread
         | Overlay::BotWelcome
         | Overlay::WakeEditor
         | Overlay::PairPhone
@@ -82,17 +72,12 @@ pub(crate) fn entrance(o: Overlay, reduce_motion: bool) -> Option<(u64, f32)> {
         | Overlay::Clone
         | Overlay::Confirm
         | Overlay::NewBot
-        | Overlay::BotSettings(_)
         | Overlay::DeleteBot(_)
         | Overlay::WorkerLog(_)
-        | Overlay::BotActivity
-        | Overlay::BotNotes
-        | Overlay::BotSchedules
+        | Overlay::BotTask
+        | Overlay::NewThread
         | Overlay::BotFeedback
         | Overlay::MergeBotPr(_)
-        | Overlay::BotSearch
-        | Overlay::AllThreads
-        | Overlay::NewThread
         | Overlay::BotWelcome
         | Overlay::WakeEditor
         | Overlay::PairPhone
@@ -111,13 +96,13 @@ impl Desktop {
             return;
         }
         self.close_menus(cx);
+        self.note_opener(&o, window, cx);
         self.overlay = Some(o.clone());
         match o {
             Overlay::Palette => self.open_palette(window, cx),
             Overlay::AddRepo => self.reset_repo_form(None, window, cx),
             Overlay::Clone => self.reset_clone_form(window, cx),
             Overlay::PairPhone => self.begin_pairing(window, cx),
-            Overlay::BotSearch | Overlay::AllThreads => self.start_bot_search(window, cx),
             Overlay::NewThread => self.new_thread(window, cx),
             Overlay::NewBot => self.reset_new_bot(window, cx),
             Overlay::Boat => self.focus_boat(window, cx),
@@ -126,12 +111,9 @@ impl Desktop {
             | Overlay::Handoff
             | Overlay::AddTo
             | Overlay::Preview
-            | Overlay::BotSettings(_)
             | Overlay::DeleteBot(_)
             | Overlay::WorkerLog(_)
-            | Overlay::BotActivity
-            | Overlay::BotNotes
-            | Overlay::BotSchedules
+            | Overlay::BotTask
             | Overlay::BotFeedback
             | Overlay::MergeBotPr(_)
             | Overlay::BotWelcome
@@ -148,7 +130,9 @@ impl Desktop {
             _ => {}
         }
         self.host_finder.update(cx, |f, _| f.drop_finder());
-        self.refocus(window, cx);
+        if !self.focus_opener(window, cx) {
+            self.refocus(window, cx);
+        }
         self.tell_cloud_signed_out(cx);
     }
 
@@ -175,22 +159,19 @@ impl Desktop {
             Overlay::PairPhone => self.pair_view(),
             Overlay::Handoff => self.handoff_view(cx),
             Overlay::NewBot => self.new_bot_view(cx),
-            Overlay::BotSettings(_) => self.bot_settings_view(),
-            Overlay::DeleteBot(bot) => self.delete_bot_view(bot, cx),
-            Overlay::BotActivity => self.thread_activity(cx),
-            Overlay::BotNotes => self.notes_view(cx),
-            Overlay::BotSchedules => self.schedules_view(window, cx),
-            Overlay::BotFeedback => self.feedback_view(cx),
-            Overlay::MergeBotPr(task) => self.merge_bot_pr_view(task, cx),
-            Overlay::BotSearch | Overlay::AllThreads => self.bot_search_view(cx),
-            Overlay::NewThread => self.thread_form(cx),
+            Overlay::DeleteBot(bot) => self.delete_bot_view(bot, window, cx),
+            Overlay::BotFeedback => self.feedback_view(window, cx),
+            Overlay::MergeBotPr(task) => self.merge_bot_pr_view(task, window, cx),
             Overlay::WorkerLog(task) => self.worker_log_sheet(task, cx),
+            Overlay::NewThread => self.thread_form(window, cx),
+            Overlay::BotTask => self.task_sheet_view(window, cx),
             Overlay::BotWelcome => self.bot_welcome_view(cx),
             Overlay::WakeEditor => self.wake_editor_view(),
             Overlay::Boat => self.boat_view(cx),
             Overlay::AddTo => self.add_to_view(cx),
             Overlay::Preview => self.page_preview_view(cx),
         };
+        let body = self.trapped(&o, body);
         let entrance = entrance(o.clone(), cx.reduce_motion() || self.capturing);
         let backdrop = if dims(o) { ui::scrim("backdrop") } else { div().id("backdrop").absolute().inset_0().occlude() }
             .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.close_overlay(window, cx)));

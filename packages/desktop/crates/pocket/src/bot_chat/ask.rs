@@ -1,9 +1,12 @@
 //! A permission the bot or one of its workers asks for: the exact command, then Allow, Always for the bot, and Deny.
 //! Once answered, the card keeps the command and says what was chosen.
 
+use super::answers::Reply;
 use super::cards::{actions, shell, small};
 use crate::bots::colors::*;
+use crate::bots::tasks::off;
 use crate::desktop::Desktop;
+use crate::modals::focus::stop;
 use agents::Decision;
 use agents::bots::BotInfo;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -30,8 +33,8 @@ fn command(text: &str) -> Div {
     div()
         .w_full()
         .p(px(12.))
-        .rounded(px(10.))
-        .bg(WINDOW_SOLID)
+        .rounded(px(8.))
+        .bg(theme::FILL_2)
         .font_family(MONO)
         .text_size(px(13.))
         .line_height(px(20.))
@@ -43,31 +46,35 @@ impl Desktop {
     /// The command and its buttons while the ask is open; Always shows only where pocketd offers it, which it doesn't
     /// for a bot on a linked host or a command no rule can name.
     pub(crate) fn bot_ask_body(&mut self, bot: &BotInfo, key: &str, request: &str, cmd: &str, cx: &mut Context<Self>) -> Div {
-        let Some(pending) = self.agents.pending.iter().find(|p| p.request_id == request) else { return self.bot_receipt(key, &bot.name, cmd, "gone", cx) };
-        let always = pending.options.iter().find(|o| o.id == BOT_ALWAYS).map(|o| o.label.clone());
-        if self.bot_screens.chat.answered.contains(request) {
-            return self.bot_receipt(key, &bot.name, cmd, "", cx);
+        if !self.agents.pending.iter().any(|p| p.request_id == request) {
+            return self.bot_receipt(key, &bot.name, cmd, "gone", cx);
         }
-        let answer = |decision: Option<Decision>| {
+        self.permission_form(bot, request, cmd, cx)
+    }
+
+    /// The command an open ask would run and the answers to it.
+    pub(crate) fn permission_form(&mut self, bot: &BotInfo, request: &str, cmd: &str, cx: &mut Context<Self>) -> Div {
+        let form = div().flex().flex_col().gap(px(10.));
+        if let Some(said) = self.answer_on_its_way(request) {
+            return form.child(command(cmd)).child(said);
+        }
+        let always = self.agents.pending.iter().find(|p| p.request_id == request).is_some_and(|p| p.options.iter().any(|o| o.id == BOT_ALWAYS));
+        let here = self.answerable(request) && self.bot_reachable(bot);
+        let answer = |button: Stateful<Div>, reply: Reply| {
+            if !here {
+                return off(button);
+            }
             let request = request.to_string();
-            cx.listener(move |this: &mut Desktop, _: &ClickEvent, _, cx| {
+            button.on_click(cx.listener(move |this: &mut Desktop, _: &ClickEvent, _, cx| {
                 cx.stop_propagation();
-                let Some(p) = this.agents.pending.iter().find(|p| p.request_id == request) else { return };
-                if (decision.is_none() && !p.options.iter().any(|o| o.id == BOT_ALWAYS)) || !this.bot_screens.chat.answered.insert(request.clone()) {
-                    return;
-                }
-                match decision {
-                    Some(d) => this.outbox.resolve(&request, d),
-                    None => this.outbox.allow_with(&request, BOT_ALWAYS),
-                }
-                cx.notify();
-            })
+                this.bot_reply_to(&request, reply.clone(), cx);
+            }))
         };
-        let choice = |id, variant, label: &str| small(id, variant, None, label.to_owned()).h(px(32.)).px(px(14.)).rounded(px(10.));
-        let allow = choice(format!("{key}-allow"), Variant::Primary, "Allow").on_click(answer(Some(Decision::Allow)));
-        let saved = always.map(|label| choice(format!("{key}-always"), Variant::Secondary, &label).on_click(answer(None)));
-        let deny = choice(format!("{key}-deny"), Variant::Ghost, "Deny").on_click(answer(Some(Decision::Deny)));
-        div().flex().flex_col().gap(px(12.)).child(command(cmd)).child(actions().child(allow).children(saved).child(deny))
+        let choice = |what: &str, variant, label: String| small(format!("{request}-{what}"), variant, None, label).h(px(32.)).px(px(12.)).rounded(px(16.));
+        let allow = answer(choice("allow", Variant::Primary, "Allow".into()), Reply::Decide(Decision::Allow));
+        let saved = always.then(|| answer(choice("always", Variant::Secondary, format!("Always allow for {}", bot.name)), Reply::Option(BOT_ALWAYS)));
+        let deny = answer(choice("deny", Variant::Ghost, "Deny".into()), Reply::Decide(Decision::Deny));
+        form.child(command(cmd)).children(self.answer_failure(request, cx)).child(actions().child(allow).children(saved).child(deny))
     }
 
     /// The bot's own ask in its chat: open while pocketd still waits on it, else what was chosen.
@@ -101,8 +108,7 @@ impl Desktop {
             "denied" => ("x", FAILED_TEXT),
             _ => ("clock", TEXT_2),
         };
-        let row = div()
-            .id(SharedString::from(format!("receipt-{id}")))
+        let row = stop(div().id(SharedString::from(format!("receipt-{id}"))))
             .h(px(44.))
             .px(px(14.))
             .rounded(px(11.))

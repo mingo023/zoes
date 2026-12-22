@@ -10,6 +10,8 @@ pub(crate) struct Draft {
     pub(crate) editing: Option<String>,
     /// The harness picked; none leaves pocketd's default.
     pub(crate) harness: Option<String>,
+    /// The starter picked, by its key.
+    pub(crate) starter: Option<String>,
 }
 
 /// Why `name` can't be a bot's: empty, or another bot's ignoring case. `editing` may keep its own name.
@@ -26,14 +28,44 @@ pub(crate) fn request(draft: &Draft, name: &str, bots: &[BotInfo]) -> Result<New
     let name = name.trim();
     match refused(name, None, bots) {
         Some(e) => Err(e),
-        None => Ok(NewBot { name: name.into(), avatar: Some(draft.look.encode()), agent: draft.harness.clone(), ..Default::default() }),
+        None => Ok(NewBot {
+            name: name.into(),
+            avatar: Some(draft.look.encode()),
+            agent: draft.harness.clone(),
+            starter: draft.starter.clone(),
+            ..Default::default()
+        }),
     }
+}
+
+impl Draft {
+    /// Picks starter `key`, or drops it when it was picked.
+    pub(crate) fn toggle_starter(&mut self, key: &str) {
+        self.starter = (self.starter.as_deref() != Some(key)).then(|| key.to_string());
+    }
+}
+
+/// The mark on starter `key`'s card.
+pub(crate) fn glyph(key: &str) -> &'static str {
+    match key {
+        "bug-fixer" => "code",
+        "ci-watcher" => "bolt",
+        "reviewer" => "eye",
+        "dependency-updater" => "package",
+        "docs-keeper" => "file",
+        _ => "star",
+    }
+}
+
+/// Whether `name` is longer than a bot's name may be.
+pub(crate) fn too_long(name: &str) -> Option<String> {
+    (name.trim().chars().count() > 24).then(|| "Use up to 24 characters.".into())
 }
 
 /// The `bot.update` an edited look sends: only what changed; none when nothing did.
 pub(crate) fn edit(bot: &BotInfo, look: Look, name: &str, bots: &[BotInfo]) -> Result<Option<BotPatch>, String> {
     let name = name.trim();
-    if let Some(e) = refused(name, Some(&bot.id), bots) {
+    if let Some(e) = refused(name, Some(&bot.id), bots).or_else(|| too_long(name).filter(|_| name != bot.name)) {
         return Err(e);
     }
     let patch = BotPatch {
@@ -116,6 +148,16 @@ mod tests {
     }
 
     #[test]
+    fn a_renamed_bot_keeps_to_the_length_a_new_one_does_and_goes_with_its_look_in_one_update() {
+        let bot = named("A name from before the limit was set", 1);
+        let teal = Look { acc: Acc::None, body: Body::Teal };
+        assert_eq!(edit(&bot, teal, "Scout the second of its name", &[]), Err("Use up to 24 characters.".into()));
+        assert!(edit(&bot, teal, &bot.name, &[]).is_ok(), "a name it already had may stay");
+        let both = edit(&bot, teal, "Scout", &[]).unwrap().unwrap();
+        assert_eq!((both.name.as_deref(), both.avatar.as_deref()), (Some("Scout"), Some("mascot:none:teal")));
+    }
+
+    #[test]
     fn a_dev_face_saved_again_unchanged_sends_nothing() {
         let bot = BotInfo { avatar: "face:round:teal".into(), ..named("Scout", 1) };
         assert_eq!(edit(&bot, Look { acc: Acc::None, body: Body::Teal }, "Scout", std::slice::from_ref(&bot)), Ok(None));
@@ -134,6 +176,16 @@ mod tests {
             request(&draft, "Scout", &[]).unwrap(),
             NewBot { name: "Scout".into(), avatar: Some(draft.look.encode()), agent: Some("codex".into()), ..Default::default() }
         );
+    }
+
+    #[test]
+    fn a_starter_is_sent_until_it_is_pressed_again() {
+        let mut draft = Draft::default();
+        draft.toggle_starter("reviewer");
+        draft.toggle_starter("ci-watcher");
+        assert_eq!(request(&draft, "Scout", &[]).unwrap().starter.as_deref(), Some("ci-watcher"));
+        draft.toggle_starter("ci-watcher");
+        assert_eq!(request(&draft, "Scout", &[]).unwrap().starter, None);
     }
 
     #[test]

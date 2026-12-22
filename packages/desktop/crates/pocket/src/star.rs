@@ -159,7 +159,7 @@ pub fn glyph(id: &'static str, thanked: bool, side: f32, reduce_motion: bool) ->
     filled.with_animation(id, Animation::new(POP), |i, t| i.with_transformation(Transformation::scale(size(pop(t), pop(t))))).into_any_element()
 }
 
-fn pop(t: f32) -> f32 {
+pub(crate) fn pop(t: f32) -> f32 {
     let lerp = |a: f32, b: f32, t: f32| a + (b - a) * t;
     match t {
         t if t < 0.35 => lerp(1., 1.35, t / 0.35),

@@ -59,6 +59,8 @@ pub(super) struct Frame {
     pub(super) version: String,
     #[serde(deserialize_with = "automations::known")]
     pub(super) automations: Vec<Automation>,
+    /// A `bottask.get`'s runs are its own shape, which `work` reads.
+    #[serde(deserialize_with = "automations::readable_items")]
     pub(super) runs: Vec<Run>,
     #[serde(deserialize_with = "automations::readable_items")]
     pub(super) tickets: Vec<Ticket>,
@@ -284,6 +286,8 @@ pub enum Event {
     },
     /// A Task Inbox reply, or pocketd's word that a bot's tasks changed.
     BotTasks(crate::bots::tasks::Reply),
+    /// A bot.tasks.v2 reply, or pocketd's word that a task changed.
+    BotWork(crate::bots::work::Reply),
     /// pocketd did the bot request with this id.
     BotDone(String),
     /// What the `bot.stop` or `bots.stop` sent as `request` stopped: turns and workers, and queued workers cancelled.
@@ -311,6 +315,11 @@ pub enum Event {
     /// pocketd refused to stop the agent's turn, or the socket never took the stop; `reason` says why.
     InterruptFailed {
         agent: String,
+        reason: String,
+    },
+    /// pocketd refused the answer to the permission or question `request`, or it was lost with the link.
+    AnswerFailed {
+        request: String,
         reason: String,
     },
     /// The slash commands the agent offers; empty when pocketd couldn't list them.

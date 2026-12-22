@@ -1,5 +1,6 @@
+mod answers;
 mod ask;
-mod attach;
+pub(crate) mod attach;
 mod cards;
 mod composer;
 pub(crate) mod logic;
@@ -10,6 +11,7 @@ pub(crate) mod proof;
 pub(crate) mod proposal;
 mod question;
 pub(crate) mod review;
+mod task_card;
 mod text;
 pub(crate) mod threads;
 mod tray;
@@ -20,10 +22,10 @@ pub(crate) use workers::{earlier as worker_earlier, tag as worker_tag, tag_pill 
 use crate::bots::colors::*;
 use crate::composer::quotes::{self, HeldQuote};
 use crate::desktop::Desktop;
-use crate::lightbox::Gallery as _;
 use agents::bots::BotInfo;
 use agents::bots::thread::{self, Entry, Kind, Quote};
-use gpui_kit::component::input::{InputEvent, TextareaState};
+use agents::bots::work::TaskKey;
+use gpui_kit::component::input::{InputEvent, InputState, TextareaState};
 use gpui_kit::*;
 use logic::Row;
 use std::cell::Cell;
@@ -44,7 +46,7 @@ pub(crate) enum Menu {
     /// A message's menu, from More or a right-click.
     Message { id: String, at: Point<Pixels> },
     /// The composer's +.
-    Plus { at: Point<Pixels> },
+    Plus,
 }
 
 type RowsKey = (String, u64, usize, Option<String>, usize, bool, bool);
@@ -60,7 +62,13 @@ struct Draft {
     after: Option<String>,
 }
 
-pub(crate) const BAR_HEIGHT: f32 = 60.;
+/// A message on its way: the bot it is for, its row until its echo comes, and the files that go with it.
+struct Asked {
+    bot: String,
+    row: String,
+    files: Vec<crate::board::DraftFile>,
+}
+
 const RISE: Duration = Duration::from_millis(220);
 
 struct Rise {
@@ -99,6 +107,8 @@ pub(crate) struct BotChat {
     queued: Vec<agents::queue::Entry>,
     entries: Rc<Vec<Entry>>,
     sent: Vec<Entry>,
+    /// The messages not known to have come through, by request id.
+    asked: HashMap<String, Asked>,
     after: Option<String>,
     next_send: usize,
     pub(crate) reply: Option<Reply>,
@@ -115,6 +125,8 @@ pub(crate) struct BotChat {
     down: Option<crate::glide::Glide>,
     /// A message to jump to once the rows that hold it are made.
     jump: Option<String>,
+    /// A message of the Library to jump to once the older chat that holds it is loaded.
+    locate: Option<String>,
     inset_jump: bool,
     /// Expanded hand-offs and permission receipts by entry id.
     pub(crate) open: HashSet<String>,
@@ -126,8 +138,6 @@ pub(crate) struct BotChat {
     /// The `@` or `/` popover's highlighted row.
     pub(crate) pick: usize,
     pub(crate) hidden_suggestions: HashSet<String>,
-    /// The bot panel shows its Library rather than its Activity.
-    pub(crate) library: bool,
     /// The message a jump landed on, lit for a moment.
     lit: Option<(String, Instant)>,
     /// The row count the top was last paged at, so a page is asked once per top.
@@ -137,10 +147,14 @@ pub(crate) struct BotChat {
     pub(crate) proofs: proof::Proofs,
     /// Where each open question's pages stand, by request id.
     pub(crate) wizards: HashMap<String, crate::inbox::question::Wizard>,
-    /// The questions answered or skipped here, by request id, so a second press sends nothing.
-    pub(crate) answered: HashSet<String>,
+    pub(crate) answered: answers::Answers,
     /// The open question card's, so keys 1–9 answer it once clicked.
     pub(crate) question_focus: FocusHandle,
+    /// The entries that are a task's card, by id, and the task.
+    tasks: HashMap<String, String>,
+    arrivals: task_card::Arrivals,
+    /// The field each open question takes a typed answer in, by request id.
+    typed: HashMap<String, (Entity<InputState>, Subscription)>,
     _subs: Vec<Subscription>,
 }
 
@@ -187,6 +201,7 @@ impl BotChat {
             queued: Vec::new(),
             entries: Rc::new(Vec::new()),
             sent: Vec::new(),
+            asked: HashMap::new(),
             after: None,
             next_send: 0,
             reply: None,
@@ -197,6 +212,7 @@ impl BotChat {
             at_end: true,
             down: None,
             jump: None,
+            locate: None,
             inset_jump: false,
             open: HashSet::new(),
             attached: Vec::new(),
@@ -205,14 +221,16 @@ impl BotChat {
             menu: None,
             pick: 0,
             hidden_suggestions: HashSet::new(),
-            library: false,
             lit: None,
             paged_at: None,
             placeholder_for: None,
             proofs: proof::Proofs::default(),
             wizards: HashMap::new(),
-            answered: HashSet::new(),
+            answered: Default::default(),
             question_focus: cx.focus_handle(),
+            tasks: HashMap::new(),
+            arrivals: Default::default(),
+            typed: HashMap::new(),
             _subs: Vec::new(),
         };
         (chat, subs)
@@ -242,13 +260,13 @@ impl BotChat {
         self.held = draft.held;
         self.quotes = draft.quotes;
         self.attached = draft.files;
-        self.input.update(cx, |s, cx| s.set_value(draft.text, window, cx));
+        self.input.update(cx, |s, cx| crate::modals::focus::restore(s, draft.text, window, cx));
         quotes::retoken(&self.input, self.held.as_slice(), cx);
         quotes::retoken(&self.input, &self.quotes, cx);
         self.sent = draft.sent;
         self.after = draft.after;
         self.inset_jump = false;
-        (self.menu, self.lit, self.paged_at, self.jump) = (None, None, None, None);
+        (self.menu, self.lit, self.paged_at, self.jump, self.locate) = (None, None, None, None, None);
         self.seen = 0;
         self.rising.clear();
         let top = self.list.logical_scroll_top();
@@ -368,7 +386,8 @@ impl Desktop {
             (None, None) => 0,
         };
         let groups = agent.map(|a| self.agents.bot_delegations(&bot.id, a)).unwrap_or_default();
-        let shape = groups.iter().flat_map(|g| g.iter()).map(|d| d.created_at as usize + 1).sum();
+        let on_tasks = self.tasks_available();
+        let shape = groups.iter().flat_map(|g| g.iter()).map(|d| d.created_at as usize + 1 + usize::from(on_tasks && !d.bot_task.is_empty())).sum();
         let divider = self.bot_divider(&bot.id);
         let working = agent.and_then(|a| self.agents.get(a)).is_some_and(|a| a.status == "working");
         let chat = &self.bot_screens.chat;
@@ -402,7 +421,16 @@ impl Desktop {
                 }
             }
         }
+        let task_of = |worker: &str| {
+            let d = delegations.iter().find(|d| d.task_id == worker).filter(|d| on_tasks && !d.bot_task.is_empty())?;
+            Some(d.bot_task.clone())
+        };
+        let (entries, tasks) = logic::one_card_per_task(entries, task_of);
+        for task in tasks.values() {
+            self.agents.work.card(&self.outbox.local, &TaskKey::new(&bot.id, task));
+        }
         let chat = &mut self.bot_screens.chat;
+        chat.tasks = tasks;
         logic::echoes(&mut chat.after, &entries, &mut chat.sent, |from, to| {
             if let Some(rise) = chat.rising.remove(&from) {
                 chat.rising.insert(to.to_string(), rise);
@@ -467,7 +495,7 @@ impl Desktop {
         }
     }
 
-    /// The chat of `bot` under the floating title: its rows in the centred column, then the composer.
+    /// The chat of `bot` under its header: its rows in the centred column, then the composer.
     pub(crate) fn bot_chat_view(&mut self, bot: &BotInfo, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let agent = self.live_chat(bot);
         self.ask_bot_history();
@@ -486,8 +514,10 @@ impl Desktop {
             self.outbox.queue_list(id);
         }
         self.bot_chat_rows(bot, agent.as_deref(), cx);
-        if let Some(id) = self.bot_screens.pane.locate.take() {
-            self.locate_attachment(&id, cx);
+        self.ready_questions(window, cx);
+        self.note_cards(bot);
+        if let Some(id) = self.bot_screens.chat.locate.take() {
+            self.locate_message(id, cx);
         }
         self.page_older_at_top(agent.as_deref());
         let chat = &mut self.bot_screens.chat;
@@ -498,13 +528,7 @@ impl Desktop {
             .flex_grow(1.)
             .size_full();
         let empty = chat.rows.is_empty();
-        let body = if empty {
-            self.bot_chat_empty(bot, cx).into_any_element()
-        } else if theme::see_through() {
-            crate::chat::below(BAR_HEIGHT, rows).into_any_element()
-        } else {
-            rows.into_any_element()
-        };
+        let body = if empty { self.bot_chat_empty(bot, cx).into_any_element() } else { rows.into_any_element() };
         let body = self.bot_selection(&bot.id, body, cx);
         let menu = self.bot_chat_menu(cx);
         let unseen = self.bot_screens.chat.unseen();
@@ -526,12 +550,11 @@ impl Desktop {
                 }
             })
             .child(div().flex_1().min_h_0().mb(px(composer::BOTTOM + composer::TUCK)).overflow_hidden().flex().flex_col().child(body))
-            .child(div().absolute().bottom_0().left_0().right_0().child(composer))
+            .child(div().id("bot-composer").absolute().bottom_0().left_0().right_0().child(composer))
             .child(crate::chat::composer::drop_zone(
                 cx.listener(|this, paths: &ExternalPaths, _, cx| this.bot_attach(paths.paths().iter().cloned().map(crate::board::DraftFile::Path), cx)),
             ))
             .children(menu)
-            .children(self.lightbox_view(window, cx))
     }
 
     fn bot_chat_empty(&self, bot: &BotInfo, cx: &mut Context<Self>) -> Div {
@@ -573,7 +596,7 @@ impl Desktop {
     /// Sends the composer's text and files, or `said` (a suggestion chip), to the shown bot's live chat. A reply names
     /// what it answers.
     pub(crate) fn bot_send(&mut self, said: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(bot) = self.shown_bot() else { return };
+        let Some(bot) = self.shown_bot().filter(|b| self.bot_here(b)) else { return };
         let Some(agent) = self.live_chat(&bot) else { return };
         let chip = said.is_some();
         let chat = &self.bot_screens.chat;
@@ -608,32 +631,51 @@ impl Desktop {
             self.bot_send_files(agent, text, pending, to, window, cx);
         } else {
             let queue = self.agents.holds_queue(&agent);
-            self.outbox.prompt_bot(&agent, &text, queue, to.as_ref().map(|(a, i)| (a.as_str(), i.as_str())), &[]);
+            let request = self.outbox.prompt_bot(&agent, &text, queue, to.as_ref().map(|(a, i)| (a.as_str(), i.as_str())), &[]);
+            self.await_echo(request, &bot.id, pending, Vec::new());
         }
         cx.notify();
     }
 
     /// Sends a message again as it was first sent, its files already with pocketd, leaving the composer as it is.
     pub(crate) fn bot_resend(&mut self, text: &str, reply: Option<Quote>, files: Vec<agents::ItemFile>, cx: &mut Context<Self>) {
-        let Some(agent) = self.shown_bot().and_then(|b| self.live_chat(&b)) else { return };
+        let Some(bot) = self.shown_bot().filter(|b| self.bot_here(b)) else { return };
+        let Some(agent) = self.live_chat(&bot) else { return };
         let chat = &mut self.bot_screens.chat;
         let to = reply.as_ref().map(|r| r.to.clone());
         let ids: Vec<_> = files.iter().map(|f| f.file_id.clone()).collect();
-        chat.send(text, reply, files);
+        let row = chat.send(text, reply, files);
         let queue = self.agents.holds_queue(&agent);
-        self.outbox.prompt_bot(&agent, text, queue, to.as_ref().map(|(a, i)| (a.as_str(), i.as_str())), &ids);
+        let request = self.outbox.prompt_bot(&agent, text, queue, to.as_ref().map(|(a, i)| (a.as_str(), i.as_str())), &ids);
+        self.await_echo(request, &bot.id, row, Vec::new());
         cx.notify();
     }
 
-    /// Scrolls to message `id` and lights it; one in a folded day unfolds them first, and one not loaded yet does nothing.
-    pub(crate) fn locate_attachment(&mut self, id: &str, cx: &mut Context<Self>) {
+    fn await_echo(&mut self, request: Option<String>, bot: &str, row: String, files: Vec<crate::board::DraftFile>) {
+        let Some(request) = request else { return };
+        self.bot_screens.chat.asked.insert(request, Asked { bot: bot.into(), row, files });
+    }
+
+    /// A message pocketd or the agent took, or refused with `error`: that one goes back to the composer.
+    pub(crate) fn bot_prompt_settled(&mut self, request: &str, error: Option<&str>, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(asked) = self.bot_screens.chat.asked.remove(request) else { return };
+        if let Some(why) = error {
+            self.unsend(&asked.bot, &asked.row, asked.files, format!("Couldn’t send your message. {why}"), window, cx);
+        }
+    }
+
+    /// Shows message `id` in the chat, loading older ones until it comes.
+    pub(crate) fn locate_message(&mut self, id: String, cx: &mut Context<Self>) {
         let Some(bot) = self.shown_bot() else { return };
+        if self.bot_screens.tab != crate::bots::tab::Tab::Chat {
+            self.change_tab(crate::bots::tab::Tab::Chat, cx);
+        }
         if self.bot_screens.chat.entries.iter().any(|e| e.id == id) {
-            self.bot_jump(id, cx);
+            self.bot_jump(&id, cx);
         } else if self.agents.bots.history.get(&bot.id).is_some_and(|h| h.has_older)
             && let Some(agent) = self.live_chat(&bot)
         {
-            self.bot_screens.pane.locate = Some(id.to_string());
+            self.bot_screens.chat.locate = Some(id);
             self.chat_reached_top(&agent);
         } else {
             self.fail("The original message is no longer available", cx)

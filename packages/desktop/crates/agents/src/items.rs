@@ -65,6 +65,8 @@ pub struct Item {
     pub started_at: i64,
     /// A handoff's delegation.
     pub task_id: String,
+    /// A handoff's bot task; empty for none.
+    pub bot_task: String,
     /// An ask's: the permission it is, the tool and what it would do, the answer once given and its place among those open.
     pub request_id: String,
     pub tool_name: String,

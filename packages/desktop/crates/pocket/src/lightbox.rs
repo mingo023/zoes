@@ -113,6 +113,81 @@ pub(crate) enum Loaded {
     Failed,
 }
 
+/// How a surface's preview moves.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Motion {
+    Plain,
+    /// As `Plain`, and a close that cuts the opening short starts from what it had come to.
+    Reversible,
+    /// Every change is there at once.
+    Still,
+}
+
+fn progress(now: Instant, since: Instant, over: Duration) -> f32 {
+    (now.saturating_duration_since(since).as_secs_f32() / over.as_secs_f32()).min(1.)
+}
+
+/// Where the image and the veil behind it are on their way.
+struct Flight {
+    motion: Motion,
+    /// Where the image moves from, and since when: out of its thumbnail, into a zoom, back on close.
+    moving: Option<(Rect, Instant)>,
+    /// Where the image was drawn last, to hit-test a click and to start the next move from.
+    shown: Option<Rect>,
+    opened: Instant,
+    closing: Option<Instant>,
+    /// How dark the veil was drawn last, and when the close began.
+    veil: f32,
+    closed_at: f32,
+}
+
+impl Flight {
+    fn open(from: Option<Rect>, motion: Motion, now: Instant) -> Self {
+        Self { motion, moving: from.map(|r| (r, now)), shown: None, opened: now, closing: None, veil: 0., closed_at: 1. }
+    }
+
+    fn start_move(&mut self, now: Instant) {
+        self.moving = self.shown.map(|r| (r, now));
+    }
+
+    fn close(&mut self, now: Instant) {
+        if self.motion == Motion::Reversible {
+            self.shown = self.shown.or(self.moving.map(|(from, _)| from));
+            self.closed_at = self.veil;
+        }
+        self.start_move(now);
+        self.closing = Some(now);
+    }
+
+    fn length(&self) -> Duration {
+        if self.closing.is_some() { CLOSE } else { MOVE }
+    }
+
+    /// Whether another frame is due after the one at `now`.
+    fn settling(&self, now: Instant) -> bool {
+        self.motion != Motion::Still
+            && (self.moving.is_some_and(|(_, since)| progress(now, since, self.length()) < 1.) || progress(now, self.closing.unwrap_or(self.opened), FADE) < 1.)
+    }
+
+    /// The image's place on its way to `target`, and the veil's opacity, as drawn at `now`.
+    fn draw(&mut self, target: Option<Rect>, now: Instant) -> (Option<Rect>, f32) {
+        if self.motion == Motion::Still {
+            (self.shown, self.veil) = (target, 1.);
+            return (target, 1.);
+        }
+        let (glide, ease) = (ui::ease::glide(), ui::ease::css_ease());
+        self.shown = target.map(|to| match self.moving {
+            Some((from, since)) if progress(now, since, self.length()) < 1. => from.toward(to, glide(progress(now, since, self.length()))),
+            _ => to,
+        });
+        self.veil = match self.closing {
+            Some(since) => self.closed_at * (1. - ease(progress(now, since, FADE))),
+            None => ease(progress(now, self.opened, FADE)),
+        };
+        (self.shown, self.veil)
+    }
+}
+
 struct Drag {
     from: Point<Pixels>,
     pan: (f32, f32),
@@ -129,12 +204,7 @@ pub(crate) struct Lightbox {
     zoomed: bool,
     pan: (f32, f32),
     drag: Option<Drag>,
-    /// Where the image moves from, and since when: out of its thumbnail, into a zoom, back on close.
-    moving: Option<(Rect, Instant)>,
-    /// Where the image was drawn last, to hit-test a click and to start the next move from.
-    shown: Option<Rect>,
-    opened: Instant,
-    closing: Option<Instant>,
+    flight: Flight,
     /// How many times the image changed, so the new one fades in.
     turns: usize,
     note: Option<Instant>,
@@ -142,8 +212,9 @@ pub(crate) struct Lightbox {
 }
 
 impl Lightbox {
-    fn start_move(&mut self, now: Instant) {
-        self.moving = self.shown.map(|r| (r, now));
+    /// Whether it holds the picture whose thumbnail this is, which then hides under it.
+    pub(crate) fn shows(&self, group: &SharedString, at: usize) -> bool {
+        self.group == *group && self.at == at
     }
 }
 
@@ -156,11 +227,15 @@ pub(crate) trait Gallery: Sized + 'static {
     /// Whether the bar offers to copy a picture's address and open it in a browser; a local file has neither.
     fn links(&self) -> bool;
     fn open_link(&mut self, url: String, window: &mut Window, cx: &mut Context<Self>);
+    fn motion(&self, _: &App) -> Motion {
+        Motion::Plain
+    }
 
     fn open_lightbox(&mut self, group: SharedString, pictures: Vec<Picture>, at: usize, window: &mut Window, cx: &mut Context<Self>) {
         let now = Instant::now();
         let above = caption::height(caption::strip_shown(), window.zoom());
         let from = self.thumb(&group, at).map(|b| Rect::of(b, above));
+        let motion = self.motion(cx);
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
         *self.lightbox() = Some(Lightbox {
@@ -171,10 +246,7 @@ pub(crate) trait Gallery: Sized + 'static {
             zoomed: false,
             pan: (0., 0.),
             drag: None,
-            moving: from.map(|r| (r, now)),
-            shown: None,
-            opened: now,
-            closing: None,
+            flight: Flight::open(from, motion, now),
             turns: 0,
             note: None,
             focus,
@@ -183,16 +255,19 @@ pub(crate) trait Gallery: Sized + 'static {
     }
 
     fn close_lightbox(&mut self, cx: &mut Context<Self>) {
-        let Some(lb) = self.lightbox().as_mut().filter(|lb| lb.closing.is_none()) else { return };
+        let Some(lb) = self.lightbox().as_mut().filter(|lb| lb.flight.closing.is_none()) else { return };
+        if lb.flight.motion == Motion::Still {
+            *self.lightbox() = None;
+            return cx.notify();
+        }
         let now = Instant::now();
-        lb.start_move(now);
-        lb.closing = Some(now);
+        lb.flight.close(now);
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(CLOSE).await;
             this.update(cx, |p, cx| {
                 // A preview opened during the close animation isn't the one this timer closes.
                 let lightbox = p.lightbox();
-                if lightbox.as_ref().is_some_and(|lb| lb.closing == Some(now)) {
+                if lightbox.as_ref().is_some_and(|lb| lb.flight.closing == Some(now)) {
                     *lightbox = None;
                     cx.notify();
                 }
@@ -205,7 +280,7 @@ pub(crate) trait Gallery: Sized + 'static {
 
     fn toggle_zoom(&mut self, cx: &mut Context<Self>) {
         let Some(lb) = self.lightbox().as_mut() else { return };
-        lb.start_move(Instant::now());
+        lb.flight.start_move(Instant::now());
         lb.zoomed = !lb.zoomed;
         lb.pan = (0., 0.);
         cx.notify();
@@ -214,7 +289,7 @@ pub(crate) trait Gallery: Sized + 'static {
     fn turn(&mut self, by: isize, cx: &mut Context<Self>) {
         let Some(lb) = self.lightbox().as_mut() else { return };
         let Some(at) = lb.at.checked_add_signed(by).filter(|&a| a < lb.pictures.len()) else { return };
-        (lb.at, lb.size, lb.zoomed, lb.pan, lb.moving, lb.turns) = (at, None, false, (0., 0.), None, lb.turns + 1);
+        (lb.at, lb.size, lb.zoomed, lb.pan, lb.flight.moving, lb.turns) = (at, None, false, (0., 0.), None, lb.turns + 1);
         cx.notify();
     }
 
@@ -222,7 +297,7 @@ pub(crate) trait Gallery: Sized + 'static {
         let Some(lb) = self.lightbox().as_mut().filter(|lb| lb.zoomed) else { return };
         let Some(size) = lb.size else { return };
         lb.pan = clamp_pan(size, view, (lb.pan.0 + delta.0, lb.pan.1 + delta.1));
-        lb.moving = None;
+        lb.flight.moving = None;
         cx.notify();
     }
 
@@ -265,26 +340,14 @@ pub(crate) trait Gallery: Sized + 'static {
             _ => None,
         };
         lb.size = saved.as_ref().map(|(_, size)| *size);
-        let target = lb.size.map(|size| match (lb.closing, lb.zoomed) {
+        let target = lb.size.map(|size| match (lb.flight.closing, lb.zoomed) {
             (Some(_), _) => thumb.unwrap_or_else(|| fit(size, view).0),
             (None, true) => zoomed(size, view, lb.pan),
             (None, false) => fit(size, view).0,
         });
-        let length = if lb.closing.is_some() { CLOSE } else { MOVE };
-        let glide = ui::ease::glide();
-        let progress = |since: Instant, over: Duration| (now.saturating_duration_since(since).as_secs_f32() / over.as_secs_f32()).min(1.);
-        let rect = target.map(|to| match lb.moving {
-            Some((from, since)) if progress(since, length) < 1. => from.toward(to, glide(progress(since, length))),
-            _ => to,
-        });
-        lb.shown = rect;
-        let ease = ui::ease::css_ease();
-        let fade = match lb.closing {
-            Some(since) => 1. - ease(progress(since, FADE)),
-            None => ease(progress(lb.opened, FADE)),
-        };
-        let settling = lb.moving.is_some_and(|(_, since)| progress(since, length) < 1.) || progress(lb.closing.unwrap_or(lb.opened), FADE) < 1.;
-        if settling {
+        let (rect, fade) = lb.flight.draw(target, now);
+        let still = lb.flight.motion == Motion::Still;
+        if lb.flight.settling(now) {
             window.request_animation_frame();
         }
         let multi = lb.pictures.len() > 1;
@@ -410,13 +473,18 @@ pub(crate) trait Gallery: Sized + 'static {
                 .h(px(r.h))
                 .shadow(vec![ui::shadow(rgba(0x00000066), 8., 24.)])
                 .child(img(path).size_full())
-                .with_animation(
-                    ElementId::NamedInteger("pr-lb-image".into(), turns as u64),
-                    Animation::new(FADE).with_easing(ui::ease::css_ease()),
-                    // With no thumbnail to grow from or shrink into, the image fades with the backdrop instead of popping.
-                    move |d, t| d.opacity(if turns == 0 { 1. } else { t } * if thumb.is_none() { fade } else { 1. }),
-                )
-                .into_any_element(),
+                .map(|d| {
+                    if still {
+                        return d.into_any_element();
+                    }
+                    d.with_animation(
+                        ElementId::NamedInteger("pr-lb-image".into(), turns as u64),
+                        Animation::new(FADE).with_easing(ui::ease::css_ease()),
+                        // With no thumbnail to grow from or shrink into, the image fades with the backdrop instead of popping.
+                        move |d, t| d.opacity(if turns == 0 { 1. } else { t } * if thumb.is_none() { fade } else { 1. }),
+                    )
+                    .into_any_element()
+                }),
             _ => div()
                 .absolute()
                 .inset_0()
@@ -457,7 +525,7 @@ pub(crate) trait Gallery: Sized + 'static {
                 cx.listener(move |this, e: &MouseUpEvent, _, cx| {
                     let Some(lb) = this.lightbox().as_mut() else { return };
                     let Some(drag) = lb.drag.take() else { return };
-                    match (drag.moved, lb.shown.is_some_and(|r| r.holds(e.position - point(px(0.), px(above))))) {
+                    match (drag.moved, lb.flight.shown.is_some_and(|r| r.holds(e.position - point(px(0.), px(above))))) {
                         (true, _) => {}
                         (false, true) => this.toggle_zoom(cx),
                         (false, false) => this.close_lightbox(cx),
@@ -486,14 +554,104 @@ pub(crate) trait Gallery: Sized + 'static {
 
 #[cfg(test)]
 mod tests {
-    use super::{BOTTOM, Rect, SIDE, TOP, clamp_pan, file_name, fit, size_of, zoom_scale};
+    use super::{BOTTOM, CLOSE, FADE, Flight, MOVE, Motion, Rect, SIDE, TOP, clamp_pan, file_name, fit, size_of, zoom_scale};
     use gpui_kit::{bounds, point, px, size};
+    use std::time::{Duration, Instant};
+
+    const THUMB: Rect = Rect { x: 100., y: 500., w: 256., h: 144. };
+    const FIT: Rect = Rect { x: 320., y: 180., w: 640., h: 360. };
+
+    fn ms(n: u64) -> Duration {
+        Duration::from_millis(n)
+    }
 
     #[test]
     fn under_a_caption_strip_a_thumbnail_sits_that_much_higher_in_the_preview() {
         let thumb = bounds(point(px(300.), px(200.)), size(px(80.), px(60.)));
         assert_eq!(Rect::of(thumb, 32.), Rect { x: 300., y: 168., w: 80., h: 60. });
         assert_eq!(Rect::of(thumb, 0.), Rect { x: 300., y: 200., w: 80., h: 60. });
+    }
+
+    #[test]
+    fn a_preview_grows_out_of_its_thumbnail_while_the_veil_darkens_then_rests() {
+        let t0 = Instant::now();
+        let mut f = Flight::open(Some(THUMB), Motion::Reversible, t0);
+        assert_eq!(f.draw(Some(FIT), t0), (Some(THUMB), 0.));
+        let (Some(r), veil) = f.draw(Some(FIT), t0 + ms(100)) else { panic!() };
+        assert!(r.w > THUMB.w && r.w < FIT.w && veil > 0. && veil < 1., "{r:?} {veil}");
+        assert!(f.settling(t0 + FADE), "the image still moves once the veil is dark");
+        assert_eq!(f.draw(Some(FIT), t0 + MOVE), (Some(FIT), 1.));
+        assert!(!f.settling(t0 + MOVE));
+    }
+
+    #[test]
+    fn a_close_cutting_the_opening_short_starts_from_what_was_on_screen() {
+        for (after, name) in [(0, "at once"), (100, "in mid-flight"), (1000, "after opening")] {
+            let t0 = Instant::now();
+            let mut f = Flight::open(Some(THUMB), Motion::Reversible, t0);
+            let escape = t0 + ms(after);
+            let (rect, veil) = f.draw(Some(FIT), escape);
+            f.close(escape);
+            assert_eq!(f.draw(Some(THUMB), escape), (rect, veil), "{name}");
+            let (Some(r), v) = f.draw(Some(THUMB), escape + ms(60)) else { panic!() };
+            assert!(r.w <= rect.unwrap().w && v <= veil, "{name} it only shrinks and clears: {r:?} {v}");
+            assert_eq!(f.draw(Some(THUMB), escape + CLOSE), (Some(THUMB), 0.), "{name}");
+            assert!(!f.settling(escape + CLOSE));
+        }
+    }
+
+    #[test]
+    fn a_close_before_the_first_frame_stays_at_the_thumbnail_with_no_veil() {
+        let t0 = Instant::now();
+        let mut f = Flight::open(Some(THUMB), Motion::Reversible, t0);
+        f.close(t0);
+        assert_eq!(f.draw(Some(THUMB), t0 + ms(40)), (Some(THUMB), 0.));
+    }
+
+    /// The numbers were worked out by the formulas this file had before `Flight`, not by it.
+    #[test]
+    fn previews_elsewhere_move_as_they_did_before_the_bots_had_their_own_timing() {
+        let zoom = Rect { x: 0., y: 0., w: 1280., h: 720. };
+        let t0 = Instant::now();
+        let is = |f: &mut Flight, to: Rect, at: u64, (x, y, w, h): (f32, f32, f32, f32), veil: f32| {
+            let (Some(r), v) = f.draw(Some(to), t0 + ms(at)) else { panic!() };
+            let off = [r.x - x, r.y - y, r.w - w, r.h - h].into_iter().fold(0_f32, |m, d| m.max(d.abs()));
+            assert!(off < 0.01 && (v - veil).abs() < 0.001, "at {at}: {r:?} {v}");
+        };
+        let mut f = Flight::open(Some(THUMB), Motion::Plain, t0);
+        is(&mut f, FIT, 0, (100., 500., 256., 144.), 0.);
+        is(&mut f, FIT, 160, (308.137, 197.255, 619.294, 348.353), 0.9248);
+        is(&mut f, FIT, 320, (320., 180., 640., 360.), 1.);
+        f.start_move(t0 + ms(1000));
+        is(&mut f, zoom, 1000, (320., 180., 640., 360.), 1.);
+        is(&mut f, zoom, 1160, (17.255, 9.706, 1245.491, 700.589), 1.);
+        is(&mut f, zoom, 1320, (0., 0., 1280., 720.), 1.);
+
+        let mut f = Flight::open(Some(THUMB), Motion::Plain, t0);
+        is(&mut f, FIT, 320, (320., 180., 640., 360.), 1.);
+        f.close(t0 + ms(2000));
+        is(&mut f, THUMB, 2000, (320., 180., 640., 360.), 1.);
+        is(&mut f, THUMB, 2130, (111.863, 482.745, 276.706, 155.647), 0.1592);
+        is(&mut f, THUMB, 2260, (100., 500., 256., 144.), 0.);
+
+        let mut f = Flight::open(Some(THUMB), Motion::Plain, t0);
+        is(&mut f, FIT, 80, (268.803, 254.469, 550.637, 309.733), 0.5759);
+        f.close(t0 + ms(80));
+        is(&mut f, THUMB, 80, (268.803, 254.469, 550.637, 309.733), 1.);
+        is(&mut f, THUMB, 210, (109.102, 486.761, 271.887, 152.936), 0.1592);
+        is(&mut f, THUMB, 340, (100., 500., 256., 144.), 0.);
+    }
+
+    #[test]
+    fn with_reduced_motion_every_draw_is_the_last_one() {
+        let t0 = Instant::now();
+        let mut f = Flight::open(Some(THUMB), Motion::Still, t0);
+        assert_eq!(f.draw(Some(FIT), t0), (Some(FIT), 1.));
+        assert!(!f.settling(t0));
+        f.start_move(t0 + ms(500));
+        let zoomed = Rect { x: 0., y: 0., w: 1280., h: 720. };
+        assert_eq!(f.draw(Some(zoomed), t0 + ms(500)), (Some(zoomed), 1.));
+        assert!(!f.settling(t0 + ms(500)));
     }
 
     #[test]

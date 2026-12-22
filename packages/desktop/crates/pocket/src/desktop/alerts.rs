@@ -1,4 +1,5 @@
 use crate::bots::origin::{alert_title, origin, quiet_done};
+use crate::bots::writes::Fresh;
 use crate::desktop::Desktop;
 use crate::desktop::chrome::{Confirm, Overlay, Screen};
 use crate::desktop::dock::Badge;
@@ -162,6 +163,7 @@ impl Desktop {
             Event::Down => {
                 if host.is_none() {
                     self.fleet.hosts.unreachable();
+                    self.bots_disconnected(cx);
                     #[cfg(any(feature = "cef", target_os = "windows", target_os = "macos"))]
                     {
                         self.disconnect_browser(cx);
@@ -179,13 +181,14 @@ impl Desktop {
             self.fail(message, cx);
         }
         let connected = matches!(ev, Event::Connected { .. });
+        let bots_fresh = host.is_none() && matches!(ev, Event::BotList(_));
         let bots_came = host.is_none() && matches!(ev, Event::BotList(_) | Event::GroupList(_));
         let bot_page = if let (Event::BotTimeline { bot, .. }, None) = (&ev, host) { Some(bot.clone()) } else { None };
         let automations = matches!(ev, Event::Automations { .. });
         let board = matches!(ev, Event::Board { .. });
         let locals = matches!(ev, Event::Locals(_));
         let projects = matches!(ev, Event::Projects(_));
-        let tasks = host.is_none() && (connected || matches!(ev, Event::BotTasks(_)));
+        let tasks = host.is_none() && (connected || matches!(ev, Event::BotWork(_)));
         if let Event::Asked(ask) = &ev {
             self.board_needs_toast(ask, cx);
         }
@@ -249,6 +252,9 @@ impl Desktop {
         }
         if tasks {
             self.tasks_changed(cx);
+        }
+        if bots_fresh {
+            self.settle_writes(Fresh::Bots, window, cx);
         }
         if bots_came {
             self.on_bot_list(window, cx);
@@ -325,6 +331,7 @@ impl Desktop {
         self.terminals.update(cx, |t, _| t.setups.retain(|term, _| !agents.list.iter().any(|a| &a.terminal_id == term)));
         if automations {
             self.automations_changed(cx);
+            self.settle_writes(Fresh::Automations, window, cx);
         }
         if board {
             self.board_received(cx);
@@ -343,7 +350,6 @@ impl Desktop {
     fn on_agent_reply(&mut self, ev: Event, window: &mut Window, cx: &mut Context<Self>) -> Option<Event> {
         match ev {
             ev @ (Event::BotFile { .. } | Event::BotError(_)) if self.soul_owns(&ev, cx) => self.on_soul_reply(ev, window, cx),
-            ev @ (Event::BotFile { .. } | Event::BotError(_)) if self.settings_sheet_owns(&ev, cx) => self.on_settings_sheet_reply(ev, window, cx),
             ev @ (Event::PairCode { .. } | Event::Paired(_) | Event::PairFailed(_)) => self.on_pair(ev, cx),
             Event::Cloud(reply) => self.on_cloud(reply, cx),
             Event::Boat(reply) => self.on_boat(reply, window, cx),
@@ -357,7 +363,7 @@ impl Desktop {
             Event::BotLibrary(p) => self.library_page_came(&p, cx),
             Event::BotNotice { text, .. } if self.agents.bots_v2_offered() => self.tell(text, cx),
             Event::BotAttachment { bot, file_id, name, data } => self.on_bot_attachment(&bot, &file_id, name, data, cx),
-            Event::BotError(e) if self.agents.tasks.refused(&e) => cx.notify(),
+            Event::BotError(e) if self.agents.work.refused(&e) => self.tasks_changed(cx),
             Event::BotError(e) => {
                 let request = e.request.clone();
                 self.on_bot_reply(&request, Some(&e), window, cx);
@@ -381,6 +387,7 @@ impl Desktop {
             Event::ContextPreview { request, preview } => self.context_prepared(&request, preview, window, cx),
             Event::PromptFailed { agent, request, reason } => {
                 self.feedback_reply(&request, Some(&reason), window, cx);
+                self.bot_prompt_settled(&request, Some(&reason), window, cx);
                 self.settle_context(&agent, &request, Some(&reason), window, cx);
                 // A chat not yet opened has no send to fail.
                 if let Some(v) = self.chats.views.get(&agent) {
@@ -391,6 +398,7 @@ impl Desktop {
             Event::PromptState { agent, request, state } => {
                 if state == agents::PromptState::Taken {
                     self.feedback_reply(&request, None, window, cx);
+                    self.bot_prompt_settled(&request, None, window, cx);
                     self.settle_context(&agent, &request, None, window, cx);
                 }
                 if let Some(v) = self.chats.views.get(&agent) {
@@ -405,6 +413,7 @@ impl Desktop {
                 self.fail(stop_failed(self.agents.get(&agent), &reason), cx);
                 cx.notify();
             }
+            Event::AnswerFailed { request, reason } => self.bot_answer_failed(&request, &reason, window, cx),
             Event::QueueFailed { agent, reason, text } => {
                 // Only pocketd's list says what the queue holds now.
                 self.outbox.queue_list(&agent);
@@ -504,8 +513,9 @@ impl Desktop {
     fn sync_alerts(&mut self, cx: &mut App) {
         let mut alerts = std::mem::replace(&mut self.alerts, Alerts::new());
         let n = self.store.notifications;
-        let show = alerts.sync(&self.agents, |a| self.alert_place(a, cx), |s| !self.capturing && wants_banner(n, s), n.on_screen);
+        let mut show = alerts.sync(&self.agents, |a| self.alert_place(a, cx), |s| !self.capturing && wants_banner(n, s), n.on_screen);
         self.alerts = alerts;
+        show.retain(|n| !self.told_as_task(&n.id));
         self.sync_island(&show, cx);
         for n in show {
             let actions = n.actions();
@@ -559,9 +569,9 @@ impl Desktop {
         if active && self.screen == Screen::Bots && self.bot_screens.tab == crate::bots::tab::Tab::Chat {
             use crate::bot_chat::threads::View;
             match self.bot_screens.threads.view {
-                View::Thread { beside, .. } => {
+                View::Thread { .. } => {
                     worker = self.selected_thread().map(|d| d.child_id.clone());
-                    if worker.is_some() && (!beside || window.viewport_size().width.as_f32() < 1000.) {
+                    if worker.is_some() {
                         panes.clear()
                     }
                 }

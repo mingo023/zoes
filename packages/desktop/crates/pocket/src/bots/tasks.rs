@@ -1,349 +1,748 @@
-//! The Tasks page: every task a bot delegated, by group, beside one task's Overview, Activity and Comments. pocketd
-//! groups and counts them; `agents.tasks` holds what it sent, and this keeps only what the owner is doing here.
+//! The Tasks page (bot.tasks.v2): every bot's tasks in a list beside one task's page. pocketd keeps, orders and filters
+//! them; `agents.work` holds what it sent, and this keeps what the owner does here. The list, the task's page and its
+//! footer are each a view of their own, so motion in one redraws only that one.
 
-mod activity;
-mod comments;
-mod composer;
-mod detail;
+mod acts;
+mod arrivals;
+mod ask;
+mod blocks;
+mod changes;
+pub(crate) mod drafts;
+mod evidence;
+mod footer;
+mod history;
+mod host;
+pub(crate) mod ids;
 mod list;
 pub(crate) mod logic;
-mod overview;
+mod new_task;
+mod notices;
+mod page;
+mod sheets;
+mod uploads;
 
 use super::tab::Tab;
 use crate::desktop::Desktop;
-use agents::bots::tasks::{BotTasks, TaskGroup};
-use gpui_kit::component::input::{InputEvent, TextareaState};
+use crate::desktop::chrome::Screen;
+use crate::region::Region;
+use agents::bots::work::{Part, PatchKey, Scope, TaskKey, WorkCache, WorkFilter, WorkRow};
+use blocks::{Block, View};
+use changes::Shown;
+use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::*;
-use logic::{Line, Section};
+use logic::{Came, Line, LineId, On, Way};
+pub(crate) use page::{note, off, small, state_tag};
+pub(crate) use sheets::{cancel, task_sheet};
 use std::cell::Cell;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
+use std::ops::Range;
 use std::rc::Rc;
+use std::time::{Duration, Instant};
+use ui::nested_scroll::Wheeled;
 
-/// A comment being written, kept per bot and task.
-struct Draft {
-    input: Entity<TextareaState>,
-    _changes: Subscription,
+#[derive(Clone, PartialEq)]
+pub(crate) enum Menu {
+    Bots,
+    Projects,
+    States,
+    Rounds,
+    More,
+    /// A run's worktree, by run id.
+    Tree(String),
+    /// The New task sheet's bot and its project.
+    NewBot,
+    NewProject,
+}
+
+/// How a task's page comes in.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Enter {
+    /// Pressed in the list, or its first load done: it fades.
+    Fade,
+    /// After an answer or an approval, or from chat: it fades and slides in.
+    Slide,
+}
+
+impl Enter {
+    fn time(self) -> Duration {
+        Duration::from_millis(if self == Enter::Fade { 140 } else { 160 })
+    }
 }
 
 pub(crate) struct Tasks {
-    /// The detail's tab, by bot.
-    sections: HashMap<String, Section>,
-    /// Bots whose detail takes the place of the list while the page is narrow.
-    reading: HashSet<String>,
-    drafts: HashMap<(String, String), Draft>,
-    /// Activity events the owner opened or folded, by task and event id.
-    opened: HashMap<(String, String), bool>,
-    /// Tasks whose Progress checklist is folded.
-    folded: HashSet<String>,
-    pub(crate) menu: bool,
-    /// What pocketd was last asked to send: whose tasks, and whether the whole list or only its counts.
-    watched: Option<(String, bool)>,
-    list: ListState,
+    pub(crate) menu: Option<Menu>,
+    filter: WorkFilter,
+    search: Entity<InputState>,
+    /// The rows on screen: the last ones pocketd sent, kept while a new filter's are on their way.
+    rows: Vec<WorkRow>,
     lines: Vec<Line>,
-    /// The tasks the list showed last, to tell a task that left it from one opened from elsewhere.
-    shown: Vec<String>,
-    content: ScrollHandle,
-    history: ListState,
-    history_key: Option<(String, String, Section)>,
-    scroll_to_comment: bool,
+    list: ListState,
+    moves: Moves,
+    /// The task its owner last acted on, whose row is kept in view when it changes groups.
+    followed: Option<TaskKey>,
+    /// The task whose row was last drawn as the chosen one.
+    drawn: Option<TaskKey>,
+    /// The task on the page.
+    picked: Option<TaskKey>,
+    /// The page opened without naming a task: the first one waiting is picked once the rows are here.
+    seek: bool,
+    /// The task takes the list's place while the page is narrow.
+    reading: bool,
+    reader: Reader,
+    /// pocketd was asked for the list on this pocketd.
+    watching: bool,
+    wanted: Option<evidence::WantedFile>,
+    /// The page moves to a task the new filter leaves, once its rows are here.
+    refiltered: bool,
+    /// The task to bring into view once the list has its row.
+    revealing: Option<TaskKey>,
+    /// The bot and the page of it these tasks were opened from.
+    from: Option<(String, Tab)>,
+    /// That page led straight to the open task, past the list.
+    direct: bool,
+    footer: footer::Foot,
+    sheet: Option<sheets::Sheet>,
+    form: new_task::NewForm,
+    /// Counts each time the page goes to another task or another list, so an answer that comes late moves nothing.
+    visit: usize,
+    /// Why the last decision was called off, and the focus of whatever says so.
+    moved: Option<acts::Moved>,
+    notice: FocusHandle,
+    retries: host::Retries,
+    sent: Vec<acts::Sent>,
+    answered: Vec<acts::Answered>,
+    receipt: Option<acts::Receipt>,
+    receipts: usize,
+    notices: notices::Notices,
     /// The page's width as last laid out.
-    width: Rc<Cell<f32>>,
+    pub(super) width: Rc<Cell<f32>>,
+    pub(super) side: Entity<Region>,
+    paper: Entity<Region>,
+    foot: Entity<Region>,
+    said: Entity<Region>,
 }
 
-impl Default for Tasks {
-    fn default() -> Self {
-        Self {
-            sections: HashMap::new(),
-            reading: HashSet::new(),
-            drafts: HashMap::new(),
-            opened: HashMap::new(),
-            folded: HashSet::new(),
-            menu: false,
-            watched: None,
-            list: ListState::new(0, ListAlignment::Top, px(400.)),
-            lines: Vec::new(),
-            shown: Vec::new(),
-            content: ScrollHandle::new(),
-            history: ListState::new(0, ListAlignment::Top, px(300.)),
-            history_key: None,
-            scroll_to_comment: false,
-            width: Rc::new(Cell::new(1200.)),
-        }
-    }
+/// The rows that just changed place in the list.
+#[derive(Default)]
+struct Moves {
+    came: HashMap<TaskKey, Instant>,
+    left: Option<Left>,
+}
+
+/// A row that left its group, as it stood.
+struct Left {
+    row: WorkRow,
+    picked: bool,
+    /// Below the top of the list.
+    y: f32,
+    /// The lines now where it was.
+    under: Range<usize>,
+    /// How the list was scrolled; once it isn't, nothing stands there anymore.
+    top: (usize, f32),
+    at: Instant,
+}
+
+/// The task's page: its blocks, what is open on it and the diff it shows.
+struct Reader {
+    blocks: Vec<Block>,
+    list: ListState,
+    views: HashMap<TaskKey, View>,
+    /// Where each task's page was left.
+    tops: HashMap<TaskKey, ListOffset>,
+    diffs: HashMap<(TaskKey, PatchKey), Shown>,
+    diff: UniformListScrollHandle,
+    diff_wheel: Wheeled,
+    wheel: Wheeled,
+    /// How the task just opened comes in once there is something to show; none for one stepped to with the keys.
+    wanted: Option<Enter>,
+    /// How the page came in last and when, and how many did before it.
+    entered: Option<(Enter, Instant)>,
+    entries: usize,
+    /// The round each task was last shown at, so a new one opens on what changed since the last.
+    rounds: HashMap<TaskKey, u32>,
+    arrivals: arrivals::Arrivals,
+    /// When the open task was last sent back.
+    returned: Option<Instant>,
+    /// The task shown was its offline computer's last word.
+    was_copy: bool,
+    /// The diff's lines by key: the gutter, the one it is on, and the header of the file.
+    gutter: FocusHandle,
+    line: Option<usize>,
+    file: FocusHandle,
 }
 
 impl Tasks {
-    fn reselect(&mut self, b: &BotTasks, pending: &[agents::Permission], answered: &HashSet<String>) -> Option<String> {
-        let now: Vec<&str> = b.rows.iter().map(|r| r.task_id.as_str()).collect();
-        let before: Vec<&str> = self.shown.iter().map(String::as_str).collect();
-        let state = b.selected.as_ref().and_then(|s| b.tasks.get(s));
-        let group = state.and_then(|t| t.detail.as_ref()).map(|t| {
-            let asking = detail::task_request(&t.delegation, pending, answered).is_some();
-            logic::group_of(&t.delegation, asking)
-        });
-        let left = state.is_some_and(|t| t.gone) || b.filter.is_some_and(|f| group.is_some_and(|g| g != f));
-        let next = logic::reselect(&before, &now, b.selected.as_deref(), left);
-        self.shown = now.iter().map(|t| t.to_string()).collect();
-        next
-    }
-
-    fn neighbours(&self, b: &BotTasks, task: &str) -> (Option<String>, Option<String>) {
-        let order: Vec<&str> = self.lines.iter().filter_map(|l| if let Line::Row(i) = l { b.rows.get(*i) } else { None }).map(|r| r.task_id.as_str()).collect();
-        let (back, next) = logic::neighbours(&order, task);
-        (back.map(str::to_owned), next.map(str::to_owned))
-    }
-
-    fn history(&mut self, bot: &str, task: &str, section: Section, count: usize) -> ListState {
-        let key = (bot.to_owned(), task.to_owned(), section);
-        if self.history_key.as_ref() != Some(&key) {
-            self.history.reset(count);
-            self.history_key = Some(key);
-        } else if self.history.item_count() != count {
-            let top = self.history.logical_scroll_top();
-            self.history.reset(count);
-            self.history.scroll_to(top);
-        }
-        if section == Section::Comments && std::mem::take(&mut self.scroll_to_comment) {
-            self.history.scroll_to_end();
-        }
-        self.history.clone()
-    }
-
-    fn section(&self, bot: &str) -> Section {
-        self.sections.get(bot).copied().unwrap_or_default()
-    }
-
-    /// Lays the list out again when its lines changed, keeping where it was scrolled.
-    fn relist(&mut self, lines: Vec<Line>) {
-        if lines != self.lines {
-            let top = self.list.logical_scroll_top();
-            self.list.reset(lines.len());
-            self.list.scroll_to(top);
-            self.lines = lines;
-        }
-    }
-}
-
-impl Desktop {
-    /// The Needs you count the Tasks button shows: from pocketd's counts, never the rows loaded.
-    pub(crate) fn tasks_needing(&self, bot: &str) -> u32 {
-        self.agents.tasks.needs(bot).unwrap_or(0)
-    }
-
-    pub(crate) fn tasks_available(&self) -> bool {
-        self.shown_bot().is_some_and(|bot| self.agents.bot_tasks_offered(&bot.host))
-    }
-
-    /// Opens the shown bot's Tasks, on `task` when one is given; a filter it may not match goes back to All tasks.
-    pub(crate) fn open_tasks(&mut self, task: Option<String>, cx: &mut Context<Self>) {
-        let Some(bot) = self.shown_bot().map(|b| b.id) else { return };
-        if !self.tasks_available() {
-            return;
-        }
-        if task.is_some() && self.agents.tasks.bots.get(&bot).is_some_and(|b| b.filter.is_some()) {
-            self.agents.tasks.open(&self.outbox.local, &bot, None);
-            self.bot_screens.tasks.watched = Some((bot.clone(), true));
-            self.bot_screens.tasks.shown.clear();
-        }
-        self.change_tab(Tab::Tasks, cx);
-        if task.is_some() {
-            let t = &mut self.bot_screens.tasks;
-            t.reading.insert(bot.clone());
-            t.sections.insert(bot.clone(), Section::Overview);
-            t.content.set_offset(point(px(0.), px(0.)));
-        }
-        // Chat watches counts only, so the selected task may have changed while away.
-        if let Some(task) = task.or_else(|| self.agents.tasks.bots.get(&bot)?.selected.clone()) {
-            self.agents.tasks.select(&self.outbox.local, &bot, &task);
-        }
-        cx.notify();
-    }
-
-    /// Opens task `task` of bot `bot` from its Chat, wherever the Bots page is.
-    pub(crate) fn open_task_of(&mut self, bot: &str, task: &str, window: &mut Window, cx: &mut Context<Self>) {
-        if self.overlay.is_some() {
-            self.close_overlay(window, cx);
-        }
-        if self.shown_bot().is_none_or(|b| b.id != bot) {
-            self.open_bot(bot, window, cx);
-        }
-        self.open_tasks(Some(task.to_string()), cx);
-    }
-
-    /// Keeps pocketd sending the shown bot's tasks: its list on the Tasks page, only its counts elsewhere for the badge.
-    /// Asks only when that changes; pocketd's pushes and `refresh` keep each up to date.
-    pub(crate) fn watch_tasks(&mut self) {
-        if !self.tasks_available() {
-            self.leave_tasks();
-            return;
-        }
-        let Some(bot) = self.shown_bot().map(|b| b.id) else { return };
-        let full = self.bot_screens.tab == Tab::Tasks;
-        let want = Some((bot.clone(), full));
-        if self.bot_screens.tasks.watched == want && self.agents.tasks.watching.as_deref() == Some(bot.as_str()) {
-            return;
-        }
-        self.bot_screens.tasks.watched = want;
-        let tasks = &mut self.agents.tasks;
-        if full {
-            let filter = tasks.bots.get(&bot).and_then(|b| b.filter);
-            tasks.open(&self.outbox.local, &bot, filter);
-        } else {
-            tasks.watch(&self.outbox.local, &bot);
-        }
-    }
-
-    /// Stops pocketd sending tasks once the Bots page is gone.
-    pub(crate) fn leave_tasks(&mut self) {
-        self.bot_screens.tasks.watched = None;
-        self.agents.tasks.leave(&self.outbox.local);
-    }
-
-    /// After pocketd sent tasks or the link came back: asks for what changed, and keeps a task selected as the list
-    /// moves under it.
-    pub(crate) fn tasks_changed(&mut self, cx: &mut Context<Self>) {
-        if !self.tasks_available() {
-            return;
-        }
-        if self.screen != crate::desktop::chrome::Screen::Bots {
-            return self.leave_tasks();
-        }
-        self.agents.tasks.refresh(&self.outbox.local);
-        if self.bot_screens.tab == Tab::Tasks
-            && let Some(bot) = self.shown_bot().map(|b| b.id)
-            && let Some(b) = self.agents.tasks.bots.get(&bot).filter(|b| b.listed)
-        {
-            let next = self.bot_screens.tasks.reselect(b, &self.agents.pending, &self.bot_screens.chat.answered);
-            if next != b.selected {
-                match &next {
-                    Some(task) => self.agents.tasks.select(&self.outbox.local, &bot, task),
-                    None => self.agents.tasks.clear_selection(&bot),
-                }
+    pub(crate) fn new(window: &mut Window, cx: &mut Context<Desktop>) -> (Self, Vec<Subscription>) {
+        let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search tasks"));
+        let mut subs = vec![cx.subscribe(&search, |this, search, ev: &InputEvent, cx| {
+            if matches!(ev, InputEvent::Change) {
+                let query = search.read(cx).value().trim().to_string();
+                this.filter_tasks(|f| f.query = query, cx);
             }
-        }
-        cx.notify();
+        })];
+        let (footer, footer_sub) = footer::Foot::new(window, cx);
+        let (form, form_subs) = new_task::NewForm::new(window, cx);
+        subs.push(footer_sub);
+        subs.extend(form_subs);
+        let wheel = Wheeled::default();
+        let page = ListState::new(0, ListAlignment::Top, px(300.));
+        let seen = wheel.clone();
+        page.set_scroll_handler(move |_, _, _| seen.set(Some(Instant::now())));
+        let tasks = Self {
+            menu: None,
+            filter: WorkFilter::default(),
+            search,
+            rows: Vec::new(),
+            lines: Vec::new(),
+            list: ListState::new(0, ListAlignment::Top, px(200.)),
+            moves: Moves::default(),
+            followed: None,
+            drawn: None,
+            picked: None,
+            seek: true,
+            reading: false,
+            reader: Reader {
+                blocks: Vec::new(),
+                list: page,
+                views: HashMap::new(),
+                tops: HashMap::new(),
+                diffs: HashMap::new(),
+                diff: UniformListScrollHandle::new(),
+                diff_wheel: Wheeled::default(),
+                wheel,
+                wanted: None,
+                entered: None,
+                entries: 0,
+                rounds: HashMap::new(),
+                arrivals: Default::default(),
+                returned: None,
+                was_copy: false,
+                gutter: cx.focus_handle().tab_stop(true),
+                line: None,
+                file: cx.focus_handle().tab_stop(true),
+            },
+            watching: false,
+            wanted: None,
+            refiltered: false,
+            revealing: None,
+            from: None,
+            direct: false,
+            footer,
+            sheet: None,
+            form,
+            visit: 0,
+            moved: None,
+            notice: cx.focus_handle(),
+            retries: Default::default(),
+            sent: Vec::new(),
+            answered: Vec::new(),
+            receipt: None,
+            receipts: 0,
+            notices: Default::default(),
+            width: Rc::new(Cell::new(1000.)),
+            side: Region::new(cx, |d, window, cx| d.tasks_side(window, cx)),
+            paper: Region::new(cx, |d, window, cx| d.task_paper(window, cx)),
+            foot: Region::new(cx, |d, window, cx| d.task_foot(window, cx)),
+            said: Region::new(cx, |d, _, _| d.task_receipt()),
+        };
+        (tasks, subs)
     }
 
-    fn filter_tasks(&mut self, filter: Option<TaskGroup>, cx: &mut Context<Self>) {
-        let Some(bot) = self.shown_bot().map(|b| b.id) else { return };
-        self.bot_screens.tasks.menu = false;
-        self.bot_screens.tasks.shown.clear();
-        self.agents.tasks.open(&self.outbox.local, &bot, filter);
-        self.bot_screens.tasks.watched = Some((bot, true));
-        cx.notify();
+    /// Takes the rows pocketd sent, laying out again only the lines that changed.
+    fn set_rows(&mut self, rows: &[WorkRow]) {
+        if self.rows == rows {
+            return;
+        }
+        let before: Vec<LineId> = logic::line_ids(&self.lines, &self.rows);
+        self.moves = Moves::default();
+        if !self.refiltered && !self.rows.is_empty() {
+            let (came, left) = logic::moved(&self.rows, rows);
+            let now = Instant::now();
+            self.moves.came = came.into_iter().map(|k| (k, now)).collect();
+            self.moves.left = left.and_then(|i| {
+                let (row, line) = (self.rows[i].clone(), self.lines.iter().position(|l| *l == Line::Row(i))?);
+                let y = logic::place(&before, self.top(), line);
+                let seen = y < f32::from(self.list.viewport_bounds().size.height) && y + before[line].height() > 0.;
+                let picked = self.drawn.as_ref() == Some(&row.key());
+                seen.then_some(Left { row, picked, y, under: 0..0, top: (0, 0.), at: now })
+            });
+        }
+        let was = std::mem::replace(&mut self.rows, rows.to_vec());
+        self.lines = logic::lines(&self.rows);
+        let ids = logic::line_ids(&self.lines, &self.rows);
+        // A row whose task changed state is on its way elsewhere, so the view doesn't follow it.
+        let moved = |line: &LineId| matches!(line, LineId::Row(key, _) if logic::changed_state(&was, &self.rows, key));
+        lay_again(&self.list, &before, &ids, |was, is| was.same(is) && !moved(was));
+        if let Some(key) = self.followed.take_if(|k| self.moves.came.contains_key(k) && self.picked.as_ref() == Some(k)) {
+            self.reveal(&key);
+        }
+        let top = self.top();
+        // A task still where it was only shows its new state: moving it there would draw it over itself.
+        let stays = |l: &Left| logic::still_there(&ids, top, &l.row.key(), l.y, logic::row_height(logic::tall(&l.row)));
+        if let Some(left) = self.moves.left.take_if(|l| stays(l)) {
+            self.moves.came.remove(&left.row.key());
+        }
+        if let Some(left) = &mut self.moves.left {
+            left.under = logic::within(&ids, top, left.y, logic::row_height(logic::tall(&left.row)));
+            left.top = top;
+        }
     }
 
-    fn select_task(&mut self, task: &str, cx: &mut Context<Self>) {
-        let Some(bot) = self.shown_bot().map(|b| b.id) else { return };
-        let t = &mut self.bot_screens.tasks;
-        t.reading.insert(bot.clone());
-        if self.agents.tasks.bots.get(&bot).and_then(|b| b.selected.as_deref()) != Some(task) {
-            t.sections.insert(bot.clone(), Section::Overview);
-            t.content.set_offset(point(px(0.), px(0.)));
-        }
-        self.agents.tasks.select(&self.outbox.local, &bot, task);
-        cx.notify();
+    fn top(&self) -> (usize, f32) {
+        let top = self.list.logical_scroll_top();
+        (top.item_ix, top.offset_in_item.into())
     }
 
-    fn show_task_section(&mut self, section: Section, cx: &mut Context<Self>) {
-        let Some(bot) = self.shown_bot().map(|b| b.id) else { return };
-        let t = &mut self.bot_screens.tasks;
-        if t.sections.insert(bot, section) != Some(section) {
-            t.content.set_offset(point(px(0.), px(0.)));
-        }
-        cx.notify();
+    /// The row that is on its way out, until the list scrolls or it is gone.
+    fn leaving(&self) -> Option<&Left> {
+        self.moves.left.as_ref().filter(|l| l.at.elapsed() < list::LEAVES && l.top == self.top())
     }
 
-    /// The task before or after the selected one in the list as it shows them.
-    fn step_task(&mut self, forward: bool, cx: &mut Context<Self>) -> bool {
-        let Some(bot) = self.shown_bot().map(|b| b.id) else { return false };
-        let Some(b) = self.agents.tasks.bots.get(&bot) else { return false };
-        let Some(selected) = b.selected.as_deref() else { return false };
-        let (back, next) = self.bot_screens.tasks.neighbours(b, selected);
-        let Some(to) = (if forward { next } else { back }) else { return false };
-        if let Some(i) = self.bot_screens.tasks.lines.iter().position(|l| matches!(l, Line::Row(i) if b.rows.get(*i).is_some_and(|r| r.task_id == to))) {
-            self.bot_screens.tasks.list.scroll_to_reveal_item(i);
-        }
-        let reading = self.bot_screens.tasks.reading.contains(&bot);
-        self.select_task(&to, cx);
-        if !reading {
-            self.bot_screens.tasks.reading.remove(&bot);
+    /// Brings `key`'s row into view; false while the list lacks it.
+    fn reveal(&self, key: &TaskKey) -> bool {
+        let Some(i) = self.lines.iter().position(|l| matches!(l, Line::Row(i) if self.rows[*i].key() == *key)) else { return false };
+        let ids = logic::line_ids(&self.lines, &self.rows);
+        if let Some((item_ix, offset)) = logic::shown_from(&ids, self.top(), self.list.viewport_bounds().size.height.into(), i) {
+            self.list.scroll_to(ListOffset { item_ix, offset_in_item: px(offset) });
         }
         true
     }
 
-    /// Up and Down walk the list while no field has the keys.
-    pub(crate) fn tasks_key(&mut self, key: &Keystroke, window: &Window, cx: &mut Context<Self>) -> bool {
-        if self.screen != crate::desktop::chrome::Screen::Bots || self.bot_screens.tab != Tab::Tasks || self.overlay.is_some() || key.modifiers.modified() {
+    /// Whether the task is what a narrow page shows.
+    pub(super) fn reading(&self) -> bool {
+        self.reading && self.picked.is_some()
+    }
+
+    /// The way back to the bot these tasks came from goes once the roster is asked for.
+    pub(super) fn forget_origin(&mut self) {
+        self.from = None;
+    }
+
+    pub(super) fn stop_reading(&mut self) {
+        self.reading = false;
+    }
+
+    /// The page is left or come back to.
+    pub(super) fn turn(&mut self) {
+        self.visit += 1;
+    }
+
+    pub(super) fn link_lost(&mut self) {
+        self.form.files.lost();
+    }
+}
+
+impl Reader {
+    fn view(&self, key: &TaskKey) -> View {
+        self.views.get(key).cloned().unwrap_or_default()
+    }
+
+    /// Lays the page out again where its blocks changed; a page just opened starts where it was left.
+    fn lay_out(&mut self, key: &TaskKey, cache: &WorkCache, view: &View, fresh: bool) {
+        let blocks = blocks::blocks(cache, view);
+        if fresh {
+            self.list.reset(blocks.len());
+            self.list.scroll_to(self.tops.get(key).copied().unwrap_or_default());
+        } else {
+            lay_again(&self.list, &self.blocks, &blocks, PartialEq::eq);
+        }
+        self.blocks = blocks;
+    }
+
+    fn enter(&mut self, how: Enter) {
+        self.entered = Some((how, Instant::now()));
+        self.entries += 1;
+    }
+}
+
+/// A small New button at the end of the column's header.
+pub(super) fn new_button(id: &'static str, label: &'static str) -> Stateful<Div> {
+    ui::button(id, ui::Variant::Secondary, Some("plus"), label).h(px(28.)).px(px(12.)).rounded(px(14.))
+}
+
+/// Measures again only what changed, keeping what is at the top of the view where it is. A list at its very top stays
+/// there, so what comes above its first item is seen.
+fn lay_again<T: PartialEq>(list: &ListState, old: &[T], new: &[T], same: impl Fn(&T, &T) -> bool) {
+    let Some((gone, came)) = logic::splice(old, new) else { return };
+    let top = list.logical_scroll_top();
+    let inside = gone.contains(&top.item_ix);
+    list.splice(gone, came);
+    if top.item_ix == 0 && top.offset_in_item == px(0.) {
+        return list.scroll_to(top);
+    }
+    if let Some((item_ix, stayed)) = inside.then(|| logic::kept(old, new, top.item_ix, same)).flatten() {
+        list.scroll_to(ListOffset { item_ix, offset_in_item: if stayed { top.offset_in_item } else { px(0.) } });
+    }
+}
+
+impl Desktop {
+    pub(crate) fn tasks_available(&self) -> bool {
+        self.agents.bot_work_offered()
+    }
+
+    pub(super) fn on_tasks(&self) -> bool {
+        self.screen == Screen::Bots && self.bot_screens.tab == Tab::Tasks
+    }
+
+    /// Lists the tasks in the column as they were left.
+    pub(super) fn show_tasks(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.tasks_available() && !self.on_tasks() {
+            self.close_menus(cx);
+            window.focus(&self.root, cx);
+            self.bot_screens.tasks.from = None;
+            self.change_tab(Tab::Tasks, cx);
+            self.tasks_changed(cx);
+        }
+    }
+
+    /// The bot and its page on screen, to go back to from its tasks.
+    fn bot_on_screen(&self) -> Option<(String, Tab)> {
+        let tab = self.bot_screens.tab;
+        (self.screen == Screen::Bots && matches!(tab, Tab::Chat | Tab::Manage)).then(|| self.bot_screens.selected.clone()).flatten().map(|b| (b, tab))
+    }
+
+    fn tasks_origin(&self) -> Option<&(String, Tab)> {
+        self.bot_screens.tasks.from.as_ref().filter(|(b, _)| self.agents.bots.bot(b).is_some())
+    }
+
+    /// Where Back goes from what is on screen.
+    fn way_back(&self) -> Option<Way> {
+        let t = &self.bot_screens.tasks;
+        logic::way_back(Came { from_bot: self.tasks_origin().is_some(), direct: t.direct, narrow: self.bots_narrow(), reading: t.reading() })
+    }
+
+    /// Goes back to the bot these tasks were opened from.
+    fn leave_for_bot(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some((bot, tab)) = self.tasks_origin().cloned() else { return false };
+        (self.bot_screens.tasks.from, self.bot_screens.tasks.reading) = (None, false);
+        self.return_to_bot(&bot, tab, window, cx);
+        true
+    }
+
+    /// Opens Tasks over every bot, or over `bot` alone, on the first task that waits.
+    pub(crate) fn open_tasks(&mut self, bot: Option<&str>, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.tasks_available() {
+            return;
+        }
+        let from = self.bot_on_screen().filter(|(b, _)| bot == Some(b));
+        let bots: Vec<String> = bot.map(str::to_owned).into_iter().collect();
+        let t = &mut self.bot_screens.tasks;
+        t.from = from;
+        (t.seek, t.reading, t.direct) = (true, false, false);
+        t.search.update(cx, |s, cx| s.set_value("", window, cx));
+        if self.screen != Screen::Bots {
+            self.open_bots(window, cx);
+        }
+        window.focus(&self.root, cx);
+        self.change_tab(Tab::Tasks, cx);
+        self.filter_tasks(|f| *f = WorkFilter { bots, ..Default::default() }, cx);
+        self.tasks_changed(cx);
+    }
+
+    /// Opens task `key` wherever the app is, dropping a filter that would hide it.
+    pub(crate) fn open_task_at(&mut self, key: TaskKey, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.tasks_available() {
+            return;
+        }
+        if self.overlay.is_some() {
+            self.close_overlay(window, cx);
+        }
+        if self.screen != Screen::Bots {
+            self.open_bots(window, cx);
+        }
+        window.focus(&self.root, cx);
+        self.bot_screens.tasks.seek = false;
+        (self.bot_screens.tasks.from, self.bot_screens.tasks.direct) = (None, false);
+        if self.bot_screens.tab != Tab::Tasks {
+            self.change_tab(Tab::Tasks, cx);
+        }
+        if !self.bot_screens.tasks.rows.iter().any(|r| r.key() == key) {
+            self.clear_task_filters(window, cx);
+        }
+        self.show_task(key.clone(), Some(Enter::Slide), cx);
+        (self.bot_screens.tasks.reading, self.bot_screens.tasks.refiltered) = (true, false);
+        let t = &mut self.bot_screens.tasks;
+        t.revealing = (!t.reveal(&key)).then_some(key);
+    }
+
+    /// Opens task `key` from its bot's chat, over that bot's tasks, with the way back to the chat.
+    pub(crate) fn open_task_from_chat(&mut self, key: TaskKey, window: &mut Window, cx: &mut Context<Self>) {
+        let from = self.bot_on_screen();
+        self.open_task_at(key.clone(), window, cx);
+        if self.on_tasks() {
+            self.bot_screens.tasks.search.update(cx, |s, cx| s.set_value("", window, cx));
+            self.filter_tasks(|f| *f = WorkFilter { bots: vec![key.bot], ..Default::default() }, cx);
+            let t = &mut self.bot_screens.tasks;
+            (t.direct, t.from, t.refiltered) = (from.is_some(), from, false);
+        }
+    }
+
+    /// Opens the task that bot `bot`'s worker `worker` works on.
+    pub(crate) fn open_task_of(&mut self, bot: &str, worker: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(task) = self.task_of_worker(bot, worker) else { return };
+        self.open_task_from_chat(TaskKey::new(bot, task), window, cx);
+    }
+
+    pub(crate) fn task_of_worker(&self, bot: &str, worker: &str) -> Option<String> {
+        let home = self.live_chat(self.agents.bots.bot(bot)?)?;
+        self.agents.delegations.of(&home).iter().find(|d| d.task_id == worker).map(|d| d.bot_task.clone()).filter(|t| !t.is_empty())
+    }
+
+    /// Asks pocketd for the list once it can keep tasks; its pushes and `refresh` keep it current after that, on every
+    /// page, for the notifications.
+    pub(crate) fn watch_tasks(&mut self) {
+        if !self.tasks_available() {
+            return self.leave_tasks();
+        }
+        if !std::mem::replace(&mut self.bot_screens.tasks.watching, true) {
+            self.agents.work.show(&self.outbox.local, self.bot_screens.tasks.filter.clone());
+        }
+    }
+
+    pub(crate) fn leave_tasks(&mut self) {
+        if std::mem::take(&mut self.bot_screens.tasks.watching) {
+            self.agents.work.leave(&self.outbox.local);
+        }
+    }
+
+    /// After pocketd sent tasks, refused a change or came back: reads what is due, and settles the page on it.
+    pub(crate) fn tasks_changed(&mut self, cx: &mut Context<Self>) {
+        self.watch_tasks();
+        if !self.tasks_available() {
+            return;
+        }
+        self.agents.work.refresh(&self.outbox.local);
+        if self.agents.work.list.listed {
+            let t = &mut self.bot_screens.tasks;
+            t.set_rows(&self.agents.work.list.rows);
+            t.revealing = t.revealing.take().filter(|key| t.picked.as_ref() == Some(key) && !t.reveal(key));
+        }
+        if self.on_tasks() && self.bot_screens.tasks.seek && self.agents.work.list.listed {
+            self.bot_screens.tasks.seek = false;
+            match logic::first_waiting(&self.bot_screens.tasks.rows) {
+                Some(key) => self.show_task(key, Some(Enter::Fade), cx),
+                None => self.put_task_away(),
+            }
+        }
+        if self.on_tasks() && self.agents.work.list.listed && std::mem::take(&mut self.bot_screens.tasks.refiltered) {
+            let t = &self.bot_screens.tasks;
+            if !t.rows.iter().any(|r| Some(r.key()) == t.picked) {
+                match logic::first_waiting(&t.rows).or_else(|| t.rows.first().map(WorkRow::key)) {
+                    Some(key) => self.show_task(key, Some(Enter::Fade), cx),
+                    None => self.put_task_away(),
+                }
+            }
+        }
+        self.bot_screens.tasks.retries.settle(&self.agents.work.list.hosts);
+        self.settle_acts(cx);
+        self.drop_moved_sheet(cx);
+        self.heed_offline_sheet(cx);
+        self.tell_of_tasks(cx);
+        self.show_created(cx);
+        self.settle_task_page(false, cx);
+        self.save_read_proof(cx);
+        cx.notify();
+    }
+
+    /// Changes what the list is narrowed to.
+    fn filter_tasks(&mut self, change: impl FnOnce(&mut WorkFilter), cx: &mut Context<Self>) {
+        let t = &mut self.bot_screens.tasks;
+        t.menu = None;
+        let before = t.filter.clone();
+        change(&mut t.filter);
+        if t.filter != before {
+            t.list.scroll_to(ListOffset::default());
+            t.visit += 1;
+            (t.watching, t.refiltered) = (true, true);
+            self.agents.work.show(&self.outbox.local, t.filter.clone());
+        }
+        cx.notify();
+    }
+
+    fn clear_task_filters(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.bot_screens.tasks.search.update(cx, |s, cx| s.set_value("", window, cx));
+        self.filter_tasks(|f| *f = WorkFilter::default(), cx);
+    }
+
+    fn put_task_away(&mut self) {
+        let t = &mut self.bot_screens.tasks;
+        if let Some(key) = t.picked.take() {
+            t.reader.tops.insert(key, t.reader.list.logical_scroll_top());
+        }
+        (t.reading, t.moved) = (false, None);
+        t.visit += 1;
+        t.footer.editing = None;
+        self.agents.work.close();
+    }
+
+    /// Shows task `key` on the page.
+    fn show_task(&mut self, key: TaskKey, how: Option<Enter>, cx: &mut Context<Self>) {
+        self.bot_screens.tasks.menu = None;
+        if self.bot_screens.tasks.picked.as_ref() == Some(&key) {
+            return cx.notify();
+        }
+        self.put_task_away();
+        let work = &mut self.agents.work;
+        let round = work.row(&key).map_or(1, |r| r.round);
+        let cache = work.tasks.entry(key.clone()).or_default();
+        if cache.changes.is_none() && round > 1 {
+            cache.changes_of = (0, Scope::Round);
+        }
+        work.select(&self.outbox.local, &key);
+        self.read_agents_of(&key);
+        let t = &mut self.bot_screens.tasks;
+        t.picked = Some(key);
+        (t.reader.wanted, t.reader.entered, t.reader.returned) = (how, None, None);
+        (t.reader.was_copy, t.reader.line) = (false, None);
+        self.settle_task_page(true, cx);
+        cx.notify();
+    }
+
+    /// Lays the open task's page out from what was read of it, and asks for what it shows but lacks.
+    fn settle_task_page(&mut self, fresh: bool, cx: &mut Context<Self>) {
+        let Some(key) = self.bot_screens.tasks.picked.clone() else { return };
+        self.heed_reconnected(&key, cx);
+        let Some(cache) = self.agents.work.tasks.get(&key) else { return };
+        let reader = &mut self.bot_screens.tasks.reader;
+        let first = reader.blocks.is_empty() && cache.page.is_some();
+        if cache.page.is_some()
+            && let Some(how) = reader.wanted.take()
+        {
+            reader.enter(how);
+        }
+        if let Some(round) = cache.page.as_ref().map(|p| p.row.round) {
+            let newer = reader.rounds.insert(key.clone(), round).is_some_and(|seen| seen < round);
+            if newer && cache.changes_of == (0, Scope::All) {
+                self.agents.work.changes(&self.outbox.local, &key, 0, Scope::Round);
+            }
+        }
+        let Some(cache) = self.agents.work.tasks.get(&key) else { return };
+        let draft = self.task_draft(&key);
+        let view = View {
+            unsent: self.bot_screens.tasks.footer.editing.is_none() && drafts::unsent(&draft),
+            unsent_notes: draft.notes.len(),
+            reading: self.agents.work.reading(&key, &Part::Page),
+            ..self.bot_screens.tasks.reader.view(&key)
+        };
+        self.bot_screens.tasks.reader.lay_out(&key, cache, &view, fresh || first);
+        // What was sent back last may be older than the comments read so far.
+        if self.bot_screens.tasks.reader.blocks.contains(&Block::FeedbackWait) {
+            self.agents.work.older(&self.outbox.local, &key, Part::Comments);
+        }
+        self.read_shown_diff(&key, cx);
+        self.read_shown_proof(&key, cx);
+    }
+
+    /// Changes what is open on the task's page.
+    fn turn_page(&mut self, change: impl FnOnce(&mut View), cx: &mut Context<Self>) {
+        let Some(key) = self.bot_screens.tasks.picked.clone() else { return };
+        change(self.bot_screens.tasks.reader.views.entry(key).or_default());
+        self.settle_task_page(false, cx);
+        cx.notify();
+    }
+
+    fn picked_task(&self) -> Option<(&TaskKey, &WorkCache)> {
+        let key = self.bot_screens.tasks.picked.as_ref()?;
+        Some((key, self.agents.work.tasks.get(key)?))
+    }
+
+    fn retry_part(&mut self, part: Part, cx: &mut Context<Self>) {
+        if let Some(key) = self.bot_screens.tasks.picked.clone() {
+            self.agents.work.read(&self.outbox.local, &key, part);
+            cx.notify();
+        }
+    }
+
+    /// Reads the picked task; when that is out of the list, Back returns to the list.
+    fn read_from_queue(&mut self) {
+        let through = self.bots_narrow() && !self.bot_screens.tasks.reading();
+        let t = &mut self.bot_screens.tasks;
+        (t.direct, t.reading) = (t.direct && !through, true);
+    }
+
+    fn step_task(&mut self, forward: bool, cx: &mut Context<Self>) -> bool {
+        let t = &self.bot_screens.tasks;
+        let Some(key) = logic::beside(&t.rows, t.picked.as_ref(), forward) else { return false };
+        t.reveal(&key);
+        let reading = self.bot_screens.tasks.reading;
+        self.show_task(key, None, cx);
+        self.bot_screens.tasks.reading = reading;
+        true
+    }
+
+    /// The page's own keys, while no field, menu or sheet has them.
+    pub(crate) fn tasks_key(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let key = &ev.keystroke;
+        if self.first_launch() && self.overlay.is_none() && key.key == "enter" && !key.modifiers.modified() {
+            self.open_new_bot_in(None, window, cx);
+            return true;
+        }
+        let busy = self.overlay.is_some() || self.bot_screens.tasks.menu.is_some() || self.bot_screens.chat.images.lightbox.is_some();
+        let on = if self.root.is_focused(window) || self.bot_screens.tasks.notice.is_focused(window) {
+            On::Page
+        } else if self.bot_screens.tasks.reader.gutter.is_focused(window) {
+            On::Gutter
+        } else {
+            On::Other
+        };
+        if !self.on_tasks() || busy || !logic::hears(&key.key, key.modifiers.modified(), on) {
             return false;
         }
-        if self.bot_screens.tasks.drafts.values().any(|d| d.input.focus_handle(cx).is_focused(window)) {
-            return false;
+        if ev.is_held && logic::acts_once(&key.key) {
+            return true;
         }
+        let shown = !self.bots_narrow() || self.bot_screens.tasks.reading();
         match key.key.as_str() {
-            "up" => self.step_task(false, cx),
-            "down" => self.step_task(true, cx),
+            "a" | "s" | "c" if shown => {
+                let action = match key.key.as_str() {
+                    "a" => "approve",
+                    "s" => "sendback",
+                    _ => "comment",
+                };
+                self.task_action(action, window, cx);
+                true
+            }
+            "/" if !self.bots_narrow() || !self.bot_screens.tasks.reading() => {
+                self.bot_screens.tasks.search.update(cx, |s, cx| s.focus(window, cx));
+                true
+            }
+            "enter" if self.bot_screens.tasks.picked.is_some() => {
+                self.read_from_queue();
+                self.bot_screens.tasks.reader.list.scroll_to(ListOffset::default());
+                cx.notify();
+                true
+            }
+            "up" | "k" => self.step_task(false, cx),
+            "down" | "j" => self.step_task(true, cx),
             _ => false,
         }
     }
 
-    /// Esc on a narrow Tasks page goes from the detail back to the list.
-    pub(crate) fn escape_tasks(&mut self, cx: &mut Context<Self>) -> bool {
-        let Some(bot) = self.shown_bot().map(|b| b.id) else { return false };
-        let narrow = self.bot_screens.tasks.width.get() < logic::NARROW;
-        let back = self.bot_screens.tab == Tab::Tasks && narrow && self.bot_screens.tasks.reading.remove(&bot);
-        if back {
+    /// Esc shuts the editor or leaves the search, then goes back to the list on a narrow page, then to the bot the tasks were opened from.
+    pub(crate) fn escape_tasks(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if !self.on_tasks() {
+            return false;
+        }
+        if self.bot_screens.tasks.reader.gutter.is_focused(window) {
+            window.focus(&self.bot_screens.tasks.reader.file, cx);
             cx.notify();
+            return true;
         }
-        back
-    }
-
-    fn task_draft(&mut self, bot: &str, task: &str, window: &mut Window, cx: &mut Context<Self>) -> Entity<TextareaState> {
-        let key = (bot.to_string(), task.to_string());
-        let draft = self.bot_screens.tasks.drafts.entry(key.clone()).or_insert_with(|| {
-            let input = cx.new(|cx| TextareaState::new(window, cx).placeholder("Add a comment…").auto_grow(1, 4).submit_on_enter(true));
-            let changes = cx.subscribe_in(&input, window, move |this: &mut Desktop, _, ev: &InputEvent, window, cx| match ev {
-                InputEvent::PressEnter { secondary: false, .. } => this.send_task_comment(&key.0, &key.1, window, cx),
-                InputEvent::Change => cx.notify(),
-                _ => {}
-            });
-            Draft { input, _changes: changes }
-        });
-        draft.input.clone()
-    }
-
-    /// Posts the draft as a comment: it never answers a question or starts a turn.
-    fn send_task_comment(&mut self, bot: &str, task: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let input = self.task_draft(bot, task, window, cx);
-        let text = input.read(cx).value().to_string();
-        if self.agents.tasks.post(&self.outbox.local, bot, task, &text).is_some() {
-            input.update(cx, |s, cx| s.set_value("", window, cx));
-            self.bot_screens.tasks.sections.insert(bot.to_string(), Section::Comments);
-            self.bot_screens.tasks.scroll_to_comment = true;
+        if self.shut_editor(window, cx) {
+            return true;
         }
-        cx.notify();
-    }
-
-    /// Shows `section` of `task` on `bot`'s Tasks page as capture seeded it, asking pocketd for nothing.
-    pub(crate) fn capture_tasks(&mut self, bot: &str, task: &str, section: Section, cx: &mut Context<Self>) {
-        self.agents.caps.push("bot.tasks.v1".into());
-        self.agents.tasks.watching = Some(bot.to_string());
-        self.agents.tasks.bots.entry(bot.to_string()).or_default().selected = Some(task.to_string());
-        let t = &mut self.bot_screens.tasks;
-        t.watched = Some((bot.to_string(), true));
-        t.shown = self.agents.tasks.bots[bot].rows.iter().map(|r| r.task_id.clone()).collect();
-        t.sections.insert(bot.to_string(), section);
-        self.change_tab(Tab::Tasks, cx);
-    }
-
-    /// Takes a comment that failed to send back into the composer.
-    fn edit_failed_comment(&mut self, bot: &str, task: &str, comment: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(text) = self.agents.tasks.discard(bot, task, comment) else { return };
-        let input = self.task_draft(bot, task, window, cx);
-        input.update(cx, |s, cx| {
-            s.set_value(text, window, cx);
-            s.focus(window, cx)
-        });
-        cx.notify();
+        let searching = self.bot_screens.tasks.search.focus_handle(cx).is_focused(window);
+        window.focus(&self.root, cx);
+        if searching {
+            return true;
+        }
+        match self.way_back() {
+            Some(Way::Queue) => {
+                self.show_bots_column(cx);
+                true
+            }
+            Some(Way::Bot) => self.leave_for_bot(window, cx),
+            None => false,
+        }
     }
 }

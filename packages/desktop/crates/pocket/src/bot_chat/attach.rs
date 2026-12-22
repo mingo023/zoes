@@ -5,7 +5,7 @@ use crate::board::DraftFile;
 use crate::bots::colors::*;
 use crate::composer::{copied_files, is_image, pasted_image, save_private};
 use crate::desktop::Desktop;
-use crate::lightbox::{Gallery, Lightbox, Loaded, Picture, size_of};
+use crate::lightbox::{Gallery, Lightbox, Loaded, Motion, Picture, size_of};
 use agents::{ItemFile, Outbox};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use theme::icon;
 
 /// The most one file may hold, as pocketd's `MaxOwnerFile`.
-const MAX_BYTES: usize = 20 << 20;
+pub(crate) const MAX_BYTES: usize = 20 << 20;
 
 /// A file's bytes, read no further than one byte past the cap so a huge one is never held whole.
 fn read_capped(path: &Path) -> std::io::Result<Vec<u8>> {
@@ -41,7 +41,7 @@ pub(crate) fn cell(f: &ItemFile, alone: bool) -> (f32, f32) {
 }
 
 /// File ids are each bot's own, so an image is known by both.
-fn image_key(bot: &str, file_id: &str) -> String {
+pub(crate) fn image_key(bot: &str, file_id: &str) -> String {
     format!("{bot}-{file_id}")
 }
 
@@ -70,6 +70,27 @@ impl Gallery for Desktop {
     }
 
     fn open_link(&mut self, _: String, _: &mut Window, _: &mut Context<Self>) {}
+
+    fn motion(&self, cx: &App) -> Motion {
+        if cx.reduce_motion() { Motion::Still } else { Motion::Reversible }
+    }
+}
+
+/// The open preview, which asks the window's view for no frame: it is drawn inside [`ui::own_view`].
+#[derive(IntoElement)]
+struct Preview(WeakEntity<Desktop>);
+
+impl RenderOnce for Preview {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        div().children(self.0.update(cx, |this, cx| this.lightbox_view(window, cx)).ok().flatten())
+    }
+}
+
+impl Desktop {
+    pub(crate) fn bot_preview(&self, cx: &mut Context<Self>) -> Option<impl IntoElement> {
+        let this = cx.weak_entity();
+        self.bot_screens.chat.images.lightbox.as_ref().map(|_| ui::own_view("bot-preview", move || Preview(this.clone()).into_any_element()))
+    }
 }
 
 pub(super) fn pasted_files(item: &ClipboardItem) -> Option<Vec<DraftFile>> {
@@ -82,7 +103,7 @@ pub(super) fn pasted_files(item: &ClipboardItem) -> Option<Vec<DraftFile>> {
     };
     Some(files)
 }
-pub(super) fn read_files(files: Vec<DraftFile>) -> Result<Vec<(String, Vec<u8>)>, String> {
+pub(crate) fn read_files(files: Vec<DraftFile>) -> Result<Vec<(String, Vec<u8>)>, String> {
     let read = files
         .into_iter()
         .map(|f| match &f {
@@ -253,7 +274,8 @@ impl Desktop {
                 };
                 let ids = this.put_chat_files(&bot.id, files);
                 let queue = this.agents.holds_queue(&agent);
-                this.outbox.prompt_bot(&agent, &text, queue, reply.as_ref().map(|(a, i)| (a.as_str(), i.as_str())), &ids);
+                let request = this.outbox.prompt_bot(&agent, &text, queue, reply.as_ref().map(|(a, i)| (a.as_str(), i.as_str())), &ids);
+                this.await_echo(request, &bot.id, pending, kept);
                 cx.notify();
             })
             .ok();
@@ -261,8 +283,8 @@ impl Desktop {
         .detach();
     }
 
-    /// A message whose files couldn't be read: its row goes, and its text and files come back to an empty composer.
-    fn unsend(&mut self, bot: &str, pending: &str, files: Vec<DraftFile>, why: String, window: &mut Window, cx: &mut Context<Self>) {
+    /// A message that wasn't sent: its row goes, and its text and files come back to the composer, before what is there.
+    pub(super) fn unsend(&mut self, bot: &str, pending: &str, files: Vec<DraftFile>, why: String, window: &mut Window, cx: &mut Context<Self>) {
         let chat = &mut self.bot_screens.chat;
         let draft = chat.drafts.get_mut(bot);
         let sent = match draft {
@@ -270,22 +292,19 @@ impl Desktop {
             None => &chat.sent,
         };
         let Some(i) = sent.iter().position(|e| e.id == pending) else { return self.fail(why, cx) };
-        if let Some(draft) = draft {
-            if let agents::bots::thread::Kind::Owner { text, .. } = draft.sent.remove(i).kind
-                && draft.text.is_empty()
-                && draft.files.is_empty()
-            {
-                draft.text = text;
-                draft.files = files;
+        let (entry, attached, typed) = match draft {
+            Some(draft) => (draft.sent.remove(i), &mut draft.files, draft.text.clone()),
+            None => (chat.sent.remove(i), &mut chat.attached, chat.input.read(cx).value().to_string()),
+        };
+        attached.splice(0..0, files);
+        let agents::bots::thread::Kind::Owner { text, .. } = entry.kind else { unreachable!() };
+        let text = [text, typed].into_iter().filter(|t| !t.trim().is_empty()).collect::<Vec<_>>().join("\n\n");
+        match chat.drafts.get_mut(bot) {
+            Some(draft) => draft.text = text,
+            None => {
+                chat.made = None;
+                chat.input.update(cx, |s, cx| crate::modals::focus::restore(s, text, window, cx));
             }
-            return self.fail(why, cx);
-        }
-        let agents::bots::thread::Kind::Owner { text, .. } = chat.sent.remove(i).kind else { unreachable!() };
-        if chat.attached.is_empty() {
-            chat.attached = files;
-        }
-        if chat.input.read(cx).value().is_empty() {
-            chat.input.update(cx, |s, cx| s.set_value(text, window, cx));
         }
         self.fail(why, cx);
     }

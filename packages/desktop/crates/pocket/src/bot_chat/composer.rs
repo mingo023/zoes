@@ -6,6 +6,7 @@ use super::Menu;
 use super::logic;
 use crate::bots::colors::*;
 use crate::desktop::Desktop;
+use crate::modals::focus::{restore, stop};
 use agents::bots::BotInfo;
 use gpui_kit::component::Sizable as _;
 use gpui_kit::component::input::Textarea;
@@ -37,7 +38,7 @@ pub(super) fn round(id: &str, glyph: &str, bg: Token, fg: Token) -> Stateful<Div
 
 /// What jumps to the end while the owner is scrolled up: "N new messages" when the bot said more, else a round arrow.
 fn jump_down(n: usize, cx: &mut Context<Desktop>) -> Stateful<Div> {
-    let button = div().id("bot-jump-down").flex().items_center().justify_center().cursor_pointer();
+    let button = stop(div().id("bot-jump-down")).flex().items_center().justify_center().cursor_pointer();
     let button = if n == 0 {
         button
             .size(px(36.))
@@ -113,9 +114,10 @@ impl Desktop {
         }
         let down = self.bot_jump_down(unseen, window, cx);
         let typed = self.bot_screens.chat.input.read(cx).value().to_string();
+        let inset = self.chat_inset();
         let chat = &mut self.bot_screens.chat;
         // Always measure the compact layout. Measuring the expanded field would make a borderline line flip layouts.
-        let compact = logic::column_width(chat.pane.get()) - 64. - 2. * (6. + 32. + 6. + 4.);
+        let compact = logic::column_width(chat.pane.get()) - 2. * inset - 2. * (6. + 32. + 6. + 4.);
         let stacked = chat.reply.is_some()
             || !crate::composer::quotes::named(&typed, &chat.quotes).is_empty()
             || !chat.attached.is_empty()
@@ -142,18 +144,25 @@ impl Desktop {
         let content_h = chat.pill_h.clone();
         let chat = &self.bot_screens.chat;
         let attached = self.bot_attached(cx);
-        let tray = self.bot_waiting_tray(bot, cx);
-        let plus = ui::popover_trigger(
-            round("bot-plus", "plus", FILL_2, TEXT_2).hover(|d| d.bg(FILL_3)),
-            matches!(chat.menu, Some(Menu::Plus { .. })),
-            cx.listener(|this, e: &MouseDownEvent, _, cx| {
-                this.bot_screens.chat.menu = Some(Menu::Plus { at: e.position });
+        let tray = if self.has_tasks(bot) { None } else { self.bot_waiting_tray(bot, cx) };
+        let desktop = cx.weak_entity();
+        let open = matches!(chat.menu, Some(Menu::Plus));
+        let plus = self.bot_screens.keys.opener(round("bot-plus", "plus", FILL_2, TEXT_2).hover(|d| d.bg(FILL_3)), open, move |_, cx| {
+            _ = desktop.update(cx, |this, cx| {
+                this.bot_screens.chat.menu = Some(Menu::Plus);
                 cx.notify();
-            }),
-        );
+            });
+        });
+        let plus = div().relative().flex_none().child(plus).children(open.then(|| self.bot_plus_menu(cx)));
+        let here = self.bot_here(bot);
+        let away = (!here && bot.host_error.is_empty()).then(|| {
+            let host = if self.bot_screens.writes.down() { "" } else { &bot.host };
+            self.offline_line(host).px(px(14.)).pb(px(6.))
+        });
         let empty = crate::composer::quotes::expanded(&typed, &chat.quotes).trim().is_empty() && chat.attached.is_empty();
         // Send stays while the bot works, as in a chat: what's sent then waits for its turn.
-        let send = round("bot-send", "arrow-up", if empty { FILL_3 } else { PRIMARY }, if empty { TEXT_3 } else { ON_PRIMARY })
+        let idle = empty || !here;
+        let send = stop(round("bot-send", "arrow-up", if idle { FILL_3 } else { PRIMARY }, if idle { TEXT_3 } else { ON_PRIMARY }))
             .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.bot_send(None, window, cx)));
         let field = div().min_w_0().child(
             crate::composer::pills::with_pills(Textarea::new(&chat.input))
@@ -213,7 +222,20 @@ impl Desktop {
                     window.request_animation_frame();
                 }
             })
-            .child(div().relative().w_full().max_w(self.bot_column()).px(px(32.)).flex().flex_col().children(down).children(tray).child(pill).children(popover))
+            .child(
+                div()
+                    .relative()
+                    .w_full()
+                    .max_w(self.bot_column())
+                    .px(px(self.chat_inset()))
+                    .flex()
+                    .flex_col()
+                    .children(down)
+                    .children(tray)
+                    .children(away)
+                    .child(pill)
+                    .children(popover),
+            )
     }
 
     /// The jump-down button over the composer, sliding up and fading in once the chat isn't at its end.
@@ -271,17 +293,17 @@ impl Desktop {
                 .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                     let next = logic::picked(&t, &v);
                     this.bot_screens.chat.input.update(cx, |s, cx| {
-                        s.set_value(next, window, cx);
+                        restore(s, next, window, cx);
                         s.focus(window, cx);
                     });
                     cx.notify();
                 }))
         });
         Some(
-            ui::pop(div())
+            ui::pop(div().occlude())
                 .absolute()
                 .bottom(px(above))
-                .left(px(32.))
+                .left(px(self.chat_inset()))
                 .w(px(300.))
                 .p(px(4.))
                 .rounded(px(R_POPOVER))

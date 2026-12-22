@@ -3,6 +3,7 @@ use crate::board::DraftFile;
 use crate::bot_chat::{attach, composer::round};
 use crate::bots::colors::*;
 use crate::composer::quotes::{self, HeldQuote};
+use crate::modals::focus::{restore, stop};
 use gpui_kit::component::Sizable as _;
 use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -89,7 +90,7 @@ impl Desktop {
 
     fn send_thread(&mut self, task: &str, window: &mut Window, cx: &mut Context<Self>) {
         let Some(child) = self.thread_target(task) else { return };
-        let Some(bot) = self.shown_bot() else { return };
+        let Some(bot) = self.shown_bot().filter(|b| self.bot_here(b)) else { return };
         let d = self.thread_draft(task, window, cx);
         let text = quotes::expanded(&d.input.read(cx).value(), &d.quotes).trim().to_owned();
         if text.is_empty() && d.files.is_empty() {
@@ -125,7 +126,7 @@ impl Desktop {
                             let d = this.thread_draft(&task, window, cx);
                             d.files.extend(kept);
                             if d.input.read(cx).value().is_empty() {
-                                d.input.update(cx, |s, cx| s.set_value(text, window, cx));
+                                d.input.update(cx, |s, cx| restore(s, text, window, cx));
                             }
                             return this.fail(why, cx);
                         }
@@ -145,12 +146,13 @@ impl Desktop {
     pub(super) fn thread_composer(&self, task: &str, window: &Window, cx: &mut Context<Self>) -> Div {
         let d = &self.bot_screens.threads.drafts[task];
         let typed = d.input.read(cx).value();
-        let disabled = self.thread_target(task).is_none() || (quotes::expanded(&typed, &d.quotes).trim().is_empty() && d.files.is_empty());
+        let here = self.shown_bot().is_some_and(|b| self.bot_here(&b));
+        let disabled = !here || self.thread_target(task).is_none() || (quotes::expanded(&typed, &d.quotes).trim().is_empty() && d.files.is_empty());
         let id = task.to_owned();
         let send = round("thread-send", "arrow-up", if disabled { FILL_3 } else { PRIMARY }, if disabled { TEXT_3 } else { ON_PRIMARY })
-            .when(!disabled, |s| s.on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.send_thread(&id, window, cx))));
+            .when(!disabled, |s| stop(s).on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.send_thread(&id, window, cx))));
         let id = task.to_owned();
-        let plus = round("thread-plus", "plus", FILL_2, TEXT_2).on_click(cx.listener(move |this, _: &ClickEvent, w, cx| {
+        let plus = stop(round("thread-plus", "plus", FILL_2, TEXT_2)).on_click(cx.listener(move |this, _: &ClickEvent, w, cx| {
             let id = id.clone();
             this.pick_path(false, w, cx, move |this, paths, _, cx| this.attach_thread(&id, paths.into_iter().map(DraftFile::Path), cx))
         }));

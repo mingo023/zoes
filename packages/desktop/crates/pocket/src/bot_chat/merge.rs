@@ -5,10 +5,11 @@ use gpui_kit::*;
 use ui::Variant;
 
 impl Desktop {
-    pub(crate) fn merge_bot_pr_view(&mut self, task: &str, cx: &mut Context<Self>) -> Div {
+    pub(crate) fn merge_bot_pr_view(&mut self, task: &str, window: &Window, cx: &mut Context<Self>) -> Div {
         let cancel = ui::button("bot-merge-cancel", Variant::Secondary, None, "Cancel")
             .rounded_full()
             .on_click(cx.listener(|this, _: &ClickEvent, w, cx| this.close_overlay(w, cx)));
+        let cancel = self.bot_screens.sheet_focus.cancel(cancel, window);
         let Some(p) = self.proof_for(task).filter(|p| p.gate == "ready" && self.bot_screens.chat.proofs.confirm.as_ref() == Some(&p.revision)) else {
             return ui::dialog(
                 "Review the latest changes",
@@ -38,14 +39,18 @@ impl Desktop {
             body = body.child(div().text_color(WAITING_TEXT).child(text))
         }
         let label = if p.flags.is_empty() { "Merge pull request" } else { merge_label(&p) };
-        let merge = ui::button("bot-merge-go", Variant::Primary, None, label).rounded_full().on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+        let here = !self.bot_screens.writes.down();
+        let body = body.children((!here).then(|| self.offline_line("")));
+        let merge = ui::button("bot-merge-go", Variant::Primary, None, label).rounded_full();
+        let go = cx.listener(move |this, _: &ClickEvent, window, cx| {
             if this.bot_screens.chat.proofs.confirm.take().as_ref() != Some(&p.revision) {
                 return;
             }
             let request = this.outbox.local.merge_review(&p, number);
             this.bot_screens.chat.proofs.merging(request, Merge { bot: p.bot_id.clone(), task: p.task_id.clone(), number });
             this.close_overlay(window, cx);
-        }));
-        self.review_sheet(format!("Merge PR #{number}?"), body, merge, cx)
+        });
+        let merge = self.bot_screens.sheet_focus.confirm(if here { merge.on_click(go) } else { merge }, here, window);
+        self.review_sheet(format!("Merge PR #{number}?"), body, merge, window, cx)
     }
 }

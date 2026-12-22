@@ -2,6 +2,8 @@
 
 use super::pixels::worker_mark;
 use crate::bots::colors::*;
+use crate::bots::tasks::off;
+use crate::bots::writes::Write;
 use crate::desktop::Desktop;
 use agents::bots::BotInfo;
 use agents::delegations::{Delegation, Phase};
@@ -182,7 +184,7 @@ impl Desktop {
                     .child("Log")
                     .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.open_worker_log(&task, window, cx))),
             )
-            .children(self.tasks_available().then(|| {
+            .children((!d.bot_task.is_empty() && self.tasks_available()).then(|| {
                 let task = d.task_id.clone();
                 div()
                     .id(SharedString::from(format!("task-open-{task}")))
@@ -217,18 +219,27 @@ impl Desktop {
 
     pub(crate) fn stop_worker_button(&self, bot: &BotInfo, d: &Delegation, cx: &mut Context<Self>) -> Stateful<Div> {
         let (id, task) = (bot.id.clone(), d.task_id.clone());
-        ui::button("thread-stop", ui::Variant::Secondary, None, "Stop worker")
+        let (writes, of) = (&self.bot_screens.writes, format!("worker-{task}/stop"));
+        let (in_bot, worker) = (id.clone(), task.clone());
+        let write = Write::new(of.clone(), "stop this worker", move |out| out.bot_worker_stop(&in_bot, &worker));
+        let stop = ui::button("thread-stop", ui::Variant::Secondary, None, writes.label(&of, "Stop worker", "Stopping…"))
             .h(px(28.))
             .px(px(12.))
             .rounded_full()
             .text_size(px(13.))
-            .text_color(FAILED_TEXT)
-            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+            .text_color(FAILED_TEXT);
+        if !self.bot_here(bot) {
+            return off(stop);
+        }
+        writes.press(
+            &of,
+            crate::modals::focus::stop(stop),
+            cx.listener(move |this, _: &ClickEvent, _, cx| {
                 if this.shown_bot().is_some_and(|b| b.id == id && this.thread_list(&b).iter().any(|t| t.task_id == task && !t.phase().settled())) {
-                    this.outbox.local.bot_worker_stop(&id, &task);
-                    cx.notify();
+                    this.write_bot(write.clone(), cx);
                 }
-            }))
+            }),
+        )
     }
 }
 #[cfg(test)]

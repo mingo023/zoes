@@ -1,15 +1,22 @@
-//! Soul & skills in the inspector: SOUL.md to read and edit, the agent it runs, how it may change code, which ticket
-//! changes wake it, and its skills with the ones waiting on the owner's approval.
+//! What the bot is told and the skills it has, as Manage shows them: SOUL.md to edit and save, and each skill with its
+//! text and the ones waiting on the owner's approval.
 
 pub(crate) mod file_doc;
 pub(crate) mod settings;
 
-use agents::bots::{BotError, BotFile, BotInfo, BotPatch, Draft, Skill};
+use super::keys::named;
+use super::manage::{line, record};
+use super::tasks::{off, small};
+use super::writes::{CHECKING, Write, Writes};
+use crate::modals::focus::{restore, stop};
+use agents::bots::{BotError, BotFile, BotInfo, Draft, Skill};
 use file_doc::{DocStatus, FileDoc};
-use gpui_kit::component::input::{Editor as CodeEditor, EditorState, InputEvent};
+use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use settings::{ACCESSES, Change, CodeWork, Harness, OPEN_AT_ONCE, SkillRow, SkillState, TICKET_WAKES};
+use serde_json::Value;
+use settings::{SkillRow, SkillState};
+use std::collections::HashMap;
 use theme::*;
 use ui::Variant;
 
@@ -18,22 +25,18 @@ const SOUL: &str = "SOUL.md";
 /// What the owner did, each naming its bot: an event is handled after the view may have moved on.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum SoulEvent {
-    Read { bot: String, path: String },
-    Write { bot: String, path: String, content: String, base: String },
-    Patch { bot: String, patch: Box<BotPatch> },
-    Approve { bot: String, name: String, sha: String },
-    Reject { bot: String, name: String },
-    Accept(String),
-    Dismiss(String),
-}
-
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum Menu {
-    Harness,
-    Model,
-    Effort,
-    Access,
-    Computer,
+    Read {
+        bot: String,
+        path: String,
+    },
+    Write {
+        bot: String,
+        path: String,
+        content: String,
+        base: String,
+    },
+    /// The instructions were saved, or their edits dropped.
+    Close,
 }
 
 #[derive(Clone, Default, PartialEq)]
@@ -41,641 +44,384 @@ pub(crate) struct Frame {
     pub bot: BotInfo,
     pub skills: Vec<Skill>,
     pub drafts: Vec<Draft>,
-    pub board_limit: usize,
-    pub harnesses: Vec<Harness>,
-    /// The models and efforts of the bot's harness.
-    pub models: Vec<(String, String)>,
-    pub efforts: Vec<String>,
-    pub computers: Vec<settings::Choice>,
 }
 
-/// Which of the bot's pages the view draws: its soul, its skills, or how it runs.
+/// Which of the two the view draws.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum Part {
     #[default]
     Soul,
     Skills,
-    Settings,
 }
 
 pub(crate) struct SoulView {
     frame: Frame,
-    pub(crate) part: Part,
-    doc: Option<FileDoc>,
+    part: Part,
+    /// Each bot's SOUL.md, kept with its unsaved text while another bot shows.
+    docs: HashMap<String, FileDoc>,
+    text: Entity<TextareaState>,
+    /// The bot whose text the field holds.
+    holds: String,
+    /// The skill whose file shows.
+    skill: Option<FileDoc>,
+    /// The proposed skill whose text shows.
     draft: Option<String>,
-    code: Entity<EditorState>,
-    editing: bool,
-    menu: Option<Menu>,
-    _subs: Vec<Subscription>,
+    writes: Writes,
+    /// Holds the focus while the instructions are edited.
+    form: FocusHandle,
+    _sub: Subscription,
 }
 
 impl EventEmitter<SoulEvent> for SoulView {}
 
 impl SoulView {
-    pub(crate) fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let code = cx.new(|cx| EditorState::new(window, cx).line_number(false).soft_wrap(true));
-        let focus = code.focus_handle(cx);
-        let subs = vec![
-            cx.subscribe(&code, |this, code, ev: &InputEvent, cx| {
-                if let InputEvent::Change = ev {
-                    let text = code.read(cx).value().to_string();
-                    if let Some(doc) = this.doc.as_mut() {
-                        doc.edit(&text);
-                    }
+    pub(crate) fn new(writes: Writes, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let text = cx.new(|cx| TextareaState::new(window, cx).auto_grow(6, 24));
+        let sub = cx.subscribe(&text, |this, text, ev: &InputEvent, cx| {
+            if matches!(ev, InputEvent::Change) {
+                let text = text.read(cx).value().to_string();
+                if let Some(doc) = this.docs.get_mut(&this.holds) {
+                    doc.edit(&text);
                     cx.notify();
                 }
-            }),
-            cx.on_blur(&focus, window, |this, _, cx| this.save(cx)),
-        ];
-        Self { frame: Frame::default(), part: Part::Soul, doc: None, draft: None, code, editing: false, menu: None, _subs: subs }
+            }
+        });
+        Self {
+            frame: Frame::default(),
+            part: Part::Soul,
+            docs: HashMap::new(),
+            text,
+            holds: String::new(),
+            skill: None,
+            draft: None,
+            writes,
+            form: cx.focus_handle(),
+            _sub: sub,
+        }
     }
 
-    /// Takes the bot shown; a bot newly shown opens its SOUL.md.
-    pub(crate) fn set(&mut self, frame: Frame, cx: &mut Context<Self>) {
-        let other = self.frame.bot.id != frame.bot.id;
+    /// The text takes it from the form once it has loaded.
+    pub(crate) fn focus(&self, window: &mut Window, cx: &mut App) {
+        window.focus(&self.form, cx);
+    }
+
+    pub(crate) fn has_focus(&self, window: &Window, cx: &App) -> bool {
+        self.form.contains_focused(window, cx)
+    }
+
+    /// Reads again what the connection took the answer to; it tells whether a save made it.
+    pub(crate) fn reconnected(&mut self, cx: &mut Context<Self>) {
+        let cut_off: Vec<_> = self.open_docs().filter(|d| d.in_flight()).map(|d| (d.bot_id.clone(), d.path.clone())).collect();
+        for (bot, path) in cut_off {
+            cx.emit(SoulEvent::Read { bot, path });
+        }
+    }
+
+    pub(crate) fn set(&mut self, frame: Frame, part: Part, cx: &mut Context<Self>) {
         self.draft = settings::open_draft(self.draft.take(), &frame.drafts);
-        if self.frame != frame {
-            self.frame = frame;
+        if self.frame.bot.id != frame.bot.id {
+            (self.skill, self.draft) = (None, None);
+        }
+        if self.frame != frame || self.part != part {
+            (self.frame, self.part) = (frame, part);
             cx.notify();
         }
-        if other || self.doc.is_none() {
-            self.open(SOUL, cx);
+        if part == Part::Soul && !self.docs.contains_key(&self.frame.bot.id) {
+            let bot = self.bot();
+            self.docs.insert(bot.clone(), FileDoc::new(&bot, SOUL));
+            cx.emit(SoulEvent::Read { bot, path: SOUL.into() });
         }
     }
 
-    /// Reads SOUL.md again, as the bot may have rewritten it while it was hidden. A doc with the owner's text not yet
-    /// saved, or in conflict, stays as it is so that text isn't lost.
+    /// Reads SOUL.md again, as the bot may have rewritten it while it was hidden, unless the owner's text isn't saved.
     pub(crate) fn reread(&mut self, cx: &mut Context<Self>) {
-        if self.doc.as_ref().is_some_and(|d| d.status() == DocStatus::Saved) {
-            self.open(SOUL, cx);
-        } else {
-            self.save(cx);
+        if self.docs.get(&self.frame.bot.id).is_some_and(|d| d.status() == DocStatus::Saved) {
+            cx.emit(SoulEvent::Read { bot: self.bot(), path: SOUL.into() });
         }
+    }
+
+    /// Leaving the bot: only text not yet saved is kept.
+    pub(crate) fn leave(&mut self) {
+        self.docs.retain(|_, d| d.status() != DocStatus::Saved);
+        (self.skill, self.draft) = (None, None);
     }
 
     fn bot(&self) -> String {
         self.frame.bot.id.clone()
     }
 
-    fn open(&mut self, path: &str, cx: &mut Context<Self>) {
-        self.save(cx);
-        self.editing = false;
-        self.draft = None;
-        self.doc = Some(FileDoc::new(&self.bot(), path));
-        cx.emit(SoulEvent::Read { bot: self.bot(), path: path.into() });
-        cx.notify();
-    }
-
-    /// Leaving the bot or the view: the soul's edits are saved and the next showing reads it afresh.
-    pub(crate) fn leave(&mut self, cx: &mut Context<Self>) {
-        self.save(cx);
-        self.doc = None;
-        self.draft = None;
-        self.editing = false;
-        self.menu = None;
-    }
-
-    pub(crate) fn save(&mut self, cx: &mut Context<Self>) {
-        let Some(doc) = self.doc.as_ref() else { return };
-        if let Some(w) = doc.save() {
-            cx.emit(SoulEvent::Write { bot: doc.bot_id.clone(), path: doc.path.clone(), content: w.content, base: w.base });
-        }
-    }
-
-    pub(crate) fn menu_open(&self) -> bool {
-        self.menu.is_some()
-    }
-
-    pub(crate) fn capture_computers(&mut self, cx: &mut Context<Self>) {
-        self.menu = Some(Menu::Computer);
-        cx.notify();
-    }
-
-    pub(crate) fn shut_menu(&mut self, cx: &mut Context<Self>) {
-        if self.menu.take().is_some() {
-            cx.notify();
-        }
+    fn open_docs(&mut self) -> impl Iterator<Item = &mut FileDoc> {
+        self.docs.values_mut().chain(&mut self.skill)
     }
 
     pub(crate) fn owns(&self, request: &str) -> bool {
-        self.doc.as_ref().is_some_and(|d| d.owns(request))
+        self.docs.values().chain(&self.skill).any(|d| d.owns(request))
     }
 
-    pub(crate) fn reading(&mut self, request: &str) {
-        if let Some(doc) = self.doc.as_mut() {
+    pub(crate) fn reading(&mut self, bot: &str, path: &str, request: &str) {
+        if let Some(doc) = self.open_docs().find(|d| d.bot_id == bot && d.path == path) {
             doc.reading(request);
         }
     }
 
-    pub(crate) fn writing(&mut self, request: &str, content: &str, cx: &mut Context<Self>) {
-        if let Some(doc) = self.doc.as_mut() {
+    pub(crate) fn writing(&mut self, bot: &str, request: &str, content: &str, cx: &mut Context<Self>) {
+        if let Some(doc) = self.docs.get_mut(bot) {
             doc.writing(request, content);
         }
         cx.notify();
     }
 
     pub(crate) fn on_file(&mut self, request: &str, file: &BotFile, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(text) = self.doc.as_mut().and_then(|d| d.on_file(request, file)) {
-            self.code.update(cx, |c, cx| c.set_value(text, window, cx));
+        let here = self.bot();
+        let Some(doc) = self.open_docs().find(|d| d.owns(request)) else { return };
+        let saving = doc.status() == DocStatus::Saving;
+        let shown = doc.on_file(request, file).filter(|_| doc.path == SOUL && doc.bot_id == here);
+        let closes = saving && doc.status() == DocStatus::Saved && doc.bot_id == here;
+        if let Some(text) = shown {
+            self.fill(text, window, cx);
+        }
+        if closes {
+            cx.emit(SoulEvent::Close);
         }
         cx.notify();
     }
 
     pub(crate) fn on_error(&mut self, err: &BotError, cx: &mut Context<Self>) {
-        let Some(doc) = self.doc.as_mut() else { return };
+        let Some(doc) = self.open_docs().find(|d| d.owns(&err.request)) else { return };
         if doc.on_error(&err.request, &err.code, &err.message, &err.detail).is_some() {
-            cx.emit(SoulEvent::Read { bot: doc.bot_id.clone(), path: doc.path.clone() });
+            let read = SoulEvent::Read { bot: doc.bot_id.clone(), path: doc.path.clone() };
+            cx.emit(read);
         }
         cx.notify();
     }
 
-    fn set_editing(&mut self, on: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(doc) = self.doc.as_ref() else { return };
-        if doc.read_only() || doc.status() == DocStatus::Loading {
-            return;
-        }
-        self.editing = on;
-        if on {
-            self.code.update(cx, |c, cx| c.focus(window, cx));
-        } else {
-            self.save(cx);
-        }
-        cx.notify();
+    fn fill(&mut self, text: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.holds = self.bot();
+        self.text.update(cx, |s, cx| restore(s, text, window, cx));
     }
 
-    fn keep_mine(&mut self, cx: &mut Context<Self>) {
-        let Some(doc) = self.doc.as_mut() else { return };
-        if let Some(w) = doc.keep_mine() {
+    fn write(&mut self, write: impl FnOnce(&mut FileDoc) -> Option<file_doc::Write>, cx: &mut Context<Self>) {
+        let Some(doc) = self.docs.get_mut(&self.frame.bot.id) else { return };
+        if let Some(w) = write(doc) {
             cx.emit(SoulEvent::Write { bot: doc.bot_id.clone(), path: doc.path.clone(), content: w.content, base: w.base });
         }
         cx.notify();
     }
 
-    fn use_theirs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(text) = self.doc.as_mut().and_then(FileDoc::use_theirs) {
-            self.code.update(cx, |c, cx| c.set_value(text, window, cx));
+    /// Puts back the text the file has.
+    fn replace(&mut self, text: impl FnOnce(&mut FileDoc) -> Option<String>, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(text) = self.docs.get_mut(&self.frame.bot.id).and_then(text) {
+            self.fill(text, window, cx);
         }
         cx.notify();
     }
 
-    fn change(&mut self, change: Change, cx: &mut Context<Self>) {
-        self.menu = None;
-        if let Some(patch) = settings::patch(&self.frame.bot, change) {
-            cx.emit(SoulEvent::Patch { bot: self.bot(), patch: Box::new(patch) });
+    fn retry_read(&mut self, cx: &mut Context<Self>) {
+        self.docs.remove(&self.frame.bot.id);
+        cx.notify();
+    }
+
+    /// Shows the row's text, or hides it when shown.
+    fn toggle_skill(&mut self, row: &SkillRow, cx: &mut Context<Self>) {
+        let shown = self.shows(row);
+        (self.skill, self.draft) = (None, None);
+        match (&row.state, row.path()) {
+            _ if shown => {}
+            (SkillState::Proposed { draft, .. }, _) => self.draft = Some(draft.clone()),
+            (_, Some(path)) => {
+                self.skill = Some(FileDoc::new(&self.frame.bot.id, &path));
+                cx.emit(SoulEvent::Read { bot: self.bot(), path });
+            }
+            _ => {}
         }
         cx.notify();
     }
 
-    fn emit(ev: SoulEvent) -> impl Fn(&mut Self, &ClickEvent, &mut Window, &mut Context<Self>) + 'static {
-        move |_, _, _, cx| cx.emit(ev.clone())
+    fn shows(&self, row: &SkillRow) -> bool {
+        match &row.state {
+            SkillState::Proposed { draft, .. } => self.draft.as_ref() == Some(draft),
+            _ => row.path().is_some_and(|p| self.skill.as_ref().is_some_and(|d| d.path == p)),
+        }
     }
 }
 
-fn section(title: &str, note: Option<&str>) -> Div {
+fn mono(text: String) -> Div {
     div()
-        .flex()
-        .items_center()
-        .gap(px(8.))
-        .child(div().flex_none().text_size(px(13.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child(title.to_string()))
-        .children(note.map(|n| div().min_w_0().truncate().text_size(px(12.)).text_color(TEXT_3).child(n.to_string())))
-}
-
-fn block() -> Div {
-    div().px(px(16.)).py(px(14.)).flex().flex_col().gap(px(8.)).border_b(px(0.5)).border_color(HAIRLINE)
-}
-
-fn key_value(key: &str, value: impl IntoElement) -> Div {
-    div()
-        .min_h(px(30.))
-        .flex()
-        .items_center()
-        .justify_between()
-        .gap(px(10.))
-        .child(div().text_size(px(12.)).text_color(TEXT_2).child(key.to_string()))
-        .child(value)
-}
-
-pub(super) fn small(id: impl Into<ElementId>, v: Variant, label: &'static str) -> Stateful<Div> {
-    ui::button(id, v, None, label).h(px(26.)).px(px(10.)).text_size(px(12.5))
-}
-
-fn note(text: impl Into<SharedString>) -> Div {
-    div().text_size(px(12.)).line_height(px(17.)).text_color(TEXT_3).child(text.into())
-}
-
-fn harness_name(id: &str) -> Div {
-    div()
-        .flex()
-        .items_center()
-        .gap(px(6.))
-        .text_size(px(13.))
-        .text_color(TEXT)
-        .child(theme::provider_icon(id, 13., TEXT))
-        .child(theme::provider_name(id).to_string())
-}
-
-fn soul_text(text: &str) -> Div {
-    div()
-        .rounded(px(10.))
-        .bg(SURFACE_SOLID)
-        .shadow(vec![ui::ring(SEPARATOR_STRONG, 1.)])
+        .mx(px(10.))
+        .mb(px(8.))
         .px(px(12.))
         .py(px(10.))
-        .flex()
-        .flex_col()
-        .gap(px(2.))
+        .rounded(px(8.))
+        .bg(FILL_2)
         .font_family(MONO)
         .text_size(px(12.))
         .line_height(px(18.))
-        .children(text.lines().filter(|l| !l.trim().is_empty()).map(|l| {
-            let heading = l.starts_with('#');
-            div().text_color(if heading { TEXT } else { TEXT_BODY }).child(l.to_string())
-        }))
+        .text_color(TEXT_BODY)
+        .child(text)
 }
 
 impl SoulView {
-    fn dropdown(&self, menu: Menu, label: impl IntoElement, rows: impl FnOnce(&mut Context<Self>) -> Vec<AnyElement>, cx: &mut Context<Self>) -> Div {
-        let open = self.menu == Some(menu);
-        let trigger = ui::popover_trigger(
-            div()
-                .id(SharedString::from(format!("soul-menu-{menu:?}")))
-                .h(px(26.))
-                .px(px(8.))
-                .flex()
-                .items_center()
-                .gap(px(6.))
-                .rounded(px(8.))
-                .cursor_pointer()
-                .text_size(px(13.))
-                .text_color(TEXT)
-                .hover(|s| s.bg(FILL_2))
-                .child(label)
-                .child(icon("chevron-down", 11., TEXT_3)),
-            open,
-            cx.listener(move |this, _: &MouseDownEvent, _, cx| {
-                this.menu = Some(menu);
-                cx.notify();
-            }),
-        );
-        let wrap = div().relative().child(trigger);
-        if !open {
-            return wrap;
-        }
-        let list = ui::pop(div().id("soul-menu-list").occlude().w(px(220.)).max_h(px(360.)).overflow_y_scroll().p(px(4.)).rounded(px(10.)).flex().flex_col())
-            .children(rows(cx))
-            .on_mouse_down_out(cx.listener(|this, _: &MouseDownEvent, _, cx| this.shut_menu(cx)));
-        wrap.child(ui::dropdown_right(30., list))
+    fn soul(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        self.instructions(window, cx).track_focus(&self.form)
     }
 
-    fn menu_button(&self, menu: Menu, choices: Vec<(String, String)>, chosen: &str, cx: &mut Context<Self>) -> Div {
-        let label = choices.iter().find(|(v, _)| v == chosen).map_or(chosen.to_string(), |(_, l)| l.clone());
-        let rows = |cx: &mut Context<Self>| {
-            choices
-                .into_iter()
-                .enumerate()
-                .map(|(i, (value, label))| {
-                    let picked = value == chosen;
-                    let change = match menu {
-                        Menu::Harness => Change::Harness(value),
-                        Menu::Model => Change::Model(value),
-                        Menu::Effort => Change::Effort(value),
-                        Menu::Access => Change::Access(value),
-                        Menu::Computer => Change::Computer(value),
-                    };
-                    ui::menu_pick((SharedString::from(format!("soul-pick-{menu:?}")), i), div(), &label, picked)
-                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.change(change.clone(), cx)))
-                        .into_any_element()
-                })
-                .collect()
-        };
-        self.dropdown(menu, label, rows, cx)
-    }
-
-    fn harness_button(&self, cx: &mut Context<Self>) -> Div {
-        let chosen = self.frame.bot.harness().to_string();
-        let label = harness_name(&chosen);
-        let rows = |cx: &mut Context<Self>| {
-            self.frame
-                .harnesses
-                .iter()
-                .enumerate()
-                .map(|(i, h)| {
-                    let id = h.id;
-                    let lead = theme::provider_icon(id, 13., if h.pickable() { TEXT } else { TEXT_4 });
-                    let aside = h.note().map(|n| div().flex_none().text_size(px(11.5)).text_color(TEXT_3).child(n));
-                    if h.pickable() {
-                        ui::menu_pick(("soul-harness", i), lead, theme::provider_name(id), id == chosen)
-                            .children(aside)
-                            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.change(Change::Harness(id.into()), cx)))
-                            .into_any_element()
-                    } else {
-                        div()
-                            .h(px(32.))
-                            .px(px(10.))
-                            .flex()
-                            .flex_none()
-                            .items_center()
-                            .gap(px(10.))
-                            .text_size(px(13.5))
-                            .text_color(TEXT_4)
-                            .child(div().w(px(14.)).flex().flex_none().justify_center().child(lead))
-                            .child(div().flex_1().min_w_0().truncate().child(theme::provider_name(id)))
-                            .children(aside)
-                            .into_any_element()
-                    }
-                })
-                .collect()
-        };
-        self.dropdown(Menu::Harness, label, rows, cx)
-    }
-
-    fn computer_button(&self, cx: &mut Context<Self>) -> Div {
-        let chosen = self.frame.bot.host.clone();
-        let label = self.frame.computers.iter().find(|c| c.computer.id == chosen).map_or(chosen.clone(), |c| c.computer.name.clone());
-        let rows = |cx: &mut Context<Self>| {
-            self.frame
-                .computers
-                .iter()
-                .enumerate()
-                .map(|(i, c)| {
-                    let id = c.computer.id.clone();
-                    let lead = icon(if id.is_empty() { "laptop" } else { "server" }, 13., TEXT_2);
-                    let aside = c.state.map(|s| div().flex_none().text_size(px(11.5)).text_color(TEXT_3).child(s));
-                    ui::menu_pick(("soul-computer", i), lead, &c.computer.name, id == chosen)
-                        .children(aside)
-                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.change(Change::Computer(id.clone()), cx)))
-                        .into_any_element()
-                })
-                .collect()
-        };
-        self.dropdown(Menu::Computer, label, rows, cx)
-    }
-
-    fn workers_block(&self, cx: &mut Context<Self>) -> Div {
-        let rows = self.frame.harnesses.iter().filter(|h| h.runs_bots).enumerate().map(|(i, h)| {
-            let id = h.id;
-            let on = settings::may_start(&self.frame.bot, id);
-            let switch =
-                ui::switch(("soul-worker", i), on).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.change(Change::Worker(id.into(), !on), cx)));
-            let name = div()
-                .flex()
-                .items_center()
-                .gap(px(6.))
-                .child(harness_name(id))
-                .children(h.note().map(|n| div().text_size(px(12.)).text_color(TEXT_3).child(n)));
-            div().min_h(px(30.)).flex().items_center().justify_between().gap(px(10.)).child(name).child(switch)
-        });
-        block().child(section("Workers it may start", None)).children(rows)
-    }
-
-    fn soul_block(&self, cx: &mut Context<Self>) -> Div {
-        let Some(doc) = self.doc.as_ref() else { return block() };
+    fn instructions(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        let Some(doc) = self.docs.get(&self.frame.bot.id).cloned() else { return line("Loading instructions…").px(px(0.)) };
         let status = doc.status();
-        let skill = doc.path != SOUL;
-        let toggle = (!doc.read_only() && status != DocStatus::Loading).then(|| {
-            let (label, on) = if self.editing { ("Done", false) } else { ("Edit", true) };
-            small("soul-edit", Variant::Secondary, label).on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.set_editing(on, window, cx)))
-        });
-        let back = skill.then(|| ui::link("soul-back", "Back to the soul").on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.open(SOUL, cx))));
-        let head = div()
-            .flex()
-            .items_center()
-            .gap(px(8.))
-            .child(div().flex_1().min_w_0().truncate().font_family(MONO).text_size(px(12.)).text_color(TEXT_2).child(doc.path.clone()))
-            .children(toggle);
+        if !doc.loaded() {
+            let DocStatus::Failed(why) = status else { return line("Loading instructions…").px(px(0.)) };
+            let retry = small("soul-reload", Variant::Secondary, None, "Retry").on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.retry_read(cx)));
+            let text = div().flex_1().min_w_0().child(format!("Couldn’t load the instructions. {why}"));
+            return div().flex().items_center().gap(px(8.)).text_size(px(13.)).text_color(FAILED_TEXT).child(text).child(retry);
+        }
+        if self.holds != self.frame.bot.id {
+            self.fill(doc.text().to_string(), window, cx);
+        }
+        if self.form.is_focused(window) {
+            self.text.update(cx, |s, cx| s.focus(window, cx));
+        }
         let conflict = (status == DocStatus::Conflict).then(|| {
+            let keep = small("soul-keep", Variant::Secondary, None, "Keep mine");
+            let keep = self.writes.press("", keep, cx.listener(|this, _: &ClickEvent, _, cx| this.write(FileDoc::keep_mine, cx)));
+            let theirs = small("soul-theirs", Variant::Secondary, None, "Use theirs")
+                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.replace(FileDoc::use_theirs, window, cx)));
             div()
                 .px(px(10.))
                 .py(px(8.))
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .gap(px(8.))
                 .rounded(px(8.))
                 .bg(FILL_2)
-                .flex()
-                .flex_col()
-                .gap(px(8.))
-                .child(div().text_size(px(12.5)).text_color(TEXT).child(doc.conflict_line()))
-                .when(doc.theirs_ready(), |d| {
-                    d.child(
-                        div()
-                            .flex()
-                            .gap(px(8.))
-                            .child(small("soul-keep", Variant::Secondary, "Keep mine").on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.keep_mine(cx))))
-                            .child(
-                                small("soul-theirs", Variant::Secondary, "Use theirs")
-                                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.use_theirs(window, cx))),
-                            ),
-                    )
-                })
+                .text_size(px(13.))
+                .text_color(TEXT)
+                .child(div().flex_1().min_w(px(160.)).child("The instructions changed since you opened them."))
+                .when(doc.theirs_ready(), |d| d.child(keep).child(theirs))
         });
-        let body = if self.editing {
-            div()
-                .h(px(260.))
-                .rounded(px(10.))
-                .bg(SURFACE_SOLID)
-                .shadow(vec![ui::ring(SEPARATOR_STRONG, 1.)])
-                .p(px(8.))
-                .on_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
-                    if ev.keystroke.key == "escape" {
-                        this.set_editing(false, window, cx);
-                        cx.stop_propagation();
-                    }
-                }))
-                .child(CodeEditor::new(&self.code).bordered(false).size_full().font_family(MONO).text_size(px(12.)))
-        } else if status == DocStatus::Loading {
-            note("Loading…")
-        } else if doc.text().trim().is_empty() {
-            note("No soul yet. It's written with you in the first chat.")
-        } else {
-            soul_text(doc.text())
-        };
-        let foot = match &status {
-            DocStatus::Failed(_) | DocStatus::Saving | DocStatus::Unsaved => Some(status.label()),
-            _ if skill => Some("Read only. A skill changes only when you approve a new version.".into()),
-            _ => Some("Changes apply from the next run.".into()),
-        };
-        block().children(back).child(head).children(conflict).child(body).children(foot.map(note))
-    }
-
-    fn draft_block(&self, draft: &str, cx: &mut Context<Self>) -> Div {
-        let d = self.frame.drafts.iter().find(|d| d.id == draft);
-        let text = |k: &str| d.and_then(|d| d.body.get(k)).and_then(|v| v.as_str()).unwrap_or_default().to_string();
-        let why = d.map(|d| d.why.clone()).unwrap_or_default();
-        block()
-            .child(ui::link("soul-back", "Back to the soul").on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                this.draft = None;
-                cx.notify();
-            })))
-            .child(section(&text("name"), Some("proposed skill")))
-            .when(!why.trim().is_empty(), |d| d.child(note(format!("Proposed: {why}"))))
-            .child(soul_text(&text("body")))
-            .child(
-                div()
-                    .flex()
-                    .gap(px(8.))
-                    .child(small("soul-draft-dismiss", Variant::Secondary, "Not now").on_click(cx.listener(Self::emit(SoulEvent::Dismiss(draft.into())))))
-                    .child(small("soul-draft-accept", Variant::Primary, "Add skill").on_click(cx.listener(Self::emit(SoulEvent::Accept(draft.into()))))),
-            )
-    }
-
-    fn agent_block(&self, cx: &mut Context<Self>) -> Div {
-        let b = &self.frame.bot;
-        let efforts: Vec<(String, String)> =
-            std::iter::once("").chain(self.frame.efforts.iter().map(String::as_str)).map(|e| (e.to_string(), crate::models::effort_label(e))).collect();
-        let ask_only = self.frame.harnesses.iter().any(|h| h.id == b.harness() && h.ask_only);
-        let permissions = if ask_only {
-            div().text_size(px(13.)).text_color(TEXT).child("Ask")
-        } else {
-            let accesses = ACCESSES.iter().map(|(v, l)| (v.to_string(), l.to_string())).collect();
-            self.menu_button(Menu::Access, accesses, &b.access, cx)
-        };
-        block()
-            .child(section("Where it works", None))
-            .child(key_value("Harness", self.harness_button(cx)))
-            .child(note(settings::acp_hint(b.harness()).unwrap_or_else(|| {
-                "Changing the harness starts its next chat there. Memory, skills and connectors come along. The chat so far stays readable.".into()
-            })))
-            .child(key_value("Computer", self.computer_button(cx)))
-            .child(note("Where the bot and its workers run."))
-            .child(key_value("Model", self.menu_button(Menu::Model, self.frame.models.clone(), &b.model, cx)))
-            .when(efforts.len() > 1, |d| d.child(key_value("Effort", self.menu_button(Menu::Effort, efforts, &b.effort, cx))))
-            .child(key_value("Permissions", permissions))
-            .when(ask_only, |d| d.child(note(format!("{} bots run at Ask.", theme::provider_name(b.harness())))))
-    }
-
-    fn tickets_block(&self, cx: &mut Context<Self>) -> Div {
-        let on = self.frame.bot.tickets;
-        let switch = ui::switch("soul-tickets", on).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.change(Change::Tickets(!on), cx)));
-        let head = block()
-            .child(key_value("File Board tickets", switch))
-            .child(note("Off, it starts a worker in its own worktree for code changes, and the worker opens the PR."));
-        if on { div().child(head).child(self.code_work_block(cx)) } else { head }
-    }
-
-    fn code_work_block(&self, cx: &mut Context<Self>) -> Div {
-        let b = &self.frame.bot;
-        let work = CodeWork::of(&b.code_work);
-        let picker =
-            ui::segmented_control("soul-code-work", &CodeWork::ALL, work, true, cx.listener(|this, w: &CodeWork, _, cx| this.change(Change::CodeWork(*w), cx)));
-        let at_most = b.open_at_once;
-        let step = |id: &'static str, name: &'static str, by: i32, enabled: bool| {
-            ui::icon_button_sized(id, name, 22., if enabled { TEXT_2 } else { TEXT_4 })
-                .when(enabled, |d| d.on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.change(Change::OpenAtOnce(by), cx))))
-        };
-        let stepper = div()
-            .flex()
-            .items_center()
-            .gap(px(4.))
-            .child(step("soul-open-less", "minus", -1, at_most > *OPEN_AT_ONCE.start()))
-            .child(div().text_size(px(13.)).text_color(TEXT).child(format!("At most {at_most}")))
-            .child(step("soul-open-more", "plus", 1, at_most < *OPEN_AT_ONCE.end()));
-        let open_at_once =
-            div().flex().flex_col().items_end().child(stepper).child(div().text_size(px(12.)).text_color(TEXT_3).child("then it tells you in chat"));
-        let wakes = TICKET_WAKES.iter().enumerate().map(|(i, (name, label))| {
-            let on = settings::wakes(b, name);
-            let name = name.to_string();
-            key_value(
-                label,
-                ui::switch(("soul-wake", i), on).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.change(Change::Wake(name.clone(), !on), cx))),
-            )
-        });
-        block()
-            .child(section("Code work", Some("goes to the Board as tickets")))
-            .child(div().flex().flex_col().gap(px(6.)).child(div().text_size(px(12.)).text_color(TEXT_2).child("When it needs code changed")).child(picker))
-            .child(note(settings::code_work_hint(self.frame.board_limit)))
-            .when(work != CodeWork::Never, |d| {
-                d.child(key_value("Open at once", open_at_once))
-                    .child(key_value("Questions from its tickets", div().text_size(px(13.)).text_color(TEXT).child("Go to you, in the Inbox")))
-                    .child(div().pt(px(4.)).text_size(px(12.)).text_color(TEXT_2).child("A ticket it filed wakes it when"))
-                    .children(wakes)
-            })
-    }
-
-    fn skills_block(&self, cx: &mut Context<Self>) -> Div {
-        let bot = self.bot();
-        let rows = settings::skill_rows(&bot, &self.frame.skills, &self.frame.drafts);
-        let count = rows.len();
-        let body: Vec<AnyElement> = if rows.is_empty() {
-            vec![note("No skills of its own yet.").into_any_element()]
-        } else {
-            rows.into_iter().enumerate().map(|(i, r)| self.skill_row(i, r, cx).into_any_element()).collect()
-        };
-        block()
-            .border_b_0()
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(8.))
-                    .child(section("Skills", None))
-                    .child(div().text_size(px(12.)).text_color(TEXT_3).child(count.to_string())),
-            )
-            .children(body)
-    }
-
-    fn skill_row(&self, i: usize, r: SkillRow, cx: &mut Context<Self>) -> Stateful<Div> {
-        let bot = self.bot();
-        let hint = r.hint();
-        let (chip, actions): (&str, Vec<Stateful<Div>>) = match &r.state {
-            SkillState::Proposed { .. } => ("Proposed", vec![]),
-            SkillState::Unapproved { sha } => (
-                "Needs approval",
-                vec![
-                    small(("soul-skill-reject", i), Variant::Secondary, "Reject")
-                        .on_click(cx.listener(Self::emit(SoulEvent::Reject { bot: bot.clone(), name: r.name.clone() }))),
-                    small(("soul-skill-approve", i), Variant::Primary, "Approve").on_click(cx.listener(Self::emit(SoulEvent::Approve {
-                        bot: bot.clone(),
-                        name: r.name.clone(),
-                        sha: sha.clone(),
-                    }))),
-                ],
-            ),
-            SkillState::Approved => ("Approved", vec![]),
-        };
-        let open = r.path();
-        let draft = match &r.state {
-            SkillState::Proposed { draft, .. } => Some(draft.clone()),
+        let field = ui::field_box()
+            .id("field-purpose")
+            .h_auto()
+            .items_start()
+            .px_0()
+            .text_size(px(13.))
+            .line_height(px(20.))
+            .child(Textarea::new(&self.text).appearance(false).text_color(TEXT));
+        let said = match &status {
+            DocStatus::Failed(why) => Some(div().text_color(FAILED_TEXT).child(format!("Couldn’t save the instructions. {why}"))),
+            DocStatus::Saving => Some(div().child(if self.writes.down() { CHECKING } else { "Saving…" })),
             _ => None,
         };
-        div()
-            .id(("soul-skill", i))
-            .py(px(6.))
-            .px(px(6.))
-            .mx(px(-6.))
-            .rounded(px(8.))
-            .cursor_pointer()
-            .hover(|s| s.bg(FILL_2))
+        let ready = doc.save().is_some() && !self.writes.down();
+        let save = small("soul-save", Variant::Primary, None, if matches!(status, DocStatus::Failed(_)) { "Retry" } else { "Save" });
+        let save = if ready { save.on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.write(|d| d.save(), cx))) } else { off(save) };
+        let cancel = small("soul-cancel", Variant::Ghost, None, "Cancel").on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+            this.replace(|d| Some(d.revert()), window, cx);
+            cx.emit(SoulEvent::Close);
+        }));
+        let foot = div()
             .flex()
-            .flex_col()
-            .gap(px(4.))
+            .items_center()
+            .gap(px(8.))
+            .child(div().flex_1().min_w_0().text_size(px(12.)).line_height(px(17.)).text_color(TEXT_2).children(said))
+            .child(cancel)
+            .child(save);
+        div().flex().flex_col().gap(px(8.)).children(conflict).child(field).child(foot)
+    }
+
+    fn skills(&self, cx: &mut Context<Self>) -> Div {
+        let rows = settings::skill_rows(&self.frame.bot.id, &self.frame.skills, &self.frame.drafts);
+        if rows.is_empty() {
+            return line("No skills of its own yet.");
+        }
+        div().children(rows.into_iter().map(|r| self.skill_row(r, cx)))
+    }
+
+    fn skill_row(&self, r: SkillRow, cx: &mut Context<Self>) -> Stateful<Div> {
+        let of = format!("skill-{}-{}", self.frame.bot.id, r.name);
+        let buttons = self.skill_answers(&of, &r).map(|(yes, no)| {
+            let writes = &self.writes;
+            let button = |id: &'static str, v: Variant, rest: &'static str, doing: &'static str, write: Write| {
+                let sends = writes.clone();
+                writes.press(&of, small(id, v, None, writes.label(write.key(), rest, doing)), move |_, _, cx| sends.send(write.clone(), cx))
+            };
+            div().flex().flex_none().gap(px(4.)).child(button("skill-dismiss", Variant::Ghost, "Dismiss", "Dismissing…", no)).child(button(
+                "skill-approve",
+                Variant::Secondary,
+                "Approve",
+                "Approving…",
+                yes,
+            ))
+        });
+        let shown = self.shows(&r);
+        let text = shown.then(|| match &r.state {
+            SkillState::Proposed { draft, .. } => {
+                let body = self.frame.drafts.iter().find(|d| d.id == *draft).and_then(|d| d.body.get("body")).and_then(|v| v.as_str());
+                mono(body.unwrap_or_default().to_string())
+            }
+            _ => match self.skill.as_ref().map(|d| (d.status(), d.text())) {
+                Some((DocStatus::Loading, _)) | None => line("Loading skill…"),
+                Some((DocStatus::Failed(why), _)) => line(format!("Couldn’t load the skill. {why}")).text_color(FAILED_TEXT),
+                Some((_, text)) => mono(text.to_string()),
+            },
+        });
+        let row = r.clone();
+        let opener = stop(div().id("skill"))
+            .flex_1()
+            .min_w(px(180.))
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .rounded(px(6.))
+            .cursor_pointer()
+            .child(icon(if shown { "chevron-down" } else { "chevron-right" }, 12., TEXT_2))
             .child(
                 div()
-                    .flex()
-                    .items_center()
-                    .gap(px(8.))
-                    .child(div().flex_1().min_w_0().truncate().font_family(MONO).text_size(px(12.)).text_color(TEXT).child(r.name.clone()))
-                    .child(ui::source_chip(None, chip)),
+                    .flex_1()
+                    .min_w_0()
+                    .child(div().truncate().text_size(px(13.)).line_height(px(19.)).text_color(TEXT).child(r.name.clone()))
+                    .child(div().truncate().text_size(px(12.)).line_height(px(17.)).text_color(TEXT_2).child(r.hint())),
             )
-            .child(div().truncate().text_size(px(12.)).text_color(TEXT_2).child(hint))
-            .when(!actions.is_empty(), |d| d.child(div().flex().gap(px(6.)).children(actions)))
-            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                if let Some(path) = open.as_deref() {
-                    this.open(path, cx);
-                } else if let Some(draft) = draft.clone() {
-                    this.save(cx);
-                    this.draft = Some(draft);
-                    cx.notify();
-                }
-            }))
+            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.toggle_skill(&row, cx)));
+        let head = div()
+            .min_h(px(48.))
+            .px(px(10.))
+            .py(px(6.))
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap(px(8.))
+            .rounded(px(8.))
+            .hover(|s| s.bg(FILL_1))
+            .child(opener)
+            .children(buttons);
+        named(record(super::manage::logic::Group::Skills, "skill-", &r.name), head).children(self.writes.note(&of)).children(text)
+    }
+
+    /// What Approve and Dismiss send for a skill that asks for them.
+    fn skill_answers(&self, of: &str, r: &SkillRow) -> Option<(Write, Write)> {
+        let yes = |send: Box<dyn Fn(&agents::Outbox) -> String>| Write::new(format!("{of}/approve"), "approve this skill", send);
+        let no = |send: Box<dyn Fn(&agents::Outbox) -> String>| Write::new(format!("{of}/dismiss"), "dismiss this skill", send);
+        match &r.state {
+            SkillState::Proposed { draft, .. } => {
+                let (accepted, dismissed) = (draft.clone(), draft.clone());
+                Some((yes(Box::new(move |out| out.draft_accept(&accepted, Value::Null))), no(Box::new(move |out| out.draft_dismiss(&dismissed)))))
+            }
+            SkillState::Unapproved { sha } => {
+                let (bot, name, sha) = (self.bot(), r.name.clone(), sha.clone());
+                let (of_bot, named) = (bot.clone(), name.clone());
+                Some((yes(Box::new(move |out| out.bot_skill_approve(&bot, &name, &sha))), no(Box::new(move |out| out.bot_skill_reject(&of_bot, &named)))))
+            }
+            SkillState::Approved => None,
+        }
     }
 }
 
 impl Render for SoulView {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let column = match (self.draft.clone(), self.part) {
-            (Some(draft), Part::Soul | Part::Skills) => div().child(self.draft_block(&draft, cx)),
-            (_, Part::Soul) => div().child(self.soul_block(cx)),
-            (_, Part::Skills) => div().child(self.skills_block(cx)),
-            (_, Part::Settings) => div().child(self.agent_block(cx)).child(self.workers_block(cx)).child(self.tickets_block(cx)),
-        };
-        div().w_full().rounded(px(14.)).bg(SURFACE).shadow(vec![ui::ring(HAIRLINE, 1.)]).overflow_hidden().child(column)
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        match self.part {
+            Part::Soul => self.soul(window, cx),
+            Part::Skills => self.skills(cx),
+        }
     }
 }

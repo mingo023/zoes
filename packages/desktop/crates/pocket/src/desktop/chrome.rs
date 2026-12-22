@@ -83,21 +83,16 @@ pub enum Overlay {
     PairPhone,
     Handoff,
     NewBot,
-    /// The settings sheet of a bot, by id.
-    BotSettings(String),
     /// By bot id.
     DeleteBot(String),
     /// The merge of a bot worker's PR, by task id, asked once more.
     MergeBotPr(String),
     BotFeedback,
-    BotActivity,
-    BotNotes,
-    BotSchedules,
     BotWelcome,
-    BotSearch,
-    AllThreads,
     NewThread,
     WorkerLog(String),
+    /// The sheet of the Tasks page: a new task, or what a decision on one asks first.
+    BotTask,
     WakeEditor,
     Boat,
     AddTo,
@@ -423,8 +418,8 @@ fn bar_pad(has_lights: bool, layout: Layout, screen: Screen, lead: f32, pad: f32
     if !has_lights {
         return if layout == Layout::Focus { TOGGLE_AT } else { pad };
     }
-    // Only the lead column is left of the Sessions page; outside Focus, other screens put a column between.
-    let overhung = layout == Layout::Focus || screen == Screen::Sessions;
+    // Only the lead column is left of the Sessions and Bots pages; outside Focus, other screens put a column between.
+    let overhung = layout == Layout::Focus || matches!(screen, Screen::Sessions | Screen::Bots);
     if overhung && !lights_hidden(layout, screen) { past_lights(true, zoom, lead, pad) } else { pad }
 }
 

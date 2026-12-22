@@ -235,7 +235,13 @@ fn main() {
                     }
                     None => {
                         desktop::close::show(cx);
-                        let _ = handle.update(cx, |_, window, cx| this.update(cx, |d, cx| d.focus_agent(&r.tag, window, cx)));
+                        let _ = handle.update(cx, |_, window, cx| {
+                            this.update(cx, |d, cx| {
+                                if !d.open_noticed_task(&r.tag, window, cx) {
+                                    d.focus_agent(&r.tag, window, cx)
+                                }
+                            })
+                        });
                     }
                 });
                 let mut desktop = Desktop::new(daemon, hosts::session::Outboxes::new(outbox), links, store, themes::Themes::new(custom), window, cx);

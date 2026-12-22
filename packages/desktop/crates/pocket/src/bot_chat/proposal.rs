@@ -2,7 +2,9 @@
 
 use crate::bots::colors::*;
 use crate::bots::memory::logic::Lesson;
+use crate::bots::writes::{Write, Writes};
 use crate::desktop::Desktop;
+use crate::modals::focus::{filled_stop, stop};
 use agents::bots::Draft;
 use gpui_kit::*;
 use serde_json::Value;
@@ -12,8 +14,6 @@ use ui::Variant;
 /// What the owner pressed on a proposal card.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum ProposalAction {
-    Accept(String),
-    Dismiss(String),
     OpenBot(String),
     /// Opens the bot's settings.
     Settings(String),
@@ -62,11 +62,11 @@ pub(crate) fn made(id: &str, m: &Made, cx: &mut Context<Desktop>) -> Div {
         .items_center()
         .gap(px(6.))
         .child(
-            ui::button(SharedString::from(format!("{id}-open")), Variant::Secondary, None, format!("Open {}", m.name))
+            stop(ui::button(SharedString::from(format!("{id}-open")), Variant::Secondary, None, format!("Open {}", m.name)))
                 .on_click(cx.listener(emit(ProposalAction::OpenBot(m.id.clone())))),
         )
         .child(
-            ui::button(SharedString::from(format!("{id}-settings")), Variant::Ghost, None, "Settings")
+            stop(ui::button(SharedString::from(format!("{id}-settings")), Variant::Ghost, None, "Settings"))
                 .on_click(cx.listener(emit(ProposalAction::Settings(m.id.clone())))),
         );
     div().child(ui::card(SharedString::from(format!("{id}-made"))).flex().flex_col().gap(px(10.)).child(head).child(foot))
@@ -141,6 +141,24 @@ fn emit(action: ProposalAction) -> impl Fn(&mut Desktop, &ClickEvent, &mut Windo
     move |this, _, window, cx| this.on_proposal(&action, window, cx)
 }
 
+/// `button`, accepting draft `draft`.
+fn accept(button: Stateful<Div>, draft: &str, what: String, writes: &Writes) -> Stateful<Div> {
+    let (of, id) = (format!("draft-{draft}"), draft.to_string());
+    // No edits: pocketd refuses `edits: {}`, so Null leaves the field out.
+    let write = Write::new(format!("{of}/accept"), what, move |out| out.draft_accept(&id, Value::Null));
+    let sends = writes.clone();
+    writes.press(&of, filled_stop(button), move |_, _, cx| sends.send(write.clone(), cx))
+}
+
+fn dismiss(id: &str, draft: &str, label: &'static str, writes: &Writes) -> Stateful<Div> {
+    let (of, sent) = (format!("draft-{draft}"), draft.to_string());
+    let key = format!("{of}/dismiss");
+    let label = writes.label(&key, label, "Dismissing…");
+    let write = Write::new(key, "dismiss this", move |out| out.draft_dismiss(&sent));
+    let sends = writes.clone();
+    writes.press(&of, stop(ui::link(SharedString::from(format!("{id}-dismiss")), label)), move |_, _, cx| sends.send(write.clone(), cx))
+}
+
 /// What a lesson card says once its draft is answered; none while it is open.
 pub(crate) fn lesson_status(shown: &Shown) -> Option<&'static str> {
     match shown {
@@ -153,7 +171,7 @@ pub(crate) fn lesson_status(shown: &Shown) -> Option<&'static str> {
 }
 
 /// The card for a lesson the bot suggests: its text, scope and source, then Remember, Edit and Dismiss.
-pub(crate) fn lesson_card(id: &str, bot: &str, l: &Lesson, shown: &Shown, cx: &mut Context<Desktop>) -> Div {
+pub(crate) fn lesson_card(id: &str, bot: &str, l: &Lesson, shown: &Shown, writes: &Writes, cx: &mut Context<Desktop>) -> Div {
     let head = div()
         .flex()
         .items_center()
@@ -173,15 +191,15 @@ pub(crate) fn lesson_card(id: &str, bot: &str, l: &Lesson, shown: &Shown, cx: &m
             .flex()
             .items_center()
             .gap(px(8.))
+            .child({
+                let label = writes.label(&format!("draft-{}/accept", l.id), "Remember", "Saving…");
+                accept(ui::button(SharedString::from(format!("{id}-remember")), Variant::Primary, None, label), &l.id, "remember this".into(), writes)
+            })
             .child(
-                ui::button(SharedString::from(format!("{id}-remember")), Variant::Primary, None, "Remember")
-                    .on_click(cx.listener(emit(ProposalAction::Accept(l.id.clone())))),
-            )
-            .child(
-                ui::button(SharedString::from(format!("{id}-edit")), Variant::Secondary, None, "Edit")
+                stop(ui::button(SharedString::from(format!("{id}-edit")), Variant::Secondary, None, "Edit"))
                     .on_click(cx.listener(emit(ProposalAction::EditLesson { bot: bot.into(), draft: l.id.clone() }))),
             )
-            .child(ui::link(SharedString::from(format!("{id}-dismiss")), "Dismiss").on_click(cx.listener(emit(ProposalAction::Dismiss(l.id.clone()))))),
+            .child(dismiss(id, &l.id, "Dismiss", writes)),
         Some(note) => div().text_size(px(12.5)).text_color(if matches!(shown, Shown::Created { .. }) { SUCCESS } else { TEXT_3 }).child(note),
     };
     div().child(
@@ -192,12 +210,13 @@ pub(crate) fn lesson_card(id: &str, bot: &str, l: &Lesson, shown: &Shown, cx: &m
             .child(head)
             .child(div().text_size(px(13.5)).text_color(TEXT).child(l.text.clone()))
             .children(lines)
-            .child(foot),
+            .child(foot)
+            .children(writes.said(&format!("draft-{}", l.id))),
     )
 }
 
 /// The card for draft `draft`, at transcript row `id`.
-pub(crate) fn card(id: &str, draft: &str, p: &Proposal, shown: &Shown, cx: &mut Context<Desktop>) -> Div {
+pub(crate) fn card(id: &str, draft: &str, p: &Proposal, shown: &Shown, writes: &Writes, cx: &mut Context<Desktop>) -> Div {
     let head = div()
         .flex()
         .items_center()
@@ -229,14 +248,14 @@ pub(crate) fn card(id: &str, draft: &str, p: &Proposal, shown: &Shown, cx: &mut 
             .flex()
             .items_center()
             .gap(px(8.))
-            .child(
-                ui::button(SharedString::from(format!("{id}-create")), Variant::Primary, None, "Create bot")
-                    .on_click(cx.listener(emit(ProposalAction::Accept(draft.into())))),
-            )
-            .child(ui::link(SharedString::from(format!("{id}-dismiss")), "Not now").on_click(cx.listener(emit(ProposalAction::Dismiss(draft.into()))))),
+            .child({
+                let label = writes.label(&format!("draft-{draft}/accept"), "Create bot", "Creating…");
+                accept(ui::button(SharedString::from(format!("{id}-create")), Variant::Primary, None, label), draft, format!("create {}", p.name), writes)
+            })
+            .child(dismiss(id, draft, "Not now", writes)),
         Shown::Created { open } => {
             div().flex().items_center().gap(px(8.)).child(div().text_size(px(12.5)).text_color(SUCCESS).child("Created")).children(open.clone().map(|bot| {
-                ui::button(SharedString::from(format!("{id}-open")), Variant::Secondary, None, format!("Open {}", p.name))
+                stop(ui::button(SharedString::from(format!("{id}-open")), Variant::Secondary, None, format!("Open {}", p.name)))
                     .on_click(cx.listener(emit(ProposalAction::OpenBot(bot))))
             }))
         }
@@ -244,25 +263,31 @@ pub(crate) fn card(id: &str, draft: &str, p: &Proposal, shown: &Shown, cx: &mut 
         Shown::Expired => note(format!("Expired. Ask {} again if you still want it.", p.by)),
         Shown::Gone => note("This proposal is gone.".into()),
     };
-    div().child(ui::card(SharedString::from(format!("{id}-proposal"))).flex().flex_col().gap(px(10.)).child(head).children(fields).child(foot))
+    div().child(
+        ui::card(SharedString::from(format!("{id}-proposal")))
+            .flex()
+            .flex_col()
+            .gap(px(10.))
+            .child(head)
+            .children(fields)
+            .child(foot)
+            .children(writes.said(&format!("draft-{draft}"))),
+    )
 }
 
 impl Desktop {
     /// The owner's answer on a proposal card.
     pub(crate) fn on_proposal(&mut self, action: &ProposalAction, window: &mut Window, cx: &mut Context<Self>) {
         match action {
-            // No edits: W refuses `edits: {}`, so Null leaves the field out.
-            ProposalAction::Accept(draft) => _ = self.outbox.local.draft_accept(draft, Value::Null),
-            ProposalAction::Dismiss(draft) => _ = self.outbox.local.draft_dismiss(draft),
             ProposalAction::OpenBot(bot) => self.open_bot(bot, window, cx),
             ProposalAction::EditLesson { bot, draft } => {
                 self.open_bot(bot, window, cx);
-                self.change_tab(crate::bots::tab::Tab::Memory, cx);
+                self.open_manage(Some(crate::bots::manage::Group::Memory), cx);
                 self.bot_screens.memory.update(cx, |m, cx| m.edit_lesson(draft, cx));
             }
             ProposalAction::Settings(bot) => {
                 self.open_bot(bot, window, cx);
-                self.change_tab(crate::bots::tab::Tab::Settings, cx);
+                self.open_manage(None, cx);
             }
         }
     }

@@ -3,6 +3,7 @@
 pub mod review;
 pub mod tasks;
 pub mod thread;
+pub mod work;
 
 use crate::Event;
 use crate::ids::BOT;
@@ -117,6 +118,10 @@ pub struct BotInfo {
     pub folders: Vec<String>,
     /// The commands it runs without asking, a trailing `*` covering the rest of the line.
     pub allow: Vec<String>,
+    /// How many tasks of its queue run at once; 0 from a pocketd without bot.tasks.v2.
+    pub tasks_at_once: u32,
+    /// "needs" or "review" while a task of it waits on its owner.
+    pub attention: String,
 }
 
 /// A pull request a worker opened, as pocketd names it.
@@ -445,6 +450,9 @@ pub struct NewBot {
     pub agent: Option<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub projects: Vec<String>,
+    /// A key of `bot.starters`: its purpose, and its schedule switched off.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub starter: Option<String>,
 }
 
 /// The fields of a bot a `bot.update` changes; a field left `None` stays.
@@ -503,6 +511,8 @@ pub struct BotPatch {
     pub folders: Option<Vec<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub allow: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tasks_at_once: Option<u32>,
 }
 
 /// Something kept from a bot's chat, as `bot.library` lists it: an image, link, file or pinned message of item
@@ -677,6 +687,9 @@ pub(crate) fn decode(kind: &str, raw: &str) -> Option<Event> {
     if let Some(reply) = tasks::decode(kind, raw) {
         return Some(Event::BotTasks(reply));
     }
+    if let Some(reply) = work::decode(kind, raw) {
+        return Some(Event::BotWork(reply));
+    }
     if !matches!(
         kind,
         "bot.list"
@@ -688,6 +701,7 @@ pub(crate) fn decode(kind: &str, raw: &str) -> Option<Event> {
             | "bot.file"
             | "bot.timeline"
             | "bot.attachment"
+            | "bot.attachment.done"
             | "bots.stopped"
             | "bot.marks"
             | "bot.proof"
@@ -722,6 +736,7 @@ pub(crate) fn decode(kind: &str, raw: &str) -> Option<Event> {
         "bot.marks" => Some(Event::BotMarks { bot: f.bot_id, marks: f.marks }),
         "bot.notice" => Some(Event::BotNotice { bot: f.bot_id, text: f.text }),
         "bots.stopped" => Some(Event::BotsStopped { request: f.id, turns: f.turns, workers: f.workers, queued: f.queued }),
+        "bot.attachment.done" => Some(Event::BotDone(f.id)),
         "ack" if f.id.starts_with(BOT) => Some(Event::BotDone(f.id)),
         "error" if f.id.starts_with(BOT) || CODES.contains(&f.code.as_str()) => {
             Some(Event::BotError(BotError { request: f.id, code: f.code, message: f.message, detail: f.detail }))
@@ -977,6 +992,16 @@ mod tests {
     }
 
     #[test]
+    fn what_bot_tasks_add_to_a_bot_a_draft_and_a_hand_off_is_read() {
+        let Some(Event::BotList(bots)) = decoded(golden_text!("server/bot_list_tasks.json")) else { panic!("no bots") };
+        assert_eq!((bots[0].tasks_at_once, bots[0].attention.as_str()), (2, "needs"));
+        let Some(Event::DraftList(drafts)) = decoded(golden_text!("server/draft_list_bot_task.json")) else { panic!("no drafts") };
+        assert_eq!(drafts[0].body["botTask"], "bt_1");
+        let Some(Event::BotTimeline { chats, .. }) = decoded(golden_text!("server/bot_timeline_bot_task.json")) else { panic!("no page") };
+        assert_eq!(chats[0].items[0].bot_task, "bt_1");
+    }
+
+    #[test]
     fn a_bot_timeline_is_its_chats_oldest_first_and_whether_more_came_before() {
         let Some(Event::BotTimeline { bot, chats, has_older }) = decoded(golden_text!("server/bot_timeline.json")) else { panic!("no page") };
         assert_eq!((bot.as_str(), has_older, chats.len()), ("bot-1", true, 2));
@@ -1067,6 +1092,11 @@ mod tests {
         assert_eq!(notes.len(), 1);
         assert_eq!((notes[0].text.as_str(), notes[0].project.as_str(), notes[0].source.label.as_str()), ("Keep the sidebar on the left", "p1", "home chat"));
         assert!(entries[1].recalled.is_empty());
+    }
+
+    #[test]
+    fn an_upload_that_arrived_answers_its_last_chunk() {
+        assert!(matches!(decoded(golden_text!("server/bot_attachment_done.json")), Some(Event::BotDone(id)) if id == "ap"));
     }
 
     #[test]

@@ -1,5 +1,6 @@
 //! The wake editor's choices over plain data: its kind tab, a schedule's days, and the ticket changes.
 
+use super::logic::title;
 use crate::automations::logic::WEEK;
 use agents::automations::{Automation, Schedule};
 use agents::bots::{BotInfo, BotPatch, BotWake};
@@ -31,8 +32,14 @@ pub(crate) struct Form {
     /// Opened on a wake that exists: its own kind is the only tab.
     pub(crate) edit: bool,
     pub(crate) days: Vec<u8>,
-    /// An interval wake's minutes, shown as they are: the editor sets only days and a time.
+    /// The minutes between runs of a wake that repeats by an interval; none is on days, at a time.
     pub(crate) every: Option<u32>,
+    /// Empty while the wake is named as its schedule.
+    pub(crate) name: String,
+    /// Empty is the bot's usual job.
+    pub(crate) prompt: String,
+    /// The project it runs in, by its folder; empty until picked.
+    pub(crate) folder: String,
     pub(crate) quiet: Vec<String>,
     /// A schedule's IANA time zone; empty is this Mac's.
     pub(crate) zone: String,
@@ -68,12 +75,19 @@ impl Form {
             Some(a) => (if a.results_to == "home" { "home" } else { "new" }, a.only_when_found),
             None => ("home", false),
         };
+        let (name, prompt, folder) = match editing {
+            Some(a) => (if a.name == title(&a.schedule) { String::new() } else { a.name.clone() }, a.prompt.clone(), a.folder.clone()),
+            None => (String::new(), String::new(), bot.project.clone()),
+        };
         let (from, hours, about) = rule.map_or((String::new(), DEFAULT_HOURS, String::new()), |w| (w.from.clone(), w.answer_within_hours, w.about.clone()));
         Self {
             kind,
             edit: ticket || editing.is_some() || rule.is_some(),
             days,
             every,
+            name,
+            prompt,
+            folder,
             quiet: bot.ticket_quiet.clone(),
             zone,
             results_to: results_to.into(),
@@ -110,13 +124,13 @@ impl Form {
         }
     }
 
-    /// The schedule to save: the days on the week's order, or an interval wake's own interval, which the editor never changes.
-    pub(crate) fn schedule(&self, time: &str) -> Option<Schedule> {
+    /// The schedule to save: the days in the week's order at `time`, or the interval.
+    pub(crate) fn schedule(&self, time: &str) -> Schedule {
         if let Some(every_min) = self.every {
-            return Some(Schedule::Interval { every_min });
+            return Schedule::Interval { every_min };
         }
         let days = WEEK.into_iter().filter(|d| self.days.contains(d)).collect();
-        Some(Schedule::Days { days, time: time.trim().to_string() })
+        Schedule::Days { days, time: time.trim().to_string() }
     }
 
     /// The bot's update for the ticket changes and for whether a quiet run is kept out; none while both are as it has them.
@@ -186,10 +200,24 @@ mod tests {
     }
 
     #[test]
-    fn an_interval_wake_is_shown_as_it_is_and_saved_as_the_interval_it_is() {
+    fn an_interval_wake_opens_on_its_interval_and_may_move_to_days() {
         let f = Form::new(&bot(), Some(&wake(r#"{"kind": "interval", "everyMin": 60}"#)), false, None);
         assert_eq!((f.kind, f.every), (Kind::Schedule, Some(60)));
-        assert_eq!(f.schedule("09:00"), Some(Schedule::Interval { every_min: 60 }));
+        assert_eq!(f.schedule("09:00"), Schedule::Interval { every_min: 60 });
+        let days = Form { every: None, days: vec![1], ..f };
+        assert_eq!(days.schedule("09:00"), Schedule::Days { days: vec![1], time: "09:00".into() });
+    }
+
+    #[test]
+    fn a_wake_opens_on_its_name_instructions_and_project_and_a_new_one_on_the_bots_project() {
+        let new = Form::new(&bot(), None, false, None);
+        assert_eq!((new.name.as_str(), new.prompt.as_str(), new.folder.as_str()), ("", "", "/app"));
+        let a = wake(r#"{"kind": "interval", "everyMin": 60}"#);
+        let f = Form::new(&bot(), Some(&a), false, None);
+        assert_eq!((f.name.as_str(), f.prompt.as_str(), f.folder.as_str()), ("n", "p", "/app"));
+        let unnamed = Automation { name: "Every hour".into(), folder: String::new(), ..a };
+        let f = Form::new(&bot(), Some(&unnamed), false, None);
+        assert_eq!((f.name.as_str(), f.folder.as_str()), ("", ""));
     }
 
     #[test]
@@ -217,7 +245,7 @@ mod tests {
         let mut f = Form { days: vec![], ..Default::default() };
         [0, 3, 1].into_iter().for_each(|d| f.toggle_day(d));
         f.toggle_day(3);
-        assert_eq!(f.schedule(" 08:30 "), Some(Schedule::Days { days: vec![1, 0], time: "08:30".into() }));
+        assert_eq!(f.schedule(" 08:30 "), Schedule::Days { days: vec![1, 0], time: "08:30".into() });
     }
 
     #[test]

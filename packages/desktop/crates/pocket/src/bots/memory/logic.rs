@@ -2,7 +2,7 @@
 //! how a history entry reads.
 
 use crate::automations::logic::clock;
-use agents::bots::{Draft, Fact, MemoryEntry, Merged};
+use agents::bots::{Draft, Fact, Memory, MemoryEntry, Merged};
 use chrono::{DateTime, TimeZone};
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -53,8 +53,8 @@ impl Action {
         match self {
             Action::Keep => "Keep",
             Action::Archive => "Archive",
-            Action::Edit => "Edit…",
-            Action::Forget => "Forget",
+            Action::Edit => "Edit",
+            Action::Forget => "Remove",
         }
     }
 }
@@ -66,6 +66,50 @@ pub(crate) fn actions(state: &str) -> &'static [Action] {
         "kept" => &[Action::Edit, Action::Archive, Action::Forget],
         _ => &[Action::Keep, Action::Forget],
     }
+}
+
+/// A row of the Memory list, by the id of what it shows.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Row {
+    Head(Group, usize),
+    Lesson(String),
+    Fact(String),
+    Entry(String),
+    /// What Undo in the history works on.
+    Note,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Group {
+    Suggested,
+    New,
+    Kept,
+    Archived,
+}
+
+/// The list's rows: what the bot suggests and its facts by state, Archived only while open, or its history.
+pub(crate) fn rows(memory: &Memory, lessons: &[Lesson], history: bool, archived: bool) -> Vec<Row> {
+    if history {
+        let note = (!memory.history.is_empty()).then_some(Row::Note);
+        return memory.history.iter().map(|e| Row::Entry(e.id.clone())).chain(note).collect();
+    }
+    let s = sections(&memory.facts);
+    let facts = |facts: &[&Fact]| facts.iter().map(|f| Row::Fact(f.id.clone())).collect::<Vec<_>>();
+    let mut out = Vec::new();
+    for (group, rows, open) in [
+        (Group::Suggested, lessons.iter().map(|l| Row::Lesson(l.id.clone())).collect(), true),
+        (Group::New, facts(&s.new), true),
+        (Group::Kept, facts(&s.kept), true),
+        (Group::Archived, facts(&s.archived), archived),
+    ] {
+        if !rows.is_empty() {
+            out.push(Row::Head(group, rows.len()));
+            if open {
+                out.extend(rows);
+            }
+        }
+    }
+    out
 }
 
 /// The change as a line; a fact archived or forgotten is marked "−".
@@ -156,7 +200,7 @@ pub(crate) fn lesson(d: &Draft, scopes: &[Scope]) -> Lesson {
 impl Lesson {
     /// The labelled lines under its text.
     pub(crate) fn lines(&self) -> Vec<(&'static str, String)> {
-        [("Applies to", &self.scope), ("From your message", &self.quote), ("Replaces", &self.previous)]
+        [("Applies to", &self.scope), ("You wrote", &self.quote), ("Replaces", &self.previous)]
             .into_iter()
             .filter(|(_, v)| !v.is_empty())
             .map(|(label, v)| (label, v.clone()))
@@ -304,10 +348,10 @@ mod tests {
         let l = lesson(&d, &[scope("p1", "app")]);
         assert_eq!(
             l.lines(),
-            [("Applies to", "app".to_string()), ("From your message", "always add a test".to_string()), ("Replaces", "Tests are optional".to_string())]
+            [("Applies to", "app".to_string()), ("You wrote", "always add a test".to_string()), ("Replaces", "Tests are optional".to_string())]
         );
         let plain = lesson(&memory_draft(json!({"text": "Ask first", "quote": "ask first"})), &[]);
-        assert_eq!(plain.lines(), [("Applies to", "All projects".to_string()), ("From your message", "ask first".to_string())]);
+        assert_eq!(plain.lines(), [("Applies to", "All projects".to_string()), ("You wrote", "ask first".to_string())]);
     }
 
     #[test]
@@ -318,5 +362,29 @@ mod tests {
         assert_eq!(l.edits("  Add a test "), Value::Null);
         assert_eq!(l.edits("  "), Value::Null);
         assert_eq!(l.edits(" Add a regression test "), json!({"memory": {"text": "Add a regression test", "project": "p1", "quote": "always add a test"}}));
+    }
+
+    #[test]
+    fn the_list_goes_from_suggestions_to_kept_facts_and_opens_archived_ones_only_when_asked() {
+        let fact = |id: &str, state: &str| Fact { id: id.into(), state: state.into(), ..Default::default() };
+        let memory = Memory {
+            facts: vec![fact("k", "kept"), fact("a", "archived"), fact("n", "new")],
+            history: vec![MemoryEntry { id: "h".into(), ..Default::default() }],
+        };
+        let lessons = [Lesson { id: "l".into(), ..Default::default() }];
+        let shut = rows(&memory, &lessons, false, false);
+        let head = |g| Row::Head(g, 1);
+        let want = [
+            head(Group::Suggested),
+            Row::Lesson("l".into()),
+            head(Group::New),
+            Row::Fact("n".into()),
+            head(Group::Kept),
+            Row::Fact("k".into()),
+            head(Group::Archived),
+        ];
+        assert_eq!(shut, want);
+        assert_eq!(rows(&memory, &lessons, false, true).last(), Some(&Row::Fact("a".into())));
+        assert_eq!(rows(&memory, &lessons, true, false), [Row::Entry("h".into()), Row::Note]);
     }
 }

@@ -41,6 +41,8 @@ pub struct Delegation {
     pub ask: Option<WorkerAsk>,
     /// The goal it works toward, shared by every task of it.
     pub goal: Option<Box<crate::goals::Goal>>,
+    /// The bot task it is a run of; empty for none.
+    pub bot_task: String,
 }
 
 #[derive(Deserialize, Default, Clone, Debug, PartialEq)]
@@ -350,6 +352,12 @@ mod tests {
     fn updated(raw: &str) -> Delegation {
         let v: serde_json::Value = serde_json::from_str(raw).unwrap();
         serde_json::from_value(v["delegation"].clone()).unwrap()
+    }
+
+    #[test]
+    fn a_worker_of_a_bot_task_names_it() {
+        let d = updated(include_str!("../../../../pocketd/internal/proto/testdata/golden/server/delegation_update_bot_task.json"));
+        assert_eq!(d.bot_task, "bt_1");
     }
 
     #[test]

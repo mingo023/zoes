@@ -269,7 +269,7 @@ impl Outbox {
 
     pub fn resolve(&self, request_id: &str, decision: Decision) {
         if decision == Decision::Always {
-            self.send(json!({"type":"permission.resolve","id":"resolve","requestId":request_id,"decision":"allow","option":"always"}));
+            self.send(json!({"type":"permission.resolve","id":resolve_id(request_id),"requestId":request_id,"decision":"allow","option":"always"}));
             return;
         }
         let decision = match decision {
@@ -277,22 +277,22 @@ impl Outbox {
             Decision::Deny => "deny",
             Decision::Always => "allow",
         };
-        self.send(json!({"type": "permission.resolve", "id": "resolve", "requestId": request_id, "decision": decision}));
+        self.send(json!({"type": "permission.resolve", "id": resolve_id(request_id), "requestId": request_id, "decision": decision}));
     }
 
     /// Allows the ask with the allow variant `option` it offered, as a bot's "bot-always".
     pub fn allow_with(&self, request_id: &str, option: &str) {
-        self.send(json!({"type": "permission.resolve", "id": "resolve", "requestId": request_id, "decision": "allow", "option": option}));
+        self.send(json!({"type": "permission.resolve", "id": resolve_id(request_id), "requestId": request_id, "decision": "allow", "option": option}));
     }
 
     /// Allows an AskUserQuestion with `answers`, keyed by question, in place of its dialog's.
     pub fn answer(&self, request_id: &str, answers: &HashMap<String, String>) {
-        self.send(json!({"type": "permission.resolve", "id": "resolve", "requestId": request_id, "decision": "allow", "answers": answers}));
+        self.send(json!({"type": "permission.resolve", "id": resolve_id(request_id), "requestId": request_id, "decision": "allow", "answers": answers}));
     }
 
     /// Denies the ask with `message`, which pocketd types as the agent's next prompt.
     pub fn reply(&self, request_id: &str, message: &str) {
-        self.send(json!({"type": "permission.resolve", "id": "resolve", "requestId": request_id, "decision": "deny", "message": message}));
+        self.send(json!({"type": "permission.resolve", "id": resolve_id(request_id), "requestId": request_id, "decision": "deny", "message": message}));
     }
 
     pub fn pair_begin(&self) {
@@ -636,6 +636,11 @@ impl Outbox {
     }
 }
 
+/// Names the ask, so a refusal tells which of several answers it is for.
+fn resolve_id(request: &str) -> String {
+    format!("resolve-{request}")
+}
+
 /// A create sent to pocketd, one at a time, and the failure it answered with until the next send.
 #[derive(Default)]
 pub struct CreateReply {
@@ -693,8 +698,8 @@ mod tests {
         assert_eq!(
             sent,
             vec![
-                json!({"type": "permission.resolve", "id": "resolve", "requestId": "q1", "decision": "allow"}),
-                json!({"type": "permission.resolve", "id": "resolve", "requestId": "q2", "decision": "deny"}),
+                json!({"type": "permission.resolve", "id": "resolve-q1", "requestId": "q1", "decision": "allow"}),
+                json!({"type": "permission.resolve", "id": "resolve-q2", "requestId": "q2", "decision": "deny"}),
             ]
         );
     }
@@ -705,7 +710,7 @@ mod tests {
         Outbox(tx).allow_with("q1", "always");
         let mut want: Value =
             serde_json::from_str(include_str!("../../../../pocketd/internal/proto/testdata/golden/client/permission_resolve_option.json")).unwrap();
-        want["id"] = json!("resolve");
+        want["id"] = json!("resolve-q1");
         assert_eq!(rx.try_iter().collect::<Vec<Value>>(), vec![want]);
     }
 
@@ -714,7 +719,7 @@ mod tests {
         let (tx, rx) = channel();
         Outbox(tx).reply("q1", "Use pnpm instead");
         let sent: Vec<Value> = rx.try_iter().collect();
-        assert_eq!(sent, vec![json!({"type": "permission.resolve", "id": "resolve", "requestId": "q1", "decision": "deny", "message": "Use pnpm instead"})]);
+        assert_eq!(sent, vec![json!({"type": "permission.resolve", "id": "resolve-q1", "requestId": "q1", "decision": "deny", "message": "Use pnpm instead"})]);
     }
 
     #[test]
@@ -724,7 +729,7 @@ mod tests {
         let sent: Vec<Value> = rx.try_iter().collect();
         assert_eq!(
             sent,
-            vec![json!({"type": "permission.resolve", "id": "resolve", "requestId": "q1", "decision": "allow", "answers": {"Which color?": "Blue"}})]
+            vec![json!({"type": "permission.resolve", "id": "resolve-q1", "requestId": "q1", "decision": "allow", "answers": {"Which color?": "Blue"}})]
         );
     }
 

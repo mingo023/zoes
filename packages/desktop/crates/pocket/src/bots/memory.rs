@@ -1,38 +1,31 @@
-//! The inspector's Memory view: a bot's facts as New, Kept and Archived, or the history of changes to them.
+//! A bot's memory in Manage: what it suggests remembering and its facts as New, Kept and Archived, or the history of
+//! changes to them.
 
 pub(crate) mod logic;
 
-use super::soul::small;
+use super::keys::{MenuKeys, Roving, choices};
+use super::manage::{line, record};
+use super::tasks::ids::segment;
+use super::tasks::small;
+use super::writes::{Write, Writes};
+use crate::desktop::Desktop;
+use crate::modals::focus::stop;
 use crate::util::now_ms;
 use agents::bots::{Fact, FactChange, Memory, MemoryEntry};
 use chrono::Local;
-use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::input::{Input, InputState};
+use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use logic::{Action, Lesson, Scope, actions, entry_meta, entry_title, merge_lines, scope_label, sections, tidy_undo_note, when};
+use logic::{Action, Group, Lesson, Row, Scope, actions, entry_meta, entry_title, merge_lines, scope_label, tidy_undo_note, when};
 use serde_json::Value;
 use theme::*;
 use ui::Variant;
+use ui::nested_scroll::{Wheeled, inner_wheel};
 
-pub(crate) enum MemoryEvent {
-    Set {
-        bot: String,
-        fact: String,
-        change: FactChange,
-    },
-    Undo {
-        bot: String,
-        entry: String,
-    },
-    /// Remember a suggested lesson; `edits` is Null when it is as proposed.
-    Remember {
-        draft: String,
-        edits: Value,
-    },
-    Dismiss {
-        draft: String,
-    },
-}
+/// Past this many rows the list scrolls on its own.
+const FLAT: usize = 8;
+const HEIGHT: f32 = 420.;
 
 /// The bot shown and its memory; none until the first `bot.memory` for it came.
 #[derive(Clone, Default, PartialEq)]
@@ -56,26 +49,52 @@ pub(crate) struct MemoryView {
     /// A lesson to start editing once its page has shown it.
     want_edit: Option<String>,
     text: Entity<InputState>,
-    _subs: Vec<Subscription>,
+    rows: Vec<Row>,
+    list: ListState,
+    wheel: Wheeled,
+    /// The page's own scrolling, which the list hands the wheel to at its ends.
+    page: Wheeled,
+    writes: Writes,
+    keys: MenuKeys,
+    at: Roving,
+    /// The button of what was last edited, which has the focus back after.
+    opener: FocusHandle,
+    edited: String,
+    /// Holds the focus while a row is edited.
+    form: FocusHandle,
 }
 
-impl EventEmitter<MemoryEvent> for MemoryView {}
-
 impl MemoryView {
-    pub(crate) fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub(crate) fn new(writes: Writes, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let text = cx.new(|cx| InputState::new(window, cx));
-        let subs = vec![cx.subscribe(&text, |this, _, ev: &InputEvent, cx| {
-            if let InputEvent::PressEnter { .. } = ev {
-                this.save_edit(cx);
-            }
-        })];
-        Self { frame: Frame::default(), history: false, archived_open: false, menu: None, editing: None, want_edit: None, text, _subs: subs }
+        Self {
+            frame: Frame::default(),
+            history: false,
+            archived_open: false,
+            menu: None,
+            editing: None,
+            want_edit: None,
+            text,
+            rows: Vec::new(),
+            list: ListState::new(0, ListAlignment::Top, px(200.)),
+            wheel: Wheeled::default(),
+            page: Wheeled::default(),
+            writes,
+            keys: MenuKeys::new(cx),
+            at: Roving::new(cx),
+            opener: cx.focus_handle().tab_stop(true),
+            edited: String::new(),
+            form: cx.focus_handle(),
+        }
     }
 
-    pub(crate) fn set(&mut self, frame: Frame, cx: &mut Context<Self>) {
+    pub(crate) fn set(&mut self, frame: Frame, page: Wheeled, cx: &mut Context<Self>) {
         if self.frame.bot != frame.bot {
             (self.history, self.archived_open, self.menu, self.editing) = (false, false, None, None);
+            self.rows.clear();
+            self.list.reset(0);
         }
+        self.page = page;
         if self.frame != frame {
             self.frame = frame;
             cx.notify();
@@ -94,14 +113,53 @@ impl MemoryView {
 
     pub(crate) fn shut_menu(&mut self, cx: &mut Context<Self>) {
         if self.menu.take().is_some() {
+            self.keys.shut(cx);
             cx.notify();
         }
     }
 
     fn change(&mut self, fact: &str, change: FactChange, cx: &mut Context<Self>) {
-        (self.menu, self.editing) = (None, None);
-        cx.emit(MemoryEvent::Set { bot: self.frame.bot.clone(), fact: fact.to_string(), change });
+        self.menu = None;
+        let (verb, what) = match &change {
+            FactChange::Keep => ("keep", "keep this memory"),
+            FactChange::Archive => ("archive", "archive this memory"),
+            FactChange::Text(_) => ("text", "save the memory"),
+            FactChange::Project(_) => ("project", "change where this applies"),
+            FactChange::Forget => ("forget", "forget this memory"),
+        };
+        let (bot, id, edits) = (self.frame.bot.clone(), fact.to_string(), matches!(change, FactChange::Text(_)));
+        let write = Write::new(format!("fact-{fact}/{verb}"), what, move |out| out.bot_memory_set(&bot, &id, &change));
+        self.writes.send(if edits { write.then(self.edit_done(fact, cx)) } else { write }, cx);
         cx.notify();
+    }
+
+    /// Puts the row back once pocketd took its new text.
+    fn edit_done(&self, id: &str, cx: &mut Context<Self>) -> impl Fn(&mut Desktop, &mut Window, &mut Context<Desktop>) + 'static {
+        let (view, id) = (cx.entity(), id.to_string());
+        move |_, window, cx| {
+            view.update(cx, |m, cx| {
+                if m.editing.as_ref() == Some(&id) {
+                    m.escape(window, cx);
+                }
+            })
+        }
+    }
+
+    /// Leaves the edit that is open, giving what opened it the focus.
+    pub(crate) fn escape(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some(id) = self.editing.take() else { return false };
+        self.writes.forget(&format!("fact-{id}"));
+        self.writes.forget(&format!("lesson-{id}"));
+        if self.form.contains_focused(window, cx) {
+            window.focus(&self.opener, cx);
+        }
+        cx.notify();
+        true
+    }
+
+    /// `button`, tracked when it is what `id` was last edited from.
+    fn opens(&self, id: &str, button: Stateful<Div>) -> Stateful<Div> {
+        if self.edited == id { button.track_focus(&self.opener) } else { button }
     }
 
     fn act(&mut self, f: &Fact, action: Action, window: &mut Window, cx: &mut Context<Self>) {
@@ -114,7 +172,7 @@ impl MemoryView {
     }
 
     fn start_edit(&mut self, id: &str, text: String, window: &mut Window, cx: &mut Context<Self>) {
-        (self.menu, self.editing) = (None, Some(id.to_string()));
+        (self.menu, self.editing, self.edited) = (None, Some(id.to_string()), id.to_string());
         self.text.update(cx, |s, cx| {
             s.set_value(text, window, cx);
             s.focus(window, cx);
@@ -123,13 +181,13 @@ impl MemoryView {
     }
 
     fn remember(&mut self, lesson: &Lesson, edited: Option<String>, cx: &mut Context<Self>) {
-        self.editing = None;
-        let edits = edited.map_or(Value::Null, |t| lesson.edits(&t));
-        cx.emit(MemoryEvent::Remember { draft: lesson.id.clone(), edits });
+        let (id, edits) = (lesson.id.clone(), edited.map_or(Value::Null, |t| lesson.edits(&t)));
+        let write = Write::new(format!("lesson-{id}/remember"), "remember this", move |out| out.draft_accept(&id, edits.clone()));
+        self.writes.send(write.then(self.edit_done(&lesson.id, cx)), cx);
         cx.notify();
     }
 
-    fn save_edit(&mut self, cx: &mut Context<Self>) {
+    fn save_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(fact) = self.editing.clone() else { return };
         let text = self.text.read(cx).value().trim().to_string();
         if let Some(lesson) = self.frame.lessons.iter().find(|l| l.id == fact && !text.is_empty()).cloned() {
@@ -137,175 +195,184 @@ impl MemoryView {
         }
         let same = self.frame.memory.as_ref().and_then(|m| m.facts.iter().find(|f| f.id == fact)).is_some_and(|f| f.text == text);
         if text.is_empty() || same {
-            self.editing = None;
-            cx.notify();
+            self.escape(window, cx);
             return;
         }
         self.change(&fact, FactChange::Text(text), cx);
     }
 
-    fn head(&self, cx: &mut Context<Self>) -> Div {
-        let intro = format!("{} saves facts as it works. Keep what's right, archive what isn't: it stops using archived facts.", self.frame.name);
-        let toggle = small("memory-history", if self.history { Variant::Secondary } else { Variant::Ghost }, "History").on_click(cx.listener(
-            |this, _: &ClickEvent, _, cx| {
-                this.history = !this.history;
-                this.menu = None;
-                cx.notify();
-            },
-        ));
-        div()
-            .flex()
-            .items_start()
-            .gap(px(8.))
-            .px(px(16.))
-            .py(px(10.))
-            .child(div().flex_1().min_w_0().text_size(px(12.)).line_height(px(17.)).text_color(TEXT_3).child(intro))
-            .child(toggle)
+    /// The rows as they are now; the list keeps its place when some of them change.
+    fn place_rows(&mut self, memory: &Memory) {
+        let rows = logic::rows(memory, &self.frame.lessons, self.history, self.archived_open);
+        if let Some((gone, came)) = super::tasks::logic::splice(&self.rows, &rows) {
+            self.list.splice(gone, came);
+            self.rows = rows;
+        }
     }
 
-    fn section(&self, id: &'static str, label: &'static str, count: usize, trailing: Option<AnyElement>) -> Stateful<Div> {
-        div()
-            .id(id)
-            .h(px(28.))
-            .mt(px(8.))
-            .px(px(16.))
+    fn row(&self, i: usize, cx: &mut Context<Self>) -> AnyElement {
+        let (Some(memory), Some(row)) = (&self.frame.memory, self.rows.get(i)) else { return Empty.into_any_element() };
+        let id = match row {
+            Row::Lesson(id) | Row::Fact(id) | Row::Entry(id) => id.clone(),
+            Row::Head(group, _) => format!("{group:?}"),
+            Row::Note => "note".into(),
+        };
+        let drawn = match row {
+            Row::Head(group, n) => Some(self.group_head(*group, *n, memory, cx)),
+            Row::Lesson(id) => self.frame.lessons.iter().find(|l| l.id == *id).map(|l| self.lesson_row(l, cx)),
+            Row::Fact(id) => memory.facts.iter().find(|f| f.id == *id).map(|f| self.fact_row(f, cx)),
+            Row::Entry(id) => memory.history.iter().find(|e| e.id == *id).map(|e| self.entry_row(e, memory, cx)),
+            Row::Note => Some(line("Undo works on the latest change to each fact.").text_size(px(12.)).into_any_element()),
+        };
+        div().id(record(super::manage::logic::Group::Memory, "", &id)).w_full().children(drawn).into_any_element()
+    }
+
+    fn group_head(&self, group: Group, n: usize, memory: &Memory, cx: &mut Context<Self>) -> AnyElement {
+        let name = match group {
+            Group::Suggested => "Suggested",
+            Group::New => "New",
+            Group::Kept => "Kept",
+            Group::Archived => "Archived",
+        };
+        let head = div()
+            .id(SharedString::from(format!("memory-{group:?}")))
+            .h(px(32.))
+            .px(px(10.))
             .flex()
             .items_center()
-            .gap(px(4.))
+            .gap(px(6.))
             .text_size(px(12.))
             .font_weight(FontWeight::MEDIUM)
-            .text_color(TEXT_3)
-            .child(label)
-            .child(div().text_color(TEXT_4).child(count.to_string()))
-            .child(div().flex_1())
-            .children(trailing)
+            .text_color(TEXT_2)
+            .child(name)
+            .child(div().font_weight(FontWeight::NORMAL).child(n.to_string()))
+            .child(div().flex_1());
+        match group {
+            Group::New if n > 1 => {
+                let ids: Vec<String> = memory.facts.iter().filter(|f| f.state == "new").map(|f| f.id.clone()).collect();
+                let keep = small("memory-keep-all", Variant::Ghost, None, "Keep all").on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                    for id in &ids {
+                        this.change(id, FactChange::Keep, cx);
+                    }
+                }));
+                head.child(keep).into_any_element()
+            }
+            Group::Archived => stop(head)
+                .cursor_pointer()
+                .rounded(px(8.))
+                .hover(|s| s.bg(FILL_1))
+                .child(icon(if self.archived_open { "chevron-down" } else { "chevron-right" }, 12., TEXT_2))
+                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                    this.archived_open = !this.archived_open;
+                    cx.notify();
+                }))
+                .into_any_element(),
+            _ => head.into_any_element(),
+        }
     }
 
-    fn row(&self, f: &Fact, cx: &mut Context<Self>) -> AnyElement {
-        if self.editing.as_deref() == Some(f.id.as_str()) {
-            let save = small("memory-edit-save", Variant::Primary, "Save").on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.save_edit(cx)));
-            return div()
-                .px(px(12.))
-                .py(px(8.))
-                .flex()
-                .items_center()
-                .gap(px(6.))
-                .child(ui::field_box().flex_1().min_w_0().h(px(32.)).child(Input::new(&self.text).appearance(false).flex_1().mx(px(-10.))))
-                .child(save)
-                .into_any_element();
-        }
-        let chip = div()
-            .flex_none()
-            .max_w(px(170.))
-            .h(px(18.))
-            .px(px(7.))
-            .flex()
-            .items_center()
-            .rounded(px(9.))
-            .bg(FILL_2)
-            .text_size(px(11.5))
-            .text_color(TEXT_2)
-            .child(div().truncate().child(f.source.label.clone()));
-        let meta = div()
-            .flex()
-            .flex_wrap()
-            .items_center()
-            .gap(px(4.))
-            .text_size(px(12.))
-            .text_color(TEXT_3)
-            .child("from")
-            .child(chip)
-            .child(format!("· {}", when(f, now_ms(), &Local)))
-            .when(!f.project.is_empty(), |d| d.child(ui::tag(scope_label(&f.project, &self.frame.scopes))));
-        let lines = div()
+    /// The field in a row's place while its text is edited.
+    fn edit_row(&self, key: &str, save: &'static str, cx: &mut Context<Self>) -> AnyElement {
+        let field = ui::field_box()
+            .id("field-text")
             .flex_1()
             .min_w_0()
-            .flex()
-            .flex_col()
-            .gap(px(2.))
-            .child(div().text_size(px(13.)).text_color(if f.state == "archived" { TEXT_2 } else { TEXT }).child(f.text.clone()))
-            .child(meta);
-        let row = div()
-            .id(SharedString::from(format!("fact-{}", f.id)))
-            .min_h(px(52.))
-            .px(px(16.))
-            .py(px(6.))
+            .h(px(32.))
+            .px(px(10.))
             .flex()
             .items_center()
-            .gap(px(8.))
-            .hover(|s| s.bg(FILL_1))
-            .child(lines);
-        let row = if f.state == "new" {
-            row.children(actions(&f.state).iter().map(|&a| {
+            .child(Input::new(&self.text).appearance(false).p_0().text_size(px(13.)));
+        let cancel =
+            small("memory-edit-cancel", Variant::Ghost, None, "Cancel").on_click(cx.listener(|this, _: &ClickEvent, window, cx| _ = this.escape(window, cx)));
+        let label = if self.writes.failed(key) { "Retry" } else { self.writes.label(key, save, "Saving…") };
+        let save = small("memory-edit-save", Variant::Secondary, None, label);
+        let save = self.writes.press(key, save, cx.listener(|this, _: &ClickEvent, window, cx| this.save_edit(window, cx)));
+        let row = div().track_focus(&self.form).px(px(10.)).py(px(8.)).flex().items_center().gap(px(4.)).child(field).child(cancel).child(save);
+        div().child(row).children(self.writes.said(key).map(|d| d.px(px(10.)).pb(px(6.)))).into_any_element()
+    }
+
+    fn fact_row(&self, f: &Fact, cx: &mut Context<Self>) -> AnyElement {
+        if self.editing.as_deref() == Some(f.id.as_str()) {
+            return self.edit_row(&format!("fact-{}", f.id), "Save", cx);
+        }
+        let key = format!("fact-{}", f.id);
+        let from = [f.source.label.clone(), when(f, now_ms(), &Local), scope_label(&f.project, &self.frame.scopes)];
+        let from: Vec<String> = from.into_iter().filter(|s| !s.is_empty()).collect();
+        let text = div()
+            .flex_1()
+            .min_w(px(180.))
+            .child(div().text_size(px(13.)).line_height(px(19.)).text_color(if f.state == "archived" { TEXT_2 } else { TEXT }).child(f.text.clone()))
+            .child(div().text_size(px(12.)).line_height(px(17.)).text_color(TEXT_2).child(from.join(" · ")));
+        let new = f.state == "new";
+        let answers = new.then(|| {
+            let buttons = actions(&f.state).iter().map(|&a| {
                 let fact = f.clone();
-                small(SharedString::from(format!("fact-{}-{:?}", f.id, a)), if a == Action::Keep { Variant::Secondary } else { Variant::Ghost }, a.label())
-                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.act(&fact, a, window, cx)))
-            }))
-            .when(!self.frame.scopes.is_empty(), |r| r.child(self.more(f, cx)))
-        } else {
-            row.child(self.more(f, cx))
-        };
-        row.into_any_element()
+                let label = match a {
+                    Action::Keep => self.writes.label(&format!("{key}/keep"), a.label(), "Saving…"),
+                    Action::Forget => self.writes.label(&format!("{key}/forget"), a.label(), "Removing…"),
+                    _ => a.label(),
+                };
+                let button =
+                    small(SharedString::from(format!("fact-{}-{a:?}", f.id)), if a == Action::Keep { Variant::Secondary } else { Variant::Ghost }, None, label);
+                let button = if a == Action::Edit { self.opens(&f.id, button) } else { button };
+                self.writes.press(&key, button, cx.listener(move |this, _: &ClickEvent, window, cx| this.act(&fact, a, window, cx)))
+            });
+            div().flex().flex_none().gap(px(4.)).children(buttons)
+        });
+        let more = (!new || !self.frame.scopes.is_empty()).then(|| self.more(f, cx));
+        let row = row(SharedString::from(format!("fact-{}", f.id))).child(text).children(answers).children(more);
+        div().child(row).children(self.writes.note(&key)).into_any_element()
     }
 
     /// A lesson the bot suggests: Remember, Edit or Dismiss; editing swaps its text for a field.
     fn lesson_row(&self, l: &Lesson, cx: &mut Context<Self>) -> AnyElement {
         if self.editing.as_deref() == Some(l.id.as_str()) {
-            let remember = small(SharedString::from(format!("lesson-{}-save", l.id)), Variant::Primary, "Remember")
-                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.save_edit(cx)));
-            return div()
-                .px(px(12.))
-                .py(px(8.))
-                .flex()
-                .items_center()
-                .gap(px(6.))
-                .child(ui::field_box().flex_1().min_w_0().h(px(32.)).child(Input::new(&self.text).appearance(false).flex_1().mx(px(-10.))))
-                .child(remember)
-                .into_any_element();
+            return self.edit_row(&format!("lesson-{}", l.id), "Remember", cx);
         }
         let details = l.lines().into_iter().map(|(label, value)| {
+            let value = if label == "You wrote" { format!("“{value}”") } else { value };
             div()
                 .flex()
                 .gap(px(6.))
                 .text_size(px(12.))
-                .text_color(TEXT_3)
+                .line_height(px(17.))
+                .text_color(TEXT_2)
                 .child(div().flex_none().child(label))
-                .child(div().flex_1().min_w_0().text_color(TEXT_2).child(value))
+                .child(div().flex_1().min_w_0().child(value))
         });
-        let lines =
-            div().flex_1().min_w_0().flex().flex_col().gap(px(2.)).child(div().text_size(px(13.)).text_color(TEXT).child(l.text.clone())).children(details);
-        let (remember, edit, dismiss) = (l.clone(), l.clone(), l.id.clone());
-        div()
-            .id(SharedString::from(format!("lesson-{}", l.id)))
-            .min_h(px(52.))
-            .px(px(16.))
-            .py(px(6.))
+        let text = div().flex_1().min_w(px(180.)).child(div().text_size(px(13.)).line_height(px(19.)).text_color(TEXT).child(l.text.clone())).children(details);
+        let (remember, edit, dismiss, of) = (l.clone(), l.clone(), l.id.clone(), format!("lesson-{}", l.id));
+        let (remembers, dismisses) = (format!("{of}/remember"), format!("{of}/dismiss"));
+        let away = Write::new(dismisses.clone(), "dismiss this", move |out| out.draft_dismiss(&dismiss));
+        let key = |what: &str| SharedString::from(format!("lesson-{}-{what}", l.id));
+        let buttons = div()
             .flex()
-            .items_center()
-            .gap(px(8.))
-            .hover(|s| s.bg(FILL_1))
-            .child(lines)
-            .child(
-                small(SharedString::from(format!("lesson-{}-remember", l.id)), Variant::Secondary, "Remember")
-                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.remember(&remember, None, cx))),
-            )
-            .child(
-                small(SharedString::from(format!("lesson-{}-edit", l.id)), Variant::Ghost, "Edit")
-                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.start_edit(&edit.id, edit.text.clone(), window, cx))),
-            )
-            .child(small(SharedString::from(format!("lesson-{}-dismiss", l.id)), Variant::Ghost, "Dismiss").on_click(cx.listener(
-                move |_, _: &ClickEvent, _, cx| {
-                    cx.emit(MemoryEvent::Dismiss { draft: dismiss.clone() });
-                    cx.notify();
-                },
-            )))
-            .into_any_element()
+            .flex_none()
+            .gap(px(4.))
+            .child(self.writes.press(
+                &of,
+                small(key("dismiss"), Variant::Ghost, None, self.writes.label(&dismisses, "Dismiss", "Dismissing…")),
+                cx.listener(move |this, _: &ClickEvent, _, cx| this.writes.send(away.clone(), cx)),
+            ))
+            .child(self.writes.press(
+                &of,
+                self.opens(&l.id, small(key("edit"), Variant::Ghost, None, "Edit")),
+                cx.listener(move |this, _: &ClickEvent, window, cx| this.start_edit(&edit.id, edit.text.clone(), window, cx)),
+            ))
+            .child(self.writes.press(
+                &of,
+                small(key("remember"), Variant::Secondary, None, self.writes.label(&remembers, "Remember", "Saving…")),
+                cx.listener(move |this, _: &ClickEvent, _, cx| this.remember(&remember, None, cx)),
+            ));
+        let row = row(SharedString::from(format!("lesson-{}", l.id))).child(text).child(buttons);
+        div().child(row).children(self.writes.note(&of)).into_any_element()
     }
 
     fn more(&self, f: &Fact, cx: &mut Context<Self>) -> Div {
         let open = self.menu.as_deref() == Some(f.id.as_str());
         let id = f.id.clone();
-        let trigger = ui::popover_trigger(
+        let view = cx.weak_entity();
+        let trigger = self.keys.opener(
             div()
                 .id(SharedString::from(format!("fact-more-{}", f.id)))
                 .size(px(24.))
@@ -319,11 +386,15 @@ impl MemoryView {
                 .hover(|s| s.bg(FILL_3))
                 .child(icon("more", 14., TEXT_2)),
             open,
-            cx.listener(move |this, _: &MouseDownEvent, _, cx| {
-                this.menu = Some(id.clone());
-                cx.notify();
-            }),
+            move |_, cx| {
+                _ = view.update(cx, |this, cx| {
+                    this.menu = Some(id.clone());
+                    cx.notify();
+                });
+            },
         );
+        let trigger = if f.state == "new" { trigger } else { self.opens(&f.id, trigger) };
+        let key = format!("fact-{}", f.id);
         let menu = open.then(|| {
             let shown = if f.state == "new" { &[][..] } else { actions(&f.state) };
             let items = shown.iter().map(|&a| {
@@ -334,15 +405,20 @@ impl MemoryView {
                 } else {
                     ui::menu_row(id, if a == Action::Edit { "pencil" } else { "check" }, a.label(), None)
                 };
-                item.on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.act(&fact, a, window, cx))).into_any_element()
+                self.writes.press(&key, stop(item), cx.listener(move |this, _: &ClickEvent, window, cx| this.act(&fact, a, window, cx))).into_any_element()
             });
             let scopes = (!self.frame.scopes.is_empty()).then(|| {
                 let choices = std::iter::once(Scope { id: String::new(), name: "All projects".into() }).chain(self.frame.scopes.iter().cloned());
-                let rows = choices.enumerate().map(|(i, s)| {
+                let rows = choices.map(|s| {
                     let (fact, project) = (f.id.clone(), s.id.clone());
-                    ui::menu_pick(("fact-scope", i), div(), &s.name, f.project == s.id)
-                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.change(&fact, FactChange::Project(project.clone()), cx)))
-                        .into_any_element()
+                    let row = stop(ui::menu_pick(
+                        SharedString::from(format!("fact-scope-{}", if s.id.is_empty() { "all".into() } else { segment(&s.id) })),
+                        div(),
+                        &s.name,
+                        f.project == s.id,
+                    ));
+                    let pick = cx.listener(move |this, _: &ClickEvent, _, cx| this.change(&fact, FactChange::Project(project.clone()), cx));
+                    self.writes.press(&key, row, pick).into_any_element()
                 });
                 div().flex().flex_col().when(f.state != "new", |d| d.child(ui::menu_divider())).child(ui::menu_label("Applies to")).children(rows)
             });
@@ -353,88 +429,32 @@ impl MemoryView {
                     this.menu = None;
                     cx.notify();
                 }));
-            ui::dropdown_right(28., ui::menu_in("fact-menu-in", list))
+            ui::dropdown_right(28., ui::menu_in("fact-menu-in", self.keys.menu("fact-menu", list)))
         });
         div().relative().child(trigger).children(menu)
     }
 
-    fn facts(&self, memory: &Memory, cx: &mut Context<Self>) -> Div {
-        let s = sections(&memory.facts);
-        let mut list = div().flex().flex_col().pb(px(12.));
-        if !self.frame.lessons.is_empty() {
-            list = list
-                .child(self.section("memory-lessons", "Suggested", self.frame.lessons.len(), None))
-                .children(self.frame.lessons.iter().map(|l| self.lesson_row(l, cx)));
-        }
-        if !s.new.is_empty() {
-            let ids: Vec<String> = s.new.iter().map(|f| f.id.clone()).collect();
-            let keep_all = small("memory-keep-all", Variant::Ghost, "Keep all").on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                for id in &ids {
-                    this.change(id, FactChange::Keep, cx);
-                }
-            }));
-            list =
-                list.child(self.section("memory-new", "New", s.new.len(), Some(keep_all.into_any_element()))).children(s.new.iter().map(|f| self.row(f, cx)));
-        }
-        if !s.kept.is_empty() {
-            list = list.child(self.section("memory-kept", "Kept", s.kept.len(), None)).children(s.kept.iter().map(|f| self.row(f, cx)));
-        }
-        if !s.archived.is_empty() {
-            let open = self.archived_open;
-            let chevron = icon(if open { "chevron-down" } else { "chevron-right" }, 12., TEXT_3).into_any_element();
-            let head = self.section("memory-archived", "Archived", s.archived.len(), Some(chevron)).cursor_pointer().on_click(cx.listener(
-                |this, _: &ClickEvent, _, cx| {
-                    this.archived_open = !this.archived_open;
-                    cx.notify();
-                },
-            ));
-            list = list.child(head).when(open, |l| l.children(s.archived.iter().map(|f| self.row(f, cx))));
-        }
-        list
-    }
-
-    fn history(&self, memory: &Memory, cx: &mut Context<Self>) -> Div {
-        let rows = memory.history.iter().map(|e: &MemoryEntry| {
-            let removal = matches!(e.change.as_str(), "archived" | "forgotten");
-            let tidy = e.change == "tidied";
-            let (bot, entry) = (self.frame.bot.clone(), e.id.clone());
-            let head = div()
-                .when(!tidy, |d| d.h(px(56.)))
-                .when(tidy, |d| d.min_h(px(56.)).py(px(10.)).items_start())
-                .when(!tidy, |d| d.items_center())
-                .flex_none()
-                .flex()
-                .gap(px(10.))
-                .pl(px(16.))
-                .pr(px(10.))
-                .when(tidy, |d| d.child(div().mt(px(3.)).flex_none().child(icon("archive", 14., TEXT_2))))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .flex()
-                        .flex_col()
-                        .gap(px(2.))
-                        .child(div().when(!tidy, |d| d.truncate()).text_size(px(12.5)).text_color(if removal { TEXT_2 } else { TEXT }).child(entry_title(e)))
-                        .child(div().truncate().text_size(px(11.5)).text_color(TEXT_3).child(entry_meta(e, &self.frame.name, &memory.facts, &Local))),
-                )
-                .when(e.undoable, |d| {
-                    d.child(small(SharedString::from(format!("undo-{}", e.id)), Variant::Ghost, "Undo").on_click(cx.listener(
-                        move |_, _: &ClickEvent, _, cx| {
-                            cx.emit(MemoryEvent::Undo { bot: bot.clone(), entry: entry.clone() });
-                        },
-                    )))
-                });
-            div().flex_none().flex().flex_col().border_b(px(0.5)).border_color(HAIRLINE).child(head).when(tidy, |d| d.child(tidy_lines(e)))
+    fn entry_row(&self, e: &MemoryEntry, memory: &Memory, cx: &mut Context<Self>) -> AnyElement {
+        let removal = matches!(e.change.as_str(), "archived" | "forgotten");
+        let (bot, entry) = (self.frame.bot.clone(), e.id.clone());
+        let text = div()
+            .flex_1()
+            .min_w(px(180.))
+            .child(div().text_size(px(13.)).line_height(px(19.)).text_color(if removal { TEXT_2 } else { TEXT }).child(entry_title(e)))
+            .child(div().text_size(px(12.)).line_height(px(17.)).text_color(TEXT_2).child(entry_meta(e, &self.frame.name, &memory.facts, &Local)));
+        let key = format!("entry-{}", e.id);
+        let undo = e.undoable.then(|| {
+            let write = Write::new(key.clone(), "undo this", move |out| out.bot_memory_undo(&bot, &entry));
+            let undo = small(SharedString::from(format!("undo-{}", e.id)), Variant::Ghost, None, self.writes.label(&key, "Undo", "Undoing…"));
+            self.writes.press(&key, undo, cx.listener(move |this, _: &ClickEvent, _, cx| this.writes.send(write.clone(), cx)))
         });
-        div()
-            .flex()
-            .flex_col()
-            .border_t(px(0.5))
-            .border_color(HAIRLINE)
-            .children(rows)
-            .child(div().px(px(16.)).py(px(12.)).text_size(px(12.)).text_color(TEXT_3).child("Undo works on the latest change to each fact."))
+        let head = row(SharedString::from(format!("entry-{}", e.id))).child(text).children(undo);
+        div().child(head).children(self.writes.note(&key)).when(e.change == "tidied", |d| d.child(tidy_lines(e))).into_any_element()
     }
+}
+
+fn row(id: SharedString) -> Stateful<Div> {
+    div().id(id).min_h(px(48.)).px(px(10.)).py(px(6.)).flex().flex_wrap().items_center().gap(px(8.)).rounded(px(8.)).hover(|s| s.bg(FILL_1))
 }
 
 /// What a tidy-up did, listed under its row: the lines it merged and the ones it moved to the archive.
@@ -449,11 +469,11 @@ fn tidy_lines(e: &MemoryEntry) -> Div {
             .font_weight(FontWeight::SEMIBOLD)
             .text_color(TEXT_2)
             .child(label)
-            .child(div().font_weight(FontWeight::NORMAL).text_color(TEXT_3).child(n.to_string()))
+            .child(div().font_weight(FontWeight::NORMAL).text_color(TEXT_2).child(n.to_string()))
     };
     let line = |text: String, color: Token| div().truncate().text_size(px(12.)).line_height(px(16.)).text_color(color).child(text);
     let list = |lines: Vec<Div>| div().flex().flex_col().gap(px(4.)).children(lines);
-    let mut body = div().flex().flex_col().gap(px(6.)).pl(px(38.)).pr(px(16.)).pt(px(2.)).pb(px(14.));
+    let mut body = div().flex().flex_col().gap(px(6.)).pl(px(22.)).pr(px(10.)).pb(px(10.));
     if !e.merged.is_empty() {
         let lines = e
             .merged
@@ -469,47 +489,50 @@ fn tidy_lines(e: &MemoryEntry) -> Div {
         let lines = e.archived.iter().map(|t| line(t.clone(), TEXT)).collect();
         body = body.child(heading("Moved to archive", e.archived.len())).child(list(lines));
     }
-    body.child(div().text_size(px(12.)).text_color(TEXT_3).child(tidy_undo_note(e)))
-}
-
-fn empty(name: &str) -> Div {
-    div()
-        .flex_1()
-        .flex()
-        .flex_col()
-        .items_center()
-        .justify_center()
-        .gap(px(8.))
-        .p(px(24.))
-        .text_center()
-        .child(div().text_size(px(14.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child("No memories yet"))
-        .child(
-            div()
-                .text_size(px(13.))
-                .line_height(px(19.))
-                .text_color(TEXT_2)
-                .child(format!("{name} saves facts as it works: what you tell it in chat, and what it learns on runs and from its tickets.")),
-        )
-}
-
-fn loading() -> Div {
-    let bar = |w: f32, h: f32| div().h(px(h)).w(relative(w)).rounded(px(6.)).bg(FILL_3);
-    div().px(px(16.)).pt(px(16.)).flex().flex_col().gap(px(14.)).child(bar(0.3, 10.)).child(bar(0.7, 11.)).child(bar(0.5, 11.)).child(bar(0.62, 11.))
+    body.child(div().text_size(px(12.)).text_color(TEXT_2).child(tidy_undo_note(e)))
 }
 
 impl Render for MemoryView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let root = div().size_full().flex().flex_col();
-        let Some(memory) = self.frame.memory.clone() else { return root.child(loading()) };
+        let Some(memory) = self.frame.memory.clone() else { return line("Loading memory…") };
         if let Some(l) = self.want_edit.as_ref().and_then(|id| self.frame.lessons.iter().find(|l| l.id == *id)).cloned() {
             self.want_edit = None;
             self.history = false;
             self.start_edit(&l.id, l.text, window, cx);
         }
         if memory.facts.is_empty() && memory.history.is_empty() && self.frame.lessons.is_empty() {
-            return root.child(empty(&self.frame.name));
+            return line(i18n::tf("Things you ask {} to remember will appear here.", &[&self.frame.name]));
         }
-        let body = if self.history { self.history(&memory, cx) } else { self.facts(&memory, cx) };
-        root.child(self.head(cx)).child(div().id("memory-scroll").flex_1().min_h_0().overflow_y_scroll().child(body))
+        self.place_rows(&memory);
+        let head = (!memory.history.is_empty()).then(|| {
+            let views = [(false, "Memories"), (true, "History")];
+            let view = cx.weak_entity();
+            let pick = move |history: &bool, _: &mut Window, cx: &mut App| {
+                _ = view.update(cx, |this, cx| {
+                    (this.history, this.menu, this.editing) = (*history, None, None);
+                    this.at.go(0);
+                    this.list.scroll_to(ListOffset::default());
+                    cx.notify();
+                });
+            };
+            div().px(px(10.)).pb(px(4.)).flex().child(choices("memory-view", &views, self.history, true, pick))
+        });
+        let count = self.rows.len();
+        let body = if count == 0 {
+            line(i18n::tf("Things you ask {} to remember will appear here.", &[&self.frame.name]))
+        } else if count <= FLAT {
+            div().children((0..count).map(|i| self.row(i, cx)))
+        } else {
+            let state = self.list.clone();
+            let rows = list(
+                state.clone(),
+                cx.processor(|this, i: usize, _, cx| this.at.row(i, div().id(("memory-row", i)).w_full().child(this.row(i, cx))).into_any_element()),
+            )
+            .size_full();
+            let rows = div().id("memory-rows").size_full().on_scroll(inner_wheel(&state, &self.wheel, &self.page)).child(rows);
+            let rows = div().relative().h(px(HEIGHT)).child(rows).vertical_scrollbar(&state);
+            self.at.keys(rows, count, move |i| state.scroll_to_reveal_item(i))
+        };
+        div().children(head).child(body)
     }
 }

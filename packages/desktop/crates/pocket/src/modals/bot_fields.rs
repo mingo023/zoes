@@ -1,15 +1,5 @@
 use crate::bots::soul::settings::{Choice, Harness};
 
-/// How a bot's new work starts, as (wire, label, what it means).
-pub(crate) const NEW_WORK: [(&str, &str, &str); 2] = [
-    ("now", "Starts right away", "Work it\u{2019}s handed begins at once. Merging still waits for you."),
-    ("ask", "Asks before starting", "Waits for your OK first."),
-];
-
-pub(crate) fn new_work_label(wire: &str) -> &'static str {
-    NEW_WORK.iter().find(|(w, ..)| *w == wire).map_or(NEW_WORK[1].1, |(_, l, _)| l)
-}
-
 /// What a bot may be set to: the computers and the harnesses.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct Choices {
@@ -31,48 +21,6 @@ impl Choices {
 
     pub(crate) fn default_harness(&self) -> Option<String> {
         self.harnesses.iter().filter(|h| h.pickable()).min_by_key(|h| h.id != "claude").map(|h| h.id.to_string())
-    }
-}
-
-/// The folders typed as "apps/web/**, packages/ui/**": split on commas and line breaks, blanks dropped.
-pub(crate) fn folders(text: &str) -> Vec<String> {
-    text.split([',', '\n']).map(str::trim).filter(|f| !f.is_empty()).map(String::from).collect()
-}
-
-/// pocketd's `noJob`: the first paragraph of a soul with no job, which pocketd reads back as none.
-const NO_JOB: &str = "What I do isn't written yet: I ask my owner in our first chat and write it here.";
-
-/// SOUL.md's first paragraph joined onto one line, and what follows it, as pocketd's `splitJob` reads them: a soul that
-/// opens with a heading has no job.
-pub(crate) fn split_job(soul: &str) -> (String, String) {
-    let soul = soul.replace("\r\n", "\n");
-    let soul = soul.trim_start_matches('\n');
-    if soul.starts_with('#') {
-        return (String::new(), soul.to_string());
-    }
-    let mut para_end = soul.len();
-    let mut rest_start = soul.len();
-    let mut at = 0;
-    for line in soul.split_inclusive('\n') {
-        if at > 0 && line.trim().is_empty() {
-            para_end = at - 1;
-            rest_start = at + line.len();
-            break;
-        }
-        at += line.len();
-    }
-    let job = soul[..para_end.min(soul.len())].split_whitespace().collect::<Vec<_>>().join(" ");
-    let rest = soul.get(rest_start..).unwrap_or("").trim_start_matches('\n');
-    (job, rest.to_string())
-}
-
-/// SOUL.md with `job` as its first paragraph and `instructions` as all that follows.
-pub(crate) fn soul_of(job: &str, instructions: &str) -> String {
-    let job = job.split_whitespace().collect::<Vec<_>>().join(" ");
-    let job = if job.is_empty() { NO_JOB } else { &job };
-    match instructions.trim() {
-        "" => format!("{job}\n"),
-        instructions => format!("{job}\n\n{instructions}\n"),
     }
 }
 
@@ -104,34 +52,5 @@ mod tests {
         choices.computers[0].state = Some("Online");
         assert!(choices.available("remote")[0].ask_only);
         assert!(!choices.available("")[0].ask_only);
-    }
-
-    #[test]
-    fn the_job_is_the_first_paragraph_on_one_line_and_a_heading_first_has_none() {
-        assert_eq!(split_job("Finds pages\nthat fell.\n\n## How I work\n\nSlowly.\n"), ("Finds pages that fell.".into(), "## How I work\n\nSlowly.\n".into()));
-        assert_eq!(split_job("# Soul\n\nText"), (String::new(), "# Soul\n\nText".into()));
-        assert_eq!(split_job("Only a job"), ("Only a job".into(), String::new()));
-        assert_eq!(split_job("\r\nJob\r\n  \r\nRest"), ("Job".into(), "Rest".into()));
-    }
-
-    #[test]
-    fn a_soul_joins_its_job_and_instructions_and_reads_back_the_same() {
-        let soul = soul_of("Keeps main green", "Never force-push.\n\n- Ask first.");
-        assert_eq!(soul, "Keeps main green\n\nNever force-push.\n\n- Ask first.\n");
-        assert_eq!(split_job(&soul), ("Keeps main green".into(), "Never force-push.\n\n- Ask first.\n".into()));
-        assert_eq!(soul_of("Job", "  "), "Job\n");
-        assert_eq!(split_job(&soul_of(" ", "Use pnpm.")), (NO_JOB.into(), "Use pnpm.\n".into()));
-    }
-
-    #[test]
-    fn folders_split_on_commas_and_lines_and_drop_blanks() {
-        assert_eq!(folders("apps/web/**, packages/ui/**,\n docs/** ,"), ["apps/web/**", "packages/ui/**", "docs/**"]);
-        assert!(folders("  ").is_empty());
-    }
-
-    #[test]
-    fn an_unknown_new_work_reads_as_asking_first() {
-        assert_eq!(new_work_label("now"), "Starts right away");
-        assert_eq!(new_work_label(""), "Asks before starting");
     }
 }

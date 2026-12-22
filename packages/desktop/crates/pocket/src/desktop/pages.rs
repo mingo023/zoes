@@ -88,7 +88,7 @@ impl Desktop {
             Screen::Activity => Some(self.activity_page(cx)),
             Screen::Automations => Some(self.automations_page(cx)),
             Screen::Board => Some(self.board_page(window, cx)),
-            Screen::Bots => Some(self.bots_page(window, cx)),
+            Screen::Bots => Some(self.bots_surface(cx)),
             Screen::Sessions | Screen::Settings => None,
         }
     }
@@ -100,7 +100,7 @@ impl Desktop {
             Screen::Activity => self.escape_activity(window, cx),
             Screen::Automations => self.escape_automations(cx),
             Screen::Board => self.escape_board(window, cx),
-            Screen::Bots => self.escape_bots(cx),
+            Screen::Bots => self.escape_bots(window, cx),
             Screen::Sessions => return false,
         }
         true

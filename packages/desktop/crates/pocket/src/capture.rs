@@ -30,6 +30,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use workspace::{Doc, Tab};
 
+mod bot_home;
 mod bots;
 mod script;
 mod serve;
@@ -2279,7 +2280,7 @@ fn glob(pattern: &str, text: &str) -> bool {
 
 /// Every named step: the screens', the input ones and the bots.v2 screens'.
 fn steps() -> impl Iterator<Item = &'static (&'static str, Step)> {
-    STEPS.iter().chain(INPUT_STEPS).chain(bots::STEPS)
+    STEPS.iter().chain(INPUT_STEPS).chain(bots::STEPS).chain(bot_home::STEPS)
 }
 
 fn step_names() -> impl Iterator<Item = &'static str> {
@@ -2799,7 +2800,7 @@ fn reset(d: &mut Desktop, window: &mut Window, cx: &mut Context<Desktop>) {
     d.set_chat_text("", window, cx);
     d.close_overlay(window, cx);
     d.automations.update(cx, |a, _| a.reset());
-    (d.bot_screens.selected, d.bot_screens.tab, d.bot_screens.panel, d.bot_screens.menu) = (None, Default::default(), None, None);
+    (d.bot_screens.selected, d.bot_screens.tab, d.bot_screens.menu) = (None, Default::default(), None);
     d.screen = Screen::Sessions;
     d.settings.update(cx, |s, cx| {
         s.reset(window, cx);

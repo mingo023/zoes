@@ -3,6 +3,7 @@
 
 use super::Outbox;
 use crate::bots::tasks::{self, TaskGroup};
+use crate::bots::work::{self, Change, NewTask, PatchKey, Scope, TaskKey, WorkFilter};
 use crate::bots::{BotPatch, FactChange, NewBot};
 use crate::ids::bot_request_id;
 use serde_json::{Value, json};
@@ -113,6 +114,19 @@ impl Outbox {
 
     pub fn bot_schedule(&self, draft: crate::automations::AutomationDraft) -> String {
         self.bot_verb("automation.save", json!({"automation":draft}))
+    }
+
+    /// As the `automation_` ones, but a refusal answers the returned id.
+    pub fn bot_automation_enable(&self, id: &str, enabled: bool) -> String {
+        self.bot_verb("automation.enable", json!({"automationId": id, "enabled": enabled}))
+    }
+
+    pub fn bot_automation_delete(&self, id: &str) -> String {
+        self.bot_verb("automation.delete", json!({"automationId": id}))
+    }
+
+    pub fn bot_automation_run(&self, id: &str) -> String {
+        self.bot_verb("automation.run", json!({"automationId": id}))
     }
 
     pub fn bot_memory_set(&self, bot_id: &str, fact_id: &str, change: &FactChange) -> String {
@@ -306,6 +320,122 @@ impl Outbox {
         self.bot_verb("bot.task.comment", json!({"botId": bot_id, "taskId": task_id, "commentId": comment_id, "text": text}))
     }
 
+    /// A page of the list `filter` leaves, after `cursor`; pocketd tells this client of every task's changes from now.
+    pub fn work_list(&self, filter: &WorkFilter, cursor: Option<&str>) -> String {
+        let mut m = json!(filter);
+        m["limit"] = json!(work::ROWS);
+        if let Some(c) = cursor {
+            m["cursor"] = json!(c);
+        }
+        self.bot_verb("bottask.list", m)
+    }
+
+    /// Just the rows of `keys` that `filter` leaves.
+    pub fn work_rows(&self, filter: &WorkFilter, keys: &[TaskKey]) -> String {
+        let mut m = json!(filter);
+        m["taskIds"] = json!(keys.iter().map(|k| &k.task).collect::<Vec<_>>());
+        self.bot_verb("bottask.list", m)
+    }
+
+    /// Just `bot_id`'s counts. Naming closed is what takes in the tasks that ended quietly.
+    pub fn work_count(&self, bot_id: &str) -> String {
+        self.bot_verb("bottask.list", json!({"botIds": [bot_id], "states": ["closed"], "countOnly": true}))
+    }
+
+    pub fn work_unwatch(&self) -> String {
+        self.bot_verb("bottask.list", json!({"unwatch": true}))
+    }
+
+    fn work_verb(&self, kind: &str, key: &TaskKey, mut m: Value) -> String {
+        (m["botId"], m["taskId"]) = (json!(key.bot), json!(key.task));
+        self.bot_verb(kind, m)
+    }
+
+    /// The task's page, with round `round`'s hand-in; 0 is the current one.
+    pub fn work_get(&self, key: &TaskKey, round: u32) -> String {
+        let m = if round == 0 { json!({}) } else { json!({"round": round}) };
+        self.work_verb("bottask.get", key, m)
+    }
+
+    pub fn work_changes(&self, key: &TaskKey, round: u32, scope: Scope) -> String {
+        let mut m = json!({"scope": scope.wire()});
+        if round > 0 {
+            m["round"] = json!(round);
+        }
+        self.work_verb("bottask.changes", key, m)
+    }
+
+    pub fn work_diff(&self, key: &TaskKey, patch: &PatchKey) -> String {
+        let m = json!({"branchId": patch.branch, "path": patch.path, "scope": patch.scope.wire(), "uncommitted": patch.uncommitted});
+        self.work_verb("bottask.diff", key, m)
+    }
+
+    pub fn work_activity(&self, key: &TaskKey, cursor: Option<&str>) -> String {
+        self.work_page("bottask.activity", key, cursor)
+    }
+
+    pub fn work_comments(&self, key: &TaskKey, cursor: Option<&str>) -> String {
+        self.work_page("bottask.comments", key, cursor)
+    }
+
+    fn work_page(&self, kind: &str, key: &TaskKey, cursor: Option<&str>) -> String {
+        let mut m = json!({"limit": work::PAGE});
+        if let Some(c) = cursor {
+            m["cursor"] = json!(c);
+        }
+        self.work_verb(kind, key, m)
+    }
+
+    pub fn work_file(&self, key: &TaskKey, file_id: &str) -> String {
+        self.work_verb("bottask.file", key, json!({"fileId": file_id}))
+    }
+
+    /// What to check before merging a branch's pull request.
+    pub fn work_pr(&self, key: &TaskKey, branch_id: &str) -> String {
+        self.work_verb("bottask.pr", key, json!({"branchId": branch_id}))
+    }
+
+    pub fn work_create(&self, bot_id: &str, request_id: &str, new: &NewTask) -> String {
+        let mut m = json!(new);
+        (m["botId"], m["requestId"]) = (json!(bot_id), json!(request_id));
+        self.bot_verb("bottask.create", m)
+    }
+
+    /// Asks for `change`; sent again under the same `request_id`, pocketd answers as it did the first time.
+    pub fn work_change(&self, key: &TaskKey, request_id: &str, change: &Change) -> String {
+        let seen = |revision: &str, runs: &str| {
+            let mut m = serde_json::Map::new();
+            for (name, value) in [("revision", revision), ("runsRevision", runs)] {
+                if !value.is_empty() {
+                    m.insert(name.into(), json!(value));
+                }
+            }
+            Value::Object(m)
+        };
+        let (verb, mut m) = match change {
+            Change::Start => ("start", json!({})),
+            Change::Move { before } => ("move", json!({"before": before})),
+            Change::Approve { revision } => ("approve", json!({"revision": revision})),
+            Change::SendBack { revision, text, notes } => ("sendback", json!({"revision": revision, "text": text, "notes": notes})),
+            Change::Comment { text } => ("comment", json!({"text": text})),
+            Change::Stop { revision, runs_revision } => ("stop", seen(revision, runs_revision)),
+            Change::Close { revision, runs_revision } => ("close", seen(revision, runs_revision)),
+            Change::Reopen => ("reopen", json!({})),
+            Change::Retry => ("retry", json!({})),
+            Change::Delete => ("delete", json!({})),
+            Change::Review { branch, agent } => ("review", json!({"branchId": branch, "agent": agent})),
+            Change::Merge { revision, branch, number, proof_revision } => {
+                ("merge", json!({"revision": revision, "branchId": branch, "number": number, "proofRevision": proof_revision}))
+            }
+        };
+        m["requestId"] = json!(request_id);
+        self.work_verb(&format!("bottask.{verb}"), key, m)
+    }
+
+    pub fn bot_starters(&self) -> String {
+        self.bot_verb("bot.starters", json!({}))
+    }
+
     fn task_page(&self, kind: &str, bot_id: &str, task_id: &str, cursor: Option<&str>) -> String {
         let mut m = json!({"botId": bot_id, "taskId": task_id, "limit": tasks::PAGE});
         if let Some(c) = cursor {
@@ -318,6 +448,7 @@ impl Outbox {
 #[cfg(test)]
 mod tests {
     use crate::Outbox;
+    use crate::bots::work::{Change, NewTask, PatchKey, Scope, TaskKey, WorkFilter, WorkNote};
     use crate::bots::{BotPatch, FactChange, NewBot};
     use serde_json::{Value, json};
     use std::sync::mpsc::channel;
@@ -405,11 +536,21 @@ mod tests {
             "bot_update_design" => include_str!("../../../../../pocketd/internal/proto/testdata/golden/client/bot_update_design.json"),
             "bot_create_projects" => include_str!("../../../../../pocketd/internal/proto/testdata/golden/client/bot_create_projects.json"),
             "gh_pr_merge" => include_str!("../../../../../pocketd/internal/proto/testdata/golden/client/gh_pr_merge.json"),
+            "automation_enable" => include_str!("../../../../../pocketd/internal/proto/testdata/golden/client/automation_enable.json"),
+            "automation_delete" => include_str!("../../../../../pocketd/internal/proto/testdata/golden/client/automation_delete.json"),
+            "automation_run" => include_str!("../../../../../pocketd/internal/proto/testdata/golden/client/automation_run.json"),
             _ => include_str!("../../../../../pocketd/internal/proto/testdata/golden/client/bot_attachment.json"),
         };
         let mut v: Value = serde_json::from_str(raw).unwrap();
         v.as_object_mut().unwrap().remove("id");
         v
+    }
+
+    #[test]
+    fn a_bots_schedule_verbs_send_what_the_goldens_do() {
+        assert_eq!(sent(|o| o.bot_automation_enable("au1", false)), client("automation_enable"));
+        assert_eq!(sent(|o| o.bot_automation_delete("au1")), client("automation_delete"));
+        assert_eq!(sent(|o| o.bot_automation_run("au1")), client("automation_run"));
     }
 
     #[test]
@@ -542,6 +683,93 @@ mod tests {
         let mut frame = sent(|o| o.bot_ticket_hand("bot-1", "tk-7"));
         frame["id"] = golden["id"].clone();
         assert_eq!(frame, golden);
+    }
+
+    #[test]
+    fn a_starter_and_a_task_limit_are_sent_as_pocketd_reads_them() {
+        let golden = |raw: &str| {
+            let mut v: Value = serde_json::from_str(raw).unwrap();
+            v.as_object_mut().unwrap().remove("id");
+            v
+        };
+        let new = NewBot { name: "CI watcher".into(), starter: Some("ci-watcher".into()), ..Default::default() };
+        assert_eq!(sent(|o| o.bot_create(&new)), golden(include_str!("../../../../../pocketd/internal/proto/testdata/golden/client/bot_create_starter.json")));
+        let patch = BotPatch { tasks_at_once: Some(2), ..Default::default() };
+        let update = golden(include_str!("../../../../../pocketd/internal/proto/testdata/golden/client/bot_update_tasks_at_once.json"));
+        assert_eq!(sent(|o| o.bot_update(update["botId"].as_str().unwrap(), &patch)), update);
+    }
+
+    #[test]
+    fn every_task_frame_is_pocketds() {
+        macro_rules! golden {
+            ($name:literal) => {{
+                let mut v: Value =
+                    serde_json::from_str(include_str!(concat!("../../../../../pocketd/internal/proto/testdata/golden/client/", $name, ".json"))).unwrap();
+                v.as_object_mut().unwrap().remove("id");
+                v
+            }};
+        }
+        let (key, request) = (TaskKey::new("bot-1", "bt_1"), |g: &Value| g["requestId"].as_str().unwrap().to_string());
+        let change = |g: Value, change: Change| assert_eq!(sent(|o| o.work_change(&key, &request(&g), &change)), g);
+        change(golden!("bottask_start"), Change::Start);
+        change(golden!("bottask_move"), Change::Move { before: "bt_2".into() });
+        change(golden!("bottask_move_last"), Change::Move { before: String::new() });
+        change(golden!("bottask_approve"), Change::Approve { revision: "9f2c".into() });
+        let note = WorkNote {
+            branch_id: "bb_1".into(),
+            path: "src/cart.ts".into(),
+            side: "new".into(),
+            line: 42,
+            head: "a1b2c3d".into(),
+            snippet: "restoreCart(buyer)".into(),
+            text: "Coupon is lost here".into(),
+        };
+        change(golden!("bottask_sendback"), Change::SendBack { revision: "9f2c".into(), text: "Keep the coupon too".into(), notes: vec![note] });
+        change(golden!("bottask_comment"), Change::Comment { text: "Does this cover Safari?".into() });
+        change(golden!("bottask_stop"), Change::Stop { revision: String::new(), runs_revision: String::new() });
+        change(golden!("bottask_close"), Change::Close { revision: String::new(), runs_revision: String::new() });
+        change(golden!("bottask_stop_seen"), Change::Stop { revision: "9f2c".into(), runs_revision: "41d0".into() });
+        change(golden!("bottask_close_seen"), Change::Close { revision: "9f2c".into(), runs_revision: "41d0".into() });
+        change(golden!("bottask_reopen"), Change::Reopen);
+        change(golden!("bottask_retry"), Change::Retry);
+        change(golden!("bottask_delete"), Change::Delete);
+        change(golden!("bottask_review"), Change::Review { branch: "bb_1".into(), agent: "codex".into() });
+        change(golden!("bottask_merge"), Change::Merge { revision: "9f2c".into(), branch: "bb_1".into(), number: 184, proof_revision: "77ab".into() });
+
+        assert_eq!(sent(|o| o.work_get(&key, 1)), golden!("bottask_get"));
+        assert_eq!(sent(|o| o.work_changes(&key, 2, Scope::Round)), golden!("bottask_changes"));
+        let patch = PatchKey { branch: "bb_1".into(), path: "src/cart.ts".into(), scope: Scope::All, uncommitted: true };
+        assert_eq!(sent(|o| o.work_diff(&key, &patch)), golden!("bottask_diff"));
+        assert_eq!(sent(|o| o.work_activity(&key, Some("c3"))), golden!("bottask_activity"));
+        let mut comments = golden!("bottask_comments");
+        comments["limit"] = json!(50);
+        assert_eq!(sent(|o| o.work_comments(&key, None)), comments);
+        assert_eq!(sent(|o| o.work_file(&key, "f7")), golden!("bottask_file"));
+        assert_eq!(sent(|o| o.work_pr(&key, "bb_1")), golden!("bottask_pr"));
+        assert_eq!(sent(|o| o.bot_starters()), golden!("bot_starters"));
+
+        let mut all = golden!("bottask_list_all");
+        all["limit"] = json!(200);
+        assert_eq!(sent(|o| o.work_list(&WorkFilter::default(), None)), all);
+        let filter = WorkFilter { bots: vec!["bot-1".into()], projects: vec!["p-1".into()], states: vec!["review".into()], query: "cart".into() };
+        let mut page = golden!("bottask_list");
+        for unsent in ["taskIds", "countOnly", "unwatch"] {
+            page.as_object_mut().unwrap().remove(unsent);
+        }
+        assert_eq!(sent(|o| o.work_list(&filter, Some("c1"))), page);
+
+        let new = NewTask {
+            project: "/Users/me/dev/store".into(),
+            text: "Keep the cart after sign-in".into(),
+            criteria: vec!["Guest items survive sign-in".into()],
+            file_ids: vec!["f1".into()],
+            ..Default::default()
+        };
+        let g = golden!("bottask_create");
+        assert_eq!(sent(|o| o.work_create("bot-1", &request(&g), &new)), g);
+        let accepted = NewTask { text: "Look into the failing nightly run".into(), suggestion_id: "run:r9".into(), ..Default::default() };
+        let g = golden!("bottask_create_suggestion");
+        assert_eq!(sent(|o| o.work_create("bot-1", &request(&g), &accepted)), g);
     }
 }
 

@@ -1,10 +1,12 @@
-//! The Bots page (bots.v2): the bots in the sidebar column by folder, the selected bot's chat or one of its pages in the
-//! middle under a floating title pill, and its Activity panel on the right.
+//! The Bots page (bots.v2): a column that lists the tasks or the bots, beside the paper the picked one opens on.
 
+mod asked;
 pub(crate) mod colors;
 mod connectors;
 pub(crate) mod history;
+pub(crate) mod keys;
 mod list;
+pub(crate) mod manage;
 pub(crate) mod memory;
 pub(crate) mod origin;
 mod page;
@@ -15,52 +17,35 @@ pub(crate) mod status;
 pub(crate) mod tab;
 pub(crate) mod tasks;
 pub(crate) mod wakes;
+pub(crate) mod writes;
 
 use crate::desktop::Desktop;
 use crate::desktop::chrome::{Overlay, Screen};
+use crate::lightbox::Gallery as _;
+use crate::region;
 use agents::bots::{BotError, BotInfo, BotPatch};
-use gpui_kit::component::input::{InputEvent, InputState};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use list::BotList;
 pub(crate) use list::logic::stopped;
-use list::{BotList, BotListEvent};
-use memory::{MemoryEvent, MemoryView};
+use memory::MemoryView;
 use soul::{SoulEvent, SoulView};
-use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
-use std::rc::Rc;
 use std::time::{Duration, Instant};
 use tab::Tab;
 
-actions!(desktop, [NewBot, ToggleBotPanel]);
-
-pub(crate) enum RunMenu {
-    Agents,
-    Models { slider: Rc<RefCell<crate::composer::effort_slider::EffortSlider>>, scroll: UniformListScrollHandle },
-}
-
-impl RunMenu {
-    fn models() -> Self {
-        Self::Models { slider: Default::default(), scroll: Default::default() }
-    }
-}
+actions!(desktop, [NewBot]);
 
 pub(crate) struct BotScreens {
     pub(crate) list: Entity<BotList>,
-    pub(crate) search: Entity<InputState>,
     pub(crate) connectors: Entity<connectors::ConnectorsView>,
     pub(crate) soul: Entity<SoulView>,
     pub(crate) memory: Entity<MemoryView>,
     pub(crate) new_bot: Entity<crate::modals::new_bot::NewBotForm>,
-    pub(crate) settings: Entity<crate::modals::bot_settings::BotSettingsForm>,
     pub(crate) selected: Option<String>,
     pub(crate) tab: Tab,
-    /// The Activity panel as the owner left it; `None` shows it wherever it fits.
-    pub(crate) panel: Option<bool>,
-    /// How open the panel is, 0 to 1, springing to where `panel` puts it; `None` until first drawn, so it doesn't open
-    /// on arrival.
-    pub(crate) panel_glide: Option<crate::glide::Glide>,
-    pub(crate) pane: panel::Panel,
-    pub(crate) menu: Option<RunMenu>,
+    pub(crate) reviews: panel::Reviews,
+    pub(crate) menu: Option<manage::Menu>,
     efforts: HashMap<(String, String, String), String>,
     pub(crate) wake_editor: Entity<crate::modals::wake_editor::WakeEditor>,
     pub(crate) wake_menu: Option<wakes::Wake>,
@@ -71,24 +56,28 @@ pub(crate) struct BotScreens {
     focused: Option<String>,
     /// A create pocketd acked, held until `bot.list` holds the bot it made.
     awaited: Option<crate::modals::new_bot::draft::Submitted>,
-    /// A New folder asked for: the bot to put in it, and the folder ids there were before.
-    pub(crate) folder_for: Option<(String, Vec<String>)>,
     /// The New bot sheet's creates not yet answered, by request id.
     pub(crate) creating: HashMap<String, crate::modals::new_bot::draft::Submitted>,
-    /// The bot whose memory was last asked for while the Memory page showed it.
-    memory_for: Option<String>,
-    /// The bot whose activity was last asked for.
-    activity_for: Option<String>,
+    /// The memory of the bot whose Manage shows.
+    memory_of: asked::Asked,
+    activity_of: asked::Asked,
     pub(crate) history: history::ChatHistory,
     pub(crate) chat: crate::bot_chat::BotChat,
     pub(crate) threads: crate::bot_chat::threads::Threads,
     /// Since when the page has waited for pocketd's first `bot.list`.
     waiting_since: Option<Instant>,
-    /// The settings changes not yet answered, by request id, with the bot's name for the toast saying they were saved.
-    saving: HashMap<String, String>,
     /// The problem banners the owner shut this session, by bot and what they said.
     dismissed: HashSet<(String, String)>,
+    pub(crate) manage: manage::Manage,
     pub(crate) tasks: tasks::Tasks,
+    pub(crate) sheet_focus: crate::modals::focus::SheetFocus,
+    /// The keys of the menu that is open.
+    pub(crate) keys: keys::MenuKeys,
+    pub(crate) writes: writes::Writes,
+    /// The page was opened since launch; the first time, it opens on Tasks.
+    entered: bool,
+    /// While narrow, the bot takes the roster's place.
+    home_shown: bool,
 }
 
 /// How long the list waits for pocketd's bots before it says it couldn't load them.
@@ -106,46 +95,34 @@ fn waited_too_long(since: Option<Instant>, now: Instant) -> bool {
 
 impl BotScreens {
     pub(crate) fn new(window: &mut Window, cx: &mut Context<Desktop>) -> (Self, Vec<Subscription>) {
-        let search = cx.new(|cx| InputState::new(window, cx).placeholder("Find a bot or thread"));
+        let writes = writes::Writes::new(cx);
         let list = cx.new(|cx| BotList::new(window, cx));
-        let soul = cx.new(|cx| SoulView::new(window, cx));
-        let memory = cx.new(|cx| MemoryView::new(window, cx));
-        let new_bot = cx.new(|cx| crate::modals::new_bot::NewBotForm::new(window, cx));
-        let settings = cx.new(|cx| crate::modals::bot_settings::BotSettingsForm::new(window, cx));
-        let wake_editor = cx.new(|cx| crate::modals::wake_editor::WakeEditor::new(window, cx));
-        let connectors = cx.new(|cx| connectors::ConnectorsView::new(window, cx));
+        let soul = cx.new(|cx| SoulView::new(writes.clone(), window, cx));
+        let memory = cx.new(|cx| MemoryView::new(writes.clone(), window, cx));
+        let new_bot = cx.new(|cx| crate::modals::new_bot::NewBotForm::new(writes.clone(), window, cx));
+        let wake_editor = cx.new(|cx| crate::modals::wake_editor::WakeEditor::new(writes.clone(), window, cx));
+        let connectors = cx.new(|cx| connectors::ConnectorsView::new(writes.clone(), window, cx));
         let (chat, chat_subs) = crate::bot_chat::BotChat::new(window, cx);
-        let (pane, pane_subs) = panel::Panel::new(window, cx);
+        let (manage, manage_subs) = manage::Manage::new(window, cx);
+        let (tasks, tasks_subs) = tasks::Tasks::new(window, cx);
         let mut subs = vec![
-            cx.subscribe(&search, |_, _, ev: &InputEvent, cx| {
-                if matches!(ev, InputEvent::Change) {
-                    cx.notify();
-                }
-            }),
-            cx.subscribe_in(&connectors, window, Desktop::on_connector_event),
             cx.observe(&connectors, |_, _, cx| cx.notify()),
-            cx.subscribe_in(&list, window, Desktop::on_bot_list_event),
+            cx.subscribe_in(&list, window, Desktop::on_roster_event),
             cx.subscribe_in(&soul, window, Desktop::on_soul_event),
-            cx.subscribe_in(&memory, window, Desktop::on_memory_event),
             cx.observe(&memory, |_, _, cx| cx.notify()),
             cx.subscribe_in(&new_bot, window, Desktop::on_new_bot_event),
-            cx.subscribe_in(&settings, window, Desktop::on_bot_settings_event),
             cx.subscribe_in(&wake_editor, window, Desktop::on_wake_editor_event),
             cx.observe(&soul, |_, _, cx| cx.notify()),
         ];
         let screens = Self {
-            search,
             list,
             connectors,
             soul,
             memory,
             new_bot,
-            settings,
             selected: None,
             tab: Tab::Chat,
-            panel: None,
-            panel_glide: None,
-            pane,
+            reviews: Default::default(),
             menu: None,
             efforts: HashMap::new(),
             wake_editor,
@@ -154,26 +131,26 @@ impl BotScreens {
             marked: HashSet::new(),
             focused: None,
             awaited: None,
-            folder_for: None,
             creating: HashMap::new(),
-            memory_for: None,
-            activity_for: None,
+            memory_of: Default::default(),
+            activity_of: Default::default(),
             history: Default::default(),
             chat,
             threads: Default::default(),
             waiting_since: None,
-            saving: HashMap::new(),
             dismissed: HashSet::new(),
-            tasks: Default::default(),
+            manage,
+            tasks,
+            sheet_focus: crate::modals::focus::SheetFocus::new(cx),
+            keys: keys::MenuKeys::new(cx),
+            writes,
+            entered: false,
+            home_shown: false,
         };
         subs.extend(chat_subs);
-        subs.extend(pane_subs);
+        subs.extend(manage_subs);
+        subs.extend(tasks_subs);
         (screens, subs)
-    }
-
-    /// A settings change sent as `request`: its ack says it was saved to bot `name`'s settings.
-    pub(crate) fn note_saving(&mut self, request: String, name: String) {
-        self.saving.insert(request, name);
     }
 
     pub(crate) fn list_failed(&self) -> bool {
@@ -186,6 +163,153 @@ impl BotScreens {
 }
 
 impl Desktop {
+    /// The Bots page: one column, holding either the tasks or the bots, beside the paper one of them opens on. While
+    /// narrow they take turns.
+    pub(crate) fn bots_surface(&mut self, cx: &mut Context<Self>) -> Div {
+        crate::desktop::caption::set_strip(crate::desktop::caption::HAS_CAPTION);
+        if self.first_launch() {
+            return self.first_bot(cx);
+        }
+        let on_tasks = self.on_tasks();
+        let narrow = self.bots_narrow();
+        let width = self.bot_screens.tasks.width.clone();
+        let probe = canvas(
+            {
+                let width = width.clone();
+                move |bounds, window, _| {
+                    let w = f32::from(bounds.size.width);
+                    if (width.get() - w).abs() >= 1. {
+                        width.set(w);
+                        window.refresh();
+                    }
+                }
+            },
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .inset_0();
+        let reading = if on_tasks { self.bot_screens.tasks.reading() } else { self.bot_screens.home_shown };
+        let column = (!narrow || !reading).then(|| {
+            let list = StyleRefinement::default().w_full().flex_1().min_h_0();
+            let list = if on_tasks {
+                region::cached(&self.bot_screens.tasks.side, list)
+            } else {
+                self.sync_bot_list(cx);
+                region::cached(&self.bot_screens.list, list)
+            };
+            let column = div().h_full().flex().flex_col().child(self.bots_head(on_tasks, cx)).child(list);
+            if narrow { column.flex_1().min_w_0() } else { column.flex_none().w(px(tasks::logic::list_width(width.get()))) }
+        });
+        let paper = (!narrow || reading).then(|| {
+            let paper = if on_tasks { self.paper_view() } else { self.bot_home() };
+            let paper = paper.rounded(px(8.)).overflow_hidden().bg(theme::SURFACE_SOLID).shadow(vec![ui::ring(theme::HAIRLINE, 1.)]);
+            div().flex_1().min_w_0().flex().p(px(8.)).when(!narrow, |d| d.pl_0()).child(paper)
+        });
+        let lightbox = self.bot_preview(cx);
+        div().relative().flex_1().min_w_0().h_full().flex().child(probe).children(column).children(paper).children(lightbox)
+    }
+
+    /// Whether the owner has no bot yet, which only a list that came can tell.
+    fn first_launch(&self) -> bool {
+        self.screen == Screen::Bots && self.agents.bots.listed && self.agents.bots.bots.is_empty()
+    }
+
+    fn first_bot(&self, cx: &mut Context<Self>) -> Div {
+        let (pad, lead) = self.bar_start(12., cx);
+        let bar = crate::desktop::chrome::drag_area(div()).absolute().top_0().left_0().right_0().h(px(56.)).pl(px(pad)).flex().items_center().children(lead);
+        let new = ui::button("bots-first", ui::Variant::Primary, Some("plus"), "New bot");
+        let new = new.on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_new_bot_in(None, window, cx)));
+        div().relative().flex_1().min_w_0().h_full().bg(theme::PAGE).child(bar).child(
+            div()
+                .id("tasks-no-bots")
+                .size_full()
+                .p(px(24.))
+                .flex()
+                .flex_col()
+                .items_center()
+                .justify_center()
+                .text_center()
+                .child(ui::mascot(ui::Look::decode(""), 64., ui::Mood::Idle))
+                .child(
+                    div()
+                        .mt(px(16.))
+                        .text_size(px(17.))
+                        .line_height(px(24.))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(theme::TEXT)
+                        .child("Make your first bot"),
+                )
+                .child(
+                    div().mt(px(8.)).text_size(px(14.)).line_height(px(21.)).text_color(theme::TEXT_BODY).child("Give a bot a task and review its work here."),
+                )
+                .child(div().mt(px(16.)).child(new)),
+        )
+    }
+
+    /// The column's header: what it lists, and New for one more of them.
+    fn bots_head(&self, on_tasks: bool, cx: &mut Context<Self>) -> Div {
+        let (pad, lead) = self.bar_start(12., cx);
+        let desktop = cx.weak_entity();
+        let switch = self.tasks_available().then(|| {
+            ui::segmented_control("bots-switch", &[(true, "Tasks"), (false, "Bots")], on_tasks, false, move |tasks, window, cx| {
+                desktop.update(cx, |d, cx| if *tasks { d.show_tasks(window, cx) } else { d.show_roster(window, cx) }).ok();
+            })
+        });
+        let new = if on_tasks {
+            self.new_task_button("tasks-new", cx)
+        } else {
+            tasks::new_button("bots-new", "New bot").on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_new_bot_in(None, window, cx)))
+        };
+        crate::desktop::chrome::drag_area(div())
+            .h(px(56.))
+            .flex_none()
+            .pl(px(pad))
+            .pr(px(12.))
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .children(lead)
+            .children(switch)
+            .child(div().flex_1())
+            .child(new)
+    }
+
+    /// Whether the column and the paper take turns.
+    pub(crate) fn bots_narrow(&self) -> bool {
+        self.bot_screens.tasks.width.get() < tasks::logic::NARROW
+    }
+
+    /// Goes from the paper back to the column while narrow.
+    pub(crate) fn show_bots_column(&mut self, cx: &mut Context<Self>) {
+        self.bot_screens.home_shown = false;
+        self.bot_screens.tasks.stop_reading();
+        cx.notify();
+    }
+
+    /// Lists the bots in the column, with the bot last shown on the paper.
+    fn show_roster(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.on_tasks() {
+            self.close_menus(cx);
+            self.bot_screens.tasks.forget_origin();
+            self.change_tab(Tab::Chat, cx);
+            self.settle_shown_bot(window, cx);
+        }
+    }
+
+    pub(crate) fn bot_muted(&self, bot: &str) -> bool {
+        self.store.bots.muted.contains(bot)
+    }
+
+    pub(crate) fn set_bot_muted(&mut self, bot: &str, muted: bool, cx: &mut Context<Self>) {
+        if muted {
+            self.store.bots.muted.insert(bot.to_string());
+        } else {
+            self.store.bots.muted.remove(bot);
+        }
+        self.store.save();
+        cx.notify();
+    }
+
     pub(crate) fn open_bots(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.agents.bots_v2_offered() {
             return;
@@ -195,13 +319,18 @@ impl Desktop {
             self.close_overlay(window, cx);
         }
         if self.screen != Screen::Bots {
+            self.bot_screens.tasks.turn();
             self.bot_screens.focused = None;
             self.forget_bot_divider();
-            if self.bot_screens.tab.shows_soul() {
+            if self.bot_screens.tab == Tab::Manage {
                 self.bot_screens.soul.update(cx, |s, cx| s.reread(cx));
             }
         }
         self.screen = Screen::Bots;
+        if !std::mem::replace(&mut self.bot_screens.entered, true) && self.tasks_available() {
+            self.change_tab(Tab::Tasks, cx);
+            self.tasks_changed(cx);
+        }
         if !self.agents.bots.listed {
             self.wait_for_bots(cx);
         }
@@ -255,11 +384,12 @@ impl Desktop {
         self.bot_screens.threads.reset();
         self.bot_screens.history.release_unread(bot);
         if self.bot_screens.selected.as_deref() != Some(bot) {
-            self.bot_screens.soul.update(cx, |s, cx| s.leave(cx));
+            self.bot_screens.soul.update(cx, |s, _| s.leave());
             self.forget_bot_divider();
-            self.bot_screens.pane.reset(window, cx);
+            self.bot_screens.reviews.clear();
         }
         self.bot_screens.selected = Some(bot.to_string());
+        self.bot_screens.home_shown = true;
         self.change_tab(Tab::Chat, cx);
         self.settle_shown_bot(window, cx);
         cx.notify();
@@ -300,59 +430,34 @@ impl Desktop {
         cx.defer_in(window, |this, window, cx| this.bot_screens.chat.input.update(cx, |s, cx| s.focus(window, cx)));
     }
 
-    /// Changes the bot's settings, telling the owner once pocketd saved them.
-    pub(crate) fn save_bot_settings(&mut self, bot: &str, patch: &BotPatch) {
-        let request = self.outbox.local.bot_update(bot, patch);
-        if let Some(b) = self.agents.bots.bot(bot) {
-            self.bot_screens.saving.insert(request, b.name.clone());
-        }
-    }
-
     pub(crate) fn set_bot_paused(&mut self, bot: &str, paused: bool, cx: &mut Context<Self>) {
         self.bot_screens.menu = None;
-        self.outbox.local.bot_update(bot, &BotPatch { paused: Some(paused), ..Default::default() });
-        cx.notify();
+        self.manage_save(bot, None, BotPatch { paused: Some(paused), ..Default::default() }, cx);
     }
 
-    pub(crate) fn ask_delete_bot(&mut self, bot: &str, window: &mut Window, cx: &mut Context<Self>) {
-        self.bot_screens.menu = None;
-        self.open(Overlay::DeleteBot(bot.to_string()), window, cx);
-    }
-
-    pub(crate) fn delete_bot(&mut self, bot: &str, window: &mut Window, cx: &mut Context<Self>) {
-        self.outbox.local.bot_delete(bot);
-        if self.bot_screens.selected.as_deref() == Some(bot) {
-            self.bot_screens.selected = None;
-        }
-        self.close_overlay(window, cx);
-    }
-
-    /// Shows `tab` of the bot; the soul's edits are saved on leaving its pages, and read again on coming back.
+    /// Shows `tab` of the bot; its instructions are read again on coming back to Manage.
     pub(crate) fn change_tab(&mut self, tab: Tab, cx: &mut Context<Self>) {
-        let showed = self.bot_screens.tab.shows_soul();
+        let came = tab == Tab::Manage && self.bot_screens.tab != tab;
         self.bot_screens.tab = tab;
         self.bot_screens.menu = None;
-        self.bot_screens.tasks.menu = false;
+        self.bot_screens.tasks.menu = None;
+        self.bot_screens.tasks.turn();
         self.watch_tasks();
-        let reread = !showed && tab.shows_soul();
-        self.bot_screens.soul.update(cx, |s, cx| if reread { s.reread(cx) } else { s.save(cx) });
+        if came {
+            self.bot_screens.soul.update(cx, |s, cx| s.reread(cx));
+        }
         self.ask_memory();
-        cx.notify();
-    }
-
-    pub(crate) fn toggle_bot_panel(&mut self, window: &Window, cx: &mut Context<Self>) {
-        let shows = panel::logic::shows(self.bot_screens.panel, window.viewport_size().width.as_f32());
-        self.bot_screens.panel = Some(!shows);
         cx.notify();
     }
 
     /// A new pocketd connection has no memory or activity subscriptions, so the page asks again.
     pub(crate) fn bots_reconnected(&mut self) {
-        self.bot_screens.memory_for = None;
-        self.bot_screens.activity_for = None;
+        self.bot_screens.memory_of = Default::default();
+        self.bot_screens.activity_of = Default::default();
         self.bot_screens.marked.clear();
         self.bot_screens.chat.proofs.forget_unanswered();
-        self.bot_screens.chat.answered.clear();
+        self.bot_screens.chat.answered.reconnected();
+        self.bot_screens.tasks.link_lost();
         self.bot_screens.chat.images.loaded.retain(|_, l| !matches!(l, crate::lightbox::Loaded::Waiting));
         self.reset_bot_history();
         self.ask_memory();
@@ -361,123 +466,65 @@ impl Desktop {
 
     /// Asks for the shown bot's memory once the Memory page shows it; pocketd then sends each change itself.
     fn ask_memory(&mut self) {
-        let shown = self.shown_bot().filter(|_| self.bot_screens.tab == Tab::Memory || self.bot_screens.chat.library).map(|b| b.id);
-        if shown != self.bot_screens.memory_for
-            && let Some(bot) = &shown
-        {
-            self.outbox.local.bot_memory(bot);
-        }
-        self.bot_screens.memory_for = shown;
+        let shown = self.shown_bot().filter(|_| self.bot_screens.tab == Tab::Manage).map(|b| b.id);
+        self.bot_screens.memory_of.show(shown, |bot| self.outbox.local.bot_memory(bot));
     }
 
-    /// Asks for the shown bot's activity, for its panel; pocketd then sends each change itself.
+    /// Asks for the shown bot's activity; pocketd then sends each change itself.
     fn ask_activity(&mut self) {
         let shown = self.shown_bot().map(|b| b.id);
-        if shown != self.bot_screens.activity_for
-            && let Some(bot) = &shown
-        {
-            self.outbox.local.bot_activity(bot);
-        }
-        self.bot_screens.activity_for = shown;
+        self.bot_screens.activity_of.show(shown, |bot| self.outbox.local.bot_activity(bot));
     }
 
-    fn on_connector_event(&mut self, _: &Entity<connectors::ConnectorsView>, ev: &connectors::ConnectorEvent, _: &mut Window, cx: &mut Context<Self>) {
-        match ev {
-            connectors::ConnectorEvent::Set { bot, name, config, secrets } => _ = self.outbox.local.bot_connector_set(bot, name, config, secrets),
-            connectors::ConnectorEvent::Delete { bot, name } => _ = self.outbox.local.bot_connector_delete(bot, name),
+    /// Asks again for the shown bot's pages that pocketd refused.
+    fn reask_pages(&mut self, cx: &mut Context<Self>) {
+        for page in [&mut self.bot_screens.memory_of, &mut self.bot_screens.activity_of] {
+            if page.failed() {
+                *page = Default::default();
+            }
         }
-        cx.notify();
-    }
-
-    fn on_memory_event(&mut self, _: &Entity<MemoryView>, ev: &MemoryEvent, _: &mut Window, cx: &mut Context<Self>) {
-        match ev {
-            MemoryEvent::Set { bot, fact, change } => _ = self.outbox.local.bot_memory_set(bot, fact, change),
-            MemoryEvent::Undo { bot, entry } => _ = self.outbox.local.bot_memory_undo(bot, entry),
-            MemoryEvent::Remember { draft, edits } => _ = self.outbox.local.draft_accept(draft, edits.clone()),
-            MemoryEvent::Dismiss { draft } => _ = self.outbox.local.draft_dismiss(draft),
-        }
+        self.ask_memory();
+        self.ask_activity();
         cx.notify();
     }
 
     pub(crate) fn bots_menu_open(&self, cx: &App) -> bool {
         self.bot_screens.menu.is_some()
-            || self.bot_screens.tasks.menu
-            || self.bot_screens.threads.menu
+            || self.bot_screens.chat.menu.is_some()
+            || self.bot_screens.tasks.menu.is_some()
             || self.bot_screens.wake_menu.is_some()
             || self.bot_screens.list.read(cx).menu_open()
-            || self.bot_screens.soul.read(cx).menu_open()
             || self.bot_screens.memory.read(cx).menu_open()
+            || self.bot_screens.new_bot.read(cx).picking()
+            || self.bot_screens.wake_editor.read(cx).menu_open()
+            || self.bot_screens.threads.picking()
     }
 
     pub(crate) fn shut_bots_menus(&mut self, cx: &mut App) {
         self.bot_screens.menu = None;
-        self.bot_screens.tasks.menu = false;
-        self.bot_screens.threads.menu = false;
+        self.bot_screens.chat.menu = None;
+        self.bot_screens.tasks.menu = None;
         self.bot_screens.wake_menu = None;
         self.bot_screens.list.update(cx, |l, cx| l.shut_menu(cx));
-        self.bot_screens.soul.update(cx, |s, cx| s.shut_menu(cx));
         self.bot_screens.memory.update(cx, |m, cx| m.shut_menu(cx));
+        self.bot_screens.new_bot.update(cx, |f, cx| f.stop_picking(cx));
+        self.bot_screens.wake_editor.update(cx, |e, cx| e.shut_menu(cx));
+        self.bot_screens.threads.shut_picker();
+        self.bot_screens.keys.shut(cx);
     }
 
-    fn on_bot_list_event(&mut self, _: &Entity<BotList>, ev: &BotListEvent, window: &mut Window, cx: &mut Context<Self>) {
-        let out = &self.outbox.local;
-        match ev {
-            BotListEvent::Search => self.open(Overlay::BotSearch, window, cx),
-            BotListEvent::Select(bot) => self.open_bot(bot, window, cx),
-            BotListEvent::New(folder) => self.open_new_bot_in(folder.clone(), window, cx),
-            BotListEvent::Fold(folder) => {
-                let folded = &mut self.store.bots.folded;
-                if !folded.remove(folder) {
-                    folded.insert(folder.clone());
-                }
-                self.store.save();
-            }
-            BotListEvent::Rename { folder, name } => _ = out.group_rename(folder, name),
-            BotListEvent::DeleteFolder(folder) => _ = out.group_delete(folder),
-            BotListEvent::Move { bot, to } => _ = out.group_move(bot, to.as_deref()),
-            BotListEvent::NewFolder(bot) => {
-                let before = self.agents.bots.groups.iter().map(|g| g.id.clone()).collect();
-                out.group_create(&list::logic::free_folder_name(&self.agents.bots.groups), std::slice::from_ref(bot));
-                self.bot_screens.folder_for = Some((bot.clone(), before));
-            }
-            BotListEvent::Settings(bot) => {
-                self.open_bot(bot, window, cx);
-                self.change_tab(Tab::Settings, cx);
-            }
-            BotListEvent::Pin(bot, pinned) => _ = out.bot_update(bot, &BotPatch { pinned: Some(*pinned), ..Default::default() }),
-            BotListEvent::MarkUnread(bot) => {
-                self.bot_screens.history.hold_unread(bot);
-                out.bot_unread(bot);
-            }
-            BotListEvent::Stop(bot) => _ = out.bot_stop(bot),
-            BotListEvent::Retry => self.wait_for_bots(cx),
-            BotListEvent::Delete(bot) => self.ask_delete_bot(bot, window, cx),
-        }
-        cx.notify();
-    }
-
-    fn on_soul_event(&mut self, soul: &Entity<SoulView>, ev: &SoulEvent, _: &mut Window, cx: &mut Context<Self>) {
+    fn on_soul_event(&mut self, soul: &Entity<SoulView>, ev: &SoulEvent, window: &mut Window, cx: &mut Context<Self>) {
         let out = &self.outbox.local;
         match ev {
             SoulEvent::Read { bot, path } => {
                 let request = out.bot_file_read(bot, path);
-                soul.update(cx, |s, _| s.reading(&request));
+                soul.update(cx, |s, _| s.reading(bot, path, &request));
             }
             SoulEvent::Write { bot, path, content, base } => {
                 let request = out.bot_file_write(bot, path, content, base);
-                soul.update(cx, |s, cx| s.writing(&request, content, cx));
+                soul.update(cx, |s, cx| s.writing(bot, &request, content, cx));
             }
-            SoulEvent::Patch { bot, patch } => {
-                // pocketd opens the home chat of a bot it moves; asking too would race it.
-                if patch.host.is_some() {
-                    self.bot_screens.opened.insert(bot.clone());
-                }
-                self.save_bot_settings(bot, patch);
-            }
-            SoulEvent::Approve { bot, name, sha } => _ = out.bot_skill_approve(bot, name, sha),
-            SoulEvent::Reject { bot, name } => _ = out.bot_skill_reject(bot, name),
-            SoulEvent::Accept(draft) => _ = out.draft_accept(draft, serde_json::Value::Null),
-            SoulEvent::Dismiss(draft) => _ = out.draft_dismiss(draft),
+            SoulEvent::Close => self.shut_purpose(window, cx),
         }
         cx.notify();
     }
@@ -503,14 +550,14 @@ impl Desktop {
 
     /// pocketd answered a bots.v2 request: the New bot sheet takes its own; any other refusal is an error toast.
     pub(crate) fn on_bot_reply(&mut self, request: &str, error: Option<&BotError>, window: &mut Window, cx: &mut Context<Self>) {
-        self.panel_reply(request, error.is_none(), window, cx);
-        self.thread_created(request, error.is_none(), window, cx);
-        if self.new_bot_reply(request, error, window, cx) {
+        if self.new_file_answered(request, error, cx) {
             return;
         }
-        if error.is_some() && self.bot_screens.pane.shelf.refused(request) {
-            self.fail("Couldn\u{2019}t load the Library", cx);
-            return cx.notify();
+        if self.manage_reply(request, error, cx) || self.write_answered(request, error.map(reply_message), window, cx) {
+            return;
+        }
+        if self.new_bot_reply(request, error, window, cx) {
+            return;
         }
         if self.bot_proof_reply(request, error.is_some(), cx) {
             if let Some(e) = error {
@@ -518,11 +565,6 @@ impl Desktop {
             }
             cx.notify();
             return;
-        }
-        if let Some(name) = self.bot_screens.saving.remove(request)
-            && error.is_none()
-        {
-            self.tell(format!("Saved to {name}\u{2019}s settings"), cx);
         }
         if let Some(e) = error {
             self.fail(reply_message(e), cx);
@@ -536,19 +578,13 @@ impl Desktop {
         self.on_bot_list(window, cx);
     }
 
-    /// After each `bot.list` or `group.list` from this Mac: a bot just created is selected, a folder just made opens
-    /// for renaming, and the bot shown settles.
+    /// After each `bot.list` or `group.list` from this Mac: a bot just created is selected, and the bot shown
+    /// settles.
     pub(crate) fn on_bot_list(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.outbox.hold_here(self.agents.bots.bots.iter().filter(|b| !b.home_agent_id.is_empty()).map(|b| b.home_agent_id.clone()).collect());
         self.settle_shown_bot(window, cx);
         self.welcome_bots(window, cx);
-        if let Some((bot, before)) = self.bot_screens.folder_for.clone()
-            && let Some(made) = self.agents.bots.groups.iter().find(|g| !before.contains(&g.id) && g.members.contains(&bot))
-        {
-            self.bot_screens.folder_for = None;
-            let id = made.id.clone();
-            self.bot_screens.list.update(cx, |l, cx| l.rename_folder(&id, window, cx));
-        }
+        self.leave_deleted_bot(window, cx);
         let Some(made) = self.bot_screens.awaited.clone() else { return };
         let Some(id) = crate::modals::new_bot::draft::created(&self.agents.bots.bots, &made.name).map(|b| b.id.clone()) else { return };
         self.bot_screens.awaited = None;
@@ -571,8 +607,12 @@ impl Desktop {
         }
     }
 
-    pub(crate) fn escape_bots(&mut self, cx: &mut Context<Self>) {
-        if self.close_menus(cx) || self.escape_tasks(cx) {
+    pub(crate) fn escape_bots(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.bot_screens.chat.images.lightbox.is_some() {
+            self.close_lightbox(cx);
+            return window.focus(&self.root, cx);
+        }
+        if self.close_menus(cx) || self.leave_answer(window, cx) || self.escape_tasks(window, cx) || self.escape_manage(window, cx) {
             return;
         }
         if self.bot_screens.tab != Tab::Chat {
@@ -581,7 +621,6 @@ impl Desktop {
             self.show_threads(crate::bot_chat::threads::View::Home, cx);
         } else {
             self.screen = Screen::Sessions;
-            self.leave_tasks();
             cx.notify();
         }
     }

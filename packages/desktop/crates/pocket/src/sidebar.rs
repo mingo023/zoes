@@ -18,7 +18,7 @@ pub(crate) mod sessions;
 mod tree_card;
 
 use crate::desktop::Desktop;
-use crate::desktop::chrome::{Column, HAS_LIGHTS, HEADER, Layout, Overlay, RAIL, RowMenu, Screen, id, lights_drawn_in_lead, state};
+use crate::desktop::chrome::{Column, HAS_LIGHTS, Layout, Overlay, RAIL, RowMenu, Screen, id, lights_drawn_in_lead, state};
 use crate::desktop::project::Placement;
 use crate::git_ui::pull_requests;
 use crate::glide::Glide;
@@ -40,7 +40,7 @@ use crate::status::{self, Card};
 use crate::util::{ago_long, basename, now_ms};
 use agents::Agents;
 use agents::hosts::Link;
-use aside::{AsideFrame, Body, CardFrame, MachineMark, RowMark, SidebarEvent, Tools, TreeFrame};
+use aside::{AsideFrame, CardFrame, MachineMark, RowMark, SidebarEvent, Tools, TreeFrame};
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -440,35 +440,27 @@ impl Desktop {
         if self.screen == Screen::Settings {
             return 0.;
         }
-        lead_width(self.sidebar.read(cx).lead.at(), RAIL + self.aside_width())
+        lead_width(self.sidebar.read(cx).lead.at(), RAIL + self.lead_aside())
+    }
+
+    /// How wide the sidebar in the lead column is: Bots has a column of its own in its place.
+    fn lead_aside(&self) -> f32 {
+        if self.bots_listed() { 0. } else { self.aside_width() }
     }
 
     /// The lead column: the rail and the sidebar beside it, and nothing in Focus. They keep their width as it narrows,
     /// so the page slides over them.
     pub(crate) fn lead(&self, window: &Window, cx: &mut Context<Self>) -> Div {
-        let (at, wide) = (self.sidebar.read(cx).lead.at(), self.aside_width());
+        let (at, wide) = (self.sidebar.read(cx).lead.at(), self.lead_aside());
         let out = at > 0.;
-        // Bots on a bots.v2 pocketd swaps the Projects sidebar for the bot list; the rail and the sidebar's stretch of the
-        // title bar stay.
-        let listed = self.bots_listed();
         if out {
             self.sync_rail(cx);
-            if listed {
-                self.sync_aside_head(cx);
-                self.sync_bot_list(cx);
-            } else {
+            if wide > 0. {
                 self.sync_aside(cx);
             }
         }
         let rail = div().flex_none().h_full().child(region::cached(&self.sidebar.read(cx).rail, region::column(RAIL)));
-        let column = if listed {
-            let head = region::cached(&self.sidebar, StyleRefinement::default().w(px(wide)).flex_none().h(px(HEADER)));
-            let list = region::cached(&self.bot_screens.list, StyleRefinement::default().w(px(wide)).flex_1().min_h_0());
-            div().w(px(wide)).h_full().flex().flex_col().child(head).child(list).into_any_element()
-        } else {
-            region::cached(&self.sidebar, region::column(wide))
-        };
-        let side = div().flex_none().h_full().child(column);
+        let side = (wide > 0.).then(|| div().flex_none().h_full().child(region::cached(&self.sidebar, region::column(wide))));
         div()
             .relative()
             .flex()
@@ -476,7 +468,7 @@ impl Desktop {
             .h_full()
             .w(px(lead_width(at, RAIL + wide)))
             .overflow_hidden()
-            .when(out, |d| d.child(rail).child(side))
+            .when(out, |d| d.child(rail).children(side))
             .when(lights_drawn_in_lead(HAS_LIGHTS, at), |d| d.child(drawer::drawn_lights(self.store.appearance.zoom_factor(), window)))
     }
 
@@ -494,19 +486,11 @@ impl Desktop {
     pub(crate) fn sync_aside(&self, cx: &mut Context<Self>) {
         self.machine_menu_set(cx);
         self.projects_header(cx);
-        let frame = self.placed(cx, |cx| self.aside_frame(false, cx));
+        let frame = self.placed(cx, |cx| self.aside_frame(cx));
         self.sidebar.update(cx, |s, cx| s.set_frame(frame, cx));
     }
 
-    /// Hands the sidebar only what its stretch of the title bar shows, drawn over the bot list.
-    fn sync_aside_head(&self, cx: &mut Context<Self>) {
-        self.machine_menu_set(cx);
-        let frame = self.placed(cx, |cx| self.aside_frame(true, cx));
-        self.sidebar.update(cx, |s, cx| s.set_frame(frame, cx));
-    }
-
-    /// `head_only` leaves out the lists, which the title bar's stretch doesn't show.
-    fn aside_frame(&self, head_only: bool, cx: &mut Context<Self>) -> AsideFrame {
+    fn aside_frame(&self, cx: &mut Context<Self>) -> AsideFrame {
         let reduce_motion = cx.reduce_motion();
         let query = self.sidebar.read(cx).query(cx);
         let sidebar = self.sidebar.read(cx);
@@ -515,8 +499,8 @@ impl Desktop {
             width: self.aside_width(),
             seam: self.overlay.is_none(),
             reduce_motion,
-            scratch: if head_only { None } else { self.scratch_frame(&query, cx) },
-            body: if head_only { Body::Empty(String::new()) } else { self.body_frame(&query, cx) },
+            scratch: self.scratch_frame(&query, cx),
+            body: self.body_frame(&query, cx),
             collapse: title.toggle,
             rule: title.rule,
             head_pad: crate::desktop::chrome::aside_head_pad(HAS_LIGHTS, self.store.appearance.zoom_factor()),
@@ -528,7 +512,6 @@ impl Desktop {
             update: self.updates.update.clone(),
             star: self.star.read(cx).visible().then(|| self.star.clone()),
             menu: self.row_menu.as_ref().filter(|m| !matches!(m, RowMenu::Session(_))).and(self.menu_frame(cx)),
-            head_only,
         }
     }
 

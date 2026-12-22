@@ -80,19 +80,15 @@ impl Desktop {
             div().occlude().w(px(456.)).max_w(relative(0.92)).max_h(relative(0.86)).flex().flex_col().gap(px(16.)).px(px(24.)).pt(px(22.)).pb(px(20.)),
         )
         .rounded(px(theme::R_DIALOG))
-        .bg(SEARCH_SURFACE)
         .child(header);
         let mut root = div().absolute().inset_0().flex().items_center().justify_center();
         let data = self
             .shown_bot()
             .and_then(|b| self.live_chat(&b).and_then(|home| self.agents.delegations.of(&home).iter().find(|d| d.task_id == task).cloned()).map(|d| (b, d)));
         let Some((bot, d)) = data else { return root.child(sheet.child("Worker unavailable")) };
-        let open = ui::button("log-open", Variant::Primary, Some("split-right"), "Open thread")
-            .h(px(36.))
-            .rounded_full()
-            .on_click(self.open_thread_action(&bot, &d, cx));
+        let open = ui::button("log-open", Variant::Primary, None, "Open thread").h(px(36.)).rounded_full().on_click(self.open_thread_action(&bot, &d, cx));
         let mut footer = div().flex().flex_wrap().gap(px(8.)).justify_end();
-        if self.agents.bot_tasks_offered(&bot.host) {
+        if self.task_of_worker(&bot.id, &d.task_id).is_some() {
             let (owner, task) = (bot.id.clone(), d.task_id.clone());
             footer = footer.child(
                 ui::button("log-task", Variant::Secondary, Some("task-all"), "View task")

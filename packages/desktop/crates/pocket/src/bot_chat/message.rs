@@ -5,7 +5,9 @@ use super::logic::{self, Row, Run};
 use super::text::{Ctx, Follow, LINE, SIZE};
 use super::{Menu, Reply};
 use crate::bots::colors::*;
+use crate::bots::tasks::ids::segment;
 use crate::desktop::Desktop;
+use crate::modals::focus::{restore, stop};
 use agents::ItemFile;
 use agents::bots::BotInfo;
 use agents::bots::thread::{Entry, Kind, Quote, Via};
@@ -27,8 +29,14 @@ pub(super) fn send_shift(text: &str, joined: bool, freed: f32) -> f32 {
     (text.lines().count() as f32 * LINE + padding - freed).clamp(0., LINE + padding)
 }
 
-/// The toolbar floats over the chat's first rows.
-pub(super) const TOP: f32 = 68.;
+/// The room over the chat's first row.
+pub(super) const TOP: f32 = 20.;
+
+const INSET: f32 = 32.;
+const TIGHT_INSET: f32 = 14.;
+
+/// The bot's face beside what it says.
+const FACE: f32 = 32.;
 
 /// A row's place in the centred column.
 pub(super) fn column(inner: impl IntoElement) -> Div {
@@ -165,14 +173,42 @@ impl Desktop {
                 }
                 column(line)
             }
-            Row::Entry(e, run) => self.bot_entry(&bot, e, *run, cx),
+            Row::Entry(e, run) => {
+                let entry = self.bot_entry(&bot, e, *run, cx);
+                if !logic::speaks(&e.kind) || self.chat_tight() {
+                    entry
+                } else {
+                    let face = logic::opens_bot_side(&rows, ix).then(|| {
+                        div().absolute().top(px(if run.join { JOIN_GAP } else { ROW_PAD })).left(px(INSET)).child(ui::mascot(
+                            Look::decode(&bot.avatar),
+                            FACE,
+                            ui::Mood::Idle,
+                        ))
+                    });
+                    entry.relative().pl(px(16. + FACE + 8.)).children(face)
+                }
+            }
         };
         let last = ix + 1 == rows.len();
         let el = el
             .when(ix == 0, |d| d.pt(px(TOP)))
             .when(!last && shift > 0., |d| d.relative().top(px(shift)))
             .when(last, |d| d.pb(px(self.bot_screens.chat.composer_h.get() - super::composer::TUCK + 16.)));
-        div().w_full().flex().justify_center().child(div().w_full().max_w(self.bot_column()).child(el)).into_any_element()
+        let place = if self.chat_tight() { div().flex_1().min_w_0().mx(px(TIGHT_INSET - INSET)) } else { div().w_full().max_w(self.bot_column()) };
+        let el = div().w_full().flex().justify_center().child(place.child(el));
+        match row {
+            Row::Entry(e, _) => el.id(SharedString::from(format!("bot-message-{}", segment(&e.id)))).into_any_element(),
+            _ => el.into_any_element(),
+        }
+    }
+
+    pub(super) fn chat_tight(&self) -> bool {
+        self.home_width() < logic::TIGHT
+    }
+
+    /// The room beside the chat's column.
+    pub(super) fn chat_inset(&self) -> f32 {
+        if self.chat_tight() { TIGHT_INSET } else { INSET }
     }
 
     /// The chat column's width, from the list's last layout; the whole pane until it has one.
@@ -462,71 +498,72 @@ impl Desktop {
         self.bot_frame(&id, col, run, cx)
     }
 
-    /// The menu open over the chat: a message's, or the composer's +.
+    /// The menu open over a message.
     pub(super) fn bot_chat_menu(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let menu = self.bot_screens.chat.menu.clone()?;
-        let close = cx.listener(|this, _: &MouseDownEvent, _, cx| {
+        let Some(Menu::Message { id, at }) = self.bot_screens.chat.menu.clone() else { return None };
+        let chat = &self.bot_screens.chat;
+        let entry = chat.entries.iter().chain(&chat.sent).find(|e| e.id == id).cloned();
+        let text = match entry.map(|e| e.kind) {
+            Some(Kind::Owner { text, .. }) => quoted(&text).1.to_string(),
+            Some(Kind::Bot { text, .. }) => text,
+            _ => String::new(),
+        };
+        let copy = ui::menu_row("bot-msg-copy", "copy", "Copy", None).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+            cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
             this.bot_screens.chat.menu = None;
             cx.notify();
-        });
-        let (at, el): (Point<Pixels>, AnyElement) = match menu {
-            Menu::Message { id, at } => {
-                let chat = &self.bot_screens.chat;
-                let entry = chat.entries.iter().chain(&chat.sent).find(|e| e.id == id).cloned();
-                let text = match entry.map(|e| e.kind) {
-                    Some(Kind::Owner { text, .. }) => quoted(&text).1.to_string(),
-                    Some(Kind::Bot { text, .. }) => text,
-                    _ => String::new(),
-                };
-                let rows = vec![
-                    ui::menu_row("bot-msg-copy", "copy", "Copy", None)
-                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                            cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
-                            this.bot_screens.chat.menu = None;
-                            cx.notify();
-                        }))
-                        .into_any_element(),
-                ];
-                let list = ui::pop(div().occlude().w(px(140.)).p(px(4.)).rounded(px(R_POPOVER)).flex().flex_col()).children(rows).on_mouse_down_out(close);
-                (at, list.into_any_element())
-            }
-            Menu::Plus { at } => {
-                let insert = |ch: &'static str| {
-                    cx.listener(move |this, _: &ClickEvent, window, cx| {
-                        let chat = &mut this.bot_screens.chat;
-                        chat.menu = None;
-                        chat.input.update(cx, |s, cx| {
-                            let v = s.value().to_string();
-                            let sep = if v.is_empty() || v.ends_with(' ') { "" } else { " " };
-                            s.set_value(format!("{v}{sep}{ch}"), window, cx);
-                            s.focus(window, cx);
-                        });
-                        cx.notify();
-                    })
-                };
-                let rows = vec![
-                    ui::menu_row("bot-plus-attach", "paperclip", "Attach images or files", None)
-                        .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.bot_pick_files(window, cx)))
-                        .into_any_element(),
-                    ui::menu_row("bot-plus-mention", "comment", "Mention a bot", Some("@")).on_click(insert("@")).into_any_element(),
-                    ui::menu_row("bot-plus-commands", "prompt", "Commands", Some("/")).on_click(insert("/")).into_any_element(),
-                    ui::menu_divider().into_any_element(),
-                    ui::menu_row("bot-plus-auto", "clock", "Add an automation", None)
-                        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                            this.bot_screens.chat.menu = None;
-                            this.change_tab(crate::bots::tab::Tab::Automations, cx);
-                        }))
-                        .into_any_element(),
-                ];
-                let list = ui::pop(div().occlude().w(px(220.)).p(px(4.)).rounded(px(R_POPOVER)).flex().flex_col()).children(rows).on_mouse_down_out(close);
-                (at - point(px(0.), px(186.)), list.into_any_element())
-            }
-        };
+        }));
+        let list =
+            ui::pop(div().occlude().w(px(140.)).p(px(4.)).rounded(px(R_POPOVER)).flex().flex_col()).child(copy).on_mouse_down_out(Self::shut_chat_menu(cx));
         Some(
-            deferred(anchored().position(at).snap_to_window_with_margin(px(8.)).child(ui::menu_in("bot-chat-menu-in", div().child(el))))
+            deferred(anchored().position(at).snap_to_window_with_margin(px(8.)).child(ui::menu_in("bot-chat-menu-in", list)))
                 .with_priority(2)
                 .into_any_element(),
         )
+    }
+
+    fn shut_chat_menu(cx: &mut Context<Self>) -> impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static {
+        cx.listener(|this, _: &MouseDownEvent, _, cx| {
+            this.bot_screens.chat.menu = None;
+            cx.notify();
+        })
+    }
+
+    /// The composer's +, over its button.
+    pub(super) fn bot_plus_menu(&self, cx: &mut Context<Self>) -> Div {
+        let insert = |ch: &'static str| {
+            cx.listener(move |this, _: &ClickEvent, window, cx| {
+                let chat = &mut this.bot_screens.chat;
+                chat.menu = None;
+                chat.input.update(cx, |s, cx| {
+                    let v = s.value().to_string();
+                    let sep = if v.is_empty() || v.ends_with(' ') { "" } else { " " };
+                    restore(s, format!("{v}{sep}{ch}"), window, cx);
+                    s.focus(window, cx);
+                });
+                cx.notify();
+            })
+        };
+        let row = |id: &'static str, glyph: &str, label: &str, key: Option<&str>| stop(ui::menu_row(id, glyph, label, key));
+        let list = ui::pop(div().occlude().w(px(220.)).p(px(4.)).rounded(px(R_POPOVER)).flex().flex_col())
+            .child(
+                row("bot-plus-attach", "paperclip", "Attach images or files", None)
+                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.bot_pick_files(window, cx))),
+            )
+            .child(row("bot-plus-mention", "comment", "Mention a bot", Some("@")).on_click(insert("@")))
+            .child(row("bot-plus-commands", "prompt", "Commands", Some("/")).on_click(insert("/")))
+            .child(ui::menu_divider())
+            .child(row("bot-plus-auto", "clock", "Add an automation", None).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                this.bot_screens.chat.menu = None;
+                this.open_manage(Some(crate::bots::manage::Group::Automations), cx);
+            })))
+            .on_mouse_down_out(Self::shut_chat_menu(cx));
+        let menu = ui::menu_in("bot-plus-menu-in", self.bot_screens.keys.menu("bot-plus-menu", list));
+        div()
+            .absolute()
+            .top(px(-6.))
+            .left_0()
+            .child(deferred(anchored().anchor(Anchor::BottomLeft).snap_to_window_with_margin(px(8.)).child(menu)).with_priority(2))
     }
 }
 

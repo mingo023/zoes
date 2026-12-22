@@ -1,12 +1,9 @@
 //! What Soul & skills shows and sends, over plain data: the agent's choices, where the bot's tickets land, which
 //! ticket changes wake it, and its skills in the order the owner deals with them.
 
-use agents::ListedModel;
 use agents::bots::{BotInfo, BotPatch, Draft, Skill};
 use agents::hosts::Link;
 use agents::providers::{self, ProviderInfo};
-
-pub(crate) const MODELS: [(&str, &str); 4] = [("", "Default"), ("haiku", "Haiku"), ("sonnet", "Sonnet"), ("opus", "Opus")];
 
 pub(crate) const ACCESSES: [(&str, &str); 4] = [("ask", "Ask"), ("edits", "Edits"), ("auto", "Auto"), ("full", "Full")];
 
@@ -87,15 +84,6 @@ pub(crate) fn acp_hint(id: &str) -> Option<String> {
         _ => return None,
     };
     Some(format!("This bot runs at Ask without skills and may need its own API key. {detail}"))
-}
-
-/// The models the bot may reply with, as (wire, label). Claude's are its aliases, which outlast its CLI's list.
-pub(crate) fn model_choices(harness: &str, listed: &[ListedModel]) -> Vec<(String, String)> {
-    if harness == "claude" {
-        return MODELS.iter().map(|(v, l)| (v.to_string(), l.to_string())).collect();
-    }
-    let own = listed.iter().filter(|m| !m.value.is_empty()).map(|m| (m.value.clone(), m.name.clone()));
-    std::iter::once((String::new(), "Default".to_string())).chain(own).collect()
 }
 
 /// A computer the bot may run on, as the picker lists it: this one with an empty id, or a linked host.
@@ -386,13 +374,5 @@ mod tests {
         b.workers = vec!["claude".into(), "codex".into()];
         assert_eq!(sent(&b, "codex", false), Some(vec![]));
         assert_eq!(sent(&b, "claude", false), Some(vec!["codex".to_string()]));
-    }
-
-    #[test]
-    fn another_harness_offers_the_models_its_cli_listed_after_default() {
-        let listed = [ListedModel { value: "gpt-5.5".into(), name: "GPT-5.5".into(), ..Default::default() }];
-        let values = |h| model_choices(h, &listed).into_iter().map(|(v, _)| v).collect::<Vec<_>>();
-        assert_eq!(values("codex"), ["", "gpt-5.5"]);
-        assert_eq!(values("claude"), ["", "haiku", "sonnet", "opus"]);
     }
 }

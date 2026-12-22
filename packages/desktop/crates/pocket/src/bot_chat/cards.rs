@@ -3,6 +3,8 @@
 
 use super::proposal;
 use crate::bots::colors::*;
+use crate::bots::tasks::off;
+use crate::bots::writes::Write;
 use crate::desktop::Desktop;
 use agents::bots::BotInfo;
 use agents::bots::thread::{Entry, Kind, Outcome};
@@ -39,7 +41,7 @@ pub(super) fn actions() -> Div {
 }
 
 pub(super) fn small(id: String, v: Variant, glyph: Option<&str>, label: impl Into<SharedString>) -> Stateful<Div> {
-    ui::button(SharedString::from(id), v, glyph, label.into()).h(px(26.)).px(px(10.)).rounded(px(13.)).text_size(px(12.5))
+    crate::bots::tasks::small(SharedString::from(id), v, glyph, label.into()).text_size(px(12.5))
 }
 
 /// A tag in the state's colours: Done, Working, Waiting, Failed.
@@ -103,9 +105,12 @@ impl Desktop {
 
     pub(super) fn bot_card(&mut self, bot: &BotInfo, e: &Entry, cx: &mut Context<Self>) -> AnyElement {
         let id = e.id.clone();
+        if let Some(task) = self.bot_screens.chat.tasks.get(&id).cloned() {
+            return self.bot_task_card(bot, &task, cx);
+        }
         match &e.kind {
             Kind::Workers { tasks } => self.bot_workers(bot, tasks, cx).into_any_element(),
-            Kind::Delivered { outcome: Outcome::Done, task_id, pr: Some(pr), .. } => self.bot_proof_card(bot, &id, task_id, pr, false, cx).into_any_element(),
+            Kind::Delivered { outcome: Outcome::Done, task_id, pr: Some(pr), .. } => self.bot_proof_card(bot, &id, task_id, pr, cx).into_any_element(),
             Kind::Delivered { outcome, title, question, task_id, child_id, pr } => {
                 if let Some(d) = self.live_chat(bot).and_then(|home| self.agents.delegations.of(&home).iter().find(|d| d.task_id == *task_id)) {
                     let text = if !question.is_empty() {
@@ -134,7 +139,7 @@ impl Desktop {
                                 .child(div().truncate().text_size(px(13.)).text_color(TEXT).child(text))
                                 .child(div().truncate().text_size(px(12.)).text_color(TEXT_2).child(title.clone())),
                         )
-                        .child(icon("split-right", 16., TEXT_BODY))
+                        .child(icon("chevron-right", 16., TEXT_2))
                         .on_click(self.open_thread_action(bot, d, cx))
                         .into_any_element();
                 }
@@ -154,7 +159,8 @@ impl Desktop {
                 if let Some(d) = d.filter(|d| d.kind == "memory") {
                     let scopes = self.agents.bots.bot(&d.bot_id).map(|b| crate::bots::memory::logic::scopes(&b.projects, &self.store.ids)).unwrap_or_default();
                     let lesson = crate::bots::memory::logic::lesson(d, &scopes);
-                    return proposal::lesson_card(&id, &d.bot_id, &lesson, &proposal::shown(Some(d), crate::util::now_ms()), cx).into_any_element();
+                    let shown = proposal::shown(Some(d), crate::util::now_ms());
+                    return proposal::lesson_card(&id, &d.bot_id, &lesson, &shown, &self.bot_screens.writes, cx).into_any_element();
                 }
                 let bots: Vec<(String, String)> = self.agents.bots.bots.iter().map(|b| (b.id.clone(), b.name.clone())).collect();
                 let p = d.map(|d| proposal::proposal(d, &bots)).unwrap_or_default();
@@ -170,7 +176,7 @@ impl Desktop {
                 };
                 match made {
                     Some(m) => proposal::made(&id, &m, cx).into_any_element(),
-                    None => proposal::card(&id, draft, &p, &shown, cx).into_any_element(),
+                    None => proposal::card(&id, draft, &p, &shown, &self.bot_screens.writes, cx).into_any_element(),
                 }
             }
             Kind::Automation { id: auto } => self.bot_automation(&id, auto, cx).into_any_element(),
@@ -188,14 +194,15 @@ impl Desktop {
             Kind::Owner { text, reply, files } => Some((text.clone(), reply.clone(), files.clone())),
             _ => None,
         });
+        let here = self.shown_bot().is_some_and(|b| self.bot_here(&b));
         let again = last.map(|(text, reply, files)| {
-            small(format!("{id}-again"), Variant::Secondary, None, "Try again").on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                this.bot_resend(&text, reply.clone(), files.clone(), cx);
-            }))
+            let again = small(format!("{id}-again"), Variant::Secondary, None, "Try again");
+            let send = cx.listener(move |this, _: &ClickEvent, _, cx| this.bot_resend(&text, reply.clone(), files.clone(), cx));
+            if here { again.on_click(send) } else { off(again) }
         });
-        let switch = small(format!("{id}-switch"), Variant::Ghost, None, "Switch harness").on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-            this.bot_screens.menu = Some(crate::bots::RunMenu::Agents);
-            cx.notify();
+        let switch = small(format!("{id}-switch"), Variant::Ghost, None, "Switch agent").on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+            this.open_manage(Some(crate::bots::manage::Group::Access), cx);
+            this.bot_screens.menu = Some(crate::bots::manage::Menu::Agent);
         }));
         shell()
             .child(head("state-failed", FAILED_TEXT, "The turn didn't finish".into()))
@@ -246,14 +253,19 @@ impl Desktop {
                 cx.notify();
             }));
         let card = open.then(|| {
+            let writes = &self.bot_screens.writes;
             let (target, bid, task) = (to.to_string(), bot.id.clone(), task_id.to_string());
             let go = small(format!("{id}-open"), Variant::Secondary, None, format!("Open {name}"))
                 .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.open_bot(&target, window, cx)));
+            let of = format!("worker-{task}/stop");
+            let write = Write::new(of.clone(), format!("stop {name}"), move |out| out.bot_worker_stop(&bid, &task));
             let stop = (state == "working").then(|| {
-                small(format!("{id}-stop"), Variant::Ghost, None, "Stop").on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                    this.outbox.local.bot_worker_stop(&bid, &task);
-                    cx.notify();
-                }))
+                let stop = small(format!("{id}-stop"), Variant::Ghost, None, writes.label(&of, "Stop", "Stopping…"));
+                if self.bot_here(bot) {
+                    writes.press(&of, stop, cx.listener(move |this, _: &ClickEvent, _, cx| this.write_bot(write.clone(), cx)))
+                } else {
+                    off(stop)
+                }
             });
             shell()
                 .max_w(px(520.))
@@ -315,7 +327,7 @@ impl Desktop {
         let n = name.to_string();
         let add =
             small(format!("{id}-connect"), Variant::Primary, Some("plus"), "Add connector").on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                this.change_tab(crate::bots::tab::Tab::Connectors, cx);
+                this.open_manage(Some(crate::bots::manage::Group::Skills), cx);
                 this.bot_screens.connectors.update(cx, |c, cx| c.ask_for(&n, window, cx));
             }));
         c.child(actions().child(add).child(meta("Nothing connects until you finish it")))
@@ -358,20 +370,25 @@ impl Desktop {
         let Some(a) = self.agents.automations.items.iter().find(|a| a.id == auto) else {
             return shell().child(head("clock", TEXT_3, "Automation removed".into()));
         };
-        let (name, on) = (a.name.clone(), a.enabled);
+        let (name, on, placed) = (a.name.clone(), a.enabled, !a.folder.is_empty());
         let title = if on { "Automation on" } else { "Turn on this automation?" };
         let to = auto.to_string();
         let page = small(format!("{id}-autos"), Variant::Secondary, Some("clock"), "Automations")
-            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.change_tab(crate::bots::tab::Tab::Automations, cx)));
-        let toggle = small(format!("{id}-toggle"), if on { Variant::Ghost } else { Variant::Primary }, None, if on { "Pause" } else { "Turn on" }).on_click(
-            cx.listener(move |this, _: &ClickEvent, _, cx| {
-                this.outbox.local.automation_enable(&to, !on);
-                cx.notify();
-            }),
-        );
+            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.open_manage(Some(crate::bots::manage::Group::Automations), cx)));
+        let (writes, of) = (&self.bot_screens.writes, format!("wake-{auto}"));
+        let write = Write::new(format!("{of}/enable"), if on { "turn this off" } else { "turn this on" }, move |out| out.bot_automation_enable(&to, !on));
+        let label = writes.label(&of, if on { "Pause" } else { "Turn on" }, "Saving…");
+        let toggle = small(format!("{id}-toggle"), if on { Variant::Ghost } else { Variant::Primary }, None, label);
+        let press = cx.listener(move |this, _: &ClickEvent, _, cx| this.write_bot(write.clone(), cx));
+        let toggle = if placed { writes.press(&of, toggle, press) } else { off(toggle) };
+        let said = match placed {
+            true => format!("Results come back here. Runs on {} while it’s awake.", channel::this_machine!(lower)),
+            false => crate::bots::wakes::logic::NO_PROJECT.into(),
+        };
         shell()
             .child(div().flex().flex_col().gap(px(2.)).child(head("clock", if on { SUCCESS_TEXT } else { WAITING_TEXT }, title.into())).child(meta(name)))
-            .child(body("Results come back here. Runs on this Mac while it's awake.".into()))
+            .child(body(said))
             .child(actions().child(page).child(toggle))
+            .children(writes.said(&of))
     }
 }

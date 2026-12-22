@@ -318,7 +318,10 @@ pub(super) const PHRASES: &[(&str, &str)] = &[
     ("Session list", "会话列表"),
     ("Shell path", "Shell 路径"),
     ("Shortcuts", "快捷键"),
-    ("Show Bots in the sidebar to chat with bots and give them tasks", "在侧边栏中显示机器人，以便与机器人聊天并交给它们任务"),
+    (
+        "Chat with bots, give them tasks and review their work. Hiding Bots here doesn't stop queues or schedules. Pause a bot to stop new work.",
+        "与机器人聊天、交给它们任务并审阅工作成果。在此隐藏机器人不会停止队列或计划。若要停止新工作，请暂停机器人。",
+    ),
     ("Show banners", "显示横幅"),
     ("Show commits from", "显示提交来源"),
     ("Show jump hints while holding Control", "按住 Control 时显示跳转提示"),

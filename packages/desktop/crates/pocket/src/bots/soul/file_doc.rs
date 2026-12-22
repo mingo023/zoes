@@ -1,6 +1,7 @@
 //! One bot file open in the editor: its text, the revision a save names as its base, the read or write in flight, and
 //! the conflict when the file changed on disk since it was loaded.
 
+use crate::bots::writes::CUT_OFF;
 use agents::bots::{BotFile, STALE_FILE};
 use serde_json::Value;
 
@@ -24,19 +25,6 @@ pub(crate) enum DocStatus {
     /// The file changed on disk since it was loaded; the owner picks Keep mine or Use theirs.
     Conflict,
     Failed(String),
-}
-
-impl DocStatus {
-    pub(crate) fn label(&self) -> String {
-        match self {
-            DocStatus::Loading => "Loading…".into(),
-            DocStatus::Saved => "Saved".into(),
-            DocStatus::Unsaved => "Unsaved".into(),
-            DocStatus::Saving => "Saving…".into(),
-            DocStatus::Conflict => "Changed on disk".into(),
-            DocStatus::Failed(why) => format!("Couldn't save: {why}"),
-        }
-    }
 }
 
 /// The file on disk after a stale save, once the read brings its text.
@@ -84,6 +72,18 @@ impl FileDoc {
         &self.text
     }
 
+    pub(crate) fn loaded(&self) -> bool {
+        self.loaded
+    }
+
+    /// Drops the owner's text for the text last loaded or saved, which the editor must then show.
+    pub(crate) fn revert(&mut self) -> String {
+        self.theirs = None;
+        self.failed = None;
+        self.text = self.saved.clone();
+        self.text.clone()
+    }
+
     pub(crate) fn read_only(&self) -> bool {
         read_only(&self.path)
     }
@@ -112,6 +112,10 @@ impl FileDoc {
     pub(crate) fn on_file(&mut self, request: &str, file: &BotFile) -> Option<String> {
         if self.read.as_deref() == Some(request) {
             self.read = None;
+            if let Some((_, sent)) = self.write.take() {
+                self.cut_off(sent, file);
+                return None;
+            }
             if self.theirs.is_some() {
                 if file.content == self.text {
                     self.settle(&file.revision, &file.content);
@@ -130,6 +134,22 @@ impl FileDoc {
             self.settle(&file.revision, &sent);
         }
         None
+    }
+
+    /// Whether an answer is still to come.
+    pub(crate) fn in_flight(&self) -> bool {
+        self.read.is_some() || self.write.is_some()
+    }
+
+    /// The connection dropped before a write of `sent` was answered; `file` is what the file has since.
+    fn cut_off(&mut self, sent: String, file: &BotFile) {
+        if file.content == sent {
+            self.settle(&file.revision, &sent);
+        } else if file.revision == self.base {
+            self.failed = Some(CUT_OFF.into());
+        } else {
+            self.theirs = Some(Theirs { revision: file.revision.clone(), content: Some(file.content.clone()) });
+        }
     }
 
     /// pocketd refused `request` with `code`. A stale save asks for a read of theirs.
@@ -195,10 +215,6 @@ impl FileDoc {
     /// Whether the conflict bar can offer its buttons: theirs has arrived.
     pub(crate) fn theirs_ready(&self) -> bool {
         self.theirs.as_ref().is_some_and(|t| t.content.is_some())
-    }
-
-    pub(crate) fn conflict_line(&self) -> String {
-        format!("{} changed on disk.", self.path.rsplit('/').next().unwrap_or(&self.path))
     }
 
     fn settle(&mut self, revision: &str, content: &str) {
@@ -281,7 +297,6 @@ mod tests {
         assert_eq!(d.on_file("q2", &file("theirs", "r2")), None, "the editor keeps the owner's text");
         assert_eq!(d.status(), DocStatus::Conflict);
         assert_eq!(d.save(), None, "no save while the bar asks");
-        assert_eq!(d.conflict_line(), "SOUL.md changed on disk.");
     }
 
     #[test]
@@ -329,9 +344,27 @@ mod tests {
         d.writing("w1", "v2");
         assert_eq!(d.on_error("w1", "", "The bot is gone", &json!(null)), None);
         assert_eq!(d.status(), DocStatus::Failed("The bot is gone".into()));
-        assert_eq!(d.status().label(), "Couldn't save: The bot is gone");
         d.edit("v2!");
         assert_eq!(d.save(), Some(Write { content: "v2!".into(), base: "r1".into() }));
+    }
+
+    #[test]
+    fn a_save_cut_off_is_settled_by_the_file_as_it_is_read_again() {
+        let cut_off = |now: &BotFile| {
+            let mut d = loaded();
+            d.edit("mine");
+            d.writing("w1", "mine");
+            assert!(d.in_flight());
+            d.reading("q2");
+            assert_eq!(d.on_file("q2", now), None, "the editor keeps the owner's text");
+            assert!(!d.in_flight() && d.text() == "mine");
+            d
+        };
+        assert_eq!(cut_off(&file("mine", "r2")).status(), DocStatus::Saved);
+        assert_eq!(cut_off(&file("theirs", "r2")).status(), DocStatus::Conflict);
+        let lost = cut_off(&file("v1", "r1"));
+        assert_eq!(lost.status(), DocStatus::Failed(CUT_OFF.into()));
+        assert_eq!(lost.save(), Some(Write { content: "mine".into(), base: "r1".into() }), "Retry sends it again");
     }
 
     #[test]
@@ -347,7 +380,13 @@ mod tests {
     }
 
     #[test]
-    fn a_save_says_where_it_stands() {
-        assert_eq!([DocStatus::Saving, DocStatus::Unsaved, DocStatus::Saved].map(|s| s.label()), ["Saving…", "Unsaved", "Saved"]);
+    fn cancel_goes_back_to_the_text_last_saved() {
+        let mut d = loaded();
+        d.edit("mine");
+        d.writing("w1", "mine");
+        d.on_error("w1", "", "The bot is gone", &json!(null));
+        let shown = d.revert();
+        assert_eq!((shown.as_str(), d.text()), (d.saved.as_str(), d.saved.as_str()));
+        assert_eq!(d.status(), DocStatus::Saved);
     }
 }

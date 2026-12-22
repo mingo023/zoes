@@ -926,7 +926,7 @@ impl Render for Desktop {
                 if crate::explorer::toast::is_undo(&ev.keystroke, || window.context_stack()) && this.undo_trash(cx) {
                     return cx.stop_propagation();
                 }
-                if this.thread_key(&ev.keystroke, window, cx) || this.tasks_key(&ev.keystroke, window, cx) || this.type_tree_menu(&ev.keystroke, cx) {
+                if this.thread_key(&ev.keystroke, window, cx) || this.tasks_key(ev, window, cx) || this.type_tree_menu(&ev.keystroke, cx) {
                     return cx.stop_propagation();
                 }
                 // The open image preview takes its own Esc.
@@ -987,11 +987,6 @@ impl Render for Desktop {
                 .on_action(cx.listener(Self::settings_up))
                 .map(|root| pages::on_actions(root, cx))
                 .on_action(cx.listener(|this, _: &crate::bots::NewBot, window, cx| this.open(Overlay::NewBot, window, cx)))
-                .on_action(cx.listener(|this, _: &crate::bots::ToggleBotPanel, window, cx| {
-                    if this.bots_listed() {
-                        this.toggle_bot_panel(window, cx);
-                    }
-                }))
                 .on_action(cx.listener(Self::check_for_updates))
                 .on_action(cx.listener(Self::next_needs_you))
                 .on_action(cx.listener(Self::go_to_up_next))

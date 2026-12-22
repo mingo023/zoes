@@ -1,8 +1,9 @@
 //! The bot chat over plain data: its rows with day lines and the "New messages" line, how times and sizes read, what
 //! a message quotes, the suggestions over the composer, and its text split into prose and code.
 
-use agents::bots::thread::{Entry, Kind, Via};
+use agents::bots::thread::{Entry, Kind, Outcome, Via};
 use chrono::{Local, TimeZone};
+use std::collections::HashMap;
 
 pub(super) const CONTENT_WIDTH: f32 = 960.;
 
@@ -70,6 +71,9 @@ impl Activity {
         Some(text.lines().next()?.chars().take(80).collect())
     }
 }
+
+/// Below this width the chat insets by 14, not 32, and drops the faces beside its messages.
+pub(super) const TIGHT: f32 = 520.;
 
 /// Main chat has two 16px insets on each side, while a thread has one.
 pub(crate) fn column_width(pane: f32) -> f32 {
@@ -197,6 +201,53 @@ pub(crate) fn size(bytes: u64) -> String {
 
 fn shows(e: &Entry) -> bool {
     !matches!(e.kind, Kind::Workers { .. } | Kind::NewChat)
+}
+
+/// `entries` with one card for each task a worker in them is on, where the chat first speaks of it; whatever else it says
+/// of the task is on that card already. Also which entry is which task's card.
+pub(super) fn one_card_per_task(entries: Vec<Entry>, task_of: impl Fn(&str) -> Option<String>) -> (Vec<Entry>, HashMap<String, String>) {
+    let mut cards: HashMap<String, String> = HashMap::new();
+    let mut out = Vec::with_capacity(entries.len());
+    for mut e in entries {
+        let workers = match &mut e.kind {
+            Kind::Workers { tasks } => {
+                let (on_task, rest) = std::mem::take(tasks).into_iter().partition(|w| task_of(w).is_some());
+                *tasks = rest;
+                on_task
+            }
+            Kind::Delivered { task_id, .. } | Kind::HandOff { task_id, .. } if task_of(task_id).is_some() => vec![std::mem::take(task_id)],
+            _ => vec![],
+        };
+        for (worker, task) in workers.iter().filter_map(|w| Some((w, task_of(w)?))) {
+            let id = format!("task-{task}");
+            if cards.insert(id.clone(), task).is_none() {
+                let kind = Kind::Delivered {
+                    outcome: Outcome::Done,
+                    title: String::new(),
+                    question: String::new(),
+                    task_id: worker.clone(),
+                    child_id: String::new(),
+                    pr: None,
+                };
+                out.push(Entry { id, kind, ..e.clone() });
+            }
+        }
+        if workers.is_empty() || matches!(&e.kind, Kind::Workers { tasks } if !tasks.is_empty()) {
+            out.push(e);
+        }
+    }
+    (out, cards)
+}
+
+/// Whether row `ix` opens what the bot's side says, so its face shows there.
+pub(super) fn opens_bot_side(rows: &[Row], ix: usize) -> bool {
+    let bots = |row: Option<&Row>| matches!(row, Some(Row::Entry(e, _)) if speaks(&e.kind));
+    bots(rows.get(ix)) && !bots(ix.checked_sub(1).and_then(|i| rows.get(i)))
+}
+
+/// Whether the bot's side says it in a bubble or a card, rather than a line across the chat.
+pub(super) fn speaks(kind: &Kind) -> bool {
+    !matches!(kind, Kind::Owner { .. } | Kind::StoppedBy { .. } | Kind::HandOff { .. } | Kind::Act { .. } | Kind::NewChat | Kind::Messaged { .. })
 }
 
 /// The entries as rows: a day line where the day changes, a time label after a long gap, the owner's unsent messages
@@ -477,8 +528,8 @@ pub(crate) fn picked(text: &str, pick: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{Part, Row, Run, column_width, empty_line, linked, newest, news, parts, picked, rows, trigger};
-    use agents::bots::thread::{Entry, Kind, Via};
+    use super::{Part, Row, Run, column_width, empty_line, linked, newest, news, one_card_per_task, opens_bot_side, parts, picked, rows, trigger};
+    use agents::bots::thread::{Entry, Kind, Outcome, Via};
     use chrono::{Local, TimeZone};
 
     const MIN: i64 = 60 * 1000;
@@ -501,6 +552,48 @@ mod tests {
         assert_eq!(pending[2], sent[1]);
         assert_eq!(super::pending_messages(&[], &queue, 4).len(), 2);
         assert!(super::pending_messages(&[], &[], 5).is_empty());
+    }
+
+    #[test]
+    fn a_task_takes_one_card_where_the_chat_first_speaks_of_it() {
+        let workers = |id: &str, tasks: &[&str]| Entry { kind: Kind::Workers { tasks: tasks.iter().map(|t| t.to_string()).collect() }, ..owner(id, 1) };
+        let delivered = |id: &str, worker: &str| Entry {
+            kind: Kind::Delivered {
+                outcome: Outcome::Done,
+                title: id.into(),
+                question: String::new(),
+                task_id: worker.into(),
+                child_id: String::new(),
+                pr: None,
+            },
+            ..owner(id, 2)
+        };
+        let task_of = |w: &str| w.strip_prefix("on-").map(|t| t.split('-').next().unwrap().to_string());
+        let entries = vec![owner("hi", 0), workers("w", &["on-a-1", "loose", "on-b-1", "on-a-2"]), delivered("d", "on-a-1"), delivered("e", "loose")];
+        let (out, cards) = one_card_per_task(entries, task_of);
+        let ids: Vec<&str> = out.iter().map(|e| e.id.as_str()).collect();
+        assert_eq!(ids, ["hi", "task-a", "task-b", "w", "e"]);
+        assert_eq!((cards["task-a"].as_str(), cards["task-b"].as_str()), ("a", "b"));
+        assert!(matches!(&out[3].kind, Kind::Workers { tasks } if tasks == &["loose"]), "a worker on no task keeps its card");
+    }
+
+    #[test]
+    fn the_bots_face_shows_once_for_what_it_says_in_a_row() {
+        let rows = rows(
+            &[owner("a", at(1, 9, 0)), bot("b", at(1, 9, 1)), bot("c", at(1, 9, 2)), owner("d", at(1, 9, 3)), bot("e", at(1, 9, 4))],
+            &[],
+            None,
+            at(1, 10, 0),
+            true,
+        );
+        let faces: Vec<&str> = (0..rows.len())
+            .filter(|i| opens_bot_side(&rows, *i))
+            .filter_map(|i| match &rows[i] {
+                Row::Entry(e, _) => Some(e.id.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(faces, ["b", "e"]);
     }
 
     fn bot(id: &str, at: i64) -> Entry {

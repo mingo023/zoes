@@ -4,6 +4,7 @@
 
 use super::cards::{shell, small};
 use crate::bots::colors::*;
+use crate::bots::tasks::off;
 use crate::desktop::Desktop;
 use crate::desktop::chrome::Overlay;
 use agents::bots::{BotInfo, Proof};
@@ -178,8 +179,7 @@ impl Desktop {
             Settled::Merge { merge, failed } => {
                 if !failed {
                     self.bot_screens.threads.review = None;
-                    self.bot_screens.pane.shelf.forget();
-                    self.tell(format!("Merged #{} · Saved in Library", merge.number), cx);
+                    self.tell(format!("Merged #{}", merge.number), cx);
                 }
                 self.bot_screens.chat.proofs.invalidate_pr(&merge.task);
                 self.bot_proof_ask(&merge.bot, &merge.task);
@@ -210,21 +210,20 @@ impl Desktop {
             && !revision.is_empty()
             && !p.commit.is_empty()
             && !p.tree.is_empty()
+            && !self.bot_screens.writes.down()
             && !self.bot_screens.chat.proofs.merges.values().any(|m| m.task == task);
-        small(format!("{id}-merge"), Variant::Primary, None, format!("{}…", merge_label(p)))
-            .h(px(28.))
-            .rounded_full()
-            .px(px(11.))
-            .when(!enabled, |v| v.opacity(0.45).cursor_default())
-            .when(enabled, |v| {
-                v.on_click(cx.listener(move |this, _: &ClickEvent, w, cx| {
-                    this.bot_screens.chat.proofs.confirm = Some(revision.clone());
-                    this.open(Overlay::MergeBotPr(task.clone()), w, cx);
-                }))
-            })
+        let merge = small(format!("{id}-merge"), Variant::Primary, None, format!("{}…", merge_label(p))).h(px(28.)).rounded_full().px(px(11.));
+        if !enabled {
+            return off(merge);
+        }
+        merge.on_click(cx.listener(move |this, _: &ClickEvent, w, cx| {
+            this.bot_screens.chat.proofs.confirm = Some(revision.clone());
+            this.open(Overlay::MergeBotPr(task.clone()), w, cx);
+            w.focus(&this.bot_screens.sheet_focus.cancel, cx);
+        }))
     }
 
-    pub(super) fn bot_proof_card(&mut self, bot: &BotInfo, id: &str, task: &str, pr: &agents::bots::PrRef, from_thread: bool, cx: &mut Context<Self>) -> Div {
+    pub(super) fn bot_proof_card(&mut self, bot: &BotInfo, id: &str, task: &str, pr: &agents::bots::PrRef, cx: &mut Context<Self>) -> Div {
         if self.bot_screens.chat.proofs.get(task).is_none() {
             self.bot_proof_ask(&bot.id, task);
         }
@@ -262,7 +261,7 @@ impl Desktop {
             .h(px(28.))
             .px(px(11.))
             .rounded_full()
-            .on_click(cx.listener(move |this, _: &ClickEvent, w, cx| this.open_review(&key, from_thread, w, cx)));
+            .on_click(cx.listener(move |this, _: &ClickEvent, w, cx| this.open_review(&key, w, cx)));
         card = card
             .gap(px(10.))
             .p(px(14.))

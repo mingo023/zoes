@@ -1,8 +1,10 @@
 use super::proof::{problem_line, proof_status};
 use crate::bots::colors::*;
+use crate::bots::tasks::off;
 use crate::desktop::Desktop;
 use crate::desktop::chrome::Overlay;
 use crate::git_ui::diff;
+use crate::modals::focus::{filled_stop, stop};
 use crate::syntax::Spans;
 use agents::bots::{BotInfo, ProofFile};
 use git::{Kind, Line};
@@ -57,7 +59,6 @@ enum Row {
 
 pub(crate) struct Review {
     task: String,
-    pub(crate) from_thread: bool,
     files: Vec<File>,
     rows: Vec<(usize, Row)>,
     split: bool,
@@ -98,17 +99,10 @@ fn tool(id: &'static str, label: &'static str) -> Stateful<Div> {
 }
 
 impl Desktop {
-    pub(super) fn open_review(&mut self, task: &str, from_thread: bool, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn open_review(&mut self, task: &str, window: &mut Window, cx: &mut Context<Self>) {
         let Some(bot) = self.shown_bot() else { return };
-        self.bot_screens.threads.review = Some(Review {
-            task: task.into(),
-            from_thread,
-            files: vec![],
-            rows: vec![],
-            split: false,
-            list: ListState::new(0, ListAlignment::Top, px(450.)),
-            loaded: false,
-        });
+        self.bot_screens.threads.review =
+            Some(Review { task: task.into(), files: vec![], rows: vec![], split: false, list: ListState::new(0, ListAlignment::Top, px(450.)), loaded: false });
         self.bot_proof_ask(&bot.id, task);
         window.focus(&self.root, cx);
         cx.notify();
@@ -390,20 +384,20 @@ impl Desktop {
         self.bot_screens.chat.proofs.invalidate_pr(&task);
         if matches!(self.overlay, Some(Overlay::BotFeedback)) {
             self.close_overlay(window, cx);
-            self.show_threads(super::threads::View::Thread { task, beside: true }, cx);
+            self.show_threads(super::threads::View::Thread { task }, cx);
         }
     }
 
-    pub(crate) fn feedback_view(&self, cx: &mut Context<Self>) -> Div {
+    pub(crate) fn feedback_view(&self, window: &Window, cx: &mut Context<Self>) -> Div {
         let Some(f) = &self.bot_screens.chat.proofs.feedback else { return div() };
         let p = self.proof_for(&f.task);
         let pr = p.as_ref().and_then(|p| p.pr.as_ref());
-        let ready = f.sending.is_none() && pr.is_some() && !f.input.read(cx).value().trim().is_empty();
-        let send = ui::button("feedback-send", Variant::Primary, None, if f.sending.is_some() { "Sending…" } else { "Send to worker" })
-            .h(px(36.))
-            .rounded_full()
-            .when(!ready, |v| v.opacity(0.45))
-            .when(ready, |v| v.on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.send_feedback(cx))));
+        let here = self.shown_bot().is_some_and(|b| self.bot_here(&b));
+        let ready = here && f.sending.is_none() && pr.is_some() && !f.input.read(cx).value().trim().is_empty();
+        let send =
+            ui::button("feedback-send", Variant::Primary, None, if f.sending.is_some() { "Sending…" } else { "Send to worker" }).h(px(36.)).rounded_full();
+        let send = if ready { filled_stop(send).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.send_feedback(cx))) } else { off(send) };
+        let away = self.shown_bot().filter(|_| !here).map(|b| self.offline_line(if self.bot_screens.writes.down() { "" } else { &b.host }));
         let body = div()
             .flex()
             .flex_col()
@@ -420,15 +414,17 @@ impl Desktop {
                     .shadow(vec![ui::ring(ACCENT_RING, 2.)])
                     .child(Textarea::new(&f.input).appearance(false).text_size(px(14.)).line_height(px(21.))),
             )
-            .child(div().text_color(TEXT_2).child("This resumes the original worker in its thread and asks it to update the same pull request."));
-        self.review_sheet("Request changes".into(), body, send, cx)
+            .child(div().text_color(TEXT_2).child("This resumes the original worker in its thread and asks it to update the same pull request."))
+            .children(away);
+        self.review_sheet("Request changes".into(), body, send, window, cx)
     }
 
-    pub(super) fn review_sheet(&self, title: String, body: Div, submit: Stateful<Div>, cx: &mut Context<Self>) -> Div {
+    pub(super) fn review_sheet(&self, title: String, body: Div, submit: Stateful<Div>, window: &Window, cx: &mut Context<Self>) -> Div {
         let close = cx.listener(|this, _: &ClickEvent, w, cx| this.close_overlay(w, cx));
+        let cancel =
+            tool("review-cancel", "Cancel").h(px(36.)).px(px(18.)).bg(FILL_2).on_click(cx.listener(|this, _: &ClickEvent, w, cx| this.close_overlay(w, cx)));
         let sheet = ui::sheet(div().occlude().w(px(456.)).max_w(relative(0.92)).p(px(24.)).flex().flex_col().gap(px(16.)).text_size(px(14.)).text_color(TEXT))
             .rounded(px(18.))
-            .bg(SEARCH_SURFACE)
             .child(
                 div()
                     .flex()
@@ -437,23 +433,10 @@ impl Desktop {
                     .text_size(px(20.))
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(title)
-                    .child(ui::icon_button_sized("review-sheet-close", "x", 32., TEXT_2).bg(FILL_2).rounded_full().on_click(close)),
+                    .child(stop(ui::icon_button_sized("review-sheet-close", "x", 32., TEXT_2)).bg(FILL_2).rounded_full().on_click(close)),
             )
             .child(body)
-            .child(
-                div()
-                    .flex()
-                    .justify_end()
-                    .gap(px(8.))
-                    .child(
-                        tool("review-cancel", "Cancel")
-                            .h(px(36.))
-                            .px(px(18.))
-                            .bg(FILL_2)
-                            .on_click(cx.listener(|this, _: &ClickEvent, w, cx| this.close_overlay(w, cx))),
-                    )
-                    .child(submit.h(px(36.)).px(px(18.))),
-            );
+            .child(div().flex().justify_end().gap(px(8.)).child(self.bot_screens.sheet_focus.cancel(cancel, window)).child(submit.h(px(36.)).px(px(18.))));
         div().absolute().inset_0().flex().items_center().justify_center().child(sheet)
     }
 }

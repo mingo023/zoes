@@ -133,7 +133,11 @@ pub fn tag_event(host: &str, ev: &mut Event) -> bool {
             t(id);
             items.iter_mut().flat_map(|i| i.child_ids.iter_mut()).for_each(t);
         }
-        Event::Resolved(id) | Event::NamingFailed(id) | Event::Progress { request: id, .. } | Event::CreateFailed { request: id, .. } => t(id),
+        Event::Resolved(id)
+        | Event::AnswerFailed { request: id, .. }
+        | Event::NamingFailed(id)
+        | Event::Progress { request: id, .. }
+        | Event::CreateFailed { request: id, .. } => t(id),
         Event::Asked(p) => {
             t(&mut p.request_id);
             t(&mut p.agent_id);
@@ -242,6 +246,7 @@ pub fn tag_event(host: &str, ev: &mut Event) -> bool {
         | Event::BotMemory { .. }
         | Event::BotActivity { .. }
         | Event::BotTasks(_)
+        | Event::BotWork(_)
         | Event::BotFile { .. }
         | Event::BotTimeline { .. }
         | Event::BotAttachment { .. }
@@ -736,6 +741,10 @@ mod tests {
         let mut unstopped = Event::InterruptFailed { agent: "a1".into(), reason: "This session is still resuming".into() };
         assert!(tag_event("devbox", &mut unstopped));
         assert!(matches!(unstopped, Event::InterruptFailed { agent, .. } if agent == "devbox/a1"));
+
+        let mut unanswered = Event::AnswerFailed { request: "q1".into(), reason: "The disk is full.".into() };
+        assert!(tag_event("devbox", &mut unanswered));
+        assert!(matches!(unanswered, Event::AnswerFailed { request, .. } if request == "devbox/q1"));
 
         assert!(!tag_event("devbox", &mut Event::Paired("iPhone".into())));
         assert!(tag_event("devbox", &mut Event::Providers { providers: Vec::new() }), "a host's agents are its own to report");

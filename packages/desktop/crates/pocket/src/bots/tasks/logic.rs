@@ -1,110 +1,354 @@
-//! What the Tasks page decides without GPUI: the groups and their order, the list's sections, which task stays
-//! selected as the list changes, and how wide each pane is.
+//! What the Tasks page says and in which order, over plain rows: each state's word and mark, a row's lines, the list's
+//! lines, and the task that comes next.
 
-use agents::bots::tasks::TaskGroup;
-use agents::delegations::{Delegation, WorkStep};
-use theme::Token;
+use agents::Usage;
+use agents::bots::work::{TaskKey, WorkCounts, WorkRound, WorkRow, WorkRun, WorkTotals};
+use std::ops::Range;
+use theme::{GOAL_TEXT, SUCCESS_TEXT, TEXT_2, Token, WAITING_TEXT, WORKING};
 
-/// Linear's status symbol for a group, so each reads apart without colour.
-pub(crate) fn icon(g: TaskGroup) -> &'static str {
-    match g {
-        TaskGroup::Needs => "task-needs",
-        TaskGroup::Working => "task-working",
-        TaskGroup::Todo => "task-todo",
-        TaskGroup::Done => "task-done",
-        TaskGroup::Failed => "status-needs",
-        TaskGroup::Stopped => "task-stopped",
+/// A state's word and mark. A state this app doesn't know reads as pocketd sent it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Look {
+    pub icon: &'static str,
+    pub color: Token,
+}
+
+pub(crate) const STATES: [&str; 6] = ["needs", "review", "working", "planned", "approved", "closed"];
+
+pub(crate) fn look(state: &str) -> Look {
+    let (icon, color) = match state {
+        "needs" => ("task-needs", WAITING_TEXT),
+        "review" => ("task-all", GOAL_TEXT),
+        "working" => ("task-working", WORKING),
+        "approved" => ("task-done", SUCCESS_TEXT),
+        "closed" => ("task-stopped", TEXT_2),
+        _ => ("task-todo", TEXT_2),
+    };
+    Look { icon, color }
+}
+
+pub(crate) fn word(state: &str) -> &str {
+    match state {
+        "needs" => "Needs you",
+        "review" => "To review",
+        "working" => "Working",
+        "planned" => "Planned",
+        "approved" => "Approved",
+        "closed" => "Closed",
+        other => other,
     }
 }
 
-pub(crate) fn color(g: TaskGroup) -> Token {
-    match g {
-        TaskGroup::Needs => Token::new(0xd64d13ff, 0xfc7840ff),
-        TaskGroup::Working => Token::new(0xa86a00ff, 0xf2c94cff),
-        TaskGroup::Todo => Token::new(0x858993ff, 0xbec2c8ff),
-        TaskGroup::Done => Token::new(0x5e6ad2ff, 0x828bf3ff),
-        TaskGroup::Failed => Token::new(0xcd2b31ff, 0xe5484dff),
-        TaskGroup::Stopped => Token::fixed(0x95a2b3ff),
+pub(crate) fn count(counts: &WorkCounts, state: &str) -> u32 {
+    match state {
+        "needs" => counts.needs,
+        "review" => counts.review,
+        "working" => counts.working,
+        "planned" => counts.planned,
+        "approved" => counts.approved,
+        "closed" => counts.closed,
+        _ => 0,
     }
 }
 
-/// The detail's tabs.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) enum Section {
-    #[default]
-    Overview,
-    Activity,
-    Comments,
+/// Whether the task waits on its owner.
+pub(crate) fn waits(row: &WorkRow) -> bool {
+    matches!(row.state.as_str(), "needs" | "review")
 }
 
-impl Section {
-    pub(crate) const ALL: [Section; 3] = [Section::Overview, Section::Activity, Section::Comments];
-
-    pub(crate) fn name(self) -> &'static str {
-        match self {
-            Section::Overview => "Overview",
-            Section::Activity => "Activity",
-            Section::Comments => "Comments",
-        }
+fn join(said: &str, more: &str) -> String {
+    match (said.is_empty(), more.is_empty()) {
+        (_, true) => said.into(),
+        (true, _) => more.into(),
+        _ => format!("{said} · {more}"),
     }
 }
 
-/// One line of the list: a group's heading with its count, or the row at that index of the loaded rows.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// What has the focus when a key is pressed on Tasks.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum On {
+    Page,
+    Gutter,
+    /// A field, a button or anything else with keys of its own.
+    Other,
+}
+
+/// Whether the page takes `key`. From the diff's gutter, where a new note leaves the focus, it takes only Send back's.
+pub(super) fn hears(key: &str, modified: bool, on: On) -> bool {
+    !modified && (on == On::Page || on == On::Gutter && key == "s")
+}
+
+/// One held down acts once; only the steps through the list repeat.
+pub(super) fn acts_once(key: &str) -> bool {
+    matches!(key, "a" | "s" | "c" | "/" | "enter")
+}
+
+/// Why a planned task waits.
+pub(crate) fn waiting_for(row: &WorkRow, bot: &str) -> String {
+    match (row.reason.as_str(), row.queue) {
+        ("start", _) => "Starts when you say so".into(),
+        (_, Some(q)) => format!("{} in {bot}’s queue", q.position),
+        ("paused", _) => format!("{bot} is paused"),
+        _ => join(&row.reason, &row.reason_text),
+    }
+}
+
+/// The heading over a planned task's queue box and the line under it.
+pub(super) fn planned(row: &WorkRow, bot: &str, paused: bool) -> (String, String) {
+    if !paused {
+        let said = if row.reason == "start" { format!("{bot} suggested this task.") } else { format!("Starts when {bot} has a free slot.") };
+        return (waiting_for(row, bot), said);
+    }
+    let sent_back = row.round > 1 && row.queue.is_none_or(|q| q.position == 1);
+    let next = if sent_back { "This task will start first when you wake it." } else { "Active runs can finish." };
+    match row.queue {
+        Some(q) => (format!("{} in {bot}’s queue", q.position), format!("{bot} is paused. {next}")),
+        None => (format!("{bot} is paused"), next.into()),
+    }
+}
+
+/// What failed and why, without the why where it says both already.
+pub(crate) fn failure(said: &str, why: &str) -> (String, Option<String>) {
+    match why.trim() {
+        "" => (said.into(), None),
+        whole if whole.starts_with("Couldn’t ") || whole.starts_with("Couldn't ") => (whole.into(), None),
+        why => (said.into(), Some(why.into())),
+    }
+}
+
+/// Why the task needs its owner when no question does, or how it closed.
+pub(crate) fn reason(row: &WorkRow) -> String {
+    let text = row.reason_text.as_str();
+    match row.reason.as_str() {
+        "failed" => join("Failed", text),
+        "start_failed" => join("Couldn’t start twice", text),
+        "not_handed_in" => "Stopped without handing in".into(),
+        "stopped" => "You stopped it".into(),
+        "branch_gone" => "Can’t continue · Missing branch".into(),
+        "branch_elsewhere" => "Can’t continue · Branch in use".into(),
+        "reopened" => "Reopened".into(),
+        "owner" => "Closed by you".into(),
+        "nothing" => join("Nothing to review", text),
+        "before" => join("From before tasks", text),
+        "replaced" => "Replaced by the next run".into(),
+        other => join(other, text),
+    }
+}
+
+fn code(text: &str) -> String {
+    if text.contains('`') { format!("`` {text} ``") } else { format!("`{text}`") }
+}
+
+/// The reason in full, as markdown. A blocked branch's `reason_text` is only its folder, or its name when it is gone.
+pub(crate) fn reason_said(row: &WorkRow) -> String {
+    let (text, branch) = (row.reason_text.as_str(), row.reason_branch.as_str());
+    match row.reason.as_str() {
+        "stopped" | "reopened" | "not_handed_in" => String::new(),
+        "branch_gone" => format!("Branch {} is gone.", code(if branch.is_empty() { text } else { branch })),
+        "branch_elsewhere" if branch.is_empty() => format!("The branch is checked out in {}.", code(text)),
+        "branch_elsewhere" => format!("Branch {} is checked out in {}.", code(branch), code(text)),
+        _ => text.into(),
+    }
+}
+
+/// A row's third line, where it can change what to open next: its question, reason or latest step. Else empty.
+pub(crate) fn preview(row: &WorkRow, bot: &str) -> String {
+    let said = match row.state.as_str() {
+        "planned" => waiting_for(row, bot),
+        "needs" if matches!(row.reason.as_str(), "question" | "permission") => row.preview.clone(),
+        "review" | "approved" => String::new(),
+        "closed" if row.reason == "owner" => String::new(),
+        "needs" | "closed" => reason(row),
+        "working" => match row.reason.as_str() {
+            "handing_in" => "Handing in".into(),
+            "reminded" => format!("{bot} hasn’t handed in yet"),
+            _ => row.preview.clone(),
+        },
+        _ => row.preview.clone(),
+    };
+    plain(&said)
+}
+
+/// Whether the row has a third line, known before it is laid out.
+pub(crate) fn tall(row: &WorkRow) -> bool {
+    row.copy || !preview(row, "").is_empty()
+}
+
+/// One line of a summary without its Markdown marks.
+fn plain(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ").replace("**", "").replace('`', "")
+}
+
+/// Who asked for the task: "You", the bot, or what fired.
+pub(crate) fn requester(row: &WorkRow, bot: &str) -> String {
+    match row.origin.as_str() {
+        "owner" => "You".into(),
+        "schedule" => join("Schedule", &row.origin_name),
+        "webhook" => join("Webhook", &row.origin_name),
+        "suggestion" => format!("Suggested by {bot}"),
+        "bot" if row.origin_name.is_empty() => bot.into(),
+        "bot" => row.origin_name.clone(),
+        other => join(other, &row.origin_name),
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Line {
-    Heading(TaskGroup),
+    Heading(String),
     Row(usize),
 }
 
-/// The list's lines: each group with rows under its heading, in the groups' order, keeping the rows' own order inside
-/// a group. Empty groups are left out.
-pub(crate) fn lines(groups: &[TaskGroup]) -> Vec<Line> {
+/// The list's lines: each state's heading over its rows, in the order pocketd sent them.
+pub(crate) fn lines(rows: &[WorkRow]) -> Vec<Line> {
     let mut out = Vec::new();
-    for g in TaskGroup::ORDER {
-        let mut rows = groups.iter().enumerate().filter(|(_, r)| **r == g).map(|(i, _)| Line::Row(i)).peekable();
-        if rows.peek().is_some() {
-            out.push(Line::Heading(g));
-            out.extend(rows);
+    for (i, r) in rows.iter().enumerate() {
+        if i == 0 || rows[i - 1].state != r.state {
+            out.push(Line::Heading(r.state.clone()));
         }
+        out.push(Line::Row(i));
     }
     out
 }
 
-/// The tasks before and after `selected`, in the order the list shows them.
-pub(crate) fn neighbours<'a>(shown: &[&'a str], selected: &str) -> (Option<&'a str>, Option<&'a str>) {
-    let Some(i) = shown.iter().position(|t| *t == selected) else { return (None, None) };
-    (i.checked_sub(1).map(|j| shown[j]), shown.get(i + 1).copied())
+/// What names a line whatever its place, to tell which moved; a row also by its height, to measure it again.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum LineId {
+    Heading(String),
+    Row(TaskKey, bool),
 }
 
-/// The task to show once the list changed from `before` to `now`. The selection stays unless it `left` the filter, as
-/// a decision moves a task out of Needs you, so a task opened from the Chat or on a later page keeps its place. One
-/// that left hands over to the row that took its place, else the first; none leaves the empty state.
-pub(crate) fn reselect(before: &[&str], now: &[&str], selected: Option<&str>, left: bool) -> Option<String> {
-    if let Some(s) = selected.filter(|s| now.contains(s) || !left) {
-        return Some(s.to_string());
+const HEADING: f32 = 32.;
+const SHORT: f32 = 54.;
+const TALL: f32 = 72.;
+
+impl LineId {
+    pub(crate) fn height(&self) -> f32 {
+        match self {
+            LineId::Heading(_) => HEADING,
+            LineId::Row(_, tall) => row_height(*tall),
+        }
     }
-    let at = selected.and_then(|s| before.iter().position(|t| *t == s));
-    let after = at.and_then(|i| before[i + 1..].iter().find(|t| now.contains(t)));
-    after.or(now.first()).map(|t| t.to_string())
-}
 
-/// The group a task's own record puts it in, for a task the loaded rows don't hold. pocketd's grouping decides the
-/// list; this mirrors its rules in their order.
-pub(crate) fn group_of(d: &Delegation, asking: bool) -> TaskGroup {
-    match d.status.as_str() {
-        "completed" => TaskGroup::Done,
-        "failed" => TaskGroup::Failed,
-        "cancelled" => TaskGroup::Stopped,
-        _ if asking || (d.status == "queued" && d.queued_for == "start") => TaskGroup::Needs,
-        "queued" => TaskGroup::Todo,
-        _ => TaskGroup::Working,
+    pub(crate) fn same(&self, other: &Self) -> bool {
+        match (self, other) {
+            (LineId::Row(a, _), LineId::Row(b, _)) => a == b,
+            _ => self == other,
+        }
     }
 }
 
-/// Below this width the list and the detail take turns, with Back between them.
+pub(crate) fn row_height(tall: bool) -> f32 {
+    if tall { TALL } else { SHORT }
+}
+
+/// How far below the view's top line `ix` starts, with the list scrolled to `top`: a line and how much of it is above.
+pub(crate) fn place(lines: &[LineId], top: (usize, f32), ix: usize) -> f32 {
+    let sum = |r: Range<usize>| lines.get(r).unwrap_or_default().iter().map(LineId::height).sum::<f32>();
+    if ix >= top.0 { sum(top.0..ix) - top.1 } else { -sum(ix..top.0) - top.1 }
+}
+
+/// Where the view starts so that line `ix` is in it, and its heading when it is the first under one; none when they
+/// are. The list knows only the heights it has drawn, so it can't tell for a line that just came.
+pub(crate) fn shown_from(lines: &[LineId], top: (usize, f32), view: f32, ix: usize) -> Option<(usize, f32)> {
+    let head = if ix > 0 && matches!(lines[ix - 1], LineId::Heading(_)) { ix - 1 } else { ix };
+    if view <= 0. || place(lines, top, head) < 0. {
+        return Some((head, 0.));
+    }
+    let below = place(lines, top, ix) + lines[ix].height() - view;
+    if below <= 0. {
+        return None;
+    }
+    let (mut from, mut offset) = (top.0, top.1 + below);
+    while offset >= lines[from].height() {
+        offset -= lines[from].height();
+        from += 1;
+    }
+    Some((from, offset))
+}
+
+/// The lines that stand anywhere in the `h` below `y`.
+pub(crate) fn within(lines: &[LineId], top: (usize, f32), y: f32, h: f32) -> Range<usize> {
+    let mut at = place(lines, top, 0);
+    let (mut from, mut to) = (lines.len(), lines.len());
+    for (i, line) in lines.iter().enumerate() {
+        if at >= y + h {
+            to = i;
+            break;
+        }
+        at += line.height();
+        if at > y {
+            from = from.min(i);
+        }
+    }
+    from.min(to)..to
+}
+
+pub(crate) fn line_ids(lines: &[Line], rows: &[WorkRow]) -> Vec<LineId> {
+    let id = |l: &Line| match l {
+        Line::Heading(state) => LineId::Heading(state.clone()),
+        Line::Row(i) => LineId::Row(rows[*i].key(), tall(&rows[*i])),
+    };
+    lines.iter().map(id).collect()
+}
+
+/// The one run of `old` that `new` replaces, and how many take its place; none when they are the same.
+pub(crate) fn splice<T: PartialEq>(old: &[T], new: &[T]) -> Option<(Range<usize>, usize)> {
+    let head = old.iter().zip(new).take_while(|(a, b)| a == b).count();
+    let tail = old[head..].iter().rev().zip(new[head..].iter().rev()).take_while(|(a, b)| a == b).count();
+    let (gone, came) = (head..old.len() - tail, new.len() - tail - head);
+    (!gone.is_empty() || came > 0).then_some((gone, came))
+}
+
+/// Where the line at the top of the view went, or the first under it that is still there.
+pub(crate) fn kept<T>(old: &[T], new: &[T], top: usize, same: impl Fn(&T, &T) -> bool) -> Option<(usize, bool)> {
+    old[top..].iter().enumerate().find_map(|(n, was)| Some((new.iter().position(|is| same(was, is))?, n == 0)))
+}
+
+pub(crate) fn changed_state(before: &[WorkRow], now: &[WorkRow], key: &TaskKey) -> bool {
+    let state = |rows: &[WorkRow]| rows.iter().find(|r| r.key() == *key).map(|r| r.state.clone());
+    state(before) != state(now)
+}
+
+/// Past this many at once the list changes without motion.
+const MOVES: usize = 3;
+
+/// The tasks that came to a group, and the place of the one that left its own.
+pub(crate) fn moved(before: &[WorkRow], now: &[WorkRow]) -> (Vec<TaskKey>, Option<usize>) {
+    let stays = |r: &WorkRow, there: &[WorkRow]| there.iter().any(|o| (&o.bot_id, &o.task_id, &o.state) == (&r.bot_id, &r.task_id, &r.state));
+    let came: Vec<TaskKey> = now.iter().filter(|r| !stays(r, before)).map(WorkRow::key).take(MOVES + 1).collect();
+    let left: Vec<usize> = (0..before.len()).filter(|i| !stays(&before[*i], now)).take(2).collect();
+    if came.len() > MOVES {
+        return (Vec::new(), None);
+    }
+    (came, if let [one] = left[..] { Some(one) } else { None })
+}
+
+/// Where the one Back arrow of what is on screen goes, and Escape with it.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(crate) enum Way {
+    Queue,
+    Bot,
+}
+
+/// How the owner came to what is on screen: `from_bot` when a bot's page led here, `direct` when it led straight to the
+/// task, `reading` when a narrow page shows the task and not the queue.
+#[derive(Clone, Copy)]
+pub(crate) struct Came {
+    pub from_bot: bool,
+    pub direct: bool,
+    pub narrow: bool,
+    pub reading: bool,
+}
+
+pub(crate) fn way_back(came: Came) -> Option<Way> {
+    let to_bot = came.from_bot.then_some(Way::Bot);
+    if came.narrow && came.reading && !(came.from_bot && came.direct) { Some(Way::Queue) } else { to_bot }
+}
+
+/// Below this width the list and the task take turns, with Back between them.
 pub(crate) const NARROW: f32 = 700.;
 
-/// The list's width beside the detail, in a page `width` wide.
+/// The list's width beside the task, in a page `width` wide.
 pub(crate) fn list_width(width: f32) -> f32 {
     match width {
         w if w <= 880. => 270.,
@@ -113,106 +357,386 @@ pub(crate) fn list_width(width: f32) -> f32 {
     }
 }
 
-/// The detail's padding at that page width, across then down.
-pub(crate) fn detail_padding(width: f32) -> (f32, f32) {
+/// The paper's side inset at that page width.
+pub(crate) fn inset(width: f32) -> f32 {
     match width {
-        w if w <= 880. => (14., 12.),
-        w if w <= 1030. => (18., 14.),
-        _ => (24., 16.),
+        w if w <= 880. => 14.,
+        w if w <= 1030. => 18.,
+        _ => 24.,
     }
 }
 
-/// "3 of 5" for a task's checklist; none when only tool activity is known, so no total is made up.
-pub(crate) fn progress(steps: &[WorkStep]) -> Option<String> {
-    (!steps.is_empty()).then(|| format!("{} of {}", steps.iter().filter(|s| s.state == "done").count(), steps.len()))
+pub(crate) fn title_size(width: f32) -> f32 {
+    (width * 0.02).clamp(22., 26.)
 }
 
-/// Whether an event shows its detail: as the owner set it, else the newest event and any decision still open.
-pub(crate) fn event_open(set: Option<bool>, index: usize, pending: bool) -> bool {
-    set.unwrap_or(index == 0 || pending)
+/// The rounds to pick from, newest first: each one's number, who handed it in and when. A round still open says how it
+/// stands instead.
+pub(crate) fn round_picks(row: &WorkRow, rounds: &[WorkRound]) -> Vec<(u32, String, String)> {
+    let mut picks: Vec<_> = rounds.iter().map(|r| (r.round, r.by.clone(), super::page::clock(r.at))).collect();
+    picks.sort_by_key(|p| std::cmp::Reverse(p.0));
+    if picks.first().is_none_or(|p| p.0 < row.round) {
+        picks.insert(0, (row.round, String::new(), word(&row.state).to_string()));
+    }
+    picks
+}
+
+/// The first task waiting on its owner whose computer can be reached.
+pub(crate) fn first_waiting(rows: &[WorkRow]) -> Option<TaskKey> {
+    rows.iter().find(|r| waits(r) && !r.copy).map(WorkRow::key)
+}
+
+/// The waiting tasks in the order the owner would take them after `open`: down the list, wrapping once.
+pub(crate) fn queue_after(rows: &[WorkRow], open: &TaskKey) -> Vec<TaskKey> {
+    let at = rows.iter().position(|r| r.key() == *open).map_or(0, |i| i + 1);
+    rows[at..].iter().chain(&rows[..at]).filter(|r| waits(r) && !r.copy && r.key() != *open).map(WorkRow::key).collect()
+}
+
+/// The task to show once `done` is decided: the first of `saved` still waiting, else the first waiting now.
+pub(crate) fn advance(saved: &[TaskKey], rows: &[WorkRow], done: &TaskKey) -> Option<TaskKey> {
+    let open = |k: &TaskKey| k != done && rows.iter().any(|r| r.key() == *k && waits(r) && !r.copy);
+    saved.iter().find(|k| open(k)).cloned().or_else(|| rows.iter().map(WorkRow::key).find(open))
+}
+
+/// The row before or after `open`, with no wrap; the first when none is open.
+pub(crate) fn beside(rows: &[WorkRow], open: Option<&TaskKey>, forward: bool) -> Option<TaskKey> {
+    let at = open.and_then(|k| rows.iter().position(|r| r.key() == *k));
+    let to = match at {
+        Some(i) if forward => i + 1,
+        Some(i) => i.checked_sub(1)?,
+        None => 0,
+    };
+    rows.get(to).map(WorkRow::key)
+}
+
+/// Whether the row of `key` covers some of the `h` below `y`, where it stood before.
+pub(crate) fn still_there(lines: &[LineId], top: (usize, f32), key: &TaskKey, y: f32, h: f32) -> bool {
+    let at = lines.iter().position(|l| matches!(l, LineId::Row(k, _) if k == key));
+    at.is_some_and(|at| within(lines, top, y, h).contains(&at))
+}
+
+/// What a planned task steps in front of to move one place in its bot's queue; "" is behind the last. `None` where it
+/// can't move, or its neighbour isn't known here.
+pub(crate) fn step_before<'a>(row: &WorkRow, known: impl Iterator<Item = &'a WorkRow>, up: bool) -> Option<String> {
+    let q = row.queue?;
+    let at = if up { q.position.checked_sub(1)? } else { q.position + 2 };
+    if at == 0 || (!up && q.position >= q.of) {
+        return None;
+    }
+    if at > q.of {
+        return Some(String::new());
+    }
+    let mut mates = known.filter(|r| r.bot_id == row.bot_id && r.state == "planned");
+    mates.find(|r| r.queue.is_some_and(|q| q.position == at)).map(|r| r.task_id.clone())
+}
+
+pub(crate) fn worked(ms: u64) -> String {
+    match ms / 1000 {
+        s if s < 60 => format!("{s}s"),
+        s if s < 3600 => format!("{}m", s / 60),
+        s => format!("{}h {}m", s / 3600, s % 3600 / 60),
+    }
+}
+
+fn tokens(usage: &Usage) -> String {
+    format!("{} tokens", crate::terminal_view::context::thousands(usage.input_tokens + usage.output_tokens))
+}
+
+/// "5m · 9,000 tokens", without a time nobody counted. pocketd's time already holds the turn still running.
+pub(crate) fn run_facts(run: &WorkRun) -> String {
+    let time = if run.worked_ms > 0 { worked(run.worked_ms) } else { String::new() };
+    join(&time, &run.usage.as_ref().map_or_else(|| "Tokens not reported".into(), tokens))
+}
+
+/// "1h 3m worked · 123,700 tokens · 2 of 3 runs reported".
+pub(crate) fn totals(t: &WorkTotals) -> String {
+    let used = match &t.usage {
+        None => "Tokens not reported".into(),
+        Some(u) if t.reported < t.runs => format!("{} · {} of {} runs reported", tokens(u), t.reported, t.runs),
+        Some(u) => tokens(u),
+    };
+    join(&if t.worked_ms > 0 { format!("{} worked", worked(t.worked_ms)) } else { String::new() }, &used)
+}
+
+pub(crate) fn size(bytes: u64) -> String {
+    match bytes {
+        b if b < 1024 => format!("{b} B"),
+        b if b < 1024 * 1024 => format!("{:.0} KB", b as f64 / 1024.),
+        b => format!("{:.1} MB", b as f64 / (1024. * 1024.)),
+    }
+}
+
+/// `text` cut in the middle to `most` characters, so a path keeps its file name.
+pub(crate) fn middle(text: &str, most: usize) -> String {
+    let n = text.chars().count();
+    if n <= most {
+        return text.into();
+    }
+    let tail = (most - 1) * 2 / 3;
+    let head = most - 1 - tail;
+    text.chars().take(head).chain(['…']).chain(text.chars().skip(n - tail)).collect()
+}
+
+pub(crate) fn short(sha: &str) -> String {
+    sha.chars().take(7).collect()
 }
 
 #[cfg(test)]
-mod task_inbox {
+mod tests {
     use super::*;
+    use agents::bots::work::WorkQueue;
 
     #[test]
-    fn groups_show_in_the_inbox_order_and_empty_ones_are_left_out() {
-        use TaskGroup::*;
-        let rows = [Done, Needs, Done, Working];
-        assert_eq!(lines(&rows), [Line::Heading(Needs), Line::Row(1), Line::Heading(Working), Line::Row(3), Line::Heading(Done), Line::Row(0), Line::Row(2)]);
-        assert!(lines(&[]).is_empty());
+    fn a_round_with_no_hand_in_yet_leads_with_how_the_task_stands() {
+        let rounds = [1, 2].map(|round| WorkRound { round, by: "Mira".into(), at: 1_766_442_100_000, ..Default::default() });
+        let row = |round| WorkRow { round, state: "working".into(), ..Default::default() };
+        let picks = round_picks(&row(3), &rounds);
+        assert_eq!(picks.iter().map(|p| p.0).collect::<Vec<_>>(), [3, 2, 1]);
+        assert_eq!((picks[0].1.as_str(), picks[0].2.as_str(), picks[1].1.as_str()), ("", "Working", "Mira"));
+        assert_eq!(round_picks(&row(2), &rounds).len(), 2);
     }
 
     #[test]
-    fn to_do_working_needs_you_and_done_have_symbols_of_their_own() {
-        let icons: std::collections::HashSet<_> = TaskGroup::ORDER.map(icon).into();
-        assert_eq!(icons.len(), TaskGroup::ORDER.len());
+    fn a_failure_is_said_once() {
+        assert_eq!(failure("Couldn’t load this task.", "The database is busy."), ("Couldn’t load this task.".into(), Some("The database is busy.".into())));
+        let whole = "Couldn’t load this: the database is busy.";
+        assert_eq!(failure("Couldn’t load this task.", whole), (whole.into(), None));
+    }
+
+    fn row(task: &str, state: &str) -> WorkRow {
+        WorkRow { bot_id: "b".into(), task_id: task.into(), state: state.into(), ..Default::default() }
+    }
+
+    fn key(task: &str) -> TaskKey {
+        TaskKey::new("b", task)
     }
 
     #[test]
-    fn previous_and_next_stop_at_the_ends_of_the_list() {
-        let shown = ["a", "b", "c"];
-        assert_eq!(neighbours(&shown, "a"), (None, Some("b")));
-        assert_eq!(neighbours(&shown, "b"), (Some("a"), Some("c")));
-        assert_eq!(neighbours(&shown, "c"), (Some("b"), None));
-        assert_eq!(neighbours(&shown, "gone"), (None, None));
+    fn each_state_heads_its_rows_once() {
+        let rows = [row("1", "needs"), row("2", "needs"), row("3", "closed")];
+        assert_eq!(lines(&rows), [Line::Heading("needs".into()), Line::Row(0), Line::Row(1), Line::Heading("closed".into()), Line::Row(2)]);
     }
 
     #[test]
-    fn a_decision_keeps_the_task_selected_in_all_tasks() {
-        assert_eq!(reselect(&["a", "b", "c"], &["b", "c", "a"], Some("a"), false).as_deref(), Some("a"));
+    fn a_state_this_app_does_not_know_reads_as_sent() {
+        assert_eq!((word("snoozed"), look("snoozed").icon), ("snoozed", "task-todo"));
     }
 
     #[test]
-    fn a_task_leaving_a_filtered_list_hands_selection_to_the_next_row() {
-        assert_eq!(reselect(&["a", "b", "c"], &["a", "c"], Some("b"), true).as_deref(), Some("c"));
-        assert_eq!(reselect(&["a", "b"], &["a"], Some("b"), true).as_deref(), Some("a"), "the last row falls back to the first");
-        assert_eq!(reselect(&["a"], &[], Some("a"), true), None, "an emptied filter shows its empty state");
-        assert_eq!(reselect(&[], &["x"], None, false).as_deref(), Some("x"));
+    fn only_the_lines_that_changed_are_spliced() {
+        assert_eq!(splice(&[1, 2, 3, 4], &[1, 9, 4]), Some((1..3, 1)));
+        assert_eq!(splice(&[1, 2], &[1, 2]), None);
+        assert_eq!(splice(&[1, 2], &[0, 1, 2]), Some((0..0, 1)));
+        assert_eq!(splice(&[1, 1], &[1]), Some((1..2, 0)));
     }
 
     #[test]
-    fn a_task_beyond_the_first_page_or_opened_from_the_chat_stays_selected_as_the_list_reloads() {
-        assert_eq!(reselect(&["a", "b", "older"], &["a", "b"], Some("older"), false).as_deref(), Some("older"));
-        assert_eq!(reselect(&[], &["a"], Some("deep"), false).as_deref(), Some("deep"));
+    fn approving_goes_on_down_the_list_before_a_new_arrival_above() {
+        let before = [row("a", "review"), row("b", "review"), row("c", "review")];
+        let saved = queue_after(&before, &key("a"));
+        assert_eq!(saved, [key("b"), key("c")]);
+        let now = [row("d", "review"), row("c", "review"), row("a", "approved")];
+        assert_eq!(advance(&saved, &now, &key("a")), Some(key("c")));
+        let left = [row("d", "review"), row("c", "approved")];
+        assert_eq!(advance(&queue_after(&now, &key("c")), &left, &key("c")), Some(key("d")));
     }
 
     #[test]
-    fn a_tasks_own_record_groups_it_as_pocketd_does() {
-        let d = |status: &str, queued_for: &str| Delegation { status: status.into(), queued_for: queued_for.into(), ..Default::default() };
-        assert_eq!(group_of(&d("completed", ""), false), TaskGroup::Done);
-        assert_eq!(group_of(&d("failed", ""), true), TaskGroup::Failed);
-        assert_eq!(group_of(&d("cancelled", ""), false), TaskGroup::Stopped);
-        assert_eq!(group_of(&d("queued", "start"), false), TaskGroup::Needs);
-        assert_eq!(group_of(&d("queued", "slot"), false), TaskGroup::Todo);
-        assert_eq!(group_of(&d("working", ""), true), TaskGroup::Needs);
-        assert_eq!(group_of(&d("starting", ""), false), TaskGroup::Working);
+    fn the_queue_wraps_once_and_skips_what_an_offline_computer_last_said() {
+        let rows = [row("a", "needs"), row("b", "review"), WorkRow { copy: true, ..row("c", "review") }, row("d", "working")];
+        assert_eq!(queue_after(&rows, &key("b")), [key("a")]);
+        assert_eq!(advance(&[key("c")], &rows[2..], &key("b")), None);
     }
 
     #[test]
-    fn the_list_narrows_with_the_page_before_it_takes_turns_with_the_detail() {
-        assert_eq!(list_width(1400.), 376.);
-        assert_eq!(list_width(1100.), 319.);
-        assert_eq!(list_width(1000.), 290.);
-        assert_eq!(list_width(800.), 270.);
-        assert_eq!(detail_padding(1200.), (24., 16.));
-        assert_eq!(detail_padding(800.), (14., 12.));
+    fn only_a_few_rows_changing_groups_move() {
+        let before = [row("a", "review"), row("b", "review")];
+        assert_eq!(moved(&before, &[row("b", "review"), row("a", "approved")]), (vec![key("a")], Some(0)));
+        assert_eq!(moved(&before, &[row("c", "needs"), row("a", "review"), row("b", "review")]), (vec![key("c")], None));
+        let many: Vec<WorkRow> = (0..5).map(|i| row(&i.to_string(), "closed")).collect();
+        assert_eq!(moved(&before, &many), (Vec::new(), None));
     }
 
     #[test]
-    fn progress_counts_finished_steps_and_says_nothing_without_a_checklist() {
-        let s = |t: &str, st: &str| WorkStep { text: t.into(), state: st.into() };
-        assert_eq!(progress(&[s("a", "done"), s("b", "cur"), s("c", "todo")]).as_deref(), Some("1 of 3"));
-        assert_eq!(progress(&[]), None);
+    fn stepping_stops_at_either_end() {
+        let rows = [row("a", "needs"), row("b", "review")];
+        assert_eq!(beside(&rows, Some(&key("a")), true), Some(key("b")));
+        assert_eq!(beside(&rows, Some(&key("a")), false), None);
+        assert_eq!(beside(&rows, Some(&key("b")), true), None);
+        assert_eq!(beside(&rows, None, true), Some(key("a")));
     }
 
     #[test]
-    fn the_newest_event_and_open_decisions_start_expanded_until_the_owner_folds_them() {
-        assert!(event_open(None, 0, false));
-        assert!(event_open(None, 4, true));
-        assert!(!event_open(None, 2, false));
-        assert!(!event_open(Some(false), 0, true));
-        assert!(event_open(Some(true), 3, false));
+    fn a_planned_task_moves_one_place_and_stops_at_the_ends() {
+        let at = |task: &str, position| WorkRow { queue: Some(WorkQueue { position, of: 3 }), ..row(task, "planned") };
+        let rows = [at("c", 3), at("a", 1), at("b", 2)];
+        let step = |i: usize, up| step_before(&rows[i], rows.iter(), up);
+        assert_eq!((step(0, true), step(0, false)), (Some("b".into()), None));
+        assert_eq!((step(1, true), step(1, false)), (None, Some("c".into())));
+        assert_eq!(step(2, false), Some(String::new()));
+        assert_eq!(step_before(&rows[1], rows[1..2].iter(), false), None);
+    }
+
+    #[test]
+    fn send_backs_key_works_from_the_line_a_note_was_put_on() {
+        assert!(hears("s", false, On::Gutter));
+        assert!(!hears("s", true, On::Gutter), "modified");
+        assert!(acts_once("s"), "held");
+        assert!(!hears("s", false, On::Other), "a letter while a note is typed");
+        for key in ["a", "c", "j", "k", "down", "up", "enter", "/"] {
+            assert!(!hears(key, false, On::Gutter), "{key}");
+            assert!(hears(key, false, On::Page), "{key}");
+        }
+    }
+
+    #[test]
+    fn a_paused_bots_task_keeps_its_place() {
+        let task = |round, place: Option<u32>| WorkRow {
+            reason: "paused".into(),
+            round,
+            queue: place.map(|position| WorkQueue { position, of: 2 }),
+            ..row("a", "planned")
+        };
+        let said = |t: &WorkRow| planned(t, "Sage", true);
+        let is = |head: &str, body: &str| (head.to_string(), body.to_string());
+        assert_eq!(said(&task(1, Some(2))), is("2 in Sage’s queue", "Sage is paused. Active runs can finish."));
+        assert_eq!(said(&task(1, None)), is("Sage is paused", "Active runs can finish."));
+        assert_eq!(said(&task(2, Some(1))), is("1 in Sage’s queue", "Sage is paused. This task will start first when you wake it."));
+        assert_eq!(said(&task(2, Some(2))), is("2 in Sage’s queue", "Sage is paused. Active runs can finish."));
+        assert_eq!(preview(&task(1, Some(2)), "Sage"), "2 in Sage’s queue");
+        assert_eq!(preview(&task(1, None), "Sage"), "Sage is paused");
+    }
+
+    #[test]
+    fn a_row_that_covers_some_of_its_old_place_is_still_there() {
+        let row = |id: &str, tall| LineId::Row(TaskKey::new("b", id), tall);
+        // Its row, 72 high, is from 54 to 126 below the top of the list.
+        let lines = [row("a", false), row("sent", true), row("c", false)];
+        let was = |y, h| still_there(&lines, (0, 0.), &TaskKey::new("b", "sent"), y, h);
+        assert!(was(54., 72.) && was(54., 54.) && was(1., 54.) && was(125., 54.));
+        assert!(!was(0., 54.) && !was(126., 54.), "touching");
+        assert!(!was(180., 54.), "apart");
+        assert!(still_there(&lines, (0, 40.), &TaskKey::new("b", "sent"), 14., 54.), "scrolled");
+        assert!(!still_there(&lines, (0, 0.), &TaskKey::new("b", "gone"), 54., 54.));
+    }
+
+    #[test]
+    fn a_row_says_why_it_waits() {
+        let planned = WorkRow { reason: "queued".into(), queue: Some(WorkQueue { position: 2, of: 3 }), ..row("a", "planned") };
+        assert_eq!(preview(&planned, "Atlas"), "2 in Atlas’s queue");
+        let failed = WorkRow { reason: "failed".into(), reason_text: "exit 1".into(), ..row("a", "needs") };
+        assert_eq!(preview(&failed, "Atlas"), "Failed · exit 1");
+        let unknown = WorkRow { reason: "asleep".into(), ..row("a", "needs") };
+        assert_eq!(preview(&unknown, "Atlas"), "asleep");
+        let asked = WorkRow { reason: "question".into(), preview: "Use **`cart`**\nnow?".into(), ..row("a", "needs") };
+        assert_eq!(preview(&asked, "Atlas"), "Use cart now?");
+    }
+
+    #[test]
+    fn a_row_is_tall_only_when_its_third_line_can_change_what_to_open() {
+        let said = |state: &str, reason: &str| WorkRow { reason: reason.into(), preview: "Moved the totals".into(), ..row("a", state) };
+        let tall = |r: WorkRow| tall(&r);
+        assert_eq!([said("review", ""), said("approved", ""), said("closed", "owner")].map(tall), [false; 3]);
+        assert_eq!(
+            [said("needs", "question"), said("needs", "failed"), said("working", ""), said("planned", "start"), said("closed", "nothing")].map(tall),
+            [true; 5]
+        );
+        assert!(!tall(row("a", "working")) && tall(WorkRow { copy: true, ..said("review", "") }));
+    }
+
+    #[test]
+    fn what_takes_the_place_of_a_row_that_left_is_found_across_heights_and_headings() {
+        let ids = |rows: &[WorkRow]| line_ids(&lines(rows), rows);
+        let was = ids(&[row("a", "review"), row("b", "review"), row("c", "approved")]);
+        assert_eq!((place(&was, (0, 0.), 2), place(&was, (2, 10.), 2), place(&was, (2, 10.), 0)), (86., -10., -96.));
+        let now = ids(&[row("a", "review"), row("c", "approved")]);
+        assert_eq!(within(&now, (0, 0.), 86., 54.), 2..4);
+        assert_eq!(within(&now, (0, 0.), 500., 54.), 4..4);
+    }
+
+    #[test]
+    fn the_view_does_not_follow_a_task_to_its_new_state() {
+        let ids = |rows: &[WorkRow]| line_ids(&lines(rows), rows);
+        let was = [row("a", "review"), row("b", "review"), row("c", "approved")];
+        let now = [row("b", "review"), row("a", "approved"), row("c", "approved")];
+        let stays = |was_id: &LineId, is: &LineId| was_id.same(is) && !matches!(was_id, LineId::Row(k, _) if changed_state(&was, &now, k));
+        assert_eq!(kept(&ids(&was), &ids(&now), 1, stays), Some((1, false)));
+    }
+
+    #[test]
+    fn a_row_brought_into_view_moves_the_list_no_further_than_it_must() {
+        let rows = [row("a", "needs"), row("b", "needs"), row("c", "review"), row("d", "review")];
+        let ids = line_ids(&lines(&rows), &rows);
+        let tops: Vec<f32> = (0..ids.len()).map(|i| place(&ids, (0, 0.), i)).collect();
+        let end = |i: usize| tops[i] + ids[i].height();
+        assert_eq!(shown_from(&ids, (0, 0.), end(4), 4), None);
+        assert_eq!(shown_from(&ids, (0, 0.), end(4) - 10., 4), Some((0, 10.)));
+        // The first of its group, above the view or in a list not drawn yet, comes with its heading.
+        assert_eq!(shown_from(&ids, (4, 0.), 100., 4), Some((3, 0.)));
+        assert_eq!(shown_from(&ids, (0, 0.), 0., 4), Some((3, 0.)));
+        assert_eq!(shown_from(&ids, (5, 0.), 300., 2), Some((2, 0.)));
+    }
+
+    #[test]
+    fn the_way_back_is_the_way_the_owner_came() {
+        let back = |from_bot, direct, narrow, reading| way_back(Came { from_bot, direct, narrow, reading });
+        // Straight from a card, Manage or a new task.
+        assert_eq!(back(true, true, true, true), Some(Way::Bot));
+        assert_eq!(back(true, true, false, true), Some(Way::Bot));
+        // Through the bot's queue: the task goes to the queue, the queue to the bot.
+        assert_eq!(back(true, false, true, true), Some(Way::Queue));
+        assert_eq!(back(true, false, true, false), Some(Way::Bot));
+        assert_eq!(back(true, false, false, true), Some(Way::Bot));
+        // From the rail or a notification, or from a bot that is gone.
+        assert_eq!(back(false, false, true, true), Some(Way::Queue));
+        assert_eq!(back(false, true, true, true), Some(Way::Queue));
+        assert_eq!(back(false, false, true, false), None);
+        assert_eq!(back(false, false, false, true), None);
+    }
+
+    #[test]
+    fn a_blocked_task_names_its_branch_and_folder() {
+        let blocked = |reason: &str, text: &str, branch: &str| {
+            reason_said(&WorkRow { reason: reason.into(), reason_text: text.into(), reason_branch: branch.into(), ..row("a", "needs") })
+        };
+        assert_eq!(blocked("branch_elsewhere", "/work/store", "fix/tax"), "Branch `fix/tax` is checked out in `/work/store`.");
+        assert_eq!(blocked("branch_gone", "fix/tax", "fix/tax"), "Branch `fix/tax` is gone.");
+        assert_eq!(blocked("branch_gone", "fix/tax", ""), "Branch `fix/tax` is gone.");
+        assert_eq!(blocked("failed", "exit 1", ""), "exit 1");
+    }
+
+    #[test]
+    fn a_row_that_grows_is_measured_again_and_the_one_at_the_top_stays_there() {
+        let ids = |rows: &[WorkRow]| line_ids(&lines(rows), rows);
+        let step = |task: &str| WorkRow { preview: "Running the tests".into(), ..row(task, "working") };
+        let before = ids(&[row("a", "working"), row("b", "working"), row("c", "working"), row("d", "working")]);
+        let now = ids(&[step("a"), row("b", "working"), step("c"), row("d", "working")]);
+        assert_eq!(splice(&before, &now), Some((1..4, 3)));
+        assert_eq!(kept(&before, &now, 2, LineId::same), Some((2, true)));
+        let without = ids(&[step("a"), step("c"), row("d", "working")]);
+        assert_eq!(kept(&before, &without, 2, LineId::same), Some((2, false)));
+        assert_eq!(kept(&before, &[], 2, LineId::same), None);
+    }
+
+    #[test]
+    fn a_total_says_which_runs_reported_and_never_counts_a_missing_one_as_zero() {
+        let usage = Usage { input_tokens: 1_200, output_tokens: 300, cache_read_tokens: 9_000 };
+        let t = WorkTotals { worked_ms: 3_780_000, usage: Some(usage), reported: 2, runs: 3 };
+        assert_eq!(totals(&t), "1h 3m worked · 1,500 tokens · 2 of 3 runs reported");
+        assert_eq!(totals(&WorkTotals { runs: 1, ..Default::default() }), "Tokens not reported");
+        assert_eq!(run_facts(&WorkRun { worked_ms: 310_000, ..Default::default() }), "5m · Tokens not reported");
+        assert_eq!(run_facts(&WorkRun { started_at: 1, ..Default::default() }), "Tokens not reported");
+    }
+
+    #[test]
+    fn a_long_path_keeps_its_file_name() {
+        assert!(middle("packages/desktop/crates/pocket/src/bots.rs", 20).ends_with("src/bots.rs"));
+        assert_eq!(middle("src/a.rs", 20), "src/a.rs");
+    }
+
+    #[test]
+    fn the_list_and_inset_follow_the_page_width() {
+        assert_eq!([640., 880., 1000., 1100., 1600.].map(list_width), [270., 270., 290., 319., 376.]);
+        assert_eq!([880., 1030., 1200.].map(inset), [14., 18., 24.]);
     }
 }

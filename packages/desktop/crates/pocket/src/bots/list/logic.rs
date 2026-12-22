@@ -1,22 +1,118 @@
-//! The Bots sidebar over plain data: the main bot on top, the pinned strip, the bots that need the owner, the folders
-//! and the bots in each, in the order this desktop keeps, and each row's second line and mood.
+//! The roster over plain data: how each bot stands, the line under its name, and which bots and threads a search finds.
 
 use crate::bots::status::{self, Tone};
-use crate::status::Status;
-use agents::bots::{BotInfo, Group};
+use agents::bots::BotInfo;
+use agents::bots::work::WorkRow;
 use agents::{Permission, Summary};
-use store::prefs::Bots as Prefs;
-use ui::{Light, Mood};
+use std::collections::{HashMap, HashSet};
+use theme::{GOAL_TEXT, TEXT_2, Token, WAITING_TEXT, WORKING};
+use ui::Mood;
 
-/// The sidebar's bots by id: the main one on top, the pinned strip under it, those that need the owner, those in no
-/// folder, then each folder with its own. A pinned bot stays in its folder too; one that needs the owner leaves it.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub(crate) struct Arranged {
-    pub main: Option<String>,
-    pub pinned: Vec<String>,
-    pub needs: Vec<String>,
-    pub loose: Vec<String>,
-    pub folders: Vec<(Group, Vec<String>)>,
+/// How a bot stands, the most pressing first.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum Standing {
+    Needs,
+    Review,
+    Working,
+    Available,
+    Paused,
+    Offline,
+}
+
+impl Standing {
+    pub(crate) fn of(bot: &BotInfo, list: &[Summary], pending: &[Permission]) -> Self {
+        if !bot.host_error.is_empty() {
+            return Self::Offline;
+        }
+        match bot.attention.as_str() {
+            "needs" => return Self::Needs,
+            "review" => return Self::Review,
+            _ => {}
+        }
+        if bot.paused {
+            return Self::Paused;
+        }
+        if !bot.needs.is_empty() {
+            return Self::Needs;
+        }
+        match status::line(bot, list, pending, 0).tone {
+            Tone::Waiting => Self::Needs,
+            Tone::Working => Self::Working,
+            _ if bot.running > 0 => Self::Working,
+            _ => Self::Available,
+        }
+    }
+
+    pub(crate) fn word(self) -> &'static str {
+        match self {
+            Self::Needs => "Needs you",
+            Self::Review => "To review",
+            Self::Working => "Working",
+            Self::Available => "Available",
+            Self::Paused => "Paused",
+            Self::Offline => "Offline",
+        }
+    }
+
+    pub(crate) fn color(self) -> Token {
+        match self {
+            Self::Needs => WAITING_TEXT,
+            Self::Review => GOAL_TEXT,
+            Self::Working => WORKING,
+            _ => TEXT_2,
+        }
+    }
+
+    /// Whether its word carries a dot: something is happening or waits.
+    pub(crate) fn dotted(self) -> bool {
+        self <= Self::Working
+    }
+
+    pub(crate) fn mood(self) -> Mood {
+        match self {
+            Self::Needs => Mood::Pointing,
+            Self::Paused => Mood::Asleep,
+            _ => Mood::Idle,
+        }
+    }
+
+    fn state(self) -> Option<&'static str> {
+        match self {
+            Self::Needs => Some("needs"),
+            Self::Review => Some("review"),
+            Self::Working => Some("working"),
+            _ => None,
+        }
+    }
+}
+
+/// Every bot's tasks that wait or run, by bot, the ones that changed last first.
+pub(crate) fn by_bot<'a>(tasks: impl Iterator<Item = &'a WorkRow>) -> HashMap<&'a str, Vec<&'a WorkRow>> {
+    let mut out: HashMap<&str, Vec<&WorkRow>> = HashMap::new();
+    for t in tasks.filter(|t| matches!(t.state.as_str(), "needs" | "review" | "working")) {
+        out.entry(&t.bot_id).or_default().push(t);
+    }
+    out.values_mut().for_each(|t| t.sort_by_key(|t| (std::cmp::Reverse(t.state_at), t.task_id.clone())));
+    out
+}
+
+/// The line under a bot's name: the task it stands on, what it needs, what it is for, else its computer.
+pub(crate) fn line(bot: &BotInfo, standing: Standing, tasks: &[&WorkRow], machine: &str) -> String {
+    let task = standing.state().and_then(|s| tasks.iter().find(|t| t.state == s)).map(|t| t.title.as_str());
+    let needs = (standing == Standing::Needs).then_some(bot.needs.as_str());
+    let said = [task.unwrap_or_default(), needs.unwrap_or_default(), &bot.job].into_iter().find(|s| !s.trim().is_empty()).unwrap_or(machine);
+    said.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// The names more than one bot has, which then show their computers.
+pub(crate) fn shared_names(bots: &[BotInfo]) -> HashSet<String> {
+    let mut seen = HashSet::new();
+    bots.iter().filter(|b| !seen.insert(b.name.to_lowercase())).map(|b| b.name.to_lowercase()).collect()
+}
+
+pub(crate) fn finds(query: &str, texts: &[&str]) -> bool {
+    let query = query.trim().to_lowercase();
+    query.is_empty() || texts.iter().any(|t| t.to_lowercase().contains(&query))
 }
 
 /// The main bot: the one chosen if it still exists, else the oldest.
@@ -27,39 +123,6 @@ pub(crate) fn main_bot<'a>(bots: &'a [BotInfo], chosen: Option<&str>) -> Option<
 /// The bot whose Home chat runs in `terminal`: such a chat sits in the bot's own folder, in no project's worktree.
 pub(crate) fn home_of<'a>(bots: &'a [BotInfo], terminal: &str) -> Option<&'a BotInfo> {
     bots.iter().find(|b| !terminal.is_empty() && b.terminal_id == terminal)
-}
-
-/// `ids` in the order `order` lists them, then the rest by `key`.
-fn ordered<T, K: Ord>(mut items: Vec<T>, id: impl Fn(&T) -> &str, order: &[String], key: impl Fn(&T) -> K) -> Vec<T> {
-    items.sort_by_key(|t| (order.iter().position(|o| o == id(t)).unwrap_or(usize::MAX), key(t)));
-    items
-}
-
-pub(crate) fn arrange(bots: &[BotInfo], groups: &[Group], prefs: &Prefs, needs_you: impl Fn(&BotInfo) -> bool) -> Arranged {
-    let main = main_bot(bots, prefs.main.as_deref()).map(|b| b.id.clone());
-    let others: Vec<&BotInfo> = bots.iter().filter(|b| Some(&b.id) != main.as_ref()).collect();
-    let mut pinned: Vec<&BotInfo> = others.iter().copied().filter(|b| b.pinned).collect();
-    pinned.sort_by_key(|b| (b.pinned_at, b.id.clone()));
-    let pinned = pinned.into_iter().map(|b| b.id.clone()).collect();
-    let others = ordered(others, |b| &b.id, &prefs.order, |b| (b.created_at, b.id.clone()));
-    let (needs, rest): (Vec<&BotInfo>, Vec<&BotInfo>) = others.into_iter().partition(|b| needs_you(b));
-    let needs = needs.into_iter().map(|b| b.id.clone()).collect();
-    let folder_of = |b: &BotInfo| groups.iter().position(|g| g.members.contains(&b.id));
-    let loose = rest.iter().filter(|b| folder_of(b).is_none()).map(|b| b.id.clone()).collect();
-    let folders = ordered(groups.to_vec(), |g| &g.id, &prefs.folders, |g| (g.created_at, g.id.clone()))
-        .into_iter()
-        .map(|g| {
-            let ids = rest.iter().filter(|b| g.members.contains(&b.id)).map(|b| b.id.clone()).collect();
-            (g, ids)
-        })
-        .collect();
-    Arranged { main, pinned, needs, loose, folders }
-}
-
-/// Of the list's sections top to bottom, which holds an unread row and starts below the view's bottom edge: where the
-/// More unread pill scrolls to. `sections` are each section's top and whether it holds an unread row.
-pub(crate) fn unread_below(sections: &[(f32, bool)], bottom: f32) -> Option<usize> {
-    sections.iter().position(|&(top, unread)| unread && top >= bottom)
 }
 
 /// What a stop says it did, as its toast.
@@ -74,55 +137,6 @@ pub(crate) fn stopped(turns: u32, workers: u32, queued: u32) -> String {
     }
 }
 
-/// The name a new folder starts with: "New folder", numbered past the ones taken.
-pub(crate) fn free_folder_name(groups: &[Group]) -> String {
-    let taken = |n: &str| groups.iter().any(|g| g.name.eq_ignore_ascii_case(n));
-    (1..).map(|i| if i == 1 { "New folder".to_string() } else { format!("New folder {i}") }).find(|n| !taken(n)).unwrap_or_default()
-}
-
-/// A row's second line and the mascot's mood, from what the bot's sessions are doing.
-#[derive(Clone, Debug, PartialEq)]
-pub(crate) struct Said {
-    pub line: String,
-    pub mood: Mood,
-    pub needs_you: bool,
-    pub working: bool,
-}
-
-fn home<'a>(bot: &BotInfo, list: &'a [Summary]) -> Option<&'a Summary> {
-    list.iter().find(|a| !bot.terminal_id.is_empty() && a.terminal_id == bot.terminal_id)
-}
-
-fn first_line(text: &str) -> String {
-    text.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or_default().to_string()
-}
-
-fn after(word: &str, rest: &str) -> String {
-    if rest.is_empty() { word.to_string() } else { format!("{word} · {rest}") }
-}
-
-pub(crate) fn said(bot: &BotInfo, list: &[Summary], pending: &[Permission], now: i64) -> Said {
-    if !bot.paused && !bot.needs.is_empty() {
-        return Said { line: first_line(&bot.needs), mood: Mood::Pointing, needs_you: true, working: bot.running > 0 };
-    }
-    let l = status::line(bot, list, pending, now);
-    let own = status::sessions_of(bot, list);
-    let pick = |s: Status| own.iter().filter(|a| Status::of(a) == Some(s)).max_by_key(|a| a.updated_at).copied();
-    let what = |a: Option<&Summary>| a.map(|a| first_line(if a.activity.is_empty() { &a.title } else { &a.activity })).unwrap_or_default();
-    let last = home(bot, list).map(|h| first_line(&h.recap.said)).unwrap_or_default();
-    let (line, mood) = match l.tone {
-        Tone::Paused => ("Paused by you".to_string(), Mood::Asleep),
-        Tone::Waiting => (after("Needs you", &what(pick(Status::NeedsYou))), Mood::Pointing),
-        Tone::SettingUp => (l.word.clone(), if l.light == Light::Working { Mood::Thinking } else { Mood::Idle }),
-        Tone::Working => (after("Working", &what(pick(Status::Working))), Mood::Thinking),
-        Tone::Failed => (after("Failed", &own.iter().max_by_key(|a| a.updated_at).map(|a| first_line(&a.error)).unwrap_or_default()), Mood::Oops),
-        Tone::Quiet if !last.is_empty() => (last, Mood::Idle),
-        Tone::Quiet if bot.terminal_id.is_empty() => ("Say hi to get started".to_string(), Mood::Idle),
-        Tone::Quiet => (format!("{}{}", l.word, l.rest), Mood::Idle),
-    };
-    Said { line, mood, needs_you: l.tone == Tone::Waiting, working: l.light == Light::Working }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -131,12 +145,16 @@ mod tests {
         BotInfo { id: id.into(), name: id.into(), created_at, terminal_id: format!("t-{id}"), ..Default::default() }
     }
 
-    fn group(id: &str, members: &[&str], created_at: i64) -> Group {
-        Group { id: id.into(), name: id.into(), members: members.iter().map(|m| m.to_string()).collect(), created_at }
+    fn session(terminal: &str, status: &str) -> Summary {
+        Summary { id: "h".into(), terminal_id: terminal.into(), status: status.into(), attached: true, updated_at: 5, ..Default::default() }
+    }
+
+    fn task(id: &str, bot: &str, state: &str, state_at: i64) -> WorkRow {
+        WorkRow { task_id: id.into(), bot_id: bot.into(), title: format!("Task {id}"), state: state.into(), state_at, ..Default::default() }
     }
 
     #[test]
-    fn the_oldest_bot_is_pinned_on_top_unless_another_was_chosen() {
+    fn the_main_bot_is_the_oldest_unless_another_was_chosen() {
         let bots = [bot("scout", 2), bot("zoe", 1), bot("specs", 3)];
         assert_eq!(main_bot(&bots, None).map(|b| b.id.as_str()), Some("zoe"));
         assert_eq!(main_bot(&bots, Some("specs")).map(|b| b.id.as_str()), Some("specs"));
@@ -153,53 +171,51 @@ mod tests {
     }
 
     #[test]
-    fn bots_sit_in_their_folder_and_the_main_bot_in_none() {
-        let bots = [bot("zoe", 1), bot("scout", 2), bot("specs", 3), bot("quill", 4)];
-        let groups = [group("releases", &["quill"], 2), group("quality", &["specs", "scout", "zoe"], 1)];
-        let a = arrange(&bots, &groups, &Prefs::default(), |_| false);
-        assert_eq!(a.main.as_deref(), Some("zoe"));
-        assert!(a.loose.is_empty());
-        let folders: Vec<(&str, Vec<&str>)> = a.folders.iter().map(|(g, ids)| (g.id.as_str(), ids.iter().map(String::as_str).collect())).collect();
-        assert_eq!(folders, [("quality", vec!["scout", "specs"]), ("releases", vec!["quill"])]);
+    fn a_waiting_task_says_how_its_bot_stands_even_while_paused() {
+        let b = BotInfo { attention: "review".into(), paused: true, ..bot("mira", 1) };
+        assert_eq!(Standing::of(&b, &[session("t-mira", "working")], &[]), Standing::Review);
+        assert_eq!(Standing::of(&BotInfo { attention: String::new(), ..b }, &[], &[]), Standing::Paused);
     }
 
     #[test]
-    fn the_order_this_desktop_keeps_comes_first_and_the_rest_follow_oldest_first() {
-        let bots = [bot("zoe", 1), bot("a", 2), bot("b", 3), bot("c", 4)];
-        let groups = [group("g1", &[], 1), group("g2", &[], 2)];
-        let prefs = Prefs { order: vec!["c".into()], folders: vec!["g2".into()], ..Default::default() };
-        let a = arrange(&bots, &groups, &prefs, |_| false);
-        assert_eq!(a.loose, ["c", "a", "b"]);
-        assert_eq!(a.folders.iter().map(|(g, _)| g.id.as_str()).collect::<Vec<_>>(), ["g2", "g1"]);
+    fn a_bot_whose_computer_is_unreachable_is_offline_whatever_waits() {
+        let b = BotInfo { attention: "needs".into(), host_error: "gone".into(), ..bot("nova", 1) };
+        assert_eq!(Standing::of(&b, &[], &[]), Standing::Offline);
     }
 
     #[test]
-    fn a_bot_that_needs_you_leaves_its_folder_and_a_pinned_one_stays_in_it() {
-        let pin = |b: BotInfo, at: i64| BotInfo { pinned: true, pinned_at: at, ..b };
-        let bots = [bot("zoe", 1), pin(bot("quill", 2), 9), pin(bot("scout", 3), 4), bot("patch", 4), bot("sprout", 5)];
-        let groups = [group("releases", &["quill", "patch"], 1)];
-        let a = arrange(&bots, &groups, &Prefs::default(), |b| b.id == "patch");
-        assert_eq!(a.pinned, ["scout", "quill"], "oldest pin first");
-        assert_eq!(a.needs, ["patch"]);
-        assert_eq!(a.loose, ["scout", "sprout"]);
-        assert_eq!(a.folders[0].1, ["quill"]);
+    fn a_question_in_its_chat_needs_you_and_a_turn_under_way_is_working() {
+        let b = bot("pip", 1);
+        let asks = Permission { request_id: "r".into(), agent_id: "h".into(), ..Default::default() };
+        assert_eq!(Standing::of(&b, &[session("t-pip", "idle")], &[asks]), Standing::Needs);
+        assert_eq!(Standing::of(&b, &[session("t-pip", "working")], &[]), Standing::Working);
+        assert_eq!(Standing::of(&b, &[session("t-pip", "idle")], &[]), Standing::Available);
+        assert_eq!(Standing::of(&BotInfo { running: 1, ..b }, &[], &[]), Standing::Working);
     }
 
     #[test]
-    fn the_main_bot_never_joins_the_strip_or_needs_you() {
-        let bots = [BotInfo { pinned: true, ..bot("zoe", 1) }, bot("scout", 2)];
-        let a = arrange(&bots, &[], &Prefs::default(), |_| true);
-        assert!(a.pinned.is_empty());
-        assert_eq!(a.needs, ["scout"]);
+    fn a_row_names_the_latest_task_it_stands_on_then_its_purpose_then_its_computer() {
+        let tasks = [task("1", "mira", "review", 1), task("2", "mira", "review", 9), task("3", "mira", "working", 10), task("4", "mira", "closed", 11)];
+        let tasks = by_bot(tasks.iter());
+        let b = BotInfo { job: "Fixes bugs\nin the store".into(), ..bot("mira", 1) };
+        assert_eq!(line(&b, Standing::Review, &tasks["mira"], "Studio"), "Task 2");
+        assert_eq!(line(&b, Standing::Available, &tasks["mira"], "Studio"), "Fixes bugs in the store");
+        assert_eq!(line(&b, Standing::Needs, &[], "Studio"), "Fixes bugs in the store");
+        assert_eq!(line(&BotInfo { needs: "Wants to run make".into(), ..b.clone() }, Standing::Needs, &[], "Studio"), "Wants to run make");
+        assert_eq!(line(&bot("sage", 1), Standing::Paused, &[], "Studio"), "Studio");
     }
 
     #[test]
-    fn more_unread_points_at_the_first_unread_section_below_the_view() {
-        let sections = [(0., true), (100., false), (300., true), (500., true)];
-        assert_eq!(unread_below(&sections, 250.), Some(2));
-        assert_eq!(unread_below(&sections, 400.), Some(3));
-        assert_eq!(unread_below(&sections, 600.), None);
-        assert_eq!(unread_below(&[(0., false), (300., false)], 100.), None);
+    fn a_name_two_bots_share_is_told_apart_whatever_its_case() {
+        let bots = [bot("Mira", 1), bot("mira", 2), bot("Pip", 3)];
+        assert_eq!(shared_names(&bots), HashSet::from(["mira".to_string()]));
+    }
+
+    #[test]
+    fn a_search_finds_part_of_a_name_or_a_purpose() {
+        assert!(finds(" BUG", &["Mira", "Fixes bugs"]));
+        assert!(!finds("order", &["Mira", "Fixes bugs"]));
+        assert!(finds("  ", &["Mira"]));
     }
 
     #[test]
@@ -210,48 +226,5 @@ mod tests {
         assert_eq!(stopped(0, 1, 0), "Stopped 1 worker");
         assert_eq!(stopped(0, 0, 3), "Dropped 3 queued workers");
         assert_eq!(stopped(0, 2, 1), "Stopped 2 workers and dropped 1 queued");
-    }
-
-    #[test]
-    fn a_new_folder_takes_the_first_free_name() {
-        assert_eq!(free_folder_name(&[]), "New folder");
-        let mut g = group("g1", &[], 1);
-        g.name = "new folder".into();
-        assert_eq!(free_folder_name(&[g]), "New folder 2");
-    }
-
-    fn session(id: &str, terminal: &str, status: &str) -> Summary {
-        Summary { id: id.into(), terminal_id: terminal.into(), status: status.into(), attached: true, updated_at: 5, ..Default::default() }
-    }
-
-    #[test]
-    fn a_row_says_what_its_bot_is_doing_or_last_said() {
-        let b = bot("scout", 1);
-        let mut working = session("h", "t-scout", "working");
-        working.activity = "Review PR #712".into();
-        assert_eq!(said(&b, &[working], &[], 0), Said { line: "Working · Review PR #712".into(), mood: Mood::Thinking, needs_you: false, working: true });
-        let mut idle = session("h", "t-scout", "idle");
-        idle.recap.said = "\nNext on my list once this ships.\nMore".into();
-        assert_eq!(said(&b, &[idle], &[], 0).line, "Next on my list once this ships.");
-        let asks = Permission { request_id: "r".into(), agent_id: "h".into(), ..Default::default() };
-        let s = said(&b, &[session("h", "t-scout", "idle")], &[asks], 0);
-        assert_eq!((s.line.as_str(), s.mood, s.needs_you), ("Needs you", Mood::Pointing, true));
-        let paused = BotInfo { paused: true, ..b.clone() };
-        assert_eq!(said(&paused, &[], &[], 0).mood, Mood::Asleep);
-        assert_eq!(said(&BotInfo { terminal_id: String::new(), ..b.clone() }, &[], &[], 0).line, "Say hi to get started");
-        let needs = BotInfo { needs: "Wants to run the migration".into(), ..b };
-        assert_eq!(said(&needs, &[], &[], 0), Said { line: "Wants to run the migration".into(), mood: Mood::Pointing, needs_you: true, working: false });
-    }
-
-    #[test]
-    fn a_bot_in_its_first_run_says_it_is_getting_set_up() {
-        let b = BotInfo { first_run: true, kickoff: "running".into(), ..bot("scout", 1) };
-        let mut working = session("h", "t-scout", "working");
-        working.activity = "Plan the release".into();
-        assert_eq!(said(&b, &[working], &[], 0), Said { line: "Getting set up".into(), mood: Mood::Thinking, needs_you: false, working: true });
-        assert_eq!(
-            said(&b, &[session("h", "t-scout", "idle")], &[], 0),
-            Said { line: "Getting set up".into(), mood: Mood::Idle, needs_you: false, working: false }
-        );
     }
 }

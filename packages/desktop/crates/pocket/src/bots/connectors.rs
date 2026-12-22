@@ -1,6 +1,10 @@
-//! A bot's Connectors page: the MCP servers it has, each with Remove, and a form adding an HTTP one by address and
+//! A bot's connectors in Manage: the MCP servers it has, each with Remove, and a form adding an HTTP one by address and
 //! token, which a connector card in its chat opens with the name the bot asked for.
 
+use super::keys::named;
+use super::manage::{line, record};
+use super::tasks::small;
+use super::writes::{Write, Writes};
 use agents::bots::BotInfo;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -9,9 +13,8 @@ use serde_json::{Value, json};
 use theme::*;
 use ui::Variant;
 
-pub(crate) enum ConnectorEvent {
-    Set { bot: String, name: String, config: Value, secrets: Value },
-    Delete { bot: String, name: String },
+fn add_key(bot: &str) -> String {
+    format!("connector-{bot}")
 }
 
 /// What `bot.connector.set` takes for an HTTP server at `url`: a token goes in as a secret, sent as a bearer header.
@@ -34,32 +37,34 @@ pub(crate) struct ConnectorsView {
     url: Entity<InputState>,
     token: Entity<InputState>,
     error: Option<&'static str>,
+    /// The form shows.
+    adding: bool,
+    opener: FocusHandle,
+    writes: Writes,
     _subs: Vec<Subscription>,
 }
 
-impl EventEmitter<ConnectorEvent> for ConnectorsView {}
-
 impl ConnectorsView {
-    pub(crate) fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub(crate) fn new(writes: Writes, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let field = |placeholder: &'static str, window: &mut Window, cx: &mut Context<Self>| cx.new(|cx| InputState::new(window, cx).placeholder(placeholder));
         let (name, url, token) =
             (field("Name, as linear", window, cx), field("https://mcp.example.com/mcp", window, cx), field("Token (optional)", window, cx));
         let subs = [&name, &url, &token]
             .map(|input| {
                 cx.subscribe(input, |this, _, ev: &InputEvent, cx| {
-                    if let InputEvent::PressEnter { .. } = ev {
-                        this.add(cx);
+                    if let InputEvent::Change = ev {
+                        this.error = None;
+                        cx.notify();
                     }
-                    this.error = None;
-                    cx.notify();
                 })
             })
             .into();
-        Self { bot: None, name, url, token, error: None, _subs: subs }
+        Self { bot: None, name, url, token, error: None, adding: false, opener: cx.focus_handle().tab_stop(true), writes, _subs: subs }
     }
 
     pub(crate) fn set(&mut self, bot: &BotInfo, cx: &mut Context<Self>) {
         if self.bot.as_ref() != Some(bot) {
+            self.adding &= self.bot.as_ref().is_none_or(|b| b.id == bot.id);
             self.bot = Some(bot.clone());
             cx.notify();
         }
@@ -67,88 +72,123 @@ impl ConnectorsView {
 
     /// Opens the form on connector `name`, which the bot asked for.
     pub(crate) fn ask_for(&mut self, name: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.adding = true;
         self.name.update(cx, |s, cx| s.set_value(name.to_string(), window, cx));
         self.url.update(cx, |s, cx| s.focus(window, cx));
         cx.notify();
     }
 
     fn add(&mut self, cx: &mut Context<Self>) {
-        let Some(bot) = &self.bot else { return };
+        let Some(bot) = self.bot.as_ref().map(|b| b.id.clone()) else { return };
         let name = self.name.read(cx).value().trim().to_string();
         if name.is_empty() {
             self.error = Some("Name the connector");
             return cx.notify();
         }
         match http(&self.url.read(cx).value(), &self.token.read(cx).value()) {
-            Ok((config, secrets)) => cx.emit(ConnectorEvent::Set { bot: bot.id.clone(), name, config, secrets }),
+            Ok((config, secrets)) => {
+                let (form, held, added) = (cx.entity(), bot.clone(), name.clone());
+                let write = Write::new(add_key(&bot), format!("add {name}"), move |out| out.bot_connector_set(&bot, &name, &config, &secrets))
+                    .then(move |_, window, cx| form.update(cx, |c, cx| c.shut(window, cx)))
+                    .landed(move |a| a.bots.bot(&held).is_some_and(|b| b.connectors.contains(&added)));
+                self.writes.send(write, cx);
+            }
             Err(e) => self.error = Some(e),
         }
         cx.notify();
+    }
+
+    /// Shuts the form if it is open, giving what opened it the focus.
+    pub(crate) fn escape(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let open = self.adding;
+        if open {
+            self.shut(window, cx);
+            window.focus(&self.opener, cx);
+        }
+        open
+    }
+
+    /// Shuts the form with nothing in it.
+    fn shut(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        (self.adding, self.error) = (false, None);
+        if let Some(bot) = &self.bot {
+            self.writes.forget(&add_key(&bot.id));
+        }
+        for input in [&self.name, &self.url, &self.token] {
+            input.update(cx, |s, cx| s.set_value("", window, cx));
+        }
+        cx.notify();
+    }
+
+    fn form(&self, bot: &str, cx: &mut Context<Self>) -> Stateful<Div> {
+        let field = |id: &'static str, label: &'static str, input: &Entity<InputState>| {
+            let input = ui::field_box().h(px(34.)).px(px(10.)).flex().items_center().child(Input::new(input).appearance(false).p_0().text_size(px(13.)));
+            div().id(id).flex().flex_col().gap(px(6.)).child(ui::field_label(label)).child(input)
+        };
+        let key = add_key(bot);
+        let label = if self.writes.failed(&key) { "Retry" } else { self.writes.label(&key, "Add connector", "Saving…") };
+        let add = small("bot-connector-add", Variant::Primary, None, label);
+        let add = self.writes.press(&key, add, cx.listener(|this, _: &ClickEvent, _, cx| this.add(cx)));
+        let cancel =
+            small("bot-connector-cancel", Variant::Ghost, None, "Cancel").on_click(cx.listener(|this, _: &ClickEvent, window, cx| _ = this.escape(window, cx)));
+        let said = match (self.error, self.writes.said(&key)) {
+            (Some(e), _) => div().text_color(FAILED_TEXT).child(e),
+            (_, Some(said)) => said,
+            _ => div().text_color(TEXT_2).child(format!("The token is kept as a secret on {}.", channel::this_machine!())),
+        };
+        let foot = div().flex().items_center().gap(px(8.)).child(said.flex_1().min_w_0().text_size(px(12.)).line_height(px(17.))).child(cancel).child(add);
+        div()
+            .id("manage-Skills-new-connector")
+            .mx(px(10.))
+            .mt(px(4.))
+            .p(px(12.))
+            .flex()
+            .flex_col()
+            .gap(px(12.))
+            .rounded(px(10.))
+            .shadow(vec![ui::ring(SEPARATOR, 1.)])
+            .child(field("field-name", "Name", &self.name))
+            .child(field("field-address", "Address", &self.url))
+            .child(field("field-token", "Token", &self.token))
+            .child(foot)
     }
 }
 
 impl Render for ConnectorsView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let Some(bot) = self.bot.clone() else { return div() };
-        let rows: Vec<Div> = bot
-            .connectors
-            .iter()
-            .enumerate()
-            .map(|(i, name)| {
-                let (id, named) = (bot.id.clone(), name.clone());
-                let remove = ui::button(("bot-connector-remove", i), Variant::Ghost, None, "Remove")
-                    .h(px(26.))
-                    .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(ConnectorEvent::Delete { bot: id.clone(), name: named.clone() })));
-                div()
-                    .h(px(44.))
-                    .px(px(16.))
-                    .flex()
-                    .items_center()
-                    .gap(px(10.))
-                    .when(i > 0, |d| d.border_t(px(0.5)).border_color(HAIRLINE))
-                    .child(icon("link", 14., TEXT_2))
-                    .child(div().flex_1().text_size(px(13.)).text_color(TEXT).child(name.clone()))
-                    .child(ui::tag("Connected"))
-                    .child(remove)
-            })
-            .collect();
-        let list = if rows.is_empty() {
-            div().px(px(16.)).py(px(14.)).text_size(px(13.)).text_color(TEXT_2).child(format!("{} has no connectors yet.", bot.name))
-        } else {
-            div().flex().flex_col().children(rows)
-        };
-        let field = |label: &'static str, input: &Entity<InputState>| {
-            div()
+        let rows = bot.connectors.iter().map(|name| {
+            let (id, old) = (bot.id.clone(), name.clone());
+            let (gone, held, key) = (old.clone(), id.clone(), format!("connector-{}-{name}", bot.id));
+            let write = Write::new(key.clone(), format!("remove {name}"), move |out| out.bot_connector_delete(&id, &old))
+                .landed(move |a| a.bots.bot(&held).is_none_or(|b| !b.connectors.contains(&gone)));
+            let remove = small("bot-connector-remove", Variant::Ghost, None, self.writes.label(&key, "Remove", "Removing…"));
+            let remove = self.writes.press(&key, remove, cx.listener(move |this, _: &ClickEvent, _, cx| this.writes.send(write.clone(), cx)));
+            let row = div()
+                .min_h(px(40.))
+                .pl(px(10.))
+                .pr(px(4.))
                 .flex()
-                .flex_col()
-                .gap(px(6.))
-                .child(ui::field_label(label))
-                .child(ui::field_box().h(px(34.)).child(Input::new(input).appearance(false).flex_1()))
-        };
-        let add = ui::button("bot-connector-add", Variant::Primary, Some("plus"), "Add connector")
-            .h(px(28.))
-            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.add(cx)));
-        let form = div()
-            .px(px(16.))
-            .py(px(14.))
-            .flex()
-            .flex_col()
-            .gap(px(12.))
-            .child(div().text_size(px(13.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child("Add an MCP server"))
-            .child(field("Name", &self.name))
-            .child(field("Address", &self.url))
-            .child(field("Token", &self.token))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(10.))
-                    .child(add)
-                    .children(self.error.map(|e| div().text_size(px(12.)).text_color(FAILED_TEXT).child(e)))
-                    .when(self.error.is_none(), |d| d.child(div().text_size(px(12.)).text_color(TEXT_3).child("The token is kept as a secret on this Mac."))),
-            );
-        let card = || div().rounded(px(14.)).bg(SURFACE).shadow(vec![ui::ring(HAIRLINE, 1.)]).overflow_hidden();
-        div().flex().flex_col().gap(px(16.)).child(card().child(list)).child(card().child(form))
+                .items_center()
+                .gap(px(8.))
+                .child(icon("link", 14., TEXT_2))
+                .child(div().flex_1().min_w_0().truncate().text_size(px(13.)).text_color(TEXT).child(name.clone()))
+                .child(div().flex_none().text_size(px(12.)).text_color(SUCCESS_TEXT).child("Connected"))
+                .child(remove);
+            named(record(super::manage::logic::Group::Skills, "connector-", name), row).children(self.writes.note(&key))
+        });
+        let rows: Vec<_> = rows.collect();
+        let add = (!self.adding).then(|| {
+            let add = small("bot-connector-new", Variant::Secondary, Some("plus"), "Add an MCP server").track_focus(&self.opener).on_click(cx.listener(
+                |this, _: &ClickEvent, window, cx| {
+                    this.adding = true;
+                    this.name.update(cx, |s, cx| s.focus(window, cx));
+                    cx.notify();
+                },
+            ));
+            div().px(px(10.)).pt(px(4.)).flex().child(add)
+        });
+        div().when(rows.is_empty(), |d| d.child(line("No connectors yet"))).children(rows).children(add).children(self.adding.then(|| self.form(&bot.id, cx)))
     }
 }
 

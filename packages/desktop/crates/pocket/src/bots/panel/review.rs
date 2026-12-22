@@ -56,19 +56,19 @@ fn tone(kind: Kind) -> Token {
 impl Desktop {
     /// Review session / Hide review, for a settled worker.
     pub(crate) fn review_button(&self, d: &Delegation, cx: &mut Context<Self>) -> impl IntoElement {
-        let open = self.bot_screens.pane.reviews.open.contains_key(&d.task_id);
+        let open = self.bot_screens.reviews.open.contains_key(&d.task_id);
         let d = d.clone();
         ui::button("log-review", Variant::Ghost, None, if open { "Hide review" } else { "Review session" }).on_click(cx.listener(
             move |this, _: &ClickEvent, _, cx| {
                 let items = this.agents.timelines.get(&d.child_id).map_or(&[][..], Vec::as_slice);
-                this.bot_screens.pane.reviews.toggle(&d.task_id, || review(&d, items));
+                this.bot_screens.reviews.toggle(&d.task_id, || review(&d, items));
                 cx.notify();
             },
         ))
     }
 
     pub(crate) fn review_section(&self, bot: &BotInfo, d: &Delegation, cx: &mut Context<Self>) -> Option<Div> {
-        let r = self.bot_screens.pane.reviews.open.get(&d.task_id)?;
+        let r = self.bot_screens.reviews.open.get(&d.task_id)?;
         let line = |label: &'static str, text: String| {
             div().flex().gap(px(10.)).child(div().w(px(56.)).flex_none().text_color(TEXT_3).child(label)).child(div().flex_1().min_w_0().child(text))
         };
@@ -93,14 +93,14 @@ impl Desktop {
         for (i, rec) in r.recommendations.iter().enumerate() {
             let mut row = div().flex().items_center().gap(px(8.)).child(div().flex_1().min_w_0().child(rec.text.clone()));
             if let Some(lesson) = &rec.lesson {
-                if self.bot_screens.pane.reviews.suggested.contains(&lesson.from) {
+                if self.bot_screens.reviews.suggested.contains(&lesson.from) {
                     row = row.child(div().flex_none().text_size(px(12.)).text_color(TEXT_3).child("Suggested: see Memory"));
                 } else {
                     let (bot, lesson) = (bot.id.clone(), lesson.clone());
                     row = row.child(ui::button(("log-lesson", i), Variant::Secondary, None, "Suggest as lesson").on_click(cx.listener(
                         move |this, _: &ClickEvent, _, cx| {
                             _ = this.outbox.local.bot_memory_suggest(&bot, &lesson.text, &lesson.quote, "");
-                            this.bot_screens.pane.reviews.suggested.insert(lesson.from.clone());
+                            this.bot_screens.reviews.suggested.insert(lesson.from.clone());
                             cx.notify();
                         },
                     )));
@@ -121,12 +121,12 @@ impl Desktop {
         if f.observed {
             head = head.child(div().text_color(TEXT_4).child("Observed"));
         }
-        let shown = self.bot_screens.pane.reviews.shown.contains(&(d.task_id.clone(), i));
+        let shown = self.bot_screens.reviews.shown.contains(&(d.task_id.clone(), i));
         if !f.evidence.is_empty() {
             let task = d.task_id.clone();
             head = head.child(div().flex_1()).child(ui::link(("log-evidence", i), if shown { "Hide log" } else { "Show log" }).on_click(cx.listener(
                 move |this, _: &ClickEvent, _, cx| {
-                    this.bot_screens.pane.reviews.toggle_evidence(&task, i);
+                    this.bot_screens.reviews.toggle_evidence(&task, i);
                     cx.notify();
                 },
             )));

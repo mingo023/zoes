@@ -1,7 +1,6 @@
 //! Bot palette, light then dark in RRGGBBAA. Keep surfaces opaque because GPUI paints the ring behind the entire card.
 use theme::Token;
 
-pub(crate) const CANVAS: Token = Token::new(0xf7f7f7ff, 0x121212ff);
 pub(crate) const CARD: Token = Token::new(0xffffffff, 0x1b1b1bff);
 pub(crate) const BOT_BUBBLE: Token = CARD;
 pub(crate) const BOT_INK: Token = Token::new(0x111113ff, 0xf5f5f5ff);
@@ -31,12 +30,9 @@ pub(crate) fn owner_colors_at(avatar: &str, min: f32) -> (Token, Token) {
 }
 
 pub(crate) const SEARCH_FIELD: Token = Token::new(0xffffffff, 0x333333ff);
-pub(crate) const SEARCH_SURFACE: Token = Token::new(0xfffffff0, 0x232323f0);
 pub(crate) const COMPOSER_SURFACE: Token = Token::new(0xffffffff, 0x1e1e1eff);
 pub(crate) const SURFACE_SOLID: Token = Token::new(0xffffffff, 0x141414ff);
-pub(crate) const WINDOW_SOLID: Token = Token::new(0xf4f4f5ff, 0x121212ff);
 pub(crate) const WELL: Token = Token::new(0xf4f4f5ff, 0x262626ff);
-pub(crate) const GLASS: Token = Token::new(0xfcfcfcff, 0x262626ff);
 pub(crate) const CODE: Token = Token::new(0xf5f5f5ff, 0x2c2c2cff);
 pub(crate) const ACCENT_RING: Token = Token::new(0x11111333, 0xebebeb66);
 pub(crate) const SHADOW: Token = Token::new(0x00000024, 0x00000040);
@@ -63,7 +59,6 @@ pub(crate) const UNREAD: Token = Token::fixed(0x3b82f6ff);
 pub(crate) const MENTION: Token = Token::new(0x0284c7ff, 0x5bb8f0ff);
 pub(crate) const WORKING: Token = Token::new(0xcc4e00ff, 0xf76b15ff);
 pub(crate) const WORKING_BG: Token = Token::new(0xf76b151f, 0xf76b1524);
-pub(crate) const WAITING: Token = Token::new(0xad5700ff, 0xffb224ff);
 pub(crate) const WAITING_TEXT: Token = Token::new(0xad5700ff, 0xffca16ff);
 pub(crate) const WAITING_BG: Token = Token::fixed(0xffb2242e);
 pub(crate) const SUCCESS: Token = Token::new(0x2b9a66ff, 0x30a46cff);
@@ -87,7 +82,7 @@ mod tests {
     #[test]
     fn bot_surfaces_cover_the_ring_painted_under_them() {
         for dark in [false, true] {
-            for surface in [CANVAS, BOT_BUBBLE, CARD, SEARCH_FIELD, COMPOSER_SURFACE, CODE, WELL, SURFACE_SOLID] {
+            for surface in [BOT_BUBBLE, CARD, SEARCH_FIELD, COMPOSER_SURFACE, CODE, WELL, SURFACE_SOLID] {
                 assert_eq!(surface.pick(dark) & 0xff, 0xff);
             }
         }

@@ -47,8 +47,8 @@ mod timelines;
 pub use ask::{Choice, Permission, PermissionOption, Question};
 pub use event::{Event, Host, OUTDATED, coalesce};
 pub use ids::request_id;
-pub use items::{Call, DeliveredPr, Detail, DiffLine, FileDiff, Item, ItemFile, ItemVia, ReplyTo, Stopped};
-pub use link::{Peer, connect, connect_with};
+pub use items::{Call, DeliveredPr, Detail, DiffLine, FileDiff, Item, ItemFile, ItemVia, ReplyTo, Stopped, Usage};
+pub use link::{Peer, UNSENT, connect, connect_with};
 pub use linklog::LinkLog;
 pub use offered::{Command, McpAction, McpServer, McpStatus};
 pub use outbox::{CreateReply, Decision, Outbox};
@@ -114,6 +114,7 @@ pub struct Agents {
     pub delegations: Delegations,
     /// The Task Inbox of the bots on this Mac's pocketd, as far as it was read.
     pub tasks: bots::tasks::Tasks,
+    pub work: bots::work::Work,
     pub queues: Queues,
     /// Each chat's turns, from its pocketd's `checkpoint.list` and `checkpoint.update`.
     pub checkpoints: checkpoints::Checkpoints,
@@ -323,6 +324,7 @@ impl Agents {
                 self.locals.retain(|l| !mine(&l.id));
                 self.ports.remove(source.unwrap_or_default());
                 self.tasks.reconnected();
+                self.work.reconnected();
             }
             Event::Host(h) => self.host = Some(h),
             Event::PairCode { .. } | Event::Paired(_) | Event::PairFailed(_) => {}
@@ -376,6 +378,7 @@ impl Agents {
             Event::BotTimeline { bot, chats, has_older } if source.is_none() => self.bot_page(bot, chats, has_older),
             Event::BotMarks { bot, marks } if source.is_none() => _ = Arc::make_mut(&mut self.bots).marks.insert(bot, marks),
             Event::BotTasks(reply) if source.is_none() => self.tasks.apply(reply),
+            Event::BotWork(reply) if source.is_none() => self.work.apply(reply),
             Event::Delegations { agent, items } => self.delegations.replace(&agent, items),
             Event::Delegated { agent, delegation } => self.delegations.update(&agent, delegation),
             Event::Queue { agent, entries } => self.queues.replace(&agent, entries),
@@ -408,12 +411,14 @@ impl Agents {
             | Event::BotLibrary(_)
             | Event::BotNotice { .. }
             | Event::BotTasks(_)
+            | Event::BotWork(_)
             | Event::BotDone(_)
             | Event::BotsStopped { .. }
             | Event::BotError(_)
             | Event::PromptFailed { .. }
             | Event::PromptState { .. }
             | Event::InterruptFailed { .. }
+            | Event::AnswerFailed { .. }
             | Event::QueueFailed { .. }
             | Event::Commands { .. }
             | Event::Skills { .. }
@@ -789,6 +794,11 @@ impl Agents {
         self.bots_v2_offered()
             && self.caps.iter().any(|c| c == bots::tasks::CAP)
             && (host.is_empty() || !self.machine_caps.contains_key(host) || self.machine_can(host, bots::tasks::CAP))
+    }
+
+    /// pocketd keeps bot tasks. It answers for its linked hosts, and lists the ones too old to.
+    pub fn bot_work_offered(&self) -> bool {
+        self.bots_v2_offered() && self.caps.iter().any(|c| c == bots::work::CAP)
     }
 
     /// pocketd makes Boat cloud machines and links them as hosts.

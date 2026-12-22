@@ -19,7 +19,7 @@ use tungstenite::{Message, WebSocket};
 use uds_windows::UnixStream;
 
 /// Why a request the socket never took failed.
-const UNSENT: &str = "Lost the connection to pocketd";
+pub const UNSENT: &str = "Lost the connection to pocketd";
 /// How long a pocketd may take to answer the websocket handshake, and to take each write after it, before a host's link counts as lost.
 const STALL: Duration = Duration::from_secs(5);
 const RETRY: Duration = Duration::from_secs(2);
@@ -360,6 +360,7 @@ impl Requests {
             m["type"].as_str(),
             Some(
                 "agent.interrupt"
+                    | "permission.resolve"
                     | "queue.edit"
                     | "queue.cancel"
                     | "queue.reorder"
@@ -410,6 +411,7 @@ pub(super) fn refused(m: &Value, reason: &str) -> Option<Event> {
         "queue.cancel" | "queue.reorder" | "queue.send_now" => queue_failed(None),
         "agent.prompt" | "agent.handoff" => Some(Event::PromptFailed { agent: field("agentId"), request: field("id"), reason: reason.into() }),
         "agent.interrupt" => Some(Event::InterruptFailed { agent: field("agentId"), reason: reason.into() }),
+        "permission.resolve" => Some(Event::AnswerFailed { request: field("requestId"), reason: reason.into() }),
         "agent.remote_control" => Some(Event::RemoteControl { agent: field("agentId"), url: Err(reason.into()) }),
         "board.save" if prepares_ticket(m) => Some(Event::BoardPrepared { request: field("id"), result: Err(reason.into()) }),
         "board.comment" => Some(Event::BoardMutation { request: field("id"), result: Err(reason.into()) }),
@@ -869,6 +871,21 @@ mod tests {
         let refused =
             requests.answer(&frame(json!({"type": "error", "id": "interrupt-2", "code": "agent_resuming", "message": "This session is still resuming"})));
         assert!(matches!(refused, Some(Event::InterruptFailed { agent, reason }) if agent == "a2" && reason == "This session is still resuming"));
+    }
+
+    #[test]
+    fn a_refused_answer_names_its_request_and_one_lost_with_the_link_fails_once() {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let out = Outbox::from(tx);
+        ["q1", "q2", "q3"].iter().for_each(|q| out.resolve(q, crate::Decision::Allow));
+        let sent: Vec<Value> = rx.try_iter().collect();
+        let mut requests = Requests::default();
+        sent.iter().for_each(|m| requests.sent(m));
+        assert!(requests.answer(&frame(json!({"type": "ack", "id": sent[0]["id"]}))).is_none());
+        let refused = requests.answer(&frame(json!({"type": "error", "id": sent[2]["id"], "message": "The disk is full."})));
+        assert!(matches!(refused, Some(Event::AnswerFailed { request, reason }) if request == "q3" && reason == "The disk is full."));
+        assert!(matches!(&requests.refuse_all(UNSENT)[..], [Event::AnswerFailed { request, reason }] if request == "q2" && reason == UNSENT));
+        assert!(requests.refuse_all(UNSENT).is_empty());
     }
 
     #[test]

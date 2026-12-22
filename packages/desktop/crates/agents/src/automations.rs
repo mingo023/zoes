@@ -129,6 +129,9 @@ pub struct Run {
     /// Ended having found nothing; `summary` says why.
     #[serde(default)]
     pub quiet: bool,
+    /// The bot task it opened, or the one it was skipped for.
+    #[serde(default)]
+    pub bot_task: String,
 }
 
 /// What `automation.save` carries; no `id` creates.
@@ -282,6 +285,7 @@ mod tests {
             access: String::new(),
             worktree: String::new(),
             quiet: false,
+            bot_task: String::new(),
         }
     }
 
@@ -295,6 +299,14 @@ mod tests {
         assert_eq!((a.items.len(), a.runs.len()), (1, 2));
         a.apply(vec![], vec![]);
         assert!(a.loaded && a.items.is_empty() && a.runs.is_empty());
+    }
+
+    #[test]
+    fn a_run_names_the_bot_task_it_opened_or_was_skipped_for() {
+        let snapshot: crate::Frame =
+            serde_json::from_str(include_str!("../../../../pocketd/internal/proto/testdata/golden/server/automations_bot_task.json")).unwrap();
+        assert!(snapshot.runs.iter().all(|r| r.bot_task == "bt_1"));
+        assert_eq!((snapshot.runs.len(), snapshot.runs[0].why.as_str()), (2, "previous"));
     }
 
     #[test]

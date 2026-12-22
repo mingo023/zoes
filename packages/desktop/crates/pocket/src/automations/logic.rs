@@ -295,6 +295,7 @@ mod tests {
             access: String::new(),
             worktree: String::new(),
             quiet: false,
+            bot_task: String::new(),
         }
     }
 
