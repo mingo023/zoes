@@ -308,12 +308,13 @@ func (b *bench) StartSession(_ context.Context, s Start) (string, error) {
 	if b.fails() {
 		return "", &orch.Failure{Code: orch.CodeUnavailable, Message: "claude isn't installed"}
 	}
-	cwd := b.project
+	cwd, kind := b.project, botstore.KindTask
 	if s.ReviewOf != "" {
+		kind = botstore.KindReview
 		cwd = filepath.Join(filepath.Dir(b.project), "review-"+s.Key)
 		git(b.t, s.Project, "worktree", "add", "--detach", cwd, s.ReviewOf)
 	}
-	id := b.open(botstore.KindTask, "", cmp.Or(s.Agent, "claude"), cwd, s.Key)
+	id := b.open(kind, "", cmp.Or(s.Agent, "claude"), cwd, s.Key)
 	b.mu.Lock()
 	deaf := b.deaf > 0
 	if deaf {

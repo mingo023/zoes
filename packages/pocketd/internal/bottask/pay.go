@@ -535,7 +535,7 @@ func (s *Tasks) sendComments(v *view) {
 // Front is what a turn of session, one of a bot's own, starts with: the approvals the bot hasn't heard of. It is read once.
 func (s *Tasks) Front(session string) string {
 	run, err := s.bots.RunOfAgent(session)
-	if err != nil || run.Kind == botstore.KindWorker {
+	if err != nil || run.Kind == botstore.KindWorker || run.Kind == botstore.KindReview {
 		return ""
 	}
 	var lines []string

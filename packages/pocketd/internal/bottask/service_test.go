@@ -764,6 +764,52 @@ func TestASecondOpinionRecordsFindingsAndLeavesTheTaskInReview(t *testing.T) {
 	}
 }
 
+func TestASecondOpinionActsOnNoTaskButItsOwn(t *testing.T) {
+	b := newBench(t, nil)
+	id, own, _ := b.handedIn("Fix cart")
+	branch := b.branches(id)[0]
+	b.do("review", id, func(r *proto.BotTaskRequest) { r.BranchID, r.Agent = branch.ID, "codex" })
+	reviewer := b.prompted(1, "second opinion").session
+	other := b.asked("Dark mode")
+	idle := b.prompted(1, "Dark mode").session
+	b.end(idle, "Looked around", "")
+	b.reaches(other, "working/reminded")
+	b.prompted(1, "Nothing works on your task")
+	b.end(idle, "Still nothing", "")
+	b.reaches(other, "needs/not_handed_in")
+
+	mine := NewTask{Title: "Mine", Request: "Mine"}
+	refused := func(what string, err error) {
+		t.Helper()
+		if err == nil {
+			t.Errorf("it could %s", what)
+		}
+	}
+	_, err := b.tasks.Submit(reviewer, other, Handin{Summary: "Mine"})
+	refused("hand it in", err)
+	_, err = b.tasks.Nothing(reviewer, other, "Nothing")
+	refused("end it", err)
+	_, err = b.tasks.Comment(reviewer, other, "c1", "Mine")
+	refused("comment on it", err)
+	_, err = b.tasks.Attach(reviewer, other, proto.WorkProof{Kind: "link", URL: "https://a.example"}, nil)
+	refused("add proof to it", err)
+	_, err = b.tasks.Read(reviewer, other)
+	refused("read it", err)
+	_, _, _, err = b.tasks.ForWork(reviewer, other, mine)
+	refused("start a worker for it", err)
+	b.do("approve", id, nil)
+	_, err = b.tasks.Open(reviewer, mine)
+	refused("open a task", err)
+	_, _, _, err = b.tasks.ForWork(reviewer, "", mine)
+	refused("start a worker for a new task", err)
+	if line := b.tasks.Front(reviewer); line != "" {
+		t.Errorf("it was told %q in the bot's place", line)
+	}
+	if !strings.Contains(b.tasks.Front(own), id) {
+		t.Error("the bot wasn't told of the approval")
+	}
+}
+
 func TestReopenGoesToReviewOnlyWithAHandInOfThisRound(t *testing.T) {
 	b := newBench(t, nil)
 	id, own, worker := b.handedIn("Fix cart")

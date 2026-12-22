@@ -634,7 +634,7 @@ Shared files have one owner. Nobody else edits them; ask the owner.
 - **A seen check's `itemId` is an activity event's id**, not the chat item's, so a press on it can find the row.
 - **A bot's session that takes no prompt within 60 s is a failed start.** It is closed, so the second try goes to a new one.
 - **A question open when pocketd stops is over.** Its request closes as `gone`, activity tells of no answer, and a session that lived through it asks again under a new id.
-- **A second opinion starts no work**: `delegate_task` is refused as `bot_task_submit` is, since its workers would end with it.
+- **A second opinion acts on no task but the one it reads, and there only with `bot_task_findings`, `bot_task_attach` and `bot_task_read`.** It hands in, comments on, ends, opens and starts nothing (`delegate_task` is refused too, since its workers would end with it), whichever task it names, and it isn't told of approvals in the bot's place.
 - **What the owner wrote on a task and hasn't sent is this app's**: one draft per task in `desktop.json`, pinned to the round and `revision` it was begun at. Once either moved it isn't sent until the owner has looked at it again.
 - **`workedMs` counts the turn still going**, so a run at work never reads as none.
 - **A second opinion runs at ask**, whatever its bot's access: its run kind is `review`, which a change of the bot's access doesn't reach, and the bot's commands without asking (`allow`) don't count for it. On Codex that is the read-only sandbox; Claude asks its owner before it changes anything.

@@ -69,7 +69,7 @@ func (s *Tasks) pick(c caller, id string) (*view, error) {
 	if err != nil {
 		return nil, err
 	}
-	if v.BotID != c.BotID && !slices.Contains(c.tasks, v.ID) || c.Kind == botstore.KindWorker && !slices.Contains(c.tasks, v.ID) {
+	if v.BotID != c.BotID && !slices.Contains(c.tasks, v.ID) || (c.Kind == botstore.KindWorker || c.Kind == botstore.KindReview) && !slices.Contains(c.tasks, v.ID) {
 		return nil, errNoTask
 	}
 	return v, nil
@@ -85,11 +85,11 @@ func (c caller) answers(v *view) error {
 	if c.Kind == botstore.KindWorker || c.BotID != v.BotID {
 		return refuse(orch.CodeForbidden, "Only the bot that answers for this task does that. End your turn with your report, and it hears of it")
 	}
-	return c.notReviewing(v)
+	return c.notReviewing()
 }
 
-func (c caller) notReviewing(v *view) error {
-	if r := c.run(v); r != nil && r.Kind == proto.WorkRunReview {
+func (c caller) notReviewing() error {
+	if c.Kind == botstore.KindReview {
 		return refuse(orch.CodeForbidden, "You give a second opinion. Record what you found with bot_task_findings, then end your turn")
 	}
 	return nil
@@ -158,6 +158,9 @@ func (s *Tasks) Open(session string, n NewTask) (Task, error) {
 	}
 	if c.Kind == botstore.KindWorker {
 		return Task{}, refuse(orch.CodeForbidden, "A worker works on its bot's task and opens none")
+	}
+	if err := c.notReviewing(); err != nil {
+		return Task{}, err
 	}
 	if !c.home && len(c.tasks) > 0 {
 		return Task{}, refuse(orch.CodeConflict, "This session is for task "+c.tasks[0]+". Do the work as part of it")
@@ -230,12 +233,12 @@ func (s *Tasks) ForWork(session, id string, n NewTask) (t Task, opened, held boo
 	if err != nil {
 		return t, false, false, err
 	}
+	if err := c.notReviewing(); err != nil {
+		return t, false, false, err
+	}
 	if id != "" || len(c.tasks) == 1 {
 		v, err := s.pick(c, id)
 		if err != nil {
-			return t, false, false, err
-		}
-		if err := c.notReviewing(v); err != nil {
 			return t, false, false, err
 		}
 		if !v.Open() {
