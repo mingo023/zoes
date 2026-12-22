@@ -4,7 +4,6 @@ use super::models::model_rows;
 use super::projects::{Entry, Line, lines, machine_heading};
 use super::side::Machine;
 use super::{Settings, SettingsEvent, action, row};
-use crate::composer::model_menu::listed_name;
 use crate::models::model_or_default;
 use git::github::GhStatus;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -148,7 +147,7 @@ impl Settings {
     fn ai_model_row(&mut self, setting: &'static Setting, cx: &mut Context<Self>) -> Div {
         let model = self.store.git.model.clone();
         let (agent, offered) = (self.store.git.agent.as_str(), self.offered_models(&self.store.git.agent));
-        let trigger = action(setting.id, "").child(t(&listed_name(&model, offered)).to_string()).gap(px(6.)).child(icon("chevron-down", 12., TEXT_3));
+        let trigger = action(setting.id, "").child(super::models::shown_model(&model, offered)).gap(px(6.)).child(icon("chevron-down", 12., TEXT_3));
         let title = super::sub_title(setting.label);
         let from = (agent, self.side.models.revision, self.installed(agent), &model);
         row(

@@ -2,7 +2,6 @@ use super::Settings;
 use crate::pick_menu::{Line, pick_list};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use i18n::t;
 use std::hash::Hash;
 use std::rc::Rc;
 use theme::*;
@@ -109,7 +108,7 @@ pub(crate) fn dropdown(
     if !open {
         return div().relative().child(trigger);
     }
-    let rows = d.menu_rows.get((id, from), rows);
+    let rows = d.menu_rows.get((id, from, i18n::current()), rows);
     let (pick, chosen, widest, count) = (Rc::new(pick), chosen.to_string(), widest(&rows), rows.len());
     let line = move |_: &mut Settings, i: usize, cx: &mut Context<Settings>| match &rows[i] {
         Row::Heading(name) => div()
@@ -123,10 +122,10 @@ pub(crate) fn dropdown(
             .text_size(px(10.))
             .font_weight(FontWeight::MEDIUM)
             .text_color(TEXT_4)
-            .child(div().whitespace_nowrap().child(t(name).to_string())),
+            .child(div().whitespace_nowrap().child(name.clone())),
         Row::Pick(Choice { value, label }) => {
             let (pick, value) = (pick.clone(), value.clone());
-            pick_row((id, i), value == chosen).w_full().child(div().whitespace_nowrap().child(t(label).to_string())).on_click(cx.listener(
+            pick_row((id, i), value == chosen).w_full().child(div().whitespace_nowrap().child(label.clone())).on_click(cx.listener(
                 move |this, _: &ClickEvent, _, cx| {
                     this.menu = None;
                     pick(this, value.clone(), cx);

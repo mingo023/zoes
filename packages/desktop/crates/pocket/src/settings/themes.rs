@@ -75,11 +75,11 @@ fn menu(custom: &[Custom], only: Option<bool>) -> Vec<Row> {
     let wanted = |dark: bool| only.is_none_or(|only| only == dark);
     let built_in =
         |dark: bool| presets().iter().filter(|p| p.theme.dark == dark).map(|p| Choice { value: p.id.into(), label: p.theme.name.clone() }).collect::<Vec<_>>();
-    let system = only.is_none().then(|| (None, vec![Choice { value: SYSTEM.into(), label: "System".into() }]));
+    let system = only.is_none().then(|| (None, vec![Choice { value: SYSTEM.into(), label: t("System").into() }]));
     let groups =
-        [("Light", false), ("Dark", true)].into_iter().filter(|(_, dark)| wanted(*dark)).map(|(group, dark)| (Some(group.to_string()), built_in(dark)));
+        [("Light", false), ("Dark", true)].into_iter().filter(|(_, dark)| wanted(*dark)).map(|(group, dark)| (Some(t(group).to_string()), built_in(dark)));
     let imported: Vec<Choice> = custom.iter().filter(|c| wanted(c.theme.dark)).map(|c| Choice { value: c.id(), label: c.theme.name.clone() }).collect();
-    grouped(system.into_iter().chain(groups).chain((!imported.is_empty()).then(|| (Some("Custom".to_string()), imported))))
+    grouped(system.into_iter().chain(groups).chain((!imported.is_empty()).then(|| (Some(t("Custom").to_string()), imported))))
 }
 
 /// A theme drawn small: its window, its text and its accent.
@@ -115,7 +115,11 @@ fn picker(d: &mut Settings, setting: &'static Setting, holds: Holds, cx: &mut Co
         Some(theme) => Some(chip(theme)),
         None => (held == SYSTEM).then(|| system_chip(a, custom)),
     };
-    let trigger = action(setting.id, "").gap(px(6.)).children(chip).child(t(&name(custom, &held)).to_string()).child(icon("chevron-down", 12., TEXT_3));
+    let trigger = action(setting.id, "")
+        .gap(px(6.))
+        .children(chip)
+        .child(if held == SYSTEM { t("System").to_string() } else { name(custom, &held) })
+        .child(icon("chevron-down", 12., TEXT_3));
     let from = (holds.only(), d.side.theme_edits);
     let menu = dropdown(
         setting.id,
@@ -194,6 +198,16 @@ mod tests {
                 Row::Pick(choice) => format!("{} = {}", choice.label, choice.value),
             })
             .collect()
+    }
+
+    #[test]
+    fn an_imported_theme_keeps_its_name_in_the_chinese_menu() {
+        i18n::set(i18n::Locale::ChineseSimplified);
+        let shown = lines(&menu(&[custom("Dark", true)], None));
+        i18n::set(i18n::Locale::English);
+        assert_eq!(shown.first().map(String::as_str), Some("系统 = system"));
+        assert!(shown.contains(&"# 浅色".to_string()) && shown.contains(&"# 自定义".to_string()), "{shown:?}");
+        assert!(shown.iter().any(|l| l.starts_with("Dark = ")), "{shown:?}");
     }
 
     #[test]

@@ -38,10 +38,10 @@ fn menu(sounds: &Sounds) -> Vec<Row> {
     let built = BUILT_IN.len();
     let mut rows = picks(list.iter().take(built).enumerate().map(|(i, c)| (i.to_string(), c.name.clone())).collect());
     if list.len() > built {
-        rows.push(Row::Heading("Custom".into()));
+        rows.push(Row::Heading(i18n::t("Custom").into()));
         rows.extend(picks(list.iter().enumerate().skip(built).map(|(i, c)| (i.to_string(), c.name.clone())).collect()));
     }
-    rows.push(Row::Pick(Pick { value: ADD.into(), label: "Add custom audio\u{2026}".into() }));
+    rows.push(Row::Pick(Pick { value: ADD.into(), label: i18n::t("Add custom audio\u{2026}").into() }));
     rows
 }
 

@@ -98,11 +98,9 @@ fn find<'a>(rows: &'a [Shortcut], c: &Custom, words: &[String]) -> Vec<&'a Short
             let topic = TOPICS.iter().find(|(t, _)| *t == r.topic).map_or("", |(_, title)| title);
             let keys = r.keys(c);
             let glyphs: Vec<String> = keys.iter().map(|k| shown(k).replace(' ', "")).collect();
-            let fields: Vec<&str> = [r.label, topic, r.place.unwrap_or_default()]
-                .into_iter()
-                .chain(keys.iter().map(String::as_str))
-                .chain(glyphs.iter().map(String::as_str))
-                .collect();
+            let names = [r.label, topic, r.place.unwrap_or_default()];
+            let fields: Vec<&str> =
+                names.into_iter().chain(names.map(t)).chain(keys.iter().map(String::as_str)).chain(glyphs.iter().map(String::as_str)).collect();
             crate::palette::matches(words, &fields)
         })
         .collect()
@@ -969,6 +967,16 @@ mod tests {
         assert_eq!(labels(&shown(&native("cmd-k", None)).replace(' ', "")), ["Command palette"]);
         assert_eq!(labels("cmd-shift-y"), ["Split down"]);
         assert!(labels("zzz").is_empty());
+    }
+
+    #[test]
+    fn search_finds_a_shortcut_by_the_label_it_shows_in_chinese() {
+        i18n::set(i18n::Locale::ChineseSimplified);
+        let labels = |q: &str| find(&SHORTCUTS, &Custom::default(), &words(q)).iter().map(|r| r.label).collect::<Vec<_>>();
+        let (chinese, english) = (labels("新建会话"), labels("new session"));
+        i18n::set(i18n::Locale::English);
+        assert!(chinese.contains(&"New session"), "{chinese:?}");
+        assert!(english.contains(&"New session"), "{english:?}");
     }
 
     #[test]

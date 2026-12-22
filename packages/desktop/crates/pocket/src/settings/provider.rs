@@ -5,7 +5,6 @@ use super::dropdown::picks;
 use super::fields::{self, Commit, Draft, TextField};
 use super::models::{effort_options, model_rows};
 use super::{Section, Settings, SettingsEvent, action, field_box, ring_around, row};
-use crate::composer::model_menu::listed_name;
 use crate::desktop::Desktop;
 use crate::models::{effort_label, model_or_default, not_found};
 use crate::util::tilde;
@@ -317,7 +316,7 @@ impl Settings {
         let p = LaunchPick::PROVIDERS[i];
         let model = self.store.agents.provider(p).model;
         let (id, offered) = (setting.id, self.offered_models(p));
-        let trigger = action(id, "").child(t(&listed_name(&model, offered)).to_string()).gap(px(6.)).child(icon("chevron-down", 12., TEXT_3));
+        let trigger = action(id, "").child(super::models::shown_model(&model, offered)).gap(px(6.)).child(icon("chevron-down", 12., TEXT_3));
         let menu = dropdown(
             id,
             trigger,
