@@ -840,6 +840,8 @@ enum Ask {
         key: TaskKey,
         part: Part,
         older: bool,
+        /// The round asked for, of a page or a diff, and the diff's scope.
+        of: (u32, Scope),
     },
     Change {
         key: TaskKey,
@@ -976,7 +978,7 @@ impl Work {
 
     /// Reads a file's diff, a proof file or a branch's pull request, unless it is on its way.
     pub fn read(&mut self, o: &Outbox, key: &TaskKey, part: Part) {
-        self.send_once(o, Ask::Part { key: key.clone(), part, older: false });
+        self.send_once(o, self.part(key.clone(), part, false));
     }
 
     pub fn older(&mut self, o: &Outbox, key: &TaskKey, part: Part) {
@@ -986,14 +988,33 @@ impl Work {
             _ => false,
         });
         if more {
-            self.send_once(o, Ask::Part { key: key.clone(), part, older: true });
+            self.send_once(o, self.part(key.clone(), part, true));
         }
+    }
+
+    fn part(&self, key: TaskKey, part: Part, older: bool) -> Ask {
+        let of = self.tasks.get(&key).map_or_else(Default::default, |t| match part {
+            Part::Page => (t.round, Default::default()),
+            Part::Changes => t.changes_of,
+            _ => Default::default(),
+        });
+        Ask::Part { key, part, older, of }
+    }
+
+    /// Whether `ask` is for a page or a diff of a round or scope the task has moved off since.
+    fn moved_off(&self, ask: &Ask) -> bool {
+        let Ask::Part { key, part, of, .. } = ask else { return false };
+        self.tasks.get(key).is_some_and(|t| match part {
+            Part::Page => t.round != of.0,
+            Part::Changes => t.changes_of != *of,
+            _ => false,
+        })
     }
 
     /// Whether `part` is still to be read or on its way, an older page aside.
     pub fn reading(&self, key: &TaskKey, part: &Part) -> bool {
         self.due_parts.iter().any(|(k, p)| k == key && p == part)
-            || self.sent.values().any(|(_, ask)| matches!(ask, Ask::Part { key: k, part: p, older: false } if k == key && p == part))
+            || self.sent.values().any(|(_, ask)| matches!(ask, Ask::Part { key: k, part: p, older: false, .. } if k == key && p == part))
     }
 
     pub fn read_starters(&mut self, o: &Outbox) {
@@ -1060,7 +1081,7 @@ impl Work {
             self.send(o, Ask::Cards(cards.to_vec()));
         }
         for (key, part) in std::mem::take(&mut self.due_parts) {
-            self.send(o, Ask::Part { key, part, older: false });
+            self.send(o, self.part(key, part, false));
         }
         if std::mem::take(&mut self.due_starters) {
             self.read_starters(o);
@@ -1091,6 +1112,9 @@ impl Work {
     /// Takes a refusal of one of its requests; false when the request was none of them.
     pub fn refused(&mut self, e: &BotError) -> bool {
         let Some((seq, ask)) = self.sent.remove(&e.request) else { return false };
+        if self.moved_off(&ask) {
+            return true;
+        }
         let why = Refused { code: e.code.clone(), message: if e.message.is_empty() { UNSENT.into() } else { e.message.clone() } };
         match ask {
             Ask::List | Ask::More { .. } | Ask::Rows(_) => {
@@ -1146,6 +1170,10 @@ impl Work {
                 self.listed(seq, ask, rows, counts, hosts, cursor);
             }
             Reply::Page { request, key, page } => {
+                if self.sent.get(&request).is_some_and(|(_, ask)| self.moved_off(ask)) {
+                    self.sent.remove(&request);
+                    return;
+                }
                 if self.answered(&request, &key, Part::Page).is_none() {
                     return;
                 }
@@ -1158,6 +1186,10 @@ impl Work {
                 t.failed.remove(&Part::Page);
             }
             Reply::Changes { request, key, changes } => {
+                if self.sent.get(&request).is_some_and(|(_, ask)| self.moved_off(ask)) {
+                    self.sent.remove(&request);
+                    return;
+                }
                 if self.answered(&request, &key, Part::Changes).is_none() {
                     return;
                 }
@@ -1334,7 +1366,7 @@ impl Work {
     /// Whether the reply to `request` is the one in flight for this part and newer than what it shows; it then says
     /// whether it was an older page.
     fn answered(&mut self, request: &str, key: &TaskKey, part: Part) -> Option<bool> {
-        let (seq, Ask::Part { key: k, part: p, older }) = self.sent.get(request)? else { return None };
+        let (seq, Ask::Part { key: k, part: p, older, .. }) = self.sent.get(request)? else { return None };
         let (seq, older, fits) = (*seq, *older, k == key && *p == part);
         if !fits {
             return None;
@@ -1373,14 +1405,11 @@ impl Work {
             Ask::More { .. } => o.work_list(&self.list.filter, self.list.cursor.as_deref()),
             Ask::Rows(keys) => o.work_rows(&self.list.filter, keys),
             Ask::Cards(keys) => o.work_rows(&WorkFilter::default(), keys),
-            Ask::Part { key, part, older } => {
+            Ask::Part { key, part, older, of } => {
                 let t = cached(key);
                 match part {
-                    Part::Page => o.work_get(key, t.map_or(0, |t| t.round)),
-                    Part::Changes => {
-                        let (round, scope) = t.map_or_else(Default::default, |t| t.changes_of);
-                        o.work_changes(key, round, scope)
-                    }
+                    Part::Page => o.work_get(key, of.0),
+                    Part::Changes => o.work_changes(key, of.0, of.1),
                     Part::Activity => o.work_activity(key, t.and_then(|t| t.events_cursor.as_deref()).filter(|_| *older)),
                     Part::Comments => o.work_comments(key, t.and_then(|t| t.comments_cursor.as_deref()).filter(|_| *older)),
                     Part::Patch(p) => o.work_diff(key, p),
@@ -1828,6 +1857,106 @@ mod tests {
         w.refused(&refusal(&request, STALE));
         w.refresh(&o);
         assert_eq!(kinds(&sent(&rx)), ["bottask.get", "bottask.changes"]);
+    }
+
+    /// The scopes asked for in `frames`, each with its request's id.
+    fn diffs(frames: &[Value]) -> Vec<(String, String)> {
+        let asked = frames.iter().filter(|f| f["type"] == "bottask.changes");
+        asked.map(|f| (f["scope"].as_str().unwrap().to_string(), id(f))).collect()
+    }
+
+    fn diff(request: &str, key: &TaskKey, added: u32) -> Reply {
+        Reply::Changes { request: request.into(), key: key.clone(), changes: Box::new(WorkChanges { added, ..Default::default() }) }
+    }
+
+    fn added(w: &Work, key: &TaskKey) -> Option<u32> {
+        w.tasks[key].changes.as_ref().map(|c| c.added)
+    }
+
+    /// A task opened before its round was known, then found to be on a later one: both diffs on their way.
+    fn asked_twice() -> (Work, Outbox, Receiver<Value>, TaskKey, String, String) {
+        let (o, rx) = outbox();
+        let (mut w, key) = (Work::default(), TaskKey::new("b", "a"));
+        w.select(&o, &key);
+        let everything = diffs(&sent(&rx)).remove(0).1;
+        w.changes(&o, &key, 0, Scope::Round);
+        let (scope, round) = diffs(&sent(&rx)).pop().expect("the round's diff is asked for");
+        assert_eq!(scope, "round");
+        (w, o, rx, key, everything, round)
+    }
+
+    #[test]
+    fn a_diff_asked_before_the_round_was_known_is_dropped_for_the_round_asked_after() {
+        let (mut w, _, _, key, everything, round) = asked_twice();
+        w.apply(diff(&everything, &key, 612));
+        assert_eq!(added(&w, &key), None, "the loading slot stays");
+        assert!(w.reading(&key, &Part::Changes));
+        w.apply(diff(&round, &key, 9));
+        assert_eq!(added(&w, &key), Some(9));
+    }
+
+    #[test]
+    fn replies_in_the_wrong_order_leave_the_diff_of_the_scope_on_screen() {
+        let (mut w, _, _, key, everything, round) = asked_twice();
+        w.apply(diff(&round, &key, 9));
+        w.apply(diff(&everything, &key, 612));
+        assert_eq!(added(&w, &key), Some(9));
+    }
+
+    #[test]
+    fn going_back_to_a_scope_still_on_its_way_takes_its_reply() {
+        let (mut w, o, rx, key, everything, round) = asked_twice();
+        w.changes(&o, &key, 0, Scope::All);
+        w.changes(&o, &key, 0, Scope::Round);
+        assert!(diffs(&sent(&rx)).is_empty(), "both are asked for already");
+        w.apply(diff(&everything, &key, 612));
+        w.apply(diff(&round, &key, 9));
+        assert_eq!(added(&w, &key), Some(9));
+    }
+
+    #[test]
+    fn a_refused_diff_of_a_scope_no_longer_shown_says_nothing() {
+        let (mut w, _, _, key, everything, _) = asked_twice();
+        assert!(w.refused(&refusal(&everything, "failed")));
+        assert!(!w.tasks[&key].failed.contains_key(&Part::Changes));
+    }
+
+    #[test]
+    fn a_task_left_and_opened_again_does_not_take_the_diff_it_asked_for_before() {
+        let (o, rx) = outbox();
+        let (mut w, a) = (Work::default(), TaskKey::new("b", "a"));
+        w.select(&o, &a);
+        let everything = diffs(&sent(&rx)).remove(0).1;
+        w.select(&o, &TaskKey::new("b", "other"));
+        sent(&rx);
+        // The page opens it on the round this time.
+        w.tasks.entry(a.clone()).or_default().changes_of = (0, Scope::Round);
+        w.select(&o, &a);
+        let (scope, round) = diffs(&sent(&rx)).pop().expect("the round's diff is asked for");
+        assert_eq!(scope, "round");
+        w.apply(diff(&everything, &a, 612));
+        assert_eq!(added(&w, &a), None);
+        w.apply(diff(&round, &a, 9));
+        assert_eq!(added(&w, &a), Some(9));
+    }
+
+    #[test]
+    fn a_page_of_the_round_the_owner_left_is_not_taken_for_the_one_picked() {
+        let (o, rx) = outbox();
+        let (mut w, key) = (Work::default(), TaskKey::new("b", "a"));
+        let page = |request: &str| {
+            let row = row("a", "review", 1);
+            Reply::Page { request: request.into(), key: TaskKey::new("b", "a"), page: Box::new(WorkTask { row, ..Default::default() }) }
+        };
+        w.read(&o, &key, Part::Page);
+        let current = id(&sent(&rx)[0]);
+        w.round(&o, &key, 1);
+        let asked = sent(&rx);
+        assert_eq!(asked.iter().map(|f| f["round"].as_u64()).collect::<Vec<_>>(), [Some(1)]);
+        w.apply(page(&current));
+        assert!(w.tasks[&key].page.is_none());
+        w.apply(page(&id(&asked[0])));
+        assert!(w.tasks[&key].page.is_some());
     }
 
     #[test]
