@@ -1,6 +1,6 @@
 use crate::desktop::Desktop;
 use crate::desktop::chrome::Confirm;
-use crate::status::{Status, is_child};
+use crate::status::{Status, listed};
 use crate::terminals::sessions::Session;
 use agents::Summary;
 use gpui_kit::*;
@@ -22,9 +22,9 @@ pub fn busy(summary: Option<&Summary>, session: Option<&Session>) -> Option<Busy
     }
 }
 
-/// The one terminal all of `sessions` run in. A delegated session doesn't count, as it closes with its parent.
-fn only_terminal<'a>(sessions: impl Iterator<Item = &'a Summary>) -> Option<&'a str> {
-    let mut terminals = sessions.filter(|a| !is_child(a)).map(|a| a.terminal_id.as_str());
+/// The one terminal all of the sessions `list` shows run in, of those `here`. A hidden delegated one doesn't count, as it closes with its parent.
+fn only_terminal(list: &[Summary], here: impl Fn(&Summary) -> bool) -> Option<&str> {
+    let mut terminals = listed(list).into_iter().filter(|a| here(a)).map(|a| a.terminal_id.as_str());
     let first = terminals.next()?;
     terminals.all(|t| t == first).then_some(first)
 }
@@ -37,8 +37,11 @@ impl Desktop {
             return None;
         }
         let sessions = &self.terminals.read(cx).sessions;
-        let here = |a: &&Summary| sessions.get(&a.terminal_id).is_some_and(|s| self.place_of(&s.info, cx).as_deref() == Some(tree));
-        only_terminal(self.agents.list.iter().filter(here)).map(str::to_string)
+        // A bot working in a thread's folder has no card there.
+        let thread = self.store.is_scratch(tree);
+        let here =
+            |a: &Summary| !(thread && a.bot.is_some()) && sessions.get(&a.terminal_id).is_some_and(|s| self.place_of(&s.info, cx).as_deref() == Some(tree));
+        only_terminal(&self.agents.list, here).map(str::to_string)
     }
 
     pub(crate) fn is_kept(&self, id: &str, cx: &App) -> bool {
@@ -56,6 +59,13 @@ impl Desktop {
             self.fail(KEPT, cx);
         }
         kept
+    }
+
+    /// Closes terminal `id` once the user confirmed, unless its tree's other sessions ended while they were asked.
+    pub(crate) fn close_confirmed(&mut self, id: &str, cx: &mut Context<Self>) {
+        if !self.refuses_close(id, cx) {
+            self.close_pane(id, cx);
+        }
     }
 
     /// Asks before closing terminals when one of them is busy, unless the user turned that off; returns whether it asked, so the caller closes them itself otherwise.
@@ -108,29 +118,31 @@ mod tests {
         assert_eq!(busy(Some(&untitled), None), Some(Busy::Agent { title: "claude".into() }));
     }
 
-    fn in_terminal(id: &str) -> Summary {
-        Summary { terminal_id: id.into(), ..Default::default() }
+    fn session(id: &str, terminal: &str) -> Summary {
+        Summary { id: id.into(), terminal_id: terminal.into(), ..Default::default() }
     }
 
-    fn delegated(id: &str) -> Summary {
-        Summary { relationship: "subagent".into(), parent: "lead".into(), ..in_terminal(id) }
+    fn delegated(id: &str, parent: &str) -> Summary {
+        Summary { relationship: "subagent".into(), parent: parent.into(), ..session(id, id) }
     }
 
     #[test]
     fn a_tree_keeps_its_session_only_while_it_has_no_other() {
-        assert_eq!(only_terminal([in_terminal("a")].iter()), Some("a"));
-        assert_eq!(only_terminal([in_terminal("a"), in_terminal("b")].iter()), None);
-        assert_eq!(only_terminal([].iter()), None);
+        let list = [session("a", "a"), session("b", "b")];
+        assert_eq!(only_terminal(&list, |a| a.id == "a"), Some("a"));
+        assert_eq!(only_terminal(&list, |_| true), None);
+        assert_eq!(only_terminal(&list, |_| false), None);
     }
 
     #[test]
     fn two_agents_in_one_terminal_close_together_so_it_is_kept() {
-        assert_eq!(only_terminal([in_terminal("a"), in_terminal("a")].iter()), Some("a"));
+        assert_eq!(only_terminal(&[session("a", "shell"), session("b", "shell")], |_| true), Some("shell"));
     }
 
     #[test]
-    fn a_delegated_session_does_not_stand_in_for_its_parent() {
-        assert_eq!(only_terminal([delegated("b"), in_terminal("a")].iter()), Some("a"));
-        assert_eq!(only_terminal([delegated("b")].iter()), None);
+    fn a_delegated_session_counts_only_once_its_parent_is_gone() {
+        assert_eq!(only_terminal(&[delegated("b", "a"), session("a", "a")], |_| true), Some("a"));
+        assert_eq!(only_terminal(&[delegated("b", "gone"), session("a", "a")], |_| true), None);
+        assert_eq!(only_terminal(&[delegated("b", "gone")], |_| true), Some("b"));
     }
 }
