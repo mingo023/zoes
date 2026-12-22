@@ -90,7 +90,6 @@ pub(crate) struct Size {
     pub(super) pad: f32,
 }
 
-/// What a section lays out.
 #[derive(Clone, Default)]
 pub(crate) struct Lay {
     rows: Vec<Size>,
@@ -279,14 +278,14 @@ impl Held {
         changed
     }
 
-    /// Lets the row go, once; the keys of the row moved and the row it takes the place of, when that moves it.
-    fn release(&mut self) -> Option<(String, String)> {
+    /// A downward drag lands after the target, an upward drag before it.
+    fn release(&mut self) -> Option<(String, String, bool)> {
         let (from, to) = self.slide.release()?;
         let mut order = self.keys.clone();
         let key = order.remove(from);
         order.insert(to, key);
         self.landing = Some(order);
-        (from != to).then(|| (self.keys[from].clone(), self.keys[to].clone()))
+        (from != to).then(|| (self.keys[from].clone(), self.keys[to].clone(), from < to))
     }
 
     /// Notes the section a carried project is `over` and its place there; true when that changes what's drawn.
@@ -341,7 +340,6 @@ impl Held {
         off.then_some(self.slide.pointer - self.slide.grab)
     }
 
-    /// The held row's top where it's drawn.
     fn drawn_top(&self) -> Option<f32> {
         Some(self.floating().unwrap_or(self.slide.top()? + self.slide.offsets.get(self.slide.from).copied().unwrap_or(0.)))
     }
@@ -367,8 +365,7 @@ impl Held {
     }
 }
 
-/// A row as last drawn.
-struct Was {
+struct DrawnRow {
     key: String,
     /// Its slot's top.
     top: f32,
@@ -380,7 +377,7 @@ struct Was {
 struct Laid {
     /// Where its first row sits, or would.
     top: f32,
-    rows: Vec<Was>,
+    rows: Vec<DrawnRow>,
     /// The height its rows took.
     height: f32,
     /// How much taller than that it was drawn.
@@ -520,7 +517,6 @@ impl Sidebar {
         r.held.as_ref().map(|h| h.carry.room(section)).or_else(|| r.settle.as_ref().and_then(|s| s.rooms.get(&section).copied())).unwrap_or(0.)
     }
 
-    /// Whether a project is carried over `section`.
     pub(super) fn carried_over(&self, section: Section) -> bool {
         self.reorder.held.as_ref().is_some_and(|h| h.carry.over.is_some_and(|o| o.0 == section))
     }
@@ -563,10 +559,10 @@ impl Sidebar {
             self.reorder.landing = self.landing(section);
             self.reorder.held = None;
             cx.emit(SidebarEvent::DropInto { path, section, beside });
-        } else if let Some((from, to)) = held.release() {
+        } else if let Some((from, to, after)) = held.release() {
             cx.emit(match &held.list {
                 List::Trees(project) => SidebarEvent::DropTree { project: project.clone(), from, to },
-                List::Projects(section) => SidebarEvent::DropProject { path: from, onto: to, section: *section },
+                List::Projects(section) => SidebarEvent::DropInto { path: from, section: *section, beside: Some((to, after)) },
                 List::Threads => SidebarEvent::DropScratch { from, to },
             });
         }
@@ -597,7 +593,7 @@ impl Sidebar {
             Some(Drawn::Shifted(o) | Drawn::Lifted(o)) => o,
             Some(Drawn::Carried(_)) | None => 0.,
         };
-        let rows = keys.into_iter().zip(slots).enumerate().map(|(ix, (key, (top, _)))| Was { key, top, shift: shift(ix) }).collect();
+        let rows = keys.into_iter().zip(slots).enumerate().map(|(ix, (key, (top, _)))| DrawnRow { key, top, shift: shift(ix) }).collect();
         Laid { top, rows, height, room }
     }
 
@@ -636,7 +632,7 @@ fn slots(list: &ScrollHandle) -> Vec<(f32, f32)> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Drawn, Held, Laid, Landing, Lay, List, Section, Settle, Size, Was, beside, place, stack};
+    use super::{Drawn, DrawnRow, Held, Laid, Landing, Lay, List, Section, Settle, Size, beside, place, stack};
     use std::time::{Duration, Instant};
 
     const ROWS: [(f32, f32); 3] = [(0., 28.), (29., 28.), (58., 28.)];
@@ -663,8 +659,8 @@ mod tests {
 
     #[test]
     fn a_released_row_moves_onto_the_row_whose_place_it_takes() {
-        assert_eq!(holding(0, 70.).release(), Some(("a".into(), "c".into())));
-        assert_eq!(holding(2, 6.).release(), Some(("c".into(), "a".into())));
+        assert_eq!(holding(0, 70.).release(), Some(("a".into(), "c".into(), true)));
+        assert_eq!(holding(2, 6.).release(), Some(("c".into(), "a".into(), false)));
         assert_eq!(holding(1, 34.).release(), None);
     }
 
@@ -786,7 +782,7 @@ mod tests {
 
     fn laid(s: Section, top: f32, rows: &[(&str, f32, f32)], room: f32) -> Laid {
         let height = stack(s, &laying(rows.len(), 28., 0., 0.)).1;
-        Laid { top, rows: rows.iter().map(|(key, top, shift)| Was { key: key.to_string(), top: *top, shift: *shift }).collect(), height, room }
+        Laid { top, rows: rows.iter().map(|(key, top, shift)| DrawnRow { key: key.to_string(), top: *top, shift: *shift }).collect(), height, room }
     }
 
     /// "a" let go at `top` over group 1, drawn as `group`, with Other closed over the place it left.

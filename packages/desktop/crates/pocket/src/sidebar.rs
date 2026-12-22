@@ -47,7 +47,6 @@ use gpui_kit::*;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
-use store::sections::Sort;
 use theme::*;
 
 /// Whether `cards` hold a Bot's session, which marks its checkout's row with the bot icon.
@@ -371,13 +370,6 @@ impl Desktop {
                 let keys = self.row_keys(project, cx);
                 self.store.sections.move_tree(project, keys, from, to);
                 self.store.save();
-                cx.notify();
-            }
-            SidebarEvent::DropProject { path, onto, section } => {
-                if self.store.sections.sort == Sort::Manual {
-                    self.store.move_project(path, onto);
-                }
-                self.drop_into(path, *section, None);
                 cx.notify();
             }
             SidebarEvent::DropInto { path, section, beside } => {

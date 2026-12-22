@@ -235,7 +235,6 @@ pub(crate) enum SidebarEvent {
     Renamed { tree: String, title: String },
     GroupRenamed { group: u32, name: String },
     DropTree { project: String, from: String, to: String },
-    DropProject { path: String, onto: String, section: Section },
     DropInto { path: String, section: Section, beside: Option<(String, bool)> },
     TogglePins,
     ToggleGroup { id: u32, clicks: usize },
