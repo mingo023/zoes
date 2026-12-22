@@ -272,6 +272,7 @@ func TestRemoveFinishesAFolderGitForgotWithoutDeleting(t *testing.T) {
 		t.Fatal(err)
 	}
 	release := held(t, c.Path)
+	os.Symlink(p, filepath.Join(c.Path, "cache-link"))
 	go func() {
 		for {
 			if _, err := os.Stat(filepath.Join(p, ".git", "worktrees", "calm-otter")); err != nil {
@@ -286,6 +287,9 @@ func TestRemoveFinishesAFolderGitForgotWithoutDeleting(t *testing.T) {
 	}
 	if _, err := os.Stat(c.Path); !os.IsNotExist(err) {
 		t.Fatalf("folder kept: %v", err)
+	}
+	if status := git(t, p, "status", "--porcelain"); status != "" {
+		t.Fatalf("the folder a link led to lost files:\n%s", status)
 	}
 }
 

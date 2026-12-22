@@ -501,24 +501,25 @@ func TestAFolderProjectAboveARepoProjectDoesNotTakeItsWorktrees(t *testing.T) {
 	}
 }
 
-func TestASubagentsFolderThatCannotBeDeletedDoesNotKeepTheParentsWorktree(t *testing.T) {
+func TestSubagentsFoldersThatCannotBeDeletedAreNamedAndDoNotKeepTheParentsWorktree(t *testing.T) {
 	var b bench
 	tree := func(name string) string { return filepath.Join(b.root, "pocket", name) }
-	_, _, p := local(t, aPhone, withWorkspace(t, &b), func(s *Server) {
+	local(t, aPhone, withWorkspace(t, &b), func(s *Server) {
 		s.Workspace.SubagentTrees = func(string, func(string, int64) string) (orch.Subtrees, error) {
-			return orch.Subtrees{Local: []string{tree("child")}}, nil
+			return orch.Subtrees{Local: []string{tree("child"), tree("other")}}, nil
 		}
 	})
-	for _, name := range []string{"parent", "child"} {
+	for _, name := range []string{"parent", "child", "other"} {
 		if _, err := worktree.Add(b.s.Registry.Load(), b.project, name, ""); err != nil {
 			t.Fatal(err)
 		}
 	}
 	hold(t, tree("child"))
-	helloWith(p, proto.CapWorkspace)
-	p.send(`{"type":"worktree.delete","id":"wd","path":` + q(tree("parent")) + `,"deleteBranch":true}`)
-	if m := p.reply("wd"); m["type"] != "error" || !strings.Contains(fmt.Sprint(m["message"]), tree("child")) {
-		t.Fatalf("the reply doesn't name the child's folder: %v", m)
+	hold(t, tree("other"))
+	c := &conn{s: b.s, who: peer.Principal{Kind: peer.Owner}}
+	err := c.removeWorktree(tree("parent"), nil, hosts.Deletion{DeleteBranch: true})
+	if err == nil || !strings.Contains(err.Error(), tree("child")) || !strings.Contains(err.Error(), tree("other")) {
+		t.Fatalf("the error doesn't name both folders: %v", err)
 	}
 	if _, err := os.Stat(tree("parent")); !os.IsNotExist(err) {
 		t.Errorf("the parent's folder stayed: %v", err)

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -368,7 +369,7 @@ func Remove(f registry.File, project, path string) error {
 
 func removeFolder(path string) error {
 	for deadline := time.Now().Add(folderWait); ; time.Sleep(100 * time.Millisecond) {
-		err := os.RemoveAll(path)
+		err := removeOnce(path)
 		if err == nil {
 			return nil
 		}
@@ -376,4 +377,37 @@ func removeFolder(path string) error {
 			return fmt.Errorf("%w: %w", ErrFolderStays, err)
 		}
 	}
+}
+
+// removeOnce deletes what one walk of path finds. os.RemoveAll reads a folder again until it's empty, so it may never
+// return while something writes there.
+func removeOnce(path string) error {
+	var dirs []string
+	remove := func(p string) error {
+		if err := os.Remove(p); !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+		return nil
+	}
+	err := filepath.WalkDir(path, func(p string, d fs.DirEntry, err error) error {
+		switch {
+		case errors.Is(err, fs.ErrNotExist):
+			return nil
+		case err != nil:
+			return err
+		case d.IsDir():
+			dirs = append(dirs, p)
+			return nil
+		}
+		return remove(p)
+	})
+	if err != nil {
+		return err
+	}
+	for _, dir := range slices.Backward(dirs) {
+		if err := remove(dir); err != nil {
+			return err
+		}
+	}
+	return nil
 }

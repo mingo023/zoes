@@ -369,7 +369,7 @@ func (c *conn) removeWorktree(path string, subagents []string, d hosts.Deletion)
 			}
 		}
 		if errors.Is(err, worktree.ErrFolderStays) {
-			stays = err
+			stays = errors.Join(stays, err)
 			continue
 		}
 		if err != nil {
