@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <link rel="icon" href="data:,">
+  <title>Task review motion · Zoes</title>
+  <link rel="stylesheet" href="../../../zoes-bot/zoes-ui.css">
+  <link rel="stylesheet" href="../../review.css">
+  <style>
+    body{overflow:auto;padding:12px;font:13px/19px Geist,system-ui,sans-serif}
+    main{max-width:1280px;margin:auto}
+    nav{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+    video,input{display:block;width:100%;accent-color:var(--text)}
+    video{margin-top:12px;border-radius:8px;box-shadow:0 0 0 1px var(--sep);max-height:calc(100dvh - 168px);aspect-ratio:16/9}
+    main input[type=range]{height:32px;margin:0;padding:0;background:none;border:0}
+    output{font-variant-numeric:tabular-nums;color:var(--text-2);margin-left:auto}
+    small{display:block;margin-top:8px}
+    #clip{width:min(100%,320px);height:36px}
+    a{color:var(--text-2)}
+    .btn.primary{min-width:76px}
+  </style>
+</head>
+<body>
+<main>
+  <nav aria-label="Interaction">
+    <select id="clip" aria-label="Interaction">
+      <optgroup label="Decision">
+        <option value="approve">Approve and advance</option>
+        <option value="complete">Last approval</option>
+        <option value="same">Only result in a filter</option>
+        <option value="reduced">Approve with reduced motion</option>
+      </optgroup>
+      <optgroup label="Queue and reader">
+        <option value="row-move">Planned to Working</option>
+        <option value="list">Open a task from the list</option>
+        <option value="card">Open a task from chat</option>
+        <option value="load">Loading to loaded</option>
+        <option value="step">New live step</option>
+        <option value="question">Question arrives</option>
+        <option value="handoff">Hand-in arrives</option>
+        <option value="recovery">Branch in use</option>
+        <option value="retry">Retry after recovery</option>
+      </optgroup>
+      <optgroup label="Feedback and evidence">
+        <option value="line-note">Add a line note</option>
+        <option value="comment">Open Comment</option>
+        <option value="feedback">Open Send back</option>
+        <option value="returned">Send back acknowledged</option>
+        <option value="proof">Open and close proof</option>
+      </optgroup>
+      <optgroup label="Navigation">
+        <option value="sheet">Approval sheet</option>
+        <option value="menu">More menu</option>
+        <option value="manage">Open Manage</option>
+        <option value="expand">Expand Task settings</option>
+      </optgroup>
+    </select>
+    <a href="../after/graphite-light/review.webp">Cart hand-in</a>
+    <output></output>
+  </nav>
+  <video playsinline muted preload="auto" aria-label="Review motion reference"></video>
+  <input type="range" min="0" value="0" step="1" aria-label="Frame">
+  <nav aria-label="Playback">
+    <button id="play" class="btn primary">Play</button>
+    <button id="prev" class="btn secondary">Previous</button>
+    <button id="next" class="btn secondary">Next</button>
+    <button id="slow" class="btn ghost" aria-pressed="false">0.25×</button>
+  </nav>
+  <small>60 fps · Use ← and → to step one frame. Each action begins at frame 18. Proof closes at frame 71.</small>
+</main>
+<script>
+const q=s=>document.querySelector(s), v=q('video'), slider=q('input'), play=q('#play'), slow=q('#slow')
+const clip=q('#clip')
+function show(frame) {
+  slider.value=frame
+  const delta=Math.round((frame-18)*1000/60)
+  q('output').textContent='Frame '+frame+' · '+(delta>0?'+':'')+delta+' ms'
+  q('#prev').disabled=frame===0
+  q('#next').disabled=frame===Number(slider.max)
+}
+let pending
+function seek(frame) {
+  v.pause()
+  frame=Math.max(0,Math.min(frame,Number(slider.max)))
+  show(frame)
+  // Overlapping seeks can leave Chromium waiting for a frame it discarded.
+  if (v.seeking) pending=frame
+  else v.currentTime=frame/60
+}
+v.onseeked=()=>{
+  if (pending===undefined) return
+  const frame=pending
+  pending=undefined
+  if (Math.round(v.currentTime*60)!==frame) v.currentTime=frame/60
+}
+async function choose() {
+  pending=undefined
+  v.pause()
+  const option=clip.selectedOptions[0]
+  const source=option.value+'.mp4'
+  if (location.protocol.startsWith('http') && !option.url)
+    option.url=URL.createObjectURL(await (await fetch(source)).blob())
+  if (!option.selected) return
+  v.src=option.url || source
+  v.defaultPlaybackRate=v.playbackRate=slow.getAttribute('aria-pressed')==='true' ? 0.25 : 1
+  play.textContent='Play'
+  document.title=option.text+' · Zoes'
+}
+function route(){
+  const requested=location.hash.slice(1)
+  clip.value=[...clip.options].some(o=>o.value===requested)?requested:'approve'
+  choose()
+}
+clip.onchange=()=>{location.hash=clip.value}
+window.onhashchange=route
+v.onloadedmetadata=()=>{slider.max=Math.round(v.duration*60)-1;show(0)}
+function track(_,frame) {
+  if(!v.paused && !v.seeking) show(Math.round(frame.mediaTime*60))
+  v.requestVideoFrameCallback(track)
+}
+v.requestVideoFrameCallback(track)
+play.onclick=()=>{
+  if(!v.paused) return v.pause()
+  if(v.ended || q('#next').disabled) seek(0)
+  v.play()
+}
+v.onplay=()=>play.textContent='Pause'
+v.onpause=()=>play.textContent='Play'
+v.onended=()=>{show(Number(slider.max));play.textContent='Replay'}
+q('#prev').onclick=()=>seek(+slider.value-1)
+q('#next').onclick=()=>seek(+slider.value+1)
+slow.onclick=()=>{
+  v.playbackRate=v.playbackRate===1 ? 0.25 : 1
+  slow.textContent=v.playbackRate===1?'0.25×':'1×'
+  slow.setAttribute('aria-pressed',v.playbackRate!==1)
+}
+slider.oninput=()=>seek(+slider.value)
+document.onkeydown=e=>{
+  if(e.target===clip||!['ArrowLeft','ArrowRight'].includes(e.key)) return
+  e.preventDefault()
+  seek(+slider.value+(e.key==='ArrowLeft'?-1:1))
+}
+route()
+</script>
+</body>
+</html>

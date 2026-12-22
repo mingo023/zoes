@@ -66,4 +66,5 @@ chat* chat
 delegate* chat
 card activity
 drawer activity
+tasks* sessions FIXTURE_BOT_TASKS=1
 * sessions

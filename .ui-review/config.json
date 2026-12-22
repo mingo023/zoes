@@ -25,29 +25,29 @@
       "files": ["packages/desktop/crates/pocket/src/bots.rs", "packages/desktop/crates/pocket/src/bots/**", "packages/desktop/crates/pocket/src/bot_chat.rs", "packages/desktop/crates/pocket/src/bot_chat/**"],
       "capture": ["dark", "botlist", "wait", "botproto-scout", "wait"]
     },
-    "botproto-task-overview": {
-      "files": ["packages/desktop/crates/pocket/src/bots/tasks*.rs", "packages/desktop/crates/pocket/src/bots/tasks/**", "packages/desktop/crates/agents/src/bots/tasks*.rs", "packages/desktop/crates/pocket/src/capture/bots.rs"],
-      "capture": ["dark", "botlist", "wait", "botproto-zoe", "wait", "botproto-task-overview", "wait"]
+    "tasks-review": {
+      "files": ["packages/desktop/crates/pocket/src/bots/tasks*.rs", "packages/desktop/crates/pocket/src/bots/tasks/**", "packages/desktop/crates/agents/src/bots/work.rs", "packages/desktop/crates/pocket/src/capture/bots.rs"],
+      "capture": ["dark", "botlist", "wait", "tasks-review", "wait"]
     },
-    "botproto-task-activity": {
-      "files": ["packages/desktop/crates/pocket/src/bots/tasks*.rs", "packages/desktop/crates/pocket/src/bots/tasks/**", "packages/desktop/crates/agents/src/bots/tasks*.rs", "packages/desktop/crates/pocket/src/capture/bots.rs"],
-      "capture": ["dark", "botlist", "wait", "botproto-zoe", "wait", "botproto-task-activity", "wait"]
+    "tasks-working": {
+      "files": ["packages/desktop/crates/pocket/src/bots/tasks*.rs", "packages/desktop/crates/pocket/src/bots/tasks/**", "packages/desktop/crates/agents/src/bots/work.rs", "packages/desktop/crates/pocket/src/capture/bots.rs"],
+      "capture": ["dark", "botlist", "wait", "tasks-working", "wait"]
     },
-    "botproto-task-comments": {
-      "files": ["packages/desktop/crates/pocket/src/bots/tasks*.rs", "packages/desktop/crates/pocket/src/bots/tasks/**", "packages/desktop/crates/agents/src/bots/tasks*.rs", "packages/desktop/crates/pocket/src/capture/bots.rs"],
-      "capture": ["dark", "botlist", "wait", "botproto-zoe", "wait", "botproto-task-comments", "wait"]
+    "tasks-question": {
+      "files": ["packages/desktop/crates/pocket/src/bots/tasks*.rs", "packages/desktop/crates/pocket/src/bots/tasks/**", "packages/desktop/crates/agents/src/bots/work.rs", "packages/desktop/crates/pocket/src/capture/bots.rs"],
+      "capture": ["dark", "botlist", "wait", "tasks-question", "wait"]
     },
-    "botproto-task-overview-light": {
-      "files": ["packages/desktop/crates/pocket/src/bots/tasks*.rs", "packages/desktop/crates/pocket/src/bots/tasks/**", "packages/desktop/crates/agents/src/bots/tasks*.rs", "packages/desktop/crates/pocket/src/capture/bots.rs"],
-      "capture": ["botlist", "wait", "botproto-zoe", "wait", "botproto-task-overview", "wait"]
+    "tasks-review-light": {
+      "files": ["packages/desktop/crates/pocket/src/bots/tasks*.rs", "packages/desktop/crates/pocket/src/bots/tasks/**", "packages/desktop/crates/agents/src/bots/work.rs", "packages/desktop/crates/pocket/src/capture/bots.rs"],
+      "capture": ["botlist", "wait", "tasks-review", "wait"]
     },
-    "botproto-task-activity-light": {
-      "files": ["packages/desktop/crates/pocket/src/bots/tasks*.rs", "packages/desktop/crates/pocket/src/bots/tasks/**", "packages/desktop/crates/agents/src/bots/tasks*.rs", "packages/desktop/crates/pocket/src/capture/bots.rs"],
-      "capture": ["botlist", "wait", "botproto-zoe", "wait", "botproto-task-activity", "wait"]
+    "tasks-working-light": {
+      "files": ["packages/desktop/crates/pocket/src/bots/tasks*.rs", "packages/desktop/crates/pocket/src/bots/tasks/**", "packages/desktop/crates/agents/src/bots/work.rs", "packages/desktop/crates/pocket/src/capture/bots.rs"],
+      "capture": ["botlist", "wait", "tasks-working", "wait"]
     },
-    "botproto-task-comments-light": {
-      "files": ["packages/desktop/crates/pocket/src/bots/tasks*.rs", "packages/desktop/crates/pocket/src/bots/tasks/**", "packages/desktop/crates/agents/src/bots/tasks*.rs", "packages/desktop/crates/pocket/src/capture/bots.rs"],
-      "capture": ["botlist", "wait", "botproto-zoe", "wait", "botproto-task-comments", "wait"]
+    "tasks-question-light": {
+      "files": ["packages/desktop/crates/pocket/src/bots/tasks*.rs", "packages/desktop/crates/pocket/src/bots/tasks/**", "packages/desktop/crates/agents/src/bots/work.rs", "packages/desktop/crates/pocket/src/capture/bots.rs"],
+      "capture": ["botlist", "wait", "tasks-question", "wait"]
     },
     "board": {
       "files": ["packages/desktop/crates/pocket/src/board.rs", "packages/desktop/crates/pocket/src/board/**"],
