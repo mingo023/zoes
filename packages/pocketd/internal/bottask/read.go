@@ -224,7 +224,15 @@ func (s *Tasks) mine(r proto.BotTaskRequest) (*view, error) {
 	return v, err
 }
 
-var speaksOfPR = regexp.MustCompile(`(?i)\bpull request\b|\bPR\b`)
+var (
+	speaksOfPR = regexp.MustCompile(`(?i)\bpull request\b|\bPR\b`)
+	// deniesPR is a mention that says there is none, as "I opened no PR" or "didn't open a pull request" do.
+	deniesPR = regexp.MustCompile(`(?i)(?:\b(?:no|not|never|without)|n['’]t)(?:\s+[^\s.,;:!?]+){0,2}\s+(?:pull request|PR)\b`)
+)
+
+func claimsPR(summary string) bool {
+	return speaksOfPR.MatchString(deniesPR.ReplaceAllString(summary, ""))
+}
 
 func (s *Tasks) Get(ctx context.Context, r proto.BotTaskRequest) (proto.WorkGet, error) {
 	var g proto.WorkGet
@@ -258,7 +266,7 @@ func (s *Tasks) Get(ctx context.Context, r proto.BotTaskRequest) (proto.WorkGet,
 	}
 	if h != nil {
 		g.Handin = &proto.WorkHandin{ID: h.ID, Round: h.Round, At: h.CreatedAt, By: v.bot.Name, Summary: h.Summary, Decisions: h.Decisions, Open: h.Open,
-			ClaimedPR: speaksOfPR.MatchString(h.Summary), Checks: s.checks(v, h, criteria)}
+			ClaimedPR: claimsPR(h.Summary), Checks: s.checks(v, h, criteria)}
 	}
 	ps, err := proofs(s.store.DB(), v.ID)
 	if err != nil {
@@ -517,7 +525,7 @@ func (s *Tasks) Changes(ctx context.Context, r proto.BotTaskRequest) (proto.Work
 			c.Removed += f.Removed
 		}
 	}
-	c.NoPR = h != nil && speaksOfPR.MatchString(h.Summary) && !pr
+	c.NoPR = h != nil && claimsPR(h.Summary) && !pr
 	return proto.NewWorkChanges(r.ID, c), nil
 }
 

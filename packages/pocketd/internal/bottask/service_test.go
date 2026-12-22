@@ -1088,6 +1088,52 @@ func TestAWorkerFoundWithoutATaskTwiceAtOnceGetsOne(t *testing.T) {
 	}
 }
 
+func TestOnlyASummaryThatClaimsAPullRequestIsToldThereIsNone(t *testing.T) {
+	for summary, claims := range map[string]bool{
+		"Opened PR #12 with the fix":                       true,
+		"The pull request is up. Not merged yet":           true,
+		"I didn't finish the docs, but opened a PR for it": true,
+		"No tests fail in PR #12":                          true,
+		"Kept the cart. I opened no PR":                    false,
+		"Kept the cart; haven’t opened a pull request yet": false,
+		"Pushed the branch without a draft PR":             false,
+		"Kept the cart and improved the price":             false,
+	} {
+		if claimsPR(summary) != claims {
+			t.Errorf("%q claims one: %v", summary, !claims)
+		}
+	}
+}
+
+func TestARunThatARestartKilledNeedsItsOwnerWhileItsBotIsPausedToo(t *testing.T) {
+	b := newBench(t, nil)
+	id := b.asked("Fix cart")
+	own := b.prompted(1, "Fix cart").session
+	b.pause(true)
+	b.stop()
+	b.close(own)
+	b.sink.Flush()
+	b.boot()
+	b.reaches(id, "needs/failed")
+}
+
+func TestAnAcceptedSuggestionOpensATaskAndGoesAway(t *testing.T) {
+	b := newBench(t, nil)
+	accept := func(r *proto.BotTaskRequest) { r.Text, r.SuggestionID = "Fix the build", "worker:t1" }
+	id := b.do("create", "", accept).TaskID
+	b.prompted(1, "Fix the build")
+	if got := b.reaches(id, "working/running"); got.Origin != proto.WorkOriginSuggestion || got.OriginID != "worker:t1" {
+		t.Errorf("it came from %s %q", got.Origin, got.OriginID)
+	}
+	if gone, err := b.bots.DismissedSuggestions(b.bot.ID); err != nil || !gone["worker:t1"] {
+		t.Errorf("still suggested: %v, %v", gone, err)
+	}
+	b.pause(true)
+	if next := b.do("create", "", accept).TaskID; where(b.task(next)) != "planned/paused" {
+		t.Error(b.dump())
+	}
+}
+
 func TestATasksWorkersAreFoundByTheirIndex(t *testing.T) {
 	b := newBench(t, nil)
 	for _, q := range []string{`SELECT * FROM delegations WHERE ` + ofTask, `UPDATE delegations SET bot_task = '-' WHERE ` + ofTask} {

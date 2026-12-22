@@ -469,7 +469,7 @@ golden `bottask_changed.json`
 | `bot.update`, and a bot in `bot.list` | `tasksAtOnce` (1 to 20) |
 | `bot.create` | `starter` (a key). pocketd saves the purpose, and the schedule switched off |
 | bot in `bot.list` | `attention`: `needs`, `review` or left out (R25) |
-| timeline `Work` cards and `Delegation` | `botTask`: the task's id, so Chat can draw one card per task |
+| timeline `Work` cards, hand-off items and `Delegation` | `botTask`: the task's id, so Chat can draw one card per task |
 | automation run | `botTask`, and `why: "previous"` for a skipped firing |
 | memory draft | `botTask`, `quote` |
 | suggestion accepted | its reply gains `botTask` |
@@ -644,6 +644,9 @@ Shared files have one owner. Nobody else edits them; ask the owner.
 - **Approve ends no second opinion and drops no comment.** The opinion runs to its end, its findings land on the approved task and its session closes. A comment still in its 10 s goes out, and its answer is kept if it comes within a day. Close stops both. An approved task takes no new work, so a comment on it only gets an answer.
 - **Reopening a task takes back the word of its approval** when the bot hasn't heard it yet.
 - **`delegation.botTask` is empty for a worker without a task**: `-`, which marks one that is to get none, stays inside pocketd.
+- **What a bot changes in a project with its own session isn't recorded** (R7 and R13 speak of the task's branch, commits and uncommitted edits). A task's changes are those of its workers' worktrees. The bot's rules forbid it to change a project itself, its sessions run in its own folder, and in the shared checkout its commits couldn't be told from the owner's.
+- **An idle task of a paused bot stays `working` until the bot resumes** and only then gets the reminder, since a reminder is a turn and pausing starts nothing new (R3). R12's 60 seconds are about a run a restart killed: that task goes to `needs/failed` while paused too.
+- **`noPr` shows for a summary that speaks of a pull request, unless it says there is none** ("I opened no PR"). A plan to open one still counts as a claim: a line too many is better than a false claim passing.
 
 ## Known gaps and not checked yet
 
