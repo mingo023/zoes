@@ -747,6 +747,7 @@ impl Desktop {
             said_hello: self.agents.said_hello(),
             waiting: link.is_down() || link.update(now).is_some(),
             stuck: link.hint(now).is_some(),
+            signing_in: gate == crate::sign_in::Gate::SignIn,
             // A host can take long to answer, or never do.
             laid_out: self.workspaces.read(cx).is_restored()
                 && (self.git_refresh.done > 0 || ::project::all_listed(&self.store.projects, &self.worktrees, |p| hosts::host_of(p).is_none())),
@@ -860,7 +861,7 @@ impl Render for Desktop {
         }
         let gate = self.sync_sign_in(window, cx);
         #[cfg(target_os = "macos")]
-        self.updates.uncover(self.opening(gate, cx).ready(), window);
+        self.updates.uncover(!self.capturing && self.opening(gate, cx).ready(), window);
         self.sync_view(window, cx);
         self.sync_browser(window, cx);
         self.sync_videos(window, cx);

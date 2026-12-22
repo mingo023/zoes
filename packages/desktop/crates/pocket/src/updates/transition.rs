@@ -73,12 +73,14 @@ pub(crate) struct Opening {
     pub waiting: bool,
     /// pocketd needs the user, whom the cover would keep from its page.
     pub stuck: bool,
+    /// The sign-in screen stands in for the layouts.
+    pub signing_in: bool,
     pub laid_out: bool,
 }
 
 impl Opening {
     pub(crate) fn ready(self) -> bool {
-        !self.held && (self.stuck || self.said_hello && !self.waiting && self.laid_out)
+        !self.held && (self.stuck || self.said_hello && !self.waiting && (self.signing_in || self.laid_out))
     }
 }
 
@@ -122,7 +124,7 @@ mod tests {
         assert_eq!(args("0.2.0", true, frame), ["0.2.0", "true", "10", "20.5", "1200", "800"]);
     }
 
-    const UP: Opening = Opening { held: false, said_hello: true, waiting: false, stuck: false, laid_out: true };
+    const UP: Opening = Opening { held: false, said_hello: true, waiting: false, stuck: false, signing_in: false, laid_out: true };
 
     #[test]
     fn the_cover_stays_over_a_launch_until_everything_under_it_is_in() {
@@ -138,6 +140,13 @@ mod tests {
         let stuck = Opening { said_hello: false, waiting: true, stuck: true, laid_out: false, ..UP };
         assert!(stuck.ready());
         assert!(!Opening { held: true, ..stuck }.ready());
+    }
+
+    #[test]
+    fn the_cover_opens_onto_the_sign_in_screen_without_the_layouts_under_it() {
+        let signing_in = Opening { signing_in: true, laid_out: false, ..UP };
+        assert!(signing_in.ready());
+        assert!(!Opening { waiting: true, ..signing_in }.ready());
     }
 
     #[test]
