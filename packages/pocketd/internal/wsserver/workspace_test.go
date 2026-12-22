@@ -501,6 +501,22 @@ func TestAFolderProjectAboveARepoProjectDoesNotTakeItsWorktrees(t *testing.T) {
 	}
 }
 
+func TestAFolderAndABranchThatBothStayAreBothReported(t *testing.T) {
+	var b bench
+	local(t, aPhone, withWorkspace(t, &b))
+	wt := filepath.Join(b.root, "pocket", "calm-otter")
+	if _, err := worktree.Add(b.s.Registry.Load(), b.project, "calm-otter", ""); err != nil {
+		t.Fatal(err)
+	}
+	hold(t, wt)
+	os.WriteFile(filepath.Join(b.project, ".git", "refs", "heads", "calm-otter.lock"), nil, 0o644)
+	c := &conn{s: b.s, who: peer.Principal{Kind: peer.Owner}}
+	err := c.removeWorktree(wt, nil, hosts.Deletion{DeleteBranch: true})
+	if m := workspaceError("wd", err).Message; !strings.Contains(m, "calm-otter.lock") || !strings.Contains(m, "its folder couldn't be deleted: "+wt) {
+		t.Fatalf("got %q", m)
+	}
+}
+
 func TestSubagentsFoldersThatCannotBeDeletedAreNamedAndDoNotKeepTheParentsWorktree(t *testing.T) {
 	var b bench
 	tree := func(name string) string { return filepath.Join(b.root, "pocket", name) }

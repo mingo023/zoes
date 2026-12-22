@@ -373,7 +373,7 @@ func (c *conn) removeWorktree(path string, subagents []string, d hosts.Deletion)
 			continue
 		}
 		if err != nil {
-			return err
+			return errors.Join(stays, err)
 		}
 	}
 	return stays
@@ -688,9 +688,7 @@ func (c *conn) removeTree(f registry.File, t linkedTree, deleteBranch, force, tr
 		defer p.Scan()
 	}
 	if branch := t.Branch; deleteBranch && branch != "" {
-		if err := dropBranch(project, branch, force); err != nil {
-			return err
-		}
+		return errors.Join(dropBranch(project, branch, force), removed)
 	}
 	return removed
 }
@@ -778,7 +776,7 @@ func workspaceError(id string, err error) proto.Error {
 		return e
 	}
 	if g, ok := errors.AsType[branchFailed](err); ok {
-		return proto.NewCodedError(id, proto.CodeGitFailed, g.Error(), g.stderr)
+		return proto.NewCodedError(id, proto.CodeGitFailed, err.Error(), g.stderr)
 	}
 	if t, ok := errors.AsType[teardownFailed](err); ok {
 		e := proto.NewCodedError(id, proto.CodeTeardownFailed, t.Error(), t.Tail)

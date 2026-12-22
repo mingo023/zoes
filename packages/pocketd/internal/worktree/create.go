@@ -368,46 +368,60 @@ func Remove(f registry.File, project, path string) error {
 }
 
 func removeFolder(path string) error {
+	// Held open, so what a process puts at path, or links to from it, meanwhile stays out of reach.
+	root, err := os.OpenRoot(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrFolderStays, err)
+	}
+	defer root.Close()
 	for deadline := time.Now().Add(folderWait); ; time.Sleep(100 * time.Millisecond) {
-		err := removeOnce(path)
+		err := empty(root)
+		if err == nil {
+			err = gone(os.Remove(path))
+		}
 		if err == nil {
 			return nil
 		}
 		if time.Now().After(deadline) {
-			return fmt.Errorf("%w: %w", ErrFolderStays, err)
+			return fmt.Errorf("%w: %s: %w", ErrFolderStays, path, err)
 		}
 	}
 }
 
-// removeOnce deletes what one walk of path finds. os.RemoveAll reads a folder again until it's empty, so it may never
+// empty deletes what one walk of root finds. os.RemoveAll reads a folder again until it's empty, so it may never
 // return while something writes there.
-func removeOnce(path string) error {
+func empty(root *os.Root) error {
 	var dirs []string
-	remove := func(p string) error {
-		if err := os.Remove(p); !errors.Is(err, fs.ErrNotExist) {
-			return err
-		}
-		return nil
-	}
-	err := filepath.WalkDir(path, func(p string, d fs.DirEntry, err error) error {
+	err := fs.WalkDir(root.FS(), ".", func(p string, d fs.DirEntry, err error) error {
 		switch {
-		case errors.Is(err, fs.ErrNotExist):
-			return nil
 		case err != nil:
-			return err
+			return gone(err)
+		case p == ".":
+			return nil
 		case d.IsDir():
 			dirs = append(dirs, p)
 			return nil
 		}
-		return remove(p)
+		return gone(root.Remove(p))
 	})
 	if err != nil {
 		return err
 	}
 	for _, dir := range slices.Backward(dirs) {
-		if err := remove(dir); err != nil {
+		if err := gone(root.Remove(dir)); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// gone is err, or nil when it says the file is already gone.
+func gone(err error) error {
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	return err
 }
