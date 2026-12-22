@@ -427,7 +427,7 @@ impl Sidebar {
             );
         }
         buttons.push(menu_button(path, menu.clone(), rf.menu.as_ref(), false, Self::send, cx));
-        let setup = p.setting_up.then(|| ui::busy(id(format!("aside-setup:{path}")), "Setting up…").into_any_element());
+        let setup = p.setting_up.then(|| ui::busy(id(format!("aside-setup:{path}")), i18n::t("Setting up…")).into_any_element());
         let mark = setup.or_else(|| p.rolled.and_then(|(s, n)| ui::tally(id(format!("aside-roll:{path}")), s, n)));
         let trail = ui::row_trail(mark, buttons, rf.menu.as_ref().is_some_and(|m| m.menu == menu) || self.hover.on_project(path));
         let (target, pointed, git) = (path.to_string(), path.to_string(), p.git);
@@ -509,7 +509,7 @@ impl Sidebar {
         let mut out = Vec::new();
         if let Some(pinned) = &s.pinned {
             let open = pinned.open;
-            let head = fold_head("aside-pinned", Some(icon("pin", 12., TEXT_4).into_any_element()), "Pinned", open)
+            let head = fold_head("aside-pinned", Some(icon("pin", 12., TEXT_4).into_any_element()), i18n::t("Pinned"), open)
                 .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SidebarEvent::TogglePins)));
             let rows: Vec<(AnyElement, f32)> = pinned
                 .items
@@ -551,8 +551,9 @@ impl Sidebar {
             Tail::Other { blocks, headed, open } => (blocks, *headed, *open),
         };
         let rows: Vec<(AnyElement, f32)> = blocks.iter().enumerate().map(|(at, b)| self.project_block(b, at, false, rf, cx)).collect();
-        let head = (headed && (!open || !rows.is_empty() || cx.has_active_drag()))
-            .then(|| fold_head("aside-other-head", None, "Other", open).on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SidebarEvent::ToggleOther))));
+        let head = (headed && (!open || !rows.is_empty() || cx.has_active_drag())).then(|| {
+            fold_head("aside-other-head", None, i18n::t("Other"), open).on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SidebarEvent::ToggleOther)))
+        });
         let height = fold::stacked(rows.iter().map(|r| r.1), 1.);
         let rows = self.tracks(List::Projects(Section::Other), div().id("rows")).flex().flex_col().gap(px(1.)).children(rows.into_iter().map(|r| r.0));
         let other =
@@ -617,7 +618,7 @@ impl Sidebar {
                     .items_center()
                     .text_size(px(12.5))
                     .text_color(TEXT_4)
-                    .child("Drag projects here")
+                    .child(i18n::t("Drag projects here"))
                     .into_any_element(),
                 ui::SIDEBAR_ROW_H,
             )],
@@ -684,7 +685,7 @@ impl Sidebar {
             .text_size(px(12.))
             .font_weight(FontWeight::SEMIBOLD)
             .text_color(TEXT_2)
-            .child("Chats")
+            .child(i18n::t("Chats"))
             .child(chevron)
             .children(roll)
             .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SidebarEvent::ToggleScratch)));
@@ -807,8 +808,8 @@ impl Sidebar {
             .text_size(px(12.5))
             .text_color(TEXT_3)
             .child(icon("folder", 22., TEXT_4))
-            .child(div().font_weight(FontWeight::MEDIUM).text_color(TEXT).child(format!("No projects on {name} yet")))
-            .child("Open a folder that's already there, or clone a repository onto it.")
+            .child(div().font_weight(FontWeight::MEDIUM).text_color(TEXT).child(i18n::tf("No projects on {} yet", &[name])))
+            .child(i18n::t("Open a folder that's already there, or clone a repository onto it."))
             .child(div().flex().gap(px(6.)).child(open).child(clone))
             .into_any_element()
     }

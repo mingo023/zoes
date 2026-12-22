@@ -109,12 +109,12 @@ pub(super) fn lane_of(state: Option<ui::State>, mark: &RowMark) -> Lane {
 }
 
 pub(crate) fn lane_name(lane: Lane) -> &'static str {
-    match lane {
+    i18n::t(match lane {
         Lane::Working => "Working",
         Lane::NeedsYou => "Needs you",
         Lane::Failed => "Failed",
         Lane::Idle => "Idle",
-    }
+    })
 }
 
 /// `rows` split by lane, in lane order, keeping their order within each; empty lanes are left out.
@@ -322,8 +322,8 @@ impl Desktop {
     fn sessions_frame(&self, listed: &Listed, query: &str, cx: &App) -> Body {
         let frames = self.session_frames(listed, cx);
         let empty = frames.is_empty().then(|| match query.is_empty() {
-            true => "No sessions yet.".to_string(),
-            false => format!("No sessions match “{}”.", self.sidebar.read(cx).header.read(cx).filter.input.read(cx).value().trim()),
+            true => i18n::t("No sessions yet.").to_string(),
+            false => i18n::tf("No sessions match “{}”.", &[self.sidebar.read(cx).header.read(cx).filter.input.read(cx).value().trim()]),
         });
         let closing = &self.sidebar.read(cx).closing;
         let buckets = match self.store.sections.group_by {

@@ -6,6 +6,7 @@ use crate::pick_menu::grouped;
 use crate::themes::{Custom, SYSTEM, chosen, find, in_use, name, system_theme};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use i18n::t;
 use store::{Appearance, Store};
 use theme::*;
 
@@ -114,7 +115,7 @@ fn picker(d: &mut Settings, setting: &'static Setting, holds: Holds, cx: &mut Co
         Some(theme) => Some(chip(theme)),
         None => (held == SYSTEM).then(|| system_chip(a, custom)),
     };
-    let trigger = action(setting.id, "").gap(px(6.)).children(chip).child(name(custom, &held)).child(icon("chevron-down", 12., TEXT_3));
+    let trigger = action(setting.id, "").gap(px(6.)).children(chip).child(t(&name(custom, &held)).to_string()).child(icon("chevron-down", 12., TEXT_3));
     let from = (holds.only(), d.side.theme_edits);
     let menu = dropdown(
         setting.id,
@@ -126,17 +127,17 @@ fn picker(d: &mut Settings, setting: &'static Setting, holds: Holds, cx: &mut Co
         move |d, id, cx| d.set(setting, cx, move |s| holds.hold(&mut s.appearance, id.clone())),
         cx,
     );
-    let title = if holds == Holds::Theme { setting.label.into_any_element() } else { sub_title(setting.label).into_any_element() };
+    let title = if holds == Holds::Theme { t(setting.label).into_any_element() } else { sub_title(setting.label).into_any_element() };
     row(title, setting.hint, menu)
 }
 
 /// Where to start a theme and how to bring one in, over the themes imported so far.
 fn custom_themes(d: &mut Settings, setting: &'static Setting, cx: &mut Context<Settings>) -> Div {
-    let starter = action("theme-starter", "Starter on GitHub")
+    let starter = action("theme-starter", t("Starter on GitHub"))
         .gap(px(6.))
         .child(icon("external", 12., TEXT_3))
         .on_click(|_: &ClickEvent, _: &mut Window, cx: &mut App| cx.open_url(&crate::updates::themes_url(channel::version())));
-    let import = action("theme-import", "Import").on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::ImportTheme)));
+    let import = action("theme-import", t("Import")).on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::ImportTheme)));
     let error = d.side.theme_error.clone().map(|why| div().px(px(14.)).pb(px(10.)).text_size(px(12.)).line_height(px(16.)).text_color(FAILED_TEXT).child(why));
     let (a, custom) = (&d.store.appearance, &d.side.themes);
     let imported: Vec<Div> = custom
@@ -155,8 +156,8 @@ fn custom_themes(d: &mut Settings, setting: &'static Setting, cx: &mut Context<S
                 .border_color(SEPARATOR)
                 .child(chip(&c.theme))
                 .child(div().min_w_0().truncate().text_size(px(13.)).text_color(TEXT).child(c.theme.name.clone()))
-                .child(div().flex_1().text_size(px(12.)).text_color(TEXT_3).child(if c.theme.dark { "Dark" } else { "Light" }))
-                .when(in_use(a, custom, &c.id()), |d| d.child(ui::tag("In use")))
+                .child(div().flex_1().text_size(px(12.)).text_color(TEXT_3).child(t(if c.theme.dark { "Dark" } else { "Light" })))
+                .when(in_use(a, custom, &c.id()), |d| d.child(ui::tag(t("In use"))))
                 .child(
                     ui::icon_button_sized(("theme-remove", i), "trash", 24., TEXT_3)
                         .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::RemoveTheme(slug.clone())))),
@@ -166,7 +167,7 @@ fn custom_themes(d: &mut Settings, setting: &'static Setting, cx: &mut Context<S
     div()
         .flex()
         .flex_col()
-        .child(row(setting.label, setting.hint, div().flex().items_center().gap(px(6.)).child(starter).child(import)))
+        .child(row(t(setting.label), setting.hint, div().flex().items_center().gap(px(6.)).child(starter).child(import)))
         .children(error)
         .children(imported)
 }

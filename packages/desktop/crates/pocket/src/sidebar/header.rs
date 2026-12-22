@@ -210,12 +210,12 @@ impl ProjectsHeader {
                 ))
             });
             let sorts = [(Sort::Manual, "Manual"), (Sort::Name, "Name"), (Sort::Recent, "Recent activity")].map(|(s, label)| {
-                ui::menu_pick(SharedString::from(format!("aside-sort-{label}")), div(), label, s == sort).on_hover(hover_flyout(false)).on_click(cx.listener(
-                    move |this, _: &ClickEvent, _, cx| {
+                ui::menu_pick(SharedString::from(format!("aside-sort-{label}")), div(), i18n::t(label), s == sort).on_hover(hover_flyout(false)).on_click(
+                    cx.listener(move |this, _: &ClickEvent, _, cx| {
                         this.organize_menu = false;
                         cx.emit(HeaderEvent::Sort(s));
-                    },
-                ))
+                    }),
+                )
             });
             let fold = |id: &'static str, label: &'static str, fold: bool| {
                 ui::menu_row(id, if fold { "chevron-right" } else { "chevron-down" }, label, None).on_hover(hover_flyout(false)).on_click(cx.listener(
@@ -244,7 +244,7 @@ impl ProjectsHeader {
                 .children(sorts)
                 .children(folds.into_iter().flatten());
             let groupings = [(GroupBy::Project, "Project"), (GroupBy::Status, "Status"), (GroupBy::None, "None")].map(|(g, label)| {
-                ui::menu_choice(SharedString::from(format!("aside-group-by-{label}")), label, g == group_by).on_click(cx.listener(
+                ui::menu_choice(SharedString::from(format!("aside-group-by-{label}")), i18n::t(label), g == group_by).on_click(cx.listener(
                     move |this, _: &ClickEvent, _, cx| {
                         this.organize_menu = false;
                         cx.emit(HeaderEvent::GroupBy(g));
@@ -274,8 +274,9 @@ impl ProjectsHeader {
 
 impl Render for ProjectsHeader {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let labelled =
-            || section_head().pl(px(6.)).child(div().flex_1().text_size(px(12.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT_2).child("Sessions"));
+        let labelled = || {
+            section_head().pl(px(6.)).child(div().flex_1().text_size(px(12.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT_2).child(i18n::t("Sessions")))
+        };
         let header = if self.filter.open {
             section_head().child(self.filter_field(cx))
         } else {
