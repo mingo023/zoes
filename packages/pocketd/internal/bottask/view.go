@@ -175,6 +175,9 @@ func (v *view) follow(tx *orch.Tx) error {
 			goal = orch.GoalClosed
 		case fxGoalOpen:
 			goal = orch.GoalOpen
+			if what, _ := v.owed(); what == owesTell {
+				v.Owes = ""
+			}
 		}
 	}
 	if goal == "" || v.GoalID == "" {

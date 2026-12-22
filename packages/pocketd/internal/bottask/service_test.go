@@ -812,12 +812,83 @@ func TestASecondOpinionActsOnNoTaskButItsOwn(t *testing.T) {
 	}
 }
 
+// opinion asks for a second opinion on a task's branch, and gives the run's session.
+func (b *bench) opinion(id string) string {
+	b.t.Helper()
+	branch := b.branches(id)[0].ID
+	b.mu.Lock()
+	n := len(b.prompts)
+	b.mu.Unlock()
+	b.do("review", id, func(r *proto.BotTaskRequest) { r.BranchID, r.Agent = branch, "codex" })
+	b.wait("a second opinion", func() bool { b.mu.Lock(); defer b.mu.Unlock(); return len(b.prompts) > n })
+	b.settled()
+	return b.prompts[n].session
+}
+
+func TestASecondOpinionEndsAsItWouldAfterItsTaskWasDecided(t *testing.T) {
+	b := newBench(t, nil)
+	id, _, _ := b.handedIn("Fix cart")
+	reviewer := b.opinion(id)
+	b.do("approve", id, nil)
+	b.settled()
+	if _, err := b.tasks.Findings(reviewer, []proto.WorkFinding{{Path: "src/cart.ts", Line: 2, Side: "new", Text: "Capitals"}}); err != nil {
+		t.Errorf("its finding was refused: %v", err)
+	}
+	b.end(reviewer, "One finding", "")
+	b.wait("its session to close", func() bool { return !b.SessionOpen(reviewer) })
+	b.settled()
+	if g := b.get(id); g.Row.State != "approved" || len(g.Findings) != 1 {
+		t.Errorf("%s with %+v", g.Row.State, g.Findings)
+	}
+
+	b.do("reopen", id, nil)
+	stopped := b.opinion(id)
+	b.do("close", id, nil)
+	b.wait("the other's session to close", func() bool { return !b.SessionOpen(stopped) })
+	b.settled()
+	if left, _ := b.tasks.unsettled(); slices.ContainsFunc(left, func(t Task) bool { return t.ID == id }) {
+		t.Errorf("the closed task is still looked at\n%s", b.dump())
+	}
+}
+
+func TestACommentIsAnsweredThoughItsTaskWasApprovedMeanwhile(t *testing.T) {
+	b := newBench(t, func(b *bench) { b.timing.Comments = 300 * time.Millisecond })
+	id, own, _ := b.handedIn("Fix cart")
+	b.do("comment", id, func(r *proto.BotTaskRequest) { r.Text = "Mind the dust" })
+	b.do("approve", id, nil)
+	if p := b.prompted(1, "Mind the dust"); p.session != own {
+		t.Errorf("it went to %s", p.session)
+	}
+	b.end(own, "I will", "")
+	b.wait("the answer", func() bool {
+		cs, _ := comments(b.store.DB(), id, `kind = ?`, proto.WorkCommentReply)
+		return len(cs) == 1 && cs[0].Text == "I will"
+	})
+
+	b.do("reopen", id, nil)
+	b.do("comment", id, func(r *proto.BotTaskRequest) { r.Text = "And the wind" })
+	b.prompted(1, "And the wind")
+	b.do("approve", id, nil)
+	b.end(own, "That too", "")
+	b.wait("the answer to one that had gone out", func() bool {
+		cs, _ := comments(b.store.DB(), id, `kind = ? AND body = 'That too'`, proto.WorkCommentReply)
+		return len(cs) == 1
+	})
+	b.settled()
+	if left, _ := b.tasks.unsettled(); len(left) != 0 || where(b.task(id)) != "approved" {
+		t.Errorf("still looked at\n%s", b.dump())
+	}
+}
+
 func TestReopenGoesToReviewOnlyWithAHandInOfThisRound(t *testing.T) {
 	b := newBench(t, nil)
 	id, own, worker := b.handedIn("Fix cart")
 	b.do("approve", id, nil)
 	b.do("reopen", id, nil)
 	b.reaches(id, "review")
+	if line := b.tasks.Front(own); line != "" {
+		t.Errorf("the bot is told of a reopened task: %q", line)
+	}
 	b.do("sendback", id, func(r *proto.BotTaskRequest) { r.Text = "More" })
 	b.prompted(1, "More")
 	b.do("close", id, nil)
@@ -828,7 +899,6 @@ func TestReopenGoesToReviewOnlyWithAHandInOfThisRound(t *testing.T) {
 	if got := b.task(id); where(got) != "needs/reopened" || got.Round != 2 {
 		t.Fatal(b.dump())
 	}
-	_ = own
 }
 
 func TestDeletingATaskTakesItsRowsAndFilesButNotItsBranch(t *testing.T) {
@@ -991,6 +1061,29 @@ func TestTheWorkersFromBeforeBecomeTasksOnce(t *testing.T) {
 	b.settled()
 	if ts, _ := tasks(b.store.DB(), `1`); len(ts) != 0 {
 		t.Fatal("it came back")
+	}
+}
+
+func TestAWorkerFoundWithoutATaskTwiceAtOnceGetsOne(t *testing.T) {
+	b := newBench(t, nil)
+	home, _ := b.Home(b.bot.ID)
+	b.take(prompt{session: home, text: "Fix cart"})
+	b.sink.Flush()
+	b.dispatch(orch.CmdDelegate, home, orch.DelegatePayload{Agent: "claude", Brief: "Fix cart", Title: "Fix cart"})
+	stale, err := b.store.Delegations(`1`)
+	if err != nil || len(stale) != 1 {
+		t.Fatalf("%+v, %v", stale, err)
+	}
+	d := stale[0]
+	id := "bt_w_" + d.TaskID
+	b.wait("its task", func() bool { _, err := taskOf(b.store.DB(), id); return err == nil })
+	b.settled()
+	if err := b.store.Tx(func(tx *orch.Tx) error { return b.tasks.adoptOne(tx, d, id, atStart(d), false) }); err != nil {
+		t.Fatal(err)
+	}
+	opened := slices.DeleteFunc(b.events(id), func(kind string) bool { return kind != proto.WorkEventOpened })
+	if rs, _ := runs(b.store.DB(), id); len(rs) != 1 || len(opened) != 1 {
+		t.Errorf("%d runs, opened %d times", len(rs), len(opened))
 	}
 }
 

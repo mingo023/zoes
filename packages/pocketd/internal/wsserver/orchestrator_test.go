@@ -39,6 +39,21 @@ func TestAgentListGivesTheStoresOpenSessionsAsTheRegistryHasThemLive(t *testing.
 	}
 }
 
+func TestADelegationNamesTheBotTaskItIsARunOf(t *testing.T) {
+	store, err := orch.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	e := orch.NewEngine(store, nil)
+	defer e.Close()
+	for kept, sent := range map[string]string{"bt_1": "bt_1", orch.NoTask: "", "": ""} {
+		if got := WireDelegation(e, orch.Delegation{TaskID: "t1", BotTask: kept}).BotTask; got != sent {
+			t.Errorf("%q is sent as %q", kept, got)
+		}
+	}
+}
+
 // withEngine runs the verbs the orchestrator owns through its engine, over
 // the server's registry and broker, as serve wires them.
 func withEngine(t *testing.T) func(*Server) {

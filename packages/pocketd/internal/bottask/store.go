@@ -255,11 +255,8 @@ func dropTask(tx *orch.Tx, t Task) (files []string, err error) {
 		return nil, err
 	}
 	// A worker that outlives its task is none's again, and opens no new one.
-	if _, err := tx.Exec(`UPDATE delegations SET bot_task = ? WHERE bot_task = ?`, noTask, t.ID); err != nil {
+	if _, err := tx.Exec(`UPDATE delegations SET bot_task = ? WHERE bot_task = ?`, orch.NoTask, t.ID); err != nil {
 		return nil, err
 	}
 	return files, tx.DropGoal(t.GoalID)
 }
-
-// noTask marks a delegation whose task was deleted, apart from one that never had any.
-const noTask = "-"

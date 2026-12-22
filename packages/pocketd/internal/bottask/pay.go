@@ -71,15 +71,15 @@ func (s *Tasks) pay(v *view) {
 			s.touchIn(s.wait.StartRetry, v.ID)
 		}
 	}
-	if !v.Open() {
-		return
-	}
-	s.launch(v)
 	for _, r := range v.runs {
 		if (r.Kind == proto.WorkRunReview && r.EndedAt != 0 && r.Session != "" || r.deaf()) && s.host.SessionOpen(r.Session) {
 			s.host.CloseSession(r.Session)
 		}
 	}
+	if v.State == proto.WorkStateClosed {
+		return
+	}
+	s.launch(v)
 	s.report(v)
 	s.sendComments(v)
 }

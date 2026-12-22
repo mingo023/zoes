@@ -82,12 +82,6 @@ func (s *Tasks) look(id string) {
 		}
 		return
 	}
-	if v.State == proto.WorkStateApproved || v.State == proto.WorkStateClosed {
-		if what, _ := v.owed(); what == string(fxStop) {
-			s.pay(v)
-		}
-		return
-	}
 	s.decide(v)
 	if err := s.commit(v); err != nil {
 		if errors.Is(err, errMoved) {

@@ -136,8 +136,12 @@ func (s *Tasks) sweep() {
 		log.Printf("bottask: sweep: %v", err)
 		return
 	}
+	left, err := s.unsettled()
+	if err != nil {
+		log.Printf("bottask: sweep: %v", err)
+	}
 	bots := map[string]bool{}
-	for _, t := range ts {
+	for _, t := range append(ts, left...) {
 		s.touch(t.ID)
 	}
 	planned, _ := tasks(s.store.DB(), `state = ?`, proto.WorkStatePlanned)
@@ -149,6 +153,21 @@ func (s *Tasks) sweep() {
 	}
 	s.touch(s.movedInReview()...)
 }
+
+// answerWait is how long an approved task waits for the answer to a comment that went out: its turn may bring none.
+const answerWait = 24 * time.Hour
+
+// leftOver picks the decided tasks with a second opinion that hasn't ended, or a comment to send or to hear the answer
+// of. It takes the time a comment had to go out since.
+const leftOver = `(state IN ('approved', 'closed') AND EXISTS (SELECT 1 FROM bot_task_runs r WHERE r.task_id = bot_tasks.id AND r.kind = 'review' AND r.ended_at = 0)
+	OR state = 'approved' AND EXISTS (SELECT 1 FROM bot_task_comments c WHERE c.task_id = bot_tasks.id AND c.kind = 'comment' AND (c.sent_at = 0
+		OR c.sent_at > ? AND NOT EXISTS (SELECT 1 FROM bot_task_comments a WHERE a.task_id = c.task_id AND a.kind = 'reply' AND a.created_at >= c.sent_at))))`
+
+func (s *Tasks) unsettled() ([]Task, error) {
+	return tasks(s.store.DB(), leftOver, s.answersSince())
+}
+
+func (s *Tasks) answersSince() int64 { return s.now().Add(-answerWait).UnixMilli() }
 
 // movedInReview are the tasks in review with a branch that isn't where its hand-in left it. It asks git once a project.
 func (s *Tasks) movedInReview() []string {
@@ -200,7 +219,7 @@ func (s *Tasks) Worked(session string) {
 func (s *Tasks) Changed(c orch.Change) {
 	var adopt bool
 	for _, d := range c.Delegations {
-		if d.BotTask != "" && d.BotTask != noTask {
+		if d.BotTask != "" && d.BotTask != orch.NoTask {
 			s.touch(d.BotTask)
 		}
 		adopt = adopt || d.BotTask == ""
@@ -227,8 +246,8 @@ func (s *Tasks) heard(session string) {
 	}
 }
 
-// tasksOf are the open tasks session may be at work on. at leaves out what only its bot's Home chat makes possible,
-// unless its running turn is for the task.
+// tasksOf are the tasks session may be at work on, or have something left to do for. at leaves out what only its bot's
+// Home chat makes possible, unless its running turn is for the task.
 func (s *Tasks) tasksOf(session string, at bool) []Task {
 	home := s.store.HomeOf(session)
 	runs := `id IN (SELECT task_id FROM bot_task_runs WHERE session_id = ?)`
@@ -236,8 +255,8 @@ func (s *Tasks) tasksOf(session string, at bool) []Task {
 		runs = `id IN (SELECT task_id FROM bot_task_runs WHERE session_id = ? AND ended_at = 0)`
 		home = ""
 	}
-	ts, err := tasks(s.store.DB(), `state NOT IN ('planned', 'approved', 'closed') AND (`+runs+` OR id IN (SELECT bot_task FROM delegations WHERE bot_task != '' AND (child_id = ? OR parent_id = ? AND ?)) OR bot_id = ? AND ? != '')`,
-		session, session, session, !at, home, home)
+	ts, err := tasks(s.store.DB(), `(state NOT IN ('planned', 'approved', 'closed') OR `+leftOver+`) AND (`+runs+` OR id IN (SELECT bot_task FROM delegations WHERE bot_task != '' AND (child_id = ? OR parent_id = ? AND ?)) OR bot_id = ? AND ? != '')`,
+		s.answersSince(), session, session, session, !at, home, home)
 	if err != nil {
 		log.Printf("bottask: tasks of %s: %v", session, err)
 	}

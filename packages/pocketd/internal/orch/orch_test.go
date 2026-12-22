@@ -2085,7 +2085,7 @@ func TestAChildWhoseTurnEndsWithAPromptQueuedSettlesOnceAfterThatPrompt(t *testi
 	k.Item("child-1", 1, proto.Item{ID: "i5", Seq: 5, Kind: "result", OK: true})
 	k.Summary(proto.AgentSummary{ID: "child-1", Provider: "codex", Status: "done"})
 	k.Flush()
-	waitFor(t, func() bool { return get().Summary == "Committed as 2ed0c22f" })
+	waitFor(t, func() bool { return get().Summary == "Committed as 2ed0c22f" && deliveries() > 0 })
 	time.Sleep(100 * time.Millisecond)
 	if n := deliveries(); n != 1 {
 		t.Fatalf("the parent was woken %d times, want once", n)

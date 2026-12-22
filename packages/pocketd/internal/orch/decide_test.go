@@ -227,6 +227,15 @@ func TestReadingAResultTakesItsTaskOutOfTheWakeStillQueued(t *testing.T) {
 	}
 }
 
+func TestAWakeAsksForAHandInOnlyOfAWorkerWithATask(t *testing.T) {
+	for task, asks := range map[string]bool{"": false, NoTask: false, "bt_1": true} {
+		text := WakeText([]Delegation{{TaskID: "t1", Title: "Fix redirect", Status: TaskCompleted, Summary: "Fixed", BotTask: task}})
+		if strings.Contains(text, "bot_task_submit") != asks {
+			t.Errorf("of task %q: %s", task, text)
+		}
+	}
+}
+
 func TestAWakeCarriesEachReportAndCutsOneTooLong(t *testing.T) {
 	done := Delegation{TaskID: "t1", Title: "Fix redirect", Status: TaskCompleted, Summary: "Fixed in auth.ts\nTests pass"}
 	failed := Delegation{TaskID: "t2", Title: "Bump deps", Status: TaskFailed, Error: "rate limited"}

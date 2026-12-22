@@ -41,7 +41,7 @@ func (s *Tasks) adoptOld() error {
 		// What another kind of chat left going keeps none.
 		for _, d := range open {
 			if !slices.ContainsFunc(ds, func(x orch.Delegation) bool { return x.TaskID == d.TaskID }) {
-				if _, err := tx.Exec(`UPDATE delegations SET bot_task = ? WHERE task_id = ?`, noTask, d.TaskID); err != nil {
+				if _, err := tx.Exec(`UPDATE delegations SET bot_task = ? WHERE task_id = ?`, orch.NoTask, d.TaskID); err != nil {
 					return err
 				}
 			}
@@ -112,8 +112,12 @@ func (s *Tasks) tasksIn(session string) []string {
 	return c.tasks
 }
 
-// adoptOne ties d to task id, made as state says unless it joins one.
+// adoptOne ties d to task id, made as state says unless it joins one. One that got a task since d was read keeps it.
 func (s *Tasks) adoptOne(tx *orch.Tx, d orch.Delegation, id string, state Task, joins bool) error {
+	var has string
+	if err := tx.QueryRow(`SELECT bot_task FROM delegations WHERE task_id = ?`, d.TaskID).Scan(&has); err != nil || has != "" {
+		return err
+	}
 	if !joins {
 		bot := ""
 		if err := tx.QueryRow(`SELECT bot_id FROM sessions WHERE id = ?`, d.ParentID).Scan(&bot); err != nil || bot == "" {

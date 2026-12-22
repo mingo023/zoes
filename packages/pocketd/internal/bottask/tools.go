@@ -30,9 +30,10 @@ func (s *Tasks) caller(session string) (caller, error) {
 		return caller{}, refuse(orch.CodeForbidden, "Only a bot or its worker has tasks")
 	}
 	c := caller{Run: run, session: session, turn: s.store.LastTurn(session).ID, home: s.store.IsHome(session)}
+	const open = `t.state NOT IN ('approved', 'closed') AND `
 	add := func(where string, args ...any) {
 		ids, err := all(s.store.DB(), func(row scanner) (id string, err error) { return id, row.Scan(&id) },
-			`SELECT t.id FROM bot_tasks t WHERE t.state NOT IN ('approved', 'closed') AND `+where, args...)
+			`SELECT t.id FROM bot_tasks t WHERE `+where, args...)
 		for _, id := range ids {
 			if err == nil && !slices.Contains(c.tasks, id) {
 				c.tasks = append(c.tasks, id)
@@ -41,17 +42,20 @@ func (s *Tasks) caller(session string) (caller, error) {
 	}
 	switch {
 	case run.Kind == botstore.KindWorker:
-		add(`t.id = (SELECT bot_task FROM delegations WHERE child_id = ? AND bot_task != '' ORDER BY created_at DESC, rowid DESC LIMIT 1)`, session)
+		add(open+`t.id = (SELECT bot_task FROM delegations WHERE child_id = ? AND bot_task != '' ORDER BY created_at DESC, rowid DESC LIMIT 1)`, session)
+	case run.Kind == botstore.KindReview:
+		// What it finds counts though its owner approved meanwhile.
+		add(`t.state != 'closed' AND t.id IN (SELECT task_id FROM bot_task_runs WHERE session_id = ? OR id = ?)`, session, run.Automation)
 	case !c.home:
-		add(`t.id IN (SELECT task_id FROM bot_task_runs WHERE session_id = ? OR id = ?)`, session, run.Automation)
+		add(open+`t.id IN (SELECT task_id FROM bot_task_runs WHERE session_id = ? OR id = ?)`, session, run.Automation)
 	default:
-		add(`t.id IN (SELECT task_id FROM bot_task_runs WHERE session_id = ? AND turn = ? AND turn != 0)`, session, c.turn)
+		add(open+`t.id IN (SELECT task_id FROM bot_task_runs WHERE session_id = ? AND turn = ? AND turn != 0)`, session, c.turn)
 		prompted, _, err := s.store.Prompted(session, nil, c.turn-1, s.now())
 		if err != nil {
 			return c, err
 		}
 		for _, ref := range prompted[c.turn] {
-			add(`(t.id = ? OR t.id = (SELECT bot_task FROM delegations WHERE task_id = ?))`, ref, ref)
+			add(open+`(t.id = ? OR t.id = (SELECT bot_task FROM delegations WHERE task_id = ?))`, ref, ref)
 		}
 	}
 	return c, nil

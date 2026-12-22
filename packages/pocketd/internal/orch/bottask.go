@@ -13,6 +13,10 @@ import (
 // from there.
 const SentBack = "Your owner sent this work back."
 
+// NoTask is the BotTask of a delegation that belongs to no task and is to get none: its task was deleted, or it ran
+// before there were tasks.
+const NoTask = "-"
+
 // Turn is one turn of a session; EndedAt is 0 while it runs.
 type Turn struct {
 	ID, StartedAt, EndedAt int64
