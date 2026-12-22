@@ -59,9 +59,9 @@ fn listed(trees: &[agents::worktrees::Tree]) -> Vec<git::Worktree> {
         .collect()
 }
 
-/// Whether the user can delete `tree`. A project's main worktree never can be, though a thread's (`scratch`) can.
-fn removable<'a>(tree: &str, scratch: bool, mut listed: impl Iterator<Item = &'a agents::worktrees::Tree>) -> bool {
-    scratch || is_local(tree) || listed.any(|t| t.path == tree && !t.is_main)
+/// Whether the user can delete `tree`. A project's main worktree never can be, though a thread's (`scratch`) can. One `forgotten` has no row to delete it from.
+fn removable<'a>(tree: &str, scratch: bool, forgotten: bool, mut listed: impl Iterator<Item = &'a agents::worktrees::Tree>) -> bool {
+    !forgotten && (scratch || is_local(tree) || listed.any(|t| t.path == tree && !t.is_main))
 }
 
 /// Every project, and each one's sessions as cards, worked out once while the sidebar draws.
@@ -316,7 +316,7 @@ impl Desktop {
     }
 
     pub(crate) fn removable(&self, tree: &str) -> bool {
-        !self.store.forgotten.contains_key(tree) && removable(tree, self.store.is_scratch(tree), self.agents.projects.values().flatten())
+        removable(tree, self.store.is_scratch(tree), self.store.forgotten.contains_key(tree), self.agents.projects.values().flatten())
     }
 
     /// Whether `tree` has a terminal or a tab open.
@@ -661,12 +661,13 @@ mod tests {
     }
 
     #[test]
-    fn every_place_but_a_main_or_unlisted_worktree_can_be_deleted() {
+    fn every_place_but_a_main_unlisted_or_forgotten_worktree_can_be_deleted() {
         let tree = |path: &str, is_main| agents::worktrees::Tree { path: path.into(), is_main, ..Default::default() };
         let trees = [tree("/app", true), tree("/app-fix", false)];
-        let can = |tree, scratch| removable(tree, scratch, trees.iter());
+        let can = |tree, scratch| removable(tree, scratch, false, trees.iter());
         assert_eq!([can("/app-fix", false), can("local-1", false), can("/thread", true)], [true; 3]);
         assert_eq!([can("/app", false), can("/agent-made", false)], [false; 2]);
+        assert!(!removable("/app-fix", false, true, trees.iter()));
     }
 
     fn repo(branch: &str) -> Repo {
