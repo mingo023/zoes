@@ -316,7 +316,7 @@ impl Desktop {
     }
 
     pub(crate) fn removable(&self, tree: &str) -> bool {
-        removable(tree, self.store.is_scratch(tree), self.agents.projects.values().flatten())
+        !self.store.forgotten.contains_key(tree) && removable(tree, self.store.is_scratch(tree), self.agents.projects.values().flatten())
     }
 
     /// Whether `tree` has a terminal or a tab open.
