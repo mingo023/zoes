@@ -35,6 +35,13 @@ func (s *Tasks) Do(ctx context.Context, r proto.BotTaskRequest) (proto.WorkDone,
 	if away := []string{"bottask.close", "bottask.reopen", "bottask.approve", "bottask.delete"}; b.RunsOn != "" && !slices.Contains(away, r.Type) {
 		return proto.WorkDone{}, refuse(orch.CodeUnavailable, "This bot runs on another computer now. Start new work there")
 	}
+	if r.Type == "bottask.merge" {
+		release, err := s.claim(ctx, r.TaskID)
+		if err != nil {
+			return proto.WorkDone{}, err
+		}
+		defer release()
+	}
 	hash := hashOf(r)
 	if done, ok, err := answered(s.store.DB(), r, hash); ok || err != nil {
 		return done, err
@@ -194,6 +201,11 @@ func titleOf(text string) string {
 
 // change runs every verb but create on the task as it is now.
 func (s *Tasks) change(ctx context.Context, r proto.BotTaskRequest, hash string) (proto.WorkDone, error) {
+	merges := r.Type == "bottask.merge"
+	claim := s.merging(r.TaskID)
+	if claim != nil && !merges {
+		return proto.WorkDone{}, refuse(orch.CodeConflict, "This task's pull request is being merged. Try again in a moment")
+	}
 	v, err := s.read(r.TaskID)
 	if err != nil {
 		return proto.WorkDone{}, err
@@ -203,7 +215,8 @@ func (s *Tasks) change(ctx context.Context, r proto.BotTaskRequest, hash string)
 	}
 	s.logRuns(v)
 	warned := r.RunsRevision != "" && (r.Type == "bottask.stop" || r.Type == "bottask.close")
-	if r.Revision != "" && r.Revision != s.revision(v) || warned && r.RunsRevision != s.runsNow(ctx, v) {
+	merged := merges && claim.pr != nil
+	if r.Revision != "" && r.Revision != s.revision(v) && !merged || warned && r.RunsRevision != s.runsNow(ctx, v) {
 		return proto.WorkDone{}, refuse(proto.CodeStale, "This task changed since you read it. Look at it again, then decide")
 	}
 	after, err := s.verb(ctx, v, r)
@@ -217,6 +230,9 @@ func (s *Tasks) change(ctx context.Context, r proto.BotTaskRequest, hash string)
 		was, ok, err := answered(tx, r, hash)
 		if done, replayed = was, ok; ok || err != nil {
 			return err
+		}
+		if s.merging(v.ID) != nil && !merges {
+			return errMoved
 		}
 		if files, err = v.write(tx); err != nil {
 			return err
@@ -443,40 +459,4 @@ func (s *Tasks) runsNow(ctx context.Context, v *view) string {
 		left[b.ID] = unlanded(*b, s.prOf(ctx, *b))
 	}
 	return runsRevision(v, left)
-}
-
-// merge merges a branch's pull request as its owner saw it. One merged by an attempt that died before it was written
-// down counts as merged now.
-func (s *Tasks) merge(ctx context.Context, v *view, r proto.BotTaskRequest) error {
-	b := v.branch(r.BranchID)
-	if b == nil {
-		return refuse(orch.CodeNotFound, "This branch is none of the task's")
-	}
-	if _, err := ruleFor(v.Task, Event{Kind: evMerge, OpenPR: true}); err != nil {
-		return err
-	}
-	p, err := s.host.Prove(ctx, v.bot, b.Tree, b.Name)
-	if err != nil {
-		return err
-	}
-	if p.PR == nil || p.PR.Number != r.Number {
-		return refuse(orch.CodeConflict, "This branch has no such pull request")
-	}
-	if !p.Merged {
-		switch {
-		case p.Problem != "" || p.Gate != "ready":
-			return refuse(orch.CodeConflict, "This pull request can't be merged now")
-		case p.Revision != r.ProofRevision:
-			return refuse(proto.CodeStale, "The pull request changed since you checked it. Check it again, then merge")
-		}
-		if err := s.host.Merge(ctx, b.Tree, p.PR.PRRef, p.Commit); err != nil {
-			return refuse(orch.CodeUnavailable, err.Error())
-		}
-	}
-	b.PR = p.PR.PRRef
-	if err := v.step(Event{Kind: evMerge, OpenPR: true}); err != nil {
-		return err
-	}
-	v.log(proto.WorkEventMerged, byOwner, proto.WorkEvent{Text: p.PR.URL})
-	return nil
 }

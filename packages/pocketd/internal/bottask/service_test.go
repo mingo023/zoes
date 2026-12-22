@@ -1,6 +1,8 @@
 package bottask
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -1029,6 +1031,101 @@ func TestAMergeOfThePullRequestItsOwnerSawApprovesTheTask(t *testing.T) {
 	b.pr.Store(&proto.PR{Number: 7, State: "MERGED"})
 	if n := b.get(id).Unmerged; n != 0 {
 		t.Errorf("%d unmerged after a squash merge", n)
+	}
+}
+
+// mergeable is a task in review whose pull request can be merged, and what a request to merge it holds.
+func (b *bench) mergeable() (id string, merge func(*proto.BotTaskRequest)) {
+	b.t.Helper()
+	id, _, _ = b.handedIn("Fix cart")
+	b.settled()
+	branch := b.branches(id)[0]
+	b.proof = proto.BotProof{PR: &proto.ProofPR{PRRef: proto.PRRef{Repo: "mira/store", Number: 7}}, Gate: "ready", Commit: branch.Head, Revision: "seen"}
+	return id, func(r *proto.BotTaskRequest) { r.BranchID, r.Number, r.ProofRevision = branch.ID, 7, "seen" }
+}
+
+func TestNothingElseIsDecidedOnATaskWhileItsPullRequestMerges(t *testing.T) {
+	b := newBench(t, nil)
+	id, merge := b.mergeable()
+	b.merging = func() error {
+		for _, verb := range []string{"sendback", "approve", "close", "comment"} {
+			_, err := b.tries(verb, id, func(r *proto.BotTaskRequest) { r.Text = "No, again" })
+			if err == nil || orch.AsFailure(err).Code != orch.CodeConflict {
+				t.Errorf("%s while it merges: %v", verb, err)
+			}
+		}
+		return nil
+	}
+	b.do("merge", id, merge)
+	if b.reaches(id, "approved"); len(b.merged) != 1 {
+		t.Errorf("merged %v", b.merged)
+	}
+	b.do("reopen", id, nil)
+}
+
+func TestAMergeGitHubTookIsWrittenDownThoughItsTaskMovedAndItsOwnerLeft(t *testing.T) {
+	b := newBench(t, nil)
+	id, merge := b.mergeable()
+	r := proto.BotTaskRequest{Type: "bottask.merge", BotID: b.bot.ID, TaskID: id, RequestID: "m1", Revision: b.get(id).Revision}
+	merge(&r)
+	ctx, leave := context.WithCancel(t.Context())
+	b.merging = func() error {
+		leave()
+		commit(t, b.sessions[b.get(id).Runs[1].SessionID].Cwd, "src/cart.ts", "mine\n", "Mine")
+		return b.store.Tx(func(tx *orch.Tx) error {
+			_, err := tx.Exec(`UPDATE bot_task_runs SET told = 1 - told WHERE task_id = ?`, id)
+			return err
+		})
+	}
+	if _, err := b.tasks.Do(ctx, r); err != nil {
+		t.Fatal(err)
+	}
+	if b.reaches(id, "approved"); len(b.merged) != 1 {
+		t.Errorf("merged %v", b.merged)
+	}
+}
+
+func TestAMergeAskedForAgainWhileItIsUnderWayIsMadeOnce(t *testing.T) {
+	b := newBench(t, nil)
+	id, merge := b.mergeable()
+	r := proto.BotTaskRequest{Type: "bottask.merge", BotID: b.bot.ID, TaskID: id, RequestID: "m1", Revision: b.get(id).Revision}
+	merge(&r)
+	again := make(chan error, 1)
+	b.merging = func() error {
+		go func() { _, err := b.tasks.Do(t.Context(), r); again <- err }()
+		time.Sleep(50 * time.Millisecond)
+		return nil
+	}
+	if _, err := b.tasks.Do(t.Context(), r); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-again; err != nil || len(b.merged) != 1 {
+		t.Errorf("merged %v, %v", b.merged, err)
+	}
+}
+
+func TestAMergeThatFailsOrDiesWithPocketdLeavesItsTaskFree(t *testing.T) {
+	b := newBench(t, nil)
+	id, merge := b.mergeable()
+	b.merging = func() error { return errors.New("GitHub is down") }
+	if _, err := b.tries("merge", id, merge); err == nil || orch.AsFailure(err).Code != orch.CodeUnavailable {
+		t.Fatalf("a merge GitHub refused: %v", err)
+	}
+	b.do("comment", id, func(r *proto.BotTaskRequest) { r.Text = "GitHub is down" })
+	b.settled()
+
+	// GitHub merges it as pocketd dies, so nothing is written down.
+	at, dead := make(chan struct{}), make(chan struct{})
+	defer close(dead)
+	b.merging = func() error { close(at); <-dead; return errors.New("it died") }
+	go b.tries("merge", id, merge)
+	<-at
+	b.boot()
+	b.proof.Merged, b.merging = true, nil
+	b.do("comment", id, func(r *proto.BotTaskRequest) { r.Text = "Did it merge?" })
+	b.do("merge", id, merge)
+	if b.reaches(id, "approved"); len(b.merged) != 0 {
+		t.Errorf("merged again: %v", b.merged)
 	}
 }
 

@@ -62,11 +62,11 @@ func (s *Tasks) stopped() bool {
 	return s.done
 }
 
-// skips says a look at task id has to wait: Fire has it, and looks once it is done.
+// skips says a look at task id has to wait: Fire or a merge has it, and looks once it is done.
 func (s *Tasks) skips(id string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.done || slices.Contains(s.held, id)
+	return s.done || slices.Contains(s.held, id) || s.merges[id] != nil
 }
 
 // look brings task id level with its sessions: it reads what they came to, steps the task and does what that leaves to
@@ -118,6 +118,9 @@ func (s *Tasks) read(id string) (*view, error) {
 func (s *Tasks) commit(v *view) error {
 	var files []string
 	if err := s.store.Tx(func(tx *orch.Tx) (err error) {
+		if s.merging(v.ID) != nil {
+			return errMoved
+		}
 		files, err = v.write(tx)
 		return err
 	}); err != nil {

@@ -49,6 +49,7 @@ type bench struct {
 	proof    proto.BotProof
 	prFiles  []proto.ProofFile
 	merged   []string
+	merging  func() error // what happens while GitHub merges
 	pushes   []string
 }
 
@@ -373,7 +374,12 @@ func (b *bench) Prove(context.Context, botstore.Bot, string, string) (proto.BotP
 	return b.proof, nil
 }
 
-func (b *bench) Merge(_ context.Context, _ string, ref proto.PRRef, commit string) error {
+func (b *bench) Merge(ctx context.Context, _ string, ref proto.PRRef, commit string) error {
+	if b.merging != nil {
+		if err := cmp.Or(b.merging(), ctx.Err()); err != nil {
+			return err
+		}
+	}
 	b.merged = append(b.merged, fmt.Sprintf("%s#%d at %s", ref.Repo, ref.Number, commit))
 	return nil
 }

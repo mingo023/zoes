@@ -59,6 +59,7 @@ type Tasks struct {
 	done    bool
 	looks   map[string]bool // each task being looked at, and whether to look again
 	held    []string        // tasks no look may touch now
+	merges  map[string]*mergeClaim
 	pushes  map[[2]string][]string
 	pumping sync.Mutex
 	// opening has the workers of one turn see the task the first of them opened.
@@ -72,7 +73,7 @@ func New(o Options) *Tasks {
 		o.Now = time.Now
 	}
 	wait := Timing{Sweep: cmp.Or(o.Timing.Sweep, 20*time.Second), Lost: cmp.Or(o.Timing.Lost, time.Minute), Comments: cmp.Or(o.Timing.Comments, 10*time.Second), StartRetry: cmp.Or(o.Timing.StartRetry, 5*time.Second)}
-	return &Tasks{wait: wait, store: o.Engine.Store(), engine: o.Engine, bots: o.Bots, git: o.Git, host: o.Host, now: o.Now, looks: map[string]bool{}, pushes: map[[2]string][]string{}}
+	return &Tasks{wait: wait, store: o.Engine.Store(), engine: o.Engine, bots: o.Bots, git: o.Git, host: o.Host, now: o.Now, looks: map[string]bool{}, merges: map[string]*mergeClaim{}, pushes: map[[2]string][]string{}}
 }
 
 func (s *Tasks) notify(bot, task string, sections ...string) {
