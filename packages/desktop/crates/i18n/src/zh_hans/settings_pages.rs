@@ -628,4 +628,10 @@ pub(super) const PHRASES: &[(&str, &str)] = &[
     ("{} processes · CPU% is per core, like htop", "{} 个进程 · CPU% 按单核计算，与 htop 一致"),
     ("Loading processes…", "正在载入进程…"),
     ("No process matches", "没有匹配的进程"),
+    ("Through this PC, while it's awake. {} gets no key to it.", "通过这台电脑，仅在它保持唤醒时可用。{} 不会获得它的密钥。"),
+    ("Through this computer, while it's awake. {} gets no key to it.", "通过这台电脑，仅在它保持唤醒时可用。{} 不会获得它的密钥。"),
+    ("A direct link. Works while this PC sleeps. Ends after 30 days unused.", "直接连接。这台电脑休眠时也可使用。30 天未使用后失效。"),
+    ("A direct link. Works while this computer sleeps. Ends after 30 days unused.", "直接连接。这台电脑休眠时也可使用。30 天未使用后失效。"),
+    ("Live CPU, memory, disk and network readings come to PC and Linux hosts first.", "CPU、内存、磁盘和网络的实时读数将优先支持电脑和 Linux 主机。"),
+    ("Live CPU, memory, disk and network readings come to computer and Linux hosts first.", "CPU、内存、磁盘和网络的实时读数将优先支持电脑和 Linux 主机。"),
 ];

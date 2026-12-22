@@ -175,4 +175,6 @@ pub(super) const PHRASES: &[(&str, &str)] = &[
     ("Copy Path", "拷贝路径"),
     ("Copy Relative Path", "拷贝相对路径"),
     ("Copy File Name", "拷贝文件名"),
+    ("This PC doesn't have this repository", "这台电脑上没有此仓库"),
+    ("This computer doesn't have this repository", "这台电脑上没有此仓库"),
 ];
