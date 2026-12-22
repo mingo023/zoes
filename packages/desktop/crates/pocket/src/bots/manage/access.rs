@@ -438,7 +438,7 @@ impl Desktop {
         let (name, empty, add, list, input) = if command {
             ("Allowed commands", "None yet. “Always allow” on a request adds one.", "Add command", &bot.allow, &m.command)
         } else {
-            ("Folders", "Anywhere in its projects. Edits outside the folders listed here are flagged for review.", "Add folder", &bot.folders, &m.folder)
+            ("Folders", "All of its projects. Edits outside the folders listed here are flagged for review.", "Add folder", &bot.folders, &m.folder)
         };
         let key = if command { "command" } else { "folder" };
         let (writes, saves) = (&self.bot_screens.writes, save_key(&bot.id, Some(Group::Access), if command { "allow" } else { "folders" }));
