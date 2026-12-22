@@ -112,4 +112,7 @@ pub(super) const PHRASES: &[(&str, &str)] = &[
     ("{}d", "{} 天"),
     ("{} ago", "{}前"),
     ("Yesterday", "昨天"),
+    ("PROJECTS", "项目"),
+    ("THREADS", "会话"),
+    ("Open folder…", "打开文件夹…"),
 ];
