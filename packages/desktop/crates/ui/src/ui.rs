@@ -81,12 +81,18 @@ pub fn side<E: Styled>(e: E) -> E {
 /// How opaque a menu is over the user's background image.
 const POPOVER_OVER_IMAGE: f32 = 0.65;
 
+/// The translucent window already tints the backdrop. Keep 40% of the overlay tint even at minimum opacity for contrast.
+pub fn frosted<E: Styled>(e: E, tint: Hsla) -> E {
+    let tint = if see_through() { tint.opacity(0.3 + 0.25 * window_fill().a) } else { tint };
+    e.bg(tint).backdrop_blur(px(POPOVER_BLUR))
+}
+
 /// Floating menus and popovers.
 pub fn pop<E: Styled>(e: E) -> E {
     // Only the Metal renderer blurs; elsewhere the glass tint would leave the menu see-through.
     let e = match (cfg!(target_os = "macos"), image_behind(), is_dark()) {
-        (true, true, _) => e.bg(Hsla::from(POPOVER).opacity(POPOVER_OVER_IMAGE)).backdrop_blur(px(POPOVER_BLUR)),
-        (true, false, true) => e.bg(POPOVER_GLASS).backdrop_blur(px(POPOVER_BLUR)),
+        (true, true, _) => frosted(e, Hsla::from(POPOVER).opacity(POPOVER_OVER_IMAGE)),
+        (true, false, true) => frosted(e, POPOVER_GLASS.into()),
         _ => e.bg(POPOVER),
     };
     float(e)
@@ -99,7 +105,7 @@ const SHEET_OPACITY: f32 = 0.92;
 pub fn sheet<E: Styled>(e: E) -> E {
     let e = if cfg!(target_os = "macos") && (image_behind() || is_dark()) {
         let tint = if is_dark() { POPOVER_GLASS.into() } else { Hsla::from(POPOVER).opacity(SHEET_OPACITY) };
-        e.bg(tint).backdrop_blur(px(POPOVER_BLUR))
+        frosted(e, tint)
     } else {
         e.bg(POPOVER)
     };
