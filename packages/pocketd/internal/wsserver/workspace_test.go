@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"pocketd/internal/machine"
 	"reflect"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -432,6 +433,41 @@ func TestDeletingAWorktreeClosesItsTerminalsForgetsItsNameAndMayDeleteItsBranch(
 	}
 }
 
+// hold makes a folder in the worktree at tree that nothing can be deleted from.
+func hold(t *testing.T, tree string) {
+	t.Helper()
+	if runtime.GOOS == "windows" || os.Getuid() == 0 {
+		t.Skip("a read-only folder doesn't stop its files' deletion here")
+	}
+	dir := filepath.Join(tree, "cache")
+	os.Mkdir(dir, 0o755)
+	os.WriteFile(filepath.Join(dir, "deps.json"), nil, 0o644)
+	os.Chmod(dir, 0o555)
+	t.Cleanup(func() { os.Chmod(dir, 0o755) })
+}
+
+func TestAWorktreeWhoseFolderCannotBeDeletedStillLosesItsNameAndBranch(t *testing.T) {
+	var b bench
+	_, _, p := local(t, aPhone, withWorkspace(t, &b))
+	wt := filepath.Join(b.root, "pocket", "calm-otter")
+	if _, err := worktree.Add(b.s.Registry.Load(), b.project, "calm-otter", ""); err != nil {
+		t.Fatal(err)
+	}
+	b.s.Names.Rename(wt, "Fix login")
+	hold(t, wt)
+	helloWith(p, proto.CapWorkspace)
+	p.send(`{"type":"worktree.delete","id":"wd","path":` + q(wt) + `,"deleteBranch":true}`)
+	if m, _ := p.untilType("error"); m["id"] != "wd" || !strings.Contains(fmt.Sprint(m["message"]), "its folder couldn't be deleted") {
+		t.Fatalf("%v", m)
+	}
+	if gitOut(t, b.project, "branch", "--list", "calm-otter") != "" {
+		t.Error("the branch stayed")
+	}
+	if _, ok := b.s.Names.Titles()[wt]; ok {
+		t.Error("the name stayed")
+	}
+}
+
 func TestAWorktreeHandedOffUnderAnotherMacsProjectNameCanBeDeleted(t *testing.T) {
 	var b bench
 	_, _, p := local(t, aPhone, withWorkspace(t, &b))
@@ -462,6 +498,33 @@ func TestAFolderProjectAboveARepoProjectDoesNotTakeItsWorktrees(t *testing.T) {
 	f := registry.File{Projects: []string{filepath.Dir(b.project), b.project}, Repos: map[string]registry.Repo{}}
 	if p, _ := treeProject(f, wt); p != b.project {
 		t.Fatalf("got %q, want %q", p, b.project)
+	}
+}
+
+func TestASubagentsFolderThatCannotBeDeletedDoesNotKeepTheParentsWorktree(t *testing.T) {
+	var b bench
+	tree := func(name string) string { return filepath.Join(b.root, "pocket", name) }
+	_, _, p := local(t, aPhone, withWorkspace(t, &b), func(s *Server) {
+		s.Workspace.SubagentTrees = func(string, func(string, int64) string) (orch.Subtrees, error) {
+			return orch.Subtrees{Local: []string{tree("child")}}, nil
+		}
+	})
+	for _, name := range []string{"parent", "child"} {
+		if _, err := worktree.Add(b.s.Registry.Load(), b.project, name, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	hold(t, tree("child"))
+	helloWith(p, proto.CapWorkspace)
+	p.send(`{"type":"worktree.delete","id":"wd","path":` + q(tree("parent")) + `,"deleteBranch":true}`)
+	if m := p.reply("wd"); m["type"] != "error" || !strings.Contains(fmt.Sprint(m["message"]), tree("child")) {
+		t.Fatalf("the reply doesn't name the child's folder: %v", m)
+	}
+	if _, err := os.Stat(tree("parent")); !os.IsNotExist(err) {
+		t.Errorf("the parent's folder stayed: %v", err)
+	}
+	if branches := gitOut(t, b.project, "branch", "--format=%(refname:short)"); branches != "main" {
+		t.Errorf("branches %q, want main alone", branches)
 	}
 }
 

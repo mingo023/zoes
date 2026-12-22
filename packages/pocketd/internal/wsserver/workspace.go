@@ -358,6 +358,7 @@ func (c *conn) removeWorktree(path string, subagents []string, d hosts.Deletion)
 			}
 		}
 	}
+	var stays error
 	for _, t := range trees {
 		err := c.removeTree(f, t, deleteBranch, force, d.Trash)
 		// A subagent's worktree its own cleanup took before the delete claimed it, keeping a branch with commits of its own.
@@ -367,11 +368,15 @@ func (c *conn) removeWorktree(path string, subagents []string, d hosts.Deletion)
 				err = dropBranch(t.project, t.Branch, force)
 			}
 		}
+		if errors.Is(err, worktree.ErrFolderStays) {
+			stays = err
+			continue
+		}
 		if err != nil {
 			return err
 		}
 	}
-	return nil
+	return stays
 }
 
 // teardownFailed is a worktree whose teardown script failed: nothing of it was deleted.
@@ -661,15 +666,17 @@ func (c *conn) removeTree(f registry.File, t linkedTree, deleteBranch, force, tr
 			trashed = ""
 		}
 	}
-	if err := worktree.Remove(f, project, path); err != nil {
+	removed := worktree.Remove(f, project, path)
+	if removed != nil && !errors.Is(removed, worktree.ErrFolderStays) {
 		// Naming it from its prompt may be writing its branch's lock into the git folder git is deleting.
 		time.Sleep(time.Second)
-		if err := worktree.Remove(f, project, path); err != nil {
-			if trashed != "" {
-				os.Rename(trashed, path)
-			}
-			return err
+		removed = worktree.Remove(f, project, path)
+	}
+	if removed != nil && !errors.Is(removed, worktree.ErrFolderStays) {
+		if trashed != "" {
+			os.Rename(trashed, path)
 		}
+		return removed
 	}
 	if c.s.Names != nil {
 		c.s.Names.Forget(path)
@@ -681,9 +688,11 @@ func (c *conn) removeTree(f registry.File, t linkedTree, deleteBranch, force, tr
 		defer p.Scan()
 	}
 	if branch := t.Branch; deleteBranch && branch != "" {
-		return dropBranch(project, branch, force)
+		if err := dropBranch(project, branch, force); err != nil {
+			return err
+		}
 	}
-	return nil
+	return removed
 }
 
 // dropBranch deletes branch, or what naming its worktree from its prompt

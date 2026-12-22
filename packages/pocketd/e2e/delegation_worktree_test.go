@@ -5,10 +5,12 @@ package e2e
 import (
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 
 	"pocketd/internal/ops"
@@ -145,6 +147,44 @@ func TestDeletingTheParentsWorktreeTakesTheSubagentsThoughTheClosedChildCleansIt
 		if _, err := os.Stat(tree); !os.IsNotExist(err) {
 			t.Errorf("%s stayed: %v", tree, err)
 		}
+	}
+}
+
+func TestDeletingAWorktreeADetachedServerNeverStopsWritingInTakesItsBranch(t *testing.T) {
+	h := Start(t, launchReady(""))
+	desktop := h.Owner(proto.CapWorkspace)
+	desktop.Send(map[string]any{"type": "worktree.create", "id": "w", "requestId": "r1", "project": h.Repo, "name": "calm-otter"})
+	made := desktop.WaitFor("the worktree", func(m Message) bool { return m.Type == "worktree.created" || m.Type == "error" })
+	if made.Type != "worktree.created" {
+		t.Fatalf("got %s", made.Raw)
+	}
+	var tree proto.WorktreeCreated
+	json.Unmarshal([]byte(made.Raw), &tree)
+	server := exec.Command("sh", "-c", `mkdir -p node_modules/.vite && cd node_modules/.vite && i=0 && while :; do echo x >"$PWD/$((i % 500))"; i=$((i + 1)); done`)
+	server.Dir = tree.Path
+	server.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	if err := server.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { server.Process.Kill(); server.Wait() })
+	h.eventually("the server writing", func() bool {
+		_, err := os.Stat(filepath.Join(tree.Path, "node_modules", ".vite", "499"))
+		return err == nil
+	})
+
+	desktop.Send(map[string]any{"type": "worktree.delete", "id": "wd", "path": tree.Path, "deleteBranch": true, "force": true})
+	m := desktop.WaitFor("the delete's answer", func(m Message) bool { return m.ID == "wd" })
+	if _, err := os.Stat(tree.Path); m.Type == "ack" && !os.IsNotExist(err) {
+		t.Errorf("acked, but the folder stayed: %v", err)
+	}
+	if m.Type != "ack" && !strings.Contains(m.Raw, "its folder couldn't be deleted") {
+		t.Errorf("got %s", m.Raw)
+	}
+	if list := gitOut(t, h.Repo, "worktree", "list"); strings.Contains(list, "calm-otter") {
+		t.Errorf("git still lists it:\n%s", list)
+	}
+	if branches := gitOut(t, h.Repo, "branch", "--format=%(refname:short)"); branches != "main" {
+		t.Errorf("branches %q, want main alone", branches)
 	}
 }
 

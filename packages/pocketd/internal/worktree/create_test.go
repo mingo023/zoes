@@ -1,6 +1,7 @@
 package worktree
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -8,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"pocketd/internal/registry"
 )
@@ -244,6 +246,76 @@ func TestRemoveKeepsTheBranchAndRefusesTheMainWorktree(t *testing.T) {
 	}
 	if err := Remove(f, p, "/nowhere"); Code(err) != "unknown_worktree" {
 		t.Fatal(err)
+	}
+}
+
+// held makes a folder in the Worktree at tree that nothing can be deleted from, as one a dev server keeps writing in.
+func held(t *testing.T, tree string) (release func()) {
+	t.Helper()
+	if runtime.GOOS == "windows" || os.Getuid() == 0 {
+		t.Skip("a read-only folder doesn't stop its files' deletion here")
+	}
+	dir := filepath.Join(tree, "cache")
+	os.Mkdir(dir, 0o755)
+	os.WriteFile(filepath.Join(dir, "deps.json"), nil, 0o644)
+	os.Chmod(dir, 0o555)
+	release = func() { os.Chmod(dir, 0o755) }
+	t.Cleanup(release)
+	return release
+}
+
+func TestRemoveFinishesAFolderGitForgotWithoutDeleting(t *testing.T) {
+	p := repo(t)
+	f := worktreesIn(p, filepath.Join(t.TempDir(), "wt"))
+	c, err := Create(f, p, "calm-otter", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	release := held(t, c.Path)
+	go func() {
+		for {
+			if _, err := os.Stat(filepath.Join(p, ".git", "worktrees", "calm-otter")); err != nil {
+				release()
+				return
+			}
+			time.Sleep(time.Millisecond)
+		}
+	}()
+	if err := Remove(f, p, c.Path); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(c.Path); !os.IsNotExist(err) {
+		t.Fatalf("folder kept: %v", err)
+	}
+}
+
+func TestRemoveSaysWhichFolderItCouldNotDelete(t *testing.T) {
+	p := repo(t)
+	f := worktreesIn(p, filepath.Join(t.TempDir(), "wt"))
+	c, err := Create(f, p, "calm-otter", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	held(t, c.Path)
+	err = Remove(f, p, c.Path)
+	if !errors.Is(err, ErrFolderStays) || !strings.Contains(err.Error(), c.Path) {
+		t.Fatal(err)
+	}
+}
+
+func TestRemoveLeavesAWorktreeGitKeeps(t *testing.T) {
+	p := repo(t)
+	f := worktreesIn(p, filepath.Join(t.TempDir(), "wt"))
+	c, err := Create(f, p, "calm-otter", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	git(t, p, "worktree", "lock", c.Path)
+	if err := Remove(f, p, c.Path); err == nil || !strings.Contains(err.Error(), "locked") {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(c.Path, ".git")); err != nil {
+		t.Fatalf("a locked worktree was deleted: %v", err)
 	}
 }
 

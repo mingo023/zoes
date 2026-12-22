@@ -326,6 +326,12 @@ func DirtyFiles(tree string) (int, error) {
 	return len(strings.FieldsFunc(string(out), func(r rune) bool { return r == '\n' })), nil
 }
 
+// ErrFolderStays is a Worktree git removed whose folder couldn't be deleted.
+var ErrFolderStays = errors.New("The worktree is removed, but its folder couldn't be deleted")
+
+// folderWait bounds how long Remove tries to delete a folder something still writes in.
+const folderWait = 2 * time.Second
+
 // Remove deletes a linked Worktree's folder, uncommitted changes included, as
 // the desktop does; its branch stays.
 func Remove(f registry.File, project, path string) error {
@@ -340,15 +346,34 @@ func Remove(f registry.File, project, path string) error {
 	if real, err := filepath.EvalSymlinks(abs); err == nil {
 		abs = real
 	}
-	i := slices.IndexFunc(ws, func(w Worktree) bool { return w.Path == abs })
+	is := func(w Worktree) bool { return w.Path == abs }
+	i := slices.IndexFunc(ws, is)
 	switch {
 	case i < 0:
 		return fmt.Errorf("%w: %s", ErrUnknownWorktree, path)
 	case ws[i].Main:
 		return ErrMain
 	}
-	if out, err := gitcmd.Command("-C", project, "worktree", "remove", "--force", abs).CombinedOutput(); err != nil {
+	out, err := gitcmd.Command("-C", project, "worktree", "remove", "--force", abs).CombinedOutput()
+	if err == nil {
+		return nil
+	}
+	// A file written while git deletes the folder fails it, and git forgets the worktree all the same.
+	list, listErr := gitcmd.Command("-C", project, "worktree", "list", "--porcelain").Output()
+	if listErr != nil || slices.ContainsFunc(parse(string(list)), is) {
 		return errors.New(strings.TrimSpace(string(out)))
 	}
-	return nil
+	return removeFolder(abs)
+}
+
+func removeFolder(path string) error {
+	for deadline := time.Now().Add(folderWait); ; time.Sleep(100 * time.Millisecond) {
+		err := os.RemoveAll(path)
+		if err == nil {
+			return nil
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("%w: %w", ErrFolderStays, err)
+		}
+	}
 }
