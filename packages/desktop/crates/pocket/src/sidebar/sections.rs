@@ -434,7 +434,10 @@ impl Desktop {
         let lead = if open { None } else { rolled(&self.calm_cards(p, cx)).filter(|_| !setting_up) };
         let name = self.repo_name(p);
         let offline = self.shown_checkouts(p).all(|c| self.checkout_offline(c));
-        let rows = if self.sidebar.read(cx).closing.drawn(&Fold::Project(p.to_string()), open) {
+        let sidebar = self.sidebar.read(cx);
+        let drawn = sidebar.closing.drawn(&Fold::Project(p.to_string()), open);
+        let preview = git && !drawn && sidebar.preview.path.as_deref() == Some(p);
+        let rows = if drawn || preview {
             self.project_rows(p, cx)
                 .iter()
                 .filter(|(c, r)| only.is_none_or(|o| o.contains(&r.key)) && !self.tree_pinned(c, &r.key))
@@ -450,6 +453,7 @@ impl Desktop {
             name,
             git,
             open,
+            preview,
             setting_up,
             selected,
             rolled: lead,

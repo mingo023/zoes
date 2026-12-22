@@ -8,6 +8,7 @@ pub(crate) mod host;
 pub(crate) mod machine_menu;
 pub(crate) mod merged;
 pub(crate) mod open;
+mod project_preview;
 pub(crate) mod rail;
 pub(crate) mod rename;
 mod reorder;
@@ -198,6 +199,7 @@ pub struct Sidebar {
     pub(crate) rename: Option<Rename>,
     /// Which row's hover card shows.
     pub(crate) hover: Hover,
+    preview: project_preview::ProjectPreview,
     pub(crate) header: Entity<ProjectsHeader>,
     pub(crate) organize: Organize,
     pub(crate) closing: Closing,
@@ -228,6 +230,7 @@ impl Sidebar {
             agent_cli: cx.new(|_| crate::agent_cli::AgentCli::new(agent_skips)),
             rename: None,
             hover: Hover::default(),
+            preview: Default::default(),
             header,
             organize: Organize::default(),
             closing: Closing::default(),
@@ -276,6 +279,7 @@ impl Sidebar {
 
     pub(crate) fn shut_menus(&mut self, cx: &mut Context<Self>) {
         cx.notify();
+        self.preview = Default::default();
         self.menu_at = None;
         self.rail.update(cx, |r, cx| r.shut(cx));
         self.inbox.update(cx, |i, cx| i.shut(cx));
@@ -384,16 +388,12 @@ impl Desktop {
                 self.store.save();
                 cx.notify();
             }
-            SidebarEvent::ToggleGroup { id, clicks } => {
-                // A double-click's second click undoes the fold its first made.
+            SidebarEvent::ToggleGroup(id) => {
                 self.store.sections.toggle_group(*id);
                 if self.store.sections.group(*id).is_some_and(|g| g.folded) {
                     self.sidebar.update(cx, |s, cx| s.close(Fold::Group(*id), cx));
                 }
                 self.store.save();
-                if *clicks > 1 {
-                    return self.start_group_rename(*id, window, cx);
-                }
                 cx.notify();
             }
             SidebarEvent::NewSession => self.start_session_action(window, cx),
@@ -517,6 +517,8 @@ impl Desktop {
         let title = crate::desktop::chrome::aside_title(HAS_LIGHTS, self.layout, sidebar.lead.at(), sidebar.drawer.open);
         AsideFrame {
             width: self.aside_width(),
+            // The session pane already leaves an 8px gutter beside the docked sidebar.
+            right_pad: if self.screen == Screen::Sessions && self.layout == Layout::Sidebars { 0. } else { 8. },
             seam: self.overlay.is_none(),
             reduce_motion,
             scratch: if head_only { None } else { self.scratch_frame(&query, cx) },

@@ -40,7 +40,6 @@ fn block_hits(b: &Block) -> Vec<Hit> {
     b.named.then(|| (b.project.clone(), None)).into_iter().chain(b.only.iter().flatten().map(|k| (b.project.clone(), Some(k.clone())))).collect()
 }
 
-/// Every pinned row `listed` shows that matches the filter, in order.
 fn pinned_hits(listed: &Listed) -> Vec<Hit> {
     let hits = listed.pinned.iter().flat_map(|i| match i {
         Item::Project(b) => block_hits(b),
@@ -49,7 +48,6 @@ fn pinned_hits(listed: &Listed) -> Vec<Hit> {
     hits.collect()
 }
 
-/// Every row `listed` shows by project that matches the filter, in order.
 fn hits(listed: &Listed) -> Vec<Hit> {
     let blocks = listed.groups.iter().flat_map(|(_, bs)| bs).chain(&listed.other);
     pinned_hits(listed).into_iter().chain(blocks.flat_map(block_hits)).collect()
@@ -159,7 +157,6 @@ impl Desktop {
     }
 }
 
-/// The status lane listing row `tree` in `f`.
 fn lane_holding(f: &AsideFrame, tree: Option<&str>) -> Option<Lane> {
     let Body::Sections(s) = &f.body else { return None };
     let Tail::Lanes(lanes) = &s.tail else { return None };
