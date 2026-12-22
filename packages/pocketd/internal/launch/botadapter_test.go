@@ -213,3 +213,30 @@ func TestACPBotLaunchAndResumeCarryOneRunAtAsk(t *testing.T) {
 		})
 	}
 }
+
+func TestAReviewOfAFullAccessBotStartsAndResumesAtAsk(t *testing.T) {
+	b, s := storeBots(t)
+	r := mustBot(t, s, botstore.Bot{Name: "Builder", Access: "full"})
+	for provider, want := range map[string]string{"claude": "--permission-mode default", "codex": `sandbox_mode="read-only"`} {
+		sp, run := startOn(t, b, s, provider, &bots.Bot{ID: r.ID, Kind: botstore.KindReview, Approver: botstore.Owner, Automation: "br_" + provider}, "ask")
+		argv, f := Argv(sp, "", config.DefaultArgs(provider), b)
+		if f != nil {
+			t.Fatal(f)
+		}
+		if got := strings.Join(argv, " "); run.EffectiveMode != "ask" || !strings.Contains(got, want) {
+			t.Errorf("%s starts at %q: %q", provider, run.EffectiveMode, got)
+		}
+		full := "full"
+		if _, err := s.UpdateBot(r.ID, botstore.BotPatch{Access: &full}); err != nil {
+			t.Fatal(err)
+		}
+		argv, f = Resume(state.Terminal{TerminalID: "t1", Provider: provider, Chat: true, KeepAccess: true, ConversationID: "c-1",
+			Launch: &state.Launch{Access: "full", Bot: sp.Bot}}, config.DefaultArgs(provider), b)
+		if f != nil {
+			t.Fatal(f)
+		}
+		if got := strings.Join(argv, " "); !strings.Contains(got, want) {
+			t.Errorf("%s comes back from a restart with %q", provider, got)
+		}
+	}
+}

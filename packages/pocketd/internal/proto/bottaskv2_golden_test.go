@@ -1,0 +1,108 @@
+package proto
+
+var cartRow = WorkRow{BotID: "bot-1", TaskID: "bt_1", Title: "Keep the cart after sign-in", State: WorkStateReview, StateAt: 1766444400000, CreatedAt: 1766440800000,
+	Origin: WorkOriginOwner, Project: "p-1", ProjectName: "store", Round: 2, Preview: "The cart now follows the buyer across sign-in."}
+
+var cartNotes = []WorkNote{{BranchID: "bb_1", Path: "src/cart.ts", Side: "new", Line: 42, Head: "a1b2c3d", Snippet: "restoreCart(buyer)", Text: "Coupon is lost here"}}
+
+var botTaskServerGolden = map[string]any{
+	"bottask_list": NewWorkList("1", []WorkRow{
+		{BotID: "bot-1", TaskID: "bt_3", Title: "Pick a payment test card", State: WorkStateNeeds, Reason: WorkReasonQuestion, ReasonText: "Which card should the test use?",
+			StateAt: 1766443000000, CreatedAt: 1766442000000, Origin: WorkOriginBot, OriginName: "Mira", Project: "p-1", ProjectName: "store", Round: 1, Preview: "Which card should the test use?"},
+		cartRow,
+		{BotID: "bot-1", TaskID: "bt_4", Title: "Update the changelog", State: WorkStatePlanned, Reason: WorkReasonQueued, StateAt: 1766441000000, CreatedAt: 1766441000000,
+			Origin: WorkOriginSuggestion, Round: 1, Queue: &WorkQueue{Position: 1, Of: 3}},
+		{BotID: "bot-2", TaskID: "bt_5", Title: "Nightly check", State: WorkStateClosed, Reason: WorkReasonNothing, ReasonText: "Every check passed.", StateAt: 1766430000000,
+			CreatedAt: 1766429000000, Origin: WorkOriginSchedule, OriginName: "Weekdays at 09:00", Round: 1, ChangedSince: true, Quiet: true, Host: "studio", Copy: true},
+	}, WorkCounts{Planned: 1, Working: 1, Needs: 1, Review: 2, Approved: 4, Closed: 9},
+		[]WorkHost{{Host: "studio", Name: "Studio", State: WorkHostOffline, UpdatedAt: 1766444000000}, {Host: "mini", Name: "Mini", State: WorkHostOutdated}}, "c2"),
+	"bottask_list_count": NewWorkList("1", nil, WorkCounts{Needs: 1}, nil, ""),
+	"bottask_get": NewWorkGet("2", WorkGet{
+		Row: cartRow,
+		Request: WorkBrief{Text: "Keep the cart after sign-in", Criteria: []WorkCriterion{{ID: "c1", Text: "Guest items survive sign-in"}, {ID: "c2", Text: "No new requests"}},
+			Files: []WorkFile{{FileID: "f1", Name: "flow.png", Path: "/Users/me/.pocket/bot-files/bot-1/f1"}}},
+		Revision: "9f2c", RunsRevision: "41d0",
+		Rounds: []WorkRound{{Round: 1, HandinID: "bh_1", At: 1766442000000, By: "Mira"}, {Round: 2, HandinID: "bh_2", At: 1766444400000, By: "Mira"}},
+		Handin: &WorkHandin{ID: "bh_2", Round: 2, At: 1766444400000, By: "Mira", Summary: "The cart now follows the buyer.",
+			Decisions: []string{"Kept guest orders for 30 days"}, Open: []string{"Safari wasn't tested"}, ClaimedPR: true,
+			Checks: []WorkCheck{
+				{Criterion: "c1", Text: "Guest items survive sign-in", Status: WorkCheckPassed, How: "bun test cart", Command: "bun test cart", Commit: "a1b2c3d", Outdated: true, Source: WorkSourceSeen, RunID: "br_2", ItemID: "t9"},
+				{Criterion: "c2", Text: "No new requests", Status: WorkCheckUnchecked},
+			}},
+		Proof: []WorkProof{
+			{ID: "bp_1", Round: 2, Kind: WorkProofImage, Caption: "Cart after sign-in", Name: "cart.png", Size: 48211, FileID: "f7", By: "Fix cart", At: 1766444300000},
+			{ID: "bp_2", Round: 2, Kind: WorkProofOutput, Command: "bun test cart", Output: "4 pass", By: "Fix cart", At: 1766444310000},
+			{ID: "bp_3", Round: 2, Kind: WorkProofLink, Caption: "Preview", URL: "https://example.test", By: "Mira", At: 1766444320000},
+			{ID: "bp_4", Round: 2, Kind: WorkProofFile, Caption: "Trace", Name: "trace.json", Size: 1024, FileID: "f8", By: "Fix cart", At: 1766444330000},
+		},
+		Asks: []WorkOpenAsk{{RequestID: "r1", AgentID: "a7", Actor: "Fix cart", Kind: WorkReasonQuestion, At: 1766444390000}},
+		Runs: []WorkRun{
+			{ID: "br_2", Kind: WorkRunWorker, Name: "Fix cart", Agent: "claude", State: WorkRunDone, Round: 2, SessionID: "a7", SessionOpen: true, Tree: "/w/fix-cart", TreeOpen: true,
+				Branch: "fix/cart", WorkerID: "task9", StartedAt: 1766442100000, EndedAt: 1766444200000, WorkedMs: 310000, Usage: &TurnUsage{InputTokens: 1200, OutputTokens: 800}, Report: "Done."},
+			{ID: "br_3", Kind: WorkRunReview, Name: "Second opinion", Agent: "codex", State: WorkRunFailed, Round: 2, StartedAt: 1766444410000, Error: "codex isn't signed in", Continued: true, LogGone: true},
+		},
+		Totals:   WorkTotals{WorkedMs: 620000, Usage: &TurnUsage{InputTokens: 2400, OutputTokens: 1600, CacheReadTokens: 300}, Reported: 2, Runs: 3},
+		Findings: []WorkFinding{{ID: "bf_1", RunID: "br_3", Agent: "codex", BranchID: "bb_1", Path: "src/cart.ts", Line: 42, Side: "new", Text: "This drops the coupon."}},
+		Memory:   []WorkMemory{{ID: "d1", Quote: "Always keep guest carts", Text: "Guest carts are kept for 30 days", Project: "store"}},
+		Latest:   &WorkLatest{Text: "Ran bun test cart", At: 1766444200000},
+		Decision: &WorkDecision{Kind: WorkActionSendback, Round: 1, At: 1766442050000},
+		Skipped:  1, CommentCount: 3, Unmerged: 2, UnmergedBranches: []WorkUnmerged{{Branch: "fix/cart", Unmerged: 2}},
+		Actions:   []string{WorkActionApprove, WorkActionSendback, WorkActionComment, WorkActionClose, WorkActionReview, WorkActionMerge},
+		UpdatedAt: 1766444400000,
+	}),
+	"bottask_get_sparse": NewWorkGet("2", WorkGet{
+		Row: WorkRow{BotID: "bot-1", TaskID: "bt_6", Title: "Write the release notes", State: WorkStateNeeds, Reason: WorkReasonNotHandedIn, StateAt: 2, CreatedAt: 1,
+			Origin: WorkOriginOwner, Round: 1, Host: "studio", Copy: true},
+		Request:  WorkBrief{Text: "Write the release notes"},
+		Revision: "0a1b", RunsRevision: "77cc",
+		LastReply: "I looked through the commits and will write them tomorrow.",
+		Copy:      true,
+		UpdatedAt: 2,
+	}),
+	"bottask_changes": NewWorkChanges("3", WorkChanges{BotID: "bot-1", TaskID: "bt_1", Added: 7, Removed: 2, Branches: []WorkBranch{
+		{ID: "bb_1", Branch: "fix/cart", Base: "11aa22b", Head: "a1b2c3d", Source: WorkFromTree,
+			Commits:     []LogCommit{{Sha: "a1b2c3d", Parents: []string{"11aa22b"}, Author: "Mira", At: 1766444100, Subject: "Keep the cart"}},
+			Files:       []WorkFileChange{{Path: "src/cart.ts", Status: "M", Added: 7, Removed: 2}},
+			Uncommitted: []WorkDirtyFile{{Path: "notes.md", Status: "?"}},
+			PR: &WorkPRState{Repo: "acme/store", Number: 184, URL: "https://github.com/acme/store/pull/184", State: "OPEN",
+				Runs: []CheckRun{{Name: "ci", Outcome: "passed", URL: "https://github.com/acme/store/actions/runs/1"}}}},
+		{ID: "bb_2", Branch: "fix/cart-api", Base: "33cc44d", Head: "e5f6a7b", Source: WorkFromSaved, More: true},
+	}}),
+	"bottask_diff": NewWorkPatch("4", "bot-1", "bt_1", "bb_1", GitDiff{Tree: "/w/fix-cart", Path: "src/cart.ts", Language: "typescript", Added: 1, Removed: 1,
+		Lines: []DiffRow{{K: "h", T: "@@ -42 +42 @@"}, {K: "d", O: 42, T: "restoreCart()"}, {K: "a", N: 42, T: "restoreCart(buyer)"}}}),
+	"bottask_activity": NewWorkActivity("5", "bot-1", "bt_1", []WorkEvent{
+		{ID: "be_9", At: 1766444400000, Kind: WorkEventHandedIn, Actor: WorkActor{Kind: WorkActorBot, Name: "Mira"}, RunID: "br_1", Round: 2, Text: "The cart now follows the buyer."},
+		{ID: "be_8", At: 1766444390000, Kind: WorkEventQuestion, Actor: WorkActor{Kind: WorkActorWorker, Name: "Fix cart"}, RunID: "br_2", Round: 2, Text: "Which card?", RequestID: "r1"},
+		{ID: "t9", At: 1766444200000, Kind: WorkEventCommand, Actor: WorkActor{Kind: WorkActorWorker, Name: "Fix cart"}, RunID: "br_2", Round: 2, Text: "bun test cart", Result: "4 pass"},
+		{ID: "t8", At: 1766444100000, Kind: WorkEventFile, Actor: WorkActor{Kind: WorkActorWorker, Name: "Fix cart"}, RunID: "br_2", Round: 2, Text: "Edited cart.ts", File: "src/cart.ts"},
+	}, ""),
+	"bottask_comments": NewWorkComments("6", "bot-1", "bt_1", []WorkComment{
+		{ID: "cm-2", Round: 2, Kind: WorkCommentReply, Author: "bot-1", Name: "Mira", At: 1766443000000, Text: "The coupon stays now."},
+		{ID: "cm-1", Round: 1, Kind: WorkCommentSendback, Author: "owner", Name: "You", At: 1766442050000, Text: "Keep the coupon too", Notes: cartNotes},
+	}, "c4"),
+	"bottask_file": NewWorkBlob("7", "bot-1", "bt_1", "f7", "cart.png", []byte("png")),
+	"bottask_pr": NewWorkPR("8", "bot-1", "bt_1", "bb_1", BotProof{Tree: "/w/fix-cart", Commit: "a1b2c3d", Revision: "77ab",
+		PR:     &ProofPR{PRRef: PRRef{Repo: "acme/store", Number: 184}, Title: "Keep the cart", URL: "https://github.com/acme/store/pull/184", Base: "main", Head: "fix/cart"},
+		Checks: &Checks{Passed: 3}, Mergeable: "MERGEABLE", Diff: &WorkDiff{Additions: 7, Deletions: 2, Files: 1}}),
+	"bot_starters": NewBotStarters("9", []BotStarter{
+		{Key: "ci-watcher", Name: "CI watcher", Purpose: "Find failing checks, explain the cause and suggest a fix.", Schedule: "Every hour"},
+		{Key: "reviewer", Name: "Reviewer", Purpose: "Review open pull requests."},
+	}),
+	"bottask_done":         NewWorkDone("10", "bot-1", "bt_1", &cartRow),
+	"bottask_done_deleted": NewWorkDone("10", "bot-1", "bt_1", nil),
+	"bottask_changed":      NewWorkChanged("bot-1", "bt_1", []string{WorkSectionList, WorkSectionGet, WorkSectionActivity, WorkSectionComments, WorkSectionChanges}),
+	"bottask_changed_all":  NewWorkChanged("", "", nil),
+	"error_stale":          NewErrorCode("11", CodeStale, "This task changed since you opened it."),
+	"bot_list_tasks":       NewBotList([]BotInfo{{ID: "bot-1", Name: "Mira", Access: "auto", CreatedAt: 1, TasksAtOnce: 2, Attention: WorkStateNeeds}}),
+	"delegation_update_bot_task": NewDelegationUpdate("a1", Delegation{TaskID: "task9", ParentID: "a1", ChildID: "a7", Title: "Fix cart", Agent: "claude", Status: "working", CreatedAt: 1,
+		BotTask: "bt_1"}),
+	"bot_timeline_bot_task": NewBotTimeline("tl", "bot-1", []BotChat{{AgentID: "a2", StartedAt: 5, Items: []Item{
+		{ID: "i3", Seq: 3, Ts: 8, Kind: "handoff", Handoff: &Handoff{TaskID: "task2", To: "bot-2", Brief: "Review PR 809", State: HandoffDone, StartedAt: 8, BotTask: "bt_1"}},
+	}}}, false),
+	"automations_bot_task": NewAutomations(nil, []Run{
+		{ID: "r12", AutomationID: "au4", Status: "skipped", Trigger: "schedule", Why: "previous", StartedAt: 1791363700000, BotTask: "bt_1"},
+		{ID: "r11", AutomationID: "au4", Status: "succeeded", Trigger: "schedule", StartedAt: 1791363600000, FinishedAt: 1791363631000, BotTask: "bt_1"},
+	}),
+	"draft_list_bot_task": NewDraftList([]DraftInfo{{ID: "d1", Kind: DraftMemory, ProposerBotID: "bot-1", Status: DraftOpen, Why: "Always keep guest carts",
+		DraftBody: DraftBody{Memory: &MemoryDraft{Text: "Guest carts are kept for 30 days", Quote: "Always keep guest carts", BotTask: "bt_1"}}, CreatedAt: 1, ExpiresAt: 2}}),
+}

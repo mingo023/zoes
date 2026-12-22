@@ -2,6 +2,7 @@
 package timeline
 
 import (
+	"cmp"
 	"encoding/json"
 	"net/url"
 	"reflect"
@@ -734,10 +735,16 @@ func (t *Timeline) Apply(e Event, ts int64) (proto.Item, bool) {
 			switch {
 			// Claude times a turn an interrupt or error ended, and may mark a stop pocketd ended for it again.
 			case !last.OK && (e.OK || e.Error == "interrupted" && last.Error == "interrupted"):
-				return proto.Item{}, false
+				// A stop pocketd recorded first knows no usage; the agent's own end of the turn does.
+				if last.Usage != nil || e.Usage == nil {
+					return proto.Item{}, false
+				}
+				last.Usage = e.Usage
+				return *last, true
 			// Claude times a turn it goes on with, as for a goal not yet met, before the user interrupts it.
 			case last.OK && e.Error == "interrupted":
 				last.OK, last.Error, last.Stopped = false, e.Error, t.takeStopper()
+				last.Usage = cmp.Or(last.Usage, e.Usage)
 				return *last, true
 			}
 		}

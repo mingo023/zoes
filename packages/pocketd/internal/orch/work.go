@@ -9,6 +9,7 @@ import (
 	"path"
 	"slices"
 	"strings"
+	"time"
 
 	"pocketd/internal/bots"
 	"pocketd/internal/proto"
@@ -17,7 +18,7 @@ import (
 // Consecutive tasks can share a child and even the millisecond at their boundary.
 // Omit an item when its timestamp alone cannot tell us which task owns it.
 const workerItems = ` FROM items WHERE session_id = ? AND parent_tool = '' AND ts BETWEEN ? AND ?
- AND NOT EXISTS (SELECT 1 FROM delegations d WHERE d.child_id = items.session_id AND d.task_id != ?
+ AND NOT EXISTS (SELECT 1 FROM delegations d WHERE d.child_id = items.session_id AND ? NOT IN ('', d.task_id)
  AND d.created_at <= items.ts AND (d.settled_at = 0 OR d.settled_at >= items.ts))`
 
 // Work is what task t's child has been doing for it: its latest steps, how many came before them, and how many there
@@ -196,7 +197,11 @@ func (s *Store) EndHandoff(session, task, state string) error {
 
 // DropAsks marks the asks pocketd left open when it last stopped as gone: nothing waits for their answer any more.
 // Those of a linked host (a tagged id) may still wait there.
+// A session that lived through the restart asks again, under a new id.
 func (s *Store) DropAsks() error {
+	if _, err := s.db.Exec(`UPDATE requests SET state = 'closed', outcome = '`+proto.AnswerGone+`', closed_at = ? WHERE state = 'open' AND session_id NOT LIKE '%/%'`, time.Now().UnixMilli()); err != nil {
+		return err
+	}
 	_, err := s.db.Exec(`UPDATE items SET body = json_remove(json_set(CAST(body AS TEXT), '$.answer', '` + proto.AnswerGone + `'), '$.of')
 		WHERE kind = 'ask' AND session_id NOT LIKE '%/%'
 		AND json_extract(CAST(body AS TEXT), '$.answer') IS NULL`)

@@ -138,6 +138,12 @@ type (
 		Project string `json:"project,omitempty"`
 		// Goal is the goal the task works toward; a hand-off with one makes the bot it goes to answer for it.
 		Goal string `json:"goal,omitempty"`
+		// BotTask is the bot task it is a run of. Started says its owner already let that task start.
+		BotTask string `json:"botTask,omitempty"`
+		Started bool   `json:"started,omitempty"`
+		// Worktree, or Branch in a new worktree, is where a new worker goes on with another's work. Only pocketd sets them.
+		Worktree string `json:"worktree,omitempty"`
+		Branch   string `json:"branch,omitempty"`
 	}
 	TaskPayload struct {
 		Access         string         `json:"access,omitempty"`
@@ -153,6 +159,7 @@ type (
 		CompletionWake string         `json:"completionWake,omitempty"`
 		WorkState      string         `json:"workState,omitempty"`
 		Stopped        bool           `json:"stopped,omitempty"`
+		Lost           bool           `json:"lost,omitempty"` // nobody asked for the cancel
 		// Turn is the child's turn whose end settles the task.
 		Turn int64 `json:"turn,omitempty"`
 		// Brief is the prompt a follow-up opens with.
@@ -975,7 +982,7 @@ func delegate(st State, cmd Command, p DelegatePayload, ids *idSeq) (Decision, e
 	}
 	t := Delegation{TaskID: p.TaskID, ParentID: parent.ID, Title: title, Role: p.Role, Agent: p.Agent, Model: p.Model, Effort: p.Effort, Brief: p.Brief,
 		Isolation: isolation, Mode: mode, Status: TaskQueued, Access: access, SteppedDown: stepped, CompletionWake: wake, Delivery: DeliverNone,
-		PlacedAuto: p.Environment == "auto", ClientRequestID: p.ClientRequestID, ParentTurn: st.Turn, Environment: p.Environment, HostProject: cmp.Or(named, p.HostProject), RequiresOS: p.RequiresOS, Bot: p.Bot, BotID: st.Hop.Target, Depth: max(parent.Depth, st.HandedDepth) + 1, CreatedAt: st.Now, Goal: p.Goal}
+		PlacedAuto: p.Environment == "auto", ClientRequestID: p.ClientRequestID, ParentTurn: st.Turn, Environment: p.Environment, HostProject: cmp.Or(named, p.HostProject), RequiresOS: p.RequiresOS, Bot: p.Bot, BotID: st.Hop.Target, Depth: max(parent.Depth, st.HandedDepth) + 1, CreatedAt: st.Now, Goal: p.Goal, BotTask: p.BotTask}
 	if t.TaskID == "" {
 		t.TaskID = ids.next("task")
 	}
@@ -996,9 +1003,13 @@ func delegate(st State, cmd Command, p DelegatePayload, ids *idSeq) (Decision, e
 		// It starts no session of its own, so no limit holds it back: a busy Home chat queues it.
 		t.Status = TaskStarting
 		d.Effects = append(d.Effects, handoffEffect(t, parent, cmp.Or(st.Hop.From, "a session of your owner's"), st.Hop.Group))
-	case botWorker && st.Hop.AskStart:
+	case botWorker && st.Hop.AskStart && !p.Started:
 		// Nothing to wait for in this turn: the owner may take hours to answer.
 		t.AwaitsStart, t.Mode = true, "async"
+	case p.Worktree != "" || p.Branch != "":
+		// It takes over from a worker that had its place, and the row doesn't say where it goes on, for a later pump.
+		t.Status = TaskStarting
+		d.Effects = append(d.Effects, continueEffect(launchEffect(t, parent, true), p))
 	case running < st.Limits.PerSession && st.Running < st.Limits.PerMac:
 		t.Status = TaskStarting
 		d.Effects = append(d.Effects, launchEffect(t, parent, st.Hop.Caller != nil))
@@ -1024,6 +1035,18 @@ func launchEffect(t Delegation, parent Session, fromBot bool) Effect {
 		Prompt: t.Brief, Title: t.Title, Project: project, Cwd: cwd, Checkout: checkout, Depth: parent.Depth + 1, CreatedBy: "agent", Rel: "subagent", Chat: true,
 		Env: t.Environment, HostProject: t.HostProject, RequiresOS: t.RequiresOS, Bot: t.Bot, BotID: t.BotID, FromBot: fromBot})
 	e.Then, e.Else = CmdDelegateStarted, CmdDelegateFailed
+	return e
+}
+
+// continueEffect has launch e run in p's worktree, or in a new one on its branch.
+func continueEffect(e Effect, p DelegatePayload) Effect {
+	var l LaunchPayload
+	json.Unmarshal(e.Payload, &l)
+	l.Worktree, l.Branch = p.Worktree, p.Branch
+	if p.Worktree != "" {
+		l.Checkout = "existing_worktree"
+	}
+	e.Payload, _ = json.Marshal(l)
 	return e
 }
 
@@ -1144,6 +1167,7 @@ func task(st State, cmd Command, p TaskPayload, ids *idSeq) (Decision, error) {
 			t.Access = p.Access
 		}
 		t.ResultBranch, t.Diff = p.ResultBranch, p.Diff
+		t.Lost = p.Lost
 		d, err := settle(st, t, p.Status, p.Summary, p.Error, p.Stopped)
 		if err == nil {
 			goalSettled(st, t, p.Status, &d)
@@ -1198,7 +1222,7 @@ func task(st State, cmd Command, p TaskPayload, ids *idSeq) (Decision, error) {
 			if x.Home() && x.ChildID != "" {
 				d.Follow = append(d.Follow, NewCommand("", CmdQueueCancelRefs, x.ChildID, EntryPayload{Ref: x.TaskID}))
 			}
-			x.Status, x.SettledAt = TaskCancelled, st.Now
+			x.Status, x.SettledAt, x.Lost = TaskCancelled, st.Now, p.Lost
 			x.Delivery = DeliverDisposed
 			if x.PendingQuestion != "" {
 				d.Follow = append(d.Follow, NewCommand("", CmdQueueCancelRefs, x.ParentID, EntryPayload{Ref: x.PendingQuestion}))
@@ -1361,6 +1385,12 @@ func WakeText(tasks []Delegation) string {
 		if t.Error != "" {
 			fmt.Fprintf(&b, " (%s)", t.Error)
 		}
+		if t.BotTask != "" {
+			fmt.Fprintf(&b, ", a run of your task %s. Hand the task in with bot_task_submit once nothing of it is left", t.BotTask)
+			if _, told, ok := strings.Cut(t.Brief, SentBack); ok {
+				fmt.Fprintf(&b, ". It was told:\n%s\n\nIts report", clipped(SentBack+told, wakeReports/4/len(tasks)))
+			}
+		}
 		report := strings.TrimSpace(t.Summary)
 		if report == "" {
 			b.WriteString(", with no report.")
@@ -1368,15 +1398,22 @@ func WakeText(tasks []Delegation) string {
 		}
 		b.WriteString(":\n")
 		if limit := wakeReports / len(tasks); len(report) > limit {
-			cut := limit
-			for cut > 0 && !utf8.RuneStart(report[cut]) {
-				cut--
-			}
-			report = report[:cut] + "\n[Cut short; task_status has the whole report.]"
+			report = clipped(report, limit) + "\n[Cut short; task_status has the whole report.]"
 		}
 		b.WriteString(report)
 	}
 	return b.String()
+}
+
+// clipped is text's first limit bytes at most, cut between characters.
+func clipped(text string, limit int) string {
+	if len(text) <= limit {
+		return text
+	}
+	for limit > 0 && !utf8.RuneStart(text[limit]) {
+		limit--
+	}
+	return text[:limit]
 }
 
 // tasksOf is the delegations among children that ids name, in the order ids name them.

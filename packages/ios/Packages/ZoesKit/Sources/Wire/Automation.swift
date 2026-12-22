@@ -170,6 +170,8 @@ public struct Run: Codable, Hashable, Sendable, Identifiable {
     public var worktree: String?
     /// Ended having found nothing; `summary` says why.
     public var quiet: Bool?
+    /// The bot task it opened, or the one it was skipped for.
+    public var botTask: String?
 
     public init(
         id: String, automationId: String, status: RunStatus, trigger: String, why: String? = nil, summary: String? = nil,

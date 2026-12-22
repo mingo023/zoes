@@ -1,0 +1,38 @@
+{
+  "type": "bottask.comments",
+  "id": "6",
+  "botId": "bot-1",
+  "taskId": "bt_1",
+  "cursor": "c4",
+  "comments": [
+    {
+      "id": "cm-2",
+      "round": 2,
+      "kind": "reply",
+      "author": "bot-1",
+      "name": "Mira",
+      "at": 1766443000000,
+      "text": "The coupon stays now."
+    },
+    {
+      "id": "cm-1",
+      "round": 1,
+      "kind": "sendback",
+      "author": "owner",
+      "name": "You",
+      "at": 1766442050000,
+      "text": "Keep the coupon too",
+      "notes": [
+        {
+          "branchId": "bb_1",
+          "path": "src/cart.ts",
+          "side": "new",
+          "line": 42,
+          "head": "a1b2c3d",
+          "snippet": "restoreCart(buyer)",
+          "text": "Coupon is lost here"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,6 @@
+{
+  "type": "error",
+  "id": "11",
+  "message": "This task changed since you opened it.",
+  "code": "stale"
+}

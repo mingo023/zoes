@@ -24,6 +24,7 @@ import { CloudClient, CloudServer } from "./cloud.js";
 import { RegistryClient, RegistryServer } from "./registry.js";
 import { BotClient, BotServer } from "./bots.js";
 import { BotTasksClient, BotTasksServer } from "./bottasks.js";
+import { BotTaskClient, BotTaskServer } from "./bottaskv2.js";
 import { CheckpointClient, CheckpointServer } from "./checkpoint.js";
 
 export const ProjectListRequest = Schema.Struct({ type: Schema.Literal("project.list"), id: Schema.String });
@@ -227,6 +228,7 @@ export const ClientMessage = Schema.Union(
   ...HostsClient,
   ...BotClient,
   ...BotTasksClient,
+  ...BotTaskClient,
   ...BoatClient,
   ...CloudClient,
   ...CheckpointClient,
@@ -392,6 +394,7 @@ export const ServerMessage = Schema.Union(
   ...HostsServer,
   ...BotServer,
   ...BotTasksServer,
+  ...BotTaskServer,
   ...BoatServer,
   ...CloudServer,
   ...CheckpointServer,

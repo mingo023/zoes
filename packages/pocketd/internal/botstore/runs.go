@@ -32,13 +32,13 @@ type RunSpec struct {
 	Parent     string   // parent run id; "" for a root
 	Group      string   // the group the job came through; "" = the parent's, else the bot's first group
 	Project    string   // project id; "" = the parent's for a worker, else the bot's
-	Automation string   // automation id, for kind automation
+	Automation string   // automation id, for kind automation; the run id in the task, for kinds task and review
 	Access     string   // the mode the launch asked for: a root's (an automation's access), or the one orch stepped a child down to; "" = none
 	Approver   string   // for a root: the person who started it (Owner), or the automation's enabled_by
 	Tools      []string // a narrowing; nil = none
 }
 
-var kinds = []string{KindChat, KindDelegated, KindWorker, KindAutomation}
+var kinds = []string{KindChat, KindDelegated, KindWorker, KindAutomation, KindTask, KindReview}
 
 const runCols = `id, bot_id, kind, parent_run, chain_root, chain, depth, group_id, identity, effective_mode, approver, project_id, automation, tools, session_id, claude_pid, claude_started_at, terminal, agent, repo, created_at`
 
@@ -238,6 +238,13 @@ func (s *Store) Run(id string) (Run, error) {
 
 // RunOfAgent is the newest run shown as agent.
 func (s *Store) RunOfAgent(agent string) (Run, error) { return s.runBy("agent", agent) }
+
+// TaskSession is the session opened for run key of a task; "" for none.
+func (s *Store) TaskSession(key string) string {
+	var agent string
+	s.db.QueryRow(`SELECT agent FROM bot_runs WHERE kind IN (?, ?) AND automation = ? AND agent != '' ORDER BY created_at DESC LIMIT 1`, KindTask, KindReview, key).Scan(&agent)
+	return agent
+}
 
 // AgentsOf is every session a run of bot has been bound to.
 func (s *Store) AgentsOf(bot string) ([]string, error) { return s.agentsOf(`bot_id = ?`, bot) }

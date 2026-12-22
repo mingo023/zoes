@@ -39,12 +39,14 @@ type line struct {
 		Trigger string `json:"trigger"`
 	} `json:"compactMetadata"`
 	Message struct {
+		ID      string          `json:"id"`
 		Model   string          `json:"model"`
 		Content json.RawMessage `json:"content"`
 		Usage   *struct {
 			InputTokens              int64 `json:"input_tokens"`
 			CacheCreationInputTokens int64 `json:"cache_creation_input_tokens"`
 			CacheReadInputTokens     int64 `json:"cache_read_input_tokens"`
+			OutputTokens             int64 `json:"output_tokens"`
 		} `json:"usage"`
 	} `json:"message"`
 	Origin origin `json:"origin"`
@@ -205,6 +207,9 @@ type Turns struct {
 	erred *time.Time
 	// typed is the last prompt written as a slash command; Claude answers it as a prompt when it knows no such command.
 	typed string
+	spent spend
+	// Others, when set, passes fn the lines this conversation's other transcripts, as its sub-agents', got by until.
+	Others func(until time.Time, fn func(Line))
 }
 
 func (t *Turns) Map(raw []byte) []timeline.Event { return t.MapLine(Parse(raw)) }
@@ -212,9 +217,15 @@ func (t *Turns) Map(raw []byte) []timeline.Event { return t.MapLine(Parse(raw)) 
 // MapLine is Map of a line already decoded.
 func (t *Turns) MapLine(p Line) []timeline.Event {
 	l := p.l
-	if !p.ok || l.IsSidechain {
+	if !p.ok {
 		return nil
 	}
+	if l.IsSidechain {
+		t.spent.add(p)
+		return nil
+	}
+	// A line that ends the turn before it is that turn's end, so its own usage counts after.
+	defer t.spent.add(p)
 	events := l.events()
 	switch {
 	case l.Type == "system" && l.Subtype == "agents_killed":
@@ -275,6 +286,10 @@ func (t *Turns) MapLine(p Line) []timeline.Event {
 			t.start = at
 		}
 		if e.Kind == "result" {
+			if t.Others != nil {
+				t.Others(at, t.spent.add)
+			}
+			e.Usage = t.spent.take()
 			if (e.DurationMs == 0 || t.retime) && !t.start.IsZero() && !at.IsZero() {
 				e.DurationMs = at.Sub(t.start).Milliseconds()
 			}

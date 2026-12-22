@@ -335,3 +335,30 @@ func TestANewAccessReachesTheBotsRunningHomeChatButNotItsWorkers(t *testing.T) {
 		t.Fatalf("worker mode = %q, want ask", r.EffectiveMode)
 	}
 }
+
+func TestABotsNewAccessReachesItsTaskRunsButNoReview(t *testing.T) {
+	f := newStore(t)
+	b := f.bot(t, Bot{Name: "Scout", Access: "ask"})
+	runs := map[string]Run{}
+	for _, kind := range []string{KindTask, KindReview} {
+		r, err := f.s.NewRun(RunSpec{BotID: b.ID, Kind: kind, Automation: "br_" + kind, Access: "ask", Approver: Owner}, "sid-"+kind, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := f.s.Bind(r.ID, "t-"+kind, "agent-"+kind); err != nil {
+			t.Fatal(err)
+		}
+		if got := f.s.TaskSession("br_" + kind); got != "agent-"+kind {
+			t.Errorf("the session of the %s run = %q", kind, got)
+		}
+		runs[kind] = r
+	}
+	if _, err := f.s.UpdateBot(b.ID, BotPatch{Access: ptr("full")}); err != nil {
+		t.Fatal(err)
+	}
+	for kind, want := range map[string]string{KindTask: "full", KindReview: "ask"} {
+		if r, err := f.s.Run(runs[kind].ID); err != nil || r.EffectiveMode != want {
+			t.Errorf("the %s run works at %q (%v), want %q", kind, r.EffectiveMode, err, want)
+		}
+	}
+}

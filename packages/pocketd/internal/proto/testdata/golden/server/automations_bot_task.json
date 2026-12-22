@@ -1,0 +1,24 @@
+{
+  "type": "automations",
+  "automations": [],
+  "runs": [
+    {
+      "id": "r12",
+      "automationId": "au4",
+      "status": "skipped",
+      "trigger": "schedule",
+      "why": "previous",
+      "startedAt": 1791363700000,
+      "botTask": "bt_1"
+    },
+    {
+      "id": "r11",
+      "automationId": "au4",
+      "status": "succeeded",
+      "trigger": "schedule",
+      "startedAt": 1791363600000,
+      "finishedAt": 1791363631000,
+      "botTask": "bt_1"
+    }
+  ]
+}

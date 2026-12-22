@@ -2,6 +2,7 @@ package wsserver
 
 import (
 	"cmp"
+	"context"
 	"encoding/json"
 	"errors"
 	"log"
@@ -227,7 +228,7 @@ func (c *conn) prompted(m proto.ClientMessage) (bool, error) {
 	if e == nil || (m.Type != "agent.prompt" && m.Type != "agent.handoff") || m.ID == "" || !slices.Contains(c.caps, proto.CapDelivery) {
 		return false, nil
 	}
-	if _, err := c.s.Agents.Get(m.AgentID); err != nil && !remoteHome(e, m) {
+	if _, err := c.s.Agents.Get(m.AgentID); err != nil && !c.remoteSession(e, m) {
 		return false, nil
 	}
 	r, err := e.Dispatch(c.promptCommand(m))
@@ -255,15 +256,24 @@ func (c *conn) sentBefore(m proto.ClientMessage) bool {
 }
 
 func (c *conn) promptCommand(m proto.ClientMessage) orch.Command {
-	return orch.NewCommand("prompt:"+c.clientID+":"+m.ID, orch.CmdMessageSend, m.AgentID, promptPayload(m))
+	return orch.NewCommand("prompt:"+c.clientID+":"+m.ID, orch.CmdMessageSend, m.AgentID, c.promptPayload(m))
 }
 
-func promptPayload(m proto.ClientMessage) orch.SendPayload {
-	mode := "steer"
+func (c *conn) promptPayload(m proto.ClientMessage) orch.SendPayload {
+	mode, origin := "steer", orch.OriginUser
 	if m.Queue {
 		mode = "auto"
 	}
-	return orch.SendPayload{Text: m.Text, Mode: mode, Origin: orch.OriginUser, Refs: m.Refs, Handoff: m.Handoff}
+	// Only the pocketd this one is linked to knows that. A ticket turn is its own, as one woken here is.
+	if m.AboutTicket && c.fromParent() {
+		mode, origin = "queue", orch.OriginTicket
+	}
+	return orch.SendPayload{Text: m.Text, Mode: mode, Origin: origin, Refs: m.Refs, Handoff: m.Handoff}
+}
+
+// fromParent says c is the pocketd of the computer this one is linked to.
+func (c *conn) fromParent() bool {
+	return c.clientID == "pocketd-host-link" && c.direct == nil && c.who.Kind == peer.Owner
 }
 
 // delivery tells what became of prompt m, whose command committed as r: queued, or its turn start's end, however long that takes.
@@ -290,10 +300,22 @@ func logRefused(session string, err error) {
 	log.Printf("prompt refused: session=%.8s code=%s reason=%s", session, f.Code, f.Message)
 }
 
-// remoteHome says m sends to a bot's Home chat on a linked host, which takes the owner's messages here so that what
-// is sent while its host is away waits for it.
-func remoteHome(e *orch.Engine, m proto.ClientMessage) bool {
-	return m.Type == "agent.prompt" && hosts.Tagged(m.AgentID) && e.Store().IsHome(m.AgentID)
+// remoteSession says m prompts a linked host's session, a bot's Home chat or a worker started there. It takes the
+// owner's messages here, so that what is sent while its host is away waits for it.
+func (c *conn) remoteSession(e *orch.Engine, m proto.ClientMessage) bool {
+	if m.Type != "agent.prompt" || !hosts.Tagged(m.AgentID) {
+		return false
+	}
+	s, err := e.Store().Session(m.AgentID)
+	if err == nil && s == nil && c.s.TaskHosts != nil {
+		// A worker the host's own pocketd started is followed only once something here asks for it.
+		ctx, cancel := context.WithTimeout(c.ctx, followWait)
+		defer cancel()
+		host, theirs := hosts.Untag(m.AgentID)
+		c.s.TaskHosts.FollowSession(ctx, host, theirs)
+		s, err = e.Store().Session(m.AgentID)
+	}
+	return err == nil && s != nil
 }
 
 // orchestrated answers the verbs the orchestrator owns; false leaves m to dispatch.
@@ -305,12 +327,12 @@ func (c *conn) orchestrated(m proto.ClientMessage) (bool, error) {
 	if m.Type == "permission.resolve" {
 		return true, c.resolve(e, m)
 	}
-	if _, err := c.s.Agents.Get(m.AgentID); err != nil && m.Type != "agent.delegations" && m.Type != "queue.list" && !remoteHome(e, m) {
+	if _, err := c.s.Agents.Get(m.AgentID); err != nil && m.Type != "agent.delegations" && m.Type != "queue.list" && !c.remoteSession(e, m) {
 		return false, nil
 	}
 	switch m.Type {
 	case "agent.prompt":
-		_, err := e.DispatchWait(orch.NewCommand("", orch.CmdMessageSend, m.AgentID, promptPayload(m)), promptWait)
+		_, err := e.DispatchWait(orch.NewCommand("", orch.CmdMessageSend, m.AgentID, c.promptPayload(m)), promptWait)
 		if err != nil {
 			logRefused(m.AgentID, err)
 		}

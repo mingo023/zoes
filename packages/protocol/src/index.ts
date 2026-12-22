@@ -21,6 +21,7 @@ export * from "./push.js";
 export * from "./registry.js";
 export * from "./bots.js";
 export * from "./bottasks.js";
+export * from "./bottaskv2.js";
 export * from "./checkpoint.js";
 
 export * from "./machine-policy.js";

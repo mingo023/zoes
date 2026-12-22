@@ -163,7 +163,7 @@ func load(db *sql.DB) (f File, nextAuto, nextRun int64, err error) {
 	}
 	rows.Close()
 	if rows, err = db.Query(`SELECT id, automation_id, status, trigger, why, summary, started_at, finished_at, agent_id, terminal_id, access, worktree,
-		turn_after, turn_prompt, turn_entry, quiet, position FROM runs ORDER BY position`); err != nil {
+		turn_after, turn_prompt, turn_entry, quiet, bot_task, position FROM runs ORDER BY position`); err != nil {
 		return f, 0, 0, err
 	}
 	defer rows.Close()
@@ -171,7 +171,7 @@ func load(db *sql.DB) (f File, nextAuto, nextRun int64, err error) {
 		var r proto.Run
 		var pos int64
 		if err := rows.Scan(&r.ID, &r.AutomationID, &r.Status, &r.Trigger, &r.Why, &r.Summary, &r.StartedAt, &r.FinishedAt, &r.AgentID, &r.TerminalID,
-			&r.Access, &r.Worktree, &r.TurnAfter, &r.TurnPrompt, &r.TurnEntry, &r.Quiet, &pos); err != nil {
+			&r.Access, &r.Worktree, &r.TurnAfter, &r.TurnPrompt, &r.TurnEntry, &r.Quiet, &r.BotTask, &pos); err != nil {
 			return f, 0, 0, err
 		}
 		f.Runs = append(f.Runs, r)
@@ -253,7 +253,7 @@ func activeStatus(status string) bool {
 
 // commit applies change to a copy and saves it; the store changes only if the
 // save worked. A change that returns errNoChange saves nothing.
-func (s *Store) commit(change func(f *File) error) error {
+func (s *Store) commit(change func(f *File) error, also ...func(*sql.Tx) error) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	next := File{Version: Version, Automations: slices.Clone(s.f.Automations), Runs: slices.Clone(s.f.Runs)}
@@ -263,7 +263,7 @@ func (s *Store) commit(change func(f *File) error) error {
 		}
 		return err
 	}
-	nextAuto, nextRun, err := s.write(next)
+	nextAuto, nextRun, err := s.write(next, also...)
 	if err != nil {
 		return err
 	}
@@ -273,7 +273,7 @@ func (s *Store) commit(change func(f *File) error) error {
 }
 
 // One transaction.
-func (s *Store) write(next File) (nextAuto, nextRun int64, err error) {
+func (s *Store) write(next File, also ...func(*sql.Tx) error) (nextAuto, nextRun int64, err error) {
 	// Read before the transaction holds the one connection: a registry write holds its lock waiting for it.
 	files := s.files()
 	tx, err := s.db.Begin()
@@ -320,15 +320,15 @@ func (s *Store) write(next File) (nextAuto, nextRun int64, err error) {
 		switch {
 		case !had:
 			_, err = tx.Exec(`INSERT INTO runs (id, automation_id, status, trigger, why, summary, started_at, finished_at, agent_id, terminal_id,
-				access, worktree, turn_after, turn_prompt, turn_entry, quiet, position) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+				access, worktree, turn_after, turn_prompt, turn_entry, quiet, bot_task, position) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 				r.ID, r.AutomationID, r.Status, r.Trigger, r.Why, r.Summary, r.StartedAt, r.FinishedAt, r.AgentID, r.TerminalID,
-				r.Access, r.Worktree, r.TurnAfter, r.TurnPrompt, r.TurnEntry, r.Quiet, nextRun)
+				r.Access, r.Worktree, r.TurnAfter, r.TurnPrompt, r.TurnEntry, r.Quiet, r.BotTask, nextRun)
 			nextRun++
 		case r != old:
 			_, err = tx.Exec(`UPDATE runs SET status = ?, trigger = ?, why = ?, summary = ?, started_at = ?, finished_at = ?, agent_id = ?, terminal_id = ?,
-				access = ?, worktree = ?, turn_after = ?, turn_prompt = ?, turn_entry = ?, quiet = ? WHERE id = ?`,
+				access = ?, worktree = ?, turn_after = ?, turn_prompt = ?, turn_entry = ?, quiet = ?, bot_task = ? WHERE id = ?`,
 				r.Status, r.Trigger, r.Why, r.Summary, r.StartedAt, r.FinishedAt, r.AgentID, r.TerminalID,
-				r.Access, r.Worktree, r.TurnAfter, r.TurnPrompt, r.TurnEntry, r.Quiet, r.ID)
+				r.Access, r.Worktree, r.TurnAfter, r.TurnPrompt, r.TurnEntry, r.Quiet, r.BotTask, r.ID)
 		}
 		if err != nil {
 			return 0, 0, err
@@ -340,6 +340,11 @@ func (s *Store) write(next File) (nextAuto, nextRun int64, err error) {
 			if _, err := tx.Exec(`DELETE FROM runs WHERE id = ?`, id); err != nil {
 				return 0, 0, err
 			}
+		}
+	}
+	for _, step := range also {
+		if err := step(tx); err != nil {
+			return 0, 0, err
 		}
 	}
 	return nextAuto, nextRun, tx.Commit()
@@ -526,7 +531,8 @@ func (s *Store) Claim(id string, due, now time.Time) (proto.Run, bool) {
 		switch {
 		case late(due, now, s.grace()):
 			run.Status, run.Why, run.StartedAt = "skipped", machine.Word+" asleep", due.UnixMilli()
-		case f.active(id):
+		// A run that has a bot task leaves it to the task whether the next firing waits.
+		case slices.ContainsFunc(f.Runs, func(r proto.Run) bool { return r.AutomationID == id && activeStatus(r.Status) && r.BotTask == "" }):
 			run.Status, run.Why, run.StartedAt = "skipped", "Still working", due.UnixMilli()
 		}
 		f.addRun(run, s.history())

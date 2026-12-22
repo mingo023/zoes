@@ -205,12 +205,19 @@ type ClientMessage struct {
 	// computer's pocketd: who stopped the turn, "" for the owner.
 	Refs      []string
 	StoppedBy string
+	// AboutTicket is agent.prompt's from another computer's pocketd: the turn is about a ticket, and opens no task.
+	AboutTicket bool
 	// Filter, Order and After are bot.library's: After is the id of the last entry of the page before.
 	Filter string
 	Order  string
 	After  int64
 	// Pid is the listener port.stop ends.
 	Pid int
+
+	// BotTask is a bot.tasks.v2 request, the whole of it.
+	BotTask *BotTaskRequest
+	// Starter is the starter bot.create makes its bot from.
+	Starter string
 
 	// project.setup and project.unbundle: the remote to clone and set as origin, and the bundle on this machine to
 	// unpack. Path and Branch are theirs too.
@@ -313,7 +320,7 @@ func DecodeClient(raw []byte) (ClientMessage, error) {
 	case m.Type == "browser.result":
 		ok = m.ID != "" && get("result", &m.BrowserResult) && len(m.BrowserResult) <= 256<<10
 	case m.Type == "agent.prompt":
-		ok = get("agentId", &m.AgentID) && get("text", &m.Text) && f.optionalBool("queue", &m.Queue) && f.promptNote(&m)
+		ok = get("agentId", &m.AgentID) && get("text", &m.Text) && f.optionalBool("queue", &m.Queue) && f.optionalBool("aboutTicket", &m.AboutTicket) && f.promptNote(&m)
 	case m.Type == "agent.handoff.preview":
 		ok = get("agentId", &m.AgentID) && get("provider", &m.Provider) && get("model", &m.Model)
 	case m.Type == "agent.handoff":
@@ -424,6 +431,10 @@ func DecodeClient(raw []byte) (ClientMessage, error) {
 			break
 		}
 		if handled, good := taskVerb(f, &m); handled {
+			ok = good
+			break
+		}
+		if handled, good := botTaskVerb(f, &m); handled {
 			ok = good
 			break
 		}

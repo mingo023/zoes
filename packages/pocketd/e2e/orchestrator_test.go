@@ -528,6 +528,20 @@ func TestAChatOnABigStoreFromBeforeKeepsItsTimelineAndWritesWithoutStalling(t *t
 		`DROP TRIGGER bot_library_gone`,
 		`DROP TABLE bot_library`,
 		`ALTER TABLE sessions DROP COLUMN library`,
+		`DROP TABLE bot_tasks`,
+		`DROP TABLE bot_task_runs`,
+		`DROP TABLE bot_task_branches`,
+		`DROP TABLE bot_task_handins`,
+		`DROP TABLE bot_task_proof`,
+		`DROP TABLE bot_task_comments`,
+		`DROP TABLE bot_task_findings`,
+		`DROP TABLE bot_task_events`,
+		`DROP TABLE bot_task_mirror`,
+		`DROP TABLE bot_task_requests`,
+		`DROP TABLE bot_task_marks`,
+		`DROP INDEX delegations_bot_task`,
+		`ALTER TABLE delegations DROP COLUMN bot_task`,
+		`ALTER TABLE delegations DROP COLUMN lost`,
 	} {
 		if _, err := store.DB().Exec(q); err != nil {
 			t.Fatal(err)

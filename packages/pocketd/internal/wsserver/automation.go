@@ -2,6 +2,7 @@ package wsserver
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"os"
 	"slices"
@@ -46,6 +47,10 @@ func (c *conn) pushAutomations() {
 	c.automationMu.Lock()
 	defer c.automationMu.Unlock()
 	autos, runs := c.s.Automations.Snapshot()
+	// Only a client that knows bot tasks expects an automation in no folder.
+	if slices.Contains(c.caps, proto.CapBotTasksV2) {
+		autos = append(autos, c.s.starterWakes()...)
+	}
 	for i := range autos {
 		autos[i].WebhookURL = mcp.WebhookURL(autos[i])
 	}
@@ -94,6 +99,11 @@ func (c *conn) automate(m proto.ClientMessage) error {
 		if old.ID == "" && a.Schedule.Kind == "webhook" {
 			a.Webhook = true
 		}
+		if wake, ok := c.s.starterWake(a.ID); ok {
+			// Choosing a project never turns it on.
+			a.BotID, a.Enabled = wake.BotID, false
+			return store.Add(a, func(tx *sql.Tx) error { return botstore.TakeStarter(tx, wake.BotID) })
+		}
 		// Every client of this host is the owner's, so a save that turns it on is the owner turning it on.
 		if a.Enabled && !old.Enabled {
 			a.EnabledBy, a.EnabledAt = botstore.Owner, now.UnixMilli()
@@ -101,9 +111,23 @@ func (c *conn) automate(m proto.ClientMessage) error {
 		_, err := store.Save(a, now)
 		return err
 	case "automation.enable":
+		if _, ok := c.s.starterWake(m.AutomationID); ok {
+			if m.Enabled {
+				return errNoProject
+			}
+			return nil
+		}
 		return store.Enable(m.AutomationID, m.Enabled, botstore.Owner, now)
 	case "automation.delete":
+		if wake, ok := c.s.starterWake(m.AutomationID); ok {
+			err := c.s.Bots.SetStarter(wake.BotID, "")
+			store.Touch()
+			return err
+		}
 		return store.Delete(m.AutomationID)
+	}
+	if _, ok := c.s.starterWake(m.AutomationID); ok {
+		return errNoProject
 	}
 	_, err := c.s.Scheduler.RunNow(m.AutomationID)
 	return err
@@ -127,7 +151,7 @@ func (c *conn) usableFolder(folder string) error {
 
 func automationError(id string, err error) proto.Error {
 	switch {
-	case errors.Is(err, automation.ErrInvalid), errors.Is(err, errFolderUnusable), errors.Is(err, errUnknownBot):
+	case errors.Is(err, automation.ErrInvalid), errors.Is(err, errFolderUnusable), errors.Is(err, errUnknownBot), errors.Is(err, errNoProject):
 		return proto.NewCodedError(id, proto.CodeInvalidAutomation, err.Error(), "")
 	case errors.Is(err, automation.ErrUnknown):
 		return proto.NewCodedError(id, proto.CodeUnknownAutomation, err.Error(), "")

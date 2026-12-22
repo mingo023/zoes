@@ -97,5 +97,13 @@ func (s *Store) FilePath(bot, id string) (string, error) {
 	return filepath.Join(dir, entries[0].Name()), nil
 }
 
+// DropFile removes a kept file; one already gone is no error.
+func (s *Store) DropFile(bot, id string) error {
+	if !validFile(id) {
+		return ErrNoFile
+	}
+	return os.RemoveAll(filepath.Join(s.sentDir(bot), id))
+}
+
 // FilesDir is the folder of the files bot and its owner sent each other, which the bot may read.
 func FilesDir(state, bot string) string { return filepath.Join(state, "bot-files", bot) }

@@ -86,6 +86,10 @@ func runLine(kind string) string {
 	switch kind {
 	case botstore.KindDelegated:
 		return "This run is a job another bot handed you: ask that bot your questions and report to it, not to the owner."
+	case botstore.KindTask:
+		return "This run is one task your owner gave you. Ask them here; hand it in when you are done."
+	case botstore.KindReview:
+		return "This run is a second opinion for your owner on another agent's change: read it, change nothing, and record what you find."
 	case botstore.KindAutomation:
 		return "This run is a scheduled automation and nobody is watching it: a request that needs the owner's approval waits, then is denied."
 	default:

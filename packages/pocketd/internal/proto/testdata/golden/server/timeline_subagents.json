@@ -113,7 +113,12 @@
       "seq": 10,
       "ts": 10,
       "ok": true,
-      "durationMs": 10781
+      "durationMs": 10781,
+      "usage": {
+        "inputTokens": 44034,
+        "outputTokens": 347,
+        "cacheReadTokens": 79000
+      }
     }
   ],
   "hasOlder": false,

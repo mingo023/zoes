@@ -985,3 +985,12 @@ func TestAPageIsOfferedOnlyByALinkOrCodeSpanInTheAgentsReply(t *testing.T) {
 		}
 	}
 }
+
+func TestAStopRecordedFirstTakesTheUsageTheAgentReportsAfter(t *testing.T) {
+	tl := New()
+	tl.Apply(Event{Kind: "result", Error: "interrupted"}, 1)
+	got, changed := tl.Apply(Event{Kind: "result", Error: "interrupted", Usage: &proto.TurnUsage{InputTokens: 3}}, 2)
+	if !changed || got.Usage == nil || got.Usage.InputTokens != 3 {
+		t.Fatalf("result = %+v, changed %v", got, changed)
+	}
+}

@@ -131,6 +131,10 @@ export const BotInfo = Schema.Struct({
   folders: Schema.optional(Schema.Array(Schema.String)),
   /** The commands it runs without asking: the command text, with an optional trailing `*`. */
   allow: Schema.optional(Schema.Array(Schema.String)),
+  /** How many tasks of its queue run at once. */
+  tasksAtOnce: Schema.optional(Schema.Int),
+  /** "needs" or "review" while a task of it waits on its owner. */
+  attention: Schema.optional(Schema.String),
   /** Its turns and workers under way; absent for none. */
   running: Schema.optional(Schema.Number),
   /** The line saying what it waits on its owner for, such as "Wants to run make deploy"; absent when nothing. */
@@ -205,6 +209,7 @@ export const BotPatch = Schema.Struct({
   /** Replace their lists; Remove in settings sends `allow` without that rule. */
   folders: Schema.optional(Schema.Array(Schema.String)),
   allow: Schema.optional(Schema.Array(Schema.String)),
+  tasksAtOnce: Schema.optional(Schema.Int.pipe(Schema.between(1, 20))),
 });
 export type BotPatch = typeof BotPatch.Type;
 
@@ -239,6 +244,8 @@ export const MemoryDraft = Schema.Struct({
   replaces: Schema.optional(Schema.String),
   previous: Schema.optional(Schema.String),
   quote: Schema.String,
+  /** The task whose review it came from. */
+  botTask: Schema.optional(Schema.String),
 });
 export type MemoryDraft = typeof MemoryDraft.Type;
 
@@ -444,6 +451,8 @@ export const BotClient = [
     workers: Schema.optional(Schema.Array(Schema.String)),
     /** The projects it works in, by path, in order; `project` is ignored when this is set. */
     projects: Schema.optional(Schema.Array(Schema.String)),
+    /** A key of bot.starters: pocketd saves its purpose, and its schedule switched off. */
+    starter: Schema.optional(Schema.String),
   }),
   Schema.Struct({ type: Schema.Literal("bot.update"), ...BotRef, patch: BotPatch, ackOwnLogin: Schema.optional(Schema.Boolean) }),
   Schema.Struct({ type: Schema.Literal("bot.delete"), ...BotRef }),
@@ -571,6 +580,54 @@ export const BotClient = [
   Schema.Struct({ type: Schema.Literal("template.delete"), id: Schema.String, templateId: Schema.String }),
 ] as const;
 
+/** The answer to bot.proof; `tree` is where gh.pr.merge merges it. With a `problem` only `pr` is known, if that. */
+export const BotProof = Schema.Struct({
+  type: Schema.Literal("bot.proof"),
+  commit: Schema.optional(Schema.String),
+  revision: Schema.optional(Schema.String),
+  gate: Schema.optional(Schema.String),
+  merged: Schema.optional(Schema.Boolean),
+  patches: Schema.optional(
+    Schema.Array(
+      Schema.Struct({
+        filename: Schema.String,
+        previous_filename: Schema.optional(Schema.String),
+        status: Schema.optional(Schema.String),
+        patch: Schema.optional(Schema.String),
+        additions: Schema.Number,
+        deletions: Schema.Number,
+      }),
+    ),
+  ),
+  id: Schema.String,
+  botId: Schema.String,
+  taskId: Schema.String,
+  tree: Schema.optional(Schema.String),
+  problem: Schema.optional(Schema.Literal("missing", "signedOut", "noRemote", "noPR", "failed")),
+  pr: Schema.optional(
+    Schema.Struct({
+      repo: Schema.String,
+      number: Schema.Number,
+      title: Schema.String,
+      url: Schema.String,
+      base: Schema.String,
+      head: Schema.String,
+    }),
+  ),
+  checks: Schema.optional(Schema.Struct({ passed: Schema.Number, failed: Schema.Number, pending: Schema.Number })),
+  mergeable: Schema.optional(Schema.String),
+  /** Commits its base has and it hasn't. */
+  behind: Schema.Number,
+  diff: Schema.optional(WorkDiff),
+  flags: Schema.Array(
+    Schema.Union(
+      Schema.Struct({ kind: Schema.Literal("skipped-test"), text: Schema.String }),
+      Schema.Struct({ kind: Schema.Literal("outside-folders"), paths: Schema.Array(Schema.String) }),
+    ),
+  ),
+});
+export type BotProof = typeof BotProof.Type;
+
 export const BotServer = [
   Schema.Struct({ type: Schema.Literal("bot.list"), bots: Schema.Array(BotInfo) }),
   Schema.Struct({ type: Schema.Literal("group.list"), groups: Schema.Array(GroupInfo) }),
@@ -609,52 +666,7 @@ export const BotServer = [
   Schema.Struct({ type: Schema.Literal("bot.library"), id: Schema.String, botId: Schema.String, entries: Schema.Array(LibraryEntry), hasMore: Schema.Boolean }),
   /** The answer to bot.stop and bots.stop: the turns and workers stopped, and the queued workers cancelled. */
   Schema.Struct({ type: Schema.Literal("bots.stopped"), id: Schema.String, turns: Schema.Number, workers: Schema.Number, queued: Schema.Number }),
-  /** The answer to bot.proof; `tree` is where gh.pr.merge merges it. With a `problem` only `pr` is known, if that. */
-  Schema.Struct({
-    type: Schema.Literal("bot.proof"),
-    commit: Schema.optional(Schema.String),
-    revision: Schema.optional(Schema.String),
-    gate: Schema.optional(Schema.String),
-    merged: Schema.optional(Schema.Boolean),
-    patches: Schema.optional(
-      Schema.Array(
-        Schema.Struct({
-          filename: Schema.String,
-          previous_filename: Schema.optional(Schema.String),
-          status: Schema.optional(Schema.String),
-          patch: Schema.optional(Schema.String),
-          additions: Schema.Number,
-          deletions: Schema.Number,
-        }),
-      ),
-    ),
-    id: Schema.String,
-    botId: Schema.String,
-    taskId: Schema.String,
-    tree: Schema.optional(Schema.String),
-    problem: Schema.optional(Schema.Literal("missing", "signedOut", "noRemote", "noPR", "failed")),
-    pr: Schema.optional(
-      Schema.Struct({
-        repo: Schema.String,
-        number: Schema.Number,
-        title: Schema.String,
-        url: Schema.String,
-        base: Schema.String,
-        head: Schema.String,
-      }),
-    ),
-    checks: Schema.optional(Schema.Struct({ passed: Schema.Number, failed: Schema.Number, pending: Schema.Number })),
-    mergeable: Schema.optional(Schema.String),
-    /** Commits its base has and it hasn't. */
-    behind: Schema.Number,
-    diff: Schema.optional(WorkDiff),
-    flags: Schema.Array(
-      Schema.Union(
-        Schema.Struct({ kind: Schema.Literal("skipped-test"), text: Schema.String }),
-        Schema.Struct({ kind: Schema.Literal("outside-folders"), paths: Schema.Array(Schema.String) }),
-      ),
-    ),
-  }),
+  BotProof,
   /** Tells the owner what pocketd did for a bot beside the answer they gave, as saving a command it may run. */
   Schema.Struct({ type: Schema.Literal("bot.notice"), botId: Schema.String, text: Schema.String }),
   /** The answer to bot.timeline: the bot's Home chats oldest first; item ids and seqs are each chat's own. */

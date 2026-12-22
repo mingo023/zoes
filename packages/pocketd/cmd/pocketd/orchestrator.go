@@ -51,6 +51,8 @@ type orchestrator struct {
 	checkpoints *rewind.Tracker
 	// tasksChanged hears what changed of the bots' tasks, for their inboxes; set once the ws server is.
 	tasksChanged atomic.Pointer[func(orch.Change)]
+	// recovered runs once the engine has recovered what a restart left and taken up its effects.
+	recovered func()
 }
 
 func (o *orchestrator) tellTasks(c orch.Change) {
@@ -257,6 +259,9 @@ func (o *orchestrator) run(ctx context.Context) {
 	}
 	o.engine.Resume()
 	o.host.AskStarts()
+	if o.recovered != nil {
+		go o.recovered()
+	}
 	if o.ln != nil {
 		go func() {
 			if err := o.server.Serve(ctx, o.ln); err != nil {

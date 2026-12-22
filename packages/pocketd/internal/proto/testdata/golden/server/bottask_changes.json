@@ -1,0 +1,72 @@
+{
+  "type": "bottask.changes",
+  "id": "3",
+  "botId": "bot-1",
+  "taskId": "bt_1",
+  "scope": "all",
+  "rewritten": false,
+  "added": 7,
+  "removed": 2,
+  "branches": [
+    {
+      "id": "bb_1",
+      "branch": "fix/cart",
+      "base": "11aa22b",
+      "head": "a1b2c3d",
+      "source": "tree",
+      "commits": [
+        {
+          "sha": "a1b2c3d",
+          "parents": [
+            "11aa22b"
+          ],
+          "author": "Mira",
+          "at": 1766444100,
+          "subject": "Keep the cart"
+        }
+      ],
+      "files": [
+        {
+          "path": "src/cart.ts",
+          "status": "M",
+          "added": 7,
+          "removed": 2
+        }
+      ],
+      "uncommitted": [
+        {
+          "path": "notes.md",
+          "status": "?"
+        }
+      ],
+      "pr": {
+        "repo": "acme/store",
+        "number": 184,
+        "url": "https://github.com/acme/store/pull/184",
+        "state": "OPEN",
+        "draft": false,
+        "runs": [
+          {
+            "name": "ci",
+            "outcome": "passed",
+            "url": "https://github.com/acme/store/actions/runs/1"
+          }
+        ],
+        "problem": ""
+      }
+    },
+    {
+      "id": "bb_2",
+      "branch": "fix/cart-api",
+      "base": "33cc44d",
+      "head": "e5f6a7b",
+      "source": "saved",
+      "commits": [],
+      "files": [],
+      "uncommitted": [],
+      "more": true
+    }
+  ],
+  "noPr": false,
+  "copy": false
+}

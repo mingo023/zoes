@@ -43,6 +43,9 @@ type Scheduler struct {
 	Post func(runID string, a proto.Automation) (res launch.Result, after int64, entry string, ok bool)
 	// Home puts the prompt of a bot's automation that reports to its Home chat there, as Post does for a session.
 	Home func(runID string, a proto.Automation) (res launch.Result, after int64, entry string, ok bool)
+	// Task opens the bot task of a firing of a bot's automation and has start give it its session. While the last
+	// firing's task is unfinished it calls no start: skipped is true and task is that one.
+	Task func(a proto.Automation, start func(task string) (session string, err error)) (task string, skipped bool, err error)
 	// Turn follows a posted run's own turn, as TurnWatcher finds it, not the session's earlier ones.
 	Turn func(after int64, prompt, entry string) Watcher
 	// Moved is where a Home chat's end sent a queued entry on: the chat that took it over and its entry there. ok is
@@ -145,46 +148,92 @@ func (s *Scheduler) Resume() {
 	}
 }
 
+// sent is a run's prompt on its way to an agent.
+type sent struct {
+	res           launch.Result
+	after         int64
+	prompt, entry string
+	watch         Watcher
+}
+
 func (s *Scheduler) launch(run proto.Run, a proto.Automation) {
-	watch := s.Watch
-	var res launch.Result
-	var after int64
-	var prompt, entry string
+	if a.BotID == "" || s.Task == nil {
+		s.follow(run.ID, a, s.send(run.ID, a))
+		return
+	}
+	var out *sent
+	task, skipped, err := s.Task(a, func(task string) (string, error) {
+		s.update(run.ID, func(r *proto.Run) { r.BotTask = task })
+		x := s.send(run.ID, a)
+		out = &x
+		if x.res.Err != nil {
+			return "", errors.New(x.res.Err.Message)
+		}
+		return x.res.AgentID, nil
+	})
+	switch {
+	case out != nil:
+		if err != nil && out.res.Err == nil {
+			log.Printf("automations: run %s: its task: %v", run.ID, err)
+		}
+		s.follow(run.ID, a, *out)
+	case skipped:
+		s.update(run.ID, func(r *proto.Run) {
+			r.Status, r.Why, r.BotTask, r.FinishedAt = "skipped", "previous", task, s.Now().UnixMilli()
+		})
+	default:
+		s.update(run.ID, func(r *proto.Run) {
+			r.Status, r.Why, r.FinishedAt = "failed", Plain(err.Error(), maxWhy), s.Now().UnixMilli()
+		})
+		s.finished(run.ID)
+	}
+}
+
+func (s *Scheduler) send(runID string, a proto.Automation) sent {
+	x := sent{watch: s.Watch}
 	posted := false
 	// A bot's run is a new run of the bot, never a turn in a session it is bound to.
 	if a.Bound != "" && a.BotID == "" && s.Post != nil {
-		if res, after, entry, posted = s.Post(run.ID, a); posted {
-			prompt = a.Prompt
-			watch = s.Turn(after, prompt, entry)
+		if x.res, x.after, x.entry, posted = s.Post(runID, a); posted {
+			x.prompt = a.Prompt
+			x.watch = s.Turn(x.after, x.prompt, x.entry)
 		}
 	}
 	if a.BotID != "" && a.ResultsTo == proto.ResultsHome && s.Home != nil {
-		if res, after, entry, posted = s.Home(run.ID, a); posted {
-			prompt = Prompt(a)
-			watch = s.Turn(after, prompt, entry)
+		if x.res, x.after, x.entry, posted = s.Home(runID, a); posted {
+			x.prompt = Prompt(a)
+			x.watch = s.Turn(x.after, x.prompt, x.entry)
 		}
 	}
 	if !posted {
-		res = s.Start(run.ID, a)
+		x.res = s.Start(runID, a)
 	}
-	err := s.Store.Update(run.ID, func(r *proto.Run) {
+	return x
+}
+
+// follow records where a run went and watches it there until it finishes.
+func (s *Scheduler) follow(runID string, a proto.Automation, x sent) {
+	s.update(runID, func(r *proto.Run) {
 		r.Access = cmp.Or(a.Access, "settings")
 		if a.NewWorktree {
-			r.Worktree = res.Cwd
+			r.Worktree = x.res.Cwd
 		}
-		if res.Err != nil {
-			r.Status, r.Why, r.FinishedAt = "failed", Plain(res.Err.Message, maxWhy), s.Now().UnixMilli()
+		if x.res.Err != nil {
+			r.Status, r.Why, r.FinishedAt = "failed", Plain(x.res.Err.Message, maxWhy), s.Now().UnixMilli()
 			return
 		}
-		r.Status, r.AgentID, r.TerminalID, r.TurnAfter, r.TurnPrompt, r.TurnEntry = "running", res.AgentID, res.TerminalID, after, prompt, entry
+		r.Status, r.AgentID, r.TerminalID, r.TurnAfter, r.TurnPrompt, r.TurnEntry = "running", x.res.AgentID, x.res.TerminalID, x.after, x.prompt, x.entry
 	})
-	if err != nil {
-		log.Printf("automations: run %s: %v", run.ID, err)
-	}
-	if res.Err == nil {
-		s.observe(run.ID, watch, false, 0)
+	if x.res.Err == nil {
+		s.observe(runID, x.watch, false, 0)
 	} else {
-		s.finished(run.ID)
+		s.finished(runID)
+	}
+}
+
+func (s *Scheduler) update(runID string, change func(*proto.Run)) {
+	if err := s.Store.Update(runID, change); err != nil {
+		log.Printf("automations: run %s: %v", runID, err)
 	}
 }
 

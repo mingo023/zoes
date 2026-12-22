@@ -15,8 +15,9 @@ func TestANewBotIsKickedOffAndItsFirstRunEndsWithTheAnswerToItsOwner(t *testing.
 	h := Start(t, launchReady(""))
 	phone := h.Owner(proto.CapBotsV2)
 	bot := createBot(phone, h, "Scout")
-	home := botChatOpens(phone, bot)
-	phone.WaitFor("the created notice", func(m Message) bool {
+	home, terminal := homeChat(phone, bot)
+	// The notice and the bot list naming the chat come in either order.
+	phone.WaitAll("the created notice and the bot list to name the chat", namesTerminal(bot, terminal), func(m Message) bool {
 		return m.Type == "agent.stream" && m.AgentID == home && m.Item.Kind == "notice" && strings.Contains(m.Raw, `"text":"Bot created","created":true`)
 	})
 	waitBot(phone, "the kickoff answered", bot, func(b proto.BotInfo) bool { return b.Kickoff == proto.KickoffReplied && b.FirstRun })

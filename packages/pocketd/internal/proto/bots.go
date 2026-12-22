@@ -115,6 +115,10 @@ type BotInfo struct {
 	// Pinned puts it in the strip at the top; PinnedAt is when, unix ms, and orders the strip oldest first.
 	Pinned   bool  `json:"pinned,omitempty"`
 	PinnedAt int64 `json:"pinnedAt,omitempty"`
+	// TasksAtOnce is how many tasks of its queue run at once; Attention is WorkStateNeeds or WorkStateReview while a
+	// task of it waits on its owner, needs first.
+	TasksAtOnce int    `json:"tasksAtOnce,omitempty"`
+	Attention   string `json:"attention,omitempty"`
 	// Job is what it is for: SOUL.md's first paragraph. Its instructions are the rest of SOUL.md, read and written
 	// through bot.file.
 	Job string `json:"job,omitempty"`
@@ -286,8 +290,9 @@ type BotPatch struct {
 	NewWork *string `json:"newWork,omitempty"`
 	Reviews *bool   `json:"reviews,omitempty"`
 	// Folders and Allow replace their lists; Remove in settings sends Allow without that rule.
-	Folders *[]string `json:"folders,omitempty"`
-	Allow   *[]string `json:"allow,omitempty"`
+	Folders     *[]string `json:"folders,omitempty"`
+	Allow       *[]string `json:"allow,omitempty"`
+	TasksAtOnce *int      `json:"tasksAtOnce,omitempty"`
 }
 
 // GroupPatch is group.update's change; a nil field stays as it is. Members replaces the list in order; a bot in
@@ -321,6 +326,8 @@ type MemoryDraft struct {
 	Replaces string `json:"replaces,omitempty"`
 	Previous string `json:"previous,omitempty"`
 	Quote    string `json:"quote"`
+	// BotTask is the task whose review it came from.
+	BotTask string `json:"botTask,omitempty"`
 }
 
 // DraftBody is a draft's content: exactly one of Bot, Skill and Memory, as its kind says. draft.accept's edits take

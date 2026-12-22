@@ -1,0 +1,14 @@
+{
+  "type": "delegation.update",
+  "agentId": "a1",
+  "delegation": {
+    "taskId": "task9",
+    "parentId": "a1",
+    "childId": "a7",
+    "title": "Fix cart",
+    "agent": "claude",
+    "status": "working",
+    "createdAt": 1,
+    "botTask": "bt_1"
+  }
+}

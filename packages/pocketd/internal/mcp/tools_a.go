@@ -416,6 +416,7 @@ func delegateTask(ctx context.Context, c *Call) (any, error) {
 		Bot             string `json:"bot"`
 		Project         string `json:"project"`
 		Goal            string `json:"goal"`
+		BotTask         string `json:"botTask"`
 		Requires        struct {
 			OS string `json:"os"`
 		} `json:"requires"`
@@ -463,14 +464,22 @@ func delegateTask(ctx context.Context, c *Call) (any, error) {
 			return nil, err
 		}
 	}
-	r, err := c.dispatch(orch.NewCommand(commandID(c, "delegate_task", p.ClientRequestID), orch.CmdDelegate, c.Caller.ID, orch.DelegatePayload{
+	payload := orch.DelegatePayload{
 		Agent: agent, Model: p.Target.Model, Effort: p.Target.Effort, Title: p.Title, Brief: p.Task, Role: p.Role, Isolation: p.Isolation, Mode: p.Mode, CompletionWake: p.CompletionWake, ClientRequestID: p.ClientRequestID,
-		Environment: p.Target.Environment, HostProject: hostProject, OutsideGit: c.Host.OutsideGit(cmp.Or(p.Project, c.Caller.Cwd)), Bot: p.Bot, Project: p.Project, Goal: p.Goal, RequiresOS: p.Requires.OS}))
+		Environment: p.Target.Environment, HostProject: hostProject, OutsideGit: c.Host.OutsideGit(cmp.Or(p.Project, c.Caller.Cwd)), Bot: p.Bot, Project: p.Project, Goal: p.Goal, RequiresOS: p.Requires.OS}
+	keep, err := workFor(c, p.BotTask, &payload)
 	if err != nil {
 		return nil, err
 	}
+	r, err := c.dispatch(orch.NewCommand(commandID(c, "delegate_task", p.ClientRequestID), orch.CmdDelegate, c.Caller.ID, payload))
 	var t orch.Delegation
-	json.Unmarshal(r.Result, &t)
+	if err == nil {
+		json.Unmarshal(r.Result, &t)
+	}
+	keep(t)
+	if err != nil {
+		return nil, err
+	}
 	var warnings []string
 	switch {
 	case t.Isolation == "worktree" && t.Environment == "" && c.Host.Dirty(c.Caller.Cwd):

@@ -168,6 +168,28 @@ public enum ClientMessage: Codable, Hashable, Sendable {
     case botTaskActivity(ClientMessage.TaskPage)
     case botTaskComments(ClientMessage.TaskPage)
     case botTaskComment(ClientMessage.BotTaskComment)
+    case botStarters
+    case workList(ClientMessage.WorkQuery)
+    case workGet(ClientMessage.WorkRead)
+    case workChanges(ClientMessage.WorkChangesRead)
+    case workDiff(ClientMessage.WorkDiffRead)
+    case workActivity(ClientMessage.TaskPage)
+    case workComments(ClientMessage.TaskPage)
+    case workFile(ClientMessage.WorkFileRead)
+    case workPr(ClientMessage.WorkBranchRef)
+    case workCreate(ClientMessage.WorkCreate)
+    case workStart(ClientMessage.WorkChange)
+    case workMove(ClientMessage.WorkMove)
+    case workApprove(ClientMessage.WorkApprove)
+    case workSendBack(ClientMessage.WorkSendBack)
+    case workComment(ClientMessage.WorkCommentSend)
+    case workStop(ClientMessage.WorkChange)
+    case workClose(ClientMessage.WorkChange)
+    case workReopen(ClientMessage.WorkChange)
+    case workRetry(ClientMessage.WorkChange)
+    case workDelete(ClientMessage.WorkChange)
+    case workReview(ClientMessage.WorkReview)
+    case workMerge(ClientMessage.WorkMerge)
     case botGoalClose(ClientMessage.GoalRef)
     case botTicketHand(ClientMessage.TicketHand)
     case hostWake(ClientMessage.HostRef)
@@ -359,6 +381,28 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case "bot.task.activity": self = .botTaskActivity(try ClientMessage.TaskPage(from: decoder))
         case "bot.task.comments": self = .botTaskComments(try ClientMessage.TaskPage(from: decoder))
         case "bot.task.comment": self = .botTaskComment(try ClientMessage.BotTaskComment(from: decoder))
+        case "bot.starters": self = .botStarters
+        case "bottask.list": self = .workList(try ClientMessage.WorkQuery(from: decoder))
+        case "bottask.get": self = .workGet(try ClientMessage.WorkRead(from: decoder))
+        case "bottask.changes": self = .workChanges(try ClientMessage.WorkChangesRead(from: decoder))
+        case "bottask.diff": self = .workDiff(try ClientMessage.WorkDiffRead(from: decoder))
+        case "bottask.activity": self = .workActivity(try ClientMessage.TaskPage(from: decoder))
+        case "bottask.comments": self = .workComments(try ClientMessage.TaskPage(from: decoder))
+        case "bottask.file": self = .workFile(try ClientMessage.WorkFileRead(from: decoder))
+        case "bottask.pr": self = .workPr(try ClientMessage.WorkBranchRef(from: decoder))
+        case "bottask.create": self = .workCreate(try ClientMessage.WorkCreate(from: decoder))
+        case "bottask.start": self = .workStart(try ClientMessage.WorkChange(from: decoder))
+        case "bottask.move": self = .workMove(try ClientMessage.WorkMove(from: decoder))
+        case "bottask.approve": self = .workApprove(try ClientMessage.WorkApprove(from: decoder))
+        case "bottask.sendback": self = .workSendBack(try ClientMessage.WorkSendBack(from: decoder))
+        case "bottask.comment": self = .workComment(try ClientMessage.WorkCommentSend(from: decoder))
+        case "bottask.stop": self = .workStop(try ClientMessage.WorkChange(from: decoder))
+        case "bottask.close": self = .workClose(try ClientMessage.WorkChange(from: decoder))
+        case "bottask.reopen": self = .workReopen(try ClientMessage.WorkChange(from: decoder))
+        case "bottask.retry": self = .workRetry(try ClientMessage.WorkChange(from: decoder))
+        case "bottask.delete": self = .workDelete(try ClientMessage.WorkChange(from: decoder))
+        case "bottask.review": self = .workReview(try ClientMessage.WorkReview(from: decoder))
+        case "bottask.merge": self = .workMerge(try ClientMessage.WorkMerge(from: decoder))
         case "bot.goal.close": self = .botGoalClose(try ClientMessage.GoalRef(from: decoder))
         case "bot.ticket.hand": self = .botTicketHand(try ClientMessage.TicketHand(from: decoder))
         case "host.wake": self = .hostWake(try ClientMessage.HostRef(from: decoder))
@@ -545,6 +589,28 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case .botTasksList(let m): try m.encode(to: encoder)
         case .botTaskActivity(let m), .botTaskComments(let m): try m.encode(to: encoder)
         case .botTaskComment(let m): try m.encode(to: encoder)
+        case .botStarters: break
+        case .workList(let m): try m.encode(to: encoder)
+        case .workGet(let m): try m.encode(to: encoder)
+        case .workChanges(let m): try m.encode(to: encoder)
+        case .workDiff(let m): try m.encode(to: encoder)
+        case .workActivity(let m): try m.encode(to: encoder)
+        case .workComments(let m): try m.encode(to: encoder)
+        case .workFile(let m): try m.encode(to: encoder)
+        case .workPr(let m): try m.encode(to: encoder)
+        case .workCreate(let m): try m.encode(to: encoder)
+        case .workStart(let m): try m.encode(to: encoder)
+        case .workMove(let m): try m.encode(to: encoder)
+        case .workApprove(let m): try m.encode(to: encoder)
+        case .workSendBack(let m): try m.encode(to: encoder)
+        case .workComment(let m): try m.encode(to: encoder)
+        case .workStop(let m): try m.encode(to: encoder)
+        case .workClose(let m): try m.encode(to: encoder)
+        case .workReopen(let m): try m.encode(to: encoder)
+        case .workRetry(let m): try m.encode(to: encoder)
+        case .workDelete(let m): try m.encode(to: encoder)
+        case .workReview(let m): try m.encode(to: encoder)
+        case .workMerge(let m): try m.encode(to: encoder)
         case .botGoalClose(let m): try m.encode(to: encoder)
         case .botTicketHand(let m): try m.encode(to: encoder)
         case .hostWake(let m), .hostSleep(let m): try m.encode(to: encoder)
@@ -729,6 +795,28 @@ public enum ClientMessage: Codable, Hashable, Sendable {
         case .botTaskActivity: "bot.task.activity"
         case .botTaskComments: "bot.task.comments"
         case .botTaskComment: "bot.task.comment"
+        case .botStarters: "bot.starters"
+        case .workList: "bottask.list"
+        case .workGet: "bottask.get"
+        case .workChanges: "bottask.changes"
+        case .workDiff: "bottask.diff"
+        case .workActivity: "bottask.activity"
+        case .workComments: "bottask.comments"
+        case .workFile: "bottask.file"
+        case .workPr: "bottask.pr"
+        case .workCreate: "bottask.create"
+        case .workStart: "bottask.start"
+        case .workMove: "bottask.move"
+        case .workApprove: "bottask.approve"
+        case .workSendBack: "bottask.sendback"
+        case .workComment: "bottask.comment"
+        case .workStop: "bottask.stop"
+        case .workClose: "bottask.close"
+        case .workReopen: "bottask.reopen"
+        case .workRetry: "bottask.retry"
+        case .workDelete: "bottask.delete"
+        case .workReview: "bottask.review"
+        case .workMerge: "bottask.merge"
         case .botGoalClose: "bot.goal.close"
         case .botTicketHand: "bot.ticket.hand"
         case .hostWake: "host.wake"

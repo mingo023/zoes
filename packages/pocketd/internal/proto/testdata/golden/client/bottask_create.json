@@ -1,0 +1,1 @@
+{"type":"bottask.create","id":"10","botId":"bot-1","requestId":"q-0","project":"/Users/me/dev/store","text":"Keep the cart after sign-in","criteria":["Guest items survive sign-in"],"fileIds":["f1"]}

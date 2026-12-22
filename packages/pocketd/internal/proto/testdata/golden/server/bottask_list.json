@@ -1,0 +1,117 @@
+{
+  "type": "bottask.list",
+  "id": "1",
+  "rows": [
+    {
+      "botId": "bot-1",
+      "taskId": "bt_3",
+      "title": "Pick a payment test card",
+      "state": "needs",
+      "reason": "question",
+      "reasonText": "Which card should the test use?",
+      "reasonBranch": "",
+      "stateAt": 1766443000000,
+      "createdAt": 1766442000000,
+      "origin": "bot",
+      "originName": "Mira",
+      "project": "p-1",
+      "projectName": "store",
+      "round": 1,
+      "preview": "Which card should the test use?",
+      "changedSince": false,
+      "quiet": false,
+      "host": "",
+      "copy": false
+    },
+    {
+      "botId": "bot-1",
+      "taskId": "bt_1",
+      "title": "Keep the cart after sign-in",
+      "state": "review",
+      "reason": "",
+      "reasonText": "",
+      "reasonBranch": "",
+      "stateAt": 1766444400000,
+      "createdAt": 1766440800000,
+      "origin": "owner",
+      "originName": "",
+      "project": "p-1",
+      "projectName": "store",
+      "round": 2,
+      "preview": "The cart now follows the buyer across sign-in.",
+      "changedSince": false,
+      "quiet": false,
+      "host": "",
+      "copy": false
+    },
+    {
+      "botId": "bot-1",
+      "taskId": "bt_4",
+      "title": "Update the changelog",
+      "state": "planned",
+      "reason": "queued",
+      "reasonText": "",
+      "reasonBranch": "",
+      "stateAt": 1766441000000,
+      "createdAt": 1766441000000,
+      "origin": "suggestion",
+      "originName": "",
+      "project": "",
+      "projectName": "",
+      "round": 1,
+      "preview": "",
+      "queue": {
+        "position": 1,
+        "of": 3
+      },
+      "changedSince": false,
+      "quiet": false,
+      "host": "",
+      "copy": false
+    },
+    {
+      "botId": "bot-2",
+      "taskId": "bt_5",
+      "title": "Nightly check",
+      "state": "closed",
+      "reason": "nothing",
+      "reasonText": "Every check passed.",
+      "reasonBranch": "",
+      "stateAt": 1766430000000,
+      "createdAt": 1766429000000,
+      "origin": "schedule",
+      "originName": "Weekdays at 09:00",
+      "project": "",
+      "projectName": "",
+      "round": 1,
+      "preview": "",
+      "changedSince": true,
+      "quiet": true,
+      "host": "studio",
+      "copy": true
+    }
+  ],
+  "counts": {
+    "planned": 1,
+    "working": 1,
+    "needs": 1,
+    "review": 2,
+    "approved": 4,
+    "closed": 9
+  },
+  "hosts": [
+    {
+      "host": "studio",
+      "name": "Studio",
+      "state": "offline",
+      "updatedAt": 1766444000000
+    },
+    {
+      "host": "mini",
+      "name": "Mini",
+      "state": "outdated",
+      "updatedAt": 0
+    }
+  ],
+  "cursor": "c2"
+}

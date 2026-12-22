@@ -1,0 +1,17 @@
+{
+  "type": "bot.starters",
+  "id": "9",
+  "starters": [
+    {
+      "key": "ci-watcher",
+      "name": "CI watcher",
+      "purpose": "Find failing checks, explain the cause and suggest a fix.",
+      "schedule": "Every hour"
+    },
+    {
+      "key": "reviewer",
+      "name": "Reviewer",
+      "purpose": "Review open pull requests."
+    }
+  ]
+}

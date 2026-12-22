@@ -367,3 +367,47 @@ func TestTakingBackNeverOverwritesAFileTheOwnerChangedWhileTheBotRanElsewhere(t 
 		t.Fatalf("the host's version = %q", body)
 	}
 }
+
+func TestACopysQueueIsHeldAsItsOwnerPausedItAndTheCopyStaysUnpaused(t *testing.T) {
+	mac, host := newStore(t), newStore(t)
+	b := mac.bot(t, Bot{Name: "Builder"})
+	ship := func(paused bool) Bot {
+		t.Helper()
+		sh, err := mac.s.Ship(b.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sh.Bot.Paused, sh.Bot.TasksAtOnce = paused, 3
+		if err := host.s.Receive(sh, "mac", ""); err != nil {
+			t.Fatal(err)
+		}
+		got, err := host.s.Bot(b.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.Paused || CheckHop(nil, &got) != nil {
+			t.Fatalf("the copy is paused (%v) or refuses hand-offs", got.Paused)
+		}
+		return got
+	}
+	if got := ship(true); !got.QueueHeld || got.TasksAtOnce != 3 {
+		t.Fatalf("new copy: held %v, %d at once", got.QueueHeld, got.TasksAtOnce)
+	}
+	// A shipment can be older than what the copy was told since, either way.
+	if !ship(false).QueueHeld {
+		t.Fatal("a late shipment released the queue")
+	}
+	for _, paused := range []bool{false, true} {
+		got, err := host.s.UpdateBot(b.ID, BotPatch{Paused: &paused})
+		if err != nil || got.Paused || got.QueueHeld != paused {
+			t.Fatalf("told paused %v: %v, held %v, %v", paused, got.Paused, got.QueueHeld, err)
+		}
+		if ship(!paused).QueueHeld != paused {
+			t.Fatalf("a late shipment undid paused %v", paused)
+		}
+	}
+	on := true
+	if got, err := mac.s.UpdateBot(b.ID, BotPatch{Paused: &on}); err != nil || !got.Paused || got.QueueHeld {
+		t.Fatalf("on its own computer: %v, held %v, %v", got.Paused, got.QueueHeld, err)
+	}
+}

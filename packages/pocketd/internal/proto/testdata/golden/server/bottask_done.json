@@ -1,0 +1,27 @@
+{
+  "type": "bottask.done",
+  "id": "10",
+  "botId": "bot-1",
+  "taskId": "bt_1",
+  "row": {
+    "botId": "bot-1",
+    "taskId": "bt_1",
+    "title": "Keep the cart after sign-in",
+    "state": "review",
+    "reason": "",
+    "reasonText": "",
+    "reasonBranch": "",
+    "stateAt": 1766444400000,
+    "createdAt": 1766440800000,
+    "origin": "owner",
+    "originName": "",
+    "project": "p-1",
+    "projectName": "store",
+    "round": 2,
+    "preview": "The cart now follows the buyer across sign-in.",
+    "changedSince": false,
+    "quiet": false,
+    "host": "",
+    "copy": false
+  }
+}

@@ -1,0 +1,37 @@
+{
+  "type": "bottask.pr",
+  "id": "8",
+  "botId": "bot-1",
+  "taskId": "bt_1",
+  "branchId": "bb_1",
+  "proof": {
+    "commit": "a1b2c3d",
+    "revision": "77ab",
+    "type": "bot.proof",
+    "id": "8",
+    "botId": "bot-1",
+    "taskId": "bt_1",
+    "tree": "/w/fix-cart",
+    "pr": {
+      "repo": "acme/store",
+      "number": 184,
+      "title": "Keep the cart",
+      "url": "https://github.com/acme/store/pull/184",
+      "base": "main",
+      "head": "fix/cart"
+    },
+    "checks": {
+      "passed": 3,
+      "failed": 0,
+      "pending": 0
+    },
+    "mergeable": "MERGEABLE",
+    "behind": 0,
+    "diff": {
+      "additions": 7,
+      "deletions": 2,
+      "files": 1
+    },
+    "flags": []
+  }
+}

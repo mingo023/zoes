@@ -281,6 +281,8 @@ public struct BotHandoff: Codable, Hashable, Sendable {
     public var state: String
     /// Unix milliseconds.
     public var startedAt: Int
+    /// The bot task the work is part of.
+    public var botTask: String?
     public init(taskId: String, to: String, brief: String, state: String, startedAt: Int) {
         self.taskId = taskId
         self.to = to

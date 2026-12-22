@@ -625,7 +625,7 @@ func (d *Daemon) tailWithin(pr *presence, path, hookModel string, resumed bool, 
 		keys := map[string]string{}
 		var read int64
 		used, window := int64(-1), int64(0)
-		var turns claude.Turns
+		turns := claude.Turns{Others: subs.Written}
 		claude.Tail(ctx, path, func(line []byte) {
 			replaying.Store(read < replay)
 			if read < replay {

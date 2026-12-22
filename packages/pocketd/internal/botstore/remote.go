@@ -92,6 +92,8 @@ func (s *Store) Receive(sh Shipment, from, project string) error {
 	}
 	b := sh.Bot
 	b.Host, b.Project, b.RunsOn, b.RemoteHome, b.Terminal, b.Paused = from, project, "", "", "", false
+	// Only a new copy takes this: the owner's pocketd tells an existing one, and a shipment sent before that can land after.
+	b.QueueHeld = sh.Bot.Paused
 	// The sender's project ids mean nothing here: the copy works in project only.
 	b.Projects = nil
 	b = withProjects(b)

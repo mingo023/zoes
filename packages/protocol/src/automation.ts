@@ -77,5 +77,7 @@ export const Run = Schema.Struct({
   worktree: Schema.optional(Schema.String),
   /** Ended having found nothing; `summary` says why. */
   quiet: Schema.optional(Schema.Boolean),
+  /** The task this firing opened, or with `why` "previous" the one it was skipped for. */
+  botTask: Schema.optional(Schema.String),
 });
 export type Run = typeof Run.Type;

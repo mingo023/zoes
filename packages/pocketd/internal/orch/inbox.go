@@ -193,7 +193,7 @@ func (s *Store) preview(t InboxTask) string {
 		}
 		open, _ := s.Requests(t.ChildID, "open")
 		for _, r := range open {
-			return askTitle(r)
+			return AskTitle(r)
 		}
 	case proto.TaskWorking:
 		steps, _, _ := s.Work(t.Delegation)
@@ -233,7 +233,8 @@ func questionChoices(raw json.RawMessage, answers map[string]string) (string, st
 	return excerpt(strings.Join(choices, " · "), 600), excerpt(strings.Join(picked, " · "), 600)
 }
 
-func askTitle(r Request) string {
+// AskTitle is what r asks, on one line.
+func AskTitle(r Request) string {
 	if r.Kind == "question" {
 		return excerpt(QuestionText(r.Payload), 160)
 	}
@@ -320,10 +321,26 @@ func (s *Store) Activity(t Delegation, comments []proto.TaskComment) ([]proto.Ta
 // questions and permissions it asked with what came of them.
 func (s *Store) workEvents(t Delegation) ([]proto.TaskEvent, error) {
 	from, until := bounds(t)
-	var out []proto.TaskEvent
+	work, err := s.WorkEvents(t.ChildID, t.TaskID, from, until)
+	out := make([]proto.TaskEvent, len(work))
+	for i, e := range work {
+		out[i] = e.TaskEvent
+	}
+	return out, err
+}
+
+// WorkEvent is a TaskEvent with, for a tool call, the kind of its detail and the command it ran.
+type WorkEvent struct {
+	proto.TaskEvent
+	Tool, Command string
+}
+
+// WorkEvents are what session recorded from from to until; a task leaves out what belongs to another of the session's.
+func (s *Store) WorkEvents(session, task string, from, until int64) ([]WorkEvent, error) {
+	var out []WorkEvent
 	rows, err := s.db.Query(`SELECT id, kind, payload, state, created_at, closed_at, outcome, choice FROM requests WHERE session_id = ? AND created_at BETWEEN ? AND ?
-        AND NOT EXISTS (SELECT 1 FROM delegations d WHERE d.child_id = requests.session_id AND d.task_id != ?
-        AND d.created_at <= requests.created_at AND (d.settled_at = 0 OR d.settled_at >= requests.created_at))`, t.ChildID, from, until, t.TaskID)
+        AND NOT EXISTS (SELECT 1 FROM delegations d WHERE d.child_id = requests.session_id AND ? NOT IN ('', d.task_id)
+        AND d.created_at <= requests.created_at AND (d.settled_at = 0 OR d.settled_at >= requests.created_at))`, session, from, until, task)
 	if err != nil {
 		return nil, err
 	}
@@ -349,9 +366,9 @@ func (s *Store) workEvents(t Delegation) ([]proto.TaskEvent, error) {
 			if kind == proto.EventQuestion && result == proto.AnswerOnce {
 				result = "answered"
 			}
-			out = append(out, proto.TaskEvent{ID: "answer:" + r.ID, Time: r.ClosedAt, Kind: proto.EventAnswer, Title: title, Result: result, Text: r.Choice, RequestID: r.ID})
+			out = append(out, WorkEvent{TaskEvent: proto.TaskEvent{ID: "answer:" + r.ID, Time: r.ClosedAt, Kind: proto.EventAnswer, Title: title, Result: result, Text: r.Choice, RequestID: r.ID}})
 		}
-		out = append(out, proto.TaskEvent{ID: "ask:" + r.ID, Time: r.CreatedAt, Kind: kind, Title: askTitle(r), Text: choices, Result: result, RequestID: r.ID})
+		out = append(out, WorkEvent{TaskEvent: proto.TaskEvent{ID: "ask:" + r.ID, Time: r.CreatedAt, Kind: kind, Title: AskTitle(r), Text: choices, Result: result, RequestID: r.ID}})
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
@@ -359,7 +376,7 @@ func (s *Store) workEvents(t Delegation) ([]proto.TaskEvent, error) {
 	}
 	// Read in sequence so the checklist comparison survives page boundaries. Only the
 	// compact events need to stay in memory, even for a worker with large tool outputs.
-	items, err := s.db.Query(`SELECT body`+workerItems+` AND kind IN ('tool', 'tasks') ORDER BY seq`, t.ChildID, from, until, t.TaskID)
+	items, err := s.db.Query(`SELECT body`+workerItems+` AND kind IN ('tool', 'tasks') ORDER BY seq`, session, from, until, task)
 	if err != nil {
 		return nil, err
 	}
@@ -376,8 +393,9 @@ func (s *Store) workEvents(t Delegation) ([]proto.TaskEvent, error) {
 		}
 		switch {
 		case it.Kind == "tool" && it.Call != nil:
-			e := proto.TaskEvent{ID: "tool:" + it.ID, Time: it.Ts, Kind: proto.EventTool, Title: toolText(it.Call.Name, it.Call.Detail), Result: it.Call.Status}
-			if d := it.Call.Detail; d.Kind == "edit" || d.Kind == "write" || d.Kind == "read" {
+			d := it.Call.Detail
+			e := WorkEvent{TaskEvent: proto.TaskEvent{ID: "tool:" + it.ID, Time: it.Ts, Kind: proto.EventTool, Title: toolText(it.Call.Name, d), Result: it.Call.Status}, Tool: d.Kind, Command: d.Command}
+			if d.Kind == "edit" || d.Kind == "write" || d.Kind == "read" {
 				e.File = d.Path
 			}
 			out = append(out, e)
@@ -392,7 +410,7 @@ func (s *Store) workEvents(t Delegation) ([]proto.TaskEvent, error) {
 				if i.Status == "completed" {
 					title = "Finished " + i.Text
 				}
-				out = append(out, proto.TaskEvent{ID: "step:" + it.ID + ":" + strconv.Itoa(n), Time: it.Ts, Kind: proto.EventStep, Title: excerpt(title, 160)})
+				out = append(out, WorkEvent{TaskEvent: proto.TaskEvent{ID: "step:" + it.ID + ":" + strconv.Itoa(n), Time: it.Ts, Kind: proto.EventStep, Title: excerpt(title, 160)}})
 			}
 			was = now
 		}

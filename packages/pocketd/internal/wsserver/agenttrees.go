@@ -34,8 +34,8 @@ func (s *Server) AgentClosed(session, cwd, terminal string) {
 }
 
 // ReapAgentWorktree deletes the agent's worktree at tree, with its teardown and its branch when the branch holds no
-// commit of its own, once no open session or terminal is in it. One holding uncommitted work, or a teardown or delete
-// that fails, stays and leaves the agents' list, so the sidebar shows it.
+// commit of its own and no bot's task needs it, once no open session or terminal is in it. One holding uncommitted
+// work, or a teardown or delete that fails, stays and leaves the agents' list, so the sidebar shows it.
 func (s *Server) ReapAgentWorktree(tree string) { s.reap(tree, "", "") }
 
 // reap is ReapAgentWorktree for the closed session's sake, whose own terminal it closes.
@@ -87,7 +87,7 @@ func (s *Server) reap(tree, session, own string) {
 		s.forgetAgentTree(tree, err.Error())
 		return
 	}
-	deleteBranch := t.Branch != "" && worktree.LostCommits(t.project, t.Branch) == 0
+	deleteBranch := t.Branch != "" && worktree.LostCommits(t.project, t.Branch) == 0 && (s.BotTasks == nil || !s.BotTasks.NeedsBranch(t.project, t.Branch))
 	if err := c.removeTree(f, t, deleteBranch, false, false); err != nil {
 		s.forgetAgentTree(tree, err.Error())
 		return

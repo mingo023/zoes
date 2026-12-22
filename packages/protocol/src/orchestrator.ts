@@ -93,6 +93,8 @@ export const Delegation = Schema.Struct({
  resultBranch: Schema.optional(Schema.String),
   /** The request the task works toward, shared by every task of it. */
   goal: Schema.optional(BotGoal),
+  /** The task the delegation is a run of. */
+  botTask: Schema.optional(Schema.String),
 });
 export type Delegation = typeof Delegation.Type;
 
@@ -133,6 +135,7 @@ export const HandoffBody = Schema.Struct({
   brief: Schema.String,
   state: Schema.Literal("working", "done", "failed", "stopped"),
   startedAt: Schema.Number,
+  botTask: Schema.optional(Schema.String),
 });
 
 /** A message waiting for its session's turn to end. */

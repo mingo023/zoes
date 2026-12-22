@@ -1,0 +1,19 @@
+{
+  "type": "draft.list",
+  "drafts": [
+    {
+      "id": "d1",
+      "kind": "memory",
+      "proposerBotId": "bot-1",
+      "status": "open",
+      "why": "Always keep guest carts",
+      "memory": {
+        "text": "Guest carts are kept for 30 days",
+        "quote": "Always keep guest carts",
+        "botTask": "bt_1"
+      },
+      "createdAt": 1,
+      "expiresAt": 2
+    }
+  ]
+}

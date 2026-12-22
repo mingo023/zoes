@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"pocketd/e2e/fakemcp"
+	"pocketd/e2e/fakescript"
 )
 
 // appServer is `codex app-server`: JSON-RPC on stdio, one thread, with notes
@@ -28,6 +29,8 @@ import (
 //	call <tool>  call a client-side tool by item/tool/call, then reply "echo: result <json>" or "echo: error <message>"
 //	put-file <path> <text>  write text to path under its cwd, as a patch would, then reply "echo: wrote <path>"
 //	history      reply the prompts of the thread's earlier turns, as "echo: a | b"
+//
+// A prompt that names a script runs it instead; see package fakescript.
 //
 // thread/revert drops the turn it names and every later one.
 //
@@ -51,6 +54,7 @@ type appServer struct {
 	mcp          []fakemcp.Server
 	mcpNames     []string
 	mcpApproved  []bool
+	total        map[string]int // tokens the thread's scripted turns have used
 }
 
 type thread struct {
@@ -307,12 +311,14 @@ func (a *appServer) user(t *liveTurn, text string) {
 	a.item(t, it, true)
 }
 
-func (a *appServer) say(t *liveTurn, text string) {
-	note("echo: %s", text)
+func (a *appServer) say(t *liveTurn, text string) { a.message(t, "echo: "+text) }
+
+func (a *appServer) message(t *liveTurn, text string) {
+	note("%s", text)
 	id := "a-" + uuid()
 	a.item(t, map[string]any{"type": "agentMessage", "id": id, "text": ""}, false)
-	a.notify("item/agentMessage/delta", map[string]any{"threadId": a.thread.ID, "turnId": t.id, "itemId": id, "delta": "echo: " + text})
-	a.item(t, map[string]any{"type": "agentMessage", "id": id, "text": "echo: " + text}, true)
+	a.notify("item/agentMessage/delta", map[string]any{"threadId": a.thread.ID, "turnId": t.id, "itemId": id, "delta": text})
+	a.item(t, map[string]any{"type": "agentMessage", "id": id, "text": text}, true)
 }
 
 func (a *appServer) start(t *liveTurn) {
@@ -346,12 +352,18 @@ func (a *appServer) run(t *liveTurn, text string) {
 	a.start(t)
 	note("prompt: %s", text)
 	a.user(t, text)
+	script, scripted := fakescript.Find(text)
 	switch {
 	case model == "bogus":
 		msg := "The 'bogus' model is not supported when using Codex with a ChatGPT account."
 		a.notify("error", map[string]any{"threadId": a.thread.ID, "turnId": t.id, "error": map[string]any{"message": msg}})
 		a.end(t, "failed", msg)
 		return
+	case scripted:
+		if !fakescript.Run(&scriptTurn{a, t}, script) {
+			a.end(t, "interrupted", "")
+			return
+		}
 	case strings.HasPrefix(text, "run "):
 		a.runCommand(t, strings.TrimPrefix(text, "run "))
 	case strings.HasPrefix(text, "ask "):
@@ -418,8 +430,14 @@ func (a *appServer) request(method string, params map[string]any) map[string]any
 	return r
 }
 
-// askUser asks q as codex's request_user_input tool does, with the schema codex-cli 0.163 generates.
 func (a *appServer) askUser(t *liveTurn, q string) {
+	answers, _ := a.question(t, q, false)
+	a.say(t, "answers "+answers)
+}
+
+// question asks q as codex's request_user_input tool does, with the schema codex-cli 0.163 generates, and gives
+// the answers as JSON; ok is false when the turn was interrupted first. other lets the owner type their own answer.
+func (a *appServer) question(t *liveTurn, q string, other bool) (answered string, ok bool) {
 	a.mu.Lock()
 	a.next++
 	n := a.next
@@ -427,11 +445,16 @@ func (a *appServer) askUser(t *liveTurn, q string) {
 	a.waits[fmt.Sprint(n)] = w
 	a.mu.Unlock()
 	a.send(map[string]any{"id": n, "method": "item/tool/requestUserInput", "params": map[string]any{"threadId": a.thread.ID, "turnId": t.id, "itemId": "call_" + uuid(), "isBlocking": true,
-		"questions": []map[string]any{{"id": "q1", "header": "Q", "question": q, "isOther": false, "options": []map[string]any{{"label": "Yes", "description": "yes"}, {"label": "No", "description": "no"}}}}}})
-	r := <-w
+		"questions": []map[string]any{{"id": "q1", "header": "Q", "question": q, "isOther": other, "options": []map[string]any{{"label": "Yes", "description": "yes"}, {"label": "No", "description": "no"}}}}}})
+	var r map[string]any
+	select {
+	case r = <-w:
+	case <-t.stop:
+		return "", false
+	}
 	a.notify("serverRequest/resolved", map[string]any{"threadId": a.thread.ID, "requestId": n})
 	answers, _ := json.Marshal(r["answers"])
-	a.say(t, "answers "+string(answers))
+	return string(answers), true
 }
 
 // runCommand asks to run cmd as codex does, and runs it if allowed.
@@ -439,6 +462,19 @@ func (a *appServer) runCommand(t *liveTurn, cmd string) {
 	id := "c-" + uuid()
 	it := map[string]any{"type": "commandExecution", "id": id, "command": cmd, "status": "inProgress"}
 	a.item(t, it, false)
+	if !a.approve(t, id, cmd) {
+		it["status"] = "declined"
+		a.item(t, it, true)
+		return
+	}
+	out, code := "ran: "+cmd+"\n", 0
+	it["status"], it["aggregatedOutput"], it["exitCode"] = "completed", out, code
+	a.item(t, it, true)
+	a.say(t, "ran "+cmd)
+}
+
+// approve asks for item id to run cmd.
+func (a *appServer) approve(t *liveTurn, id, cmd string) bool {
 	a.status("active", "waitingOnApproval")
 	a.mu.Lock()
 	a.next++
@@ -452,15 +488,7 @@ func (a *appServer) runCommand(t *liveTurn, cmd string) {
 	note("approval: %v", r["decision"])
 	a.notify("serverRequest/resolved", map[string]any{"threadId": a.thread.ID, "requestId": n})
 	a.status("active")
-	if r["decision"] != "accept" {
-		it["status"] = "declined"
-		a.item(t, it, true)
-		return
-	}
-	out, code := "ran: "+cmd+"\n", 0
-	it["status"], it["aggregatedOutput"], it["exitCode"] = "completed", out, code
-	a.item(t, it, true)
-	a.say(t, "ran "+cmd)
+	return r["decision"] == "accept"
 }
 
 // runSteered runs cmd unasked until a prompt steers the turn, then ends the turn.

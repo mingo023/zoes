@@ -47,6 +47,17 @@ public enum ServerMessage: Codable, Hashable, Sendable {
     case botTaskComments(BotTaskComments)
     case botTaskComment(BotTaskComment)
     case botTasksChanged(BotTasksChanged)
+    case botStarters(BotStarters)
+    case workList(WorkList)
+    case workTask(WorkTask)
+    case workChanges(WorkChanges)
+    case workPatch(WorkPatch)
+    case workActivity(WorkActivity)
+    case workComments(WorkComments)
+    case workBlob(WorkBlob)
+    case workMergeProof(WorkMergeProof)
+    case workDone(WorkDone)
+    case workChanged(WorkChanged)
     case botNotice(BotNotice)
     case botMarks(BotMarks)
     case draftList(DraftList)
@@ -161,6 +172,17 @@ public enum ServerMessage: Codable, Hashable, Sendable {
         case "bot.task.comments": self = .botTaskComments(try BotTaskComments(from: decoder))
         case "bot.task.comment": self = .botTaskComment(try BotTaskComment(from: decoder))
         case "bot.tasks.changed": self = .botTasksChanged(try BotTasksChanged(from: decoder))
+        case "bot.starters": self = .botStarters(try BotStarters(from: decoder))
+        case "bottask.list": self = .workList(try WorkList(from: decoder))
+        case "bottask.get": self = .workTask(try WorkTask(from: decoder))
+        case "bottask.changes": self = .workChanges(try WorkChanges(from: decoder))
+        case "bottask.diff": self = .workPatch(try WorkPatch(from: decoder))
+        case "bottask.activity": self = .workActivity(try WorkActivity(from: decoder))
+        case "bottask.comments": self = .workComments(try WorkComments(from: decoder))
+        case "bottask.file": self = .workBlob(try WorkBlob(from: decoder))
+        case "bottask.pr": self = .workMergeProof(try WorkMergeProof(from: decoder))
+        case "bottask.done": self = .workDone(try WorkDone(from: decoder))
+        case "bottask.changed": self = .workChanged(try WorkChanged(from: decoder))
         case "bot.notice": self = .botNotice(try BotNotice(from: decoder))
         case "bot.marks": self = .botMarks(try BotMarks(from: decoder))
         case "draft.list": self = .draftList(try DraftList(from: decoder))
@@ -278,6 +300,17 @@ public enum ServerMessage: Codable, Hashable, Sendable {
         case .botTaskComments(let m): try m.encode(to: encoder)
         case .botTaskComment(let m): try m.encode(to: encoder)
         case .botTasksChanged(let m): try m.encode(to: encoder)
+        case .botStarters(let m): try m.encode(to: encoder)
+        case .workList(let m): try m.encode(to: encoder)
+        case .workTask(let m): try m.encode(to: encoder)
+        case .workChanges(let m): try m.encode(to: encoder)
+        case .workPatch(let m): try m.encode(to: encoder)
+        case .workActivity(let m): try m.encode(to: encoder)
+        case .workComments(let m): try m.encode(to: encoder)
+        case .workBlob(let m): try m.encode(to: encoder)
+        case .workMergeProof(let m): try m.encode(to: encoder)
+        case .workDone(let m): try m.encode(to: encoder)
+        case .workChanged(let m): try m.encode(to: encoder)
         case .botNotice(let m): try m.encode(to: encoder)
         case .botMarks(let m): try m.encode(to: encoder)
         case .draftList(let m): try m.encode(to: encoder)
@@ -392,6 +425,17 @@ public enum ServerMessage: Codable, Hashable, Sendable {
         case .botTaskComments: "bot.task.comments"
         case .botTaskComment: "bot.task.comment"
         case .botTasksChanged: "bot.tasks.changed"
+        case .botStarters: "bot.starters"
+        case .workList: "bottask.list"
+        case .workTask: "bottask.get"
+        case .workChanges: "bottask.changes"
+        case .workPatch: "bottask.diff"
+        case .workActivity: "bottask.activity"
+        case .workComments: "bottask.comments"
+        case .workBlob: "bottask.file"
+        case .workMergeProof: "bottask.pr"
+        case .workDone: "bottask.done"
+        case .workChanged: "bottask.changed"
         case .botNotice: "bot.notice"
         case .botMarks: "bot.marks"
         case .draftList: "draft.list"

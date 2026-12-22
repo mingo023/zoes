@@ -96,6 +96,8 @@ func TestARunSaysWhoItAnswersTo(t *testing.T) {
 		botstore.KindChat:       "This run is your own chat with the owner.",
 		botstore.KindDelegated:  "This run is a job another bot handed you",
 		botstore.KindAutomation: "nobody is watching it",
+		botstore.KindTask:       "hand it in when you are done",
+		botstore.KindReview:     "read it, change nothing",
 	} {
 		mustHave(t, Preamble(preambleFixture(kind, "qa")), want)
 	}

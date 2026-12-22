@@ -38,8 +38,11 @@ func TestAQuietReplyIsOneThatSaysItFoundNothing(t *testing.T) {
 
 func TestAWakeThatReportsOnlyWhenItFoundSomethingIsToldHowToSayItFoundNothing(t *testing.T) {
 	plain, only := botWake(false, ""), botWake(true, "")
-	if Prompt(plain) != plain.Prompt {
-		t.Errorf("a wake that always reports is told %q", Prompt(plain))
+	if got := Prompt(plain); !strings.HasPrefix(got, plain.Prompt) || !strings.Contains(got, "bot_task_submit") || !strings.Contains(got, "bot_task_nothing") || strings.Contains(got, "Quiet:") {
+		t.Errorf("a wake that always reports is told %q", got)
+	}
+	if got := Prompt(proto.Automation{Prompt: "Review new PRs"}); got != "Review new PRs" {
+		t.Errorf("a run of no bot is told %q", got)
 	}
 	if got := Prompt(only); !strings.HasPrefix(got, only.Prompt) || !strings.Contains(got, "Quiet:") {
 		t.Errorf("a wake that reports when it found something is told %q", got)

@@ -10,6 +10,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"pocketd/e2e/fakescript"
 )
 
 // chat is claude -p --input-format stream-json: each user line is a turn
@@ -33,6 +35,8 @@ import (
 //	mcp-hang <tool> <json>  call a Zoes tool, then stay in the turn until interrupted
 //	put-file <path> <text>  write text to path under its cwd, as an Edit would, then reply "wrote <path>"
 //	history      reply the prompts the conversation holds before this one, as "echo: a | b"
+//
+// A prompt that names a script runs it instead; see package fakescript.
 //
 // Like claude, a bogus model fails each turn rather than the start.
 type chatter struct {
@@ -179,6 +183,7 @@ func (c *chatter) turn(text string) {
 	c.next++
 	id := fmt.Sprintf("toolu_%d", c.next)
 	failed, quiet := false, false
+	script, scripted := fakescript.Find(text)
 	switch {
 	case model == "bogus":
 		a := assistant(map[string]any{"type": "text", "text": "There's an issue with the selected model (bogus)."})
@@ -191,6 +196,8 @@ func (c *chatter) turn(text string) {
 		time.Sleep(300 * time.Millisecond)
 		c.s.hook("SessionStart", map[string]any{"source": "compact", "model": model})()
 		note("compacted")
+	case scripted:
+		failed = !fakescript.Run(&scriptTurn{c: c, model: model}, script)
 	case strings.HasPrefix(text, "run "):
 		failed = c.run(model, id, strings.TrimPrefix(text, "run "))
 	case strings.HasPrefix(text, "settled "):
@@ -274,17 +281,24 @@ func (c *chatter) turn(text string) {
 	c.send(map[string]any{"type": "result", "subtype": "success", "is_error": failed, "session_id": c.s.id})
 }
 
-// run asks to run cmd as claude does: the PermissionRequest hook fires too,
-// but the answer comes through the stream.
-func (c *chatter) run(model, id, cmd string) (failed bool) {
+// permit is the answer to a request to run cmd.
+func (c *chatter) permit(id, cmd string) map[string]any {
 	input := map[string]any{"command": cmd}
-	c.s.write(assistant(map[string]any{"type": "tool_use", "id": id, "name": "Bash", "input": input}))
 	hook := c.s.hook("PermissionRequest", map[string]any{"tool_name": "Bash", "tool_input": input})
 	d := c.ask(map[string]any{"subtype": "can_use_tool", "tool_name": "Bash", "input": input, "tool_use_id": id})
 	if out := hook(); len(out) > 0 {
 		note("hook replied: %s", out)
 	}
 	note("can_use_tool: %v", d["behavior"])
+	return d
+}
+
+// run asks to run cmd as claude does: the PermissionRequest hook fires too,
+// but the answer comes through the stream.
+func (c *chatter) run(model, id, cmd string) (failed bool) {
+	input := map[string]any{"command": cmd}
+	c.s.write(assistant(map[string]any{"type": "tool_use", "id": id, "name": "Bash", "input": input}))
+	d := c.permit(id, cmd)
 	if d["behavior"] != "allow" {
 		msg, _ := d["message"].(string)
 		c.s.write(toolResult(id, msg, true))
@@ -330,9 +344,16 @@ func (c *chatter) slow(model, text string) (failed bool) {
 
 // await replies "released" once $HOME/<name> exists, unless interrupted first.
 func (c *chatter) await(model, name string) (failed bool) {
+	if failed = c.until(name); !failed {
+		c.reply(model, "released")
+	}
+	return failed
+}
+
+// until waits for $HOME/<name> to exist.
+func (c *chatter) until(name string) (interrupted bool) {
 	for {
 		if _, err := os.Stat(filepath.Join(os.Getenv("HOME"), name)); err == nil {
-			c.reply(model, "released")
 			return false
 		}
 		select {
@@ -387,18 +408,26 @@ func (c *chatter) launchWorkflow(id string) {
 }
 
 func (c *chatter) askUser(model, id, q string) {
+	answers, _ := c.question(id, q)
+	c.reply(model, "answers "+answers)
+}
+
+// question asks q through AskUserQuestion and gives the answers as JSON; ok is false when it was refused.
+func (c *chatter) question(id, q string) (answered string, ok bool) {
 	input := map[string]any{"questions": []map[string]any{{"question": q, "header": "Q", "multiSelect": false, "options": []map[string]any{{"label": "Yes", "description": "yes"}, {"label": "No", "description": "no"}}}}}
 	c.s.write(assistant(map[string]any{"type": "tool_use", "id": id, "name": "AskUserQuestion", "input": input}))
 	d := c.ask(map[string]any{"subtype": "can_use_tool", "tool_name": "AskUserQuestion", "input": input, "tool_use_id": id})
 	updated, _ := d["updatedInput"].(map[string]any)
 	answers, _ := json.Marshal(updated["answers"])
 	c.s.write(toolResult(id, "answers: "+string(answers), false))
-	c.reply(model, "answers "+string(answers))
+	return string(answers), d["behavior"] == "allow"
 }
 
-func (c *chatter) reply(model, text string) {
-	note("echo: %s", text)
-	a := assistant(map[string]any{"type": "text", "text": "echo: " + text})
+func (c *chatter) reply(model, text string) { c.say(model, "echo: "+text) }
+
+func (c *chatter) say(model, text string) {
+	note("%s", text)
+	a := assistant(map[string]any{"type": "text", "text": text})
 	a["message"].(map[string]any)["model"] = model
 	c.s.write(a)
 	c.send(map[string]any{"type": "assistant", "message": a["message"], "session_id": c.s.id})

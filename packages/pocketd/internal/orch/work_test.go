@@ -1,6 +1,7 @@
 package orch
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
 	"testing"
@@ -179,8 +180,12 @@ func TestTheAsksLeftOpenByAStopAreGoneAndAnsweredOnesStay(t *testing.T) {
 	k.Item("home", 1, proto.Item{ID: "b", Seq: 2, Kind: "ask", Ask: &proto.Ask{RequestID: "r2", Detail: ls, Answer: proto.AnswerOnce}})
 	k.Item("home", 1, proto.Item{ID: "c", Seq: 3, Kind: "handoff", Handoff: &proto.Handoff{TaskID: "t", State: proto.HandoffWorking}})
 	k.Close()
+	NewEngine(s, nil).AskOpened("worker", "worker-ask", "question", json.RawMessage(`{}`))
 	if err := s.DropAsks(); err != nil {
 		t.Fatal(err)
+	}
+	if open, err := s.Requests("worker", "open"); err != nil || len(open) != 0 {
+		t.Fatalf("still open: %+v, %v", open, err)
 	}
 	worker, err := s.queryItems(`SELECT body FROM items WHERE session_id = 'worker'`)
 	if err != nil || len(worker) != 1 || worker[0].Ask.Answer != proto.AnswerGone {

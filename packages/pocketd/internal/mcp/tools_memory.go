@@ -87,13 +87,20 @@ func suggestMemory(_ context.Context, c *Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if run.Kind != botstore.KindChat {
+	if run.Kind != botstore.KindChat && run.Kind != botstore.KindTask {
 		return nil, fail(orch.CodeForbidden, "Lessons come from your owner's words in your Home chat, not from this run")
 	}
 	if timeline.HasCredential(a.Text) || timeline.HasCredential(a.Quote) {
 		return nil, fail(orch.CodeInvalid, "A lesson can't hold a password, token or key")
 	}
-	said, ok := ownerSaid(c, a.Quote)
+	task := ""
+	if c.Tasks != nil && strings.TrimSpace(a.Quote) != "" {
+		task = c.Tasks.Said(c.Caller.ID, a.Quote)
+	}
+	said, ok := a.Quote, task != ""
+	if !ok {
+		said, ok = ownerSaid(c, a.Quote)
+	}
 	if !ok {
 		return nil, fail(orch.CodeInvalid, "The quote must be copied from one of your owner's latest messages")
 	}
@@ -108,7 +115,7 @@ func suggestMemory(_ context.Context, c *Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	d, made, err := s.SuggestMemory(b.ID, botstore.MemoryDraft{Text: a.Text, Quote: a.Quote, Project: project, Replaces: a.Replaces}, time.Now().UnixMilli())
+	d, made, err := s.SuggestMemory(b.ID, botstore.MemoryDraft{Text: a.Text, Quote: a.Quote, Project: project, Replaces: a.Replaces, BotTask: task}, time.Now().UnixMilli())
 	switch {
 	case errors.Is(err, botstore.ErrBadFact), errors.Is(err, botstore.ErrBadQuote), errors.Is(err, botstore.ErrOneOff),
 		errors.Is(err, botstore.ErrRemembered), errors.Is(err, botstore.ErrNotBotProject), errors.Is(err, botstore.ErrUnknownFact):
@@ -172,7 +179,7 @@ func saidByOwner(items []proto.Item, quote string) (string, bool) {
 // it, or another bot that handed it the job. A turn a ticket woke runs in the Home chat, so it reads as the chat.
 func factSource(s *botstore.Store, run botstore.Run) (kind, label string) {
 	switch run.Kind {
-	case botstore.KindAutomation, botstore.KindWorker:
+	case botstore.KindAutomation, botstore.KindWorker, botstore.KindReview:
 		t := time.UnixMilli(run.CreatedAt)
 		return botstore.SourceRun, fmt.Sprintf("run %s %d:%02d", t.Format("Jan 2"), t.Hour(), t.Minute())
 	case botstore.KindDelegated:

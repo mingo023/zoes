@@ -1,0 +1,26 @@
+{
+  "type": "bot.timeline",
+  "id": "tl",
+  "botId": "bot-1",
+  "chats": [
+    {
+      "agentId": "a2",
+      "startedAt": 5,
+      "items": [
+        {
+          "kind": "handoff",
+          "id": "i3",
+          "seq": 3,
+          "ts": 8,
+          "taskId": "task2",
+          "to": "bot-2",
+          "brief": "Review PR 809",
+          "state": "done",
+          "startedAt": 8,
+          "botTask": "bt_1"
+        }
+      ]
+    }
+  ],
+  "hasOlder": false
+}

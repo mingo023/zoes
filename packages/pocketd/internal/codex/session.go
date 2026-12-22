@@ -64,6 +64,7 @@ type Session struct {
 	kids map[string][]turn
 	// turns are the ids of the thread's turns, oldest first, as far back as its resume read.
 	turns []string
+	spent spend
 }
 
 type item struct {
@@ -332,16 +333,18 @@ func (s *Session) Notify(method string, params json.RawMessage) {
 		ThreadName *string         `json:"threadName"`
 		RequestID  json.RawMessage `json:"requestId"`
 		TokenUsage struct {
-			Last struct {
-				TotalTokens int64 `json:"totalTokens"`
-			} `json:"last"`
-			ModelContextWindow int64 `json:"modelContextWindow"`
+			Total              tokens `json:"total"`
+			Last               tokens `json:"last"`
+			ModelContextWindow int64  `json:"modelContextWindow"`
 		} `json:"tokenUsage"`
 	}
 	if json.Unmarshal(params, &p) != nil {
 		return
 	}
 	s.run(func() {
+		if method == "thread/tokenUsage/updated" {
+			s.tally(p.ThreadID, p.TokenUsage.Total, p.TokenUsage.Last)
+		}
 		// An approval a sub-agent asked for is the chat's card, whichever thread resolves it.
 		if p.ThreadID != "" && p.ThreadID != s.thread && method != "serverRequest/resolved" {
 			s.agent(p.ThreadID, method, p.Item, p.Turn, p.TokenUsage.Last.TotalTokens)
@@ -369,6 +372,10 @@ func (s *Session) Notify(method string, params json.RawMessage) {
 				s.turns = append(s.turns, p.Turn.ID)
 			}
 		case "turn/completed":
+			// A turn joined under way had calls nobody counted, so it reports none.
+			if s.midTurn {
+				s.spent.take()
+			}
 			s.midTurn = false
 			s.turning, s.begun = false, false
 			s.turnDone(p.Turn, true)
@@ -564,6 +571,9 @@ func (s *Session) turnDone(t turn, live bool) {
 		e.Limit = live && bytes.Contains(t.Error.Info, []byte("usageLimitExceeded"))
 	} else if t.Status == "interrupted" {
 		e.Error = "interrupted"
+	}
+	if live {
+		e.Usage = s.spent.take()
 	}
 	s.sink.Apply(e)
 }

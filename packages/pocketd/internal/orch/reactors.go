@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log"
 	"math"
+	"slices"
 	"strings"
 	"time"
 
@@ -40,7 +41,7 @@ func (e *Engine) OnTurn(c TurnChange) {
 }
 
 // dropChildren cancels a closed session's unsettled tasks and closes the sessions it delegated to, as nothing is
-// left to read them. A stopping or starting pocketd skips it: its sessions end with it and come back on restore.
+// left to read them, but for those Keep wants. A stopping or starting pocketd skips it: its sessions end with it and come back on restore.
 func (e *Engine) dropChildren(parent string) {
 	e.mu.Lock()
 	stopped := e.stopped
@@ -52,15 +53,20 @@ func (e *Engine) dropChildren(parent string) {
 	if err != nil {
 		log.Printf("orch: tasks of %s: %v", parent, err)
 	}
+	keep := func(session string) bool { return session != "" && e.Keep != nil && e.Keep(session) }
 	for _, t := range ts {
-		e.dispatch(NewCommand("", CmdDelegateCancel, parent, TaskPayload{TaskID: t.TaskID}))
+		if !keep(t.ChildID) {
+			e.dispatch(NewCommand("", CmdDelegateCancel, parent, TaskPayload{TaskID: t.TaskID, Lost: true}))
+		}
 	}
 	kids, err := e.store.Sessions(`parent_id = ? AND relationship = 'subagent' AND closed_at = 0`, parent)
 	if err != nil {
 		log.Printf("orch: children of %s: %v", parent, err)
 	}
 	for _, k := range kids {
-		e.dispatch(Command{Kind: CmdSessionClose, Session: k.ID})
+		if !keep(k.ID) {
+			e.dispatch(Command{Kind: CmdSessionClose, Session: k.ID})
+		}
 	}
 }
 
@@ -114,7 +120,7 @@ func (e *Engine) settleChild(c TurnChange) {
 	p := TaskPayload{TaskID: t.TaskID, Status: TaskCompleted}
 	switch {
 	case c.To == "closed":
-		p.Status, p.Error = TaskCancelled, "The session was closed"
+		p.Status, p.Error, p.Lost = TaskCancelled, "The session was closed", !e.store.CloseAsked(c.Session)
 	case c.Stopped:
 		p.Status, p.Summary, p.Stopped = TaskCancelled, "Stopped by the user", true
 		e.settleTask(t, p)
@@ -296,10 +302,27 @@ func (e *Engine) settleHandoffsThere(c TurnChange) bool {
 	go func() {
 		defer e.running.Done()
 		e.awaitTurnEnd(c.Session, c.Turn)
-		for _, t := range ts {
-			var reply string
-			if e.store.db.QueryRow(answeredThere, c.Session, t.TaskID).Scan(&reply) == nil {
+		// The host's timeline is copied after its turns are told, so what ended that wait can be the turn before's result.
+		// Once a newer turn has begun, its end settles what is left.
+		for deadline := time.Now().Add(turnEndWait); ; {
+			ts = slices.DeleteFunc(ts, func(t Delegation) bool {
+				var reply string
+				if e.store.db.QueryRow(answeredThere, c.Session, t.TaskID).Scan(&reply) != nil {
+					return false
+				}
 				e.settleHandoff(c, t, reply)
+				return true
+			})
+			if len(ts) == 0 || time.Now().After(deadline) {
+				return
+			}
+			select {
+			case <-e.ctx.Done():
+				return
+			case <-time.After(50 * time.Millisecond):
+			}
+			if e.store.LastTurn(c.Session).ID != c.Turn {
+				return
 			}
 		}
 	}()

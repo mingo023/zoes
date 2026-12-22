@@ -1,0 +1,1 @@
+{"type":"bottask.sendback","id":"10","botId":"bot-1","taskId":"bt_1","requestId":"q-5","revision":"9f2c","text":"Keep the coupon too","notes":[{"branchId":"bb_1","path":"src/cart.ts","side":"new","line":42,"head":"a1b2c3d","snippet":"restoreCart(buyer)","text":"Coupon is lost here"}]}

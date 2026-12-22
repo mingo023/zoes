@@ -31,6 +31,7 @@ import (
 	"pocketd/internal/boat"
 	"pocketd/internal/bots"
 	"pocketd/internal/botstore"
+	"pocketd/internal/bottask"
 	"pocketd/internal/botwake"
 	"pocketd/internal/broker"
 	"pocketd/internal/cliskill"
@@ -432,7 +433,12 @@ func serve(sock, handed string) error {
 			if !homeKeepsWithin(a.Access, b, live) {
 				return launch.Result{}, 0, "", false
 			}
-			sent, err := o.host.WakeBot(a.BotID, "automation_"+runID, automation.Prompt(a))
+			var sent botwake.Sent
+			if r, _ := autos.Run(runID); r.BotTask != "" {
+				sent, err = o.host.WakeForTask(a.BotID, r.BotTask, "automation_"+runID, automation.Prompt(a))
+			} else {
+				sent, err = o.host.WakeBot(a.BotID, "automation_"+runID, automation.Prompt(a))
+			}
 			if err != nil {
 				log.Printf("automations: run %s in the Home chat of %s: %v", runID, a.BotID, err)
 				return launch.Result{}, 0, "", false
@@ -619,6 +625,15 @@ func serve(sock, handed string) error {
 	o.engine.PR = func(session string) proto.PRRef { return workerPR(o.store, gh, session) }
 	git := gitview.New(d.LoginEnv)
 	o.engine.Diff = func(session string) proto.WorkDiff { return workerDiff(o.store, git, session) }
+	o.host.MergePR, o.host.ReadPRFiles = gh.MergeReviewed, gh.Files
+	botTasks := bottask.New(bottask.Options{Engine: o.engine, Bots: botStore, Git: git, Host: o.host})
+	o.host.Front = botTasks.Front
+	wireBotTasks(ctx, o, ws, botTasks, botStore)
+	scheduler.Task = func(a proto.Automation, start func(string) (string, error)) (string, bool, error) {
+		t, skipped, err := botTasks.Fire(bottask.Firing{BotID: a.BotID, AutomationID: a.ID, Name: a.Name, Webhook: a.Webhook, Request: a.Prompt, Project: a.Folder},
+			func(t bottask.Task) (string, error) { return start(t.ID) })
+		return t.ID, skipped, err
+	}
 	boardScheduler.Merged = func(ctx context.Context, tree string) bool {
 		pr, _ := ws.GitHub.PR(ctx, tree)
 		return pr != nil && pr.State == "MERGED"
@@ -695,6 +710,12 @@ func serve(sock, handed string) error {
 	}
 	scheduler.Resume()
 	go scheduler.Run(ctx)
+	// It reads which sessions are open, which the restore decides.
+	o.recovered = func() {
+		if d.WaitRestored(ctx) == nil {
+			botTasks.Run(ctx)
+		}
+	}
 	go o.run(ctx)
 	go boardScheduler.Run(ctx)
 	wakeRuns := &botwake.Runs{Bots: botStore, Now: time.Now, Watch: func(after int64, prompt, entry string) automation.Watcher {

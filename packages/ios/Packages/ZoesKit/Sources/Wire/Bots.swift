@@ -81,6 +81,10 @@ public struct BotInfo: Codable, Hashable, Sendable, Identifiable {
     public var running: Int?
     /// The line saying what it waits on its owner for; nil when nothing.
     public var needs: String?
+    /// How many of its planned tasks may work at once; nil is one.
+    public var tasksAtOnce: Int?
+    /// needs or review while one of its tasks waits on the owner.
+    public var attention: String?
 
     public init(
         id: String, name: String, project: String? = nil, template: String? = nil, model: String? = nil,
@@ -92,7 +96,8 @@ public struct BotInfo: Codable, Hashable, Sendable, Identifiable {
         botWakes: [BotWake]? = nil, unread: Bool? = nil, unreadAgentId: String? = nil, unreadItemId: String? = nil,
         host: String? = nil, homeAgentId: String? = nil, hostError: String? = nil,
         projects: [String]? = nil, pinned: Bool? = nil, pinnedAt: Int? = nil, job: String? = nil, newWork: String? = nil,
-        reviews: Bool? = nil, folders: [String]? = nil, allow: [String]? = nil, running: Int? = nil, needs: String? = nil
+        reviews: Bool? = nil, folders: [String]? = nil, allow: [String]? = nil, running: Int? = nil, needs: String? = nil,
+        tasksAtOnce: Int? = nil, attention: String? = nil
     ) {
         self.id = id
         self.name = name
@@ -134,6 +139,8 @@ public struct BotInfo: Codable, Hashable, Sendable, Identifiable {
         self.allow = allow
         self.running = running
         self.needs = needs
+        self.tasksAtOnce = tasksAtOnce
+        self.attention = attention
     }
 }
 
@@ -211,6 +218,7 @@ public struct BotPatch: Codable, Hashable, Sendable {
     /// Replace their lists.
     public var folders: [String]?
     public var allow: [String]?
+    public var tasksAtOnce: Int?
 
     public init(
         name: String? = nil, project: String? = nil, model: String? = nil, effort: String? = nil,
@@ -219,8 +227,9 @@ public struct BotPatch: Codable, Hashable, Sendable {
         codeWork: String? = nil, openAtOnce: Int? = nil, ticketQuiet: [String]? = nil, ticketOnlyFound: Bool? = nil,
         tickets: Bool? = nil, botWakes: [BotWake]? = nil, host: String? = nil,
         projects: [String]? = nil, pinned: Bool? = nil, job: String? = nil, newWork: String? = nil,
-        reviews: Bool? = nil, folders: [String]? = nil, allow: [String]? = nil
+        reviews: Bool? = nil, folders: [String]? = nil, allow: [String]? = nil, tasksAtOnce: Int? = nil
     ) {
+        self.tasksAtOnce = tasksAtOnce
         self.projects = projects
         self.pinned = pinned
         self.job = job
@@ -297,12 +306,15 @@ public struct MemoryDraft: Codable, Hashable, Sendable {
     public var replaces: String?
     public var previous: String?
     public var quote: String
-    public init(text: String, project: String? = nil, replaces: String? = nil, previous: String? = nil, quote: String) {
+    /// The bot task the lesson came from.
+    public var botTask: String?
+    public init(text: String, project: String? = nil, replaces: String? = nil, previous: String? = nil, quote: String, botTask: String? = nil) {
         self.text = text
         self.project = project
         self.replaces = replaces
         self.previous = previous
         self.quote = quote
+        self.botTask = botTask
     }
 }
 
@@ -845,11 +857,14 @@ extension ClientMessage {
         public var workers: [String]?
         /// The projects it works in, by path, in order; `project` is ignored when set.
         public var projects: [String]?
+        /// A `bot.starters` key: pocketd saves its purpose, and its schedule switched off.
+        public var starter: String?
         public init(
             name: String, hostId: String? = nil, project: String? = nil, template: String? = nil, job: String? = nil,
             avatar: String? = nil, githubIdentity: String? = nil, ackOwnLogin: Bool? = nil, automationId: String? = nil,
-            agent: String? = nil, workers: [String]? = nil, projects: [String]? = nil
+            agent: String? = nil, workers: [String]? = nil, projects: [String]? = nil, starter: String? = nil
         ) {
+            self.starter = starter
             self.projects = projects
             self.name = name
             self.hostId = hostId

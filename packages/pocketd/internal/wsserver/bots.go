@@ -89,6 +89,7 @@ func (c *conn) pushBots() {
 	for i := range infos {
 		infos[i].Job = c.s.Bots.BotJob(bs[i].ID)
 		c.s.unread(&infos[i])
+		infos[i].Attention = c.s.attention(bs[i])
 		own, open := sessions, asks
 		if bs[i].RunsOn != "" {
 			own, open = nil, nil
@@ -136,7 +137,7 @@ func botInfos(bs []botstore.Bot, paths map[string]string, connectors map[string]
 			Agent: b.Harness(), Workers: b.WorkerHarnesses(), Access: b.Access, GitHubIdentity: b.GitHubIdentity, Paused: b.Paused, TerminalID: terminal,
 			Avatar: b.Avatar, FirstRun: b.FirstRun, Kickoff: b.Kickoff, KickoffError: b.KickoffError, CreatedAt: b.CreatedAt, Connectors: connectors[b.ID],
 			CodeWork: b.CodeWork, OpenAtOnce: b.OpenAtOnce, TicketQuiet: b.QuietTicketChanges, TicketOnlyFound: b.TicketOnlyFound, Tickets: b.Tickets,
-			BotWakes: botWakes(b.BotWakes), Host: b.RunsOn, HomeAgentID: home,
+			BotWakes: botWakes(b.BotWakes), Host: b.RunsOn, HomeAgentID: home, TasksAtOnce: b.TasksAtOnce,
 			Projects: projectsAt(b.Projects, paths), Pinned: b.PinnedAt != 0, PinnedAt: b.PinnedAt, NewWork: b.NewWork, Folders: b.KeepTo, Allow: b.Allow, Reviews: b.Reviews,
 		})
 	}

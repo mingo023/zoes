@@ -3,6 +3,7 @@ package mcp
 import (
 	"context"
 	"crypto/rand"
+	"strings"
 	"time"
 
 	"pocketd/internal/botstore"
@@ -15,11 +16,11 @@ func init() { botToolLists = append(botToolLists, taskCommentTools) }
 func taskCommentTools() []Tool {
 	return []Tool{
 		{Name: "task_comments", Group: "bots",
-			Description: "Bots only. Read the discussion the owner and you had on one of your workers' tasks, newest first. A worker reads only its own task's. Pass the cursor it returns to read older comments.",
+			Description: "Bots only. Read the discussion the owner and you had on one of your workers' tasks, newest first, or a bot task (bt_ id) with its comments. A worker reads only its own task's. Pass the cursor it returns to read older comments.",
 			Schema:      `{"type":"object","required":["taskId"],"properties":{"taskId":{"type":"string"},"cursor":{"type":"string"},"limit":{"type":"integer","minimum":1,"maximum":100}}}`,
 			Run:         taskComments},
 		{Name: "task_comment", Group: "bots",
-			Description: "Bots only. Reply in the discussion of one of your workers' tasks; the owner sees it on the task. It answers no question or permission and starts no work. A worker posts only on its own task. Send the same commentId again to retry without posting twice.",
+			Description: "Bots only. Reply in the discussion of one of your workers' tasks, or of your own bot task (bt_ id); the owner sees it on the task. It answers no question or permission and starts no work. A worker posts only on its own task. Send the same commentId again to retry without posting twice.",
 			Schema:      `{"type":"object","required":["taskId","text"],"properties":{"taskId":{"type":"string"},"text":{"type":"string","maxLength":8000},"commentId":{"type":"string","description":"Your own id for this comment, letters, digits, - and _."}}}`,
 			Run:         postTaskComment},
 	}
@@ -51,6 +52,13 @@ func taskComments(_ context.Context, c *Call) (any, error) {
 	if err := c.args(&p); err != nil {
 		return nil, err
 	}
+	if c.Tasks != nil && strings.HasPrefix(p.TaskID, "bt_") {
+		text, err := c.Tasks.Read(c.Caller.ID, p.TaskID)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"taskId": p.TaskID, "text": text}, nil
+	}
 	bot, t, err := commentedTask(c, p.TaskID)
 	if err != nil {
 		return nil, err
@@ -76,6 +84,13 @@ func postTaskComment(_ context.Context, c *Call) (any, error) {
 	}
 	if !proto.ValidLocalID(p.CommentID) || !proto.ValidTaskComment(p.Text) {
 		return nil, fail(orch.CodeInvalid, "A comment needs text, up to 8000 bytes, and a commentId of letters, digits, - and _")
+	}
+	if c.Tasks != nil && strings.HasPrefix(p.TaskID, "bt_") {
+		t, err := c.Tasks.Comment(c.Caller.ID, p.TaskID, p.CommentID, p.Text)
+		if err != nil {
+			return nil, err
+		}
+		return taskReply(t), nil
 	}
 	bot, t, err := commentedTask(c, p.TaskID)
 	if err != nil {

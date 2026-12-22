@@ -1,0 +1,15 @@
+{
+  "type": "bottask.list",
+  "id": "1",
+  "rows": [],
+  "counts": {
+    "planned": 0,
+    "working": 0,
+    "needs": 1,
+    "review": 0,
+    "approved": 0,
+    "closed": 0
+  },
+  "hosts": [],
+  "cursor": ""
+}

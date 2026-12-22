@@ -244,6 +244,9 @@ func botAsking(store *botstore.Store) func(session string) (broker.Bot, bool) {
 			return broker.Bot{}, false
 		}
 		b, err := store.Bot(run.BotID)
+		if run.Kind == botstore.KindReview {
+			b.Allow = nil // a rule such as "git push *" is for the bot's work, not for a read-only review
+		}
 		return broker.Bot{Name: b.Name, Allow: b.Allow}, err == nil
 	}
 }

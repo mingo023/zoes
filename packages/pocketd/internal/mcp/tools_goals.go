@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"pocketd/internal/bottask"
 	"pocketd/internal/orch"
+	"pocketd/internal/proto"
 )
 
 func init() { botToolLists = append(botToolLists, goalTools) }
@@ -61,6 +63,9 @@ func goalCommand(kind string) func(context.Context, *Call) (any, error) {
 		if kind != orch.CmdGoalOpen && p.GoalID == "" {
 			return nil, fail(orch.CodeInvalid, "goalId is required")
 		}
+		if kind == orch.CmdGoalUpdate && p.State == orch.GoalDone && c.Tasks != nil && c.Tasks.OfGoal(p.GoalID) != "" {
+			return nil, fail(orch.CodeConflict, "Hand the task in with bot_task_submit")
+		}
 		r, err := c.dispatch(orch.NewCommand(commandID(c, kind, p.ClientRequestID), kind, c.Caller.ID, p.GoalPayload))
 		if err != nil {
 			return nil, err
@@ -73,7 +78,24 @@ func goalCommand(kind string) func(context.Context, *Call) (any, error) {
 			}
 			id = g.ID
 		}
-		return goalView(c, id, bot)
+		view, err := goalView(c, id, bot)
+		if err == nil && kind == orch.CmdGoalOpen && c.Tasks != nil {
+			openGoalTask(c, view, bottask.NewTask{Request: p.Text, GoalID: id, RequestID: p.ClientRequestID})
+		}
+		return view, err
+	}
+}
+
+// openGoalTask opens the task a new goal is the criteria of. A goal stays one without it when its session may open
+// none, such as one already on a task.
+func openGoalTask(c *Call, view map[string]any, n bottask.NewTask) {
+	t, err := c.Tasks.Open(c.Caller.ID, n)
+	if err != nil {
+		return
+	}
+	view["task"] = t.ID
+	if t.State == proto.WorkStatePlanned {
+		view["taskNote"] = startAsked
 	}
 }
 
@@ -99,7 +121,7 @@ type goalTask struct {
 }
 
 // goalView is the goal as the bot reads it, with its tasks.
-func goalView(c *Call, id, bot string) (any, error) {
+func goalView(c *Call, id, bot string) (map[string]any, error) {
 	store := c.Host.Engine().Store()
 	// Tasks first, then the row the owner check uses: a task the next owner added exists only after the hand-off, so a
 	// bot that handed the goal on reads nothing, even on a replay.

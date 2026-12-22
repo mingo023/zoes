@@ -12,6 +12,7 @@ import (
 
 	"pocketd/internal/board"
 	"pocketd/internal/botstore"
+	"pocketd/internal/bottask"
 	"pocketd/internal/browser"
 	"pocketd/internal/orch"
 	"pocketd/internal/proto"
@@ -110,6 +111,7 @@ type Call struct {
 	Caller  proto.AgentSummary
 	Args    json.RawMessage
 	Pages   string
+	Tasks   *bottask.Tasks
 }
 
 func (c *Call) args(v any) error {
@@ -153,6 +155,8 @@ type Toolkit struct {
 	// Pages is where html_render keeps the pages it writes.
 	Pages   string
 	Browser *browser.Bridge
+	// Tasks is nil on a host that keeps no bot tasks. Set it before the toolkit serves.
+	Tasks *bottask.Tasks
 
 	mu     sync.Mutex
 	loaded map[string]map[string]bool // by terminal
@@ -247,7 +251,7 @@ func (k *Toolkit) Call(ctx context.Context, g Grant, name string, args json.RawM
 		return failure(&orch.Failure{Code: orch.CodeNotFound, Message: "Unknown tool " + name}), false
 	}
 	ctx = orch.AgentContext(ctx)
-	out, err := t.Run(ctx, &Call{Context: ctx, Host: k.Host, Grant: g, Caller: caller, Args: args, Pages: k.Pages, Browser: k.Browser})
+	out, err := t.Run(ctx, &Call{Context: ctx, Host: k.Host, Grant: g, Caller: caller, Args: args, Pages: k.Pages, Browser: k.Browser, Tasks: k.Tasks})
 	if err != nil {
 		return failure(err), false
 	}

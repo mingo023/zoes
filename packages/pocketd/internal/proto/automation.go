@@ -171,6 +171,8 @@ type Run struct {
 	Worktree string `json:"worktree,omitempty"`
 	// Quiet is a run that ended having found nothing; Summary says why.
 	Quiet bool `json:"quiet,omitempty"`
+	// BotTask is the task this firing opened, or with Why "previous" the one it was skipped for.
+	BotTask string `json:"botTask,omitempty"`
 	// TurnAfter is the bound session's timeline seq before the run's prompt went into it, zero for a run in a new
 	// session. Never sent to clients.
 	TurnAfter int64 `json:"-"`

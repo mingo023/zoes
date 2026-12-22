@@ -30,6 +30,7 @@ import (
 	"pocketd/internal/events"
 	"pocketd/internal/host"
 	"pocketd/internal/hostlink"
+	"pocketd/internal/hosts"
 	"pocketd/internal/hub"
 	"pocketd/internal/launch"
 	"pocketd/internal/locals"
@@ -214,6 +215,13 @@ type Server struct {
 	// taskFeeds are the conns watching a bot's tasks; taskNews the changes waiting to be told them.
 	taskFeeds sync.Map
 	taskNews  taskNews
+
+	// BotTasks serves the bot.tasks.v2 verbs; nil serves none. TaskHosts keeps the tasks of linked hosts' bots.
+	BotTasks  BotTasks
+	TaskHosts *hosts.TaskKeeper
+	// workFeeds are the conns watching tasks, each with the bots it watches, nil for every one; attentions is what each
+	// bot's tasks last waited for.
+	workFeeds, attentions sync.Map
 }
 
 type conn struct {
@@ -273,6 +281,8 @@ type conn struct {
 	tasksMu             sync.Mutex
 	tasksBot, tasksHost string
 	unwatchTasks        func()
+	// workOwner is the computer whose bots this link reads the tasks of.
+	workOwner string
 
 	stopAutomations func()
 	stopBoard       func()
@@ -803,6 +813,9 @@ func (c *conn) dispatch(m proto.ClientMessage) error {
 			return err
 		}
 		m.Refs = note.Refs()
+	}
+	if m.BotTask != nil {
+		return c.botTaskVerb(m)
 	}
 	if done, err := c.movePrompt(m); done {
 		return err

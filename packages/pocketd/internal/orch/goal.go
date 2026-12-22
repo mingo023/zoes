@@ -543,6 +543,19 @@ func loadGoal(q querier, id string) (*Goal, error) {
 // Goal reads the goal with this id, or nil when there is none.
 func (s *Store) Goal(id string) (*Goal, error) { return loadGoal(s.db, id) }
 
+// Goal, PutGoal and DropGoal are for the bot task a goal is beneath, which changes both in one write.
+func (tx *Tx) Goal(id string) (*Goal, error) { return loadGoal(tx, id) }
+
+func (tx *Tx) PutGoal(g Goal) error { return putGoal(tx, g) }
+
+func (tx *Tx) DropGoal(id string) error {
+	if id == "" {
+		return nil
+	}
+	_, err := tx.Exec(`DELETE FROM goals WHERE id = ?`, id)
+	return err
+}
+
 // WireGoal is g as clients show it: each criterion with its latest result.
 func WireGoal(g Goal) *proto.BotGoal {
 	w := &proto.BotGoal{ID: g.ID, Text: g.Text, Owner: g.Owner, State: g.State, Blocker: g.Blocker, NeedsYou: g.NeedsYou, Next: g.Next, Retries: g.Retries, Attempts: len(g.Attempts)}

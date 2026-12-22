@@ -72,6 +72,12 @@ type Host struct {
 	PRs func(ctx context.Context, tree string) *proto.PR
 	// ReadProof reads what Proof checks of the PR of tree's branch from GitHub.
 	ReadProof func(ctx context.Context, tree string) (github.Proof, github.Problem)
+	// ReadPRFiles are the files a pull request changes, read in a checkout of its repository.
+	ReadPRFiles func(ctx context.Context, tree string, ref proto.PRRef) ([]proto.ProofFile, error)
+	// MergePR squashes a pull request whose head is still commit.
+	MergePR func(ctx context.Context, tree string, ref proto.PRRef, commit string) error
+	// Front is what the next turn of a bot's session starts with, told once; "" for nothing.
+	Front func(session string) string
 	// CloseTerminal ends a terminal here and its processes; nil leaves terminals be.
 	CloseTerminal func(id string)
 	// Bots is the bot store, read for hand-offs; nil on a host with no bots.
@@ -305,16 +311,26 @@ func (h *Host) prompt(ctx context.Context, a *agent.Agent, p orch.TurnPayload) (
 	note, quoted := orch.NoteOf(p.Refs)
 	owner := p.Origin == "" || p.Origin == orch.OriginUser
 	carry := owner && a.Timeline.AwaitingSwitchContext()
+	front := ""
+	if !turnless(a, p.Text) {
+		front = h.front(a.ID(), p)
+	}
 	// A quote or history before a command such as /goal pause would make it a message.
-	if (quoted || carry) && !turnless(a, p.Text) {
+	if (quoted || carry || owner && front != "") && !turnless(a, p.Text) {
 		if quoted {
 			text = h.spoken(a.ID(), p.Text, note)
+		}
+		if front != "" {
+			text = front + "\n\n" + text
 		}
 		if carry {
 			text = timeline.ContextPrompt(h.switchContext(a.ID()), text)
 		}
 		a.Timeline.ExpectNote(text, timeline.Note{Text: p.Text, ReplyTo: note.ReplyTo, Files: note.Files})
 	} else if !owner {
+		if front != "" {
+			text = front + "\n\n" + text
+		}
 		from, via := h.handoffFrom(p)
 		a.Timeline.ExpectFrom(text, p.Origin, from, via)
 	} else {
@@ -360,6 +376,9 @@ func (h *Host) forward(ctx context.Context, e orch.Effect) error {
 		var p orch.TurnPayload
 		json.Unmarshal(e.Payload, &p)
 		msg = map[string]any{"type": "agent.prompt", "agentId": theirs, "text": p.Text}
+		if h.engine != nil && h.engine.Store().PromptForTicket(p.Origin, p.Refs) {
+			msg["aboutTicket"] = true
+		}
 		if note, ok := orch.NoteOf(p.Refs); ok {
 			if err := h.sendFiles(ctx, host, e.Lane, note.Files); err != nil {
 				return err
@@ -443,6 +462,10 @@ func (h *Host) launch(e orch.Effect, p orch.LaunchPayload, bot *bots.Bot) (map[s
 	}
 	switch p.Checkout {
 	case "worktree":
+		if p.Branch != "" {
+			spec.Checkout = proto.Checkout{New: &proto.NewWorktree{Branch: p.Branch, ForAgent: true}}
+			break
+		}
 		name := launch.Slug(cmp.Or(p.Title, p.Prompt))
 		if name == "" {
 			name = "task"

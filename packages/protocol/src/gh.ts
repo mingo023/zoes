@@ -19,6 +19,11 @@ export const Gate = Schema.Literal(
   "ready",
 );
 export const PrState = Schema.Literal("OPEN", "CLOSED", "MERGED");
+export const CheckRun = Schema.Struct({
+  name: Schema.String,
+  outcome: Schema.Literal("passed", "failed", "pending", "skipped"),
+  url: Schema.optional(Schema.String),
+});
 export const Checks = Schema.Struct({ passed: Schema.Int, failed: Schema.Int, pending: Schema.Int });
 export const Thread = Schema.Struct({
   id: Schema.String,
@@ -40,13 +45,7 @@ export const PR = Schema.Struct({
   base: Schema.String,
   head: Schema.String,
   checks: Checks,
-  runs: Schema.Array(
-    Schema.Struct({
-      name: Schema.String,
-      outcome: Schema.Literal("passed", "failed", "pending", "skipped"),
-      url: Schema.optional(Schema.String),
-    }),
-  ),
+  runs: Schema.Array(CheckRun),
   review: Schema.optional(Schema.Literal("APPROVED", "CHANGES_REQUESTED", "REVIEW_REQUIRED")),
   reviews: Schema.Array(Schema.Struct({ login: Schema.String, state: Schema.String })),
   requested: Schema.Array(Schema.String),

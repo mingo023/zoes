@@ -1,0 +1,69 @@
+{
+  "type": "bottask.activity",
+  "id": "5",
+  "botId": "bot-1",
+  "taskId": "bt_1",
+  "cursor": "",
+  "events": [
+    {
+      "id": "be_9",
+      "at": 1766444400000,
+      "kind": "handed_in",
+      "actor": {
+        "kind": "bot",
+        "name": "Mira"
+      },
+      "runId": "br_1",
+      "round": 2,
+      "text": "The cart now follows the buyer.",
+      "file": "",
+      "result": "",
+      "requestId": ""
+    },
+    {
+      "id": "be_8",
+      "at": 1766444390000,
+      "kind": "question",
+      "actor": {
+        "kind": "worker",
+        "name": "Fix cart"
+      },
+      "runId": "br_2",
+      "round": 2,
+      "text": "Which card?",
+      "file": "",
+      "result": "",
+      "requestId": "r1"
+    },
+    {
+      "id": "t9",
+      "at": 1766444200000,
+      "kind": "command",
+      "actor": {
+        "kind": "worker",
+        "name": "Fix cart"
+      },
+      "runId": "br_2",
+      "round": 2,
+      "text": "bun test cart",
+      "file": "",
+      "result": "4 pass",
+      "requestId": ""
+    },
+    {
+      "id": "t8",
+      "at": 1766444100000,
+      "kind": "file",
+      "actor": {
+        "kind": "worker",
+        "name": "Fix cart"
+      },
+      "runId": "br_2",
+      "round": 2,
+      "text": "Edited cart.ts",
+      "file": "src/cart.ts",
+      "result": "",
+      "requestId": ""
+    }
+  ]
+}

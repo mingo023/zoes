@@ -47,7 +47,7 @@ func (s *Service) Proof(ctx context.Context, tree string) (Proof, Problem) {
 	if p.Behind, err = strconv.Atoi(strings.TrimSpace(out)); err != nil {
 		return p, Failed
 	}
-	if out, _, err = s.gh(ctx, false, tree, filesArgv(pr.Number), "", actTimeout); err != nil {
+	if out, _, err = s.gh(ctx, false, tree, filesArgv("{owner}/{repo}", pr.Number), "", actTimeout); err != nil {
 		return p, proofProblem(err)
 	}
 	files, err := changedFiles(out)
@@ -99,8 +99,17 @@ func endsArgv(number int) []string {
 // maxFiles is the most files GitHub lists of a pull request, whatever it changes.
 const maxFiles = 3000
 
-func filesArgv(number int) []string {
-	return []string{"gh", "api", "--paginate", "repos/{owner}/{repo}/pulls/" + strconv.Itoa(number) + "/files?per_page=100"}
+func filesArgv(repo string, number int) []string {
+	return []string{"gh", "api", "--paginate", "repos/" + repo + "/pulls/" + strconv.Itoa(number) + "/files?per_page=100"}
+}
+
+// Files are the files pull request pr changes, with their patches; dir is a checkout gh runs in.
+func (s *Service) Files(ctx context.Context, dir string, pr proto.PRRef) ([]proto.ProofFile, error) {
+	out, _, err := s.gh(ctx, false, dir, filesArgv(pr.Repo, pr.Number), "", actTimeout)
+	if err != nil {
+		return nil, err
+	}
+	return changedFiles(out)
 }
 
 type changedFile = proto.ProofFile

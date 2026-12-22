@@ -1,0 +1,12 @@
+{
+  "type": "bottask.changed",
+  "botId": "bot-1",
+  "taskId": "bt_1",
+  "sections": [
+    "list",
+    "get",
+    "activity",
+    "comments",
+    "changes"
+  ]
+}

@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -26,6 +27,7 @@ type Change struct {
 	Delegations []Delegation
 	Queues      []string // sessions whose queue changed
 	Comments    []string // tasks a comment was added to
+	Requests    []string // sessions that asked something, or whose ask was settled
 }
 
 // Engine runs commands: one transaction per command, then its effects in
@@ -69,6 +71,8 @@ type Engine struct {
 	PR func(session string) proto.PRRef
 	// Diff is what session changed on its worktree's branch.
 	Diff func(session string) proto.WorkDiff
+	// Keep says session's work isn't done with though its parent closed, so it stays open.
+	Keep func(session string) bool
 }
 
 func NewEngine(s *Store, eff Effector) *Engine {
@@ -328,7 +332,12 @@ func (e *Engine) changed(d Decision) {
 			c.Queues = append(c.Queues, q.Session)
 		}
 	}
-	if len(c.Delegations) > 0 || len(c.Queues) > 0 {
+	for _, r := range d.Requests {
+		if !slices.Contains(c.Requests, r.Session) {
+			c.Requests = append(c.Requests, r.Session)
+		}
+	}
+	if len(c.Delegations) > 0 || len(c.Queues) > 0 || len(c.Requests) > 0 {
 		e.OnChange(c)
 	}
 }
@@ -429,13 +438,13 @@ func (e *Engine) apply(tx *Tx, cmd Command, d Decision) ([]Effect, []Effect, err
 }
 
 func putDelegation(tx *Tx, t Delegation) error {
-	_, err := tx.Exec(`INSERT INTO delegations (task_id, parent_id, parent_turn, child_id, title, role, agent, model, effort, brief, isolation, mode, status, work_state, summary, error, access, stepped_down, completion_wake, delivery, pending_question, client_request_id, environment_id, host_project, bot, bot_id, depth, created_at, settled_at, pr_repo, pr_number, machine_name, placed_auto, result_branch, awaits_start, additions, deletions, files, goal_id, requires_os)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	_, err := tx.Exec(`INSERT INTO delegations (task_id, parent_id, parent_turn, child_id, title, role, agent, model, effort, brief, isolation, mode, status, work_state, summary, error, access, stepped_down, completion_wake, delivery, pending_question, client_request_id, environment_id, host_project, bot, bot_id, depth, created_at, settled_at, pr_repo, pr_number, machine_name, placed_auto, result_branch, awaits_start, additions, deletions, files, goal_id, requires_os, bot_task, lost)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (task_id) DO UPDATE SET child_id = excluded.child_id, title = excluded.title, status = excluded.status, work_state = excluded.work_state, summary = excluded.summary,
 			error = excluded.error, completion_wake = excluded.completion_wake, delivery = excluded.delivery, pending_question = excluded.pending_question, settled_at = excluded.settled_at, pr_repo = excluded.pr_repo, pr_number = excluded.pr_number, access=excluded.access, environment_id=excluded.environment_id, machine_name=excluded.machine_name, placed_auto=excluded.placed_auto, result_branch=excluded.result_branch,
-			awaits_start = excluded.awaits_start, additions = excluded.additions, deletions = excluded.deletions, files = excluded.files`,
+			awaits_start = excluded.awaits_start, additions = excluded.additions, deletions = excluded.deletions, files = excluded.files, lost = excluded.lost`,
 		t.TaskID, t.ParentID, t.ParentTurn, t.ChildID, t.Title, t.Role, t.Agent, t.Model, t.Effort, t.Brief, t.Isolation, t.Mode, t.Status, t.WorkState, t.Summary, t.Error, t.Access, t.SteppedDown,
-		t.CompletionWake, t.Delivery, t.PendingQuestion, t.ClientRequestID, t.Environment, t.HostProject, t.Bot, t.BotID, t.Depth, t.CreatedAt, t.SettledAt, t.PR.Repo, t.PR.Number, t.MachineName, t.PlacedAuto, t.ResultBranch, t.AwaitsStart, t.Diff.Additions, t.Diff.Deletions, t.Diff.Files, t.Goal, t.RequiresOS)
+		t.CompletionWake, t.Delivery, t.PendingQuestion, t.ClientRequestID, t.Environment, t.HostProject, t.Bot, t.BotID, t.Depth, t.CreatedAt, t.SettledAt, t.PR.Repo, t.PR.Number, t.MachineName, t.PlacedAuto, t.ResultBranch, t.AwaitsStart, t.Diff.Additions, t.Diff.Deletions, t.Diff.Files, t.Goal, t.RequiresOS, t.BotTask, t.Lost)
 	return err
 }
 
@@ -738,7 +747,7 @@ func loadQueue(q querier, session string, liveOnly bool) ([]QueueEntry, error) {
 	return out, rows.Err()
 }
 
-const delegationCols = `task_id, parent_id, parent_turn, child_id, title, role, agent, model, effort, brief, isolation, mode, status, work_state, summary, error, access, stepped_down, completion_wake, delivery, pending_question, client_request_id, environment_id, host_project, bot, bot_id, depth, created_at, settled_at, pr_repo, pr_number, machine_name, placed_auto, result_branch, awaits_start, additions, deletions, files, goal_id, requires_os`
+const delegationCols = `task_id, parent_id, parent_turn, child_id, title, role, agent, model, effort, brief, isolation, mode, status, work_state, summary, error, access, stepped_down, completion_wake, delivery, pending_question, client_request_id, environment_id, host_project, bot, bot_id, depth, created_at, settled_at, pr_repo, pr_number, machine_name, placed_auto, result_branch, awaits_start, additions, deletions, files, goal_id, requires_os, bot_task, lost`
 
 func loadDelegations(q querier, where string, args ...any) ([]Delegation, error) {
 	rows, err := q.Query(`SELECT `+delegationCols+` FROM delegations WHERE `+where, args...)
@@ -750,7 +759,7 @@ func loadDelegations(q querier, where string, args ...any) ([]Delegation, error)
 	for rows.Next() {
 		var t Delegation
 		if err := rows.Scan(&t.TaskID, &t.ParentID, &t.ParentTurn, &t.ChildID, &t.Title, &t.Role, &t.Agent, &t.Model, &t.Effort, &t.Brief, &t.Isolation, &t.Mode, &t.Status, &t.WorkState, &t.Summary,
-			&t.Error, &t.Access, &t.SteppedDown, &t.CompletionWake, &t.Delivery, &t.PendingQuestion, &t.ClientRequestID, &t.Environment, &t.HostProject, &t.Bot, &t.BotID, &t.Depth, &t.CreatedAt, &t.SettledAt, &t.PR.Repo, &t.PR.Number, &t.MachineName, &t.PlacedAuto, &t.ResultBranch, &t.AwaitsStart, &t.Diff.Additions, &t.Diff.Deletions, &t.Diff.Files, &t.Goal, &t.RequiresOS); err != nil {
+			&t.Error, &t.Access, &t.SteppedDown, &t.CompletionWake, &t.Delivery, &t.PendingQuestion, &t.ClientRequestID, &t.Environment, &t.HostProject, &t.Bot, &t.BotID, &t.Depth, &t.CreatedAt, &t.SettledAt, &t.PR.Repo, &t.PR.Number, &t.MachineName, &t.PlacedAuto, &t.ResultBranch, &t.AwaitsStart, &t.Diff.Additions, &t.Diff.Deletions, &t.Diff.Files, &t.Goal, &t.RequiresOS, &t.BotTask, &t.Lost); err != nil {
 			return nil, err
 		}
 		out = append(out, t)

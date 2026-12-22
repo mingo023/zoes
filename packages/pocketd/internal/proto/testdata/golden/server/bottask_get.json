@@ -1,0 +1,259 @@
+{
+  "type": "bottask.get",
+  "id": "2",
+  "botId": "bot-1",
+  "taskId": "bt_1",
+  "row": {
+    "botId": "bot-1",
+    "taskId": "bt_1",
+    "title": "Keep the cart after sign-in",
+    "state": "review",
+    "reason": "",
+    "reasonText": "",
+    "reasonBranch": "",
+    "stateAt": 1766444400000,
+    "createdAt": 1766440800000,
+    "origin": "owner",
+    "originName": "",
+    "project": "p-1",
+    "projectName": "store",
+    "round": 2,
+    "preview": "The cart now follows the buyer across sign-in.",
+    "changedSince": false,
+    "quiet": false,
+    "host": "",
+    "copy": false
+  },
+  "request": {
+    "text": "Keep the cart after sign-in",
+    "criteria": [
+      {
+        "id": "c1",
+        "text": "Guest items survive sign-in"
+      },
+      {
+        "id": "c2",
+        "text": "No new requests"
+      }
+    ],
+    "files": [
+      {
+        "fileId": "f1",
+        "name": "flow.png",
+        "path": "/Users/me/.pocket/bot-files/bot-1/f1"
+      }
+    ]
+  },
+  "revision": "9f2c",
+  "runsRevision": "41d0",
+  "rounds": [
+    {
+      "round": 1,
+      "handinId": "bh_1",
+      "at": 1766442000000,
+      "by": "Mira"
+    },
+    {
+      "round": 2,
+      "handinId": "bh_2",
+      "at": 1766444400000,
+      "by": "Mira"
+    }
+  ],
+  "handin": {
+    "id": "bh_2",
+    "round": 2,
+    "at": 1766444400000,
+    "by": "Mira",
+    "summary": "The cart now follows the buyer.",
+    "decisions": [
+      "Kept guest orders for 30 days"
+    ],
+    "open": [
+      "Safari wasn't tested"
+    ],
+    "claimedPr": true,
+    "checks": [
+      {
+        "criterion": "c1",
+        "text": "Guest items survive sign-in",
+        "status": "passed",
+        "how": "bun test cart",
+        "command": "bun test cart",
+        "commit": "a1b2c3d",
+        "outdated": true,
+        "source": "seen",
+        "runId": "br_2",
+        "itemId": "t9"
+      },
+      {
+        "criterion": "c2",
+        "text": "No new requests",
+        "status": "unchecked",
+        "source": ""
+      }
+    ]
+  },
+  "proof": [
+    {
+      "id": "bp_1",
+      "round": 2,
+      "kind": "image",
+      "caption": "Cart after sign-in",
+      "name": "cart.png",
+      "size": 48211,
+      "fileId": "f7",
+      "by": "Fix cart",
+      "at": 1766444300000
+    },
+    {
+      "id": "bp_2",
+      "round": 2,
+      "kind": "output",
+      "caption": "",
+      "command": "bun test cart",
+      "output": "4 pass",
+      "by": "Fix cart",
+      "at": 1766444310000
+    },
+    {
+      "id": "bp_3",
+      "round": 2,
+      "kind": "link",
+      "caption": "Preview",
+      "url": "https://example.test",
+      "by": "Mira",
+      "at": 1766444320000
+    },
+    {
+      "id": "bp_4",
+      "round": 2,
+      "kind": "file",
+      "caption": "Trace",
+      "name": "trace.json",
+      "size": 1024,
+      "fileId": "f8",
+      "by": "Fix cart",
+      "at": 1766444330000
+    }
+  ],
+  "asks": [
+    {
+      "requestId": "r1",
+      "agentId": "a7",
+      "actor": "Fix cart",
+      "kind": "question",
+      "at": 1766444390000
+    }
+  ],
+  "runs": [
+    {
+      "id": "br_2",
+      "kind": "worker",
+      "actor": "",
+      "name": "Fix cart",
+      "agent": "claude",
+      "state": "done",
+      "round": 2,
+      "sessionId": "a7",
+      "sessionOpen": true,
+      "tree": "/w/fix-cart",
+      "treeOpen": true,
+      "branch": "fix/cart",
+      "workerId": "task9",
+      "startedAt": 1766442100000,
+      "endedAt": 1766444200000,
+      "workedMs": 310000,
+      "usage": {
+        "inputTokens": 1200,
+        "outputTokens": 800
+      },
+      "report": "Done.",
+      "error": "",
+      "continued": false,
+      "logGone": false
+    },
+    {
+      "id": "br_3",
+      "kind": "review",
+      "actor": "",
+      "name": "Second opinion",
+      "agent": "codex",
+      "state": "failed",
+      "round": 2,
+      "sessionId": "",
+      "sessionOpen": false,
+      "tree": "",
+      "treeOpen": false,
+      "branch": "",
+      "workerId": "",
+      "startedAt": 1766444410000,
+      "endedAt": 0,
+      "workedMs": 0,
+      "report": "",
+      "error": "codex isn't signed in",
+      "continued": true,
+      "logGone": true
+    }
+  ],
+  "totals": {
+    "workedMs": 620000,
+    "usage": {
+      "inputTokens": 2400,
+      "outputTokens": 1600,
+      "cacheReadTokens": 300
+    },
+    "reported": 2,
+    "runs": 3
+  },
+  "findings": [
+    {
+      "id": "bf_1",
+      "runId": "br_3",
+      "agent": "codex",
+      "branchId": "bb_1",
+      "path": "src/cart.ts",
+      "line": 42,
+      "side": "new",
+      "text": "This drops the coupon.",
+      "outdated": false
+    }
+  ],
+  "memory": [
+    {
+      "id": "d1",
+      "quote": "Always keep guest carts",
+      "text": "Guest carts are kept for 30 days",
+      "project": "store"
+    }
+  ],
+  "latest": {
+    "text": "Ran bun test cart",
+    "at": 1766444200000
+  },
+  "lastReply": "",
+  "skipped": 1,
+  "decision": {
+    "kind": "sendback",
+    "round": 1,
+    "at": 1766442050000
+  },
+  "commentCount": 3,
+  "unmerged": 2,
+  "unmergedBranches": [
+    {
+      "branch": "fix/cart",
+      "unmerged": 2
+    }
+  ],
+  "actions": [
+    "approve",
+    "sendback",
+    "comment",
+    "close",
+    "review",
+    "merge"
+  ],
+  "copy": false,
+  "updatedAt": 1766444400000
+}

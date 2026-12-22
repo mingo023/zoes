@@ -626,6 +626,42 @@ func TestAHandOffToAHomeOnALinkedHostIsSettledByItsTurnThere(t *testing.T) {
 	}
 }
 
+// A linked host's timeline is copied after its turns are told: the result of the turn before can come with the hand-off's
+// turn under way, and the answer after both.
+func TestAHandOffOnALinkedHostIsSettledThoughItsAnswerIsCopiedLate(t *testing.T) {
+	const home = "devbox/home-qa"
+	e, s, f, k := homeEngine(t)
+	putSession(t, s, Session{ID: home, Agent: "claude", Access: "full", Status: "done", Project: "/r", Cwd: "/r"})
+	f.result = func(e Effect) (map[string]any, error) {
+		if e.Kind == EffHandoff {
+			return map[string]any{"childId": home}, nil
+		}
+		return nil, nil
+	}
+	if _, err := e.Dispatch(NewCommand("d1", CmdDelegate, "p", DelegatePayload{Agent: "claude", Brief: "Test the login form", Bot: "QA"})); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, func() bool { return len(turnStarts(f, home)) == 1 })
+	k.Summary(proto.AgentSummary{ID: home, Provider: "claude", Status: "working"})
+	k.Item(home, 1, proto.Item{ID: "i1", Seq: 1, Kind: "result", OK: true})
+	k.Summary(proto.AgentSummary{ID: home, Provider: "claude", Status: "done"})
+	k.Flush()
+	time.Sleep(300 * time.Millisecond)
+	k.Item(home, 1, proto.Item{ID: "i2", Seq: 2, Kind: "user", Text: turnStarts(f, home)[0].Text})
+	k.Item(home, 1, proto.Item{ID: "i3", Seq: 3, Kind: "assistant", Text: "Login form passes"})
+	k.Item(home, 1, proto.Item{ID: "i4", Seq: 4, Kind: "result", OK: true})
+	k.Flush()
+	var got Delegation
+	waitFor(t, func() bool {
+		ts, _ := s.Delegations(`child_id = ?`, home)
+		got = ts[0]
+		return got.Terminal()
+	})
+	if got.Status != TaskCompleted || got.Summary != "Login form passes" {
+		t.Fatalf("settled %s with %q", got.Status, got.Summary)
+	}
+}
+
 // A hand-off the Home chat hands on records one more hand-off of depth; the engine finds the depth from the turn.
 func TestAHandOffFromAHandOffsTurnRecordsTheNextDepth(t *testing.T) {
 	e, s, f, k := homeEngine(t)

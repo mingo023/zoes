@@ -23,8 +23,8 @@ func toolReply(p *Phone, home, call string) string {
 	return strings.TrimPrefix(text, "echo: ")
 }
 
-// A bot opens a goal, runs a worker on it, can't call it done while its criterion is unchecked and sends the failure back
-// to the worker once; a restart keeps the goal and its attempt, and the owner closes it.
+// A bot opens a goal, runs a worker on it, can't call it done itself as it is a task's, and sends the failure back to
+// the worker once; a restart keeps the goal and its attempt, and the owner closes it.
 func TestABotFollowsOneGoalThroughAWorkerARetryAndARestart(t *testing.T) {
 	h := Start(t, launchReady(""))
 	phone := h.Owner(proto.CapBotsV2, proto.CapOrchestrator)
@@ -54,8 +54,8 @@ func TestABotFollowsOneGoalThroughAWorkerARetryAndARestart(t *testing.T) {
 	if fix.Goal == nil || fix.Goal.ID != goal || fix.Goal.Criteria[0].Status != "unchecked" {
 		t.Fatalf("the worker's goal: %+v", fix.Goal)
 	}
-	if got := toolReply(phone, home, `goal_update {"goalId":"`+goal+`","state":"done"}`); !strings.Contains(got, "don't hold yet") {
-		t.Fatalf("done with its criterion unchecked: %s", got)
+	if got := toolReply(phone, home, `goal_update {"goalId":"`+goal+`","state":"done"}`); !strings.Contains(got, "bot_task_submit") {
+		t.Fatalf("done on a task's goal: %s", got)
 	}
 	toolReply(phone, home, `goal_check {"goalId":"`+goal+`","criterion":"c1","taskId":"`+fix.TaskID+`","check":{"status":"failed","how":"Tab through the table","evidence":"focus skips the last row","revision":"abc123"}}`)
 	h.eventually("the failed check on the card", func() bool {

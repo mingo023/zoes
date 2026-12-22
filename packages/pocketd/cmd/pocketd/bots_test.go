@@ -11,6 +11,7 @@ import (
 	"pocketd/internal/github"
 	"pocketd/internal/peer"
 	"pocketd/internal/proto"
+	"pocketd/internal/statedb"
 )
 
 func parseBotsGitHubAppArgs(args ...string) (botsGitHubApp, error) {
@@ -123,6 +124,31 @@ func TestAWorkersResultNamesOnlyAPullRequestGhConfirmedOpen(t *testing.T) {
 	} {
 		if got != (proto.PRRef{}) {
 			t.Errorf("%s: %+v", name, got)
+		}
+	}
+}
+
+func TestTheBotsCommandsWithoutAskingAreNotItsReviews(t *testing.T) {
+	db, err := statedb.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	s := botstore.Open(db, t.TempDir(), func(string) error { return nil })
+	b, err := s.CreateBot(botstore.Bot{Name: "Builder", Access: "full", Allow: []string{"git push *"}}, []byte("soul"), nil, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for kind, rules := range map[string]int{botstore.KindTask: 1, botstore.KindReview: 0} {
+		r, err := s.NewRun(botstore.RunSpec{BotID: b.ID, Kind: kind, Automation: "br_1", Approver: botstore.Owner}, "sid-"+kind, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := s.Bind(r.ID, "t-"+kind, "agent-"+kind); err != nil {
+			t.Fatal(err)
+		}
+		if got, ok := botAsking(s)("agent-" + kind); !ok || got.Name != "Builder" || len(got.Allow) != rules {
+			t.Errorf("a %s run asks as %+v, %v", kind, got, ok)
 		}
 	}
 }

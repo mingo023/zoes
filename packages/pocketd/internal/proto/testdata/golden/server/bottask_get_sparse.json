@@ -1,0 +1,50 @@
+{
+  "type": "bottask.get",
+  "id": "2",
+  "botId": "bot-1",
+  "taskId": "bt_6",
+  "row": {
+    "botId": "bot-1",
+    "taskId": "bt_6",
+    "title": "Write the release notes",
+    "state": "needs",
+    "reason": "not_handed_in",
+    "reasonText": "",
+    "reasonBranch": "",
+    "stateAt": 2,
+    "createdAt": 1,
+    "origin": "owner",
+    "originName": "",
+    "project": "",
+    "projectName": "",
+    "round": 1,
+    "preview": "",
+    "changedSince": false,
+    "quiet": false,
+    "host": "studio",
+    "copy": true
+  },
+  "request": {
+    "text": "Write the release notes",
+    "criteria": [],
+    "files": []
+  },
+  "revision": "0a1b",
+  "runsRevision": "77cc",
+  "rounds": [],
+  "proof": [],
+  "runs": [],
+  "totals": {
+    "workedMs": 0,
+    "reported": 0,
+    "runs": 0
+  },
+  "lastReply": "I looked through the commits and will write them tomorrow.",
+  "skipped": 0,
+  "commentCount": 0,
+  "unmerged": 0,
+  "unmergedBranches": [],
+  "actions": [],
+  "copy": true,
+  "updatedAt": 2
+}

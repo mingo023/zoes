@@ -98,6 +98,23 @@ export const GitClient = [
   }),
 ] as const;
 
+/** The answer to git.diff. */
+export const GitDiffBody = Schema.Struct({
+  type: Schema.Literal("git.diff"),
+  id: Schema.String,
+  tree: Schema.String,
+  path: Schema.String,
+  oldPath: Schema.optional(Schema.String),
+  language: Schema.String,
+  added: Schema.Int,
+  removed: Schema.Int,
+  binary: Schema.optional(Schema.Boolean),
+  tooLarge: Schema.optional(Schema.Boolean),
+  image: Schema.optional(Schema.Boolean),
+  lines: Schema.Array(DiffRow),
+  truncated: Schema.optional(Schema.Struct({ shown: Schema.Int, total: Schema.Int })),
+});
+
 export const GitServer = [
   Schema.Struct({
     type: Schema.Literal("git.status"),
@@ -127,21 +144,7 @@ export const GitServer = [
   }),
   Schema.Struct({ type: Schema.Literal("git.changed"), tree: Schema.String, rev: Schema.String }),
   Schema.Struct({ type: Schema.Literal("gh.changed"), tree: Schema.String }),
-  Schema.Struct({
-    type: Schema.Literal("git.diff"),
-    id: Schema.String,
-    tree: Schema.String,
-    path: Schema.String,
-    oldPath: Schema.optional(Schema.String),
-    language: Schema.String,
-    added: Schema.Int,
-    removed: Schema.Int,
-    binary: Schema.optional(Schema.Boolean),
-    tooLarge: Schema.optional(Schema.Boolean),
-    image: Schema.optional(Schema.Boolean),
-    lines: Schema.Array(DiffRow),
-    truncated: Schema.optional(Schema.Struct({ shown: Schema.Int, total: Schema.Int })),
-  }),
+  GitDiffBody,
   Schema.Struct({
     type: Schema.Literal("git.log"),
     id: Schema.String,

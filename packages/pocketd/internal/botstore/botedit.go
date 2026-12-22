@@ -20,7 +20,7 @@ type BotPatch struct {
 	Name, Project, Model, Effort, Access, GitHubIdentity, Avatar, CodeWork, Agent, RunsOn, NewWork, Job *string
 	Tools, DisallowedTools, Askers, QuietTicketChanges, Workers, Projects, KeepTo, Allow                *[]string
 	Paused, TicketOnlyFound, Tickets, Pinned, Reviews                                                   *bool
-	OpenAtOnce                                                                                          *int
+	OpenAtOnce, TasksAtOnce                                                                             *int
 	BotWakes                                                                                            *[]BotWake
 }
 
@@ -114,10 +114,10 @@ func (s *Store) UpdateBot(id string, p BotPatch) (Bot, error) {
 			soul = []byte(WithJob(string(cur), *p.Job))
 		}
 		if err := s.inTx(func(tx *sql.Tx) error {
-			if err := updateOne(tx, `UPDATE bots SET name = ?, project_id = ?, model = ?, effort = ?, tools = ?, disallowed_tools = ?, access = ?, github_identity = ?, askers = ?, avatar = ?, paused = ?, code_work = ?, open_at_once = ?, ticket_quiet = ?, ticket_only_found = ?, tickets = ?, bot_wakes = ?, agent = ?, workers = ?, runs_on = ?, remote_home = ?, pinned_at = ?, new_work = ?, keep_to = ?, reviews = ? WHERE id = ?`,
+			if err := updateOne(tx, `UPDATE bots SET name = ?, project_id = ?, model = ?, effort = ?, tools = ?, disallowed_tools = ?, access = ?, github_identity = ?, askers = ?, avatar = ?, paused = ?, queue_held = ?, code_work = ?, open_at_once = ?, ticket_quiet = ?, ticket_only_found = ?, tickets = ?, bot_wakes = ?, agent = ?, workers = ?, runs_on = ?, remote_home = ?, pinned_at = ?, new_work = ?, keep_to = ?, reviews = ?, tasks_at_once = ? WHERE id = ?`,
 				b.Name, null(b.Project), null(b.Model), b.Effort, nullList(b.Tools), jsonList(b.DisallowedTools), b.Access,
-				null(b.GitHubIdentity), jsonList(b.Askers), b.Avatar, b.Paused, b.CodeWork, b.OpenAtOnce, jsonList(b.QuietTicketChanges), b.TicketOnlyFound, b.Tickets, jsonBotWakes(b.BotWakes), b.Agent, nullList(b.Workers), b.RunsOn, b.RemoteHome,
-				nullTime(b.PinnedAt), b.NewWork, jsonList(b.KeepTo), b.Reviews, b.ID); err != nil {
+				null(b.GitHubIdentity), jsonList(b.Askers), b.Avatar, b.Paused, b.QueueHeld, b.CodeWork, b.OpenAtOnce, jsonList(b.QuietTicketChanges), b.TicketOnlyFound, b.Tickets, jsonBotWakes(b.BotWakes), b.Agent, nullList(b.Workers), b.RunsOn, b.RemoteHome,
+				nullTime(b.PinnedAt), b.NewWork, jsonList(b.KeepTo), b.Reviews, b.TasksAtOnce, b.ID); err != nil {
 				return err
 			}
 			if p.Projects != nil || p.Project != nil {
@@ -127,7 +127,7 @@ func (s *Store) UpdateBot(id string, p BotPatch) (Bot, error) {
 			}
 			// A Home chat lives for many turns, so the owner's new access reaches it now, not at the next chat.
 			if p.Access != nil {
-				if _, err := tx.Exec(`UPDATE bot_runs SET effective_mode = ? WHERE bot_id = ? AND kind = ? AND parent_run = ''`, b.Access, b.ID, KindChat); err != nil {
+				if _, err := tx.Exec(`UPDATE bot_runs SET effective_mode = ? WHERE bot_id = ? AND kind IN (?, ?) AND parent_run = ''`, b.Access, b.ID, KindChat, KindTask); err != nil {
 					return err
 				}
 			}
@@ -188,7 +188,11 @@ func patched(b Bot, p BotPatch, now int64) (Bot, error) {
 	if b.RunsOn != old.RunsOn {
 		b.RemoteHome = ""
 	}
-	if p.Paused != nil {
+	switch {
+	case p.Paused == nil:
+	case b.Host != "":
+		b.QueueHeld = *p.Paused
+	default:
 		b.Paused = *p.Paused
 	}
 	if p.Reviews != nil {
@@ -196,6 +200,9 @@ func patched(b Bot, p BotPatch, now int64) (Bot, error) {
 	}
 	if p.OpenAtOnce != nil {
 		b.OpenAtOnce = *p.OpenAtOnce
+	}
+	if p.TasksAtOnce != nil {
+		b.TasksAtOnce = *p.TasksAtOnce
 	}
 	if p.TicketOnlyFound != nil {
 		b.TicketOnlyFound = *p.TicketOnlyFound
@@ -214,6 +221,9 @@ func patched(b Bot, p BotPatch, now int64) (Bot, error) {
 // botstore, so botstore can't import proto.
 const MaxOpenAtOnce = 12
 
+// MaxTasksAtOnce bounds how many tasks of its queue a bot works on at once; it repeats proto.MaxTasksAtOnce.
+const MaxTasksAtOnce = 20
+
 // checkBot refuses a bot no row may hold: no name, an access a bot can't have, an unknown GitHub identity or code
 // work setting, an open-ticket cap out of range.
 func checkBot(b Bot) error {
@@ -222,6 +232,9 @@ func checkBot(b Bot) error {
 	}
 	if b.OpenAtOnce < 1 || b.OpenAtOnce > MaxOpenAtOnce {
 		return fmt.Errorf("a bot keeps 1 to %d tickets open, not %d", MaxOpenAtOnce, b.OpenAtOnce)
+	}
+	if b.TasksAtOnce < 1 || b.TasksAtOnce > MaxTasksAtOnce {
+		return fmt.Errorf("a bot works on 1 to %d tasks at once, not %d", MaxTasksAtOnce, b.TasksAtOnce)
 	}
 	for _, w := range b.QuietTicketChanges {
 		if !slices.Contains(TicketWakeKinds, w) {

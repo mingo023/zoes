@@ -1,9 +1,11 @@
 package claude
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
+	"io"
 	"maps"
 	"os"
 	"path/filepath"
@@ -51,6 +53,7 @@ type Subagents struct {
 	calls   map[string]string             // transcript → the call that spawned it, once its meta file says
 	spawned map[string]bool               // calls Spawned took; true once it read their transcripts
 	read    map[string]int64              // transcript → how far Spawned read it
+	priced  map[string]int64              // transcript → how far Written read it
 	runs    map[string]string             // Workflow call → the run it launched
 	order   []string                      // Workflow calls, in the order they launched
 	claims  map[string]string             // workflow agent → the call that shows it under its own id; others show "<agent>@<call>"
@@ -69,6 +72,7 @@ func NewSubagents(path string) *Subagents {
 		calls:   map[string]string{},
 		spawned: map[string]bool{},
 		read:    map[string]int64{},
+		priced:  map[string]int64{},
 		runs:    map[string]string{},
 		claims:  map[string]string{},
 		owner:   map[string]string{},
@@ -174,6 +178,33 @@ func (s *Subagents) Restored(shown []proto.Item, fn func([]timeline.Event)) {
 	for _, call := range calls {
 		unseen := timeline.Unseen(under[call])
 		s.Spawned(call, func(events []timeline.Event) { fn(unseen(events)) })
+	}
+}
+
+// Written passes fn each line the sub-agents wrote by until that no earlier call passed, for Turns.Others: a
+// transcript read again counts each under the same turn. Only one goroutine calls it.
+func (s *Subagents) Written(until time.Time, fn func(Line)) {
+	for _, name := range s.transcripts() {
+		f, err := os.Open(name)
+		if err != nil {
+			continue
+		}
+		if _, err := f.Seek(s.priced[name], io.SeekStart); err == nil {
+			r := bufio.NewReader(f)
+			for {
+				raw, err := r.ReadBytes('\n')
+				if err != nil {
+					break
+				}
+				p := Parse(raw)
+				if at, _ := time.Parse(time.RFC3339Nano, p.l.Timestamp); at.After(until) {
+					break
+				}
+				s.priced[name] += int64(len(raw))
+				fn(p)
+			}
+		}
+		f.Close()
 	}
 }
 

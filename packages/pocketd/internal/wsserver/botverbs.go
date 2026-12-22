@@ -2,6 +2,7 @@ package wsserver
 
 import (
 	"cmp"
+	"context"
 	"errors"
 	"fmt"
 	"log"
@@ -126,6 +127,14 @@ func (s *Server) createBot(m proto.ClientMessage) (botstore.Bot, error) {
 	if err != nil {
 		return botstore.Bot{}, err
 	}
+	var from starter
+	if m.Starter != "" {
+		var ok bool
+		if from, ok = starterNamed(m.Starter); !ok {
+			return botstore.Bot{}, fmt.Errorf("there's no starter %q", m.Starter)
+		}
+		m.Job = cmp.Or(m.Job, from.Purpose)
+	}
 	// A bot made from an automation on another harness runs on it, unless m names one.
 	if m.BotAgent == "" && auto.ID != "" && auto.Provider != providers.Claude.ID {
 		m.BotAgent = auto.Provider
@@ -159,14 +168,39 @@ func (s *Server) createBot(m proto.ClientMessage) (botstore.Bot, error) {
 		}
 	}
 	made, err := s.Bots.CreateBot(b, soul, skills, time.Now().UnixMilli())
-	if err != nil || auto.ID == "" {
+	if err != nil {
 		return made, err
+	}
+	if auto.ID == "" {
+		if err := s.addStarterSchedule(made, from); err != nil {
+			return botstore.Bot{}, errors.Join(err, s.deleteBot(made.ID))
+		}
+		return made, nil
 	}
 	// The owner turning it into a bot approves the bot's runs, as turning a wake on would.
 	if err := s.Automations.AttachBot(auto.ID, made.ID, botstore.Owner, s.Scheduler.Now()); err != nil {
 		return botstore.Bot{}, errors.Join(err, s.deleteBot(made.ID))
 	}
 	return made, nil
+}
+
+// addStarterSchedule saves the schedule from brings as made's, switched off: nothing runs until the owner turns it on.
+// A run is in a project, so a bot of none gets the first listed, and with none listed the schedule waits for one.
+func (s *Server) addStarterSchedule(made botstore.Bot, from starter) error {
+	if from.every == nil || s.Automations == nil || s.Scheduler == nil || s.Registry == nil {
+		return nil
+	}
+	f := s.Registry.Load()
+	i := slices.IndexFunc(f.Projects, func(p string) bool { return made.Project == "" || f.Repos[p].ID == made.Project })
+	if i < 0 {
+		if err := s.Bots.SetStarter(made.ID, from.Key); err != nil {
+			return err
+		}
+		s.Automations.Touch()
+		return nil
+	}
+	_, err := s.Automations.Save(proto.Automation{Name: from.Name, Prompt: from.Purpose, Provider: made.Harness(), Folder: f.Projects[i], Schedule: *from.every, BotID: made.ID}, s.Scheduler.Now())
+	return err
 }
 
 // deleteWakes deletes the automations that are wakes of bot id, which go with the bot.
@@ -183,6 +217,7 @@ func (s *Server) deleteWakes(id string) error {
 			return err
 		}
 	}
+	s.Automations.Touch()
 	return nil
 }
 
@@ -252,7 +287,7 @@ func (s *Server) updateBot(m proto.ClientMessage) error {
 	}
 	patch := botstore.BotPatch{Name: p.Name, Model: p.Model, Effort: p.Effort, Access: p.Access, Agent: p.Agent, Workers: p.Workers,
 		GitHubIdentity: p.GitHubIdentity, Avatar: p.Avatar, Tools: p.Tools, DisallowedTools: p.DisallowedTools,
-		Askers: p.Askers, Paused: p.Paused, CodeWork: p.CodeWork, OpenAtOnce: p.OpenAtOnce, QuietTicketChanges: p.TicketQuiet, TicketOnlyFound: p.TicketOnlyFound, Tickets: p.Tickets, BotWakes: storeBotWakes(p.BotWakes),
+		Askers: p.Askers, Paused: p.Paused, CodeWork: p.CodeWork, OpenAtOnce: p.OpenAtOnce, TasksAtOnce: p.TasksAtOnce, QuietTicketChanges: p.TicketQuiet, TicketOnlyFound: p.TicketOnlyFound, Tickets: p.Tickets, BotWakes: storeBotWakes(p.BotWakes),
 		Pinned: p.Pinned, Job: p.Job, NewWork: p.NewWork, KeepTo: p.Folders, Allow: p.Allow, Reviews: p.Reviews}
 	if p.Projects != nil {
 		ids, err := s.projectIDs(*p.Projects)
@@ -293,6 +328,12 @@ func (s *Server) updateBot(m proto.ClientMessage) error {
 	}
 	if waking && s.Wake != nil {
 		go s.Wake(b.ID)
+	}
+	if s.BotTasks != nil && (p.Paused != nil || p.TasksAtOnce != nil) {
+		s.BotTasks.BotChanged(b.ID)
+	}
+	if p.Host != nil && b.RunsOn != old.RunsOn {
+		go s.moveWork(context.Background(), b.ID, old.RunsOn)
 	}
 	if p.Access != nil && b.RunsOn == "" {
 		s.switchHomeAccess(b)
@@ -474,6 +515,12 @@ func (s *Server) deleteBot(id string) error {
 	cs, err := s.Bots.Connectors(id)
 	if err != nil {
 		return err
+	}
+	// Its tasks' runs are stopped while the bot is still there to stop them for.
+	if s.BotTasks != nil {
+		if err := s.BotTasks.DropBot(context.Background(), id); err != nil {
+			return err
+		}
 	}
 	if err := s.Bots.DeleteBot(id); err != nil {
 		return err

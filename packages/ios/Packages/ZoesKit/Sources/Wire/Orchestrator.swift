@@ -58,6 +58,8 @@ public struct Delegation: Codable, Hashable, Sendable, Identifiable {
     public var ask: WorkAsk?
     /// The request the task works toward, shared by every task of it.
     public var goal: BotGoal?
+    /// The bot task this worker is part of.
+    public var botTask: String?
 
     public var id: String { taskId }
 

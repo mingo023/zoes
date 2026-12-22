@@ -41,7 +41,7 @@ func homeBot(c *Call) (*botstore.Store, string, error) {
 	if err != nil {
 		return nil, "", err
 	}
-	if run := c.Host.Engine().Bots(c.Caller.ID, "").Caller; run.Kind != botstore.KindChat {
+	if run := c.Host.Engine().Bots(c.Caller.ID, "").Caller; run.Kind != botstore.KindChat && run.Kind != botstore.KindTask {
 		return nil, "", fail(orch.CodeForbidden, "Call this from your Home chat; say what you need in your reply instead")
 	}
 	return s, bot, nil

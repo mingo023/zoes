@@ -72,6 +72,9 @@ func (s *Server) openShipped(w launch.Who, key string, sh botstore.Shipment, fro
 	if err := s.Bots.Receive(sh, from, projectNamed(f, sh.Project)); err != nil {
 		return "", err
 	}
+	if s.BotTasks != nil {
+		s.BotTasks.BotChanged(id)
+	}
 	s.Lent.Lend(prefix, secrets)
 	home, err := s.Launch.Home(id, group, func(spec proto.LaunchSpec) launch.Result { return s.run(w, key, spec) })
 	if err != nil {

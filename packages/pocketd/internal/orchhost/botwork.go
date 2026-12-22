@@ -41,7 +41,7 @@ func (h *Host) RecordAsk(req proto.PermissionRequest, answer string) {
 			return
 		}
 		run, err := h.Bots.RunOfAgent(session)
-		if err != nil || run.Kind != botstore.KindWorker {
+		if err != nil || !slices.Contains([]string{botstore.KindWorker, botstore.KindTask, botstore.KindReview}, run.Kind) {
 			return
 		}
 	}
@@ -94,7 +94,7 @@ func (h *Host) AskStarts() {
 			continue
 		}
 		// Workers launch only from a running chat, so Start could never start this one.
-		if _, err := h.engine.Dispatch(orch.NewCommand("", orch.CmdDelegateSettle, t.ParentID, orch.TaskPayload{TaskID: t.TaskID, Status: orch.TaskCancelled, Error: "The bot's chat ended before this was started"})); err != nil {
+		if _, err := h.engine.Dispatch(orch.NewCommand("", orch.CmdDelegateSettle, t.ParentID, orch.TaskPayload{TaskID: t.TaskID, Status: orch.TaskCancelled, Error: "The bot's chat ended before this was started", Lost: true})); err != nil {
 			log.Printf("orchhost: held worker %s: %v", t.TaskID, err)
 		}
 	}
@@ -299,21 +299,29 @@ func (h *Host) Proof(ctx context.Context, botID, id string) (proto.BotProof, err
 	if err != nil {
 		return proto.BotProof{}, err
 	}
-	if s == nil || s.Cwd == "" || h.ReadProof == nil {
+	if s == nil || s.Cwd == "" {
 		return proto.BotProof{Problem: string(github.NoPR)}, nil
 	}
 	if t.PR.Number != 0 && h.engine.Store().MergedPR(t.ParentID, t.PR) {
 		return proto.BotProof{PR: &proto.ProofPR{PRRef: t.PR}, Merged: true}, nil
 	}
-	read, problem := h.ReadProof(ctx, s.Cwd)
-	p := proto.BotProof{Tree: s.Cwd, Problem: string(problem), Behind: read.Behind}
+	return h.prove(ctx, b, s.Cwd, s.Branch, t.PR)
+}
+
+// prove is what to check before merging the pull request of branch, checked out at tree. It must be known when that isn't zero.
+func (h *Host) prove(ctx context.Context, b botstore.Bot, tree, branch string, known proto.PRRef) (proto.BotProof, error) {
+	if h.ReadProof == nil {
+		return proto.BotProof{Problem: string(github.NoPR)}, nil
+	}
+	read, problem := h.ReadProof(ctx, tree)
+	p := proto.BotProof{Tree: tree, Problem: string(problem), Behind: read.Behind}
 	if pr := read.PR; pr != nil {
-		p.PR = &proto.ProofPR{PRRef: github.Ref(pr.URL, pr.Number), Title: pr.Title, URL: pr.URL, Base: pr.Base, Head: s.Branch}
+		p.PR = &proto.ProofPR{PRRef: github.Ref(pr.URL, pr.Number), Title: pr.Title, URL: pr.URL, Base: pr.Base, Head: branch}
 	}
 	if problem != "" {
 		return p, nil
 	}
-	if p.PR == nil || t.PR.Number != 0 && t.PR != p.PR.PRRef {
+	if p.PR == nil || known.Number != 0 && known != p.PR.PRRef {
 		return proto.BotProof{Problem: string(github.NoPR)}, nil
 	}
 	p.Commit, p.Gate, p.Patches = read.PR.Head, read.PR.Gate, read.Patches

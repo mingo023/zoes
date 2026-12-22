@@ -19,7 +19,7 @@ var botVerbs = map[string]verbDecoder{
 			f.optionalString("template", &m.Template) && f.optionalString("job", &m.Job) && f.optionalString("avatar", &m.Avatar) &&
 			f.optionalString("githubIdentity", &m.GitHubIdentity) && (m.GitHubIdentity == "" || slices.Contains(GitHubIdentities, m.GitHubIdentity)) &&
 			f.optionalBool("ackOwnLogin", &m.AckOwnLogin) && f.optionalString("automationId", &m.AutomationID) &&
-			f.optionalString("agent", &m.BotAgent) && f.optionalList("workers", &m.Workers) &&
+			f.optionalString("agent", &m.BotAgent) && f.optionalList("workers", &m.Workers) && f.optionalString("starter", &m.Starter) &&
 			f.optionalList("projects", &m.Projects) && distinct(m.Projects)
 	},
 	"bot.update": func(f fields, m *ClientMessage) bool {
@@ -225,7 +225,7 @@ func (p BotPatch) valid() bool {
 		p.Avatar != nil || p.Paused != nil || p.Askers != nil || p.Tools != nil || p.AllTools || p.DisallowedTools != nil ||
 		p.CodeWork != nil || p.OpenAtOnce != nil || p.TicketQuiet != nil || p.TicketOnlyFound != nil || p.Tickets != nil || p.BotWakes != nil ||
 		p.Agent != nil || p.Workers != nil || p.Host != nil || p.Projects != nil || p.Pinned != nil || p.Job != nil ||
-		p.NewWork != nil || p.Folders != nil || p.Allow != nil || p.Reviews != nil
+		p.NewWork != nil || p.Folders != nil || p.Allow != nil || p.Reviews != nil || p.TasksAtOnce != nil
 	return changes &&
 		(p.Projects == nil || distinct(*p.Projects)) &&
 		(p.NewWork == nil || slices.Contains(NewWorks, *p.NewWork)) &&
@@ -234,6 +234,7 @@ func (p BotPatch) valid() bool {
 		(p.Workers == nil || distinct(*p.Workers) && !slices.ContainsFunc(*p.Workers, func(h string) bool { return providers.Get(h) == nil })) &&
 		(p.CodeWork == nil || slices.Contains(CodeWorks, *p.CodeWork)) &&
 		(p.OpenAtOnce == nil || *p.OpenAtOnce >= 1 && *p.OpenAtOnce <= MaxOpenAtOnce) &&
+		(p.TasksAtOnce == nil || *p.TasksAtOnce >= 1 && *p.TasksAtOnce <= MaxTasksAtOnce) &&
 		(p.TicketQuiet == nil || !slices.ContainsFunc(*p.TicketQuiet, func(w string) bool { return !slices.Contains(TicketWakeKinds, w) })) &&
 		(p.Name == nil || strings.TrimSpace(*p.Name) != "") &&
 		(p.Host == nil || !strings.ContainsAny(*p.Host, "/ ")) &&

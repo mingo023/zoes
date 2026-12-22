@@ -1,0 +1,13 @@
+{
+  "type": "bot.list",
+  "bots": [
+    {
+      "id": "bot-1",
+      "name": "Mira",
+      "access": "auto",
+      "createdAt": 1,
+      "tasksAtOnce": 2,
+      "attention": "needs"
+    }
+  ]
+}

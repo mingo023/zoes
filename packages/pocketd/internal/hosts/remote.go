@@ -60,6 +60,10 @@ type remote struct {
 	// ready closes once client is set, or the dial failed and it stays nil.
 	ready  chan struct{}
 	client *Client
+	// listed closes once the host has answered with its sessions and open asks, or can't.
+	listed chan struct{}
+	// readBy, set while Follow adopts, cuts the timeline read short.
+	readBy time.Time
 	// prev is the host's remote before this one, whose cursors this one takes up once finished closes.
 	prev     *remote
 	finished chan struct{}
@@ -87,7 +91,7 @@ type remote struct {
 }
 
 func newRemote(m *Manager, host string, prev *remote) *remote {
-	return &remote{m: m, host: host, ready: make(chan struct{}), prev: prev, finished: make(chan struct{}), wake: make(chan struct{}, 1), sessions: map[string]proto.AgentSummary{}, latest: map[string]proto.AgentSummary{},
+	return &remote{m: m, host: host, ready: make(chan struct{}), listed: make(chan struct{}), prev: prev, finished: make(chan struct{}), wake: make(chan struct{}, 1), sessions: map[string]proto.AgentSummary{}, latest: map[string]proto.AgentSummary{},
 		tracked: map[string]bool{}, asks: map[string]string{}, early: map[string]proto.PermissionRequest{}, kept: map[string]bool{}, seq: map[string]int64{}, started: map[string]bool{}, ended: map[string]bool{}, tasks: map[string]context.CancelFunc{}}
 }
 
@@ -100,6 +104,7 @@ func (r *remote) open(ctx context.Context) {
 		r.inherit()
 		r.m.drop(r)
 		close(r.ready)
+		close(r.listed)
 		close(r.finished)
 		return
 	}
@@ -107,7 +112,9 @@ func (r *remote) open(ctx context.Context) {
 	close(r.ready)
 	go r.run()
 	// hello sends the host's open asks with nothing to mark the last; the reply to a call comes after them all.
-	if _, err := c.Call(dial, "agent.list", map[string]any{"type": "agent.list"}); err == nil {
+	_, err = c.Call(dial, "agent.list", map[string]any{"type": "agent.list"})
+	close(r.listed)
+	if err == nil {
 		r.push(r.answeredMeanwhile)
 		r.m.Mirror.Linked(r.host)
 		if r.m.TaskLinked != nil {
@@ -431,7 +438,11 @@ func (r *remote) page(theirs string) bool {
 }
 
 func (r *remote) timeline(theirs, from string, seq int64) (proto.AgentTimeline, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	by := time.Now().Add(10 * time.Second)
+	if !r.readBy.IsZero() {
+		by = r.readBy
+	}
+	ctx, cancel := context.WithDeadline(context.Background(), by)
 	defer cancel()
 	var t proto.AgentTimeline
 	raw, err := r.client.Call(ctx, "agent.timeline", map[string]any{"type": "agent.timeline", "agentId": theirs, from: seq, "limit": pageSize})
