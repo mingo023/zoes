@@ -271,7 +271,7 @@ impl Desktop {
     /// Moves the dragged project `path` into `to`, beside the project `beside` names, before or after it, while the order is the user's.
     pub(super) fn drop_into(&mut self, path: &str, to: Section, beside: Option<&(String, bool)>) {
         if let Some((key, after)) = beside.filter(|_| self.store.sections.sort == Sort::Manual) {
-            self.store.put_project(path, key, *after);
+            self.store.put_project(self.aside.merges.checkouts(path), key, *after);
         }
         let sections = &mut self.store.sections;
         match to {
@@ -286,27 +286,29 @@ impl Desktop {
     /// A row for each session of the projects `listed` shows outside Pinned, each naming its project, sorted as the sidebar sorts.
     pub(super) fn session_frames(&self, listed: &Listed, cx: &App) -> Vec<TreeFrame> {
         let setups = self.creates.read(cx).setups(&self.terminals.read(cx).setups);
-        let recent = |cards: &[Card]| cards.iter().map(|c| c.at).max().unwrap_or(0);
+        let by_recent = self.store.sections.sort == Sort::Recent;
+        let recent = |cards: &dyn Fn() -> Vec<Card>| if by_recent { cards().iter().map(|c| c.at).max().unwrap_or(0) } else { 0 };
         let mut rows: Vec<(String, i64, TreeFrame)> = Vec::new();
         for b in listed.groups.iter().flat_map(|(_, bs)| bs).chain(&listed.other) {
             let trees = self.project_rows(&b.project, cx);
             if trees.is_empty() {
                 let frame = self.folder_frame(&b.project, cx);
-                rows.push((frame.label.clone(), recent(&self.project_cards(&b.project, cx)), frame));
+                rows.push((frame.label.clone(), recent(&|| self.project_cards(&b.project, cx)), frame));
             }
             for (c, row) in trees.iter().filter(|(c, r)| b.only.as_ref().is_none_or(|o| o.contains(&r.key)) && !self.tree_pinned(c, &r.key)) {
                 let current = self.place(cx).filter(|_| self.screen == Screen::Sessions && self.project.as_deref() == Some(c.as_str()));
                 let frame = self.tree_frame(c, row, current.as_deref(), &setups, Some(self.repo_name(c)), cx);
                 // A checkout's own row shows its repository's name, so it sorts by that.
                 let name = if row.kind == Kind::Own { self.repo_name(c) } else { row.label.clone() };
-                rows.push((name, recent(&self.tree_cards(c, &row.key, cx)), frame));
+                rows.push((name, recent(&|| self.tree_cards(c, &row.key, cx)), frame));
             }
         }
         sort_listed(&mut rows, self.store.sections.sort, |r| r.0.clone(), |r| r.1);
         rows.into_iter().map(|r| r.2).collect()
     }
 
-    /// The row of a project with no trees, a folder outside git: listed by project it is its project's row.
+    /// The row of a project with no row of its own, as a folder outside git or a repository with nothing open: listed by
+    /// project it is its project's row.
     fn folder_frame(&self, p: &str, cx: &App) -> TreeFrame {
         let cards = self.calm_cards(p, cx);
         let name = self.repo_name(p);
@@ -319,7 +321,7 @@ impl Desktop {
             kind: Kind::Own,
             ix: 0,
             sub: None,
-            machine: None,
+            machine: self.shown_checkouts(p).next().and_then(|c| self.row_machine(c)),
             selected,
             state: rolled_state(&cards),
             mark: RowMark::Status,

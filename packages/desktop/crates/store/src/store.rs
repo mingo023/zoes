@@ -760,14 +760,16 @@ impl Store {
         self.projects.insert(j, p);
     }
 
-    /// Puts project `from` just before `beside`, or just `after` it.
-    pub fn put_project(&mut self, from: &str, beside: &str, after: bool) {
-        let Some(i) = self.projects.iter().position(|p| p == from).filter(|_| from != beside) else { return };
-        let p = self.projects.remove(i);
-        match self.projects.iter().position(|p| p == beside) {
-            Some(j) => self.projects.insert(j + usize::from(after), p),
-            None => self.projects.insert(i, p),
+    /// Puts the projects `from`, one project's checkouts, just before `beside` or just `after` it, in the order they
+    /// were in. A project is listed where its first checkout is, so moving that one alone would leave it behind the rest.
+    pub fn put_project(&mut self, from: &[String], beside: &str, after: bool) {
+        if from.iter().any(|p| p == beside) || !self.projects.iter().any(|p| p == beside) {
+            return;
         }
+        let (moved, mut rest): (Vec<_>, Vec<_>) = std::mem::take(&mut self.projects).into_iter().partition(|p| from.contains(p));
+        let at = rest.iter().position(|p| p == beside).map_or(rest.len(), |j| j + usize::from(after));
+        rest.splice(at..at, moved);
+        self.projects = rest;
     }
 }
 
@@ -1158,16 +1160,29 @@ mod tests {
     #[test]
     fn a_project_put_beside_another_lands_on_the_side_asked_for_wherever_it_came_from() {
         let mut s = Store { projects: ["a", "b", "c", "d"].map(String::from).to_vec(), ..Default::default() };
-        s.put_project("a", "c", false);
+        let put = |s: &mut Store, from: &str, beside: &str, after| s.put_project(&[from.to_string()], beside, after);
+        put(&mut s, "a", "c", false);
         assert_eq!(s.projects, ["b", "a", "c", "d"]);
-        s.put_project("d", "b", false);
+        put(&mut s, "d", "b", false);
         assert_eq!(s.projects, ["d", "b", "a", "c"]);
-        s.put_project("d", "c", true);
+        put(&mut s, "d", "c", true);
         assert_eq!(s.projects, ["b", "a", "c", "d"]);
-        s.put_project("b", "x", true);
-        s.put_project("x", "b", true);
-        s.put_project("b", "b", true);
+        put(&mut s, "b", "x", true);
+        put(&mut s, "x", "b", true);
+        put(&mut s, "b", "b", true);
         assert_eq!(s.projects, ["b", "a", "c", "d"]);
+    }
+
+    #[test]
+    fn a_project_on_two_machines_is_put_with_both_its_checkouts() {
+        let mut s = Store { projects: ["/app", "//box/app", "/x", "/y"].map(String::from).to_vec(), ..Default::default() };
+        let app = ["/app", "//box/app"].map(String::from);
+        s.put_project(&app, "/x", true);
+        assert_eq!(s.projects, ["/x", "/app", "//box/app", "/y"]);
+        s.put_project(&app, "/y", true);
+        assert_eq!(s.projects, ["/x", "/y", "/app", "//box/app"]);
+        s.put_project(&app, "/x", false);
+        assert_eq!(s.projects, ["/app", "//box/app", "/x", "/y"]);
     }
 
     #[test]

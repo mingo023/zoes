@@ -108,7 +108,7 @@ impl Desktop {
     }
 
     pub(super) fn filtered(&mut self, cx: &mut Context<Self>) {
-        let lit = self.filter_hits(cx).into_iter().next();
+        let lit = self.placed(cx, |cx| self.filter_hits(cx)).into_iter().next();
         self.set_lit(lit, cx);
         if self.sidebar.read(cx).query(cx).is_empty() {
             self.shut_filtered_folds(cx);
@@ -125,7 +125,7 @@ impl Desktop {
     }
 
     pub(super) fn filter_key(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let hits = self.filter_hits(cx);
+        let hits = self.placed(cx, |cx| self.filter_hits(cx));
         let lit = self.sidebar.read(cx).header.read(cx).filter.lit.clone();
         match key {
             "enter" => {
