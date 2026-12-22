@@ -53,6 +53,7 @@ impl Desktop {
         });
         Some(
             div()
+                .block_mouse_except_scroll()
                 .mb(px(8.))
                 .w_full()
                 .flex()

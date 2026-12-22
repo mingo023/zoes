@@ -38,7 +38,7 @@ pub(super) fn round(id: &str, glyph: &str, bg: Token, fg: Token) -> Stateful<Div
 
 /// What jumps to the end while the owner is scrolled up: "N new messages" when the bot said more, else a round arrow.
 fn jump_down(n: usize, cx: &mut Context<Desktop>) -> Stateful<Div> {
-    let button = stop(div().id("bot-jump-down")).flex().items_center().justify_center().cursor_pointer();
+    let button = stop(div().id("bot-jump-down")).block_mouse_except_scroll().flex().items_center().justify_center().cursor_pointer();
     let button = if n == 0 {
         button
             .size(px(36.))
@@ -190,6 +190,7 @@ impl Desktop {
         // The pill eases to the height its content takes, which it measures at its natural size under the clip.
         let ring = ui::ring(if chat.input.focus_handle(cx).is_focused(window) { ACCENT_RING } else { SEPARATOR_STRONG }, 0.5);
         let pill = div()
+            .block_mouse_except_scroll()
             .when(shown_h > 0., |d| d.h(px(shown_h)))
             .overflow_hidden()
             .flex()
