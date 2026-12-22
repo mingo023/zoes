@@ -121,7 +121,7 @@ func (m *Monitor) Stop(pid int) bool {
 	return true
 }
 
-// StopIn ends the servers working in dir that a Terminal started and that outlived it, as one that detached does.
+// StopIn ends the servers working in dir that a Terminal started and no live Terminal is above, as one that detached is.
 // Stop doesn't trust the inherited marker, but whoever calls this is deleting dir from under them.
 func (m *Monitor) StopIn(dir string) {
 	found, err := m.mine()
@@ -158,14 +158,15 @@ func (m *Monitor) StopIn(dir string) {
 }
 
 // launched is the listener pid, what started it in its process group from the same folder, as `pnpm dev` does, and all
-// that those started. Whatever runs commands in groups of their own, as tmux does, stays out.
+// that those started there. Whatever runs commands in groups of their own, as tmux does, stays out.
 func launched(pid int, procs []proc.Entry, in func(int) bool) []int {
 	table := entries(procs)
 	top := pid
 	for p, n := table[pid].Ppid, 0; p > 1 && n < len(table) && table[p].Pgrp == table[pid].Pgrp && in(p); p, n = table[p].Ppid, n+1 {
 		top = p
 	}
-	return slices.Sorted(maps.Keys(owned(table, map[int]string{top: ""})))
+	mine := slices.Sorted(maps.Keys(owned(table, map[int]string{top: ""})))
+	return slices.DeleteFunc(mine, func(p int) bool { return !in(p) })
 }
 
 // entries is procs by pid, without zombies: Kill takes one for alive, so it would hold a stop for all of stopGrace.

@@ -134,6 +134,9 @@ func TestAServerLeftBehindGoesWithTheScriptThatStartedItButNotWithItsTmux(t *tes
 	if got := launched(53, procs, func(pid int) bool { return pid != 50 }); !slices.Equal(got, []int{51, 52, 53}) {
 		t.Fatalf("started from another folder: %v", got)
 	}
+	if got := launched(53, procs, func(pid int) bool { return pid != 52 }); !slices.Equal(got, []int{50, 51, 53}) {
+		t.Fatalf("beside a job in another folder: %v", got)
+	}
 }
 
 func TestAStopSparesTheTerminalsOwnProcessAndPocketd(t *testing.T) {

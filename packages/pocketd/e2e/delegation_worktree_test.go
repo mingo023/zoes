@@ -159,9 +159,11 @@ func init() {
 		return
 	}
 	syscall.Setsid()
-	if _, err := net.Listen("tcp", "127.0.0.1:0"); err != nil {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
 		os.Exit(1)
 	}
+	defer l.Close()
 	dir, _ := os.Getwd()
 	cache := filepath.Join(dir, "node_modules", ".vite")
 	for i := 0; ; i++ {
