@@ -426,7 +426,7 @@ fn battery_card(b: &Battery, samples: &[Sample]) -> Div {
 /// What holds the memory, and with the process list, which apps hold it and draw power.
 fn breakdown_cards(s: &Stats, now: &Sample, apps: &ByApp) -> Vec<Div> {
     let gigabytes = |bytes: f64| format!("{} GB", gb(bytes as u64));
-    let types = memory_types(&s.mem).into_iter().map(|(name, bytes, kind)| (name, bytes as f64, part_color(kind))).collect();
+    let types = memory_types(&s.mem).into_iter().map(|(name, bytes, kind)| (t(&name).to_string(), bytes as f64, part_color(kind))).collect();
     let by_type = breakdown(MEMORY_BY_TYPE, (format!("{:.0}%", now.mem_pct), "in use"), types, gigabytes);
     let by_app = |m: Metric, rows: &[(String, f64, Slice)], value: fn(f64) -> String| {
         let total: f64 = rows.iter().map(|r| r.1).sum();
@@ -434,7 +434,8 @@ fn breakdown_cards(s: &Stats, now: &Sample, apps: &ByApp) -> Vec<Div> {
             Slice::Named(i) => Hsla::from(m.accent).opacity(1. - i as f32 * 0.2),
             Slice::Other => FILL_4.into(),
         };
-        let rows: Vec<(String, f64, Hsla)> = rows.iter().map(|(name, v, slice)| (name.clone(), *v, shade(*slice))).collect();
+        let named = |name: &String, slice: Slice| if matches!(slice, Slice::Other) { t(name).to_string() } else { name.clone() };
+        let rows: Vec<(String, f64, Hsla)> = rows.iter().map(|(name, v, slice)| (named(name, *slice), *v, shade(*slice))).collect();
         (!rows.is_empty()).then(|| breakdown(m, (value(total), "all apps"), rows, value))
     };
     let memory = by_app(MEMORY_BY_APP, &apps.memory, gigabytes);
@@ -461,7 +462,7 @@ fn breakdown(m: Metric, center: (String, &'static str), rows: Vec<(String, f64, 
             .gap(px(7.))
             .text_size(px(12.5))
             .child(div().flex_none().size(px(7.)).rounded_full().bg(*color))
-            .child(div().flex_1().min_w_0().truncate().text_color(TEXT).child(t(name).to_string()))
+            .child(div().flex_1().min_w_0().truncate().text_color(TEXT).child(name.clone()))
             .child(div().flex_none().text_color(TEXT_2).child(value(*v)))
     }));
     card(m, None, vec![div().flex().items_center().gap(px(14.)).child(ring).child(legend).into_any_element()])

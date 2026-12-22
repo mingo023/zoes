@@ -1490,6 +1490,8 @@ impl Render for Settings {
         }
         if crate::util::language_changed(&mut self.placeholder_locale) {
             self.search.update(cx, |s, cx| s.set_placeholder(t("Search"), window, cx));
+            self.keyboard.search.update(cx, |s, cx| s.set_placeholder(t("Search by name or keys"), window, cx));
+            self.monitor.filter.update(cx, |s, cx| s.set_placeholder(t("Filter by name, command, user or PID"), window, cx));
         }
         if matches!(self.section, Section::Projects | Section::Hosts) {
             self.sync_filter_hints(window, cx);

@@ -44,6 +44,7 @@ struct Drag {
 #[derive(Default)]
 pub(crate) struct EffortSlider {
     levels: Vec<String>,
+    labels_locale: i18n::Locale,
     labels: Vec<SharedString>,
     /// The level last committed here. It outlives the drag: a chat's effort takes a poll to come back, and the thumb
     /// would spring back to the old one until then.
@@ -81,6 +82,9 @@ impl EffortSlider {
     /// Lays the slider out for `levels`, at the level picked here, else `on`. A change from outside moves the thumb
     /// without a burst; one under a drag waits for the drag to end.
     pub(crate) fn sync(&mut self, levels: &[String], on: Option<&String>, now: Instant) {
+        if crate::util::language_changed(&mut self.labels_locale) {
+            self.labels = levels.iter().map(|l| i18n::t(&effort_label(l)).to_string().into()).collect();
+        }
         if self.levels != levels {
             self.levels = levels.to_vec();
             self.labels = levels.iter().map(|l| i18n::t(&effort_label(l)).to_string().into()).collect();

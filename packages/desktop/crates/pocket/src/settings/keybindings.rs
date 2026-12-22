@@ -155,7 +155,7 @@ pub(crate) struct Recording {
 pub(crate) struct Keyboard {
     pub(crate) recording: Option<Recording>,
     filter: Filter,
-    search: Entity<InputState>,
+    pub(super) search: Entity<InputState>,
     /// Find by keys: waiting for a press (`Some(None)`), or the key looked up.
     find: Option<Option<String>>,
     /// A row whose reset would take keys back from these.

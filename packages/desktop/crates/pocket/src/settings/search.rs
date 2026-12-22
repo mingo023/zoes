@@ -39,12 +39,14 @@ pub(super) fn matches(words: &[String], fields: &[&str]) -> bool {
 }
 
 /// The byte ranges of `text` to mark: each word that starts a word, through the end of that word, so "sound" marks all of
-/// "Sounds" and nothing inside "Resound".
+/// "Sounds" and nothing inside "Resound". A word outside ASCII marks just where it sits, as `matches` finds it anywhere.
 pub(super) fn marks(text: &str, words: &[String]) -> Vec<Range<usize>> {
     let mut found: Vec<Range<usize>> = Vec::new();
     for word in words {
         for r in runs(text, std::slice::from_ref(word)) {
-            if text[..r.start].chars().next_back().is_none_or(|c| !c.is_alphanumeric()) {
+            if !word.is_ascii() {
+                found.push(r);
+            } else if text[..r.start].chars().next_back().is_none_or(|c| !c.is_alphanumeric()) {
                 let end = text[r.end..].find(|c: char| !c.is_alphanumeric()).map_or(text.len(), |i| r.end + i);
                 found.push(r.start..end);
             }
@@ -843,6 +845,7 @@ mod tests {
     fn a_chinese_word_matches_inside_a_phrase() {
         assert!(matches(&words("语言"), &["应用语言"]));
         assert!(!matches(&words("声音"), &["应用语言"]));
+        assert_eq!(marks("应用语言", &words("语言")), vec![6..12]);
     }
 
     #[test]
