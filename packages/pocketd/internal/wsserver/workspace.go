@@ -651,10 +651,13 @@ func (c *conn) closeTerminals(trees []linkedTree) {
 	}
 }
 
-// removeTree removes the worktree t, after moving its folder to the Trash when trash is set, and its branch when
-// deleteBranch is.
+// removeTree removes the worktree t, with the servers its terminals left running, after moving its folder to the Trash
+// when trash is set, and its branch when deleteBranch is.
 func (c *conn) removeTree(f registry.File, t linkedTree, deleteBranch, force, trash bool) error {
 	path, project := t.Path, t.project
+	if c.s.Ports != nil {
+		c.s.Ports.StopIn(path)
+	}
 	t.Branch = branchToDelete(project, path, t.Branch, force)
 	trashed := ""
 	if trash {
