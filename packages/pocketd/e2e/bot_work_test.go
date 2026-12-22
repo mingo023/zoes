@@ -207,7 +207,7 @@ func TestAHandOffShowsInBothChatsAndReportsBack(t *testing.T) {
 	}
 	phone.Prompt(home, `mcp delegate_task {"task":"check the form","bot":"QA"}`)
 	done := handed(1)
-	if done.To != qa || done.Brief != "check the form" || done.StartedAt == 0 {
+	if done.To != qa || done.Brief != "check the form" || done.StartedAt == 0 || done.BotTask == "" {
 		t.Fatalf("hand-off = %+v", done)
 	}
 	h.eventually("the report", func() bool {

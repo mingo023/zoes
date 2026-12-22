@@ -64,7 +64,6 @@ func TestEveryRowOfTheContractsTableHolds(t *testing.T) {
 		{"working/running", "working/handing_in", Event{Kind: evHandin}, nil, nil},
 		{"needs/stopped", "working/handing_in", Event{Kind: evHandin}, nil, nil},
 		{"working/handing_in", "review", Event{Kind: evHandedIn}, nil, nil},
-		{"working/handing_in", "review", Event{Kind: evHandedIn, Text: "exit 1"}, nil, nil},
 		{"working/running", "working/reminded", Event{Kind: evIdle}, []Effect{fxRemind}, nil},
 		{"working/reminded", "needs/not_handed_in", Event{Kind: evIdle}, nil, last},
 		{"working/running", "needs/failed", Event{Kind: evFailed}, nil, nil},

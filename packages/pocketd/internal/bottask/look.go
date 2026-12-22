@@ -141,7 +141,7 @@ func (s *Tasks) changed(v *view) {
 // observe brings v's runs, branches and asks level with their sessions.
 func (s *Tasks) observe(v *view) error {
 	var err error
-	if v.workers, err = s.store.Delegations(`bot_task = ? ORDER BY created_at, rowid`, v.ID); err != nil {
+	if v.workers, err = s.store.Delegations(ofTask+` ORDER BY created_at, rowid`, v.ID); err != nil {
 		return err
 	}
 	refs := []string{v.ID}

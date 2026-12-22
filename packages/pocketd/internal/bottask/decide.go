@@ -170,7 +170,7 @@ func (s *Tasks) handIn(v *view, h *Handin, by *Run) {
 	}
 	h.Facts = s.facts(v)
 	h.Checks = s.vouch(v, h.Checks)
-	if v.step(Event{Kind: evHandedIn, Text: crash}) != nil {
+	if v.step(Event{Kind: evHandedIn}) != nil {
 		h.Facts = nil
 		return
 	}

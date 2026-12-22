@@ -32,10 +32,11 @@ func (s *Tasks) caller(session string) (caller, error) {
 	c := caller{Run: run, session: session, turn: s.store.LastTurn(session).ID, home: s.store.IsHome(session)}
 	const open = `t.state NOT IN ('approved', 'closed') AND `
 	add := func(where string, args ...any) {
-		ids, err := all(s.store.DB(), func(row scanner) (id string, err error) { return id, row.Scan(&id) },
+		ids, failed := all(s.store.DB(), func(row scanner) (id string, err error) { return id, row.Scan(&id) },
 			`SELECT t.id FROM bot_tasks t WHERE `+where, args...)
+		err = cmp.Or(err, failed)
 		for _, id := range ids {
-			if err == nil && !slices.Contains(c.tasks, id) {
+			if !slices.Contains(c.tasks, id) {
 				c.tasks = append(c.tasks, id)
 			}
 		}
@@ -50,15 +51,13 @@ func (s *Tasks) caller(session string) (caller, error) {
 		add(open+`t.id IN (SELECT task_id FROM bot_task_runs WHERE session_id = ? OR id = ?)`, session, run.Automation)
 	default:
 		add(open+`t.id IN (SELECT task_id FROM bot_task_runs WHERE session_id = ? AND turn = ? AND turn != 0)`, session, c.turn)
-		prompted, _, err := s.store.Prompted(session, nil, c.turn-1, s.now())
-		if err != nil {
-			return c, err
-		}
+		prompted, _, failed := s.store.Prompted(session, nil, c.turn-1, s.now())
+		err = cmp.Or(err, failed)
 		for _, ref := range prompted[c.turn] {
 			add(open+`(t.id = ? OR t.id = (SELECT bot_task FROM delegations WHERE task_id = ?))`, ref, ref)
 		}
 	}
-	return c, nil
+	return c, err
 }
 
 // pick is the task a call is about: the one it names, else the only one its session is on.
@@ -302,14 +301,15 @@ func (s *Tasks) Drop(id string) error {
 
 // Attach adds proof to the round under way. p has its Caption and either Name with data, URL, or Command and Output.
 func (s *Tasks) Attach(session, id string, p proto.WorkProof, data []byte) (Task, error) {
-	var kept string
+	var bot, kept string
 	t, err := s.alter(session, id, func(v *view, c caller) error {
 		if !v.Open() || v.State == proto.WorkStatePlanned {
 			return refuse(orch.CodeConflict, "This task is "+v.State+", so it takes no proof")
 		}
 		if p.Name != "" && kept == "" {
 			var err error
-			if kept, err = s.bots.KeepFile(v.BotID, filepath.Base(p.Name), data); err != nil {
+			bot = v.BotID
+			if kept, err = s.bots.KeepFile(bot, filepath.Base(p.Name), data); err != nil {
 				return err
 			}
 			p.FileID, p.Size = kept, int64(len(data))
@@ -320,14 +320,9 @@ func (s *Tasks) Attach(session, id string, p proto.WorkProof, data []byte) (Task
 		return nil
 	})
 	if err != nil && kept != "" {
-		s.bots.DropFile(s.botOf(session), kept)
+		s.bots.DropFile(bot, kept)
 	}
 	return t, err
-}
-
-func (s *Tasks) botOf(session string) string {
-	run, _ := s.bots.RunOfAgent(session)
-	return run.BotID
 }
 
 // Submit hands a task in. It is To review once the caller's turn ends.

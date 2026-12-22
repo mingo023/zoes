@@ -55,7 +55,7 @@ func (s *Tasks) Activity(r proto.BotTaskRequest) (proto.WorkActivity, error) {
 	for _, e := range events {
 		stored[e.ID] = true
 	}
-	if v.workers, err = s.store.Delegations(`bot_task = ?`, v.ID); err != nil {
+	if v.workers, err = s.store.Delegations(ofTask, v.ID); err != nil {
 		return proto.WorkActivity{}, err
 	}
 	for _, x := range v.runs {

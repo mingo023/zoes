@@ -183,7 +183,7 @@ func (h *Host) recordHandoff(t orch.Delegation) {
 	if a == nil {
 		return
 	}
-	a.Record(timeline.Event{Kind: "handoff", Handoff: &proto.Handoff{TaskID: t.TaskID, To: t.BotID, Brief: t.Brief, State: state, StartedAt: t.CreatedAt}})
+	a.Record(timeline.Event{Kind: "handoff", Handoff: &proto.Handoff{TaskID: t.TaskID, To: t.BotID, Brief: t.Brief, State: state, StartedAt: t.CreatedAt, BotTask: t.Task()}})
 	if state == proto.HandoffDone && strings.TrimSpace(t.Summary) != "" {
 		a.Record(timeline.Event{Kind: "report", Text: t.Summary, Via: &proto.Via{Kind: proto.ViaReport, From: t.BotID, TaskID: t.TaskID}})
 	}

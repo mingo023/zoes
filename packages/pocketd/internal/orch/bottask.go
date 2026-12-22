@@ -17,6 +17,14 @@ const SentBack = "Your owner sent this work back."
 // before there were tasks.
 const NoTask = "-"
 
+// Task is the task d is a run of, "" for none.
+func (d Delegation) Task() string {
+	if d.BotTask == NoTask {
+		return ""
+	}
+	return d.BotTask
+}
+
 // Turn is one turn of a session; EndedAt is 0 while it runs.
 type Turn struct {
 	ID, StartedAt, EndedAt int64
@@ -155,18 +163,6 @@ func (s *Store) Holds(session string, now time.Time) bool {
 // Undelivered says a worker's result is still on its way to the session that started it.
 func (d Delegation) Undelivered() bool {
 	return d.Terminal() && (d.Delivery == DeliverPending || d.Delivery == DeliverQueued || d.Delivery == DeliverWaiting)
-}
-
-// HandoffsOf are the hand-offs the running turn of a Home chat is for.
-func (s *Store) HandoffsOf(session string) []Delegation {
-	ids := handoffTasks(s.db, session, s.LastTurn(session).ID)
-	var out []Delegation
-	for _, id := range ids {
-		if ts, err := s.Delegations(`task_id = ?`, id); err == nil {
-			out = append(out, ts...)
-		}
-	}
-	return out
 }
 
 // TurnAt is session's turn at time at, running or just over; 0 for none.

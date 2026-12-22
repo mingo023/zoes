@@ -83,10 +83,10 @@ func (r Run) deaf() bool {
 
 // Branch is a branch a worker of the task made. Project is the main checkout, read once Tree is gone.
 type Branch struct {
-	ID, TaskID, Project, Host, Tree, Name string
-	Base                                  string // the commit it started from
-	Returned                              string // its head at the last send back
-	PR                                    proto.PRRef
+	ID, TaskID, Project, Tree, Name string
+	Base                            string // the commit it started from
+	Returned                        string // its head at the last send back
+	PR                              proto.PRRef
 }
 
 // Handin is one bot_task_submit. Facts is nil until the turn that made it ends.

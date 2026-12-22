@@ -219,9 +219,7 @@ func (s *Tasks) Worked(session string) {
 func (s *Tasks) Changed(c orch.Change) {
 	var adopt bool
 	for _, d := range c.Delegations {
-		if d.BotTask != "" && d.BotTask != orch.NoTask {
-			s.touch(d.BotTask)
-		}
+		s.touch(d.Task())
 		adopt = adopt || d.BotTask == ""
 	}
 	if adopt {

@@ -114,6 +114,17 @@ func TestALinkedHostsRowsAreCountedFilteredAndPagedWithThisComputers(t *testing.
 	}
 }
 
+func TestEveryPageOfAHostsListIsRead(t *testing.T) {
+	pages := map[string]proto.WorkList{
+		"":  proto.NewWorkList("", []proto.WorkRow{{TaskID: "bt_1"}, {TaskID: "bt_2"}}, proto.WorkCounts{}, nil, "2"),
+		"2": proto.NewWorkList("", []proto.WorkRow{{TaskID: "bt_3"}}, proto.WorkCounts{}, nil, ""),
+	}
+	rows, err := everyRow(func(r proto.BotTaskRequest) (json.RawMessage, error) { return json.Marshal(pages[r.Cursor]) }, proto.BotTaskRequest{Type: "bottask.list"})
+	if err != nil || len(rows) != 3 || rows[2].TaskID != "bt_3" {
+		t.Fatalf("%+v, %v", rows, err)
+	}
+}
+
 func TestAHostsSessionAndAskIdsAreTaggedAsItsOwn(t *testing.T) {
 	raw, err := json.Marshal(proto.NewWorkGet("theirs", proto.WorkGet{
 		Runs: []proto.WorkRun{{SessionID: "s1"}, {}},

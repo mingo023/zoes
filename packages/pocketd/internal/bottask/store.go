@@ -121,11 +121,11 @@ func branches(q querier, taskID string) ([]Branch, error) {
 	return all(q, func(row scanner) (Branch, error) {
 		var b Branch
 		var pr string
-		if err := row.Scan(&b.ID, &b.TaskID, &b.Project, &b.Host, &b.Tree, &b.Name, &b.Base, &b.Returned, &pr); err != nil {
+		if err := row.Scan(&b.ID, &b.TaskID, &b.Project, &b.Tree, &b.Name, &b.Base, &b.Returned, &pr); err != nil {
 			return b, err
 		}
 		return b, fromJSON(pr, &b.PR)
-	}, `SELECT id, task_id, project, host, tree, branch, base, returned, pr FROM bot_task_branches WHERE task_id = ? ORDER BY rowid`, taskID)
+	}, `SELECT id, task_id, project, tree, branch, base, returned, pr FROM bot_task_branches WHERE task_id = ? ORDER BY rowid`, taskID)
 }
 
 func putBranch(tx *orch.Tx, b Branch) error {
@@ -133,9 +133,9 @@ func putBranch(tx *orch.Tx, b Branch) error {
 	if b.PR != (proto.PRRef{}) {
 		pr = asJSON(b.PR)
 	}
-	_, err := tx.Exec(`INSERT INTO bot_task_branches (id, task_id, project, host, tree, branch, base, returned, pr) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+	_, err := tx.Exec(`INSERT INTO bot_task_branches (id, task_id, project, tree, branch, base, returned, pr) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (id) DO UPDATE SET tree = excluded.tree, branch = excluded.branch, returned = excluded.returned, pr = excluded.pr`,
-		b.ID, b.TaskID, b.Project, b.Host, b.Tree, b.Name, b.Base, b.Returned, pr)
+		b.ID, b.TaskID, b.Project, b.Tree, b.Name, b.Base, b.Returned, pr)
 	return err
 }
 
@@ -232,6 +232,9 @@ func mark(tx *orch.Tx, name string, at int64) error {
 	return err
 }
 
+// ofTask picks a task's delegations. SQLite uses their partial index only when told what it leaves out.
+const ofTask = `bot_task = ? AND bot_task != ''`
+
 // dropTask removes the task with everything it owns but its files, which it names.
 func dropTask(tx *orch.Tx, t Task) (files []string, err error) {
 	ps, err := proofs(tx, t.ID)
@@ -255,7 +258,7 @@ func dropTask(tx *orch.Tx, t Task) (files []string, err error) {
 		return nil, err
 	}
 	// A worker that outlives its task is none's again, and opens no new one.
-	if _, err := tx.Exec(`UPDATE delegations SET bot_task = ? WHERE bot_task = ?`, orch.NoTask, t.ID); err != nil {
+	if _, err := tx.Exec(`UPDATE delegations SET bot_task = ? WHERE `+ofTask, orch.NoTask, t.ID); err != nil {
 		return nil, err
 	}
 	return files, tx.DropGoal(t.GoalID)

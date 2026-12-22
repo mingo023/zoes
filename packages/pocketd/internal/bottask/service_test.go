@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -566,9 +567,9 @@ func TestASessionThatNeverTakesItsPromptIsClosedAndAnotherStarted(t *testing.T) 
 	b := newBench(t, func(b *bench) { b.timing.Sweep, b.timing.Lost, b.deaf = 20*time.Millisecond, 50*time.Millisecond, 1 })
 	id := b.asked("Fix cart")
 	p := b.prompted(1, "Fix cart")
-	b.reaches(id, "working/running")
-	rs := b.get(id).Runs
-	if len(rs) != 2 || rs[0].Error != "The session never took its prompt" || rs[0].SessionOpen || p.session != rs[1].SessionID {
+	var rs []proto.WorkRun
+	b.wait("another session", func() bool { rs = b.get(id).Runs; return len(rs) == 2 && rs[1].SessionID != "" })
+	if rs[0].Error != "The session never took its prompt" || rs[0].SessionOpen || p.session != rs[1].SessionID {
 		t.Fatalf("prompted %s of %+v", p.session, rs)
 	}
 }
@@ -1084,6 +1085,64 @@ func TestAWorkerFoundWithoutATaskTwiceAtOnceGetsOne(t *testing.T) {
 	opened := slices.DeleteFunc(b.events(id), func(kind string) bool { return kind != proto.WorkEventOpened })
 	if rs, _ := runs(b.store.DB(), id); len(rs) != 1 || len(opened) != 1 {
 		t.Errorf("%d runs, opened %d times", len(rs), len(opened))
+	}
+}
+
+func TestATasksWorkersAreFoundByTheirIndex(t *testing.T) {
+	b := newBench(t, nil)
+	for _, q := range []string{`SELECT * FROM delegations WHERE ` + ofTask, `UPDATE delegations SET bot_task = '-' WHERE ` + ofTask} {
+		plan, err := all(b.store.DB(), func(row scanner) (step string, err error) {
+			var n int
+			return step, row.Scan(&n, &n, &n, &step)
+		}, `EXPLAIN QUERY PLAN `+q, "bt_1")
+		if err != nil || !strings.Contains(strings.Join(plan, "\n"), "INDEX delegations_bot_task") {
+			t.Errorf("%s: %q, %v", q, plan, err)
+		}
+	}
+}
+
+func TestATaskThatCantBeReadIsNoSignThatThereIsNone(t *testing.T) {
+	b := newBench(t, nil)
+	b.handedIn("Fix cart")
+	worker := b.prompted(1, "Fix cart worker").session
+	b.settled()
+	if _, err := b.store.DB().Exec(`ALTER TABLE delegations RENAME COLUMN bot_task TO away`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.tasks.Read(worker, ""); err == nil || strings.Contains(err.Error(), "no task") {
+		t.Errorf("it was told %v", err)
+	}
+	if _, err := b.store.DB().Exec(`ALTER TABLE delegations RENAME COLUMN away TO bot_task`); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestProofThatCouldntBeKeptLeavesNoFile(t *testing.T) {
+	b := newBench(t, nil)
+	id := b.asked("Fix cart")
+	b.prompted(1, "Fix cart")
+	mira := b.bot
+	other, err := b.bots.CreateBot(botstore.Bot{Name: "Quinn", Access: "full"}, nil, nil, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.bot = other
+	quinn := b.open(botstore.KindTask, "", "claude", b.project, "")
+	b.bot = mira
+	b.settled()
+	if err := b.store.Tx(func(tx *orch.Tx) error {
+		return putRun(tx, Run{ID: "br_q", TaskID: id, Round: 1, Kind: proto.WorkRunHandoff, Actor: other.ID, Session: quinn, State: proto.WorkRunWorking, StartedAt: 1})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.store.DB().Exec(`CREATE TRIGGER full BEFORE INSERT ON bot_task_proof BEGIN SELECT RAISE(ABORT, 'full'); END`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.tasks.Attach(quinn, id, proto.WorkProof{Kind: "file", Name: "log.txt"}, []byte("log")); err == nil || !strings.Contains(err.Error(), "full") {
+		t.Fatalf("attached: %v", err)
+	}
+	if left, _ := filepath.Glob(filepath.Join(filepath.Dir(b.project), "state", "bot-files", "*", "*")); len(left) != 0 {
+		t.Errorf("left %v", left)
 	}
 }
 

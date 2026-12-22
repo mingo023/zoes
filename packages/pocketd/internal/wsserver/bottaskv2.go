@@ -706,25 +706,34 @@ func (s *Server) matchedThere(ctx context.Context, asked map[string][]string, r 
 			continue
 		}
 		q := proto.BotTaskRequest{Type: "bottask.list", BotIDs: bots, States: r.States, Query: r.Query}
-		for {
-			raw, err := s.TaskHosts.Call(ctx, host, q)
-			var l proto.WorkList
-			if err == nil {
-				err = json.Unmarshal(raw, &l)
-			}
-			if err != nil {
-				log.Printf("bots: searching the tasks on %s: %v", host, err)
-				break
-			}
-			for _, row := range l.Rows {
-				matched[[2]string{row.BotID, row.TaskID}] = true
-			}
-			if q.Cursor = l.Cursor; q.Cursor == "" {
-				break
-			}
+		rows, err := everyRow(func(r proto.BotTaskRequest) (json.RawMessage, error) { return s.TaskHosts.Call(ctx, host, r) }, q)
+		if err != nil {
+			log.Printf("bots: searching the tasks on %s: %v", host, err)
+		}
+		for _, row := range rows {
+			matched[[2]string{row.BotID, row.TaskID}] = true
 		}
 	}
 	return matched
+}
+
+// everyRow reads the list r asks a host for, page by page, up to the first that fails.
+func everyRow(call func(proto.BotTaskRequest) (json.RawMessage, error), r proto.BotTaskRequest) ([]proto.WorkRow, error) {
+	var rows []proto.WorkRow
+	for {
+		raw, err := call(r)
+		var l proto.WorkList
+		if err == nil {
+			err = json.Unmarshal(raw, &l)
+		}
+		if err != nil {
+			return rows, err
+		}
+		rows = append(rows, l.Rows...)
+		if r.Cursor = l.Cursor; r.Cursor == "" {
+			return rows, nil
+		}
+	}
 }
 
 // mergeWork is local, the whole of this computer's answer to r, with away's rows that r asks for, sorted and cut to r's
@@ -788,16 +797,11 @@ func (s *Server) moveWork(ctx context.Context, botID, from string) {
 		if s.TaskHosts == nil {
 			return
 		}
-		raw, err := s.TaskHosts.Call(ctx, from, planned)
-		var l proto.WorkList
-		if err == nil {
-			err = json.Unmarshal(raw, &l)
-		}
+		rows, err = everyRow(func(r proto.BotTaskRequest) (json.RawMessage, error) { return s.TaskHosts.Call(ctx, from, r) }, planned)
 		if err != nil {
 			log.Printf("bots: the planned tasks of %s stay on %s: %v", botID, from, err)
 			return
 		}
-		rows = l.Rows
 		for i := range rows {
 			hostRow(&rows[i], from, s.registryFile())
 		}
