@@ -1066,6 +1066,12 @@ impl Work {
     /// Sends what changes, replies and a reconnect left to read again.
     pub fn refresh(&mut self, o: &Outbox) {
         let mut rows = std::mem::take(&mut self.due_rows);
+        // A filtered list leaves rows out, and what they come to is still the owner's to hear.
+        if self.list.filter != WorkFilter::default() {
+            for key in &rows {
+                push_new(&mut self.due_cards, key.clone());
+            }
+        }
         // A queue's places move together.
         if rows.iter().any(|k| self.list.planned().any(|r| r.key() == *k)) {
             for key in self.list.planned().map(WorkRow::key).collect::<Vec<_>>() {
@@ -1540,6 +1546,23 @@ mod tests {
         assert!(matches!(reply(golden!("bottask_done_deleted")), Reply::Done { row: None, .. }));
         assert!(matches!(reply(golden!("bottask_changed")), Reply::Changed { .. }));
         assert!(matches!(reply(golden!("bottask_changed_all")), Reply::Changed { .. }));
+    }
+
+    #[test]
+    fn a_filtered_list_hears_of_a_hidden_bots_hand_in_and_still_leaves_it_out() {
+        let (o, rx) = outbox();
+        let mut w = Work::default();
+        w.show(&o, WorkFilter { bots: vec!["a".into()], ..Default::default() });
+        w.apply(list(id(&sent(&rx)[0]), Vec::new(), None));
+        w.apply(changed("t1", &["list"]));
+        w.refresh(&o);
+        for f in sent(&rx) {
+            // pocketd answers each read with what its filter leaves.
+            let rows = if f.get("botIds").is_some() { Vec::new() } else { vec![row("t1", "review", 1)] };
+            w.apply(list(id(&f), rows, None));
+        }
+        assert_eq!(w.row(&TaskKey::new("b", "t1")).map(|r| r.state.as_str()), Some("review"));
+        assert!(tasks(&w).is_empty());
     }
 
     #[test]
