@@ -1,6 +1,7 @@
 package automation
 
 import (
+	"cmp"
 	"strings"
 
 	"pocketd/internal/proto"
@@ -28,6 +29,26 @@ type Seen struct {
 	Fail string
 	// Cut is whether the run's turn was shown and got no reply, and a restart says the session's running turn ended.
 	Cut bool
+	// Quiet is a task that ended with nothing its owner needs to see.
+	Quiet bool
+}
+
+// SeenTask is what a run whose task is on another computer looks like by what that computer last said of it; ok is false
+// once the task is gone. The run is over when the bot first stops working on it.
+func SeenTask(t proto.WorkRow, ok bool) Seen {
+	switch {
+	case !ok:
+		return Seen{Cancel: "Task deleted"}
+	case t.State == proto.WorkStatePlanned || t.State == proto.WorkStateWorking:
+		return Seen{Status: "working"}
+	case t.Reason == proto.WorkReasonQuestion || t.Reason == proto.WorkReasonPermission:
+		return Seen{Status: "needsYou"}
+	case t.Reason == proto.WorkReasonStopped:
+		return Seen{Cancel: "Stopped"}
+	case t.State == proto.WorkStateNeeds && t.Reason != proto.WorkReasonNotHandedIn:
+		return Seen{Fail: Plain(cmp.Or(t.ReasonText, "The agent failed"), maxWhy)}
+	}
+	return Seen{Status: "done", Summary: Plain(t.Preview, maxSummary), Quiet: t.Quiet}
 }
 
 // finished is a status a run never leaves.

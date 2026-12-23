@@ -12,6 +12,9 @@ import (
 // See docs/plans/2026-12-22-zoes-bots/contract.md.
 const CapBotTasksV2 = "bot.tasks.v2"
 
+// CapBotFirings is a host that opens the task of a firing whose automation another computer keeps.
+const CapBotFirings = "bot.firings.v1"
+
 const CodeStale = "stale"
 
 const (
@@ -215,6 +218,8 @@ type BotTaskRequest struct {
 	Criteria     []string `json:"criteria,omitempty"`
 	FileIDs      []string `json:"fileIds,omitempty"`
 	SuggestionID string   `json:"suggestionId,omitempty"`
+	// Automation is a linked computer's only: the task is this automation's firing.
+	Automation *Automation `json:"automation,omitempty"`
 
 	// Before is bottask.move's, set on every move: "" for last.
 	Before   *string `json:"before,omitempty"`
@@ -350,7 +355,7 @@ func workCreate(f fields, r *BotTaskRequest) bool {
 		!slices.ContainsFunc(r.Criteria, func(c string) bool { return !validWorkText(c) }) &&
 		workStrings(f, "fileIds", &r.FileIDs) && len(r.FileIDs) <= MaxWorkFiles && distinct(r.FileIDs) &&
 		!slices.ContainsFunc(r.FileIDs, func(id string) bool { return !ValidLocalID(id) }) &&
-		f.optionalString("suggestionId", &r.SuggestionID)
+		f.optionalString("suggestionId", &r.SuggestionID) && (!f.has("automation") || f.get("automation", &r.Automation))
 }
 
 func workNotes(f fields, r *BotTaskRequest) bool {
@@ -847,10 +852,12 @@ type WorkDone struct {
 	BotID  string   `json:"botId"`
 	TaskID string   `json:"taskId"`
 	Row    *WorkRow `json:"row,omitempty"`
+	// Skipped is a firing that opened nothing: TaskID is the automation's last, still unfinished.
+	Skipped bool `json:"skipped,omitempty"`
 }
 
 func NewWorkDone(id, botID, taskID string, row *WorkRow) WorkDone {
-	return WorkDone{"bottask.done", id, botID, taskID, row}
+	return WorkDone{Type: "bottask.done", ID: id, BotID: botID, TaskID: taskID, Row: row}
 }
 
 // An empty BotID or TaskID means everything.

@@ -50,6 +50,7 @@ import (
 	"pocketd/internal/host"
 	"pocketd/internal/hostlink"
 	"pocketd/internal/hostop"
+	"pocketd/internal/hosts"
 	"pocketd/internal/hub"
 	"pocketd/internal/launch"
 	"pocketd/internal/launchagent"
@@ -434,7 +435,12 @@ func serve(sock, handed string) error {
 				return launch.Result{}, 0, "", false
 			}
 			var sent botwake.Sent
-			if r, _ := autos.Run(runID); r.BotTask != "" {
+			// Another computer's firing has no run here: it goes by its task's id.
+			r, ok := autos.Run(runID)
+			if !ok {
+				r.BotTask = runID
+			}
+			if r.BotTask != "" {
 				sent, err = o.host.WakeForTask(a.BotID, r.BotTask, "automation_"+runID, automation.Prompt(a))
 			} else {
 				sent, err = o.host.WakeBot(a.BotID, "automation_"+runID, automation.Prompt(a))
@@ -630,13 +636,24 @@ func serve(sock, handed string) error {
 	o.host.Front = botTasks.Front
 	wireBotTasks(ctx, o, ws, botTasks, botStore)
 	scheduler.Task = func(a proto.Automation, start func(string) (string, error)) (string, bool, error) {
-		// A bot's tasks are where it runs, so a wake sent to a linked host opens none here.
+		// A bot's tasks are where it runs. A host too old to open one gets the prompt alone.
 		if b, err := botStore.Bot(a.BotID); err == nil && b.RunsOn != "" {
-			_, err := start("")
-			return "", false, err
+			task, skipped, err := ws.FireThere(ctx, b, a)
+			if old := (hosts.Outdated{}); errors.Is(err, hosts.ErrNoFirings) || errors.As(err, &old) {
+				_, err = start("")
+			}
+			return task, skipped, err
 		}
 		t, skipped, err := botTasks.Fire(bottask.Firing{BotID: a.BotID, AutomationID: a.ID, Name: a.Name, Webhook: a.Webhook, Request: a.Prompt, Project: a.Folder},
 			func(t bottask.Task) (string, error) { return start(t.ID) })
+		return t.ID, skipped, err
+	}
+	scheduler.There = func(bot, task string) automation.Watcher {
+		return func(string) (automation.Seen, bool) { return automation.SeenTask(ws.TaskThere(bot, task)), true }
+	}
+	ws.Fire = func(a proto.Automation) (string, bool, error) {
+		t, skipped, err := botTasks.Fire(bottask.Firing{BotID: a.BotID, AutomationID: a.ID, Name: a.Name, Webhook: a.Webhook, Request: a.Prompt, Project: a.Folder},
+			func(t bottask.Task) (string, error) { return scheduler.Send(t.ID, a) })
 		return t.ID, skipped, err
 	}
 	boardScheduler.Merged = func(ctx context.Context, tree string) bool {

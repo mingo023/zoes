@@ -2,6 +2,7 @@ package automation
 
 import (
 	"errors"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -109,5 +110,66 @@ func TestOnlyARunWithoutATaskHoldsBackTheNextFiringByItself(t *testing.T) {
 		if run, ok := s.Claim(a.ID, due, due); !ok || run.Status != want {
 			t.Errorf("with task %q the next firing is %+v", task, run)
 		}
+	}
+}
+
+func TestAFiringWhoseTaskIsOnTheBotsHostEndsWithThatTask(t *testing.T) {
+	db := newDB(t)
+	s := open(t, db)
+	a := botAutomation(t, s)
+	var row atomic.Pointer[proto.WorkRow]
+	row.Store(&proto.WorkRow{State: proto.WorkStateWorking})
+	there := func(bot, task string) Watcher {
+		if bot != a.BotID || task != "bt_far" {
+			t.Errorf("followed %s of %s", task, bot)
+		}
+		return func(string) (Seen, bool) { return SeenTask(*row.Load(), true), true }
+	}
+	sch := scheduler(s, at(9, 9, 0), refuse("must not start"), nil)
+	sch.Task = func(proto.Automation, func(string) (string, error)) (string, bool, error) {
+		return "bt_far", false, nil
+	}
+	sch.There = there
+	if _, err := sch.RunNow(a.ID); err != nil {
+		t.Fatal(err)
+	}
+	if r := ran(t, s, "running"); r.BotTask != "bt_far" {
+		t.Errorf("run = %+v", r)
+	}
+	sch.stopped.Store(true)
+
+	s = open(t, db)
+	sch = scheduler(s, at(9, 9, 0), refuse("must not start"), nil)
+	sch.There = there
+	sch.Resume()
+	row.Store(&proto.WorkRow{State: proto.WorkStateReview, Preview: "The shop is up."})
+	if r := ran(t, s, "succeeded"); r.Summary != "The shop is up." || r.BotTask != "bt_far" {
+		t.Errorf("run = %+v", r)
+	}
+}
+
+func TestARunIsWhatItsTaskOnAnotherComputerCameTo(t *testing.T) {
+	for _, c := range []struct {
+		state, reason, text string
+		quiet               bool
+		status, why         string
+	}{
+		{state: proto.WorkStatePlanned, reason: proto.WorkReasonPaused, status: "running"},
+		{state: proto.WorkStateNeeds, reason: proto.WorkReasonQuestion, status: "waiting"},
+		{state: proto.WorkStateNeeds, reason: proto.WorkReasonPermission, status: "waiting"},
+		{state: proto.WorkStateNeeds, reason: proto.WorkReasonFailed, text: "exit 1", status: "failed", why: "exit 1"},
+		{state: proto.WorkStateNeeds, reason: proto.WorkReasonStopped, status: "cancelled", why: "Stopped"},
+		{state: proto.WorkStateNeeds, reason: proto.WorkReasonNotHandedIn, status: "succeeded"},
+		{state: proto.WorkStateReview, status: "succeeded"},
+		{state: proto.WorkStateClosed, reason: proto.WorkReasonNothing, quiet: true, status: "succeeded"},
+	} {
+		seen := SeenTask(proto.WorkRow{State: c.state, Reason: c.reason, ReasonText: c.text, Quiet: c.quiet}, true)
+		r, _ := Step(proto.Run{Status: "running"}, seen, true, true)
+		if r.Status != c.status || r.Why != c.why || seen.Quiet != c.quiet {
+			t.Errorf("%s/%s: %+v, %+v", c.state, c.reason, r, seen)
+		}
+	}
+	if r, _ := Step(proto.Run{Status: "running"}, SeenTask(proto.WorkRow{}, false), true, true); r.Status != "cancelled" || r.Why != "Task deleted" {
+		t.Errorf("a deleted task: %+v", r)
 	}
 }

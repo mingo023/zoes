@@ -64,7 +64,7 @@ func (s *Tasks) Fire(f Firing, start func(Task) (session string, err error)) (t 
 		return putRun(tx, *run)
 	})
 	if err != nil {
-		return t, false, err
+		return Task{}, false, err
 	}
 	if last.ID != "" {
 		s.notify(b.ID, last.ID, proto.WorkSectionList, proto.WorkSectionGet, proto.WorkSectionActivity)

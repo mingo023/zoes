@@ -105,6 +105,15 @@ func TestASendBackNeedsOnlyNotes(t *testing.T) {
 	}
 }
 
+func TestALinkedComputerSendsAFiringWithItsAutomation(t *testing.T) {
+	sent := BotTaskRequest{Type: "bottask.create", ID: "1", BotID: "b", RequestID: "q", Text: "hi", Automation: &Automation{ID: "a1", Name: "Nightly", Prompt: "hi", WebhookToken: "secret"}}
+	raw, _ := json.Marshal(sent)
+	m, err := DecodeClient(raw)
+	if err != nil || m.BotTask.Automation == nil || m.BotTask.Automation.Name != "Nightly" || strings.Contains(string(raw), "secret") {
+		t.Fatalf("%s, %v", raw, err)
+	}
+}
+
 func TestATaskReplyNeverSendsANullList(t *testing.T) {
 	for name, msg := range botTaskServerGolden {
 		if !strings.HasPrefix(name, "bottask") {

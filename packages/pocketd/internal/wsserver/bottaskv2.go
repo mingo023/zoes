@@ -3,6 +3,7 @@ package wsserver
 import (
 	"cmp"
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -39,6 +40,9 @@ func (c *conn) botTaskVerb(m proto.ClientMessage) error {
 	if r.Type == "bot.starters" {
 		c.send(proto.NewBotStarters(r.ID, starterList()))
 		return nil
+	}
+	if !slices.Contains(c.caps, proto.CapBotsHost) {
+		r.Automation = nil
 	}
 	if r.Type == "bottask.list" && r.Unwatch {
 		s.workFeeds.Delete(c)
@@ -121,10 +125,15 @@ func (c *conn) scopeToComputer(r *proto.BotTaskRequest) (watch []string, err err
 	if r.Project != "" {
 		f := c.s.registryFile()
 		i := slices.IndexFunc(f.Projects, func(p string) bool { return f.Name(p) == r.Project })
-		if i < 0 {
+		switch {
+		case i >= 0:
+			r.Project = f.Projects[i]
+		case r.Automation != nil && r.Automation.ResultsTo == proto.ResultsHome:
+			// The Home chat runs in no project.
+			r.Project = ""
+		default:
 			return nil, &orch.Failure{Code: orch.CodeInvalid, Message: "The bot's computer has no project named " + r.Project}
 		}
-		r.Project = f.Projects[i]
 	}
 	return watch, nil
 }
@@ -257,6 +266,9 @@ func (s *Server) work(ctx context.Context, r proto.BotTaskRequest, linked bool) 
 		if b.RunsOn != "" && !linked {
 			return s.workThere(ctx, b, b.RunsOn, r)
 		}
+		if r.Automation != nil {
+			return s.fireHere(r)
+		}
 		return s.workHere(ctx, r)
 	}
 	if linked {
@@ -333,6 +345,46 @@ func (s *Server) workHere(ctx context.Context, r proto.BotTaskRequest) (any, err
 		return nil, err
 	}
 	return proto.NewWorkDone(r.ID, d.BotID, d.TaskID, d.Row), nil
+}
+
+func (s *Server) fireHere(r proto.BotTaskRequest) (any, error) {
+	a := *r.Automation
+	a.BotID, a.Folder = r.BotID, r.Project
+	task, skipped, err := s.Fire(a)
+	if task == "" {
+		return nil, err
+	}
+	l, err := s.BotTasks.List(proto.BotTaskRequest{BotIDs: []string{r.BotID}, TaskIDs: []string{task}})
+	if err != nil {
+		return nil, err
+	}
+	done := proto.NewWorkDone(r.ID, r.BotID, task, nil)
+	done.Skipped = skipped
+	if len(l.Rows) > 0 {
+		done.Row = &l.Rows[0]
+	}
+	return done, nil
+}
+
+// FireThere opens the task of a's firing on the computer its bot b runs on.
+func (s *Server) FireThere(ctx context.Context, b botstore.Bot, a proto.Automation) (task string, skipped bool, err error) {
+	id := "fire_" + rand.Text()
+	reply, err := s.workThere(ctx, b, b.RunsOn, proto.BotTaskRequest{Type: "bottask.create", ID: id, RequestID: id, BotID: b.ID,
+		Project: a.Folder, Text: strings.ToValidUTF8(a.Prompt[:min(len(a.Prompt), proto.MaxWorkText)], ""), Automation: &a})
+	if err != nil {
+		return "", false, err
+	}
+	done, ok := reply.(proto.WorkDone)
+	if !ok {
+		return "", false, errors.New(b.Name + "'s computer didn't say which task it opened")
+	}
+	return done.TaskID, done.Skipped, nil
+}
+
+// TaskThere is the last this computer heard of a task on another; ok is false once it is gone.
+func (s *Server) TaskThere(bot, task string) (row proto.WorkRow, ok bool) {
+	kept, ok, err := s.BotTasks.Mirror("", bot, task, bottask.MirrorRow)
+	return row, err == nil && ok && json.Unmarshal(kept.Body, &row) == nil
 }
 
 func isRead(verb string) bool {

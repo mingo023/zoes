@@ -114,3 +114,10 @@ func TestAFollowedSessionsAskIsAnswerableThoughItsTimelineNeverComes(t *testing.
 		t.Fatalf("asked = %v", mirror.asked)
 	}
 }
+
+func TestAHostThatOpensNoTaskForAFiringIsNotAskedTo(t *testing.T) {
+	old := &Client{Caps: []string{proto.CapBotTasksV2}}
+	if _, err := send(t.Context(), old, proto.BotTaskRequest{Type: "bottask.create", Automation: &proto.Automation{}}); !errors.Is(err, ErrNoFirings) {
+		t.Fatalf("err = %v", err)
+	}
+}

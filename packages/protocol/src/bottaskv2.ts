@@ -1,10 +1,12 @@
 import { Schema } from "effect";
+import { Automation } from "./automation.js";
 import { BotProof } from "./bots.js";
 import { CheckRun } from "./gh.js";
 import { GitDiffBody, LogCommit } from "./git.js";
 import { TurnUsage } from "./timeline.js";
 
 export const CAP_BOT_TASKS_V2 = "bot.tasks.v2";
+export const CAP_BOT_FIRINGS = "bot.firings.v1";
 
 export const CODE_STALE = "stale";
 
@@ -288,6 +290,8 @@ export const BotTaskClient = [
     criteria: Strings,
     fileIds: Strings,
     suggestionId: Schema.optional(Schema.String),
+    /** A linked computer's only, to a host with `bot.firings.v1`: the task is this automation's firing. */
+    automation: Schema.optional(Automation),
   }),
   Schema.Struct({ type: Schema.Literal("bottask.start"), ...Change }),
   /** `before` is a planned task of the bot, or "" for last. */
@@ -346,7 +350,8 @@ export const BotTaskServer = [
   Schema.Struct({ type: Schema.Literal("bottask.file"), ...TaskRef, fileId: Schema.String, name: Schema.String, data: Schema.String }),
   Schema.Struct({ type: Schema.Literal("bottask.pr"), ...TaskRef, branchId: Schema.String, proof: BotProof }),
   /** No `row` after a delete. */
-  Schema.Struct({ type: Schema.Literal("bottask.done"), ...TaskRef, row: Schema.optional(WorkRow) }),
+  /** `skipped`: a firing that opened nothing, since `taskId`, the automation's last, is unfinished. */
+  Schema.Struct({ type: Schema.Literal("bottask.done"), ...TaskRef, row: Schema.optional(WorkRow), skipped: Schema.optional(Schema.Boolean) }),
   /** An empty `botId` or `taskId` means everything. */
   Schema.Struct({ type: Schema.Literal("bottask.changed"), botId: Schema.String, taskId: Schema.String, sections: Schema.Array(Schema.String) }),
 ] as const;

@@ -4,7 +4,7 @@ package e2e
 
 import (
 	"encoding/json"
-	"slices"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -31,38 +31,88 @@ func TestABotsAutomationOpensATaskThatItsHomeChatWorks(t *testing.T) {
 
 func runHomeAutomation(h *Harness, phone *Phone, bot string) {
 	h.t.Helper()
+	runNow(phone, saveHomeAutomation(h, phone, bot, "", "nightly check"))
+}
+
+func saveHomeAutomation(h *Harness, phone *Phone, bot, id, prompt string) string {
+	h.t.Helper()
 	phone.Send(map[string]any{"type": "automation.save", "id": "as", "automation": map[string]any{
-		"name": "Nightly", "prompt": "nightly check", "provider": "claude", "folder": h.Repo, "botId": bot, "resultsTo": "home",
+		"id": id, "name": "Nightly", "prompt": prompt, "provider": "claude", "folder": h.Repo, "botId": bot, "resultsTo": "home",
 		"schedule": map[string]any{"kind": "days", "days": []int{1}, "time": "09:00"}, "enabled": true}})
-	var auto string
 	phone.WaitFor("the automation", func(m Message) bool {
 		var a proto.Automations
-		if m.Type == "automations" && json.Unmarshal([]byte(m.Raw), &a) == nil && len(a.Automations) == 1 {
-			auto = a.Automations[0].ID
+		if m.Type == "automations" && json.Unmarshal([]byte(m.Raw), &a) == nil && len(a.Automations) == 1 && a.Automations[0].Prompt == prompt {
+			id = a.Automations[0].ID
+			return true
 		}
-		return auto != ""
+		return false
 	})
+	return id
+}
+
+func runNow(phone *Phone, auto string) {
+	phone.t.Helper()
 	phone.Send(map[string]any{"type": "automation.run", "id": "ar", "automationId": auto})
 }
 
-func TestAnAutomationOfABotOnALinkedHostRunsInItsHomeChatThereAndOpensNoTaskHere(t *testing.T) {
-	mac, _ := linkedHost(t)
+func TestAFiringOfABotOnALinkedHostOpensItsTaskThere(t *testing.T) {
+	mac, host := linkedHost(t)
 	phone := mac.Owner(proto.CapBotsV2, proto.CapAutomations, proto.CapOrchestrator, proto.CapBotTasksV2)
 	bot := createBot(phone, mac, "Scout")
 	home := moveBot(phone, bot, "devbox", func(b proto.BotInfo) bool { return strings.HasPrefix(b.HomeAgentID, "devbox/") }).HomeAgentID
-	runHomeAutomation(mac, phone, bot)
-	var run proto.Run
-	phone.WaitFor("the run in its Home chat", runsAre(func(runs []proto.Run) bool {
-		if len(runs) == 1 {
-			run = runs[0]
+	runIs := func(n int, status string) (run proto.Run) {
+		t.Helper()
+		phone.WaitFor(fmt.Sprintf("run %d %s", n, status), runsAre(func(runs []proto.Run) bool {
+			if len(runs) == n {
+				run = runs[0]
+			}
+			return run.Status == status && run.BotTask != ""
+		}))
+		return run
+	}
+	get := func(task string) proto.WorkGet {
+		t.Helper()
+		return work[proto.WorkGet](phone, "bottask.get", bot, map[string]any{"taskId": task})
+	}
+	in := func(task, state, reason string) {
+		t.Helper()
+		mac.eventually(task+" "+state+"/"+reason, func() bool { g := get(task); return g.Row.State == state && g.Row.Reason == reason })
+	}
+
+	auto := saveHomeAutomation(mac, phone, bot, "", "await never")
+	runNow(phone, auto)
+	first := runIs(1, "running").BotTask
+	mac.eventually("the Home chat there on the task", func() bool {
+		g := get(first)
+		return len(g.Runs) == 1 && g.Runs[0].SessionID == home
+	})
+	if r := get(first).Row; r.Host != "devbox" || r.Origin != proto.WorkOriginSchedule || r.OriginName != "Nightly" || r.ProjectName != "wt" {
+		t.Errorf("its row = %+v", r)
+	}
+	there := work[proto.WorkList](host.Owner(proto.CapBotsV2, proto.CapBotTasksV2), "bottask.list", "", nil)
+	here := work[proto.WorkList](phone, "bottask.list", "", nil)
+	for _, l := range []proto.WorkList{there, here} {
+		if len(l.Rows) != 1 || l.Rows[0].TaskID != first {
+			t.Errorf("rows = %+v, want the one task", l.Rows)
 		}
-		return run.AgentID == home
-	}))
-	if run.BotTask != "" {
-		t.Errorf("run = %+v, want no task here", run)
 	}
-	botSaid(mac, phone, bot, "nightly check", home)
-	if l := work[proto.WorkList](phone, "bottask.list", "", nil); slices.ContainsFunc(l.Rows, func(r proto.WorkRow) bool { return r.Origin == proto.WorkOriginSchedule }) {
-		t.Errorf("tasks = %+v, want none for a wake that ran on the host", l.Rows)
+
+	work[proto.WorkDone](phone, "bottask.stop", bot, map[string]any{"taskId": first})
+	in(first, proto.WorkStateNeeds, proto.WorkReasonStopped)
+	runIs(1, "cancelled")
+	runNow(phone, auto)
+	if r := runIs(2, "skipped"); r.Why != "previous" || r.BotTask != first {
+		t.Errorf("run = %+v, want it skipped for %s", r, first)
 	}
+	work[proto.WorkDone](phone, "bottask.close", bot, map[string]any{"taskId": first})
+
+	saveHomeAutomation(mac, phone, bot, auto, "nightly check")
+	runNow(phone, auto)
+	second := runIs(3, "succeeded").BotTask
+	in(second, proto.WorkStateNeeds, proto.WorkReasonNotHandedIn)
+	runNow(phone, auto)
+	if third := runIs(4, "succeeded").BotTask; third == first || third == second {
+		t.Errorf("the next firing opened no task of its own: %s", third)
+	}
+	in(second, proto.WorkStateClosed, proto.WorkReasonReplaced)
 }

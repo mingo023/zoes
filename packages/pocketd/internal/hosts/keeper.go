@@ -29,6 +29,9 @@ type Outdated struct{ Name string }
 
 func (o Outdated) Error() string { return "Update Zoes on " + o.Name + " to review tasks." }
 
+// ErrNoFirings is a host that would take a firing for a task its owner asks for.
+var ErrNoFirings = errors.New("This host opens no task for a schedule")
+
 type Hosted struct {
 	ID          string
 	Paused      bool
@@ -216,7 +219,7 @@ func (m *Manager) dialTasks(ctx context.Context, id string, on func(kind string,
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
 	// bots.v2 is for the bot.update that tells a copy its pause and limit.
-	c, err := Dial(ctx, socket, token, on, proto.CapBotsHost, proto.CapBotsV2, proto.CapBotTasksV2)
+	c, err := Dial(ctx, socket, token, on, proto.CapBotsHost, proto.CapBotsV2, proto.CapBotTasksV2, proto.CapBotFirings)
 	if err != nil {
 		return nil, err
 	}
@@ -332,6 +335,9 @@ func (k *TaskKeeper) tell(ctx context.Context, c *Client, kp *keeping) error {
 
 // An error reply comes back as the *proto.Error.
 func send(ctx context.Context, c *Client, r proto.BotTaskRequest) ([]byte, error) {
+	if r.Automation != nil && !slices.Contains(c.Caps, proto.CapBotFirings) {
+		return nil, ErrNoFirings
+	}
 	raw, err := json.Marshal(r)
 	if err != nil {
 		return nil, err

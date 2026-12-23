@@ -51,6 +51,10 @@ func TestAnotherComputersPocketdReachesOnlyTheBotsItRunsHere(t *testing.T) {
 	if _, err := c.scopeToComputer(&proto.BotTaskRequest{Type: "bottask.create", BotID: theirs, Project: "elsewhere"}); err == nil {
 		t.Fatal("a project this computer lacks was taken")
 	}
+	home := proto.BotTaskRequest{Type: "bottask.create", BotID: theirs, Project: "elsewhere", Automation: &proto.Automation{ResultsTo: proto.ResultsHome}}
+	if _, err := c.scopeToComputer(&home); err != nil || home.Project != "" {
+		t.Fatalf("a firing for the Home chat = %q, %v", home.Project, err)
+	}
 
 	list := proto.BotTaskRequest{Type: "bottask.list", BotIDs: []string{mine, theirs, "gone", third}}
 	if watch, err := c.scopeToComputer(&list); err != nil || !slices.Equal(list.BotIDs, []string{theirs}) || !slices.Equal(watch, []string{theirs, "gone"}) {

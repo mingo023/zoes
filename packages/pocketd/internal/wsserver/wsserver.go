@@ -220,6 +220,8 @@ type Server struct {
 
 	BotTasks  BotTasks
 	TaskHosts *hosts.TaskKeeper
+	// Fire opens the task of an automation another computer keeps. With err it still has the task when only its start failed.
+	Fire func(proto.Automation) (task string, skipped bool, err error)
 	// workFeeds are the conns watching tasks, each with the bots it watches, nil for every one; attentions is what each
 	// bot's tasks last waited for.
 	workFeeds, attentions sync.Map

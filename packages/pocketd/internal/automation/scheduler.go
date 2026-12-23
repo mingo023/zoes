@@ -43,8 +43,10 @@ type Scheduler struct {
 	Post func(runID string, a proto.Automation) (res launch.Result, after int64, entry string, ok bool)
 	// Home puts the prompt of a bot's automation that reports to its Home chat there, as Post does for a session.
 	Home func(runID string, a proto.Automation) (res launch.Result, after int64, entry string, ok bool)
-	// While the last firing's task is unfinished it calls no start: skipped is true and task is that one.
-	Task func(a proto.Automation, start func(task string) (session string, err error)) (task string, skipped bool, err error)
+	// While the last firing's task is unfinished it calls no start: skipped is true and task is that one. A task opened
+	// on the bot's linked host calls none either: that computer starts it, and There follows it.
+	Task  func(a proto.Automation, start func(task string) (session string, err error)) (task string, skipped bool, err error)
+	There func(bot, task string) Watcher
 	// Turn follows a posted run's own turn, as TurnWatcher finds it, not the session's earlier ones.
 	Turn func(after int64, prompt, entry string) Watcher
 	// Moved is where a Home chat's end sent a queued entry on: the chat that took it over and its entry there. ok is
@@ -137,7 +139,13 @@ func (s *Scheduler) RunNow(id string) (proto.Run, error) {
 func (s *Scheduler) Resume() {
 	_, runs := s.Store.Snapshot()
 	for _, r := range runs {
-		if (r.Status == "running" || r.Status == "waiting") && r.AgentID != "" {
+		if r.Status != "running" && r.Status != "waiting" {
+			continue
+		}
+		if a, ok := s.Store.Automation(r.AutomationID); ok && r.AgentID == "" && r.BotTask != "" && s.There != nil {
+			go s.observe(r.ID, s.There(a.BotID, r.BotTask), true, 0)
+		}
+		if r.AgentID != "" {
 			watch := s.Watch
 			if r.TurnAfter > 0 || r.TurnPrompt != "" || r.TurnEntry != "" {
 				watch = s.Turn(r.TurnAfter, r.TurnPrompt, r.TurnEntry)
@@ -164,10 +172,7 @@ func (s *Scheduler) launch(run proto.Run, a proto.Automation) {
 		s.update(run.ID, func(r *proto.Run) { r.BotTask = task })
 		x := s.send(run.ID, a)
 		out = &x
-		if x.res.Err != nil {
-			return "", errors.New(x.res.Err.Message)
-		}
-		return x.res.AgentID, nil
+		return x.started()
 	})
 	switch {
 	case out != nil:
@@ -179,12 +184,27 @@ func (s *Scheduler) launch(run proto.Run, a proto.Automation) {
 		s.update(run.ID, func(r *proto.Run) {
 			r.Status, r.Why, r.BotTask, r.FinishedAt = "skipped", "previous", task, s.Now().UnixMilli()
 		})
+	case err == nil:
+		s.update(run.ID, func(r *proto.Run) { r.Status, r.BotTask = "running", task })
+		s.observe(run.ID, s.There(a.BotID, task), true, 0)
 	default:
 		s.update(run.ID, func(r *proto.Run) {
 			r.Status, r.Why, r.FinishedAt = "failed", Plain(err.Error(), maxWhy), s.Now().UnixMilli()
 		})
 		s.finished(run.ID)
 	}
+}
+
+func (x sent) started() (session string, err error) {
+	if x.res.Err != nil {
+		return "", errors.New(x.res.Err.Message)
+	}
+	return x.res.AgentID, nil
+}
+
+// Send starts a firing of a whose run another computer keeps.
+func (s *Scheduler) Send(runID string, a proto.Automation) (session string, err error) {
+	return s.send(runID, a).started()
 }
 
 func (s *Scheduler) send(runID string, a proto.Automation) sent {
@@ -277,8 +297,8 @@ func (s *Scheduler) observe(runID string, watch Watcher, worked bool, absentWait
 		if finished(next.Status) {
 			next.FinishedAt = s.Now().UnixMilli()
 		}
-		quiet := false
-		if a, ok := s.Store.Automation(r.AutomationID); ok && a.OnlyWhenFound && next.Status == "succeeded" {
+		quiet := seen.Quiet
+		if a, ok := s.Store.Automation(r.AutomationID); ok && a.OnlyWhenFound && !quiet && next.Status == "succeeded" {
 			if quiet, next.Summary = Quiet(next.Summary); !quiet {
 				next.Summary = seen.Summary
 			}

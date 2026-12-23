@@ -93,7 +93,7 @@ Rules that go with it:
 - **Active run:** its turn runs, its session has a queued or held prompt for this task, a worker of it is unsettled, or its background work is held. A run in the Home chat counts only for the turn that opened, named or was woken for the task.
 - **A hand-in stands** until its task is sent back, a run starts a worker, or an active run commits.
 - **When a task goes idle** (no active run, no open request) the outcome comes from facts, never from the reason it had: a standing hand-in → `review`; else a crash → `needs/failed`; else reminded this round → `needs/not_handed_in`; else remind. A reminder turn that asks, crashes or is retried therefore can't strand a task. Test: every event sequence up to four long, and no `working` task without an active run lacks a next event.
-- **The next firing of a schedule**, by its last task: `planned`, `working`, `needs/question`, `needs/permission` or `needs/stopped` → skipped, `skipped` + 1, event `skipped`. Anything else → the firing runs. The old task closes as `replaced` only by the row above.
+- **The next firing of a schedule**, by its last task: `planned`, `working`, `needs/question`, `needs/permission` or `needs/stopped` → skipped, `skipped` + 1, event `skipped`. Anything else → the firing runs. The old task closes as `replaced` only by the row above. For a bot on a linked computer the same holds there, by its last task on that host (section 6).
 - **Waits** (20 s sweep, 60 s without a live run, 10 s comments, 5 s start retry) are fields of one `bottask.Timing` with these defaults, so tests can shorten them. A pocketd under test runs with the defaults: nothing shortens a wait there today.
 - **A question beside other work:** any open request puts the task in `needs`, even while another run works.
 - **Queue:** one `queue_ord` per bot over `planned` tasks made by the owner or from a suggestion. The pump starts the first when the bot isn't paused and fewer than `tasksAtOnce` queue tasks are `working`. Only tasks that came through the queue count, also after an answer or a send back put them back to work. Work from chat and schedules starts at once and doesn't count.
@@ -429,11 +429,11 @@ server `bottask_diff.json`: `{"type":"bottask.diff","id":"4","botId":"bot-1","ta
 
 ### Changing
 
-Every one answers `bottask.done`, golden `bottask_done.json`: `{"type":"bottask.done","id":"10","botId":"bot-1","taskId":"bt_1","row":{…}}`. After a delete `row` is left out.
+Every one answers `bottask.done`, golden `bottask_done.json`: `{"type":"bottask.done","id":"10","botId":"bot-1","taskId":"bt_1","row":{…}}`. After a delete `row` is left out. `skipped: true` on a create says that a firing opened no task, and `taskId` names the one still open.
 
 | Verb | Fields besides `botId`, `taskId`, `requestId` |
 |---|---|
-| `bottask.create` | no `taskId`; `project`, `text` (1 to 8,000 bytes), `criteria?` (strings, 20 at most), `fileIds?` (from `bot.attachment.put`, 20 at most) |
+| `bottask.create` | no `taskId`; `project`, `text` (1 to 8,000 bytes), `criteria?` (strings, 20 at most), `fileIds?` (from `bot.attachment.put`, 20 at most). `automation?` is only for a linked computer (section 6), and is dropped from any other client |
 | `bottask.start` | – |
 | `bottask.move` | `before`: a planned task of that bot, or `""` for last |
 | `bottask.approve` | `revision` |
@@ -541,7 +541,9 @@ At hand-in, `source: seen` needs all of: the run is on Claude or Codex; an item 
 - It wakes on `Manager.Changed()`. It must not reuse `relayTasks`' fixed 5 s wait, or R34's 5 seconds after the link returns can't hold.
 - Offline: reads answer from the mirror with `copy: true` and `updatedAt`; a part it lacks and every change answer `unavailable`.
 - A bot moved to another computer: tasks stay where they were opened, readable here from the mirror. Its queued tasks are created again on the new host and closed on the old one. A task that waits for Start or was sent back stays, as creating it again would lose that. A task that stayed takes only `close`, `reopen`, `approve` and `delete`, and `get` lists only those in `actions`.
-- A firing of an automation goes to the bot's Home chat on its host as a plain prompt: it opens no task on either computer.
+- **A firing opens its task on the bot's host.** The schedule stays here and fires here. This computer sends the host `bottask.create` with the whole automation, over the keeper's connection, once the host announced `bot.firings.v1`. The host does what it does for its own bots: the skip and replace rules, the project of that name (none for one that reports to the Home chat), the bot's access, the session and the quiet rule. The task's origin is the schedule, and here it shows as a copy. The run in the automation's history names that task and ends as it does: `waiting` on a question or permission, `failed` when it needs the owner for another reason, `cancelled` when it is stopped or deleted.
+- A firing is sent once. When the link drops before the answer, the run fails here, though the host may have opened the task.
+- **A host without `bot.firings.v1`** gets the prompt in the bot's Home chat and opens no task. The run's history can then say "Session closed" while the turn still goes, as on `main`.
 
 ## 7. Who builds what
 
@@ -648,6 +650,8 @@ Shared files have one owner. Nobody else edits them; ask the owner.
 - **What a bot changes in a project with its own session isn't recorded** (R7 and R13 speak of the task's branch, commits and uncommitted edits). A task's changes are those of its workers' worktrees. The bot's rules forbid it to change a project itself, its sessions run in its own folder, and in the shared checkout its commits couldn't be told from the owner's.
 - **An idle task of a paused bot stays `working`, its row's reason `paused`, until the bot resumes** and only then gets the reminder, since a reminder is a turn and pausing starts nothing new (R3). R12's 60 seconds are about a run a restart killed: that task goes to `needs/failed` while paused too.
 - **`noPr` shows for a summary that speaks of a pull request, unless it says there is none** ("I opened no PR"). A plan to open one still counts as a claim: a line too many is better than a false claim passing.
+
+- **The Bots experiment is a setting of one desktop, and pocketd isn't told.** While it is off there, queues and schedules keep running, and bots work and ask as before. A question or permission stays open: nothing answers, dismisses or times it out because no screen lists it, so its run waits. It is listed again when Bots is turned on, on this desktop or another client meanwhile.
 
 ## Known gaps and not checked yet
 
