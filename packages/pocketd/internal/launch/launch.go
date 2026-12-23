@@ -18,6 +18,7 @@ import (
 	"syscall"
 	"time"
 
+	"pocketd/internal/agent"
 	"pocketd/internal/bots"
 	"pocketd/internal/config"
 	"pocketd/internal/daemon"
@@ -102,6 +103,8 @@ type Launcher struct {
 	Bots Bots
 	// Remote runs the Home chats of the bots set to run on a linked host; nil runs none of them.
 	Remote RemoteHomes
+	// Checkpoint keeps the work tree a chat's first prompt finds, before it goes out; nil keeps none.
+	Checkpoint func(context.Context, *agent.Agent)
 	// botTerms holds the run of each bot terminal spawned and not yet bound, by terminal id.
 	botTerms sync.Map
 	// retried holds the bots whose failed kickoff an open retried.
@@ -311,6 +314,9 @@ func (l *Launcher) create(w Who, s proto.LaunchSpec, progress func(step, note st
 	}
 	if r.Err == nil && s.Prompt != "" && Chat(s) {
 		if a, err := l.d.Agents.Get(r.AgentID); err == nil {
+			if l.Checkpoint != nil {
+				l.Checkpoint(context.Background(), a)
+			}
 			if err := a.Driver().Prompt(s.Prompt); err != nil {
 				r.Err = &Failure{Code: "spawn_failed", Message: "Couldn't send the prompt", Detail: err.Error()}
 			}
