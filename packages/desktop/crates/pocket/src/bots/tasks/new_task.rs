@@ -33,6 +33,8 @@ pub(super) struct NewForm {
     add: FocusHandle,
     scroll: ScrollHandle,
     tried: bool,
+    /// The task was made, but the open sheet holds something newer than what it was made from.
+    newer: bool,
     window: AnyWindowHandle,
 }
 
@@ -63,6 +65,7 @@ impl NewForm {
                 add: cx.focus_handle().tab_stop(true),
                 scroll: ScrollHandle::new(),
                 tried: false,
+                newer: false,
                 window: window.window_handle(),
             },
             subs,
@@ -106,9 +109,10 @@ fn stem_and_ending(name: &str) -> (&str, &str) {
     }
 }
 
-/// The draft is still the task `new` asked `bot` for: nothing was added to it since.
-fn asks(d: &NewTaskDraft, bot: &str, new: &NewTask) -> bool {
-    d.bot == bot && d.project == new.project && d.text.trim() == new.text && checks(&d.criteria) == new.criteria
+/// The draft is still the task `new` asked `bot` for: nothing in it has changed since.
+fn asks(d: &NewTaskDraft, files: &Uploads, bot: &str, new: &NewTask) -> bool {
+    let same = d.bot == bot && d.project == new.project && d.text.trim() == new.text && checks(&d.criteria) == new.criteria;
+    same && files.ready(bot).as_ref() == Some(&new.file_ids)
 }
 
 fn project_for(bot: &BotInfo, wanted: &str) -> String {
@@ -152,7 +156,7 @@ impl Desktop {
             self.agents.work.creating = None;
         }
         let f = &mut self.bot_screens.tasks.form;
-        (f.tried, f.criteria_open) = (false, !criteria.is_empty());
+        (f.tried, f.newer, f.criteria_open) = (false, false, !criteria.is_empty());
         f.criteria.update(cx, |s, cx| restore(s, criteria, window, cx));
         f.text.update(cx, |s, cx| {
             restore(s, text, window, cx);
@@ -277,6 +281,7 @@ impl Desktop {
         }
         let d = self.store.bots.new_task.clone();
         self.bot_screens.tasks.form.tried = true;
+        self.bot_screens.tasks.form.newer = false;
         let criteria = checks(&d.criteria);
         let bot = self.agents.bots.bot(&d.bot);
         let fits = missing(bot, &d.project, &d.text, criteria.len()).is_none() && bot.is_some_and(|b| self.host_unready(&b.host).is_none());
@@ -304,12 +309,14 @@ impl Desktop {
             return self.open_task_from_chat(key, window, cx);
         }
         let shown = self.overlay == Some(Overlay::BotTask) && matches!(self.bot_screens.tasks.sheet, Some(Sheet::New));
-        let d = &mut self.store.bots.new_task;
-        if shown || asks(d, &made.bot, &made.new) {
-            (d.text, d.criteria) = Default::default();
-            self.save_soon(cx);
-            self.bot_screens.tasks.form.files = Uploads::default();
+        let (d, f) = (&mut self.store.bots.new_task, &mut self.bot_screens.tasks.form);
+        if !asks(d, &f.files, &made.bot, &made.new) {
+            f.newer = shown;
+            return cx.notify();
         }
+        (d.text, d.criteria) = Default::default();
+        f.files = Uploads::default();
+        self.save_soon(cx);
         if !shown {
             return;
         }
@@ -427,6 +434,7 @@ impl Desktop {
             .child(div().flex().flex_col().gap(px(6.)).child(add).child(limits).children(files))
             .children(told.map(|m| note(m).id("new-task-incomplete").text_color(FAILED_TEXT)))
             .children(refused.map(|m| note(m).id("new-task-failed").text_color(FAILED_TEXT)));
+        let newer = f.newer.then(|| note("Task created. Your edits are in a new draft.").id("new-task-newer").text_color(TEXT_BODY));
         let go = filled_stop(ui::large(ui::button("new-task-create", Variant::Primary, None, if busy { "Creating…" } else { "Create task" })));
         let go =
             if busy || uploading || away || lacks.is_some() { off(go) } else { go.on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.create_task(cx))) };
@@ -441,7 +449,7 @@ impl Desktop {
             f.files.over.then(|| label("Attach up to 20 files.".into()).id("new-task-files-over").font_weight(FontWeight::NORMAL).text_color(FAILED_TEXT));
         let title = div().flex().flex_col().gap(px(8.)).child(title).children(over);
         let state = div().id(if busy { "new-task-creating" } else { "new-task-send" }).child(go);
-        let foot = div().flex().flex_col().gap(px(8.)).children(offline).child(in_a_row(vec![cancel(cx), state]));
+        let foot = div().flex().flex_col().gap(px(8.)).children(newer).children(offline).child(in_a_row(vec![cancel(cx), state]));
         sheet_frame(title.into_any_element(), 520., body, foot, Some((&f.scroll, zone)), window, cx)
     }
 
@@ -525,7 +533,7 @@ impl Desktop {
 
 #[cfg(test)]
 mod tests {
-    use super::{BotInfo, DraftFile, MAX_BYTES, NewTask, NewTaskDraft, Upload, asks, checks, missing, project_for, read, stem_and_ending};
+    use super::{BotInfo, DraftFile, MAX_BYTES, NewTask, NewTaskDraft, Upload, Uploads, asks, checks, missing, project_for, read, stem_and_ending};
 
     fn bot(projects: &[&str]) -> BotInfo {
         BotInfo { projects: projects.iter().map(|p| p.to_string()).collect(), ..Default::default() }
@@ -552,9 +560,35 @@ mod tests {
     fn a_draft_is_the_task_it_made_until_something_is_added_to_it() {
         let mut draft = NewTaskDraft { bot: "b1".into(), project: "/store".into(), text: "Fix it\n".into(), criteria: "Tests pass\n".into() };
         let made = NewTask { project: "/store".into(), text: "Fix it".into(), criteria: vec!["Tests pass".into()], ..Default::default() };
-        assert!(asks(&draft, "b1", &made));
+        let none = Uploads::default();
+        assert!(asks(&draft, &none, "b1", &made));
+        assert!(!asks(&NewTaskDraft { bot: "b2".into(), ..draft.clone() }, &none, "b1", &made));
+        assert!(!asks(&NewTaskDraft { project: "/web".into(), ..draft.clone() }, &none, "b1", &made));
+        assert!(!asks(&NewTaskDraft { criteria: String::new(), ..draft.clone() }, &none, "b1", &made));
         draft.text.push_str("\nAnd the footer");
-        assert!(!asks(&draft, "b1", &made));
+        assert!(!asks(&draft, &none, "b1", &made));
+    }
+
+    #[test]
+    fn a_file_added_or_removed_after_create_makes_it_another_draft() {
+        let draft = NewTaskDraft { bot: "b1".into(), text: "Fix it".into(), ..Default::default() };
+        let mut files = Uploads::default();
+        let upload = |files: &mut Uploads, name: &str| {
+            files.add([DraftFile::Path(name.into())]);
+            let job = files.start("b1").remove(0);
+            files.handed(&job, "b1", Ok((name.into(), format!("id-{name}"))));
+        };
+        upload(&mut files, "a.png");
+        files.answered("a.png", None);
+        let made = NewTask { text: "Fix it".into(), file_ids: files.ready("b1").unwrap(), ..Default::default() };
+        assert!(asks(&draft, &files, "b1", &made));
+        upload(&mut files, "b.png");
+        assert!(!asks(&draft, &files, "b1", &made), "one still on its way");
+        files.answered("b.png", None);
+        assert!(!asks(&draft, &files, "b1", &made), "one more than was sent");
+        files.remove(files.files[0].key);
+        files.remove(files.files[0].key);
+        assert!(!asks(&draft, &files, "b1", &made), "none left");
     }
 
     #[test]
