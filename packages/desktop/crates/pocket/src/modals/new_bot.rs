@@ -322,7 +322,7 @@ impl NewBotForm {
     /// The jobs to start from, in two columns, one under the other while `narrow`.
     fn roles(&self, narrow: bool, cx: &mut Context<Self>) -> Div {
         let picked = self.starters.iter().find(|s| Some(&s.key) == self.draft.starter.as_ref());
-        let card = |s: &WorkStarter, cx: &mut Context<Self>| {
+        let card = |row: usize, s: &WorkStarter, cx: &mut Context<Self>| {
             let (key, on) = (s.key.clone(), picked.is_some_and(|p| p.key == s.key));
             stop(div().id(SharedString::from(format!("new-bot-role-{}", segment(&s.key)))))
                 .flex_1()
@@ -338,6 +338,7 @@ impl NewBotForm {
                 .child(div().mt(px(4.)).text_size(px(12.)).line_height(px(17.)).text_color(TEXT_2).child(s.purpose.clone()))
                 .on_click(cx.listener(move |this, ev: &ClickEvent, window, cx| {
                     this.draft.toggle_starter(&key);
+                    this.starters_scroll.scroll_to_item(row);
                     if matches!(ev, ClickEvent::Mouse(_)) {
                         this.name.update(cx, |s, cx| s.focus(window, cx));
                     }
@@ -345,7 +346,8 @@ impl NewBotForm {
                 }))
         };
         let rows = self.starters.chunks(if narrow { 1 } else { 2 });
-        let rows: Vec<Div> = rows.map(|row| div().flex().gap(px(8.)).children(row.iter().map(|s| card(s, cx)).collect::<Vec<_>>())).collect();
+        let rows: Vec<Div> =
+            rows.enumerate().map(|(i, row)| div().flex().flex_none().gap(px(8.)).children(row.iter().map(|s| card(i, s, cx)).collect::<Vec<_>>())).collect();
         let schedule =
             picked.filter(|s| !s.schedule.is_empty()).map(|s| format!("{} · Off.{}Turn it on in Automations.", s.schedule, if self.tiny { "\n" } else { " " }));
         let head = div()
@@ -374,12 +376,7 @@ impl NewBotForm {
             }
             _ => None,
         };
-        let cards = div()
-            .id("new-bot-roles")
-            .min_h_0()
-            .overflow_y_scroll()
-            .track_scroll(&self.starters_scroll)
-            .child(div().flex().flex_col().gap(px(8.)).children(rows));
+        let cards = div().id("new-bot-roles").min_h_0().overflow_y_scroll().track_scroll(&self.starters_scroll).flex().flex_col().gap(px(8.)).children(rows);
         div()
             .min_h_0()
             .flex()
