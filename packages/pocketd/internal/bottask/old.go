@@ -1,6 +1,7 @@
 package bottask
 
 import (
+	"cmp"
 	"slices"
 
 	"pocketd/internal/botstore"
@@ -24,6 +25,12 @@ func (s *Tasks) adoptOld() error {
 	}
 	return s.store.Tx(func(tx *orch.Tx) error {
 		taskOfSession := map[string]string{}
+		last := map[string]orch.Delegation{}
+		for _, d := range ds {
+			if orch.IsWorker(d) {
+				last[cmp.Or(d.ChildID, d.TaskID)] = d
+			}
+		}
 		for _, d := range ds {
 			if !orch.IsWorker(d) {
 				continue
@@ -33,7 +40,7 @@ func (s *Tasks) adoptOld() error {
 				id = "bt_w_" + d.TaskID
 				taskOfSession[d.ChildID] = id
 			}
-			if err := s.adoptOne(tx, d, id, before(d), follows && d.ChildID != ""); err != nil {
+			if err := s.adoptOne(tx, d, id, before(last[cmp.Or(d.ChildID, d.TaskID)]), follows && d.ChildID != ""); err != nil {
 				return err
 			}
 		}
@@ -127,7 +134,7 @@ func (s *Tasks) adoptOne(tx *orch.Tx, d orch.Delegation, id string, state Task, 
 		tx.QueryRow(`SELECT COUNT(*) FROM bot_tasks WHERE goal_id = ? AND goal_id != ''`, d.Goal).Scan(&taken)
 		t := state
 		t.ID, t.BotID, t.Title, t.Request, t.Origin, t.Round = id, bot, titleOf(d.Title), clip(d.Brief, proto.MaxWorkText), proto.WorkOriginBot, 1
-		t.CreatedAt, t.UpdatedAt = d.CreatedAt, max(d.CreatedAt, d.SettledAt)
+		t.CreatedAt, t.UpdatedAt = d.CreatedAt, max(d.CreatedAt, d.SettledAt, t.StateAt)
 		if taken == 0 {
 			t.GoalID = d.Goal
 		}

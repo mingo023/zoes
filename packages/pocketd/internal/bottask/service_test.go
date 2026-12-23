@@ -1142,6 +1142,29 @@ func TestOnlyASummaryThatClaimsAPullRequestIsToldThereIsNone(t *testing.T) {
 		"I didn't finish the docs, but opened a PR for it": true,
 		"No tests fail in PR #12":                          true,
 		"Kept the cart. I opened no PR":                    false,
+func TestAWorkerFromBeforeThatWasGivenMoreIsATaskAtWork(t *testing.T) {
+	b := newBench(t, func(b *bench) {
+		home, _ := b.Home(b.bot.ID)
+		b.take(prompt{session: home, text: "hi"})
+		b.sink.Flush()
+		b.dispatch(orch.CmdDelegate, home, orch.DelegatePayload{Agent: "claude", Brief: "Old work", Title: "Old work", Started: true})
+		w := b.prompted(1, "Old work").session
+		b.end(w, "It is done", "")
+		b.wait("it to settle", func() bool { ds, _ := b.store.Delegations(`1`); return ds[0].Terminal() })
+		b.dispatch(orch.CmdMessageSend, w, orch.SendPayload{Text: "One more thing", Mode: "queue", Origin: orch.OriginContext, Refs: []string{orch.RefFollowUp}})
+		b.prompted(1, "One more thing")
+		b.wait("the follow-up", func() bool {
+			ds, _ := b.store.Delegations(`status = 'working'`)
+			return len(ds) == 1
+		})
+	})
+	b.wait("its task", func() bool { ts, _ := tasks(b.store.DB(), `1`); return len(ts) == 1 })
+	ts, _ := tasks(b.store.DB(), `1`)
+	if rs, _ := runs(b.store.DB(), ts[0].ID); where(ts[0]) != "working/running" || len(rs) != 2 {
+		t.Fatal(b.dump())
+	}
+}
+
 		"Kept the cart; haven’t opened a pull request yet": false,
 		"Pushed the branch without a draft PR":             false,
 		"Kept the cart and improved the price":             false,
