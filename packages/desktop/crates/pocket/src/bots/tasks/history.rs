@@ -36,6 +36,7 @@ fn happened(e: &WorkEvent) -> String {
         "question" => "Asked a question",
         "permission" => "Requested permission",
         "answered" => "Answered",
+        "expired" => "Request expired",
         "handed_in" => return format!("Handed in round {}", e.round),
         "sent_back" => "Sent back",
         "commented" => "Commented",

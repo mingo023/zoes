@@ -361,15 +361,17 @@ pub(crate) fn blocks(t: &WorkCache, v: &View) -> Vec<Block> {
             return out;
         }
     }
+    let asks = |expired: bool| (0..page.asks.len()).filter(move |i| page.asks[*i].expired == expired).map(Block::Ask);
     match page.row.state.as_str() {
         "planned" => out.push(Block::Queue),
         "working" => out.push(Block::Live),
-        "needs" if !page.asks.is_empty() => out.extend((0..page.asks.len()).map(Block::Ask)),
+        "needs" if asks(false).next().is_some() => out.extend(asks(false)),
         "needs" => out.push(Block::Trouble),
         "review" => {}
         _ if approved_beside(page) => {}
         _ => out.push(Block::Decided),
     }
+    out.extend(asks(true));
     feedback(t, &page.row, &mut out);
     if v.unsent && !page.offers("sendback") {
         out.push(Block::Unsent);
@@ -491,6 +493,11 @@ mod tests {
         let mut asking = task("needs");
         asking.page.as_mut().unwrap().asks = vec![WorkAsk::default(); 2];
         assert_eq!(blocks(&asking, &View::default())[3..5], [Block::Ask(0), Block::Ask(1)]);
+        for (state, leads) in [("needs", Block::Trouble), ("working", Block::Live)] {
+            let mut late = task(state);
+            late.page.as_mut().unwrap().asks = vec![WorkAsk { expired: true, ..Default::default() }];
+            assert_eq!(blocks(&late, &View::default())[3..5], [leads, Block::Ask(0)], "one that expired waits for nobody");
+        }
     }
 
     fn checked(said: &[(&str, bool)]) -> WorkCache {

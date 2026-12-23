@@ -110,7 +110,7 @@ export const WorkProof = Schema.Struct({
 export type WorkProof = typeof WorkProof.Type;
 
 /** Answered with permission.resolve. */
-export const WorkOpenAsk = Schema.Struct({ requestId: Schema.String, agentId: Schema.String, actor: Schema.String, kind: Schema.String, at: Schema.Number });
+export const WorkOpenAsk = Schema.Struct({ requestId: Schema.String, agentId: Schema.String, actor: Schema.String, kind: Schema.String, at: Schema.Number, expired: Schema.optional(Schema.Boolean), text: Schema.optional(Schema.String) });
 export type WorkOpenAsk = typeof WorkOpenAsk.Type;
 
 /** No `usage` means its agent reported none; `endedAt` is 0 while it runs. */

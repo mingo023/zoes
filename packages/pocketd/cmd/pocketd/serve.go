@@ -277,6 +277,9 @@ func serve(sock, handed string) error {
 		asked := req
 		asked.AgentID = broker.Asker(req)
 		o.engine.AskClosed(asked.AgentID, asked.RequestID, answer, choices)
+		if answer == proto.AnswerExpired {
+			answer = proto.AnswerGone
+		}
 		o.host.RecordAsk(req, answer)
 		botStore.Touch()
 	}

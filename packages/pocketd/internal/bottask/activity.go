@@ -108,7 +108,7 @@ func (s *Tasks) sessionEvents(v *view, r *Run) []proto.WorkEvent {
 					continue
 				}
 			}
-			if e.Kind == proto.EventAnswer && e.Result == proto.AnswerGone {
+			if e.Kind == proto.EventAnswer && (e.Result == proto.AnswerGone || e.Result == proto.AnswerExpired) {
 				continue
 			}
 			out = append(out, workEvent(r, e))

@@ -323,7 +323,9 @@ func (s *Store) workEvents(t Delegation) ([]proto.TaskEvent, error) {
 	work, err := s.WorkEvents(t.ChildID, t.TaskID, from, until)
 	out := make([]proto.TaskEvent, len(work))
 	for i, e := range work {
-		out[i] = e.TaskEvent
+		if out[i] = e.TaskEvent; e.Result == proto.AnswerExpired {
+			out[i].Result = proto.AnswerGone
+		}
 	}
 	return out, err
 }
@@ -357,7 +359,7 @@ func (s *Store) WorkEvents(session, task string, from, until int64) ([]WorkEvent
 		if r.ClosedAt != 0 && r.Outcome != "" {
 			result = r.Outcome
 			title := "Answered"
-			if result == proto.AnswerGone {
+			if result == proto.AnswerGone || result == proto.AnswerExpired {
 				title = "Request expired"
 			}
 			if kind == proto.EventQuestion && result == proto.AnswerOnce {

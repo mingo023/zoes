@@ -415,7 +415,7 @@ server `bottask_diff.json`: `{"type":"bottask.diff","id":"4","botId":"bot-1","ta
   "notes":[{"branchId":"bb_1","path":"src/cart.ts","side":"new","line":42,"head":"a1b2c3d","snippet":"restoreCart(buyer)","text":"Coupon is lost here"}]}]}
 ```
 
-`events[].kind`: `opened`, `queued`, `started`, `step`, `command`, `file`, `question`, `permission`, `answered`, `handed_in`, `sent_back`, `commented`, `reported`, `reminded`, `skipped`, `approved`, `merged`, `stopped`, `failed`, `closed`, `reopened`, `crashed`. `actor.kind`: `owner`, `bot`, `worker`, `zoes`. Lifecycle events are stored; `step`, `command` and `file` are read from the session's items and go when the session is pruned. Sorted by `at`, then stored before read, then id, so the order survives a restart.
+`events[].kind`: `opened`, `queued`, `started`, `step`, `command`, `file`, `question`, `permission`, `answered`, `expired`, `handed_in`, `sent_back`, `commented`, `reported`, `reminded`, `skipped`, `approved`, `merged`, `stopped`, `failed`, `closed`, `reopened`, `crashed`. `actor.kind`: `owner`, `bot`, `worker`, `zoes`. Lifecycle events are stored; `step`, `command` and `file` are read from the session's items and go when the session is pruned. Sorted by `at`, then stored before read, then id, so the order survives a restart.
 
 **`bottask.file`** — client `botId`, `taskId`, `fileId`. server: `{"type":"bottask.file","id":"7","botId":"bot-1","taskId":"bt_1","fileId":"f7","name":"cart.png","data":"<base64>"}`. For a linked host the file is kept here once opened (`botstore.PutFile`).
 
@@ -651,10 +651,12 @@ Shared files have one owner. Nobody else edits them; ask the owner.
 - **An idle task of a paused bot stays `working`, its row's reason `paused`, until the bot resumes** and only then gets the reminder, since a reminder is a turn and pausing starts nothing new (R3). R12's 60 seconds are about a run a restart killed: that task goes to `needs/failed` while paused too.
 - **`noPr` shows for a summary that speaks of a pull request, unless it says there is none** ("I opened no PR"). A plan to open one still counts as a claim: a line too many is better than a false claim passing.
 
-- **The Bots experiment is a setting of one desktop, and pocketd isn't told.** While it is off there, queues and schedules keep running, and bots work and ask as before. No question or permission is answered or dismissed because this desktop hides it: another client can answer it meanwhile, and it is listed again here when Bots is turned on. It waits as long as any request does, 10 minutes, or 24 hours in an automation's run, and is then denied.
+- **The Bots experiment is a setting of one desktop, and pocketd isn't told.** While it is off there, queues and schedules keep running, and bots work and ask as before. No question or permission is answered or dismissed because this desktop hides it: another client can answer it meanwhile, and it is listed again here when Bots is turned on. It waits as long as any request does, by the rule below.
+- **A request of a task's run waits 24 hours**, whoever opened the task and whatever the agent, and so does one in an automation's run. Any other waits 10 minutes. Whether a request is a task's is looked up when the 10 minutes pass, so it needs no word from the agent. Then it is denied: Activity gets an `expired` event, and `asks` keeps the last expired request of the round, with `expired: true` and what it asked in `text`, until something is handed in or another request opens. It can't be answered. A run whose agent ends its turn on that denial is `failed` with "Nobody answered its request within 24 hours", not `stopped`: nobody stopped it.
 
 ## Known gaps and not checked yet
 
+- A bot's worker started on another linked computer keeps that computer's 10 minutes: its pocketd knows no task.
 - A bot shipped while paused by a pocketd from before the task list stays held on the host after a resume, since that pocketd never sends `bot.update`. A task made for it on the host would wait; its owner has no task list to see it.
 - Claude's turn usage is summed per message from the transcript and its sub-agents'. Compaction, title and side-question calls aren't in it, so they aren't counted: they aren't the task's turns. A background sub-agent's tokens count in the next turn that ends.
 - Codex's turn usage is what each thread's running total grew by. A turn joined under way reports none.

@@ -290,7 +290,9 @@ export function botTasks(host: BotTasksHost) {
     const startFailed = task("bot_pip", "bt_startfail", "Rotate the webhook secret", "needs", "start_failed", 70, { reasonText: "codex isn’t signed in" });
     run(startFailed, { name: "Rotate secret", agent: "codex", state: "failed", sessionOpen: false, treeOpen: false, tree: "", endedAt: ago(70), error: "codex isn’t signed in" });
     const noHandin = task("bot_atlas", "bt_nohandin", "Profile the slow build", "needs", "not_handed_in", 140, { lastReply: "The linker takes most of the time. I can look further tomorrow." });
-    run(noHandin, { name: "Profile build", state: "done", endedAt: ago(141), workedMs: 610_000 });
+    const profile = run(noHandin, { name: "Profile build", state: "done", endedAt: ago(141), workedMs: 610_000 });
+    noHandin.late = { requestId: "ask-late", agentId: profile.sessionId, actor: profile.name, kind: "permission", at: ago(150), expired: true, text: "Wants to run perf record -g cargo build --release" };
+    event(noHandin, "expired", noHandin.late.text, { runId: profile.id, requestId: "ask-late", at: ago(150) });
     const stopped = task("bot_mira", "bt_stopped", "Rewrite the search filters", "needs", "stopped", 190);
     run(stopped, { name: "Search filters", state: "stopped", endedAt: ago(190), workedMs: 240_000, branch: "feat/filters" });
     task("bot_atlas", "bt_gonebranch", "Upgrade the payment library", "needs", "branch_gone", 300, { reasonText: "chore/payments", reasonBranch: "chore/payments" });
@@ -433,7 +435,7 @@ export function botTasks(host: BotTasksHost) {
       rounds: t.handins.map((h: Json) => ({ round: h.round, handinId: h.id, at: h.at, by: h.by })),
       ...(h && { handin: h }),
       proof: t.proof.filter((p: Json) => p.round === shown),
-      ...(t.asks.length && { asks: t.asks.map(({ request: _, ...a }: Json) => a) }),
+      ...((t.asks.length || t.late) && { asks: t.asks.length ? t.asks.map(({ request: _, ...a }: Json) => a) : [t.late] }),
       runs: t.runs, totals: totals(t),
       ...(t.findings?.length && { findings: t.findings }),
       ...(t.memory && { memory: t.memory }),

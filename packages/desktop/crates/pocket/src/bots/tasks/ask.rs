@@ -15,7 +15,7 @@ impl Desktop {
     pub(super) fn note_answers(&mut self) {
         let Some((key, t)) = self.picked_task() else { return };
         let key = key.clone();
-        let sent = t.page.iter().flat_map(|p| &p.asks).rfind(|a| self.bot_screens.chat.answered.contains(&a.request_id));
+        let sent = t.page.iter().flat_map(|p| &p.asks).rfind(|a| !a.expired && self.bot_screens.chat.answered.contains(&a.request_id));
         let Some(request) = sent.map(|a| a.request_id.clone()) else { return };
         let tasks = &mut self.bot_screens.tasks;
         if !tasks.answered.iter().any(|a| a.request == request) {
@@ -26,6 +26,10 @@ impl Desktop {
     }
 
     pub(super) fn ask_box(&mut self, bot: &str, ask: &WorkAsk, cx: &mut Context<Self>) -> Div {
+        if ask.expired {
+            let gone = if ask.kind == "permission" { "This permission request expired." } else { "This question expired." };
+            return well().child(note(ask.actor.clone())).child(heading(ask.text.clone())).child(note(gone).id("answer-stale"));
+        }
         let pending = self.agents.pending.iter().find(|p| p.request_id == ask.request_id && p.agent_id == ask.agent_id).cloned();
         let body = match (pending, self.agents.bots.bot(bot).cloned()) {
             (Some(p), Some(bot)) if ask.kind == "permission" => {

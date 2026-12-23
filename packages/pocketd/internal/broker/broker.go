@@ -19,7 +19,8 @@ import (
 // Timeout is how long a watched session's request waits for an answer before it is denied.
 var Timeout = 10 * time.Minute
 
-// UnattendedTimeout is how long a request from a run nobody watches (an automation's) waits before it is denied.
+// UnattendedTimeout is how long a request from a run nobody watches (an automation's, a bot task's) waits before it is
+// denied.
 var UnattendedTimeout = 24 * time.Hour
 
 type pending struct {
@@ -49,6 +50,9 @@ type Broker struct {
 	// Bot is the bot session runs as, a worker as the bot it works for; false for one that is no bot. Nil on a host
 	// with none. Set it before the first Ask.
 	Bot func(session string) (Bot, bool)
+	// OnTask says session asks for a bot's task, so its request waits UnattendedTimeout. It is asked once Timeout has
+	// passed, when the task has surely seen the request. Set it before the first Ask.
+	OnTask func(session string) bool
 
 	mu   sync.Mutex
 	hub  *hub.Hub
@@ -106,13 +110,19 @@ func (b *Broker) AskFor(ctx context.Context, req proto.PermissionRequest, key st
 
 	timer := time.NewTimer(timeout)
 	defer timer.Stop()
-	select {
-	case d := <-p.answer:
-		return d
-	case <-ctx.Done():
-		return b.giveUp(p, "")
-	case <-timer.C:
-		return b.giveUp(p, "deny")
+	for {
+		select {
+		case d := <-p.answer:
+			return d
+		case <-ctx.Done():
+			return b.giveUp(p, "", proto.AnswerGone)
+		case <-timer.C:
+			if timeout >= UnattendedTimeout || b.OnTask == nil || !b.OnTask(Asker(p.req)) {
+				return b.giveUp(p, "deny", proto.AnswerExpired)
+			}
+			timer.Reset(UnattendedTimeout - timeout)
+			timeout = UnattendedTimeout
+		}
 	}
 }
 
@@ -131,8 +141,8 @@ func (b *Broker) botOf(req proto.PermissionRequest) (Bot, bool) {
 }
 
 // giveUp denies p unless an answer already won the race to close it.
-func (b *Broker) giveUp(p *pending, decision string) Answer {
-	if _, ok := b.finish(p.req.RequestID, "deny", proto.AnswerGone, nil); !ok {
+func (b *Broker) giveUp(p *pending, decision, answer string) Answer {
+	if _, ok := b.finish(p.req.RequestID, "deny", answer, nil); !ok {
 		return <-p.answer
 	}
 	return Answer{Decision: decision, Gone: true}

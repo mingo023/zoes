@@ -116,6 +116,7 @@ const (
 	WorkEventQuestion   = "question"
 	WorkEventPermission = "permission"
 	WorkEventAnswered   = "answered"
+	WorkEventExpired    = "expired"
 	WorkEventHandedIn   = "handed_in"
 	WorkEventSentBack   = "sent_back"
 	WorkEventCommented  = "commented"
@@ -531,13 +532,15 @@ type WorkProof struct {
 	At      int64  `json:"at"`
 }
 
-// Answered with permission.resolve.
+// Answered with permission.resolve, unless it Expired: Text is what that one asked.
 type WorkOpenAsk struct {
 	RequestID string `json:"requestId"`
 	AgentID   string `json:"agentId"`
 	Actor     string `json:"actor"`
 	Kind      string `json:"kind"` // question permission
 	At        int64  `json:"at"`
+	Expired   bool   `json:"expired,omitempty"`
+	Text      string `json:"text,omitempty"`
 }
 
 // EndedAt is 0 while it runs.

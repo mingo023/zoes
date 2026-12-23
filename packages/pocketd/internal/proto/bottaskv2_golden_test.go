@@ -35,7 +35,8 @@ var botTaskServerGolden = map[string]any{
 			{ID: "bp_3", Round: 2, Kind: WorkProofLink, Caption: "Preview", URL: "https://example.test", By: "Mira", At: 1766444320000},
 			{ID: "bp_4", Round: 2, Kind: WorkProofFile, Caption: "Trace", Name: "trace.json", Size: 1024, FileID: "f8", By: "Fix cart", At: 1766444330000},
 		},
-		Asks: []WorkOpenAsk{{RequestID: "r1", AgentID: "a7", Actor: "Fix cart", Kind: WorkReasonQuestion, At: 1766444390000}},
+		Asks: []WorkOpenAsk{{RequestID: "r1", AgentID: "a7", Actor: "Fix cart", Kind: WorkReasonQuestion, At: 1766444390000},
+			{RequestID: "r0", AgentID: "a7", Actor: "Fix cart", Kind: WorkReasonPermission, At: 1766444380000, Expired: true, Text: "Wants to run bun install"}},
 		Runs: []WorkRun{
 			{ID: "br_2", Kind: WorkRunWorker, Name: "Fix cart", Agent: "claude", State: WorkRunDone, Round: 2, SessionID: "a7", SessionOpen: true, Tree: "/w/fix-cart", TreeOpen: true,
 				Branch: "fix/cart", WorkerID: "task9", StartedAt: 1766442100000, EndedAt: 1766444200000, WorkedMs: 310000, Usage: &TurnUsage{InputTokens: 1200, OutputTokens: 800}, Report: "Done."},

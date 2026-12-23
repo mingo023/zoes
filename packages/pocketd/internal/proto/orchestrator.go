@@ -170,12 +170,14 @@ type SentFile struct {
 	Size   int64  `json:"size"`
 }
 
-// The answers of an Ask. AnswerGone is one nobody gave: the turn ended or pocketd restarted first.
+// The answers of an Ask. AnswerGone is one nobody gave: the turn ended or pocketd restarted first. AnswerExpired, one
+// nobody gave in time, stays inside pocketd: clients read gone.
 const (
-	AnswerOnce   = "once"
-	AnswerAlways = "always"
-	AnswerDenied = "denied"
-	AnswerGone   = "gone"
+	AnswerOnce    = "once"
+	AnswerAlways  = "always"
+	AnswerDenied  = "denied"
+	AnswerGone    = "gone"
+	AnswerExpired = "expired"
 )
 
 // Ask is a timeline item: a permission a bot asks its owner for, answered with permission.resolve while Answer is empty.

@@ -280,11 +280,10 @@ func (s *Tasks) Get(ctx context.Context, r proto.BotTaskRequest) (proto.WorkGet,
 		}
 	}
 	for _, a := range v.asks {
-		kind := proto.WorkEventPermission
-		if a.Kind == "question" {
-			kind = proto.WorkEventQuestion
-		}
-		g.Asks = append(g.Asks, proto.WorkOpenAsk{RequestID: a.ID, AgentID: a.Session, Actor: a.run.ActorName, Kind: kind, At: a.CreatedAt})
+		g.Asks = append(g.Asks, proto.WorkOpenAsk{RequestID: a.ID, AgentID: a.Session, Actor: a.run.ActorName, Kind: askKind(a.Request), At: a.CreatedAt})
+	}
+	if len(v.asks) == 0 && r.Round == 0 {
+		g.Asks = s.lastExpired(v)
 	}
 	s.putRuns(v, &g)
 	fs, err := findings(s.store.DB(), v.ID)

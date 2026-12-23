@@ -311,3 +311,46 @@ func TestTheAskerOfARoutedRequestIsTheMember(t *testing.T) {
 		t.Fatalf("plain: %q", got)
 	}
 }
+
+func setTimeouts(t *testing.T, watched, unattended time.Duration) {
+	was, wasUnattended := Timeout, UnattendedTimeout
+	Timeout, UnattendedTimeout = watched, unattended
+	t.Cleanup(func() { Timeout, UnattendedTimeout = was, wasUnattended })
+}
+
+func TestATaskRunsRequestWaitsADayAndAPlainChatsTenMinutes(t *testing.T) {
+	if Timeout != 10*time.Minute || UnattendedTimeout != 24*time.Hour {
+		t.Fatalf("waits %v, or %v unattended", Timeout, UnattendedTimeout)
+	}
+	setTimeouts(t, 20*time.Millisecond, time.Minute)
+	b := New(hub.New())
+	b.OnTask = func(session string) bool { return session == "worker" }
+	if d := <-askAs(b, "chat", "", Timeout); d != "deny" {
+		t.Errorf("a plain chat's request: %q", d)
+	}
+	got := askAs(b, "home", "worker", Timeout)
+	open := waitOpen(t, b, 1)
+	time.Sleep(60 * time.Millisecond)
+	if len(b.Open()) != 1 {
+		t.Fatal("the task's request closed as a plain chat's does")
+	}
+	b.Resolve(open[0].RequestID, Answer{Decision: "allow"})
+	if d := <-got; d != "allow" {
+		t.Errorf("the task's request: %q", d)
+	}
+}
+
+func TestATaskRunsRequestIsDeniedAsExpiredWhenItsDayIsOver(t *testing.T) {
+	setTimeouts(t, 10*time.Millisecond, 40*time.Millisecond)
+	b := New(hub.New())
+	b.OnTask = func(string) bool { return true }
+	closed := make(chan string, 1)
+	b.OnClose = func(_ proto.PermissionRequest, answer string, _ map[string]string) { closed <- answer }
+	from := time.Now()
+	if d := <-ask(b, context.Background(), "worker", "k"); d != "deny" || time.Since(from) < UnattendedTimeout {
+		t.Errorf("%q after %v", d, time.Since(from))
+	}
+	if got := <-closed; got != proto.AnswerExpired {
+		t.Errorf("closed as %q", got)
+	}
+}

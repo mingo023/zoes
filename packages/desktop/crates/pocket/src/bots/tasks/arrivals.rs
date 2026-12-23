@@ -30,7 +30,7 @@ impl Arrivals {
     pub(super) fn look(&mut self, task: &TaskKey, page: &WorkTask, at: Instant) {
         let now = Seen {
             task: task.clone(),
-            asks: page.asks.iter().map(|a| a.request_id.clone()).collect(),
+            asks: page.asks.iter().filter(|a| !a.expired).map(|a| a.request_id.clone()).collect(),
             handin: page.handin.as_ref().map(|h| h.id.clone()).unwrap_or_default(),
             step: page.latest.as_ref().map(|l| l.text.clone()).unwrap_or_default(),
             reason: page.row.reason.clone(),

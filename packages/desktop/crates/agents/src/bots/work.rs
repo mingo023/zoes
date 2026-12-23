@@ -200,6 +200,9 @@ pub struct WorkAsk {
     pub actor: String,
     pub kind: String,
     pub at: i64,
+    /// Nobody answered in time. `text` is what it asked, since the request itself is gone.
+    pub expired: bool,
+    pub text: String,
 }
 
 #[derive(Deserialize, Default, Clone, Debug, PartialEq)]
@@ -1593,7 +1596,8 @@ mod tests {
         );
         assert_eq!((handin.checks[1].status.as_str(), handin.checks[1].source.as_str()), ("unchecked", ""));
         assert_eq!((page.proof[0].file_id.as_str(), page.proof[0].size, page.proof[1].output.as_str()), ("f7", 48211, "4 pass"));
-        assert_eq!((page.asks[0].request_id.as_str(), page.asks[0].agent_id.as_str()), ("r1", "a7"));
+        assert_eq!((page.asks[0].request_id.as_str(), page.asks[0].agent_id.as_str(), page.asks[0].expired), ("r1", "a7", false));
+        assert_eq!((page.asks[1].expired, page.asks[1].text.as_str()), (true, "Wants to run bun install"));
         let run = &page.runs[0];
         assert_eq!((run.session_id.as_str(), run.session_open, run.tree_open, run.worker_id.as_str()), ("a7", true, true, "task9"));
         assert_eq!((run.started_at, run.ended_at, run.worked_ms), (1766442100000, 1766444200000, 310000));

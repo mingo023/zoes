@@ -8,6 +8,7 @@ import (
 	"pocketd/internal/automation"
 	"pocketd/internal/botstore"
 	"pocketd/internal/bottask"
+	"pocketd/internal/broker"
 	"pocketd/internal/hosts"
 	"pocketd/internal/orch"
 	"pocketd/internal/proto"
@@ -20,6 +21,14 @@ func wireBotTasks(ctx context.Context, o *orchestrator, ws *wsserver.Server, tas
 	tasks.Automated = automated(autos, bots)
 	ws.BotTasks, o.tools.Tasks = tasks, tasks
 	followBotTasks(o, tasks)
+	closed := ws.Broker.OnClose
+	ws.Broker.OnTask = tasks.Asks
+	ws.Broker.OnClose = func(req proto.PermissionRequest, answer string, choices map[string]string) {
+		if answer == proto.AnswerExpired {
+			tasks.AskExpired(broker.Asker(req), req.RequestID)
+		}
+		closed(req, answer, choices)
+	}
 	if ws.Hosts != nil {
 		keeper := hosts.NewTaskKeeper(ws.Hosts.Manager, tasks, botsByHost(bots), ws.BotTasksChanged)
 		ws.TaskHosts = keeper

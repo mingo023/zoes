@@ -14,6 +14,7 @@ import (
 )
 
 func (s *Tasks) decide(v *view) {
+	s.failExpired(v)
 	s.logRuns(v)
 	if v.starts() {
 		v.step(Event{Kind: evWork})
@@ -69,12 +70,12 @@ func (v *view) starts() bool {
 }
 
 func (s *Tasks) decideWork(v *view) {
-	var stopped *Run
 	// Workers are read before turns: one that a turn started and then ended on would be missed.
 	if ds, err := s.store.Delegations(ofTask, v.ID); err != nil || len(ds) != len(v.workers) {
 		v.lookAgainIn = 50 * time.Millisecond
 		return
 	}
+	var stopped *Run
 	for _, r := range v.runs {
 		if r.Kind == proto.WorkRunReview || r.EndedAt == 0 || r.Counted || r.Round != v.Round {
 			continue

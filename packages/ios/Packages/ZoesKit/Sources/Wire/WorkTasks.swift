@@ -122,13 +122,15 @@ public struct WorkProof: Codable, Hashable, Sendable {
     public var at: Int64
 }
 
-/// A session's open question or permission, answered with `permission.resolve`.
+/// A session's open question or permission, answered with `permission.resolve`; or the last that expired, with what it asked in `text`.
 public struct WorkOpenAsk: Codable, Hashable, Sendable {
     public var requestId: String
     public var agentId: String
     public var actor: String
     public var kind: String
     public var at: Int64
+    public var expired: Bool?
+    public var text: String?
 }
 
 /// One session's part in a task. No `usage` means its agent reported none; `endedAt` is 0 while it runs.
