@@ -1,6 +1,6 @@
 # Zoes Bots: QA plan
 
-QA lead, 2026-12-22. Against PRD **draft 4** with every QA rewrite folded in (38 requirements, 159 bulleted criteria), base `7c19cf84` (= `origin/main`, fetched today). Verbs and codes are from `contract.md` (`bottask.*`, `requestId`, `stale`, `Own`, cap `bot.tasks.v2`), which appeared while this was written.
+QA lead, 2026-12-22. Against PRD **draft 4** with every QA rewrite folded in (38 requirements, 162 bulleted criteria with the later amendments), base `7c19cf84` (= `origin/main`, fetched today). Verbs and codes are from `contract.md` (`bottask.*`, `requestId`, `stale`, `Own`, cap `bot.tasks.v2`), which appeared while this was written.
 
 ## How it is run
 
@@ -137,7 +137,7 @@ The designer judges the look; QA supplies the captures and checks what can be pr
 
 | Row | How | Test or journey | Evidence |
 |---|---|---|---|
-| R5.0 | D | J-page: section ids appear in PRD order | layout, png |
+| R5.0 | D | J-page: section ids appear in the order of R5 (design.md is the source): title; state and request line; latest summary with open points, first image beside or below; checks; what changed; rest of proof; decisions; second opinion; runs; activity; comments | layout, png |
 | R5.1 | D | J-page: every section reached with no `agent`/chat open frame | png, frames |
 | R5.2 | R + D | `a_section_with_nothing_is_left_out`; J-page empty task, no error ids | log, layout |
 | R6.0 | P | `TestATimelineHoldsStartsStepsCommandsFilesAsksHandInsDecisionsAndComments` | log |
@@ -145,7 +145,7 @@ The designer judges the look; QA supplies the captures and checks what can be pr
 | R6.2 | P | `TestEveryTimelineEntryNamesItsActor` | log |
 | R6.3 | P | `TestARestartKeepsTheTimelineAndItsOrder` | log |
 | R6.4 | D | J-scale: count entry ids in layout < 100 | layout |
-| R7.0 | P + D | `TestATaskDiffListsFilesWithAddedAndRemovedLines`; J-page | log, png |
+| R7.0 | P + D | `TestATaskDiffListsFilesWithAddedAndRemovedLines`; a commit the bot makes itself in a project folder is not listed (only its workers' worktrees count); J-page | log, png |
 | R7.1 | P | `TestACommitWithNoPullRequestShowsItsFilesCountsAndDiff` | log |
 | R7.2 | P + D | `TestTwoWorkersShowTwoBranchesByName`; J-page | log, png |
 | R7.3 | P + D | `TestSinceYouSentItBackShowsOnlyLaterCommits`; J-page switch | log, png |
@@ -185,12 +185,13 @@ The designer judges the look; QA supplies the captures and checks what can be pr
 | R11.5 | P + D | `TestZoesGathersBranchCommitsAndFilesAndSaysNoPullRequestFound`; J-page | log, png |
 | R11.6 | P | `TestNoBotToolApprovesOrReopens`; `TestNoBotPrincipalMayCallAnOwnerVerb` (iterates the verb registry) | log |
 | R12.1 | P | `TestASilentEndIsAskedOncePerRoundThenNeedsYou`; `TestAStoppedRunIsNotAsked` | log |
-| R12.2 | P + D | `TestACrashOrFailedStartWithNoHandInThisRoundNeedsYouWithTheErrorAndRetry` (kill, host gone → `failed`; `--model bogus` → tried again after 5 s, then `start_failed`); J-states | log, png |
+| R12.2 | P + D | `TestACrashOrFailedStartWithNoHandInThisRoundNeedsYouWithTheErrorAndRetry` (kill → `failed`; a linked computer that dies shows its last copy while away and `failed` once it is back; `--model bogus` → tried again after 5 s, then `start_failed`); J-states | log, png |
 | R12.3 | P | `TestAFailedStartIsTriedOnceMoreThenLeftAlone` (also restart, Stop, Close and pause inside the 5 s) | log |
-| R12.4 | P | `TestAfterARestartNothingStaysWorkingWithoutARunForAMinute` | log |
+| R12.4 | P | `TestAfterARestartNothingStaysWorkingWithoutARunForAMinute` (runs the restart killed, bot paused or not; R12.5 covers a run that had already ended) | log |
+| R12.5 | P + R + D | A paused bot's task whose run ended with no hand-in: stays Working with reason `paused` and is not reminded, past 60 s and across a restart; on resume, asked once (R12.1); a run that fails while paused → Needs you. R and D: the list row and task say "{bot} is paused" in place of the latest step and offer Wake, which resumes the bot. A paused bot with a run still active shows that run's steps, not the paused line | log, png, frames |
 | R13.0 | P | `TestAQuietEndClosesWithItsReason` | log |
 | R13.1 | P + D | `TestAQuietScheduledRunIsOnlyUnderClosed`; J-list | log, png |
-| R13.2 | P | `TestAQuietEndIsRefusedWithSomethingToReview` (table: commit, dirty, PR, proof, question) | log |
+| R13.2 | P | `TestAQuietEndIsRefusedWithSomethingToReview` (table: a worker's commit, its uncommitted edits, PR, proof, question); the bot's own commit in a project folder is not on the task and doesn't block it | log |
 | R13.3 | P | `TestAnOwnersTaskCannotEndQuietly` | log |
 
 ### D. Your review
@@ -227,17 +228,19 @@ The designer judges the look; QA supplies the captures and checks what can be pr
 | R17.3 | P | `TestACommentApprovesAnswersAndClosesNothing` | log |
 | R17.4 | P | `TestCommentsInTheFirstOnesTenSecondsReachTheBotTogether` | log |
 | R17.5 | P | `TestACommentSentTwiceIsStoredOnce` | log |
-| R18.0 | D | J-ask: questions and permissions with options, answered on the task | png, frames |
+| R18.0 | D | J-ask: questions and permissions with options, answered on the task; an expired one shows what was asked, with nothing to press | png, frames |
 | R18.1 | P | `TestAnAnswerOnTheTaskChatOrSessionSettlesAllThree`, for a bot's own run and a worker's | log |
 | R18.2 | P + D | `TestOneOfTwoQuestionsAnsweredLeavesNeedsYou` (one from the bot's own run, one from a worker); J-ask | log, png |
 | R18.3 | P + D | `TestAnAnsweredOrExpiredQuestionCannotBeAnsweredAgain`, both kinds of run; J-ask | log, png |
+| R18.4 | P + T + D | A permission request or question from any run of a bot task, whoever opened the task, waits past 10 minutes and up to 24 hours, then is denied; Activity says it expired the run is failed, not stopped, and the page shows the request as expired and not answerable; a plain chat keeps 10 minutes. A worker whose request expired is failed, "Nobody answered its request within 24 hours", offers Retry, and its bot is told (`TestAWorkerItsExpiredRequestEndedFailedAndItsBotIsToldSo`). The clock is a unit-test clock: end to end, check that the bot's own question and a worker's still answer after 11 minutes and a plain chat's does not; the full 24 hours is the unit test's. Passes with one known gap (contract.md, "Known gaps"): a worker a bot starts on another linked computer than its own still ends a request after 10 minutes, with no "expired" in Activity and no expired request. A bot on a linked computer with its workers there gets the 24 hours | log, png |
 | R19.1 | P + D | `TestStopEndsEveryRunAndNeedsYouStopped`; J-life | log, png |
 | R19.2 | P + D | `TestCloseFromEveryStateStopsRunsAndKeepsBranchAndWorktree`; J-life asks first | log, png, frames |
 | R19.3 | P | `TestReopenReturnsToReviewOnlyWithAHandInThisRound` (table: approved, closed with one, sent back then stopped and closed, ended quietly; the last two give Needs you "Reopened" with Send back and Close) | log |
 | R19.4 | P | `TestNoReviewActionRemovesABranchWorktreeOrFile` (snapshot refs and tree around every owner verb) | log |
+| R19.5 | P | `TestAStopAfterARequestExpiredAndTheWorkWentOnIsTheOwners`: a Stop after an expiry the agent worked on from leaves Needs you, stopped, not failed | log |
 | R20.0 | D | J-page: each run's session and worktree (terminal, changes) open. External editor: unverified | png, frames |
 | R20.1 | D | J-page: "Bring into the project" absent, or present and leaves a frame | png, frames |
-| R20.2 | D | J-page: opened session id is the run's; Back gives same task and row bounds | layout before/after |
+| R20.2 | D | J-page: opened session id is the run's; "Back to task" and Ctrl+[ give the same task, run and scroll; Back from a worktree returns there too; Cmd+[ on macOS is unverified | layout before/after |
 | R21.0 | P | `TestASecondOpinionDefaultsToAnotherAgentAndFindingsHaveFileAndLine` | log |
 | R21.1 | P + D | `TestAReviewRunLeavesTheTaskInReview`; J-page | log, png |
 | R21.2 | D | J-send: finding becomes a staged note in one press | png |
@@ -273,6 +276,7 @@ The designer judges the look; QA supplies the captures and checks what can be pr
 | R28.3 | P | `TestAFiringIsSkippedAndCountedWhileTheLastTaskIsPlannedWorkingAskingOrStoppedByYou`; closing it, or sending it back and finishing, lets the next firing run | log |
 | R28.4 | P | `TestAFiringReplacesAFailedTaskUnlessItHasSomethingToKeep` | log |
 | R28.5 | P | `TestATaskInReviewDoesNotBlockTheNextFiring` | log |
+| R28.6 | P | `TestAFiringOfABotOnALinkedHostOpensItsTaskThere`; it shows on this computer, and skip and replace go by the last task on that host; an older linked pocketd gets the prompt in Home and no task | log |
 | R29.1 | P + D | `TestASuggestionFromASendBackQuotesYouOnTheTaskAndIsInNoPromptUntilAccepted`; J-page | log, png |
 | R29.2 | P | `TestTheTurnCarryingFeedbackAsksForASuggestion` | log |
 | R29.3 | P | existing memory tests (accept, edit, remove, undo tidy) | log |
@@ -300,6 +304,7 @@ The designer judges the look; QA supplies the captures and checks what can be pr
 | R34.2 | P + D | `TestAnOfflineHostsTasksStayFromTheLocalCopyAndRefuseActions`, also after a home restart; J-offline "Last updated" | log, png |
 | R34.3 | P + D | `TestWhatTheCopyLacksSaysItNeedsThatMachine` (diff, unopened file); J-offline | log, png |
 | R34.4 | P | `TestWithinFiveSecondsOfReconnectingTheListIsRealAndUnmarked` (timed from the link, not the drop) | log |
+| R34.5 | P | `TestABotsMoveStopsItsTaskWhereItRuns` (off a host, off an offline host, to a host) and `TestABotThatMovesAwayLeavesNothingAtWorkHere`: the running task ends Needs you, stopped, where it ran; an offline host is told once back | log |
 | R35.1 | U + P | `TestUpgradingLosesNoBotChatMemoryScheduleOrWorker`, on a database written by the base build | log, row counts |
 | R35.2 | P | `TestEndedHomeWorkersBecomeClosedFromBeforeTasksAndNotifyNothing` | log |
 | R35.3 | P | `TestUnfinishedHomeWorkersKeepTheirState` | log |
@@ -319,7 +324,7 @@ The designer judges the look; QA supplies the captures and checks what can be pr
 | R37 Card in chat (7) | D | J-chat | png |
 | R37.1 | D + grep | every screen light and `dark`; added strings have no "Anywhere" or "goal" | png pairs, grep |
 | R38.0 | D | Settings row under Experiments, off by default, text names tasks and review | png |
-| R38.1 | D + R | J-optin: no bot ids when off, appears without restart, nothing deleted; `off_means_no_bot_notification` | png, log |
+| R38.1 | D + R | J-optin: nothing of a bot listed, announced or opened when off (palette, Activity, tabs, groups, cycling, Inbox, badges, alerts, pending requests); appears without restart, nothing deleted; `off_means_no_bot_notification` | png, log |
 | R38.2 | P + D | `TestSchedulesAndQueuesRunWithNoClientShowingBots`; J-optin text | log, png |
 | R38.3 | read | first line of the lead's morning note says how to turn Bots on | quote |
 
