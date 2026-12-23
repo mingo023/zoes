@@ -364,6 +364,7 @@ impl Reader {
     }
 
     fn enter(&mut self, how: Enter) {
+        self.arrivals.forget();
         self.entered = Some((how, Instant::now()));
         self.entries += 1;
     }

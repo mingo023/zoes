@@ -1,5 +1,6 @@
 //! One task's page: its bar, then every block of it in one list, over the footer.
 
+use super::arrivals::STEPS;
 use super::blocks::{self, Block, Section};
 use super::ids;
 use super::logic::{self, Way};
@@ -24,7 +25,6 @@ const BESIDE: f32 = 700.;
 /// The height of a row in the menu of rounds.
 const ROUND: f32 = 48.;
 const HANDS_IN: Duration = Duration::from_millis(250);
-const STEPS: Duration = Duration::from_millis(240);
 const RETURNS: Duration = Duration::from_millis(160);
 
 pub(crate) fn note(text: impl Into<SharedString>) -> Div {
@@ -668,11 +668,19 @@ impl Desktop {
         };
         let reply = (!page.last_reply.is_empty())
             .then(|| div().flex().flex_col().gap(px(4.)).child(chip("Last reply")).child(prose("task-last-reply", &page.last_reply)));
-        well()
+        let why = well()
             .child(heading(head.to_string()).text_color(ink))
             .when(!said.is_empty(), |d| d.child(div().id("task-reason").child(prose("task-reason-text", &said))))
             .children(guide.map(|text| note(text).mt(px(-2.))))
-            .children(reply)
+            .children(reply);
+        let arrivals = &self.bot_screens.tasks.reader.arrivals;
+        let time = Enter::Fade.time();
+        div().child(match arrivals.trouble(time) {
+            true => why
+                .with_animation(("task-trouble", arrivals.troubles), Animation::new(time).with_easing(ease_out_quint()), |d, t| d.opacity(t))
+                .into_any_element(),
+            false => why.into_any_element(),
+        })
     }
 
     /// What a working task does right now.
