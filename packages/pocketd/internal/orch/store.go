@@ -81,6 +81,24 @@ func (s *Store) Tx(f func(*Tx) error) error {
 // DB is for reads.
 func (s *Store) DB() *sql.DB { return s.db }
 
+// CancelUnstarted cancels each task one of parents asked for that has no session yet, with the launch queued for
+// it, so nothing starts one. The parent isn't told.
+func (s *Store) CancelUnstarted(parents []string, now time.Time) error {
+	return s.Tx(func(tx *Tx) error {
+		for _, p := range parents {
+			if _, err := tx.Exec(`UPDATE outbox SET state = 'failed', last_error = 'its task was cancelled' WHERE kind = ? AND state IN ('pending', 'running')
+				AND session_id IN (SELECT 'launch:' || task_id FROM delegations WHERE parent_id = ? AND status IN (?, ?))`, EffLaunch, p, TaskQueued, TaskStarting); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(`UPDATE delegations SET status = ?, delivery = ?, settled_at = ? WHERE parent_id = ? AND status IN (?, ?)`,
+				TaskCancelled, DeliverDisposed, now.UnixMilli(), p, TaskQueued, TaskStarting); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
 // Prune drops what retention no longer keeps: events after a day (each
 // session's newest stays), receipts after a week, and a closed session with
 // everything it owns 15 days after it closed, unless a bot had it as its Home

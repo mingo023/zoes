@@ -92,6 +92,49 @@ func TestWhateverLaunchesASessionABotRanHasItAskUntilItIsSavedSoAndAnyOtherKeeps
 	}
 }
 
+func TestWhatABotsSessionAskedForAndNotStartedIsCancelledOnce(t *testing.T) {
+	o, home := withoutStore(t)
+	db := dbtest.Open(t, filepath.Join(home, "pocketd.db"))
+	if _, err := db.Exec(`INSERT INTO ask_first (agent) VALUES ('a-bot')`); err != nil {
+		t.Fatal(err)
+	}
+	queue := func(task, parent string) {
+		t.Helper()
+		if err := o.store.Tx(func(tx *orch.Tx) error {
+			_, err := tx.Exec(`INSERT INTO delegations (task_id, parent_id, access, status, created_at) VALUES (?, ?, 'auto', 'queued', 1)`, task, parent)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	status := func(task string) string {
+		t.Helper()
+		ts, err := o.store.Delegations(`task_id = ?`, task)
+		if err != nil || len(ts) != 1 {
+			t.Fatalf("task %s: %+v, %v", task, ts, err)
+		}
+		return ts[0].Status
+	}
+	queue("bots", "a-bot")
+	queue("mine", "a-mine")
+
+	o.endUnstarted(db)
+
+	if got := status("bots"); got != orch.TaskCancelled {
+		t.Fatalf("the worker a bot left waiting is %s", got)
+	}
+	if got := status("mine"); got != orch.TaskQueued {
+		t.Fatalf("another session's worker is %s", got)
+	}
+
+	queue("later", "a-bot")
+	o.endUnstarted(db)
+
+	if got := status("later"); got != orch.TaskQueued {
+		t.Fatalf("what the session asked for once bots were gone is %s", got)
+	}
+}
+
 func TestAnUpgradeFromAPocketdWithoutTheStoreTakesInWhatItHandsDown(t *testing.T) {
 	o, _ := withoutStore(t)
 	f, err := handoff.Read("../../internal/handoff/testdata/format1.json")

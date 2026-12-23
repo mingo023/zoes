@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -315,6 +316,46 @@ func TestUpgradingEndsTheWorkBotsLeftWaitingAndLeavesOtherWorkAlone(t *testing.T
 		if n := countRows(s, q); n != want {
 			t.Errorf("%s = %d, want %d", q, n, want)
 		}
+	}
+}
+
+func TestWhatASessionAskedForAndNotStartedIsCancelledAndNeverLaunched(t *testing.T) {
+	s := openTest(t)
+	launch := `('launch:%[1]s', '` + EffLaunch + `', '{"taskId":"%[1]s","parent":"%[2]s"}', '` + CmdDelegateStarted + `', '` + CmdDelegateFailed + `', 1)`
+	execAll(t, s,
+		`INSERT INTO delegations (task_id, parent_id, child_id, agent, brief, access, status, created_at) VALUES
+			('waits', 'home', '', 'claude', 'ship it', 'auto', 'queued', 1), ('starts', 'home', '', 'claude', 'ship it', 'auto', 'starting', 1),
+			('runs', 'home', 'worker', 'claude', 'ship it', 'auto', 'working', 1), ('mine', 'own', '', 'claude', 'ship it', 'auto', 'starting', 1)`,
+		`INSERT INTO outbox (session_id, kind, payload, then_cmd, else_cmd, created_at) VALUES `+fmt.Sprintf(launch, "starts", "home")+`, `+fmt.Sprintf(launch, "mine", "own"),
+	)
+	for _, id := range []string{"home", "own"} {
+		putSession(t, s, Session{ID: id, Agent: "claude", Access: "auto", Status: "working", Project: "proj", Cwd: "/r"})
+	}
+
+	if err := s.CancelUnstarted([]string{"home"}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+
+	if n := countRows(s, `SELECT COUNT(*) FROM delegations WHERE task_id = 'runs' AND status = 'working'`); n != 1 {
+		t.Fatal("the task that had started was cancelled too")
+	}
+	f := &fakeEffector{result: func(Effect) (map[string]any, error) { return map[string]any{"childId": "kid"}, nil }}
+	e := NewEngine(s, f)
+	e.Agent = agents
+	if err := e.Recover(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.Dispatch(Command{Kind: CmdDelegatePump, Session: "home"}); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, func() bool {
+		return countRows(s, `SELECT COUNT(*) FROM delegations WHERE task_id = 'mine' AND status = 'working' AND child_id = 'kid'`) == 1
+	})
+	if ran := f.kinds(); slices.Contains(ran, EffLaunch+"@launch:waits") || slices.Contains(ran, EffLaunch+"@launch:starts") {
+		t.Fatalf("a cancelled task was launched: %v", ran)
+	}
+	if n := countRows(s, `SELECT COUNT(*) FROM delegations WHERE task_id IN ('waits', 'starts') AND status = 'cancelled' AND delivery = 'disposed' AND settled_at > 0`); n != 2 {
+		t.Fatalf("%d of the 2 tasks that had not started ended cancelled", n)
 	}
 }
 

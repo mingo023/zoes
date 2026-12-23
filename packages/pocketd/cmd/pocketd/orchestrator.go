@@ -327,6 +327,40 @@ func owedAsk(db *sql.DB) map[string]bool {
 	return owed
 }
 
+// endUnstarted cancels, once, what the sessions bots ran had asked for and not started. A bot's worker started
+// behind the bots' guard; started now it would act with the access the bot had and nothing to check it. It runs
+// while ask_first still lists every such session, and before the engine launches anything.
+func (o *orchestrator) endUnstarted(db *sql.DB) {
+	rows, err := db.Query(`SELECT agent FROM ask_first WHERE unstarted != 0`)
+	if err != nil {
+		log.Printf("work bots left to start: %v", err)
+		return
+	}
+	var parents []string
+	for rows.Next() {
+		var id string
+		if err = rows.Scan(&id); err != nil {
+			break
+		}
+		parents = append(parents, id)
+	}
+	rows.Close()
+	if err = cmp.Or(err, rows.Err()); err != nil {
+		log.Printf("work bots left to start: %v", err)
+		return
+	}
+	if len(parents) == 0 {
+		return
+	}
+	if err := o.store.CancelUnstarted(parents, time.Now()); err != nil {
+		log.Printf("orch: cancelling the work bots left to start: %v", err)
+		return
+	}
+	if _, err := db.Exec(`UPDATE ask_first SET unstarted = 0`); err != nil {
+		log.Printf("work bots left to start: %v", err)
+	}
+}
+
 // askFirst has each of entries that is owed come back asking, and returns their ids. Such a session ran behind the
 // bots' guard, which went with them, so whatever launches it next must not bring it back acting unasked.
 func askFirst(entries []state.Terminal, owed map[string]bool) []string {

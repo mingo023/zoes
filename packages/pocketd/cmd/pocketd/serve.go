@@ -240,6 +240,7 @@ func serve(sock, handed string) error {
 	if err != nil {
 		return fmt.Errorf("orchestrator.db: %w", err)
 	}
+	o.endUnstarted(db)
 	d.Broker.OnAsk = func(req proto.PermissionRequest) {
 		notifier.Ask(req)
 		o.ask(req)
