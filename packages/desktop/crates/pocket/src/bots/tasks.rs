@@ -129,6 +129,8 @@ pub(crate) struct Tasks {
 struct Moves {
     came: HashMap<TaskKey, Instant>,
     left: Option<Left>,
+    /// How the list was scrolled when they came.
+    top: (usize, f32),
 }
 
 /// A row that left its group, as it stood.
@@ -283,6 +285,7 @@ impl Tasks {
             self.reveal(&key);
         }
         let top = self.top();
+        self.moves.top = top;
         // A task still where it was only shows its new state: moving it there would draw it over itself.
         let stays = |l: &Left| logic::still_there(&ids, top, &l.row.key(), l.y, logic::row_height(logic::tall(&l.row)));
         if let Some(left) = self.moves.left.take_if(|l| stays(l)) {
@@ -297,6 +300,11 @@ impl Tasks {
     fn top(&self) -> (usize, f32) {
         let top = self.list.logical_scroll_top();
         (top.item_ix, top.offset_in_item.into())
+    }
+
+    /// Whether the list still stands where it did when the last rows came to their places.
+    fn unscrolled(&self) -> bool {
+        self.moves.top == self.top()
     }
 
     /// The row that is on its way out, until the list scrolls or it is gone.

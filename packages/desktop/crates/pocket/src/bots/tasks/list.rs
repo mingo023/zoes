@@ -267,6 +267,7 @@ impl Desktop {
         t.drawn = logic::marked(t.decided.as_ref(), t.picked.as_ref(), &t.rows, Instant::now()).cloned();
         let state = self.bot_screens.tasks.list.clone();
         // Read here: the list is held while it draws its rows, and asking it anything then panics.
+        let unscrolled = self.bot_screens.tasks.unscrolled();
         let under = self.bot_screens.tasks.leaving().map(|l| (l.under.clone(), format!("{}-{}", l.row.bot_id, l.row.task_id)));
         let rows = list(
             state.clone(),
@@ -281,7 +282,7 @@ impl Desktop {
                     Some(Line::Row(i)) => this.task_row(&t.rows[*i], cx).into_any_element(),
                     None => Empty.into_any_element(),
                 };
-                this.moving_row(ix, line, under.as_ref(), cx)
+                this.moving_row(ix, line, unscrolled, under.as_ref(), cx)
             }),
         )
         .size_full()
@@ -299,7 +300,7 @@ impl Desktop {
     }
 
     /// `line` coming to its place, or showing where a row left once that one is nearly gone, so two titles never overlap.
-    fn moving_row(&self, ix: usize, line: AnyElement, under: Option<&(Range<usize>, String)>, cx: &mut Context<Self>) -> AnyElement {
+    fn moving_row(&self, ix: usize, line: AnyElement, unscrolled: bool, under: Option<&(Range<usize>, String)>, cx: &mut Context<Self>) -> AnyElement {
         let moves = &self.bot_screens.tasks.moves;
         if cx.reduce_motion() {
             return line;
@@ -308,7 +309,7 @@ impl Desktop {
             Some(Line::Row(i)) => Some(self.bot_screens.tasks.rows[*i].key()),
             _ => None,
         };
-        if let Some(key) = key.filter(|k| moves.came.get(k).is_some_and(|at| at.elapsed() < ARRIVES)) {
+        if let Some(key) = key.filter(|k| unscrolled && moves.came.get(k).is_some_and(|at| at.elapsed() < ARRIVES)) {
             let id = SharedString::from(format!("task-came-{}-{}", key.bot, key.task));
             return div()
                 .relative()
@@ -318,7 +319,7 @@ impl Desktop {
         }
         let Some((_, left)) = under.filter(|(lines, _)| lines.contains(&ix)) else { return line };
         let id = SharedString::from(format!("task-next-{left}-{ix}"));
-        div().child(line).with_animation(id, Animation::new(LEAVES), |d, t| d.opacity(ease_out_quint()(((t - 0.3) / 0.7).max(0.)))).into_any_element()
+        div().child(line).with_animation(id, Animation::new(LEAVES), |d, t| d.opacity(ease_out_quint()(((t - 0.5) / 0.5).max(0.)))).into_any_element()
     }
 
     fn task_row(&self, row: &WorkRow, cx: &mut Context<Self>) -> Stateful<Div> {
