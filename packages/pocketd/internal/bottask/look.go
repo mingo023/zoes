@@ -340,19 +340,19 @@ func (s *Tasks) observeTurn(v *view, session string, t orch.Turn, refs []string,
 		v.lookAgainIn = 200 * time.Millisecond
 		return
 	}
-	r.LastTurn = t.ID
-	r.WorkedMs += t.EndedAt - t.StartedAt - s.store.Waited(session, t.StartedAt, t.EndedAt)
-	r.Usage = plus(r.Usage, usage)
 	reply := s.store.TurnReply(session, t.ID)
 	if slices.Contains(refs, refComment) && reply != "" {
 		v.comments = append(v.comments, Comment{TaskID: v.ID, SentAt: v.now, WorkComment: proto.WorkComment{ID: "reply_" + strconv.FormatInt(t.ID, 10), Round: v.Round,
 			Kind: proto.WorkCommentReply, Author: v.BotID, Text: reply, At: t.EndedAt}})
 	}
-	if r.DelegationID != "" {
+	if r.DelegationID == "" && s.store.Holds(session, s.now()) && s.store.LastTurn(session).ID == t.ID {
+		r.State, r.EndedAt = proto.WorkRunWorking, 0
 		return
 	}
-	if s.store.Holds(session, s.now()) && s.store.LastTurn(session).ID == t.ID {
-		r.State, r.EndedAt = proto.WorkRunWorking, 0
+	r.LastTurn = t.ID
+	r.WorkedMs += t.EndedAt - t.StartedAt - s.store.Waited(session, t.StartedAt, t.EndedAt)
+	r.Usage = plus(r.Usage, usage)
+	if r.DelegationID != "" {
 		return
 	}
 	r.Report, r.EndedAt, r.Error, r.State = reply, t.EndedAt, "", proto.WorkRunDone

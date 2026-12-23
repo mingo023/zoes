@@ -462,6 +462,21 @@ func TestARunThatDiesNeedsItsOwnerWhateverItsDelegationSays(t *testing.T) {
 	}
 }
 
+func TestATurnThatFailedWhileBackgroundWorkWasHeldCountsOnceTheHoldEnds(t *testing.T) {
+	b := newBench(t, nil)
+	id := b.asked("Fix cart")
+	own := b.prompted(1, "Fix cart").session
+	b.dispatch(orch.CmdBackgroundHold, own, orch.HoldPayload{TaskIDs: []string{"build"}, Waiting: true})
+	b.end(own, "", "exit 1")
+	b.settled()
+	if got := b.task(id); where(got) != "working/running" {
+		t.Fatalf("%s while its background work goes on", where(got))
+	}
+	b.dispatch(orch.CmdBackgroundHold, own, orch.HoldPayload{})
+	b.tasks.sweep()
+	b.reaches(id, "needs/failed")
+}
+
 func TestARetryStartsAfreshWhenTheWorkersEmptyBranchIsGone(t *testing.T) {
 	b := newBench(t, nil)
 	id := b.asked("Fix cart")
