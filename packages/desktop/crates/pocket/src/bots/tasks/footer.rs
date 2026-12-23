@@ -603,6 +603,7 @@ impl Desktop {
     fn staged_notes(&self, n: usize, most: f32, cx: &mut Context<Self>) -> Option<Div> {
         let handle = &self.bot_screens.tasks.footer.staged;
         let scrolls = n as f32 * STAGED > most;
+        let path = if self.paper_width() < 520. { 16 } else { 40 };
         let rows = cx.processor(move |this: &mut Desktop, range: std::ops::Range<usize>, _, cx| {
             let Some((key, t)) = this.picked_task() else { return Vec::new() };
             let draft = this.task_draft(key);
@@ -610,7 +611,7 @@ impl Desktop {
                 .enumerate()
                 .skip(range.start)
                 .take(range.len())
-                .map(|(i, n)| staged(n, i, t, cx).when(scrolls, |d| d.pr(px(SCROLLBAR))))
+                .map(|(i, n)| staged(n, i, path, t, cx).when(scrolls, |d| d.pr(px(SCROLLBAR))))
                 .collect::<Vec<_>>()
         });
         let list = uniform_list("task-staged", n, rows).size_full().track_scroll(handle);
@@ -682,11 +683,11 @@ impl Desktop {
     }
 }
 
-/// A note that goes with the send back; its place opens it again.
-fn staged(d: &DraftNote, i: usize, t: &WorkCache, cx: &mut Context<Desktop>) -> Stateful<Div> {
+/// A note that goes with the send back, its path at most `path` long; its place opens it again.
+fn staged(d: &DraftNote, i: usize, path: usize, t: &WorkCache, cx: &mut Context<Desktop>) -> Stateful<Div> {
     let n = &d.note;
     let (at, gone) = (n.clone(), n.clone());
-    let place = format!("{}:{}", logic::middle(&n.path, 40), n.line);
+    let place = format!("{} · {}", logic::middle(&n.path, path), line_name(n));
     let branch = t.changes.as_ref().and_then(|c| c.branches.iter().position(|b| b.id == n.branch_id));
     div()
         .id(SharedString::from(ids::note(n)))
