@@ -26,10 +26,10 @@ type settings struct {
 	mu      sync.Mutex
 	screens [][]device.Element
 	at      int
-	// unread is how many times the screen can't be read yet, as while it changes.
-	unread int
 	// midway are the screens read before the one it is at, as between two screens.
 	midway [][]device.Element
+	// unread is how many times the screen can't be read after those, as while it changes.
+	unread int
 }
 
 var pixel = device.Info{ID: "emulator-5554", Name: "Pixel 9", Platform: device.Android, Kind: device.Emulator, OS: "16", Booted: true}
@@ -85,14 +85,14 @@ func (p *settings) next() {
 func (p *settings) UI(context.Context) ([]device.Element, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if p.unread > 0 {
-		p.unread--
-		return nil, errors.New("can't read the uiautomator dump: EOF")
-	}
 	if len(p.midway) > 0 {
 		els := p.midway[0]
 		p.midway = p.midway[1:]
 		return els, nil
+	}
+	if p.unread > 0 {
+		p.unread--
+		return nil, errors.New("can't read the uiautomator dump: EOF")
 	}
 	return p.screens[p.at], nil
 }

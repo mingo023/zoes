@@ -121,6 +121,12 @@ func TestAScreenThatCantBeReadYetIsAskedAgain(t *testing.T) {
 	if got := does(t, s, "a", "device_press", home); got != "Pressed home\nThe screen couldn't be read: can't read the uiautomator dump: EOF" {
 		t.Fatal(got)
 	}
+	p.unread = 0
+	does(t, s, "a", "device_ui", `{}`)
+	p.midway, p.unread = [][]device.Element{p.screens[0]}, 4
+	if got := does(t, s, "a", "device_press", home); got != "Pressed home\nThe screen didn't change." {
+		t.Fatalf("with the screen read once and then not again: %s", got)
+	}
 }
 
 func TestAScreenBetweenTwoIsAskedAgainForWhatAnActChanged(t *testing.T) {
@@ -166,6 +172,9 @@ func TestACallThatNamesNoDeviceIsForTheOneItsAgentUses(t *testing.T) {
 		t.Fatalf("pressed %q then %q", first, second)
 	}
 	refused(t, ask(s, "b", "device_ui", `{}`), "Several devices are running")
+	s.idleAfter = time.Nanosecond
+	refused(t, ask(s, "a", "device_press", home), "Several devices are running")
+	s.idleAfter = idleAfter
 	p.list = p.list[:1]
 	ok(t, ask(s, "a", "device_press", home))
 	if got := <-p.pressed; got != "U1 home" {
@@ -231,6 +240,43 @@ func TestAnActThatNamesNoDeviceGoesIntoARecordingBegunWhileItsDeviceWasOff(t *te
 	if got := steps(s, "avd:Pixel"); len(got) != 1 {
 		t.Fatalf("the recording has %q, want the one press", got)
 	}
+}
+
+// simulator is one that any use turns on and Shutdown turns off.
+type simulator struct {
+	*phones
+	on atomic.Bool
+}
+
+func (p *simulator) Platform() device.Platform { return device.IOS }
+
+func (p *simulator) List(context.Context) ([]device.Info, error) {
+	return []device.Info{{ID: "U1", Name: "iPhone", Platform: device.IOS, Kind: device.Simulator, Booted: p.on.Load()}}, nil
+}
+
+func (p *simulator) Open(ctx context.Context, id string) (device.Session, error) {
+	p.on.Store(true)
+	return p.phones.Open(ctx, id)
+}
+
+func (p *simulator) Shutdown(context.Context, string) error {
+	p.on.Store(false)
+	return nil
+}
+
+func TestAnActsAnswerLeavesOffADeviceTurnedOffSinceTheAct(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		p := &simulator{phones: &phones{pressed: make(chan string, 8)}}
+		s := serve(t.TempDir(), hub.New(p))
+		defer s.Close()
+		go func() {
+			time.Sleep(s.settle / 2)
+			s.hub.Shutdown(context.Background(), "U1")
+		}()
+		if got := does(t, s, "a", "device_press", `{"device":"U1","button":"home"}`); !strings.HasPrefix(got, "Pressed home\nThe screen couldn't be read: ") || p.on.Load() {
+			t.Fatalf("on again: %v, told %s", p.on.Load(), got)
+		}
+	})
 }
 
 func TestAnAgentsStepIsRecordedBeforeItIsToldTheScreen(t *testing.T) {

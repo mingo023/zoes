@@ -120,10 +120,11 @@ func changed(was, now []line) string {
 	return b.String()
 }
 
-// screen reads the screen of device id for the agent ctx carries, as a look that leaves it to whoever uses it. A
-// screen that is changing can't always be read, so it is asked a few times. on is the id the device runs under.
-func (s *Service) screen(ctx context.Context, id string) (lines []line, on string, err error) {
-	sess, release, err := s.hub.Acquire(ctx, id)
+// screen reads the screen of device id, opened with open, for the agent ctx carries, as a look that leaves it to
+// whoever uses it. A screen that is changing can't always be read, so it is asked a few times. on is the id the
+// device runs under.
+func (s *Service) screen(ctx context.Context, id string, open func(context.Context, string) (device.Session, func(), error)) (lines []line, on string, err error) {
+	sess, release, err := open(ctx, id)
 	if err != nil {
 		return nil, "", err
 	}
@@ -163,7 +164,7 @@ func (s *Service) saw(device, agent string, lines []line) {
 func (s *Service) look(ctx context.Context, args json.RawMessage) (any, error) {
 	var a struct{ Device string }
 	json.Unmarshal(args, &a)
-	lines, on, err := s.screen(ctx, a.Device)
+	lines, on, err := s.screen(ctx, a.Device, s.hub.Acquire)
 	if err != nil {
 		return nil, err
 	}
@@ -181,9 +182,12 @@ func (s *Service) after(ctx context.Context, a Agent, device string) string {
 	var knew bool
 	err := pause(ctx, s.settle)
 	for try := 0; err == nil; try++ {
-		if lines, on, err = s.screen(ctx, device); err != nil {
+		// Only while it runs: a device turned off since the act stays off.
+		got, at, failed := s.screen(ctx, device, s.hub.Running)
+		if err = failed; err != nil {
 			break
 		}
+		lines, on = got, at
 		was, knew = s.told(on, a.ID)
 		// A screen that says nothing new may not have begun to change, or is between two screens, which can be read
 		// as its frames alone: it is read twice more. With nothing told before, there is nothing to wait for.
@@ -192,7 +196,9 @@ func (s *Service) after(ctx context.Context, a Agent, device string) string {
 		}
 		err = pause(ctx, s.settle/2)
 	}
-	if err != nil {
+	// A reading counts as its agent's look at what the user did, so one that was made is told even when reading
+	// again failed.
+	if on == "" {
 		return "The screen couldn't be read: " + err.Error()
 	}
 	s.saw(on, a.ID, lines)
@@ -219,7 +225,7 @@ func (s *Service) meant(ctx context.Context, agent string) (device.Info, error) 
 			continue
 		}
 		running = append(running, d)
-		if h := s.holds[d.ID]; h != nil && h.agent.ID == agent {
+		if s.held(d.ID).agent.ID == agent {
 			mine = append(mine, d)
 		}
 	}
