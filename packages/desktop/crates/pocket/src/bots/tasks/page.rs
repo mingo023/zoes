@@ -668,7 +668,7 @@ impl Desktop {
         let step = match row.reason.as_str() {
             "handing_in" => "Handing in".to_string(),
             "reminded" => format!("{bot} hasn’t handed in yet."),
-            "paused" => format!("{bot} is paused."),
+            "paused" => format!("{bot} is paused"),
             _ => page.latest.as_ref().map_or_else(|| "Starting…".into(), |l| l.text.clone()),
         };
         let look = logic::look("working");
@@ -679,24 +679,18 @@ impl Desktop {
             true => step.with_animation(("task-step", reader.arrivals.steps), Animation::new(STEPS), |d, t| d.opacity(t)).into_any_element(),
             false => step.into_any_element(),
         };
-        let body = div()
-            .relative()
-            .flex()
-            .flex_col()
-            .gap(px(8.))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(8.))
-                    .text_size(px(14.))
-                    .line_height(px(21.))
-                    .text_color(TEXT_BODY)
-                    .child(icon(look.icon, 16., look.color))
-                    .child(step),
-            )
-            .children(skipped)
-            .children((row.reason == "paused").then(|| div().flex().child(wake_button(&row.bot_id, cx))));
+        let look = icon(look.icon, 16., look.color);
+        let line = div().flex().gap(px(8.)).text_size(px(14.)).line_height(px(21.)).text_color(TEXT_BODY);
+        let body = div().relative().flex().flex_col().gap(px(8.));
+        let body = if row.reason == "paused" {
+            // The step is as tall as Wake where they share a line, and 8 above it where they don't.
+            let step = div().min_w_0().py(px(2.5)).child(step);
+            let step = div().flex().flex_wrap().items_center().gap_x(px(8.)).gap_y(px(5.5)).child(step).child(wake_button(&row.bot_id, cx));
+            let text = div().flex_1().min_w_0().flex().flex_col().gap(px(8.)).child(step).children(skipped);
+            body.child(line.child(div().h(px(26.)).flex().flex_none().items_center().child(look)).child(text))
+        } else {
+            body.child(line.items_center().child(look).child(step)).children(skipped)
+        };
         div().pb(px(12.)).child(body)
     }
 
