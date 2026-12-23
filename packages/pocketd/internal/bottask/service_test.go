@@ -954,6 +954,33 @@ func TestACommentIsAnsweredThoughItsTaskWasApprovedMeanwhile(t *testing.T) {
 	}
 }
 
+func TestAnAnswerIsToldOnceWhileItsSessionWaitsOnABackgroundTask(t *testing.T) {
+	b := newBench(t, nil)
+	id, own, _ := b.handedIn("Fix cart")
+	b.do("comment", id, func(r *proto.BotTaskRequest) { r.Text = "Mind the dust" })
+	b.prompted(1, "Mind the dust")
+	if err := b.store.Tx(func(tx *orch.Tx) error {
+		_, err := tx.Exec(`INSERT INTO held (session_id, task_id, until_at) VALUES (?, 'bg_1', ?)`, own, time.Now().Add(time.Hour).UnixMilli())
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	b.end(own, "I will", "")
+	b.wait("the answer", func() bool {
+		cs, _ := comments(b.store.DB(), id, `kind = ?`, proto.WorkCommentReply)
+		return len(cs) == 1
+	})
+	b.settled()
+	v, err := b.tasks.read(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.tasks.decide(v)
+	if err := b.tasks.commit(v); err != nil || len(v.sections) != 0 {
+		t.Errorf("another look marks %q as changed, %v", v.sections, err)
+	}
+}
+
 func TestReopenGoesToReviewOnlyWithAHandInOfThisRound(t *testing.T) {
 	b := newBench(t, nil)
 	id, own, worker := b.handedIn("Fix cart")

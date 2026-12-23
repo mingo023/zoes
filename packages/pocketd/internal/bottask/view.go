@@ -121,10 +121,13 @@ func (v *view) write(tx *orch.Tx) (files []string, err error) {
 		}
 	}
 	for _, c := range v.comments {
-		if err := putComment(tx, c); err != nil {
+		added, err := putComment(tx, c)
+		if err != nil {
 			return nil, err
 		}
-		v.touch(proto.WorkSectionGet, proto.WorkSectionComments, proto.WorkSectionActivity)
+		if added {
+			v.touch(proto.WorkSectionGet, proto.WorkSectionComments, proto.WorkSectionActivity)
+		}
 	}
 	if err := putSent(tx, v.told, v.now); err != nil {
 		return nil, err

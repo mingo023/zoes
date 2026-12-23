@@ -180,13 +180,17 @@ func comments(q querier, taskID, where string, args ...any) ([]Comment, error) {
 	}, `SELECT task_id, id, round, kind, author, body, notes, created_at, sent_at FROM bot_task_comments WHERE task_id = ? AND `+where, append([]any{taskID}, args...)...)
 }
 
-func putComment(tx *orch.Tx, c Comment) error {
+func putComment(tx *orch.Tx, c Comment) (added bool, err error) {
 	if c.Notes == nil {
 		c.Notes = []proto.WorkNote{}
 	}
-	_, err := tx.Exec(`INSERT INTO bot_task_comments (task_id, id, round, kind, author, body, notes, created_at, sent_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
+	r, err := tx.Exec(`INSERT INTO bot_task_comments (task_id, id, round, kind, author, body, notes, created_at, sent_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
 		c.TaskID, c.ID, c.Round, c.Kind, c.Author, c.Text, asJSON(c.Notes), c.At, c.SentAt)
-	return err
+	if err != nil {
+		return false, err
+	}
+	n, err := r.RowsAffected()
+	return n > 0, err
 }
 
 func putSent(tx *orch.Tx, c *Comment, at int64) error {
