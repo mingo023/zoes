@@ -794,7 +794,10 @@ impl Agents {
         let homes: HashSet<&str> = self.bots.bots.iter().map(|b| b.terminal_id.as_str()).filter(|t| !t.is_empty()).collect();
         let tickets: HashSet<&str> = self.board.tickets.iter().map(|t| t.agent_id.as_str()).collect();
         let list = || self.list.iter().filter(|a| !tickets.contains(a.id.as_str()));
-        let mut off: HashSet<&str> = list().filter(|a| a.bot.is_some() || homes.contains(a.terminal_id.as_str())).map(|a| a.id.as_str()).collect();
+        // A task's worker outlives the chat that started it.
+        let workers: HashSet<&str> = self.delegations.all().filter(|d| !d.bot_task.is_empty()).map(|d| d.child_id.as_str()).collect();
+        let own = |a: &&Summary| a.bot.is_some() || homes.contains(a.terminal_id.as_str()) || workers.contains(a.id.as_str());
+        let mut off: HashSet<&str> = list().filter(own).map(|a| a.id.as_str()).collect();
         let mut before = 0;
         while before != off.len() {
             before = off.len();
@@ -1340,6 +1343,12 @@ mod tests {
         a.bots_enabled = true;
         assert!(!a.hides("home"));
         assert_eq!(shown(&a).len(), 5);
+
+        let left = Delegation { task_id: "d1".into(), parent_id: "gone".into(), child_id: "left".into(), bot_task: "bt_1".into(), ..Default::default() };
+        let mut a = Agents { list: vec![session("mine", ""), session("left", "gone")], ..Default::default() };
+        assert_eq!(shown(&a), ["mine", "left"]);
+        a.apply(Event::Delegated { agent: "gone".into(), delegation: left });
+        assert_eq!(shown(&a), ["mine"], "its chat has closed");
     }
 
     #[test]

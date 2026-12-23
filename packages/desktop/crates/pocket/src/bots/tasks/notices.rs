@@ -121,11 +121,14 @@ impl Desktop {
         self.agents.work.list.listed = false;
     }
 
+    /// Whether the alert `tag` names something of a bot's that Bots, being off, hides: pressing it does nothing.
+    pub(crate) fn stale_notice(&self, tag: &str) -> bool {
+        if named(tag).is_some() { !self.tasks_available() } else { self.agents.hides(tag) }
+    }
+
     pub(crate) fn open_noticed_task(&mut self, tag: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some(key) = named(tag) else { return false };
-        if self.tasks_available() {
-            self.open_task_at(key, window, cx);
-        }
+        self.open_task_at(key, window, cx);
         true
     }
 }

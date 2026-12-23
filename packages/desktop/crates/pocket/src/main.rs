@@ -229,6 +229,7 @@ fn main() {
                     Some(action) => {
                         let _ = this.update(cx, |d, cx| d.answer_banner(&r.tag, &action, cx));
                     }
+                    None if this.read_with(cx, |d, _| d.stale_notice(&r.tag)).unwrap_or(true) => {}
                     None => {
                         desktop::close::show(cx);
                         let _ = handle.update(cx, |_, window, cx| {

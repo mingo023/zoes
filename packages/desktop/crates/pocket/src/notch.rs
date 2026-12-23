@@ -211,6 +211,7 @@ impl Desktop {
                 }
                 cx.dismiss_system_notification(&agent).detach();
             }
+            Said::Open(agent) if self.stale_notice(&agent) => {}
             Said::Open(agent) => {
                 crate::desktop::close::show(cx);
                 self.focus_agent(&agent, window, cx);

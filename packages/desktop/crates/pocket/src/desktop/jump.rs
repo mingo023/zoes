@@ -147,6 +147,14 @@ mod tests {
     }
 
     #[test]
+    fn with_bots_off_ctrl_tab_walks_only_my_sessions() {
+        let agents = status::tests::beside_a_bot(false, "idle");
+        let cards = status::offered(&agents).into_iter().map(|a| status::card(a, "/app")).collect();
+        let walked = walkable(cards, Some("/app"), |cwd| Some(cwd.to_string()), "");
+        assert_eq!(walked.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(), ["mine"]);
+    }
+
+    #[test]
     fn pinned_sessions_come_first_in_their_own_order() {
         let pinned = |id: &str| Card { pinned: true, ..card(id, "idle", "/app") };
         let cards = vec![card("a", "idle", "/app"), pinned("b"), card("c", "idle", "/app"), pinned("d")];
