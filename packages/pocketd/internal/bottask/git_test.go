@@ -43,7 +43,10 @@ func commit(t *testing.T, dir, name, text, subject string) string {
 
 func worked(t *testing.T) (project, tree, base, head string) {
 	t.Helper()
-	root := t.TempDir()
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 	project, tree = filepath.Join(root, "store"), filepath.Join(root, "fix-cart")
 	if err := os.Mkdir(project, 0o700); err != nil {
 		t.Fatal(err)
