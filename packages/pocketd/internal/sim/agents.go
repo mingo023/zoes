@@ -246,9 +246,14 @@ func (s *Service) runFor(w http.ResponseWriter, r *http.Request) {
 func (s *Service) changes(ctx context.Context, a Agent, id, did string) string {
 	machine, local := s.place(id)
 	if machine == "" {
-		return did + "\n" + s.after(ctx, a, id)
+		return did + "\n" + s.after(ctx, a, id, false)
 	}
-	body, err := json.Marshal(looked{a, local})
+	key := a.ID + " " + id
+	s.mu.Lock()
+	missed := s.missed[key]
+	s.missed[key] = true
+	s.mu.Unlock()
+	body, err := json.Marshal(looked{a, local, missed})
 	if err != nil {
 		return did
 	}
@@ -257,13 +262,18 @@ func (s *Service) changes(ctx context.Context, a Agent, id, did string) string {
 	if err := s.call(ctx, machine, http.MethodPost, "api/changes", bytes.NewReader(body), &now); err != nil {
 		return did
 	}
+	s.mu.Lock()
+	delete(s.missed, key)
+	s.mu.Unlock()
 	return did + "\n" + now
 }
 
-// looked is an agent asking the machine a device is on what its last act changed on the screen.
+// looked is an agent asking the machine a device is on what its last act changed on the screen. Untold is the agent
+// not having got the answer to the time before, which that machine took as told.
 type looked struct {
 	Agent  Agent  `json:"agent"`
 	Device string `json:"device"`
+	Untold bool   `json:"untold,omitempty"`
 }
 
 func (s *Service) changesFor(w http.ResponseWriter, r *http.Request) {
@@ -272,7 +282,7 @@ func (s *Service) changesFor(w http.ResponseWriter, r *http.Request) {
 		reply(w, http.StatusBadRequest, err)
 		return
 	}
-	reply(w, http.StatusOK, s.after(r.Context(), a.Agent, a.Device))
+	reply(w, http.StatusOK, s.after(r.Context(), a.Agent, a.Device, a.Untold))
 }
 
 // listFor lists this machine's devices and those of the machines the user lets agents use.

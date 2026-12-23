@@ -46,6 +46,8 @@ type Service struct {
 	idleAfter time.Duration
 	doingFor  time.Duration
 	settle    time.Duration
+	// missed has the agent and device of each answer from a linked machine about the screen that didn't arrive.
+	missed map[string]bool
 
 	notes notes
 	tests tests
@@ -63,7 +65,7 @@ func New(dir string, env func() []string) *Service {
 
 func serve(dir string, h *hub.Hub) *Service {
 	s := &Service{dir: dir, token: secret(), ownToken: secret(), hub: h, listWait: listWait, linked: map[string]*linked{}, allowed: map[string]string{},
-		holds: map[string]*hold{}, idleAfter: idleAfter, doingFor: doingFor, settle: settle, notes: notes{news: make(chan struct{})},
+		holds: map[string]*hold{}, idleAfter: idleAfter, doingFor: doingFor, settle: settle, missed: map[string]bool{}, notes: notes{news: make(chan struct{})},
 		tests: tests{recs: map[string]*recording{}, news: make(chan struct{})}}
 	h.OnDown = s.down
 	s.tools = tools.Guarded(h, s.guard)

@@ -1,6 +1,7 @@
 package sim
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -19,8 +20,8 @@ type line struct {
 
 // shows is a screen as an agent reads it: a line for each thing on it that says something, or that has an id and
 // nothing told within it, with its type and where its centre is, in fractions of the screen. An id is given where
-// only it tells the thing from the rest. What only lays the rest out is left out, and most of an Android screen is
-// that.
+// only it can be tapped by: the thing has no label, or one that others have too. What only lays the rest out is left
+// out, and most of an Android screen is that.
 func shows(els []device.Element) []line {
 	ids, labels := map[string]int{}, map[string]int{}
 	for _, e := range els {
@@ -37,7 +38,7 @@ func shows(els []device.Element) []line {
 		if e.Label != "" {
 			fmt.Fprintf(&b, " %q", e.Label)
 		}
-		if e.ID != "" && (!says(e) || ids[e.ID] == 1 && labels[plainly(e.Label)] > 1) {
+		if e.ID != "" && (e.Label == "" || ids[e.ID] == 1 && labels[plainly(e.Label)] > 1) {
 			b.WriteString(" id=" + e.ID)
 		}
 		if e.Value != "" && plainly(e.Value) != plainly(e.Label) {
@@ -174,8 +175,8 @@ func (s *Service) look(ctx context.Context, args json.RawMessage) (any, error) {
 }
 
 // after is what an agent's act changed on device's screen once it had settle to change: the look the agent would
-// otherwise spend a turn on.
-func (s *Service) after(ctx context.Context, a Agent, device string) string {
+// otherwise spend a turn on. An agent that didn't get what it was last told is told the whole screen.
+func (s *Service) after(ctx context.Context, a Agent, device string, untold bool) string {
 	ctx = context.WithValue(ctx, useKey{}, &use{agent: a, tool: "device_ui"})
 	var lines, was []line
 	var on string
@@ -197,12 +198,12 @@ func (s *Service) after(ctx context.Context, a Agent, device string) string {
 		err = pause(ctx, s.settle/2)
 	}
 	// A reading counts as its agent's look at what the user did, so one that was made is told even when reading
-	// again failed.
-	if on == "" {
-		return "The screen couldn't be read: " + err.Error()
+	// again failed. A call that ended is told nothing, so nothing is kept as told.
+	if on == "" || ctx.Err() != nil {
+		return "The screen couldn't be read: " + cmp.Or(err, ctx.Err()).Error()
 	}
 	s.saw(on, a.ID, lines)
-	if knew {
+	if knew && !untold {
 		return changed(was, lines)
 	}
 	return "The screen now:\n" + whole(lines)

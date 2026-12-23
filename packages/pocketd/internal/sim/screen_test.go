@@ -3,6 +3,8 @@ package sim
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"net"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -62,6 +64,9 @@ FrameLayout id=app:id/banner at 0.50,0.75
 TextField value="ada@example.com" at 0.50,0.55`
 	if got != want {
 		t.Fatalf("got:\n%s\nwant:\n%s", got, want)
+	}
+	if got := whole(shows([]device.Element{{Type: "TextField", ID: "email", Value: "ada@example.com", Enabled: true}})); got != `TextField id=email value="ada@example.com" at 0.00,0.00` {
+		t.Errorf("a field with no label and an id reads %s", got)
 	}
 }
 
@@ -318,6 +323,51 @@ func TestAnActOnALinkedMachinesDeviceIsToldWhatItChangedThere(t *testing.T) {
 	if got := does(t, s, "a", "device_press", `{"device":"mac~U1","button":"home"}`); got != "Pressed home\nThe screen didn't change." {
 		t.Fatal(got)
 	}
+}
+
+func TestAnAgentThatMissedALinkedMachinesAnswerIsToldTheWholeScreenNext(t *testing.T) {
+	s, l, _ := here(t)
+	const press, all = `{"device":"mac~U1","button":"home"}`, "Pressed home\nThe screen now:\nbutton \"Save\" at 0.00,0.00"
+	if got := does(t, s, "a", "device_press", press); got != all {
+		t.Fatal(got)
+	}
+	s.linkedTo("mac").http.CloseIdleConnections()
+	l.dial = func(string) (net.Conn, error) { return nil, errors.New("gone") }
+	if got := s.changes(t.Context(), Agent{ID: "a"}, "mac~U1", "Pressed home"); got != "Pressed home" {
+		t.Fatal(got)
+	}
+	l.to["mac"].after(t.Context(), Agent{ID: "a"}, "U1", false)
+	l.dial = nil
+	if got := does(t, s, "a", "device_press", press); got != all {
+		t.Fatalf("after an answer that didn't arrive: %s", got)
+	}
+	if got := does(t, s, "a", "device_press", press); got != "Pressed home\nThe screen didn't change." {
+		t.Fatal(got)
+	}
+}
+
+func TestWhatACallThatEndedWasToldIsntKeptAsTold(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		p := settingsApp(t)
+		s := serve(t.TempDir(), hub.New(p))
+		defer s.Close()
+		does(t, s, "a", "device_ui", `{}`)
+		frames := slices.Clone(p.screens[0])
+		for i := range frames {
+			frames[i].Label, frames[i].Value = "", ""
+		}
+		p.midway = [][]device.Element{frames}
+		ctx, cancel := context.WithCancel(t.Context())
+		go func() {
+			time.Sleep(s.settle + s.settle/4)
+			cancel()
+		}()
+		i := slices.IndexFunc(s.Tools(), func(m mcp.Tool) bool { return m.Name == "device_press" })
+		s.Tools()[i].Run(ctx, &mcp.Call{Host: &agentHost{}, Args: json.RawMessage(home), Caller: proto.AgentSummary{ID: "a", Title: "Chat a"}})
+		if got := does(t, s, "a", "device_press", home); got != "Pressed home\nThe screen didn't change." {
+			t.Fatal(got)
+		}
+	})
 }
 
 func TestDevicesAreListedForAnAgentALineEach(t *testing.T) {
