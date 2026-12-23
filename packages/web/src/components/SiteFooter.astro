@@ -4,7 +4,7 @@ const columns: [string, [string, string][]][] = [
 	["Product", [["Features", "/#features"], ["Download", "/#download"], ["iPhone beta", "/download/ios"], ["Alternatives", "/alternatives/"]]],
 	["Docs", [["Get started", "/docs/"], ["Install Zoes", "/docs/install"], ["Supported agents", "/docs/agents"], ["Command line", "/docs/cli"]]],
 	["Blog", [["All posts", "/blog/"], ["Parallel agents", "/blog/run-multiple-claude-code-agents-in-parallel"], ["Remote sessions", "/blog/move-claude-code-session-to-remote-server"], ["RSS feed", "/blog/rss.xml"]]],
-	["Community", [["GitHub", repo], ["Releases", `${repo}/releases`], ["Changelog", `${repo}/blob/main/CHANGELOG.md`], ["Support", "/support"]]],
+	["Community", [["GitHub", repo], ["Releases", `${repo}/releases`], ["Changelog", "/changelog"], ["Support", "/support"]]],
 ];
 ---
 <footer class:list={["s-footer", { "s-footer-home": Astro.url.pathname === "/" }]}>
@@ -22,7 +22,7 @@ const columns: [string, [string, string][]][] = [
 			))}
 		</div>
 		<div class="s-footer-base">
-			<span>© 2026 usezoes · <a href={`${repo}/blob/main/LICENSE`}>MIT licensed</a></span>
+			<span>© 2026 usezoes · <a href={`${repo}/blob/main/LICENSE`}>Sustainable Use License 1.0</a></span>
 			<a href="/privacy">Privacy</a>
 			<a href="/terms">Terms</a>
 		</div>
