@@ -368,7 +368,7 @@ pub(super) fn new_button(id: &'static str, label: &'static str) -> Stateful<Div>
 
 /// Measures again only what changed, keeping what is at the top of the view where it is. A list at its very top stays
 /// there, so what comes above its first item is seen.
-fn lay_again<T: PartialEq>(list: &ListState, old: &[T], new: &[T], same: impl Fn(&T, &T) -> bool) {
+pub(super) fn lay_again<T: PartialEq>(list: &ListState, old: &[T], new: &[T], same: impl Fn(&T, &T) -> bool) {
     let Some((gone, came)) = logic::splice(old, new) else { return };
     let top = list.logical_scroll_top();
     let inside = gone.contains(&top.item_ix);

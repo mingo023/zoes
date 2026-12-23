@@ -25,6 +25,39 @@ impl Filter {
     }
 }
 
+/// The search as typed and as asked for, which follows once typing settles or at once when a filter or the order changes.
+#[derive(Default)]
+pub(crate) struct Search {
+    typed: u64,
+    settled: String,
+}
+
+impl Search {
+    pub(crate) fn text(&self) -> &str {
+        &self.settled
+    }
+
+    /// Notes a keystroke, giving the turn to `settle` it with.
+    pub(crate) fn typed(&mut self) -> u64 {
+        self.typed += 1;
+        self.typed
+    }
+
+    /// Takes `text` unless more was typed, or taken, since `turn`.
+    pub(crate) fn settle(&mut self, turn: u64, text: &str) -> bool {
+        let last = turn == self.typed;
+        if last {
+            self.settled = text.trim().to_string();
+        }
+        last
+    }
+
+    pub(crate) fn take(&mut self, text: &str) {
+        let turn = self.typed();
+        self.settle(turn, text);
+    }
+}
+
 /// What the Library asks for: one bot's entries of one filter and search, in one order.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Query {
@@ -56,7 +89,7 @@ pub(crate) struct Shelf {
 impl Shelf {
     /// Whether the Library must ask afresh to show `query`: it shows another bot, filter, search or order.
     pub(crate) fn stale(&self, query: &Query) -> bool {
-        self.query != *query || (!self.loaded && self.asked.is_none())
+        self.query != *query || (!self.loaded && !self.failed && self.asked.is_none())
     }
 
     /// Starts over on `query`, waiting on request `asked` for its first page.
@@ -69,7 +102,7 @@ impl Shelf {
 
     /// The entry the next page starts after, while more follow and no page is asked for.
     pub(crate) fn next_after(&self) -> Option<i64> {
-        (self.loaded && self.more && self.asked.is_none()).then(|| self.entries.last().map(|e| e.id)).flatten()
+        (self.loaded && self.more && !self.failed && self.asked.is_none()).then(|| self.entries.last().map(|e| e.id)).flatten()
     }
 
     pub(crate) fn asking(&mut self, request: String) {
@@ -100,14 +133,20 @@ impl Shelf {
         self.entries.iter().filter(|e| e.kind != "pin").collect()
     }
 
-    /// A refused request lets the next scroll or change ask again.
+    /// Lets the page that was refused be asked for once more.
+    pub(crate) fn retry(&mut self) {
+        self.failed = false;
+    }
+
+    /// A refused page keeps those before it. Without a first one, what an earlier query found goes.
     pub(crate) fn refused(&mut self, request: &str) -> bool {
         let mine = self.asked.as_deref() == Some(request);
         if mine {
             self.asked = None;
-            self.more = false;
-            self.loaded = true;
             self.failed = true;
+            if !self.loaded {
+                self.entries.clear();
+            }
         }
         mine
     }
@@ -165,16 +204,41 @@ mod tests {
     }
 
     #[test]
-    fn a_refused_page_stops_paging_without_a_new_query_asking_again() {
+    fn a_refused_page_keeps_those_before_it_and_only_it_is_asked_for_again() {
         let mut shelf = Shelf::default();
         let all = query("b", Filter::All, "");
         shelf.restart(all.clone(), "r1".into());
+        shelf.apply(&page("r1", &[9, 8], true));
+        shelf.asking("r2".into());
         assert!(!shelf.refused("other"));
-        assert!(shelf.refused("r1"));
-        assert!(!shelf.stale(&all));
-        assert_eq!(shelf.next_after(), None);
-        assert!(shelf.failed);
-        shelf.forget();
-        assert!(shelf.stale(&all) && !shelf.failed);
+        assert!(shelf.refused("r2") && shelf.failed);
+        assert_eq!((shelf.next_after(), shelf.shown().len()), (None, 2), "nothing asks by itself");
+        shelf.retry();
+        assert!(!shelf.stale(&all) && !shelf.failed);
+        assert_eq!(shelf.next_after(), Some(8));
+    }
+
+    #[test]
+    fn a_refused_first_page_shows_nothing_of_the_last_search() {
+        let mut shelf = Shelf::default();
+        shelf.restart(query("b", Filter::All, ""), "r1".into());
+        shelf.apply(&page("r1", &[9], false));
+        let cart = query("b", Filter::All, "cart");
+        shelf.restart(cart.clone(), "r2".into());
+        assert!(shelf.refused("r2") && shelf.shown().is_empty());
+        assert!(!shelf.stale(&cart));
+        shelf.retry();
+        assert!(shelf.stale(&cart));
+    }
+
+    #[test]
+    fn a_filter_takes_what_is_typed_at_once_and_drops_the_wait() {
+        let mut search = Search::default();
+        let first = search.typed();
+        let second = search.typed();
+        assert!(!search.settle(first, "ca") && search.text().is_empty());
+        search.take("cart ");
+        assert_eq!(search.text(), "cart");
+        assert!(!search.settle(second, "car"), "its wait was for the search already taken");
     }
 }

@@ -524,6 +524,8 @@ impl Render for MemoryView {
             div().children((0..count).map(|i| self.row(i, cx)))
         } else {
             let state = self.list.clone();
+            let stops: Vec<usize> = (0..count).filter(|i| !matches!(self.rows[*i], Row::Head(..) | Row::Note)).collect();
+            self.at.settle(&stops);
             let rows = list(
                 state.clone(),
                 cx.processor(|this, i: usize, _, cx| this.at.row(i, div().id(("memory-row", i)).w_full().child(this.row(i, cx))).into_any_element()),
@@ -531,7 +533,7 @@ impl Render for MemoryView {
             .size_full();
             let rows = div().id("memory-rows").size_full().on_scroll(inner_wheel(&state, &self.wheel, &self.page)).child(rows);
             let rows = div().relative().h(px(HEIGHT)).child(rows).vertical_scrollbar(&state);
-            self.at.keys(rows, count, move |i| state.scroll_to_reveal_item(i))
+            self.at.among(rows, stops, move |i| state.scroll_to_reveal_item(i))
         };
         div().children(head).child(body)
     }

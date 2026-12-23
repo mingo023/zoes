@@ -206,7 +206,11 @@ impl Desktop {
             .bg(FILL_2)
             .rounded_full()
             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.open_worker_log(&task, window, cx)));
-        let back = action("thread-back", "arrow-left", "Chat").on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.show_threads(View::Home, cx)));
+        let source = self.source_page();
+        let back = action("thread-back", "arrow-left", source.map_or("Chat", |p| p.name())).on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+            if this.source_page().is_some() { this.back_to_page(window, cx) } else { this.show_threads(View::Home, cx) }
+        }));
+        let back = (source.is_none() || !self.bots_narrow()).then_some(back);
         let title = div()
             .h(px(44.))
             .px(px(12.))
@@ -216,7 +220,7 @@ impl Desktop {
             .items_center()
             .border_b_1()
             .border_color(SEPARATOR)
-            .child(back)
+            .children(back)
             .child(worker_mark(d, "thread", cx))
             .child(div().min_w_0().flex_1().text_size(px(14.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT).truncate().child(d.title.clone()))
             .child(log);

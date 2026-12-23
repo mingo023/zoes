@@ -4,10 +4,12 @@ mod access;
 mod activity;
 mod library;
 pub(crate) mod logic;
+pub(crate) mod pages;
 mod task_settings;
 mod threads;
 
 use super::keys::{Roving, named};
+use super::rows::Rows;
 use super::soul::Part;
 use super::tab::Tab;
 use super::writes::Write;
@@ -19,14 +21,13 @@ use crate::modals::focus::stop;
 use crate::region::Region;
 use agents::bots::{BotError, BotInfo, BotPatch};
 use gpui_kit::component::input::{InputEvent, InputState};
-use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 pub(crate) use logic::Group;
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 use theme::*;
-use ui::nested_scroll::{Wheeled, inner_wheel, outer_wheel};
+use ui::nested_scroll::Wheeled;
 use ui::{Look, Mood, Variant};
 
 pub(super) const FADE: Duration = Duration::from_millis(140);
@@ -44,41 +45,22 @@ pub(crate) enum Menu {
     Project,
 }
 
-/// A list in an open group, scrolling on its own past `SHOWN` rows.
-struct Scroller {
-    scroll: UniformListScrollHandle,
-    wheel: Wheeled,
-    keys: Roving,
+/// What Manage lists: the bot's own settings, and all of Activity while it is open.
+#[derive(Clone, Debug, PartialEq)]
+enum Item {
+    Profile,
+    Controls,
+    Group(Group),
+    Activity(activity::Row),
+    Delete,
+}
+
+fn settings() -> Vec<Item> {
+    let groups = Group::ROWS.map(|(g, ..)| Item::Group(g));
+    [Item::Profile, Item::Controls].into_iter().chain(groups).chain([Item::Delete]).collect()
 }
 
 const ENTRY: f32 = 48.;
-const SHOWN: usize = 7;
-
-/// A list with more rows than it shows cuts one in half, which says that it scrolls.
-fn list_height(count: usize, row: f32) -> f32 {
-    row * if count > SHOWN { SHOWN as f32 - 0.5 } else { count as f32 }
-}
-
-impl Scroller {
-    fn new(cx: &mut App) -> Self {
-        Self { scroll: Default::default(), wheel: Default::default(), keys: Roving::new(cx) }
-    }
-
-    fn view(
-        &self,
-        id: &'static str,
-        count: usize,
-        row: f32,
-        page: &Wheeled,
-        rows: impl Fn(std::ops::Range<usize>, &mut Window, &mut App) -> Vec<Stateful<Div>> + 'static,
-    ) -> Div {
-        let list =
-            uniform_list(id, count, rows).track_scroll(&self.scroll).on_scroll(inner_wheel(&self.scroll.0.borrow().base_handle, &self.wheel, page)).size_full();
-        let scroll = self.scroll.clone();
-        let list = div().relative().h(px(list_height(count, row))).when(count > SHOWN, |d| d.mb(px(10.))).child(list).vertical_scrollbar(&self.scroll);
-        self.keys.keys(list, count, move |i| scroll.scroll_to_item(i, ScrollStrategy::Nearest))
-    }
-}
 
 /// The name of the record `key` in `group`, for a capture to find it by.
 pub(super) fn record(group: Group, kind: &str, key: &str) -> SharedString {
@@ -133,7 +115,7 @@ fn save_of(bot: &str, group: Option<Group>, patch: BotPatch) -> Write {
 pub(crate) struct Manage {
     pub(super) paper: Entity<Region>,
     /// The bot and page last drawn, when they came in, and how many did before them.
-    shown: Option<(String, Tab)>,
+    shown: Option<(String, Tab, Option<pages::Page>)>,
     entered: Option<Instant>,
     entries: usize,
     /// The next page to come in was reached with the keyboard, so it shows at once.
@@ -147,7 +129,9 @@ pub(crate) struct Manage {
     reveal: Option<Group>,
     /// The group just pressed open, whose first value must end up in view.
     peek: Option<Group>,
-    scroll: ScrollHandle,
+    rows: Rows<Item>,
+    /// What of each setting holds the focus, so that it stays drawn out of view.
+    parts: Vec<FocusHandle>,
     pub(super) wheel: Wheeled,
     drafts: HashMap<String, Drafts>,
     limit: Entity<InputState>,
@@ -158,8 +142,9 @@ pub(crate) struct Manage {
     purpose: FocusHandle,
     /// The automation whose runs show.
     pub(super) runs_of: Option<String>,
-    activity: Scroller,
-    threads: Scroller,
+    pub(crate) pages: pages::Pages,
+    threads: Rows<threads::RowId>,
+    reads: threads::Reads,
     library: library::Library,
     agents: logic::Asked,
 }
@@ -172,6 +157,8 @@ impl Manage {
         let mut subs: Vec<_> = [&limit, &command, &folder].map(|input| cx.subscribe(input, Desktop::on_manage_input)).into();
         let (library, searches) = library::Library::new(window, cx);
         subs.push(searches);
+        let settings = settings();
+        let parts: Vec<_> = settings.iter().map(|_| cx.focus_handle()).collect();
         let manage = Self {
             paper,
             shown: None,
@@ -184,7 +171,8 @@ impl Manage {
             openings: 0,
             reveal: None,
             peek: None,
-            scroll: ScrollHandle::new(),
+            rows: Rows::holding(settings, &parts, cx),
+            parts,
             wheel: Wheeled::default(),
             drafts: HashMap::new(),
             limit,
@@ -194,17 +182,23 @@ impl Manage {
             model: Roving::new(cx),
             purpose: cx.focus_handle().tab_stop(true),
             runs_of: None,
-            activity: Scroller::new(cx),
-            threads: Scroller::new(cx),
+            pages: pages::Pages::new(cx),
+            threads: Rows::new(cx),
+            reads: Default::default(),
             library,
             agents: Default::default(),
         };
         (manage, subs)
     }
 
+    /// The threads of home chat `chat` came.
+    pub(crate) fn threads_came(&mut self, chat: &str) {
+        self.reads.came(chat);
+    }
+
     /// Which entrance is under way for the page about to be drawn, if one is.
     pub(super) fn entering(&mut self, bot: &str, tab: Tab, reduced: bool) -> Option<usize> {
-        let now = (bot.to_string(), tab);
+        let now = (bot.to_string(), tab, self.pages.route.page().filter(|_| tab == Tab::Manage));
         let still = std::mem::take(&mut self.still) || reduced;
         if tab != Tab::Manage {
             self.agents = Default::default();
@@ -218,9 +212,6 @@ impl Manage {
     }
 
     fn show(&mut self, group: Option<Group>) {
-        if group == Some(Group::Activity) {
-            self.library.shelf.forget();
-        }
         self.open = group;
         self.opened = Some(Instant::now());
         self.openings += 1;
@@ -272,6 +263,7 @@ impl Desktop {
     pub(crate) fn open_manage(&mut self, group: Option<Group>, cx: &mut Context<Self>) {
         if let Some(bot) = self.shown_bot() {
             self.bot_screens.manage.bot = bot.id;
+            self.bot_screens.manage.pages.route = Default::default();
             self.bot_screens.manage.show(group);
             self.bot_screens.manage.reveal = group;
         }
@@ -336,8 +328,12 @@ impl Desktop {
     /// Takes pocketd's refusal of a page shown here; false when it answers something else.
     pub(super) fn manage_reply(&mut self, request: &str, error: Option<&BotError>, cx: &mut Context<Self>) -> bool {
         let screens = &mut self.bot_screens;
-        let refused =
-            error.is_some() && (screens.manage.library.shelf.refused(request) || screens.activity_of.refused(request) || screens.memory_of.refused(request));
+        let refused = error.is_some()
+            && (screens.manage.library.shelf.refused(request)
+                || screens.activity_of.refused(request)
+                || screens.memory_of.refused(request)
+                || (screens.history.refused(request) && screens.chat.locate.is_some()));
+        screens.chat.unpaged = refused && screens.chat.locate.is_some();
         if refused {
             cx.notify();
         }
@@ -350,10 +346,21 @@ impl Desktop {
         writes.note(&of).or_else(|| writes.pending(&of).then(|| line("Saving…")))
     }
 
-    /// Escape on Manage: leaves the form that is open, giving what opened it the focus; false when none is.
+    /// Escape on Manage: leaves the page or the form that is open, giving what opened it the focus; false when none is.
+    /// In a chat opened from a page it goes back there.
     pub(super) fn escape_manage(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.source_page().is_some() {
+            self.back_to_page(window, cx);
+            return true;
+        }
         if self.bot_screens.tab != Tab::Manage {
             return false;
+        }
+        if self.bot_screens.manage.pages.route.page().is_some() {
+            if !self.clear_library_search(window, cx) {
+                self.leave_page(window, cx);
+            }
+            return true;
         }
         match self.bot_screens.manage.open {
             Some(Group::Purpose) => {
@@ -373,7 +380,9 @@ impl Desktop {
             m.show(None);
             m.runs_of = None;
             m.library.reset(window, cx);
-            m.scroll.set_offset(Point::default());
+            m.pages.route = Default::default();
+            m.rows.top();
+            m.threads.top();
         }
         let draft = m.drafts.get(&bot.id).cloned().unwrap_or_default();
         let limit = draft.limit.unwrap_or_else(|| bot.tasks_at_once.max(1).to_string());
@@ -387,49 +396,90 @@ impl Desktop {
     pub(super) fn manage_view(&mut self, bot: &BotInfo, window: &mut Window, cx: &mut Context<Self>) -> Div {
         self.load_drafts(bot, window, cx);
         self.read_bot_agents(bot, cx);
+        self.read_goal_tasks(bot);
+        match self.bot_screens.manage.pages.route.page() {
+            Some(pages::Page::Threads) => self.threads_page(bot, window, cx),
+            Some(pages::Page::Library) => self.library_page(bot, window, cx),
+            None => self.manage_index(bot, window, cx),
+        }
+    }
+
+    fn manage_index(&mut self, bot: &BotInfo, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        let mut items = settings();
+        if self.bot_screens.manage.open == Some(Group::Activity) {
+            let last = items.len() - 1;
+            items.splice(last..last, self.activity_rows(bot).into_iter().map(Item::Activity));
+        }
+        let m = &mut self.bot_screens.manage;
+        m.rows.lay(items);
+        let at = |m: &Manage, group| m.rows.find(&Item::Group(group));
+        if let Some(item_ix) = m.reveal.take().and_then(|g| at(m, g)) {
+            m.rows.list.scroll_to(ListOffset { item_ix, offset_in_item: px(0.) });
+        }
+        if let Some(page) = m.pages.back_at.take()
+            && let Some(at) = m.rows.find(&Item::Activity(activity::Row::Open(page)))
+        {
+            m.rows.list.scroll_to_reveal_item(at);
+        }
+        if let Some(group) = m.peek.take() {
+            let at = at(m, group).unwrap_or(1);
+            cx.on_next_frame(window, move |this, _, cx| this.show_first_value(at, group == Group::Activity, cx));
+        }
+        let items = m.rows.items();
+        let stops = items.iter().enumerate().filter(|(_, i)| matches!(i, Item::Activity(activity::Row::Event { opens: true, .. }))).map(|(i, _)| i).collect();
+        let bot = bot.clone();
+        let draw = cx.processor(move |this: &mut Self, i: usize, _, cx| match items.get(i) {
+            Some(item) => {
+                let part = this.manage_item(&bot, i, item, cx);
+                this.in_column(part).into_any_element()
+            }
+            None => Empty.into_any_element(),
+        });
+        let (rows, wheel) = (self.bot_screens.manage.rows.list.clone(), self.bot_screens.manage.wheel.clone());
+        let before = std::cell::Cell::new(rows.scroll_px_offset_for_scrollbar().y);
+        let page = div().id("manage").size_full().child(self.bot_screens.manage.rows.view(stops, draw)).on_scroll(move |_, _, _| {
+            let now = rows.scroll_px_offset_for_scrollbar().y;
+            if before.replace(now) != now {
+                wheel.set(Some(Instant::now()));
+            }
+        });
+        div().relative().flex_1().min_h_0().child(page)
+    }
+
+    fn manage_item(&mut self, bot: &BotInfo, i: usize, item: &Item, cx: &mut Context<Self>) -> Div {
         let stacked = self.home_width() < STACKED;
-        let side = if stacked { 14. } else { 32. };
-        let mut parts = vec![div().pt(px(24.)).child(self.manage_profile(bot, stacked, cx))];
-        parts.push(div().children(self.manage_offline()).child(self.manage_controls(bot, cx)).pb(px(16.)));
-        if let Some(group) = self.bot_screens.manage.reveal.take() {
-            let at = Group::ROWS.iter().position(|(g, ..)| *g == group).map_or(0, |i| parts.len() + i);
-            self.bot_screens.manage.scroll.scroll_to_top_of_item(at);
-        }
-        if let Some(group) = self.bot_screens.manage.peek.take() {
-            let at = Group::ROWS.iter().position(|(g, ..)| *g == group).map_or(1, |i| parts.len() + i);
-            cx.on_next_frame(window, move |this, _, cx| this.show_first_value(at, cx));
-        }
-        for (group, glyph, name) in Group::ROWS {
-            parts.push(self.group(bot, group, glyph, name, stacked, cx));
-        }
+        let part = match item {
+            Item::Profile => div().pt(px(24.)).child(self.manage_profile(bot, stacked, cx)),
+            Item::Controls => div().children(self.manage_offline()).child(self.manage_controls(bot, cx)).pb(px(16.)),
+            Item::Group(group) => self.group(bot, *group, stacked, cx),
+            Item::Activity(row) => {
+                let row = self.activity_part(bot, i, row, cx);
+                return div().when(!stacked, |d| d.pl(px(28.))).child(self.fade_in(row, cx));
+            }
+            Item::Delete => return self.manage_delete(bot, cx),
+        };
+        part.track_focus(&self.bot_screens.manage.parts[i])
+    }
+
+    fn manage_delete(&self, bot: &BotInfo, cx: &mut Context<Self>) -> Div {
         let id = bot.id.clone();
         let delete = small("bot-delete", Variant::Ghost, None, "Delete bot…")
-            .text_color(DANGER)
+            .text_color(FAILED_TEXT)
             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.ask_delete_bot(&id, window, cx)));
         let asking = matches!(self.overlay, Some(Overlay::DeleteBot(_)));
         let said = self.bot_screens.writes.said(&super::page::delete_key(&bot.id)).filter(|_| !asking).map(|d| d.px(px(10.)).pt(px(4.)));
-        parts.push(div().pt(px(8.)).pb(px(40.)).child(div().pt(px(16.)).border_t_1().border_color(SEPARATOR).flex().child(delete)).children(said));
-        let m = &self.bot_screens.manage;
-        let column = |part: Div| div().w_full().max_w(px(WIDTH)).mx_auto().flex_none().px(px(side)).child(part);
-        let page = div()
-            .id("manage")
-            .size_full()
-            .flex()
-            .flex_col()
-            .overflow_y_scroll()
-            .track_scroll(&m.scroll)
-            .on_scroll(outer_wheel(&m.scroll, &m.wheel))
-            .children(parts.into_iter().map(column));
-        div().relative().flex_1().min_h_0().child(page).vertical_scrollbar(&m.scroll)
+        let after = if self.bot_screens.manage.open == Some(Group::Activity) { 20. } else { 8. };
+        div().pt(px(after)).pb(px(28.)).child(div().pt(px(16.)).border_t_1().border_color(SEPARATOR).flex().child(delete)).children(said)
     }
 
-    fn show_first_value(&self, item: usize, cx: &mut Context<Self>) {
-        let scroll = &self.bot_screens.manage.scroll;
-        let Some(group) = scroll.bounds_for_item(item) else { return };
-        let (view, offset) = (scroll.bounds(), scroll.offset());
-        let by = logic::peek(group.top() + offset.y, group.size.height, view.bottom());
+    /// Scrolls so far that the group at `item` shows its first value; Activity's values are rows of their own.
+    fn show_first_value(&self, item: usize, has_rows: bool, cx: &mut Context<Self>) {
+        let list = &self.bot_screens.manage.rows.list;
+        let Some(group) = list.bounds_for_item(item) else { return };
+        let height = if has_rows { Pixels::MAX } else { group.size.height };
+        let by = logic::peek(group.top(), height, list.viewport_bounds().bottom());
         if by > px(0.) {
-            scroll.set_offset(point(offset.x, offset.y - by));
+            list.scroll_by(by);
             cx.notify();
         }
     }
@@ -528,7 +578,8 @@ impl Desktop {
         body.with_animation(("group-in", m.openings), Animation::new(FADE).with_easing(ease_out_quint()), |d, t| d.opacity(t)).into_any_element()
     }
 
-    fn group(&mut self, bot: &BotInfo, group: Group, glyph: &'static str, name: &'static str, stacked: bool, cx: &mut Context<Self>) -> Div {
+    fn group(&mut self, bot: &BotInfo, group: Group, stacked: bool, cx: &mut Context<Self>) -> Div {
+        let Some((_, glyph, name)) = Group::ROWS.into_iter().find(|(g, ..)| *g == group) else { return div() };
         let open = self.bot_screens.manage.open == Some(group);
         let value = div().min_w_0().text_size(px(12.)).line_height(px(17.)).text_color(TEXT_2).child(self.group_value(bot, group));
         let label = div().text_size(px(14.)).line_height(px(20.)).font_weight(FontWeight::MEDIUM).text_color(TEXT).child(name);
@@ -551,13 +602,13 @@ impl Desktop {
             .child(text)
             .child(icon(if open { "chevron-down" } else { "chevron-right" }, 14., TEXT))
             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.toggle_group(group, cx)));
-        let body = open.then(|| {
+        let body = (open && group != Group::Activity).then(|| {
             let content = self.group_body(bot, group, cx);
             let body =
                 div().pt(px(4.)).pb(px(12.)).map(|d| if stacked { d.pl(px(0.)) } else { d.pl(px(28.)) }).child(content).children(self.group_note(bot, group));
             named(format!("manage-body-{group:?}"), self.fade_in(body, cx))
         });
-        div().border_t_1().border_color(SEPARATOR).child(head).children(body)
+        div().border_t_1().border_color(SEPARATOR).when(open && group == Group::Activity, |d| d.pb(px(4.))).child(head).children(body)
     }
 
     fn group_value(&self, bot: &BotInfo, group: Group) -> String {
@@ -576,13 +627,13 @@ impl Desktop {
             Group::Access => format!("{} · {} · {}", provider_name(bot.harness()), self.effective_access(bot), self.task_machine(&bot.host)),
             Group::Tasks if self.has_tasks(bot) => format!("{} at once", bot.tasks_at_once.max(1)),
             Group::Tasks => String::new(),
-            Group::Activity => logic::activity(bots.suggestions.get(&bot.id).map_or(0, |s| s.len()), bots.activity.get(&bot.id).map(|e| e.len())).into(),
+            Group::Activity => logic::activity(bots.suggestions.get(&bot.id).map_or(0, |s| s.len()), self.threads_offered(bot)).into(),
         }
     }
 
     fn group_body(&mut self, bot: &BotInfo, group: Group, cx: &mut Context<Self>) -> AnyElement {
         match group {
-            Group::Purpose => div().into_any_element(),
+            Group::Purpose | Group::Activity => div().into_any_element(),
             Group::Automations => self.wakes_view(bot, cx).into_any_element(),
             Group::Memory => self.manage_memory(bot, cx).into_any_element(),
             Group::Skills => {
@@ -596,7 +647,6 @@ impl Desktop {
             }
             Group::Access => self.manage_access(bot, cx).into_any_element(),
             Group::Tasks => self.manage_tasks(bot, cx).into_any_element(),
-            Group::Activity => self.manage_activity(bot, cx).into_any_element(),
         }
     }
 

@@ -11,6 +11,7 @@ pub(crate) mod memory;
 pub(crate) mod origin;
 mod page;
 pub(crate) mod panel;
+pub(crate) mod rows;
 mod setup;
 pub(crate) mod soul;
 pub(crate) mod status;
@@ -439,6 +440,7 @@ impl Desktop {
     pub(crate) fn change_tab(&mut self, tab: Tab, cx: &mut Context<Self>) {
         let came = tab == Tab::Manage && self.bot_screens.tab != tab;
         self.bot_screens.tab = tab;
+        self.bot_screens.manage.pages.route.went();
         self.bot_screens.menu = None;
         self.bot_screens.tasks.menu = None;
         self.bot_screens.tasks.turn();

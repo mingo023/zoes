@@ -126,7 +126,10 @@ pub(crate) struct BotChat {
     /// A message to jump to once the rows that hold it are made.
     jump: Option<String>,
     /// A message of the Library to jump to once the older chat that holds it is loaded.
-    locate: Option<String>,
+    /// The bot whose chat must show an item, and that item: its home chat and id.
+    pub(crate) locate: Option<(String, (String, String))>,
+    /// pocketd refused the page `locate` waits on.
+    pub(crate) unpaged: bool,
     inset_jump: bool,
     /// Expanded hand-offs and permission receipts by entry id.
     pub(crate) open: HashSet<String>,
@@ -215,6 +218,7 @@ impl BotChat {
             down: None,
             jump: None,
             locate: None,
+            unpaged: false,
             inset_jump: false,
             open: HashSet::new(),
             stacked: HashSet::new(),
@@ -237,6 +241,11 @@ impl BotChat {
             _subs: Vec::new(),
         };
         (chat, subs)
+    }
+
+    /// Shows `item` of a home chat once the chat is drawn, with whatever of it must load first.
+    pub(crate) fn sought(&mut self, bot: &str, item: (String, String)) {
+        (self.locate, self.unpaged) = (Some((bot.to_string(), item)), false);
     }
 
     fn switch_to(&mut self, bot: &str, window: &mut Window, cx: &mut App) {
@@ -269,7 +278,7 @@ impl BotChat {
         self.sent = draft.sent;
         self.after = draft.after;
         self.inset_jump = false;
-        (self.menu, self.lit, self.paged_at, self.jump, self.locate) = (None, None, None, None, None);
+        (self.menu, self.lit, self.paged_at, self.jump) = (None, None, None, None);
         self.seen = 0;
         self.rising.clear();
         let top = self.list.logical_scroll_top();
@@ -519,8 +528,8 @@ impl Desktop {
         self.bot_chat_rows(bot, agent.as_deref(), cx);
         self.ready_questions(window, cx);
         self.note_cards(bot);
-        if let Some(id) = self.bot_screens.chat.locate.take() {
-            self.locate_message(id, cx);
+        if let Some((_, sought)) = self.bot_screens.chat.locate.take().filter(|(of, _)| *of == bot.id) {
+            self.locate_message(bot, sought, window, cx);
         }
         self.page_older_at_top(agent.as_deref());
         let chat = &mut self.bot_screens.chat;
@@ -667,21 +676,22 @@ impl Desktop {
         }
     }
 
-    /// Shows message `id` in the chat, loading older ones until it comes.
-    pub(crate) fn locate_message(&mut self, id: String, cx: &mut Context<Self>) {
-        let Some(bot) = self.shown_bot() else { return };
-        if self.bot_screens.tab != crate::bots::tab::Tab::Chat {
-            self.change_tab(crate::bots::tab::Tab::Chat, cx);
-        }
-        if self.bot_screens.chat.entries.iter().any(|e| e.id == id) {
-            self.bot_jump(&id, cx);
-        } else if self.agents.bots.history.get(&bot.id).is_some_and(|h| h.has_older)
-            && let Some(agent) = self.live_chat(&bot)
-        {
-            self.bot_screens.chat.locate = Some(id);
-            self.chat_reached_top(&agent);
+    /// Shows item `sought` of one of the bot's home chats, loading older ones until it comes. One that can't come sends
+    /// the owner back to where they asked for it. Both wait for the draw this runs in to end, or it would swallow them.
+    fn locate_message(&mut self, bot: &BotInfo, sought: (String, String), window: &mut Window, cx: &mut Context<Self>) {
+        let live = self.live_chat(bot);
+        let history = self.agents.bots.history.get(&bot.id);
+        let entry = self.bot_screens.chat.entries.iter().find(|e| crate::bots::history::item_of(live.as_deref(), &e.id).as_ref() == Some(&sought));
+        if let Some(id) = entry.map(|e| e.id.clone()) {
+            cx.defer_in(window, move |this, _, cx| this.bot_jump(&id, cx));
+        } else if std::mem::take(&mut self.bot_screens.chat.unpaged) || history.is_some_and(|h| !h.has_older) || live.is_none() {
+            let bot = bot.clone();
+            cx.defer_in(window, move |this, window, cx| this.message_missing(&bot, window, cx));
         } else {
-            self.fail("The original message is no longer available", cx)
+            self.bot_screens.chat.locate = Some((bot.id.clone(), sought));
+            if let Some(agent) = live.filter(|_| history.is_some()) {
+                self.chat_reached_top(&agent);
+            }
         }
     }
 

@@ -74,7 +74,8 @@ fn ruled(o: &Overlay) -> bool {
 impl Desktop {
     /// Remembers what had the focus as `o` opens, to give it back.
     pub(super) fn note_opener(&mut self, o: &Overlay, window: &Window, cx: &App) {
-        self.bot_screens.sheet_focus.opener = if ruled(o) { window.focused(cx) } else { None };
+        let returns = ruled(o) || matches!(o, Overlay::WorkerLog(_));
+        self.bot_screens.sheet_focus.opener = if returns { window.focused(cx) } else { None };
     }
 
     /// Gives the focus back to what opened the sheet; false when that isn't known.

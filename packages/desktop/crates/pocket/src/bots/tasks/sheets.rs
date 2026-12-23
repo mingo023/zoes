@@ -12,6 +12,7 @@ use crate::desktop::Desktop;
 use crate::desktop::chrome::Overlay;
 use crate::modals::focus::{mark, stop};
 use agents::bots::work::{Change, Part, TaskKey, WorkBranch, WorkCache, WorkCheck, WorkRun, WorkTask, WorkUnmerged};
+use agents::goals::Goal;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use theme::*;
@@ -52,13 +53,18 @@ pub(crate) enum Sheet {
         rows: ScrollHandle,
         body: ScrollHandle,
     },
+    /// Closing `goal`, as it stood when asked, from `bot`'s threads.
+    Goal {
+        bot: String,
+        goal: Goal,
+    },
 }
 
 impl Sheet {
     /// The task it asks about and what it would do to it, by pocketd's name; none for a new one.
     fn asks(&self) -> Option<(&Held, &'static str)> {
         Some(match self {
-            Sheet::New => return None,
+            Sheet::New | Sheet::Goal { .. } => return None,
             Sheet::Approve { of, .. } => (of, "approve"),
             Sheet::Merge { of, .. } => (of, "merge"),
             Sheet::Close { of, .. } => (of, "close"),
@@ -208,6 +214,18 @@ impl Desktop {
         window.focus(&self.bot_screens.sheet_focus.cancel, cx);
     }
 
+    pub(in crate::bots) fn open_goal_sheet(&mut self, bot: String, goal: Goal, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_sheet(Sheet::Goal { bot, goal }, window, cx);
+    }
+
+    /// The goal the open sheet would close, and the bot whose threads it was asked from.
+    pub(in crate::bots) fn asked_goal(&self) -> Option<(String, Goal)> {
+        match self.bot_screens.tasks.sheet.as_ref()? {
+            Sheet::Goal { bot, goal } => Some((bot.clone(), goal.clone())),
+            _ => None,
+        }
+    }
+
     pub(super) fn ask_approve(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some((key, t)) = self.picked_task() else { return };
         let Some(page) = t.page.as_ref().filter(|p| p.offers("approve") && t.round == 0) else { return };
@@ -353,7 +371,7 @@ impl Desktop {
         self.close_overlay(window, cx);
         let Some(sheet) = sheet else { return };
         match sheet {
-            Sheet::New => {}
+            Sheet::New | Sheet::Goal { .. } => {}
             Sheet::Approve { of: Held { key, revision, .. }, title, after, .. } => {
                 self.act_on_task(&key, Change::Approve { revision }, Then::Approved { said: format!("Approved · {title}"), after }, cx);
             }
@@ -403,7 +421,10 @@ impl Desktop {
                 .absolute()
                 .inset_0()
                 .child(whole(if action == "close" { "task-sheet-close-task".into() } else { format!("task-sheet-{action}") }).child(whole(of).child(sheet))),
-            None => div().absolute().inset_0().child(whole("task-sheet-new".into()).child(sheet)),
+            None => {
+                let id = if self.asked_goal().is_some() { "goal-close-sheet" } else { "task-sheet-new" };
+                div().absolute().inset_0().child(whole(id.into()).child(sheet))
+            }
         }
     }
 
@@ -416,6 +437,7 @@ impl Desktop {
         let task = |key: &TaskKey| self.agents.work.tasks.get(key).filter(|t| !t.gone);
         match sheet {
             Sheet::New => self.new_task_view(window, cx),
+            Sheet::Goal { bot, goal } => self.close_goal_sheet(bot, goal, window, cx),
             Sheet::Approve { of, round, title, .. } => {
                 let key = &of.key;
                 let Some(t) = task(key) else { return self.removed(window, cx) };

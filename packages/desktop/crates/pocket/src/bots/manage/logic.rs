@@ -117,12 +117,12 @@ pub(super) fn skills(skills: &[Skill], proposed: usize, connectors: usize) -> St
     if parts.is_empty() { "Installed tools".into() } else { parts.join(" · ") }
 }
 
-pub(super) fn activity(suggested: usize, entries: Option<usize>) -> &'static str {
-    match (suggested, entries) {
-        (1, _) => "1 suggestion",
-        (2.., _) => "Suggestions",
-        (0, Some(0)) => "No activity yet",
-        _ => "Latest work",
+pub(super) fn activity(suggested: usize, threads: bool) -> &'static str {
+    match suggested {
+        1 => "1 suggestion",
+        2.. => "Suggestions",
+        0 if threads => "Threads and library",
+        0 => "Chat library",
     }
 }
 
@@ -235,6 +235,12 @@ mod tests {
         assert_eq!(skills(&[], 0, 0), "Installed tools");
         assert_eq!(skills(&[skill(true), skill(true)], 0, 1), "2 skills · 1 connector");
         assert_eq!(skills(&[skill(true), skill(false)], 1, 1), "2 to approve");
+    }
+
+    #[test]
+    fn activity_says_what_it_suggests_before_where_it_leads() {
+        assert_eq!((activity(1, true), activity(3, false)), ("1 suggestion", "Suggestions"));
+        assert_eq!((activity(0, true), activity(0, false)), ("Threads and library", "Chat library"));
     }
 
     #[test]

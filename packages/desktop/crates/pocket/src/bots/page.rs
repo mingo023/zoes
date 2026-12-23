@@ -93,7 +93,8 @@ impl Desktop {
         let (pad, lead) = if narrow { self.bar_start(12., cx) } else { (12., None) };
         let standing = Standing::of(bot, &self.agents.list, &self.agents.pending);
         let back = narrow.then(|| {
-            small("bot-back", Variant::Ghost, Some("arrow-left"), "Bots").on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.show_bots_column(cx)))
+            small("bot-back", Variant::Ghost, Some("arrow-left"), self.narrow_back())
+                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.go_narrow_back(window, cx)))
         });
         let who = tipped(stop(div().id("bot-identity")), format!("Manage {}", bot.name))
             .p(px(4.))
@@ -144,6 +145,7 @@ impl Desktop {
             .gap(px(8.))
             .children(lead)
             .children(back)
+            .children(self.back_to_library(cx))
             .child(who);
         let head = div().flex().flex_col().flex_none().border_b_1().border_color(theme::SEPARATOR);
         if two {

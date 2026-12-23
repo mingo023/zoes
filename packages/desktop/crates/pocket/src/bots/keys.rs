@@ -5,6 +5,7 @@ use crate::modals::focus::stop;
 use gpui_kit::component::FocusTrapElement as _;
 use gpui_kit::*;
 use std::cell::{Cell, RefCell};
+use std::ops::Range;
 use std::rc::Rc;
 
 #[derive(Clone)]
@@ -138,7 +139,11 @@ pub(crate) struct Roving {
 
 impl Roving {
     pub(crate) fn new(cx: &mut App) -> Self {
-        Self { at: Rc::default(), row: cx.focus_handle() }
+        Self { at: Rc::default(), row: cx.focus_handle().tab_stop(true) }
+    }
+
+    pub(crate) fn at(&self) -> usize {
+        self.at.get()
     }
 
     pub(crate) fn go(&self, at: usize) {
@@ -149,6 +154,11 @@ impl Roving {
         window.focus(&self.row, cx);
     }
 
+    /// The row that has the focus.
+    pub(crate) fn focused(&self, window: &Window) -> Option<usize> {
+        self.row.is_focused(window).then(|| self.at.get())
+    }
+
     pub(crate) fn row(&self, i: usize, row: Stateful<Div>) -> Stateful<Div> {
         if i == self.at.get() { stop(row).track_focus(&self.row) } else { row }
     }
@@ -157,15 +167,38 @@ impl Roving {
         if i == self.at.get() { button } else { button.tab_stop(false) }
     }
 
+    /// Keeps the stop on one of the rows in view as the wheel moves them, so it is always drawn.
+    pub(crate) fn hold(&self, shown: &Range<usize>, stops: &[usize]) {
+        if let Some(at) = held(self.at.get(), shown, stops) {
+            self.at.set(at);
+        }
+    }
+
+    /// Puts the stop on one of `stops`: the one at or after it, else the last.
+    pub(crate) fn settle(&self, stops: &[usize]) {
+        if let Some(at) = stops.iter().find(|s| **s >= self.at.get()).or(stops.last()) {
+            self.at.set(*at);
+        }
+    }
+
     /// `list` of `count` rows; `reveal` scrolls to one.
     pub(crate) fn keys(&self, list: Div, count: usize, reveal: impl Fn(usize) + 'static) -> Div {
         self.at.set(self.at.get().min(count.saturating_sub(1)));
+        self.moves(list, move |key, at| arrow(key, at, count), reveal)
+    }
+
+    /// `list` whose rows at `stops` do something, which the arrows go between.
+    pub(crate) fn among(&self, list: Div, stops: Vec<usize>, reveal: impl Fn(usize) + 'static) -> Div {
+        self.moves(list, move |key, at| arrow(key, stops.iter().position(|s| *s == at)?, stops.len()).map(|i| stops[i]), reveal)
+    }
+
+    fn moves(&self, list: Div, to: impl Fn(&str, usize) -> Option<usize> + 'static, reveal: impl Fn(usize) + 'static) -> Div {
         let this = self.clone();
         list.on_key_down(move |ev, window, cx| {
             if ev.keystroke.modifiers.modified() || !this.row.contains_focused(window, cx) {
                 return;
             }
-            if let Some(to) = arrow(&ev.keystroke.key, this.at.get(), count) {
+            if let Some(to) = to(&ev.keystroke.key, this.at.get()) {
                 cx.stop_propagation();
                 this.at.set(to);
                 reveal(to);
@@ -174,6 +207,15 @@ impl Roving {
             }
         })
     }
+}
+
+/// The stop in view nearest to `at`, once that one isn't.
+fn held(at: usize, shown: &Range<usize>, stops: &[usize]) -> Option<usize> {
+    if shown.contains(&at) {
+        return None;
+    }
+    let mut seen = stops.iter().filter(|s| shown.contains(s));
+    if at < shown.start { seen.next() } else { seen.next_back() }.copied()
 }
 
 /// A segmented control as one stop: the arrows go to the choice beside the one made.
@@ -214,11 +256,19 @@ pub(crate) fn choices_with<T: Copy + PartialEq + 'static>(
 
 #[cfg(test)]
 mod tests {
-    use super::arrow;
+    use super::{arrow, held};
 
     #[test]
     fn arrows_go_to_the_row_beside_and_stop_at_both_ends() {
         assert_eq!([arrow("down", 0, 3), arrow("right", 1, 3), arrow("down", 2, 3)], [Some(1), Some(2), None]);
         assert_eq!([arrow("up", 2, 3), arrow("left", 0, 3), arrow("tab", 1, 3)], [Some(1), None, None]);
+    }
+
+    #[test]
+    fn the_stop_follows_the_rows_in_view() {
+        assert_eq!(held(4, &(2..6), &[0, 4, 9]), None);
+        assert_eq!(held(0, &(2..6), &[0, 3, 5, 9]), Some(3), "scrolled down past it");
+        assert_eq!(held(9, &(2..6), &[0, 3, 5, 9]), Some(5), "scrolled up past it");
+        assert_eq!(held(0, &(2..3), &[0, 9]), None, "nothing in view to stop on");
     }
 }

@@ -228,6 +228,9 @@ impl Desktop {
             Event::Delegations { agent, .. } | Event::Delegated { agent, .. } => Some(agent.clone()),
             _ => None,
         };
+        if let Event::Delegations { agent, .. } = &ev {
+            self.bot_screens.manage.threads_came(agent);
+        }
         if connected {
             self.renames.connected(host);
             self.delegated_reconnected(host);

@@ -2441,6 +2441,7 @@ const taskLibraryVerb = (ws: { send(s: string): unknown }, f: any): boolean => {
     ws.send(JSON.stringify({ type: "bot.attachment", id: f.id, botId: f.botId, fileId: f.fileId, name: file.title, data }));
     return true;
   }
+  if (f.type === "bot.timeline") return ws.send(JSON.stringify({ type: "bot.timeline", id: f.id, botId: f.botId, chats: [], hasOlder: false })), true;
   if (f.type !== "bot.library") return false;
   if (process.env.FIXTURE_BOT_LIBRARY_FAIL) ws.send(JSON.stringify({ type: "error", id: f.id, code: "internal", message: "library unavailable" }));
   else libraryPage(ws, f, f.botId === "bot_mira" ? MIRA_LIBRARY : []);

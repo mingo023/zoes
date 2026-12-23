@@ -16,8 +16,8 @@ use std::sync::Arc;
 pub(crate) struct ChatHistory {
     /// The live chat already joined to each bot's earlier pages.
     asked: HashMap<String, String>,
-    /// The bots with a page on its way.
-    paging: HashSet<String>,
+    /// The bots with a page on its way, by the request for it.
+    paging: HashMap<String, String>,
     /// The read mark last sent for each bot: its home chat and seq.
     read: HashMap<String, (String, i64)>,
     /// The bot the "New messages" line was placed for, and the item it goes over.
@@ -29,6 +29,13 @@ pub(crate) struct ChatHistory {
 }
 
 impl ChatHistory {
+    /// pocketd couldn't page a bot's history: the next look at the top asks again.
+    pub(crate) fn refused(&mut self, request: &str) -> bool {
+        let before = self.paging.len();
+        self.paging.retain(|_, asked| asked != request);
+        self.paging.len() < before
+    }
+
     pub(crate) fn held_unread(&self, bot: &str) -> bool {
         self.held.contains(bot)
     }
@@ -181,12 +188,13 @@ impl Desktop {
     }
 
     fn page_bot_history(&mut self, bot: &str, live: Option<&str>) {
-        if !self.bot_screens.history.paging.insert(bot.to_string()) {
+        if self.bot_screens.history.paging.contains_key(bot) {
             return;
         }
         let live_items = live.and_then(|a| self.agents.timelines.get(a)).map_or(&[][..], Vec::as_slice);
         let at = cursor(self.agents.bots.history.get(bot), live, live_items).map(|(a, s)| (a.to_string(), s));
-        self.outbox.local.bot_timeline(bot, at.as_ref().map(|(a, s)| (a.as_str(), *s)));
+        let request = self.outbox.local.bot_timeline(bot, at.as_ref().map(|(a, s)| (a.as_str(), *s)));
+        self.bot_screens.history.paging.insert(bot.to_string(), request);
     }
 
     /// The chat reached its top: a bot's home chat pages in what came before across its chats, any other its own.
