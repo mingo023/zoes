@@ -12,7 +12,7 @@ use ui::Variant;
 const WELL_MAX_HEIGHT: f32 = 162.;
 /// With less width beside the verb, what the tool acts on goes under it.
 const BESIDE_VERB: f32 = 180.;
-const REPLY_PLACEHOLDER: &str = "Tell the agent what to do instead";
+const REPLY_PLACEHOLDER: &str = "Do this instead…";
 
 /// The tool's icon, its verb and what it acts on.
 pub(super) fn subject<'a>(tool: &'a ToolKind, tool_name: &'a str) -> (&'static str, &'static str, &'a str) {
@@ -136,7 +136,8 @@ impl ComposerState {
         let what = div().py(px(10.)).px(px(12.)).flex().flex_wrap().items_start().gap_x(px(8.)).gap_y(px(4.)).child(verb).child(what);
         let what = div().id(id(format!("chat-permission-what:{agent}"))).max_h(px(WELL_MAX_HEIGHT)).child(what);
         let body = scroll.area(what).rounded(px(8.)).bg(FILL_2);
-        let reply = replying.then(|| div().mx(px(-6.)).text_size(px(14.)).child(Textarea::new(&self.answer).appearance(false)));
+        let reply =
+            replying.then(|| div().relative().mx(px(-6.)).text_size(px(14.)).child(Textarea::new(&self.answer).appearance(false)).child(scroll.fit_under()));
         let (keys, key_request, key_scroll) = (agent.to_string(), ask.request_id.clone(), scroll.clone());
         let footer = answerable.then(|| {
             let (deny, allow, send) = ((agent.to_string(), ask.request_id.clone()), (agent.to_string(), ask.request_id.clone()), agent.to_string());

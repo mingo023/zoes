@@ -30,6 +30,7 @@ use agents::{Decision, Summary};
 use chat::{Action, Ask, Command, Kind, Local, Session};
 use gpui_kit::component::input::{InputEditsEvent, InputEvent, InputState, RopeExt as _, TextareaState};
 use gpui_kit::*;
+use std::cell::Cell;
 use std::collections::HashMap;
 use std::rc::Rc;
 use suggest::Prompt;
@@ -154,6 +155,7 @@ pub(crate) struct ComposerState {
     pub(crate) search: Entity<InputState>,
     /// The free-text answer of a question, or the reply to a permission.
     pub(super) answer: Entity<TextareaState>,
+    answer_rows: usize,
     pub(super) wizard: Option<Wizard>,
     /// Takes keys while a permission or question stands in the pill's place.
     pub(super) ask_focus: FocusHandle,
@@ -348,6 +350,7 @@ impl ComposerState {
             drafts: Default::default(),
             search,
             answer,
+            answer_rows: MAX_ROWS,
             wizard: None,
             ask_focus: cx.focus_handle(),
             advance: None,
@@ -447,6 +450,7 @@ pub(crate) struct Frame {
     mode: Mode,
     ask: Option<(Ask, bool)>,
     focused: bool,
+    above: Rc<Cell<f32>>,
     caps: chat::Capabilities,
     busy: bool,
     stopping: bool,
@@ -466,6 +470,13 @@ pub(crate) struct Frame {
 }
 
 impl ComposerState {
+    /// Every pane's ask shares the answer, so only the focused one sets how far it grows.
+    fn fit_answer(&mut self, focused: bool, scroll: &AskScroll, cx: &mut Context<Self>) {
+        if focused && std::mem::replace(&mut self.answer_rows, scroll.rows()) != scroll.rows() {
+            self.answer.update(cx, |s, cx| s.set_auto_grow(1, scroll.rows(), cx));
+        }
+    }
+
     pub(crate) fn view(&mut self, frame: Frame, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let Frame {
             terminal,
@@ -474,6 +485,7 @@ impl ComposerState {
             mode,
             ask,
             focused,
+            above,
             caps,
             busy,
             stopping,
@@ -537,14 +549,16 @@ impl ComposerState {
         let body = match (mode, ask, face) {
             (Mode::Permission { answerable }, Some((ask, feedback)), _) => {
                 let scroll = window.use_keyed_state(id(format!("chat-permission-scroll:{}", ask.request_id)), cx, |_, _| AskScroll::default());
-                let scroll = scroll.read(cx).clone();
+                let scroll = scroll.read(cx).clone().over(above);
+                self.fit_answer(focused, &scroll, cx);
                 let card = self.permission_card(&agent.id, &name, (&ask, feedback), answerable, &scroll, cx);
                 fade_in(id(format!("chat-ask:{}", ask.request_id)), card).into_any_element()
             }
             (Mode::Question { answerable }, Some((ask, _)), _) => {
                 let request = ask.request_id.clone();
                 let asked = Rc::new(question::Asked { agent: agent.id.clone(), cwd: agent.cwd.clone(), ask });
-                let (scroll, revealed) = (self.question_scroll(&request, window, cx), self.take_revealed());
+                let (scroll, revealed) = (self.question_scroll(&request, window, cx).over(above), self.take_revealed());
+                self.fit_answer(focused, &scroll, cx);
                 let panel = self.question_panel(&asked, answerable, &scroll, revealed, cx);
                 fade_in(id(format!("chat-ask:{request}")), panel).into_any_element()
             }
@@ -1240,6 +1254,7 @@ impl Desktop {
             mode,
             ask,
             focused: self.focused_chat().as_deref() == Some(terminal),
+            above: self.chats.views.get(&agent.id).map(|v| v.read(cx).spare.clone()).unwrap_or_default(),
             caps: self.chat_caps(&agent.provider),
             busy,
             stopping,

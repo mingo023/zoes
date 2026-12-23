@@ -20,7 +20,7 @@ const PAD: f32 = 14.;
 /// How long a single-select pick shows before the wizard moves on.
 pub(crate) const AUTO_ADVANCE: Duration = Duration::from_millis(220);
 pub(super) const PLACEHOLDER: &str = "Something else…";
-const PLACEHOLDER_PICKED: &str = "Something else, or leave blank to use your pick";
+const PLACEHOLDER_PICKED: &str = "Type instead…";
 /// Past this the question's body scrolls, so the options stay in view.
 const BODY_MAX_HEIGHT: f32 = 184.;
 
@@ -443,6 +443,7 @@ impl ComposerState {
         let other = answerable.then(|| {
             // The textarea pads itself 8 × 10, so the row adds no vertical padding and the pencil drops to its first line.
             div()
+                .relative()
                 .mt(px(4.))
                 .flex()
                 .items_start()
@@ -453,6 +454,7 @@ impl ComposerState {
                 .border_color(hairline(0.08))
                 .child(div().flex_none().pt(px(11.)).child(icon("pencil", 14., TEXT_4)))
                 .child(div().flex_1().min_w_0().text_size(px(13.5)).child(Textarea::new(&c.answer).appearance(false)))
+                .child(scroll.fit_within(&c.answer))
         });
         let slide = if w.forward { 14. } else { -14. };
         let page = div()

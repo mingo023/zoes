@@ -124,6 +124,8 @@ pub(crate) struct View {
     seek: Option<(Instant, Seek)>,
     /// How far a delegated session's breadcrumb covers the top of the list, which pads its rows to start below it.
     pub(super) inset: f32,
+    /// How much of the chat's height an ask under it can still take.
+    pub(super) spare: Rc<Cell<f32>>,
     /// The row the move line sits at, and whether above it.
     moved_at: Option<(usize, bool)>,
     /// The prompt just sent, held at the top while its reply grows.
@@ -248,6 +250,7 @@ impl View {
             glide: None,
             seek: None,
             inset: 0.,
+            spare: Rc::default(),
             moved_at: None,
             pin: None,
             sent: None,
