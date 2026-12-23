@@ -1,8 +1,9 @@
-use super::Saves;
-use super::{Design, DesignEvent};
+use super::library::{Empty, Home, home_of_new_design, new_design_words, project_labels};
+use super::{Design, DesignEvent, Saves, Start};
 use crate::desktop::chrome::{self, Overlay, Screen};
 use crate::desktop::{Desktop, caption};
 use agents::design::{Code, Done, Pending};
+use gpui_kit::component::RopeExt as _;
 use gpui_kit::*;
 use std::collections::HashMap;
 use theme::*;
@@ -13,13 +14,19 @@ impl Render for Design {
         if let Some(state) = self.state_in_place_of_library(cx) {
             return page.child(state);
         }
+        if !self.holds_anything() {
+            let notice = self.notice_line(cx).map(|n| n.absolute().top(px(14.)).right(px(self.inset())));
+            return page
+                .children(self.stale_banner(cx))
+                .child(div().relative().flex_1().min_h_0().flex().flex_col().child(self.nothing_to_show(Empty::Library, cx)).children(notice));
+        }
         let body = if self.view.cards.is_empty() { self.nothing_to_show(self.view.empty, cx).into_any_element() } else { self.design_grid(cx) };
         page.children(self.stale_banner(cx))
-            .children(self.filter_chips(cx))
+            .children(self.filter_chips(window, cx))
             .child(self.folder_strip(window, cx))
             .child(self.results_header(cx))
             .child(body)
-            .children(self.bulk_bar(cx))
+            .children(self.bulk_bar(window, cx))
     }
 }
 
@@ -51,6 +58,10 @@ impl Desktop {
             self.close_overlay(window, cx);
         }
         self.screen = Screen::Design;
+        self.browsers.design.update(cx, |d, _| {
+            d.close_all();
+            d.notices.pass();
+        });
         self.agents.design.refresh();
         self.design_pump(window, cx);
         window.focus(&self.root, cx);
@@ -71,23 +82,25 @@ impl Desktop {
         }
     }
 
-    /// The registry's name for each project of this Mac, by the id the library's designs name it by.
+    /// What the library calls each project of this Mac, by the id its designs name it by.
     pub(super) fn design_names(&self) -> HashMap<String, String> {
-        self.store.ids.iter().filter(|(path, _)| hosts::split(path).0.is_none()).map(|(path, id)| (id.clone(), self.repo_name(path))).collect()
+        let here = self.store.ids.iter().filter(|(path, _)| hosts::split(path).0.is_none());
+        project_labels(&here.map(|(path, id)| (path.clone(), id.clone(), self.repo_name(path))).collect::<Vec<_>>())
     }
 
     pub(crate) fn design_page(&mut self, window: &Window, cx: &mut Context<Self>) -> Div {
         self.drive_thumbs(cx);
         let names = self.design_names();
-        let size = window.viewport_size();
-        let width = page_width(size.width.as_f32() - self.lead_width(cx), chrome::framed());
+        let width = page_width(window.viewport_size().width.as_f32() - self.lead_width(cx), chrome::framed());
+        let start = crate::modals::new_session::may_start(&self.agents).then(|| Start::of(self.design_homes(cx).len()));
         let design = self.browsers.design.clone();
         let (crumb, right, dialog) = design.update(cx, |d, cx| {
+            d.start = start;
             d.sync(&self.agents.design, &names);
             d.width = width;
             d.now_ms = crate::util::now_ms();
             let (crumb, right) = d.bar(cx);
-            (crumb, right, d.dialog_view(size, cx))
+            (crumb, right, d.dialog_view(window, cx))
         });
         let bar = self.detail_bar(crumb, right, cx).h(px(48.)).border_color(HAIRLINE);
         let palette = (self.overlay == Some(Overlay::Palette)).then(|| {
@@ -112,27 +125,53 @@ impl Desktop {
             .children(caption::corner())
     }
 
+    /// This Mac's projects, in the sidebar's order.
+    fn design_homes(&self, cx: &App) -> Vec<Home> {
+        let here = |p: &String| hosts::split(p).0.is_none() && !self.store.is_scratch(p);
+        let home = |path: String| Home { id: self.store.ids.get(&path).cloned(), project: self.aside.merges.id_of(&path).to_string(), path };
+        self.projects(cx).into_iter().filter(here).map(home).collect()
+    }
+
+    fn new_design(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let homes = self.design_homes(cx);
+        let home = home_of_new_design(&self.browsers.design.read(cx).filters.projects, self.project.as_deref(), &homes).map(str::to_string);
+        let Some(home) = home else { return self.add_local_project(window, cx) };
+        let words = new_design_words(&self.new_form.read(cx).prompt.read(cx).value());
+        self.new_session(words, false, window, cx);
+        // In place: a merged project may prefer a host, whose sessions can't reach this Mac's library.
+        self.pick_repo_in(home, true, window, cx);
+        let prompt = self.new_form.read(cx).prompt.clone();
+        prompt.update(cx, |s, cx| {
+            let end = s.text().offset_to_position(s.text().len());
+            s.set_cursor_position(end, window, cx);
+        });
+    }
+
     pub(crate) fn escape_design(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.browsers.design.update(cx, |d, cx| d.escape(window, cx)) {
             self.go_to_screen(Screen::Sessions, window, cx);
         }
     }
 
-    /// `/` goes to the search field and `F` opens the project filter, from anywhere on the page that isn't a text field.
+    /// `/` goes to the search field, `F` opens the project filter and `N` starts a design, from anywhere on the page that isn't a text field.
     pub(crate) fn design_key(&mut self, key: &Keystroke, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if self.screen != Screen::Design
             || self.overlay.is_some()
             || key.modifiers.modified()
-            || !matches!(key.key.as_str(), "/" | "f")
+            || !matches!(key.key.as_str(), "/" | "f" | "n")
             || !self.root.is_focused(window)
         {
             return false;
         }
-        if self.browsers.design.read(cx).is_modal_open() {
+        let page = self.browsers.design.read(cx);
+        if page.is_modal_open() || key.key == "f" && !page.holds_anything() || key.key == "n" && page.start != Some(Start::Design) {
             return false;
         }
-        let filter = key.key == "f";
-        self.browsers.design.update(cx, |d, cx| if filter { d.open_filter(cx) } else { d.focus_search(window, cx) });
+        match key.key.as_str() {
+            "n" => self.new_design(window, cx),
+            "f" => self.browsers.design.update(cx, |d, cx| d.open_filter(cx)),
+            _ => self.browsers.design.update(cx, |d, cx| d.focus_search(window, cx)),
+        }
         true
     }
 
@@ -140,10 +179,17 @@ impl Desktop {
         let catalog = &mut self.agents.design;
         let ask = match ev {
             DesignEvent::Leave => return self.go_to_screen(Screen::Sessions, window, cx),
+            DesignEvent::New => return self.new_design(window, cx),
             DesignEvent::FocusRoot => return window.focus(&self.root, cx),
-            DesignEvent::Refresh => return self.refresh_design(window, cx),
+            DesignEvent::Refresh => {
+                self.browsers.design.update(cx, |d, _| d.notices.clear());
+                return self.refresh_design(window, cx);
+            }
             DesignEvent::Pictures => return self.drive_thumbs(cx),
-            DesignEvent::Open(id) => return self.open_design_tab(id, window, cx),
+            DesignEvent::Open(id) => {
+                self.browsers.design.update(cx, |d, _| d.notices.clear());
+                return self.open_design_tab(id, window, cx);
+            }
             DesignEvent::CreateFolder { name, designs } => catalog.create_folder(&agents::design::new_id(), name, designs.clone()),
             DesignEvent::RenameFolder { id, name } => catalog.rename_folder(id, name),
             DesignEvent::DeleteFolder(id) => catalog.delete_folder(id),
@@ -151,7 +197,12 @@ impl Desktop {
         };
         match ask {
             Some(ask) => self.outbox.local.design(&ask),
-            None => self.browsers.design.update(cx, |d, cx| d.said("Offline. Nothing was changed.", cx)),
+            None => self.browsers.design.update(cx, |d, cx| {
+                if let DesignEvent::Move { designs, folder } = ev {
+                    d.notices.dropped(&Pending::Move { design_ids: designs.clone(), folder_id: folder.clone() });
+                }
+                d.said("Offline. Nothing was changed.", cx)
+            }),
         }
     }
 
@@ -172,15 +223,6 @@ impl Desktop {
         self.chats.views.values().for_each(|v| v.update(cx, |_, cx| cx.notify()));
     }
 
-    /// Opens a saved design beside the chat once its document is read, whatever page is up.
-    pub(crate) fn open_saved_design(&mut self, id: &str, cx: &mut Context<Self>) {
-        let Some(ask) = self.agents.design.get(id) else {
-            return self.browsers.design.update(cx, |d, cx| d.said("Offline. The design can't be opened.", cx));
-        };
-        self.browsers.design.update(cx, |d, _| d.opening = Some(id.to_string()));
-        self.outbox.local.design(&ask);
-    }
-
     fn refresh_design(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.agents.design.refresh();
         self.design_pump(window, cx);
@@ -188,6 +230,7 @@ impl Desktop {
 
     /// Sends what the catalog wants sent and hands the page what came back; run after every event of this Mac's pocketd that touched it.
     pub(crate) fn design_pump(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let modal = self.browsers.design.read(cx).is_modal_open();
         let asks = self.agents.design.take_asks();
         for ask in &asks {
             self.outbox.local.design(ask);
@@ -205,24 +248,37 @@ impl Desktop {
         }
         let names = self.design_names();
         let catalog = &self.agents.design;
-        design.update(cx, |d, cx| {
+        let unheard = design.update(cx, |d, cx| {
             d.thumbs.connection(catalog.generation());
             if d.sync(catalog, &names) {
                 cx.notify();
             }
+            d.take_unheard()
         });
+        if unheard && cx.default_global::<Saves>().list(catalog.designs(), &names) {
+            self.chats.views.values().for_each(|v| v.update(cx, |_, cx| cx.notify()));
+        }
         for done in self.agents.design.take_done() {
             self.design_done(done, window, cx);
         }
         self.design_agent_pump(window, cx);
+        // The feed took the dialog away, and with it whatever held the keys.
+        if modal && !self.browsers.design.read(cx).is_modal_open() {
+            window.focus(&self.root, cx);
+        }
         cx.notify();
     }
 
     fn design_done(&mut self, done: Done, window: &mut Window, cx: &mut Context<Self>) {
         let design = self.browsers.design.clone();
+        let have = self.agents.design.version();
         match done {
-            Done::Listed => self.design_catch_up(cx),
-            Done::ListFailed(message) => design.update(cx, |d, cx| d.said(message, cx)),
+            Done::Listed => {
+                design.update(cx, |d, cx| d.listed(have, cx));
+                self.design_catch_up(cx)
+            }
+            // The page or its banner says so while it lasts.
+            Done::ListFailed(_) => {}
             Done::Document { request, design: record, bytes } => self.design_document(&request, record, bytes, window, cx),
             Done::DocumentFailed { request, design_id, code, message } => {
                 let why = refusal(code, &message, "open");
@@ -249,30 +305,27 @@ impl Desktop {
                 self.page_saved(&agent_id, &call_id, acked.design_id.ok_or_else(|| "Zoes sent no design for it.".to_string()), cx)
             }
             Done::Refused { pending: Pending::Import { agent_id, call_id }, code, message } => {
-                self.page_saved(&agent_id, &call_id, Err(refusal(code, &message, "save the page")), cx)
+                self.page_saved(&agent_id, &call_id, Err(import_refusal(code, &message)), cx)
             }
-            Done::Unknown(Pending::Import { agent_id, call_id }) => {
-                self.page_saved(&agent_id, &call_id, Err("The connection dropped while saving. Try again.".to_string()), cx)
-            }
+            Done::Unknown(Pending::Import { agent_id, call_id }) => self.page_saved(&agent_id, &call_id, Err("The connection dropped.".to_string()), cx),
             Done::Unknown(Pending::Bind { .. }) => {}
             Done::Acked { pending: pending @ Pending::Bind { .. }, .. } => self.design_bound(&pending, None, cx),
             Done::Refused { pending: pending @ Pending::Bind { .. }, code, message } => {
-                self.design_bound(&pending, Some(refusal(code, &message, verb(&pending))), cx)
+                self.design_bound(&pending, Some(refusal(code, &message, doing(&pending).0)), cx)
             }
-            Done::Acked { pending, .. } => design.update(cx, |d, cx| {
-                d.moved(cx);
-                d.said(acked(&pending), cx)
-            }),
+            Done::Acked { pending, acked } => design.update(cx, |d, cx| d.done(&pending, acked.catalog_version, have, cx)),
             Done::Refused { pending, code, message } => design.update(cx, |d, cx| {
                 if code == Code::Conflict {
                     d.close_all();
                 }
-                d.said(refusal(code, &message, verb(&pending)), cx)
+                d.notices.dropped(&pending);
+                d.said(refusal(code, &message, doing(&pending).0), cx)
             }),
             Done::Changed { design_id, content_rev } => self.design_content_changed(&design_id, content_rev, cx),
-            Done::Unknown(pending) => {
-                design.update(cx, |d, cx| d.said(format!("The connection dropped while {}. Check the library before trying again.", verb(&pending)), cx))
-            }
+            Done::Unknown(pending) => design.update(cx, |d, cx| {
+                d.notices.dropped(&pending);
+                d.said(lost(&pending), cx)
+            }),
         }
     }
 }
@@ -290,34 +343,32 @@ fn refusal_text(code: Code, message: &str) -> String {
     }
 }
 
-fn verb(pending: &Pending) -> &'static str {
+/// What a request does, as "Couldn't …" and as "while …" take it.
+fn doing(pending: &Pending) -> (&'static str, &'static str) {
     match pending {
-        Pending::List { .. } | Pending::Get { .. } => "open",
-        Pending::Import { .. } => "save the page",
-        Pending::Save { .. } => "save",
-        Pending::FolderCreate { .. } => "create the folder",
-        Pending::FolderRename { .. } => "rename the folder",
-        Pending::FolderDelete { .. } => "delete the folder",
-        Pending::Move { .. } => "move",
-        Pending::Bind { .. } => "use the design with the chat",
+        Pending::List { .. } => ("open the library", "opening the library"),
+        Pending::Get { .. } => ("open the design", "opening the design"),
+        Pending::Import { .. } => ("save the page", "saving the page"),
+        Pending::Save { .. } => ("save the design", "saving the design"),
+        Pending::FolderCreate { .. } => ("create the folder", "creating the folder"),
+        Pending::FolderRename { .. } => ("rename the folder", "renaming the folder"),
+        Pending::FolderDelete { .. } => ("delete the folder", "deleting the folder"),
+        Pending::Move { .. } => ("move", "moving"),
+        Pending::Bind { .. } => ("use the design with the chat", "using the design with the chat"),
     }
 }
 
-fn acked(pending: &Pending) -> String {
-    match pending {
-        Pending::FolderCreate { name, design_ids, .. } if !design_ids.is_empty() => format!("Created {name} and moved {} in", count(design_ids.len())),
-        Pending::FolderCreate { name, .. } => format!("Created {name}"),
-        Pending::FolderRename { name, .. } => format!("Renamed to {name}"),
-        Pending::FolderDelete { .. } => "Folder deleted. Its designs are in Unfiled".to_string(),
-        Pending::Move { design_ids, .. } => format!("Moved {}", count(design_ids.len())),
-        Pending::Save { .. } => "Saved".to_string(),
-        Pending::Import { .. } => "Saved to Designs".to_string(),
-        Pending::List { .. } | Pending::Get { .. } | Pending::Bind { .. } => String::new(),
-    }
+/// What a request says whose answer the connection took with it.
+fn lost(pending: &Pending) -> String {
+    format!("The connection dropped while {}. Check the library before trying again.", doing(pending).1)
 }
 
-fn count(n: usize) -> String {
-    if n == 1 { "1 design".to_string() } else { format!("{n} designs") }
+/// Why a chat's page didn't become a design, under a button that says it couldn't.
+fn import_refusal(code: Code, message: &str) -> String {
+    match code {
+        Code::NotFound | Code::Invalid | Code::Other => message.to_string(),
+        code => refusal(code, message, "save the page"),
+    }
 }
 
 /// What a refusal says, in the user's words rather than pocketd's code.
@@ -335,7 +386,7 @@ fn refusal(code: Code, message: &str, doing: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{acked, page_width, refusal};
+    use super::{doing, import_refusal, lost, page_width, refusal};
     use agents::design::{Code, Pending};
 
     #[test]
@@ -356,10 +407,29 @@ mod tests {
     }
 
     #[test]
-    fn a_folder_made_with_designs_says_how_many_went_in() {
-        let pending = Pending::FolderCreate { create_id: "c".into(), name: "Summer".into(), design_ids: vec!["a".into(), "b".into()] };
-        assert_eq!(acked(&pending), "Created Summer and moved 2 designs in");
-        let single = Pending::FolderCreate { create_id: "c".into(), name: "Summer".into(), design_ids: vec!["a".into()] };
-        assert_eq!(acked(&single), "Created Summer and moved 1 design in");
+    fn every_request_reads_as_english_when_it_is_refused_and_when_the_connection_drops() {
+        let id = String::new;
+        let said = [
+            (Pending::List { cursor: None }, "open the library", "opening the library"),
+            (Pending::Get { design_id: id() }, "open the design", "opening the design"),
+            (Pending::Import { agent_id: id(), call_id: id() }, "save the page", "saving the page"),
+            (Pending::Save { design_id: id(), expected_rev: 1, document: Vec::new() }, "save the design", "saving the design"),
+            (Pending::FolderCreate { create_id: id(), name: id(), design_ids: Vec::new() }, "create the folder", "creating the folder"),
+            (Pending::FolderRename { folder_id: id(), name: id() }, "rename the folder", "renaming the folder"),
+            (Pending::FolderDelete { folder_id: id() }, "delete the folder", "deleting the folder"),
+            (Pending::Move { design_ids: Vec::new(), folder_id: None }, "move", "moving"),
+            (Pending::Bind { design_id: id(), agent_id: id() }, "use the design with the chat", "using the design with the chat"),
+        ];
+        for (pending, couldnt, during) in said {
+            assert_eq!(refusal(Code::Other, "disk full", doing(&pending).0), format!("Couldn't {couldnt}: disk full"));
+            assert_eq!(lost(&pending), format!("The connection dropped while {during}. Check the library before trying again."));
+        }
+    }
+
+    #[test]
+    fn a_page_that_didnt_become_a_design_gives_the_reason_alone() {
+        assert_eq!(import_refusal(Code::Other, "disk full"), "disk full");
+        assert_eq!(import_refusal(Code::NotFound, "That folder doesn't exist anymore"), "That folder doesn't exist anymore");
+        assert_eq!(import_refusal(Code::TooLarge, ""), "That page is too large to keep as a design.");
     }
 }

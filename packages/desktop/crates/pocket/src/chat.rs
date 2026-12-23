@@ -470,7 +470,7 @@ impl Desktop {
             ReachedTop => self.outbox.older(agent),
             PreviewPage(page) => self.preview_page(page.clone(), agent, window, cx),
             SaveDesign(call) => self.save_design_page(agent, call, cx),
-            OpenDesign(design) => self.open_saved_design(design, cx),
+            OpenDesign(design) => self.open_design_tab(design, window, cx),
         }
     }
 

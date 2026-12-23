@@ -1,7 +1,7 @@
 //! What the Design library shows, as plain data: the grid it lays out, the tiles and cards a set of filters leaves, and the selection a bulk move acts on.
 
 use agents::design::{Design, Folder, UNFILED, folder_name_problem};
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 /// The label of a design whose project is gone.
 pub(crate) const PROJECT_UNAVAILABLE: &str = "Project unavailable";
@@ -75,6 +75,28 @@ impl Filters {
         self.query.trim().to_lowercase()
     }
 
+    /// What Escape takes off next: the search, then the folder. False when neither is there to go.
+    pub(crate) fn widen(&mut self) -> bool {
+        if !self.query.is_empty() {
+            self.query.clear();
+        } else if self.scope != Scope::All {
+            self.scope = Scope::All;
+        } else {
+            return false;
+        }
+        true
+    }
+
+    /// Whether these are the designs of exactly `projects`, however the folder and the search narrow them further.
+    pub(crate) fn of_exactly(&self, projects: &[String]) -> bool {
+        !projects.is_empty() && self.projects.len() == projects.len() && projects.iter().all(|p| self.projects.contains(p))
+    }
+
+    /// Whether the cards are other ones than under `before`, so the grid starts again at its first row. A sort only reorders them.
+    pub(crate) fn starts_over(&self, before: &Self) -> bool {
+        self.projects != before.projects || self.scope != before.scope || self.needle() != before.needle()
+    }
+
     fn admits_project(&self, design: &Design) -> bool {
         self.projects.is_empty() || design.project_id.as_ref().is_some_and(|id| self.projects.contains(id))
     }
@@ -105,7 +127,6 @@ pub(crate) struct Card {
     pub id: String,
     pub title: String,
     pub project: String,
-    pub project_available: bool,
     pub folder: Option<String>,
     pub updated_at: i64,
     pub origin_host_id: String,
@@ -114,7 +135,10 @@ pub(crate) struct Card {
 
 impl Card {
     pub(crate) fn details(&self) -> String {
-        format!("{} · {}", self.project, self.folder.as_deref().unwrap_or(UNFILED))
+        match &self.folder {
+            Some(folder) => format!("{} · {folder}", self.project),
+            None => self.project.clone(),
+        }
     }
 
     pub(crate) fn tip(&self) -> String {
@@ -127,7 +151,7 @@ impl Card {
 pub(crate) enum Empty {
     /// Cards are shown.
     None,
-    /// No design exists: point to saving a page from chat.
+    /// No design exists: New design.
     Library,
     /// The folder or Unfiled holds nothing: Show all designs.
     Folder,
@@ -154,12 +178,7 @@ impl View {
         for id in designs.iter().filter_map(|d| d.project_id.as_deref()) {
             names.entry(id).or_insert_with(|| project_name(id));
         }
-        let label = |d: &Design| -> (String, bool) {
-            match d.project_id.as_deref().and_then(|id| names[id].clone()) {
-                Some(name) => (name, true),
-                None => (PROJECT_UNAVAILABLE.to_string(), false),
-            }
-        };
+        let label = |d: &Design| d.project_id.as_deref().and_then(|id| names[id].clone()).unwrap_or_else(|| PROJECT_UNAVAILABLE.to_string());
         let folder_names: HashMap<&str, &str> = folders.iter().map(|f| (f.id.as_str(), f.name.as_str())).collect();
         let folder_of = |d: &Design| d.folder_id.as_deref().and_then(|id| folder_names.get(id).copied());
 
@@ -171,7 +190,7 @@ impl View {
         let mut cards: Vec<Card> = in_scope
             .iter()
             .filter_map(|d| {
-                let (project, project_available) = label(d);
+                let project = label(d);
                 let folder = folder_of(d);
                 let hit = needle.is_empty()
                     || d.title.to_lowercase().contains(&needle)
@@ -181,7 +200,6 @@ impl View {
                     id: d.id.clone(),
                     title: d.title.clone(),
                     project,
-                    project_available,
                     origin_host_id: d.origin_host_id.clone(),
                     content_rev: d.content_rev,
                     folder: folder.map(str::to_string),
@@ -233,6 +251,69 @@ fn tiles(designs: &[&Design], folders: &[Folder]) -> Vec<Tile> {
         }
     };
     folders.iter().map(|f| tile(Some(f))).chain([tile(None)]).collect()
+}
+
+/// What New design writes in the composer, for the user to go on from.
+pub(crate) const NEW_DESIGN: &str = "Design a page and save it to Designs: ";
+
+/// The words New design adds to `draft`, the unsent session's; none when they are there already.
+pub(crate) fn new_design_words(draft: &str) -> Option<String> {
+    (!draft.contains(NEW_DESIGN.trim_end())).then(|| NEW_DESIGN.to_string())
+}
+
+/// A checkout on this Mac, where a design can be kept.
+pub(crate) struct Home {
+    pub path: String,
+    /// Its registry id, which designs and filters name it by.
+    pub id: Option<String>,
+    /// The sidebar's project it is merged into.
+    pub project: String,
+}
+
+/// The checkout New design starts in: the project the library is filtered to when it is one, else `current`, else the first there is.
+pub(crate) fn home_of_new_design<'a>(filtered: &BTreeSet<String>, current: Option<&str>, homes: &'a [Home]) -> Option<&'a str> {
+    let by_id = |id: &String| homes.iter().find(|h| h.id.as_ref() == Some(id));
+    let filtered: Option<Vec<&Home>> = filtered.iter().map(by_id).collect();
+    let one = filtered.as_deref().and_then(|f| f.first().filter(|h| f.iter().all(|other| other.project == h.project)).copied());
+    let here = || homes.iter().find(|h| Some(h.path.as_str()) == current);
+    one.or_else(here).or(homes.first()).map(|h| h.path.as_str())
+}
+
+/// What to call each project, by id, from its folder, id and name: the name, and for those that share one, where each is.
+pub(crate) fn project_labels(projects: &[(String, String, String)]) -> HashMap<String, String> {
+    // The first folder in order, so a project with several checkouts keeps its label from one draw to the next.
+    let mut by_id: BTreeMap<&str, (&str, &str)> = BTreeMap::new();
+    for (path, id, name) in projects {
+        let at = by_id.entry(id).or_insert((path, name));
+        *at = (*at).min((path, name));
+    }
+    let mut by_name: HashMap<&str, Vec<(&str, &str)>> = HashMap::new();
+    for (id, (path, name)) in by_id {
+        by_name.entry(name).or_default().push((id, path));
+    }
+    let mut labels = HashMap::new();
+    for (name, twins) in by_name {
+        let paths: Vec<&str> = twins.iter().map(|(_, path)| *path).collect();
+        let places = if twins.len() == 1 { vec![String::new()] } else { places(&paths) };
+        for ((id, _), place) in twins.iter().zip(places) {
+            labels.insert(id.to_string(), if place.is_empty() { name.to_string() } else { format!("{name} ({place})") });
+        }
+    }
+    labels
+}
+
+/// The least of each path above its folder that differs from all the others', or the folder itself when they are all in one place.
+fn places(paths: &[&str]) -> Vec<String> {
+    let parts: Vec<Vec<&str>> = paths.iter().map(|p| p.split('/').filter(|s| !s.is_empty()).collect()).collect();
+    let above = |parts: &Vec<&str>, n: usize| {
+        let end = parts.len().saturating_sub(1);
+        parts[end.saturating_sub(n)..end].join("/")
+    };
+    let deepest = parts.iter().map(Vec::len).max().unwrap_or(0);
+    (1..deepest)
+        .map(|n| parts.iter().map(|p| above(p, n)).collect::<Vec<_>>())
+        .find(|places| places.iter().collect::<HashSet<_>>().len() == places.len())
+        .unwrap_or_else(|| parts.iter().map(|p| p.last().copied().unwrap_or_default().to_string()).collect())
 }
 
 /// Designs per project across the whole library, whatever its filters.
@@ -324,6 +405,13 @@ pub(crate) fn move_targets<'a>(moving: &[&Design], folders: &'a [Folder]) -> Tar
     }
 }
 
+/// The designs a drag of `dragged` moves when it is let go over `folder` (`None` is Unfiled); none when every one of them is there already.
+pub(crate) fn dropped(dragged: &str, picks: &Picks, visible: &[&str], designs: &[Design], folder: Option<&str>) -> Option<Vec<String>> {
+    let ids = picks.drag_set(visible, dragged);
+    let moving: Vec<&Design> = ids.iter().filter_map(|id| designs.iter().find(|d| &d.id == id)).collect();
+    (!moving_is_noop(&moving, folder)).then_some(ids)
+}
+
 /// Whether moving `designs` to `destination` (`None` is Unfiled) would change nothing.
 pub(crate) fn moving_is_noop(designs: &[&Design], destination: Option<&str>) -> bool {
     designs.iter().all(|d| d.folder_id.as_deref() == destination)
@@ -337,6 +425,24 @@ pub(crate) fn delete_facts(designs: &[Design], folder_id: &str) -> usize {
 /// Why a folder can't be named `name`; `renaming` is the folder being renamed, which its own name does not clash with.
 pub(crate) fn name_problem(name: &str, folders: &[Folder], renaming: Option<&str>) -> Option<&'static str> {
     folder_name_problem(name, folders.iter().filter(|f| Some(f.id.as_str()) != renaming).map(|f| f.name.as_str()))
+}
+
+/// What pressing a name dialog's button does with what its field holds.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Named {
+    Refused(&'static str),
+    /// The folder's own name again: the dialog closes and nothing is sent.
+    Unchanged,
+    Ready(String),
+}
+
+pub(crate) fn named(text: &str, folders: &[Folder], renaming: Option<&str>) -> Named {
+    let text = text.trim();
+    match name_problem(text, folders, renaming) {
+        Some(why) => Named::Refused(why),
+        None if folders.iter().any(|f| Some(f.id.as_str()) == renaming && f.name == text) => Named::Unchanged,
+        None => Named::Ready(text.to_string()),
+    }
 }
 
 #[cfg(test)]
@@ -434,7 +540,34 @@ mod tests {
         let designs = [design("1", Some("p1"), Some("f"), "Form festival", 2), design("2", None, None, "Loose", 1)];
         let view = build(&designs, &[folder("f", "Launch assets")], &Filters::default());
         assert_eq!(view.cards[0].tip(), "Form festival\nAlpha · Launch assets");
-        assert_eq!(view.cards[1].tip(), "Loose\nProject unavailable · Unfiled");
+        assert_eq!(view.cards[1].tip(), "Loose\nProject unavailable");
+    }
+
+    fn labels(projects: &[(&str, &str)]) -> Vec<String> {
+        let ids: Vec<_> = projects.iter().enumerate().map(|(i, (path, name))| (path.to_string(), i.to_string(), name.to_string())).collect();
+        let named = project_labels(&ids);
+        (0..projects.len()).map(|i| named[&i.to_string()].clone()).collect()
+    }
+
+    #[test]
+    fn projects_that_share_a_name_carry_the_folder_they_are_in_and_no_other_does() {
+        assert_eq!(labels(&[("/w/personal/zoes", "zoes"), ("/w/work/zoes", "zoes"), ("/w/home", "home")]), ["zoes (personal)", "zoes (work)", "home"]);
+    }
+
+    #[test]
+    fn twins_in_folders_of_the_same_name_carry_as_much_of_their_path_as_tells_them_apart() {
+        assert_eq!(labels(&[("/a/src/zoes", "zoes"), ("/b/src/zoes", "zoes"), ("/zoes", "zoes")]), ["zoes (a/src)", "zoes (b/src)", "zoes"]);
+    }
+
+    #[test]
+    fn two_folders_of_one_parent_given_the_same_name_carry_their_own() {
+        assert_eq!(labels(&[("/w/zoes", "Zoes"), ("/w/zoes-2", "Zoes")]), ["Zoes (zoes)", "Zoes (zoes-2)"]);
+    }
+
+    #[test]
+    fn two_checkouts_of_one_project_are_not_twins() {
+        let named = project_labels(&[("/a/zoes".into(), "p".into(), "zoes".into()), ("/b/zoes".into(), "p".into(), "zoes".into())]);
+        assert_eq!(named["p"], "zoes");
     }
 
     #[test]
@@ -514,6 +647,41 @@ mod tests {
     }
 
     #[test]
+    fn escape_takes_off_the_search_then_the_folder_and_leaves_the_projects() {
+        let mut f = Filters { projects: projects(&["p1"]), scope: Scope::Unfiled, query: "kyo".into(), sort: Sort::Name };
+        assert!(f.widen());
+        assert_eq!((f.query.as_str(), &f.scope), ("", &Scope::Unfiled));
+        assert!(f.widen());
+        assert_eq!((&f.scope, f.projects.len(), f.sort), (&Scope::All, 1, Sort::Name));
+        assert!(!f.widen());
+    }
+
+    #[test]
+    fn a_search_or_a_folder_does_not_unscope_a_project() {
+        let f = Filters { projects: projects(&["p1", "p2"]), scope: Scope::Unfiled, query: "kyo".into(), ..Filters::default() };
+        assert!(f.of_exactly(&["p2".into(), "p1".into()]));
+        assert!(!f.of_exactly(&["p1".into()]));
+        assert!(!f.of_exactly(&["p1".into(), "p3".into()]));
+        assert!(!Filters::default().of_exactly(&[]), "no project is not a scope");
+    }
+
+    #[test]
+    fn the_grid_starts_over_for_a_new_project_folder_or_search_but_not_a_new_order() {
+        let before = Filters { query: "kyo".into(), ..Filters::default() };
+        let with = |change: fn(&mut Filters)| {
+            let mut f = before.clone();
+            change(&mut f);
+            f.starts_over(&before)
+        };
+        assert!(with(|f| f.projects = projects(&["p1"])));
+        assert!(with(|f| f.scope = Scope::Unfiled));
+        assert!(with(|f| f.query = "kyot".into()));
+        assert!(with(|f| f.query.clear()));
+        assert!(!with(|f| f.sort = Sort::Name));
+        assert!(!with(|f| f.query = " Kyo ".into()), "the same search, typed another way");
+    }
+
+    #[test]
     fn an_empty_project_filter_shows_every_project() {
         let designs = [design("1", Some("p1"), None, "a", 1), design("2", None, None, "b", 2)];
         assert_eq!(build(&designs, &[], &Filters::default()).cards.len(), 2);
@@ -540,7 +708,7 @@ mod tests {
         let designs = [design("1", None, None, "a", 2), design("2", Some("p1"), None, "b", 1)];
         let all = build(&designs, &[], &Filters::default());
         let gone = all.cards.iter().find(|c| c.id == "1").unwrap();
-        assert_eq!((gone.project.as_str(), gone.project_available), (PROJECT_UNAVAILABLE, false));
+        assert_eq!(gone.project, PROJECT_UNAVAILABLE);
         let filtered = build(&designs, &[], &Filters { projects: projects(&["p1", "p2", ""]), ..Filters::default() });
         assert_eq!(ids(&filtered), ["2"]);
     }
@@ -549,7 +717,7 @@ mod tests {
     fn a_project_the_lookup_misses_is_labelled_unavailable_but_still_filters_by_id() {
         let designs = [design("1", Some("p9"), None, "a", 1)];
         let view = build(&designs, &[], &Filters { projects: projects(&["p9"]), ..Filters::default() });
-        assert_eq!((view.cards[0].project.as_str(), view.cards[0].project_available), (PROJECT_UNAVAILABLE, false));
+        assert_eq!(view.cards[0].project, PROJECT_UNAVAILABLE);
     }
 
     #[test]
@@ -723,6 +891,44 @@ mod tests {
         assert_eq!(build(&designs, &[folder("f1", "Empty")], &filters).empty, Empty::Folder);
     }
 
+    fn home(path: &str, id: &str, project: &str) -> Home {
+        Home { path: path.into(), id: Some(id.into()), project: project.into() }
+    }
+
+    #[test]
+    fn a_new_design_starts_in_the_one_project_filtered_to_else_the_current_one() {
+        let homes = [home("/a", "p1", "/a"), home("/b", "p2", "/b"), home("/c", "p3", "/c")];
+        let at = |filtered: &[&str], current| home_of_new_design(&projects(filtered), current, &homes);
+        assert_eq!(at(&["p2"], Some("/c")), Some("/b"));
+        assert_eq!(at(&["p1", "p2"], Some("/c")), Some("/c"));
+        assert_eq!(at(&[], Some("/c")), Some("/c"));
+        assert_eq!(at(&["p2", "gone"], Some("/c")), Some("/c"));
+        assert_eq!(at(&["gone"], Some("/c")), Some("/c"));
+    }
+
+    #[test]
+    fn two_checkouts_the_sidebar_merges_are_one_project_to_a_new_design() {
+        let homes = [home("/a", "p1", "/a"), home("/b", "p2", "/b"), home("/b2", "p3", "/b")];
+        assert_eq!(home_of_new_design(&projects(&["p2", "p3"]), Some("/a"), &homes), Some("/b"));
+    }
+
+    #[test]
+    fn a_new_design_starts_in_the_first_project_when_the_current_one_cannot_keep_it_and_nowhere_without_one() {
+        let homes = [home("/a", "p1", "/a"), Home { id: None, ..home("/b", "", "/b") }];
+        assert_eq!(home_of_new_design(&projects(&[]), Some("//devbox/app"), &homes), Some("/a"));
+        assert_eq!(home_of_new_design(&projects(&[]), None, &homes), Some("/a"));
+        assert_eq!(home_of_new_design(&projects(&[]), Some("/b"), &homes), Some("/b"), "not yet in the registry");
+        assert_eq!(home_of_new_design(&projects(&["p1"]), Some("/a"), &[]), None);
+    }
+
+    #[test]
+    fn new_design_writes_its_words_once() {
+        assert_eq!(new_design_words("").as_deref(), Some(NEW_DESIGN));
+        assert_eq!(new_design_words("Fix the parser").as_deref(), Some(NEW_DESIGN));
+        assert_eq!(new_design_words("Design a page and save it to Designs: a poster"), None);
+        assert_eq!(new_design_words(NEW_DESIGN.trim_end()), None);
+    }
+
     #[test]
     fn project_counts_cover_every_folder_and_skip_removed_projects() {
         let designs = [
@@ -869,6 +1075,26 @@ mod tests {
     }
 
     #[test]
+    fn letting_go_of_a_card_on_a_folder_moves_it_or_every_pick_when_it_is_one_of_them() {
+        let designs = [design("a", None, None, "a", 3), design("b", None, Some("f1"), "b", 2), design("c", None, Some("f1"), "c", 1)];
+        let shown = ["a", "b", "c"];
+        let mut picks = Picks::default();
+        assert_eq!(dropped("b", &picks, &shown, &designs, Some("f2")), Some(vec!["b".to_string()]));
+        picks.toggle("c");
+        picks.toggle("a");
+        assert_eq!(dropped("a", &picks, &shown, &designs, Some("f2")), Some(vec!["a".to_string(), "c".to_string()]));
+        assert_eq!(dropped("b", &picks, &shown, &designs, None), Some(vec!["b".to_string()]));
+    }
+
+    #[test]
+    fn letting_go_of_a_card_on_the_folder_it_is_in_moves_nothing() {
+        let designs = [design("a", None, None, "a", 2), design("b", None, Some("f1"), "b", 1)];
+        assert_eq!(dropped("b", &Picks::default(), &["a", "b"], &designs, Some("f1")), None);
+        assert_eq!(dropped("a", &Picks::default(), &["a", "b"], &designs, None), None);
+        assert_eq!(dropped("gone", &Picks::default(), &["a", "b"], &designs, Some("f1")), None);
+    }
+
+    #[test]
     fn move_targets_leave_out_a_folder_every_moved_design_is_in() {
         let folders = [folder("f1", "A"), folder("f2", "B")];
         let a = design("1", None, Some("f1"), "a", 1);
@@ -923,6 +1149,30 @@ mod tests {
         assert_eq!(view.tiles[0].designs, 1);
         assert_eq!(delete_facts(&designs, "f1"), 3);
         assert_eq!(delete_facts(&designs, "missing"), 0);
+    }
+
+    #[test]
+    fn a_name_left_as_it_was_sends_nothing_and_a_new_one_is_sent_without_its_spaces() {
+        let folders = [folder("f1", "Work"), folder("f2", "Home")];
+        assert_eq!(named("Work", &folders, Some("f1")), Named::Unchanged);
+        assert_eq!(named(" Work ", &folders, Some("f1")), Named::Unchanged);
+        assert_eq!(named("work", &folders, Some("f1")), Named::Ready("work".into()));
+        assert_eq!(named(" Summer ", &folders, None), Named::Ready("Summer".into()));
+    }
+
+    #[test]
+    fn a_name_pocketd_would_refuse_is_refused_with_the_reason() {
+        let folders = [folder("f1", "Work")];
+        for (text, reason) in [
+            ("", "Give the folder a name."),
+            ("   ", "Give the folder a name."),
+            ("WORK", "A folder with that name already exists."),
+            ("unfiled", "Unfiled is reserved for designs in no folder."),
+            (&"x".repeat(61), "Use 60 characters or fewer."),
+        ] {
+            assert_eq!(named(text, &folders, None), Named::Refused(reason), "{text:?}");
+        }
+        assert!(matches!(named(&"x".repeat(60), &folders, None), Named::Ready(_)));
     }
 
     #[test]

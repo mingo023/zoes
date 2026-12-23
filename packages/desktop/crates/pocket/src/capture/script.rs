@@ -2,14 +2,15 @@
 //! spec, or a `--serve` socket. One per line; `#` starts a comment.
 //!
 //! - `<step>`: a named capture step.
-//! - `key <combo>`, `type <text>`.
-//! - `click|right-click|hand-click|jiggle-click|move <at>`, where `<at>` is `<x> <y>` in window points or one or more
+//! - `key <combo>`, `type <text>`; `key-down <combo>` and `key-up <combo>`, the halves of a key held meanwhile.
+//! - `click|cmd-click|shift-click|right-click|hand-click|jiggle-click|move <at>`, where `<at>` is `<x> <y>` in window points or one or more
 //!   `#<id>` words: the center of the topmost element with the last id, inside elements with the ones before it in
 //!   order (`#row`, `#sidebar #row`). `*` in an id matches any text (`#aside-tree:*/fix-ota-resume`). A shot's layout
 //!   file lists each element's id path.
 //! - `drag|drop <at> <file>`, `paste-image <png>`, `import-theme <file>`, `background <picture>`.
 //! - `pan|hand-pan|hand-hold|slow-pan <at> <dx> <dy>`, `scroll|bench-scroll <at> <dx> <dy>`, `pinch <at> <delta>`.
 //! - `wait <ms>`, `reset`, `shot <name>` (`impl-<name>.png` and `impl-<name>.layout.json`), `quit`.
+//! - `shot-now <name>`: a shot that waits for nothing still loading, whether a design, its picture or git's read.
 //! - `fixture <scenario>` and `env VAR=value …` are for capture.sh and drive.sh, which start the fixture; the app skips them.
 
 use std::path::PathBuf;
@@ -24,6 +25,9 @@ pub enum Target {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Press {
     Click,
+    /// With cmd held, or shift.
+    Cmd,
+    Shift,
     Right,
     /// A frame is drawn while the button is down.
     Hand,
@@ -46,6 +50,8 @@ pub enum Pan {
 pub enum Action {
     Step(String),
     Key(String),
+    KeyDown(String),
+    KeyUp(String),
     Type(String),
     Press(Press, Target),
     Move(Target),
@@ -68,6 +74,8 @@ pub enum Action {
     Wait(u64),
     Reset,
     Shot(String),
+    /// Doesn't wait for what is still loading.
+    ShotNow(String),
     Quit,
 }
 
@@ -86,16 +94,20 @@ pub fn parse(line: &str, known: impl Fn(&str) -> bool) -> Result<Option<Action>,
     let command = match word {
         "fixture" | "env" => return Ok(None),
         "key" if !rest.is_empty() => Action::Key(rest.into()),
-        "key" => return Err(fail("<combo>")),
+        "key-down" if !rest.is_empty() => Action::KeyDown(rest.into()),
+        "key-up" if !rest.is_empty() => Action::KeyUp(rest.into()),
+        "key" | "key-down" | "key-up" => return Err(fail("<combo>")),
         "type" if !rest.is_empty() => Action::Type(rest.into()),
         "type" => return Err(fail("<text>")),
-        "click" | "right-click" | "hand-click" | "jiggle-click" | "move" => {
+        "click" | "cmd-click" | "shift-click" | "right-click" | "hand-click" | "jiggle-click" | "move" => {
             let (at, extra) = target(rest).ok_or_else(|| fail("<x> <y> | #<id>"))?;
             if !extra.is_empty() {
                 return Err(fail("<x> <y> | #<id>"));
             }
             match word {
                 "move" => Action::Move(at),
+                "cmd-click" => Action::Press(Press::Cmd, at),
+                "shift-click" => Action::Press(Press::Shift, at),
                 "right-click" => Action::Press(Press::Right, at),
                 "hand-click" => Action::Press(Press::Hand, at),
                 "jiggle-click" => Action::Press(Press::Jiggle, at),
@@ -128,7 +140,8 @@ pub fn parse(line: &str, known: impl Fn(&str) -> bool) -> Result<Option<Action>,
         }
         "wait" => Action::Wait(rest.parse().map_err(|_| fail("<ms>"))?),
         "shot" if valid_name(rest) => Action::Shot(rest.into()),
-        "shot" => return Err(fail("<name of letters, digits, `-`, `_` or `.`>")),
+        "shot-now" if valid_name(rest) => Action::ShotNow(rest.into()),
+        "shot" | "shot-now" => return Err(fail("<name of letters, digits, `-`, `_` or `.`>")),
         "reset" if rest.is_empty() => Action::Reset,
         "quit" if rest.is_empty() => Action::Quit,
         _ => return Err(format!("`{line}`: no step or command `{word}`")),
@@ -225,6 +238,10 @@ mod tests {
         assert_eq!(one("bench-scroll 700 400 0 -12"), Action::Scroll { at: Target::At(700., 400.), by: (0., -12.), bench: true });
         assert_eq!(one("pinch 400 300 -0.25"), Action::Pinch(Target::At(400., 300.), -0.25));
         assert_eq!(one("right-click #row"), Action::Press(Press::Right, Target::Id(vec!["row".into()])));
+        assert_eq!(one("cmd-click #card"), Action::Press(Press::Cmd, Target::Id(vec!["card".into()])));
+        assert_eq!(one("shift-click 10 20"), Action::Press(Press::Shift, Target::At(10., 20.)));
+        assert_eq!((one("key-down space"), one("key-up space")), (Action::KeyDown("space".into()), Action::KeyUp("space".into())));
+        assert_eq!(one("shot-now opening"), Action::ShotNow("opening".into()));
         assert_eq!(one("wait 1500"), Action::Wait(1500));
         assert_eq!(one("drop  10   20  /tmp/x"), Action::File { at: Target::At(10., 20.), file: "/tmp/x".into(), drop: true });
     }
@@ -251,6 +268,9 @@ mod tests {
             "type",
             "shot",
             "shot a/b",
+            "shot-now",
+            "key-down",
+            "cmd-click",
             "nope",
         ] {
             assert!(parse(line, known).is_err(), "{line} parsed");

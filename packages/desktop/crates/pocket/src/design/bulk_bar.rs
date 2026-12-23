@@ -16,13 +16,13 @@ impl Design {
         self.picks.targets(&self.view.visible_ids())
     }
 
-    pub(super) fn bulk_bar(&self, cx: &mut Context<Self>) -> Option<Div> {
+    pub(super) fn bulk_bar(&self, window: &Window, cx: &mut Context<Self>) -> Option<Div> {
         // `Picks::keep` drops what leaves the screen, so every pick is one shown.
         let count = self.picks.picked.len();
         if count == 0 {
             return None;
         }
-        let clear = ui::glyph_frame("design-bulk-clear", 22., 22., 7.)
+        let clear = ui::glyph_frame("design-bulk-clear", BUTTON_H, BUTTON_H, 7.)
             .child(icon("x", 14., TEXT_2))
             .tooltip(|window, cx| Tooltip::new("Clear selection").build(window, cx))
             .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
@@ -43,7 +43,7 @@ impl Design {
             .flex()
             .items_center()
             .child(self.menu_trigger(button, Menu::MovePicked, cx))
-            .children(open.then(|| hung(Side::Above, BAR_H, self.move_menu(&self.picked_visible(), cx))));
+            .children(open.then(|| hung(Side::Above, BAR_H, self.move_menu(&self.picked_visible(), window, cx))));
         let bar = div()
             .h(px(BAR_H))
             .pl(px(12.))
@@ -53,7 +53,7 @@ impl Design {
             .gap(px(3.))
             .rounded(px(11.))
             .bg(POPOVER)
-            .shadow(vec![ui::ring(SEPARATOR_STRONG, 1.), ui::shadow(rgba(0x00000073), 14., 34.)])
+            .shadow(vec![ui::ring(SEPARATOR_STRONG, 1.), ui::shadow(SHADOW, 4., 12.)])
             .text_size(px(12.5))
             .child(div().text_color(TEXT).child(format!("{count} selected")))
             .child(clear)

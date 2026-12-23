@@ -34,6 +34,8 @@ impl DesignSurface {
 
     pub fn grip(&self, _: bool) {}
 
+    pub fn select(&self, _: &str) {}
+
     pub fn deselect(&self) {}
 
     pub fn give_keys(&self) {}

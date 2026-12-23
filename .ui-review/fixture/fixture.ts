@@ -73,12 +73,28 @@
 // FIXTURE_DESIGN=1 speaks design.v1 over the six reference designs in their folders (Editorial, Launch assets, Product UI; Color studies unfiled),
 // owned by the projects zoes, home and research, which the registry lists (with FIXTURE_REGISTRY) as p-zoes, p-home and p-research;
 // FIXTURE_DESIGN=empty leaves the library with no designs or folders. FIXTURE_DESIGN_EXTRA=1 adds a design whose project was removed,
-// a second project named zoes with a design of its own, and the empty folder Summer. design.import takes the agent's call ids starting "html", and tu-t2, the page of chat/images-and-pages.json.
+// a second project named zoes with a design of its own, the empty folder Summer, and two more zoes pages: Harbor pricing (…0009), which keeps
+// its colours in :root variables, and Tide table (…0010), which draws itself with a script. design.import takes the agent's call ids starting "html", and tu-t2, the page of chat/images-and-pages.json.
+// With FIXTURE_REGISTRY, zoes holds one chat, "Draft the travel pages" (agent zoes-chat); home and research hold none. As pocketd, design.bind is
+// refused with design_forbidden unless the chat runs in the design's own project on this host, and design.import keeps the page in its chat's project.
+// FIXTURE_NO_PROJECTS=1 starts with no project, session or tracked worktree anywhere, as on a first launch; with FIXTURE_DESIGN=empty the library asks for a project.
+// Its "Add a project" button opens Finder's panel on the real screen, so no script may press it.
 // FIXTURE_DESIGNS=n (implies FIXTURE_DESIGN=1) adds n designs to the six, spread over p-zoes, p-home, p-research and no project, in 20 folders
 // ("Collection 01"…"Collection 20", every seventh unfiled), newest first; design.list serves them in pages of 100.
 // FIXTURE_DESIGN_CONFLICT=1 makes the first design.save of each design lose to a save "from another window": the design moves to a new revision and the save is refused with design_conflict.
 // FIXTURE_DESIGN_AGENT=pointer (or review) goes on from the ack of a design.bind: the agent (the chat that bound) is shown inspecting
 // #headline of the Kyoto page (a design.activity that never ends), or asked to review the page at desktop and phone (a design.review); what the desktop answers is in FIXTURE_LOG.
+// =review also sends the activity a real review does: inspecting before it, then done once the desktop answers ok or stale, else failed;
+// =review-fail ends the review as failed whatever the desktop answers.
+// FIXTURE_DESIGN_LIST_MS, _GET_MS, _SAVE_MS and _IMPORT_MS=<ms> hold back the answer to design.list, .get, .save and .import; the change itself is made at once.
+// FIXTURE_DESIGN_LIST_FAIL=1 and FIXTURE_DESIGN_IMPORT_FAIL=1 answer those with an error that has no code, as pocketd's own failures do.
+// FIXTURE_DESIGN_SAVE_REFUSE=<code> and FIXTURE_DESIGN_BIND_REFUSE=<code> refuse every design.save or design.bind with it (design_conflict, design_invalid,
+// design_not_found, design_too_large, design_no_project, design_no_page, design_forbidden); FIXTURE_DESIGN_REFUSE=1 refuses design.folder.* and design.move with design_conflict.
+// FIXTURE_DESIGN_NO_AGENT=1 leaves out design-agent.v1, as a pocketd without the agent's Design tools does.
+// FIXTURE_DESIGN_LONG=1 gives Kyoto a 120-character title and the project home a 60-character name.
+// FIXTURE_DESIGN_MOVE_AFTER=<ms>: that long after a design is first read (its card's picture reads it too), another window saves it: it moves a revision and design.changed says so.
+// FIXTURE_CHAT=design-saved plays a turn that saves the design Release notes (…0011, app-android's), reviews, reads and saves it again, and saves one that is no longer in the
+// catalog; design-saving stops while the first save runs; design-failed plays a first save that is refused.
 // Kyoto travel guide (the first design) is a real page: a unique id, repeated "Learn more" links, a button with an icon, and a paragraph of mixed text.
 // FIXTURE_THREAD=1 (with FIXTURE_REGISTRY) lists ~/.anywhere/sessions/dainty-skink, a thread's folder another desktop made, so
 // desktop.json doesn't mark it, with a Claude session in it.
@@ -106,9 +122,11 @@
 // FIXTURE_REFUSE_STOP=1 refuses every stop the same way; FIXTURE_STOP_MS delays a stop's interrupted result, as Claude's lags. FIXTURE_CHUNKS sets how many 30ms chunks a reply streams in (default 40).
 // FIXTURE_CLOUD=in|out|failed|kicked: signed in (default), signed out, signed out after a failed sign-in, or signed out by another device at 09:12.
 // The "agents" and "agents-chat" scenarios' pocketd says all ten agents are installed; any other names none, as one older than the eight new ones.
-import { appendFileSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createConnection, createServer, type Socket } from "node:net";
 import { dirname, join } from "node:path";
+import { bindRefusal, projectAt } from "./design-access";
+import { delayOf, movedPage, refusalOf } from "./design-knobs";
 
 // In the order every list shows them, as agents::providers::ALL holds them.
 const PROVIDER_IDS = ["claude", "codex", "cursor", "grok", "opencode", "pi", "omp", "fx", "hermes", "antigravity", "copilot", "kimi", "cline", "vibe"] as const;
@@ -200,13 +218,15 @@ if (ONE_SIDEBAR) {
   process.env.FIXTURE_HOST_AGENTS = "1";
 }
 if (process.env.FIXTURE_HANDOFF) (process.env.FIXTURE_HOST_FILES = "1"), (process.env.FIXTURE_HOST_AGENTS = "1");
-const scenario = SCENARIOS[name];
+const NO_PROJECTS = !!process.env.FIXTURE_NO_PROJECTS;
+const scenario = NO_PROJECTS && SCENARIOS[name] ? { repos: [], agents: [] } as Scenario : SCENARIOS[name];
 if (!scenario || !arg) throw new Error(`usage: bun fixture.ts <${Object.keys(SCENARIOS).join("|")}> <dir>`);
 // FIXTURE_SESSIONS=n adds n sessions, each on its own worktree, spread over the scenario's repos: a long day's sidebar.
 for (let i = 0; i < Number(process.env.FIXTURE_SESSIONS ?? 0); i++)
   scenario.agents.push({ id: `load${i}`, title: `Load session ${i}`, provider: i % 2 ? "claude" : "codex", repo: scenario.repos[i % scenario.repos.length], branch: `load/s${i}`, status: i % 3 ? "idle" : "running", ago: i });
 rmSync(arg, { recursive: true, force: true });
 mkdirSync(join(arg, "pocket"), { recursive: true });
+mkdirSync(join(arg, "home", "code"), { recursive: true });
 // git reports worktree paths resolved (/tmp → /private/tmp); agent cwds must match them.
 const dir = realpathSync(arg);
 const home = join(dir, "home");
@@ -237,10 +257,10 @@ const treePath = (r: string, b: string) => join(home, "code", `${r}.worktrees`, 
 const DESIGN = process.env.FIXTURE_DESIGN ?? (process.env.FIXTURE_DESIGNS ? "1" : "");
 const DESIGNS = DESIGN && DESIGN !== "empty" ? Number(process.env.FIXTURE_DESIGNS ?? 0) : 0;
 const DESIGN_EXTRA = DESIGN !== "" && DESIGN !== "empty" && !!process.env.FIXTURE_DESIGN_EXTRA;
-const DESIGN_PROJECTS = DESIGN
-  ? [["p-zoes", "code", "zoes"], ["p-home", "code", "home"], ["p-research", "code", "research"], ...(DESIGN_EXTRA ? [["p-zoes-2", "work", "zoes"]] : [])].map(([id, parent, name]) => ({ id, path: join(home, parent, name) }))
+const DESIGN_PROJECTS = DESIGN && !NO_PROJECTS
+  ? [["p-zoes", "code", "zoes"], ["p-home", "code", process.env.FIXTURE_DESIGN_LONG ? "home-services-marketing-site-and-customer-portal-design-docs" : "home"], ["p-research", "code", "research"], ...(DESIGN_EXTRA ? [["p-zoes-2", "work", "zoes"]] : [])].map(([id, parent, name]) => ({ id, path: join(home, parent, name) }))
   : [];
-for (const r of [...scenario.repos, ...(process.env.FIXTURE_REGISTRY ? ["app-extra"] : [])]) {
+for (const r of [...scenario.repos, ...(process.env.FIXTURE_REGISTRY && !NO_PROJECTS ? ["app-extra"] : [])]) {
   const p = repoPath(r);
   mkdirSync(p, { recursive: true });
   git(p, "init", "-q", "-b", "main");
@@ -402,11 +422,19 @@ if (process.env.FIXTURE_THREAD) {
   git(threadPath, "init", "-q", "-b", "main");
   scenario.agents.push({ id: "thread", title: "Find and remove unused dependencies", provider: "claude", repo: "", cwd: threadPath, status: "running", ago: 1 });
 }
+// The one session in a design's own project, so a zoes design has a chat to sit beside; home and research have none.
+const DESIGN_CHAT = "zoes-chat";
+if (DESIGN && process.env.FIXTURE_REGISTRY && !NO_PROJECTS) scenario.agents.push({ id: DESIGN_CHAT, title: "Draft the travel pages", provider: "claude", model: "opus", repo: "zoes", status: "idle", ago: 12 });
+const DESIGN_CHAT_ITEMS = [
+  { id: "zc-u1", kind: "user", text: "Draft a travel guide page for Kyoto. Keep it calm: one photo, a headline and three things to do." },
+  { id: "zc-a1", kind: "assistant", text: "I drafted the page with a serif headline over the photo, a short introduction and three cards under it: temples, tea houses and night walks." },
+  { id: "zc-r1", kind: "result", ok: true, durationMs: 41_000, usage: { inputTokens: 9000, outputTokens: 1200 } },
+] as Item[];
 const cwd = (a: Agent) => a.cwd ?? (a.branch ? treePath(a.repo, a.branch) : repoPath(a.repo));
 const status = (a: Agent) => (a.waiting ? "needsYou" : a.failed ? "done" : a.status === "running" ? "working" : "idle");
 const left: Record<Provider, number> = { claude: 62, codex: 41, cursor: 77, grok: 58, opencode: 49, pi: 83, omp: 91, fx: 66, hermes: 35, antigravity: 72, copilot: 54, kimi: 47, cline: 69, vibe: 58 };
 const summaries = scenario.agents.map((a) => ({
-  id: a.id, terminalId: a.id, attached: true, failed: !!a.failed, title: a.title, cwd: cwd(a), provider: (a.id === "fix" && (process.env.FIXTURE_HANDOFF_PROVIDER as Provider)) || a.provider, model: a.model, effort: a.effort, pinned: a.pinned, chatOnly: (!!conversation && a.id === CHAT_AGENT) || !!process.env.FIXTURE_HOST_ONLY || (!!process.env.FIXTURE_HANDOFF_CHAT && a.id === "fix"), status: process.env.FIXTURE_HANDOFF_WORKING && a.id === "fix" ? "working" : status(a), restore: a.restore, activity: a.activity ?? "",
+  id: a.id, terminalId: a.id, attached: true, failed: !!a.failed, title: a.title, cwd: cwd(a), provider: (a.id === "fix" && (process.env.FIXTURE_HANDOFF_PROVIDER as Provider)) || a.provider, model: a.model, effort: a.effort, pinned: a.pinned, chatOnly: a.id === DESIGN_CHAT || (!!conversation && a.id === CHAT_AGENT) || !!process.env.FIXTURE_HOST_ONLY || (!!process.env.FIXTURE_HANDOFF_CHAT && a.id === "fix"), status: process.env.FIXTURE_HANDOFF_WORKING && a.id === "fix" ? "working" : status(a), restore: a.restore, activity: a.activity ?? "",
   createdAt: now - (a.ago + 30) * 60_000, updatedAt: now - a.ago * 60_000,
   tokensUsed: conversation && a.id === CHAT_AGENT ? (conversation === "high" ? 184_000 : 146_000) : (100 - left[a.provider]) * 2000, contextWindow: 200_000, resets: 0,
   ...(process.env.FIXTURE_HANDOFF && a.id === "fix" && { providerSessionId: FIX_SESSION }),
@@ -435,7 +463,7 @@ const paged = (items: { seq: number }[], limit = 200) => {
   const page = items.slice(Math.max(0, items.length - limit));
   return { items: page, hasOlder: page.length < items.length };
 };
-const timeline = (a: Agent) => a.id === CHAT_AGENT || (process.env.FIXTURE_BOT_CHAT && a.id === "split") ? stamp(a.id, firstChat) : process.env.FIXTURE_HANDOFF && a.id === "fix" ? handoffTurns.map((t, i) => ({ id: `fix-${i}`, seq: i, ts: now - (40 - i) * 60_000, kind: t.kind, text: t.text.replace("<fix>", cwd(a)) })) : turns && a.waiting ? stamp(a.id, asking(a)) : [...(turns && a.failed ? [{ id: `${a.id}-user`, seq: 0, ts: now - (a.ago + 1) * 60_000, kind: "user", text: a.title }] : []), {
+const timeline = (a: Agent) => a.id === CHAT_AGENT || (process.env.FIXTURE_BOT_CHAT && a.id === "split") ? stamp(a.id, firstChat) : a.id === DESIGN_CHAT ? stamp(a.id, DESIGN_CHAT_ITEMS) : process.env.FIXTURE_HANDOFF && a.id === "fix" ? handoffTurns.map((t, i) => ({ id: `fix-${i}`, seq: i, ts: now - (40 - i) * 60_000, kind: t.kind, text: t.text.replace("<fix>", cwd(a)) })) : turns && a.waiting ? stamp(a.id, asking(a)) : [...(turns && a.failed ? [{ id: `${a.id}-user`, seq: 0, ts: now - (a.ago + 1) * 60_000, kind: "user", text: a.title }] : []), {
   id: `${a.id}-result`, seq: 1, ts: now - a.ago * 60_000, kind: "result", ok: !a.failed, error: a.failed ? failedError : "",
   usage: { inputTokens: (100 - left[a.provider]) * 2000, cacheReadTokens: 0 },
 }];
@@ -451,7 +479,7 @@ for (const [i, a] of scenario.agents.entries()) {
 
 const children = scenario.agents.flatMap((a) => (a.children ?? []).map((argv, i) => ({ id: `${a.id}-tab${i}`, parent: a.id, argv, cwd: cwd(a) })));
 const sessions = [
-  ...(ONE_SIDEBAR ? [{ id: "10-0-4-12/holder", cmd: "claude", args: [], cwd: "//10-0-4-12/home/dev/code/app-android-holder" }] : []),
+  ...(ONE_SIDEBAR && !NO_PROJECTS ? [{ id: "10-0-4-12/holder", cmd: "claude", args: [], cwd: "//10-0-4-12/home/dev/code/app-android-holder" }] : []),
   ...scenario.agents.map((a) => ({ id: a.id, cmd: a.term ?? a.provider, args: [], cwd: cwd(a) })),
   ...children.map((c) => ({ id: c.id, cmd: c.argv[0], args: c.argv.slice(1), cwd: c.cwd })),
   ...(process.env.FIXTURE_LOOSE ? [{ id: "loose-shell", cmd: "/bin/zsh", args: ["-l"], cwd: join(home, "notes") }] : []),
@@ -503,8 +531,8 @@ const port = 45000 + Math.floor(Math.random() * 5000);
 write(join(pocket, "config.json"), JSON.stringify({ token: "fixture", port }));
 const tracked = [...trees.keys()].map((key) => treePath(...(key.split("\t") as [string, string])));
 const legacyHosts = process.env.FIXTURE_NO_HOSTS ? [{ id: "devbox", name: "devbox", target: { kind: "alias", name: "devbox" } }] : [];
-const hostProjects = ONE_SIDEBAR ? ["//devbox/home/dev/code/app-android", "//devbox/home/dev/code/app-ios", "//10-0-4-12/home/dev/code/app-android"] : process.env.FIXTURE_HANDOFF_UNLISTED ? [] : process.env.FIXTURE_HANDOFF ? handoffHosts.filter((h) => h.clone).map((h) => `//${h.id}${h.home}/code/app-android`) : process.env.FIXTURE_HOST_FILES ? ["//devbox/home/dev/code/app-ios", "//10-0-4-12/home/dev/api"] : [];
-if (ONE_SIDEBAR) tracked.push(...(process.env.FIXTURE_BACK_HOST ? [] : ["//devbox/home/dev/code/app-android-search"]), "//10-0-4-12/home/dev/code/app-android-holder");
+const hostProjects = NO_PROJECTS ? [] : ONE_SIDEBAR ? ["//devbox/home/dev/code/app-android", "//devbox/home/dev/code/app-ios", "//10-0-4-12/home/dev/code/app-android"] : process.env.FIXTURE_HANDOFF_UNLISTED ? [] : process.env.FIXTURE_HANDOFF ? handoffHosts.filter((h) => h.clone).map((h) => `//${h.id}${h.home}/code/app-android`) : process.env.FIXTURE_HOST_FILES ? ["//devbox/home/dev/code/app-ios", "//10-0-4-12/home/dev/api"] : [];
+if (ONE_SIDEBAR && !NO_PROJECTS) tracked.push(...(process.env.FIXTURE_BACK_HOST ? [] : ["//devbox/home/dev/code/app-android-search"]), "//10-0-4-12/home/dev/code/app-android-holder");
 if (process.env.FIXTURE_HOST_GH) tracked.push("//devbox/home/dev/code/app-ios-login");
 const BACK_THREAD = "/home/dev/.zoes/sessions/calm-river";
 const lostThreads = process.env.FIXTURE_LOST_HOST ? ["savvy-crane", "calm-river"].map((t) => `//5f0c1d9e7a3b2846/home/dev/.zoes/sessions/${t}`) : [];
@@ -512,7 +540,7 @@ write(join(pocket, "desktop.json"), JSON.stringify({ agents: process.env.FIXTURE
 
 // As pocketd's registry: the projects it holds, by path, each with the id it minted.
 const registered = new Map<string, { id: string; repo: Record<string, unknown> }>(
-  [...scenario.repos.map(repoPath), join(home, "code", "app-extra"), ...(process.env.FIXTURE_THREAD ? [threadPath] : [])].map((path, i) => [path, { id: `p${i + 1}`, repo: {} }]),
+  [...scenario.repos.map(repoPath), ...(NO_PROJECTS ? [] : [join(home, "code", "app-extra")]), ...(process.env.FIXTURE_THREAD ? [threadPath] : [])].map((path, i) => [path, { id: `p${i + 1}`, repo: {} }]),
 );
 for (const { id, path } of DESIGN_PROJECTS) registered.set(path, { id, repo: {} });
 const registrySettings = { git: { remote: "", commit_all: null, force_with_lease: false }, access: "", worktree_root: "" };
@@ -557,13 +585,16 @@ const designStore = (() => {
   if (DESIGN && DESIGN !== "empty") {
     const source = prototype();
     const editorial = folder(1, "Editorial"), launch = folder(2, "Launch assets"), product = folder(3, "Product UI");
-    add(1, "p-zoes", editorial, "Kyoto travel guide", 8, "#f4efe6", "#2a2118", kyotoPage(source));
+    add(1, "p-zoes", editorial, process.env.FIXTURE_DESIGN_LONG ? "Kyoto travel guide for the slow traveller: temples at dawn, tea houses at noon, lantern walks and a night near the river" : "Kyoto travel guide", 8, "#f4efe6", "#2a2118", kyotoPage(source));
     add(2, "p-zoes", product, "Orbit · Portfolio overview", 54, "#0f1b2d", "#e6f0ff", prototypePage(source, "orbit", "Orbit · Portfolio overview"));
     add(3, "p-research", launch, "Form festival", 180, "#d7f23f", "#111", prototypePage(source, "form", "Form festival"));
     add(4, "p-home", editorial, "Stillwater · Field notes", 1440, "#111e43", "#fff9e2", prototypePage(source, "still", "Stillwater · Field notes"));
     add(5, "p-research", null, "Color studies", 2880, "#f6f1e7", "#20201a", prototypePage(source, "studies", "Color studies"));
     add(6, "p-home", launch, "Wave Radio", 4320, "#ff693d", "#1c1412", prototypePage(source, "radio", "Wave Radio"));
+    if (/^design-sav/.test(process.env.FIXTURE_CHAT ?? "")) add(11, "p1", null, "Release notes", 2, "#12351f", "#e8f6ee");
     if (DESIGN_EXTRA) {
+      add(9, "p-zoes", product, "Harbor pricing", 90, "", "", readFileSync(join(import.meta.dir, "pages/tokens.html"), "utf8"));
+      add(10, "p-zoes", null, "Tide table", 120, "", "", readFileSync(join(import.meta.dir, "pages/script.html"), "utf8"));
       folder(4, "Summer");
       add(7, null, product, "Archived brand sheet", 5760, "#ece8ff", "#241a4d");
       add(8, "p-zoes-2", null, "Release notes", 30, "#e8f6ee", "#12351f");
@@ -585,10 +616,19 @@ const DESIGN_PAGE = 100;
 const DESIGN_CONFLICT = !!process.env.FIXTURE_DESIGN_CONFLICT;
 const conflicted = new Set<string>();
 const DESIGN_NAME_MAX = 60;
+const projectOfChat = (agentId: unknown) => {
+  const chat = summaries.find((a) => a.id === agentId);
+  return chat && projectAt(chat.cwd, [...registered].map(([path, p]) => [path, p.id]));
+};
 const DESIGN_AGENT = DESIGN && DESIGN !== "empty" ? (process.env.FIXTURE_DESIGN_AGENT ?? "") : "";
-const designVerb = (ws: { send(s: string): unknown }, f: any): boolean => {
+const DESIGN_MOVE_AFTER = Number(process.env.FIXTURE_DESIGN_MOVE_AFTER ?? 0);
+const designsRead = new Set<string>();
+let reviewed = { designId: "", contentRev: 0, agentId: "" };
+const designVerb = (socket: { send(s: string): unknown }, f: any): boolean => {
   if (!DESIGN || !/^design\./.test(f.type)) return false;
   const s = designStore;
+  const wait = delayOf(process.env, f.type);
+  const ws = wait ? { send: (m: string) => setTimeout(() => socket.send(m), wait) } : socket;
   const send = (m: object) => ws.send(JSON.stringify(m));
   const fail = (code: string, message: string) => send({ type: "error", id: f.id, message, code });
   const changed = (extra: object = {}) => send({ type: "design.changed", catalogVersion: s.version, ...extra });
@@ -599,6 +639,18 @@ const designVerb = (ws: { send(s: string): unknown }, f: any): boolean => {
   };
   const stale = () => f.expectedCatalogVersion !== s.version && (fail("design_conflict", "The library changed; reload it"), true);
   const design = (id: unknown) => s.designs.find((d) => d.id === id);
+  // Another window saved the design: it moves a revision.
+  const elsewhere = (d: DesignRow) => {
+    s.revisions.get(d.id)!.push(movedPage(s.revisions.get(d.id)!.at(-1)!));
+    d.contentRev++;
+    d.updatedAt = Date.now();
+    s.version++;
+    changed({ designId: d.id, contentRev: d.contentRev });
+  };
+  const activity = (seq: number, phase: string, target?: string) =>
+    send({ type: "design.activity", hostId: "fixture", ...reviewed, operationId: "op1", seq, phase, ...(target && { target: { selector: target } }) });
+  const refusal = refusalOf(process.env, f.type);
+  if (refusal) return send({ type: "error", id: f.id, ...refusal }), true;
   const checkName = (name: unknown, except?: string) => {
     const n = typeof name === "string" ? name.trim() : "";
     const low = n.toLowerCase();
@@ -609,17 +661,19 @@ const designVerb = (ws: { send(s: string): unknown }, f: any): boolean => {
     return n;
   };
   if (f.type === "design.bind") {
-    const d = design(f.designId);
-    if (!d) return fail("design_not_found", "No such design"), true;
-    if (!summaries.some((a) => a.id === f.agentId)) return fail("design_no_project", "That chat isn't in a project"), true;
+    const refused = bindRefusal(design(f.designId), projectOfChat(f.agentId), "fixture");
+    if (refused) return fail(refused.code, refused.message), true;
+    const d = design(f.designId)!;
     send({ type: "ack", id: f.id, designId: d.id, contentRev: d.contentRev });
-    if (DESIGN_AGENT === "pointer") send({ type: "design.activity", hostId: "fixture", designId: d.id, contentRev: d.contentRev, agentId: f.agentId, operationId: "op1", seq: 1, phase: "inspect", target: { selector: "#headline" } });
-    if (DESIGN_AGENT === "review") {
+    reviewed = { designId: d.id, contentRev: d.contentRev, agentId: f.agentId };
+    if (DESIGN_AGENT) activity(1, "inspect", "#headline");
+    if (DESIGN_AGENT.startsWith("review")) {
       const viewports = [{ name: "desktop", width: 1280, height: 860 }, { name: "phone", width: 390, height: 844 }];
       send({ type: "design.review", id: "r1", agentId: f.agentId, designId: d.id, contentRev: d.contentRev, viewports, targets: ["#headline", ".nothing", "a"], deadline: Date.now() + 20_000 });
     }
   } else if (f.type === "design.reviewResult") {
     send({ type: "ack", id: f.id });
+    activity(2, DESIGN_AGENT !== "review-fail" && ["ok", "stale"].includes(f.result?.status ?? f.status) ? "done" : "failed");
   } else if (f.type === "design.list") {
     let offset = 0;
     if (f.cursor) {
@@ -635,15 +689,24 @@ const designVerb = (ws: { send(s: string): unknown }, f: any): boolean => {
     const d = design(f.designId);
     if (!d) return fail("design_not_found", "No such design"), true;
     send({ type: "design.get", id: f.id, design: d, document: Buffer.from(s.revisions.get(d.id)!.at(-1)!).toString("base64") });
+    if (DESIGN_MOVE_AFTER && !designsRead.has(d.id)) {
+      designsRead.add(d.id);
+      setTimeout(() => elsewhere(d), DESIGN_MOVE_AFTER);
+    }
   } else if (f.type === "design.import") {
     const origin = `${f.agentId}/${f.callId}`;
     if (!summaries.some((a) => a.id === f.agentId) || !/^(html|tu-t2$)/.test(String(f.callId ?? ""))) return fail("design_no_page", "That call rendered no page"), true;
     const known = design(s.origins.get(origin));
     if (known) return send({ type: "ack", id: f.id, designId: known.id, contentRev: known.contentRev, catalogVersion: s.version }), true;
+    const projectId = projectOfChat(f.agentId);
+    if (!projectId) return fail("design_no_project", "That page's folder isn't in a project anymore"), true;
     const id = `0194b3a0-0000-7000-8000-${String(s.nextId++).padStart(12, "0")}`;
     const at = Date.now();
-    s.designs.push({ id, projectId: "p-zoes", folderId: null, title: "Imported page", contentRev: 1, originHostId: "fixture", createdAt: at, updatedAt: at });
-    s.revisions.set(id, [designHtml("Imported page", "#fff", "#111")]);
+    const call = firstChat.find((i: any) => i.call?.toolUseId === f.callId)?.call as { detail?: any; output?: string } | undefined;
+    const title = call?.detail?.input?.title ?? "Imported page";
+    const page = call?.output && JSON.parse(call.output).path;
+    s.designs.push({ id, projectId, folderId: null, title, contentRev: 1, originHostId: "fixture", createdAt: at, updatedAt: at });
+    s.revisions.set(id, [page ? readFileSync(page, "utf8") : designHtml(title, "#fff", "#111")]);
     s.origins.set(origin, id);
     done({ designId: id, contentRev: 1 }, { designId: id, contentRev: 1 });
   } else if (f.type === "design.save") {
@@ -652,13 +715,8 @@ const designVerb = (ws: { send(s: string): unknown }, f: any): boolean => {
     const bytes = Buffer.from(String(f.document ?? ""), "base64");
     if (bytes.length > 512 * 1024) return fail("design_too_large", "The page is over 512 KiB"), true;
     if (DESIGN_CONFLICT && !conflicted.has(d.id)) {
-      // Another window saved first: the design moves on and this save, made on the old revision, is refused.
       conflicted.add(d.id);
-      s.revisions.get(d.id)!.push(s.revisions.get(d.id)!.at(-1)!.replace("Temples, tea houses", "Shrines, tea houses"));
-      d.contentRev++;
-      d.updatedAt = Date.now();
-      s.version++;
-      changed({ designId: d.id, contentRev: d.contentRev });
+      elsewhere(d);
     }
     if (f.expectedContentRev !== d.contentRev) return fail("design_conflict", "The design changed elsewhere"), true;
     s.revisions.get(d.id)!.push(bytes.toString());
@@ -720,7 +778,7 @@ const projectList = () => {
     projects: [...projects.map((path) => ({
       path,
       worktrees: worktreesOf(path).filter((w) => (w.isMain || tracked.includes(w.path)) && ![...moveStates.values()].some(m=>m.state==="moved"&&m.sourceMachine===""&&m.sourcePath===w.path)).map((w) => ({ ...w, createdAt: born(w.path) })).sort((a, b) => +b.isMain - +a.isMain || (a.createdAt ?? 0) - (b.createdAt ?? 0)),
-    })), ...(ONE_SIDEBAR ? [{ path: "//10-0-4-12/home/dev/code/app-android", worktrees: [{ path: "//10-0-4-12/home/dev/code/app-android", branch: "main", isMain: true }, { path: "//10-0-4-12/home/dev/code/app-android-holder", branch: "holder-crash", isMain: false }] }] : [])],
+    })), ...(ONE_SIDEBAR && !NO_PROJECTS ? [{ path: "//10-0-4-12/home/dev/code/app-android", worktrees: [{ path: "//10-0-4-12/home/dev/code/app-android", branch: "main", isMain: true }, { path: "//10-0-4-12/home/dev/code/app-android-holder", branch: "holder-crash", isMain: false }] }] : [])],
   });
 };
 // worktree.inspect and worktree.delete for this Mac's worktrees, by git; subagents' trees aren't followed.
@@ -1212,11 +1270,18 @@ const ops = (c: Socket, first: Buffer) => {
   read(first);
   c.on("data", read);
 };
+// The capture steps link-down and link-up write and remove this file.
+const linkDown = () => existsSync(join(pocket, "link-down"));
+const links = new Set<Socket>();
+setInterval(() => linkDown() && links.forEach((c) => c.destroy()), 100);
 // pocketd serves the desktop's websocket and line JSON on one socket, told apart by the first byte.
 createServer((c) =>
   c.once("data", (first: Buffer) => {
     if (Date.now() < downUntil) return c.destroy();
     if (first[0] !== 0x47) return ops(c, first);
+    if (linkDown()) return c.destroy();
+    links.add(c);
+    c.once("close", () => links.delete(c));
     const ws = createConnection(port, "127.0.0.1");
     ws.write(first);
     c.pipe(ws).pipe(c);
@@ -3033,7 +3098,7 @@ Bun.serve({
         if (moveClients.has(ws)) remoteState.push("session-move.v1");
         if (f.caps?.includes("board-run.v1")) remoteState.push("board-run.v1");
         if (f.caps?.includes("board-comments.v1")) remoteState.push("board-comments.v1");
-        ws.send(JSON.stringify({ type: "hello.ok", id: f.id, serverId: "fixture", hostname: "fixture", protocolVersion: 3, caps: ["pair.v1", "scopes.v1", "summary.v2", "host.v1", "suggest.v1", "automations.v1", "board.v1", "locals.v1", "settings.v1", "access.v1", "workspace.v1", "worktrees.v1", ...(process.env.FIXTURE_IGNORED ? ["project-ignored.v1", "session-move-options.v1"] : []), ...(process.env.FIXTURE_RETITLE ? ["names.v1", "retitle.v1"] : []), ...(process.env.FIXTURE_REGISTRY ? ["registry.v2"] : []), ...(DESIGN ? ["design.v1"] : []), ...(DESIGN && f.caps?.includes("design-agent.v1") ? ["design-agent.v1"] : []), ...(process.env.FIXTURE_NO_ORCHESTRATOR ? [] : ["orchestrator.v1"]), ...(process.env.FIXTURE_NO_HOSTS ? [] : ["hosts.v1"]), ...(process.env.FIXTURE_DELIVERY ? ["delivery.v1"] : []), ...(CHECKPOINTS && f.caps?.includes("checkpoint.v1") ? ["checkpoint.v1"] : []), ...(BOTS_V2 ? ["bots.v2"] : []), ...(f.caps?.includes("cloud.v1") ? ["cloud.v1"] : []), ...(process.env.FIXTURE_BOAT && f.caps?.includes("boat.v1") ? ["boat.v1"] : []), ...(process.env.FIXTURE_SIM_URL && f.caps?.includes("sim.v1") ? ["sim.v1"] : []), ...remoteState], protocol: { min: 3, max: 3 }, scopes: SCOPES, host: { tailnet: false, keepingAwake: true } }));
+        ws.send(JSON.stringify({ type: "hello.ok", id: f.id, serverId: "fixture", hostname: "fixture", protocolVersion: 3, caps: ["pair.v1", "scopes.v1", "summary.v2", "host.v1", "suggest.v1", "automations.v1", "board.v1", "locals.v1", "settings.v1", "access.v1", "workspace.v1", "worktrees.v1", ...(process.env.FIXTURE_IGNORED ? ["project-ignored.v1", "session-move-options.v1"] : []), ...(process.env.FIXTURE_RETITLE ? ["names.v1", "retitle.v1"] : []), ...(process.env.FIXTURE_REGISTRY ? ["registry.v2"] : []), ...(DESIGN ? ["design.v1"] : []), ...(DESIGN && !process.env.FIXTURE_DESIGN_NO_AGENT && f.caps?.includes("design-agent.v1") ? ["design-agent.v1"] : []), ...(process.env.FIXTURE_NO_ORCHESTRATOR ? [] : ["orchestrator.v1"]), ...(process.env.FIXTURE_NO_HOSTS ? [] : ["hosts.v1"]), ...(process.env.FIXTURE_DELIVERY ? ["delivery.v1"] : []), ...(CHECKPOINTS && f.caps?.includes("checkpoint.v1") ? ["checkpoint.v1"] : []), ...(BOTS_V2 ? ["bots.v2"] : []), ...(f.caps?.includes("cloud.v1") ? ["cloud.v1"] : []), ...(process.env.FIXTURE_BOAT && f.caps?.includes("boat.v1") ? ["boat.v1"] : []), ...(process.env.FIXTURE_SIM_URL && f.caps?.includes("sim.v1") ? ["sim.v1"] : []), ...remoteState], protocol: { min: 3, max: 3 }, scopes: SCOPES, host: { tailnet: false, keepingAwake: true } }));
         if (f.caps?.includes("cloud.v1")) ws.send(JSON.stringify({ type: "cloud.status", ...cloud }));
         ws.send(JSON.stringify({ type: "agent.list", agents: [...summaries.map(withRemote), ...(ONE_SIDEBAR ? [{ ...summaries[0], id: "10-0-4-12/holder", terminalId: "10-0-4-12/holder", title: "Holder survives a pocketd crash", cwd: "//10-0-4-12/home/dev/code/app-android-holder", status: "idle", chatOnly: true, attached: true }] : [])] }));
         if (process.env.FIXTURE_REGISTRY) ws.send(registryList());

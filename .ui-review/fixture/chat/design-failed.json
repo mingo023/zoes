@@ -1,0 +1,7 @@
+[
+ {"id": "u1", "kind": "user", "text": "Design a landing page for the release notes and save it to Designs."},
+ {"id": "a1", "kind": "assistant", "text": "I'll save the page to Designs."},
+ {"id": "t1", "kind": "tool", "call": {"toolUseId": "tu-d1", "name": "mcp__zoes__design_save", "detail": {"kind": "other", "name": "mcp__zoes__design_save", "input": {"title": "Release notes", "html": "<h1>Release notes</h1>"}}, "status": "error", "output": "That page is over 512 KB. Take out the embedded pictures, or make them smaller, and save it again.", "durationMs": 40}},
+ {"id": "a2", "kind": "assistant", "text": "The page is too large to save. I'll make its pictures smaller."},
+ {"id": "r1", "kind": "result", "ok": true, "durationMs": 9000}
+]

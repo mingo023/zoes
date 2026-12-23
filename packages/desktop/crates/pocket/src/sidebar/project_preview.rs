@@ -60,6 +60,11 @@ impl Sidebar {
             })
         };
         let new = ui::menu_row("aside-preview-new", "plus", "New", None).text_color(TEXT_2).on_click(pick(SidebarEvent::NewPlace(p.path.clone())));
+        let designs = p.designs.as_ref().filter(|d| d.shown()).map(|d| {
+            ui::menu_pick("aside-preview-designs", d.pen(), "Designs", d.selected)
+                .child(div().flex_none().text_size(px(11.5)).text_color(TEXT_3).child(d.count.to_string()))
+                .on_click(pick(SidebarEvent::OpenDesigns(p.path.clone())))
+        });
         let sessions: Vec<_> = p
             .rows
             .iter()
@@ -77,6 +82,7 @@ impl Sidebar {
             })
             .collect();
         let list_height = ROW * sessions.len().min(10) as f32;
+        let height = 2. * PAD + ROW * (1 + usize::from(designs.is_some())) as f32 + list_height;
         let list = div().id(("aside-preview-rows", p.ix)).flex().flex_col().overflow_y_scroll();
         // Keep the gap hoverable without blocking the sidebar's resize handle.
         let hover = div().id("aside-preview-hover").absolute().inset_0().left(px(-GAP)).on_hover(cx.listener(|this, over: &bool, _, cx| {
@@ -94,7 +100,7 @@ impl Sidebar {
             }))
             .child(hover);
         // Snap the final bounds once so the origin stays put even near the bottom of the window.
-        let frame = div().w(px(WIDTH)).h(px(2. * PAD + ROW + list_height));
+        let frame = div().w(px(WIDTH)).h(px(height));
         let open = self.preview.inside || self.preview.target.as_ref() == Some(&p.path);
         let menu = anchored().snap_to_window_with_margin(px(8.)).with_spring(
             ("aside-preview-motion", p.ix),
@@ -112,6 +118,7 @@ impl Sidebar {
                     .rounded(size(R_POPOVER))
                     .opacity(t.0.min(1.))
                     .child(row(new))
+                    .children(designs.map(row))
                     .child(list.h(size(list_height)).children(sessions.into_iter().map(row)));
                 anchor.child(frame.child(panel))
             },

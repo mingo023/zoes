@@ -1,7 +1,11 @@
 //! What a design pane shows of an agent at work: its pointer on the element it named, or only a line of status when
 //! there is none to point at. Pure state; the pane measures, draws and clears.
 
-use super::agent::{Activity, Phase};
+use super::agent::{Activity, Phase, Viewport};
+use std::time::{Duration, Instant};
+
+/// How long the pane says that a review went well.
+pub const CHECKED_FOR: Duration = Duration::from_secs(4);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Op {
@@ -41,10 +45,26 @@ pub enum Plan {
     Aim(String),
 }
 
+/// The last review of the design, and the sizes it asked for as the pane names them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Check {
+    Asked {
+        id: String,
+        sizes: String,
+    },
+    Made {
+        sizes: String,
+        at: Instant,
+    },
+    /// It was answered with no pictures, which has been said: the operation it ends is not said to fail too.
+    Refused,
+}
+
 /// What the agent is up to, for a pane that follows one chat on one design.
 #[derive(Default, Debug)]
 pub struct Follow {
     op: Option<Op>,
+    check: Option<Check>,
     paused: bool,
     picked: bool,
 }
@@ -54,16 +74,42 @@ impl Follow {
     pub fn activity(&mut self, a: &Activity) -> Ended {
         if a.phase.ends() {
             self.op = None;
-            return if a.phase == Phase::Failed { Ended::Failed } else { Ended::Quietly };
+            let failed = a.phase == Phase::Failed;
+            let said = self.check.take_if(|c| failed || *c == Check::Refused) == Some(Check::Refused);
+            return if failed && !said { Ended::Failed } else { Ended::Quietly };
+        }
+        if self.op.as_ref().is_none_or(|o| o.id != a.operation_id) {
+            self.check.take_if(|c| *c == Check::Refused);
         }
         let kept = self.op.as_ref().filter(|o| o.id == a.operation_id).and_then(|o| o.selector.clone());
         self.op = Some(Op { id: a.operation_id.clone(), phase: a.phase, rev: a.content_rev, selector: a.selector.clone().or(kept) });
         Ended::No
     }
 
-    /// Drops the operation: the pane closed, the link dropped or the page changed under it.
+    /// Drops the operation and its review: the pane closed or the link dropped.
     pub fn clear(&mut self) {
-        self.op = None;
+        (self.op, self.check) = (None, None);
+    }
+
+    /// The agent asked for pictures at `viewports`. Whether that is news.
+    pub fn review_asked(&mut self, id: &str, viewports: &[Viewport]) -> bool {
+        if matches!(&self.check, Some(Check::Asked { id: known, .. }) if known == id) {
+            return false;
+        }
+        self.check = Some(Check::Asked { id: id.into(), sizes: sizes(viewports) });
+        true
+    }
+
+    /// The review was answered, with its pictures when `ok`. Whether it is one this pane was asked for.
+    pub fn review_answered(&mut self, id: &str, ok: bool, now: Instant) -> bool {
+        let Some(Check::Asked { sizes, .. }) = self.check.take_if(|c| matches!(c, Check::Asked { id: known, .. } if known == id)) else { return false };
+        self.check = Some(if ok { Check::Made { sizes, at: now } } else { Check::Refused });
+        true
+    }
+
+    /// The review is called off. Whether it was this pane's.
+    pub fn review_over(&mut self, id: &str) -> bool {
+        self.check.take_if(|c| matches!(c, Check::Asked { id: known, .. } if known == id)).is_some()
     }
 
     pub fn set_paused(&mut self, paused: bool) {
@@ -80,7 +126,7 @@ impl Follow {
     }
 
     pub fn working(&self) -> bool {
-        self.op.is_some()
+        self.op.is_some() || matches!(self.check, Some(Check::Asked { .. }))
     }
 
     /// What to draw now, given the page. Nothing in it is replayed: it is always about the operation as it stands.
@@ -100,13 +146,18 @@ impl Follow {
         }
     }
 
-    /// The line the pane shows of the agent `name`: that following it is paused, for as long as it is, else what it does
-    /// now. `found` is whether the page has the element. None with nothing to say.
-    pub fn line(&self, name: &str, found: bool) -> Option<String> {
+    /// The line the pane shows of the agent `name`: that it isn't followed, for as long as it isn't, else the review it
+    /// asked for or what it does now. `found` is whether the page has the element. None with nothing to say.
+    pub fn line(&self, name: &str, found: bool, now: Instant) -> Option<String> {
         if self.paused {
-            return Some(if name.is_empty() { "Cursor paused".into() } else { format!("{name} · Paused") });
+            return Some(format!("Not following {name}").trim_end().into());
         }
-        self.op.as_ref().map(|op| status(name, op, found))
+        let name = called(name);
+        match &self.check {
+            Some(Check::Asked { sizes, .. }) => Some(format!("{name} is checking {sizes}")),
+            Some(Check::Made { sizes, at }) if now.duration_since(*at) < CHECKED_FOR => Some(format!("{name} checked {sizes}")),
+            _ => self.op.as_ref().map(|op| status(name, op, found)),
+        }
     }
 }
 
@@ -115,6 +166,26 @@ pub enum Ended {
     No,
     Quietly,
     Failed,
+}
+
+/// What an agent of no known name is called where it is spoken of.
+pub fn called(name: &str) -> &str {
+    if name.is_empty() { "The agent" } else { name }
+}
+
+fn sizes(viewports: &[Viewport]) -> String {
+    let names: Vec<String> = viewports
+        .iter()
+        .filter_map(|v| {
+            let mut letters = v.name.chars();
+            Some(letters.next()?.to_uppercase().chain(letters).collect())
+        })
+        .collect();
+    match names.split_last() {
+        None => "this design".into(),
+        Some((only, [])) => only.clone(),
+        Some((last, rest)) => format!("{} and {last}", rest.join(", ")),
+    }
 }
 
 fn status(name: &str, op: &Op, found: bool) -> String {
@@ -247,7 +318,7 @@ mod tests {
     fn says(phase: Phase, selector: Option<&str>, found: bool) -> String {
         let mut f = Follow::default();
         f.activity(&act("op", 1, phase, 8, selector));
-        f.line("Codex", found).unwrap()
+        f.line("Codex", found, Instant::now()).unwrap()
     }
 
     #[test]
@@ -267,20 +338,91 @@ mod tests {
     }
 
     #[test]
-    fn a_pause_is_said_even_after_the_operation_ends_and_an_idle_agent_says_nothing() {
-        let mut f = working(Some("#hero"));
+    fn not_following_is_said_even_after_the_operation_ends_and_an_idle_agent_says_nothing() {
+        let (mut f, now) = (working(Some("#hero")), Instant::now());
         f.set_paused(true);
-        assert_eq!(f.line("Codex", true).as_deref(), Some("Codex · Paused"));
+        assert_eq!(f.line("Codex", true, now).as_deref(), Some("Not following Codex"));
         f.activity(&act("op", 2, Phase::Done, 8, None));
-        assert_eq!(f.line("Codex", true).as_deref(), Some("Codex · Paused"), "or it could not be resumed");
+        assert_eq!(f.line("Codex", true, now).as_deref(), Some("Not following Codex"), "or it could not be followed again");
         f.set_paused(false);
-        assert_eq!(f.line("Codex", true), None);
+        assert_eq!(f.line("Codex", true, now), None);
     }
 
     #[test]
-    fn a_pause_before_any_agent_has_worked_names_the_cursor() {
+    fn not_following_before_any_agent_has_worked_names_none() {
         let mut f = Follow::default();
         f.set_paused(true);
-        assert_eq!(f.line("", true).as_deref(), Some("Cursor paused"));
+        assert_eq!(f.line("", true, Instant::now()).as_deref(), Some("Not following"));
+    }
+
+    fn views(names: &[&str]) -> Vec<Viewport> {
+        names.iter().map(|n| Viewport { name: (*n).into(), width: 390, height: 844 }).collect()
+    }
+
+    #[test]
+    fn a_review_names_the_sizes_it_asked_for_until_four_seconds_after_it_went_well() {
+        let (mut f, now) = (working(Some("#hero")), Instant::now());
+        assert!(f.review_asked("r1", &views(&["desktop", "phone"])));
+        assert!(!f.review_asked("r1", &views(&["desktop", "phone"])), "the same one, judged again");
+        assert_eq!(f.line("Claude", true, now).as_deref(), Some("Claude is checking Desktop and Phone"));
+        assert!(!f.review_answered("r0", true, now) && f.review_answered("r1", true, now));
+        assert_eq!(f.activity(&act("op", 2, Phase::Done, 8, None)), Ended::Quietly);
+        let last = now + CHECKED_FOR - Duration::from_millis(1);
+        assert_eq!(f.line("Claude", true, last).as_deref(), Some("Claude checked Desktop and Phone"));
+        assert_eq!(f.line("Claude", true, now + CHECKED_FOR), None);
+    }
+
+    #[test]
+    fn one_size_is_named_alone_and_three_with_a_comma() {
+        assert_eq!(sizes(&views(&["phone"])), "Phone");
+        assert_eq!(sizes(&views(&["desktop", "tablet", "phone"])), "Desktop, Tablet and Phone");
+    }
+
+    #[test]
+    fn a_review_that_made_no_pictures_is_over_and_its_operation_does_not_fail_a_second_time() {
+        let mut f = working(None);
+        f.review_asked("r1", &views(&["desktop"]));
+        assert!(f.review_answered("r1", false, Instant::now()));
+        assert_eq!(f.line("Claude", true, Instant::now()).as_deref(), Some("Claude · Looking at this design"));
+        assert_eq!(f.activity(&act("op", 2, Phase::Failed, 8, None)), Ended::Quietly);
+        f.activity(&act("op2", 1, Phase::Inspect, 8, None));
+        assert_eq!(f.activity(&act("op2", 2, Phase::Failed, 8, None)), Ended::Failed);
+    }
+
+    #[test]
+    fn a_refused_review_with_nothing_under_way_leaves_the_next_operations_failure_to_be_said() {
+        let mut f = Follow::default();
+        f.review_asked("r1", &views(&["desktop"]));
+        f.review_answered("r1", false, Instant::now());
+        f.activity(&act("op", 1, Phase::Edit, 8, None));
+        assert_eq!(f.activity(&act("op", 2, Phase::Failed, 8, None)), Ended::Failed);
+    }
+
+    #[test]
+    fn an_operation_that_fails_is_not_said_to_have_checked_anything() {
+        let (mut f, now) = (working(None), Instant::now());
+        f.review_asked("r1", &views(&["desktop"]));
+        f.review_answered("r1", true, now);
+        assert_eq!(f.activity(&act("op", 2, Phase::Failed, 8, None)), Ended::Failed);
+        assert_eq!(f.line("Claude", true, now), None);
+    }
+
+    #[test]
+    fn an_agent_of_no_known_name_is_spoken_of_but_never_named() {
+        let mut f = working(None);
+        assert_eq!(f.line("", true, Instant::now()).as_deref(), Some("The agent · Looking at this design"));
+        f.set_paused(true);
+        assert_eq!(f.line("", true, Instant::now()).as_deref(), Some("Not following"));
+    }
+
+    #[test]
+    fn a_review_called_off_or_cut_with_the_connection_is_no_longer_said() {
+        let mut f = Follow::default();
+        f.review_asked("r1", &views(&["desktop"]));
+        assert!(!f.review_over("r0") && f.review_over("r1"));
+        assert_eq!(f.line("Claude", true, Instant::now()), None);
+        f.review_asked("r2", &views(&["desktop"]));
+        f.clear();
+        assert_eq!((f.line("Claude", true, Instant::now()), f.working()), (None, false));
     }
 }

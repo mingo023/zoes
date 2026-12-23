@@ -7,7 +7,7 @@ use gpui_kit::*;
 use std::cell::Cell;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
-use web::design::{Device, Gesture, Layout, Mode, Placement, Shortcut, Stage, Tool, Zoom};
+use web::design::{Device, Gesture, Layout, MAX_ZOOM, MIN_ZOOM, Mode, Placement, Shortcut, Stage, Tool, Zoom};
 
 const GLIDE: Duration = Duration::from_millis(150);
 const SETTLE: Duration = Duration::from_millis(140);
@@ -133,6 +133,10 @@ impl Canvas {
     }
 }
 
+fn steps(percent: u16, up: bool) -> bool {
+    if up { percent < MAX_ZOOM } else { percent > MIN_ZOOM }
+}
+
 fn wheel_zoom(dy: f32) -> f32 {
     (dy * 0.01).exp().clamp(0.25, 4.)
 }
@@ -178,7 +182,14 @@ impl Editor {
         self.canvas.stage.zoom == Zoom::Fit
     }
 
+    pub(super) fn can_zoom(&self, up: bool) -> bool {
+        self.percent().is_none_or(|p| steps(p, up))
+    }
+
     pub(super) fn zoom(&mut self, step: Option<bool>, cx: &mut Context<Self>) {
+        if step.is_some_and(|up| !self.can_zoom(up)) {
+            return;
+        }
         self.canvas.go(Instant::now(), cx.reduce_motion(), |stage, area| match step {
             Some(up) => stage.step(area, up),
             None => stage.reset(),
@@ -362,7 +373,7 @@ impl Editor {
 
 #[cfg(test)]
 mod tests {
-    use super::{Area, Canvas, GLIDE, SETTLE, shortcut, wheel_zoom};
+    use super::{Area, Canvas, GLIDE, SETTLE, shortcut, steps, wheel_zoom};
     use gpui_kit::Modifiers;
     use std::time::{Duration, Instant};
     use web::design::{Mode, Shortcut, Stage, Tool};
@@ -483,6 +494,12 @@ mod tests {
         assert!(canvas.drag_to((910., 395.)) && canvas.drag_to((925., 390.)));
         let after = canvas.shown(now).unwrap().0.placement.origin;
         assert_eq!((after.0 - before.0, after.1 - before.1), (25., -10.));
+    }
+
+    #[test]
+    fn a_step_goes_no_further_than_ten_and_three_hundred_percent() {
+        assert!(!steps(10, false) && steps(10, true) && steps(11, false));
+        assert!(!steps(300, true) && steps(300, false) && steps(299, true));
     }
 
     #[test]

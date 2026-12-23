@@ -1,7 +1,10 @@
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum Reading {
     Reload,
+    /// For a draft to be sent, or found to have landed.
     Reconcile,
+    /// For an edit to be made on the newest revision.
+    Apply,
 }
 
 /// The read the pane waits on. Other documents of the design come too, as for its thumbnail, and may be older.

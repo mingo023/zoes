@@ -51,8 +51,17 @@ pub(crate) struct DesignsRow {
 }
 
 impl DesignsRow {
-    fn shown(&self) -> bool {
-        self.count > 0 || self.selected
+    pub(super) fn shown(&self) -> bool {
+        self.count > 0
+    }
+
+    /// Its pen, coloured only while the library shows this project alone.
+    pub(super) fn pen(&self) -> Svg {
+        icon("pen-tool", 14., self.pen_colour())
+    }
+
+    fn pen_colour(&self) -> Token {
+        if self.selected { INDIGO } else { TEXT_3 }
     }
 }
 
@@ -453,7 +462,7 @@ impl Sidebar {
     fn designs_row(path: &str, designs: &DesignsRow, cx: &mut Context<Self>) -> AnyElement {
         let target = path.to_string();
         let count = div().flex_none().pr(px(8.)).text_size(px(11.5)).text_color(TEXT_3).child(designs.count.to_string());
-        ui::worktree_row(id(format!("aside-designs:{path}")), "pen-tool", "Designs", designs.selected, Some(icon("pen-tool", 14., INDIGO).into_any_element()))
+        ui::worktree_row(id(format!("aside-designs:{path}")), "pen-tool", "Designs", designs.selected, Some(designs.pen().into_any_element()))
             .child(count)
             .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(SidebarEvent::OpenDesigns(target.clone()))))
             .into_any_element()
@@ -1044,6 +1053,7 @@ fn beside(first: Option<AnyElement>, second: Option<AnyElement>) -> Option<AnyEl
 #[cfg(test)]
 mod tests {
     use super::{DesignsRow, Lead, ProjectFrame, Section, lead, rows_height};
+    use theme::{INDIGO, TEXT_3};
 
     fn project(open: bool, designs: Option<DesignsRow>) -> ProjectFrame {
         ProjectFrame {
@@ -1078,9 +1088,15 @@ mod tests {
     }
 
     #[test]
-    fn a_project_without_designs_has_a_designs_row_only_while_its_library_is_open() {
+    fn a_project_without_designs_has_no_designs_row_even_while_the_library_shows_it() {
         let shown = |count, selected| DesignsRow { count, selected }.shown();
-        assert_eq!([shown(0, false), shown(0, true), shown(2, false)], [false, true, true]);
+        assert_eq!([shown(0, false), shown(0, true), shown(2, false)], [false, false, true]);
+    }
+
+    #[test]
+    fn a_designs_rows_pen_is_coloured_only_while_the_library_shows_that_project() {
+        let pen = |selected| DesignsRow { count: 2, selected }.pen_colour();
+        assert!(pen(false) == TEXT_3 && pen(true) == INDIGO);
     }
 
     #[test]

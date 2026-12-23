@@ -5,7 +5,7 @@ use crate::chat::tool_row::{self, Tools};
 use crate::composer::{Held, Menu};
 use crate::creating::Create;
 use crate::desktop::Desktop;
-use crate::desktop::chrome::{Confirm, Layout, Overlay, RowMenu, Screen};
+use crate::desktop::chrome::{Confirm, HEADER, Layout, Overlay, RowMenu, Screen};
 use crate::explorer::menu::{Arrow, TreeMenu};
 use crate::explorer::toast::Notice;
 use crate::git_ui::diff::At;
@@ -20,14 +20,18 @@ use crate::status::Status;
 use crate::updates::Update;
 use agents::providers;
 use chat::{Block, Command, Row, ToolKind};
+use futures::channel::oneshot;
+use futures::future::{Either, select};
 use git::Kind;
 use git::github::{Check, Checks, Comment, Label, Mergeable, Note, Outcome, Pr, PrCommit, PrState, Review, Submitted, Thread};
 use gpui_kit::component::Root;
 use gpui_kit::*;
+use image::RgbaImage;
 use serde_json::json;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
+use workspace::tree::Rect;
 use workspace::{Doc, Tab};
 
 mod bots;
@@ -781,6 +785,13 @@ const STEPS: &[(&str, Step)] = &[
     }),
     ("design-pick", |d, _, cx| {
         d.capture_editor(&first_design(), cx, |e, cx| e.pick_for_capture("#headline", "h1", "Kyoto travel guide", 64., cx));
+    }),
+    ("design-pick-button", |d, _, cx| {
+        d.capture_editor(&first_design(), cx, |e, cx| e.pick_for_capture("#plan", "button", "Plan a trip", 16., cx));
+    }),
+    // A picture without words, which the page names by its tag.
+    ("design-pick-image", |d, _, cx| {
+        d.capture_editor(&first_design(), cx, |e, cx| e.pick_for_capture("#plan > svg", "svg", "<svg>", 16., cx));
     }),
     ("design-edit", |d, window, cx| {
         d.capture_editor(&first_design(), cx, |e, cx| {
@@ -2134,6 +2145,9 @@ const STEPS: &[(&str, Step)] = &[
         }
     }),
     ("daemon-down", |d, _, cx| d.terminals.update(cx, |t, _| t.disconnected(Instant::now() - crate::terminals::link::HINT_AFTER))),
+    // Only the app's own connection, which the fixture closes and refuses while the file is there; terminals keep theirs.
+    ("link-down", |_, _, _| _ = std::fs::write(daemon::sock_path().with_file_name("link-down"), "")),
+    ("link-up", |_, _, _| _ = std::fs::remove_file(daemon::sock_path().with_file_name("link-down"))),
     ("service-off", |d, _, cx| d.terminals.update(cx, |t, _| t.link.service = Some(daemon::service::Service::RequiresApproval))),
     ("service-updating", |d, _, cx| d.terminals.update(cx, |t, _| t.link.connected("0.2.0", "0.1.0", true, Instant::now()))),
     ("service-stale", |d, _, cx| d.terminals.update(cx, |t, _| t.link.connected("0.2.0", "0.1.0", true, Instant::now() - crate::terminals::link::STALE_AFTER))),
@@ -2203,6 +2217,11 @@ const INPUT_STEPS: &[(&str, Step)] = &[
     }),
 ];
 
+/// Return and Tab reach a real text field as commands when no binding takes them, while `dispatch_keystroke` types "\n" and "\t".
+fn types_nothing(key: &Keystroke) -> bool {
+    matches!(key.key.as_str(), "enter" | "tab")
+}
+
 /// Does `command`, other than the runner's own `wait`, `shot` and `quit`.
 fn perform(command: &Action, d: &mut Desktop, window: &mut Window, cx: &mut Context<Desktop>) -> Result<(), String> {
     let modifiers = Modifiers::default();
@@ -2212,9 +2231,23 @@ fn perform(command: &Action, d: &mut Desktop, window: &mut Window, cx: &mut Cont
         Action::Key(combo) => {
             let k = Keystroke::parse_with_os(combo, keys::OS).map_err(|e| format!("key {combo}: {e}"))?;
             window.defer(cx, move |window, cx| {
-                window.dispatch_keystroke(k.clone(), cx);
+                if types_nothing(&k) {
+                    let keystroke = k.clone().with_simulated_ime();
+                    window.dispatch_event(PlatformInput::KeyDown(KeyDownEvent { keystroke, is_held: false, prefer_character_input: false }), cx);
+                } else {
+                    window.dispatch_keystroke(k.clone(), cx);
+                }
                 window.dispatch_event(PlatformInput::KeyUp(KeyUpEvent { keystroke: k }), cx);
             });
+        }
+        Action::KeyDown(combo) => {
+            let keystroke = Keystroke::parse_with_os(combo, keys::OS).map_err(|e| format!("key-down {combo}: {e}"))?;
+            let down = KeyDownEvent { keystroke, is_held: false, prefer_character_input: false };
+            window.defer(cx, move |window, cx| _ = window.dispatch_event(PlatformInput::KeyDown(down), cx));
+        }
+        Action::KeyUp(combo) => {
+            let keystroke = Keystroke::parse_with_os(combo, keys::OS).map_err(|e| format!("key-up {combo}: {e}"))?;
+            window.defer(cx, move |window, cx| _ = window.dispatch_event(PlatformInput::KeyUp(KeyUpEvent { keystroke }), cx));
         }
         Action::Type(text) => {
             let text = text.clone();
@@ -2230,6 +2263,11 @@ fn perform(command: &Action, d: &mut Desktop, window: &mut Window, cx: &mut Cont
         Action::Press(press, target) => {
             let (at, press) = (locate(window, target)?, *press);
             let button = if press == Press::Right { MouseButton::Right } else { MouseButton::Left };
+            let modifiers = match press {
+                Press::Cmd => Modifiers::secondary_key(cx),
+                Press::Shift => Modifiers::shift(),
+                _ => modifiers,
+            };
             let to = if press == Press::Jiggle { at + point(px(2.), px(1.)) } else { at };
             window.defer(cx, move |window, cx| {
                 window.dispatch_event(PlatformInput::MouseMove(MouseMoveEvent { position: at, pressed_button: None, modifiers }), cx);
@@ -2239,7 +2277,7 @@ fn perform(command: &Action, d: &mut Desktop, window: &mut Window, cx: &mut Cont
                     Press::Jiggle => {
                         window.dispatch_event(PlatformInput::MouseMove(MouseMoveEvent { position: to, pressed_button: Some(button), modifiers }), cx);
                     }
-                    Press::Click => {}
+                    Press::Click | Press::Cmd | Press::Shift => {}
                 }
                 window.dispatch_event(PlatformInput::MouseUp(MouseUpEvent { button, position: to, modifiers, click_count: 1 }), cx);
             });
@@ -2335,7 +2373,7 @@ fn perform(command: &Action, d: &mut Desktop, window: &mut Window, cx: &mut Cont
                 window.dispatch_event(PlatformInput::Pinch(PinchEvent { position: at, delta, modifiers, phase: TouchPhase::Moved }), cx);
             });
         }
-        Action::Wait(_) | Action::Shot(_) | Action::Quit => {}
+        Action::Wait(_) | Action::Shot(_) | Action::ShotNow(_) | Action::Quit => {}
     }
     Ok(())
 }
@@ -2801,7 +2839,7 @@ impl Capture {
         });
         window.update(cx, |_, window, _| record_element_ids(window)).ok();
         cx.spawn(async move |cx| {
-            settle(cx, window, &desktop, 1500).await;
+            settle(cx, window, 1500).await;
             // CAPTURE_KEEP=1 resets only before the first spec, so later ones photograph one journey as it goes on.
             let keep = std::env::var_os("CAPTURE_KEEP").is_some();
             for (i, commands) in self.specs.iter().enumerate() {
@@ -2847,34 +2885,73 @@ struct Shot {
     layout: PathBuf,
 }
 
-/// Runs one command, then lets the window settle.
+/// Runs one command once what the ones before it loads is there, then lets the window settle.
 async fn exec(cx: &mut AsyncApp, window: AnyWindowHandle, desktop: &Entity<Desktop>, dir: &Path, command: &Action) -> Result<Done, String> {
+    if !matches!(command, Action::ShotNow(_)) {
+        loaded(cx, window, desktop).await;
+    }
     match command {
         Action::Quit => Ok(Done::Quit),
         Action::Wait(ms) => {
-            settle(cx, window, desktop, *ms).await;
+            settle(cx, window, *ms).await;
             Ok(Done::Ran)
         }
         Action::Shot(name) => {
-            settle(cx, window, desktop, 300).await;
+            settle(cx, window, 300).await;
+            loaded(cx, window, desktop).await;
             // CAPTURE_PAUSE_MS holds each screen that long, for someone watching the held window.
             if let Some(ms) = std::env::var("CAPTURE_PAUSE_MS").ok().and_then(|ms| ms.parse().ok()) {
-                settle(cx, window, desktop, ms).await;
+                settle(cx, window, ms).await;
             }
-            let (png, layout) = (dir.join(format!("impl-{name}.png")), dir.join(format!("impl-{name}.layout.json")));
-            let png = cx
-                .update_window(window, |_, window, cx| {
-                    draw(window, cx);
-                    std::fs::write(&layout, layout_json(&element_ids(window))).map_err(|e| format!("{}: {e}", layout.display()))?;
-                    Ok::<_, String>(save(window, &png).map(|()| png.clone()))
-                })
-                .map_err(|e| e.to_string())??;
-            Ok(Done::Shot(Shot { name: name.clone(), png, layout }))
+            shoot(cx, window, desktop, dir, name).await
         }
+        Action::ShotNow(name) => shoot(cx, window, desktop, dir, name).await,
         command => {
             cx.update_window(window, |_, window, cx| desktop.update(cx, |d, cx| perform(command, d, window, cx))).map_err(|e| e.to_string())??;
-            settle(cx, window, desktop, 300).await;
+            settle(cx, window, 300).await;
             Ok(Done::Ran)
+        }
+    }
+}
+
+async fn shoot(cx: &mut AsyncApp, window: AnyWindowHandle, desktop: &Entity<Desktop>, dir: &Path, name: &str) -> Result<Done, String> {
+    let page = preview_page(cx, desktop).await;
+    let (png, layout) = (dir.join(format!("impl-{name}.png")), dir.join(format!("impl-{name}.layout.json")));
+    let png = cx
+        .update_window(window, |_, window, cx| {
+            draw(window, cx);
+            std::fs::write(&layout, layout_json(&element_ids(window))).map_err(|e| format!("{}: {e}", layout.display()))?;
+            Ok::<_, String>(save(window, page, &png).map(|()| png.clone()))
+        })
+        .map_err(|e| e.to_string())??;
+    Ok(Done::Shot(Shot { name: name.into(), png, layout }))
+}
+
+/// The page the preview shows and where in the window: WebKit draws it over GPUI's own picture, which has only white there.
+async fn preview_page(cx: &mut AsyncApp, desktop: &Entity<Desktop>) -> Option<(Rect, RgbaImage)> {
+    let (at, taken) = desktop.update(cx, |d, cx| {
+        let page = d.browsers.preview.tab.and_then(|id| d.browsers.tabs.get(&id))?.page.clone().filter(|p| !p.parked())?;
+        let card = crate::page_preview::frame(d.panels.read(cx).bounds)?;
+        let (taken, tiff) = oneshot::channel();
+        page.snapshot(move |tiff| _ = taken.send(tiff));
+        Some((Rect { x: card.x + 1., y: card.y + 1. + HEADER, w: card.w - 2., h: card.h - 2. - HEADER }, tiff))
+    })?;
+    let late = cx.background_executor().timer(Duration::from_secs(2));
+    let Either::Left((Ok(Some(tiff)), _)) = select(taken, std::pin::pin!(late)).await else { return None };
+    Some((at, image::load_from_memory_with_format(&tiff, image::ImageFormat::Tiff).ok()?.into_rgba8()))
+}
+
+/// Lays `page` over `shot` with its top left at `(x, y)`, its bottom corners cut to `radius` as the card's are.
+#[cfg(any(test, feature = "capture"))]
+fn lay_over(shot: &mut RgbaImage, page: &RgbaImage, (x, y): (u32, u32), radius: f32) {
+    let (w, h) = (page.width() as f32, page.height() as f32);
+    for (px, py, colour) in page.enumerate_pixels() {
+        let (cx, cy) = (px as f32 + 0.5, py as f32 + 0.5);
+        let (out_x, out_y) = ((radius - cx).max(cx - (w - radius)).max(0.), (cy - (h - radius)).max(0.));
+        if out_x.hypot(out_y) <= radius
+            && let Some(under) = shot.get_pixel_mut_checked(x + px, y + py)
+        {
+            *under = *colour;
         }
     }
 }
@@ -2986,14 +3063,27 @@ fn reset(d: &mut Desktop, window: &mut Window, cx: &mut Context<Desktop>) {
 }
 
 /// Waits for the latest git refresh to land, then lays out a frame: nothing else draws a hidden window.
-async fn settle(cx: &mut AsyncApp, window: AnyWindowHandle, desktop: &Entity<Desktop>, ms: u64) {
+async fn settle(cx: &mut AsyncApp, window: AnyWindowHandle, ms: u64) {
     cx.background_executor().timer(Duration::from_millis(ms)).await;
+    redraw(cx, window);
+}
+
+/// Waits, up to five seconds, for what is loading: git's read, a design, its picture, the page preview's page.
+async fn loaded(cx: &mut AsyncApp, window: AnyWindowHandle, desktop: &Entity<Desktop>) {
     for _ in 0..50 {
-        if desktop.read_with(cx, |d, cx| d.git_refresh.done == d.git_refresh.run && !d.graph.read(cx).busy() && d.design_idle(cx)) {
+        let idle = desktop.read_with(cx, |d, cx| {
+            let previewed = d.browsers.preview.tab.and_then(|id| d.browsers.tabs.get(&id)).is_none_or(|b| !b.loading);
+            d.git_refresh.done == d.git_refresh.run && !d.graph.read(cx).busy() && d.design_idle(cx) && previewed
+        });
+        if idle {
             break;
         }
         cx.background_executor().timer(Duration::from_millis(100)).await;
     }
+    redraw(cx, window);
+}
+
+fn redraw(cx: &mut AsyncApp, window: AnyWindowHandle) {
     cx.update_window(window, |_, window, cx| draw(window, cx)).ok();
     if std::env::var_os("CAPTURE_CACHED").is_some() {
         cx.update_window(window, |_, window, cx| draw(window, cx)).ok();
@@ -3070,13 +3160,19 @@ fn draw(window: &mut Window, cx: &mut App) {
 }
 
 #[cfg(feature = "capture")]
-fn save(window: &Window, path: &Path) -> Result<(), String> {
-    let image = window.render_to_image().map_err(|e| e.to_string())?;
+fn save(window: &Window, page: Option<(Rect, RgbaImage)>, path: &Path) -> Result<(), String> {
+    let mut image = window.render_to_image().map_err(|e| e.to_string())?;
+    if let Some((at, page)) = page {
+        let scale = image.width() as f32 / f32::from(window.viewport_size().width);
+        let px = |points: f32| (points * scale).round() as u32;
+        let page = image::imageops::resize(&page, px(at.w), px(at.h), image::imageops::FilterType::Triangle);
+        lay_over(&mut image, &page, (px(at.x), px(at.y)), (crate::desktop::chrome::CARD_RADIUS - 1.) * scale);
+    }
     image.save(path).map_err(|e| e.to_string())
 }
 
 #[cfg(not(feature = "capture"))]
-fn save(_: &Window, _: &Path) -> Result<(), String> {
+fn save(_: &Window, _: Option<(Rect, RgbaImage)>, _: &Path) -> Result<(), String> {
     Err("rebuild with --features capture".into())
 }
 
@@ -3235,8 +3331,9 @@ fn capture_one_form(d: &mut Desktop, name: &str, machine: &str, window: &mut Win
 
 #[cfg(test)]
 mod tests {
-    use super::{find, layout_json, step_names, steps};
-    use gpui_kit::{Bounds, Pixels, point, px, size};
+    use super::{find, lay_over, layout_json, step_names, steps, types_nothing};
+    use gpui_kit::{Bounds, Keystroke, Pixels, point, px, size};
+    use image::{Rgba, RgbaImage};
     use std::collections::HashSet;
 
     #[test]
@@ -3244,6 +3341,24 @@ mod tests {
         let mut seen = HashSet::new();
         let taken: Vec<&str> = step_names().filter(|n| !seen.insert(*n)).collect();
         assert!(taken.is_empty(), "step names used twice: {taken:?}");
+    }
+
+    #[test]
+    fn return_and_tab_type_no_text_and_every_other_key_types_its_own() {
+        let nothing = |combo: &'static str| types_nothing(&Keystroke::parse(combo).unwrap());
+        assert!(nothing("enter") && nothing("shift-enter") && nothing("tab"));
+        assert!(!nothing("a") && !nothing("space") && !nothing("cmd-v"));
+    }
+
+    #[test]
+    fn a_previewed_page_covers_its_own_place_but_for_its_bottom_corners() {
+        let (white, page) = (Rgba([255; 4]), Rgba([9, 9, 9, 255]));
+        let mut shot = RgbaImage::from_pixel(20, 20, white);
+        lay_over(&mut shot, &RgbaImage::from_pixel(10, 10, page), (5, 5), 4.);
+        assert_eq!((shot[(4, 5)], shot[(5, 5)], shot[(14, 5)], shot[(15, 5)]), (white, page, page, white), "its top corners are square, under the bar");
+        assert_eq!((shot[(5, 14)], shot[(14, 14)], shot[(10, 14)], shot[(10, 15)]), (white, white, page, white));
+        lay_over(&mut shot, &RgbaImage::from_pixel(10, 10, page), (15, 15), 0.);
+        assert_eq!(shot[(19, 19)], page, "what falls outside the picture is left out");
     }
 
     #[test]
@@ -3258,7 +3373,11 @@ mod tests {
         let commands = [
             "key",
             "type",
+            "key-down",
+            "key-up",
             "click",
+            "cmd-click",
+            "shift-click",
             "right-click",
             "hand-click",
             "jiggle-click",
@@ -3275,6 +3394,7 @@ mod tests {
             "bench-scroll",
             "pinch",
             "shot",
+            "shot-now",
             "reset",
             "quit",
             "fixture",

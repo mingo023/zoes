@@ -3,11 +3,11 @@
 //! in what it shows, never per frame.
 
 use super::Editor;
-use agents::design::agent::Activity;
-use agents::design::follow::{Ended, Page, Plan};
+use agents::design::agent::{Activity, Review};
+use agents::design::follow::{CHECKED_FOR, Ended, Page, Plan, called};
 use gpui_kit::*;
-use std::time::Duration;
-use theme::provider_name;
+use std::time::{Duration, Instant};
+use theme::brand;
 use web::design::{Viewport, aim};
 
 /// How long the page gets to answer a measure.
@@ -45,12 +45,46 @@ impl Aim {
 impl Editor {
     /// An activity of the chat this design is bound to, which the gate took.
     pub(crate) fn agent_activity(&mut self, a: &Activity, provider: &str, cx: &mut Context<Self>) {
-        let name = if provider.is_empty() { "The agent" } else { provider_name(provider) };
-        (self.follow_provider, self.follow_name) = (provider.into(), name.into());
+        self.follow_agent(provider);
         if self.follow.activity(a) == Ended::Failed {
-            self.notice = Some(format!("{name} couldn't finish its work on this design."));
+            self.notice = Some(format!("{} stopped before finishing this design.", called(&self.follow_name)));
         }
         self.follow_sync(cx);
+    }
+
+    /// The agent goes by the short name the chat gives it.
+    fn follow_agent(&mut self, provider: &str) {
+        (self.follow_provider, self.follow_name) = (provider.into(), brand(provider).map_or("", |b| b.short).into());
+    }
+
+    /// An agent asked for pictures of this design.
+    pub(crate) fn review_asked(&mut self, review: &Review, provider: &str, cx: &mut Context<Self>) {
+        if self.follow.review_asked(&review.id, &review.viewports) {
+            self.follow_agent(provider);
+            cx.notify();
+        }
+    }
+
+    pub(crate) fn review_answered(&mut self, id: &str, ok: bool, cx: &mut Context<Self>) {
+        if !self.follow.review_answered(id, ok, Instant::now()) {
+            return;
+        }
+        if ok {
+            cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(CHECKED_FOR).await;
+                this.update(cx, |_, cx| cx.notify()).ok();
+            })
+            .detach();
+        } else {
+            self.notice = Some(format!("{} couldn't check this design.", called(&self.follow_name)));
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn review_over(&mut self, id: &str, cx: &mut Context<Self>) {
+        if self.follow.review_over(id) {
+            cx.notify();
+        }
     }
 
     /// The pane's tab closed with work still in it: the agent's pointer goes, as nothing shows it.
@@ -69,7 +103,7 @@ impl Editor {
 
     /// Brings the page's pointer in line with the follow: draws it where the agent works, or takes it away.
     pub(super) fn follow_sync(&mut self, cx: &mut Context<Self>) {
-        self.follow.set_picked(self.selected.is_some());
+        self.follow.set_picked(self.shown_pick().is_some());
         let plan = self.follow.plan(Page { rev: self.editing.rev(), ready: self.ready });
         match plan {
             _ if self.capturing => {}
@@ -108,7 +142,7 @@ impl Editor {
         let target = found.and_then(|m| aim(&m, viewport));
         match (target, &self.surface) {
             (Some(bounds), Some(surface)) => {
-                surface.pointer_to(&self.follow_name, bounds, cx.reduce_motion());
+                surface.pointer_to(called(&self.follow_name), bounds, cx.reduce_motion());
                 self.aim = Aim::At(selector);
             }
             _ => {
@@ -150,12 +184,12 @@ impl Editor {
     /// In a capture of the window, where no native page shows, the element the pointer is on, for the picture of the page to draw it.
     pub(super) fn pointed(&self) -> Option<web::design::Pointing> {
         match self.follow.plan(Page { rev: self.editing.rev(), ready: true }) {
-            Plan::Aim(selector) => Some(web::design::Pointing { name: self.follow_name.clone(), selector }),
+            Plan::Aim(selector) => Some(web::design::Pointing { name: called(&self.follow_name).into(), selector }),
             _ => None,
         }
     }
 
     pub(super) fn follow_line(&self) -> Option<String> {
-        self.follow.line(&self.follow_name, !matches!(self.aim, Aim::Missing(_)))
+        self.follow.line(&self.follow_name, !matches!(self.aim, Aim::Missing(_)), Instant::now())
     }
 }

@@ -210,6 +210,12 @@ impl Answer {
         Self::Unavailable { design_id: design_id.into(), content_rev, reason: reason.chars().take(MAX_REASON).collect() }
     }
 
+    pub fn design_id(&self) -> &str {
+        match self {
+            Self::Ok { design_id, .. } | Self::Stale { design_id, .. } | Self::Unavailable { design_id, .. } => design_id,
+        }
+    }
+
     /// The `design.reviewResult` frame answering the review `id`.
     pub fn frame(&self, id: &str) -> Value {
         match self {
@@ -613,6 +619,18 @@ mod tests {
         i.push(Incoming::Cancel("r2".into()));
         i.link_down();
         assert!(i.take().is_empty() && !i.offered());
+    }
+
+    #[test]
+    fn a_new_hello_leaves_nothing_of_a_connection_whose_drop_was_never_told() {
+        let caps = [super::super::DESIGN_CAP.into(), CAP.into()];
+        let mut i = Inbox::default();
+        i.connected(&caps);
+        i.push(Incoming::Activity(activity("op1", 5, Phase::Inspect)));
+        i.connected(&caps);
+        assert!(i.take().is_empty());
+        i.push(Incoming::Activity(activity("op1", 1, Phase::Inspect)));
+        assert_eq!(i.take().len(), 1, "the operations of the new connection count from their own start");
     }
 
     #[test]

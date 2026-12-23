@@ -1,7 +1,8 @@
 use super::header::tip;
-use super::{Editor, Selected};
+use super::{Editor, EditorEvent, Selected};
 use crate::design::edit::{self, Action};
-use agents::design::editing::Phase;
+use crate::design::pane::seating::Unbound;
+use agents::design::editing::{Editing, Phase};
 use agents::design::patch::Refusal;
 use gpui_kit::component::input::{Escape, Input};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -218,9 +219,15 @@ struct Footer {
 
 #[derive(Debug, PartialEq, Eq)]
 enum Left {
+    Refused(String),
     Trouble(String),
     Editing(String),
     Agent(String),
+    /// No chat can use the design; `start` when one could be started.
+    Unbound {
+        says: String,
+        start: bool,
+    },
     Quiet(String),
 }
 
@@ -228,31 +235,43 @@ const OFFLINE: &str = "Offline.";
 
 #[derive(Default)]
 struct News {
+    /// Why the value in the edit bar wasn't applied.
+    refused: Option<String>,
     trouble: Option<String>,
     editing: Option<String>,
     agent: Option<String>,
     notice: Option<String>,
+    /// An element that left the chat, which is never silent.
+    gone: Option<String>,
     waiting: Option<&'static str>,
+    unbound: Option<(String, bool)>,
 }
 
 fn footer(news: News, rest: String, hint: Option<&str>, width: f32) -> Footer {
-    let News { trouble, editing, agent, notice, waiting } = news;
+    let News { refused, trouble, editing, agent, notice, gone, waiting, unbound } = news;
+    if let Some(why) = refused {
+        return Footer { left: Left::Refused(why), right: None };
+    }
     if let Some(mut trouble) = trouble {
         if let Some(waiting) = waiting {
             let said = trouble.starts_with(OFFLINE);
             trouble = format!("{trouble} {}", if said { waiting.trim_start_matches(OFFLINE).trim_start() } else { waiting });
         }
+        if let Some(gone) = gone {
+            trouble = format!("{trouble} {gone}");
+        }
         return Footer { left: Left::Trouble(trouble), right: None };
     }
-    let notice = waiting.map(str::to_string).or(notice);
+    let notice = waiting.map(str::to_string).or(gone).or(notice);
     if let Some(editing) = editing {
         return Footer { left: Left::Editing(editing), right: notice };
     }
     let hint = hint.filter(|_| width > 510.).map(str::to_string);
-    match (agent, notice) {
-        (Some(agent), notice) => Footer { left: Left::Agent(agent), right: notice.or(hint) },
-        (None, Some(notice)) => Footer { left: Left::Quiet(notice), right: None },
-        (None, None) => Footer { left: Left::Quiet(rest), right: hint },
+    match (agent, notice, unbound) {
+        (Some(agent), notice, _) => Footer { left: Left::Agent(agent), right: notice.or(hint) },
+        (None, Some(notice), _) => Footer { left: Left::Quiet(notice), right: None },
+        (None, None, Some((says, start))) => Footer { left: Left::Unbound { says, start }, right: None },
+        (None, None, None) => Footer { left: Left::Quiet(rest), right: hint },
     }
 }
 
@@ -266,6 +285,7 @@ enum Shows {
     Page {
         rev: i64,
         picks: bool,
+        chat: bool,
     },
 }
 
@@ -275,20 +295,36 @@ fn quiet(shows: Shows) -> (String, Option<&'static str>) {
         Shows::Source { shortened: true } => ("Source".into(), Some("Read only · long data URIs are shortened")),
         Shows::Source { shortened: false } => ("Source".into(), Some("Read only")),
         Shows::Preview => ("Preview".into(), Some("Follow links in the page")),
-        Shows::Page { rev, picks } => (format!("Revision {rev}"), picks.then_some("Click an element to add it to chat")),
+        Shows::Page { rev, picks, chat } => {
+            (format!("Revision {rev}"), picks.then_some(if chat { "Click an element to add it to chat" } else { "Click an element to edit it" }))
+        }
     }
 }
 
-fn trouble(phase: &Phase, unread: Option<&str>) -> Option<String> {
-    if let Some(why) = unread {
-        return Some(format!("Couldn't load the saved design: {why} Your edit is kept."));
+fn trouble(editing: &Editing, unasked: Option<&str>) -> Option<String> {
+    let kept = if editing.draft().is_some() { " Your edit is kept." } else { "" };
+    if let Some(why) = editing.unread() {
+        return Some(format!("Couldn't load the saved design: {why}{kept}"));
     }
-    match phase {
+    if editing.offline() {
+        return Some(format!("{OFFLINE} Edits are kept here and sent when Zoes is back."));
+    }
+    if let Some(kind) = unasked {
+        return Some(format!("This design changed somewhere else. Reload it to ask about this {}.", kind.to_lowercase()));
+    }
+    match editing.phase() {
         Phase::Failed(why) => Some(format!("Couldn't save: {why}")),
-        Phase::Conflict => Some("Changed somewhere else. Your edit is kept.".into()),
-        Phase::Disconnected => Some("Offline. Your edit is kept.".into()),
-        Phase::Saved | Phase::Saving => None,
+        Phase::Conflict => Some(format!("This design changed while you were editing.{kept}")),
+        Phase::Saved | Phase::Saving | Phase::Disconnected => None,
     }
+}
+
+/// The ways out of a save in trouble; none is offered that would reach pocketd while it is away.
+fn ways_out(editing: &Editing, reading: bool) -> Vec<RescuePart> {
+    let kept = editing.draft().is_some();
+    let retry = kept && !reading && matches!(editing.phase(), Phase::Failed(_));
+    let discard = editing.can_discard() || editing.discarding();
+    [(retry, RescuePart::Retry), (discard, RescuePart::Discard), (kept, RescuePart::Export)].into_iter().filter(|(on, _)| *on).map(|(_, p)| p).collect()
 }
 
 fn floating(bar: Div) -> Div {
@@ -321,15 +357,15 @@ fn keyed(name: &str, keys: &str) -> String {
 impl Editor {
     /// How much of the stage above the tools the edit bar covers, which the native page has to stay clear of.
     pub(super) fn bar_room(&self) -> f32 {
-        let Some(selected) = &self.selected else { return 0. };
-        let rows = if self.refused().is_some() { 1 } else { EditBar::new(self.width(), selected.text.is_some()).rows.len() };
+        let Some(selected) = self.shown_pick() else { return 0. };
+        let rows = if self.refused().is_some() { 1 } else { EditBar::new(self.width(), selected.now.text.is_some()).rows.len() };
         EditBar::height(rows) + STACK
     }
 
     /// Why the picked element can't be edited here at all, if it can't.
     fn refused(&self) -> Option<&Refusal> {
         let selected = self.selected.as_ref()?;
-        selected.refusal.as_ref().filter(|_| selected.text.is_none() && (selected.pick.font_px <= 0. || !self.can_edit()))
+        selected.refusal.as_ref().filter(|_| selected.now.text.is_none() && (selected.pick.font_px <= 0. || !self.can_edit()))
     }
 
     pub(super) fn tools(&self, cx: &mut Context<Self>) -> Div {
@@ -356,9 +392,13 @@ impl Editor {
     fn pill_part(&self, part: PillPart, pill: Pill, cx: &mut Context<Self>) -> AnyElement {
         let width = pill.part_width(part);
         let step = |id, glyph, name, keys, up| {
-            pick(id, glyph, width, false, keyed(name, keys))
-                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.zoom(Some(up), cx)))
-                .into_any_element()
+            if self.can_zoom(up) {
+                return pick(id, glyph, width, false, keyed(name, keys))
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.zoom(Some(up), cx)))
+                    .into_any_element();
+            }
+            let still = div().id(id).w(px(width)).h(px(BUTTON_H)).flex().flex_none().items_center().justify_center();
+            still.child(icon(glyph, 16., TEXT_4)).into_any_element()
         };
         match part {
             PillPart::Tool(tool) => {
@@ -437,15 +477,19 @@ impl Editor {
             (true, _) if !web::design::SUPPORTED => Shows::OnlySource,
             (true, _) => Shows::Source { shortened: self.source_shortened },
             (false, Mode::Preview) => Shows::Preview,
-            (false, Mode::Select) => Shows::Page { rev: self.rev(), picks: self.tool() == Tool::Select },
+            (false, Mode::Select) => Shows::Page { rev: self.rev(), picks: self.tool() == Tool::Select, chat: self.chat },
         };
+        let unbound = self.unbound.filter(|_| !self.viewing_source && self.mode() == Mode::Select);
         let (rest, hint) = quiet(shows);
         let news = News {
-            trouble: trouble(self.phase(), self.editing.unread()),
-            editing: self.selected.as_ref().filter(|_| !self.viewing_source).map(|s| format!("Editing {}", edit::kind(&s.pick.tag).to_lowercase())),
+            refused: self.refused.clone().filter(|_| self.shown_pick().is_some()),
+            trouble: trouble(&self.editing, self.unasked),
+            gone: self.gone.clone(),
+            editing: self.shown_pick().map(|s| format!("Editing {}", edit::kind(&s.pick.tag).to_lowercase())),
             agent: self.follow_line(),
             notice: self.notice.clone(),
             waiting: self.pick_wait,
+            unbound: unbound.map(|why| (why.line(self.project.as_deref()), why == Unbound::NoChat)),
         };
         let says = footer(news, rest, hint, self.width());
         let line = |id: &'static str, text: String| div().id(id).min_w_0().truncate().child(text.clone()).tooltip(tip(text));
@@ -463,8 +507,9 @@ impl Editor {
             .child(self.ruler());
         let right = says.right.map(|r| line("design-hint", r).text_size(px(11.5)).text_color(TEXT_3));
         match says.left {
+            Left::Refused(text) => row.text_color(FAILED_TEXT).child(icon("warning", 14., FAILED_TEXT)).child(line("design-value-refused", text)),
             Left::Trouble(text) => {
-                let rows = rescue_rows(self.width(), text.chars().count(), &self.rescues());
+                let rows = rescue_rows(self.width(), text.chars().count(), &ways_out(&self.editing, self.reads.waiting()));
                 let stacked = rows.len() > 1;
                 let rows: Vec<_> = rows
                     .into_iter()
@@ -476,11 +521,10 @@ impl Editor {
                 row.bg(FAILED_BG).text_color(FAILED_TEXT).when(stacked, |d| d.h_auto().flex_col().gap(px(2.)).py(px(6.))).children(rows)
             }
             Left::Agent(text) => {
-                let (id, glyph, label) =
-                    if self.follow.paused() { ("design-resume", "play", "Resume following") } else { ("design-pause", "pause", "Pause following") };
+                let (id, glyph, label) = if self.follow.paused() { ("design-resume", "play", "Follow") } else { ("design-pause", "pause", "Stop following") };
                 let toggle = ui::glyph_frame(id, 22., 22., 6.)
                     .child(icon(glyph, 14., TEXT_2))
-                    .tooltip(tip(label))
+                    .tooltip(tip(format!("{label} {}", self.follow_name).trim_end().to_string()))
                     .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.toggle_follow(cx)));
                 let mark = if self.follow_provider.is_empty() {
                     icon("agent", 14., TEXT_2).into_any_element()
@@ -490,15 +534,22 @@ impl Editor {
                 row.text_color(TEXT_2).child(mark).child(line("design-agent", text)).child(toggle).child(div().flex_1()).children(right)
             }
             Left::Editing(text) => row.text_color(TEXT_2).child(line("design-editing", text)).child(div().flex_1()).children(right),
+            Left::Unbound { says, start } => {
+                let button = start.then(|| {
+                    ui::text_control("design-start-chat", 22., 8.)
+                        .flex_none()
+                        .rounded(px(6.))
+                        .hover(|s| s.bg(FILL_3))
+                        .active(|s| s.bg(FILL_4))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(TEXT)
+                        .child("Start a chat")
+                        .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(EditorEvent::StartChat)))
+                });
+                row.text_color(TEXT_3).child(line("design-unbound", says)).child(div().flex_1()).children(button)
+            }
             Left::Quiet(text) => row.text_color(TEXT_3).child(line("design-status", text)).child(div().flex_1()).children(right),
         }
-    }
-
-    fn rescues(&self) -> Vec<RescuePart> {
-        let kept = self.draft().is_some();
-        let retry = kept && !self.reads.waiting() && matches!(self.phase(), Phase::Failed(_) | Phase::Disconnected);
-        let discard = self.editing.can_discard() || self.editing.discarding();
-        [(retry, RescuePart::Retry), (discard, RescuePart::Discard), (kept, RescuePart::Export)].into_iter().filter(|(on, _)| *on).map(|(_, p)| p).collect()
     }
 
     fn rescue(&self, part: RescuePart, message: &str, stacked: bool, cx: &mut Context<Self>) -> AnyElement {
@@ -526,9 +577,10 @@ impl Editor {
             RescuePart::Discard if self.editing.discarding() => {
                 button("design-discarding", "Discarding…", "Your edit goes once the saved design is here").opacity(0.5).into_any_element()
             }
-            RescuePart::Discard if self.draft().is_none() && !self.typing(cx) => button("design-reload", "Reload", "Load the saved design")
-                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.discard_draft(cx)))
-                .into_any_element(),
+            RescuePart::Discard if self.draft().is_none() => {
+                let says = if self.typing() { "Drop what you typed and load the saved design" } else { "Load the saved design" };
+                button("design-reload", "Reload", says).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.discard_draft(cx))).into_any_element()
+            }
             RescuePart::Discard => button("design-discard-draft", "Discard draft", "Drop your edit and load the saved design")
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.discard_draft(cx)))
                 .into_any_element(),
@@ -539,7 +591,7 @@ impl Editor {
     }
 
     fn edit_bar_view(&self, cx: &mut Context<Self>) -> Option<Div> {
-        let selected = self.selected.as_ref()?;
+        let selected = self.shown_pick()?;
         let bar = floating(div())
             .occlude()
             .max_w(px(EditBar::MAX_W))
@@ -553,12 +605,13 @@ impl Editor {
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
         let row = || div().w_full().h(px(BUTTON_H)).flex().items_center().gap(px(GAP));
         if let Some(why) = self.refused() {
-            let says = format!("{} It is in the chat for the agent to change.", why.reason());
+            let in_chat = self.chat && self.unasked.is_none();
+            let says = if in_chat { format!("{} It is in the chat for the agent to change.", why.reason()) } else { why.reason().to_string() };
             let line = div().id("design-refused").flex_1().min_w_0().text_size(px(12.)).text_color(TEXT_2);
             let line = line.child(div().truncate().child(says.clone())).tooltip(tip(says));
             return Some(bar.child(row().child(self.edit_part(EditPart::Dismiss, false, selected, cx)).child(rule(4.)).child(line)));
         }
-        let EditBar { kind, rows } = EditBar::new(self.width(), selected.text.is_some());
+        let EditBar { kind, rows } = EditBar::new(self.width(), selected.now.text.is_some());
         let rows: Vec<_> =
             rows.into_iter().map(|parts| row().children(parts.into_iter().map(|part| self.edit_part(part, kind, selected, cx)).collect::<Vec<_>>())).collect();
         Some(bar.children(rows))
@@ -590,7 +643,7 @@ impl Editor {
             EditPart::Rule => rule(4.).into_any_element(),
             EditPart::Action(action, label) => self.edit_action(action, label, width, cx),
             EditPart::Field => self.edit_field(selected.pick.font_px, cx).into_any_element(),
-            EditPart::Apply => self.apply_button(selected.text.as_deref(), width, cx),
+            EditPart::Apply => self.apply_button(selected, width, cx),
         }
     }
 
@@ -637,7 +690,14 @@ impl Editor {
         });
         match edit::step(self.action, font_px) {
             Some(step) => div().px(px(6.)).text_color(TEXT_2).child(div().truncate().child(step)),
-            None => div().px(px(9.)).rounded(px(8.)).bg(FILL_2).children(swatch).child(Input::new(&self.value).appearance(false).p_0().text_size(px(12.5))),
+            None => div()
+                .px(px(8.))
+                .border_1()
+                .border_color(if self.refused.is_some() { FAILED_TEXT.into() } else { transparent_black() })
+                .rounded(px(8.))
+                .bg(FILL_2)
+                .children(swatch)
+                .child(Input::new(&self.value).appearance(false).p_0().text_size(px(12.5))),
         }
         .flex_1()
         .min_w_0()
@@ -649,9 +709,10 @@ impl Editor {
         .text_size(px(12.5))
     }
 
-    fn apply_button(&self, text: Option<&str>, width: f32, cx: &mut Context<Self>) -> AnyElement {
-        let ready = self.can_edit() && self.working == 0 && edit::changes(self.action, &self.value.read(cx).value(), text);
-        let saving = self.working > 0 || matches!(self.phase(), Phase::Saving);
+    fn apply_button(&self, selected: &Selected, width: f32, cx: &mut Context<Self>) -> AnyElement {
+        let making = self.working > 0 || self.asked.is_some();
+        let ready = self.can_edit() && !making && selected.now.changes(self.action, &self.value.read(cx).value(), selected.pick.font_px);
+        let saving = making || matches!(self.phase(), Phase::Saving);
         ui::control(div().id("design-apply"))
             .h(px(SMALL_H))
             .mr(px(2.))
@@ -680,6 +741,58 @@ impl Editor {
 #[cfg(test)]
 mod tests {
     use super::{Action, EditBar, EditPart, FRAME, Footer, Left, News, Pill, SIDE, Shows, ZOOMS, chosen, footer, quiet, rescue_rows, row_width};
+    use super::{Editing, Phase, RescuePart, trouble, ways_out};
+    use agents::design::editing::Doc;
+
+    fn doc(text: &str) -> Doc {
+        std::sync::Arc::new(text.as_bytes().to_vec())
+    }
+
+    const AWAY: &str = "Offline. Edits are kept here and sent when Zoes is back.";
+
+    #[test]
+    fn offline_says_what_becomes_of_edits_and_offers_only_what_works_there() {
+        let mut e = Editing::new(1, doc("a"));
+        assert_eq!((trouble(&e, None), ways_out(&e, false)), (None, vec![]));
+        e.disconnected();
+        assert_eq!((trouble(&e, None).as_deref(), ways_out(&e, false)), (Some(AWAY), vec![]));
+        e.edit(doc("b"));
+        e.unsent();
+        assert_eq!((trouble(&e, None).as_deref(), ways_out(&e, false)), (Some(AWAY), vec![RescuePart::Export]));
+        e.reconnected();
+        assert_eq!((trouble(&e, None), e.phase()), (None, &Phase::Saving), "it is being sent");
+    }
+
+    #[test]
+    fn a_change_from_elsewhere_says_an_edit_is_kept_only_when_a_draft_is() {
+        let mut typing = Editing::new(1, doc("a"));
+        typing.changed(2, true);
+        assert_eq!(trouble(&typing, None).as_deref(), Some("This design changed while you were editing."));
+        let mut saving = Editing::new(1, doc("a"));
+        saving.edit(doc("b"));
+        saving.conflicted();
+        assert_eq!(
+            trouble(&typing, Some("Headline")).as_deref(),
+            Some("This design changed somewhere else. Reload it to ask about this headline."),
+            "an element picked now"
+        );
+        assert_eq!(trouble(&saving, None).as_deref(), Some("This design changed while you were editing. Your edit is kept."));
+        assert_eq!(ways_out(&saving, false), [RescuePart::Discard, RescuePart::Export]);
+    }
+
+    #[test]
+    fn an_element_that_left_the_chat_is_said_whatever_else_is() {
+        let gone = "That headline is no longer in the design, so it left the chat.";
+        let news = || News { gone: some(gone), notice: some("Exported"), ..News::default() };
+        assert_eq!(says(news(), 900.).left, Left::Quiet(gone.into()));
+        assert_eq!(says(News { trouble: some("Changed."), ..news() }, 900.).left, Left::Trouble(format!("Changed. {gone}")));
+    }
+
+    #[test]
+    fn why_a_value_was_not_applied_is_said_over_everything_else() {
+        let news = News { refused: some("That headline changed too."), trouble: some("Offline"), editing: some("Editing headline"), ..News::default() };
+        assert_eq!(says(news, 900.), Footer { left: Left::Refused("That headline changed too.".into()), right: None });
+    }
 
     #[test]
     fn the_pill_fits_every_pane_a_split_can_make() {
@@ -743,8 +856,18 @@ mod tests {
     #[test]
     fn the_footer_names_what_the_pane_shows_and_hints_at_what_it_takes() {
         assert_eq!(quiet(Shows::Preview), ("Preview".into(), Some("Follow links in the page")));
-        assert_eq!(quiet(Shows::Page { rev: 3, picks: true }), ("Revision 3".into(), Some("Click an element to add it to chat")));
-        assert_eq!(quiet(Shows::Page { rev: 3, picks: false }).1, None);
+        assert_eq!(quiet(Shows::Page { rev: 3, picks: true, chat: true }), ("Revision 3".into(), Some("Click an element to add it to chat")));
+        assert_eq!(quiet(Shows::Page { rev: 3, picks: false, chat: true }).1, None);
+    }
+
+    #[test]
+    fn with_no_chat_to_use_it_the_footer_promises_none_and_offers_to_start_one() {
+        assert_eq!(quiet(Shows::Page { rev: 3, picks: true, chat: false }).1, Some("Click an element to edit it"));
+        let none = || News { unbound: Some(("No chat in zoes yet".into(), true)), ..News::default() };
+        let left = Left::Unbound { says: "No chat in zoes yet".into(), start: true };
+        assert_eq!(says(none(), 900.), Footer { left, right: None });
+        assert_eq!(says(News { notice: some("Exported"), ..none() }, 900.).left, Left::Quiet("Exported".into()));
+        assert_eq!(says(News { trouble: some("Offline"), ..none() }, 900.).left, Left::Trouble("Offline".into()));
     }
 
     #[test]
@@ -764,7 +887,7 @@ mod tests {
 
     #[test]
     fn an_unsaved_edit_is_said_over_everything_and_a_pick_over_the_agent() {
-        let all = || News { trouble: some("Offline"), editing: some("Editing headline"), agent: some("Codex"), notice: some("Exported"), waiting: None };
+        let all = || News { trouble: some("Offline"), editing: some("Editing headline"), agent: some("Codex"), notice: some("Exported"), ..News::default() };
         assert_eq!(says(all(), 900.), Footer { left: Left::Trouble("Offline".into()), right: None });
         assert_eq!(says(News { trouble: None, ..all() }, 900.), Footer { left: Left::Editing("Editing headline".into()), right: some("Exported") });
     }
@@ -783,8 +906,8 @@ mod tests {
         assert_eq!(waits(News { agent: some("Codex"), ..News::default() }).right, some("Adding to chat…"));
         assert_eq!(waits(News::default()).left, Left::Quiet("Adding to chat…".into()));
         assert_eq!(waits(News { trouble: some("Couldn't save."), ..News::default() }).left, Left::Trouble("Couldn't save. Adding to chat…".into()));
-        let offline = News { trouble: some("Offline. Your edit is kept."), waiting: Some("Offline. Added to chat later."), ..News::default() };
-        assert_eq!(says(offline, 240.).left, Left::Trouble("Offline. Your edit is kept. Added to chat later.".into()));
+        let offline = News { trouble: some(AWAY), waiting: Some("Offline. Added to chat later."), ..News::default() };
+        assert_eq!(says(offline, 240.).left, Left::Trouble(format!("{AWAY} Added to chat later.")));
     }
 
     #[test]

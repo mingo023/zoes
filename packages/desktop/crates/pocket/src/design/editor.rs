@@ -10,7 +10,8 @@ mod stage;
 mod stand_in;
 mod tools;
 
-use super::edit::{self, Action};
+use super::edit::{self, Action, Inspection, Now, Typed};
+use super::pane::seating::Unbound;
 use super::{chip, source};
 use agents::design::editing::{Doc, Editing, Phase, Save};
 use agents::design::follow::Follow;
@@ -34,11 +35,15 @@ pub(crate) enum EditorEvent {
     Read,
     /// A picked element for the chat's composer.
     Pick(web::Element),
-    /// A revision landed: chips of older ones are void, and the library's picture of the design is stale.
+    /// The user let go of the element this selector names.
+    Unpicked(String),
+    /// A revision landed: chips move to it, and the library's picture of the design is stale.
     Saved(i64),
     Library,
     Project,
     Chat,
+    /// Starts a chat in the design's project.
+    StartChat,
 }
 
 impl EventEmitter<EditorEvent> for Editor {}
@@ -49,7 +54,42 @@ pub(super) struct Selected {
     pub(super) pick: Pick,
     /// Why the source can't be patched for it, if so; the chip still goes to the agent.
     pub(super) refusal: Option<Refusal>,
-    pub(super) text: Option<String>,
+    pub(super) now: Now,
+    /// What it measured with no size of its own, to go back to when an undo takes that away.
+    sheet_px: Option<f32>,
+}
+
+/// Most characters of an element's text the page reports with a pick.
+const SAMPLE: usize = 40;
+
+impl Selected {
+    fn new(pick: Pick, found: Inspection) -> Self {
+        let sheet_px = found.font_px.is_none().then_some(pick.font_px);
+        Self { pick, refusal: found.refusal, now: found.now, sheet_px }
+    }
+
+    /// This pane's own save made revision `rev`, whose source says `found` of the element. False when it isn't one
+    /// element there.
+    fn moved(&mut self, rev: i64, found: Inspection) -> bool {
+        if let Some(text) = &found.now.text {
+            let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
+            self.pick.text = line.chars().take(SAMPLE).collect();
+            self.pick.truncated = self.pick.text.len() < line.len();
+            self.pick.label.clone_from(&self.pick.text);
+        }
+        self.pick.binding.content_rev = rev.max(0) as u64;
+        self.pick.font_px = found.font_px.or(self.sheet_px).unwrap_or(self.pick.font_px);
+        (self.refusal, self.now) = (found.refusal, found.now);
+        found.here
+    }
+}
+
+/// An edit as it was asked for.
+#[derive(Clone)]
+struct Asked {
+    pick: Pick,
+    action: Action,
+    value: String,
 }
 
 pub(crate) struct Editor {
@@ -57,6 +97,10 @@ pub(crate) struct Editor {
     pub(crate) design_id: String,
     pub(crate) title: String,
     pub(crate) project: Option<String>,
+    pub(crate) project_id: Option<String>,
+    /// Whether the chat beside it may use it, and if none here can, why.
+    pub(crate) chat: bool,
+    pub(crate) unbound: Option<Unbound>,
     editing: Editing,
     reads: Reads,
     mode: Mode,
@@ -70,11 +114,24 @@ pub(crate) struct Editor {
     /// An action chosen in the bar, taken on the next draw, which has the window the field needs.
     pub(super) pending_action: Option<Action>,
     pub(super) value: Entity<InputState>,
+    pub(super) typed: Typed,
+    /// The element was saved: the field is to show what it is now, on the next draw.
+    pub(super) refill: bool,
+    /// What a new page was asked to pick again, until it answers.
+    again: Option<String>,
     pub(super) viewing_source: bool,
     pub(super) source: Entity<EditorState>,
     source_rev: Option<i64>,
     pub(super) source_shortened: bool,
     pub(super) notice: Option<String>,
+    /// Which element left the chat because the design no longer has it, if one just did.
+    pub(crate) gone: Option<String>,
+    /// The kind of the picked element when it can't be asked about, as the design moved on.
+    unasked: Option<&'static str>,
+    /// Why the value in the bar wasn't applied, until it is changed or let go.
+    refused: Option<String>,
+    /// The edit that waits for the newest revision, and the revision heard of when it was read.
+    asked: Option<(Asked, i64)>,
     pub(crate) pick_wait: Option<&'static str>,
     /// Whether the design shows in this window: the pane parks the page when something covers it.
     pub(crate) covered: bool,
@@ -119,7 +176,11 @@ impl Editor {
         source.update(cx, |s, cx| s.set_highlighter("html", cx));
         let subs = vec![cx.subscribe_in(&value, window, |this, _, ev: &InputEvent, window, cx| match ev {
             InputEvent::PressEnter { .. } => this.apply(window, cx),
-            InputEvent::Change => cx.notify(),
+            InputEvent::Change => {
+                this.refused = None;
+                this.keep_typed(cx);
+                cx.notify();
+            }
             InputEvent::Focus | InputEvent::Blur => {}
         })];
         let (tx, mut rx) = unbounded::<Event>();
@@ -138,6 +199,9 @@ impl Editor {
             design_id: record.id.clone(),
             title: record.title.clone(),
             project,
+            project_id: record.project_id.clone(),
+            chat: false,
+            unbound: None,
             editing: Editing::new(record.content_rev, Arc::new(bytes)),
             reads: Reads::default(),
             mode: Mode::Select,
@@ -149,11 +213,18 @@ impl Editor {
             action: Action::Text,
             pending_action: None,
             value,
+            typed: Typed::default(),
+            refill: false,
+            again: None,
             viewing_source: !web::design::SUPPORTED,
             source,
             source_rev: None,
             source_shortened: false,
             notice: None,
+            gone: None,
+            unasked: None,
+            refused: None,
+            asked: None,
             pick_wait: None,
             covered: false,
             stand_in: stand_in::StandIn::default(),
@@ -190,7 +261,9 @@ impl Editor {
             self.follow.clear();
             self.follow_sync(cx);
         } else {
-            self.editing.reconnected();
+            if self.editing.reconnected() {
+                self.reads.want(Reading::Reconcile);
+            }
             if self.reads.waiting() {
                 cx.emit(EditorEvent::Read);
             }
@@ -209,6 +282,19 @@ impl Editor {
 
     pub(crate) fn phase(&self) -> &Phase {
         self.editing.phase()
+    }
+
+    pub(crate) fn editing(&self) -> &Editing {
+        &self.editing
+    }
+
+    pub(crate) fn doc(&self) -> &Doc {
+        self.editing.doc()
+    }
+
+    /// Whether the newest document is on its way here: a save or a read is under way.
+    pub(crate) fn settling(&self) -> bool {
+        self.editing.busy() || self.reads.waiting()
     }
 
     pub(crate) fn draft(&self) -> Option<&Doc> {
@@ -249,8 +335,12 @@ impl Editor {
         if self.loaded == Some((self.editing.rev(), self.mode)) {
             return;
         }
+        // An edit made on a newer revision shows with it, once it is saved.
+        if self.editing.busy() && self.loaded.is_some_and(|(_, mode)| mode == self.mode) {
+            return;
+        }
         self.loaded = Some((self.editing.rev(), self.mode));
-        self.unpick();
+        self.again = None;
         self.follow_page_loaded();
         surface.load(self.binding(), self.editing.doc(), self.mode);
         self.follow_sync(cx);
@@ -275,8 +365,21 @@ impl Editor {
 
     fn on_surface(&mut self, event: Event, window: &mut Window, cx: &mut Context<Self>) {
         match event {
-            Event::Ready(_) => self.follow_page_ready(cx),
-            Event::PickEnded => self.dismiss_pick(cx),
+            Event::Ready(_) => {
+                self.pick_again();
+                self.follow_page_ready(cx);
+            }
+            Event::PickEnded => {
+                self.again = None;
+                self.dismiss_pick(cx);
+            }
+            Event::Picked(pick) if self.again.take_if(|s| *s == pick.selector).is_some() => {
+                self.page_drew_box();
+                let current = pick.binding == self.binding();
+                if let Some(selected) = self.selected.as_mut().filter(|s| current && s.pick.selector == pick.selector) {
+                    selected.pick = pick;
+                }
+            }
             Event::Picked(pick) => {
                 self.page_drew_box();
                 // The edit bar's field takes the keys next.
@@ -285,6 +388,7 @@ impl Editor {
             }
             Event::Canvas(gesture) => self.on_gesture(gesture, window, cx),
             Event::Rejected(reject) => {
+                self.again = None;
                 self.page_drew_box();
                 self.notice = Some(rejected(reject).into());
             }
@@ -314,41 +418,78 @@ impl Editor {
         .detach();
     }
 
+    /// The page is a new one, with nothing picked in it.
+    fn pick_again(&mut self) {
+        if let (Some(surface), Some(selected)) = (&self.surface, self.selected.as_ref().filter(|_| self.mode == Mode::Select)) {
+            surface.select(&selected.pick.selector);
+            self.again = Some(selected.pick.selector.clone());
+        }
+    }
+
+    /// The picked element while the page it is picked in shows: a preview or the source keeps it out of the way.
+    pub(super) fn shown_pick(&self) -> Option<&Selected> {
+        self.selected.as_ref().filter(|_| self.mode == Mode::Select && !self.viewing_source)
+    }
+
     fn picked(&mut self, pick: Pick, (rev, ask): (i64, u64), found: edit::Inspection, cx: &mut Context<Self>) {
         self.working = self.working.saturating_sub(1);
         if !self.lookup.answered(ask) || rev != self.editing.rev() {
             return cx.notify();
         }
-        self.action = if found.text.is_some() { Action::Text } else { Action::Larger };
+        self.action = if found.now.text.is_some() { Action::Text } else { Action::Larger };
         self.pending_action = Some(self.action);
-        cx.emit(EditorEvent::Pick(chip::element(&pick, found.context)));
-        self.selected = Some(Selected { pick, refusal: found.refusal, text: found.text });
-        self.notice = None;
+        if chip::may_ask(rev, self.editing.heard(), self.editing.phase() == &Phase::Conflict) {
+            cx.emit(EditorEvent::Pick(chip::element(&pick, found.context.clone())));
+        } else {
+            self.unasked = Some(edit::kind(&pick.tag));
+        }
+        if self.selected.as_ref().is_none_or(|s| s.pick.selector != pick.selector) {
+            self.typed = Typed::default();
+        }
+        self.selected = Some(Selected::new(pick, found));
+        (self.notice, self.gone) = (None, None);
         self.follow_sync(cx);
     }
 
     pub(super) fn choose(&mut self, action: Action, window: &mut Window, cx: &mut Context<Self>) {
-        self.action = action;
-        let prefill = match action {
-            Action::Text => self.selected.as_ref().and_then(|s| s.text.clone()).unwrap_or_default(),
-            _ => String::new(),
-        };
+        (self.action, self.refused) = (action, None);
+        self.value.update(cx, |v, cx| v.set_placeholder(if action == Action::Color { "#ffcc88" } else { "New text" }, window, cx));
+        self.fill(window, cx);
+        if action.takes_value() {
+            self.value.update(cx, |v, cx| v.focus(window, cx));
+        }
+        cx.notify();
+    }
+
+    /// Gives the field what was typed for its action, else what the element is now.
+    pub(super) fn fill(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let shown = self.selected.as_ref().map_or("", |s| self.typed.shown(self.action, &s.now)).to_string();
         self.value.update(cx, |v, cx| {
-            v.set_placeholder(if action == Action::Color { "#ffcc88" } else { "New text" }, window, cx);
-            v.set_value(prefill, window, cx);
-            if action.takes_value() {
-                v.focus(window, cx);
+            if *v.value() != *shown {
+                v.set_value(shown, window, cx);
             }
         });
-        cx.notify();
+    }
+
+    fn keep_typed(&mut self, cx: &App) {
+        if let Some(selected) = &self.selected {
+            self.typed.keep(self.action, &self.value.read(cx).value(), &selected.now);
+        }
     }
 
     fn unpick(&mut self) {
         self.lookup.cancel();
-        self.selected = None;
+        (self.selected, self.refused, self.unasked) = (None, None, None);
+        self.typed = Typed::default();
+        if self.asked.take().is_some() {
+            self.reads.cancel();
+        }
     }
 
     pub(crate) fn dismiss_pick(&mut self, cx: &mut Context<Self>) {
+        if let Some(s) = &self.selected {
+            cx.emit(EditorEvent::Unpicked(s.pick.selector.clone()));
+        }
         self.unpick();
         self.catch_up(cx);
         self.follow_sync(cx);
@@ -357,25 +498,74 @@ impl Editor {
     /// Makes the picked edit as one save.
     pub(crate) fn apply(&mut self, _: &mut Window, cx: &mut Context<Self>) {
         let Some(selected) = &self.selected else { return };
-        if !self.editing.can_edit() || self.working > 0 {
+        if !self.editing.can_edit() || self.working > 0 || self.asked.is_some() {
             self.notice = Some("Wait for the save in progress to finish.".into());
             return cx.notify();
         }
-        let (doc, pick, action, rev) = (self.editing.doc().clone(), selected.pick.clone(), self.action, self.editing.rev());
         let value = self.value.read(cx).value().to_string();
+        if !selected.now.changes(self.action, &value, selected.pick.font_px) {
+            self.refused = edit::edit(self.action, &value, selected.pick.font_px).err().map(str::to_string);
+            return cx.notify();
+        }
+        let asked = Asked { pick: selected.pick.clone(), action: self.action, value };
+        self.refused = None;
+        if self.editing.behind() {
+            return self.ask_latest(asked, cx);
+        }
+        let (doc, rev) = (self.editing.doc().clone(), self.editing.rev());
         self.working += 1;
         cx.spawn(async move |this, cx| {
-            let made = cx.background_spawn(async move { edit::applied(&doc, &pick, action, &value) }).await;
-            this.update(cx, |e, cx| e.applied(rev, made, cx)).ok();
+            let edit = asked.clone();
+            let made = cx.background_spawn(async move { edit::applied(&doc, &edit.pick, edit.action, &edit.value) }).await;
+            this.update(cx, |e, cx| e.applied(rev, asked, made, cx)).ok();
         })
         .detach();
     }
 
-    fn applied(&mut self, rev: i64, made: Result<Vec<u8>, String>, cx: &mut Context<Self>) {
+    /// The design moved on under the edit: it is read, and the edit made on what is there.
+    fn ask_latest(&mut self, asked: Asked, cx: &mut Context<Self>) {
+        self.asked = Some((asked, self.editing.heard()));
+        self.reads.want(Reading::Apply);
+        cx.emit(EditorEvent::Read);
+        cx.notify();
+    }
+
+    fn apply_latest(&mut self, rev: i64, doc: Doc, cx: &mut Context<Self>) {
+        let Some((asked, heard)) = self.asked.take() else { return };
+        self.working += 1;
+        cx.spawn(async move |this, cx| {
+            let (page, edit) = (doc.clone(), asked.clone());
+            let made = cx.background_spawn(async move { edit::applied(&page, &edit.pick, edit.action, &edit.value) }).await;
+            this.update(cx, |e, cx| {
+                e.working = e.working.saturating_sub(1);
+                if e.selected.as_ref().is_none_or(|s| s.pick.selector != asked.pick.selector) {
+                    return e.catch_up(cx);
+                }
+                if e.editing.heard() > heard.max(rev) {
+                    return e.ask_latest(asked, cx);
+                }
+                match made {
+                    Ok(bytes) => match e.editing.edit_on(rev, doc, Arc::new(bytes)) {
+                        Some(save) => cx.emit(EditorEvent::Save(save)),
+                        None => e.catch_up(cx),
+                    },
+                    Err(_) => e.refused = Some(format!("That {} changed too.", edit::kind(&asked.pick.tag).to_lowercase())),
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+        cx.notify();
+    }
+
+    fn applied(&mut self, rev: i64, asked: Asked, made: Result<Vec<u8>, String>, cx: &mut Context<Self>) {
         self.working = self.working.saturating_sub(1);
-        if rev != self.editing.rev() {
-            self.notice = Some("The design changed while the edit was made. Pick the element again.".into());
+        if self.selected.as_ref().is_none_or(|s| s.pick.selector != asked.pick.selector) {
             return cx.notify();
+        }
+        if rev != self.editing.rev() || self.editing.behind() {
+            return self.ask_latest(asked, cx);
         }
         match made {
             Ok(bytes) => {
@@ -384,7 +574,7 @@ impl Editor {
                     cx.emit(EditorEvent::Save(save));
                 }
             }
-            Err(why) => self.notice = Some(why),
+            Err(why) => self.refused = Some(why),
         }
         cx.notify();
     }
@@ -404,7 +594,7 @@ impl Editor {
     }
 
     pub(super) fn retry(&mut self, cx: &mut Context<Self>) {
-        if self.editing.reconciling() {
+        if self.editing.checking() {
             self.reads.want(Reading::Reconcile);
             cx.emit(EditorEvent::Read);
         } else if let Some(save) = self.editing.retry() {
@@ -415,20 +605,56 @@ impl Editor {
 
     /// The read asked for failed: the pane says so, and Retry asks again for a save that may have landed.
     pub(crate) fn read_failed(&mut self, request: &str, why: String, cx: &mut Context<Self>) {
-        if self.reads.answered(request).is_some() {
-            self.editing.read_failed(why);
-            cx.notify();
+        match self.reads.answered(request) {
+            Some(Reading::Apply) => {
+                self.asked = None;
+                self.refused = Some(why);
+            }
+            Some(_) => self.editing.read_failed(why),
+            None => return,
         }
+        cx.notify();
     }
 
     /// pocketd took the save as revision `rev`.
     pub(crate) fn saved(&mut self, rev: i64, cx: &mut Context<Self>) {
         self.editing.saved(rev);
+        self.landed(cx);
+    }
+
+    /// This pane's own save is the design now: the element stays picked, as it is in the new source.
+    fn landed(&mut self, cx: &mut Context<Self>) {
+        self.unasked = None;
+        if let Some(selected) = &self.selected {
+            let (doc, rev) = (self.editing.doc().clone(), self.editing.rev());
+            let pick = Pick { text: String::new(), ..selected.pick.clone() };
+            self.working += 1;
+            cx.spawn(async move |this, cx| {
+                let look = pick.clone();
+                let found = cx.background_spawn(async move { edit::inspect(&doc, &look) }).await;
+                this.update(cx, |e, cx| e.carried(&pick.selector, rev, found, cx)).ok();
+            })
+            .detach();
+        }
         self.after_commit(cx);
     }
 
+    fn carried(&mut self, selector: &str, rev: i64, found: Inspection, cx: &mut Context<Self>) {
+        self.working = self.working.saturating_sub(1);
+        if let Some(selected) = self.selected.as_mut().filter(|s| s.pick.selector == selector && rev == self.editing.rev()) {
+            if selected.moved(rev, found) {
+                self.typed.settle(&selected.now);
+                self.refill = true;
+                self.catch_up(cx);
+            } else {
+                self.unpick();
+            }
+            self.follow_sync(cx);
+        }
+        cx.notify();
+    }
+
     fn after_commit(&mut self, cx: &mut Context<Self>) {
-        self.unpick();
         self.stand_in.clear();
         self.zoom_menu = false;
         cx.emit(EditorEvent::Saved(self.editing.rev()));
@@ -447,20 +673,22 @@ impl Editor {
 
     /// No answer came for the save: it is read back to see whether it landed.
     pub(crate) fn lost(&mut self, cx: &mut Context<Self>) {
-        self.editing.lost();
-        self.reads.want(Reading::Reconcile);
-        cx.emit(EditorEvent::Read);
+        if self.editing.lost() {
+            self.reads.want(Reading::Reconcile);
+            cx.emit(EditorEvent::Read);
+        }
         cx.notify();
     }
 
+    /// The save couldn't go out: the connection is away.
     pub(crate) fn disconnected(&mut self, cx: &mut Context<Self>) {
-        self.editing.disconnected();
+        self.editing.unsent();
         cx.notify();
     }
 
     /// pocketd says the content is at `rev` now; reads it unless a draft is waiting.
     pub(crate) fn content_changed(&mut self, rev: i64, cx: &mut Context<Self>) {
-        if self.editing.changed(rev, self.typing(cx)) {
+        if self.editing.changed(rev, self.typing()) {
             self.reads.want(Reading::Reload);
             cx.emit(EditorEvent::Read);
         }
@@ -483,14 +711,17 @@ impl Editor {
         match self.reads.answered(request) {
             Some(Reading::Reconcile) => {
                 let before = self.editing.rev();
-                self.editing.reconcile(rev, doc);
-                if self.editing.rev() != before {
-                    self.after_commit(cx);
+                if let Some(save) = self.editing.reconcile(rev, doc) {
+                    cx.emit(EditorEvent::Save(save));
+                } else if self.editing.rev() != before {
+                    self.landed(cx);
                 }
             }
+            Some(Reading::Apply) => self.apply_latest(rev, doc, cx),
             Some(Reading::Reload) => {
-                let took = self.editing.reloaded(rev, doc, self.typing(cx));
+                let took = self.editing.reloaded(rev, doc, self.typing());
                 if took {
+                    self.unpick();
                     self.after_commit(cx);
                 }
             }
@@ -505,14 +736,14 @@ impl Editor {
         }
     }
 
-    pub(super) fn typing(&self, cx: &App) -> bool {
-        let Some(selected) = &self.selected else { return false };
-        self.action.takes_value() && edit::changes(self.action, &self.value.read(cx).value(), selected.text.as_deref())
+    /// Whether an edit would be lost with the pick: one on its way, or a value in any of the bar's actions, shown or not.
+    pub(super) fn typing(&self) -> bool {
+        self.asked.is_some() || self.typed.any()
     }
 
     /// Reads the design that moved on under an edit being typed, once the user has let that edit go.
     fn catch_up(&mut self, cx: &mut Context<Self>) {
-        if self.editing.phase() == &Phase::Conflict && self.editing.draft().is_none() && !self.reads.waiting() && !self.typing(cx) {
+        if self.editing.behind() && !self.reads.waiting() && !self.typing() {
             self.reload(cx);
         }
     }
@@ -521,8 +752,6 @@ impl Editor {
         if self.mode != mode {
             self.mode = mode;
             self.canvas.let_go();
-            self.unpick();
-            self.catch_up(cx);
             self.show_page(cx);
         }
     }
@@ -543,6 +772,9 @@ impl Editor {
         if self.viewing_source {
             self.park();
             self.sync_source(window, cx);
+        } else {
+            // The press on the header left the keys with the window.
+            window.focus(&self.focus, cx);
         }
         cx.notify();
     }
@@ -589,7 +821,7 @@ impl Editor {
         let (binding, doc, viewport) = (self.binding(), self.editing.doc().clone(), self.device.viewport());
         let mut request = web::design::CaptureRequest::new(viewport);
         request.pointer = self.pointed();
-        request.selected = self.selected.as_ref().map(|s| s.pick.selector.clone());
+        request.selected = self.shown_pick().map(|s| s.pick.selector.clone());
         request.shown = self.canvas.rest();
         cx.spawn_in(window, async move |this, cx| {
             let taken = web::design::capture(&parent, binding, &doc, request).await;
@@ -652,7 +884,7 @@ impl Editor {
     /// size: what is drawn over the page keeps its own size whatever the page's.
     pub(crate) fn ensure_shot(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(layout) = self.canvas.rest() else { return };
-        let marked = self.pointed().map(|p| p.selector).or_else(|| self.selected.as_ref().map(|s| s.pick.selector.clone()));
+        let marked = self.pointed().map(|p| p.selector).or_else(|| self.shown_pick().map(|s| s.pick.selector.clone()));
         let wanted = (self.editing.rev(), self.device, self.mode, marked, layout.frame.0 as u32);
         if !self.capturing || self.viewing_source || self.shot_of.as_ref() == Some(&wanted) || !self.stand_in.retake() {
             return;
@@ -690,6 +922,7 @@ impl Editor {
 
     pub(crate) fn type_value(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.value.update(cx, |v, cx| v.set_value(text.to_string(), window, cx));
+        self.keep_typed(cx);
     }
 }
 
@@ -715,8 +948,61 @@ fn blocked_notice(blocked: &Blocked) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{Editing, has_work};
+    use super::edit::{Action, Now, Typed, inspect};
+    use super::{Editing, Selected, has_work};
     use std::sync::Arc;
+    use web::design::{Binding, Bounds, Pick};
+
+    fn picked(html: &str, px: f32) -> Selected {
+        let pick = Pick {
+            binding: Binding { host_id: "h1".into(), design_id: "d1".into(), content_rev: 1 },
+            selector: "#t".into(),
+            label: "Kyoto".into(),
+            tag: "h1".into(),
+            text: "Kyoto".into(),
+            truncated: false,
+            font_px: px,
+            bounds: Bounds { x: 0., y: 0., width: 10., height: 10. },
+        };
+        let found = inspect(html.as_bytes(), &pick);
+        Selected::new(pick, found)
+    }
+
+    fn saved(selected: &mut Selected, rev: i64, html: &str) -> bool {
+        let look = Pick { text: String::new(), ..selected.pick.clone() };
+        selected.moved(rev, inspect(html.as_bytes(), &look))
+    }
+
+    #[test]
+    fn after_its_own_save_an_element_is_still_picked_and_the_bar_shows_what_it_became() {
+        let mut s = picked("<h1 id=t>Kyoto</h1>", 64.);
+        let mut typed = Typed::default();
+        typed.keep(Action::Text, "Osaka by night", &s.now);
+        assert!(saved(&mut s, 2, "<h1 id=t>Osaka by night</h1>"));
+        typed.settle(&s.now);
+        assert_eq!((typed.any(), typed.shown(Action::Text, &s.now)), (false, "Osaka by night"));
+        assert_eq!((s.pick.binding.content_rev, s.pick.text.as_str(), s.pick.font_px), (2, "Osaka by night", 64.));
+        assert!(saved(&mut s, 3, "<h1 id=t>Kyoto</h1>"), "an undo");
+        assert_eq!(typed.shown(Action::Text, &s.now), "Kyoto");
+    }
+
+    #[test]
+    fn a_step_goes_on_from_the_size_the_save_wrote_and_an_undo_goes_back_to_the_one_measured() {
+        let mut s = picked("<h1 id=t>Kyoto</h1>", 64.);
+        assert!(saved(&mut s, 2, "<h1 id=t style=\"font-size: 72px\">Kyoto</h1>"));
+        assert_eq!(s.pick.font_px, 72.);
+        assert!(saved(&mut s, 3, "<h1 id=t>Kyoto</h1>"));
+        assert_eq!(s.pick.font_px, 64.);
+    }
+
+    #[test]
+    fn an_element_a_save_left_without_its_own_place_in_the_source_is_not_kept() {
+        let mut s = picked("<h1 id=t>Kyoto</h1>", 64.);
+        assert!(!saved(&mut s, 2, "<h1>Kyoto</h1>"));
+        let mut s = picked("<h1 id=t>Kyoto</h1>", 64.);
+        assert!(!saved(&mut s, 2, "<h1 id=t>Kyoto</h1><h1 id=t>Osaka</h1>"));
+        assert_eq!(s.now, Now::default());
+    }
 
     #[test]
     fn a_pane_with_an_edit_still_being_made_has_work() {

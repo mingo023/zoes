@@ -896,6 +896,23 @@ fn selection(parent: &Parent, out: &Path, report: &mut String) -> Result<bool, B
     pump(100);
     check(report, state()["selected"].is_null() && state()["box"].is_null(), "the app takes it away", &state()["selected"])?;
 
+    let seen = events.borrow().len();
+    surface.load(binding(), KYOTO.replacen("<h1", "<h1 style=\"font-size: 80px\"", 1).as_bytes(), Mode::Select);
+    until("the page after a save", 20, || events.borrow()[seen..].iter().any(|e| matches!(e, Event::Ready(_))))?;
+    check(report, state()["selected"].is_null(), "a page loaded again has nothing picked", &state()["selected"])?;
+    let heard = |from: usize| events.borrow()[from..].iter().filter(|e| matches!(e, Event::Picked(_) | Event::PickEnded)).cloned().collect::<Vec<_>>();
+    let from = events.borrow().len();
+    surface.select("header > h1");
+    pump(300);
+    check(report, same(&list(&state()["box"]), &real()), "the app picks the element again", &list(&state()["box"]))?;
+    let again = heard(from);
+    let measured = matches!(&again[..], [Event::Picked(p)] if p.selector == "header > h1" && p.font_px == 80.);
+    check(report, measured, "and hears once what it measures now", &again)?;
+    let from = events.borrow().len();
+    surface.select("#gone");
+    pump(300);
+    check(report, heard(from) == [Event::PickEnded], "an element that is gone ends the pick", &heard(from))?;
+
     let mut request = CaptureRequest::new(Device::Desktop.viewport());
     request.selected = Some("header h1".into());
     request.shown = Some(fit);

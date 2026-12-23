@@ -6,8 +6,7 @@ use super::shimmer::shimmer;
 use super::tool_detail::{self, Details, LINE, Lines, TEXT_SIZE};
 use super::user_bubble::{grow, tween};
 use crate::design::{Save, Saves};
-use chat::{Diff, ToolCall, ToolKind, ToolStatus};
-use gpui_kit::component::tooltip::Tooltip;
+use chat::{DesignSave, Diff, ToolCall, ToolKind, ToolStatus};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use std::path::Path;
@@ -64,73 +63,177 @@ fn edit(call: &ToolCall) -> Option<(&String, &Diff)> {
     }
 }
 
+/// Under this column width a card's button goes below its words.
+const ROOMY: f32 = 300.;
+/// A card's border and side padding, both sides.
+const CARD_SIDES: f32 = 26.;
+/// Between a card's glyph, words and button.
+const CARD_GAP: f32 = 10.;
+/// Where a card's words start, from its padding.
+const WORDS_LEFT: f32 = 16. + CARD_GAP;
+
+/// How far a page card's hover fill reaches past its words: short of the button, and as far from the card's edges all round.
+const WASH: f32 = 6.;
+
+const EDIT_W: f32 = 112.;
+const OPEN_W: f32 = 84.;
+const RETRY_W: f32 = 168.;
+
+type Press = Box<dyn Fn(&mut App)>;
+
+/// The enclosure a page or a design shows in: what it is, then the button that opens it.
+fn card(id: String) -> Stateful<Div> {
+    div()
+        .id(SharedString::from(id))
+        .w_full()
+        .max_w(px(420.))
+        .my(px(4.))
+        .px(px(12.))
+        .py(px(10.))
+        .flex()
+        .flex_wrap()
+        .items_center()
+        .gap_x(px(CARD_GAP))
+        .gap_y(px(8.))
+        .overflow_hidden()
+        .rounded(px(10.))
+        .border_1()
+        .border_color(SEPARATOR)
+        .bg(FILL_2)
+}
+
+/// What a card is of, over its line. `beside` is the width of the button that stays in its row while the column is roomy.
+fn card_words(glyph: &str, title: String, below: Div, beside: Option<f32>) -> Div {
+    let words = div()
+        .flex_1()
+        .min_w_0()
+        .child(div().text_size(px(14.)).line_height(px(20.)).text_color(TEXT_BODY).truncate().child(title))
+        .child(below.text_size(px(11.5)).line_height(px(16.)).truncate());
+    let basis: Length = beside.map_or(relative(1.).into(), |w| px(ROOMY - CARD_SIDES - CARD_GAP - w).into());
+    div().flex_grow(1.).flex_shrink(1.).flex_basis(basis).min_w_0().flex().items_center().gap(px(CARD_GAP)).child(icon(glyph, 16., TEXT_3)).child(words)
+}
+
+/// A card's button, which `press` works; inert without one.
+fn card_button(id: String, label: &'static str, width: f32, press: Option<Press>) -> Stateful<Div> {
+    let ring = div()
+        .id(SharedString::from(format!("{id}-focus")))
+        .absolute()
+        .inset(px(-3.))
+        .rounded(px(17.))
+        .border_2()
+        .border_color(transparent_black())
+        .tab_index(0)
+        .focus_visible(|s| s.border_color(INDIGO));
+    let button = ui::button(SharedString::from(id), ui::Variant::Secondary, None, label)
+        .relative()
+        .h(px(28.))
+        .min_w(px(width))
+        .justify_center()
+        .px(px(10.))
+        .rounded(px(14.))
+        .text_size(px(12.5))
+        .line_height(px(16.));
+    match press {
+        Some(press) => button.child(ring.on_click(move |_, _, cx| {
+            cx.stop_propagation();
+            press(cx)
+        })),
+        None => button.cursor_default().bg(FILL_2).text_color(TEXT_3).hover(|s| s.bg(FILL_2)).active(|s| s.opacity(1.)).child(ring),
+    }
+}
+
+/// Why what a card is of couldn't be saved or opened, under its words.
+fn card_error(call: &str, why: String) -> Stateful<Div> {
+    div()
+        .id(SharedString::from(format!("design-chat-error-{call}")))
+        .w_full()
+        .mt(px(-4.))
+        .pl(px(WORDS_LEFT))
+        .text_size(px(12.))
+        .line_height(px(16.))
+        .text_color(FAILED_TEXT)
+        .line_clamp(6)
+        .child(why)
+}
+
 /// A page to open in the preview: `html_render`'s under its title, or an HTML file the agent wrote, by its name.
 fn page_card(id: &str, page: chat::Preview, opener: &Opener, design: Option<Option<Save>>) -> Div {
     let name = page.path.rsplit(['/', '\\']).next().unwrap_or(&page.path).to_string();
     // A file goes by its name already, so under it the card says what it is.
     let (below, mono) = if name == page.title { ("HTML page".to_string(), false) } else { (name, true) };
-    let button = design.map(|state| design_button(id, state, opener));
+    let failed = matches!(design, Some(Some(Save::Failed(_))));
+    let button = design.as_ref().map(|state| design_button(id, state.as_ref(), opener));
+    let why = design.flatten().and_then(|s| if let Save::Failed(why) = s { Some(why) } else { None });
     let (opener, title) = (opener.clone(), page.title.clone());
-    let card =
-        div()
-            .id(SharedString::from(format!("page-{id}")))
-            .my(px(4.))
-            .max_w(px(420.))
-            .flex()
-            .items_center()
-            .gap(px(10.))
-            .px(px(12.))
-            .py(px(10.))
-            .rounded(px(10.))
-            .border_1()
-            .border_color(SEPARATOR)
-            .bg(FILL_2)
-            .cursor_pointer()
-            .hover(|s| s.bg(FILL_3))
-            .child(icon("globe", 16., TEXT_3))
-            .child(
-                div().flex_1().min_w_0().child(div().text_size(px(14.)).line_height(px(20.)).text_color(TEXT_BODY).truncate().child(title)).child(
-                    div().when(mono, |d| d.font_family(code_font())).text_size(px(11.5)).line_height(px(16.)).text_color(TEXT_3).truncate().child(below),
-                ),
-            )
-            .child(icon("chevron-right", 13., TEXT_3))
-            .on_click(move |_, _, cx| opener.preview_page(page.clone(), cx));
-    div().flex().items_center().gap(px(8.)).child(card).children(button)
+    let group = SharedString::from(format!("page-{id}"));
+    let below = div().text_color(TEXT_3).group_hover(group.clone(), |s| s.text_color(TEXT_2)).when(mono, |d| d.font_family(code_font())).child(below);
+    let preview = card_words("globe", title, below, button.as_ref().filter(|_| !failed).map(|_| EDIT_W - 2. * WASH))
+        .id(group.clone())
+        .group(group)
+        .mx(px(-WASH))
+        .px(px(WASH))
+        .my(px(-4.))
+        .py(px(4.))
+        .rounded(px(6.))
+        .cursor_pointer()
+        .hover(|s| s.bg(FILL_3))
+        .active(|s| s.bg(FILL_4))
+        .child(icon("chevron-right", 13., TEXT_3))
+        .on_click(move |_, _, cx| opener.preview_page(page.clone(), cx));
+    let button = button.map(|b| if failed { b.ml(px(WORDS_LEFT)) } else { b.ml_auto() });
+    div().flex().child(card(format!("design-page-card-{id}")).child(preview).children(button).children(why.map(|why| card_error(id, why))))
 }
 
-/// What a page card offers for the library: save the page, or open the design it became.
-fn design_button(id: &str, state: Option<Save>, opener: &Opener) -> Stateful<Div> {
-    let button = div()
-        .id(SharedString::from(format!("page-design-{id}")))
-        .flex_none()
-        .h(px(24.))
-        .px(px(8.))
-        .flex()
-        .items_center()
-        .rounded(px(6.))
-        .text_size(px(12.))
-        .text_color(TEXT_3);
+/// Opens the page in Design, keeping it there first when it isn't yet.
+fn design_button(id: &str, state: Option<&Save>, opener: &Opener) -> Stateful<Div> {
     let (opener, call) = (opener.clone(), id.to_string());
-    match state {
-        None => button
-            .cursor_pointer()
-            .hover(|s| s.bg(FILL_3).text_color(TEXT_2))
-            .child("Save to Designs")
-            .on_click(move |_, _, cx| opener.save_design(call.clone(), cx)),
-        Some(Save::Saving) => button.child("Saving…"),
-        Some(Save::Saved(design)) => button
-            .cursor_pointer()
-            .hover(|s| s.bg(FILL_3).text_color(TEXT_2))
-            .child("Open in Design")
-            .on_click(move |_, _, cx| opener.open_design(design.clone(), cx)),
-        Some(Save::Failed(why)) => button
-            .cursor_pointer()
-            .text_color(FAILED)
-            .hover(|s| s.bg(FILL_3))
-            .child("Couldn't save. Try again")
-            .tooltip(move |window, cx| Tooltip::new(why.clone()).build(window, cx))
-            .on_click(move |_, _, cx| opener.save_design(call.clone(), cx)),
+    let save: Press = match state {
+        Some(Save::Saved(design)) => {
+            let design = design.clone();
+            Box::new(move |cx| opener.open_design(design.clone(), cx))
+        }
+        _ => Box::new(move |cx| {
+            opener.save_design(call.clone(), cx);
+            let opened = opener.clone();
+            Saves::once_saved(opener.agent().to_string(), call.clone(), cx, move |design, cx| opened.open_design(design, cx));
+        }),
+    };
+    let (label, width, press) = match state {
+        Some(Save::Saving) => ("Opening…", EDIT_W, None),
+        Some(Save::Failed(_)) => ("Couldn't open. Try again", RETRY_W, Some(save)),
+        Some(Save::Saved(_)) | None => ("Edit in Design", EDIT_W, Some(save)),
+    };
+    card_button(format!("page-design-{id}"), label, width, press)
+}
+
+/// What the card of a design the agent saves says: its title, the line under it, and the design its button opens.
+fn design_words(call: &ToolCall, save: &DesignSave, saves: Option<&Saves>, now: i64) -> (String, String, Option<String>) {
+    let ToolKind::Other { description, .. } = &call.kind else { return Default::default() };
+    let titled = |title: &str| if title.trim().is_empty() { "Untitled design".to_string() } else { title.to_string() };
+    let id = match save {
+        DesignSave::Saving => return (titled(description), "Saving design…".into(), None),
+        DesignSave::Failed(_) => return (titled(description), "Couldn't save".into(), None),
+        DesignSave::Saved(id) => id,
+    };
+    let listed = saves.and_then(|s| s.listed(id));
+    let title = titled(listed.map_or(description, |l| &l.title));
+    if saves.is_some_and(|s| s.gone(id, now - call.at)) {
+        return (title, "No longer in Designs".into(), None);
     }
+    let project = listed.and_then(|l| l.project.as_ref());
+    (title, project.map_or_else(|| "Design".to_string(), |p| format!("Design · {p}")), saves.filter(|s| s.offered()).map(|_| id.clone()))
+}
+
+/// A design the agent saved, or is saving, with a button that opens it.
+fn design_card(call: &ToolCall, save: &DesignSave, opener: Option<&Opener>, cx: &App) -> Div {
+    let (title, below, open) = design_words(call, save, cx.try_global::<Saves>(), crate::util::now_ms());
+    let button = open.zip(opener.cloned()).map(|(design, opener)| {
+        card_button(format!("design-open-{}", call.id), "Open", OPEN_W, Some(Box::new(move |cx| opener.open_design(design.clone(), cx)))).ml_auto()
+    });
+    let why = if let DesignSave::Failed(why) = save { Some(why.trim()) } else { None };
+    let words = card_words("pen-tool", title, div().text_color(TEXT_3).child(below), button.as_ref().map(|_| OPEN_W));
+    let why = why.filter(|why| !why.is_empty()).map(|why| card_error(&call.id, why.to_string()));
+    div().flex().child(card(format!("design-chat-card-{}", call.id)).child(words).children(button).children(why))
 }
 
 /// Opens the page an edit to an HTML file left, from the edit's row.
@@ -195,6 +298,9 @@ pub(crate) fn line(call: &ToolCall) -> (&'static str, Arg) {
         ToolKind::Shell { description, .. } if !description.is_empty() => (verb(&call.name), Arg::Text(one(description))),
         // pocketd names the command, or the task, a call on a background task acts on.
         ToolKind::Shell { command, .. } => (verb(&call.name), Arg::Raw(command.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("Shell").to_string())),
+        ToolKind::Other { description, .. } if let Some(verb) = design_verb(call) => {
+            (verb, Arg::Text(if description.is_empty() { "the design".into() } else { one(description) }))
+        }
         ToolKind::Other { description, .. } if !description.is_empty() => (verb(&call.name), Arg::Text(one(description))),
         ToolKind::Other { input, .. } if call.name == "Skill" => ("Skill", Arg::Text(skill(input).map_or_else(String::new, |s| format!("/{s}")))),
         ToolKind::Other { .. } => ("", Arg::Raw(mcp(&call.name).unwrap_or_else(|| call.name.clone()))),
@@ -282,6 +388,17 @@ fn run_detail(call: &ToolCall, failed: bool, open: bool, toggled: Option<Instant
     )
 }
 
+/// A review reads as checked only once it came back with screenshots: one no window could draw ends well too.
+fn design_verb(call: &ToolCall) -> Option<&'static str> {
+    let reviewed = || call.status == ToolStatus::Ok && call.output.as_deref().is_some_and(|o| o.contains("\"status\":\"ok\""));
+    Some(match chat::design_tool(&call.name)? {
+        "design_save" => "Save",
+        "design_read" => "Read",
+        _ if reviewed() => "Checked",
+        _ => "Check",
+    })
+}
+
 fn verb(name: &str) -> &'static str {
     match name {
         "TaskStop" | "KillShell" => "Stop",
@@ -353,6 +470,9 @@ fn file_chip(path: &str, failed: bool) -> Div {
 /// An edit's chip opens its diff, a command's row the command whole and what it printed. `settled` says the work around it is over, so a call still running runs in the background.
 pub(crate) fn row(call: &ToolCall, settled: bool, pictures: Option<&Opener>, tools: &Entity<Tools>, cx: &App) -> Div {
     let local = pictures.filter(|o| o.files.local());
+    if let Some(save) = chat::design_save(call) {
+        return design_card(call, &save, local, cx);
+    }
     let page = chat::preview(call).zip(local);
     let edits = matches!(call.kind, ToolKind::Edit { .. });
     let card = page.clone().filter(|_| !edits).map(|(page, opener)| {
@@ -494,8 +614,9 @@ pub(crate) fn row(call: &ToolCall, settled: bool, pictures: Option<&Opener>, too
 
 #[cfg(test)]
 mod tests {
-    use super::{Arg, LINE, badge, line, run, viewed_image};
-    use chat::{ToolCall, ToolKind, ToolStatus};
+    use super::{Arg, LINE, badge, design_words, line, run, viewed_image};
+    use crate::design::Saves;
+    use chat::{DesignSave, ToolCall, ToolKind, ToolStatus};
 
     fn call(name: &str, kind: ToolKind) -> ToolCall {
         ToolCall { id: "t".into(), name: name.into(), kind, status: ToolStatus::Ok, output: None, duration_ms: None, at: 0 }
@@ -542,6 +663,38 @@ mod tests {
         for (c, verb, arg) in cases {
             assert_eq!(line(&c), (verb, arg), "{}", c.name);
         }
+    }
+
+    fn design(tool: &str, title: &str, status: ToolStatus, output: &str) -> ToolCall {
+        ToolCall { status, output: Some(output.into()), ..call(&format!("mcp__zoes__{tool}"), other(title)) }
+    }
+
+    #[test]
+    fn a_call_on_a_design_reads_by_the_designs_title() {
+        let read = |c: &ToolCall| line(c);
+        assert_eq!(read(&design("design_read", "Notes", ToolStatus::Ok, "")), ("Read", Arg::Text("Notes".into())));
+        assert_eq!(read(&design("design_read", "", ToolStatus::Running, "")), ("Read", Arg::Text("the design".into())));
+        assert_eq!(read(&design("design_review", "Notes", ToolStatus::Ok, r#"{"status":"ok"}"#)), ("Checked", Arg::Text("Notes".into())));
+        assert_eq!(read(&design("design_review", "Notes", ToolStatus::Ok, r#"{"status":"unavailable"}"#)), ("Check", Arg::Text("Notes".into())));
+        assert_eq!(read(&design("design_save", "Notes", ToolStatus::Failed, "too large")), ("Save", Arg::Text("Notes".into())));
+    }
+
+    #[test]
+    fn a_saved_designs_card_opens_it_while_the_library_holds_it() {
+        let c = design("design_save", "Notes", ToolStatus::Ok, "");
+        let saved = DesignSave::Saved("d1".into());
+        let mut saves = Saves::default();
+        let words = |s: &Saves, save: &DesignSave| design_words(&c, save, Some(s), 60_000);
+        assert_eq!(words(&saves, &saved), ("Notes".into(), "Design".into(), None), "a pocketd that keeps no library opens none");
+        saves.offer(true);
+        assert_eq!(words(&saves, &DesignSave::Saving), ("Notes".into(), "Saving design…".into(), None));
+        assert_eq!(words(&saves, &DesignSave::Failed("too large".into())), ("Notes".into(), "Couldn't save".into(), None));
+        assert_eq!(words(&saves, &saved), ("Notes".into(), "Design".into(), Some("d1".into())));
+        let d1 = serde_json::from_value(serde_json::json!({"id": "d1", "projectId": "p1", "title": "Release notes", "contentRev": 2})).unwrap();
+        saves.list(&[d1], &[("p1".to_string(), "zoes".to_string())].into());
+        assert_eq!(words(&saves, &saved), ("Release notes".into(), "Design · zoes".into(), Some("d1".into())), "under the name it has now");
+        saves.list(&[], &Default::default());
+        assert_eq!(words(&saves, &saved), ("Notes".into(), "No longer in Designs".into(), None));
     }
 
     fn bash(command: &str, output: Option<&str>) -> ToolCall {

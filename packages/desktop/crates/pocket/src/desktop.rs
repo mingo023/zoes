@@ -778,7 +778,7 @@ impl Desktop {
             if replaced.await {
                 this.update(cx, |d, cx| {
                     if !d.relaunch(cx) {
-                        let unsaved = d.preview.read(cx).drafts.len();
+                        let unsaved = d.unsaved(cx);
                         d.ask(Confirm::Relaunch(unsaved), cx);
                         cx.notify();
                     }
@@ -793,7 +793,7 @@ impl Desktop {
 
     /// Unsaved edits live only in memory, so a relaunch waits for them as quitting does.
     fn relaunch(&mut self, cx: &mut Context<Self>) -> bool {
-        let clean = self.preview.read(cx).drafts.is_empty();
+        let clean = self.unsaved(cx) == 0;
         if clean {
             cx.restart();
         }

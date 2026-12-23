@@ -275,6 +275,12 @@ impl DesignSurface {
         }
     }
 
+    /// Picks `selector`'s element again in a new page, which answers as for a click on it, or with
+    /// [`Event::PickEnded`] when it isn't one element there. Wait for [`Event::Ready`] first.
+    pub fn select(&self, selector: &str) {
+        self.run(&pointer::select(selector));
+    }
+
     pub fn deselect(&self) {
         self.run(pointer::DESELECT);
     }

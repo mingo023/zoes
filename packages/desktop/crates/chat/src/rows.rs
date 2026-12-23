@@ -292,9 +292,10 @@ pub fn is_work(b: &Block) -> bool {
 }
 
 /// A page the agent rendered, or an HTML file it wrote, which the user will want to open; one still being made, or that
-/// failed, is a step like any other. An edit to a page stays a step, as a reply may edit one many times.
+/// failed, is a step like any other. An edit to a page stays a step, as a reply may edit one many times. A design it
+/// saves stands apart from the start, as its card shows the save under way.
 fn shown_page(c: &ToolCall) -> bool {
-    matches!(&c.kind, ToolKind::Page { .. } | ToolKind::Write { .. }) && crate::preview(c).is_some()
+    crate::design_save(c).is_some() || matches!(&c.kind, ToolKind::Page { .. } | ToolKind::Write { .. }) && crate::preview(c).is_some()
 }
 
 fn work_end(turn: &Turn) -> usize {
@@ -529,6 +530,9 @@ pub fn phase_title(blocks: &[Block], live: bool) -> String {
         1 => parts.push(if live { "Executing a command" } else { "Ran a command" }.to_string()),
         n => parts.push(format!("{} {n} commands", if live { "Executing" } else { "Ran" })),
     }
+    if calls().any(|c| crate::design_tool(&c.name).is_some()) {
+        parts.push(if live { "Working on a design" } else { "Worked on a design" }.to_string());
+    }
     if parts.is_empty() && blocks.iter().all(|b| matches!(b, Block::Thinking(_))) {
         return if live { "Thinking" } else { "Thought" }.to_string();
     }
@@ -741,6 +745,18 @@ mod tests {
     }
 
     #[test]
+    fn a_designs_first_save_stands_apart_from_the_work_while_a_change_to_it_that_failed_stays_a_step() {
+        let save = |input: &str, status| match call(ToolKind::Other { input: input.into(), description: "Notes".into() }, status) {
+            Block::Tool(c) => Block::Tool(ToolCall { name: "mcp__zoes__design_save".into(), output: Some(r#"{"designId":"d1"}"#.into()), ..c }),
+            other => other,
+        };
+        for status in [ToolStatus::Ok, ToolStatus::Running, ToolStatus::Failed] {
+            assert_eq!(rows(&one(vec![shell(), save("{}", status)]), 0, false)[3], Row::Page { turn: 0, block: 1 });
+        }
+        assert_eq!(rows(&one(vec![shell(), save(r#"{"expectedDesignId":"d1"}"#, ToolStatus::Failed)]), 0, false)[2], Row::Phase { turn: 0, blocks: 0..2 });
+    }
+
+    #[test]
     fn an_html_file_written_stands_apart_like_a_page_but_an_edit_to_one_stays_a_step() {
         let write = |path: &str| call(ToolKind::Write { path: path.into(), diff: None }, ToolStatus::Ok);
         let t = one(vec![shell(), write("/r/site.html"), shell()]);
@@ -802,6 +818,18 @@ mod tests {
         assert_eq!(phase_title(&[sub(ToolStatus::Running)], false), "Using a subagent", "it runs on in the background");
         assert_eq!(phase_title(&[sub(ToolStatus::Ok), shell()], true), "Used a subagent · Executing a command");
         assert_eq!(phase_title(&[sub(ToolStatus::Ok), sub(ToolStatus::Failed)], false), "Used 2 subagents");
+    }
+
+    #[test]
+    fn a_phase_that_called_on_a_design_says_it_worked_on_one() {
+        let design = |tool: &str| {
+            let kind = ToolKind::Other { input: "{}".into(), description: "Release notes".into() };
+            Block::Tool(ToolCall { id: "d".into(), name: format!("mcp__zoes__{tool}"), kind, status: ToolStatus::Ok, output: None, duration_ms: None, at: 0 })
+        };
+        let blocks = [think(), design("design_review"), design("design_read")];
+        assert_eq!(phase_title(&blocks, false), "Worked on a design");
+        assert_eq!(phase_title(&blocks, true), "Working on a design");
+        assert_eq!(phase_title(&[shell(), design("design_read")], false), "Ran a command · Worked on a design");
     }
 
     #[test]

@@ -4,7 +4,7 @@ use super::images::{self, Opener};
 use super::mention::{hidden, paint_icons, tint};
 use super::selectable::selectable;
 use crate::add_to_chat::{Body, Part, parts};
-use crate::composer::element_card::element_card;
+use crate::composer::element_card::ElementCard;
 use crate::composer::elements::heading_parts;
 use crate::composer::file_card::{file_card, sent_image};
 use crate::composer::rich::highlight;
@@ -354,7 +354,7 @@ pub(super) fn bubble(
         let card = |(i, path): (usize, &str)| file_card(SharedString::from(format!("{id}-file-{i}")), Path::new(path));
         let element = |(i, heading): (usize, &str)| {
             let (number, host, title) = heading_parts(heading);
-            element_card(SharedString::from(format!("{id}-element-{i}")), number, host, title, None)
+            ElementCard::sent(SharedString::from(format!("{id}-element-{i}")), number, host, title, sent_pick(&prompt, heading))
         };
         div()
             .max_w(px(width * WIDTH))
@@ -450,9 +450,21 @@ pub(super) fn bubble(
     div().w_full().flex().flex_col().items_end().gap(px(6.)).when(pending, |d| d.opacity(0.65)).children(attached).when(!parts.is_empty(), |d| d.child(bubble))
 }
 
+/// The element `prompt` sent under `heading`, as far as its chip needs it: its page, its tag and its words.
+fn sent_pick(prompt: &str, heading: &str) -> Option<web::Element> {
+    let head = format!("## {heading}\nURL: ");
+    let section = &prompt[prompt.rfind(&head)? + head.len()..];
+    let url = section.lines().next()?;
+    let title = heading_parts(heading).2;
+    let html = section.split_once("```html\n").map_or("", |(_, html)| html);
+    let tag = |html: &str| Some(html.strip_prefix('<')?.chars().take_while(char::is_ascii_alphanumeric).collect::<String>()).filter(|t| !t.is_empty());
+    let name = tag(html).or_else(|| tag(title)).unwrap_or_default();
+    Some(web::Element { url: url.into(), name, text: title.into(), selector: String::new(), html: String::new(), width: 0, height: 0 })
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{finds_in, needs_collapse, pill_bounds, shown, shown_text, tween};
+    use super::{finds_in, needs_collapse, pill_bounds, sent_pick, shown, shown_text, tween};
     use gpui_kit::{point, px};
     use std::time::Duration;
 
@@ -460,6 +472,28 @@ mod tests {
     fn a_prompt_over_five_wrapped_lines_collapses() {
         assert!(!needs_collapse(5));
         assert!(needs_collapse(6));
+    }
+
+    #[test]
+    fn a_sent_design_element_is_read_back_with_the_tag_its_html_opens_with() {
+        let e = |url: &str, name: &str, text: &str, html: &str| web::Element {
+            url: url.into(),
+            selector: "#hero > :nth-child(1)".into(),
+            name: name.into(),
+            text: text.into(),
+            html: html.into(),
+            width: 1,
+            height: 1,
+        };
+        let design = crate::design::chip::url("local", "d1", 3);
+        let sent = [e(&design, "h1", "Kyoto", "<h1 class=\"big\">Kyoto</h1>"), e(&design, "img", "<img>", ""), e("https://a.dev/", "a", "Docs", "<a>Docs</a>")];
+        let prompt = format!("Bigger\n\n{}", crate::composer::elements::block(&sent));
+        let back: Vec<_> =
+            crate::composer::split_attachments(&prompt).elements.iter().map(|h| sent_pick(&prompt, h).map(|e| (e.url, e.name, e.text))).collect();
+        assert_eq!(back[0], Some((design.clone(), "h1".into(), "Kyoto".into())));
+        assert_eq!(back[1], Some((design, "img".into(), "<img>".into())), "a pick without words or HTML still says its tag");
+        assert_eq!(back[2], Some(("https://a.dev/".into(), "a".into(), "Docs".into())));
+        assert_eq!(sent_pick("Bigger", "1 Design › Kyoto"), None);
     }
 
     #[test]

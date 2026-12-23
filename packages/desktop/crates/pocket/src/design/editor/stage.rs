@@ -40,10 +40,13 @@ impl Render for Editor {
         if let Some(action) = self.pending_action.take() {
             self.choose(action, window, cx);
         }
+        if std::mem::take(&mut self.refill) {
+            self.fill(window, cx);
+        }
         if self.viewing_source {
             self.sync_source(window, cx);
         }
-        let stage = if self.viewing_source { self.source_view() } else { self.stage(window, cx) };
+        let stage = if self.viewing_source { self.source_view(cx) } else { self.stage(window, cx) };
         let root = div().flex_1().min_h_0().min_w_0().flex().flex_col().bg(CANVAS).track_focus(&self.focus).on_key_down(cx.listener(
             |this, e: &KeyDownEvent, window, cx| {
                 let cmd = e.keystroke.modifiers.platform;
@@ -51,7 +54,7 @@ impl Render for Editor {
                     ("z", true, false) if this.focus.is_focused(window) => this.undo(cx),
                     ("z", true, true) if this.focus.is_focused(window) => this.redo(cx),
                     ("escape", false, _) if this.zoom_menu => this.close_zoom_menu(cx),
-                    ("escape", false, _) if this.selected.is_some() => this.dismiss_pick(cx),
+                    ("escape", false, _) if this.shown_pick().is_some() => this.dismiss_pick(cx),
                     _ if this.canvas_key(e, window, cx) => {}
                     _ => return,
                 }
@@ -73,13 +76,22 @@ impl Render for Editor {
 }
 
 impl Editor {
-    fn source_view(&self) -> Div {
+    fn source_view(&self, cx: &mut Context<Self>) -> Div {
         // The source view brings its own 8 px above the first line, and its line numbers stand in the left margin.
         div()
             .flex_1()
             .min_h_0()
             .pr(px(24.))
             .pt(px(16.))
+            // The pane takes the keys on a press anywhere else in it.
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _, window, cx| {
+                    this.release_keys();
+                    this.source.update(cx, |s, cx| s.focus(window, cx));
+                    cx.stop_propagation();
+                }),
+            )
             .child(SourceView::new(&self.source).appearance(false).readonly(true).size_full().font_family(code_font()).text_size(px(13.)).line_height(px(20.8)))
     }
 
@@ -93,7 +105,7 @@ impl Editor {
     fn stage(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         self.show_page(cx);
         let now = Instant::now();
-        let picked = self.selected.as_ref().map(|s| s.pick.bounds);
+        let picked = self.shown_pick().map(|s| s.pick.bounds);
         if self.canvas.keep_clear(now, cx.reduce_motion(), self.bar_room() * window.zoom(), picked) {
             cx.defer_in(window, |e, window, cx| e.ensure_shot(window, cx));
         }

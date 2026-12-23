@@ -1,6 +1,9 @@
 //! A picked design element as the composer's chip and the agent's prompt carry it: the same `web::Element`, with an
 //! address that names the host, design and revision it was picked in.
 
+use agents::design::patch::{self, Target};
+use std::collections::HashMap;
+
 const SCHEME: &str = "zoes-design://";
 
 /// What a chip's heading calls the page: the place `web::host` reads out of the address.
@@ -34,6 +37,88 @@ pub(crate) fn element(pick: &web::design::Pick, context: String) -> web::Element
         width: pick.bounds.width.round() as u32,
         height: pick.bounds.height.round() as u32,
     }
+}
+
+/// How a chip's element is found in another revision: its selector and its tag.
+pub(crate) type Address = (String, String);
+
+/// What another revision says of an element it still has.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Found {
+    html: String,
+    text: Option<String>,
+}
+
+/// Most characters of an element's text a chip carries, as the page's own picker cuts it.
+const SAMPLE: usize = 40;
+
+fn sample(text: &str) -> String {
+    let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    match line.char_indices().nth(SAMPLE) {
+        Some((cut, _)) => format!("{}…", &line[..cut]),
+        None => line,
+    }
+}
+
+fn of(e: &web::Element, host: &str, design: &str) -> Option<i64> {
+    parse(&e.url).filter(|(h, d, _)| h == host && d == design).map(|(_, _, rev)| rev)
+}
+
+/// The elements of `design`'s chips that were picked before revision `rev`.
+pub(crate) fn behind(elements: &[web::Element], (host, design): (&str, &str), rev: i64) -> Vec<Address> {
+    elements.iter().filter(|e| of(e, host, design).is_some_and(|r| r < rev)).map(|e| (e.selector.clone(), e.name.clone())).collect()
+}
+
+/// Which of `wanted` are still one element each in `html`.
+pub(crate) fn find(html: &[u8], wanted: &[Address]) -> HashMap<Address, Found> {
+    let Ok(html) = std::str::from_utf8(html) else { return HashMap::new() };
+    let look = |(selector, tag): &Address| {
+        // Its text may have changed: it is the same element while its selector names it.
+        let target = Target { selector, tag, text: "" };
+        let text = patch::inspect(html, &target).ok()?.text.ok().map(|t| sample(&t)).filter(|t| !t.is_empty());
+        Some(Found { html: patch::context(html, &target, super::edit::CONTEXT_CHARS)?, text })
+    };
+    wanted.iter().filter_map(|a| Some((a.clone(), look(a)?))).collect()
+}
+
+/// Moves `design`'s chips to revision `rev`, whose document was asked for `wanted` and has `found`. Returns the kinds of
+/// the elements it no longer has, whose chips are gone.
+pub(crate) fn moved(
+    elements: &mut Vec<web::Element>,
+    (host, design): (&str, &str),
+    rev: i64,
+    wanted: &[Address],
+    found: &HashMap<Address, Found>,
+) -> Vec<&'static str> {
+    let mut gone = Vec::new();
+    elements.retain_mut(|e| {
+        let address = (e.selector.clone(), e.name.clone());
+        if of(e, host, design).is_none_or(|r| r >= rev) || !wanted.contains(&address) {
+            return true;
+        }
+        let Some(now) = found.get(&address) else {
+            gone.push(super::edit::kind(&e.name));
+            return false;
+        };
+        (e.url, e.html) = (url(host, design, rev), now.html.clone());
+        if let Some(text) = &now.text {
+            e.text.clone_from(text);
+        }
+        true
+    });
+    gone
+}
+
+/// The user let go of `selector`'s pick: its chip goes with it, unless the prompt beside it is already being written.
+pub(crate) fn let_go(elements: &mut Vec<web::Element>, prompt: &str, (host, design): (&str, &str), selector: &str) {
+    if prompt.trim().is_empty() {
+        elements.retain(|e| of(e, host, design).is_none() || e.selector != selector);
+    }
+}
+
+/// Whether an element picked in revision `rev` can be asked about: a chip names the page the agent would read.
+pub(crate) fn may_ask(rev: i64, heard: i64, conflicted: bool) -> bool {
+    !conflicted && rev >= heard
 }
 
 /// Drops from `elements` the chips picked in a revision before the `latest` of their host and design: their selectors name a document that is gone.
@@ -111,6 +196,60 @@ mod tests {
         for other in ["https://a.dev/", "zoes-design://Other/h/d@1", "zoes-design://Design/h", "zoes-design://Design/h/d@x", ""] {
             assert_eq!(parse(other), None, "{other}");
         }
+    }
+
+    fn chip(selector: &str, tag: &str, rev: i64) -> web::Element {
+        web::Element { selector: selector.into(), name: tag.into(), text: "Old".into(), html: "<old>".into(), ..at("d1", rev) }
+    }
+
+    const NEXT: &str = "<!doctype html><body><h1 id=\"t\">Kyoto by night</h1><p>One</p><p>Two</p></body>";
+    const D1: (&str, &str) = ("h1", "d1");
+
+    fn move_to(chips: &mut Vec<web::Element>, rev: i64) -> Vec<&'static str> {
+        let wanted = behind(chips, D1, rev);
+        moved(chips, D1, rev, &wanted, &find(NEXT.as_bytes(), &wanted))
+    }
+
+    #[test]
+    fn a_chip_moves_to_the_new_revision_with_what_its_element_is_there() {
+        let mut chips = vec![chip("#t", "h1", 7)];
+        assert!(move_to(&mut chips, 8).is_empty());
+        assert_eq!(parse(&chips[0].url).unwrap().2, 8);
+        assert_eq!((chips[0].text.as_str(), chips[0].html.as_str()), ("Kyoto by night", "<h1 id=\"t\">Kyoto by night</h1>"));
+    }
+
+    #[test]
+    fn a_chip_whose_element_is_gone_or_no_longer_the_only_one_leaves_and_is_named() {
+        let mut chips = vec![chip("#gone", "h1", 7), chip("p", "p", 7), chip("#t", "h1", 7)];
+        assert_eq!(move_to(&mut chips, 8), ["Headline", "Paragraph"]);
+        assert_eq!(chips.len(), 1);
+    }
+
+    #[test]
+    fn chips_of_another_design_of_this_revision_or_added_since_are_left_alone() {
+        let mut chips = vec![at("d2", 1), chip("#gone", "h1", 8)];
+        let before = chips.clone();
+        assert!(move_to(&mut chips, 8).is_empty());
+        assert_eq!(chips, before);
+        let mut late = vec![chip("#late", "h1", 7)];
+        assert!(moved(&mut late, D1, 8, &[], &HashMap::new()).is_empty() && late.len() == 1, "it was not looked for");
+    }
+
+    #[test]
+    fn letting_go_of_a_pick_takes_its_chip_only_while_nothing_is_written() {
+        let picked = || vec![chip("#t", "h1", 7), chip("p", "p", 7), at("d2", 1)];
+        let mut empty = picked();
+        let_go(&mut empty, " \n", D1, "#t");
+        assert_eq!(empty, picked()[1..]);
+        let mut writing = picked();
+        let_go(&mut writing, "make it bigger", D1, "#t");
+        assert_eq!(writing, picked());
+    }
+
+    #[test]
+    fn a_pick_can_be_asked_about_only_in_the_newest_revision_and_out_of_a_conflict() {
+        assert!(may_ask(8, 8, false));
+        assert!(!may_ask(7, 8, false) && !may_ask(8, 8, true));
     }
 
     #[test]

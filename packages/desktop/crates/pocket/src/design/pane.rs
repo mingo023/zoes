@@ -1,21 +1,28 @@
 //! Designs open as tabs beside the chat: the desktop's side of them, which owns the connection to pocketd and the composers.
 
+pub(crate) mod seating;
+
 use super::editor::{Editor, EditorEvent};
 use super::thumbs::{self, Key};
 use crate::desktop::Desktop;
 use crate::desktop::chrome::Screen;
+use agents::design::editing::Doc;
 use agents::design::{Design as Record, Pending};
 use gpui_kit::*;
+use seating::{Chat, Home, Seat, can_bind, elsewhere};
 use workspace::tree::{Axis, Divider, Edge, Node, PaneId, Tree};
 use workspace::{Place, Tab, Workspace};
 
 pub(crate) type Slot = (String, String);
 
-const PICK_OUTDATED: &str = "The element wasn't added: the design changed first. Pick it again.";
-
 /// The host a design belongs to, as its tab and cache keys name it.
 pub(super) fn host_of(record: &Record) -> String {
     if record.origin_host_id.is_empty() { "local".into() } else { record.origin_host_id.clone() }
+}
+
+/// Whether agent `id` runs on this machine, whose pocketd holds the library.
+fn here(id: &str) -> bool {
+    hosts::session::untag(id).0.is_none()
 }
 
 fn design_slots(tabs: impl Iterator<Item = Tab>) -> Vec<Slot> {
@@ -45,6 +52,22 @@ fn unheld(panes: impl Iterator<Item = (Slot, bool)>, held: &[Slot]) -> (Vec<Slot
 /// The pane that fills the window when the chat button is pressed: the chat, if the design does now, else the design.
 fn chat_toggle(zoomed: Option<PaneId>, design: PaneId, chat: PaneId) -> PaneId {
     if zoomed == Some(design) { chat } else { design }
+}
+
+/// Opens design `id` of `host` in front: in the pane that has designs, else in an empty one, else right of the chat, the
+/// panels being `across` wide.
+fn open_in_front(w: &mut Workspace, host: &str, id: &str, across: f32) -> Option<PaneId> {
+    let designs = w.tree.nearest(w.tree.focused, |p| p.tabs.iter().any(|t| matches!(t, Tab::Design { .. })));
+    let chat = w.term_pane();
+    let empty = w.tree.pane(chat).is_some_and(|p| p.tabs.is_empty()).then_some(chat);
+    let alone = w.tree.panes().len() == 1;
+    w.open_design(host, id, designs.or(empty).map_or(Place::Split(chat, Edge::Right), |p| Place::Pane(Some(p))));
+    if alone && w.tree.panes().len() == 2 {
+        seat_beside_chat(&mut w.tree, across);
+    }
+    let (pane, _) = w.design_tab(host, id)?;
+    w.tree.focus(pane);
+    Some(pane)
 }
 
 const CHAT_SHARE: f32 = 0.36;
@@ -151,6 +174,7 @@ impl Desktop {
                 None => self.adopt_design(&slot, &record, bytes.clone(), window, cx),
             }
         }
+        self.move_chips(&slot, record.content_rev, bytes.clone().into(), cx);
         let key = Key::new(&slot.0, &slot.1, record.content_rev);
         if design.update(cx, |d, _| d.thumbs.arrived(&key)) {
             self.picture(key, bytes, window, cx);
@@ -173,28 +197,32 @@ impl Desktop {
     }
 
     fn show_design_tab(&mut self, slot: &Slot, window: &mut Window, cx: &mut Context<Self>) {
+        match self.design_seat(slot, cx) {
+            Seat::Chat(agent) => self.focus_agent(&agent, window, cx),
+            Seat::Project => {
+                if let Some(project) = self.design_project(slot, cx) {
+                    self.select_project(project, cx);
+                }
+            }
+            Seat::Current | Seat::Alone(_) => {}
+        }
+        if self.place(cx).is_none()
+            && let Some(project) = self.projects(cx).into_iter().next()
+        {
+            self.select_project(project, cx);
+        }
         let Some(tree) = self.place(cx) else {
             return self.browsers.design.update(cx, |d, cx| d.said("Open a project first: a design opens beside its chat.", cx));
         };
         if self.screen != Screen::Sessions {
             self.go_to_screen(Screen::Sessions, window, cx);
         }
-        let (host, id) = slot.clone();
+        self.new_form.update(cx, |f, cx| f.set_shown(false, cx));
         let across = self.panels.read(cx).bounds.w;
-        let opened = self.workspace(&tree, cx, |w| {
-            let at = w.term_pane();
-            let alone = w.tree.panes().len() == 1;
-            w.open_design(&host, &id, Place::Split(at, Edge::Right));
-            if alone && w.tree.panes().len() == 2 {
-                seat_beside_chat(&mut w.tree, across);
-            }
-            let (pane, _) = w.design_tab(&host, &id)?;
-            w.tree.focus(pane);
-            Some(pane)
-        });
+        let opened = self.workspace(&tree, cx, |w| open_in_front(w, &slot.0, &slot.1, across));
         self.fit_design(slot, cx);
         if opened.is_some() {
-            if let Some(agent) = self.design_chat(cx) {
+            if let Some(agent) = self.design_chat(slot, cx) {
                 self.design_bind_beside(slot, &agent, cx);
             }
             let focus = self.browsers.design.read(cx).editors.get(slot).map(|e| e.read(cx).focus.clone());
@@ -204,6 +232,63 @@ impl Desktop {
             self.save_soon(cx);
         }
         cx.notify();
+    }
+
+    fn design_project_id(&self, slot: &Slot, cx: &App) -> Option<String> {
+        match self.agents.design.design(&slot.1) {
+            Some(record) => record.project_id.clone(),
+            None => self.browsers.design.read(cx).editors.get(slot)?.read(cx).project_id.clone(),
+        }
+    }
+
+    /// The folder of the design's project, while Zoes has it.
+    fn design_project(&self, slot: &Slot, cx: &App) -> Option<String> {
+        self.store.project_with_id(None, &self.design_project_id(slot, cx)?).map(str::to_string)
+    }
+
+    /// What the design belongs to, its project named by its folder here.
+    pub(super) fn design_home<'a>(&self, slot: &Slot, project: Option<&'a str>, cx: &App) -> Home<'a> {
+        Home { project, elsewhere: elsewhere(&slot.0, self.browsers.design.read(cx).agent.this_mac.as_deref()) }
+    }
+
+    /// The chats of project folder `project` that pocketd would let use its designs.
+    fn design_chats(&self, project: &str, cx: &App) -> Vec<(String, i64)> {
+        self.cards(project, cx).into_iter().filter(|c| c.kind == crate::status::Kind::Agent && !c.child && c.bot.is_empty()).map(|c| (c.id, c.at)).collect()
+    }
+
+    fn design_seat(&self, slot: &Slot, cx: &App) -> Seat {
+        let project = self.design_project(slot, cx);
+        let home = self.design_home(slot, project.as_deref(), cx);
+        let current = self.design_target(cx);
+        let current = current.as_deref().map(|id| Chat { id, project: self.project.as_deref(), here: here(id), updated_at: 0 });
+        let chats = project.as_deref().map(|p| self.design_chats(p, cx)).unwrap_or_default();
+        let chats = chats.iter().map(|(id, at)| Chat { id, project: project.as_deref(), here: here(id), updated_at: *at });
+        seating::seat(home, current, chats)
+    }
+
+    /// The chat beside `slot`'s design, when pocketd lets it use the design: the one a pick goes to.
+    pub(crate) fn design_chat(&self, slot: &Slot, cx: &App) -> Option<String> {
+        let chat = self.design_target(cx)?;
+        let project = self.design_project(slot, cx);
+        can_bind(self.design_home(slot, project.as_deref(), cx), &Chat { id: &chat, project: self.project.as_deref(), here: here(&chat), updated_at: 0 })
+            .then_some(chat)
+    }
+
+    /// Why no chat beside `slot`'s design can use it; none while one of its project waits elsewhere.
+    pub(super) fn design_unbound(&self, slot: &Slot, cx: &App) -> Option<seating::Unbound> {
+        let project = self.design_project(slot, cx);
+        let others = || project.as_deref().is_some_and(|p| self.design_chats(p, cx).iter().any(|(id, _)| here(id)));
+        seating::unbound(self.design_home(slot, project.as_deref(), cx), others)
+    }
+
+    /// Whether pocketd would still let `chat` use design `id`, for a bind that goes out later than it was wanted.
+    pub(super) fn design_may_bind(&self, id: &str, chat: &str, cx: &App) -> bool {
+        let Some(slot) = self.browsers.design.read(cx).editor_of(id) else { return false };
+        let (Some(agent), project) = (self.agents.get(chat), self.design_project(&slot, cx)) else { return false };
+        let projects = self.projects(cx);
+        let cwd = self.terminals.read(cx).sessions.get(&agent.terminal_id).map_or(agent.cwd.as_str(), |s| s.info.cwd.as_str()).to_string();
+        let of = self.agent_project(agent, &cwd, &projects).map(String::as_str);
+        can_bind(self.design_home(&slot, project.as_deref(), cx), &Chat { id: chat, project: of, here: here(chat), updated_at: 0 })
     }
 
     pub(crate) fn focus_design(&mut self, host: &str, id: &str, window: &mut Window, cx: &mut Context<Self>) {
@@ -268,14 +353,23 @@ impl Desktop {
                     d.thumbs.forget(&slot.0, &slot.1);
                     cx.notify();
                 });
-                self.retire_chips(slot, *rev, cx);
+                if let Some(doc) = design.read(cx).editors.get(slot).map(|e| e.read(cx).doc().clone()) {
+                    self.move_chips(slot, *rev, doc, cx);
+                }
             }
+            EditorEvent::Unpicked(selector) => self.let_go_of_pick(slot, selector, cx),
             EditorEvent::Library => self.resume_design(window, cx),
             EditorEvent::Project => {
                 let project = self.agents.design.design(&slot.1).and_then(|d| d.project_id.clone());
                 self.open_design(project.map(|p| vec![p]), window, cx);
             }
             EditorEvent::Chat => self.toggle_design_chat(slot, cx),
+            EditorEvent::StartChat => {
+                if let Some(project) = self.design_project(slot, cx) {
+                    self.new_session(None, false, window, cx);
+                    self.pick_repo(project, window, cx);
+                }
+            }
         }
         cx.notify();
     }
@@ -285,10 +379,8 @@ impl Desktop {
         if self.agents.observe_only() {
             return;
         }
-        let choices = self.chat_choices(cx);
-        let target = self.chat_target(&choices, cx);
         let editor = self.browsers.design.read(cx).editors.get(slot).cloned();
-        let Some(agent) = target.filter(|t| self.agents.get(t).is_some()) else {
+        let Some(agent) = self.design_chat(slot, cx) else {
             if let Some(editor) = editor {
                 editor.update(cx, |e, cx| {
                     e.notice = Some("No chat here to send the element to. You can still edit it.".into());
@@ -302,12 +394,73 @@ impl Desktop {
         self.give_picks(&agent, now.into_iter().collect(), cx);
     }
 
-    /// A revision landed: chips picked in older ones of this design name a document that is gone, whether or not its pane is open.
-    fn retire_chips(&mut self, slot: &Slot, rev: i64, cx: &mut Context<Self>) {
-        let latest = |host: &str, design: &str| (host == slot.0 && design == slot.1).then_some(rev);
-        let dropped = self.browsers.design.update(cx, |d, _| d.agent.binds.retire(latest));
-        self.chats.composer.update(cx, |c, cx| c.edit_drafts(cx, |d| super::chip::retire(&mut d.elements, latest)));
-        self.picks_dropped(&dropped, PICK_OUTDATED, cx);
+    /// The chips of `slot`'s design picked before revision `rev`, in any composer or waiting for one.
+    fn chips_behind(&mut self, slot: &Slot, rev: i64, cx: &mut Context<Self>) -> Vec<super::chip::Address> {
+        let of = (slot.0.as_str(), slot.1.as_str());
+        let mut behind = Vec::new();
+        self.browsers.design.update(cx, |d, _| d.agent.binds.edit_held(&slot.1, |_, e| behind.extend(super::chip::behind(e, of, rev))));
+        self.chats.composer.update(cx, |c, cx| c.edit_drafts(cx, |d| behind.extend(super::chip::behind(&d.elements, of, rev))));
+        behind
+    }
+
+    /// Revision `rev` of the design is `doc`: the chips of older ones move to it, and those it has no element for leave.
+    fn move_chips(&mut self, slot: &Slot, rev: i64, doc: Doc, cx: &mut Context<Self>) {
+        let wanted = self.chips_behind(slot, rev, cx);
+        if wanted.is_empty() {
+            return;
+        }
+        let slot = slot.clone();
+        cx.spawn(async move |this, cx| {
+            let (found, wanted) = cx.background_spawn(async move { (super::chip::find(&doc, &wanted), wanted) }).await;
+            this.update(cx, |this, cx| {
+                let of = (slot.0.as_str(), slot.1.as_str());
+                let mut gone = Vec::new();
+                let mut go = |elements: &mut Vec<web::Element>| gone.extend(super::chip::moved(elements, of, rev, &wanted, &found));
+                this.browsers.design.update(cx, |d, _| d.agent.binds.edit_held(&slot.1, |_, e| go(e)));
+                this.chats.composer.update(cx, |c, cx| c.edit_drafts(cx, |d| go(&mut d.elements)));
+                if let Some(kind) = gone.first() {
+                    this.say_gone(&slot, &format!("That {} is no longer in the design, so it left the chat.", kind.to_lowercase()), cx);
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    fn say_gone(&mut self, slot: &Slot, says: &str, cx: &mut Context<Self>) {
+        match self.browsers.design.read(cx).editors.get(slot).cloned() {
+            Some(editor) => editor.update(cx, |e, cx| {
+                e.gone = Some(says.into());
+                cx.notify();
+            }),
+            None => self.browsers.design.update(cx, |d, cx| d.said(says, cx)),
+        }
+    }
+
+    /// Reads the design's revision `rev` for the chips picked before it, unless its pane has it coming.
+    fn read_for_chips(&mut self, slot: &Slot, rev: i64, cx: &mut Context<Self>) {
+        let coming = self.browsers.design.read(cx).editors.get(slot).is_some_and(|e| e.read(cx).settling());
+        if !coming
+            && !self.chips_behind(slot, rev, cx).is_empty()
+            && let Some(ask) = self.agents.design.get(&slot.1)
+        {
+            self.outbox.local.design(&ask);
+        }
+    }
+
+    fn let_go_of_pick(&mut self, slot: &Slot, selector: &str, cx: &mut Context<Self>) {
+        let Some(chat) = self.design_chat(slot, cx) else { return };
+        let of = (slot.0.as_str(), slot.1.as_str());
+        let prompt = self.chats.composer.read(cx).draft_of(&chat, cx).0;
+        self.browsers.design.update(cx, |d, _| {
+            d.agent.binds.edit_held(&slot.1, |c, e| {
+                if c == chat {
+                    super::chip::let_go(e, &prompt, of, selector);
+                }
+            })
+        });
+        self.chat_draft_edit(&chat, cx, |d| super::chip::let_go(&mut d.elements, &prompt, of, selector));
+        cx.notify();
     }
 
     fn toggle_design_focus(&mut self, slot: &Slot, cx: &mut Context<Self>) {
@@ -488,12 +641,16 @@ impl Desktop {
         let Some(editor) = self.browsers.design.read(cx).editor_of(design_id).and_then(|s| self.browsers.design.read(cx).editors.get(&s).cloned()) else {
             return;
         };
+        let conflicted = matches!(outcome, Err((agents::design::Code::Conflict, _)));
         editor.update(cx, |e, cx| match outcome {
             Ok(rev) => e.saved(rev.max(expected_rev + 1), cx),
             Err((agents::design::Code::Conflict, _)) => e.conflicted(cx),
             Err((agents::design::Code::TooLarge, _)) => e.failed("The design would be over 512 KiB.".into(), cx),
             Err((_, why)) => e.failed(why, cx),
         });
+        if conflicted && let Some(slot) = self.browsers.design.read(cx).editor_of(design_id) {
+            self.read_for_chips(&slot, expected_rev + 1, cx);
+        }
     }
 
     /// A save's outcome is unknown: the connection dropped, so the pane reads the design back.
@@ -520,7 +677,7 @@ impl Desktop {
             cx.notify();
         });
         if let Some(slot) = slot {
-            self.retire_chips(&slot, rev, cx);
+            self.read_for_chips(&slot, rev, cx);
         }
     }
 
@@ -533,16 +690,24 @@ impl Desktop {
                 editor.update(cx, |e, cx| e.content_changed(rev, cx));
             }
         }
-        let catalog = &self.agents.design;
-        let latest = |host: &str, design: &str| catalog.design(design).filter(|r| host_of(r) == host).map(|r| r.content_rev);
-        let dropped = self.browsers.design.update(cx, |d, _| d.agent.binds.retire(latest));
-        self.chats.composer.update(cx, |c, cx| c.edit_drafts(cx, |d| super::chip::retire(&mut d.elements, latest)));
-        self.picks_dropped(&dropped, PICK_OUTDATED, cx);
+        let mut chipped: Vec<Slot> = Vec::new();
+        self.chats.composer.update(cx, |c, cx| {
+            c.edit_drafts(cx, |d| chipped.extend(d.elements.iter().filter_map(|e| super::chip::parse(&e.url)).map(|(host, design, _)| (host, design))))
+        });
+        chipped.sort();
+        chipped.dedup();
+        for slot in chipped {
+            if let Some(rev) = self.agents.design.design(&slot.1).map(|d| d.content_rev) {
+                self.read_for_chips(&slot, rev, cx);
+            }
+        }
     }
 
     /// The connection came or went: panes with something unsaved say so, and read back what an unknown save did.
     pub(crate) fn design_link(&mut self, online: bool, cx: &mut Context<Self>) {
-        if !online {
+        if online {
+            self.learn_design_host(cx);
+        } else {
             self.design_agent_down(cx);
         }
         let editors: Vec<_> = self.browsers.design.read(cx).editors.values().cloned().collect();
@@ -576,7 +741,9 @@ impl Desktop {
 
 #[cfg(test)]
 mod tests {
-    use super::{Alone, DESIGN_MIN_W, Held, Slot, chat_toggle, design_slots, front_design, is_narrow, seat, seat_beside_chat, shown_designs, unheld};
+    use super::{
+        Alone, DESIGN_MIN_W, Held, Slot, chat_toggle, design_slots, front_design, is_narrow, open_in_front, seat, seat_beside_chat, shown_designs, unheld,
+    };
     use workspace::Tab;
     use workspace::tree::{Edge, Tree, UNIT};
 
@@ -634,6 +801,24 @@ mod tests {
         for id in ["a", "b"] {
             assert_eq!(front_design(&w, Some(&slot(id))), Some(slot(id)));
         }
+    }
+
+    #[test]
+    fn a_second_design_opens_as_a_tab_in_front_in_the_pane_that_has_the_first() {
+        let mut w = workspace::Workspace::default();
+        w.open_term("chat".into(), workspace::Place::Pane(None));
+        let pane = open_in_front(&mut w, "local", "a", 1500.);
+        assert_eq!((w.tree.panes().len(), shown_designs(&w)), (2, vec![slot("a")]));
+        w.tree.focus(w.term_pane());
+        assert_eq!(open_in_front(&mut w, "local", "b", 1500.), pane);
+        assert_eq!((w.tree.panes().len(), shown_designs(&w), Some(w.tree.focused)), (2, vec![slot("b")], pane));
+    }
+
+    #[test]
+    fn a_design_opened_where_there_is_no_chat_takes_the_empty_pane() {
+        let mut w = workspace::Workspace::default();
+        assert!(open_in_front(&mut w, "local", "a", 1500.).is_some());
+        assert_eq!((w.tree.panes().len(), shown_designs(&w)), (1, vec![slot("a")]));
     }
 
     fn chat_and_design() -> Tree<Tab> {

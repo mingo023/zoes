@@ -11,6 +11,7 @@ mod folders;
 mod grid;
 pub(crate) mod library;
 mod menus;
+mod notice;
 mod open;
 mod page;
 mod pane;
@@ -20,10 +21,11 @@ mod states;
 mod thumbs;
 mod toolbar;
 
-use agents::design::{Design as Record, Folder, Load};
+use agents::design::{Design as Record, Folder, Load, Pending};
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::*;
-use library::{Filters, Picks, Scope, Sort, View};
+use library::{Filters, Named, Picks, Scope, Sort, View};
+use notice::{Move, Notices};
 use std::collections::HashMap;
 
 pub(crate) use saves::{Save, Saves};
@@ -31,6 +33,8 @@ pub(crate) use saves::{Save, Saves};
 /// Something the page asks of the desktop, which holds the catalog and talks to pocketd.
 pub(crate) enum DesignEvent {
     Leave,
+    /// A new session that asks an agent for a design, or a project to hold one when there is none.
+    New,
     Open(String),
     CreateFolder {
         name: String,
@@ -52,6 +56,35 @@ pub(crate) enum DesignEvent {
 }
 
 impl EventEmitter<DesignEvent> for Design {}
+
+/// What the page's primary button does.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Start {
+    Design,
+    /// There is no project on this Mac to keep a design in.
+    Project,
+}
+
+impl Start {
+    pub(super) fn label(self) -> &'static str {
+        match self {
+            Start::Design => "New design",
+            Start::Project => "Add a project",
+        }
+    }
+
+    /// What an empty library says over the button.
+    pub(super) fn invitation(self) -> &'static str {
+        match self {
+            Start::Design => "Ask an agent for a page and it opens here, ready to edit.",
+            Start::Project => "Designs live in a project. Add one to start.",
+        }
+    }
+
+    pub(super) fn of(projects: usize) -> Self {
+        if projects == 0 { Start::Project } else { Start::Design }
+    }
+}
 
 /// A popover or menu over the page, at most one.
 #[derive(Clone, PartialEq)]
@@ -90,18 +123,22 @@ pub(super) enum Dialog {
     },
 }
 
+/// What a drag carries: the card under the pointer. A drop works out the rest from the picks, since it is handed this and not the preview.
 #[derive(Clone)]
 pub(super) struct DragDesigns {
-    pub(super) ids: Vec<String>,
+    pub(super) id: String,
     pub(super) title: String,
+    /// How many designs go along, for the preview.
+    pub(super) count: usize,
 }
 
 impl Render for DragDesigns {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         use theme::*;
-        let label = if self.ids.len() == 1 { self.title.clone() } else { format!("{} designs", self.ids.len()) };
+        let label = if self.count == 1 { self.title.clone() } else { format!("{} designs", self.count) };
         div()
             .h(px(28.))
+            .max_w(px(320.))
             .px(px(10.))
             .flex()
             .items_center()
@@ -110,7 +147,7 @@ impl Render for DragDesigns {
             .shadow(vec![ui::ring(SEPARATOR_STRONG, 1.), ui::shadow(SHADOW, 4., 12.)])
             .text_size(px(12.5))
             .text_color(TEXT)
-            .child(label)
+            .child(div().min_w_0().truncate().child(label))
     }
 }
 
@@ -120,6 +157,8 @@ pub(crate) struct Design {
     /// The catalog revision `designs` and `folders` were taken at.
     revision: u64,
     names: HashMap<String, String>,
+    /// Whether the chats have yet to hear of the designs and names here.
+    unheard: bool,
     pub(super) filters: Filters,
     view: View,
     pub(super) picks: Picks,
@@ -134,13 +173,22 @@ pub(crate) struct Design {
     pub(super) name: Entity<InputState>,
     pub(super) name_problem: Option<&'static str>,
     pub(super) menu: Option<Menu>,
+    filter_menu: Entity<menus::FilterMenu>,
     pub(super) dialog: Option<Dialog>,
+    dialog_focus: dialogs::Focus,
     pub(super) folders_open: bool,
+    /// Where the folder strip is scrolled to.
+    strip: ScrollHandle,
+    /// Runs while the strip's scroll thumb shows it moving.
+    strip_moves: Option<Task<()>>,
     pub(super) scroll: UniformListScrollHandle,
     /// The library's width, from the window's, as the last draw took it.
     pub(super) width: f32,
-    /// What the right of the folder row says: a save, a failure, what changed.
-    pub(super) notice: Option<String>,
+    /// `None` where this client may not start a session.
+    pub(super) start: Option<Start>,
+    notices: Notices,
+    /// Takes a success off the page; replaced with the notice it was for.
+    notice_timer: Option<Task<()>>,
     /// The design asked for to open, whose document has not come.
     pub(crate) opening: Option<String>,
     /// The designs open as tabs, by host and id; each holds its own draft and history, so a switch to another design leaks nothing into it.
@@ -165,8 +213,8 @@ impl Design {
             cx.subscribe(&search, |this, input, ev: &InputEvent, cx| {
                 match ev {
                     InputEvent::Change => {
-                        this.filters.query = input.read(cx).value().to_string();
-                        this.rebuild();
+                        let query = input.read(cx).value().to_string();
+                        return this.refilter(|f| f.query = query, cx);
                     }
                     InputEvent::Focus => this.searching = true,
                     InputEvent::Blur => this.searching = false,
@@ -178,19 +226,21 @@ impl Design {
                 match ev {
                     InputEvent::Change => {
                         let text = input.read(cx).value().to_string();
-                        this.name_problem = this.problem_with(&text);
+                        this.name_problem = this.refusal(&text);
                     }
-                    InputEvent::PressEnter { .. } => return this.submit_dialog(cx),
                     _ => return,
                 }
                 cx.notify();
             }),
         ];
+        let page = cx.entity().downgrade();
+        let filter_menu = cx.new(|_| menus::FilterMenu(page));
         Self {
             designs: Vec::new(),
             folders: Vec::new(),
             revision: 0,
             names: HashMap::new(),
+            unheard: false,
             filters: Filters::default(),
             view: View::build(&[], &[], &Filters::default(), |_| None),
             picks: Picks::default(),
@@ -204,11 +254,17 @@ impl Design {
             name,
             name_problem: None,
             menu: None,
+            filter_menu,
             dialog: None,
+            dialog_focus: dialogs::Focus::new(cx),
             folders_open: true,
+            strip: ScrollHandle::new(),
+            strip_moves: None,
             scroll: UniformListScrollHandle::new(),
             width: 0.,
-            notice: None,
+            start: None,
+            notices: Notices::default(),
+            notice_timer: None,
             opening: None,
             editors: HashMap::new(),
             editor_subs: HashMap::new(),
@@ -224,8 +280,9 @@ impl Design {
     /// Takes the catalog's state, and its projection when that is new; false when nothing it shows changed.
     pub(crate) fn sync(&mut self, catalog: &agents::design::Catalog, names: &HashMap<String, String>) -> bool {
         let state = (catalog.load().clone(), catalog.stale(), catalog.offered(), catalog.online());
-        let mut changed = state != (self.load.clone(), self.stale, self.offered, self.online);
+        let moved = state != (self.load.clone(), self.stale, self.offered, self.online);
         (self.load, self.stale, self.offered, self.online) = state;
+        let mut changed = false;
         if self.revision != catalog.revision() {
             self.designs = catalog.designs().to_vec();
             self.folders = catalog.folders().to_vec();
@@ -237,11 +294,17 @@ impl Design {
             self.names.clone_from(names);
             changed = true;
         }
-        if changed {
+        self.unheard |= changed;
+        if changed || moved {
             self.rebuild();
             self.settle_after_feed();
         }
-        changed
+        changed || moved
+    }
+
+    /// Whether the chats are to hear what the library holds, once for each change; a page draw may have taken the change in first.
+    pub(super) fn take_unheard(&mut self) -> bool {
+        self.load == Load::Ready && std::mem::take(&mut self.unheard)
     }
 
     fn rebuild(&mut self) {
@@ -259,6 +322,7 @@ impl Design {
         {
             self.filters.scope = Scope::All;
             self.rebuild();
+            self.to_top();
         }
         let gone = |id: &str| !self.folders.iter().any(|f| f.id == id);
         if let Some(Dialog::Rename { id } | Dialog::Delete { id }) = &self.dialog
@@ -268,17 +332,18 @@ impl Design {
         }
     }
 
+    /// Whether there is a design or a folder. Until then the page only says how to begin.
+    pub(super) fn holds_anything(&self) -> bool {
+        !self.designs.is_empty() || !self.folders.is_empty()
+    }
+
     pub(crate) fn count_in(&self, projects: &[String]) -> usize {
         projects.iter().filter_map(|p| self.counts.get(p)).sum()
     }
 
-    /// Whether the library shows exactly `projects`, and nothing narrower.
+    /// Whether the project filter is exactly `projects`, whatever folder or search narrows them.
     pub(crate) fn scoped_to(&self, projects: &[String]) -> bool {
-        !projects.is_empty()
-            && self.filters.scope == Scope::All
-            && self.filters.query.is_empty()
-            && self.filters.projects.len() == projects.len()
-            && projects.iter().all(|p| self.filters.projects.contains(p))
+        self.filters.of_exactly(projects)
     }
 
     /// Whether the library shows less than everything: a project, a folder or a query.
@@ -289,13 +354,33 @@ impl Design {
     /// Shows the designs of `projects` only, or all of them, from the top.
     pub(crate) fn scope_to(&mut self, projects: Option<Vec<String>>, window: &mut Window, cx: &mut Context<Self>) {
         self.close_all();
-        self.filters.projects = projects.unwrap_or_default().into_iter().collect();
-        self.filters.scope = Scope::All;
-        self.search.update(cx, |s, cx| s.set_value("", window, cx));
-        self.filters.query.clear();
         self.picks.clear();
+        let sort = self.filters.sort;
+        self.refilter(|f| *f = Filters { projects: projects.unwrap_or_default().into_iter().collect(), sort, ..Filters::default() }, cx);
+        self.show_query(window, cx);
+        self.to_top();
+    }
+
+    /// Every change the user makes to what the library shows.
+    fn refilter(&mut self, change: impl FnOnce(&mut Filters), cx: &mut Context<Self>) {
+        let before = self.filters.clone();
+        change(&mut self.filters);
         self.rebuild();
+        if self.filters.starts_over(&before) {
+            self.to_top();
+        }
+        self.notices.clear();
         cx.notify();
+    }
+
+    fn to_top(&self) {
+        self.scroll.scroll_to_item_strict(0, ScrollStrategy::Top);
+    }
+
+    /// Writes the query in the field. `set_value` tells nobody it changed, so the filter has to be changed first.
+    fn show_query(&self, window: &mut Window, cx: &mut Context<Self>) {
+        let query = self.filters.query.clone();
+        self.search.update(cx, |s, cx| s.set_value(query, window, cx));
     }
 
     pub(crate) fn close_all(&mut self) {
@@ -313,50 +398,67 @@ impl Design {
             cx.emit(DesignEvent::FocusRoot);
         } else if self.picks.active() {
             self.picks.clear();
-        } else if !self.filters.query.is_empty() {
-            self.search.update(cx, |s, cx| s.set_value("", window, cx));
-            cx.emit(DesignEvent::FocusRoot);
-        } else if self.filters.scope != Scope::All {
-            self.filters.scope = Scope::All;
-            self.rebuild();
         } else {
-            return false;
+            let mut widened = false;
+            self.refilter(|f| widened = f.widen(), cx);
+            if !widened {
+                return false;
+            }
+            self.show_query(window, cx);
+            cx.emit(DesignEvent::FocusRoot);
         }
         cx.notify();
         true
     }
 
-    pub(super) fn set_sort(&mut self, sort: Sort) {
-        self.filters.sort = sort;
-        self.rebuild();
+    /// Asks for `designs` to go to `folder`; `None` is Unfiled.
+    pub(super) fn move_to(&mut self, designs: Vec<String>, folder: Option<String>, cx: &mut Context<Self>) {
+        self.notices.clear();
+        self.notices.sending(Move { designs: designs.clone(), folder: folder.clone() }, &self.designs);
+        cx.emit(DesignEvent::Move { designs, folder });
+        cx.notify();
+    }
+
+    pub(super) fn undo_move(&mut self, cx: &mut Context<Self>) {
+        let first = self.notices.undo();
+        self.send_back(first, cx);
+        cx.notify();
+    }
+
+    fn send_back(&mut self, next: Option<Move>, cx: &mut Context<Self>) {
+        if let Some(Move { designs, folder }) = next {
+            cx.emit(DesignEvent::Move { designs, folder });
+        }
+    }
+
+    pub(super) fn set_sort(&mut self, sort: Sort, cx: &mut Context<Self>) {
+        self.refilter(|f| f.sort = sort, cx);
     }
 
     /// Picks the folder tile `scope`, or leaves it when it is the one in force.
     pub(super) fn pick_scope(&mut self, scope: Scope, cx: &mut Context<Self>) {
-        self.filters.scope = if self.filters.scope == scope { Scope::All } else { scope };
-        self.rebuild();
-        cx.notify();
+        self.refilter(|f| f.scope = if f.scope == scope { Scope::All } else { scope }, cx);
     }
 
     pub(super) fn toggle_project(&mut self, id: &str, cx: &mut Context<Self>) {
-        if !self.filters.projects.remove(id) {
-            self.filters.projects.insert(id.to_string());
-        }
-        self.rebuild();
-        cx.notify();
+        self.refilter(
+            |f| {
+                if !f.projects.remove(id) {
+                    f.projects.insert(id.to_string());
+                }
+            },
+            cx,
+        );
     }
 
     pub(super) fn clear_projects(&mut self, cx: &mut Context<Self>) {
-        self.filters.projects.clear();
-        self.rebuild();
-        cx.notify();
+        self.refilter(|f| f.projects.clear(), cx);
     }
 
     pub(super) fn clear_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.search.update(cx, |s, cx| {
-            s.set_value("", window, cx);
-            s.focus(window, cx);
-        });
+        self.refilter(|f| f.query.clear(), cx);
+        self.show_query(window, cx);
+        self.search.update(cx, |s, cx| s.focus(window, cx));
     }
 
     pub(super) fn open_filter(&mut self, cx: &mut Context<Self>) {
@@ -373,13 +475,20 @@ impl Design {
         self.folders.iter().find(|f| f.id == id).map(|f| f.name.as_str())
     }
 
-    /// What is wrong with calling a folder `text`, as pocketd would say.
-    pub(super) fn problem_with(&self, text: &str) -> Option<&'static str> {
+    fn named(&self, text: &str) -> Named {
         let renaming = match &self.dialog {
             Some(Dialog::Rename { id }) => Some(id.as_str()),
             _ => None,
         };
-        library::name_problem(text, &self.folders, renaming)
+        library::named(text, &self.folders, renaming)
+    }
+
+    /// What is wrong with calling a folder `text`, as pocketd would say.
+    pub(super) fn refusal(&self, text: &str) -> Option<&'static str> {
+        match self.named(text) {
+            Named::Refused(why) => Some(why),
+            Named::Unchanged | Named::Ready(_) => None,
+        }
     }
 
     pub(super) fn open_dialog(&mut self, dialog: Dialog, window: &mut Window, cx: &mut Context<Self>) {
@@ -387,43 +496,81 @@ impl Design {
             Dialog::Rename { id } => self.folder_name(id).unwrap_or_default().to_string(),
             _ => String::new(),
         };
+        let asks_name = !matches!(dialog, Dialog::Delete { .. });
         self.menu = None;
+        self.notices.clear();
         self.dialog = Some(dialog);
         self.name_problem = None;
         self.name.update(cx, |n, cx| {
             n.set_value(text, window, cx);
-            n.focus(window, cx);
+            if asks_name {
+                n.focus(window, cx);
+                n.select_all(window, cx);
+            }
         });
+        if !asks_name {
+            window.focus(&self.dialog_focus.cancel, cx);
+        }
         cx.notify();
     }
 
     /// Takes the dialog's name field as the answer, if it holds a name pocketd would take.
     pub(super) fn submit_dialog(&mut self, cx: &mut Context<Self>) {
-        let text = self.name.read(cx).value().trim().to_string();
-        let problem = self.problem_with(&text);
-        match self.dialog.clone() {
-            Some(Dialog::New { .. } | Dialog::Rename { .. }) if problem.is_some() => {
-                self.name_problem = problem;
+        let named = self.named(&self.name.read(cx).value());
+        match (self.dialog.clone(), named) {
+            (Some(Dialog::Delete { id }), _) => cx.emit(DesignEvent::DeleteFolder(id)),
+            (Some(_), Named::Refused(why)) => {
+                self.name_problem = Some(why);
                 return cx.notify();
             }
-            Some(Dialog::New { designs }) => cx.emit(DesignEvent::CreateFolder { name: text, designs }),
-            Some(Dialog::Rename { id }) => cx.emit(DesignEvent::RenameFolder { id, name: text }),
-            Some(Dialog::Delete { id }) => cx.emit(DesignEvent::DeleteFolder(id)),
-            None => return,
+            (Some(Dialog::New { designs }), Named::Ready(name)) => cx.emit(DesignEvent::CreateFolder { name, designs }),
+            (Some(Dialog::Rename { id }), Named::Ready(name)) => cx.emit(DesignEvent::RenameFolder { id, name }),
+            (Some(_), Named::Unchanged) => {}
+            (None, _) => return,
         }
+        self.close_dialog(cx);
+    }
+
+    pub(super) fn close_dialog(&mut self, cx: &mut Context<Self>) {
         self.dialog = None;
         cx.emit(DesignEvent::FocusRoot);
         cx.notify();
     }
 
-    pub(crate) fn said(&mut self, notice: impl Into<String>, cx: &mut Context<Self>) {
-        self.notice = Some(notice.into());
-        cx.notify();
+    /// Something went wrong: `why` stays until the user does something else.
+    pub(crate) fn said(&mut self, why: impl Into<String>, cx: &mut Context<Self>) {
+        self.notices.failed(why.into());
+        self.time_notice(cx);
     }
 
-    /// A move or deletion came back: the selection is spent.
-    pub(crate) fn moved(&mut self, cx: &mut Context<Self>) {
+    /// pocketd did `pending`, which made the catalog `version`; the one here is at `have`. The selection is spent.
+    fn done(&mut self, pending: &Pending, version: Option<i64>, have: i64, cx: &mut Context<Self>) {
         self.picks.clear();
+        let folder = match pending {
+            Pending::Move { folder_id: Some(id), .. } => self.folder_name(id).map(str::to_string),
+            _ => None,
+        };
+        let next = self.notices.done(pending, folder.as_deref(), version, have);
+        self.send_back(next, cx);
+        self.time_notice(cx);
+    }
+
+    /// The catalog was read again, at `version`.
+    fn listed(&mut self, version: i64, cx: &mut Context<Self>) {
+        let next = self.notices.listed(version);
+        self.send_back(next, cx);
+    }
+
+    fn time_notice(&mut self, cx: &mut Context<Self>) {
+        self.notice_timer = self.notices.stays().map(|stays| {
+            cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(stays).await;
+                let _ = this.update(cx, |this, cx| {
+                    this.notices.pass();
+                    cx.notify();
+                });
+            })
+        });
         cx.notify();
     }
 
@@ -449,8 +596,8 @@ impl Design {
 
 #[cfg(test)]
 mod tests {
-    use super::Menu;
     use super::library::Picks;
+    use super::{Menu, Start};
     use agents::design::Folder;
 
     #[test]
@@ -464,6 +611,13 @@ mod tests {
         assert!(!Menu::MovePicked.hangs(&["a"], &none, &folders));
         assert!(Menu::Folder("f".into()).hangs(&[], &none, &folders));
         assert!(!Menu::Folder("f".into()).hangs(&["f"], &picks, &[]));
+    }
+
+    #[test]
+    fn an_empty_library_asks_for_a_design_or_for_a_project_when_there_is_none() {
+        let says = |projects| (Start::of(projects).label(), Start::of(projects).invitation());
+        assert_eq!(says(1), ("New design", "Ask an agent for a page and it opens here, ready to edit."));
+        assert_eq!(says(0), ("Add a project", "Designs live in a project. Add one to start."));
     }
 
     #[test]

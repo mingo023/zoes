@@ -309,6 +309,15 @@
     }, true);
   }
 
+  const report = (el, selector) => {
+    const r = el.getBoundingClientRect();
+    if (!(r.width > 0 && r.height > 0)) return false;
+    const text = flatten(el.innerText);
+    post({ kind: 'pick', selector, n: queryAll.call(document, selector).length, label: labelFor(el), tag: tagOf(el), text: text.slice(0, 40).join(''), truncated: text.length > 40, px: parseFloat(getComputedStyle(el).fontSize) || 0, x: r.left, y: r.top, w: r.width, h: r.height });
+    select(el);
+    return true;
+  };
+
   if (mode === 'select') {
     for (const type of ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'dblclick', 'auxclick', 'contextmenu', 'submit']) {
       addEventListener(type, take, true);
@@ -318,11 +327,7 @@
       const el = hand || space ? null : target(e);
       if (!el) return;
       const selector = selectorFor(el);
-      const r = el.getBoundingClientRect();
-      if (!selector || !(r.width > 0 && r.height > 0)) return;
-      post({ kind: 'pick', selector, n: document.querySelectorAll(selector).length, label: labelFor(el), tag: tagOf(el), text: flatten(el.innerText).slice(0, 40).join(''), truncated: flatten(el.innerText).length > 40, px: parseFloat(getComputedStyle(el).fontSize) || 0, x: r.left, y: r.top, w: r.width, h: r.height });
-      select(el);
-      hover(el);
+      if (selector && report(el, selector)) hover(el);
     }, true);
     addEventListener('mousemove', (e) => {
       const el = !hand && !space ? target(e) : null;
@@ -433,7 +438,7 @@
     },
     select: (selector) => {
       const found = queryAll.call(document, String(selector));
-      if (found.length === 1) select(found[0]);
+      if (found.length !== 1 || !report(found[0], String(selector))) post({ kind: 'ended' });
     },
     deselect: () => {
       select(null);

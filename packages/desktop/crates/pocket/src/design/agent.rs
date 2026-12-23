@@ -5,7 +5,7 @@ use super::pane::{Slot, front_design};
 use crate::desktop::Desktop;
 use agents::design::Pending;
 use agents::design::agent::{Activity, Answer, DEADLINE_MARGIN_MS, Incoming, Measured, Rect, Review, Shot, Shown, Verdict, Viewport, judge};
-use gpui_kit::{App, AppContext as _, Context, Task, Window};
+use gpui_kit::{App, AppContext as _, Context, Entity, Task, Window};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -93,12 +93,14 @@ impl Binds {
         held
     }
 
-    /// Returns the designs whose waiting elements are all of an older revision, and so are dropped.
-    pub(crate) fn retire(&mut self, latest: impl Fn(&str, &str) -> Option<i64>) -> Vec<String> {
-        self.drop_held(|_, _, elements| {
-            super::chip::retire(elements, &latest);
+    /// Runs `f` on the elements waiting for `design`, and ends the waits it leaves with none.
+    pub(crate) fn edit_held(&mut self, design: &str, mut f: impl FnMut(&str, &mut Vec<web::Element>)) {
+        self.drop_held(|chat, d, elements| {
+            if d == design {
+                f(chat, elements);
+            }
             elements.is_empty()
-        })
+        });
     }
 
     /// pocketd refused: the chat isn't bound to it, and isn't asked again.
@@ -144,6 +146,8 @@ enum Job {
 #[derive(Default)]
 pub(crate) struct State {
     pub(crate) binds: Binds,
+    /// The host id of this machine's pocketd, once it said.
+    pub(super) this_mac: Option<String>,
     paired: Option<Pairing>,
     reviews: HashMap<String, Job>,
 }
@@ -199,8 +203,8 @@ fn make_dir(dir: &Path) -> std::io::Result<()> {
 }
 
 impl Desktop {
-    /// The chat a design shown beside it belongs to: the one a pick would go to.
-    pub(crate) fn design_chat(&self, cx: &App) -> Option<String> {
+    /// The chat a design is shown beside, whether or not it may use it.
+    pub(super) fn design_target(&self, cx: &App) -> Option<String> {
         if self.agents.observe_only() {
             return None;
         }
@@ -268,8 +272,17 @@ impl Desktop {
         if !design.read(cx).editors.contains_key(&slot) {
             return;
         }
-        let now = Pairing { tree, slot, chat: self.design_chat(cx) };
-        if was == Some(&now) {
+        let now = Pairing { chat: self.design_chat(&slot, cx), tree, slot };
+        let same = was == Some(&now);
+        let unbound = if now.chat.is_some() || self.agents.observe_only() { None } else { self.design_unbound(&now.slot, cx) };
+        let says = (now.chat.is_some(), unbound);
+        if let Some(editor) = design.read(cx).editors.get(&now.slot).filter(|e| (e.read(cx).chat, e.read(cx).unbound) != says).cloned() {
+            editor.update(cx, |e, cx| {
+                (e.chat, e.unbound) = says;
+                cx.notify();
+            });
+        }
+        if same {
             return;
         }
         if let Some(chat) = &now.chat
@@ -286,6 +299,11 @@ impl Desktop {
         }
         let generation = self.agents.design.generation();
         let design = self.browsers.design.clone();
+        for (chat, id) in design.read(cx).agent.binds.pending(generation) {
+            if !self.design_may_bind(&id, &chat, cx) {
+                design.update(cx, |d, _| d.agent.binds.refused(&chat, &id));
+            }
+        }
         design.update(cx, |d, _| {
             d.agent.binds.flush(generation, |chat, id| {
                 let ask = self.agents.design_bind(id, chat);
@@ -295,6 +313,21 @@ impl Desktop {
                 ask.is_some()
             });
         });
+    }
+
+    pub(super) fn learn_design_host(&mut self, cx: &mut Context<Self>) {
+        if self.browsers.design.read(cx).agent.this_mac.is_some() {
+            return;
+        }
+        cx.spawn(async |this, cx| {
+            let info = cx.background_spawn(async { hosts::remote::Client::to("", daemon::Endpoint::own()).status() }).await;
+            this.update(cx, |d, cx| {
+                d.browsers.design.update(cx, |d, _| d.agent.this_mac = info.ok().map(|i| i.host_id));
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
     }
 
     /// Sends the binds pocketd hasn't got on this connection, takes what pocketd asked of this desktop, and settles reviews that were waiting.
@@ -313,7 +346,13 @@ impl Desktop {
             match incoming {
                 Incoming::Activity(a) => self.follow_activity(&a, cx),
                 Incoming::Review(review) => self.judge_review(review, false, window, cx),
-                Incoming::Cancel(id) => design.update(cx, |d, _| _ = d.agent.reviews.remove(&id)),
+                Incoming::Cancel(id) => {
+                    design.update(cx, |d, _| _ = d.agent.reviews.remove(&id));
+                    let editors: Vec<_> = design.read(cx).editors.values().cloned().collect();
+                    for editor in editors {
+                        editor.update(cx, |e, cx| e.review_over(&id, cx));
+                    }
+                }
             }
         }
         let waiting: Vec<Review> =
@@ -347,7 +386,17 @@ impl Desktop {
         Some(Shown { rev: editor.read(cx).rev() })
     }
 
+    /// The pane that says how a review of `design_id` goes.
+    fn reviewed(&self, design_id: &str, cx: &App) -> Option<Entity<super::editor::Editor>> {
+        let design = self.browsers.design.read(cx);
+        design.editor_of(design_id).and_then(|slot| design.editors.get(&slot)).cloned()
+    }
+
     fn judge_review(&mut self, review: Review, last: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(editor) = self.reviewed(&review.design_id, cx) {
+            let provider = self.agents.get(&review.agent_id).map(|s| s.provider.clone()).unwrap_or_default();
+            editor.update(cx, |e, cx| e.review_asked(&review, &provider, cx));
+        }
         let shown = self.shown(&review.design_id, cx);
         match judge(&review, shown, web::design::SUPPORTED, last) {
             Verdict::Reply(answer) => self.answer_review(&review.id, &answer, cx),
@@ -388,6 +437,9 @@ impl Desktop {
 
     fn answer_review(&mut self, id: &str, answer: &Answer, cx: &mut Context<Self>) {
         self.browsers.design.update(cx, |d, _| _ = d.agent.reviews.remove(id));
+        if let Some(editor) = self.reviewed(answer.design_id(), cx) {
+            editor.update(cx, |e, cx| e.review_answered(id, matches!(answer, Answer::Ok { .. }), cx));
+        }
         if self.agents.design_agent_offered() && self.agents.design.online() {
             self.outbox.local.design_review_result(id, answer);
         }
@@ -395,8 +447,7 @@ impl Desktop {
 
     fn capture_review(&mut self, review: Review, window: &mut Window, cx: &mut Context<Self>) {
         let design = self.browsers.design.clone();
-        let source =
-            design.read(cx).editor_of(&review.design_id).and_then(|s| design.read(cx).editors.get(&s).cloned()).and_then(|e| e.read(cx).review_source());
+        let source = self.reviewed(&review.design_id, cx).and_then(|e| e.read(cx).review_source());
         let Some((binding, doc, parent)) = source else {
             return self.answer_review(
                 &review.id,
@@ -579,12 +630,14 @@ mod tests {
     }
 
     #[test]
-    fn an_element_that_waited_through_a_new_revision_is_dropped() {
+    fn elements_that_wait_change_with_their_design_and_the_wait_ends_with_the_last() {
         let mut b = Binds::default();
         b.pick("a1", "d1", element("h1"));
-        assert!(b.retire(|_, _| Some(3)).is_empty() && b.waits("d1"));
-        assert_eq!(b.retire(|_, _| Some(4)), ["d1"]);
-        assert!(!b.waits("d1"));
+        b.pick("a1", "d2", element("h1"));
+        b.edit_held("d1", |_, elements| elements[0].url = super::super::chip::url("h1", "d1", 4));
+        assert!(b.waits("d1"));
+        b.edit_held("d1", |_, elements| elements.clear());
+        assert!(!b.waits("d1") && b.waits("d2"));
         assert_eq!(b.accepted("a1", "d1"), []);
     }
 

@@ -5,8 +5,9 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use theme::*;
 
-pub(super) fn save_label(phase: &Phase) -> (&'static str, bool) {
+pub(super) fn save_label(phase: &Phase, offline: bool) -> (&'static str, bool) {
     match phase {
+        Phase::Saved if offline => ("Offline", false),
         Phase::Saved => ("Saved", false),
         Phase::Saving => ("Saving…", false),
         Phase::Conflict | Phase::Disconnected | Phase::Failed(_) => ("Not saved", true),
@@ -72,7 +73,7 @@ impl Editor {
 
     pub(crate) fn controls(&self, narrow: bool, cx: &mut Context<Self>) -> Div {
         let room = room(self.width());
-        let (label, problem) = save_label(self.phase());
+        let (label, problem) = save_label(self.phase(), self.editing.offline());
         let undo = if self.can_undo() {
             glyph("design-undo", "undo", "Undo").on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.undo(cx)))
         } else {
@@ -125,11 +126,12 @@ mod tests {
     use super::{Phase, Room, room, save_label};
 
     #[test]
-    fn only_a_clean_save_reads_as_saved_and_every_trouble_says_the_work_is_not() {
-        assert_eq!(save_label(&Phase::Saved), ("Saved", false));
-        assert_eq!(save_label(&Phase::Saving), ("Saving…", false));
+    fn only_a_clean_save_with_pocketd_there_reads_as_saved_and_every_trouble_says_the_work_is_not() {
+        assert_eq!(save_label(&Phase::Saved, false), ("Saved", false));
+        assert_eq!(save_label(&Phase::Saving, false), ("Saving…", false));
+        assert_eq!(save_label(&Phase::Saved, true), ("Offline", false));
         for trouble in [Phase::Conflict, Phase::Disconnected, Phase::Failed("x".into())] {
-            assert_eq!(save_label(&trouble), ("Not saved", true), "{trouble:?}");
+            assert_eq!(save_label(&trouble, false), ("Not saved", true), "{trouble:?}");
         }
     }
 

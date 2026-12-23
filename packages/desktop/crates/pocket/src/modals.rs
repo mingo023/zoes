@@ -163,7 +163,7 @@ impl Desktop {
 
     pub fn overlay_view(&mut self, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let o = self.overlay.clone()?;
-        if o == Overlay::Palette && self.screen == Screen::Board {
+        if o == Overlay::Palette && matches!(self.screen, Screen::Board | Screen::Design) {
             return None;
         }
         let body = match &o {

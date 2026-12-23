@@ -104,6 +104,15 @@ struct Flight {
     next: Doc,
 }
 
+/// Why the document pocketd holds is read before the draft goes out.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Check {
+    /// It went out and no answer came: it may have landed.
+    Landed,
+    /// It never went out, for want of a connection: the design may have moved meanwhile.
+    Moved,
+}
+
 /// One design as the pane edits it. A change goes out as one save against the revision held, and is kept as a draft
 /// until pocketd acknowledges it; undo and redo are saves too, so history moves only on an acknowledgement.
 pub struct Editing {
@@ -113,12 +122,13 @@ pub struct Editing {
     phase: Phase,
     flight: Option<Flight>,
     draft: Option<(Kind, Doc)>,
-    /// Whether the last save's outcome is unknown: the document pocketd holds says whether it landed.
-    reconciling: bool,
+    check: Option<Check>,
     offline: bool,
     /// The user let the draft go; it stays until the document that replaces it is here.
     discarding: bool,
     unread: Option<String>,
+    /// The newest revision pocketd told of, which may not have been read.
+    heard: i64,
 }
 
 impl Editing {
@@ -130,10 +140,11 @@ impl Editing {
             phase: Phase::Saved,
             flight: None,
             draft: None,
-            reconciling: false,
+            check: None,
             offline: false,
             discarding: false,
             unread: None,
+            heard: rev,
         }
     }
 
@@ -162,8 +173,27 @@ impl Editing {
         self.flight.is_some()
     }
 
+    /// Whether the last save's outcome is unknown: the document pocketd holds says whether it landed.
     pub fn reconciling(&self) -> bool {
-        self.reconciling
+        self.check == Some(Check::Landed)
+    }
+
+    /// Whether the draft goes out only once pocketd's document is read.
+    pub fn checking(&self) -> bool {
+        self.check.is_some()
+    }
+
+    pub fn offline(&self) -> bool {
+        self.offline
+    }
+
+    /// Whether pocketd is known to hold a newer revision than this, with no draft here made on the old one.
+    pub fn behind(&self) -> bool {
+        self.phase == Phase::Conflict && self.draft.is_none()
+    }
+
+    pub fn heard(&self) -> i64 {
+        self.heard
     }
 
     pub fn can_edit(&self) -> bool {
@@ -178,12 +208,25 @@ impl Editing {
         self.can_edit() && self.history.can_redo()
     }
 
-    /// Sends `next` in place of the document held; none while another change is pending or when it changes nothing.
+    /// Sends `next` in place of the document held; none while another change is pending, when it changes nothing, or when
+    /// it was made on a revision known to be old.
     pub fn edit(&mut self, next: Doc) -> Option<Save> {
-        if !self.can_edit() || next == self.doc {
+        if !self.can_edit() || self.behind() || next == self.doc {
             return None;
         }
         Some(self.send(Kind::Edit, next))
+    }
+
+    /// Sends `next`, an edit made on `doc`, the newer revision `rev` pocketd holds, which takes the place of the one held.
+    pub fn edit_on(&mut self, rev: i64, doc: Doc, next: Doc) -> Option<Save> {
+        if !self.can_edit() || next == doc {
+            return None;
+        }
+        if rev != self.rev {
+            self.history.clear();
+        }
+        (self.rev, self.doc, self.phase, self.heard) = (rev, doc, Phase::Saved, self.heard.max(rev));
+        self.edit(next)
     }
 
     pub fn undo(&mut self) -> Option<Save> {
@@ -196,9 +239,9 @@ impl Editing {
         Some(self.send(Kind::Redo, next))
     }
 
-    /// Sends the draft again, against the revision it was made on; none while its first outcome is unknown.
+    /// Sends the draft again, against the revision it was made on; none while pocketd's document has to be read first.
     pub fn retry(&mut self) -> Option<Save> {
-        if self.reconciling || self.discarding || self.phase == Phase::Conflict {
+        if self.checking() || self.discarding || self.phase == Phase::Conflict {
             return None;
         }
         let (kind, next) = self.draft.take()?;
@@ -222,8 +265,9 @@ impl Editing {
             Kind::Redo => self.history.redone(before),
         }
         self.rev = rev;
+        self.heard = self.heard.max(rev);
         self.draft = None;
-        self.reconciling = false;
+        self.check = None;
         self.phase = Phase::Saved;
     }
 
@@ -244,11 +288,22 @@ impl Editing {
         self.keep(Phase::Failed(why));
     }
 
-    /// No answer came for the change: it may or may not have landed.
-    pub fn lost(&mut self) {
+    /// No answer came for the change: it may or may not have landed. False when none was in flight.
+    pub fn lost(&mut self) -> bool {
         let sent = self.flight.is_some();
-        self.keep(Phase::Failed("Zoes didn't confirm the save.".into()));
-        self.reconciling |= sent;
+        if sent {
+            self.keep(if self.offline { Phase::Disconnected } else { Phase::Failed("Zoes didn't confirm the save.".into()) });
+            self.check = Some(Check::Landed);
+        }
+        sent
+    }
+
+    /// The change couldn't go out: there is no connection to send it on.
+    pub fn unsent(&mut self) {
+        self.offline = true;
+        if self.flight.is_some() {
+            self.keep(Phase::Disconnected);
+        }
     }
 
     pub fn disconnected(&mut self) {
@@ -256,55 +311,56 @@ impl Editing {
         if self.flight.is_none() && self.draft.is_none() {
             return;
         }
-        let sent = self.flight.is_some();
+        if self.flight.is_some() {
+            self.check = Some(Check::Landed);
+        }
         self.keep(Phase::Disconnected);
-        self.reconciling |= sent;
     }
 
-    /// The connection is back: a draft that waited for it is offered again.
-    pub fn reconnected(&mut self) {
+    /// The connection is back. True when a draft waited for it, which goes out once pocketd's document is read.
+    pub fn reconnected(&mut self) -> bool {
         self.offline = false;
-        if self.phase == Phase::Disconnected && !self.reconciling && self.draft.is_some() {
-            self.phase = Phase::Failed("Zoes is back. Retry to save.".into());
+        let waits = self.phase == Phase::Disconnected && self.draft.is_some();
+        if waits {
+            self.phase = Phase::Saving;
+            self.check.get_or_insert(Check::Moved);
         }
+        waits
     }
 
-    /// The document pocketd holds, read after an unknown outcome: whether the change landed, did not, or lost to another.
-    pub fn reconcile(&mut self, rev: i64, doc: Doc) {
-        if !self.reconciling {
-            return;
-        }
-        self.reconciling = false;
-        match self.draft.take() {
-            Some((kind, next)) if doc == next => {
+    /// The document pocketd holds, read before the draft goes out: whether the draft landed already, is to be sent now,
+    /// or lost to another change.
+    pub fn reconcile(&mut self, rev: i64, doc: Doc) -> Option<Save> {
+        self.check.take()?;
+        match self.draft.take()? {
+            (kind, next) if doc == next => {
                 self.flight = Some(Flight { kind, expected_rev: self.rev, next });
                 self.saved(rev);
+                None
             }
-            Some(draft) if rev == self.rev => {
-                self.draft = Some(draft);
-                self.phase = Phase::Failed("The save didn't reach Zoes.".into());
-            }
-            Some(draft) => {
+            (kind, next) if rev == self.rev => Some(self.send(kind, next)),
+            draft => {
                 self.draft = Some(draft);
                 self.phase = Phase::Conflict;
+                None
             }
-            None => {}
         }
     }
 
     /// pocketd says the design's content is now at `rev`. True when it is to be read now: nothing here is pending to lose,
     /// nor is the user `typing` an edit.
     pub fn changed(&mut self, rev: i64, typing: bool) -> bool {
+        self.heard = self.heard.max(rev);
         if rev <= self.rev {
             return false;
         }
-        if self.reconciling || self.flight.as_ref().is_some_and(|f| rev == f.expected_rev + 1) {
+        if self.reconciling() || self.flight.as_ref().is_some_and(|f| rev == f.expected_rev + 1) {
             return false;
         }
         self.history.clear();
         if self.draft.is_some() || typing && self.flight.is_none() {
             self.phase = Phase::Conflict;
-            self.reconciling = false;
+            self.check = None;
         }
         self.flight.is_none() && self.draft.is_none() && !typing
     }
@@ -351,8 +407,8 @@ impl Editing {
             }
             return false;
         }
-        (self.rev, self.doc, self.draft, self.reconciling, self.phase) = (rev, doc, None, false, Phase::Saved);
-        (self.discarding, self.unread) = (false, None);
+        (self.rev, self.doc, self.draft, self.check, self.phase) = (rev, doc, None, None, Phase::Saved);
+        (self.discarding, self.unread, self.heard) = (false, None, self.heard.max(rev));
         self.history.clear();
         true
     }
@@ -559,9 +615,9 @@ mod tests {
         let mut missed = editing();
         missed.edit(doc("b"));
         missed.lost();
-        missed.reconcile(7, doc("a"));
-        assert!(matches!(missed.phase(), Phase::Failed(_)) && !missed.reconciling());
-        assert!(missed.retry().is_some(), "it did not land, so it may be sent once more");
+        let again = missed.reconcile(7, doc("a")).unwrap();
+        assert_eq!((again.expected_rev, again.document.as_slice()), (7, b"b".as_slice()), "it did not land, so it is sent once more");
+        assert!(missed.phase() == &Phase::Saving && !missed.reconciling());
 
         let mut moved = editing();
         moved.edit(doc("b"));
@@ -591,17 +647,109 @@ mod tests {
         assert_eq!(e.draft().map(|d| d.as_slice()), Some(b"b".as_slice()));
     }
 
-    #[test]
-    fn a_draft_kept_offline_is_offered_for_retry_when_the_connection_returns() {
+    /// An edit made while the connection was away, so no save ever left.
+    fn made_offline() -> Editing {
         let mut e = editing();
         e.disconnected();
-        assert_eq!(e.phase(), &Phase::Saved, "nothing unsaved, so nothing to say");
-        e.edit(doc("b"));
-        e.disconnected();
-        e.reconcile(7, doc("a"));
+        assert_eq!((e.phase(), e.offline()), (&Phase::Saved, true), "nothing unsaved, but edits have nowhere to go");
+        assert!(e.can_edit());
+        assert!(e.edit(doc("b")).is_some());
+        e.unsent();
+        e
+    }
+
+    #[test]
+    fn a_save_that_never_left_is_a_draft_with_nothing_to_reconcile() {
+        let e = made_offline();
+        assert_eq!((e.phase(), e.reconciling(), e.checking()), (&Phase::Disconnected, false, false));
+        assert_eq!(e.draft().map(|d| d.as_slice()), Some(b"b".as_slice()));
+    }
+
+    #[test]
+    fn a_draft_kept_offline_goes_out_by_itself_once_the_design_is_read_at_the_revision_it_was_made_on() {
+        let mut e = made_offline();
+        assert!(e.reconnected());
+        assert_eq!(e.phase(), &Phase::Saving);
+        assert!(e.retry().is_none(), "nothing goes out before the design is read");
+        let save = e.reconcile(7, doc("a")).unwrap();
+        assert_eq!((save.expected_rev, save.document.as_slice()), (7, b"b".as_slice()));
+        assert!(e.retry().is_none() && e.reconcile(7, doc("a")).is_none() && !e.reconnected(), "one save in flight");
+        e.saved(8);
+        assert_eq!((e.phase(), e.rev(), e.draft()), (&Phase::Saved, 8, None));
+    }
+
+    #[test]
+    fn a_draft_kept_offline_never_goes_out_against_a_design_that_moved() {
+        for told_first in [false, true] {
+            let mut e = made_offline();
+            e.reconnected();
+            if told_first {
+                assert!(!e.changed(9, false));
+            }
+            assert!(e.reconcile(9, doc("theirs")).is_none() && e.retry().is_none());
+            assert_eq!((e.phase(), e.draft().map(|d| d.as_slice())), (&Phase::Conflict, Some(b"b".as_slice())));
+        }
+    }
+
+    #[test]
+    fn a_lost_reply_resolves_the_same_whether_the_link_or_the_save_is_reported_gone_first() {
+        let gone: [fn(&mut Editing); 2] = [
+            |e| {
+                e.disconnected();
+                assert!(!e.lost());
+            },
+            |e| {
+                assert!(e.lost());
+                e.disconnected();
+            },
+        ];
+        for gone in gone {
+            let mut e = editing();
+            e.edit(doc("b"));
+            gone(&mut e);
+            assert_eq!((e.phase(), e.reconciling()), (&Phase::Disconnected, true));
+            assert!(e.reconnected());
+            assert!(!e.changed(8, false), "it may be this very save");
+            assert!(e.reconcile(8, doc("b")).is_none());
+            assert_eq!((e.phase(), e.rev(), e.draft()), (&Phase::Saved, 8, None));
+        }
+    }
+
+    #[test]
+    fn a_link_that_drops_again_before_the_draft_is_answered_keeps_it() {
+        let mut e = made_offline();
         e.reconnected();
-        assert!(matches!(e.phase(), Phase::Failed(_)));
-        assert!(e.retry().is_some());
+        e.disconnected();
+        assert_eq!((e.phase(), e.reconciling()), (&Phase::Disconnected, false));
+        e.reconnected();
+        e.reconcile(7, doc("a")).unwrap();
+        e.disconnected();
+        assert!(e.reconciling(), "this time it left");
+        e.reconnected();
+        e.reconcile(8, doc("b"));
+        assert_eq!((e.phase(), e.rev()), (&Phase::Saved, 8));
+    }
+
+    #[test]
+    fn an_edit_is_never_sent_against_a_revision_known_to_be_old() {
+        let mut e = editing();
+        e.changed(8, true);
+        assert!(e.behind() && e.can_edit());
+        assert!(e.edit(doc("b")).is_none());
+        let save = e.edit_on(8, doc("theirs"), doc("theirs, edited")).unwrap();
+        assert_eq!((save.expected_rev, save.document.as_slice()), (8, b"theirs, edited".as_slice()));
+        e.saved(9);
+        assert_eq!((e.rev(), e.phase()), (9, &Phase::Saved));
+        assert_eq!(e.undo().unwrap().document.as_slice(), b"theirs", "undo goes back to the page the edit was made on");
+    }
+
+    #[test]
+    fn a_change_heard_of_is_remembered_until_it_is_read() {
+        let mut e = editing();
+        e.changed(9, true);
+        assert_eq!((e.rev(), e.heard()), (7, 9));
+        assert!(e.discard() && e.reloaded(10, doc("c"), false));
+        assert_eq!((e.rev(), e.heard(), e.behind()), (10, 10, false));
     }
 
     #[test]

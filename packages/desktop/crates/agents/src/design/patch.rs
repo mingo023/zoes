@@ -74,22 +74,36 @@ impl Refusal {
 pub struct Inspected {
     /// The text a text edit replaces, or why none can.
     pub text: Result<String, Refusal>,
+    /// What its own `style` sets, as an edit writes it.
+    pub color: Option<String>,
+    pub font_px: Option<f32>,
 }
 
 /// Finds the one element `target` names in `html`. Style edits are open whenever it is found.
 pub fn inspect(html: &str, target: &Target) -> Result<Inspected, Refusal> {
     let (elements, at) = resolve(html, target)?;
-    let text = text_span(html, &elements[at]).map(|(start, end)| decode(slice(html, start, end)));
-    Ok(Inspected { text })
+    let element = &elements[at];
+    let text = text_span(html, element).map(|(start, end)| decode(slice(html, start, end)));
+    let font_px = styled(html, element, "font-size").and_then(|v| v.to_ascii_lowercase().strip_suffix("px")?.trim().parse().ok());
+    Ok(Inspected { text, color: styled(html, element, "color"), font_px })
+}
+
+/// Whether [`apply`] would take the value of `edit`, whatever the element.
+pub fn accepts(edit: &Edit) -> bool {
+    written(edit).is_ok()
+}
+
+fn written(edit: &Edit) -> Result<String, Refusal> {
+    match edit {
+        Edit::Text(text) => Ok(valid_text(text)?.to_owned()),
+        Edit::FontSize(px) => font_value(*px),
+        Edit::Color(css) => Ok(valid_color(css)?.to_owned()),
+    }
 }
 
 /// `html` with `edit` made to the element `target` names, and nothing else changed.
 pub fn apply(html: &str, target: &Target, edit: &Edit) -> Result<String, Refusal> {
-    let value = match edit {
-        Edit::Text(text) => valid_text(text)?.to_owned(),
-        Edit::FontSize(px) => font_value(*px)?,
-        Edit::Color(css) => valid_color(css)?.to_owned(),
-    };
+    let value = written(edit)?;
     let (elements, at) = resolve(html, target)?;
     let element = &elements[at];
     let out = match edit {
@@ -779,6 +793,25 @@ fn without_important(value: &str) -> Option<&str> {
     Some(head.trim_end().strip_suffix('!')?.trim_end())
 }
 
+/// The declaration of `property` a browser goes by: from its colon to its end.
+fn used(style: &str, property: &str) -> Option<(usize, usize)> {
+    declarations(style)
+        .into_iter()
+        .filter_map(|(start, end)| {
+            let colon = start + style.get(start..end)?.find(':')?;
+            style.get(start..colon)?.trim().eq_ignore_ascii_case(property).then_some((colon, end))
+        })
+        .max_by_key(|(colon, end)| (without_important(style[colon + 1..*end].trim()).is_some(), *colon))
+}
+
+fn styled(html: &str, element: &Element, property: &str) -> Option<String> {
+    let slot = element.attrs.iter().find(|a| a.name == "style")?.value.as_ref()?;
+    let (style, _) = decoded_style(slice(html, slot.start, slot.end))?;
+    let (colon, end) = used(&style, property)?;
+    let value = style[colon + 1..end].trim();
+    Some(without_important(value).unwrap_or(value).to_owned()).filter(|v| !v.is_empty())
+}
+
 fn edit_style(html: &str, element: &Element, property: &str, value: &str) -> Result<String, Refusal> {
     let Some(attr) = element.attrs.iter().find(|a| a.name == "style") else {
         return Ok(splice(html, element.insert_at, element.insert_at, &format!(" style=\"{property}: {value}\"")));
@@ -793,14 +826,7 @@ fn edit_style(html: &str, element: &Element, property: &str, value: &str) -> Res
     let (style, source) = decoded_style(raw).ok_or(Refusal::NotFound)?;
     let style = style.as_str();
     let quoted = slot.quote.is_some();
-    let used = declarations(style)
-        .into_iter()
-        .filter_map(|(start, end)| {
-            let colon = start + style.get(start..end)?.find(':')?;
-            style.get(start..colon)?.trim().eq_ignore_ascii_case(property).then_some((colon, end))
-        })
-        .max_by_key(|(colon, end)| (without_important(style[colon + 1..*end].trim()).is_some(), *colon));
-    let edited = match used {
+    let edited = match used(style, property) {
         Some((colon, end)) => {
             let body = &style[colon + 1..end];
             let lead = body.len() - body.trim_start().len();
@@ -1181,6 +1207,25 @@ mod tests {
             let out = paint("<p>x</p>", "p", "p", css).unwrap();
             assert_eq!(out, format!("<p style=\"color: {}\">x</p>", css.trim()), "{css}");
         }
+    }
+
+    #[test]
+    fn the_colour_and_size_an_edit_wrote_are_read_back_and_nothing_a_style_sheet_sets() {
+        let style = |html: &str| inspect(html, &at("p", "p")).map(|i| (i.color, i.font_px)).unwrap();
+        let sheet = "<style>p{color:red;font-size:20px}</style><p>x</p>";
+        assert_eq!(style(sheet), (None, None));
+        let painted = paint(sheet, "p", "p", "navy").unwrap();
+        let sized = size(&painted, "p", "p", 22.5).unwrap();
+        assert_eq!(style(&sized), (Some("navy".into()), Some(22.5)));
+        assert_eq!(style("<p style=\"color: red !important; COLOR: blue; font-size: 2em\">x</p>"), (Some("red".into()), None));
+    }
+
+    #[test]
+    fn a_value_is_accepted_exactly_when_an_edit_would_take_it() {
+        let color = |css: &str| accepts(&Edit::Color(css.into()));
+        assert!(color("#fc8") && color(" navy ") && color("rgb(1, 2, 3)"));
+        assert!(!color("#ffcc8") && !color("blurple") && !color(""));
+        assert!(accepts(&Edit::Text("Osaka".into())) && !accepts(&Edit::Text("x".repeat(MAX_TEXT + 1))));
     }
 
     #[test]
