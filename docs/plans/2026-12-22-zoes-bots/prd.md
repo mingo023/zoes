@@ -301,6 +301,7 @@ Purpose, model and agent, machine, projects, permission mode, allowed commands, 
 - If the last firing's task is Planned, Working, or in Needs you with an open question or permission or because you stopped it, the new firing is skipped and recorded, and the task says how many were skipped.
 - If it is in Needs you because it failed or stopped without handing in, the new firing runs, so one bad night doesn't end the schedule. The old task closes as "Replaced by the next run", unless it has commits, uncommitted edits, a PR or proof; then it stays.
 - A task in To review never blocks the next firing.
+- A schedule's firing for a bot on a linked machine opens its task on that machine, by the same skip and replace rules, and the task shows here too. If that machine runs an older Zoes without tasks, the prompt goes to the bot's Home chat and no task opens.
 
 **R29. Memory that learns from review.** M · Change (suggestions come only from chat)
 - When the bot suggests a memory in a turn started by your send-back or comment, the suggestion shows on that task, quoting you. It is in no prompt until you accept.
