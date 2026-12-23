@@ -53,7 +53,7 @@ fn lines(id: impl Into<ElementId>, title: String, under: impl IntoIterator<Item 
     let under = under.into_iter().filter(|l| !l.is_empty());
     div()
         .id(id)
-        .child(div().truncate().text_size(px(13.)).line_height(px(19.)).text_color(TEXT).child(title))
+        .child(div().text_size(px(13.)).line_height(px(19.)).text_color(TEXT).child(title))
         .children(under.map(|l| div().text_size(px(12.)).line_height(px(17.)).text_color(TEXT_2).child(l)))
 }
 

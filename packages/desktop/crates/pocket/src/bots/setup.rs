@@ -59,7 +59,8 @@ impl Desktop {
         let harness = provider_name(bot.harness());
         let labels = ["Create bot".to_string(), format!("Start {harness}"), "First message".to_string()];
         let card = div()
-            .w(px(360.))
+            .w_full()
+            .max_w(px(360.))
             .p(px(16.))
             .flex()
             .flex_col()
@@ -90,7 +91,7 @@ impl Desktop {
                     .items_center()
                     .gap(px(4.))
                     .child(div().text_size(px(20.)).font_weight(FontWeight::BOLD).text_color(TEXT).child(bot.name.clone()))
-                    .child(div().text_size(px(13.)).text_color(TEXT_2).child(format!("Your new bot · runs your {harness}"))),
+                    .child(div().text_center().text_size(px(13.)).text_color(TEXT_2).child(format!("Your new bot · runs your {harness}"))),
             )
             .child(card)
             .children(retry)

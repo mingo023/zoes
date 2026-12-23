@@ -259,7 +259,7 @@ impl Desktop {
     }
 
     /// The family says hello: seven mascots hop in turn over a flat fill, and the owner can make a first bot.
-    pub(crate) fn bot_welcome_view(&mut self, cx: &mut Context<Self>) -> Div {
+    pub(crate) fn bot_welcome_view(&mut self, window: &Window, cx: &mut Context<Self>) -> Div {
         use ui::{Acc, Body};
         // Where each sits in the 440×230 stage, by its centre, and how big; the main bot in the middle.
         let family = [
@@ -273,7 +273,7 @@ impl Desktop {
         ];
         let still = cx.reduce_motion() || self.capturing;
         let count = family.len();
-        let stage = div().relative().h(px(230.)).bg(FILL_1).overflow_hidden().children(family.into_iter().enumerate().map(|(i, (acc, body, x, y, size))| {
+        let stage = div().relative().flex_none().w(px(440.)).h(px(230.)).children(family.into_iter().enumerate().map(|(i, (acc, body, x, y, size))| {
             div().absolute().left(px(x - size / 2.)).top(px(y - size / 2.)).child(ui::hopping(
                 ("bot-welcome-hop", i),
                 Look { acc, body },
@@ -284,6 +284,7 @@ impl Desktop {
                 still,
             ))
         }));
+        let stage = div().flex_none().h(px(230.)).bg(FILL_1).overflow_hidden().flex().justify_center().child(stage);
         let later = ui::button("bot-welcome-later", Variant::Secondary, None, "Not now")
             .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.close_overlay(window, cx)));
         let make = ui::button("bot-welcome-make", Variant::Primary, None, "Make a bot").on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
@@ -302,13 +303,16 @@ impl Desktop {
                 div().text_size(px(13.5)).line_height(px(20.)).text_color(TEXT_2).child("Each one takes a job, works on its own, and tells you how it went."),
             )
             .child(div().mt(px(10.)).flex().gap(px(8.)).child(later).child(make));
+        let body = div().id("bot-welcome-body").min_h_0().overflow_y_scroll().child(body);
+        let size = window.viewport_size();
+        let sheet = ui::sheet(div().w(px(440.).min(size.width - px(32.))).max_h(size.height - px(32.)).flex().flex_col());
         div()
             .absolute()
             .inset_0()
             .flex()
             .items_center()
             .justify_center()
-            .child(ui::sheet(div().w(px(440.)).flex().flex_col()).rounded(px(R_DIALOG)).overflow_hidden().occlude().child(stage).child(body))
+            .child(sheet.rounded(px(R_DIALOG)).overflow_hidden().occlude().child(stage).child(body))
     }
 
     pub(crate) fn ask_delete_bot(&mut self, bot: &str, window: &mut Window, cx: &mut Context<Self>) {
@@ -380,15 +384,20 @@ impl Desktop {
         let delete =
             ui::button("bot-delete-go", Variant::Danger, None, writes.label(&key, if writes.failed(&key) { "Retry" } else { "Delete bot" }, "Deleting…"));
         let lead = div().flex().child(ui::mascot(Look::decode(&bot.avatar), 44., Mood::Oops));
-        let title = format!("Delete {}?", bot.name);
+        let title = div().text_size(px(14.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child(format!("Delete {}?", bot.name));
         let delete = delete.when(ready, |b| b.on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.delete_bot(&bot, window, cx))));
         let buttons = [sheet.cancel(cancel, window), sheet.confirm(delete, ready, window)];
-        div().absolute().inset_0().child(div().id("bot-delete-sheet").size_full().child(ui::ruled_dialog(
-            Some(lead),
-            &title,
-            [body.into_any_element()],
-            buttons,
-        )))
+        let top = div().p(px(20.)).flex().flex_col().gap(px(10.)).child(lead).child(title).child(body);
+        let top = div().id("bot-delete-body").min_h_0().overflow_y_scroll().child(top);
+        let foot = div().flex_none().px(px(16.)).py(px(12.)).flex().justify_end().gap(px(8.)).border_t(px(0.5)).border_color(SEPARATOR).children(buttons);
+        let size = window.viewport_size();
+        // `ui::ruled_dialog`, held inside a narrow window.
+        let dialog = ui::pop(div().w(px(410.).min(size.width - px(32.))).max_h(size.height - px(32.)).flex().flex_col())
+            .rounded(px(R_DIALOG))
+            .occlude()
+            .child(top)
+            .child(foot);
+        div().absolute().inset_0().child(div().id("bot-delete-sheet").size_full().flex().items_center().justify_center().child(dialog))
     }
 
     /// Why nothing that needs `host` can be done.

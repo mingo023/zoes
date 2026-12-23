@@ -165,7 +165,7 @@ impl Desktop {
             Overlay::WorkerLog(task) => self.worker_log_sheet(task, cx),
             Overlay::NewThread => self.thread_form(window, cx),
             Overlay::BotTask => self.task_sheet_view(window, cx),
-            Overlay::BotWelcome => self.bot_welcome_view(cx),
+            Overlay::BotWelcome => self.bot_welcome_view(window, cx),
             Overlay::WakeEditor => self.wake_editor_view(),
             Overlay::Boat => self.boat_view(cx),
             Overlay::AddTo => self.add_to_view(cx),

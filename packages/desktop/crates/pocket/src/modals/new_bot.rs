@@ -27,6 +27,9 @@ const CLOSE: f32 = 28.;
 const NARROW_PICKER: f32 = 432.;
 /// In a window this narrow or this low only the starters scroll, and the look picker takes their place.
 const COMPACT: (f32, f32) = (500., 740.);
+/// Below this window width a starter's schedule takes two lines and Name has no room for its placeholder.
+const TINY: f32 = 360.;
+const NAME_YOUR_BOT: &str = "Name your bot";
 /// What the starters take in two columns, held while they load so the sheet stays put.
 const ROLES: f32 = 262.;
 
@@ -87,6 +90,7 @@ pub(crate) struct NewBotForm {
     came: Came,
     starters_scroll: ScrollHandle,
     picker_scroll: ScrollHandle,
+    tiny: bool,
     /// The look's picker shows.
     picking: bool,
     /// Name takes the focus at the next render.
@@ -105,7 +109,7 @@ impl EventEmitter<NewBotEvent> for NewBotForm {}
 
 impl NewBotForm {
     pub(crate) fn new(writes: Writes, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let name = cx.new(|cx| InputState::new(window, cx).placeholder("Name your bot"));
+        let name = cx.new(|cx| InputState::new(window, cx).placeholder(NAME_YOUR_BOT));
         let typed = |this: &mut Self, _, ev: &InputEvent, cx: &mut Context<Self>| {
             if let InputEvent::Change = ev {
                 (this.error, this.failed) = (None, false);
@@ -123,6 +127,7 @@ impl NewBotForm {
             came: Came::Unoffered,
             starters_scroll: ScrollHandle::new(),
             picker_scroll: ScrollHandle::new(),
+            tiny: false,
             picking: false,
             to_name: false,
             acc: Roving::new(cx),
@@ -341,7 +346,8 @@ impl NewBotForm {
         };
         let rows = self.starters.chunks(if narrow { 1 } else { 2 });
         let rows: Vec<Div> = rows.map(|row| div().flex().gap(px(8.)).children(row.iter().map(|s| card(s, cx)).collect::<Vec<_>>())).collect();
-        let schedule = picked.filter(|s| !s.schedule.is_empty()).map(|s| format!("{} · Off. Turn it on in Automations.", s.schedule));
+        let schedule =
+            picked.filter(|s| !s.schedule.is_empty()).map(|s| format!("{} · Off.{}Turn it on in Automations.", s.schedule, if self.tiny { "\n" } else { " " }));
         let head = div()
             .flex()
             .flex_none()
@@ -384,7 +390,7 @@ impl NewBotForm {
                 Some(row) => d.child(row),
                 None => d.child(cards),
             })
-            .child(div().flex_none().h(px(17.)).text_size(px(12.)).line_height(px(17.)).text_color(TEXT_2).children(schedule))
+            .child(div().flex_none().h(px(if self.tiny { 34. } else { 17. })).text_size(px(12.)).line_height(px(17.)).text_color(TEXT_2).children(schedule))
     }
 
     fn name_field(&self) -> Div {
@@ -474,6 +480,10 @@ impl Render for NewBotForm {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if std::mem::take(&mut self.to_name) {
             self.name.update(cx, |s, cx| s.focus(window, cx));
+        }
+        let tiny = window.viewport_size().width < px(TINY);
+        if std::mem::replace(&mut self.tiny, tiny) != tiny {
+            self.name.update(cx, |s, cx| s.set_placeholder(if tiny { "" } else { NAME_YOUR_BOT }, window, cx));
         }
         let look = self.draft.editing.as_ref().map(|b| look_key(b));
         let saving = look.as_ref().is_some_and(|k| self.writes.pending(k));
