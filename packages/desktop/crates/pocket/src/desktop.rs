@@ -376,6 +376,9 @@ impl Desktop {
         if self.agents.hides(id) {
             return;
         }
+        if self.visit_session(id, window, cx) {
+            return;
+        }
         let id = &self.delegated_show(id);
         let Some(term) = self.agents.get(id).map(|a| a.term().to_string()) else { return };
         if self.show_bot_home(&term, window, cx) {
@@ -630,7 +633,14 @@ impl Desktop {
 
     /// Whether the main view shows panes with no overlay, menu or creating page over them.
     pub(crate) fn panes_on_screen(&self, cx: &App) -> bool {
-        self.session_tree(cx).is_some() && self.shown_create(cx).is_none() && self.overlay.is_none() && !self.menu_open(cx)
+        let panes = self.session_tree(cx).is_some() && self.shown_create(cx).is_none();
+        (panes || self.visiting().is_some()) && self.overlay.is_none() && !self.menu_open(cx)
+    }
+
+    /// Whether a session is on screen, in a pane or on the Bots page, with nothing over it.
+    pub(crate) fn session_on_screen(&self, cx: &App) -> bool {
+        let panes = self.screen == Screen::Sessions && !self.new_form.read(cx).shown();
+        (panes || self.visiting().is_some()) && self.overlay.is_none()
     }
 
     /// The worktree whose panes the main view shows.
@@ -850,6 +860,7 @@ impl Render for Desktop {
         self.sync_machines();
         self.refresh_merges(cx);
         self.sync_panels(cx);
+        self.settle_visit(window, cx);
         self.sync_pr_side(cx);
         // A capture draws one frame a step, which would catch a glide midway.
         let (now, capturing, reduce_motion) = (Instant::now(), self.capturing, cx.reduce_motion() || self.capturing);

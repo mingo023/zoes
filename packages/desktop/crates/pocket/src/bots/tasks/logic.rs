@@ -319,6 +319,22 @@ pub(crate) fn moved(before: &[WorkRow], now: &[WorkRow]) -> (Vec<TaskKey>, Optio
     (came, if let [one] = left[..] { Some(one) } else { None })
 }
 
+/// Where on a task the owner lands back from a run's session.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(super) enum Returned<'a> {
+    Run(&'a str),
+    Runs,
+    Title,
+}
+
+pub(super) fn returned<'a>(runs: &[WorkRun], run: &'a str) -> Returned<'a> {
+    match runs {
+        [] => Returned::Title,
+        _ if runs.iter().any(|r| r.id == run) => Returned::Run(run),
+        _ => Returned::Runs,
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(crate) enum Way {
     Queue,
@@ -505,6 +521,12 @@ pub(crate) fn short(sha: &str) -> String {
 mod tests {
     use super::*;
     use agents::bots::work::WorkQueue;
+
+    #[test]
+    fn the_owner_lands_on_the_run_they_left_or_on_what_is_nearest_once_it_is_gone() {
+        let runs = ["r1", "r2"].map(|id| WorkRun { id: id.into(), ..Default::default() });
+        assert_eq!([returned(&runs, "r2"), returned(&runs, "r9"), returned(&[], "r2")], [Returned::Run("r2"), Returned::Runs, Returned::Title]);
+    }
 
     #[test]
     fn a_lone_run_leaves_the_missing_tokens_to_the_total() {

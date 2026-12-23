@@ -195,12 +195,14 @@ impl Desktop {
 
     /// Whether a chat on screen previews an image; one left open in a chat no longer drawn can't take its Esc.
     pub(crate) fn chat_previewing_image(&self, cx: &App) -> bool {
+        let previews = |id: &str| self.chats.views.get(id).is_some_and(|v| v.read(cx).images.lightbox.is_some());
+        if let Some(visited) = self.visiting() {
+            return previews(&visited.id);
+        }
         let Some(w) = self.session_tree(cx).and_then(|t| self.workspaces.read(cx).get(&t)) else { return false };
         self.screen == Screen::Sessions
             && w.shown().into_iter().any(|(_, tab)| match tab {
-                Tab::Term(t) => {
-                    self.summary(&self.delegated_term(t)).and_then(|a| self.chats.views.get(&a.id)).is_some_and(|v| v.read(cx).images.lightbox.is_some())
-                }
+                Tab::Term(t) => self.summary(&self.delegated_term(t)).is_some_and(|a| previews(&a.id)),
                 _ => false,
             })
     }

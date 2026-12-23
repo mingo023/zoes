@@ -64,6 +64,12 @@ impl Desktop {
         div().flex_1().min_w_0().min_h_0().flex().flex_col().child(paper)
     }
 
+    /// The bot's page with a session its chat started in the chat's place.
+    pub(super) fn bot_home_with(&mut self, session: Div, cx: &mut Context<Self>) -> Div {
+        let head = self.shown_bot().map(|bot| self.home_head(&bot, cx));
+        div().flex_1().min_w_0().min_h_0().flex().flex_col().children(head).child(session)
+    }
+
     pub(crate) fn home_width(&self) -> f32 {
         let page = self.bot_screens.tasks.width.get();
         if self.bots_narrow() { page - 16. } else { page - super::tasks::logic::list_width(page) - 8. }
@@ -76,7 +82,9 @@ impl Desktop {
         let head = self.home_head(&bot, cx);
         let tab = self.bot_screens.tab;
         let body = if tab == Tab::Manage { self.manage_view(&bot, window, cx) } else { self.home_chat(&bot, window, cx) };
-        let body = div().relative().flex_1().min_h_0().flex().flex_col().child(body);
+        let crumb = self.live_chat(&bot).filter(|a| tab == Tab::Chat && self.visit_task(a).is_some());
+        let crumb = crumb.and_then(|a| self.delegated_crumb(&a, window, cx)).map(crate::delegated::crumb_row);
+        let body = div().relative().flex_1().min_h_0().flex().flex_col().children(crumb).child(body);
         let body = match self.bot_screens.manage.entering(&bot.id, tab, cx.reduce_motion()) {
             Some(n) => {
                 let fade = Animation::new(super::manage::FADE).with_easing(ease_out_quint());

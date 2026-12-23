@@ -4,7 +4,7 @@ use super::markdown::{Open, Press};
 use super::tool_row::Tools;
 use super::workflow;
 use crate::desktop::Desktop;
-use crate::desktop::chrome::{Screen, id};
+use crate::desktop::chrome::id;
 use crate::glide::Glide;
 use crate::util::now_ms;
 use chat::{Block, Command, ToolCall, ToolKind, ToolStatus, Transcript};
@@ -367,7 +367,7 @@ impl Desktop {
 
     /// Esc on the session on screen goes back from a workflow's agent, else closes its dock; true when it did either.
     pub(crate) fn chat_escape_dock(&mut self, cx: &mut Context<Self>) -> bool {
-        let session = self.session().filter(|_| self.screen == Screen::Sessions && self.overlay.is_none() && !self.new_form.read(cx).shown());
+        let session = self.session().filter(|_| self.session_on_screen(cx));
         let dock = self.chats.dock.read(cx);
         let dock_in = dock.open().map(|(agent, _)| agent);
         let map_open = dock_in.is_some_and(|a| self.chats.map.read(cx).nav.is_open(a));

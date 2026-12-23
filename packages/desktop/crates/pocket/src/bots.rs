@@ -17,6 +17,7 @@ pub(crate) mod soul;
 pub(crate) mod status;
 pub(crate) mod tab;
 pub(crate) mod tasks;
+pub(crate) mod visit;
 pub(crate) mod wakes;
 pub(crate) mod writes;
 
@@ -75,6 +76,7 @@ pub(crate) struct BotScreens {
     pub(crate) writes: writes::Writes,
     entered: bool,
     home_shown: bool,
+    visit: Option<visit::Visit>,
 }
 
 /// How long the list waits for pocketd's bots before it says it couldn't load them.
@@ -143,6 +145,7 @@ impl BotScreens {
             writes,
             entered: false,
             home_shown: false,
+            visit: None,
         };
         subs.extend(chat_subs);
         subs.extend(manage_subs);
@@ -160,7 +163,7 @@ impl BotScreens {
 }
 
 impl Desktop {
-    pub(crate) fn bots_surface(&mut self, cx: &mut Context<Self>) -> Div {
+    pub(crate) fn bots_surface(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         crate::desktop::caption::set_strip(crate::desktop::caption::HAS_CAPTION);
         if self.first_launch() {
             return self.first_bot(cx);
@@ -183,7 +186,8 @@ impl Desktop {
         )
         .absolute()
         .inset_0();
-        let reading = if on_tasks { self.bot_screens.tasks.reading() } else { self.bot_screens.home_shown };
+        let over = self.visit_over_task();
+        let reading = if on_tasks { over || self.bot_screens.tasks.reading() } else { self.bot_screens.home_shown };
         let column = (!narrow || !reading).then(|| {
             let list = StyleRefinement::default().w_full().flex_1().min_h_0();
             let list = if on_tasks {
@@ -196,7 +200,13 @@ impl Desktop {
             if narrow { column.flex_1().min_w_0() } else { column.flex_none().w(px(tasks::logic::list_width(width.get()))) }
         });
         let paper = (!narrow || reading).then(|| {
-            let paper = if on_tasks { self.paper_view() } else { self.bot_home() };
+            let visit = if over || self.visit_under_chat() { self.visit_view(window, cx) } else { None };
+            let paper = match visit {
+                Some(visit) if over => visit,
+                Some(visit) => self.bot_home_with(visit, cx),
+                None if on_tasks => self.paper_view(),
+                None => self.bot_home(),
+            };
             let paper = paper.rounded(px(8.)).overflow_hidden().bg(theme::SURFACE_SOLID).shadow(vec![ui::ring(theme::HAIRLINE, 1.)]);
             div().flex_1().min_w_0().flex().p(px(8.)).when(!narrow, |d| d.pl_0()).child(paper)
         });
@@ -273,6 +283,7 @@ impl Desktop {
     }
 
     pub(crate) fn show_bots_column(&mut self, cx: &mut Context<Self>) {
+        self.end_visit();
         self.bot_screens.home_shown = false;
         self.bot_screens.tasks.stop_reading();
         cx.notify();
@@ -427,6 +438,7 @@ impl Desktop {
     }
 
     pub(crate) fn change_tab(&mut self, tab: Tab, cx: &mut Context<Self>) {
+        self.end_visit();
         let came = tab == Tab::Manage && self.bot_screens.tab != tab;
         self.bot_screens.tab = tab;
         self.bot_screens.manage.pages.route.went();
@@ -612,6 +624,9 @@ impl Desktop {
             return window.focus(&self.root, cx);
         }
         if self.close_menus(cx) || self.leave_answer(window, cx) || self.escape_tasks(window, cx) || self.escape_manage(window, cx) {
+            return;
+        }
+        if self.back_to_task(window, cx) {
             return;
         }
         if self.bot_screens.tab != Tab::Chat {

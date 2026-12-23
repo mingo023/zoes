@@ -558,6 +558,9 @@ impl Desktop {
     /// The terminals on screen: those of the tabs the drawn panes show.
     fn visible_panes(&mut self, cx: &mut App) -> Vec<String> {
         // A bot's home chat is on screen as a Sessions pane is, so it asks for its history and timeline too.
+        if let Some(a) = self.visiting() {
+            return vec![a.term().to_string()];
+        }
         if self.screen == Screen::Bots {
             let shown = self.shown_bot().map(|bot| bot.terminal_id).filter(|t| !t.is_empty());
             return shown.map(|t| vec![self.delegated_term(&t)]).unwrap_or_default();
@@ -572,7 +575,7 @@ impl Desktop {
         let active = window.is_window_active() || self.capturing;
         let mut panes = if active { self.visible_panes(cx) } else { Vec::new() };
         let mut worker = None;
-        if active && self.screen == Screen::Bots && self.bot_screens.tab == crate::bots::tab::Tab::Chat {
+        if active && self.screen == Screen::Bots && self.visiting().is_none() && self.bot_screens.tab == crate::bots::tab::Tab::Chat {
             use crate::bot_chat::threads::View;
             match self.bot_screens.threads.view {
                 View::Thread { .. } => {

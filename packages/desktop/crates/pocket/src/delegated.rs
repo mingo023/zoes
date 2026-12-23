@@ -7,6 +7,7 @@ mod push;
 mod reports;
 mod session;
 
+pub(crate) use child_view::crumb_row;
 pub(crate) use delivery::{Arrivals, delivered};
 pub(crate) use reports::{Group, Report, drawn, group, reading, spans, standing};
 
@@ -151,7 +152,7 @@ pub(crate) fn session_link(link: &str) -> Option<&str> {
 }
 
 /// The chat whose tab shows `agent`, when `agent` has no tab of its own: the nearest chat above it that is listed and isn't hidden itself.
-fn owner<'a>(list: &'a [Summary], agent: &str) -> Option<&'a str> {
+pub(crate) fn owner<'a>(list: &'a [Summary], agent: &str) -> Option<&'a str> {
     let hidden = crate::status::hidden_children(list);
     let mut at = list.iter().find(|a| a.id == agent).filter(|a| hidden.contains(a.id.as_str()))?;
     for _ in 0..list.len() {
@@ -239,10 +240,22 @@ impl Desktop {
         self.delegated.reconnected(host);
     }
 
+    /// Says so when `agent` can't be shown because its host isn't connected.
+    pub(crate) fn delegated_away(&self, agent: &str, cx: &mut Context<Self>) -> bool {
+        let Some(host) = unlisted_host(&self.agents.list, agent) else { return false };
+        self.fail(format!("That session runs on {}, which isn't connected", self.host_name(host)), cx);
+        cx.notify();
+        true
+    }
+
+    /// Drops the push under way, so the next session shows in place at once.
+    pub(crate) fn delegated_still(&mut self) {
+        self.delegated.push = None;
+    }
+
     pub(crate) fn delegated_open(&mut self, agent: &str, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(host) = unlisted_host(&self.agents.list, agent) {
-            self.fail(format!("That session runs on {}, which isn't connected", self.host_name(host)), cx);
-            return cx.notify();
+        if self.delegated_away(agent, cx) {
+            return;
         }
         let from = self.session().map(str::to_string);
         self.delegated.push = from.and_then(|from| {

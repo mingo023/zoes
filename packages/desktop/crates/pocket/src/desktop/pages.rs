@@ -88,7 +88,7 @@ impl Desktop {
             Screen::Activity => Some(self.activity_page(cx)),
             Screen::Automations => Some(self.automations_page(cx)),
             Screen::Board => Some(self.board_page(window, cx)),
-            Screen::Bots => Some(self.bots_surface(cx)),
+            Screen::Bots => Some(self.bots_surface(window, cx)),
             Screen::Sessions | Screen::Settings => None,
         }
     }
@@ -100,6 +100,8 @@ impl Desktop {
             Screen::Activity => self.escape_activity(window, cx),
             Screen::Automations => self.escape_automations(cx),
             Screen::Board => self.escape_board(window, cx),
+            // The session has the ask Esc is for.
+            Screen::Bots if self.visiting().is_some() && !self.tasks_searching(window, cx) => return false,
             Screen::Bots => self.escape_bots(window, cx),
             Screen::Sessions => return false,
         }

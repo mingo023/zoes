@@ -30,7 +30,7 @@ use blocks::{Block, View};
 use changes::Shown;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::*;
-use logic::{Came, Line, LineId, On, Way};
+use logic::{Came, Line, LineId, On, Returned, Way};
 pub(crate) use page::{note, off, small, state_tag};
 pub(crate) use sheets::{cancel, task_sheet};
 use std::cell::Cell;
@@ -93,6 +93,9 @@ pub(crate) struct Tasks {
     revealing: Option<TaskKey>,
     from: Option<(String, Tab)>,
     direct: bool,
+    /// The run whose session was opened last, and what has the focus once the owner is back.
+    opened: Option<String>,
+    opener: FocusHandle,
     footer: footer::Foot,
     sheet: Option<sheets::Sheet>,
     form: new_task::NewForm,
@@ -216,6 +219,8 @@ impl Tasks {
             revealing: None,
             from: None,
             direct: false,
+            opened: None,
+            opener: cx.focus_handle().tab_stop(true),
             footer,
             sheet: None,
             form,
@@ -302,6 +307,14 @@ impl Tasks {
 
     pub(super) fn reading(&self) -> bool {
         self.reading && (self.picked.is_some() || self.ended)
+    }
+
+    pub(super) fn picked(&self) -> Option<&TaskKey> {
+        self.picked.as_ref()
+    }
+
+    pub(super) fn opened(&mut self, run: &str) {
+        self.opened = Some(run.to_string());
     }
 
     pub(super) fn forget_origin(&mut self) {
@@ -557,6 +570,7 @@ impl Desktop {
     }
 
     fn show_task(&mut self, key: TaskKey, how: Option<Enter>, cx: &mut Context<Self>) {
+        self.end_visit();
         (self.bot_screens.tasks.menu, self.bot_screens.tasks.decided) = (None, None);
         if self.bot_screens.tasks.picked.as_ref() == Some(&key) {
             return cx.notify();
@@ -665,7 +679,10 @@ impl Desktop {
             self.open_new_bot_in(None, window, cx);
             return true;
         }
-        let busy = self.overlay.is_some() || self.bot_screens.tasks.menu.is_some() || self.bot_screens.chat.images.lightbox.is_some();
+        let busy = self.overlay.is_some()
+            || self.bot_screens.visit.is_some()
+            || self.bot_screens.tasks.menu.is_some()
+            || self.bot_screens.chat.images.lightbox.is_some();
         let on = if self.root.is_focused(window) || self.bot_screens.tasks.notice.is_focused(window) {
             On::Page
         } else if self.bot_screens.tasks.reader.gutter.is_focused(window) {
@@ -706,6 +723,31 @@ impl Desktop {
         }
     }
 
+    pub(crate) fn tasks_searching(&self, window: &Window, cx: &App) -> bool {
+        self.bot_screens.tasks.search.focus_handle(cx).is_focused(window)
+    }
+
+    /// Back on task `key` from a run's session, with the focus on what opened it.
+    pub(super) fn resume_task(&mut self, key: TaskKey, window: &mut Window, cx: &mut Context<Self>) {
+        if self.bot_screens.tasks.picked.as_ref() != Some(&key) {
+            self.show_task(key.clone(), None, cx);
+        }
+        let gone = self.agents.work.tasks.get(&key).is_some_and(|t| t.gone);
+        if gone && !drafts::unsent(&self.task_draft(&key)) {
+            self.put_task_away();
+            self.show_receipt("deleted", "This task was deleted.".into(), false, cx);
+            return window.focus(&self.root, cx);
+        }
+        window.focus(&self.bot_screens.tasks.opener, cx);
+    }
+
+    /// What of the open task the focus goes back to: the run, or what comes nearest once that is gone.
+    fn returned_to(&self) -> Option<Returned<'_>> {
+        let run = self.bot_screens.tasks.opened.as_deref()?;
+        let page = self.picked_task()?.1.page.as_ref()?;
+        Some(logic::returned(&page.runs, run))
+    }
+
     pub(crate) fn escape_tasks(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if !self.on_tasks() {
             return false;
@@ -718,7 +760,7 @@ impl Desktop {
         if self.shut_editor(window, cx) {
             return true;
         }
-        let searching = self.bot_screens.tasks.search.focus_handle(cx).is_focused(window);
+        let searching = self.tasks_searching(window, cx);
         window.focus(&self.root, cx);
         if searching {
             return true;

@@ -2,7 +2,7 @@
 
 use super::blocks::Fold;
 use super::footer::Editing;
-use super::logic;
+use super::logic::{self, Returned};
 use super::page::{clock, link_row, meta, note, prose, quoted, small};
 use super::{Menu, evidence::code};
 use crate::desktop::Desktop;
@@ -117,8 +117,10 @@ impl Desktop {
             if run.session_open { "Open session" } else { "Session closed" },
         );
         let session = if run.session_open {
-            let id = run.session_id.clone();
-            session.on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.focus_agent(&id, window, cx)))
+            let (of, id) = (run.id.clone(), run.session_id.clone());
+            session
+                .when(self.returned_to() == Some(Returned::Run(&run.id)), |d| d.track_focus(&self.bot_screens.tasks.opener))
+                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.open_run_session(&of, &id, window, cx)))
         } else {
             super::page::off(session)
         };

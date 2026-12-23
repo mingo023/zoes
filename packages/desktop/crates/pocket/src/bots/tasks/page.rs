@@ -3,7 +3,7 @@
 use super::arrivals::STEPS;
 use super::blocks::{self, Block, Section};
 use super::ids;
-use super::logic::{self, Way};
+use super::logic::{self, Returned, Way};
 use super::{Enter, Menu};
 use crate::desktop::Desktop;
 use crate::modals::focus::{filled_stop, mark, stop};
@@ -230,6 +230,7 @@ impl Desktop {
             Block::Copy => self.copy_note(page, cx),
             Block::Title => div().pt(px(8.)).pb(px(8.)).child(
                 div()
+                    .when(self.returned_to() == Some(Returned::Title), |d| d.track_focus(&self.bot_screens.tasks.opener))
                     .text_size(px(logic::title_size(self.bot_screens.tasks.width.get())))
                     .line_height(relative(1.2))
                     .font_weight(FontWeight::SEMIBOLD)
@@ -281,7 +282,9 @@ impl Desktop {
                 match s {
                     Section::Changes => self.changes_head(row, t, cx),
                     Section::Checks => row.child(meta(page.handin.as_ref().map_or(0, |h| h.checks.len()).to_string()).id("task-checks-count")),
-                    Section::Runs => row.child(meta(logic::totals(&page.totals))),
+                    Section::Runs => row
+                        .when(self.returned_to() == Some(Returned::Runs), |d| d.track_focus(&self.bot_screens.tasks.opener))
+                        .child(meta(logic::totals(&page.totals))),
                     _ => row,
                 }
             }

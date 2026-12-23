@@ -354,7 +354,7 @@ impl Desktop {
 
     pub(crate) fn chat_select_offer(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         // Nothing else drops the offer when a key or the app leaves its chat.
-        if self.screen != Screen::Sessions || self.overlay.is_some() {
+        if !self.session_on_screen(cx) {
             return None;
         }
         let (shown, writable) = (self.session()?.to_string(), !self.agents.observe_only());

@@ -1,6 +1,7 @@
 use crate::automations::logic::clock;
 use crate::desktop::Desktop;
-use crate::desktop::chrome::Screen;
+use crate::modals::focus::stop;
+use crate::sidebar::rail::tipped;
 use crate::status;
 use agents::Summary;
 use chrono::{Local, TimeZone};
@@ -29,12 +30,31 @@ where
     if at > 0 { format!("Delegated by {by} \u{b7} {}", clock(at, tz)) } else { format!("Delegated by {by}") }
 }
 
-/// `‹ <chat> / <session>` over the top of a delegated session's chat; Back is the chat that delegated it.
+/// Where a session's breadcrumb goes back to.
+#[derive(Clone)]
+enum Back {
+    Chat {
+        id: String,
+        title: String,
+    },
+    /// The task it was opened from, by title, and how wide the page that shows it is.
+    Task {
+        title: String,
+        width: f32,
+        /// An open request holds Escape.
+        asking: bool,
+    },
+}
+
+/// The narrowest page with room for the key hint, and for the session's name beside Back to task.
+const HINTED: f32 = 520.;
+const NAMED: f32 = 240.;
+
+/// `‹ <chat> / <session>` over the top of a delegated session's chat; Back is the chat that delegated it, or the task it was opened from.
 /// The chat fades out beneath it, or on a see-through page, stops at its edge.
 #[derive(Clone)]
 pub(crate) struct Crumb {
-    parent: String,
-    parent_title: String,
+    back: Back,
     provider: String,
     title: String,
     down: Option<String>,
@@ -42,33 +62,47 @@ pub(crate) struct Crumb {
 
 pub(crate) enum CrumbEvent {
     Back(String),
+    Task,
 }
 
 impl EventEmitter<CrumbEvent> for Crumb {}
 
 impl Render for Crumb {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let to = self.parent.clone();
         let solid: Hsla = if is_dark() { window_fill() } else { SURFACE_SUNKEN.into() };
+        let (id, label, width, asking) = match &self.back {
+            Back::Chat { title, .. } => ("delegated-back", title.clone(), f32::MAX, false),
+            Back::Task { width, asking, .. } => ("task-session-back", "Back to task".to_string(), *width, *asking),
+        };
         let back = div()
-            .id("delegated-back")
+            .id(id)
             .h(px(28.))
             .pl(px(6.))
             .pr(px(9.))
             .flex()
             .items_center()
             .gap(px(6.))
-            .flex_shrink(1.)
-            .min_w_0()
+            .map(|d| if matches!(self.back, Back::Task { .. }) { d.flex_none() } else { d.flex_shrink(1.).min_w_0() })
             .rounded(px(8.))
             .text_size(px(13.))
             .text_color(TEXT_3)
             .cursor_pointer()
             .hover(|s| s.bg(FILL_3).text_color(TEXT))
-            .on_click(cx.listener(move |_, _, _, cx| cx.emit(CrumbEvent::Back(to.clone()))))
             .child(icon("back", 14., TEXT_3))
-            .child(div().min_w_0().truncate().child(self.parent_title.clone()));
+            .child(div().min_w_0().truncate().child(label));
+        let back = match &self.back {
+            Back::Chat { id, .. } => {
+                let to = id.clone();
+                back.on_click(cx.listener(move |_, _, _, cx| cx.emit(CrumbEvent::Back(to.clone()))))
+            }
+            Back::Task { title, .. } => {
+                let tip = if title.is_empty() { "Back to task".to_string() } else { format!("Back to task \u{b7} {title}") };
+                stop(tipped(back, tip)).on_click(cx.listener(|_, _, _, cx| cx.emit(CrumbEvent::Task)))
+            }
+        };
+        let hinted = width >= HINTED;
         div()
+            .id(if matches!(self.back, Back::Task { .. }) { "task-session-crumb" } else { "delegated-crumb" })
             .absolute()
             .top_0()
             .left_0()
@@ -81,24 +115,35 @@ impl Render for Crumb {
             .items_center()
             .gap(px(4.))
             .child(back)
-            .child(div().text_size(px(13.)).text_color(TEXT_6).child("/"))
-            .child(
-                div()
-                    .min_w_0()
-                    .px(px(6.))
-                    .flex()
-                    .items_center()
-                    .gap(px(7.))
-                    .text_size(px(13.))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(TEXT)
-                    .child(provider_icon(&self.provider, 13., TEXT))
-                    .child(div().min_w_0().truncate().child(self.title.clone()))
-                    .children(self.down.clone().map(|label| div().flex_none().font_weight(FontWeight::NORMAL).text_color(WAITING_TEXT).child(label))),
-            )
+            .when(width >= NAMED, |d| {
+                d.child(div().text_size(px(13.)).text_color(TEXT_6).child("/")).child(
+                    div()
+                        .min_w_0()
+                        .px(px(6.))
+                        .flex()
+                        .items_center()
+                        .gap(px(7.))
+                        .text_size(px(13.))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(TEXT)
+                        .child(provider_icon(&self.provider, 13., TEXT))
+                        .child(div().min_w_0().truncate().child(self.title.clone()))
+                        .children(
+                            self.down
+                                .clone()
+                                .filter(|_| hinted)
+                                .map(|label| div().flex_none().font_weight(FontWeight::NORMAL).text_color(WAITING_TEXT).child(label)),
+                        ),
+                )
+            })
             .child(div().flex_1())
-            .child(ui::kbd("esc"))
+            .when(hinted && !asking, |d| d.child(ui::kbd("esc")))
     }
+}
+
+/// The breadcrumb as a row of its own, over what doesn't leave room for it.
+pub(crate) fn crumb_row(crumb: Entity<Crumb>) -> Div {
+    div().relative().w_full().h(px(CRUMB_H)).flex_none().child(crumb)
 }
 
 impl Desktop {
@@ -106,12 +151,19 @@ impl Desktop {
         parent_of(&self.agents.list, agent)
     }
 
-    fn crumb_parent(&self, agent: &str) -> Option<&Summary> {
-        self.delegated_parent(agent)
+    fn crumb_back(&self, agent: &str) -> Option<Back> {
+        if let Some(title) = self.visit_task(agent) {
+            return Some(Back::Task { title, width: self.home_width(), asking: self.asking(agent) });
+        }
+        self.delegated_parent(agent).map(|p| Back::Chat { id: p.id.clone(), title: status::title(p) })
+    }
+
+    fn asking(&self, agent: &str) -> bool {
+        self.agents.pending.iter().any(|p| p.agent_id == agent)
     }
 
     pub(crate) fn delegated_inset(&self, agent: &str) -> f32 {
-        inset(self.crumb_parent(agent).is_some())
+        inset(self.visit_task(agent).is_some() || self.delegated_parent(agent).is_some())
     }
 
     pub(crate) fn delegated_by(&self, agent: &str) -> Option<(String, String)> {
@@ -127,21 +179,10 @@ impl Desktop {
     }
 
     pub(crate) fn delegated_crumb(&mut self, agent: &str, window: &mut Window, cx: &mut Context<Self>) -> Option<Entity<Crumb>> {
-        let look = self.crumb_parent(agent).zip(self.agents.get(agent)).map(|(parent, child)| {
-            let down = self
-                .agents
-                .delegations
-                .of(&parent.id)
-                .iter()
-                .find(|d| d.child_id == agent)
-                .and_then(|d| super::unreachable_host(d, &self.fleet.hosts.list, &self.fleet.hosts.links));
-            Crumb {
-                parent: parent.id.clone(),
-                parent_title: status::title(parent),
-                provider: child.provider.clone(),
-                title: status::title(child),
-                down: down.map(|host| super::unreachable_label(&host)),
-            }
+        let look = self.crumb_back(agent).zip(self.agents.get(agent)).map(|(back, child)| {
+            let task = self.agents.delegations.of(&child.parent).iter().find(|d| d.child_id == agent);
+            let down = task.and_then(|d| super::unreachable_host(d, &self.fleet.hosts.list, &self.fleet.hosts.links));
+            Crumb { back, provider: child.provider.clone(), title: status::title(child), down: down.map(|host| super::unreachable_label(&host)) }
         });
         let Some(look) = look else {
             self.delegated.crumbs.remove(agent);
@@ -153,6 +194,7 @@ impl Desktop {
                 let view = cx.new(|_| look.clone());
                 let sub = cx.subscribe_in(&view, window, |this, _, ev: &CrumbEvent, window, cx| match ev {
                     CrumbEvent::Back(parent) => this.delegated_open(parent, window, cx),
+                    CrumbEvent::Task => _ = this.back_to_task(window, cx),
                 });
                 self.delegated.crumbs.insert(agent.to_string(), super::Slot { view: view.clone(), _sub: sub });
                 view
@@ -170,17 +212,19 @@ impl Desktop {
     }
 
     pub(crate) fn delegated_back(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.session().is_some_and(|id| self.visit_task(id).is_some()) {
+            return self.back_to_task(window, cx);
+        }
         let Some(parent) = self.session().and_then(|id| self.delegated_parent(id)).map(|p| p.id.clone()) else { return false };
         self.delegated_open(&parent, window, cx);
         true
     }
 
     pub(crate) fn delegated_escape(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        let Some(agent) = self.session().filter(|_| self.screen == Screen::Sessions && self.overlay.is_none() && !self.new_form.read(cx).shown()) else {
+        let Some(agent) = self.session().filter(|_| self.session_on_screen(cx) && !self.tasks_searching(window, cx)) else {
             return false;
         };
-        let asking = self.agents.pending.iter().any(|p| p.agent_id == agent);
-        escape_leaves(self.delegated_parent(agent).is_some(), asking) && self.delegated_back(window, cx)
+        escape_leaves(self.visit_task(agent).is_some() || self.delegated_parent(agent).is_some(), self.asking(agent)) && self.delegated_back(window, cx)
     }
 }
 
