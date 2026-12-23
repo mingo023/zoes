@@ -90,6 +90,8 @@ pub(crate) struct Tasks {
     seek: bool,
     /// The task takes the list's place while the page is narrow.
     reading: bool,
+    /// The last decision left nothing to read, which a narrow page says in the task's place.
+    ended: bool,
     reader: Reader,
     /// pocketd was asked for the list on this pocketd.
     watching: bool,
@@ -208,6 +210,7 @@ impl Tasks {
             decided: None,
             seek: true,
             reading: false,
+            ended: false,
             reader: Reader {
                 blocks: Vec::new(),
                 list: page,
@@ -322,9 +325,9 @@ impl Tasks {
         true
     }
 
-    /// Whether the task is what a narrow page shows.
+    /// Whether the task, or that none is left, is what a narrow page shows.
     pub(super) fn reading(&self) -> bool {
-        self.reading && self.picked.is_some()
+        self.reading && (self.picked.is_some() || self.ended)
     }
 
     /// The way back to the bot these tasks came from goes once the roster is asked for.
@@ -526,12 +529,12 @@ impl Desktop {
         if !self.tasks_available() {
             return;
         }
-        self.agents.work.refresh(&self.outbox.local);
-        if self.agents.work.list.listed {
-            let t = &mut self.bot_screens.tasks;
         if self.overlay != Some(crate::desktop::chrome::Overlay::BotTask) {
             self.agents.work.writing_for = None;
         }
+        self.agents.work.refresh(&self.outbox.local);
+        if self.agents.work.list.listed {
+            let t = &mut self.bot_screens.tasks;
             t.set_rows(&self.agents.work.list.rows);
             t.revealing = t.revealing.take().filter(|key| t.picked.as_ref() == Some(key) && !t.reveal(key));
         }
@@ -587,7 +590,7 @@ impl Desktop {
         if let Some(key) = t.picked.take() {
             t.reader.tops.insert(key, t.reader.list.logical_scroll_top());
         }
-        (t.reading, t.moved) = (false, None);
+        (t.reading, t.ended, t.moved) = (false, false, None);
         t.visit += 1;
         t.footer.editing = None;
         self.agents.work.close();

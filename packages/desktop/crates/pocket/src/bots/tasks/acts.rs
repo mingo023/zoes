@@ -398,8 +398,11 @@ impl Desktop {
                 self.bot_screens.tasks.reading = reading;
             }
             None => {
+                let reading = t.reading;
                 self.put_task_away();
-                self.bot_screens.tasks.reader.enter(Enter::Slide);
+                let t = &mut self.bot_screens.tasks;
+                (t.reading, t.ended) = (reading, reading);
+                t.reader.enter(Enter::Slide);
             }
         }
         self.bot_screens.tasks.decided = Some((done.clone(), Instant::now()));

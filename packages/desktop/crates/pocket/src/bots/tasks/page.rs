@@ -187,7 +187,8 @@ impl Desktop {
         }
         let Some((_, cache)) = self.picked_task() else {
             let rest = div().relative().flex_1().min_h_0().child(self.nothing_open(cx));
-            let bar = self.origin_button(cx).map(|b| self.column().h(px(48.)).flex().flex_none().items_center().child(b));
+            let back = self.queue_button(cx).or_else(|| self.origin_button(cx));
+            let bar = back.map(|b| self.column().h(px(48.)).flex().flex_none().items_center().child(b));
             return div().size_full().flex().flex_col().children(bar).child(self.entering(rest, cx)).into_any_element();
         };
         let Some(row) = cache.page.as_ref().map(|p| p.row.clone()).or_else(|| cache.row.clone()) else {
@@ -379,11 +380,6 @@ impl Desktop {
             .child(ui::mascot(look, 26., Mood::Idle))
             .when(!tiny, |d| d.child(div().min_w_0().truncate().text_size(px(13.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child(name)))
             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.open_bot(&bot, window, cx)));
-        let back = (self.way_back() == Some(Way::Queue)).then(|| {
-            tipped(small("task-back", Variant::Ghost, Some("arrow-left"), if tiny { "" } else { "Tasks" }), "Back to Tasks")
-                .ml(px(-6.))
-                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.show_bots_column(cx)))
-        });
         let rows = &self.bot_screens.tasks.rows;
         let at = self.bot_screens.tasks.picked.as_ref();
         let step = |id, glyph, tip: &str, forward: bool, cx: &mut Context<Self>| {
@@ -401,7 +397,7 @@ impl Desktop {
             .flex_none()
             .items_center()
             .gap(px(4.))
-            .children(back)
+            .children(self.queue_button(cx))
             .children(self.origin_button(cx))
             .child(owner)
             .when(paper >= 520. && !place.is_empty(), |d| {
@@ -412,6 +408,15 @@ impl Desktop {
             .child(previous)
             .child(next)
             .children(self.more_button(cx))
+    }
+
+    /// The way back to the list on a narrow page.
+    fn queue_button(&self, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
+        (self.way_back() == Some(Way::Queue)).then(|| {
+            tipped(small("task-back", Variant::Ghost, Some("arrow-left"), if self.paper_width() < 400. { "" } else { "Tasks" }), "Back to Tasks")
+                .ml(px(-6.))
+                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.show_bots_column(cx)))
+        })
     }
 
     /// The way back to the bot these tasks were opened from.
