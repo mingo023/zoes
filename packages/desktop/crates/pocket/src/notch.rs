@@ -180,7 +180,7 @@ fn helper() -> Option<PathBuf> {
 }
 
 impl Desktop {
-    /// Offers the pending asks among `shown`, the notices just shown, oldest first, and drops those no longer pending.
+    /// Offers the pending asks among `shown`, the notices just shown, oldest first, and drops those no longer pending or of a bot's while Bots is off.
     pub(crate) fn sync_island(&mut self, shown: &[Notice], cx: &App) {
         let pending = &self.agents.pending;
         let asks = pending
@@ -191,7 +191,8 @@ impl Desktop {
                 Some(Ask::new(p, &a.provider, &n.title, self.alert_place(a, cx)))
             })
             .collect();
-        let ids: Vec<&str> = pending.iter().map(|p| p.request_id.as_str()).collect();
+        let off = self.agents.switched_off();
+        let ids: Vec<&str> = pending.iter().filter(|p| !off.contains(p.agent_id.as_str())).map(|p| p.request_id.as_str()).collect();
         if self.notch.shown.update(asks, &ids) {
             self.notch.send();
         }

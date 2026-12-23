@@ -373,6 +373,9 @@ impl Desktop {
 
     /// Shows an agent's session: its worktree, the tab holding its terminal, and that pane focused. A delegated session has no tab, so it shows in its chat's.
     pub fn focus_agent(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if self.agents.hides(id) {
+            return;
+        }
         let id = &self.delegated_show(id);
         let Some(term) = self.agents.get(id).map(|a| a.terminal_id.clone()) else { return };
         if self.show_bot_home(&term, window, cx) {

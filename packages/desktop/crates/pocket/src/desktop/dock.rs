@@ -46,12 +46,19 @@ fn set_badge(label: Option<&str>) {
 #[cfg(test)]
 mod tests {
     use super::badge_label;
+    use crate::status::tests::beside_a_bot;
     use agents::Summary;
     use std::collections::HashSet;
     use store::DockBadge;
 
     fn agent(id: &str, status: &str) -> Summary {
         Summary { id: id.into(), status: status.into(), attached: true, ..Default::default() }
+    }
+
+    #[test]
+    fn with_bots_off_the_badge_counts_none_of_their_sessions() {
+        let label = |on| badge_label(&beside_a_bot(on, "needsYou").shown(), DockBadge::NeedsYou, &HashSet::new());
+        assert_eq!([label(false).as_deref(), label(true).as_deref()], [Some("1"), Some("3")]);
     }
 
     #[test]

@@ -513,7 +513,7 @@ impl Desktop {
         }
     }
 
-    fn sync_alerts(&mut self, cx: &mut App) {
+    pub(crate) fn sync_alerts(&mut self, cx: &mut App) {
         let mut alerts = std::mem::replace(&mut self.alerts, Alerts::new());
         let n = self.store.notifications;
         let mut show = alerts.sync(&self.agents, |a| self.alert_place(a, cx), |s| !self.capturing && wants_banner(n, s), n.on_screen);
@@ -533,6 +533,9 @@ impl Desktop {
             DENY => Decision::Deny,
             _ => return,
         };
+        if self.agents.hides(agent) {
+            return;
+        }
         if let Some(ask) = self.alerts.answerable(agent, &self.agents.pending) {
             self.outbox.resolve(ask, decision);
         }
@@ -630,6 +633,7 @@ pub(crate) fn upgrade_toast(prev: Option<&Host>, next: &Host) -> Option<String> 
 mod tests {
     use super::{ALLOW, Alerts, DENY, Notice, body, exited_terminal, gone, stop_failed, turn_changed, upgrade_toast, wants_banner};
     use crate::status::Status;
+    use crate::status::tests::beside_a_bot;
     use agents::{Agents, Event, Host, Permission, Summary};
     use store::Notifications;
 
@@ -686,6 +690,21 @@ mod tests {
 
     fn notice(id: &str, line: &str, ask: Option<&str>) -> Notice {
         Notice { id: id.into(), title: id.to_uppercase(), body: format!("app · {id}\n{line}"), ask: ask.map(String::from) }
+    }
+
+    #[test]
+    fn with_bots_off_only_my_sessions_alert_and_turning_it_on_replays_nothing() {
+        let mut alerts = Alerts::new();
+        let mut told = |on, status| {
+            let mut ids: Vec<String> = alerts.sync(&beside_a_bot(on, status), |_| String::new(), |_| true, false).into_iter().map(|n| n.id).collect();
+            ids.sort();
+            ids
+        };
+        assert!(told(false, "working").is_empty());
+        assert_eq!(told(false, "needsYou"), ["mine"]);
+        assert!(told(true, "needsYou").is_empty(), "asked while Bots was off");
+        assert!(told(true, "working").is_empty());
+        assert_eq!(told(true, "needsYou"), ["home", "mine", "worker"]);
     }
 
     #[test]

@@ -7,8 +7,8 @@ use crate::git_ui::diff::detail::{CHANGES_PREVIEW, FILES_PREVIEW};
 use crate::status::{self, Card};
 use crate::terminals::sessions::Session;
 use crate::util;
-use agents::Summary;
 use agents::locals::is_local;
+use agents::{Agents, Summary};
 use git::Repo;
 use gpui_kit::*;
 use std::cell::RefCell;
@@ -21,11 +21,17 @@ use theme::*;
 use workspace::tree::PaneId;
 use workspace::{Panel, Workspace};
 
-/// A terminal, the tree it is placed in if any, and whether it is hidden: a delegated session's or a sign-in's.
+/// A terminal, the tree it is placed in if any, and whether it is hidden: a delegated session's, a sign-in's, or a bot's while Bots is off.
 type Placed = (String, Option<String>, bool);
 
-fn hidden_terminals<'a>(list: &'a [Summary], sessions: &'a [Session]) -> HashSet<&'a str> {
-    let mut hidden = status::hidden_terminals(list);
+fn hidden_terminals<'a>(agents: &'a Agents, sessions: &'a [Session]) -> HashSet<&'a str> {
+    let mut hidden = status::hidden_terminals(&agents.list);
+    if !agents.bots_enabled {
+        let off = agents.switched_off();
+        hidden.extend(agents.list.iter().filter(|a| off.contains(a.id.as_str())).map(|a| a.terminal_id.as_str()));
+        // A bot's terminal can come before its session.
+        hidden.extend(agents.bots.bots.iter().map(|b| b.terminal_id.as_str()));
+    }
     hidden.extend(sessions.iter().filter(|s| s.info.signin).map(|s| s.info.id.as_str()));
     hidden
 }
@@ -93,13 +99,7 @@ impl Desktop {
     }
 
     fn hidden_terminals<'a>(&'a self, cx: &'a App) -> HashSet<&'a str> {
-        let mut hidden = hidden_terminals(&self.agents.list, &self.terminals.read(cx).sessions.items);
-        if !self.agents.bots_enabled {
-            let off = self.agents.switched_off();
-            hidden.extend(self.agents.list.iter().filter(|a| off.contains(a.id.as_str())).map(|a| a.terminal_id.as_str()));
-            hidden.extend(self.agents.bots.bots.iter().map(|b| b.terminal_id.as_str()));
-        }
-        hidden
+        hidden_terminals(&self.agents, &self.terminals.read(cx).sessions.items)
     }
 
     fn project_roots(&self, cx: &App, bots: &HashSet<&str>) -> Vec<String> {
@@ -227,10 +227,8 @@ impl Desktop {
 
     /// Each listed session's card, with the project it sits in.
     fn placed_cards<'a>(&'a self, projects: &'a [String], bots: &'a HashSet<&str>, cx: &'a App) -> impl Iterator<Item = (&'a String, Card)> + 'a {
-        let off = self.agents.switched_off();
-        status::listed(&self.agents.list)
+        status::offered(&self.agents)
             .into_iter()
-            .filter(move |a| !off.contains(a.id.as_str()))
             .filter(|a| !self.agents.moves.values().any(|m| (m.state == "moved" && m.agent_id == a.id) || (m.moving() && m.new_agent_id == a.id)))
             .filter_map(|a| Some((a, self.terminals.read(cx).sessions.get(&a.terminal_id)?)))
             .filter_map(|(a, s)| {
@@ -662,7 +660,9 @@ fn merge_repos(repos: &mut HashMap<String, Arc<Repo>>, read: Vec<(String, Option
 
 #[cfg(test)]
 mod tests {
-    use super::{Arc, HashMap, Placed, Repo, SessionSort, bot_terminals, by_project, held, hidden_terminals, listed, merge_repos, removable};
+    use super::{Agents, Arc, HashMap, Placed, Repo, SessionSort, bot_terminals, by_project, held, hidden_terminals, listed, merge_repos, removable};
+    use crate::status::tests::beside_a_bot;
+    use agents::bots::BotInfo;
 
     #[test]
     fn threads_exclude_tagged_runs_and_home_chats_even_before_both_lists_arrive() {
@@ -752,6 +752,20 @@ mod tests {
     }
 
     #[test]
+    fn with_bots_off_no_tree_holds_a_tab_for_a_bots_terminal_even_before_its_session_is_listed() {
+        let mut agents = beside_a_bot(false, "idle");
+        agents.apply(agents::Event::BotList(vec![BotInfo { id: "new".into(), terminal_id: "t-new".into(), ..Default::default() }]));
+        let tabs = |agents: &Agents| {
+            let hidden = hidden_terminals(agents, &[]);
+            let placed = ["t-home", "t-worker", "t-new", "t-mine"].map(|t| (t.to_string(), Some("/app".to_string()), hidden.contains(t)));
+            held("/app", &placed).0
+        };
+        assert_eq!(tabs(&agents), ["t-mine"]);
+        agents.bots_enabled = true;
+        assert_eq!(tabs(&agents), ["t-home", "t-new", "t-mine"], "a worker has no tab of its own");
+    }
+
+    #[test]
     fn a_sign_in_terminal_is_hidden_but_a_shell_in_the_same_folder_is_not() {
         let session = |id: &str, signin: bool| crate::terminals::sessions::Session {
             info: daemon::Info { id: id.into(), cwd: "/Users/me".into(), signin, ..Default::default() },
@@ -759,6 +773,6 @@ mod tests {
             exit: None,
         };
         let sessions = [session("login", true), session("shell", false)];
-        assert_eq!(hidden_terminals(&[], &sessions).into_iter().collect::<Vec<_>>(), ["login"]);
+        assert_eq!(hidden_terminals(&Agents::default(), &sessions).into_iter().collect::<Vec<_>>(), ["login"]);
     }
 }

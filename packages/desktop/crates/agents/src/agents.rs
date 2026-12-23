@@ -786,23 +786,27 @@ impl Agents {
     }
 
     /// The sessions left out of every list and alert while Bots is off in Experiments: the bots' own, and what those
-    /// started. One that runs a ticket is the Board's.
+    /// started. One that runs a ticket is the Board's, and so is what it started.
     pub fn switched_off(&self) -> HashSet<&str> {
         if self.bots_enabled {
             return HashSet::new();
         }
         let homes: HashSet<&str> = self.bots.bots.iter().map(|b| b.terminal_id.as_str()).filter(|t| !t.is_empty()).collect();
-        let mut off: HashSet<&str> = self.list.iter().filter(|a| a.bot.is_some() || homes.contains(a.terminal_id.as_str())).map(|a| a.id.as_str()).collect();
+        let tickets: HashSet<&str> = self.board.tickets.iter().map(|t| t.agent_id.as_str()).collect();
+        let list = || self.list.iter().filter(|a| !tickets.contains(a.id.as_str()));
+        let mut off: HashSet<&str> = list().filter(|a| a.bot.is_some() || homes.contains(a.terminal_id.as_str())).map(|a| a.id.as_str()).collect();
         let mut before = 0;
         while before != off.len() {
             before = off.len();
-            let started: Vec<&str> = self.list.iter().filter(|a| off.contains(a.parent.as_str())).map(|a| a.id.as_str()).collect();
+            let started: Vec<&str> = list().filter(|a| off.contains(a.parent.as_str())).map(|a| a.id.as_str()).collect();
             off.extend(started);
         }
-        for t in &self.board.tickets {
-            off.remove(t.agent_id.as_str());
-        }
         off
+    }
+
+    /// Whether session `id` is one of those: nothing opens or answers it, not even an alert shown before the switch.
+    pub fn hides(&self, id: &str) -> bool {
+        self.switched_off().contains(id)
     }
 
     /// The sessions the app may show.
@@ -1324,8 +1328,10 @@ mod tests {
         assert_eq!(shown(&a), ["mine"]);
         let ticket = serde_json::json!({"id": "tk1", "title": "", "prompt": "", "provider": "", "folder": "", "state": "live", "agentId": "worker"});
         a.board = Arc::new(Board { tickets: vec![serde_json::from_value(ticket).unwrap()], ..Default::default() });
-        assert_eq!(shown(&a), ["mine", "worker"], "a ticket's session is the Board's");
+        assert_eq!(shown(&a), ["mine", "worker", "its-own"], "a ticket's session is the Board's, with what it started");
+        assert_eq!([a.hides("home"), a.hides("mine"), a.hides("worker")], [true, false, false]);
         a.bots_enabled = true;
+        assert!(!a.hides("home"));
         assert_eq!(shown(&a).len(), 5);
     }
 

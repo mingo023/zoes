@@ -670,7 +670,7 @@ impl Desktop {
     /// Hand off the session in the focused pane, when it can be.
     fn handoff_entry(&self, cx: &App) -> Option<Entry> {
         let Some(Tab::Term(terminal)) = self.pane_tab(self.focused_pane(cx), cx) else { return None };
-        let s = self.summary(&terminal).filter(|s| self.can_hand_off() && !self.agents.switched_off().contains(s.id.as_str()))?;
+        let s = self.summary(&terminal).filter(|s| self.can_hand_off() && !self.agents.hides(&s.id))?;
         let title = if self.handoff.read(cx).moving(&s.id) {
             crate::handoff::menu_label(true).to_string()
         } else {

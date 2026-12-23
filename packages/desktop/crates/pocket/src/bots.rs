@@ -584,6 +584,18 @@ impl Desktop {
         }
     }
 
+    /// Bots was turned on or off in Experiments. Off takes down its alerts; on, what came meanwhile is no news.
+    pub(crate) fn bots_switched(&mut self, cx: &mut Context<Self>) {
+        self.agents.bots_enabled = self.store.bots.enabled;
+        for id in self.agents.switched_off() {
+            cx.dismiss_system_notification(id).detach();
+        }
+        self.quiet_tasks(cx);
+        self.tasks_changed(cx);
+        self.automations_changed(cx);
+        self.sync_alerts(cx);
+    }
+
     /// Called when pocketd's caps change: an older one keeps no bots.
     pub(crate) fn leave_unoffered_bots(&mut self) {
         if self.screen == Screen::Bots && !self.agents.bots_v2_offered() {

@@ -1,4 +1,4 @@
-use agents::Summary;
+use agents::{Agents, Summary};
 use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
 use store::prefs::sidebar::SessionSort;
@@ -119,6 +119,12 @@ pub fn hidden_terminals(list: &[Summary]) -> HashSet<&str> {
 pub fn listed(list: &[Summary]) -> Vec<&Summary> {
     let hidden = hidden_children(list);
     list.iter().filter(|a| !hidden.contains(a.id.as_str())).collect()
+}
+
+/// What every list of sessions offers of pocketd's: neither the hidden children, nor a bot's while Bots is off.
+pub fn offered(agents: &Agents) -> Vec<&Summary> {
+    let off = agents.switched_off();
+    listed(&agents.list).into_iter().filter(|a| !off.contains(a.id.as_str())).collect()
 }
 
 /// Whether a session in `status` is news for the user: a child's Done isn't, as its parent reads it.
@@ -251,8 +257,30 @@ pub fn cycle(ids: &[String], current: Option<&str>, forward: bool) -> Option<Str
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
+
+    /// A session of mine beside a bot's chat and the worker it started, each in `status`.
+    pub(crate) fn beside_a_bot(bots_on: bool, status: &str) -> Agents {
+        let session = |id: &str| Summary {
+            id: id.into(),
+            terminal_id: format!("t-{id}"),
+            title: id.to_uppercase(),
+            status: status.into(),
+            attached: true,
+            ..Default::default()
+        };
+        let home = Summary { bot: Some(Default::default()), ..session("home") };
+        let worker = Summary { parent: "home".into(), relationship: "subagent".into(), ..session("worker") };
+        Agents { list: vec![home, worker, session("mine")], bots_enabled: bots_on, ..Default::default() }
+    }
+
+    #[test]
+    fn with_bots_off_no_list_offers_their_sessions_and_on_they_are_back() {
+        let ids = |on| offered(&beside_a_bot(on, "idle")).iter().map(|a| a.id.clone()).collect::<Vec<_>>();
+        assert_eq!(ids(false), ["mine"]);
+        assert_eq!(ids(true), ["home", "mine"]);
+    }
 
     fn agent(terminal: &str, status: &str) -> Summary {
         Summary { id: format!("agent-{terminal}"), terminal_id: terminal.into(), status: status.into(), attached: true, ..Default::default() }

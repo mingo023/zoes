@@ -471,6 +471,7 @@ impl Desktop {
 mod tests {
     use super::{Answers, Body, Card, Status, Tab, bell_shown, body, count, mark_all_seen, opening_tab, order};
     use crate::desktop::chrome::{Layout, Screen};
+    use crate::status::tests::beside_a_bot;
     use agents::{Agents, Permission, Summary};
     use store::prefs::sidebar::InboxSort;
 
@@ -521,6 +522,11 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(count(&agents), 3);
+    }
+
+    #[test]
+    fn with_bots_off_the_bell_counts_none_of_their_sessions() {
+        assert_eq!([false, true].map(|on| count(&beside_a_bot(on, "needsYou"))), [1, 3]);
     }
 
     #[test]

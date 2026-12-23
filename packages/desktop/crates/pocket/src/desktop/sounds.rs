@@ -206,6 +206,7 @@ pub(crate) fn play(sound: &Sound, volume: u32, cx: &App) {
 #[cfg(test)]
 mod tests {
     use super::{BUILT_IN, Chime, Cue, FRESH_MS, gain, players, sound_name};
+    use crate::status::tests::beside_a_bot;
     use agents::Summary;
     use std::collections::HashSet;
     use store::{Sound, Sounds};
@@ -244,6 +245,21 @@ mod tests {
         let failed = Summary { failed: true, ..agent("f", "done") };
         assert!(!c.heard(&[agent("a", "done"), agent("b", "needsYou"), failed], &[], &Sounds::default(), &HashSet::new(), NOW));
         assert_eq!((c.flush(), c.flush()), (Some(Cue::Failed), None));
+    }
+
+    #[test]
+    fn with_bots_off_their_sessions_are_silent_and_turning_it_on_replays_nothing() {
+        let bots = |on, status| {
+            let mut agents = beside_a_bot(on, status);
+            agents.list.retain(|a| a.id != "mine");
+            agents.shown().into_owned()
+        };
+        let mut c = primed(&bots(false, "working"));
+        let mut heard = |on, status| c.heard(&bots(on, status), &[], &Sounds::default(), &HashSet::new(), NOW);
+        assert!(!heard(false, "needsYou"));
+        assert!(!heard(true, "needsYou"), "asked while Bots was off");
+        assert!(!heard(true, "working"));
+        assert!(heard(true, "needsYou"));
     }
 
     #[test]

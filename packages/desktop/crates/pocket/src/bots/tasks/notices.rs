@@ -65,6 +65,10 @@ impl Notices {
     }
 }
 
+fn tag(key: &TaskKey) -> String {
+    format!("{TAG}{}/{}", key.bot, key.task)
+}
+
 fn named(tag: &str) -> Option<TaskKey> {
     let (bot, task) = tag.strip_prefix(TAG)?.split_once('/')?;
     Some(TaskKey::new(bot, task))
@@ -104,21 +108,31 @@ impl Desktop {
         let notice = notices.take(Instant::now(), row, |b| self.bot_named(b).0);
         self.bot_screens.tasks.notices = notices;
         if let Some(n) = notice.filter(|_| !self.capturing && self.tasks_available() && self.store.notifications.banners) {
-            let tag = format!("{TAG}{}/{}", n.opens.bot, n.opens.task);
-            cx.show_system_notification(SystemNotification { tag: tag.into(), title: n.title.into(), body: n.body.into(), actions: Vec::new() });
+            cx.show_system_notification(SystemNotification { tag: tag(&n.opens).into(), title: n.title.into(), body: n.body.into(), actions: Vec::new() });
         }
+    }
+
+    /// Takes down what was told, and takes the next list pocketd sends as the start.
+    pub(crate) fn quiet_tasks(&mut self, cx: &mut App) {
+        for r in self.agents.work.tasks.values().filter_map(|t| t.row.as_ref()).filter(|r| waits(r)) {
+            cx.dismiss_system_notification(&tag(&r.key())).detach();
+        }
+        self.bot_screens.tasks.notices = Notices::default();
+        self.agents.work.list.listed = false;
     }
 
     pub(crate) fn open_noticed_task(&mut self, tag: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some(key) = named(tag) else { return false };
-        self.open_task_at(key, window, cx);
+        if self.tasks_available() {
+            self.open_task_at(key, window, cx);
+        }
         true
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Duration, Instant, Notices, TaskKey, WorkRow, named};
+    use super::{Duration, Instant, Notices, TaskKey, WorkRow, named, tag};
 
     fn row(task: &str, state: &str) -> WorkRow {
         WorkRow { bot_id: "mira".into(), task_id: task.into(), title: format!("Task {task}"), state: state.into(), ..Default::default() }
@@ -165,7 +179,8 @@ mod tests {
 
     #[test]
     fn a_pressed_notice_names_its_task() {
-        assert_eq!(named("bot-task:mira/bt_1"), Some(TaskKey::new("mira", "bt_1")));
+        let key = TaskKey::new("mira", "bt_1");
+        assert_eq!(named(&tag(&key)), Some(key));
         assert_eq!(named("agent-7"), None);
     }
 }
