@@ -136,7 +136,8 @@ impl ConnectorsView {
             (_, Some(said)) => said,
             _ => div().text_color(TEXT_2).child(format!("The token is kept as a secret on {}.", channel::this_machine!())),
         };
-        let foot = div().flex().items_center().gap(px(8.)).child(said.flex_1().min_w_0().text_size(px(12.)).line_height(px(17.))).child(cancel).child(add);
+        let buttons = div().flex().flex_wrap().justify_end().gap(px(8.)).child(cancel).child(add);
+        let foot = div().flex().flex_col().gap(px(8.)).child(said.text_size(px(12.)).line_height(px(17.))).child(buttons);
         div()
             .id("manage-Skills-new-connector")
             .mx(px(10.))

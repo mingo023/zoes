@@ -24,6 +24,7 @@ use theme::*;
 use ui::Variant;
 
 const WIDTH: f32 = 440.;
+const INSET: f32 = 24.;
 
 const SAVE: &str = "wake-save";
 /// What a wake moved from days to an interval starts at, in minutes.
@@ -34,6 +35,7 @@ pub(crate) struct Close;
 /// The dropdown that is open.
 #[derive(Clone, Copy, PartialEq)]
 enum Drop {
+    Kind,
     Project,
     Every,
     Zone,
@@ -508,6 +510,14 @@ fn placeholder(text: impl Into<SharedString>) -> Div {
     ui::field_box().text_size(px(13.)).text_color(TEXT_3).child(text.into())
 }
 
+/// The room the four kinds need side by side, as `ui::segmented_control` draws them.
+fn tabs_width(window: &Window) -> Pixels {
+    let mut style = window.text_style();
+    style.font_weight = FontWeight::MEDIUM;
+    let text = |label: &'static str| window.text_system().shape_line(label.into(), px(13.), &[style.to_run(label.len())], None).width;
+    Kind::ALL.iter().map(|(_, label)| text(label) + px(20.)).sum::<Pixels>() + px(2. * 3. + 2. * 2.)
+}
+
 impl Render for WakeEditor {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let kind = self.form.kind;
@@ -516,17 +526,21 @@ impl Render for WakeEditor {
         let header =
             div().flex().items_center().child(div().flex_1().text_size(px(17.)).font_weight(FontWeight::SEMIBOLD).text_color(TEXT).child(title)).child(close);
         let form = self.form.clone();
-        let tabs = choices_with(
-            "wake-kind",
-            &Kind::ALL,
-            kind,
-            false,
-            move |k| form.may_pick(*k),
-            cx.listener(|this, k: &Kind, _, cx| {
+        let size = window.viewport_size();
+        let width = px(WIDTH).min(size.width - px(32.));
+        let tabs = if tabs_width(window) > width - px(2. * INSET) {
+            let current = Kind::ALL.iter().find(|(k, _)| *k == kind).map_or("", |(_, label)| *label);
+            let kinds = Kind::ALL.map(|(_, label)| (label.to_string(), label.to_string())).to_vec();
+            let pick =
+                |this: &mut Self, picked: &str| this.form.kind = Kind::ALL.iter().find(|(_, label)| *label == picked).map_or(this.form.kind, |(k, _)| *k);
+            self.pick_field("wake-kind", Drop::Kind, current.into(), kinds, current, !self.form.edit, pick, cx).into_any_element()
+        } else {
+            let pick = cx.listener(|this, k: &Kind, _, cx| {
                 this.form.kind = *k;
                 cx.notify();
-            }),
-        );
+            });
+            choices_with("wake-kind", &Kind::ALL, kind, false, move |k| form.may_pick(*k), pick).into_any_element()
+        };
         let body = match kind {
             Kind::Schedule => self.schedule_body(cx),
             Kind::Webhook => self.webhook_body(cx),
@@ -544,11 +558,10 @@ impl Render for WakeEditor {
         let save = ui::large(ui::button("wake-save", Variant::Primary, None, label));
         let save = if ready { self.writes.press(SAVE, filled_stop(save), cx.listener(|this, _: &ClickEvent, _, cx| this.save(cx))) } else { off(save) };
         let said = self.writes.sheet_note(SAVE);
-        let size = window.viewport_size();
         // The fields' rings stand outside them, where the scrolling body would cut them off.
         let form = div().p(px(2.)).flex().flex_col().gap(px(12.)).child(body).when(kind != Kind::Bot, |d| d.child(self.results_body(cx)));
         let form = div().id("wake-form").min_h_0().mx(px(-2.)).overflow_y_scroll().child(form);
-        ui::sheet(div().w(px(WIDTH).min(size.width - px(32.))).max_h(size.height - px(32.)).py(px(20.)).px(px(24.)).flex().flex_col().gap(px(14.)))
+        ui::sheet(div().w(width).max_h(size.height - px(32.)).py(px(20.)).px(px(INSET)).flex().flex_col().gap(px(14.)))
             .id("wake-editor")
             .rounded(px(R_DIALOG))
             .occlude()

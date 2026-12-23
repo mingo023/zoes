@@ -37,6 +37,8 @@ pub(crate) struct Frame {
     pub scopes: Vec<Scope>,
     /// The lessons it suggests, open.
     pub lessons: Vec<Lesson>,
+    /// The page is too narrow for a field and its buttons side by side.
+    pub stacked: bool,
 }
 
 pub(crate) struct MemoryView {
@@ -287,7 +289,10 @@ impl MemoryView {
         let label = if self.writes.failed(key) { "Retry" } else { self.writes.label(key, save, "Saving…") };
         let save = small("memory-edit-save", Variant::Secondary, None, label);
         let save = self.writes.press(key, save, cx.listener(|this, _: &ClickEvent, window, cx| this.save_edit(window, cx)));
-        let row = div().track_focus(&self.form).px(px(10.)).py(px(8.)).flex().items_center().gap(px(4.)).child(field).child(cancel).child(save);
+        let buttons = div().flex().flex_none().justify_end().gap(px(4.)).child(cancel).child(save);
+        let row = div().track_focus(&self.form).px(px(10.)).py(px(8.)).flex();
+        let row = if self.frame.stacked { row.flex_col().gap(px(8.)).child(field.flex_none()) } else { row.items_center().gap(px(4.)).child(field) };
+        let row = row.child(buttons);
         div().child(row).children(self.writes.said(key).map(|d| d.px(px(10.)).pb(px(6.)))).into_any_element()
     }
 
@@ -300,7 +305,7 @@ impl MemoryView {
         let from: Vec<String> = from.into_iter().filter(|s| !s.is_empty()).collect();
         let text = div()
             .flex_1()
-            .min_w(px(180.))
+            .min_w(px(140.))
             .child(div().text_size(px(13.)).line_height(px(19.)).text_color(if f.state == "archived" { TEXT_2 } else { TEXT }).child(f.text.clone()))
             .child(div().text_size(px(12.)).line_height(px(17.)).text_color(TEXT_2).child(from.join(" · ")));
         let new = f.state == "new";
@@ -340,7 +345,7 @@ impl MemoryView {
                 .child(div().flex_none().child(label))
                 .child(div().flex_1().min_w_0().child(value))
         });
-        let text = div().flex_1().min_w(px(180.)).child(div().text_size(px(13.)).line_height(px(19.)).text_color(TEXT).child(l.text.clone())).children(details);
+        let text = div().flex_1().min_w(px(140.)).child(div().text_size(px(13.)).line_height(px(19.)).text_color(TEXT).child(l.text.clone())).children(details);
         let (remember, edit, dismiss, of) = (l.clone(), l.clone(), l.id.clone(), format!("lesson-{}", l.id));
         let (remembers, dismisses) = (format!("{of}/remember"), format!("{of}/dismiss"));
         let away = Write::new(dismisses.clone(), "dismiss this", move |out| out.draft_dismiss(&dismiss));
@@ -348,6 +353,8 @@ impl MemoryView {
         let buttons = div()
             .flex()
             .flex_none()
+            .max_w_full()
+            .flex_wrap()
             .gap(px(4.))
             .child(self.writes.press(
                 &of,
@@ -439,7 +446,7 @@ impl MemoryView {
         let (bot, entry) = (self.frame.bot.clone(), e.id.clone());
         let text = div()
             .flex_1()
-            .min_w(px(180.))
+            .min_w(px(140.))
             .child(div().text_size(px(13.)).line_height(px(19.)).text_color(if removal { TEXT_2 } else { TEXT }).child(entry_title(e)))
             .child(div().text_size(px(12.)).line_height(px(17.)).text_color(TEXT_2).child(entry_meta(e, &self.frame.name, &memory.facts, &Local)));
         let key = format!("entry-{}", e.id);

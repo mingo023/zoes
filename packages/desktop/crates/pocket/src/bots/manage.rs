@@ -33,7 +33,7 @@ use ui::{Look, Mood, Variant};
 pub(super) const FADE: Duration = Duration::from_millis(140);
 const WIDTH: f32 = 720.;
 /// Below this width a value goes under its label.
-const STACKED: f32 = 520.;
+pub(super) const STACKED: f32 = 520.;
 
 /// The picker whose choices show.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -139,6 +139,8 @@ pub(crate) struct Manage {
     folder: Entity<InputState>,
     models: UniformListScrollHandle,
     model: Roving,
+    projects: UniformListScrollHandle,
+    project: Roving,
     purpose: FocusHandle,
     /// The automation whose runs show.
     pub(super) runs_of: Option<String>,
@@ -180,6 +182,8 @@ impl Manage {
             folder,
             models: UniformListScrollHandle::new(),
             model: Roving::new(cx),
+            projects: UniformListScrollHandle::new(),
+            project: Roving::new(cx),
             purpose: cx.focus_handle().tab_stop(true),
             runs_of: None,
             pages: pages::Pages::new(cx),
@@ -673,6 +677,7 @@ impl Desktop {
             memory: self.agents.bots.memory.get(&bot.id).cloned(),
             scopes: super::memory::logic::scopes(&bot.projects, &self.store.ids),
             lessons: self.lessons(bot),
+            stacked: self.home_width() < STACKED,
         };
         let wheel = self.bot_screens.manage.wheel.clone();
         self.bot_screens.memory.update(cx, |m, cx| m.set(frame, wheel, cx));

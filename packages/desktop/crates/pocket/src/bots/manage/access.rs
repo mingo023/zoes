@@ -2,7 +2,7 @@
 //! keeps to.
 
 use super::logic::{self, Group, Known};
-use super::{Menu, failed_line, line, part, record, save_key, save_of, setting};
+use super::{Menu, STACKED, failed_line, line, part, record, save_key, save_of, setting};
 use crate::bots::keys::choices;
 use crate::bots::soul::settings::{ACCESSES, Change, Choice, Computer, Harness, acp_hint, computers, may_start, patch};
 use crate::bots::tasks::ids::{host_id, segment};
@@ -394,8 +394,11 @@ impl Desktop {
                 listed(record(Group::Access, "project-", p), &basename(p), false, writes.press(&key, remove, Self::set_projects(&bot.id, rest, cx)))
             })
             .collect();
-        let others: Vec<&String> = self.store.repos.keys().filter(|p| !bot.projects.contains(p)).collect();
         let open = self.bot_screens.menu == Some(Menu::Project);
+        let (scroll, keys) = (self.bot_screens.manage.projects.clone(), self.bot_screens.manage.project.clone());
+        if !open {
+            keys.go(0);
+        }
         let desktop = cx.weak_entity();
         let add = small("bot-project-add", Variant::Secondary, Some("plus"), "Add project").when(open, |b| b.bg(FILL_3));
         let add = self.bot_screens.keys.opener(add, open, move |_, cx| {
@@ -406,23 +409,27 @@ impl Desktop {
             });
         });
         let list = open.then(|| {
-            let rows: Vec<AnyElement> = if others.is_empty() {
-                vec![ui::menu_label("Every project is added").into_any_element()]
+            let others: Vec<String> = self.store.repos.keys().filter(|p| !bot.projects.contains(p)).cloned().collect();
+            let n = others.len();
+            let rows = if n == 0 {
+                ui::menu_label("Every project is added").into_any_element()
             } else {
-                let row = |p: &&String| {
-                    let next = bot.projects.iter().cloned().chain([(*p).clone()]).collect();
-                    let row = stop(ui::menu_row(SharedString::from(format!("bot-project-{}", segment(p))), "folder", &basename(p), None));
-                    writes.press(&key, row, Self::set_projects(&bot.id, next, cx)).into_any_element()
+                let (at, reveal, bot) = (keys.clone(), scroll.clone(), bot.clone());
+                let row = move |this: &mut Self, i: usize, cx: &mut Context<Self>| {
+                    let p = &others[i];
+                    let next = bot.projects.iter().cloned().chain([p.clone()]).collect();
+                    let row = ui::menu_row(SharedString::from(format!("bot-project-{}", segment(p))), "folder", &basename(p), None);
+                    this.bot_screens.writes.press(&key, at.row(i, row).w_full(), Self::set_projects(&bot.id, next, cx))
                 };
-                others.iter().map(row).collect()
+                let list = pick_list("bot-projects-rows", n, &scroll, div().h(px(32. * n.min(9) as f32)), |list| list.size_full(), row, cx);
+                keys.keys(list, n, move |i| reveal.scroll_to_item(i, ScrollStrategy::Nearest)).into_any_element()
             };
             let shut = cx.listener(|this, _: &MouseDownEvent, _, cx| {
                 this.bot_screens.menu = None;
                 cx.notify();
             });
-            let list =
-                ui::pop(div().id("bot-projects").occlude().w(px(240.)).max_h(px(320.)).overflow_y_scroll().p(px(4.)).rounded(px(R_POPOVER)).flex().flex_col());
-            let list = self.bot_screens.keys.menu("bot-projects-list", list.children(rows).on_mouse_down_out(shut));
+            let list = ui::pop(div().id("bot-projects").occlude().w(px(240.)).p(px(4.)).rounded(px(R_POPOVER)).flex().flex_col());
+            let list = self.bot_screens.keys.menu("bot-projects-list", list.child(rows).on_mouse_down_out(shut));
             ui::dropdown(32., ui::menu_in("bot-projects-in", list))
         });
         div()
@@ -461,18 +468,18 @@ impl Desktop {
         let add = if ready { writes.press(&saves, add, press) } else { off(add) };
         let field = ui::field_box()
             .id(SharedString::from(format!("field-{key}")))
-            .flex_1()
-            .min_w_0()
             .h(px(32.))
             .px(px(10.))
             .flex()
             .items_center()
             .child(Input::new(input).appearance(false).p_0().text_size(px(12.)).font_family(MONO));
-        div()
-            .child(part(name))
-            .when(rows.is_empty(), |d| d.child(line(empty)))
-            .children(rows)
-            .child(div().px(px(10.)).pt(px(4.)).flex().items_center().gap(px(8.)).child(field).child(add))
+        let entry = div().px(px(10.)).pt(px(4.)).flex().gap(px(8.));
+        let entry = if self.home_width() < STACKED {
+            entry.flex_col().child(field).child(div().flex().justify_end().child(add))
+        } else {
+            entry.items_center().child(field.flex_1().min_w_0()).child(add)
+        };
+        div().child(part(name)).when(rows.is_empty(), |d| d.child(line(empty))).children(rows).child(entry)
     }
 
     pub(super) fn manage_access(&mut self, bot: &BotInfo, cx: &mut Context<Self>) -> Div {
