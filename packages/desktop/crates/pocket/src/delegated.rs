@@ -7,7 +7,7 @@ mod push;
 mod reports;
 mod session;
 
-pub(crate) use child_view::crumb_row;
+pub(crate) use child_view::{Crumb, CrumbEvent, crumb_row};
 pub(crate) use delivery::{Arrivals, delivered};
 pub(crate) use reports::{Group, Report, drawn, group, reading, spans, standing};
 

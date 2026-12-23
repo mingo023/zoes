@@ -1,18 +1,22 @@
 //! A session shown on the Bots page in place of what it was opened from: a run's, with the way back to its task, or one a
-//! bot's chat started. The Tasks page keeps its place meanwhile, so going back is only drawing it again.
+//! bot's chat started; or a run's worktree in Sessions, with the way back too. The Tasks page keeps its place meanwhile, so
+//! going back is only drawing it again.
 
 use super::list::logic::home_of;
 use super::tab::Tab;
 use crate::bot_chat::threads::View;
+use crate::delegated::{Crumb, CrumbEvent};
 use crate::desktop::Desktop;
 use crate::desktop::chrome::Screen;
 use agents::Summary;
 use agents::bots::BotInfo;
-use agents::bots::work::TaskKey;
+use agents::bots::work::{TaskKey, WorkRun};
 use gpui_kit::*;
 
 pub(crate) struct Visit {
     agent: String,
+    /// The session it began at, where Back leaves for the task.
+    first: String,
     origin: Option<Origin>,
     /// What had the keys in Sessions.
     focused: Option<String>,
@@ -20,10 +24,23 @@ pub(crate) struct Visit {
 
 struct Origin {
     task: TaskKey,
-    /// The run's own session, where Back leaves for the task.
-    agent: String,
     bot: Option<String>,
     home_shown: bool,
+}
+
+/// A run's worktree on screen in Sessions, opened from its task.
+pub(super) struct TreeVisit {
+    tree: String,
+    origin: Origin,
+    crumb: Entity<Crumb>,
+    /// The button whose menu opened it, which gets the focus back.
+    button: Option<FocusHandle>,
+    _sub: Subscription,
+}
+
+/// Whether the worktree a visit is to is still what's on screen.
+fn tree_shown(visited: &str, screen: Screen, tree: Option<&str>) -> bool {
+    screen == Screen::Sessions && tree == Some(visited)
 }
 
 #[derive(Debug, PartialEq)]
@@ -77,8 +94,8 @@ impl Desktop {
         }
         self.bot_screens.tasks.opened(run);
         self.delegated_still();
-        let origin = Origin { task, agent: agent.to_string(), bot, home_shown };
-        self.bot_screens.visit = Some(Visit { agent: agent.to_string(), origin: Some(origin), focused });
+        let origin = Origin { task, bot, home_shown };
+        self.bot_screens.visit = Some(Visit { agent: agent.to_string(), first: agent.to_string(), origin: Some(origin), focused });
         self.focus_visit(window, cx);
         cx.notify();
     }
@@ -88,7 +105,7 @@ impl Desktop {
         if !self.agents.bots_v2_offered() {
             return false;
         }
-        let visited = self.bot_screens.visit.as_ref().and_then(|v| v.origin.as_ref()).map(|o| o.agent.as_str());
+        let visited = self.bot_screens.visit.as_ref().filter(|v| v.origin.is_some()).map(|v| v.first.as_str());
         match place(&self.agents.list, &self.agents.bots.bots, visited, agent) {
             Place::Deeper => {
                 if let Some(v) = &mut self.bot_screens.visit {
@@ -100,7 +117,7 @@ impl Desktop {
                 let focused = self.terminal.focused.clone();
                 self.open_bots(window, cx);
                 self.open_bot(&bot, window, cx);
-                self.bot_screens.visit = Some(Visit { agent: agent.to_string(), origin: None, focused });
+                self.bot_screens.visit = Some(Visit { agent: agent.to_string(), first: agent.to_string(), origin: None, focused });
             }
             Place::Elsewhere => return false,
         }
@@ -147,9 +164,12 @@ impl Desktop {
 
     /// The title of the task Back leaves session `agent` for.
     pub(crate) fn visit_task(&self, agent: &str) -> Option<String> {
-        let visit = self.bot_screens.visit.as_ref().filter(|v| v.agent == agent)?;
-        let origin = visit.origin.as_ref().filter(|o| o.agent == agent)?;
-        Some(self.agents.work.row(&origin.task).map(|r| r.title.clone()).unwrap_or_default())
+        let visit = self.bot_screens.visit.as_ref().filter(|v| v.agent == agent && v.first == agent)?;
+        visit.origin.as_ref().map(|o| self.title_of(&o.task))
+    }
+
+    fn title_of(&self, task: &TaskKey) -> String {
+        self.agents.work.row(task).map(|r| r.title.clone()).unwrap_or_default()
     }
 
     /// Back to the task the session on screen was opened from; false when it wasn't opened from one.
@@ -158,6 +178,11 @@ impl Desktop {
             return false;
         }
         let Some(origin) = self.end_visit().and_then(|v| v.origin) else { return false };
+        self.return_to(origin, window, cx);
+        true
+    }
+
+    fn return_to(&mut self, origin: Origin, window: &mut Window, cx: &mut Context<Self>) {
         self.close_menus(cx);
         self.delegated_still();
         if self.bot_screens.tab != Tab::Tasks {
@@ -166,6 +191,42 @@ impl Desktop {
         }
         self.resume_task(origin.task, window, cx);
         cx.notify();
+    }
+
+    /// Shows the worktree of `run`, of the task on screen, with the way back to it.
+    pub(super) fn visit_tree(&mut self, run: &WorkRun, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(task) = self.bot_screens.tasks.picked().cloned() else { return };
+        let look = Crumb::to_worktree(self.title_of(&task), &run.branch, &run.tree);
+        let crumb = cx.new(|_| look);
+        let sub = cx.subscribe_in(&crumb, window, |this, _, _: &CrumbEvent, window, cx| _ = this.back_from_tree(window, cx));
+        let origin = Origin { task, bot: self.bot_screens.selected.clone(), home_shown: self.bot_screens.home_shown };
+        let button = self.bot_screens.keys.opened_by();
+        self.bot_screens.tasks.opened(&run.id);
+        self.show_tree(&run.tree, cx);
+        self.bot_screens.tree_visit = Some(TreeVisit { tree: run.tree.clone(), origin, crumb, button, _sub: sub });
+    }
+
+    pub(crate) fn settle_tree_visit(&mut self) {
+        let (screen, tree, offered) = (self.screen, self.worktree.as_deref(), self.agents.bots_v2_offered());
+        self.bot_screens.tree_visit.take_if(|v| !(offered && tree_shown(&v.tree, screen, tree)));
+    }
+
+    pub(crate) fn tree_crumb(&self) -> Option<Entity<Crumb>> {
+        self.bot_screens.tree_visit.as_ref().map(|v| v.crumb.clone())
+    }
+
+    /// Back to the task the worktree on screen was opened from; false when it wasn't opened from one.
+    pub(crate) fn back_from_tree(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        self.settle_tree_visit();
+        let Some(TreeVisit { origin, button, .. }) = self.bot_screens.tree_visit.take() else { return false };
+        self.open_bots(window, cx);
+        // After what `open_bots` defers, which gives a bot's chat the keys.
+        cx.defer_in(window, move |this, window, cx| {
+            this.return_to(origin, window, cx);
+            if let Some(button) = button.filter(|_| this.returned_to_run()) {
+                window.focus(&button, cx);
+            }
+        });
         true
     }
 
@@ -193,7 +254,8 @@ impl Desktop {
 
 #[cfg(test)]
 mod tests {
-    use super::{Place, place};
+    use super::{Place, place, tree_shown};
+    use crate::desktop::chrome::Screen;
     use agents::Summary;
     use agents::bots::BotInfo;
 
@@ -228,5 +290,13 @@ mod tests {
         let at = |id: &str| place(&list, std::slice::from_ref(&mira), Some("w1"), id);
         assert_eq!([at("w1"), at("deep")], [Place::Deeper, Place::Deeper]);
         assert_eq!(at("w2"), Place::Under("mira".into()));
+    }
+
+    #[test]
+    fn a_runs_worktree_leads_back_to_its_task_until_another_place_is_on_screen() {
+        assert!(tree_shown("/wt/a", Screen::Sessions, Some("/wt/a")));
+        assert!(!tree_shown("/wt/a", Screen::Sessions, Some("/wt/b")));
+        assert!(!tree_shown("/wt/a", Screen::Sessions, None), "the project's main worktree");
+        assert!(!tree_shown("/wt/a", Screen::Bots, Some("/wt/a")));
     }
 }

@@ -94,7 +94,7 @@ pub(crate) struct Tasks {
     revealing: Option<TaskKey>,
     from: Option<(String, Tab)>,
     direct: bool,
-    /// The run whose session was opened last, and what has the focus once the owner is back.
+    /// The run whose session or worktree was opened last, and what has the focus once the owner is back.
     opened: Option<String>,
     opener: FocusHandle,
     footer: footer::Foot,
@@ -729,7 +729,7 @@ impl Desktop {
         self.bot_screens.tasks.search.focus_handle(cx).is_focused(window)
     }
 
-    /// Back on task `key` from a run's session, with the focus on what opened it.
+    /// Back on task `key` from a run's session or worktree, with the focus on what opened it.
     pub(super) fn resume_task(&mut self, key: TaskKey, window: &mut Window, cx: &mut Context<Self>) {
         if self.bot_screens.tasks.picked.as_ref() != Some(&key) {
             self.show_task(key.clone(), None, cx);
@@ -748,6 +748,10 @@ impl Desktop {
         let run = self.bot_screens.tasks.opened.as_deref()?;
         let page = self.picked_task()?.1.page.as_ref()?;
         Some(logic::returned(&page.runs, run))
+    }
+
+    pub(super) fn returned_to_run(&self) -> bool {
+        matches!(self.returned_to(), Some(Returned::Run(_)))
     }
 
     pub(crate) fn escape_tasks(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {

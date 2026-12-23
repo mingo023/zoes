@@ -138,6 +138,11 @@ impl MenuKeys {
         }
     }
 
+    /// The button of the menu a pick is from.
+    pub(crate) fn opened_by(&self) -> Option<FocusHandle> {
+        self.opener.borrow().as_ref().map(|(_, opener)| opener.clone())
+    }
+
     pub(crate) fn shut(&self, cx: &mut App) {
         let keys = self.clone();
         cx.defer(move |cx| {

@@ -55,9 +55,25 @@ const NAMED: f32 = 240.;
 #[derive(Clone)]
 pub(crate) struct Crumb {
     back: Back,
-    provider: String,
+    of: Of,
     title: String,
     down: Option<String>,
+}
+
+#[derive(Clone)]
+enum Of {
+    /// A session, by its provider.
+    Session(String),
+    Worktree,
+}
+
+impl Crumb {
+    /// Back to the task `title` from its worktree `tree`, on `branch` if it is on one.
+    pub(crate) fn to_worktree(title: String, branch: &str, tree: &str) -> Self {
+        let name = if branch.is_empty() { tree.rsplit('/').next().unwrap_or(tree) } else { branch };
+        // The panes have their own use for Esc.
+        Self { back: Back::Task { title, width: f32::MAX, asking: true }, of: Of::Worktree, title: name.to_string(), down: None }
+    }
 }
 
 pub(crate) enum CrumbEvent {
@@ -110,7 +126,7 @@ impl Render for Crumb {
             .h(px(CRUMB_H))
             .px(px(14.))
             .when(!see_through(), |d| d.bg(linear_gradient(180., linear_color_stop(solid, 0.55), linear_color_stop(solid.opacity(0.), 1.))))
-            .block_mouse_except_scroll()
+            .when(matches!(self.of, Of::Session(_)), |d| d.block_mouse_except_scroll())
             .flex()
             .items_center()
             .gap(px(4.))
@@ -126,7 +142,10 @@ impl Render for Crumb {
                         .text_size(px(13.))
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(TEXT)
-                        .child(provider_icon(&self.provider, 13., TEXT))
+                        .child(match &self.of {
+                            Of::Session(provider) => provider_icon(provider, 13., TEXT),
+                            Of::Worktree => icon("branch", 13., TEXT_2).into_any_element(),
+                        })
                         .child(div().min_w_0().truncate().child(self.title.clone()))
                         .children(
                             self.down
@@ -182,7 +201,7 @@ impl Desktop {
         let look = self.crumb_back(agent).zip(self.agents.get(agent)).map(|(back, child)| {
             let task = self.agents.delegations.of(&child.parent).iter().find(|d| d.child_id == agent);
             let down = task.and_then(|d| super::unreachable_host(d, &self.fleet.hosts.list, &self.fleet.hosts.links));
-            Crumb { back, provider: child.provider.clone(), title: status::title(child), down: down.map(|host| super::unreachable_label(&host)) }
+            Crumb { back, of: Of::Session(child.provider.clone()), title: status::title(child), down: down.map(|host| super::unreachable_label(&host)) }
         });
         let Some(look) = look else {
             self.delegated.crumbs.remove(agent);
@@ -212,6 +231,9 @@ impl Desktop {
     }
 
     pub(crate) fn delegated_back(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.back_from_tree(window, cx) {
+            return true;
+        }
         if self.session().is_some_and(|id| self.visit_task(id).is_some()) {
             return self.back_to_task(window, cx);
         }

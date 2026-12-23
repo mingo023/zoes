@@ -298,7 +298,7 @@ impl Panels {
 
     /// Worktree `tree`'s panes: all of them, or only the zoomed one.
     pub(crate) fn view(&mut self, frame: Frame, window: &mut Window, cx: &mut Context<Self>) -> Div {
-        let Frame { side, tree, bar, fill, banner, ghost, mut draw } = frame;
+        let Frame { side, tree, bar, back, fill, banner, ghost, mut draw } = frame;
         // gpui ends a drag on any mouse up, and one outside the panels never reaches the drop.
         if !cx.has_active_drag() {
             self.row = None;
@@ -312,9 +312,15 @@ impl Panels {
         let card = fill.unwrap_or_else(pane_fill);
         draw.seams &= zoomed.is_none() && self.flip.is_none();
         let head = self.head(bar);
-        let layout = self.workspaces.read(cx)[tree.as_str()].tree.drawn_layout(self.bounds);
-        let ends = head::ends(&layout, self.bounds);
-        (draw.lead, draw.trail) = (ends.map(|(first, _)| (first, head.lead)), ends.map(|(_, last)| (last, head.trail)));
+        let back = match back {
+            Some(back) => Some(back_row(head, back)),
+            None => {
+                let layout = self.workspaces.read(cx)[tree.as_str()].tree.drawn_layout(self.bounds);
+                let ends = head::ends(&layout, self.bounds);
+                (draw.lead, draw.trail) = (ends.map(|(first, _)| (first, head.lead)), ends.map(|(_, last)| (last, head.trail)));
+                None
+            }
+        };
         let body = match (self.flip_view(&mut draw, &tree, card, window, cx), zoomed) {
             (Some(flying), _) => flying,
             (None, Some(p)) => self.pane_view(&mut draw, &tree, &p, window, cx).into_any_element(),
@@ -329,9 +335,13 @@ impl Panels {
         )
         .absolute()
         .size_full();
-        let marks = self.drop_marks(&tree, ghost, cx);
+        let top = if back.is_some() { BACK_H } else { 0. };
+        // Placed from the panes' bounds.
+        let marks = self.drop_marks(&tree, ghost, cx).map(|m| div().absolute().inset_0().top(px(top)).child(m));
         // The measure goes in the card, so the panes' bounds leave out the side panel beside it.
-        shell(fill, [measure.into_any_element(), body], side.into_iter().chain(marks.map(IntoElement::into_any_element)))
+        let panes = div().relative().flex_1().min_h_0().w_full().flex().child(measure).child(body);
+        let card = div().size_full().flex().flex_col().children(back).child(panes);
+        shell(fill, [card.into_any_element()], side.into_iter().chain(marks.map(IntoElement::into_any_element)))
             .when_some(banner, |d, banner| d.child(banner))
             .on_drag_move(
                 cx.listener(|this, e: &DragMoveEvent<strip::DragTab>, _, cx| this.aim_tab((e.event.position.x.into(), e.event.position.y.into()), cx)),
@@ -661,6 +671,15 @@ fn head_row(lead: Option<Div>, trail: Option<AnyElement>) -> Div {
         .children(lead)
         .child(caption::drag_space(drag_area(div().flex_1().self_stretch())))
         .children(trail)
+}
+
+const BACK_H: f32 = 48.;
+
+/// The row over the panes: the way `back`, between the ends of the head.
+fn back_row(head: head::Head, back: AnyElement) -> Div {
+    // Its own inset starts at the card's edge, not past the strip's and the lead's gap.
+    let back = drag_area(caption::drag_space(div())).relative().flex_1().min_w_0().h_full().ml(px(-STRIP_PAD - 4.)).child(back);
+    div().h(px(BACK_H)).w_full().flex_none().flex().items_center().px(px(STRIP_PAD)).child(head.lead).child(back).child(head.trail)
 }
 
 /// `caption` at a strip's far end, up to the card's edge and down to the strip's rule.

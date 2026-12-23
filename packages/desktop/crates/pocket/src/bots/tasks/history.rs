@@ -134,9 +134,9 @@ impl Desktop {
             let which = Menu::Tree(run.id.clone());
             let menu = (self.bot_screens.tasks.menu == Some(which.clone())).then(|| {
                 let row = |id: &'static str, glyph, label, how: TreePlace| {
-                    let tree = run.tree.clone();
+                    let run = run.clone();
                     stop(ui::menu_row(id, glyph, label, None))
-                        .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.open_run_tree(&tree, how, window, cx)))
+                        .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.open_run_tree(&run, how, window, cx)))
                         .into_any_element()
                 };
                 let rows = vec![
@@ -292,9 +292,9 @@ impl Desktop {
         );
     }
 
-    fn open_run_tree(&mut self, tree: &str, how: TreePlace, window: &mut Window, cx: &mut Context<Self>) {
+    fn open_run_tree(&mut self, run: &WorkRun, how: TreePlace, window: &mut Window, cx: &mut Context<Self>) {
         self.bot_screens.tasks.menu = None;
-        self.show_tree(tree, cx);
+        self.visit_tree(run, window, cx);
         window.focus(&self.root, cx);
         match how {
             TreePlace::Editor => self.show_panel(Panel::Files, cx),

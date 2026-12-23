@@ -77,6 +77,7 @@ pub(crate) struct BotScreens {
     entered: bool,
     home_shown: bool,
     visit: Option<visit::Visit>,
+    tree_visit: Option<visit::TreeVisit>,
 }
 
 /// How long the list waits for pocketd's bots before it says it couldn't load them.
@@ -146,6 +147,7 @@ impl BotScreens {
             entered: false,
             home_shown: false,
             visit: None,
+            tree_visit: None,
         };
         subs.extend(chat_subs);
         subs.extend(manage_subs);

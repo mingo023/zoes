@@ -14,6 +14,8 @@ pub(crate) struct Frame {
     pub(super) side: Option<AnyElement>,
     pub(super) tree: String,
     pub(super) bar: BarFrame,
+    /// The way back to what opened the worktree, in a row over the panes that holds the head.
+    pub(super) back: Option<AnyElement>,
     /// What a washed space fills the framed pane area with.
     pub(super) fill: Option<Hsla>,
     pub(super) banner: Option<Div>,
@@ -127,6 +129,7 @@ impl Desktop {
             side,
             tree: tree.to_string(),
             bar,
+            back: self.tree_crumb().map(IntoElement::into_any_element),
             fill: None,
             banner: self.agents.observe_only().then(observe_banner),
             ghost,
