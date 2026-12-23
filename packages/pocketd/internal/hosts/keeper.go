@@ -436,20 +436,23 @@ var mirroredParts = map[string]string{
 }
 
 func (k *TaskKeeper) syncAll(ctx context.Context, c *Client, host string, bots []string) error {
+	// Read first: a task made while the host lists its own is not one that is gone.
+	var kept []bottask.Mirrored
+	for _, bot := range bots {
+		ms, err := k.mirror.MirrorRows(bot)
+		if err != nil {
+			return err
+		}
+		kept = append(kept, ms...)
+	}
 	now, err := rows(ctx, c, bots, nil)
 	if err != nil {
 		return err
 	}
-	for _, bot := range bots {
-		kept, err := k.mirror.MirrorRows(bot)
-		if err != nil {
-			return err
-		}
-		for _, m := range kept {
-			if _, ok := now[[2]string{bot, m.TaskID}]; !ok && m.Host == host {
-				if err := k.mirror.DropMirror(host, bot, m.TaskID); err != nil {
-					return err
-				}
+	for _, m := range kept {
+		if _, ok := now[[2]string{m.BotID, m.TaskID}]; !ok && m.Host == host {
+			if err := k.mirror.DropMirror(host, m.BotID, m.TaskID); err != nil {
+				return err
 			}
 		}
 	}

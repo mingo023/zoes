@@ -284,6 +284,30 @@ func TestAHostIsOnlineBeforeTheRequestsOfItsTasksAreInAndKeepsUpMeanwhile(t *tes
 	}
 }
 
+func TestATaskMadeWhileAHostListsItsOwnIsKept(t *testing.T) {
+	h := newManyTasks(1, 200*time.Millisecond)
+	k, _, mirror, _ := keptHost(t, h)
+	until(t, "the first request read", func() bool { return mirror.requests() == 1 })
+	gone, made := bottask.Mirrored{Host: "devbox", BotID: "bot_1", TaskID: "gone", Part: bottask.MirrorRow}, bottask.Mirrored{Host: "devbox", BotID: "bot_1", TaskID: "made", Part: bottask.MirrorRow}
+	mirror.SaveMirror(gone)
+	k.mu.Lock()
+	c := k.kept["devbox"].client
+	k.mu.Unlock()
+	synced := make(chan error)
+	go func() { synced <- k.syncAll(context.Background(), c, "devbox", []string{"bot_1"}) }()
+	time.Sleep(100 * time.Millisecond)
+	mirror.SaveMirror(made)
+	if err := <-synced; err != nil {
+		t.Fatal(err)
+	}
+	if _, kept, _ := mirror.Mirror("devbox", "bot_1", "made", bottask.MirrorRow); !kept {
+		t.Error("the task made meanwhile was dropped")
+	}
+	if _, kept, _ := mirror.Mirror("devbox", "bot_1", "gone", bottask.MirrorRow); kept {
+		t.Error("the task that is gone was kept")
+	}
+}
+
 func TestReadingRequestsStopsWithTheLinkAndTakesWhatIsMissingAtTheNext(t *testing.T) {
 	h := newManyTasks(60, 20*time.Millisecond)
 	_, _, mirror, _ := keptHost(t, h)
