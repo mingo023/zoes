@@ -244,6 +244,8 @@ impl Page {
         // The page opened even if it can't be read. A snapshot then says why.
         if let (Ok(Value::Object(look)), Some(opened)) = (self.look().await, opened.as_object_mut()) {
             opened.extend(look);
+            // A page can move on while it draws itself, as an app that sends its user to sign in does.
+            opened.insert("url".into(), self.url().into());
         }
         Ok(opened)
     }

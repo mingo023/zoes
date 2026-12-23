@@ -27,7 +27,8 @@ fn pump() -> std::time::Duration {
 }
 
 /// Pages about the size an agent meets. In ten days of sessions the middle snapshot held 12 controls and 490 characters of
-/// text, and the ninth in ten 39 and 4,250. `late` draws itself only once loaded, as an app that fetches its data does.
+/// text, and the ninth in ten 39 and 4,250. `late` draws itself and moves its address only once loaded, as an app that
+/// fetches its data does.
 #[cfg(any(chromium, webview))]
 fn bench_page(name: &str) -> Option<String> {
     let (controls, sentences, late) = match name {
@@ -48,7 +49,7 @@ fn bench_page(name: &str) -> Option<String> {
     body += &format!("<p>{}</p><p>Bench-ready</p>", "Review the queue before the release goes out. ".repeat(sentences));
     Some(if late {
         format!(
-            "<title>Bench</title><script>addEventListener('load', () => setTimeout(() => document.body.innerHTML = {}, 250))</script>",
+            "<title>Bench</title><script>addEventListener('load', () => setTimeout(() => {{ document.body.innerHTML = {}; history.replaceState(null, '', '#drawn') }}, 250))</script>",
             serde_json::json!(body)
         )
     } else {
@@ -366,6 +367,7 @@ document.addEventListener('click', event => {
         );
         let late = p.browser_command("browser_open", &at("late")).await?;
         assert!(late["text"].as_str().is_some_and(|text| text.contains("Bench-ready")), "looked before the page drew itself: {late}");
+        assert_eq!(late["url"], format!("{url}late#drawn"), "an open's address isn't the one its look was taken at");
         let links = p.browser_command("browser_open", &at("links")).await?;
         let partly = links["controls"].as_str().and_then(|controls| controls.split(' ').next()).ok_or("an open without its controls")?;
         p.browser_command("browser_act", &json!({"action":"click","ref":partly})).await?;
