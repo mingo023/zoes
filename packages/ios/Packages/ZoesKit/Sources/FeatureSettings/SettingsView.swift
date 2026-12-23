@@ -26,6 +26,8 @@ public struct SettingsView: View {
     @AppStorage(Appearance.key) private var appearance = Appearance.system
     @State private var forgetting: HostModel?
     @State private var collapsed = false
+    /// Pushed on iPhone; on iPad it is a column's root.
+    @Environment(\.isPresented) private var isPresented
 
     /// `pair` shows the pairing flow; the shell owns it because features don't import each other.
     public init(app: AppModel, pair: (@MainActor () -> Void)? = nil) {
@@ -45,7 +47,10 @@ public struct SettingsView: View {
         ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: Space.xl) {
-                    LargeTitle("Settings").padding(.top, 18).padding(.bottom, -Space.s)
+                    VStack(alignment: .leading, spacing: 0) {
+                        if isPresented { BackButton().frame(height: 52) }
+                        LargeTitle("Settings").padding(.top, isPresented ? Space.xs : 18).padding(.bottom, -Space.s)
+                    }
                     if let cloud = app.cloud { CloudSection(app: app, account: cloud) }
                     macs
                     if let alerts { NotificationsSection(center: center, rows: alerts) } else { NotificationsSection(hosts: app.hosts) }

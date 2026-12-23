@@ -29,6 +29,25 @@ enum SessionText {
         }
     }
 
+    /// What a session's row says it waits for or is doing; nil when its branch says more.
+    static func ask(_ s: AgentSummary, _ status: Status, requests: [PermissionRequest]) -> String? {
+        switch status {
+        case .needsYou:
+            guard let first = requests.first else { return status.label }
+            let questions = questionCount(first)
+            return questions == 0 ? "Needs approval" : questions == 1 ? "1 question" : "\(questions) questions"
+        case .failed: return status.label
+        case .done: return "Ready to review"
+        case .working: return s.activity.flatMap { $0.isEmpty ? nil : $0 }
+        default: return nil
+        }
+    }
+
+    private static func questionCount(_ p: PermissionRequest) -> Int {
+        guard case .other(_, .object(let o), _) = p.detail, case .array(let questions)? = o["questions"] else { return 0 }
+        return questions.count
+    }
+
     /// The word beside a finished session's place, as dots alone can't say which it is.
     static func outcome(_ status: Status) -> String? {
         switch status {

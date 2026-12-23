@@ -27,6 +27,9 @@ public final class HostModel: Identifiable {
     public private(set) var hostState: HostState?
     /// When the link last left online, or when it first dialed; nil while online.
     public private(set) var offlineSince: Date?
+    /// A dial the user asked for is in flight.
+    public private(set) var retrying = false
+    @ObservationIgnored private var retryStarted = ContinuousClock.now
 
     public let sessions: SessionsStore
     public let workspace: WorkspaceStore
@@ -125,6 +128,31 @@ public final class HostModel: Identifiable {
         }
     }
 
+    public func retry() {
+        if case .ended = link { return }
+        guard !retrying, link != .online else { return }
+        retrying = true
+        retryStarted = .now
+        Task { [connection] in await connection.reconnectNow() }
+    }
+
+    /// Stops only the dial the user asked for; the link goes on retrying by itself.
+    public func cancelRetry() {
+        guard retrying else { return }
+        retrying = false
+        Task { [connection] in await connection.cancelDial() }
+    }
+
+    /// A Mac that refuses at once would drop the retry before it's seen, as if the tap did nothing.
+    private func retryFailed() {
+        guard retrying else { return }
+        let started = retryStarted
+        Task { [weak self] in
+            try? await Task.sleep(until: started + .milliseconds(700))
+            if let self, retryStarted == started { retrying = false }
+        }
+    }
+
     /// What `agent.view` tells pocketd of the scene now: on a scene change, and after each hello.
     func sceneView(front: Bool) -> ClientMessage.AgentView? {
         Self.sceneView(active: active, viewing: chats.values.filter(\.viewing).map(\.agentId), front: front)
@@ -187,6 +215,7 @@ public final class HostModel: Identifiable {
                 hello = ok
                 hostState = ok.host
                 link = .online
+                retrying = false
                 offlineSince = nil
                 for store in stores { store.connected(ok) }
                 if let view = sceneView(front: ok.has(Caps.front)) { Task { [connection] in _ = try? await connection.send(.agentView(view)) } }
@@ -195,6 +224,7 @@ public final class HostModel: Identifiable {
             case .terminal(let frame):
                 _ = terminals.apply(frame)
             case .closed(let outcome):
+                retryFailed()
                 switch outcome {
                 case .retrying(let seconds): link = .retrying(seconds: seconds)
                 default: link = .ended(outcome)

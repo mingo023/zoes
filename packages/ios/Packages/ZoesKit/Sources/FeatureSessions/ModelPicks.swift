@@ -36,12 +36,4 @@ enum ModelPicks {
         let own = NewSessionDraft.models(provider)
         return own.isEmpty ? [] : [.init(id: "", name: "Default")] + own.map { .init(id: $0, name: modelName($0)) }
     }
-
-    static func pill(provider: ProviderId, model: String?, effort: String?, efforts: [String]) -> (title: String, detail: String?)? {
-        let hasModels = !NewSessionDraft.models(provider).isEmpty
-        guard hasModels || !efforts.isEmpty else { return nil }
-        let level = effort.map(levelName)
-        if hasModels { return (model.map(modelName) ?? "Default", level) }
-        return (level ?? "Default", nil)
-    }
 }

@@ -2,7 +2,7 @@ import DesignSystem
 import SwiftUI
 
 enum ChatOverlay: Hashable {
-    case more, context, goal, send, attach, model, access
+    case more, context, goal, send, attach, model, effort, access
     case background
 }
 
@@ -10,7 +10,12 @@ struct ChatMenuItem: Identifiable {
     var id: String { title }
     let title: String
     var hint: String?
+    /// A hint read only while the menu shows, so what it reads doesn't redraw the chat.
+    var liveHint: (@MainActor () -> String?)?
+    /// The setting's current value, at the row's end.
+    var value: String?
     var icon: Icon?
+    var enabled = true
     var destructive = false
     let action: @MainActor () -> Void
 }
@@ -33,6 +38,10 @@ struct ChatMenu<Header: View>: View {
                             if let hint = item.hint { Text(hint).font(.system(size: 13)).foregroundStyle(Palette.text2.color) }
                         }
                         Spacer(minLength: Space.s)
+                        if let value = item.value {
+                            Text(value).font(.system(size: 15)).foregroundStyle(Palette.text2.color).lineLimit(1)
+                            if item.enabled { Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold)).foregroundStyle(Palette.text3.color) }
+                        }
                         if let icon = item.icon {
                             icon.image(size: 16).font(.system(size: 14))
                                 .foregroundStyle((item.destructive ? Palette.red : Palette.text2).color)
@@ -45,11 +54,13 @@ struct ChatMenu<Header: View>: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .disabled(!item.enabled)
                 .overlay(alignment: .top) {
                     if index > 0 || !(header is EmptyView) { Palette.line.color.frame(height: Border.width) }
                 }
             }
         }
+        .scrollsPastPopoverRoom()
         .frame(width: width)
         .background(Palette.menu.color, in: shape)
         .clipShape(shape)

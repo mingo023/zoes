@@ -20,12 +20,19 @@ enum StartProject: Hashable {
     }
 }
 
+extension EnvironmentValues {
+    /// The machines a new session can start on, which the app shell sets.
+    @Entry public var launchHosts: [HostModel] = []
+}
+
 @MainActor
 struct NewSessionView: View {
-    let host: HostModel
-    let mac: String
+    @State private(set) var host: HostModel
     let preview: NewSessionPreview
     @State var confirmingFull = false
+    /// The machine's agents came since it was picked, and the draft was checked against them.
+    @State private var checked = false
+    @State var accessPicked = false
     @State var confirmingStart = false
     @State var draft: NewSessionDraft
     @State var images: LaunchImages
@@ -33,22 +40,22 @@ struct NewSessionView: View {
     @State var worktreeOptions = false
     @State var providersError: String?
     @State var open: NewSessionOpen?
-    @State var modelTail: CGFloat = 140
-    @State var agentTail: CGFloat = 49
-    @State var composerTop: CGFloat?
-    @State var placeRowTop: CGFloat?
+    @State var attachSource: AttachSource?
+    @State private var composerTop: CGFloat?
+    /// The project picked before the machine changed, until the new one lists its own.
+    @State private var wantedProject: String?
     @FocusState var focused: Bool
     @Environment(\.dismiss) private var dismiss
     @Environment(\.projectFace) var face
+    @Environment(\.launchHosts) private var launchHosts
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(
-        host: HostModel, mac: String, project: StartProject, place: NewSessionDraft.Place?, prompt: String = "", images: LaunchImages? = nil,
+        host: HostModel, project: StartProject, place: NewSessionDraft.Place?, prompt: String = "", images: LaunchImages? = nil,
         preview: NewSessionPreview = NewSessionPreview()
     ) {
-        self.host = host
-        self.mac = mac
+        _host = State(initialValue: host)
         self.preview = preview
         var draft = NewSessionDraft(project: project.path(in: host.workspace), place: place ?? .newWorktree)
         draft.seed = Int.random(in: 0..<1_000_000)
@@ -84,7 +91,7 @@ struct NewSessionView: View {
     var body: some View {
         Group {
             if let requestId {
-                LaunchProgress(host: host, mac: mac, requestId: requestId)
+                LaunchProgress(host: host, mac: host.mac, requestId: requestId)
             } else {
                 compose
             }
@@ -99,50 +106,66 @@ struct NewSessionView: View {
             }
             .presentationDetents([.height(470), .large])
         }
-        .task { await load() }
+        .task(id: host.id) { await load() }
+        .onChange(of: workspace.ownProjects.map(\.path)) { _, paths in
+            guard let wantedProject, !paths.isEmpty else { return }
+            draft.move(from: wantedProject, to: workspace.ownProjects)
+            self.wantedProject = nil
+        }
+        .onChange(of: places) { _, _ in settlePlace() }
         .onChange(of: online) { _, online in
-            if online && providers == nil {
+            if online && !checked {
                 Task { await load() }
             } else if online && workspace.branchErrors[mainTree] != nil {
                 Task { await loadBranches() }
             }
         }
-        .onAppear { focused = open == nil && preview.focuses }
-        .onChange(of: draft.provider) { _, provider in Task { try? await workspace.loadAccounts(provider: provider.rawValue) } }
+        .onChange(of: draft.provider) { _, provider in Task { [workspace] in try? await workspace.loadAccounts(provider: provider.rawValue) } }
         .onChange(of: draft.project) { _, _ in Task { await loadBranches() } }
         .animation(reduceMotion ? nil : .spring(duration: 0.28, bounce: 0.12), value: open)
     }
 
     // MARK: Compose
 
-    static let screenSpace = "screen"
+    nonisolated static let screenSpace = "screen"
 
     private var compose: some View {
-        ZStack {
-            if open != nil { Color.clear.contentShape(Rectangle()).onTapGesture { open = nil } }
-            VStack(alignment: .leading, spacing: 0) {
-                Button("Cancel") { dismiss() }
-                    .buttonStyle(.plain)
-                    .font(.system(size: 17))
-                    .foregroundStyle(Palette.text.color)
-                    .frame(minWidth: HitTarget.minimum, minHeight: HitTarget.minimum, alignment: .leading)
-                    .padding(EdgeInsets(top: 6, leading: Space.l, bottom: 0, trailing: Space.l))
-                    .frame(height: 52)
-                ViewThatFits(in: .vertical) {
-                    headline
-                    Color.clear
-                }
-                .frame(maxHeight: .infinity, alignment: .top)
-                VStack(spacing: Space.m) {
-                    note
-                    composer
-                    placeRow
-                }
-                .padding(.horizontal, Space.l)
-                .padding(.bottom, Space.s)
-                .frame(maxWidth: 744)
-                .frame(maxWidth: .infinity)
+        VStack(spacing: 0) {
+            HStack {
+                CircleButton(.close, label: "Close", large: true) { dismiss() }
+                Spacer()
             }
+            .padding(.horizontal, Space.l)
+            .frame(height: 64)
+            GeometryReader { room in
+                ScrollView {
+                    VStack(spacing: Space.xl) {
+                        VStack(spacing: Space.m) {
+                            Mascot(size: 76)
+                            Text("New session").font(.system(size: 26, weight: .bold)).foregroundStyle(Palette.text.color).accessibilityAddTraits(.isHeader)
+                        }
+                        setup
+                    }
+                    .padding(.horizontal, Space.xl)
+                    .padding(.vertical, Space.s)
+                    .frame(maxWidth: 420)
+                    .frame(maxWidth: .infinity, minHeight: room.size.height)
+                }
+                .scrollBounceBehavior(.basedOnSize)
+                .scrollDismissesKeyboard(.interactively)
+            }
+            .overlay { if open == .attach || open == .access { Color.clear.contentShape(Rectangle()).onTapGesture { open = nil } } }
+            VStack(spacing: Space.m) {
+                note
+                composer
+                    .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named(Self.screenSpace)).minY } action: { composerTop = $0 }
+                    .overlay(alignment: .topLeading) {
+                        composerMenu.environment(\.popoverRoom, composerTop.map { $0 - 2 * Space.s }).anchoredAbove(gap: Space.s)
+                    }
+            }
+            .padding(.horizontal, Space.l)
+            .padding(.bottom, Space.s)
+            .frame(maxWidth: 744)
         }
         .coordinateSpace(.named(Self.screenSpace))
         .ditherBackground(Dither.newSession(draft.provider.rawValue, dark: scheme == .dark), height: 470)
@@ -155,30 +178,36 @@ struct NewSessionView: View {
         .screenBackground()
     }
 
-    private var headline: some View {
-        VStack(alignment: .leading, spacing: Space.s) {
-            Text("What should we build next?")
-                .font(.system(size: 30, weight: .bold))
-                .foregroundStyle(Palette.text.color)
-                .frame(maxWidth: 280, alignment: .leading)
-            HStack(spacing: 6) {
-                if let project {
-                    ProjectIcon(face(project.name), size: 16).accessibilityHidden(true)
-                    Text(project.name)
-                    Text("·").foregroundStyle(Palette.text3.color)
-                    Text(ProjectPath.short(project.path)).font(.system(size: 12, design: .monospaced)).lineLimit(1).truncationMode(.middle)
-                } else {
-                    Icon.folder.image(size: 14).foregroundStyle(Palette.text3.color)
-                    Text("No project")
-                }
-            }
-            .font(Typography.meta)
-            .foregroundStyle(Palette.text2.color)
+    var hosts: [HostModel] { launchHosts.isEmpty ? [host] : launchHosts }
+
+    func pick(host new: HostModel) {
+        guard new.id != host.id else { return }
+        let name = project?.name
+        images = images.moved(to: new.files, macName: new.name)
+        host = new
+        providersError = nil
+        draft.move(from: name, to: new.workspace.ownProjects)
+        wantedProject = draft.project.isEmpty ? name ?? "" : nil
+        settlePlace()
+        (checked, accessPicked) = (false, false)
+        draft.access = NewSessionDraft.defaultAccess()
+        if let providers { check(providers) }
+    }
+
+    /// Drops what this machine's agents don't offer.
+    private func check(_ providers: AgentProviders) {
+        if !accessPicked { draft.access = NewSessionDraft.defaultAccess(mac: providers.defaultAccess) }
+        if !providers.providers.contains(where: { $0.id == draft.provider.rawValue && $0.available }),
+           let first = providers.providers.first(where: \.available) {
+            draft.pick(provider: ProviderId(rawValue: first.id))
         }
-        .padding(.top, 28)
-        .padding(.horizontal, Space.l)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .allowsHitTesting(false)
+        draft.keepSupported(providers.info(draft.provider.rawValue))
+    }
+
+    /// Off a place this machine doesn't offer.
+    private func settlePlace() {
+        guard existing == nil, !places.contains(where: { $0.place == draft.place }), let first = places.first else { return }
+        draft.place = first.place
     }
 
     @ViewBuilder
@@ -188,7 +217,7 @@ struct NewSessionView: View {
             Banner(wait, leading: .working)
         } else if let providersError {
             Banner(providersError, leading: .icon(.offline), actionTitle: "Try Again") { Task { await load() } }
-        } else if let problem = (preview.noProject ? nil : problem) ?? images.notice {
+        } else if let problem = problem ?? images.notice {
             Text(problem).font(Typography.footnote).foregroundStyle(Palette.red.color)
                 .padding(.vertical, Space.s)
                 .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
@@ -214,6 +243,7 @@ struct NewSessionView: View {
             confirmingFull = true
         } else {
             draft.access = Access(rawValue: value)
+            accessPicked = true
         }
     }
 
@@ -226,23 +256,23 @@ struct NewSessionView: View {
         }
     }
 
-    var startBlocked: Bool { requestId != nil || !online || providers == nil || (problem != nil && !preview.noProject) || images.blocksStart }
+    var startBlocked: Bool { requestId != nil || !online || providers == nil || problem != nil || images.blocksStart }
 
     private func load() async {
+        let host = host, workspace = host.workspace
         providersError = nil
         do {
             let providers = try await workspace.loadProviders()
-            draft.access = NewSessionDraft.defaultAccess(mac: providers.defaultAccess)
-            if !providers.providers.contains(where: { $0.id == draft.provider.rawValue && $0.available }),
-               let first = providers.providers.first(where: \.available) {
-                draft.pick(provider: ProviderId(rawValue: first.id))
-            }
+            guard host === self.host else { return }
+            check(providers)
+            checked = true
         } catch {
+            guard host === self.host else { return }
             // Offline says so on its own line, and loads again once the Mac is back.
             if online && providers == nil { providersError = ErrorText.describe(error, mac: host.name) }
         }
         _ = try? await workspace.loadAccounts(provider: draft.provider.rawValue)
-        await loadBranches()
+        if host === self.host { await loadBranches() }
     }
 
     func loadBranches() async {

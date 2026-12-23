@@ -142,6 +142,19 @@ public struct NewSessionDraft: Hashable, Sendable {
         if place != .newLocal { place = .newWorktree }
     }
 
+    /// Another machine: its paths, branches and accounts are its own, so only a project of the same name carries over.
+    public mutating func move(from name: String?, to projects: [Project]) {
+        project = (projects.first { $0.name == name } ?? projects.first)?.path ?? ""
+        (source, base, self.name, account) = (.new, nil, "", nil)
+        if place != .newLocal { place = .newWorktree }
+    }
+
+    /// Drops an effort `info` doesn't list, or a model the provider doesn't have.
+    public mutating func keepSupported(_ info: ProviderInfo?) {
+        if let effort, info?.efforts.contains(effort) != true { self.effort = nil }
+        if let model, !Self.models(provider).contains(model) { self.model = nil }
+    }
+
     public mutating func pick(provider: ProviderId) {
         guard provider != self.provider else { return }
         self.provider = provider

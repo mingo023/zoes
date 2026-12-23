@@ -2,7 +2,7 @@ import Domain
 import Foundation
 import Observation
 
-/// The app's top-level sections: tabs on iPhone, sidebar rows on iPad.
+/// The app's top-level sections: sidebar rows on iPad, one stack on iPhone.
 public enum Tab: String, Codable, CaseIterable, Hashable, Sendable {
     case sessions
     case settings
@@ -93,6 +93,23 @@ public final class Navigator {
         let kept = shownIn[place] ?? []
         let live = kept.allSatisfy { if case .chat = $0 { chats.contains($0) } else { true } }
         setPath(live && !kept.isEmpty ? kept : Array(chats.prefix(1)), for: .sessions)
+    }
+
+    /// The iPhone has no Settings section: its screens go on the one stack, over what was there.
+    public func stackSettings() {
+        guard tab == .settings else { return }
+        let screens = [Route.settings] + settingsPath
+        tab = .sessions
+        settingsPath = []
+        sessionsPath += screens
+    }
+
+    /// The iPad shows Settings as a section, so an iPhone's stack holding it opens that.
+    public func unstackSettings() {
+        guard let at = sessionsPath.firstIndex(of: .settings) else { return }
+        settingsPath = Array(sessionsPath[(at + 1)...])
+        sessionsPath = Array(sessionsPath[..<at])
+        tab = .settings
     }
 
     private func rememberPlace() {

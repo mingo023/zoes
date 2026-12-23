@@ -204,12 +204,6 @@ struct WorkspacesTests {
         #expect(Workspaces.alert([.working, .idle]) == nil)
     }
 
-    @Test("the home header says how the Mac is reached and how many sessions it holds")
-    func headerStatus() {
-        #expect(HomeHeader.status(.online, sessions: 1) == "Connected over Tailscale · 1 session")
-        #expect(HomeHeader.status(.reconnecting, sessions: 40) == "\(Reachability.reconnecting.label) · 40 sessions")
-    }
-
     @Test("a worktree's header names its branch against its base, and the bare branch before git answers")
     func branchLine() {
         let head = GitHead(Sample.gitStatus(files: 1))
@@ -242,7 +236,7 @@ struct WorkspacesTests {
 struct HomeTests {
     let host = HostModel.offline(hello: Sample.hello, messages: Sample.snapshot)
 
-    @Test("Recent lists what isn't in Up next or working, the last to move first, up to its limit")
+    @Test("Recent lists what isn't in Up next or working, the last to move first")
     func recent() {
         let cards = [
             Sidebar.Card(id: "old", title: "", status: .idle, createdAt: 0, updatedAt: 1),
@@ -251,7 +245,35 @@ struct HomeTests {
             Sidebar.Card(id: "ask", title: "", status: .needsYou, createdAt: 0, updatedAt: 5),
         ]
         #expect(Workspaces.recent(cards, skipping: ["ask"]) == ["new", "old"])
-        #expect(Workspaces.recent(cards, skipping: ["ask"], limit: 1) == ["new"])
+    }
+
+    @Test("each session in a project's scope shows in one group, and an empty scope in none")
+    func groups() {
+        let cards = [
+            Sidebar.Card(id: "idle", title: "", status: .idle, createdAt: 0, updatedAt: 1),
+            Sidebar.Card(id: "run", title: "", status: .working, createdAt: 0, updatedAt: 2),
+            Sidebar.Card(id: "done", title: "", status: .done, createdAt: 0, updatedAt: 3),
+            Sidebar.Card(id: "elsewhere", title: "", status: .needsYou, createdAt: 0, updatedAt: 4),
+        ]
+        let groups = SessionGroups(upNext: ["elsewhere", "done"], cards: cards, ids: ["idle", "run", "done"])
+        #expect(groups.upNext == ["done"] && groups.working == ["run"] && groups.recent == ["idle"])
+        #expect(SessionGroups(upNext: ["elsewhere"], cards: cards, ids: []).isEmpty)
+    }
+
+    @Test("a search needs every word, in any of a session's fields, whatever the case or accent")
+    func matches() {
+        let fields = ["Réglages to SwiftData", "Lumen", "settings-swiftdata", "Claude Code"]
+        #expect(Workspaces.matches("lumen reglages", in: fields) && Workspaces.matches("  ", in: fields))
+        #expect(!Workspaces.matches("lumen codex", in: fields))
+    }
+
+    @Test("a row's second line says which look a session wants: approval, answers, a fix or a review")
+    func wants() {
+        let s = Sample.agents[0]
+        #expect(SessionText.ask(s, .needsYou, requests: [Sample.permission]) == "Needs approval")
+        #expect(SessionText.ask(s, .needsYou, requests: [Sample.chatQuestion(agentId: s.id)]) == "2 questions")
+        #expect(SessionText.ask(s, .done, requests: []) == "Ready to review")
+        #expect(SessionText.ask(s, .idle, requests: []) == nil)
     }
 
     @Test("a session's meta line names its project and branch, or the name its worktree was given, Threads for one in no project, after the pin")
@@ -271,27 +293,6 @@ struct HomeTests {
     func subject() {
         #expect(SessionText.subject(Sample.permission) == "rm -rf build")
         #expect(SessionText.subject(Sample.question) == "Which colour?")
-    }
-
-    @Test("a project's card lists each worktree and Local with its sessions under it, the project's own checkout last")
-    func items() throws {
-        let section = try #require(host.homeList().sections.first)
-        let items = ProjectScope.items(section.trees)
-        let own = try #require(section.trees.first { $0.kind == .own })
-        let lastTree = items.last { if case .tree = $0 { true } else { false } }
-        #expect(lastTree == .tree(own))
-        #expect(items.count == section.trees.count + section.trees.reduce(0) { $0 + $1.sessions.count })
-    }
-
-    @Test("a row's id ignores a status change, so the row isn't recreated")
-    func itemIds() throws {
-        let section = try #require(host.homeList().sections.first)
-        var changed = section.trees
-        for i in changed.indices { changed[i].rollUp = HomeList.RollUp(status: .failed, count: 9) }
-        let before = ProjectScope.items(section.trees)
-        let after = ProjectScope.items(changed)
-        #expect(before.map(\.id) == after.map(\.id))
-        #expect(Set(before.map(\.id)).count == before.count)
     }
 
     @Test("a tree's line names it, with its branch where the two differ")
@@ -548,7 +549,7 @@ struct NewSessionProjectTests {
     @Test("a new session from All still starts in the first project")
     func firstProject() {
         let host = HostModel.offline(hello: Sample.hello, messages: Sample.snapshot)
-        let view = NewSessionView(host: host, mac: host.mac, project: .first, place: nil)
+        let view = NewSessionView(host: host, project: .first, place: nil)
         #expect(view.draft.project == host.workspace.projects.first?.path)
     }
 }

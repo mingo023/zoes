@@ -45,44 +45,11 @@ public enum AttachSource: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
-/// The composer's +: an image from Photos, the camera, Files or the clipboard. `attach` takes its data, a file name,
-/// and a thumbnail; reading, encoding and the thumbnail happen off the main actor.
+/// Adding an image from Photos, the camera, Files or the clipboard. `attach` takes its data, a file name, and a
+/// thumbnail; reading, encoding and the thumbnail happen off the main actor.
 @MainActor
-public struct AttachMenu: View {
+public enum AttachMenu {
     public typealias Attach = (_ data: Data, _ name: String, _ thumbnail: Data?) -> Void
-
-    let enabled: Bool
-    let attach: Attach
-    /// A picked image whose bytes couldn't be read, as a photo still in iCloud while offline.
-    let unreadable: () -> Void
-    @State private var source: AttachSource?
-
-    public init(enabled: Bool, attach: @escaping Attach, unreadable: @escaping () -> Void = {}) {
-        self.enabled = enabled
-        self.attach = attach
-        self.unreadable = unreadable
-    }
-
-    public var body: some View {
-        #if os(iOS)
-            Menu {
-                ForEach(AttachSource.available) { s in
-                    Button(s.title, systemImage: s.icon.systemName) { source = s }
-                }
-            } label: {
-                Image(systemName: "plus").font(.system(size: 15, weight: .medium)).foregroundStyle(Palette.text2.color).hitTarget()
-            }
-            .menuStyle(.button)
-            .menuIndicator(.hidden)
-            .buttonStyle(.plain)
-            .fixedSize()
-            .disabled(!enabled)
-            .accessibilityLabel("Attach images")
-            .attachPickers($source, attach: attach, unreadable: unreadable)
-        #else
-            EmptyView()
-        #endif
-    }
 
     static func add(ext: String, _ load: @escaping @Sendable () -> Data?, to attach: @escaping Attach, unreadable: @escaping () -> Void = {}) {
         let name = "\(UUID().uuidString.prefix(8)).\(ext)"

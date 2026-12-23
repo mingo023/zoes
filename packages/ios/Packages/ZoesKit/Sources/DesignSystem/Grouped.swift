@@ -46,15 +46,17 @@ extension EnvironmentValues {
 @MainActor
 public struct SearchField: View {
     let prompt: String
+    let floating: Bool
     @Binding var text: String
 
-    public init(_ prompt: String, text: Binding<String>) {
+    public init(_ prompt: String, text: Binding<String>, floating: Bool = false) {
         self.prompt = prompt
+        self.floating = floating
         _text = text
     }
 
     public var body: some View {
-        SearchBox {
+        SearchBox(floating: floating) {
             TextField(prompt, text: $text)
                 .textFieldStyle(.plain)
                 .font(Typography.body)
@@ -71,9 +73,12 @@ public struct SearchField: View {
 /// The box a search field sits in, for one that opens elsewhere too.
 @MainActor
 public struct SearchBox<Content: View>: View {
+    let floating: Bool
     @ViewBuilder let content: Content
 
-    public init(@ViewBuilder content: () -> Content) {
+    /// `floating` draws it as glass, for one that sits over a list.
+    public init(floating: Bool = false, @ViewBuilder content: () -> Content) {
+        self.floating = floating
         self.content = content()
     }
 
@@ -82,10 +87,22 @@ public struct SearchBox<Content: View>: View {
             Image(systemName: "magnifyingglass").font(.system(size: 14, weight: .medium)).foregroundStyle(Palette.text3.color)
             content
         }
-        .padding(.leading, Space.m)
+        .padding(.leading, floating ? Space.l : Space.m)
         .padding(.trailing, Space.xs)
-        .frame(minHeight: 44)
-        .cardBackground()
+        .frame(minHeight: floating ? 50 : 44)
+        .modifier(SearchFace(floating: floating))
+    }
+}
+
+private struct SearchFace: ViewModifier {
+    let floating: Bool
+
+    func body(content: Content) -> some View {
+        if floating {
+            content.glass(in: Capsule(), interactive: true).overlay(Capsule().strokeBorder(Palette.line.color, lineWidth: Border.width)).floatingShadow()
+        } else {
+            content.cardBackground()
+        }
     }
 }
 

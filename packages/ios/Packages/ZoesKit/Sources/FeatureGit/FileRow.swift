@@ -57,8 +57,8 @@ struct LineCounts: View, Equatable {
                 Text("binary").foregroundStyle(Palette.text3.color)
             } else {
                 let shown = Self.shown(status)
-                if let added, shown.added { Text("+\(added)").foregroundStyle(Palette.green.color) }
-                if let removed, shown.removed { Text("−\(removed)").foregroundStyle(Palette.red.color) }
+                if let added, added > 0, shown.added { Text("+\(added)").foregroundStyle(Palette.green.color) }
+                if let removed, removed > 0, shown.removed { Text("−\(removed)").foregroundStyle(Palette.red.color) }
             }
         }
         .font(Typography.diffStat)

@@ -23,6 +23,27 @@ struct NewSessionTests {
         #expect(draft(.local("review")).plan(taken: [], localId: "l", localName: "x", neverAsks: false).spec.checkout == .local("review"))
     }
 
+    @Test("another machine keeps the prompt and the project's name, and nothing that names a place on the old one")
+    func movesMachine() {
+        var d = draft(.tree("/w")) { $0.prompt = "fix it"; $0.base = "origin/dev"; $0.name = "t"; $0.account = "work" }
+        let there = [Project(path: "/srv/api", name: "api", worktrees: []), Project(path: "/srv/zoes", name: "zoes", worktrees: [])]
+        d.move(from: "zoes", to: there)
+        #expect(d.prompt == "fix it" && d.project == "/srv/zoes" && d.place == .newWorktree)
+        #expect(d.base == nil && d.name.isEmpty && d.account == nil)
+        d.move(from: "gone", to: [])
+        #expect(d.project.isEmpty)
+    }
+
+    @Test("a model or effort the new machine's agent doesn't offer goes back to its default")
+    func keepsSupported() {
+        var d = draft(.newWorktree) { $0.model = "opus"; $0.effort = "max" }
+        d.keepSupported(ProviderInfo(id: "claude", available: true, efforts: ["low", "high"], plan: true))
+        #expect(d.model == "opus" && d.effort == nil)
+        d.effort = "high"
+        d.keepSupported(ProviderInfo(id: "claude", available: true, efforts: ["low", "high"], plan: true))
+        #expect(d.effort == "high")
+    }
+
     @Test("a new Local is made first under the id the agent then starts in")
     func newLocal() {
         let plan = draft(.newLocal).plan(taken: [], localId: "local-1f", localName: "Local 2", neverAsks: false)
@@ -155,5 +176,15 @@ struct NewSessionTests {
         #expect(images.notice == "Couldn't read that image")
         images.attach(Data([1]), name: "a.png")
         #expect(images.notice == nil)
+    }
+
+    @Test("images go to another machine whole, keeping none of the first one's paths")
+    @MainActor func imagesMove() {
+        let images = LaunchImages(files: nil, macName: "Studio")
+        images.attach(Data([1]), name: "a.png")
+        images.landed(images.list[0].id, "/studio/a.png")
+        let moved = images.moved(to: nil, macName: "Mini")
+        #expect(moved.list.map(\.name) == ["a.png"] && moved.list[0].path == nil)
+        #expect(images.list[0].path == "/studio/a.png")
     }
 }

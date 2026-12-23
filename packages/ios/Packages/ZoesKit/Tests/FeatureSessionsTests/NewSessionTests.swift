@@ -36,18 +36,6 @@ struct NewSessionTests {
         #expect(ModelPicks.models(.codex).isEmpty)
     }
 
-    @Test("the model pill shows the model and effort, the effort alone without models, and nothing when there is nothing to pick")
-    func pill() {
-        let efforts = ["low", "medium", "high"]
-        let both = ModelPicks.pill(provider: .claude, model: "opus", effort: "high", efforts: efforts)
-        #expect(both?.title == "Opus" && both?.detail == "High")
-        let unset = ModelPicks.pill(provider: .claude, model: nil, effort: nil, efforts: efforts)
-        #expect(unset?.title == "Default" && unset?.detail == nil)
-        let reasoning = ModelPicks.pill(provider: .codex, model: nil, effort: "medium", efforts: efforts)
-        #expect(reasoning?.title == "Medium" && reasoning?.detail == nil)
-        #expect(ModelPicks.pill(provider: ProviderId(rawValue: "grok"), model: nil, effort: nil, efforts: []) == nil)
-    }
-
     @Test("a folder in a home directory reads from ~, any other as it is")
     func shortPath() {
         #expect(ProjectPath.short("/Users/mingo/code/ferry") == "~/code/ferry")
@@ -58,8 +46,8 @@ struct NewSessionTests {
 
     @Test("Claude is named in full in the agent menu, the others as a row has room for them")
     func agentNames() {
-        #expect(AgentPopover.name("claude") == "Claude Code")
-        #expect(AgentPopover.name("grok") == "Grok")
-        #expect(AgentPopover.name("hermes") == "Hermes")
+        #expect(AgentPicker.name("claude") == "Claude Code")
+        #expect(AgentPicker.name("grok") == "Grok")
+        #expect(AgentPicker.name("hermes") == "Hermes")
     }
 }

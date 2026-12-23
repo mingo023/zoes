@@ -8,6 +8,8 @@ public struct MetaLine: View {
         case text(String)
         case mono(String)
         case icon(Icon)
+        /// What the session asks for, in its status' colour.
+        case ask(String, Token)
     }
 
     let parts: [Part]
@@ -73,6 +75,8 @@ public struct MetaLine: View {
             }
         case .text(let text):
             Text(text).layoutPriority(1)
+        case .ask(let text, let color):
+            Text(text).foregroundStyle(color.color).layoutPriority(1)
         case .mono(let text):
             Text(text).font(Typography.branch).truncationMode(.middle)
         case .icon(let icon):
@@ -94,7 +98,7 @@ public struct DiffStat: View {
     public var body: some View {
         HStack(spacing: 5) {
             Text("+\(added)").foregroundStyle(Palette.green.color)
-            Text("-\(removed)").foregroundStyle(Palette.red.color)
+            if removed > 0 { Text("-\(removed)").foregroundStyle(Palette.red.color) }
         }
         .font(Typography.diffStat)
         .accessibilityElement()

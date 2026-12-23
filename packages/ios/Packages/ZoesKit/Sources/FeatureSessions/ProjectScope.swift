@@ -14,9 +14,6 @@ struct ProjectScope: View {
     var swiped: Set<String> = []
 
     var body: some View {
-        let mine = Set(section.trees.flatMap(\.sessions))
-        let upNext = host.sessions.upNext.filter(mine.contains)
-        let branches = Dictionary(section.trees.flatMap { t in t.sessions.map { ($0, t.sessionPlace) } }, uniquingKeysWith: { a, _ in a })
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 10) {
                 VStack(alignment: .leading, spacing: 1) {
@@ -29,11 +26,6 @@ struct ProjectScope: View {
             }
             .padding(.leading, Space.xs)
             .padding(.bottom, 14)
-            if !upNext.isEmpty {
-                SectionHeader("Up next", count: "\(upNext.count)")
-                SessionCard(host: host, mac: mac, ids: upNext, look: true, action: $action, swiped: swiped, meta: { [.branch(branches[$0.id] ?? "")] })
-                    .padding(.bottom, Space.xl)
-            }
             let creations = creations
             if !creations.isEmpty {
                 GroupCard(creations, id: \.id, separatorInset: Space.m) { creation in
@@ -44,36 +36,16 @@ struct ProjectScope: View {
                 .padding(.bottom, Space.xl)
             }
             SectionHeader("Worktrees and Locals", count: "\(section.trees.count)")
-            GroupCard(Self.items(section.trees), id: \.id, separatorInset: Space.m) { item in
-                switch item {
-                case .tree(let tree):
-                    PushRow(value: TreeRow.route(tree, mac: mac)) { TreeLine(host: host, tree: tree, checkout: checkout(tree)) }
-                        .modifier(TreeActions(tree: tree, project: section.id, canManage: host.workspace.canManage, making: $making, action: $action, open: swiped.contains(tree.id)))
-                case .session(let id):
-                    if let session = host.sessions.session(id) {
-                        PushRow(value: Route.chat(mac: mac, agentId: id)) { SessionRow(session: session, look: upNext.contains(id), nested: true) }
-                            .modifier(SessionActions(host: host, session: session, action: $action, open: swiped.contains(id)))
-                    }
-                }
+            GroupCard(Self.ordered(section.trees), id: \.id, separatorInset: Space.m) { tree in
+                PushRow(value: TreeRow.route(tree, mac: mac)) { TreeLine(host: host, tree: tree, checkout: checkout(tree)) }
+                    .modifier(TreeActions(tree: tree, project: section.id, canManage: host.workspace.canManage, making: $making, action: $action, open: swiped.contains(tree.id)))
             }
         }
     }
 
-    enum Item: Hashable, Identifiable {
-        case tree(HomeList.Tree)
-        case session(String)
-
-        /// Stays the same when a status changes, so the row keeps its swipe state and git watch.
-        var id: String {
-            switch self {
-            case .tree(let tree): "t:" + tree.id
-            case .session(let id): "s:" + id
-            }
-        }
-    }
-
-    nonisolated static func items(_ trees: [HomeList.Tree]) -> [Item] {
-        (trees.filter { $0.kind != .own } + trees.filter { $0.kind == .own }).flatMap { tree in [Item.tree(tree)] + tree.sessions.map(Item.session) }
+    /// The project's own checkout last.
+    nonisolated static func ordered(_ trees: [HomeList.Tree]) -> [HomeList.Tree] {
+        trees.filter { $0.kind != .own } + trees.filter { $0.kind == .own }
     }
 
     private var creations: [(id: String, value: Creation)] {

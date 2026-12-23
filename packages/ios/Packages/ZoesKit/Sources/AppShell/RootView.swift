@@ -2,6 +2,7 @@ import DesignSystem
 import Domain
 import FeatureChat
 import FeaturePairing
+import FeatureSessions
 import FeatureSettings
 import FileIcons
 import Stores
@@ -44,6 +45,7 @@ public struct RootView: View {
                 PhoneRoot(app: app, navigator: navigator)
             }
         }
+        .environment(\.launchHosts, app.hosts)
         .preferredColorScheme(appearance.colorScheme)
         .tint(Palette.accent.color)
         .task { await Task.detached(priority: .utility) { MaterialIcons.preload() }.value }

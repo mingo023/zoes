@@ -1,18 +1,10 @@
 import SwiftUI
 
 extension View {
-    /// Liquid Glass where the OS has it (iOS 26), a material otherwise. Interactive glass flexes and lights under a touch.
-    @ViewBuilder
+    /// Liquid Glass where the OS has it (iOS 26), a material otherwise, and a solid surface with Reduce Transparency on.
+    /// Interactive glass flexes and lights under a touch.
     public func glass<S: Shape>(in shape: S, interactive: Bool = false) -> some View {
-        #if os(iOS) && compiler(>=6.2)
-            if #available(iOS 26, *) {
-                glassEffect(.regular.interactive(interactive), in: shape)
-            } else {
-                background(.regularMaterial, in: shape)
-            }
-        #else
-            background(.regularMaterial, in: shape)
-        #endif
+        modifier(Glass(shape: shape, interactive: interactive))
     }
 
     /// A solid card floating over content, as toasts, banners and bottom bars sit: a hairline edge and a soft shadow.
@@ -31,6 +23,28 @@ extension View {
                 LinearGradient(colors: [color, color.opacity(0)], startPoint: .top, endPoint: .bottom).frame(height: fade)
             }
             .allowsHitTesting(false)
+        }
+    }
+}
+
+private struct Glass<S: Shape>: ViewModifier {
+    let shape: S
+    let interactive: Bool
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    func body(content: Content) -> some View {
+        if reduceTransparency {
+            content.background(Palette.surface.color, in: shape)
+        } else {
+            #if os(iOS) && compiler(>=6.2)
+                if #available(iOS 26, *) {
+                    content.glassEffect(.regular.interactive(interactive), in: shape)
+                } else {
+                    content.background(.regularMaterial, in: shape)
+                }
+            #else
+                content.background(.regularMaterial, in: shape)
+            #endif
         }
     }
 }

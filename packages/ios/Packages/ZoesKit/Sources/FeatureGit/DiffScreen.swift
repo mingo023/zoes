@@ -18,6 +18,8 @@ struct DiffScreen: View {
     let chat: String?
     /// Opens another feature's screen: the chat a quote went to, or New Session for a tree without one.
     let open: ((Route) -> Void)?
+    /// Takes a quote in place of the sessions, as the chat whose sheet holds the screen does.
+    let refer: ((String) -> Void)?
     @State private var path: String
     @State private var doc: DiffDocument?
     @State private var error: String?
@@ -45,7 +47,7 @@ struct DiffScreen: View {
 
     init(
         host: HostModel, tree: String, path: String, at: DiffAt, files: DiffFiles, chat: String? = nil, open: ((Route) -> Void)? = nil,
-        picked: ClosedRange<Int>? = nil
+        refer: ((String) -> Void)? = nil, picked: ClosedRange<Int>? = nil
     ) {
         self.host = host
         self.tree = tree
@@ -53,6 +55,7 @@ struct DiffScreen: View {
         self.files = files
         self.chat = chat
         self.open = open
+        self.refer = refer
         self.picked = picked
         _picking = State(initialValue: picked != nil)
         _path = State(initialValue: path)
@@ -127,7 +130,7 @@ struct DiffScreen: View {
         }
         .toast($toast)
         .onAppear {
-            askable = open != nil || askTarget != .none
+            askable = refer != nil || open != nil || askTarget != .none
             if follows { host.git.show(tree) }
         }
         .onDisappear { if follows { host.git.hide(tree) } }
@@ -270,6 +273,7 @@ struct DiffScreen: View {
         guard askable else { return nil }
         let path = path
         return { quote in
+            if let refer { return refer(quote.payload(path: path, change: "changed in this turn")) }
             let text = quote.payload(path: path)
             switch ChatHandoff(askTarget, mac: host.mac, project: host.workspace.place(of: tree)?.project, tree: tree, prompt: text) {
             case .send(let session): ask(session, text)

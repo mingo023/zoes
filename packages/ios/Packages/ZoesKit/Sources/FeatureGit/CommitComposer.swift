@@ -66,6 +66,7 @@ private struct CommitButton: View {
     let held: Bool
     let tap: () -> Void
     let hold: () -> Void
+    @Environment(\.isEnabled) private var isEnabled
 
     var body: some View {
         Text(title)
@@ -78,6 +79,7 @@ private struct CommitButton: View {
             .overlay {
                 if held { Capsule(style: .circular).strokeBorder(Palette.text.color, lineWidth: 1.5).padding(-3) }
             }
+            .opacity(isEnabled ? 1 : 0.4)
             .contentShape(Capsule(style: .circular))
             .onTapGesture(perform: tap)
             .onLongPressGesture(minimumDuration: 0.4, perform: hold)

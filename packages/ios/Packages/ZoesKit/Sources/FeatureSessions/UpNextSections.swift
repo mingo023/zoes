@@ -4,38 +4,69 @@ import Stores
 import SwiftUI
 import Wire
 
+/// Home's three groups, of the sessions in `ids`.
+struct SessionGroups: Equatable {
+    var upNext: [String]
+    var working: [String]
+    var recent: [String]
+
+    init(upNext: [String], cards: [Sidebar.Card], ids: Set<String>) {
+        self.upNext = upNext.filter(ids.contains)
+        let cards = cards.filter { ids.contains($0.id) }
+        working = Workspaces.working(cards)
+        recent = Workspaces.recent(cards, skipping: Set(upNext))
+    }
+
+    var isEmpty: Bool { upNext.isEmpty && working.isEmpty && recent.isEmpty }
+}
+
 @MainActor
 struct UpNextSections: View {
     let host: HostModel
     let mac: String
+    let groups: SessionGroups
     let places: SessionPlaces
     @Binding var action: RowAction?
     var swiped: Set<String> = []
+    @State private var showsAll = false
+    private static let recentLimit = 20
 
     var body: some View {
-        let cards = host.sessions.recent.compactMap { host.sessions.session($0)?.listing.card }
-        let upNext = host.sessions.upNext
-        let working = Workspaces.working(cards)
-        let recent = Workspaces.recent(cards, skipping: Set(upNext))
-        VStack(alignment: .leading, spacing: 0) {
-            if !upNext.isEmpty {
-                let asking = host.sessions.needsYouCount
-                SectionHeader("Up next", count: asking > 0 ? "\(asking) need\(asking == 1 ? "s" : "") you" : nil)
-                SessionCard(host: host, mac: mac, ids: upNext, look: true, action: $action, swiped: swiped, meta: meta)
-            }
-            if !working.isEmpty {
-                SectionHeader("Working", count: "\(working.count)").padding(.top, upNext.isEmpty ? 0 : Space.xl)
-                SessionCard(host: host, mac: mac, ids: working, action: $action, swiped: swiped, meta: meta)
-            }
-            if !recent.isEmpty {
-                SectionHeader("Recent").padding(.top, upNext.isEmpty && working.isEmpty ? 0 : Space.xl)
-                SessionCard(host: host, mac: mac, ids: recent, action: $action, swiped: swiped, meta: meta)
+        VStack(alignment: .leading, spacing: Space.xl) {
+            group("Up next", groups.upNext, look: true)
+            group("Working", groups.working)
+            group("Recent", groups.recent, limit: showsAll ? .max : Self.recentLimit)
+        }
+    }
+
+    @ViewBuilder
+    private func group(_ title: String, _ ids: [String], look: Bool = false, limit: Int = .max) -> some View {
+        if !ids.isEmpty {
+            VStack(alignment: .leading, spacing: 0) {
+                SectionHeader(title, count: "\(ids.count)")
+                SessionCard(host: host, mac: mac, ids: Array(ids.prefix(limit)), look: look, action: $action, swiped: swiped, meta: meta)
+                if ids.count > limit {
+                    Button("Show all \(ids.count)") { showsAll = true }
+                        .font(Typography.footnote).foregroundStyle(Palette.text2.color)
+                        .frame(maxWidth: .infinity, minHeight: HitTarget.minimum)
+                }
             }
         }
     }
 
     private func meta(_ session: SessionModel) -> [MetaLine.Part] {
-        places.meta(session.id, pinned: session.summary.pinned == true)
+        let status = session.status
+        let ask = SessionText.ask(session.summary, status, requests: session.requests).map { MetaLine.Part.ask($0, Self.color(status)) }
+        return places.meta(session.id, pinned: session.summary.pinned == true, ask: ask)
+    }
+
+    private static func color(_ status: Status) -> Token {
+        switch status {
+        case .needsYou: Palette.amber
+        case .failed: Palette.red
+        case .done: Palette.green
+        default: Palette.text2
+        }
     }
 }
 
@@ -96,6 +127,7 @@ private struct AnswerRow: View {
 
     private func answer(_ decision: Decision) {
         let id = request.requestId
+        guard host.link == .online, host.canApprove, host.sessions.requests[id] != nil, answering != id else { return }
         answering = id
         failed = nil
         Haptics.tap()

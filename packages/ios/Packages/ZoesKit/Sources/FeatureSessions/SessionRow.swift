@@ -45,8 +45,8 @@ struct SessionRow: View {
 
     @ViewBuilder
     private func trailing(_ status: Status, updatedAt: Int) -> some View {
-        if look || status == .needsYou || status == .working {
-            StatusTrailing(status)
+        if status == .working {
+            StatusGlyph(status)
         } else {
             Elapsed(updatedAt: updatedAt)
         }

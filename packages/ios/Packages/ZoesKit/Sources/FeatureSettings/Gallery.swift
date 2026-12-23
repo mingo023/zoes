@@ -8,16 +8,12 @@ import Wire
 
 public enum SettingsGallery {
     @MainActor public static var scenes: [GalleryScene] {
-        let tabs = [TabItem("Sessions", icon: .sessions, badge: 2), TabItem("Settings", icon: .gear)]
         func screen(scrolled: Bool) -> AnyView {
             let app = designApp()
             let rows = app.hosts.map { NotificationsSection.Row(id: $0.id, name: $0.name, state: .registered, test: {}) }
             return AnyView(
-                VStack(spacing: 0) {
-                    NavigationStack { SettingsView(app: app, center: NotificationsGallery.center(allowed: true), alerts: rows, scrolled: scrolled) }
-                    TabBar(tabs, selected: "Settings") { _ in }
-                }
-                .screenBackground())
+                NavigationStack { SettingsView(app: app, center: NotificationsGallery.center(allowed: true), alerts: rows, scrolled: scrolled) }
+                    .screenBackground())
         }
         return [
             GalleryScene("d15.1", size: CGSize(width: 393, height: 852)) { screen(scrolled: false) },

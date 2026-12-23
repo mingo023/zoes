@@ -53,10 +53,15 @@ struct Destination: View {
         case .sessions, .project, .worktree, .local, .newSession, .automations:
             SessionsView(host: host, route: route, open: open, leave: leave)
         case .chat(_, let agentId):
-            ChatView(host: host, agentId: agentId, open: open)
+            ChatView(
+                host: host, agentId: agentId,
+                turnChanges: { r in
+                    AnyView(TurnChanges(
+                        host: host, tree: r.change.tree, range: r.change.range, title: r.change.title, who: r.who, active: r.active, file: r.file, refer: r.refer))
+                }, open: open)
         case .subAgent(_, let agentId, let callId):
             SubAgentView(host: host, agentId: agentId, callId: callId, open: open)
-        case .changes, .diff, .turn, .history, .commit, .branches:
+        case .changes, .diff, .history, .commit, .branches:
             GitView(host: host, route: route, open: open)
         case .pullRequest, .pullRequests, .reviewThreads:
             GitHubView(host: host, route: route, open: open, leave: leave)

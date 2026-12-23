@@ -155,6 +155,19 @@ struct NavigatorTests {
         #expect(nav.chats == ["a1", "a2"])
     }
 
+    @Test("the iPhone puts Settings on its one stack, and the iPad takes it back as a section")
+    func stackedSettings() {
+        let nav = Navigator()
+        let chat = Route.chat(mac: "mbp", agentId: "a1")
+        nav.tab = .settings
+        nav.sessionsPath = [chat]
+        nav.settingsPath = [.pairing]
+        nav.stackSettings()
+        #expect(nav.tab == .sessions && nav.sessionsPath == [chat, .settings, .pairing] && nav.settingsPath.isEmpty)
+        nav.unstackSettings()
+        #expect(nav.tab == .settings && nav.sessionsPath == [chat] && nav.settingsPath == [.pairing])
+    }
+
     @Test("a sub-agent restored on top of a stack keeps its chat's store")
     func subAgentKeepsItsChat() {
         let nav = Navigator()
@@ -338,31 +351,6 @@ struct MacSwitcherTests {
         #expect(OtherMacs.waiting(["d1": 0, "d2": 3], selected: "d1"))
         #expect(!OtherMacs.waiting(["d1": 4, "d2": 0], selected: "d1"))
         #expect(!OtherMacs.waiting([:], selected: nil))
-    }
-}
-
-@Suite("Tab bar")
-struct TabBarItemsTests {
-    @Test("Sessions carries the Up next count and Settings carries none")
-    func badges() {
-        let items = PhoneRoot.items(upNext: 3)
-        #expect(items.map(\.title) == ["Sessions", "Settings"])
-        #expect(items.map(\.badge) == [3, nil])
-    }
-
-    @Test("Each tab bar item selects the tab it names")
-    func itemsSelectTheirTabs() {
-        #expect(PhoneRoot.items(upNext: 0).map { PhoneRoot.tab($0.id) } == [.sessions, .settings])
-    }
-}
-
-@Suite("Tab bar visibility")
-struct TabBarVisibilityTests {
-    @Test("the tab bar shows at a tab's root and on no screen pushed over it")
-    func onlyAtTheRoot() {
-        #expect(PhoneRoot.showsTabBar([]))
-        #expect(!PhoneRoot.showsTabBar([.pullRequests(mac: "mbp", project: "/p")]))
-        #expect(!PhoneRoot.showsTabBar([.project(mac: "mbp", path: "/p"), .file(mac: "mbp", tree: "/p", path: "a.swift")]))
     }
 }
 

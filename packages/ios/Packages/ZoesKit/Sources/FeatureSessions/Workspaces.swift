@@ -23,9 +23,11 @@ struct SessionPlaces {
         threads = Set(built.elsewhere)
     }
 
-    func meta(_ id: String, pinned: Bool) -> [MetaLine.Part] {
+    /// `ask` takes the branch's place, which waits its turn behind what the session needs.
+    func meta(_ id: String, pinned: Bool, ask: MetaLine.Part? = nil) -> [MetaLine.Part] {
         let pin: [MetaLine.Part] = pinned ? [.icon(.pin)] : []
-        if let place = places[id] { return pin + [.project(place.project), .branch(place.tree)] }
+        if let place = places[id] { return pin + [.project(place.project), ask ?? .branch(place.tree)] }
+        if let ask { return pin + [ask] }
         if threads.contains(id) { return pin + [.icon(.sessions), .text("Threads")] }
         return pin
     }
@@ -55,9 +57,14 @@ enum Workspaces {
         cards.filter { $0.status == .working }.sorted { $0.updatedAt != $1.updatedAt ? $0.updatedAt > $1.updatedAt : $0.id < $1.id }.map(\.id)
     }
 
-    static func recent(_ cards: [Sidebar.Card], skipping: Set<String>, limit: Int = 20) -> [String] {
-        Array(cards.filter { !skipping.contains($0.id) && $0.status != .working }
-            .sorted { $0.updatedAt != $1.updatedAt ? $0.updatedAt > $1.updatedAt : $0.id < $1.id }.prefix(limit).map(\.id))
+    static func recent(_ cards: [Sidebar.Card], skipping: Set<String>) -> [String] {
+        cards.filter { !skipping.contains($0.id) && $0.status != .working }
+            .sorted { $0.updatedAt != $1.updatedAt ? $0.updatedAt > $1.updatedAt : $0.id < $1.id }.map(\.id)
+    }
+
+    /// Every word of `query` is in the session's title, project, branch or agent.
+    static func matches(_ query: String, in fields: [String]) -> Bool {
+        query.split(whereSeparator: \.isWhitespace).allSatisfy { word in fields.contains { $0.localizedStandardContains(word) } }
     }
 
     /// What a project's corner dot says: the most urgent of the sessions that want a look.

@@ -47,14 +47,6 @@ struct ComponentTests {
         #expect(EffortSlider.lighter(0xFFFFFF) == 0xFFFFFF)
     }
 
-    @Test("the model pill drops the effort first, then the model, down to the mark alone")
-    func modelPillShortens() {
-        #expect(ModelPill.widths(model: "Opus 4.5", effort: "High").map(\.title) == ["Opus 4.5", "Opus 4.5", nil])
-        #expect(ModelPill.widths(model: "Opus 4.5", effort: "High").map(\.detail) == ["High", nil, nil])
-        #expect(ModelPill.widths(model: nil, effort: "Medium").map(\.title) == ["Medium", nil])
-        #expect(ModelPill.widths(model: nil, effort: nil).count == 1)
-    }
-
     @Test("the pair button takes taps only while ready or after a failure, and turns secondary once done")
     func pairButtonStates() {
         #expect(ProgressButton.taps(.ready("Pair")))
