@@ -203,10 +203,10 @@ func TestRewindAfterHandoffKeepsOnlyTheDestinationHistory(t *testing.T) {
 			h, _, _, id := chatClaude(t, func(h *Harness) { h.resume = true })
 			p := h.Owner(proto.CapContext, proto.CapDelivery, proto.CapCheckpoints)
 			sendsOnce(p, "start", id, "Claude-only detail")
-			p.WaitAll("Claude", deliveryOf("start", "started"), statusOf(id, "done"), recorded(id))
+			p.WaitAll("Claude", deliveryOf("start", "started"), streamOf(id, "result", ""), statusOf(id, "done"), recorded(id))
 			switchChat(t, p, id, provider, "", "public detail")
 			sendsOnce(p, "later", id, "later")
-			p.WaitAll("later", deliveryOf("later", "started"), statusOf(id, "done"), recorded(id))
+			p.WaitAll("later", deliveryOf("later", "started"), streamOf(id, "result", ""), statusOf(id, "done"), recorded(id))
 			turns := turnsOf(t, p, id)
 			if len(turns) != 3 {
 				t.Fatalf("turns: %+v", turns)
@@ -251,7 +251,7 @@ func TestRejectedHandoffSettingsKeepTheSavedConversation(t *testing.T) {
 			h, _, _, id := chatACP(t, provider, nil)
 			p := h.Owner(proto.CapContext, proto.CapDelivery, proto.CapCheckpoints)
 			sendsOnce(p, "start", id, "original request")
-			p.WaitAll("original request", deliveryOf("start", "started"), statusOf(id, "done"), recorded(id))
+			p.WaitAll("original request", deliveryOf("start", "started"), streamOf(id, "result", ""), statusOf(id, "done"), recorded(id))
 			switchChat(t, p, id, "codex", "", "second request")
 			model := "unsupported-model"
 			if provider == "hermes" {
