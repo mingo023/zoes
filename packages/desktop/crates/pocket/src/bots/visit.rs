@@ -196,7 +196,7 @@ impl Desktop {
     /// Shows the worktree of `run`, of the task on screen, with the way back to it.
     pub(super) fn visit_tree(&mut self, run: &WorkRun, window: &mut Window, cx: &mut Context<Self>) {
         let Some(task) = self.bot_screens.tasks.picked().cloned() else { return };
-        let look = Crumb::to_worktree(self.title_of(&task), &run.branch, &run.tree);
+        let look = Crumb::to_worktree(self.title_of(&task), &run.branch);
         let crumb = cx.new(|_| look);
         let sub = cx.subscribe_in(&crumb, window, |this, _, _: &CrumbEvent, window, cx| _ = this.back_from_tree(window, cx));
         let origin = Origin { task, bot: self.bot_screens.selected.clone(), home_shown: self.bot_screens.home_shown };

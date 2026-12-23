@@ -49,6 +49,8 @@ enum Back {
 /// The narrowest page with room for the key hint, and for the session's name beside Back to task.
 const HINTED: f32 = 520.;
 const NAMED: f32 = 240.;
+/// What a row `NAMED` wide has left for the branch beside Back to task.
+const BRANCH: f32 = 97.;
 
 /// `‹ <chat> / <session>` over the top of a delegated session's chat; Back is the chat that delegated it, or the task it was opened from.
 /// The chat fades out beneath it, or on a see-through page, stops at its edge.
@@ -68,11 +70,10 @@ enum Of {
 }
 
 impl Crumb {
-    /// Back to the task `title` from its worktree `tree`, on `branch` if it is on one.
-    pub(crate) fn to_worktree(title: String, branch: &str, tree: &str) -> Self {
-        let name = if branch.is_empty() { tree.rsplit('/').next().unwrap_or(tree) } else { branch };
+    /// Back to the task `title` from its worktree, on `branch` ("" for none).
+    pub(crate) fn to_worktree(title: String, branch: &str) -> Self {
         // The panes have their own use for Esc.
-        Self { back: Back::Task { title, width: f32::MAX, asking: true }, of: Of::Worktree, title: name.to_string(), down: None }
+        Self { back: Back::Task { title, width: f32::MAX, asking: true }, of: Of::Worktree, title: branch.to_string(), down: None }
     }
 }
 
@@ -117,6 +118,23 @@ impl Render for Crumb {
             }
         };
         let hinted = width >= HINTED;
+        let slash = || div().text_size(px(13.)).text_color(TEXT_6).child("/");
+        let line = || div().h_full().flex().items_center();
+        let down = self.down.clone().filter(|_| hinted);
+        let named = |icon: AnyElement| {
+            div()
+                .min_w_0()
+                .px(px(6.))
+                .flex()
+                .items_center()
+                .gap(px(7.))
+                .text_size(px(13.))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(TEXT)
+                .child(icon)
+                .child(div().min_w_0().truncate().child(self.title.clone()))
+                .children(down.map(|label| div().flex_none().font_weight(FontWeight::NORMAL).text_color(WAITING_TEXT).child(label)))
+        };
         div()
             .id(if matches!(self.back, Back::Task { .. }) { "task-session-crumb" } else { "delegated-crumb" })
             .absolute()
@@ -130,32 +148,16 @@ impl Render for Crumb {
             .flex()
             .items_center()
             .gap(px(4.))
-            .child(back)
-            .when(width >= NAMED, |d| {
-                d.child(div().text_size(px(13.)).text_color(TEXT_6).child("/")).child(
-                    div()
-                        .min_w_0()
-                        .px(px(6.))
-                        .flex()
-                        .items_center()
-                        .gap(px(7.))
-                        .text_size(px(13.))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(TEXT)
-                        .child(match &self.of {
-                            Of::Session(provider) => provider_icon(provider, 13., TEXT),
-                            Of::Worktree => icon("branch", 13., TEXT_2).into_any_element(),
-                        })
-                        .child(div().min_w_0().truncate().child(self.title.clone()))
-                        .children(
-                            self.down
-                                .clone()
-                                .filter(|_| hinted)
-                                .map(|label| div().flex_none().font_weight(FontWeight::NORMAL).text_color(WAITING_TEXT).child(label)),
-                        ),
-                )
+            .map(|d| match &self.of {
+                Of::Session(provider) => {
+                    d.child(back).when(width >= NAMED, |d| d.child(slash()).child(named(provider_icon(provider, 13., TEXT)))).child(div().flex_1())
+                }
+                // Wraps out of the row, past its clip, where they'd have less room than in a row `NAMED` wide.
+                Of::Worktree => d.flex_wrap().content_start().overflow_hidden().child(line().child(back)).when(!self.title.is_empty(), |d| {
+                    let branch = named(icon("branch", 13., TEXT_2).into_any_element());
+                    d.child(line().flex_grow(1.).flex_basis(px(BRANCH)).min_w(px(BRANCH)).gap(px(4.)).child(slash()).child(branch))
+                }),
             })
-            .child(div().flex_1())
             .when(hinted && !asking, |d| d.child(ui::kbd("esc")))
     }
 }
