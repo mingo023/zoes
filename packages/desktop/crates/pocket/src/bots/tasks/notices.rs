@@ -4,7 +4,7 @@ use super::logic::{waits, word};
 use crate::desktop::Desktop;
 use agents::bots::work::{TaskKey, WorkRow};
 use gpui_kit::*;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
 const GROUPS: Duration = Duration::from_secs(30);
@@ -16,6 +16,7 @@ pub(crate) struct Notices {
     states: Option<HashMap<TaskKey, String>>,
     told: Option<Instant>,
     held: Vec<TaskKey>,
+    shown: HashSet<TaskKey>,
 }
 
 #[derive(Debug, PartialEq)]
@@ -54,6 +55,7 @@ impl Notices {
         let rows: Vec<WorkRow> = std::mem::take(&mut self.held).iter().filter_map(row).filter(waits).collect();
         let first = rows.first()?;
         self.told = Some(now);
+        self.shown.insert(first.key());
         Some(match rows.as_slice() {
             [r] => Notice { opens: r.key(), title: format!("{} · {}", bot(&r.bot_id), word(&r.state)), body: r.title.clone() },
             _ => Notice {
@@ -114,10 +116,11 @@ impl Desktop {
 
     /// Takes down what was told, and takes the next list pocketd sends as the start.
     pub(crate) fn quiet_tasks(&mut self, cx: &mut App) {
-        for r in self.agents.work.tasks.values().filter_map(|t| t.row.as_ref()).filter(|r| waits(r)) {
-            cx.dismiss_system_notification(&tag(&r.key())).detach();
+        // One an earlier run of the app told is known only by its task still waiting.
+        let waiting = self.agents.work.tasks.values().filter_map(|t| t.row.as_ref()).filter(|r| waits(r)).map(WorkRow::key);
+        for key in waiting.chain(std::mem::take(&mut self.bot_screens.tasks.notices).shown) {
+            cx.dismiss_system_notification(&tag(&key)).detach();
         }
-        self.bot_screens.tasks.notices = Notices::default();
         self.agents.work.list.listed = false;
     }
 
@@ -178,6 +181,16 @@ mod tests {
         let settled = [row("2", "needs"), row("3", "approved"), row("4", "review")];
         let (title, body) = take(&mut n, &settled, now + Duration::from_secs(30)).unwrap();
         assert_eq!((title.as_str(), body.as_str()), ("Tasks that need you", "Mira · Task 2\nMira · Task 4"));
+    }
+
+    #[test]
+    fn an_alert_is_remembered_after_its_task_is_settled() {
+        let mut n = Notices::default();
+        n.see(&[], |_| false);
+        n.see(&[row("1", "review")], |_| false);
+        assert!(take(&mut n, &[row("1", "review")], Instant::now()).is_some());
+        n.see(&[row("1", "approved")], |_| false);
+        assert!(n.shown.contains(&TaskKey::new("mira", "1")));
     }
 
     #[test]
