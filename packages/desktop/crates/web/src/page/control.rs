@@ -240,9 +240,10 @@ impl Page {
     /// The page the agent asked for, once it has opened, with what `browser_snapshot` would say of it.
     pub async fn first_look(&self) -> Response {
         let mut opened = self.wait_for_page().await?;
-        self.settle().await;
         // The page opened even if it can't be read. A snapshot then says why.
-        if let (Ok(Value::Object(look)), Some(opened)) = (self.look().await, opened.as_object_mut()) {
+        if self.settle().await
+            && let (Ok(Value::Object(look)), Some(opened)) = (self.look().await, opened.as_object_mut())
+        {
             opened.extend(look);
             // A page can move on while it draws itself, as an app that sends its user to sign in does.
             opened.insert("url".into(), self.url().into());
@@ -251,18 +252,19 @@ impl Page {
     }
 
     /// Waits for a page that draws itself after it loads, as one that fetches its data does: until two looks a moment
-    /// apart show the same.
-    async fn settle(&self) {
+    /// apart show the same. `false` if the page can't be read, which a second try would only wait on again.
+    async fn settle(&self) -> bool {
         let from = Instant::now();
         let mut last = None;
         while from.elapsed() < DRAW_LIMIT {
-            let Ok(look) = self.control_step(&json!({}), false, false).await else { return };
+            let Ok(look) = self.control_step(&json!({}), false, false).await else { return false };
             if drawn(&look).is_some() && last.as_ref().map(drawn) == Some(drawn(&look)) {
-                return;
+                break;
             }
             last = Some(look);
             async_io::Timer::after(DRAW_CHECK).await;
         }
+        true
     }
 
     /// The page as the agent sees it. Looking marks the user's acts seen and tells a block once, so `settle` reads the

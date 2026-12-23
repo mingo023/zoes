@@ -28,11 +28,11 @@ fn pump() -> std::time::Duration {
 
 /// Pages about the size an agent meets. In ten days of sessions the middle snapshot held 12 controls and 490 characters of
 /// text, and the ninth in ten 39 and 4,250. `late` draws itself and moves its address only once loaded, as an app that
-/// fetches its data does.
+/// fetches its data does. `tick` never holds still, as a page with a clock doesn't.
 #[cfg(any(chromium, webview))]
 fn bench_page(name: &str) -> Option<String> {
     let (controls, sentences, late) = match name {
-        "small" => (12, 8, false),
+        "small" | "tick" => (12, 8, false),
         "large" => (39, 86, false),
         "late" => (12, 8, true),
         _ => return None,
@@ -47,6 +47,12 @@ fn bench_page(name: &str) -> Option<String> {
         };
     }
     body += &format!("<p>{}</p><p>Bench-ready</p>", "Review the queue before the release goes out. ".repeat(sentences));
+    if name == "tick" {
+        // A timer slows down in a page that isn't on screen, as this one may not be. A message to itself doesn't.
+        body += "<p id=\"tick\">0</p><script>const beat = new MessageChannel(); let last = 0;
+beat.port1.onmessage = () => { if (performance.now() - last > 30) { last = performance.now(); tick.textContent++ } beat.port2.postMessage(0) };
+beat.port2.postMessage(0)</script>";
+    }
     Some(if late {
         format!(
             "<title>Bench</title><script>addEventListener('load', () => setTimeout(() => {{ document.body.innerHTML = {}; history.replaceState(null, '', '#drawn') }}, 250))</script>",
@@ -262,7 +268,7 @@ document.addEventListener('click', event => {
         assert_eq!(p.wait_for_page().await?["opened"], true);
         if bench {
             for round in 0..7 {
-                for page in ["small", "large", "late"] {
+                for page in ["small", "large", "late", "tick"] {
                     let FirstLook { calls, chars, took, whole } = first_look(&p, &format!("{url}{page}?{round}")).await?;
                     eprintln!("first look\t{page}\t{calls}\t{chars}\t{:.1}\t{}", took.as_secs_f64() * 1e3, if whole { "whole" } else { "partial" });
                 }
@@ -368,6 +374,19 @@ document.addEventListener('click', event => {
         let late = p.browser_command("browser_open", &at("late")).await?;
         assert!(late["text"].as_str().is_some_and(|text| text.contains("Bench-ready")), "looked before the page drew itself: {late}");
         assert_eq!(late["url"], format!("{url}late#drawn"), "an open's address isn't the one its look was taken at");
+        let from = Instant::now();
+        let tick = p.browser_command("browser_open", &at("tick")).await?;
+        assert!(tick["text"].as_str().is_some_and(|text| text.contains("Bench-ready")), "a page that never holds still wasn't read: {tick}");
+        assert!(from.elapsed() < Duration::from_secs(4), "an open waited {:?} on a page that never holds still", from.elapsed());
+        // The user hides the tab while an open waits for the page to draw itself.
+        let hide = async {
+            async_io::Timer::after(Duration::from_millis(200)).await;
+            p.park();
+        };
+        let to_late = at("late");
+        let (hidden, ()) = futures::join!(p.browser_command("browser_open", &to_late), hide);
+        assert!(hidden.is_ok_and(|opened| opened.get("text").is_none()), "an open read a page its user had hidden");
+        p.place(web::Rect { x: 0., y: 0., width: 900., height: 650. });
         let links = p.browser_command("browser_open", &at("links")).await?;
         let partly = links["controls"].as_str().and_then(|controls| controls.split(' ').next()).ok_or("an open without its controls")?;
         p.browser_command("browser_act", &json!({"action":"click","ref":partly})).await?;
