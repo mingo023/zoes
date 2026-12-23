@@ -130,6 +130,8 @@ pub(crate) struct BotChat {
     inset_jump: bool,
     /// Expanded hand-offs and permission receipts by entry id.
     pub(crate) open: HashSet<String>,
+    /// The open asks whose answers don't fit on one line, by request.
+    pub(crate) stacked: HashSet<String>,
     /// What the owner attached to the next message.
     attached: Vec<crate::board::DraftFile>,
     pub(crate) images: attach::Images,
@@ -215,6 +217,7 @@ impl BotChat {
             locate: None,
             inset_jump: false,
             open: HashSet::new(),
+            stacked: HashSet::new(),
             attached: Vec::new(),
             images: attach::Images::default(),
             copied: None,

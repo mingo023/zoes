@@ -42,6 +42,34 @@ fn command(text: &str) -> Div {
         .child(text.to_string())
 }
 
+/// Whether buttons with labels this wide fit side by side in `room`, as `small` and `actions` draw them.
+fn fits(room: f32, labels: &[f32]) -> bool {
+    labels.iter().map(|w| w + 24.).sum::<f32>() + 6. * labels.len().saturating_sub(1) as f32 <= room
+}
+
+/// Measures the room the answers of `request` have, and says so when `labels` don't fit it.
+fn fit_probe(request: String, labels: Vec<SharedString>, cx: &mut Context<Desktop>) -> impl IntoElement {
+    let this = cx.weak_entity();
+    canvas(
+        move |bounds, window, cx| {
+            let mut style = window.text_style();
+            style.font_weight = FontWeight::SEMIBOLD;
+            let width = |l: &SharedString| window.text_system().shape_line(l.clone(), px(12.5), &[style.to_run(l.len())], None).width.as_f32();
+            let stack = !fits(bounds.size.width.as_f32(), &labels.iter().map(width).collect::<Vec<_>>());
+            this.update(cx, |d, cx| {
+                let stacked = &mut d.bot_screens.chat.stacked;
+                if if stack { stacked.insert(request.clone()) } else { stacked.remove(&request) } {
+                    crate::region::notify_after_draw(cx);
+                }
+            })
+            .ok();
+        },
+        |_, _, _, _| {},
+    )
+    .absolute()
+    .size_full()
+}
+
 impl Desktop {
     /// The command and its buttons while the ask is open; Always shows only where pocketd offers it, which it doesn't
     /// for a bot on a linked host or a command no rule can name.
@@ -54,7 +82,7 @@ impl Desktop {
 
     /// The command an open ask would run and the answers to it.
     pub(crate) fn permission_form(&mut self, bot: &BotInfo, request: &str, cmd: &str, cx: &mut Context<Self>) -> Div {
-        let form = div().flex().flex_col().gap(px(10.));
+        let form = div().relative().flex().flex_col().gap(px(10.));
         if let Some(said) = self.answer_on_its_way(request) {
             return form.child(command(cmd)).child(said);
         }
@@ -72,9 +100,25 @@ impl Desktop {
         };
         let choice = |what: &str, variant, label: String| small(format!("{request}-{what}"), variant, None, label).h(px(32.)).px(px(12.)).rounded(px(16.));
         let allow = answer(choice("allow", Variant::Primary, "Allow".into()), Reply::Decide(Decision::Allow));
-        let saved = always.then(|| answer(choice("always", Variant::Secondary, format!("Always allow for {}", bot.name)), Reply::Option(BOT_ALWAYS)));
+        let kept = format!("Always allow for {}", bot.name);
+        let labels: Vec<SharedString> = ["Allow".into(), kept.clone().into(), "Deny".into()].into();
+        // Its own box, so a long name can wrap once the button has the whole width.
+        let saved = always.then(|| {
+            let button = crate::bots::tasks::small(SharedString::from(format!("{request}-always")), Variant::Secondary, None, div().min_w_0().child(kept));
+            answer(button.h(px(32.)).px(px(12.)).rounded(px(16.)).text_size(px(12.5)), Reply::Option(BOT_ALWAYS))
+        });
         let deny = answer(choice("deny", Variant::Ghost, "Deny".into()), Reply::Decide(Decision::Deny));
-        form.child(command(cmd)).children(self.answer_failure(request, cx)).child(actions().child(allow).children(saved).child(deny))
+        let stacked = saved.is_some() && self.bot_screens.chat.stacked.contains(request);
+        let answers = match saved {
+            // The two answers for this once stay together, and the lasting one goes under them.
+            Some(saved) if stacked => {
+                let saved = saved.max_w_full().min_w_0().h_auto().min_h(px(32.)).py(px(6.)).whitespace_normal();
+                div().flex().flex_col().items_start().gap(px(8.)).child(actions().gap(px(8.)).child(allow).child(deny)).child(saved)
+            }
+            saved => actions().child(allow).children(saved).child(deny),
+        };
+        let probe = always.then(|| fit_probe(request.to_string(), labels, cx));
+        form.children(probe).child(command(cmd)).children(self.answer_failure(request, cx)).child(answers)
     }
 
     /// The bot's own ask in its chat: open while pocketd still waits on it, else what was chosen.
@@ -156,7 +200,14 @@ impl Desktop {
 
 #[cfg(test)]
 mod tests {
-    use super::chose;
+    use super::{chose, fits};
+
+    #[test]
+    fn answers_stack_once_they_cannot_share_a_line() {
+        let wide = [30., 110., 28.];
+        assert!(fits(252., &wide));
+        assert!(!fits(251., &wide));
+    }
 
     #[test]
     fn an_answered_ask_says_what_was_chosen() {
