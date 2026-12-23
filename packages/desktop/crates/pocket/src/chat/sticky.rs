@@ -47,6 +47,11 @@ pub(super) fn stuck(rows: &[Row], top: usize, offset: f32) -> Option<usize> {
     (matches!(rows[ix], Row::Prompt { .. }) && (ix < top || offset > 0.)).then_some(ix)
 }
 
+/// Whether a folded card shows whole in a list this high: a tall ask under the chat can leave it only a sliver.
+fn fits(shown: f32, inset: f32) -> bool {
+    shown >= inset + MARGIN_TOP + HEIGHT
+}
+
 /// The row at the top of a list scrolled to its end, and how far into it, from each row's height to the end and the
 /// height its rows show in. Rows too few to fill it show from the first.
 pub(super) fn top_at_end(count: usize, shown: f32, from: impl Fn(usize) -> f32) -> (usize, f32) {
@@ -298,6 +303,9 @@ impl View {
         let text = text.trim();
         let id = s.ids.get(ix)?.clone();
         let viewport = view.list.viewport_bounds();
+        if !fits(f32::from(viewport.size.height), view.inset) {
+            return None;
+        }
         let max = MAX_WIDTH.min(f32::from(viewport.size.width) - 2. * SIDE);
         let time = (prompt.at > 0).then(|| meta::format_timestamp(prompt.at, &chrono::Local));
         let measure = |s: &str, size: f32| {
@@ -349,8 +357,8 @@ impl View {
 #[cfg(test)]
 mod tests {
     use super::{
-        HEIGHT, KNOB, MARGIN_TOP, OPEN_BOTTOM, OPEN_MAX_HEIGHT, OPEN_TOP, attached_count, bubble_shows_below, card_top, covered, height, lift, next_prompt,
-        one_line, pushed, stuck, top_at_end,
+        HEIGHT, KNOB, MARGIN_TOP, OPEN_BOTTOM, OPEN_MAX_HEIGHT, OPEN_TOP, attached_count, bubble_shows_below, card_top, covered, fits, height, lift,
+        next_prompt, one_line, pushed, stuck, top_at_end,
     };
     use chat::Row;
 
@@ -425,6 +433,13 @@ mod tests {
         assert_eq!(height(9, false), HEIGHT);
         assert_eq!(height(1, true), OPEN_TOP + KNOB + OPEN_BOTTOM, "one line sits level with the arrow");
         assert_eq!(height(50, true), OPEN_TOP + 1. + OPEN_MAX_HEIGHT + OPEN_BOTTOM);
+    }
+
+    #[test]
+    fn no_card_is_pinned_where_it_would_show_cut() {
+        let whole = MARGIN_TOP + HEIGHT;
+        assert!(fits(whole, 0.) && !fits(whole - 1., 0.));
+        assert!(fits(whole + 48., 48.) && !fits(whole, 48.), "under a breadcrumb");
     }
 
     #[test]

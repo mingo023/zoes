@@ -1,3 +1,4 @@
+use super::ask_scroll::AskScroll;
 use super::composer::{ChatBoxEvent, ComposerState, RADIUS};
 use super::markdown;
 use crate::desktop::chrome::id;
@@ -12,7 +13,10 @@ use std::sync::Arc;
 use std::time::Duration;
 use theme::*;
 use ui::Variant;
+use ui::nested_scroll::{inner_wheel, outer_wheel};
 
+/// The card's side padding, where its text's scrollbar goes.
+const PAD: f32 = 14.;
 /// How long a single-select pick shows before the wizard moves on.
 pub(crate) const AUTO_ADVANCE: Duration = Duration::from_millis(220);
 pub(super) const PLACEHOLDER: &str = "Something else…";
@@ -36,6 +40,8 @@ pub(crate) struct Wizard {
     typed: Vec<String>,
     /// Whether the last page change went forward, so the new page slides in from that side.
     forward: bool,
+    /// The option just picked, to be brought into view.
+    revealed: Option<usize>,
     /// Set once the answers or the skip went out; the ask stays pending until the next poll, and mustn't send twice.
     sent: bool,
 }
@@ -62,6 +68,7 @@ impl Wizard {
             picked: vec![Vec::new(); n],
             typed: vec![String::new(); n],
             forward: true,
+            revealed: None,
             sent: false,
         }
     }
@@ -209,6 +216,7 @@ impl ComposerState {
         }
         let Some(w) = self.wizard.as_mut() else { return };
         w.set_typed(typed.clone());
+        w.revealed = Some(option);
         let step = w.select(option);
         let (cleared, placeholder) = (w.typed() != typed, if w.page_has_pick() { PLACEHOLDER_PICKED } else { PLACEHOLDER });
         answer.update(cx, |s, cx| {
@@ -265,7 +273,7 @@ impl ComposerState {
     }
 
     /// Digits pick unless they're typed into the answer, Enter advances from outside it unless a focused link claimed it, Esc goes back unless it clears.
-    fn wizard_key(&mut self, asked: &Rc<Asked>, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+    fn wizard_key(&mut self, asked: &Rc<Asked>, scroll: &AskScroll, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let input = self.answer.read(cx);
         let focused = input.focus_handle(cx).is_focused(window);
         let empty = input.value().trim().is_empty();
@@ -292,12 +300,33 @@ impl ComposerState {
                 }
                 cx.stop_propagation();
             }
+            _ if !focused && scroll.key(&e.keystroke) => {
+                cx.notify();
+                cx.stop_propagation();
+            }
             _ => {}
         }
     }
 
+    /// The scroll of the page the ask shows; each page starts at its top.
+    pub(super) fn question_scroll(&self, request: &str, window: &mut Window, cx: &mut Context<Self>) -> AskScroll {
+        let page = self.wizard.as_ref().filter(|w| w.request_id == request).map_or(0, |w| w.page);
+        window.use_keyed_state(id(format!("chat-question-scroll:{request}:{page}")), cx, |_, _| AskScroll::default()).read(cx).clone()
+    }
+
+    pub(super) fn take_revealed(&mut self) -> Option<usize> {
+        self.wizard.as_mut()?.revealed.take()
+    }
+
     /// The questions panel in the pill's place; read-only when this client can't answer.
-    pub(super) fn question_panel(&self, asked: &Rc<Asked>, answerable: bool, cx: &mut Context<Self>) -> Stateful<Div> {
+    pub(super) fn question_panel(
+        &self,
+        asked: &Rc<Asked>,
+        answerable: bool,
+        scroll: &AskScroll,
+        revealed: Option<usize>,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
         let (agent, ask) = (&asked.agent, &asked.ask);
         let c = self;
         let fresh;
@@ -335,6 +364,7 @@ impl ComposerState {
                 .when(!o.description.is_empty(), |d| d.child(div().text_size(px(12.)).line_height(px(16.)).text_color(TEXT_3).child(o.description.clone())));
             div()
                 .id(("chat-question-option", ix))
+                .relative()
                 .flex()
                 .items_center()
                 .gap(px(12.))
@@ -346,6 +376,7 @@ impl ComposerState {
                 .border_color(if picked { Hsla::from(SEPARATOR_STRONG) } else { transparent_black() })
                 .bg(if picked { FILL_3 } else { FILL_1 })
                 .when(!typed_empty, |el| el.opacity(0.55))
+                .when(revealed == Some(ix), |el| el.child(scroll.reveal()))
                 .child(mark)
                 .child(text)
                 .when(ix < 9, |el| {
@@ -392,11 +423,22 @@ impl ComposerState {
                     this.update(cx, |_, cx| cx.emit(ChatBoxEvent::Link { agent: agent.clone(), link: link.to_string(), cwd: cwd.clone(), press })).ok();
                 })
             };
-            div().id(id(format!("chat-question-body:{agent}"))).mt(px(6.)).max_h(px(BODY_MAX_HEIGHT)).overflow_y_scroll().child(
-                markdown::block(TextView::markdown(id(format!("chat-question-md:{}:{}", ask.request_id, w.page)), SharedString::from(text.to_string())), open)
+            div()
+                .id(id(format!("chat-question-body:{agent}")))
+                .mt(px(6.))
+                .flex_none()
+                .max_h(px(BODY_MAX_HEIGHT))
+                .overflow_y_scroll()
+                .track_scroll(&scroll.inner)
+                .on_scroll(inner_wheel(&scroll.inner, &scroll.inner_wheeled, &scroll.wheeled))
+                .child(
+                    markdown::block(
+                        TextView::markdown(id(format!("chat-question-md:{}:{}", ask.request_id, w.page)), SharedString::from(text.to_string())),
+                        open,
+                    )
                     .text_size(px(13.5))
                     .line_height(px(21.)),
-            )
+                )
         });
         let other = answerable.then(|| {
             // The textarea pads itself 8 × 10, so the row adds no vertical padding and the pencil drops to its first line.
@@ -426,7 +468,7 @@ impl ComposerState {
                 Animation::new(Duration::from_millis(220)).with_easing(ease_out_quint()),
                 move |e, t| e.opacity(t).ml(px(slide * (1. - t))).mr(px(-slide * (1. - t))),
             );
-        let (skip, back, next, keys) = (asked.clone(), asked.clone(), asked.clone(), asked.clone());
+        let (skip, back, next, keys, key_scroll) = (asked.clone(), asked.clone(), asked.clone(), asked.clone(), scroll.clone());
         let footer = answerable.then(|| {
             div()
                 .mt(px(12.))
@@ -461,14 +503,17 @@ impl ComposerState {
                         .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.wizard_advance(&next, window, cx))),
                 )
         });
+        let text =
+            div().id(id(format!("chat-question-text:{agent}"))).px(px(PAD)).on_scroll(outer_wheel(&scroll.all, &scroll.wheeled)).child(page).children(other);
         div()
             .id(id(format!("chat-question:{agent}")))
             .track_focus(&c.ask_focus)
-            .when(answerable, |el| el.on_key_down(cx.listener(move |this, e: &KeyDownEvent, window, cx| this.wizard_key(&keys, e, window, cx))))
+            .when(answerable, |el| el.on_key_down(cx.listener(move |this, e: &KeyDownEvent, window, cx| this.wizard_key(&keys, &key_scroll, e, window, cx))))
+            .min_h_0()
             .flex()
             .flex_col()
             .pt(px(14.))
-            .px(px(14.))
+            .px(px(PAD))
             .pb(px(12.))
             .rounded(px(RADIUS))
             .border_1()
@@ -476,8 +521,7 @@ impl ComposerState {
             .bg(SURFACE)
             .shadow(vec![ui::shadow(SHADOW, 8., 24.)])
             .overflow_hidden()
-            .child(page)
-            .children(other)
+            .child(scroll.area(text).mx(px(-PAD)))
             .children(footer)
     }
 }

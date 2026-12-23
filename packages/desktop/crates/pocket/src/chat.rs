@@ -335,6 +335,7 @@ impl Desktop {
             None => composer,
         };
         let crumb = agent.as_ref().and_then(|agent| self.delegated_crumb(agent, window, cx));
+        let crumb_height = agent.as_ref().map_or(0., |agent| self.delegated_inset(agent));
         let panel = agent.as_ref().and_then(|agent| self.delegated_panel(agent, window, cx));
         let pushed = agent.as_ref().and_then(|agent| self.delegated_pushed(agent, window, cx));
         let dock = agent.as_ref().and_then(|agent| self.chat_dock(agent, cx));
@@ -371,7 +372,7 @@ impl Desktop {
             Some((from, frame)) => (shown.left(px(frame.arriving.0)).opacity(frame.arriving.1), self.chat_left(&from, frame.leaving, window, cx)),
             None => (shown, None),
         };
-        let stage = div().relative().flex_1().min_h_0().children(left).child(shown).children(find);
+        let stage = div().relative().flex_1().min_h(px(crumb_height)).children(left).child(shown).children(find);
         let column = div().relative().flex_1().min_w_0().min_h_0().flex().flex_col().child(stage).child(composer);
         let column = column.children(files).children(drop);
         div().key_context(CONTEXT).relative().flex_1().min_h_0().flex().border_t(px(0.5)).border_color(SEPARATOR).child(column).children(dock)

@@ -494,7 +494,8 @@ impl ComposerState {
         let agent = &agent;
         let busy = busy && !moving.as_ref().is_some_and(|m| m.waiting());
         let asking = matches!(mode, Mode::Permission { .. } | Mode::Question { .. });
-        let dock = div().flex_none().flex().justify_center().px(px(32.)).pb(px(16.));
+        // An ask gives way, scrolling its text, where the chat is too short for it.
+        let dock = if asking { div().flex_initial().min_h_0() } else { div().flex_none() }.flex().justify_center().px(px(32.)).pb(px(16.));
         let input = self.input.read(cx).focus_handle(cx);
         let handoff = match mode {
             _ if !focused => None,
@@ -543,7 +544,8 @@ impl ComposerState {
             (Mode::Question { answerable }, Some((ask, _)), _) => {
                 let request = ask.request_id.clone();
                 let asked = Rc::new(question::Asked { agent: agent.id.clone(), cwd: agent.cwd.clone(), ask });
-                let panel = self.question_panel(&asked, answerable, cx);
+                let (scroll, revealed) = (self.question_scroll(&request, window, cx), self.take_revealed());
+                let panel = self.question_panel(&asked, answerable, &scroll, revealed, cx);
                 fade_in(id(format!("chat-ask:{request}")), panel).into_any_element()
             }
             (_, _, Some(face)) => self.prompt_box(agent, face, ghost.as_deref(), window, cx).into_any_element(),
@@ -602,6 +604,7 @@ impl ComposerState {
         let column = div()
             .w_full()
             .max_w(px(MAX_WIDTH))
+            .min_h_0()
             .flex()
             .flex_col()
             .children(map)
