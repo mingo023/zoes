@@ -451,6 +451,7 @@ pub(super) const PHRASES: &[(&str, &str)] = &[
     ("Reopens agent sessions when the service or the computer restarts", "服务或电脑重启时重新打开智能体会话"),
     ("Runs a missed schedule once when the PC wakes", "电脑唤醒时将错过的计划运行一次"),
     ("Runs a missed schedule once when the computer wakes", "电脑唤醒时将错过的计划运行一次"),
+    ("Back to Settings", "返回设置"),
     ("This PC", "这台电脑"),
     ("This computer", "这台电脑"),
     ("Where Clone… puts new repositories on This PC", "在这台电脑上，“克隆…”将新仓库放在何处"),

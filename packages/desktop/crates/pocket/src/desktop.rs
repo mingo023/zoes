@@ -882,7 +882,9 @@ impl Render for Desktop {
         self.sync_inbox(cx);
         let lead = (shown && !settings).then(|| self.lead(window, cx));
         let nav_width = self.width(crate::desktop::chrome::Column::Projects, 272.);
-        let column = (shown && settings).then(|| self.settings.update(cx, |s, cx| s.nav(nav_width, cx)).into_any_element());
+        let room = window.viewport_size().width.as_f32() - nav_width;
+        let nav = shown && settings && !self.settings.update(cx, |s, cx| s.alone(room, cx));
+        let column = nav.then(|| self.settings.update(cx, |s, cx| s.nav(nav_width, cx)).into_any_element());
         let mut panes = false;
         let page = shown.then(|| {
             if settings {

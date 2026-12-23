@@ -447,6 +447,11 @@ pub struct Settings {
     resync: bool,
     /// Each nav item's focus, per `Section::ALL`, so arrows can move it.
     nav_focus: Vec<FocusHandle>,
+    nav_scroll: ScrollHandle,
+    /// The page is shown without the nav.
+    alone: bool,
+    /// The owner went from that page back to the nav.
+    left_page: bool,
     /// Each row control's focus, by row id, so a search result can focus it.
     focus: HashMap<&'static str, FocusHandle>,
     _subs: Vec<Subscription>,
@@ -539,6 +544,9 @@ impl Settings {
             saves: Saves::default(),
             resync: false,
             nav_focus: Section::ALL.iter().map(|_| cx.focus_handle().tab_stop(true)).collect(),
+            nav_scroll: ScrollHandle::new(),
+            alone: false,
+            left_page: false,
             focus: HashMap::new(),
             _subs: subs,
         }
@@ -585,6 +593,7 @@ impl Settings {
 
     pub fn show(&mut self, section: Section) {
         (self.section, self.found, self.menu, self.swatch) = (section, None, None, None);
+        self.left_page = false;
         self.keyboard.stop();
     }
 
@@ -1458,11 +1467,22 @@ impl Settings {
                 .children(advanced);
             bar.h_auto().px_0().pt(px(20.)).pb(px(12.)).justify_center().relative().child(content).children(crate::desktop::caption::corner())
         } else {
-            crate::desktop::chrome::with_caption(bar.px(px(22.)).gap(px(12.)).child(head).children(actions).children(advanced))
+            let back = self.alone.then(|| self.page_back(cx));
+            let lights = crate::desktop::chrome::lights(crate::desktop::chrome::HAS_LIGHTS, self.store.appearance.zoom_factor());
+            let bar = if self.alone { bar.pl(px(lights.max(14.))).pr(px(14.)) } else { bar.px(px(22.)) };
+            crate::desktop::chrome::with_caption(bar.gap(px(12.)).children(back).child(head).children(actions).children(advanced))
         };
         let hero = (!searching && has_hero(section)).then(|| hero(section, self.subtitle(section).unwrap_or_default()));
         let column = div().flex().flex_col().children(hero).child(column.w_full());
-        let column = column.w_full().max_w(px(width)).px(px(32.)).pt(px(if wide { 0. } else { 22. })).pb(px(96.)).flex().flex_col().gap(px(22.));
+        let column = column
+            .w_full()
+            .max_w(px(width))
+            .px(px(if self.alone { 14. } else { 32. }))
+            .pt(px(if wide { 0. } else { 22. }))
+            .pb(px(96.))
+            .flex()
+            .flex_col()
+            .gap(px(22.));
         ui::page(div())
             .relative()
             .flex_1()
@@ -1633,7 +1653,11 @@ impl Desktop {
                 window.focus(&self.root, cx);
             }
             Layer::Filter => self.settings.update(cx, |s, cx| s.clear_project_filter(window, cx)),
-            Layer::Settings => return self.close_settings(cx),
+            Layer::Settings => {
+                if !self.settings.update(cx, |s, cx| s.leave_page(window, cx)) {
+                    return self.close_settings(cx);
+                }
+            }
         }
         cx.notify();
     }
@@ -1650,7 +1674,10 @@ impl Desktop {
     }
 
     pub(crate) fn focus_settings_search(&mut self, _: &crate::actions::FocusSearch, window: &mut Window, cx: &mut Context<Self>) {
-        let search = self.settings.read(cx).search.clone();
+        let search = self.settings.update(cx, |s, cx| {
+            s.leave_page(window, cx);
+            s.search.clone()
+        });
         search.update(cx, |s, cx| s.focus(window, cx));
     }
 

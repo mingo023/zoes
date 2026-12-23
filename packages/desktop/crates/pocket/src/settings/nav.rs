@@ -91,6 +91,7 @@ impl Settings {
             .id("settings-nav-list")
             .size_full()
             .overflow_y_scroll()
+            .track_scroll(&self.nav_scroll)
             .child(div().pt(px(4.)).px(px(10.)).pb(px(16.)).flex().flex_col().gap(px(14.)).children(groups));
         ui::side(div())
             .w(px(width))
