@@ -1227,10 +1227,19 @@ func TestAnIdleTaskOfAPausedBotSaysItIsPausedUntilTheBotResumes(t *testing.T) {
 	if row := b.get(id).Row; row.Reason != "running" {
 		t.Errorf("a run still going reads %s", row.Reason)
 	}
+	time.Sleep(2 * notifyWait)
+	b.mu.Lock()
+	b.pushes = nil
+	b.mu.Unlock()
 	b.end(own, "Looked around", "")
 	b.wait("its row to say the bot is paused", func() bool {
 		row := b.get(id).Row
 		return row.State == "working" && row.Reason == "paused"
+	})
+	b.wait("an open list to hear of it", func() bool {
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		return slices.ContainsFunc(b.pushes, func(p string) bool { return strings.HasPrefix(p, id+" ") && strings.Contains(p, "list") })
 	})
 	b.settled()
 	if b.count("Nothing works on your task") != 0 {

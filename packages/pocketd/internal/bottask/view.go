@@ -99,6 +99,9 @@ func (v *view) write(tx *orch.Tx) (files []string, err error) {
 				return nil, err
 			}
 			v.touch(proto.WorkSectionGet)
+			if i < 0 || v.wasRuns[i].Active() != r.Active() {
+				v.touch(proto.WorkSectionList)
+			}
 		}
 	}
 	for _, b := range v.branches {
