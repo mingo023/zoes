@@ -722,6 +722,13 @@ mod tests {
     }
 
     #[test]
+    fn no_task_key_acts_while_the_search_or_another_field_has_the_focus() {
+        for key in ["a", "s", "c", "j", "k", "down", "up", "enter", "/"] {
+            assert!(!hears(key, false, On::Other), "{key}");
+        }
+    }
+
+    #[test]
     fn a_paused_bots_task_keeps_its_place() {
         let task = |round, place: Option<u32>| WorkRow {
             reason: "paused".into(),

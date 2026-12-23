@@ -45,7 +45,10 @@ impl Desktop {
             .child(div().flex_1().min_w_0().text_size(px(13.)).child(Input::new(&t.search).appearance(false).p_0()))
             .when(searching, |d| {
                 d.child(stop(ui::icon_button_sized("tasks-search-clear", "x", 20., TEXT_2)).on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
-                    this.bot_screens.tasks.search.update(cx, |s, cx| s.set_value("", window, cx));
+                    this.bot_screens.tasks.search.update(cx, |s, cx| {
+                        s.set_value("", window, cx);
+                        s.focus(window, cx);
+                    });
                     this.filter_tasks(|f| f.query.clear(), cx);
                 })))
             });
