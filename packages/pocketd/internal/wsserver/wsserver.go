@@ -173,6 +173,8 @@ type Server struct {
 	Skills *skills.Store
 	// Orch runs prompts, stops and the queue as commands; nil drives agents directly.
 	Orch *orch.Engine
+	// Written waits until Orch's store holds everything sessions have said so far.
+	Written func()
 	// Checkpoints keeps each chat turn's work tree; nil keeps none.
 	Checkpoints *rewind.Tracker
 	// Hosts serves the owner's host verbs and feed; nil serves none.
@@ -976,7 +978,10 @@ func (c *conn) dispatch(m proto.ClientMessage) error {
 	}
 	a, err := c.s.Agents.Get(m.AgentID)
 	if err != nil && m.Type == "agent.timeline" && c.s.Orch != nil {
-		// A session no longer running reads as the store kept it.
+		// A session no longer running reads as the store kept it, its last words included.
+		if c.s.Written != nil {
+			c.s.Written()
+		}
 		if items, _ := c.s.Orch.Store().Items(m.AgentID); len(items) > 0 {
 			t := timeline.New()
 			t.Load(items)
